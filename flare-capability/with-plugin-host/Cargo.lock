@@ -871,7 +871,7 @@ dependencies = [
  "ed25519-dalek",
  "flare-capability",
  "flare-grpc-proto",
- "flare-plugin-host",
+ "flare-im-plugin-host",
  "flare-server-core",
  "tokio",
  "tokio-stream",
@@ -1074,7 +1074,7 @@ dependencies = [
  "async-trait",
  "chrono",
  "flare-core-base",
- "flare-plugin-protocol",
+ "flare-im-plugin-protocol",
  "prost-types",
  "serde",
  "serde_json",
@@ -1160,7 +1160,7 @@ dependencies = [
  "flare-grpc-proto",
  "flare-im-core-contracts",
  "flare-im-core-seq",
- "flare-plugin-protocol",
+ "flare-im-plugin-protocol",
  "flare-proto",
  "flare-server-core",
  "futures",
@@ -1191,12 +1191,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "flare-plugin-host"
+name = "flare-im-plugin-host"
 version = "0.1.1"
 dependencies = [
  "base64",
  "flare-grpc-proto",
- "flare-plugin-protocol",
+ "flare-im-plugin-protocol",
  "flare-server-core",
  "prost-types",
  "serde",
@@ -1209,7 +1209,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "flare-plugin-protocol"
+name = "flare-im-plugin-protocol"
 version = "0.2.0"
 dependencies = [
  "base64",

@@ -147,7 +147,7 @@ pub async fn admin_auth_middleware(
         keys::DEVICE_ID,
         keys::SESSION_ID,
         "authorization",
-        flare_plugin_protocol::staff_reauth::STAFF_REAUTH_HEADER,
+        flare_im_plugin_protocol::staff_reauth::STAFF_REAUTH_HEADER,
     ] {
         request.headers_mut().remove(name);
     }
@@ -482,7 +482,7 @@ mod tests {
     #[tokio::test]
     async fn http_staff_proof_is_private_single_and_admitted_before_forwarding() {
         use axum::{Extension, Router, body::Body, routing::get};
-        use flare_plugin_protocol::staff_reauth::STAFF_REAUTH_HEADER;
+        use flare_im_plugin_protocol::staff_reauth::STAFF_REAUTH_HEADER;
         use tower::ServiceExt;
         let (gateway, _, verifier) = keys();
         let token = gateway

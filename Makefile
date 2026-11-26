@@ -142,10 +142,10 @@ run-storage-reader:
 run-media:
 	$(CARGO) run -p flare-media --bin flare-media
 
-# With flare-plugin-host checked out, run the build that links the plugin service router
+# With flare-im-plugin-host checked out, run the build that links the plugin service router
 # (flare-capability/with-plugin-host); FLARE_CAPABILITY_PLUGIN_HOST=0 or no checkout runs the open one.
 run-flare-capability:
-	@if [ -f ../flare-im-plugin-runtime/flare-plugin-host/Cargo.toml ] && [ "$${FLARE_CAPABILITY_PLUGIN_HOST:-auto}" != 0 ]; then \
+	@if [ -f ../flare-im-plugin-runtime/flare-im-plugin-host/Cargo.toml ] && [ "$${FLARE_CAPABILITY_PLUGIN_HOST:-auto}" != 0 ]; then \
 		$(CARGO) run --manifest-path flare-capability/with-plugin-host/Cargo.toml --bin flare-capability; \
 	else \
 		$(CARGO) run -p flare-capability --bin flare-capability; \

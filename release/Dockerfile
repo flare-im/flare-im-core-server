@@ -74,10 +74,10 @@ COPY flare-im-notify-rules ./flare-im-notify-rules
 COPY flare-im-protocol-grpc ./flare-im-protocol-grpc
 COPY flare-im-transport ./flare-im-transport
 COPY flare-im-server-runtime ./flare-im-server-runtime
-# The released flare-capability links the plugin service router of flare-plugin-host
+# The released flare-capability links the plugin service router of flare-im-plugin-host
 # (flare-capability/with-plugin-host); only that crate of flare-plugin is needed.
-COPY flare-im-plugin-runtime/flare-plugin-host ./flare-im-plugin-runtime/flare-plugin-host
-COPY flare-im-plugin-sdk/flare-plugin-protocol ./flare-im-plugin-sdk/flare-plugin-protocol
+COPY flare-im-plugin-runtime/flare-im-plugin-host ./flare-im-plugin-runtime/flare-im-plugin-host
+COPY flare-im-plugin-sdk/flare-im-plugin-protocol ./flare-im-plugin-sdk/flare-im-plugin-protocol
 
 COPY flare-im-core-server ./flare-im-core-server
 

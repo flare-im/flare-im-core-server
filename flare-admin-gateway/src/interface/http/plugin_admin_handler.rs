@@ -107,7 +107,7 @@ fn capability_body(
     request: AdminPluginCallHttpRequest,
     idempotency_key: Option<&str>,
 ) -> Result<Vec<u8>> {
-    if flare_plugin_protocol::invocation::plugin_permission(plugin_id, permission).is_none() {
+    if flare_im_plugin_protocol::invocation::plugin_permission(plugin_id, permission).is_none() {
         return Err(bad_request(
             "ADMIN_PLUGIN_FIELD_INVALID",
             "plugin_id and permission cannot carry a permission code",

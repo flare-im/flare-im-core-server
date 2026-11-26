@@ -19,7 +19,7 @@ pub use descriptor::CapabilityDescriptor;
 pub use dispatch::{CapabilityDispatchCommand, CapabilityDispatchResult};
 pub use error::{CapabilityError, Result};
 pub use extension_operation::{DynExtensionOperationHandler, ExtensionOperationHandler};
-pub use flare_plugin_protocol as plugin;
+pub use flare_im_plugin_protocol as plugin;
 pub use grant::TenantCapabilitySwitch;
 pub use ports::{CapabilityDispatchRoute, CapabilityPolicyBackend, RecipientResolver};
 pub use recipient::{RecipientResolveRequest, RecipientResolveResult};

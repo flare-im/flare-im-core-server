@@ -19,7 +19,7 @@ const FORBIDDEN: &[&str] = &[
     "rtc_intent",
     "SfuControl",
     "sfu_control",
-    "flare-strom-sfu",
+    "flare-im-plugin-call-server",
     "STROM_SFU",
     "\"rtc.",
 ];

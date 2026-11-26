@@ -1587,7 +1587,7 @@ dependencies = [
  "flare-core-runtime",
  "flare-grpc-proto",
  "flare-im-core-service-kit",
- "flare-plugin-protocol",
+ "flare-im-plugin-protocol",
  "flare-proto",
  "flare-server-core",
  "prost",
@@ -1956,7 +1956,7 @@ dependencies = [
  "async-trait",
  "chrono",
  "flare-core-base",
- "flare-plugin-protocol",
+ "flare-im-plugin-protocol",
  "prost-types",
  "serde",
  "serde_json",
@@ -2094,7 +2094,7 @@ dependencies = [
  "flare-grpc-proto",
  "flare-im-core-contracts",
  "flare-im-core-seq",
- "flare-plugin-protocol",
+ "flare-im-plugin-protocol",
  "flare-proto",
  "flare-server-core",
  "futures",
@@ -2148,6 +2148,21 @@ dependencies = [
 [[package]]
 name = "flare-im-notify-rules"
 version = "0.1.0"
+
+[[package]]
+name = "flare-im-plugin-protocol"
+version = "0.2.0"
+dependencies = [
+ "base64",
+ "ed25519-dalek",
+ "schemars",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.18",
+ "zip",
+]
 
 [[package]]
 name = "flare-media"
@@ -2265,21 +2280,6 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "uuid",
-]
-
-[[package]]
-name = "flare-plugin-protocol"
-version = "0.2.0"
-dependencies = [
- "base64",
- "ed25519-dalek",
- "schemars",
- "semver",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "thiserror 2.0.18",
- "zip",
 ]
 
 [[package]]
