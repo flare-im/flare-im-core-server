@@ -13,15 +13,35 @@ use crate::application::ConversationAdminQueryHandler;
 use crate::application::handlers::{ConversationCommandHandler, ConversationQueryHandler};
 use crate::bootstrap::config::ConversationConfig;
 use crate::domain::model::ConversationDomainConfig;
-use crate::domain::service::{ConversationDomainService, DefaultConversationDomainService};
+use crate::domain::service::ConversationDomainService;
 use crate::infrastructure::event_consumer::{
     ConversationEnsureEventConsumer, ReadReceiptEventConsumer,
 };
 use crate::infrastructure::persistence::PostgresConversationAdminRepository;
+use crate::infrastructure::persistence::PostgresConversationRepository;
 use crate::infrastructure::persistence::message_cache::RedisMessageCacheInvalidator;
 use crate::infrastructure::persistence::redis_presence::RedisPresenceRepository;
 use crate::infrastructure::rpc::StorageReaderClient;
 use crate::interface::grpc::{ConversationAdminGrpcHandler, ConversationGrpcHandler};
+
+/// 生产装配的会话领域服务：Postgres 会话仓储 + Redis 在线状态 + Storage Reader 消息源。
+pub type DefaultConversationDomainService = ConversationDomainService<
+    PostgresConversationRepository,
+    RedisPresenceRepository,
+    StorageReaderClient,
+>;
+/// 生产装配的会话命令处理器。
+pub type DefaultConversationCommandHandler = ConversationCommandHandler<
+    PostgresConversationRepository,
+    RedisPresenceRepository,
+    StorageReaderClient,
+>;
+/// 生产装配的会话查询处理器。
+pub type DefaultConversationQueryHandler = ConversationQueryHandler<
+    PostgresConversationRepository,
+    RedisPresenceRepository,
+    StorageReaderClient,
+>;
 
 /// 应用上下文 - 包含所有已初始化的服务
 pub struct ApplicationContext {
@@ -103,10 +123,7 @@ pub async fn initialize(
 
     // 4. 创建会话仓储（硬切到 Postgres，会话元数据必须来自持久化读模型）
     let mut conversation_repo =
-        crate::infrastructure::persistence::PostgresConversationRepository::new(
-            postgres_pool,
-            conversation_config.clone(),
-        );
+        PostgresConversationRepository::new(postgres_pool, conversation_config.clone());
     // storage-reader 读消息热缓存时，清除历史要在同一个 Redis 上失效被删的消息。
     if let Some(cache_url) = RedisMessageCacheInvalidator::storage_reader_redis_url(app_config) {
         let cache_client = redis::Client::open(cache_url).map_err(|e| {

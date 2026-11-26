@@ -13,11 +13,11 @@ use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
 use flare_conversation::application::handlers::{
     ConversationCommandHandler, ConversationQueryHandler,
 };
+use flare_conversation::bootstrap::DefaultConversationDomainService;
 use flare_conversation::bootstrap::config::ConversationConfig;
 use flare_conversation::domain::model::{
     ConflictResolutionPolicy, ConversationDomainConfig, ConversationPolicy,
 };
-use flare_conversation::domain::service::DefaultConversationDomainService;
 use flare_conversation::infrastructure::persistence::PostgresConversationRepository;
 use flare_conversation::infrastructure::persistence::redis_presence::RedisPresenceRepository;
 use flare_conversation::interface::grpc::ConversationGrpcHandler;

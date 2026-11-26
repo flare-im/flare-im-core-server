@@ -53,6 +53,7 @@ use serde_json::{Value, json};
 use tokio::sync::RwLock;
 
 use crate::domain::offline_delivery::DeviceTokenRepository;
+use crate::domain::vendor_delivery::vendor_unavailable;
 use crate::domain::vendor_delivery::{
     BindingDelivery, BindingOutcome, CAPABILITY_SERVICE_EXTENSION, FailureReason, ThrottleScope,
     binding_has_capability, is_alert_disposition,
@@ -493,7 +494,7 @@ impl BindingDelivery for ApnsOfflinePushExecutor {
             Ok(response) => response,
             Err(_) => {
                 return BindingOutcome::retryable(
-                    vendor_http::failure("APNs transport failed; acceptance unknown"),
+                    vendor_unavailable("APNs transport failed; acceptance unknown"),
                     FailureReason::Transport,
                     "transport",
                 );

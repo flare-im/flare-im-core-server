@@ -9,6 +9,7 @@ use reqwest::StatusCode;
 use serde_json::{Value, json};
 
 use crate::domain::offline_delivery::DeviceTokenRepository;
+use crate::domain::vendor_delivery::vendor_unavailable;
 use crate::domain::vendor_delivery::{
     BindingDelivery, BindingOutcome, CAPABILITY_SERVICE_EXTENSION, FailureReason, ThrottleScope,
     Vendor, binding_has_capability, is_alert_disposition, is_apple_platform,
@@ -185,7 +186,7 @@ impl BindingDelivery for JpushExecutor {
             Ok(response) => response,
             Err(_) => {
                 return BindingOutcome::retryable(
-                    vendor_http::failure("JPush transport failed; acceptance unknown"),
+                    vendor_unavailable("JPush transport failed; acceptance unknown"),
                     FailureReason::Transport,
                     "transport",
                 );
@@ -232,7 +233,7 @@ fn rejected_response(
     let label = code.map_or_else(|| status.as_str().to_owned(), |code| code.to_string());
     if status.is_server_error() || status.is_success() {
         return BindingOutcome::retryable(
-            vendor_http::failure("JPush response failed or acceptance missing"),
+            vendor_unavailable("JPush response failed or acceptance missing"),
             FailureReason::Server,
             label,
         );

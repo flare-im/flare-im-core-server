@@ -10,12 +10,12 @@ use std::sync::Arc;
 use std::sync::Mutex;
 
 use chrono::{DateTime, TimeZone, Utc};
+use flare_conversation::bootstrap::DefaultConversationDomainService;
 use flare_conversation::bootstrap::config::ConversationConfig;
 use flare_conversation::domain::model::{
     ConflictResolutionPolicy, ConversationDomainConfig, ConversationHistoryPurge,
     ConversationPolicy,
 };
-use flare_conversation::domain::service::DefaultConversationDomainService;
 use flare_conversation::infrastructure::persistence::PostgresConversationRepository;
 use flare_conversation::infrastructure::persistence::message_cache::MessageCacheInvalidator;
 use flare_conversation::infrastructure::persistence::redis_presence::RedisPresenceRepository;

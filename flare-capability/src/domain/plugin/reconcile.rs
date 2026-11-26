@@ -1,5 +1,5 @@
 //! Runtime convergence: what one pass does with a binding, as pure rules. The worker
-//! ([`crate::application::handler::plugin_reconcile`]) does the I/O.
+//! ([`crate::application::handlers::plugin_reconcile`]) does the I/O.
 //!
 //! A deny is effective the moment the projection arrives: resolving a snapshot never waits for the
 //! plugin. These rules only bring the plugin process in line, and keep its lease alive.

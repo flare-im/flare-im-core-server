@@ -1,5 +1,7 @@
 use crate::{
-    application::handler::{resource_bridge::ResourceBridge, service_directory::ServiceDirectory},
+    application::handlers::{
+        PluginRouteBook, resource_bridge::ResourceBridge, service_directory::ServiceDirectory,
+    },
     bootstrap::extensions::{ServiceDispatchFactory, ServiceDispatchParts},
     domain::capability::CapabilityPolicyBackend,
     domain::repository::realtime_delivery::RealtimePacketDelivery,
@@ -8,7 +10,6 @@ use crate::{
             realtime_push::GrpcRealtimePush,
             resource_access::{GrpcResourceAccess, ResourceAuthorities},
         },
-        capability::PluginRouteBook,
         persistence::postgres_resource_budget::PostgresResourceBudget,
     },
     interface::grpc::{realtime::RealtimeGrpcServer, resource_bridge::PluginHostBridgeGrpc},

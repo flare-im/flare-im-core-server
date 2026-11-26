@@ -17,6 +17,7 @@ use crate::domain::repository::{
     BoundDevices, DeviceBindingRepository, UserNotifySettingsRepository,
 };
 use crate::infrastructure::notify::MemoryGateStore;
+use async_trait::async_trait;
 
 const TENANT: &str = "tenant-a";
 

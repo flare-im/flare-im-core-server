@@ -21,6 +21,18 @@ pub struct PresenceUpdate {
     pub conflict_reason: Option<String>,
 }
 
+/// 会话名单归属：会话的成员名单是否由外部名单提供方管理（只读）。
+pub trait ConversationRosterOwnerRepository: Send + Sync {
+    /// 命中时返回 `(channel_id, 是否外部业务类型)`。
+    async fn external_roster_channel(
+        &self,
+        ctx: &flare_server_core::context::Context,
+        conversation_id: &str,
+        external_business_types: &[String],
+        provider_configured: bool,
+    ) -> Result<Option<(String, bool)>>;
+}
+
 /// Conversation 仓储接口
 ///
 /// 使用 Rust 2024 原生 async fn in traits（无需 async-trait 宏）

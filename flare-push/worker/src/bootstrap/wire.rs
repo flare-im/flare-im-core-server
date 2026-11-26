@@ -26,12 +26,12 @@ use crate::application::GatewayPushExecutor;
 use crate::application::handlers::binding_delivery::DeliveryRuntime;
 use crate::application::handlers::digest_coalescer::{CoalescerLimits, DigestCoalescer};
 use crate::application::handlers::vendor_governance::VendorGovernance;
+use crate::application::handlers::vendor_trace::VendorTrace;
 use crate::bootstrap::config::{OfflineDeliveryBackend, PushWorkerConfig};
 use crate::infrastructure::device_tokens::RedisDeviceTokenRepository;
 use crate::infrastructure::mq::dlq_publisher::DlqPublisher;
 use crate::infrastructure::offline_outbox::RedisOfflineOutbox;
 use crate::infrastructure::rpc::OnlineServiceClient;
-use crate::infrastructure::vendor_trace::VendorTrace;
 use crate::interface::messaging::offline_consumer::{
     OfflinePushConsumerFactory, UsageCountedExecutor,
 };

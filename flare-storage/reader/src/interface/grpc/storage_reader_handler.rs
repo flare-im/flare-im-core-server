@@ -10,8 +10,8 @@ use tracing::error;
 
 use crate::application::handlers::MessageStorageQueryHandler;
 use crate::application::queries::{
-    GetMessageQuery, ListMessageTagsQuery, QueryMessagesBySeqQuery, QueryMessagesQuery,
-    SearchMessagesQuery,
+    GetMessageQuery, ListMessageTagsQuery, QueryConversationEventsQuery, QueryMessagesBySeqQuery,
+    QueryMessagesQuery, SearchMessagesQuery,
 };
 use crate::domain::model::{
     EventType, MessageExportTaskDraft, MessageWriteLedgerEntry as DomainMessageWriteLedgerEntry,
@@ -19,9 +19,9 @@ use crate::domain::model::{
 };
 use crate::domain::repository::MessageStorage;
 use crate::infrastructure::convert::{
-    edit_history_entry_to_proto, event_to_proto_or_default, event_type_from_proto_i32,
-    filter_expression_from_proto, mark_entry_to_proto, message_into_proto, message_to_proto,
-    reaction_item_to_proto, read_list_entry_to_proto,
+    datetime_to_timestamp, edit_history_entry_to_proto, event_to_proto_or_default,
+    event_type_from_proto_i32, filter_expression_from_proto, mark_entry_to_proto,
+    message_into_proto, message_to_proto, reaction_item_to_proto, read_list_entry_to_proto,
 };
 use flare_im_core_contracts::utils::extract_seq_from_message;
 use flare_im_core_service_kit::audit_effects::durable::StaffAudit;
@@ -1250,11 +1250,14 @@ where
             .query_handler
             .query_conversation_events_page(
                 &ctx,
-                &req.conversation_id,
-                req.after_seq,
-                req.before_seq,
-                req.limit,
-                req.event_type_filter,
+                QueryConversationEventsQuery {
+                    conversation_id: req.conversation_id,
+                    after_seq: req.after_seq,
+                    before_seq: req.before_seq,
+                    limit: req.limit,
+                    event_type_filter: req.event_type_filter,
+                },
+                event_to_proto_or_default,
             )
             .await
         {
@@ -1299,13 +1302,11 @@ where
             .get_conversation_message_head_grpc(&ctx, &req.conversation_id)
             .await
         {
-            Ok(Some((max_seq, last_message_id, last_timestamp))) => {
-                Ok(Response::new(GetConversationMessageHeadResponse {
-                    max_seq,
-                    last_message_id,
-                    last_timestamp,
-                }))
-            }
+            Ok(Some(head)) => Ok(Response::new(GetConversationMessageHeadResponse {
+                max_seq: head.max_seq,
+                last_message_id: head.last_message_id,
+                last_timestamp: datetime_to_timestamp(head.last_at),
+            })),
             Ok(None) => Ok(Response::new(GetConversationMessageHeadResponse {
                 max_seq: 0,
                 last_message_id: String::new(),

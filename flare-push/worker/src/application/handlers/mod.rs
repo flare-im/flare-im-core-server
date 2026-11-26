@@ -5,5 +5,7 @@ pub mod binding_delivery;
 pub mod digest_coalescer;
 mod online_gateway_delivery;
 pub mod vendor_governance;
+pub mod vendor_metrics;
+pub mod vendor_trace;
 
 pub use online_gateway_delivery::GatewayPushExecutor;

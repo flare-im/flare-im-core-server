@@ -3,10 +3,10 @@
 //! 负责会话QPS、群聊fanout、系统反压检查
 
 use flare_server_core::error::Result;
-use redis::{AsyncCommands, aio::ConnectionManager};
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 
+use crate::domain::ports::SessionQpsCounterPort;
 use crate::domain::service::RouteContext;
 
 /// 监控客户端trait，用于查询系统反压信号
@@ -59,8 +59,8 @@ pub struct FlowController<MC> {
     hot_session_threshold: u32,
     /// 是否启用反压检测
     backpressure_enabled: bool,
-    /// Redis客户端（用于QPS计数）
-    redis_client: Option<Arc<redis::Client>>,
+    /// 会话 QPS 计数（未配置时 QPS 视为 0）
+    session_qps_counter: Option<Arc<dyn SessionQpsCounterPort>>,
     /// 监控客户端（用于反压信号）
     monitoring_client: Option<Arc<MC>>,
     /// 热点会话缓存
@@ -79,14 +79,14 @@ impl<MC: MonitoringClient> FlowController<MC> {
             session_qps_limit: 50,
             hot_session_threshold: 100,
             backpressure_enabled: false,
-            redis_client: None,
+            session_qps_counter: None,
             monitoring_client: None,
             hot_sessions: Arc::new(RwLock::new(HashMap::new())),
         }
     }
 
-    pub fn with_redis_client(mut self, redis_client: Arc<redis::Client>) -> Self {
-        self.redis_client = Some(redis_client);
+    pub fn with_session_qps_counter(mut self, counter: Arc<dyn SessionQpsCounterPort>) -> Self {
+        self.session_qps_counter = Some(counter);
         self
     }
 
@@ -96,35 +96,12 @@ impl<MC: MonitoringClient> FlowController<MC> {
         self
     }
 
-    /// 获取Redis连接
-    async fn get_redis_connection(&self) -> Result<ConnectionManager> {
-        if let Some(client) = &self.redis_client {
-            Ok(ConnectionManager::new(client.as_ref().clone()).await?)
-        } else {
-            Err(flare_server_core::error::FlareError::system(
-                "Redis client not configured".to_string(),
-            ))
-        }
-    }
-
-    /// 查询会话QPS（使用Redis滑动窗口算法）
+    /// 查询会话QPS（经计数端口；未配置时为 0）
     async fn get_session_qps(&self, conversation_id: &str) -> Result<u32> {
-        if self.redis_client.is_none() {
-            return Ok(0);
+        match &self.session_qps_counter {
+            Some(counter) => counter.increment(conversation_id).await,
+            None => Ok(0),
         }
-
-        let mut conn = self.get_redis_connection().await?;
-        let key = format!("rate_limit:session_qps:{}", conversation_id);
-
-        // 增加计数器并设置过期时间（1秒窗口）
-        let count: u32 = conn.incr(&key, 1).await?;
-
-        // 如果是第一次设置，则设置过期时间
-        if count == 1 {
-            let _: () = conn.expire(&key, 1).await?;
-        }
-
-        Ok(count)
     }
 
     /// 查询JetStream Lag（反压信号之一）

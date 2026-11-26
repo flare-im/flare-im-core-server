@@ -22,12 +22,12 @@ use flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals
 use flare_server_core::auth::SignedContextVerifier;
 use flare_server_core::{SignedActorType, SignedFirstContextLayer, SignedFirstContextService};
 
-use crate::application::handlers::{ConversationCommandHandler, ConversationQueryHandler};
+use crate::bootstrap::{DefaultConversationCommandHandler, DefaultConversationQueryHandler};
 
 #[derive(Clone)]
 pub struct ConversationGrpcHandler {
-    pub(crate) command_handler: Arc<ConversationCommandHandler>,
-    pub(crate) query_handler: Arc<ConversationQueryHandler>,
+    pub(crate) command_handler: Arc<DefaultConversationCommandHandler>,
+    pub(crate) query_handler: Arc<DefaultConversationQueryHandler>,
     /// `PurgeConversationHistory` 的签名验证器（`FLARE_INTERNAL_CTX_PUBLIC_KEY`）。没有时该 RPC
     /// fail closed，见 [`manage_service::authorize_purge_history`]。
     pub(crate) purge_verifier: Option<SignedContextVerifier>,
@@ -40,8 +40,8 @@ pub struct ConversationGrpcHandler {
 
 impl ConversationGrpcHandler {
     pub fn new(
-        command_handler: Arc<ConversationCommandHandler>,
-        query_handler: Arc<ConversationQueryHandler>,
+        command_handler: Arc<DefaultConversationCommandHandler>,
+        query_handler: Arc<DefaultConversationQueryHandler>,
     ) -> Self {
         Self {
             command_handler,

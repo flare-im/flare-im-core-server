@@ -3,10 +3,10 @@
 //! as transport metadata, its absence forwards none, and a malformed or repeated one is refused as
 //! UNAUTHENTICATED before any plugin is called.
 use super::*;
-use crate::application::handler::admin_dispatch::tests::{
+use crate::application::handlers::admin_dispatch::tests::{
     ALLOW_EVIDENCE, Harness, READ, harness, staff_context_metadata,
 };
-use crate::application::handler::admin_dispatch::{
+use crate::application::handlers::admin_dispatch::{
     AdminPluginResult, PLUGIN_ADMIN_QUERY_OPERATION,
 };
 use crate::infrastructure::capability::InMemoryCapabilityGrants;

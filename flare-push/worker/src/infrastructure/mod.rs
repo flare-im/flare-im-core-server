@@ -12,5 +12,3 @@ pub mod push_text;
 pub mod rpc;
 pub(crate) mod vendor_http;
 pub mod vendor_jwt;
-pub mod vendor_metrics;
-pub mod vendor_trace;

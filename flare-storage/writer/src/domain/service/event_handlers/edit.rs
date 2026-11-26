@@ -2,7 +2,6 @@
 
 use crate::domain::model::{EditPayload, Event};
 use crate::domain::repository::{ArchiveStoreRepository, EventStreamRepository};
-use crate::infrastructure::convert;
 use flare_server_core::error::{ErrorCode, Result, map_infra_error};
 
 use super::{EventContext, append_event_and_stream};
@@ -17,8 +16,7 @@ where
     E: EventStreamRepository + Send + Sync,
 {
     let message_id = edit.server_msg_id.as_str();
-    let content_text_opt = convert::content_bytes_to_text(&edit.new_content);
-    let content_text = content_text_opt.as_deref();
+    let content_text = edit.new_content_text.as_deref();
     ctx.repo
         .update_message_content(
             ctx.ctx,

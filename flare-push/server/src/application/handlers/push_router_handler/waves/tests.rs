@@ -16,6 +16,7 @@ use crate::application::handlers::notify_wave::NotifyWaves;
 use crate::domain::model::{NotifyPolicy, TenantNotifyPolicy};
 use crate::domain::repository::ParticipantPage;
 use crate::infrastructure::notify::MemoryGateStore;
+use async_trait::async_trait;
 
 const GROUP: &str = "g-1";
 

@@ -15,12 +15,12 @@ use serde_json::Value;
 use tonic::metadata::MetadataMap;
 use tonic::{Request, Status};
 
+use crate::application::handlers::PluginRouteBook;
 use crate::domain::capability::CapabilityPolicyBackend;
 use crate::domain::capability::{
     CapabilityDispatchCommand, CapabilityDispatchResult, CapabilityError, Result,
     require_dispatch_tenant,
 };
-use crate::infrastructure::capability::PluginRouteBook;
 use crate::infrastructure::capability::plugin_channel::resolve_plugin_channel;
 use flare_im_core_capability_core::plugin::{
     authorization::PluginInvocation, invocation::PluginCallClaims, resource::HostCapability,
@@ -1168,11 +1168,10 @@ async fn client_ui_catalog(
         .filter(|(plugin_id, _)| !available.contains(plugin_id.as_str()))
         .map(|(plugin_id, reason)| UiUnavailablePlugin { plugin_id, reason })
         .collect();
-    result.payment_provider =
-        crate::infrastructure::config::plugin_payment_provider::catalog_payment_provider(
-            routes.payment_provider.as_deref(),
-            &result.plugins,
-        );
+    result.payment_provider = crate::domain::plugin::payment_provider::catalog_payment_provider(
+        routes.payment_provider.as_deref(),
+        &result.plugins,
+    );
     let value = serde_json::to_value(result)
         .map_err(|_| CapabilityError::System("plugin UI encoding failed".into()))?;
     Ok(CapabilityDispatchResult::ok(

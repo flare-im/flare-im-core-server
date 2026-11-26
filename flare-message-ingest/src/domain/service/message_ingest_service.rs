@@ -23,7 +23,7 @@ use tracing::instrument;
 
 use crate::domain::model::{MessageDefaults, MessageSubmission};
 use crate::domain::repository::{
-    PushRepository, RecipientRepository, WalRepository, WalRepositoryItem, needs_member_lookup,
+    PushRepository, RecipientRepository, WalRepository, needs_member_lookup,
 };
 use crate::domain::{MessageProfile, PersistenceMode};
 use flare_im_core_message_pipeline::MqPushRepository;
@@ -39,7 +39,7 @@ pub struct MessageIngestService {
     /// 接收者仓储
     recipient_repository: Arc<dyn RecipientRepository>,
     /// WAL 仓储
-    wal_repository: Arc<WalRepositoryItem>,
+    wal_repository: Arc<dyn WalRepository>,
     /// 序列号分配器
     sequence_allocator: Arc<SequenceAllocator>,
     /// 默认值配置
@@ -66,7 +66,7 @@ impl MessageIngestService {
     pub fn new(
         push_repository: Arc<MqPushRepository>,
         recipient_repository: Arc<dyn RecipientRepository>,
-        wal_repository: Arc<WalRepositoryItem>,
+        wal_repository: Arc<dyn WalRepository>,
         sequence_allocator: Arc<SequenceAllocator>,
         defaults: MessageDefaults,
         options: MessageIngestServiceOptions,

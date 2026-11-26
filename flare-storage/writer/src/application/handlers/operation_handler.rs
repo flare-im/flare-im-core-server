@@ -9,15 +9,9 @@ use tracing::instrument;
 
 use crate::application::commands::ProcessEventCommand;
 use crate::domain::model::PersistenceResult;
+use crate::domain::repository::{ArchiveStoreRepository, EventStreamRepository};
 use crate::domain::service::EventApplicationService;
 use crate::domain::service::event_handlers;
-use crate::infrastructure::persistence::repository::event_stream::PostgresEventStreamStore;
-use crate::infrastructure::persistence::repository::postgres_store::PostgresMessageStore;
-
-// 类型别名
-type ArchiveRepo = PostgresMessageStore;
-type EventStreamRepo = PostgresEventStreamStore;
-type EventApplicationServiceType = EventApplicationService<ArchiveRepo, EventStreamRepo>;
 
 /// 操作事件与事件流中同一位置上的另一个事件冲突（[`EventApplicationService::process_event`] 的
 /// `HttpConflict`）。重试不会改变已有行，不可重试。
@@ -25,14 +19,22 @@ pub fn is_operation_conflict(error: &FlareError) -> bool {
     error.code() == Some(ErrorCode::HttpConflict)
 }
 
-pub struct MessageOperationCommandHandler {
-    event_service: Arc<EventApplicationServiceType>,
+pub struct MessageOperationCommandHandler<A, E>
+where
+    A: ArchiveStoreRepository + Send + Sync,
+    E: EventStreamRepository + Send + Sync,
+{
+    event_service: Arc<EventApplicationService<A, E>>,
     metrics: Arc<StorageWriterMetrics>,
 }
 
-impl MessageOperationCommandHandler {
+impl<A, E> MessageOperationCommandHandler<A, E>
+where
+    A: ArchiveStoreRepository + Send + Sync,
+    E: EventStreamRepository + Send + Sync,
+{
     pub fn new(
-        event_service: Arc<EventApplicationServiceType>,
+        event_service: Arc<EventApplicationService<A, E>>,
         metrics: Arc<StorageWriterMetrics>,
     ) -> Self {
         Self {

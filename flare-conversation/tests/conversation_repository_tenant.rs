@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use chrono::Utc;
+use flare_conversation::bootstrap::DefaultConversationDomainService;
 use flare_conversation::bootstrap::config::ConversationConfig;
 use flare_conversation::domain::model::{
     ConflictResolutionPolicy, Conversation, ConversationDomainConfig, ConversationFilter,
@@ -18,7 +19,6 @@ use flare_conversation::domain::model::{
     UpdateConversationUserSettingsPatch,
 };
 use flare_conversation::domain::repository::ConversationRepository;
-use flare_conversation::domain::service::DefaultConversationDomainService;
 use flare_conversation::infrastructure::persistence::PostgresConversationRepository;
 use flare_conversation::infrastructure::persistence::redis_presence::RedisPresenceRepository;
 use flare_server_core::context::Context;

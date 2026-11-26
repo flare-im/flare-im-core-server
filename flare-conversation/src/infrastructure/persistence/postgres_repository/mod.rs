@@ -204,8 +204,10 @@ pub struct PostgresConversationRepository {
     message_cache: Option<Arc<dyn MessageCacheInvalidator>>,
 }
 
-impl PostgresConversationRepository {
-    pub(crate) async fn external_roster_channel(
+impl crate::domain::repository::ConversationRosterOwnerRepository
+    for PostgresConversationRepository
+{
+    async fn external_roster_channel(
         &self,
         ctx: &flare_server_core::context::Context,
         conversation_id: &str,
@@ -223,7 +225,9 @@ impl PostgresConversationRepository {
         .await
         .map_err(|error| map_infra_error(error, ErrorCode::DatabaseError, "read conversation roster owner"))
     }
+}
 
+impl PostgresConversationRepository {
     /// 创建PostgreSQL Conversation Repository
     pub fn new(pool: Arc<PgPool>, config: Arc<ConversationConfig>) -> Self {
         Self {

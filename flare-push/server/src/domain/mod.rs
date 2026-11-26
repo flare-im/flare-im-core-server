@@ -2,6 +2,7 @@
 
 pub mod model;
 pub mod notify_inputs;
+pub mod ports;
 pub mod push_metadata;
 pub mod repository;
 

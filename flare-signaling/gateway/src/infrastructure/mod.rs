@@ -2,4 +2,3 @@
 
 pub mod adapters;
 pub mod connection_context;
-pub mod error;

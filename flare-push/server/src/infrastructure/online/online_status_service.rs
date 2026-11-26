@@ -448,6 +448,27 @@ async fn query_online_service(
     Ok(out)
 }
 
+#[async_trait::async_trait]
+impl crate::domain::ports::OnlineStatusReader for OnlineStatusService {
+    async fn device_reachability(
+        &self,
+        ctx: &Ctx,
+        user_ids: &[String],
+    ) -> Result<HashMap<String, UserReachability>> {
+        OnlineStatusService::device_reachability(self, ctx, user_ids).await
+    }
+    fn default_tenant_id(&self) -> &str {
+        OnlineStatusService::default_tenant_id(self)
+    }
+}
+
+#[async_trait::async_trait]
+impl crate::domain::ports::ConversationOnlineIndexReader for OnlineStatusService {
+    async fn online_user_ids(&self, ctx: &Ctx, conversation_id: &str) -> Result<Vec<String>> {
+        OnlineStatusService::conversation_online_user_ids(self, ctx, conversation_id).await
+    }
+}
+
 #[cfg(test)]
 mod device_reachability_tests {
     use super::*;

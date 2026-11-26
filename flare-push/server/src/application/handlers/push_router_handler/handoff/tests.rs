@@ -9,6 +9,7 @@ use super::super::tests::{
     MockPushTaskPublisher, message_request, offline_tasks, tenant_ctx, text_message,
 };
 use super::*;
+use async_trait::async_trait;
 
 fn item(conversation_id: &str, seq: u64, message_id: &str) -> DeviceHandoffItem {
     DeviceHandoffItem {

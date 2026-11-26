@@ -1,5 +1,5 @@
 //! The plugin host bridge listener: plugins read resources and publish entity state here.
-use crate::application::handler::resource_bridge::{BridgeCredential, ResourceBridge};
+use crate::application::handlers::resource_bridge::{BridgeCredential, ResourceBridge};
 use crate::domain::capability::CapabilityError;
 use flare_grpc_proto::capability::{
     GenericRequest, GenericResponse, plugin_host_bridge_server::PluginHostBridge,

@@ -31,16 +31,15 @@ use super::administer::{
     HookAdministrator, PLATFORM_WRITE_OPERATIONS, READ_OPERATIONS, WRITE_OPERATIONS,
     dispatch_hook_administer,
 };
-use crate::application::handler::admin_dispatch::{
+use crate::application::handlers::PluginRouteBook;
+use crate::application::handlers::admin_dispatch::{
     AdminCall, AdminEvidence, AdminIntent, AdminOutcome, AdminPluginRequest, admin_evidence_action,
     dispatch_admin,
 };
-use crate::application::handler::{VerifiedDispatchOrigin, dispatch_capability_command};
+use crate::application::handlers::{VerifiedDispatchOrigin, dispatch_capability_command};
 use crate::application::queries::list_registered_capabilities;
 use crate::domain::capability::{CapabilityDispatchCommand, CapabilityPolicyBackend};
-use crate::infrastructure::capability::{
-    CapabilityExtensionRegistry, DispatchRateLimiter, PluginRouteBook,
-};
+use crate::infrastructure::capability::{CapabilityExtensionRegistry, DispatchRateLimiter};
 use crate::infrastructure::config::CapabilityRuntimeConfig;
 use crate::infrastructure::persistence::PostgresCapabilityAuditLog;
 use crate::interface::grpc::hooks::HookServiceServer;
@@ -398,9 +397,10 @@ impl CapabilityService for CapabilityGrpcServer {
             message_id: (!r.message_id.is_empty()).then_some(r.message_id),
         };
 
+        let dispatch_routes = self.registry.dispatch_routes().await;
         let fut = dispatch_capability_command(
             &ctx,
-            &self.registry,
+            &dispatch_routes,
             &self.plugin_routes,
             &self.policy,
             self.runtime.plugin_call_timeout,

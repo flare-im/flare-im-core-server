@@ -12,8 +12,8 @@ use flare_im_core_contracts::Ctx;
 use flare_im_core_service_kit::gateway::GatewayRouter;
 use flare_server_core::{SignedActorType, SignedContextIdentity, SignedContextSigner};
 
+use crate::domain::model::AuthenticatedConnectionOrigin;
 use crate::domain::service::IRealtimeBroadcastPort;
-use crate::infrastructure::connection_context::AuthenticatedConnectionOrigin;
 
 pub struct GatewayRealtimeBroadcast {
     router: Arc<GatewayRouter>,

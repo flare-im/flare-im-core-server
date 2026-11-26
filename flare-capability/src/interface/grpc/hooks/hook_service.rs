@@ -23,7 +23,7 @@ use flare_server_core::utils::require_ctx_from_request;
 use std::sync::Arc;
 use tonic::{Request, Response, Status};
 
-use crate::application::handler::HookQueryHandler;
+use crate::application::handlers::HookQueryHandler;
 use crate::domain::hook_integration::validate_hook_item;
 use crate::domain::model::{
     HookConfigItem, HookExecutionFilter, HookExecutionScope, HookExecutionStatistics,

@@ -76,7 +76,7 @@ impl SyncService {
         self.port
             .forward_sync(tx, sync)
             .await
-            .map_err(crate::infrastructure::error::server_error_to_core)
+            .map_err(crate::error::server_error_to_core)
     }
 }
 

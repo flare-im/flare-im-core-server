@@ -5,7 +5,10 @@ use tracing::info;
 
 mod wire;
 
-pub use wire::ApplicationContext;
+pub use wire::{
+    ApplicationContext, DefaultConversationCommandHandler, DefaultConversationDomainService,
+    DefaultConversationQueryHandler,
+};
 
 /// 进程入口：初始化日志后启动服务。
 pub async fn run() -> flare_server_core::error::Result<()> {

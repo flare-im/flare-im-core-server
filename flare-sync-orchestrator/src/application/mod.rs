@@ -7,4 +7,4 @@ pub mod error;
 pub mod handlers;
 pub mod queries;
 
-pub use error::{discovery_unavailable, flare_from_tonic_status, require_nonempty_conversation_id};
+pub use error::{discovery_unavailable, require_nonempty_conversation_id};

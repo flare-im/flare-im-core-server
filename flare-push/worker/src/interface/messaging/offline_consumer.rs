@@ -26,9 +26,9 @@ use flare_server_core::mq::consumer::{ConsumerError, Message, MessageHandler, Me
 use prost::Message as _;
 use tracing::instrument;
 
+use crate::application::handlers::vendor_trace::{VendorEvent, VendorOutcome, VendorTrace};
 use crate::domain::offline_delivery::{OfflinePushExecutor, validate_offline_task};
 use crate::infrastructure::mq::dlq_publisher::DlqPublisher;
-use crate::infrastructure::vendor_trace::{VendorEvent, VendorOutcome, VendorTrace};
 
 #[cfg(test)]
 const DEFAULT_OFFLINE_PARKING_CAPACITY: usize = 4096;
@@ -120,7 +120,7 @@ impl OfflinePushExecutor for UsageCountedExecutor {
         )
         .await
         .unwrap_or_else(|_| {
-            Err(crate::infrastructure::vendor_http::failure(
+            Err(crate::domain::vendor_delivery::vendor_unavailable(
                 "offline delivery deadline; acceptance unknown",
             ))
         });
@@ -334,7 +334,7 @@ impl MessageHandler for OfflinePushHandler {
         )
         .await
         .unwrap_or_else(|_| {
-            Err(crate::infrastructure::vendor_http::failure(
+            Err(crate::domain::vendor_delivery::vendor_unavailable(
                 "offline delivery deadline; acceptance unknown",
             ))
         });

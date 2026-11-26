@@ -18,16 +18,16 @@ use std::time::Duration;
 use flare_core_base::context::Ctx;
 
 use crate::domain::capability::{
-    CapabilityDispatchCommand, CapabilityDispatchResult, CapabilityPolicyBackend, Result,
-    require_dispatch_tenant,
+    CapabilityDispatchCommand, CapabilityDispatchResult, CapabilityDispatchRoute,
+    CapabilityPolicyBackend, Result, require_dispatch_tenant,
 };
 
-use crate::infrastructure::capability::{CapabilityExtensionRegistry, PluginRouteBook};
+use crate::application::handlers::PluginRouteBook;
 
 /// `CapabilityService.Dispatch` 的应用入口：装配端口后调用领域服务。
 pub async fn dispatch_capability_command(
     ctx: &Ctx,
-    registry: &CapabilityExtensionRegistry,
+    dispatch_routes: &[Arc<dyn CapabilityDispatchRoute>],
     plugin_routes: &Arc<PluginRouteBook>,
     policy: &Arc<dyn CapabilityPolicyBackend>,
     plugin_timeout: Duration,
@@ -42,7 +42,7 @@ pub async fn dispatch_capability_command(
 
     // 插件声明不能选择或降低宿主授权策略。内建路由要有打开的租户开关，缺开关即拒；
     // 远端插件调用按授权快照判定。
-    for route in registry.dispatch_routes().await {
+    for route in dispatch_routes {
         if route.matches(&req.capability_id) {
             policy
                 .ensure_tenant_capability_enabled(&tenant, &req.capability_id)
@@ -75,7 +75,8 @@ mod tests {
         CapabilityError, CapabilityPolicyBackend, Result,
     };
 
-    use crate::infrastructure::capability::{CapabilityExtensionRegistry, PluginRouteBook};
+    use crate::application::handlers::PluginRouteBook;
+    use crate::infrastructure::capability::CapabilityExtensionRegistry;
 
     /// 放行一切的策略后端：这些用例验的是**路由选择**，不是授权。
     struct AllowAll;
@@ -144,7 +145,7 @@ mod tests {
         let routes = Arc::new(PluginRouteBook::new());
         dispatch_capability_command(
             &ctx,
-            registry,
+            &registry.dispatch_routes().await,
             &routes,
             &policy,
             Duration::from_millis(50),
@@ -258,7 +259,7 @@ mod tests {
             req.tenant_id = tenant_id.map(str::to_string);
             let error = dispatch_capability_command(
                 &ctx,
-                &registry,
+                &registry.dispatch_routes().await,
                 &routes,
                 &policy,
                 Duration::from_millis(50),

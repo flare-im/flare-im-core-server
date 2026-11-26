@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use crate::application::handler::HookQueryHandler;
+use crate::application::handlers::HookQueryHandler;
 use crate::bootstrap::wire::database::HookConfigRepository;
 use crate::domain::repository::HookExecutionRepository;
 use crate::infrastructure::config::HookRetentionConfig;

@@ -16,19 +16,20 @@ pub struct PluginRouteBook {
     /// Plugin entity shared state publishing (call results and the bridge write); `None` without
     /// a database or an Orchestrator authority: shared state is then never published.
     pub(crate) state_publisher:
-        Option<Arc<crate::application::handler::plugin_state::PluginStatePublisher>>,
+        Option<Arc<crate::application::handlers::plugin_state::PluginStatePublisher>>,
     /// Plugin entity bindings (the database): card actions are checked against them and a posted
     /// card is bound at once. `None` without a database: calls naming an entity are refused.
     pub(crate) entity_bindings:
         Option<Arc<dyn crate::domain::repository::plugin_state::PluginEntityBindingStore>>,
     /// Platform posting of the card a call result carries (`data.message`).
-    pub(crate) card_poster: Option<Arc<crate::application::handler::plugin_card::PluginCardPoster>>,
+    pub(crate) card_poster:
+        Option<Arc<crate::application::handlers::plugin_card::PluginCardPoster>>,
     /// The entity lifecycle outbox (`post_failed` and `recalled` notifications to plugins).
     pub(crate) lifecycle:
         Option<Arc<dyn crate::domain::repository::entity_lifecycle::EntityLifecycleOutbox>>,
     /// The deployment's web bundle switch and the client catalog's variant selection cache.
     pub(crate) catalog_selection:
-        Arc<crate::application::handler::catalog_selection::CatalogSelection>,
+        Arc<crate::application::handlers::catalog_selection::CatalogSelection>,
     /// `plugin.paymentProvider`: the transient operation that checks payment credentials
     /// ([`crate::infrastructure::config::plugin_payment_provider`]); `None` names no provider.
     pub(crate) payment_provider: Option<String>,
@@ -48,7 +49,7 @@ impl PluginRouteBook {
     }
     pub fn with_state_publisher(
         mut self,
-        publisher: Option<Arc<crate::application::handler::plugin_state::PluginStatePublisher>>,
+        publisher: Option<Arc<crate::application::handlers::plugin_state::PluginStatePublisher>>,
     ) -> Self {
         self.state_publisher = publisher;
         self
@@ -64,7 +65,7 @@ impl PluginRouteBook {
     }
     pub fn with_card_posting(
         mut self,
-        poster: Option<Arc<crate::application::handler::plugin_card::PluginCardPoster>>,
+        poster: Option<Arc<crate::application::handlers::plugin_card::PluginCardPoster>>,
         lifecycle: Option<
             Arc<dyn crate::domain::repository::entity_lifecycle::EntityLifecycleOutbox>,
         >,
@@ -77,9 +78,9 @@ impl PluginRouteBook {
     /// variants only (the client's bundle runtime is ignored).
     pub fn with_web_bundles(mut self, enabled: bool) -> Self {
         self.catalog_selection = Arc::new(
-            crate::application::handler::catalog_selection::CatalogSelection::new(
+            crate::application::handlers::catalog_selection::CatalogSelection::new(
                 enabled,
-                crate::application::handler::catalog_selection::SELECTION_CACHE_CAPACITY,
+                crate::application::handlers::catalog_selection::SELECTION_CACHE_CAPACITY,
             ),
         );
         self

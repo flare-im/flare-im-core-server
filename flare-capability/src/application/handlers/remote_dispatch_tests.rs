@@ -1,5 +1,5 @@
 use super::*;
-use crate::application::handler::plugin_state::tests::{with_features, with_manifest};
+use crate::application::handlers::plugin_state::tests::{with_features, with_manifest};
 use crate::domain::repository::PluginAuthorizationReader;
 use crate::infrastructure::capability::InMemoryCapabilityGrants;
 use ed25519_dalek::{
@@ -1355,12 +1355,12 @@ async fn catalog_cross_plugin_pages_require_an_enabled_approved_destination() {
 
 mod plugin_state_and_catalog {
     use super::*;
-    use crate::application::handler::plugin_card::PluginCardPoster;
-    use crate::application::handler::plugin_card::tests::{MemoryOutbox, ScriptedDelivery};
-    use crate::application::handler::plugin_state::tests::{
+    use crate::application::handlers::plugin_card::PluginCardPoster;
+    use crate::application::handlers::plugin_card::tests::{MemoryOutbox, ScriptedDelivery};
+    use crate::application::handlers::plugin_state::tests::{
         MemoryBindings, RecordingSink, poll_snapshot, publisher,
     };
-    use crate::application::handler::plugin_test_server::PluginServer;
+    use crate::application::handlers::plugin_test_server::PluginServer;
     use flare_im_core_service_kit::plugin_platform::{
         PLUGIN_CARD_UNBOUND, PLUGIN_MESSAGE_RECALLED, PLUGIN_PERMISSION_DENIED,
     };
@@ -1420,7 +1420,7 @@ mod plugin_state_and_catalog {
     }
 
     async fn harness_answering(
-        respond: Arc<crate::application::handler::plugin_test_server::Respond>,
+        respond: Arc<crate::application::handlers::plugin_test_server::Respond>,
     ) -> Harness {
         let plugin = PluginServer::start(respond).await;
         let reader = Arc::new(Projection(Mutex::new(Some(poll_snapshot(
@@ -1692,7 +1692,7 @@ mod plugin_state_and_catalog {
     fn two_card_snapshot(
         authority: String,
     ) -> flare_im_core_capability_core::plugin::runtime::PluginRuntimeSnapshot {
-        use crate::application::handler::plugin_state::tests::POLL_MANIFEST;
+        use crate::application::handlers::plugin_state::tests::POLL_MANIFEST;
         let mut raw: Value = serde_json::from_str(POLL_MANIFEST).unwrap();
         let mut second = raw["clientExtensions"]["contributions"][0].clone();
         second["id"] = json!("example.poll.card2");

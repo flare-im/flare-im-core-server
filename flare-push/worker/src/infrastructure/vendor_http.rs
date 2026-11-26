@@ -1,5 +1,6 @@
 //! Shared transport bounds; never return provider bodies, bearer tokens, or request URLs.
-use flare_server_core::{ErrorCode, FlareError};
+use crate::domain::vendor_delivery::vendor_unavailable;
+use flare_server_core::FlareError;
 use std::time::Duration;
 
 pub fn client() -> Result<reqwest::Client, FlareError> {
@@ -10,10 +11,7 @@ pub fn client() -> Result<reqwest::Client, FlareError> {
         .retry(reqwest::retry::never())
         .no_proxy()
         .build()
-        .map_err(|_| failure("push HTTP configuration rejected"))
-}
-pub fn failure(message: &'static str) -> FlareError {
-    FlareError::localized(ErrorCode::ServiceUnavailable, message)
+        .map_err(|_| vendor_unavailable("push HTTP configuration rejected"))
 }
 /// `Retry-After` of a vendor answer (seconds; read before the body is consumed).
 pub fn retry_after(response: &reqwest::Response) -> Option<Duration> {
@@ -29,12 +27,12 @@ pub async fn body(mut response: reqwest::Response) -> Result<String, FlareError>
     while let Some(chunk) = response
         .chunk()
         .await
-        .map_err(|_| failure("push response unavailable"))?
+        .map_err(|_| vendor_unavailable("push response unavailable"))?
     {
         if bytes.len().saturating_add(chunk.len()) > 16 * 1024 {
-            return Err(failure("push response exceeds limit"));
+            return Err(vendor_unavailable("push response exceeds limit"));
         }
         bytes.extend_from_slice(&chunk);
     }
-    String::from_utf8(bytes).map_err(|_| failure("push response is not UTF-8"))
+    String::from_utf8(bytes).map_err(|_| vendor_unavailable("push response is not UTF-8"))
 }

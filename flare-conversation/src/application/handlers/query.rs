@@ -9,10 +9,12 @@ use crate::application::queries::{
     ConversationBootstrapQuery, GetConversationDetailQuery, ListConversationsQuery,
     SearchConversationsQuery, SyncMessagesQuery,
 };
-use crate::domain::service::DefaultConversationDomainService;
+use crate::domain::repository::{
+    ConversationRepository, ConversationRosterOwnerRepository, MessageProvider,
+    NotificationSettingsRepository, PresenceRepository,
+};
+use crate::domain::service::ConversationDomainService;
 use crate::domain::service::conversation_domain_service::ConversationBootstrapOutput;
-use crate::infrastructure::persistence::PostgresConversationRepository;
-use crate::infrastructure::rpc::StorageReaderClient;
 
 use super::settings_owner;
 
@@ -20,16 +22,21 @@ mod admin;
 
 pub use admin::ConversationAdminQueryHandler;
 /// 会话查询处理器
-pub struct ConversationQueryHandler {
-    conversation_repo: Arc<PostgresConversationRepository>,
-    domain_service: Arc<DefaultConversationDomainService>,
+pub struct ConversationQueryHandler<CR, PR, MP> {
+    conversation_repo: Arc<CR>,
+    domain_service: Arc<ConversationDomainService<CR, PR, MP>>,
 }
 
-impl ConversationQueryHandler {
+impl<CR, PR, MP> ConversationQueryHandler<CR, PR, MP>
+where
+    CR: ConversationRepository + NotificationSettingsRepository + ConversationRosterOwnerRepository,
+    PR: PresenceRepository,
+    MP: MessageProvider,
+{
     pub fn new(
-        conversation_repo: Arc<PostgresConversationRepository>,
-        _message_provider: Option<Arc<StorageReaderClient>>,
-        domain_service: Arc<DefaultConversationDomainService>,
+        conversation_repo: Arc<CR>,
+        _message_provider: Option<Arc<MP>>,
+        domain_service: Arc<ConversationDomainService<CR, PR, MP>>,
     ) -> Self {
         Self {
             conversation_repo,

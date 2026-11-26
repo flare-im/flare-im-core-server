@@ -19,18 +19,18 @@ use flare_server_core::error::{ErrorCode, FlareError, Result, map_infra_error};
 use flare_im_core_service_kit::gateway::{GatewayRouter, GatewayRouterTrait};
 
 use crate::domain::model::GatewayPushTarget;
+use crate::domain::ports::OnlineDevicePort;
 use crate::domain::push_routing::{
     merge_push_ack_for_gateway, merge_push_custom_for_gateway, merge_push_notification_for_gateway,
     partition_targets_by_gateway, select_push_targets,
 };
-use crate::infrastructure::rpc::OnlineServiceClient;
 
 const DEFAULT_DEVICE_ROUTE_CACHE_TTL: Duration = Duration::from_secs(5);
 const DEVICE_ROUTE_CACHE_MAX_USERS: usize = 4096;
 const DEVICE_ROUTE_CACHE_TTL_ENV: &str = "FLARE_PUSH_DEVICE_ROUTE_CACHE_TTL_MS";
 
 pub struct GatewayPushExecutor {
-    online: Arc<OnlineServiceClient>,
+    online: Arc<dyn OnlineDevicePort>,
     gateway_router: Arc<GatewayRouter>,
     device_cache: tokio::sync::Mutex<HashMap<String, CachedDevices>>,
 }
@@ -42,7 +42,7 @@ struct CachedDevices {
 }
 
 impl GatewayPushExecutor {
-    pub fn new(online: Arc<OnlineServiceClient>, gateway_router: Arc<GatewayRouter>) -> Self {
+    pub fn new(online: Arc<dyn OnlineDevicePort>, gateway_router: Arc<GatewayRouter>) -> Self {
         Self {
             online,
             gateway_router,

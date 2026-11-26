@@ -131,6 +131,28 @@ impl PushServerMqPublisher {
     }
 }
 
+#[async_trait::async_trait]
+impl crate::domain::ports::PushTaskPublisher for PushServerMqPublisher {
+    async fn publish_online_task(
+        &self,
+        ctx: &Ctx,
+        key: Option<&str>,
+        payload: Vec<u8>,
+    ) -> Result<()> {
+        PushServerMqPublisher::publish_online_task(self, ctx, key, payload).await
+    }
+
+    async fn publish_offline_task(
+        &self,
+        ctx: &Ctx,
+        lane: OfflineLane,
+        key: Option<&str>,
+        payload: Vec<u8>,
+    ) -> Result<()> {
+        PushServerMqPublisher::publish_offline_task(self, ctx, lane, key, payload).await
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

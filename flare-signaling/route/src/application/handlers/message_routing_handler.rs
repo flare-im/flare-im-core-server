@@ -14,9 +14,9 @@ use flare_server_core::flare_err;
 use tracing::instrument;
 
 use crate::application::dto::{MessageRouteResult, build_route_metadata};
+use crate::domain::ports::BusinessForwardPort;
 use crate::domain::service::RouteContext;
 use crate::domain::value_objects::DefaultFlowController;
-use crate::infrastructure::forwarder::MessageForwarder;
 
 fn build_route_ctx_for_flow(ctx: &Context, svid: &str, message: &Message) -> Option<RouteContext> {
     let conversation_id = if message.conversation_id.is_empty() {
@@ -39,13 +39,13 @@ fn build_route_ctx_for_flow(ctx: &Context, svid: &str, message: &Message) -> Opt
 }
 
 pub struct MessageRoutingHandler {
-    message_forwarder: Arc<MessageForwarder>,
+    message_forwarder: Arc<dyn BusinessForwardPort>,
     flow_controller: Option<Arc<DefaultFlowController>>,
 }
 
 impl MessageRoutingHandler {
     pub fn new(
-        message_forwarder: Arc<MessageForwarder>,
+        message_forwarder: Arc<dyn BusinessForwardPort>,
         flow_controller: Option<Arc<DefaultFlowController>>,
     ) -> Self {
         Self {

@@ -18,11 +18,11 @@ use std::time::{Duration, Instant};
 use sha2::{Digest, Sha256};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
+use crate::application::handlers::vendor_metrics;
 use crate::domain::vendor_delivery::Vendor;
 use crate::domain::vendor_policy::{
     BreakerPass, BreakerSignal, BreakerState, CircuitBreaker, TokenBucket, VendorLimits,
 };
-use crate::infrastructure::vendor_metrics;
 
 /// How long a caller may wait for a token of the local rate limit before the application
 /// counts as throttled: absorbs jitter without holding a consumer slot.

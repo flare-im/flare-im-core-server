@@ -1,7 +1,5 @@
-//! 查询处理器（查询侧）- 直接调用基础设施层，不经过领域服务
-//!
-//! 在 CQRS 架构中，查询侧通常直接调用基础设施层（仓储实现），
-//! 因为查询是只读操作，不涉及业务逻辑，不需要经过领域层。
+//! 查询处理器（查询侧）：只经领域读端口 [`MessageStorage`] 读取，不依赖基础设施实现；
+//! proto 转换由 interface 层提供。
 
 use chrono::{DateTime, Utc};
 use flare_im_core_contracts::message::{Message, message_to_proto};
@@ -13,13 +11,14 @@ use std::sync::Arc;
 use tracing::instrument;
 
 use crate::application::queries::{
-    GetMessageQuery, ListMessageTagsQuery, QueryMessageOperationsQuery, QueryMessagesBySeqQuery,
-    QueryMessagesQuery, SearchMessagesQuery,
+    GetMessageQuery, ListMessageTagsQuery, QueryConversationEventsQuery,
+    QueryMessageOperationsQuery, QueryMessagesBySeqQuery, QueryMessagesQuery, SearchMessagesQuery,
 };
 use crate::domain::model::plugin_card::PluginCardCarrier;
-use crate::domain::model::{Event, MessageWriteLedgerEntry, MessageWriteLedgerQuery};
+use crate::domain::model::{
+    ConversationMessageHead, Event, MessageWriteLedgerEntry, MessageWriteLedgerQuery,
+};
 use crate::domain::repository::MessageStorage;
-use crate::infrastructure::convert::{datetime_to_timestamp, event_to_proto_or_default};
 
 /// 存储失败的统一包装：存储层已分类的错误（带错误码：数据库或缓存连不上、超时、解码失败、不支持、
 /// 参数错误、无权限等，见 `infrastructure::persistence::db_error`）原样上报，gRPC 层按错误码回对应
@@ -414,16 +413,25 @@ where
     }
 
     /// 会话事件分页（多取 1 条判断 `has_more`），供 gRPC `QueryConversationEvents` 使用
-    #[instrument(skip(self, ctx, event_type_filter))]
+    #[instrument(skip(self, ctx, query, to_proto), fields(
+        conversation_id = %query.conversation_id,
+        after_seq = query.after_seq,
+        before_seq = query.before_seq,
+        limit = query.limit,
+    ))]
     pub async fn query_conversation_events_page(
         &self,
         ctx: &flare_server_core::context::Ctx,
-        conversation_id: &str,
-        after_seq: i64,
-        before_seq: i64,
-        limit: i32,
-        event_type_filter: Vec<i32>,
+        query: QueryConversationEventsQuery,
+        to_proto: impl Fn(&Event) -> flare_proto::common::Event,
     ) -> Result<(Vec<flare_proto::common::Event>, i64, bool, String)> {
+        let QueryConversationEventsQuery {
+            conversation_id,
+            after_seq,
+            before_seq,
+            limit,
+            event_type_filter,
+        } = query;
         let tenant_id = required_tenant_id(ctx)?;
         let want = limit.clamp(1, 500);
         let mut rows = self
@@ -431,7 +439,7 @@ where
             .query_events(
                 ctx,
                 &tenant_id,
-                conversation_id,
+                &conversation_id,
                 after_seq,
                 before_seq,
                 want + 1,
@@ -444,8 +452,7 @@ where
             rows.truncate(want as usize);
         }
         let last_seq = rows.last().map(|e| e.seq as i64).unwrap_or(after_seq);
-        let mut events: Vec<flare_proto::common::Event> =
-            rows.iter().map(event_to_proto_or_default).collect();
+        let mut events: Vec<flare_proto::common::Event> = rows.iter().map(to_proto).collect();
         // Messages carried by message events are marked like any message page.
         let mut page: Vec<&mut dyn PluginCardCarrier> = events
             .iter_mut()
@@ -470,16 +477,11 @@ where
         &self,
         ctx: &flare_server_core::context::Ctx,
         conversation_id: &str,
-    ) -> Result<Option<(i64, String, Option<prost_types::Timestamp>)>> {
-        let head = self
-            .storage
+    ) -> Result<Option<ConversationMessageHead>> {
+        self.storage
             .get_conversation_message_head(ctx, conversation_id)
             .await
-            .map_err(|e| storage_error(e, "Database query failed"))?;
-        Ok(head.map(|h| {
-            let ts = datetime_to_timestamp(h.last_at);
-            (h.max_seq, h.last_message_id, ts)
-        }))
+            .map_err(|e| storage_error(e, "Database query failed"))
     }
 
     /// 获取会话最大序号
@@ -874,7 +876,17 @@ mod tests {
             Arc::new(Context::with_request_id("req-sync-events").with_tenant_id("tenant-a"));
 
         handler
-            .query_conversation_events_page(&ctx, "conversation-a", 0, 0, 10, vec![])
+            .query_conversation_events_page(
+                &ctx,
+                QueryConversationEventsQuery {
+                    conversation_id: "conversation-a".to_string(),
+                    after_seq: 0,
+                    before_seq: 0,
+                    limit: 10,
+                    event_type_filter: vec![],
+                },
+                crate::infrastructure::convert::event_to_proto_or_default,
+            )
             .await
             .expect("query should succeed");
 

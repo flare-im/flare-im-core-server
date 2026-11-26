@@ -12,7 +12,7 @@ use flare_im_core_contracts::Ctx;
 
 use crate::domain::model::ConnectionInfo as DomainConnectionInfo;
 use crate::domain::ports::{IConnectionPort, IContextResolver};
-use crate::infrastructure::error::server_error_to_core;
+use crate::error::server_error_to_core;
 
 /// 从已解析的网关连接信息构建上行用 [`Ctx`]（租户 / 用户 / 设备来自 metadata）
 pub fn build_gateway_ctx_from_info(

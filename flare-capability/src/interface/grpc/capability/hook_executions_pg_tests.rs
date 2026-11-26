@@ -23,7 +23,7 @@ use prost::Message;
 use sqlx::PgPool;
 
 use super::administer::{HookAdministrator, dispatch_hook_administer};
-use crate::application::handler::HookQueryHandler;
+use crate::application::handlers::HookQueryHandler;
 use crate::domain::model::{
     HOOK_CIRCUIT_OPEN_CODE, HookConfigItem, HookExecutionFilter, HookExecutionScope,
     HookExecutionTimeRange, HookSelectorConfig, HookTransportConfig,

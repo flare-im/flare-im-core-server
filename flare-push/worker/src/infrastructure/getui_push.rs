@@ -34,6 +34,7 @@ use std::fmt::Write as _;
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use crate::domain::vendor_delivery::vendor_unavailable;
 use crate::infrastructure::push_display::{
     AlertText, ChatKind, ClientText, PushPlan, ValueShape, client_payload, push_plan,
 };
@@ -399,7 +400,7 @@ impl GetuiClient {
             .retry(reqwest::retry::never())
             .no_proxy()
             .build()
-            .map_err(|_| vendor_http::failure("build getui HTTP client failed"))?;
+            .map_err(|_| vendor_unavailable("build getui HTTP client failed"))?;
         Ok(Self {
             http,
             config,
@@ -447,7 +448,7 @@ impl GetuiClient {
         let status = response.status();
         let payload: GetuiResponse<GetuiAuthData> =
             serde_json::from_str(&vendor_http::body(response).await?)
-                .map_err(|_| vendor_http::failure("getui auth response invalid"))?;
+                .map_err(|_| vendor_unavailable("getui auth response invalid"))?;
         if payload.code != 0 {
             if is_throttling_code(payload.code) {
                 return Ok(Answer::Throttled(payload.code));
@@ -1181,7 +1182,7 @@ fn now_ms() -> i64 {
 }
 
 fn retryable_getui_error(_: reqwest::Error) -> FlareError {
-    vendor_http::failure("getui transport failed; acceptance unknown")
+    vendor_unavailable("getui transport failed; acceptance unknown")
 }
 
 fn http_status_error(status: StatusCode, operation: &'static str) -> FlareError {

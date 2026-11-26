@@ -48,3 +48,13 @@ pub struct QueryMessagesBySeqQuery {
 pub struct QueryMessageOperationsQuery {
     pub message_id: String,
 }
+
+/// 会话事件分页（`QueryConversationEvents`）：`limit` 由处理器钳到 1..=500
+#[derive(Debug, Clone)]
+pub struct QueryConversationEventsQuery {
+    pub conversation_id: String,
+    pub after_seq: i64,
+    pub before_seq: i64,
+    pub limit: i32,
+    pub event_type_filter: Vec<i32>,
+}

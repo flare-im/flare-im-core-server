@@ -5,7 +5,7 @@
 //! - **Domain**（`domain`）：Hook 配置模型与写入校验、能力扩展端口（Resolver）。
 //! - **Application**（`application`）：仅 **`commands` / `handler` / `queries`** — 编排、读目录；**Dispatch 规则在 [`domain`](crate::domain)**。
 //! - **Infrastructure**（`infrastructure`）：配置仓储、适配器、能力扩展（注册 / 路由 等）、**插件路由登记簿**
-//!   [`PluginRouteBook`](crate::infrastructure::capability::PluginRouteBook)。
+//!   [`PluginRouteBook`](crate::application::handlers::PluginRouteBook)。
 //! - **Interface**（`interface::grpc`）：gRPC 按子包组织（`capability` / `hooks` / `extensions` / `shared`）。
 //!   - [`CapabilityGrpcServer`](crate::interface::grpc::CapabilityGrpcServer) — `CapabilityService`：
 //!     目录/授权/Dispatch、**Register/Deregister/List 插件 endpoint**、**`Administer`**（Hook 治理，
@@ -29,6 +29,7 @@ pub mod interface;
 
 pub use flare_im_core_capability_core as capability_core;
 
+pub use application::handlers::PluginRouteBook;
 pub use application::queries::{HookIntegrationChannelDoc, list_hook_integration_channels};
 pub use bootstrap::{
     ApplicationBootstrap, ApplicationContext, CapabilityServiceConfig,
@@ -36,4 +37,4 @@ pub use bootstrap::{
 };
 pub use domain::hook_integration::{HookTransportSurface, classify_transport};
 pub use domain::model::HookExecutionStatistics;
-pub use infrastructure::capability::{CapabilityExtensionRegistry, PluginRouteBook};
+pub use infrastructure::capability::CapabilityExtensionRegistry;

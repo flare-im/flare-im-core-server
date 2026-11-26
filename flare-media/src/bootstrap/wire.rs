@@ -61,7 +61,10 @@ pub async fn initialize(
         .context("Failed to build media service")?;
 
     // 3. 构建命令处理器
-    let command_handler = Arc::new(MediaCommandHandler::new(media_service.clone()));
+    let command_handler = Arc::new(MediaCommandHandler::new(
+        media_service.clone(),
+        Arc::new(crate::infrastructure::media_processor::MediaProcessor),
+    ));
 
     // 4. 构建查询处理器
     let query_handler = Arc::new(MediaQueryHandler::new(media_service.clone()));

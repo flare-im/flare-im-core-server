@@ -27,10 +27,11 @@ use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 
 use crate::application::handlers::{ConversationCommandHandler, ConversationQueryHandler};
+use crate::bootstrap::DefaultConversationDomainService;
 use crate::bootstrap::config::ConversationConfig;
 use crate::domain::model::{ConversationDomainConfig, DevicePresence};
 use crate::domain::repository::{ConversationRepository, PresenceRepository, PresenceUpdate};
-use crate::domain::service::{ConversationDomainService, DefaultConversationDomainService};
+use crate::domain::service::ConversationDomainService;
 use crate::infrastructure::persistence::PostgresConversationRepository;
 use crate::infrastructure::persistence::redis_presence::RedisPresenceRepository;
 use crate::interface::grpc::ConversationGrpcHandler;

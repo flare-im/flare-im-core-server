@@ -5,15 +5,15 @@ use std::sync::Arc;
 use flare_im_core_contracts::Ctx;
 use flare_server_core::error::Result;
 
-use crate::infrastructure::RedisStateStore;
+use crate::domain::ports::PushTaskStatusPort;
 
 #[derive(Clone)]
 pub struct PushTaskStatusQuery {
-    store: Arc<RedisStateStore>,
+    store: Arc<dyn PushTaskStatusPort>,
 }
 
 impl PushTaskStatusQuery {
-    pub fn new(store: Arc<RedisStateStore>) -> Self {
+    pub fn new(store: Arc<dyn PushTaskStatusPort>) -> Self {
         Self { store }
     }
 

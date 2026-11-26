@@ -4,10 +4,10 @@ use std::sync::Arc;
 use flare_server_core::error::Result;
 use sqlx::PgPool;
 
-use crate::application::handler::plugin_reconcile::{PluginReconciler, ReconcileSignal};
+use crate::application::handlers::PluginRouteBook;
+use crate::application::handlers::plugin_reconcile::{PluginReconciler, ReconcileSignal};
 use crate::domain::repository::plugin_registry::PluginRegistryRepository;
 use crate::infrastructure::adapters::plugin_runtime::GrpcPluginRuntime;
-use crate::infrastructure::capability::PluginRouteBook;
 use crate::infrastructure::config::plugin_config_key::PluginConfigCipher;
 
 /// The keyring, refusing to start when the database holds secrets it cannot open.

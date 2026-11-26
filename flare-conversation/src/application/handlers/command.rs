@@ -11,20 +11,25 @@ use crate::application::commands::{
     UpdateConversationCommand, UpdateConversationUserSettingsCommand, UpdateCursorCommand,
     UpdatePresenceCommand, UpdateUserNotificationSettingsCommand,
 };
-use crate::domain::service::DefaultConversationDomainService;
+use crate::domain::repository::{
+    ConversationRepository, MessageProvider, NotificationSettingsRepository, PresenceRepository,
+};
+use crate::domain::service::ConversationDomainService;
 
 use super::settings_owner;
 
-/// 会话命令处理器
-///
-/// 使用 DefaultConversationDomainService 类型别名
-/// 该类型使用具体的 Redis 实现，提供零开销的静态分发
-pub struct ConversationCommandHandler {
-    domain_service: Arc<DefaultConversationDomainService>,
+/// 会话命令处理器（仓储、在线状态、消息源由 wire 选定具体实现，静态分发）
+pub struct ConversationCommandHandler<CR, PR, MP> {
+    domain_service: Arc<ConversationDomainService<CR, PR, MP>>,
 }
 
-impl ConversationCommandHandler {
-    pub fn new(domain_service: Arc<DefaultConversationDomainService>) -> Self {
+impl<CR, PR, MP> ConversationCommandHandler<CR, PR, MP>
+where
+    CR: ConversationRepository + NotificationSettingsRepository,
+    PR: PresenceRepository,
+    MP: MessageProvider,
+{
+    pub fn new(domain_service: Arc<ConversationDomainService<CR, PR, MP>>) -> Self {
         Self { domain_service }
     }
 

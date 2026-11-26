@@ -16,12 +16,12 @@ use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 
 use crate::application::handlers::{ConversationCommandHandler, ConversationQueryHandler};
+use crate::bootstrap::DefaultConversationDomainService;
 use crate::bootstrap::config::ConversationConfig;
 use crate::domain::model::{
     ConflictResolutionPolicy, ConversationDomainConfig, ConversationPolicy,
 };
 use crate::domain::repository::ConversationRepository;
-use crate::domain::service::DefaultConversationDomainService;
 use crate::infrastructure::persistence::PostgresConversationRepository;
 use crate::infrastructure::persistence::redis_presence::RedisPresenceRepository;
 use crate::interface::grpc::ConversationGrpcHandler;

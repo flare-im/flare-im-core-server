@@ -27,14 +27,14 @@ use flare_server_core::{ErrorCode, FlareError};
 
 use crate::application::handlers::digest_coalescer::{DigestCoalescer, is_coalesced_task};
 use crate::application::handlers::vendor_governance::{Admission, BindingKey, VendorGovernance};
+use crate::application::handlers::vendor_metrics;
+use crate::application::handlers::vendor_trace::{VendorEvent, VendorOutcome, VendorTrace};
+use crate::domain::vendor_delivery::vendor_unavailable;
 use crate::domain::vendor_delivery::{
     BindingDelivery, BindingOutcome, FailureReason, ThrottleScope, Vendor, order_bindings,
     receipt_capable, throttled_error,
 };
 use crate::domain::vendor_policy::BreakerSignal;
-use crate::infrastructure::vendor_http;
-use crate::infrastructure::vendor_metrics;
-use crate::infrastructure::vendor_trace::{VendorEvent, VendorOutcome, VendorTrace};
 
 /// One attempt through one binding, the vendor's answer included. A slow vendor costs at most
 /// this before the next binding is tried; the consumer's 30 s deadline still bounds the task.
@@ -202,7 +202,7 @@ impl DevicePush {
         .await
         .unwrap_or_else(|_| {
             BindingOutcome::retryable(
-                vendor_http::failure("push vendor deadline; acceptance unknown"),
+                vendor_unavailable("push vendor deadline; acceptance unknown"),
                 FailureReason::Transport,
                 "deadline",
             )

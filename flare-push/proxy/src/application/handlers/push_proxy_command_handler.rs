@@ -1,4 +1,4 @@
-//! 将 Push gRPC 语义编排为「入队 JetStream」：委托 `PushProxyMqPublisher`。
+//! 将 Push gRPC 语义编排为「入队 JetStream」：委托 [`PushEnqueuePort`]。
 
 use std::sync::Arc;
 
@@ -10,15 +10,15 @@ use flare_proto::common::DeviceHandoff;
 use flare_server_core::error::Result;
 use tracing::instrument;
 
-use crate::infrastructure::PushProxyMqPublisher;
+use crate::domain::ports::PushEnqueuePort;
 
 #[derive(Clone)]
 pub struct PushProxyCommandHandler {
-    publisher: Arc<PushProxyMqPublisher>,
+    publisher: Arc<dyn PushEnqueuePort>,
 }
 
 impl PushProxyCommandHandler {
-    pub fn new(publisher: Arc<PushProxyMqPublisher>) -> Self {
+    pub fn new(publisher: Arc<dyn PushEnqueuePort>) -> Self {
         Self { publisher }
     }
 

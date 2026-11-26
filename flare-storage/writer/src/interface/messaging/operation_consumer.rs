@@ -24,12 +24,17 @@ use crate::application::handlers::MessageOperationCommandHandler;
 use crate::application::handlers::operation_handler::is_operation_conflict;
 use crate::infrastructure::convert::{enrich_operation_event_from_ctx, event_from_proto};
 
+type MessageOperationHandler = MessageOperationCommandHandler<
+    crate::infrastructure::persistence::repository::postgres_store::PostgresMessageStore,
+    crate::infrastructure::persistence::repository::event_stream::PostgresEventStreamStore,
+>;
+
 /// 操作事件消费者处理器
 ///
 /// 处理 `TOPIC_MESSAGE_EVENTS` 中的 MqEnvelope 消息，负责操作事件持久化
 pub struct MessageEventsHandler {
     /// 操作事件处理器（应用层）
-    operation_handler: Arc<MessageOperationCommandHandler>,
+    operation_handler: Arc<MessageOperationHandler>,
 }
 
 impl MessageEventsHandler {
@@ -40,7 +45,7 @@ impl MessageEventsHandler {
     ///
     /// # 返回
     /// - `Self`: 操作事件消费者处理器实例
-    pub fn new(operation_handler: Arc<MessageOperationCommandHandler>) -> Self {
+    pub fn new(operation_handler: Arc<MessageOperationHandler>) -> Self {
         Self { operation_handler }
     }
 }
@@ -190,7 +195,7 @@ impl MessageEventsConsumerFactory {
     /// # 返回
     /// - `Arc<dyn MessageHandler>`: 操作事件处理器实例
     pub fn create_handler(
-        operation_handler: Arc<MessageOperationCommandHandler>,
+        operation_handler: Arc<MessageOperationHandler>,
     ) -> Arc<dyn MessageHandler> {
         Arc::new(MessageEventsHandler::new(operation_handler))
     }

@@ -28,7 +28,7 @@ use flare_message_ingest::application::commands::{SendMessageCommand, SendSystem
 use flare_message_ingest::application::extension::{ExtensionOrchestrator, ExtensionRouting};
 use flare_message_ingest::domain::enums::SessionCreationMode;
 use flare_message_ingest::domain::model::{ConversationType, MessageDefaults};
-use flare_message_ingest::domain::repository::{RecipientRepository, WalRepositoryItem};
+use flare_message_ingest::domain::repository::RecipientRepository;
 use flare_message_ingest::domain::service::{
     ConversationEnsureService, HookExecutionService, MessageIngestService,
     MessageIngestServiceOptions,
@@ -177,7 +177,7 @@ async fn handler() -> MessageIngestHandler {
     let message_ingest_service = Arc::new(MessageIngestService::new(
         MqPushRepository::new(Arc::new(AcceptingProducer)),
         Arc::new(NoRecipients),
-        Arc::new(WalRepositoryItem::Noop(Arc::new(NoopWalRepository))),
+        Arc::new(NoopWalRepository),
         Arc::new(sequence_allocator),
         MessageDefaults {
             default_business_type: "im".to_string(),

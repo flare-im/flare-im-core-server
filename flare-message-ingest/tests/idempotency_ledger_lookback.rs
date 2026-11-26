@@ -27,7 +27,7 @@ use flare_message_ingest::domain::model::{
 };
 use flare_message_ingest::domain::repository::{
     IdempotencyBegin, IdempotencyLedger, IdempotentRecord, IngestIdempotencyStore, LedgerRecord,
-    RecipientRepository, WalRepositoryItem,
+    RecipientRepository,
 };
 use flare_message_ingest::domain::service::{
     ConversationEnsureService, HookExecutionService, MessageIngestService,
@@ -339,7 +339,7 @@ async fn harness() -> Harness {
     let message_ingest_service = Arc::new(MessageIngestService::new(
         MqPushRepository::new(producer.clone()),
         Arc::new(NoRecipients),
-        Arc::new(WalRepositoryItem::Noop(Arc::new(NoopWalRepository))),
+        Arc::new(NoopWalRepository),
         Arc::new(sequence_allocator),
         MessageDefaults {
             default_business_type: "im".to_string(),

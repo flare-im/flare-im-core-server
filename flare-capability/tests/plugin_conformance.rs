@@ -406,9 +406,9 @@ fn every_policy_mutation_records_an_audit_event() {
 #[test]
 fn dispatch_path_never_routes_through_the_endpoint_book() {
     let dispatch =
-        fs::read_to_string(src_root().join("application/handler/capability_dispatch.rs"))
+        fs::read_to_string(src_root().join("application/handlers/capability_dispatch.rs"))
             .expect("读取分发器");
-    let remote = fs::read_to_string(src_root().join("application/handler/remote_dispatch.rs"))
+    let remote = fs::read_to_string(src_root().join("application/handlers/remote_dispatch.rs"))
         .expect("读取远端分发");
 
     for (name, source) in [("分发器", &dispatch), ("远端分发", &remote)] {

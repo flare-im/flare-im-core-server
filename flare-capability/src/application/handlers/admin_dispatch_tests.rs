@@ -1,9 +1,9 @@
 use super::*;
-use crate::application::handler::plugin_state::PluginStatePublisher;
-use crate::application::handler::plugin_state::tests::{
+use crate::application::handlers::plugin_state::PluginStatePublisher;
+use crate::application::handlers::plugin_state::tests::{
     MemoryBindings, POLL_MANIFEST, RecordingSink, poll_snapshot, publisher, with_manifest,
 };
-use crate::application::handler::plugin_test_server::PluginServer;
+use crate::application::handlers::plugin_test_server::PluginServer;
 use crate::domain::repository::PluginAuthorizationReader;
 use ed25519_dalek::{
     SigningKey,

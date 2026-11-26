@@ -6,6 +6,7 @@ mod remote_dispatch;
 
 pub use capability_dispatch::dispatch_capability_command;
 pub use hook_query::HookQueryHandler;
+pub use plugin_route_book::PluginRouteBook;
 pub(crate) use remote_dispatch::VerifiedDispatchOrigin;
 pub(crate) use remote_dispatch::dispatch_remote;
 pub mod admin_dispatch;
@@ -16,6 +17,7 @@ mod message_event_activation_pg_tests;
 pub mod message_events;
 pub mod plugin_card;
 pub mod plugin_reconcile;
+mod plugin_route_book;
 pub mod plugin_state;
 #[cfg(test)]
 mod plugin_state_pg_tests;

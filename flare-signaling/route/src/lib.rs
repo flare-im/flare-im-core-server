@@ -14,4 +14,3 @@ pub mod infrastructure;
 pub mod interface;
 
 pub use bootstrap::ApplicationContext;
-pub use domain::Ctx;

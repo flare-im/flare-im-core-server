@@ -1,8 +1,8 @@
 use super::*;
-use crate::application::handler::plugin_state::tests::{
+use crate::application::handlers::plugin_state::tests::{
     MemoryBindings, POLL_MANIFEST, poll_snapshot, with_manifest,
 };
-use crate::application::handler::plugin_test_server::PluginServer;
+use crate::application::handlers::plugin_test_server::PluginServer;
 use flare_im_core_capability_core::plugin::PluginManifest;
 use flare_im_core_capability_core::plugin::invocation::PluginCallVerifier;
 use flare_im_core_capability_core::plugin::runtime::PluginRuntimeSnapshot;
@@ -136,7 +136,7 @@ impl EntityLifecycleOutbox for Recorder {
 }
 
 async fn fixture(
-    respond: Arc<crate::application::handler::plugin_test_server::Respond>,
+    respond: Arc<crate::application::handlers::plugin_test_server::Respond>,
 ) -> Fixture {
     let plugin = PluginServer::start(respond).await;
     let reader = Arc::new(Projection(Mutex::new(Some(lifecycle_snapshot(

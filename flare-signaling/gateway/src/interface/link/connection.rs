@@ -13,7 +13,7 @@ use tokio::sync::Mutex;
 use tracing::{debug, instrument, warn};
 
 use crate::application::handlers::{ConnectionHandler, SendHandler};
-use crate::infrastructure::error::server_error_to_core;
+use crate::error::server_error_to_core;
 
 /// Minimum interval between presence-refresh RPCs for a single connection.
 /// Presence TTL (signaling-online `online_ttl_seconds`, default 600s) is far larger, so a

@@ -40,7 +40,7 @@ impl RouterMessageCommandPort {
 impl IMessageCommandPort for RouterMessageCommandPort {
     async fn send_message(&self, tx: &Ctx, message: Message) -> Result<SendAck> {
         let origin = tx
-            .get_data::<crate::infrastructure::connection_context::AuthenticatedConnectionOrigin>()
+            .get_data::<crate::domain::model::AuthenticatedConnectionOrigin>()
             .ok_or_else(|| {
                 ErrorBuilder::new(
                     ServerErrorCode::PermissionDenied,

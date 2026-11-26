@@ -15,9 +15,9 @@ use flare_server_core::flare_err;
 use tracing::instrument;
 
 use crate::application::dto::{EventRouteResult, build_route_metadata};
+use crate::domain::ports::BusinessForwardPort;
 use crate::domain::service::RouteContext;
 use crate::domain::value_objects::DefaultFlowController;
-use crate::infrastructure::forwarder::MessageForwarder;
 
 /// 从 Event 构建流控用 RouteContext（operator_id 由 metadata/ctx 注入，proto Event 无此字段）
 fn build_route_ctx_from_event(ctx: &Context, svid: &str, event: &Event) -> RouteContext {
@@ -92,13 +92,13 @@ fn validate_delete_scope(ctx: &Context, event: &Event) -> Result<()> {
 /// - 编排事件路由流程（流控 → 转发 MessageEventService.ExecuteEvent）
 /// - 与 MessageRoutingHandler 分离，符合 CQRS 下命令分线
 pub struct EventRoutingHandler {
-    message_forwarder: Arc<MessageForwarder>,
+    message_forwarder: Arc<dyn BusinessForwardPort>,
     flow_controller: Option<Arc<DefaultFlowController>>,
 }
 
 impl EventRoutingHandler {
     pub fn new(
-        message_forwarder: Arc<MessageForwarder>,
+        message_forwarder: Arc<dyn BusinessForwardPort>,
         flow_controller: Option<Arc<DefaultFlowController>>,
     ) -> Self {
         Self {

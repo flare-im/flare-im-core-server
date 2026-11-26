@@ -30,11 +30,11 @@ use sha2::{Digest, Sha256};
 use tokio::sync::oneshot;
 
 use crate::application::handlers::vendor_governance::{BindingKey, VendorGovernance};
+use crate::application::handlers::vendor_metrics;
+use crate::application::handlers::vendor_trace::{VendorEvent, VendorOutcome, VendorTrace};
 use crate::domain::offline_delivery::{OfflinePushExecutor, task_disposition};
+use crate::domain::vendor_delivery::vendor_unavailable;
 use crate::domain::vendor_delivery::{Vendor, is_throttled_error};
-use crate::infrastructure::vendor_http;
-use crate::infrastructure::vendor_metrics;
-use crate::infrastructure::vendor_trace::{VendorEvent, VendorOutcome, VendorTrace};
 
 /// Marks a task the coalescer built. Delivery does not hold such a task again when the vendor
 /// is still throttled: it answers "throttled" and the coalescer keeps its own held state.
@@ -550,7 +550,7 @@ impl DigestCoalescer {
         let result = tokio::time::timeout(FLUSH_DEADLINE, target.deliver(&device.ctx, &task))
             .await
             .unwrap_or_else(|_| {
-                Err(vendor_http::failure(
+                Err(vendor_unavailable(
                     "held push flush deadline; acceptance unknown",
                 ))
             });

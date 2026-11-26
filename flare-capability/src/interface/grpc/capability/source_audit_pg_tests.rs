@@ -2,8 +2,9 @@
 //! running services, broker, HTTP/gRPC transport or full-stack acceptance is implied.
 use super::{CapabilityGrpcServer, CapabilityInvocationMetrics};
 use crate::{
+    application::handlers::PluginRouteBook,
     infrastructure::{
-        capability::{CapabilityExtensionRegistry, PluginRouteBook},
+        capability::CapabilityExtensionRegistry,
         config::CapabilityRuntimeConfig,
         persistence::{PostgresCapabilityPolicy, PostgresHookConfigRepository},
     },

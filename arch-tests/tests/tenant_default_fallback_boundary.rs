@@ -101,8 +101,8 @@ const FIXED_BY_W12_T: &[&str] = &[
 /// W13-D 改成缺租户即报错的 Capability 调度文件（调度请求体、调度日志字段）：
 /// 必须保持零兜底，也不得进入 `ALLOWED`。
 const FIXED_BY_W13_D: &[&str] = &[
-    "flare-capability/src/application/handler/capability_dispatch.rs",
-    "flare-capability/src/application/handler/remote_dispatch.rs",
+    "flare-capability/src/application/handlers/capability_dispatch.rs",
+    "flare-capability/src/application/handlers/remote_dispatch.rs",
     "flare-capability/src/interface/grpc/capability/service.rs",
 ];
 

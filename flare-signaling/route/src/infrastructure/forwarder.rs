@@ -855,6 +855,39 @@ impl MessageForwarder {
     }
 }
 
+#[async_trait::async_trait]
+impl crate::domain::ports::BusinessForwardPort for MessageForwarder {
+    async fn forward_message(
+        &self,
+        ctx: &ServerContext,
+        svid: &str,
+        message: Message,
+        route_repository: Arc<DefaultRouteRepository>,
+    ) -> Result<(String, Vec<u8>)> {
+        MessageForwarder::forward_message(self, ctx, svid, message, route_repository).await
+    }
+
+    async fn forward_custom_data(
+        &self,
+        ctx: &ServerContext,
+        svid: &str,
+        data: CustomData,
+        route_repository: Arc<DefaultRouteRepository>,
+    ) -> Result<(String, Vec<u8>)> {
+        MessageForwarder::forward_custom_data(self, ctx, svid, data, route_repository).await
+    }
+
+    async fn forward_event(
+        &self,
+        ctx: &ServerContext,
+        svid: &str,
+        event: &ProtoEvent,
+        route_repository: Arc<DefaultRouteRepository>,
+    ) -> Result<(String, Vec<u8>)> {
+        MessageForwarder::forward_event(self, ctx, svid, event, route_repository).await
+    }
+}
+
 #[cfg(test)]
 mod static_im_endpoint_tests {
     use super::*;

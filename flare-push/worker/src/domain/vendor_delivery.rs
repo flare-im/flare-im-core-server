@@ -61,6 +61,11 @@ impl Vendor {
 pub const DEFAULT_BINDING_ORDER: [Vendor; 4] =
     [Vendor::Apns, Vendor::Getui, Vendor::Fcm, Vendor::Jpush];
 
+/// 厂商推送通道不可用（传输失败、超时、响应不可读）；不带厂商响应体、令牌或请求地址。
+pub fn vendor_unavailable(message: &'static str) -> FlareError {
+    FlareError::localized(ErrorCode::ServiceUnavailable, message)
+}
+
 /// The configured binding order (`[services.push_worker] binding_order`). Names must be known
 /// vendors, each at most once. Vendors left out follow the listed ones in their default order:
 /// an incomplete list never silently stops a channel (an application turns a vendor off with

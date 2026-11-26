@@ -36,8 +36,8 @@ use serde_json::Value;
 
 use super::plugin_state::{PublishScope, PublishSource};
 use super::remote_dispatch::{PluginCall, call_plugin};
+use crate::application::handlers::PluginRouteBook;
 use crate::domain::capability::{CapabilityError, Result};
-use crate::infrastructure::capability::PluginRouteBook;
 
 /// `Administer` operation: call an admin `query` operation.
 pub const PLUGIN_ADMIN_QUERY_OPERATION: &str = "flare.plugin.v1.admin.query";

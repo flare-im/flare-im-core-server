@@ -251,9 +251,8 @@ impl SendDataDomainService {
         if is_user_inbox_conversation_id(&conversation_id) {
             return;
         }
-        let Some(origin) = tx
-            .get_data::<crate::infrastructure::connection_context::AuthenticatedConnectionOrigin>(
-        ) else {
+        let Some(origin) = tx.get_data::<crate::domain::model::AuthenticatedConnectionOrigin>()
+        else {
             return;
         };
         let Some(tenant_id) = tx.tenant_id().filter(|tenant| {
@@ -343,9 +342,8 @@ impl SendDataDomainService {
     /// `UserSettingsChanged`（本节点直转，排除发起写入的连接；再广播给其余网关节点）。只在线、
     /// 尽力而为，后台发送，不拖慢写入的应答；发不出去只记 trace，设置本身已经写成功。
     fn announce_settings_change(&self, tx: &Ctx, connection_id: &str, signal: UserSettingsChanged) {
-        let Some(origin) = tx
-            .get_data::<crate::infrastructure::connection_context::AuthenticatedConnectionOrigin>(
-        ) else {
+        let Some(origin) = tx.get_data::<crate::domain::model::AuthenticatedConnectionOrigin>()
+        else {
             return;
         };
         if tx.user_id() != Some(origin.user_id()) || tx.tenant_id() != Some(origin.tenant_id()) {
@@ -637,13 +635,11 @@ mod tests {
             flare_server_core::Context::root()
                 .with_tenant_id(tenant_id)
                 .with_user_id(user_id)
-                .insert_data(
-                    crate::infrastructure::connection_context::AuthenticatedConnectionOrigin::new(
-                        connection_id.to_string(),
-                        user_id.to_string(),
-                        tenant_id.to_string(),
-                    ),
-                ),
+                .insert_data(crate::domain::model::AuthenticatedConnectionOrigin::new(
+                    connection_id.to_string(),
+                    user_id.to_string(),
+                    tenant_id.to_string(),
+                )),
         )
     }
 

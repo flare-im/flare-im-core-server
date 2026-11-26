@@ -30,9 +30,9 @@ use flare_im_core_contracts::Ctx;
 use crate::domain::constants::{
     AUTH_FAILURE_MSG_TENANT_UNAVAILABLE, METADATA_KEY_DEVICE_STATE, METADATA_KEY_TENANT_ID,
 };
+use crate::domain::model::AuthenticatedConnectionOrigin;
 use crate::domain::model::ConnectionInfo as DomainConnectionInfo;
 use crate::domain::ports::IConnectionPort;
-use crate::infrastructure::connection_context::AuthenticatedConnectionOrigin;
 
 pub struct ConnectionRepository {
     connection_manager: Arc<dyn ConnectionManagerTrait>,
@@ -481,7 +481,7 @@ impl IConnectionPort for ConnectionRepository {
         );
         Ok(Arc::new(
             (*ctx).clone().insert_data(
-                crate::infrastructure::connection_context::AuthenticatedConnectionOrigin::new(
+                crate::domain::model::AuthenticatedConnectionOrigin::new(
                     connection_id.to_owned(),
                     user_id.to_owned(),
                     tenant_id.to_owned(),

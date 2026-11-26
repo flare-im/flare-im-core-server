@@ -108,7 +108,10 @@ async fn check(pool: Arc<PgPool>, root: PathBuf) {
         config,
     ));
     let handler = MediaGrpcHandler::new(
-        Arc::new(MediaCommandHandler::new(domain.clone())),
+        Arc::new(MediaCommandHandler::new(
+            domain.clone(),
+            Arc::new(crate::infrastructure::media_processor::MediaProcessor),
+        )),
         Arc::new(MediaQueryHandler::new(domain)),
     );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

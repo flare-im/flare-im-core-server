@@ -48,6 +48,7 @@ use serde_json::{Value, json};
 use tokio::sync::RwLock;
 
 use crate::domain::offline_delivery::{DeviceTokenRepository, task_disposition};
+use crate::domain::vendor_delivery::vendor_unavailable;
 use crate::domain::vendor_delivery::{
     BindingDelivery, BindingOutcome, FailureReason, ThrottleScope, is_apple_platform,
 };
@@ -176,14 +177,14 @@ impl FcmOfflinePushExecutor {
             ])
             .send()
             .await
-            .map_err(|_| vendor_http::failure("FCM OAuth transport failed"))?;
+            .map_err(|_| vendor_unavailable("FCM OAuth transport failed"))?;
 
         if !resp.status().is_success() {
-            return Err(vendor_http::failure("FCM OAuth rejected"));
+            return Err(vendor_unavailable("FCM OAuth rejected"));
         }
 
         let token: OAuthTokenResponse = serde_json::from_str(&vendor_http::body(resp).await?)
-            .map_err(|_| vendor_http::failure("FCM OAuth response invalid"))?;
+            .map_err(|_| vendor_unavailable("FCM OAuth response invalid"))?;
         if token.access_token.is_empty()
             || token.access_token.len() > 8192
             || token
@@ -193,7 +194,7 @@ impl FcmOfflinePushExecutor {
             || token.expires_in <= TOKEN_REFRESH_SKEW.as_secs()
             || token.expires_in > 86400
         {
-            return Err(vendor_http::failure(
+            return Err(vendor_unavailable(
                 "FCM OAuth token lifetime or shape invalid",
             ));
         }
@@ -455,7 +456,7 @@ impl BindingDelivery for FcmOfflinePushExecutor {
             Ok(response) => response,
             Err(_) => {
                 return BindingOutcome::retryable(
-                    vendor_http::failure("FCM transport failed; acceptance unknown"),
+                    vendor_unavailable("FCM transport failed; acceptance unknown"),
                     FailureReason::Transport,
                     "transport",
                 );
@@ -477,7 +478,7 @@ impl BindingDelivery for FcmOfflinePushExecutor {
             });
             if !valid {
                 return BindingOutcome::retryable(
-                    vendor_http::failure("FCM acceptance response invalid"),
+                    vendor_unavailable("FCM acceptance response invalid"),
                     FailureReason::Server,
                     "invalid_acceptance",
                 );

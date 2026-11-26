@@ -153,6 +153,13 @@ fn event_payload_from_proto(p: &flare_proto::common::event::Payload) -> Option<E
                     Some(bytes)
                 })
                 .unwrap_or_default(),
+            new_content_text: e
+                .new_content
+                .as_ref()
+                .and_then(|content| match &content.content {
+                    Some(Content::Text(t)) => Some(t.text.clone()),
+                    _ => None,
+                }),
             reason: e.reason.clone(),
             show_edited_mark: e.show_edited_mark,
         }),
@@ -433,15 +440,6 @@ pub fn tenant_context_from_tenant_id(tenant_id: Option<&str>) -> TenantContext {
     TenantContext {
         tenant_id: tenant_id.map(normalize_tenant_id).unwrap_or_default(),
         user_id: None,
-    }
-}
-
-/// 从编辑内容 bytes 中解析出纯文本（用于更新 extra.contentText），不依赖在 domain 暴露 proto
-pub fn content_bytes_to_text(bytes: &[u8]) -> Option<String> {
-    let content = flare_proto::decode_message_content(bytes).ok()?;
-    match content.content? {
-        Content::Text(t) => Some(t.text),
-        _ => None,
     }
 }
 

@@ -74,6 +74,8 @@ pub struct RecallPayload {
 pub struct EditPayload {
     pub server_msg_id: String,
     pub new_content: Vec<u8>,
+    /// 新内容为纯文本时的文本（更新 extra.contentText），解码时由适配层提取
+    pub new_content_text: Option<String>,
     pub reason: String,
     pub show_edited_mark: bool,
 }

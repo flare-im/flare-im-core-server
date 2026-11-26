@@ -34,7 +34,8 @@ use tokio::sync::Mutex;
 use tonic::transport::Channel;
 use tracing::warn;
 
-use crate::application::error::{discovery_unavailable, flare_from_tonic_status};
+use crate::application::error::discovery_unavailable;
+use crate::infrastructure::grpc_error::flare_from_tonic_status;
 
 use crate::domain::ports::{
     ConversationEventReadPort, ConversationSyncPort, ConversationVersionChange,

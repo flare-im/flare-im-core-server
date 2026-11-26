@@ -1,0 +1,26 @@
+//! 成员查询：成员名单分页、按 id 判成员。
+
+#[derive(Debug, Clone)]
+pub struct ListConversationParticipantsQuery {
+    pub conversation_id: String,
+    pub cursor: Option<String>,
+    pub limit: i32,
+    pub include_removed: bool,
+    /// 跳过首页 total/version 元数据计算(COUNT(*) + MAX(updated_at) 各聚合整张成员表)。
+    /// 群消息扇出只取 user_id、不看 total/version,置真可省去十万群每条消息两次 O(成员) 聚合。
+    pub skip_metadata: bool,
+    /// 在席（投递）还是成员（名单）口径，见 [`crate::domain::model::ParticipantScope`]。
+    pub scope: crate::domain::model::ParticipantScope,
+}
+
+/// 一次查出会话里哪些 id 是成员（未退出；隐藏了会话的也算；不分页）：上行事件的操作者核对、
+/// 插件资源桥的成员核对等按 id 判成员的读。
+#[derive(Debug, Clone)]
+pub struct FindConversationMembersQuery {
+    pub conversation_id: String,
+    /// `1..=MAX_PARTICIPANT_LOOKUP_IDS` 个互不相同的 user id。
+    pub user_ids: Vec<String>,
+}
+
+/// [`FindConversationMembersQuery::user_ids`] 的上限。
+pub const MAX_PARTICIPANT_LOOKUP_IDS: usize = 500;

@@ -18,13 +18,14 @@ use crate::domain::model::{
     DirectUploadSessionState, MediaFileMetadata, MediaReferenceScope, MultipartChunkPayload,
     MultipartUploadSession, UploadContext, UploadedPartRecord,
 };
+use crate::domain::ports::{ImageOperation, MediaProcessingPort, VideoOperation};
 use crate::domain::service::MediaService;
-use crate::infrastructure::media_processor::{ImageOperation, MediaProcessor, VideoOperation};
 use tracing::instrument;
 
 /// 媒体命令处理器（编排层）
 pub struct MediaCommandHandler {
     domain_service: Arc<MediaService>,
+    media_processor: Arc<dyn MediaProcessingPort>,
     /// 临时文件目录，用于媒体处理
     temp_dir: PathBuf,
 }
@@ -54,9 +55,13 @@ impl MediaCommandHandler {
             .await
     }
 
-    pub fn new(domain_service: Arc<MediaService>) -> Self {
+    pub fn new(
+        domain_service: Arc<MediaService>,
+        media_processor: Arc<dyn MediaProcessingPort>,
+    ) -> Self {
         Self {
             domain_service,
+            media_processor,
             temp_dir: PathBuf::from("/tmp"), // 默认临时目录
         }
     }
@@ -692,8 +697,10 @@ impl MediaCommandHandler {
         std::fs::write(&temp_input_path, "").ok();
 
         // 执行图片处理
-        let results =
-            MediaProcessor::process_image(&temp_input_path, &temp_output_path, &[img_op]).await;
+        let results = self
+            .media_processor
+            .process_image(&temp_input_path, &temp_output_path, &[img_op])
+            .await;
 
         match results {
             Ok(process_results) => {
@@ -760,8 +767,10 @@ impl MediaCommandHandler {
         std::fs::write(&temp_input_path, "").ok();
 
         // 执行图片处理
-        let results =
-            MediaProcessor::process_image(&temp_input_path, &temp_output_path, &[img_op]).await;
+        let results = self
+            .media_processor
+            .process_image(&temp_input_path, &temp_output_path, &[img_op])
+            .await;
 
         match results {
             Ok(process_results) => {
@@ -824,8 +833,10 @@ impl MediaCommandHandler {
         std::fs::write(&temp_input_path, "").ok();
 
         // 执行图片处理
-        let results =
-            MediaProcessor::process_image(&temp_input_path, &temp_output_path, &[img_op]).await;
+        let results = self
+            .media_processor
+            .process_image(&temp_input_path, &temp_output_path, &[img_op])
+            .await;
 
         match results {
             Ok(process_results) => {
@@ -888,8 +899,10 @@ impl MediaCommandHandler {
         std::fs::write(&temp_input_path, "").ok();
 
         // 执行图片处理
-        let results =
-            MediaProcessor::process_image(&temp_input_path, &temp_output_path, &[img_op]).await;
+        let results = self
+            .media_processor
+            .process_image(&temp_input_path, &temp_output_path, &[img_op])
+            .await;
 
         match results {
             Ok(process_results) => {
@@ -952,8 +965,10 @@ impl MediaCommandHandler {
         std::fs::write(&temp_input_path, "").ok();
 
         // 执行图片处理
-        let results =
-            MediaProcessor::process_image(&temp_input_path, &temp_output_path, &[img_op]).await;
+        let results = self
+            .media_processor
+            .process_image(&temp_input_path, &temp_output_path, &[img_op])
+            .await;
 
         match results {
             Ok(process_results) => {
@@ -1020,8 +1035,10 @@ impl MediaCommandHandler {
         std::fs::write(&temp_input_path, "").ok();
 
         // 执行视频处理
-        let results =
-            MediaProcessor::process_video(&temp_input_path, &temp_output_path, &[vid_op]).await;
+        let results = self
+            .media_processor
+            .process_video(&temp_input_path, &temp_output_path, &[vid_op])
+            .await;
 
         match results {
             Ok(process_results) => {
@@ -1080,8 +1097,10 @@ impl MediaCommandHandler {
         std::fs::write(&temp_input_path, "").ok();
 
         // 执行视频处理
-        let results =
-            MediaProcessor::process_video(&temp_input_path, &temp_output_path, &[vid_op]).await;
+        let results = self
+            .media_processor
+            .process_video(&temp_input_path, &temp_output_path, &[vid_op])
+            .await;
 
         match results {
             Ok(process_results) => {
@@ -1140,8 +1159,10 @@ impl MediaCommandHandler {
         std::fs::write(&temp_input_path, "").ok();
 
         // 执行视频处理
-        let results =
-            MediaProcessor::process_video(&temp_input_path, &temp_output_path, &[vid_op]).await;
+        let results = self
+            .media_processor
+            .process_video(&temp_input_path, &temp_output_path, &[vid_op])
+            .await;
 
         match results {
             Ok(process_results) => {
@@ -1204,8 +1225,10 @@ impl MediaCommandHandler {
         std::fs::write(&temp_input_path, "").ok();
 
         // 执行视频处理
-        let results =
-            MediaProcessor::process_video(&temp_input_path, &temp_output_path, &[vid_op]).await;
+        let results = self
+            .media_processor
+            .process_video(&temp_input_path, &temp_output_path, &[vid_op])
+            .await;
 
         match results {
             Ok(process_results) => {
@@ -1268,8 +1291,10 @@ impl MediaCommandHandler {
         std::fs::write(&temp_input_path, "").ok();
 
         // 执行视频处理
-        let results =
-            MediaProcessor::process_video(&temp_input_path, &temp_output_path, &[vid_op]).await;
+        let results = self
+            .media_processor
+            .process_video(&temp_input_path, &temp_output_path, &[vid_op])
+            .await;
 
         match results {
             Ok(process_results) => {

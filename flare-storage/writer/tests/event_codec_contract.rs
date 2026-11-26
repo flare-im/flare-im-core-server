@@ -133,6 +133,7 @@ fn sample_payload(event_type: EventType) -> Option<EventPayload> {
         EventType::MessageEdit => EventPayload::Edit(EditPayload {
             server_msg_id,
             new_content: prost::Message::encode_to_vec(&text_content("edited")),
+            new_content_text: Some("edited".to_string()),
             reason: "fix".to_string(),
             show_edited_mark: true,
         }),

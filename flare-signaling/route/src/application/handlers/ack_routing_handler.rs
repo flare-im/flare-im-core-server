@@ -12,14 +12,14 @@ use flare_server_core::flare_err;
 use tracing::instrument;
 
 use crate::application::dto::{MessageRouteResult, build_route_metadata};
-use crate::infrastructure::AckToPushProxyForwarder;
+use crate::domain::ports::ClientAckForwardPort;
 
 pub struct AckRoutingHandler {
-    ack_to_push_proxy: Arc<AckToPushProxyForwarder>,
+    ack_to_push_proxy: Arc<dyn ClientAckForwardPort>,
 }
 
 impl AckRoutingHandler {
-    pub fn new(ack_to_push_proxy: Arc<AckToPushProxyForwarder>) -> Self {
+    pub fn new(ack_to_push_proxy: Arc<dyn ClientAckForwardPort>) -> Self {
         Self { ack_to_push_proxy }
     }
 

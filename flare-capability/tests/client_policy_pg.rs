@@ -8,7 +8,7 @@ use ed25519_dalek::{
     pkcs8::{EncodePrivateKey, EncodePublicKey},
 };
 use flare_capability::{
-    application::handler::tenant_notice_relay::TenantNoticeRelay,
+    application::handlers::tenant_notice_relay::TenantNoticeRelay,
     domain::repository::tenant_notice::TenantNotices,
     infrastructure::{
         adapters::redis_tenant_notices::RedisTenantNotices,

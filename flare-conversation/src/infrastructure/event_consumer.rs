@@ -35,9 +35,9 @@ use flare_im_core_contracts::constants::topics::{
     TOPIC_CONVERSATION_ENSURE, TOPIC_MESSAGE_CREATED, TOPIC_MESSAGE_EVENTS,
 };
 
+use crate::bootstrap::DefaultConversationDomainService;
 use crate::bootstrap::config::ConversationConfig;
 use crate::domain::model::{ConversationParticipant, ConversationType, ConversationVisibility};
-use crate::domain::service::DefaultConversationDomainService;
 
 /// 一次取消息最多等多久；超时后回到循环顶部重新检查停机信号。
 const FETCH_WAIT: Duration = Duration::from_secs(5);

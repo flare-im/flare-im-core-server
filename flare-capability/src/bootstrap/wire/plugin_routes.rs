@@ -6,7 +6,7 @@ use std::time::Duration;
 use flare_server_core::error::{FlareError, Result};
 use sqlx::PgPool;
 
-use crate::infrastructure::capability::PluginRouteBook;
+use crate::application::handlers::PluginRouteBook;
 
 pub(super) fn runtime_authorization(
     routes: PluginRouteBook,
@@ -50,7 +50,7 @@ pub(super) async fn card_posting(
     routes: PluginRouteBook,
     pool: Option<&Arc<PgPool>>,
 ) -> Result<PluginRouteBook> {
-    use crate::application::handler::plugin_card::PluginCardPoster;
+    use crate::application::handlers::plugin_card::PluginCardPoster;
     use crate::domain::repository::entity_lifecycle::EntityLifecycleOutbox;
     use crate::domain::repository::plugin_state::PluginEntityBindingStore;
     use crate::infrastructure::persistence::postgres_entity_lifecycle::PostgresEntityLifecycleOutbox;
@@ -82,14 +82,14 @@ pub(super) async fn card_posting(
 pub(super) fn lifecycle_worker(
     routes: &PluginRouteBook,
     plugin_call_timeout: Duration,
-) -> Option<crate::application::handler::entity_lifecycle::EntityLifecycleWorker> {
+) -> Option<crate::application::handlers::entity_lifecycle::EntityLifecycleWorker> {
     match (
         &routes.lifecycle,
         &routes.authorization,
         &routes.invocation_signer,
     ) {
         (Some(outbox), Some(authorization), Some(signer)) => Some(
-            crate::application::handler::entity_lifecycle::EntityLifecycleWorker::new(
+            crate::application::handlers::entity_lifecycle::EntityLifecycleWorker::new(
                 outbox.clone(),
                 authorization.clone(),
                 signer.clone(),
@@ -180,8 +180,8 @@ fn card_delivery()
 /// and the bridge write answers unavailable.
 fn plugin_state_publisher(
     pool: Option<&Arc<PgPool>>,
-) -> Result<Option<Arc<crate::application::handler::plugin_state::PluginStatePublisher>>> {
-    use crate::application::handler::plugin_state::PluginStatePublisher;
+) -> Result<Option<Arc<crate::application::handlers::plugin_state::PluginStatePublisher>>> {
+    use crate::application::handlers::plugin_state::PluginStatePublisher;
     use crate::infrastructure::adapters::plugin_state_events::GrpcPluginStateEvents;
     use crate::infrastructure::persistence::postgres_plugin_entity_bindings::PostgresPluginEntityBindings;
     let authority = match std::env::var("FLARE_PLUGIN_STATE_EVENT_URL") {

@@ -1,7 +1,8 @@
 //! Durable JetStream observer, using the same topology as the accepted main stream.
 use crate::{
-    application::handler::message_events::MessageEventHandler,
-    domain::capability::CapabilityPolicyBackend, infrastructure::capability::PluginRouteBook,
+    application::handlers::PluginRouteBook,
+    application::handlers::message_events::MessageEventHandler,
+    domain::capability::CapabilityPolicyBackend,
 };
 use flare_server_core::{
     error::{FlareError, Result},

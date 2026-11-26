@@ -8,7 +8,7 @@
 //! an application one, that application or `*`. Operations marked machine take only the assertion.
 //!
 //! Runtime facts have no write here: Core's reconciler is the only one who learns them
-//! ([`crate::application::handler::plugin_reconcile`]), and `plugin_app_status.get` reads them.
+//! ([`crate::application::handlers::plugin_reconcile`]), and `plugin_app_status.get` reads them.
 use std::sync::Arc;
 
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -30,7 +30,7 @@ use tonic::{Request, Response, Status};
 
 use super::service::CapabilityGrpcServer;
 use crate::application::commands::PluginRegistryCommands;
-use crate::application::handler::plugin_reconcile::PluginReconciler;
+use crate::application::handlers::plugin_reconcile::PluginReconciler;
 use crate::application::queries::PluginRegistryQueries;
 use crate::domain::plugin::{
     DeploymentFilter, DeploymentRegistration, DesiredAppState, DevAppFlag, DevRegistration,

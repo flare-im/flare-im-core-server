@@ -32,7 +32,7 @@ use flare_server_core::error::grpc::IntoGrpc;
 use tonic::{Request, Response, Status};
 
 use crate::application::commands::{apply_client_policy, apply_tenant_projection};
-use crate::application::handler::plugin_reconcile::ReconcileSignal;
+use crate::application::handlers::plugin_reconcile::ReconcileSignal;
 use crate::application::queries::tenant_projection_versions;
 use crate::domain::model::{ClientPolicyRecord, TenantProjectionRecord};
 use crate::domain::repository::TenantProjectionRepository;

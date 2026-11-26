@@ -3,7 +3,7 @@
 //!
 //! The bridge checks only the credential kind and the request size; the router behind this
 //! port verifies the service ticket against Core's local projection, asks Core's admission
-//! ([`crate::application::handler::service_directory::ServiceDirectory`]) and forwards the call
+//! ([`crate::application::handlers::service_directory::ServiceDirectory`]) and forwards the call
 //! to the providing plugin. A build without a router refuses every service call exactly like any
 //! other denied resource request.
 use flare_im_core_capability_core::plugin::service::PluginServiceResponse;

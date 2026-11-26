@@ -2,7 +2,8 @@
 //! Core's projection, and Core's answer decides between a refusal and an unknown outcome.
 use std::sync::Arc;
 
-use flare_capability::application::handler::service_directory::ServiceDirectory;
+use flare_capability::application::handlers::service_directory::ServiceDirectory;
+use flare_capability::bootstrap::{ServiceDispatchFactory, ServiceDispatchParts};
 use flare_capability::capability_core::plugin::{
     invocation::{
         PluginCallSigner, PluginCallVerifier, PluginRuntimeClaims, PluginRuntimeSigner,
@@ -11,7 +12,6 @@ use flare_capability::capability_core::plugin::{
     resource::HostCapability,
     runtime::{PluginRuntimeSnapshot, digest_bytes},
 };
-use flare_capability::bootstrap::{ServiceDispatchFactory, ServiceDispatchParts};
 use flare_capability::domain::capability::Result as CapabilityResult;
 use flare_capability::domain::repository::PluginAuthorizationReader;
 use flare_capability::domain::repository::resource_access::ResourceCallBudget;

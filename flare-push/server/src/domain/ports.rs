@@ -1,0 +1,45 @@
+//! 推送路由调外部的端口：在线状态、会话在线索引、任务发布；实现见 `infrastructure::{online, mq}`。
+
+use std::collections::HashMap;
+
+use async_trait::async_trait;
+use flare_im_core_contracts::Ctx;
+use flare_server_core::error::Result;
+
+use crate::domain::model::{OfflineLane, UserReachability};
+
+#[async_trait]
+pub trait ConversationOnlineIndexReader: Send + Sync {
+    async fn online_user_ids(&self, ctx: &Ctx, conversation_id: &str) -> Result<Vec<String>>;
+}
+
+#[async_trait]
+pub trait OnlineStatusReader: Send + Sync {
+    /// 这批用户各自的设备可达视图。没有任何会话的用户可以不出现在结果里。
+    async fn device_reachability(
+        &self,
+        ctx: &Ctx,
+        user_ids: &[String],
+    ) -> Result<HashMap<String, UserReachability>>;
+    /// Retained for existing adapters; never used as a routing tenant fallback.
+    fn default_tenant_id(&self) -> &str;
+}
+
+#[async_trait]
+pub trait PushTaskPublisher: Send + Sync {
+    async fn publish_online_task(
+        &self,
+        ctx: &Ctx,
+        key: Option<&str>,
+        payload: Vec<u8>,
+    ) -> Result<()>;
+
+    /// 离线任务发到它那条优先级通道的主题上。
+    async fn publish_offline_task(
+        &self,
+        ctx: &Ctx,
+        lane: OfflineLane,
+        key: Option<&str>,
+        payload: Vec<u8>,
+    ) -> Result<()>;
+}

@@ -184,6 +184,40 @@ impl crate::domain::ports::ConversationParticipantSource for ConversationReadGrp
     }
 }
 
+#[async_trait::async_trait]
+impl crate::domain::ports::UserConversationListPort for ConversationReadGrpcPool {
+    async fn ready(&self) -> Result<()> {
+        self.ensure_client().await.map(|_| ())
+    }
+
+    async fn list_user_conversations(
+        &self,
+        tx: &flare_im_core_contracts::Ctx,
+        cursor: &str,
+        limit: i32,
+    ) -> Result<crate::domain::ports::UserConversationPage> {
+        let mut client = self.ensure_client().await?;
+        let request = self.user_read_request(
+            flare_grpc_proto::conversation::ListConversationsRequest {
+                cursor: cursor.to_string(),
+                limit,
+                order: 0,
+            },
+            tx,
+        )?;
+        let page = client.list_conversations(request).await?.into_inner();
+        Ok(crate::domain::ports::UserConversationPage {
+            conversation_ids: page
+                .conversations
+                .into_iter()
+                .map(|summary| summary.conversation_id)
+                .collect(),
+            has_more: page.has_more,
+            next_cursor: page.next_cursor,
+        })
+    }
+}
+
 impl Default for ConversationReadGrpcPool {
     fn default() -> Self {
         Self::new()

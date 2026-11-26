@@ -64,3 +64,14 @@ impl OnlineServiceClient {
         Ok(response.into_inner())
     }
 }
+
+#[async_trait::async_trait]
+impl crate::domain::ports::OnlineDevicePort for OnlineServiceClient {
+    async fn list_user_devices(
+        &self,
+        ctx: &Context,
+        user_id: &str,
+    ) -> Result<ListUserDevicesResponse> {
+        OnlineServiceClient::list_user_devices(self, ctx, user_id).await
+    }
+}

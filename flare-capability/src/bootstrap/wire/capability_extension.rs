@@ -8,9 +8,9 @@ use flare_server_core::error::Result;
 use sqlx::PgPool;
 
 use super::internal_ctx::{admin_staff_verifier_from_env, internal_ctx_verifier_from_env};
+use crate::application::handlers::PluginRouteBook;
 use crate::domain::capability::CapabilityPolicyBackend;
 use crate::infrastructure::capability::DispatchRateLimiter;
-use crate::infrastructure::capability::PluginRouteBook;
 use crate::infrastructure::config::CapabilityRuntimeConfig;
 use crate::infrastructure::persistence::PostgresCapabilityAuditLog;
 use crate::interface::grpc::{

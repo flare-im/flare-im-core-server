@@ -17,7 +17,7 @@ use std::sync::Arc;
 
 use flare_server_core::error::Result;
 
-use crate::application::handler::tenant_notice_relay::TenantNoticeRelay;
+use crate::application::handlers::tenant_notice_relay::TenantNoticeRelay;
 use crate::infrastructure::persistence::PostgresTenantProjectionRepository;
 use crate::infrastructure::persistence::postgres_client_policy::PostgresTenantNoticeOutbox;
 use crate::interface::grpc::{CapabilityAdminGrpcServer, TenantProjectionGrpcServer};
@@ -43,7 +43,7 @@ pub(crate) async fn initialize(
     let plugin_routes = Arc::new(
         plugin_routes::card_posting(
             plugin_routes::runtime_authorization(
-                crate::infrastructure::capability::PluginRouteBook::new(),
+                crate::application::handlers::PluginRouteBook::new(),
                 db_pool.as_ref(),
             )?,
             db_pool.as_ref(),

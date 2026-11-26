@@ -2,6 +2,7 @@
 
 pub mod model;
 pub mod offline_delivery;
+pub mod ports;
 pub mod push_routing;
 pub mod vendor_delivery;
 pub mod vendor_policy;

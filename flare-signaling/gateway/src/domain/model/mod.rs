@@ -3,6 +3,7 @@
 mod connection;
 mod connection_config;
 mod connection_info;
+mod connection_origin;
 mod device_state;
 mod event_uplink_outcome;
 mod message;
@@ -15,6 +16,7 @@ pub use connection_config::ConnectionDomainServiceConfig;
 pub use connection_info::ConnectionInfo;
 /// 连接上下文（ConnectionInfo 的别名，供 Port/Resolver 使用）
 pub use connection_info::ConnectionInfo as ConnectionContext;
+pub(crate) use connection_origin::AuthenticatedConnectionOrigin;
 pub use device_state::DeviceLinkState;
 pub use event_uplink_outcome::EventUplinkOutcome;
 pub use message::MessageWrapper;

@@ -1071,7 +1071,10 @@ mod real_media {
             MediaDomainConfig::new(3600, None, 60, chunks.clone(), 3600, 8 * 1024 * 1024),
         ));
         let handler = MediaGrpcHandler::new(
-            Arc::new(MediaCommandHandler::new(service.clone())),
+            Arc::new(MediaCommandHandler::new(
+                service.clone(),
+                Arc::new(flare_media::infrastructure::media_processor::MediaProcessor),
+            )),
             Arc::new(MediaQueryHandler::new(service)),
         );
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

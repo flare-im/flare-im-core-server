@@ -230,7 +230,10 @@ async fn check_cleanup(pool: Arc<PgPool>, root: PathBuf) {
         MediaDomainConfig::new(3600, None, 60, root.join("chunks"), 3600, 1024),
     ));
     let handler = MediaGrpcHandler::new(
-        Arc::new(MediaCommandHandler::new(service.clone())),
+        Arc::new(MediaCommandHandler::new(
+            service.clone(),
+            Arc::new(crate::infrastructure::media_processor::MediaProcessor),
+        )),
         Arc::new(MediaQueryHandler::new(service)),
     );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -471,7 +474,10 @@ async fn check_acl(pool: Arc<PgPool>, root: PathBuf) {
         MediaDomainConfig::new(3600, None, 60, root.join("chunks"), 3600, 1024),
     ));
     let handler = MediaGrpcHandler::new(
-        Arc::new(MediaCommandHandler::new(service.clone())),
+        Arc::new(MediaCommandHandler::new(
+            service.clone(),
+            Arc::new(crate::infrastructure::media_processor::MediaProcessor),
+        )),
         Arc::new(MediaQueryHandler::new(service)),
     );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

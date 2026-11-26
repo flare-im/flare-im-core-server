@@ -90,7 +90,7 @@ pub struct ConnectionHandler {
     /// 会话级在线订阅注册表（统一读扩散地基）：断线时清扫该连接的全部会话订阅。
     conversation_subscriptions: Arc<crate::domain::service::ConversationSubscriptionRegistry>,
     /// Conversation 读服务客户端池：登录时拉取用户会话列表用于 eager 订阅。
-    conversation_read: Arc<crate::infrastructure::adapters::ConversationReadGrpcPool>,
+    conversation_read: Arc<dyn crate::domain::ports::UserConversationListPort>,
     /// 用量计数点：`online_sessions` 写入与取出成对计连接（`connections.peak`、
     /// `connection.minutes`），写入时计当日活跃用户（`users.active_daily`）。
     usage: UsageRecorder,
@@ -112,7 +112,7 @@ impl ConnectionHandler {
         state_notifier: Arc<dyn ConnectionStateNotifier>,
         connection_port: Arc<dyn IConnectionPort>,
         conversation_subscriptions: Arc<crate::domain::service::ConversationSubscriptionRegistry>,
-        conversation_read: Arc<crate::infrastructure::adapters::ConversationReadGrpcPool>,
+        conversation_read: Arc<dyn crate::domain::ports::UserConversationListPort>,
         delivery_watch: Arc<DeliveryWatch>,
     ) -> Self {
         Self {
@@ -166,7 +166,7 @@ impl ConnectionHandler {
     /// （连接风暴下 conversation 服务 list_conversations 慢会拖垮连接建立）。
     async fn eager_subscribe_impl(
         connection_port: Arc<dyn IConnectionPort>,
-        conversation_read: Arc<crate::infrastructure::adapters::ConversationReadGrpcPool>,
+        conversation_read: Arc<dyn crate::domain::ports::UserConversationListPort>,
         conversation_subscriptions: Arc<crate::domain::service::ConversationSubscriptionRegistry>,
         connection_id: String,
         user_id: String,
@@ -185,13 +185,10 @@ impl ConnectionHandler {
             warn!(%user_id, %connection_id, "eager subscribe: canonical tenant missing");
             return;
         };
-        let mut client = match conversation_read.ensure_client().await {
-            Ok(client) => client,
-            Err(error) => {
-                warn!(%user_id, %connection_id, ?error, "eager subscribe: conversation read client unavailable");
-                return;
-            }
-        };
+        if let Err(error) = conversation_read.ready().await {
+            warn!(%user_id, %connection_id, ?error, "eager subscribe: conversation read client unavailable");
+            return;
+        }
         // 用户自己的收件箱：业务侧把「还没有会话」的通知发到
         // `inbox:<user_id>`，它**不是真实会话**、永远不会出现在 list_conversations 里。
         // 不在这里显式订阅，这类通知就没有订阅者、被静默丢弃——表现为通知毫无动静，
@@ -209,32 +206,16 @@ impl ConnectionHandler {
         let mut cursor = String::new();
         let mut total = 0usize;
         loop {
-            let request = match conversation_read.user_read_request(
-                flare_grpc_proto::conversation::ListConversationsRequest {
-                    cursor: cursor.clone(),
-                    limit: EAGER_PAGE_LIMIT,
-                    order: 0,
-                },
-                &ctx,
-            ) {
-                Ok(request) => request,
-                Err(error) => {
-                    warn!(%user_id, %connection_id, ?error, "eager subscribe: read identity unavailable");
-                    break;
-                }
-            };
-            match client.list_conversations(request).await {
-                Ok(response) => {
-                    let page = response.into_inner();
-                    for summary in &page.conversations {
-                        conversation_subscriptions.join(
-                            tenant_id,
-                            &summary.conversation_id,
-                            &connection_id,
-                        );
+            match conversation_read
+                .list_user_conversations(&ctx, &cursor, EAGER_PAGE_LIMIT)
+                .await
+            {
+                Ok(page) => {
+                    for conversation_id in &page.conversation_ids {
+                        conversation_subscriptions.join(tenant_id, conversation_id, &connection_id);
                     }
-                    total += page.conversations.len();
-                    if page.conversations.is_empty()
+                    total += page.conversation_ids.len();
+                    if page.conversation_ids.is_empty()
                         || !page.has_more
                         || page.next_cursor.is_empty()
                         || total >= EAGER_MAX_TOTAL

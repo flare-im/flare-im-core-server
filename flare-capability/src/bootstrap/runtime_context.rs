@@ -4,9 +4,10 @@
 
 use std::sync::Arc;
 
+use crate::application::handlers::PluginRouteBook;
 use crate::bootstrap::wire::HookRetentionBackground;
 use crate::domain::capability::CapabilityPolicyBackend;
-use crate::infrastructure::capability::{CapabilityExtensionRegistry, PluginRouteBook};
+use crate::infrastructure::capability::CapabilityExtensionRegistry;
 use crate::infrastructure::config::CapabilityRuntimeConfig;
 use crate::infrastructure::persistence::PostgresTenantProjectionRepository;
 use crate::interface::grpc::{
@@ -54,11 +55,11 @@ pub struct ApplicationContext {
     pub(crate) hook_retention_background: Option<HookRetentionBackground>,
     /// 插件实体生命周期 outbox 的投递任务（有库且配置了插件调用签名器时）；随进程停机结束。
     pub(crate) entity_lifecycle_worker:
-        Option<crate::application::handler::entity_lifecycle::EntityLifecycleWorker>,
+        Option<crate::application::handlers::entity_lifecycle::EntityLifecycleWorker>,
     /// 插件运行时收敛任务（有库且配置了插件调用签名器时）；随进程停机结束。
     pub(crate) plugin_reconciler:
-        Option<Arc<crate::application::handler::plugin_reconcile::PluginReconciler>>,
+        Option<Arc<crate::application::handlers::plugin_reconcile::PluginReconciler>>,
     /// 租户通知 outbox 的发布任务（有库且有通知通道时）；随进程停机结束。
     pub(crate) tenant_notice_relay:
-        Option<crate::application::handler::tenant_notice_relay::TenantNoticeRelay>,
+        Option<crate::application::handlers::tenant_notice_relay::TenantNoticeRelay>,
 }

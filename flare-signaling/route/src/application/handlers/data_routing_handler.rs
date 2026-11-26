@@ -10,14 +10,14 @@ use flare_server_core::error::{ErrorCode, Result, map_infra_error};
 use tracing::instrument;
 
 use crate::application::dto::{MessageRouteResult, build_route_metadata};
-use crate::infrastructure::forwarder::MessageForwarder;
+use crate::domain::ports::BusinessForwardPort;
 
 pub struct DataRoutingHandler {
-    forwarder: Arc<MessageForwarder>,
+    forwarder: Arc<dyn BusinessForwardPort>,
 }
 
 impl DataRoutingHandler {
-    pub fn new(forwarder: Arc<MessageForwarder>) -> Self {
+    pub fn new(forwarder: Arc<dyn BusinessForwardPort>) -> Self {
         Self { forwarder }
     }
 

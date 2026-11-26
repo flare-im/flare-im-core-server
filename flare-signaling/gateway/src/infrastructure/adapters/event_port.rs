@@ -38,7 +38,7 @@ impl RouterEventCommandPort {
 fn event_token(tx: &Ctx, signer: Option<&SignedContextSigner>) -> Result<Option<String>> {
     let (Some(signer), Some(origin)) = (
         signer,
-        tx.get_data::<crate::infrastructure::connection_context::AuthenticatedConnectionOrigin>(),
+        tx.get_data::<crate::domain::model::AuthenticatedConnectionOrigin>(),
     ) else {
         return Ok(None);
     };
@@ -115,7 +115,7 @@ mod tests {
     use flare_server_core::{SignedActorType, SignedContextSigner, SignedContextVerifier};
 
     use super::*;
-    use crate::infrastructure::connection_context::AuthenticatedConnectionOrigin;
+    use crate::domain::model::AuthenticatedConnectionOrigin;
 
     fn connection(user: &str) -> Ctx {
         Arc::new(

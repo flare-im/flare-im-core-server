@@ -1,5 +1,5 @@
 use super::*;
-use crate::application::handler::plugin_state::tests::{MemoryBindings, POLL_MANIFEST};
+use crate::application::handlers::plugin_state::tests::{MemoryBindings, POLL_MANIFEST};
 use crate::domain::repository::entity_lifecycle::{LifecycleOutcome, LifecycleTask};
 use crate::domain::repository::plugin_card::{CardRoute, PostedCard};
 use std::sync::Mutex;

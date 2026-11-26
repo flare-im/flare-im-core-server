@@ -9,7 +9,6 @@ pub mod service;
 pub mod value_objects;
 
 pub use model::*;
-pub use ports::*;
 pub use repository::*;
 pub use service::*;
 pub use value_objects::*;

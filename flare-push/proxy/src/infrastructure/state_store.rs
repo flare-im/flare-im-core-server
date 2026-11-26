@@ -52,6 +52,13 @@ fn task_status_key(prefix: &str, tenant_id: &str, task_id: &str) -> String {
     format!("{prefix}:task:v2:{tenant_id}:{task_id}")
 }
 
+#[async_trait::async_trait]
+impl crate::domain::ports::PushTaskStatusPort for RedisStateStore {
+    async fn get_task_status(&self, tenant_id: &str, task_id: &str) -> Result<Option<String>> {
+        RedisStateStore::get_task_status(self, tenant_id, task_id).await
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

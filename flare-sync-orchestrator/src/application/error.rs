@@ -2,9 +2,6 @@
 
 use flare_server_core::error::{ErrorBuilder, ErrorCode, FlareError};
 
-// 重导出 infrastructure 层的错误转换函数
-pub use crate::infrastructure::grpc_error::flare_from_tonic_status;
-
 pub fn discovery_unavailable(service: &str, cause: impl std::fmt::Display) -> FlareError {
     ErrorBuilder::new(
         ErrorCode::ServiceUnavailable,

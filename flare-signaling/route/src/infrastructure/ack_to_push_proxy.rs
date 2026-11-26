@@ -162,6 +162,13 @@ fn build_read_receipt_event(
     }
 }
 
+#[async_trait::async_trait]
+impl crate::domain::ports::ClientAckForwardPort for AckToPushProxyForwarder {
+    async fn forward_client_ack(&self, ctx: &Context, ack: Ack) -> Result<()> {
+        AckToPushProxyForwarder::forward_client_ack(self, ctx, ack).await
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

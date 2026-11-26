@@ -2,7 +2,6 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use async_trait::async_trait;
 use flare_grpc_proto::access_gateway;
 use flare_im_core_service_kit::metrics::PushServerMetrics;
 use flare_im_core_service_kit::push_trace::PushTraceRecorder;
@@ -23,12 +22,11 @@ use crate::application::handlers::notify_gate::NotifyGate;
 use crate::application::handlers::notify_wave::NotifyWaves;
 use crate::domain::model::{OfflineLane, UserReachability};
 use crate::domain::notify_inputs::conversation_kind;
+use crate::domain::ports::{ConversationOnlineIndexReader, OnlineStatusReader, PushTaskPublisher};
 use crate::domain::repository::{
     BoundDevices, DeviceBindingRepository, MessageLookupRepository, NotifyPolicyRepository,
     NotifyPreference, RecentConversationRepository,
 };
-use crate::infrastructure::mq::publisher::PushServerMqPublisher;
-use crate::infrastructure::online::online_status_service::OnlineStatusService;
 
 /// 这个等级要不要在设备上产生提示。不提示的载荷（已读回执、能力包、只供同步的事实）
 /// 只走在线一路，永远不建离线任务。
@@ -158,93 +156,6 @@ fn mobile_message_payload_fixture() -> Vec<u8> {
         ..Default::default()
     }
     .encode_to_vec()
-}
-
-#[async_trait]
-pub trait ConversationOnlineIndexReader: Send + Sync {
-    async fn online_user_ids(
-        &self,
-        ctx: &flare_server_core::context::Ctx,
-        conversation_id: &str,
-    ) -> Result<Vec<String>>;
-}
-
-#[async_trait]
-pub trait OnlineStatusReader: Send + Sync {
-    /// 这批用户各自的设备可达视图。没有任何会话的用户可以不出现在结果里。
-    async fn device_reachability(
-        &self,
-        ctx: &flare_server_core::context::Ctx,
-        user_ids: &[String],
-    ) -> Result<HashMap<String, UserReachability>>;
-    /// Retained for existing adapters; never used as a routing tenant fallback.
-    fn default_tenant_id(&self) -> &str;
-}
-
-#[async_trait]
-impl OnlineStatusReader for OnlineStatusService {
-    async fn device_reachability(
-        &self,
-        ctx: &flare_server_core::context::Ctx,
-        user_ids: &[String],
-    ) -> Result<HashMap<String, UserReachability>> {
-        OnlineStatusService::device_reachability(self, ctx, user_ids).await
-    }
-    fn default_tenant_id(&self) -> &str {
-        OnlineStatusService::default_tenant_id(self)
-    }
-}
-
-#[async_trait]
-impl ConversationOnlineIndexReader for OnlineStatusService {
-    async fn online_user_ids(
-        &self,
-        ctx: &flare_server_core::context::Ctx,
-        conversation_id: &str,
-    ) -> Result<Vec<String>> {
-        OnlineStatusService::conversation_online_user_ids(self, ctx, conversation_id).await
-    }
-}
-
-#[async_trait]
-pub trait PushTaskPublisher: Send + Sync {
-    async fn publish_online_task(
-        &self,
-        ctx: &flare_server_core::context::Ctx,
-        key: Option<&str>,
-        payload: Vec<u8>,
-    ) -> Result<()>;
-
-    /// 离线任务发到它那条优先级通道的主题上。
-    async fn publish_offline_task(
-        &self,
-        ctx: &flare_server_core::context::Ctx,
-        lane: OfflineLane,
-        key: Option<&str>,
-        payload: Vec<u8>,
-    ) -> Result<()>;
-}
-
-#[async_trait]
-impl PushTaskPublisher for PushServerMqPublisher {
-    async fn publish_online_task(
-        &self,
-        ctx: &flare_server_core::context::Ctx,
-        key: Option<&str>,
-        payload: Vec<u8>,
-    ) -> Result<()> {
-        PushServerMqPublisher::publish_online_task(self, ctx, key, payload).await
-    }
-
-    async fn publish_offline_task(
-        &self,
-        ctx: &flare_server_core::context::Ctx,
-        lane: OfflineLane,
-        key: Option<&str>,
-        payload: Vec<u8>,
-    ) -> Result<()> {
-        PushServerMqPublisher::publish_offline_task(self, ctx, lane, key, payload).await
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -2269,6 +2180,7 @@ mod coalescer_gc_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use async_trait::async_trait;
     use flare_proto::PushTaskEnvelope;
     use flare_proto::common::EventEnvelopeDeliveryMode;
     use flare_server_core::Context;

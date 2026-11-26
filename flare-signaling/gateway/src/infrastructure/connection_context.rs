@@ -2,50 +2,11 @@
 //!
 //! 从连接信息中提取上下文（租户ID、用户ID等）并设置到 Context，与 flare_server_core::context 对齐。
 
+use crate::domain::model::AuthenticatedConnectionOrigin;
 use flare_im_core_contracts::utils::normalize_tenant_id;
 use flare_server_core::context::{ActorContext, ActorType, Context};
 use std::collections::HashMap;
 use uuid::Uuid;
-
-/// Provenance recorded only after the connection manager reports a completed
-/// token-authenticated connection. It is never decoded from client metadata.
-pub(crate) struct AuthenticatedConnectionOrigin {
-    connection_id: String,
-    user_id: String,
-    tenant_id: String,
-    identity_session_id: Option<String>,
-}
-
-impl AuthenticatedConnectionOrigin {
-    pub(crate) fn new(connection_id: String, user_id: String, tenant_id: String) -> Self {
-        Self {
-            connection_id,
-            user_id,
-            tenant_id,
-            identity_session_id: None,
-        }
-    }
-
-    pub(crate) fn with_identity_session_id(mut self, sid: Option<String>) -> Self {
-        self.identity_session_id = sid;
-        self
-    }
-    pub(crate) fn identity_session_id(&self) -> Option<&str> {
-        self.identity_session_id.as_deref()
-    }
-
-    pub(crate) fn connection_id(&self) -> &str {
-        &self.connection_id
-    }
-
-    pub(crate) fn user_id(&self) -> &str {
-        &self.user_id
-    }
-
-    pub(crate) fn tenant_id(&self) -> &str {
-        &self.tenant_id
-    }
-}
 
 /// 连接上下文键（用于存储在 ConnectionInfo.metadata 中）
 pub const METADATA_KEY_TENANT_ID: &str = crate::domain::constants::METADATA_KEY_TENANT_ID;
