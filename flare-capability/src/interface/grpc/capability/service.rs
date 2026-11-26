@@ -31,12 +31,13 @@ use super::administer::{
     HookAdministrator, PLATFORM_WRITE_OPERATIONS, READ_OPERATIONS, WRITE_OPERATIONS,
     dispatch_hook_administer,
 };
+use super::dispatch_origin::{dispatch_context, require_user_binding, verify_dispatch_origin};
 use crate::application::handlers::PluginRouteBook;
 use crate::application::handlers::admin_dispatch::{
     AdminCall, AdminEvidence, AdminIntent, AdminOutcome, AdminPluginRequest, admin_evidence_action,
     dispatch_admin,
 };
-use crate::application::handlers::{VerifiedDispatchOrigin, dispatch_capability_command};
+use crate::application::handlers::dispatch_capability_command;
 use crate::application::queries::list_registered_capabilities;
 use crate::domain::capability::{CapabilityDispatchCommand, CapabilityPolicyBackend};
 use crate::infrastructure::capability::{CapabilityExtensionRegistry, DispatchRateLimiter};
@@ -323,14 +324,14 @@ impl CapabilityService for CapabilityGrpcServer {
         let verifier = self.dispatch_verifier.as_ref().ok_or_else(|| {
             Status::unauthenticated("signed dispatch context verifier not configured")
         })?;
-        let origin = VerifiedDispatchOrigin::verify(request.metadata(), verifier)?;
+        let origin = verify_dispatch_origin(request.metadata(), verifier)?;
         let r = request.into_inner();
 
         // Bind the body before policy lookup or plugin routing; normalization or
         // defaults must not turn a caller-supplied tenant/user into signed identity.
-        origin.require_user_binding(&r.tenant_id, &r.user_id, &r.request_id)?;
+        require_user_binding(&origin, &r.tenant_id, &r.user_id, &r.request_id)?;
         let normalized_tenant_id = require_canonical_dispatch_tenant_id(&r.tenant_id)?;
-        let ctx = origin.into_context();
+        let ctx = dispatch_context(origin);
 
         if r.capability_id.is_empty() {
             return Err(Status::invalid_argument("capability_id required"));

@@ -5,27 +5,18 @@ use std::time::Duration;
 
 use flare_core_base::context::Ctx;
 use flare_grpc_proto::capability::RegisteredPluginInstance;
-use flare_server_core::context::{ActorContext, ActorType, Context};
-use flare_server_core::{SignedActorType, SignedContextClaims, SignedContextVerifier};
 use serde_json::Value;
-use tonic::Status;
-use tonic::metadata::MetadataMap;
 
 use crate::application::handlers::PluginRouteBook;
 use crate::domain::capability::CapabilityPolicyBackend;
 use crate::domain::capability::{
     CapabilityDispatchCommand, CapabilityDispatchResult, CapabilityError, PluginCall,
-    PluginInvocationPort, PluginRefusal, PluginReply, Result, require_dispatch_tenant,
+    PluginInvocationPort, PluginRefusal, PluginReply, Result, VerifiedDispatchOrigin,
+    require_dispatch_tenant,
 };
 use flare_im_core_capability_core::plugin::{
     authorization::PluginInvocation, invocation::PluginCallClaims, resource::HostCapability,
 };
-
-/// Only the verifier can construct this marker; an untrusted request body or
-/// legacy Context metadata cannot create a dispatch identity.
-pub(crate) struct VerifiedDispatchOrigin {
-    claims: SignedContextClaims,
-}
 
 /// The local control projection is the sole remote routing/authorization source.
 /// No endpoint self-registration or diagnostic route can grant execution. A
@@ -514,59 +505,6 @@ fn publish_call_result(
 #[cfg(test)]
 #[path = "remote_dispatch_tests.rs"]
 mod tests;
-
-impl VerifiedDispatchOrigin {
-    pub(crate) fn verify(
-        metadata: &MetadataMap,
-        verifier: &SignedContextVerifier,
-    ) -> std::result::Result<Self, Status> {
-        let mut headers = metadata.get_all("x-flare-ctx").iter();
-        let token = headers
-            .next()
-            .ok_or_else(|| Status::unauthenticated("signed dispatch context required"))?
-            .to_str()
-            .map_err(|_| Status::unauthenticated("invalid signed dispatch context"))?;
-        if headers.next().is_some() || token.len() > 8192 {
-            return Err(Status::unauthenticated("invalid signed dispatch context"));
-        }
-        let claims = verifier
-            .verify(token)
-            .map_err(|_| Status::unauthenticated("invalid signed dispatch context"))?;
-        Ok(Self { claims })
-    }
-
-    pub(crate) fn require_user_binding(
-        &self,
-        tenant_id: &str,
-        user_id: &str,
-        request_id: &str,
-    ) -> std::result::Result<(), Status> {
-        if self.claims.actor_type != SignedActorType::User
-            || tenant_id != self.claims.tenant_id
-            || user_id != self.claims.actor_id
-            || request_id != self.claims.request_id
-        {
-            return Err(Status::permission_denied(
-                "dispatch identity does not match signed context",
-            ));
-        }
-        Ok(())
-    }
-
-    pub(crate) fn into_context(self) -> Ctx {
-        let mut actor = ActorContext::new(&self.claims.actor_id).with_type(ActorType::User);
-        for role in &self.claims.roles {
-            actor = actor.with_role(role);
-        }
-        Arc::new(
-            Context::with_request_id(&self.claims.request_id)
-                .with_tenant_id(&self.claims.tenant_id)
-                .with_user_id(&self.claims.actor_id)
-                .with_actor(actor)
-                .insert_data(self),
-        )
-    }
-}
 
 async fn invoke_once(
     ctx: &Ctx,

@@ -641,7 +641,9 @@ impl HookServiceServer {
             timeout_ms: definition.timeout_ms.min(MAX_TEST_TIMEOUT_MS),
             ..definition
         };
-        let report = test_call(&definition, TEST_HOOK_TENANT, request_id).await;
+        // Boxed: the gRPC / webhook transport futures inside `test_call` would otherwise be laid out
+        // inline in `Administer`'s future and overflow the default query depth.
+        let report = Box::pin(test_call(&definition, TEST_HOOK_TENANT, request_id)).await;
         Ok(TestHookConfigResponse {
             outcome: report.outcome.as_str().to_string(),
             latency_ms: i64::try_from(report.latency.as_millis()).unwrap_or(i64::MAX),

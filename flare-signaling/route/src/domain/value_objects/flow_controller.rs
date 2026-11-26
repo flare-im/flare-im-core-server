@@ -4,7 +4,8 @@
 
 use flare_server_core::error::{FlareError, Result};
 use std::collections::HashMap;
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
+use std::time::{Duration, Instant};
 
 use crate::domain::ports::SessionQpsCounterPort;
 use crate::domain::service::RouteContext;
@@ -33,6 +34,31 @@ impl MonitoringClient for NoopMonitoringClient {
 
 /// 默认的流控器类型（使用 NoopMonitoringClient）
 pub type DefaultFlowController = FlowController<NoopMonitoringClient>;
+
+/// 计数不可用时 WARN 的最小间隔，期间的失败次数在下一条里补记。
+const COUNTER_FAILURE_LOG_INTERVAL: Duration = Duration::from_secs(60);
+
+/// 计数失败的日志节流：每个间隔只放行一条，带上被压下的次数。
+#[derive(Default)]
+struct FailureLog {
+    last: Option<Instant>,
+    suppressed: u64,
+}
+
+impl FailureLog {
+    /// 这次失败该记日志时返回此前被压下的次数。
+    fn admit(&mut self, now: Instant) -> Option<u64> {
+        if self
+            .last
+            .is_some_and(|last| now.duration_since(last) < COUNTER_FAILURE_LOG_INTERVAL)
+        {
+            self.suppressed += 1;
+            return None;
+        }
+        self.last = Some(now);
+        Some(std::mem::take(&mut self.suppressed))
+    }
+}
 
 /// 热点会话信息
 #[derive(Debug, Clone)]
@@ -65,6 +91,8 @@ pub struct FlowController<MC> {
     monitoring_client: Option<Arc<MC>>,
     /// 热点会话缓存
     hot_sessions: Arc<RwLock<HashMap<String, HotSessionInfo>>>,
+    /// 计数失败的日志节流
+    counter_failures: Mutex<FailureLog>,
 }
 
 impl<MC: MonitoringClient> Default for FlowController<MC> {
@@ -82,6 +110,7 @@ impl<MC: MonitoringClient> FlowController<MC> {
             session_qps_counter: None,
             monitoring_client: None,
             hot_sessions: Arc::new(RwLock::new(HashMap::new())),
+            counter_failures: Mutex::default(),
         }
     }
 
@@ -107,7 +136,7 @@ impl<MC: MonitoringClient> FlowController<MC> {
     }
 
     /// 查询会话QPS（经计数端口；未配置时为 0）。计数不可用时放行并告警：计数存储故障不能变成
-    /// 拒绝全部消息。
+    /// 拒绝全部消息；告警按 [`COUNTER_FAILURE_LOG_INTERVAL`] 节流，不按消息刷屏。
     async fn get_session_qps(&self, conversation_id: &str) -> u32 {
         let Some(counter) = &self.session_qps_counter else {
             return 0;
@@ -115,7 +144,14 @@ impl<MC: MonitoringClient> FlowController<MC> {
         match counter.increment(conversation_id).await {
             Ok(qps) => qps,
             Err(error) => {
-                tracing::warn!(%error, conversation_id, "session QPS counter unavailable; message not rate limited");
+                let admitted = self
+                    .counter_failures
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .admit(Instant::now());
+                if let Some(suppressed_failures) = admitted {
+                    tracing::warn!(%error, conversation_id, suppressed_failures, "session QPS counter unavailable; message not rate limited");
+                }
                 0
             }
         }
@@ -307,6 +343,32 @@ mod tests {
         for _ in 0..5 {
             fc.check(&ctx()).await.unwrap();
         }
+    }
+
+    #[test]
+    fn counter_failures_are_logged_once_per_interval_with_the_suppressed_count() {
+        let mut log = FailureLog::default();
+        let start = Instant::now();
+        assert_eq!(log.admit(start), Some(0));
+        for second in 1..=59 {
+            assert_eq!(log.admit(start + Duration::from_secs(second)), None);
+        }
+        assert_eq!(log.admit(start + COUNTER_FAILURE_LOG_INTERVAL), Some(59));
+        assert_eq!(log.admit(start + COUNTER_FAILURE_LOG_INTERVAL), None);
+        assert_eq!(log.admit(start + COUNTER_FAILURE_LOG_INTERVAL * 3), Some(1));
+    }
+
+    #[tokio::test]
+    async fn an_unavailable_counter_logs_one_warning_for_a_burst_of_messages() {
+        let fc = DefaultFlowController::new()
+            .with_session_qps_limit(1)
+            .with_session_qps_counter(counter(true));
+        for _ in 0..100 {
+            fc.check(&ctx()).await.unwrap();
+        }
+        let log = fc.counter_failures.lock().unwrap();
+        assert!(log.last.is_some());
+        assert_eq!(log.suppressed, 99);
     }
 
     #[tokio::test]

@@ -2,6 +2,9 @@ use super::*;
 use crate::application::handlers::plugin_state::tests::{with_features, with_manifest};
 use crate::domain::repository::PluginAuthorizationReader;
 use crate::infrastructure::capability::InMemoryCapabilityGrants;
+use crate::interface::grpc::capability::dispatch_origin::{
+    dispatch_context, verify_dispatch_origin,
+};
 use ed25519_dalek::{
     SigningKey,
     pkcs8::{EncodePrivateKey, EncodePublicKey},
@@ -13,9 +16,12 @@ use flare_im_core_capability_core::plugin::{
     invocation::{PLUGIN_CALL_HEADER, PluginCallSigner, PluginCallVerifier},
     runtime::*,
 };
-use flare_server_core::{SignedContextIdentity, SignedContextSigner};
+use flare_server_core::{
+    SignedActorType, SignedContextIdentity, SignedContextSigner, SignedContextVerifier,
+};
 use std::sync::Mutex;
-use tonic::Request;
+use tonic::metadata::MetadataMap;
+use tonic::{Request, Status};
 
 struct Projection(Mutex<Option<PluginRuntimeSnapshot>>);
 #[async_trait::async_trait]
@@ -130,7 +136,7 @@ fn plugin_code(result: &Result<CapabilityDispatchResult>) -> Option<&str> {
 
 #[tokio::test]
 async fn dispatch_refuses_an_absent_expired_disabled_or_revoked_projection() {
-    let (ctx, _, _) = identity(SignedActorType::User);
+    let ctx = identity(SignedActorType::User);
     let reader = Arc::new(Projection(Mutex::new(None)));
     let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter)).with_runtime_authorization(
         reader.clone(),
@@ -196,7 +202,7 @@ async fn a_lapsed_projection_is_an_outage_not_an_uninstall() {
             Ok(self.0)
         }
     }
-    let (ctx, _, _) = identity(SignedActorType::User);
+    let ctx = identity(SignedActorType::User);
     let backend: Arc<dyn CapabilityPolicyBackend> = policy();
     let mut catalog = command();
     catalog.capability_id = flare_im_core_capability_core::plugin::ui::UI_CATALOG_OPERATION.into();
@@ -293,7 +299,7 @@ async fn an_installed_plugin_needs_no_user_grant_and_the_emergency_switch_still_
         "http://{addr}"
     ))))));
     let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter)).with_runtime_authorization(reader, Some(signer)));
-    let (ctx, _, _) = identity(SignedActorType::User);
+    let ctx = identity(SignedActorType::User);
     let policy = policy();
     let backend: Arc<dyn CapabilityPolicyBackend> = policy.clone();
     let result = dispatch_remote(&ctx, &command(), &routes, &backend, Duration::from_secs(1))
@@ -311,7 +317,7 @@ async fn an_installed_plugin_needs_no_user_grant_and_the_emergency_switch_still_
     server.await.unwrap().unwrap();
 }
 
-fn identity(actor: SignedActorType) -> (Ctx, String, SignedContextVerifier) {
+fn identity(actor: SignedActorType) -> Ctx {
     let key = SigningKey::from_bytes(&[54; 32]);
     let signer =
         SignedContextSigner::from_private_key(&key.to_pkcs8_pem(Default::default()).unwrap())
@@ -327,44 +333,24 @@ fn identity(actor: SignedActorType) -> (Ctx, String, SignedContextVerifier) {
         .unwrap();
     let mut metadata = MetadataMap::new();
     metadata.insert("x-flare-ctx", token.parse().unwrap());
-    (
-        VerifiedDispatchOrigin::verify(&metadata, &verifier)
-            .unwrap()
-            .into_context(),
-        token,
-        verifier,
-    )
+    dispatch_context(verify_dispatch_origin(&metadata, &verifier).unwrap())
 }
-#[test]
-fn dispatch_identity_requires_exact_user_tenant_and_request() {
-    let (ctx, _, _) = identity(SignedActorType::User);
-    let origin = ctx.get_data::<VerifiedDispatchOrigin>().unwrap();
-    assert!(origin.require_user_binding("app-a", "u1", "r1").is_ok());
-    for (tenant, user, request) in [
-        ("other", "u1", "r1"),
-        ("app-a", "other", "r1"),
-        ("app-a", "u1", "other"),
-    ] {
-        assert!(origin.require_user_binding(tenant, user, request).is_err());
+/// The handlers refuse a context whose verified origin does not bind the command, or that
+/// carries no verified origin at all.
+#[tokio::test]
+async fn dispatch_without_a_binding_verified_origin_is_denied() {
+    let backend: Arc<dyn CapabilityPolicyBackend> = Arc::new(InMemoryCapabilityGrants::new());
+    let routes = Arc::new(PluginRouteBook::default());
+    let service = identity(SignedActorType::Service);
+    let unverified: Ctx = Arc::new(flare_core_base::context::Context::with_request_id("r1"));
+    for ctx in [service, unverified] {
+        let result =
+            dispatch_remote(&ctx, &command(), &routes, &backend, Duration::from_secs(1)).await;
+        assert!(
+            matches!(result, Err(CapabilityError::PolicyDenied(_))),
+            "{result:?}"
+        );
     }
-    let (ctx, _, _) = identity(SignedActorType::Service);
-    assert!(
-        ctx.get_data::<VerifiedDispatchOrigin>()
-            .unwrap()
-            .require_user_binding("app-a", "u1", "r1")
-            .is_err()
-    );
-}
-#[test]
-fn absent_forged_and_duplicate_user_credentials_are_rejected() {
-    let (_, token, verifier) = identity(SignedActorType::User);
-    let mut metadata = MetadataMap::new();
-    assert!(VerifiedDispatchOrigin::verify(&metadata, &verifier).is_err());
-    metadata.insert("x-flare-ctx", "forged".parse().unwrap());
-    assert!(VerifiedDispatchOrigin::verify(&metadata, &verifier).is_err());
-    metadata.insert("x-flare-ctx", token.parse().unwrap());
-    metadata.append("x-flare-ctx", token.parse().unwrap());
-    assert!(VerifiedDispatchOrigin::verify(&metadata, &verifier).is_err());
 }
 
 #[tokio::test]
@@ -379,7 +365,7 @@ async fn authorization_storage_wait_is_bounded_by_dispatch_deadline() {
             std::future::pending().await
         }
     }
-    let (ctx, _, _) = identity(SignedActorType::User);
+    let ctx = identity(SignedActorType::User);
     let routes =
         Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter)).with_runtime_authorization(Arc::new(Pending), None));
     let backend: Arc<dyn CapabilityPolicyBackend> = policy();
@@ -398,7 +384,7 @@ async fn authorization_storage_wait_is_bounded_by_dispatch_deadline() {
 
 #[tokio::test]
 async fn ui_catalog_uses_local_projection_and_strips_runtime_details() {
-    let (ctx, _, _) = identity(SignedActorType::User);
+    let ctx = identity(SignedActorType::User);
     let mut projected = snapshot("http://127.0.0.1:1".into());
     let grant_deadline = chrono::Utc::now().timestamp_millis() + 5000;
     projected.plugins[0].grant.valid_until_ms = grant_deadline;
@@ -476,7 +462,7 @@ async fn ui_catalog_uses_local_projection_and_strips_runtime_details() {
 /// one is `INVALID_ARGUMENT`, before the projection is read.
 #[tokio::test]
 async fn ui_catalog_requires_a_valid_client_ui_descriptor() {
-    let (ctx, _, _) = identity(SignedActorType::User);
+    let ctx = identity(SignedActorType::User);
     let reader = Arc::new(Projection(Mutex::new(Some(snapshot(
         "http://127.0.0.1:1".into(),
     )))));
@@ -516,7 +502,7 @@ async fn ui_catalog_requires_a_valid_client_ui_descriptor() {
 #[tokio::test]
 async fn ui_catalog_selects_contribution_variants_per_client_descriptor() {
     use flare_im_core_capability_core::plugin::ui::{UiBundleRef, UiCatalog, UiUpgrade};
-    let (ctx, _, _) = identity(SignedActorType::User);
+    let ctx = identity(SignedActorType::User);
     let manifest = |min_client: Option<Value>| {
         let mut raw: Value = serde_json::from_str(&echo_manifest()).unwrap();
         raw["clientExtensions"] = serde_json::json!({"platforms":["web"],"nativeCapabilities":[],
@@ -678,7 +664,7 @@ async fn bundle_catalog(
     use flare_im_core_capability_core::plugin::ui::{
         BundleRuntime, ClientUiDescriptor, UiCatalog, engine_vocabulary,
     };
-    let (ctx, _, _) = identity(SignedActorType::User);
+    let ctx = identity(SignedActorType::User);
     let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter)).with_runtime_authorization(reader, None));
     let backend: Arc<dyn CapabilityPolicyBackend> = policy();
     let descriptor = ClientUiDescriptor::new(
@@ -842,7 +828,7 @@ fn served_web_bundles_need_the_manifest_the_registry_and_the_projection_to_agree
 
 #[tokio::test]
 async fn ui_catalog_query_operations_are_only_authorized_signed_queries() {
-    let (ctx, _, _) = identity(SignedActorType::User);
+    let ctx = identity(SignedActorType::User);
     let mut raw: Value = serde_json::from_str(&echo_manifest()).unwrap();
     raw["clientExtensions"] = serde_json::json!({"platforms":["web"],"contributions":[{"kind":"message-content","id":"example.echo.card","schemaVersion":1,"requiredPermissions":[],"schema":{"title":"Echo","actions":[{"id":"run","label":"Run","target":{"kind":"operation","operation":"example.echo.run"}}]}}]});
     let original = raw["capabilities"][0]["operations"][0].clone();
@@ -911,7 +897,7 @@ async fn ui_catalog_query_operations_are_only_authorized_signed_queries() {
 
 #[tokio::test]
 async fn scan_catalog_authorizes_its_resolver_without_an_observe_action() {
-    let (ctx, _, _) = identity(SignedActorType::User);
+    let ctx = identity(SignedActorType::User);
     let mut raw: Value = serde_json::from_str(&echo_manifest()).unwrap();
     let mut query = raw["capabilities"][0]["operations"][0].clone();
     query["id"] = serde_json::json!("resolve");
@@ -977,7 +963,7 @@ async fn scan_catalog_authorizes_its_resolver_without_an_observe_action() {
 
 #[tokio::test]
 async fn native_catalog_exposes_only_approved_transient_commands() {
-    let (ctx, _, _) = identity(SignedActorType::User);
+    let ctx = identity(SignedActorType::User);
     let mut raw: Value = serde_json::from_str(&echo_manifest()).unwrap();
     let original = raw["capabilities"][0]["operations"][0].clone();
     for id in [
@@ -1072,7 +1058,7 @@ async fn native_catalog_exposes_only_approved_transient_commands() {
 
 #[tokio::test]
 async fn ui_catalog_lists_the_authorized_transient_operations() {
-    let (ctx, _, _) = identity(SignedActorType::User);
+    let ctx = identity(SignedActorType::User);
     let mut raw: Value = serde_json::from_str(&echo_manifest()).unwrap();
     raw["clientExtensions"] = serde_json::json!({"platforms":["web"],"contributions":[{"kind":"message-content","id":"example.echo.card","schemaVersion":1,"requiredPermissions":[],"schema":{"title":"Echo","actions":[{"id":"run","label":"Run","target":{"kind":"operation","operation":"example.echo.run"}}]}}]});
     let original = raw["capabilities"][0]["operations"][0].clone();
@@ -1122,7 +1108,7 @@ async fn ui_catalog_lists_the_authorized_transient_operations() {
 /// page that stays open (an 「open account」 action on a plugin home page); reopening brings it back.
 #[tokio::test]
 async fn a_closed_feature_drops_the_page_actions_targeting_its_operations() {
-    let (ctx, _, _) = identity(SignedActorType::User);
+    let ctx = identity(SignedActorType::User);
     let mut raw: Value = serde_json::from_str(&echo_manifest()).unwrap();
     let mut other = raw["capabilities"][0]["operations"][0].clone();
     other["id"] = serde_json::json!("other");
@@ -1206,7 +1192,7 @@ async fn projection_issued_ahead_of_core_clock_keeps_plugins_in_effect() {
         0
     );
 
-    let (ctx, _, _) = identity(SignedActorType::User);
+    let ctx = identity(SignedActorType::User);
     let mut request = command();
     request.capability_id = flare_im_core_capability_core::plugin::ui::UI_CATALOG_OPERATION.into();
     request.payload = Some(catalog_payload(false));
@@ -1282,7 +1268,7 @@ async fn catalog_cross_plugin_pages_require_an_enabled_approved_destination() {
         ]),
     );
     let peer = projected("example.peer", serde_json::json!([]));
-    let (ctx, _, _) = identity(SignedActorType::User);
+    let ctx = identity(SignedActorType::User);
     let mut request = command();
     request.capability_id = flare_im_core_capability_core::plugin::ui::UI_CATALOG_OPERATION.into();
     request.payload = Some(catalog_payload(false));
@@ -1473,7 +1459,7 @@ mod plugin_state_and_catalog {
         h: &Harness,
         command: &CapabilityDispatchCommand,
     ) -> Result<CapabilityDispatchResult> {
-        let (ctx, _, _) = identity(SignedActorType::User);
+        let ctx = identity(SignedActorType::User);
         let backend: Arc<dyn CapabilityPolicyBackend> = poll_policy();
         dispatch_remote(&ctx, command, &h.routes, &backend, Duration::from_secs(2)).await
     }

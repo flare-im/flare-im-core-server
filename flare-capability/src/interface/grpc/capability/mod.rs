@@ -1,6 +1,7 @@
 //! `CapabilityService` 与 `Administer` 子命令分发。
 
 mod administer;
+pub(crate) mod dispatch_origin;
 #[cfg(test)]
 mod hook_admin_pg_tests;
 #[cfg(test)]

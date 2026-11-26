@@ -7,7 +7,6 @@ mod remote_dispatch;
 pub use capability_dispatch::dispatch_capability_command;
 pub use hook_query::HookQueryHandler;
 pub use plugin_route_book::PluginRouteBook;
-pub(crate) use remote_dispatch::VerifiedDispatchOrigin;
 pub(crate) use remote_dispatch::dispatch_remote;
 pub mod admin_dispatch;
 pub mod catalog_selection;
