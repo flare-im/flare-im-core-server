@@ -838,7 +838,7 @@ pub fn build_getui_single_cid_body(request: &GetuiPushRequest) -> Value {
                 "notification": {
                     "title": request.title,
                     "body": request.body,
-                    "category": "SOCIAL",
+                    "category": "IM",
                     "click_type": "startapp",
                 },
             },
