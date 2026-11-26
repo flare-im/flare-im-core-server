@@ -107,6 +107,36 @@ Flare 会 POST：
 `active: false`、缺 `user_id` 或非 2xx 一律拒绝连接。这条路每次连接多一跳网络，
 超时默认 800ms，但换来的是验签逻辑完全在你手里。
 
+### 路线 C：你的身份服务按应用签 Ed25519，Flare 本地验签
+
+适合自带身份服务、每个应用（租户）一套密钥的业务系统。业务部署默认走这条：用户连接时
+Core 不向外发任何调用。把每个应用的公钥交给信令网关和 API 网关，可以内联，也可以给文件
+（每隔几秒重读，轮换不用重启）：
+
+```bash
+export FLARE_APPLICATION_TOKEN_KEYS_FILE=/run/flare/application-token-keys.json
+# 或 FLARE_APPLICATION_TOKEN_KEYS='<同一份 JSON>'
+```
+
+```json
+{
+  "issuer": "<你签发用的 iss>",
+  "audience": "<连接令牌的 aud>",
+  "token_use": "<可选：token_use 声明必须等于的值>",
+  "applications": {
+    "<tenant_id>": { "keys": [ { "kty": "OKP", "crv": "Ed25519", "kid": "<kid>", "x": "<base64url 公钥>" } ] }
+  }
+}
+```
+
+令牌头必须是 `alg: EdDSA` 且带 `kid`（不得带 `jku`、`jwk`、`x5u`、`crit`），`tenant_id`
+声明指向的应用里有这个 `kid`，签名验过，`iss`、`aud`、`token_use`（配了才查）、`sub`、`exp`
+都对，才接受。Core 读的声明：`sub`（用户）、`tenant_id`、`exp`，可选 `iat`、`device_id`、
+`app_id`、`sid`。带 `sid`（UUID）时连接绑定到这个身份会话，`AuthRevocationService.RevokeIdentitySessions`
+吊销它：Core 踢掉它的连接，之后建连时也拒绝这个会话，吊销同样不需要回调。这套密钥不认的
+令牌继续走路线 A，配了 `hook_url` 再走路线 B；只想本地验签就用 `mode = "core_jwt"` 且不配
+`hook_url`。
+
 ---
 
 ## 2. 客户端接入
@@ -220,12 +250,22 @@ WebHook、本地插件。契约与配置方式见 [`flare-capability/README.md`]
 
 | 配置 | 授予什么 |
 |---|---|
-| `FLARE_TRUSTED_INTEGRATION_PRINCIPALS` | 受信的签名 `Service` 身份（逗号分隔）：可代用户操作本租户任意消息（撤回、编辑、删除）、清除会话历史、吊销用户身份会话、发系统消息与通知（不走用户 PreSend）。默认空：没有。 |
+| `FLARE_TRUSTED_INTEGRATION_PRINCIPALS` | 受信的签名 `Service` 身份（逗号分隔）：可代用户操作本租户任意消息（撤回、编辑、删除）、清除会话历史、吊销用户身份会话、发系统消息与通知（不走用户 PreSend）、按 `external_key` 建会话、发收件箱通知与实时唤醒（见下表）。默认空：没有。 |
 | `FLARE_EXTERNAL_ROSTER_BUSINESS_TYPES` | 名单由业务系统管理的会话 `business_type`（逗号分隔）：这些会话的身份视图只按 `CONVERSATION_ROSTER_POLICY_GRPC_URL` 的答复放行。默认空：没有。 |
 | `MESSAGE_INGEST_HOOKS_CONFIG` | 业务系统自己的 Hook 注册文件路径。Core 只带空的 `hooks.core.toml`。 |
+| `FLARE_APPLICATION_TOKEN_KEYS` / `FLARE_APPLICATION_TOKEN_KEYS_FILE` | 按应用的 Ed25519 公钥，本地验终端用户令牌（第 1 节路线 C）。不配：不用。 |
 
-还没有会话的通知发到收件人的用户收件箱 `inbox:<user_id>`：只在线投递给该用户的连接，
-不占会话 seq，也不出现在会话列表里。
+下面每个入口都只认 Cell 签名的 `Service` 上下文（`x-flare-ctx`），actor 必须列在
+`FLARE_TRUSTED_INTEGRATION_PRINCIPALS` 里；租户只取签名里的，不看请求体和调用方元数据。
+
+| 需要 | 调用 | 规则 |
+|---|---|---|
+| 按业务键建会话或取会话 | `flare.conversation.v1.ConversationManageService.CreateConversation`，带 `external_key` | 只限 GROUP、SYSTEM、CUSTOMER；最多 128 个可打印字节。一个键对应租户里的一个会话：第一次调用建出来，之后返回它并补上缺的参与者。会话 ID 是该类型对键的 CID 派生（群为 `generate_group_conversation_id(key)`，`channel_id` 就是键）。不能和 `attributes["conversation_id"]` 同时给。不带 `external_key` 时规则不变。 |
+| 给还没有会话的用户发通知 | `flare.message.v1.NotificationService.SendNotification`（Message Ingest） | `user_ids` 1..=1000；每个收件人一条 Notification，发到 `inbox:<user_id>`，发送者为 `sender_id`（默认签名 actor）。在线投递，并按 `show_badge` / `play_sound` 交给离线推送；不占会话 seq，不进会话列表，也不留给同步（`persistent`、`show_in_list` 强制为 false）。同一个 `idempotency_key` 重发时，每个收件箱折叠成第一条。应答逐个收件人给出 `message_id` 或错误。 |
+| 会话里留存的事实 | `flare.message.v1.MessageSendService.SendSystemMessage` | `message.source = SYSTEM`、`message_type = SYSTEM`、`sender_id` 非空；不走用户 PreSend。 |
+| 实时唤醒 | `flare.capability.v1.RealtimeService.Deliver`（Capability） | `users`（1..=1000 个不重复 ID）或 `conversation_id`（它的在籍成员，最多 1000，超出回 `FAILED_PRECONDITION`）。`namespace`、`packet_type` 为小写 `[a-z][a-z0-9._-]*`，最多 64 字节，`flare.` 保留；`payload` 不透明，最多 6 KiB；`ttl_ms` 1..=120000。客户端收到 `DataPacket.capability`：`capability_id = namespace`，`correlation_id` 与 `attributes["delivery_id"]` 为返回的 `delivery_id`，会话受众另带 `attributes["conversation_id"]`。只在线、不落库、至多一次。Capability 需要 `FLARE_PLUGIN_REALTIME_PUSH_URL`、`FLARE_PLUGIN_RESOURCE_CONVERSATION_URL` 和 Cell 密钥，缺了回 `UNAVAILABLE`。 |
+| 结束用户会话 | `flare.auth_revoke.v1.AuthRevocationService.RevokeIdentitySessions`（Online） | 踢掉这些会话的连接；被吊销的 `sid` 建连时被拒。 |
+| 清除或清空历史 | `ConversationManageService.PurgeConversationHistory` / `ClearConversationHistory` | 同前。 |
 
 > 不想自己实现这些？身份与社交业务（好友、群治理、朋友圈）有现成的商业版本，
 > 与开源部分同一套协议，接口不变。

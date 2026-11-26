@@ -1,5 +1,6 @@
 //! Runtime service kit for Flare IM server processes.
 
+pub mod application_tokens;
 pub mod audit_effects;
 pub mod clients;
 pub mod config;

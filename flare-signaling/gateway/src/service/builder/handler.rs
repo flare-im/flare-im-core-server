@@ -114,12 +114,12 @@ fn connect_token_validator(
     trusted_issuers: &[TrustedIssuerConfig],
 ) -> flare_server_core::error::Result<Arc<dyn TokenValidator>> {
     // 基建层的 build_* 返回 anyhow::Result；服务边界统一转为 server_core 错误体系。
-    match core_tokens {
-        Some(token_service) => {
-            build_token_validator(auth, token_service, trusted_issuers).map_err(Into::into)
-        }
-        None => build_http_hook_token_validator(auth).map_err(Into::into),
-    }
+    let base = match core_tokens {
+        Some(token_service) => build_token_validator(auth, token_service, trusted_issuers),
+        None => build_http_hook_token_validator(auth),
+    }?;
+    // Application keys, when configured, verify end-user tokens before any other layer.
+    flare_im_core_service_kit::application_tokens::with_application_keys(base)
 }
 
 /// 构建长连接上行处理器

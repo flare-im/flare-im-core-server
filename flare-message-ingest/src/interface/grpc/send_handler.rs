@@ -28,11 +28,11 @@ use tracing::instrument;
 /// 上行发送 gRPC：`SendMessage` / `BatchSendMessage` / `SendSystemMessage` 等。
 #[derive(Clone)]
 pub struct MessageSendGrpcHandler {
-    message_ingest_handler: Arc<MessageIngestHandler>,
+    pub(super) message_ingest_handler: Arc<MessageIngestHandler>,
     metrics: Arc<MessageOrchestratorMetrics>,
     message_verifier: Option<SignedContextVerifier>,
     /// 部署信任的业务集成服务身份：可以发系统消息与通知。
-    trusted_integrations: TrustedIntegrationPrincipals,
+    pub(super) trusted_integrations: TrustedIntegrationPrincipals,
 }
 
 impl MessageSendGrpcHandler {
@@ -54,7 +54,7 @@ impl MessageSendGrpcHandler {
         self
     }
 
-    fn verified_send_ctx<T>(
+    pub(super) fn verified_send_ctx<T>(
         &self,
         request: &Request<T>,
     ) -> Result<flare_server_core::context::Ctx, Status> {
@@ -68,7 +68,7 @@ impl MessageSendGrpcHandler {
 
 /// The message envelope is untrusted data. Only a signed, source-bound actor
 /// may send it; legacy message attributes never confer internal privileges.
-fn authorize_message(
+pub(super) fn authorize_message(
     ctx: &flare_server_core::context::Ctx,
     message: &Message,
     system_only: bool,

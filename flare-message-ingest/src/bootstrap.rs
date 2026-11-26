@@ -38,6 +38,7 @@ impl ApplicationBootstrap {
         runtime_plan: flare_im_core_service_kit::ImServiceRuntimePlan,
     ) -> Result<()> {
         use flare_grpc_proto::message::message_send_service_server::MessageSendServiceServer;
+        use flare_grpc_proto::message::notification_service_server::NotificationServiceServer;
         use tonic::transport::Server;
 
         let address = runtime_plan.address;
@@ -67,6 +68,9 @@ impl ApplicationBootstrap {
             move |shutdown_rx| async move {
                 use flare_server_core::middleware::ContextLayer;
 
+                let notification_service = ContextLayer::new()
+                    .allow_missing()
+                    .layer(NotificationServiceServer::new(send_grpc.clone()));
                 let send_service = ContextLayer::new()
                     .allow_missing()
                     .layer(MessageSendServiceServer::new(send_grpc));
@@ -74,6 +78,7 @@ impl ApplicationBootstrap {
                 Server::builder()
                     .layer(grpc_metrics)
                     .add_service(send_service)
+                    .add_service(notification_service)
                     .serve_with_shutdown(address_clone, async {
                         let _ = shutdown_rx.await;
                     })

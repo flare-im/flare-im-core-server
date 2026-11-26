@@ -46,6 +46,8 @@ pub struct ApplicationContext {
     pub client_build_stats: Option<crate::interface::grpc::ClientBuildStatsGrpcServer>,
     /// 业务服务发布租户配置通知（`TenantNoticeService`）；没有通知通道或验签器时 fail closed。
     pub tenant_notice: crate::interface::grpc::TenantNoticeGrpcServer,
+    /// Trusted integration wake-ups (`RealtimeService`); a missing part answers UNAVAILABLE.
+    pub realtime: crate::interface::grpc::realtime::RealtimeGrpcServer,
     /// 管理员只读（`CapabilityAdminService`）：租户开关与本地租户投影，只认转发的 Staff 上下文。
     pub capability_admin: CapabilityAdminGrpcServer<PostgresTenantProjectionRepository>,
     /// Hook 执行证据的保留期清理（有库且开启时）；随进程停机结束。

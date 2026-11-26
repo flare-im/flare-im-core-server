@@ -165,6 +165,71 @@ impl GrpcResourceAccess {
     }
 }
 #[async_trait::async_trait]
+impl crate::domain::repository::realtime_delivery::ConversationAudience for GrpcResourceAccess {
+    async fn active_members(
+        &self,
+        tenant_id: &str,
+        conversation_id: &str,
+        request_id: &str,
+        limit: usize,
+    ) -> Result<Option<Vec<String>>> {
+        let channel = resolve_plugin_channel(&self.conversation_authority)
+            .await
+            .map_err(dependency_unavailable)?;
+        let mut im = ConversationReadServiceClient::new(channel)
+            .max_decoding_message_size(IM_RESPONSE_BYTES);
+        let identity = SignedContextIdentity::new(
+            SignedActorType::Service,
+            CAPABILITY_SERVICE_ACTOR,
+            tenant_id,
+            request_id,
+        );
+        let mut members = Vec::new();
+        let mut cursor = String::new();
+        loop {
+            let page = im
+                .list_conversation_participants(
+                    self.signed(
+                        &identity,
+                        ListConversationParticipantsRequest {
+                            conversation_id: conversation_id.to_owned(),
+                            cursor: cursor.clone(),
+                            limit: MAX_PARTICIPANTS_PAGE as i32,
+                            include_removed: false,
+                            ext: [
+                                ("skip_meta".to_string(), "1".to_string()),
+                                (
+                                    PARTICIPANT_MEMBERS_SCOPE_EXT_KEY.to_string(),
+                                    "1".to_string(),
+                                ),
+                            ]
+                            .into(),
+                        },
+                    )?,
+                )
+                .await
+                .map_err(|status| resource_status("conversation_participants", status))?
+                .into_inner();
+            if page.conversation_id != conversation_id
+                || page.participants.len() > MAX_PARTICIPANTS_PAGE as usize
+            {
+                return Err(denied(()));
+            }
+            members.extend(page.participants.into_iter().map(|p| p.user_id));
+            if members.len() > limit {
+                return Ok(None);
+            }
+            if !page.has_more {
+                return Ok(Some(members));
+            }
+            if page.next_cursor.is_empty() || page.next_cursor == cursor {
+                return Err(denied(()));
+            }
+            cursor = page.next_cursor;
+        }
+    }
+}
+#[async_trait::async_trait]
 impl ResourceAccessBackend for GrpcResourceAccess {
     async fn read(&self, actor: &ResourceActor, request: &ResourceRequest) -> Result<Value> {
         let channel = resolve_plugin_channel(&self.conversation_authority)

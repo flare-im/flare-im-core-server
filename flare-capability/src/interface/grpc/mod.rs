@@ -5,6 +5,7 @@ pub mod capability_admin;
 pub mod client_build_stats;
 pub mod extensions;
 pub mod hooks;
+pub mod realtime;
 pub mod resource_bridge;
 pub mod shared;
 pub mod tenant_notice;

@@ -4,8 +4,9 @@
 //! services, each signing its calls as a `Service` actor (`x-flare-ctx`). Core names none of them:
 //! the deployment lists them in `FLARE_TRUSTED_INTEGRATION_PRINCIPALS` (comma separated, default
 //! empty). A listed principal may operate on any message of its tenant (recall, edit, delete for a
-//! user), purge a conversation's history, revoke a user's identity sessions and send as the
-//! platform. Empty: no service has that authority; `System` actors keep theirs.
+//! user), purge a conversation's history, revoke a user's identity sessions, send as the
+//! platform, create conversations by external key, notify user inboxes and send realtime
+//! wake-ups. Empty: no service has that authority; `System` actors keep theirs.
 
 use std::sync::Arc;
 

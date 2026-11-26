@@ -1,0 +1,453 @@
+//! Local verification of end-user tokens signed with per-application Ed25519 keys.
+//!
+//! An identity service that issues its own end-user tokens publishes each application's public
+//! keys; the deployment hands them to Core, and the gateways verify those tokens without calling
+//! anyone. The key document, inline in `FLARE_APPLICATION_TOKEN_KEYS` or in the file named by
+//! `FLARE_APPLICATION_TOKEN_KEYS_FILE` (re-read every few seconds, so rotation needs no restart):
+//!
+//! ```json
+//! {
+//!   "issuer": "<iss>",
+//!   "audience": "<aud>",
+//!   "token_use": "<optional token_use claim>",
+//!   "applications": {
+//!     "<tenant_id>": { "keys": [ { "kty": "OKP", "crv": "Ed25519", "kid": "<kid>", "x": "<base64url>" } ] }
+//!   }
+//! }
+//! ```
+//!
+//! A token is accepted when its header is `alg=EdDSA` with a `kid` (no `jku`/`jwk`/`x5u`), its
+//! `tenant_id` names an application whose key set holds that `kid`, the signature verifies, and
+//! `iss`, `aud`, `token_use` (when configured), `sub` and `exp` hold. An optional `sid` (a UUID)
+//! becomes the connection's identity session, which `AuthRevocationService` revokes. Tokens this
+//! layer does not know are `InvalidToken`, so a chain falls through to its next layer.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, RwLock};
+use std::time::Duration;
+
+use async_trait::async_trait;
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use ed25519_dalek::{Signature, VerifyingKey};
+use flare_server_core::error::{FlareError, Result};
+use flare_server_core::{
+    AuthError, AuthenticatedPrincipal, TokenValidationRequest, TokenValidator,
+    auth::ChainedTokenValidator,
+};
+use serde::Deserialize;
+
+pub const APPLICATION_TOKEN_KEYS_ENV: &str = "FLARE_APPLICATION_TOKEN_KEYS";
+pub const APPLICATION_TOKEN_KEYS_FILE_ENV: &str = "FLARE_APPLICATION_TOKEN_KEYS_FILE";
+const MAX_TOKEN_BYTES: usize = 4096;
+const MAX_DOCUMENT_BYTES: u64 = 1024 * 1024;
+const RELOAD_EVERY: Duration = Duration::from_secs(5);
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Document {
+    issuer: String,
+    audience: String,
+    #[serde(default)]
+    token_use: Option<String>,
+    applications: HashMap<String, Application>,
+}
+
+#[derive(Deserialize)]
+struct Application {
+    keys: Vec<Jwk>,
+}
+
+#[derive(Deserialize)]
+struct Jwk {
+    kty: String,
+    crv: String,
+    kid: String,
+    x: String,
+}
+
+/// The parsed key document: `(tenant_id, kid)` to key.
+struct KeySets {
+    issuer: String,
+    audience: String,
+    token_use: Option<String>,
+    keys: HashMap<(String, String), VerifyingKey>,
+}
+
+impl KeySets {
+    fn parse(raw: &str) -> Result<Self> {
+        let document: Document = serde_json::from_str(raw)
+            .map_err(|_| keys_error("application token keys do not parse"))?;
+        if document.issuer.trim().is_empty() || document.audience.trim().is_empty() {
+            return Err(keys_error(
+                "application token keys need issuer and audience",
+            ));
+        }
+        let mut keys = HashMap::new();
+        for (tenant, application) in document.applications {
+            for jwk in application.keys {
+                if jwk.kty != "OKP" || jwk.crv != "Ed25519" || jwk.kid.is_empty() {
+                    return Err(keys_error(
+                        "application token keys hold Ed25519 OKP keys with a kid only",
+                    ));
+                }
+                let bytes: [u8; 32] = URL_SAFE_NO_PAD
+                    .decode(&jwk.x)
+                    .ok()
+                    .and_then(|x| x.try_into().ok())
+                    .ok_or_else(|| keys_error("application key x must be 32 base64url bytes"))?;
+                let key =
+                    VerifyingKey::from_bytes(&bytes).map_err(|_| keys_error("application key"))?;
+                if keys.insert((tenant.clone(), jwk.kid), key).is_some() {
+                    return Err(keys_error("duplicate application key id"));
+                }
+            }
+        }
+        Ok(Self {
+            issuer: document.issuer,
+            audience: document.audience,
+            token_use: document.token_use,
+            keys,
+        })
+    }
+}
+
+#[derive(Deserialize)]
+struct Header {
+    alg: String,
+    kid: Option<String>,
+    jku: Option<serde_json::Value>,
+    jwk: Option<serde_json::Value>,
+    x5u: Option<serde_json::Value>,
+    crit: Option<serde_json::Value>,
+}
+
+#[derive(Deserialize)]
+struct Claims {
+    iss: String,
+    aud: serde_json::Value,
+    sub: String,
+    tenant_id: String,
+    exp: i64,
+    #[serde(default)]
+    iat: Option<i64>,
+    #[serde(default)]
+    device_id: Option<String>,
+    #[serde(default)]
+    app_id: Option<String>,
+    #[serde(default)]
+    sid: Option<String>,
+    #[serde(default)]
+    token_use: Option<String>,
+}
+
+fn keys_error(why: &str) -> FlareError {
+    FlareError::system(why.to_string())
+}
+
+fn invalid(why: &str) -> AuthError {
+    AuthError::InvalidToken(format!("application token: {why}"))
+}
+
+fn decode<T: serde::de::DeserializeOwned>(part: &str) -> std::result::Result<T, AuthError> {
+    let bytes = URL_SAFE_NO_PAD
+        .decode(part)
+        .map_err(|_| invalid("encoding"))?;
+    serde_json::from_slice(&bytes).map_err(|_| invalid("encoding"))
+}
+
+/// Verifies application end-user tokens against the current key document.
+#[derive(Clone)]
+pub struct ApplicationTokenValidator {
+    keys: Arc<RwLock<Arc<KeySets>>>,
+}
+
+impl ApplicationTokenValidator {
+    pub fn from_document(raw: &str) -> Result<Self> {
+        Ok(Self {
+            keys: Arc::new(RwLock::new(Arc::new(KeySets::parse(raw)?))),
+        })
+    }
+
+    /// From the environment; `None` when neither variable is set. A file is re-read every few
+    /// seconds on the current Tokio runtime; a document that no longer parses keeps the last one.
+    pub fn from_env() -> Result<Option<Self>> {
+        use std::env::{VarError, var};
+        match (
+            var(APPLICATION_TOKEN_KEYS_ENV),
+            var(APPLICATION_TOKEN_KEYS_FILE_ENV),
+        ) {
+            (Err(VarError::NotPresent), Err(VarError::NotPresent)) => Ok(None),
+            (Ok(raw), Err(VarError::NotPresent)) => Self::from_document(&raw).map(Some),
+            (Err(VarError::NotPresent), Ok(path)) => {
+                let path = PathBuf::from(path);
+                let mut current = read_document(&path)?;
+                let validator = Self::from_document(&current)?;
+                let live = validator.keys.clone();
+                tokio::spawn(async move {
+                    loop {
+                        tokio::time::sleep(RELOAD_EVERY).await;
+                        match read_document(&path) {
+                            Ok(raw) if raw == current => {}
+                            Ok(raw) => match KeySets::parse(&raw) {
+                                Ok(keys) => {
+                                    *live.write().unwrap_or_else(|e| e.into_inner()) =
+                                        Arc::new(keys);
+                                    current = raw;
+                                }
+                                Err(_) => tracing::warn!("application token keys reload rejected"),
+                            },
+                            Err(_) => tracing::warn!("application token keys file unreadable"),
+                        }
+                    }
+                });
+                Ok(Some(validator))
+            }
+            _ => Err(keys_error(&format!(
+                "set one of {APPLICATION_TOKEN_KEYS_ENV} and {APPLICATION_TOKEN_KEYS_FILE_ENV}"
+            ))),
+        }
+    }
+
+    fn verify(
+        &self,
+        token: &str,
+        now: i64,
+    ) -> std::result::Result<AuthenticatedPrincipal, AuthError> {
+        if token.len() > MAX_TOKEN_BYTES {
+            return Err(invalid("too long"));
+        }
+        let mut parts = token.split('.');
+        let (Some(header), Some(payload), Some(signature), None) =
+            (parts.next(), parts.next(), parts.next(), parts.next())
+        else {
+            return Err(invalid("not a JWS"));
+        };
+        let head: Header = decode(header)?;
+        if head.alg != "EdDSA"
+            || head.jku.is_some()
+            || head.jwk.is_some()
+            || head.x5u.is_some()
+            || head.crit.is_some()
+        {
+            return Err(invalid("header"));
+        }
+        let kid = head.kid.ok_or_else(|| invalid("kid"))?;
+        // The payload names the application; only its own keys may verify it.
+        let claims: Claims = decode(payload)?;
+        let keys = self.keys.read().unwrap_or_else(|e| e.into_inner()).clone();
+        let key = keys
+            .keys
+            .get(&(claims.tenant_id.clone(), kid))
+            .ok_or_else(|| invalid("unknown application key"))?;
+        let signature: [u8; 64] = URL_SAFE_NO_PAD
+            .decode(signature)
+            .ok()
+            .and_then(|s| s.try_into().ok())
+            .ok_or_else(|| invalid("signature"))?;
+        key.verify_strict(
+            format!("{header}.{payload}").as_bytes(),
+            &Signature::from_bytes(&signature),
+        )
+        .map_err(|_| invalid("signature"))?;
+        let audience_ok = match &claims.aud {
+            serde_json::Value::String(aud) => *aud == keys.audience,
+            serde_json::Value::Array(auds) => auds.iter().any(|aud| *aud == *keys.audience),
+            _ => false,
+        };
+        if claims.iss != keys.issuer
+            || !audience_ok
+            || keys
+                .token_use
+                .as_ref()
+                .is_some_and(|expected| claims.token_use.as_ref() != Some(expected))
+            || claims.sub.trim().is_empty()
+            || claims.iat.is_some_and(|iat| iat > now + 60)
+            || claims
+                .sid
+                .as_deref()
+                .is_some_and(|sid| uuid::Uuid::parse_str(sid).is_err())
+        {
+            return Err(AuthError::Forbidden(
+                "application token claims rejected".into(),
+            ));
+        }
+        if claims.exp <= now {
+            return Err(AuthError::expired_token("application token expired"));
+        }
+        // A session id binds the connection to a revocable identity session (the gateway requires
+        // one whenever an issuer is named).
+        let metadata = claims
+            .sid
+            .map(|sid| {
+                HashMap::from([
+                    ("identity_issuer".to_string(), claims.iss),
+                    ("identity_session_id".to_string(), sid),
+                ])
+            })
+            .unwrap_or_default();
+        Ok(AuthenticatedPrincipal {
+            user_id: claims.sub,
+            app_id: Some(claims.app_id.unwrap_or_else(|| claims.tenant_id.clone())),
+            tenant_id: Some(claims.tenant_id),
+            device_id: claims.device_id.filter(|id| !id.is_empty()),
+            expires_at: Some(claims.exp),
+            scopes: Vec::new(),
+            metadata,
+        })
+    }
+}
+
+fn read_document(path: &std::path::Path) -> Result<String> {
+    use std::io::Read;
+    let mut raw = String::new();
+    std::fs::File::open(path)
+        .map_err(|_| keys_error("application token keys file unreadable"))?
+        .take(MAX_DOCUMENT_BYTES + 1)
+        .read_to_string(&mut raw)
+        .map_err(|_| keys_error("application token keys file unreadable"))?;
+    if raw.len() as u64 > MAX_DOCUMENT_BYTES {
+        return Err(keys_error("application token keys file exceeds 1 MiB"));
+    }
+    Ok(raw)
+}
+
+#[async_trait]
+impl TokenValidator for ApplicationTokenValidator {
+    async fn validate(
+        &self,
+        request: TokenValidationRequest,
+    ) -> std::result::Result<AuthenticatedPrincipal, AuthError> {
+        self.verify(&request.token, chrono_now())
+    }
+}
+
+fn chrono_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or_default()
+}
+
+/// `base` with application keys in front when the environment configures them.
+pub fn with_application_keys(base: Arc<dyn TokenValidator>) -> Result<Arc<dyn TokenValidator>> {
+    Ok(match ApplicationTokenValidator::from_env()? {
+        Some(keys) => {
+            tracing::info!("application token keys configured: end-user tokens verify locally");
+            Arc::new(ChainedTokenValidator::new(vec![Arc::new(keys), base]))
+        }
+        None => base,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ed25519_dalek::{Signer, SigningKey};
+
+    const SID: &str = "4f8a1c2e-0b6d-4c3a-9e57-1d2b3c4d5e6f";
+
+    fn document(key: &SigningKey) -> String {
+        serde_json::json!({
+            "issuer": "identity",
+            "audience": "connect",
+            "token_use": "connect",
+            "applications": {"app-a": {"keys": [{
+                "kty": "OKP", "crv": "Ed25519", "kid": "app-v1",
+                "x": URL_SAFE_NO_PAD.encode(key.verifying_key().as_bytes()),
+            }]}},
+        })
+        .to_string()
+    }
+
+    fn token(key: &SigningKey, kid: &str, claims: serde_json::Value) -> String {
+        let header = URL_SAFE_NO_PAD.encode(format!(r#"{{"alg":"EdDSA","kid":"{kid}"}}"#));
+        let payload = URL_SAFE_NO_PAD.encode(claims.to_string());
+        let signature = key.sign(format!("{header}.{payload}").as_bytes());
+        format!(
+            "{header}.{payload}.{}",
+            URL_SAFE_NO_PAD.encode(signature.to_bytes())
+        )
+    }
+
+    fn claims(tenant: &str, exp: i64) -> serde_json::Value {
+        serde_json::json!({
+            "iss": "identity", "aud": "connect", "sub": "u1", "tenant_id": tenant,
+            "app_id": tenant, "device_id": "d1", "sid": SID, "token_use": "connect",
+            "iat": 1_000, "exp": exp,
+        })
+    }
+
+    #[test]
+    fn a_token_signed_with_its_application_key_is_accepted() {
+        let key = SigningKey::from_bytes(&[7; 32]);
+        let validator = ApplicationTokenValidator::from_document(&document(&key)).unwrap();
+        let principal = validator
+            .verify(&token(&key, "app-v1", claims("app-a", 2_000)), 1_500)
+            .unwrap();
+        assert_eq!(principal.user_id, "u1");
+        assert_eq!(principal.tenant_id.as_deref(), Some("app-a"));
+        assert_eq!(principal.device_id.as_deref(), Some("d1"));
+        assert_eq!(
+            principal
+                .metadata
+                .get("identity_session_id")
+                .map(String::as_str),
+            Some(SID)
+        );
+        assert_eq!(
+            principal
+                .metadata
+                .get("identity_issuer")
+                .map(String::as_str),
+            Some("identity")
+        );
+    }
+
+    #[test]
+    fn other_keys_applications_claims_and_expiry_are_refused() {
+        let key = SigningKey::from_bytes(&[7; 32]);
+        let other = SigningKey::from_bytes(&[8; 32]);
+        let validator = ApplicationTokenValidator::from_document(&document(&key)).unwrap();
+        let unknown = |token: &str| match validator.verify(token, 1_500) {
+            Err(AuthError::InvalidToken(why)) => why,
+            other => panic!("{:?}", other.map(|p| p.user_id)),
+        };
+        // Another application's tenant, an unknown kid, a foreign signature, not a JWS.
+        unknown(&token(&key, "app-v1", claims("app-b", 2_000)));
+        unknown(&token(&key, "app-v2", claims("app-a", 2_000)));
+        unknown(&token(&other, "app-v1", claims("app-a", 2_000)));
+        unknown("not-a-token");
+        let mut wrong_aud = claims("app-a", 2_000);
+        wrong_aud["aud"] = "client".into();
+        assert!(matches!(
+            validator.verify(&token(&key, "app-v1", wrong_aud), 1_500),
+            Err(AuthError::Forbidden(_))
+        ));
+        let mut access = claims("app-a", 2_000);
+        access["token_use"] = "access".into();
+        assert!(matches!(
+            validator.verify(&token(&key, "app-v1", access), 1_500),
+            Err(AuthError::Forbidden(_))
+        ));
+        let expired = validator
+            .verify(&token(&key, "app-v1", claims("app-a", 1_400)), 1_500)
+            .unwrap_err();
+        assert!(expired.is_expired_token());
+    }
+
+    #[test]
+    fn malformed_documents_are_refused() {
+        for raw in [
+            r#"{"issuer":"","audience":"a","applications":{}}"#,
+            r#"{"issuer":"i","audience":"a","applications":{"t":{"keys":[{"kty":"RSA","crv":"","kid":"k","x":""}]}}}"#,
+            r#"{"issuer":"i","audience":"a","applications":{"t":{"keys":[{"kty":"OKP","crv":"Ed25519","kid":"k","x":"short"}]}}}"#,
+        ] {
+            assert!(
+                ApplicationTokenValidator::from_document(raw).is_err(),
+                "{raw}"
+            );
+        }
+    }
+}

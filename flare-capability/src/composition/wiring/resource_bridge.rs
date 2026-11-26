@@ -8,7 +8,7 @@ use crate::{
         capability::PluginRouteBook,
         persistence::postgres_resource_budget::PostgresResourceBudget,
     },
-    interface::grpc::resource_bridge::PluginHostBridgeGrpc,
+    interface::grpc::{realtime::RealtimeGrpcServer, resource_bridge::PluginHostBridgeGrpc},
 };
 use flare_im_core_capability_core::plugin::invocation::PluginRuntimeVerifier;
 use flare_server_core::error::{FlareError, Result};
@@ -187,4 +187,41 @@ fn realtime_push(
         authority,
         signer: signer.clone(),
     })))
+}
+
+/// `RealtimeService`: trusted integration wake-ups on the same push path, members read from
+/// `FLARE_PLUGIN_RESOURCE_CONVERSATION_URL`. A missing part answers UNAVAILABLE.
+pub fn realtime_service() -> Result<RealtimeGrpcServer> {
+    let verifier = super::internal_ctx::internal_ctx_verifier_from_env("RealtimeService")?;
+    let signer =
+        flare_im_core_service_kit::signed_read::service_signer_from_env("realtime wake-up")?
+            .map(Arc::new);
+    let delivery = match &signer {
+        Some(signer) => realtime_push(signer)?,
+        None => None,
+    };
+    let audience = match (
+        std::env::var("FLARE_PLUGIN_RESOURCE_CONVERSATION_URL"),
+        &signer,
+    ) {
+        (Ok(url), Some(signer))
+            if flare_im_core_capability_core::plugin::runtime::valid_grpc_authority(&url) =>
+        {
+            Some(Arc::new(GrpcResourceAccess {
+                conversation_authority: url,
+                social_group_authority: None,
+                signer: signer.clone(),
+            })
+                as Arc<
+                    dyn crate::domain::repository::realtime_delivery::ConversationAudience,
+                >)
+        }
+        _ => None,
+    };
+    Ok(RealtimeGrpcServer::new(
+        verifier,
+        flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals::from_env(),
+        delivery,
+        audience,
+    ))
 }

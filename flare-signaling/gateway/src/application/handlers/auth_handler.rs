@@ -339,12 +339,13 @@ impl Authenticator for AuthHandler {
                 }
 
                 // Only the authenticated provider response may establish an identity session id.
-                // CONNECT/device metadata is never consulted for this binding.
+                // CONNECT/device metadata is never consulted for this binding. A provider that
+                // names its identity issuer (a hook answer or an application key set) binds every
+                // connection to a revocable identity session.
                 if principal
                     .metadata
                     .get("identity_issuer")
-                    .map(String::as_str)
-                    == Some("flare-im-identity")
+                    .is_some_and(|issuer| !issuer.is_empty())
                 {
                     let sid = principal
                         .metadata

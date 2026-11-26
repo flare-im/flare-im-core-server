@@ -29,17 +29,21 @@ pub struct GrpcRealtimePush {
 /// The downlink packet: `capability_id` is the plugin id, `correlation_id` the delivery id, and
 /// the attributes name the conversation, plugin, delivery and expiry.
 pub fn capability_packet(packet: &RealtimePacket) -> CapabilityPacket {
+    let mut attributes = HashMap::from([
+        ("plugin_id".into(), packet.plugin_id.clone()),
+        ("delivery_id".into(), packet.delivery_id.clone()),
+        ("expires_at_ms".into(), packet.expires_at_ms.to_string()),
+    ]);
+    // A wake-up addressed to users names no conversation.
+    if !packet.conversation_id.is_empty() {
+        attributes.insert("conversation_id".into(), packet.conversation_id.clone());
+    }
     CapabilityPacket {
         capability_id: packet.plugin_id.clone(),
         packet_type: packet.packet_type.clone(),
         version: REALTIME_PACKET_VERSION.into(),
         payload: packet.payload_json.clone(),
-        attributes: HashMap::from([
-            ("conversation_id".into(), packet.conversation_id.clone()),
-            ("plugin_id".into(), packet.plugin_id.clone()),
-            ("delivery_id".into(), packet.delivery_id.clone()),
-            ("expires_at_ms".into(), packet.expires_at_ms.to_string()),
-        ]),
+        attributes,
         correlation_id: Some(packet.delivery_id.clone()),
     }
 }
@@ -109,5 +113,22 @@ mod tests {
                 ("expires_at_ms".to_string(), "1730000060000".to_string()),
             ])
         );
+    }
+
+    #[test]
+    fn a_wake_up_to_users_names_no_conversation() {
+        let packet = capability_packet(&RealtimePacket {
+            tenant_id: "app-a".into(),
+            request_id: "req-1".into(),
+            plugin_id: "relation".into(),
+            conversation_id: String::new(),
+            user_ids: vec!["u1".into()],
+            packet_type: "state.changed".into(),
+            payload_json: b"opaque".to_vec(),
+            delivery_id: "d-2".into(),
+            expires_at_ms: 1,
+        });
+        assert_eq!(packet.capability_id, "relation");
+        assert!(!packet.attributes.contains_key("conversation_id"));
     }
 }

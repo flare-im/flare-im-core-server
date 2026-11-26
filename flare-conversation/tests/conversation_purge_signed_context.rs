@@ -204,3 +204,53 @@ async fn without_a_verifier_purge_fails_closed() {
     );
     assert_eq!(purge(&handler(None), None).await, tonic::Code::Unavailable);
 }
+
+/// `CreateConversation` with an external key takes the same signed rule; a key that cannot name a
+/// conversation is refused before any write.
+#[tokio::test]
+async fn a_keyed_create_needs_the_integration_signature() {
+    use flare_grpc_proto::conversation::CreateConversationRequest;
+    let (signer, verifier) = keys(61);
+    let handler = handler(Some(verifier));
+    let create = |token: Option<&str>, conversation_type: i32| {
+        let mut request = tonic::Request::new(CreateConversationRequest {
+            conversation_type,
+            external_key: "group-42".into(),
+            ..Default::default()
+        });
+        request
+            .metadata_mut()
+            .insert("x-tenant-id", "tenant-a".parse().unwrap());
+        if let Some(token) = token {
+            request
+                .metadata_mut()
+                .insert("x-flare-ctx", token.parse().unwrap());
+        }
+        request
+    };
+    let group = flare_proto::common::ConversationType::Group as i32;
+    let single = flare_proto::common::ConversationType::Single as i32;
+    let code = |result: Result<_, tonic::Status>| result.map(|_| ()).unwrap_err().code();
+    assert_eq!(
+        code(handler.create_conversation(create(None, group)).await),
+        tonic::Code::Unauthenticated
+    );
+    let user = sign(&signer, SignedActorType::User, "alice");
+    assert_eq!(
+        code(
+            handler
+                .create_conversation(create(Some(&user), group))
+                .await
+        ),
+        tonic::Code::PermissionDenied
+    );
+    let bridge = sign(&signer, SignedActorType::Service, INTEGRATION);
+    assert_eq!(
+        code(
+            handler
+                .create_conversation(create(Some(&bridge), single))
+                .await
+        ),
+        tonic::Code::InvalidArgument
+    );
+}

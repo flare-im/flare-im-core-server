@@ -120,6 +120,7 @@ pub(crate) async fn initialize(
         extensions.service_dispatch.as_ref(),
     )
     .await?;
+    let realtime = resource_bridge::realtime_service()?;
     let plugin_message_events =
         message_events::tasks(&plugin_routes, Arc::clone(&capability_policy)).await?;
     let audit_delivery = if let Some(pool) = db_pool {
@@ -152,6 +153,7 @@ pub(crate) async fn initialize(
         tenant_projection,
         client_build_stats,
         tenant_notice,
+        realtime,
         capability_admin,
         hook_retention_background: hook.retention,
         entity_lifecycle_worker,

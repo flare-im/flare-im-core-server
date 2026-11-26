@@ -41,30 +41,31 @@ use super::shared::{
     proto_summary,
 };
 
-/// `PurgeConversationHistory` 的逐 RPC 验签（REL-03 会话管理验签第 ② 步）。
+/// 受信业务集成的逐 RPC 验签：`PurgeConversationHistory`、`ClearConversationHistory`（REL-03 会话
+/// 管理验签第 ② 步）与带 `external_key` 的 `CreateConversation`。
 ///
-/// 清除历史是破坏性操作，只有业务集成服务调用：验 `x-flare-ctx`（与 message ingest 同一把
+/// 清除历史是破坏性操作，按业务键建会话决定会话 ID，都只有业务集成服务调用：验 `x-flare-ctx`（与 message ingest 同一把
 /// `FLARE_INTERNAL_CTX_PUBLIC_KEY`），只收部署信任的业务集成服务身份
 /// （`FLARE_TRUSTED_INTEGRATION_PRINCIPALS`），租户只取签名里的，调用方
 /// 元数据里的 `x-tenant-id`、`x-user-id` 不起作用。没配验证器时 fail closed（UNAVAILABLE）。
 /// 以前这个 RPC 与其余会话管理 RPC 一样只看调用方自报的元数据，只靠网络隔离保护。其余 RPC
 /// 仍按元数据（第 ③④ 步）。
-pub(crate) fn authorize_purge_history(
+pub(crate) fn authorize_trusted_integration(
     metadata: &MetadataMap,
     verifier: Option<&SignedContextVerifier>,
     trusted: &TrustedIntegrationPrincipals,
 ) -> Result<Ctx, Status> {
     let verifier = verifier.ok_or_else(|| {
-        Status::unavailable("conversation purge identity verifier not configured")
+        Status::unavailable("trusted integration identity verifier not configured")
     })?;
     let ctx = verify_signed_context_metadata(metadata, verifier)?;
     let claims = ctx
         .get_data::<VerifiedContext>()
         .and_then(|verified| verified.claims())
-        .ok_or_else(|| Status::unauthenticated("signed purge identity required"))?;
+        .ok_or_else(|| Status::unauthenticated("signed integration identity required"))?;
     if claims.actor_type != SignedActorType::Service || !trusted.contains(&claims.actor_id) {
         return Err(Status::permission_denied(
-            "actor not permitted to purge conversation history",
+            "actor is not a trusted integration principal",
         ));
     }
     if claims.tenant_id.trim().is_empty()
@@ -75,14 +76,72 @@ pub(crate) fn authorize_purge_history(
     Ok(ctx)
 }
 
+/// The Core conversation id of a business key: the type's own CID derivation of the key, so one
+/// key always names one conversation of the tenant (conversations are keyed by tenant and id), and
+/// the existing get-or-create path (`attributes["conversation_id"]`, `ON CONFLICT DO NOTHING`)
+/// makes the create idempotent. A group's key is also its `channel_id`, the route roster policy
+/// and group ids already use. Single chats, channels and broadcasts have keys of their own; temp
+/// and AI ids are not stable, so they take none.
+pub(crate) fn external_conversation_id(
+    conversation_type: ConversationType,
+    key: &str,
+) -> Option<String> {
+    if key.trim() != key || key.is_empty() || key.len() > 128 || key.chars().any(char::is_control) {
+        return None;
+    }
+    use flare_core::common::conversation::{
+        generate_customer_conversation_id, generate_group_conversation_id,
+        generate_system_conversation_id,
+    };
+    match conversation_type {
+        ConversationType::Group => Some(generate_group_conversation_id(key)),
+        ConversationType::System => Some(generate_system_conversation_id(key, None)),
+        ConversationType::Customer => Some(generate_customer_conversation_id(key, "0")),
+        _ => None,
+    }
+}
+
 #[tonic::async_trait]
 impl ConversationManageService for ConversationGrpcHandler {
     async fn create_conversation(
         &self,
         request: Request<CreateConversationRequest>,
     ) -> Result<Response<CreateConversationResponse>, Status> {
-        let ctx = require_ctx_from_request(&request)?;
-        let req = request.into_inner();
+        let ctx = if request.get_ref().external_key.is_empty() {
+            require_ctx_from_request(&request)?
+        } else {
+            authorize_trusted_integration(
+                request.metadata(),
+                self.purge_verifier.as_ref(),
+                &self.trusted_integrations,
+            )?
+        };
+        let mut req = request.into_inner();
+        if !req.external_key.is_empty() {
+            if req.attributes.contains_key("conversation_id") {
+                return Err(Status::invalid_argument(
+                    "external_key and attributes.conversation_id are exclusive",
+                ));
+            }
+            let conversation_type = ConversationType::from_proto(req.conversation_type);
+            let conversation_id = external_conversation_id(conversation_type, &req.external_key)
+                .ok_or_else(|| {
+                    Status::invalid_argument(
+                        "external_key needs a GROUP, SYSTEM or CUSTOMER conversation and at most 128 printable bytes",
+                    )
+                })?;
+            if conversation_type == ConversationType::Group {
+                if req.channel_id.is_empty() {
+                    req.channel_id = req.external_key.clone();
+                } else if req.channel_id != req.external_key {
+                    return Err(Status::invalid_argument(
+                        "a keyed group's channel_id is its external_key",
+                    ));
+                }
+            }
+            req.attributes
+                .insert("conversation_id".into(), conversation_id);
+        }
         let participants: Vec<_> = req
             .participants
             .into_iter()
@@ -177,7 +236,7 @@ impl ConversationManageService for ConversationGrpcHandler {
         &self,
         request: Request<PurgeConversationHistoryRequest>,
     ) -> Result<Response<PurgeConversationHistoryResponse>, Status> {
-        let ctx = authorize_purge_history(
+        let ctx = authorize_trusted_integration(
             request.metadata(),
             self.purge_verifier.as_ref(),
             &self.trusted_integrations,
@@ -208,7 +267,7 @@ impl ConversationManageService for ConversationGrpcHandler {
     ) -> Result<Response<flare_grpc_proto::conversation::ClearConversationHistoryResponse>, Status>
     {
         use flare_grpc_proto::conversation::ClearConversationHistoryResponse;
-        let ctx = authorize_purge_history(
+        let ctx = authorize_trusted_integration(
             request.metadata(),
             self.purge_verifier.as_ref(),
             &self.trusted_integrations,
@@ -463,6 +522,54 @@ impl ConversationManageService for ConversationGrpcHandler {
 }
 
 #[cfg(test)]
+mod external_key_tests {
+    use super::*;
+    use flare_core::common::conversation::{
+        generate_group_conversation_id, validate_conversation_id,
+    };
+
+    #[test]
+    fn one_key_names_one_conversation_of_its_type() {
+        let group = external_conversation_id(ConversationType::Group, "g-42").unwrap();
+        assert_eq!(group, generate_group_conversation_id("g-42"));
+        assert_eq!(
+            external_conversation_id(ConversationType::Group, "g-42").as_deref(),
+            Some(group.as_str())
+        );
+        let system = external_conversation_id(ConversationType::System, "g-42").unwrap();
+        let customer = external_conversation_id(ConversationType::Customer, "g-42").unwrap();
+        for id in [&group, &system, &customer] {
+            validate_conversation_id(id).unwrap();
+        }
+        assert!(group != system && system != customer);
+        assert_ne!(
+            external_conversation_id(ConversationType::Group, "g-43").unwrap(),
+            group
+        );
+    }
+
+    #[test]
+    fn unkeyable_types_and_bad_keys_are_refused() {
+        for conversation_type in [
+            ConversationType::Single,
+            ConversationType::Temp,
+            ConversationType::Ai,
+            ConversationType::Channel,
+            ConversationType::Broadcast,
+            ConversationType::Unspecified,
+        ] {
+            assert!(external_conversation_id(conversation_type, "k").is_none());
+        }
+        for key in ["", " k", "k\n", &"k".repeat(129)] {
+            assert!(
+                external_conversation_id(ConversationType::Group, key).is_none(),
+                "{key:?}"
+            );
+        }
+    }
+}
+
+#[cfg(test)]
 mod purge_authorization_tests {
     //! `PurgeConversationHistory` 的验签与身份规则（REL-03 第 ② 步）。
 
@@ -522,8 +629,9 @@ mod purge_authorization_tests {
     fn the_bridge_service_identity_is_accepted_with_the_signed_tenant() {
         let (signer, verifier) = keys(51);
         let bridge = token(&signer, SignedActorType::Service, INTEGRATION, "tenant-a");
-        let ctx = authorize_purge_history(&metadata(Some(&bridge)), Some(&verifier), &trusted())
-            .expect("bridge identity");
+        let ctx =
+            authorize_trusted_integration(&metadata(Some(&bridge)), Some(&verifier), &trusted())
+                .expect("bridge identity");
         assert_eq!(ctx.tenant_id(), Some("tenant-a"));
         assert_eq!(ctx.user_id(), None);
     }
@@ -531,8 +639,8 @@ mod purge_authorization_tests {
     #[test]
     fn a_missing_token_is_unauthenticated() {
         let (_, verifier) = keys(51);
-        let status =
-            authorize_purge_history(&metadata(None), Some(&verifier), &trusted()).unwrap_err();
+        let status = authorize_trusted_integration(&metadata(None), Some(&verifier), &trusted())
+            .unwrap_err();
         assert_eq!(status.code(), tonic::Code::Unauthenticated);
     }
 
@@ -546,8 +654,9 @@ mod purge_authorization_tests {
             INTEGRATION,
             "tenant-a",
         );
-        let status = authorize_purge_history(&metadata(Some(&forged)), Some(&verifier), &trusted())
-            .unwrap_err();
+        let status =
+            authorize_trusted_integration(&metadata(Some(&forged)), Some(&verifier), &trusted())
+                .unwrap_err();
         assert_eq!(status.code(), tonic::Code::Unauthenticated);
     }
 
@@ -563,7 +672,7 @@ mod purge_authorization_tests {
         ] {
             let other = token(&signer, actor_type, actor, "tenant-a");
             let status =
-                authorize_purge_history(&metadata(Some(&other)), Some(&verifier), &trusted())
+                authorize_trusted_integration(&metadata(Some(&other)), Some(&verifier), &trusted())
                     .unwrap_err();
             assert_eq!(
                 status.code(),
@@ -577,8 +686,9 @@ mod purge_authorization_tests {
     fn a_non_canonical_tenant_is_denied() {
         let (signer, verifier) = keys(51);
         let bridge = token(&signer, SignedActorType::Service, INTEGRATION, "default");
-        let status = authorize_purge_history(&metadata(Some(&bridge)), Some(&verifier), &trusted())
-            .unwrap_err();
+        let status =
+            authorize_trusted_integration(&metadata(Some(&bridge)), Some(&verifier), &trusted())
+                .unwrap_err();
         assert_eq!(status.code(), tonic::Code::PermissionDenied);
     }
 
@@ -587,7 +697,7 @@ mod purge_authorization_tests {
     fn no_service_is_trusted_unless_the_deployment_lists_it() {
         let (signer, verifier) = keys(51);
         let bridge = token(&signer, SignedActorType::Service, INTEGRATION, "tenant-a");
-        let status = authorize_purge_history(
+        let status = authorize_trusted_integration(
             &metadata(Some(&bridge)),
             Some(&verifier),
             &TrustedIntegrationPrincipals::default(),
@@ -602,7 +712,7 @@ mod purge_authorization_tests {
         let (signer, _) = keys(51);
         let bridge = token(&signer, SignedActorType::Service, INTEGRATION, "tenant-a");
         let status =
-            authorize_purge_history(&metadata(Some(&bridge)), None, &trusted()).unwrap_err();
+            authorize_trusted_integration(&metadata(Some(&bridge)), None, &trusted()).unwrap_err();
         assert_eq!(status.code(), tonic::Code::Unavailable);
     }
 }

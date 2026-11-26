@@ -115,6 +115,39 @@ You return (note the field is `active`, not `valid`):
 This route costs one network hop per connection (800 ms timeout by default) in exchange
 for keeping validation entirely on your side.
 
+### Route C: your identity service signs with per-application Ed25519 keys, Flare verifies locally
+
+Best for a business system with its own identity service and one key set per application
+(tenant). This is the default for business deployments: no call leaves Core when a user
+connects. Hand Core each application's public keys, inline or as a file it re-reads every few
+seconds (rotation needs no restart), on the signaling gateway and the API gateway:
+
+```bash
+export FLARE_APPLICATION_TOKEN_KEYS_FILE=/run/flare/application-token-keys.json
+# or FLARE_APPLICATION_TOKEN_KEYS='<the same JSON inline>'
+```
+
+```json
+{
+  "issuer": "<the iss you sign with>",
+  "audience": "<the aud of connect tokens>",
+  "token_use": "<optional: required value of the token_use claim>",
+  "applications": {
+    "<tenant_id>": { "keys": [ { "kty": "OKP", "crv": "Ed25519", "kid": "<kid>", "x": "<base64url public key>" } ] }
+  }
+}
+```
+
+A token is accepted when its header is `alg: EdDSA` with a `kid` (no `jku`, `jwk`, `x5u`,
+`crit`), its `tenant_id` claim names an application whose key set holds that `kid`, the
+signature verifies, and `iss`, `aud`, `token_use` (when configured), `sub` and `exp` hold.
+Claims Core reads: `sub` (user), `tenant_id`, `exp`, optional `iat`, `device_id`, `app_id` and
+`sid`. A `sid` (UUID) binds the connection to an identity session that
+`AuthRevocationService.RevokeIdentitySessions` revokes: Core kicks its connections and refuses
+that session at admission afterwards, so revocation needs no callback either. Tokens these keys
+do not know fall through to Route A and, when `hook_url` is set, to Route B; keep `mode =
+"core_jwt"` without a `hook_url` to verify locally only.
+
 ---
 
 ## 2. Client integration
@@ -308,13 +341,23 @@ business service, event or conversation type. The deployment states the business
 
 | Setting | What it grants |
 |---|---|
-| `FLARE_TRUSTED_INTEGRATION_PRINCIPALS` | Comma-separated signed `Service` actors trusted to operate on any message of their tenant for a user (recall, edit, delete), purge a conversation's history, revoke a user's identity sessions, and send system messages and notifications without the user PreSend. Empty (default): none. |
+| `FLARE_TRUSTED_INTEGRATION_PRINCIPALS` | Comma-separated signed `Service` actors trusted to operate on any message of their tenant for a user (recall, edit, delete), purge a conversation's history, revoke a user's identity sessions, send system messages and notifications without the user PreSend, create conversations by `external_key`, notify user inboxes and send realtime wake-ups (table below). Empty (default): none. |
 | `FLARE_EXTERNAL_ROSTER_BUSINESS_TYPES` | Comma-separated conversation `business_type`s whose rosters the business system manages; their identity views are disclosed only as `CONVERSATION_ROSTER_POLICY_GRPC_URL` allows. Empty (default): none. |
 | `MESSAGE_INGEST_HOOKS_CONFIG` | Path of the business system's own Hook registration file. Core ships only the empty `hooks.core.toml`. |
+| `FLARE_APPLICATION_TOKEN_KEYS` / `FLARE_APPLICATION_TOKEN_KEYS_FILE` | Per-application Ed25519 public keys that verify end-user tokens locally (Route C in section 1). Unset: not used. |
 
-A notice that has no conversation yet goes to the recipient's user inbox,
-`inbox:<user_id>`: delivered online to that user's connections, it takes no conversation seq and
-never appears in the conversation list.
+Every entry point below takes a Cell-signed `Service` context (`x-flare-ctx`) whose actor is
+listed in `FLARE_TRUSTED_INTEGRATION_PRINCIPALS`; the tenant comes from the signature only,
+never from the body or caller metadata.
+
+| Need | Call | Rules |
+|---|---|---|
+| Create or get a conversation by business key | `flare.conversation.v1.ConversationManageService.CreateConversation` with `external_key` | GROUP, SYSTEM or CUSTOMER only; at most 128 printable bytes. One key, one conversation of the tenant: the first call creates it, later calls return it and add any missing participants. The id is the type's CID derivation of the key (a group's is `generate_group_conversation_id(key)` and its `channel_id` is the key). Not combinable with `attributes["conversation_id"]`. Without `external_key` the call keeps its old rules. |
+| Notice to users who have no conversation | `flare.message.v1.NotificationService.SendNotification` (Message Ingest) | 1..=1000 `user_ids`; one Notification per recipient to `inbox:<user_id>`, sent by `sender_id` (default: the signed actor). Delivered online and to offline push by `show_badge` / `play_sound`; it takes no conversation seq, never enters the conversation list and is not kept for sync (`persistent` and `show_in_list` are forced off). `idempotency_key` folds a retry into the first message per inbox. The answer lists each recipient's `message_id` or error. |
+| Stored fact in a conversation | `flare.message.v1.MessageSendService.SendSystemMessage` | `message.source = SYSTEM`, `message_type = SYSTEM`, a non-empty `sender_id`; no user PreSend. |
+| Realtime wake-up | `flare.capability.v1.RealtimeService.Deliver` (Capability) | `users` (1..=1000 unique ids) or `conversation_id` (its active members, at most 1000; more is `FAILED_PRECONDITION`). `namespace` and `packet_type` are lowercase `[a-z][a-z0-9._-]*`, at most 64 bytes, `flare.` is reserved; `payload` is opaque, at most 6 KiB; `ttl_ms` 1..=120000. Clients receive `DataPacket.capability` with `capability_id = namespace`, `correlation_id` and `attributes["delivery_id"]` the returned `delivery_id`, and `attributes["conversation_id"]` for a conversation audience. Online only, never stored, at most once. Capability needs `FLARE_PLUGIN_REALTIME_PUSH_URL`, `FLARE_PLUGIN_RESOURCE_CONVERSATION_URL` and the Cell keys; without them the call answers `UNAVAILABLE`. |
+| End a user's sessions | `flare.auth_revoke.v1.AuthRevocationService.RevokeIdentitySessions` (Online) | Kicks the sessions' connections; revoked `sid`s are refused at admission. |
+| Purge or clear history | `ConversationManageService.PurgeConversationHistory` / `ClearConversationHistory` | As before. |
 
 > Don't want to build these? Identity and social features (friends, group governance,
 > moments) exist as a commercial layer speaking the same protocol; the interfaces above do

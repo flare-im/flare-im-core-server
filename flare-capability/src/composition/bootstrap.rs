@@ -84,6 +84,7 @@ impl ApplicationBootstrap {
         let tenant_projection = context.tenant_projection;
         let client_build_stats = context.client_build_stats;
         let tenant_notice = context.tenant_notice;
+        let realtime = context.realtime;
         let capability_admin = context.capability_admin;
         let hook_retention_background = context.hook_retention_background;
         let entity_lifecycle_worker = context.entity_lifecycle_worker;
@@ -229,6 +230,11 @@ impl ApplicationBootstrap {
                     .add_service(
                         flare_grpc_proto::capability::tenant_notice_service_server::TenantNoticeServiceServer::new(
                             tenant_notice,
+                        ),
+                    )
+                    .add_service(
+                        flare_grpc_proto::capability::realtime_service_server::RealtimeServiceServer::new(
+                            realtime,
                         ),
                     );
 

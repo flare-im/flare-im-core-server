@@ -154,6 +154,8 @@ impl ApplicationBootstrap {
             None => build_http_hook_token_validator(&settings.auth),
         }
         .context("failed to initialize gateway auth validator")?;
+        let auth_validator =
+            flare_im_core_service_kit::application_tokens::with_application_keys(auth_validator)?;
         info!(auth_mode = ?settings.auth.mode, "Gateway auth validator initialized");
         let tenant_policy = std::env::var("FLARE_API_GATEWAY_TENANT_POLICY")
             .ok()

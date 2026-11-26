@@ -421,6 +421,18 @@ pub const REGISTERED_ENV_VARS: &[EnvVarSpec] = &[
         EnvOwner::Shared,
         EnvPurpose::Auth,
     ),
+    // Per-application Ed25519 keys that verify end-user tokens locally (see application_tokens):
+    // inline JSON or a file path re-read every few seconds. Unset: not used.
+    env(
+        "FLARE_APPLICATION_TOKEN_KEYS",
+        EnvOwner::Shared,
+        EnvPurpose::Auth,
+    ),
+    env(
+        "FLARE_APPLICATION_TOKEN_KEYS_FILE",
+        EnvOwner::Shared,
+        EnvPurpose::Auth,
+    ),
     // Conversation business types whose rosters are managed outside Core and gated by the roster
     // policy (see roster_policy); comma separated, empty by default.
     env(
