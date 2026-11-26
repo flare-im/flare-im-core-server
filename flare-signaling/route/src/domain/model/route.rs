@@ -98,7 +98,7 @@ impl Svid {
     ///
     /// # 验证规则
     /// - 不能为空
-    /// - 格式：svid.{service} 或直接 service
+    /// - 格式：svid.{service}；裸名补 `svid.` 前缀
     pub fn new(value: String) -> Result<Self> {
         if value.is_empty() {
             return Err(flare_err!(
@@ -225,18 +225,11 @@ impl RouteMetadata {
     }
 }
 
-/// 规范化 SVID（将旧格式转换为新格式）
+/// SVID 一律写作 `svid.<service>`；裸名补前缀。
 fn normalize_svid(svid: &str) -> String {
-    match svid.to_uppercase().as_str() {
-        "IM" => "svid.im".to_string(),
-        "CUSTOMER_SERVICE" | "CS" => "svid.customer".to_string(),
-        "AI_BOT" | "AI" => "svid.ai.bot".to_string(),
-        _ => {
-            if svid.contains('.') {
-                svid.to_string()
-            } else {
-                format!("svid.{}", svid.to_lowercase())
-            }
-        }
+    if svid.starts_with("svid.") {
+        svid.to_string()
+    } else {
+        format!("svid.{}", svid.to_lowercase())
     }
 }

@@ -71,7 +71,7 @@ SIGNALING_ONLINE_PUSH_PROXY_URL = "http://127.0.0.1:50091"
 name = "signaling-route"
 command = "/usr/local/bin/flare-signaling-route"
 inherit_env_prefixes = ["SIGNALING_ROUTE_", "ROUTER_"]
-inherit_env = ["FLARE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_INTERNAL_CTX_PUBLIC_KEYS", "ORCHESTRATOR_SERVICE"]
+inherit_env = ["FLARE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_INTERNAL_CTX_PUBLIC_KEYS", "FLARE_CORE_ROUTE_SERVICES"]
 required_env = ["FLARE_INTERNAL_CTX_PUBLIC_KEY"]
 tcp_health = "127.0.0.1:50062"
 

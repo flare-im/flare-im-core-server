@@ -207,21 +207,6 @@ pub const REGISTERED_ENV_VARS: &[EnvVarSpec] = &[
         EnvPurpose::GatewayRuntime,
     ),
     env(
-        "BUSINESS_SERVICE_AI_ENDPOINT",
-        EnvOwner::SignalingRoute,
-        EnvPurpose::ServiceEndpoint,
-    ),
-    env(
-        "BUSINESS_SERVICE_CS_ENDPOINT",
-        EnvOwner::SignalingRoute,
-        EnvPurpose::ServiceEndpoint,
-    ),
-    env(
-        "BUSINESS_SERVICE_IM_ENDPOINT",
-        EnvOwner::SignalingRoute,
-        EnvPurpose::ServiceEndpoint,
-    ),
-    env(
         "CAPABILITY_POSTGRES_ACQUIRE_TIMEOUT_SECONDS",
         EnvOwner::Capability,
         EnvPurpose::Database,
@@ -879,6 +864,11 @@ pub const REGISTERED_ENV_VARS: &[EnvVarSpec] = &[
         EnvOwner::Runtime,
         EnvPurpose::ConfigPath,
     ),
+    env(
+        "FLARE_CORE_ROUTE_SERVICES",
+        EnvOwner::SignalingRoute,
+        EnvPurpose::ServiceEndpoint,
+    ),
     env("FLARE_ENV", EnvOwner::Runtime, EnvPurpose::ConfigPath),
     env(
         "FLARE_REGISTRY_MODE",
@@ -1298,11 +1288,6 @@ pub const REGISTERED_ENV_VARS: &[EnvVarSpec] = &[
         "MESSAGE_ORCHESTRATOR_USER_SYNC_INDEX_TTL_SECONDS",
         EnvOwner::Orchestrator,
         EnvPurpose::Redis,
-    ),
-    env(
-        "ORCHESTRATOR_SERVICE",
-        EnvOwner::SignalingRoute,
-        EnvPurpose::ServiceEndpoint,
     ),
     env("PORT", EnvOwner::AccessGateway, EnvPurpose::GatewayRuntime),
     env("POSTGRES_URL", EnvOwner::Storage, EnvPurpose::Database),
