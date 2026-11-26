@@ -1178,7 +1178,7 @@ mod tests {
             push_port.clone(),
             connection_query,
             Arc::new(crate::domain::service::ConversationSubscriptionRegistry::new()),
-            Arc::new(crate::infrastructure::ports::ConversationReadGrpcPool::new()),
+            Arc::new(crate::infrastructure::adapters::ConversationReadGrpcPool::new()),
             Arc::new(flare_im_core_service_kit::metrics::AccessGatewayMetrics::new()),
             detached(),
         );
@@ -1245,7 +1245,7 @@ mod tests {
             push_port.clone(),
             connection_query,
             Arc::new(crate::domain::service::ConversationSubscriptionRegistry::new()),
-            Arc::new(crate::infrastructure::ports::ConversationReadGrpcPool::new()),
+            Arc::new(crate::infrastructure::adapters::ConversationReadGrpcPool::new()),
             Arc::new(flare_im_core_service_kit::metrics::AccessGatewayMetrics::new()),
             detached(),
         );
@@ -1307,7 +1307,7 @@ mod tests {
             push_port.clone(),
             connection_query,
             subscriptions.clone(),
-            Arc::new(crate::infrastructure::ports::ConversationReadGrpcPool::new()),
+            Arc::new(crate::infrastructure::adapters::ConversationReadGrpcPool::new()),
             Arc::new(flare_im_core_service_kit::metrics::AccessGatewayMetrics::new()),
             detached(),
         );
@@ -1638,7 +1638,7 @@ mod tests {
                 connection("x2", "u2", "t2"),
             ])),
             Arc::new(crate::domain::service::ConversationSubscriptionRegistry::new()),
-            Arc::new(crate::infrastructure::ports::ConversationReadGrpcPool::new()),
+            Arc::new(crate::infrastructure::adapters::ConversationReadGrpcPool::new()),
             Arc::new(flare_im_core_service_kit::metrics::AccessGatewayMetrics::new()),
             detached(),
         );
@@ -1695,7 +1695,7 @@ mod tests {
                 "dev-1".into(),
             )])),
             Arc::new(crate::domain::service::ConversationSubscriptionRegistry::new()),
-            Arc::new(crate::infrastructure::ports::ConversationReadGrpcPool::new()),
+            Arc::new(crate::infrastructure::adapters::ConversationReadGrpcPool::new()),
             Arc::new(flare_im_core_service_kit::metrics::AccessGatewayMetrics::new()),
             detached(),
         );
@@ -2288,7 +2288,7 @@ mod tests {
             push.clone(),
             Arc::new(TenantConnections(vec![connection("c1"), connection("c2")])),
             Arc::new(crate::domain::service::ConversationSubscriptionRegistry::new()),
-            Arc::new(crate::infrastructure::ports::ConversationReadGrpcPool::new()),
+            Arc::new(crate::infrastructure::adapters::ConversationReadGrpcPool::new()),
             Arc::new(flare_im_core_service_kit::metrics::AccessGatewayMetrics::new()),
             delivery.watch.clone(),
         );

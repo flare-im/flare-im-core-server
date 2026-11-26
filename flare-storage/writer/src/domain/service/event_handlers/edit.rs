@@ -1,8 +1,8 @@
 //! 编辑事件应用
 
-use crate::convert;
 use crate::domain::model::{EditPayload, Event};
 use crate::domain::repository::{ArchiveStoreRepository, EventStreamRepository};
+use crate::infrastructure::convert;
 use flare_server_core::error::{ErrorCode, Result, map_infra_error};
 
 use super::{EventContext, append_event_and_stream};

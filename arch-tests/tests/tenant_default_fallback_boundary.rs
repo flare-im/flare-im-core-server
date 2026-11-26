@@ -29,7 +29,7 @@ const ALLOWED: &[(&str, usize, &str)] = &[
         "宽松策略下未绑定租户的连接按部署默认租户 0 查准入（单租户私有化的旧令牌不带租户），严格策略已拒绝；改为一律拒绝属部署级默认租户的取舍（第 36 条），待用户决定",
     ),
     (
-        "flare-push/server/src/config/settings.rs",
+        "flare-push/server/src/bootstrap/config/settings.rs",
         1,
         "推送服务的部署级默认租户配置项（PUSH_SERVER_DEFAULT_TENANT_ID 未设时为 0，单租户私有化默认），去留属第 36 条，待用户决定",
     ),
@@ -39,17 +39,17 @@ const ALLOWED: &[(&str, usize, &str)] = &[
         "令牌不带租户时的部署级默认租户（ACCESS_GATEWAY_DEFAULT_TENANT_ID 未设时为 0，单租户私有化默认）；改为拒绝会让不带租户的令牌都登录失败，属第 36 条，待用户决定",
     ),
     (
-        "flare-signaling/gateway/src/config/settings.rs",
+        "flare-signaling/gateway/src/bootstrap/config/settings.rs",
         1,
         "网关的部署级默认租户配置项（未设时为 0，单租户私有化默认），属第 36 条，待用户决定",
     ),
     (
-        "flare-signaling/gateway/src/constants.rs",
+        "flare-signaling/gateway/src/domain/constants.rs",
         1,
         "网关部署级默认租户常量（上两项的取值），属第 36 条，待用户决定",
     ),
     (
-        "flare-signaling/route/src/service/wire.rs",
+        "flare-signaling/route/src/bootstrap/wire.rs",
         1,
         "路由服务的部署级默认租户配置项（未设时为 0，单租户私有化默认），属第 36 条，待用户决定",
     ),
@@ -73,7 +73,7 @@ const FIXED_BY_W11_T: &[&str] = &[
     "flare-orchestrator/src/domain/repository/user_sync_compensation_repository.rs",
     "flare-orchestrator/src/infrastructure/persistence/redis_user_sync_index.rs",
     "flare-orchestrator/src/interface/mq/storage_consumer.rs",
-    "flare-storage/writer/src/convert.rs",
+    "flare-storage/writer/src/infrastructure/convert.rs",
     // W11-T 修复时还是 message_idempotency_repository.rs，后重构为幂等台账：
     // 替代文件延续同一份修复承诺（2026-11-24 扫描确认无回退模式后换入）。
     "flare-storage/writer/src/domain/repository/idempotency_ledger_retention.rs",

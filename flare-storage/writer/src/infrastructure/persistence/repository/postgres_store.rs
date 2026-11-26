@@ -12,9 +12,9 @@ use sqlx::{Pool, Postgres, Row, postgres::PgPoolOptions};
 use tracing::{instrument, warn};
 
 use super::operation_store;
-use crate::convert;
+use crate::infrastructure::convert;
 
-use crate::config::StorageWriterConfig;
+use crate::bootstrap::config::StorageWriterConfig;
 use crate::domain::model::{Event, Message};
 use crate::domain::repository::{
     ArchiveStoreRepository, MessageWriteLedgerRepository, MessageWriteStage,

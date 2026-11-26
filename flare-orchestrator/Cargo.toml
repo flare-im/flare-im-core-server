@@ -9,7 +9,7 @@ path = "src/lib.rs"
 
 [[bin]]
 name = "flare-orchestrator"
-path = "cmd/main.rs"
+path = "src/main.rs"
 
 [dependencies]
 anyhow = { workspace = true }

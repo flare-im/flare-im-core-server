@@ -14,7 +14,7 @@ use chrono::{Datelike, Utc};
 use flare_server_core::error::{ErrorCode, Result, map_infra_error};
 use tokio::io::AsyncReadExt;
 
-use crate::config::settings::normalize_optional_url;
+use crate::bootstrap::config::settings::normalize_optional_url;
 use crate::domain::model::{ObjectStat, UploadContext, UploadedPartRecord};
 use crate::domain::repository::MediaObjectRepository;
 use flare_im_core_service_kit::config::ObjectStoreConfig;

@@ -14,7 +14,7 @@ use flare_im_core_service_kit::push_trace::PushTraceRecorder;
 use flare_im_notify_rules::{DecideInput, Decision, SlotAction};
 
 use super::*;
-use crate::application::notify_gate::Admission;
+use crate::application::handlers::notify_gate::Admission;
 use crate::domain::model::LinkState;
 
 /// 一路路由的来由：按消息直接路由。

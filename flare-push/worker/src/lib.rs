@@ -10,10 +10,7 @@
 //! - 失败：可重试错误 Nack 由 JetStream 重投；终态错误转入 `push-dlq`
 
 pub mod application;
-pub mod config;
+pub mod bootstrap;
 pub mod domain;
 pub mod infrastructure;
 pub mod interface;
-pub mod service;
-
-pub use service::ApplicationBootstrap;

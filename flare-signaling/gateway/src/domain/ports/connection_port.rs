@@ -1,7 +1,7 @@
 //! 连接端口接口（领域层）
 //!
 //! 请求/响应类型与 [`flare_grpc_proto::signaling`]（`online` 服务）一致；网关基础设施实现见
-//! [`crate::infrastructure::ports::connection_port::ConnectionRepository`]。
+//! [`crate::infrastructure::adapters::connection_port::ConnectionRepository`]。
 
 use crate::domain::model::ConnectionInfo;
 use async_trait::async_trait;

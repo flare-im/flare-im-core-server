@@ -9,7 +9,7 @@ path = "src/lib.rs"
 
 [[bin]]
 name = "flare-signaling-gateway"
-path = "cmd/main.rs"
+path = "src/main.rs"
 
 [dependencies]
 flare-core = { workspace = true }

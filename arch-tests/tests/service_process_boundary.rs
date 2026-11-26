@@ -21,22 +21,22 @@ fn service_binaries_keep_own_process_lifecycle() {
     let root = workspace_root();
 
     for path in [
-        "flare-api-gateway/src/service.rs",
-        "flare-admin-gateway/src/service.rs",
-        "flare-signaling/gateway/src/service/bootstrap.rs",
-        "flare-signaling/online/src/service/bootstrap.rs",
-        "flare-signaling/route/src/service/bootstrap.rs",
-        "flare-storage/reader/src/service/mod.rs",
-        "flare-storage/writer/src/service/mod.rs",
-        "flare-conversation/src/service/mod.rs",
-        "flare-sync-orchestrator/src/service/mod.rs",
-        "flare-media/src/service/bootstrap.rs",
-        "flare-push/proxy/src/service/bootstrap.rs",
-        "flare-push/server/src/service/bootstrap.rs",
-        "flare-push/worker/src/service/bootstrap.rs",
-        "flare-message-ingest/src/bootstrap.rs",
-        "flare-orchestrator/src/bootstrap.rs",
-        "flare-capability/src/composition/bootstrap.rs",
+        "flare-api-gateway/src/bootstrap/mod.rs",
+        "flare-admin-gateway/src/bootstrap/mod.rs",
+        "flare-signaling/gateway/src/bootstrap/mod.rs",
+        "flare-signaling/online/src/bootstrap/mod.rs",
+        "flare-signaling/route/src/bootstrap/mod.rs",
+        "flare-storage/reader/src/bootstrap/mod.rs",
+        "flare-storage/writer/src/bootstrap/mod.rs",
+        "flare-conversation/src/bootstrap/mod.rs",
+        "flare-sync-orchestrator/src/bootstrap/mod.rs",
+        "flare-media/src/bootstrap/mod.rs",
+        "flare-push/proxy/src/bootstrap/mod.rs",
+        "flare-push/server/src/bootstrap/mod.rs",
+        "flare-push/worker/src/bootstrap/mod.rs",
+        "flare-message-ingest/src/bootstrap/mod.rs",
+        "flare-orchestrator/src/bootstrap/mod.rs",
+        "flare-capability/src/bootstrap/mod.rs",
     ] {
         let source = fs::read_to_string(root.join(path)).expect("read service bootstrap");
         assert!(

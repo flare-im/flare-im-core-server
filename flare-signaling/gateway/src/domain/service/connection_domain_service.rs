@@ -593,7 +593,7 @@ mod tests {
             let port = std::sync::Arc::new(CapturingConnectionPort::default());
             let service = service_with_port(port.clone());
             let metadata = HashMap::from([(
-                crate::constants::METADATA_KEY_DEVICE_STATE.to_string(),
+                crate::domain::constants::METADATA_KEY_DEVICE_STATE.to_string(),
                 connect_state.to_string(),
             )]);
 

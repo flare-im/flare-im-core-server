@@ -8,7 +8,7 @@ use flare_server_core::error::Result;
 use redis::{AsyncCommands, aio::ConnectionManager};
 use serde::{Deserialize, Serialize};
 
-use crate::config::OnlineConfig;
+use crate::bootstrap::config::OnlineConfig;
 use crate::domain::aggregate::Connection;
 use crate::domain::model::OnlineStatusRecord;
 use crate::domain::repository::{

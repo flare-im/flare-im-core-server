@@ -6,7 +6,7 @@ edition.workspace = true
 
 [[bin]]
 name = "flare-conversation"
-path = "cmd/main.rs"
+path = "src/main.rs"
 
 [lib]
 name = "flare_conversation"

@@ -11,8 +11,8 @@ use super::super::tests::{
     MockPushTaskPublisher, tenant_ctx, text_message,
 };
 use super::*;
-use crate::application::notify_gate::NotifyGate;
-use crate::application::notify_wave::NotifyWaves;
+use crate::application::handlers::notify_gate::NotifyGate;
+use crate::application::handlers::notify_wave::NotifyWaves;
 use crate::domain::model::{NotifyPolicy, TenantNotifyPolicy};
 use crate::domain::repository::ParticipantPage;
 use crate::infrastructure::notify::MemoryGateStore;

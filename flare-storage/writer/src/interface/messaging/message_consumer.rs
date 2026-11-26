@@ -162,7 +162,8 @@ impl MessageCreatedHandler {
             ctx = Arc::new(ctx.insert_data(proof));
         }
 
-        let mut command = crate::convert::message_command_from_proto(proto_message.clone());
+        let mut command =
+            crate::infrastructure::convert::message_command_from_proto(proto_message.clone());
         for (key, value) in merged_headers {
             command.metadata.insert(key, value);
         }

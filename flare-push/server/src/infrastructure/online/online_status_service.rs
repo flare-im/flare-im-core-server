@@ -13,7 +13,7 @@ use flare_server_core::error::{ErrorBuilder, ErrorCode, FlareError, Result};
 use flare_server_core::grpc::middleware::signed_context::VerifiedContext;
 use redis::aio::ConnectionManager;
 
-use crate::config::PushServerConfig;
+use crate::bootstrap::config::PushServerConfig;
 use crate::domain::model::{LinkState, UserReachability};
 
 /// 会话记录里的应用状态（决策链用）。缺省按前台；认不出的取值为 `None`。

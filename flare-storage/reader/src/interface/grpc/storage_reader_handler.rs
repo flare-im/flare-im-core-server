@@ -13,16 +13,16 @@ use crate::application::queries::{
     GetMessageQuery, ListMessageTagsQuery, QueryMessagesBySeqQuery, QueryMessagesQuery,
     SearchMessagesQuery,
 };
-use crate::convert::{
-    edit_history_entry_to_proto, event_to_proto_or_default, event_type_from_proto_i32,
-    filter_expression_from_proto, mark_entry_to_proto, message_into_proto, message_to_proto,
-    reaction_item_to_proto, read_list_entry_to_proto,
-};
 use crate::domain::model::{
     EventType, MessageExportTaskDraft, MessageWriteLedgerEntry as DomainMessageWriteLedgerEntry,
     MessageWriteLedgerQuery,
 };
 use crate::domain::repository::MessageStorage;
+use crate::infrastructure::convert::{
+    edit_history_entry_to_proto, event_to_proto_or_default, event_type_from_proto_i32,
+    filter_expression_from_proto, mark_entry_to_proto, message_into_proto, message_to_proto,
+    reaction_item_to_proto, read_list_entry_to_proto,
+};
 use flare_im_core_contracts::utils::extract_seq_from_message;
 use flare_im_core_service_kit::audit_effects::durable::StaffAudit;
 use flare_im_core_service_kit::roster_policy::{

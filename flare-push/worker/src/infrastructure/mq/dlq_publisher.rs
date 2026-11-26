@@ -8,7 +8,7 @@ use flare_server_core::mq::kafka::KafkaProducerBuilder;
 use flare_server_core::mq::nats::NatsProducerBuilder;
 use flare_server_core::mq::producer::Producer;
 
-use crate::config::PushWorkerConfig;
+use crate::bootstrap::config::PushWorkerConfig;
 
 pub struct DlqPublisher {
     event_publisher: Arc<MqEventBus>,

@@ -77,9 +77,12 @@ impl PushRepository for Topics {
             .lock()
             .unwrap()
             .push((event.clone(), recipients));
-        let mut stored = flare_storage_writer::convert::event_from_proto(&event);
-        flare_storage_writer::convert::enrich_operation_event_from_ctx(&mut stored, ctx)
-            .expect("tenant header");
+        let mut stored = flare_storage_writer::infrastructure::convert::event_from_proto(&event);
+        flare_storage_writer::infrastructure::convert::enrich_operation_event_from_ctx(
+            &mut stored,
+            ctx,
+        )
+        .expect("tenant header");
         self.writer.process_event(ctx, &stored).await
     }
     async fn persistence_only_message(&self, _: &Ctx, _: Message, _: String) -> Result<()> {
@@ -468,7 +471,8 @@ async fn two_voters_publish_a_third_member_receives_and_offline_sync_converges()
     let synced: Vec<u64> = events
         .iter()
         .map(|event| {
-            let event = flare_storage_reader::convert::event_to_proto(event).expect("event");
+            let event = flare_storage_reader::infrastructure::convert::event_to_proto(event)
+                .expect("event");
             assert_eq!(event.r#type, EventType::EventMessagePluginState as i32);
             let Some(flare_proto::common::event::Payload::PluginState(state)) = event.payload
             else {

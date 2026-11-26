@@ -4,6 +4,8 @@
 
 `flare-admin-gateway` 是 Flare IM Core 的内网管理 API 入口。它只提供安全 API 边界、typed HTTP facade、审计上下文校验和运维只读快照，不提供管理后台页面、业务管理员、角色审批或菜单系统。
 
+代码布局：按服务端统一骨架组织（`application/`、`interface/`、`bootstrap/`）。它是只转发到 Core 服务的纯网关，所以省略 `domain/` 与 `infrastructure/`；配置来自 `flare-im-core-service-kit` 的 `GatewaySettings`，没有单独的 `bootstrap/config.rs`。
+
 ## 边界
 
 | 服务 | 暴露面 | 主要职责 |

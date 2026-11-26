@@ -1,5 +1,3 @@
 pub mod application;
+pub mod bootstrap;
 pub mod interface;
-pub mod service;
-
-pub use service::ApplicationBootstrap;

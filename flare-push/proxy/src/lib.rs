@@ -4,9 +4,6 @@
 //! 在线/离线分流由 Push Server / Worker 完成。
 
 pub mod application;
-pub mod config;
+pub mod bootstrap;
 pub mod infrastructure;
 pub mod interface;
-pub mod service;
-
-pub use service::ApplicationBootstrap;

@@ -1,4 +1,4 @@
-use flare_capability::composition::ApplicationBootstrap;
+use flare_capability::bootstrap::ApplicationBootstrap;
 use flare_server_core::error::Result;
 
 #[tokio::main]

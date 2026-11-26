@@ -11,7 +11,7 @@
 use std::sync::{Arc, Mutex};
 
 use chrono::{TimeZone, Utc};
-use flare_conversation::config::ConversationConfig;
+use flare_conversation::bootstrap::config::ConversationConfig;
 use flare_conversation::domain::model::{
     ConflictResolutionPolicy, ConversationDomainConfig, ConversationHistoryPurge,
     ConversationPolicy,

@@ -23,7 +23,7 @@ use flare_proto::common::{Message, event};
 
 use super::trace::{TaskTrace, alert_trace_key};
 use super::*;
-use crate::application::notify_gate::{Admission, AdmitRequest};
+use crate::application::handlers::notify_gate::{Admission, AdmitRequest};
 use crate::domain::model::{
     BadgeChange, DelayedAlert, DeviceProfile, DeviceSignals, DueClaim, DueEntry, DueKind,
     GateDevice, GateSlotKey, SlotMessage,

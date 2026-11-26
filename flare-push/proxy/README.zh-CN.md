@@ -4,6 +4,8 @@
 
 暴露 **PushService** gRPC API（`push_service.proto`），将调用方提交的推送请求写入 MQ，由 [Push Server](../server) 消费并执行在线/离线分流与实际推送。
 
+代码布局：按服务端统一骨架组织（`application/`、`infrastructure/`、`interface/`、`bootstrap/`）。它只校验并转发推送任务、不持有领域状态，所以省略 `domain/`。
+
 ## 职责
 
 - **PushMessage**：接收 `PushMessageRequest`，把其中的 `Message` 封装为 protobuf `MqEnvelope`（`payload_kind = MESSAGE`、`push_only = true`，分区键为会话 ID），写入消息推送入站 topic（默认 `flare.im.push.messages`）。与 message pipeline 的 push-only 记录同一线格式，由 Push Server 的消息消费端解码；`MqEnvelope` 没有推送选项字段，请求的 `options` / `metadata` 不进入 MQ 记录。

@@ -14,6 +14,7 @@
 //! 连接生命周期（on_connect / on_disconnect）在 connection 中实现，委托 application ConnectionHandler；协议编解码在 protocol。
 
 mod connection;
+mod frames;
 mod message;
 
 pub use connection::LongConnectionHandler;

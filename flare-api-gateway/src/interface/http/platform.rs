@@ -48,7 +48,7 @@ pub struct PlatformConfig {
     signer: Arc<SignedContextSigner>,
 }
 impl PlatformConfig {
-    pub fn from_env() -> ConfigResult<Option<Self>> {
+    pub fn load() -> ConfigResult<Option<Self>> {
         fn optional(name: &str) -> ConfigResult<Option<String>> {
             match std::env::var(name) {
                 Ok(value) => Ok(Some(value)),

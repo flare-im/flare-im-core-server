@@ -13,15 +13,15 @@ use sqlx::Row;
 use tokio::time::Instant;
 use tracing::{instrument, warn};
 
-use crate::convert::{
-    event_from_proto, event_type_to_proto_i32, message_from_proto, message_to_proto,
-};
 use crate::domain::model::{
     ConversationMessageHead, Event, EventType, FilterExpression, MarkEntry, Message,
     MessageExportTaskDraft, MessageUpdate, MessageWriteLedgerEntry, MessageWriteLedgerQuery,
     PinnedMessageInfo, ReactionItem, ReadListEntry, VisibilityStatus,
 };
 use crate::domain::repository::message_storage::MessageStorage;
+use crate::infrastructure::convert::{
+    event_from_proto, event_type_to_proto_i32, message_from_proto, message_to_proto,
+};
 use crate::infrastructure::persistence::DbResultExt;
 use crate::infrastructure::persistence::event_stream_row::proto_event_from_events_row;
 use crate::infrastructure::persistence::plugin_card_bindings::PostgresPluginCardBindings;
@@ -90,7 +90,7 @@ fn timestamp_from_datetime(dt: Option<DateTime<Utc>>) -> Option<prost_types::Tim
 /// `OPERATION_TYPE_*` 是 2026-03（`c1a0804`）之前的 Writer 写的串，小写名是更早的写法，存量行仍按原义读。
 pub fn event_type_from_operation_type(operation_type: &str) -> EventType {
     if let Some(proto) = flare_proto::common::EventType::from_str_name(operation_type) {
-        return crate::convert::event_type_from_proto_i32(proto as i32);
+        return crate::infrastructure::convert::event_type_from_proto_i32(proto as i32);
     }
     match operation_type {
         "OPERATION_TYPE_RECALL" | "recall" => EventType::MessageRecall,

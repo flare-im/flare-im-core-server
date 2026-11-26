@@ -2,7 +2,7 @@
 //!
 //! 一台设备的新消息提示从「这条链路负责」转为「推送通道负责」时，网关把这件事连同还没确认的
 //! 条目交给推送侧。基础设施实现见
-//! [`crate::infrastructure::ports::PushProxyHandoffReporter`]。
+//! [`crate::infrastructure::adapters::PushProxyHandoffReporter`]。
 
 use flare_proto::common::DeviceHandoff;
 

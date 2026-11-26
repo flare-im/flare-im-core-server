@@ -906,7 +906,7 @@ mod redelivery_tests {
 
     use super::tests::{CountingProducer, batch_entry};
     use super::*;
-    use crate::service::wire::{
+    use crate::bootstrap::wire::{
         PUSH_DELIVERY_MAX_RETRIES, push_consumer_config, push_delivery_retry_backoff,
     };
 

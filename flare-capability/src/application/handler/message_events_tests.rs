@@ -406,7 +406,7 @@ async fn run_jetstream(
     fail: Arc<AtomicBool>,
     notify: Arc<tokio::sync::Notify>,
 ) {
-    use crate::composition::wiring::message_events::{EventMqConfig, build_tasks};
+    use crate::bootstrap::wire::message_events::{EventMqConfig, build_tasks};
     use flare_core_runtime::task::Task;
     use flare_server_core::mq::{
         consumer::{MessageFetcher, failure::HEADER_ORIGINAL_TOPIC},

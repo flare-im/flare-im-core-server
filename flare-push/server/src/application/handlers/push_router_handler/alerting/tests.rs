@@ -11,7 +11,7 @@ use super::super::tests::{
     tenant_ctx, text_message,
 };
 use super::*;
-use crate::application::notify_gate::NotifyGate;
+use crate::application::handlers::notify_gate::NotifyGate;
 use crate::domain::model::{NotifyPolicy, TenantNotifyPolicy};
 use crate::domain::repository::{
     BoundDevices, DeviceBindingRepository, UserNotifySettingsRepository,

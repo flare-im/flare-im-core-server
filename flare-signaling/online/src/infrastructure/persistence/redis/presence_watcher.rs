@@ -5,7 +5,7 @@ use flare_server_core::error::Result;
 use futures_util::StreamExt;
 use tokio::sync::mpsc;
 
-use crate::config::OnlineConfig;
+use crate::bootstrap::config::OnlineConfig;
 use crate::domain::model::OnlineStatusRecord;
 use crate::domain::repository::{PresenceChangeEvent, PresenceWatcher};
 

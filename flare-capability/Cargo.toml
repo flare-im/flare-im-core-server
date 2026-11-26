@@ -11,7 +11,7 @@ path = "src/lib.rs"
 
 [[bin]]
 name = "flare-capability"
-path = "cmd/main.rs"
+path = "src/main.rs"
 
 [dependencies]
 flare-im-core-contracts = { workspace = true }

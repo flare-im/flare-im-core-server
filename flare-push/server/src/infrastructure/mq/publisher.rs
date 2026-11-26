@@ -9,7 +9,7 @@ use flare_server_core::mq::nats::NatsProducerBuilder;
 use flare_server_core::mq::producer::Producer;
 use prost::Message as _;
 
-use crate::config::PushServerConfig;
+use crate::bootstrap::config::PushServerConfig;
 use crate::domain::model::OfflineLane;
 
 /// Broker 按它去重的记录头：NATS 生产者把这个头的值作为 JetStream 的消息标识，

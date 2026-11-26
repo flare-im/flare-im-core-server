@@ -16,7 +16,7 @@ use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
 use flare_conversation::application::handlers::{
     ConversationCommandHandler, ConversationQueryHandler,
 };
-use flare_conversation::config::ConversationConfig;
+use flare_conversation::bootstrap::config::ConversationConfig;
 use flare_conversation::domain::model::{
     ConflictResolutionPolicy, ConversationDomainConfig, ConversationPolicy,
 };

@@ -87,7 +87,7 @@ impl CapabilityRuntimeConfig {
     }
 
     /// 无配置文件场景（仅 env + 默认值）。
-    pub fn from_env() -> Self {
+    pub fn load() -> Self {
         Self::from_sources(None)
     }
 }

@@ -16,7 +16,7 @@ use flare_im_core_message_pipeline::rpc::ConversationRpcClient;
 use flare_server_core::context::Context;
 use moka::future::Cache;
 
-use crate::config::SessionCreationMode;
+use crate::domain::enums::SessionCreationMode;
 use crate::domain::repository::ConversationClient;
 use flare_server_core::error::{ErrorCode, FlareError, Result};
 

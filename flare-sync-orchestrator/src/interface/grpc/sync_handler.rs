@@ -12,7 +12,7 @@ use flare_server_core::utils::extract_ctx_from_request_opt;
 use tonic::{Request, Response, Status};
 
 use crate::application::handlers::SyncOrchestrationHandler;
-use crate::application::ports::MemorySyncCursorCache;
+use crate::domain::ports::MemorySyncCursorCache;
 use crate::infrastructure::rpc::SyncInfra;
 
 /// gRPC 入口：`user_id` 仅从认证上下文读取。

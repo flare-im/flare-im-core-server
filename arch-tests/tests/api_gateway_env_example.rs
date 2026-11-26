@@ -100,7 +100,7 @@ fn api_gateway_reads(root: &std::path::Path) -> BTreeSet<String> {
         rest = &name[end + 1..];
     }
     for file in [
-        "flare-api-gateway/src/service.rs",
+        "flare-api-gateway/src/bootstrap/mod.rs",
         "flare-api-gateway/src/interface/http/push_token_handler.rs",
     ] {
         let source = fs::read_to_string(root.join(file)).expect("read gateway source");

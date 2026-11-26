@@ -3,7 +3,7 @@ use std::sync::Arc;
 use flare_server_core::error::Result;
 use redis::AsyncCommands;
 
-use crate::config::PushProxyConfig;
+use crate::bootstrap::config::PushProxyConfig;
 
 /// 最小状态：仅任务粗粒度状态（供 QueryPushStatus）。
 pub struct RedisStateStore {

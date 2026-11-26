@@ -1,0 +1,514 @@
+//! Wire 风格的依赖注入模块
+//!
+//! 类似 Go 的 Wire 框架，提供简单的依赖构建方法
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use flare_server_core::auth::SignedContextVerifier;
+use flare_server_core::error::{ErrorBuilder, ErrorCode, Result};
+use sqlx::postgres::PgPoolOptions;
+
+use crate::application::ConversationAdminQueryHandler;
+use crate::application::handlers::{ConversationCommandHandler, ConversationQueryHandler};
+use crate::bootstrap::config::ConversationConfig;
+use crate::domain::model::ConversationDomainConfig;
+use crate::domain::service::{ConversationDomainService, DefaultConversationDomainService};
+use crate::infrastructure::event_consumer::{
+    ConversationEnsureEventConsumer, ReadReceiptEventConsumer,
+};
+use crate::infrastructure::persistence::PostgresConversationAdminRepository;
+use crate::infrastructure::persistence::message_cache::RedisMessageCacheInvalidator;
+use crate::infrastructure::persistence::redis_presence::RedisPresenceRepository;
+use crate::infrastructure::rpc::StorageReaderClient;
+use crate::interface::grpc::{ConversationAdminGrpcHandler, ConversationGrpcHandler};
+
+/// 应用上下文 - 包含所有已初始化的服务
+pub struct ApplicationContext {
+    pub handler: ConversationGrpcHandler,
+    /// 管理员只读（`ConversationAdminService`）：只认 admin-gateway 转发的 Staff 上下文。
+    pub admin_handler: ConversationAdminGrpcHandler<PostgresConversationAdminRepository>,
+    /// 配置了 JetStream 且初始化成功时存在，由 bootstrap 后台 `run`（`ctx` 在 MQ 侧重建）
+    pub read_receipt_consumer: Option<ReadReceiptEventConsumer>,
+    pub conversation_ensure_consumer: Option<ConversationEnsureEventConsumer>,
+}
+
+/// 构建应用上下文
+///
+/// 类似 Go Wire 的 Initialize 函数，按照依赖顺序构建所有组件
+///
+/// 注意：由于 Rust 2024 原生 async fn 不支持 dyn 兼容性，
+/// 我们使用泛型 + 具体类型的方式，在编译期确定实现
+pub async fn initialize(
+    app_config: &flare_im_core_service_kit::config::FlareAppConfig,
+) -> Result<ApplicationContext> {
+    // 1. 加载会话配置
+    let conversation_config = Arc::new(ConversationConfig::load(app_config).map_err(|e| {
+        ErrorBuilder::new(
+            ErrorCode::InternalError,
+            "Failed to load conversation service configuration",
+        )
+        .details(e.to_string())
+        .build_error()
+    })?);
+
+    // 2. 创建 Redis 客户端
+    let redis_client = Arc::new(
+        redis::Client::open(conversation_config.redis_url.clone()).map_err(|e| {
+            ErrorBuilder::new(ErrorCode::NetworkError, "Failed to create Redis client")
+                .details(e.to_string())
+                .build_error()
+        })?,
+    );
+
+    // 3. 创建 PostgreSQL 连接池（可选）
+    let postgres_pool = if let Some(ref postgres_url) = conversation_config.postgres_url {
+        let max_connections = conversation_config.postgres_max_connections.max(1);
+        let min_connections = conversation_config
+            .postgres_min_connections
+            .min(max_connections);
+        Arc::new(
+            PgPoolOptions::new()
+                .max_connections(max_connections)
+                .min_connections(min_connections)
+                .acquire_timeout(Duration::from_secs(
+                    conversation_config.postgres_acquire_timeout_seconds.max(1),
+                ))
+                .idle_timeout(Duration::from_secs(
+                    conversation_config.postgres_idle_timeout_seconds.max(1),
+                ))
+                .max_lifetime(Duration::from_secs(
+                    conversation_config.postgres_max_lifetime_seconds.max(1),
+                ))
+                .connect(postgres_url)
+                .await
+                .map_err(|e| {
+                    ErrorBuilder::new(ErrorCode::DatabaseError, "Failed to connect to PostgreSQL")
+                        .details(e.to_string())
+                        .build_error()
+                })?,
+        )
+    } else {
+        return Err(ErrorBuilder::new(
+            ErrorCode::InvalidParameter,
+            "postgres config is required for conversation service",
+        )
+        .build_error());
+    };
+
+    // 管理员只读仓储与会话仓储共用连接池，不另开连接。
+    let admin_repository = Arc::new(PostgresConversationAdminRepository::new(Arc::clone(
+        &postgres_pool,
+    )));
+
+    // 4. 创建会话仓储（硬切到 Postgres，会话元数据必须来自持久化读模型）
+    let mut conversation_repo =
+        crate::infrastructure::persistence::PostgresConversationRepository::new(
+            postgres_pool,
+            conversation_config.clone(),
+        );
+    // storage-reader 读消息热缓存时，清除历史要在同一个 Redis 上失效被删的消息。
+    if let Some(cache_url) = RedisMessageCacheInvalidator::storage_reader_redis_url(app_config) {
+        let cache_client = redis::Client::open(cache_url).map_err(|e| {
+            ErrorBuilder::new(
+                ErrorCode::NetworkError,
+                "Failed to create storage cache Redis client",
+            )
+            .details(e.to_string())
+            .build_error()
+        })?;
+        conversation_repo = conversation_repo.with_message_cache_invalidator(Arc::new(
+            RedisMessageCacheInvalidator::new(Arc::new(cache_client)),
+        ));
+    }
+    let conversation_repo = Arc::new(conversation_repo);
+
+    // 5. 创建在线状态仓储
+    let presence_repo: Arc<RedisPresenceRepository> = Arc::new(RedisPresenceRepository::new(
+        redis_client.clone(),
+        conversation_config.clone(),
+    ));
+
+    // 6. 创建消息提供者（可选）
+    let message_provider: Option<Arc<StorageReaderClient>> = {
+        use flare_im_core_contracts::service_names::{STORAGE_READER, get_service_name};
+        let storage_reader_service = get_service_name(STORAGE_READER);
+        let explicit_url = storage_reader_url(
+            std::env::var("CONVERSATION_STORAGE_READER_SERVICE_URL").ok(),
+            std::env::var("STORAGE_READER_GRPC_ADDR").ok(),
+        )?;
+        let discover_name = storage_reader_service.clone();
+        let provider =
+            build_message_provider(explicit_url, storage_reader_service, async move || {
+                flare_im_core_service_kit::discovery::create_discover(&discover_name)
+                    .await
+                    .map_err(|e| {
+                        ErrorBuilder::new(
+                            ErrorCode::NetworkError,
+                            format!(
+                                "Failed to create storage reader service discover for {}: {}",
+                                discover_name, e
+                            ),
+                        )
+                        .build_error()
+                    })
+            })
+            .await?;
+
+        Some(Arc::new(provider))
+    };
+
+    // 7. 构建领域配置
+    let domain_config = ConversationDomainConfig::new(conversation_config.recent_message_limit);
+
+    // 8. 构建领域服务（使用泛型参数以获得更好的性能）
+    let domain_service: Arc<DefaultConversationDomainService> =
+        Arc::new(ConversationDomainService::new(
+            conversation_repo.clone(),
+            presence_repo.clone(),
+            message_provider.clone(),
+            domain_config,
+        ));
+
+    // 8. 构建命令处理器
+    let command_handler = Arc::new(ConversationCommandHandler::new(domain_service.clone()));
+
+    // 9. 构建查询处理器
+    let query_handler = Arc::new(ConversationQueryHandler::new(
+        conversation_repo,
+        message_provider,
+        domain_service.clone(),
+    ));
+
+    // 10. 构建 gRPC 处理器
+    // PurgeConversationHistory 逐 RPC 验受信业务集成服务的签名；没配公钥时该 RPC fail closed。
+    let purge_verifier = match std::env::var("FLARE_INTERNAL_CTX_PUBLIC_KEY") {
+        Ok(material) => Some(
+            SignedContextVerifier::from_public_key(&material).map_err(|_| {
+                ErrorBuilder::new(
+                    ErrorCode::ConfigurationError,
+                    "invalid FLARE_INTERNAL_CTX_PUBLIC_KEY for conversation",
+                )
+                .build_error()
+            })?,
+        ),
+        Err(_) => {
+            tracing::warn!(
+                "FLARE_INTERNAL_CTX_PUBLIC_KEY is missing; PurgeConversationHistory fails closed"
+            );
+            None
+        }
+    };
+    let roster_policy_endpoint = flare_im_core_service_kit::roster_policy::endpoint_from_env();
+    if roster_policy_endpoint.is_none() {
+        tracing::warn!(
+            "{} is unset; rosters of externally managed groups stay hidden",
+            flare_im_core_service_kit::roster_policy::ENDPOINT_ENV
+        );
+    }
+    let grpc_handler = ConversationGrpcHandler::new(command_handler, query_handler)
+        .with_purge_verifier(purge_verifier)
+        .with_trusted_integrations(
+            flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals::from_env(
+            ),
+        )
+        .with_roster_policy_endpoint(roster_policy_endpoint)
+        .with_external_roster_business_types(
+            flare_im_core_service_kit::roster_policy::external_business_types_from_env(),
+        );
+    // 管理员只读只认网关 admin 分区签的 Staff `x-flare-ctx`（Cell 公钥集，Staff 钉死
+    // kid=gateway）；没配公钥时 fail closed（UNAUTHENTICATED）。
+    let staff_verifier = match SignedContextVerifier::from_env_optional() {
+        Ok(Some(_)) => Some(
+            flare_im_core_service_kit::staff_context::admin_staff_verifier_from_env(
+                "conversation",
+            )?,
+        ),
+        Ok(None) => {
+            tracing::warn!(
+                "FLARE_INTERNAL_CTX_PUBLIC_KEY(S) missing; conversation admin RPCs fail closed"
+            );
+            None
+        }
+        Err(error) => {
+            return Err(ErrorBuilder::new(
+                ErrorCode::ConfigurationError,
+                format!("invalid Cell public key set for conversation: {error}"),
+            )
+            .build_error());
+        }
+    };
+    let admin_handler = ConversationAdminGrpcHandler::new(
+        Arc::new(ConversationAdminQueryHandler::new(admin_repository)),
+        staff_verifier,
+    );
+
+    let mq_consumers_enabled =
+        conversation_config.mq_backend == "kafka" || conversation_config.jetstream_url.is_some();
+    let read_receipt_consumer = if mq_consumers_enabled {
+        match ReadReceiptEventConsumer::new(conversation_config.as_ref(), domain_service.clone())
+            .await
+        {
+            Ok(c) => Some(c),
+            Err(e) => {
+                tracing::warn!(error = %e, "ReadReceipt JetStream consumer init failed, skipping");
+                None
+            }
+        }
+    } else {
+        None
+    };
+
+    let conversation_ensure_consumer = if mq_consumers_enabled {
+        match ConversationEnsureEventConsumer::new(
+            conversation_config.as_ref(),
+            domain_service.clone(),
+        )
+        .await
+        {
+            Ok(c) => Some(c),
+            Err(e) => {
+                tracing::warn!(error = %e, "ConversationEnsure JetStream consumer init failed, skipping");
+                None
+            }
+        }
+    } else {
+        None
+    };
+
+    Ok(ApplicationContext {
+        handler: grpc_handler,
+        admin_handler,
+        read_receipt_consumer,
+        conversation_ensure_consumer,
+    })
+}
+
+/// Storage Reader 的固定地址只认一个变量：`CONVERSATION_STORAGE_READER_SERVICE_URL`（见
+/// [`explicit_storage_reader_url`]）。旧变量 `STORAGE_READER_GRPC_ADDR`（`host:port`，曾只在单条查询
+/// 与批量扇出的回退里各读一次，批量路径的默认端口 50091 实为 push-proxy）仍兼容：新变量没设时
+/// 采用它并告警改名；两个都设时以新变量为准，告警旧变量被忽略。旧变量因此从「服务发现缺失或
+/// 失败时的回退」变成了与新变量同义的固定地址：设了就不做服务发现。
+fn storage_reader_url(url: Option<String>, legacy_addr: Option<String>) -> Result<Option<String>> {
+    let url = explicit_storage_reader_url(url)?;
+    let legacy = legacy_addr
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty());
+    Ok(match (url, legacy) {
+        (Some(url), Some(_)) => {
+            tracing::warn!(
+                "STORAGE_READER_GRPC_ADDR is ignored because CONVERSATION_STORAGE_READER_SERVICE_URL is set; remove the old variable"
+            );
+            Some(url)
+        }
+        (Some(url), None) => Some(url),
+        (None, Some(addr)) => {
+            let url = if addr.starts_with("http://") || addr.starts_with("https://") {
+                addr
+            } else {
+                format!("http://{addr}")
+            };
+            tracing::warn!(
+                url = %url,
+                "STORAGE_READER_GRPC_ADDR is deprecated; set CONVERSATION_STORAGE_READER_SERVICE_URL instead"
+            );
+            Some(url)
+        }
+        (None, None) => None,
+    })
+}
+
+/// `CONVERSATION_STORAGE_READER_SERVICE_URL`：Storage Reader 的显式地址。设了就直连、不做服务发现，
+/// 单容器 static 注册模式由 `release/supervise-core.toml` 写成容器内的监听地址。只收
+/// `http://`、`https://`；空值等于没设。
+fn explicit_storage_reader_url(raw: Option<String>) -> Result<Option<String>> {
+    let Some(url) = raw.map(|value| value.trim().to_string()) else {
+        return Ok(None);
+    };
+    if url.is_empty() {
+        return Ok(None);
+    }
+    if url.starts_with("http://") || url.starts_with("https://") {
+        Ok(Some(url))
+    } else {
+        Err(ErrorBuilder::new(
+            ErrorCode::ConfigurationError,
+            "CONVERSATION_STORAGE_READER_SERVICE_URL must be an http:// or https:// URL",
+        )
+        .build_error())
+    }
+}
+
+/// 消息提供者：有显式地址就直连（不调用 `discover`，也不打印回退告警）；否则按服务发现；
+/// 发现也未配置时启动时告警一次，固定连单 Cell 默认地址（Storage Reader 的 60083），单条查询与
+/// 批量扇出共用这一条懒连接通道。
+async fn build_message_provider<D>(
+    explicit_url: Option<String>,
+    service_name: String,
+    discover: D,
+) -> Result<StorageReaderClient>
+where
+    D: AsyncFnOnce() -> Result<Option<flare_im_core_service_kit::ServiceDiscover>>,
+{
+    if let Some(url) = explicit_url {
+        tracing::info!(url = %url, "Storage Reader at its explicit address; service discovery not used");
+        return StorageReaderClient::with_static_endpoint(&url);
+    }
+    Ok(match discover().await? {
+        Some(discover) => StorageReaderClient::with_service_client(
+            service_name,
+            flare_server_core::discovery::ServiceClient::new(discover),
+        ),
+        None => {
+            let url = flare_im_core_service_kit::discovery::default_static_grpc_fallback(
+                flare_im_core_contracts::service_names::STORAGE_READER,
+            );
+            tracing::warn!(
+                url,
+                "Storage Reader service discovery not configured and no address set; using the single-Cell default (set CONVERSATION_STORAGE_READER_SERVICE_URL)"
+            );
+            StorageReaderClient::with_static_endpoint(url)?
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+    use std::sync::Mutex;
+
+    const FALLBACK_WARNING: &str = "Storage Reader service discovery not configured";
+
+    /// 收集本线程上的日志输出。
+    #[derive(Clone, Default)]
+    struct Captured(Arc<Mutex<Vec<u8>>>);
+
+    impl Write for Captured {
+        fn write(&mut self, buffer: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(buffer);
+            Ok(buffer.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl Captured {
+        fn text(&self) -> String {
+            String::from_utf8_lossy(&self.0.lock().unwrap()).into_owned()
+        }
+    }
+
+    fn capture() -> (Captured, tracing::subscriber::DefaultGuard) {
+        let captured = Captured::default();
+        let writer = captured.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer(move || writer.clone())
+            .with_ansi(false)
+            .with_max_level(tracing::Level::INFO)
+            .finish();
+        (captured, tracing::subscriber::set_default(subscriber))
+    }
+
+    #[test]
+    fn explicit_url_accepts_http_schemes_and_treats_blank_as_unset() {
+        assert_eq!(explicit_storage_reader_url(None).unwrap(), None);
+        assert_eq!(
+            explicit_storage_reader_url(Some("  ".into())).unwrap(),
+            None
+        );
+        assert_eq!(
+            explicit_storage_reader_url(Some(" http://127.0.0.1:60083 ".into())).unwrap(),
+            Some("http://127.0.0.1:60083".to_string())
+        );
+        assert!(
+            explicit_storage_reader_url(Some("https://reader.internal:443".into()))
+                .unwrap()
+                .is_some()
+        );
+        assert!(explicit_storage_reader_url(Some("127.0.0.1:60083".into())).is_err());
+    }
+
+    #[tokio::test]
+    async fn an_explicit_url_skips_discovery_and_the_fallback_warning() {
+        let (captured, _guard) = capture();
+        let provider = build_message_provider(
+            Some("http://127.0.0.1:60083".into()),
+            "storage-reader".into(),
+            async || -> Result<Option<flare_im_core_service_kit::ServiceDiscover>> {
+                panic!("discovery must not run when the address is explicit")
+            },
+        )
+        .await
+        .unwrap();
+        // The lazy channel answers without discovery or a connection attempt.
+        assert!(provider.client().await.is_ok());
+        let logs = captured.text();
+        assert!(!logs.contains(FALLBACK_WARNING), "{logs}");
+        assert!(
+            logs.contains("Storage Reader at its explicit address"),
+            "{logs}"
+        );
+    }
+
+    #[tokio::test]
+    async fn without_an_address_or_discovery_the_fallback_is_still_reported() {
+        let (captured, _guard) = capture();
+        let provider = build_message_provider(None, "storage-reader".into(), async || Ok(None))
+            .await
+            .unwrap();
+        let logs = captured.text();
+        assert!(logs.contains(FALLBACK_WARNING), "{logs}");
+        // 回退到 Storage Reader 自己的端口，而不是 push-proxy 的 50091。
+        assert_eq!(provider.static_endpoint(), Some("http://127.0.0.1:60083"));
+        // 只在构造时告警一次；取通道不再逐次建连、也不再告警。
+        assert!(provider.client().await.is_ok());
+        assert!(provider.client().await.is_ok());
+        assert_eq!(captured.text().matches(FALLBACK_WARNING).count(), 1);
+    }
+
+    #[test]
+    fn one_variable_names_the_storage_reader_and_the_old_name_still_works() {
+        let (captured, _guard) = capture();
+        assert_eq!(storage_reader_url(None, None).unwrap(), None);
+        assert_eq!(
+            storage_reader_url(Some("http://reader:60083".into()), None).unwrap(),
+            Some("http://reader:60083".to_string())
+        );
+        assert!(!captured.text().contains("STORAGE_READER_GRPC_ADDR"));
+
+        // 旧名：host:port 补成 http://，告警改名。
+        assert_eq!(
+            storage_reader_url(None, Some(" reader-old:60083 ".into())).unwrap(),
+            Some("http://reader-old:60083".to_string())
+        );
+        assert!(
+            captured
+                .text()
+                .contains("STORAGE_READER_GRPC_ADDR is deprecated"),
+            "{}",
+            captured.text()
+        );
+
+        // 两个都设：新变量为准，旧变量被忽略并告警。
+        assert_eq!(
+            storage_reader_url(
+                Some("http://reader-new:60083".into()),
+                Some("reader-old:60083".into())
+            )
+            .unwrap(),
+            Some("http://reader-new:60083".to_string())
+        );
+        assert!(
+            captured
+                .text()
+                .contains("STORAGE_READER_GRPC_ADDR is ignored")
+        );
+
+        // 新变量格式错仍拒绝启动；旧变量为空等于没设。
+        assert!(storage_reader_url(Some("reader:60083".into()), None).is_err());
+        assert_eq!(storage_reader_url(None, Some("  ".into())).unwrap(), None);
+    }
+}

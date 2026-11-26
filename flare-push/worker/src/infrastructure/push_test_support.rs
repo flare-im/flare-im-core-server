@@ -136,7 +136,7 @@ pub(crate) async fn deliver_governed(
     tokens: &dyn DeviceTokenRepository,
     task: &PushTaskEnvelope,
 ) -> Result<(), FlareError> {
-    use crate::application::binding_delivery::{
+    use crate::application::handlers::binding_delivery::{
         DeliveryRuntime, DeviceBindingsDelivery, DevicePush,
     };
     let ctx = Ctx::default();

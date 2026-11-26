@@ -16,7 +16,7 @@ use std::collections::HashMap;
 use tokio::sync::RwLock;
 use tracing::{debug, instrument, warn};
 
-use crate::constants::{METADATA_KEY_APP_BUILD, METADATA_KEY_DISTRIBUTION};
+use crate::domain::constants::{METADATA_KEY_APP_BUILD, METADATA_KEY_DISTRIBUTION};
 use crate::domain::model::{ConnectionInfo, DeviceLinkState};
 use crate::domain::service::client_build_gate::{reported_build, stats_platform};
 use crate::domain::service::{ConnectionDomainService, DeliveryWatch, WatchedDevice};
@@ -90,7 +90,7 @@ pub struct ConnectionHandler {
     /// 会话级在线订阅注册表（统一读扩散地基）：断线时清扫该连接的全部会话订阅。
     conversation_subscriptions: Arc<crate::domain::service::ConversationSubscriptionRegistry>,
     /// Conversation 读服务客户端池：登录时拉取用户会话列表用于 eager 订阅。
-    conversation_read: Arc<crate::infrastructure::ports::ConversationReadGrpcPool>,
+    conversation_read: Arc<crate::infrastructure::adapters::ConversationReadGrpcPool>,
     /// 用量计数点：`online_sessions` 写入与取出成对计连接（`connections.peak`、
     /// `connection.minutes`），写入时计当日活跃用户（`users.active_daily`）。
     usage: UsageRecorder,
@@ -112,7 +112,7 @@ impl ConnectionHandler {
         state_notifier: Arc<dyn ConnectionStateNotifier>,
         connection_port: Arc<dyn IConnectionPort>,
         conversation_subscriptions: Arc<crate::domain::service::ConversationSubscriptionRegistry>,
-        conversation_read: Arc<crate::infrastructure::ports::ConversationReadGrpcPool>,
+        conversation_read: Arc<crate::infrastructure::adapters::ConversationReadGrpcPool>,
         delivery_watch: Arc<DeliveryWatch>,
     ) -> Self {
         Self {
@@ -166,7 +166,7 @@ impl ConnectionHandler {
     /// （连接风暴下 conversation 服务 list_conversations 慢会拖垮连接建立）。
     async fn eager_subscribe_impl(
         connection_port: Arc<dyn IConnectionPort>,
-        conversation_read: Arc<crate::infrastructure::ports::ConversationReadGrpcPool>,
+        conversation_read: Arc<crate::infrastructure::adapters::ConversationReadGrpcPool>,
         conversation_subscriptions: Arc<crate::domain::service::ConversationSubscriptionRegistry>,
         connection_id: String,
         user_id: String,
@@ -894,7 +894,7 @@ mod disconnect_tests {
             Arc::new(flare_im_core_contracts::abstractions::state::NoopConnectionStateNotifier),
             port,
             Arc::new(ConversationSubscriptionRegistry::new()),
-            Arc::new(crate::infrastructure::ports::ConversationReadGrpcPool::new()),
+            Arc::new(crate::infrastructure::adapters::ConversationReadGrpcPool::new()),
             crate::domain::service::delivery_watch::testing::detached(),
         )
     }

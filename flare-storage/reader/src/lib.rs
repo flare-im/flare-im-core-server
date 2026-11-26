@@ -6,12 +6,9 @@
 //! 流程：gRPC → `StorageReaderGrpcHandler` → `MessageStorageQueryHandler` → `MessageStorage`（PostgreSQL + 可选 Redis 缓存）。
 
 pub mod application;
-pub mod config;
-pub mod convert;
+pub mod bootstrap;
 pub mod domain;
 pub mod infrastructure;
 pub mod interface;
-pub mod service;
 
 pub use domain::repository::MessageStorage;
-pub use service::ApplicationBootstrap;

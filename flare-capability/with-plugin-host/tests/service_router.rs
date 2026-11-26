@@ -11,7 +11,7 @@ use flare_capability::capability_core::plugin::{
     resource::HostCapability,
     runtime::{PluginRuntimeSnapshot, digest_bytes},
 };
-use flare_capability::composition::{ServiceDispatchFactory, ServiceDispatchParts};
+use flare_capability::bootstrap::{ServiceDispatchFactory, ServiceDispatchParts};
 use flare_capability::domain::capability::Result as CapabilityResult;
 use flare_capability::domain::repository::PluginAuthorizationReader;
 use flare_capability::domain::repository::resource_access::ResourceCallBudget;

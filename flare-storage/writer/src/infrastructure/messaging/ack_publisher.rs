@@ -6,7 +6,7 @@ use flare_server_core::mq::producer::Producer;
 use serde_json::to_vec;
 use tracing::instrument;
 
-use crate::config::StorageWriterConfig;
+use crate::bootstrap::config::StorageWriterConfig;
 use crate::domain::events::AckEvent;
 use crate::domain::repository::AckPublisher;
 

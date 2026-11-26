@@ -10,7 +10,7 @@ use flare_server_core::error::{ErrorBuilder, ErrorCode, Result, map_infra_error,
 use sqlx::{PgPool, Row};
 use tracing::debug;
 
-use crate::config::ConversationConfig;
+use crate::bootstrap::config::ConversationConfig;
 use crate::domain::model::{
     Conversation, ConversationBootstrapResult, ConversationFilter, ConversationHistoryPurge,
     ConversationParticipant, ConversationParticipantsPage, ConversationSort, ConversationSummary,

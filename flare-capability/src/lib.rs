@@ -14,15 +14,15 @@
 //!     通用路由器：按 `operation` 前缀分发给插件注册的
 //!     [`ExtensionOperationHandler`](crate::domain::capability::ExtensionOperationHandler)；
 //!     核心不认识任何具体后端。
-//! - **Composition**（`composition`）：进程组合根 — `process_config` / `runtime_context` / **`wiring`**（`initialize` 总装）/ `bootstrap`；[`ApplicationBootstrap`](crate::composition::ApplicationBootstrap)、[`init_capability_extension_stack`](crate::composition::init_capability_extension_stack)。
+//! - **Bootstrap**（`bootstrap`）：进程组合根 — `config` / `runtime_context` / **`wire`**（`initialize` 总装）/ `ApplicationBootstrap`；[`ApplicationBootstrap`](crate::bootstrap::ApplicationBootstrap)、[`init_capability_extension_stack`](crate::bootstrap::init_capability_extension_stack)。
 //!
 //!
 //! Hook 只有一个运行时，在 Message Ingest 里（`flare_im_core_hooks`）。这里是 Hook 的控制面：配置 CRUD、
 //! 统计、执行记录查询经 **`CapabilityService.Administer`**，保留期清理在后台。
 
 pub mod application;
-/// 进程组合根：依赖图与启动（原 `service` 模块）。
-pub mod composition;
+/// 进程组合根：配置、依赖图与启动。
+pub mod bootstrap;
 pub mod domain;
 pub mod infrastructure;
 pub mod interface;
@@ -30,7 +30,7 @@ pub mod interface;
 pub use flare_im_core_capability_core as capability_core;
 
 pub use application::queries::{HookIntegrationChannelDoc, list_hook_integration_channels};
-pub use composition::{
+pub use bootstrap::{
     ApplicationBootstrap, ApplicationContext, CapabilityServiceConfig,
     init_capability_extension_stack,
 };

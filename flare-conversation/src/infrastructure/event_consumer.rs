@@ -35,7 +35,7 @@ use flare_im_core_contracts::constants::topics::{
     TOPIC_CONVERSATION_ENSURE, TOPIC_MESSAGE_CREATED, TOPIC_MESSAGE_EVENTS,
 };
 
-use crate::config::ConversationConfig;
+use crate::bootstrap::config::ConversationConfig;
 use crate::domain::model::{ConversationParticipant, ConversationType, ConversationVisibility};
 use crate::domain::service::DefaultConversationDomainService;
 

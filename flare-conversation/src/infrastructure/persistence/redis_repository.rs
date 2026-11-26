@@ -4,7 +4,7 @@ use std::sync::Arc;
 use chrono::{TimeZone, Utc};
 use redis::{AsyncCommands, aio::ConnectionManager};
 
-use crate::config::ConversationConfig;
+use crate::bootstrap::config::ConversationConfig;
 use crate::domain::model::{
     Conversation, ConversationBootstrapResult, ConversationFilter, ConversationParticipant,
     ConversationParticipantsPage, ConversationSort, ConversationSummary, ConversationType,

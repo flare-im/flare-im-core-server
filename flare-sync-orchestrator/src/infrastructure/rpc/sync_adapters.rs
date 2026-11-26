@@ -36,7 +36,7 @@ use tracing::warn;
 
 use crate::application::error::{discovery_unavailable, flare_from_tonic_status};
 
-use crate::application::ports::{
+use crate::domain::ports::{
     ConversationEventReadPort, ConversationSyncPort, ConversationVersionChange,
     ConversationVersionIndexPort, QueryEventsPage, StorageConversationMessageHead, StorageReadPort,
 };

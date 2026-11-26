@@ -7,7 +7,7 @@ use flare_capability::capability_core::plugin::{
     runtime::PluginRuntimeSnapshot,
     service::{PluginServiceClaims, PluginServiceResponse},
 };
-use flare_capability::composition::{
+use flare_capability::bootstrap::{
     CapabilityExtensions, ServiceDispatchFactory, ServiceDispatchParts,
 };
 use flare_capability::domain::repository::service_dispatch::{

@@ -20,7 +20,7 @@ use flare_proto::common::Message;
 use super::alerting::GatedRecipient;
 use super::trace::{PATH_SUBSCRIBER, PATH_WAVE, RouteTrace, TaskTrace};
 use super::*;
-use crate::application::notify_wave::{WaveRelease, WaveStep};
+use crate::application::handlers::notify_wave::{WaveRelease, WaveStep};
 use crate::domain::model::{
     DEFAULT_ALL_MENTION_INTERVAL_MS, MentionAll, WaveArrival, WaveBatch, WaveDue, WaveKey,
     WaveMessage, WaveTrigger,

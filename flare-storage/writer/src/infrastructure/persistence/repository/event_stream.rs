@@ -7,7 +7,7 @@ use sqlx::{Pool, Postgres, QueryBuilder, Row};
 use std::collections::{HashMap, HashSet};
 use tracing::{debug, instrument, warn};
 
-use crate::config::StorageWriterConfig;
+use crate::bootstrap::config::StorageWriterConfig;
 use crate::domain::repository::{EventStreamRepository, StoredEventMatch};
 
 fn encode_payload_bytes(payload: &Payload) -> Result<Vec<u8>> {
@@ -214,7 +214,7 @@ pub fn event_to_insert_row(
     event: &crate::domain::model::Event,
 ) -> Result<Option<EventStreamInsertRow>> {
     let tenant_id = event.tenant_id.clone();
-    let proto_ev = crate::convert::event_to_proto(event);
+    let proto_ev = crate::infrastructure::convert::event_to_proto(event);
     let conversation_id = proto_ev.conversation_id.clone();
     if conversation_id.is_empty() {
         return Ok(None);
@@ -663,7 +663,7 @@ mod tests {
             }),
         );
         let Some(common::event::Payload::RetentionScheduled(expected)) =
-            crate::convert::event_to_proto(&scheduled).payload
+            crate::infrastructure::convert::event_to_proto(&scheduled).payload
         else {
             panic!("burn-scheduled payload converts to RetentionScheduled");
         };

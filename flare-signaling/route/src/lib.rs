@@ -8,13 +8,10 @@
 //! 详见 `flare-im-core-server/docs/message_event_flow.md`。
 
 pub mod application;
-pub mod config;
-pub mod convert;
+pub mod bootstrap;
 pub mod domain;
 pub mod infrastructure;
 pub mod interface;
-pub mod service;
 
+pub use bootstrap::ApplicationContext;
 pub use domain::Ctx;
-pub use service::ApplicationBootstrap;
-pub use service::ApplicationContext;

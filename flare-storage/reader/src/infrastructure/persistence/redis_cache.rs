@@ -12,7 +12,7 @@ use redis::{AsyncCommands, RedisError, aio::ConnectionManager};
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use crate::config::StorageReaderConfig;
+use crate::bootstrap::config::StorageReaderConfig;
 use flare_proto::common::Message;
 
 /// Redis 错误分类（`redis_error_code`）：超时是 `OperationTimeout`；连不上、连接断开、其他 IO 失败与

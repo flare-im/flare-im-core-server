@@ -29,12 +29,12 @@ fn src_root() -> PathBuf {
 /// 每一项的理由：
 /// - `plugin_contract.rs`：约定常量的**唯一**定义处，集中就是为了别处不再出现字面量。
 /// - `adapters/`：各 kind 的后端适配器，实现领域端口本就是 kind 专有代码。
-/// - `composition/`：组合根。「本部署装配哪些后端」是**装配决策**而非核心知识，
+/// - `bootstrap/`：组合根。「本部署装配哪些后端」是**装配决策**而非核心知识，
 ///   装配处必须能点名它要装什么，否则就没法装配了。
 const KIND_SPECIFIC_ALLOWLIST: &[&str] = &[
     "infrastructure/capability/plugin_contract.rs",
     "infrastructure/capability/adapters/",
-    "composition/",
+    "bootstrap/",
 ];
 
 /// 具体插件的标识片段。出现在通用路径里即为违反。
@@ -264,7 +264,7 @@ fn generic_host_types_carry_no_kind_specific_types() {
         // 领域端口与注册表是能力的定义与装配处，不算通用宿主。
         if rel.starts_with("domain/capability/")
             || rel.starts_with("infrastructure/capability/registration/")
-            || rel.starts_with("composition/")
+            || rel.starts_with("bootstrap/")
             || rel.starts_with("interface/grpc/")
         {
             continue;

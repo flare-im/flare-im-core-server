@@ -35,13 +35,13 @@ use flare_server_core::error::{ErrorBuilder, ErrorCode, FlareError};
 use tracing::{debug, trace, warn};
 
 use crate::application::error::require_nonempty_conversation_id;
-use crate::application::ports::{
-    BootstrapPageCache, ConversationEventReadPort, ConversationSyncPort,
-    ConversationVersionIndexPort, MemorySyncCursorCache, StorageReadPort, SyncCursorCachePort,
-};
 use crate::domain::model::{
     MAX_MULTI_SYNC_CONVERSATIONS, SyncIntent, clamp_messages_per_conversation,
     clamp_query_events_limit, normalize_query_event_types,
+};
+use crate::domain::ports::{
+    BootstrapPageCache, ConversationEventReadPort, ConversationSyncPort,
+    ConversationVersionIndexPort, MemorySyncCursorCache, StorageReadPort, SyncCursorCachePort,
 };
 use crate::domain::service::{
     build_snapshot_cursor, max_seq_from_events, parse_snapshot_cursor, snapshot_global_seq,
@@ -2007,14 +2007,14 @@ mod tests {
     struct MockInfra {
         bootstrap: ConversationBootstrapResponse,
         messages: Vec<Message>,
-        message_head: crate::application::ports::StorageConversationMessageHead,
+        message_head: crate::domain::ports::StorageConversationMessageHead,
         message_queries: Mutex<Vec<MessageQuery>>,
-        events_page: crate::application::ports::QueryEventsPage,
+        events_page: crate::domain::ports::QueryEventsPage,
         updates: Mutex<Vec<UpdateCursorRequest>>,
         settings_updates: Mutex<Vec<UpdateConversationUserSettingsRequest>>,
         notification_settings_updates: Mutex<Vec<UpdateUserNotificationSettingsRequest>>,
         notification_settings_reads: Mutex<usize>,
-        version_changes: Vec<crate::application::ports::ConversationVersionChange>,
+        version_changes: Vec<crate::domain::ports::ConversationVersionChange>,
         read_access: Option<HashSet<(String, String, String)>>,
         detail_error: Option<ErrorCode>,
         detail_absent: bool,
@@ -2229,7 +2229,7 @@ mod tests {
             &self,
             _ctx: &Ctx,
             conversation_id: &str,
-        ) -> Result<crate::application::ports::StorageConversationMessageHead, FlareError> {
+        ) -> Result<crate::domain::ports::StorageConversationMessageHead, FlareError> {
             self.head_queries
                 .lock()
                 .expect("head queries lock")
@@ -2290,7 +2290,7 @@ mod tests {
             _limit: i32,
             _event_types: &[i32],
             _include_deleted: bool,
-        ) -> Result<crate::application::ports::QueryEventsPage, FlareError> {
+        ) -> Result<crate::domain::ports::QueryEventsPage, FlareError> {
             Ok(self.events_page.clone())
         }
     }
@@ -2300,7 +2300,7 @@ mod tests {
             &self,
             _ctx: &Ctx,
             known: &[(String, u64)],
-        ) -> Result<Vec<crate::application::ports::ConversationVersionChange>, FlareError> {
+        ) -> Result<Vec<crate::domain::ports::ConversationVersionChange>, FlareError> {
             Ok(self
                 .version_changes
                 .iter()
@@ -2530,7 +2530,7 @@ mod tests {
                     conversation_seq: 1,
                     ..Default::default()
                 }],
-                message_head: crate::application::ports::StorageConversationMessageHead {
+                message_head: crate::domain::ports::StorageConversationMessageHead {
                     max_seq: 1,
                     ..Default::default()
                 },
@@ -2663,7 +2663,7 @@ mod tests {
                 conversation_seq: 1,
                 ..Default::default()
             }],
-            message_head: crate::application::ports::StorageConversationMessageHead {
+            message_head: crate::domain::ports::StorageConversationMessageHead {
                 max_seq: 1,
                 ..Default::default()
             },
@@ -2780,7 +2780,7 @@ mod tests {
                 conversation_seq: 1_211_546,
                 ..Default::default()
             }],
-            message_head: crate::application::ports::StorageConversationMessageHead {
+            message_head: crate::domain::ports::StorageConversationMessageHead {
                 max_seq: 1_211_546,
                 last_message_id: "m-tail".to_string(),
                 ..Default::default()
@@ -2843,7 +2843,7 @@ mod tests {
     #[tokio::test]
     async fn query_events_sync_returns_stale_context_on_event_gap() {
         let infra = Arc::new(MockInfra {
-            events_page: crate::application::ports::QueryEventsPage {
+            events_page: crate::domain::ports::QueryEventsPage {
                 events: vec![sync_event("c1", 3), sync_event("c1", 4)],
                 last_seq: 4,
                 has_more: false,
@@ -3457,7 +3457,7 @@ mod tests {
                 server_cursor_map,
                 ..Default::default()
             },
-            version_changes: vec![crate::application::ports::ConversationVersionChange {
+            version_changes: vec![crate::domain::ports::ConversationVersionChange {
                 conversation_id: "c-large".to_string(),
                 version: 7,
                 max_conversation_seq: 900,

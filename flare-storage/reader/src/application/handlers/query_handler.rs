@@ -16,10 +16,10 @@ use crate::application::queries::{
     GetMessageQuery, ListMessageTagsQuery, QueryMessageOperationsQuery, QueryMessagesBySeqQuery,
     QueryMessagesQuery, SearchMessagesQuery,
 };
-use crate::convert::{datetime_to_timestamp, event_to_proto_or_default};
 use crate::domain::model::plugin_card::PluginCardCarrier;
 use crate::domain::model::{Event, MessageWriteLedgerEntry, MessageWriteLedgerQuery};
 use crate::domain::repository::MessageStorage;
+use crate::infrastructure::convert::{datetime_to_timestamp, event_to_proto_or_default};
 
 /// 存储失败的统一包装：存储层已分类的错误（带错误码：数据库或缓存连不上、超时、解码失败、不支持、
 /// 参数错误、无权限等，见 `infrastructure::persistence::db_error`）原样上报，gRPC 层按错误码回对应

@@ -4,6 +4,8 @@ English · [中文](README.zh-CN.md)
 
 `flare-admin-gateway` is the internal management API entry point of Flare IM Core. It only provides a secure API boundary, a typed HTTP facade, audit-context validation, and read-only operational snapshots. It does not provide an admin console UI, business administrators, role approvals, or a menu system.
 
+Code layout: the crate follows the shared server skeleton (`application/`, `interface/`, `bootstrap/`). It is a pure gateway that only forwards to Core services, so `domain/` and `infrastructure/` are omitted, and its settings come from `GatewaySettings` in `flare-im-core-service-kit` rather than a `bootstrap/config.rs`.
+
 ## Boundary
 
 | Service | Exposed surface | Primary responsibility |

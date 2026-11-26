@@ -11,7 +11,7 @@ fn sync_orchestrator_uses_shared_service_runtime_scaffold() {
     );
 
     assert_bootstrap_uses_runtime_scaffold(
-        "flare-sync-orchestrator/src/service/mod.rs",
+        "flare-sync-orchestrator/src/bootstrap/mod.rs",
         &[
             "load_app_config_from_env",
             "sync_orchestrator_service",
@@ -31,11 +31,11 @@ fn sync_orchestrator_uses_shared_service_runtime_scaffold() {
 fn message_pipeline_services_use_shared_service_runtime_scaffold() {
     for (path, service_config_method) in [
         (
-            "flare-message-ingest/src/bootstrap.rs",
+            "flare-message-ingest/src/bootstrap/mod.rs",
             "message_ingest_service",
         ),
         (
-            "flare-orchestrator/src/bootstrap.rs",
+            "flare-orchestrator/src/bootstrap/mod.rs",
             "orchestrator_service",
         ),
     ] {
@@ -61,15 +61,15 @@ fn message_pipeline_services_use_shared_service_runtime_scaffold() {
 fn push_background_services_use_shared_runtime_scaffold() {
     for (path, service_config_method) in [
         (
-            "flare-push/server/src/service/bootstrap.rs",
+            "flare-push/server/src/bootstrap/mod.rs",
             "push_server_service",
         ),
         (
-            "flare-push/worker/src/service/bootstrap.rs",
+            "flare-push/worker/src/bootstrap/mod.rs",
             "push_worker_service",
         ),
         (
-            "flare-storage/writer/src/service/mod.rs",
+            "flare-storage/writer/src/bootstrap/mod.rs",
             "storage_writer_service",
         ),
     ] {
@@ -95,28 +95,28 @@ fn push_background_services_use_shared_runtime_scaffold() {
 fn grpc_services_use_shared_service_runtime_plan() {
     for (path, service_config_method) in [
         (
-            "flare-signaling/online/src/service/bootstrap.rs",
+            "flare-signaling/online/src/bootstrap/mod.rs",
             "signaling_online_service",
         ),
         (
-            "flare-signaling/route/src/service/bootstrap.rs",
+            "flare-signaling/route/src/bootstrap/mod.rs",
             "signaling_route_service",
         ),
-        ("flare-media/src/service/bootstrap.rs", "media_service"),
+        ("flare-media/src/bootstrap/mod.rs", "media_service"),
         (
-            "flare-push/proxy/src/service/bootstrap.rs",
+            "flare-push/proxy/src/bootstrap/mod.rs",
             "push_proxy_service",
         ),
         (
-            "flare-storage/reader/src/service/mod.rs",
+            "flare-storage/reader/src/bootstrap/mod.rs",
             "storage_reader_service",
         ),
         (
-            "flare-conversation/src/service/mod.rs",
+            "flare-conversation/src/bootstrap/mod.rs",
             "conversation_service",
         ),
         (
-            "flare-capability/src/composition/bootstrap.rs",
+            "flare-capability/src/bootstrap/mod.rs",
             "capability_service",
         ),
     ] {
@@ -143,13 +143,13 @@ fn grpc_services_use_shared_service_runtime_plan() {
 #[test]
 fn access_gateway_uses_shared_runtime_scaffold_for_registration_shell() {
     assert_bootstrap_uses_runtime_scaffold(
-        "flare-signaling/gateway/src/service/bootstrap.rs",
+        "flare-signaling/gateway/src/bootstrap/mod.rs",
         &["resolve_config_path", "load_app_config_from_env"],
         &["load_config(Some("],
     );
 
     assert_bootstrap_uses_runtime_scaffold(
-        "flare-signaling/gateway/src/service/startup.rs",
+        "flare-signaling/gateway/src/bootstrap/startup.rs",
         &[
             "ImServiceRuntimePlan",
             ".service_runtime()",

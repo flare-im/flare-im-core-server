@@ -22,7 +22,7 @@ use tracing::instrument;
 use crate::application::commands::ProcessEventCommand;
 use crate::application::handlers::MessageOperationCommandHandler;
 use crate::application::handlers::operation_handler::is_operation_conflict;
-use crate::convert::{enrich_operation_event_from_ctx, event_from_proto};
+use crate::infrastructure::convert::{enrich_operation_event_from_ctx, event_from_proto};
 
 /// 操作事件消费者处理器
 ///

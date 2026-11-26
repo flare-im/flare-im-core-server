@@ -9,7 +9,7 @@
 //! dead token, or nothing this vendor can carry for the task).
 //!
 //! Everything here is free of IO; the selection with its governance lives in
-//! `application::binding_delivery`.
+//! `application::handlers::binding_delivery`.
 
 use std::time::Duration;
 

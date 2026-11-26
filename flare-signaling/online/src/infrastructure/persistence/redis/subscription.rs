@@ -5,7 +5,7 @@ use flare_server_core::error::Result;
 
 use redis::{AsyncCommands, aio::ConnectionManager};
 
-use crate::config::OnlineConfig;
+use crate::bootstrap::config::OnlineConfig;
 
 const SUBSCRIPTION_KEY_PREFIX: &str = "subscription";
 const TOPIC_SUBSCRIBERS_KEY_PREFIX: &str = "topic:subscribers";

@@ -1015,7 +1015,7 @@ async fn downstream_outages_are_retryable() {
 /// 紧跟着补的同一会话的下一条被合并，一连串补提示不会接连响铃。
 #[tokio::test]
 async fn catch_up_alerts_go_through_the_gate_on_the_bulk_lane() {
-    use crate::application::notify_gate::NotifyGate;
+    use crate::application::handlers::notify_gate::NotifyGate;
     use crate::domain::model::NotifyPolicy;
     use crate::infrastructure::notify::MemoryGateStore;
 

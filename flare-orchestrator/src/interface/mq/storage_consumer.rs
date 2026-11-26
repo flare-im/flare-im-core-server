@@ -2,7 +2,7 @@
 //!
 //! ## 核心职责
 //! 1. 消费 TOPIC_MESSAGE_MAIN 中的 MqEnvelope 消息
-//! 2. 消费者组由 [crate::config::MessageOrchestratorConfig] 的 `JetStreamConsumerConfig::consumer_group`（默认 `ORCHESTRATOR_MAIN_GROUP_DEFAULT`）与 [ConsumerConfig::jetstream_consumer_group_override] 决定
+//! 2. 消费者组由 [crate::bootstrap::config::MessageOrchestratorConfig] 的 `JetStreamConsumerConfig::consumer_group`（默认 `ORCHESTRATOR_MAIN_GROUP_DEFAULT`）与 [ConsumerConfig::jetstream_consumer_group_override] 决定
 //! 3. 反序列化 MqEnvelope 并调用 StorageHandler 处理
 //!
 //! ## 设计原则

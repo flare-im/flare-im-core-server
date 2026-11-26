@@ -10,7 +10,7 @@ use redis::{AsyncCommands, RedisError, aio::ConnectionManager};
 use std::convert::TryInto;
 use tracing::instrument;
 
-use crate::config::StorageWriterConfig;
+use crate::bootstrap::config::StorageWriterConfig;
 use crate::domain::repository::HotCacheRepository;
 
 /// Redis 失败按是否暂时分类，口径同 Storage Reader 的 Redis 缓存（`redis_error_code`）：超时，以及
@@ -110,7 +110,7 @@ impl HotCacheRepository for RedisHotCacheRepository {
     #[instrument(skip(self, ctx, message), fields(message_id = %message.server_id, conversation_id = %message.conversation_id))]
     async fn store_hot(&self, ctx: &Ctx, message: &crate::domain::model::Message) -> Result<()> {
         let tenant_id = Self::tenant_id(ctx)?;
-        let message = crate::convert::message_to_proto(message);
+        let message = crate::infrastructure::convert::message_to_proto(message);
         let mut conn = self.get_connection().await?;
 
         let message_key =
@@ -171,7 +171,7 @@ impl HotCacheRepository for RedisHotCacheRepository {
         }
         let messages: Vec<flare_proto::common::Message> = messages
             .iter()
-            .map(crate::convert::message_to_proto)
+            .map(crate::infrastructure::convert::message_to_proto)
             .collect();
         let messages: &[flare_proto::common::Message] = &messages;
 

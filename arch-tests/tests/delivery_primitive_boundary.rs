@@ -105,7 +105,7 @@ fn large_conversation_fanout_uses_ping_without_inline_message_payload() {
 fn large_conversation_unread_updates_are_threshold_guarded() {
     let root = workspace_root();
 
-    let config = fs::read_to_string(root.join("flare-conversation/src/config.rs"))
+    let config = fs::read_to_string(root.join("flare-conversation/src/bootstrap/config.rs"))
         .expect("read conversation config");
     assert!(
         config.contains("large_conversation_precise_unread_threshold")

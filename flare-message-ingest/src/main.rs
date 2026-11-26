@@ -1,0 +1,3 @@
+fn main() -> flare_server_core::error::Result<()> {
+    flare_message_ingest::bootstrap::run()
+}

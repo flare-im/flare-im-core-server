@@ -1,0 +1,426 @@
+//! Wire 风格的依赖注入模块
+//!
+//! 类似 Go 的 Wire 框架，提供简单的依赖构建方法
+
+use std::sync::Arc;
+
+use redis::Client;
+
+use crate::application::handlers::{
+    GatewaySweeper, HandoffDispatchConfig, HandoffDispatcher, OnlineCommandHandler,
+    OnlinePresenceWatcherHandler, OnlineQueryHandler, OnlineUserHandler, RevocationDispatchConfig,
+    RevocationDispatcher, handoff_channel, revocation_channel,
+};
+use crate::bootstrap::config::OnlineConfig;
+use crate::domain::connection_event_publisher::NoopConnectionEventPublisher;
+use crate::domain::push_binding::BindingRevocationSink;
+use crate::domain::service::{OnlineStatusService, SubscriptionService, UserService};
+use crate::infrastructure::adapters::GrpcPushProxyClient;
+use crate::infrastructure::persistence::redis::{
+    RedisConversationRepository, RedisGatewaySweepRepository, RedisPresencePublisher,
+    RedisPresenceWatcher, RedisSubscriptionRepository,
+};
+use crate::interface::grpc::OnlineHandler;
+use flare_im_core_service_kit::tenant_runtime::TenantRuntimeCache;
+use flare_server_core::SignedContextVerifier;
+use flare_server_core::error::{ErrorCode, Result, map_infra_error};
+
+/// 单态化后的 gRPC Handler（Redis 实现 + 无事件发布）
+pub type WiredOnlineHandler = OnlineHandler<
+    RedisConversationRepository,
+    RedisSubscriptionRepository,
+    RedisPresencePublisher,
+    RedisPresenceWatcher,
+>;
+
+/// 单态化后的网关宕机清扫器
+pub type WiredGatewaySweeper = GatewaySweeper<
+    RedisGatewaySweepRepository,
+    RedisConversationRepository,
+    RedisSubscriptionRepository,
+    RedisPresencePublisher,
+>;
+
+/// 单态化后的交接上报派发器（Push Proxy gRPC）
+pub type WiredHandoffDispatcher = HandoffDispatcher<GrpcPushProxyClient>;
+
+/// 单态化后的推送绑定吊销派发器（Push Proxy gRPC，与交接上报共用同一个客户端）
+pub type WiredRevocationDispatcher = RevocationDispatcher<GrpcPushProxyClient>;
+
+/// 应用上下文 - 包含所有已初始化的服务
+pub struct ApplicationContext {
+    pub online_handler: WiredOnlineHandler,
+    /// 网关宕机清扫器（单例锁保证多实例只有一个在扫）；bootstrap 把它挂进运行时。
+    pub gateway_sweeper: WiredGatewaySweeper,
+    /// 网关失联交接的上报派发；没配 Push Proxy 地址时为空，清扫器也不产生交接。
+    pub handoff_dispatcher: Option<WiredHandoffDispatcher>,
+    /// 推送绑定吊销的派发；没配 Push Proxy 地址时为空，踢线与身份吊销也不提交吊销。
+    pub revocation_dispatcher: Option<WiredRevocationDispatcher>,
+    pub command_delivery: Option<(
+        Arc<RedisConversationRepository>,
+        Arc<sqlx::PgPool>,
+        flare_im_core_service_kit::audit_effects::AuditEffects,
+    )>,
+}
+
+/// 构建应用上下文
+///
+/// 类似 Go Wire 的 Initialize 函数，按照依赖顺序构建所有组件
+///
+/// # 参数
+/// * `app_config` - 应用配置
+///
+/// # 返回
+/// * `ApplicationContext` - 构建好的应用上下文
+pub async fn initialize(
+    app_config: &flare_im_core_service_kit::config::FlareAppConfig,
+) -> Result<ApplicationContext> {
+    // 1. 加载在线服务配置
+    let online_config = Arc::new(OnlineConfig::load(app_config).map_err(|e| {
+        map_infra_error(
+            e,
+            ErrorCode::InternalError,
+            "Failed to load online service configuration",
+        )
+    })?);
+
+    // 2. 创建 Redis 客户端
+    let redis_client = Arc::new(Client::open(online_config.redis_url.as_str()).map_err(|e| {
+        map_infra_error(e, ErrorCode::NetworkError, "Failed to create Redis client")
+    })?);
+
+    // 3. 构建仓储（具体类型，禁止 `Arc<dyn>` + 异步 trait）
+    let command_pool = if let Some(url) = online_config.tenant_runtime_postgres_url.as_deref() {
+        Some(Arc::new(
+            sqlx::postgres::PgPoolOptions::new()
+                .max_connections(2)
+                .min_connections(0)
+                .acquire_timeout(std::time::Duration::from_millis(500))
+                .connect_lazy(url)
+                .map_err(|_| {
+                    flare_server_core::error::FlareError::system(
+                        "invalid Online command store configuration",
+                    )
+                })?,
+        ))
+    } else {
+        None
+    };
+    let mut repository =
+        RedisConversationRepository::new(redis_client.clone(), online_config.clone());
+    if let Some(pool) = &command_pool {
+        repository = repository.with_command_pool(pool.clone());
+    }
+    let conversation_repository = Arc::new(repository);
+    let command_delivery = if let Some(pool) = command_pool {
+        Some((
+            conversation_repository.clone(),
+            pool,
+            flare_im_core_service_kit::audit_effects::AuditEffects::from_env("signaling-online")
+                .await?,
+        ))
+    } else {
+        None
+    };
+
+    let subscription_repository: Arc<RedisSubscriptionRepository> = Arc::new(
+        RedisSubscriptionRepository::new(redis_client.clone(), online_config.clone()),
+    );
+
+    let presence_publisher: Arc<RedisPresencePublisher> =
+        Arc::new(RedisPresencePublisher::new(redis_client.clone()));
+
+    let presence_watcher: Arc<RedisPresenceWatcher> = Arc::new(RedisPresenceWatcher::new(
+        redis_client.clone(),
+        online_config.clone(),
+    ));
+
+    // 推送通道：配了 Push Proxy 地址才接。交接上报与绑定吊销共用一个客户端（同一条通道、同一把
+    // 签名器），各有各的队列与派发任务。调用以 Online 自己的 Service 身份签名，所以地址配了而没有
+    // 本 Cell 的签名私钥时拒绝启动，不留一个每次调用都被拒的半配置状态。
+    let (handoff_queue, handoff_dispatcher, binding_revocations, revocation_dispatcher) =
+        match online_config.push_proxy_url.as_deref() {
+            Some(url) => {
+                let signer =
+                    flare_im_core_service_kit::signed_read::service_signer_from_env("signaling-online")?
+                        .ok_or_else(|| {
+                            flare_server_core::error::FlareError::system(
+                                "SIGNALING_ONLINE_PUSH_PROXY_URL requires the internal context private key: Online calls the push proxy as itself",
+                            )
+                        })?;
+                let push_proxy = Arc::new(GrpcPushProxyClient::new(url, signer)?);
+                let (handoff_queue, handoff_dispatcher) =
+                    handoff_channel(push_proxy.clone(), HandoffDispatchConfig::default());
+                let (revocation_queue, revocation_dispatcher) =
+                    revocation_channel(push_proxy, RevocationDispatchConfig::default());
+                let binding_revocations: Arc<dyn BindingRevocationSink> =
+                    Arc::new(revocation_queue);
+                (
+                    Some(handoff_queue),
+                    Some(handoff_dispatcher),
+                    Some(binding_revocations),
+                    Some(revocation_dispatcher),
+                )
+            }
+            None => {
+                tracing::info!(
+                    "push proxy address not configured: lost-gateway devices are not handed off to push and push bindings are not revoked on kicks"
+                );
+                (None, None, None, None)
+            }
+        };
+
+    // 4. 构建领域服务
+    let gateway_id = format!("gateway-{}", &uuid::Uuid::new_v4().to_string()[..8]);
+    let tenant_runtime = match online_config.tenant_runtime_postgres_url.as_deref() {
+        Some(url) => TenantRuntimeCache::connect(url, 2).await.map_err(|error| {
+            flare_server_core::error::FlareError::system(format!(
+                "Online tenant runtime connection failed: {error}"
+            ))
+        })?,
+        None => TenantRuntimeCache::disabled(),
+    };
+    let online_domain_service = Arc::new(
+        OnlineStatusService::<RedisConversationRepository, NoopConnectionEventPublisher>::new(
+            conversation_repository.clone(),
+            gateway_id,
+        )
+        .with_tenant_runtime(
+            tenant_runtime.clone(),
+            online_config.tenant_policy,
+            online_config.max_online_devices_per_user,
+        )
+        .with_binding_revocations(binding_revocations.clone()),
+    );
+
+    let subscription_domain_service = Arc::new(SubscriptionService::new(
+        subscription_repository,
+        presence_publisher,
+    ));
+
+    let user_domain_service = Arc::new(
+        UserService::new(conversation_repository.clone())
+            .with_binding_revocations(binding_revocations),
+    );
+
+    let user_handler = Arc::new(OnlineUserHandler::new(user_domain_service.clone()));
+    let presence_watcher_handler =
+        Arc::new(OnlinePresenceWatcherHandler::new(presence_watcher.clone()));
+
+    // 5. 构建应用层 handlers
+    let command_handler = Arc::new(OnlineCommandHandler::new(
+        online_domain_service.clone(),
+        subscription_domain_service.clone(),
+    ));
+
+    // 网关宕机清扫：与会话同一个 Redis（网关租约与连接索引都在这里），移除走与正常断开同一个命令处理器。
+    let gateway_sweeper = GatewaySweeper::new(
+        Arc::new(RedisGatewaySweepRepository::new(
+            redis_client.as_ref().clone(),
+        )),
+        command_handler.clone(),
+        Arc::new(flare_im_core_service_kit::metrics::OnlineSweeperMetrics::new()),
+    )
+    .with_handoff_queue(handoff_queue);
+
+    // Query handler: 直接使用基础设施层（查询侧不经过领域层）
+    let query_handler = Arc::new(OnlineQueryHandler::new(conversation_repository.clone()));
+
+    // 6. 构建 OnlineService Handler（interface::grpc，仅编排 application handlers）
+    // 平台公钥只验 KickTenant 的调度器断言；员工经 admin-gateway 转发的 Staff 上下文用 Cell 公钥集验。
+    let control_verifier =
+        flare_im_core_service_kit::control_auth::PlatformAssertionVerifier::from_env().map_err(
+            |_| flare_server_core::error::FlareError::system("invalid FLARE_PLATFORM_PUBLIC_KEY"),
+        )?;
+    if control_verifier.is_none() {
+        tracing::warn!("platform public key missing; the scheduler KickTenant branch fails closed");
+    }
+    let identity_verifier = match SignedContextVerifier::from_env_optional() {
+        Ok(Some(verifier)) => Some(verifier),
+        Ok(None) => {
+            tracing::warn!(
+                "Online session, presence and admin RPCs disabled: internal context verifier missing"
+            );
+            None
+        }
+        Err(error) => {
+            return Err(flare_server_core::error::FlareError::system(format!(
+                "invalid Cell public key set for Online: {error}"
+            )));
+        }
+    };
+    let staff_verifier = identity_verifier
+        .is_some()
+        .then(|| {
+            flare_im_core_service_kit::staff_context::admin_staff_verifier_from_env(
+                "signaling-online",
+            )
+        })
+        .transpose()?;
+    let online_handler = OnlineHandler::new(
+        command_handler,
+        query_handler,
+        user_handler,
+        presence_watcher_handler,
+    )
+    .with_control_verifier(control_verifier)
+    .with_tenant_kick_fence(tenant_runtime.kick_fence())
+    .with_identity_verifier(identity_verifier)
+    .with_staff_verifier(staff_verifier)
+    .with_trusted_integrations(
+        flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals::from_env(),
+    );
+
+    Ok(ApplicationContext {
+        online_handler,
+        gateway_sweeper,
+        handoff_dispatcher,
+        revocation_dispatcher,
+        command_delivery,
+    })
+}
+
+use flare_grpc_proto::signaling::online::online_admin_service_server::OnlineAdminService;
+use flare_grpc_proto::signaling::online::online_service_server::OnlineService;
+use flare_grpc_proto::signaling::online::*;
+use tokio_stream::wrappers::ReceiverStream;
+use tonic::{Request, Response, Status};
+
+#[tonic::async_trait]
+impl OnlineService for WiredOnlineHandler {
+    async fn login(
+        &self,
+        request: Request<LoginRequest>,
+    ) -> std::result::Result<Response<LoginResponse>, Status> {
+        self.handle_login(request).await
+    }
+
+    async fn logout(
+        &self,
+        request: Request<LogoutRequest>,
+    ) -> std::result::Result<Response<LogoutResponse>, Status> {
+        self.handle_logout(request).await
+    }
+
+    async fn heartbeat(
+        &self,
+        request: Request<HeartbeatRequest>,
+    ) -> std::result::Result<Response<HeartbeatResponse>, Status> {
+        self.handle_heartbeat(request).await
+    }
+
+    async fn report_device_state(
+        &self,
+        request: Request<ReportDeviceStateRequest>,
+    ) -> std::result::Result<Response<ReportDeviceStateResponse>, Status> {
+        self.handle_report_device_state(request).await
+    }
+
+    async fn get_online_status(
+        &self,
+        request: Request<GetOnlineStatusRequest>,
+    ) -> std::result::Result<Response<GetOnlineStatusResponse>, Status> {
+        self.handle_get_online_status(request).await
+    }
+
+    type WatchPresenceStream = ReceiverStream<std::result::Result<PresenceEvent, Status>>;
+
+    async fn watch_presence(
+        &self,
+        request: Request<WatchPresenceRequest>,
+    ) -> std::result::Result<Response<Self::WatchPresenceStream>, Status> {
+        self.handle_watch_presence(request).await
+    }
+
+    async fn get_user_presence(
+        &self,
+        request: Request<GetUserPresenceRequest>,
+    ) -> std::result::Result<Response<GetUserPresenceResponse>, Status> {
+        self.handle_get_user_presence(request).await
+    }
+
+    async fn batch_get_user_presence(
+        &self,
+        request: Request<BatchGetUserPresenceRequest>,
+    ) -> std::result::Result<Response<BatchGetUserPresenceResponse>, Status> {
+        self.handle_batch_get_user_presence(request).await
+    }
+
+    type SubscribeUserPresenceStream =
+        ReceiverStream<std::result::Result<UserPresenceEvent, Status>>;
+
+    async fn subscribe_user_presence(
+        &self,
+        request: Request<SubscribeUserPresenceRequest>,
+    ) -> std::result::Result<Response<Self::SubscribeUserPresenceStream>, Status> {
+        self.handle_subscribe_user_presence(request).await
+    }
+
+    async fn list_user_devices(
+        &self,
+        request: Request<ListUserDevicesRequest>,
+    ) -> std::result::Result<Response<ListUserDevicesResponse>, Status> {
+        self.handle_list_user_devices(request).await
+    }
+
+    async fn kick_device(
+        &self,
+        request: Request<KickDeviceRequest>,
+    ) -> std::result::Result<Response<KickDeviceResponse>, Status> {
+        self.handle_kick_device(request).await
+    }
+
+    async fn self_kick_device(
+        &self,
+        request: Request<KickDeviceRequest>,
+    ) -> std::result::Result<Response<KickDeviceResponse>, Status> {
+        self.handle_self_kick_device(request).await
+    }
+
+    async fn kick_tenant(
+        &self,
+        request: Request<KickTenantRequest>,
+    ) -> std::result::Result<Response<KickTenantResponse>, Status> {
+        self.handle_kick_tenant(request).await
+    }
+
+    async fn get_device(
+        &self,
+        request: Request<GetDeviceRequest>,
+    ) -> std::result::Result<Response<GetDeviceResponse>, Status> {
+        self.handle_get_device(request).await
+    }
+}
+
+/// 管理员只读入口：只认 admin-gateway 转发的 Staff 上下文（见 `OnlineHandler::handle_admin_*`）。
+#[tonic::async_trait]
+impl OnlineAdminService for WiredOnlineHandler {
+    async fn admin_list_user_devices(
+        &self,
+        request: Request<AdminListUserDevicesRequest>,
+    ) -> std::result::Result<Response<ListUserDevicesResponse>, Status> {
+        self.handle_admin_list_user_devices(request).await
+    }
+
+    async fn admin_get_user_presence(
+        &self,
+        request: Request<AdminGetUserPresenceRequest>,
+    ) -> std::result::Result<Response<GetUserPresenceResponse>, Status> {
+        self.handle_admin_get_user_presence(request).await
+    }
+}
+
+#[tonic::async_trait]
+impl flare_grpc_proto::auth_revoke::auth_revocation_service_server::AuthRevocationService
+    for WiredOnlineHandler
+{
+    async fn revoke_identity_sessions(
+        &self,
+        request: Request<flare_grpc_proto::auth_revoke::RevokeIdentitySessionsRequest>,
+    ) -> std::result::Result<
+        Response<flare_grpc_proto::auth_revoke::RevokeIdentitySessionsResponse>,
+        Status,
+    > {
+        self.handle_revoke_identity_sessions(request).await
+    }
+}

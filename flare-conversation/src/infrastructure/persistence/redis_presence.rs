@@ -4,7 +4,7 @@ use chrono::{TimeZone, Utc};
 use flare_server_core::error::{ErrorCode, Result, map_infra_error};
 use redis::{AsyncCommands, aio::ConnectionManager};
 
-use crate::config::ConversationConfig;
+use crate::bootstrap::config::ConversationConfig;
 use crate::domain::model::{DevicePresence, DeviceState};
 use crate::domain::repository::{PresenceRepository, PresenceUpdate};
 

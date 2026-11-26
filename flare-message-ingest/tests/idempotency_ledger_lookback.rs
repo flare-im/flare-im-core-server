@@ -21,7 +21,7 @@ use flare_im_core_service_kit::metrics::MessageOrchestratorMetrics;
 use flare_message_ingest::application::MessageIngestHandler;
 use flare_message_ingest::application::commands::SendMessageCommand;
 use flare_message_ingest::application::extension::{ExtensionOrchestrator, ExtensionRouting};
-use flare_message_ingest::config::SessionCreationMode;
+use flare_message_ingest::domain::enums::SessionCreationMode;
 use flare_message_ingest::domain::model::{
     ConversationType, LedgerLookbackPolicy, MessageDefaults,
 };

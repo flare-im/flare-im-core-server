@@ -1102,7 +1102,7 @@ mod tests {
         };
         let key_set =
             serde_json::json!({ plugin_platform::CARD_POST_KID: capability_public }).to_string();
-        let verifier = crate::wire::send_verifier(Some(&key_set), Some(&cell_public))
+        let verifier = crate::bootstrap::wire::send_verifier(Some(&key_set), Some(&cell_public))
             .unwrap()
             .expect("configured");
 
@@ -1119,12 +1119,16 @@ mod tests {
         assert!(verify_signed_context_metadata(forged.metadata(), &verifier).is_err());
 
         // The Cell key alone never resolves the capability kid.
-        let single = crate::wire::send_verifier(None, Some(&cell_public))
+        let single = crate::bootstrap::wire::send_verifier(None, Some(&cell_public))
             .unwrap()
             .expect("configured");
         assert!(verify_signed_context_metadata(card_post.metadata(), &single).is_err());
         // Neither source: no verifier, the send RPCs fail closed.
-        assert!(crate::wire::send_verifier(None, None).unwrap().is_none());
+        assert!(
+            crate::bootstrap::wire::send_verifier(None, None)
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[test]

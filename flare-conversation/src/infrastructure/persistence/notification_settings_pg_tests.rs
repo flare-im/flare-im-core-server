@@ -13,7 +13,7 @@ use flare_server_core::error::ErrorCode;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 
-use crate::config::ConversationConfig;
+use crate::bootstrap::config::ConversationConfig;
 use crate::domain::model::{
     ConflictResolutionPolicy, ConversationDomainConfig, ConversationPolicy, MultiDeviceAlertPolicy,
     NotificationPreview, QuietHours, SubscriberCursor, UpdateConversationUserSettingsPatch,

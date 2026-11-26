@@ -11,11 +11,7 @@
 //! - 操作事件：`MessageOperationDomainService` → `ArchiveStoreRepository`（messages/operation_history/edit_history/visibility/read_records/reactions/pinned_messages/marked_messages）
 
 pub mod application;
-pub mod config;
-pub mod convert;
+pub mod bootstrap;
 pub mod domain;
 pub mod infrastructure;
 pub mod interface;
-pub mod service;
-
-pub use service::ApplicationBootstrap;

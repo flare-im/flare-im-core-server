@@ -24,7 +24,7 @@ use prost::Message as _;
 use tracing::instrument;
 use uuid::Uuid;
 
-use crate::config::PushProxyConfig;
+use crate::bootstrap::config::PushProxyConfig;
 
 const MAX_PUSH_ENVELOPE_SIZE: usize = 10 * 1024 * 1024;
 

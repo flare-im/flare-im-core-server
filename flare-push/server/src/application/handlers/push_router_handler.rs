@@ -19,8 +19,8 @@ use futures::stream::{self, StreamExt};
 use prost::Message as _;
 use tokio::sync::Mutex as AsyncMutex;
 
-use crate::application::notify_gate::NotifyGate;
-use crate::application::notify_wave::NotifyWaves;
+use crate::application::handlers::notify_gate::NotifyGate;
+use crate::application::handlers::notify_wave::NotifyWaves;
 use crate::domain::model::{OfflineLane, UserReachability};
 use crate::domain::notify_inputs::conversation_kind;
 use crate::domain::repository::{

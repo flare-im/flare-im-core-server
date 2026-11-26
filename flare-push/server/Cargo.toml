@@ -9,7 +9,7 @@ path = "src/lib.rs"
 
 [[bin]]
 name = "flare-push-server"
-path = "cmd/main.rs"
+path = "src/main.rs"
 
 [dependencies]
 flare-server-core = { workspace = true, features = ["nats", "kafka", "grpc"] }

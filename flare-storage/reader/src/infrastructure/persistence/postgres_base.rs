@@ -15,7 +15,7 @@ use prost::Message as ProstMessage;
 use serde_json::{Value, from_value};
 use sqlx::{Pool, Postgres, Row, postgres::PgPoolOptions};
 
-use crate::config::StorageReaderConfig;
+use crate::bootstrap::config::StorageReaderConfig;
 use crate::domain::model::{MessageWriteLedgerEntry, MessageWriteLedgerQuery};
 use crate::infrastructure::persistence::DbResultExt;
 use crate::infrastructure::persistence::redis_cache::RedisMessageCache;

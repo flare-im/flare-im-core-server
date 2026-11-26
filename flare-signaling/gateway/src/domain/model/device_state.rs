@@ -8,7 +8,7 @@ use std::collections::HashMap;
 
 use flare_proto::common::{DeviceAppState, DeviceAttention, DeviceStateReport};
 
-use crate::constants::METADATA_KEY_DEVICE_STATE;
+use crate::domain::constants::METADATA_KEY_DEVICE_STATE;
 
 /// 设备链路状态：应用状态 + 用户注意力。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

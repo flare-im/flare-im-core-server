@@ -8,15 +8,15 @@
 //! 这里都会失败。
 
 use flare_proto::common::{self, EventType as ProtoEventType};
-use flare_storage_reader::convert as reader_convert;
+use flare_storage_reader::infrastructure::convert as reader_convert;
 use flare_storage_reader::infrastructure::persistence::event_stream_row::proto_event_from_events_row;
 use flare_storage_reader::infrastructure::persistence::optimized_postgres_store::event_type_from_operation_type;
-use flare_storage_writer::convert as writer_convert;
 use flare_storage_writer::domain::model::{
     BurnScheduledPayload, BurnedPayload, CustomPayload, DeletePayload, EditPayload, Event,
     EventPayload, EventType, HardDeletedPayload, MarkPayload, Message, PinPayload,
     PluginStatePayload, ReactionPayload, ReadPayload, RecallPayload, UnmarkPayload, UnpinPayload,
 };
+use flare_storage_writer::infrastructure::convert as writer_convert;
 use flare_storage_writer::infrastructure::persistence::repository::event_stream::event_to_insert_row;
 use flare_storage_writer::infrastructure::persistence::repository::operation_store::operation_type_name;
 

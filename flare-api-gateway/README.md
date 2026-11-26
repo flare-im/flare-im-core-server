@@ -4,6 +4,8 @@ English · [中文](README.zh-CN.md)
 
 A high-performance HTTP → gRPC gateway for exposing the IM system's RESTful API.
 
+Code layout: the crate follows the shared server skeleton (`application/`, `domain/`, `interface/`, `bootstrap/`). It is a pure gateway with no database, so `infrastructure/` is omitted, and its settings come from `GatewaySettings` in `flare-im-core-service-kit` rather than a `bootstrap/config.rs`.
+
 ## Architecture
 
 ```

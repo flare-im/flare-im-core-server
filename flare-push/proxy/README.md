@@ -4,6 +4,8 @@ English · [中文](README.zh-CN.md)
 
 Exposes the **PushService** gRPC API (`push_service.proto`), writing the push requests submitted by callers into MQ, which the [Push Server](../server) consumes to perform online/offline routing and the actual push.
 
+Code layout: the crate follows the shared server skeleton (`application/`, `infrastructure/`, `interface/`, `bootstrap/`). It only validates and forwards push tasks and holds no domain state, so `domain/` is omitted.
+
 ## Responsibilities
 
 - **PushMessage**: receives a `PushMessageRequest`, wraps its `Message` in a protobuf `MqEnvelope` (`payload_kind = MESSAGE`, `push_only = true`, keyed by conversation ID), and writes it to the message-push inbound topic (default `flare.im.push.messages`). This is the same wire format as the message pipeline's push-only records and is decoded by the Push Server's message consumer; `MqEnvelope` has no push-options field, so the request's `options` / `metadata` are not carried in the MQ record.

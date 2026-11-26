@@ -6,28 +6,61 @@ use std::path::PathBuf;
 
 /// (服务 crate 目录, 启动路径上的源文件)：第一项是 `[[bin]]` 入口，其后是入口直接调用的 bootstrap。
 const SERVICE_STARTUP_PATHS: &[(&str, &[&str])] = &[
-    ("flare-api-gateway", &["src/main.rs", "src/service.rs"]),
-    ("flare-admin-gateway", &["src/main.rs", "src/service.rs"]),
-    ("flare-signaling/gateway", &["cmd/main.rs"]),
-    ("flare-signaling/online", &["cmd/main.rs"]),
-    ("flare-signaling/route", &["cmd/main.rs"]),
-    ("flare-push/proxy", &["cmd/main.rs"]),
-    ("flare-push/server", &["cmd/main.rs"]),
-    ("flare-push/worker", &["cmd/main.rs"]),
-    ("flare-storage/writer", &["cmd/main.rs"]),
-    ("flare-storage/reader", &["cmd/main.rs"]),
-    ("flare-conversation", &["cmd/main.rs"]),
+    (
+        "flare-api-gateway",
+        &["src/main.rs", "src/bootstrap/mod.rs"],
+    ),
+    (
+        "flare-admin-gateway",
+        &["src/main.rs", "src/bootstrap/mod.rs"],
+    ),
+    (
+        "flare-signaling/gateway",
+        &["src/main.rs", "src/bootstrap/mod.rs"],
+    ),
+    (
+        "flare-signaling/online",
+        &["src/main.rs", "src/bootstrap/mod.rs"],
+    ),
+    (
+        "flare-signaling/route",
+        &["src/main.rs", "src/bootstrap/mod.rs"],
+    ),
+    ("flare-push/proxy", &["src/main.rs", "src/bootstrap/mod.rs"]),
+    (
+        "flare-push/server",
+        &["src/main.rs", "src/bootstrap/mod.rs"],
+    ),
+    (
+        "flare-push/worker",
+        &["src/main.rs", "src/bootstrap/mod.rs"],
+    ),
+    (
+        "flare-storage/writer",
+        &["src/main.rs", "src/bootstrap/mod.rs"],
+    ),
+    (
+        "flare-storage/reader",
+        &["src/main.rs", "src/bootstrap/mod.rs"],
+    ),
+    (
+        "flare-conversation",
+        &["src/main.rs", "src/bootstrap/mod.rs"],
+    ),
     (
         "flare-sync-orchestrator",
-        &["cmd/main.rs", "src/service/mod.rs"],
+        &["src/main.rs", "src/bootstrap/mod.rs"],
     ),
-    ("flare-message-ingest", &["cmd/main.rs"]),
-    ("flare-orchestrator", &["cmd/main.rs"]),
     (
-        "flare-capability",
-        &["cmd/main.rs", "src/composition/bootstrap.rs"],
+        "flare-message-ingest",
+        &["src/main.rs", "src/bootstrap/mod.rs"],
     ),
-    ("flare-media", &["cmd/main.rs"]),
+    (
+        "flare-orchestrator",
+        &["src/main.rs", "src/bootstrap/mod.rs"],
+    ),
+    ("flare-capability", &["src/main.rs", "src/bootstrap/mod.rs"]),
+    ("flare-media", &["src/main.rs", "src/bootstrap/mod.rs"]),
 ];
 
 const INIT_CALL: &str = "init_tracing_from_config(";

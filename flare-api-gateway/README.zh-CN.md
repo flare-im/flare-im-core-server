@@ -4,6 +4,8 @@
 
 高性能 HTTP → gRPC 网关,用于 IM 系统的 RESTful API 暴露。
 
+代码布局：按服务端统一骨架组织（`application/`、`domain/`、`interface/`、`bootstrap/`）。它是纯网关、不连数据库，所以省略 `infrastructure/`；配置来自 `flare-im-core-service-kit` 的 `GatewaySettings`，没有单独的 `bootstrap/config.rs`。
+
 ## 架构
 
 ```

@@ -16,7 +16,7 @@ use flare_proto::common::{
     ConversationType, DeviceHandoff, DeviceHandoffCause, DeviceHandoffItem, Message,
     MessageContent, MessageSource, MessageType, MqPayloadKind, TextContent,
 };
-use flare_push_proxy::config::PushProxyConfig;
+use flare_push_proxy::bootstrap::config::PushProxyConfig;
 use flare_push_proxy::infrastructure::PushProxyMqPublisher;
 use flare_push_server::interface::messaging::handoff_consumer::decode_device_handoff_record;
 use flare_push_server::interface::messaging::message_consumer::decode_push_message_record;

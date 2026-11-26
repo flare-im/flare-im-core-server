@@ -1,7 +1,7 @@
 //! 链路探活端口
 //!
 //! 送达确认超时后，网关要立刻验证这条连接是不是还活着：发一帧 PING，等不到回应就关掉。
-//! 基础设施实现见 [`crate::infrastructure::ports::ServerHandleLinkProbe`]。
+//! 基础设施实现见 [`crate::infrastructure::adapters::ServerHandleLinkProbe`]。
 
 use async_trait::async_trait;
 use flare_server_core::error::Result;

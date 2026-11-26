@@ -12,7 +12,7 @@ use redis::aio::ConnectionManager;
 use serde::{Deserialize, Serialize};
 use tokio::sync::OnceCell;
 
-use crate::config::MessageIngestConfig;
+use crate::bootstrap::config::MessageIngestConfig;
 use crate::domain::model::MessageSubmission;
 use crate::domain::repository::{WalPendingMessage, WalRepository};
 

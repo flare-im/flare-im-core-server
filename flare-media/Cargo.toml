@@ -9,7 +9,7 @@ path = "src/lib.rs"
 
 [[bin]]
 name = "flare-media"
-path = "cmd/main.rs"
+path = "src/main.rs"
 
 [dependencies]
 flare-server-core = { workspace = true, features = ["proto", "grpc", "discovery"] }

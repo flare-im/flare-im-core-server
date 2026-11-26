@@ -5,7 +5,6 @@
 mod commands;
 pub mod error;
 pub mod handlers;
-pub mod ports;
 pub mod queries;
 
 pub use error::{discovery_unavailable, flare_from_tonic_status, require_nonempty_conversation_id};
