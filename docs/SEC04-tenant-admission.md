@@ -13,7 +13,7 @@ Core 的 `tenants` 投影是数据面判定源，进程内按租户缓存，默�
 
 `strict` 下读不到投影（数据库抖动等）时上表各入口仍然拒绝，但这不是租户结论，按可重试拒绝上报，不用 `TENANT_UNAVAILABLE`：WS/QUIC 新连接在 CONNECT 前收到的 ERROR 帧 message 与 metadata `code` 都是 `SERVICE_UNAVAILABLE`（网关以 flare-core `AuthResult::retryable_failure` 拒绝）；MessageIngest 答 `ServiceUnavailable`（gRPC `UNAVAILABLE`），API Gateway 发送回 503 `SERVICE_UNAVAILABLE`；API Gateway 自己的租户门回 503 `AUTH_PROVIDER_UNAVAILABLE`。客户端对这些原因退避重试（Core SDK 的重连循环照常继续；收到 `TENANT_UNAVAILABLE` 才终止会话、不再重连）。`lenient` 下读不到投影照常放行。
 
-API Gateway 使用 `services.api_gateway.postgres` 指向 `[postgres.tenant_runtime]`，可用 `FLARE_API_GATEWAY_TENANT_RUNTIME_POSTGRES_URL` 覆盖；策略用 `FLARE_API_GATEWAY_TENANT_POLICY` 覆盖配置。MessageIngest 使用 `services.message_ingest.postgres` 或 `MESSAGE_INGEST_TENANT_RUNTIME_POSTGRES_URL`；策略由 `MESSAGE_INGEST_TENANT_POLICY` 指定。Access Gateway 使用原有 `ACCESS_GATEWAY_TENANT_*` 配置。投影改变后，单个进程最多再使用约 1 秒的旧状态；验收以 5 秒内全部拒绝为门槛。
+API Gateway 使用 `services.api_gateway.postgres` 指向 `[postgres.tenant_runtime]`，可用 `FLARE_CORE_API_GATEWAY_TENANT_RUNTIME_POSTGRES_URL` 覆盖；策略用 `FLARE_CORE_API_GATEWAY_TENANT_POLICY` 覆盖配置。MessageIngest 使用 `services.message_ingest.postgres` 或 `FLARE_CORE_MESSAGE_INGEST_TENANT_RUNTIME_POSTGRES_URL`；策略由 `FLARE_CORE_MESSAGE_INGEST_TENANT_POLICY` 指定。Access Gateway 使用原有 `ACCESS_GATEWAY_TENANT_*` 配置。投影改变后，单个进程最多再使用约 1 秒的旧状态；验收以 5 秒内全部拒绝为门槛。
 
 网关鉴权和 Online Login 各用一份 1 秒 TTL 的缓存，停用后约 1 秒内两者可能不一致，CONNECT_ACK 之后的这一行就是为此准备的。不把租户检查整体挪到 ACK 之前：会话登记本身就是 Online 的准入判定，挪到 ACK 之前会让投递先于 ACK 到达客户端；而在 ACK 之前再做一次检查也挡不住检查与登记之间发生的停用，ACK 之后的失败无论如何都要带原因。
 

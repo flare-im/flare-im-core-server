@@ -21,8 +21,8 @@
 cd flare-im-core
 cp deploy/.env.example deploy/.env
 # 至少填 FLARE_TOKEN_SECRET：openssl rand -base64 48 | tr -d '\n' | head -c 64
-# 以及三项 Ed25519 密钥 FLARE_INTERNAL_CTX_SIGNING_KEY / FLARE_INTERNAL_CTX_PUBLIC_KEY /
-# FLARE_PLATFORM_PUBLIC_KEY，生成方法写在 .env.example 里
+# 以及三项 Ed25519 密钥 FLARE_CORE_INTERNAL_CTX_SIGNING_KEY / FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY /
+# FLARE_CORE_PLATFORM_PUBLIC_KEY，生成方法写在 .env.example 里
 
 python3 deploy/compose.py --env-file deploy/.env \
   -f deploy/docker-compose.yml \
@@ -43,7 +43,7 @@ python3 deploy/compose.py --env-file deploy/.env \
 | `docker-compose.build.yml` | 本地构建镜像 | 有预构建镜像可拉时，改用 `FLARE_IMAGE=` |
 
 NATS 和 Kafka 是运行时互斥的 MQ 后端：同一次启动只叠一个 MQ 文件。默认服务配置使用
-NATS；使用 Kafka 时同时设置 `FLARE_MQ_DEFAULT_BACKEND=kafka`。
+NATS；使用 Kafka 时同时设置 `FLARE_CORE_MQ_DEFAULT_BACKEND=kafka`。
 
 首次本地构建约 10 分钟（编译整个 workspace），镜像约 450MB，装着全部 15 个二进制
 ——服务只差跑哪个二进制，拆 15 个镜像会让 registry 体积和版本偏斜翻倍。
@@ -66,7 +66,7 @@ Kafka 版本：
 ```bash
 cd flare-im-core-server/deploy
 docker compose -f docker-compose.yml -f docker-compose.kafka.yml up -d
-export FLARE_MQ_DEFAULT_BACKEND=kafka
+export FLARE_CORE_MQ_DEFAULT_BACKEND=kafka
 ```
 
 ### 改账号密码
@@ -134,7 +134,7 @@ python3 compose.py -f docker-compose.yml -f docker-compose.stack.yml logs -f api
 ### 4. 消息队列（NATS JetStream 或 Apache Kafka）
 
 > 二者按 compose 组合互斥启动；测试时在应用配置中切换 `mq.default_backend`
->（或设置 `FLARE_MQ_DEFAULT_BACKEND=nats|kafka`）即可分别走 NATS / Kafka。
+>（或设置 `FLARE_CORE_MQ_DEFAULT_BACKEND=nats|kafka`）即可分别走 NATS / Kafka。
 
 **NATS JetStream**
 

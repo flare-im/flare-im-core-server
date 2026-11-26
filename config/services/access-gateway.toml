@@ -1,7 +1,7 @@
 # Signaling Gateway 服务配置（原 Access Gateway，位于 flare-signaling/gateway）
 
 [services.access_gateway]
-# core_jwt 模式下 token_secret 不应写入仓库。生产/联调用 ACCESS_GATEWAY_TOKEN_SECRET 注入，长度至少 32 字节。
+# core_jwt 模式下 token_secret 不应写入仓库。生产/联调用 FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET 注入，长度至少 32 字节。
 token_issuer = "flare-im-core"
 token_ttl_seconds = 3600
 token_store = "token_store"
@@ -27,12 +27,12 @@ enable_encryption = false  # 是否启用加密（默认: false）
 encryption_key = "01234567890123456789012345678901"  # 32字节密钥或64字符hex字符串（请在生产环境中修改为安全的密钥）
 
 # 租户投影（控制面 → 核 tenants 表）：token 合法后再看租户状态。
-# postgres 指向 base.toml 的 [postgres.tenant_runtime]（可用 ACCESS_GATEWAY_TENANT_RUNTIME_POSTGRES_URL 覆盖）；
+# postgres 指向 base.toml 的 [postgres.tenant_runtime]（可用 FLARE_CORE_ACCESS_GATEWAY_TENANT_RUNTIME_POSTGRES_URL 覆盖）；
 # 不配置则不校验租户状态、sync 配额回落全局阈值。
 postgres = "tenant_runtime"
 # 未知租户（本地无投影）策略：lenient = 放行（默认，单租户/开发无需先推投影）；strict = 拒绝（生产），
 # strict 下投影库不可达也拒绝。suspended / deleting 的租户在两种策略下都拒绝，错误码 TENANT_UNAVAILABLE。
-# 可用 ACCESS_GATEWAY_TENANT_POLICY 覆盖。
+# 可用 FLARE_CORE_ACCESS_GATEWAY_TENANT_POLICY 覆盖。
 tenant_policy = "lenient"
 
 # Sync 拉取限流（tenant + user 双令牌桶，防登录风暴叠加大群 ping 拉取风暴）
@@ -44,13 +44,13 @@ tenant_policy = "lenient"
 # sync_pull_tenant_burst = 5000
 
 # 送达确认（只走环境变量，毫秒；0 或非整数按未配置处理）:
-#   ACCESS_GATEWAY_DELIVERY_ACK_ACTIVE_DEADLINE_MS   默认 3000。前台连接等送达确认的期限，到期未确认的可提示帧交接给推送通道
-#   ACCESS_GATEWAY_DELIVERY_ACK_STANDBY_DEADLINE_MS  默认 1500。后台连接等送达确认的期限
-#   ACCESS_GATEWAY_DELIVERY_PROBE_TIMEOUT_MS         默认 5000。确认超时后探活的时限，到时没有 PONG 也没有确认就关闭连接
+#   FLARE_CORE_ACCESS_GATEWAY_DELIVERY_ACK_ACTIVE_DEADLINE_MS   默认 3000。前台连接等送达确认的期限，到期未确认的可提示帧交接给推送通道
+#   FLARE_CORE_ACCESS_GATEWAY_DELIVERY_ACK_STANDBY_DEADLINE_MS  默认 1500。后台连接等送达确认的期限
+#   FLARE_CORE_ACCESS_GATEWAY_DELIVERY_PROBE_TIMEOUT_MS         默认 5000。确认超时后探活的时限，到时没有 PONG 也没有确认就关闭连接
 # 交接经 Push Proxy 上报（服务发现名 flare-push-proxy，static 模式回退同容器 50091），以 Cell 私钥签名。
 
 [services.access_gateway.auth]
-# 可选值: core_jwt, http_hook（ACCESS_GATEWAY_AUTH_MODE 覆盖）
+# 可选值: core_jwt, http_hook（FLARE_CORE_ACCESS_GATEWAY_AUTH_MODE 覆盖）
 #   core_jwt：本地验 core JWT 与 trusted_token_issuers。配了 hook_url 时，本地验不过的令牌
 #             再转问验证钩子，本地认得的不走网络（与 API 网关一致）；不配 hook_url 只做本地校验。
 #   http_hook：每枚令牌都交给验证钩子，hook_url 必填，不需要 token_secret。
@@ -58,7 +58,7 @@ mode = "core_jwt"
 hook_timeout_ms = 800
 hook_secret_header = "x-flare-auth-hook-secret"
 # 验证钩子：http_hook 必填；core_jwt 下可选，作本地校验之后的兜底层。
-# 环境变量 ACCESS_GATEWAY_AUTH_HOOK_URL / _HOOK_SECRET / _HOOK_TIMEOUT_MS / _HOOK_SECRET_HEADER 覆盖。
+# 环境变量 FLARE_CORE_ACCESS_GATEWAY_AUTH_HOOK_URL / _HOOK_SECRET / _HOOK_TIMEOUT_MS / _HOOK_SECRET_HEADER 覆盖。
 # hook_url = "http://flare-auth-sidecar:8080/internal/auth/validate"
 # hook_secret = "set-via-secret-manager"
 

@@ -1,6 +1,6 @@
 //! Platform → Core service-assertion boundary.
 //!
-//! This verifier only holds the platform public key (`FLARE_PLATFORM_PUBLIC_KEY`). It cannot
+//! This verifier only holds the platform public key (`FLARE_CORE_PLATFORM_PUBLIC_KEY`). It cannot
 //! mint credentials, and neither a user access JWT nor a cell-internal `x-flare-ctx` is
 //! accepted here.
 //!
@@ -31,7 +31,7 @@ pub use flare_core_base::platform_auth::{
     SCHEDULER_SUBJECT,
 };
 /// The platform's Ed25519 public key (PEM or base64); only Capability and Online read it.
-pub const PLATFORM_PUBLIC_KEY_ENV: &str = "FLARE_PLATFORM_PUBLIC_KEY";
+pub const PLATFORM_PUBLIC_KEY_ENV: &str = "FLARE_CORE_PLATFORM_PUBLIC_KEY";
 const TOKEN_USE_CONTROL: &str = "control";
 const MAX_TOKEN_BYTES: usize = 8192;
 const MAX_TOKEN_LIFETIME_SECONDS: usize =
@@ -85,12 +85,12 @@ impl PlatformAssertionVerifier {
     /// Parsing an absent key does not grant a legacy fallback: protected RPCs
     /// will return UNAUTHENTICATED until the platform public key is configured.
     pub fn from_env() -> flare_server_core::error::Result<Option<Self>> {
-        match std::env::var("FLARE_PLATFORM_PUBLIC_KEY") {
+        match std::env::var("FLARE_CORE_PLATFORM_PUBLIC_KEY") {
             Ok(material) => Ok(Some(Self::from_public_key(&material)?)),
             Err(std::env::VarError::NotPresent) => Ok(None),
             Err(std::env::VarError::NotUnicode(_)) => {
                 Err(flare_server_core::error::FlareError::system(
-                    "FLARE_PLATFORM_PUBLIC_KEY has invalid encoding",
+                    "FLARE_CORE_PLATFORM_PUBLIC_KEY has invalid encoding",
                 ))
             }
         }

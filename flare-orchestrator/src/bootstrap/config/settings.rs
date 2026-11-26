@@ -45,10 +45,6 @@ pub struct MessageOrchestratorConfig {
     pub metrics: MetricsEndpointConfig,
 }
 
-fn env_or_fallback(primary: &str, fallback: &str) -> Option<String> {
-    env::var(primary).ok().or_else(|| env::var(fallback).ok())
-}
-
 fn stream_specs_from_app(app: Option<&FlareAppConfig>) -> Vec<NatsStreamSpec> {
     let specs = app
         .map(|cfg| cfg.jetstream_topology())
@@ -104,7 +100,7 @@ impl MessageOrchestratorConfig {
         let jetstream_stream_specs = stream_specs_from_app(app);
         let mq_backend = app
             .map(|cfg| cfg.mq_default_backend().to_string())
-            .or_else(|| env::var("FLARE_MQ_DEFAULT_BACKEND").ok())
+            .or_else(|| env::var("FLARE_CORE_MQ_DEFAULT_BACKEND").ok())
             .unwrap_or_else(|| "nats".to_string())
             .to_ascii_lowercase();
 
@@ -127,7 +123,7 @@ impl MessageOrchestratorConfig {
                 (None, None, None, None)
             };
 
-        let jetstream_url = env::var("MESSAGE_ORCHESTRATOR_JETSTREAM_URL")
+        let jetstream_url = env::var("FLARE_CORE_MESSAGE_ORCHESTRATOR_JETSTREAM_URL")
             .ok()
             .or_else(|| {
                 jetstream_profile
@@ -136,7 +132,7 @@ impl MessageOrchestratorConfig {
             })
             .unwrap_or_else(|| "nats://127.0.0.1:24222".to_string());
 
-        let jetstream_timeout_ms = env::var("MESSAGE_ORCHESTRATOR_JETSTREAM_TIMEOUT_MS")
+        let jetstream_timeout_ms = env::var("FLARE_CORE_MESSAGE_ORCHESTRATOR_JETSTREAM_TIMEOUT_MS")
             .ok()
             .and_then(|v| v.parse::<u64>().ok())
             .or_else(|| {
@@ -145,7 +141,7 @@ impl MessageOrchestratorConfig {
                     .and_then(|profile| profile.timeout_ms)
             })
             .unwrap_or(5000);
-        let jetstream_retries = env::var("MESSAGE_ORCHESTRATOR_JETSTREAM_RETRIES")
+        let jetstream_retries = env::var("FLARE_CORE_MESSAGE_ORCHESTRATOR_JETSTREAM_RETRIES")
             .ok()
             .and_then(|v| v.parse::<u32>().ok())
             .or_else(|| {
@@ -155,7 +151,7 @@ impl MessageOrchestratorConfig {
             })
             .unwrap_or(8);
         let jetstream_retry_backoff_ms =
-            env::var("MESSAGE_ORCHESTRATOR_JETSTREAM_RETRY_BACKOFF_MS")
+            env::var("FLARE_CORE_MESSAGE_ORCHESTRATOR_JETSTREAM_RETRY_BACKOFF_MS")
                 .ok()
                 .and_then(|v| v.parse::<u64>().ok())
                 .or_else(|| {
@@ -166,22 +162,19 @@ impl MessageOrchestratorConfig {
                 .unwrap_or(25);
 
         // 批量发送配置
-        let jetstream_batch_size = env_or_fallback(
-            "MESSAGE_ORCHESTRATOR_JETSTREAM_BATCH_SIZE",
-            "JETSTREAM_BATCH_SIZE",
-        )
-        .and_then(|v| v.parse::<usize>().ok())
-        .unwrap_or(100); // 默认批量大小：100
+        let jetstream_batch_size = env::var("FLARE_CORE_MESSAGE_ORCHESTRATOR_JETSTREAM_BATCH_SIZE")
+            .ok()
+            .and_then(|v| v.parse::<usize>().ok())
+            .unwrap_or(100); // 默认批量大小：100
 
-        let jetstream_flush_interval_ms = env_or_fallback(
-            "MESSAGE_ORCHESTRATOR_JETSTREAM_FLUSH_INTERVAL_MS",
-            "JETSTREAM_FLUSH_INTERVAL_MS",
-        )
-        .and_then(|v| v.parse::<u64>().ok())
-        .unwrap_or(50); // 默认刷新间隔：50ms
+        let jetstream_flush_interval_ms =
+            env::var("FLARE_CORE_MESSAGE_ORCHESTRATOR_JETSTREAM_FLUSH_INTERVAL_MS")
+                .ok()
+                .and_then(|v| v.parse::<u64>().ok())
+                .unwrap_or(50); // 默认刷新间隔：50ms
 
         let kafka_brokers = kafka_brokers_from_env_or_profile(
-            "MESSAGE_ORCHESTRATOR_KAFKA_BROKERS",
+            "FLARE_CORE_MESSAGE_ORCHESTRATOR_KAFKA_BROKERS",
             kafka_profile.as_ref(),
         );
         let kafka_brokers = if kafka_brokers.is_empty() {
@@ -189,7 +182,7 @@ impl MessageOrchestratorConfig {
         } else {
             kafka_brokers
         };
-        let kafka_client_id = env::var("MESSAGE_ORCHESTRATOR_KAFKA_CLIENT_ID")
+        let kafka_client_id = env::var("FLARE_CORE_MESSAGE_ORCHESTRATOR_KAFKA_CLIENT_ID")
             .ok()
             .or_else(|| kafka_profile.as_ref().and_then(|p| p.client_id.clone()))
             .unwrap_or_else(|| "flare-im-message".to_string());
@@ -197,7 +190,7 @@ impl MessageOrchestratorConfig {
             .as_ref()
             .map(|p| p.options.clone())
             .unwrap_or_default();
-        let message_dlq_topic = env::var("MESSAGE_ORCHESTRATOR_MESSAGE_DLQ_TOPIC")
+        let message_dlq_topic = env::var("FLARE_CORE_MESSAGE_ORCHESTRATOR_MESSAGE_DLQ_TOPIC")
             .ok()
             .or_else(|| {
                 service_config
@@ -205,7 +198,7 @@ impl MessageOrchestratorConfig {
                     .and_then(|service| service.message_dlq_topic.clone())
             })
             .unwrap_or_else(|| TOPIC_MESSAGE_MAIN_DLQ.to_string());
-        let message_retry_topic = env::var("MESSAGE_ORCHESTRATOR_MESSAGE_RETRY_TOPIC")
+        let message_retry_topic = env::var("FLARE_CORE_MESSAGE_ORCHESTRATOR_MESSAGE_RETRY_TOPIC")
             .ok()
             .or_else(|| {
                 service_config
@@ -213,22 +206,23 @@ impl MessageOrchestratorConfig {
                     .and_then(|service| service.message_retry_topic.clone())
             })
             .unwrap_or_else(|| TOPIC_MESSAGE_MAIN_RETRY_5S.to_string());
-        let message_retry_delay_ms = env::var("MESSAGE_ORCHESTRATOR_MESSAGE_RETRY_DELAY_MS")
-            .ok()
-            .and_then(|value| value.parse::<u64>().ok())
-            .or_else(|| {
-                service_config
-                    .as_ref()
-                    .and_then(|service| service.message_retry_delay_ms)
-            })
-            .unwrap_or(5000);
+        let message_retry_delay_ms =
+            env::var("FLARE_CORE_MESSAGE_ORCHESTRATOR_MESSAGE_RETRY_DELAY_MS")
+                .ok()
+                .and_then(|value| value.parse::<u64>().ok())
+                .or_else(|| {
+                    service_config
+                        .as_ref()
+                        .and_then(|service| service.message_retry_delay_ms)
+                })
+                .unwrap_or(5000);
 
-        let redis_url = env::var("MESSAGE_ORCHESTRATOR_REDIS_URL")
+        let redis_url = env::var("FLARE_CORE_MESSAGE_ORCHESTRATOR_REDIS_URL")
             .ok()
             .or_else(|| redis_profile.as_ref().map(|profile| profile.url.clone()));
 
         let user_sync_index_max_changes_per_user =
-            env::var("MESSAGE_ORCHESTRATOR_USER_SYNC_INDEX_MAX_CHANGES_PER_USER")
+            env::var("FLARE_CORE_MESSAGE_ORCHESTRATOR_USER_SYNC_INDEX_MAX_CHANGES_PER_USER")
                 .ok()
                 .and_then(|value| value.parse::<usize>().ok())
                 .or_else(|| {
@@ -239,7 +233,7 @@ impl MessageOrchestratorConfig {
                 .unwrap_or(1000)
                 .max(1);
         let user_sync_index_ttl_seconds =
-            env::var("MESSAGE_ORCHESTRATOR_USER_SYNC_INDEX_TTL_SECONDS")
+            env::var("FLARE_CORE_MESSAGE_ORCHESTRATOR_USER_SYNC_INDEX_TTL_SECONDS")
                 .ok()
                 .and_then(|value| value.parse::<u64>().ok())
                 .or_else(|| {
@@ -249,7 +243,7 @@ impl MessageOrchestratorConfig {
                 })
                 .unwrap_or(7 * 24 * 60 * 60);
         let large_conversation_push_threshold =
-            env::var("MESSAGE_ORCHESTRATOR_LARGE_CONVERSATION_PUSH_THRESHOLD")
+            env::var("FLARE_CORE_MESSAGE_ORCHESTRATOR_LARGE_CONVERSATION_PUSH_THRESHOLD")
                 .ok()
                 .and_then(|value| value.parse::<usize>().ok())
                 .or_else(|| {
@@ -258,16 +252,17 @@ impl MessageOrchestratorConfig {
                         .and_then(|service| service.large_conversation_push_threshold)
                 })
                 .unwrap_or(500);
-        let inline_message_push_enabled =
-            parse_bool(env::var("MESSAGE_ORCHESTRATOR_INLINE_MESSAGE_PUSH_ENABLED").ok())
-                .or_else(|| {
-                    service_config
-                        .as_ref()
-                        .and_then(|service| service.inline_message_push_enabled)
-                })
-                .unwrap_or(true);
+        let inline_message_push_enabled = parse_bool(
+            env::var("FLARE_CORE_MESSAGE_ORCHESTRATOR_INLINE_MESSAGE_PUSH_ENABLED").ok(),
+        )
+        .or_else(|| {
+            service_config
+                .as_ref()
+                .and_then(|service| service.inline_message_push_enabled)
+        })
+        .unwrap_or(true);
 
-        let default_tenant_id = env::var("MESSAGE_ORCHESTRATOR_DEFAULT_TENANT_ID")
+        let default_tenant_id = env::var("FLARE_CORE_MESSAGE_ORCHESTRATOR_DEFAULT_TENANT_ID")
             .ok()
             .map(normalize_tenant_id);
 
@@ -275,55 +270,48 @@ impl MessageOrchestratorConfig {
         let conversation_service_type = service_config
             .as_ref()
             .and_then(|service| service.conversation_service_type.clone())
-            .or_else(|| env::var("MESSAGE_ORCHESTRATOR_SESSION_SERVICE_TYPE").ok());
+            .or_else(|| env::var("FLARE_CORE_MESSAGE_ORCHESTRATOR_SESSION_SERVICE_TYPE").ok());
 
         // 从环境变量获取 server_id 和 svid
-        let server_id = env_or_fallback("MESSAGE_ORCHESTRATOR_SERVER_ID", "SERVER_ID");
+        let server_id = env::var("FLARE_CORE_MESSAGE_ORCHESTRATOR_SERVER_ID").ok();
 
-        let svid = env_or_fallback("MESSAGE_ORCHESTRATOR_SVID", "SVID")
+        let svid = env::var("FLARE_CORE_MESSAGE_ORCHESTRATOR_SVID")
+            .ok()
             .or_else(|| Some("svid.im".to_string())); // 默认为 svid.im
 
-        let metrics_enabled = parse_bool(env_or_fallback(
-            "MESSAGE_ORCHESTRATOR_METRICS_ENABLED",
-            "ORCHESTRATOR_METRICS_ENABLED",
-        ))
-        .or_else(|| {
-            service_config
-                .as_ref()
-                .and_then(|service| service.metrics_enabled)
-        })
-        .unwrap_or(true);
-        let metrics_address = env_or_fallback(
-            "MESSAGE_ORCHESTRATOR_METRICS_ADDRESS",
-            "ORCHESTRATOR_METRICS_ADDRESS",
-        )
-        .or_else(|| {
-            service_config
-                .as_ref()
-                .and_then(|service| service.metrics_address.clone())
-        })
-        .unwrap_or_else(|| "0.0.0.0".to_string());
-        let metrics_port = env_or_fallback(
-            "MESSAGE_ORCHESTRATOR_METRICS_PORT",
-            "ORCHESTRATOR_METRICS_PORT",
-        )
-        .and_then(|value| value.parse::<u16>().ok())
-        .or_else(|| {
-            service_config
-                .as_ref()
-                .and_then(|service| service.metrics_port)
-        })
-        .unwrap_or(19181);
-        let metrics_path = env_or_fallback(
-            "MESSAGE_ORCHESTRATOR_METRICS_PATH",
-            "ORCHESTRATOR_METRICS_PATH",
-        )
-        .or_else(|| {
-            service_config
-                .as_ref()
-                .and_then(|service| service.metrics_path.clone())
-        })
-        .unwrap_or_else(|| "/metrics".to_string());
+        let metrics_enabled =
+            parse_bool(env::var("FLARE_CORE_MESSAGE_ORCHESTRATOR_METRICS_ENABLED").ok())
+                .or_else(|| {
+                    service_config
+                        .as_ref()
+                        .and_then(|service| service.metrics_enabled)
+                })
+                .unwrap_or(true);
+        let metrics_address = env::var("FLARE_CORE_MESSAGE_ORCHESTRATOR_METRICS_ADDRESS")
+            .ok()
+            .or_else(|| {
+                service_config
+                    .as_ref()
+                    .and_then(|service| service.metrics_address.clone())
+            })
+            .unwrap_or_else(|| "0.0.0.0".to_string());
+        let metrics_port = env::var("FLARE_CORE_MESSAGE_ORCHESTRATOR_METRICS_PORT")
+            .ok()
+            .and_then(|value| value.parse::<u16>().ok())
+            .or_else(|| {
+                service_config
+                    .as_ref()
+                    .and_then(|service| service.metrics_port)
+            })
+            .unwrap_or(19181);
+        let metrics_path = env::var("FLARE_CORE_MESSAGE_ORCHESTRATOR_METRICS_PATH")
+            .ok()
+            .or_else(|| {
+                service_config
+                    .as_ref()
+                    .and_then(|service| service.metrics_path.clone())
+            })
+            .unwrap_or_else(|| "/metrics".to_string());
         let mut metrics =
             MetricsEndpointConfig::new(metrics_address, metrics_port).with_path(metrics_path);
         metrics.enabled = metrics_enabled;

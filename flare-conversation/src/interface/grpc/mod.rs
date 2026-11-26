@@ -31,13 +31,13 @@ use crate::application::handlers::{
 pub struct ConversationGrpcHandler<A: ConversationAdapters> {
     pub(crate) command_handler: Arc<ConversationCommandHandlerOf<A>>,
     pub(crate) query_handler: Arc<ConversationQueryHandlerOf<A>>,
-    /// `PurgeConversationHistory` 的签名验证器（`FLARE_INTERNAL_CTX_PUBLIC_KEY`）。没有时该 RPC
+    /// `PurgeConversationHistory` 的签名验证器（`FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY`）。没有时该 RPC
     /// fail closed，见 [`manage_service::authorize_purge_history`]。
     pub(crate) purge_verifier: Option<SignedContextVerifier>,
     pub(crate) roster_policy_endpoint: Option<String>,
-    /// 部署信任的业务集成服务身份（`FLARE_TRUSTED_INTEGRATION_PRINCIPALS`）：只有它们能清除历史。
+    /// 部署信任的业务集成服务身份（`FLARE_CORE_TRUSTED_INTEGRATION_PRINCIPALS`）：只有它们能清除历史。
     pub(crate) trusted_integrations: TrustedIntegrationPrincipals,
-    /// 名单由业务系统管理的会话 business_type（`FLARE_EXTERNAL_ROSTER_BUSINESS_TYPES`）。
+    /// 名单由业务系统管理的会话 business_type（`FLARE_CORE_EXTERNAL_ROSTER_BUSINESS_TYPES`）。
     pub(crate) external_roster_business_types: Vec<String>,
 }
 
@@ -111,7 +111,7 @@ pub fn signed_read_service<A: ConversationAdapters>(
 
 /// 套上读接口身份边界的 `MessageReadReceiptService`：只认网关代签的用户（已读摘要与名单只回答
 /// 调用者自己发送的消息）。与 [`signed_read_service`] 共用验签器，但**一律要求签名**，不跟随
-/// `FLARE_REQUIRE_SIGNED_READ_CTX`：这个服务没有需要兼容的未签名调用方，开关关着时也不能让
+/// `FLARE_CORE_REQUIRE_SIGNED_READ_CTX`：这个服务没有需要兼容的未签名调用方，开关关着时也不能让
 /// 网内进程带裸 `x-tenant-id`/`x-user-id` 读别人消息的已读名单。没有配置公钥时所有调用都被拒。
 pub fn signed_read_receipt_service<A: ConversationAdapters>(
     handler: ConversationGrpcHandler<A>,
@@ -125,7 +125,7 @@ pub fn signed_read_receipt_service<A: ConversationAdapters>(
 
 /// 套上身份边界的 `ConversationInternalReadService`：与 [`signed_read_service`] 共用验签器，但
 /// **一律要求签名**，并且只放行 Cell 内服务。这个服务按请求体里的 `user_id` 读别人的数据，
-/// 不能跟随 `FLARE_REQUIRE_SIGNED_READ_CTX`：开关关着时，网内进程带一个裸 `x-actor-type`
+/// 不能跟随 `FLARE_CORE_REQUIRE_SIGNED_READ_CTX`：开关关着时，网内进程带一个裸 `x-actor-type`
 /// 就能读任何人有哪些未读会话。没有配置公钥时所有调用都被拒。
 pub fn signed_internal_read_service<A: ConversationAdapters>(
     handler: ConversationGrpcHandler<A>,
@@ -139,7 +139,7 @@ pub fn signed_internal_read_service<A: ConversationAdapters>(
 }
 
 /// 套上身份边界的 `UserNotificationSettingsService`：与 [`signed_read_service`] 共用验签器，跟随
-/// `FLARE_REQUIRE_SIGNED_READ_CTX`（同步编排转发网关代签的用户上下文，与会话设置同一条路），但
+/// `FLARE_CORE_REQUIRE_SIGNED_READ_CTX`（同步编排转发网关代签的用户上下文，与会话设置同一条路），但
 /// 只放行用户身份：读写的是调用者本人的设置，服务与管理员都没有「本人」。
 pub fn signed_notification_settings_service<A: ConversationAdapters>(
     handler: ConversationGrpcHandler<A>,

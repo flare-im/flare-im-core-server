@@ -8,7 +8,7 @@
 #
 # grpc（--mode grpc）：直连单容器 Core 的 Message Ingest gRPC 发送，交给
 # tools/flare-smoke-grpc 执行。每次调用都带 x-flare-ctx：用 Cell 内部签名私钥
-# （core.env 的 FLARE_INTERNAL_CTX_PRIVATE_KEY，经 600 文件给出）在该进程内签名，
+# （core.env 的 FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY，经 600 文件给出）在该进程内签名，
 # 不存在未签名路径，也不发旧的身份元数据。Core 的 conversation/storage-reader
 # 读接口只认未签名的身份元数据，所以回读（存储行、会话行）与归档落库确认改走只读
 # 数据库会话，口令只从 600 文件读取，默认/弱口令一律拒绝。gRPC 端口只在 compose
@@ -91,7 +91,7 @@ Required (gRPC mode):
   SMOKE_GRPC_SENDER_ID         Existing users of that tenant who are already
   SMOKE_GRPC_RECIPIENT_ID      friends (e.g. the two users an HTTP-mode run reports).
   SMOKE_GRPC_SIGNING_KEY_FILE  Mode-600 file holding the Cell internal private key
-                               (the value of FLARE_INTERNAL_CTX_PRIVATE_KEY).
+                               (the value of FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY).
   SMOKE_GRPC_DB_HOST           PostgreSQL host reachable from where this runs.
   SMOKE_GRPC_DB_USER           Database role (e.g. Core's runtime role).
   SMOKE_GRPC_DB_PASSWORD_FILE  Mode-600 file holding that role's password; default

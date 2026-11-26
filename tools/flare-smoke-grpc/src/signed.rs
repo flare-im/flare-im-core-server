@@ -27,7 +27,7 @@ impl fmt::Debug for SignedToken {
 
 impl ContextSigner {
     /// 从 600 文件读取 Ed25519 私钥（PKCS#8 PEM、base64 PEM 或 base64 DER，
-    /// 即 flarectl 写进 core.env 的 `FLARE_INTERNAL_CTX_PRIVATE_KEY` 的值）。
+    /// 即 flarectl 写进 core.env 的 `FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY` 的值）。
     pub fn load(path: &Path) -> Result<Self> {
         let material = read_private_file(path, "signing key", MAX_KEY_FILE)?;
         let signer = SignedContextSigner::from_private_key(material.trim()).map_err(|_| {

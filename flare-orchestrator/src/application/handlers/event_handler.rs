@@ -47,11 +47,15 @@ where
     }
 }
 
-/// 慢事件扇出日志阈值（毫秒），env `FLARE_EVENT_SLOW_LOG_MS`，默认 200。
+/// 慢事件扇出日志阈值（毫秒），env `FLARE_CORE_EVENT_SLOW_LOG_MS`，默认 200。
 fn event_slow_log_threshold_ms() -> u64 {
     static VALUE: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
     *VALUE.get_or_init(|| {
-        parse_event_slow_log_ms(std::env::var("FLARE_EVENT_SLOW_LOG_MS").ok().as_deref())
+        parse_event_slow_log_ms(
+            std::env::var("FLARE_CORE_EVENT_SLOW_LOG_MS")
+                .ok()
+                .as_deref(),
+        )
     })
 }
 

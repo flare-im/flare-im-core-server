@@ -55,13 +55,13 @@ impl HookRetentionConfig {
         Self {
             enabled: layered
                 .resolve_bool(
-                    "FLARE_CAPABILITY_HOOK_EXECUTIONS_RETENTION_ENABLED",
+                    "FLARE_CORE_CAPABILITY_HOOK_EXECUTIONS_RETENTION_ENABLED",
                     "hook_executions.retention_enabled",
                 )
                 .unwrap_or(defaults.enabled),
             retention: layered
                 .resolve_u64(
-                    "FLARE_CAPABILITY_HOOK_EXECUTIONS_RETENTION_DAYS",
+                    "FLARE_CORE_CAPABILITY_HOOK_EXECUTIONS_RETENTION_DAYS",
                     "hook_executions.retention_days",
                 )
                 .filter(|n| (1..=90).contains(n))
@@ -69,7 +69,7 @@ impl HookRetentionConfig {
                 .unwrap_or(defaults.retention),
             sweep_interval: layered
                 .resolve_u64(
-                    "FLARE_CAPABILITY_HOOK_EXECUTIONS_RETENTION_SWEEP_SECS",
+                    "FLARE_CORE_CAPABILITY_HOOK_EXECUTIONS_RETENTION_SWEEP_SECS",
                     "hook_executions.retention_sweep_secs",
                 )
                 .filter(|n| (10..=86_400).contains(n))
@@ -77,7 +77,7 @@ impl HookRetentionConfig {
                 .unwrap_or(defaults.sweep_interval),
             delete_batch: layered
                 .resolve_u32(
-                    "FLARE_CAPABILITY_HOOK_EXECUTIONS_RETENTION_DELETE_BATCH",
+                    "FLARE_CORE_CAPABILITY_HOOK_EXECUTIONS_RETENTION_DELETE_BATCH",
                     "hook_executions.retention_delete_batch",
                 )
                 .filter(|n| (100..=100_000).contains(n))

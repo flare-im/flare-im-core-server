@@ -2,13 +2,41 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+/// Core 进程读的变量一律 `FLARE_CORE_*`（naming.md §5）；只有这些第三方通用名例外。
+const THIRD_PARTY_ENV: &[&str] = &[
+    "HOSTNAME",
+    "OTEL_EXPORTER_OTLP_ENDPOINT",
+    "OTEL_SERVICE_NAME",
+];
+/// 单容器清单可透传给子进程、但 Core 自己不读的系统变量。
+const SUPERVISE_SYSTEM_ENV: &[&str] = &[
+    "PATH",
+    "HOME",
+    "TZ",
+    "RUST_LOG",
+    "RUST_BACKTRACE",
+    "SSL_CERT_FILE",
+    "AWS_CA_BUNDLE",
+    "NO_PROXY",
+    "no_proxy",
+];
+
+fn core_env_name_allowed(key: &str) -> bool {
+    key.starts_with("FLARE_CORE_") || THIRD_PARTY_ENV.contains(&key)
+}
+
+fn registry() -> BTreeSet<String> {
+    let source = fs::read_to_string(
+        workspace_root().join("crates/flare-im-core-service-kit/src/env_registry.rs"),
+    )
+    .expect("read env registry");
+    registered_keys(&source)
+}
+
 #[test]
 fn production_env_vars_are_registered() {
     let root = workspace_root();
-    let registry =
-        fs::read_to_string(root.join("crates/flare-im-core-service-kit/src/env_registry.rs"))
-            .expect("read env registry");
-    let registered = registered_keys(&registry);
+    let registered = registry();
 
     let sources = rust_sources(&root);
     let test_modules = test_module_files(&sources);
@@ -25,54 +53,168 @@ fn production_env_vars_are_registered() {
         let content = fs::read_to_string(&file).expect("read rust source");
         let production_content = strip_inline_test_modules(&content);
         for key in env_var_literals(&production_content) {
-            if !registered.contains(&key) {
-                violations.push(format!(
-                    "{} reads undocumented env var `{}`",
-                    relative.display(),
-                    key
-                ));
-            }
+            violations.extend(
+                env_name_violation(&registered, &key)
+                    .map(|why| format!("{} reads env var `{key}`: {why}", relative.display())),
+            );
         }
     }
 
     assert!(
         violations.is_empty(),
-        "production env vars must be listed in flare-im-core-service-kit::env_registry:\n{}",
+        "production env vars must be FLARE_CORE_* and listed in flare-im-core-service-kit::env_registry:\n{}",
         violations.join("\n")
     );
 }
 
+#[test]
+fn registry_keys_use_the_core_prefix() {
+    let off_prefix: Vec<_> = registry()
+        .into_iter()
+        .filter(|key| !core_env_name_allowed(key))
+        .collect();
+    assert!(
+        off_prefix.is_empty(),
+        "env_registry keys outside FLARE_CORE_*: {off_prefix:?}"
+    );
+}
+
+/// `release/supervise-core.toml` 透传、要求或注入的每个变量都登记在 env_registry，前缀都能对上
+/// 至少一个登记的变量；`forbidden_env` 只列不许进 Core 的外区名字，不在此列。
+#[test]
+fn supervise_manifest_matches_the_registry() {
+    let manifest = fs::read_to_string(workspace_root().join("release/supervise-core.toml"))
+        .expect("read supervise-core.toml");
+    let violations = supervise_violations(&registry(), &manifest);
+    assert!(
+        violations.is_empty(),
+        "release/supervise-core.toml:\n{}",
+        violations.join("\n")
+    );
+}
+
+fn env_name_violation(registered: &BTreeSet<String>, key: &str) -> Option<&'static str> {
+    if !core_env_name_allowed(key) {
+        Some("not under FLARE_CORE_")
+    } else if !registered.contains(key) {
+        Some("not in env_registry")
+    } else {
+        None
+    }
+}
+
+fn supervise_violations(registered: &BTreeSet<String>, manifest: &str) -> Vec<String> {
+    let mut violations = Vec::new();
+    let mut in_forbidden = false;
+    let mut in_prefixes = false;
+    for line in manifest.lines() {
+        let code = line.split('#').next().unwrap_or("").trim();
+        if code.is_empty() {
+            continue;
+        }
+        if let Some((key, _)) = code.split_once('=') {
+            let key = key.trim();
+            in_forbidden = key == "forbidden_env";
+            in_prefixes = key.ends_with("_prefixes");
+            // `[services.environment]` 一类表里的裸键就是注入给子进程的变量。
+            if is_env_key(key) && key.contains('_') {
+                violations
+                    .extend(env_name_violation(registered, key).map(|why| format!("{key}: {why}")));
+            }
+        }
+        if !in_forbidden {
+            for name in quoted(code) {
+                if SUPERVISE_SYSTEM_ENV.contains(&name.as_str()) {
+                    continue;
+                }
+                if in_prefixes {
+                    if !name.starts_with("FLARE_CORE_")
+                        || !registered.iter().any(|key| key.starts_with(&name))
+                    {
+                        violations.push(format!(
+                            "prefix {name}: matches no FLARE_CORE_* registered key"
+                        ));
+                    }
+                } else if is_env_key(&name) && name.contains('_') {
+                    violations.extend(
+                        env_name_violation(registered, &name).map(|why| format!("{name}: {why}")),
+                    );
+                }
+            }
+        }
+        if code.ends_with(']') {
+            in_forbidden = false;
+            in_prefixes = false;
+        }
+    }
+    violations
+}
+
+fn quoted(code: &str) -> Vec<String> {
+    code.split('"')
+        .skip(1)
+        .step_by(2)
+        .map(str::to_string)
+        .collect()
+}
+
+/// 表里 `env("KEY", Owner, Purpose)` 登记的变量名。
 fn registered_keys(source: &str) -> BTreeSet<String> {
+    source
+        .split("env(\"")
+        .skip(1)
+        .filter_map(|rest| rest.split_once('"').map(|(key, _)| key))
+        .filter(|key| is_env_key(key))
+        .map(str::to_string)
+        .collect()
+}
+
+/// 生产代码读取的变量名：作为首个参数交给 `env::var` / `env::var_os`、名字里带 `env` 的读取
+/// 函数（`env_u64`、`parse_bool_env`、`optional_env`…）或分层配置的 `resolve_*`，以及
+/// `const *_ENV: &str = "…"` 声明的名字。
+fn env_var_literals(source: &str) -> BTreeSet<String> {
     let mut keys = BTreeSet::new();
     let mut rest = source;
     while let Some(start) = rest.find('"') {
+        let before = &rest[..start];
         let after = &rest[start + 1..];
         let Some(end) = after.find('"') else {
             break;
         };
-        let candidate = &after[..end];
-        if is_env_key(candidate) {
-            keys.insert(candidate.to_string());
+        let literal = &after[..end];
+        if is_env_key(literal) && literal.contains('_') && names_an_env_var(before) {
+            keys.insert(literal.to_string());
         }
         rest = &after[end + 1..];
     }
     keys
 }
 
-fn env_var_literals(source: &str) -> BTreeSet<String> {
-    let mut keys = BTreeSet::new();
-    for marker in ["env::var(\"", "std::env::var(\""] {
-        let mut rest = source;
-        while let Some(start) = rest.find(marker) {
-            let after = &rest[start + marker.len()..];
-            let Some(end) = after.find('"') else {
-                break;
-            };
-            keys.insert(after[..end].to_string());
-            rest = &after[end + 1..];
-        }
+fn names_an_env_var(before: &str) -> bool {
+    let before = before.trim_end();
+    if let Some(head) = before.strip_suffix('(') {
+        let callee = head
+            .trim_end()
+            .rsplit(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
+            .next()
+            .unwrap_or("");
+        return callee.contains("env")
+            || matches!(callee, "var" | "var_os")
+            || callee.starts_with("resolve_");
     }
-    keys
+    if let Some(head) = before.strip_suffix('=') {
+        let decl = head
+            .trim_end()
+            .strip_suffix("&str")
+            .unwrap_or("")
+            .trim_end();
+        let Some(decl) = decl.strip_suffix(':') else {
+            return false;
+        };
+        let name = decl.trim_end().rsplit(' ').next().unwrap_or("");
+        return name == "ENV" || name.ends_with("_ENV") || name.starts_with("ENV_");
+    }
+    false
 }
 
 fn is_env_key(candidate: &str) -> bool {
@@ -322,4 +464,62 @@ fn file_test_modules_and_integration_tests_are_not_production_code() {
         &root,
         &root.join("flare-api-gateway/src/tests/fixtures.rs")
     ));
+}
+
+/// 反向验证：扫描器认得出未登记、未加前缀的读取与清单条目，也不把错误码等字符串当变量。
+#[test]
+fn scanner_flags_unprefixed_or_unregistered_names() {
+    let source = r#"
+        let a = std::env::var("PUSH_WORKER_X");
+        let b = env_u64(
+            "FLARE_CORE_UNLISTED",
+        );
+        let c = settings.resolve_bool("FLARE_CORE_LISTED", "a.b");
+        const PORT_ENV: &str = "GRPC_PORT";
+        let d = ErrorBuilder::new(code, "MESSAGE_NOT_FOUND");
+        let e = format!("FLARE_CORE_{prefix}_HOST");
+    "#;
+    assert_eq!(
+        env_var_literals(source),
+        BTreeSet::from(
+            [
+                "PUSH_WORKER_X",
+                "FLARE_CORE_UNLISTED",
+                "FLARE_CORE_LISTED",
+                "GRPC_PORT"
+            ]
+            .map(String::from)
+        )
+    );
+    let registered = BTreeSet::from(["FLARE_CORE_LISTED".to_string()]);
+    assert_eq!(
+        env_name_violation(&registered, "PUSH_WORKER_X"),
+        Some("not under FLARE_CORE_")
+    );
+    assert_eq!(
+        env_name_violation(&registered, "FLARE_CORE_UNLISTED"),
+        Some("not in env_registry")
+    );
+    assert_eq!(env_name_violation(&registered, "FLARE_CORE_LISTED"), None);
+    assert!(core_env_name_allowed("HOSTNAME"));
+
+    let manifest = r#"
+shared_env = ["PATH", "FLARE_CORE_LISTED", "REDIS_URL"]
+forbidden_env = [
+  "FLARE_CONSOLE_SIGNING_KEY",
+]
+[[services]]
+name = "svc"
+inherit_env_prefixes = ["FLARE_CORE_LIST", "STORAGE_"]
+[services.environment]
+FLARE_CORE_UNLISTED = "1"
+"#;
+    assert_eq!(
+        supervise_violations(&registered, manifest),
+        vec![
+            "REDIS_URL: not under FLARE_CORE_".to_string(),
+            "prefix STORAGE_: matches no FLARE_CORE_* registered key".to_string(),
+            "FLARE_CORE_UNLISTED: not in env_registry".to_string(),
+        ]
+    );
 }

@@ -1,4 +1,4 @@
-//! Online 写下的设备信号，与会话记录在同一个 Redis 里（Push Server 的 `PUSH_SERVER_REDIS_URL`）。
+//! Online 写下的设备信号，与会话记录在同一个 Redis 里（Push Server 的 `FLARE_CORE_PUSH_SERVER_REDIS_URL`）。
 //!
 //! 键名与取值是两边共用的存储格式（Online 一侧见 `flare-signaling/online` 的会话仓储）：
 //!

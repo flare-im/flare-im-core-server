@@ -199,7 +199,7 @@ MQ：
 ### Phase 1: 鉴权配置统一
 
 - 给 `AccessGatewayServiceConfig` 增加与 core/admin 一致的 auth provider 配置。
-- 支持 `ACCESS_GATEWAY_AUTH_MODE=core_jwt|http_hook`。
+- 支持 `FLARE_CORE_ACCESS_GATEWAY_AUTH_MODE=core_jwt|http_hook`。
 - 长连接 AUTH frame 构造 `TokenValidationRequest`，携带 connection_id、trace_id、device_id、tenant hint。
 - 对 token device_id 与连接 device_id 做一致性校验；不一致直接认证失败。
 

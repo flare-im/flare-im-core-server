@@ -11,8 +11,8 @@ instance publishes one event per tenant and window. The library is `crates/flare
 | JetStream stream | `flare_usage`, subjects `flare.usage.v1.>`, 90 days retention, 10 minute duplicate window (shared with the IM Server `flare.usage.snapshot.v1` snapshots; every producer declares the same spec) |
 | Subject | `flare.usage.v1.<app>` (`app` is the IM tenant id) |
 | Message id | `{instance}:{app}:{window_start_ms}:{part}`, sent as `Nats-Msg-Id` |
-| `FLARE_USAGE_NATS_URL` | NATS of the usage stream. Unset: the service reports no usage and logs one warning. Set but unreachable at startup: the service does not start. |
-| `FLARE_USAGE_WINDOW_SECS` | Window length, 10..=3600 seconds, default 60. Windows are aligned to the wall clock. Read only when `FLARE_USAGE_NATS_URL` is set; an invalid value then stops startup. |
+| `FLARE_CORE_USAGE_NATS_URL` | NATS of the usage stream. Unset: the service reports no usage and logs one warning. Set but unreachable at startup: the service does not start. |
+| `FLARE_CORE_USAGE_WINDOW_SECS` | Window length, 10..=3600 seconds, default 60. Windows are aligned to the wall clock. Read only when `FLARE_CORE_USAGE_NATS_URL` is set; an invalid value then stops startup. |
 
 The supervisor manifest hands both variables to the six producing services only.
 

@@ -88,7 +88,7 @@ fn smoke_message_flow_script_sends_through_edge_and_checks_durable_storage() {
     }
 }
 
-/// Services whose launch block passes `FLARE_PLATFORM_PUBLIC_KEY`, in file order.
+/// Services whose launch block passes `FLARE_CORE_PLATFORM_PUBLIC_KEY`, in file order.
 fn compose_platform_key_services(compose: &str) -> Vec<String> {
     let services = between(compose, "\nservices:\n", "\nnetworks:");
     let mut users = Vec::new();
@@ -100,7 +100,9 @@ fn compose_platform_key_services(compose: &str) -> Vec<String> {
             && line.trim_end().ends_with(':');
         if is_service_header {
             current = Some(line.trim().trim_end_matches(':'));
-        } else if line.trim_start().starts_with("FLARE_PLATFORM_PUBLIC_KEY:")
+        } else if line
+            .trim_start()
+            .starts_with("FLARE_CORE_PLATFORM_PUBLIC_KEY:")
             && let Some(service) = current
         {
             users.push(service.to_string());
@@ -114,7 +116,7 @@ fn start_server_platform_key_services(start_server: &str) -> Vec<String> {
     let lines: Vec<&str> = start_server.lines().collect();
     let mut users = Vec::new();
     for (index, line) in lines.iter().enumerate() {
-        if !line.contains("env_args+=(\"FLARE_PLATFORM_PUBLIC_KEY=") {
+        if !line.contains("env_args+=(\"FLARE_CORE_PLATFORM_PUBLIC_KEY=") {
             continue;
         }
         let label = lines[..index]
@@ -140,7 +142,7 @@ fn platform_public_key_reaches_only_the_two_service_verifiers_on_both_launch_pat
     assert_eq!(
         compose,
         ["capability", "signaling-online"],
-        "deploy/docker-compose.stack.yml must pass FLARE_PLATFORM_PUBLIC_KEY to exactly these services"
+        "deploy/docker-compose.stack.yml must pass FLARE_CORE_PLATFORM_PUBLIC_KEY to exactly these services"
     );
 
     let mut start_server = start_server_platform_key_services(&script("scripts/start_server.sh"));
@@ -148,7 +150,7 @@ fn platform_public_key_reaches_only_the_two_service_verifiers_on_both_launch_pat
     assert_eq!(
         start_server,
         ["capability", "signaling-online"],
-        "scripts/start_server.sh must pass FLARE_PLATFORM_PUBLIC_KEY to exactly these services"
+        "scripts/start_server.sh must pass FLARE_CORE_PLATFORM_PUBLIC_KEY to exactly these services"
     );
 
     // No retired console-era variable comes back on either launch path.

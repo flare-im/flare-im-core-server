@@ -59,16 +59,16 @@ impl PlatformConfig {
             }
         }
         let config = Self::parse(
-            &optional("FLARE_PLATFORM_API_ENABLED")?.unwrap_or_else(|| "false".into()),
-            optional("FLARE_API_KEY_PEPPER")?.as_deref(),
-            &optional("FLARE_PLATFORM_TRUSTED_PROXY_CIDRS")?.unwrap_or_default(),
+            &optional("FLARE_CORE_PLATFORM_API_ENABLED")?.unwrap_or_else(|| "false".into()),
+            optional("FLARE_CORE_API_KEY_PEPPER")?.as_deref(),
+            &optional("FLARE_CORE_PLATFORM_TRUSTED_PROXY_CIDRS")?.unwrap_or_default(),
         )?;
         let Some((pepper, proxies)) = config else {
             return Ok(None);
         };
         // A Platform machine request must never borrow the Staff Gateway or
         // client/Cell signing identity. Validate before opening any PG pool.
-        let material = optional("FLARE_API_GATEWAY_CTX_PRIVATE_KEY")?
+        let material = optional("FLARE_CORE_API_GATEWAY_CTX_PRIVATE_KEY")?
             .ok_or_else(|| FlareError::system("missing Platform API signing key"))?;
         let signer = SignedContextSigner::from_private_key(&material)
             .and_then(|signer| {
@@ -89,17 +89,21 @@ impl PlatformConfig {
         match enabled {
             "false" => return Ok(None),
             "true" => {}
-            _ => return Err(FlareError::system("invalid FLARE_PLATFORM_API_ENABLED")),
+            _ => {
+                return Err(FlareError::system(
+                    "invalid FLARE_CORE_PLATFORM_API_ENABLED",
+                ));
+            }
         }
         let pepper = ApiKeyPepper::from_base64url(pepper.unwrap_or(""))
-            .map_err(|_| FlareError::system("invalid or missing FLARE_API_KEY_PEPPER"))?;
+            .map_err(|_| FlareError::system("invalid or missing FLARE_CORE_API_KEY_PEPPER"))?;
         let cidrs = if proxies.is_empty() {
             vec![]
         } else {
             proxies.split(',').map(|v| v.trim().to_owned()).collect()
         };
         let proxies = TrustedProxyChain::new(&cidrs)
-            .map_err(|_| FlareError::system("invalid FLARE_PLATFORM_TRUSTED_PROXY_CIDRS"))?;
+            .map_err(|_| FlareError::system("invalid FLARE_CORE_PLATFORM_TRUSTED_PROXY_CIDRS"))?;
         Ok(Some((pepper, proxies)))
     }
     pub async fn router(

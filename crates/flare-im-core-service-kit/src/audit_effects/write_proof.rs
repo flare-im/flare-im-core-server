@@ -16,8 +16,8 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap};
 
 pub const HEADER: &str = "x-flare-write-proof";
-pub const PRIVATE_ENV: &str = "FLARE_WRITE_PROOF_PRIVATE_KEY";
-pub const PUBLIC_ENV: &str = "FLARE_WRITE_PROOF_PUBLIC_KEY";
+pub const PRIVATE_ENV: &str = "FLARE_CORE_WRITE_PROOF_PRIVATE_KEY";
+pub const PUBLIC_ENV: &str = "FLARE_CORE_WRITE_PROOF_PUBLIC_KEY";
 const DOMAIN: &[u8] = b"flare.writer.machine.commit.v1\0";
 type Result<T> = std::result::Result<T, &'static str>;
 pub struct ProofSigner(SigningKey);

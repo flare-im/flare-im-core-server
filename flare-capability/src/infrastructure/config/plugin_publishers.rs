@@ -1,4 +1,4 @@
-//! Publisher keys the registry trusts (`FLARE_PLUGIN_PUBLISHER_KEYS`), read once at startup: a JSON
+//! Publisher keys the registry trusts (`FLARE_CORE_PLUGIN_PUBLISHER_KEYS`), read once at startup: a JSON
 //! array of `{"key_id","publisher_id","public_key_base64"}`. Unset is an empty store, which refuses
 //! every package.
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -6,7 +6,7 @@ use flare_im_core_capability_core::plugin::signature::PublisherTrustStore;
 use flare_server_core::error::{FlareError, Result};
 use serde::Deserialize;
 
-const ENV: &str = "FLARE_PLUGIN_PUBLISHER_KEYS";
+const ENV: &str = "FLARE_CORE_PLUGIN_PUBLISHER_KEYS";
 const MAX_RAW_BYTES: usize = 32768;
 const MAX_KEYS: usize = 128;
 
@@ -19,7 +19,7 @@ struct PublisherKey {
 }
 
 fn invalid() -> FlareError {
-    FlareError::system("invalid FLARE_PLUGIN_PUBLISHER_KEYS")
+    FlareError::system("invalid FLARE_CORE_PLUGIN_PUBLISHER_KEYS")
 }
 
 fn parse(raw: &str) -> Result<PublisherTrustStore> {

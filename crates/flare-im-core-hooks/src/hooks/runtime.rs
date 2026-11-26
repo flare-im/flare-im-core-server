@@ -24,7 +24,7 @@ use super::points::PRE_SEND_HOOK_TYPE;
 use super::registry::{HookRegistry, PreSendPlan};
 use super::types::{HookMetadata, MessageDraft, PreSendDecision, is_pre_send_rejection};
 
-/// 一次发送的 Hook 总时限默认值（`MESSAGE_INGEST_EXTENSION_PRE_SEND_TIMEOUT_MS`）。
+/// 一次发送的 Hook 总时限默认值（`FLARE_CORE_MESSAGE_INGEST_EXTENSION_PRE_SEND_TIMEOUT_MS`）。
 pub const DEFAULT_PRE_SEND_BUDGET: Duration = Duration::from_millis(1_500);
 
 /// Hook 调度器：调用链、熔断与执行记录、总时限。

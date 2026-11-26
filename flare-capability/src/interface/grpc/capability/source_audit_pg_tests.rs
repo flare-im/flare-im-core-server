@@ -105,8 +105,8 @@ where
     F: FnOnce(Arc<PgPool>, String) -> Fut + Send + 'static,
     Fut: Future<Output = ()> + Send + 'static,
 {
-    let url =
-        std::env::var("FLARE_FUNCTIONAL_PG_ADMIN_URL").expect("explicit owned-test PG required");
+    let url = std::env::var("FLARE_CORE_FUNCTIONAL_PG_ADMIN_URL")
+        .expect("explicit owned-test PG required");
     let admin = PgPool::connect(&url)
         .await
         .expect("owned-test PG connection");
@@ -229,7 +229,7 @@ async fn atomic_failure<T, E>(pool: &PgPool, work: impl Future<Output = Result<T
 }
 
 #[tokio::test]
-#[ignore = "requires explicit owned-test FLARE_FUNCTIONAL_PG_ADMIN_URL"]
+#[ignore = "requires explicit owned-test FLARE_CORE_FUNCTIONAL_PG_ADMIN_URL"]
 async fn normal_staff_rpc_writes_commit_source_evidence_and_tail_failures_roll_back() {
     database(|pool, url| async move {
         let server = server(pool.clone(), &url).await;
@@ -403,7 +403,7 @@ impl EvidencePublisher for Publisher {
 }
 
 #[tokio::test]
-#[ignore = "requires explicit owned-test FLARE_FUNCTIONAL_PG_ADMIN_URL"]
+#[ignore = "requires explicit owned-test FLARE_CORE_FUNCTIONAL_PG_ADMIN_URL"]
 async fn source_scope_and_queue_survive_failure_cancellation_and_retry_without_identity_drift() {
     database(|pool, _url| async move {
         let carrier = request((), "app-a", "core:hooks:write");

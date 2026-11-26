@@ -82,7 +82,7 @@ pub struct GatewayRouterConfig {
     /// Access Gateway 服务名（用于服务发现）
     pub access_gateway_service: String,
     /// 无注册中心、且未注入 ServiceClient/ServiceDiscover 时，直连的 gRPC 基址（本地单实例开发）
-    /// 环境变量 `ACCESS_GATEWAY_GRPC_ENDPOINT` 可由各服务 wire 写入；亦见 [`crate::discovery::build_gateway_router_from_app_config`]。
+    /// 环境变量 `FLARE_CORE_ACCESS_GATEWAY_GRPC_ENDPOINT` 可由各服务 wire 写入；亦见 [`crate::discovery::build_gateway_router_from_app_config`]。
     pub static_fallback_endpoint: Option<String>,
 }
 
@@ -419,7 +419,7 @@ impl GatewayRouter {
                 .await?
         } else {
             return Err(flare_server_core::error::FlareError::system(
-                "Neither ServiceDiscover nor ServiceClient is available, and static_fallback_endpoint is unset. Inject discovery via with_service_client() / with_service_client_and_discover(), or set GatewayRouterConfig.static_fallback_endpoint (e.g. ACCESS_GATEWAY_GRPC_ENDPOINT in dev)."
+                "Neither ServiceDiscover nor ServiceClient is available, and static_fallback_endpoint is unset. Inject discovery via with_service_client() / with_service_client_and_discover(), or set GatewayRouterConfig.static_fallback_endpoint (e.g. FLARE_CORE_ACCESS_GATEWAY_GRPC_ENDPOINT in dev)."
                     .to_string(),
             ));
         };

@@ -1,8 +1,8 @@
 //! `PurgeConversationHistory` 契约：按服务端时间边界硬删会话历史，边界及之后的一条都不碰。
 //!
-//! 真库部分需要 `FLARE_CONVERSATION_TEST_DATABASE_URL`（任意可建 schema 的 PostgreSQL；用例在
+//! 真库部分需要 `FLARE_CORE_CONVERSATION_TEST_DATABASE_URL`（任意可建 schema 的 PostgreSQL；用例在
 //! 独立 schema 里建出清理会碰到的几张表，跑完整个删掉），Redis 热缓存失效另需
-//! `FLARE_CONVERSATION_TEST_REDIS_URL`（用完删掉自己写的键）。这三个用例标了 `#[ignore]`：
+//! `FLARE_CORE_CONVERSATION_TEST_REDIS_URL`（用完删掉自己写的键）。这三个用例标了 `#[ignore]`：
 //! 默认的 `cargo test` 只记为 ignored，`-- --ignored` 显式运行时对应变量必须已设置，否则直接
 //! 失败，不会把没跑的用例记为通过。线格式部分不依赖数据库，照常运行。
 
@@ -36,8 +36,8 @@ type Domain = flare_conversation::domain::service::ConversationDomainService<
     flare_conversation::infrastructure::rpc::StorageReaderClient,
 >;
 
-const ENV_DATABASE_URL: &str = "FLARE_CONVERSATION_TEST_DATABASE_URL";
-const ENV_REDIS_URL: &str = "FLARE_CONVERSATION_TEST_REDIS_URL";
+const ENV_DATABASE_URL: &str = "FLARE_CORE_CONVERSATION_TEST_DATABASE_URL";
+const ENV_REDIS_URL: &str = "FLARE_CORE_CONVERSATION_TEST_REDIS_URL";
 
 /// 字段号是契约的一部分：老客户端/新服务端之间只能加字段，不能改号。
 #[test]
@@ -268,7 +268,7 @@ fn domain_over(repo: PostgresConversationRepository) -> Domain {
 }
 
 #[tokio::test]
-#[ignore = "requires FLARE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
+#[ignore = "requires FLARE_CORE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
 async fn clear_for_everyone_advances_only_the_target_conversation_cutoff() {
     let url = std::env::var(ENV_DATABASE_URL)
         .unwrap_or_else(|_| panic!("set {ENV_DATABASE_URL} to a disposable PostgreSQL instance"));
@@ -333,7 +333,7 @@ async fn clear_for_everyone_advances_only_the_target_conversation_cutoff() {
 }
 
 #[tokio::test]
-#[ignore = "requires FLARE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
+#[ignore = "requires FLARE_CORE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
 async fn purge_deletes_only_history_before_the_boundary() {
     let url = std::env::var(ENV_DATABASE_URL)
         .unwrap_or_else(|_| panic!("set {ENV_DATABASE_URL} to a disposable PostgreSQL instance"));
@@ -531,7 +531,7 @@ async fn unread(pool: &PgPool, tenant: &str, conversation: &str) -> Vec<(String,
 /// 清除之后：成员未读按剩余消息重算（只会变少），被删消息的读侧热缓存在提交前失效；
 /// 缓存失效失败则整次清除回滚，重试时拿到同一组消息 ID。
 #[tokio::test]
-#[ignore = "requires FLARE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
+#[ignore = "requires FLARE_CORE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
 async fn purge_recomputes_unread_and_invalidates_reader_cache() {
     let url = std::env::var(ENV_DATABASE_URL)
         .unwrap_or_else(|_| panic!("set {ENV_DATABASE_URL} to a disposable PostgreSQL instance"));
@@ -666,7 +666,7 @@ async fn purge_recomputes_unread_and_invalidates_reader_cache() {
 
 /// 真 Redis：失效只摘掉被删消息的尾部索引与单条缓存，同会话其余消息、别的租户原样保留。
 #[tokio::test]
-#[ignore = "requires FLARE_CONVERSATION_TEST_REDIS_URL pointing at a disposable Redis"]
+#[ignore = "requires FLARE_CORE_CONVERSATION_TEST_REDIS_URL pointing at a disposable Redis"]
 async fn redis_invalidator_removes_only_purged_messages_from_reader_cache() {
     let url = std::env::var(ENV_REDIS_URL)
         .unwrap_or_else(|_| panic!("set {ENV_REDIS_URL} to a disposable Redis instance"));

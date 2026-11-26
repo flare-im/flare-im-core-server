@@ -6,7 +6,7 @@
 //! - 服务身份按用户读「有新未读消息的会话」（`ConversationInternalReadService`）：与会话列表
 //!   摘要同一个未读。
 //!
-//! 需要 `FLARE_CONVERSATION_TEST_DATABASE_URL`（任意可建 schema 的 PostgreSQL）。用例标了
+//! 需要 `FLARE_CORE_CONVERSATION_TEST_DATABASE_URL`（任意可建 schema 的 PostgreSQL）。用例标了
 //! `#[ignore]`：默认的 `cargo test` 只记为 ignored，`-- --ignored` 显式运行时变量必须已设置。
 //! 表结构取自 `migrations/0001_baseline.sql` 与后续迁移，建在独立 schema 里，跑完整个删掉。
 
@@ -47,7 +47,7 @@ type Domain = crate::domain::service::ConversationDomainService<
     crate::infrastructure::rpc::StorageReaderClient,
 >;
 
-const ENV_DATABASE_URL: &str = "FLARE_CONVERSATION_TEST_DATABASE_URL";
+const ENV_DATABASE_URL: &str = "FLARE_CORE_CONVERSATION_TEST_DATABASE_URL";
 const TENANT: &str = "tenant-a";
 
 fn test_config() -> Arc<ConversationConfig> {
@@ -366,7 +366,7 @@ fn orchestrator() -> Context {
 /// check) keeps a member who hid the conversation (hiding only takes it off their list, so their
 /// read receipts and reactions still go through) and drops one who left.
 #[tokio::test]
-#[ignore = "requires FLARE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
+#[ignore = "requires FLARE_CORE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
 async fn the_member_lookup_keeps_who_hid_the_conversation_and_drops_who_left() {
     let url = std::env::var(ENV_DATABASE_URL)
         .unwrap_or_else(|_| panic!("set {ENV_DATABASE_URL} to a disposable PostgreSQL instance"));
@@ -450,7 +450,7 @@ async fn unread_of(
 /// this consumer goes first), a repeat changes nothing, a partial read takes only live messages
 /// off, the list's recount agrees, and a message that arrives already recalled adds nothing.
 #[tokio::test]
-#[ignore = "requires FLARE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
+#[ignore = "requires FLARE_CORE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
 async fn recalled_and_deleted_messages_leave_the_unread_count() {
     let url = std::env::var(ENV_DATABASE_URL)
         .unwrap_or_else(|_| panic!("set {ENV_DATABASE_URL} to a disposable PostgreSQL instance"));
@@ -543,7 +543,7 @@ async fn recalled_and_deleted_messages_leave_the_unread_count() {
 /// Above the precise unread threshold nothing is materialized, so a retraction touches nothing
 /// (and reads at most threshold + 1 member rows to find that out).
 #[tokio::test]
-#[ignore = "requires FLARE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
+#[ignore = "requires FLARE_CORE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
 async fn a_retraction_in_a_large_group_touches_no_member() {
     let url = std::env::var(ENV_DATABASE_URL)
         .unwrap_or_else(|_| panic!("set {ENV_DATABASE_URL} to a disposable PostgreSQL instance"));
@@ -585,7 +585,7 @@ async fn a_retraction_in_a_large_group_touches_no_member() {
 }
 
 #[tokio::test]
-#[ignore = "requires FLARE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
+#[ignore = "requires FLARE_CORE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
 async fn senders_see_who_read_their_group_messages_by_read_watermark() {
     let url = std::env::var(ENV_DATABASE_URL)
         .unwrap_or_else(|_| panic!("set {ENV_DATABASE_URL} to a disposable PostgreSQL instance"));
@@ -835,7 +835,7 @@ async fn senders_see_who_read_their_group_messages_by_read_watermark() {
 /// The member limit and the cost around it: a small group, exactly the limit, one past it, and a
 /// 100,000-member group (which reads one row past the limit and stops). Prints the timings.
 #[tokio::test]
-#[ignore = "requires FLARE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
+#[ignore = "requires FLARE_CORE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
 async fn the_member_limit_bounds_every_read_and_the_cost_stays_flat() {
     let url = std::env::var(ENV_DATABASE_URL)
         .unwrap_or_else(|_| panic!("set {ENV_DATABASE_URL} to a disposable PostgreSQL instance"));
@@ -987,7 +987,7 @@ async fn detail(
 /// in-seat default (message fanout, subscriptions, offline push) still leaves the hidden member
 /// out.
 #[tokio::test]
-#[ignore = "requires FLARE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
+#[ignore = "requires FLARE_CORE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
 async fn member_lists_and_details_keep_who_hid_the_group_and_drop_who_left() {
     let url = std::env::var(ENV_DATABASE_URL)
         .unwrap_or_else(|_| panic!("set {ENV_DATABASE_URL} to a disposable PostgreSQL instance"));
@@ -1101,7 +1101,7 @@ async fn send(pool: &PgPool, repo: &PostgresConversationRepository, cid: &str, i
 /// made them. The hider's own unread is cleared, stays cleared when the chat comes back to their
 /// list, and only what arrives afterwards counts.
 #[tokio::test]
-#[ignore = "requires FLARE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
+#[ignore = "requires FLARE_CORE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
 async fn hiding_a_conversation_is_not_reading_it() {
     let url = std::env::var(ENV_DATABASE_URL)
         .unwrap_or_else(|_| panic!("set {ENV_DATABASE_URL} to a disposable PostgreSQL instance"));
@@ -1262,7 +1262,7 @@ async fn hiding_a_conversation_is_not_reading_it() {
 }
 
 #[tokio::test]
-#[ignore = "requires FLARE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
+#[ignore = "requires FLARE_CORE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
 async fn lifecycle_archive_converges_through_incremental_bootstrap_and_keeps_history() {
     use crate::domain::model::{
         ConversationLifecycleState, ConversationUpdate, UpdateConversationUserSettingsPatch,
@@ -1429,7 +1429,7 @@ async fn lifecycle_archive_converges_through_incremental_bootstrap_and_keeps_his
 /// the caller's own row; a service reading the member list gets none. The in-seat delivery read
 /// (offline push decides by them) still has every member's.
 #[tokio::test]
-#[ignore = "requires FLARE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
+#[ignore = "requires FLARE_CORE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
 async fn member_rows_carry_personal_settings_only_for_their_owner() {
     use flare_grpc_proto::conversation::conversation_manage_service_server::ConversationManageService;
     use flare_grpc_proto::conversation::conversation_read_service_server::ConversationReadService;
@@ -1698,7 +1698,7 @@ async fn stored_member(pool: &PgPool, cid: &str, user: &str) -> StoredMember {
 /// own muted, pinned and mention-only settings alone: whoever adds them does not decide those. A
 /// new member still starts with what the request gives.
 #[tokio::test]
-#[ignore = "requires FLARE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
+#[ignore = "requires FLARE_CORE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
 async fn adding_an_existing_member_keeps_their_own_settings() {
     let url = std::env::var(ENV_DATABASE_URL)
         .unwrap_or_else(|_| panic!("set {ENV_DATABASE_URL} to a disposable PostgreSQL instance"));
@@ -1825,7 +1825,7 @@ async fn adding_an_existing_member_keeps_their_own_settings() {
 }
 
 #[tokio::test]
-#[ignore = "requires FLARE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
+#[ignore = "requires FLARE_CORE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
 async fn personal_history_cutoff_is_monotonic_and_isolated_from_other_members() {
     let url = std::env::var(ENV_DATABASE_URL)
         .unwrap_or_else(|_| panic!("set {ENV_DATABASE_URL} to a disposable PostgreSQL instance"));
@@ -1932,7 +1932,7 @@ async fn recent_unread(
 /// 服务身份按用户读「有新未读消息的会话」：只回答在席的会话，最后一条未撤回消息须晚于 since、
 /// 不是本人发的，且本人仍有未读；从新到旧，条数封顶；租户取自上下文。
 #[tokio::test]
-#[ignore = "requires FLARE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
+#[ignore = "requires FLARE_CORE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
 async fn recent_unread_conversations_follow_the_conversation_list_unread() {
     const SINCE: i64 = 1_760_000_000_000;
     let url = std::env::var(ENV_DATABASE_URL)

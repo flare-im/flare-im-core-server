@@ -1,6 +1,6 @@
 //! 「服务身份按用户读」的身份边界：经 `signed_internal_read_service` 起一个真的 gRPC 服务。
 //! 这个服务按请求体里的 `user_id` 读别人有哪些未读会话，所以一律要求签名，并且只放行 Cell 内
-//! 服务——不跟随 `FLARE_REQUIRE_SIGNED_READ_CTX`：开关关着时，网内进程带一个裸
+//! 服务——不跟随 `FLARE_CORE_REQUIRE_SIGNED_READ_CTX`：开关关着时，网内进程带一个裸
 //! `x-actor-type` 也读不到。
 //!
 //! 通过边界的请求用空的 `user_id`：处理器核对完身份后被参数校验拒绝，不碰数据库（只有惰性

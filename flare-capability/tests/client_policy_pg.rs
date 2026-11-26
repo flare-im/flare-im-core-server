@@ -1,8 +1,8 @@
 //! Production gRPC receiver -> real isolated PG -> tenant notice relay -> real Redis channel, and
 //! the runtime cache gateways read. No full Core startup.
 //!
-//! `FLARE_CLIENT_POLICY_PG_ADMIN_URL` names a throwaway loopback server; each run creates and drops
-//! its own database. `FLARE_CLIENT_POLICY_REDIS_URL` names a throwaway loopback Redis.
+//! `FLARE_CORE_CLIENT_POLICY_PG_ADMIN_URL` names a throwaway loopback server; each run creates and drops
+//! its own database. `FLARE_CORE_CLIENT_POLICY_REDIS_URL` names a throwaway loopback Redis.
 use ed25519_dalek::{
     SigningKey,
     pkcs8::{EncodePrivateKey, EncodePublicKey},
@@ -420,12 +420,12 @@ async fn exercise(pool: &PgPool, redis_url: &str) -> anyhow::Result<()> {
 #[tokio::test]
 #[ignore = "requires a throwaway loopback PG admin and Redis; creates only a nonce DB"]
 async fn client_policy_projection_on_owned_pg_and_redis() {
-    let options: PgConnectOptions = std::env::var("FLARE_CLIENT_POLICY_PG_ADMIN_URL")
+    let options: PgConnectOptions = std::env::var("FLARE_CORE_CLIENT_POLICY_PG_ADMIN_URL")
         .expect("owned fixture URL")
         .parse()
         .expect("fixture options");
     assert_eq!(options.get_host(), "127.0.0.1");
-    let redis_url = std::env::var("FLARE_CLIENT_POLICY_REDIS_URL").expect("owned Redis URL");
+    let redis_url = std::env::var("FLARE_CORE_CLIENT_POLICY_REDIS_URL").expect("owned Redis URL");
     let admin = PgPoolOptions::new()
         .max_connections(1)
         .connect_with(options.clone())

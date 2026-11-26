@@ -38,7 +38,7 @@ const MEMBER_CACHE_CAPACITY: u64 = 200_000;
 
 pub struct ConversationReadMembership {
     channel: Channel,
-    /// The Cell signer (`FLARE_INTERNAL_CTX_PRIVATE_KEY`); without it every lookup fails, so user
+    /// The Cell signer (`FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY`); without it every lookup fails, so user
     /// events are refused (retryable), never allowed unchecked.
     signer: Option<SignedContextSigner>,
 }

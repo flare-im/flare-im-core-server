@@ -21,13 +21,13 @@
 
 | 环境变量 | 说明 | 默认 |
 |----------|------|------|
-| `PUSH_PROXY_LISTEN` | gRPC 监听地址 | `0.0.0.0:50091` |
-| `PUSH_PROXY_JETSTREAM_URL` | JetStream 地址 | 同 push 配置或 `nats://127.0.0.1:24222` |
-| `PUSH_PROXY_PUSH_REQUEST_TOPIC` | 消息推送入站 Topic | `flare.im.push.messages` |
-| `PUSH_PROXY_PUSH_ENVELOPE_TOPIC` | 通知/自定义统一信封 Topic | `flare.im.push.envelope` |
-| `PUSH_PROXY_PUSH_ONLINE_TOPIC` | 在线推送任务 Topic | `flare.im.push.online` |
-| `PUSH_PROXY_PUSH_OFFLINE_TOPIC` | 离线推送任务 Topic | `flare.im.push.offline` |
-| `PUSH_PROXY_JETSTREAM_TIMEOUT_MS` | JetStream 发送超时（毫秒） | `5000` |
+| `FLARE_CORE_PUSH_PROXY_LISTEN` | gRPC 监听地址 | `0.0.0.0:50091` |
+| `FLARE_CORE_PUSH_PROXY_JETSTREAM_URL` | JetStream 地址 | 同 push 配置或 `nats://127.0.0.1:24222` |
+| `FLARE_CORE_PUSH_PROXY_PUSH_REQUEST_TOPIC` | 消息推送入站 Topic | `flare.im.push.messages` |
+| `FLARE_CORE_PUSH_PROXY_PUSH_ENVELOPE_TOPIC` | 通知/自定义统一信封 Topic | `flare.im.push.envelope` |
+| `FLARE_CORE_PUSH_PROXY_PUSH_ONLINE_TOPIC` | 在线推送任务 Topic | `flare.im.push.online` |
+| `FLARE_CORE_PUSH_PROXY_PUSH_OFFLINE_TOPIC` | 离线推送任务 Topic | `flare.im.push.offline` |
+| `FLARE_CORE_PUSH_PROXY_JETSTREAM_TIMEOUT_MS` | JetStream 发送超时（毫秒） | `5000` |
 
 也可通过 `config/services/push-server.toml` 等应用配置中的 JetStream 配置引用（`push_server.jetstream`）间接影响 bootstrap。
 
@@ -38,8 +38,8 @@
 cargo run -p flare-push-proxy
 
 # 指定监听端口与 JetStream
-PUSH_PROXY_LISTEN=0.0.0.0:50091 \
-PUSH_PROXY_JETSTREAM_URL=nats://127.0.0.1:24222 \
+FLARE_CORE_PUSH_PROXY_LISTEN=0.0.0.0:50091 \
+FLARE_CORE_PUSH_PROXY_JETSTREAM_URL=nats://127.0.0.1:24222 \
 cargo run -p flare-push-proxy
 ```
 
@@ -48,4 +48,4 @@ cargo run -p flare-push-proxy
 - **Proxy**：无状态 gRPC 入口，只负责鉴权（可选）、参数校验与写入 MQ。
 - **Server**：消费 `flare.im.push.messages`、`flare.im.push.events`、`flare.im.push.envelope`、`flare.im.push.handoff`，按设备查可达状态、生成 `PushTaskEnvelope`（在线任务按收件人分批，离线任务给每台有推送绑定且不活跃的设备各一条），再写入 online/offline worker topic。交接只为被交接的那台设备产出补提示的离线任务。
 
-`PUSH_PROXY_PUSH_ENVELOPE_TOPIC` 需与 Push Server 的 `push_envelope_topic` 一致，否则通知和自定义推送不会被统一信封消费者接收。
+`FLARE_CORE_PUSH_PROXY_PUSH_ENVELOPE_TOPIC` 需与 Push Server 的 `push_envelope_topic` 一致，否则通知和自定义推送不会被统一信封消费者接收。

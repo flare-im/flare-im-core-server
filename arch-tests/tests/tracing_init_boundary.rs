@@ -1,5 +1,5 @@
 //! Core 服务进程的日志与 trace 只经 `flare_im_core_service_kit::tracing::init_tracing_from_config`
-//! 初始化：`[logging]`、`RUST_LOG`、`FLARE_LOG_FORMAT`、`OTEL_EXPORTER_OTLP_ENDPOINT` 在每个服务上
+//! 初始化：`[logging]`、`RUST_LOG`、`FLARE_CORE_LOG_FORMAT`、`OTEL_EXPORTER_OTLP_ENDPOINT` 在每个服务上
 //! 含义一致。漏接的服务没有全局 subscriber，日志全部丢弃、也不导出 trace。
 use std::fs;
 use std::path::PathBuf;

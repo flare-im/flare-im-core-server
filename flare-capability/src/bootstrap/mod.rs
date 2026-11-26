@@ -294,7 +294,7 @@ impl ApplicationBootstrap {
     }
 }
 
-/// Capability 的 PostgreSQL 连接串：`DATABASE_URL`（非空）优先，其次是配置档里的 postgres 档
+/// Capability 的 PostgreSQL 连接串：`FLARE_CORE_CAPABILITY_DATABASE_URL`（非空）优先，其次是配置档里的 postgres 档
 /// （`[services.capability].postgres`，没有则 `media`）。两者都没有时报错、服务不启动：以前回落到
 /// 内置的带口令开发库连接串，部署漏配时会悄悄连向一个带默认口令的库（与「不带默认库口令」的
 /// 决定相悖）。错误里不带任何连接串。
@@ -312,7 +312,7 @@ fn resolve_database_url(
         .ok_or_else(|| {
             flare_server_core::error::ErrorBuilder::new(
                 flare_server_core::error::ErrorCode::ConfigurationError,
-                "flare-capability needs a PostgreSQL connection: set DATABASE_URL, or a postgres profile for the capability service ([services.capability].postgres, or [postgres.media])",
+                "flare-capability needs a PostgreSQL connection: set FLARE_CORE_CAPABILITY_DATABASE_URL, or a postgres profile for the capability service ([services.capability].postgres, or [postgres.media])",
             )
             .build_error()
         })
@@ -328,53 +328,55 @@ fn capability_config_from_env(
         .and_then(|name| app_config.postgres_profile(name))
         .or_else(|| app_config.postgres_profile("media"));
     let database_url = Some(resolve_database_url(
-        std::env::var("DATABASE_URL").ok(),
+        std::env::var("FLARE_CORE_CAPABILITY_DATABASE_URL").ok(),
         postgres_profile.map(|p| p.url.as_str()),
     )?);
-    let postgres_max_connections = std::env::var("CAPABILITY_POSTGRES_MAX_CONNECTIONS")
+    let postgres_max_connections = std::env::var("FLARE_CORE_CAPABILITY_POSTGRES_MAX_CONNECTIONS")
         .ok()
         .and_then(|v| v.parse::<u32>().ok())
         .or_else(|| postgres_profile.and_then(|p| p.max_connections))
         .unwrap_or(10);
-    let postgres_min_connections = std::env::var("CAPABILITY_POSTGRES_MIN_CONNECTIONS")
+    let postgres_min_connections = std::env::var("FLARE_CORE_CAPABILITY_POSTGRES_MIN_CONNECTIONS")
         .ok()
         .and_then(|v| v.parse::<u32>().ok())
         .or_else(|| postgres_profile.and_then(|p| p.min_connections))
         .unwrap_or(2);
     let postgres_acquire_timeout_seconds =
-        std::env::var("CAPABILITY_POSTGRES_ACQUIRE_TIMEOUT_SECONDS")
+        std::env::var("FLARE_CORE_CAPABILITY_POSTGRES_ACQUIRE_TIMEOUT_SECONDS")
             .ok()
             .and_then(|v| v.parse::<u64>().ok())
             .or_else(|| postgres_profile.and_then(|p| p.acquire_timeout_seconds))
             .unwrap_or(10);
-    let postgres_idle_timeout_seconds = std::env::var("CAPABILITY_POSTGRES_IDLE_TIMEOUT_SECONDS")
-        .ok()
-        .and_then(|v| v.parse::<u64>().ok())
-        .or_else(|| postgres_profile.and_then(|p| p.idle_timeout_seconds))
-        .unwrap_or(300);
-    let postgres_max_lifetime_seconds = std::env::var("CAPABILITY_POSTGRES_MAX_LIFETIME_SECONDS")
-        .ok()
-        .and_then(|v| v.parse::<u64>().ok())
-        .or_else(|| postgres_profile.and_then(|p| p.max_lifetime_seconds))
-        .unwrap_or(1800);
+    let postgres_idle_timeout_seconds =
+        std::env::var("FLARE_CORE_CAPABILITY_POSTGRES_IDLE_TIMEOUT_SECONDS")
+            .ok()
+            .and_then(|v| v.parse::<u64>().ok())
+            .or_else(|| postgres_profile.and_then(|p| p.idle_timeout_seconds))
+            .unwrap_or(300);
+    let postgres_max_lifetime_seconds =
+        std::env::var("FLARE_CORE_CAPABILITY_POSTGRES_MAX_LIFETIME_SECONDS")
+            .ok()
+            .and_then(|v| v.parse::<u64>().ok())
+            .or_else(|| postgres_profile.and_then(|p| p.max_lifetime_seconds))
+            .unwrap_or(1800);
 
-    let runtime_config_file = std::env::var("CAPABILITY_RUNTIME_CONFIG_FILE")
+    let runtime_config_file = std::env::var("FLARE_CORE_CAPABILITY_RUNTIME_CONFIG_FILE")
         .ok()
         .map(std::path::PathBuf::from)
         .or_else(|| Some(std::path::PathBuf::from("config/services/capability.toml")));
     // The tenant notice channel lives next to the gateway kick channel `{namespace}:kick`.
     let token_store = app_config.redis_profile("token_store");
-    let notice_redis_url = std::env::var("FLARE_CAPABILITY_NOTICE_REDIS_URL")
+    let notice_redis_url = std::env::var("FLARE_CORE_CAPABILITY_NOTICE_REDIS_URL")
         .ok()
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty())
         .or_else(|| token_store.map(|profile| profile.url.clone()));
     let notice_publishers = crate::domain::model::NoticePublishers::parse(
-        &std::env::var("FLARE_TENANT_NOTICE_PUBLISHERS").unwrap_or_default(),
+        &std::env::var("FLARE_CORE_TENANT_NOTICE_PUBLISHERS").unwrap_or_default(),
     )
     .map_err(|detail| {
         flare_server_core::error::FlareError::system(format!(
-            "invalid FLARE_TENANT_NOTICE_PUBLISHERS: {detail}"
+            "invalid FLARE_CORE_TENANT_NOTICE_PUBLISHERS: {detail}"
         ))
     })?;
     let notice_channel = flare_im_core_service_kit::tenant_notice::notice_channel(
@@ -404,7 +406,7 @@ mod database_url_tests {
     const ENV_URL: &str = "postgres://w14h-env@db:5432/core";
     const PROFILE_URL: &str = "postgres://w14h-profile@db:5432/core";
 
-    /// 既没有 `DATABASE_URL` 也没有 postgres 档（或都为空）时报配置错误，不回落到内置的带口令
+    /// 既没有 `FLARE_CORE_CAPABILITY_DATABASE_URL` 也没有 postgres 档（或都为空）时报配置错误，不回落到内置的带口令
     /// 连接串；错误里不带任何连接串。
     #[test]
     fn a_missing_database_url_fails_closed() {
@@ -415,14 +417,17 @@ mod database_url_tests {
         ] {
             let error = resolve_database_url(env.clone(), profile).unwrap_err();
             let printed = format!("{error} {error:?}");
-            assert!(printed.contains("DATABASE_URL"), "{printed}");
+            assert!(
+                printed.contains("FLARE_CORE_CAPABILITY_DATABASE_URL"),
+                "{printed}"
+            );
             assert!(!printed.contains("postgres://"), "{printed}");
             assert!(!printed.contains("postgresql://"), "{printed}");
             assert!(!printed.contains("flare123"), "{printed}");
         }
     }
 
-    /// 显式给出的连接串照用：`DATABASE_URL` 优先于配置档，空的 `DATABASE_URL` 不遮住配置档。
+    /// 显式给出的连接串照用：`FLARE_CORE_CAPABILITY_DATABASE_URL` 优先于配置档，空的 `FLARE_CORE_CAPABILITY_DATABASE_URL` 不遮住配置档。
     #[test]
     fn an_explicit_database_url_is_used() {
         assert_eq!(

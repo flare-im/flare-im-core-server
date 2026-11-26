@@ -61,7 +61,7 @@ impl ConversationClient {
     }
 
     /// 读成员时，入站上下文不是验过签的就以 `actor_id` 的服务身份签名（Cell 私钥）。没有私钥时
-    /// 只带调用方元数据，会话服务打开 `FLARE_REQUIRE_SIGNED_READ_CTX` 后会拒绝。
+    /// 只带调用方元数据，会话服务打开 `FLARE_CORE_REQUIRE_SIGNED_READ_CTX` 后会拒绝。
     pub fn with_service_read_signer(
         mut self,
         signer: Option<SignedContextSigner>,

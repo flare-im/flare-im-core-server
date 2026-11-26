@@ -61,7 +61,7 @@ impl ApplicationBootstrap {
         // 优先级：
         // 1. PORT + GRPC_PORT 环境变量（多网关部署场景，精确控制所有端口）
         // 2. GRPC_PORT 环境变量（只指定 gRPC 端口，自动计算 WebSocket 和 QUIC）
-        // 3. PORT 环境变量（指定 WebSocket 端口，QUIC = PORT + 1，gRPC = PORT + 2）
+        // 3. FLARE_CORE_ACCESS_GATEWAY_PORT 环境变量（指定 WebSocket 端口，QUIC = FLARE_CORE_ACCESS_GATEWAY_PORT + 1，gRPC = FLARE_CORE_ACCESS_GATEWAY_PORT + 2）
         // 4. 配置端口 + 2（默认情况）
         let port_config = PortConfig::from_env_or_config(runtime_config.server.port);
 

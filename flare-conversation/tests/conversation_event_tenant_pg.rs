@@ -7,7 +7,7 @@
 //! 不一致的事件被拒绝，任何租户都不写。另核对存量回填脚本
 //! `scripts/backfill_conversation_last_message_seq.sql` 按租户回填、只升不降、可重复执行。
 //!
-//! 需要 `FLARE_CONVERSATION_TEST_DATABASE_URL`（任意可建 schema 的 PostgreSQL）。用例标了
+//! 需要 `FLARE_CORE_CONVERSATION_TEST_DATABASE_URL`（任意可建 schema 的 PostgreSQL）。用例标了
 //! `#[ignore]`：默认的 `cargo test` 只记为 ignored，`-- --ignored` 显式运行时变量必须已设置，
 //! 否则直接失败。表结构取自 `migrations/0001_baseline.sql`，建在独立 schema 里，跑完整个删掉。
 
@@ -36,7 +36,7 @@ type Domain = flare_conversation::domain::service::ConversationDomainService<
     flare_conversation::infrastructure::rpc::StorageReaderClient,
 >;
 
-const ENV_DATABASE_URL: &str = "FLARE_CONVERSATION_TEST_DATABASE_URL";
+const ENV_DATABASE_URL: &str = "FLARE_CORE_CONVERSATION_TEST_DATABASE_URL";
 const TENANT_ZERO: &str = "0";
 const TENANT_B: &str = "tenant-w10a-b";
 /// 两个租户里同一个会话 ID（单聊 ID 只由两名用户 id 推出，不含租户）。
@@ -363,7 +363,7 @@ fn assert_rejected(result: flare_server_core::error::Result<()>, what: &str) {
 }
 
 #[tokio::test]
-#[ignore = "requires FLARE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
+#[ignore = "requires FLARE_CORE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
 async fn each_tenant_conversation_follows_only_its_own_events() {
     let url = std::env::var(ENV_DATABASE_URL)
         .unwrap_or_else(|_| panic!("set {ENV_DATABASE_URL} to a disposable PostgreSQL instance"));
@@ -502,7 +502,7 @@ async fn each_tenant_conversation_follows_only_its_own_events() {
 }
 
 #[tokio::test]
-#[ignore = "requires FLARE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
+#[ignore = "requires FLARE_CORE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
 async fn backfill_raises_last_message_seq_per_tenant_and_is_idempotent() {
     let url = std::env::var(ENV_DATABASE_URL)
         .unwrap_or_else(|_| panic!("set {ENV_DATABASE_URL} to a disposable PostgreSQL instance"));

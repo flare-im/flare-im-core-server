@@ -85,10 +85,6 @@ pub struct MessageIngestConfig {
     pub tenant_runtime_postgres_url: Option<String>,
 }
 
-fn env_or_fallback(primary: &str, fallback: &str) -> Option<String> {
-    env::var(primary).ok().or_else(|| env::var(fallback).ok())
-}
-
 fn stream_specs_from_app(app: Option<&FlareAppConfig>) -> Vec<NatsStreamSpec> {
     let specs = app
         .map(|cfg| cfg.jetstream_topology())
@@ -153,7 +149,7 @@ impl MessageIngestConfig {
         let jetstream_stream_specs = stream_specs_from_app(app);
         let mq_backend = app
             .map(|cfg| cfg.mq_default_backend().to_string())
-            .or_else(|| env::var("FLARE_MQ_DEFAULT_BACKEND").ok())
+            .or_else(|| env::var("FLARE_CORE_MQ_DEFAULT_BACKEND").ok())
             .unwrap_or_else(|| "nats".to_string())
             .to_ascii_lowercase();
 
@@ -176,7 +172,7 @@ impl MessageIngestConfig {
                 (None, None, None, None)
             };
 
-        let jetstream_url = env::var("MESSAGE_INGEST_JETSTREAM_URL")
+        let jetstream_url = env::var("FLARE_CORE_MESSAGE_INGEST_JETSTREAM_URL")
             .ok()
             .or_else(|| {
                 jetstream_profile
@@ -185,7 +181,7 @@ impl MessageIngestConfig {
             })
             .unwrap_or_else(|| "nats://127.0.0.1:24222".to_string());
 
-        let jetstream_timeout_ms = env::var("MESSAGE_INGEST_JETSTREAM_TIMEOUT_MS")
+        let jetstream_timeout_ms = env::var("FLARE_CORE_MESSAGE_INGEST_JETSTREAM_TIMEOUT_MS")
             .ok()
             .and_then(|v| v.parse::<u64>().ok())
             .or_else(|| {
@@ -194,7 +190,7 @@ impl MessageIngestConfig {
                     .and_then(|profile| profile.timeout_ms)
             })
             .unwrap_or(5000);
-        let jetstream_retries = env::var("MESSAGE_INGEST_JETSTREAM_RETRIES")
+        let jetstream_retries = env::var("FLARE_CORE_MESSAGE_INGEST_JETSTREAM_RETRIES")
             .ok()
             .and_then(|v| v.parse::<u32>().ok())
             .or_else(|| {
@@ -203,33 +199,31 @@ impl MessageIngestConfig {
                     .and_then(|profile| profile.retries)
             })
             .unwrap_or(8);
-        let jetstream_retry_backoff_ms = env::var("MESSAGE_INGEST_JETSTREAM_RETRY_BACKOFF_MS")
-            .ok()
-            .and_then(|v| v.parse::<u64>().ok())
-            .or_else(|| {
-                jetstream_profile
-                    .as_ref()
-                    .and_then(|profile| profile.retry_backoff_ms)
-            })
-            .unwrap_or(25);
+        let jetstream_retry_backoff_ms =
+            env::var("FLARE_CORE_MESSAGE_INGEST_JETSTREAM_RETRY_BACKOFF_MS")
+                .ok()
+                .and_then(|v| v.parse::<u64>().ok())
+                .or_else(|| {
+                    jetstream_profile
+                        .as_ref()
+                        .and_then(|profile| profile.retry_backoff_ms)
+                })
+                .unwrap_or(25);
 
         // 批量发送配置
-        let jetstream_batch_size = env_or_fallback(
-            "MESSAGE_INGEST_JETSTREAM_BATCH_SIZE",
-            "JETSTREAM_BATCH_SIZE",
-        )
-        .and_then(|v| v.parse::<usize>().ok())
-        .unwrap_or(100); // 默认批量大小：100
+        let jetstream_batch_size = env::var("FLARE_CORE_MESSAGE_INGEST_JETSTREAM_BATCH_SIZE")
+            .ok()
+            .and_then(|v| v.parse::<usize>().ok())
+            .unwrap_or(100); // 默认批量大小：100
 
-        let jetstream_flush_interval_ms = env_or_fallback(
-            "MESSAGE_INGEST_JETSTREAM_FLUSH_INTERVAL_MS",
-            "JETSTREAM_FLUSH_INTERVAL_MS",
-        )
-        .and_then(|v| v.parse::<u64>().ok())
-        .unwrap_or(50); // 默认刷新间隔：50ms
+        let jetstream_flush_interval_ms =
+            env::var("FLARE_CORE_MESSAGE_INGEST_JETSTREAM_FLUSH_INTERVAL_MS")
+                .ok()
+                .and_then(|v| v.parse::<u64>().ok())
+                .unwrap_or(50); // 默认刷新间隔：50ms
 
         let kafka_brokers = kafka_brokers_from_env_or_profile(
-            "MESSAGE_INGEST_KAFKA_BROKERS",
+            "FLARE_CORE_MESSAGE_INGEST_KAFKA_BROKERS",
             kafka_profile.as_ref(),
         );
         let kafka_brokers = if kafka_brokers.is_empty() {
@@ -237,7 +231,7 @@ impl MessageIngestConfig {
         } else {
             kafka_brokers
         };
-        let kafka_client_id = env::var("MESSAGE_INGEST_KAFKA_CLIENT_ID")
+        let kafka_client_id = env::var("FLARE_CORE_MESSAGE_INGEST_KAFKA_CLIENT_ID")
             .ok()
             .or_else(|| kafka_profile.as_ref().and_then(|p| p.client_id.clone()))
             .unwrap_or_else(|| "flare-im-message".to_string());
@@ -245,7 +239,7 @@ impl MessageIngestConfig {
             .as_ref()
             .map(|p| p.options.clone())
             .unwrap_or_default();
-        let message_dlq_topic = env::var("MESSAGE_INGEST_MESSAGE_DLQ_TOPIC")
+        let message_dlq_topic = env::var("FLARE_CORE_MESSAGE_INGEST_MESSAGE_DLQ_TOPIC")
             .ok()
             .or_else(|| {
                 service_config
@@ -253,7 +247,7 @@ impl MessageIngestConfig {
                     .and_then(|service| service.message_dlq_topic.clone())
             })
             .unwrap_or_else(|| TOPIC_MESSAGE_MAIN_DLQ.to_string());
-        let message_retry_topic = env::var("MESSAGE_INGEST_MESSAGE_RETRY_TOPIC")
+        let message_retry_topic = env::var("FLARE_CORE_MESSAGE_INGEST_MESSAGE_RETRY_TOPIC")
             .ok()
             .or_else(|| {
                 service_config
@@ -261,7 +255,7 @@ impl MessageIngestConfig {
                     .and_then(|service| service.message_retry_topic.clone())
             })
             .unwrap_or_else(|| TOPIC_MESSAGE_MAIN_RETRY_5S.to_string());
-        let message_retry_delay_ms = env::var("MESSAGE_INGEST_MESSAGE_RETRY_DELAY_MS")
+        let message_retry_delay_ms = env::var("FLARE_CORE_MESSAGE_INGEST_MESSAGE_RETRY_DELAY_MS")
             .ok()
             .and_then(|value| value.parse::<u64>().ok())
             .or_else(|| {
@@ -271,11 +265,11 @@ impl MessageIngestConfig {
             })
             .unwrap_or(5000);
 
-        let redis_url = env::var("MESSAGE_INGEST_REDIS_URL")
+        let redis_url = env::var("FLARE_CORE_MESSAGE_INGEST_REDIS_URL")
             .ok()
             .or_else(|| redis_profile.as_ref().map(|profile| profile.url.clone()));
 
-        let wal_hash_key = env::var("MESSAGE_INGEST_WAL_HASH_KEY")
+        let wal_hash_key = env::var("FLARE_CORE_MESSAGE_INGEST_WAL_HASH_KEY")
             .ok()
             .or_else(|| {
                 service_config
@@ -284,7 +278,7 @@ impl MessageIngestConfig {
             })
             .or_else(|| redis_url.as_ref().map(|_| "storage:wal:buffer".to_string()));
 
-        let wal_ttl_seconds = env::var("MESSAGE_INGEST_WAL_TTL_SECONDS")
+        let wal_ttl_seconds = env::var("FLARE_CORE_MESSAGE_INGEST_WAL_TTL_SECONDS")
             .ok()
             .and_then(|v| v.parse::<u64>().ok())
             .or_else(|| {
@@ -299,15 +293,16 @@ impl MessageIngestConfig {
             })
             .unwrap_or(24 * 3600);
 
-        let wal_replay_enabled = parse_bool(env::var("MESSAGE_INGEST_WAL_REPLAY_ENABLED").ok())
-            .or_else(|| {
-                service_config
-                    .as_ref()
-                    .and_then(|service| service.wal_replay_enabled)
-            })
-            .unwrap_or(wal_hash_key.is_some());
+        let wal_replay_enabled =
+            parse_bool(env::var("FLARE_CORE_MESSAGE_INGEST_WAL_REPLAY_ENABLED").ok())
+                .or_else(|| {
+                    service_config
+                        .as_ref()
+                        .and_then(|service| service.wal_replay_enabled)
+                })
+                .unwrap_or(wal_hash_key.is_some());
 
-        let wal_replay_interval_ms = env::var("MESSAGE_INGEST_WAL_REPLAY_INTERVAL_MS")
+        let wal_replay_interval_ms = env::var("FLARE_CORE_MESSAGE_INGEST_WAL_REPLAY_INTERVAL_MS")
             .ok()
             .and_then(|v| v.parse::<u64>().ok())
             .or_else(|| {
@@ -317,17 +312,18 @@ impl MessageIngestConfig {
             })
             .unwrap_or(1000);
 
-        let wal_replay_error_backoff_ms = env::var("MESSAGE_INGEST_WAL_REPLAY_ERROR_BACKOFF_MS")
-            .ok()
-            .and_then(|v| v.parse::<u64>().ok())
-            .or_else(|| {
-                service_config
-                    .as_ref()
-                    .and_then(|service| service.wal_replay_error_backoff_ms)
-            })
-            .unwrap_or(5000);
+        let wal_replay_error_backoff_ms =
+            env::var("FLARE_CORE_MESSAGE_INGEST_WAL_REPLAY_ERROR_BACKOFF_MS")
+                .ok()
+                .and_then(|v| v.parse::<u64>().ok())
+                .or_else(|| {
+                    service_config
+                        .as_ref()
+                        .and_then(|service| service.wal_replay_error_backoff_ms)
+                })
+                .unwrap_or(5000);
 
-        let wal_replay_batch_limit = env::var("MESSAGE_INGEST_WAL_REPLAY_BATCH_LIMIT")
+        let wal_replay_batch_limit = env::var("FLARE_CORE_MESSAGE_INGEST_WAL_REPLAY_BATCH_LIMIT")
             .ok()
             .and_then(|v| v.parse::<usize>().ok())
             .or_else(|| {
@@ -337,44 +333,47 @@ impl MessageIngestConfig {
             })
             .unwrap_or(256);
 
-        let wal_replay_claim_lease_ms = env::var("MESSAGE_INGEST_WAL_REPLAY_CLAIM_LEASE_MS")
-            .ok()
-            .and_then(|v| v.parse::<u64>().ok())
-            .or_else(|| {
-                service_config
-                    .as_ref()
-                    .and_then(|service| service.wal_replay_claim_lease_ms)
-            })
-            .unwrap_or(30_000);
+        let wal_replay_claim_lease_ms =
+            env::var("FLARE_CORE_MESSAGE_INGEST_WAL_REPLAY_CLAIM_LEASE_MS")
+                .ok()
+                .and_then(|v| v.parse::<u64>().ok())
+                .or_else(|| {
+                    service_config
+                        .as_ref()
+                        .and_then(|service| service.wal_replay_claim_lease_ms)
+                })
+                .unwrap_or(30_000);
 
-        let default_tenant_id = env::var("MESSAGE_INGEST_DEFAULT_TENANT_ID")
+        let default_tenant_id = env::var("FLARE_CORE_MESSAGE_INGEST_DEFAULT_TENANT_ID")
             .ok()
             .map(normalize_tenant_id);
 
-        let default_business_type = env::var("MESSAGE_INGEST_DEFAULT_BUSINESS_TYPE")
+        let default_business_type = env::var("FLARE_CORE_MESSAGE_INGEST_DEFAULT_BUSINESS_TYPE")
             .ok()
             .unwrap_or_else(|| "im".to_string());
 
-        let default_conversation_type = env::var("MESSAGE_INGEST_DEFAULT_SESSION_TYPE")
+        let default_conversation_type = env::var("FLARE_CORE_MESSAGE_INGEST_DEFAULT_SESSION_TYPE")
             .ok()
             .and_then(|v| v.parse::<i32>().ok())
             .unwrap_or(flare_proto::common::ConversationType::Single as i32);
 
-        let default_sender_type = env::var("MESSAGE_INGEST_DEFAULT_SENDER_TYPE")
+        let default_sender_type = env::var("FLARE_CORE_MESSAGE_INGEST_DEFAULT_SENDER_TYPE")
             .ok()
             .unwrap_or_else(|| "user".to_string());
 
-        let reader_endpoint = env::var("MESSAGE_INGEST_READER_ENDPOINT")
+        let reader_endpoint = env::var("FLARE_CORE_MESSAGE_INGEST_READER_ENDPOINT")
             .ok()
             .or_else(|| Some("http://127.0.0.1:60083".to_string()));
 
-        let hook_config = env::var("MESSAGE_INGEST_HOOKS_CONFIG").ok().or_else(|| {
-            service_config
-                .as_ref()
-                .and_then(|service| service.hook_config.clone())
-        });
+        let hook_config = env::var("FLARE_CORE_MESSAGE_INGEST_HOOKS_CONFIG")
+            .ok()
+            .or_else(|| {
+                service_config
+                    .as_ref()
+                    .and_then(|service| service.hook_config.clone())
+            });
 
-        let hook_config_dir = env::var("MESSAGE_INGEST_HOOKS_CONFIG_DIR")
+        let hook_config_dir = env::var("FLARE_CORE_MESSAGE_INGEST_HOOKS_CONFIG_DIR")
             .ok()
             .or_else(|| {
                 service_config
@@ -386,62 +385,62 @@ impl MessageIngestConfig {
         let conversation_service_type = service_config
             .as_ref()
             .and_then(|service| service.conversation_service_type.clone())
-            .or_else(|| env::var("MESSAGE_INGEST_SESSION_SERVICE_TYPE").ok());
+            .or_else(|| env::var("FLARE_CORE_MESSAGE_INGEST_SESSION_SERVICE_TYPE").ok());
 
-        let session_creation_mode = env_or_fallback(
-            "MESSAGE_INGEST_SESSION_CREATION_MODE",
-            "SESSION_CREATION_MODE",
-        )
-        .map(|s| SessionCreationMode::from_config_value(&s))
-        .unwrap_or(SessionCreationMode::Async);
+        let session_creation_mode = env::var("FLARE_CORE_MESSAGE_INGEST_SESSION_CREATION_MODE")
+            .ok()
+            .map(|s| SessionCreationMode::from_config_value(&s))
+            .unwrap_or(SessionCreationMode::Async);
 
-        let conversation_ensure_cache_capacity = env_or_fallback(
-            "MESSAGE_INGEST_CONVERSATION_ENSURE_CACHE_CAPACITY",
-            "CONVERSATION_ENSURE_CACHE_CAPACITY",
-        )
-        .and_then(|v| v.parse::<u64>().ok())
-        .or_else(|| {
-            service_config
-                .as_ref()
-                .and_then(|service| service.conversation_ensure_cache_capacity)
-        })
-        .unwrap_or(100_000);
-        let conversation_ensure_cache_ttl_seconds = env_or_fallback(
-            "MESSAGE_INGEST_CONVERSATION_ENSURE_CACHE_TTL_SECONDS",
-            "CONVERSATION_ENSURE_CACHE_TTL_SECONDS",
-        )
-        .and_then(|v| v.parse::<u64>().ok())
-        .or_else(|| {
-            service_config
-                .as_ref()
-                .and_then(|service| service.conversation_ensure_cache_ttl_seconds)
-        })
-        .unwrap_or(30);
+        let conversation_ensure_cache_capacity =
+            env::var("FLARE_CORE_MESSAGE_INGEST_CONVERSATION_ENSURE_CACHE_CAPACITY")
+                .ok()
+                .and_then(|v| v.parse::<u64>().ok())
+                .or_else(|| {
+                    service_config
+                        .as_ref()
+                        .and_then(|service| service.conversation_ensure_cache_capacity)
+                })
+                .unwrap_or(100_000);
+        let conversation_ensure_cache_ttl_seconds =
+            env::var("FLARE_CORE_MESSAGE_INGEST_CONVERSATION_ENSURE_CACHE_TTL_SECONDS")
+                .ok()
+                .and_then(|v| v.parse::<u64>().ok())
+                .or_else(|| {
+                    service_config
+                        .as_ref()
+                        .and_then(|service| service.conversation_ensure_cache_ttl_seconds)
+                })
+                .unwrap_or(30);
 
         // 从环境变量获取 server_id 和 svid
-        let server_id = env_or_fallback("MESSAGE_INGEST_SERVER_ID", "SERVER_ID");
+        let server_id = env::var("FLARE_CORE_MESSAGE_INGEST_SERVER_ID").ok();
 
-        let svid =
-            env_or_fallback("MESSAGE_INGEST_SVID", "SVID").or_else(|| Some("svid.im".to_string())); // 默认为 svid.im
+        let svid = env::var("FLARE_CORE_MESSAGE_INGEST_SVID")
+            .ok()
+            .or_else(|| Some("svid.im".to_string())); // 默认为 svid.im
 
         let extension_pre_send_timeout_ms =
-            env::var("MESSAGE_INGEST_EXTENSION_PRE_SEND_TIMEOUT_MS")
+            env::var("FLARE_CORE_MESSAGE_INGEST_EXTENSION_PRE_SEND_TIMEOUT_MS")
                 .ok()
                 .and_then(|v| v.parse::<u64>().ok())
                 .unwrap_or(1500);
-        let extension_tenant_allowlist =
-            parse_csv_strings(env::var("MESSAGE_INGEST_EXTENSION_TENANT_ALLOWLIST").ok());
-        let extension_hook_message_type_allowlist =
-            parse_csv_i32(env::var("MESSAGE_INGEST_EXTENSION_HOOK_MESSAGE_TYPE_ALLOWLIST").ok());
+        let extension_tenant_allowlist = parse_csv_strings(
+            env::var("FLARE_CORE_MESSAGE_INGEST_EXTENSION_TENANT_ALLOWLIST").ok(),
+        );
+        let extension_hook_message_type_allowlist = parse_csv_i32(
+            env::var("FLARE_CORE_MESSAGE_INGEST_EXTENSION_HOOK_MESSAGE_TYPE_ALLOWLIST").ok(),
+        );
 
-        let metrics_enabled = parse_bool(env::var("MESSAGE_INGEST_METRICS_ENABLED").ok())
-            .or_else(|| {
-                service_config
-                    .as_ref()
-                    .and_then(|service| service.metrics_enabled)
-            })
-            .unwrap_or(true);
-        let metrics_address = env::var("MESSAGE_INGEST_METRICS_ADDRESS")
+        let metrics_enabled =
+            parse_bool(env::var("FLARE_CORE_MESSAGE_INGEST_METRICS_ENABLED").ok())
+                .or_else(|| {
+                    service_config
+                        .as_ref()
+                        .and_then(|service| service.metrics_enabled)
+                })
+                .unwrap_or(true);
+        let metrics_address = env::var("FLARE_CORE_MESSAGE_INGEST_METRICS_ADDRESS")
             .ok()
             .or_else(|| {
                 service_config
@@ -449,7 +448,7 @@ impl MessageIngestConfig {
                     .and_then(|service| service.metrics_address.clone())
             })
             .unwrap_or_else(|| "0.0.0.0".to_string());
-        let metrics_port = env::var("MESSAGE_INGEST_METRICS_PORT")
+        let metrics_port = env::var("FLARE_CORE_MESSAGE_INGEST_METRICS_PORT")
             .ok()
             .and_then(|value| value.parse::<u16>().ok())
             .or_else(|| {
@@ -458,7 +457,7 @@ impl MessageIngestConfig {
                     .and_then(|service| service.metrics_port)
             })
             .unwrap_or(19180);
-        let metrics_path = env::var("MESSAGE_INGEST_METRICS_PATH")
+        let metrics_path = env::var("FLARE_CORE_MESSAGE_INGEST_METRICS_PATH")
             .ok()
             .or_else(|| {
                 service_config
@@ -471,7 +470,7 @@ impl MessageIngestConfig {
         metrics.enabled = metrics_enabled;
 
         let send_rate_limit_enabled =
-            parse_bool(env::var("MESSAGE_INGEST_SEND_RATE_LIMIT_ENABLED").ok())
+            parse_bool(env::var("FLARE_CORE_MESSAGE_INGEST_SEND_RATE_LIMIT_ENABLED").ok())
                 .or_else(|| {
                     service_config
                         .as_ref()
@@ -479,7 +478,7 @@ impl MessageIngestConfig {
                 })
                 .unwrap_or(false);
         let send_rate_limit_tenant_per_second =
-            env::var("MESSAGE_INGEST_SEND_RATE_LIMIT_TENANT_PER_SECOND")
+            env::var("FLARE_CORE_MESSAGE_INGEST_SEND_RATE_LIMIT_TENANT_PER_SECOND")
                 .ok()
                 .and_then(|value| value.parse::<u32>().ok())
                 .or_else(|| {
@@ -489,7 +488,7 @@ impl MessageIngestConfig {
                 })
                 .unwrap_or(0);
         let send_rate_limit_tenant_sender_per_second =
-            env::var("MESSAGE_INGEST_SEND_RATE_LIMIT_TENANT_SENDER_PER_SECOND")
+            env::var("FLARE_CORE_MESSAGE_INGEST_SEND_RATE_LIMIT_TENANT_SENDER_PER_SECOND")
                 .ok()
                 .and_then(|value| value.parse::<u32>().ok())
                 .or_else(|| {
@@ -499,7 +498,7 @@ impl MessageIngestConfig {
                 })
                 .unwrap_or(0);
         let send_rate_limit_tenant_conversation_per_second =
-            env::var("MESSAGE_INGEST_SEND_RATE_LIMIT_TENANT_CONVERSATION_PER_SECOND")
+            env::var("FLARE_CORE_MESSAGE_INGEST_SEND_RATE_LIMIT_TENANT_CONVERSATION_PER_SECOND")
                 .ok()
                 .and_then(|value| value.parse::<u32>().ok())
                 .or_else(|| {
@@ -508,17 +507,18 @@ impl MessageIngestConfig {
                         .and_then(|service| service.send_rate_limit_tenant_conversation_per_second)
                 })
                 .unwrap_or(0);
-        let send_rate_limit_window_ms = env::var("MESSAGE_INGEST_SEND_RATE_LIMIT_WINDOW_MS")
-            .ok()
-            .and_then(|value| value.parse::<u64>().ok())
-            .or_else(|| {
-                service_config
-                    .as_ref()
-                    .and_then(|service| service.send_rate_limit_window_ms)
-            })
-            .unwrap_or(1000);
+        let send_rate_limit_window_ms =
+            env::var("FLARE_CORE_MESSAGE_INGEST_SEND_RATE_LIMIT_WINDOW_MS")
+                .ok()
+                .and_then(|value| value.parse::<u64>().ok())
+                .or_else(|| {
+                    service_config
+                        .as_ref()
+                        .and_then(|service| service.send_rate_limit_window_ms)
+                })
+                .unwrap_or(1000);
         let send_rate_limit_max_tracked_keys =
-            env::var("MESSAGE_INGEST_SEND_RATE_LIMIT_MAX_TRACKED_KEYS")
+            env::var("FLARE_CORE_MESSAGE_INGEST_SEND_RATE_LIMIT_MAX_TRACKED_KEYS")
                 .ok()
                 .and_then(|value| value.parse::<usize>().ok())
                 .or_else(|| {
@@ -527,7 +527,7 @@ impl MessageIngestConfig {
                         .and_then(|service| service.send_rate_limit_max_tracked_keys)
                 })
                 .unwrap_or(200_000);
-        let send_publish_timeout_ms = env::var("MESSAGE_INGEST_SEND_PUBLISH_TIMEOUT_MS")
+        let send_publish_timeout_ms = env::var("FLARE_CORE_MESSAGE_INGEST_SEND_PUBLISH_TIMEOUT_MS")
             .ok()
             .and_then(|value| value.parse::<u64>().ok())
             .or_else(|| {
@@ -536,16 +536,17 @@ impl MessageIngestConfig {
                     .and_then(|service| service.send_publish_timeout_ms)
             })
             .unwrap_or(5000);
-        let tenant_runtime_postgres_url = env::var("MESSAGE_INGEST_TENANT_RUNTIME_POSTGRES_URL")
-            .ok()
-            .filter(|value| !value.trim().is_empty())
-            .or_else(|| {
-                let profile = service_config
-                    .as_ref()
-                    .and_then(|service| service.postgres.as_deref())?;
-                app.and_then(|cfg| cfg.postgres_profile(profile))
-                    .map(|profile| profile.url.clone())
-            });
+        let tenant_runtime_postgres_url =
+            env::var("FLARE_CORE_MESSAGE_INGEST_TENANT_RUNTIME_POSTGRES_URL")
+                .ok()
+                .filter(|value| !value.trim().is_empty())
+                .or_else(|| {
+                    let profile = service_config
+                        .as_ref()
+                        .and_then(|service| service.postgres.as_deref())?;
+                    app.and_then(|cfg| cfg.postgres_profile(profile))
+                        .map(|profile| profile.url.clone())
+                });
 
         Self {
             mq_backend,

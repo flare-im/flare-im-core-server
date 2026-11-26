@@ -46,7 +46,7 @@ pub struct GrpcResourceAccess {
     pub signer: Arc<SignedContextSigner>,
 }
 
-/// Business resource authorities by namespace (`FLARE_PLUGIN_RESOURCE_AUTHORITIES`,
+/// Business resource authorities by namespace (`FLARE_CORE_PLUGIN_RESOURCE_AUTHORITIES`,
 /// `<namespace>=<grpc authority>` pairs separated by commas, e.g. `im.group=http://group:50061`).
 /// Core knows no business resource: a business read goes to the authority of the longest
 /// registered namespace its capability id lies in, and to nothing when none is registered.

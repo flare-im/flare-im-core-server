@@ -1,5 +1,5 @@
 //! `PurgeConversationHistory` 逐 RPC 验签（REL-03 会话管理验签第 ② 步）：经 gRPC 处理器的入口，
-//! 只收部署信任的业务集成服务签名（`FLARE_TRUSTED_INTEGRATION_PRINCIPALS`），
+//! 只收部署信任的业务集成服务签名（`FLARE_CORE_TRUSTED_INTEGRATION_PRINCIPALS`），
 //! 租户取签名里的，没配验证器时 fail closed。
 //!
 //! 请求故意带非法参数（负的 `before_epoch`）：通过验签的请求在领域层被参数校验拒绝

@@ -81,7 +81,7 @@ impl StorageWriterConfig {
         };
 
         // 解析 JetStream 配置引用
-        let jetstream_url = env::var("STORAGE_JETSTREAM_URL")
+        let jetstream_url = env::var("FLARE_CORE_STORAGE_JETSTREAM_URL")
             .ok()
             .or_else(|| {
                 if let Some(jetstream_name) = &service_config.jetstream {
@@ -93,17 +93,17 @@ impl StorageWriterConfig {
             })
             .unwrap_or_else(|| "nats://127.0.0.1:24222".to_string());
 
-        let jetstream_group = env::var("STORAGE_JETSTREAM_GROUP")
+        let jetstream_group = env::var("FLARE_CORE_STORAGE_JETSTREAM_GROUP")
             .ok()
             .or_else(|| service_config.consumer_group.clone())
             .unwrap_or_else(|| STORAGE_GROUP_DEFAULT.to_string());
 
         let jetstream_ack_topic = Some(
-            env::var("STORAGE_JETSTREAM_ACK_SUBJECT")
+            env::var("FLARE_CORE_STORAGE_JETSTREAM_ACK_SUBJECT")
                 .unwrap_or_else(|_| TOPIC_PUSH_ACKS.to_string()),
         );
 
-        let jetstream_timeout_ms = env::var("STORAGE_JETSTREAM_TIMEOUT_MS")
+        let jetstream_timeout_ms = env::var("FLARE_CORE_STORAGE_JETSTREAM_TIMEOUT_MS")
             .ok()
             .and_then(|v| v.parse::<u64>().ok())
             .or_else(|| {
@@ -118,18 +118,18 @@ impl StorageWriterConfig {
             .jetstream
             .as_ref()
             .and_then(|jetstream_name| app.jetstream_profile(jetstream_name));
-        let jetstream_retries = env::var("STORAGE_JETSTREAM_RETRIES")
+        let jetstream_retries = env::var("FLARE_CORE_STORAGE_JETSTREAM_RETRIES")
             .ok()
             .and_then(|v| v.parse::<u32>().ok())
             .or_else(|| jetstream_profile.and_then(|profile| profile.retries))
             .unwrap_or(8);
-        let jetstream_retry_backoff_ms = env::var("STORAGE_JETSTREAM_RETRY_BACKOFF_MS")
+        let jetstream_retry_backoff_ms = env::var("FLARE_CORE_STORAGE_JETSTREAM_RETRY_BACKOFF_MS")
             .ok()
             .and_then(|v| v.parse::<u64>().ok())
             .or_else(|| jetstream_profile.and_then(|profile| profile.retry_backoff_ms))
             .unwrap_or(25);
 
-        let kafka_brokers = env::var("STORAGE_KAFKA_BROKERS")
+        let kafka_brokers = env::var("FLARE_CORE_STORAGE_KAFKA_BROKERS")
             .ok()
             .map(|v| {
                 v.split(',')
@@ -141,43 +141,43 @@ impl StorageWriterConfig {
             .filter(|v| !v.is_empty())
             .or_else(|| kafka_profile.map(|p| p.brokers.clone()))
             .unwrap_or_else(|| vec!["127.0.0.1:29092".to_string()]);
-        let kafka_client_id = env::var("STORAGE_KAFKA_CLIENT_ID")
+        let kafka_client_id = env::var("FLARE_CORE_STORAGE_KAFKA_CLIENT_ID")
             .ok()
             .or_else(|| kafka_profile.and_then(|p| p.client_id.clone()))
             .unwrap_or_else(|| "flare-im-storage-writer".to_string());
         let kafka_options = kafka_profile.map(|p| p.options.clone()).unwrap_or_default();
-        let message_dlq_topic = env::var("STORAGE_MESSAGE_DLQ_TOPIC")
+        let message_dlq_topic = env::var("FLARE_CORE_STORAGE_MESSAGE_DLQ_TOPIC")
             .ok()
             .or_else(|| service_config.message_dlq_topic.clone())
             .unwrap_or_else(|| TOPIC_MESSAGE_MAIN_DLQ.to_string());
-        let message_retry_topic = env::var("STORAGE_MESSAGE_RETRY_TOPIC")
+        let message_retry_topic = env::var("FLARE_CORE_STORAGE_MESSAGE_RETRY_TOPIC")
             .ok()
             .or_else(|| service_config.message_retry_topic.clone())
             .unwrap_or_else(|| TOPIC_MESSAGE_STORAGE_RETRY_5S.to_string());
-        let message_retry_delay_ms = env::var("STORAGE_MESSAGE_RETRY_DELAY_MS")
+        let message_retry_delay_ms = env::var("FLARE_CORE_STORAGE_MESSAGE_RETRY_DELAY_MS")
             .ok()
             .and_then(|value| value.parse::<u64>().ok())
             .or(service_config.message_retry_delay_ms)
             .unwrap_or(5000);
 
         // 批量消费配置
-        let max_poll_records = env::var("STORAGE_MAX_POLL_RECORDS")
+        let max_poll_records = env::var("FLARE_CORE_STORAGE_MAX_POLL_RECORDS")
             .ok()
             .and_then(|v| v.parse::<usize>().ok())
             .unwrap_or(32);
 
-        let fetch_min_bytes = env::var("STORAGE_FETCH_MIN_BYTES")
+        let fetch_min_bytes = env::var("FLARE_CORE_STORAGE_FETCH_MIN_BYTES")
             .ok()
             .and_then(|v| v.parse::<usize>().ok())
             .unwrap_or(1024);
 
-        let fetch_max_wait_ms = env::var("STORAGE_FETCH_MAX_WAIT_MS")
+        let fetch_max_wait_ms = env::var("FLARE_CORE_STORAGE_FETCH_MAX_WAIT_MS")
             .ok()
             .and_then(|v| v.parse::<u64>().ok())
             .unwrap_or(5);
 
         // 解析 Redis 配置引用（WAL 存储）
-        let redis_url = env::var("STORAGE_REDIS_URL").ok().or_else(|| {
+        let redis_url = env::var("FLARE_CORE_STORAGE_REDIS_URL").ok().or_else(|| {
             if let Some(redis_name) = &service_config.wal_store {
                 app.redis_profile(redis_name)
                     .map(|profile| profile.url.clone())
@@ -186,12 +186,12 @@ impl StorageWriterConfig {
             }
         });
 
-        let redis_hot_ttl_seconds = env::var("STORAGE_REDIS_HOT_TTL_SECONDS")
+        let redis_hot_ttl_seconds = env::var("FLARE_CORE_STORAGE_REDIS_HOT_TTL_SECONDS")
             .ok()
             .and_then(|v| v.parse::<u64>().ok())
             .unwrap_or(7 * 24 * 3600);
 
-        let redis_hot_tail_limit = env::var("STORAGE_REDIS_HOT_TAIL_LIMIT")
+        let redis_hot_tail_limit = env::var("FLARE_CORE_STORAGE_REDIS_HOT_TAIL_LIMIT")
             .ok()
             .and_then(|v| v.parse::<usize>().ok())
             .or(service_config.redis_hot_tail_limit)
@@ -201,22 +201,26 @@ impl StorageWriterConfig {
         // Redis 不可达时一次调用在几秒内失败，不卡住消费者；取值无效时启动即失败。
         let redis_limits = RedisConnectionLimits::from_env_values(
             (
-                "STORAGE_REDIS_CONNECT_TIMEOUT_MS",
-                env::var("STORAGE_REDIS_CONNECT_TIMEOUT_MS").ok().as_deref(),
-            ),
-            (
-                "STORAGE_REDIS_RESPONSE_TIMEOUT_MS",
-                env::var("STORAGE_REDIS_RESPONSE_TIMEOUT_MS")
+                "FLARE_CORE_STORAGE_REDIS_CONNECT_TIMEOUT_MS",
+                env::var("FLARE_CORE_STORAGE_REDIS_CONNECT_TIMEOUT_MS")
                     .ok()
                     .as_deref(),
             ),
             (
-                "STORAGE_REDIS_CONNECT_RETRIES",
-                env::var("STORAGE_REDIS_CONNECT_RETRIES").ok().as_deref(),
+                "FLARE_CORE_STORAGE_REDIS_RESPONSE_TIMEOUT_MS",
+                env::var("FLARE_CORE_STORAGE_REDIS_RESPONSE_TIMEOUT_MS")
+                    .ok()
+                    .as_deref(),
+            ),
+            (
+                "FLARE_CORE_STORAGE_REDIS_CONNECT_RETRIES",
+                env::var("FLARE_CORE_STORAGE_REDIS_CONNECT_RETRIES")
+                    .ok()
+                    .as_deref(),
             ),
         )?;
 
-        let wal_hash_key = env::var("STORAGE_WAL_HASH_KEY")
+        let wal_hash_key = env::var("FLARE_CORE_STORAGE_WAL_HASH_KEY")
             .ok()
             .or_else(|| service_config.wal_hash_key.clone())
             .or_else(|| redis_url.as_ref().map(|_| "storage:wal:buffer".to_string()));
@@ -224,61 +228,63 @@ impl StorageWriterConfig {
         // 解析 PostgreSQL 配置引用（可选）
         let postgres_profile_name = service_config.postgres.as_deref();
         let postgres_profile = postgres_profile_name.and_then(|name| app.postgres_profile(name));
-        let postgres_url = env::var("STORAGE_POSTGRES_URL")
+        let postgres_url = env::var("FLARE_CORE_STORAGE_POSTGRES_URL")
             .ok()
             .or_else(|| postgres_profile.map(|profile| profile.url.clone()));
 
         // PostgreSQL 连接池配置（优化性能）
-        let postgres_max_connections = env::var("STORAGE_POSTGRES_MAX_CONNECTIONS")
+        let postgres_max_connections = env::var("FLARE_CORE_STORAGE_POSTGRES_MAX_CONNECTIONS")
             .ok()
             .and_then(|v| v.parse::<u32>().ok())
             .or_else(|| postgres_profile.and_then(|profile| profile.max_connections))
             .unwrap_or(50); // 默认 50 个连接（适合高并发写入）
 
-        let postgres_min_connections = env::var("STORAGE_POSTGRES_MIN_CONNECTIONS")
+        let postgres_min_connections = env::var("FLARE_CORE_STORAGE_POSTGRES_MIN_CONNECTIONS")
             .ok()
             .and_then(|v| v.parse::<u32>().ok())
             .or_else(|| postgres_profile.and_then(|profile| profile.min_connections))
             .unwrap_or(10); // 默认保持 10 个最小连接
 
-        let postgres_acquire_timeout_seconds = env::var("STORAGE_POSTGRES_ACQUIRE_TIMEOUT_SECONDS")
-            .ok()
-            .and_then(|v| v.parse::<u64>().ok())
-            .or_else(|| postgres_profile.and_then(|profile| profile.acquire_timeout_seconds))
-            .unwrap_or(30); // 默认 30 秒获取连接超时
+        let postgres_acquire_timeout_seconds =
+            env::var("FLARE_CORE_STORAGE_POSTGRES_ACQUIRE_TIMEOUT_SECONDS")
+                .ok()
+                .and_then(|v| v.parse::<u64>().ok())
+                .or_else(|| postgres_profile.and_then(|profile| profile.acquire_timeout_seconds))
+                .unwrap_or(30); // 默认 30 秒获取连接超时
 
-        let postgres_idle_timeout_seconds = env::var("STORAGE_POSTGRES_IDLE_TIMEOUT_SECONDS")
-            .ok()
-            .and_then(|v| v.parse::<u64>().ok())
-            .or_else(|| postgres_profile.and_then(|profile| profile.idle_timeout_seconds))
-            .unwrap_or(600); // 默认 10 分钟空闲超时
+        let postgres_idle_timeout_seconds =
+            env::var("FLARE_CORE_STORAGE_POSTGRES_IDLE_TIMEOUT_SECONDS")
+                .ok()
+                .and_then(|v| v.parse::<u64>().ok())
+                .or_else(|| postgres_profile.and_then(|profile| profile.idle_timeout_seconds))
+                .unwrap_or(600); // 默认 10 分钟空闲超时
 
-        let postgres_max_lifetime_seconds = env::var("STORAGE_POSTGRES_MAX_LIFETIME_SECONDS")
-            .ok()
-            .and_then(|v| v.parse::<u64>().ok())
-            .or_else(|| postgres_profile.and_then(|profile| profile.max_lifetime_seconds))
-            .unwrap_or(3600); // 默认 1 小时连接最大生命周期
+        let postgres_max_lifetime_seconds =
+            env::var("FLARE_CORE_STORAGE_POSTGRES_MAX_LIFETIME_SECONDS")
+                .ok()
+                .and_then(|v| v.parse::<u64>().ok())
+                .or_else(|| postgres_profile.and_then(|profile| profile.max_lifetime_seconds))
+                .unwrap_or(3600); // 默认 1 小时连接最大生命周期
 
-        let media_service_endpoint = env::var("MEDIA_SERVICE_ENDPOINT").ok();
+        let media_service_endpoint = env::var("FLARE_CORE_MEDIA_SERVICE_ENDPOINT").ok();
 
-        let metrics_enabled = parse_bool_env("STORAGE_WRITER_METRICS_ENABLED")
-            .or_else(|| parse_bool_env("STORAGE_METRICS_ENABLED"))
+        let metrics_enabled = parse_bool_env("FLARE_CORE_STORAGE_WRITER_METRICS_ENABLED")
             .or(service_config.metrics_enabled)
             .unwrap_or(true);
-        let metrics_address = env::var("STORAGE_WRITER_METRICS_ADDRESS")
+        let metrics_address = env::var("FLARE_CORE_STORAGE_WRITER_METRICS_ADDRESS")
             .ok()
-            .or_else(|| env::var("STORAGE_METRICS_ADDRESS").ok())
+            .or_else(|| env::var("FLARE_CORE_STORAGE_METRICS_ADDRESS").ok())
             .or_else(|| service_config.metrics_address.clone())
             .unwrap_or_else(|| "0.0.0.0".to_string());
-        let metrics_port = env::var("STORAGE_WRITER_METRICS_PORT")
+        let metrics_port = env::var("FLARE_CORE_STORAGE_WRITER_METRICS_PORT")
             .ok()
-            .or_else(|| env::var("STORAGE_METRICS_PORT").ok())
+            .or_else(|| env::var("FLARE_CORE_STORAGE_METRICS_PORT").ok())
             .and_then(|value| value.parse::<u16>().ok())
             .or(service_config.metrics_port)
             .unwrap_or(19182);
-        let metrics_path = env::var("STORAGE_WRITER_METRICS_PATH")
+        let metrics_path = env::var("FLARE_CORE_STORAGE_WRITER_METRICS_PATH")
             .ok()
-            .or_else(|| env::var("STORAGE_METRICS_PATH").ok())
+            .or_else(|| env::var("FLARE_CORE_STORAGE_METRICS_PATH").ok())
             .or_else(|| service_config.metrics_path.clone())
             .unwrap_or_else(|| "/metrics".to_string());
         let mut metrics =

@@ -139,8 +139,8 @@ pub async fn initialize(
         use flare_im_core_contracts::service_names::{STORAGE_READER, get_service_name};
         let storage_reader_service = get_service_name(STORAGE_READER);
         let explicit_url = storage_reader_url(
-            std::env::var("CONVERSATION_STORAGE_READER_SERVICE_URL").ok(),
-            std::env::var("STORAGE_READER_GRPC_ADDR").ok(),
+            std::env::var("FLARE_CORE_CONVERSATION_STORAGE_READER_SERVICE_URL").ok(),
+            std::env::var("FLARE_CORE_STORAGE_READER_GRPC_ADDR").ok(),
         )?;
         let discover_name = storage_reader_service.clone();
         let provider =
@@ -186,19 +186,19 @@ pub async fn initialize(
 
     // 10. 构建 gRPC 处理器
     // PurgeConversationHistory 逐 RPC 验受信业务集成服务的签名；没配公钥时该 RPC fail closed。
-    let purge_verifier = match std::env::var("FLARE_INTERNAL_CTX_PUBLIC_KEY") {
+    let purge_verifier = match std::env::var("FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY") {
         Ok(material) => Some(
             SignedContextVerifier::from_public_key(&material).map_err(|_| {
                 ErrorBuilder::new(
                     ErrorCode::ConfigurationError,
-                    "invalid FLARE_INTERNAL_CTX_PUBLIC_KEY for conversation",
+                    "invalid FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY for conversation",
                 )
                 .build_error()
             })?,
         ),
         Err(_) => {
             tracing::warn!(
-                "FLARE_INTERNAL_CTX_PUBLIC_KEY is missing; PurgeConversationHistory fails closed"
+                "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY is missing; PurgeConversationHistory fails closed"
             );
             None
         }
@@ -230,7 +230,7 @@ pub async fn initialize(
         ),
         Ok(None) => {
             tracing::warn!(
-                "FLARE_INTERNAL_CTX_PUBLIC_KEY(S) missing; conversation admin RPCs fail closed"
+                "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY(S) missing; conversation admin RPCs fail closed"
             );
             None
         }
@@ -288,8 +288,8 @@ pub async fn initialize(
     })
 }
 
-/// Storage Reader 的固定地址只认一个变量：`CONVERSATION_STORAGE_READER_SERVICE_URL`（见
-/// [`explicit_storage_reader_url`]）。旧变量 `STORAGE_READER_GRPC_ADDR`（`host:port`，曾只在单条查询
+/// Storage Reader 的固定地址只认一个变量：`FLARE_CORE_CONVERSATION_STORAGE_READER_SERVICE_URL`（见
+/// [`explicit_storage_reader_url`]）。旧变量 `FLARE_CORE_STORAGE_READER_GRPC_ADDR`（`host:port`，曾只在单条查询
 /// 与批量扇出的回退里各读一次，批量路径的默认端口 50091 实为 push-proxy）仍兼容：新变量没设时
 /// 采用它并告警改名；两个都设时以新变量为准，告警旧变量被忽略。旧变量因此从「服务发现缺失或
 /// 失败时的回退」变成了与新变量同义的固定地址：设了就不做服务发现。
@@ -301,7 +301,7 @@ fn storage_reader_url(url: Option<String>, legacy_addr: Option<String>) -> Resul
     Ok(match (url, legacy) {
         (Some(url), Some(_)) => {
             tracing::warn!(
-                "STORAGE_READER_GRPC_ADDR is ignored because CONVERSATION_STORAGE_READER_SERVICE_URL is set; remove the old variable"
+                "FLARE_CORE_STORAGE_READER_GRPC_ADDR is ignored because FLARE_CORE_CONVERSATION_STORAGE_READER_SERVICE_URL is set; remove the old variable"
             );
             Some(url)
         }
@@ -314,7 +314,7 @@ fn storage_reader_url(url: Option<String>, legacy_addr: Option<String>) -> Resul
             };
             tracing::warn!(
                 url = %url,
-                "STORAGE_READER_GRPC_ADDR is deprecated; set CONVERSATION_STORAGE_READER_SERVICE_URL instead"
+                "FLARE_CORE_STORAGE_READER_GRPC_ADDR is deprecated; set FLARE_CORE_CONVERSATION_STORAGE_READER_SERVICE_URL instead"
             );
             Some(url)
         }
@@ -322,7 +322,7 @@ fn storage_reader_url(url: Option<String>, legacy_addr: Option<String>) -> Resul
     })
 }
 
-/// `CONVERSATION_STORAGE_READER_SERVICE_URL`：Storage Reader 的显式地址。设了就直连、不做服务发现，
+/// `FLARE_CORE_CONVERSATION_STORAGE_READER_SERVICE_URL`：Storage Reader 的显式地址。设了就直连、不做服务发现，
 /// 单容器 static 注册模式由 `release/supervise-core.toml` 写成容器内的监听地址。只收
 /// `http://`、`https://`；空值等于没设。
 fn explicit_storage_reader_url(raw: Option<String>) -> Result<Option<String>> {
@@ -337,7 +337,7 @@ fn explicit_storage_reader_url(raw: Option<String>) -> Result<Option<String>> {
     } else {
         Err(ErrorBuilder::new(
             ErrorCode::ConfigurationError,
-            "CONVERSATION_STORAGE_READER_SERVICE_URL must be an http:// or https:// URL",
+            "FLARE_CORE_CONVERSATION_STORAGE_READER_SERVICE_URL must be an http:// or https:// URL",
         )
         .build_error())
     }
@@ -369,7 +369,7 @@ where
             );
             tracing::warn!(
                 url,
-                "Storage Reader service discovery not configured and no address set; using the single-Cell default (set CONVERSATION_STORAGE_READER_SERVICE_URL)"
+                "Storage Reader service discovery not configured and no address set; using the single-Cell default (set FLARE_CORE_CONVERSATION_STORAGE_READER_SERVICE_URL)"
             );
             StorageReaderClient::with_static_endpoint(url)?
         }
@@ -481,7 +481,11 @@ mod tests {
             storage_reader_url(Some("http://reader:60083".into()), None).unwrap(),
             Some("http://reader:60083".to_string())
         );
-        assert!(!captured.text().contains("STORAGE_READER_GRPC_ADDR"));
+        assert!(
+            !captured
+                .text()
+                .contains("FLARE_CORE_STORAGE_READER_GRPC_ADDR")
+        );
 
         // 旧名：host:port 补成 http://，告警改名。
         assert_eq!(
@@ -491,7 +495,7 @@ mod tests {
         assert!(
             captured
                 .text()
-                .contains("STORAGE_READER_GRPC_ADDR is deprecated"),
+                .contains("FLARE_CORE_STORAGE_READER_GRPC_ADDR is deprecated"),
             "{}",
             captured.text()
         );
@@ -508,7 +512,7 @@ mod tests {
         assert!(
             captured
                 .text()
-                .contains("STORAGE_READER_GRPC_ADDR is ignored")
+                .contains("FLARE_CORE_STORAGE_READER_GRPC_ADDR is ignored")
         );
 
         // 新变量格式错仍拒绝启动；旧变量为空等于没设。

@@ -186,7 +186,7 @@ impl HookDefinition {
         Ok(())
     }
 
-    /// `FLARE_REGISTRY_MODE=static` 没有注册中心：gRPC 目标必须是明确的 http(s) 地址。
+    /// `FLARE_CORE_REGISTRY_MODE=static` 没有注册中心：gRPC 目标必须是明确的 http(s) 地址。
     pub fn validate_static_route(&self) -> Result<()> {
         if let HookTransportConfig::Grpc { endpoint, .. } = &self.transport {
             let explicit_http = endpoint.starts_with("http://") || endpoint.starts_with("https://");
@@ -195,7 +195,7 @@ impl HookDefinition {
                 return Err(ErrorBuilder::new(
                     ErrorCode::ConfigurationError,
                     format!(
-                        "pre_send hook {} requires an explicit private http(s) gRPC URI in FLARE_REGISTRY_MODE=static; discovery:// routes cannot resolve",
+                        "pre_send hook {} requires an explicit private http(s) gRPC URI in FLARE_CORE_REGISTRY_MODE=static; discovery:// routes cannot resolve",
                         self.name
                     ),
                 )

@@ -1,12 +1,12 @@
 //! `flare-api-gateway/.env.example` 只列 API Gateway 真正读取、且登记在 env_registry 的变量。
 //!
-//! 示例文件曾整份停在旧前缀 `FLARE_CORE_GATEWAY_*` 上（网关早已只读 `FLARE_API_GATEWAY_*`），
+//! 示例文件曾整份停在旧前缀 `FLARE_CORE_GATEWAY_*` 上（网关早已只读 `FLARE_CORE_API_GATEWAY_*`），
 //! 还列着网关从不读取的变量；照着它配置的部署全部静默不生效。
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::PathBuf;
 
-const API_PREFIX: &str = "FLARE_API_GATEWAY_";
+const API_PREFIX: &str = "FLARE_CORE_API_GATEWAY_";
 
 #[test]
 fn env_example_lists_only_registered_api_gateway_variables() {
@@ -56,7 +56,7 @@ fn example_keys(text: &str) -> BTreeSet<String> {
         .collect()
 }
 
-/// env_registry 里每个变量的属主：`env(\n "KEY",\n EnvOwner::X,` 或单行写法。
+/// env_registry 里每个变量的属主：`env("KEY", Owner, Purpose)`（rustfmt 可能折行）。
 fn registered_owners(source: &str) -> BTreeMap<String, String> {
     let mut owners = BTreeMap::new();
     let mut rest = source;
@@ -67,21 +67,20 @@ fn registered_owners(source: &str) -> BTreeMap<String, String> {
         let Some(close) = after.find('"') else { break };
         let key = &after[..close];
         let tail = &after[close + 1..];
-        if let Some(owner_at) = tail.find("EnvOwner::") {
-            let owner: String = tail[owner_at + "EnvOwner::".len()..]
-                .chars()
-                .take_while(|ch| ch.is_ascii_alphanumeric())
-                .collect();
-            if is_env_key(key) {
-                owners.insert(key.to_string(), owner);
-            }
+        let owner: String = tail
+            .trim_start_matches(|ch: char| ch == ',' || ch.is_whitespace())
+            .chars()
+            .take_while(|ch| ch.is_ascii_alphanumeric())
+            .collect();
+        if is_env_key(key) && !owner.is_empty() {
+            owners.insert(key.to_string(), owner);
         }
         rest = tail;
     }
     owners
 }
 
-/// API Gateway 读取的变量：`GatewaySettings` 在 API 作用域拼出的 `FLARE_API_GATEWAY_<NAME>`
+/// API Gateway 读取的变量：`GatewaySettings` 在 API 作用域拼出的 `FLARE_CORE_API_GATEWAY_<NAME>`
 /// （config.rs 里 `scope,` 后紧跟 `"NAME"` 的写法，可跨行），以及网关源码里直接写出的变量名字面量。
 fn api_gateway_reads(root: &std::path::Path) -> BTreeSet<String> {
     let mut read = BTreeSet::new();

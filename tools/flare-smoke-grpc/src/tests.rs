@@ -960,20 +960,20 @@ fn sources_never_build_unsigned_identity_metadata() {
 }
 
 /// 真实 PostgreSQL（带 Core 迁移）上的端到端：假 Ingest 验签 + 只读会话回读。
-/// 需要一次性的库：FLARE_SMOKE_GRPC_LIVE_PG_PORT（127.0.0.1 上，库 flare_core）与
-/// FLARE_SMOKE_GRPC_LIVE_PG_PASSWORD_FILE（角色 flare_core_app 的 600 口令文件）。
+/// 需要一次性的库：FLARE_CORE_SMOKE_GRPC_LIVE_PG_PORT（127.0.0.1 上，库 flare_core）与
+/// FLARE_CORE_SMOKE_GRPC_LIVE_PG_PASSWORD_FILE（角色 flare_core_app 的 600 口令文件）。
 /// 测试会写入一组夹具行（随机 e2e 租户），只用于一次性库。
 #[tokio::test]
 #[ignore = "needs a throwaway PostgreSQL with Core migrations"]
 async fn live_postgres_read_back_is_read_only() {
     use sqlx::Connection;
-    let port: u16 = std::env::var("FLARE_SMOKE_GRPC_LIVE_PG_PORT")
-        .expect("FLARE_SMOKE_GRPC_LIVE_PG_PORT")
+    let port: u16 = std::env::var("FLARE_CORE_SMOKE_GRPC_LIVE_PG_PORT")
+        .expect("FLARE_CORE_SMOKE_GRPC_LIVE_PG_PORT")
         .parse()
         .unwrap();
     let password_file = PathBuf::from(
-        std::env::var("FLARE_SMOKE_GRPC_LIVE_PG_PASSWORD_FILE")
-            .expect("FLARE_SMOKE_GRPC_LIVE_PG_PASSWORD_FILE"),
+        std::env::var("FLARE_CORE_SMOKE_GRPC_LIVE_PG_PASSWORD_FILE")
+            .expect("FLARE_CORE_SMOKE_GRPC_LIVE_PG_PASSWORD_FILE"),
     );
     let password =
         secret_file::read_db_password(&password_file, "flare_core_app", "flare_core").unwrap();
@@ -1090,13 +1090,13 @@ async fn live_postgres_read_back_is_read_only() {
 #[ignore = "needs a throwaway PostgreSQL with Core migrations"]
 async fn live_postgres_conversation_seq_follows_the_conversation_list() {
     use sqlx::Connection;
-    let port: u16 = std::env::var("FLARE_SMOKE_GRPC_LIVE_PG_PORT")
-        .expect("FLARE_SMOKE_GRPC_LIVE_PG_PORT")
+    let port: u16 = std::env::var("FLARE_CORE_SMOKE_GRPC_LIVE_PG_PORT")
+        .expect("FLARE_CORE_SMOKE_GRPC_LIVE_PG_PORT")
         .parse()
         .unwrap();
     let password_file = PathBuf::from(
-        std::env::var("FLARE_SMOKE_GRPC_LIVE_PG_PASSWORD_FILE")
-            .expect("FLARE_SMOKE_GRPC_LIVE_PG_PASSWORD_FILE"),
+        std::env::var("FLARE_CORE_SMOKE_GRPC_LIVE_PG_PASSWORD_FILE")
+            .expect("FLARE_CORE_SMOKE_GRPC_LIVE_PG_PASSWORD_FILE"),
     );
     let password =
         secret_file::read_db_password(&password_file, "flare_core_app", "flare_core").unwrap();

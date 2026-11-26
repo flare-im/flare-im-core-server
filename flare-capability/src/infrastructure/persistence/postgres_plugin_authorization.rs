@@ -37,7 +37,7 @@ pub struct PostgresPluginAuthorization {
     pool: Arc<PgPool>,
     manifests: ManifestCache,
     resolved: DashMap<String, Arc<CachedSnapshot>>,
-    /// `FLARE_PLUGIN_DEV_MODE`: without it no development row is ever served.
+    /// `FLARE_CORE_PLUGIN_DEV_MODE`: without it no development row is ever served.
     development: bool,
     cipher: Arc<PluginConfigCipher>,
 }
@@ -411,8 +411,8 @@ mod tests {
     #[tokio::test]
     #[ignore = "requires an explicitly owned disposable plugin test PostgreSQL cluster"]
     async fn plugins_pg_persists_revocation_watermark_and_rejects_revision_reuse() {
-        let url =
-            std::env::var("FLARE_PLUGIN_TEST_DATABASE_URL").expect("owned fixture URL required");
+        let url = std::env::var("FLARE_CORE_PLUGIN_TEST_DATABASE_URL")
+            .expect("owned fixture URL required");
         let pool = Arc::new(PgPool::connect(&url).await.unwrap());
         let owned:bool=sqlx::query_scalar("SELECT current_database() LIKE 'flare_plugin_test_%' AND shobj_description((SELECT oid FROM pg_database WHERE datname=current_database()),'pg_database')='flare-plugin-owned/v1' AND to_regclass('public.plugin_authorization_snapshots') IS NULL").fetch_one(pool.as_ref()).await.unwrap();
         assert!(owned, "refuse unowned/nonempty Core fixture");

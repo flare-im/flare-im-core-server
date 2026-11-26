@@ -888,7 +888,7 @@ mod public_endpoint_tests {
 
     /// `cdn_base_url` 是回给客户端的地址，空串必须当成「没配」。
     ///
-    /// base.toml 里写的是 `${FLARE_S3_CDN_BASE_URL:-}`，环境变量不设时会展开成
+    /// base.toml 里写的是 `${FLARE_CORE_S3_CDN_BASE_URL:-}`，环境变量不设时会展开成
     /// 空串而不是消失。若把它当有效值，`build_full_url("", key)` 会拼出相对路径，
     /// 客户端拿到一个半可用的地址——比彻底没配更难查。
     #[test]
@@ -1295,8 +1295,8 @@ mod tenant_key_tests {
 /// 上传不能再合并，而这些都按领域层期望的类别报出。离线签名与回环假 S3 只能证明地址里有长度、错误码怎么映射，证明不了存储
 /// 真的校验。
 ///
-/// `FLARE_MEDIA_TEST_S3_ENDPOINT` 必须是回环上的 `http://127.0.0.1:<port>`，只供本测试使用；
-/// `FLARE_MEDIA_TEST_S3_ENV_FILE` 是 0600 的文件，含 `RUSTFS_ACCESS_KEY=` 与
+/// `FLARE_CORE_MEDIA_TEST_S3_ENDPOINT` 必须是回环上的 `http://127.0.0.1:<port>`，只供本测试使用；
+/// `FLARE_CORE_MEDIA_TEST_S3_ENV_FILE` 是 0600 的文件，含 `RUSTFS_ACCESS_KEY=` 与
 /// `RUSTFS_SECRET_KEY=` 两行（与 RustFS 容器的 env 文件同格式）。测试新建一个随机命名的桶，
 /// 结束时删除它写过的对象与分片上传。
 #[cfg(test)]
@@ -1304,15 +1304,15 @@ mod live_store_tests {
     use super::*;
 
     fn live_store() -> S3ObjectStore {
-        let endpoint =
-            std::env::var("FLARE_MEDIA_TEST_S3_ENDPOINT").expect("FLARE_MEDIA_TEST_S3_ENDPOINT");
+        let endpoint = std::env::var("FLARE_CORE_MEDIA_TEST_S3_ENDPOINT")
+            .expect("FLARE_CORE_MEDIA_TEST_S3_ENDPOINT");
         let parsed = url::Url::parse(&endpoint).expect("endpoint URL");
         assert!(
             parsed.scheme() == "http" && parsed.host_str() == Some("127.0.0.1"),
             "only a loopback store dedicated to this test"
         );
-        let path =
-            std::env::var("FLARE_MEDIA_TEST_S3_ENV_FILE").expect("FLARE_MEDIA_TEST_S3_ENV_FILE");
+        let path = std::env::var("FLARE_CORE_MEDIA_TEST_S3_ENV_FILE")
+            .expect("FLARE_CORE_MEDIA_TEST_S3_ENV_FILE");
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -1373,7 +1373,7 @@ mod live_store_tests {
     }
 
     #[tokio::test]
-    #[ignore = "requires FLARE_MEDIA_TEST_S3_ENDPOINT and FLARE_MEDIA_TEST_S3_ENV_FILE"]
+    #[ignore = "requires FLARE_CORE_MEDIA_TEST_S3_ENDPOINT and FLARE_CORE_MEDIA_TEST_S3_ENV_FILE"]
     async fn the_store_enforces_signed_lengths_and_reports_missing_objects_and_parts() {
         let store = live_store();
         S3ObjectStore::ensure_bucket_exists(&store.client, &store.bucket, "us-east-1")

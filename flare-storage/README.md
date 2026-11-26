@@ -41,8 +41,8 @@ flare-message-ingest
 
 Failure handling:
 
-- Retryable errors go into `STORAGE_MESSAGE_RETRY_TOPIC`.
-- Errors that exceed the retry budget or are unrecoverable go into `STORAGE_MESSAGE_DLQ_TOPIC`.
+- Retryable errors go into `FLARE_CORE_STORAGE_MESSAGE_RETRY_TOPIC`.
+- Errors that exceed the retry budget or are unrecoverable go into `FLARE_CORE_STORAGE_MESSAGE_DLQ_TOPIC`.
 - A redelivered event is checked against the existing `events` row at the same `(tenant_id, conversation_id, seq)`: the same event (identical, re-encoded with a different map entry order, stored with the type number of the pre-fix writer, or the same message differing only in metadata) is accepted as a duplicate and the existing row is kept; a different event is a conflict and goes through retry to the DLQ.
 - `message_write_ledger` records stages such as archive/event/ack, to facilitate troubleshooting by `tenant_id + server_id`.
 
@@ -61,31 +61,31 @@ Responsibilities of `flare-storage/reader`:
 
 Common Writer environment variables:
 
-- `STORAGE_JETSTREAM_URL`
-- `STORAGE_JETSTREAM_GROUP`
-- `STORAGE_JETSTREAM_ACK_SUBJECT`
-- `STORAGE_MESSAGE_RETRY_TOPIC`
-- `STORAGE_MESSAGE_DLQ_TOPIC`
-- `STORAGE_REDIS_URL`
-- `STORAGE_REDIS_HOT_TTL_SECONDS`
-- `STORAGE_POSTGRES_URL`
-- `STORAGE_POSTGRES_MAX_CONNECTIONS`
-- `STORAGE_POSTGRES_MIN_CONNECTIONS`
-- `STORAGE_POSTGRES_ACQUIRE_TIMEOUT_SECONDS`
-- `STORAGE_WAL_HASH_KEY`
+- `FLARE_CORE_STORAGE_JETSTREAM_URL`
+- `FLARE_CORE_STORAGE_JETSTREAM_GROUP`
+- `FLARE_CORE_STORAGE_JETSTREAM_ACK_SUBJECT`
+- `FLARE_CORE_STORAGE_MESSAGE_RETRY_TOPIC`
+- `FLARE_CORE_STORAGE_MESSAGE_DLQ_TOPIC`
+- `FLARE_CORE_STORAGE_REDIS_URL`
+- `FLARE_CORE_STORAGE_REDIS_HOT_TTL_SECONDS`
+- `FLARE_CORE_STORAGE_POSTGRES_URL`
+- `FLARE_CORE_STORAGE_POSTGRES_MAX_CONNECTIONS`
+- `FLARE_CORE_STORAGE_POSTGRES_MIN_CONNECTIONS`
+- `FLARE_CORE_STORAGE_POSTGRES_ACQUIRE_TIMEOUT_SECONDS`
+- `FLARE_CORE_STORAGE_WAL_HASH_KEY`
 
 Common Reader environment variables:
 
-- `STORAGE_REDIS_URL`
-- `STORAGE_POSTGRES_URL` (falls back to `POSTGRES_URL`)
-- `STORAGE_READER_DEFAULT_RANGE_SECONDS`
-- `STORAGE_READER_MAX_PAGE_SIZE`
+- `FLARE_CORE_STORAGE_REDIS_URL`
+- `FLARE_CORE_STORAGE_POSTGRES_URL`
+- `FLARE_CORE_STORAGE_READER_DEFAULT_RANGE_SECONDS`
+- `FLARE_CORE_STORAGE_READER_MAX_PAGE_SIZE`
 
 Both processes share one Redis connection per process, bounded by:
 
-- `STORAGE_REDIS_CONNECT_TIMEOUT_MS`: each connection attempt, TCP plus handshake (default 2000). After a failed connect the process does not try again for this long and fails fast instead.
-- `STORAGE_REDIS_RESPONSE_TIMEOUT_MS`: each command or pipeline (default 3000).
-- `STORAGE_REDIS_CONNECT_RETRIES`: retries after a failed connection attempt, 0 to 5 (default 1, about 1 to 2 s apart).
+- `FLARE_CORE_STORAGE_REDIS_CONNECT_TIMEOUT_MS`: each connection attempt, TCP plus handshake (default 2000). After a failed connect the process does not try again for this long and fails fast instead.
+- `FLARE_CORE_STORAGE_REDIS_RESPONSE_TIMEOUT_MS`: each command or pipeline (default 3000).
+- `FLARE_CORE_STORAGE_REDIS_CONNECT_RETRIES`: retries after a failed connection attempt, 0 to 5 (default 1, about 1 to 2 s apart).
 
 With the defaults an unreachable Redis fails a call within about 6 s. The Writer only logs a failed hot-cache write (WARN, `storage_writer_persist_total{path="hot_cache",result="error"}`) and still acknowledges the durable write; the Reader falls back to PostgreSQL. A value outside its range stops the process at startup.
 

@@ -19,8 +19,8 @@ fn sync_orchestrator_uses_shared_service_runtime_scaffold() {
             ".service_runtime()",
         ],
         &[
-            "std::env::var(\"SYNC_ORCHESTRATOR_HOST\")",
-            "std::env::var(\"SYNC_ORCHESTRATOR_PORT\")",
+            "std::env::var(\"FLARE_CORE_SYNC_ORCHESTRATOR_HOST\")",
+            "std::env::var(\"FLARE_CORE_SYNC_ORCHESTRATOR_PORT\")",
             "ServiceRuntime::new",
             "attach_runtime_health_checks",
         ],
@@ -134,7 +134,7 @@ fn grpc_services_use_shared_service_runtime_plan() {
                 "ServiceRuntime::new",
                 "with_health_failure_action",
                 "attach_runtime_health_checks",
-                "std::env::var(\"PUSH_PROXY_LISTEN\")",
+                "std::env::var(\"FLARE_CORE_PUSH_PROXY_LISTEN\")",
             ],
         );
     }

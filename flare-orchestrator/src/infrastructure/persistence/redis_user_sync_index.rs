@@ -43,7 +43,11 @@ fn parse_record_change_chunk(raw: Option<&str>) -> usize {
 fn record_change_chunk_size() -> usize {
     static VALUE: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
     *VALUE.get_or_init(|| {
-        parse_record_change_chunk(std::env::var("FLARE_USER_SYNC_INDEX_CHUNK").ok().as_deref())
+        parse_record_change_chunk(
+            std::env::var("FLARE_CORE_USER_SYNC_INDEX_CHUNK")
+                .ok()
+                .as_deref(),
+        )
     })
 }
 

@@ -22,7 +22,7 @@ pub const METADATA_KEY_DISTRIBUTION: &str = "distribution";
 pub const METADATA_KEY_DEVICE_STATE: &str =
     flare_core::common::constants::metadata_keys::DEVICE_STATE;
 /// 默认租户 ID 的环境变量名
-pub const ENV_DEFAULT_TENANT_ID: &str = "ACCESS_GATEWAY_DEFAULT_TENANT_ID";
+pub const ENV_DEFAULT_TENANT_ID: &str = "FLARE_CORE_ACCESS_GATEWAY_DEFAULT_TENANT_ID";
 /// 默认租户 ID（未配置时的回退值）
 pub const DEFAULT_TENANT_ID: &str = "0";
 /// Token 验证失败时的提示文案

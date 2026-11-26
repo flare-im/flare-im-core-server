@@ -479,7 +479,7 @@ pub async fn register_service_from_registry_config_with_metadata(
     // 创建服务注册器（自动处理心跳和注销）
     // 心跳机制通过 DiscoveryBackend::heartbeat() 统一处理，各后端自行实现
     // 心跳间隔可通过环境变量调整，默认 20 秒（平衡检测速度和开销）
-    let heartbeat_interval = std::env::var("SERVICE_HEARTBEAT_INTERVAL")
+    let heartbeat_interval = std::env::var("FLARE_CORE_SERVICE_HEARTBEAT_INTERVAL")
         .ok()
         .and_then(|v| v.parse::<u64>().ok())
         .unwrap_or(20); // 默认 20 秒（平衡模式）

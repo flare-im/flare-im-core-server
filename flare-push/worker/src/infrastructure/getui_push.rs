@@ -2624,13 +2624,13 @@ mod tests {
     /// Real push to the Getui sandbox. `cargo test -- --ignored` fails when the
     /// variables below are missing instead of counting as passed.
     #[tokio::test]
-    #[ignore = "requires PUSH_WORKER_GETUI_APP_ID/APP_KEY/MASTER_SECRET/SANDBOX_CID for the Getui sandbox"]
+    #[ignore = "requires FLARE_CORE_PUSH_WORKER_GETUI_APP_ID/APP_KEY/MASTER_SECRET/SANDBOX_CID for the Getui sandbox"]
     async fn getui_sandbox_push() {
-        let app_id = required_env("PUSH_WORKER_GETUI_APP_ID");
-        let app_key = required_env("PUSH_WORKER_GETUI_APP_KEY");
-        let master_secret = required_env("PUSH_WORKER_GETUI_MASTER_SECRET");
-        let cid = required_env("PUSH_WORKER_GETUI_SANDBOX_CID");
-        let base_url = std::env::var("PUSH_WORKER_GETUI_BASE_URL").ok();
+        let app_id = required_env("FLARE_CORE_PUSH_WORKER_GETUI_APP_ID");
+        let app_key = required_env("FLARE_CORE_PUSH_WORKER_GETUI_APP_KEY");
+        let master_secret = required_env("FLARE_CORE_PUSH_WORKER_GETUI_MASTER_SECRET");
+        let cid = required_env("FLARE_CORE_PUSH_WORKER_GETUI_SANDBOX_CID");
+        let base_url = std::env::var("FLARE_CORE_PUSH_WORKER_GETUI_BASE_URL").ok();
         let client = GetuiClient::new(
             GetuiConfig::new(app_id, app_key, master_secret, base_url, 7_200_000, 5_000)
                 .expect("getui config"),
@@ -2645,9 +2645,11 @@ mod tests {
             vivo_category: Some("IM".into()),
             // The private-message channels and templates are the app's own: set them to
             // exercise the Xiaomi and OPPO options as well.
-            xiaomi_channel_id: optional("PUSH_WORKER_GETUI_SANDBOX_XIAOMI_CHANNEL_ID"),
-            xiaomi_template_id: optional("PUSH_WORKER_GETUI_SANDBOX_XIAOMI_TEMPLATE_ID"),
-            oppo_private_template_id: optional("PUSH_WORKER_GETUI_SANDBOX_OPPO_TEMPLATE_ID"),
+            xiaomi_channel_id: optional("FLARE_CORE_PUSH_WORKER_GETUI_SANDBOX_XIAOMI_CHANNEL_ID"),
+            xiaomi_template_id: optional("FLARE_CORE_PUSH_WORKER_GETUI_SANDBOX_XIAOMI_TEMPLATE_ID"),
+            oppo_private_template_id: optional(
+                "FLARE_CORE_PUSH_WORKER_GETUI_SANDBOX_OPPO_TEMPLATE_ID",
+            ),
             ..Default::default()
         };
         vendor.validate().expect("sandbox vendor options");
@@ -2679,7 +2681,8 @@ mod tests {
             thread_key: "c:getui-sandbox-verification".to_string(),
             badge: Some(1),
             vendor_notification: true,
-            app_bundle: std::env::var("PUSH_WORKER_GETUI_SANDBOX_APP_BUNDLE").unwrap_or_default(),
+            app_bundle: std::env::var("FLARE_CORE_PUSH_WORKER_GETUI_SANDBOX_APP_BUNDLE")
+                .unwrap_or_default(),
         };
 
         let outcome = client.push_single_cid(&request).await.expect("push");

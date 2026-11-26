@@ -19,7 +19,7 @@ use flare_server_core::{
 use crate::push_delivery::{INTERNAL_CTX_PRIVATE_KEY_ENV, INTERNAL_CTX_PUBLIC_KEY_ENV};
 
 /// `true` refuses unsigned read calls. Unset means `false`.
-pub const REQUIRE_SIGNED_READ_CTX_ENV: &str = "FLARE_REQUIRE_SIGNED_READ_CTX";
+pub const REQUIRE_SIGNED_READ_CTX_ENV: &str = "FLARE_CORE_REQUIRE_SIGNED_READ_CTX";
 
 fn config_error(message: String) -> FlareError {
     ErrorBuilder::new(ErrorCode::ConfigurationError, &message).build_error()
@@ -84,7 +84,7 @@ pub fn signed_read_layer(
     Ok(SignedFirstContextLayer::new(verifier).require_signed(require))
 }
 
-/// [`signed_read_layer`] from `FLARE_INTERNAL_CTX_PUBLIC_KEY` and
+/// [`signed_read_layer`] from `FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY` and
 /// [`REQUIRE_SIGNED_READ_CTX_ENV`].
 pub fn signed_read_layer_from_env(service: &str) -> Result<SignedFirstContextLayer> {
     let public_key = env_text(INTERNAL_CTX_PUBLIC_KEY_ENV)?;
@@ -93,7 +93,7 @@ pub fn signed_read_layer_from_env(service: &str) -> Result<SignedFirstContextLay
 }
 
 /// The Cell signer for a service that reads as itself (`Service` actor), or
-/// `None` without `FLARE_INTERNAL_CTX_PRIVATE_KEY`. A key that is present but
+/// `None` without `FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY`. A key that is present but
 /// unusable is a startup error.
 pub fn service_signer_from_env(service: &str) -> Result<Option<SignedContextSigner>> {
     match env_text(INTERNAL_CTX_PRIVATE_KEY_ENV)? {

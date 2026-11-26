@@ -19,7 +19,7 @@ use tonic::transport::{Channel, Endpoint};
 pub(crate) struct CapabilityUserClient(pub Option<Channel>);
 impl CapabilityUserClient {
     pub fn from_env() -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
-        let channel = std::env::var("FLARE_API_GATEWAY_GRPC_CAPABILITY_SERVICE_URL")
+        let channel = std::env::var("FLARE_CORE_API_GATEWAY_GRPC_CAPABILITY_SERVICE_URL")
             .ok()
             .filter(|s| !s.trim().is_empty())
             .map(|url| {

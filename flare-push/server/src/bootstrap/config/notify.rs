@@ -18,7 +18,7 @@
 //!
 //! 共享的强类型配置不认识这一段（多余的键被忽略），所以这里自己从配置目录的同一批文件里读：
 //! 目录下的 `base.toml`、`shared/*.toml`、`services/*.toml`、`overrides/*.toml`，后读的覆盖先读的；
-//! `FLARE_CONFIG_PATH` 指向单个文件时只读那个文件。读不懂的段告警后用缺省值，不阻止启动。
+//! `FLARE_CORE_CONFIG_PATH` 指向单个文件时只读那个文件。读不懂的段告警后用缺省值，不阻止启动。
 
 use std::collections::HashMap;
 use std::ffi::OsStr;
@@ -163,7 +163,7 @@ struct NotifySection {
 pub struct NotifyGateSettings {
     /// 关掉时离线任务按消息逐条发出，不经过闸门（与接入闸门之前一样）。
     pub enabled: bool,
-    /// 闸门状态所在的推送 Redis（`PUSH_SERVER_GATE_REDIS_URL`，缺省 `[redis.push]`）。
+    /// 闸门状态所在的推送 Redis（`FLARE_CORE_PUSH_SERVER_GATE_REDIS_URL`，缺省 `[redis.push]`）。
     pub redis_url: String,
     pub key_prefix: String,
     /// 到期队列的分片数。各实例都轮询全部分片，分片只是把一个大有序集合拆小。

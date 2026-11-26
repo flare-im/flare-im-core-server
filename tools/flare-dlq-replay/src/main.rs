@@ -62,17 +62,17 @@ impl Args {
         let mut dry_run = false;
         let mut max_payload_bytes = DEFAULT_MAX_PAYLOAD_BYTES;
         let mut tenant_id =
-            env::var("FLARE_DLQ_REPLAY_TENANT_ID").unwrap_or_else(|_| "0".to_string());
-        let mut nats_url = env::var("FLARE_DLQ_REPLAY_NATS_URL")
+            env::var("FLARE_CORE_DLQ_REPLAY_TENANT_ID").unwrap_or_else(|_| "0".to_string());
+        let mut nats_url = env::var("FLARE_CORE_DLQ_REPLAY_NATS_URL")
             .unwrap_or_else(|_| "nats://127.0.0.1:24222".to_string());
-        let mut nats_timeout_ms = env_u64("FLARE_DLQ_REPLAY_NATS_TIMEOUT_MS").unwrap_or(5000);
-        let mut nats_retries = env_u32("FLARE_DLQ_REPLAY_NATS_RETRIES").unwrap_or(3);
+        let mut nats_timeout_ms = env_u64("FLARE_CORE_DLQ_REPLAY_NATS_TIMEOUT_MS").unwrap_or(5000);
+        let mut nats_retries = env_u32("FLARE_CORE_DLQ_REPLAY_NATS_RETRIES").unwrap_or(3);
         let mut nats_retry_backoff_ms =
-            env_u64("FLARE_DLQ_REPLAY_NATS_RETRY_BACKOFF_MS").unwrap_or(100);
-        let mut kafka_brokers = csv_env("FLARE_DLQ_REPLAY_KAFKA_BROKERS")
+            env_u64("FLARE_CORE_DLQ_REPLAY_NATS_RETRY_BACKOFF_MS").unwrap_or(100);
+        let mut kafka_brokers = csv_env("FLARE_CORE_DLQ_REPLAY_KAFKA_BROKERS")
             .filter(|brokers| !brokers.is_empty())
             .unwrap_or_else(|| vec!["127.0.0.1:29092".to_string()]);
-        let mut kafka_client_id = env::var("FLARE_DLQ_REPLAY_KAFKA_CLIENT_ID")
+        let mut kafka_client_id = env::var("FLARE_CORE_DLQ_REPLAY_KAFKA_CLIENT_ID")
             .unwrap_or_else(|_| "flare-dlq-replay".to_string());
 
         let mut args = env::args().skip(1);
@@ -323,7 +323,7 @@ impl ReplayProducer {
 async fn main() -> Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
-            env::var("FLARE_DLQ_REPLAY_LOG")
+            env::var("FLARE_CORE_DLQ_REPLAY_LOG")
                 .unwrap_or_else(|_| "flare_dlq_replay=info,info".to_string()),
         )
         .init();

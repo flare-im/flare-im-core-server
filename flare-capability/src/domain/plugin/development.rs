@@ -1,6 +1,6 @@
 //! Development mode: `flare-plugin dev` runs a local process in an application flagged for it.
 //!
-//! The path has three locks, all required: Capability started with `FLARE_PLUGIN_DEV_MODE=1`, which
+//! The path has three locks, all required: Capability started with `FLARE_CORE_PLUGIN_DEV_MODE=1`, which
 //! release builds and deployment templates never set; the application in `plugin_dev_apps`, which
 //! only platform staff change; and `plugin_versions.development` on the release. A development
 //! version is unsigned, so every production read leaves it out: the market mirror, `plugin_version`
@@ -30,7 +30,7 @@ use super::{
 
 /// The switch. Its name keeps it out of `release/supervise-core.toml`'s inherited prefixes, so a
 /// supervised release does not receive it even from a polluted environment.
-pub const PLUGIN_DEV_MODE_ENV: &str = "FLARE_PLUGIN_DEV_MODE";
+pub const PLUGIN_DEV_MODE_ENV: &str = "FLARE_CORE_PLUGIN_DEV_MODE";
 /// Stands in for the key id and the signature of a signed version.
 const UNSIGNED: &str = "development-unsigned";
 /// A development deployment is named as one, so it cannot take the id of a real one.
@@ -268,7 +268,7 @@ mod tests {
         let template = include_str!("../../../../release/supervise-core.toml");
         assert!(!template.contains(PLUGIN_DEV_MODE_ENV));
         assert!(!PLUGIN_DEV_MODE_ENV.starts_with("CAPABILITY_"));
-        assert!(!PLUGIN_DEV_MODE_ENV.starts_with("FLARE_CAPABILITY_"));
+        assert!(!PLUGIN_DEV_MODE_ENV.starts_with("FLARE_CORE_CAPABILITY_"));
         assert!(!PLUGIN_DEV_MODE_ENV.starts_with("PLUGIN_"));
     }
 

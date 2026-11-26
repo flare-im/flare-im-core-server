@@ -66,7 +66,7 @@ an error when it can't find a secret instead of minting a token that is guarante
 work.
 
 > 注意：That is a local development secret. In production, inject a strong one (at least 32
-> bytes) via `FLARE_API_GATEWAY_TOKEN_SECRET` and sign with the same key — a weak secret
+> bytes) via `FLARE_CORE_API_GATEWAY_TOKEN_SECRET` and sign with the same key — a weak secret
 > means anyone can forge any user's identity.
 
 ## 4. Call an API

@@ -1,7 +1,7 @@
 //! 用户级通知设置与会话通知订阅者的真库校验：版本化写入、批量读的默认值、`notify_all` 经会话
 //! 设置写入后进入订阅者列表、订阅者分页与 5000 上限之前的令牌。
 //!
-//! 需要 `FLARE_CONVERSATION_TEST_DATABASE_URL`（任意可建 schema 的 PostgreSQL）。用例标了
+//! 需要 `FLARE_CORE_CONVERSATION_TEST_DATABASE_URL`（任意可建 schema 的 PostgreSQL）。用例标了
 //! `#[ignore]`：默认的 `cargo test` 只记为 ignored，`-- --ignored` 显式运行时变量必须已设置。
 //! 表结构取自 `migrations/0001_baseline.sql` 与后续迁移（含 0030），建在独立 schema 里，跑完整个删掉。
 
@@ -29,7 +29,7 @@ type Domain = crate::domain::service::ConversationDomainService<
     crate::infrastructure::rpc::StorageReaderClient,
 >;
 
-const ENV_DATABASE_URL: &str = "FLARE_CONVERSATION_TEST_DATABASE_URL";
+const ENV_DATABASE_URL: &str = "FLARE_CORE_CONVERSATION_TEST_DATABASE_URL";
 
 fn test_config() -> Arc<ConversationConfig> {
     Arc::new(ConversationConfig {
@@ -222,7 +222,7 @@ fn patch(
 }
 
 #[tokio::test]
-#[ignore = "requires FLARE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
+#[ignore = "requires FLARE_CORE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
 async fn user_notification_settings_are_versioned_partial_writes() {
     let url = std::env::var(ENV_DATABASE_URL)
         .unwrap_or_else(|_| panic!("set {ENV_DATABASE_URL} to a disposable PostgreSQL instance"));
@@ -330,7 +330,7 @@ async fn user_notification_settings_are_versioned_partial_writes() {
 }
 
 #[tokio::test]
-#[ignore = "requires FLARE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
+#[ignore = "requires FLARE_CORE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
 async fn a_batch_read_answers_every_user_in_order_with_defaults() {
     let url = std::env::var(ENV_DATABASE_URL)
         .unwrap_or_else(|_| panic!("set {ENV_DATABASE_URL} to a disposable PostgreSQL instance"));
@@ -384,7 +384,7 @@ async fn a_batch_read_answers_every_user_in_order_with_defaults() {
 }
 
 #[tokio::test]
-#[ignore = "requires FLARE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
+#[ignore = "requires FLARE_CORE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
 async fn notify_all_round_trips_through_conversation_settings_into_the_subscriber_list() {
     let url = std::env::var(ENV_DATABASE_URL)
         .unwrap_or_else(|_| panic!("set {ENV_DATABASE_URL} to a disposable PostgreSQL instance"));

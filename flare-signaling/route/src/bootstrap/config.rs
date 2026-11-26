@@ -19,7 +19,7 @@ pub struct RouteConfig {
     pub group_fanout_max: u64,
     /// 是否开启流控（默认关闭）
     pub flow_control_enabled: bool,
-    /// 会话 QPS 计数用的 Redis（`ROUTER_REDIS_URL`）；开启流控时必填。
+    /// 会话 QPS 计数用的 Redis（`FLARE_CORE_ROUTER_REDIS_URL`）；开启流控时必填。
     pub redis_url: Option<String>,
 }
 
@@ -28,24 +28,26 @@ impl RouteConfig {
     pub fn load(_app: &FlareAppConfig) -> Result<Self> {
         Ok(Self {
             default_services: parse_default_services(env::var(ROUTE_SERVICES_ENV).ok().as_deref()),
-            default_tenant_id: env::var("DEFAULT_TENANT_ID").ok().map(normalize_tenant_id),
-            shard_count: env::var("ROUTER_SHARD_COUNT")
+            default_tenant_id: env::var("FLARE_CORE_DEFAULT_TENANT_ID")
+                .ok()
+                .map(normalize_tenant_id),
+            shard_count: env::var("FLARE_CORE_ROUTER_SHARD_COUNT")
                 .ok()
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(64),
-            session_qps_limit: env::var("ROUTER_SESSION_QPS_LIMIT")
+            session_qps_limit: env::var("FLARE_CORE_ROUTER_SESSION_QPS_LIMIT")
                 .ok()
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(50),
-            group_fanout_max: env::var("ROUTER_GROUP_FANOUT_MAX")
+            group_fanout_max: env::var("FLARE_CORE_ROUTER_GROUP_FANOUT_MAX")
                 .ok()
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(2000),
-            flow_control_enabled: env::var("ROUTER_FLOW_CONTROL_ENABLED")
+            flow_control_enabled: env::var("FLARE_CORE_ROUTER_FLOW_CONTROL_ENABLED")
                 .ok()
                 .map(|v| v.to_lowercase() == "true")
                 .unwrap_or(false),
-            redis_url: env::var("ROUTER_REDIS_URL")
+            redis_url: env::var("FLARE_CORE_ROUTER_REDIS_URL")
                 .ok()
                 .filter(|v| !v.trim().is_empty()),
         })

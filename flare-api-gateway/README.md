@@ -90,11 +90,11 @@ Core principles:
 The API Gateway uses the `core_jwt` mode by default to delegate token validation to a shared auth provider. Its configuration comes from `token_secret`, `token_issuer`, and `token_ttl_seconds` in `config/services/api-gateway.toml`, and it supports `trusted_token_issuers` to trust JWTs issued by business systems. The Gateway does not provide token issuance, refresh, revocation, or storage APIs. When a business system needs a fully customized login state, it can set:
 
 ```bash
-FLARE_API_GATEWAY_AUTH_MODE=http_hook
-FLARE_API_GATEWAY_AUTH_HOOK_URL=http://127.0.0.1:8088/internal/auth/validate
-FLARE_API_GATEWAY_AUTH_HOOK_TIMEOUT_MS=800
-FLARE_API_GATEWAY_AUTH_HOOK_SECRET=change-me
-FLARE_API_GATEWAY_AUTH_HOOK_SECRET_HEADER=x-flare-auth-hook-secret
+FLARE_CORE_API_GATEWAY_AUTH_MODE=http_hook
+FLARE_CORE_API_GATEWAY_AUTH_HOOK_URL=http://127.0.0.1:8088/internal/auth/validate
+FLARE_CORE_API_GATEWAY_AUTH_HOOK_TIMEOUT_MS=800
+FLARE_CORE_API_GATEWAY_AUTH_HOOK_SECRET=change-me
+FLARE_CORE_API_GATEWAY_AUTH_HOOK_SECRET_HEADER=x-flare-auth-hook-secret
 ```
 
 Hook request body:
@@ -373,7 +373,7 @@ Authorization: Bearer <token>
 
 Same identity rules as the push-token routes, except that a token without a device may report too; a token bound to a device can only report for it. At most 100 receipts per call; entries of the wrong shape, or whose `provider` (`apns`, `fcm`, `getui`) or `path` (`extension`, `app`) Push Proxy does not know, are skipped. The response is `{"accepted": n}`. Receipts only feed metrics and the push decision trace; they never change delivery.
 
-Push Proxy is reached at the static gRPC address `FLARE_API_GATEWAY_GRPC_PUSH_PROXY_URL`. When it is unset, the gateway uses `http://127.0.0.1:50091`, where Push Proxy listens in the single topology (same container). Other topologies must set it. The channel connects lazily: the gateway starts without Push Proxy and these routes answer 503 until it is reachable.
+Push Proxy is reached at the static gRPC address `FLARE_CORE_API_GATEWAY_GRPC_PUSH_PROXY_URL`. When it is unset, the gateway uses `http://127.0.0.1:50091`, where Push Proxy listens in the single topology (same container). Other topologies must set it. The channel connects lazily: the gateway starts without Push Proxy and these routes answer 503 until it is reachable.
 
 ### Unknown routes
 

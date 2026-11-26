@@ -39,8 +39,8 @@ async fn runtime_verifier() -> Result<Option<PluginRuntimeVerifier>> {
 
     let invalid = || FlareError::system("invalid plugin runtime public keys configuration");
     match (
-        var("FLARE_PLUGIN_RUNTIME_PUBLIC_KEYS"),
-        var("FLARE_PLUGIN_RUNTIME_PUBLIC_KEYS_FILE"),
+        var("FLARE_CORE_PLUGIN_RUNTIME_PUBLIC_KEYS"),
+        var("FLARE_CORE_PLUGIN_RUNTIME_PUBLIC_KEYS_FILE"),
     ) {
         (Err(VarError::NotPresent), Err(VarError::NotPresent)) => Ok(None),
         (Ok(raw), Err(VarError::NotPresent)) => PluginRuntimeVerifier::from_public_keys_json(&raw)
@@ -84,16 +84,16 @@ pub async fn compose(
 ) -> Result<Option<PluginHostBridgeGrpc>> {
     let invalid =
         || FlareError::system("invalid or incomplete plugin resource bridge configuration");
-    let conversation = match std::env::var("FLARE_PLUGIN_RESOURCE_CONVERSATION_URL") {
+    let conversation = match std::env::var("FLARE_CORE_PLUGIN_RESOURCE_CONVERSATION_URL") {
         Ok(value) => value,
         Err(std::env::VarError::NotPresent) => return Ok(None),
         Err(_) => return Err(invalid()),
     };
     // Business resources by namespace; absent, every business resource read is refused.
-    let resource_authorities = match std::env::var("FLARE_PLUGIN_RESOURCE_AUTHORITIES") {
+    let resource_authorities = match std::env::var("FLARE_CORE_PLUGIN_RESOURCE_AUTHORITIES") {
         Ok(raw) => ResourceAuthorities::parse(&raw).map_err(|reason| {
             FlareError::system(format!(
-                "invalid FLARE_PLUGIN_RESOURCE_AUTHORITIES: {reason}"
+                "invalid FLARE_CORE_PLUGIN_RESOURCE_AUTHORITIES: {reason}"
             ))
         })?,
         Err(std::env::VarError::NotPresent) => ResourceAuthorities::default(),
@@ -104,7 +104,7 @@ pub async fn compose(
     }
     let authorization = routes.authorization.clone().ok_or_else(invalid)?;
     let signer = routes.invocation_signer.as_ref().ok_or_else(invalid)?;
-    let mut verifier = match std::env::var("FLARE_PLUGIN_CALL_PUBLIC_KEYS") {
+    let mut verifier = match std::env::var("FLARE_CORE_PLUGIN_CALL_PUBLIC_KEYS") {
         Ok(raw) => {
             flare_im_core_capability_core::plugin::invocation::PluginCallVerifier::from_public_keys_json(
                 &raw,
@@ -167,26 +167,32 @@ pub async fn compose(
     ))))
 }
 
-/// `im.realtime.deliver` goes to Push Proxy `PushService` at `FLARE_PLUGIN_REALTIME_PUSH_URL`
+/// `im.realtime.deliver` goes to Push Proxy `PushService` at `FLARE_CORE_PLUGIN_REALTIME_PUSH_URL`
 /// (`http(s)://` or `discovery://`), signed with the Cell key. Absent: deliveries answer
 /// unavailable.
 fn realtime_push(
     signer: &Arc<flare_server_core::SignedContextSigner>,
 ) -> Result<Option<Arc<dyn RealtimePacketDelivery>>> {
-    let authority = match std::env::var("FLARE_PLUGIN_REALTIME_PUSH_URL") {
+    let authority = match std::env::var("FLARE_CORE_PLUGIN_REALTIME_PUSH_URL") {
         Ok(value) if !value.trim().is_empty() => value.trim().to_owned(),
         Ok(_) | Err(std::env::VarError::NotPresent) => {
             tracing::warn!(
-                "FLARE_PLUGIN_REALTIME_PUSH_URL absent; im.realtime.deliver answers unavailable"
+                "FLARE_CORE_PLUGIN_REALTIME_PUSH_URL absent; im.realtime.deliver answers unavailable"
             );
             return Ok(None);
         }
-        Err(_) => return Err(FlareError::system("invalid FLARE_PLUGIN_REALTIME_PUSH_URL")),
+        Err(_) => {
+            return Err(FlareError::system(
+                "invalid FLARE_CORE_PLUGIN_REALTIME_PUSH_URL",
+            ));
+        }
     };
     if !(authority.starts_with("discovery://") && authority.len() > "discovery://".len()
         || flare_im_core_capability_core::plugin::runtime::valid_grpc_authority(&authority))
     {
-        return Err(FlareError::system("invalid FLARE_PLUGIN_REALTIME_PUSH_URL"));
+        return Err(FlareError::system(
+            "invalid FLARE_CORE_PLUGIN_REALTIME_PUSH_URL",
+        ));
     }
     Ok(Some(Arc::new(GrpcRealtimePush {
         authority,
@@ -195,7 +201,7 @@ fn realtime_push(
 }
 
 /// `RealtimeService`: trusted integration wake-ups on the same push path, members read from
-/// `FLARE_PLUGIN_RESOURCE_CONVERSATION_URL`. A missing part answers UNAVAILABLE.
+/// `FLARE_CORE_PLUGIN_RESOURCE_CONVERSATION_URL`. A missing part answers UNAVAILABLE.
 pub fn realtime_service() -> Result<RealtimeGrpcServer> {
     let verifier = super::internal_ctx::internal_ctx_verifier_from_env("RealtimeService")?;
     let signer =
@@ -206,7 +212,7 @@ pub fn realtime_service() -> Result<RealtimeGrpcServer> {
         None => None,
     };
     let audience = match (
-        std::env::var("FLARE_PLUGIN_RESOURCE_CONVERSATION_URL"),
+        std::env::var("FLARE_CORE_PLUGIN_RESOURCE_CONVERSATION_URL"),
         &signer,
     ) {
         (Ok(url), Some(signer))

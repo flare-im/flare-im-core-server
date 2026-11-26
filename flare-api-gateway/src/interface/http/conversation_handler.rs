@@ -23,7 +23,7 @@ use flare_server_core::{
 /// 已认证用户读会话的身份（与发送、在线接口的写路径一致）：调用方元数据与 `x-flare-ctx`
 /// 都只取自令牌验出的用户与规范化的租户，请求头里的其他身份字段（如 `x-actor-*`）不带下去；
 /// 只沿用请求号与追踪号。会话服务以签名为准，元数据与签名同一身份。网关没配签名私钥时只带
-/// 元数据，由会话服务的 `FLARE_REQUIRE_SIGNED_READ_CTX` 决定收不收。
+/// 元数据，由会话服务的 `FLARE_CORE_REQUIRE_SIGNED_READ_CTX` 决定收不收。
 pub(super) fn conversation_reader(
     headers: &HeaderMap,
     principal: &AuthenticatedPrincipal,

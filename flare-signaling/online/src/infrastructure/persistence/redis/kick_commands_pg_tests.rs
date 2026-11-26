@@ -74,7 +74,7 @@ async fn identity_revocation_requires_ack_preserves_new_sid_and_fences_pending_c
     owned_command_fixture(true).await;
 }
 async fn owned_command_fixture(identity: bool) {
-    let url = std::env::var("FLARE_FUNCTIONAL_PG_ADMIN_URL").unwrap();
+    let url = std::env::var("FLARE_CORE_FUNCTIONAL_PG_ADMIN_URL").unwrap();
     let root = PathBuf::from("/tmp").join(format!("flare-online-audit-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir(&root).unwrap();
     let socket = root.join("redis.sock");

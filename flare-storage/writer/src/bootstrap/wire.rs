@@ -253,7 +253,7 @@ fn build_ack_publisher(
 ) -> Result<Arc<AckPub>> {
     let topic = config.jetstream_ack_topic.as_ref().ok_or_else(|| {
         flare_server_core::error::FlareError::system(
-            "STORAGE_JETSTREAM_ACK_SUBJECT is required".to_string(),
+            "FLARE_CORE_STORAGE_JETSTREAM_ACK_SUBJECT is required".to_string(),
         )
     })?;
     Ok(Arc::new(MqAckPublisher::new(

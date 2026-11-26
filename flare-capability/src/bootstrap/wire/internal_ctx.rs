@@ -1,5 +1,5 @@
-//! Cell 签名上下文（`x-flare-ctx`）的验签公钥集：`FLARE_INTERNAL_CTX_PUBLIC_KEYS` 叠加在
-//! `FLARE_INTERNAL_CTX_PUBLIC_KEY` 之上（见 flare-server-core `KeySet`）。
+//! Cell 签名上下文（`x-flare-ctx`）的验签公钥集：`FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS` 叠加在
+//! `FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY` 之上（见 flare-server-core `KeySet`）。
 
 use flare_server_core::SignedContextVerifier;
 use flare_server_core::error::{FlareError, Result};
@@ -12,7 +12,7 @@ pub(crate) fn internal_ctx_verifier_from_env(
     match SignedContextVerifier::from_env_optional() {
         Ok(Some(verifier)) => Ok(Some(verifier)),
         Ok(None) => {
-            tracing::warn!("{consumer} disabled: FLARE_INTERNAL_CTX_PUBLIC_KEY(S) missing");
+            tracing::warn!("{consumer} disabled: FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY(S) missing");
             Ok(None)
         }
         Err(error) => Err(FlareError::system(format!(

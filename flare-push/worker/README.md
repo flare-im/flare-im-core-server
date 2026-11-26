@@ -8,7 +8,7 @@ Offline push delivery. When a user is offline, messages pass through this worker
 
 ## Choosing the delivery backend
 
-Set `FLARE_ENV=production` in production. The worker then checks the backend before
+Set `FLARE_CORE_ENV=production` in production. The worker then checks the backend before
 connecting to MQ. The variable must be set: when it is missing the worker would fall back
 to `disabled` and send every offline task to the DLQ without failing loudly, so it refuses
 to start. `outbox` is refused as well, because it persists notifications without delivering
@@ -19,8 +19,8 @@ Every other backend logs one line at startup, `offline push <backend> backend en
 This check does not replace sandbox device-delivery acceptance tests.
 
 ```bash
-PUSH_WORKER_OFFLINE_DELIVERY_BACKEND=mobile   # outbox | getui | fcm | apns | mobile | disabled
-PUSH_WORKER_OFFLINE_PROVIDERS=apns,getui,fcm  # mobile only: the vendors this worker sends through
+FLARE_CORE_PUSH_WORKER_OFFLINE_DELIVERY_BACKEND=mobile   # outbox | getui | fcm | apns | mobile | disabled
+FLARE_CORE_PUSH_WORKER_OFFLINE_PROVIDERS=apns,getui,fcm  # mobile only: the vendors this worker sends through
 ```
 
 | Backend | Coverage | When to use |
@@ -28,11 +28,11 @@ PUSH_WORKER_OFFLINE_PROVIDERS=apns,getui,fcm  # mobile only: the vendors this wo
 | `apns` | Native iOS | When you need VoIP calls, Live Activity, or Critical Alert — these are **only supported by native APNs** |
 | `fcm` | Android + iOS forwarded via FCM | Products targeting overseas mainly; one integration covers both platforms |
 | `getui` | The full lineup of domestic Android | Domestic products: vendor channels such as Xiaomi/Huawei/OPPO/vivo are aggregated by Getui |
-| `mobile` | Every vendor listed in `PUSH_WORKER_OFFLINE_PROVIDERS` | Products with several channels: one worker sends each task through one binding of the device (see below) |
-| `outbox` | — | Only persist, do not deliver; consumed by an external system. Rejected when `FLARE_ENV=production` |
-| `disabled` | — | Turn off offline push. It is the default outside production; with `FLARE_ENV=production` it must be written explicitly |
+| `mobile` | Every vendor listed in `FLARE_CORE_PUSH_WORKER_OFFLINE_PROVIDERS` | Products with several channels: one worker sends each task through one binding of the device (see below) |
+| `outbox` | — | Only persist, do not deliver; consumed by an external system. Rejected when `FLARE_CORE_ENV=production` |
+| `disabled` | — | Turn off offline push. It is the default outside production; with `FLARE_CORE_ENV=production` it must be written explicitly |
 
-> To cover several channels, use `mobile` and list them in `PUSH_WORKER_OFFLINE_PROVIDERS`: the worker picks one binding of the device per task. `apns`, `fcm` and `getui` are the same delivery restricted to one vendor.
+> To cover several channels, use `mobile` and list them in `FLARE_CORE_PUSH_WORKER_OFFLINE_PROVIDERS`: the worker picks one binding of the device per task. `apns`, `fcm` and `getui` are the same delivery restricted to one vendor.
 
 ## Configuration
 
@@ -40,10 +40,10 @@ Vendor credentials are per application, in a credentials document of schema `fla
 
 | Source | Variable | Notes |
 |---|---|---|
-| Static file | `PUSH_WORKER_MOBILE_APPLICATIONS_FILE` | A regular file, not a symbolic link, one hard link, no group or other permission bits (for example `0600`), at most 4 MiB and 1024 applications. A mistake is a startup error |
-| Platform snapshot | `PUSH_WORKER_MOBILE_SNAPSHOT_FILE` | Written by the platform every 5 seconds with `valid_until_ms` at most 30 seconds ahead; an expired or unreadable lease makes delivery retry, never fall back |
+| Static file | `FLARE_CORE_PUSH_WORKER_MOBILE_APPLICATIONS_FILE` | A regular file, not a symbolic link, one hard link, no group or other permission bits (for example `0600`), at most 4 MiB and 1024 applications. A mistake is a startup error |
+| Platform snapshot | `FLARE_CORE_PUSH_WORKER_MOBILE_SNAPSHOT_FILE` | Written by the platform every 5 seconds with `valid_until_ms` at most 30 seconds ahead; an expired or unreadable lease makes delivery retry, never fall back |
 
-Setting both is refused. Global credential variables are refused at startup as well, whatever the backend: `PUSH_WORKER_FCM_SERVICE_ACCOUNT_JSON`, `PUSH_WORKER_APNS_TEAM_ID`, `PUSH_WORKER_APNS_KEY_ID`, `PUSH_WORKER_APNS_PRIVATE_KEY`, `PUSH_WORKER_APNS_TOPIC`, `PUSH_WORKER_APNS_SANDBOX`, `PUSH_WORKER_GETUI_APP_ID`, `PUSH_WORKER_GETUI_APP_KEY`, `PUSH_WORKER_GETUI_MASTER_SECRET`, `PUSH_WORKER_GETUI_BASE_URL`. The four Getui names are read only by the ignored sandbox test `getui_sandbox_push`.
+Setting both is refused. Global credential variables are refused at startup as well, whatever the backend: `FLARE_CORE_PUSH_WORKER_FCM_SERVICE_ACCOUNT_JSON`, `FLARE_CORE_PUSH_WORKER_APNS_TEAM_ID`, `FLARE_CORE_PUSH_WORKER_APNS_KEY_ID`, `FLARE_CORE_PUSH_WORKER_APNS_PRIVATE_KEY`, `FLARE_CORE_PUSH_WORKER_APNS_TOPIC`, `FLARE_CORE_PUSH_WORKER_APNS_SANDBOX`, `FLARE_CORE_PUSH_WORKER_GETUI_APP_ID`, `FLARE_CORE_PUSH_WORKER_GETUI_APP_KEY`, `FLARE_CORE_PUSH_WORKER_GETUI_MASTER_SECRET`, `FLARE_CORE_PUSH_WORKER_GETUI_BASE_URL`. The four Getui names are read only by the ignored sandbox test `getui_sandbox_push`.
 
 ### APNs
 
@@ -89,7 +89,7 @@ The `apns-topic` is the app bundle the device binding registered (`appBundle`), 
 }
 ```
 
-`PUSH_WORKER_GETUI_DEFAULT_TTL_MS` (default 7200000, never above Getui's three days) and `PUSH_WORKER_GETUI_REQUEST_TIMEOUT_MS` (default 5000) tune the Getui calls.
+`FLARE_CORE_PUSH_WORKER_GETUI_DEFAULT_TTL_MS` (default 7200000, never above Getui's three days) and `FLARE_CORE_PUSH_WORKER_GETUI_REQUEST_TIMEOUT_MS` (default 5000) tune the Getui calls.
 
 `android_vendor` is optional; every value is what the phone maker approved for the app, and an unset value is not sent. A value is at most 64 visible ASCII characters. Huawei (`huawei_category`), Honor (`honor_importance`) and vivo (`vivo_category`) go with every push. Xiaomi and OPPO file chats as private messages through a channel and a template registered with them, used for direct and group chats only (`kind` `direct` or `group`); notices carry no Xiaomi or OPPO options:
 
@@ -136,12 +136,12 @@ The router publishes offline tasks on three subjects of the `FLARE_PUSH` stream,
 
 | Subject (setting) | Carries | Consumer group | Concurrency (setting, default) |
 |---|---|---|---|
-| `flare.im.push.online` (`push_online_topic`) | online delivery | `{group}` | `PUSH_WORKER_ONLINE_CONCURRENCY`, 128 |
-| `flare.im.push.offline` (`push_offline_topic`) | direct chats, urgent, mentions, corrections | `{group}-offline` | `PUSH_WORKER_OFFLINE_CONCURRENCY`, 64 |
-| `flare.im.push.offline_group` (`PUSH_WORKER_PUSH_OFFLINE_GROUP_TOPIC`) | normal group alerts, tail refreshes | `{group}-offline-group` | `PUSH_WORKER_OFFLINE_GROUP_CONCURRENCY`, 32 |
-| `flare.im.push.offline_bulk` (`PUSH_WORKER_PUSH_OFFLINE_BULK_TOPIC`) | large-group waves, @all waves, digests, catch-up | `{group}-offline-bulk` | `PUSH_WORKER_OFFLINE_BULK_CONCURRENCY`, 16 |
+| `flare.im.push.online` (`push_online_topic`) | online delivery | `{group}` | `FLARE_CORE_PUSH_WORKER_ONLINE_CONCURRENCY`, 128 |
+| `flare.im.push.offline` (`push_offline_topic`) | direct chats, urgent, mentions, corrections | `{group}-offline` | `FLARE_CORE_PUSH_WORKER_OFFLINE_CONCURRENCY`, 64 |
+| `flare.im.push.offline_group` (`FLARE_CORE_PUSH_WORKER_PUSH_OFFLINE_GROUP_TOPIC`) | normal group alerts, tail refreshes | `{group}-offline-group` | `FLARE_CORE_PUSH_WORKER_OFFLINE_GROUP_CONCURRENCY`, 32 |
+| `flare.im.push.offline_bulk` (`FLARE_CORE_PUSH_WORKER_PUSH_OFFLINE_BULK_TOPIC`) | large-group waves, @all waves, digests, catch-up | `{group}-offline-bulk` | `FLARE_CORE_PUSH_WORKER_OFFLINE_BULK_CONCURRENCY`, 16 |
 
-`{group}` is `PUSH_WORKER_CONSUMER_GROUP` (default `push-worker`). The three offline consumers share one handler; the subjects must match the push server's `PUSH_SERVER_PUSH_OFFLINE_*_TOPIC`. A consumer prunes stale JetStream durables of its own group only. The online consumer's durable starts at new messages when it is first created, so it never replays stale online tasks.
+`{group}` is `FLARE_CORE_PUSH_WORKER_CONSUMER_GROUP` (default `push-worker`). The three offline consumers share one handler; the subjects must match the push server's `PUSH_SERVER_PUSH_OFFLINE_*_TOPIC`. A consumer prunes stale JetStream durables of its own group only. The online consumer's durable starts at new messages when it is first created, so it never replays stale online tasks.
 
 ## Disposition
 
@@ -155,7 +155,7 @@ The router decides what each task does on the device; the vendor adapters only t
 | `badge_only` | Updates the badge only; no banner, no sound |
 | `clear` | Android (FCM): a data message the app acts on. APNs: a badge update when a badge is given, otherwise acknowledged without a vendor call |
 
-Notifications of one conversation share a `collapse_key` (`apns-collapse-id`, Getui `notify_id`, and on Android FCM the payload's `collapse_id`, by which the platform module replaces its own notification), so a busy conversation stays a single notification. FCM to Android is a data-only message without `android.collapse_key`: a collapsible message counts against FCM's per-device burst of 20 with one refill every 3 minutes. Every vendor carries the same snake_case keys for client code: `uid`, `tenant_id`, `conversation_id`, `message_id`, `seq`, `collapse_id`, `thread_id`, `disposition`, `alert_class`, `count`, `badge` (when known), `title`/`body` (FCM data and Getui transmission), `sound`, and `sender_id`, `sender_name` (the sender name exactly as it appears in the body, empty when it does not) and `kind` (`direct`, `group`, `notice`) so client code can substitute local display names. APNs alerts (`loud`, `digest`, `recall_replace`) to a binding that declares `serviceExtension` carry `mutable-content: 1`. The key is `collapse_id` because `collapse_key` is a reserved FCM data key. Expired tasks are acknowledged without delivery. A binding inactive for 60 days (`PUSH_WORKER_BINDING_INACTIVE_DAYS`) is skipped and removed.
+Notifications of one conversation share a `collapse_key` (`apns-collapse-id`, Getui `notify_id`, and on Android FCM the payload's `collapse_id`, by which the platform module replaces its own notification), so a busy conversation stays a single notification. FCM to Android is a data-only message without `android.collapse_key`: a collapsible message counts against FCM's per-device burst of 20 with one refill every 3 minutes. Every vendor carries the same snake_case keys for client code: `uid`, `tenant_id`, `conversation_id`, `message_id`, `seq`, `collapse_id`, `thread_id`, `disposition`, `alert_class`, `count`, `badge` (when known), `title`/`body` (FCM data and Getui transmission), `sound`, and `sender_id`, `sender_name` (the sender name exactly as it appears in the body, empty when it does not) and `kind` (`direct`, `group`, `notice`) so client code can substitute local display names. APNs alerts (`loud`, `digest`, `recall_replace`) to a binding that declares `serviceExtension` carry `mutable-content: 1`. The key is `collapse_id` because `collapse_key` is a reserved FCM data key. Expired tasks are acknowledged without delivery. A binding inactive for 60 days (`FLARE_CORE_PUSH_WORKER_BINDING_INACTIVE_DAYS`) is skipped and removed.
 
 ## Notification text
 

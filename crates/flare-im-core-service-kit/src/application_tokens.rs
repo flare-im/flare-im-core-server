@@ -2,8 +2,8 @@
 //!
 //! An identity service that issues its own end-user tokens publishes each application's public
 //! keys; the deployment hands them to Core, and the gateways verify those tokens without calling
-//! anyone. The key document, inline in `FLARE_APPLICATION_TOKEN_KEYS` or in the file named by
-//! `FLARE_APPLICATION_TOKEN_KEYS_FILE` (re-read every few seconds, so rotation needs no restart):
+//! anyone. The key document, inline in `FLARE_CORE_APPLICATION_TOKEN_KEYS` or in the file named by
+//! `FLARE_CORE_APPLICATION_TOKEN_KEYS_FILE` (re-read every few seconds, so rotation needs no restart):
 //!
 //! ```json
 //! {
@@ -38,8 +38,8 @@ use flare_server_core::{
 };
 use serde::Deserialize;
 
-pub const APPLICATION_TOKEN_KEYS_ENV: &str = "FLARE_APPLICATION_TOKEN_KEYS";
-pub const APPLICATION_TOKEN_KEYS_FILE_ENV: &str = "FLARE_APPLICATION_TOKEN_KEYS_FILE";
+pub const APPLICATION_TOKEN_KEYS_ENV: &str = "FLARE_CORE_APPLICATION_TOKEN_KEYS";
+pub const APPLICATION_TOKEN_KEYS_FILE_ENV: &str = "FLARE_CORE_APPLICATION_TOKEN_KEYS_FILE";
 const MAX_TOKEN_BYTES: usize = 4096;
 const MAX_DOCUMENT_BYTES: u64 = 1024 * 1024;
 const RELOAD_EVERY: Duration = Duration::from_secs(5);

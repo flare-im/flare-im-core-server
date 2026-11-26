@@ -13,9 +13,10 @@ use std::str::FromStr;
 use std::sync::Arc;
 
 #[tokio::test]
-#[ignore = "requires FLARE_STORAGE_TEST_DATABASE_URL"]
+#[ignore = "requires FLARE_CORE_STORAGE_TEST_DATABASE_URL"]
 async fn edits_only_touch_the_authorized_server_identity() {
-    let url = std::env::var("FLARE_STORAGE_TEST_DATABASE_URL").expect("owned test database URL");
+    let url =
+        std::env::var("FLARE_CORE_STORAGE_TEST_DATABASE_URL").expect("owned test database URL");
     let admin = PgPool::connect(&url).await.unwrap();
     let schema = format!("edit_identity_{}", uuid::Uuid::new_v4().simple());
     sqlx::query(&format!("CREATE SCHEMA {schema}"))

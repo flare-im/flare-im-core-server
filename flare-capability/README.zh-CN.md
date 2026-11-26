@@ -13,9 +13,9 @@ Flare IM **能力服务**：**Hook 控制面**（配置、校验、统计和保�
 
 | 变量 | 说明 |
 |------|------|
-| `FLARE_PLUGIN_REALTIME_PUSH_URL` | 宿主能力 `im.realtime.deliver` 用的 Push Proxy `PushService`（`http(s)://` 或 `discovery://`）：插件向会话成员在线连接投递的非持久实时包（未配置时投递回不可用） |
-| `FLARE_PLUGIN_RESOURCE_AUTHORITIES` | 按命名空间登记的业务资源权威方，`<命名空间>=<http(s) gRPC 地址>`，逗号分隔（如 `im.group=http://group:50061`）。Core 自己不提供的插件宿主能力（如 `im.group.member.read`）就是业务资源读取：Core 校验授权和声明它的操作，以成员身份读取绑定会话，再按包含该 id 的最长命名空间找到权威方，调用其 `PluginResourceBackend.Call`，载荷为 `{conversationId, conversationType, channelId, params}`，原样返回它的 JSON 对象。命名空间不得包含 Core 能力，也不得在 `flare` 之下；未配置时一切业务资源读取都被拒绝 |
-| `FLARE_CAPABILITY_NOTICE_REDIS_URL` | 租户通知频道 `{namespace}:notice` 所在 Redis（未配置时用 `token_store` 档，频道名也取它的 namespace）；插件授权投影的新版本提交后，Capability 在此发布 `{"tenantId","kind":"plugin.catalog.changed","version"}`，网关转告该租户的连接 |
+| `FLARE_CORE_PLUGIN_REALTIME_PUSH_URL` | 宿主能力 `im.realtime.deliver` 用的 Push Proxy `PushService`（`http(s)://` 或 `discovery://`）：插件向会话成员在线连接投递的非持久实时包（未配置时投递回不可用） |
+| `FLARE_CORE_PLUGIN_RESOURCE_AUTHORITIES` | 按命名空间登记的业务资源权威方，`<命名空间>=<http(s) gRPC 地址>`，逗号分隔（如 `im.group=http://group:50061`）。Core 自己不提供的插件宿主能力（如 `im.group.member.read`）就是业务资源读取：Core 校验授权和声明它的操作，以成员身份读取绑定会话，再按包含该 id 的最长命名空间找到权威方，调用其 `PluginResourceBackend.Call`，载荷为 `{conversationId, conversationType, channelId, params}`，原样返回它的 JSON 对象。命名空间不得包含 Core 能力，也不得在 `flare` 之下；未配置时一切业务资源读取都被拒绝 |
+| `FLARE_CORE_CAPABILITY_NOTICE_REDIS_URL` | 租户通知频道 `{namespace}:notice` 所在 Redis（未配置时用 `token_store` 档，频道名也取它的 namespace）；插件授权投影的新版本提交后，Capability 在此发布 `{"tenantId","kind":"plugin.catalog.changed","version"}`，网关转告该租户的连接 |
 
 ### 能力 gRPC（`CapabilityService`）
 
@@ -25,7 +25,7 @@ Flare IM **能力服务**：**Hook 控制面**（配置、校验、统计和保�
 { "codec": "VP8" }
 ```
 
-进程配置 **`database_url`** 时，`CapabilityService` 的授权/租户开关走 **`PostgresCapabilityPolicy`**，与 Hook 配置共用连接池；Hook 与 capability 表均在 **`deploy/init.sql`** 的「Hook 引擎 + Capability 策略」节（`hook_configs`、`hook_executions`、`capability_user_grants`、`capability_tenant_switches`、`capability_service_settings`、`capability_audit_log` 等；该节对前述对象均 **`DROP TABLE IF EXISTS ... CASCADE` 后再 `CREATE TABLE`**）。若报错 `relation "capability_service_settings" does not exist`，说明 **flare-capability 当前连接的那套 PostgreSQL** 里没有该表：常见原因是 **脚本跑在别的实例/库**（例如编排器用 `5432`，独立进程 **`flare-capability` 连 `DATABASE_URL`，没有则连所加载配置里 `[services.capability].postgres` 指定的 postgres 档（未指定时 `[postgres.media]`）；两者都没有时拒绝启动**，不再回落到内置的连接串，见 `bootstrap/mod.rs`）。启动时会打 `flare_capability::db` 日志（脱敏后的 `host:port/dbname`），请与执行 `deploy/init.sql` 的目标对齐。**注意**：该节会删除并重建 Hook/Capability 相关表，生产库请用迁移流程评估数据。未配置数据库时使用 **`InMemoryCapabilityGrants`** 并注入开发用示例授权。
+进程配置 **`database_url`** 时，`CapabilityService` 的授权/租户开关走 **`PostgresCapabilityPolicy`**，与 Hook 配置共用连接池；Hook 与 capability 表均在 **`deploy/init.sql`** 的「Hook 引擎 + Capability 策略」节（`hook_configs`、`hook_executions`、`capability_user_grants`、`capability_tenant_switches`、`capability_service_settings`、`capability_audit_log` 等；该节对前述对象均 **`DROP TABLE IF EXISTS ... CASCADE` 后再 `CREATE TABLE`**）。若报错 `relation "capability_service_settings" does not exist`，说明 **flare-capability 当前连接的那套 PostgreSQL** 里没有该表：常见原因是 **脚本跑在别的实例/库**（例如编排器用 `5432`，独立进程 **`flare-capability` 连 `FLARE_CORE_CAPABILITY_DATABASE_URL`，没有则连所加载配置里 `[services.capability].postgres` 指定的 postgres 档（未指定时 `[postgres.media]`）；两者都没有时拒绝启动**，不再回落到内置的连接串，见 `bootstrap/mod.rs`）。启动时会打 `flare_capability::db` 日志（脱敏后的 `host:port/dbname`），请与执行 `deploy/init.sql` 的目标对齐。**注意**：该节会删除并重建 Hook/Capability 相关表，生产库请用迁移流程评估数据。未配置数据库时使用 **`InMemoryCapabilityGrants`** 并注入开发用示例授权。
 
 ### 插件部署
 
@@ -44,7 +44,7 @@ Flare IM **能力服务**：**Hook 控制面**（配置、校验、统计和保�
 - `flare.capability.v1.health_check` 是唯一不带上下文也回答的 operation；带了无效上下文时它同样回 `UNAUTHENTICATED`。
 - 其余 operation 需要签名的 `User`、`Service` 或 `TenantAdmin` 上下文，没有则 `UNAUTHENTICATED`。`Staff`、`System`、`Guest` 上下文，以及租户为空、`*` 或带首尾空白的上下文，回 `PERMISSION_DENIED`。员工只经 Admin Gateway 进 Core。
 - handler 拿到的是验过的上下文，租户、用户、actor、请求号与追踪号都来自签名。`flare.media.v1.list_plugin_routes` 只列签名租户的插件；请求体里的 `tenant_id` 必须为空或等于该租户。
-- 没有 Cell 公钥集（`FLARE_INTERNAL_CTX_PUBLIC_KEYS` / `FLARE_INTERNAL_CTX_PUBLIC_KEY`）时路由器不挂该层，只回答健康检查，其余调用一律 `UNAUTHENTICATED`。
+- 没有 Cell 公钥集（`FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS` / `FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY`）时路由器不挂该层，只回答健康检查，其余调用一律 `UNAUTHENTICATED`。
 
 ## Hook 控制面
 
@@ -87,13 +87,13 @@ Message Ingest 批量写 `hook_executions`。这里负责：
 
 | 配置 | 环境变量 | 默认 | 范围 |
 |---|---|---|---|
-| `hook_executions.retention_enabled` | `FLARE_CAPABILITY_HOOK_EXECUTIONS_RETENTION_ENABLED` | `true` | |
-| `hook_executions.retention_days` | `FLARE_CAPABILITY_HOOK_EXECUTIONS_RETENTION_DAYS` | 7 | 1 到 90 |
-| `hook_executions.retention_sweep_secs` | `FLARE_CAPABILITY_HOOK_EXECUTIONS_RETENTION_SWEEP_SECS` | 600 | 10 到 86400 |
-| `hook_executions.retention_delete_batch` | `FLARE_CAPABILITY_HOOK_EXECUTIONS_RETENTION_DELETE_BATCH` | 5000 | 100 到 100000 |
+| `hook_executions.retention_enabled` | `FLARE_CORE_CAPABILITY_HOOK_EXECUTIONS_RETENTION_ENABLED` | `true` | |
+| `hook_executions.retention_days` | `FLARE_CORE_CAPABILITY_HOOK_EXECUTIONS_RETENTION_DAYS` | 7 | 1 到 90 |
+| `hook_executions.retention_sweep_secs` | `FLARE_CORE_CAPABILITY_HOOK_EXECUTIONS_RETENTION_SWEEP_SECS` | 600 | 10 到 86400 |
+| `hook_executions.retention_delete_batch` | `FLARE_CORE_CAPABILITY_HOOK_EXECUTIONS_RETENTION_DELETE_BATCH` | 5000 | 100 到 100000 |
 
 采样、缓冲和熔断的参数归 Message Ingest：`config/services/message-ingest.toml` 的 `[hook_executions]`、
-`[hook_circuit]`，环境变量 `FLARE_HOOK_EXECUTIONS_*`、`FLARE_HOOK_CIRCUIT_*`。
+`[hook_circuit]`，环境变量 `FLARE_CORE_HOOK_EXECUTIONS_*`、`FLARE_CORE_HOOK_CIRCUIT_*`。
 
 ## 参考文档
 

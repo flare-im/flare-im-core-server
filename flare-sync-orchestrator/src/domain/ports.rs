@@ -221,7 +221,7 @@ impl Default for MemorySyncCursorCache {
 
 impl MemorySyncCursorCache {
     pub fn new() -> Self {
-        let capacity = std::env::var("SYNC_ORCHESTRATOR_CURSOR_CACHE_CAPACITY")
+        let capacity = std::env::var("FLARE_CORE_SYNC_ORCHESTRATOR_CURSOR_CACHE_CAPACITY")
             .ok()
             .and_then(|v| v.parse::<usize>().ok())
             .unwrap_or(DEFAULT_SYNC_CURSOR_CACHE_CAPACITY);
@@ -261,7 +261,7 @@ const BOOTSTRAP_PAGE_CACHE_CAPACITY: usize = 4_096;
 /// - **续拉页**（cursor 非空，秒级间隔到达）在 TTL 内复用同一份快照——既消灭
 ///   "每页全量 bootstrap"的 O(页数 × 全账号 LATERAL) DB 放大，又让同一次分页
 ///   序列看到一致的数据集（分页遍历变化中的集合本身有漂移风险，快照反而更一致）。
-/// - TTL 由 `SYNC_ORCHESTRATOR_BOOTSTRAP_PAGE_CACHE_TTL_MS` 覆盖（0=禁用）。
+/// - TTL 由 `FLARE_CORE_SYNC_ORCHESTRATOR_BOOTSTRAP_PAGE_CACHE_TTL_MS` 覆盖（0=禁用）。
 struct BootstrapCacheEntry {
     stored_at: std::time::Instant,
     /// 该次 bootstrap 使用的存储层增量过滤边界（0=全量）。
@@ -284,7 +284,7 @@ impl Default for BootstrapPageCache {
 
 impl BootstrapPageCache {
     pub fn new() -> Self {
-        let ttl_ms = std::env::var("SYNC_ORCHESTRATOR_BOOTSTRAP_PAGE_CACHE_TTL_MS")
+        let ttl_ms = std::env::var("FLARE_CORE_SYNC_ORCHESTRATOR_BOOTSTRAP_PAGE_CACHE_TTL_MS")
             .ok()
             .and_then(|v| v.parse::<u64>().ok())
             .unwrap_or(DEFAULT_BOOTSTRAP_PAGE_CACHE_TTL_MS);

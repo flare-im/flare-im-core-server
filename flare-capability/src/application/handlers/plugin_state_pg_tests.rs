@@ -4,7 +4,7 @@
 //! and fans the event out, Storage Writer applies it (side table + `events`), Storage Reader serves
 //! history (extra) and offline sync (events).
 //!
-//! Needs `FLARE_PLUGIN_STATE_TEST_DATABASE_URL`: a disposable database whose name starts with
+//! Needs `FLARE_CORE_PLUGIN_STATE_TEST_DATABASE_URL`: a disposable database whose name starts with
 //! `flare_c2_`, initialized with `deploy/init.sql`. Ignored by default (`cargo test -- --ignored`).
 use super::plugin_state::tests::{POLL_MANIFEST, poll_snapshot};
 use super::plugin_state::{PluginStateMetrics, PluginStatePublisher, PublishScope, PublishSource};
@@ -296,10 +296,10 @@ async fn wait_for(mut done: impl FnMut() -> bool) {
 }
 
 #[tokio::test]
-#[ignore = "needs FLARE_PLUGIN_STATE_TEST_DATABASE_URL (a disposable flare_c2_* database from deploy/init.sql)"]
+#[ignore = "needs FLARE_CORE_PLUGIN_STATE_TEST_DATABASE_URL (a disposable flare_c2_* database from deploy/init.sql)"]
 async fn two_voters_publish_a_third_member_receives_and_offline_sync_converges() {
     let _serial = SERIAL.lock().await;
-    let url = std::env::var("FLARE_PLUGIN_STATE_TEST_DATABASE_URL").expect("database url");
+    let url = std::env::var("FLARE_CORE_PLUGIN_STATE_TEST_DATABASE_URL").expect("database url");
     let pool = sqlx::PgPool::connect(&url).await.unwrap();
     let name: String = sqlx::query_scalar("SELECT current_database()")
         .fetch_one(&pool)
@@ -544,13 +544,13 @@ async fn two_voters_publish_a_third_member_receives_and_offline_sync_converges()
 /// ends; and the platform's own binding of a posted card, which the writer's later registration of
 /// the stored card keeps.
 #[tokio::test]
-#[ignore = "needs FLARE_PLUGIN_STATE_TEST_DATABASE_URL (a disposable flare_c2_* database from deploy/init.sql)"]
+#[ignore = "needs FLARE_CORE_PLUGIN_STATE_TEST_DATABASE_URL (a disposable flare_c2_* database from deploy/init.sql)"]
 async fn the_lifecycle_outbox_and_platform_bindings_hold_on_postgres() {
     let _serial = SERIAL.lock().await;
     use crate::domain::repository::entity_lifecycle::{EntityLifecycleOutbox, LifecycleOutcome};
     use crate::domain::repository::plugin_state::PluginEntityBindingStore;
     use crate::infrastructure::persistence::postgres_entity_lifecycle::PostgresEntityLifecycleOutbox;
-    let url = std::env::var("FLARE_PLUGIN_STATE_TEST_DATABASE_URL").expect("database url");
+    let url = std::env::var("FLARE_CORE_PLUGIN_STATE_TEST_DATABASE_URL").expect("database url");
     let pool = sqlx::PgPool::connect(&url).await.unwrap();
     let name: String = sqlx::query_scalar("SELECT current_database()")
         .fetch_one(&pool)

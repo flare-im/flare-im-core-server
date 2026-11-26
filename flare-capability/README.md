@@ -13,9 +13,9 @@ Flare IM **capability service**: the **Hook control plane** (configuration, vali
 
 | Variable | Description |
 |------|------|
-| `FLARE_PLUGIN_REALTIME_PUSH_URL` | Push Proxy `PushService` (`http(s)://` or `discovery://`) for the host capability `im.realtime.deliver`: a plugin's non-durable packet to the online connections of conversation members (unset: deliveries answer unavailable) |
-| `FLARE_PLUGIN_RESOURCE_AUTHORITIES` | Business resource authorities by namespace, `<namespace>=<http(s) gRPC authority>` pairs separated by commas (e.g. `im.group=http://group:50061`). A plugin host capability Core does not serve itself (e.g. `im.group.member.read`) is a business resource read: Core checks the grant and the operation that declares it, reads the bound conversation as the member, then calls `PluginResourceBackend.Call` on the authority of the longest namespace holding the id with `{conversationId, conversationType, channelId, params}` and returns its JSON object. A namespace may not hold a Core capability or sit under `flare`; unset, every business resource read is refused |
-| `FLARE_CAPABILITY_NOTICE_REDIS_URL` | Redis of the tenant notice channel `{namespace}:notice` (unset: the `token_store` profile, whose namespace also names the channel); after a newer plugin projection is committed Capability publishes `{"tenantId","kind":"plugin.catalog.changed","version"}` there and the gateways tell the tenant's connections |
+| `FLARE_CORE_PLUGIN_REALTIME_PUSH_URL` | Push Proxy `PushService` (`http(s)://` or `discovery://`) for the host capability `im.realtime.deliver`: a plugin's non-durable packet to the online connections of conversation members (unset: deliveries answer unavailable) |
+| `FLARE_CORE_PLUGIN_RESOURCE_AUTHORITIES` | Business resource authorities by namespace, `<namespace>=<http(s) gRPC authority>` pairs separated by commas (e.g. `im.group=http://group:50061`). A plugin host capability Core does not serve itself (e.g. `im.group.member.read`) is a business resource read: Core checks the grant and the operation that declares it, reads the bound conversation as the member, then calls `PluginResourceBackend.Call` on the authority of the longest namespace holding the id with `{conversationId, conversationType, channelId, params}` and returns its JSON object. A namespace may not hold a Core capability or sit under `flare`; unset, every business resource read is refused |
+| `FLARE_CORE_CAPABILITY_NOTICE_REDIS_URL` | Redis of the tenant notice channel `{namespace}:notice` (unset: the `token_store` profile, whose namespace also names the channel); after a newer plugin projection is committed Capability publishes `{"tenantId","kind":"plugin.catalog.changed","version"}` there and the gateways tell the tenant's connections |
 
 ### Capability gRPC (`CapabilityService`)
 
@@ -25,7 +25,7 @@ Consistent with `port` in `config/base.toml` (default **50051**); the client use
 { "codec": "VP8" }
 ```
 
-When the process is configured with **`database_url`**, the authorization / tenant switches of `CapabilityService` go through **`PostgresCapabilityPolicy`**, sharing a connection pool with the hook configuration; both the hook and capability tables live in the "Hook engine + Capability policy" section of **`deploy/init.sql`** (`hook_configs`, `hook_executions`, `capability_user_grants`, `capability_tenant_switches`, `capability_service_settings`, `capability_audit_log`, etc.; that section performs **`DROP TABLE IF EXISTS ... CASCADE` followed by `CREATE TABLE`** for all the aforementioned objects). If you get the error `relation "capability_service_settings" does not exist`, it means the table does not exist in the **PostgreSQL instance that flare-capability is currently connected to**: a common cause is that **the script ran against a different instance/database** (for example, the orchestrator uses `5432`, while the standalone process **`flare-capability` connects to `DATABASE_URL`, or else to the postgres profile of `[services.capability].postgres` (`[postgres.media]` when unset) in the loaded configuration; with neither it refuses to start** instead of falling back to a built-in connection string, see `bootstrap/mod.rs`). At startup a `flare_capability::db` log is printed (the redacted `host:port/dbname`); please align it with the target where `deploy/init.sql` is executed. **Note**: that section drops and recreates the Hook/Capability-related tables; for a production database, evaluate the data using a migration process. When no database is configured, **`InMemoryCapabilityGrants`** is used and development sample grants are injected.
+When the process is configured with **`database_url`**, the authorization / tenant switches of `CapabilityService` go through **`PostgresCapabilityPolicy`**, sharing a connection pool with the hook configuration; both the hook and capability tables live in the "Hook engine + Capability policy" section of **`deploy/init.sql`** (`hook_configs`, `hook_executions`, `capability_user_grants`, `capability_tenant_switches`, `capability_service_settings`, `capability_audit_log`, etc.; that section performs **`DROP TABLE IF EXISTS ... CASCADE` followed by `CREATE TABLE`** for all the aforementioned objects). If you get the error `relation "capability_service_settings" does not exist`, it means the table does not exist in the **PostgreSQL instance that flare-capability is currently connected to**: a common cause is that **the script ran against a different instance/database** (for example, the orchestrator uses `5432`, while the standalone process **`flare-capability` connects to `FLARE_CORE_CAPABILITY_DATABASE_URL`, or else to the postgres profile of `[services.capability].postgres` (`[postgres.media]` when unset) in the loaded configuration; with neither it refuses to start** instead of falling back to a built-in connection string, see `bootstrap/mod.rs`). At startup a `flare_capability::db` log is printed (the redacted `host:port/dbname`); please align it with the target where `deploy/init.sql` is executed. **Note**: that section drops and recreates the Hook/Capability-related tables; for a production database, evaluate the data using a migration process. When no database is configured, **`InMemoryCapabilityGrants`** is used and development sample grants are injected.
 
 ### Plugin deployments
 
@@ -44,7 +44,7 @@ The `ExtensionPlugin` router (`flare.capability.v1.ExtensionPlugin/Call`) sits b
 - `flare.capability.v1.health_check` is the only operation answered without a context; an invalid context is refused with `UNAUTHENTICATED` even there.
 - Every other operation needs a signed `User`, `Service` or `TenantAdmin` context: without one it is `UNAUTHENTICATED`. `Staff`, `System` and `Guest` contexts, and a tenant that is empty, `*` or padded with blanks, are `PERMISSION_DENIED`. Staff reach Core only through Admin Gateway.
 - The handler receives the verified context, so tenant, user, actor, request id and trace id come from the signature. `flare.media.v1.list_plugin_routes` lists the signed tenant's plugins only; a `tenant_id` in its body must be empty or that tenant.
-- Without a Cell key set (`FLARE_INTERNAL_CTX_PUBLIC_KEYS` / `FLARE_INTERNAL_CTX_PUBLIC_KEY`) the router is served without the layer and answers only the health check; every other call is `UNAUTHENTICATED`.
+- Without a Cell key set (`FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS` / `FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY`) the router is served without the layer and answers only the health check; every other call is `UNAUTHENTICATED`.
 
 ## Hook control plane
 
@@ -92,14 +92,14 @@ Message Ingest writes `hook_executions` in batches. Here:
 
 | Setting | Environment | Default | Range |
 |---|---|---|---|
-| `hook_executions.retention_enabled` | `FLARE_CAPABILITY_HOOK_EXECUTIONS_RETENTION_ENABLED` | `true` | |
-| `hook_executions.retention_days` | `FLARE_CAPABILITY_HOOK_EXECUTIONS_RETENTION_DAYS` | 7 | 1 to 90 |
-| `hook_executions.retention_sweep_secs` | `FLARE_CAPABILITY_HOOK_EXECUTIONS_RETENTION_SWEEP_SECS` | 600 | 10 to 86400 |
-| `hook_executions.retention_delete_batch` | `FLARE_CAPABILITY_HOOK_EXECUTIONS_RETENTION_DELETE_BATCH` | 5000 | 100 to 100000 |
+| `hook_executions.retention_enabled` | `FLARE_CORE_CAPABILITY_HOOK_EXECUTIONS_RETENTION_ENABLED` | `true` | |
+| `hook_executions.retention_days` | `FLARE_CORE_CAPABILITY_HOOK_EXECUTIONS_RETENTION_DAYS` | 7 | 1 to 90 |
+| `hook_executions.retention_sweep_secs` | `FLARE_CORE_CAPABILITY_HOOK_EXECUTIONS_RETENTION_SWEEP_SECS` | 600 | 10 to 86400 |
+| `hook_executions.retention_delete_batch` | `FLARE_CORE_CAPABILITY_HOOK_EXECUTIONS_RETENTION_DELETE_BATCH` | 5000 | 100 to 100000 |
 
 The sampling, buffer and circuit breaker settings belong to Message Ingest:
 `[hook_executions]` and `[hook_circuit]` in `config/services/message-ingest.toml`, and
-`FLARE_HOOK_EXECUTIONS_*`, `FLARE_HOOK_CIRCUIT_*`.
+`FLARE_CORE_HOOK_EXECUTIONS_*`, `FLARE_CORE_HOOK_CIRCUIT_*`.
 
 ## Reference documentation
 

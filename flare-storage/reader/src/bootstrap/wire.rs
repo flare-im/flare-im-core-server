@@ -53,7 +53,7 @@ pub async fn initialize(
     let postgres_url = config
         .postgres_url
         .as_ref()
-        .ok_or_else(|| flare_server_core::error::FlareError::system("PostgreSQL URL not configured. Set POSTGRES_URL or STORAGE_POSTGRES_URL, or define postgres profile in config".to_string()))?;
+        .ok_or_else(|| flare_server_core::error::FlareError::system("PostgreSQL URL not configured. Set FLARE_CORE_STORAGE_POSTGRES_URL, or define postgres profile in config".to_string()))?;
     let connect_opts: PgConnectOptions = postgres_url
         .parse::<PgConnectOptions>()
         .with_context(|| "Invalid PostgreSQL URL")?
@@ -115,7 +115,7 @@ pub async fn initialize(
         ),
         Ok(None) => {
             tracing::warn!(
-                "FLARE_INTERNAL_CTX_PUBLIC_KEY(S) is not set; admin message retrieval fails closed"
+                "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY(S) is not set; admin message retrieval fails closed"
             );
             None
         }

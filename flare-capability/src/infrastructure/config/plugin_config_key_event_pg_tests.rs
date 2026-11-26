@@ -12,10 +12,10 @@ use sqlx::Row;
 use std::sync::Arc;
 
 #[tokio::test]
-#[ignore = "requires FLARE_PLUGIN_EVENT_TEST_DATABASE_URL; uses an isolated disposable schema"]
+#[ignore = "requires FLARE_CORE_PLUGIN_EVENT_TEST_DATABASE_URL; uses an isolated disposable schema"]
 async fn event_activation_secret_record_delivery_keeps_the_accepted_backlog() {
-    let url =
-        std::env::var("FLARE_PLUGIN_EVENT_TEST_DATABASE_URL").expect("explicit event fixture URL");
+    let url = std::env::var("FLARE_CORE_PLUGIN_EVENT_TEST_DATABASE_URL")
+        .expect("explicit event fixture URL");
     let admin = sqlx::PgPool::connect(&url).await.unwrap();
     let schema = format!("plugin_event_secret_{}", uuid::Uuid::new_v4().simple());
     sqlx::query(&format!("CREATE SCHEMA {schema}"))

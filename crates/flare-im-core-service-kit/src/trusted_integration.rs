@@ -2,7 +2,7 @@
 //!
 //! A business system that runs on top of Core reaches it through one or more integration
 //! services, each signing its calls as a `Service` actor (`x-flare-ctx`). Core names none of them:
-//! the deployment lists them in `FLARE_TRUSTED_INTEGRATION_PRINCIPALS` (comma separated, default
+//! the deployment lists them in `FLARE_CORE_TRUSTED_INTEGRATION_PRINCIPALS` (comma separated, default
 //! empty). A listed principal may operate on any message of its tenant (recall, edit, delete for a
 //! user), purge a conversation's history, revoke a user's identity sessions, send as the
 //! platform, create conversations by external key, notify user inboxes and send realtime
@@ -10,7 +10,7 @@
 
 use std::sync::Arc;
 
-pub const TRUSTED_INTEGRATION_PRINCIPALS_ENV: &str = "FLARE_TRUSTED_INTEGRATION_PRINCIPALS";
+pub const TRUSTED_INTEGRATION_PRINCIPALS_ENV: &str = "FLARE_CORE_TRUSTED_INTEGRATION_PRINCIPALS";
 
 /// The trusted integration principals, read once at wiring and shared by clone.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -22,7 +22,7 @@ impl TrustedIntegrationPrincipals {
         Self(comma_list(list).into())
     }
 
-    /// From `FLARE_TRUSTED_INTEGRATION_PRINCIPALS`; unset means none.
+    /// From `FLARE_CORE_TRUSTED_INTEGRATION_PRINCIPALS`; unset means none.
     pub fn from_env() -> Self {
         Self::parse(&std::env::var(TRUSTED_INTEGRATION_PRINCIPALS_ENV).unwrap_or_default())
     }

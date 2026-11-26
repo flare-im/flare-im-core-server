@@ -1,7 +1,7 @@
 //! `flare.control.v1.ClientBuildStats` gRPC 实现：平台读一个应用在各接入网关上的（平台，构建）
 //! 在线连接数（版本分布）。
 //!
-//! 鉴权：平台 worker 的控制断言（`FLARE_PLATFORM_PUBLIC_KEY`，主体 `flare-platform-worker`），
+//! 鉴权：平台 worker 的控制断言（`FLARE_CORE_PLATFORM_PUBLIC_KEY`，主体 `flare-platform-worker`），
 //! audience 是只读的 `flare-core-build-stats`（`CORE_BUILD_STATS_AUDIENCE`），与写投影的
 //! `flare-core-projection` 互不通用。令牌只能针对一个应用：租户必须正是请求的 `app_id`，平台级 `*`
 //! 拒绝。数据来自网关每 30s 写进 token_store Redis 的快照，最多滞后一个上报周期。

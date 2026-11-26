@@ -7,7 +7,7 @@
 //!   同批其余消息照常写入；
 //! - 保留期清理只删入账早于截止时间的行，每次至多 `limit` 行。
 //!
-//! 需要 `FLARE_FUNCTIONAL_PG_ADMIN_URL`（可建库的连接串）。用例在其中新建临时库，只建这几张表（消息表不转成
+//! 需要 `FLARE_CORE_FUNCTIONAL_PG_ADMIN_URL`（可建库的连接串）。用例在其中新建临时库，只建这几张表（消息表不转成
 //! Timescale 超表，账本本来就不是超表），结束时删库。标了 `#[ignore]`，默认的 `cargo test` 不跑。
 
 use std::str::FromStr;
@@ -23,11 +23,11 @@ use flare_storage_writer::infrastructure::persistence::repository::postgres_stor
 use sqlx::PgPool;
 use sqlx::postgres::PgConnectOptions;
 
-const ENV_ADMIN_URL: &str = "FLARE_FUNCTIONAL_PG_ADMIN_URL";
+const ENV_ADMIN_URL: &str = "FLARE_CORE_FUNCTIONAL_PG_ADMIN_URL";
 const TENANT: &str = "tenant-ledger";
 
 #[tokio::test]
-#[ignore = "requires explicit owned-test FLARE_FUNCTIONAL_PG_ADMIN_URL"]
+#[ignore = "requires explicit owned-test FLARE_CORE_FUNCTIONAL_PG_ADMIN_URL"]
 async fn the_writer_stores_one_message_per_client_message_and_expires_ledger_rows() {
     let url = std::env::var(ENV_ADMIN_URL)
         .unwrap_or_else(|_| panic!("set {ENV_ADMIN_URL} to a role that may create databases"));

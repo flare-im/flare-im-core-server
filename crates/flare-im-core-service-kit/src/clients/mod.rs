@@ -49,7 +49,7 @@ pub struct DownstreamGrpcConfig {
     /// StorageReaderService 路由
     pub storage_reader_service_url: String,
     /// Push Proxy 路由（只有 Admin Gateway 用：管理员查推送决策链）。API Gateway 拨 Push Proxy 用的是
-    /// 自己的静态地址 `FLARE_API_GATEWAY_GRPC_PUSH_PROXY_URL`，不读这一项。
+    /// 自己的静态地址 `FLARE_CORE_API_GATEWAY_GRPC_PUSH_PROXY_URL`，不读这一项。
     #[serde(default)]
     pub push_proxy_service_url: String,
     /// 无注册中心或发现失败时的 Media 静态回退 URI（本地开发）
@@ -100,7 +100,7 @@ pub struct GrpcClients {
     pub storage_reader: Arc<tokio::sync::Mutex<StorageReaderServiceClientWrapper>>,
     /// 一次下游调用的请求超时，由 [`Self::bounded`] 施加；`None` 不限时。
     ///
-    /// API Gateway 取 `FLARE_API_GATEWAY_GRPC_REQUEST_TIMEOUT_SECS`（见
+    /// API Gateway 取 `FLARE_CORE_API_GATEWAY_GRPC_REQUEST_TIMEOUT_SECS`（见
     /// [`Self::with_request_timeout`]）。Admin Gateway 不用这个聚合：它只连自己用到的下游，见
     /// [`AdminGrpcClients`]。
     pub request_timeout: Option<Duration>,
@@ -210,7 +210,7 @@ pub struct AdminGrpcClients {
     pub storage_reader: Arc<tokio::sync::Mutex<StorageReaderServiceClientWrapper>>,
     /// Push Proxy 的管理员只读入口（推送决策链）。
     pub push: Arc<tokio::sync::Mutex<PushAdminClientWrapper>>,
-    /// 一次下游调用的请求超时（`FLARE_ADMIN_GATEWAY_GRPC_REQUEST_TIMEOUT_SECS`，缺省 5 秒），由
+    /// 一次下游调用的请求超时（`FLARE_CORE_ADMIN_GATEWAY_GRPC_REQUEST_TIMEOUT_SECS`，缺省 5 秒），由
     /// [`Self::bounded`] 施加；`None` 不限时（只在测试里）。
     pub request_timeout: Option<Duration>,
 }

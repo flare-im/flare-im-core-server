@@ -30,7 +30,7 @@ impl CapabilityRuntimeConfig {
 
         if let Some(v) = layered
             .resolve_usize(
-                "FLARE_CAPABILITY_MAX_PAYLOAD_BYTES",
+                "FLARE_CORE_CAPABILITY_MAX_PAYLOAD_BYTES",
                 "capability_runtime.max_payload_json_bytes",
             )
             .filter(|&n: &usize| n > 0 && n <= 16 * 1024 * 1024)
@@ -40,7 +40,7 @@ impl CapabilityRuntimeConfig {
 
         if let Some(v) = layered
             .resolve_u64(
-                "FLARE_CAPABILITY_DISPATCH_TIMEOUT_MS",
+                "FLARE_CORE_CAPABILITY_DISPATCH_TIMEOUT_MS",
                 "capability_runtime.dispatch_timeout_ms",
             )
             .filter(|&n: &u64| (1_000..=120_000).contains(&n))
@@ -50,7 +50,7 @@ impl CapabilityRuntimeConfig {
 
         if let Some(v) = layered
             .resolve_u32(
-                "FLARE_CAPABILITY_DISPATCH_MAX_PER_MINUTE",
+                "FLARE_CORE_CAPABILITY_DISPATCH_MAX_PER_MINUTE",
                 "capability_runtime.dispatch_max_per_minute",
             )
             .filter(|&n: &u32| n > 0 && n <= 100_000)
@@ -60,7 +60,7 @@ impl CapabilityRuntimeConfig {
 
         if let Some(v) = layered
             .resolve_u64(
-                "FLARE_CAPABILITY_PLUGIN_CALL_TIMEOUT_MS",
+                "FLARE_CORE_CAPABILITY_PLUGIN_CALL_TIMEOUT_MS",
                 "capability_runtime.plugin_call_timeout_ms",
             )
             .filter(|&n: &u64| (200..=60_000).contains(&n))

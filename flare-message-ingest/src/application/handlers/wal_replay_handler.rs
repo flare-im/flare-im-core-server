@@ -32,7 +32,7 @@ pub struct WalReplayHandler {
     write_verifier: Option<flare_im_core_service_kit::audit_effects::write_proof::ProofVerifier>,
     wal_repository: Arc<dyn WalRepository>,
     publisher: Arc<dyn WalReplayPublisher>,
-    /// 显式配置的部署级默认租户（`MESSAGE_INGEST_DEFAULT_TENANT_ID`），只给没记租户的旧 WAL
+    /// 显式配置的部署级默认租户（`FLARE_CORE_MESSAGE_INGEST_DEFAULT_TENANT_ID`），只给没记租户的旧 WAL
     /// 条目用；没配置时这类条目不重放，不再按租户 "0" 发布。
     default_tenant_id: Option<String>,
     /// 本进程已报告过的隔离条目（消息 id）。条目每个领取租约到期都会被再领一次，只有第一次记

@@ -85,7 +85,7 @@ fn init(bytes: &[u8], mime: &str) -> AdminInitiateDirectUploadRequest {
 }
 
 #[tokio::test]
-#[ignore = "requires explicit owned-test FLARE_FUNCTIONAL_PG_ADMIN_URL"]
+#[ignore = "requires explicit owned-test FLARE_CORE_FUNCTIONAL_PG_ADMIN_URL"]
 async fn application_image_upload_signed_authority_validation_sealing_and_rollback() {
     database(check).await;
 }

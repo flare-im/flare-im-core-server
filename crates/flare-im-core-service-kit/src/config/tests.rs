@@ -317,8 +317,8 @@ fn real_base_config_resolves_for_both_local_and_container() {
     // ── 情形二：容器里注入服务名 → 必须解析成容器地址 ──
     let mut container: Value = toml::from_str(&raw).expect("valid toml");
     expand_env_placeholders_in_value_with(&mut container, &base_path, |name| match name {
-        "FLARE_POSTGRES_URL" => Some("postgres://u:p@postgres:5432/flare2".to_string()),
-        "FLARE_REDIS_URL_BASE" => Some("redis://redis:6379".to_string()),
+        "FLARE_CORE_POSTGRES_URL" => Some("postgres://u:p@postgres:5432/flare2".to_string()),
+        "FLARE_CORE_REDIS_URL_BASE" => Some("redis://redis:6379".to_string()),
         _ => None,
     })
     .expect("容器里只覆盖部分变量，其余仍走默认值");
@@ -342,10 +342,10 @@ fn real_base_config_resolves_for_both_local_and_container() {
     );
 }
 
-/// 不传路径时也必须认 `FLARE_CONFIG_PATH`。
+/// 不传路径时也必须认 `FLARE_CORE_CONFIG_PATH`。
 ///
 /// 这条守的是一次真实故障：配置有两个入口，
-///   `load_app_config_from_env()` 读 FLARE_CONFIG_PATH（多数服务走它），
+///   `load_app_config_from_env()` 读 FLARE_CORE_CONFIG_PATH（多数服务走它），
 ///   `load_config(None)` 只找 CWD 下的 config/（注册路径走它），
 /// 谁先跑谁定下 APP_CONFIG（OnceLock）。容器里 CWD 没有 config/，于是先跑注册的
 /// 服务全部候选落空、**静默回退到默认配置**（只有一条 warn），注册中心地址变成

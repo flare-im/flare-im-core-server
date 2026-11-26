@@ -660,7 +660,7 @@ async fn percent_encoded_message_ids_are_typed_not_found_without_echo() {
     assert!(h.fake.0.calls.lock().unwrap().is_empty());
 }
 
-/// 请求体超过网关上限（`FLARE_ADMIN_GATEWAY_SERVER_MAX_BODY_SIZE`，即 `DefaultBodyLimit`）：
+/// 请求体超过网关上限（`FLARE_CORE_ADMIN_GATEWAY_SERVER_MAX_BODY_SIZE`，即 `DefaultBodyLimit`）：
 /// 400 `ADMIN_REQUEST_BODY_TOO_LARGE` 信封，而不是 axum 的纯文本 413。
 #[tokio::test]
 async fn an_oversized_message_body_is_a_typed_bad_request() {

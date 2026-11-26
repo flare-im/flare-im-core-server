@@ -10,7 +10,7 @@ use std::time::Duration;
 #[tokio::test]
 #[ignore = "requires owned local PostgreSQL at 127.0.0.1:19886"]
 async fn late_command_and_projection_are_conditionally_fenced() {
-    let options: PgConnectOptions = std::env::var("FLARE_FUNCTIONAL_PG_ADMIN_URL")
+    let options: PgConnectOptions = std::env::var("FLARE_CORE_FUNCTIONAL_PG_ADMIN_URL")
         .unwrap()
         .parse()
         .unwrap();

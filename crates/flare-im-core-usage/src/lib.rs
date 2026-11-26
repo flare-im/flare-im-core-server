@@ -52,6 +52,6 @@ pub const STREAM: &str = "flare_usage";
 /// Subject family; each event goes to `flare.usage.v1.<tenant>`.
 pub const SUBJECT_PREFIX: &str = "flare.usage.v1";
 /// NATS endpoint of the usage stream; unset disables the reporter.
-pub const NATS_URL_ENV: &str = "FLARE_USAGE_NATS_URL";
+pub const NATS_URL_ENV: &str = "FLARE_CORE_USAGE_NATS_URL";
 /// Window length in seconds (10..=3600, default 60).
-pub const WINDOW_SECS_ENV: &str = "FLARE_USAGE_WINDOW_SECS";
+pub const WINDOW_SECS_ENV: &str = "FLARE_CORE_USAGE_WINDOW_SECS";

@@ -108,7 +108,7 @@ pub async fn init_capability_extension_stack(
             flare_im_core_service_kit::control_auth::PlatformAssertionVerifier::from_env()
                 .map_err(|_| {
                     flare_server_core::error::FlareError::system(
-                        "invalid FLARE_PLATFORM_PUBLIC_KEY",
+                        "invalid FLARE_CORE_PLATFORM_PUBLIC_KEY",
                     )
                 })?,
             development,

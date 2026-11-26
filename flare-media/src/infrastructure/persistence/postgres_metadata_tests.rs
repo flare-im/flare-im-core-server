@@ -3,10 +3,10 @@ use super::*;
 use flare_server_core::context::Context;
 
 #[tokio::test]
-#[ignore = "requires FLARE_MEDIA_TEST_DATABASE_URL pointing at disposable PostgreSQL"]
+#[ignore = "requires FLARE_CORE_MEDIA_TEST_DATABASE_URL pointing at disposable PostgreSQL"]
 async fn postgres_media_owner_migration_and_tenant_cleanup() {
-    let url = std::env::var("FLARE_MEDIA_TEST_DATABASE_URL")
-        .expect("set FLARE_MEDIA_TEST_DATABASE_URL to a disposable PostgreSQL instance");
+    let url = std::env::var("FLARE_CORE_MEDIA_TEST_DATABASE_URL")
+        .expect("set FLARE_CORE_MEDIA_TEST_DATABASE_URL to a disposable PostgreSQL instance");
     // One connection keeps all repository operations in this session's pg_temp schema.
     let pool = PgPoolOptions::new()
         .max_connections(1)

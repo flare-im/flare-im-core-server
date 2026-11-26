@@ -51,7 +51,7 @@ impl ApplicationBootstrap {
             flare_server_core::error::FlareError::system("invalid Platform configuration")
         })?;
         ensure_dev_issue_allowed(
-            std::env::var("FLARE_ENV").ok().as_deref(),
+            std::env::var("FLARE_CORE_ENV").ok().as_deref(),
             settings.auth.dev_issue,
         )?;
         let gateway_config = app_config.api_gateway_service();
@@ -96,7 +96,7 @@ impl ApplicationBootstrap {
             Some({
                 let base = TokenService::new(
                     require_secure_token_secret(
-                        "FLARE_API_GATEWAY_TOKEN_SECRET",
+                        "FLARE_CORE_API_GATEWAY_TOKEN_SECRET",
                         gateway_config.token_secret.as_deref(),
                         "services.api_gateway.token_secret",
                     )?,
@@ -161,20 +161,20 @@ impl ApplicationBootstrap {
         let auth_validator =
             flare_im_core_service_kit::application_tokens::with_application_keys(auth_validator)?;
         info!(auth_mode = ?settings.auth.mode, "Gateway auth validator initialized");
-        let tenant_policy = std::env::var("FLARE_API_GATEWAY_TENANT_POLICY")
+        let tenant_policy = std::env::var("FLARE_CORE_API_GATEWAY_TENANT_POLICY")
             .ok()
             .filter(|value| !value.trim().is_empty())
             .or_else(|| gateway_config.tenant_policy.clone())
             .map(|value| {
                 TenantAccessPolicy::parse(&value).ok_or_else(|| {
                     flare_server_core::error::FlareError::system(
-                        "FLARE_API_GATEWAY_TENANT_POLICY must be lenient or strict",
+                        "FLARE_CORE_API_GATEWAY_TENANT_POLICY must be lenient or strict",
                     )
                 })
             })
             .transpose()?
             .unwrap_or_default();
-        let tenant_url = std::env::var("FLARE_API_GATEWAY_TENANT_RUNTIME_POSTGRES_URL")
+        let tenant_url = std::env::var("FLARE_CORE_API_GATEWAY_TENANT_RUNTIME_POSTGRES_URL")
             .ok()
             .filter(|value| !value.trim().is_empty())
             .or_else(|| {
@@ -230,7 +230,7 @@ impl ApplicationBootstrap {
             "Gateway token issuer initialized"
         );
 
-        let message_signer = match std::env::var("FLARE_INTERNAL_CTX_PRIVATE_KEY") {
+        let message_signer = match std::env::var("FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY") {
             Ok(material) => Some(SignedContextSigner::from_private_key(&material).map_err(
                 |e| {
                     flare_server_core::error::FlareError::system(format!(
@@ -239,7 +239,9 @@ impl ApplicationBootstrap {
                 },
             )?),
             Err(_) => {
-                warn!("FLARE_INTERNAL_CTX_PRIVATE_KEY missing; HTTP message send fails closed");
+                warn!(
+                    "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY missing; HTTP message send fails closed"
+                );
                 None
             }
         };
@@ -279,7 +281,7 @@ impl ApplicationBootstrap {
             .layer(flare_im_core_service_kit::metrics::HttpMetricsLayer::new(
                 API_GATEWAY,
             ))
-            // FLARE_API_GATEWAY_SERVER_MAX_BODY_SIZE，缺省 16 MiB（与以前写死的值相同）。
+            // FLARE_CORE_API_GATEWAY_SERVER_MAX_BODY_SIZE，缺省 16 MiB（与以前写死的值相同）。
             .layer(DefaultBodyLimit::max(settings.server.max_body_size))
             .layer(axum::Extension(settings.clone()))
             .layer(axum::Extension(tenant_guard))
@@ -301,7 +303,7 @@ impl ApplicationBootstrap {
             None => app,
         };
         // 就绪探针：上面的下游客户端、令牌与租户投影都已装配好，监听建立后即就绪；
-        // `<API_GATEWAY>_HEALTH_TARGETS` 声明的依赖不可达时不就绪。
+        // `FLARE_CORE_<API_GATEWAY>_HEALTH_TARGETS` 声明的依赖不可达时不就绪。
         let readiness = Arc::new(flare_im_core_service_kit::health::Readiness::from_env(
             API_GATEWAY,
         ));
@@ -373,7 +375,7 @@ fn ensure_dev_issue_allowed(environment: Option<&str>, dev_issue: bool) -> Resul
         environment.is_some_and(|value| value.trim().eq_ignore_ascii_case("production"));
     if dev_issue && production {
         return Err(flare_server_core::error::FlareError::system(
-            "FLARE_ENV=production forbids FLARE_API_GATEWAY_AUTH_DEV_ISSUE=true: \
+            "FLARE_CORE_ENV=production forbids FLARE_CORE_API_GATEWAY_AUTH_DEV_ISSUE=true: \
              dev issuance mints tokens for any userId without app credentials",
         ));
     }
@@ -390,7 +392,8 @@ mod tests {
             let err = ensure_dev_issue_allowed(Some(environment), true)
                 .expect_err("production must not start with dev issuance");
             assert!(
-                err.to_string().contains("FLARE_API_GATEWAY_AUTH_DEV_ISSUE"),
+                err.to_string()
+                    .contains("FLARE_CORE_API_GATEWAY_AUTH_DEV_ISSUE"),
                 "{err}"
             );
         }

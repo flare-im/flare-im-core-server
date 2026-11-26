@@ -75,7 +75,7 @@ fn staff_verifier() -> Option<SignedContextVerifier> {
     }
 }
 
-const PROVENANCE_ENV: &str = "PUSH_PROXY_EVENT_PROVENANCE_MODE";
+const PROVENANCE_ENV: &str = "FLARE_CORE_PUSH_PROXY_EVENT_PROVENANCE_MODE";
 
 /// `None` when the configured broker satisfies the Push provenance mode.
 fn delivery_refusal(config: &PushProxyConfig) -> Option<String> {

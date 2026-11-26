@@ -3,7 +3,7 @@
 //!
 //! 快照文件 `tests/snapshots/admin_openapi_operations.txt` 每行一个 `METHOD path`，已排序；
 //! `tests/snapshots/admin_openapi_responses.txt` 每行一个 `METHOD path STATUS 说明`，逐条列出
-//! 每个操作文档里的应答与类型化原因。有意改动接口后用 `FLARE_UPDATE_SNAPSHOTS=1 cargo test
+//! 每个操作文档里的应答与类型化原因。有意改动接口后用 `FLARE_CORE_UPDATE_SNAPSHOTS=1 cargo test
 //! -p flare-admin-gateway --test admin_openapi_snapshot` 重写，再把差异作为接口变更一起评审。
 mod common;
 
@@ -49,16 +49,16 @@ fn response_description<'a>(operation: &'a serde_json::Value, status: &str) -> O
     operation["responses"][status]["description"].as_str()
 }
 
-/// 把快照与本次生成的内容比较；设了 `FLARE_UPDATE_SNAPSHOTS` 时先重写快照。
+/// 把快照与本次生成的内容比较；设了 `FLARE_CORE_UPDATE_SNAPSHOTS` 时先重写快照。
 fn assert_snapshot(relative: &str, rendered: &str) {
     let snapshot = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(relative);
-    if std::env::var_os("FLARE_UPDATE_SNAPSHOTS").is_some() {
+    if std::env::var_os("FLARE_CORE_UPDATE_SNAPSHOTS").is_some() {
         std::fs::write(&snapshot, rendered).unwrap();
     }
     let committed = std::fs::read_to_string(&snapshot).unwrap_or_default();
     assert_eq!(
         rendered, committed,
-        "AdminApiDoc changed; review the diff of {relative} and rerun with FLARE_UPDATE_SNAPSHOTS=1"
+        "AdminApiDoc changed; review the diff of {relative} and rerun with FLARE_CORE_UPDATE_SNAPSHOTS=1"
     );
 }
 

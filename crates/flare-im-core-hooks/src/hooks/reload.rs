@@ -78,7 +78,7 @@ pub struct HookConfigReloader {
     store: Arc<dyn HookConfigStore>,
     registry: Arc<HookRegistry>,
     factory: Arc<dyn HookFactory>,
-    /// `FLARE_REGISTRY_MODE=static`：`discovery://` 目标解析不了，算坏行。
+    /// `FLARE_CORE_REGISTRY_MODE=static`：`discovery://` 目标解析不了，算坏行。
     static_routes_only: bool,
     version: i64,
     failures: FailureLog,

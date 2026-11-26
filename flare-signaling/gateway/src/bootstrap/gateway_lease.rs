@@ -143,13 +143,13 @@ impl GatewayLeaseWriter {
                 warn!(
                     gateway_id = %self.gateway_id,
                     %previous_boot,
-                    "lease of a previous process was still alive (fast restart after a crash, or another process uses the same GATEWAY_ID)"
+                    "lease of a previous process was still alive (fast restart after a crash, or another process uses the same FLARE_CORE_ACCESS_GATEWAY_ID)"
                 );
             } else {
                 error!(
                     gateway_id = %self.gateway_id,
                     %previous_boot,
-                    "gateway lease overwritten by another process: two gateways share this GATEWAY_ID"
+                    "gateway lease overwritten by another process: two gateways share this FLARE_CORE_ACCESS_GATEWAY_ID"
                 );
             }
         }
@@ -220,11 +220,11 @@ mod tests {
         .unwrap()
     }
 
-    /// Run with `FLARE_TEST_REDIS_URL` pointing at an isolated Redis instance.
+    /// Run with `FLARE_CORE_TEST_REDIS_URL` pointing at an isolated Redis instance.
     #[tokio::test]
-    #[ignore = "requires FLARE_TEST_REDIS_URL"]
+    #[ignore = "requires FLARE_CORE_TEST_REDIS_URL"]
     async fn renew_adopt_and_release_follow_the_lease_contract() {
-        let url = std::env::var("FLARE_TEST_REDIS_URL").expect("FLARE_TEST_REDIS_URL");
+        let url = std::env::var("FLARE_CORE_TEST_REDIS_URL").expect("FLARE_CORE_TEST_REDIS_URL");
         let mut conn = redis::Client::open(url.as_str())
             .unwrap()
             .get_multiplexed_async_connection()

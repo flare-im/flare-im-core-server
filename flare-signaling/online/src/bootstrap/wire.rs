@@ -145,7 +145,7 @@ pub async fn initialize(
                     flare_im_core_service_kit::signed_read::service_signer_from_env("signaling-online")?
                         .ok_or_else(|| {
                             flare_server_core::error::FlareError::system(
-                                "SIGNALING_ONLINE_PUSH_PROXY_URL requires the internal context private key: Online calls the push proxy as itself",
+                                "FLARE_CORE_SIGNALING_ONLINE_PUSH_PROXY_URL requires the internal context private key: Online calls the push proxy as itself",
                             )
                         })?;
                 let push_proxy = Arc::new(GrpcPushProxyClient::new(url, signer)?);
@@ -230,7 +230,11 @@ pub async fn initialize(
     // 平台公钥只验 KickTenant 的调度器断言；员工经 admin-gateway 转发的 Staff 上下文用 Cell 公钥集验。
     let control_verifier =
         flare_im_core_service_kit::control_auth::PlatformAssertionVerifier::from_env().map_err(
-            |_| flare_server_core::error::FlareError::system("invalid FLARE_PLATFORM_PUBLIC_KEY"),
+            |_| {
+                flare_server_core::error::FlareError::system(
+                    "invalid FLARE_CORE_PLATFORM_PUBLIC_KEY",
+                )
+            },
         )?;
     if control_verifier.is_none() {
         tracing::warn!("platform public key missing; the scheduler KickTenant branch fails closed");

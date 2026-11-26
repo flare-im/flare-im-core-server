@@ -110,7 +110,7 @@ pub async fn initialize(
             let redis_url = config.offline_outbox_redis_url.as_deref().ok_or_else(|| {
                 FlareError::localized(
                     ErrorCode::InvalidParameter,
-                    "offline outbox backend requires PUSH_WORKER_OFFLINE_REDIS_URL",
+                    "offline outbox backend requires FLARE_CORE_PUSH_WORKER_OFFLINE_REDIS_URL",
                 )
             })?;
             let outbox = RedisOfflineOutbox::connect(
@@ -223,7 +223,7 @@ pub async fn initialize(
             // 启动时只说这一次：离线推送是关着的，不是坏了。生产环境走到这里必然是显式配置的，
             // 其他环境也可能只是没配置。
             tracing::warn!(
-                "offline push is off: PUSH_WORKER_OFFLINE_DELIVERY_BACKEND is disabled or unset; nothing reaches a phone and offline tasks go to the DLQ"
+                "offline push is off: FLARE_CORE_PUSH_WORKER_OFFLINE_DELIVERY_BACKEND is disabled or unset; nothing reaches a phone and offline tasks go to the DLQ"
             );
             OfflinePushConsumerFactory::create_handler(
                 dlq,

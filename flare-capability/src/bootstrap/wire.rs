@@ -69,10 +69,14 @@ pub(crate) async fn initialize(
         plugin_routes::lifecycle_worker(&plugin_routes, capability_runtime.plugin_call_timeout);
 
     // 租户投影只在有库时可用：没有库就没有 `tenants` 表可写，控制面推送会得到 Unimplemented 的路由缺席错误。
-    // 投影只认平台 worker 的控制断言（FLARE_PLATFORM_PUBLIC_KEY）；员工不经这里。
+    // 投影只认平台 worker 的控制断言（FLARE_CORE_PLATFORM_PUBLIC_KEY）；员工不经这里。
     let platform_verifier =
         flare_im_core_service_kit::control_auth::PlatformAssertionVerifier::from_env().map_err(
-            |_| flare_server_core::error::FlareError::system("invalid FLARE_PLATFORM_PUBLIC_KEY"),
+            |_| {
+                flare_server_core::error::FlareError::system(
+                    "invalid FLARE_CORE_PLATFORM_PUBLIC_KEY",
+                )
+            },
         )?;
     if platform_verifier.is_none() {
         tracing::warn!("platform public key missing; tenant projection RPCs fail closed");
@@ -104,7 +108,7 @@ pub(crate) async fn initialize(
 
     if config.notice_publishers.is_empty() {
         tracing::warn!(
-            "FLARE_TENANT_NOTICE_PUBLISHERS empty; TenantNoticeService accepts no publisher"
+            "FLARE_CORE_TENANT_NOTICE_PUBLISHERS empty; TenantNoticeService accepts no publisher"
         );
     }
     let tenant_notice = crate::interface::grpc::TenantNoticeGrpcServer::new(
@@ -189,7 +193,7 @@ fn tenant_notices(
     use crate::infrastructure::adapters::redis_tenant_notices::RedisTenantNotices;
     let Some(url) = config.notice_redis_url.as_deref() else {
         tracing::warn!(
-            "no notice Redis (token_store profile or FLARE_CAPABILITY_NOTICE_REDIS_URL); plugin catalog and client policy changes are not announced"
+            "no notice Redis (token_store profile or FLARE_CORE_CAPABILITY_NOTICE_REDIS_URL); plugin catalog and client policy changes are not announced"
         );
         return Ok(None);
     };

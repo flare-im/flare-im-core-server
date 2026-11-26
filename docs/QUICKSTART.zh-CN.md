@@ -60,7 +60,7 @@ cargo run -q --example mint_token -- alice --tenant 0 --ttl 86400
 快速上手最容易踩的坑，所以工具在没拿到密钥时会直接报错退出，而不是签出一个
 注定用不了的 token。
 
-> 注意：上面那把是本机开发密钥。生产环境请通过 `FLARE_API_GATEWAY_TOKEN_SECRET`
+> 注意：上面那把是本机开发密钥。生产环境请通过 `FLARE_CORE_API_GATEWAY_TOKEN_SECRET`
 > 注入强密钥（至少 32 字节），签发端用同一把 —— 弱密钥等于任何人都能伪造
 > 任意用户的身份。
 

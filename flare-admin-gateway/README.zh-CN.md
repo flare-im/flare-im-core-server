@@ -110,9 +110,9 @@ x-flare-ctx: <Staff 上下文>
 - `tenant_id` 是被管理的应用，只能是一个具体租户（空与 `*` 被拒绝）；
 - `permission` 是共享路由表 `core_admin::ROUTES` 里该路由的权限码（如 `core:users:kick`）；平台员工没有 `org_id`，两条 `plugins/*` 写路由只允许平台员工。
 
-网关用 Cell 公钥集（`FLARE_INTERNAL_CTX_PUBLIC_KEYS` 叠加在 `FLARE_INTERNAL_CTX_PUBLIC_KEY` 之上，Staff 钉死 `kid=gateway`）验签，启动时缺失即失败；再用与 admin 分区相同的路由表解析路由，核对签名里的权限码；验过后删掉请求里所有身份头。上下文缺失、重复、格式错误、过期、由其他密钥或 hook 钥签发时回 401；权限码不符回 403 `ADMIN_PERMISSION_DENIED`；组织员工调平台专属路由回 403 `ADMIN_SCOPE_DENIED`。`x-tenant-id` 与 `x-actor-id` 既不要求也不读。网关不读 `FLARE_ADMIN_GATEWAY_AUTH_*`（没有 `core_jwt`、`http_hook`），也不读 `FLARE_ADMIN_GATEWAY_RATE_LIMIT_*`（网关不做限流）；配了其中任何一个，启动日志记一条带变量名的 WARN，照常启动。
+网关用 Cell 公钥集（`FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS` 叠加在 `FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY` 之上，Staff 钉死 `kid=gateway`）验签，启动时缺失即失败；再用与 admin 分区相同的路由表解析路由，核对签名里的权限码；验过后删掉请求里所有身份头。上下文缺失、重复、格式错误、过期、由其他密钥或 hook 钥签发时回 401；权限码不符回 403 `ADMIN_PERMISSION_DENIED`；组织员工调平台专属路由回 403 `ADMIN_SCOPE_DENIED`。`x-tenant-id` 与 `x-actor-id` 既不要求也不读。网关不读 `FLARE_CORE_ADMIN_GATEWAY_AUTH_*`（没有 `core_jwt`、`http_hook`），也不读 `FLARE_CORE_ADMIN_GATEWAY_RATE_LIMIT_*`（网关不做限流）；配了其中任何一个，启动日志记一条带变量名的 WARN，照常启动。
 
-下游调用不带调用方自报的身份。会话、在线、能力、插件、Hook 与消息路由把同一枚上下文原样转发，由下游服务再验一次并复核权限码。Media 不认 Staff 上下文：媒资路由用 `FLARE_INTERNAL_CTX_PRIVATE_KEY` 按 `kid=admin-gateway` 把该员工签成应用的 `tenant_admin`，作为 Cell 内部上下文发给 Media；没有这把私钥时媒资路由回 500 `MEDIA_SIGNER_UNAVAILABLE`，不会调用 Media。每次下游调用受 `FLARE_ADMIN_GATEWAY_GRPC_REQUEST_TIMEOUT_SECS`（缺省 5 秒）限时。详见 [docs/admin-api.md](../docs/admin-api.md) 与 [SEC02](../docs/SEC02-console-control-auth.md)。
+下游调用不带调用方自报的身份。会话、在线、能力、插件、Hook 与消息路由把同一枚上下文原样转发，由下游服务再验一次并复核权限码。Media 不认 Staff 上下文：媒资路由用 `FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY` 按 `kid=admin-gateway` 把该员工签成应用的 `tenant_admin`，作为 Cell 内部上下文发给 Media；没有这把私钥时媒资路由回 500 `MEDIA_SIGNER_UNAVAILABLE`，不会调用 Media。每次下游调用受 `FLARE_CORE_ADMIN_GATEWAY_GRPC_REQUEST_TIMEOUT_SECS`（缺省 5 秒）限时。详见 [docs/admin-api.md](../docs/admin-api.md) 与 [SEC02](../docs/SEC02-console-control-auth.md)。
 
 Admin 写操作还必须携带：
 
@@ -121,7 +121,7 @@ x-audit-reason: compliance-investigation
 idempotency-key: request-1
 ```
 
-也可以用 `x-request-id` 替代 `idempotency-key`。两者都只用于审计日志关联，网关不保存也不去重，同一个键重放会再执行一次。写操作成功后网关向 `FLARE_AUDIT_NATS_URL` 发一条 `flare.audit.effect.v1` 事件（未设则不记审计，启动告警一次）。
+也可以用 `x-request-id` 替代 `idempotency-key`。两者都只用于审计日志关联，网关不保存也不去重，同一个键重放会再执行一次。写操作成功后网关向 `FLARE_CORE_AUDIT_NATS_URL` 发一条 `flare.audit.effect.v1` 事件（未设则不记审计，启动告警一次）。
 两个受限的只读 POST：`/messages/query` 与 `/messages/write-ledger/query`，要求带 `core:messages:read` 的 Staff 上下文，但不要求写操作审计头；`/messages/export` 仍按受保护的写类操作处理（`core:messages:export`）。
 
 ## 消息写链路账本查询

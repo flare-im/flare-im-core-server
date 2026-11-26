@@ -70,7 +70,7 @@ class RedisComposeUrlTest(unittest.TestCase):
                 uri = rendered["services"]["api-gateway"]["environment"]["REDIS_URL"]
                 self.assertEqual(unquote(urlsplit(uri).password or ""), password)
                 self.assertEqual(urlsplit(uri).hostname, "redis")
-                self.assertEqual(rendered["services"]["push-worker"]["environment"]["PUSH_WORKER_DEVICE_TOKEN_REDIS_URL"], uri + "/5")
+                self.assertEqual(rendered["services"]["push-worker"]["environment"]["FLARE_CORE_PUSH_WORKER_DEVICE_TOKEN_REDIS_URL"], uri + "/5")
                 self.assertEqual(rendered["services"]["redis"]["environment"]["REDISCLI_AUTH"], password)
         with patch.dict(os.environ, REDIS_PASSWORD="ignored", REDIS_URL="rediss://:encoded%2Fpass@external:6380"):
             self.assertEqual(deployment_environment()["REDIS_URL"], "rediss://:encoded%2Fpass@external:6380")
@@ -100,7 +100,7 @@ class ComposeEntryTest(unittest.TestCase):
                     rendered = json.loads(subprocess.check_output(command, env=dict(env, **values), text=True, stderr=subprocess.PIPE))
                     gateway = rendered["services"]["api-gateway"]["environment"]
                     self.assertEqual(gateway["REDIS_URL"], expected)
-                    self.assertEqual(rendered["services"]["signaling-gateway"]["environment"]["ACCESS_GATEWAY_TOKEN_SECRET"], "test-value")
+                    self.assertEqual(rendered["services"]["signaling-gateway"]["environment"]["FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET"], "test-value")
                     self.assertEqual(rendered["services"]["redis"]["environment"]["REDISCLI_AUTH"], values.get("REDIS_PASSWORD", "pa/ss"))
             override.write_text("REDIS_PASSWORD=pa/ss\nREDIS_URL=rediss://:file@external:6380\n")
             rendered = json.loads(subprocess.check_output(command, env=env, text=True, stderr=subprocess.PIPE))

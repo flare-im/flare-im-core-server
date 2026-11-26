@@ -6,7 +6,7 @@ The machine-readable contract is the OpenAPI document at `GET /api-doc/openapi.j
 
 ## Authentication and tenant scope
 
-Every `/api/v1/admin/**` request carries exactly one `x-flare-ctx`: the cell-internal signed context (EdDSA, lifetime at most 60 seconds) with `actor_type=staff`, signed by the IM Server gateway admin partition with the Cell key registered as `kid=gateway`. The gateway verifies it with the Cell key set (`FLARE_INTERNAL_CTX_PUBLIC_KEYS` layered over `FLARE_INTERNAL_CTX_PUBLIC_KEY`, Staff pinned to `kid=gateway`) and then checks the signed grant against the route:
+Every `/api/v1/admin/**` request carries exactly one `x-flare-ctx`: the cell-internal signed context (EdDSA, lifetime at most 60 seconds) with `actor_type=staff`, signed by the IM Server gateway admin partition with the Cell key registered as `kid=gateway`. The gateway verifies it with the Cell key set (`FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS` layered over `FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY`, Staff pinned to `kid=gateway`) and then checks the signed grant against the route:
 
 - `tenant_id` is the application being administered: one concrete tenant (empty and `*` are refused);
 - `permission` is the route's code from `flare_core_infra::auth::core_admin::ROUTES`, the table both ends resolve; the routes and codes are listed below;
@@ -34,7 +34,7 @@ Requests the gateway cannot parse are refused before any downstream call, with t
 | Condition | Status | `reason` |
 | --- | --- | --- |
 | Body not sent as `application/json`, not valid JSON, or a field missing or of the wrong type (for example a number where `POST /messages/query` expects a string) | 400 | `ADMIN_INVALID_JSON_BODY` |
-| Body larger than `FLARE_ADMIN_GATEWAY_SERVER_MAX_BODY_SIZE` (10 MiB by default) | 400 | `ADMIN_REQUEST_BODY_TOO_LARGE` |
+| Body larger than `FLARE_CORE_ADMIN_GATEWAY_SERVER_MAX_BODY_SIZE` (10 MiB by default) | 400 | `ADMIN_REQUEST_BODY_TOO_LARGE` |
 | Query parameter missing where required (`bucket` on the media routes) or of the wrong type (`limit=abc`, `include_deleted=maybe`) | 400 | `ADMIN_INVALID_QUERY` |
 | Path parameter that axum cannot extract after the route table accepted it | 400 | `ADMIN_INVALID_PATH` |
 
@@ -66,7 +66,7 @@ Success is `{"code": 0, "data": {...}}`. Errors are `{"code": <non-zero>, "reaso
 | `NOT_FOUND` (a conversation or hook of another application answers the same as a missing one) | 404 | `NOT_FOUND` |
 | `INVALID_ARGUMENT` (bad cursor, blank ID, a capability outside a plugin's declared operations) | 400 | `BAD_REQUEST` |
 | `UNAVAILABLE`, connection failure | 503 | `ADMIN_UPSTREAM_UNAVAILABLE` |
-| `DEADLINE_EXCEEDED`, including the gateway's own per-call timeout `FLARE_ADMIN_GATEWAY_GRPC_REQUEST_TIMEOUT_SECS` (5 seconds by default; the same as API Gateway's Media routes, which answer 504 `MEDIA_TIMEOUT`) | 504 | `ADMIN_UPSTREAM_TIMEOUT` |
+| `DEADLINE_EXCEEDED`, including the gateway's own per-call timeout `FLARE_CORE_ADMIN_GATEWAY_GRPC_REQUEST_TIMEOUT_SECS` (5 seconds by default; the same as API Gateway's Media routes, which answer 504 `MEDIA_TIMEOUT`) | 504 | `ADMIN_UPSTREAM_TIMEOUT` |
 | `UNAUTHENTICATED` for a context the gateway already verified (deployment error, e.g. the downstream's key set does not hold the gateway key, or Media's key set does not hold the admin-gateway key) | 502 | `ADMIN_UPSTREAM_REJECTED_ASSERTION` |
 | Anything else, including hook governance disabled in Capability | 500 | a fixed per-route reason such as `ADMIN_CONVERSATION_LIST_FAILED` |
 | Capability downstream disabled | 503 | `ADMIN_CAPABILITY_DISABLED` |
@@ -230,7 +230,7 @@ Events never contain the context token.
 
 ### Effect events
 
-The effect sink connects to `FLARE_AUDIT_NATS_URL` at startup (JetStream stream `flare_audit`, subjects `flare.audit.v1.>`, 30 days retention, 10 minute duplicate window). Unset, the sink is disabled with one startup warning and writes are not audited; set but unreachable, startup fails. A publish failure after a successful write is only logged: the effect has already happened. Each event is published to `flare.audit.v1.<tenant_id>` with the message id `{request_id}:effect:admin-gateway:{aggregate_id}`, so a retried publish is deduplicated, and the JSON body:
+The effect sink connects to `FLARE_CORE_AUDIT_NATS_URL` at startup (JetStream stream `flare_audit`, subjects `flare.audit.v1.>`, 30 days retention, 10 minute duplicate window). Unset, the sink is disabled with one startup warning and writes are not audited; set but unreachable, startup fails. A publish failure after a successful write is only logged: the effect has already happened. Each event is published to `flare.audit.v1.<tenant_id>` with the message id `{request_id}:effect:admin-gateway:{aggregate_id}`, so a retried publish is deduplicated, and the JSON body:
 
 ```json
 {
@@ -273,20 +273,20 @@ The five `messages/*` routes call the Storage Reader (the four queries with `cor
 
 The `auth` block of `GET /gateway/config` reports `mode: "staff_context_ed25519"`, the Cell key-set verification described under [Authentication and tenant scope](#authentication-and-tenant-scope). The four `hook_*` fields stay only to keep the response shape the platform has registered, and always read `null`, `0`, `""` and `null`. The gateway applies no request rate limit, so the `rate_limit` block always reads `enabled: false` with `requests_per_second` and `burst_capacity` at 0. `redacted_fields` is empty because the snapshot holds no secret. The `grpc` block and `GET /gateway/upstreams` list only the downstreams the gateway connects: Media, Conversation, Online, the Storage Reader the Push Proxy and, when enabled, Capability; it never dials Message Ingest or the Orchestrator.
 
-The gateway does not read `FLARE_ADMIN_GATEWAY_AUTH_*` or `FLARE_ADMIN_GATEWAY_RATE_LIMIT_*`. When one of them is set, it logs a WARN with the variable name (never the value) and starts normally; a misconfigured `http_hook` without a URL no longer stops it.
+The gateway does not read `FLARE_CORE_ADMIN_GATEWAY_AUTH_*` or `FLARE_CORE_ADMIN_GATEWAY_RATE_LIMIT_*`. When one of them is set, it logs a WARN with the variable name (never the value) and starts normally; a misconfigured `http_hook` without a URL no longer stops it.
 
 ## Downstream configuration
 
 | Downstream | Variable | Static-mode address in the Core container |
 | --- | --- | --- |
-| Conversation | `FLARE_ADMIN_GATEWAY_GRPC_CONVERSATION_SERVICE_URL` | `http://127.0.0.1:50090` |
-| Online | `FLARE_ADMIN_GATEWAY_GRPC_ONLINE_SERVICE_URL` | `http://127.0.0.1:50061` |
-| Capability (optional; an empty value disables it) | `FLARE_ADMIN_GATEWAY_GRPC_CAPABILITY_SERVICE_URL` | `http://127.0.0.1:50110` |
-| Storage Reader | `FLARE_ADMIN_GATEWAY_GRPC_STORAGE_READER_SERVICE_URL` | `http://127.0.0.1:60083` |
-| Push Proxy | `FLARE_ADMIN_GATEWAY_GRPC_PUSH_PROXY_SERVICE_URL` | `http://127.0.0.1:50091` |
-| Media | `FLARE_ADMIN_GATEWAY_GRPC_MEDIA_SERVICE_URL` | `http://127.0.0.1:60081` |
+| Conversation | `FLARE_CORE_ADMIN_GATEWAY_GRPC_CONVERSATION_SERVICE_URL` | `http://127.0.0.1:50090` |
+| Online | `FLARE_CORE_ADMIN_GATEWAY_GRPC_ONLINE_SERVICE_URL` | `http://127.0.0.1:50061` |
+| Capability (optional; an empty value disables it) | `FLARE_CORE_ADMIN_GATEWAY_GRPC_CAPABILITY_SERVICE_URL` | `http://127.0.0.1:50110` |
+| Storage Reader | `FLARE_CORE_ADMIN_GATEWAY_GRPC_STORAGE_READER_SERVICE_URL` | `http://127.0.0.1:60083` |
+| Push Proxy | `FLARE_CORE_ADMIN_GATEWAY_GRPC_PUSH_PROXY_SERVICE_URL` | `http://127.0.0.1:50091` |
+| Media | `FLARE_CORE_ADMIN_GATEWAY_GRPC_MEDIA_SERVICE_URL` | `http://127.0.0.1:60081` |
 
-Every call is bounded by `FLARE_ADMIN_GATEWAY_GRPC_REQUEST_TIMEOUT_SECS` (default 5, 0 refuses startup). The fallbacks are listed in `config/services/admin-gateway.toml` and `release/README.md`. Conversation, Online, Capability, the Storage Reader and the Push Proxy each need the Cell key set with the gateway key; without it they answer the forwarded context with `UNAUTHENTICATED`, which the gateway reports as 502. The media routes need `FLARE_INTERNAL_CTX_PRIVATE_KEY` in the gateway and a key set in Media that resolves `kid=admin-gateway` (the single Cell key does). The gateway itself needs `FLARE_INTERNAL_CTX_PUBLIC_KEY` or `FLARE_INTERNAL_CTX_PUBLIC_KEYS` and refuses to start without one; `FLARE_AUDIT_NATS_URL` enables the effect events; the supervisor starts the process only when `FLARE_ADMIN_GATEWAY_ENABLED` is set.
+Every call is bounded by `FLARE_CORE_ADMIN_GATEWAY_GRPC_REQUEST_TIMEOUT_SECS` (default 5, 0 refuses startup). The fallbacks are listed in `config/services/admin-gateway.toml` and `release/README.md`. Conversation, Online, Capability, the Storage Reader and the Push Proxy each need the Cell key set with the gateway key; without it they answer the forwarded context with `UNAUTHENTICATED`, which the gateway reports as 502. The media routes need `FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY` in the gateway and a key set in Media that resolves `kid=admin-gateway` (the single Cell key does). The gateway itself needs `FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY` or `FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS` and refuses to start without one; `FLARE_CORE_AUDIT_NATS_URL` enables the effect events; the supervisor starts the process only when `FLARE_CORE_ADMIN_GATEWAY_ENABLED` is set.
 
 ## Contract tests
 
@@ -297,7 +297,7 @@ Every call is bounded by `FLARE_ADMIN_GATEWAY_GRPC_REQUEST_TIMEOUT_SECS` (defaul
 - `flare-admin-gateway/tests/admin_audit_log.rs` captures the `admin_audit` events: one per write (including the capability, plugin and hook writes) and per sensitive read, none for other reads or for writes the gateway refused, no token in any event, the escaped `target` of body-supplied IDs with a line break, an encoded `/` and 1,000 bytes, and the decoded `audit_reason` of a percent-encoded Chinese reason and of one carrying an encoded line break.
 - `flare-admin-gateway/tests/admin_gateway_config_contract.rs` configures an unused `http_hook` with a URL and secret and an enabled rate limit, and checks that `GET /gateway/config` still reports `staff_context_ed25519` with no hook values and no rate limit, and that the OpenAPI `AdminAuthConfigSnapshot` keeps the five fields the platform has registered.
 - `flare-admin-gateway/tests/admin_messages_contract.rs` starts a stand-in Storage Reader on `127.0.0.1` and checks, for each of the five `messages/*` routes, every downstream status in the error table and the route's fixed 500 reason, with no downstream text in the response; that only the verified context (with the read or export code, which the stand-in enforces per RPC as the Storage Reader does) and the signed request and trace ids reach the Storage Reader; and that the other four routes answer while a search is held in the Storage Reader. It also sends the three body routes a field of the wrong type, broken JSON, an empty body and a body without `application/json`, an oversized body, and the events route a malformed `limit`, and checks the typed 400s above, with no request value or parser text in the answer and no Storage Reader call.
-- `flare-admin-gateway/tests/admin_openapi_snapshot.rs` compares the `AdminApiDoc` operation set with `tests/snapshots/admin_openapi_operations.txt` and with the shared route table, and every documented response of every operation (status and description, one line each) with `tests/snapshots/admin_openapi_responses.txt`. Every operation documents the 400 `ADMIN_AUDIT_HEADER_TOO_LONG` and `ADMIN_AUDIT_REASON_INVALID`, the eleven body routes `ADMIN_INVALID_JSON_BODY` and `ADMIN_REQUEST_BODY_TOO_LARGE`, the nine routes with query parameters `ADMIN_INVALID_QUERY`, the fifteen routes with path parameters `ADMIN_INVALID_PATH`, and none documents 422; the 32 downstream routes name each typed downstream answer from the error table. It also requires `GET /capabilities` and `GET /gateway/routes` to list the same operations with the table's write flags, every documented operation to be routed behind admin authentication (401 without a context, never 404), the endpoint lists in both Admin Gateway READMEs to match the document, and the route tables on this page to cover the ADM-01, capability, hook and media routes and nothing else. After an intended API change, rerun it with `FLARE_UPDATE_SNAPSHOTS=1` and review both snapshot diffs together with the change.
+- `flare-admin-gateway/tests/admin_openapi_snapshot.rs` compares the `AdminApiDoc` operation set with `tests/snapshots/admin_openapi_operations.txt` and with the shared route table, and every documented response of every operation (status and description, one line each) with `tests/snapshots/admin_openapi_responses.txt`. Every operation documents the 400 `ADMIN_AUDIT_HEADER_TOO_LONG` and `ADMIN_AUDIT_REASON_INVALID`, the eleven body routes `ADMIN_INVALID_JSON_BODY` and `ADMIN_REQUEST_BODY_TOO_LARGE`, the nine routes with query parameters `ADMIN_INVALID_QUERY`, the fifteen routes with path parameters `ADMIN_INVALID_PATH`, and none documents 422; the 32 downstream routes name each typed downstream answer from the error table. It also requires `GET /capabilities` and `GET /gateway/routes` to list the same operations with the table's write flags, every documented operation to be routed behind admin authentication (401 without a context, never 404), the endpoint lists in both Admin Gateway READMEs to match the document, and the route tables on this page to cover the ADM-01, capability, hook and media routes and nothing else. After an intended API change, rerun it with `FLARE_CORE_UPDATE_SNAPSHOTS=1` and review both snapshot diffs together with the change.
 
 ## Known limits
 

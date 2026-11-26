@@ -149,9 +149,9 @@ fn proof_binds_maps_content_actor_and_app_and_rejects_unsigned_machine_queue_mes
 }
 
 #[tokio::test]
-#[ignore = "requires explicit owned-test FLARE_FUNCTIONAL_PG_ADMIN_URL"]
+#[ignore = "requires explicit owned-test FLARE_CORE_FUNCTIONAL_PG_ADMIN_URL"]
 async fn machine_archive_and_source_evidence_commit_once_or_roll_back_together() {
-    let url = std::env::var("FLARE_FUNCTIONAL_PG_ADMIN_URL").unwrap();
+    let url = std::env::var("FLARE_CORE_FUNCTIONAL_PG_ADMIN_URL").unwrap();
     let admin = PgPool::connect(&url).await.unwrap();
     let name = format!("flare_writer_audit_test_{}", uuid::Uuid::new_v4().simple());
     sqlx::query(&format!("CREATE DATABASE {name}"))

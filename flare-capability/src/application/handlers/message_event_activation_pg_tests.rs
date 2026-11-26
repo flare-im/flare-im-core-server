@@ -2,9 +2,9 @@
 use sqlx::{Connection, Row};
 
 #[tokio::test]
-#[ignore = "requires FLARE_PLUGIN_EVENT_TEST_DATABASE_URL; only temporary objects are created"]
+#[ignore = "requires FLARE_CORE_PLUGIN_EVENT_TEST_DATABASE_URL; only temporary objects are created"]
 async fn event_activation_survives_renewals_and_advances_on_new_body_grants_and_configuration() {
-    let url = std::env::var("FLARE_PLUGIN_EVENT_TEST_DATABASE_URL")
+    let url = std::env::var("FLARE_CORE_PLUGIN_EVENT_TEST_DATABASE_URL")
         .expect("explicit event test PostgreSQL URL");
     let mut connection = sqlx::PgConnection::connect(&url).await.unwrap();
     let mut tx = connection.begin().await.unwrap();

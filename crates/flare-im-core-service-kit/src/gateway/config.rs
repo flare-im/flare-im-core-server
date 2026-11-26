@@ -24,8 +24,8 @@ pub enum GatewayEnvScope {
 impl GatewayEnvScope {
     pub fn env_prefix(self) -> &'static str {
         match self {
-            Self::Api => "FLARE_API_GATEWAY",
-            Self::Admin => "FLARE_ADMIN_GATEWAY",
+            Self::Api => "FLARE_CORE_API_GATEWAY",
+            Self::Admin => "FLARE_CORE_ADMIN_GATEWAY",
         }
     }
 
@@ -222,7 +222,7 @@ impl GatewaySettings {
                 &discovery_route_authority(STORAGE_READER),
             ),
             // 只有 Admin Gateway 连 Push Proxy 的管理员入口；API Gateway 拨 Push Proxy 用自己的
-            // `FLARE_API_GATEWAY_GRPC_PUSH_PROXY_URL`，这两项在 API 作用域不读、恒为缺省。
+            // `FLARE_CORE_API_GATEWAY_GRPC_PUSH_PROXY_URL`，这两项在 API 作用域不读、恒为缺省。
             push_proxy_service_url: admin_env_or(
                 &mut source,
                 scope,
@@ -559,7 +559,7 @@ where
 /// Admin Gateway 专用的可选下游 Capability（租户能力开关、租户运行时只读）。
 ///
 /// 只有 [`GatewayEnvScope::Admin`] 才读取
-/// `FLARE_ADMIN_GATEWAY_GRPC_CAPABILITY_SERVICE_URL` 与 `..._STATIC_FALLBACK`；
+/// `FLARE_CORE_ADMIN_GATEWAY_GRPC_CAPABILITY_SERVICE_URL` 与 `..._STATIC_FALLBACK`；
 /// api-gateway 恒为 `None`，启动时不会去连 Capability。把 URL 显式设为空串即关闭该下游。
 pub fn capability_downstream_from_env(
     scope: GatewayEnvScope,
@@ -768,11 +768,11 @@ mod tests {
 
         let env = HashMap::from([
             (
-                "FLARE_ADMIN_GATEWAY_GRPC_CAPABILITY_SERVICE_URL".to_string(),
+                "FLARE_CORE_ADMIN_GATEWAY_GRPC_CAPABILITY_SERVICE_URL".to_string(),
                 "http://capability:50110".to_string(),
             ),
             (
-                "FLARE_ADMIN_GATEWAY_GRPC_CAPABILITY_STATIC_FALLBACK".to_string(),
+                "FLARE_CORE_ADMIN_GATEWAY_GRPC_CAPABILITY_STATIC_FALLBACK".to_string(),
                 String::new(),
             ),
         ]);
@@ -785,18 +785,18 @@ mod tests {
         assert_eq!(overridden.static_fallback, "");
 
         let disabled = capability_downstream_from_env_source(GatewayEnvScope::Admin, |key| {
-            (key == "FLARE_ADMIN_GATEWAY_GRPC_CAPABILITY_SERVICE_URL").then(String::new)
+            (key == "FLARE_CORE_ADMIN_GATEWAY_GRPC_CAPABILITY_SERVICE_URL").then(String::new)
         })
         .unwrap();
         assert_eq!(disabled, None);
 
         for (key, value) in [
             (
-                "FLARE_ADMIN_GATEWAY_GRPC_CAPABILITY_SERVICE_URL",
+                "FLARE_CORE_ADMIN_GATEWAY_GRPC_CAPABILITY_SERVICE_URL",
                 "capability:50110",
             ),
             (
-                "FLARE_ADMIN_GATEWAY_GRPC_CAPABILITY_STATIC_FALLBACK",
+                "FLARE_CORE_ADMIN_GATEWAY_GRPC_CAPABILITY_STATIC_FALLBACK",
                 "capability:50110",
             ),
         ] {
@@ -814,27 +814,27 @@ mod tests {
     fn gateway_env_scope_uses_service_specific_prefixes() {
         let env = HashMap::from([
             (
-                "FLARE_API_GATEWAY_SERVER_MAX_BODY_SIZE".to_string(),
+                "FLARE_CORE_API_GATEWAY_SERVER_MAX_BODY_SIZE".to_string(),
                 "2048".to_string(),
             ),
             (
-                "FLARE_ADMIN_GATEWAY_SERVER_MAX_BODY_SIZE".to_string(),
+                "FLARE_CORE_ADMIN_GATEWAY_SERVER_MAX_BODY_SIZE".to_string(),
                 "4096".to_string(),
             ),
             (
-                "FLARE_ADMIN_GATEWAY_SERVER_PORT".to_string(),
+                "FLARE_CORE_ADMIN_GATEWAY_SERVER_PORT".to_string(),
                 "51051".to_string(),
             ),
             (
-                "FLARE_ADMIN_GATEWAY_AUTH_MODE".to_string(),
+                "FLARE_CORE_ADMIN_GATEWAY_AUTH_MODE".to_string(),
                 "http_hook".to_string(),
             ),
             (
-                "FLARE_ADMIN_GATEWAY_AUTH_HOOK_URL".to_string(),
+                "FLARE_CORE_ADMIN_GATEWAY_AUTH_HOOK_URL".to_string(),
                 "https://admin-auth.example.com/validate".to_string(),
             ),
             (
-                "FLARE_API_GATEWAY_AUTH_MODE".to_string(),
+                "FLARE_CORE_API_GATEWAY_AUTH_MODE".to_string(),
                 "core_jwt".to_string(),
             ),
         ]);
@@ -892,7 +892,7 @@ mod tests {
 
     #[test]
     fn admin_scope_ignores_auth_and_rate_limit_settings() {
-        let env = misconfigured("FLARE_ADMIN_GATEWAY");
+        let env = misconfigured("FLARE_CORE_ADMIN_GATEWAY");
         let admin =
             GatewaySettings::from_env_source(GatewayEnvScope::Admin, |key| env.get(key).cloned())
                 .expect("admin-gateway starts despite unused auth and rate-limit settings");
@@ -913,13 +913,13 @@ mod tests {
         assert!(ignored_settings(GatewayEnvScope::Admin, |_| None).is_empty());
 
         // 同样的错误放在 API 作用域照旧拒绝启动。
-        let api_env = misconfigured("FLARE_API_GATEWAY");
+        let api_env = misconfigured("FLARE_CORE_API_GATEWAY");
         assert!(
             GatewaySettings::from_env_source(GatewayEnvScope::Api, |key| api_env.get(key).cloned())
                 .is_err()
         );
         let hook_without_url = HashMap::from([(
-            "FLARE_API_GATEWAY_AUTH_MODE".to_string(),
+            "FLARE_CORE_API_GATEWAY_AUTH_MODE".to_string(),
             "http_hook".to_string(),
         )]);
         assert!(
@@ -951,7 +951,7 @@ mod tests {
             }
         }
 
-        let env = misconfigured("FLARE_ADMIN_GATEWAY");
+        let env = misconfigured("FLARE_CORE_ADMIN_GATEWAY");
         let captured = Captured::default();
         let subscriber = tracing_subscriber::fmt()
             .with_writer(captured.clone())
@@ -999,7 +999,7 @@ mod tests {
 
         // 同名变量放在 Admin 作用域仍会读取，写错照旧拒绝启动。
         let admin_env = HashMap::from([(
-            "FLARE_ADMIN_GATEWAY_SERVER_PORT".to_string(),
+            "FLARE_CORE_ADMIN_GATEWAY_SERVER_PORT".to_string(),
             "not-a-number".to_string(),
         )]);
         assert!(
@@ -1095,7 +1095,7 @@ mod tests {
     }
 
     /// Push Proxy 的路由只有 Admin 作用域读；API 作用域恒为缺省，它拨 Push Proxy 用自己的
-    /// `FLARE_API_GATEWAY_GRPC_PUSH_PROXY_URL`。路由格式照样校验。
+    /// `FLARE_CORE_API_GATEWAY_GRPC_PUSH_PROXY_URL`。路由格式照样校验。
     #[test]
     fn the_push_proxy_route_is_read_by_the_admin_scope_only() {
         let defaults = GatewaySettings::from_env_source(GatewayEnvScope::Admin, |_| None).unwrap();
@@ -1109,10 +1109,10 @@ mod tests {
         );
 
         let admin = GatewaySettings::from_env_source(GatewayEnvScope::Admin, |key| match key {
-            "FLARE_ADMIN_GATEWAY_GRPC_PUSH_PROXY_SERVICE_URL" => {
+            "FLARE_CORE_ADMIN_GATEWAY_GRPC_PUSH_PROXY_SERVICE_URL" => {
                 Some("http://push-proxy:50091".to_string())
             }
-            "FLARE_ADMIN_GATEWAY_GRPC_PUSH_PROXY_STATIC_FALLBACK" => Some(String::new()),
+            "FLARE_CORE_ADMIN_GATEWAY_GRPC_PUSH_PROXY_STATIC_FALLBACK" => Some(String::new()),
             _ => None,
         })
         .unwrap();
@@ -1137,7 +1137,7 @@ mod tests {
 
         assert!(
             GatewaySettings::from_env_source(GatewayEnvScope::Admin, |key| {
-                (key == "FLARE_ADMIN_GATEWAY_GRPC_PUSH_PROXY_SERVICE_URL")
+                (key == "FLARE_CORE_ADMIN_GATEWAY_GRPC_PUSH_PROXY_SERVICE_URL")
                     .then(|| "push-proxy:50091".to_string())
             })
             .is_err(),

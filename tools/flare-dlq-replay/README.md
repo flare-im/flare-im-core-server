@@ -56,7 +56,7 @@ subject tolerates a repeat before replaying it:
   read cursor only moves forward), but **message bodies are not**: the
   conversation's `last_message_seq` takes the larger value, while every member
   of a single chat or small group (up to
-  `CONVERSATION_LARGE_CONVERSATION_PRECISE_UNREAD_THRESHOLD` members, default
+  `FLARE_CORE_CONVERSATION_LARGE_CONVERSATION_PRECISE_UNREAD_THRESHOLD` members, default
   500) whose read cursor is below the message's seq gets one more persisted
   unread. Replay each such record exactly once; a record that reached the DLQ
   never counted, so one replay restores it, and a second replay counts it twice.
@@ -72,11 +72,11 @@ which also lists the consumers that have no DLQ on the Kafka backend.
 
 ## Environment
 
-- `FLARE_DLQ_REPLAY_TENANT_ID`
-- `FLARE_DLQ_REPLAY_LOG`
-- `FLARE_DLQ_REPLAY_NATS_URL`
-- `FLARE_DLQ_REPLAY_NATS_TIMEOUT_MS`
-- `FLARE_DLQ_REPLAY_NATS_RETRIES`
-- `FLARE_DLQ_REPLAY_NATS_RETRY_BACKOFF_MS`
-- `FLARE_DLQ_REPLAY_KAFKA_BROKERS`
-- `FLARE_DLQ_REPLAY_KAFKA_CLIENT_ID`
+- `FLARE_CORE_DLQ_REPLAY_TENANT_ID`
+- `FLARE_CORE_DLQ_REPLAY_LOG`
+- `FLARE_CORE_DLQ_REPLAY_NATS_URL`
+- `FLARE_CORE_DLQ_REPLAY_NATS_TIMEOUT_MS`
+- `FLARE_CORE_DLQ_REPLAY_NATS_RETRIES`
+- `FLARE_CORE_DLQ_REPLAY_NATS_RETRY_BACKOFF_MS`
+- `FLARE_CORE_DLQ_REPLAY_KAFKA_BROKERS`
+- `FLARE_CORE_DLQ_REPLAY_KAFKA_CLIENT_ID`

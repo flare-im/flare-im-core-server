@@ -383,12 +383,12 @@ mod tests {
         }
     }
 
-    /// 在一次性 Redis 上跑：`FLARE_TEST_REDIS_URL` 指向只供本测试使用的实例
+    /// 在一次性 Redis 上跑：`FLARE_CORE_TEST_REDIS_URL` 指向只供本测试使用的实例
     /// （测试在随机命名空间下读写，并在结束时删掉它写过的键）。
     #[tokio::test]
-    #[ignore = "requires FLARE_TEST_REDIS_URL"]
+    #[ignore = "requires FLARE_CORE_TEST_REDIS_URL"]
     async fn expired_sessions_stay_readable_for_reclaim_and_are_claimed_once_per_lease() {
-        let url = std::env::var("FLARE_TEST_REDIS_URL").expect("FLARE_TEST_REDIS_URL");
+        let url = std::env::var("FLARE_CORE_TEST_REDIS_URL").expect("FLARE_CORE_TEST_REDIS_URL");
         let namespace = format!("media-upload-reclaim-test-{}", uuid::Uuid::new_v4());
         let store = RedisUploadSessionStore::new(&url, namespace.clone(), 3600)
             .await
@@ -503,9 +503,9 @@ mod tests {
     /// 领取之后被续期（完成直传开始合并）：记录与索引都换成新的过期时刻，原租期过后也领
     /// 不到；回收任务复查时读到的是续期后的记录。
     #[tokio::test]
-    #[ignore = "requires FLARE_TEST_REDIS_URL"]
+    #[ignore = "requires FLARE_CORE_TEST_REDIS_URL"]
     async fn a_session_renewed_after_its_claim_is_not_claimed_again() {
-        let url = std::env::var("FLARE_TEST_REDIS_URL").expect("FLARE_TEST_REDIS_URL");
+        let url = std::env::var("FLARE_CORE_TEST_REDIS_URL").expect("FLARE_CORE_TEST_REDIS_URL");
         let namespace = format!("media-upload-renew-test-{}", uuid::Uuid::new_v4());
         let store = RedisUploadSessionStore::new(&url, namespace, 3600)
             .await
@@ -566,11 +566,11 @@ mod tests {
     /// 盖不掉谁；改写函数拒绝时不写入；记录不存在时答 `None`。修复前提交分片是读出整份
     /// 记录后写回，并发提交会互相覆盖。
     #[tokio::test]
-    #[ignore = "requires FLARE_TEST_REDIS_URL"]
+    #[ignore = "requires FLARE_CORE_TEST_REDIS_URL"]
     async fn concurrent_field_updates_do_not_overwrite_each_other() {
         use crate::domain::model::UploadedPartRecord;
 
-        let url = std::env::var("FLARE_TEST_REDIS_URL").expect("FLARE_TEST_REDIS_URL");
+        let url = std::env::var("FLARE_CORE_TEST_REDIS_URL").expect("FLARE_CORE_TEST_REDIS_URL");
         let namespace = format!("media-upload-update-test-{}", uuid::Uuid::new_v4());
         let mut replicas = Vec::new();
         for _ in 0..4 {

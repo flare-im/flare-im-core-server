@@ -113,7 +113,7 @@ pub async fn initialize(
     )?;
     if read_signer.is_none() {
         tracing::warn!(
-            "FLARE_INTERNAL_CTX_PRIVATE_KEY is missing: conversation member reads go unsigned"
+            "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY is missing: conversation member reads go unsigned"
         );
     }
     // Message operations (recall, edit, delete, reaction, pin, mark) are authorized against the
@@ -137,7 +137,7 @@ pub async fn initialize(
         })?;
     if read_signer.is_none() {
         tracing::warn!(
-            "FLARE_INTERNAL_CTX_PRIVATE_KEY is missing: user events are refused (neither their operator's membership nor their message can be read)"
+            "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY is missing: user events are refused (neither their operator's membership nor their message can be read)"
         );
     }
     let message_targets: Arc<dyn crate::domain::repository::MessageTargetRepository> = Arc::new(

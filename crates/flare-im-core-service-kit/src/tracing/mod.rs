@@ -3,7 +3,7 @@
 //! 实现落在 [flare_server_core::telemetry]；本模块把 `flare_im_core_service_kit::config::LoggingConfig`
 //! 与标准环境变量映射为 subscriber 选项，是 Core 各服务进程唯一的初始化入口：
 //!
-//! * `FLARE_LOG_FORMAT`（`text` | `json`）优先于 `[logging].format`；
+//! * `FLARE_CORE_LOG_FORMAT`（`text` | `json`）优先于 `[logging].format`；
 //! * `OTEL_EXPORTER_OTLP_ENDPOINT` 非空时启用 OTLP trace exporter，服务名取
 //!   `OTEL_SERVICE_NAME`，未设置时用可执行文件名。
 //!
@@ -17,7 +17,7 @@ use flare_server_core::{LogFormat, LoggingSubscriberOptions, OtlpTracingOptions}
 
 const OTLP_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
 
-const LOG_FORMAT_ENV: &str = "FLARE_LOG_FORMAT";
+const LOG_FORMAT_ENV: &str = "FLARE_CORE_LOG_FORMAT";
 const OTLP_ENDPOINT_ENV: &str = "OTEL_EXPORTER_OTLP_ENDPOINT";
 const OTLP_SERVICE_NAME_ENV: &str = "OTEL_SERVICE_NAME";
 

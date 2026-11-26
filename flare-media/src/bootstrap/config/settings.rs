@@ -36,7 +36,7 @@ pub(crate) fn normalize_optional_url(value: &Option<String>) -> Option<String> {
 
 /// 服务级 `cdn_base_url` 优先，其次对象存储档案里的；两处的空白值都按没配处理。
 ///
-/// base.toml 写的是 `cdn_base_url = "${FLARE_S3_CDN_BASE_URL:-}"`，环境变量不设时
+/// base.toml 写的是 `cdn_base_url = "${FLARE_CORE_S3_CDN_BASE_URL:-}"`，环境变量不设时
 /// 展开成空串。此前这里原样拷成 `Some("")`，领域层 `build_full_url("", key)` 于是
 /// 返回裸对象 key 并落进 `cdn_url`，`/files/{id}` 的 307 就成了相对地址。
 fn resolve_cdn_base_url(
@@ -178,7 +178,7 @@ mod tests {
     use super::*;
     use flare_im_core_service_kit::config::FlareAppConfig;
 
-    /// 与 base.toml 同形：两处 `cdn_base_url` 都是 `${FLARE_S3_CDN_BASE_URL:-}` 展开后的值。
+    /// 与 base.toml 同形：两处 `cdn_base_url` 都是 `${FLARE_CORE_S3_CDN_BASE_URL:-}` 展开后的值。
     fn app_config(service_cdn: &str, store_cdn: &str) -> FlareAppConfig {
         toml::from_str(&format!(
             r#"

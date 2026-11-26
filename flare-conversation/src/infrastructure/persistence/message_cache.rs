@@ -36,11 +36,11 @@ impl RedisMessageCacheInvalidator {
         Self { client }
     }
 
-    /// 按 storage-reader 的同一规则解析它的缓存 Redis：`STORAGE_REDIS_URL` 优先，
+    /// 按 storage-reader 的同一规则解析它的缓存 Redis：`FLARE_CORE_STORAGE_REDIS_URL` 优先，
     /// 其次 `services.storage_reader.redis` 引用的 profile；都没有表示 reader 不读缓存，
     /// 清除历史也就不需要失效任何东西。
     pub fn storage_reader_redis_url(app: &FlareAppConfig) -> Option<String> {
-        std::env::var("STORAGE_REDIS_URL")
+        std::env::var("FLARE_CORE_STORAGE_REDIS_URL")
             .ok()
             .filter(|url| !url.trim().is_empty())
             .or_else(|| {

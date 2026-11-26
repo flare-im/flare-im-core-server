@@ -21,7 +21,7 @@ impl ConfigManager {
     /// 根据环境变量或配置选择对象存储配置
     ///
     /// 优先级：
-    /// 1. 环境变量 FLARE_OBJECT_STORE_PROFILE 指定的配置
+    /// 1. 环境变量 FLARE_CORE_OBJECT_STORE_PROFILE 指定的配置
     /// 2. 配置文件中指定的配置
     ///
     /// # 参数
@@ -34,7 +34,7 @@ impl ConfigManager {
         config: &FlareAppConfig,
         profile_name: &str,
     ) -> Option<ObjectStoreConfig> {
-        if let Ok(env_profile) = env::var("FLARE_OBJECT_STORE_PROFILE")
+        if let Ok(env_profile) = env::var("FLARE_CORE_OBJECT_STORE_PROFILE")
             && let Some(store_config) = config.object_store_profile(&env_profile)
         {
             return Some(store_config.clone());
@@ -46,13 +46,13 @@ impl ConfigManager {
 
     /// 获取当前环境名称
     ///
-    /// 从环境变量 FLARE_ENV 获取当前环境名称，
+    /// 从环境变量 FLARE_CORE_ENV 获取当前环境名称，
     /// 如果未设置则默认为 "development"
     ///
     /// # 返回
     /// 返回当前环境名称
     pub fn get_environment() -> String {
-        env::var("FLARE_ENV").unwrap_or_else(|_| "development".to_string())
+        env::var("FLARE_CORE_ENV").unwrap_or_else(|_| "development".to_string())
     }
 
     /// 根据环境加载特定配置。
@@ -70,8 +70,8 @@ impl ConfigManager {
 
     /// 根据当前配置根加载环境覆盖。
     ///
-    /// 对目录配置根，加载 `{config_root}/environments/{FLARE_ENV}.toml`；对单文件配置，
-    /// 加载其相邻目录下的 `environments/{FLARE_ENV}.toml`。当前覆盖面保持窄口径：
+    /// 对目录配置根，加载 `{config_root}/environments/{FLARE_CORE_ENV}.toml`；对单文件配置，
+    /// 加载其相邻目录下的 `environments/{FLARE_CORE_ENV}.toml`。当前覆盖面保持窄口径：
     /// root `[mq]` 与 `[object_storage.*]`。
     pub fn load_environment_config_from_root(
         base_config: &mut FlareAppConfig,
@@ -82,7 +82,7 @@ impl ConfigManager {
 
     /// 按显式环境名加载 `environments/{env}.toml` 覆盖；文件不存在时不做任何覆盖。
     ///
-    /// 仓库只提交 `*.example.toml` 示例，避免设置 `FLARE_ENV` 就让示例值顶掉
+    /// 仓库只提交 `*.example.toml` 示例，避免设置 `FLARE_CORE_ENV` 就让示例值顶掉
     /// base/环境变量里的真实对象存储与 MQ 配置。
     pub fn load_environment_config_for(
         base_config: &mut FlareAppConfig,
@@ -163,7 +163,7 @@ impl ConfigManager {
         }
     }
 
-    /// 从 `config/environments/*.toml` 根表合并 `[mq]`（与 `FLARE_MQ_*` 环境变量相比优先级更低，见 `apply_mq_env_overrides`）
+    /// 从 `config/environments/*.toml` 根表合并 `[mq]`（与 `FLARE_CORE_MQ_*` 环境变量相比优先级更低，见 `apply_mq_env_overrides`）
     fn merge_mq_from_environment(mq: &mut MqBackendConfig, env_config: &Value) {
         let Some(tbl) = env_config.get("mq").and_then(|v| v.as_table()) else {
             return;
@@ -210,30 +210,36 @@ mod tests {
 
         if let Err(err) = ConfigManager::load_environment_config_for(&mut config, Some(&root), env)
         {
-            panic!("FLARE_ENV={env} must not fail config loading: {err}");
+            panic!("FLARE_CORE_ENV={env} must not fail config loading: {err}");
         }
 
         let after = config
             .object_storage
             .get("default")
             .expect("object_storage.default survives the environment layer");
-        assert_eq!(after.profile_type, before.profile_type, "FLARE_ENV={env}");
-        assert_eq!(after.endpoint, before.endpoint, "FLARE_ENV={env}");
+        assert_eq!(
+            after.profile_type, before.profile_type,
+            "FLARE_CORE_ENV={env}"
+        );
+        assert_eq!(after.endpoint, before.endpoint, "FLARE_CORE_ENV={env}");
         assert_eq!(
             after.public_endpoint, before.public_endpoint,
-            "FLARE_ENV={env}"
+            "FLARE_CORE_ENV={env}"
         );
-        assert_eq!(after.bucket, before.bucket, "FLARE_ENV={env}");
-        assert_eq!(after.region, before.region, "FLARE_ENV={env}");
-        assert_eq!(after.cdn_base_url, before.cdn_base_url, "FLARE_ENV={env}");
+        assert_eq!(after.bucket, before.bucket, "FLARE_CORE_ENV={env}");
+        assert_eq!(after.region, before.region, "FLARE_CORE_ENV={env}");
+        assert_eq!(
+            after.cdn_base_url, before.cdn_base_url,
+            "FLARE_CORE_ENV={env}"
+        );
         // Credentials are compared without printing them.
         assert!(
             after.access_key == before.access_key,
-            "FLARE_ENV={env}: access_key replaced"
+            "FLARE_CORE_ENV={env}: access_key replaced"
         );
         assert!(
             after.secret_key == before.secret_key,
-            "FLARE_ENV={env}: secret_key replaced"
+            "FLARE_CORE_ENV={env}: secret_key replaced"
         );
     }
 
@@ -248,7 +254,7 @@ mod tests {
     }
 
     /// 仓库里任何会被加载的环境层（非 `*.example.toml`）都要满足同一约束，
-    /// 避免再提交一个 `{FLARE_ENV}.toml` 让示例值顶掉真实对象存储。
+    /// 避免再提交一个 `{FLARE_CORE_ENV}.toml` 让示例值顶掉真实对象存储。
     #[test]
     fn every_committed_environment_layer_keeps_object_storage_from_base_and_env() {
         let dir = real_config_root().join("environments");

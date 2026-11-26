@@ -288,12 +288,12 @@ mod tests {
     /// 真库：迁移到最新（0024 起）的 Core 库上跑这里的每条 SQL。库名必须以 `flare_hook_store_test_`
     /// 开头，用例会清空三张 Hook 表。
     #[tokio::test]
-    #[ignore = "requires FLARE_HOOK_STORE_TEST_DATABASE_URL: a disposable flare_hook_store_test_* Core database at the latest migration"]
+    #[ignore = "requires FLARE_CORE_HOOK_STORE_TEST_DATABASE_URL: a disposable flare_hook_store_test_* Core database at the latest migration"]
     async fn the_store_reads_scopes_and_writes_executions_on_postgres() {
         use flare_im_core_hooks::hooks::execution::HookExecutionOutcome;
         use std::time::{Duration, SystemTime};
 
-        let url = std::env::var("FLARE_HOOK_STORE_TEST_DATABASE_URL").expect("database url");
+        let url = std::env::var("FLARE_CORE_HOOK_STORE_TEST_DATABASE_URL").expect("database url");
         let store = PostgresHookStore::connect_lazy(&url).unwrap();
         let pool = store.pool.as_ref();
         let name: String = sqlx::query_scalar("SELECT current_database()")

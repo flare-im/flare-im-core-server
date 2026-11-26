@@ -109,7 +109,8 @@ fn large_conversation_unread_updates_are_threshold_guarded() {
         .expect("read conversation config");
     assert!(
         config.contains("large_conversation_precise_unread_threshold")
-            && config.contains("CONVERSATION_LARGE_CONVERSATION_PRECISE_UNREAD_THRESHOLD"),
+            && config
+                .contains("FLARE_CORE_CONVERSATION_LARGE_CONVERSATION_PRECISE_UNREAD_THRESHOLD"),
         "conversation unread approximation threshold must stay configurable"
     );
 

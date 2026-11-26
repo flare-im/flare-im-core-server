@@ -234,7 +234,7 @@ let response = grpc_client.your_method(request).await?;
 
 ## 单 Cell 静态模式候选（DEP-08，未验收）
 
-`FLARE_REGISTRY_MODE=static` 显式关闭 Core 应用配置的注册和发现；未设置或设为
+`FLARE_CORE_REGISTRY_MODE=static` 显式关闭 Core 应用配置的注册和发现；未设置或设为
 `configured` 时沿用现有配置。空值、`dns`、`consul` 等其他值在配置加载时失败。
 静态模式不创建 DNS/SRV 记录、不调用注册中心，也不代表完整 Core 消息链可用。
 Core 内同容器 gRPC 调用须使用已配置的静态 URI；Gateway 默认回退使用

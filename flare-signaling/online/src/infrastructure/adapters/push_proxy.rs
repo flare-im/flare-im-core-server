@@ -30,7 +30,7 @@ pub const PUSH_PROXY_CREDENTIAL_ID: &str = "signaling-online";
 pub struct GrpcPushProxyClient {
     /// Push Proxy `PushService` 的地址：`http(s)://` 静态地址或 `discovery://<服务名>`。
     authority: String,
-    /// 本 Cell 的签名器（`FLARE_INTERNAL_CTX_PRIVATE_KEY`）。
+    /// 本 Cell 的签名器（`FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY`）。
     signer: SignedContextSigner,
 }
 

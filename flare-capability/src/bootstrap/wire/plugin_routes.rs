@@ -14,14 +14,14 @@ pub(super) fn runtime_authorization(
 ) -> Result<PluginRouteBook> {
     use base64::Engine;
     use flare_im_core_capability_core::plugin::invocation::PluginCallSigner;
-    let signer = match std::env::var("FLARE_PLUGIN_CALL_SIGNING_KEY") {
+    let signer = match std::env::var("FLARE_CORE_PLUGIN_CALL_SIGNING_KEY") {
         Ok(raw) => {
             let seed: [u8; 32] = base64::engine::general_purpose::STANDARD
                 .decode(raw.trim())
                 .ok()
                 .and_then(|v| v.try_into().ok())
                 .ok_or_else(|| FlareError::system("invalid plugin invocation signing key"))?;
-            let id = std::env::var("FLARE_PLUGIN_CALL_KEY_ID")
+            let id = std::env::var("FLARE_CORE_PLUGIN_CALL_KEY_ID")
                 .map_err(|_| FlareError::system("plugin invocation key id required"))?;
             Some(Arc::new(PluginCallSigner::new(id, seed).map_err(|_| {
                 FlareError::system("invalid plugin invocation key id")
@@ -42,9 +42,9 @@ pub(super) fn runtime_authorization(
 /// The platform card path and the entity lifecycle outbox (plugin platform v2 §1, §3), on a
 /// database. The bindings check card actions; the outbox (migration 0018, checked at startup)
 /// carries `recalled` and `post_failed` notifications, delivered by [`lifecycle_worker`]. Posting
-/// needs `FLARE_PLUGIN_CARD_INGEST_URL` (Message Ingest), `FLARE_CAPABILITY_CTX_PRIVATE_KEY`
-/// (Capability's own context key, `kid=capability`), `FLARE_PLUGIN_RESOURCE_CONVERSATION_URL` and
-/// `FLARE_INTERNAL_CTX_PRIVATE_KEY` (the route read); without them every card a plugin returns is
+/// needs `FLARE_CORE_PLUGIN_CARD_INGEST_URL` (Message Ingest), `FLARE_CORE_CAPABILITY_CTX_PRIVATE_KEY`
+/// (Capability's own context key, `kid=capability`), `FLARE_CORE_PLUGIN_RESOURCE_CONVERSATION_URL` and
+/// `FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY` (the route read); without them every card a plugin returns is
 /// given up and the plugin told `post_failed`.
 pub(super) async fn card_posting(
     routes: PluginRouteBook,
@@ -117,10 +117,10 @@ fn optional_env(name: &str) -> Result<Option<String>> {
     }
 }
 
-/// Capability's own context signer (`FLARE_CAPABILITY_CTX_PRIVATE_KEY`, `kid=capability`): the
+/// Capability's own context signer (`FLARE_CORE_CAPABILITY_CTX_PRIVATE_KEY`, `kid=capability`): the
 /// key of its platform card posts and of its plugin shared state publishes. `None` when unset.
 fn capability_signer() -> Result<Option<flare_server_core::SignedContextSigner>> {
-    optional_env("FLARE_CAPABILITY_CTX_PRIVATE_KEY")?
+    optional_env("FLARE_CORE_CAPABILITY_CTX_PRIVATE_KEY")?
         .map(|key| capability_signer_from(&key))
         .transpose()
 }
@@ -132,21 +132,21 @@ fn capability_signer_from(key: &str) -> Result<flare_server_core::SignedContextS
         .is_some_and(|cell| cell == key)
     {
         return Err(FlareError::system(
-            "FLARE_CAPABILITY_CTX_PRIVATE_KEY must not be the Cell key (FLARE_INTERNAL_CTX_PRIVATE_KEY)",
+            "FLARE_CORE_CAPABILITY_CTX_PRIVATE_KEY must not be the Cell key (FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY)",
         ));
     }
     flare_server_core::SignedContextSigner::from_private_key(key)
         .and_then(|signer| {
             signer.with_kid(flare_im_core_service_kit::plugin_platform::CARD_POST_KID)
         })
-        .map_err(|_| FlareError::system("invalid FLARE_CAPABILITY_CTX_PRIVATE_KEY"))
+        .map_err(|_| FlareError::system("invalid FLARE_CORE_CAPABILITY_CTX_PRIVATE_KEY"))
 }
 
 fn card_delivery()
 -> Result<Option<Arc<dyn crate::domain::repository::plugin_card::PluginCardDelivery>>> {
     use crate::infrastructure::adapters::plugin_card_ingest::GrpcPluginCardDelivery;
-    let ingest = optional_env("FLARE_PLUGIN_CARD_INGEST_URL")?;
-    let key = optional_env("FLARE_CAPABILITY_CTX_PRIVATE_KEY")?;
+    let ingest = optional_env("FLARE_CORE_PLUGIN_CARD_INGEST_URL")?;
+    let key = optional_env("FLARE_CORE_CAPABILITY_CTX_PRIVATE_KEY")?;
     let (Some(ingest), Some(key)) = (ingest, key) else {
         return Ok(None);
     };
@@ -155,18 +155,22 @@ fn card_delivery()
             || flare_im_core_capability_core::plugin::runtime::valid_grpc_authority(value)
     };
     if !authority_ok(&ingest) {
-        return Err(FlareError::system("invalid FLARE_PLUGIN_CARD_INGEST_URL"));
+        return Err(FlareError::system(
+            "invalid FLARE_CORE_PLUGIN_CARD_INGEST_URL",
+        ));
     }
-    let conversation = optional_env("FLARE_PLUGIN_RESOURCE_CONVERSATION_URL")?
+    let conversation = optional_env("FLARE_CORE_PLUGIN_RESOURCE_CONVERSATION_URL")?
         .filter(|value| authority_ok(value))
         .ok_or_else(|| {
-            FlareError::system("plugin card posting needs FLARE_PLUGIN_RESOURCE_CONVERSATION_URL")
+            FlareError::system(
+                "plugin card posting needs FLARE_CORE_PLUGIN_RESOURCE_CONVERSATION_URL",
+            )
         })?;
     let post_signer = capability_signer_from(&key)?;
     let read_signer =
         flare_im_core_service_kit::signed_read::service_signer_from_env("plugin card routing")?
             .ok_or_else(|| {
-                FlareError::system("plugin card posting needs FLARE_INTERNAL_CTX_PRIVATE_KEY")
+                FlareError::system("plugin card posting needs FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY")
             })?;
     Ok(Some(Arc::new(GrpcPluginCardDelivery {
         ingest_authority: ingest,
@@ -177,7 +181,7 @@ fn card_delivery()
 }
 
 /// Shared state publishing needs the bindings (the database) and the internal event entry
-/// (`FLARE_PLUGIN_STATE_EVENT_URL`: Orchestrator `MessageEventService`, `http(s)://` or
+/// (`FLARE_CORE_PLUGIN_STATE_EVENT_URL`: Orchestrator `MessageEventService`, `http(s)://` or
 /// `discovery://`). Without either, call results' `data.sharedState` is dropped with a debug log
 /// and the bridge write answers unavailable.
 fn plugin_state_publisher(
@@ -186,20 +190,26 @@ fn plugin_state_publisher(
     use crate::application::handlers::plugin_state::PluginStatePublisher;
     use crate::infrastructure::adapters::plugin_state_events::GrpcPluginStateEvents;
     use crate::infrastructure::persistence::postgres_plugin_entity_bindings::PostgresPluginEntityBindings;
-    let authority = match std::env::var("FLARE_PLUGIN_STATE_EVENT_URL") {
+    let authority = match std::env::var("FLARE_CORE_PLUGIN_STATE_EVENT_URL") {
         Ok(value) => value,
         Err(std::env::VarError::NotPresent) => {
             tracing::warn!(
-                "FLARE_PLUGIN_STATE_EVENT_URL absent; plugin shared state is not published"
+                "FLARE_CORE_PLUGIN_STATE_EVENT_URL absent; plugin shared state is not published"
             );
             return Ok(None);
         }
-        Err(_) => return Err(FlareError::system("invalid FLARE_PLUGIN_STATE_EVENT_URL")),
+        Err(_) => {
+            return Err(FlareError::system(
+                "invalid FLARE_CORE_PLUGIN_STATE_EVENT_URL",
+            ));
+        }
     };
     if !(authority.starts_with("discovery://") && authority.len() > "discovery://".len()
         || flare_im_core_capability_core::plugin::runtime::valid_grpc_authority(&authority))
     {
-        return Err(FlareError::system("invalid FLARE_PLUGIN_STATE_EVENT_URL"));
+        return Err(FlareError::system(
+            "invalid FLARE_CORE_PLUGIN_STATE_EVENT_URL",
+        ));
     }
     let Some(pool) = pool else {
         tracing::warn!(
@@ -211,7 +221,7 @@ fn plugin_state_publisher(
     // System metadata.
     let Some(signer) = capability_signer()? else {
         tracing::warn!(
-            "FLARE_CAPABILITY_CTX_PRIVATE_KEY absent; plugin shared state is not published"
+            "FLARE_CORE_CAPABILITY_CTX_PRIVATE_KEY absent; plugin shared state is not published"
         );
         return Ok(None);
     };

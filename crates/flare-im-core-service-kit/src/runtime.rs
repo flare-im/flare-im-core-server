@@ -67,24 +67,24 @@ pub fn build_background_service_runtime(
 
 /// Resolve the app config directory used by service binaries.
 pub fn resolve_config_path() -> String {
-    env::var("FLARE_CONFIG_PATH")
+    env::var("FLARE_CORE_CONFIG_PATH")
         .ok()
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| "config".to_string())
 }
 
-/// Load the global app config using `FLARE_CONFIG_PATH` or the standard config directory.
+/// Load the global app config using `FLARE_CORE_CONFIG_PATH` or the standard config directory.
 pub fn load_app_config_from_env() -> &'static FlareAppConfig {
     let config_path = resolve_config_path();
     crate::config::load_config(Some(&config_path))
 }
 
-/// Resolve a service runtime plan from typed config plus legacy env overrides.
+/// Resolve a service runtime plan from typed config plus env overrides.
 ///
 /// Precedence:
-/// 1. `{env_prefix}_LISTEN` as `host:port`
-/// 2. `{env_prefix}_HOST` and `{env_prefix}_PORT`
+/// 1. `FLARE_CORE_{env_prefix}_LISTEN` as `host:port`
+/// 2. `FLARE_CORE_{env_prefix}_HOST` and `FLARE_CORE_{env_prefix}_PORT`
 /// 3. The service's typed `[services.<name>.server]` section
 /// 4. Core server address plus the service-specific `default_port`
 pub fn build_service_runtime_plan(
@@ -125,9 +125,9 @@ fn resolve_service_address<F>(
 where
     F: Fn(&str) -> Option<String>,
 {
-    let host_key = format!("{env_prefix}_HOST");
-    let listen_key = format!("{env_prefix}_LISTEN");
-    let port_key = format!("{env_prefix}_PORT");
+    let host_key = format!("FLARE_CORE_{env_prefix}_HOST");
+    let listen_key = format!("FLARE_CORE_{env_prefix}_LISTEN");
+    let port_key = format!("FLARE_CORE_{env_prefix}_PORT");
 
     if let Some(listen) = env_value(&listen_key)
         .map(|value| value.trim().to_string())
@@ -209,8 +209,8 @@ mod tests {
             "SYNC_ORCHESTRATOR",
             60084,
             |key| match key {
-                "SYNC_ORCHESTRATOR_HOST" => Some("0.0.0.0".to_string()),
-                "SYNC_ORCHESTRATOR_PORT" => Some("61084".to_string()),
+                "FLARE_CORE_SYNC_ORCHESTRATOR_HOST" => Some("0.0.0.0".to_string()),
+                "FLARE_CORE_SYNC_ORCHESTRATOR_PORT" => Some("61084".to_string()),
                 _ => None,
             },
         )
@@ -232,12 +232,14 @@ mod tests {
     fn invalid_env_port_is_rejected() {
         let error =
             resolve_service_address("0.0.0.0", 50051, None, "SYNC_ORCHESTRATOR", 60084, |key| {
-                (key == "SYNC_ORCHESTRATOR_PORT").then(|| "nope".to_string())
+                (key == "FLARE_CORE_SYNC_ORCHESTRATOR_PORT").then(|| "nope".to_string())
             })
             .expect_err("invalid env port should fail");
 
         assert!(
-            error.to_string().contains("invalid SYNC_ORCHESTRATOR_PORT"),
+            error
+                .to_string()
+                .contains("invalid FLARE_CORE_SYNC_ORCHESTRATOR_PORT"),
             "unexpected error: {error}"
         );
     }
@@ -256,9 +258,9 @@ mod tests {
             "PUSH_PROXY",
             50090,
             |key| match key {
-                "PUSH_PROXY_LISTEN" => Some("0.0.0.0:61090".to_string()),
-                "PUSH_PROXY_HOST" => Some("127.0.0.1".to_string()),
-                "PUSH_PROXY_PORT" => Some("50090".to_string()),
+                "FLARE_CORE_PUSH_PROXY_LISTEN" => Some("0.0.0.0:61090".to_string()),
+                "FLARE_CORE_PUSH_PROXY_HOST" => Some("127.0.0.1".to_string()),
+                "FLARE_CORE_PUSH_PROXY_PORT" => Some("50090".to_string()),
                 _ => None,
             },
         )

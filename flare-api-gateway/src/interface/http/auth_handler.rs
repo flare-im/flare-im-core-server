@@ -428,7 +428,7 @@ mod tests {
     fn settings(extra: &[(&str, &str)]) -> GatewaySettings {
         let mut env: HashMap<String, String> = HashMap::new();
         env.insert(
-            "FLARE_API_GATEWAY_AUTH_APP_CREDENTIALS".into(),
+            "FLARE_CORE_API_GATEWAY_AUTH_APP_CREDENTIALS".into(),
             format!("console:0:{APP_SECRET}"),
         );
         for (k, v) in extra {
@@ -531,7 +531,7 @@ mod tests {
 
     #[tokio::test]
     async fn dev_issue_issues_a_token_the_gateway_itself_accepts() {
-        let cfg = settings(&[("FLARE_API_GATEWAY_AUTH_DEV_ISSUE", "true")]);
+        let cfg = settings(&[("FLARE_CORE_API_GATEWAY_AUTH_DEV_ISSUE", "true")]);
         let (status, json) = call(app(cfg, core_issuer()), issue_req(&[])).await;
         assert_eq!(status, StatusCode::OK, "{json}");
         let token = json["data"]["token"].as_str().unwrap();
@@ -576,7 +576,7 @@ mod tests {
     #[tokio::test]
     async fn credentials_bind_issuance_and_refresh_to_the_configured_tenant() {
         for dev in ["false", "true"] {
-            let cfg = settings(&[("FLARE_API_GATEWAY_AUTH_DEV_ISSUE", dev)]);
+            let cfg = settings(&[("FLARE_CORE_API_GATEWAY_AUTH_DEV_ISSUE", dev)]);
             for tenant in [Some("other"), Some(""), None, Some("0")] {
                 let mut body = serde_json::json!({"userId": "same-user"});
                 if let Some(tenant) = tenant {
@@ -646,7 +646,7 @@ mod tests {
 
     #[tokio::test]
     async fn refresh_rotates_and_rejects_garbage() {
-        let cfg = settings(&[("FLARE_API_GATEWAY_AUTH_DEV_ISSUE", "true")]);
+        let cfg = settings(&[("FLARE_CORE_API_GATEWAY_AUTH_DEV_ISSUE", "true")]);
         let (_, json) = call(app(cfg.clone(), core_issuer()), issue_req(&[])).await;
         let token = json["data"]["token"].as_str().unwrap().to_string();
 
@@ -674,7 +674,7 @@ mod tests {
 
     #[tokio::test]
     async fn without_an_issuer_the_endpoints_say_delegated() {
-        let cfg = settings(&[("FLARE_API_GATEWAY_AUTH_DEV_ISSUE", "true")]);
+        let cfg = settings(&[("FLARE_CORE_API_GATEWAY_AUTH_DEV_ISSUE", "true")]);
         let (status, json) = call(app(cfg, None), issue_req(&[])).await;
         assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
         assert_eq!(json["reason"], "TOKEN_ISSUE_DELEGATED");

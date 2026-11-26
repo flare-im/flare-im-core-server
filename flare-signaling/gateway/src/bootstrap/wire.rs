@@ -168,11 +168,11 @@ pub async fn initialize(
     // Only this token-authenticated ingress may sign User context for Online
     // login, heartbeat and logout. The same key serves the already-bound
     // message ingress path; callers must prove connection provenance.
-    let message_signer = match std::env::var("FLARE_INTERNAL_CTX_PRIVATE_KEY") {
+    let message_signer = match std::env::var("FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY") {
         Ok(key) => Some(
             flare_server_core::SignedContextSigner::from_private_key(&key).map_err(|_| {
                 flare_server_core::error::FlareError::system(
-                    "invalid FLARE_INTERNAL_CTX_PRIVATE_KEY for signaling gateway",
+                    "invalid FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY for signaling gateway",
                 )
             })?,
         ),
@@ -184,7 +184,7 @@ pub async fn initialize(
         }
         Err(std::env::VarError::NotUnicode(_)) => {
             return Err(flare_server_core::error::FlareError::system(
-                "invalid FLARE_INTERNAL_CTX_PRIVATE_KEY encoding",
+                "invalid FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY encoding",
             ));
         }
     };
@@ -409,11 +409,11 @@ pub async fn initialize(
 
     // 14. gRPC 处理器
     debug!("Building gRPC handlers");
-    let gateway_identity_verifier = match std::env::var("FLARE_INTERNAL_CTX_PUBLIC_KEY") {
+    let gateway_identity_verifier = match std::env::var("FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY") {
         Ok(key) => Some(
             flare_server_core::SignedContextVerifier::from_public_key(&key).map_err(|_| {
                 flare_server_core::error::FlareError::system(
-                    "invalid FLARE_INTERNAL_CTX_PUBLIC_KEY for Gateway",
+                    "invalid FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY for Gateway",
                 )
             })?,
         ),
@@ -423,7 +423,7 @@ pub async fn initialize(
         }
         Err(std::env::VarError::NotUnicode(_)) => {
             return Err(flare_server_core::error::FlareError::system(
-                "invalid FLARE_INTERNAL_CTX_PUBLIC_KEY encoding",
+                "invalid FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY encoding",
             ));
         }
     };

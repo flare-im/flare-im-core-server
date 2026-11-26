@@ -4,7 +4,7 @@
 //! 单独成一个测试二进制、只有一个用例：tracing 的 callsite 兴趣缓存在多线程并发注册时，可能
 //! 按「没有订阅者」缓存成永不启用，与别的用例同进程并行时这里的线程局部订阅者会收不到事件。
 //!
-//! 真库用例需要 `FLARE_CONVERSATION_TEST_DATABASE_URL`（任意可建 schema 的 PostgreSQL；用例在
+//! 真库用例需要 `FLARE_CORE_CONVERSATION_TEST_DATABASE_URL`（任意可建 schema 的 PostgreSQL；用例在
 //! 独立 schema 里建出清理会碰到的表，跑完整个删掉），标了 `#[ignore]`：`-- --ignored` 显式运行时
 //! 变量必须已设置，否则直接失败。
 
@@ -28,7 +28,7 @@ type Domain = flare_conversation::domain::service::ConversationDomainService<
     flare_conversation::infrastructure::rpc::StorageReaderClient,
 >;
 
-const ENV_DATABASE_URL: &str = "FLARE_CONVERSATION_TEST_DATABASE_URL";
+const ENV_DATABASE_URL: &str = "FLARE_CORE_CONVERSATION_TEST_DATABASE_URL";
 const EPOCH: &str = "plugin.example.epoch";
 const BOUNDARY: i64 = 1_790_000_000_000;
 
@@ -171,7 +171,7 @@ async fn seed_message(pool: &PgPool, id: &str, seq: i64, ms: i64, epoch: Option<
 }
 
 #[tokio::test]
-#[ignore = "requires FLARE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
+#[ignore = "requires FLARE_CORE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
 async fn purge_summary_reports_epoch_and_time_fallback_counts_at_info() {
     let url = std::env::var(ENV_DATABASE_URL)
         .unwrap_or_else(|_| panic!("set {ENV_DATABASE_URL} to a disposable PostgreSQL instance"));

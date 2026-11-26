@@ -8,7 +8,7 @@ async fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     if args == ["--help"] {
         println!(
-            "flare-core-initialize [upgrade]\nRequires CORE_INITIAL_DATABASE_URL and CORE_INITIAL_DATABASE. No argument initializes a fresh empty owned v4 database; upgrade accepts only the archived initial v1, v2 or v3 model. Isolated database-owner core_initialize login required; no SQLx adoption/import/backfill."
+            "flare-core-initialize [upgrade]\nRequires FLARE_CORE_INITIAL_DATABASE_URL and FLARE_CORE_INITIAL_DATABASE. No argument initializes a fresh empty owned v4 database; upgrade accepts only the archived initial v1, v2 or v3 model. Isolated database-owner core_initialize login required; no SQLx adoption/import/backfill."
         );
         return Ok(());
     }
@@ -17,10 +17,10 @@ async fn main() -> Result<()> {
         "usage: flare-core-initialize [upgrade|--help]",
     )?;
     let upgrading = args == ["upgrade"];
-    let url = std::env::var("CORE_INITIAL_DATABASE_URL")
-        .map_err(|_| FlareError::system("CORE_INITIAL_DATABASE_URL is required"))?;
-    let expected = std::env::var("CORE_INITIAL_DATABASE")
-        .map_err(|_| FlareError::system("CORE_INITIAL_DATABASE is required"))?;
+    let url = std::env::var("FLARE_CORE_INITIAL_DATABASE_URL")
+        .map_err(|_| FlareError::system("FLARE_CORE_INITIAL_DATABASE_URL is required"))?;
+    let expected = std::env::var("FLARE_CORE_INITIAL_DATABASE")
+        .map_err(|_| FlareError::system("FLARE_CORE_INITIAL_DATABASE is required"))?;
     ensure(
         !expected.is_empty()
             && !["postgres", "template0", "template1"].contains(&expected.as_str()),

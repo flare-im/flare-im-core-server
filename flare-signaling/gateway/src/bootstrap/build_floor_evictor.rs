@@ -10,13 +10,13 @@
 //! Triggers:
 //! - a `flare.access` / `flare.release` notice of the app (the projection of `client_policy`
 //!   changed): the cached policy is dropped and the app's connections are swept;
-//! - a periodic sweep of every app on this node (`FLARE_BUILD_FLOOR_SWEEP_SECS`, default 60,
+//! - a periodic sweep of every app on this node (`FLARE_CORE_BUILD_FLOOR_SWEEP_SECS`, default 60,
 //!   `0` = off). It covers floors that become effective by time and policy changes that move no
 //!   watermark and so send no notice.
 //!
 //! Evictions are spread: the closes of one sweep are paced over
-//! `FLARE_BUILD_FLOOR_EVICTION_WINDOW_SECS` (default 30) and at most
-//! `FLARE_BUILD_FLOOR_EVICTION_RPS_PER_NODE` per second (default 200), so a floor raise does not
+//! `FLARE_CORE_BUILD_FLOOR_EVICTION_WINDOW_SECS` (default 30) and at most
+//! `FLARE_CORE_BUILD_FLOOR_EVICTION_RPS_PER_NODE` per second (default 200), so a floor raise does not
 //! send every old client back to CONNECT at the same instant. Each connection is judged again
 //! with the then current policy right before it is closed: a floor lowered inside the window
 //! spares the rest. Every close counts in `connections_evicted_total{reason}`.
@@ -43,11 +43,11 @@ use crate::domain::service::client_build_gate::{
     LiveClientBuild, UpgradeRequired, connections_below_floor, reported_build,
 };
 
-/// Periodic sweep interval: `FLARE_BUILD_FLOOR_SWEEP_SECS`.
+/// Periodic sweep interval: `FLARE_CORE_BUILD_FLOOR_SWEEP_SECS`.
 pub const DEFAULT_SWEEP_INTERVAL: Duration = Duration::from_secs(60);
-/// Window one sweep's closes are spread over: `FLARE_BUILD_FLOOR_EVICTION_WINDOW_SECS`.
+/// Window one sweep's closes are spread over: `FLARE_CORE_BUILD_FLOOR_EVICTION_WINDOW_SECS`.
 pub const DEFAULT_EVICTION_WINDOW: Duration = Duration::from_secs(30);
-/// Closes per second one node may cause: `FLARE_BUILD_FLOOR_EVICTION_RPS_PER_NODE`.
+/// Closes per second one node may cause: `FLARE_CORE_BUILD_FLOOR_EVICTION_RPS_PER_NODE`.
 pub const DEFAULT_EVICTIONS_PER_SECOND: u32 = 200;
 /// The refusal frame waits at most this long; a peer that does not read cannot hold the close.
 const REFUSAL_SEND_TIMEOUT: Duration = Duration::from_secs(1);
@@ -69,14 +69,14 @@ impl Default for EvictionPacing {
 }
 
 impl EvictionPacing {
-    /// From `FLARE_BUILD_FLOOR_EVICTION_WINDOW_SECS` and `FLARE_BUILD_FLOOR_EVICTION_RPS_PER_NODE`.
+    /// From `FLARE_CORE_BUILD_FLOOR_EVICTION_WINDOW_SECS` and `FLARE_CORE_BUILD_FLOOR_EVICTION_RPS_PER_NODE`.
     pub fn from_env() -> Self {
         let defaults = Self::default();
         Self {
-            window: env_u64("FLARE_BUILD_FLOOR_EVICTION_WINDOW_SECS")
+            window: env_u64("FLARE_CORE_BUILD_FLOOR_EVICTION_WINDOW_SECS")
                 .map(Duration::from_secs)
                 .unwrap_or(defaults.window),
-            max_per_second: env_u64("FLARE_BUILD_FLOOR_EVICTION_RPS_PER_NODE")
+            max_per_second: env_u64("FLARE_CORE_BUILD_FLOOR_EVICTION_RPS_PER_NODE")
                 .and_then(|rate| u32::try_from(rate).ok())
                 .filter(|rate| *rate > 0)
                 .unwrap_or(defaults.max_per_second),
@@ -103,9 +103,9 @@ impl EvictionPacing {
     }
 }
 
-/// The periodic sweep interval from `FLARE_BUILD_FLOOR_SWEEP_SECS`; `None` when set to `0`.
+/// The periodic sweep interval from `FLARE_CORE_BUILD_FLOOR_SWEEP_SECS`; `None` when set to `0`.
 pub fn sweep_interval_from_env() -> Option<Duration> {
-    match env_u64("FLARE_BUILD_FLOOR_SWEEP_SECS") {
+    match env_u64("FLARE_CORE_BUILD_FLOOR_SWEEP_SECS") {
         Some(0) => None,
         Some(seconds) => Some(Duration::from_secs(seconds)),
         None => Some(DEFAULT_SWEEP_INTERVAL),

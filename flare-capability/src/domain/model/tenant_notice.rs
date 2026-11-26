@@ -39,7 +39,7 @@ struct Publisher {
     tenant_wide: bool,
 }
 
-/// 登记的发布者：`FLARE_TENANT_NOTICE_PUBLISHERS="integration=biz.,*;other=foo."`。
+/// 登记的发布者：`FLARE_CORE_TENANT_NOTICE_PUBLISHERS="integration=biz.,*;other=foo."`。
 /// 每项 `服务=前缀,前缀`；列表里的 `*` 表示还可以发给全部租户。没有登记的服务一律拒绝。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NoticePublishers {

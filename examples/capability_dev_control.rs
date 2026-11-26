@@ -10,7 +10,7 @@
 //!
 //! - `dispatch`：以终端用户身份调 `CapabilityService.Dispatch`；
 //!
-//! 核心照常验签：它只信任部署时配置给它的平台公钥（`FLARE_PLATFORM_PUBLIC_KEY`）与 Cell
+//! 核心照常验签：它只信任部署时配置给它的平台公钥（`FLARE_CORE_PLATFORM_PUBLIC_KEY`）与 Cell
 //! 公钥，本样例不打开任何开关、不跳过任何校验。私钥只从文件读（PKCS#8 PEM），不进命令行、
 //! 不回显。只用于开发与冒烟，见 `scripts/smoke_plugin_lifecycle.sh`。
 //!

@@ -31,12 +31,12 @@ const ALLOWED: &[(&str, usize, &str)] = &[
     (
         "flare-push/server/src/bootstrap/config/settings.rs",
         1,
-        "推送服务的部署级默认租户配置项（PUSH_SERVER_DEFAULT_TENANT_ID 未设时为 0，单租户私有化默认），去留属第 36 条，待用户决定",
+        "推送服务的部署级默认租户配置项（FLARE_CORE_PUSH_SERVER_DEFAULT_TENANT_ID 未设时为 0，单租户私有化默认），去留属第 36 条，待用户决定",
     ),
     (
         "flare-signaling/gateway/src/application/handlers/auth_handler.rs",
         1,
-        "令牌不带租户时的部署级默认租户（ACCESS_GATEWAY_DEFAULT_TENANT_ID 未设时为 0，单租户私有化默认）；改为拒绝会让不带租户的令牌都登录失败，属第 36 条，待用户决定",
+        "令牌不带租户时的部署级默认租户（FLARE_CORE_ACCESS_GATEWAY_DEFAULT_TENANT_ID 未设时为 0，单租户私有化默认）；改为拒绝会让不带租户的令牌都登录失败，属第 36 条，待用户决定",
     ),
     (
         "flare-signaling/gateway/src/bootstrap/config/settings.rs",

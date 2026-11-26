@@ -42,14 +42,14 @@ impl ApplicationBootstrap {
             .context(
                 "invalid admin-gateway listen address (check config/services/admin-gateway.toml)",
             )?;
-        let address = match std::env::var("FLARE_ADMIN_GATEWAY_BIND_ADDRESS") {
+        let address = match std::env::var("FLARE_CORE_ADMIN_GATEWAY_BIND_ADDRESS") {
             Ok(value) => value
                 .parse::<SocketAddr>()
-                .context("invalid FLARE_ADMIN_GATEWAY_BIND_ADDRESS")?,
+                .context("invalid FLARE_CORE_ADMIN_GATEWAY_BIND_ADDRESS")?,
             Err(std::env::VarError::NotPresent) => configured_address,
             Err(std::env::VarError::NotUnicode(_)) => {
                 return Err(flare_server_core::error::FlareError::system(
-                    "FLARE_ADMIN_GATEWAY_BIND_ADDRESS has invalid encoding",
+                    "FLARE_CORE_ADMIN_GATEWAY_BIND_ADDRESS has invalid encoding",
                 ));
             }
         };
@@ -65,7 +65,7 @@ impl ApplicationBootstrap {
         );
 
         // Only the downstreams the admin surface uses; Message Ingest and the Orchestrator are
-        // never dialed. Every call is bounded by FLARE_ADMIN_GATEWAY_GRPC_REQUEST_TIMEOUT_SECS.
+        // never dialed. Every call is bounded by FLARE_CORE_ADMIN_GATEWAY_GRPC_REQUEST_TIMEOUT_SECS.
         info!("Connecting Admin Gateway to downstream gRPC services...");
         info!(
             storage_reader_service_url = %settings.grpc.storage_reader_service_url,

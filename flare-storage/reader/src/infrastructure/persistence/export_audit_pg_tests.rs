@@ -50,9 +50,9 @@ fn staff() -> flare_im_core_contracts::Ctx {
 }
 
 #[tokio::test]
-#[ignore = "requires explicit owned-test FLARE_FUNCTIONAL_PG_ADMIN_URL"]
+#[ignore = "requires explicit owned-test FLARE_CORE_FUNCTIONAL_PG_ADMIN_URL"]
 async fn export_intent_and_source_evidence_share_commit_rollback_and_replay() {
-    let url = std::env::var("FLARE_FUNCTIONAL_PG_ADMIN_URL").unwrap();
+    let url = std::env::var("FLARE_CORE_FUNCTIONAL_PG_ADMIN_URL").unwrap();
     let admin = PgPool::connect(&url).await.unwrap();
     let name = format!("flare_export_audit_test_{}", uuid::Uuid::new_v4().simple());
     sqlx::query(&format!("CREATE DATABASE {name}"))

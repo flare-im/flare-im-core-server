@@ -13,11 +13,11 @@ use tonic::{Request, Status};
 
 use crate::discovery::channel_resolve::resolve_grpc_channel;
 
-pub const ENDPOINT_ENV: &str = "CONVERSATION_ROSTER_POLICY_GRPC_URL";
+pub const ENDPOINT_ENV: &str = "FLARE_CORE_CONVERSATION_ROSTER_POLICY_GRPC_URL";
 
 /// Conversation business types whose rosters a business system outside Core manages (comma
 /// separated, default empty): their identity views are disclosed only as the roster policy allows.
-pub const EXTERNAL_BUSINESS_TYPES_ENV: &str = "FLARE_EXTERNAL_ROSTER_BUSINESS_TYPES";
+pub const EXTERNAL_BUSINESS_TYPES_ENV: &str = "FLARE_CORE_EXTERNAL_ROSTER_BUSINESS_TYPES";
 
 pub fn external_business_types_from_env() -> Vec<String> {
     crate::trusted_integration::comma_list(

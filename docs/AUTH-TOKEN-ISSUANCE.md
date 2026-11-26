@@ -25,9 +25,9 @@ Per `GATEWAY_SPEC.md` the gateway owns no token lifecycle: issue/refresh/revoke 
 `TokenIssuer` in server-core; the gateway does inbound auth, validation and rate limiting.
 
 - `POST /api/v1/auth/tokens` body `{userId, tenantId?, deviceId?, ttlSecs?}`. Callers: a business backend
-  with `x-app-id` + `x-app-secret` (`FLARE_API_GATEWAY_AUTH_APP_CREDENTIALS="app:tenant:secret,..."`), or, for
-  local development only, a gateway started with `FLARE_API_GATEWAY_AUTH_DEV_ISSUE=true` (default false,
-  loud startup warning; with `FLARE_ENV=production` the gateway refuses to start).
+  with `x-app-id` + `x-app-secret` (`FLARE_CORE_API_GATEWAY_AUTH_APP_CREDENTIALS="app:tenant:secret,..."`), or, for
+  local development only, a gateway started with `FLARE_CORE_API_GATEWAY_AUTH_DEV_ISSUE=true` (default false,
+  loud startup warning; with `FLARE_CORE_ENV=production` the gateway refuses to start).
   Response `{token, expiresAt, userId, tenantId?, deviceId?}`.
   The credential owns `tenantId`: omission uses its configured tenant; a mismatched or empty value
   returns 403 even with dev issuance enabled. Duplicate app IDs, empty tenants and old two-field

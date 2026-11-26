@@ -26,7 +26,7 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(5);
 pub struct GrpcPluginStateEvents {
     /// `http(s)://` or `discovery://` authority of Orchestrator.
     pub authority: String,
-    /// Capability's own context key (`FLARE_CAPABILITY_CTX_PRIVATE_KEY`, `kid=capability`).
+    /// Capability's own context key (`FLARE_CORE_CAPABILITY_CTX_PRIVATE_KEY`, `kid=capability`).
     pub signer: Arc<SignedContextSigner>,
 }
 

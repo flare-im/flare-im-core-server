@@ -304,7 +304,7 @@ async fn exercise(pool: &PgPool) -> anyhow::Result<()> {
 #[tokio::test]
 #[ignore = "requires explicitly owned loopback PG admin, creates only nonce DB"]
 async fn production_receiver_and_readers_on_owned_pg() {
-    let options: PgConnectOptions = std::env::var("FLARE_FUNCTIONAL_PG_ADMIN_URL")
+    let options: PgConnectOptions = std::env::var("FLARE_CORE_FUNCTIONAL_PG_ADMIN_URL")
         .expect("owned fixture URL")
         .parse()
         .expect("fixture options");

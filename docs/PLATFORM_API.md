@@ -11,17 +11,17 @@ cache → Cell签名的真实Service Account/Key/request → 既有ConversationR
 不使用User或员工控制令牌、不填伪造user_id、不访问Control，不依赖IM Server运行时。
 HTTP契约聚合真源位于IM Server `contracts/platform/platform-v1.openapi.json` 1.1.0。
 
-默认 `FLARE_PLATFORM_API_ENABLED=false` 不注册路由；开启需独立
-`FLARE_API_KEY_PEPPER`、`FLARE_INTERNAL_CTX_PRIVATE_KEY`、本库主库
-`FLARE_API_GATEWAY_TENANT_RUNTIME_POSTGRES_URL`及0010凭据表，缺失启动拒绝。
-`FLARE_API_GATEWAY_GRPC_CONVERSATION_SERVICE_URL` 是直接私网HTTP(S) authority；
+默认 `FLARE_CORE_PLATFORM_API_ENABLED=false` 不注册路由；开启需独立
+`FLARE_CORE_API_KEY_PEPPER`、`FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY`、本库主库
+`FLARE_CORE_API_GATEWAY_TENANT_RUNTIME_POSTGRES_URL`及0010凭据表，缺失启动拒绝。
+`FLARE_CORE_API_GATEWAY_GRPC_CONVERSATION_SERVICE_URL` 是直接私网HTTP(S) authority；
 不支持userinfo/path/query或借用client discovery缓存。Conversation保持生产
-`FLARE_REQUIRE_SIGNED_READ_CTX=true` 与对应Cell公钥。
+`FLARE_CORE_REQUIRE_SIGNED_READ_CTX=true` 与对应Cell公钥。
 
 Platform的只读PG4连接/250ms获取、独立Channel（32并发、32缓冲、250ms建连、2s
 请求、1MiB解码）、32HTTP并发/零排队/5s整请求、IP60/s/Key20/s/4096桶及熔断
 均不与client共享。server-core共享的是机制不是状态。socket-rooted来源IP仅信
-显式 `FLARE_PLATFORM_TRUSTED_PROXY_CIDRS`；无默认私网、无trust-all，首个不受信
+显式 `FLARE_CORE_PLATFORM_TRUSTED_PROXY_CIDRS`；无默认私网、无trust-all，首个不受信
 右侧hop胜出。成功/错误/404/405均no-store/no-cache，远端/SQL正文不向外传播。
 部署须另计最多4条PG连接和配置真实Edge/内部可信链；单实例TTL不代表全局SLO。
 

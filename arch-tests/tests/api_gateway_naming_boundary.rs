@@ -16,7 +16,7 @@ fn api_gateway_runtime_identity_is_consistent() {
         "GatewayEnvScope::Api",
         "service_names::API_GATEWAY",
         "config/services/api-gateway.toml",
-        "FLARE_API_GATEWAY_TOKEN_SECRET",
+        "FLARE_CORE_API_GATEWAY_TOKEN_SECRET",
         "services.api_gateway.token_secret",
     ] {
         assert!(
@@ -41,8 +41,8 @@ fn api_gateway_runtime_identity_is_consistent() {
         fs::read_to_string(root.join("scripts/start_server.sh")).expect("read start script");
     for required in [
         "\"api-gateway\"",
-        "FLARE_API_GATEWAY_TOKEN_SECRET",
-        "FLARE_API_GATEWAY_GRPC_MESSAGE_INGEST_STATIC_FALLBACK",
+        "FLARE_CORE_API_GATEWAY_TOKEN_SECRET",
+        "FLARE_CORE_API_GATEWAY_GRPC_MESSAGE_INGEST_STATIC_FALLBACK",
     ] {
         assert!(
             start_script.contains(required),

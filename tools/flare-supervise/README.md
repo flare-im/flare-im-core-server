@@ -14,7 +14,7 @@ flare-core health
 The default manifest is `/etc/flare/supervise-core.toml` (source:
 `release/supervise-core.toml`). `--manifest=/absolute/file` permits IM Server to
 reuse the same binary with its own service list. `--socket=/absolute/path` (or
-`FLARE_SUPERVISE_HEALTH_SOCKET`) overrides the local health socket.
+`FLARE_CORE_SUPERVISE_HEALTH_SOCKET`) overrides the local health socket.
 
 ## Runtime contract
 
@@ -91,12 +91,12 @@ the image's default `CMD` unchanged.
 
 ## Core single-container required environment
 
-The Core manifest requires explicit `FLARE_CONFIG_PATH`,
-`FLARE_MQ_DEFAULT_BACKEND`, `FLARE_POSTGRES_URL`, `FLARE_REDIS_URL_BASE`,
-`FLARE_NATS_URL`, and `SERVICE_ADVERTISE_HOST` so a container cannot silently
+The Core manifest requires explicit `FLARE_CORE_CONFIG_PATH`,
+`FLARE_CORE_MQ_DEFAULT_BACKEND`, `FLARE_CORE_POSTGRES_URL`, `FLARE_CORE_REDIS_URL_BASE`,
+`FLARE_CORE_NATS_URL`, and `FLARE_CORE_SERVICE_ADVERTISE_HOST` so a container cannot silently
 use the source config's localhost development defaults. With the default or
-explicit `FLARE_REGISTRY_MODE=configured`, `FLARE_CONSUL_ENDPOINT` is also
-required. Only exact `FLARE_REGISTRY_MODE=static` lets the supervisor omit it;
+explicit `FLARE_CORE_REGISTRY_MODE=configured`, `FLARE_CORE_CONSUL_ENDPOINT` is also
+required. Only exact `FLARE_CORE_REGISTRY_MODE=static` lets the supervisor omit it;
 Core then disables service registration and discovery, and this does not by
 itself provide static targets for every caller or prove DEP-08 viability.
 In static mode the manifest's `environment_defaults` give API Gateway and
@@ -113,25 +113,25 @@ and matching the in-Cell GatewayRouter gRPC target. In static mode, an enabled
 Message Ingest gRPC Hook using `discovery://` fails startup; mount a profile
 with an explicit private `http(s)://` IM Server Hook URI.
 Use the Core container's network alias (for example `core`) as
-`SERVICE_ADVERTISE_HOST` for every registry entry in configured mode. The API and signaling
+`FLARE_CORE_SERVICE_ADVERTISE_HOST` for every registry entry in configured mode. The API and signaling
 gateways additionally require their respective end-user token secrets and the
 Cell context signing private key. Signed-context consumers require the public
 key (including Push Proxy; it never receives the private key) and may also
-receive the component key set `FLARE_INTERNAL_CTX_PUBLIC_KEYS`. Media requires
+receive the component key set `FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS`. Media requires
 the S3 endpoint and credentials. Message Ingest requires
 its Hook configuration path. Admin Gateway joins `all` only when
-`FLARE_ADMIN_GATEWAY_ENABLED` is set; it verifies the Staff context the IM Server
+`FLARE_CORE_ADMIN_GATEWAY_ENABLED` is set; it verifies the Staff context the IM Server
 gateway admin partition signs with the Cell key set (Staff pinned to
 `kid=gateway`), needs the private key to re-sign that staff for Media, and may
-receive `FLARE_AUDIT_NATS_URL` for management effect events. The six usage
+receive `FLARE_CORE_AUDIT_NATS_URL` for management effect events. The six usage
 producers (Message Ingest, Storage Writer, Push Worker, Media and the API and
-signaling gateways) receive `FLARE_USAGE_*` for the usage window events described
+signaling gateways) receive `FLARE_CORE_USAGE_*` for the usage window events described
 in `docs/usage-events.md`. Only Online and
-Capability inherit `FLARE_PLATFORM_PUBLIC_KEY`, which verifies the platform's
+Capability inherit `FLARE_CORE_PLATFORM_PUBLIC_KEY`, which verifies the platform's
 scheduler and projection worker assertions; no Core service verifies an employee
 with it, and the platform signing keys are forbidden in the supervisor environment.
 Online also inherits the Cell private key: it signs the device handoffs and push
-binding revocations it reports to `SIGNALING_ONLINE_PUSH_PROXY_URL`, and with
+binding revocations it reports to `FLARE_CORE_SIGNALING_ONLINE_PUSH_PROXY_URL`, and with
 that URL set it does not start without the key. In static mode the manifest's
 `environment_defaults` point it at this container's Push Proxy (50091); in
 configured mode the deployment names the Push Proxy, and leaving the URL unset
@@ -139,7 +139,7 @@ configured mode the deployment names the Push Proxy, and leaving the URL unset
 
 Push Server and Push Worker are also excluded from default `all` until the
 deployment enforces broker provenance. The manifest's
-`PUSH_SERVER_DELIVERY_READY` and `PUSH_WORKER_DELIVERY_READY` conditions only
+`FLARE_CORE_PUSH_SERVER_DELIVERY_READY` and `FLARE_CORE_PUSH_WORKER_DELIVERY_READY` conditions only
 select the processes; setting them **does not** bypass each binary's separate
 fail-closed startup gate (`<ROLE>_EVENT_PROVENANCE_MODE`, see
 `flare_im_core_service_kit::push_delivery`). The single-host installer sets

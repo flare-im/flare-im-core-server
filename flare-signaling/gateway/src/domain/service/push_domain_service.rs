@@ -157,13 +157,16 @@ impl PushDomainService {
             conversation_read,
             metrics,
             delivery_watch,
-            participants_ttl: env_secs("GATEWAY_PARTICIPANTS_TTL_SECS", DEFAULT_PARTICIPANTS_TTL),
+            participants_ttl: env_secs(
+                "FLARE_CORE_ACCESS_GATEWAY_PARTICIPANTS_TTL_SECS",
+                DEFAULT_PARTICIPANTS_TTL,
+            ),
             large_group_participants_ttl: env_secs(
-                "GATEWAY_LARGE_GROUP_PARTICIPANTS_TTL_SECS",
+                "FLARE_CORE_ACCESS_GATEWAY_LARGE_GROUP_PARTICIPANTS_TTL_SECS",
                 DEFAULT_LARGE_GROUP_PARTICIPANTS_TTL,
             ),
             resolved_conversations: std::sync::RwLock::new(ResolvedConversations::new(
-                std::env::var("GATEWAY_RESOLVED_CONVERSATIONS_CAPACITY")
+                std::env::var("FLARE_CORE_ACCESS_GATEWAY_RESOLVED_CONVERSATIONS_CAPACITY")
                     .ok()
                     .and_then(|v| v.parse::<usize>().ok())
                     .unwrap_or(DEFAULT_RESOLVED_CONVERSATIONS_CAPACITY),

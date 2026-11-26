@@ -65,7 +65,7 @@ pub fn build_context_from_connection(
 /// 只认连接认证时记下的来源（[`AuthenticatedConnectionOrigin`]），上下文里的用户或租户与它
 /// 对不上就拒绝。元数据只写这个用户与租户（另带请求号、追踪号与设备），另附网关为它签的
 /// `x-flare-ctx`：会话、Storage Reader 与同步的读接口以签名为准，元数据与签名同一身份。网关
-/// 没配签名私钥时只带元数据，由下游的 `FLARE_REQUIRE_SIGNED_READ_CTX` 决定收不收。
+/// 没配签名私钥时只带元数据，由下游的 `FLARE_CORE_REQUIRE_SIGNED_READ_CTX` 决定收不收。
 pub(crate) fn signed_connection_read<T>(
     payload: T,
     tx: &Context,

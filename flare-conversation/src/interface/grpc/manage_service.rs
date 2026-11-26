@@ -46,8 +46,8 @@ use crate::application::handlers::ConversationAdapters;
 /// 管理验签第 ② 步）与带 `external_key` 的 `CreateConversation`。
 ///
 /// 清除历史是破坏性操作，按业务键建会话决定会话 ID，都只有业务集成服务调用：验 `x-flare-ctx`（与 message ingest 同一把
-/// `FLARE_INTERNAL_CTX_PUBLIC_KEY`），只收部署信任的业务集成服务身份
-/// （`FLARE_TRUSTED_INTEGRATION_PRINCIPALS`），租户只取签名里的，调用方
+/// `FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY`），只收部署信任的业务集成服务身份
+/// （`FLARE_CORE_TRUSTED_INTEGRATION_PRINCIPALS`），租户只取签名里的，调用方
 /// 元数据里的 `x-tenant-id`、`x-user-id` 不起作用。没配验证器时 fail closed（UNAVAILABLE）。
 /// 以前这个 RPC 与其余会话管理 RPC 一样只看调用方自报的元数据，只靠网络隔离保护。其余 RPC
 /// 仍按元数据（第 ③④ 步）。

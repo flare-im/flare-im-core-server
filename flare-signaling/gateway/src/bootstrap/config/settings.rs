@@ -43,10 +43,10 @@ pub struct AccessGatewayConfig {
     // 跨地区网关路由配置
     pub gateway_id: Option<String>,
     pub region: Option<String>,
-    /// 所在可用区（`GATEWAY_ZONE` > `services.access_gateway.zone`），与 region 一起写进服务发现
+    /// 所在可用区（`FLARE_CORE_ACCESS_GATEWAY_ZONE` > `services.access_gateway.zone`），与 region 一起写进服务发现
     /// 实例元数据与网关租约。
     pub zone: Option<String>,
-    /// 本网关所在的接入点 ID（`GATEWAY_AP_ID`），在 CONNECT_ACK 里报给客户端（诊断用）；
+    /// 本网关所在的接入点 ID（`FLARE_CORE_ACCESS_GATEWAY_AP_ID`），在 CONNECT_ACK 里报给客户端（诊断用）；
     /// 没配置时不报。
     pub ap_id: Option<String>,
     // 压缩和加密配置
@@ -55,7 +55,7 @@ pub struct AccessGatewayConfig {
     pub encryption_key: Option<String>,
 
     // 连接与稳定性（对接 flare-core ServerConfig，便于扩容与调优）
-    /// 最大连接数，默认 50_000，可通过 ACCESS_GATEWAY_MAX_CONNECTIONS 覆盖
+    /// 最大连接数，默认 50_000，可通过 FLARE_CORE_ACCESS_GATEWAY_MAX_CONNECTIONS 覆盖
     pub max_connections: usize,
     /// 连接空闲超时（秒），默认 300，flare-core 用于清理长时间无活动的连接
     pub connection_timeout_secs: u64,
@@ -88,13 +88,13 @@ pub struct AccessGatewayConfig {
     /// 租户运行时投影库（`tenants` 表）；`None` = 不校验租户状态、配额回落全局。
     pub tenant_runtime_postgres_url: Option<String>,
     /// 前台连接等送达确认的期限（毫秒），默认 3000，可通过
-    /// ACCESS_GATEWAY_DELIVERY_ACK_ACTIVE_DEADLINE_MS 覆盖。到期没确认的可提示帧转给推送通道
+    /// FLARE_CORE_ACCESS_GATEWAY_DELIVERY_ACK_ACTIVE_DEADLINE_MS 覆盖。到期没确认的可提示帧转给推送通道
     pub delivery_ack_active_deadline_ms: u64,
     /// 后台连接等送达确认的期限（毫秒），默认 1500，可通过
-    /// ACCESS_GATEWAY_DELIVERY_ACK_STANDBY_DEADLINE_MS 覆盖
+    /// FLARE_CORE_ACCESS_GATEWAY_DELIVERY_ACK_STANDBY_DEADLINE_MS 覆盖
     pub delivery_ack_standby_deadline_ms: u64,
     /// 确认超时后探活（PING）等回应的时限（毫秒），默认 5000，可通过
-    /// ACCESS_GATEWAY_DELIVERY_PROBE_TIMEOUT_MS 覆盖。到时没有 PONG 也没有送达确认就关闭连接
+    /// FLARE_CORE_ACCESS_GATEWAY_DELIVERY_PROBE_TIMEOUT_MS 覆盖。到时没有 PONG 也没有送达确认就关闭连接
     pub delivery_probe_timeout_ms: u64,
 }
 
@@ -132,18 +132,18 @@ impl AccessGatewayConfig {
         let default_svid = service
             .default_svid
             .clone()
-            .or_else(|| std::env::var("ACCESS_GATEWAY_DEFAULT_SVID").ok())
+            .or_else(|| std::env::var("FLARE_CORE_ACCESS_GATEWAY_DEFAULT_SVID").ok())
             .unwrap_or_else(|| "svid.im".to_string());
 
         // 默认租户ID（新增，默认 "0"）
-        let default_tenant_id = std::env::var("ACCESS_GATEWAY_DEFAULT_TENANT_ID")
+        let default_tenant_id = std::env::var("FLARE_CORE_ACCESS_GATEWAY_DEFAULT_TENANT_ID")
             .ok()
             .map(normalize_tenant_id)
             .unwrap_or_else(|| "0".to_string());
 
         // 是否使用 Route 服务（新增，默认 true）
         let use_route_service = if let Some(use_route) =
-            std::env::var("ACCESS_GATEWAY_USE_ROUTE_SERVICE")
+            std::env::var("FLARE_CORE_ACCESS_GATEWAY_USE_ROUTE_SERVICE")
                 .ok()
                 .and_then(|v| v.parse::<bool>().ok())
         {
@@ -155,7 +155,7 @@ impl AccessGatewayConfig {
         let auth_provider = resolve_auth_provider(&service)?;
         let token_secret = match auth_provider.mode {
             AuthProviderMode::CoreJwt => Some(require_secure_token_secret(
-                "ACCESS_GATEWAY_TOKEN_SECRET",
+                "FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET",
                 service.token_secret.as_deref(),
                 "services.access_gateway.token_secret",
             )?),
@@ -171,94 +171,102 @@ impl AccessGatewayConfig {
         let trusted_token_issuers = service.trusted_token_issuers.clone();
 
         // ACK上报配置（使用 gRPC，默认开启）
-        let use_ack_report = std::env::var("ACCESS_GATEWAY_USE_ACK_REPORT")
+        let use_ack_report = std::env::var("FLARE_CORE_ACCESS_GATEWAY_USE_ACK_REPORT")
             .ok()
             .and_then(|v| v.parse::<bool>().ok())
             .unwrap_or(true); // 默认开启
 
         // 跨地区网关路由配置
-        let gateway_id = std::env::var("GATEWAY_ID")
+        let gateway_id = std::env::var("FLARE_CORE_ACCESS_GATEWAY_ID")
             .ok()
             .or_else(|| service.gateway_id.clone());
 
-        let region = std::env::var("GATEWAY_REGION")
+        let region = std::env::var("FLARE_CORE_ACCESS_GATEWAY_REGION")
             .ok()
             .or_else(|| service.region.clone());
 
-        let zone = std::env::var("GATEWAY_ZONE")
+        let zone = std::env::var("FLARE_CORE_ACCESS_GATEWAY_ZONE")
             .ok()
             .and_then(non_empty)
             .or_else(|| service.zone.clone().and_then(non_empty));
 
-        let ap_id = std::env::var("GATEWAY_AP_ID").ok().and_then(non_empty);
+        let ap_id = std::env::var("FLARE_CORE_ACCESS_GATEWAY_AP_ID")
+            .ok()
+            .and_then(non_empty);
 
         // 压缩算法配置（支持环境变量覆盖）
-        let compression_algorithm = std::env::var("GATEWAY_COMPRESSION_ALGORITHM")
-            .ok()
-            .or_else(|| service.compression_algorithm.clone());
+        let compression_algorithm =
+            std::env::var("FLARE_CORE_ACCESS_GATEWAY_COMPRESSION_ALGORITHM")
+                .ok()
+                .or_else(|| service.compression_algorithm.clone());
 
         // 加密配置（支持环境变量覆盖）
-        let enable_encryption = std::env::var("GATEWAY_ENABLE_ENCRYPTION")
+        let enable_encryption = std::env::var("FLARE_CORE_ACCESS_GATEWAY_ENABLE_ENCRYPTION")
             .ok()
             .and_then(|v| v.parse::<bool>().ok())
             .or(service.enable_encryption)
             .unwrap_or(false);
 
-        let encryption_key = std::env::var("GATEWAY_ENCRYPTION_KEY")
+        let encryption_key = std::env::var("FLARE_CORE_ACCESS_GATEWAY_ENCRYPTION_KEY")
             .ok()
             .or_else(|| service.encryption_key.clone());
 
-        let max_connections = std::env::var("ACCESS_GATEWAY_MAX_CONNECTIONS")
+        let max_connections = std::env::var("FLARE_CORE_ACCESS_GATEWAY_MAX_CONNECTIONS")
             .ok()
             .and_then(|v| v.parse::<usize>().ok())
             .unwrap_or(50_000);
-        let connection_timeout_secs = std::env::var("ACCESS_GATEWAY_CONNECTION_TIMEOUT_SECS")
-            .ok()
-            .and_then(|v| v.parse::<u64>().ok())
-            .unwrap_or(300);
-        let heartbeat_interval_secs = std::env::var("ACCESS_GATEWAY_HEARTBEAT_INTERVAL_SECS")
-            .ok()
-            .and_then(|v| v.parse::<u64>().ok())
-            .unwrap_or(30);
-        let heartbeat_timeout_secs = std::env::var("ACCESS_GATEWAY_HEARTBEAT_TIMEOUT_SECS")
-            .ok()
-            .and_then(|v| v.parse::<u64>().ok())
-            .unwrap_or(90);
-        let auth_timeout_secs = std::env::var("ACCESS_GATEWAY_AUTH_TIMEOUT_SECS")
+        let connection_timeout_secs =
+            std::env::var("FLARE_CORE_ACCESS_GATEWAY_CONNECTION_TIMEOUT_SECS")
+                .ok()
+                .and_then(|v| v.parse::<u64>().ok())
+                .unwrap_or(300);
+        let heartbeat_interval_secs =
+            std::env::var("FLARE_CORE_ACCESS_GATEWAY_HEARTBEAT_INTERVAL_SECS")
+                .ok()
+                .and_then(|v| v.parse::<u64>().ok())
+                .unwrap_or(30);
+        let heartbeat_timeout_secs =
+            std::env::var("FLARE_CORE_ACCESS_GATEWAY_HEARTBEAT_TIMEOUT_SECS")
+                .ok()
+                .and_then(|v| v.parse::<u64>().ok())
+                .unwrap_or(90);
+        let auth_timeout_secs = std::env::var("FLARE_CORE_ACCESS_GATEWAY_AUTH_TIMEOUT_SECS")
             .ok()
             .and_then(|v| v.parse::<u64>().ok())
             .unwrap_or(30);
         // 默认从 flare-core 的 1024 提到 16384：握手是短暂动作，闸门开大不会
         // 常驻占用资源，但闸门太小会直接封死接入速率上限。
-        let max_handshake_concurrency = std::env::var("ACCESS_GATEWAY_MAX_HANDSHAKE_CONCURRENCY")
-            .ok()
-            .and_then(|v| v.parse::<usize>().ok())
-            .unwrap_or(16384);
-        let send_timeout_secs = std::env::var("ACCESS_GATEWAY_SEND_TIMEOUT_SECS")
+        let max_handshake_concurrency =
+            std::env::var("FLARE_CORE_ACCESS_GATEWAY_MAX_HANDSHAKE_CONCURRENCY")
+                .ok()
+                .and_then(|v| v.parse::<usize>().ok())
+                .unwrap_or(16384);
+        let send_timeout_secs = std::env::var("FLARE_CORE_ACCESS_GATEWAY_SEND_TIMEOUT_SECS")
             .ok()
             .and_then(|v| v.parse::<u64>().ok())
             .unwrap_or(10);
         let sync_pull_defaults = SyncPullRateLimitConfig::default();
-        let sync_pull_rate_limit_enabled = env_bool("ACCESS_GATEWAY_SYNC_PULL_RATE_LIMIT_ENABLED")
-            .or(service.sync_pull_rate_limit_enabled)
-            .unwrap_or(sync_pull_defaults.enabled);
+        let sync_pull_rate_limit_enabled =
+            env_bool("FLARE_CORE_ACCESS_GATEWAY_SYNC_PULL_RATE_LIMIT_ENABLED")
+                .or(service.sync_pull_rate_limit_enabled)
+                .unwrap_or(sync_pull_defaults.enabled);
         let sync_pull_user_requests_per_second =
-            env_u32("ACCESS_GATEWAY_SYNC_PULL_USER_REQUESTS_PER_SECOND")
+            env_u32("FLARE_CORE_ACCESS_GATEWAY_SYNC_PULL_USER_REQUESTS_PER_SECOND")
                 .or(service.sync_pull_user_requests_per_second)
                 .unwrap_or(sync_pull_defaults.user_requests_per_second);
-        let sync_pull_user_burst = env_u32("ACCESS_GATEWAY_SYNC_PULL_USER_BURST")
+        let sync_pull_user_burst = env_u32("FLARE_CORE_ACCESS_GATEWAY_SYNC_PULL_USER_BURST")
             .or(service.sync_pull_user_burst)
             .unwrap_or(sync_pull_defaults.user_burst);
         let sync_pull_tenant_requests_per_second =
-            env_u32("ACCESS_GATEWAY_SYNC_PULL_TENANT_REQUESTS_PER_SECOND")
+            env_u32("FLARE_CORE_ACCESS_GATEWAY_SYNC_PULL_TENANT_REQUESTS_PER_SECOND")
                 .or(service.sync_pull_tenant_requests_per_second)
                 .unwrap_or(sync_pull_defaults.tenant_requests_per_second);
-        let sync_pull_tenant_burst = env_u32("ACCESS_GATEWAY_SYNC_PULL_TENANT_BURST")
+        let sync_pull_tenant_burst = env_u32("FLARE_CORE_ACCESS_GATEWAY_SYNC_PULL_TENANT_BURST")
             .or(service.sync_pull_tenant_burst)
             .unwrap_or(sync_pull_defaults.tenant_burst);
 
         // 租户投影：策略 env > toml > lenient；库 env > toml profile > 无。
-        let tenant_policy = match TenantAccessPolicy::from_env("ACCESS_GATEWAY_TENANT_POLICY")
+        let tenant_policy = match TenantAccessPolicy::from_env("FLARE_CORE_ACCESS_GATEWAY_TENANT_POLICY")
             .map_err(config_error)?
         {
             Some(policy) => policy,
@@ -272,7 +280,7 @@ impl AccessGatewayConfig {
             },
         };
         let tenant_runtime_postgres_url =
-            std::env::var("ACCESS_GATEWAY_TENANT_RUNTIME_POSTGRES_URL")
+            std::env::var("FLARE_CORE_ACCESS_GATEWAY_TENANT_RUNTIME_POSTGRES_URL")
                 .ok()
                 .and_then(non_empty)
                 .or_else(|| {
@@ -284,33 +292,33 @@ impl AccessGatewayConfig {
                 });
         if tenant_policy == TenantAccessPolicy::Strict && tenant_runtime_postgres_url.is_none() {
             return Err(config_error(
-                "tenant_policy=strict requires a tenant runtime database (services.access_gateway.postgres or ACCESS_GATEWAY_TENANT_RUNTIME_POSTGRES_URL)",
+                "tenant_policy=strict requires a tenant runtime database (services.access_gateway.postgres or FLARE_CORE_ACCESS_GATEWAY_TENANT_RUNTIME_POSTGRES_URL)",
             ));
         }
 
         // 送达确认期限与探活时限：0 没有意义（等于不等确认），按未配置处理。
         let delivery_watch_defaults = DeliveryWatchConfig::default();
         let delivery_ack_active_deadline_ms =
-            env_positive_millis("ACCESS_GATEWAY_DELIVERY_ACK_ACTIVE_DEADLINE_MS")
+            env_positive_millis("FLARE_CORE_ACCESS_GATEWAY_DELIVERY_ACK_ACTIVE_DEADLINE_MS")
                 .unwrap_or(delivery_watch_defaults.active_deadline.as_millis() as u64);
         let delivery_ack_standby_deadline_ms =
-            env_positive_millis("ACCESS_GATEWAY_DELIVERY_ACK_STANDBY_DEADLINE_MS")
+            env_positive_millis("FLARE_CORE_ACCESS_GATEWAY_DELIVERY_ACK_STANDBY_DEADLINE_MS")
                 .unwrap_or(delivery_watch_defaults.standby_deadline.as_millis() as u64);
         let delivery_probe_timeout_ms =
-            env_positive_millis("ACCESS_GATEWAY_DELIVERY_PROBE_TIMEOUT_MS")
+            env_positive_millis("FLARE_CORE_ACCESS_GATEWAY_DELIVERY_PROBE_TIMEOUT_MS")
                 .unwrap_or(delivery_watch_defaults.probe_timeout.as_millis() as u64);
 
         // 指标端点：与 ingest/orchestrator/storage-writer 同一套约定
         // （*_METRICS_ENABLED / _ADDRESS / _PORT / _PATH），默认开启。
         let metrics = {
-            let enabled = env_bool("ACCESS_GATEWAY_METRICS_ENABLED").unwrap_or(true);
-            let address = std::env::var("ACCESS_GATEWAY_METRICS_ADDRESS")
+            let enabled = env_bool("FLARE_CORE_ACCESS_GATEWAY_METRICS_ENABLED").unwrap_or(true);
+            let address = std::env::var("FLARE_CORE_ACCESS_GATEWAY_METRICS_ADDRESS")
                 .unwrap_or_else(|_| "0.0.0.0".to_string());
-            let port = std::env::var("ACCESS_GATEWAY_METRICS_PORT")
+            let port = std::env::var("FLARE_CORE_ACCESS_GATEWAY_METRICS_PORT")
                 .ok()
                 .and_then(|v| v.parse::<u16>().ok())
                 .unwrap_or(19183);
-            let path = std::env::var("ACCESS_GATEWAY_METRICS_PATH")
+            let path = std::env::var("FLARE_CORE_ACCESS_GATEWAY_METRICS_PATH")
                 .unwrap_or_else(|_| "/metrics".to_string());
             let mut cfg =
                 flare_im_core_service_kit::metrics::MetricsEndpointConfig::new(address, port)
@@ -389,7 +397,7 @@ impl AccessGatewayConfig {
     pub fn resolve_gateway_id(&self, ws_port: u16) -> Result<String> {
         resolve_gateway_id(
             self.gateway_id.as_deref(),
-            std::env::var("FLARE_ENV").ok().as_deref(),
+            std::env::var("FLARE_CORE_ENV").ok().as_deref(),
             local_hostname().as_deref(),
             ws_port,
         )
@@ -399,8 +407,8 @@ impl AccessGatewayConfig {
 /// 网关 ID 是服务发现实例 ID、Online 会话里的 `gateway_id`、网关租约与连接索引的键。以前缺省时
 /// 每次启动随机生成：进程一重启 ID 就变，旧 ID 名下的会话与注册项再也没人认领，只能等 TTL。
 ///
-/// - 显式配置（`GATEWAY_ID` / `services.access_gateway.gateway_id`）优先；
-/// - `FLARE_ENV=production` 时必须显式配置，缺失拒绝启动——生产节点的 ID 应由编排给出（主机名 /
+/// - 显式配置（`FLARE_CORE_ACCESS_GATEWAY_ID` / `services.access_gateway.gateway_id`）优先；
+/// - `FLARE_CORE_ENV=production` 时必须显式配置，缺失拒绝启动——生产节点的 ID 应由编排给出（主机名 /
 ///   Pod 名），不能依赖进程环境碰巧有的主机名；
 /// - 其余环境取 `gateway-{主机名}-{WS 端口}`：同一台机器、同一端口重启 ID 不变，一机多网关靠端口区分。
 pub fn resolve_gateway_id(
@@ -414,7 +422,7 @@ pub fn resolve_gateway_id(
     }
     if environment.is_some_and(|env| env.trim().eq_ignore_ascii_case("production")) {
         return Err(config_error(
-            "GATEWAY_ID (or services.access_gateway.gateway_id) is required when FLARE_ENV=production: \
+            "FLARE_CORE_ACCESS_GATEWAY_ID (or services.access_gateway.gateway_id) is required when FLARE_CORE_ENV=production: \
              set it to a stable per-node name such as the host or Pod name",
         ));
     }
@@ -454,25 +462,27 @@ fn local_hostname() -> Option<String> {
 fn resolve_auth_provider(service: &AccessGatewayServiceConfig) -> Result<AuthProviderConfig> {
     let mut auth = service.auth.clone();
 
-    if let Ok(mode) = std::env::var("ACCESS_GATEWAY_AUTH_MODE") {
-        auth.mode = mode
-            .parse::<AuthProviderMode>()
-            .map_err(|err| config_error(format!("invalid ACCESS_GATEWAY_AUTH_MODE: {err}")))?;
-    }
-    if let Ok(hook_url) = std::env::var("ACCESS_GATEWAY_AUTH_HOOK_URL") {
-        auth.hook_url = non_empty(hook_url);
-    }
-    if let Ok(timeout_ms) = std::env::var("ACCESS_GATEWAY_AUTH_HOOK_TIMEOUT_MS") {
-        auth.hook_timeout_ms = timeout_ms.parse::<u64>().map_err(|err| {
+    if let Ok(mode) = std::env::var("FLARE_CORE_ACCESS_GATEWAY_AUTH_MODE") {
+        auth.mode = mode.parse::<AuthProviderMode>().map_err(|err| {
             config_error(format!(
-                "invalid ACCESS_GATEWAY_AUTH_HOOK_TIMEOUT_MS: {err}"
+                "invalid FLARE_CORE_ACCESS_GATEWAY_AUTH_MODE: {err}"
             ))
         })?;
     }
-    if let Ok(secret_header) = std::env::var("ACCESS_GATEWAY_AUTH_HOOK_SECRET_HEADER") {
+    if let Ok(hook_url) = std::env::var("FLARE_CORE_ACCESS_GATEWAY_AUTH_HOOK_URL") {
+        auth.hook_url = non_empty(hook_url);
+    }
+    if let Ok(timeout_ms) = std::env::var("FLARE_CORE_ACCESS_GATEWAY_AUTH_HOOK_TIMEOUT_MS") {
+        auth.hook_timeout_ms = timeout_ms.parse::<u64>().map_err(|err| {
+            config_error(format!(
+                "invalid FLARE_CORE_ACCESS_GATEWAY_AUTH_HOOK_TIMEOUT_MS: {err}"
+            ))
+        })?;
+    }
+    if let Ok(secret_header) = std::env::var("FLARE_CORE_ACCESS_GATEWAY_AUTH_HOOK_SECRET_HEADER") {
         auth.hook_secret_header = secret_header.trim().to_string();
     }
-    if let Ok(secret) = std::env::var("ACCESS_GATEWAY_AUTH_HOOK_SECRET") {
+    if let Ok(secret) = std::env::var("FLARE_CORE_ACCESS_GATEWAY_AUTH_HOOK_SECRET") {
         auth.hook_secret = non_empty(secret);
     }
 
@@ -622,14 +632,17 @@ mod delivery_watch_config_tests {
 mod gateway_id_tests {
     use super::*;
 
-    /// 生产环境缺 GATEWAY_ID 拒绝启动，大小写与空白不影响判定。
+    /// 生产环境缺 FLARE_CORE_ACCESS_GATEWAY_ID 拒绝启动，大小写与空白不影响判定。
     #[test]
     fn production_without_gateway_id_refuses_to_start() {
         for environment in ["production", " Production ", "PRODUCTION"] {
             let error = resolve_gateway_id(None, Some(environment), Some("node-1"), 60051)
-                .expect_err("production requires an explicit GATEWAY_ID");
+                .expect_err("production requires an explicit FLARE_CORE_ACCESS_GATEWAY_ID");
             assert_eq!(error.code(), Some(ErrorCode::ConfigurationError));
-            assert!(error.reason().contains("GATEWAY_ID"), "{error}");
+            assert!(
+                error.reason().contains("FLARE_CORE_ACCESS_GATEWAY_ID"),
+                "{error}"
+            );
         }
         assert!(resolve_gateway_id(Some("  "), Some("production"), None, 60051).is_err());
     }

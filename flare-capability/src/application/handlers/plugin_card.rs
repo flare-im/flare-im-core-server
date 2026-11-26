@@ -388,7 +388,7 @@ impl PluginCardPoster {
             tracing::error!(
                 tenant_id = call.tenant_id,
                 plugin_id,
-                "plugin card posting is not configured (FLARE_PLUGIN_CARD_INGEST_URL, FLARE_CAPABILITY_CTX_PRIVATE_KEY)"
+                "plugin card posting is not configured (FLARE_CORE_PLUGIN_CARD_INGEST_URL, FLARE_CORE_CAPABILITY_CTX_PRIVATE_KEY)"
             );
             self.give_up(&call, entity).await;
             return Err(not_posted("plugin card posting is not configured"));

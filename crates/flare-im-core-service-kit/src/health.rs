@@ -13,9 +13,9 @@ use flare_core_runtime::{HealthCheck, ServiceRuntime};
 
 /// 为运行时附加默认依赖健康检查。
 ///
-/// 通过环境变量 `<SERVICE>_HEALTH_TARGETS` 配置检查目标：
+/// 通过环境变量 `FLARE_CORE_<SERVICE>_HEALTH_TARGETS` 配置检查目标：
 /// - `SERVICE` 由 service_name 规范化得到（去掉 `flare-` 前缀并转大写，下划线分隔）
-/// - 示例：`SIGNALING_ROUTE_HEALTH_TARGETS=redis=127.0.0.1:6379,jetstream=127.0.0.1:9092`
+/// - 示例：`FLARE_CORE_SIGNALING_ROUTE_HEALTH_TARGETS=redis=127.0.0.1:6379,jetstream=127.0.0.1:9092`
 pub fn attach_runtime_health_checks(
     mut runtime: ServiceRuntime,
     service_name: &str,
@@ -26,9 +26,12 @@ pub fn attach_runtime_health_checks(
     runtime
 }
 
-/// `<SERVICE>_HEALTH_TARGETS` 声明的依赖检查；运行时健康检查与 `/readyz` 共用同一份目标。
+/// `FLARE_CORE_<SERVICE>_HEALTH_TARGETS` 声明的依赖检查；运行时健康检查与 `/readyz` 共用同一份目标。
 fn dependency_checks_from_env(service_name: &str) -> Vec<Arc<dyn HealthCheck>> {
-    let env_key = format!("{}_HEALTH_TARGETS", normalize_service_key(service_name));
+    let env_key = format!(
+        "FLARE_CORE_{}_HEALTH_TARGETS",
+        normalize_service_key(service_name)
+    );
     let raw = match std::env::var(&env_key) {
         Ok(v) if !v.trim().is_empty() => v,
         _ => return Vec::new(),
@@ -72,7 +75,7 @@ impl Readiness {
         }
     }
 
-    /// 依赖检查取 `<SERVICE>_HEALTH_TARGETS`（与运行时健康检查同一份）。
+    /// 依赖检查取 `FLARE_CORE_<SERVICE>_HEALTH_TARGETS`（与运行时健康检查同一份）。
     pub fn from_env(service_name: &str) -> Self {
         Self::new(dependency_checks_from_env(service_name))
     }

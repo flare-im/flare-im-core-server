@@ -15,7 +15,7 @@
 //! let discover = create_discover(CONVERSATION).await?;
 //!
 //! // 配置加载时使用常量作为默认值
-//! let conversation_service = env::var("CONVERSATION_SERVICE")
+//! let conversation_service = env::var("FLARE_CORE_CONVERSATION_SERVICE")
 //!     .unwrap_or_else(|_| CONVERSATION.to_string());
 //! ```
 //!
@@ -31,8 +31,8 @@
 //!
 //! 虽然建议使用常量，但为了支持不同环境部署，可以通过环境变量覆盖：
 //! - 格式: `{SERVICE_NAME}_SERVICE` 或 `{SERVICE_NAME}_SERVICE_NAME`
-//! - 例如: `CONVERSATION_SERVICE=flare-conversation-dev` （开发环境）
-//! - 例如: `CONVERSATION_SERVICE=flare-conversation-prod` （生产环境）
+//! - 例如: `FLARE_CORE_CONVERSATION_SERVICE=flare-conversation-dev` （开发环境）
+//! - 例如: `FLARE_CORE_CONVERSATION_SERVICE=flare-conversation-prod` （生产环境）
 //!
 //! **注意**：即使使用环境变量覆盖，服务名也必须遵循命名规范，且注册和发现必须使用相同的服务名。
 
@@ -135,7 +135,7 @@ pub mod service_names {
     /// 注册路径: `flare/flare-capability`
     pub const CAPABILITY: &str = "flare-capability";
 
-    /// 与 [`CAPABILITY`] 同义，命名便于与业务侧 `FLARE_CAPABILITY_*` 环境变量对齐
+    /// 与 [`CAPABILITY`] 同义，命名便于与`FLARE_CORE_CAPABILITY_*` 环境变量对齐
     pub const FLARE_CAPABILITY: &str = CAPABILITY;
 }
 
@@ -168,9 +168,9 @@ pub fn validate_service_name(name: &str) -> bool {
 ///
 /// 用于从环境变量读取服务名（支持覆盖）
 pub fn service_name_env_var(service_name: &str) -> String {
-    // 将 "flare-conversation" 转换为 "CONVERSATION_SERVICE"
+    // 将 "flare-conversation" 转换为 "FLARE_CORE_CONVERSATION_SERVICE"
     let upper = service_name.to_uppercase().replace("FLARE-", "");
-    format!("{}_SERVICE", upper.replace("-", "_"))
+    format!("FLARE_CORE_{}_SERVICE", upper.replace("-", "_"))
 }
 
 /// 从环境变量或常量获取服务名

@@ -24,7 +24,7 @@ Business services publish through `flare.capability.v1.TenantNoticeService.Publi
 signed service context's (`x-flare-ctx`). The answer is `{accepted, current_version}`.
 
 - Only a registered publisher may publish, and only under its namespaces:
-  `FLARE_TENANT_NOTICE_PUBLISHERS` on flare-capability, `service=prefix[,prefix|*]` entries
+  `FLARE_CORE_TENANT_NOTICE_PUBLISHERS` on flare-capability, `service=prefix[,prefix|*]` entries
   separated by `;`, for example `flare-im-bridge=im.,*` (namespace `im.`, may
   address `*`). Empty accepts no publisher; Core's own catalog notices are unaffected.
 - Publishing is one Redis Lua script: it compares the version with the last one kept at
@@ -49,7 +49,7 @@ TenantNotice { topic, version, spread_ms, tenant_wide }
 
 - `spread_ms` is how long clients spread their re-reads over:
   `clamp(ceil(connections × 1000 / R), 3000, 60000)` ms for the node's connections of that
-  tenant, with `R = FLARE_NOTICE_REFRESH_RPS_PER_NODE` (default 500 re-reads per second per
+  tenant, with `R = FLARE_CORE_NOTICE_REFRESH_RPS_PER_NODE` (default 500 re-reads per second per
   gateway node). A tenant with 10 000 online clients on one node spreads over 20 s.
 - `tenant_wide` is set for a `*` notice, which the gateway sends to every tenant's connections.
 - A client never sends `tenant_notice` upstream; the gateway rejects it.
@@ -62,14 +62,14 @@ the gateway also closes the online connections that CONNECT would now refuse:
 
 - On a `flare.access` or `flare.release` notice of the application, the gateway drops its cached
   policy and sweeps that application's connections on the node. A periodic sweep of every
-  application (`FLARE_BUILD_FLOOR_SWEEP_SECS`, default 60, `0` turns it off) covers floors that
+  application (`FLARE_CORE_BUILD_FLOOR_SWEEP_SECS`, default 60, `0` turns it off) covers floors that
   become effective by time and policy changes that move no watermark.
 - Each selected connection first receives the same typed refusal CONNECT sends,
   `ERROR(UPGRADE_REQUIRED)` with `min_build`, then is closed. Its reconnect is refused at CONNECT
   with the same frame, so a client that does not act on the first one still ends in the forced
   update.
-- The closes of one sweep are spread over `FLARE_BUILD_FLOOR_EVICTION_WINDOW_SECS` (default 30)
-  and kept at or below `FLARE_BUILD_FLOOR_EVICTION_RPS_PER_NODE` per node (default 200), so a
+- The closes of one sweep are spread over `FLARE_CORE_BUILD_FLOOR_EVICTION_WINDOW_SECS` (default 30)
+  and kept at or below `FLARE_CORE_BUILD_FLOOR_EVICTION_RPS_PER_NODE` per node (default 200), so a
   raised floor does not send every old client back to CONNECT at once. Each connection is judged
   again right before its close; a floor lowered inside the window spares it.
 - `connections_evicted_total{reason}` counts the closes (`below_min_build`, `blocked_build`).
@@ -93,7 +93,7 @@ only shortens the time an online client shows stale configuration.
 
 | Service | Setting |
 | --- | --- |
-| flare-capability | `FLARE_TENANT_NOTICE_PUBLISHERS` (empty: no external publisher) |
-| flare-signaling-gateway | `FLARE_NOTICE_REFRESH_RPS_PER_NODE` (optional, default 500) |
-| flare-signaling-gateway | `FLARE_BUILD_FLOOR_SWEEP_SECS` (default 60), `FLARE_BUILD_FLOOR_EVICTION_WINDOW_SECS` (default 30), `FLARE_BUILD_FLOOR_EVICTION_RPS_PER_NODE` (default 200) |
+| flare-capability | `FLARE_CORE_TENANT_NOTICE_PUBLISHERS` (empty: no external publisher) |
+| flare-signaling-gateway | `FLARE_CORE_NOTICE_REFRESH_RPS_PER_NODE` (optional, default 500) |
+| flare-signaling-gateway | `FLARE_CORE_BUILD_FLOOR_SWEEP_SECS` (default 60), `FLARE_CORE_BUILD_FLOOR_EVICTION_WINDOW_SECS` (default 30), `FLARE_CORE_BUILD_FLOOR_EVICTION_RPS_PER_NODE` (default 200) |
 | publisher | resolves `flare-capability` (Consul, or an explicit gRPC address) |

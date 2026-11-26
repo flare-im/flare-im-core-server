@@ -92,8 +92,8 @@ start_service() {
     flare_log "starting $service"
     if [ "$service" = "access-gateway" ]; then
         nohup env \
-            PORT="${ACCESS_GATEWAY_PORT:-60051}" \
-            GRPC_PORT="${ACCESS_GATEWAY_GRPC_PORT:-60060}" \
+            FLARE_CORE_ACCESS_GATEWAY_PORT="${FLARE_CORE_ACCESS_GATEWAY_PORT:-60051}" \
+            FLARE_CORE_ACCESS_GATEWAY_GRPC_PORT="${FLARE_CORE_ACCESS_GATEWAY_GRPC_PORT:-60060}" \
             "$APP_HOME/bin/$bin" > "$log_file" 2>&1 &
     else
         nohup "$APP_HOME/bin/$bin" > "$log_file" 2>&1 &

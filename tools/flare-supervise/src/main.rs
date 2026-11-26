@@ -25,10 +25,10 @@ async fn main() -> Result<()> {
         "unknown command: {command}"
     );
     let mut manifest = PathBuf::from(
-        env::var("FLARE_SUPERVISE_MANIFEST").unwrap_or_else(|_| DEFAULT_MANIFEST.into()),
+        env::var("FLARE_CORE_SUPERVISE_MANIFEST").unwrap_or_else(|_| DEFAULT_MANIFEST.into()),
     );
     let mut socket = PathBuf::from(
-        env::var("FLARE_SUPERVISE_HEALTH_SOCKET").unwrap_or_else(|_| DEFAULT_SOCKET.into()),
+        env::var("FLARE_CORE_SUPERVISE_HEALTH_SOCKET").unwrap_or_else(|_| DEFAULT_SOCKET.into()),
     );
     let mut selector = "all".to_owned();
     while let Some(arg) = args.next() {

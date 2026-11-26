@@ -4,7 +4,7 @@
 //! 重投、或从未表态的用户发来移除，都会减掉别人的计数，计数到 0 时把别人的表态整行删掉。现在只有该用户
 //! 确实表态过才减；同一表情的变更以 `FOR UPDATE` 串行，并发的移除不会各自从同一个旧值算起。
 //!
-//! 需要 `FLARE_STORAGE_TEST_DATABASE_URL`，指向已按 `migrations/`（`flare-migrate run`）或 `deploy/init.sql`
+//! 需要 `FLARE_CORE_STORAGE_TEST_DATABASE_URL`，指向已按 `migrations/`（`flare-migrate run`）或 `deploy/init.sql`
 //! 建好的库。用例标了 `#[ignore]`：默认的 `cargo test` 只记为 ignored，`-- --ignored` 显式运行时变量必须
 //! 已设置，否则直接失败。每次运行用新的消息 ID，结束时（含断言失败时）删掉自己的行。
 
@@ -16,7 +16,7 @@ use flare_storage_writer::domain::repository::ArchiveStoreRepository;
 use flare_storage_writer::infrastructure::persistence::repository::postgres_store::PostgresMessageStore;
 use sqlx::{PgPool, Row};
 
-const ENV_DATABASE_URL: &str = "FLARE_STORAGE_TEST_DATABASE_URL";
+const ENV_DATABASE_URL: &str = "FLARE_CORE_STORAGE_TEST_DATABASE_URL";
 const TENANT: &str = "tenant-w14r";
 const EMOJI: &str = "thumbsup";
 
@@ -74,7 +74,7 @@ fn users(ids: &[&str]) -> Vec<String> {
 }
 
 #[tokio::test]
-#[ignore = "requires FLARE_STORAGE_TEST_DATABASE_URL pointing at a migrated Core database"]
+#[ignore = "requires FLARE_CORE_STORAGE_TEST_DATABASE_URL pointing at a migrated Core database"]
 async fn removing_a_reaction_is_idempotent_and_never_takes_away_another_users_reaction() {
     let url = std::env::var(ENV_DATABASE_URL)
         .unwrap_or_else(|_| panic!("set {ENV_DATABASE_URL} to a migrated Core database"));

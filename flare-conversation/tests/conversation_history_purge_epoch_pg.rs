@@ -1,7 +1,7 @@
 //! `PurgeConversationHistory` 纪元围栏契约：带纪元属性的消息只按纪元判新旧，与任何时钟无关；
 //! 没有纪元的消息回落到时间边界；事件按被删消息与剩余最早消息的 seq 判定，不看时间。
 //!
-//! 线格式与参数校验不依赖数据库，照常运行。真库用例需要 `FLARE_CONVERSATION_TEST_DATABASE_URL`
+//! 线格式与参数校验不依赖数据库，照常运行。真库用例需要 `FLARE_CORE_CONVERSATION_TEST_DATABASE_URL`
 //! （任意可建 schema 的 PostgreSQL；用例在独立 schema 里建出清理会碰到的表与列，跑完整个删掉），
 //! 标了 `#[ignore]`：默认的 `cargo test` 只记为 ignored，`-- --ignored` 显式运行时变量必须已设置，
 //! 否则直接失败，不会把没跑的用例记为通过。
@@ -31,7 +31,7 @@ type Domain = flare_conversation::domain::service::ConversationDomainService<
     flare_conversation::infrastructure::rpc::StorageReaderClient,
 >;
 
-const ENV_DATABASE_URL: &str = "FLARE_CONVERSATION_TEST_DATABASE_URL";
+const ENV_DATABASE_URL: &str = "FLARE_CORE_CONVERSATION_TEST_DATABASE_URL";
 const EPOCH: &str = "plugin.example.epoch";
 /// 时间回落边界（服务端毫秒）。
 const BOUNDARY: i64 = 1_790_000_000_000;
@@ -366,7 +366,7 @@ impl MessageCacheInvalidator for RecordingInvalidator {
 /// - 事件不看时间：被删消息的 EVENT_MESSAGE 行随消息删，seq 小于剩余最早消息的非消息事件删，
 ///   之后的留下，哪怕它的时间戳很早。
 #[tokio::test]
-#[ignore = "requires FLARE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
+#[ignore = "requires FLARE_CORE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
 async fn epoch_fence_purges_by_epoch_regardless_of_either_clock() {
     let url = std::env::var(ENV_DATABASE_URL)
         .unwrap_or_else(|_| panic!("set {ENV_DATABASE_URL} to a disposable PostgreSQL instance"));
@@ -514,7 +514,7 @@ async fn epoch_fence_purges_by_epoch_regardless_of_either_clock() {
 /// 没给时间边界（`before_ms = 0`）：没有纪元的消息一条不删，只按纪元清除；会话里不剩消息时，
 /// 全部非消息事件都属于旧历史，不论时间戳多晚。
 #[tokio::test]
-#[ignore = "requires FLARE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
+#[ignore = "requires FLARE_CORE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
 async fn epoch_fence_without_time_boundary_never_touches_untagged_messages() {
     let url = std::env::var(ENV_DATABASE_URL)
         .unwrap_or_else(|_| panic!("set {ENV_DATABASE_URL} to a disposable PostgreSQL instance"));
@@ -622,7 +622,7 @@ async fn epoch_fence_without_time_boundary_never_touches_untagged_messages() {
 /// 盖在边界之前也保留，边界之后没有纪元的消息（纪元打标上线之前发的）也保留。
 /// 清除写的 info 日志在 `conversation_history_purge_log_pg.rs` 里单独验证。
 #[tokio::test]
-#[ignore = "requires FLARE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
+#[ignore = "requires FLARE_CORE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
 async fn epoch_one_repair_purge_keeps_the_current_relationship() {
     let url = std::env::var(ENV_DATABASE_URL)
         .unwrap_or_else(|_| panic!("set {ENV_DATABASE_URL} to a disposable PostgreSQL instance"));

@@ -19,13 +19,13 @@ pub struct CapabilityServiceConfig {
     pub postgres_idle_timeout_seconds: u64,
     /// PostgreSQL 连接最大生命周期（秒）
     pub postgres_max_lifetime_seconds: u64,
-    /// Redis of the tenant notice channel: `FLARE_CAPABILITY_NOTICE_REDIS_URL`, else the
+    /// Redis of the tenant notice channel: `FLARE_CORE_CAPABILITY_NOTICE_REDIS_URL`, else the
     /// `token_store` profile (the one the gateways subscribe to). None: no notices.
     pub notice_redis_url: Option<String>,
     /// `{token_store namespace}:notice`.
     pub notice_channel: String,
     /// Services that publish tenant config notices and their topic namespaces:
-    /// `FLARE_TENANT_NOTICE_PUBLISHERS` (see [`crate::domain::model::NoticePublishers`]).
+    /// `FLARE_CORE_TENANT_NOTICE_PUBLISHERS` (see [`crate::domain::model::NoticePublishers`]).
     pub notice_publishers: crate::domain::model::NoticePublishers,
 }
 

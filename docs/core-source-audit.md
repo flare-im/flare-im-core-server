@@ -16,7 +16,7 @@ Hook 更新现在真正保存名称；数字 ID 删除直接按不可变 ID 删�
 
 ## 持久投递
 
-`flare-im-core-service-kit::audit_effects::durable` 提供源事务入队与独立发布。Capability 装配正常数据库池及 `FLARE_AUDIT_NATS_URL`，启动与停机由现有服务生命周期管理，无额外常驻容器。
+`flare-im-core-service-kit::audit_effects::durable` 提供源事务入队与独立发布。Capability 装配正常数据库池及 `FLARE_CORE_AUDIT_NATS_URL`，启动与停机由现有服务生命周期管理，无额外常驻容器。
 
 每次锁一条到期未投递行，`FOR UPDATE SKIP LOCKED`；发布等待最多两秒，失败持久退避至最多60秒。只有 Broker ACK 后才写 delivered；取消、进程退出或提交失败可再次投递相同 event UUID 和相同存储字节。消费端继续幂等聚合。定时清理只处理30天前已投递行，批次最多256，未投递证据不按TTL丢弃。配置未启用 Broker 时不启动发布任务，但源事务仍留队列；已配置却启动连接失败则启动报错。
 
@@ -72,7 +72,7 @@ Media 使用既有 PG 池与自己的服务生命周期启动共享 durable 发�
 
 员工踢设备/用户/应用先把可信Staff归因及旧physical connection、gateway、device快照写PG命令表0014。命令未完成时重试不会重新选中新登录连接。发送信号、最多2秒确认与条件Redis索引清理在PG事务外；收到指定Gateway对同一physical ID的注册表缺失ACK后，短PG行锁事务同时完成命令并写`online_connection/retire`证据。
 
-没有ACK只留pending与持久退避，不用PUBLISH订阅数当成功；证据尾失败不抹掉命令，后台重建后继续确认并只写一次效果。接收端并发有界，移除物理注册连接后才回执，错误gateway不确认；新物理ID不匹配、不被清理。回执24小时过期可以重建，未完成PG命令不按TTL丢失。需稳定`GATEWAY_ID`；目标节点永久不再上线则保持pending，不能凭超时猜已完成。这是Gateway注册表确认，不是客户端收到KICKED帧或网络socket关闭ACK。自动到期scheduler条件版本路径保持原语义，本批只改Staff源效果。
+没有ACK只留pending与持久退避，不用PUBLISH订阅数当成功；证据尾失败不抹掉命令，后台重建后继续确认并只写一次效果。接收端并发有界，移除物理注册连接后才回执，错误gateway不确认；新物理ID不匹配、不被清理。回执24小时过期可以重建，未完成PG命令不按TTL丢失。需稳定`FLARE_CORE_ACCESS_GATEWAY_ID`；目标节点永久不再上线则保持pending，不能凭超时猜已完成。这是Gateway注册表确认，不是客户端收到KICKED帧或网络socket关闭ACK。自动到期scheduler条件版本路径保持原语义，本批只改Staff源效果。
 
 ### Writer可信持久效果与WAL恢复
 

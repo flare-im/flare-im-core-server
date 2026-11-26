@@ -1,6 +1,6 @@
 //! 会话读接口的身份边界（W10-D）：经 `signed_read_service` 起一个真的 gRPC 服务，带签名的
 //! `x-flare-ctx` 决定租户与身份，与签名不一致的裸 `x-tenant-id`、`x-user-id` 被拒；打开
-//! `FLARE_REQUIRE_SIGNED_READ_CTX`（边界要求签名）时未签名调用被拒，关掉时旧调用方照旧可用。
+//! `FLARE_CORE_REQUIRE_SIGNED_READ_CTX`（边界要求签名）时未签名调用被拒，关掉时旧调用方照旧可用。
 //! 已读回执读接口不跟这个开关，一律要求签名。
 //!
 //! 以前读接口只看调用方自报的元数据：内网里任何能连到端口的进程带上别人的 `x-user-id` 就能读。

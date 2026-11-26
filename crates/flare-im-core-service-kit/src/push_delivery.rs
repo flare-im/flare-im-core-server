@@ -27,8 +27,8 @@ use flare_server_core::{
 };
 
 pub const BROKER_ISOLATED: &str = "broker-isolated";
-pub const INTERNAL_CTX_PRIVATE_KEY_ENV: &str = "FLARE_INTERNAL_CTX_PRIVATE_KEY";
-pub const INTERNAL_CTX_PUBLIC_KEY_ENV: &str = "FLARE_INTERNAL_CTX_PUBLIC_KEY";
+pub const INTERNAL_CTX_PRIVATE_KEY_ENV: &str = "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY";
+pub const INTERNAL_CTX_PUBLIC_KEY_ENV: &str = "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY";
 
 /// How Push records on the broker are protected for this process.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -302,7 +302,7 @@ impl MessageHandler for AttestedRecordHandler {
 mod tests {
     use super::*;
 
-    const ENV: &str = "PUSH_SERVER_EVENT_PROVENANCE_MODE";
+    const ENV: &str = "FLARE_CORE_PUSH_SERVER_EVENT_PROVENANCE_MODE";
 
     fn nats(url: &str) -> BrokerEndpoint<'_> {
         BrokerEndpoint {

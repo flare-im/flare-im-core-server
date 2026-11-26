@@ -1,8 +1,8 @@
 # Full Flare IM Core stack from a prebuilt image — no Rust toolchain required.
 #
 #   export FLARE_TOKEN_SECRET="$(openssl rand -base64 48 | tr -d '\n' | head -c 64)"
-#   # also required: FLARE_INTERNAL_CTX_SIGNING_KEY, FLARE_INTERNAL_CTX_PUBLIC_KEY and
-#   # FLARE_PLATFORM_PUBLIC_KEY (Ed25519; how to generate them is in deploy/.env.example)
+#   # also required: FLARE_CORE_INTERNAL_CTX_SIGNING_KEY, FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY and
+#   # FLARE_CORE_PLATFORM_PUBLIC_KEY (Ed25519; how to generate them is in deploy/.env.example)
 #   docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.nats.yml \
 #                  -f deploy/docker-compose.stack.yml up -d
 #
@@ -35,10 +35,10 @@ x-flare-service: &flare-service
     disable: true
   environment: &flare-env
     RUST_LOG: ${RUST_LOG:-info}
-    # 名字必须是 FLARE_CONFIG_PATH（service-kit 的 runtime.rs 读的是它）。
+    # 名字必须是 FLARE_CORE_CONFIG_PATH（service-kit 的 runtime.rs 读的是它）。
     # 曾写成 FLARE_CONFIG_DIR —— 没有任何代码读那个名字，服务会回退到相对 CWD 的
     # config/，容器里不存在，于是集体「postgres config is required」启动失败。
-    FLARE_CONFIG_PATH: /etc/flare/config
+    FLARE_CORE_CONFIG_PATH: /etc/flare/config
     # End-user JWT secrets are injected only into the two actual gateways below.
     # Admin control tokens use an unrelated EdDSA public key.
     # Inside the compose network services reach each other by service name on the
@@ -51,33 +51,33 @@ x-flare-service: &flare-service
     # 服务会连上实例、然后找不到库。
     #
     # 便捷路径按上面几个变量拼；密码里有 @ : / 或空格会拼坏 URL（compose 不做百分号
-    # 转义），所以留了直接覆盖的口子：在 .env 里设 DATABASE_URL 就整条照用。
+    # 转义），所以留了直接覆盖的口子：在 .env 里设 DATABASE_URL 就整条照用（进程里叫 FLARE_CORE_CAPABILITY_DATABASE_URL）。
     # deploy/up.sh 会在走便捷路径时校验密码是否 URL 安全，早报错好过连不上瞎猜。
-    DATABASE_URL: ${DATABASE_URL:-postgres://${POSTGRES_USER:-flare}:${POSTGRES_PASSWORD:-flare123}@postgres:5432/${POSTGRES_DB:-flare2}}
+    FLARE_CORE_CAPABILITY_DATABASE_URL: ${DATABASE_URL:-postgres://${POSTGRES_USER:-flare}:${POSTGRES_PASSWORD:-flare123}@postgres:5432/${POSTGRES_DB:-flare2}}
     # deploy/compose.py encodes the client URI and keeps REDIS_PASSWORD raw for Dragonfly.
     REDIS_URL: ${REDIS_URL:?Use deploy/compose.py or set a percent-encoded REDIS_URL}
     NATS_URL: nats://nats:4222
     #
-    # 上面三个只有 flare-capability 读（DATABASE_URL）。**其余 14 个服务的中间件地址
+    # 上面三个只有 flare-capability 读（FLARE_CORE_CAPABILITY_DATABASE_URL）。**其余 14 个服务的中间件地址
     # 来自 config/base.toml**，此前是硬编码的 localhost:25432 那一套——也就是说这一栈
     # 即使起来了，14 个服务也会去连自己容器的 localhost。这个错一直没暴露，因为镜像
     # 从未发布、这份 compose 从未真正跑过。
     #
     # 现在 base.toml 用 ${VAR:-本机默认值} 写中间件地址：不设就是本机那套（开发行为
     # 一字不变），容器里由下面这几个变量覆盖成服务名。
-    FLARE_POSTGRES_URL: ${DATABASE_URL:-postgres://${POSTGRES_USER:-flare}:${POSTGRES_PASSWORD:-flare123}@postgres:5432/${POSTGRES_DB:-flare2}}
-    FLARE_REDIS_URL_BASE: ${REDIS_URL:?Use deploy/compose.py or set a percent-encoded REDIS_URL}
-    FLARE_MQ_DEFAULT_BACKEND: ${FLARE_MQ_DEFAULT_BACKEND:-nats}
-    FLARE_NATS_URL: nats://nats:4222
-    FLARE_KAFKA_BROKERS: kafka:9092
-    FLARE_S3_ENDPOINT: http://rustfs:9000
-    FLARE_CONSUL_ENDPOINT: http://consul:8500
+    FLARE_CORE_POSTGRES_URL: ${DATABASE_URL:-postgres://${POSTGRES_USER:-flare}:${POSTGRES_PASSWORD:-flare123}@postgres:5432/${POSTGRES_DB:-flare2}}
+    FLARE_CORE_REDIS_URL_BASE: ${REDIS_URL:?Use deploy/compose.py or set a percent-encoded REDIS_URL}
+    FLARE_CORE_MQ_DEFAULT_BACKEND: ${FLARE_CORE_MQ_DEFAULT_BACKEND:-nats}
+    FLARE_CORE_NATS_URL: nats://nats:4222
+    FLARE_CORE_KAFKA_BROKERS: kafka:9092
+    FLARE_CORE_S3_ENDPOINT: http://rustfs:9000
+    FLARE_CORE_CONSUL_ENDPOINT: http://consul:8500
     # 用量预聚合事件（flare.usage.window.v1）的 NATS 地址；留空则不上报用量。只有六个计量点
     # 服务读它（摄入、存储写入、推送 worker、媒体、API 网关、接入网关）。
-    FLARE_USAGE_NATS_URL: ${FLARE_USAGE_NATS_URL:-}
-    FLARE_USAGE_WINDOW_SECS: ${FLARE_USAGE_WINDOW_SECS:-}
+    FLARE_CORE_USAGE_NATS_URL: ${FLARE_CORE_USAGE_NATS_URL:-}
+    FLARE_CORE_USAGE_WINDOW_SECS: ${FLARE_CORE_USAGE_WINDOW_SECS:-}
     # 部署信任的业务集成服务身份（逗号分隔）；留空则没有服务有代用户操作、清历史、吊销会话的权限。
-    FLARE_TRUSTED_INTEGRATION_PRINCIPALS: ${FLARE_TRUSTED_INTEGRATION_PRINCIPALS:-}
+    FLARE_CORE_TRUSTED_INTEGRATION_PRINCIPALS: ${FLARE_CORE_TRUSTED_INTEGRATION_PRINCIPALS:-}
   depends_on:
     consul: {condition: service_started}
     postgres: {condition: service_started}
@@ -95,16 +95,16 @@ services:
       <<: *flare-env
       # 注册进 Consul 的对外地址。绑的是 0.0.0.0，而登记 127.0.0.1 在容器里
       # 指向服务自己——注册成功、健康检查也过，跨服务调用却全部 tcp connect error。
-      SERVICE_ADVERTISE_HOST: api-gateway
-      FLARE_API_GATEWAY_TOKEN_SECRET: ${FLARE_TOKEN_SECRET:?set FLARE_TOKEN_SECRET to a strong secret of 32+ bytes}
-      FLARE_API_GATEWAY_AUTH_APP_CREDENTIALS: ${FLARE_API_GATEWAY_AUTH_APP_CREDENTIALS:-}
-      FLARE_API_GATEWAY_AUTH_DEV_ISSUE: "false"
-      FLARE_API_GATEWAY_TENANT_POLICY: strict
-      FLARE_INTERNAL_CTX_PRIVATE_KEY: ${FLARE_INTERNAL_CTX_SIGNING_KEY:?set the Cell Ed25519 private key for authenticated ingress}
+      FLARE_CORE_SERVICE_ADVERTISE_HOST: api-gateway
+      FLARE_CORE_API_GATEWAY_TOKEN_SECRET: ${FLARE_TOKEN_SECRET:?set FLARE_TOKEN_SECRET to a strong secret of 32+ bytes}
+      FLARE_CORE_API_GATEWAY_AUTH_APP_CREDENTIALS: ${FLARE_CORE_API_GATEWAY_AUTH_APP_CREDENTIALS:-}
+      FLARE_CORE_API_GATEWAY_AUTH_DEV_ISSUE: "false"
+      FLARE_CORE_API_GATEWAY_TENANT_POLICY: strict
+      FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY: ${FLARE_CORE_INTERNAL_CTX_SIGNING_KEY:?set the Cell Ed25519 private key for authenticated ingress}
       # 设备推送令牌登记（PUT/DELETE /api/v1/devices/{id}/push-token）直连 Push Proxy。
       # 代码缺省 127.0.0.1:50091 只适用于 single 拓扑（同容器）；这里 push-proxy 在
       # 自己的容器里，不设就连到网关自己，接口全部 503 UPSTREAM_UNAVAILABLE。
-      FLARE_API_GATEWAY_GRPC_PUSH_PROXY_URL: http://push-proxy:50091
+      FLARE_CORE_API_GATEWAY_GRPC_PUSH_PROXY_URL: http://push-proxy:50091
     command: ["flare-api-gateway"]
     ports: ["50050:50050"]
 
@@ -114,11 +114,11 @@ services:
       <<: *flare-env
       # 注册进 Consul 的对外地址。绑的是 0.0.0.0，而登记 127.0.0.1 在容器里
       # 指向服务自己——注册成功、健康检查也过，跨服务调用却全部 tcp connect error。
-      SERVICE_ADVERTISE_HOST: signaling-gateway
-      ACCESS_GATEWAY_TOKEN_SECRET: ${FLARE_TOKEN_SECRET:?set FLARE_TOKEN_SECRET to a strong secret of 32+ bytes}
-      ACCESS_GATEWAY_TENANT_POLICY: strict
-      FLARE_INTERNAL_CTX_PRIVATE_KEY: ${FLARE_INTERNAL_CTX_SIGNING_KEY:?set the Cell Ed25519 private key for authenticated ingress}
-      FLARE_INTERNAL_CTX_PUBLIC_KEY: ${FLARE_INTERNAL_CTX_PUBLIC_KEY:?set the Cell Ed25519 public key}
+      FLARE_CORE_SERVICE_ADVERTISE_HOST: signaling-gateway
+      FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET: ${FLARE_TOKEN_SECRET:?set FLARE_TOKEN_SECRET to a strong secret of 32+ bytes}
+      FLARE_CORE_ACCESS_GATEWAY_TENANT_POLICY: strict
+      FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY: ${FLARE_CORE_INTERNAL_CTX_SIGNING_KEY:?set the Cell Ed25519 private key for authenticated ingress}
+      FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY: ${FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY:?set the Cell Ed25519 public key}
     command: ["flare-signaling-gateway"]
     # The long-connection port clients actually dial
     ports: ["60051:60051"]
@@ -129,13 +129,13 @@ services:
       <<: *flare-env
       # 注册进 Consul 的对外地址。绑的是 0.0.0.0，而登记 127.0.0.1 在容器里
       # 指向服务自己——注册成功、健康检查也过，跨服务调用却全部 tcp connect error。
-      SERVICE_ADVERTISE_HOST: admin-gateway
+      FLARE_CORE_SERVICE_ADVERTISE_HOST: admin-gateway
       # 只认网关 admin 分区签的 Staff x-flare-ctx（Cell 公钥集，Staff 钉死 kid=gateway）。
-      FLARE_INTERNAL_CTX_PUBLIC_KEY: ${FLARE_INTERNAL_CTX_PUBLIC_KEY:?set the Cell Ed25519 public key}
+      FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY: ${FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY:?set the Cell Ed25519 public key}
       # 把已验证的员工按 kid=admin-gateway 签成 Media 能校验的内部上下文（媒资管理接口）。
-      FLARE_INTERNAL_CTX_PRIVATE_KEY: ${FLARE_INTERNAL_CTX_SIGNING_KEY:?set the Cell Ed25519 private key for authenticated ingress}
+      FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY: ${FLARE_CORE_INTERNAL_CTX_SIGNING_KEY:?set the Cell Ed25519 private key for authenticated ingress}
       # 管理写操作成功后的效果事件；留空则不记审计（启动告警一次）。
-      FLARE_AUDIT_NATS_URL: ${FLARE_AUDIT_NATS_URL:-}
+      FLARE_CORE_AUDIT_NATS_URL: ${FLARE_CORE_AUDIT_NATS_URL:-}
     command: ["flare-admin-gateway"]
 
   # ── Signaling ──────────────────────────────────────────────────────────────
@@ -145,14 +145,14 @@ services:
       <<: *flare-env
       # 注册进 Consul 的对外地址。绑的是 0.0.0.0，而登记 127.0.0.1 在容器里
       # 指向服务自己——注册成功、健康检查也过，跨服务调用却全部 tcp connect error。
-      SERVICE_ADVERTISE_HOST: signaling-online
+      FLARE_CORE_SERVICE_ADVERTISE_HOST: signaling-online
       # 平台公钥只验 KickTenant 的调度器断言；员工经 admin-gateway 转发的 Staff 上下文用 Cell 公钥验。
-      FLARE_PLATFORM_PUBLIC_KEY: ${FLARE_PLATFORM_PUBLIC_KEY:?set FLARE_PLATFORM_PUBLIC_KEY to the platform Ed25519 public key}
-      FLARE_INTERNAL_CTX_PUBLIC_KEY: ${FLARE_INTERNAL_CTX_PUBLIC_KEY:?set FLARE_INTERNAL_CTX_PUBLIC_KEY to the Cell Ed25519 public key}
+      FLARE_CORE_PLATFORM_PUBLIC_KEY: ${FLARE_CORE_PLATFORM_PUBLIC_KEY:?set FLARE_CORE_PLATFORM_PUBLIC_KEY to the platform Ed25519 public key}
+      FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY: ${FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY:?set FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY to the Cell Ed25519 public key}
       # 网关失联时被清扫的设备交接给推送、踢线与身份吊销时吊销推送绑定，都经 Push Proxy 上报，
       # 以 Online 自己的服务身份签名：配了地址而没有私钥时拒绝启动。
-      SIGNALING_ONLINE_PUSH_PROXY_URL: http://push-proxy:50091
-      FLARE_INTERNAL_CTX_PRIVATE_KEY: ${FLARE_INTERNAL_CTX_SIGNING_KEY:?set the Cell Ed25519 private key for authenticated ingress}
+      FLARE_CORE_SIGNALING_ONLINE_PUSH_PROXY_URL: http://push-proxy:50091
+      FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY: ${FLARE_CORE_INTERNAL_CTX_SIGNING_KEY:?set the Cell Ed25519 private key for authenticated ingress}
     command: ["flare-signaling-online"]
 
   signaling-route:
@@ -161,8 +161,8 @@ services:
       <<: *flare-env
       # 注册进 Consul 的对外地址。绑的是 0.0.0.0，而登记 127.0.0.1 在容器里
       # 指向服务自己——注册成功、健康检查也过，跨服务调用却全部 tcp connect error。
-      SERVICE_ADVERTISE_HOST: signaling-route
-      FLARE_INTERNAL_CTX_PUBLIC_KEY: ${FLARE_INTERNAL_CTX_PUBLIC_KEY:?set the Cell Ed25519 public key}
+      FLARE_CORE_SERVICE_ADVERTISE_HOST: signaling-route
+      FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY: ${FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY:?set the Cell Ed25519 public key}
     command: ["flare-signaling-route"]
 
   # ── Messaging ──────────────────────────────────────────────────────────────
@@ -172,10 +172,10 @@ services:
       <<: *flare-env
       # 注册进 Consul 的对外地址。绑的是 0.0.0.0，而登记 127.0.0.1 在容器里
       # 指向服务自己——注册成功、健康检查也过，跨服务调用却全部 tcp connect error。
-      SERVICE_ADVERTISE_HOST: message-ingest
-      FLARE_INTERNAL_CTX_PUBLIC_KEY: ${FLARE_INTERNAL_CTX_PUBLIC_KEY:?set the Cell Ed25519 public key}
-      MESSAGE_INGEST_HOOKS_CONFIG: /etc/flare/config/hooks.toml
-      MESSAGE_INGEST_TENANT_POLICY: strict
+      FLARE_CORE_SERVICE_ADVERTISE_HOST: message-ingest
+      FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY: ${FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY:?set the Cell Ed25519 public key}
+      FLARE_CORE_MESSAGE_INGEST_HOOKS_CONFIG: /etc/flare/config/hooks.toml
+      FLARE_CORE_MESSAGE_INGEST_TENANT_POLICY: strict
     command: ["flare-message-ingest"]
 
   orchestrator:
@@ -184,7 +184,7 @@ services:
       <<: *flare-env
       # 注册进 Consul 的对外地址。绑的是 0.0.0.0，而登记 127.0.0.1 在容器里
       # 指向服务自己——注册成功、健康检查也过，跨服务调用却全部 tcp connect error。
-      SERVICE_ADVERTISE_HOST: orchestrator
+      FLARE_CORE_SERVICE_ADVERTISE_HOST: orchestrator
     command: ["flare-orchestrator"]
 
   conversation:
@@ -193,13 +193,13 @@ services:
       <<: *flare-env
       # 注册进 Consul 的对外地址。绑的是 0.0.0.0，而登记 127.0.0.1 在容器里
       # 指向服务自己——注册成功、健康检查也过，跨服务调用却全部 tcp connect error。
-      SERVICE_ADVERTISE_HOST: conversation
-      CONVERSATION_ROSTER_POLICY_GRPC_URL: ${CONVERSATION_ROSTER_POLICY_GRPC_URL:-}
+      FLARE_CORE_SERVICE_ADVERTISE_HOST: conversation
+      FLARE_CORE_CONVERSATION_ROSTER_POLICY_GRPC_URL: ${FLARE_CORE_CONVERSATION_ROSTER_POLICY_GRPC_URL:-}
       # 名单由业务系统管理的会话 business_type（逗号分隔），这些会话走上面的名单策略。
-      FLARE_EXTERNAL_ROSTER_BUSINESS_TYPES: ${FLARE_EXTERNAL_ROSTER_BUSINESS_TYPES:-}
+      FLARE_CORE_EXTERNAL_ROSTER_BUSINESS_TYPES: ${FLARE_CORE_EXTERNAL_ROSTER_BUSINESS_TYPES:-}
       # 会话管理员只读接口校验 admin-gateway 转发的 Staff 上下文，PurgeConversationHistory 验
       # 受信业务集成服务的服务签名，都用 Cell 公钥；不给公钥时一律 fail closed。
-      FLARE_INTERNAL_CTX_PUBLIC_KEY: ${FLARE_INTERNAL_CTX_PUBLIC_KEY:?set the Cell Ed25519 public key}
+      FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY: ${FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY:?set the Cell Ed25519 public key}
     command: ["flare-conversation"]
 
   sync-orchestrator:
@@ -208,7 +208,7 @@ services:
       <<: *flare-env
       # 注册进 Consul 的对外地址。绑的是 0.0.0.0，而登记 127.0.0.1 在容器里
       # 指向服务自己——注册成功、健康检查也过，跨服务调用却全部 tcp connect error。
-      SERVICE_ADVERTISE_HOST: sync-orchestrator
+      FLARE_CORE_SERVICE_ADVERTISE_HOST: sync-orchestrator
     command: ["flare-sync-orchestrator"]
 
   # ── Storage ────────────────────────────────────────────────────────────────
@@ -218,7 +218,7 @@ services:
       <<: *flare-env
       # 注册进 Consul 的对外地址。绑的是 0.0.0.0，而登记 127.0.0.1 在容器里
       # 指向服务自己——注册成功、健康检查也过，跨服务调用却全部 tcp connect error。
-      SERVICE_ADVERTISE_HOST: storage-writer
+      FLARE_CORE_SERVICE_ADVERTISE_HOST: storage-writer
     command: ["flare-storage-writer"]
 
   storage-reader:
@@ -227,10 +227,10 @@ services:
       <<: *flare-env
       # 注册进 Consul 的对外地址。绑的是 0.0.0.0，而登记 127.0.0.1 在容器里
       # 指向服务自己——注册成功、健康检查也过，跨服务调用却全部 tcp connect error。
-      SERVICE_ADVERTISE_HOST: storage-reader
-      CONVERSATION_ROSTER_POLICY_GRPC_URL: ${CONVERSATION_ROSTER_POLICY_GRPC_URL:-}
+      FLARE_CORE_SERVICE_ADVERTISE_HOST: storage-reader
+      FLARE_CORE_CONVERSATION_ROSTER_POLICY_GRPC_URL: ${FLARE_CORE_CONVERSATION_ROSTER_POLICY_GRPC_URL:-}
       # 管理检索（admin-gateway 的 5 条 messages 路由）校验转发的 Staff 上下文；不给 Cell 公钥时一律 UNAUTHENTICATED。
-      FLARE_INTERNAL_CTX_PUBLIC_KEY: ${FLARE_INTERNAL_CTX_PUBLIC_KEY:?set the Cell Ed25519 public key}
+      FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY: ${FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY:?set the Cell Ed25519 public key}
     command: ["flare-storage-reader"]
 
   # ── Push / capability / media ──────────────────────────────────────────────
@@ -240,21 +240,21 @@ services:
       <<: *flare-env
       # 注册进 Consul 的对外地址。绑的是 0.0.0.0，而登记 127.0.0.1 在容器里
       # 指向服务自己——注册成功、健康检查也过，跨服务调用却全部 tcp connect error。
-      SERVICE_ADVERTISE_HOST: push-server
+      FLARE_CORE_SERVICE_ADVERTISE_HOST: push-server
       # MessagePipeline/PushProxy events have no verified broker provenance yet.
-      PUSH_SERVER_EVENT_PROVENANCE_MODE: ${PUSH_SERVER_EVENT_PROVENANCE_MODE:-paused}
-      PUSH_SERVER_DEVICE_TOKEN_REDIS_URL: *device-token-redis
+      FLARE_CORE_PUSH_SERVER_EVENT_PROVENANCE_MODE: ${FLARE_CORE_PUSH_SERVER_EVENT_PROVENANCE_MODE:-paused}
+      FLARE_CORE_PUSH_SERVER_DEVICE_TOKEN_REDIS_URL: *device-token-redis
     command: ["flare-push-server"]
 
   push-proxy:
     <<: *flare-service
     environment:
       <<: *flare-env
-      SERVICE_ADVERTISE_HOST: push-proxy
-      FLARE_INTERNAL_CTX_PUBLIC_KEY: ${FLARE_INTERNAL_CTX_PUBLIC_KEY:?set the Cell Ed25519 public key}
+      FLARE_CORE_SERVICE_ADVERTISE_HOST: push-proxy
+      FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY: ${FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY:?set the Cell Ed25519 public key}
       # Do not acknowledge new tasks while downstream signed MQ consumers are paused.
-      PUSH_PROXY_EVENT_PROVENANCE_MODE: ${PUSH_PROXY_EVENT_PROVENANCE_MODE:-paused}
-      PUSH_PROXY_DEVICE_TOKEN_REDIS_URL: *device-token-redis
+      FLARE_CORE_PUSH_PROXY_EVENT_PROVENANCE_MODE: ${FLARE_CORE_PUSH_PROXY_EVENT_PROVENANCE_MODE:-paused}
+      FLARE_CORE_PUSH_PROXY_DEVICE_TOKEN_REDIS_URL: *device-token-redis
     command: ["flare-push-proxy"]
 
   push-worker:
@@ -263,17 +263,17 @@ services:
       <<: *flare-env
       # 注册进 Consul 的对外地址。绑的是 0.0.0.0，而登记 127.0.0.1 在容器里
       # 指向服务自己——注册成功、健康检查也过，跨服务调用却全部 tcp connect error。
-      SERVICE_ADVERTISE_HOST: push-worker
+      FLARE_CORE_SERVICE_ADVERTISE_HOST: push-worker
       # Until every broker event has verified provenance, fail before consuming
       # rather than ACK/DLQ normal tasks with an unauthenticated tenant.
-      PUSH_WORKER_EVENT_PROVENANCE_MODE: ${PUSH_WORKER_EVENT_PROVENANCE_MODE:-paused}
-      FLARE_ENV: ${FLARE_ENV:-development}
-      PUSH_WORKER_OFFLINE_DELIVERY_BACKEND: ${PUSH_WORKER_OFFLINE_DELIVERY_BACKEND:-outbox}
-      PUSH_WORKER_OFFLINE_PROVIDERS: ${PUSH_WORKER_OFFLINE_PROVIDERS:-}
+      FLARE_CORE_PUSH_WORKER_EVENT_PROVENANCE_MODE: ${FLARE_CORE_PUSH_WORKER_EVENT_PROVENANCE_MODE:-paused}
+      FLARE_CORE_ENV: ${FLARE_CORE_ENV:-development}
+      FLARE_CORE_PUSH_WORKER_OFFLINE_DELIVERY_BACKEND: ${FLARE_CORE_PUSH_WORKER_OFFLINE_DELIVERY_BACKEND:-outbox}
+      FLARE_CORE_PUSH_WORKER_OFFLINE_PROVIDERS: ${FLARE_CORE_PUSH_WORKER_OFFLINE_PROVIDERS:-}
       # 厂商凭据只走挂进容器的私有文件（见 .env.example）；全局 PUSH_WORKER_APNS_* / _FCM_* / _GETUI_*
       # 变量只要存在（哪怕为空）worker 就拒绝启动，这里不要再传。
-      PUSH_WORKER_MOBILE_APPLICATIONS_FILE: ${PUSH_WORKER_MOBILE_APPLICATIONS_FILE:-}
-      PUSH_WORKER_DEVICE_TOKEN_REDIS_URL: *device-token-redis
+      FLARE_CORE_PUSH_WORKER_MOBILE_APPLICATIONS_FILE: ${FLARE_CORE_PUSH_WORKER_MOBILE_APPLICATIONS_FILE:-}
+      FLARE_CORE_PUSH_WORKER_DEVICE_TOKEN_REDIS_URL: *device-token-redis
     command: ["flare-push-worker"]
 
   capability:
@@ -282,13 +282,13 @@ services:
       <<: *flare-env
       # 注册进 Consul 的对外地址。绑的是 0.0.0.0，而登记 127.0.0.1 在容器里
       # 指向服务自己——注册成功、健康检查也过，跨服务调用却全部 tcp connect error。
-      SERVICE_ADVERTISE_HOST: capability
-      FLARE_INTERNAL_CTX_PUBLIC_KEY: ${FLARE_INTERNAL_CTX_PUBLIC_KEY:?set the Cell Ed25519 public key}
+      FLARE_CORE_SERVICE_ADVERTISE_HOST: capability
+      FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY: ${FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY:?set the Cell Ed25519 public key}
       # 平台公钥只验租户投影的 worker 断言。
-      FLARE_PLATFORM_PUBLIC_KEY: ${FLARE_PLATFORM_PUBLIC_KEY:?set FLARE_PLATFORM_PUBLIC_KEY to the platform Ed25519 public key}
+      FLARE_CORE_PLATFORM_PUBLIC_KEY: ${FLARE_CORE_PLATFORM_PUBLIC_KEY:?set FLARE_CORE_PLATFORM_PUBLIC_KEY to the platform Ed25519 public key}
       # 哪些业务服务能发布租户配置通知、各自的 topic 命名空间（`服务=前缀,前缀[,*]`，`*` 允许发给全部租户）。
       # 空：TenantNoticeService 拒绝所有发布者，插件目录通知不受影响。
-      FLARE_TENANT_NOTICE_PUBLISHERS: ${FLARE_TENANT_NOTICE_PUBLISHERS:-}
+      FLARE_CORE_TENANT_NOTICE_PUBLISHERS: ${FLARE_CORE_TENANT_NOTICE_PUBLISHERS:-}
     command: ["flare-capability"]
 
   media:
@@ -297,9 +297,9 @@ services:
       <<: *flare-env
       # 注册进 Consul 的对外地址。绑的是 0.0.0.0，而登记 127.0.0.1 在容器里
       # 指向服务自己——注册成功、健康检查也过，跨服务调用却全部 tcp connect error。
-      SERVICE_ADVERTISE_HOST: media
+      FLARE_CORE_SERVICE_ADVERTISE_HOST: media
       # Media gRPC 只接受 Cell 签名的内部上下文，缺公钥时拒绝启动。
-      FLARE_INTERNAL_CTX_PUBLIC_KEY: ${FLARE_INTERNAL_CTX_PUBLIC_KEY:?set the Cell Ed25519 public key}
+      FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY: ${FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY:?set the Cell Ed25519 public key}
     command: ["flare-media"]
 
 networks:

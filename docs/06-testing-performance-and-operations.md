@@ -109,14 +109,14 @@ python3 scripts/test_smoke_message_flow.py
 
 | 变量 | 需要的环境 | 用例 |
 |------|------------|------|
-| `FLARE_TENANT_TEST_DATABASE_URL` | 已用 `deploy/init.sql` 初始化的库（含 TimescaleDB） | `flare-capability` 的 `tenant_projection_pg`（2 条）、`capability_admin_pg` |
-| `FLARE_CONVERSATION_TEST_DATABASE_URL` | 任意可建 schema 的一次性 PostgreSQL | `flare-conversation` 的 `conversation_admin_pg`、`conversation_history_purge_pg`（2 条） |
-| `FLARE_CONVERSATION_TEST_REDIS_URL` | 一次性 Redis | `conversation_history_purge_pg` 的读侧缓存失效用例 |
-| `FLARE_MEDIA_TEST_DATABASE_URL` | 一次性 PostgreSQL | `flare-media` lib 的 5 条 |
-| `FLARE_STORAGE_TEST_DATABASE_URL` | 一次性 PostgreSQL；`operation_idempotency_pg` 需要已按 `migrations/`（`flare-migrate run`）或 `deploy/init.sql` 建好的库 | `flare-storage-writer` 的 `event_stream_redelivery_pg`、`operation_idempotency_pg` |
-| `FLARE_REDIS_TEST_URL` | 一次性 Redis | `flare-im-core-ack` 的 `test_ack_status_management` |
-| `FLARE_TEST_REDIS_URL` | 一次性 Redis | `flare-signaling-online` 的准入用例；`flare-im-core-seq` 的 `leased_allocator` 3 条（未设置时连本机 `redis://127.0.0.1/`，`sequence_allocator` 的 3 条固定连这个地址） |
-| `PUSH_WORKER_GETUI_APP_ID` / `_APP_KEY` / `_MASTER_SECRET` / `_SANDBOX_CID` | 个推沙箱凭据 | `flare-push-worker` 的 `getui_sandbox_push` |
+| `FLARE_CORE_TENANT_TEST_DATABASE_URL` | 已用 `deploy/init.sql` 初始化的库（含 TimescaleDB） | `flare-capability` 的 `tenant_projection_pg`（2 条）、`capability_admin_pg` |
+| `FLARE_CORE_CONVERSATION_TEST_DATABASE_URL` | 任意可建 schema 的一次性 PostgreSQL | `flare-conversation` 的 `conversation_admin_pg`、`conversation_history_purge_pg`（2 条） |
+| `FLARE_CORE_CONVERSATION_TEST_REDIS_URL` | 一次性 Redis | `conversation_history_purge_pg` 的读侧缓存失效用例 |
+| `FLARE_CORE_MEDIA_TEST_DATABASE_URL` | 一次性 PostgreSQL | `flare-media` lib 的 5 条 |
+| `FLARE_CORE_STORAGE_TEST_DATABASE_URL` | 一次性 PostgreSQL；`operation_idempotency_pg` 需要已按 `migrations/`（`flare-migrate run`）或 `deploy/init.sql` 建好的库 | `flare-storage-writer` 的 `event_stream_redelivery_pg`、`operation_idempotency_pg` |
+| `FLARE_CORE_REDIS_TEST_URL` | 一次性 Redis | `flare-im-core-ack` 的 `test_ack_status_management` |
+| `FLARE_CORE_TEST_REDIS_URL` | 一次性 Redis | `flare-signaling-online` 的准入用例；`flare-im-core-seq` 的 `leased_allocator` 3 条（未设置时连本机 `redis://127.0.0.1/`，`sequence_allocator` 的 3 条固定连这个地址） |
+| `FLARE_CORE_PUSH_WORKER_GETUI_APP_ID` / `_APP_KEY` / `_MASTER_SECRET` / `_SANDBOX_CID` | 个推沙箱凭据 | `flare-push-worker` 的 `getui_sandbox_push` |
 
 示例（连接串从本机 0600 文件读入环境变量，不要写进命令历史）：
 
@@ -265,12 +265,12 @@ GROUP BY write_state;
 
 ## 网关节点故障与摘流
 
-- **网关 ID**：`GATEWAY_ID`（或 `services.access_gateway.gateway_id`）是服务发现实例 ID、Online 会话里的
-  `gateway_id` 与网关租约的键。`FLARE_ENV=production` 时缺失拒绝启动，取主机名或 Pod 名；其余环境缺省为
-  `gateway-{主机名}-{WS 端口}`，重启不变。`GATEWAY_REGION` / `GATEWAY_ZONE` 写进服务发现实例元数据（Consul 为
+- **网关 ID**：`FLARE_CORE_ACCESS_GATEWAY_ID`（或 `services.access_gateway.gateway_id`）是服务发现实例 ID、Online 会话里的
+  `gateway_id` 与网关租约的键。`FLARE_CORE_ENV=production` 时缺失拒绝启动，取主机名或 Pod 名；其余环境缺省为
+  `gateway-{主机名}-{WS 端口}`，重启不变。`FLARE_CORE_ACCESS_GATEWAY_REGION` / `FLARE_CORE_ACCESS_GATEWAY_ZONE` 写进服务发现实例元数据（Consul 为
   `Meta`）与租约。
 - **租约**：网关每 5s 在 Online 会话所在的 Redis 写 `gw:lease:{gateway_id}`（TTL 15s）并登记 `gw:known`；Online
-  的准入与断开脚本在同一事务里维护 `gw:conns:{gateway_id}`。没配 Online 会话 Redis（`SIGNALING_ONLINE_REDIS_URL`
+  的准入与断开脚本在同一事务里维护 `gw:conns:{gateway_id}`。没配 Online 会话 Redis（`FLARE_CORE_SIGNALING_ONLINE_REDIS_URL`
   或 `services.signaling_online.redis`）时不启用，行为与以前一致。
 - **清扫**：signaling-online 持单例锁（`gw:sweeper:lock`）的实例每 5s 检查租约，缺失持续 6s 即按正常断开移除该
   网关的连接（presence 原因 `gateway_lost`），计入 `flare_online_sweeper_removed_total{gateway_id}`。网关宕机到
@@ -278,12 +278,12 @@ GROUP BY write_state;
   `{gateway_id}#orphan-{启动串}` 交给清扫器。
 - **推送**：push-worker 与网关间广播投递前查租约（本地缓存 2s），租约缺失的网关上的设备不再投递、不再 Nack 重投；
   Redis 读不到时照常投递。在清扫完成前的窗口里，这些设备不会改走离线推送（离线与否由 push-server 依据 Online
-  在线状态决定）。配了 `SIGNALING_ONLINE_PUSH_PROXY_URL` 时，清扫器对每个被清掉的会话上报一次 `gateway_lost`
+  在线状态决定）。配了 `FLARE_CORE_SIGNALING_ONLINE_PUSH_PROXY_URL` 时，清扫器对每个被清掉的会话上报一次 `gateway_lost`
   交接（提示本来就归推送的设备除外），push-server 按这段窗口里有新未读的会话补提示；没配则窗口里的消息只靠回到应用后同步。
 - **就绪探针**：api-gateway 在业务端口、signaling-gateway 在指标端口提供 `GET /readyz`：启动完成且
-  `<SERVICE>_HEALTH_TARGETS` 声明的依赖可达才 200，收到停机信号即 503；signaling-gateway 的指标端口保持到长连接
+  `FLARE_CORE_<SERVICE>_HEALTH_TARGETS` 声明的依赖可达才 200，收到停机信号即 503；signaling-gateway 的指标端口保持到长连接
   关完再停，负载均衡在排空期间探测到的是 503 而不是连接被拒。`/health` 仍只说明进程活着。
-- **服务发现**：Consul 发现默认只返回健康检查通过的实例（`CONSUL_PASSING_ONLY` 未设即 `true`，排查时可设
+- **服务发现**：Consul 发现默认只返回健康检查通过的实例（`FLARE_CORE_CONSUL_PASSING_ONLY` 未设即 `true`，排查时可设
   `false`）。
 
 ## 观测指标
@@ -336,7 +336,7 @@ API/Admin 两个 HTTP 网关挂 `HttpMetricsLayer`：`http_server_requests_total
 Grafana 文件 provisioning 格式（顶层即 dashboard，带唯一 `uid`）。Redis、PostgreSQL、NATS 的连接数与消费积压需要另接
 exporter，目前不在面板和告警里。
 
-- 日志格式：`FLARE_LOG_FORMAT=json`（或 `[logging] format = "json"`）输出一行一个 JSON 事件，字段平铺并带当前 span，
+- 日志格式：`FLARE_CORE_LOG_FORMAT=json`（或 `[logging] format = "json"`）输出一行一个 JSON 事件，字段平铺并带当前 span，
   不含 ANSI 转义；默认 `text`。写错格式名拒绝启动。
 - Trace：设置 `OTEL_EXPORTER_OTLP_ENDPOINT`（gRPC，如 `http://otel-collector:4317`）即启用 OTLP exporter，
   服务名取 `OTEL_SERVICE_NAME`，未设时为可执行文件名。与 JSON 日志可同时开启。
@@ -419,7 +419,7 @@ exporter，目前不在面板和告警里。
 
 | 死信 subject | 来源 | 重放是否幂等 |
 |--------------|------|--------------|
-| `flare.im.dlq.conversation-read-receipt` | 已读回执消费者；它同时订阅 `TOPIC_MESSAGE_EVENTS`（已读回执）与 `TOPIC_MESSAGE_CREATED`（消息本体） | 已读回执幂等（已读游标只前进）。**消息本体不幂等**：会话 `last_message_seq` 取较大值，重放无害；单聊与小群（成员数不超过 `CONVERSATION_LARGE_CONVERSATION_PRECISE_UNREAD_THRESHOLD`，默认 500）里已读游标低于该 seq 的成员，持久化未读会再加 1 |
+| `flare.im.dlq.conversation-read-receipt` | 已读回执消费者；它同时订阅 `TOPIC_MESSAGE_EVENTS`（已读回执）与 `TOPIC_MESSAGE_CREATED`（消息本体） | 已读回执幂等（已读游标只前进）。**消息本体不幂等**：会话 `last_message_seq` 取较大值，重放无害；单聊与小群（成员数不超过 `FLARE_CORE_CONVERSATION_LARGE_CONVERSATION_PRECISE_UNREAD_THRESHOLD`，默认 500）里已读游标低于该 seq 的成员，持久化未读会再加 1 |
 | `flare.im.dlq.conversation-ensure` | 会话确保事件 | 幂等：会话已存在时只补缺少的参与者 |
 
 重放已读回执死信中的消息本体：
@@ -561,11 +561,11 @@ topic 与 DLQ（与 orchestrator、storage-writer 相同的 `ConsumerFailurePubl
 - JetStream/Kafka durable、retry、DLQ 配置确认。
 - `flare-dlq-replay` dry-run 与受控重放演练通过，DLQ replay headers 可在链路追踪中检索；运维知道会话服务已读回执死信里的消息本体重放不幂等（见「重放死信（DLQ）」）。
 - 使用 Kafka 后端时，push-server 与会话服务的消费者已接上重试 topic 与 DLQ（见「Kafka 后端的消费失败」）。
-- offline push backend 已配置，或 push-worker 对不可投递任务有 park/DLQ 策略。`FLARE_ENV=production` 时 `PUSH_WORKER_OFFLINE_DELIVERY_BACKEND` 必须显式设置（没有移动端就写 `disabled`），凭据文件是 `flare.mobile-push-applications/v2`。
+- offline push backend 已配置，或 push-worker 对不可投递任务有 park/DLQ 策略。`FLARE_CORE_ENV=production` 时 `FLARE_CORE_PUSH_WORKER_OFFLINE_DELIVERY_BACKEND` 必须显式设置（没有移动端就写 `disabled`），凭据文件是 `flare.mobile-push-applications/v2`。
 - 设备推送绑定登记表：Push Proxy、Push Server、Push Worker 的 `*_DEVICE_TOKEN_REDIS_URL` 与 `*_DEVICE_TOKEN_KEY_PREFIX` 指向同一实例，且 Push Server 能连上它（三者缺省都取 `[redis.push]` profile）。两个 `*_BINDING_INACTIVE_DAYS` 一致。
-- Online 配了 `SIGNALING_ONLINE_PUSH_PROXY_URL` 并拿到 `FLARE_INTERNAL_CTX_PRIVATE_KEY`，网关失联的设备才会交接给推送、踢线才会吊销推送绑定；Push Server 带签名读会话服务的 `ConversationInternalReadService`。
+- Online 配了 `FLARE_CORE_SIGNALING_ONLINE_PUSH_PROXY_URL` 并拿到 `FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY`，网关失联的设备才会交接给推送、踢线才会吊销推送绑定；Push Server 带签名读会话服务的 `ConversationInternalReadService`。
 - APNs 凭据的 `topics` 列全客户端登记的包名（平台控制台的应用 APNs 凭据里填）；华为、荣耀、小米、OPPO、vivo 的即时通讯类目已获批，并写进个推凭据的 `android_vendor`。
-- `MESSAGE_ORCHESTRATOR_INLINE_MESSAGE_PUSH_ENABLED` 泄压阀在预发验证过：关闭 inline 后客户端可通过 sync 收敛。
+- `FLARE_CORE_MESSAGE_ORCHESTRATOR_INLINE_MESSAGE_PUSH_ENABLED` 泄压阀在预发验证过：关闭 inline 后客户端可通过 sync 收敛。
 - Push Server `online_status_backend=redis` 与 `grpc` fallback 均完成连通性验证。
 - Push Server `event_ping_coalesce_window_ms` 在预发压测验证过：10 万人大群连发消息不会按消息数重复分页扫描成员，trailing ping 携带最高 conversation seq。
 - 主链业务 Hook 使用 gRPC transport，并有短超时、熔断和明确 error policy。

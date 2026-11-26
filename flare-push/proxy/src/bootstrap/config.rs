@@ -65,43 +65,44 @@ impl PushProxyConfig {
             }
         };
 
-        let jetstream_url = env::var("PUSH_PROXY_JETSTREAM_URL")
+        let jetstream_url = env::var("FLARE_CORE_PUSH_PROXY_JETSTREAM_URL")
             .ok()
             .or_else(|| jetstream_profile.map(|c| c.url.clone()))
             .unwrap_or_else(|| "nats://127.0.0.1:24222".to_string());
 
-        let push_request_topic = env::var("PUSH_PROXY_PUSH_REQUEST_TOPIC")
+        let push_request_topic = env::var("FLARE_CORE_PUSH_PROXY_PUSH_REQUEST_TOPIC")
             .ok()
             .unwrap_or_else(|| TOPIC_PUSH_MESSAGES.to_string());
 
-        let push_envelope_topic = env::var("PUSH_PROXY_PUSH_ENVELOPE_TOPIC")
+        let push_envelope_topic = env::var("FLARE_CORE_PUSH_PROXY_PUSH_ENVELOPE_TOPIC")
             .ok()
             .unwrap_or_else(|| TOPIC_PUSH_ENVELOPE.to_string());
 
-        let push_online_topic = env::var("PUSH_PROXY_PUSH_ONLINE_TOPIC")
+        let push_online_topic = env::var("FLARE_CORE_PUSH_PROXY_PUSH_ONLINE_TOPIC")
             .ok()
             .unwrap_or_else(|| TOPIC_PUSH_ONLINE.to_string());
 
-        let push_offline_topic = env::var("PUSH_PROXY_PUSH_OFFLINE_TOPIC")
+        let push_offline_topic = env::var("FLARE_CORE_PUSH_PROXY_PUSH_OFFLINE_TOPIC")
             .ok()
             .unwrap_or_else(|| TOPIC_PUSH_OFFLINE.to_string());
 
-        let jetstream_timeout_ms = env::var("PUSH_PROXY_JETSTREAM_TIMEOUT_MS")
+        let jetstream_timeout_ms = env::var("FLARE_CORE_PUSH_PROXY_JETSTREAM_TIMEOUT_MS")
             .ok()
             .and_then(|s| s.parse().ok())
             .or_else(|| jetstream_profile.and_then(|c| c.timeout_ms))
             .unwrap_or(5000);
-        let jetstream_retries = env::var("PUSH_PROXY_JETSTREAM_RETRIES")
+        let jetstream_retries = env::var("FLARE_CORE_PUSH_PROXY_JETSTREAM_RETRIES")
             .ok()
             .and_then(|s| s.parse().ok())
             .or_else(|| jetstream_profile.and_then(|c| c.retries))
             .unwrap_or(8);
-        let jetstream_retry_backoff_ms = env::var("PUSH_PROXY_JETSTREAM_RETRY_BACKOFF_MS")
-            .ok()
-            .and_then(|s| s.parse().ok())
-            .or_else(|| jetstream_profile.and_then(|c| c.retry_backoff_ms))
-            .unwrap_or(25);
-        let kafka_brokers = env::var("PUSH_PROXY_KAFKA_BROKERS")
+        let jetstream_retry_backoff_ms =
+            env::var("FLARE_CORE_PUSH_PROXY_JETSTREAM_RETRY_BACKOFF_MS")
+                .ok()
+                .and_then(|s| s.parse().ok())
+                .or_else(|| jetstream_profile.and_then(|c| c.retry_backoff_ms))
+                .unwrap_or(25);
+        let kafka_brokers = env::var("FLARE_CORE_PUSH_PROXY_KAFKA_BROKERS")
             .ok()
             .map(|v| {
                 v.split(',')
@@ -113,24 +114,24 @@ impl PushProxyConfig {
             .filter(|v| !v.is_empty())
             .or_else(|| kafka_profile.map(|p| p.brokers.clone()))
             .unwrap_or_else(|| vec!["127.0.0.1:29092".to_string()]);
-        let kafka_client_id = env::var("PUSH_PROXY_KAFKA_CLIENT_ID")
+        let kafka_client_id = env::var("FLARE_CORE_PUSH_PROXY_KAFKA_CLIENT_ID")
             .ok()
             .or_else(|| kafka_profile.and_then(|p| p.client_id.clone()))
             .unwrap_or_else(|| "flare-im-push-proxy".to_string());
         let kafka_options = kafka_profile.map(|p| p.options.clone()).unwrap_or_default();
 
-        let redis_url = env::var("PUSH_PROXY_REDIS_URL")
+        let redis_url = env::var("FLARE_CORE_PUSH_PROXY_REDIS_URL")
             .ok()
             .unwrap_or_else(|| "redis://127.0.0.1/".to_string());
 
-        let redis_key_prefix = env::var("PUSH_PROXY_REDIS_KEY_PREFIX")
+        let redis_key_prefix = env::var("FLARE_CORE_PUSH_PROXY_REDIS_KEY_PREFIX")
             .ok()
             .unwrap_or_else(|| "flare:push:proxy".to_string());
         let device_token_redis_url = resolve_device_token_redis_url(
-            env::var("PUSH_PROXY_DEVICE_TOKEN_REDIS_URL").ok(),
+            env::var("FLARE_CORE_PUSH_PROXY_DEVICE_TOKEN_REDIS_URL").ok(),
             app.redis_profile("push").map(|profile| profile.url.clone()),
         );
-        let device_token_key_prefix = env::var("PUSH_PROXY_DEVICE_TOKEN_KEY_PREFIX")
+        let device_token_key_prefix = env::var("FLARE_CORE_PUSH_PROXY_DEVICE_TOKEN_KEY_PREFIX")
             .ok()
             .filter(|value| !value.trim().is_empty())
             .unwrap_or_else(|| "flare:im:push:device_tokens".to_string());

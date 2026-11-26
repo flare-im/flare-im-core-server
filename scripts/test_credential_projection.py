@@ -36,8 +36,8 @@ def main():
                        check=True, stdout=subprocess.DEVNULL, timeout=10)
         user = subprocess.check_output(['psql', *address, '-X', '-qAt', '-d', name,
                                         '-c', 'SELECT current_user'], text=True, timeout=10).strip()
-        env = dict(os.environ, FLARE_CREDENTIAL_TEST_DB=name, FLARE_CREDENTIAL_TEST_HOST=host,
-                   FLARE_CREDENTIAL_TEST_PORT=str(port), FLARE_CREDENTIAL_TEST_USER=user,
+        env = dict(os.environ, FLARE_CORE_CREDENTIAL_TEST_DB=name, FLARE_CORE_CREDENTIAL_TEST_HOST=host,
+                   FLARE_CORE_CREDENTIAL_TEST_PORT=str(port), FLARE_CORE_CREDENTIAL_TEST_USER=user,
                    CARGO_NET_OFFLINE='true')
         process = subprocess.Popen(['cargo', 'test', '--offline', '--locked', '-q', '-p', 'flare-capability',
                                     '--lib', 'credential_postgres_atomic_regression', '--', '--ignored'],

@@ -263,7 +263,7 @@ fn event_identity_layer() -> Result<flare_server_core::SignedFirstContextLayer> 
     })?;
     if verifier.is_none() {
         tracing::warn!(
-            "FLARE_INTERNAL_CTX_PUBLIC_KEY(S) is not set: no signed identity is accepted, so plugin shared state and trusted-service operations are refused"
+            "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY(S) is not set: no signed identity is accepted, so plugin shared state and trusted-service operations are refused"
         );
     }
     Ok(

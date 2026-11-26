@@ -1,6 +1,6 @@
 //! `GET /api/v1/admin/gateway/config` 的认证与限流两节：如实报告 Admin Gateway 只验网关签的
 //! Staff 上下文（Cell Ed25519 公钥集）、不做请求限流，不转述 Admin 作用域下不读取的
-//! `FLARE_ADMIN_GATEWAY_AUTH_*` 与 `FLARE_ADMIN_GATEWAY_RATE_LIMIT_*`。
+//! `FLARE_CORE_ADMIN_GATEWAY_AUTH_*` 与 `FLARE_CORE_ADMIN_GATEWAY_RATE_LIMIT_*`。
 //!
 //! 平台原样转发这份快照并登记了它的结构，所以这里同时钉住响应里 `auth` 的字段集与 OpenAPI 的
 //! `AdminAuthConfigSnapshot` 字段集。
@@ -20,13 +20,16 @@ const HOOK_SECRET_MARKER: &str = "hook-secret-marker-not-a-real-key";
 /// 限流开着。
 fn settings_with_unused_hook() -> GatewaySettings {
     let env = HashMap::from([
-        ("FLARE_ADMIN_GATEWAY_RATE_LIMIT_ENABLED", "true"),
-        ("FLARE_ADMIN_GATEWAY_RATE_LIMIT_RPS", "1000"),
-        ("FLARE_ADMIN_GATEWAY_AUTH_MODE", "http_hook"),
-        ("FLARE_ADMIN_GATEWAY_AUTH_HOOK_URL", HOOK_URL),
-        ("FLARE_ADMIN_GATEWAY_AUTH_HOOK_SECRET", HOOK_SECRET_MARKER),
+        ("FLARE_CORE_ADMIN_GATEWAY_RATE_LIMIT_ENABLED", "true"),
+        ("FLARE_CORE_ADMIN_GATEWAY_RATE_LIMIT_RPS", "1000"),
+        ("FLARE_CORE_ADMIN_GATEWAY_AUTH_MODE", "http_hook"),
+        ("FLARE_CORE_ADMIN_GATEWAY_AUTH_HOOK_URL", HOOK_URL),
         (
-            "FLARE_ADMIN_GATEWAY_AUTH_HOOK_SECRET_HEADER",
+            "FLARE_CORE_ADMIN_GATEWAY_AUTH_HOOK_SECRET",
+            HOOK_SECRET_MARKER,
+        ),
+        (
+            "FLARE_CORE_ADMIN_GATEWAY_AUTH_HOOK_SECRET_HEADER",
             "x-custom-hook",
         ),
     ]);

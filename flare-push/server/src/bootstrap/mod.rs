@@ -105,7 +105,7 @@ impl ApplicationBootstrap {
     }
 }
 
-const PROVENANCE_ENV: &str = "PUSH_SERVER_EVENT_PROVENANCE_MODE";
+const PROVENANCE_ENV: &str = "FLARE_CORE_PUSH_SERVER_EVENT_PROVENANCE_MODE";
 
 /// Refuse to consume until the deployment states how forged broker records are
 /// excluded; see `flare_im_core_service_kit::push_delivery`. Runs before any consumer

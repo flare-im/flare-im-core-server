@@ -102,7 +102,7 @@ impl PushTraceConfig {
             .sanitized()
     }
 
-    /// [`Self::load`]，配置目录取 `FLARE_CONFIG_PATH`（缺省 `config`）。
+    /// [`Self::load`]，配置目录取 `FLARE_CORE_CONFIG_PATH`（缺省 `config`）。
     pub fn for_service(service: &str) -> Self {
         Self::load(&crate::runtime::resolve_config_path(), service)
     }

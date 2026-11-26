@@ -4,7 +4,7 @@
 # - 会影响主链决策的 Hook 用 require_success = true：目标不可用时发送回可重试的 503。
 # - 只做标记、可以缺席的 Hook 用 require_success = false：目标不可用时跳过。
 # - Hook 在发送路径上：短超时、幂等。一次发送所有 Hook 共用总时限
-#   MESSAGE_INGEST_EXTENSION_PRE_SEND_TIMEOUT_MS。
+#   FLARE_CORE_MESSAGE_INGEST_EXTENSION_PRE_SEND_TIMEOUT_MS。
 # - 只想知道发生了什么的集成不要写 Hook，用事件。
 
 [[pre_send]]

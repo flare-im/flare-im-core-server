@@ -57,7 +57,7 @@ pub struct AccessGatewayServiceConfig {
     /// 会话存储过期时间（秒）
     #[serde(default)]
     pub session_store_ttl_seconds: Option<u64>,
-    /// 网关ID（用于跨地区路由、服务发现实例 ID 与网关租约）。`FLARE_ENV=production` 时必填；
+    /// 网关ID（用于跨地区路由、服务发现实例 ID 与网关租约）。`FLARE_CORE_ENV=production` 时必填；
     /// 其余环境不设置则取「主机名 + WS 端口」，重启不变
     #[serde(default)]
     pub gateway_id: Option<String>,
@@ -92,10 +92,10 @@ pub struct AccessGatewayServiceConfig {
     #[serde(default)]
     pub sync_pull_tenant_burst: Option<u32>,
     /// 租户运行时投影所在的 PostgreSQL profile（`base.toml` 中 `[postgres.*]`，读 `tenants` 表）；
-    /// 可被 `ACCESS_GATEWAY_TENANT_RUNTIME_POSTGRES_URL` 覆盖。不配置则不校验租户状态、配额回落全局。
+    /// 可被 `FLARE_CORE_ACCESS_GATEWAY_TENANT_RUNTIME_POSTGRES_URL` 覆盖。不配置则不校验租户状态、配额回落全局。
     #[serde(default)]
     pub postgres: Option<String>,
-    /// 未知租户接入策略：`lenient`（默认，放行）/ `strict`（拒绝）；可被 `ACCESS_GATEWAY_TENANT_POLICY` 覆盖。
+    /// 未知租户接入策略：`lenient`（默认，放行）/ `strict`（拒绝）；可被 `FLARE_CORE_ACCESS_GATEWAY_TENANT_POLICY` 覆盖。
     #[serde(default)]
     pub tenant_policy: Option<String>,
 }
@@ -448,7 +448,7 @@ pub struct MessageOrchestratorServiceConfig {
     #[serde(default)]
     pub wal_store: Option<String>,
     /// 租户运行时投影所在的 PostgreSQL profile（读 `tenants` 表的 quota.core）；
-    /// 可被 `MESSAGE_INGEST_TENANT_RUNTIME_POSTGRES_URL` 覆盖。不配置则配额回落全局限流配置。
+    /// 可被 `FLARE_CORE_MESSAGE_INGEST_TENANT_RUNTIME_POSTGRES_URL` 覆盖。不配置则配额回落全局限流配置。
     #[serde(default)]
     pub postgres: Option<String>,
     /// WAL 哈希键
@@ -574,7 +574,7 @@ pub struct CapabilityServiceConfig {
     /// 运行时配置
     #[serde(flatten)]
     pub runtime: ServiceRuntimeConfig,
-    /// PostgreSQL profile（`base.toml` 中 `[postgres.*]`），Hook 配置与能力策略库；可被 `DATABASE_URL` 覆盖
+    /// PostgreSQL profile（`base.toml` 中 `[postgres.*]`），Hook 配置与能力策略库；可被 `FLARE_CORE_CAPABILITY_DATABASE_URL` 覆盖
     #[serde(default)]
     pub postgres: Option<String>,
 }
@@ -588,7 +588,7 @@ pub struct StorageReaderServiceConfig {
     /// Redis 配置（可选，用于缓存）
     #[serde(default)]
     pub redis: Option<String>,
-    /// PostgreSQL profile（`base.toml` 中 `[postgres.*]`），与 `services/storage-reader.toml` 中 `postgres = "media"` 等对齐；可被 `STORAGE_POSTGRES_URL` / `POSTGRES_URL` 覆盖
+    /// PostgreSQL profile（`base.toml` 中 `[postgres.*]`），与 `services/storage-reader.toml` 中 `postgres = "media"` 等对齐；可被 `FLARE_CORE_STORAGE_POSTGRES_URL` 覆盖
     #[serde(default)]
     pub postgres: Option<String>,
     /// 默认分页大小
@@ -757,7 +757,7 @@ pub struct LoggingConfig {
     #[serde(default)]
     pub with_ansi: Option<bool>,
     /// stdout 日志格式：`text`（默认）或 `json`（一行一个事件，供采集器解析）。
-    /// 环境变量 `FLARE_LOG_FORMAT` 优先；写错名称时拒绝启动。
+    /// 环境变量 `FLARE_CORE_LOG_FORMAT` 优先；写错名称时拒绝启动。
     #[serde(default)]
     pub format: Option<String>,
 }

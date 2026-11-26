@@ -119,7 +119,7 @@ fn assert_signed(url: &str, key: &str) {
     );
 }
 
-/// base.toml 的 `${FLARE_S3_CDN_BASE_URL:-}` 展开成空串时，上传不能把裸 key 记成 cdn_url，
+/// base.toml 的 `${FLARE_CORE_S3_CDN_BASE_URL:-}` 展开成空串时，上传不能把裸 key 记成 cdn_url，
 /// 取地址时 cdn_url 为空、url 是绝对签名地址。缺 scheme 的基址同理。
 #[tokio::test]
 async fn blank_cdn_base_never_yields_a_relative_cdn_url() {

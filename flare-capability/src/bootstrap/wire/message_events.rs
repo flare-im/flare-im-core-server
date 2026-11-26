@@ -81,9 +81,9 @@ pub(super) async fn tasks(
         return Ok(Vec::new());
     }
     let source = app.message_ingest_service();
-    let url = std::env::var("FLARE_PLUGIN_EVENTS_NATS_URL")
+    let url = std::env::var("FLARE_CORE_PLUGIN_EVENTS_NATS_URL")
         .ok()
-        .or_else(|| std::env::var("MESSAGE_INGEST_JETSTREAM_URL").ok())
+        .or_else(|| std::env::var("FLARE_CORE_MESSAGE_INGEST_JETSTREAM_URL").ok())
         .or_else(|| {
             source
                 .jetstream

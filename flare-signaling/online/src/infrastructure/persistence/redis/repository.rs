@@ -1138,9 +1138,10 @@ mod admission_tests {
     use crate::domain::repository::EvictionCause;
 
     #[tokio::test]
-    #[ignore = "requires isolated FLARE_TEST_REDIS_URL"]
+    #[ignore = "requires isolated FLARE_CORE_TEST_REDIS_URL"]
     async fn a_delayed_kick_never_removes_or_targets_the_replacement_connection() {
-        let client = redis::Client::open(std::env::var("FLARE_TEST_REDIS_URL").unwrap()).unwrap();
+        let client =
+            redis::Client::open(std::env::var("FLARE_CORE_TEST_REDIS_URL").unwrap()).unwrap();
         let mut conn = ConnectionManager::new(client).await.unwrap();
         let tenant = format!("kick-{}", uuid::Uuid::new_v4().simple());
         let key = RedisConversationRepository::connection_key(&tenant, "same");
@@ -1360,14 +1361,14 @@ mod admission_tests {
     /// 设备状态上报只重写那条会话的应用状态、注意力与角标：`state_since_ms` 在应用状态变化时
     /// 按 Redis 时钟前移，同一状态下不动；`last_seen`、TTL 与其余字段不变。心跳重写记录后这四个
     /// 字段还在；会话不存在返回 `false`；同设备重连接替后新记录带自己的初始状态。
-    /// Run with `FLARE_TEST_REDIS_URL` pointing at an isolated Redis instance.
+    /// Run with `FLARE_CORE_TEST_REDIS_URL` pointing at an isolated Redis instance.
     #[tokio::test]
-    #[ignore = "requires FLARE_TEST_REDIS_URL"]
+    #[ignore = "requires FLARE_CORE_TEST_REDIS_URL"]
     async fn a_device_state_report_rewrites_only_the_device_state_of_that_session() {
         use DeviceAppState::{Active, Deferred, Parking};
         use DeviceAttention::{Attentive, Idle, Unspecified};
 
-        let url = std::env::var("FLARE_TEST_REDIS_URL").expect("FLARE_TEST_REDIS_URL");
+        let url = std::env::var("FLARE_CORE_TEST_REDIS_URL").expect("FLARE_CORE_TEST_REDIS_URL");
         let repository = test_repository(&url);
         let mut conn = ConnectionManager::new(redis::Client::open(url.as_str()).unwrap())
             .await
@@ -1600,11 +1601,11 @@ mod admission_tests {
 
     /// 准入与断开在会话哈希的同一事务里维护 `gw:conns:{gateway_id}`：新连接进所在网关的集合，
     /// 被挤掉（哪怕在另一台网关上，脚本会要求带上那台网关的键重试）与正常断开的连接移出集合。
-    /// Run with `FLARE_TEST_REDIS_URL` pointing at an isolated Redis instance.
+    /// Run with `FLARE_CORE_TEST_REDIS_URL` pointing at an isolated Redis instance.
     #[tokio::test]
-    #[ignore = "requires FLARE_TEST_REDIS_URL"]
+    #[ignore = "requires FLARE_CORE_TEST_REDIS_URL"]
     async fn admission_and_removal_maintain_the_gateway_connection_index() {
-        let url = std::env::var("FLARE_TEST_REDIS_URL").expect("FLARE_TEST_REDIS_URL");
+        let url = std::env::var("FLARE_CORE_TEST_REDIS_URL").expect("FLARE_CORE_TEST_REDIS_URL");
         let repository = test_repository(&url);
         let mut conn = ConnectionManager::new(redis::Client::open(url.as_str()).unwrap())
             .await
@@ -1695,14 +1696,14 @@ mod admission_tests {
 
     /// 准入脚本按记录报出挤掉的缘由：冲突策略挤掉的其他设备是 `device_conflict`（踢线原因
     /// DEVICE_CONFLICT，客户端结束会话），同设备接替是 `replaced`，超出设备数上限是 `device_cap`。
-    /// Run with `FLARE_TEST_REDIS_URL` pointing at an isolated Redis instance.
+    /// Run with `FLARE_CORE_TEST_REDIS_URL` pointing at an isolated Redis instance.
     #[tokio::test]
-    #[ignore = "requires FLARE_TEST_REDIS_URL"]
+    #[ignore = "requires FLARE_CORE_TEST_REDIS_URL"]
     async fn admission_reports_why_each_connection_was_evicted() {
         use DeviceConflictStrategy::{Coexist, Exclusive, PlatformExclusive};
         use EvictionCause::{DeviceCap, DeviceConflict, Replaced};
 
-        let url = std::env::var("FLARE_TEST_REDIS_URL").expect("FLARE_TEST_REDIS_URL");
+        let url = std::env::var("FLARE_CORE_TEST_REDIS_URL").expect("FLARE_CORE_TEST_REDIS_URL");
         let client = redis::Client::open(url).unwrap();
         let mut conn = ConnectionManager::new(client).await.unwrap();
         let tenant = format!("w9k1-{}", &uuid::Uuid::new_v4().simple().to_string()[..20]);
@@ -1792,11 +1793,11 @@ mod admission_tests {
             .unwrap();
     }
 
-    /// Run with `FLARE_TEST_REDIS_URL` pointing at an isolated Redis instance.
+    /// Run with `FLARE_CORE_TEST_REDIS_URL` pointing at an isolated Redis instance.
     #[tokio::test]
-    #[ignore = "requires FLARE_TEST_REDIS_URL"]
+    #[ignore = "requires FLARE_CORE_TEST_REDIS_URL"]
     async fn admission_is_atomic_tenant_scoped_and_kicks_only_old_physical_connection() {
-        let url = std::env::var("FLARE_TEST_REDIS_URL").expect("FLARE_TEST_REDIS_URL");
+        let url = std::env::var("FLARE_CORE_TEST_REDIS_URL").expect("FLARE_CORE_TEST_REDIS_URL");
         let client = redis::Client::open(url).unwrap();
         let mut first = ConnectionManager::new(client.clone()).await.unwrap();
         let mut second = ConnectionManager::new(client).await.unwrap();
@@ -2121,10 +2122,11 @@ mod tests {
         assert_eq!(parse_tenant_session_member("u1:d1"), None);
     }
     #[tokio::test]
-    #[ignore = "requires isolated FLARE_TEST_REDIS_URL"]
+    #[ignore = "requires isolated FLARE_CORE_TEST_REDIS_URL"]
     async fn identity_tombstone_fences_pending_admission_without_rejecting_new_sid_or_other_tenant()
     {
-        let client = redis::Client::open(std::env::var("FLARE_TEST_REDIS_URL").unwrap()).unwrap();
+        let client =
+            redis::Client::open(std::env::var("FLARE_CORE_TEST_REDIS_URL").unwrap()).unwrap();
         let mut conn = ConnectionManager::new(client).await.unwrap();
         let tenant = format!("identity-{}", uuid::Uuid::new_v4().simple());
         let other = format!("identity-{}", uuid::Uuid::new_v4().simple());

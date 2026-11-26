@@ -10,8 +10,8 @@
 # UpsertPlugins）；每次调用核心都签一张调用票据，
 # 插件验过才执行。开源栈没有控制面，本脚本用 examples/capability_dev_control 在本机扮演它：
 # --prepare 现生成一把平台密钥与一把调用票据密钥，Core 启动时只信任这把平台公钥
-# （FLARE_PLATFORM_PUBLIC_KEY），用这把密钥签调用票据（FLARE_PLUGIN_CALL_KEY_ID /
-# FLARE_PLUGIN_CALL_SIGNING_KEY）。这些都是 Core 已有的配置项：没有开发开关，也不跳过任何校验。
+# （FLARE_CORE_PLATFORM_PUBLIC_KEY），用这把密钥签调用票据（FLARE_CORE_PLUGIN_CALL_KEY_ID /
+# FLARE_CORE_PLUGIN_CALL_SIGNING_KEY）。这些都是 Core 已有的配置项：没有开发开关，也不跳过任何校验。
 #
 # 用法：
 #   ./scripts/smoke_plugin_lifecycle.sh --prepare DIR        # 在空目录 DIR 里现生成夹具密钥
@@ -75,9 +75,9 @@ if [ "${1:-}" = "--prepare" ]; then
   (
     umask 077
     {
-      printf "FLARE_PLATFORM_PUBLIC_KEY='%s'\n" "$platform_public"
-      printf "FLARE_PLUGIN_CALL_KEY_ID='%s'\n" "$CALL_KEY_ID"
-      printf "FLARE_PLUGIN_CALL_SIGNING_KEY='%s'\n" "$call_seed"
+      printf "FLARE_CORE_PLATFORM_PUBLIC_KEY='%s'\n" "$platform_public"
+      printf "FLARE_CORE_PLUGIN_CALL_KEY_ID='%s'\n" "$CALL_KEY_ID"
+      printf "FLARE_CORE_PLUGIN_CALL_SIGNING_KEY='%s'\n" "$call_seed"
     } > "$dir/core.env"
   )
   echo "夹具密钥已生成：$dir（启动 Core 前 set -a; . $dir/core.env; set +a）"
@@ -157,8 +157,8 @@ echo -e "${YELLOW}能力插件生命周期冒烟（$TOTAL 步，租户 $TENANT�
 
 call_public="$(openssl pkey -in "$DIR/call.pem" -pubout -outform DER 2>/dev/null | tail -c 32 | openssl base64 -A)"
 LINK_PREVIEW_ADDR="$PLUGIN_ADDR" \
-FLARE_PLUGIN_CALL_PUBLIC_KEYS="[{\"key_id\":\"$CALL_KEY_ID\",\"public_key_base64\":\"$call_public\"}]" \
-FLARE_PLUGIN_DEPLOYMENT_ID="$DEPLOYMENT_ID" \
+FLARE_CORE_PLUGIN_CALL_PUBLIC_KEYS="[{\"key_id\":\"$CALL_KEY_ID\",\"public_key_base64\":\"$call_public\"}]" \
+FLARE_CORE_PLUGIN_DEPLOYMENT_ID="$DEPLOYMENT_ID" \
   "$PLUGIN_BIN" >"$LOG_DIR/plugin.log" 2>&1 &
 plugin_pid=$!
 

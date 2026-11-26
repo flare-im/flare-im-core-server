@@ -135,7 +135,7 @@ pub struct AdminGrpcConfigSnapshot {
 ///
 /// 管理请求只验网关 admin 分区签的 Staff `x-flare-ctx`（EdDSA，Cell 公钥集，Staff 钉死
 /// `kid=gateway`，有效期不超过 60 秒，权限码按共享路由表核对）。
-/// `FLARE_ADMIN_GATEWAY_AUTH_*`（`core_jwt` / `http_hook`）在 Admin 作用域下不读取（出现时启动
+/// `FLARE_CORE_ADMIN_GATEWAY_AUTH_*`（`core_jwt` / `http_hook`）在 Admin 作用域下不读取（出现时启动
 /// 日志 WARN），快照也不转述它们。四个 `hook_*` 字段只为保持平台已登记的响应结构，
 /// 取值固定为「没有认证 hook」。
 #[derive(Debug, Serialize, utoipa::ToSchema)]
@@ -157,7 +157,7 @@ const ADMIN_AUTH_MODE: &str = "staff_context_ed25519";
 
 /// Admin Gateway 的请求限流：它不做限流，所以固定报告关闭。
 ///
-/// `FLARE_ADMIN_GATEWAY_RATE_LIMIT_*` 在 Admin 作用域下不读取（出现时启动日志 WARN）；三个
+/// `FLARE_CORE_ADMIN_GATEWAY_RATE_LIMIT_*` 在 Admin 作用域下不读取（出现时启动日志 WARN）；三个
 /// 字段只为保持 Control 已登记的响应结构。
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct AdminRateLimitConfigSnapshot {

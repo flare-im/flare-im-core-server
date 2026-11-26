@@ -377,14 +377,14 @@ mod tests {
     }
 
     fn redis_test_url() -> String {
-        std::env::var("FLARE_REDIS_TEST_URL")
+        std::env::var("FLARE_CORE_REDIS_TEST_URL")
             .ok()
             .filter(|url| !url.trim().is_empty())
-            .expect("set FLARE_REDIS_TEST_URL to a disposable Redis instance")
+            .expect("set FLARE_CORE_REDIS_TEST_URL to a disposable Redis instance")
     }
 
     #[tokio::test]
-    #[ignore = "requires FLARE_REDIS_TEST_URL pointing at a disposable Redis"]
+    #[ignore = "requires FLARE_CORE_REDIS_TEST_URL pointing at a disposable Redis"]
     async fn test_ack_status_management() -> RedisResult<()> {
         let redis_url = redis_test_url();
         let manager = RedisAckManager::new(&redis_url, 3600)?;

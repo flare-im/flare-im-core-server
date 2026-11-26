@@ -22,7 +22,7 @@ pub const REALTIME_PACKET_VERSION: &str = "1";
 pub struct GrpcRealtimePush {
     /// `http(s)://` or `discovery://` authority of Push Proxy `PushService`.
     pub authority: String,
-    /// The Cell signer (`FLARE_INTERNAL_CTX_PRIVATE_KEY`).
+    /// The Cell signer (`FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY`).
     pub signer: Arc<SignedContextSigner>,
 }
 

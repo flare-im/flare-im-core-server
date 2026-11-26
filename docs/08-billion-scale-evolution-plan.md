@@ -155,7 +155,7 @@ flowchart TB
 **2026-06-11 实现状态**：
 
 - 持久消息的小会话/单聊实时推送已迁入统一 `EventEnvelope` 原语：fanout 将完整 `Message` 作为 `EVENT_MESSAGE` inline payload 发布到 `TOPIC_PUSH_EVENTS`，delivery mode 为 `PING_WITH_INLINE`。
-- `MESSAGE_ORCHESTRATOR_INLINE_MESSAGE_PUSH_ENABLED` 作为全局泄压阀已接入；关闭后所有持久消息实时下行退化为 recipient-less pure ping，客户端按 sync 拉取真源。
+- `FLARE_CORE_MESSAGE_ORCHESTRATOR_INLINE_MESSAGE_PUSH_ENABLED` 作为全局泄压阀已接入；关闭后所有持久消息实时下行退化为 recipient-less pure ping，客户端按 sync 拉取真源。
 - 旧 `TOPIC_PUSH_MESSAGES`/`PushMessageRequest` 路径仍保留给非持久/直接推送入口，后续删除需等灰度稳定和客户端能力协商完成。
 
 ### Phase 4：规模化与形态（第 17-24 周）

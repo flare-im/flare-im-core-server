@@ -144,8 +144,8 @@ struct RaceDb {
 
 impl RaceDb {
     async fn new() -> Self {
-        let url = std::env::var("FLARE_MEDIA_TEST_DATABASE_URL")
-            .expect("set FLARE_MEDIA_TEST_DATABASE_URL to a disposable PostgreSQL instance");
+        let url = std::env::var("FLARE_CORE_MEDIA_TEST_DATABASE_URL")
+            .expect("set FLARE_CORE_MEDIA_TEST_DATABASE_URL to a disposable PostgreSQL instance");
         let schema = format!("media_race_{}", uuid::Uuid::new_v4().simple());
         let admin = PgPoolOptions::new()
             .max_connections(1)
@@ -335,7 +335,7 @@ async fn assert_consistent(
 }
 
 #[tokio::test]
-#[ignore = "requires FLARE_MEDIA_TEST_DATABASE_URL pointing at disposable PostgreSQL"]
+#[ignore = "requires FLARE_CORE_MEDIA_TEST_DATABASE_URL pointing at disposable PostgreSQL"]
 async fn reference_created_after_candidate_listing_survives_cleanup() {
     with_race_db(|db| async move {
         let gate = Arc::new(Gate::default());
@@ -367,7 +367,7 @@ async fn reference_created_after_candidate_listing_survives_cleanup() {
 }
 
 #[tokio::test]
-#[ignore = "requires FLARE_MEDIA_TEST_DATABASE_URL pointing at disposable PostgreSQL"]
+#[ignore = "requires FLARE_CORE_MEDIA_TEST_DATABASE_URL pointing at disposable PostgreSQL"]
 async fn reference_racing_an_in_progress_claim_waits_then_fails_cleanly() {
     with_race_db(|db| async move {
         let gate = Arc::new(Gate::default());
@@ -413,7 +413,7 @@ async fn reference_racing_an_in_progress_claim_waits_then_fails_cleanly() {
 }
 
 #[tokio::test]
-#[ignore = "requires FLARE_MEDIA_TEST_DATABASE_URL pointing at disposable PostgreSQL"]
+#[ignore = "requires FLARE_CORE_MEDIA_TEST_DATABASE_URL pointing at disposable PostgreSQL"]
 async fn storage_failure_releases_the_claim_for_a_later_retry() {
     with_race_db(|db| async move {
         let objects = Arc::new(Objects::default());
@@ -437,7 +437,7 @@ async fn storage_failure_releases_the_claim_for_a_later_retry() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "requires FLARE_MEDIA_TEST_DATABASE_URL pointing at disposable PostgreSQL"]
+#[ignore = "requires FLARE_CORE_MEDIA_TEST_DATABASE_URL pointing at disposable PostgreSQL"]
 async fn concurrent_cleaners_and_reference_creation_never_leave_dangling_references() {
     with_race_db(|db| async move {
         const ROUNDS: usize = 8;

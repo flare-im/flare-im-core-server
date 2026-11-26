@@ -13,10 +13,10 @@ class WriteProofLauncher(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             def run(private=None, public=None):
                 env = dict(os.environ, LOGS_DIR=directory)
-                env.pop("FLARE_WRITE_PROOF_PRIVATE_KEY", None)
-                env.pop("FLARE_WRITE_PROOF_PUBLIC_KEY", None)
-                if private is not None: env["FLARE_WRITE_PROOF_PRIVATE_KEY"] = private
-                if public is not None: env["FLARE_WRITE_PROOF_PUBLIC_KEY"] = public
+                env.pop("FLARE_CORE_WRITE_PROOF_PRIVATE_KEY", None)
+                env.pop("FLARE_CORE_WRITE_PROOF_PUBLIC_KEY", None)
+                if private is not None: env["FLARE_CORE_WRITE_PROOF_PRIVATE_KEY"] = private
+                if public is not None: env["FLARE_CORE_WRITE_PROOF_PUBLIC_KEY"] = public
                 return subprocess.run(["bash", "-c", function + '\nload_write_proof_keys || exit 1\nprintf "%s\\n%s\\n" "$CORE_WRITE_PROOF_PRIVATE_KEY" "$CORE_WRITE_PROOF_PUBLIC_KEY"'], env=env, capture_output=True, text=True)
             generated = run()
             self.assertEqual(generated.returncode, 0, generated.stderr)

@@ -23,8 +23,8 @@ SignedHeaders 里含 host。另需放开 `client_max_body_size`（默认 1m，�
 预签名 URL 是给浏览器直接请求的，必须外部可达：
 
 ```
-FLARE_S3_ENDPOINT=http://127.0.0.1:29000          # 服务自身访问对象存储
-FLARE_S3_PUBLIC_ENDPOINT=https://im.example.com   # 只用于生成预签名 URL
+FLARE_CORE_S3_ENDPOINT=http://127.0.0.1:29000          # 服务自身访问对象存储
+FLARE_CORE_S3_PUBLIC_ENDPOINT=https://im.example.com   # 只用于生成预签名 URL
 ```
 
 两者分开是必要的：合成一个时只能二选一——填内网地址浏览器连不上，填公网地址
@@ -40,7 +40,7 @@ FLARE_S3_PUBLIC_ENDPOINT=https://im.example.com   # 只用于生成预签名 URL
 证书优先用域名 + 受信 CA。只有 IP 时自签，SAN 必须写 `IP:`（写 `DNS:` 浏览器
 用 IP 访问时不认），且此时对象存储直传会失败——`aws-sdk-s3` 的
 `default-https-client` 用编译进二进制的 webpki 根证书，不认自签，只能靠
-`FLARE_S3_PUBLIC_ENDPOINT` 让服务自身继续走内网明文。
+`FLARE_CORE_S3_PUBLIC_ENDPOINT` 让服务自身继续走内网明文。
 
 ### 只有 80 端口可用时
 

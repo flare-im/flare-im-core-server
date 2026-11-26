@@ -274,7 +274,7 @@ policy = "business_message_permission"
 | 改写结果解码失败 | 回 503，保留原消息 | 跳过这次改写 |
 | 总时限耗尽 | 回 503 | 跳过 |
 
-每一步的时限取 `timeout_ms` 和总时限剩余的较小值，总时限是 `MESSAGE_INGEST_EXTENSION_PRE_SEND_TIMEOUT_MS`。
+每一步的时限取 `timeout_ms` 和总时限剩余的较小值，总时限是 `FLARE_CORE_MESSAGE_INGEST_EXTENSION_PRE_SEND_TIMEOUT_MS`。
 
 ## Capability 接入
 

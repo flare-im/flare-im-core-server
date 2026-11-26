@@ -13,7 +13,7 @@ SCRIPT = (ROOT / "scripts" / "start_server.sh").read_text()
 MANIFEST = tomllib.loads((ROOT / "release" / "supervise-core.toml").read_text())
 # Launcher service names that the manifest spells differently.
 MANIFEST_NAME = {"message-orchestrator": "orchestrator"}
-CELL_PRIVATE = "FLARE_INTERNAL_CTX_PRIVATE_KEY"
+CELL_PRIVATE = "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY"
 
 
 def between(start, end):
@@ -54,7 +54,7 @@ def launch(env):
         "CORE_INTERNAL_PRIVATE_KEY=cell-private",
         "CORE_INTERNAL_PUBLIC_KEY=cell-public",
         "load_capability_env",
-        'env | grep -E "^(FLARE_CAPABILITY_CTX|FLARE_PLUGIN)_" | sed "s/^/inherited /" || true',
+        'env | grep -E "^(FLARE_CORE_CAPABILITY_CTX|FLARE_CORE_PLUGIN)_" | sed "s/^/inherited /" || true',
         'for service in "$@"; do',
         "    env_args=()",
         between('    case "$service" in\n        signaling-online|signaling-route|',
@@ -63,7 +63,7 @@ def launch(env):
         "done",
     ])
     base = {k: v for k, v in os.environ.items()
-            if not k.startswith(("FLARE_PLUGIN_", "FLARE_CAPABILITY_", "FLARE_INTERNAL_CTX_"))}
+            if not k.startswith(("FLARE_CORE_PLUGIN_", "FLARE_CORE_CAPABILITY_", "FLARE_CORE_INTERNAL_CTX_"))}
     out = subprocess.check_output(["bash", "-c", program, "launcher", *SERVICES],
                                   env={**base, **env}, text=True)
     inherited, services, current = [], {}, None
@@ -84,13 +84,13 @@ class LauncherKeysTest(unittest.TestCase):
         self.assertIn('flare-push-proxy', array('REQUIRED_CORE_BINARIES'))
         self.assertRegex(SCRIPT, r'"push-proxy"\)\s+PACKAGE="flare-push-proxy"\s+BIN_NAME="flare-push-proxy"')
         _, services = launch({})
-        self.assertEqual(services['push-proxy']['FLARE_INTERNAL_CTX_PUBLIC_KEY'], 'cell-public')
+        self.assertEqual(services['push-proxy']['FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY'], 'cell-public')
         self.assertNotIn(CELL_PRIVATE, services['push-proxy'])
 
     def test_capability_only_variables_are_the_manifests(self):
         capability = manifest_service("capability")
-        expected = {v for v in capability["inherit_env"] if v.startswith("FLARE_PLUGIN_")}
-        expected.add("FLARE_CAPABILITY_CTX_PRIVATE_KEY")
+        expected = {v for v in capability["inherit_env"] if v.startswith("FLARE_CORE_PLUGIN_")}
+        expected.add("FLARE_CORE_CAPABILITY_CTX_PRIVATE_KEY")
         self.assertEqual(set(CAPABILITY_ONLY), expected)
         for variable in CAPABILITY_ONLY:
             holders = [s["name"] for s in MANIFEST["services"] if allowed(s, variable)]
@@ -113,7 +113,7 @@ class LauncherKeysTest(unittest.TestCase):
             self.assertEqual(CELL_PRIVATE in args, allowed(manifest_service(service), CELL_PRIVATE),
                              service)
         self.assertEqual(services["message-ingest"][CELL_PRIVATE], "cell-private")
-        self.assertEqual(services["message-ingest"]["FLARE_INTERNAL_CTX_PUBLIC_KEY"], "cell-public")
+        self.assertEqual(services["message-ingest"]["FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY"], "cell-public")
         # Without the plugin resource bridge or the card path Capability signs nothing as the Cell.
         _, services = launch({})
         self.assertNotIn(CELL_PRIVATE, services["capability"])

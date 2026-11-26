@@ -27,7 +27,7 @@ impl Reader {
     pub async fn from_environment() -> Result<Arc<Self>> {
         use flare_im_core_contracts::service_names::{STORAGE_READER, get_service_name};
         let name = get_service_name(STORAGE_READER);
-        let explicit = std::env::var("MEDIA_STORAGE_READER_SERVICE_URL")
+        let explicit = std::env::var("FLARE_CORE_MEDIA_STORAGE_READER_SERVICE_URL")
             .ok()
             .filter(|s| !s.trim().is_empty());
         let target = if let Some(url) = explicit {

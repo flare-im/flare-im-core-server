@@ -27,7 +27,7 @@ use crate::domain::push_routing::{
 
 const DEFAULT_DEVICE_ROUTE_CACHE_TTL: Duration = Duration::from_secs(5);
 const DEVICE_ROUTE_CACHE_MAX_USERS: usize = 4096;
-const DEVICE_ROUTE_CACHE_TTL_ENV: &str = "FLARE_PUSH_DEVICE_ROUTE_CACHE_TTL_MS";
+const DEVICE_ROUTE_CACHE_TTL_ENV: &str = "FLARE_CORE_PUSH_DEVICE_ROUTE_CACHE_TTL_MS";
 
 pub struct GatewayPushExecutor {
     online: Arc<dyn OnlineDevicePort>,

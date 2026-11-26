@@ -9,7 +9,7 @@
 //!
 //! **Who operates.** A signed context (`x-flare-ctx`, verified by the service's signed-first
 //! layer) decides: a `User` (or `TenantAdmin`) acts as that user; a `System` actor and the
-//! business integration services the deployment trusts (`FLARE_TRUSTED_INTEGRATION_PRINCIPALS`,
+//! business integration services the deployment trusts (`FLARE_CORE_TRUSTED_INTEGRATION_PRINCIPALS`,
 //! see [`TrustedIntegrationPrincipals`]) act as trusted services. A context signed
 //! with Capability's own key (`kid=capability`) may only publish plugin shared state. An unsigned
 //! (legacy metadata) context is at most a user: its `x-actor-type` is never trusted, since any

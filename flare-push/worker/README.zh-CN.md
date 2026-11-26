@@ -8,15 +8,15 @@
 
 ## 选择投递后端
 
-生产环境设置 `FLARE_ENV=production`。此时 worker 在连 MQ 之前就检查后端。这个变量必须配置：
+生产环境设置 `FLARE_CORE_ENV=production`。此时 worker 在连 MQ 之前就检查后端。这个变量必须配置：
 漏配会落回缺省的 `disabled`，每条离线任务都进死信而运行时没有任何报错，所以直接拒绝启动。
 `outbox` 只落库不投递，同样拒绝。显式写 `disabled` 可以启动——没有移动端的部署仍然需要 worker
 做在线推送——启动时打一条告警说明离线推送是关着的。其余后端启动时各打一行
 `offline push <后端> backend enabled`（带厂商清单），部署冒烟据此核对。这项检查不能代替沙箱真机验收。
 
 ```bash
-PUSH_WORKER_OFFLINE_DELIVERY_BACKEND=mobile   # outbox | getui | fcm | apns | mobile | disabled
-PUSH_WORKER_OFFLINE_PROVIDERS=apns,getui,fcm  # 只用于 mobile：这台 worker 经哪些厂商发
+FLARE_CORE_PUSH_WORKER_OFFLINE_DELIVERY_BACKEND=mobile   # outbox | getui | fcm | apns | mobile | disabled
+FLARE_CORE_PUSH_WORKER_OFFLINE_PROVIDERS=apns,getui,fcm  # 只用于 mobile：这台 worker 经哪些厂商发
 ```
 
 | 后端 | 覆盖 | 何时用 |
@@ -24,11 +24,11 @@ PUSH_WORKER_OFFLINE_PROVIDERS=apns,getui,fcm  # 只用于 mobile：这台 worker
 | `apns` | iOS 原生 | 需要 VoIP 来电、Live Activity、Critical Alert —— 这些**只有原生 APNs 支持** |
 | `fcm` | Android + 经 FCM 转发的 iOS | 海外为主的产品，一套接入覆盖两端 |
 | `getui` | 国内 Android 全家桶 | 国内产品：小米/华为/OPPO/vivo 等厂商通道由个推聚合 |
-| `mobile` | `PUSH_WORKER_OFFLINE_PROVIDERS` 列出的全部厂商 | 多通道的产品：一个 worker 每条任务只经设备的一条绑定发（见下文） |
-| `outbox` | —— | 只落库不投递，由外部系统消费；`FLARE_ENV=production` 时拒绝启动 |
-| `disabled` | —— | 关闭离线推送。非生产环境的缺省值；`FLARE_ENV=production` 时必须显式写出 |
+| `mobile` | `FLARE_CORE_PUSH_WORKER_OFFLINE_PROVIDERS` 列出的全部厂商 | 多通道的产品：一个 worker 每条任务只经设备的一条绑定发（见下文） |
+| `outbox` | —— | 只落库不投递，由外部系统消费；`FLARE_CORE_ENV=production` 时拒绝启动 |
+| `disabled` | —— | 关闭离线推送。非生产环境的缺省值；`FLARE_CORE_ENV=production` 时必须显式写出 |
 
-> 要覆盖多个通道，用 `mobile` 并在 `PUSH_WORKER_OFFLINE_PROVIDERS` 里列出：worker 每条任务只选设备的一条绑定。
+> 要覆盖多个通道，用 `mobile` 并在 `FLARE_CORE_PUSH_WORKER_OFFLINE_PROVIDERS` 里列出：worker 每条任务只选设备的一条绑定。
 > `apns`、`fcm`、`getui` 是同一套投递，只限一家厂商。
 
 ## 配置
@@ -38,13 +38,13 @@ PUSH_WORKER_OFFLINE_PROVIDERS=apns,getui,fcm  # 只用于 mobile：这台 worker
 
 | 来源 | 变量 | 说明 |
 |---|---|---|
-| 静态文件 | `PUSH_WORKER_MOBILE_APPLICATIONS_FILE` | 普通文件、不能是符号链接、只有一个硬链接、权限不含组与其他用户位（如 `0600`），不超过 4 MiB、1024 个应用。写错是启动错误 |
-| 平台快照 | `PUSH_WORKER_MOBILE_SNAPSHOT_FILE` | 平台每 5 秒写一次，`valid_until_ms` 最多比现在晚 30 秒；租约过期或读不出时投递重试，不会退回别的来源 |
+| 静态文件 | `FLARE_CORE_PUSH_WORKER_MOBILE_APPLICATIONS_FILE` | 普通文件、不能是符号链接、只有一个硬链接、权限不含组与其他用户位（如 `0600`），不超过 4 MiB、1024 个应用。写错是启动错误 |
+| 平台快照 | `FLARE_CORE_PUSH_WORKER_MOBILE_SNAPSHOT_FILE` | 平台每 5 秒写一次，`valid_until_ms` 最多比现在晚 30 秒；租约过期或读不出时投递重试，不会退回别的来源 |
 
-两者同时设置拒绝启动。全局凭据变量不论用哪个后端也一律拒绝启动：`PUSH_WORKER_FCM_SERVICE_ACCOUNT_JSON`、
-`PUSH_WORKER_APNS_TEAM_ID`、`PUSH_WORKER_APNS_KEY_ID`、`PUSH_WORKER_APNS_PRIVATE_KEY`、`PUSH_WORKER_APNS_TOPIC`、
-`PUSH_WORKER_APNS_SANDBOX`、`PUSH_WORKER_GETUI_APP_ID`、`PUSH_WORKER_GETUI_APP_KEY`、`PUSH_WORKER_GETUI_MASTER_SECRET`、
-`PUSH_WORKER_GETUI_BASE_URL`。其中四个个推变量只有被忽略的沙箱测试 `getui_sandbox_push` 读取。
+两者同时设置拒绝启动。全局凭据变量不论用哪个后端也一律拒绝启动：`FLARE_CORE_PUSH_WORKER_FCM_SERVICE_ACCOUNT_JSON`、
+`FLARE_CORE_PUSH_WORKER_APNS_TEAM_ID`、`FLARE_CORE_PUSH_WORKER_APNS_KEY_ID`、`FLARE_CORE_PUSH_WORKER_APNS_PRIVATE_KEY`、`FLARE_CORE_PUSH_WORKER_APNS_TOPIC`、
+`FLARE_CORE_PUSH_WORKER_APNS_SANDBOX`、`FLARE_CORE_PUSH_WORKER_GETUI_APP_ID`、`FLARE_CORE_PUSH_WORKER_GETUI_APP_KEY`、`FLARE_CORE_PUSH_WORKER_GETUI_MASTER_SECRET`、
+`FLARE_CORE_PUSH_WORKER_GETUI_BASE_URL`。其中四个个推变量只有被忽略的沙箱测试 `getui_sandbox_push` 读取。
 
 ### APNs
 
@@ -92,7 +92,7 @@ device token 只在沙箱有效，发到生产会一律返回 `BadDeviceToken`�
 }
 ```
 
-`PUSH_WORKER_GETUI_DEFAULT_TTL_MS`（缺省 7200000，不超过个推的 3 天）与 `PUSH_WORKER_GETUI_REQUEST_TIMEOUT_MS`
+`FLARE_CORE_PUSH_WORKER_GETUI_DEFAULT_TTL_MS`（缺省 7200000，不超过个推的 3 天）与 `FLARE_CORE_PUSH_WORKER_GETUI_REQUEST_TIMEOUT_MS`
 （缺省 5000）调个推调用。
 
 `android_vendor` 可省略；每一项都是厂商为本应用批准的取值，未填的不发，单项最多 64 个可见 ASCII 字符。
@@ -165,12 +165,12 @@ APNs 的 429 说的是某一个设备令牌，只有这条绑定等待、被攒�
 
 | 主题（设置） | 内容 | 消费组 | 并发（设置，缺省） |
 |---|---|---|---|
-| `flare.im.push.online`（`push_online_topic`） | 在线投递 | `{组}` | `PUSH_WORKER_ONLINE_CONCURRENCY`，128 |
-| `flare.im.push.offline`（`push_offline_topic`） | 单聊、紧急、点名、修正 | `{组}-offline` | `PUSH_WORKER_OFFLINE_CONCURRENCY`，64 |
-| `flare.im.push.offline_group`（`PUSH_WORKER_PUSH_OFFLINE_GROUP_TOPIC`） | 群里的普通提示、尾部刷新 | `{组}-offline-group` | `PUSH_WORKER_OFFLINE_GROUP_CONCURRENCY`，32 |
-| `flare.im.push.offline_bulk`（`PUSH_WORKER_PUSH_OFFLINE_BULK_TOPIC`） | 大群波次、@所有人 波次、摘要、补提示 | `{组}-offline-bulk` | `PUSH_WORKER_OFFLINE_BULK_CONCURRENCY`，16 |
+| `flare.im.push.online`（`push_online_topic`） | 在线投递 | `{组}` | `FLARE_CORE_PUSH_WORKER_ONLINE_CONCURRENCY`，128 |
+| `flare.im.push.offline`（`push_offline_topic`） | 单聊、紧急、点名、修正 | `{组}-offline` | `FLARE_CORE_PUSH_WORKER_OFFLINE_CONCURRENCY`，64 |
+| `flare.im.push.offline_group`（`FLARE_CORE_PUSH_WORKER_PUSH_OFFLINE_GROUP_TOPIC`） | 群里的普通提示、尾部刷新 | `{组}-offline-group` | `FLARE_CORE_PUSH_WORKER_OFFLINE_GROUP_CONCURRENCY`，32 |
+| `flare.im.push.offline_bulk`（`FLARE_CORE_PUSH_WORKER_PUSH_OFFLINE_BULK_TOPIC`） | 大群波次、@所有人 波次、摘要、补提示 | `{组}-offline-bulk` | `FLARE_CORE_PUSH_WORKER_OFFLINE_BULK_CONCURRENCY`，16 |
 
-`{组}` 是 `PUSH_WORKER_CONSUMER_GROUP`（缺省 `push-worker`）。三个离线消费者共用一个处理器；主题要与 push server 的
+`{组}` 是 `FLARE_CORE_PUSH_WORKER_CONSUMER_GROUP`（缺省 `push-worker`）。三个离线消费者共用一个处理器；主题要与 push server 的
 `PUSH_SERVER_PUSH_OFFLINE_*_TOPIC` 一致。每个消费者只清理自己消费组的陈旧 JetStream durable。在线消费者的 durable
 第一次建出来时从此刻开始投递，不会把过时的在线任务再推一遍。
 
@@ -195,7 +195,7 @@ APNs 的 429 说的是某一个设备令牌，只有这条绑定等待、被攒�
 供端上换成本地显示名。发给声明了 `serviceExtension` 的绑定的 APNs 提示（`loud`、`digest`、`recall_replace`）
 带 `mutable-content: 1`。
 合并键叫 `collapse_id` 是因为 `collapse_key` 是 FCM 的保留数据键。
-已过期的任务直接确认，不投递。60 天（`PUSH_WORKER_BINDING_INACTIVE_DAYS`）没活跃的绑定投递时跳过并删除。
+已过期的任务直接确认，不投递。60 天（`FLARE_CORE_PUSH_WORKER_BINDING_INACTIVE_DAYS`）没活跃的绑定投递时跳过并删除。
 
 ## 通知文案
 

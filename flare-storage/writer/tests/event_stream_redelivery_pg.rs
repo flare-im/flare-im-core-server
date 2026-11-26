@@ -2,7 +2,7 @@
 //! `PostgresEventStreamStore` 对修复前类型号的重投、换了 map 顺序的重投按重复接受并保留已有行，
 //! 对同一位置上的另一个事件仍报冲突。单条与批量两条写入路径都覆盖。
 //!
-//! 需要 `FLARE_STORAGE_TEST_DATABASE_URL`（任意 PostgreSQL；没有 `events` 表时按
+//! 需要 `FLARE_CORE_STORAGE_TEST_DATABASE_URL`（任意 PostgreSQL；没有 `events` 表时按
 //! `deploy/init.sql` 的列建一张）。用例标了 `#[ignore]`：默认的 `cargo test` 只记为 ignored，
 //! `-- --ignored` 显式运行时变量必须已设置，否则直接失败。每次运行用新的会话 ID，结束时删掉自己的行。
 
@@ -20,7 +20,7 @@ use flare_storage_writer::infrastructure::persistence::repository::event_stream:
 };
 use sqlx::{PgPool, Row};
 
-const ENV_DATABASE_URL: &str = "FLARE_STORAGE_TEST_DATABASE_URL";
+const ENV_DATABASE_URL: &str = "FLARE_CORE_STORAGE_TEST_DATABASE_URL";
 const TENANT: &str = "tenant-w12r";
 
 const EVENTS_DDL: &str = r#"
@@ -183,7 +183,7 @@ async fn stored(pool: &PgPool, conversation_id: &str, seq: i64) -> Option<(i32, 
 }
 
 #[tokio::test]
-#[ignore = "requires FLARE_STORAGE_TEST_DATABASE_URL pointing at a PostgreSQL database"]
+#[ignore = "requires FLARE_CORE_STORAGE_TEST_DATABASE_URL pointing at a PostgreSQL database"]
 async fn redeliveries_are_duplicates_and_other_events_at_the_same_seq_conflict() {
     let url = std::env::var(ENV_DATABASE_URL)
         .unwrap_or_else(|_| panic!("set {ENV_DATABASE_URL} to a PostgreSQL database"));

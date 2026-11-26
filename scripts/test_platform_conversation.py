@@ -205,19 +205,19 @@ port = {conversation_port}
             for name in list(env):
                 if name.startswith(('FLARE_', 'IM_CONNECT_', 'CONTROL_', 'PG', 'CONVERSATION_', 'STORAGE_', 'MQ_', 'OTEL_')):
                     env.pop(name)
-            env.update(FLARE_CONFIG_PATH=str(config), FLARE_REGISTRY_MODE='static', CONVERSATION_POSTGRES_URL=url,
-                       CONVERSATION_REDIS_URL='redis://127.0.0.1:1/0', CONVERSATION_STORAGE_READER_SERVICE_URL='http://127.0.0.1:1',
-                       CONVERSATION_LISTEN=f'127.0.0.1:{conversation_port}',
-                       FLARE_API_GATEWAY_TOKEN_SECRET=secrets.token_urlsafe(48), FLARE_INTERNAL_CTX_PRIVATE_KEY=private,
-                       FLARE_INTERNAL_CTX_PUBLIC_KEY=public, FLARE_REQUIRE_SIGNED_READ_CTX='true',
-                       FLARE_API_GATEWAY_TENANT_RUNTIME_POSTGRES_URL=url, FLARE_API_GATEWAY_TENANT_POLICY='strict',
-                       FLARE_API_GATEWAY_GRPC_CONVERSATION_SERVICE_URL=f'http://127.0.0.1:{conversation_port}',
-                       FLARE_PLATFORM_API_ENABLED='true', FLARE_API_KEY_PEPPER=b64(pepper),
+            env.update(FLARE_CORE_CONFIG_PATH=str(config), FLARE_CORE_REGISTRY_MODE='static', FLARE_CORE_CONVERSATION_POSTGRES_URL=url,
+                       FLARE_CORE_CONVERSATION_REDIS_URL='redis://127.0.0.1:1/0', FLARE_CORE_CONVERSATION_STORAGE_READER_SERVICE_URL='http://127.0.0.1:1',
+                       FLARE_CORE_CONVERSATION_LISTEN=f'127.0.0.1:{conversation_port}',
+                       FLARE_CORE_API_GATEWAY_TOKEN_SECRET=secrets.token_urlsafe(48), FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY=private,
+                       FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY=public, FLARE_CORE_REQUIRE_SIGNED_READ_CTX='true',
+                       FLARE_CORE_API_GATEWAY_TENANT_RUNTIME_POSTGRES_URL=url, FLARE_CORE_API_GATEWAY_TENANT_POLICY='strict',
+                       FLARE_CORE_API_GATEWAY_GRPC_CONVERSATION_SERVICE_URL=f'http://127.0.0.1:{conversation_port}',
+                       FLARE_CORE_PLATFORM_API_ENABLED='true', FLARE_CORE_API_KEY_PEPPER=b64(pepper),
                        FLARE_SNOWFLAKE_WORKER_ID='29', FLARE_SNOWFLAKE_DATACENTER_ID='29', RUST_LOG='info')
-            materials.append(env['FLARE_API_GATEWAY_TOKEN_SECRET'])
+            materials.append(env['FLARE_CORE_API_GATEWAY_TOKEN_SECRET'])
             if args.via_im:
-                env.update(FLARE_IM_POSTGRES_URL=im_gateway_url, FLARE_IM_REGISTRY_MODE='static',
-                           FLARE_IM_JWT_SECRET=secrets.token_urlsafe(48), FLARE_INTERNAL_CTX_SIGNING_KEY=private,
+                env.update(FLARE_IM_POSTGRES_URL=im_gateway_url, FLARE_CORE_REGISTRY_MODE='static',
+                           FLARE_IM_JWT_SECRET=secrets.token_urlsafe(48), FLARE_CORE_INTERNAL_CTX_SIGNING_KEY=private,
                            FLARE_IM_GATEWAY_ADDRESS=f'127.0.0.1:{im_gateway_port}',
                            FLARE_PLATFORM_CORE_API_URL=f'http://127.0.0.1:{core_gateway_port}')
                 materials.extend([im_gateway_url, im_password, env['FLARE_IM_JWT_SECRET']])
@@ -226,7 +226,7 @@ port = {conversation_port}
                 handles.append(log)
                 child_env = dict(env)
                 if args.via_im and name == 'flare-api-gateway':
-                    child_env['FLARE_PLATFORM_TRUSTED_PROXY_CIDRS'] = '127.0.0.1/32'
+                    child_env['FLARE_CORE_PLATFORM_TRUSTED_PROXY_CIDRS'] = '127.0.0.1/32'
                 process = subprocess.Popen([str(BIN / name)], cwd=cwd, env=child_env, stdout=log, stderr=log, start_new_session=True)
                 processes.append(process)
                 return process
@@ -359,7 +359,7 @@ port = {conversation_port}
                 time.sleep(2.2)
                 call(path, fresh)
             stop(gateway)
-            env['FLARE_PLATFORM_TRUSTED_PROXY_CIDRS'] = '127.0.0.1/32'
+            env['FLARE_CORE_PLATFORM_TRUSTED_PROXY_CIDRS'] = '127.0.0.1/32'
             gateway = start(entry_binary)
             wait_for(lambda: listening(gateway_port), 'Trusted Gateway', (gateway, conversation_process))
             call(path, fresh, 400, 'INVALID_REQUEST')
@@ -376,8 +376,8 @@ port = {conversation_port}
                 time.sleep(1.1)
                 call(path, source_key, 403, 'API_KEY_FORBIDDEN', headers={'x-forwarded-for':'192.0.2.1'})
             stop(gateway)
-            env['FLARE_PLATFORM_API_ENABLED'] = 'false'
-            env.pop('FLARE_API_KEY_PEPPER')
+            env['FLARE_CORE_PLATFORM_API_ENABLED'] = 'false'
+            env.pop('FLARE_CORE_API_KEY_PEPPER')
             gateway = start(entry_binary)
             wait_for(lambda: listening(gateway_port), 'Disabled bridge', (gateway, conversation_process))
             connection = http.client.HTTPConnection('127.0.0.1', gateway_port, timeout=5)
@@ -394,7 +394,7 @@ port = {conversation_port}
                 im_sql('ALTER TABLE im_control.flare_credential_keys RENAME TO fixture_credentials;')
             else:
                 sql('ALTER TABLE credential_keys RENAME TO fixture_credentials;')
-            env.update(FLARE_PLATFORM_API_ENABLED='true', FLARE_API_KEY_PEPPER=b64(pepper))
+            env.update(FLARE_CORE_PLATFORM_API_ENABLED='true', FLARE_CORE_API_KEY_PEPPER=b64(pepper))
             broken = start(entry_binary)
             if broken.wait(timeout=10) == 0:
                 raise RuntimeError('missing credential schema silently accepted')

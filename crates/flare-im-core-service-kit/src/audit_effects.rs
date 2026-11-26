@@ -32,7 +32,7 @@ pub mod write_proof;
 pub const STREAM: &str = "flare_audit";
 pub const SUBJECT_PREFIX: &str = "flare.audit.v1";
 pub const EFFECT_EVENT: &str = "flare.audit.effect.v1";
-pub const NATS_URL_ENV: &str = "FLARE_AUDIT_NATS_URL";
+pub const NATS_URL_ENV: &str = "FLARE_CORE_AUDIT_NATS_URL";
 
 #[derive(Serialize)]
 pub struct EffectEvent<'a> {
@@ -86,7 +86,7 @@ pub struct AuditEffects {
 impl AuditEffects {
     /// Connects when [`NATS_URL_ENV`] is set; otherwise a disabled sink with a warning.
     pub async fn from_env(source: &'static str) -> Result<Self> {
-        match std::env::var("FLARE_AUDIT_NATS_URL") {
+        match std::env::var("FLARE_CORE_AUDIT_NATS_URL") {
             Ok(url) if !url.trim().is_empty() => Self::connect(source, url.trim()).await,
             Ok(_) | Err(std::env::VarError::NotPresent) => {
                 tracing::warn!(

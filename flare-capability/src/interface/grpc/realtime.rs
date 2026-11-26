@@ -1,7 +1,7 @@
 //! `flare.capability.v1.RealtimeService`: a trusted integration's non-durable wake-up to the
 //! online connections of a user list or of a conversation's members.
 //!
-//! Only a Cell-signed `Service` context whose actor is in `FLARE_TRUSTED_INTEGRATION_PRINCIPALS`
+//! Only a Cell-signed `Service` context whose actor is in `FLARE_CORE_TRUSTED_INTEGRATION_PRINCIPALS`
 //! is accepted; the tenant comes from the signature. The packet takes the `im.realtime.deliver`
 //! path (Push Proxy `PushCapability`, 32 users per call). Missing verifier, push path or
 //! conversation reader: fail closed (UNAVAILABLE).

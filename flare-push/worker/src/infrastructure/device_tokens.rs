@@ -368,7 +368,8 @@ mod tests {
     #[tokio::test]
     #[ignore = "explicit private Redis binary required; never uses a shared database"]
     async fn redis_receipts_and_late_invalidation_preserve_new_registration() {
-        let binary = std::env::var("FLARE_PUSH_TEST_REDIS_BIN").expect("explicit Redis binary");
+        let binary =
+            std::env::var("FLARE_CORE_PUSH_TEST_REDIS_BIN").expect("explicit Redis binary");
         let directory = std::path::Path::new("/tmp")
             .join(format!("flare-push-registry-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir(&directory).unwrap();

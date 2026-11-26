@@ -40,7 +40,7 @@ pub const LEASE_PROBE_CACHE_TTL: Duration = Duration::from_secs(2);
 pub const ORPHAN_MARKER: &str = "#orphan-";
 
 /// 读 Online 会话 Redis 时与 signaling-online 用同一个环境变量覆盖，两边不会各指一个实例。
-const SESSION_REDIS_URL_ENV: &str = "SIGNALING_ONLINE_REDIS_URL";
+const SESSION_REDIS_URL_ENV: &str = "FLARE_CORE_SIGNALING_ONLINE_REDIS_URL";
 /// 本地缓存的网关数上限，超过就先清掉过期项。
 const PROBE_CACHE_MAX_ENTRIES: usize = 1024;
 
@@ -90,7 +90,7 @@ pub fn parse_connection_member(member: &str) -> Option<(&str, &str, &str)> {
 }
 
 /// 租约的值。`boot` 是网关进程的启动随机串：同一 ID 的租约换了 `boot`，说明前一个进程已经不在
-/// （或两台进程配了同一个 `GATEWAY_ID`）。
+/// （或两台进程配了同一个 `FLARE_CORE_ACCESS_GATEWAY_ID`）。
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GatewayLease {
     #[serde(default)]
@@ -103,7 +103,7 @@ pub struct GatewayLease {
     pub boot: String,
 }
 
-/// Online 会话 Redis：`SIGNALING_ONLINE_REDIS_URL`，否则 `services.signaling_online.redis` 指向的
+/// Online 会话 Redis：`FLARE_CORE_SIGNALING_ONLINE_REDIS_URL`，否则 `services.signaling_online.redis` 指向的
 /// profile。两者都没有时返回 `None`，调用方不启用租约（网关不写、路由不查），行为与以前一致。
 pub fn session_redis_url(app: &FlareAppConfig) -> Option<String> {
     std::env::var(SESSION_REDIS_URL_ENV)

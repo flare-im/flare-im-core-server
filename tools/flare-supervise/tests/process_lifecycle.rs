@@ -18,9 +18,9 @@ use tokio::{
 /// 等待外部进程（监管器启动、子进程就绪、停机结束）的上限，只用来防挂死，不是被测语义：
 /// 子进程是否在宽限内被 SIGTERM 停下、是否被 SIGKILL，看监管器日志里的退出状态与
 /// 停机用时。并行构建满载时起一个进程就可能要好几秒（原先 3 s 的就绪上限失败过），
-/// 默认 60 s，可用 `FLARE_SUPERVISE_TEST_WAIT_SECS` 调整。
+/// 默认 60 s，可用 `FLARE_CORE_SUPERVISE_TEST_WAIT_SECS` 调整。
 fn wait_budget() -> Duration {
-    let seconds = std::env::var("FLARE_SUPERVISE_TEST_WAIT_SECS")
+    let seconds = std::env::var("FLARE_CORE_SUPERVISE_TEST_WAIT_SECS")
         .ok()
         .and_then(|value| value.parse::<u64>().ok())
         .filter(|seconds| *seconds > 0)

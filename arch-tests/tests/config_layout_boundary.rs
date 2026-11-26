@@ -73,8 +73,8 @@ fn config_root_documents_all_merge_layers() {
         "shared/*.toml",
         "services/*.toml",
         "overrides/*.toml",
-        "environments/{FLARE_ENV}.toml",
-        "FLARE_CONFIG_PATH",
+        "environments/{FLARE_CORE_ENV}.toml",
+        "FLARE_CORE_CONFIG_PATH",
     ] {
         assert!(
             readme.contains(required),
@@ -288,12 +288,12 @@ fn base_config_defaults_still_point_at_local_dev() {
     let base = fs::read_to_string(root.join("config/base.toml")).expect("read base.toml");
 
     for expected in [
-        "${FLARE_POSTGRES_URL:-postgres://flare:flare123@localhost:25432/flare2}",
-        "${FLARE_REDIS_URL_BASE:-redis://localhost:26379}",
-        "${FLARE_NATS_URL:-nats://127.0.0.1:24222}",
-        "${FLARE_KAFKA_BROKERS:-127.0.0.1:29092}",
-        "${FLARE_S3_ENDPOINT:-http://127.0.0.1:29000}",
-        "${FLARE_CONSUL_ENDPOINT:-http://localhost:28500}",
+        "${FLARE_CORE_POSTGRES_URL:-postgres://flare:flare123@localhost:25432/flare2}",
+        "${FLARE_CORE_REDIS_URL_BASE:-redis://localhost:26379}",
+        "${FLARE_CORE_NATS_URL:-nats://127.0.0.1:24222}",
+        "${FLARE_CORE_KAFKA_BROKERS:-127.0.0.1:29092}",
+        "${FLARE_CORE_S3_ENDPOINT:-http://127.0.0.1:29000}",
+        "${FLARE_CORE_CONSUL_ENDPOINT:-http://localhost:28500}",
     ] {
         assert!(
             base.contains(expected),

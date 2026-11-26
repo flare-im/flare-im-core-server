@@ -4,7 +4,7 @@
 //! （[`VerifiedStaffContext`]），不带任何未签名的身份头；租户只取自签名。写操作的审计原因与
 //! 幂等键已由中间件强制，这里记审计日志并在成功后发 `flare.audit.effect.v1`；会话成员、用户
 //! 设备、在线状态、推送决策链四条敏感读也记一条审计日志。每次下游调用都受
-//! `FLARE_ADMIN_GATEWAY_GRPC_REQUEST_TIMEOUT_SECS` 限时。
+//! `FLARE_CORE_ADMIN_GATEWAY_GRPC_REQUEST_TIMEOUT_SECS` 限时。
 use axum::{Json, extract::Extension, http::HeaderMap};
 use flare_core_base::context::keys;
 use flare_grpc_proto::capability::SetTenantCapabilitySwitchRequest;
@@ -44,7 +44,7 @@ use crate::application::admin_ops::{
 
 /// Admin Gateway 的可选 Capability 下游（租户运行时、能力目录与开关、插件、Hook 治理）。
 ///
-/// `FLARE_ADMIN_GATEWAY_GRPC_CAPABILITY_SERVICE_URL` 设为空串时为 `None`，经它的路由回 503，
+/// `FLARE_CORE_ADMIN_GATEWAY_GRPC_CAPABILITY_SERVICE_URL` 设为空串时为 `None`，经它的路由回 503，
 /// 其余路由不受影响。
 pub struct AdminCapabilityDownstream {
     pub config: CapabilityDownstreamConfig,

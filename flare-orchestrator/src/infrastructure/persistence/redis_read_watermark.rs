@@ -130,10 +130,10 @@ impl ReadWatermarkRepository for RedisReadWatermarkRepository {
 mod tests {
     use super::*;
 
-    /// Runs the scripts against a real Redis. Set `FLARE_TEST_REDIS_URL`
+    /// Runs the scripts against a real Redis. Set `FLARE_CORE_TEST_REDIS_URL`
     /// (for example `redis://127.0.0.1:26379/15`) to enable; skipped otherwise.
     async fn live_repository() -> Option<RedisReadWatermarkRepository> {
-        let url = std::env::var("FLARE_TEST_REDIS_URL").ok()?;
+        let url = std::env::var("FLARE_CORE_TEST_REDIS_URL").ok()?;
         let client = redis::Client::open(url).expect("redis url");
         let connection = client
             .get_connection_manager()
@@ -153,7 +153,7 @@ mod tests {
     #[tokio::test]
     async fn live_redis_advance_is_strict_per_reader_and_rollback_is_fenced() {
         let Some(repo) = live_repository().await else {
-            eprintln!("FLARE_TEST_REDIS_URL not set; skipping live Redis watermark test");
+            eprintln!("FLARE_CORE_TEST_REDIS_URL not set; skipping live Redis watermark test");
             return;
         };
         let tenant = format!("test-{}", uuid::Uuid::new_v4());

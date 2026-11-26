@@ -21,13 +21,13 @@ Code layout: the crate follows the shared server skeleton (`application/`, `infr
 
 | Environment variable | Description | Default |
 |----------|------|------|
-| `PUSH_PROXY_LISTEN` | gRPC listen address | `0.0.0.0:50091` |
-| `PUSH_PROXY_JETSTREAM_URL` | JetStream address | Same as the push config or `nats://127.0.0.1:24222` |
-| `PUSH_PROXY_PUSH_REQUEST_TOPIC` | Message-push inbound topic | `flare.im.push.messages` |
-| `PUSH_PROXY_PUSH_ENVELOPE_TOPIC` | Notification/custom unified envelope topic | `flare.im.push.envelope` |
-| `PUSH_PROXY_PUSH_ONLINE_TOPIC` | Online push task topic | `flare.im.push.online` |
-| `PUSH_PROXY_PUSH_OFFLINE_TOPIC` | Offline push task topic | `flare.im.push.offline` |
-| `PUSH_PROXY_JETSTREAM_TIMEOUT_MS` | JetStream send timeout (milliseconds) | `5000` |
+| `FLARE_CORE_PUSH_PROXY_LISTEN` | gRPC listen address | `0.0.0.0:50091` |
+| `FLARE_CORE_PUSH_PROXY_JETSTREAM_URL` | JetStream address | Same as the push config or `nats://127.0.0.1:24222` |
+| `FLARE_CORE_PUSH_PROXY_PUSH_REQUEST_TOPIC` | Message-push inbound topic | `flare.im.push.messages` |
+| `FLARE_CORE_PUSH_PROXY_PUSH_ENVELOPE_TOPIC` | Notification/custom unified envelope topic | `flare.im.push.envelope` |
+| `FLARE_CORE_PUSH_PROXY_PUSH_ONLINE_TOPIC` | Online push task topic | `flare.im.push.online` |
+| `FLARE_CORE_PUSH_PROXY_PUSH_OFFLINE_TOPIC` | Offline push task topic | `flare.im.push.offline` |
+| `FLARE_CORE_PUSH_PROXY_JETSTREAM_TIMEOUT_MS` | JetStream send timeout (milliseconds) | `5000` |
 
 It can also be indirectly influenced at bootstrap via the JetStream config reference (`push_server.jetstream`) in application configs such as `config/services/push-server.toml`.
 
@@ -38,8 +38,8 @@ It can also be indirectly influenced at bootstrap via the JetStream config refer
 cargo run -p flare-push-proxy
 
 # Specify the listen port and JetStream
-PUSH_PROXY_LISTEN=0.0.0.0:50091 \
-PUSH_PROXY_JETSTREAM_URL=nats://127.0.0.1:24222 \
+FLARE_CORE_PUSH_PROXY_LISTEN=0.0.0.0:50091 \
+FLARE_CORE_PUSH_PROXY_JETSTREAM_URL=nats://127.0.0.1:24222 \
 cargo run -p flare-push-proxy
 ```
 
@@ -48,4 +48,4 @@ cargo run -p flare-push-proxy
 - **Proxy**: a stateless gRPC entry point, responsible only for authentication (optional), parameter validation, and writing to MQ.
 - **Server**: consumes `flare.im.push.messages`, `flare.im.push.events`, `flare.im.push.envelope`, and `flare.im.push.handoff`, checks per-device reachability, generates `PushTaskEnvelope`s (one online task per recipient batch, one offline task per bound device that is not live), and then writes them to the online/offline worker topics. A handoff produces catch-up offline tasks for the handed-off device only.
 
-`PUSH_PROXY_PUSH_ENVELOPE_TOPIC` must match the Push Server's `push_envelope_topic`, otherwise notifications and custom pushes will not be received by the unified-envelope consumer.
+`FLARE_CORE_PUSH_PROXY_PUSH_ENVELOPE_TOPIC` must match the Push Server's `push_envelope_topic`, otherwise notifications and custom pushes will not be received by the unified-envelope consumer.

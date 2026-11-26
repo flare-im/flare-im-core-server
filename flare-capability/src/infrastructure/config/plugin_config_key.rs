@@ -1,5 +1,5 @@
 //! Envelope encryption of plugin configuration secrets at rest: AES-256-GCM under a key from
-//! `FLARE_PLUGIN_CONFIG_KEY`.
+//! `FLARE_CORE_PLUGIN_CONFIG_KEY`.
 //!
 //! The variable is `<kid>:<base64 of 32 bytes>`, comma separated when rotating: the first key seals,
 //! all of them open. A value the manifest marks secret ([`PluginManifest::secret_configuration_paths`])
@@ -21,7 +21,7 @@ use serde_json::{Map, Value, json};
 
 use crate::domain::plugin::{AppPluginState, PluginRegistryError, RegistryResult};
 
-pub const PLUGIN_CONFIG_KEY_ENV: &str = "FLARE_PLUGIN_CONFIG_KEY";
+pub const PLUGIN_CONFIG_KEY_ENV: &str = "FLARE_CORE_PLUGIN_CONFIG_KEY";
 /// Marks an envelope; the value is its format.
 const ENVELOPE_MARK: &str = "$flareSecret";
 const ENVELOPE_FORMAT: &str = "aes-256-gcm/v1";
@@ -52,7 +52,7 @@ impl std::fmt::Debug for PluginConfigCipher {
 }
 
 fn invalid_key() -> FlareError {
-    FlareError::system("invalid FLARE_PLUGIN_CONFIG_KEY")
+    FlareError::system("invalid FLARE_CORE_PLUGIN_CONFIG_KEY")
 }
 
 fn is_envelope(value: &Value) -> bool {
@@ -121,7 +121,7 @@ impl PluginConfigCipher {
         .map_err(|_| FlareError::system("plugin configuration store unavailable"))?;
         if sealed {
             return Err(FlareError::system(
-                "stored plugin configuration holds secrets: FLARE_PLUGIN_CONFIG_KEY is required",
+                "stored plugin configuration holds secrets: FLARE_CORE_PLUGIN_CONFIG_KEY is required",
             ));
         }
         Ok(())
@@ -181,7 +181,7 @@ impl PluginConfigCipher {
     fn seal_value(&self, value: &Value, context: &str) -> RegistryResult<Value> {
         let key = self.keys.first().ok_or_else(|| {
             PluginRegistryError::Invalid(
-                "secret plugin configuration needs FLARE_PLUGIN_CONFIG_KEY".into(),
+                "secret plugin configuration needs FLARE_CORE_PLUGIN_CONFIG_KEY".into(),
             )
         })?;
         let plain = serde_json::to_vec(value).map_err(|_| PluginRegistryError::Unavailable)?;

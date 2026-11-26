@@ -76,25 +76,28 @@ impl HookRuntimeSettings {
         let circuit_defaults = HookCircuitPolicy::default();
         let executions = HookExecutionConfig {
             enabled: layered
-                .resolve_bool("FLARE_HOOK_EXECUTIONS_ENABLED", "hook_executions.enabled")
+                .resolve_bool(
+                    "FLARE_CORE_HOOK_EXECUTIONS_ENABLED",
+                    "hook_executions.enabled",
+                )
                 .unwrap_or(defaults.enabled),
             buffer_capacity: layered
                 .resolve_usize(
-                    "FLARE_HOOK_EXECUTIONS_BUFFER_CAPACITY",
+                    "FLARE_CORE_HOOK_EXECUTIONS_BUFFER_CAPACITY",
                     "hook_executions.buffer_capacity",
                 )
                 .filter(|n| (100..=1_000_000).contains(n))
                 .unwrap_or(defaults.buffer_capacity),
             batch_size: layered
                 .resolve_usize(
-                    "FLARE_HOOK_EXECUTIONS_BATCH_SIZE",
+                    "FLARE_CORE_HOOK_EXECUTIONS_BATCH_SIZE",
                     "hook_executions.batch_size",
                 )
                 .filter(|n| (1..=5_000).contains(n))
                 .unwrap_or(defaults.batch_size),
             flush_interval: layered
                 .resolve_u64(
-                    "FLARE_HOOK_EXECUTIONS_FLUSH_INTERVAL_MS",
+                    "FLARE_CORE_HOOK_EXECUTIONS_FLUSH_INTERVAL_MS",
                     "hook_executions.flush_interval_ms",
                 )
                 .filter(|n| (50..=60_000).contains(n))
@@ -102,32 +105,35 @@ impl HookRuntimeSettings {
                 .unwrap_or(defaults.flush_interval),
             success_sample_ratio: resolve_ratio(
                 layered,
-                "FLARE_HOOK_EXECUTIONS_SUCCESS_SAMPLE_RATIO",
+                "FLARE_CORE_HOOK_EXECUTIONS_SUCCESS_SAMPLE_RATIO",
                 "hook_executions.success_sample_ratio",
             )
             .unwrap_or(defaults.success_sample_ratio),
         };
         let circuit = HookCircuitPolicy {
             enabled: layered
-                .resolve_bool("FLARE_HOOK_CIRCUIT_ENABLED", "hook_circuit.enabled")
+                .resolve_bool("FLARE_CORE_HOOK_CIRCUIT_ENABLED", "hook_circuit.enabled")
                 .unwrap_or(circuit_defaults.enabled),
             failure_threshold: layered
                 .resolve_u32(
-                    "FLARE_HOOK_CIRCUIT_FAILURE_THRESHOLD",
+                    "FLARE_CORE_HOOK_CIRCUIT_FAILURE_THRESHOLD",
                     "hook_circuit.failure_threshold",
                 )
                 .filter(|n| (1..=1_000).contains(n))
                 .unwrap_or(circuit_defaults.failure_threshold),
             failure_window: layered
                 .resolve_u64(
-                    "FLARE_HOOK_CIRCUIT_FAILURE_WINDOW_SECS",
+                    "FLARE_CORE_HOOK_CIRCUIT_FAILURE_WINDOW_SECS",
                     "hook_circuit.failure_window_secs",
                 )
                 .filter(|n| (1..=3_600).contains(n))
                 .map(Duration::from_secs)
                 .unwrap_or(circuit_defaults.failure_window),
             open_for: layered
-                .resolve_u64("FLARE_HOOK_CIRCUIT_OPEN_SECS", "hook_circuit.open_secs")
+                .resolve_u64(
+                    "FLARE_CORE_HOOK_CIRCUIT_OPEN_SECS",
+                    "hook_circuit.open_secs",
+                )
                 .filter(|n| (1..=3_600).contains(n))
                 .map(Duration::from_secs)
                 .unwrap_or(circuit_defaults.open_for),

@@ -218,11 +218,11 @@ mod tests {
     }
 
     /// 锁、已知网关、租约、连接索引与退役脚本按约定工作。
-    /// Run with `FLARE_TEST_REDIS_URL` pointing at an isolated Redis instance.
+    /// Run with `FLARE_CORE_TEST_REDIS_URL` pointing at an isolated Redis instance.
     #[tokio::test]
-    #[ignore = "requires FLARE_TEST_REDIS_URL"]
+    #[ignore = "requires FLARE_CORE_TEST_REDIS_URL"]
     async fn sweep_primitives_follow_the_gateway_lease_contract() {
-        let url = std::env::var("FLARE_TEST_REDIS_URL").expect("FLARE_TEST_REDIS_URL");
+        let url = std::env::var("FLARE_CORE_TEST_REDIS_URL").expect("FLARE_CORE_TEST_REDIS_URL");
         let client = redis::Client::open(url.as_str()).unwrap();
         let repository = RedisGatewaySweepRepository::new(client.clone());
         let mut conn = client.get_multiplexed_async_connection().await.unwrap();

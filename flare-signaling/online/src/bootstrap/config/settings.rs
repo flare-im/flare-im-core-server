@@ -29,7 +29,7 @@ impl OnlineConfig {
         let service_config = app.signaling_online_service();
 
         // 解析 Redis 配置引用
-        let redis_url = env::var("SIGNALING_ONLINE_REDIS_URL")
+        let redis_url = env::var("FLARE_CORE_SIGNALING_ONLINE_REDIS_URL")
             .ok()
             .or_else(|| {
                 if let Some(redis_name) = &service_config.redis {
@@ -44,13 +44,13 @@ impl OnlineConfig {
         // 会话 TTL 是网关宕机清扫之外的第二道保险。活连接的续期由客户端心跳触发（网关按连接
         // 节流至多 10s 一次，心跳间隔又小于网关 90s 的判死时限），远小于 600s，不会误过期；
         // 网关没了的会话最迟 10 分钟消失。
-        let redis_ttl_seconds = env::var("SIGNALING_ONLINE_REDIS_TTL")
+        let redis_ttl_seconds = env::var("FLARE_CORE_SIGNALING_ONLINE_REDIS_TTL")
             .ok()
             .and_then(|value| value.parse::<u64>().ok())
             .or(service_config.online_ttl_seconds)
             .unwrap_or(600);
 
-        let presence_prefix = env::var("SIGNALING_ONLINE_PRESENCE_PREFIX")
+        let presence_prefix = env::var("FLARE_CORE_SIGNALING_ONLINE_PRESENCE_PREFIX")
             .ok()
             .or_else(|| service_config.presence_prefix.clone())
             .unwrap_or_else(|| "presence:user".to_string());
@@ -58,11 +58,11 @@ impl OnlineConfig {
         // KickTenant 踢连接要让网关真的关 socket：复用 api-gateway / signaling-gateway 已有的
         // `{namespace}:kick` 频道（token_store profile）。
         let token_store = app.redis_profile("token_store");
-        let kick_redis_url = env::var("SIGNALING_ONLINE_KICK_REDIS_URL")
+        let kick_redis_url = env::var("FLARE_CORE_SIGNALING_ONLINE_KICK_REDIS_URL")
             .ok()
             .or_else(|| token_store.map(|profile| profile.url.clone()))
             .unwrap_or_else(|| redis_url.clone());
-        let kick_channel = env::var("SIGNALING_ONLINE_KICK_CHANNEL")
+        let kick_channel = env::var("FLARE_CORE_SIGNALING_ONLINE_KICK_CHANNEL")
             .ok()
             .filter(|value| !value.trim().is_empty())
             .unwrap_or_else(|| {
@@ -72,34 +72,38 @@ impl OnlineConfig {
                 format!("{namespace}:kick")
             });
 
-        let tenant_runtime_postgres_url = env::var("SIGNALING_ONLINE_TENANT_RUNTIME_POSTGRES_URL")
-            .ok()
-            .filter(|value| !value.trim().is_empty())
-            .or_else(|| {
-                app.postgres_profile("tenant_runtime")
-                    .map(|profile| profile.url.clone())
-            });
-        let tenant_policy = TenantAccessPolicy::from_env("SIGNALING_ONLINE_TENANT_POLICY")
-            .map_err(flare_server_core::error::FlareError::system)?
-            .unwrap_or_default();
+        let tenant_runtime_postgres_url =
+            env::var("FLARE_CORE_SIGNALING_ONLINE_TENANT_RUNTIME_POSTGRES_URL")
+                .ok()
+                .filter(|value| !value.trim().is_empty())
+                .or_else(|| {
+                    app.postgres_profile("tenant_runtime")
+                        .map(|profile| profile.url.clone())
+                });
+        let tenant_policy =
+            TenantAccessPolicy::from_env("FLARE_CORE_SIGNALING_ONLINE_TENANT_POLICY")
+                .map_err(flare_server_core::error::FlareError::system)?
+                .unwrap_or_default();
         if tenant_policy == TenantAccessPolicy::Strict && tenant_runtime_postgres_url.is_none() {
             return Err(flare_server_core::error::FlareError::system(
-                "SIGNALING_ONLINE_TENANT_POLICY=strict requires tenant_runtime Postgres",
+                "FLARE_CORE_SIGNALING_ONLINE_TENANT_POLICY=strict requires tenant_runtime Postgres",
             ));
         }
-        let max_online_devices_per_user = env::var("SIGNALING_ONLINE_MAX_DEVICES_PER_USER")
-            .ok()
-            .map(|value| value.parse::<u32>())
-            .transpose()
-            .map_err(|_| {
-                flare_server_core::error::FlareError::system(
-                    "SIGNALING_ONLINE_MAX_DEVICES_PER_USER must be an unsigned integer",
-                )
-            })?
-            .unwrap_or(0);
+        let max_online_devices_per_user = env::var(
+            "FLARE_CORE_SIGNALING_ONLINE_MAX_DEVICES_PER_USER",
+        )
+        .ok()
+        .map(|value| value.parse::<u32>())
+        .transpose()
+        .map_err(|_| {
+            flare_server_core::error::FlareError::system(
+                "FLARE_CORE_SIGNALING_ONLINE_MAX_DEVICES_PER_USER must be an unsigned integer",
+            )
+        })?
+        .unwrap_or(0);
 
         // 没有缺省地址：Push Proxy 在哪、要不要接由部署决定，不配就不调用它。
-        let push_proxy_url = env::var("SIGNALING_ONLINE_PUSH_PROXY_URL")
+        let push_proxy_url = env::var("FLARE_CORE_SIGNALING_ONLINE_PUSH_PROXY_URL")
             .ok()
             .map(|value| value.trim().to_string())
             .filter(|value| !value.is_empty());

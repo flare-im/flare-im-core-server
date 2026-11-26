@@ -1,11 +1,11 @@
 //! Window events through a real NATS JetStream (`nats-server -js`). Marked `#[ignore]`: run with
-//! `FLARE_USAGE_TEST_NATS_URL=nats://127.0.0.1:<port> cargo test -p flare-im-core-usage -- --ignored`.
+//! `FLARE_CORE_USAGE_TEST_NATS_URL=nats://127.0.0.1:<port> cargo test -p flare-im-core-usage -- --ignored`.
 
 use std::time::Duration;
 
 use flare_im_core_usage::{UsageEvent, UsageReporter, user_hash};
 
-const ENV_NATS_URL: &str = "FLARE_USAGE_TEST_NATS_URL";
+const ENV_NATS_URL: &str = "FLARE_CORE_USAGE_TEST_NATS_URL";
 
 fn nats_url() -> String {
     std::env::var(ENV_NATS_URL)
@@ -13,7 +13,7 @@ fn nats_url() -> String {
 }
 
 #[tokio::test]
-#[ignore = "needs FLARE_USAGE_TEST_NATS_URL (nats-server -js)"]
+#[ignore = "needs FLARE_CORE_USAGE_TEST_NATS_URL (nats-server -js)"]
 async fn the_shutdown_flush_lands_once_on_the_usage_stream() {
     let url = nats_url();
     let app = format!("it-{}", std::process::id());

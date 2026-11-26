@@ -43,7 +43,7 @@ impl OfflineDeliveryBackend {
             "disabled" | "off" | "none" => Self::Disabled,
             _ => {
                 return Err(FlareError::system(
-                    "unsupported PUSH_WORKER_OFFLINE_DELIVERY_BACKEND",
+                    "unsupported FLARE_CORE_PUSH_WORKER_OFFLINE_DELIVERY_BACKEND",
                 ));
             }
         })
@@ -104,14 +104,17 @@ impl ConsumerConcurrency {
                 .unwrap_or(default)
         };
         Self {
-            online: read("PUSH_WORKER_ONLINE_CONCURRENCY", defaults.online),
-            offline: read("PUSH_WORKER_OFFLINE_CONCURRENCY", defaults.offline),
+            online: read("FLARE_CORE_PUSH_WORKER_ONLINE_CONCURRENCY", defaults.online),
+            offline: read(
+                "FLARE_CORE_PUSH_WORKER_OFFLINE_CONCURRENCY",
+                defaults.offline,
+            ),
             offline_group: read(
-                "PUSH_WORKER_OFFLINE_GROUP_CONCURRENCY",
+                "FLARE_CORE_PUSH_WORKER_OFFLINE_GROUP_CONCURRENCY",
                 defaults.offline_group,
             ),
             offline_bulk: read(
-                "PUSH_WORKER_OFFLINE_BULK_CONCURRENCY",
+                "FLARE_CORE_PUSH_WORKER_OFFLINE_BULK_CONCURRENCY",
                 defaults.offline_bulk,
             ),
         }
@@ -152,7 +155,7 @@ pub struct PushWorkerConfig {
     /// 离线推送后端：outbox/getui/fcm/apns/mobile/disabled。生产环境必须显式配置，且不接受 outbox。
     pub offline_delivery_backend: OfflineDeliveryBackend,
     pub offline_mobile_providers: Vec<OfflineDeliveryBackend>,
-    /// 离线推送 outbox Redis 地址；None 表示禁用（PUSH_WORKER_OFFLINE_REDIS_URL=off）
+    /// 离线推送 outbox Redis 地址；None 表示禁用（FLARE_CORE_PUSH_WORKER_OFFLINE_REDIS_URL=off）
     pub offline_outbox_redis_url: Option<String>,
     /// 离线推送 outbox Stream key
     pub offline_outbox_stream: String,
@@ -231,29 +234,30 @@ impl PushWorkerConfig {
             }
         };
 
-        let jetstream_url = env::var("PUSH_WORKER_JETSTREAM_URL")
+        let jetstream_url = env::var("FLARE_CORE_PUSH_WORKER_JETSTREAM_URL")
             .ok()
             .or_else(|| jetstream_profile.map(|cfg| cfg.url.clone()))
             .unwrap_or_else(|| "nats://127.0.0.1:24222".to_string());
-        let jetstream_timeout_ms = env::var("PUSH_WORKER_JETSTREAM_TIMEOUT_MS")
+        let jetstream_timeout_ms = env::var("FLARE_CORE_PUSH_WORKER_JETSTREAM_TIMEOUT_MS")
             .ok()
             .and_then(|v| v.parse::<u64>().ok())
             .or_else(|| jetstream_profile.and_then(|cfg| cfg.timeout_ms))
             .unwrap_or(5_000);
-        let jetstream_retries = env::var("PUSH_WORKER_JETSTREAM_RETRIES")
+        let jetstream_retries = env::var("FLARE_CORE_PUSH_WORKER_JETSTREAM_RETRIES")
             .ok()
             .and_then(|v| v.parse::<u32>().ok())
             .or_else(|| jetstream_profile.and_then(|cfg| cfg.retries))
             .unwrap_or(8);
-        let jetstream_retry_backoff_ms = env::var("PUSH_WORKER_JETSTREAM_RETRY_BACKOFF_MS")
-            .ok()
-            .and_then(|v| v.parse::<u64>().ok())
-            .or_else(|| jetstream_profile.and_then(|cfg| cfg.retry_backoff_ms))
-            .unwrap_or(25);
+        let jetstream_retry_backoff_ms =
+            env::var("FLARE_CORE_PUSH_WORKER_JETSTREAM_RETRY_BACKOFF_MS")
+                .ok()
+                .and_then(|v| v.parse::<u64>().ok())
+                .or_else(|| jetstream_profile.and_then(|cfg| cfg.retry_backoff_ms))
+                .unwrap_or(25);
 
-        let consumer_group = env::var("PUSH_WORKER_CONSUMER_GROUP")
+        let consumer_group = env::var("FLARE_CORE_PUSH_WORKER_CONSUMER_GROUP")
             .unwrap_or_else(|_| PUSH_WORKER_GROUP_DEFAULT.to_string());
-        let kafka_brokers = env::var("PUSH_WORKER_KAFKA_BROKERS")
+        let kafka_brokers = env::var("FLARE_CORE_PUSH_WORKER_KAFKA_BROKERS")
             .ok()
             .map(|v| {
                 v.split(',')
@@ -265,77 +269,78 @@ impl PushWorkerConfig {
             .filter(|v| !v.is_empty())
             .or_else(|| kafka_profile.map(|p| p.brokers.clone()))
             .unwrap_or_else(|| vec!["127.0.0.1:29092".to_string()]);
-        let kafka_client_id = env::var("PUSH_WORKER_KAFKA_CLIENT_ID")
+        let kafka_client_id = env::var("FLARE_CORE_PUSH_WORKER_KAFKA_CLIENT_ID")
             .ok()
             .or_else(|| kafka_profile.and_then(|p| p.client_id.clone()))
             .unwrap_or_else(|| "flare-im-push-worker".to_string());
         let kafka_options = kafka_profile.map(|p| p.options.clone()).unwrap_or_default();
 
-        let push_online_topic = env::var("PUSH_WORKER_PUSH_ONLINE_TOPIC")
+        let push_online_topic = env::var("FLARE_CORE_PUSH_WORKER_PUSH_ONLINE_TOPIC")
             .ok()
             .or_else(|| service.push_online_topic.clone())
             .unwrap_or_else(|| TOPIC_PUSH_ONLINE.to_string());
-        let push_offline_topic = env::var("PUSH_WORKER_PUSH_OFFLINE_TOPIC")
+        let push_offline_topic = env::var("FLARE_CORE_PUSH_WORKER_PUSH_OFFLINE_TOPIC")
             .ok()
             .or_else(|| service.push_offline_topic.clone())
             .unwrap_or_else(|| TOPIC_PUSH_OFFLINE.to_string());
         // 另外两条通道只走环境变量，缺省与 Push Server 的同名设置一致。
-        let push_offline_group_topic = env::var("PUSH_WORKER_PUSH_OFFLINE_GROUP_TOPIC")
+        let push_offline_group_topic = env::var("FLARE_CORE_PUSH_WORKER_PUSH_OFFLINE_GROUP_TOPIC")
             .ok()
             .filter(|value| !value.trim().is_empty())
             .unwrap_or_else(|| TOPIC_PUSH_OFFLINE_GROUP.to_string());
-        let push_offline_bulk_topic = env::var("PUSH_WORKER_PUSH_OFFLINE_BULK_TOPIC")
+        let push_offline_bulk_topic = env::var("FLARE_CORE_PUSH_WORKER_PUSH_OFFLINE_BULK_TOPIC")
             .ok()
             .filter(|value| !value.trim().is_empty())
             .unwrap_or_else(|| TOPIC_PUSH_OFFLINE_BULK.to_string());
-        let push_dlq_topic = env::var("PUSH_WORKER_PUSH_DLQ_TOPIC")
+        let push_dlq_topic = env::var("FLARE_CORE_PUSH_WORKER_PUSH_DLQ_TOPIC")
             .ok()
             .or_else(|| service.push_dlq_topic.clone())
             .unwrap_or_else(|| TOPIC_PUSH_DLQ.to_string());
 
-        let online_service_endpoint = env::var("PUSH_WORKER_ONLINE_SERVICE_ENDPOINT")
+        let online_service_endpoint = env::var("FLARE_CORE_PUSH_WORKER_ONLINE_SERVICE_ENDPOINT")
             .ok()
             .unwrap_or_else(|| default_signaling_online_grpc_endpoint(app));
 
-        let access_gateway_static_endpoint = env::var("ACCESS_GATEWAY_GRPC_ENDPOINT").ok();
-        let offline_parking_capacity = env::var("PUSH_WORKER_OFFLINE_PARKING_CAPACITY")
+        let access_gateway_static_endpoint =
+            env::var("FLARE_CORE_ACCESS_GATEWAY_GRPC_ENDPOINT").ok();
+        let offline_parking_capacity = env::var("FLARE_CORE_PUSH_WORKER_OFFLINE_PARKING_CAPACITY")
             .ok()
             .and_then(|value| value.parse::<usize>().ok())
             .or(service.offline_parking_capacity)
             .unwrap_or(4096);
         let offline_delivery_backend = resolve_offline_delivery_backend(
-            env::var("PUSH_WORKER_OFFLINE_DELIVERY_BACKEND")
+            env::var("FLARE_CORE_PUSH_WORKER_OFFLINE_DELIVERY_BACKEND")
                 .ok()
                 .as_deref(),
-            &env::var("FLARE_ENV").unwrap_or_default(),
+            &env::var("FLARE_CORE_ENV").unwrap_or_default(),
         )?;
         let offline_mobile_providers = mobile_providers(
             offline_delivery_backend,
-            non_empty_env("PUSH_WORKER_OFFLINE_PROVIDERS").as_deref(),
+            non_empty_env("FLARE_CORE_PUSH_WORKER_OFFLINE_PROVIDERS").as_deref(),
         )?;
         let offline_outbox_redis_url = resolve_offline_outbox_redis_url(
-            env::var("PUSH_WORKER_OFFLINE_REDIS_URL").ok(),
+            env::var("FLARE_CORE_PUSH_WORKER_OFFLINE_REDIS_URL").ok(),
             app.redis_profile("push").map(|profile| profile.url.clone()),
         );
-        let offline_outbox_stream = env::var("PUSH_WORKER_OFFLINE_OUTBOX_STREAM")
+        let offline_outbox_stream = env::var("FLARE_CORE_PUSH_WORKER_OFFLINE_OUTBOX_STREAM")
             .ok()
             .filter(|value| !value.trim().is_empty())
             .unwrap_or_else(|| "flare:im:push:offline:outbox".to_string());
-        let offline_outbox_maxlen = env::var("PUSH_WORKER_OFFLINE_OUTBOX_MAXLEN")
+        let offline_outbox_maxlen = env::var("FLARE_CORE_PUSH_WORKER_OFFLINE_OUTBOX_MAXLEN")
             .ok()
             .and_then(|value| value.parse::<usize>().ok())
             .unwrap_or(100_000);
         let push_redis_profile_url = app.redis_profile("push").map(|profile| profile.url.clone());
-        let device_token_redis_url = env::var("PUSH_WORKER_DEVICE_TOKEN_REDIS_URL")
+        let device_token_redis_url = env::var("FLARE_CORE_PUSH_WORKER_DEVICE_TOKEN_REDIS_URL")
             .ok()
             .filter(|value| !value.trim().is_empty())
             .or(push_redis_profile_url)
             .unwrap_or_else(|| "redis://127.0.0.1:6379".to_string());
-        let device_token_key_prefix = env::var("PUSH_WORKER_DEVICE_TOKEN_KEY_PREFIX")
+        let device_token_key_prefix = env::var("FLARE_CORE_PUSH_WORKER_DEVICE_TOKEN_KEY_PREFIX")
             .ok()
             .filter(|value| !value.trim().is_empty())
             .unwrap_or_else(|| "flare:im:push:device_tokens".to_string());
-        let binding_inactive_days = env::var("PUSH_WORKER_BINDING_INACTIVE_DAYS")
+        let binding_inactive_days = env::var("FLARE_CORE_PUSH_WORKER_BINDING_INACTIVE_DAYS")
             .ok()
             .and_then(|value| value.trim().parse::<u32>().ok())
             .filter(|days| *days > 0)
@@ -346,35 +351,36 @@ impl PushWorkerConfig {
         let binding_order =
             resolve_binding_order(service.binding_order.as_deref().unwrap_or_default())?;
         let vendor_limits = resolve_vendor_limits(service.vendors.as_ref())?;
-        let mobile_applications_file = non_empty_env("PUSH_WORKER_MOBILE_APPLICATIONS_FILE");
-        let mobile_snapshot_file = non_empty_env("PUSH_WORKER_MOBILE_SNAPSHOT_FILE");
+        let mobile_applications_file =
+            non_empty_env("FLARE_CORE_PUSH_WORKER_MOBILE_APPLICATIONS_FILE");
+        let mobile_snapshot_file = non_empty_env("FLARE_CORE_PUSH_WORKER_MOBILE_SNAPSHOT_FILE");
         if mobile_applications_file.is_some() && mobile_snapshot_file.is_some() {
             return Err(flare_server_core::FlareError::localized(
                 flare_server_core::ErrorCode::InvalidParameter,
                 "choose exactly one mobile credential source",
             ));
         }
-        let getui_default_ttl_ms = env::var("PUSH_WORKER_GETUI_DEFAULT_TTL_MS")
+        let getui_default_ttl_ms = env::var("FLARE_CORE_PUSH_WORKER_GETUI_DEFAULT_TTL_MS")
             .ok()
             .and_then(|value| value.parse::<u64>().ok())
             .unwrap_or(7_200_000);
-        let getui_request_timeout_ms = env::var("PUSH_WORKER_GETUI_REQUEST_TIMEOUT_MS")
+        let getui_request_timeout_ms = env::var("FLARE_CORE_PUSH_WORKER_GETUI_REQUEST_TIMEOUT_MS")
             .ok()
             .and_then(|value| value.parse::<u64>().ok())
             .unwrap_or(5_000);
-        let metrics_enabled = parse_bool_env("PUSH_WORKER_METRICS_ENABLED")
+        let metrics_enabled = parse_bool_env("FLARE_CORE_PUSH_WORKER_METRICS_ENABLED")
             .or(service.metrics_enabled)
             .unwrap_or(true);
-        let metrics_address = env::var("PUSH_WORKER_METRICS_ADDRESS")
+        let metrics_address = env::var("FLARE_CORE_PUSH_WORKER_METRICS_ADDRESS")
             .ok()
             .or_else(|| service.metrics_address.clone())
             .unwrap_or_else(|| "0.0.0.0".to_string());
-        let metrics_port = env::var("PUSH_WORKER_METRICS_PORT")
+        let metrics_port = env::var("FLARE_CORE_PUSH_WORKER_METRICS_PORT")
             .ok()
             .and_then(|value| value.parse::<u16>().ok())
             .or(service.metrics_port)
             .unwrap_or(19186);
-        let metrics_path = env::var("PUSH_WORKER_METRICS_PATH")
+        let metrics_path = env::var("FLARE_CORE_PUSH_WORKER_METRICS_PATH")
             .ok()
             .or_else(|| service.metrics_path.clone())
             .unwrap_or_else(|| "/metrics".to_string());
@@ -509,7 +515,7 @@ fn resolve_offline_delivery_backend(
     let Some(raw) = raw else {
         if production {
             return Err(FlareError::system(
-                "FLARE_ENV=production requires PUSH_WORKER_OFFLINE_DELIVERY_BACKEND to be set: choose fcm, apns, getui, jpush or mobile, or set it to disabled to run without offline push",
+                "FLARE_CORE_ENV=production requires FLARE_CORE_PUSH_WORKER_OFFLINE_DELIVERY_BACKEND to be set: choose fcm, apns, getui, jpush or mobile, or set it to disabled to run without offline push",
             ));
         }
         return Ok(OfflineDeliveryBackend::Disabled);
@@ -517,7 +523,7 @@ fn resolve_offline_delivery_backend(
     let backend = OfflineDeliveryBackend::parse(raw)?;
     if production && backend == OfflineDeliveryBackend::Outbox {
         return Err(FlareError::system(
-            "FLARE_ENV=production forbids the offline outbox backend: it stores tasks and delivers nothing; set PUSH_WORKER_OFFLINE_DELIVERY_BACKEND to fcm, apns, getui, jpush or mobile, or to disabled to run without offline push",
+            "FLARE_CORE_ENV=production forbids the offline outbox backend: it stores tasks and delivers nothing; set FLARE_CORE_PUSH_WORKER_OFFLINE_DELIVERY_BACKEND to fcm, apns, getui, jpush or mobile, or to disabled to run without offline push",
         ));
     }
     Ok(backend)
@@ -559,16 +565,16 @@ fn mobile_providers(
 
 fn reject_global_vendor_credentials() -> Result<()> {
     for name in [
-        "PUSH_WORKER_FCM_SERVICE_ACCOUNT_JSON",
-        "PUSH_WORKER_APNS_TEAM_ID",
-        "PUSH_WORKER_APNS_KEY_ID",
-        "PUSH_WORKER_APNS_PRIVATE_KEY",
-        "PUSH_WORKER_APNS_TOPIC",
-        "PUSH_WORKER_APNS_SANDBOX",
-        "PUSH_WORKER_GETUI_APP_ID",
-        "PUSH_WORKER_GETUI_APP_KEY",
-        "PUSH_WORKER_GETUI_MASTER_SECRET",
-        "PUSH_WORKER_GETUI_BASE_URL",
+        "FLARE_CORE_PUSH_WORKER_FCM_SERVICE_ACCOUNT_JSON",
+        "FLARE_CORE_PUSH_WORKER_APNS_TEAM_ID",
+        "FLARE_CORE_PUSH_WORKER_APNS_KEY_ID",
+        "FLARE_CORE_PUSH_WORKER_APNS_PRIVATE_KEY",
+        "FLARE_CORE_PUSH_WORKER_APNS_TOPIC",
+        "FLARE_CORE_PUSH_WORKER_APNS_SANDBOX",
+        "FLARE_CORE_PUSH_WORKER_GETUI_APP_ID",
+        "FLARE_CORE_PUSH_WORKER_GETUI_APP_KEY",
+        "FLARE_CORE_PUSH_WORKER_GETUI_MASTER_SECRET",
+        "FLARE_CORE_PUSH_WORKER_GETUI_BASE_URL",
     ] {
         if env::var_os(name).is_some() {
             return Err(FlareError::system(
@@ -812,7 +818,7 @@ mod tests {
                 assert!(
                     error
                         .to_string()
-                        .contains("PUSH_WORKER_OFFLINE_DELIVERY_BACKEND")
+                        .contains("FLARE_CORE_PUSH_WORKER_OFFLINE_DELIVERY_BACKEND")
                 );
             }
         }

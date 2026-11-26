@@ -65,10 +65,10 @@ enum PushTokenTarget {
     Channel(Channel),
 }
 
-/// Push Proxy 的静态 gRPC 地址：`FLARE_API_GATEWAY_GRPC_PUSH_PROXY_URL`，
+/// Push Proxy 的静态 gRPC 地址：`FLARE_CORE_API_GATEWAY_GRPC_PUSH_PROXY_URL`，
 /// 未配置或为空时取 single 拓扑地址；Push Proxy 不在同一容器的拓扑必须显式配置。
 pub(crate) fn push_proxy_url_from_env() -> String {
-    resolve_push_proxy_url(std::env::var("FLARE_API_GATEWAY_GRPC_PUSH_PROXY_URL").ok())
+    resolve_push_proxy_url(std::env::var("FLARE_CORE_API_GATEWAY_GRPC_PUSH_PROXY_URL").ok())
 }
 
 fn resolve_push_proxy_url(configured: Option<String>) -> String {
@@ -86,12 +86,13 @@ impl PushTokenClient {
         let url = url.trim();
         if !(url.starts_with("http://") || url.starts_with("https://")) {
             return Err(
-                "FLARE_API_GATEWAY_GRPC_PUSH_PROXY_URL must be an http:// or https:// gRPC address"
+                "FLARE_CORE_API_GATEWAY_GRPC_PUSH_PROXY_URL must be an http:// or https:// gRPC address"
                     .to_string(),
             );
         }
-        static_grpc_endpoint(url, StaticChannelPolicy::DEFAULT)
-            .map_err(|_| "FLARE_API_GATEWAY_GRPC_PUSH_PROXY_URL is not a valid URI".to_string())?;
+        static_grpc_endpoint(url, StaticChannelPolicy::DEFAULT).map_err(|_| {
+            "FLARE_CORE_API_GATEWAY_GRPC_PUSH_PROXY_URL is not a valid URI".to_string()
+        })?;
         Ok(Self {
             target: PushTokenTarget::Static(url.to_string()),
             request_timeout: Some(request_timeout),
@@ -718,7 +719,8 @@ mod tests {
             "stack compose runs push-proxy in its own container"
         );
         let gateway = service_block("api-gateway").expect("stack compose runs api-gateway");
-        let expected = format!("FLARE_API_GATEWAY_GRPC_PUSH_PROXY_URL: http://push-proxy:{port}");
+        let expected =
+            format!("FLARE_CORE_API_GATEWAY_GRPC_PUSH_PROXY_URL: http://push-proxy:{port}");
         assert!(
             gateway.contains(&expected.as_str()),
             "api-gateway in deploy/docker-compose.stack.yml must set `{expected}`"

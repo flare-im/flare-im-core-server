@@ -329,7 +329,7 @@ mod tests {
     }
     /// A throwaway Redis on a private socket, and a registry over it.
     async fn private_registry() -> (PrivateRedis, redis::Client, RedisDeviceTokenRegistry) {
-        let binary = std::env::var("FLARE_PUSH_TEST_REDIS_BIN").expect("explicit binary");
+        let binary = std::env::var("FLARE_CORE_PUSH_TEST_REDIS_BIN").expect("explicit binary");
         let directory = std::path::Path::new("/tmp")
             .join(format!("flare-push-binding-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir(&directory).unwrap();

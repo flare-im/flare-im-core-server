@@ -25,7 +25,7 @@ impl PostgresCapabilityPolicy {
 
     /// 启动时校验 `public.capability_service_settings` 是否存在，避免首包 Dispatch 才报错。
     ///
-    /// 典型误配：在库 A 执行了 `deploy/init.sql`，但 `DATABASE_URL` 指向库 B；或未设置 `DATABASE_URL` 时
+    /// 典型误配：在库 A 执行了 `deploy/init.sql`，但 `FLARE_CORE_CAPABILITY_DATABASE_URL` 指向库 B；或未设置 `FLARE_CORE_CAPABILITY_DATABASE_URL` 时
     /// 二进制默认连 `localhost:25432`，而脚本在 `5432` 执行。
     pub async fn assert_public_capability_schema(
         pool: &PgPool,
@@ -59,8 +59,8 @@ impl PostgresCapabilityPolicy {
         Err(flare_server_core::error::FlareError::system(format!(
             "missing table public.capability_service_settings on database {:?} (search_path={:?}). \
              Run flare-im-core-server/deploy/init.sql Hook+Capability section on **this** database. \
-             If you already ran init elsewhere, align DATABASE_URL host/port/dbname with that instance; \
-             unset DATABASE_URL defaults to postgresql://*:*@localhost:25432/flare2 (see config base.toml [postgres.media]) in flare-capability cmd.",
+             If you already ran init elsewhere, align FLARE_CORE_CAPABILITY_DATABASE_URL host/port/dbname with that instance; \
+             unset FLARE_CORE_CAPABILITY_DATABASE_URL defaults to postgresql://*:*@localhost:25432/flare2 (see config base.toml [postgres.media]) in flare-capability cmd.",
             row.0, row.1
         )))
     }

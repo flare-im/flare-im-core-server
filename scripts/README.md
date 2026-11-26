@@ -90,7 +90,7 @@ SMOKE_PG_CONTAINER=<postgres 容器名> \
 SMOKE_TENANT_ID=e2e-0123456789abcdef0123 \
 SMOKE_GRPC_INGEST_ENDPOINT=http://core:50182 \
 SMOKE_GRPC_SENDER_ID=<用户 A> SMOKE_GRPC_RECIPIENT_ID=<已是好友的用户 B> \
-SMOKE_GRPC_SIGNING_KEY_FILE=<600 文件：FLARE_INTERNAL_CTX_PRIVATE_KEY 的值> \
+SMOKE_GRPC_SIGNING_KEY_FILE=<600 文件：FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY 的值> \
 SMOKE_GRPC_DB_HOST=postgres SMOKE_GRPC_DB_USER=flare_core_app \
 SMOKE_GRPC_DB_PASSWORD_FILE=<600 文件：该角色口令> \
 ./scripts/smoke_message_flow.sh --mode grpc [--dry-run]
@@ -110,7 +110,7 @@ SMOKE_GRPC_DB_PASSWORD_FILE=<600 文件：该角色口令> \
 
 ```bash
 ./scripts/smoke_plugin_lifecycle.sh --prepare /tmp/plugin-smoke   # 空目录；现生成平台密钥与调用票据密钥
-set -a; . /tmp/plugin-smoke/core.env; set +a                     # FLARE_PLATFORM_PUBLIC_KEY、FLARE_PLUGIN_CALL_KEY_ID / _SIGNING_KEY
+set -a; . /tmp/plugin-smoke/core.env; set +a                     # FLARE_CORE_PLATFORM_PUBLIC_KEY、FLARE_CORE_PLUGIN_CALL_KEY_ID / _SIGNING_KEY
 ./scripts/start_server.sh
 PLUGIN_SMOKE_DIR=/tmp/plugin-smoke ./scripts/smoke_plugin_lifecycle.sh
 ```
@@ -225,22 +225,22 @@ pkill -f "flare-"
 
 ```bash
 # 北京网关（终端1）
-GATEWAY_ID=gateway-beijing-1 \
-GATEWAY_REGION=beijing \
-PORT=60051 \
+FLARE_CORE_ACCESS_GATEWAY_ID=gateway-beijing-1 \
+FLARE_CORE_ACCESS_GATEWAY_REGION=beijing \
+FLARE_CORE_ACCESS_GATEWAY_PORT=60051 \
 cargo run -p flare-signaling-gateway --bin flare-signaling-gateway
 
 # 上海网关（终端2）
-GATEWAY_ID=gateway-shanghai-1 \
-GATEWAY_REGION=shanghai \
-PORT=60052 \
+FLARE_CORE_ACCESS_GATEWAY_ID=gateway-shanghai-1 \
+FLARE_CORE_ACCESS_GATEWAY_REGION=shanghai \
+FLARE_CORE_ACCESS_GATEWAY_PORT=60052 \
 cargo run -p flare-signaling-gateway --bin flare-signaling-gateway
 ```
 
 **环境变量说明**：
-- `GATEWAY_ID` - 网关唯一标识（如：`gateway-beijing-1`）
-- `GATEWAY_REGION` - 网关所在地区（如：`beijing`、`shanghai`）
-- `PORT` - 网关监听端口（默认 60051）
+- `FLARE_CORE_ACCESS_GATEWAY_ID` - 网关唯一标识（如：`gateway-beijing-1`）
+- `FLARE_CORE_ACCESS_GATEWAY_REGION` - 网关所在地区（如：`beijing`、`shanghai`）
+- `FLARE_CORE_ACCESS_GATEWAY_PORT` - 网关监听端口（默认 60051）
 
 **注意事项**：
 - 多网关部署需要先启动核心服务（signaling-online、message-orchestrator、push-server）
@@ -517,9 +517,9 @@ tail -f /tmp/flare-access-gateway.log | grep -E "(connect|disconnect|login)"
 
 | 变量名 | 说明 | 默认值 |
 |--------|------|--------|
-| `GATEWAY_ID` | Access Gateway 唯一标识 | 自动生成 |
-| `GATEWAY_REGION` | Access Gateway 所在地区 | 无 |
-| `PORT` | Access Gateway 监听端口 | 60051 |
+| `FLARE_CORE_ACCESS_GATEWAY_ID` | Access Gateway 唯一标识 | 自动生成 |
+| `FLARE_CORE_ACCESS_GATEWAY_REGION` | Access Gateway 所在地区 | 无 |
+| `FLARE_CORE_ACCESS_GATEWAY_PORT` | Access Gateway 监听端口 | 60051 |
 | `DATABASE_URL` | PostgreSQL 连接URL | 从配置文件读取 |
 | `REDIS_URL` | Redis 连接URL | 从配置文件读取 |
 | `JETSTREAM_BOOTSTRAP_SERVERS` | JetStream 连接地址 | 从配置文件读取 |

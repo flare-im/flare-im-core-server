@@ -76,7 +76,7 @@ async fn build_notify_gate(
     Ok(Some((Arc::new(gate), Arc::new(waves))))
 }
 
-/// 推送决策链写在闸门所在的推送 Redis（`[redis.push]` 或 `PUSH_SERVER_GATE_REDIS_URL`）。只进有界
+/// 推送决策链写在闸门所在的推送 Redis（`[redis.push]` 或 `FLARE_CORE_PUSH_SERVER_GATE_REDIS_URL`）。只进有界
 /// 队列、后台批量写，Redis 不可用或地址写错时只少了决策链，推送照常。
 fn push_trace_recorder(config: &PushServerConfig) -> PushTraceRecorder {
     if !config.trace.enabled {

@@ -22,7 +22,7 @@ const READ_TIMEOUT: Duration = Duration::from_secs(3);
 
 pub struct StorageReaderMessageTargets {
     channel: Channel,
-    /// The Cell signer (`FLARE_INTERNAL_CTX_PRIVATE_KEY`); without it every lookup fails, so
+    /// The Cell signer (`FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY`); without it every lookup fails, so
     /// operations that need one are refused (retryable), never allowed unchecked.
     signer: Option<SignedContextSigner>,
 }

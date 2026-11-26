@@ -9,7 +9,7 @@
 //! - `UpsertClientPolicy`：按 version 幂等写 `tenant_client_policy`；水位前进时在同一事务里排队
 //!   `flare.access` / `flare.release` 通知，由后台中继发出。
 //!
-//! 所有投影 RPC 均验证平台公钥（`FLARE_PLATFORM_PUBLIC_KEY`）签的 worker 控制断言并绑定租户；
+//! 所有投影 RPC 均验证平台公钥（`FLARE_CORE_PLATFORM_PUBLIC_KEY`）签的 worker 控制断言并绑定租户；
 //! 内网监听不构成授权。员工不经这里：他们的 Staff 上下文只到 admin-gateway 与管理 RPC。
 
 use std::collections::HashMap;

@@ -197,7 +197,7 @@ sql/init.sql                 # 首次初始化数据库 schema
 - 源码仓库的 `config/services/*.toml` 继续按服务拆分，方便开发和代码所有权维护。
 - 发布包生成时合并为 `config/services/cloud-4c4g.toml`，避免服务器上出现一堆散配置。
 - 运维入口只使用 `release/deploy.env` 和远端 `shared/.env`；TOML 视作运行时内部文件。
-- 单机 4C4G 默认 `FLARE_MQ_DEFAULT_BACKEND=nats`，Kafka、Grafana、Loki、Tempo 不进入快速发布链路。
+- 单机 4C4G 默认 `FLARE_CORE_MQ_DEFAULT_BACKEND=nats`，Kafka、Grafana、Loki、Tempo 不进入快速发布链路。
 
 ## 一键远程操作
 
@@ -379,18 +379,18 @@ Flare Core 进程监听本机服务端口：
 
 ### DEP-08 单容器静态发现候选（尚未验收）
 
-`release/supervise-core.toml` 只在进程显式设置 `FLARE_REGISTRY_MODE=static`
+`release/supervise-core.toml` 只在进程显式设置 `FLARE_CORE_REGISTRY_MODE=static`
 时免除 Consul；它不会实现 DNS/SRV 发现。该清单固定 Access Gateway 的
 WebSocket `60051`、QUIC `60052` 和 gRPC `60060`，以匹配 Core 内部的
 GatewayRouter 静态目标。Signaling Gateway 的 Online 调用在这一模式下仅
 回退同一 Core 容器的 `50061`。Online 在这一模式下由清单的 `environment_defaults`
-把 `SIGNALING_ONLINE_PUSH_PROXY_URL` 设成同一容器的 Push Proxy `http://127.0.0.1:50091`
-（部署方设置的值优先，设空串即关闭），以 Cell 私钥 `FLARE_INTERNAL_CTX_PRIVATE_KEY`
+把 `FLARE_CORE_SIGNALING_ONLINE_PUSH_PROXY_URL` 设成同一容器的 Push Proxy `http://127.0.0.1:50091`
+（部署方设置的值优先，设空串即关闭），以 Cell 私钥 `FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY`
 签名上报网关失联设备的交接和踢线、设备被顶替、身份会话吊销时的推送绑定吊销；配了地址
 而没有私钥时 Online 拒绝启动。configured 模式没有缺省地址，由部署方指定。
 
 API Gateway 与 Admin Gateway 的下游 gRPC 路由缺省是 `discovery://`。static 模式
-不做服务发现：`release/supervise-core.toml` 在 `FLARE_REGISTRY_MODE=static` 时用
+不做服务发现：`release/supervise-core.toml` 在 `FLARE_CORE_REGISTRY_MODE=static` 时用
 `environment_defaults` 把两个网关的 `*_SERVICE_URL` 直接设成同一 Core 容器内的固定地址
 （部署方设置的值优先），网关直接连接，不打回退 WARN。不经该清单启动、又没设
 `*_SERVICE_URL` 时，网关对每个下游各打印一条 WARN
@@ -399,31 +399,31 @@ API Gateway 与 Admin Gateway 的下游 gRPC 路由缺省是 `discovery://`。st
 conversation、online、storage reader、push proxy 与可选的 capability 这 6 个下游（与
 `AdminGrpcClients` 及清单里的 6 个缺省值一致），不连 Message Ingest 和 Orchestrator：
 
-| 下游 | 固定 URI | 覆盖变量（`<P>` 为 `FLARE_API_GATEWAY` 或 `FLARE_ADMIN_GATEWAY`） |
+| 下游 | 固定 URI | 覆盖变量（`<P>` 为 `FLARE_CORE_API_GATEWAY` 或 `FLARE_CORE_ADMIN_GATEWAY`） |
 | --- | --- | --- |
 | media | `http://127.0.0.1:60081` | `<P>_GRPC_MEDIA_SERVICE_URL` |
-| message-ingest（仅 API Gateway） | `http://127.0.0.1:50182` | `FLARE_API_GATEWAY_GRPC_MESSAGE_INGEST_SERVICE_URL` |
-| message-orchestrator（仅 API Gateway） | `http://127.0.0.1:50181` | `FLARE_API_GATEWAY_GRPC_MESSAGE_ORCHESTRATOR_SERVICE_URL` |
+| message-ingest（仅 API Gateway） | `http://127.0.0.1:50182` | `FLARE_CORE_API_GATEWAY_GRPC_MESSAGE_INGEST_SERVICE_URL` |
+| message-orchestrator（仅 API Gateway） | `http://127.0.0.1:50181` | `FLARE_CORE_API_GATEWAY_GRPC_MESSAGE_ORCHESTRATOR_SERVICE_URL` |
 | conversation | `http://127.0.0.1:50090` | `<P>_GRPC_CONVERSATION_SERVICE_URL` |
 | signaling-online | `http://127.0.0.1:50061` | `<P>_GRPC_ONLINE_SERVICE_URL` |
 | storage-reader | `http://127.0.0.1:60083` | `<P>_GRPC_STORAGE_READER_SERVICE_URL` |
-| capability（仅 Admin Gateway，可选；URL 设为空串即关闭） | `http://127.0.0.1:50110` | `FLARE_ADMIN_GATEWAY_GRPC_CAPABILITY_SERVICE_URL` |
-| push-proxy（API Gateway 始终直连） | `http://127.0.0.1:50091` | `FLARE_API_GATEWAY_GRPC_PUSH_PROXY_URL` |
-| push-proxy（Admin Gateway，推送决策链） | `http://127.0.0.1:50091` | `FLARE_ADMIN_GATEWAY_GRPC_PUSH_PROXY_SERVICE_URL` |
+| capability（仅 Admin Gateway，可选；URL 设为空串即关闭） | `http://127.0.0.1:50110` | `FLARE_CORE_ADMIN_GATEWAY_GRPC_CAPABILITY_SERVICE_URL` |
+| push-proxy（API Gateway 始终直连） | `http://127.0.0.1:50091` | `FLARE_CORE_API_GATEWAY_GRPC_PUSH_PROXY_URL` |
+| push-proxy（Admin Gateway，推送决策链） | `http://127.0.0.1:50091` | `FLARE_CORE_ADMIN_GATEWAY_GRPC_PUSH_PROXY_SERVICE_URL` |
 
 `*_SERVICE_URL` 设为 `http://` 地址时网关直接连接（static URI override），不再
 先尝试服务发现，也就没有这些 WARN；下游不在同一容器时，改成对应的私网地址。
 `*_STATIC_FALLBACK` 只在 `discovery://` 解析失败时才用。supervisor 清单按前缀
-`FLARE_API_GATEWAY_` / `FLARE_ADMIN_GATEWAY_` 把这些变量传给对应子进程。
+`FLARE_CORE_API_GATEWAY_` / `FLARE_CORE_ADMIN_GATEWAY_` 把这些变量传给对应子进程。
 flare-im-deploy 单机模板在 Core 的 Compose `environment` 里把 Admin Gateway 的 6 个
-`FLARE_ADMIN_GATEWAY_GRPC_*_SERVICE_URL`（media、conversation、online、storage reader、
+`FLARE_CORE_ADMIN_GATEWAY_GRPC_*_SERVICE_URL`（media、conversation、online、storage reader、
 capability、push proxy）直接设成上表地址，preflight 核对它们。
 
 启用业务 PreSend Hook 时（Core 不带业务 Hook，业务服务端自己的注册文件，如
 `flare-im-server/deploy/core-hooks.toml`），其中的 `discovery://flare-im-hook` **不能**用于该模式：Message Ingest 会在
 连接 Redis/MQ 前拒绝启动。部署方必须提供已审核、指向 IM Server 私网
 `flare-im-hook` 的独立 Hook 配置文件，并把路径传给
-`MESSAGE_INGEST_HOOKS_CONFIG`。`flare-im-deploy/templates/compose/single/hooks.im.static.toml`
+`FLARE_CORE_MESSAGE_INGEST_HOOKS_CONFIG`。`flare-im-deploy/templates/compose/single/hooks.im.static.toml`
 是保持原有 fail-closed 策略、仅将传输端点改为私网 `flare-im:50210` 的候选；
 需只读挂载。不要通过禁用 Hook 来让健康检查变绿。
 这只是 fail-fast/端口候选，尚无跨 Core/IM Server 的 Hook、Presence/Kick、

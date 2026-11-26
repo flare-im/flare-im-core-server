@@ -1,7 +1,7 @@
 //! 按 id 查成员的真库校验：仓储 `find_conversation_members` 与读接口 `ext["member_ids"]`
 //! （上行事件的操作者核对、插件资源桥的成员核对走这条路）。
 //!
-//! 需要 `FLARE_CONVERSATION_TEST_DATABASE_URL`（任意可建 schema 的 PostgreSQL）。用例标了
+//! 需要 `FLARE_CORE_CONVERSATION_TEST_DATABASE_URL`（任意可建 schema 的 PostgreSQL）。用例标了
 //! `#[ignore]`：默认的 `cargo test` 只记为 ignored，`-- --ignored` 显式运行时变量必须已设置。
 //! 表结构取自 `migrations/0001_baseline.sql` 与后续迁移，建在独立 schema 里，跑完整个删掉。
 
@@ -37,7 +37,7 @@ type Domain = crate::domain::service::ConversationDomainService<
     crate::infrastructure::rpc::StorageReaderClient,
 >;
 
-const ENV_DATABASE_URL: &str = "FLARE_CONVERSATION_TEST_DATABASE_URL";
+const ENV_DATABASE_URL: &str = "FLARE_CORE_CONVERSATION_TEST_DATABASE_URL";
 
 fn test_config() -> Arc<ConversationConfig> {
     Arc::new(ConversationConfig {
@@ -222,7 +222,7 @@ async fn lookup(
 }
 
 #[tokio::test]
-#[ignore = "requires FLARE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
+#[ignore = "requires FLARE_CORE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
 async fn lookup_returns_the_active_members_among_the_ids() {
     let url = std::env::var(ENV_DATABASE_URL)
         .unwrap_or_else(|_| panic!("set {ENV_DATABASE_URL} to a disposable PostgreSQL instance"));

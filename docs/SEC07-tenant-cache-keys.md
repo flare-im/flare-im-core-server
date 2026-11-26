@@ -32,11 +32,11 @@ control-token-only. The API Gateway user-facing device-kick endpoint calls the
 self-kick RPC.
 
 Online reads `postgres.tenant_runtime` from the resolved app config, with
-`SIGNALING_ONLINE_TENANT_RUNTIME_POSTGRES_URL` as an explicit override.
-`SIGNALING_ONLINE_TENANT_POLICY=strict` requires the projection database and
+`FLARE_CORE_SIGNALING_ONLINE_TENANT_RUNTIME_POSTGRES_URL` as an explicit override.
+`FLARE_CORE_SIGNALING_ONLINE_TENANT_POLICY=strict` requires the projection database and
 rejects unknown/unavailable/non-active tenants. A projected nonzero
 `max_online_devices_per_user` takes precedence over
-`SIGNALING_ONLINE_MAX_DEVICES_PER_USER` (default `0`, unlimited). An unavailable
+`FLARE_CORE_SIGNALING_ONLINE_MAX_DEVICES_PER_USER` (default `0`, unlimited). An unavailable
 configured projection rejects Online Login even under lenient policy, preventing
 a database outage from silently removing the device cap.
 
@@ -84,7 +84,7 @@ SEC-07 path**. The Storage Writer idempotency key is
 scoped by its context tenant, but separate ingress authentication must establish
 that context's provenance before it is considered an authorization boundary.
 
-Push Proxy gRPC now requires `FLARE_INTERNAL_CTX_PUBLIC_KEY` at startup and a
+Push Proxy gRPC now requires `FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY` at startup and a
 valid signed Cell context on every RPC. Push creation/status methods accept
 only signed `Service`, while device-token registration/unregistration accept
 only signed `User` whose ID equals the body user ID. The signed tenant must be
@@ -129,8 +129,8 @@ This is a breaking deployment boundary: the current worker treats a
 DLQ, and ACKs the broker record. Do not start that consumer on the new code
 until provenance is in place. Push Server's ingress handlers can likewise
 DLQ+ACK a normal event whose unsigned broker context now fails the canonical
-tenant check. `PUSH_SERVER_EVENT_PROVENANCE_MODE` and
-`PUSH_WORKER_EVENT_PROVENANCE_MODE` both default to `paused`; each service now
+tenant check. `FLARE_CORE_PUSH_SERVER_EVENT_PROVENANCE_MODE` and
+`FLARE_CORE_PUSH_WORKER_EVENT_PROVENANCE_MODE` both default to `paused`; each service now
 fails at bootstrap **before constructing a consumer or DLQ publisher**, leaving
 broker records untouched. Explicit `paused` behaves the same. `signed-v1` is
 reserved and also fails startup until source signatures and consumer verifiers
@@ -142,7 +142,7 @@ peer relay signatures return `UNAUTHENTICATED`, an
 unconfigured verifier returns `UNAVAILABLE`, and an unauthorized actor or
 packet/body mismatch returns `PERMISSION_DENIED`.
 Push Proxy's signed Service `PushMessage`, `PushNotification`, and `PushCustom`
-entry points also default to `PUSH_PROXY_EVENT_PROVENANCE_MODE=paused` and
+entry points also default to `FLARE_CORE_PUSH_PROXY_EVENT_PROVENANCE_MODE=paused` and
 return `UNAVAILABLE` before enqueuing or creating a misleading pending task.
 The reserved `signed-v1` value does not enable them until the complete wire
 contract and both consumers exist; device-token registration and status query
@@ -228,7 +228,7 @@ Focused verification:
 ```bash
 cargo check -p flare-signaling-online -p flare-signaling-gateway -p flare-api-gateway -p flare-push-worker -p flare-push-server --all-targets
 cargo test -p flare-signaling-online --lib
-# With an isolated Redis instance at FLARE_TEST_REDIS_URL:
+# With an isolated Redis instance at FLARE_CORE_TEST_REDIS_URL:
 cargo test -p flare-signaling-online --lib admission_is_atomic_tenant_scoped_and_kicks_only_old_physical_connection -- --ignored
 cargo check -p flare-im-core-ack -p flare-storage-writer --all-targets
 cargo test -p flare-signaling-gateway --lib same_conversation_id

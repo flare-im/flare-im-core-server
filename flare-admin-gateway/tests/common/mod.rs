@@ -1196,7 +1196,7 @@ pub fn clients(channel: Channel, media: Channel, unused: Channel) -> AdminGrpcCl
     }
 }
 
-/// `capability=false` 模拟 `FLARE_ADMIN_GATEWAY_GRPC_CAPABILITY_SERVICE_URL=""`。
+/// `capability=false` 模拟 `FLARE_CORE_ADMIN_GATEWAY_GRPC_CAPABILITY_SERVICE_URL=""`。
 pub async fn harness(capability: bool) -> Harness {
     let gateway = Gateway::new();
     let (address, recorder) = spawn_fakes(gateway.verifier.clone()).await;

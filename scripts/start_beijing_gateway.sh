@@ -43,9 +43,9 @@ echo -e "${GREEN}🚀 正在启动...${NC}"
 echo ""
 
 # 启动命令（前台运行，直接输出日志）
-GATEWAY_ID="gateway-beijing-1" \
-GATEWAY_REGION="beijing" \
-PORT="60051" \
-GRPC_PORT="60060" \
+FLARE_CORE_ACCESS_GATEWAY_ID="gateway-beijing-1" \
+FLARE_CORE_ACCESS_GATEWAY_REGION="beijing" \
+FLARE_CORE_ACCESS_GATEWAY_PORT="60051" \
+FLARE_CORE_ACCESS_GATEWAY_GRPC_PORT="60060" \
 cargo run -p flare-signaling-gateway --bin flare-signaling-gateway
 

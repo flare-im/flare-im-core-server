@@ -1,4 +1,4 @@
-//! API Gateway 的请求限流（`FLARE_API_GATEWAY_RATE_LIMIT_*`）。
+//! API Gateway 的请求限流（`FLARE_CORE_API_GATEWAY_RATE_LIMIT_*`）。
 //!
 //! 网关进程一个令牌桶：每秒补 `RATE_LIMIT_RPS` 个令牌，最多存 `RATE_LIMIT_BURST` 个（至少 1
 //! 个）；拿不到令牌的请求直接回 429（`RATE_LIMITED`，带 `Retry-After: 1`），不进鉴权，也不

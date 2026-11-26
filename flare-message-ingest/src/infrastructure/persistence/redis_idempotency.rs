@@ -21,9 +21,9 @@ use flare_server_core::error::{FlareError, Result};
 
 const PENDING_MARKER: &str = "PENDING";
 
-/// 占位 TTL 默认值（秒，`INGEST_IDEMPOTENCY_RESERVE_TTL_SECS`）：覆盖一次发送的处理时长。
+/// 占位 TTL 默认值（秒，`FLARE_CORE_INGEST_IDEMPOTENCY_RESERVE_TTL_SECS`）：覆盖一次发送的处理时长。
 pub const DEFAULT_IDEMPOTENCY_RESERVE_TTL_SECS: u64 = 180;
-/// 结果 TTL 默认值（秒，`INGEST_IDEMPOTENCY_RESULT_TTL_SECS`）：去重窗口。
+/// 结果 TTL 默认值（秒，`FLARE_CORE_INGEST_IDEMPOTENCY_RESULT_TTL_SECS`）：去重窗口。
 pub const DEFAULT_IDEMPOTENCY_RESULT_TTL_SECS: u64 = 3_600;
 /// 结果 TTL 的下限（秒），是对上游可靠重投的承诺（MIG-06）。
 ///

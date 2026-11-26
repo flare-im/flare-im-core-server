@@ -91,8 +91,8 @@ where
     F: FnOnce(Arc<PgPool>, PathBuf) -> Fut + Send + 'static,
     Fut: Future<Output = ()> + Send + 'static,
 {
-    let url =
-        std::env::var("FLARE_FUNCTIONAL_PG_ADMIN_URL").expect("explicit owned-test PG required");
+    let url = std::env::var("FLARE_CORE_FUNCTIONAL_PG_ADMIN_URL")
+        .expect("explicit owned-test PG required");
     let admin = PgPool::connect(&url)
         .await
         .expect("owned-test PG connection");
@@ -212,7 +212,7 @@ async fn present(store: &PostgresMetadataStore, app: &str, id: &str) -> bool {
 }
 
 #[tokio::test]
-#[ignore = "requires explicit owned-test FLARE_FUNCTIONAL_PG_ADMIN_URL"]
+#[ignore = "requires explicit owned-test FLARE_CORE_FUNCTIONAL_PG_ADMIN_URL"]
 async fn signed_media_cleanup_commits_each_source_effect_and_failures_preserve_retryable_facts() {
     database(check_cleanup).await;
 }
@@ -421,7 +421,7 @@ fn signed<T>(
 }
 
 #[tokio::test]
-#[ignore = "requires explicit owned-test FLARE_FUNCTIONAL_PG_ADMIN_URL"]
+#[ignore = "requires explicit owned-test FLARE_CORE_FUNCTIONAL_PG_ADMIN_URL"]
 async fn application_media_ownership_and_source_audit_commit_atomically() {
     database(|pool, _root| async move {
         use crate::domain::model::{MediaOwnerKind, MediaPurpose};
@@ -452,7 +452,7 @@ async fn application_media_ownership_and_source_audit_commit_atomically() {
 }
 
 #[tokio::test]
-#[ignore = "requires explicit owned-test FLARE_FUNCTIONAL_PG_ADMIN_URL"]
+#[ignore = "requires explicit owned-test FLARE_CORE_FUNCTIONAL_PG_ADMIN_URL"]
 async fn acl_replacement_is_atomic_revokes_actual_reads_and_inventory_is_app_scoped() {
     database(check_acl).await;
 }

@@ -1,5 +1,5 @@
 //! `plugin.paymentProvider`: the transient operation of the plugin that holds this deployment's
-//! payment credentials (`FLARE_PLUGIN_PAYMENT_PROVIDER`, for example
+//! payment credentials (`FLARE_CORE_PLUGIN_PAYMENT_PROVIDER`, for example
 //! `plugin.example.payments.ticket`).
 //!
 //! A host's payment confirmation hands the credential it collects to this operation only, never to
@@ -7,7 +7,7 @@
 //! default) means no deployment-named provider: no client can confirm a payment. The name is the
 //! platform's, never a manifest's, so publishing a plugin cannot make it the provider.
 
-pub const PLUGIN_PAYMENT_PROVIDER_ENV: &str = "FLARE_PLUGIN_PAYMENT_PROVIDER";
+pub const PLUGIN_PAYMENT_PROVIDER_ENV: &str = "FLARE_CORE_PLUGIN_PAYMENT_PROVIDER";
 
 /// The configured provider operation, when it reads as an operation id.
 pub fn plugin_payment_provider() -> Option<String> {

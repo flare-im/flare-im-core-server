@@ -14,7 +14,7 @@ ability. The initializer currently reviews PostgreSQL 16 with TimescaleDB
 2.29.1 or 2.30.0; other environments fail closed until source profiles are
 reviewed. Neither initializer command uses or creates a SQLx migration ledger.
 
-Set `CORE_INITIAL_DATABASE_URL` privately and set `CORE_INITIAL_DATABASE` to the
+Set `FLARE_CORE_INITIAL_DATABASE_URL` privately and set `FLARE_CORE_INITIAL_DATABASE` to the
 same explicit database name. Passwords and connection URLs must stay out of
 logs. Then run the normal `flare-core-initialize` binary with no argument for a
 fresh, empty v4 database. Schema, system seeds, the v4 `core_initial_schema`

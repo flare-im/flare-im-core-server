@@ -33,12 +33,12 @@ const MAX_CONCURRENT_NOTICES: usize = 8;
 const CONNECTION_CHUNK: usize = 500;
 /// Fan-out calls of one notice in flight.
 const CHUNK_CONCURRENCY: usize = 4;
-/// Re-reads per second one node may cause: `FLARE_NOTICE_REFRESH_RPS_PER_NODE`.
+/// Re-reads per second one node may cause: `FLARE_CORE_NOTICE_REFRESH_RPS_PER_NODE`.
 pub const DEFAULT_REFRESH_RPS_PER_NODE: u32 = 500;
 
-/// The re-read rate of this node, from `FLARE_NOTICE_REFRESH_RPS_PER_NODE`.
+/// The re-read rate of this node, from `FLARE_CORE_NOTICE_REFRESH_RPS_PER_NODE`.
 pub fn refresh_rps_per_node_from_env() -> u32 {
-    std::env::var("FLARE_NOTICE_REFRESH_RPS_PER_NODE")
+    std::env::var("FLARE_CORE_NOTICE_REFRESH_RPS_PER_NODE")
         .ok()
         .and_then(|value| value.trim().parse::<u32>().ok())
         .filter(|rate| *rate > 0)

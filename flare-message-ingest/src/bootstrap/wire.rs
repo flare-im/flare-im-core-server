@@ -134,7 +134,7 @@ async fn initialize_with_config(
         flare_im_core_service_kit::signed_read::service_signer_from_env(MESSAGE_INGEST)?;
     if floor_signer.is_none() {
         tracing::warn!(
-            "FLARE_INTERNAL_CTX_PRIVATE_KEY is missing: seq floor reads forward the inbound signature or go unsigned"
+            "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY is missing: seq floor reads forward the inbound signature or go unsigned"
         );
     }
     let floor_channel =
@@ -204,11 +204,11 @@ async fn initialize_with_config(
         DEFAULT_IDEMPOTENCY_RESERVE_TTL_SECS, DEFAULT_IDEMPOTENCY_RESULT_TTL_SECS,
         MIN_IDEMPOTENCY_RESULT_TTL_SECS,
     };
-    let idem_reserve_ttl = std::env::var("INGEST_IDEMPOTENCY_RESERVE_TTL_SECS")
+    let idem_reserve_ttl = std::env::var("FLARE_CORE_INGEST_IDEMPOTENCY_RESERVE_TTL_SECS")
         .ok()
         .and_then(|v| v.parse::<u64>().ok())
         .unwrap_or(DEFAULT_IDEMPOTENCY_RESERVE_TTL_SECS);
-    let idem_result_ttl = std::env::var("INGEST_IDEMPOTENCY_RESULT_TTL_SECS")
+    let idem_result_ttl = std::env::var("FLARE_CORE_INGEST_IDEMPOTENCY_RESULT_TTL_SECS")
         .ok()
         .and_then(|v| v.parse::<u64>().ok())
         .unwrap_or(DEFAULT_IDEMPOTENCY_RESULT_TTL_SECS);
@@ -216,7 +216,7 @@ async fn initialize_with_config(
         tracing::warn!(
             configured_secs = idem_result_ttl,
             minimum_secs = MIN_IDEMPOTENCY_RESULT_TTL_SECS,
-            "INGEST_IDEMPOTENCY_RESULT_TTL_SECS is shorter than the longest upstream redelivery span; a late retry of an accepted send can be stored twice"
+            "FLARE_CORE_INGEST_IDEMPOTENCY_RESULT_TTL_SECS is shorter than the longest upstream redelivery span; a late retry of an accepted send can be stored twice"
         );
     }
     let idempotency_store = Arc::new(
@@ -247,7 +247,7 @@ async fn initialize_with_config(
         }
     };
     let tenant_policy = flare_im_core_service_kit::tenant_runtime::TenantAccessPolicy::from_env(
-        "MESSAGE_INGEST_TENANT_POLICY",
+        "FLARE_CORE_MESSAGE_INGEST_TENANT_POLICY",
     )
     .map_err(flare_server_core::error::FlareError::system)?
     .unwrap_or_default();
@@ -270,11 +270,11 @@ async fn initialize_with_config(
     match config.tenant_runtime_postgres_url.as_deref() {
         Some(url) => {
             use crate::infrastructure::persistence::postgres_idempotency_ledger::PostgresIdempotencyLedger;
-            let ledger = match std::env::var("MESSAGE_INGEST_LEDGER_MAX_CONNECTIONS") {
+            let ledger = match std::env::var("FLARE_CORE_MESSAGE_INGEST_LEDGER_MAX_CONNECTIONS") {
                 Ok(raw) => {
                     let limit = raw.parse().map_err(|_| {
                         flare_server_core::error::FlareError::system(
-                            "invalid MESSAGE_INGEST_LEDGER_MAX_CONNECTIONS",
+                            "invalid FLARE_CORE_MESSAGE_INGEST_LEDGER_MAX_CONNECTIONS",
                         )
                     })?;
                     PostgresIdempotencyLedger::connect_with_limit(url, limit)?
@@ -353,8 +353,8 @@ async fn initialize_with_config(
     })
 }
 
-/// 发送接口的验签器：组件公钥集（`FLARE_INTERNAL_CTX_PUBLIC_KEYS`，按 kid）叠在 Cell 单钥
-/// （`FLARE_INTERNAL_CTX_PUBLIC_KEY`）上，与 Orchestrator 的加载相同。平台代发插件卡的上下文由
+/// 发送接口的验签器：组件公钥集（`FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS`，按 kid）叠在 Cell 单钥
+/// （`FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY`）上，与 Orchestrator 的加载相同。平台代发插件卡的上下文由
 /// Capability 以 `kid=capability` 签名，只认公钥集里这把命名的公钥：只装单钥时这类上下文全部
 /// 验不过，每张卡都会被当成投递失败。两者都没有时返回 `None`，发送接口 fail closed。
 pub fn send_verifier(
@@ -459,7 +459,7 @@ fn deployment_source(ingest_cfg: &MessageIngestConfig) -> String {
 
 /// 执行证据与熔断参数的配置文件（环境变量优先）。
 fn hook_runtime_config_file() -> PathBuf {
-    std::env::var("MESSAGE_INGEST_RUNTIME_CONFIG_FILE")
+    std::env::var("FLARE_CORE_MESSAGE_INGEST_RUNTIME_CONFIG_FILE")
         .map(PathBuf::from)
         .unwrap_or_else(|_| PathBuf::from("config/services/message-ingest.toml"))
 }

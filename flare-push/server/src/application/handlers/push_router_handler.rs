@@ -785,7 +785,7 @@ const ONLINE_FANOUT_CHUNK: usize = 1000;
 
 const PUSH_TASK_PUBLISH_CONCURRENCY: usize = 64;
 
-/// 群的成员上限（可用 `PUSH_SERVER_OFFLINE_FANOUT_MEMBER_CAP` 覆盖）：超过它的群只枚举订阅者。
+/// 群的成员上限（可用 `FLARE_CORE_PUSH_SERVER_OFFLINE_FANOUT_MEMBER_CAP` 覆盖）：超过它的群只枚举订阅者。
 const DEFAULT_OFFLINE_FANOUT_MEMBER_CAP: usize = 1000;
 
 fn rewrite_push_payload_user_ids(
@@ -895,11 +895,13 @@ impl PushRouterHandler {
             notify_gate: None,
             notify_waves: None,
             audience_cache: waves::audience_cache(),
-            offline_fanout_member_cap: std::env::var("PUSH_SERVER_OFFLINE_FANOUT_MEMBER_CAP")
-                .ok()
-                .and_then(|v| v.parse().ok())
-                .filter(|cap: &usize| *cap > 0)
-                .unwrap_or(DEFAULT_OFFLINE_FANOUT_MEMBER_CAP),
+            offline_fanout_member_cap: std::env::var(
+                "FLARE_CORE_PUSH_SERVER_OFFLINE_FANOUT_MEMBER_CAP",
+            )
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .filter(|cap: &usize| *cap > 0)
+            .unwrap_or(DEFAULT_OFFLINE_FANOUT_MEMBER_CAP),
             trace: PushTraceRecorder::disabled(),
         }
     }

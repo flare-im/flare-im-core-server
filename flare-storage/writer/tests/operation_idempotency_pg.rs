@@ -5,7 +5,7 @@
 //! - 操作历史：各 handler 先记操作历史、再写事件流；写事件流失败后的重投再记一次时，按（租户，会话，seq，
 //!   消息）只留一行（迁移 0009 的唯一索引）。修复前每次重投多记一行。
 //!
-//! 需要 `FLARE_STORAGE_TEST_DATABASE_URL`，指向已按 `migrations/`（`flare-migrate run`）或 `deploy/init.sql`
+//! 需要 `FLARE_CORE_STORAGE_TEST_DATABASE_URL`，指向已按 `migrations/`（`flare-migrate run`）或 `deploy/init.sql`
 //! 建好的库。用例标了 `#[ignore]`：默认的 `cargo test` 只记为 ignored，`-- --ignored` 显式运行时变量必须
 //! 已设置，否则直接失败。每次运行用新的会话与消息 ID，结束时删掉自己的行。
 
@@ -27,7 +27,7 @@ use flare_storage_writer::infrastructure::persistence::repository::event_stream:
 use flare_storage_writer::infrastructure::persistence::repository::postgres_store::PostgresMessageStore;
 use sqlx::PgPool;
 
-const ENV_DATABASE_URL: &str = "FLARE_STORAGE_TEST_DATABASE_URL";
+const ENV_DATABASE_URL: &str = "FLARE_CORE_STORAGE_TEST_DATABASE_URL";
 const TENANT: &str = "tenant-w13r1";
 
 fn event(conversation_id: &str, seq: u64, r#type: EventType, payload: EventPayload) -> Event {
@@ -135,7 +135,7 @@ async fn stored_event_type(pool: &PgPool, conversation_id: &str, seq: i64) -> Op
 }
 
 #[tokio::test]
-#[ignore = "requires FLARE_STORAGE_TEST_DATABASE_URL pointing at a migrated Core database"]
+#[ignore = "requires FLARE_CORE_STORAGE_TEST_DATABASE_URL pointing at a migrated Core database"]
 async fn operation_events_are_deduplicated_by_content_and_history_rows_by_identity() {
     let url = std::env::var(ENV_DATABASE_URL)
         .unwrap_or_else(|_| panic!("set {ENV_DATABASE_URL} to a migrated Core database"));

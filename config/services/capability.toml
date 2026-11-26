@@ -1,5 +1,5 @@
 # Flare Capability（Hook 控制面 + Capability gRPC）
-# 与 storage 共用同一数据库，但使用独立 pool profile；可用 DATABASE_URL 覆盖
+# 与 storage 共用同一数据库，但使用独立 pool profile；可用 FLARE_CORE_CAPABILITY_DATABASE_URL 覆盖
 
 [services.capability]
 postgres = "capability"
@@ -12,7 +12,7 @@ port = 50110
 plugin_call_timeout_ms = 5000
 
 # Hook 执行证据（hook_executions）的保留期：写入在 Message Ingest，这里按保留期分批删除。
-# 环境变量 FLARE_CAPABILITY_HOOK_EXECUTIONS_RETENTION_* 优先，范围见 flare-capability/README。
+# 环境变量 FLARE_CORE_CAPABILITY_HOOK_EXECUTIONS_RETENTION_* 优先，范围见 flare-capability/README。
 [hook_executions]
 retention_enabled = true
 retention_days = 7

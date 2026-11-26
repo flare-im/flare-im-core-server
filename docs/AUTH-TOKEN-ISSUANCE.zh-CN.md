@@ -33,12 +33,12 @@
 
 谁能调：
 
-1. **业务后端（生产）**：带 `x-app-id` + `x-app-secret`，与网关配置的 app 凭据匹配（`FLARE_API_GATEWAY_AUTH_APP_CREDENTIALS="app1:tenant1:secret1,app2:tenant2:secret2"`）。
+1. **业务后端（生产）**：带 `x-app-id` + `x-app-secret`，与网关配置的 app 凭据匹配（`FLARE_CORE_API_GATEWAY_AUTH_APP_CREDENTIALS="app1:tenant1:secret1,app2:tenant2:secret2"`）。
    这是服务端到服务端调用，客户端永远不持有 app secret。
    tenantId 缺省时使用凭据绑定租户；不一致（包括空值）返回 403，即使联调开关开启也不能越权。
    secret 至少 16 字节；空租户、重复 app_id、旧双字段格式均拒绝启动。密钥不得与 token 签名密钥复用。
-2. **开发/示例（联调）**：`FLARE_API_GATEWAY_AUTH_DEV_ISSUE=true` 时允许不带凭据直接按 userId 签发。
-   默认关闭；开启时启动日志 WARN 醒目提示，且受网关限流。`FLARE_ENV=production` 时开启，网关拒绝启动。
+2. **开发/示例（联调）**：`FLARE_CORE_API_GATEWAY_AUTH_DEV_ISSUE=true` 时允许不带凭据直接按 userId 签发。
+   默认关闭；开启时启动日志 WARN 醒目提示，且受网关限流。`FLARE_CORE_ENV=production` 时开启，网关拒绝启动。
    示例 App 的「只输用户 ID 登录」走这条。
 
 响应：
@@ -58,7 +58,7 @@
 
 ### 3.3 `http_hook` 模式
 
-网关鉴权为 `http_hook` 时，签发/刷新同样转发给业务 hook（`FLARE_API_GATEWAY_AUTH_HOOK_ISSUE_URL`），
+网关鉴权为 `http_hook` 时，签发/刷新同样转发给业务 hook（`FLARE_CORE_API_GATEWAY_AUTH_HOOK_ISSUE_URL`），
 带同一个 hook secret 头；未配置则 `501`，提示「签发已委托给业务认证系统」。
 
 ## 4. SDK 改造
@@ -77,7 +77,7 @@
 - server-core：签发/刷新/轮换/宽限期/撤销单测。
 - api-gateway：端点集成测试（dev_issue 关→401、app 凭据对/错、刷新宽限内/外、http_hook 转发）。
 - core SDK：`login` 无 token 走网关的单测（mock HTTP）；刷新调度单测；契约 codegen-check。
-- 生产 118.107.9.221：网关镜像重建部署（`FLARE_API_GATEWAY_AUTH_DEV_ISSUE=true`），web 只输用户 ID 登录成功；
+- 生产 118.107.9.221：网关镜像重建部署（`FLARE_CORE_API_GATEWAY_AUTH_DEV_ISSUE=true`），web 只输用户 ID 登录成功；
   iOS 模拟器同样只输用户 ID 登录。
 - IM SDK：flare-im e2e 里登录→IM 连接路径不变（回归）。
 

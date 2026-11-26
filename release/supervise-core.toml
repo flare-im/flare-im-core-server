@@ -3,35 +3,32 @@
 version = 1
 shared_env = [
   "PATH", "HOME", "TZ", "RUST_LOG", "RUST_BACKTRACE", "SSL_CERT_FILE", "AWS_CA_BUNDLE",
-  "NO_PROXY", "no_proxy", "FLARE_CONFIG_PATH", "FLARE_ENV", "FLARE_REGISTRY_MODE",
-  "FLARE_MQ_DEFAULT_BACKEND", "FLARE_POSTGRES_URL", "FLARE_REDIS_URL_BASE",
-  "FLARE_NATS_URL", "FLARE_KAFKA_BROKERS", "FLARE_CONSUL_ENDPOINT",
-  "CONSUL_HTTP_ADDR", "CONSUL_DISCOVERY_REFRESH_INTERVAL", "CONSUL_DISCOVER_CACHE_TTL_SECS",
-  "DISCOVERY_CHANNEL_TIMEOUT", "DISCOVERY_CLIENT_CACHE",
-  "SERVICE_ADVERTISE_HOST", "SERVICE_HEARTBEAT_INTERVAL",
-  "DATABASE_URL", "REDIS_URL", "NATS_URL", "GRPC_CONNECT_TIMEOUT_SECS",
-  "GRPC_REQUEST_TIMEOUT_SECS", "FLARE_EVENT_SLOW_LOG_MS", "FLARE_SYNC_SLOW_LOG_MS",
-  "FLARE_TRUSTED_INTEGRATION_PRINCIPALS",
+  "NO_PROXY", "no_proxy", "FLARE_CORE_CONFIG_PATH", "FLARE_CORE_ENV", "FLARE_CORE_REGISTRY_MODE",
+  "FLARE_CORE_MQ_DEFAULT_BACKEND", "FLARE_CORE_POSTGRES_URL", "FLARE_CORE_REDIS_URL_BASE",
+  "FLARE_CORE_NATS_URL", "FLARE_CORE_KAFKA_BROKERS", "FLARE_CORE_CONSUL_ENDPOINT",
+  "FLARE_CORE_CONSUL_DISCOVERY_REFRESH_INTERVAL", "FLARE_CORE_CONSUL_DISCOVER_CACHE_TTL_SECS",
+  "FLARE_CORE_SERVICE_ADVERTISE_HOST", "FLARE_CORE_SERVICE_HEARTBEAT_INTERVAL",
+  "FLARE_CORE_EVENT_SLOW_LOG_MS", "FLARE_CORE_SYNC_SLOW_LOG_MS",
+  "FLARE_CORE_TRUSTED_INTEGRATION_PRINCIPALS",
 ]
-shared_env_prefixes = ["TRACING_"]
 # Do not silently fall back to the config's localhost/dev infrastructure values.
 required_env = [
-  "FLARE_CONFIG_PATH", "FLARE_MQ_DEFAULT_BACKEND", "FLARE_POSTGRES_URL",
-  "FLARE_REDIS_URL_BASE", "FLARE_NATS_URL", "FLARE_CONSUL_ENDPOINT",
-  "SERVICE_ADVERTISE_HOST",
+  "FLARE_CORE_CONFIG_PATH", "FLARE_CORE_MQ_DEFAULT_BACKEND", "FLARE_CORE_POSTGRES_URL",
+  "FLARE_CORE_REDIS_URL_BASE", "FLARE_CORE_NATS_URL", "FLARE_CORE_CONSUL_ENDPOINT",
+  "FLARE_CORE_SERVICE_ADVERTISE_HOST",
 ]
 # Only explicit static mode may omit Consul. Unset, configured, or invalid
-# FLARE_REGISTRY_MODE values must not bypass the required endpoint.
+# FLARE_CORE_REGISTRY_MODE values must not bypass the required endpoint.
 required_env_unless = [
-  { name = "FLARE_CONSUL_ENDPOINT", when_env = "FLARE_REGISTRY_MODE", equals = "static" },
+  { name = "FLARE_CORE_CONSUL_ENDPOINT", when_env = "FLARE_CORE_REGISTRY_MODE", equals = "static" },
 ]
-# The platform's signing keys never enter Core: Core holds only FLARE_PLATFORM_PUBLIC_KEY
+# The platform's signing keys never enter Core: Core holds only FLARE_CORE_PLATFORM_PUBLIC_KEY
 # (worker and scheduler assertions). The retired console names stay forbidden forever.
 forbidden_env = [
   "FLARE_PLATFORM_SIGNING_KEY", "FLARE_PLATFORM_PRIVATE_KEY",
   "FLARE_CONSOLE_SIGNING_KEY", "FLARE_CONSOLE_PRIVATE_KEY",
   "FLARE_CONTROL_DATABASE_URL", "FLARE_PLATFORM_CONTROL_DATABASE_URL",
-  "FLARE_ADMIN_GATEWAY_TOKEN_SECRET", "FLARE_ADMIN_GATEWAY_AUTH_APP_CREDENTIALS",
+  "FLARE_CORE_ADMIN_GATEWAY_TOKEN_SECRET", "FLARE_CORE_ADMIN_GATEWAY_AUTH_APP_CREDENTIALS",
 ]
 
 [restart]
@@ -43,124 +40,123 @@ stop_grace_secs = 20
 [[services]]
 name = "signaling-online"
 command = "/usr/local/bin/flare-signaling-online"
-inherit_env_prefixes = ["SIGNALING_ONLINE_"]
+inherit_env_prefixes = ["FLARE_CORE_SIGNALING_ONLINE_"]
 # The Cell key set verifies user contexts and the Staff context Admin Gateway forwards
 # (kid=gateway); the platform public key verifies only the scheduler's KickTenant assertion.
 # The Cell private key signs Online's own Service identity on the device handoffs (gateway
 # lost) and push binding revocations (kicks, replaced devices, revoked identity sessions) it
-# reports to SIGNALING_ONLINE_PUSH_PROXY_URL (Push Proxy); with that URL set Online does not
+# reports to FLARE_CORE_SIGNALING_ONLINE_PUSH_PROXY_URL (Push Proxy); with that URL set Online does not
 # start without the key, and without the URL it reports neither.
 inherit_env = [
-  "FLARE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_INTERNAL_CTX_PUBLIC_KEYS", "FLARE_PLATFORM_PUBLIC_KEY",
-  "FLARE_AUDIT_NATS_URL", "FLARE_INTERNAL_CTX_PRIVATE_KEY",
+  "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS", "FLARE_CORE_PLATFORM_PUBLIC_KEY",
+  "FLARE_CORE_AUDIT_NATS_URL", "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY",
 ]
-required_env = ["FLARE_INTERNAL_CTX_PUBLIC_KEY"]
+required_env = ["FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY"]
 tcp_health = "127.0.0.1:50061"
 [services.environment]
-SIGNALING_ONLINE_TENANT_POLICY = "strict"
-# FLARE_REGISTRY_MODE=static has no discovery: report to this container's Push
+FLARE_CORE_SIGNALING_ONLINE_TENANT_POLICY = "strict"
+# FLARE_CORE_REGISTRY_MODE=static has no discovery: report to this container's Push
 # Proxy. A value the parent sets still wins (an empty one turns the reports off);
 # configured mode has no default, so the deployment names the Push Proxy itself.
 [[services.environment_defaults]]
-when_env = "FLARE_REGISTRY_MODE"
+when_env = "FLARE_CORE_REGISTRY_MODE"
 equals = "static"
 [services.environment_defaults.values]
-SIGNALING_ONLINE_PUSH_PROXY_URL = "http://127.0.0.1:50091"
+FLARE_CORE_SIGNALING_ONLINE_PUSH_PROXY_URL = "http://127.0.0.1:50091"
 
 [[services]]
 name = "signaling-route"
 command = "/usr/local/bin/flare-signaling-route"
-inherit_env_prefixes = ["SIGNALING_ROUTE_", "ROUTER_"]
-inherit_env = ["FLARE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_INTERNAL_CTX_PUBLIC_KEYS", "FLARE_CORE_ROUTE_SERVICES"]
-required_env = ["FLARE_INTERNAL_CTX_PUBLIC_KEY"]
+inherit_env_prefixes = ["FLARE_CORE_SIGNALING_ROUTE_", "FLARE_CORE_ROUTER_"]
+inherit_env = ["FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS", "FLARE_CORE_ROUTE_SERVICES"]
+required_env = ["FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY"]
 tcp_health = "127.0.0.1:50062"
 
 [[services]]
 name = "capability"
 command = "/usr/local/bin/flare-capability"
-inherit_env_prefixes = ["CAPABILITY_", "FLARE_CAPABILITY_", "PLUGIN_"]
+inherit_env_prefixes = ["FLARE_CORE_CAPABILITY_", "FLARE_CORE_PLUGIN_"]
 # The Cell key set verifies dispatch, plugin self-registration and the Staff context Admin
 # Gateway forwards; the platform public key verifies only the projection worker.
-# FLARE_CAPABILITY_CTX_PRIVATE_KEY (kid=capability, via the FLARE_CAPABILITY_ prefix) signs the
-# plugin card posts sent to FLARE_PLUGIN_CARD_INGEST_URL and the shared state events sent to
-# FLARE_PLUGIN_STATE_EVENT_URL; the FLARE_PLUGIN_CALL_* and runtime keys sign and verify the
+# FLARE_CORE_CAPABILITY_CTX_PRIVATE_KEY (kid=capability, via the FLARE_CORE_CAPABILITY_ prefix) signs the
+# plugin card posts sent to FLARE_CORE_PLUGIN_CARD_INGEST_URL and the shared state events sent to
+# FLARE_CORE_PLUGIN_STATE_EVENT_URL; the FLARE_CORE_PLUGIN_CALL_* and runtime keys sign and verify the
 # calls to plugin hosts. The Cell private key signs the reads Capability makes as this Cell: the
 # card's route before a card post, and the plugin resource bridge's conversation and business resource reads
-# for the invoking user (with FLARE_PLUGIN_RESOURCE_CONVERSATION_URL set, Capability does not
-# start without it), and the im.realtime.deliver pushes to FLARE_PLUGIN_REALTIME_PUSH_URL (Push
-# Proxy). FLARE_CAPABILITY_NOTICE_REDIS_URL (prefix) names the Redis of the tenant notice channel
-# when the token_store profile is not configured. FLARE_PLUGIN_PAYMENT_PROVIDER names the transient
+# for the invoking user (with FLARE_CORE_PLUGIN_RESOURCE_CONVERSATION_URL set, Capability does not
+# start without it), and the im.realtime.deliver pushes to FLARE_CORE_PLUGIN_REALTIME_PUSH_URL (Push
+# Proxy). FLARE_CORE_CAPABILITY_NOTICE_REDIS_URL (prefix) names the Redis of the tenant notice channel
+# when the token_store profile is not configured. FLARE_CORE_PLUGIN_PAYMENT_PROVIDER names the transient
 # operation that checks payment credentials (unset: no client can confirm a payment);
-# FLARE_PLUGIN_WEB_BUNDLES_ENABLED=false turns plugin web bundles off (D-16; the platform has a
+# FLARE_CORE_PLUGIN_WEB_BUNDLES_ENABLED=false turns plugin web bundles off (D-16; the platform has a
 # switch of the same name).
 inherit_env = [
-  "FLARE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_INTERNAL_CTX_PUBLIC_KEYS", "FLARE_PLATFORM_PUBLIC_KEY",
-  "CONFIG_CENTER_ENDPOINT", "TENANT_ID",
-  "FLARE_AUDIT_NATS_URL", "FLARE_TENANT_NOTICE_PUBLISHERS",
-  "FLARE_PLUGIN_CARD_INGEST_URL", "FLARE_PLUGIN_STATE_EVENT_URL",
-  "FLARE_PLUGIN_RESOURCE_CONVERSATION_URL", "FLARE_PLUGIN_RESOURCE_AUTHORITIES",
-  "FLARE_PLUGIN_REALTIME_PUSH_URL",
-  "FLARE_PLUGIN_CALL_KEY_ID", "FLARE_PLUGIN_CALL_SIGNING_KEY", "FLARE_PLUGIN_CALL_PUBLIC_KEYS",
-  "FLARE_PLUGIN_PUBLISHER_KEYS", "FLARE_PLUGIN_CONFIG_KEY",
-  "FLARE_PLUGIN_RUNTIME_PUBLIC_KEYS",
-  "FLARE_PLUGIN_RUNTIME_PUBLIC_KEYS_FILE",
-  "FLARE_PLUGIN_PAYMENT_PROVIDER", "FLARE_PLUGIN_WEB_BUNDLES_ENABLED",
-  "FLARE_INTERNAL_CTX_PRIVATE_KEY",
+  "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS", "FLARE_CORE_PLATFORM_PUBLIC_KEY",
+  "FLARE_CORE_AUDIT_NATS_URL", "FLARE_CORE_TENANT_NOTICE_PUBLISHERS",
+  "FLARE_CORE_PLUGIN_CARD_INGEST_URL", "FLARE_CORE_PLUGIN_STATE_EVENT_URL",
+  "FLARE_CORE_PLUGIN_RESOURCE_CONVERSATION_URL", "FLARE_CORE_PLUGIN_RESOURCE_AUTHORITIES",
+  "FLARE_CORE_PLUGIN_REALTIME_PUSH_URL",
+  "FLARE_CORE_PLUGIN_CALL_KEY_ID", "FLARE_CORE_PLUGIN_CALL_SIGNING_KEY", "FLARE_CORE_PLUGIN_CALL_PUBLIC_KEYS",
+  "FLARE_CORE_PLUGIN_PUBLISHER_KEYS", "FLARE_CORE_PLUGIN_CONFIG_KEY",
+  "FLARE_CORE_PLUGIN_RUNTIME_PUBLIC_KEYS",
+  "FLARE_CORE_PLUGIN_RUNTIME_PUBLIC_KEYS_FILE",
+  "FLARE_CORE_PLUGIN_PAYMENT_PROVIDER", "FLARE_CORE_PLUGIN_WEB_BUNDLES_ENABLED",
+  "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY",
 ]
-required_env = ["FLARE_INTERNAL_CTX_PUBLIC_KEY"]
+required_env = ["FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY"]
 tcp_health = "127.0.0.1:50110"
 
 [[services]]
 name = "conversation"
 command = "/usr/local/bin/flare-conversation"
-inherit_env_prefixes = ["CONVERSATION_"]
+inherit_env_prefixes = ["FLARE_CORE_CONVERSATION_"]
 # The Cell key set verifies the Staff context Admin Gateway forwards (every admin read fails
 # closed without it), the trusted integration service context of PurgeConversationHistory, and
-# the x-flare-ctx of the read service, which with FLARE_REQUIRE_SIGNED_READ_CTX refuses
+# the x-flare-ctx of the read service, which with FLARE_CORE_REQUIRE_SIGNED_READ_CTX refuses
 # unsigned reads.
 inherit_env = [
-  "FLARE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_INTERNAL_CTX_PUBLIC_KEYS", "FLARE_REQUIRE_SIGNED_READ_CTX",
-  "FLARE_EXTERNAL_ROSTER_BUSINESS_TYPES",
+  "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS", "FLARE_CORE_REQUIRE_SIGNED_READ_CTX",
+  "FLARE_CORE_EXTERNAL_ROSTER_BUSINESS_TYPES",
 ]
-required_env = ["FLARE_INTERNAL_CTX_PUBLIC_KEY"]
+required_env = ["FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY"]
 tcp_health = "127.0.0.1:50090"
-# FLARE_REGISTRY_MODE=static has no discovery: reach this container's Storage
+# FLARE_CORE_REGISTRY_MODE=static has no discovery: reach this container's Storage
 # Reader directly instead of falling back, with a WARN, on every startup. A
 # value the parent sets still wins; configured mode keeps discovery.
 # Static mode is the single-host template, whose callers all sign: unsigned
-# reads are refused unless the parent sets FLARE_REQUIRE_SIGNED_READ_CTX=false.
+# reads are refused unless the parent sets FLARE_CORE_REQUIRE_SIGNED_READ_CTX=false.
 [[services.environment_defaults]]
-when_env = "FLARE_REGISTRY_MODE"
+when_env = "FLARE_CORE_REGISTRY_MODE"
 equals = "static"
 [services.environment_defaults.values]
-CONVERSATION_STORAGE_READER_SERVICE_URL = "http://127.0.0.1:60083"
-FLARE_REQUIRE_SIGNED_READ_CTX = "true"
+FLARE_CORE_CONVERSATION_STORAGE_READER_SERVICE_URL = "http://127.0.0.1:60083"
+FLARE_CORE_REQUIRE_SIGNED_READ_CTX = "true"
 
 [[services]]
 name = "message-ingest"
 command = "/usr/local/bin/flare-message-ingest"
-# FLARE_USAGE_*: the six usage producers (ingest, storage writer, push worker, media, API
-# gateway, signaling gateway) publish flare.usage.window.v1 when FLARE_USAGE_NATS_URL is set.
-# FLARE_HOOK_*: hook execution evidence and circuit breaker settings of the hook runtime.
-inherit_env_prefixes = ["MESSAGE_INGEST_", "INGEST_", "FLARE_USAGE_", "FLARE_HOOK_"]
+# FLARE_CORE_USAGE_*: the six usage producers (ingest, storage writer, push worker, media, API
+# gateway, signaling gateway) publish flare.usage.window.v1 when FLARE_CORE_USAGE_NATS_URL is set.
+# FLARE_CORE_HOOK_*: hook execution evidence and circuit breaker settings of the hook runtime.
+inherit_env_prefixes = ["FLARE_CORE_MESSAGE_INGEST_", "FLARE_CORE_INGEST_", "FLARE_CORE_USAGE_", "FLARE_CORE_HOOK_"]
 # The seq floor self-heal reads Storage Reader as ingest's own Service identity for
 # the message tenant; forwarding the inbound token fails whenever its tenant differs.
 # Without the private key ingest keeps forwarding (and warns once at startup).
 # Plugin card posts are signed by Capability (kid=capability) and verify only with that
-# key in FLARE_INTERNAL_CTX_PUBLIC_KEYS.
+# key in FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS.
 inherit_env = [
-  "FLARE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_INTERNAL_CTX_PUBLIC_KEYS", "FLARE_INTERNAL_CTX_PRIVATE_KEY",
-  "FLARE_WRITE_PROOF_PRIVATE_KEY", "FLARE_WRITE_PROOF_PUBLIC_KEY",
+  "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS", "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY",
+  "FLARE_CORE_WRITE_PROOF_PRIVATE_KEY", "FLARE_CORE_WRITE_PROOF_PUBLIC_KEY",
 ]
-required_env = ["FLARE_INTERNAL_CTX_PUBLIC_KEY", "MESSAGE_INGEST_HOOKS_CONFIG"]
+required_env = ["FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_CORE_MESSAGE_INGEST_HOOKS_CONFIG"]
 tcp_health = "127.0.0.1:50182"
 [services.environment]
-MESSAGE_INGEST_TENANT_POLICY = "strict"
+FLARE_CORE_MESSAGE_INGEST_TENANT_POLICY = "strict"
 
 [[services]]
 name = "orchestrator"
 command = "/usr/local/bin/flare-orchestrator"
-inherit_env_prefixes = ["MESSAGE_ORCHESTRATOR_", "ORCHESTRATOR_"]
+inherit_env_prefixes = ["FLARE_CORE_MESSAGE_ORCHESTRATOR_", "FLARE_CORE_ORCHESTRATOR_"]
 # Event recipients read single-chat members from the conversation read service,
 # which admits only signed context: the orchestrator signs those reads as its own
 # Service identity (it has no inbound token to forward from MQ or action RPCs).
@@ -168,53 +164,53 @@ inherit_env_prefixes = ["MESSAGE_ORCHESTRATOR_", "ORCHESTRATOR_"]
 # Capability's key (kid=capability) for plugin shared state. Without it every signed
 # identity is refused.
 inherit_env = [
-  "FLARE_USER_SYNC_INDEX_CHUNK", "FLARE_INTERNAL_CTX_PRIVATE_KEY",
-  "FLARE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_INTERNAL_CTX_PUBLIC_KEYS",
+  "FLARE_CORE_USER_SYNC_INDEX_CHUNK", "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY",
+  "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS",
 ]
-required_env = ["FLARE_INTERNAL_CTX_PRIVATE_KEY", "FLARE_INTERNAL_CTX_PUBLIC_KEY"]
+required_env = ["FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY", "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY"]
 tcp_health = "127.0.0.1:50181"
 
 [[services]]
 name = "storage-writer"
 command = "/usr/local/bin/flare-storage-writer"
-inherit_env_prefixes = ["STORAGE_", "FLARE_USAGE_"]
-inherit_env = ["POSTGRES_URL", "MEDIA_SERVICE_ENDPOINT", "FLARE_WRITE_PROOF_PUBLIC_KEY", "FLARE_AUDIT_NATS_URL"]
+inherit_env_prefixes = ["FLARE_CORE_STORAGE_", "FLARE_CORE_USAGE_"]
+inherit_env = ["FLARE_CORE_MEDIA_SERVICE_ENDPOINT", "FLARE_CORE_WRITE_PROOF_PUBLIC_KEY", "FLARE_CORE_AUDIT_NATS_URL"]
 
 [[services]]
 name = "storage-reader"
 command = "/usr/local/bin/flare-storage-reader"
-inherit_env_prefixes = ["STORAGE_"]
+inherit_env_prefixes = ["FLARE_CORE_STORAGE_"]
 # The Cell key set verifies the Staff context Admin Gateway forwards on message retrieval (those
 # reads fail closed without it) and the x-flare-ctx of the other reads; see conversation for the switch.
 inherit_env = [
-  "POSTGRES_URL", "MEDIA_SERVICE_ENDPOINT",
-  "FLARE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_INTERNAL_CTX_PUBLIC_KEYS", "FLARE_REQUIRE_SIGNED_READ_CTX",
-  "FLARE_AUDIT_NATS_URL", "CONVERSATION_ROSTER_POLICY_GRPC_URL",
+  "FLARE_CORE_MEDIA_SERVICE_ENDPOINT",
+  "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS", "FLARE_CORE_REQUIRE_SIGNED_READ_CTX",
+  "FLARE_CORE_AUDIT_NATS_URL", "FLARE_CORE_CONVERSATION_ROSTER_POLICY_GRPC_URL",
 ]
-required_env = ["FLARE_INTERNAL_CTX_PUBLIC_KEY"]
+required_env = ["FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY"]
 tcp_health = "127.0.0.1:60083"
 [[services.environment_defaults]]
-when_env = "FLARE_REGISTRY_MODE"
+when_env = "FLARE_CORE_REGISTRY_MODE"
 equals = "static"
 [services.environment_defaults.values]
-FLARE_REQUIRE_SIGNED_READ_CTX = "true"
+FLARE_CORE_REQUIRE_SIGNED_READ_CTX = "true"
 
 [[services]]
 name = "sync-orchestrator"
 command = "/usr/local/bin/flare-sync-orchestrator"
-inherit_env_prefixes = ["SYNC_ORCHESTRATOR_", "SNAPSHOT_", "BOOTSTRAP_", "MULTI_SYNC_"]
+inherit_env_prefixes = ["FLARE_CORE_SYNC_ORCHESTRATOR_"]
 # ExecuteSync verifies the gateway's signed user context and forwards it to the
 # conversation and Storage Reader reads; see conversation for the switch.
 inherit_env = [
-  "FLARE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_INTERNAL_CTX_PUBLIC_KEYS", "FLARE_REQUIRE_SIGNED_READ_CTX",
+  "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS", "FLARE_CORE_REQUIRE_SIGNED_READ_CTX",
 ]
-required_env = ["FLARE_INTERNAL_CTX_PUBLIC_KEY"]
+required_env = ["FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY"]
 tcp_health = "127.0.0.1:60084"
 [[services.environment_defaults]]
-when_env = "FLARE_REGISTRY_MODE"
+when_env = "FLARE_CORE_REGISTRY_MODE"
 equals = "static"
 [services.environment_defaults.values]
-FLARE_REQUIRE_SIGNED_READ_CTX = "true"
+FLARE_CORE_REQUIRE_SIGNED_READ_CTX = "true"
 
 [[services]]
 name = "push-server"
@@ -222,128 +218,128 @@ command = "/usr/local/bin/flare-push-server"
 # Started only when the deployment enforces broker provenance (see
 # flare_im_core_service_kit::push_delivery) and says so with this switch; otherwise the
 # default all-service supervisor would crash-loop on the paused Push consumer.
-enabled_if_env = "PUSH_SERVER_DELIVERY_READY"
-inherit_env_prefixes = ["PUSH_SERVER_"]
+enabled_if_env = "FLARE_CORE_PUSH_SERVER_DELIVERY_READY"
+inherit_env_prefixes = ["FLARE_CORE_PUSH_SERVER_"]
 # broker-isolated: each consumed record is attested as this service with the Cell key.
 inherit_env = [
-  "FLARE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_INTERNAL_CTX_PUBLIC_KEYS", "FLARE_INTERNAL_CTX_PRIVATE_KEY",
+  "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS", "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY",
 ]
-required_env = ["FLARE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_INTERNAL_CTX_PRIVATE_KEY"]
+required_env = ["FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY"]
 
 [[services]]
 name = "push-proxy"
 command = "/usr/local/bin/flare-push-proxy"
-inherit_env_prefixes = ["PUSH_PROXY_"]
-inherit_env = ["FLARE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_INTERNAL_CTX_PUBLIC_KEYS"]
-required_env = ["FLARE_INTERNAL_CTX_PUBLIC_KEY"]
+inherit_env_prefixes = ["FLARE_CORE_PUSH_PROXY_"]
+inherit_env = ["FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS"]
+required_env = ["FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY"]
 tcp_health = "127.0.0.1:50091"
 
 [[services]]
 name = "push-worker"
 command = "/usr/local/bin/flare-push-worker"
-enabled_if_env = "PUSH_WORKER_DELIVERY_READY"
-inherit_env_prefixes = ["PUSH_WORKER_", "FLARE_USAGE_"]
+enabled_if_env = "FLARE_CORE_PUSH_WORKER_DELIVERY_READY"
+inherit_env_prefixes = ["FLARE_CORE_PUSH_WORKER_", "FLARE_CORE_USAGE_"]
 inherit_env = [
-  "ACCESS_GATEWAY_GRPC_ENDPOINT", "FLARE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_INTERNAL_CTX_PUBLIC_KEYS",
-  "FLARE_INTERNAL_CTX_PRIVATE_KEY",
+  "FLARE_CORE_ACCESS_GATEWAY_GRPC_ENDPOINT", "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS",
+  "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY",
 ]
-required_env = ["FLARE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_INTERNAL_CTX_PRIVATE_KEY"]
+required_env = ["FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY"]
 
 [[services]]
 name = "media"
 command = "/usr/local/bin/flare-media"
-inherit_env_prefixes = ["MEDIA_", "DIRECT_", "EXTERNAL_", "FLARE_S3_", "FLARE_USAGE_"]
+inherit_env_prefixes = ["FLARE_CORE_MEDIA_", "FLARE_CORE_S3_", "FLARE_CORE_USAGE_"]
 # Media gRPC admits only Cell-signed internal context (verify-only public key set; Admin
 # Gateway signs its media calls as kid=admin-gateway).
-inherit_env = ["FLARE_OBJECT_STORE_PROFILE", "FLARE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_INTERNAL_CTX_PUBLIC_KEYS", "FLARE_AUDIT_NATS_URL"]
+inherit_env = ["FLARE_CORE_OBJECT_STORE_PROFILE", "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS", "FLARE_CORE_AUDIT_NATS_URL"]
 required_env = [
-  "FLARE_S3_ENDPOINT", "FLARE_S3_ACCESS_KEY", "FLARE_S3_SECRET_KEY",
-  "FLARE_INTERNAL_CTX_PUBLIC_KEY",
+  "FLARE_CORE_S3_ENDPOINT", "FLARE_CORE_S3_ACCESS_KEY", "FLARE_CORE_S3_SECRET_KEY",
+  "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY",
 ]
 tcp_health = "127.0.0.1:60081"
 
 [[services]]
 name = "api-gateway"
 command = "/usr/local/bin/flare-api-gateway"
-inherit_env_prefixes = ["FLARE_API_GATEWAY_", "GRPC_", "FLARE_USAGE_"]
+inherit_env_prefixes = ["FLARE_CORE_API_GATEWAY_", "FLARE_CORE_USAGE_"]
 inherit_env = [
-  "FLARE_INTERNAL_CTX_PRIVATE_KEY",
-  "FLARE_INTERNAL_CTX_PUBLIC_KEYS",
-  "FLARE_API_KEY_PEPPER", "FLARE_PLATFORM_API_ENABLED", "FLARE_PLATFORM_TRUSTED_PROXY_CIDRS",
+  "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY",
+  "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS",
+  "FLARE_CORE_API_KEY_PEPPER", "FLARE_CORE_PLATFORM_API_ENABLED", "FLARE_CORE_PLATFORM_TRUSTED_PROXY_CIDRS",
 ]
-required_env = ["FLARE_API_GATEWAY_TOKEN_SECRET", "FLARE_INTERNAL_CTX_PRIVATE_KEY"]
+required_env = ["FLARE_CORE_API_GATEWAY_TOKEN_SECRET", "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY"]
 required_env_unless = [
-  { name = "FLARE_API_GATEWAY_TOKEN_SECRET", when_env = "FLARE_API_GATEWAY_AUTH_MODE", equals = "http_hook" },
+  { name = "FLARE_CORE_API_GATEWAY_TOKEN_SECRET", when_env = "FLARE_CORE_API_GATEWAY_AUTH_MODE", equals = "http_hook" },
 ]
 tcp_health = "127.0.0.1:50050"
 [services.environment]
-FLARE_API_GATEWAY_AUTH_DEV_ISSUE = "false"
-FLARE_API_GATEWAY_TENANT_POLICY = "strict"
-# FLARE_REGISTRY_MODE=static has no discovery: name the listeners of this
+FLARE_CORE_API_GATEWAY_AUTH_DEV_ISSUE = "false"
+FLARE_CORE_API_GATEWAY_TENANT_POLICY = "strict"
+# FLARE_CORE_REGISTRY_MODE=static has no discovery: name the listeners of this
 # container directly instead of trying discovery and falling back, with a WARN,
 # once per downstream. Values the parent sets still win; configured mode keeps
 # discovery.
 [[services.environment_defaults]]
-when_env = "FLARE_REGISTRY_MODE"
+when_env = "FLARE_CORE_REGISTRY_MODE"
 equals = "static"
 [services.environment_defaults.values]
-FLARE_API_GATEWAY_GRPC_MEDIA_SERVICE_URL = "http://127.0.0.1:60081"
-FLARE_API_GATEWAY_GRPC_MESSAGE_INGEST_SERVICE_URL = "http://127.0.0.1:50182"
-FLARE_API_GATEWAY_GRPC_MESSAGE_ORCHESTRATOR_SERVICE_URL = "http://127.0.0.1:50181"
-FLARE_API_GATEWAY_GRPC_CONVERSATION_SERVICE_URL = "http://127.0.0.1:50090"
-FLARE_API_GATEWAY_GRPC_ONLINE_SERVICE_URL = "http://127.0.0.1:50061"
-FLARE_API_GATEWAY_GRPC_STORAGE_READER_SERVICE_URL = "http://127.0.0.1:60083"
+FLARE_CORE_API_GATEWAY_GRPC_MEDIA_SERVICE_URL = "http://127.0.0.1:60081"
+FLARE_CORE_API_GATEWAY_GRPC_MESSAGE_INGEST_SERVICE_URL = "http://127.0.0.1:50182"
+FLARE_CORE_API_GATEWAY_GRPC_MESSAGE_ORCHESTRATOR_SERVICE_URL = "http://127.0.0.1:50181"
+FLARE_CORE_API_GATEWAY_GRPC_CONVERSATION_SERVICE_URL = "http://127.0.0.1:50090"
+FLARE_CORE_API_GATEWAY_GRPC_ONLINE_SERVICE_URL = "http://127.0.0.1:50061"
+FLARE_CORE_API_GATEWAY_GRPC_STORAGE_READER_SERVICE_URL = "http://127.0.0.1:60083"
 
 [[services]]
 name = "signaling-gateway"
 command = "/usr/local/bin/flare-signaling-gateway"
-inherit_env_prefixes = ["ACCESS_GATEWAY_", "GATEWAY_", "FLARE_USAGE_"]
-# FLARE_QUIC_TLS_*: the installation certificate for QUIC behind Edge's UDP
+inherit_env_prefixes = ["FLARE_CORE_ACCESS_GATEWAY_", "FLARE_CORE_USAGE_"]
+# FLARE_CORE_QUIC_TLS_*: the installation certificate for QUIC behind Edge's UDP
 # passthrough (optional; without it the listener generates a localhost one).
 inherit_env = [
-  "FLARE_INTERNAL_CTX_PRIVATE_KEY", "FLARE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_INTERNAL_CTX_PUBLIC_KEYS",
-  "FLARE_QUIC_TLS_CERT", "FLARE_QUIC_TLS_KEY",
+  "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY", "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS",
+  "FLARE_CORE_QUIC_TLS_CERT", "FLARE_CORE_QUIC_TLS_KEY",
 ]
-required_env = ["ACCESS_GATEWAY_TOKEN_SECRET", "FLARE_INTERNAL_CTX_PRIVATE_KEY", "FLARE_INTERNAL_CTX_PUBLIC_KEY"]
+required_env = ["FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET", "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY", "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY"]
 required_env_unless = [
-  { name = "ACCESS_GATEWAY_TOKEN_SECRET", when_env = "ACCESS_GATEWAY_AUTH_MODE", equals = "http_hook" },
+  { name = "FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET", when_env = "FLARE_CORE_ACCESS_GATEWAY_AUTH_MODE", equals = "http_hook" },
 ]
 tcp_health = "127.0.0.1:60051"
 [services.environment]
-ACCESS_GATEWAY_TENANT_POLICY = "strict"
+FLARE_CORE_ACCESS_GATEWAY_TENANT_POLICY = "strict"
 # PortConfig must see both variables: WS 60051, QUIC 60052, gRPC 60060.
-# Fixed child values override any parent PORT/GRPC_PORT and match GatewayRouter.
-PORT = "60051"
-GRPC_PORT = "60060"
+# Fixed child values override any parent FLARE_CORE_ACCESS_GATEWAY_PORT/FLARE_CORE_ACCESS_GATEWAY_GRPC_PORT and match GatewayRouter.
+FLARE_CORE_ACCESS_GATEWAY_PORT = "60051"
+FLARE_CORE_ACCESS_GATEWAY_GRPC_PORT = "60060"
 
 [[services]]
 name = "admin-gateway"
 command = "/usr/local/bin/flare-admin-gateway"
 # Started only when the deployment enables the Core admin surface (the business gateway admin
 # partition is its only caller).
-enabled_if_env = "FLARE_ADMIN_GATEWAY_ENABLED"
-inherit_env_prefixes = ["FLARE_ADMIN_GATEWAY_"]
+enabled_if_env = "FLARE_CORE_ADMIN_GATEWAY_ENABLED"
+inherit_env_prefixes = ["FLARE_CORE_ADMIN_GATEWAY_"]
 # Verifies the Staff context the business gateway admin partition signs (Cell key set, Staff
 # pinned to kid=gateway); re-signs the verified staff as kid=admin-gateway for Media; publishes
-# flare.audit.effect.v1 to FLARE_AUDIT_NATS_URL when set (unset: not audited, one warning).
+# flare.audit.effect.v1 to FLARE_CORE_AUDIT_NATS_URL when set (unset: not audited, one warning).
 inherit_env = [
-  "FLARE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_INTERNAL_CTX_PUBLIC_KEYS", "FLARE_INTERNAL_CTX_PRIVATE_KEY",
-  "FLARE_AUDIT_NATS_URL",
-  "FLARE_OPS_READ_TOKEN",
+  "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS", "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY",
+  "FLARE_CORE_AUDIT_NATS_URL",
+  "FLARE_CORE_OPS_READ_TOKEN",
 ]
-required_env = ["FLARE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_INTERNAL_CTX_PRIVATE_KEY"]
+required_env = ["FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY"]
 tcp_health = "127.0.0.1:50051"
-# FLARE_REGISTRY_MODE=static has no discovery: name the listeners of this
+# FLARE_CORE_REGISTRY_MODE=static has no discovery: name the listeners of this
 # container directly instead of trying discovery and falling back, with a WARN,
 # once per downstream. Values the parent sets still win; configured mode keeps
 # discovery.
 [[services.environment_defaults]]
-when_env = "FLARE_REGISTRY_MODE"
+when_env = "FLARE_CORE_REGISTRY_MODE"
 equals = "static"
 [services.environment_defaults.values]
-FLARE_ADMIN_GATEWAY_GRPC_MEDIA_SERVICE_URL = "http://127.0.0.1:60081"
-FLARE_ADMIN_GATEWAY_GRPC_CONVERSATION_SERVICE_URL = "http://127.0.0.1:50090"
-FLARE_ADMIN_GATEWAY_GRPC_ONLINE_SERVICE_URL = "http://127.0.0.1:50061"
-FLARE_ADMIN_GATEWAY_GRPC_STORAGE_READER_SERVICE_URL = "http://127.0.0.1:60083"
-FLARE_ADMIN_GATEWAY_GRPC_CAPABILITY_SERVICE_URL = "http://127.0.0.1:50110"
-FLARE_ADMIN_GATEWAY_GRPC_PUSH_PROXY_SERVICE_URL = "http://127.0.0.1:50091"
+FLARE_CORE_ADMIN_GATEWAY_GRPC_MEDIA_SERVICE_URL = "http://127.0.0.1:60081"
+FLARE_CORE_ADMIN_GATEWAY_GRPC_CONVERSATION_SERVICE_URL = "http://127.0.0.1:50090"
+FLARE_CORE_ADMIN_GATEWAY_GRPC_ONLINE_SERVICE_URL = "http://127.0.0.1:50061"
+FLARE_CORE_ADMIN_GATEWAY_GRPC_STORAGE_READER_SERVICE_URL = "http://127.0.0.1:60083"
+FLARE_CORE_ADMIN_GATEWAY_GRPC_CAPABILITY_SERVICE_URL = "http://127.0.0.1:50110"
+FLARE_CORE_ADMIN_GATEWAY_GRPC_PUSH_PROXY_SERVICE_URL = "http://127.0.0.1:50091"

@@ -592,8 +592,8 @@ shared_env = ["RUST_LOG"]
 [[services]]
 name = "api"
 command = "/bin/sh"
-inherit_env = ["FLARE_INTERNAL_CTX_PRIVATE_KEY"]
-required_env = ["FLARE_INTERNAL_CTX_PRIVATE_KEY"]
+inherit_env = ["FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY"]
+required_env = ["FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY"]
 [[services]]
 name = "worker"
 command = "/bin/sh"
@@ -606,10 +606,10 @@ command = "/bin/sh"
         let manifest: Manifest = toml::from_str(
             r#"
 version = 1
-shared_env = ["FLARE_CONFIG_PATH", "FLARE_REGISTRY_MODE", "FLARE_CONSUL_ENDPOINT"]
-required_env = ["FLARE_CONFIG_PATH", "FLARE_CONSUL_ENDPOINT"]
+shared_env = ["FLARE_CORE_CONFIG_PATH", "FLARE_CORE_REGISTRY_MODE", "FLARE_CORE_CONSUL_ENDPOINT"]
+required_env = ["FLARE_CORE_CONFIG_PATH", "FLARE_CORE_CONSUL_ENDPOINT"]
 required_env_unless = [
-  { name = "FLARE_CONSUL_ENDPOINT", when_env = "FLARE_REGISTRY_MODE", equals = "static" },
+  { name = "FLARE_CORE_CONSUL_ENDPOINT", when_env = "FLARE_CORE_REGISTRY_MODE", equals = "static" },
 ]
 [[services]]
 name = "api"
@@ -628,9 +628,9 @@ command = "/bin/sh"
         config_path: Option<&str>,
     ) -> Result<Vec<Service>> {
         manifest.select_with_env("api", |name| match name {
-            "FLARE_REGISTRY_MODE" => mode.map(str::to_owned),
-            "FLARE_CONSUL_ENDPOINT" => consul.map(str::to_owned),
-            "FLARE_CONFIG_PATH" => config_path.map(str::to_owned),
+            "FLARE_CORE_REGISTRY_MODE" => mode.map(str::to_owned),
+            "FLARE_CORE_CONSUL_ENDPOINT" => consul.map(str::to_owned),
+            "FLARE_CORE_CONFIG_PATH" => config_path.map(str::to_owned),
             _ => None,
         })
     }
@@ -645,10 +645,10 @@ command = "/bin/sh"
 [[services]]
 name = "data"
 command = "/bin/sh"
-inherit_env = ["FLARE_IM_REGISTRY_MODE", "FLARE_IM_CONSUL_ENDPOINT"]
-required_env = ["FLARE_IM_CONSUL_ENDPOINT"]
+inherit_env = ["FLARE_CORE_REGISTRY_MODE", "FLARE_CORE_CONSUL_ENDPOINT"]
+required_env = ["FLARE_CORE_CONSUL_ENDPOINT"]
 required_env_unless = [
-  { name = "FLARE_IM_CONSUL_ENDPOINT", when_env = "FLARE_IM_REGISTRY_MODE", equals = "static" },
+  { name = "FLARE_CORE_CONSUL_ENDPOINT", when_env = "FLARE_CORE_REGISTRY_MODE", equals = "static" },
 ]
 "#,
         )
@@ -664,8 +664,8 @@ required_env_unless = [
         consul: Option<&str>,
     ) -> Result<Vec<Service>> {
         manifest.select_with_env(selector, |name| match name {
-            "FLARE_IM_REGISTRY_MODE" => mode.map(str::to_owned),
-            "FLARE_IM_CONSUL_ENDPOINT" => consul.map(str::to_owned),
+            "FLARE_CORE_REGISTRY_MODE" => mode.map(str::to_owned),
+            "FLARE_CORE_CONSUL_ENDPOINT" => consul.map(str::to_owned),
             _ => None,
         })
     }
@@ -674,8 +674,10 @@ required_env_unless = [
     fn explicit_environment_scope_does_not_leak_signing_key() {
         let manifest = fixture();
         manifest.validate().unwrap();
-        assert!(manifest.env_allowed(&manifest.services[0], "FLARE_INTERNAL_CTX_PRIVATE_KEY"));
-        assert!(!manifest.env_allowed(&manifest.services[1], "FLARE_INTERNAL_CTX_PRIVATE_KEY"));
+        assert!(manifest.env_allowed(&manifest.services[0], "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY"));
+        assert!(
+            !manifest.env_allowed(&manifest.services[1], "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY")
+        );
         assert!(!manifest.env_allowed(&manifest.services[0], "FLARE_CONSOLE_SIGNING_KEY"));
     }
 
@@ -811,7 +813,7 @@ environment_bindings = { SDK_SIGNING_KEY = "CELL_KEY" }
     #[test]
     fn missing_required_key_is_not_silently_ignored() {
         let manifest = fixture();
-        let name = "FLARE_INTERNAL_CTX_PRIVATE_KEY";
+        let name = "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY";
         if !env_is_set(env::var(name).ok().as_deref()) {
             assert!(
                 manifest
@@ -833,16 +835,16 @@ environment_bindings = { SDK_SIGNING_KEY = "CELL_KEY" }
         let error = select_with_mode(&manifest, Some("static"), None, None)
             .unwrap_err()
             .to_string();
-        assert!(error.contains("FLARE_CONFIG_PATH"), "{error}");
+        assert!(error.contains("FLARE_CORE_CONFIG_PATH"), "{error}");
 
         let mut manifest = conditional_fixture();
         manifest.services[0]
             .required_env
-            .push("FLARE_CONSUL_ENDPOINT".into());
+            .push("FLARE_CORE_CONSUL_ENDPOINT".into());
         let error = select_with_mode(&manifest, Some("static"), None, Some("/etc/flare"))
             .unwrap_err()
             .to_string();
-        assert!(error.contains("FLARE_CONSUL_ENDPOINT"), "{error}");
+        assert!(error.contains("FLARE_CORE_CONSUL_ENDPOINT"), "{error}");
     }
 
     #[test]
@@ -853,7 +855,7 @@ environment_bindings = { SDK_SIGNING_KEY = "CELL_KEY" }
                 .unwrap_err()
                 .to_string();
             assert!(
-                error.contains("FLARE_CONSUL_ENDPOINT"),
+                error.contains("FLARE_CORE_CONSUL_ENDPOINT"),
                 "mode={mode:?}: {error}"
             );
         }
@@ -871,13 +873,13 @@ environment_bindings = { SDK_SIGNING_KEY = "CELL_KEY" }
     #[test]
     fn conditional_requirement_must_match_a_global_required_env_and_shared_mode() {
         let mut manifest = conditional_fixture();
-        manifest.required_env_unless[0].name = "FLARE_CONSUL_ENDPONT".into();
+        manifest.required_env_unless[0].name = "FLARE_CORE_CONSUL_ENDPONT".into();
         assert!(manifest.validate().is_err());
 
         let mut manifest = conditional_fixture();
         manifest
             .shared_env
-            .retain(|name| name != "FLARE_REGISTRY_MODE");
+            .retain(|name| name != "FLARE_CORE_REGISTRY_MODE");
         assert!(manifest.validate().is_err());
 
         let mut manifest = conditional_fixture();
@@ -892,7 +894,7 @@ environment_bindings = { SDK_SIGNING_KEY = "CELL_KEY" }
         let mut manifest = conditional_fixture();
         manifest.services[0]
             .environment
-            .insert("FLARE_REGISTRY_MODE".into(), "configured".into());
+            .insert("FLARE_CORE_REGISTRY_MODE".into(), "configured".into());
         assert!(manifest.validate().is_err());
     }
 
@@ -907,7 +909,7 @@ environment_bindings = { SDK_SIGNING_KEY = "CELL_KEY" }
                 .unwrap_err()
                 .to_string();
             assert!(
-                error.contains("FLARE_IM_CONSUL_ENDPOINT"),
+                error.contains("FLARE_CORE_CONSUL_ENDPOINT"),
                 "mode={mode:?}: {error}"
             );
         }
@@ -931,7 +933,7 @@ environment_bindings = { SDK_SIGNING_KEY = "CELL_KEY" }
         let mut manifest = service_conditional_fixture();
         manifest.services[1]
             .inherit_env
-            .retain(|name| name != "FLARE_IM_REGISTRY_MODE");
+            .retain(|name| name != "FLARE_CORE_REGISTRY_MODE");
         assert!(manifest.validate().is_err());
 
         let mut manifest = service_conditional_fixture();
@@ -946,7 +948,7 @@ environment_bindings = { SDK_SIGNING_KEY = "CELL_KEY" }
         let mut manifest = service_conditional_fixture();
         manifest.services[1]
             .environment
-            .insert("FLARE_IM_REGISTRY_MODE".into(), "configured".into());
+            .insert("FLARE_CORE_REGISTRY_MODE".into(), "configured".into());
         assert!(manifest.validate().is_err());
     }
 
@@ -962,7 +964,7 @@ environment_bindings = { SDK_SIGNING_KEY = "CELL_KEY" }
         let key_users: Vec<_> = manifest
             .services
             .iter()
-            .filter(|service| manifest.env_allowed(service, "FLARE_PLATFORM_PUBLIC_KEY"))
+            .filter(|service| manifest.env_allowed(service, "FLARE_CORE_PLATFORM_PUBLIC_KEY"))
             .map(|service| service.name.as_str())
             .collect();
         assert_eq!(key_users, ["signaling-online", "capability"]);
@@ -995,9 +997,9 @@ environment_bindings = { SDK_SIGNING_KEY = "CELL_KEY" }
         // Every signed-context verifier may receive the component key set next to the single
         // key; Admin Gateway is switched on explicitly and may receive the audit stream URL.
         for service in &manifest.services {
-            if manifest.env_allowed(service, "FLARE_INTERNAL_CTX_PUBLIC_KEY") {
+            if manifest.env_allowed(service, "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY") {
                 assert!(
-                    manifest.env_allowed(service, "FLARE_INTERNAL_CTX_PUBLIC_KEYS"),
+                    manifest.env_allowed(service, "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS"),
                     "{} inherits the single key but not the key set",
                     service.name
                 );
@@ -1010,12 +1012,12 @@ environment_bindings = { SDK_SIGNING_KEY = "CELL_KEY" }
             .unwrap();
         assert_eq!(
             admin_gateway.enabled_if_env.as_deref(),
-            Some("FLARE_ADMIN_GATEWAY_ENABLED")
+            Some("FLARE_CORE_ADMIN_GATEWAY_ENABLED")
         );
         for name in [
-            "FLARE_INTERNAL_CTX_PUBLIC_KEY",
-            "FLARE_INTERNAL_CTX_PRIVATE_KEY",
-            "FLARE_AUDIT_NATS_URL",
+            "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY",
+            "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY",
+            "FLARE_CORE_AUDIT_NATS_URL",
         ] {
             assert!(manifest.env_allowed(admin_gateway, name), "{name}");
         }
@@ -1023,7 +1025,7 @@ environment_bindings = { SDK_SIGNING_KEY = "CELL_KEY" }
             admin_gateway
                 .required_env
                 .iter()
-                .any(|name| name == "FLARE_INTERNAL_CTX_PUBLIC_KEY")
+                .any(|name| name == "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY")
         );
         assert!(
             !manifest
@@ -1038,10 +1040,10 @@ environment_bindings = { SDK_SIGNING_KEY = "CELL_KEY" }
                     "admin-gateway"
                 ]
                 .contains(&service.name.as_str()))
-                .any(|service| manifest.env_allowed(service, "FLARE_AUDIT_NATS_URL"))
+                .any(|service| manifest.env_allowed(service, "FLARE_CORE_AUDIT_NATS_URL"))
         );
         // Exactly the six usage counting points receive the usage stream settings.
-        for name in ["FLARE_USAGE_NATS_URL", "FLARE_USAGE_WINDOW_SECS"] {
+        for name in ["FLARE_CORE_USAGE_NATS_URL", "FLARE_CORE_USAGE_WINDOW_SECS"] {
             let producers: Vec<_> = manifest
                 .services
                 .iter()
@@ -1069,17 +1071,23 @@ environment_bindings = { SDK_SIGNING_KEY = "CELL_KEY" }
             toml::from_str(include_str!("../../../release/supervise-core.toml")).unwrap();
         manifest.validate().unwrap();
         for (variable, owners) in [
-            ("FLARE_WRITE_PROOF_PRIVATE_KEY", vec!["message-ingest"]),
+            ("FLARE_CORE_WRITE_PROOF_PRIVATE_KEY", vec!["message-ingest"]),
             (
-                "FLARE_WRITE_PROOF_PUBLIC_KEY",
+                "FLARE_CORE_WRITE_PROOF_PUBLIC_KEY",
                 vec!["message-ingest", "storage-writer"],
             ),
-            ("FLARE_API_GATEWAY_CTX_PRIVATE_KEY", vec!["api-gateway"]),
-            ("PUSH_WORKER_MOBILE_SNAPSHOT_FILE", vec!["push-worker"]),
-            ("FLARE_HOOK_EXECUTIONS_ENABLED", vec!["message-ingest"]),
-            ("FLARE_OPS_READ_TOKEN", vec!["admin-gateway"]),
             (
-                "FLARE_AUDIT_NATS_URL",
+                "FLARE_CORE_API_GATEWAY_CTX_PRIVATE_KEY",
+                vec!["api-gateway"],
+            ),
+            (
+                "FLARE_CORE_PUSH_WORKER_MOBILE_SNAPSHOT_FILE",
+                vec!["push-worker"],
+            ),
+            ("FLARE_CORE_HOOK_EXECUTIONS_ENABLED", vec!["message-ingest"]),
+            ("FLARE_CORE_OPS_READ_TOKEN", vec!["admin-gateway"]),
+            (
+                "FLARE_CORE_AUDIT_NATS_URL",
                 vec![
                     "signaling-online",
                     "capability",
@@ -1129,27 +1137,27 @@ environment_bindings = { SDK_SIGNING_KEY = "CELL_KEY" }
                 .collect()
         };
         for variable in [
-            "FLARE_CAPABILITY_CTX_PRIVATE_KEY",
-            "FLARE_PLUGIN_CARD_INGEST_URL",
-            "FLARE_PLUGIN_STATE_EVENT_URL",
-            "FLARE_PLUGIN_RESOURCE_CONVERSATION_URL",
-            "FLARE_PLUGIN_RESOURCE_AUTHORITIES",
-            "FLARE_PLUGIN_CALL_KEY_ID",
-            "FLARE_PLUGIN_CALL_SIGNING_KEY",
-            "FLARE_PLUGIN_CALL_PUBLIC_KEYS",
-            "FLARE_PLUGIN_PUBLISHER_KEYS",
-            "FLARE_PLUGIN_CONFIG_KEY",
-            "FLARE_PLUGIN_RUNTIME_PUBLIC_KEYS",
-            "FLARE_PLUGIN_PAYMENT_PROVIDER",
-            "FLARE_PLUGIN_WEB_BUNDLES_ENABLED",
+            "FLARE_CORE_CAPABILITY_CTX_PRIVATE_KEY",
+            "FLARE_CORE_PLUGIN_CARD_INGEST_URL",
+            "FLARE_CORE_PLUGIN_STATE_EVENT_URL",
+            "FLARE_CORE_PLUGIN_RESOURCE_CONVERSATION_URL",
+            "FLARE_CORE_PLUGIN_RESOURCE_AUTHORITIES",
+            "FLARE_CORE_PLUGIN_CALL_KEY_ID",
+            "FLARE_CORE_PLUGIN_CALL_SIGNING_KEY",
+            "FLARE_CORE_PLUGIN_CALL_PUBLIC_KEYS",
+            "FLARE_CORE_PLUGIN_PUBLISHER_KEYS",
+            "FLARE_CORE_PLUGIN_CONFIG_KEY",
+            "FLARE_CORE_PLUGIN_RUNTIME_PUBLIC_KEYS",
+            "FLARE_CORE_PLUGIN_PAYMENT_PROVIDER",
+            "FLARE_CORE_PLUGIN_WEB_BUNDLES_ENABLED",
         ] {
             assert_eq!(holders(variable), ["capability"], "{variable}");
         }
-        assert!(holders("FLARE_INTERNAL_CTX_PRIVATE_KEY").contains(&"capability"));
+        assert!(holders("FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY").contains(&"capability"));
         for receiver in ["message-ingest", "orchestrator"] {
             for variable in [
-                "FLARE_INTERNAL_CTX_PUBLIC_KEY",
-                "FLARE_INTERNAL_CTX_PUBLIC_KEYS",
+                "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY",
+                "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS",
             ] {
                 assert!(
                     holders(variable).contains(&receiver),
@@ -1170,13 +1178,13 @@ environment_bindings = { SDK_SIGNING_KEY = "CELL_KEY" }
         for (service_name, mode_name, hmac_name) in [
             (
                 "api-gateway",
-                "FLARE_API_GATEWAY_AUTH_MODE",
-                "FLARE_API_GATEWAY_TOKEN_SECRET",
+                "FLARE_CORE_API_GATEWAY_AUTH_MODE",
+                "FLARE_CORE_API_GATEWAY_TOKEN_SECRET",
             ),
             (
                 "signaling-gateway",
-                "ACCESS_GATEWAY_AUTH_MODE",
-                "ACCESS_GATEWAY_TOKEN_SECRET",
+                "FLARE_CORE_ACCESS_GATEWAY_AUTH_MODE",
+                "FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET",
             ),
         ] {
             let service = manifest
@@ -1219,22 +1227,22 @@ environment_bindings = { SDK_SIGNING_KEY = "CELL_KEY" }
             manifest
                 .required_env
                 .iter()
-                .any(|name| name == "FLARE_CONSUL_ENDPOINT")
+                .any(|name| name == "FLARE_CORE_CONSUL_ENDPOINT")
         );
         assert_eq!(manifest.required_env_unless.len(), 1);
         assert_eq!(
             manifest.required_env_unless[0].name,
-            "FLARE_CONSUL_ENDPOINT"
+            "FLARE_CORE_CONSUL_ENDPOINT"
         );
         assert_eq!(
             manifest.required_env_unless[0].when_env,
-            "FLARE_REGISTRY_MODE"
+            "FLARE_CORE_REGISTRY_MODE"
         );
         assert_eq!(manifest.required_env_unless[0].equals, "static");
         let signer_users: Vec<_> = manifest
             .services
             .iter()
-            .filter(|service| manifest.env_allowed(service, "FLARE_INTERNAL_CTX_PRIVATE_KEY"))
+            .filter(|service| manifest.env_allowed(service, "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY"))
             .map(|service| service.name.as_str())
             .collect();
         // Push Server/Worker attest broker records (broker-isolated); Push Proxy only verifies.
@@ -1269,11 +1277,11 @@ environment_bindings = { SDK_SIGNING_KEY = "CELL_KEY" }
                 service
                     .required_env
                     .iter()
-                    .any(|env| env == "FLARE_INTERNAL_CTX_PUBLIC_KEY"),
+                    .any(|env| env == "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY"),
                 "{name}"
             );
             assert!(
-                !manifest.env_allowed(service, "FLARE_INTERNAL_CTX_PRIVATE_KEY"),
+                !manifest.env_allowed(service, "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY"),
                 "{name}"
             );
             let child = |parent: &[(&str, &str)]| -> std::collections::BTreeMap<String, String> {
@@ -1288,28 +1296,28 @@ environment_bindings = { SDK_SIGNING_KEY = "CELL_KEY" }
                     .map(|(key, value)| (key.into_string().unwrap(), value.into_string().unwrap()))
                     .collect()
             };
-            let static_mode = child(&[("FLARE_REGISTRY_MODE", "static")]);
+            let static_mode = child(&[("FLARE_CORE_REGISTRY_MODE", "static")]);
             assert_eq!(
                 static_mode
-                    .get("FLARE_REQUIRE_SIGNED_READ_CTX")
+                    .get("FLARE_CORE_REQUIRE_SIGNED_READ_CTX")
                     .map(String::as_str),
                 Some("true"),
                 "{name}"
             );
             let opted_out = child(&[
-                ("FLARE_REGISTRY_MODE", "static"),
-                ("FLARE_REQUIRE_SIGNED_READ_CTX", "false"),
+                ("FLARE_CORE_REGISTRY_MODE", "static"),
+                ("FLARE_CORE_REQUIRE_SIGNED_READ_CTX", "false"),
             ]);
             assert_eq!(
                 opted_out
-                    .get("FLARE_REQUIRE_SIGNED_READ_CTX")
+                    .get("FLARE_CORE_REQUIRE_SIGNED_READ_CTX")
                     .map(String::as_str),
                 Some("false"),
                 "{name}"
             );
-            let configured = child(&[("FLARE_REGISTRY_MODE", "consul")]);
+            let configured = child(&[("FLARE_CORE_REGISTRY_MODE", "consul")]);
             assert!(
-                !configured.contains_key("FLARE_REQUIRE_SIGNED_READ_CTX"),
+                !configured.contains_key("FLARE_CORE_REQUIRE_SIGNED_READ_CTX"),
                 "{name}"
             );
         }
@@ -1322,22 +1330,22 @@ environment_bindings = { SDK_SIGNING_KEY = "CELL_KEY" }
             media
                 .required_env
                 .iter()
-                .any(|name| name == "FLARE_INTERNAL_CTX_PUBLIC_KEY")
+                .any(|name| name == "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY")
         );
-        assert!(!manifest.env_allowed(media, "FLARE_INTERNAL_CTX_PRIVATE_KEY"));
+        assert!(!manifest.env_allowed(media, "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY"));
         let push_proxy = manifest
             .services
             .iter()
             .find(|service| service.name == "push-proxy")
             .unwrap();
-        assert!(manifest.env_allowed(push_proxy, "FLARE_INTERNAL_CTX_PUBLIC_KEY"));
+        assert!(manifest.env_allowed(push_proxy, "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY"));
         assert!(
             push_proxy
                 .required_env
                 .iter()
-                .any(|name| name == "FLARE_INTERNAL_CTX_PUBLIC_KEY")
+                .any(|name| name == "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY")
         );
-        assert!(!manifest.env_allowed(push_proxy, "FLARE_INTERNAL_CTX_PRIVATE_KEY"));
+        assert!(!manifest.env_allowed(push_proxy, "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY"));
         // PurgeConversationHistory verifies the trusted integration service context
         // (REL-03 step 2) and fails closed without the key.
         let conversation = manifest
@@ -1345,36 +1353,70 @@ environment_bindings = { SDK_SIGNING_KEY = "CELL_KEY" }
             .iter()
             .find(|service| service.name == "conversation")
             .unwrap();
-        assert!(manifest.env_allowed(conversation, "FLARE_INTERNAL_CTX_PUBLIC_KEY"));
+        assert!(manifest.env_allowed(conversation, "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY"));
         assert!(
             conversation
                 .required_env
                 .iter()
-                .any(|name| name == "FLARE_INTERNAL_CTX_PUBLIC_KEY")
+                .any(|name| name == "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY")
         );
-        assert!(!manifest.env_allowed(conversation, "FLARE_INTERNAL_CTX_PRIVATE_KEY"));
+        assert!(!manifest.env_allowed(conversation, "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY"));
         let gateway = manifest
             .services
             .iter()
             .find(|service| service.name == "signaling-gateway")
             .unwrap();
         assert_eq!(
-            gateway.environment.get("PORT").map(String::as_str),
+            gateway
+                .environment
+                .get("FLARE_CORE_ACCESS_GATEWAY_PORT")
+                .map(String::as_str),
             Some("60051")
         );
         assert_eq!(
-            gateway.environment.get("GRPC_PORT").map(String::as_str),
+            gateway
+                .environment
+                .get("FLARE_CORE_ACCESS_GATEWAY_GRPC_PORT")
+                .map(String::as_str),
             Some("60060")
         );
         let quic_key_users: Vec<_> = manifest
             .services
             .iter()
-            .filter(|service| manifest.env_allowed(service, "FLARE_QUIC_TLS_KEY"))
+            .filter(|service| manifest.env_allowed(service, "FLARE_CORE_QUIC_TLS_KEY"))
             .map(|service| service.name.as_str())
             .collect();
         assert_eq!(quic_key_users, ["signaling-gateway"]);
-        assert!(!manifest.env_allowed(gateway, "PORT"));
-        assert!(!manifest.env_allowed(gateway, "GRPC_PORT"));
+        // The fixed child values win over a parent that sets the same names.
+        let child: BTreeMap<_, _> = manifest
+            .child_environment(
+                gateway,
+                [
+                    (
+                        OsString::from("FLARE_CORE_ACCESS_GATEWAY_PORT"),
+                        OsString::from("1"),
+                    ),
+                    (
+                        OsString::from("FLARE_CORE_ACCESS_GATEWAY_GRPC_PORT"),
+                        OsString::from("2"),
+                    ),
+                ],
+            )
+            .into_iter()
+            .map(|(key, value)| (key.into_string().unwrap(), value.into_string().unwrap()))
+            .collect();
+        assert_eq!(
+            child
+                .get("FLARE_CORE_ACCESS_GATEWAY_PORT")
+                .map(String::as_str),
+            Some("60051")
+        );
+        assert_eq!(
+            child
+                .get("FLARE_CORE_ACCESS_GATEWAY_GRPC_PORT")
+                .map(String::as_str),
+            Some("60060")
+        );
         assert_eq!(gateway.tcp_health.as_deref(), Some("127.0.0.1:60051"));
         let push_worker = manifest
             .services
@@ -1388,19 +1430,20 @@ environment_bindings = { SDK_SIGNING_KEY = "CELL_KEY" }
             .unwrap();
         assert_eq!(
             push_server.enabled_if_env.as_deref(),
-            Some("PUSH_SERVER_DELIVERY_READY")
+            Some("FLARE_CORE_PUSH_SERVER_DELIVERY_READY")
         );
         assert_eq!(
             push_worker.enabled_if_env.as_deref(),
-            Some("PUSH_WORKER_DELIVERY_READY")
+            Some("FLARE_CORE_PUSH_WORKER_DELIVERY_READY")
         );
-        assert!(manifest.env_allowed(push_worker, "PUSH_WORKER_APNS_PRIVATE_KEY"));
+        assert!(manifest.env_allowed(push_worker, "FLARE_CORE_PUSH_WORKER_APNS_PRIVATE_KEY"));
         assert!(
             !manifest
                 .services
                 .iter()
                 .filter(|service| service.name != "push-worker")
-                .any(|service| manifest.env_allowed(service, "PUSH_WORKER_APNS_PRIVATE_KEY"))
+                .any(|service| manifest
+                    .env_allowed(service, "FLARE_CORE_PUSH_WORKER_APNS_PRIVATE_KEY"))
         );
         assert!(
             manifest
@@ -1412,10 +1455,16 @@ environment_bindings = { SDK_SIGNING_KEY = "CELL_KEY" }
         // applied after inherited variables, so an inherited lenient value
         // cannot re-admit unknown or unprojected tenants.
         for (service_name, policy_env) in [
-            ("signaling-online", "SIGNALING_ONLINE_TENANT_POLICY"),
-            ("message-ingest", "MESSAGE_INGEST_TENANT_POLICY"),
-            ("api-gateway", "FLARE_API_GATEWAY_TENANT_POLICY"),
-            ("signaling-gateway", "ACCESS_GATEWAY_TENANT_POLICY"),
+            (
+                "signaling-online",
+                "FLARE_CORE_SIGNALING_ONLINE_TENANT_POLICY",
+            ),
+            ("message-ingest", "FLARE_CORE_MESSAGE_INGEST_TENANT_POLICY"),
+            ("api-gateway", "FLARE_CORE_API_GATEWAY_TENANT_POLICY"),
+            (
+                "signaling-gateway",
+                "FLARE_CORE_ACCESS_GATEWAY_TENANT_POLICY",
+            ),
         ] {
             let service = manifest
                 .services
@@ -1599,8 +1648,12 @@ GW_ONLINE_URL = "http://127.0.0.1:50061"
             format!("http://{}", service.tcp_health.as_deref().unwrap())
         };
         for (gateway, prefix, downstreams) in [
-            ("api-gateway", "FLARE_API_GATEWAY", api_downstreams),
-            ("admin-gateway", "FLARE_ADMIN_GATEWAY", admin_downstreams),
+            ("api-gateway", "FLARE_CORE_API_GATEWAY", api_downstreams),
+            (
+                "admin-gateway",
+                "FLARE_CORE_ADMIN_GATEWAY",
+                admin_downstreams,
+            ),
         ] {
             let service = manifest
                 .services
@@ -1611,7 +1664,10 @@ GW_ONLINE_URL = "http://127.0.0.1:50061"
                 manifest
                     .child_environment(
                         service,
-                        [(OsString::from("FLARE_REGISTRY_MODE"), OsString::from(mode))],
+                        [(
+                            OsString::from("FLARE_CORE_REGISTRY_MODE"),
+                            OsString::from(mode),
+                        )],
                     )
                     .into_iter()
                     .map(|(key, value)| (key.into_string().unwrap(), value.into_string().unwrap()))
@@ -1647,15 +1703,20 @@ GW_ONLINE_URL = "http://127.0.0.1:50061"
             manifest
                 .child_environment(service("conversation"), parent)
                 .into_iter()
-                .find(|(key, _)| key == "CONVERSATION_STORAGE_READER_SERVICE_URL")
+                .find(|(key, _)| key == "FLARE_CORE_CONVERSATION_STORAGE_READER_SERVICE_URL")
                 .map(|(_, value)| value.into_string().unwrap())
         };
-        let mode = |value: &str| (OsString::from("FLARE_REGISTRY_MODE"), OsString::from(value));
+        let mode = |value: &str| {
+            (
+                OsString::from("FLARE_CORE_REGISTRY_MODE"),
+                OsString::from(value),
+            )
+        };
         assert_eq!(url(vec![mode("static")]), Some(reader));
         // Configured mode keeps discovery; a value the parent sets still wins.
         assert_eq!(url(vec![mode("configured")]), None);
         let mine = (
-            OsString::from("CONVERSATION_STORAGE_READER_SERVICE_URL"),
+            OsString::from("FLARE_CORE_CONVERSATION_STORAGE_READER_SERVICE_URL"),
             OsString::from("http://10.0.0.7:60083"),
         );
         assert_eq!(
@@ -1673,7 +1734,7 @@ GW_ONLINE_URL = "http://127.0.0.1:50061"
         let online = service("signaling-online");
         // Online signs its handoff and revocation calls itself; with the URL set it does not
         // start without the key.
-        assert!(manifest.env_allowed(online, "FLARE_INTERNAL_CTX_PRIVATE_KEY"));
+        assert!(manifest.env_allowed(online, "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY"));
         let proxy = format!(
             "http://{}",
             service("push-proxy").tcp_health.as_deref().unwrap()
@@ -1682,17 +1743,22 @@ GW_ONLINE_URL = "http://127.0.0.1:50061"
             manifest
                 .child_environment(online, parent)
                 .into_iter()
-                .find(|(key, _)| key == "SIGNALING_ONLINE_PUSH_PROXY_URL")
+                .find(|(key, _)| key == "FLARE_CORE_SIGNALING_ONLINE_PUSH_PROXY_URL")
                 .map(|(_, value)| value.into_string().unwrap())
         };
-        let mode = |value: &str| (OsString::from("FLARE_REGISTRY_MODE"), OsString::from(value));
+        let mode = |value: &str| {
+            (
+                OsString::from("FLARE_CORE_REGISTRY_MODE"),
+                OsString::from(value),
+            )
+        };
         assert_eq!(url(vec![mode("static")]), Some(proxy));
         // Configured mode has no default; a value the parent sets still wins, an empty one
         // (reports off) included.
         assert_eq!(url(vec![mode("configured")]), None);
         for value in ["http://10.0.0.7:50091", ""] {
             let mine = (
-                OsString::from("SIGNALING_ONLINE_PUSH_PROXY_URL"),
+                OsString::from("FLARE_CORE_SIGNALING_ONLINE_PUSH_PROXY_URL"),
                 OsString::from(value),
             );
             assert_eq!(url(vec![mode("static"), mine]), Some(value.to_string()));

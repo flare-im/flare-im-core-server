@@ -72,7 +72,7 @@ pub struct FlareAppConfig {
 }
 
 impl FlareAppConfig {
-    /// True only when the process explicitly selected `FLARE_REGISTRY_MODE=static`.
+    /// True only when the process explicitly selected `FLARE_CORE_REGISTRY_MODE=static`.
     /// An absent registry in ordinary configuration is not an opt-in to static routing.
     pub fn uses_static_registry(&self) -> bool {
         self.static_registry_mode
@@ -611,11 +611,11 @@ impl FlareAppConfig {
     }
 }
 
-/// 环境变量覆盖 `[mq]`（优先级高于 `config/environments/{FLARE_ENV}.toml` 合并结果）。
+/// 环境变量覆盖 `[mq]`（优先级高于 `config/environments/{FLARE_CORE_ENV}.toml` 合并结果）。
 ///
-/// - `FLARE_MQ_DEFAULT_BACKEND`：`nats` \| `kafka`
+/// - `FLARE_CORE_MQ_DEFAULT_BACKEND`：`nats` \| `kafka`
 fn apply_mq_env_overrides(cfg: &mut FlareAppConfig) {
-    if let Ok(v) = env::var("FLARE_MQ_DEFAULT_BACKEND") {
+    if let Ok(v) = env::var("FLARE_CORE_MQ_DEFAULT_BACKEND") {
         let t = v.trim().to_ascii_lowercase();
         if !t.is_empty() {
             cfg.mq.default_backend = t;
@@ -640,7 +640,7 @@ pub(crate) fn apply_registry_mode_override(
             cfg.core.registry = None;
             Ok(())
         }
-        Some(_) => Err("FLARE_REGISTRY_MODE must be 'configured' or 'static'"),
+        Some(_) => Err("FLARE_CORE_REGISTRY_MODE must be 'configured' or 'static'"),
     }
 }
 
@@ -686,10 +686,10 @@ pub(crate) fn config_candidates(path: Option<&str>, env_config_path: Option<&str
 pub fn load_config(path: Option<&str>) -> &'static FlareAppConfig {
     // 确定配置文件候选路径：优先使用传入路径，再尝试 config / flare-im-core-server/config（便于从 workspace 根目录运行）
     //
-    // 没传路径时**也要认 FLARE_CONFIG_PATH**。这里曾经只看相对 CWD 的那几个候选，
+    // 没传路径时**也要认 FLARE_CORE_CONFIG_PATH**。这里曾经只看相对 CWD 的那几个候选，
     // 于是配置有了两个入口、两种行为：
     //
-    //   load_app_config_from_env()  → 读 FLARE_CONFIG_PATH（多数服务走这条）
+    //   load_app_config_from_env()  → 读 FLARE_CORE_CONFIG_PATH（多数服务走这条）
     //   load_config(None)           → 只找 CWD 下的 config/（注册路径走这条）
     //
     // 谁先跑谁定下 APP_CONFIG（OnceLock）。容器里 CWD 是 /home/flare、没有 config/，
@@ -697,7 +697,7 @@ pub fn load_config(path: Option<&str>) -> &'static FlareAppConfig {
     // （只有一条 warn），注册中心地址变成默认的 localhost:28500。
     // 表现是 api-gateway / admin-gateway 注册失败反复重启，而同一份 base.toml 下
     // 其余 13 个服务一切正常——排查时极易误判成配置文件或网络问题。
-    let env_config_path = env::var("FLARE_CONFIG_PATH")
+    let env_config_path = env::var("FLARE_CORE_CONFIG_PATH")
         .ok()
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty());
@@ -718,13 +718,13 @@ pub fn load_config(path: Option<&str>) -> &'static FlareAppConfig {
         apply_mq_env_overrides(&mut cfg);
         cfg.ensure_defaults();
         crate::metrics::set_tenant_labels(cfg.metrics.tenant_labels.unwrap_or(true));
-        match env::var("FLARE_REGISTRY_MODE") {
+        match env::var("FLARE_CORE_REGISTRY_MODE") {
             Ok(mode) => apply_registry_mode_override(&mut cfg, Some(&mode))
-                .expect("invalid FLARE_REGISTRY_MODE"),
+                .expect("invalid FLARE_CORE_REGISTRY_MODE"),
             Err(env::VarError::NotPresent) => apply_registry_mode_override(&mut cfg, None)
                 .expect("default registry mode must be valid"),
             Err(env::VarError::NotUnicode(_)) => {
-                panic!("FLARE_REGISTRY_MODE must be valid UTF-8")
+                panic!("FLARE_CORE_REGISTRY_MODE must be valid UTF-8")
             }
         }
         if cfg.static_registry_mode {

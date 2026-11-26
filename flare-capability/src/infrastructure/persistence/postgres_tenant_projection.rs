@@ -628,21 +628,21 @@ mod credential_postgres_tests {
     #[tokio::test]
     #[ignore = "requires the exact private DB made by test_credential_projection.py"]
     async fn credential_postgres_atomic_regression() {
-        let db = std::env::var("FLARE_CREDENTIAL_TEST_DB").expect("owned fixture required");
+        let db = std::env::var("FLARE_CORE_CREDENTIAL_TEST_DB").expect("owned fixture required");
         let suffix = db
             .strip_prefix("flare_credential_test_")
             .expect("not an owned DB");
         assert!(suffix.len() == 12 && suffix.bytes().all(|b| b.is_ascii_hexdigit()));
         let options = PgConnectOptions::new()
             .database(&db)
-            .host(&std::env::var("FLARE_CREDENTIAL_TEST_HOST").unwrap())
+            .host(&std::env::var("FLARE_CORE_CREDENTIAL_TEST_HOST").unwrap())
             .port(
-                std::env::var("FLARE_CREDENTIAL_TEST_PORT")
+                std::env::var("FLARE_CORE_CREDENTIAL_TEST_PORT")
                     .unwrap()
                     .parse()
                     .unwrap(),
             )
-            .username(&std::env::var("FLARE_CREDENTIAL_TEST_USER").unwrap())
+            .username(&std::env::var("FLARE_CORE_CREDENTIAL_TEST_USER").unwrap())
             .password(&std::env::var("PGPASSWORD").unwrap_or_default());
         let pool = PgPoolOptions::new()
             .max_connections(8)

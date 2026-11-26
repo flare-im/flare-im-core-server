@@ -48,7 +48,7 @@ where
     query_handler: Arc<OnlineQueryHandler<CR>>,
     user_handler: Arc<OnlineUserHandler<CR>>,
     presence_watcher_handler: Arc<OnlinePresenceWatcherHandler<PW>>,
-    /// 平台公钥（`FLARE_PLATFORM_PUBLIC_KEY`）：只验 `KickTenant` 的调度器断言。
+    /// 平台公钥（`FLARE_CORE_PLATFORM_PUBLIC_KEY`）：只验 `KickTenant` 的调度器断言。
     control_verifier: Option<PlatformAssertionVerifier>,
     /// Cell 公钥集：用户态 RPC 的签名上下文。
     identity_verifier: Option<SignedContextVerifier>,
@@ -579,7 +579,7 @@ where
         request: Request<KickTenantRequest>,
     ) -> Result<Response<KickTenantResponse>, Status> {
         // 两条分支：admin-gateway 转发的 Staff 上下文（`core:tenant:kick`，签名租户须等于请求
-        // 租户），或平台调度器的控制断言（`FLARE_PLATFORM_PUBLIC_KEY`，租户须等于请求租户）。
+        // 租户），或平台调度器的控制断言（`FLARE_CORE_PLATFORM_PUBLIC_KEY`，租户须等于请求租户）。
         // 带 `x-flare-ctx` 的调用走 Staff 分支，否则走调度器分支；两边各自 fail closed。
         let tenant_id = request.get_ref().tenant_id.clone();
         let mut audit_ctx = None;

@@ -51,10 +51,10 @@ pub async fn initialize(
     let ack_routing_handler = Arc::new(AckRoutingHandler::new(ack_to_push_proxy));
     let data_routing_handler = Arc::new(DataRoutingHandler::new(message_forwarder));
 
-    let message_verifier = match std::env::var("FLARE_INTERNAL_CTX_PUBLIC_KEY") {
+    let message_verifier = match std::env::var("FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY") {
         Ok(key) => Some(SignedContextVerifier::from_public_key(&key).map_err(|_| {
             flare_server_core::error::FlareError::system(
-                "invalid FLARE_INTERNAL_CTX_PUBLIC_KEY for signaling route",
+                "invalid FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY for signaling route",
             )
         })?),
         Err(std::env::VarError::NotPresent) => {
@@ -63,7 +63,7 @@ pub async fn initialize(
         }
         Err(std::env::VarError::NotUnicode(_)) => {
             return Err(flare_server_core::error::FlareError::system(
-                "invalid FLARE_INTERNAL_CTX_PUBLIC_KEY encoding",
+                "invalid FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY encoding",
             ));
         }
     };
@@ -84,12 +84,13 @@ fn flow_controller(config: &RouteConfig) -> Result<DefaultFlowController> {
     if !config.flow_control_enabled {
         return Ok(DefaultFlowController::new());
     }
-    let url = config
-        .redis_url
-        .as_deref()
-        .ok_or_else(|| FlareError::system("ROUTER_FLOW_CONTROL_ENABLED needs ROUTER_REDIS_URL"))?;
-    let client =
-        redis::Client::open(url).map_err(|_| FlareError::system("invalid ROUTER_REDIS_URL"))?;
+    let url = config.redis_url.as_deref().ok_or_else(|| {
+        FlareError::system(
+            "FLARE_CORE_ROUTER_FLOW_CONTROL_ENABLED needs FLARE_CORE_ROUTER_REDIS_URL",
+        )
+    })?;
+    let client = redis::Client::open(url)
+        .map_err(|_| FlareError::system("invalid FLARE_CORE_ROUTER_REDIS_URL"))?;
     Ok(DefaultFlowController::new()
         .with_session_qps_limit(u32::try_from(config.session_qps_limit).unwrap_or(u32::MAX))
         .with_session_qps_counter(Arc::new(SessionQpsRedisAdapter::new(Arc::new(client)))))

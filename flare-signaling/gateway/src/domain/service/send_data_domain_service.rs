@@ -26,9 +26,9 @@ use crate::application::commands::SendDataCommand;
 use crate::domain::ports::IDataCommandPort;
 use crate::domain::service::{IRealtimeBroadcastPort, RealtimeControlRelay, SyncService};
 
-const TYPING_EMIT_MS_ENV: &str = "FLARE_GATEWAY_TYPING_COALESCE_MS";
+const TYPING_EMIT_MS_ENV: &str = "FLARE_CORE_ACCESS_GATEWAY_TYPING_COALESCE_MS";
 const DEFAULT_TYPING_EMIT_MS: u64 = 1000;
-const TYPING_TTL_MS_ENV: &str = "FLARE_GATEWAY_TYPING_TTL_MS";
+const TYPING_TTL_MS_ENV: &str = "FLARE_CORE_ACCESS_GATEWAY_TYPING_TTL_MS";
 const DEFAULT_TYPING_TTL_MS: u64 = 6000;
 const TYPING_SAMPLE_CAP: usize = 6;
 const TYPING_AGG_MAX_CONVERSATIONS: usize = 65536;
@@ -436,12 +436,13 @@ fn settings_changed_packet(inbox: &str, signal: &UserSettingsChanged) -> Vec<u8>
     .encode_to_vec()
 }
 
-/// 慢 `sync_request` 日志阈值（毫秒），env `FLARE_SYNC_SLOW_LOG_MS`，默认 100。
+/// 慢 `sync_request` 日志阈值（毫秒），env `FLARE_CORE_SYNC_SLOW_LOG_MS`，默认 100。
 /// 设为 0 则每次都记（排障用，生产别开）。
 fn sync_slow_log_threshold_ms() -> u128 {
     static VALUE: OnceLock<u128> = OnceLock::new();
-    *VALUE
-        .get_or_init(|| parse_slow_log_ms(std::env::var("FLARE_SYNC_SLOW_LOG_MS").ok().as_deref()))
+    *VALUE.get_or_init(|| {
+        parse_slow_log_ms(std::env::var("FLARE_CORE_SYNC_SLOW_LOG_MS").ok().as_deref())
+    })
 }
 
 /// 拆成纯函数是为了能测：非法值必须回落到默认阈值，而不是变成 0

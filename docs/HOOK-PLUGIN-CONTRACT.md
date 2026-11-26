@@ -93,7 +93,7 @@ with `ALREADY_EXISTS` (a disabled platform row reserves its name too). A non-emp
 and must not be retried. The error a sender sees names the hook, never the downstream error text.
 
 Every step gets the smaller of the hook's `timeout_ms` and what is left of the total budget,
-`MESSAGE_INGEST_EXTENSION_PRE_SEND_TIMEOUT_MS` (1500 ms by default). Keep hooks fast: a slow hook
+`FLARE_CORE_MESSAGE_INGEST_EXTENSION_PRE_SEND_TIMEOUT_MS` (1500 ms by default). Keep hooks fast: a slow hook
 spends the budget of the hooks after it.
 
 A hook that fails or is skipped leaves the draft as it found it.
@@ -102,12 +102,12 @@ Each Ingest instance keeps a circuit breaker per (application, hook): consecutiv
 timeouts inside a window open it, and while open the hook is not called and the table above applies.
 After the open period one probe goes through. An answer, allow or reject, counts as healthy. Budget
 exhaustion counts for nothing, since the hook was not at fault. Settings are `[hook_circuit]` in
-`config/services/message-ingest.toml` and `FLARE_HOOK_CIRCUIT_*`.
+`config/services/message-ingest.toml` and `FLARE_CORE_HOOK_CIRCUIT_*`.
 
 Message Ingest records each call in `hook_executions` through a bounded buffer: rejections,
 failures and timeouts in full, allows and short circuits sampled, without message content or
 downstream error text. Sending never waits for this. Settings are `[hook_executions]` and
-`FLARE_HOOK_EXECUTIONS_*`. Statistics, queries and retention are in the Capability service.
+`FLARE_CORE_HOOK_EXECUTIONS_*`. Statistics, queries and retention are in the Capability service.
 
 ## 6. Configuration
 
@@ -131,7 +131,7 @@ unreadable directory entry aborts startup. Multiple explicit sources are merged 
 order (directory files sort by name). No implicit `config/hooks.toml` path can shadow the supplied
 IM Server profile. With no configured source, the embedded empty `hooks.core.toml` profile is used.
 Startup logs the source, profile and hook counts; the dispatcher also logs its installed counts.
-Container deployments use `MESSAGE_INGEST_HOOKS_CONFIG=/etc/flare/config/hooks.toml`. Message
+Container deployments use `FLARE_CORE_MESSAGE_INGEST_HOOKS_CONFIG=/etc/flare/config/hooks.toml`. Message
 Ingest writes a summary of what it installed to `hook_deployment_summary`, without secrets, header
 or metadata values, for read-only display.
 
@@ -234,7 +234,7 @@ out of process, so nothing restores this for you — read it from the request.
 
 A gRPC hook call carries the `x-flare-ctx` token Message Ingest received and sets
 `GenericRequest.request_id` to the signed request ID, so a plugin can verify the caller with
-`FLARE_INTERNAL_CTX_PUBLIC_KEY`. Message Ingest does not call a gRPC hook without a signed context,
+`FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY`. Message Ingest does not call a gRPC hook without a signed context,
 and `pre_send` runs only for a signed user: system and platform senders skip it. A plugin should
 answer `UNAUTHENTICATED` to a missing or unverifiable token and `PERMISSION_DENIED` when a
 `HookInvocationContext` names another tenant or user than the signed one.

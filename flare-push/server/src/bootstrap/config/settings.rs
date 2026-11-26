@@ -115,29 +115,30 @@ impl PushServerConfig {
             }
         };
 
-        let jetstream_url = env::var("PUSH_SERVER_JETSTREAM_URL")
+        let jetstream_url = env::var("FLARE_CORE_PUSH_SERVER_JETSTREAM_URL")
             .ok()
             .or_else(|| jetstream_profile.map(|cfg| cfg.url.clone()))
             .unwrap_or_else(|| "nats://127.0.0.1:24222".to_string());
-        let jetstream_timeout_ms = env::var("PUSH_SERVER_JETSTREAM_TIMEOUT_MS")
+        let jetstream_timeout_ms = env::var("FLARE_CORE_PUSH_SERVER_JETSTREAM_TIMEOUT_MS")
             .ok()
             .and_then(|v| v.parse::<u64>().ok())
             .or_else(|| jetstream_profile.and_then(|cfg| cfg.timeout_ms))
             .unwrap_or(5_000);
-        let jetstream_retries = env::var("PUSH_SERVER_JETSTREAM_RETRIES")
+        let jetstream_retries = env::var("FLARE_CORE_PUSH_SERVER_JETSTREAM_RETRIES")
             .ok()
             .and_then(|v| v.parse::<u32>().ok())
             .or_else(|| jetstream_profile.and_then(|cfg| cfg.retries))
             .unwrap_or(8);
-        let jetstream_retry_backoff_ms = env::var("PUSH_SERVER_JETSTREAM_RETRY_BACKOFF_MS")
-            .ok()
-            .and_then(|v| v.parse::<u64>().ok())
-            .or_else(|| jetstream_profile.and_then(|cfg| cfg.retry_backoff_ms))
-            .unwrap_or(25);
+        let jetstream_retry_backoff_ms =
+            env::var("FLARE_CORE_PUSH_SERVER_JETSTREAM_RETRY_BACKOFF_MS")
+                .ok()
+                .and_then(|v| v.parse::<u64>().ok())
+                .or_else(|| jetstream_profile.and_then(|cfg| cfg.retry_backoff_ms))
+                .unwrap_or(25);
 
-        let consumer_group = env::var("PUSH_SERVER_CONSUMER_GROUP")
+        let consumer_group = env::var("FLARE_CORE_PUSH_SERVER_CONSUMER_GROUP")
             .unwrap_or_else(|_| PUSH_SERVER_CONSUMER_GROUP_DEFAULT.to_string());
-        let kafka_brokers = env::var("PUSH_SERVER_KAFKA_BROKERS")
+        let kafka_brokers = env::var("FLARE_CORE_PUSH_SERVER_KAFKA_BROKERS")
             .ok()
             .map(|v| {
                 v.split(',')
@@ -149,46 +150,46 @@ impl PushServerConfig {
             .filter(|v| !v.is_empty())
             .or_else(|| kafka_profile.map(|p| p.brokers.clone()))
             .unwrap_or_else(|| vec!["127.0.0.1:29092".to_string()]);
-        let kafka_client_id = env::var("PUSH_SERVER_KAFKA_CLIENT_ID")
+        let kafka_client_id = env::var("FLARE_CORE_PUSH_SERVER_KAFKA_CLIENT_ID")
             .ok()
             .or_else(|| kafka_profile.and_then(|p| p.client_id.clone()))
             .unwrap_or_else(|| "flare-im-push-server".to_string());
         let kafka_options = kafka_profile.map(|p| p.options.clone()).unwrap_or_default();
 
-        let push_message_topic = env::var("PUSH_SERVER_PUSH_MESSAGE_TOPIC")
+        let push_message_topic = env::var("FLARE_CORE_PUSH_SERVER_PUSH_MESSAGE_TOPIC")
             .ok()
             .or_else(|| service.push_message_topic.clone())
             .unwrap_or_else(|| TOPIC_PUSH_MESSAGES.to_string());
-        let push_event_topic = env::var("PUSH_SERVER_PUSH_EVENT_TOPIC")
+        let push_event_topic = env::var("FLARE_CORE_PUSH_SERVER_PUSH_EVENT_TOPIC")
             .ok()
             .or_else(|| service.push_event_topic.clone())
             .unwrap_or_else(|| TOPIC_PUSH_EVENTS.to_string());
-        let push_envelope_topic = env::var("PUSH_SERVER_PUSH_ENVELOPE_TOPIC")
+        let push_envelope_topic = env::var("FLARE_CORE_PUSH_SERVER_PUSH_ENVELOPE_TOPIC")
             .ok()
             .or_else(|| service.push_envelope_topic.clone())
             .unwrap_or_else(|| TOPIC_PUSH_ENVELOPE.to_string());
-        let push_online_topic = env::var("PUSH_SERVER_PUSH_ONLINE_TOPIC")
+        let push_online_topic = env::var("FLARE_CORE_PUSH_SERVER_PUSH_ONLINE_TOPIC")
             .ok()
             .or_else(|| service.push_online_topic.clone())
             .unwrap_or_else(|| TOPIC_PUSH_ONLINE.to_string());
-        let push_offline_topic = env::var("PUSH_SERVER_PUSH_OFFLINE_TOPIC")
+        let push_offline_topic = env::var("FLARE_CORE_PUSH_SERVER_PUSH_OFFLINE_TOPIC")
             .ok()
             .or_else(|| service.push_offline_topic.clone())
             .unwrap_or_else(|| TOPIC_PUSH_OFFLINE.to_string());
         // 另外两条通道只走环境变量，缺省与 Push Worker 的同名设置一致。
-        let push_offline_group_topic = env::var("PUSH_SERVER_PUSH_OFFLINE_GROUP_TOPIC")
+        let push_offline_group_topic = env::var("FLARE_CORE_PUSH_SERVER_PUSH_OFFLINE_GROUP_TOPIC")
             .ok()
             .filter(|value| !value.trim().is_empty())
             .unwrap_or_else(|| TOPIC_PUSH_OFFLINE_GROUP.to_string());
-        let push_offline_bulk_topic = env::var("PUSH_SERVER_PUSH_OFFLINE_BULK_TOPIC")
+        let push_offline_bulk_topic = env::var("FLARE_CORE_PUSH_SERVER_PUSH_OFFLINE_BULK_TOPIC")
             .ok()
             .filter(|value| !value.trim().is_empty())
             .unwrap_or_else(|| TOPIC_PUSH_OFFLINE_BULK.to_string());
-        let push_dlq_topic = env::var("PUSH_SERVER_PUSH_DLQ_TOPIC")
+        let push_dlq_topic = env::var("FLARE_CORE_PUSH_SERVER_PUSH_DLQ_TOPIC")
             .ok()
             .or_else(|| service.push_dlq_topic.clone())
             .unwrap_or_else(|| TOPIC_PUSH_DLQ.to_string());
-        let redis_url = env::var("PUSH_SERVER_REDIS_URL")
+        let redis_url = env::var("FLARE_CORE_PUSH_SERVER_REDIS_URL")
             .ok()
             .or_else(|| {
                 service
@@ -198,44 +199,45 @@ impl PushServerConfig {
                     .map(|profile| profile.url.clone())
             })
             .unwrap_or_else(|| "redis://127.0.0.1:6379/0".to_string());
-        let online_status_backend = env::var("PUSH_SERVER_ONLINE_STATUS_BACKEND")
+        let online_status_backend = env::var("FLARE_CORE_PUSH_SERVER_ONLINE_STATUS_BACKEND")
             .ok()
             .or_else(|| service.online_status_backend.clone())
             .unwrap_or_else(|| "redis".to_string())
             .to_ascii_lowercase();
         // 缺省值与 Push Worker 的 PUSH_WORKER_DEVICE_TOKEN_* 逐项相同：两边读的是同一份绑定。
-        let device_token_redis_url = env::var("PUSH_SERVER_DEVICE_TOKEN_REDIS_URL")
+        let device_token_redis_url = env::var("FLARE_CORE_PUSH_SERVER_DEVICE_TOKEN_REDIS_URL")
             .ok()
             .filter(|value| !value.trim().is_empty())
             .or_else(|| app.redis_profile("push").map(|profile| profile.url.clone()))
             .unwrap_or_else(|| "redis://127.0.0.1:6379".to_string());
-        let device_token_key_prefix = env::var("PUSH_SERVER_DEVICE_TOKEN_KEY_PREFIX")
+        let device_token_key_prefix = env::var("FLARE_CORE_PUSH_SERVER_DEVICE_TOKEN_KEY_PREFIX")
             .ok()
             .filter(|value| !value.trim().is_empty())
             .unwrap_or_else(|| "flare:im:push:device_tokens".to_string());
-        let binding_inactive_days = env::var("PUSH_SERVER_BINDING_INACTIVE_DAYS")
+        let binding_inactive_days = env::var("FLARE_CORE_PUSH_SERVER_BINDING_INACTIVE_DAYS")
             .ok()
             .and_then(|value| value.trim().parse::<u32>().ok())
             .filter(|days| *days > 0)
             .unwrap_or(PUSH_BINDING_INACTIVE_DAYS_DEFAULT);
 
-        let online_service_endpoint = env::var("PUSH_SERVER_ONLINE_SERVICE_ENDPOINT")
+        let online_service_endpoint = env::var("FLARE_CORE_PUSH_SERVER_ONLINE_SERVICE_ENDPOINT")
             .ok()
             .unwrap_or_else(|| default_signaling_online_grpc_endpoint(app));
-        let event_ping_coalesce_window_ms = env::var("PUSH_SERVER_EVENT_PING_COALESCE_WINDOW_MS")
-            .ok()
-            .and_then(|value| value.parse::<u64>().ok())
-            .or(service.event_ping_coalesce_window_ms)
-            .unwrap_or(200);
+        let event_ping_coalesce_window_ms =
+            env::var("FLARE_CORE_PUSH_SERVER_EVENT_PING_COALESCE_WINDOW_MS")
+                .ok()
+                .and_then(|value| value.parse::<u64>().ok())
+                .or(service.event_ping_coalesce_window_ms)
+                .unwrap_or(200);
 
-        let default_tenant_id = env::var("PUSH_SERVER_DEFAULT_TENANT_ID")
+        let default_tenant_id = env::var("FLARE_CORE_PUSH_SERVER_DEFAULT_TENANT_ID")
             .ok()
             .or_else(|| service.default_tenant_id.clone())
             .map(normalize_tenant_id)
             .unwrap_or_else(|| "0".to_string());
 
         // 闸门状态与设备绑定表默认在同一个推送 Redis（`[redis.push]`），可以单独指到别处。
-        let gate_redis_url = env::var("PUSH_SERVER_GATE_REDIS_URL")
+        let gate_redis_url = env::var("FLARE_CORE_PUSH_SERVER_GATE_REDIS_URL")
             .ok()
             .filter(|value| !value.trim().is_empty())
             .or_else(|| app.redis_profile("push").map(|profile| profile.url.clone()))

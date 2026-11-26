@@ -11,14 +11,14 @@
 # Hook 配置档（推荐专用脚本）：
 #   ./scripts/start_server_core.sh    — config/hooks.core.toml，不注册业务 Hook
 #   FLARE_HOOKS_PROFILE=core ./scripts/start_server.sh ...
-#   业务 Hook：MESSAGE_INGEST_HOOKS_CONFIG=<业务服务端的 Hook 注册文件> ./scripts/start_server.sh ...
+#   业务 Hook：FLARE_CORE_MESSAGE_INGEST_HOOKS_CONFIG=<业务服务端的 Hook 注册文件> ./scripts/start_server.sh ...
 
 set -e
 
 # 降低本地 dev Consul 429：共享 discover 缓存 + 拉长刷新间隔（可被环境变量覆盖）
-export CONSUL_DISCOVERY_REFRESH_INTERVAL="${CONSUL_DISCOVERY_REFRESH_INTERVAL:-90}"
-export CONSUL_DISCOVER_CACHE_TTL_SECS="${CONSUL_DISCOVER_CACHE_TTL_SECS:-15}"
-export SERVICE_HEARTBEAT_INTERVAL="${SERVICE_HEARTBEAT_INTERVAL:-30}"
+export FLARE_CORE_CONSUL_DISCOVERY_REFRESH_INTERVAL="${FLARE_CORE_CONSUL_DISCOVERY_REFRESH_INTERVAL:-90}"
+export FLARE_CORE_CONSUL_DISCOVER_CACHE_TTL_SECS="${FLARE_CORE_CONSUL_DISCOVER_CACHE_TTL_SECS:-15}"
+export FLARE_CORE_SERVICE_HEARTBEAT_INTERVAL="${FLARE_CORE_SERVICE_HEARTBEAT_INTERVAL:-30}"
 
 # 本地基础设施必须直连，避免系统 HTTP 代理拦截 localhost。
 IM_CORE_NO_PROXY='localhost,127.0.0.1,::1'
@@ -138,10 +138,10 @@ generate_local_token_secret() {
 }
 
 ensure_local_gateway_token_secrets() {
-    # Optional FLARE_API_GATEWAY_AUTH_APP_CREDENTIALS is passed only to API Gateway:
+    # Optional FLARE_CORE_API_GATEWAY_AUTH_APP_CREDENTIALS is passed only to API Gateway:
     # app_id:tenant_id:secret (comma-separated). Do not reuse the signing secret.
     # Gateway config rejects the old app_id:secret format at startup.
-    if [ -n "${FLARE_API_GATEWAY_TOKEN_SECRET:-}" ] && [ -n "${ACCESS_GATEWAY_TOKEN_SECRET:-}" ]; then
+    if [ -n "${FLARE_CORE_API_GATEWAY_TOKEN_SECRET:-}" ] && [ -n "${FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET:-}" ]; then
         return 0
     fi
 
@@ -153,8 +153,8 @@ ensure_local_gateway_token_secrets() {
 
     local secret
     secret="$(cat "$LOCAL_GATEWAY_TOKEN_SECRET_FILE")"
-    export FLARE_API_GATEWAY_TOKEN_SECRET="${FLARE_API_GATEWAY_TOKEN_SECRET:-$secret}"
-    export ACCESS_GATEWAY_TOKEN_SECRET="${ACCESS_GATEWAY_TOKEN_SECRET:-$secret}"
+    export FLARE_CORE_API_GATEWAY_TOKEN_SECRET="${FLARE_CORE_API_GATEWAY_TOKEN_SECRET:-$secret}"
+    export FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET="${FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET:-$secret}"
 }
 
 # Keep the cell identity key outside the inherited process environment. Only
@@ -165,9 +165,9 @@ load_internal_context_keys() {
     local key_dir="${FLARE_INTERNAL_CTX_KEY_DIR:-$LOGS_DIR/.dev-internal-context}"
     local private_file="$key_dir/private.pem"
     local public_file="$key_dir/public.pem"
-    local supplied_public="${FLARE_INTERNAL_CTX_PUBLIC_KEY:-}"
+    local supplied_public="${FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY:-}"
     local use_key_dir=0
-    CORE_INTERNAL_PRIVATE_KEY="${FLARE_INTERNAL_CTX_PRIVATE_KEY:-}"
+    CORE_INTERNAL_PRIVATE_KEY="${FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY:-}"
     CORE_INTERNAL_PUBLIC_KEY="$supplied_public"
 
     if [ -n "${FLARE_INTERNAL_CTX_KEY_DIR:-}" ]; then
@@ -217,8 +217,8 @@ load_internal_context_keys() {
     fi
     # start_detached_process inherits this shell's exported environment. Never
     # leave credential variables exported globally and assume env_args filters.
-    unset FLARE_INTERNAL_CTX_PRIVATE_KEY FLARE_INTERNAL_CTX_SIGNING_KEY
-    unset FLARE_INTERNAL_CTX_PUBLIC_KEY FLARE_INTERNAL_CTX_KEY_DIR
+    unset FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY FLARE_CORE_INTERNAL_CTX_SIGNING_KEY
+    unset FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY FLARE_INTERNAL_CTX_KEY_DIR
     export -n CORE_INTERNAL_PRIVATE_KEY CORE_INTERNAL_PUBLIC_KEY
 }
 
@@ -228,7 +228,7 @@ load_internal_context_keys() {
 # Employees reach Core as a Staff x-flare-ctx signed by the IM Server gateway admin
 # partition, verified with the Cell public key every admin verifier already holds.
 load_platform_public_key() {
-    CORE_PLATFORM_PUBLIC_KEY="${FLARE_PLATFORM_PUBLIC_KEY:-}"
+    CORE_PLATFORM_PUBLIC_KEY="${FLARE_CORE_PLATFORM_PUBLIC_KEY:-}"
     if [ -n "$CORE_PLATFORM_PUBLIC_KEY" ]; then
         if [[ "$CORE_PLATFORM_PUBLIC_KEY" == -----BEGIN* ]]; then
             printf '%s' "$CORE_PLATFORM_PUBLIC_KEY" | openssl pkey -pubin -noout >/dev/null 2>&1 || {
@@ -243,13 +243,13 @@ load_platform_public_key() {
         fi
     fi
     # Admin Gateway is started on its own switch; it needs no platform key.
-    CORE_ADMIN_GATEWAY_ENABLED="${FLARE_ADMIN_GATEWAY_ENABLED:-}"
-    CORE_AUDIT_NATS_URL="${FLARE_AUDIT_NATS_URL:-}"
+    CORE_ADMIN_GATEWAY_ENABLED="${FLARE_CORE_ADMIN_GATEWAY_ENABLED:-}"
+    CORE_AUDIT_NATS_URL="${FLARE_CORE_AUDIT_NATS_URL:-}"
     # Usage events (flare.usage.window.v1) go only to the six counting services.
-    CORE_USAGE_NATS_URL="${FLARE_USAGE_NATS_URL:-}"
-    CORE_USAGE_WINDOW_SECS="${FLARE_USAGE_WINDOW_SECS:-}"
-    unset FLARE_PLATFORM_PUBLIC_KEY FLARE_PLATFORM_SIGNING_KEY FLARE_ADMIN_GATEWAY_TOKEN_SECRET
-    unset FLARE_ADMIN_GATEWAY_ENABLED FLARE_AUDIT_NATS_URL FLARE_USAGE_NATS_URL FLARE_USAGE_WINDOW_SECS
+    CORE_USAGE_NATS_URL="${FLARE_CORE_USAGE_NATS_URL:-}"
+    CORE_USAGE_WINDOW_SECS="${FLARE_CORE_USAGE_WINDOW_SECS:-}"
+    unset FLARE_CORE_PLATFORM_PUBLIC_KEY FLARE_PLATFORM_SIGNING_KEY FLARE_CORE_ADMIN_GATEWAY_TOKEN_SECRET
+    unset FLARE_CORE_ADMIN_GATEWAY_ENABLED FLARE_CORE_AUDIT_NATS_URL FLARE_CORE_USAGE_NATS_URL FLARE_CORE_USAGE_WINDOW_SECS
     export -n CORE_PLATFORM_PUBLIC_KEY CORE_ADMIN_GATEWAY_ENABLED CORE_AUDIT_NATS_URL
     export -n CORE_USAGE_NATS_URL CORE_USAGE_WINDOW_SECS
 }
@@ -259,9 +259,9 @@ load_platform_public_key() {
 # pair to Ingest and the public half to the Writer). Both read Base64 PKCS8 / SPKI DER.
 # Supply both, or let this launcher keep a local Ed25519 pair under logs/.dev-write-proof.
 load_write_proof_keys() {
-    CORE_WRITE_PROOF_PRIVATE_KEY="${FLARE_WRITE_PROOF_PRIVATE_KEY:-}"
-    CORE_WRITE_PROOF_PUBLIC_KEY="${FLARE_WRITE_PROOF_PUBLIC_KEY:-}"
-    unset FLARE_WRITE_PROOF_PRIVATE_KEY FLARE_WRITE_PROOF_PUBLIC_KEY
+    CORE_WRITE_PROOF_PRIVATE_KEY="${FLARE_CORE_WRITE_PROOF_PRIVATE_KEY:-}"
+    CORE_WRITE_PROOF_PUBLIC_KEY="${FLARE_CORE_WRITE_PROOF_PUBLIC_KEY:-}"
+    unset FLARE_CORE_WRITE_PROOF_PRIVATE_KEY FLARE_CORE_WRITE_PROOF_PUBLIC_KEY
     if [ -n "$CORE_WRITE_PROOF_PRIVATE_KEY" ] || [ -n "$CORE_WRITE_PROOF_PUBLIC_KEY" ]; then
         if [ -z "$CORE_WRITE_PROOF_PRIVATE_KEY" ] || [ -z "$CORE_WRITE_PROOF_PUBLIC_KEY" ]; then
             echo "写入证明的私钥与公钥要同时提供" >&2
@@ -306,12 +306,12 @@ load_write_proof_keys() {
 # Push Server and Push Worker refuse to start until the deployment states how broker
 # records are protected (flare_im_core_service_kit::push_delivery), and broker-isolated needs a
 # NATS URL with credentials. Like release/supervise-core.toml, start them only when
-# PUSH_SERVER_DELIVERY_READY / PUSH_WORKER_DELIVERY_READY say the deployment is ready;
+# FLARE_CORE_PUSH_SERVER_DELIVERY_READY / FLARE_CORE_PUSH_WORKER_DELIVERY_READY say the deployment is ready;
 # otherwise the launcher would stop at a paused consumer.
 push_service_enabled() {
     case "$1" in
-        push-server) [ -n "${PUSH_SERVER_DELIVERY_READY:-}" ] ;;
-        push-worker) [ -n "${PUSH_WORKER_DELIVERY_READY:-}" ] ;;
+        push-server) [ -n "${FLARE_CORE_PUSH_SERVER_DELIVERY_READY:-}" ] ;;
+        push-worker) [ -n "${FLARE_CORE_PUSH_WORKER_DELIVERY_READY:-}" ] ;;
         *) return 0 ;;
     esac
 }
@@ -321,19 +321,19 @@ push_service_enabled() {
 # leave the inherited environment here and go to the capability process only, so no other
 # Core process holds the key that posts plugin cards and publishes plugin shared state.
 CAPABILITY_ONLY_ENV=(
-    FLARE_CAPABILITY_CTX_PRIVATE_KEY
-    FLARE_PLUGIN_CARD_INGEST_URL
-    FLARE_PLUGIN_STATE_EVENT_URL
-    FLARE_PLUGIN_RESOURCE_CONVERSATION_URL
-    FLARE_PLUGIN_RESOURCE_AUTHORITIES
-    FLARE_PLUGIN_CALL_KEY_ID
-    FLARE_PLUGIN_CALL_SIGNING_KEY
-    FLARE_PLUGIN_CALL_PUBLIC_KEYS
-    FLARE_PLUGIN_PUBLISHER_KEYS
-    FLARE_PLUGIN_CONFIG_KEY
-    FLARE_PLUGIN_RUNTIME_PUBLIC_KEYS
-    FLARE_PLUGIN_RUNTIME_PUBLIC_KEYS_FILE
-    FLARE_PLUGIN_REALTIME_PUSH_URL
+    FLARE_CORE_CAPABILITY_CTX_PRIVATE_KEY
+    FLARE_CORE_PLUGIN_CARD_INGEST_URL
+    FLARE_CORE_PLUGIN_STATE_EVENT_URL
+    FLARE_CORE_PLUGIN_RESOURCE_CONVERSATION_URL
+    FLARE_CORE_PLUGIN_RESOURCE_AUTHORITIES
+    FLARE_CORE_PLUGIN_CALL_KEY_ID
+    FLARE_CORE_PLUGIN_CALL_SIGNING_KEY
+    FLARE_CORE_PLUGIN_CALL_PUBLIC_KEYS
+    FLARE_CORE_PLUGIN_PUBLISHER_KEYS
+    FLARE_CORE_PLUGIN_CONFIG_KEY
+    FLARE_CORE_PLUGIN_RUNTIME_PUBLIC_KEYS
+    FLARE_CORE_PLUGIN_RUNTIME_PUBLIC_KEYS_FILE
+    FLARE_CORE_PLUGIN_REALTIME_PUSH_URL
 )
 load_capability_env() {
     CORE_CAPABILITY_ENV=()
@@ -345,7 +345,7 @@ load_capability_env() {
         if value="$(printenv "$name")"; then
             CORE_CAPABILITY_ENV+=("$name=$value")
             case "$name" in
-                FLARE_PLUGIN_RESOURCE_CONVERSATION_URL|FLARE_PLUGIN_CARD_INGEST_URL)
+                FLARE_CORE_PLUGIN_RESOURCE_CONVERSATION_URL|FLARE_CORE_PLUGIN_CARD_INGEST_URL)
                     [ -n "$value" ] && CORE_CAPABILITY_SIGNS_READS=1 ;;
             esac
         fi
@@ -466,10 +466,10 @@ ensure_local_gateway_token_secrets
 # Credentials are passed only to the process that signs or validates its token
 # type. `start_detached_process` inherits exported variables, so merely
 # filtering env_args below would otherwise leak both secrets to every service.
-CORE_API_TOKEN_SECRET="$FLARE_API_GATEWAY_TOKEN_SECRET"
-CORE_ACCESS_TOKEN_SECRET="$ACCESS_GATEWAY_TOKEN_SECRET"
-CORE_API_APP_CREDENTIALS="${FLARE_API_GATEWAY_AUTH_APP_CREDENTIALS:-}"
-unset FLARE_API_GATEWAY_TOKEN_SECRET ACCESS_GATEWAY_TOKEN_SECRET FLARE_API_GATEWAY_AUTH_APP_CREDENTIALS
+CORE_API_TOKEN_SECRET="$FLARE_CORE_API_GATEWAY_TOKEN_SECRET"
+CORE_ACCESS_TOKEN_SECRET="$FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET"
+CORE_API_APP_CREDENTIALS="${FLARE_CORE_API_GATEWAY_AUTH_APP_CREDENTIALS:-}"
+unset FLARE_CORE_API_GATEWAY_TOKEN_SECRET FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET FLARE_CORE_API_GATEWAY_AUTH_APP_CREDENTIALS
 export -n CORE_API_TOKEN_SECRET CORE_ACCESS_TOKEN_SECRET CORE_API_APP_CREDENTIALS
 load_internal_context_keys
 load_platform_public_key
@@ -512,8 +512,8 @@ check_required_service() {
 }
 
 resolve_mq_backend() {
-    if [ -n "${FLARE_MQ_DEFAULT_BACKEND:-}" ]; then
-        printf '%s\n' "$(printf '%s' "$FLARE_MQ_DEFAULT_BACKEND" | tr '[:upper:]' '[:lower:]')"
+    if [ -n "${FLARE_CORE_MQ_DEFAULT_BACKEND:-}" ]; then
+        printf '%s\n' "$(printf '%s' "$FLARE_CORE_MQ_DEFAULT_BACKEND" | tr '[:upper:]' '[:lower:]')"
         return 0
     fi
 
@@ -590,7 +590,7 @@ CORE_SERVICES=(
     "api-gateway"
 )
 # Always stop a previously launched Admin Gateway, including when the switch was
-# removed. Only start it when FLARE_ADMIN_GATEWAY_ENABLED is set; the regular
+# removed. Only start it when FLARE_CORE_ADMIN_GATEWAY_ENABLED is set; the regular
 # Core-only profile keeps the admin surface closed.
 CORE_STOP_SERVICES=("${CORE_SERVICES[@]}" "admin-gateway")
 if [ -n "$CORE_ADMIN_GATEWAY_ENABLED" ]; then
@@ -772,7 +772,7 @@ echo -e "${GREEN}🚀 启动 Flare IM Core 核心服务...${NC}"
 # 8. 推送服务：push-server（推送服务）、push-worker（推送工作器）
 # 9. 媒资服务：media（媒资服务）
 # 10. API 网关：api-gateway（业务系统统一入口）
-# 11. 管理网关：admin-gateway（仅在设置 FLARE_ADMIN_GATEWAY_ENABLED 时启动）
+# 11. 管理网关：admin-gateway（仅在设置 FLARE_CORE_ADMIN_GATEWAY_ENABLED 时启动）
 # 12. 接入网关：signaling-gateway (Signaling Gateway 服务，位于 flare-signaling/gateway，通过单/多网关模式启动，见下方启动部分)
 
 # 启动服务（后台运行）
@@ -844,8 +844,8 @@ for service in "${CORE_SERVICES[@]}"; do
         "sync-orchestrator")
             PACKAGE="flare-sync-orchestrator"
             BIN_NAME="flare-sync-orchestrator"
-            export SYNC_ORCHESTRATOR_HOST="${SYNC_ORCHESTRATOR_HOST:-0.0.0.0}"
-            export SYNC_ORCHESTRATOR_PORT="${SYNC_ORCHESTRATOR_PORT:-60084}"
+            export FLARE_CORE_SYNC_ORCHESTRATOR_HOST="${FLARE_CORE_SYNC_ORCHESTRATOR_HOST:-0.0.0.0}"
+            export FLARE_CORE_SYNC_ORCHESTRATOR_PORT="${FLARE_CORE_SYNC_ORCHESTRATOR_PORT:-60084}"
             ENV_VARS=""
             ;;
         "push-proxy")
@@ -862,7 +862,7 @@ for service in "${CORE_SERVICES[@]}"; do
             PACKAGE="flare-push-worker"
             BIN_NAME="flare-push-worker"
             if [ "$GATEWAY_MODE" = "single" ]; then
-                export ACCESS_GATEWAY_GRPC_ENDPOINT="${ACCESS_GATEWAY_GRPC_ENDPOINT:-http://127.0.0.1:60060}"
+                export FLARE_CORE_ACCESS_GATEWAY_GRPC_ENDPOINT="${FLARE_CORE_ACCESS_GATEWAY_GRPC_ENDPOINT:-http://127.0.0.1:60060}"
             fi
             ENV_VARS=""
             ;;
@@ -882,10 +882,10 @@ for service in "${CORE_SERVICES[@]}"; do
             CONVERSATION_PORT=${CONVERSATION_PORT:-50090}
             MEDIA_PORT=${MEDIA_PORT:-$(grep -E '^[[:space:]]*port[[:space:]]*=' "$PROJECT_ROOT/config/services/media.toml" | sed -E 's/.*=[[:space:]]*([0-9]+).*/\1/' | head -1)}
             MEDIA_PORT=${MEDIA_PORT:-60081}
-            export FLARE_API_GATEWAY_GRPC_MESSAGE_INGEST_STATIC_FALLBACK="${FLARE_API_GATEWAY_GRPC_MESSAGE_INGEST_STATIC_FALLBACK:-http://127.0.0.1:${MESSAGE_INGEST_PORT}}"
-            export FLARE_API_GATEWAY_GRPC_MESSAGE_ORCHESTRATOR_STATIC_FALLBACK="${FLARE_API_GATEWAY_GRPC_MESSAGE_ORCHESTRATOR_STATIC_FALLBACK:-http://127.0.0.1:${MESSAGE_ORCH_PORT}}"
-            export FLARE_API_GATEWAY_GRPC_CONVERSATION_STATIC_FALLBACK="${FLARE_API_GATEWAY_GRPC_CONVERSATION_STATIC_FALLBACK:-http://127.0.0.1:${CONVERSATION_PORT}}"
-            export FLARE_API_GATEWAY_GRPC_MEDIA_STATIC_FALLBACK="${FLARE_API_GATEWAY_GRPC_MEDIA_STATIC_FALLBACK:-http://127.0.0.1:${MEDIA_PORT}}"
+            export FLARE_CORE_API_GATEWAY_GRPC_MESSAGE_INGEST_STATIC_FALLBACK="${FLARE_CORE_API_GATEWAY_GRPC_MESSAGE_INGEST_STATIC_FALLBACK:-http://127.0.0.1:${MESSAGE_INGEST_PORT}}"
+            export FLARE_CORE_API_GATEWAY_GRPC_MESSAGE_ORCHESTRATOR_STATIC_FALLBACK="${FLARE_CORE_API_GATEWAY_GRPC_MESSAGE_ORCHESTRATOR_STATIC_FALLBACK:-http://127.0.0.1:${MESSAGE_ORCH_PORT}}"
+            export FLARE_CORE_API_GATEWAY_GRPC_CONVERSATION_STATIC_FALLBACK="${FLARE_CORE_API_GATEWAY_GRPC_CONVERSATION_STATIC_FALLBACK:-http://127.0.0.1:${CONVERSATION_PORT}}"
+            export FLARE_CORE_API_GATEWAY_GRPC_MEDIA_STATIC_FALLBACK="${FLARE_CORE_API_GATEWAY_GRPC_MEDIA_STATIC_FALLBACK:-http://127.0.0.1:${MEDIA_PORT}}"
             ENV_VARS="set"
             ;;
         "admin-gateway")
@@ -918,9 +918,9 @@ for service in "${CORE_SERVICES[@]}"; do
         "RUST_LOG=$RUST_LOG"
         "NO_PROXY=$NO_PROXY"
         "no_proxy=$no_proxy"
-        "CONSUL_DISCOVERY_REFRESH_INTERVAL=$CONSUL_DISCOVERY_REFRESH_INTERVAL"
-        "CONSUL_DISCOVER_CACHE_TTL_SECS=$CONSUL_DISCOVER_CACHE_TTL_SECS"
-        "SERVICE_HEARTBEAT_INTERVAL=$SERVICE_HEARTBEAT_INTERVAL"
+        "FLARE_CORE_CONSUL_DISCOVERY_REFRESH_INTERVAL=$FLARE_CORE_CONSUL_DISCOVERY_REFRESH_INTERVAL"
+        "FLARE_CORE_CONSUL_DISCOVER_CACHE_TTL_SECS=$FLARE_CORE_CONSUL_DISCOVER_CACHE_TTL_SECS"
+        "FLARE_CORE_SERVICE_HEARTBEAT_INTERVAL=$FLARE_CORE_SERVICE_HEARTBEAT_INTERVAL"
     )
     [ -n "${SIGNALING_ONLINE_SERVICE_HOST:-}" ] && env_args+=("SIGNALING_ONLINE_SERVICE_HOST=$SIGNALING_ONLINE_SERVICE_HOST")
     [ -n "${SIGNALING_ONLINE_SERVICE_PORT:-}" ] && env_args+=("SIGNALING_ONLINE_SERVICE_PORT=$SIGNALING_ONLINE_SERVICE_PORT")
@@ -928,56 +928,56 @@ for service in "${CORE_SERVICES[@]}"; do
     [ -n "${SIGNALING_ROUTE_SERVICE_HOST:-}" ] && env_args+=("SIGNALING_ROUTE_SERVICE_HOST=$SIGNALING_ROUTE_SERVICE_HOST")
     [ -n "${SIGNALING_ROUTE_SERVICE_PORT:-}" ] && env_args+=("SIGNALING_ROUTE_SERVICE_PORT=$SIGNALING_ROUTE_SERVICE_PORT")
     [ -n "${ROUTE_SERVICE_ENDPOINT:-}" ] && env_args+=("ROUTE_SERVICE_ENDPOINT=$ROUTE_SERVICE_ENDPOINT")
-    [ -n "${SYNC_ORCHESTRATOR_HOST:-}" ] && env_args+=("SYNC_ORCHESTRATOR_HOST=$SYNC_ORCHESTRATOR_HOST")
-    [ -n "${SYNC_ORCHESTRATOR_PORT:-}" ] && env_args+=("SYNC_ORCHESTRATOR_PORT=$SYNC_ORCHESTRATOR_PORT")
-    [ -n "${ACCESS_GATEWAY_GRPC_ENDPOINT:-}" ] && env_args+=("ACCESS_GATEWAY_GRPC_ENDPOINT=$ACCESS_GATEWAY_GRPC_ENDPOINT")
-    [ -n "${FLARE_API_GATEWAY_GRPC_MESSAGE_INGEST_STATIC_FALLBACK:-}" ] && env_args+=("FLARE_API_GATEWAY_GRPC_MESSAGE_INGEST_STATIC_FALLBACK=$FLARE_API_GATEWAY_GRPC_MESSAGE_INGEST_STATIC_FALLBACK")
-    [ -n "${FLARE_API_GATEWAY_GRPC_MESSAGE_ORCHESTRATOR_STATIC_FALLBACK:-}" ] && env_args+=("FLARE_API_GATEWAY_GRPC_MESSAGE_ORCHESTRATOR_STATIC_FALLBACK=$FLARE_API_GATEWAY_GRPC_MESSAGE_ORCHESTRATOR_STATIC_FALLBACK")
-    [ -n "${FLARE_API_GATEWAY_GRPC_CONVERSATION_STATIC_FALLBACK:-}" ] && env_args+=("FLARE_API_GATEWAY_GRPC_CONVERSATION_STATIC_FALLBACK=$FLARE_API_GATEWAY_GRPC_CONVERSATION_STATIC_FALLBACK")
-    [ -n "${FLARE_API_GATEWAY_GRPC_MEDIA_STATIC_FALLBACK:-}" ] && env_args+=("FLARE_API_GATEWAY_GRPC_MEDIA_STATIC_FALLBACK=$FLARE_API_GATEWAY_GRPC_MEDIA_STATIC_FALLBACK")
+    [ -n "${FLARE_CORE_SYNC_ORCHESTRATOR_HOST:-}" ] && env_args+=("FLARE_CORE_SYNC_ORCHESTRATOR_HOST=$FLARE_CORE_SYNC_ORCHESTRATOR_HOST")
+    [ -n "${FLARE_CORE_SYNC_ORCHESTRATOR_PORT:-}" ] && env_args+=("FLARE_CORE_SYNC_ORCHESTRATOR_PORT=$FLARE_CORE_SYNC_ORCHESTRATOR_PORT")
+    [ -n "${FLARE_CORE_ACCESS_GATEWAY_GRPC_ENDPOINT:-}" ] && env_args+=("FLARE_CORE_ACCESS_GATEWAY_GRPC_ENDPOINT=$FLARE_CORE_ACCESS_GATEWAY_GRPC_ENDPOINT")
+    [ -n "${FLARE_CORE_API_GATEWAY_GRPC_MESSAGE_INGEST_STATIC_FALLBACK:-}" ] && env_args+=("FLARE_CORE_API_GATEWAY_GRPC_MESSAGE_INGEST_STATIC_FALLBACK=$FLARE_CORE_API_GATEWAY_GRPC_MESSAGE_INGEST_STATIC_FALLBACK")
+    [ -n "${FLARE_CORE_API_GATEWAY_GRPC_MESSAGE_ORCHESTRATOR_STATIC_FALLBACK:-}" ] && env_args+=("FLARE_CORE_API_GATEWAY_GRPC_MESSAGE_ORCHESTRATOR_STATIC_FALLBACK=$FLARE_CORE_API_GATEWAY_GRPC_MESSAGE_ORCHESTRATOR_STATIC_FALLBACK")
+    [ -n "${FLARE_CORE_API_GATEWAY_GRPC_CONVERSATION_STATIC_FALLBACK:-}" ] && env_args+=("FLARE_CORE_API_GATEWAY_GRPC_CONVERSATION_STATIC_FALLBACK=$FLARE_CORE_API_GATEWAY_GRPC_CONVERSATION_STATIC_FALLBACK")
+    [ -n "${FLARE_CORE_API_GATEWAY_GRPC_MEDIA_STATIC_FALLBACK:-}" ] && env_args+=("FLARE_CORE_API_GATEWAY_GRPC_MEDIA_STATIC_FALLBACK=$FLARE_CORE_API_GATEWAY_GRPC_MEDIA_STATIC_FALLBACK")
     case "$service" in
         api-gateway)
-            env_args+=("FLARE_API_GATEWAY_TOKEN_SECRET=$CORE_API_TOKEN_SECRET")
-            [ -n "$CORE_API_APP_CREDENTIALS" ] && env_args+=("FLARE_API_GATEWAY_AUTH_APP_CREDENTIALS=$CORE_API_APP_CREDENTIALS") ;;
+            env_args+=("FLARE_CORE_API_GATEWAY_TOKEN_SECRET=$CORE_API_TOKEN_SECRET")
+            [ -n "$CORE_API_APP_CREDENTIALS" ] && env_args+=("FLARE_CORE_API_GATEWAY_AUTH_APP_CREDENTIALS=$CORE_API_APP_CREDENTIALS") ;;
     esac
     case "$service" in
         signaling-online)
             # 网关失联交接与服务端吊销推送绑定都要以本服务身份签名调用 push proxy；
             # 配了 proxy 地址却没有私钥时 Online 拒绝启动，所以两者一起给。
-            env_args+=("FLARE_INTERNAL_CTX_PUBLIC_KEY=$CORE_INTERNAL_PUBLIC_KEY")
-            env_args+=("FLARE_INTERNAL_CTX_PRIVATE_KEY=$CORE_INTERNAL_PRIVATE_KEY")
-            PUSH_PROXY_PORT=${PUSH_PROXY_PORT:-$(grep -E '^[[:space:]]*port[[:space:]]*=' "$PROJECT_ROOT/config/services/push-proxy.toml" | sed -E 's/.*=[[:space:]]*([0-9]+).*/\1/' | head -1)}
-            PUSH_PROXY_PORT=${PUSH_PROXY_PORT:-50091}
-            env_args+=("SIGNALING_ONLINE_PUSH_PROXY_URL=${SIGNALING_ONLINE_PUSH_PROXY_URL:-http://127.0.0.1:${PUSH_PROXY_PORT}}") ;;
+            env_args+=("FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY=$CORE_INTERNAL_PUBLIC_KEY")
+            env_args+=("FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY=$CORE_INTERNAL_PRIVATE_KEY")
+            FLARE_CORE_PUSH_PROXY_PORT=${FLARE_CORE_PUSH_PROXY_PORT:-$(grep -E '^[[:space:]]*port[[:space:]]*=' "$PROJECT_ROOT/config/services/push-proxy.toml" | sed -E 's/.*=[[:space:]]*([0-9]+).*/\1/' | head -1)}
+            FLARE_CORE_PUSH_PROXY_PORT=${FLARE_CORE_PUSH_PROXY_PORT:-50091}
+            env_args+=("FLARE_CORE_SIGNALING_ONLINE_PUSH_PROXY_URL=${FLARE_CORE_SIGNALING_ONLINE_PUSH_PROXY_URL:-http://127.0.0.1:${FLARE_CORE_PUSH_PROXY_PORT}}") ;;
         signaling-route|capability|push-proxy|media|conversation|storage-reader)
-            env_args+=("FLARE_INTERNAL_CTX_PUBLIC_KEY=$CORE_INTERNAL_PUBLIC_KEY") ;;
+            env_args+=("FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY=$CORE_INTERNAL_PUBLIC_KEY") ;;
         api-gateway)
-            env_args+=("FLARE_INTERNAL_CTX_PRIVATE_KEY=$CORE_INTERNAL_PRIVATE_KEY") ;;
+            env_args+=("FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY=$CORE_INTERNAL_PRIVATE_KEY") ;;
         message-ingest)
             # Verifies sends, and signs its own Service identity for the seq floor reads of
             # Storage Reader, as release/supervise-core.toml gives it.
-            env_args+=("FLARE_INTERNAL_CTX_PRIVATE_KEY=$CORE_INTERNAL_PRIVATE_KEY")
-            env_args+=("FLARE_INTERNAL_CTX_PUBLIC_KEY=$CORE_INTERNAL_PUBLIC_KEY") ;;
+            env_args+=("FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY=$CORE_INTERNAL_PRIVATE_KEY")
+            env_args+=("FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY=$CORE_INTERNAL_PUBLIC_KEY") ;;
         message-orchestrator)
             # Signs its own reads (message targets, single-chat members) and verifies the
             # x-flare-ctx of event and action RPCs, as release/supervise-core.toml gives it.
-            env_args+=("FLARE_INTERNAL_CTX_PRIVATE_KEY=$CORE_INTERNAL_PRIVATE_KEY")
-            env_args+=("FLARE_INTERNAL_CTX_PUBLIC_KEY=$CORE_INTERNAL_PUBLIC_KEY") ;;
+            env_args+=("FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY=$CORE_INTERNAL_PRIVATE_KEY")
+            env_args+=("FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY=$CORE_INTERNAL_PUBLIC_KEY") ;;
         push-server|push-worker)
             # broker-isolated Push provenance attests each consumed record as this Cell.
-            env_args+=("FLARE_INTERNAL_CTX_PRIVATE_KEY=$CORE_INTERNAL_PRIVATE_KEY")
-            env_args+=("FLARE_INTERNAL_CTX_PUBLIC_KEY=$CORE_INTERNAL_PUBLIC_KEY") ;;
+            env_args+=("FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY=$CORE_INTERNAL_PRIVATE_KEY")
+            env_args+=("FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY=$CORE_INTERNAL_PUBLIC_KEY") ;;
         admin-gateway)
             # Verifies the gateway-signed staff context and re-signs it for Media.
-            env_args+=("FLARE_INTERNAL_CTX_PUBLIC_KEY=$CORE_INTERNAL_PUBLIC_KEY")
-            env_args+=("FLARE_INTERNAL_CTX_PRIVATE_KEY=$CORE_INTERNAL_PRIVATE_KEY") ;;
+            env_args+=("FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY=$CORE_INTERNAL_PUBLIC_KEY")
+            env_args+=("FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY=$CORE_INTERNAL_PRIVATE_KEY") ;;
     esac
     case "$service" in
         message-ingest)
-            env_args+=("FLARE_WRITE_PROOF_PRIVATE_KEY=$CORE_WRITE_PROOF_PRIVATE_KEY")
-            env_args+=("FLARE_WRITE_PROOF_PUBLIC_KEY=$CORE_WRITE_PROOF_PUBLIC_KEY") ;;
+            env_args+=("FLARE_CORE_WRITE_PROOF_PRIVATE_KEY=$CORE_WRITE_PROOF_PRIVATE_KEY")
+            env_args+=("FLARE_CORE_WRITE_PROOF_PUBLIC_KEY=$CORE_WRITE_PROOF_PUBLIC_KEY") ;;
         storage-writer)
-            env_args+=("FLARE_WRITE_PROOF_PUBLIC_KEY=$CORE_WRITE_PROOF_PUBLIC_KEY") ;;
+            env_args+=("FLARE_CORE_WRITE_PROOF_PUBLIC_KEY=$CORE_WRITE_PROOF_PUBLIC_KEY") ;;
     esac
     case "$service" in
         capability)
@@ -985,21 +985,21 @@ for service in "${CORE_SERVICES[@]}"; do
             # The plugin resource bridge re-signs the invoking user's context for Core
             # conversation and IM Server group reads, and the card path reads the card's route,
             # with this Cell's key.
-            [ -n "$CORE_CAPABILITY_SIGNS_READS" ] && env_args+=("FLARE_INTERNAL_CTX_PRIVATE_KEY=$CORE_INTERNAL_PRIVATE_KEY") ;;
+            [ -n "$CORE_CAPABILITY_SIGNS_READS" ] && env_args+=("FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY=$CORE_INTERNAL_PRIVATE_KEY") ;;
     esac
     case "$service" in
         signaling-online|capability)
-            [ -n "$CORE_PLATFORM_PUBLIC_KEY" ] && env_args+=("FLARE_PLATFORM_PUBLIC_KEY=$CORE_PLATFORM_PUBLIC_KEY") ;;
+            [ -n "$CORE_PLATFORM_PUBLIC_KEY" ] && env_args+=("FLARE_CORE_PLATFORM_PUBLIC_KEY=$CORE_PLATFORM_PUBLIC_KEY") ;;
         admin-gateway)
             # This development launcher runs the IM Server gateway on the same host. Keep
             # the management HTTP listener off LAN interfaces by default.
-            env_args+=("FLARE_ADMIN_GATEWAY_BIND_ADDRESS=${FLARE_ADMIN_GATEWAY_BIND_ADDRESS:-127.0.0.1:50051}")
-            [ -n "$CORE_AUDIT_NATS_URL" ] && env_args+=("FLARE_AUDIT_NATS_URL=$CORE_AUDIT_NATS_URL") ;;
+            env_args+=("FLARE_CORE_ADMIN_GATEWAY_BIND_ADDRESS=${FLARE_CORE_ADMIN_GATEWAY_BIND_ADDRESS:-127.0.0.1:50051}")
+            [ -n "$CORE_AUDIT_NATS_URL" ] && env_args+=("FLARE_CORE_AUDIT_NATS_URL=$CORE_AUDIT_NATS_URL") ;;
     esac
     case "$service" in
         message-ingest|storage-writer|push-worker|media|api-gateway)
-            [ -n "$CORE_USAGE_NATS_URL" ] && env_args+=("FLARE_USAGE_NATS_URL=$CORE_USAGE_NATS_URL")
-            [ -n "$CORE_USAGE_WINDOW_SECS" ] && env_args+=("FLARE_USAGE_WINDOW_SECS=$CORE_USAGE_WINDOW_SECS") ;;
+            [ -n "$CORE_USAGE_NATS_URL" ] && env_args+=("FLARE_CORE_USAGE_NATS_URL=$CORE_USAGE_NATS_URL")
+            [ -n "$CORE_USAGE_WINDOW_SECS" ] && env_args+=("FLARE_CORE_USAGE_WINDOW_SECS=$CORE_USAGE_WINDOW_SECS") ;;
     esac
 
     # 启动服务（使用编译好的二进制，避免并发编译问题）
@@ -1012,11 +1012,11 @@ for service in "${CORE_SERVICES[@]}"; do
     elif [ "$service" = "signaling-route" ]; then
         unset SIGNALING_ROUTE_SERVICE_HOST SIGNALING_ROUTE_SERVICE_PORT ROUTE_SERVICE_ENDPOINT
     elif [ "$service" = "sync-orchestrator" ]; then
-        unset SYNC_ORCHESTRATOR_HOST SYNC_ORCHESTRATOR_PORT
+        unset FLARE_CORE_SYNC_ORCHESTRATOR_HOST FLARE_CORE_SYNC_ORCHESTRATOR_PORT
     elif [ "$service" = "push-worker" ]; then
-        unset ACCESS_GATEWAY_GRPC_ENDPOINT
+        unset FLARE_CORE_ACCESS_GATEWAY_GRPC_ENDPOINT
     elif [ "$service" = "api-gateway" ]; then
-        unset FLARE_API_GATEWAY_GRPC_MESSAGE_INGEST_STATIC_FALLBACK FLARE_API_GATEWAY_GRPC_MESSAGE_ORCHESTRATOR_STATIC_FALLBACK FLARE_API_GATEWAY_GRPC_CONVERSATION_STATIC_FALLBACK FLARE_API_GATEWAY_GRPC_MEDIA_STATIC_FALLBACK
+        unset FLARE_CORE_API_GATEWAY_GRPC_MESSAGE_INGEST_STATIC_FALLBACK FLARE_CORE_API_GATEWAY_GRPC_MESSAGE_ORCHESTRATOR_STATIC_FALLBACK FLARE_CORE_API_GATEWAY_GRPC_CONVERSATION_STATIC_FALLBACK FLARE_CORE_API_GATEWAY_GRPC_MEDIA_STATIC_FALLBACK
     fi
     echo $service_pid > "$pid_file"
     sleep 3
@@ -1139,17 +1139,17 @@ if [ "$GATEWAY_MODE" == "single" ]; then
         "RUST_LOG=$RUST_LOG"
         "NO_PROXY=$NO_PROXY"
         "no_proxy=$no_proxy"
-        "CONSUL_DISCOVERY_REFRESH_INTERVAL=$CONSUL_DISCOVERY_REFRESH_INTERVAL"
-        "CONSUL_DISCOVER_CACHE_TTL_SECS=$CONSUL_DISCOVER_CACHE_TTL_SECS"
-        "SERVICE_HEARTBEAT_INTERVAL=$SERVICE_HEARTBEAT_INTERVAL"
-        "ACCESS_GATEWAY_TOKEN_SECRET=$CORE_ACCESS_TOKEN_SECRET"
+        "FLARE_CORE_CONSUL_DISCOVERY_REFRESH_INTERVAL=$FLARE_CORE_CONSUL_DISCOVERY_REFRESH_INTERVAL"
+        "FLARE_CORE_CONSUL_DISCOVER_CACHE_TTL_SECS=$FLARE_CORE_CONSUL_DISCOVER_CACHE_TTL_SECS"
+        "FLARE_CORE_SERVICE_HEARTBEAT_INTERVAL=$FLARE_CORE_SERVICE_HEARTBEAT_INTERVAL"
+        "FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET=$CORE_ACCESS_TOKEN_SECRET"
         "PORT=$DEFAULT_WS_PORT"
         "GRPC_PORT=$DEFAULT_GRPC_PORT"
-        "FLARE_INTERNAL_CTX_PRIVATE_KEY=$CORE_INTERNAL_PRIVATE_KEY"
-        "FLARE_INTERNAL_CTX_PUBLIC_KEY=$CORE_INTERNAL_PUBLIC_KEY"
+        "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY=$CORE_INTERNAL_PRIVATE_KEY"
+        "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY=$CORE_INTERNAL_PUBLIC_KEY"
     )
-    [ -n "$CORE_USAGE_NATS_URL" ] && gateway_env_args+=("FLARE_USAGE_NATS_URL=$CORE_USAGE_NATS_URL")
-    [ -n "$CORE_USAGE_WINDOW_SECS" ] && gateway_env_args+=("FLARE_USAGE_WINDOW_SECS=$CORE_USAGE_WINDOW_SECS")
+    [ -n "$CORE_USAGE_NATS_URL" ] && gateway_env_args+=("FLARE_CORE_USAGE_NATS_URL=$CORE_USAGE_NATS_URL")
+    [ -n "$CORE_USAGE_WINDOW_SECS" ] && gateway_env_args+=("FLARE_CORE_USAGE_WINDOW_SECS=$CORE_USAGE_WINDOW_SECS")
     start_detached_process "flare-access-gateway-$FLARE_BUILD_PROFILE" "$LOGS_DIR/flare-access-gateway.log" "$CARGO_TARGET_BIN_DIR/flare-signaling-gateway" "${gateway_env_args[@]}"
     gateway_pid="$DETACHED_PID"
     echo $gateway_pid > "$pid_file"
@@ -1219,20 +1219,20 @@ else
             "RUST_LOG=$RUST_LOG"
             "NO_PROXY=$NO_PROXY"
             "no_proxy=$no_proxy"
-            "CONSUL_DISCOVERY_REFRESH_INTERVAL=$CONSUL_DISCOVERY_REFRESH_INTERVAL"
-            "CONSUL_DISCOVER_CACHE_TTL_SECS=$CONSUL_DISCOVER_CACHE_TTL_SECS"
-            "SERVICE_HEARTBEAT_INTERVAL=$SERVICE_HEARTBEAT_INTERVAL"
-            "ACCESS_GATEWAY_TOKEN_SECRET=$CORE_ACCESS_TOKEN_SECRET"
-            "GATEWAY_ID=$gateway_id"
-            "GATEWAY_REGION=$region"
-            "PORT=$ws_port"
-            "GRPC_PORT=$grpc_port"
+            "FLARE_CORE_CONSUL_DISCOVERY_REFRESH_INTERVAL=$FLARE_CORE_CONSUL_DISCOVERY_REFRESH_INTERVAL"
+            "FLARE_CORE_CONSUL_DISCOVER_CACHE_TTL_SECS=$FLARE_CORE_CONSUL_DISCOVER_CACHE_TTL_SECS"
+            "FLARE_CORE_SERVICE_HEARTBEAT_INTERVAL=$FLARE_CORE_SERVICE_HEARTBEAT_INTERVAL"
+            "FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET=$CORE_ACCESS_TOKEN_SECRET"
+            "FLARE_CORE_ACCESS_GATEWAY_ID=$gateway_id"
+            "FLARE_CORE_ACCESS_GATEWAY_REGION=$region"
+            "FLARE_CORE_ACCESS_GATEWAY_PORT=$ws_port"
+            "FLARE_CORE_ACCESS_GATEWAY_GRPC_PORT=$grpc_port"
             "GATEWAY_${gateway_key_upper}_GRPC_PORT=$grpc_port"
-            "FLARE_INTERNAL_CTX_PRIVATE_KEY=$CORE_INTERNAL_PRIVATE_KEY"
-            "FLARE_INTERNAL_CTX_PUBLIC_KEY=$CORE_INTERNAL_PUBLIC_KEY"
+            "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY=$CORE_INTERNAL_PRIVATE_KEY"
+            "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY=$CORE_INTERNAL_PUBLIC_KEY"
         )
-        [ -n "$CORE_USAGE_NATS_URL" ] && gateway_env_args+=("FLARE_USAGE_NATS_URL=$CORE_USAGE_NATS_URL")
-        [ -n "$CORE_USAGE_WINDOW_SECS" ] && gateway_env_args+=("FLARE_USAGE_WINDOW_SECS=$CORE_USAGE_WINDOW_SECS")
+        [ -n "$CORE_USAGE_NATS_URL" ] && gateway_env_args+=("FLARE_CORE_USAGE_NATS_URL=$CORE_USAGE_NATS_URL")
+        [ -n "$CORE_USAGE_WINDOW_SECS" ] && gateway_env_args+=("FLARE_CORE_USAGE_WINDOW_SECS=$CORE_USAGE_WINDOW_SECS")
         start_detached_process "flare-access-gateway-$gateway_key-$FLARE_BUILD_PROFILE" "$LOGS_DIR/flare-access-gateway-$gateway_key.log" "$CARGO_TARGET_BIN_DIR/flare-signaling-gateway" "${gateway_env_args[@]}"
         gateway_pid="$DETACHED_PID"
         echo $gateway_pid > "$pid_file"

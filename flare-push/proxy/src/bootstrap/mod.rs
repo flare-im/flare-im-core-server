@@ -98,7 +98,7 @@ impl ApplicationBootstrap {
 }
 
 fn push_proxy_identity_verifier() -> Result<SignedContextVerifier> {
-    let key = std::env::var("FLARE_INTERNAL_CTX_PUBLIC_KEY").ok();
+    let key = std::env::var("FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY").ok();
     verifier_from_public_key(key.as_deref())
 }
 
@@ -106,14 +106,14 @@ fn verifier_from_public_key(key: Option<&str>) -> Result<SignedContextVerifier> 
     let key = key.ok_or_else(|| {
         ErrorBuilder::new(
             ErrorCode::ServiceUnavailable,
-            "FLARE_INTERNAL_CTX_PUBLIC_KEY is required for Push Proxy",
+            "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY is required for Push Proxy",
         )
         .build_error()
     })?;
     SignedContextVerifier::from_public_key(key).map_err(|_| {
         ErrorBuilder::new(
             ErrorCode::ServiceUnavailable,
-            "FLARE_INTERNAL_CTX_PUBLIC_KEY is invalid for Push Proxy",
+            "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY is invalid for Push Proxy",
         )
         .build_error()
     })
