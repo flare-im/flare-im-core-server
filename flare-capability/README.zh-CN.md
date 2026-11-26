@@ -14,6 +14,7 @@ Flare IM **能力服务**：**Hook 控制面**（配置、校验、统计和保�
 | 变量 | 说明 |
 |------|------|
 | `FLARE_PLUGIN_REALTIME_PUSH_URL` | 宿主能力 `im.realtime.deliver` 用的 Push Proxy `PushService`（`http(s)://` 或 `discovery://`）：插件向会话成员在线连接投递的非持久实时包（未配置时投递回不可用） |
+| `FLARE_PLUGIN_RESOURCE_AUTHORITIES` | 按命名空间登记的业务资源权威方，`<命名空间>=<http(s) gRPC 地址>`，逗号分隔（如 `im.group=http://group:50061`）。Core 自己不提供的插件宿主能力（如 `im.group.member.read`）就是业务资源读取：Core 校验授权和声明它的操作，以成员身份读取绑定会话，再按包含该 id 的最长命名空间找到权威方，调用其 `PluginResourceBackend.Call`，载荷为 `{conversationId, conversationType, channelId, params}`，原样返回它的 JSON 对象。命名空间不得包含 Core 能力，也不得在 `flare` 之下；未配置时一切业务资源读取都被拒绝 |
 | `FLARE_CAPABILITY_NOTICE_REDIS_URL` | 租户通知频道 `{namespace}:notice` 所在 Redis（未配置时用 `token_store` 档，频道名也取它的 namespace）；插件授权投影的新版本提交后，Capability 在此发布 `{"tenantId","kind":"plugin.catalog.changed","version"}`，网关转告该租户的连接 |
 
 ### 能力 gRPC（`CapabilityService`）

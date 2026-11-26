@@ -4,7 +4,10 @@ use crate::{
     domain::capability::CapabilityPolicyBackend,
     domain::repository::realtime_delivery::RealtimePacketDelivery,
     infrastructure::{
-        adapters::{realtime_push::GrpcRealtimePush, resource_access::GrpcResourceAccess},
+        adapters::{
+            realtime_push::GrpcRealtimePush,
+            resource_access::{GrpcResourceAccess, ResourceAuthorities},
+        },
         capability::PluginRouteBook,
         persistence::postgres_resource_budget::PostgresResourceBudget,
     },
@@ -85,16 +88,17 @@ pub async fn compose(
         Err(std::env::VarError::NotPresent) => return Ok(None),
         Err(_) => return Err(invalid()),
     };
-    let group_authority = match std::env::var("FLARE_PLUGIN_RESOURCE_SOCIAL_GROUP_URL") {
-        Ok(value) => Some(value),
-        Err(std::env::VarError::NotPresent) => None,
+    // Business resources by namespace; absent, every business resource read is refused.
+    let resource_authorities = match std::env::var("FLARE_PLUGIN_RESOURCE_AUTHORITIES") {
+        Ok(raw) => ResourceAuthorities::parse(&raw).map_err(|reason| {
+            FlareError::system(format!(
+                "invalid FLARE_PLUGIN_RESOURCE_AUTHORITIES: {reason}"
+            ))
+        })?,
+        Err(std::env::VarError::NotPresent) => ResourceAuthorities::default(),
         Err(_) => return Err(invalid()),
     };
-    if !flare_im_core_capability_core::plugin::runtime::valid_grpc_authority(&conversation)
-        || group_authority.as_ref().is_some_and(|url| {
-            !flare_im_core_capability_core::plugin::runtime::valid_grpc_authority(url)
-        })
-    {
+    if !flare_im_core_capability_core::plugin::runtime::valid_grpc_authority(&conversation) {
         return Err(invalid());
     }
     let authorization = routes.authorization.clone().ok_or_else(invalid)?;
@@ -151,7 +155,7 @@ pub async fn compose(
             verifier,
             Arc::new(GrpcResourceAccess {
                 conversation_authority: conversation,
-                social_group_authority: group_authority,
+                resource_authorities,
                 signer: service_signer,
             }),
             budget,
@@ -209,7 +213,7 @@ pub fn realtime_service() -> Result<RealtimeGrpcServer> {
         {
             Some(Arc::new(GrpcResourceAccess {
                 conversation_authority: url,
-                social_group_authority: None,
+                resource_authorities: ResourceAuthorities::default(),
                 signer: signer.clone(),
             })
                 as Arc<

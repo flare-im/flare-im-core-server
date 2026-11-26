@@ -185,28 +185,26 @@ impl PluginResourceBackend for OwnerFixture {
         self.actor(&request);
         self.business_hits.fetch_add(1, Ordering::SeqCst);
         let request = request.into_inner();
-        assert_eq!(request.operation, "social.group.member.read");
+        assert_eq!(request.operation, "im.group.member.read");
         assert!(request.metadata.is_empty());
-        let lookup: GroupMemberLookup =
+        let forwarded: ResourceAuthorityRequest =
             serde_json::from_slice(&request.payload.unwrap().value).unwrap();
-        assert_eq!(lookup.group_id, "group-derived-from-im");
-        assert_eq!(lookup.user_id, "u2");
+        assert_eq!(
+            forwarded,
+            ResourceAuthorityRequest {
+                conversation_id: "conversation-1".into(),
+                conversation_type: "group".into(),
+                channel_id: "group-derived-from-im".into(),
+                params: json!({"userId": "u2"}).as_object().unwrap().clone(),
+            }
+        );
+        let answer = json!({"groupId": forwarded.channel_id, "userId": "u2", "roles": [3]});
         Ok(Response::new(GenericResponse {
             ok: true,
             request_id: request.request_id,
             payload: Some(prost_types::Any {
                 type_url: "json".into(),
-                value: serde_json::to_vec(&GroupMemberView {
-                    group_id: lookup.group_id,
-                    user_id: if self.mismatch.load(Ordering::SeqCst) {
-                        "different".into()
-                    } else {
-                        lookup.user_id
-                    },
-                    roles: vec![3],
-                    muted: false,
-                })
-                .unwrap(),
+                value: serde_json::to_vec(&answer).unwrap(),
             }),
             ..Default::default()
         }))
@@ -269,7 +267,7 @@ async fn harness() -> Harness {
     );
     let adapter = GrpcResourceAccess {
         conversation_authority: authority.clone(),
-        social_group_authority: Some(authority),
+        resource_authorities: ResourceAuthorities::parse(&format!("im.group={authority}")).unwrap(),
         signer: Arc::new(signer),
     };
     let actor = ResourceActor {
@@ -355,12 +353,24 @@ async fn resource_wire_uses_user_context_derived_group_and_whitelisted_views() {
         json!([{"userId":"u1","roles":["owner"]}])
     );
     assert!(!participants.to_string().contains("hidden"));
-    let request = ResourceRequest::SocialGroupMemberRead {
-        user_id: "u2".into(),
+    let business = |id: &str| -> ResourceRequest {
+        serde_json::from_value(json!({"capability": id, "params": {"userId": "u2"}})).unwrap()
     };
+    let request = business("im.group.member.read");
     let member = adapter.read(actor, &request).await.unwrap();
     assert_eq!(member["groupId"], "group-derived-from-im");
     assert_eq!(owner.business_hits.load(Ordering::SeqCst), 1);
+    assert!(
+        adapter
+            .read(actor, &business("im.unregistered.item.read"))
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        owner.business_hits.load(Ordering::SeqCst),
+        1,
+        "a namespace without an authority never leaves Core"
+    );
     owner.member.store(false, Ordering::SeqCst);
     assert!(adapter.read(actor, &request).await.is_err());
     assert_eq!(
@@ -590,4 +600,45 @@ async fn a_member_who_hid_the_conversation_is_still_a_member() {
         Some("1")
     );
     harness.finish().await;
+}
+
+#[test]
+fn resource_authorities_route_by_the_longest_registered_namespace() {
+    let authorities = ResourceAuthorities::parse(
+        " im.group=http://group:1 , im.group.admin=https://admin:2,crm=discovery://crm ",
+    );
+    // discovery:// is not a gRPC authority here.
+    assert!(authorities.is_err());
+    let authorities =
+        ResourceAuthorities::parse("im.group=http://group:1,im.group.admin=https://admin:2")
+            .unwrap();
+    let route = |id: &str| {
+        authorities
+            .route(&ResourceCapability::new(id).unwrap())
+            .map(str::to_owned)
+    };
+    assert_eq!(
+        route("im.group.member.read").as_deref(),
+        Some("http://group:1")
+    );
+    assert_eq!(
+        route("im.group.admin.audit.read").as_deref(),
+        Some("https://admin:2")
+    );
+    assert_eq!(route("im.groups.member.read"), None);
+    assert_eq!(route("crm.contact.read"), None);
+    assert_eq!(
+        ResourceAuthorities::parse("").unwrap(),
+        ResourceAuthorities::default()
+    );
+    for refused in [
+        "im.group",
+        "im.conversation=http://x:1",
+        "flare.group=http://x:1",
+        "im=http://x:1",
+        "im.group=http://x:1,im.group=http://y:1",
+        "im.group=not a url",
+    ] {
+        assert!(ResourceAuthorities::parse(refused).is_err(), "{refused}");
+    }
 }

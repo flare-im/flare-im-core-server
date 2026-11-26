@@ -756,7 +756,7 @@ impl ResourceBridge {
                 op.host_capabilities.contains(&claims.capability)
                     && authorize_writing_operation(
                         projected,
-                        claims.capability,
+                        claims.capability.clone(),
                         &claims.tenant_id,
                         &claims.deployment_id,
                         &wire,

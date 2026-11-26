@@ -500,7 +500,7 @@ pub const REGISTERED_ENV_VARS: &[EnvVarSpec] = &[
         EnvPurpose::Auth,
     ),
     env(
-        "FLARE_PLUGIN_RESOURCE_SOCIAL_GROUP_URL",
+        "FLARE_PLUGIN_RESOURCE_AUTHORITIES",
         EnvOwner::Capability,
         EnvPurpose::Auth,
     ),

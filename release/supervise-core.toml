@@ -85,7 +85,7 @@ inherit_env_prefixes = ["CAPABILITY_", "FLARE_CAPABILITY_", "PLUGIN_"]
 # plugin card posts sent to FLARE_PLUGIN_CARD_INGEST_URL and the shared state events sent to
 # FLARE_PLUGIN_STATE_EVENT_URL; the FLARE_PLUGIN_CALL_* and runtime keys sign and verify the
 # calls to plugin hosts. The Cell private key signs the reads Capability makes as this Cell: the
-# card's route before a card post, and the plugin resource bridge's conversation and group reads
+# card's route before a card post, and the plugin resource bridge's conversation and business resource reads
 # for the invoking user (with FLARE_PLUGIN_RESOURCE_CONVERSATION_URL set, Capability does not
 # start without it), and the im.realtime.deliver pushes to FLARE_PLUGIN_REALTIME_PUSH_URL (Push
 # Proxy). FLARE_CAPABILITY_NOTICE_REDIS_URL (prefix) names the Redis of the tenant notice channel
@@ -98,7 +98,7 @@ inherit_env = [
   "CONFIG_CENTER_ENDPOINT", "TENANT_ID",
   "FLARE_AUDIT_NATS_URL", "FLARE_TENANT_NOTICE_PUBLISHERS",
   "FLARE_PLUGIN_CARD_INGEST_URL", "FLARE_PLUGIN_STATE_EVENT_URL",
-  "FLARE_PLUGIN_RESOURCE_CONVERSATION_URL", "FLARE_PLUGIN_RESOURCE_SOCIAL_GROUP_URL",
+  "FLARE_PLUGIN_RESOURCE_CONVERSATION_URL", "FLARE_PLUGIN_RESOURCE_AUTHORITIES",
   "FLARE_PLUGIN_REALTIME_PUSH_URL",
   "FLARE_PLUGIN_CALL_KEY_ID", "FLARE_PLUGIN_CALL_SIGNING_KEY", "FLARE_PLUGIN_CALL_PUBLIC_KEYS",
   "FLARE_PLUGIN_PUBLISHER_KEYS", "FLARE_PLUGIN_CONFIG_KEY",

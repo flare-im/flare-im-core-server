@@ -14,6 +14,7 @@ Flare IM **capability service**: the **Hook control plane** (configuration, vali
 | Variable | Description |
 |------|------|
 | `FLARE_PLUGIN_REALTIME_PUSH_URL` | Push Proxy `PushService` (`http(s)://` or `discovery://`) for the host capability `im.realtime.deliver`: a plugin's non-durable packet to the online connections of conversation members (unset: deliveries answer unavailable) |
+| `FLARE_PLUGIN_RESOURCE_AUTHORITIES` | Business resource authorities by namespace, `<namespace>=<http(s) gRPC authority>` pairs separated by commas (e.g. `im.group=http://group:50061`). A plugin host capability Core does not serve itself (e.g. `im.group.member.read`) is a business resource read: Core checks the grant and the operation that declares it, reads the bound conversation as the member, then calls `PluginResourceBackend.Call` on the authority of the longest namespace holding the id with `{conversationId, conversationType, channelId, params}` and returns its JSON object. A namespace may not hold a Core capability or sit under `flare`; unset, every business resource read is refused |
 | `FLARE_CAPABILITY_NOTICE_REDIS_URL` | Redis of the tenant notice channel `{namespace}:notice` (unset: the `token_store` profile, whose namespace also names the channel); after a newer plugin projection is committed Capability publishes `{"tenantId","kind":"plugin.catalog.changed","version"}` there and the gateways tell the tenant's connections |
 
 ### Capability gRPC (`CapabilityService`)

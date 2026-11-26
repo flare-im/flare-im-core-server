@@ -119,7 +119,7 @@ Core Server is the authority for membership, visibility, final ordering and dura
 Every change to Core Server keeps to these rules:
 
 - **No business vocabulary.** No friend, group role, business reason code, business event type or business service name lives in core source, DDL or wire contracts. Trusted callers come from deployment configuration.
-- **Business reaches the core only through generic contracts.** Typed gRPC writes (conversations, participants, system messages, inbox notifications, realtime wake-ups through `RealtimeService` and `im.realtime.deliver`, media), hooks that run synchronously in ingest, roster policy and capability plugins. Business systems never read core storage, and the core never reads theirs.
+- **Business reaches the core only through generic contracts.** Typed gRPC writes (conversations, participants, system messages, inbox notifications, realtime wake-ups through `RealtimeService` and `im.realtime.deliver`, media), hooks that run synchronously in ingest, roster policy, capability plugins and business resource authorities registered by namespace (`FLARE_PLUGIN_RESOURCE_AUTHORITIES`), which serve plugin reads Core routes without knowing them. Business systems never read core storage, and the core never reads theirs.
 - **One write path.** Send → Ingest → WAL → main stream → fan-out → storage, projection, push. Hooks and capabilities never take part in seq, archiving or ACK.
 - **Core contract names carry `core`.** Shared crates are named `flare-im-core-*`, so business contracts can use `flare-im-*` without colliding.
 

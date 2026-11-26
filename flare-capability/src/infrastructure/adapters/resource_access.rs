@@ -42,8 +42,54 @@ const MAX_MEMBERS_CHECK_PAGES: usize = 400;
 
 pub struct GrpcResourceAccess {
     pub conversation_authority: String,
-    pub social_group_authority: Option<String>,
+    pub resource_authorities: ResourceAuthorities,
     pub signer: Arc<SignedContextSigner>,
+}
+
+/// Business resource authorities by namespace (`FLARE_PLUGIN_RESOURCE_AUTHORITIES`,
+/// `<namespace>=<grpc authority>` pairs separated by commas, e.g. `im.group=http://group:50061`).
+/// Core knows no business resource: a business read goes to the authority of the longest
+/// registered namespace its capability id lies in, and to nothing when none is registered.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ResourceAuthorities(Vec<(String, String)>);
+impl ResourceAuthorities {
+    /// Refuses a namespace Core reserves or serves itself ([`valid_authority_namespace`]), a
+    /// namespace listed twice and an authority that is not a gRPC endpoint.
+    pub fn parse(raw: &str) -> std::result::Result<Self, String> {
+        let mut entries: Vec<(String, String)> = Vec::new();
+        for entry in raw
+            .split(',')
+            .map(str::trim)
+            .filter(|entry| !entry.is_empty())
+        {
+            let (namespace, authority) =
+                entry
+                    .split_once('=')
+                    .map(|(n, a)| (n.trim(), a.trim()))
+                    .ok_or_else(|| format!("resource authority entry without '=': {entry}"))?;
+            if !valid_authority_namespace(namespace) {
+                return Err(format!("invalid resource authority namespace: {namespace}"));
+            }
+            if !flare_im_core_capability_core::plugin::runtime::valid_grpc_authority(authority) {
+                return Err(format!("invalid resource authority for {namespace}"));
+            }
+            if entries.iter().any(|(listed, _)| listed == namespace) {
+                return Err(format!(
+                    "resource authority namespace listed twice: {namespace}"
+                ));
+            }
+            entries.push((namespace.to_owned(), authority.to_owned()));
+        }
+        Ok(Self(entries))
+    }
+    /// The authority serving `capability`, if a registered namespace holds it.
+    pub fn route(&self, capability: &ResourceCapability) -> Option<&str> {
+        self.0
+            .iter()
+            .filter(|(namespace, _)| capability.in_namespace(namespace))
+            .max_by_key(|(namespace, _)| namespace.len())
+            .map(|(_, authority)| authority.as_str())
+    }
 }
 fn denied<T>(_: T) -> CapabilityError {
     CapabilityError::PolicyDenied("resource unavailable or access denied".into())
@@ -338,20 +384,21 @@ impl ResourceAccessBackend for GrpcResourceAccess {
                 }))
                 .map_err(denied)
             }
-            ResourceRequest::SocialGroupMemberRead { user_id } => {
-                if detail.conversation_type != "group" || !valid_resource_id(&detail.channel_id) {
-                    return Err(denied(()));
-                }
+            ResourceRequest::Resource(read) => {
                 let authority = self
-                    .social_group_authority
-                    .as_ref()
+                    .resource_authorities
+                    .route(&read.capability)
                     .ok_or_else(|| denied(()))?;
                 let channel = resolve_plugin_channel(authority)
                     .await
                     .map_err(dependency_unavailable)?;
-                let payload = serde_json::to_vec(&GroupMemberLookup {
-                    group_id: detail.channel_id.clone(),
-                    user_id: user_id.clone(),
+                // The plugin's params travel with the conversation as Core read it for the
+                // member; the authority decides what that conversation means for its resource.
+                let payload = serde_json::to_vec(&ResourceAuthorityRequest {
+                    conversation_id: detail.conversation_id.clone(),
+                    conversation_type: detail.conversation_type.clone(),
+                    channel_id: detail.channel_id.clone(),
+                    params: read.params.clone(),
                 })
                 .map_err(denied)?;
                 let response = PluginResourceBackendClient::new(channel)
@@ -359,7 +406,7 @@ impl ResourceAccessBackend for GrpcResourceAccess {
                     .call(self.request(
                         actor,
                         GenericRequest {
-                            operation: HostCapability::SocialGroupMemberRead.id().into(),
+                            operation: read.capability.as_str().into(),
                             request_id: actor.request_id.clone(),
                             payload: Some(prost_types::Any {
                                 type_url:
@@ -370,18 +417,18 @@ impl ResourceAccessBackend for GrpcResourceAccess {
                         },
                     )?)
                     .await
-                    .map_err(|status| resource_status("group_member", status))?
+                    .map_err(|status| resource_status("business_resource", status))?
                     .into_inner();
                 if !response.ok || response.request_id != actor.request_id {
                     return Err(denied(()));
                 }
-                let member: GroupMemberView =
+                let answer: Value =
                     serde_json::from_slice(&response.payload.ok_or_else(|| denied(()))?.value)
                         .map_err(denied)?;
-                if member.group_id != detail.channel_id || member.user_id != *user_id {
+                if !answer.is_object() {
                     return Err(denied(()));
                 }
-                serde_json::to_value(member).map_err(denied)
+                Ok(answer)
             }
         }
     }
