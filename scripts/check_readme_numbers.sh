@@ -5,7 +5,7 @@
 # 变假的东西：加一个平台、删一个组件，没有任何机制会提醒你回来改 README。
 # 数字对不上不会让任何测试变红，但会让读的人开始怀疑其余内容。
 #
-# 需要 flare-im-core-client-sdk 与 flare-im-design 在同级目录；
+# 需要 flare-im-core-sdk 与 flare-im-design 在同级目录；
 # 缺席时**跳过并说明缺哪个**，不静默通过。
 set -uo pipefail
 
@@ -17,7 +17,7 @@ CLIENT_SDK="$WORKSPACE/flare-im-core-sdk"
 DESIGN="$WORKSPACE/flare-im-design"
 
 missing=""
-[ -d "$CLIENT_SDK/packages" ] || missing="$missing flare-im-core-client-sdk"
+[ -d "$CLIENT_SDK/packages" ] || missing="$missing flare-im-core-sdk"
 [ -f "$DESIGN/spec/components.json" ] || missing="$missing flare-im-design"
 if [ -n "$missing" ]; then
   echo -e "${YELLOW}SKIP: 缺少$missing，无法核对 README 数字${NC}"

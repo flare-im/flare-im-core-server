@@ -218,10 +218,10 @@ mod tests {
     #[async_trait]
     impl PreSendHook for StampEpoch {
         async fn handle(&self, _ctx: &Ctx, draft: &mut MessageDraft) -> PreSendDecision {
-            draft.metadata.remove("flare.im.friendship_epoch");
+            draft.metadata.remove("plugin.example.epoch");
             draft
                 .metadata
-                .insert("flare.im.friendship_epoch".into(), "3".into());
+                .insert("plugin.example.epoch".into(), "3".into());
             PreSendDecision::Continue
         }
     }
@@ -239,7 +239,7 @@ mod tests {
         let mut message = Message::default();
         message
             .attributes
-            .insert("flare.im.friendship_epoch".into(), "999".into());
+            .insert("plugin.example.epoch".into(), "999".into());
         message
             .attributes
             .insert("client_tag".into(), "kept".into());
@@ -250,7 +250,7 @@ mod tests {
         assert_eq!(
             out.message
                 .attributes
-                .get("flare.im.friendship_epoch")
+                .get("plugin.example.epoch")
                 .map(String::as_str),
             Some("3")
         );
@@ -276,7 +276,7 @@ mod tests {
         let mut message = Message::default();
         message
             .attributes
-            .insert("flare.im.friendship_epoch".into(), "2".into());
+            .insert("plugin.example.epoch".into(), "2".into());
         let out = service
             .execute_pre_send(&ctx, message, false)
             .await
@@ -284,7 +284,7 @@ mod tests {
         assert_eq!(
             out.message
                 .attributes
-                .get("flare.im.friendship_epoch")
+                .get("plugin.example.epoch")
                 .map(String::as_str),
             Some("2")
         );

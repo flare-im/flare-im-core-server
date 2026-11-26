@@ -176,7 +176,7 @@ await client.login({ userId, token });   // token 同样来自你的登录接口
 把 bridge / WASM / 存储都装好了，直接拿到可用的 client —— 可以先照着它抄，
 再按自己的运行时替换。
 
-其他平台包见 [`flare-im-core-client-sdk`](../../flare-im-core-sdk)：
+其他平台包见 [`flare-im-core-sdk`](../../flare-im-core-sdk)：
 iOS(Swift) / Android(Kotlin) / Flutter(Dart) / 鸿蒙(ArkTS)。
 契约一致，命名按各语言习惯。
 

@@ -97,7 +97,7 @@ async fn tenant_runtime_and_switches_read_back_per_tenant() {
         .await
         .unwrap();
     policy
-        .set_tenant_capability(&tenant_b, "im.moments", true)
+        .set_tenant_capability(&tenant_b, "plugin.example", true)
         .await
         .unwrap();
     let switches = policy.list_tenant_switches(&tenant_a).await.unwrap();

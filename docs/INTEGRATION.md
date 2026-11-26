@@ -188,7 +188,7 @@ with the bridge, WASM and storage already wired — copy it first, then swap in 
 runtime.
 
 Other platform packages live in
-[`flare-im-core-client-sdk`](../../flare-im-core-sdk): Swift (iOS), Kotlin (Android),
+[`flare-im-core-sdk`](../../flare-im-core-sdk): Swift (iOS), Kotlin (Android),
 Dart (Flutter), ArkTS/Cangjie (HarmonyOS). Same contract, naming idiomatic per language.
 
 ### Ready-made UI

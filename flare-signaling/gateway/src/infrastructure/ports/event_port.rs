@@ -1,4 +1,4 @@
-//! [`IEventCommandPort`]：经 Signaling **Router** `RouteEvent`（与 `domain/ports/event_prot.rs` 对应）
+//! [`IEventCommandPort`]：经 Signaling **Router** `RouteEvent`（与 `domain/ports/event_port.rs` 对应）
 //!
 //! 成功时 `RouteEventResponse.response_data` 可为空（业务仅通过 gRPC OK 表达）；不再解码 `OperationResponse`。
 //!

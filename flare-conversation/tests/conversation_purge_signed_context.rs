@@ -127,7 +127,7 @@ fn request(token: Option<&str>) -> tonic::Request<PurgeConversationHistoryReques
     let mut request = tonic::Request::new(PurgeConversationHistoryRequest {
         conversation_id: "single:alice:bob".into(),
         before_ms: 1,
-        epoch_attribute: "flare.im.friendship_epoch".into(),
+        epoch_attribute: "plugin.example.epoch".into(),
         before_epoch: -1,
     });
     let metadata = request.metadata_mut();

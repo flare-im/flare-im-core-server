@@ -426,7 +426,7 @@ mod tests {
             );
         }
         for kind in [
-            "red_packet",
+            "example_card",
             "flare.plugin.message.v2",
             "flare.plugin.message",
             "",

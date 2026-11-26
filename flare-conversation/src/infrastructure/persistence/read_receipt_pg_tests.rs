@@ -1082,7 +1082,7 @@ async fn send(pool: &PgPool, repo: &PostgresConversationRepository, cid: &str, i
         .unwrap();
 }
 
-/// Hiding a conversation (what deleting a friend or blocking someone does to the side that does
+/// Hiding a conversation (what removing a contact or blocking someone does to the side that does
 /// it) is not reading it. The peer's view of their own messages does not move: a single chat's
 /// `peer_read_seq` and a group's read summaries and readers stay what the hider's read receipts
 /// made them. The hider's own unread is cleared, stays cleared when the chat comes back to their
@@ -1120,7 +1120,7 @@ async fn hiding_a_conversation_is_not_reading_it() {
     assert_eq!(peer_read_seq().await, "2");
     assert_eq!(row_state(&pool, &single, "bob").await, (2, 0, 3, false));
 
-    // Bob deletes Alice as a friend (or blocks her): his side of the chat is hidden.
+    // Bob removes Alice as a contact (or blocks her): his side of the chat is hidden.
     repo.delete_conversation(&user("bob"), &single, false)
         .await
         .unwrap();

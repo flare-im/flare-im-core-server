@@ -44,8 +44,8 @@ mod tests {
         let shown = redact(text);
         assert_eq!(shown, "invalid token [redacted] rejected?");
         assert_eq!(
-            redact("PreSend rejected: IM_NOT_FRIEND"),
-            "PreSend rejected: IM_NOT_FRIEND"
+            redact("PreSend rejected: PLUGIN_EXAMPLE_DENIED"),
+            "PreSend rejected: PLUGIN_EXAMPLE_DENIED"
         );
         assert!(redact(&"x ".repeat(400)).ends_with("..."));
     }

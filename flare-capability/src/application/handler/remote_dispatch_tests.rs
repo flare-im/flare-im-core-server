@@ -1117,7 +1117,7 @@ async fn ui_catalog_lists_the_authorized_transient_operations() {
 }
 
 /// Design 6.3: an action whose operation a closed feature gates leaves every surface, including a
-/// page that stays open (the wallet's 「开户」 on its home page, V5c-W5); reopening brings it back.
+/// page that stays open (an 「open account」 action on a plugin home page); reopening brings it back.
 #[tokio::test]
 async fn a_closed_feature_drops_the_page_actions_targeting_its_operations() {
     let (ctx, _, _) = identity(SignedActorType::User);

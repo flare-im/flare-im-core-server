@@ -82,7 +82,7 @@ mod tests {
         assert!(!SQL.contains("INSERT INTO tenants"));
         assert!(!SQL.contains("INSERT INTO capability_tenant_switches"));
         assert!(!SQL.contains("platform_iam"));
-        assert!(!SQL.contains("flare_friendships"));
+        assert!(!SQL.contains("flare_users"));
         assert!(!SQL.contains("_sqlx_migrations"));
         assert!(!SQL.contains("DEFAULT '0'"));
         assert!(SQL.contains("CREATE TABLE core_audit_outbox"));

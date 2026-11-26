@@ -994,7 +994,7 @@ mod tests {
             );
         }
         // Ordinary custom messages are untouched.
-        assert!(authorize_message_claims(&user, &custom("red_packet"), false).is_ok());
+        assert!(authorize_message_claims(&user, &custom("example_card"), false).is_ok());
     }
 
     /// Nobody but the platform may use the card post client id namespace, so a creator

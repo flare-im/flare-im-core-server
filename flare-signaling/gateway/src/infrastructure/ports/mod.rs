@@ -9,7 +9,7 @@ mod context_resolver;
 mod conversation_read_grpc_pool;
 mod data_port;
 mod device_handoff_port;
-mod event_prot;
+mod event_port;
 mod link_probe_port;
 mod message_port;
 mod push_port;
@@ -27,7 +27,7 @@ pub use context_resolver::{ConnectionContextResolver, build_gateway_ctx_from_inf
 pub use conversation_read_grpc_pool::ConversationReadGrpcPool;
 pub use data_port::RouterDataCommandPort;
 pub use device_handoff_port::PushProxyHandoffReporter;
-pub use event_prot::RouterEventCommandPort;
+pub use event_port::RouterEventCommandPort;
 pub use link_probe_port::ServerHandleLinkProbe;
 pub use message_port::RouterMessageCommandPort;
 pub use push_port::PushRepository;

@@ -455,7 +455,7 @@ pub const REGISTERED_ENV_VARS: &[EnvVarSpec] = &[
         EnvPurpose::Auth,
     ),
     // The transient operation that checks payment credentials (`plugin.paymentProvider`), for
-    // example `flare.wallet.payments.ticket`. Unset: no client can confirm a payment.
+    // example `plugin.example.payments.ticket`. Unset: no client can confirm a payment.
     env(
         "FLARE_PLUGIN_PAYMENT_PROVIDER",
         EnvOwner::Capability,

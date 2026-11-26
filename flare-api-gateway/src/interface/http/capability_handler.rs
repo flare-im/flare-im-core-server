@@ -360,7 +360,7 @@ mod tests {
     #[test]
     fn body_cannot_supply_actor_or_tenant() {
         for key in ["tenantId", "userId", "tenant_id", "user_id", "x-flare-ctx"] {
-            let mut value = serde_json::json!({"capabilityId":"flare.redpacket.create","requestId":"one","expectedTenantId":"201","expectedUserId":"u1","payload":{}});
+            let mut value = serde_json::json!({"capabilityId":"plugin.example.create","requestId":"one","expectedTenantId":"201","expectedUserId":"u1","payload":{}});
             value[key] = Value::String("forged".into());
             assert!(serde_json::from_value::<DispatchRequest>(value).is_err());
         }

@@ -20,8 +20,8 @@
 | `flare-im-core` | message、conversation、seq、sync、push、hooks、capability、media | 好友关系、群资料、业务产品规则 |
 | 业务系统 | 用户、好友、群目录、业务 BFF、业务系统到 IM Core 的 Bridge、业务 Hook | Core 持久化消息链路 |
 | `flare-plugin` | 可选服务端能力，例如 SFU/WebRTC | Core 主链必需依赖 |
-| `flare-im-core-sdk` | 客户端 IM 行为源头 | 服务端存储和业务规则 |
-| `flare-im-core-client-sdk` | spec、codegen、平台 adapter 和示例 | 第二套 IM 行为实现 |
+| `flare-im-core-engine` | 客户端 IM 行为源头 | 服务端存储和业务规则 |
+| `flare-im-core-sdk` | spec、codegen、平台 adapter 和示例 | 第二套 IM 行为实现 |
 
 ## 服务分层
 

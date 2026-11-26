@@ -269,7 +269,7 @@ async fn custom_plugin_cards_are_always_copies_without_a_lookup() {
     let mut page = vec![
         custom("m-1", PLUGIN_CARD_TYPE),
         custom("m-2", " Flare.Plugin.Message.V1 "),
-        custom("m-3", "red_packet"),
+        custom("m-3", "example_card"),
     ];
     assert_eq!(run(&source, &mut page).await, 2);
     assert!(unbound(&page[0]));

@@ -527,7 +527,7 @@ async fn service_dispatch_without_a_router_is_refused_like_any_denied_request() 
             BridgeCredential::Runtime("runtime-token"),
             SERVICE,
             "req-1",
-            br#"{"operation":"wallet.balance"}"#,
+            br#"{"operation":"demo.balance"}"#,
         )
         .await;
     assert!(refused(&result), "{result:?}");
@@ -536,7 +536,7 @@ async fn service_dispatch_without_a_router_is_refused_like_any_denied_request() 
 #[tokio::test]
 async fn service_dispatch_hands_the_runtime_request_to_the_router() {
     let (bridge, router) = routed(Ok(()));
-    let bytes = br#"{"operation":"wallet.balance"}"#;
+    let bytes = br#"{"operation":"demo.balance"}"#;
     let reply = bridge
         .call_with(
             BridgeCredential::Runtime("runtime-token"),

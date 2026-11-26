@@ -41,7 +41,7 @@ impl ResourceCallBudget for Budget {
     }
 }
 
-const REQUEST: &[u8] = br#"{"capability":"plugin.service.dispatch","targetPluginId":"flare.wallet","operation":"wallet.balance","businessRef":"ref-1","mode":"recovery","input":{}}"#;
+const REQUEST: &[u8] = br#"{"capability":"plugin.service.dispatch","targetPluginId":"plugin.sample","operation":"demo.balance","businessRef":"ref-1","mode":"recovery","input":{}}"#;
 
 fn now() -> i64 {
     std::time::SystemTime::now()
@@ -60,7 +60,7 @@ fn router(projection: Projection) -> (Arc<dyn PluginServiceDispatch>, String) {
         .sign(
             &PluginRuntimeClaims {
                 tenant_id: "app-a".into(),
-                plugin_id: "flare.redpacket".into(),
+                plugin_id: "plugin.example".into(),
                 plugin_version: "0.7.5".into(),
                 manifest_digest: digest_bytes(b"red packet manifest"),
                 deployment_id: "dep-1".into(),

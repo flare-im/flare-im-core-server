@@ -61,7 +61,7 @@ and default or weak passwords are refused.
 --dry-run validates every setting, loads and test-signs with the key, checks
 the password policy and prints the plan without opening any connection.
 
-The sender and recipient must already be friends in the fixture tenant
+The sender and recipient must already be allowed to message each other in the fixture tenant
 (Core's PreSend Hook asks the business system), e.g. the two users an HTTP-mode run of
 smoke_message_flow.sh reports.
 
