@@ -1,6 +1,6 @@
 //! `plugin.paymentProvider`: the transient operation of the plugin that holds this deployment's
 //! payment credentials (`FLARE_PLUGIN_PAYMENT_PROVIDER`, for example
-//! `flare.wallet.payments.ticket`).
+//! `plugin.example.payments.ticket`).
 //!
 //! A host's payment confirmation hands the credential it collects to this operation only, never to
 //! the plugin that asked for the payment; the plugin gets a one-time ticket instead. Unset (the
@@ -112,9 +112,9 @@ mod tests {
 
     #[test]
     fn only_an_operation_id_names_a_provider() {
-        assert!(valid_operation("flare.wallet.payments.ticket"));
-        assert!(!valid_operation("wallet"));
-        assert!(!valid_operation("flare.wallet payments"));
+        assert!(valid_operation("plugin.example.payments.ticket"));
+        assert!(!valid_operation("example"));
+        assert!(!valid_operation("plugin.example payments"));
         assert!(!valid_operation(&format!("a.{}", "b".repeat(130))));
     }
 }

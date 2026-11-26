@@ -9,8 +9,8 @@
 //! **Members.** A member is a participant who has not left. One who hid the conversation (removed
 //! it from their list) still is: hiding is how their list shows it. Hiding is not reading: it
 //! clears their own unread count but leaves their read position where their receipts put it, so
-//! what they had not read stays unread here (deleting a friend or blocking someone hides the chat
-//! on one side, and the other side must not see that as "all read").
+//! what they had not read stays unread here (a business may hide the chat on one side only, and
+//! the other side must not see that as "all read").
 //!
 //! **Who may ask.** Only a message's sender learns who read it. Someone else asking about it is
 //! answered as for a message that does not exist, so a member cannot tell another sender's message
