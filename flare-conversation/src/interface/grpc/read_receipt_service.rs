@@ -11,6 +11,7 @@ use flare_server_core::utils::require_ctx_from_request;
 use tonic::{Request, Response, Status};
 
 use super::ConversationGrpcHandler;
+use crate::application::handlers::ConversationAdapters;
 use crate::application::queries::{GetMessageReadSummariesQuery, ListMessageReadersQuery};
 use crate::domain::model::{ReadCounts, ReaderState};
 
@@ -24,7 +25,7 @@ fn summary_to_proto(server_msg_id: String, counts: ReadCounts) -> ProtoMessageRe
 }
 
 #[tonic::async_trait]
-impl MessageReadReceiptService for ConversationGrpcHandler {
+impl<A: ConversationAdapters> MessageReadReceiptService for ConversationGrpcHandler<A> {
     async fn get_message_read_summaries(
         &self,
         request: Request<GetMessageReadSummariesRequest>,

@@ -3,25 +3,20 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD;
 use flare_core_base::context::Ctx;
-use flare_grpc_proto::capability::GenericRequest;
 use flare_grpc_proto::capability::RegisteredPluginInstance;
-use flare_grpc_proto::capability::extension_plugin_client::ExtensionPluginClient;
 use flare_server_core::context::{ActorContext, ActorType, Context};
 use flare_server_core::{SignedActorType, SignedContextClaims, SignedContextVerifier};
 use serde_json::Value;
+use tonic::Status;
 use tonic::metadata::MetadataMap;
-use tonic::{Request, Status};
 
 use crate::application::handlers::PluginRouteBook;
 use crate::domain::capability::CapabilityPolicyBackend;
 use crate::domain::capability::{
-    CapabilityDispatchCommand, CapabilityDispatchResult, CapabilityError, Result,
-    require_dispatch_tenant,
+    CapabilityDispatchCommand, CapabilityDispatchResult, CapabilityError, PluginCall,
+    PluginInvocationPort, PluginRefusal, PluginReply, Result, require_dispatch_tenant,
 };
-use crate::infrastructure::capability::plugin_channel::resolve_plugin_channel;
 use flare_im_core_capability_core::plugin::{
     authorization::PluginInvocation, invocation::PluginCallClaims, resource::HostCapability,
 };
@@ -299,9 +294,13 @@ async fn invoke_authorized(
         unverified: false,
         labels: Default::default(),
     };
-    let result = tokio::time::timeout(timeout, invoke_once(ctx, req, &endpoint, timeout, &ticket))
-        .await
-        .map_err(|_| CapabilityError::Timeout("plugin invocation deadline exceeded".into()))??;
+    let invocation = routes.plugin_invocation()?;
+    let result = tokio::time::timeout(
+        timeout,
+        invoke_once(ctx, req, &endpoint, invocation, timeout, &ticket),
+    )
+    .await
+    .map_err(|_| CapabilityError::Timeout("plugin invocation deadline exceeded".into()))??;
     let declares_publish = operation
         .host_capabilities
         .contains(&HostCapability::EntityStatePublish);
@@ -569,30 +568,11 @@ impl VerifiedDispatchOrigin {
     }
 }
 
-fn build_request_payload(payload: &Value) -> flare_server_core::error::Result<prost_types::Any> {
-    let payload_json = serde_json::to_string(payload).map_err(|e| {
-        flare_server_core::error::FlareError::system(format!("serialize request payload_json: {e}"))
-    })?;
-    Ok(prost_types::Any {
-        type_url: "type.googleapis.com/flare.capability.v1.PayloadJson".to_string(),
-        value: payload_json.into_bytes(),
-    })
-}
-
-fn decode_response_payload(payload: Option<prost_types::Any>) -> Value {
-    let Some(any) = payload else {
-        return Value::Null;
-    };
-    match String::from_utf8(any.value.clone()) {
-        Ok(text) => serde_json::from_str::<Value>(&text).unwrap_or(Value::String(text)),
-        Err(_) => Value::String(STANDARD.encode(any.value)),
-    }
-}
-
 async fn invoke_once(
     ctx: &Ctx,
     req: &CapabilityDispatchCommand,
     endpoint: &RegisteredPluginInstance,
+    invocation: &dyn PluginInvocationPort,
     timeout: Duration,
     ticket: &str,
 ) -> Result<CapabilityDispatchResult> {
@@ -610,6 +590,7 @@ async fn invoke_once(
         .require_user_binding(&tenant_id, &user_id, &request_id)
         .map_err(|_| CapabilityError::PolicyDenied("dispatch identity mismatch".into()))?;
     call_plugin(
+        invocation,
         PluginCall {
             grpc_authority: &endpoint.grpc_authority,
             plugin_id: &endpoint.plugin_id,
@@ -627,36 +608,18 @@ async fn invoke_once(
     .await
 }
 
-/// One `ExtensionPlugin.Call` with a signed ticket (user, staff or platform system) in
-/// `x-flare-plugin-call`.
-pub(crate) struct PluginCall<'a> {
-    pub grpc_authority: &'a str,
-    pub plugin_id: &'a str,
-    pub operation: &'a str,
-    pub tenant_id: &'a str,
-    /// The invoking user (metadata only; the ticket is the identity). `None` for staff and
-    /// system calls.
-    pub user_id: Option<&'a str>,
-    pub request_id: &'a str,
-    pub trace_id: &'a str,
-    pub payload: &'a Value,
-    pub ticket: &'a str,
-    pub reauthentication_proof: Option<&'a str>,
-}
-
 /// Sends `call` once. A plugin rejection is `success: false` with its `errorCode`, whether the
-/// plugin answered `ok: false` or refused with a definite gRPC status (see [`PluginAnswer`]).
+/// plugin answered `ok: false` or refused definitely (see [`PluginAnswer`]).
 pub(crate) async fn call_plugin(
+    invocation: &dyn PluginInvocationPort,
     call: PluginCall<'_>,
     timeout: Duration,
 ) -> Result<CapabilityDispatchResult> {
-    let request_id = call.request_id.to_owned();
-    let plugin_id = call.plugin_id.to_owned();
-    let operation = call.operation.to_owned();
-    Ok(match call_plugin_answer(call, timeout).await? {
+    let reply = invocation.invoke(&call, timeout).await?;
+    Ok(match plugin_answer(&call, reply) {
         PluginAnswer::Answered(result) => result,
         PluginAnswer::Refused { reason, .. } => {
-            rejection(&request_id, &plugin_id, &operation, &reason, "")
+            rejection(call.request_id, call.plugin_id, call.operation, &reason, "")
         }
     })
 }
@@ -666,14 +629,14 @@ pub(crate) async fn call_plugin(
 pub(crate) enum PluginAnswer {
     /// The plugin ran the command: a result, or its own refusal (`ok: false`, `success: false`).
     Answered(CapabilityDispatchResult),
-    /// The plugin, or its host before running the command, refused with a definite gRPC status
-    /// (invalid input, failed precondition, not found, conflict, refused credential,
-    /// unimplemented). `reason` is the status's `ErrorDetail.reason` (may be empty). A host
-    /// refuses the ticket itself with `Unauthenticated` (it does not verify under the deployment's
-    /// keys, or the header is missing or repeated) or `PermissionDenied` (it does not match the
-    /// call): the command never ran. A host whose projection is not current answers
-    /// `Unavailable` instead, which is not a refusal (the outcome stays open and is retried).
-    Refused { code: tonic::Code, reason: String },
+    /// The plugin, or its host before running the command, refused definitely (invalid input,
+    /// failed precondition, not found, conflict, refused credential, unimplemented). `reason` is
+    /// the refusal's machine reason (may be empty). A host refuses the ticket itself with
+    /// `Unauthenticated` (it does not verify under the deployment's keys, or the header is missing
+    /// or repeated) or `PermissionDenied` (it does not match the call): the command never ran. A
+    /// host whose projection is not current answers not ready instead, which is not a refusal
+    /// (the outcome stays open and is retried).
+    Refused { code: PluginRefusal, reason: String },
 }
 
 impl PluginAnswer {
@@ -683,104 +646,45 @@ impl PluginAnswer {
         matches!(
             self,
             Self::Refused {
-                code: tonic::Code::Unauthenticated | tonic::Code::PermissionDenied,
+                code: PluginRefusal::Unauthenticated | PluginRefusal::PermissionDenied,
                 ..
             }
         )
     }
 }
 
-/// [`call_plugin`] keeping a definite gRPC refusal apart from a plugin answer.
-pub(crate) async fn call_plugin_answer(
-    call: PluginCall<'_>,
-    timeout: Duration,
-) -> Result<PluginAnswer> {
-    let payload =
-        build_request_payload(call.payload).map_err(|e| CapabilityError::System(e.to_string()))?;
-    let channel = resolve_plugin_channel(call.grpc_authority)
-        .await
-        .map_err(|error| {
-            tracing::warn!(stage = "channel", "plugin invocation transport unavailable");
-            CapabilityError::System(error)
-        })?;
-    let mut client = ExtensionPluginClient::new(channel);
-
-    let mut metadata = std::collections::HashMap::new();
-    metadata.insert("tenant_id".to_string(), call.tenant_id.to_string());
-    if let Some(user_id) = call.user_id {
-        metadata.insert("user_id".to_string(), user_id.to_string());
-    }
-    if !call.trace_id.is_empty() {
-        metadata.insert("trace_id".to_string(), call.trace_id.to_string());
-    }
-    let mut grpc_req = Request::new(GenericRequest {
-        operation: call.operation.to_string(),
-        metadata,
-        payload: Some(payload),
-        request_id: call.request_id.to_string(),
-    });
-    let mut credential: tonic::metadata::MetadataValue<tonic::metadata::Ascii> =
-        call.ticket.parse().map_err(|_| {
-            CapabilityError::PolicyDenied("invalid plugin invocation credential".into())
-        })?;
-    credential.set_sensitive(true);
-    grpc_req.metadata_mut().insert(
-        flare_im_core_capability_core::plugin::invocation::PLUGIN_CALL_HEADER,
-        credential,
-    );
-
-    if let Some(proof) = call.reauthentication_proof {
-        use flare_im_core_capability_core::plugin::staff_reauth::{
-            STAFF_REAUTH_HEADER, valid_staff_reauth_token,
-        };
-        if call.user_id.is_some() || !valid_staff_reauth_token(proof) {
-            return Err(CapabilityError::PolicyDenied(
-                "invalid staff reauthentication transport".into(),
-            ));
-        }
-        let mut value: tonic::metadata::MetadataValue<tonic::metadata::Ascii> =
-            proof.parse().map_err(|_| {
-                CapabilityError::PolicyDenied("invalid staff reauthentication transport".into())
-            })?;
-        value.set_sensitive(true);
-        grpc_req.metadata_mut().insert(STAFF_REAUTH_HEADER, value);
-    }
-
-    let response = match tokio::time::timeout(timeout, client.call(grpc_req))
-        .await
-        .map_err(|_| CapabilityError::Timeout(format!("plugin call timeout: {}", call.plugin_id)))?
-    {
-        Ok(response) => response.into_inner(),
-        Err(status) => return plugin_status_outcome(&call, status),
-    };
-
-    if response.request_id != call.request_id {
-        return Err(CapabilityError::System(
-            "plugin response request identity mismatch".into(),
-        ));
-    }
-    if !response.ok {
-        // Only staff read a plugin's explanation; a member's dispatch answers the code alone.
-        let message = if call.user_id.is_none() {
-            response.error_message.as_str()
-        } else {
-            ""
-        };
-        return Ok(PluginAnswer::Answered(rejection(
+/// What `call` answered, keeping a definite refusal apart from a plugin answer.
+pub(crate) fn plugin_answer(call: &PluginCall<'_>, reply: PluginReply) -> PluginAnswer {
+    match reply {
+        PluginReply::Completed(data) => PluginAnswer::Answered(CapabilityDispatchResult::ok(
             call.request_id,
             call.plugin_id,
             call.operation,
-            &response.error_code,
-            message,
-        )));
+            data,
+        )),
+        PluginReply::Rejected {
+            error_code,
+            error_message,
+        } => {
+            // Only staff read a plugin's explanation; a member's dispatch answers the code alone.
+            let message = if call.user_id.is_none() {
+                error_message.as_str()
+            } else {
+                ""
+            };
+            PluginAnswer::Answered(rejection(
+                call.request_id,
+                call.plugin_id,
+                call.operation,
+                &error_code,
+                message,
+            ))
+        }
+        PluginReply::Refused { refusal, reason } => PluginAnswer::Refused {
+            code: refusal,
+            reason,
+        },
     }
-
-    Ok(PluginAnswer::Answered(CapabilityDispatchResult::ok(
-        call.request_id,
-        call.plugin_id,
-        call.operation,
-        decode_response_payload(response.payload),
-    )))
 }
 
 /// The code a plugin refusal is answered with: the plugin's own code when well formed and not in
@@ -822,67 +726,6 @@ fn rejection(
         success: false,
         data,
         error: Some("plugin command rejected".into()),
-    }
-}
-
-/// A gRPC error from the plugin. A status the plugin (or its host, before running the command)
-/// answers definitely — invalid input, failed precondition, not found, conflict, refused
-/// credential, unimplemented — is [`PluginAnswer::Refused`] with the code its `ErrorDetail`
-/// carries: the command did not run. A host whose projection is not current yet (or that is
-/// draining) answers `Unavailable`: the call did not run and may be retried, an open outcome
-/// ([`CapabilityError::Timeout`], `CAPABILITY_OUTCOME_UNKNOWN` to clients), never a plugin
-/// rejection. Anything else (deadline, internal, unknown, a response over the size limit) leaves
-/// the outcome unknown too.
-fn plugin_status_outcome(call: &PluginCall<'_>, status: Status) -> Result<PluginAnswer> {
-    use tonic::Code;
-    if !matches!(
-        status.code(),
-        Code::InvalidArgument
-            | Code::FailedPrecondition
-            | Code::NotFound
-            | Code::AlreadyExists
-            | Code::PermissionDenied
-            | Code::Unauthenticated
-            | Code::Unimplemented
-    ) {
-        // Fixed categories only: upstream status text may contain credentials or
-        // driver details. Preserve the original outcome without logging it.
-        let category = match status.message() {
-            "plugin projection not current" => "projection",
-            "plugin draining" => "draining",
-            "plugin outcome unknown" => "plugin_outcome",
-            message if message.contains("Service was not ready") => "channel_not_ready",
-            _ => "transport_or_upstream",
-        };
-        tracing::warn!(stage = "rpc", plugin_id = call.plugin_id, operation = call.operation, code = ?status.code(), category, "plugin invocation transport unavailable");
-    }
-    match status.code() {
-        Code::Unavailable => Err(CapabilityError::Timeout(format!(
-            "plugin {} is not ready for this call yet",
-            call.plugin_id
-        ))),
-        code @ (Code::InvalidArgument
-        | Code::FailedPrecondition
-        | Code::NotFound
-        | Code::AlreadyExists
-        | Code::PermissionDenied
-        | Code::Unauthenticated
-        | Code::Unimplemented) => {
-            let reason = flare_server_core::error::grpc::decode_error_detail(&status)
-                .map(|detail| detail.reason)
-                .unwrap_or_default();
-            tracing::debug!(
-                plugin_id = call.plugin_id,
-                operation = call.operation,
-                ?code,
-                "plugin refused the call"
-            );
-            Ok(PluginAnswer::Refused { code, reason })
-        }
-        _ => Err(CapabilityError::System(format!(
-            "plugin {} call failed: {status}",
-            call.plugin_id
-        ))),
     }
 }
 

@@ -204,6 +204,7 @@ pub struct PostgresConversationRepository {
     message_cache: Option<Arc<dyn MessageCacheInvalidator>>,
 }
 
+#[async_trait::async_trait]
 impl crate::domain::repository::ConversationRosterOwnerRepository
     for PostgresConversationRepository
 {
@@ -520,6 +521,7 @@ fn participant_from_row(row: &sqlx::postgres::PgRow) -> ConversationParticipant 
     }
 }
 
+#[async_trait::async_trait]
 impl ConversationRepository for PostgresConversationRepository {
     async fn load_bootstrap(
         &self,

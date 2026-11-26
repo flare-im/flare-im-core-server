@@ -22,6 +22,7 @@ pub struct PresenceUpdate {
 }
 
 /// 会话名单归属：会话的成员名单是否由外部名单提供方管理（只读）。
+#[async_trait::async_trait]
 pub trait ConversationRosterOwnerRepository: Send + Sync {
     /// 命中时返回 `(channel_id, 是否外部业务类型)`。
     async fn external_roster_channel(
@@ -35,8 +36,8 @@ pub trait ConversationRosterOwnerRepository: Send + Sync {
 
 /// Conversation 仓储接口
 ///
-/// 使用 Rust 2024 原生 async fn in traits（无需 async-trait 宏）
-/// 注意：由于需要作为 trait 对象（dyn Trait）使用，需要使用泛型包装器模式
+/// 用 `async_trait`：gRPC 处理器对实现泛型持有并跨线程执行，future 必须是 `Send`。
+#[async_trait::async_trait]
 pub trait ConversationRepository: Send + Sync {
     /// `updated_after_ms > 0` 时只返回 `effective_updated_at` 晚于该时刻的会话
     /// （存储层增量过滤，热启/重连列表同步 O(变化)）；`0` = 全量。
@@ -216,6 +217,7 @@ pub trait ConversationRepository: Send + Sync {
 
 /// 用户级通知设置与会话通知订阅者的存储。租户一律只取上下文；用户由调用方给出（用户态调用是
 /// 调用者本人，服务态调用是请求里的用户，身份在接口层核对）。
+#[async_trait::async_trait]
 pub trait NotificationSettingsRepository: Send + Sync {
     /// 一个用户存过的设置；从没存过时 `None`。
     async fn get_user_notification_settings(
@@ -254,6 +256,7 @@ pub trait NotificationSettingsRepository: Send + Sync {
 
 /// Presence 仓储接口
 /// 使用 Rust 2024 原生 async fn in traits
+#[async_trait::async_trait]
 pub trait PresenceRepository: Send + Sync {
     async fn list_devices(
         &self,
@@ -269,6 +272,7 @@ pub trait PresenceRepository: Send + Sync {
 
 /// Message Provider 仓储接口
 /// 使用 Rust 2024 原生 async fn in traits
+#[async_trait::async_trait]
 pub trait MessageProvider: Send + Sync {
     async fn sync_messages(
         &self,

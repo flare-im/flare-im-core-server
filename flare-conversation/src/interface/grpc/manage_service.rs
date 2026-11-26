@@ -40,6 +40,7 @@ use super::shared::{
     domain_to_proto_conversation, participant_domain_to_proto, participant_proto_to_domain,
     proto_summary,
 };
+use crate::application::handlers::ConversationAdapters;
 
 /// 受信业务集成的逐 RPC 验签：`PurgeConversationHistory`、`ClearConversationHistory`（REL-03 会话
 /// 管理验签第 ② 步）与带 `external_key` 的 `CreateConversation`。
@@ -102,7 +103,7 @@ pub(crate) fn external_conversation_id(
 }
 
 #[tonic::async_trait]
-impl ConversationManageService for ConversationGrpcHandler {
+impl<A: ConversationAdapters> ConversationManageService for ConversationGrpcHandler<A> {
     async fn create_conversation(
         &self,
         request: Request<CreateConversationRequest>,

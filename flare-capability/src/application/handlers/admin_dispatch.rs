@@ -35,9 +35,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::plugin_state::{PublishScope, PublishSource};
-use super::remote_dispatch::{PluginCall, call_plugin};
+use super::remote_dispatch::call_plugin;
 use crate::application::handlers::PluginRouteBook;
-use crate::domain::capability::{CapabilityError, Result};
+use crate::domain::capability::{CapabilityError, PluginCall, Result};
 
 /// `Administer` operation: call an admin `query` operation.
 pub const PLUGIN_ADMIN_QUERY_OPERATION: &str = "flare.plugin.v1.admin.query";
@@ -377,6 +377,7 @@ pub async fn dispatch_admin(
         .map_err(|_| denied("staff ticket rejected"))?;
     let trace_id = staff.trace_id.clone().unwrap_or_default();
     let aggregate_id = format!("{}:{}", request.plugin_id, request.operation);
+    let invocation = routes.plugin_invocation()?;
     let intent = AdminIntent {
         reason: staff.reason.as_deref(),
         audit_target: audit_target.as_deref(),
@@ -391,6 +392,7 @@ pub async fn dispatch_admin(
     let answer = tokio::time::timeout(
         timeout,
         call_plugin(
+            invocation,
             PluginCall {
                 grpc_authority: &projected.deployment.grpc_authority,
                 plugin_id: &projected.grant.plugin_id,

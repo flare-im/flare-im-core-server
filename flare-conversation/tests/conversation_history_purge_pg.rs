@@ -11,7 +11,6 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use chrono::{DateTime, TimeZone, Utc};
-use flare_conversation::bootstrap::DefaultConversationDomainService;
 use flare_conversation::bootstrap::config::ConversationConfig;
 use flare_conversation::domain::model::{
     ConflictResolutionPolicy, ConversationDomainConfig, ConversationHistoryPurge,
@@ -30,6 +29,12 @@ use flare_server_core::error::ErrorCode;
 use prost::Message as _;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
+
+type Domain = flare_conversation::domain::service::ConversationDomainService<
+    flare_conversation::infrastructure::persistence::PostgresConversationRepository,
+    flare_conversation::infrastructure::persistence::redis_presence::RedisPresenceRepository,
+    flare_conversation::infrastructure::rpc::StorageReaderClient,
+>;
 
 const ENV_DATABASE_URL: &str = "FLARE_CONVERSATION_TEST_DATABASE_URL";
 const ENV_REDIS_URL: &str = "FLARE_CONVERSATION_TEST_REDIS_URL";
@@ -249,12 +254,12 @@ async fn drop_schema(admin: PgPool, pool: PgPool, schema: &str) {
     admin.close().await;
 }
 
-fn domain_over(repo: PostgresConversationRepository) -> DefaultConversationDomainService {
+fn domain_over(repo: PostgresConversationRepository) -> Domain {
     let presence = Arc::new(RedisPresenceRepository::new(
         Arc::new(redis::Client::open("redis://127.0.0.1:9/").unwrap()),
         test_config(),
     ));
-    DefaultConversationDomainService::new(
+    Domain::new(
         Arc::new(repo),
         presence,
         None,

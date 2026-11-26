@@ -14,7 +14,6 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use flare_conversation::bootstrap::DefaultConversationDomainService;
 use flare_conversation::bootstrap::config::ConversationConfig;
 use flare_conversation::domain::model::{
     ConflictResolutionPolicy, ConversationDomainConfig, ConversationPolicy,
@@ -30,6 +29,12 @@ use flare_server_core::error::ErrorCode;
 use prost::Message as _;
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{PgPool, Row};
+
+type Domain = flare_conversation::domain::service::ConversationDomainService<
+    flare_conversation::infrastructure::persistence::PostgresConversationRepository,
+    flare_conversation::infrastructure::persistence::redis_presence::RedisPresenceRepository,
+    flare_conversation::infrastructure::rpc::StorageReaderClient,
+>;
 
 const ENV_DATABASE_URL: &str = "FLARE_CONVERSATION_TEST_DATABASE_URL";
 const TENANT_ZERO: &str = "0";
@@ -336,7 +341,7 @@ fn handler(pool: &PgPool) -> ConversationEventHandler {
         Arc::new(redis::Client::open("redis://127.0.0.1:9/").unwrap()),
         test_config(),
     ));
-    let domain = DefaultConversationDomainService::new(
+    let domain = Domain::new(
         Arc::new(PostgresConversationRepository::new(
             Arc::new(pool.clone()),
             test_config(),

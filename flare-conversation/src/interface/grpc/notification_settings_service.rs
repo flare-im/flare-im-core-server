@@ -20,6 +20,7 @@ use tonic::{Request, Response, Status};
 
 use super::ConversationGrpcHandler;
 use crate::application::commands::UpdateUserNotificationSettingsCommand;
+use crate::application::handlers::ConversationAdapters;
 use crate::domain::model::{QuietHours, UserNotificationSettings};
 
 /// 只有用户本人能读写自己的设置：服务、管理员、系统身份都没有「本人」。未签名的旧调用不带身份
@@ -65,7 +66,7 @@ fn quiet_hours_from_proto(quiet: ProtoQuietHours) -> QuietHours {
 }
 
 #[tonic::async_trait]
-impl UserNotificationSettingsService for ConversationGrpcHandler {
+impl<A: ConversationAdapters> UserNotificationSettingsService for ConversationGrpcHandler<A> {
     async fn get_user_notification_settings(
         &self,
         request: Request<GetUserNotificationSettingsRequest>,

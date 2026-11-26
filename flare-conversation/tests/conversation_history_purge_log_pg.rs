@@ -11,7 +11,6 @@
 use std::sync::{Arc, Mutex};
 
 use chrono::{TimeZone, Utc};
-use flare_conversation::bootstrap::DefaultConversationDomainService;
 use flare_conversation::bootstrap::config::ConversationConfig;
 use flare_conversation::domain::model::{
     ConflictResolutionPolicy, ConversationDomainConfig, ConversationHistoryPurge,
@@ -22,6 +21,12 @@ use flare_conversation::infrastructure::persistence::redis_presence::RedisPresen
 use flare_server_core::context::Context;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
+
+type Domain = flare_conversation::domain::service::ConversationDomainService<
+    flare_conversation::infrastructure::persistence::PostgresConversationRepository,
+    flare_conversation::infrastructure::persistence::redis_presence::RedisPresenceRepository,
+    flare_conversation::infrastructure::rpc::StorageReaderClient,
+>;
 
 const ENV_DATABASE_URL: &str = "FLARE_CONVERSATION_TEST_DATABASE_URL";
 const EPOCH: &str = "plugin.example.epoch";
@@ -180,7 +185,7 @@ async fn purge_summary_reports_epoch_and_time_fallback_counts_at_info() {
         Arc::new(redis::Client::open("redis://127.0.0.1:9/").unwrap()),
         test_config(),
     ));
-    let domain = DefaultConversationDomainService::new(
+    let domain = Domain::new(
         Arc::new(PostgresConversationRepository::new(
             Arc::new(pool.clone()),
             test_config(),

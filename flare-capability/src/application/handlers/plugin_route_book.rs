@@ -33,6 +33,8 @@ pub struct PluginRouteBook {
     /// `plugin.paymentProvider`: the transient operation that checks payment credentials
     /// ([`crate::infrastructure::config::plugin_payment_provider`]); `None` names no provider.
     pub(crate) payment_provider: Option<String>,
+    /// How a plugin endpoint is called; `None` until wired: every plugin call then fails closed.
+    pub(crate) invocation: Option<Arc<dyn crate::domain::capability::PluginInvocationPort>>,
 }
 
 impl PluginRouteBook {
@@ -91,8 +93,24 @@ impl PluginRouteBook {
         self.payment_provider = operation;
         self
     }
+    pub fn with_plugin_invocation(
+        mut self,
+        invocation: Arc<dyn crate::domain::capability::PluginInvocationPort>,
+    ) -> Self {
+        self.invocation = Some(invocation);
+        self
+    }
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub(crate) fn plugin_invocation(
+        &self,
+    ) -> crate::domain::capability::Result<&dyn crate::domain::capability::PluginInvocationPort>
+    {
+        self.invocation.as_deref().ok_or_else(|| {
+            crate::domain::capability::CapabilityError::System("plugin invocation not wired".into())
+        })
     }
 
     /// The plugins of `tenant_id` that declare `capability_id` (all of them when it is empty), for

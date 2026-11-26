@@ -43,7 +43,11 @@ pub(crate) async fn initialize(
     let plugin_routes = Arc::new(
         plugin_routes::card_posting(
             plugin_routes::runtime_authorization(
-                crate::application::handlers::PluginRouteBook::new(),
+                crate::application::handlers::PluginRouteBook::new().with_plugin_invocation(
+                    Arc::new(
+                        crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter,
+                    ),
+                ),
                 db_pool.as_ref(),
             )?,
             db_pool.as_ref(),

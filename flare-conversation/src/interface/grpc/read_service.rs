@@ -46,9 +46,10 @@ fn participant_to_proto(
 
 use super::ConversationGrpcHandler;
 use super::shared::{domain_to_conversation_detail, proto_device, proto_policy, proto_summary};
+use crate::application::handlers::ConversationAdapters;
 
 #[tonic::async_trait]
-impl ConversationReadService for ConversationGrpcHandler {
+impl<A: ConversationAdapters> ConversationReadService for ConversationGrpcHandler<A> {
     async fn conversation_bootstrap(
         &self,
         request: Request<ConversationBootstrapRequest>,

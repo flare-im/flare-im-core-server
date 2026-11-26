@@ -6,6 +6,7 @@ use ed25519_dalek::{
     SigningKey,
     pkcs8::{EncodePrivateKey, EncodePublicKey},
 };
+use flare_grpc_proto::capability::GenericRequest;
 use flare_im_core_capability_core::plugin::{
     PluginManifest,
     authorization::TenantPluginGrant,
@@ -14,6 +15,7 @@ use flare_im_core_capability_core::plugin::{
 };
 use flare_server_core::{SignedContextIdentity, SignedContextSigner};
 use std::sync::Mutex;
+use tonic::Request;
 
 struct Projection(Mutex<Option<PluginRuntimeSnapshot>>);
 #[async_trait::async_trait]
@@ -130,7 +132,7 @@ fn plugin_code(result: &Result<CapabilityDispatchResult>) -> Option<&str> {
 async fn dispatch_refuses_an_absent_expired_disabled_or_revoked_projection() {
     let (ctx, _, _) = identity(SignedActorType::User);
     let reader = Arc::new(Projection(Mutex::new(None)));
-    let routes = Arc::new(PluginRouteBook::new().with_runtime_authorization(
+    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter)).with_runtime_authorization(
         reader.clone(),
         Some(Arc::new(
             PluginCallSigner::new("call".into(), [29; 32]).unwrap(),
@@ -201,7 +203,7 @@ async fn a_lapsed_projection_is_an_outage_not_an_uninstall() {
     catalog.payload = Some(catalog_payload(false));
     for lapsed in [true, false] {
         let routes = Arc::new(
-            PluginRouteBook::new().with_runtime_authorization(Arc::new(Lapsed(lapsed)), None),
+            PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter)).with_runtime_authorization(Arc::new(Lapsed(lapsed)), None),
         );
         let operation =
             dispatch_remote(&ctx, &command(), &routes, &backend, Duration::from_secs(1)).await;
@@ -290,7 +292,7 @@ async fn an_installed_plugin_needs_no_user_grant_and_the_emergency_switch_still_
     let reader = Arc::new(Projection(Mutex::new(Some(snapshot(format!(
         "http://{addr}"
     ))))));
-    let routes = Arc::new(PluginRouteBook::new().with_runtime_authorization(reader, Some(signer)));
+    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter)).with_runtime_authorization(reader, Some(signer)));
     let (ctx, _, _) = identity(SignedActorType::User);
     let policy = policy();
     let backend: Arc<dyn CapabilityPolicyBackend> = policy.clone();
@@ -379,7 +381,7 @@ async fn authorization_storage_wait_is_bounded_by_dispatch_deadline() {
     }
     let (ctx, _, _) = identity(SignedActorType::User);
     let routes =
-        Arc::new(PluginRouteBook::new().with_runtime_authorization(Arc::new(Pending), None));
+        Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter)).with_runtime_authorization(Arc::new(Pending), None));
     let backend: Arc<dyn CapabilityPolicyBackend> = policy();
     assert!(matches!(
         dispatch_remote(
@@ -413,7 +415,7 @@ async fn ui_catalog_uses_local_projection_and_strips_runtime_details() {
     projected.plugins[0] =
         with_manifest(&projected.plugins[0], &serde_json::to_string(&raw).unwrap());
     let reader = Arc::new(Projection(Mutex::new(Some(projected.clone()))));
-    let routes = Arc::new(PluginRouteBook::new().with_runtime_authorization(reader.clone(), None));
+    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter)).with_runtime_authorization(reader.clone(), None));
     let mut command = command();
     command.capability_id = flare_im_core_capability_core::plugin::ui::UI_CATALOG_OPERATION.into();
     command.payload = Some(catalog_payload(false));
@@ -478,7 +480,7 @@ async fn ui_catalog_requires_a_valid_client_ui_descriptor() {
     let reader = Arc::new(Projection(Mutex::new(Some(snapshot(
         "http://127.0.0.1:1".into(),
     )))));
-    let routes = Arc::new(PluginRouteBook::new().with_runtime_authorization(reader, None));
+    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter)).with_runtime_authorization(reader, None));
     let backend: Arc<dyn CapabilityPolicyBackend> = policy();
     let mut bad = serde_json::to_value(catalog_descriptor(false)).unwrap();
     bad["appBuild"] = serde_json::json!(-1);
@@ -544,7 +546,7 @@ async fn ui_catalog_selects_contribution_variants_per_client_descriptor() {
         .with_web_bundles(vec![board_entry()])
         .unwrap();
     let reader = Arc::new(Projection(Mutex::new(Some(projected.clone()))));
-    let routes = Arc::new(PluginRouteBook::new().with_runtime_authorization(reader.clone(), None));
+    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter)).with_runtime_authorization(reader.clone(), None));
     let backend: Arc<dyn CapabilityPolicyBackend> = policy();
     let catalog = |routes: Arc<PluginRouteBook>, bundle: bool| {
         let ctx = ctx.clone();
@@ -592,7 +594,7 @@ async fn ui_catalog_selects_contribution_variants_per_client_descriptor() {
 
     // Web bundles switched off: only declarative variants, whatever the client offers.
     let declarative = Arc::new(
-        PluginRouteBook::new()
+        PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter))
             .with_runtime_authorization(reader.clone(), None)
             .with_web_bundles(false),
     );
@@ -677,7 +679,7 @@ async fn bundle_catalog(
         BundleRuntime, ClientUiDescriptor, UiCatalog, engine_vocabulary,
     };
     let (ctx, _, _) = identity(SignedActorType::User);
-    let routes = Arc::new(PluginRouteBook::new().with_runtime_authorization(reader, None));
+    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter)).with_runtime_authorization(reader, None));
     let backend: Arc<dyn CapabilityPolicyBackend> = policy();
     let descriptor = ClientUiDescriptor::new(
         &engine_vocabulary(),
@@ -878,7 +880,7 @@ async fn ui_catalog_query_operations_are_only_authorized_signed_queries() {
             .insert(format!("example.echo.{id}"));
     }
     let reader = Arc::new(Projection(Mutex::new(Some(projected))));
-    let routes = Arc::new(PluginRouteBook::new().with_runtime_authorization(reader, None));
+    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter)).with_runtime_authorization(reader, None));
     let backend_config = policy();
     backend_config.set_tenant_capability("app-a", "example.echo.stopped", false);
     let backend: Arc<dyn CapabilityPolicyBackend> = backend_config.clone();
@@ -934,7 +936,7 @@ async fn scan_catalog_authorizes_its_resolver_without_an_observe_action() {
         .approved_operations
         .insert("example.echo.resolve".into());
     let reader = Arc::new(Projection(Mutex::new(Some(projected))));
-    let routes = Arc::new(PluginRouteBook::new().with_runtime_authorization(reader, None));
+    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter)).with_runtime_authorization(reader, None));
     let backend_config = policy();
     let backend: Arc<dyn CapabilityPolicyBackend> = backend_config.clone();
     let mut request = command();
@@ -1032,7 +1034,7 @@ async fn native_catalog_exposes_only_approved_transient_commands() {
             .insert(format!("example.echo.{id}"));
     }
     let reader = Arc::new(Projection(Mutex::new(Some(projected.clone()))));
-    let routes = Arc::new(PluginRouteBook::new().with_runtime_authorization(reader.clone(), None));
+    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter)).with_runtime_authorization(reader.clone(), None));
     let backend_config = policy();
     backend_config.set_tenant_capability("app-a", "example.echo.stopped", false);
     let backend: Arc<dyn CapabilityPolicyBackend> = backend_config;
@@ -1092,7 +1094,7 @@ async fn ui_catalog_lists_the_authorized_transient_operations() {
         .approved_operations
         .insert("example.echo.pay".into());
     let reader = Arc::new(Projection(Mutex::new(Some(projected))));
-    let routes = Arc::new(PluginRouteBook::new().with_runtime_authorization(reader, None));
+    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter)).with_runtime_authorization(reader, None));
     let backend: Arc<dyn CapabilityPolicyBackend> = policy();
     let mut request = command();
     request.capability_id = flare_im_core_capability_core::plugin::ui::UI_CATALOG_OPERATION.into();
@@ -1142,7 +1144,7 @@ async fn a_closed_feature_drops_the_page_actions_targeting_its_operations() {
             .insert(operation.into());
     }
     let reader = Arc::new(Projection(Mutex::new(None)));
-    let routes = Arc::new(PluginRouteBook::new().with_runtime_authorization(reader.clone(), None));
+    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter)).with_runtime_authorization(reader.clone(), None));
     let mut request = command();
     request.capability_id = flare_im_core_capability_core::plugin::ui::UI_CATALOG_OPERATION.into();
     request.payload = Some(catalog_payload(false));
@@ -1209,7 +1211,7 @@ async fn projection_issued_ahead_of_core_clock_keeps_plugins_in_effect() {
     request.capability_id = flare_im_core_capability_core::plugin::ui::UI_CATALOG_OPERATION.into();
     request.payload = Some(catalog_payload(false));
     let reader = Arc::new(Projection(Mutex::new(Some(value.clone()))));
-    let routes = Arc::new(PluginRouteBook::new().with_runtime_authorization(reader, None));
+    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter)).with_runtime_authorization(reader, None));
     let catalog = dispatch_remote(&ctx, &request, &routes, &backend, Duration::from_secs(1))
         .await
         .unwrap();
@@ -1318,7 +1320,7 @@ async fn catalog_cross_plugin_pages_require_an_enabled_approved_destination() {
                 .validate(chrono::Utc::now().timestamp_millis())
                 .unwrap();
             let reader = Arc::new(Projection(Mutex::new(Some(projected))));
-            let routes = Arc::new(PluginRouteBook::new().with_runtime_authorization(reader, None));
+            let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter)).with_runtime_authorization(reader, None));
             let backend = policy();
             if blocked == "switch" {
                 backend.set_tenant_capability("app-a", "example.peer.run", false);
@@ -1437,7 +1439,7 @@ mod plugin_state_and_catalog {
         )
         .without_backoff();
         let routes = Arc::new(
-            PluginRouteBook::new()
+            PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter))
                 .with_runtime_authorization(
                     reader.clone(),
                     Some(Arc::new(
@@ -1885,7 +1887,7 @@ mod plugin_state_and_catalog {
             ),
         ] {
             let h = harness_answering(Arc::new(move |_, _| Err(answer.clone()))).await;
-            let result = call_plugin(admin_call(&h, None), Duration::from_secs(2))
+            let result = call_plugin(&crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter, admin_call(&h, None), Duration::from_secs(2))
                 .await
                 .unwrap();
             assert!(!result.success, "{code}");
@@ -1907,17 +1909,137 @@ mod plugin_state_and_catalog {
         )
         .await
         .unwrap();
-        let with_user = call_plugin(admin_call(&h, Some("u1")), Duration::from_secs(2))
-            .await
-            .unwrap();
+        let with_user = call_plugin(
+            &crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter,
+            admin_call(&h, Some("u1")),
+            Duration::from_secs(2),
+        )
+        .await
+        .unwrap();
         for result in [member, with_user] {
             assert!(!result.success);
             assert_eq!(result.data["errorCode"], "POLL_CLOSED");
             assert!(result.data.get("errorMessage").is_none());
         }
-        let staff = call_plugin(admin_call(&h, None), Duration::from_secs(2))
-            .await
-            .unwrap();
+        let staff = call_plugin(
+            &crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter,
+            admin_call(&h, None),
+            Duration::from_secs(2),
+        )
+        .await
+        .unwrap();
         assert_eq!(staff.data["errorMessage"], written);
+    }
+}
+
+/// The application side of the port: a scripted endpoint (no transport) answers each reply kind,
+/// and the dispatch result is what the gRPC path gave before.
+mod invocation_port {
+    use super::*;
+    use crate::domain::capability::{PluginRefusal, PluginReply};
+    use serde_json::json;
+
+    struct Scripted(PluginReply);
+    #[async_trait::async_trait]
+    impl PluginInvocationPort for Scripted {
+        async fn invoke(&self, _: &PluginCall<'_>, _: Duration) -> Result<PluginReply> {
+            Ok(self.0.clone())
+        }
+    }
+
+    fn call(user_id: Option<&str>) -> PluginCall<'_> {
+        PluginCall {
+            grpc_authority: "http://127.0.0.1:1",
+            plugin_id: "example.poll",
+            operation: "example.poll.create",
+            tenant_id: "app-a",
+            user_id,
+            request_id: "r1",
+            trace_id: "",
+            payload: &Value::Null,
+            ticket: "ticket",
+            reauthentication_proof: None,
+        }
+    }
+
+    async fn answer(reply: PluginReply, user_id: Option<&str>) -> CapabilityDispatchResult {
+        call_plugin(&Scripted(reply), call(user_id), Duration::from_secs(1))
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn each_reply_kind_becomes_the_same_dispatch_result() {
+        let ok = answer(PluginReply::Completed(json!({"a": 1})), Some("u1")).await;
+        assert!(ok.success);
+        assert_eq!(ok.data, json!({"a": 1}));
+        assert_eq!(
+            (ok.request_id.as_str(), ok.plugin_id.as_str()),
+            ("r1", "example.poll")
+        );
+
+        let rejected = || PluginReply::Rejected {
+            error_code: "POLL_CLOSED".into(),
+            error_message: "closed".into(),
+        };
+        let staff = answer(rejected(), None).await;
+        assert!(!staff.success);
+        assert_eq!(staff.data["errorCode"], "POLL_CLOSED");
+        assert_eq!(staff.data["errorMessage"], "closed");
+        let member = answer(rejected(), Some("u1")).await;
+        assert!(member.data.get("errorMessage").is_none());
+
+        let refused = answer(
+            PluginReply::Refused {
+                refusal: PluginRefusal::FailedPrecondition,
+                reason: "POLL_CLOSED".into(),
+            },
+            None,
+        )
+        .await;
+        assert!(!refused.success);
+        assert_eq!(refused.data["errorCode"], "POLL_CLOSED");
+        assert!(refused.data.get("errorMessage").is_none());
+        let platform_code = answer(
+            PluginReply::Refused {
+                refusal: PluginRefusal::InvalidArgument,
+                reason: "PLUGIN_DISABLED".into(),
+            },
+            None,
+        )
+        .await;
+        assert_eq!(platform_code.data["errorCode"], "PLUGIN_REJECTED");
+    }
+
+    #[test]
+    fn only_ticket_refusals_are_credential_refusals() {
+        use PluginRefusal::*;
+        for (refusal, credential) in [
+            (InvalidArgument, false),
+            (FailedPrecondition, false),
+            (NotFound, false),
+            (AlreadyExists, false),
+            (PermissionDenied, true),
+            (Unauthenticated, true),
+            (Unimplemented, false),
+        ] {
+            let answer = plugin_answer(
+                &call(None),
+                PluginReply::Refused {
+                    refusal,
+                    reason: String::new(),
+                },
+            );
+            assert_eq!(answer.is_credential_refusal(), credential, "{refusal:?}");
+        }
+    }
+
+    /// A route book without a wired invocation fails closed instead of calling anything.
+    #[test]
+    fn an_unwired_route_book_refuses_plugin_calls() {
+        assert!(matches!(
+            PluginRouteBook::new().plugin_invocation(),
+            Err(CapabilityError::System(_))
+        ));
     }
 }

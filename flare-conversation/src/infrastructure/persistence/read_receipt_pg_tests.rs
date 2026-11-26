@@ -27,7 +27,6 @@ use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 
 use crate::application::handlers::{ConversationCommandHandler, ConversationQueryHandler};
-use crate::bootstrap::DefaultConversationDomainService;
 use crate::bootstrap::config::ConversationConfig;
 use crate::domain::model::{ConversationDomainConfig, DevicePresence};
 use crate::domain::repository::{ConversationRepository, PresenceRepository, PresenceUpdate};
@@ -35,6 +34,18 @@ use crate::domain::service::ConversationDomainService;
 use crate::infrastructure::persistence::PostgresConversationRepository;
 use crate::infrastructure::persistence::redis_presence::RedisPresenceRepository;
 use crate::interface::grpc::ConversationGrpcHandler;
+
+/// The production adapters, assembled here as bootstrap does.
+type Adapters = (
+    crate::infrastructure::persistence::PostgresConversationRepository,
+    crate::infrastructure::persistence::redis_presence::RedisPresenceRepository,
+    crate::infrastructure::rpc::StorageReaderClient,
+);
+type Domain = crate::domain::service::ConversationDomainService<
+    crate::infrastructure::persistence::PostgresConversationRepository,
+    crate::infrastructure::persistence::redis_presence::RedisPresenceRepository,
+    crate::infrastructure::rpc::StorageReaderClient,
+>;
 
 const ENV_DATABASE_URL: &str = "FLARE_CONVERSATION_TEST_DATABASE_URL";
 const TENANT: &str = "tenant-a";
@@ -230,6 +241,7 @@ fn user(user: &str) -> Context {
 
 struct EmptyPresence;
 
+#[async_trait::async_trait]
 impl PresenceRepository for EmptyPresence {
     async fn list_devices(&self, _: &Context, _: &str) -> FlareResult<Vec<DevicePresence>> {
         Ok(Vec::new())
@@ -240,12 +252,12 @@ impl PresenceRepository for EmptyPresence {
     }
 }
 
-fn handler(repo: Arc<PostgresConversationRepository>) -> ConversationGrpcHandler {
+fn handler(repo: Arc<PostgresConversationRepository>) -> ConversationGrpcHandler<Adapters> {
     let presence = Arc::new(RedisPresenceRepository::new(
         Arc::new(redis::Client::open("redis://127.0.0.1:9/").unwrap()),
         test_config(),
     ));
-    let domain = Arc::new(DefaultConversationDomainService::new(
+    let domain = Arc::new(Domain::new(
         repo.clone(),
         presence,
         None,
@@ -262,7 +274,7 @@ fn ids(ids: &[&str]) -> Vec<String> {
 }
 
 async fn summaries(
-    handler: &ConversationGrpcHandler,
+    handler: &ConversationGrpcHandler<Adapters>,
     caller: &str,
     cid: &str,
     server_msg_ids: Vec<String>,
@@ -279,7 +291,7 @@ async fn summaries(
 }
 
 async fn readers(
-    handler: &ConversationGrpcHandler,
+    handler: &ConversationGrpcHandler<Adapters>,
     caller: &str,
     cid: &str,
     server_msg_id: &str,
@@ -316,7 +328,7 @@ const DELETED: i32 = flare_proto::common::MessageStatus::Deleted as i32;
 
 /// The member lookup request (`member_ids`) the Orchestrator's membership check sends, as `ctx`.
 async fn lookup(
-    handler: &ConversationGrpcHandler,
+    handler: &ConversationGrpcHandler<Adapters>,
     ctx: &Context,
     cid: &str,
     key: &str,
@@ -920,7 +932,7 @@ async fn the_member_limit_bounds_every_read_and_the_cost_stays_flat() {
 /// One page of the participant list as `ctx`, with the member scope (`ext["members"]`) or the
 /// in-seat default the delivery reads use.
 async fn list_page(
-    handler: &ConversationGrpcHandler,
+    handler: &ConversationGrpcHandler<Adapters>,
     ctx: &Context,
     cid: &str,
     members: bool,
@@ -952,7 +964,7 @@ async fn list_page(
 }
 
 async fn detail(
-    handler: &ConversationGrpcHandler,
+    handler: &ConversationGrpcHandler<Adapters>,
     caller: &str,
     cid: &str,
 ) -> Result<flare_proto::common::ConversationDetail, tonic::Status> {
@@ -1897,7 +1909,7 @@ async fn message_at(pool: &PgPool, cid: &str, id: &str, seq: i64, sender: &str, 
 }
 
 async fn recent_unread(
-    handler: &ConversationGrpcHandler,
+    handler: &ConversationGrpcHandler<Adapters>,
     caller: &Context,
     user_id: &str,
     since: i64,

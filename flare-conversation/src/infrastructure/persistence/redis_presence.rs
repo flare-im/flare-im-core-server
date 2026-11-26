@@ -50,6 +50,7 @@ fn devices_index_key(prefix: &str, user_id: &str) -> String {
     format!("{prefix}-index:{user_id}")
 }
 
+#[async_trait::async_trait]
 impl PresenceRepository for RedisPresenceRepository {
     async fn list_devices(
         &self,

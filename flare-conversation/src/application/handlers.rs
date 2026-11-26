@@ -9,6 +9,50 @@ mod query;
 pub use command::ConversationCommandHandler;
 pub use query::{ConversationAdminQueryHandler, ConversationQueryHandler};
 
+use crate::domain::repository::{
+    ConversationRepository, ConversationRosterOwnerRepository, MessageProvider,
+    NotificationSettingsRepository, PresenceRepository,
+};
+
+/// The adapters a conversation process is assembled from: the conversation store, presence and
+/// the message source. Any `(store, presence, messages)` tuple of implementations is one; the
+/// interface is written against this, bootstrap picks the production tuple.
+pub trait ConversationAdapters: Send + Sync + 'static {
+    type Conversations: ConversationRepository
+        + NotificationSettingsRepository
+        + ConversationRosterOwnerRepository
+        + 'static;
+    type Presence: PresenceRepository + 'static;
+    type Messages: MessageProvider + 'static;
+}
+
+impl<CR, PR, MP> ConversationAdapters for (CR, PR, MP)
+where
+    CR: ConversationRepository
+        + NotificationSettingsRepository
+        + ConversationRosterOwnerRepository
+        + 'static,
+    PR: PresenceRepository + 'static,
+    MP: MessageProvider + 'static,
+{
+    type Conversations = CR;
+    type Presence = PR;
+    type Messages = MP;
+}
+
+/// The command handler over `A`'s adapters.
+pub type ConversationCommandHandlerOf<A> = ConversationCommandHandler<
+    <A as ConversationAdapters>::Conversations,
+    <A as ConversationAdapters>::Presence,
+    <A as ConversationAdapters>::Messages,
+>;
+/// The query handler over `A`'s adapters.
+pub type ConversationQueryHandlerOf<A> = ConversationQueryHandler<
+    <A as ConversationAdapters>::Conversations,
+    <A as ConversationAdapters>::Presence,
+    <A as ConversationAdapters>::Messages,
+>;
+
 /// 用户级通知设置的主人：调用者本人。没有用户、或用户带首尾空白都拒绝，不替调用方猜。
 fn settings_owner(ctx: &Context) -> Result<&str> {
     match ctx.user_id() {

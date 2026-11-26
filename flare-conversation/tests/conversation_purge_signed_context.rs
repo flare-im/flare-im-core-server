@@ -13,7 +13,6 @@ use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
 use flare_conversation::application::handlers::{
     ConversationCommandHandler, ConversationQueryHandler,
 };
-use flare_conversation::bootstrap::DefaultConversationDomainService;
 use flare_conversation::bootstrap::config::ConversationConfig;
 use flare_conversation::domain::model::{
     ConflictResolutionPolicy, ConversationDomainConfig, ConversationPolicy,
@@ -28,6 +27,18 @@ use flare_server_core::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, SignedContextVerifier,
 };
 use sqlx::postgres::PgPoolOptions;
+
+/// The production adapters, assembled here as bootstrap does.
+type Adapters = (
+    flare_conversation::infrastructure::persistence::PostgresConversationRepository,
+    flare_conversation::infrastructure::persistence::redis_presence::RedisPresenceRepository,
+    flare_conversation::infrastructure::rpc::StorageReaderClient,
+);
+type Domain = flare_conversation::domain::service::ConversationDomainService<
+    flare_conversation::infrastructure::persistence::PostgresConversationRepository,
+    flare_conversation::infrastructure::persistence::redis_presence::RedisPresenceRepository,
+    flare_conversation::infrastructure::rpc::StorageReaderClient,
+>;
 
 fn test_config() -> Arc<ConversationConfig> {
     Arc::new(ConversationConfig {
@@ -66,7 +77,7 @@ fn test_config() -> Arc<ConversationConfig> {
 }
 
 /// 处理器背后是从不连接的惰性连接池（端口 9 上没有数据库）。
-fn handler(verifier: Option<SignedContextVerifier>) -> ConversationGrpcHandler {
+fn handler(verifier: Option<SignedContextVerifier>) -> ConversationGrpcHandler<Adapters> {
     let pool = PgPoolOptions::new()
         .max_connections(1)
         .acquire_timeout(Duration::from_millis(300))
@@ -80,13 +91,12 @@ fn handler(verifier: Option<SignedContextVerifier>) -> ConversationGrpcHandler {
         Arc::new(redis::Client::open("redis://127.0.0.1:9/").unwrap()),
         test_config(),
     ));
-    let domain: Arc<DefaultConversationDomainService> =
-        Arc::new(DefaultConversationDomainService::new(
-            repo.clone(),
-            presence,
-            None,
-            ConversationDomainConfig::default(),
-        ));
+    let domain: Arc<Domain> = Arc::new(Domain::new(
+        repo.clone(),
+        presence,
+        None,
+        ConversationDomainConfig::default(),
+    ));
     ConversationGrpcHandler::new(
         Arc::new(ConversationCommandHandler::new(domain.clone())),
         Arc::new(ConversationQueryHandler::new(repo, None, domain)),
@@ -139,7 +149,7 @@ fn request(token: Option<&str>) -> tonic::Request<PurgeConversationHistoryReques
     request
 }
 
-async fn purge(handler: &ConversationGrpcHandler, token: Option<&str>) -> tonic::Code {
+async fn purge(handler: &ConversationGrpcHandler<Adapters>, token: Option<&str>) -> tonic::Code {
     handler
         .purge_conversation_history(request(token))
         .await

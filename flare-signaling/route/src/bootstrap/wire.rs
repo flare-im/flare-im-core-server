@@ -6,13 +6,14 @@ use std::sync::Arc;
 
 use flare_im_core_contracts::utils::normalize_tenant_id;
 use flare_server_core::SignedContextVerifier;
-use flare_server_core::error::{AnyhowContext, Result};
+use flare_server_core::error::{AnyhowContext, FlareError, Result};
 
 use crate::application::handlers::{
     AckRoutingHandler, DataRoutingHandler, EventRoutingHandler, MessageRoutingHandler,
 };
 use crate::bootstrap::config::RouteConfig;
 use crate::domain::value_objects::DefaultFlowController;
+use crate::infrastructure::adapters::SessionQpsRedisAdapter;
 use crate::infrastructure::{AckToPushProxyForwarder, forwarder::MessageForwarder};
 use crate::interface::grpc::RouterUpstreamHandler;
 
@@ -37,7 +38,7 @@ pub async fn initialize(
         .unwrap_or_else(|| "0".to_string());
     let message_forwarder = Arc::new(MessageForwarder::new(default_tenant_id));
 
-    let flow_controller = Arc::new(DefaultFlowController::new());
+    let flow_controller = Arc::new(flow_controller(&route_config)?);
     let ack_to_push_proxy = AckToPushProxyForwarder::new(message_forwarder.clone());
     let message_routing_handler = Arc::new(MessageRoutingHandler::new(
         message_forwarder.clone(),
@@ -75,4 +76,78 @@ pub async fn initialize(
     );
 
     Ok(ApplicationContext { upstream_handler })
+}
+
+/// 流控：开关关着时不计数（会话 QPS 恒为 0，与未接计数时一样）；打开时按 `session_qps_limit`
+/// 经 Redis 计数，计数不可用时放行并告警（见 [`DefaultFlowController`]）。
+fn flow_controller(config: &RouteConfig) -> Result<DefaultFlowController> {
+    if !config.flow_control_enabled {
+        return Ok(DefaultFlowController::new());
+    }
+    let url = config
+        .redis_url
+        .as_deref()
+        .ok_or_else(|| FlareError::system("ROUTER_FLOW_CONTROL_ENABLED needs ROUTER_REDIS_URL"))?;
+    let client =
+        redis::Client::open(url).map_err(|_| FlareError::system("invalid ROUTER_REDIS_URL"))?;
+    Ok(DefaultFlowController::new()
+        .with_session_qps_limit(u32::try_from(config.session_qps_limit).unwrap_or(u32::MAX))
+        .with_session_qps_counter(Arc::new(SessionQpsRedisAdapter::new(Arc::new(client)))))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::service::RouteContext;
+
+    fn config(enabled: bool, redis_url: Option<&str>) -> RouteConfig {
+        RouteConfig {
+            default_services: Vec::new(),
+            default_tenant_id: None,
+            shard_count: 64,
+            session_qps_limit: 1,
+            group_fanout_max: 2000,
+            flow_control_enabled: enabled,
+            redis_url: redis_url.map(str::to_owned),
+        }
+    }
+
+    fn ctx() -> RouteContext {
+        RouteContext {
+            svid: "svid.im".into(),
+            conversation_id: Some("c1".into()),
+            user_id: None,
+            tenant_id: None,
+            client_geo: None,
+            login_gateway: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn flow_control_off_counts_nothing() {
+        let fc = flow_controller(&config(false, Some("redis://127.0.0.1:9/"))).unwrap();
+        assert!(!fc.counts_session_qps());
+        for _ in 0..5 {
+            fc.check(&ctx()).await.unwrap();
+        }
+    }
+
+    #[test]
+    fn flow_control_on_counts_through_redis_and_needs_its_url() {
+        assert!(
+            flow_controller(&config(true, Some("redis://127.0.0.1:9/")))
+                .unwrap()
+                .counts_session_qps()
+        );
+        assert!(flow_controller(&config(true, None)).is_err());
+    }
+
+    /// Nothing listens on port 9: the counter fails and every message still passes.
+    #[tokio::test]
+    async fn flow_control_on_with_redis_down_lets_messages_through() {
+        let fc = flow_controller(&config(true, Some("redis://127.0.0.1:9/"))).unwrap();
+        for _ in 0..3 {
+            fc.check(&ctx()).await.unwrap();
+        }
+    }
 }

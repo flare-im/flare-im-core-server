@@ -24,28 +24,16 @@ use crate::infrastructure::persistence::redis_presence::RedisPresenceRepository;
 use crate::infrastructure::rpc::StorageReaderClient;
 use crate::interface::grpc::{ConversationAdminGrpcHandler, ConversationGrpcHandler};
 
-/// 生产装配的会话领域服务：Postgres 会话仓储 + Redis 在线状态 + Storage Reader 消息源。
-pub type DefaultConversationDomainService = ConversationDomainService<
+/// 生产装配的会话适配器：Postgres 会话仓储 + Redis 在线状态 + Storage Reader 消息源。
+pub type ProductionConversationAdapters = (
     PostgresConversationRepository,
     RedisPresenceRepository,
     StorageReaderClient,
->;
-/// 生产装配的会话命令处理器。
-pub type DefaultConversationCommandHandler = ConversationCommandHandler<
-    PostgresConversationRepository,
-    RedisPresenceRepository,
-    StorageReaderClient,
->;
-/// 生产装配的会话查询处理器。
-pub type DefaultConversationQueryHandler = ConversationQueryHandler<
-    PostgresConversationRepository,
-    RedisPresenceRepository,
-    StorageReaderClient,
->;
+);
 
 /// 应用上下文 - 包含所有已初始化的服务
 pub struct ApplicationContext {
-    pub handler: ConversationGrpcHandler,
+    pub handler: ConversationGrpcHandler<ProductionConversationAdapters>,
     /// 管理员只读（`ConversationAdminService`）：只认 admin-gateway 转发的 Staff 上下文。
     pub admin_handler: ConversationAdminGrpcHandler<PostgresConversationAdminRepository>,
     /// 配置了 JetStream 且初始化成功时存在，由 bootstrap 后台 `run`（`ctx` 在 MQ 侧重建）
@@ -179,13 +167,12 @@ pub async fn initialize(
     let domain_config = ConversationDomainConfig::new(conversation_config.recent_message_limit);
 
     // 8. 构建领域服务（使用泛型参数以获得更好的性能）
-    let domain_service: Arc<DefaultConversationDomainService> =
-        Arc::new(ConversationDomainService::new(
-            conversation_repo.clone(),
-            presence_repo.clone(),
-            message_provider.clone(),
-            domain_config,
-        ));
+    let domain_service = Arc::new(ConversationDomainService::new(
+        conversation_repo.clone(),
+        presence_repo.clone(),
+        message_provider.clone(),
+        domain_config,
+    ));
 
     // 8. 构建命令处理器
     let command_handler = Arc::new(ConversationCommandHandler::new(domain_service.clone()));

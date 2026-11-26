@@ -94,6 +94,7 @@ impl RedisConversationRepository {
     }
 }
 
+#[async_trait::async_trait]
 impl ConversationRepository for RedisConversationRepository {
     async fn load_bootstrap(
         &self,

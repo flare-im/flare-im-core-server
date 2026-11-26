@@ -19,6 +19,8 @@ pub struct RouteConfig {
     pub group_fanout_max: u64,
     /// 是否开启流控（默认关闭）
     pub flow_control_enabled: bool,
+    /// 会话 QPS 计数用的 Redis（`ROUTER_REDIS_URL`）；开启流控时必填。
+    pub redis_url: Option<String>,
 }
 
 impl RouteConfig {
@@ -43,6 +45,9 @@ impl RouteConfig {
                 .ok()
                 .map(|v| v.to_lowercase() == "true")
                 .unwrap_or(false),
+            redis_url: env::var("ROUTER_REDIS_URL")
+                .ok()
+                .filter(|v| !v.trim().is_empty()),
         })
     }
 }

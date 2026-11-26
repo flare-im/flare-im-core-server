@@ -20,6 +20,7 @@ use tonic::{Request, Response, Status};
 
 use super::ConversationGrpcHandler;
 use super::notification_settings_service::settings_to_proto;
+use crate::application::handlers::ConversationAdapters;
 use crate::application::queries::{
     BatchGetUserNotificationSettingsQuery, ListNotificationSubscribersQuery,
     ListRecentUnreadConversationsQuery,
@@ -63,7 +64,7 @@ fn recent_unread_to_proto(conversation: RecentUnreadConversation) -> ProtoRecent
 }
 
 #[tonic::async_trait]
-impl ConversationInternalReadService for ConversationGrpcHandler {
+impl<A: ConversationAdapters> ConversationInternalReadService for ConversationGrpcHandler<A> {
     async fn list_recent_unread_conversations(
         &self,
         request: Request<ListRecentUnreadConversationsRequest>,

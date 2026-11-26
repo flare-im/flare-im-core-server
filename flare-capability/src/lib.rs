@@ -20,6 +20,10 @@
 //! Hook 只有一个运行时，在 Message Ingest 里（`flare_im_core_hooks`）。这里是 Hook 的控制面：配置 CRUD、
 //! 统计、执行记录查询经 **`CapabilityService.Administer`**，保留期清理在后台。
 
+// The gRPC admin future (`CapabilityService.Administer` → plugin admin dispatch) nests deeper than
+// the default query depth when its layout is computed.
+#![recursion_limit = "256"]
+
 pub mod application;
 /// 进程组合根：配置、依赖图与启动。
 pub mod bootstrap;

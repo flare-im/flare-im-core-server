@@ -179,7 +179,9 @@ async fn server(pool: Arc<PgPool>, url: &str) -> CapabilityGrpcServer {
         None,
         Arc::new(CapabilityInvocationMetrics::default()),
         Some(governance),
-        Arc::new(PluginRouteBook::new()),
+        Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(
+            crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter,
+        ))),
         Some(verifier.clone()),
         Some(verifier),
     )

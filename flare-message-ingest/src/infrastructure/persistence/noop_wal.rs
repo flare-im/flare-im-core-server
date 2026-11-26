@@ -1,3 +1,5 @@
+//! 无持久 WAL 时的占位：普通消息直接放行，机器消息（带写入证明）拒绝。
+
 use crate::domain::model::MessageSubmission;
 use crate::domain::repository::{WalPendingMessage, WalRepository};
 use flare_server_core::error::Result;

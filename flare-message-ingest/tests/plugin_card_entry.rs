@@ -36,7 +36,7 @@ use flare_message_ingest::domain::service::{
     ConversationEnsureService, HookExecutionService, MessageIngestService,
     MessageIngestServiceOptions,
 };
-use flare_message_ingest::infrastructure::persistence::wal_repository_impl::NoopWalRepository;
+use flare_message_ingest::infrastructure::persistence::noop_wal::NoopWalRepository;
 use flare_proto::common::message_content::Content;
 use flare_proto::common::{
     AppCardContent, CustomContent, Message, MessageContent, MessageSource, MessageType, MqEnvelope,

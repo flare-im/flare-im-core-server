@@ -303,7 +303,7 @@ pub(crate) async fn harness() -> Harness {
     let sink = Arc::new(RecordingSink::default());
     let publisher: Arc<PluginStatePublisher> = publisher(bindings.clone(), sink.clone());
     let routes = Arc::new(
-        PluginRouteBook::new()
+        PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter))
             .with_runtime_authorization(reader.clone(), Some(signer))
             .with_state_publisher(Some(publisher)),
     );
@@ -334,7 +334,7 @@ const MANAGE: &str = "plugin:example.poll:manage";
 async fn projection_read_harness(timing: ProjectionReadTiming) -> Harness {
     let mut h = harness().await;
     let snapshot = h.reader.0.lock().unwrap().clone().unwrap();
-    h.routes = Arc::new(PluginRouteBook::new().with_runtime_authorization(
+    h.routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter)).with_runtime_authorization(
         Arc::new(ProjectionChangingDuringRead { snapshot, timing }),
         h.routes.invocation_signer.clone(),
     ));
@@ -1007,7 +1007,7 @@ async fn retries_of_one_staff_intent_carry_one_command_id_and_run_once() {
     let reader = Arc::new(Projection(Mutex::new(Some(poll_snapshot(
         plugin.authority.clone(),
     )))));
-    let routes = Arc::new(PluginRouteBook::new().with_runtime_authorization(reader, Some(signer)));
+    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter)).with_runtime_authorization(reader, Some(signer)));
     let attempt = |staff_id: &'static str, request_id: &'static str, key: Option<&'static str>| {
         let routes = routes.clone();
         async move {

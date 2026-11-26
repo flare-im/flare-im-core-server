@@ -176,6 +176,7 @@ impl StorageReaderClient {
     }
 }
 
+#[async_trait::async_trait]
 impl MessageProvider for StorageReaderClient {
     async fn sync_messages(
         &self,

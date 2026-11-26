@@ -13,7 +13,6 @@ use flare_server_core::error::ErrorCode;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 
-use crate::bootstrap::DefaultConversationDomainService;
 use crate::bootstrap::config::ConversationConfig;
 use crate::domain::model::{
     ConflictResolutionPolicy, ConversationDomainConfig, ConversationPolicy, MultiDeviceAlertPolicy,
@@ -23,6 +22,12 @@ use crate::domain::model::{
 use crate::domain::repository::{ConversationRepository, NotificationSettingsRepository};
 use crate::infrastructure::persistence::PostgresConversationRepository;
 use crate::infrastructure::persistence::redis_presence::RedisPresenceRepository;
+
+type Domain = crate::domain::service::ConversationDomainService<
+    crate::infrastructure::persistence::PostgresConversationRepository,
+    crate::infrastructure::persistence::redis_presence::RedisPresenceRepository,
+    crate::infrastructure::rpc::StorageReaderClient,
+>;
 
 const ENV_DATABASE_URL: &str = "FLARE_CONVERSATION_TEST_DATABASE_URL";
 
@@ -188,12 +193,12 @@ fn service(tenant: &str) -> Context {
         .with_actor(ActorContext::new("flare-push-server").with_type(ActorType::Service))
 }
 
-fn domain(repo: Arc<PostgresConversationRepository>) -> DefaultConversationDomainService {
+fn domain(repo: Arc<PostgresConversationRepository>) -> Domain {
     let presence = Arc::new(RedisPresenceRepository::new(
         Arc::new(redis::Client::open("redis://127.0.0.1:9/").unwrap()),
         test_config(),
     ));
-    DefaultConversationDomainService::new(repo, presence, None, ConversationDomainConfig::default())
+    Domain::new(repo, presence, None, ConversationDomainConfig::default())
 }
 
 fn quiet(start: u32, end: u32) -> QuietHours {

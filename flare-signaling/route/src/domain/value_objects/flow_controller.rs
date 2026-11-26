@@ -2,7 +2,7 @@
 //!
 //! 负责会话QPS、群聊fanout、系统反压检查
 
-use flare_server_core::error::Result;
+use flare_server_core::error::{FlareError, Result};
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 
@@ -90,17 +90,34 @@ impl<MC: MonitoringClient> FlowController<MC> {
         self
     }
 
+    pub fn with_session_qps_limit(mut self, limit: u32) -> Self {
+        self.session_qps_limit = limit;
+        self
+    }
+
+    /// 是否对会话 QPS 计数（流控开关打开时由装配接上计数端口）。
+    pub fn counts_session_qps(&self) -> bool {
+        self.session_qps_counter.is_some()
+    }
+
     pub fn with_monitoring_client(mut self, monitoring_client: Arc<MC>) -> Self {
         self.monitoring_client = Some(monitoring_client);
         self.backpressure_enabled = true;
         self
     }
 
-    /// 查询会话QPS（经计数端口；未配置时为 0）
-    async fn get_session_qps(&self, conversation_id: &str) -> Result<u32> {
-        match &self.session_qps_counter {
-            Some(counter) => counter.increment(conversation_id).await,
-            None => Ok(0),
+    /// 查询会话QPS（经计数端口；未配置时为 0）。计数不可用时放行并告警：计数存储故障不能变成
+    /// 拒绝全部消息。
+    async fn get_session_qps(&self, conversation_id: &str) -> u32 {
+        let Some(counter) = &self.session_qps_counter else {
+            return 0;
+        };
+        match counter.increment(conversation_id).await {
+            Ok(qps) => qps,
+            Err(error) => {
+                tracing::warn!(%error, conversation_id, "session QPS counter unavailable; message not rate limited");
+                0
+            }
         }
     }
 
@@ -168,7 +185,7 @@ impl<MC: MonitoringClient> FlowController<MC> {
         // 1. 检查会话QPS（Redis INCR + EXPIRE）
         let conversation_id_str = ctx.conversation_id.as_deref();
         let session_qps = if let Some(conversation_id) = conversation_id_str {
-            let qps = self.get_session_qps(conversation_id).await?;
+            let qps = self.get_session_qps(conversation_id).await;
             // 检查是否为热点会话
             if self.is_hot_session(conversation_id, qps) {
                 self.update_hot_session(conversation_id, qps);
@@ -184,7 +201,7 @@ impl<MC: MonitoringClient> FlowController<MC> {
         };
 
         if ctx.conversation_id.is_some() && session_qps > self.session_qps_limit {
-            return Err(flare_server_core::error::FlareError::system(format!(
+            return Err(FlareError::system(format!(
                 "Session QPS limit exceeded: {} > {}",
                 session_qps, self.session_qps_limit
             )));
@@ -199,7 +216,7 @@ impl<MC: MonitoringClient> FlowController<MC> {
             // 检查JetStream Lag
             let jetstream_lag = self.get_jetstream_lag().await?;
             if jetstream_lag > 10000 {
-                return Err(flare_server_core::error::FlareError::system(format!(
+                return Err(FlareError::system(format!(
                     "JetStream lag too high: {}",
                     jetstream_lag
                 )));
@@ -208,7 +225,7 @@ impl<MC: MonitoringClient> FlowController<MC> {
             // 检查Storage写入延迟
             let storage_latency = self.get_storage_latency().await?;
             if storage_latency > 500.0 {
-                return Err(flare_server_core::error::FlareError::system(format!(
+                return Err(FlareError::system(format!(
                     "Storage latency too high: {}ms",
                     storage_latency
                 )));
@@ -222,5 +239,87 @@ impl<MC: MonitoringClient> FlowController<MC> {
             "Flow control check passed"
         );
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    /// Counts every call in one window, or fails like an unreachable Redis.
+    struct Counter {
+        calls: AtomicU32,
+        fail: bool,
+    }
+    #[async_trait::async_trait]
+    impl SessionQpsCounterPort for Counter {
+        async fn increment(&self, _: &str) -> Result<u32> {
+            if self.fail {
+                return Err(FlareError::system("redis down"));
+            }
+            Ok(self.calls.fetch_add(1, Ordering::SeqCst) + 1)
+        }
+    }
+
+    fn counter(fail: bool) -> Arc<Counter> {
+        Arc::new(Counter {
+            calls: AtomicU32::new(0),
+            fail,
+        })
+    }
+
+    fn ctx() -> RouteContext {
+        RouteContext {
+            svid: "svid.im".into(),
+            conversation_id: Some("c1".into()),
+            user_id: None,
+            tenant_id: None,
+            client_geo: None,
+            login_gateway: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn without_a_counter_every_message_passes() {
+        let fc = DefaultFlowController::new().with_session_qps_limit(1);
+        for _ in 0..10 {
+            fc.check(&ctx()).await.unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn a_session_over_the_limit_is_refused_within_the_window() {
+        let fc = DefaultFlowController::new()
+            .with_session_qps_limit(2)
+            .with_session_qps_counter(counter(false));
+        fc.check(&ctx()).await.unwrap();
+        fc.check(&ctx()).await.unwrap();
+        let error = fc.check(&ctx()).await.unwrap_err();
+        assert!(error.to_string().contains("Session QPS limit exceeded"));
+    }
+
+    #[tokio::test]
+    async fn an_unavailable_counter_lets_messages_through() {
+        let fc = DefaultFlowController::new()
+            .with_session_qps_limit(1)
+            .with_session_qps_counter(counter(true));
+        for _ in 0..5 {
+            fc.check(&ctx()).await.unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn messages_without_a_conversation_are_not_counted() {
+        let count = counter(false);
+        let fc = DefaultFlowController::new()
+            .with_session_qps_limit(1)
+            .with_session_qps_counter(count.clone());
+        let mut no_conversation = ctx();
+        no_conversation.conversation_id = None;
+        for _ in 0..3 {
+            fc.check(&no_conversation).await.unwrap();
+        }
+        assert_eq!(count.calls.load(Ordering::SeqCst), 0);
     }
 }

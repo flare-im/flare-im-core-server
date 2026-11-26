@@ -87,17 +87,19 @@ pub(super) fn lifecycle_worker(
         &routes.lifecycle,
         &routes.authorization,
         &routes.invocation_signer,
+        &routes.invocation,
     ) {
-        (Some(outbox), Some(authorization), Some(signer)) => Some(
+        (Some(outbox), Some(authorization), Some(signer), Some(invocation)) => Some(
             crate::application::handlers::entity_lifecycle::EntityLifecycleWorker::new(
                 outbox.clone(),
                 authorization.clone(),
                 signer.clone(),
+                invocation.clone(),
                 plugin_call_timeout,
             )
             .with_bindings(routes.entity_bindings.clone()),
         ),
-        (Some(_), _, _) => {
+        (Some(_), _, _, _) => {
             tracing::warn!(
                 "plugin invocation signer absent; entity lifecycle notifications wait undelivered"
             );

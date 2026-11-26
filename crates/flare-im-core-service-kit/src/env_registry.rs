@@ -1667,6 +1667,11 @@ pub const REGISTERED_ENV_VARS: &[EnvVarSpec] = &[
         EnvPurpose::RuntimeTuning,
     ),
     env(
+        "ROUTER_REDIS_URL",
+        EnvOwner::SignalingRoute,
+        EnvPurpose::Redis,
+    ),
+    env(
         "ROUTER_SESSION_QPS_LIMIT",
         EnvOwner::SignalingRoute,
         EnvPurpose::RuntimeTuning,

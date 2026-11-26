@@ -10,7 +10,6 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use chrono::Utc;
-use flare_conversation::bootstrap::DefaultConversationDomainService;
 use flare_conversation::bootstrap::config::ConversationConfig;
 use flare_conversation::domain::model::{
     ConflictResolutionPolicy, Conversation, ConversationDomainConfig, ConversationFilter,
@@ -24,6 +23,12 @@ use flare_conversation::infrastructure::persistence::redis_presence::RedisPresen
 use flare_server_core::context::Context;
 use flare_server_core::error::{ErrorCode, FlareError};
 use sqlx::postgres::PgPoolOptions;
+
+type Domain = flare_conversation::domain::service::ConversationDomainService<
+    flare_conversation::infrastructure::persistence::PostgresConversationRepository,
+    flare_conversation::infrastructure::persistence::redis_presence::RedisPresenceRepository,
+    flare_conversation::infrastructure::rpc::StorageReaderClient,
+>;
 
 fn test_config() -> Arc<ConversationConfig> {
     Arc::new(ConversationConfig {
@@ -273,7 +278,7 @@ async fn domain_service_requires_a_context_tenant_to_create_a_conversation() {
         Arc::new(redis::Client::open("redis://127.0.0.1:9/").expect("redis url")),
         test_config(),
     );
-    let service = DefaultConversationDomainService::new(
+    let service = Domain::new(
         Arc::new(repository()),
         Arc::new(presence),
         None,

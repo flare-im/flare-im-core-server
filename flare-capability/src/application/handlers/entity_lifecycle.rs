@@ -39,7 +39,8 @@ use flare_im_core_capability_core::plugin::manifest::{
 };
 use serde_json::json;
 
-use super::remote_dispatch::{PluginAnswer, PluginCall, call_plugin_answer};
+use super::remote_dispatch::{PluginAnswer, plugin_answer};
+use crate::domain::capability::{PluginCall, PluginInvocationPort};
 use crate::domain::repository::PluginAuthorizationReader;
 use crate::domain::repository::entity_lifecycle::{
     EntityLifecycleOutbox, LifecycleOutcome, LifecycleTask,
@@ -77,6 +78,7 @@ pub struct EntityLifecycleWorker {
     outbox: Arc<dyn EntityLifecycleOutbox>,
     authorization: Arc<dyn PluginAuthorizationReader>,
     signer: Arc<PluginCallSigner>,
+    invocation: Arc<dyn PluginInvocationPort>,
     call_timeout: Duration,
     /// Checked before a `post_failed` is delivered; without it such rows wait.
     bindings: Option<Arc<dyn PluginEntityBindingStore>>,
@@ -87,12 +89,14 @@ impl EntityLifecycleWorker {
         outbox: Arc<dyn EntityLifecycleOutbox>,
         authorization: Arc<dyn PluginAuthorizationReader>,
         signer: Arc<PluginCallSigner>,
+        invocation: Arc<dyn PluginInvocationPort>,
         call_timeout: Duration,
     ) -> Self {
         Self {
             outbox,
             authorization,
             signer,
+            invocation,
             call_timeout,
             bindings: None,
         }
@@ -253,25 +257,21 @@ impl EntityLifecycleWorker {
         if let Some(server_msg_id) = &task.server_msg_id {
             input["serverMsgId"] = json!(server_msg_id);
         }
-        let outcome = tokio::time::timeout(
-            timeout,
-            call_plugin_answer(
-                PluginCall {
-                    grpc_authority: &projected.deployment.grpc_authority,
-                    plugin_id: &projected.grant.plugin_id,
-                    operation: &operation,
-                    tenant_id: &task.tenant_id,
-                    user_id: None,
-                    request_id: &request_id,
-                    trace_id: "",
-                    payload: &input,
-                    ticket: &ticket,
-                    reauthentication_proof: None,
-                },
-                timeout,
-            ),
-        )
-        .await;
+        let call = PluginCall {
+            grpc_authority: &projected.deployment.grpc_authority,
+            plugin_id: &projected.grant.plugin_id,
+            operation: &operation,
+            tenant_id: &task.tenant_id,
+            user_id: None,
+            request_id: &request_id,
+            trace_id: "",
+            payload: &input,
+            ticket: &ticket,
+            reauthentication_proof: None,
+        };
+        let outcome = tokio::time::timeout(timeout, self.invocation.invoke(&call, timeout))
+            .await
+            .map(|reply| reply.map(|reply| plugin_answer(&call, reply)));
         match outcome {
             Ok(Ok(answer @ PluginAnswer::Refused { code, .. }))
                 if answer.is_credential_refusal() =>

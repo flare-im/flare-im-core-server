@@ -1,6 +1,7 @@
 //! 能力服务调用外部系统的适配器。
 
 pub mod plugin_card_ingest;
+pub mod plugin_invocation_grpc;
 pub mod plugin_runtime;
 pub mod plugin_state_events;
 pub mod realtime_push;

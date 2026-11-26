@@ -90,6 +90,7 @@ fn quiet_columns(change: QuietHoursChange) -> Result<QuietColumns> {
     })
 }
 
+#[async_trait::async_trait]
 impl NotificationSettingsRepository for PostgresConversationRepository {
     async fn get_user_notification_settings(
         &self,

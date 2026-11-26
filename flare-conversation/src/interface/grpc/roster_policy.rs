@@ -8,6 +8,7 @@ use flare_server_core::{context::Context, error::grpc::IntoGrpc};
 use tonic::Status;
 
 use super::ConversationGrpcHandler;
+use crate::application::handlers::ConversationAdapters;
 use crate::domain::model::{ConversationSummary, ConversationType};
 
 // Legacy rows can carry a missing or mismatched route. A provider answer
@@ -32,7 +33,7 @@ fn visibility_or_closed(
     })
 }
 
-impl ConversationGrpcHandler {
+impl<A: ConversationAdapters> ConversationGrpcHandler<A> {
     pub(super) async fn can_disclose_roster(
         &self,
         ctx: &Context,

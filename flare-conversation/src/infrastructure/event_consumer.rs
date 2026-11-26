@@ -35,9 +35,19 @@ use flare_im_core_contracts::constants::topics::{
     TOPIC_CONVERSATION_ENSURE, TOPIC_MESSAGE_CREATED, TOPIC_MESSAGE_EVENTS,
 };
 
-use crate::bootstrap::DefaultConversationDomainService;
 use crate::bootstrap::config::ConversationConfig;
 use crate::domain::model::{ConversationParticipant, ConversationType, ConversationVisibility};
+use crate::domain::service::ConversationDomainService;
+use crate::infrastructure::persistence::PostgresConversationRepository;
+use crate::infrastructure::persistence::redis_presence::RedisPresenceRepository;
+use crate::infrastructure::rpc::StorageReaderClient;
+
+/// The domain service the consumers apply events to: over the production stores.
+type ConsumerDomainService = ConversationDomainService<
+    PostgresConversationRepository,
+    RedisPresenceRepository,
+    StorageReaderClient,
+>;
 
 /// 一次取消息最多等多久；超时后回到循环顶部重新检查停机信号。
 const FETCH_WAIT: Duration = Duration::from_secs(5);
@@ -401,11 +411,11 @@ fn message_event_tenant(
 /// 会话事件的处理：解码、定租户、交给领域服务。与 broker 无关，两个消费者共用，真库用例也直接
 /// 驱动它。
 pub struct ConversationEventHandler {
-    domain_service: Arc<DefaultConversationDomainService>,
+    domain_service: Arc<ConsumerDomainService>,
 }
 
 impl ConversationEventHandler {
-    pub fn new(domain_service: Arc<DefaultConversationDomainService>) -> Self {
+    pub fn new(domain_service: Arc<ConsumerDomainService>) -> Self {
         Self { domain_service }
     }
 
@@ -672,7 +682,7 @@ pub struct ReadReceiptEventConsumer {
 impl ReadReceiptEventConsumer {
     pub async fn new(
         config: &ConversationConfig,
-        domain_service: Arc<DefaultConversationDomainService>,
+        domain_service: Arc<ConsumerDomainService>,
     ) -> Result<Self> {
         let url = config
             .jetstream_url
@@ -970,7 +980,7 @@ pub struct ConversationEnsureEventConsumer {
 impl ConversationEnsureEventConsumer {
     pub async fn new(
         config: &ConversationConfig,
-        domain_service: Arc<DefaultConversationDomainService>,
+        domain_service: Arc<ConsumerDomainService>,
     ) -> Result<Self> {
         let url = config
             .jetstream_url
