@@ -699,7 +699,7 @@ fn message_shown(message: &flare_proto::common::Message, envelope: &PushTaskEnve
     } else {
         (String::new(), None)
     };
-    // 发送端给了推送文案就用它（社交服务端可以在发送前钩子里盖写）；正文空着时退回消息自己的内容。
+    // 发送端给了推送文案就用它（IM Server 可以在发送前钩子里盖写）；正文空着时退回消息自己的内容。
     let (title, body, play_sound, show_badge) = if let Some(info) = &message.offline_push_info {
         (
             clean_title(&info.title),
@@ -1131,7 +1131,7 @@ mod tests {
         let hidden = with_preview(task.clone(), NotificationPreview::Hidden);
         assert_eq!(zh(&hidden), pair("新消息", "你收到一条新消息"));
 
-        // 社交服务端盖写的文案已经带了标记。
+        // IM Server 盖写的文案已经带了标记。
         for already in ["[有人@你] 小明: 看下这个", "[Mentioned you] Alice: look"] {
             let mut said = event_task(message_with_push_info("项目群", already));
             said.alert_class = AlertClass::Mention as i32;

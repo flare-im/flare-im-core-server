@@ -1,7 +1,7 @@
 # Core initial communication schema
 
 Generic messages, events, conversations, media ACLs, transport credentials, Hook
-execution and durable evidence live here. Social directories and product policy
+execution and durable evidence live here. IM Server directories and product policy
 remain outside Core. No tenant zero or wildcard RTC grant is created.
 
 The cluster administrator installs the reviewed TimescaleDB extension in the
@@ -28,9 +28,9 @@ Stop or quiesce writers, capture the normal reviewed backup, and run the same
 operator binary with the explicit `upgrade` argument and the exact database
 owner connection. This accepts only the released initial models archived under
 `versions/v1`, `versions/v2` and `versions/v3`, whose schema-plus-NUL-plus-seeds SHA-256 are
-`0ef150419f08a05d966226025d426e7cb2cf6013d976565f0002e9b733275093` (v1),
-`3e882365f055b204d38c8667bed194ee8393d7cf25dfe670fc7401fdba808f4f` (v2) and
-`90acd60d209939d9973e484dae2d132fba692ee51f5e92bd44fa09e2e7c06afd` (v3).
+`7f521888e5021a01317c5cb4711c8334e026e35b64b91e0a4f1994a981150468` (v1),
+`aa8f082c82c1be68bd27cda3b7848905f5633414d23c00793fe229c965a43688` (v2) and
+`7277952012f7bc4f7d166332fdf64b245e494bdd98fc7f024da0de69810ca2ec` (v3).
 The actual catalog must also exactly match a source-generated descriptor in
 `upgrades/v1-pg16-ts*.json` or `upgrades/v2-pg16-ts*.json`: relations, columns, indexes, constraints, triggers,
 functions, schema/role/database ownership and ACLs, and Timescale settings.

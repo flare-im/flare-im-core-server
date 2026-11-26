@@ -645,10 +645,10 @@ command = "/bin/sh"
 [[services]]
 name = "data"
 command = "/bin/sh"
-inherit_env = ["SOCIAL_REGISTRY_MODE", "SOCIAL_CONSUL_ENDPOINT"]
-required_env = ["SOCIAL_CONSUL_ENDPOINT"]
+inherit_env = ["FLARE_IM_REGISTRY_MODE", "FLARE_IM_CONSUL_ENDPOINT"]
+required_env = ["FLARE_IM_CONSUL_ENDPOINT"]
 required_env_unless = [
-  { name = "SOCIAL_CONSUL_ENDPOINT", when_env = "SOCIAL_REGISTRY_MODE", equals = "static" },
+  { name = "FLARE_IM_CONSUL_ENDPOINT", when_env = "FLARE_IM_REGISTRY_MODE", equals = "static" },
 ]
 "#,
         )
@@ -657,15 +657,15 @@ required_env_unless = [
         manifest
     }
 
-    fn select_social_with_mode(
+    fn select_im_with_mode(
         manifest: &Manifest,
         selector: &str,
         mode: Option<&str>,
         consul: Option<&str>,
     ) -> Result<Vec<Service>> {
         manifest.select_with_env(selector, |name| match name {
-            "SOCIAL_REGISTRY_MODE" => mode.map(str::to_owned),
-            "SOCIAL_CONSUL_ENDPOINT" => consul.map(str::to_owned),
+            "FLARE_IM_REGISTRY_MODE" => mode.map(str::to_owned),
+            "FLARE_IM_CONSUL_ENDPOINT" => consul.map(str::to_owned),
             _ => None,
         })
     }
@@ -899,20 +899,20 @@ environment_bindings = { SDK_SIGNING_KEY = "CELL_KEY" }
     #[test]
     fn service_conditional_requirement_does_not_affect_management_only_selection() {
         let manifest = service_conditional_fixture();
-        assert!(select_social_with_mode(&manifest, "management", None, None).is_ok());
-        assert!(select_social_with_mode(&manifest, "all", Some("static"), None).is_ok());
-        assert!(select_social_with_mode(&manifest, "data", Some("static"), None).is_ok());
+        assert!(select_im_with_mode(&manifest, "management", None, None).is_ok());
+        assert!(select_im_with_mode(&manifest, "all", Some("static"), None).is_ok());
+        assert!(select_im_with_mode(&manifest, "data", Some("static"), None).is_ok());
         for mode in [None, Some("configured"), Some("Static"), Some("static ")] {
-            let error = select_social_with_mode(&manifest, "data", mode, None)
+            let error = select_im_with_mode(&manifest, "data", mode, None)
                 .unwrap_err()
                 .to_string();
             assert!(
-                error.contains("SOCIAL_CONSUL_ENDPOINT"),
+                error.contains("FLARE_IM_CONSUL_ENDPOINT"),
                 "mode={mode:?}: {error}"
             );
         }
         assert!(
-            select_social_with_mode(
+            select_im_with_mode(
                 &manifest,
                 "data",
                 Some("configured"),
@@ -931,7 +931,7 @@ environment_bindings = { SDK_SIGNING_KEY = "CELL_KEY" }
         let mut manifest = service_conditional_fixture();
         manifest.services[1]
             .inherit_env
-            .retain(|name| name != "SOCIAL_REGISTRY_MODE");
+            .retain(|name| name != "FLARE_IM_REGISTRY_MODE");
         assert!(manifest.validate().is_err());
 
         let mut manifest = service_conditional_fixture();
@@ -946,7 +946,7 @@ environment_bindings = { SDK_SIGNING_KEY = "CELL_KEY" }
         let mut manifest = service_conditional_fixture();
         manifest.services[1]
             .environment
-            .insert("SOCIAL_REGISTRY_MODE".into(), "configured".into());
+            .insert("FLARE_IM_REGISTRY_MODE".into(), "configured".into());
         assert!(manifest.validate().is_err());
     }
 

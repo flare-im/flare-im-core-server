@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Flare IM Core 消息链路冒烟（DEP-06 / SEC-07 / S1），两种模式：
 #
-# http（默认）：只走对外入口。经 Edge 调 Social 公共 API 注册并登录两个用户、互加
-# 好友（满足 social 档 PreSend 的好友判定）→ 用 Social 登录返回的 IM 令牌经 Edge 调
+# http（默认）：只走对外入口。经 Edge 调 IM Server 公共 API 注册并登录两个用户、互加
+# 好友（满足 IM 档 PreSend 的好友判定）→ 用 IM Server 登录返回的 IM 令牌经 Edge 调
 # Core api-gateway 发送单聊消息 → 经 Core 会话列表回读 → 在数据库容器内以只读事务
 # SELECT 核对 messages 与 message_write_ledger 已持久化。
 #
@@ -34,9 +34,9 @@ Usage: smoke_message_flow.sh [--mode http|grpc] [--dry-run] [-h|--help]
                 plan, open no connection.
 
 HTTP mode: message-flow smoke through the public Edge. Registers two
-fresh users in an isolated e2e- tenant via the Social public API, makes them
+fresh users in an isolated e2e- tenant via the IM Server public API, makes them
 friends, sends one single-chat message through Core's /api/v1/messages/send
-with the IM token returned by Social login, reads it back through Core's
+with the IM token returned by IM Server login, reads it back through Core's
 conversation list, and verifies persistence with a read-only SELECT executed
 inside the PostgreSQL container.
 
@@ -55,7 +55,7 @@ Optional:
                            SMOKE_BASE_URL (the connection still goes to that host).
   SMOKE_HOST_HEADER        Explicit Host header (default: derived from the URL).
   SMOKE_CORE_API_PREFIX    Edge prefix of the Core API (default: /api).
-  SMOKE_SOCIAL_API_PREFIX  Edge prefix of the Social API (default: /social-api).
+  SMOKE_IM_API_PREFIX  Edge prefix of the IM Server API (default: /im-api).
   SMOKE_PASSWORD_FILE      File holding the password for the two fixture users
                            (mode 600, 8-4096 printable characters). When unset a
                            one-time random password is generated in a private
@@ -183,7 +183,7 @@ require_private_file() {
 run_grpc_mode() {
     local setting
     for setting in SMOKE_BASE_URL SMOKE_CA_FILE SMOKE_SERVER_NAME SMOKE_HOST_HEADER \
-        SMOKE_CORE_API_PREFIX SMOKE_SOCIAL_API_PREFIX SMOKE_PASSWORD_FILE \
+        SMOKE_CORE_API_PREFIX SMOKE_IM_API_PREFIX SMOKE_PASSWORD_FILE \
         SMOKE_CONTAINER_RUNTIME SMOKE_PG_CONTAINER SMOKE_PG_DATABASE SMOKE_PG_USER \
         SMOKE_SKIP_DB_CHECK; do
         if [ -n "${!setting:-}" ]; then
@@ -246,7 +246,7 @@ ca_file="${SMOKE_CA_FILE:-}"
 server_name="${SMOKE_SERVER_NAME:-}"
 host_header_override="${SMOKE_HOST_HEADER:-}"
 core_prefix="${SMOKE_CORE_API_PREFIX-/api}"
-social_prefix="${SMOKE_SOCIAL_API_PREFIX-/social-api}"
+im_prefix="${SMOKE_IM_API_PREFIX-/im-api}"
 password_file="${SMOKE_PASSWORD_FILE:-}"
 container_runtime="${SMOKE_CONTAINER_RUNTIME:-podman}"
 pg_container="${SMOKE_PG_CONTAINER:-}"
@@ -519,7 +519,7 @@ def cmd_conversation_seq(path, conversation_id):
     return 0
 
 
-def cmd_origin(dest, base_url, server_name, host_header, core_prefix, social_prefix):
+def cmd_origin(dest, base_url, server_name, host_header, core_prefix, im_prefix):
     parts = urllib.parse.urlsplit(base_url)
     if parts.scheme not in ("https", "http") or not parts.hostname:
         raise Failure("SMOKE_BASE_URL must be an absolute https:// origin")
@@ -541,7 +541,7 @@ def cmd_origin(dest, base_url, server_name, host_header, core_prefix, social_pre
     if host_header and not HOST_HEADER.match(host_header):
         raise Failure("SMOKE_HOST_HEADER has unexpected characters")
     for name, prefix in (("SMOKE_CORE_API_PREFIX", core_prefix),
-                         ("SMOKE_SOCIAL_API_PREFIX", social_prefix)):
+                         ("SMOKE_IM_API_PREFIX", im_prefix)):
         if not PREFIX.match(prefix) or "/../" in prefix + "/" or "/./" in prefix + "/":
             raise Failure(f"{name} must be empty or a plain /path")
 
@@ -560,7 +560,7 @@ def cmd_origin(dest, base_url, server_name, host_header, core_prefix, social_pre
         f"connect_to={connect_to}",
         f"host_header={host_header}",
         f"core_base={origin}{core_prefix}",
-        f"social_base={origin}{social_prefix}",
+        f"im_base={origin}{im_prefix}",
     ]
     write_private(dest, "\n".join(lines) + "\n")
     return 0
@@ -602,13 +602,13 @@ py() {
 }
 
 py origin "$work_dir/origin.env" "$base_url" "$server_name" "$host_header_override" \
-    "$core_prefix" "$social_prefix" || exit 1
+    "$core_prefix" "$im_prefix" || exit 1
 scheme=""
 origin=""
 connect_to=""
 host_header=""
 core_base=""
-social_base=""
+im_base=""
 while IFS='=' read -r key value; do
     case "$key" in
         scheme) scheme="$value" ;;
@@ -616,7 +616,7 @@ while IFS='=' read -r key value; do
         connect_to) connect_to="$value" ;;
         host_header) host_header="$value" ;;
         core_base) core_base="$value" ;;
-        social_base) social_base="$value" ;;
+        im_base) im_base="$value" ;;
     esac
 done < "$work_dir/origin.env"
 [ -n "$scheme" ] && [ -n "$origin" ] || die "could not derive the request origin"
@@ -663,27 +663,27 @@ now() {
 
 run_id="$(py run-id)" || exit 1
 
-# 两个全新用户：Social 公共 API 注册，再显式登录，取登录返回的 Social 访问令牌
-# （调 Social）与 IM 令牌（调 Core）。
+# 两个全新用户：IM Server 公共 API 注册，再显式登录，取登录返回的 IM Server 访问令牌
+# （调 IM Server）与 IM 令牌（调 Core）。
 register_and_login() {
     local who="$1" login_key registered logged_in
     login_key="smoke-${who}-${run_id}@e2e.invalid"
     py auth-body "$work_dir/register-$who.body" register "$tenant_id" "$login_key" \
         "$password_path" "smoke-${run_id}-${who}" || exit 1
-    api "register-$who" POST "$social_base/api/v1/auth/register" "" "$work_dir/register-$who.body" \
-        || die "Social registration failed (verification-code or invite-only tenants are not supported by this smoke)"
+    api "register-$who" POST "$im_base/api/v1/auth/register" "" "$work_dir/register-$who.body" \
+        || die "IM Server registration failed (verification-code or invite-only tenants are not supported by this smoke)"
     registered="$(py scalar "$work_dir/register-$who.json" user_id)" || exit 1
 
     py auth-body "$work_dir/login-$who.body" login "$tenant_id" "$login_key" \
         "$password_path" "smoke-${run_id}-${who}" || exit 1
-    api "login-$who" POST "$social_base/api/v1/auth/login" "" "$work_dir/login-$who.body" \
-        || die "Social login failed"
+    api "login-$who" POST "$im_base/api/v1/auth/login" "" "$work_dir/login-$who.body" \
+        || die "IM Server login failed"
     logged_in="$(py scalar "$work_dir/login-$who.json" user_id)" || exit 1
-    [ "$logged_in" = "$registered" ] || die "Social login returned a different user than registration"
-    py auth-header "$work_dir/login-$who.json" tokens.access_token "$work_dir/social-$who.auth" \
-        || die "Social login returned no access token"
+    [ "$logged_in" = "$registered" ] || die "IM Server login returned a different user than registration"
+    py auth-header "$work_dir/login-$who.json" tokens.access_token "$work_dir/account-$who.auth" \
+        || die "IM Server login returned no access token"
     py auth-header "$work_dir/login-$who.json" tokens.im_connect_token "$work_dir/im-$who.auth" \
-        || die "Social login returned no IM token; Core requests need it"
+        || die "IM Server login returned no IM token; Core requests need it"
     rm -f "$work_dir/register-$who.body" "$work_dir/login-$who.body"
     printf -v "user_$who" '%s' "$registered"
 }
@@ -695,14 +695,14 @@ register_and_login b
 
 # 好友关系：A 发起、B 同意（对方开启免验证时服务端直接返回已通过）。
 py friend-request-body "$work_dir/friend-request.body" "$user_b" || exit 1
-api friend-request POST "$social_base/api/v1/relations/friend-requests" \
-    "$work_dir/social-a.auth" "$work_dir/friend-request.body" || die "friend request failed"
+api friend-request POST "$im_base/api/v1/relations/friend-requests" \
+    "$work_dir/account-a.auth" "$work_dir/friend-request.body" || die "friend request failed"
 request_status="$(py scalar "$work_dir/friend-request.json" status)" || exit 1
 if [ "$request_status" != "2" ]; then
     request_id="$(py scalar "$work_dir/friend-request.json" request_id)" || exit 1
     py respond-body "$work_dir/friend-accept.body" || exit 1
-    api friend-accept POST "$social_base/api/v1/relations/friend-requests/$request_id/respond" \
-        "$work_dir/social-b.auth" "$work_dir/friend-accept.body" || die "friend request acceptance failed"
+    api friend-accept POST "$im_base/api/v1/relations/friend-requests/$request_id/respond" \
+        "$work_dir/account-b.auth" "$work_dir/friend-accept.body" || die "friend request acceptance failed"
     accepted_status="$(py scalar "$work_dir/friend-accept.json" status)" || exit 1
     [ "$accepted_status" = "2" ] || die "friend request was not accepted (status=$accepted_status)"
 fi
@@ -710,8 +710,8 @@ fi
 # PreSend 用同一个 can_send_message 判定；等关系读侧收敛后再发。
 deadline=$(( $(now) + timeout_seconds ))
 while :; do
-    if api friendship GET "$social_base/api/v1/relations/friends/check/$user_b" \
-        "$work_dir/social-a.auth" "" --quiet; then
+    if api friendship GET "$im_base/api/v1/relations/friends/check/$user_b" \
+        "$work_dir/account-a.auth" "" --quiet; then
         can_send="$(py scalar "$work_dir/friendship.json" can_send_message)" || can_send=""
         [ "$can_send" = "true" ] && break
     fi

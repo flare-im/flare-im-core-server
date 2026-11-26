@@ -4,7 +4,7 @@ Two identities reach Core's management surfaces, and they are verified with two 
 
 | Identity | Who signs it | Where it is carried | Core verifies it with | Who accepts it |
 | --- | --- | --- | --- | --- |
-| Staff context | The Social gateway admin partition, with the Cell key registered as `kid=gateway` | `x-flare-ctx` (the cell-internal signed context, `actor_type=staff`) | The Cell key set: `FLARE_INTERNAL_CTX_PUBLIC_KEYS` layered over `FLARE_INTERNAL_CTX_PUBLIC_KEY`, with `Staff` pinned to `kid=gateway` | Admin Gateway and the admin RPCs of Conversation, Online, Capability and the Storage Reader |
+| Staff context | The IM Server gateway admin partition, with the Cell key registered as `kid=gateway` | `x-flare-ctx` (the cell-internal signed context, `actor_type=staff`) | The Cell key set: `FLARE_INTERNAL_CTX_PUBLIC_KEYS` layered over `FLARE_INTERNAL_CTX_PUBLIC_KEY`, with `Staff` pinned to `kid=gateway` | Admin Gateway and the admin RPCs of Conversation, Online, Capability and the Storage Reader |
 | Platform service assertion | The platform (`flare-platform`), with its own Ed25519 key | `authorization: Bearer <token>` | `FLARE_PLATFORM_PUBLIC_KEY` | Capability `TenantProjection` (subject `flare-platform-worker`) and Online `KickTenant` (subject `flare-platform-control-scheduler`) |
 
 There is no platform-issued employee assertion any more. The former `token_use=admin` / audience `flare-core-admin` token, the console public-key variable and the kit's console verifier are gone; a bearer with an employee subject is `UNAUTHENTICATED` everywhere in Core. Rollback is a redeploy of the previous image set of Core, platform, gateway and console together; there is no compatibility flag that keeps both schemes alive.

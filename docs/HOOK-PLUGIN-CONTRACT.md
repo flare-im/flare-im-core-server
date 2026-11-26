@@ -120,7 +120,7 @@ There are two sources.
 
 | | Deployment file | Database `hook_configs` |
 |---|---|---|
-| Holds | Required policy, such as the Social send policy | Platform and application hooks |
+| Holds | Required policy, such as the IM Server send policy | Platform and application hooks |
 | Change | Edit the deployment, restart | Takes effect in about a second |
 | At startup | Missing or invalid: the service exits | Unreadable: the service does not become ready |
 | Target | Internal | gRPC or webhook |
@@ -129,7 +129,7 @@ There are two sources.
 configured file or directory is mandatory: a missing path, unreadable file, malformed TOML or
 unreadable directory entry aborts startup. Multiple explicit sources are merged in their configured
 order (directory files sort by name). No implicit `config/hooks.toml` path can shadow the supplied
-Social profile. With no configured source, the embedded empty `hooks.core.toml` profile is used.
+IM Server profile. With no configured source, the embedded empty `hooks.core.toml` profile is used.
 Startup logs the source, profile and hook counts; the dispatcher also logs its installed counts.
 Container deployments use `MESSAGE_INGEST_HOOKS_CONFIG=/etc/flare/config/hooks.toml`. Message
 Ingest writes a summary of what it installed to `hook_deployment_summary`, without secrets, header

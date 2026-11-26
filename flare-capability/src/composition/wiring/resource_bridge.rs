@@ -85,13 +85,13 @@ pub async fn compose(
         Err(std::env::VarError::NotPresent) => return Ok(None),
         Err(_) => return Err(invalid()),
     };
-    let social = match std::env::var("FLARE_PLUGIN_RESOURCE_SOCIAL_GROUP_URL") {
+    let group_authority = match std::env::var("FLARE_PLUGIN_RESOURCE_SOCIAL_GROUP_URL") {
         Ok(value) => Some(value),
         Err(std::env::VarError::NotPresent) => None,
         Err(_) => return Err(invalid()),
     };
     if !flare_im_core_capability_core::plugin::runtime::valid_grpc_authority(&conversation)
-        || social.as_ref().is_some_and(|url| {
+        || group_authority.as_ref().is_some_and(|url| {
             !flare_im_core_capability_core::plugin::runtime::valid_grpc_authority(url)
         })
     {
@@ -151,7 +151,7 @@ pub async fn compose(
             verifier,
             Arc::new(GrpcResourceAccess {
                 conversation_authority: conversation,
-                social_group_authority: social,
+                social_group_authority: group_authority,
                 signer: service_signer,
             }),
             budget,

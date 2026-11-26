@@ -12,7 +12,7 @@ usage() {
 Usage: smoke.sh [options]
 
 Run the Flare IM message-flow smoke test. It only uses the public Edge
-(Social login + Core HTTP API), so the deployment needs Edge and Social in
+(IM Server login + Core HTTP API), so the deployment needs Edge and IM Server in
 front of this Core; a Core-only bundle cannot pass it.
 
 Options:

@@ -169,7 +169,7 @@ pub(super) async fn send(
 mod tests {
     use super::*;
     #[test]
-    fn input_is_closed_bounded_and_cannot_declare_user_or_social_event_identity() {
+    fn input_is_closed_bounded_and_cannot_declare_user_or_business_event_identity() {
         let valid = serde_json::json!({"client_msg_id":uuid::Uuid::new_v4(),"kind":"maintenance","body":"scheduled maintenance"});
         assert!(
             serde_json::from_value::<Input>(valid.clone())
@@ -187,7 +187,7 @@ mod tests {
             v[field] = serde_json::json!("forged");
             assert!(serde_json::from_value::<Input>(v).is_err());
         }
-        for kind in ["social.group.created", "", " a", "a/b"] {
+        for kind in ["im.group.created", "", " a", "a/b"] {
             let mut v = valid.clone();
             v["kind"] = kind.into();
             assert!(!serde_json::from_value::<Input>(v).unwrap().valid());

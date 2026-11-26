@@ -21,7 +21,7 @@ struct OwnerFixture {
     verifier: SignedContextVerifier,
     member: AtomicBool,
     mismatch: AtomicBool,
-    social_hits: AtomicUsize,
+    business_hits: AtomicUsize,
     /// The conversation's members (not left), in Conversation's page order.
     roster: Vec<(String, String)>,
     /// Members who hid the conversation from their own list: Conversation leaves them
@@ -51,7 +51,7 @@ impl OwnerFixture {
     fn actor<T>(&self, request: &Request<T>) {
         assert!(
             request.metadata().get("x-flare-plugin-call").is_none(),
-            "never forward plugin tickets to public IM/Social"
+            "never forward plugin tickets to public IM/business layer"
         );
         let claims = self
             .verifier
@@ -183,7 +183,7 @@ impl PluginResourceBackend for OwnerFixture {
         request: Request<GenericRequest>,
     ) -> std::result::Result<Response<GenericResponse>, Status> {
         self.actor(&request);
-        self.social_hits.fetch_add(1, Ordering::SeqCst);
+        self.business_hits.fetch_add(1, Ordering::SeqCst);
         let request = request.into_inner();
         assert_eq!(request.operation, "social.group.member.read");
         assert!(request.metadata.is_empty());
@@ -242,7 +242,7 @@ async fn harness() -> Harness {
         .unwrap(),
         member: AtomicBool::new(true),
         mismatch: AtomicBool::new(false),
-        social_hits: AtomicUsize::new(0),
+        business_hits: AtomicUsize::new(0),
         roster: roster(),
         hidden: vec!["u3".to_string()],
         lookup: AtomicBool::new(true),
@@ -360,21 +360,21 @@ async fn resource_wire_uses_user_context_derived_group_and_whitelisted_views() {
     };
     let member = adapter.read(actor, &request).await.unwrap();
     assert_eq!(member["groupId"], "group-derived-from-im");
-    assert_eq!(owner.social_hits.load(Ordering::SeqCst), 1);
+    assert_eq!(owner.business_hits.load(Ordering::SeqCst), 1);
     owner.member.store(false, Ordering::SeqCst);
     assert!(adapter.read(actor, &request).await.is_err());
     assert_eq!(
-        owner.social_hits.load(Ordering::SeqCst),
+        owner.business_hits.load(Ordering::SeqCst),
         1,
-        "IM owner denies before Social is reached"
+        "IM owner denies before the business layer is reached"
     );
     owner.member.store(true, Ordering::SeqCst);
     owner.mismatch.store(true, Ordering::SeqCst);
     assert!(adapter.read(actor, &request).await.is_err());
     assert_eq!(
-        owner.social_hits.load(Ordering::SeqCst),
+        owner.business_hits.load(Ordering::SeqCst),
         1,
-        "mismatched IM identity denied before Social"
+        "mismatched IM identity denied before the business layer"
     );
     harness.finish().await;
 }

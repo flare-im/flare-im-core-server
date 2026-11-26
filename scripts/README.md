@@ -67,7 +67,7 @@ cargo run --example chatroom_client -- user2
 
 ### 4. 验证消息收发读链路
 
-消息流烟测只走对外入口（经 Edge 的 HTTPS），需要 Edge + Core + Social + PostgreSQL 全栈，单独启动 Core 不够：用 Social 公共 API 在隔离的 `e2e-` 租户里注册、登录两个新用户并互加好友，再用 Social 登录返回的 IM 令牌经 Core api-gateway 发送一条单聊消息、经会话列表回读，最后在数据库容器内以只读事务核对落库：
+消息流烟测只走对外入口（经 Edge 的 HTTPS），需要 Edge + Core + IM Server + PostgreSQL 全栈，单独启动 Core 不够：用 IM Server 公共 API 在隔离的 `e2e-` 租户里注册、登录两个新用户并互加好友，再用 IM Server 登录返回的 IM 令牌经 Core api-gateway 发送一条单聊消息、经会话列表回读，最后在数据库容器内以只读事务核对落库：
 
 ```bash
 SMOKE_BASE_URL=https://im.example.test:18443 \
@@ -78,7 +78,7 @@ SMOKE_PG_CONTAINER=<postgres 容器名> \
 ```
 
 脚本检查：
-- 发送：`POST {Edge}/api/api/v1/messages/send` 成功并返回正的会话序号，Bearer 为 Social 登录返回的 IM 令牌
+- 发送：`POST {Edge}/api/api/v1/messages/send` 成功并返回正的会话序号，Bearer 为 IM Server 登录返回的 IM 令牌
 - 回读：收发双方 `GET {Edge}/api/api/v1/conversations` 中该会话的 `max_seq` 不低于发送序号
 - 持久化：`messages` 有该条记录，`message_write_ledger.write_state` 至少达到 `archive_persisted`
 
@@ -137,7 +137,7 @@ PLUGIN_SMOKE_DIR=/tmp/plugin-smoke ./scripts/smoke_plugin_lifecycle.sh
 | 脚本 | 说明 | 用途 |
 |------|------|------|
 | `check_services.sh` | 检查服务状态 | 验证服务是否正常运行 |
-| `check_schema_parity.sh` | 只读校验迁移账本与完整逻辑结构 | 显式 DATABASE_URL/PG*；缺账本、pending、断连、checksum/结构漂移均失败；不混入 Social SQL |
+| `check_schema_parity.sh` | 只读校验迁移账本与完整逻辑结构 | 显式 DATABASE_URL/PG*；缺账本、pending、断连、checksum/结构漂移均失败；不混入 IM Server SQL |
 | `start_client.sh` | 启动客户端 | 快速启动聊天客户端 |
 | `migrate_db.sh` | Core 原子迁移账本 | migrations/*.sql；非破坏性升级，不执行 init.sql |
 | `dev_reset_db.sh` | 显式开发重置 | 删除 Core 数据；仅 make dev-reset + FLARE_ALLOW_DEV_RESET=1 |

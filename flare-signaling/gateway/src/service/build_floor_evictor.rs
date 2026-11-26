@@ -456,7 +456,7 @@ mod tests {
         assert!(!is_client_policy_topic(
             flare_im_core_service_kit::tenant_notice::PLUGIN_CATALOG_TOPIC
         ));
-        assert!(!is_client_policy_topic("social.features"));
+        assert!(!is_client_policy_topic("im.features"));
     }
 
     struct Silent {

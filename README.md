@@ -182,7 +182,7 @@ flowchart LR
 Chinese documentation for[README](./README.zh-CN.md) · [QUICKSTART](./docs/QUICKSTART.zh-CN.md) ·
 [INTEGRATION](./docs/INTEGRATION.zh-CN.md)
 
-## When you need identity and social features
+## When you need identity and IM business features
 
 Friends, group governance and moments are available as a commercial layer speaking the
 same protocol — the interfaces above do not change. See [GOVERNANCE.md](.github/GOVERNANCE.md).

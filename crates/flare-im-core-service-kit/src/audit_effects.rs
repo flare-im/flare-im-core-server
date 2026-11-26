@@ -209,7 +209,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_effect_event_has_the_social_shape() {
+    fn the_effect_event_has_the_business_layer_shape() {
         let event = EffectEvent {
             event: EFFECT_EVENT,
             request_id: "req-1",

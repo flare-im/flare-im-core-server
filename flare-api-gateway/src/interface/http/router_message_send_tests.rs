@@ -104,7 +104,7 @@ impl MessageSendService for FakeIngest {
             // 旧版摄入的必需 Hook 超时、阶段超时都是这个形态。
             "group:deadline" => Err(tonic::Status::from(
                 ErrorBuilder::new(ErrorCode::OperationTimeout, "pre-send hook timed out")
-                    .details("hook=social-policy-pre-send at 10.0.0.7")
+                    .details("hook=im-policy-pre-send at 10.0.0.7")
                     .build_error(),
             )),
             // 摄入侧判消息不合法：领域校验的 InvalidParameter 经 `Status::from` 带结构化详情，
@@ -362,7 +362,7 @@ async fn ingest_deadline_exceeded_is_a_retryable_503_not_a_500() {
     assert_eq!(body["code"], json!(503), "{body}");
     assert_eq!(body["reason"], json!("SERVICE_UNAVAILABLE"), "{body}");
     assert!(!body.to_string().contains("10.0.0.7"), "{body}");
-    assert!(!body.to_string().contains("social-policy"), "{body}");
+    assert!(!body.to_string().contains("im-policy"), "{body}");
 }
 
 /// 调用方没带 `client_msg_id` 时网关自己生成一个，这个 id 要出现在每个应答里（响应头

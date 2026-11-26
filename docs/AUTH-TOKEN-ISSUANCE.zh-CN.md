@@ -14,10 +14,10 @@
 | 形态 | 谁签发/刷新 | 谁校验 | 客户端拿 token 的方式 |
 |---|---|---|---|
 | **只用 core** | `flare-api-gateway` 暴露 `/api/v1/auth/tokens`（签发）与 `/api/v1/auth/tokens/refresh`（刷新），生命周期实现在 `flare-server-core::auth::issuer`，网关只做路由 | 各网关 `core_jwt` 模式 | **SDK 托管**：配置 `auth.tokenEndpoint`，`login(userId)` 不传 token，SDK 自己去网关取并到期前刷新 |
-| **flare-im** | `flare-user` 登录返回 `im_connect_token`（`local_generate`），刷新走 `flare-user` 的 refresh；或 `hook` 模式由业务系统签 | 网关信任 social issuer，或 `http_hook` 回调 social | **应用托管**：social SDK 已把 `im_connect_token` 作为显式 token 传给 core `login`，刷新后调 `update_access_token`（现状已如此，本次只验证不改） |
+| **flare-im** | `flare-user` 登录返回 `im_connect_token`（`local_generate`），刷新走 `flare-user` 的 refresh；或 `hook` 模式由业务系统签 | 网关信任 IM Server issuer，或 `http_hook` 回调 IM Server | **应用托管**：IM SDK 已把 `im_connect_token` 作为显式 token 传给 core `login`，刷新后调 `update_access_token`（现状已如此，本次只验证不改） |
 | **自建业务** | 业务后端自己签（持有密钥或调网关签发接口，用 app 凭据） | `core_jwt`（trusted issuer）或 `http_hook` | **应用托管**：同上，业务 App 调自家登录接口拿 token，传给 `login(userId, token)`；监听 `TOKEN_EXPIRED` 后刷新并 `update_access_token` |
 
-客户端只有两条路：**SDK 托管**（core-only）与**应用托管**（social / 自建）。两条路都不接触签名密钥。
+客户端只有两条路：**SDK 托管**（core-only）与**应用托管**（IM SDK / 自建）。两条路都不接触签名密钥。
 `sdk.generate_core_token` 从五端契约中删除；`CoreTokenConfig` 只留给服务端 crate 与测试。
 
 ## 3. 网关 API（core-only 形态）
@@ -79,7 +79,7 @@
 - core SDK：`login` 无 token 走网关的单测（mock HTTP）；刷新调度单测；契约 codegen-check。
 - 生产 118.107.9.221：网关镜像重建部署（`FLARE_API_GATEWAY_AUTH_DEV_ISSUE=true`），web 只输用户 ID 登录成功；
   iOS 模拟器同样只输用户 ID 登录。
-- social：flare-im e2e 里登录→IM 连接路径不变（回归）。
+- IM SDK：flare-im e2e 里登录→IM 连接路径不变（回归）。
 
 ## 6. Token 验证（Validation）：core 独立 / 三方接入 / 二者混合
 

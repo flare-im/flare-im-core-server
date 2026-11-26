@@ -359,7 +359,7 @@ never from the body or caller metadata.
 | End a user's sessions | `flare.auth_revoke.v1.AuthRevocationService.RevokeIdentitySessions` (Online) | Kicks the sessions' connections; revoked `sid`s are refused at admission. |
 | Purge or clear history | `ConversationManageService.PurgeConversationHistory` / `ClearConversationHistory` | As before. |
 
-> Don't want to build these? Identity and social features (friends, group governance,
+> Don't want to build these? Identity and IM business features (friends, group governance,
 > moments) exist as a commercial layer speaking the same protocol; the interfaces above do
 > not change.
 

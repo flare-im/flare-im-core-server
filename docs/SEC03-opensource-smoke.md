@@ -18,7 +18,7 @@ Core/迁移镜像、基础设施镜像，以及同级 Core SDK。默认镜像选
 服务器是真实 Core 监管容器，依赖随机独占 PostgreSQL/Redis/NATS/RustFS 容器。
 新库通过真实 Core 迁移器全量建库、schema/checksum验收，不 baseline adopt；运行
 账号仅 DML、无迁移账本写权限。每轮独立 Cell 密钥，NATS 专网仅 Core/NATS且使用
-Core凭据。没有 Social、Control、Management、Console/SFU 或安装库依赖。
+Core凭据。没有 IM Server、Control、Management、Console/SFU 或安装库依赖。
 这不是 SaaS 九容器全栈：SDK 是宿主机进程，服务和基础设施是容器。
 
 工具调用原 `smoke_opensource.sh` 的六个真实 SDK 示例。没有 GNU timeout/gtimeout

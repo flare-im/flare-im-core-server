@@ -267,7 +267,7 @@ WebHook、本地插件。契约与配置方式见 [`flare-capability/README.md`]
 | 结束用户会话 | `flare.auth_revoke.v1.AuthRevocationService.RevokeIdentitySessions`（Online） | 踢掉这些会话的连接；被吊销的 `sid` 建连时被拒。 |
 | 清除或清空历史 | `ConversationManageService.PurgeConversationHistory` / `ClearConversationHistory` | 同前。 |
 
-> 不想自己实现这些？身份与社交业务（好友、群治理、朋友圈）有现成的商业版本，
+> 不想自己实现这些？身份与 IM 业务（好友、群治理、朋友圈）有现成的商业版本，
 > 与开源部分同一套协议，接口不变。
 
 ---

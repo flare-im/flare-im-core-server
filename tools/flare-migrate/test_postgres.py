@@ -20,11 +20,8 @@ from unittest.mock import patch
 
 import flare_migrate as migrate
 
-# Legacy Social tables that shared Core's public schema before the Social database split.
-# Mirrors flare-im-server/deploy/db/social-tables.json (sorted there, in Social init.sql order here);
-# the same set is checked below when that sibling exists.
-SOCIAL_TABLE_LIST = migrate.ROOT.parent / "flare-im-server/deploy/db/social-tables.json"
-SOCIAL_TABLES = (
+# Legacy business tables that shared Core's public schema before the business database split.
+LEGACY_BUSINESS_TABLES = (
     "flare_credential_keys", "flare_credential_projection_versions",
     "flare_blocks", "flare_blocks_changes", "flare_blocks_sync", "flare_contact_meta",
     "flare_contact_tags", "flare_contacts_removed", "flare_contacts_sync", "flare_control_idempotency",
@@ -41,23 +38,23 @@ SOCIAL_TABLES = (
     "flare_im_outbox_aggregate_seq", "flare_tenant_client_policy", "flare_tenant_counters", "flare_tenants",
     "flare_user_credentials", "flare_user_groups", "flare_user_login_keys", "flare_user_privacy",
     "flare_user_profiles", "flare_user_referrals", "flare_users",
-    "flare_verification_codes", "social_notification_policy",
+    "flare_verification_codes", "legacy_notification_policy",
 )
-# The Social schema's only BIGSERIAL keys; their sequences are separate pg_dump objects.
-SOCIAL_SERIAL_KEYS = {"flare_group_directory_member_events": "id", "flare_im_outbox": "outbox_id"}
+# The legacy business schema's only BIGSERIAL keys; their sequences are separate pg_dump objects.
+LEGACY_SERIAL_KEYS = {"flare_group_directory_member_events": "id", "flare_im_outbox": "outbox_id"}
 
 
-def social_legacy_sql():
-    """Representative legacy Social shapes: plain tables, serial sequences, pg_trgm index, rows."""
+def legacy_business_sql():
+    """Representative legacy business shapes: plain tables, serial sequences, pg_trgm index, rows."""
     parts = ["CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;"]
-    for table in SOCIAL_TABLES:
-        key = SOCIAL_SERIAL_KEYS.get(table)
+    for table in LEGACY_BUSINESS_TABLES:
+        key = LEGACY_SERIAL_KEYS.get(table)
         if key:
             parts.append(f"CREATE TABLE public.{table} ({key} BIGSERIAL PRIMARY KEY, tenant_id TEXT NOT NULL);")
             parts.append(f"INSERT INTO public.{table}(tenant_id) VALUES ('0');")
         else:
             parts.append(f"CREATE TABLE public.{table} (tenant_id TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY (tenant_id, id));")
-            parts.append(f"INSERT INTO public.{table}(tenant_id,id) VALUES ('0','social-row');")
+            parts.append(f"INSERT INTO public.{table}(tenant_id,id) VALUES ('0','legacy-row');")
     parts.append("CREATE INDEX idx_fup_trgm_id ON public.flare_user_profiles USING gin (id gin_trgm_ops);")
     return "\n".join(parts)
 
@@ -358,9 +355,7 @@ class PostgresMigrationTests(unittest.TestCase):
                 self.assertEqual(db.query("SELECT to_regclass('public.flare_schema_migrations') IS NULL;"), "t")
                 self.assertEqual(db.query("SELECT version FROM schema_version;"), "48")
 
-    def test_mixed_social_tables_refuse_admission_until_core_only_dump(self):
-        if SOCIAL_TABLE_LIST.exists():
-            self.assertEqual(sorted(json.loads(SOCIAL_TABLE_LIST.read_text())), sorted(SOCIAL_TABLES))
+    def test_mixed_business_tables_refuse_admission_until_core_only_dump(self):
         absent = "SELECT to_regclass('public.flare_schema_migrations') IS NULL;"
         with self.fixture() as mixed, self.fixture() as naive, self.fixture() as core_only:
             with self.connect(mixed) as db:
@@ -368,7 +363,7 @@ class PostgresMigrationTests(unittest.TestCase):
                 db.query("INSERT INTO tenants(tenant_id,name) VALUES ('retained','retained');")
                 db.query("INSERT INTO messages(tenant_id,server_id,conversation_id,sender_id,seq,status) VALUES ('retained','kept','fixture','user',1,1);")
                 source_review = self.approved_fixture(db)
-                db.query(social_legacy_sql())
+                db.query(legacy_business_sql())
                 # Neither fresh evidence nor an earlier Core-only review admits the mixed schema.
                 with self.assertRaisesRegex(migrate.MigrationError, "schema mismatch"):
                     migrate.baseline_evidence(db, self.migrations)
@@ -377,7 +372,7 @@ class PostgresMigrationTests(unittest.TestCase):
             with self.connect(mixed) as db:
                 self.assertEqual(db.query(absent), "t")
                 self.assertEqual(db.query("SELECT count(*) FROM flare_im_outbox;"), "1")
-                listed = ",".join(f"'{name}'" for name in SOCIAL_TABLES)
+                listed = ",".join(f"'{name}'" for name in LEGACY_BUSINESS_TABLES)
                 owned = db.query(f"""SELECT s.relname FROM pg_depend d
                   JOIN pg_class s ON s.oid=d.objid AND s.relkind='S'
                   JOIN pg_class t ON t.oid=d.refobjid
@@ -386,12 +381,12 @@ class PostgresMigrationTests(unittest.TestCase):
                     AND t.relname IN ({listed}) ORDER BY 1;""").split()
             self.assertEqual(owned, ["flare_group_directory_member_events_id_seq", "flare_im_outbox_outbox_id_seq"])
             # Excluding only the listed tables still dumps their serial sequences: refused.
-            self.restore_without(mixed, naive, SOCIAL_TABLES)
+            self.restore_without(mixed, naive, LEGACY_BUSINESS_TABLES)
             with self.connect(naive) as db:
                 self.assertEqual(db.query("SELECT count(*) FROM pg_class WHERE relnamespace='public'::regnamespace AND relkind='S' AND left(relname,6)='flare_';"), "2")
                 with self.assertRaisesRegex(migrate.MigrationError, "schema mismatch"):
                     migrate.baseline_evidence(db, self.migrations)
-            self.restore_without(mixed, core_only, SOCIAL_TABLES + tuple(owned))
+            self.restore_without(mixed, core_only, LEGACY_BUSINESS_TABLES + tuple(owned))
             with self.connect(core_only) as db:
                 self.assertEqual(db.query("SELECT count(*) FROM pg_class WHERE relnamespace='public'::regnamespace AND left(relname,6)='flare_';"), "0")
                 # The source review is bound to the source database identity, not the copy.

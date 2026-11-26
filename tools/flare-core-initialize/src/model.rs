@@ -7,13 +7,13 @@ use sqlx::PgConnection;
 pub const CURRENT_VERSION: i16 = 4;
 pub const V1_SQL: &str = include_str!("../../../initial/versions/v1/schema.sql");
 pub const V1_SEEDS: &str = include_str!("../../../initial/versions/v1/seeds.sql");
-pub const V1_DIGEST: &str = "0ef150419f08a05d966226025d426e7cb2cf6013d976565f0002e9b733275093";
+pub const V1_DIGEST: &str = "7f521888e5021a01317c5cb4711c8334e026e35b64b91e0a4f1994a981150468";
 pub const V2_SQL: &str = include_str!("../../../initial/versions/v2/schema.sql");
 pub const V2_SEEDS: &str = include_str!("../../../initial/versions/v2/seeds.sql");
-pub const V2_DIGEST: &str = "3e882365f055b204d38c8667bed194ee8393d7cf25dfe670fc7401fdba808f4f";
+pub const V2_DIGEST: &str = "aa8f082c82c1be68bd27cda3b7848905f5633414d23c00793fe229c965a43688";
 pub const V3_SQL: &str = include_str!("../../../initial/versions/v3/schema.sql");
 pub const V3_SEEDS: &str = include_str!("../../../initial/versions/v3/seeds.sql");
-pub const V3_DIGEST: &str = "90acd60d209939d9973e484dae2d132fba692ee51f5e92bd44fa09e2e7c06afd";
+pub const V3_DIGEST: &str = "7277952012f7bc4f7d166332fdf64b245e494bdd98fc7f024da0de69810ca2ec";
 /// Accepted v1 -> v2 forward DDL (released with v2; never edited).
 pub const V2_UPGRADE_SQL: &str =
     include_str!("../../../initial/upgrades/0002_application_media.sql");

@@ -1,5 +1,5 @@
 {
-  "bundleSha256": "90acd60d209939d9973e484dae2d132fba692ee51f5e92bd44fa09e2e7c06afd",
+  "bundleSha256": "7277952012f7bc4f7d166332fdf64b245e494bdd98fc7f024da0de69810ca2ec",
   "environment": {
     "postgresMajor": 16,
     "timescaledb": "2.30.0"
@@ -21953,14 +21953,14 @@
   "sourceSha256": {
     "initial/database.sql": "8f16ea0bd02305b05a7d18035d555900f5ac3eb097d32b161fbf2f4db9df803d",
     "initial/roles.sql": "00eb565dfb2df61632c2322abbb46566cb946b67fd2fb462aad55f1b8e0675e1",
-    "initial/schema.sql": "daea325af8deb3e8997ca242e82856744bc4f8a34bfea8965b7ae9957c4bd95e",
+    "initial/schema.sql": "ad6e8333dd9beb1a98d9900b5d017e835eb397552623ef032ba09d8bbdf47647",
     "initial/seeds.sql": "138a2fff772c1c6fe964a07c3c34f28ae780f42cf068c0f21ef5a34d12dce470",
     "initial/upgrades/0002_application_media.sql": "68ddc40bdb0ebf4b43105fda77ef8e334a033b3c543784b5cfb12411482f3309",
     "initial/upgrades/0003_plugin_web_bundles.sql": "b92d7a88f7560a448237ab96a21d362c182ba9a1df76274450f412aafe62744b",
     "initial/upgrades/catalog.sql": "cd270e141fe5d1cbf51cde3ac3fcb580de1e60d408372ee2c7e51ccc820cb0fd",
-    "initial/versions/v1/schema.sql": "e0f45478ea92d03dd54375155e3966322d3708a021d11acfce6bd54ba570c236",
+    "initial/versions/v1/schema.sql": "d1c5b0d9fb62a17642fc3d6386e52d6caac7124b6eda50a6271f385e7af97654",
     "initial/versions/v1/seeds.sql": "138a2fff772c1c6fe964a07c3c34f28ae780f42cf068c0f21ef5a34d12dce470",
-    "initial/versions/v2/schema.sql": "2a8aed950572af85ae82555a254085ace7be75ad2a2f4bb62ac6024297c60237",
+    "initial/versions/v2/schema.sql": "58a7cd06a8bb28242c9f5ec675babcf4fd793984621bfc0a3486970c2969d700",
     "initial/versions/v2/seeds.sql": "138a2fff772c1c6fe964a07c3c34f28ae780f42cf068c0f21ef5a34d12dce470"
   },
   "version": 3

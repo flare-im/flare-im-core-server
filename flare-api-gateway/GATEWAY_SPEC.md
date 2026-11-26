@@ -64,7 +64,7 @@ REST 命名规则：
 
 ### 4.1 入站认证
 
-网关从请求中提取认证材料，但具体 token 校验、签发、刷新、撤销、会话存储必须下沉到 `flare-server-core` auth provider / `TokenIssuer` 或业务认证系统。Gateway 只消费标准 principal，不拥有 token 生命周期；客户端也不再本地签发（core-only 形态由 SDK 向网关取 token，social / 自建业务由应用取）。
+网关从请求中提取认证材料，但具体 token 校验、签发、刷新、撤销、会话存储必须下沉到 `flare-server-core` auth provider / `TokenIssuer` 或业务认证系统。Gateway 只消费标准 principal，不拥有 token 生命周期；客户端也不再本地签发（core-only 形态由 SDK 向网关取 token，IM SDK / 自建业务由应用取）。
 
 网关从以下来源恢复上下文：
 

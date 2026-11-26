@@ -1,5 +1,5 @@
 -- 插件注册表：版本、命名空间、素材、部署，以及每个应用的期望、配置和事实。
--- 换一个没有市场的部署也需要这些，所以归 Core；上架、申请和绑定留在 Social。
+-- 换一个没有市场的部署也需要这些，所以归 Core；上架、申请和绑定留在业务层。
 CREATE TABLE plugin_versions (
  plugin_id varchar(128) NOT NULL,
  plugin_version varchar(64) NOT NULL,
@@ -50,7 +50,7 @@ CREATE TABLE plugin_deployments (
  FOREIGN KEY(plugin_id,plugin_version,manifest_digest) REFERENCES plugin_versions(plugin_id,plugin_version,manifest_digest)
 );
 CREATE INDEX idx_plugin_deployments_release ON plugin_deployments(plugin_id,plugin_version,manifest_digest,created_at);
--- binding_id 是 Social 的绑定 ID，也是 grant_id。一个应用的同一插件可以有多行（升级期间两个版本）。
+-- binding_id 是业务层的绑定 ID，也是 grant_id。一个应用的同一插件可以有多行（升级期间两个版本）。
 CREATE TABLE plugin_app_states (
  app_id text NOT NULL CHECK(app_id ~ '^[0-9A-Za-z_-]{1,32}$'),
  binding_id varchar(128) NOT NULL,

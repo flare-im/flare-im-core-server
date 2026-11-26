@@ -3,8 +3,8 @@
 
 Runs the real script against recording stubs of curl, podman, docker, grpcurl
 and psql placed first on PATH; no network, container or database is touched.
-The stub curl is a tiny fake of the Edge routes and enforces that Social calls
-carry the Social access token and Core calls carry the IM token.
+The stub curl is a tiny fake of the Edge routes and enforces that IM Server calls
+carry the IM Server access token and Core calls carry the IM token.
 
 Main guarantees asserted:
   * the HTTP mode never sends identity headers (x-tenant-id, x-user-id,
@@ -48,8 +48,8 @@ CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 
 USERS = {"a": "10001", "b": "10002"}
 TOKENS = {
-    ("access", "10001"): "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMDAwMSJ9.social-access-signature-a",
-    ("access", "10002"): "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMDAwMiJ9.social-access-signature-b",
+    ("access", "10001"): "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMDAwMSJ9.im-access-signature-a",
+    ("access", "10002"): "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMDAwMiJ9.im-access-signature-b",
     ("im", "10001"): "eyJhbGciOiJFZERTQSJ9.eyJzdWIiOiIxMDAwMSJ9.im-connect-signature-a",
     ("im", "10002"): "eyJhbGciOiJFZERTQSJ9.eyJzdWIiOiIxMDAwMiJ9.im-connect-signature-b",
 }
@@ -62,7 +62,7 @@ log_dir = os.environ["FAKE_LOG_DIR"]
 tokens = json.loads(os.environ["FAKE_TOKENS"])
 users = json.loads(os.environ["FAKE_USERS"])
 fail = os.environ.get("FAKE_FAIL", "")
-social = os.environ.get("FAKE_SOCIAL_PREFIX", "/social-api") + "/api/v1"
+im_api = os.environ.get("FAKE_IM_PREFIX", "/im-api") + "/api/v1"
 core = os.environ.get("FAKE_CORE_PREFIX", "/api") + "/api/v1"
 state_path = os.path.join(log_dir, "state.json")
 state = json.load(open(state_path)) if os.path.exists(state_path) else {"passwords": {}, "friends": False}
@@ -128,13 +128,13 @@ def user_for(login_key):
     return users["a"] if login_key.startswith("smoke-a-") else users["b"]
 
 status, payload = 404, {"code": 404, "reason": "NOT_FOUND"}
-if path == social + "/auth/register" and rec["method"] == "POST":
+if path == im_api + "/auth/register" and rec["method"] == "POST":
     if body.get("tenant_id") != os.environ["FAKE_TENANT"]:
         status, payload = err(404, 404, "TENANT_NOT_FOUND")
     else:
         state["passwords"][body["login_key"]] = body["password"]
         status, payload = session(user_for(body["login_key"]))
-elif path == social + "/auth/login" and rec["method"] == "POST":
+elif path == im_api + "/auth/login" and rec["method"] == "POST":
     uid = user_for(body["login_key"])
     if fail == "login":
         status, payload = err(401, 401, "INVALID_CREDENTIALS",
@@ -143,18 +143,18 @@ elif path == social + "/auth/login" and rec["method"] == "POST":
         status, payload = err(401, 401, "INVALID_CREDENTIALS")
     else:
         status, payload = session(uid)
-elif path == social + "/relations/friend-requests" and rec["method"] == "POST":
+elif path == im_api + "/relations/friend-requests" and rec["method"] == "POST":
     if who("access") != users["a"] or body.get("target_user_id") != users["b"]:
         status, payload = err(401, 401, "UNAUTHORIZED")
     else:
         status, payload = ok({"request_id": "fr-1", "status": 1})
-elif path == social + "/relations/friend-requests/fr-1/respond" and rec["method"] == "POST":
+elif path == im_api + "/relations/friend-requests/fr-1/respond" and rec["method"] == "POST":
     if who("access") != users["b"] or body != {"accept": True}:
         status, payload = err(401, 401, "UNAUTHORIZED")
     else:
         state["friends"] = True
         status, payload = ok({"request_id": "fr-1", "status": 2})
-elif path == social + "/relations/friends/check/" + users["b"] and rec["method"] == "GET":
+elif path == im_api + "/relations/friends/check/" + users["b"] and rec["method"] == "GET":
     if who("access") != users["a"]:
         status, payload = err(401, 401, "UNAUTHORIZED")
     else:
@@ -163,7 +163,7 @@ elif path == core + "/messages/send" and rec["method"] == "POST":
     if who("im") != users["a"]:
         status, payload = err(401, 401, "UNAUTHORIZED", "IM token required")
     elif not state["friends"]:
-        status, payload = err(200, 1, "SOCIAL_NOT_FRIEND")
+        status, payload = err(200, 1, "IM_NOT_FRIEND")
     elif fail == "send":
         status, payload = err(500, 500, "MESSAGE_SEND_FAILED")
     else:
@@ -327,9 +327,9 @@ class SmokeMessageFlowTests(unittest.TestCase):
         urls = [(rec["method"], rec["url"]) for rec in run.curl]
         self.assertIn(("POST", f"{BASE_URL}/api/api/v1/messages/send"), urls)
         self.assertIn(("GET", f"{BASE_URL}/api/api/v1/conversations?limit=100"), urls)
-        self.assertIn(("POST", f"{BASE_URL}/social-api/api/v1/auth/register"), urls)
-        self.assertIn(("POST", f"{BASE_URL}/social-api/api/v1/auth/login"), urls)
-        self.assertIn(("POST", f"{BASE_URL}/social-api/api/v1/relations/friend-requests"), urls)
+        self.assertIn(("POST", f"{BASE_URL}/im-api/api/v1/auth/register"), urls)
+        self.assertIn(("POST", f"{BASE_URL}/im-api/api/v1/auth/login"), urls)
+        self.assertIn(("POST", f"{BASE_URL}/im-api/api/v1/relations/friend-requests"), urls)
         for rec in run.curl:
             self.assertEqual(rec["opts"].get("--cacert"), str(self.ca_file))
             self.assertEqual(rec["opts"].get("--proto"), "=https")
@@ -344,7 +344,7 @@ class SmokeMessageFlowTests(unittest.TestCase):
         self.assertEqual(body["conversation_type"], 1)
         self.assertIn(f"Authorization: Bearer {TOKENS[('im', USERS['a'])]}", send["headers"])
         for rec in run.curl:
-            if "/social-api/" in rec["url"] and "/auth/" not in rec["url"]:
+            if "/im-api/" in rec["url"] and "/auth/" not in rec["url"]:
                 self.assertTrue(any(h.startswith("Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.")
                                     for h in rec["headers"]), rec["url"])
             if "/auth/" in rec["url"]:
@@ -409,8 +409,8 @@ class SmokeMessageFlowTests(unittest.TestCase):
             "docker-runtime": ({"SMOKE_CONTAINER_RUNTIME": "docker"}, ()),
             "skip-db": ({"SMOKE_SKIP_DB_CHECK": "1"}, ("SMOKE_PG_CONTAINER",)),
             "loopback-http": ({"SMOKE_BASE_URL": "http://127.0.0.1:18080", "SMOKE_CORE_API_PREFIX": "/core",
-                               "SMOKE_SOCIAL_API_PREFIX": "/social", "FAKE_CORE_PREFIX": "/core",
-                               "FAKE_SOCIAL_PREFIX": "/social"}, ("SMOKE_CA_FILE",)),
+                               "SMOKE_IM_API_PREFIX": "/im", "FAKE_CORE_PREFIX": "/core",
+                               "FAKE_IM_PREFIX": "/im"}, ("SMOKE_CA_FILE",)),
             "grpc-mode": ({"SMOKE_MODE": "grpc"}, ()),
             "grpc-signed-mode": ({"SMOKE_MODE": "grpc-signed"}, ()),
             "legacy-endpoint": ({"SMOKE_MESSAGE_INGEST_ENDPOINT": "127.0.0.1:50182"}, ()),

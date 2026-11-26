@@ -18,7 +18,7 @@ retention visibility. Media additionally requires:
 
 Recipient URLs last at most 60 seconds. Every renewal rechecks authoritative
 visibility. Dependency failure fails closed. No database writes, public-object
-conversion, per-recipient grant mutation, Staff impersonation or Social policy
+conversion, per-recipient grant mutation, Staff impersonation or IM Server policy
 codes enter this path. File, image/image-group, video/cover and audio are generic
 communication types. Forwarded/rich-document references are not inferred from
 untrusted embedded IDs; a future provenance contract must cover those explicitly.
@@ -38,5 +38,5 @@ HTML, opaque payloads or sender-supplied URLs. Its media modal and download help
 clear or cancel on scope/permission changes; download omits cookies, rejects
 redirects and refuses files above 128 MiB without a navigation fallback.
 
-Social's per-application Composer policy remains in Social Hook/SDK/App. Disabling
+The IM Server's per-application Composer policy remains in IM Server Hook/SDK/App. Disabling
 new sends does not remove already-authorized history or stored attachments.

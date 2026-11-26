@@ -1,13 +1,13 @@
--- Older Social bridges projected a committed group dissolution as a suspension.
+-- Older business-layer bridges projected a committed group dissolution as a suspension.
 -- The historical marker distinguishes it from a temporary suspension.
--- Apply after the Social bridges projecting dissolution as archived are live.
+-- Apply after the business-layer bridges projecting dissolution as archived are live.
 WITH archived AS (
     UPDATE conversations
     SET lifecycle_state = 'archived',
         updated_at = GREATEST(clock_timestamp(), updated_at + INTERVAL '1 millisecond')
     WHERE conversation_type = 2
       AND lifecycle_state = 'suspended'
-      AND attributes ->> 'social_state' = 'group_dissolved'
+      AND attributes ->> 'im_state' = 'group_dissolved'
     RETURNING tenant_id, conversation_id
 )
 UPDATE conversation_participants sp

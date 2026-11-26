@@ -8,7 +8,7 @@ instance publishes one event per tenant and window. The library is `crates/flare
 
 | Item | Value |
 |---|---|
-| JetStream stream | `flare_usage`, subjects `flare.usage.v1.>`, 90 days retention, 10 minute duplicate window (shared with the Social `flare.usage.snapshot.v1` snapshots; every producer declares the same spec) |
+| JetStream stream | `flare_usage`, subjects `flare.usage.v1.>`, 90 days retention, 10 minute duplicate window (shared with the IM Server `flare.usage.snapshot.v1` snapshots; every producer declares the same spec) |
 | Subject | `flare.usage.v1.<app>` (`app` is the IM tenant id) |
 | Message id | `{instance}:{app}:{window_start_ms}:{part}`, sent as `Nats-Msg-Id` |
 | `FLARE_USAGE_NATS_URL` | NATS of the usage stream. Unset: the service reports no usage and logs one warning. Set but unreachable at startup: the service does not start. |
@@ -78,11 +78,11 @@ dropped and counted, never queued without limit.
 
 ## Consumer requirements
 
-The Platform worker now routes Core windows beside Social snapshots into Commerce-owned
+The Platform worker now routes Core windows beside IM Server snapshots into Commerce-owned
 immutable event fences, window readings and unique daily user hashes. Its authorized application
 usage/workspace includes `core.series` in the same read snapshot; fixed decimals are strings.
 Source DDL is `flare-im-server/platform/crates/platform-commerce/resources/core-usage.sql`,
-not an executed change to the old development stack. See Social `docs/platform-metering-and-id-leases.md`.
+not an executed change to the old development stack. See IM Server `docs/platform-metering-and-id-leases.md`.
 
 The platform metering consumer (Cell Agent or `platform-commerce` usage) must:
 

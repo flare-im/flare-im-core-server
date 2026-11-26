@@ -1115,7 +1115,7 @@ mod tests {
         }
     }
     #[tokio::test]
-    async fn social_session_binding_comes_only_from_the_verified_provider() {
+    async fn business_session_binding_comes_only_from_the_verified_provider() {
         let sid = uuid::Uuid::new_v4().to_string();
         let mut authenticated = principal(Some("device-a"));
         authenticated

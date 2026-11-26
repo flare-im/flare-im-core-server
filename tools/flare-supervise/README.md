@@ -12,7 +12,7 @@ flare-core health
 ```
 
 The default manifest is `/etc/flare/supervise-core.toml` (source:
-`release/supervise-core.toml`). `--manifest=/absolute/file` permits Social to
+`release/supervise-core.toml`). `--manifest=/absolute/file` permits IM Server to
 reuse the same binary with its own service list. `--socket=/absolute/path` (or
 `FLARE_SUPERVISE_HEALTH_SOCKET`) overrides the local health socket.
 
@@ -111,7 +111,7 @@ The Core manifest fixes the signaling gateway child `PORT=60051` and
 `GRPC_PORT=60060` regardless of parent values, preserving WS/QUIC 60051/60052
 and matching the in-Cell GatewayRouter gRPC target. In static mode, an enabled
 Message Ingest gRPC Hook using `discovery://` fails startup; mount a profile
-with an explicit private `http(s)://` Social Hook URI.
+with an explicit private `http(s)://` IM Server Hook URI.
 Use the Core container's network alias (for example `core`) as
 `SERVICE_ADVERTISE_HOST` for every registry entry in configured mode. The API and signaling
 gateways additionally require their respective end-user token secrets and the
@@ -120,7 +120,7 @@ key (including Push Proxy; it never receives the private key) and may also
 receive the component key set `FLARE_INTERNAL_CTX_PUBLIC_KEYS`. Media requires
 the S3 endpoint and credentials. Message Ingest requires
 its Hook configuration path. Admin Gateway joins `all` only when
-`FLARE_ADMIN_GATEWAY_ENABLED` is set; it verifies the Staff context the Social
+`FLARE_ADMIN_GATEWAY_ENABLED` is set; it verifies the Staff context the IM Server
 gateway admin partition signs with the Cell key set (Staff pinned to
 `kid=gateway`), needs the private key to re-sign that staff for Media, and may
 receive `FLARE_AUDIT_NATS_URL` for management effect events. The six usage

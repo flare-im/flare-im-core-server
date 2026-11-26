@@ -553,7 +553,9 @@ async fn deletes_follow_their_scope() {
             global(),
         )
         .await
-        .expect("trusted Social moderation may delete another sender's message for everyone");
+        .expect(
+            "trusted business-layer moderation may delete another sender's message for everyone",
+        );
     // A private delete hides only the operator's own view.
     let error = refused(
         &f.policy,

@@ -140,7 +140,7 @@ impl CapabilityPolicyBackend for InMemoryCapabilityGrants {
 mod tenant_switch_tests {
     use super::InMemoryCapabilityGrants;
 
-    const CAP: &str = "social.moments.feed";
+    const CAP: &str = "im.moments.feed";
 
     /// 租户模型：**开关缺失即拒**。
     ///

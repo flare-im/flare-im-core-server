@@ -323,13 +323,13 @@ cd /opt/flare-im-core/current
 ./scripts/smoke.sh
 ```
 
-`smoke.sh` 调用 `smoke_message_flow.sh`，只走对外 Edge：用 Social 公共 API 在隔离的 `e2e-` 租户注册、登录两个用户并加好友，再用 IM 令牌经 Core HTTP API 发送一条单聊消息，并验证：
+`smoke.sh` 调用 `smoke_message_flow.sh`，只走对外 Edge：用 IM Server 公共 API 在隔离的 `e2e-` 租户注册、登录两个用户并加好友，再用 IM 令牌经 Core HTTP API 发送一条单聊消息，并验证：
 
 - `/api/v1/messages/send` 返回成功及正的会话序号
 - 收发双方经 `/api/v1/conversations` 回读到该会话
 - PostgreSQL `messages` 有持久化记录，`message_write_ledger.write_state` 至少达到 `archive_persisted`（数据库容器内只读 SELECT）
 
-因此部署前方需要 Edge 与 Social；只有 Core 的发布包无法通过。所需变量见 `.env.example` 与 `./scripts/smoke_message_flow.sh --help`。
+因此部署前方需要 Edge 与 IM Server；只有 Core 的发布包无法通过。所需变量见 `.env.example` 与 `./scripts/smoke_message_flow.sh --help`。
 
 也可以启动后自动跑 smoke：
 
@@ -421,12 +421,12 @@ capability、push proxy）直接设成上表地址，preflight 核对它们。
 
 启用业务 PreSend Hook 时（Core 不带业务 Hook，业务服务端自己的注册文件，如
 `flare-im-server/deploy/core-hooks.toml`），其中的 `discovery://flare-im-hook` **不能**用于该模式：Message Ingest 会在
-连接 Redis/MQ 前拒绝启动。部署方必须提供已审核、指向 Social 私网
+连接 Redis/MQ 前拒绝启动。部署方必须提供已审核、指向 IM Server 私网
 `flare-im-hook` 的独立 Hook 配置文件，并把路径传给
-`MESSAGE_INGEST_HOOKS_CONFIG`。`flare-im-deploy/templates/compose/single/hooks.social.static.toml`
-是保持原有 fail-closed 策略、仅将传输端点改为私网 `social:50210` 的候选；
+`MESSAGE_INGEST_HOOKS_CONFIG`。`flare-im-deploy/templates/compose/single/hooks.im.static.toml`
+是保持原有 fail-closed 策略、仅将传输端点改为私网 `flare-im:50210` 的候选；
 需只读挂载。不要通过禁用 Hook 来让健康检查变绿。
-这只是 fail-fast/端口候选，尚无跨 Core/Social 的 Hook、Presence/Kick、
+这只是 fail-fast/端口候选，尚无跨 Core/IM Server 的 Hook、Presence/Kick、
 消息与 QUIC 端到端验收，也不能据此替换现有生产启动流程。
 
 `release/Dockerfile` 自带的 `HEALTHCHECK` 是 `/usr/local/bin/flare-supervise health`

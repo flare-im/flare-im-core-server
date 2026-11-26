@@ -364,7 +364,7 @@ async fn platform_hook_catalog_profiles_and_test_call() {
     assert_eq!(status, StatusCode::OK, "{body}");
     let profile = &body["data"]["profiles"][0];
     assert_eq!(profile["service"], "message-ingest");
-    assert_eq!(profile["hooks"][0]["name"], "social");
+    assert_eq!(profile["hooks"][0]["name"], "im");
     assert_eq!(profile["hooks"][0]["target_type"], "grpc");
 
     h.recorder.clear();

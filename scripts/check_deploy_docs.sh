@@ -115,11 +115,11 @@ check_combo "NATS 中间件 + 服务栈 + 本地构建" \
   -f deploy/docker-compose.stack.yml -f deploy/docker-compose.build.yml
 
 # 业务栈是同级仓，缺席时不判红（开源使用者可能只拿了 IM 核）
-if [ -f ../flare-im-server/deploy/docker-compose.social.yml ]; then
+if [ -f ../flare-im-server/deploy/docker-compose.im.yml ]; then
   check_combo "基础设施 + 服务栈 + 业务服务端" \
     -f deploy/docker-compose.yml -f deploy/docker-compose.nats.yml \
     -f deploy/docker-compose.stack.yml \
-    -f ../flare-im-server/deploy/docker-compose.social.yml
+    -f ../flare-im-server/deploy/docker-compose.im.yml
 else
   echo "  · 跳过业务栈组合（同级仓 flare-im 不在）"
 fi

@@ -134,16 +134,15 @@ mod tests {
 
     #[test]
     fn publishers_parse_and_authorize_their_own_namespace() {
-        let publishers =
-            NoticePublishers::parse("flare-im-bridge=social.,*; reports=report.").unwrap();
+        let publishers = NoticePublishers::parse("flare-im-bridge=im.,*; reports=report.").unwrap();
         assert!(
             publishers
-                .authorize("flare-im-bridge", "app-a", "social.features")
+                .authorize("flare-im-bridge", "app-a", "im.features")
                 .is_ok()
         );
         assert!(
             publishers
-                .authorize("flare-im-bridge", "*", "social.features")
+                .authorize("flare-im-bridge", "*", "im.features")
                 .is_ok()
         );
         assert_eq!(
@@ -151,14 +150,14 @@ mod tests {
             Err(NoticeDenied::TenantWideNotPermitted)
         );
         assert_eq!(
-            publishers.authorize("reports", "app-a", "social.features"),
+            publishers.authorize("reports", "app-a", "im.features"),
             Err(NoticeDenied::TopicNotPermitted)
         );
         assert_eq!(
-            publishers.authorize("someone", "app-a", "social.features"),
+            publishers.authorize("someone", "app-a", "im.features"),
             Err(NoticeDenied::TopicNotPermitted)
         );
-        for topic in ["flare.plugin.catalog", "Social.features", "social"] {
+        for topic in ["flare.plugin.catalog", "Im.features", "im"] {
             assert_eq!(
                 publishers.authorize("flare-im-bridge", "app-a", topic),
                 Err(NoticeDenied::InvalidTopic),
@@ -171,9 +170,9 @@ mod tests {
     fn rejects_malformed_or_core_registrations() {
         for raw in [
             "bridge",
-            "=social.",
+            "=im.",
             "bridge=",
-            "bridge=social",
+            "bridge=im",
             "bridge=flare.",
             "bridge=*",
         ] {

@@ -404,7 +404,7 @@ async fn availability_failures_retry_with_the_same_client_message_id() {
 async fn a_card_given_up_tells_the_plugin_post_failed_and_answers_not_posted() {
     // Refused once (a muted sender): no retry.
     let f = fixture(ScriptedDelivery::answering(vec![Err(
-        CardPostError::Refused("SOCIAL_MUTED".into()),
+        CardPostError::Refused("IM_MUTED".into()),
     )]));
     let result = post(&f, &json!({}), json!({"message": envelope("poll-1")})).await;
     assert!(not_posted(&result));
@@ -562,7 +562,7 @@ async fn an_unknown_post_outcome_rolls_nothing_back_and_leaves_the_retry_open() 
     // An unknown outcome followed by a refusal is still unknown: the first send may be stored.
     let f = fixture(ScriptedDelivery::answering(vec![
         Err(CardPostError::Unavailable("in flight".into())),
-        Err(CardPostError::Refused("SOCIAL_MUTED".into())),
+        Err(CardPostError::Refused("IM_MUTED".into())),
     ]));
     let result = post(&f, &json!({}), json!({"message": envelope("poll-3")})).await;
     assert!(outcome_unknown(&result));

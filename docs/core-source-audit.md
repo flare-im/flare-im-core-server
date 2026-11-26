@@ -88,7 +88,7 @@ Writer在解包转换前验签/绑定，删除原始证明头并只留typed mark
 
 ### 本地验证
 
-- 相关11包library默认模块共738通过，19 ignored单列；其中Writer最终分组修改后重跑的60不另加分母。admin-gateway另69 integration通过（受控RPC）；Social Gateway签名来源定向方法1通过。
+- 相关11包library默认模块共738通过，19 ignored单列；其中Writer最终分组修改后重跑的60不另加分母。admin-gateway另69 integration通过（受控RPC）；IM Server gateway签名来源定向方法1通过。
 - 本批四个独占PG18功能方法分别验证Media实际gRPC/文件读授权与分页、Online真实Redis/受控ACK恢复、Writer生产解包→真实PG archive/ledger、Reader真实PG导出登记。均核对成功/尾故障回滚/重复或恢复及应用边界，nonce库最终删除。Gateway另一个独占Redis方法使用生产ConnectionManager与受控transport验证精确目标ACK；不是物理客户端。此前Media孤儿清理专项不重复计入本批四项。
 - WAL重放、证明篡改/用途/跨应用、可信HTTP来源等是上述默认分母子集。相关包all-targets严格Clippy、格式/diff、Management2.5.0/192的24契约和生成Web类型、R6源规格/装配26通过分别记录，不充抵Broker、UI或全栈。
 - 初轮WAL测试夹具漏填最终server_id（生产签名正确拒绝）、旧契约版本断言及SQLx/测试夹具问题已修复复验；失败不计通过。全部仅本地源码/自有新库测试，未安装、清空存量数据、改运行密钥、启停共享容器/VM或刷新用户页。

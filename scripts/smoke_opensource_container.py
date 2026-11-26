@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""SEC-03 isolated, real Core + PostgreSQL/Redis/NATS/RustFS smoke (no Social/Control).
+"""SEC-03 isolated, real Core + PostgreSQL/Redis/NATS/RustFS smoke (no IM Server/Control).
 
 Requires cached Core/migrator images and the sibling SDK. Never pulls images,
 restarts a VM, overwrites dev secrets or joins the installed p0e2e networks.

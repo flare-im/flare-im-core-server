@@ -4,7 +4,7 @@
 Uses the verbatim three relevant baseline DDL statements + credential migration.
 Projection/business rows are explicit SQL fixtures, NOT Control delivery, a migration
 acceptance, container full-stack, global revocation SLO or MIG-05 acceptance.
-The consolidated public contract is owned by Social in this workspace.
+The consolidated public contract is owned by the IM Server in this workspace.
 """
 import argparse
 import base64
@@ -69,7 +69,7 @@ def listening(number):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--contract', type=Path, default=ROOT.parent / 'flare-im-server/contracts/platform/platform-v1.openapi.json')
-    parser.add_argument('--via-social', action='store_true', help='real Social Gateway -> real Core Gateway -> real Conversation, separate owned PG databases')
+    parser.add_argument('--via-im', action='store_true', help='real IM Server gateway -> real Core Gateway -> real Conversation, separate owned PG databases')
     args = parser.parse_args()
     spec = json.loads(args.contract.read_text())
     operation = '/platform/v1/apps/{app_id}/conversations/{conversation_id}/participants'
@@ -87,14 +87,14 @@ def main():
     for name in ('flare-api-gateway', 'flare-conversation'):
         if not (BIN / name).is_file():
             raise RuntimeError(f'build production binary first: {name}')
-    # The Social gateway: package flare-gateway in flare-im-server/gateway/flare-gateway.
-    if args.via_social and not (BIN / 'flare-gateway').is_file():
-        raise RuntimeError('build production Social Gateway first: flare-gateway')
+    # The IM Server gateway (package flare-gateway in flare-im-server/gateway/flare-gateway) and its initializer.
+    if args.via_im and not all((BIN / name).is_file() for name in ('flare-gateway', 'flare-im-initialize')):
+        raise RuntimeError('build production IM Server gateway first: flare-gateway, flare-im-initialize')
     db = 'flare_platform_core_test_' + secrets.token_hex(6)
     address = ['-h', host, '-p', str(pg_port)]
     created = False
-    social_db = 'flare_platform_social_bridge_test_' + secrets.token_hex(6)
-    social_created = False
+    im_db = 'flare_platform_im_bridge_test_' + secrets.token_hex(6)
+    im_created = False
     processes, handles = [], []
     original_umask = os.umask(0o077)
     try:
@@ -114,15 +114,26 @@ def main():
         password = os.environ.get('PGPASSWORD')
         credential = quote(user, safe='') + (':' + quote(password, safe='') if password else '')
         url = f'postgresql://{credential}@localhost:{pg_port}/{db}?host={quote(host, safe="")}'
-        social_url = f'postgresql://{credential}@localhost:{pg_port}/{social_db}?host={quote(host, safe="")}'
-        def social_sql(statement):
-            return checked(['psql', *address, '-X', '-qAt', '-d', social_db, '-v', 'ON_ERROR_STOP=1', '-f', '-'], input=statement.encode()).decode().strip()
-        if args.via_social:
-            checked(['createdb', *address, social_db])
-            social_created = True
-            for migration in sorted((ROOT.parent / 'flare-im-server/social/migrations').glob('*.sql')):
-                checked(['psql', *address, '-X', '-d', social_db, '-v', 'ON_ERROR_STOP=1', '-1', '-f', str(migration)])
-            social_sql("INSERT INTO flare_tenants(tenant_id,name,status,version) VALUES('app-a','native-a',1,1),('app-b','native-b',1,1); INSERT INTO flare_credential_projection_versions(app_id,version) VALUES('app-a',1),('app-b',1);")
+        # The IM Server database: its owner and one login per service from its single initial model.
+        im_password = secrets.token_urlsafe(24)
+        def im_role_url(role):
+            return f'postgresql://{role}:{quote(im_password, safe="")}@localhost:{pg_port}/{im_db}?host={quote(host, safe="")}'
+        im_gateway_url = im_role_url('im_gateway_runtime')
+        def im_sql(statement):
+            return checked(['psql', *address, '-X', '-qAt', '-d', im_db, '-v', 'ON_ERROR_STOP=1', '-f', '-'], input=statement.encode()).decode().strip()
+        if args.via_im:
+            roles_sql = (ROOT.parent / 'flare-im-server/initial/roles.sql').read_text()
+            if sql("SELECT count(*) FROM pg_roles WHERE rolname='im_initialize';") == '0':
+                sql(roles_sql)
+            roles = sorted(set(re.findall(r'CREATE ROLE (\w+)', roles_sql)))
+            for role in roles:
+                sql(f"ALTER ROLE {role} PASSWORD '{im_password}';")
+            checked(['createdb', *address, '--owner', 'im_initialize', im_db])
+            im_created = True
+            sql(f"REVOKE ALL ON DATABASE {im_db} FROM PUBLIC; GRANT CONNECT ON DATABASE {im_db} TO {', '.join(roles)};")
+            checked([str(BIN / 'flare-im-initialize')], env={**os.environ, 'FLARE_IM_INITIAL_DATABASE_URL': im_role_url('im_initialize'),
+                                                             'FLARE_IM_INITIAL_DATABASE': im_db})
+            im_sql("INSERT INTO im_control.flare_tenants(tenant_id,name,status,version) VALUES('app-a','native-a',1,1),('app-b','native-b',1,1); INSERT INTO im_control.flare_credential_projection_versions(app_id,version) VALUES('app-a',1),('app-b',1);")
         sql("""
           INSERT INTO tenants(tenant_id,name,status,version) VALUES('app-a','native-a','active',1),('app-b','native-b','active',1);
           INSERT INTO conversations(tenant_id,conversation_id) VALUES('app-a','same-conversation'),('app-b','same-conversation');
@@ -149,8 +160,8 @@ def main():
             record.update(changes)
             payload = json.dumps(record, separators=(',', ':'))
             sql(f"INSERT INTO credential_keys VALUES('{selector}','{app}','{payload}'::jsonb);")
-            if args.via_social:
-                social_sql(f"INSERT INTO flare_credential_keys VALUES('{selector}','{app}','{payload}'::jsonb);")
+            if args.via_im:
+                im_sql(f"INSERT INTO im_control.flare_credential_keys VALUES('{selector}','{app}','{payload}'::jsonb);")
             materials.extend([token, b64(secret), payload, hashlib.sha256(pepper + secret).hexdigest(), json.dumps(record['hash']), json.dumps(record['hash'], separators=(',', ':'))])
             return token
         token, other = key(), key('app-b')
@@ -162,11 +173,11 @@ def main():
             materials.extend([private, url])
             conversation_port, gateway_port = port(), port()
             core_gateway_port = gateway_port
-            social_gateway_port = port() if args.via_social else None
+            im_gateway_port = port() if args.via_im else None
             if conversation_port == gateway_port:
                 raise RuntimeError('owned port collision: retry fixture')
-            if args.via_social and social_gateway_port in (conversation_port, gateway_port):
-                raise RuntimeError('owned Social port collision: retry fixture')
+            if args.via_im and im_gateway_port in (conversation_port, gateway_port):
+                raise RuntimeError('owned IM Server port collision: retry fixture')
             config = cwd / 'config'
             config.mkdir()
             # Runtime-only, 0600 fixture, no secrets in config or inherited defaults.
@@ -192,7 +203,7 @@ port = {conversation_port}
 ''')
             env = dict(os.environ)
             for name in list(env):
-                if name.startswith(('SOCIAL_', 'FLARE_', 'IM_CONNECT_', 'CONTROL_', 'PG', 'CONVERSATION_', 'STORAGE_', 'MQ_', 'OTEL_')):
+                if name.startswith(('FLARE_', 'IM_CONNECT_', 'CONTROL_', 'PG', 'CONVERSATION_', 'STORAGE_', 'MQ_', 'OTEL_')):
                     env.pop(name)
             env.update(FLARE_CONFIG_PATH=str(config), FLARE_REGISTRY_MODE='static', CONVERSATION_POSTGRES_URL=url,
                        CONVERSATION_REDIS_URL='redis://127.0.0.1:1/0', CONVERSATION_STORAGE_READER_SERVICE_URL='http://127.0.0.1:1',
@@ -204,17 +215,17 @@ port = {conversation_port}
                        FLARE_PLATFORM_API_ENABLED='true', FLARE_API_KEY_PEPPER=b64(pepper),
                        FLARE_SNOWFLAKE_WORKER_ID='29', FLARE_SNOWFLAKE_DATACENTER_ID='29', RUST_LOG='info')
             materials.append(env['FLARE_API_GATEWAY_TOKEN_SECRET'])
-            if args.via_social:
-                env.update(SOCIAL_POSTGRES_URL=social_url, SOCIAL_REGISTRY_MODE='static',
-                           SOCIAL_JWT_SECRET=secrets.token_urlsafe(48), FLARE_INTERNAL_CTX_SIGNING_KEY=private,
-                           FLARE_IM_GATEWAY_ADDRESS=f'127.0.0.1:{social_gateway_port}',
+            if args.via_im:
+                env.update(FLARE_IM_POSTGRES_URL=im_gateway_url, FLARE_IM_REGISTRY_MODE='static',
+                           FLARE_IM_JWT_SECRET=secrets.token_urlsafe(48), FLARE_INTERNAL_CTX_SIGNING_KEY=private,
+                           FLARE_IM_GATEWAY_ADDRESS=f'127.0.0.1:{im_gateway_port}',
                            FLARE_PLATFORM_CORE_API_URL=f'http://127.0.0.1:{core_gateway_port}')
-                materials.extend([social_url, env['SOCIAL_JWT_SECRET']])
+                materials.extend([im_gateway_url, im_password, env['FLARE_IM_JWT_SECRET']])
             def start(name):
                 log = (cwd / f'{name}.log').open('ab')
                 handles.append(log)
                 child_env = dict(env)
-                if args.via_social and name == 'flare-api-gateway':
+                if args.via_im and name == 'flare-api-gateway':
                     child_env['FLARE_PLATFORM_TRUSTED_PROXY_CIDRS'] = '127.0.0.1/32'
                 process = subprocess.Popen([str(BIN / name)], cwd=cwd, env=child_env, stdout=log, stderr=log, start_new_session=True)
                 processes.append(process)
@@ -224,12 +235,12 @@ port = {conversation_port}
                 process.wait(timeout=10)
             conversation_process = start('flare-conversation')
             wait_for(lambda: listening(conversation_port), 'Conversation ready', processes)
-            entry_binary = 'flare-gateway' if args.via_social else 'flare-api-gateway'
+            entry_binary = 'flare-gateway' if args.via_im else 'flare-api-gateway'
             core_gateway = None
-            if args.via_social:
+            if args.via_im:
                 core_gateway = start('flare-api-gateway')
                 wait_for(lambda: listening(core_gateway_port), 'Core Gateway ready', processes)
-                gateway_port = social_gateway_port
+                gateway_port = im_gateway_port
             gateway = start(entry_binary)
             try:
                 wait_for(lambda: listening(gateway_port), 'Gateway ready', processes)
@@ -307,11 +318,11 @@ port = {conversation_port}
             call(path, token, 403, 'TENANT_INACTIVE')
             sql("UPDATE tenants SET status='active' WHERE tenant_id='app-a';")
             time.sleep(1.1)
-            if args.via_social:
-                social_sql("UPDATE flare_tenants SET status=2,version=version+1 WHERE tenant_id='app-a';")
+            if args.via_im:
+                im_sql("UPDATE im_control.flare_tenants SET status=2,version=version+1 WHERE tenant_id='app-a';")
                 time.sleep(1.1)
                 call(path, token, 403, 'TENANT_INACTIVE')
-                social_sql("UPDATE flare_tenants SET status=1,version=version+1 WHERE tenant_id='app-a';")
+                im_sql("UPDATE im_control.flare_tenants SET status=1,version=version+1 WHERE tenant_id='app-a';")
                 time.sleep(1.1)
                 call(path, token)
             sql("BEGIN; DELETE FROM credential_keys WHERE app_id='app-a'; UPDATE credential_projection_versions SET version=2 WHERE app_id='app-a'; COMMIT;")
@@ -340,7 +351,7 @@ port = {conversation_port}
                     response = connection.getresponse()
                     response.read()
                     if response.status != 200:
-                        raise RuntimeError('Social health failed during actual Core Gateway outage')
+                        raise RuntimeError('IM Server health failed during actual Core Gateway outage')
                 finally:
                     connection.close()
                 core_gateway = start('flare-api-gateway')
@@ -355,10 +366,10 @@ port = {conversation_port}
             call(path, fresh, 400, 'INVALID_REQUEST', headers={'x-forwarded-for':'invalid'})
             call(path, fresh, headers={'x-forwarded-for':'127.0.0.1'})
             call(path, fresh, 403, 'API_KEY_FORBIDDEN', headers={'x-forwarded-for':'127.0.0.1,192.0.2.1'})
-            if args.via_social:
+            if args.via_im:
                 source_key = key(ip_allow=['192.0.2.0/24'])
                 call(path, source_key, headers={'x-forwarded-for':'127.0.0.1,192.0.2.1'})
-                # Explicit corrupt/lagging local-policy fixture: Social still grants this
+                # Explicit corrupt/lagging local-policy fixture: the IM Server still grants this
                 # exact credential, Core independently denies the endpoint scope.
                 selector = source_key.split('_')[2]
                 sql(f"UPDATE credential_keys SET payload=jsonb_set(payload,'{{scopes}}','[\"platform.users.read\"]'::jsonb) WHERE key_id='{selector}';")
@@ -379,8 +390,8 @@ port = {conversation_port}
             finally:
                 connection.close()
             stop(gateway)
-            if args.via_social:
-                social_sql('ALTER TABLE flare_credential_keys RENAME TO fixture_credentials;')
+            if args.via_im:
+                im_sql('ALTER TABLE im_control.flare_credential_keys RENAME TO fixture_credentials;')
             else:
                 sql('ALTER TABLE credential_keys RENAME TO fixture_credentials;')
             env.update(FLARE_PLATFORM_API_ENABLED='true', FLARE_API_KEY_PEPPER=b64(pepper))
@@ -396,7 +407,7 @@ port = {conversation_port}
                 raw = log.read_bytes()
                 if any(material.encode() in raw for material in materials):
                     raise RuntimeError('secret material reached owned service logs')
-            chain = 'Social Gateway -> Core Gateway -> Conversation -> separate owned PGs' if args.via_social else 'Core Gateway -> Conversation -> owned PG'
+            chain = 'IM Server gateway -> Core Gateway -> Conversation -> separate owned PGs' if args.via_im else 'Core Gateway -> Conversation -> owned PG'
             print(f'PASS native production {chain}: {count} JSON contract responses; real Service read, keyset/filter/isolation, local revocation/restart, outage/recovery, trusted source chain, disabled bridge, missing-schema refusal, redacted logs; NOT container/Control delivery acceptance')
     finally:
         for process in processes:
@@ -411,8 +422,8 @@ port = {conversation_port}
             handle.close()
         if created:
             checked(['dropdb', *address, '--if-exists', db])
-        if social_created:
-            checked(['dropdb', *address, '--if-exists', social_db])
+        if im_created:
+            checked(['dropdb', *address, '--if-exists', im_db])
         os.umask(original_umask)
 
 

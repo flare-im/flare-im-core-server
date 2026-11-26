@@ -198,7 +198,7 @@ mod tests {
         let recorded = Arc::new(Recorded::default());
         let server = TenantNoticeGrpcServer::new(
             Some(recorded.clone() as Arc<dyn TenantNotices>),
-            NoticePublishers::parse("flare-im-bridge=social.,*").unwrap(),
+            NoticePublishers::parse("flare-im-bridge=im.,*").unwrap(),
             Some(verifier),
         );
         (recorded, server, signer)
@@ -213,7 +213,7 @@ mod tests {
                 SignedActorType::Service,
                 "flare-im-bridge",
                 "app-a",
-                "social.features",
+                "im.features",
                 version,
             )
         };
@@ -230,14 +230,14 @@ mod tests {
         assert_eq!(replay.current_version, 3);
         assert_eq!(
             *recorded.published.lock().unwrap(),
-            vec![("app-a".to_string(), "social.features".to_string(), 3)]
+            vec![("app-a".to_string(), "im.features".to_string(), 3)]
         );
         let wide = request(
             &signer,
             SignedActorType::Service,
             "flare-im-bridge",
             "*",
-            "social.features",
+            "im.features",
             4,
         );
         assert!(server.publish(wide).await.unwrap().into_inner().accepted);
@@ -251,7 +251,7 @@ mod tests {
                 SignedActorType::User,
                 "alice",
                 "app-a",
-                "social.features",
+                "im.features",
                 1,
                 tonic::Code::PermissionDenied,
             ),
@@ -259,7 +259,7 @@ mod tests {
                 SignedActorType::Service,
                 "flare-api-gateway",
                 "app-a",
-                "social.features",
+                "im.features",
                 1,
                 tonic::Code::PermissionDenied,
             ),
@@ -283,7 +283,7 @@ mod tests {
                 SignedActorType::Service,
                 "flare-im-bridge",
                 "app-a",
-                "social.features",
+                "im.features",
                 0,
                 tonic::Code::InvalidArgument,
             ),
@@ -307,7 +307,7 @@ mod tests {
             SignedActorType::Service,
             "flare-im-bridge",
             "app-a",
-            "social.features",
+            "im.features",
             1,
         );
         assert_eq!(
@@ -315,7 +315,7 @@ mod tests {
             tonic::Code::Unauthenticated
         );
         let unsigned = Request::new(PublishTenantNoticeRequest {
-            topic: "social.features".into(),
+            topic: "im.features".into(),
             version: 1,
         });
         assert_eq!(

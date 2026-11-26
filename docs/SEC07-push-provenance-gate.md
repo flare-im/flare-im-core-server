@@ -4,7 +4,7 @@
 
 ## 0. P0 单机决策：`broker-isolated`（2026-09-30）
 
-单机九容器拓扑中，Core 的所有 Push 生产者与消费者（Ingest、Orchestrator、Push Proxy/Server/Worker）同在一个 Core 容器内，Social 不使用 broker。此时伪造 broker 记录需要先取得 Core 的 broker 凭据——而这等同攻破 Core 本身，届时签名私钥同样失守。因此 P0 单机采用 `broker-isolated` 模式，由部署层保证、由代码核验可观察的一半：
+单机九容器拓扑中，Core 的所有 Push 生产者与消费者（Ingest、Orchestrator、Push Proxy/Server/Worker）同在一个 Core 容器内，IM Server 不使用 broker。此时伪造 broker 记录需要先取得 Core 的 broker 凭据——而这等同攻破 Core 本身，届时签名私钥同样失守。因此 P0 单机采用 `broker-isolated` 模式，由部署层保证、由代码核验可观察的一半：
 
 - `PUSH_{PROXY,SERVER,WORKER}_EVENT_PROVENANCE_MODE=broker-isolated`：仅当配置的 broker 为 NATS 且 URL 携带凭据时放行（`flare_im_core_service_kit::push_delivery`）；否则 Proxy 拒绝入队、Server/Worker 拒绝启动。默认仍为 `paused`；`signed-v1` 继续保留、拒绝。
 - 部署层（`flare-im-deploy` 单机模板 + `flarectl`）负责另一半：NATS 开启认证、凭据只注入 Core；broker 网络只挂 Core 与 NATS。监管清单的 `PUSH_SERVER_DELIVERY_READY`/`PUSH_WORKER_DELIVERY_READY` 仅用于选择进程，不能绕过上述门禁。

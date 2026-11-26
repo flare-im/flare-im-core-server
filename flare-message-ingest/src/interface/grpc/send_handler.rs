@@ -887,7 +887,7 @@ mod tests {
             content: Some(flare_proto::common::message_content::Content::System(s)),
         }) = &mut forged.content
         {
-            s.event_kind = "social.group.member_muted".into();
+            s.event_kind = "im.group.member_muted".into();
         }
         forged.sender_id = caller.actor_id.clone();
         assert!(authorize_message_claims(&caller, &forged, true).is_err());

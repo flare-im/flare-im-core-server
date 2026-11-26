@@ -1277,7 +1277,7 @@ async fn lifecycle_archive_converges_through_incremental_bootstrap_and_keeps_his
     .execute(&pool)
     .await
     .unwrap();
-    sqlx::query("UPDATE conversations SET attributes = jsonb_build_object('social_state', 'group_dissolved') WHERE conversation_id = $1")
+    sqlx::query("UPDATE conversations SET attributes = jsonb_build_object('im_state', 'group_dissolved') WHERE conversation_id = $1")
         .bind(&legacy).execute(&pool).await.unwrap();
     sqlx::raw_sql("UPDATE conversations SET updated_at = '2020-01-01'; UPDATE conversation_participants SET updated_at = '2020-01-01', joined_at = '2020-01-01'; UPDATE messages SET timestamp = '2020-01-01';")
         .execute(&pool).await.unwrap();

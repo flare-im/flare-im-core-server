@@ -129,7 +129,7 @@ mod tests {
                 tenant_wide: false,
             }))
         );
-        let wide = TenantNotice::new(ALL_TENANTS, "social.features", 7);
+        let wide = TenantNotice::new(ALL_TENANTS, "im.features", 7);
         assert!(wide.tenant_wide());
         let Some(data_packet::Payload::TenantNotice(packet)) =
             wide.downlink(5_000).unwrap().payload
@@ -144,7 +144,7 @@ mod tests {
         for version in ["", "0", "-1", "1.5", "x"] {
             let notice = TenantNotice {
                 tenant_id: "app-a".into(),
-                topic: "social.features".into(),
+                topic: "im.features".into(),
                 version: version.into(),
             };
             assert!(notice.downlink(3_000).is_none(), "{version:?}");
@@ -153,14 +153,14 @@ mod tests {
 
     #[test]
     fn topics_are_lowercase_dotted_names() {
-        for topic in ["social.features", "flare.plugin.catalog", "a.b", "x1.y_z-w"] {
+        for topic in ["im.features", "flare.plugin.catalog", "a.b", "x1.y_z-w"] {
             assert!(valid_topic(topic), "{topic}");
         }
         let long = format!("a.{}", "b".repeat(MAX_TOPIC_BYTES));
         for topic in [
             "",
-            "social",
-            "Social.features",
+            "im",
+            "Im.features",
             "1a.b",
             "a..b",
             "a.",

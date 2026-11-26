@@ -205,11 +205,11 @@ mod tests {
             .expect("core token")
     }
 
-    /// 社交签发的那类连接令牌：EdDSA 签名，本地 HS256 校验报 `InvalidAlgorithm`。
-    fn social_token() -> String {
+    /// IM Server 签发的那类连接令牌：EdDSA 签名，本地 HS256 校验报 `InvalidAlgorithm`。
+    fn business_token() -> String {
         let header = URL_SAFE_NO_PAD.encode(br#"{"alg":"EdDSA","typ":"JWT"}"#);
         let claims =
-            URL_SAFE_NO_PAD.encode(br#"{"sub":"social-user","iss":"flare-im","exp":4102444800}"#);
+            URL_SAFE_NO_PAD.encode(br#"{"sub":"im-user","iss":"flare-im","exp":4102444800}"#);
         let signature = URL_SAFE_NO_PAD.encode([7u8; 64]);
         format!("{header}.{claims}.{signature}")
     }
@@ -239,7 +239,7 @@ mod tests {
                 tokio::spawn(async move {
                     read_request(&mut socket).await;
                     counter.fetch_add(1, Ordering::SeqCst);
-                    let body = r#"{"active":true,"userId":"social-user","tenantId":"tenant-a"}"#;
+                    let body = r#"{"active":true,"userId":"im-user","tenantId":"tenant-a"}"#;
                     let response = format!(
                         "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                         body.len()
@@ -277,7 +277,7 @@ mod tests {
         }
     }
 
-    /// `core_jwt` 配了钩子：本地验不过的社交令牌转问钩子，钩子认可即放行；core 自签令牌
+    /// `core_jwt` 配了钩子：本地验不过的业务层令牌转问钩子，钩子认可即放行；core 自签令牌
     /// 仍在本地验过，不去问钩子。
     #[tokio::test]
     async fn core_jwt_with_hook_accepts_tokens_the_hook_vouches_for() {
@@ -292,10 +292,10 @@ mod tests {
         let validator = connect_token_validator(&auth, Some(tokens.clone()), &[]).unwrap();
 
         let principal = validator
-            .validate(request(&social_token()))
+            .validate(request(&business_token()))
             .await
-            .expect("the hook vouches for the social token");
-        assert_eq!(principal.user_id, "social-user");
+            .expect("the hook vouches for the business token");
+        assert_eq!(principal.user_id, "im-user");
         assert_eq!(principal.tenant_id.as_deref(), Some("tenant-a"));
         assert_eq!(calls.load(Ordering::SeqCst), 1);
 
@@ -311,7 +311,7 @@ mod tests {
         );
     }
 
-    /// `core_jwt` 没配钩子：只做本地校验，社交令牌按无效拒绝，core 自签令牌照常放行。
+    /// `core_jwt` 没配钩子：只做本地校验，业务层令牌按无效拒绝，core 自签令牌照常放行。
     #[tokio::test]
     async fn core_jwt_without_hook_validates_locally_only() {
         let tokens = core_tokens();
@@ -320,7 +320,7 @@ mod tests {
                 .unwrap();
 
         let err = validator
-            .validate(request(&social_token()))
+            .validate(request(&business_token()))
             .await
             .unwrap_err();
         assert!(matches!(err, AuthError::InvalidToken(_)), "{err}");

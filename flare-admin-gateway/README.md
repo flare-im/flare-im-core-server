@@ -98,7 +98,7 @@ Locally it listens on `0.0.0.0:50051` by default, and its configuration file is 
 
 ## Authentication
 
-The Admin Gateway does not issue, refresh or store tokens, and it holds no platform key. Every `/api/v1/admin/**` request carries exactly one Staff context signed by the Social gateway admin partition, the only caller of this surface:
+The Admin Gateway does not issue, refresh or store tokens, and it holds no platform key. Every `/api/v1/admin/**` request carries exactly one Staff context signed by the IM Server gateway admin partition, the only caller of this surface:
 
 ```http
 x-flare-ctx: <staff context>

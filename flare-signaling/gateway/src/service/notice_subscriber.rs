@@ -339,8 +339,7 @@ mod tests {
     #[test]
     fn only_well_formed_notices_of_a_canonical_tenant_or_every_tenant_are_forwarded() {
         let notice =
-            parse_notice(r#"{"tenantId":"app-a","topic":"social.features","version":"7"}"#)
-                .unwrap();
+            parse_notice(r#"{"tenantId":"app-a","topic":"im.features","version":"7"}"#).unwrap();
         assert_eq!(notice.tenant_id, "app-a");
         assert_eq!(notice.version(), Some(7));
         assert!(
@@ -349,19 +348,19 @@ mod tests {
                 .tenant_wide()
         );
         for bad in [
-            r#"{"tenantId":"app-a","topic":"social","version":"7"}"#,
-            r#"{"tenantId":"","topic":"social.features","version":"7"}"#,
-            r#"{"tenantId":" app-a","topic":"social.features","version":"7"}"#,
-            r#"{"tenantId":"app-a","topic":"social.features","version":"v7"}"#,
-            r#"{"tenantId":"app-a","topic":"social.features","version":"0"}"#,
-            r#"{"tenantId":"app-a","topic":"social.features"}"#,
+            r#"{"tenantId":"app-a","topic":"im","version":"7"}"#,
+            r#"{"tenantId":"","topic":"im.features","version":"7"}"#,
+            r#"{"tenantId":" app-a","topic":"im.features","version":"7"}"#,
+            r#"{"tenantId":"app-a","topic":"im.features","version":"v7"}"#,
+            r#"{"tenantId":"app-a","topic":"im.features","version":"0"}"#,
+            r#"{"tenantId":"app-a","topic":"im.features"}"#,
             r#"{"tenantId":"app-a","kind":"plugin.catalog.changed","version":"7"}"#,
             "app-a",
         ] {
             assert!(parse_notice(bad).is_none(), "{bad}");
         }
         let oversized = format!(
-            r#"{{"tenantId":"app-a","topic":"social.features","version":"7","x":"{}"}}"#,
+            r#"{{"tenantId":"app-a","topic":"im.features","version":"7","x":"{}"}}"#,
             "x".repeat(MAX_TENANT_NOTICE_BYTES)
         );
         assert!(parse_notice(&oversized).is_none());
@@ -397,8 +396,7 @@ mod tests {
         let recorder = Arc::new(Recorder::default());
         let forwarder = forwarder(&manager, &recorder);
         let notice =
-            parse_notice(r#"{"tenantId":"app-a","topic":"social.features","version":"7"}"#)
-                .unwrap();
+            parse_notice(r#"{"tenantId":"app-a","topic":"im.features","version":"7"}"#).unwrap();
         assert_eq!(forwarder.forward(&notice).await, 2);
 
         let calls = recorder.0.lock().unwrap().clone();
@@ -418,13 +416,12 @@ mod tests {
                 sent.spread_ms,
                 sent.tenant_wide
             ),
-            ("social.features", 7, 3_000, false)
+            ("im.features", 7, 3_000, false)
         );
 
         // A tenant with no connection here: nothing is sent.
         let notice =
-            parse_notice(r#"{"tenantId":"app-c","topic":"social.features","version":"1"}"#)
-                .unwrap();
+            parse_notice(r#"{"tenantId":"app-c","topic":"im.features","version":"1"}"#).unwrap();
         assert_eq!(forwarder.forward(&notice).await, 0);
         assert_eq!(recorder.0.lock().unwrap().len(), 1);
     }
@@ -464,7 +461,7 @@ mod tests {
         let recorder = Arc::new(Recorder::default());
         let forwarder = forwarder(&manager, &recorder);
         let notice =
-            parse_notice(r#"{"tenantId":"*","topic":"social.features","version":"3"}"#).unwrap();
+            parse_notice(r#"{"tenantId":"*","topic":"im.features","version":"3"}"#).unwrap();
         assert_eq!(forwarder.forward(&notice).await, 2);
         let mut calls = recorder.0.lock().unwrap().clone();
         calls.sort();

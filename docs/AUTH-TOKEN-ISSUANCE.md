@@ -14,7 +14,7 @@ client with inconsistent behaviour.
 | Shape | Issues / refreshes | Validates | How the client gets a token |
 |---|---|---|---|
 | core only | `flare-api-gateway` exposes `POST /api/v1/auth/tokens` and `POST /api/v1/auth/tokens/refresh`; the lifecycle lives in `flare-server-core::auth::issuer`, the gateway only routes | gateways in `core_jwt` mode | **SDK-managed**: set `auth.tokenEndpoint`, call `login(userId)` without a token; the SDK fetches and refreshes before expiry |
-| flare-im | `flare-user` login returns `im_connect_token`; refresh via `flare-user` | gateways trust the social issuer or use `http_hook` | **App-managed**: the social SDK passes the token to `login`, calls `update_access_token` after refresh (already the case) |
+| flare-im | `flare-user` login returns `im_connect_token`; refresh via `flare-user` | gateways trust the IM Server issuer or use `http_hook` | **App-managed**: the IM SDK passes the token to `login`, calls `update_access_token` after refresh (already the case) |
 | custom business backend | the backend signs (holds the secret or calls the gateway issue API with an app credential) | `core_jwt` trusted issuer or `http_hook` | **App-managed**: same as above |
 
 Clients never touch a signing secret. `sdk.generate_core_token` is removed from every binding.

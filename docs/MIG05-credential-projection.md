@@ -8,7 +8,7 @@
 1 MiB 存储载荷、重复 Key ID、模式、32字节 hash/pepper 指纹、scope、到期与 CIDR。
 材料在 Debug 和错误中脱敏；不保存 token/secret/pepper。
 
-0010 仅增加本库的 `credential_projection_versions` 与 `credential_keys`；与 Social
+0010 仅增加本库的 `credential_projection_versions` 与 `credential_keys`；与 IM Server
 库的 `flare_credential_*` 不混名。CAS 锁定应用版本行，在同一事务整份替换 Key。
 空快照保留版本，旧/同版本不能恢复旧 Key。全局 key_id 冲突整笔回滚，不转移其他
 应用的 Key。投影可先于租户到达，不创建或激活租户；未来 Platform 请求仍必须
@@ -19,7 +19,7 @@
 执行实际接收器的回环 tonic gRPC 与实际仓储，再删除夹具。十一条真实 RPC 覆盖认证/
 scope/伪造头/无效新快照不改状态；仓储覆盖版本乱序、空撤销、跨 app Key 冲突回滚、
 64路并发最高版本获胜与他应用不变。普通 cargo 中该用例显式 ignored；由专用驱动
-实际执行，不能把默认 ignored 计作通过。该门禁不启动整套 Core、Social、Console，
+实际执行，不能把默认 ignored 计作通过。该门禁不启动整套 Core、IM Server、Console，
 不是九容器或 Platform HTTP 验收。
 
 上线硬前提：0010 的两版真实 Timescale 指纹与迁移回归通过；同步 schema-aware
@@ -42,7 +42,7 @@ HTTP Platform路由，不能称为CRED-02或九容器验收。接入时仍须独
 
 只读本库主库 adapter 移入 `flare-im-core-service-kit::credential_projection`，Capability
 接收仓储委托同一个实现。API Gateway 无须导入 Capability writer，Core 不依赖
-Social/Control 实现；SQL、MVCC与验证逻辑、0010账本不改。实际独占 PG/gRPC
+IM Server/Control 实现；SQL、MVCC与验证逻辑、0010账本不改。实际独占 PG/gRPC
 十一条RPC、Key缓存吊销/重启/坏行及并发回归复跑通过；service-kit/capability lib
 为281 passed、9 ignored（凭据用例由专用驱动实际执行，不算默认通过），严格
 Clippy、fmt/diff通过。尚无Platform HTTP或新容器候选，MIG-05/06仍未完成。

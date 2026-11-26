@@ -159,7 +159,7 @@ ensure_local_gateway_token_secrets() {
 
 # Keep the cell identity key outside the inherited process environment. Only
 # the two authenticated Core ingress processes may sign; Route/Ingest and
-# Capability receive the public key. Social's local launcher may supply an
+# Capability receive the public key. The IM Server's local launcher may supply an
 # existing key directory so both products use the same Cell identity.
 load_internal_context_keys() {
     local key_dir="${FLARE_INTERNAL_CTX_KEY_DIR:-$LOGS_DIR/.dev-internal-context}"
@@ -225,7 +225,7 @@ load_internal_context_keys() {
 # The platform owns its EdDSA private key. Core receives only the public key, and
 # only the two services that verify platform service assertions need it:
 # signaling-online (scheduler KickTenant) and capability (projection worker).
-# Employees reach Core as a Staff x-flare-ctx signed by the Social gateway admin
+# Employees reach Core as a Staff x-flare-ctx signed by the IM Server gateway admin
 # partition, verified with the Cell public key every admin verifier already holds.
 load_platform_public_key() {
     CORE_PLATFORM_PUBLIC_KEY="${FLARE_PLATFORM_PUBLIC_KEY:-}"
@@ -983,7 +983,7 @@ for service in "${CORE_SERVICES[@]}"; do
         capability)
             env_args+=("${CORE_CAPABILITY_ENV[@]}")
             # The plugin resource bridge re-signs the invoking user's context for Core
-            # conversation and Social group reads, and the card path reads the card's route,
+            # conversation and IM Server group reads, and the card path reads the card's route,
             # with this Cell's key.
             [ -n "$CORE_CAPABILITY_SIGNS_READS" ] && env_args+=("FLARE_INTERNAL_CTX_PRIVATE_KEY=$CORE_INTERNAL_PRIVATE_KEY") ;;
     esac
@@ -991,7 +991,7 @@ for service in "${CORE_SERVICES[@]}"; do
         signaling-online|capability)
             [ -n "$CORE_PLATFORM_PUBLIC_KEY" ] && env_args+=("FLARE_PLATFORM_PUBLIC_KEY=$CORE_PLATFORM_PUBLIC_KEY") ;;
         admin-gateway)
-            # This development launcher runs the Social gateway on the same host. Keep
+            # This development launcher runs the IM Server gateway on the same host. Keep
             # the management HTTP listener off LAN interfaces by default.
             env_args+=("FLARE_ADMIN_GATEWAY_BIND_ADDRESS=${FLARE_ADMIN_GATEWAY_BIND_ADDRESS:-127.0.0.1:50051}")
             [ -n "$CORE_AUDIT_NATS_URL" ] && env_args+=("FLARE_AUDIT_NATS_URL=$CORE_AUDIT_NATS_URL") ;;

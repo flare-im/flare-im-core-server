@@ -125,7 +125,7 @@ The conditional lifecycle is now implemented in Rust and generated bindings; see
 resume/network recovery have a thin Flutter bridge. No Firebase/APNs plugin or device is
 automatically initialized, and OS channels/background display/badges still need host/device
 integration. Platform's encrypted self-service source and leased publisher are implemented
-separately in Social; their actual installation and mounted full-stack validation remain R6 work.
+separately in IM Server; their actual installation and mounted full-stack validation remain R6 work.
 
 ## Binding authority and unknown outcomes
 
@@ -696,7 +696,7 @@ the count prefix are fixed Chinese strings like the other fallback texts, not lo
   again by vendor executors for `loud`, `quiet` and `digest` tasks; `recall_replace`,
   `badge_only` and `clear` do not need a displayable payload. Required inline client events
   are still attempted even when the online projection is stale or the user muted mobile
-  alerts. No Social key/metadata hack is used. Mixed batches retain actual display-eligible
+  alerts. No IM Server key/metadata hack is used. Mixed batches retain actual display-eligible
   messages.
 - Notification content supplies its actual title/body and sound/badge preferences when no
   explicit `offline_push_info` overrides it. The disposition can only tighten this: sound is
@@ -862,8 +862,8 @@ removal, and six usage producers. Existing durable audit lifecycle tasks were re
 and Writer. Hook evidence is bounded lossy diagnostic telemetry, not transactional audit;
 `0015_20261016_hook_execution_evidence.sql` is source DDL, not an executed upgrade. The old
 lane's migration snapshots/compatibility tests were intentionally not adopted. Usage-window
-consumption/aggregation and the actual Social/IAM ID lease entry points were subsequently
-implemented in the owning Social/Platform modules; see `docs/usage-events.md`. They are not
+consumption/aggregation and the actual IM Server/IAM ID lease entry points were subsequently
+implemented in the owning IM Server/Platform modules; see `docs/usage-events.md`. They are not
 already installed in the old runtime and do not complete the native mobile lifecycle.
 
 An earlier candidate's six related Core libraries passed 354 tests (3 ignored separately);

@@ -8,8 +8,8 @@ Core API Gateway新增独立Platform分区，不改消息/会话数据模型与c
 
 本库主库只读credential pool → 本地有界Key verifier → 独立strict active tenant
 cache → Cell签名的真实Service Account/Key/request → 既有ConversationReadService。
-不使用User或员工控制令牌、不填伪造user_id、不访问Control，不依赖Social运行时。
-HTTP契约聚合真源位于Social `contracts/platform/platform-v1.openapi.json` 1.1.0。
+不使用User或员工控制令牌、不填伪造user_id、不访问Control，不依赖IM Server运行时。
+HTTP契约聚合真源位于IM Server `contracts/platform/platform-v1.openapi.json` 1.1.0。
 
 默认 `FLARE_PLATFORM_API_ENABLED=false` 不注册路由；开启需独立
 `FLARE_API_KEY_PEPPER`、`FLARE_INTERNAL_CTX_PRIVATE_KEY`、本库主库
@@ -28,7 +28,7 @@ Platform的只读PG4连接/250ms获取、独立Channel（32并发、32缓冲、2
 ## 本机可复跑组件验证（不是九容器验收）
 
 构建 `cargo build --locked -p flare-api-gateway -p flare-conversation --bins`；测试
-环境安装同级Social `scripts/requirements-contract.txt`，运行
+环境安装同级IM Server `scripts/requirements-contract.txt`，运行
 `python scripts/test_platform_conversation.py --contract ../flare-im-server/contracts/platform/platform-v1.openapi.json`。
 只允许本机PG，随机独占库/回环端口/Cell与pepper，秘密留在0600临时配置和进程
 内存，finally清理本轮库、进程组与临时目录。采用基线三张相关表的原样DDL+
@@ -41,12 +41,12 @@ Platform的只读PG4连接/250ms获取、独立Channel（32并发、32缓冲、2
 11条签名RPC、64并发、撤销缓存；新增连接池断言4连接全只读/写入25006/第五拒绝/
 缺表拒绝。没有弱化Core既有客户端、同步或权限模型。
 
-新增 `--via-social` 本机模式：真实Social Gateway→Core Gateway→Conversation，
-两侧独占不同PG，38条契约响应通过。Social仅转发原API Key与已验证来源IP，Core
+新增 `--via-im` 本机模式：真实IM Server gateway→Core Gateway→Conversation，
+两侧独占不同PG，38条契约响应通过。IM Server仅转发原API Key与已验证来源IP，Core
 仍独立授权；分别暂停两侧租户、仅Core撤销/收窄scope、Core Gateway停机恢复及
-非回环CIDR来源转发均有真实响应。Core须显式信任Social实际socket peer，而非任意
-私网。此驱动额外创建Social随机库，finally同样清理；不是Control投递或容器验收。
-暂停Social夹具最初没递增投影version导致失败，修正测试version后通过，不改缓存。
+非回环CIDR来源转发均有真实响应。Core须显式信任IM Server实际socket peer，而非任意
+私网。此驱动额外创建IM Server随机库，finally同样清理；不是Control投递或容器验收。
+暂停IM Server夹具最初没递增投影version导致失败，修正测试version后通过，不改缓存。
 
 尚缺Edge转发、安装预算、Control实际投递/恢复、真实容器
 压测和安全桥回切；不能据此勾选MIG-05/06或整个CRED。

@@ -224,7 +224,7 @@ mod tests {
         let policy = Arc::new(InMemoryCapabilityGrants::new());
         policy.set_tenant_capability("tenant-a", "example.poll", true);
         policy.set_tenant_capability("tenant-a", "ai.summary", false);
-        policy.set_tenant_capability("tenant-b", "social.moments", true);
+        policy.set_tenant_capability("tenant-b", "im.moments", true);
         let mut runtime = MemoryRuntime::default();
         runtime.0.insert(
             "tenant-a".to_string(),
@@ -402,7 +402,7 @@ mod tests {
             .unwrap()
             .into_inner();
         assert_eq!(b.switches.len(), 1);
-        assert_eq!(b.switches[0].capability_id, "social.moments");
+        assert_eq!(b.switches[0].capability_id, "im.moments");
 
         let projected = capability
             .get_tenant_runtime(runtime("tenant-b"))

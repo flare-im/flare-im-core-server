@@ -1,4 +1,4 @@
-//! Public IM APIs plus an internal Social adapter. Core links no Social crate.
+//! Public IM APIs plus an internal business-layer adapter. Core links no business-layer crate.
 use crate::domain::capability::{CapabilityError, Result};
 use crate::domain::repository::resource_access::{ResourceAccessBackend, ResourceActor};
 use crate::infrastructure::capability::plugin_channel::resolve_plugin_channel;
@@ -370,7 +370,7 @@ impl ResourceAccessBackend for GrpcResourceAccess {
                         },
                     )?)
                     .await
-                    .map_err(|status| resource_status("social_group_member", status))?
+                    .map_err(|status| resource_status("group_member", status))?
                     .into_inner();
                 if !response.ok || response.request_id != actor.request_id {
                     return Err(denied(()));

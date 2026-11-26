@@ -929,7 +929,7 @@ fn android_vendor_channel(request: &GetuiPushRequest) -> Value {
 /// files it under content and marketing. Getui's table marks `/extra.channel_id` as required
 /// and warns that Xiaomi refuses a request without it; whether that holds for a push without
 /// any `XM` options is not stated and was not verified. The credentials have no notice
-/// channel (a Xiaomi public-message channel such as social updates) to send instead. Huawei,
+/// channel (a Xiaomi public-message channel) to send instead. Huawei,
 /// Honor and vivo options are sent for every push as configured.
 fn vendor_options(
     vendor: &GetuiAndroidVendor,

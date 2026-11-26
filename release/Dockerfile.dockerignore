@@ -78,7 +78,7 @@ certs
 # 服务端只需要 flare-proto / flare-grpc-proto / flare-core / flare-server-core、
 # flare-plugin 里的 flare-plugin-host（发布版 flare-capability 由
 # flare-capability/with-plugin-host 链接它）与本仓自身。
-# 下面这些是客户端 SDK、UI kit、官网、社交业务——一个字节都用不上，合计约 10GB。
+# 下面这些是客户端 SDK、UI kit、官网、IM 业务——一个字节都用不上，合计约 10GB。
 flare-im-website
 docs
 flare-im-design
