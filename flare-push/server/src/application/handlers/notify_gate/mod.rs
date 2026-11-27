@@ -18,7 +18,7 @@ use flare_im_notify_rules::{
     ConversationKind, ConversationTag, Decision, DigestAlert, DueAction, Gate, GateInput,
     PreviewMode, ReadOutcome, SlotAction, Tier, UserPrefs, fail_open,
 };
-use flare_server_core::error::FlareError;
+use flare_im_server_runtime::error::FlareError;
 
 use crate::domain::model::{
     BadgeChange, BadgeValue, DelayedAlert, DeviceRecord, DeviceSignals, DueClaim, DueEntry,

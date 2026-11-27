@@ -1,8 +1,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use flare_server_core::context::Context;
-use flare_server_core::error::Result;
+use flare_im_server_runtime::context::Context;
+use flare_im_server_runtime::error::Result;
 
 use crate::domain::repository::{
     UserSyncCompensationKind, UserSyncCompensationRepository, UserSyncCompensationTask,
@@ -116,7 +116,7 @@ mod tests {
     use super::*;
     use async_trait::async_trait;
     use flare_im_core_contracts::Ctx;
-    use flare_server_core::error::FlareError;
+    use flare_im_server_runtime::error::FlareError;
     use std::sync::Mutex;
 
     use crate::domain::repository::ConversationChange;

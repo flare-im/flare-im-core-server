@@ -5,7 +5,7 @@
 
 use flare_proto::common::Message;
 
-use flare_core_base::error::Result;
+use flare_im_server_runtime_base::error::Result;
 
 /// 消息装饰器端口：对 proto Message 做增强（如已读回执、@提及列表），返回装饰后的消息。
 pub trait MessageDecorator: Send + Sync {

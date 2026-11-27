@@ -15,7 +15,7 @@ use crate::{
     interface::grpc::{realtime::RealtimeGrpcServer, resource_bridge::PluginHostBridgeGrpc},
 };
 use flare_im_core_capability_core::plugin::invocation::PluginRuntimeVerifier;
-use flare_server_core::error::{FlareError, Result};
+use flare_im_server_runtime::error::{FlareError, Result};
 use std::{path::Path, sync::Arc, time::Duration};
 use tokio::io::AsyncReadExt;
 
@@ -171,7 +171,7 @@ pub async fn compose(
 /// (`http(s)://` or `discovery://`), signed with the Cell key. Absent: deliveries answer
 /// unavailable.
 fn realtime_push(
-    signer: &Arc<flare_server_core::SignedContextSigner>,
+    signer: &Arc<flare_im_server_runtime::SignedContextSigner>,
 ) -> Result<Option<Arc<dyn RealtimePacketDelivery>>> {
     let authority = match std::env::var("FLARE_CORE_PLUGIN_REALTIME_PUSH_URL") {
         Ok(value) if !value.trim().is_empty() => value.trim().to_owned(),

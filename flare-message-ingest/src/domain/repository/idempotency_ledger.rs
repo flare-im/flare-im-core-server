@@ -6,8 +6,8 @@
 //! [`crate::domain::model::LedgerLookbackPolicy`] 决定是否回查历史发送。发送后以同一身份核对消息行，确认 Persisted。
 
 use async_trait::async_trait;
+use flare_im_server_runtime::error::Result;
 use flare_proto::common::SendAckDurability;
-use flare_server_core::error::Result;
 
 /// 账本里一次发送的结果。
 #[derive(Debug, Clone, PartialEq, Eq)]

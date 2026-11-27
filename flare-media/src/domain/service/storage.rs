@@ -24,7 +24,7 @@ impl MediaService {
         let tenant_id = require_tenant(ctx)?;
         let owner_id = tenant::require_owner(ctx)?;
         if context.tenant_id != tenant_id || context.user_id != owner_id {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::PermissionDenied,
                 "upload identity does not match authenticated context"
             ));
@@ -241,7 +241,7 @@ impl MediaService {
             )
         } else {
             tracing::error!(file_id = context.file_id, "未配置媒体存储后端");
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::ConfigurationError,
                 "no media storage backend configured"
             ));
@@ -427,7 +427,7 @@ impl MediaService {
             return Ok(metadata);
         }
 
-        Err(flare_server_core::flare_err_details!(
+        Err(flare_im_server_runtime::flare_err_details!(
             ErrorCode::MessageNotFound,
             "metadata not found",
             file_id.to_string()
@@ -439,7 +439,7 @@ impl MediaService {
 
         let metadata = self.get_readable_metadata(ctx, file_id).await?;
         if metadata.storage_bucket().is_some() {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::ConfigurationError,
                 "file is stored in object storage, use generated url instead of local download"
             ));
@@ -447,7 +447,7 @@ impl MediaService {
 
         let target = metadata.storage_path().unwrap_or(file_id);
         let local = self.local_store.as_ref().ok_or_else(|| {
-            flare_server_core::flare_err!(
+            flare_im_server_runtime::flare_err!(
                 ErrorCode::ConfigurationError,
                 "local media store is not configured"
             )
@@ -500,20 +500,20 @@ impl MediaService {
                 ttl_cap
             };
             let repository = self.object_repo.as_ref().ok_or_else(|| {
-                flare_server_core::flare_err!(
+                flare_im_server_runtime::flare_err!(
                     ErrorCode::ConfigurationError,
                     "application media storage required"
                 )
             })?;
             let path = metadata.storage_path().ok_or_else(|| {
-                flare_server_core::flare_err!(
+                flare_im_server_runtime::flare_err!(
                     ErrorCode::ConfigurationError,
                     "application media storage path missing"
                 )
             })?;
             let url = repository.presign_object(path, ttl).await?;
             if !is_absolute_http_url(&url) {
-                return Err(flare_server_core::flare_err!(
+                return Err(flare_im_server_runtime::flare_err!(
                     ErrorCode::ServiceUnavailable,
                     "signed application media URL unavailable"
                 ));
@@ -678,7 +678,7 @@ impl MediaService {
     ) -> Result<(String, String)> {
         let tenant_id = require_tenant(ctx)?;
         if object_key.is_some_and(|key| !key.trim().is_empty()) {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::InvalidParameter,
                 "object_key is assigned by the media service"
             ));
@@ -692,7 +692,7 @@ impl MediaService {
             let requested = requested.trim();
             !requested.is_empty() && requested != resolved_bucket
         }) {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::PermissionDenied,
                 "bucket is outside this media service"
             ));
@@ -742,13 +742,16 @@ impl MediaService {
                 .any(|c| c.is_control() || c == '\\')
             || !(1..=200).contains(&limit)
         {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::InvalidParameter,
                 "invalid media inventory query"
             ));
         }
         let store = self.metadata_store.as_ref().ok_or_else(|| {
-            flare_server_core::flare_err!(ErrorCode::ServiceUnavailable, "media index unavailable")
+            flare_im_server_runtime::flare_err!(
+                ErrorCode::ServiceUnavailable,
+                "media index unavailable"
+            )
         })?;
         let full_prefix = format!(
             "{}/{}",
@@ -781,20 +784,23 @@ impl MediaService {
                     || u.chars().any(char::is_control)
             })
         {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::InvalidParameter,
                 "invalid media read grant"
             ));
         }
         users.sort();
         if users.windows(2).any(|pair| pair[0] == pair[1]) {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::InvalidParameter,
                 "duplicate media read grant"
             ));
         }
         let store = self.metadata_store.as_ref().ok_or_else(|| {
-            flare_server_core::flare_err!(ErrorCode::ServiceUnavailable, "media grants unavailable")
+            flare_im_server_runtime::flare_err!(
+                ErrorCode::ServiceUnavailable,
+                "media grants unavailable"
+            )
         })?;
         store.replace_read_grants(ctx, file_id, &users).await
     }
@@ -811,7 +817,7 @@ impl MediaService {
             .and_then(|repo| repo.bucket_name())
             .unwrap_or_else(|| "media".to_string());
         if bucket.is_some_and(|requested| !requested.is_empty() && requested != resolved_bucket) {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::PermissionDenied,
                 "bucket is outside this media service"
             ));

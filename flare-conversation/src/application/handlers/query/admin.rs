@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use flare_server_core::error::{ErrorBuilder, ErrorCode, Result};
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
 
 use crate::domain::model::{
     AdminConversation, AdminConversationPage, ConversationParticipantsPage,
@@ -25,7 +25,7 @@ fn required_conversation_id(conversation_id: &str) -> Result<&str> {
     Ok(conversation_id)
 }
 
-fn not_found() -> flare_server_core::error::FlareError {
+fn not_found() -> flare_im_server_runtime::error::FlareError {
     // 会话不存在与不属于令牌租户同一个回答，不泄露别的租户里有没有这个 ID。
     ErrorBuilder::new(ErrorCode::MessageNotFound, "conversation not found").build_error()
 }

@@ -8,9 +8,9 @@ use flare_grpc_proto::{
     GenericRequest, ProtoHookInvocationContext, ProtoHookMessageDraft, ProtoPreSendHookRequest,
     ProtoPreSendHookResponse,
 };
-use flare_server_core::error::{ErrorBuilder, ErrorCode, Result};
-use flare_server_core::grpc::client::set_signed_context_token;
-use flare_server_core::grpc::middleware::signed_context::VerifiedContext;
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
+use flare_im_server_runtime::grpc::client::set_signed_context_token;
+use flare_im_server_runtime::grpc::middleware::signed_context::VerifiedContext;
 use prost::Message;
 use tonic::transport::Channel;
 
@@ -43,7 +43,7 @@ async fn hook_plugin_call<Mres: Message + Default>(
             "hook identity context mismatch",
         ));
     }
-    if claims.actor_type != flare_server_core::auth::SignedActorType::User
+    if claims.actor_type != flare_im_server_runtime::auth::SignedActorType::User
         || ctx.user_id() != Some(claims.actor_id.as_str())
     {
         return Err(tonic::Status::permission_denied(
@@ -184,7 +184,7 @@ async fn hook_plugin_channel(endpoint: &str) -> Result<Channel> {
 /// Hook diagnostics stay private, and invalid codes retain the legacy response.
 fn pre_send_hook_rejection(
     response: &ProtoPreSendHookResponse,
-) -> flare_server_core::error::FlareError {
+) -> flare_im_server_runtime::error::FlareError {
     let reason = response.deny_reason_code.as_str();
     let mut bytes = reason.bytes();
     let error = if reason.len() <= 64
@@ -361,7 +361,7 @@ mod tests {
     #[test]
     fn allow_false_is_marked_as_a_policy_rejection_with_the_same_wire_error() {
         use crate::hooks::is_pre_send_rejection;
-        use flare_server_core::error::{ErrorBuilder, ErrorCode, FlareError};
+        use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError};
 
         let rejection = super::pre_send_hook_rejection(&Default::default());
         assert!(is_pre_send_rejection(&rejection));
@@ -378,7 +378,7 @@ mod tests {
             }
             other => panic!("unexpected rejection shape: {other}"),
         }
-        let detail = flare_server_core::error::to_error_detail(&rejection, "");
+        let detail = flare_im_server_runtime::error::to_error_detail(&rejection, "");
         assert_eq!(detail.code, ErrorCode::OperationFailed.as_u32() as i32);
         assert_eq!(detail.reason, "pre-send hook rejected");
         assert_eq!(detail.message, "allow=false");
@@ -392,7 +392,7 @@ mod tests {
     #[test]
     fn hook_rejection_preserves_only_valid_machine_reasons() {
         use crate::hooks::is_pre_send_rejection;
-        use flare_server_core::error::to_error_detail;
+        use flare_im_server_runtime::error::to_error_detail;
 
         let mut response = super::ProtoPreSendHookResponse {
             deny_reason_code: "GROUP_WRITE_DISABLED".into(),

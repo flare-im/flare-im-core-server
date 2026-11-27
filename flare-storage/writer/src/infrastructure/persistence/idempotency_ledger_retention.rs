@@ -153,7 +153,7 @@ mod tests {
     use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
     use super::*;
-    use flare_server_core::error::{FlareError, Result};
+    use flare_im_server_runtime::error::{FlareError, Result};
 
     /// 过期行按条数模拟；`fail` 打开时删除报错。
     #[derive(Default)]

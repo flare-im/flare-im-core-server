@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use chrono::{TimeZone, Utc};
-use flare_server_core::error::{ErrorCode, Result, map_infra_error};
+use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
 use redis::{AsyncCommands, aio::ConnectionManager};
 
 use crate::bootstrap::config::ConversationConfig;
@@ -54,7 +54,7 @@ fn devices_index_key(prefix: &str, user_id: &str) -> String {
 impl PresenceRepository for RedisPresenceRepository {
     async fn list_devices(
         &self,
-        _ctx: &flare_server_core::context::Context,
+        _ctx: &flare_im_server_runtime::context::Context,
         user_id: &str,
     ) -> Result<Vec<DevicePresence>> {
         let mut conn = self.connection().await?;
@@ -123,7 +123,7 @@ impl PresenceRepository for RedisPresenceRepository {
 
     async fn update_presence(
         &self,
-        _ctx: &flare_server_core::context::Context,
+        _ctx: &flare_im_server_runtime::context::Context,
         update: PresenceUpdate,
     ) -> Result<()> {
         let mut conn = self.connection().await?;

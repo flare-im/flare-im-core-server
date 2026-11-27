@@ -10,7 +10,7 @@
 use std::collections::HashMap;
 
 use flare_im_core_contracts::Ctx;
-use flare_server_core::error::FlareError;
+use flare_im_server_runtime::error::FlareError;
 
 /// 一个成员在某会话下的通知偏好。
 ///

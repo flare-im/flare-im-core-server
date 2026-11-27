@@ -25,9 +25,9 @@ use flare_im_core_capability_core::plugin::PluginManifest;
 use flare_im_core_capability_core::plugin::manifest::{UiContribution, UiContributionKind};
 use flare_im_core_capability_core::plugin::runtime::PluginProjection;
 use flare_im_core_capability_core::plugin::ui::PluginMessage;
+use flare_im_server_runtime::error::Result;
 use flare_proto::common::MessageContent;
 use flare_proto::common::message_content::Content;
-use flare_server_core::error::Result;
 
 /// Message attribute (extra) of a plugin card that is not the card bound to its entity.
 pub const PLUGIN_CARD_UNBOUND_KEY: &str = "pluginCardUnbound";

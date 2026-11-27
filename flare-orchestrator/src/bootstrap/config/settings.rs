@@ -7,8 +7,8 @@ use flare_im_core_contracts::constants::topics::{
 use flare_im_core_contracts::utils::normalize_tenant_id;
 use flare_im_core_service_kit::config::FlareAppConfig;
 use flare_im_core_service_kit::metrics::MetricsEndpointConfig;
-use flare_server_core::mq::kafka::{KafkaConsumerConfig, KafkaProducerConfig};
-use flare_server_core::mq::nats::{
+use flare_im_server_runtime::mq::kafka::{KafkaConsumerConfig, KafkaProducerConfig};
+use flare_im_server_runtime::mq::nats::{
     NatsConsumerConfig, NatsProducerConfig, NatsStreamSpec, default_stream_specs,
 };
 

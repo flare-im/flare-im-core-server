@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use flare_server_core::error::ErrorCode;
-use flare_server_core::error::Result;
+use flare_im_server_runtime::error::ErrorCode;
+use flare_im_server_runtime::error::Result;
 use futures_util::StreamExt;
 use tokio::sync::mpsc;
 
@@ -33,7 +33,7 @@ impl RedisPresenceWatcher {
         use serde_json::Value;
 
         let json: Value = serde_json::from_str(payload).map_err(|e| {
-            flare_server_core::flare_err!(
+            flare_im_server_runtime::flare_err!(
                 ErrorCode::InternalError,
                 format!("Failed to parse presence event: {}", e)
             )
@@ -44,7 +44,7 @@ impl RedisPresenceWatcher {
                 .get("online")
                 .and_then(|v| v.as_bool())
                 .ok_or_else(|| {
-                    flare_server_core::flare_err!(
+                    flare_im_server_runtime::flare_err!(
                         ErrorCode::InternalError,
                         "presence event missing online"
                     )
@@ -84,7 +84,7 @@ impl RedisPresenceWatcher {
                 .and_then(|v: &Value| v.as_i64())
                 .and_then(|ts: i64| chrono::DateTime::from_timestamp(ts, 0))
                 .ok_or_else(|| {
-                    flare_server_core::flare_err!(
+                    flare_im_server_runtime::flare_err!(
                         ErrorCode::InternalError,
                         "presence event missing occurred_at"
                     )
@@ -130,9 +130,9 @@ impl PresenceWatcher for RedisPresenceWatcher {
                 Ok(pubsub) => pubsub,
                 Err(err) => {
                     let _ = tx
-                        .send(Err(flare_server_core::error::FlareError::system(format!(
-                            "redis pubsub: {err}"
-                        ))))
+                        .send(Err(flare_im_server_runtime::error::FlareError::system(
+                            format!("redis pubsub: {err}"),
+                        )))
                         .await;
                     return;
                 }
@@ -140,9 +140,9 @@ impl PresenceWatcher for RedisPresenceWatcher {
             for channel in &channels {
                 if let Err(err) = pubsub.subscribe(channel).await {
                     let _ = tx
-                        .send(Err(flare_server_core::error::FlareError::system(format!(
-                            "redis subscribe channel={channel}: {err}"
-                        ))))
+                        .send(Err(flare_im_server_runtime::error::FlareError::system(
+                            format!("redis subscribe channel={channel}: {err}"),
+                        )))
                         .await;
                     return;
                 }
@@ -158,9 +158,9 @@ impl PresenceWatcher for RedisPresenceWatcher {
                     Ok(payload) => payload,
                     Err(err) => {
                         let _ = tx
-                            .send(Err(flare_server_core::error::FlareError::system(format!(
-                                "redis pubsub payload: {err}"
-                            ))))
+                            .send(Err(flare_im_server_runtime::error::FlareError::system(
+                                format!("redis pubsub payload: {err}"),
+                            )))
                             .await;
                         continue;
                     }

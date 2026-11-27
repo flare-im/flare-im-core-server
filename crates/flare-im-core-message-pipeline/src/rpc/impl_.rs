@@ -11,10 +11,10 @@ use flare_grpc_proto::conversation::{
     GetConversationDetailRequest, ListConversationParticipantsRequest, ManageParticipantsRequest,
     MarkConversationAsReadRequest,
 };
-use flare_server_core::SignedContextSigner;
-use flare_server_core::client::{forward_signed_context, set_context_metadata};
-use flare_server_core::context::{ActorContext, ActorType, Context, ContextExt};
-use flare_server_core::error::{ErrorBuilder, ErrorCode, FlareError, Result};
+use flare_im_server_runtime::SignedContextSigner;
+use flare_im_server_runtime::client::{forward_signed_context, set_context_metadata};
+use flare_im_server_runtime::context::{ActorContext, ActorType, Context, ContextExt};
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError, Result};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -79,8 +79,8 @@ impl ConversationClient {
     fn member_read_request<T>(&self, payload: T, ctx: &Context) -> Result<tonic::Request<T>> {
         let mut request = tonic::Request::new(payload);
         if ctx
-            .get_data::<flare_server_core::VerifiedContext>()
-            .and_then(flare_server_core::VerifiedContext::token)
+            .get_data::<flare_im_server_runtime::VerifiedContext>()
+            .and_then(flare_im_server_runtime::VerifiedContext::token)
             .is_some()
         {
             set_context_metadata(&mut request, ctx);
@@ -107,7 +107,7 @@ impl ConversationClient {
             service_ctx = service_ctx.with_trace_id(ctx.trace_id());
         }
         set_context_metadata(&mut request, &service_ctx);
-        flare_server_core::set_signed_context_token(&mut request, &token)
+        flare_im_server_runtime::set_signed_context_token(&mut request, &token)
             .map_err(|status| FlareError::system(status.message().to_string()))?;
         Ok(request)
     }
@@ -403,10 +403,10 @@ impl ConversationRpcClient for ConversationClient {
 mod tests {
     use ed25519_dalek::SigningKey;
     use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
-    use flare_server_core::grpc::middleware::signed_context::{
+    use flare_im_server_runtime::grpc::middleware::signed_context::{
         VerifiedContext, verify_signed_context_metadata,
     };
-    use flare_server_core::{
+    use flare_im_server_runtime::{
         SignedActorType, SignedContextIdentity, SignedContextVerifier, set_signed_context_token,
     };
 
@@ -438,7 +438,7 @@ mod tests {
     fn claims(
         request: &tonic::Request<()>,
         verifier: &SignedContextVerifier,
-    ) -> flare_server_core::SignedContextClaims {
+    ) -> flare_im_server_runtime::SignedContextClaims {
         verify_signed_context_metadata(request.metadata(), verifier)
             .unwrap()
             .get_data::<VerifiedContext>()

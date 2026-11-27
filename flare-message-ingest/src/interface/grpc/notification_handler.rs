@@ -8,13 +8,13 @@ use flare_grpc_proto::message::{
     NotificationDelivery, SendNotificationRequest, SendNotificationResponse,
 };
 use flare_im_core_contracts::constants::user_inbox::user_inbox_conversation_id;
+use flare_im_server_runtime::auth::SignedActorType;
+use flare_im_server_runtime::error::grpc::IntoGrpc;
+use flare_im_server_runtime::grpc::middleware::signed_context::VerifiedContext;
 use flare_proto::common::{
     ConversationType, Message, MessageContent, MessageSource, MessageStatus, MessageType,
     NotificationContent, message_content::Content,
 };
-use flare_server_core::auth::SignedActorType;
-use flare_server_core::error::grpc::IntoGrpc;
-use flare_server_core::grpc::middleware::signed_context::VerifiedContext;
 use tonic::{Request, Response, Status};
 
 use super::MessageSendGrpcHandler;

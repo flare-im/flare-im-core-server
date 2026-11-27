@@ -3,7 +3,7 @@
 //! 追踪等通过 Context 的 trace_id/request_id 在 metadata 中传递，此处仅保留与 RouteOptions 的兼容占位。
 
 use flare_grpc_proto::signaling::router::RouteOptions;
-use flare_server_core::context::Context;
+use flare_im_server_runtime::context::Context;
 
 /// 是否启用追踪（与 RouteOptions 一致；实际 trace 通过 Context.trace_id() 在 metadata 传递）
 #[inline]

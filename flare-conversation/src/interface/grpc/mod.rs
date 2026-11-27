@@ -19,8 +19,10 @@ use flare_grpc_proto::conversation::conversation_read_service_server::Conversati
 use flare_grpc_proto::conversation::message_read_receipt_service_server::MessageReadReceiptServiceServer;
 use flare_grpc_proto::conversation::user_notification_settings_service_server::UserNotificationSettingsServiceServer;
 use flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals;
-use flare_server_core::auth::SignedContextVerifier;
-use flare_server_core::{SignedActorType, SignedFirstContextLayer, SignedFirstContextService};
+use flare_im_server_runtime::auth::SignedContextVerifier;
+use flare_im_server_runtime::{
+    SignedActorType, SignedFirstContextLayer, SignedFirstContextService,
+};
 
 use crate::application::handlers::{
     ConversationAdapters, ConversationCommandHandler, ConversationCommandHandlerOf,

@@ -23,7 +23,7 @@ use flare_conversation::interface::grpc::ConversationGrpcHandler;
 use flare_grpc_proto::conversation::PurgeConversationHistoryRequest;
 use flare_grpc_proto::conversation::conversation_manage_service_server::ConversationManageService;
 use flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals;
-use flare_server_core::{
+use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, SignedContextVerifier,
 };
 use sqlx::postgres::PgPoolOptions;

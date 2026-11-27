@@ -1,6 +1,6 @@
 use flare_im_core_contracts::utils::normalize_tenant_id;
 use flare_im_core_service_kit::config::FlareAppConfig;
-use flare_server_core::error::Result;
+use flare_im_server_runtime::error::Result;
 use std::env;
 
 /// `svid=endpoint` pairs, comma separated; unset routes `svid.im` to the orchestrator.

@@ -12,7 +12,7 @@
 # 判据：
 # 1. 取出 deploy/grafana/provisioning/dashboards 下全部面板 JSON 与 deploy/alert_rules.yml 里的
 #    PromQL 指标名；_bucket/_sum/_count 只有在基名是直方图时才认。
-# 2. 注册名取自 Core、flare-server-core、flare-core 源码中的指标构造（Opts::new、HistogramOpts::new、
+# 2. 注册名取自 Core、flare-im-server-runtime、flare-im-transport 源码中的指标构造（Opts::new、HistogramOpts::new、
 #    IntCounter::new 等），只认调用了 register 的文件，并剥掉注释与 #[cfg(test)] 模块——
 #    注释或测试里出现的名字不算数。另认 Prometheus 为每个抓取目标生成的 up/scrape_*；
 #    service-kit 打开 prometheus 的 process 特性并合并默认注册表时，再认 Linux 上的 process_* 进程指标；

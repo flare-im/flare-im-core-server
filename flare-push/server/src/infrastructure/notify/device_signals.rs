@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use flare_im_core_contracts::Ctx;
-use flare_server_core::error::{ErrorCode, FlareError};
+use flare_im_server_runtime::error::{ErrorCode, FlareError};
 use redis::aio::ConnectionManager;
 
 use crate::domain::model::{BadgeBase, DeviceSignals};

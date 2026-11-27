@@ -42,14 +42,14 @@ impl RecordingBucket {
 #[async_trait::async_trait]
 impl MediaObjectRepository for RecordingBucket {
     async fn put_object(&self, _context: &UploadContext<'_>) -> Result<String> {
-        Err(flare_server_core::flare_err!(
+        Err(flare_im_server_runtime::flare_err!(
             ErrorCode::InternalError,
             "direct upload never streams through Media"
         ))
     }
     async fn delete_object(&self, object_path: &str) -> Result<()> {
         if *self.fail_deletes.lock().unwrap() {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::NetworkError,
                 "storage unavailable"
             ));
@@ -129,7 +129,7 @@ impl MediaObjectRepository for RecordingBucket {
                 .iter()
                 .any(|(key, _)| key == object_path);
         if gone {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::InvalidParameter,
                 "multipart upload no longer exists; start a new upload"
             ));
@@ -650,7 +650,7 @@ async fn failed_release_keeps_the_session_for_a_later_round() {
         }
         async fn delete_object(&self, object_path: &str) -> Result<()> {
             if *self.1.lock().unwrap() {
-                return Err(flare_server_core::flare_err!(
+                return Err(flare_im_server_runtime::flare_err!(
                     ErrorCode::NetworkError,
                     "storage unavailable"
                 ));
@@ -808,7 +808,7 @@ impl MediaMetadataStore for FlakyMetadata {
             let mut left = self.fail_saves.lock().unwrap();
             if *left > 0 {
                 *left -= 1;
-                return Err(flare_server_core::flare_err!(
+                return Err(flare_im_server_runtime::flare_err!(
                     ErrorCode::DatabaseError,
                     "database unavailable"
                 ));
@@ -901,7 +901,7 @@ impl UploadSessionStore for FlakySessions {
             let mut left = self.fail_aborted_upserts.lock().unwrap();
             if *left > 0 {
                 *left -= 1;
-                return Err(flare_server_core::flare_err!(
+                return Err(flare_im_server_runtime::flare_err!(
                     ErrorCode::NetworkError,
                     "session store unavailable"
                 ));

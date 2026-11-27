@@ -1,6 +1,6 @@
 //! 调外部能力的端口：媒体转码（图片 / 视频处理）。
 
-use flare_server_core::error::Result;
+use flare_im_server_runtime::error::Result;
 
 /// 图片处理操作
 #[derive(Debug, Clone)]

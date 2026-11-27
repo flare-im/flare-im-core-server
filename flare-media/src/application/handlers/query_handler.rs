@@ -14,8 +14,8 @@ use flare_grpc_proto::media::{
     GetDirectUploadStatusResponse, GetFileUrlRequest, ListObjectsRequest, ListObjectsResponse,
     PresignDirectUploadPartsRequest, PresignDirectUploadPartsResponse, PresignedUploadPart,
 };
-use flare_server_core::context::Context;
-use flare_server_core::error::{ErrorCode, Result};
+use flare_im_server_runtime::context::Context;
+use flare_im_server_runtime::error::{ErrorCode, Result};
 
 use crate::domain::model::{
     DirectUploadSessionState, MediaFileMetadata, MediaReference, PresignedUrl,
@@ -90,7 +90,7 @@ impl MediaQueryHandler {
                     | Ok(flare_proto::common::ContentVisibility::Purged)
             )
         {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::PermissionDenied,
                 "retention-protected message attachment url is forbidden"
             ));
@@ -160,7 +160,7 @@ impl MediaQueryHandler {
         request: ListObjectsRequest,
     ) -> Result<ListObjectsResponse> {
         if !request.filters.is_empty() || !request.sort.is_empty() {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::InvalidParameter,
                 "media inventory only supports prefix and file cursor"
             ));

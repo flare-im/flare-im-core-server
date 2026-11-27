@@ -13,12 +13,12 @@ use std::time::Duration;
 
 use flare_im_core_contracts::Ctx;
 use flare_im_core_message_pipeline::rpc::ConversationRpcClient;
-use flare_server_core::context::Context;
+use flare_im_server_runtime::context::Context;
 use moka::future::Cache;
 
 use crate::domain::enums::SessionCreationMode;
 use crate::domain::repository::ConversationClient;
-use flare_server_core::error::{ErrorCode, FlareError, Result};
+use flare_im_server_runtime::error::{ErrorCode, FlareError, Result};
 
 /// 同步模式下等会话服务确保会话的上限。
 const SYNC_ENSURE_TIMEOUT: Duration = Duration::from_secs(2);

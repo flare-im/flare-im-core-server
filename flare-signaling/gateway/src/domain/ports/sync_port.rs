@@ -11,5 +11,5 @@ pub trait ISyncPort: Send + std::marker::Sync {
         &self,
         tx: &Ctx,
         sync: ClientSync,
-    ) -> flare_server_core::error::Result<SyncRes>;
+    ) -> flare_im_server_runtime::error::Result<SyncRes>;
 }

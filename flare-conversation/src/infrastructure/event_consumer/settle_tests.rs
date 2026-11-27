@@ -3,7 +3,7 @@
 use std::io::Write;
 use std::sync::Mutex as StdMutex;
 
-use flare_server_core::mq::consumer::{ConsumerError, ContentType, MessageContext};
+use flare_im_server_runtime::mq::consumer::{ConsumerError, ContentType, MessageContext};
 
 use super::*;
 
@@ -288,10 +288,9 @@ fn retry_budget_spans_a_restart_window_inside_max_deliver() {
     let dlq_stream = dlq_stream_spec();
     for subject in [READ_RECEIPT_DLQ_SUBJECT, CONVERSATION_ENSURE_DLQ_SUBJECT] {
         assert!(
-            dlq_stream
-                .subjects
-                .iter()
-                .any(|pattern| { flare_server_core::mq::nats::subject_matches(pattern, subject) }),
+            dlq_stream.subjects.iter().any(|pattern| {
+                flare_im_server_runtime::mq::nats::subject_matches(pattern, subject)
+            }),
             "{subject} must land in the DLQ stream"
         );
         for consumed in [

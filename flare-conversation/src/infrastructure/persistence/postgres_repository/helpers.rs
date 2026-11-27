@@ -3,7 +3,7 @@
 //! 从 postgres_repository.rs 拆出；这些是固有 impl 的私有方法，
 //! 提升 pub(super) 供主文件的 trait impl 调用。
 
-use flare_server_core::error::{ErrorCode, Result, map_infra_error, require_user_id};
+use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error, require_user_id};
 
 use crate::domain::model::ConversationParticipant;
 
@@ -16,7 +16,7 @@ impl PostgresConversationRepository {
     /// 收件人按在席口径不含隐藏者。
     pub(super) async fn ensure_caller_participant(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         tenant_id: &str,
         conversation_id: &str,
     ) -> Result<()> {
@@ -41,7 +41,7 @@ impl PostgresConversationRepository {
             map_infra_error(e, ErrorCode::DatabaseError, "check participant membership")
         })?;
         if membership_exists.is_none() {
-            return Err(flare_server_core::error::ErrorBuilder::new(
+            return Err(flare_im_server_runtime::error::ErrorBuilder::new(
                 ErrorCode::MessageNotFound,
                 "conversation not found",
             )

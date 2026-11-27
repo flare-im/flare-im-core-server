@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use flare_server_core::error::{AnyhowContext, Result};
+use flare_im_server_runtime::error::{AnyhowContext, Result};
 use tracing::warn;
 
 use crate::application::handlers::{
@@ -21,15 +21,15 @@ use crate::interface::messaging::{MessageCreatedConsumerFactory, MessageEventsCo
 
 use flare_im_core_service_kit::metrics::StorageWriterMetrics;
 use flare_im_core_service_kit::redis_connection::SharedRedisConnection;
-use flare_server_core::mq::consumer::dispatcher::Dispatcher;
-use flare_server_core::mq::consumer::{ConsumerConfig, MessageHandler, TopicDispatcher};
-use flare_server_core::mq::consumer::{
+use flare_im_server_runtime::mq::consumer::dispatcher::Dispatcher;
+use flare_im_server_runtime::mq::consumer::{ConsumerConfig, MessageHandler, TopicDispatcher};
+use flare_im_server_runtime::mq::consumer::{
     ConsumerFailurePublishers, FailureTopic, ProducerDeadLetterPublisher, ProducerRetryPublisher,
     RetryForwarderHandler,
 };
-use flare_server_core::mq::kafka::KafkaProducer;
-use flare_server_core::mq::nats::NatsProducer;
-use flare_server_core::mq::producer::Producer;
+use flare_im_server_runtime::mq::kafka::KafkaProducer;
+use flare_im_server_runtime::mq::nats::NatsProducer;
+use flare_im_server_runtime::mq::producer::Producer;
 
 // 类型别名，简化泛型参数
 type HotCacheRepo = RedisHotCacheRepository;
@@ -150,7 +150,7 @@ pub async fn initialize(
     };
 
     let archive_repo = Arc::new(PostgresMessageStore::new(&config).await?.ok_or_else(|| {
-        flare_server_core::error::FlareError::system(
+        flare_im_server_runtime::error::FlareError::system(
             "PostgreSQL archive store is required".to_string(),
         )
     })?);
@@ -159,7 +159,7 @@ pub async fn initialize(
         PostgresEventStreamStore::from_config(&config)
             .await?
             .ok_or_else(|| {
-                flare_server_core::error::FlareError::system(
+                flare_im_server_runtime::error::FlareError::system(
                     "PostgreSQL event stream store is required".to_string(),
                 )
             })?,
@@ -216,7 +216,7 @@ pub async fn initialize(
         message_adapter,
     )
     .map_err(|err| {
-        flare_server_core::error::FlareError::system(format!(
+        flare_im_server_runtime::error::FlareError::system(format!(
             "register storage writer consumer {}: {err}",
             MessageCreatedConsumerFactory::topic()
         ))
@@ -228,7 +228,7 @@ pub async fn initialize(
         operation_adapter,
     )
     .map_err(|err| {
-        flare_server_core::error::FlareError::system(format!(
+        flare_im_server_runtime::error::FlareError::system(format!(
             "register storage writer consumer {}: {err}",
             MessageEventsConsumerFactory::topic()
         ))
@@ -252,7 +252,7 @@ fn build_ack_publisher(
     producer: Arc<dyn Producer>,
 ) -> Result<Arc<AckPub>> {
     let topic = config.jetstream_ack_topic.as_ref().ok_or_else(|| {
-        flare_server_core::error::FlareError::system(
+        flare_im_server_runtime::error::FlareError::system(
             "FLARE_CORE_STORAGE_JETSTREAM_ACK_SUBJECT is required".to_string(),
         )
     })?;
@@ -266,19 +266,19 @@ fn build_ack_publisher(
 async fn build_mq_producer(config: &Arc<StorageWriterConfig>) -> Result<Arc<dyn Producer>> {
     let producer: Arc<dyn Producer> = match config.mq_backend.as_str() {
         "kafka" => Arc::new(KafkaProducer::new(config.as_ref()).map_err(|e| {
-            flare_server_core::error::FlareError::system(format!(
+            flare_im_server_runtime::error::FlareError::system(format!(
                 "Failed to create Kafka producer: {}",
                 e
             ))
         })?),
         "nats" => Arc::new(NatsProducer::new(config.as_ref()).await.map_err(|e| {
-            flare_server_core::error::FlareError::system(format!(
+            flare_im_server_runtime::error::FlareError::system(format!(
                 "Failed to create JetStream producer: {}",
                 e
             ))
         })?),
         other => {
-            return Err(flare_server_core::error::FlareError::system(format!(
+            return Err(flare_im_server_runtime::error::FlareError::system(format!(
                 "unsupported mq backend: {other}"
             )));
         }
@@ -326,7 +326,7 @@ fn build_retry_forwarder_dispatcher(
     let mut dispatcher = TopicDispatcher::new();
     Dispatcher::register(&mut dispatcher, config.message_retry_topic.clone(), handler).map_err(
         |err| {
-            flare_server_core::error::FlareError::system(format!(
+            flare_im_server_runtime::error::FlareError::system(format!(
                 "register storage retry-forwarder consumer {}: {err}",
                 config.message_retry_topic
             ))
@@ -383,7 +383,7 @@ mod tests {
             jetstream_timeout_ms: 1_000,
             jetstream_retries: 0,
             jetstream_retry_backoff_ms: 0,
-            jetstream_stream_specs: flare_server_core::mq::nats::default_stream_specs(),
+            jetstream_stream_specs: flare_im_server_runtime::mq::nats::default_stream_specs(),
             kafka_brokers: Vec::new(),
             kafka_client_id: String::new(),
             kafka_options: Default::default(),
@@ -414,7 +414,7 @@ mod tests {
     /// 重试 topic，不变。
     #[test]
     fn nats_storage_retries_span_a_restart_window_inside_max_deliver() {
-        use flare_server_core::mq::nats::NatsConsumerConfig;
+        use flare_im_server_runtime::mq::nats::NatsConsumerConfig;
 
         let config = writer_config("nats");
         let consumer = storage_consumer_config(&config);

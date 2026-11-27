@@ -1,7 +1,7 @@
 //! 用户级通知设置（`user_notification_settings`）与会话通知订阅者
 //! （`conversation_participants.notify_all`）的 PostgreSQL 实现。
 
-use flare_server_core::error::{ErrorBuilder, ErrorCode, Result, map_infra_error};
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result, map_infra_error};
 use sqlx::Row;
 use sqlx::postgres::PgRow;
 
@@ -94,7 +94,7 @@ fn quiet_columns(change: QuietHoursChange) -> Result<QuietColumns> {
 impl NotificationSettingsRepository for PostgresConversationRepository {
     async fn get_user_notification_settings(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         user_id: &str,
     ) -> Result<Option<UserNotificationSettings>> {
         let tenant_id = required_tenant(ctx)?;
@@ -118,7 +118,7 @@ impl NotificationSettingsRepository for PostgresConversationRepository {
 
     async fn batch_get_user_notification_settings(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         user_ids: &[String],
     ) -> Result<Vec<(String, UserNotificationSettings)>> {
         let tenant_id = required_tenant(ctx)?;
@@ -148,7 +148,7 @@ impl NotificationSettingsRepository for PostgresConversationRepository {
 
     async fn update_user_notification_settings(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         user_id: &str,
         patch: &UserNotificationSettingsPatch,
     ) -> Result<UserNotificationSettings> {
@@ -222,7 +222,7 @@ impl NotificationSettingsRepository for PostgresConversationRepository {
 
     async fn list_notification_subscribers(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         conversation_id: &str,
         after_user_id: Option<&str>,
         limit: usize,

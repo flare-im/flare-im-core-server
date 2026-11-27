@@ -10,12 +10,12 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use flare_core::common::{DeviceInfo, DevicePlatform};
-use flare_core::server::Authenticator;
 use flare_im_core_service_kit::tenant_runtime::{TenantAccessPolicy, TenantRuntimeCache};
-use flare_server_core::auth::{
+use flare_im_server_runtime::auth::{
     AuthError, AuthenticatedPrincipal, TokenValidationRequest, TokenValidator,
 };
+use flare_im_transport::common::{DeviceInfo, DevicePlatform};
+use flare_im_transport::server::Authenticator;
 use flare_signaling_gateway::application::handlers::AuthHandler;
 
 struct StaticTokenValidator(Option<AuthenticatedPrincipal>);

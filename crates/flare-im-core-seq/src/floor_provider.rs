@@ -6,8 +6,8 @@
 //!
 //! 本 trait 抽象"该会话在持久化存储中的权威 `max_seq`"，在计数器缺失时作为 floor 喂给 [`flare_im_core_seq::SequenceAllocator::allocate_seq_with_floor`]，消除回退。
 
-use flare_server_core::context::Ctx;
-use flare_server_core::error::Result;
+use flare_im_server_runtime::context::Ctx;
+use flare_im_server_runtime::error::Result;
 use std::future::Future;
 use std::pin::Pin;
 

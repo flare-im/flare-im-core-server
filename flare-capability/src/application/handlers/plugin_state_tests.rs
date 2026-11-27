@@ -71,9 +71,11 @@ impl PluginEntityBindingStore for MemoryBindings {
         tenant_id: &str,
         plugin_id: &str,
         entity: &str,
-    ) -> flare_server_core::error::Result<Vec<EntityBinding>> {
+    ) -> flare_im_server_runtime::error::Result<Vec<EntityBinding>> {
         if self.fail.load(std::sync::atomic::Ordering::SeqCst) {
-            return Err(flare_server_core::error::FlareError::system("injected"));
+            return Err(flare_im_server_runtime::error::FlareError::system(
+                "injected",
+            ));
         }
         Ok(self
             .rows
@@ -87,9 +89,11 @@ impl PluginEntityBindingStore for MemoryBindings {
         &self,
         tenant_id: &str,
         server_msg_id: &str,
-    ) -> flare_server_core::error::Result<Option<MessageBinding>> {
+    ) -> flare_im_server_runtime::error::Result<Option<MessageBinding>> {
         if self.fail.load(std::sync::atomic::Ordering::SeqCst) {
-            return Err(flare_server_core::error::FlareError::system("injected"));
+            return Err(flare_im_server_runtime::error::FlareError::system(
+                "injected",
+            ));
         }
         let rows = self.rows.lock().unwrap();
         let found = rows
@@ -120,7 +124,7 @@ impl PluginEntityBindingStore for MemoryBindings {
         plugin_id: &str,
         entity: &str,
         version: u64,
-    ) -> flare_server_core::error::Result<Vec<ClaimedBinding>> {
+    ) -> flare_im_server_runtime::error::Result<Vec<ClaimedBinding>> {
         let mut rows = self.rows.lock().unwrap();
         let Some(rows) = rows.get_mut(&Self::key(tenant_id, plugin_id, entity)) else {
             return Ok(vec![]);
@@ -146,7 +150,7 @@ impl PluginEntityBindingStore for MemoryBindings {
         entity: &str,
         server_msg_id: &str,
         conversation_id: &str,
-    ) -> flare_server_core::error::Result<()> {
+    ) -> flare_im_server_runtime::error::Result<()> {
         let mut rows = self.rows.lock().unwrap();
         let rows = rows
             .entry(Self::key(tenant_id, plugin_id, entity))
@@ -172,7 +176,7 @@ impl PluginEntityBindingStore for MemoryBindings {
         entity: &str,
         binding: &ClaimedBinding,
         version: u64,
-    ) -> flare_server_core::error::Result<()> {
+    ) -> flare_im_server_runtime::error::Result<()> {
         let mut rows = self.rows.lock().unwrap();
         if let Some(rows) = rows.get_mut(&Self::key(tenant_id, plugin_id, entity)) {
             for row in rows.iter_mut().filter(|row| {
@@ -197,9 +201,11 @@ impl PluginStateEventSink for RecordingSink {
         tenant_id: &str,
         conversation_id: &str,
         event: PluginStateEvent,
-    ) -> flare_server_core::error::Result<()> {
+    ) -> flare_im_server_runtime::error::Result<()> {
         if self.fail.load(std::sync::atomic::Ordering::SeqCst) {
-            return Err(flare_server_core::error::FlareError::system("injected"));
+            return Err(flare_im_server_runtime::error::FlareError::system(
+                "injected",
+            ));
         }
         self.events
             .lock()

@@ -5,7 +5,7 @@
 ## 模块结构
 
 - 服务启动辅助函数已移至 `flare-im-core-service-kit::ServiceHelper`
-- 会话ID生成和验证功能已移至 `flare-core`，请使用 `flare_core::common::conversation_id`
+- 会话ID生成和验证功能已移至 `flare-im-transport`，请使用 `flare_im_transport::common::conversation_id`
 - `mod.rs` - 核心工具函数（时间戳、时间线、seq、未读数）
 
 ## 核心功能
@@ -93,10 +93,10 @@ embed_timeline_in_extra(&mut message, &timeline);
 
 ### 5. 会话ID生成
 
-**注意**：会话ID生成功能已移至 `flare-core`，客户端和服务端SDK都可以使用。
+**注意**：会话ID生成功能已移至 `flare-im-transport`，客户端和服务端SDK都可以使用。
 
 ```rust
-use flare_core::common::conversation_id::*;
+use flare_im_transport::common::conversation_id::*;
 
 // 生成单聊会话ID
 let conversation_id = generate_single_chat_conversation_id("user1", "user2");
@@ -124,7 +124,7 @@ let conversation_type = extract_conversation_type(&conversation_id);
 1. **Seq 操作**：统一使用 `extract_seq_from_message` 和 `embed_seq_in_message`，避免手动解析字符串
 2. **未读数计算**：使用 `calculate_unread_count` 确保计算逻辑一致，避免返回负数
 3. **时间戳转换**：使用工具函数确保转换逻辑正确，避免时区问题
-4. **会话ID生成**：使用 `flare_core::common::conversation_id` 模块的函数，确保格式一致（客户端和服务端SDK通用）
+4. **会话ID生成**：使用 `flare_im_transport::common::conversation_id` 模块的函数，确保格式一致（客户端和服务端SDK通用）
 
 ## 测试
 

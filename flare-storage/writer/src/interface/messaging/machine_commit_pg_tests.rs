@@ -7,12 +7,12 @@ use ed25519_dalek::{
 };
 use flare_im_core_service_kit::audit_effects::write_proof::{HEADER, ProofSigner, ProofVerifier};
 use flare_im_core_service_kit::platform_send::{PLATFORM_API_KID, SYSTEM_MESSAGE_SCOPE};
-use flare_proto::common::{MessageContent, SystemContent, message_content::Content};
-use flare_server_core::context::Context;
-use flare_server_core::mq::consumer::{ContentType, MessageContext};
-use flare_server_core::{
+use flare_im_server_runtime::context::Context;
+use flare_im_server_runtime::mq::consumer::{ContentType, MessageContext};
+use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, SignedContextVerifier,
 };
+use flare_proto::common::{MessageContent, SystemContent, message_content::Content};
 use prost::Message as _;
 use sqlx::{PgPool, postgres::PgConnectOptions};
 use std::str::FromStr;
@@ -34,7 +34,7 @@ fn keys() -> (ProofSigner, ProofVerifier, Ctx) {
     )]))
     .unwrap();
     let verifier = SignedContextVerifier::from_key_set(
-        flare_server_core::auth::KeySet::from_sources(Some(&spec), None)
+        flare_im_server_runtime::auth::KeySet::from_sources(Some(&spec), None)
             .unwrap()
             .unwrap(),
     );
@@ -51,12 +51,13 @@ fn keys() -> (ProofSigner, ProofVerifier, Ctx) {
         )
         .unwrap();
     let mut request = tonic::Request::new(());
-    flare_server_core::set_signed_context_token(&mut request, &token).unwrap();
-    let ctx = flare_server_core::grpc::middleware::signed_context::verify_signed_context_metadata(
-        request.metadata(),
-        &verifier,
-    )
-    .unwrap();
+    flare_im_server_runtime::set_signed_context_token(&mut request, &token).unwrap();
+    let ctx =
+        flare_im_server_runtime::grpc::middleware::signed_context::verify_signed_context_metadata(
+            request.metadata(),
+            &verifier,
+        )
+        .unwrap();
     let key = SigningKey::from_bytes(&[82; 32]);
     (
         ProofSigner::from_pem(&key.to_pkcs8_pem(Default::default()).unwrap()).unwrap(),

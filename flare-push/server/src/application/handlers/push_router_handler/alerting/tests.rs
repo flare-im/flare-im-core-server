@@ -3,8 +3,8 @@ use std::sync::atomic::AtomicUsize;
 use flare_im_notify_rules::{
     Gate, GateConfig, Ladder, MultiDevicePolicy, PreviewMode, QuietHours, UserPrefs,
 };
+use flare_im_server_runtime::error::FlareError;
 use flare_proto::common::{ConversationType, Event, MessageRecallEvent, ReadReceiptEvent};
-use flare_server_core::error::FlareError;
 
 use super::super::tests::{
     MockConversationOnlineIndexReader, MockPushTaskPublisher, message_request, offline_tasks,
@@ -28,7 +28,7 @@ struct IosBindings;
 impl DeviceBindingRepository for IosBindings {
     async fn bound_devices(
         &self,
-        _ctx: &flare_server_core::context::Ctx,
+        _ctx: &flare_im_server_runtime::context::Ctx,
         _tenant_id: &str,
         user_ids: &[String],
     ) -> std::result::Result<HashMap<String, BoundDevices>, FlareError> {
@@ -41,7 +41,7 @@ impl DeviceBindingRepository for IosBindings {
 
     async fn bound_devices_fresh(
         &self,
-        _ctx: &flare_server_core::context::Ctx,
+        _ctx: &flare_im_server_runtime::context::Ctx,
         _tenant_id: &str,
         user_id: &str,
     ) -> std::result::Result<BoundDevices, FlareError> {
@@ -54,7 +54,7 @@ impl DeviceBindingRepository for IosBindings {
 
     async fn device_profiles(
         &self,
-        _ctx: &flare_server_core::context::Ctx,
+        _ctx: &flare_im_server_runtime::context::Ctx,
         _tenant_id: &str,
         user_ids: &[String],
     ) -> std::result::Result<HashMap<String, Vec<DeviceProfile>>, FlareError> {
@@ -84,7 +84,7 @@ struct Reach {
 impl OnlineStatusReader for Reach {
     async fn device_reachability(
         &self,
-        _ctx: &flare_server_core::context::Ctx,
+        _ctx: &flare_im_server_runtime::context::Ctx,
         user_ids: &[String],
     ) -> Result<HashMap<String, UserReachability>> {
         let mut alice = UserReachability::offline();
@@ -111,7 +111,7 @@ struct Settings(UserPrefs);
 impl UserNotifySettingsRepository for Settings {
     async fn settings_for(
         &self,
-        _ctx: &flare_server_core::context::Ctx,
+        _ctx: &flare_im_server_runtime::context::Ctx,
         _tenant_id: &str,
         user_ids: &[String],
     ) -> std::result::Result<HashMap<String, UserPrefs>, FlareError> {

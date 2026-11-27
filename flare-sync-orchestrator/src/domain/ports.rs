@@ -11,9 +11,9 @@ use flare_grpc_proto::conversation::{
     UpdateUserNotificationSettingsResponse,
 };
 use flare_im_core_contracts::Ctx;
+use flare_im_server_runtime::error::FlareError;
 use flare_proto::Message;
 use flare_proto::common::{Event, MultiDeviceCursor};
-use flare_server_core::error::FlareError;
 use std::collections::{HashMap, VecDeque};
 
 /// 会话域在同步编排中需要的**原子**能力（经 gRPC：`ConversationReadService` + `ConversationManageService::UpdateCursor`）。

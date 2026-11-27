@@ -23,7 +23,7 @@ use flare_conversation::interface::grpc::{
 };
 use flare_grpc_proto::conversation::UpdateUserNotificationSettingsRequest;
 use flare_grpc_proto::conversation::user_notification_settings_service_client::UserNotificationSettingsServiceClient;
-use flare_server_core::{
+use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, SignedContextVerifier,
     SignedFirstContextLayer,
 };

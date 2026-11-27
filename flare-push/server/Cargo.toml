@@ -12,13 +12,13 @@ name = "flare-push-server"
 path = "src/main.rs"
 
 [dependencies]
-flare-server-core = { workspace = true, features = ["nats", "kafka", "grpc"] }
-flare-core-runtime = { workspace = true }
+flare-im-server-runtime = { workspace = true, features = ["nats", "kafka", "grpc"] }
+flare-im-server-runtime-runtime = { workspace = true }
 flare-proto = { workspace = true }
 flare-grpc-proto = { workspace = true }
 flare-im-core-contracts = { workspace = true }
 flare-im-core-service-kit = { workspace = true }
-flare-core = { version = "2.0.0", path = "../../../flare-im-transport" }
+flare-im-transport = { version = "2.0.0", path = "../../../flare-im-transport" }
 tokio = { workspace = true }
 tonic = { workspace = true }
 tracing = { workspace = true }

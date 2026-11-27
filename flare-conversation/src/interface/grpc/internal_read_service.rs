@@ -13,9 +13,9 @@ use flare_grpc_proto::conversation::{
     ListRecentUnreadConversationsRequest, ListRecentUnreadConversationsResponse,
     RecentUnreadConversation as ProtoRecentUnreadConversation,
 };
-use flare_server_core::context::{ActorType, Context};
-use flare_server_core::error::grpc::IntoGrpc;
-use flare_server_core::utils::require_ctx_from_request;
+use flare_im_server_runtime::context::{ActorType, Context};
+use flare_im_server_runtime::error::grpc::IntoGrpc;
+use flare_im_server_runtime::utils::require_ctx_from_request;
 use tonic::{Request, Response, Status};
 
 use super::ConversationGrpcHandler;
@@ -144,7 +144,7 @@ impl<A: ConversationAdapters> ConversationInternalReadService for ConversationGr
 mod tests {
     use super::*;
     use chrono::{TimeZone, Utc};
-    use flare_server_core::context::ActorContext;
+    use flare_im_server_runtime::context::ActorContext;
 
     fn actor(actor_type: ActorType) -> Context {
         Context::with_request_id("req-internal-read")

@@ -163,7 +163,7 @@ mod tests {
         HookExecutionFilter, HookExecutionScope, HookExecutionStatistics, HookExecutionTimeRange,
         StoredHookExecution,
     };
-    use flare_server_core::error::Result;
+    use flare_im_server_runtime::error::Result;
 
     /// 保留期按条数模拟。
     #[derive(Default)]

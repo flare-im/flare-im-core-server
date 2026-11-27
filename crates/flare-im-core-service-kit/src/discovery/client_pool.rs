@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use dashmap::DashMap;
-use flare_server_core::discovery::{ServiceClient, ServiceDiscover};
+use flare_im_server_runtime::discovery::{ServiceClient, ServiceDiscover};
 use once_cell::sync::Lazy;
 use tokio::sync::Mutex;
 

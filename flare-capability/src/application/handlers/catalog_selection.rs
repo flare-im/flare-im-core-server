@@ -17,7 +17,7 @@ use flare_im_core_capability_core::plugin::manifest::UiContribution;
 use flare_im_core_capability_core::plugin::runtime::PluginRuntimeSnapshot;
 use flare_im_core_capability_core::plugin::ui::ClientUiDescriptor;
 use flare_im_core_service_kit::metrics::REGISTRY;
-use flare_server_core::error::{ErrorCode, FlareError};
+use flare_im_server_runtime::error::{ErrorCode, FlareError};
 use once_cell::sync::Lazy;
 use prometheus::{IntCounterVec, Opts};
 use serde_json::Value;

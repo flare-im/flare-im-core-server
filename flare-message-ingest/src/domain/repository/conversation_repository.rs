@@ -1,5 +1,5 @@
 use crate::domain::model::ConversationType;
-use flare_server_core::error::Result;
+use flare_im_server_runtime::error::Result;
 use std::future::Future;
 use std::pin::Pin;
 
@@ -8,7 +8,7 @@ pub trait ConversationRepository: Send + Sync {
     /// 确保 conversation 存在，如果不存在则创建
     fn ensure_conversation<'a>(
         &'a self,
-        ctx: &'a flare_server_core::context::Context,
+        ctx: &'a flare_im_server_runtime::context::Context,
         conversation_id: &'a str,
         conversation_type: ConversationType,
         business_type: &'a str,
@@ -20,7 +20,7 @@ pub trait ConversationRepository: Send + Sync {
     /// 标记会话已读（更新未读数；read_seq 必须为明确的正数会话序列）
     fn mark_conversation_as_read<'a>(
         &'a self,
-        ctx: &'a flare_server_core::context::Context,
+        ctx: &'a flare_im_server_runtime::context::Context,
         conversation_id: &'a str,
         read_seq: i64,
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>>;

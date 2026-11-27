@@ -1,10 +1,10 @@
 //! 连接上下文提取模块
 //!
-//! 从连接信息中提取上下文（租户ID、用户ID等）并设置到 Context，与 flare_server_core::context 对齐。
+//! 从连接信息中提取上下文（租户ID、用户ID等）并设置到 Context，与 flare_im_server_runtime::context 对齐。
 
 use crate::domain::model::AuthenticatedConnectionOrigin;
 use flare_im_core_contracts::utils::normalize_tenant_id;
-use flare_server_core::context::{ActorContext, ActorType, Context};
+use flare_im_server_runtime::context::{ActorContext, ActorType, Context};
 use std::collections::HashMap;
 use uuid::Uuid;
 
@@ -69,9 +69,9 @@ pub fn build_context_from_connection(
 pub(crate) fn signed_connection_read<T>(
     payload: T,
     tx: &Context,
-    signer: Option<&flare_server_core::SignedContextSigner>,
-) -> flare_server_core::error::Result<tonic::Request<T>> {
-    use flare_server_core::error::{ErrorBuilder, ErrorCode};
+    signer: Option<&flare_im_server_runtime::SignedContextSigner>,
+) -> flare_im_server_runtime::error::Result<tonic::Request<T>> {
+    use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode};
 
     let denied =
         |reason: &str| ErrorBuilder::new(ErrorCode::PermissionDenied, reason).build_error();
@@ -98,9 +98,9 @@ pub(crate) fn signed_connection_read<T>(
         )
         .build_error()
     })?;
-    let mut request = flare_server_core::client::request_with_context(payload, &ctx);
-    let identity = flare_server_core::SignedContextIdentity::new(
-        flare_server_core::SignedActorType::User,
+    let mut request = flare_im_server_runtime::client::request_with_context(payload, &ctx);
+    let identity = flare_im_server_runtime::SignedContextIdentity::new(
+        flare_im_server_runtime::SignedActorType::User,
         origin.user_id(),
         origin.tenant_id(),
         tx.request_id(),
@@ -118,7 +118,7 @@ pub(crate) fn signed_connection_read<T>(
         )
         .build_error()
     })?;
-    flare_server_core::set_signed_context_token(&mut request, &token).map_err(|_| {
+    flare_im_server_runtime::set_signed_context_token(&mut request, &token).map_err(|_| {
         ErrorBuilder::new(
             ErrorCode::ServiceUnavailable,
             "unable to encode read identity",
@@ -134,11 +134,11 @@ mod tests {
 
     use ed25519_dalek::SigningKey;
     use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
-    use flare_server_core::error::ErrorCode;
-    use flare_server_core::grpc::middleware::signed_context::{
+    use flare_im_server_runtime::error::ErrorCode;
+    use flare_im_server_runtime::grpc::middleware::signed_context::{
         VerifiedContext, verify_signed_context_metadata,
     };
-    use flare_server_core::{SignedActorType, SignedContextSigner, SignedContextVerifier};
+    use flare_im_server_runtime::{SignedActorType, SignedContextSigner, SignedContextVerifier};
 
     use super::*;
 

@@ -10,7 +10,7 @@ use flare_grpc_proto::conversation::{
     conversation_read_service_client::ConversationReadServiceClient,
 };
 use flare_im_core_capability_core::plugin::resource::*;
-use flare_server_core::{
+use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, set_signed_context_token,
 };
 use serde_json::Value;

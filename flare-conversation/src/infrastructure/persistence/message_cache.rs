@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use flare_im_core_service_kit::config::FlareAppConfig;
-use flare_server_core::error::{ErrorCode, Result, map_infra_error};
+use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
 
 /// 一次 pipeline 最多带多少条消息（ZREM 参数 + DEL 键），避免超长命令。
 const INVALIDATE_CHUNK: usize = 500;
@@ -53,7 +53,7 @@ impl RedisMessageCacheInvalidator {
     }
 }
 
-fn cache_error(error: redis::RedisError) -> flare_server_core::error::FlareError {
+fn cache_error(error: redis::RedisError) -> flare_im_server_runtime::error::FlareError {
     map_infra_error(
         error,
         ErrorCode::NetworkError,

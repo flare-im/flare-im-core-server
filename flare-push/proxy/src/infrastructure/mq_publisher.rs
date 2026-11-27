@@ -11,15 +11,15 @@ use flare_grpc_proto::push::{
 use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::constants::topics::TOPIC_PUSH_HANDOFF;
 use flare_im_core_contracts::event::mq_envelope_for_main_queue_message_with_headers;
+use flare_im_server_runtime::context::keys;
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
+use flare_im_server_runtime::mq::kafka::KafkaProducerBuilder;
+use flare_im_server_runtime::mq::nats::NatsProducerBuilder;
+use flare_im_server_runtime::mq::producer::Producer;
 use flare_proto::common::{
     CustomPayload, DeviceHandoff, NotificationPayload, PushEnvelope, PushOptions, PushPayloadKind,
     PushTargetType, push_envelope,
 };
-use flare_server_core::context::keys;
-use flare_server_core::error::{ErrorBuilder, ErrorCode, Result};
-use flare_server_core::mq::kafka::KafkaProducerBuilder;
-use flare_server_core::mq::nats::NatsProducerBuilder;
-use flare_server_core::mq::producer::Producer;
 use prost::Message as _;
 use tracing::instrument;
 use uuid::Uuid;
@@ -47,7 +47,7 @@ impl PushProxyMqPublisher {
         let producer: Arc<dyn Producer> = match config.mq_backend.as_str() {
             "kafka" => Arc::new(KafkaProducerBuilder::new().build(config.as_ref()).map_err(
                 |e| {
-                    flare_server_core::error::FlareError::system(format!(
+                    flare_im_server_runtime::error::FlareError::system(format!(
                         "failed to build kafka producer: {}",
                         e
                     ))
@@ -58,14 +58,14 @@ impl PushProxyMqPublisher {
                     .build(config.as_ref())
                     .await
                     .map_err(|e| {
-                        flare_server_core::error::FlareError::system(format!(
+                        flare_im_server_runtime::error::FlareError::system(format!(
                             "failed to build jetstream producer: {}",
                             e
                         ))
                     })?,
             ),
             other => {
-                return Err(flare_server_core::error::FlareError::system(format!(
+                return Err(flare_im_server_runtime::error::FlareError::system(format!(
                     "unsupported mq backend: {other}"
                 )));
             }
@@ -96,7 +96,10 @@ impl PushProxyMqPublisher {
             )
             .await
             .map_err(|e| {
-                flare_server_core::error::FlareError::system(format!("mq publish failed: {}", e))
+                flare_im_server_runtime::error::FlareError::system(format!(
+                    "mq publish failed: {}",
+                    e
+                ))
             })
     }
 
@@ -148,7 +151,10 @@ impl PushProxyMqPublisher {
             )
             .await
             .map_err(|e| {
-                flare_server_core::error::FlareError::system(format!("mq publish failed: {}", e))
+                flare_im_server_runtime::error::FlareError::system(format!(
+                    "mq publish failed: {}",
+                    e
+                ))
             })
     }
 
@@ -166,7 +172,10 @@ impl PushProxyMqPublisher {
             )
             .await
             .map_err(|e| {
-                flare_server_core::error::FlareError::system(format!("mq publish failed: {}", e))
+                flare_im_server_runtime::error::FlareError::system(format!(
+                    "mq publish failed: {}",
+                    e
+                ))
             })
     }
 
@@ -291,7 +300,7 @@ fn push_message_record(ctx: &Ctx, req: &PushMessageRequest) -> Result<MqRecord> 
         .build_error());
     };
 
-    let mut headers = flare_server_core::utils::ctx_to_map(ctx);
+    let mut headers = flare_im_server_runtime::utils::ctx_to_map(ctx);
     headers.insert(keys::TENANT_ID.to_string(), tenant_id);
     let mut envelope = mq_envelope_for_main_queue_message_with_headers(
         message,
@@ -347,7 +356,7 @@ fn device_handoff_record(ctx: &Ctx, handoff: &DeviceHandoff) -> Result<MqRecord>
         .build_error());
     }
 
-    let mut headers = flare_server_core::utils::ctx_to_map(ctx);
+    let mut headers = flare_im_server_runtime::utils::ctx_to_map(ctx);
     headers.insert(keys::TENANT_ID.to_string(), tenant_id);
     headers.insert(
         "x-produced-at-ms".to_string(),
@@ -438,7 +447,7 @@ fn envelope_headers(
     envelope_id: &str,
     produced_at: i64,
 ) -> HashMap<String, String> {
-    let mut headers = flare_server_core::utils::ctx_to_map(ctx);
+    let mut headers = flare_im_server_runtime::utils::ctx_to_map(ctx);
     headers
         .entry(keys::TENANT_ID.to_string())
         .or_insert_with(|| tenant_id.to_string());
@@ -518,8 +527,8 @@ impl crate::domain::ports::PushEnqueuePort for PushProxyMqPublisher {
 mod tests {
     use super::*;
     use flare_grpc_proto::push::{Notification, PushOptions as GrpcPushOptions};
+    use flare_im_server_runtime::Context;
     use flare_proto::common::{CustomData, Message, MqEnvelope, MqPayloadKind, mq_envelope};
-    use flare_server_core::Context;
 
     #[test]
     fn notification_request_maps_to_raw_push_envelope() {

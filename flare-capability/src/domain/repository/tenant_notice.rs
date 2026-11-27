@@ -1,7 +1,7 @@
 //! Port of tenant config notices: "topic `T` of tenant `X` moved to version `V`", announced to
 //! that tenant's online clients (every tenant for `*`) at most once per version.
 
-use flare_server_core::error::Result;
+use flare_im_server_runtime::error::Result;
 
 use crate::domain::model::NoticeOutcome;
 

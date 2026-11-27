@@ -15,12 +15,12 @@ use flare_grpc_proto::signaling::online::{
     KickDeviceRequest, ListUserDevicesRequest, LogoutRequest, UserPresence,
 };
 use flare_im_core_service_kit::clients::GrpcClients;
-use flare_proto::ConnectionQuality;
-use flare_server_core::{AuthenticatedPrincipal, SignedActorType, SignedContextIdentity};
-use flare_server_core::{
+use flare_im_server_runtime::{AuthenticatedPrincipal, SignedActorType, SignedContextIdentity};
+use flare_im_server_runtime::{
     context::Ctx,
     http::{ApiResponse, ContextFromHeaders, HttpApiError as GatewayError, Result},
 };
+use flare_proto::ConnectionQuality;
 
 fn signed_online_user(
     principal: &AuthenticatedPrincipal,

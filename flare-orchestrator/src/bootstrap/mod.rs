@@ -1,11 +1,11 @@
 //! 应用启动器 - 负责依赖注入和服务启动
 
 pub mod config;
-use flare_server_core::error::{AnyhowContext, Result};
+use flare_im_server_runtime::error::{AnyhowContext, Result};
 use tracing::info;
 
 use flare_im_core_contracts::service_names::ORCHESTRATOR;
-use flare_server_core::mq::NatsConsumerConfig;
+use flare_im_server_runtime::mq::NatsConsumerConfig;
 
 pub mod wire;
 
@@ -65,7 +65,7 @@ impl ApplicationBootstrap {
         let orchestrator_mq_config = context.config.clone();
         let topics = main_queue_dispatcher.topics();
         if topics.is_empty() {
-            return Err(flare_server_core::error::FlareError::system(
+            return Err(flare_im_server_runtime::error::FlareError::system(
                 "orchestrator: no JetStream topics registered on main queue dispatcher",
             ));
         }
@@ -79,7 +79,7 @@ impl ApplicationBootstrap {
 
         let mut mq_tasks = match orchestrator_mq_config.mq_backend.as_str() {
             "kafka" => {
-                flare_server_core::mq::kafka::build_kafka_consumer_tasks_with_failure_publishers(
+                flare_im_server_runtime::mq::kafka::build_kafka_consumer_tasks_with_failure_publishers(
                     orchestrator_mq_config.as_ref(),
                     consumer_config.clone(),
                     main_queue_dispatcher,
@@ -87,14 +87,14 @@ impl ApplicationBootstrap {
                     failure_publishers.clone(),
                 )
                 .map_err(|e| {
-                    flare_server_core::error::FlareError::system(format!(
+                    flare_im_server_runtime::error::FlareError::system(format!(
                         "create orchestrator kafka consumers: {}",
                         e
                     ))
                 })?
             }
             "nats" => {
-                flare_server_core::mq::nats::build_nats_consumer_tasks_with_failure_publishers(
+                flare_im_server_runtime::mq::nats::build_nats_consumer_tasks_with_failure_publishers(
                     orchestrator_mq_config.as_ref(),
                     consumer_config.clone(),
                     main_queue_dispatcher,
@@ -103,14 +103,14 @@ impl ApplicationBootstrap {
                 )
                 .await
                 .map_err(|e| {
-                    flare_server_core::error::FlareError::system(format!(
+                    flare_im_server_runtime::error::FlareError::system(format!(
                         "create orchestrator nats consumers: {}",
                         e
                     ))
                 })?
             }
             other => {
-                return Err(flare_server_core::error::FlareError::system(format!(
+                return Err(flare_im_server_runtime::error::FlareError::system(format!(
                     "unsupported mq backend: {other}"
                 )));
             }
@@ -120,7 +120,7 @@ impl ApplicationBootstrap {
             && let Some(dispatcher) = retry_forwarder_dispatcher
         {
             let retry_tasks =
-                flare_server_core::mq::kafka::build_kafka_consumer_tasks_with_failure_publishers(
+                flare_im_server_runtime::mq::kafka::build_kafka_consumer_tasks_with_failure_publishers(
                     orchestrator_mq_config.as_ref(),
                     consumer_config.with_ordered(false).with_batch_size(1),
                     dispatcher,
@@ -128,7 +128,7 @@ impl ApplicationBootstrap {
                     failure_publishers,
                 )
                 .map_err(|e| {
-                    flare_server_core::error::FlareError::system(format!(
+                    flare_im_server_runtime::error::FlareError::system(format!(
                         "create orchestrator kafka retry-forwarder consumers: {}",
                         e
                     ))
@@ -244,7 +244,7 @@ impl ApplicationBootstrap {
             })
             .await
             .map_err(|e| {
-                flare_server_core::error::FlareError::system(format!("runtime error: {}", e))
+                flare_im_server_runtime::error::FlareError::system(format!("runtime error: {}", e))
             })
     }
 }
@@ -254,13 +254,13 @@ impl ApplicationBootstrap {
 /// trusted identity; unsigned callers (the signaling route, the API gateway) keep their legacy
 /// metadata, which the message operation policy treats as a user at most, never as a service or the
 /// platform.
-fn event_identity_layer() -> Result<flare_server_core::SignedFirstContextLayer> {
-    use flare_server_core::SignedActorType;
-    let verifier = flare_server_core::SignedContextVerifier::from_env_optional(
+fn event_identity_layer() -> Result<flare_im_server_runtime::SignedFirstContextLayer> {
+    use flare_im_server_runtime::SignedActorType;
+    let verifier = flare_im_server_runtime::SignedContextVerifier::from_env_optional(
         flare_im_core_service_kit::env_registry::CORE_ENV,
     )
     .map_err(|e| {
-        flare_server_core::error::FlareError::system(format!(
+        flare_im_server_runtime::error::FlareError::system(format!(
             "invalid Cell public key set for the orchestrator: {e}"
         ))
     })?;
@@ -270,7 +270,7 @@ fn event_identity_layer() -> Result<flare_server_core::SignedFirstContextLayer> 
         );
     }
     Ok(
-        flare_server_core::SignedFirstContextLayer::new(verifier).allow_actor_types([
+        flare_im_server_runtime::SignedFirstContextLayer::new(verifier).allow_actor_types([
             SignedActorType::User,
             SignedActorType::TenantAdmin,
             SignedActorType::Service,

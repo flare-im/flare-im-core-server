@@ -1,6 +1,6 @@
 //! 发布租户配置通知：校验发布者的命名空间 → 版本单调地发布一次。
 
-use flare_server_core::error::Result;
+use flare_im_server_runtime::error::Result;
 
 use crate::domain::model::{NoticeDenied, NoticeOutcome, NoticePublishers};
 use crate::domain::repository::tenant_notice::TenantNotices;

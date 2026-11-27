@@ -6,7 +6,7 @@
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use chrono::{DateTime, Utc};
 use flare_im_core_service_kit::redis_connection::{SharedRedisConnection, redis_error_code};
-use flare_server_core::error::{ErrorCode, FlareError, Result, map_infra_error};
+use flare_im_server_runtime::error::{ErrorCode, FlareError, Result, map_infra_error};
 use prost::Message as ProstMessage;
 use redis::{AsyncCommands, RedisError, aio::ConnectionManager};
 use std::collections::HashMap;

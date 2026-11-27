@@ -12,7 +12,7 @@ path = "src/lib.rs"
 chrono = { workspace = true }
 flare-im-core-contracts = { workspace = true }
 flare-im-core-service-kit = { workspace = true }
-flare-server-core = { workspace = true, features = ["nats"] }
+flare-im-server-runtime = { workspace = true, features = ["nats"] }
 futures = { workspace = true }
 parking_lot = { workspace = true }
 prometheus = { workspace = true }

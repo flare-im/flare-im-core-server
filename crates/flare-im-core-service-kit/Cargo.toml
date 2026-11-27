@@ -17,15 +17,15 @@ dashmap = "6.0"
 dotenvy = "0.15"
 ed25519-dalek = { version = "2", features = ["pkcs8", "pem"] }
 etcd-client = { workspace = true }
-flare-core = { workspace = true }
-flare-core-base = { workspace = true }
-flare-core-runtime = { workspace = true }
+flare-im-transport = { workspace = true }
+flare-im-server-runtime-base = { workspace = true }
+flare-im-server-runtime-runtime = { workspace = true }
 flare-grpc-proto = { workspace = true }
 flare-im-core-seq = { workspace = true }
 flare-im-core-contracts = { version = "1.0.3", path = "../flare-im-core-contracts" }
 flare-proto = { workspace = true }
 flare-im-plugin-protocol = { version = "0.3.0", path = "../../../flare-im-plugin-sdk/flare-im-plugin-protocol" }
-flare-server-core = { workspace = true, features = ["proto", "discovery", "grpc", "nats"] }
+flare-im-server-runtime = { workspace = true, features = ["proto", "discovery", "grpc", "nats"] }
 futures = { workspace = true }
 hex = { workspace = true }
 # 静态 gRPC 通道自带连接器，让 tonic 的建连超时同时覆盖名字解析（见 discovery::channel_resolve）。

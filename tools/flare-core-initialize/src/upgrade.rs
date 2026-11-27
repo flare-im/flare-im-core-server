@@ -1,6 +1,6 @@
 //! Explicit accepted initial v1 -> v2 -> v3 -> v4 transitions; no SQLx history adoption.
 use crate::{digest, ensure, model};
-use flare_server_core::error::{FlareError, Result};
+use flare_im_server_runtime::error::{FlareError, Result};
 use sqlx::{Connection, PgConnection};
 /// Returns true only when this transaction commits the accepted forward DDL.
 pub async fn upgrade(connection: &mut PgConnection) -> Result<bool> {

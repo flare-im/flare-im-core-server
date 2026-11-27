@@ -41,7 +41,7 @@ pub trait PluginEntityBindingStore: Send + Sync {
         tenant_id: &str,
         plugin_id: &str,
         entity: &str,
-    ) -> flare_server_core::error::Result<Vec<EntityBinding>>;
+    ) -> flare_im_server_runtime::error::Result<Vec<EntityBinding>>;
 
     /// The binding of the card `server_msg_id`, if that message is bound to an entity (recalled
     /// ones included). A message is bound to at most one entity: Capability and Storage Writer
@@ -50,7 +50,7 @@ pub trait PluginEntityBindingStore: Send + Sync {
         &self,
         tenant_id: &str,
         server_msg_id: &str,
-    ) -> flare_server_core::error::Result<Option<MessageBinding>>;
+    ) -> flare_im_server_runtime::error::Result<Option<MessageBinding>>;
 
     /// Raise `published_version` to `version` on every live binding below it, atomically per row,
     /// and return those rows. A binding already at or above `version` (another instance published
@@ -61,7 +61,7 @@ pub trait PluginEntityBindingStore: Send + Sync {
         plugin_id: &str,
         entity: &str,
         version: u64,
-    ) -> flare_server_core::error::Result<Vec<ClaimedBinding>>;
+    ) -> flare_im_server_runtime::error::Result<Vec<ClaimedBinding>>;
 
     /// Bind `entity` to the card the platform just posted (Capability, right after Ingest accepted
     /// it), so its actions and shared state work before Storage Writer stores the card. Same rule
@@ -75,7 +75,7 @@ pub trait PluginEntityBindingStore: Send + Sync {
         entity: &str,
         server_msg_id: &str,
         conversation_id: &str,
-    ) -> flare_server_core::error::Result<()>;
+    ) -> flare_im_server_runtime::error::Result<()>;
 
     /// Hand a claimed version back after its event could not be sent, when the row still holds it.
     async fn release_version(
@@ -85,7 +85,7 @@ pub trait PluginEntityBindingStore: Send + Sync {
         entity: &str,
         binding: &ClaimedBinding,
         version: u64,
-    ) -> flare_server_core::error::Result<()>;
+    ) -> flare_im_server_runtime::error::Result<()>;
 }
 
 /// Sequences one event in a conversation and fans it out (single chats per member, groups by
@@ -97,5 +97,5 @@ pub trait PluginStateEventSink: Send + Sync {
         tenant_id: &str,
         conversation_id: &str,
         event: PluginStateEvent,
-    ) -> flare_server_core::error::Result<()>;
+    ) -> flare_im_server_runtime::error::Result<()>;
 }

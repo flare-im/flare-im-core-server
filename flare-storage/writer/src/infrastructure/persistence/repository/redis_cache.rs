@@ -4,7 +4,7 @@ use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::utils::normalize_optional_tenant_id;
 use flare_im_core_service_kit::redis_connection::{SharedRedisConnection, redis_error_code};
-use flare_server_core::error::{ErrorCode, FlareError, Result, map_infra_error};
+use flare_im_server_runtime::error::{ErrorCode, FlareError, Result, map_infra_error};
 use prost::Message as _;
 use redis::{AsyncCommands, RedisError, aio::ConnectionManager};
 use std::convert::TryInto;
@@ -90,8 +90,8 @@ impl RedisHotCacheRepository {
     /// 热缓存键的租户：缺租户时报错（调用方把投影失败记为告警），不写进租户 "0" 的键。
     fn tenant_id(ctx: &Ctx) -> Result<String> {
         normalize_optional_tenant_id(ctx.tenant_id()).ok_or_else(|| {
-            flare_server_core::flare_err!(
-                flare_server_core::error::ErrorCode::InvalidParameter,
+            flare_im_server_runtime::flare_err!(
+                flare_im_server_runtime::error::ErrorCode::InvalidParameter,
                 "tenant required for hot cache key"
             )
         })

@@ -10,9 +10,9 @@ use std::pin::Pin;
 use flare_grpc_proto::storage::GetConversationMessageHeadRequest;
 use flare_grpc_proto::storage::storage_reader_service_client::StorageReaderServiceClient;
 use flare_im_core_contracts::Ctx;
-use flare_server_core::SignedContextSigner;
-use flare_server_core::context::{ActorContext, ActorType, Context};
-use flare_server_core::error::{FlareError, Result};
+use flare_im_server_runtime::SignedContextSigner;
+use flare_im_server_runtime::context::{ActorContext, ActorType, Context};
+use flare_im_server_runtime::error::{FlareError, Result};
 use tonic::transport::Channel;
 
 use flare_im_core_seq::SeqFloorProvider;
@@ -69,8 +69,8 @@ impl StorageSeqFloorProvider {
         if !ctx.trace_id().is_empty() {
             service_ctx = service_ctx.with_trace_id(ctx.trace_id());
         }
-        let mut request = flare_server_core::request_with_context(payload, &service_ctx);
-        flare_server_core::set_signed_context_token(&mut request, &token)
+        let mut request = flare_im_server_runtime::request_with_context(payload, &service_ctx);
+        flare_im_server_runtime::set_signed_context_token(&mut request, &token)
             .map_err(|status| FlareError::system(status.message().to_string()))?;
         Ok(request)
     }
@@ -97,10 +97,10 @@ impl SeqFloorProvider for StorageSeqFloorProvider {
 mod tests {
     use ed25519_dalek::SigningKey;
     use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
-    use flare_server_core::grpc::middleware::signed_context::{
+    use flare_im_server_runtime::grpc::middleware::signed_context::{
         VerifiedContext, verify_signed_context_metadata,
     };
-    use flare_server_core::{
+    use flare_im_server_runtime::{
         SignedActorType, SignedContextIdentity, SignedContextVerifier, set_signed_context_token,
     };
     use std::sync::Arc;
@@ -149,7 +149,7 @@ mod tests {
     fn claims<T>(
         request: &tonic::Request<T>,
         verifier: &SignedContextVerifier,
-    ) -> flare_server_core::SignedContextClaims {
+    ) -> flare_im_server_runtime::SignedContextClaims {
         verify_signed_context_metadata(request.metadata(), verifier)
             .unwrap()
             .get_data::<VerifiedContext>()

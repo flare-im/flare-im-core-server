@@ -3,9 +3,9 @@
 //! Employees reach Core only through the business gateway admin partition, which signs a Staff
 //! `x-flare-ctx` with the Cell key registered as `kid=gateway`: `tenant_id` is the application
 //! being administered and `permission` is the route code from
-//! [`flare_server_core::auth::core_admin::ROUTES`]. Core admin-gateway and the downstream admin
+//! [`flare_im_server_runtime::auth::core_admin::ROUTES`]. Core admin-gateway and the downstream admin
 //! RPCs (Conversation, Online, Capability, Storage Reader) verify that one token with the Cell
-//! [`KeySet`](flare_server_core::auth::KeySet) and compare the signed permission with the
+//! [`KeySet`](flare_im_server_runtime::auth::KeySet) and compare the signed permission with the
 //! operation they serve. No platform-issued employee assertion exists any more; the platform key
 //! verifies only the projection worker and the scheduler (see [`crate::control_auth`]).
 
@@ -14,12 +14,14 @@ use flare_im_core_contracts::domain::tenant::is_valid_tenant_id;
 use flare_im_core_contracts::utils::normalize_tenant_id;
 pub use flare_im_plugin_protocol::staff_reauth::STAFF_REAUTH_HEADER;
 use flare_im_plugin_protocol::staff_reauth::valid_staff_reauth_token;
-use flare_server_core::SignedContextVerifier;
-use flare_server_core::auth::{KeySet, SignedContextClaims, kid};
-use flare_server_core::context::{Ctx, keys};
-use flare_server_core::error::{ErrorBuilder, ErrorCode, Result};
-use flare_server_core::grpc::middleware::signed_context::verify_signed_context_metadata;
-use flare_server_core::{require_staff_permission, require_staff_permission_any, staff_claims};
+use flare_im_server_runtime::SignedContextVerifier;
+use flare_im_server_runtime::auth::{KeySet, SignedContextClaims, kid};
+use flare_im_server_runtime::context::{Ctx, keys};
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
+use flare_im_server_runtime::grpc::middleware::signed_context::verify_signed_context_metadata;
+use flare_im_server_runtime::{
+    require_staff_permission, require_staff_permission_any, staff_claims,
+};
 use std::sync::Arc;
 use tonic::metadata::MetadataMap;
 use tonic::{Request, Status};
@@ -53,7 +55,7 @@ pub fn admin_staff_verifier_from_sources(
 fn verifier_configuration_error(
     service: &str,
     error: impl std::fmt::Display,
-) -> flare_server_core::error::FlareError {
+) -> flare_im_server_runtime::error::FlareError {
     ErrorBuilder::new(
         ErrorCode::ConfigurationError,
         format!(
@@ -122,8 +124,8 @@ impl VerifiedStaff {
     /// The verified token, for forwarding to the next admin service unchanged.
     pub fn token(&self) -> &str {
         self.ctx
-            .get_data::<flare_server_core::VerifiedContext>()
-            .and_then(flare_server_core::VerifiedContext::token)
+            .get_data::<flare_im_server_runtime::VerifiedContext>()
+            .and_then(flare_im_server_runtime::VerifiedContext::token)
             .unwrap_or_default()
     }
 
@@ -232,7 +234,7 @@ fn verify_staff_context(
     verifier: &SignedContextVerifier,
 ) -> std::result::Result<Ctx, Status> {
     if metadata
-        .get_all(flare_server_core::grpc::middleware::signed_context::SIGNED_CONTEXT_HEADER)
+        .get_all(flare_im_server_runtime::grpc::middleware::signed_context::SIGNED_CONTEXT_HEADER)
         .iter()
         .next()
         .is_none()
@@ -282,7 +284,8 @@ pub fn staff_context_request<T>(payload: T, token: &str) -> Result<Request<T>> {
         return Err(rejected());
     }
     let mut request = Request::new(payload);
-    flare_server_core::set_signed_context_token(&mut request, token).map_err(|_| rejected())?;
+    flare_im_server_runtime::set_signed_context_token(&mut request, token)
+        .map_err(|_| rejected())?;
     Ok(request)
 }
 
@@ -327,8 +330,8 @@ mod tests {
     use super::*;
     use ed25519_dalek::SigningKey;
     use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
-    use flare_server_core::auth::{KeySet, LEGACY_KID};
-    use flare_server_core::{SignedActorType, SignedContextIdentity, SignedContextSigner};
+    use flare_im_server_runtime::auth::{KeySet, LEGACY_KID};
+    use flare_im_server_runtime::{SignedActorType, SignedContextIdentity, SignedContextSigner};
     use tonic::Code;
 
     fn pem_pair(seed: u8) -> (String, String) {
@@ -656,7 +659,7 @@ mod tests {
             }
         }
         let ctx = std::sync::Arc::new(
-            flare_server_core::context::Context::with_request_id("req-1")
+            flare_im_server_runtime::context::Context::with_request_id("req-1")
                 .with_trace_id("trace-1")
                 .with_tenant_id("tenant-a")
                 .with_user_id("employee-1"),

@@ -2,7 +2,7 @@ pub mod config;
 pub mod wire;
 
 use flare_im_core_contracts::service_names::PUSH_SERVER;
-use flare_server_core::error::Result;
+use flare_im_server_runtime::error::Result;
 use tracing::info;
 
 use self::wire::ApplicationContext;
@@ -43,27 +43,27 @@ impl ApplicationBootstrap {
 
     async fn run_with_runtime(
         context: ApplicationContext,
-        mut runtime: flare_core_runtime::ServiceRuntime,
+        mut runtime: flare_im_server_runtime_runtime::ServiceRuntime,
     ) -> Result<()> {
         info!(
             "Starting Push Server (push-request -> push-online/push-offline) via ServiceRuntime..."
         );
 
         let tasks = match context.config.mq_backend.as_str() {
-            "kafka" => flare_server_core::mq::kafka::build_kafka_consumer_tasks(
+            "kafka" => flare_im_server_runtime::mq::kafka::build_kafka_consumer_tasks(
                 context.config.as_ref(),
                 context.consumer_config,
                 context.dispatcher.clone(),
                 "push-server-consumer",
             )
             .map_err(|e| {
-                flare_server_core::error::FlareError::system(format!(
+                flare_im_server_runtime::error::FlareError::system(format!(
                     "create push-server kafka consumers: {}",
                     e
                 ))
             })?,
             // 接通死信:处理失败/毒消息投到独立死信流 flare.im.dlq.push-server,不再无限重投。
-            "nats" => flare_server_core::mq::nats::build_nats_consumer_tasks_with_dlq(
+            "nats" => flare_im_server_runtime::mq::nats::build_nats_consumer_tasks_with_dlq(
                 context.config.as_ref(),
                 context.consumer_config,
                 context.dispatcher.clone(),
@@ -72,13 +72,13 @@ impl ApplicationBootstrap {
             )
             .await
             .map_err(|e| {
-                flare_server_core::error::FlareError::system(format!(
+                flare_im_server_runtime::error::FlareError::system(format!(
                     "create push-server nats consumers: {}",
                     e
                 ))
             })?,
             other => {
-                return Err(flare_server_core::error::FlareError::system(format!(
+                return Err(flare_im_server_runtime::error::FlareError::system(format!(
                     "unsupported mq backend: {other}"
                 )));
             }
@@ -89,19 +89,21 @@ impl ApplicationBootstrap {
         }
         // 防打扰闸门的到期循环：补发尾部刷新与推迟到期的提示，随运行时一起停。
         if let Some(due) = context.notify_due {
-            runtime = runtime.add_task(Box::new(flare_core_runtime::SpawnTask::with_shutdown(
-                "push-server-notify-due",
-                move |shutdown| async move {
-                    due.run(shutdown).await;
-                    flare_core_runtime::TaskResult::Ok(())
-                },
-            )));
+            runtime = runtime.add_task(Box::new(
+                flare_im_server_runtime_runtime::SpawnTask::with_shutdown(
+                    "push-server-notify-due",
+                    move |shutdown| async move {
+                        due.run(shutdown).await;
+                        flare_im_server_runtime_runtime::TaskResult::Ok(())
+                    },
+                ),
+            ));
         }
 
         runtime
             .run()
             .await
-            .map_err(flare_server_core::error::FlareError::from)
+            .map_err(flare_im_server_runtime::error::FlareError::from)
     }
 }
 
@@ -127,7 +129,7 @@ fn require_delivery_provenance(
 #[cfg(test)]
 mod provenance_gate_tests {
     use super::*;
-    use flare_server_core::error::ErrorCode;
+    use flare_im_server_runtime::error::ErrorCode;
 
     /// The default deployment keeps Push paused; the refusal happens before
     /// wiring, i.e. before any broker consumer or DLQ publisher exists.

@@ -14,7 +14,7 @@ use flare_im_core_capability_core::plugin::PluginManifest;
 use flare_im_core_capability_core::plugin::runtime::{
     ManifestCache, PluginProjection, PluginRuntimeSnapshot,
 };
-use flare_server_core::error::{FlareError, Result};
+use flare_im_server_runtime::error::{FlareError, Result};
 use sqlx::PgPool;
 use std::collections::HashMap;
 use std::sync::Arc;

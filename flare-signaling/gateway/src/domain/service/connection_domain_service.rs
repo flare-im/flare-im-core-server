@@ -6,7 +6,7 @@ use flare_grpc_proto::signaling::{
     DeviceConflictStrategy, HeartbeatRequest, LoginRequest, LogoutRequest, ReportDeviceStateRequest,
 };
 use flare_im_core_contracts::Ctx;
-use flare_server_core::error::{ErrorBuilder, ErrorCode, Result};
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
 use std::sync::Arc;
 use tracing::{info, instrument, warn};
 
@@ -177,7 +177,7 @@ impl ConnectionDomainService {
                     .build_error())
                 }
             }
-            // Online 明确拒绝（如租户不可用）：原样上抛，flare-core 据此把原因下发给客户端
+            // Online 明确拒绝（如租户不可用）：原样上抛，flare-im-transport 据此把原因下发给客户端
             Ok(Err(e)) if e.code() == Some(ErrorCode::PermissionDenied) => {
                 warn!(
                     user_id = %user_id,
@@ -486,7 +486,7 @@ mod tests {
         }
 
         async fn build_ctx(&self, _connection_id: &str) -> Result<Ctx> {
-            Ok(std::sync::Arc::new(flare_server_core::Context::root()))
+            Ok(std::sync::Arc::new(flare_im_server_runtime::Context::root()))
         }
     }
 
@@ -536,7 +536,7 @@ mod tests {
         );
         metadata.insert("tenant_id".to_string(), "forged".to_string());
         let ctx = std::sync::Arc::new(
-            flare_server_core::Context::root()
+            flare_im_server_runtime::Context::root()
                 .with_tenant_id("acme")
                 .with_user_id("u1"),
         );
@@ -657,15 +657,15 @@ mod tests {
 
     fn acme_user() -> Ctx {
         std::sync::Arc::new(
-            flare_server_core::Context::root()
+            flare_im_server_runtime::Context::root()
                 .with_tenant_id("acme")
                 .with_user_id("u1"),
         )
     }
 
     /// Online 拒绝登记会话（租户不可用）时原样上抛权限拒绝和原因，不再折叠成
-    /// `InternalError "Signaling login failed"`；换到 flare-core 的错误后原因仍在，
-    /// flare-core 据此在 CONNECT_ACK 之后下发 KICKED `TENANT_UNAVAILABLE`。
+    /// `InternalError "Signaling login failed"`；换到 flare-im-transport 的错误后原因仍在，
+    /// flare-im-transport 据此在 CONNECT_ACK 之后下发 KICKED `TENANT_UNAVAILABLE`。
     #[tokio::test]
     async fn online_tenant_rejection_reaches_flare_core_with_its_reason() {
         let port = std::sync::Arc::new(CapturingConnectionPort {
@@ -684,7 +684,7 @@ mod tests {
         let core = crate::error::server_error_to_core(error);
         assert_eq!(
             core.code(),
-            Some(flare_core::common::error::ErrorCode::PermissionDenied)
+            Some(flare_im_transport::common::error::ErrorCode::PermissionDenied)
         );
         assert_eq!(core.reason(), "TENANT_UNAVAILABLE");
     }

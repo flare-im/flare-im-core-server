@@ -554,7 +554,7 @@ async fn whole_user_kick_passes_the_downstream_code_gates() {
         .unwrap_err();
     assert_eq!(
         presence.code(),
-        Some(flare_server_core::error::ErrorCode::PermissionDenied),
+        Some(flare_im_server_runtime::error::ErrorCode::PermissionDenied),
         "{presence}"
     );
     let read = h.gateway.staff_token(EMPLOYEE, TENANT, "core:users:read");
@@ -571,7 +571,7 @@ async fn whole_user_kick_passes_the_downstream_code_gates() {
         .unwrap_err();
     assert_eq!(
         kick.code(),
-        Some(flare_server_core::error::ErrorCode::PermissionDenied),
+        Some(flare_im_server_runtime::error::ErrorCode::PermissionDenied),
         "{kick}"
     );
 }

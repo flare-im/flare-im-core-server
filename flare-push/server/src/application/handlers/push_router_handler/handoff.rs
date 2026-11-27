@@ -129,7 +129,7 @@ fn catch_up_message_id(server_id: &str, target: &HandoffTarget) -> String {
     }
 }
 
-fn invalid_handoff(reason: &'static str) -> flare_server_core::error::FlareError {
+fn invalid_handoff(reason: &'static str) -> flare_im_server_runtime::error::FlareError {
     ErrorBuilder::new(ErrorCode::InvalidParameter, reason).build_error()
 }
 
@@ -168,7 +168,7 @@ impl PushRouterHandler {
     /// 所以下游暂时不可用时直接报可重试错误，由 broker 重投整条交接。
     pub async fn handle_device_handoff(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         handoff: DeviceHandoff,
     ) -> Result<()> {
         let tenant_id = self.request_tenant_id(ctx)?;
@@ -278,7 +278,7 @@ impl PushRouterHandler {
     /// 依据的「新消息」：一台网关失联就是它上面所有设备同时响一声。
     async fn conversations_since_gateway_loss(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         user_id: &str,
         since: i64,
     ) -> Result<Vec<HandoffTarget>> {
@@ -309,7 +309,7 @@ impl PushRouterHandler {
     /// 调用方用占位消息继续：提示可以没有内容，不能没有。
     async fn handoff_message(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         target: &HandoffTarget,
         user_id: &str,
     ) -> Option<Message> {
@@ -374,7 +374,7 @@ impl PushRouterHandler {
     /// 挡掉的会话不出提示，也不算进调用方的提示上限。
     async fn catch_up_conversation(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         tenant_id: &str,
         user_id: &str,
         device_id: &str,
@@ -571,7 +571,7 @@ impl PushRouterHandler {
     /// 未接线时每个会话一条。补提示走批量通道。
     async fn catch_up_tasks(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         template: &PushTaskTemplate<'_>,
         facts: &AlertFacts,
         recipient: super::alerting::GatedRecipient,

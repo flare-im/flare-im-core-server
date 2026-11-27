@@ -72,7 +72,7 @@ pub(super) async fn send(
             .and_then(|v| token.to_str().ok().and_then(|s| v.verify(s).ok()));
         let Some(claims) = claims.filter(|c| {
             c.actor_type == SignedActorType::Service
-                && c.kid == flare_server_core::auth::kid::GATEWAY
+                && c.kid == flare_im_server_runtime::auth::kid::GATEWAY
                 && c.tenant_id == app
                 && c.actor_id == key.service_account_id
                 && c.credential_id.as_deref() == Some(key.key_id.as_str())
@@ -122,7 +122,7 @@ pub(super) async fn send(
         message: Some(message),
         system_message_type: format!("platform.{}", input.kind),
     });
-    if flare_server_core::set_signed_context_token(&mut request, &token).is_err() {
+    if flare_im_server_runtime::set_signed_context_token(&mut request, &token).is_err() {
         return unavailable();
     }
     request.set_timeout(RPC_TIMEOUT);

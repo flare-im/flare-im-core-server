@@ -7,10 +7,10 @@ use std::collections::{HashMap, HashSet};
 use chrono::{DateTime, Utc};
 use flare_im_core_contracts::message::Message;
 use flare_im_core_contracts::utils::datetime_to_timestamp;
+use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
 use flare_proto::common::{
     ContentVisibility, MessageContent, MessageRetentionLifecycle, MessageRetentionState,
 };
-use flare_server_core::error::{ErrorCode, Result, map_infra_error};
 use prost::Message as ProstMessage;
 use serde_json::{Value, from_value};
 use sqlx::{Pool, Postgres, Row, postgres::PgPoolOptions};
@@ -232,7 +232,7 @@ impl PostgresBaseStorage {
         .db_context("Failed to verify required PostgreSQL table")?;
 
         if !exists {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::ConfigurationError,
                 format!(
                     "PostgreSQL schema mismatch: required table `{table_name}` is missing; re-run flare-im-core-server/deploy/init.sql"
@@ -267,7 +267,7 @@ impl PostgresBaseStorage {
             .filter(|column| !actual.contains(*column))
             .collect();
         if !missing.is_empty() {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::ConfigurationError,
                 format!(
                     "PostgreSQL schema mismatch: table `{table_name}` missing columns [{}]; re-run flare-im-core-server/deploy/init.sql",

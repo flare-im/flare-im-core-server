@@ -6,7 +6,7 @@ use flare_grpc_proto::conversation::{
     CheckRosterVisibilityRequest,
     conversation_roster_policy_service_client::ConversationRosterPolicyServiceClient,
 };
-use flare_server_core::{
+use flare_im_server_runtime::{
     SignedActorType, VerifiedContext, context::Context, set_signed_context_token,
 };
 use tonic::{Request, Status};

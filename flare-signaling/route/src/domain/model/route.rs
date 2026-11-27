@@ -2,11 +2,11 @@
 //!
 //! Route 是路由领域的聚合根，负责维护路由的业务不变式
 
-use flare_server_core::flare_err;
+use flare_im_server_runtime::flare_err;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-use flare_server_core::error::{ErrorCode, Result};
+use flare_im_server_runtime::error::{ErrorCode, Result};
 
 /// 路由聚合根
 ///

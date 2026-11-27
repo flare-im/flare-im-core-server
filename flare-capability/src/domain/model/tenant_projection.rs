@@ -22,7 +22,7 @@ pub struct TenantProjectionRecord {
 
 /// 校验失败原因（映射为 gRPC `InvalidArgument`）。
 ///
-/// 手写 `Display` 而不派生 thiserror：IM 生产代码统一走 flare_server_core 的错误基座，
+/// 手写 `Display` 而不派生 thiserror：IM 生产代码统一走 flare_im_server_runtime 的错误基座，
 /// 架构测试 `error_boundary` 禁止在这里引入第二套错误宏。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TenantProjectionValidationError {

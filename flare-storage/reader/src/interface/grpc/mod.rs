@@ -6,7 +6,7 @@ pub use storage_reader_handler::StorageReaderGrpcHandler;
 
 use flare_grpc_proto::storage::storage_message_lookup_service_server::StorageMessageLookupServiceServer;
 use flare_grpc_proto::storage::storage_reader_service_server::StorageReaderServiceServer;
-use flare_server_core::{SignedFirstContextLayer, SignedFirstContextService};
+use flare_im_server_runtime::{SignedFirstContextLayer, SignedFirstContextService};
 use tonic::server::NamedService;
 
 use crate::domain::repository::MessageStorage;

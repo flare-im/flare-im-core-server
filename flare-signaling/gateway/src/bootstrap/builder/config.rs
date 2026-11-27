@@ -1,6 +1,6 @@
 //! 配置解析和设置
 
-use flare_core::common::compression::CompressionAlgorithm;
+use flare_im_transport::common::compression::CompressionAlgorithm;
 
 /// 加密配置
 pub struct EncryptionConfig {
@@ -32,7 +32,7 @@ pub async fn setup_encryption_config(
         return EncryptionConfig { enabled: false };
     }
 
-    use flare_core::common::encryption::{Aes256GcmEncryptor, EncryptionUtil};
+    use flare_im_transport::common::encryption::{Aes256GcmEncryptor, EncryptionUtil};
     use tracing::{info, warn};
 
     // 解析加密密钥（32字节）

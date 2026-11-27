@@ -3,9 +3,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use flare_server_core::error::Result;
-use flare_server_core::mq::NatsConsumerConfig;
-use flare_server_core::{ErrorCode, FlareError};
+use flare_im_server_runtime::error::Result;
+use flare_im_server_runtime::mq::NatsConsumerConfig;
+use flare_im_server_runtime::{ErrorCode, FlareError};
 
 use flare_im_core_contracts::service_names::{ACCESS_GATEWAY, SIGNALING_ONLINE, get_service_name};
 use flare_im_core_service_kit::discovery::{
@@ -15,11 +15,11 @@ use flare_im_core_service_kit::metrics::PushWorkerMetrics;
 use flare_im_core_service_kit::push_delivery::{
     AttestedRecordHandler, BrokerRecordIdentity, PushDeliveryMode,
 };
-use flare_server_core::mq::consumer::ConsumerConfig;
-use flare_server_core::mq::consumer::MessageHandler;
-use flare_server_core::mq::consumer::RetryBackoff;
-use flare_server_core::mq::consumer::TopicDispatcher;
-use flare_server_core::mq::consumer::dispatcher::Dispatcher;
+use flare_im_server_runtime::mq::consumer::ConsumerConfig;
+use flare_im_server_runtime::mq::consumer::MessageHandler;
+use flare_im_server_runtime::mq::consumer::RetryBackoff;
+use flare_im_server_runtime::mq::consumer::TopicDispatcher;
+use flare_im_server_runtime::mq::consumer::dispatcher::Dispatcher;
 
 use super::consumer_lanes::{LaneKind, LaneSpec, lane_specs};
 use crate::application::GatewayPushExecutor;
@@ -82,7 +82,10 @@ pub async fn initialize(
         online_fallback,
     )
     .map_err(|e| {
-        flare_server_core::error::FlareError::system(format!("Online gRPC lazy channel: {}", e))
+        flare_im_server_runtime::error::FlareError::system(format!(
+            "Online gRPC lazy channel: {}",
+            e
+        ))
     })?;
     let online_client = Arc::new(OnlineServiceClient::from_channel(online_channel));
 
@@ -94,7 +97,9 @@ pub async fn initialize(
         config.access_gateway_static_endpoint.clone(),
     )
     .await
-    .map_err(|e| flare_server_core::error::FlareError::system(format!("GatewayRouter: {}", e)))?;
+    .map_err(|e| {
+        flare_im_server_runtime::error::FlareError::system(format!("GatewayRouter: {}", e))
+    })?;
 
     // 4. 创建 GatewayPushExecutor（统一读扩散：事件按会话广播，无 per-user ping 去抖）
     let gateway_push = Arc::new(GatewayPushExecutor::new(online_client, gateway_router));
@@ -248,7 +253,7 @@ pub async fn initialize(
         };
         let mut dispatcher = TopicDispatcher::new();
         Dispatcher::register(&mut dispatcher, spec.topic.clone(), handler).map_err(|err| {
-            flare_server_core::error::FlareError::system(format!(
+            flare_im_server_runtime::error::FlareError::system(format!(
                 "register push worker consumer {}: {err}",
                 spec.topic
             ))

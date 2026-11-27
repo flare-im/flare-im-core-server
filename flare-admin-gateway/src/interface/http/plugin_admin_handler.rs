@@ -16,7 +16,7 @@
 //! new request carrying the same command id, and the plugin runs the command once.
 use axum::{Json, extract::Extension, http::HeaderMap};
 use flare_im_core_service_kit::clients::AdminGrpcClients;
-use flare_server_core::{
+use flare_im_server_runtime::{
     AuthenticatedPrincipal,
     error::{ErrorBuilder, ErrorCode},
     http::{ApiResponse, HttpApiError, Result},

@@ -19,19 +19,19 @@ use axum::{
     middleware::Next,
     response::{IntoResponse, Response},
 };
-use flare_core_base::context::keys;
 use flare_im_core_service_kit::gateway_auth::{auth_error_response, header_value};
 use flare_im_core_service_kit::staff_context::VerifiedStaff;
-use flare_server_core::auth::core_admin::{self, CoreAdminRoute};
-use flare_server_core::grpc::middleware::signed_context::{
+use flare_im_server_runtime::auth::core_admin::{self, CoreAdminRoute};
+use flare_im_server_runtime::grpc::middleware::signed_context::{
     SIGNED_CONTEXT_HEADER, verify_signed_context_metadata,
 };
-use flare_server_core::{
+use flare_im_server_runtime::{
     AuthError, AuthenticatedPrincipal, SignedActorType, SignedContextVerifier, VerifiedContext,
     context::Ctx,
     error::{ErrorBuilder, ErrorCode},
     http::HttpApiError,
 };
+use flare_im_server_runtime_base::context::keys;
 use std::sync::Arc;
 use tonic::Status;
 
@@ -351,8 +351,8 @@ mod tests {
     use axum::http::{HeaderValue, StatusCode};
     use ed25519_dalek::SigningKey;
     use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
-    use flare_server_core::auth::{KeySet, kid};
-    use flare_server_core::{SignedContextIdentity, SignedContextSigner};
+    use flare_im_server_runtime::auth::{KeySet, kid};
+    use flare_im_server_runtime::{SignedContextIdentity, SignedContextSigner};
 
     /// A gateway key, a hook key, and a verifier holding both with Staff pinned to the gateway.
     fn keys() -> (

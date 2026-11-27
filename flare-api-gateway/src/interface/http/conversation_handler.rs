@@ -14,7 +14,7 @@ use flare_grpc_proto::conversation::{
     ParticipantRoleUpdate,
 };
 use flare_im_core_service_kit::clients::GrpcClients;
-use flare_server_core::{
+use flare_im_server_runtime::{
     AuthenticatedPrincipal, SignedActorType, SignedContextIdentity,
     context::{ActorContext, ActorType, Context, Ctx},
     http::{ApiResponse, ContextFromHeaders, HttpApiError as GatewayError, Result},
@@ -368,8 +368,8 @@ pub async fn manage_participants(
     // 用的。终端用户令牌在这里就拒绝，否则任何用户都能把自己加进本租户的任意会话。
     if !principal.has_gateway_admin_scope() {
         return Err(GatewayError(
-            flare_server_core::error::ErrorBuilder::new(
-                flare_server_core::error::ErrorCode::HttpForbidden,
+            flare_im_server_runtime::error::ErrorBuilder::new(
+                flare_im_server_runtime::error::ErrorCode::HttpForbidden,
                 "PARTICIPANT_MANAGEMENT_DENIED",
             )
             .details("participant management requires a gateway admin token")

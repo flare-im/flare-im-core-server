@@ -5,7 +5,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use flare_im_core_contracts::utils::normalize_tenant_id;
-use flare_server_core::error::AnyhowContext as _;
+use flare_im_server_runtime::error::AnyhowContext as _;
 use sqlx::PgPool;
 
 use crate::domain::capability::{
@@ -29,7 +29,7 @@ impl PostgresCapabilityPolicy {
     /// 二进制默认连 `localhost:25432`，而脚本在 `5432` 执行。
     pub async fn assert_public_capability_schema(
         pool: &PgPool,
-    ) -> flare_server_core::error::Result<()> {
+    ) -> flare_im_server_runtime::error::Result<()> {
         let exists: (bool,) = sqlx::query_as(
             r#"
             SELECT EXISTS (
@@ -56,7 +56,7 @@ impl PostgresCapabilityPolicy {
                 .await
                 .unwrap_or_else(|_| ("(unknown)".to_string(), None));
 
-        Err(flare_server_core::error::FlareError::system(format!(
+        Err(flare_im_server_runtime::error::FlareError::system(format!(
             "missing table public.capability_service_settings on database {:?} (search_path={:?}). \
              Run flare-im-core-server/deploy/init.sql Hook+Capability section on **this** database. \
              If you already ran init elsewhere, align FLARE_CORE_CAPABILITY_DATABASE_URL host/port/dbname with that instance; \

@@ -3,11 +3,11 @@ use super::super::admin_contract::{
     RetentionEnforcementAnchor,
 };
 use super::*;
-use flare_core_base::context::keys;
 use flare_im_core_service_kit::gateway::{
     GatewayGrpcConfig, GatewaySettings, RateLimitConfig, ServerConfig, TracingConfig,
 };
-use flare_server_core::auth::{AuthProviderConfig, AuthProviderMode};
+use flare_im_server_runtime::auth::{AuthProviderConfig, AuthProviderMode};
+use flare_im_server_runtime_base::context::keys;
 
 #[test]
 fn admin_capabilities_expose_api_boundaries_without_admin_console() {
@@ -166,7 +166,7 @@ fn admin_routes_mark_management_routes_as_admin_only() {
 /// same write flags.
 #[test]
 fn admin_route_inventory_matches_the_shared_core_admin_route_table() {
-    use flare_server_core::auth::core_admin::{ADMIN_ROOT, ROUTES};
+    use flare_im_server_runtime::auth::core_admin::{ADMIN_ROOT, ROUTES};
     let inventory = build_gateway_routes().routes;
     assert_eq!(inventory.len(), ROUTES.len());
     for route in ROUTES {

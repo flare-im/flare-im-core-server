@@ -10,13 +10,13 @@ use flare_grpc_proto::signaling::router::{
     RouteEventResponse, RouteMessageRequest, RouteMessageResponse,
     router_upstream_service_server::RouterUpstreamService,
 };
+use flare_im_server_runtime::VerifiedContext;
+use flare_im_server_runtime::error::grpc::IntoGrpc;
+use flare_im_server_runtime::flare_err;
+use flare_im_server_runtime::grpc::middleware::signed_context::verify_signed_context_metadata;
+use flare_im_server_runtime::utils::require_ctx_from_request;
+use flare_im_server_runtime::{SignedActorType, SignedContextVerifier};
 use flare_proto::common::MessageSource;
-use flare_server_core::VerifiedContext;
-use flare_server_core::error::grpc::IntoGrpc;
-use flare_server_core::flare_err;
-use flare_server_core::grpc::middleware::signed_context::verify_signed_context_metadata;
-use flare_server_core::utils::require_ctx_from_request;
-use flare_server_core::{SignedActorType, SignedContextVerifier};
 
 use crate::application::handlers::{
     AckRoutingHandler, DataRoutingHandler, EventRoutingHandler, MessageRoutingHandler,
@@ -72,7 +72,7 @@ impl RouterUpstreamService for RouterUpstreamHandler {
         let svid = req.svid;
         let message = req.message.ok_or_else(|| {
             flare_err!(
-                flare_server_core::error::ErrorCode::InvalidParameter,
+                flare_im_server_runtime::error::ErrorCode::InvalidParameter,
                 "Message is required"
             )
         })?;
@@ -116,7 +116,7 @@ impl RouterUpstreamService for RouterUpstreamHandler {
             self.message_verifier.as_ref(),
             request
                 .metadata()
-                .get(flare_server_core::grpc::middleware::SIGNED_CONTEXT_HEADER),
+                .get(flare_im_server_runtime::grpc::middleware::SIGNED_CONTEXT_HEADER),
         ) {
             (Some(verifier), Some(_)) => {
                 let ctx = verify_signed_context_metadata(request.metadata(), verifier)?;
@@ -139,7 +139,7 @@ impl RouterUpstreamService for RouterUpstreamHandler {
         let svid = req.svid;
         let event = req.event.ok_or_else(|| {
             flare_err!(
-                flare_server_core::error::ErrorCode::InvalidParameter,
+                flare_im_server_runtime::error::ErrorCode::InvalidParameter,
                 "Event is required"
             )
         })?;
@@ -174,7 +174,7 @@ impl RouterUpstreamService for RouterUpstreamHandler {
         let svid = req.svid;
         let ack = req.ack.ok_or_else(|| {
             flare_err!(
-                flare_server_core::error::ErrorCode::InvalidParameter,
+                flare_im_server_runtime::error::ErrorCode::InvalidParameter,
                 "Ack is required"
             )
         })?;
@@ -208,7 +208,7 @@ impl RouterUpstreamService for RouterUpstreamHandler {
         let svid = req.svid;
         let data = req.data.ok_or_else(|| {
             flare_err!(
-                flare_server_core::error::ErrorCode::InvalidParameter,
+                flare_im_server_runtime::error::ErrorCode::InvalidParameter,
                 "Data is required"
             )
         })?;

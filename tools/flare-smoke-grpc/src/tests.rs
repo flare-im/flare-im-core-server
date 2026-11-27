@@ -26,12 +26,12 @@ use flare_grpc_proto::storage::storage_reader_service_server::{
     StorageReaderService, StorageReaderServiceServer,
 };
 use flare_grpc_proto::storage::*;
-use flare_proto::common::{ConversationSummary, MessageSource, SendAckDurability};
-use flare_server_core::auth::SignedActorType;
-use flare_server_core::grpc::middleware::signed_context::{
+use flare_im_server_runtime::auth::SignedActorType;
+use flare_im_server_runtime::grpc::middleware::signed_context::{
     SIGNED_CONTEXT_HEADER, VerifiedContext, verify_signed_context_metadata,
 };
-use flare_server_core::{SignedContextVerifier, SignedFirstContextLayer};
+use flare_im_server_runtime::{SignedContextVerifier, SignedFirstContextLayer};
+use flare_proto::common::{ConversationSummary, MessageSource, SendAckDurability};
 use tonic::metadata::KeyRef;
 use tonic::transport::server::TcpIncoming;
 use tonic::{Request, Response, Status};
@@ -178,7 +178,7 @@ impl FakeReads {
     ) -> std::result::Result<(), Status> {
         let ctx = request
             .extensions()
-            .get::<flare_server_core::context::Ctx>()
+            .get::<flare_im_server_runtime::context::Ctx>()
             .ok_or_else(|| Status::internal("no context"))?;
         let claims = ctx
             .get_data::<VerifiedContext>()

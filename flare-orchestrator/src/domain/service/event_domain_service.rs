@@ -22,9 +22,9 @@ use std::sync::Arc;
 use flare_im_core_contracts::Ctx;
 use flare_im_core_message_pipeline::{MqPushRepository, PushRepository};
 use flare_im_core_seq::SequenceAllocator;
+use flare_im_server_runtime::{flare_err, flare_err_details};
 use flare_proto::common::event::Payload as EventPayload;
 use flare_proto::common::{Event, EventType};
-use flare_server_core::{flare_err, flare_err_details};
 use tracing::instrument;
 
 use crate::domain::PersistenceMode;
@@ -38,7 +38,7 @@ use flare_im_core_message_pipeline::{
     CompositeEventValidationStrategy, EventValidationStrategy, ValidationContext,
 };
 use flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals;
-use flare_server_core::error::{ErrorCode, Result};
+use flare_im_server_runtime::error::{ErrorCode, Result};
 
 /// 事件领域服务
 pub trait SequenceAllocatorPort: Send + Sync {

@@ -13,11 +13,11 @@ use flare_im_core_contracts::service_names::SIGNALING_ONLINE;
 use flare_im_core_service_kit::discovery::{
     DISCOVERY_ROUTE_PREFIX, invalidate_static_channel_on_transport_failure, resolve_grpc_channel,
 };
-use flare_proto::common::{DeviceHandoff, DeviceHandoffCause};
-use flare_server_core::error::{ErrorBuilder, ErrorCode, FlareError, Result};
-use flare_server_core::{
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError, Result};
+use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, set_signed_context_token,
 };
+use flare_proto::common::{DeviceHandoff, DeviceHandoffCause};
 use tonic::transport::Channel;
 
 use crate::domain::device_handoff::{DeviceHandoffReporter, GatewayLostHandoff};
@@ -193,7 +193,7 @@ impl PushBindingRevoker for GrpcPushProxyClient {
 mod tests {
     use ed25519_dalek::SigningKey;
     use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
-    use flare_server_core::SignedContextVerifier;
+    use flare_im_server_runtime::SignedContextVerifier;
 
     use super::*;
     use crate::domain::push_binding::BindingRevocationReason;

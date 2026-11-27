@@ -14,12 +14,12 @@ use flare_im_core_service_kit::control_auth::{
     PlatformActorKind, PlatformAssertionVerifier, require_platform_assertion,
 };
 use flare_im_core_service_kit::staff_context::{VerifiedStaff, require_staff, require_staff_any};
-use flare_server_core::auth::core_admin::permission::{TENANT_KICK, USERS_KICK, USERS_READ};
-use flare_server_core::auth::{SignedActorType, SignedContextClaims, SignedContextVerifier};
-use flare_server_core::context::Ctx;
-use flare_server_core::error::grpc::IntoGrpc;
-use flare_server_core::flare_err;
-use flare_server_core::grpc::middleware::signed_context::{
+use flare_im_server_runtime::auth::core_admin::permission::{TENANT_KICK, USERS_KICK, USERS_READ};
+use flare_im_server_runtime::auth::{SignedActorType, SignedContextClaims, SignedContextVerifier};
+use flare_im_server_runtime::context::Ctx;
+use flare_im_server_runtime::error::grpc::IntoGrpc;
+use flare_im_server_runtime::flare_err;
+use flare_im_server_runtime::grpc::middleware::signed_context::{
     VerifiedContext, verify_signed_context_metadata,
 };
 
@@ -317,7 +317,7 @@ where
 
         if user_ids.is_empty() {
             return Err(flare_err!(
-                flare_server_core::error::ErrorCode::InvalidParameter,
+                flare_im_server_runtime::error::ErrorCode::InvalidParameter,
                 "user_ids is empty"
             )
             .into());
@@ -416,7 +416,7 @@ where
 
         if user_ids.is_empty() {
             return Err(flare_err!(
-                flare_server_core::error::ErrorCode::InvalidParameter,
+                flare_im_server_runtime::error::ErrorCode::InvalidParameter,
                 "user_ids is empty"
             )
             .into());

@@ -9,7 +9,7 @@ name = "flare_im_core_seq"
 path = "src/lib.rs"
 
 [dependencies]
-flare-server-core = { workspace = true }
+flare-im-server-runtime = { workspace = true }
 redis = { workspace = true }
 tracing = { workspace = true }
 tokio = { workspace = true }

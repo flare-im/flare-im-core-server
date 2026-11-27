@@ -1,7 +1,7 @@
 //! Source-owned evidence: enqueue in the business transaction, publish after commit.
 //! Attribution is an awaited task scope, never an unsigned actor or a spawned child task.
 use super::{AuditEffects, EFFECT_EVENT, EffectEvent, SUBJECT_PREFIX, now_ms};
-use flare_server_core::{
+use flare_im_server_runtime::{
     SignedActorType, VerifiedContext,
     context::{Context, Ctx},
     mq::producer::Producer,

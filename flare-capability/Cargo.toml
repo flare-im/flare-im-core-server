@@ -18,11 +18,11 @@ flare-im-core-contracts = { workspace = true }
 flare-im-core-service-kit = { workspace = true }
 flare-im-core-hooks = { workspace = true }
 flare-im-core-capability-core = { workspace = true }
-flare-core-base = { version = "1.0.3", path = "../../flare-im-server-runtime/flare-core-base" }
+flare-im-server-runtime-base = { version = "1.0.3", path = "../../flare-im-server-runtime/flare-im-server-runtime-base" }
 flare-proto = { workspace = true }
 flare-grpc-proto = { workspace = true }
-flare-server-core = { workspace = true, features = ["grpc", "discovery"] }
-flare-core-runtime = { workspace = true }
+flare-im-server-runtime = { workspace = true, features = ["grpc", "discovery"] }
+flare-im-server-runtime-runtime = { workspace = true }
 
 tokio = { workspace = true }
 

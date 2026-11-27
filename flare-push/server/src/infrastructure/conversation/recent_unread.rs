@@ -13,7 +13,7 @@ use flare_grpc_proto::conversation::{
 };
 use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::service_names::{CONVERSATION, get_service_name};
-use flare_server_core::error::{ErrorCode, FlareError};
+use flare_im_server_runtime::error::{ErrorCode, FlareError};
 use tokio::sync::Mutex;
 use tonic::transport::Channel;
 

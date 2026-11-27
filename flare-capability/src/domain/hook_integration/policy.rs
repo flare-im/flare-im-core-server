@@ -2,13 +2,13 @@
 
 use crate::domain::model::{HookConfigItem, HookTransportConfig, LoggableName};
 use flare_im_core_hooks::hooks::adapters::is_reserved_webhook_header;
-use flare_server_core::error::{ErrorBuilder, ErrorCode, Result as FlareResult};
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result as FlareResult};
 
 fn rejected(
     code: ErrorCode,
     reason: impl Into<String>,
     hook: &HookConfigItem,
-) -> flare_server_core::error::FlareError {
+) -> flare_im_server_runtime::error::FlareError {
     ErrorBuilder::new(code, reason.into())
         .details(format!("hook={}", LoggableName(&hook.name)))
         .build_error()

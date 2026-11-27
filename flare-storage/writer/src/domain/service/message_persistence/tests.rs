@@ -6,7 +6,7 @@ use crate::domain::repository::{
 };
 use flare_im_core_contracts::message::Message;
 use flare_im_core_contracts::utils::{Context, TimelineMetadata};
-use flare_server_core::error::Result as AnyhowResult;
+use flare_im_server_runtime::error::Result as AnyhowResult;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -77,7 +77,7 @@ struct FailingEventStreamRepository;
 
 impl EventStreamRepository for FailingEventStreamRepository {
     async fn append_event_to_stream(&self, _ctx: &Ctx, _event: &Event) -> AnyhowResult<()> {
-        Err(flare_server_core::error::FlareError::system(
+        Err(flare_im_server_runtime::error::FlareError::system(
             "event stream unavailable".to_string(),
         ))
     }
@@ -98,7 +98,7 @@ struct FailOnceEventStreamRepository {
 impl EventStreamRepository for FailOnceEventStreamRepository {
     async fn append_event_to_stream(&self, _ctx: &Ctx, _event: &Event) -> AnyhowResult<()> {
         if self.attempts.fetch_add(1, Ordering::SeqCst) == 0 {
-            Err(flare_server_core::error::FlareError::system(
+            Err(flare_im_server_runtime::error::FlareError::system(
                 "event stream unavailable on first attempt".to_string(),
             ))
         } else {
@@ -137,7 +137,7 @@ impl ArchiveStoreRepository for DurableArchiveRepository {
             let mut failure = self.fail_once_on.lock().unwrap();
             if failure.as_deref() == Some(message.server_id.as_str()) {
                 failure.take();
-                return Err(flare_server_core::error::FlareError::system(
+                return Err(flare_im_server_runtime::error::FlareError::system(
                     "partial archive failure",
                 ));
             }
@@ -155,7 +155,7 @@ struct FailingHotCacheRepository;
 
 impl HotCacheRepository for FailingHotCacheRepository {
     async fn store_hot(&self, _ctx: &Ctx, _message: &Message) -> AnyhowResult<()> {
-        Err(flare_server_core::error::FlareError::system(
+        Err(flare_im_server_runtime::error::FlareError::system(
             "hot cache unavailable".to_string(),
         ))
     }
@@ -187,7 +187,7 @@ struct FailingArchiveRepository;
 
 impl ArchiveStoreRepository for FailingArchiveRepository {
     async fn store_archive(&self, _ctx: &Ctx, _message: &Message) -> AnyhowResult<()> {
-        Err(flare_server_core::error::FlareError::system(
+        Err(flare_im_server_runtime::error::FlareError::system(
             "archive unavailable".to_string(),
         ))
     }
@@ -261,7 +261,7 @@ struct FailNthAckPublisher {
 impl AckPublisher for FailNthAckPublisher {
     async fn publish(&self, _ctx: &Ctx, _event: AckEvent<'_>) -> AnyhowResult<()> {
         if self.attempts.fetch_add(1, Ordering::SeqCst) == self.fail_at {
-            Err(flare_server_core::error::FlareError::system(
+            Err(flare_im_server_runtime::error::FlareError::system(
                 "ack publisher unavailable".to_string(),
             ))
         } else {
@@ -277,7 +277,7 @@ struct FailOnceAckPublisher {
 impl AckPublisher for FailOnceAckPublisher {
     async fn publish(&self, _ctx: &Ctx, _event: AckEvent<'_>) -> AnyhowResult<()> {
         if self.attempts.fetch_add(1, Ordering::SeqCst) == 0 {
-            Err(flare_server_core::error::FlareError::system(
+            Err(flare_im_server_runtime::error::FlareError::system(
                 "ack publisher unavailable on first attempt".to_string(),
             ))
         } else {

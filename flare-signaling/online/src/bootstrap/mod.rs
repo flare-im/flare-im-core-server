@@ -12,7 +12,7 @@ pub use wire::ApplicationContext;
 use tracing::info;
 
 use flare_im_core_contracts::service_names::SIGNALING_ONLINE;
-use flare_server_core::error::{ErrorCode, Result, map_infra_error};
+use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
 
 /// 进程入口：初始化日志后启动服务。
 pub async fn run() -> Result<()> {
@@ -125,7 +125,7 @@ impl ApplicationBootstrap {
             "signaling-online-grpc",
             move |shutdown_rx| async move {
                 // 使用 ContextLayer 包裹 Service
-                use flare_server_core::middleware::ContextLayer;
+                use flare_im_server_runtime::middleware::ContextLayer;
 
                 let online_admin_service = ContextLayer::new()
                     .allow_missing()
@@ -165,7 +165,7 @@ impl ApplicationBootstrap {
             .await
             .map_err(|e| {
                 map_infra_error(
-                    flare_server_core::error::FlareError::system(format!("{}", e)),
+                    flare_im_server_runtime::error::FlareError::system(format!("{}", e)),
                     ErrorCode::InternalError,
                     "Runtime error",
                 )

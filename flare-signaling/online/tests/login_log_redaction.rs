@@ -13,8 +13,8 @@ use std::sync::{Arc, Mutex};
 use flare_grpc_proto::signaling::online::{
     DeviceConflictStrategy, LoginRequest, LogoutRequest, PresenceEvent, UserPresenceEvent,
 };
-use flare_server_core::context::Context;
-use flare_server_core::error::Result;
+use flare_im_server_runtime::context::Context;
+use flare_im_server_runtime::error::Result;
 use flare_signaling_online::application::{LoginCommand, LogoutCommand, OnlineCommandHandler};
 use flare_signaling_online::domain::repository::{PresencePublisher, SubscriptionRepository};
 use flare_signaling_online::domain::service::online_status_service::NoopConversationRepository;

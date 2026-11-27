@@ -10,8 +10,8 @@ use crate::domain::ports::IConnectionPort;
 use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::abstractions::state::{ConnectionState, ConnectionStateNotifier};
 use flare_im_core_usage::UsageRecorder;
+use flare_im_server_runtime::error::Result;
 use flare_proto::common::{DeviceAppState, DeviceStateReport};
-use flare_server_core::error::Result;
 use std::collections::HashMap;
 use tokio::sync::RwLock;
 use tracing::{debug, instrument, warn};
@@ -440,8 +440,8 @@ impl ConnectionHandler {
         if authenticated_ctx.user_id() != Some(connection_info.user_id.as_str())
             || authenticated_ctx.tenant_id() != Some(connection_info.tenant_id.as_str())
         {
-            return Err(flare_server_core::error::ErrorBuilder::new(
-                flare_server_core::error::ErrorCode::PermissionDenied,
+            return Err(flare_im_server_runtime::error::ErrorBuilder::new(
+                flare_im_server_runtime::error::ErrorCode::PermissionDenied,
                 "online connection identity mismatch",
             )
             .build_error());
@@ -539,8 +539,8 @@ impl ConnectionHandler {
                     "Failed to unregister online status of a connection closed during registration"
                 );
             }
-            return Err(flare_server_core::error::ErrorBuilder::new(
-                flare_server_core::error::ErrorCode::ConnectionClosed,
+            return Err(flare_im_server_runtime::error::ErrorBuilder::new(
+                flare_im_server_runtime::error::ErrorCode::ConnectionClosed,
                 "connection closed during online registration",
             )
             .build_error());
@@ -585,7 +585,7 @@ impl ConnectionHandler {
             connection_id = %connection_id,
             conversation_id = %conversation_id,
             active_connections = active_count,
-            "Connection established (authentication done in base layer, storage done by flare-core)"
+            "Connection established (authentication done in base layer, storage done by flare-im-transport)"
         );
 
         Ok(conversation_id)
@@ -734,8 +734,8 @@ impl ConnectionHandler {
                     .get(connection_id)
                     .cloned()
                     .ok_or_else(|| {
-                        flare_server_core::error::ErrorBuilder::new(
-                            flare_server_core::error::ErrorCode::InvalidParameter,
+                        flare_im_server_runtime::error::ErrorBuilder::new(
+                            flare_im_server_runtime::error::ErrorCode::InvalidParameter,
                             "online conversation_id not found for connection",
                         )
                         .build_error()
@@ -756,8 +756,8 @@ impl ConnectionHandler {
             )
             .await
             .map_err(|e| {
-                flare_server_core::error::ErrorBuilder::new(
-                    flare_server_core::error::ErrorCode::InternalError,
+                flare_im_server_runtime::error::ErrorBuilder::new(
+                    flare_im_server_runtime::error::ErrorCode::InternalError,
                     format!("Failed to refresh session: {e}"),
                 )
                 .build_error()
@@ -906,7 +906,7 @@ mod disconnect_tests {
                 tenant_id: "tenant-a".to_string(),
                 conversation_id: "presence-1".to_string(),
                 authenticated_ctx: Arc::new(
-                    flare_server_core::Context::with_request_id("req")
+                    flare_im_server_runtime::Context::with_request_id("req")
                         .with_tenant_id("tenant-a")
                         .with_user_id("u1"),
                 ),
@@ -965,8 +965,8 @@ mod disconnect_tests {
 
         fn connection_info(&self, connection_id: &str) -> Result<ConnectionInfo> {
             if !self.connected.load(Ordering::SeqCst) {
-                return Err(flare_server_core::error::ErrorBuilder::new(
-                    flare_server_core::error::ErrorCode::InvalidParameter,
+                return Err(flare_im_server_runtime::error::ErrorBuilder::new(
+                    flare_im_server_runtime::error::ErrorCode::InvalidParameter,
                     "connection not found",
                 )
                 .build_error());
@@ -1053,7 +1053,7 @@ mod disconnect_tests {
         async fn build_ctx(&self, connection_id: &str) -> Result<Ctx> {
             self.connection_info(connection_id)?;
             Ok(Arc::new(
-                flare_server_core::Context::with_request_id("req")
+                flare_im_server_runtime::Context::with_request_id("req")
                     .with_tenant_id("tenant-a")
                     .with_user_id("u1"),
             ))
@@ -1077,7 +1077,7 @@ mod disconnect_tests {
         let err = result.expect_err("registration of a closed connection must not succeed");
         assert_eq!(
             err.code(),
-            Some(flare_server_core::error::ErrorCode::ConnectionClosed),
+            Some(flare_im_server_runtime::error::ErrorCode::ConnectionClosed),
             "{err}"
         );
     }
@@ -1189,7 +1189,7 @@ mod disconnect_tests {
                 tenant_id: "tenant-a".to_string(),
                 conversation_id: "presence-1".to_string(),
                 authenticated_ctx: Arc::new(
-                    flare_server_core::Context::with_request_id("req")
+                    flare_im_server_runtime::Context::with_request_id("req")
                         .with_tenant_id("tenant-a")
                         .with_user_id("u1"),
                 ),

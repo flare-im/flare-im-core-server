@@ -18,7 +18,7 @@ use flare_grpc_proto::conversation::{
 };
 use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::service_names::{CONVERSATION, get_service_name};
-use flare_server_core::error::FlareError;
+use flare_im_server_runtime::error::FlareError;
 use tokio::sync::Mutex;
 use tonic::transport::Channel;
 
@@ -56,7 +56,7 @@ fn membership_lookup_ids(user_ids: &[String]) -> Result<Vec<&str>, FlareError> {
         let id = user_id.as_str();
         if id.trim().is_empty() || id.trim() != id || id.contains(',') {
             return Err(FlareError::localized(
-                flare_server_core::error::ErrorCode::InvalidParameter,
+                flare_im_server_runtime::error::ErrorCode::InvalidParameter,
                 "user id cannot be looked up as a conversation member",
             ));
         }
@@ -94,7 +94,7 @@ impl ConversationNotifyPolicy {
         .await
         .map_err(|e| {
             FlareError::localized(
-                flare_server_core::error::ErrorCode::ServiceUnavailable,
+                flare_im_server_runtime::error::ErrorCode::ServiceUnavailable,
                 format!("connect {name}: {e}"),
             )
         })?;
@@ -155,7 +155,7 @@ impl ConversationNotifyPolicy {
                 .await
                 .map_err(|e| {
                     FlareError::localized(
-                        flare_server_core::error::ErrorCode::ServiceUnavailable,
+                        flare_im_server_runtime::error::ErrorCode::ServiceUnavailable,
                         format!("list conversation participants: {e}"),
                     )
                 })?
@@ -198,7 +198,7 @@ impl NotifyPolicyRepository for ConversationNotifyPolicy {
         if conversation_id.trim().is_empty() {
             // 没有会话就谈不上谁是成员；返回空表会被读成「这些人都不是成员」。
             return Err(FlareError::localized(
-                flare_server_core::error::ErrorCode::InvalidParameter,
+                flare_im_server_runtime::error::ErrorCode::InvalidParameter,
                 "conversation id required for notify preferences",
             ));
         }
@@ -223,7 +223,7 @@ impl NotifyPolicyRepository for ConversationNotifyPolicy {
                 .await
                 .map_err(|e| {
                     FlareError::localized(
-                        flare_server_core::error::ErrorCode::ServiceUnavailable,
+                        flare_im_server_runtime::error::ErrorCode::ServiceUnavailable,
                         format!("look up conversation members: {e}"),
                     )
                 })?
@@ -267,7 +267,7 @@ impl NotifyPolicyRepository for ConversationNotifyPolicy {
                 .await
                 .map_err(|e| {
                     FlareError::localized(
-                        flare_server_core::error::ErrorCode::ServiceUnavailable,
+                        flare_im_server_runtime::error::ErrorCode::ServiceUnavailable,
                         format!("list conversation participants: {e}"),
                     )
                 })?
@@ -329,7 +329,7 @@ impl NotifyPolicyRepository for ConversationNotifyPolicy {
                 .await
                 .map_err(|status| {
                     FlareError::localized(
-                        flare_server_core::error::ErrorCode::ServiceUnavailable,
+                        flare_im_server_runtime::error::ErrorCode::ServiceUnavailable,
                         format!("list notification subscribers: {:?}", status.code()),
                     )
                 })?
@@ -368,7 +368,7 @@ impl NotifyPolicyRepository for ConversationNotifyPolicy {
             .await
             .map_err(|e| {
                 FlareError::localized(
-                    flare_server_core::error::ErrorCode::ServiceUnavailable,
+                    flare_im_server_runtime::error::ErrorCode::ServiceUnavailable,
                     format!("list conversation participants: {e}"),
                 )
             })?
@@ -390,7 +390,7 @@ impl NotifyPolicyRepository for ConversationNotifyPolicy {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_server_core::error::ErrorCode;
+    use flare_im_server_runtime::error::ErrorCode;
 
     fn ids(values: &[&str]) -> Vec<String> {
         values.iter().map(|value| value.to_string()).collect()

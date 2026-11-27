@@ -3,7 +3,7 @@ use std::sync::Arc;
 use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::wal_pending_index_key;
 use flare_im_core_service_kit::redis_connection::SharedRedisConnection;
-use flare_server_core::error::Result;
+use flare_im_server_runtime::error::Result;
 use tracing::instrument;
 
 use crate::domain::repository::WalCleanupRepository;

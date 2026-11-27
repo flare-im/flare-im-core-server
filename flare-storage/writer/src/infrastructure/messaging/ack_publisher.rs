@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use flare_im_core_contracts::Ctx;
-use flare_server_core::error::Result;
-use flare_server_core::mq::producer::Producer;
+use flare_im_server_runtime::error::Result;
+use flare_im_server_runtime::mq::producer::Producer;
 use serde_json::to_vec;
 use tracing::instrument;
 
@@ -43,7 +43,7 @@ impl AckPublisher for MqAckPublisher {
             )
             .await
             .map_err(|err| {
-                flare_server_core::error::FlareError::system(format!(
+                flare_im_server_runtime::error::FlareError::system(format!(
                     "failed to publish ACK: {err}"
                 ))
             })?;

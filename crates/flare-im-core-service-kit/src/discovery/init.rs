@@ -1,7 +1,7 @@
 //! 服务注册发现初始化（**保留在 flare-im-core**）
 //!
-//! 依赖 [crate::config::FlareAppConfig] 与全局 `app_config()`，与 IM 多服务 TOML 强绑定；不宜迁入 `flare-server-core`
-//!（避免 server-core 反向依赖应用配置形状）。底层注册/发现类型仍来自 `flare_server_core::discovery`。
+//! 依赖 [crate::config::FlareAppConfig] 与全局 `app_config()`，与 IM 多服务 TOML 强绑定；不宜迁入 `flare-im-server-runtime`
+//!（避免 server-core 反向依赖应用配置形状）。底层注册/发现类型仍来自 `flare_im_server_runtime::discovery`。
 
 use std::net::SocketAddr;
 use uuid::Uuid;
@@ -199,14 +199,14 @@ pub async fn register_service_only(
 
 /// 仅注册服务并适配为 runtime 注册器
 ///
-/// 用于 `flare_core_runtime::ServiceRuntime::run_with_registration`，避免各服务重复写
+/// 用于 `flare_im_server_runtime_runtime::ServiceRuntime::run_with_registration`，避免各服务重复写
 /// `register_service_only + adapt_registry` 样板代码。
 pub async fn register_runtime_service_only(
     service_type: &str,
     service_address: SocketAddr,
     instance_id: Option<String>,
 ) -> Result<
-    Option<Box<dyn flare_core_runtime::registry::ServiceRegistry>>,
+    Option<Box<dyn flare_im_server_runtime_runtime::registry::ServiceRegistry>>,
     Box<dyn std::error::Error + Send + Sync>,
 > {
     let registry = register_service_only(service_type, service_address, instance_id).await?;
@@ -250,7 +250,7 @@ pub async fn register_runtime_service_only_with_metadata(
     instance_id: Option<String>,
     metadata: Option<std::collections::HashMap<String, String>>,
 ) -> Result<
-    Option<Box<dyn flare_core_runtime::registry::ServiceRegistry>>,
+    Option<Box<dyn flare_im_server_runtime_runtime::registry::ServiceRegistry>>,
     Box<dyn std::error::Error + Send + Sync>,
 > {
     let registry =
@@ -654,7 +654,7 @@ pub async fn create_discover_from_registry_config_with_filters(
             load_balance: LoadBalanceStrategy::ConsistentHash,
             health_check: None,
             refresh_interval: Some(
-                flare_server_core::discovery::discovery_refresh_interval_secs(
+                flare_im_server_runtime::discovery::discovery_refresh_interval_secs(
                     crate::env_registry::CORE_ENV,
                 ),
             ),

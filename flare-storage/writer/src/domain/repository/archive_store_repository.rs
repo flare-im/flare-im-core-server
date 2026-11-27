@@ -2,7 +2,7 @@
 
 use crate::domain::model::{Event, Message, PluginStatePayload};
 use flare_im_core_contracts::Ctx;
-use flare_server_core::error::{FlareError, Result};
+use flare_im_server_runtime::error::{FlareError, Result};
 
 /// What [`ArchiveStoreRepository::upsert_message_plugin_state`] did with a shared state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

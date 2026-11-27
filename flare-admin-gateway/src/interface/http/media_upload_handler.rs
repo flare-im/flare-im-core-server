@@ -12,7 +12,7 @@ use axum::{
 };
 use flare_grpc_proto::media::*;
 use flare_im_core_service_kit::clients::AdminGrpcClients;
-use flare_server_core::{
+use flare_im_server_runtime::{
     AuthenticatedPrincipal,
     http::{ApiResponse, HttpApiError, Result},
 };

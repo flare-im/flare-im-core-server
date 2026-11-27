@@ -22,8 +22,8 @@ use crate::infrastructure::persistence::redis::{
 };
 use crate::interface::grpc::OnlineHandler;
 use flare_im_core_service_kit::tenant_runtime::TenantRuntimeCache;
-use flare_server_core::SignedContextVerifier;
-use flare_server_core::error::{ErrorCode, Result, map_infra_error};
+use flare_im_server_runtime::SignedContextVerifier;
+use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
 
 /// 单态化后的 gRPC Handler（Redis 实现 + 无事件发布）
 pub type WiredOnlineHandler = OnlineHandler<
@@ -98,7 +98,7 @@ pub async fn initialize(
                 .acquire_timeout(std::time::Duration::from_millis(500))
                 .connect_lazy(url)
                 .map_err(|_| {
-                    flare_server_core::error::FlareError::system(
+                    flare_im_server_runtime::error::FlareError::system(
                         "invalid Online command store configuration",
                     )
                 })?,
@@ -144,7 +144,7 @@ pub async fn initialize(
                 let signer =
                     flare_im_core_service_kit::signed_read::service_signer_from_env("signaling-online")?
                         .ok_or_else(|| {
-                            flare_server_core::error::FlareError::system(
+                            flare_im_server_runtime::error::FlareError::system(
                                 "FLARE_CORE_SIGNALING_ONLINE_PUSH_PROXY_URL requires the internal context private key: Online calls the push proxy as itself",
                             )
                         })?;
@@ -174,7 +174,7 @@ pub async fn initialize(
     let gateway_id = format!("gateway-{}", &uuid::Uuid::new_v4().to_string()[..8]);
     let tenant_runtime = match online_config.tenant_runtime_postgres_url.as_deref() {
         Some(url) => TenantRuntimeCache::connect(url, 2).await.map_err(|error| {
-            flare_server_core::error::FlareError::system(format!(
+            flare_im_server_runtime::error::FlareError::system(format!(
                 "Online tenant runtime connection failed: {error}"
             ))
         })?,
@@ -231,7 +231,7 @@ pub async fn initialize(
     let control_verifier =
         flare_im_core_service_kit::control_auth::PlatformAssertionVerifier::from_env().map_err(
             |_| {
-                flare_server_core::error::FlareError::system(
+                flare_im_server_runtime::error::FlareError::system(
                     "invalid FLARE_CORE_PLATFORM_PUBLIC_KEY",
                 )
             },
@@ -250,7 +250,7 @@ pub async fn initialize(
             None
         }
         Err(error) => {
-            return Err(flare_server_core::error::FlareError::system(format!(
+            return Err(flare_im_server_runtime::error::FlareError::system(format!(
                 "invalid Cell public key set for Online: {error}"
             )));
         }

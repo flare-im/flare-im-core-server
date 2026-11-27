@@ -16,8 +16,8 @@
 
 | 能力 | 所属层 |
 |------|--------|
-| token 签发、刷新、撤销、会话存储 | 业务认证系统或 `flare-server-core` auth 基础设施 |
-| JWT/HMAC/OIDC/mTLS/provider hook 实现 | `flare-server-core` auth provider 或业务系统 |
+| token 签发、刷新、撤销、会话存储 | 业务认证系统或 `flare-im-server-runtime` auth 基础设施 |
+| JWT/HMAC/OIDC/mTLS/provider hook 实现 | `flare-im-server-runtime` auth provider 或业务系统 |
 | 入站身份恢复 | gateway 调用下沉的 auth provider，只得到标准 principal |
 | 领域权限最终判断 | 下游 IM 服务、Capability、业务系统 Hook 或业务插件 |
 | 管理端权限和审计 | Admin 权限服务或 Capability 管理面，下游记录审计事件 |
@@ -60,7 +60,7 @@ x-app-id: app-1
 
 处理规则：
 
-1. Gateway 调用下沉认证 provider 校验 token；业务无关 principal、scope 和 validator 合同位于 `flare-server-core::auth`。
+1. Gateway 调用下沉认证 provider 校验 token；业务无关 principal、scope 和 validator 合同位于 `flare-im-server-runtime::auth`。
 2. provider 返回标准 principal：`user_id`、`tenant_id`、`device_id`、`app_id`、`scopes`、`expires_at`。
 3. Gateway 将 principal 映射为内部上下文 header，不信任请求体里的 `user_id` 作为身份。
 4. 下游服务继续做租户、成员、capability、hook 和领域权限校验。
@@ -74,7 +74,7 @@ Admin API 需要 provider 返回以下任一 scope：
 - `admin:*`
 - `admin`
 
-当前 `core_jwt` claims 不携带 scopes，因此默认不能访问 Admin API。业务端需要管理能力时，应使用 `http_hook` 或共享 `flare-server-core::auth` provider 返回 `admin_gateway:*` 管理 scope。
+当前 `core_jwt` claims 不携带 scopes，因此默认不能访问 Admin API。业务端需要管理能力时，应使用 `http_hook` 或共享 `flare-im-server-runtime::auth` provider 返回 `admin_gateway:*` 管理 scope。
 
 ### 3.2 入站 Admin
 
@@ -380,7 +380,7 @@ Admin 审计事件至少包含：
 
 P0：
 
-1. 共享 `AuthenticatedPrincipal`、`TokenValidationRequest`、`TokenValidator` 和 `AuthError` 已下沉到 `flare-server-core::auth`；gateway 只保留 HTTP hook/JWT 适配。
+1. 共享 `AuthenticatedPrincipal`、`TokenValidationRequest`、`TokenValidator` 和 `AuthError` 已下沉到 `flare-im-server-runtime::auth`；gateway 只保留 HTTP hook/JWT 适配。
 2. Admin API 已先落地 `/api/v1/admin/auth/check` 和 `/api/v1/admin/capabilities`，用于业务端验证 Admin token、上下文和能力发现。
 3. Admin Gateway 只读运维能力已落地：`/gateway/health`、`/gateway/upstreams`、`/gateway/routes`、`/gateway/config`。
 4. Admin 消息存储查询已落地：`/messages/query`、`/messages/{message_id}`、`/messages/{message_id}/events`、`/messages/export`。

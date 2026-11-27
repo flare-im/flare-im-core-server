@@ -9,7 +9,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use flare_server_core::error::FlareError;
+use flare_im_server_runtime::error::FlareError;
 
 use crate::domain::model::{
     BadgeBase, BadgeChange, BadgeValue, DelayedAlert, DeviceRecord, DueClaim, DueEntry, DueKind,

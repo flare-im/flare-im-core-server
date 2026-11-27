@@ -1,6 +1,6 @@
 //! 租户投影写路径：校验来件 → 按 version 幂等落表。
 
-use flare_server_core::error::Result;
+use flare_im_server_runtime::error::Result;
 
 use crate::domain::model::{TenantProjectionOutcome, TenantProjectionRecord};
 use crate::domain::repository::TenantProjectionRepository;

@@ -6,9 +6,9 @@ use std::sync::Arc;
 
 use flare_grpc_proto::sync::sync_service_server::SyncService;
 use flare_im_core_contracts::utils::require_user_id_from_context;
+use flare_im_server_runtime::error::grpc::IntoGrpc;
+use flare_im_server_runtime::utils::extract_ctx_from_request_opt;
 use flare_proto::common::{Sync, SyncRes};
-use flare_server_core::error::grpc::IntoGrpc;
-use flare_server_core::utils::extract_ctx_from_request_opt;
 use tonic::{Request, Response, Status};
 
 use crate::application::handlers::SyncOrchestrationHandler;
@@ -41,7 +41,7 @@ impl SyncService for SyncOrchestratorGrpcHandler {
         // Only the verified context the read boundary attached; no fallback to a root context.
         let ctx = extract_ctx_from_request_opt(&request)
             .filter(|ctx| {
-                ctx.get_data::<flare_server_core::VerifiedContext>()
+                ctx.get_data::<flare_im_server_runtime::VerifiedContext>()
                     .is_some()
             })
             .ok_or_else(|| Status::unauthenticated("signed context required"))?;

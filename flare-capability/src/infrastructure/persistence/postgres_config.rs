@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
-use flare_server_core::error::{AnyhowContext, FlareError, Result};
+use flare_im_server_runtime::error::{AnyhowContext, FlareError, Result};
 use serde_json::Value;
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{FromRow, PgPool, Postgres, Transaction};
@@ -253,7 +253,7 @@ impl PostgresHookConfigRepository {
         .fetch_optional(&*self.pool)
         .await
         .map_err(|e| {
-            flare_server_core::error::FlareError::system(format!(
+            flare_im_server_runtime::error::FlareError::system(format!(
                 "failed to fetch hook config by id: {}",
                 e
             ))
@@ -289,7 +289,7 @@ impl PostgresHookConfigRepository {
         .fetch_optional(&*self.pool)
         .await
         .map_err(|e| {
-            flare_server_core::error::FlareError::system(format!(
+            flare_im_server_runtime::error::FlareError::system(format!(
                 "failed to fetch hook config by name: {}",
                 e
             ))
@@ -328,7 +328,7 @@ impl PostgresHookConfigRepository {
         .fetch_one(&*self.pool)
         .await
         .map_err(|e| {
-            flare_server_core::error::FlareError::system(format!(
+            flare_im_server_runtime::error::FlareError::system(format!(
                 "failed to check global hook name: {}",
                 e
             ))
@@ -540,7 +540,7 @@ impl PostgresHookConfigRepository {
         .fetch_all(&*self.pool)
         .await
         .map_err(|e| {
-            flare_server_core::error::FlareError::system(format!(
+            flare_im_server_runtime::error::FlareError::system(format!(
                 "failed to query hook configs: {}",
                 e
             ))
@@ -559,7 +559,7 @@ impl PostgresHookConfigRepository {
         .fetch_all(&*self.pool)
         .await
         .map_err(|e| {
-            flare_server_core::error::FlareError::system(format!(
+            flare_im_server_runtime::error::FlareError::system(format!(
                 "failed to read hook deployment summary: {}",
                 e
             ))

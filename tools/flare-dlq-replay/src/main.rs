@@ -8,12 +8,12 @@ use std::sync::Arc;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use chrono::Utc;
-use flare_server_core::Context;
-use flare_server_core::context::Ctx;
-use flare_server_core::error::{ErrorCode, FlareError, Result};
-use flare_server_core::mq::kafka::{KafkaProducer, KafkaProducerConfig};
-use flare_server_core::mq::nats::{NatsProducer, NatsProducerConfig, NatsStreamSpec};
-use flare_server_core::mq::producer::{Producer, ProducerError};
+use flare_im_server_runtime::Context;
+use flare_im_server_runtime::context::Ctx;
+use flare_im_server_runtime::error::{ErrorCode, FlareError, Result};
+use flare_im_server_runtime::mq::kafka::{KafkaProducer, KafkaProducerConfig};
+use flare_im_server_runtime::mq::nats::{NatsProducer, NatsProducerConfig, NatsStreamSpec};
+use flare_im_server_runtime::mq::producer::{Producer, ProducerError};
 use serde::Deserialize;
 
 const DEFAULT_MAX_PAYLOAD_BYTES: usize = 10 * 1024 * 1024;
@@ -270,7 +270,7 @@ impl NatsProducerConfig for ReplayConfig {
     }
 
     fn stream_specs(&self) -> Vec<NatsStreamSpec> {
-        flare_server_core::mq::nats::default_stream_specs()
+        flare_im_server_runtime::mq::nats::default_stream_specs()
     }
 }
 

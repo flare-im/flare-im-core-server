@@ -6,9 +6,9 @@ use flare_grpc_proto::signaling::online::{
     ListUserDevicesRequest, ListUserDevicesResponse,
     online_service_client::OnlineServiceClient as ProtoOnlineServiceClient,
 };
-use flare_server_core::context::{Context, ContextExt};
-use flare_server_core::error::{FlareError, Result};
-use flare_server_core::grpc::middleware::signed_context::VerifiedContext;
+use flare_im_server_runtime::context::{Context, ContextExt};
+use flare_im_server_runtime::error::{FlareError, Result};
+use flare_im_server_runtime::grpc::middleware::signed_context::VerifiedContext;
 use tonic::transport::Channel;
 use tracing::instrument;
 
@@ -38,7 +38,7 @@ impl OnlineServiceClient {
         user_id: &str,
     ) -> Result<ListUserDevicesResponse> {
         ctx.ensure_not_cancelled().map_err(|e| {
-            flare_server_core::error::FlareError::system(format!("Request cancelled: {}", e))
+            flare_im_server_runtime::error::FlareError::system(format!("Request cancelled: {}", e))
         })?;
         let tenant_id = ctx
             .tenant_id()
@@ -58,7 +58,7 @@ impl OnlineServiceClient {
         let mut request = tonic::Request::new(ListUserDevicesRequest {
             user_id: user_id.to_string(),
         });
-        flare_server_core::set_signed_context_token(&mut request, token)
+        flare_im_server_runtime::set_signed_context_token(&mut request, token)
             .map_err(|_| FlareError::system("invalid push device query token"))?;
         let response = self.client.clone().list_user_devices(request).await?;
         Ok(response.into_inner())

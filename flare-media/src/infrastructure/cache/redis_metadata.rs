@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::str::FromStr;
 use std::sync::Arc;
 
-use flare_server_core::{
+use flare_im_server_runtime::{
     context::Context,
     error::{ErrorCode, Result, map_infra_error},
 };

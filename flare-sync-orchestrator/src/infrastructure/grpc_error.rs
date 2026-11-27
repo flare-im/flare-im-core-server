@@ -1,15 +1,15 @@
 //! gRPC 错误转换：将 tonic::Status 转换为 FlareError
 //!
 //! 本模块属于 infrastructure 层，处理框架相关的错误转换。
-//! 使用 flare-server-core 提供的统一错误处理机制。
+//! 使用 flare-im-server-runtime 提供的统一错误处理机制。
 
-use flare_server_core::error::{ErrorBuilder, ErrorCode, FlareError};
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError};
 use tonic::Status;
 
 /// 将下游 `tonic::Status` 分类为 `FlareError`，便于客户端按 `ErrorCode::is_retryable()` 做退避重试。
 ///
 /// ## 设计说明
-/// 使用 flare-server-core 的错误转换机制，保持错误处理的一致性。
+/// 使用 flare-im-server-runtime 的错误转换机制，保持错误处理的一致性。
 /// 当 Status 包含结构化 ErrorDetail 时，优先解析；否则根据 gRPC Code 映射到 ErrorCode。
 pub fn flare_from_tonic_status(status: &Status) -> FlareError {
     use tonic::Code;
@@ -17,10 +17,10 @@ pub fn flare_from_tonic_status(status: &Status) -> FlareError {
     // 尝试从 Status details 解析结构化错误（如果启用 proto feature）
     #[cfg(feature = "proto")]
     if !status.details().is_empty()
-        && let Some(detail) = flare_server_core::error::grpc::decode_error_detail(status)
+        && let Some(detail) = flare_im_server_runtime::error::grpc::decode_error_detail(status)
         && ErrorCode::from_u32(detail.code.max(0) as u32).is_some()
     {
-        return flare_server_core::error::from_error_detail(&detail);
+        return flare_im_server_runtime::error::from_error_detail(&detail);
     }
 
     // 降级：根据 gRPC Code 映射到 ErrorCode
@@ -98,8 +98,10 @@ mod tests {
                 message: "PermissionDenied".into(),
                 ..Default::default()
             };
-            let status =
-                flare_server_core::error::grpc::build_status(tonic::Code::Unavailable, detail);
+            let status = flare_im_server_runtime::error::grpc::build_status(
+                tonic::Code::Unavailable,
+                detail,
+            );
             assert_eq!(
                 flare_from_tonic_status(&status).code(),
                 Some(ErrorCode::ServiceUnavailable),

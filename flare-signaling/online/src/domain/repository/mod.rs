@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use flare_grpc_proto::signaling::online::DeviceConflictStrategy;
-use flare_server_core::error::Result;
+use flare_im_server_runtime::error::Result;
 use serde::Deserialize;
 
 use crate::domain::aggregate::Connection;
@@ -77,8 +77,8 @@ pub trait ConversationRepository: Send + Sync {
         _user: &UserId,
         _reason: &str,
     ) -> Result<Option<String>> {
-        Err(flare_server_core::flare_err!(
-            flare_server_core::error::ErrorCode::ServiceUnavailable,
+        Err(flare_im_server_runtime::flare_err!(
+            flare_im_server_runtime::error::ErrorCode::ServiceUnavailable,
             "conditional session removal unavailable"
         ))
     }
@@ -95,8 +95,8 @@ pub trait ConversationRepository: Send + Sync {
         _actor_id: &str,
         _signing_key_id: &str,
     ) -> Result<u32> {
-        Err(flare_server_core::flare_err!(
-            flare_server_core::error::ErrorCode::ServiceUnavailable,
+        Err(flare_im_server_runtime::flare_err!(
+            flare_im_server_runtime::error::ErrorCode::ServiceUnavailable,
             "identity session revocation unavailable"
         ))
     }
@@ -119,8 +119,8 @@ pub trait ConversationRepository: Send + Sync {
         _user_id: &UserId,
         _update: DeviceStateUpdate,
     ) -> Result<bool> {
-        Err(flare_server_core::flare_err!(
-            flare_server_core::error::ErrorCode::ServiceUnavailable,
+        Err(flare_im_server_runtime::flare_err!(
+            flare_im_server_runtime::error::ErrorCode::ServiceUnavailable,
             "device state store unavailable"
         ))
     }
@@ -150,7 +150,7 @@ pub trait ConversationRepository: Send + Sync {
 
     async fn list_user_connections(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
     ) -> Result<Vec<Connection>>;
 
     /// 分页读取租户在线索引 `tenant:sessions:{tenant}`（v2 长度编码成员）。
@@ -250,12 +250,12 @@ pub trait SubscriptionRepository: Send + Sync {
     -> Result<()>;
     async fn remove_subscription(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         topics: &[String],
     ) -> Result<()>;
     async fn get_user_subscriptions(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
     ) -> Result<Vec<(String, HashMap<String, String>)>>;
     /// 获取主题的所有订阅者
     async fn get_topic_subscribers(&self, tenant_id: &str, topic: &str) -> Result<Vec<String>>;
@@ -295,7 +295,9 @@ pub trait PresenceWatcher: Send + Sync {
         &self,
         tenant_id: &str,
         user_ids: &[String],
-    ) -> Result<tokio::sync::mpsc::Receiver<flare_server_core::error::Result<PresenceChangeEvent>>>;
+    ) -> Result<
+        tokio::sync::mpsc::Receiver<flare_im_server_runtime::error::Result<PresenceChangeEvent>>,
+    >;
 }
 
 /// 在线状态变化事件
@@ -314,8 +316,8 @@ pub const KICK_PENDING_CONFIRMATION: &str = "kick command pending receiver confi
 
 /// 这次踢线是不是「已登记、待网关确认」。登记是持久的，后台会一直推进到网关确认、会话移除为止：
 /// 调用方这一次拿到的是错误，但这条会话必然会结束，而它结束时不再经过调用方。
-pub fn is_kick_pending_confirmation(error: &flare_server_core::error::FlareError) -> bool {
-    error.code() == Some(flare_server_core::error::ErrorCode::ServiceUnavailable)
+pub fn is_kick_pending_confirmation(error: &flare_im_server_runtime::error::FlareError) -> bool {
+    error.code() == Some(flare_im_server_runtime::error::ErrorCode::ServiceUnavailable)
         && error.reason() == KICK_PENDING_CONFIRMATION
 }
 
@@ -326,7 +328,7 @@ pub mod kick_reason {
     /// 运维按设备踢下线。
     pub const DEVICE_KICKED: &str = "DEVICE_KICKED";
     /// 同一用户的另一台设备登录，冲突策略（互斥，或平台互斥下的同平台）把这台设备挤下线
-    /// （「已在别处登录」）。与 flare-core `common::kick::DEVICE_CONFLICT_REASON` 是同一个值：
+    /// （「已在别处登录」）。与 flare-im-transport `common::kick::DEVICE_CONFLICT_REASON` 是同一个值：
     /// 客户端收到后结束会话、不再自动重连。
     pub const DEVICE_CONFLICT: &str = "DEVICE_CONFLICT";
     /// 同设备的新连接接替了旧连接，或设备数超限挤掉了旧设备。

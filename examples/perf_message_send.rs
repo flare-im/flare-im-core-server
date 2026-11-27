@@ -23,11 +23,11 @@ use std::env;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use flare_core::common::conversation::generate_single_chat_conversation_id;
-use flare_core::common::protocol::generate_message_id;
-use flare_core_base::context::Context;
 use flare_grpc_proto::message::SendMessageRequest;
 use flare_grpc_proto::message::message_send_service_client::MessageSendServiceClient;
+use flare_im_server_runtime_base::context::Context;
+use flare_im_transport::common::conversation::generate_single_chat_conversation_id;
+use flare_im_transport::common::protocol::generate_message_id;
 use flare_proto::common::message_content::Content;
 use flare_proto::common::{
     ConversationType, Message, MessageContent, MessageSource, MessageStatus, MessageType,
@@ -254,7 +254,7 @@ async fn send_one(
     let ctx = Context::with_request_id(request_id)
         .with_tenant_id(&config.tenant_id)
         .with_user_id(&sender_id);
-    let request = flare_server_core::request_with_context(
+    let request = flare_im_server_runtime::request_with_context(
         SendMessageRequest {
             conversation_id,
             message: Some(message),

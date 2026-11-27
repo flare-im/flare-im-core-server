@@ -16,7 +16,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
-use flare_server_core::error::{ErrorBuilder, ErrorCode, FlareError, Result, map_infra_error};
+use flare_im_server_runtime::error::{
+    ErrorBuilder, ErrorCode, FlareError, Result, map_infra_error,
+};
 use sqlx::postgres::PgRow;
 use sqlx::{PgPool, Row};
 

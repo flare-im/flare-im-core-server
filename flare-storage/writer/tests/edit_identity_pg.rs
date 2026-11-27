@@ -1,5 +1,5 @@
 //! Run against an owned PostgreSQL test instance; all rows live in a temporary schema.
-use flare_server_core::context::Context;
+use flare_im_server_runtime::context::Context;
 use flare_storage_reader::{
     domain::repository::message_storage::MessageStorage,
     infrastructure::persistence::{

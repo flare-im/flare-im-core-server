@@ -4,8 +4,8 @@ use crate::application::commands::BurnDueMessagesCommand;
 use crate::domain::builder::build_burned_event;
 use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::utils::normalize_optional_tenant_id;
+use flare_im_server_runtime::error::Result;
 use flare_proto::common::Event;
-use flare_server_core::error::Result;
 use std::sync::Arc;
 use tracing::{debug, error, info, warn};
 
@@ -151,7 +151,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_server_core::context::Context;
+    use flare_im_server_runtime::context::Context;
     use std::sync::Mutex;
 
     struct FakeRepo;
@@ -203,8 +203,8 @@ mod tests {
                 _ => String::new(),
             };
             if message_id == "fail" {
-                return Err(flare_server_core::flare_err!(
-                    flare_server_core::error::ErrorCode::InternalError,
+                return Err(flare_im_server_runtime::flare_err!(
+                    flare_im_server_runtime::error::ErrorCode::InternalError,
                     "simulated item failure"
                 ));
             }

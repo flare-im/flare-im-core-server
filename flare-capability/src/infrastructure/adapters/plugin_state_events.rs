@@ -12,9 +12,9 @@ use crate::infrastructure::capability::plugin_channel::resolve_plugin_channel;
 use flare_grpc_proto::message::ExecuteEventRequest;
 use flare_grpc_proto::message::message_event_service_client::MessageEventServiceClient;
 use flare_im_core_service_kit::plugin_platform::{STATE_PUBLISH_ROLE, STATE_PUBLISHER_ID};
+use flare_im_server_runtime::error::{FlareError, Result};
+use flare_im_server_runtime::{SignedActorType, SignedContextIdentity, SignedContextSigner};
 use flare_proto::common::{Event, EventType, PluginStateEvent, event::Payload};
-use flare_server_core::error::{FlareError, Result};
-use flare_server_core::{SignedActorType, SignedContextIdentity, SignedContextSigner};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -75,7 +75,7 @@ impl PluginStateEventSink for GrpcPluginStateEvents {
             event: Some(plugin_state_event(conversation_id, event)),
         });
         request.set_timeout(CALL_TIMEOUT);
-        flare_server_core::set_signed_context_token(&mut request, &token)
+        flare_im_server_runtime::set_signed_context_token(&mut request, &token)
             .map_err(|_| FlareError::system("plugin state context could not be encoded"))?;
         MessageEventServiceClient::new(channel)
             .execute_event(request)
@@ -90,7 +90,7 @@ impl PluginStateEventSink for GrpcPluginStateEvents {
 /// The context Orchestrator builds from a publish signed with a throwaway Capability key: for
 /// tests that drive Orchestrator's event handler in process.
 #[cfg(test)]
-pub(crate) fn verified_publisher_context(tenant_id: &str) -> flare_server_core::context::Ctx {
+pub(crate) fn verified_publisher_context(tenant_id: &str) -> flare_im_server_runtime::context::Ctx {
     use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
     use flare_im_core_service_kit::plugin_platform::CARD_POST_KID;
     let key = ed25519_dalek::SigningKey::from_bytes(&[37; 32]);
@@ -99,7 +99,7 @@ pub(crate) fn verified_publisher_context(tenant_id: &str) -> flare_server_core::
             .unwrap()
             .with_kid(CARD_POST_KID)
             .unwrap();
-    let mut keys = flare_server_core::auth::KeySet::empty();
+    let mut keys = flare_im_server_runtime::auth::KeySet::empty();
     keys.insert(
         CARD_POST_KID,
         &key.verifying_key()
@@ -112,9 +112,9 @@ pub(crate) fn verified_publisher_context(tenant_id: &str) -> flare_server_core::
     carrier
         .metadata_mut()
         .insert("x-flare-ctx", token.parse().unwrap());
-    flare_server_core::grpc::middleware::signed_context::verify_signed_context_metadata(
+    flare_im_server_runtime::grpc::middleware::signed_context::verify_signed_context_metadata(
         carrier.metadata(),
-        &flare_server_core::SignedContextVerifier::from_key_set(keys),
+        &flare_im_server_runtime::SignedContextVerifier::from_key_set(keys),
     )
     .unwrap()
 }

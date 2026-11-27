@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use flare_server_core::error::Result;
+use flare_im_server_runtime::error::Result;
 
 use redis::{AsyncCommands, aio::ConnectionManager};
 use serde_json::json;
@@ -32,7 +32,7 @@ impl RedisSignalPublisher {
         ConnectionManager::new(self.client.as_ref().clone())
             .await
             .map_err(|e| {
-                flare_server_core::error::FlareError::system(format!(
+                flare_im_server_runtime::error::FlareError::system(format!(
                     "failed to open redis connection: {}",
                     e
                 ))
@@ -55,7 +55,7 @@ impl SignalPublisher for RedisSignalPublisher {
         let mut payload_hex = String::with_capacity(payload.len() * 2);
         for byte in payload {
             write!(&mut payload_hex, "{:02x}", byte).map_err(|e| {
-                flare_server_core::error::FlareError::system(format!(
+                flare_im_server_runtime::error::FlareError::system(format!(
                     "Failed to encode payload hex: {}",
                     e
                 ))
@@ -73,7 +73,7 @@ impl SignalPublisher for RedisSignalPublisher {
             .publish(&channel, message.to_string())
             .await
             .map_err(|e| {
-                flare_server_core::error::FlareError::system(format!(
+                flare_im_server_runtime::error::FlareError::system(format!(
                     "failed to publish signal: {}",
                     e
                 ))

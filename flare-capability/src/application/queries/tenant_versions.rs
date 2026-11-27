@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use flare_server_core::error::Result;
+use flare_im_server_runtime::error::Result;
 
 use crate::domain::repository::TenantProjectionRepository;
 

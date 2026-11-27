@@ -13,7 +13,7 @@ impl MediaService {
         {
             "general" => {
                 if metadata.get("access_type").is_some_and(|v| v != "private") {
-                    return Err(flare_server_core::flare_err!(
+                    return Err(flare_im_server_runtime::flare_err!(
                         ErrorCode::InvalidParameter,
                         "public access requires explicit avatar purpose"
                     ));
@@ -23,7 +23,7 @@ impl MediaService {
             "avatar" if namespace == Some("profile") && tag == Some("avatar") => {
                 Ok(MediaPurpose::Avatar)
             }
-            _ => Err(flare_server_core::flare_err!(
+            _ => Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::InvalidParameter,
                 "unsupported user media purpose"
             )),
@@ -36,7 +36,7 @@ impl MediaService {
     ) -> Result<AdminImageUploadPolicy> {
         let policy = self.config.admin_image_upload.clone();
         policy.validate().map_err(|message| {
-            flare_server_core::flare_err!(ErrorCode::ConfigurationError, message)
+            flare_im_server_runtime::flare_err!(ErrorCode::ConfigurationError, message)
         })?;
         if size <= 0
             || size as u64 > policy.max_bytes
@@ -45,7 +45,7 @@ impl MediaService {
                 .iter()
                 .any(|allowed| allowed == mime)
         {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::InvalidParameter,
                 "avatar violates image policy"
             ));
@@ -59,7 +59,7 @@ impl MediaService {
                 .as_deref()
                 .is_none_or(|base| !is_absolute_http_url(base))
         {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::ConfigurationError,
                 "public avatar object storage and metadata required"
             ));
@@ -78,7 +78,7 @@ impl MediaService {
         }
         let policy = self.public_avatar_policy(context.mime_type, context.file_size)?;
         if context.payload.len() as i64 != context.file_size {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::InvalidParameter,
                 "avatar size mismatch"
             ));
@@ -90,7 +90,7 @@ impl MediaService {
         })
         .await
         .map_err(|_| {
-            flare_server_core::flare_err!(
+            flare_im_server_runtime::flare_err!(
                 ErrorCode::InternalError,
                 "avatar validation worker failed"
             )

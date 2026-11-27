@@ -1,4 +1,4 @@
-//! JWT 后端互验（一）：进程级默认 provider 是 flare-server-core 装的那一个（HS256/384/512、EdDSA）。
+//! JWT 后端互验（一）：进程级默认 provider 是 flare-im-server-runtime 装的那一个（HS256/384/512、EdDSA）。
 //!
 //! 生产进程在建令牌服务、签名器或验证器时装上它，之后 jsonwebtoken 的 `encode` / `decode` 都走它。这里先建一个
 //! 令牌服务，再跑共用用例；另外确认厂商令牌不受这个默认值影响。
@@ -14,7 +14,11 @@ mod cases;
 fn setup() {
     static INSTALL: Once = Once::new();
     INSTALL.call_once(|| {
-        let _ = flare_server_core::TokenService::new(cases::SECRET, "flare-jwt-backend-test", 3600);
+        let _ = flare_im_server_runtime::TokenService::new(
+            cases::SECRET,
+            "flare-jwt-backend-test",
+            3600,
+        );
     });
 }
 

@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::domain::model::MAX_HOOK_NAME_CHARS;
-use flare_server_core::context::{Context, Ctx};
+use flare_im_server_runtime::context::{Context, Ctx};
 use tonic::Code;
 
 fn governance() -> HookServiceServer {

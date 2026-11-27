@@ -38,9 +38,9 @@ use crate::domain::PersistenceMode;
 use crate::domain::service::{
     ConversationEnsureService, MessageIngestService, build_conversation_ensure_request_from_message,
 };
-use flare_server_core::auth::SignedActorType;
-use flare_server_core::error::{ErrorBuilder, ErrorCode, FlareError, Result};
-use flare_server_core::grpc::middleware::signed_context::VerifiedContext;
+use flare_im_server_runtime::auth::SignedActorType;
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError, Result};
+use flare_im_server_runtime::grpc::middleware::signed_context::VerifiedContext;
 
 const MAX_BATCH_SEND_CONCURRENCY: usize = 32;
 const MAX_BATCH_SEND_SIZE: usize = 1024;
@@ -724,8 +724,8 @@ impl MessageIngestHandler {
         if burn_enabled {
             let Some(after_read_seconds) = burn_after_read_seconds.filter(|seconds| *seconds > 0)
             else {
-                return Err(flare_server_core::flare_err!(
-                    flare_server_core::error::ErrorCode::InvalidParameter,
+                return Err(flare_im_server_runtime::flare_err!(
+                    flare_im_server_runtime::error::ErrorCode::InvalidParameter,
                     "burn_after_read_seconds must be positive when burn is enabled"
                 ));
             };

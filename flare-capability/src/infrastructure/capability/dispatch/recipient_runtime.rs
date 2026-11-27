@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use flare_core_base::context::Ctx;
+use flare_im_server_runtime_base::context::Ctx;
 use tokio::sync::RwLock;
 
 use crate::domain::capability::{

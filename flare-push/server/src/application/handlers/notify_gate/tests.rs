@@ -578,7 +578,7 @@ async fn an_unavailable_store_falls_back_to_the_in_process_gate() {
 
     fn down() -> FlareError {
         FlareError::localized(
-            flare_server_core::error::ErrorCode::ServiceUnavailable,
+            flare_im_server_runtime::error::ErrorCode::ServiceUnavailable,
             "push redis down",
         )
     }

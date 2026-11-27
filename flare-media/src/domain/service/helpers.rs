@@ -10,7 +10,7 @@ impl MediaService {
     pub(super) fn session_dir(&self, upload_id: &str) -> Result<PathBuf> {
         let valid = Uuid::parse_str(upload_id).is_ok_and(|id| id.to_string() == upload_id);
         if !valid {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::InvalidParameter,
                 "invalid upload session id"
             ));
@@ -77,7 +77,7 @@ impl MediaService {
 
     pub(super) fn ensure_direct_session(&self, session: &UploadSession) -> Result<()> {
         if session.transport_kind.is_none() {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::InvalidParameter,
                 "upload session is not a direct upload session"
             ));
@@ -625,7 +625,10 @@ impl MediaService {
         request: &flare_grpc_proto::media::InitiateMultipartUploadRequest,
     ) -> Result<MultipartUploadInit> {
         let metadata = request.metadata.as_ref().ok_or_else(|| {
-            flare_server_core::flare_err!(ErrorCode::InvalidParameter, "multipart metadata missing")
+            flare_im_server_runtime::flare_err!(
+                ErrorCode::InvalidParameter,
+                "multipart metadata missing"
+            )
         })?;
 
         let desired_chunk_size = if request.desired_chunk_size > 0 {

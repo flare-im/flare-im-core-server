@@ -2,7 +2,7 @@
 
 use flare_im_core_contracts::Ctx;
 use flare_im_core_service_kit::metrics::StorageWriterMetrics;
-use flare_server_core::error::{ErrorCode, Result, map_infra_error};
+use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
 use std::sync::Arc;
 use std::time::Instant;
 use tracing::instrument;
@@ -224,7 +224,7 @@ mod tests {
     };
     use flare_im_core_contracts::message::Message;
     use flare_im_core_contracts::utils::Context;
-    use flare_server_core::error::Result as AnyhowResult;
+    use flare_im_server_runtime::error::Result as AnyhowResult;
     use std::collections::HashMap;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -270,7 +270,7 @@ mod tests {
     impl EventStreamRepository for FailOnceEventStreamRepository {
         async fn append_event_to_stream(&self, _ctx: &Ctx, _event: &Event) -> AnyhowResult<()> {
             if self.attempts.fetch_add(1, Ordering::SeqCst) == 0 {
-                Err(flare_server_core::error::FlareError::system(
+                Err(flare_im_server_runtime::error::FlareError::system(
                     "event stream unavailable on first attempt".to_string(),
                 ))
             } else {

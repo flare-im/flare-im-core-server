@@ -8,8 +8,8 @@ use crate::infrastructure::adapters::resource_access::CAPABILITY_SERVICE_ACTOR;
 use crate::infrastructure::capability::plugin_channel::resolve_plugin_channel;
 use flare_grpc_proto::push::PushCapabilityRequest;
 use flare_grpc_proto::push::push_service_client::PushServiceClient;
+use flare_im_server_runtime::{SignedActorType, SignedContextIdentity, SignedContextSigner};
 use flare_proto::common::CapabilityPacket;
-use flare_server_core::{SignedActorType, SignedContextIdentity, SignedContextSigner};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -73,7 +73,8 @@ impl RealtimePacketDelivery for GrpcRealtimePush {
             expire_at_ms: packet.expires_at_ms,
         });
         request.set_timeout(CALL_TIMEOUT);
-        flare_server_core::set_signed_context_token(&mut request, &token).map_err(unavailable)?;
+        flare_im_server_runtime::set_signed_context_token(&mut request, &token)
+            .map_err(unavailable)?;
         PushServiceClient::new(channel)
             .push_capability(request)
             .await

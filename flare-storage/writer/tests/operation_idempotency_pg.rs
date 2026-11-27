@@ -14,7 +14,7 @@ use std::sync::Arc;
 use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::utils::Context;
 use flare_im_core_service_kit::metrics::StorageWriterMetrics;
-use flare_server_core::error::ErrorCode;
+use flare_im_server_runtime::error::ErrorCode;
 use flare_storage_writer::application::commands::ProcessEventCommand;
 use flare_storage_writer::application::handlers::MessageOperationCommandHandler;
 use flare_storage_writer::application::handlers::operation_handler::is_operation_conflict;

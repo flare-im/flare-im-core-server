@@ -6,7 +6,7 @@ use ed25519_dalek::{
     pkcs8::{EncodePrivateKey, EncodePublicKey},
 };
 use flare_im_core_service_kit::audit_effects::durable::StaffAudit;
-use flare_server_core::{
+use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, SignedContextVerifier,
 };
 use futures_util::StreamExt;
@@ -54,7 +54,7 @@ fn staff() -> flare_im_core_contracts::Ctx {
         )
         .unwrap();
     let mut r = tonic::Request::new(());
-    flare_server_core::set_signed_context_token(&mut r, &token).unwrap();
+    flare_im_server_runtime::set_signed_context_token(&mut r, &token).unwrap();
     flare_im_core_service_kit::staff_context::verify_staff_metadata(
         r.metadata(),
         &verifier,

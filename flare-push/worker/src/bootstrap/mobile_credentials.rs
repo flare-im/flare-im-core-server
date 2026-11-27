@@ -20,7 +20,7 @@ use crate::{
         vendor_http,
     },
 };
-use flare_server_core::{ErrorCode, FlareError};
+use flare_im_server_runtime::{ErrorCode, FlareError};
 pub use leased::LeasedApplications;
 use std::{collections::HashMap, fs::File, io::Read, path::Path, sync::Arc};
 const MAX_BYTES: u64 = 4 * 1024 * 1024;

@@ -7,8 +7,8 @@ pub use wire::ApplicationContext;
 
 // 应用启动：gRPC PushService 与 PushAdminService 监听
 
-use flare_server_core::error::{ErrorBuilder, ErrorCode, Result};
-use flare_server_core::{SignedContextLayer, SignedContextVerifier};
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
+use flare_im_server_runtime::{SignedContextLayer, SignedContextVerifier};
 use tracing::info;
 
 use flare_im_core_contracts::service_names::PUSH_PROXY;
@@ -48,7 +48,7 @@ impl ApplicationBootstrap {
     ) -> Result<()> {
         use flare_grpc_proto::push::push_admin_service_server::PushAdminServiceServer;
         use flare_grpc_proto::push::push_service_server::PushServiceServer;
-        use flare_server_core::middleware::ContextLayer;
+        use flare_im_server_runtime::middleware::ContextLayer;
         use tonic::transport::Server;
 
         let address = runtime_plan.address;
@@ -93,7 +93,7 @@ impl ApplicationBootstrap {
                 })
             })
             .await
-            .map_err(flare_server_core::error::FlareError::from)
+            .map_err(flare_im_server_runtime::error::FlareError::from)
     }
 }
 

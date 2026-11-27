@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use flare_grpc_proto::capability::RegisteredPluginInstance;
 use flare_im_core_capability_core::plugin::manifest::PLUGIN_API_VERSION;
-use flare_server_core::error::Result;
+use flare_im_server_runtime::error::Result;
 
 #[derive(Clone, Default)]
 pub struct PluginRouteBook {

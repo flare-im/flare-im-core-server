@@ -5,8 +5,8 @@ use axum::{Json, extract::Extension};
 use flare_grpc_proto::capability::{
     DispatchCapabilityRequest, capability_service_client::CapabilityServiceClient,
 };
-use flare_server_core::error::ErrorCode;
-use flare_server_core::{
+use flare_im_server_runtime::error::ErrorCode;
+use flare_im_server_runtime::{
     AuthenticatedPrincipal, SignedActorType, SignedContextIdentity,
     http::{ApiResponse, HttpApiError},
 };
@@ -177,7 +177,7 @@ fn user_binding(principal: &AuthenticatedPrincipal) -> Result<(&str, &str), Http
     Ok((tenant, &principal.user_id))
 }
 fn http_error(code: ErrorCode, reason: &str, details: &str) -> HttpApiError {
-    let builder = flare_server_core::error::ErrorBuilder::new(code, reason);
+    let builder = flare_im_server_runtime::error::ErrorBuilder::new(code, reason);
     HttpApiError(if details.is_empty() {
         builder.build_error()
     } else {
@@ -205,7 +205,7 @@ fn dispatch_error(error: &tonic::Status) -> HttpApiError {
     use flare_im_core_service_kit::plugin_platform::{
         CAPABILITY_OUTCOME_UNKNOWN, PLATFORM_DENIAL_CODES,
     };
-    if let Some(detail) = flare_server_core::error::grpc::decode_error_detail(error)
+    if let Some(detail) = flare_im_server_runtime::error::grpc::decode_error_detail(error)
         && let Some((code, status)) = PLATFORM_DENIAL_CODES
             .iter()
             .find(|(code, _)| *code == detail.reason)
@@ -248,8 +248,8 @@ fn plugin_rejected(data: &Value, message: &str) -> Option<HttpApiError> {
 
 fn forbidden() -> HttpApiError {
     HttpApiError(
-        flare_server_core::error::ErrorBuilder::new(
-            flare_server_core::error::ErrorCode::HttpForbidden,
+        flare_im_server_runtime::error::ErrorBuilder::new(
+            flare_im_server_runtime::error::ErrorCode::HttpForbidden,
             "CAPABILITY_DENIED",
         )
         .build_error(),
@@ -261,7 +261,7 @@ mod tests {
 
     fn reason(error: &HttpApiError) -> (Option<ErrorCode>, String) {
         match &error.0 {
-            flare_server_core::error::FlareError::Localized { code, reason, .. } => {
+            flare_im_server_runtime::error::FlareError::Localized { code, reason, .. } => {
                 (Some(*code), reason.clone())
             }
             other => (other.code(), String::new()),
@@ -270,7 +270,7 @@ mod tests {
 
     fn plugin_status(code: &str) -> tonic::Status {
         tonic::Status::from(
-            flare_server_core::error::ErrorBuilder::new(ErrorCode::PermissionDenied, code)
+            flare_im_server_runtime::error::ErrorBuilder::new(ErrorCode::PermissionDenied, code)
                 .details("why")
                 .build_error(),
         )

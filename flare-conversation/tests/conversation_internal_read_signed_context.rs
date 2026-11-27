@@ -25,7 +25,7 @@ use flare_grpc_proto::conversation::{
     BatchGetUserNotificationSettingsRequest, ListNotificationSubscribersRequest,
     ListRecentUnreadConversationsRequest,
 };
-use flare_server_core::{
+use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, SignedContextVerifier,
     SignedFirstContextLayer,
 };

@@ -17,11 +17,13 @@ use flare_grpc_proto::access_gateway::PushEventRequest;
 use flare_im_core_contracts::constants::headers::{
     DELIVERY_MODE_PING, HEADER_DELIVERY_MODE, HEADER_INLINE_EVENTS_TRUNCATED,
 };
+use flare_im_server_runtime::mq::consumer::{
+    ConsumerError, Message, MessageHandler, MessageResult,
+};
 use flare_proto::common::{EventEnvelopeDeliveryMode, MqEnvelope, MqPayloadKind, mq_envelope};
-use flare_server_core::mq::consumer::{ConsumerError, Message, MessageHandler, MessageResult};
 use tracing::instrument;
 
-use flare_server_core::error::FlareError;
+use flare_im_server_runtime::error::FlareError;
 
 use super::acknowledge_after_dlq;
 use crate::application::PushRouterHandler;
@@ -279,7 +281,7 @@ impl MessageHandler for PushEventHandler {
 
 #[cfg(test)]
 mod tests {
-    use flare_server_core::error::{ErrorBuilder, ErrorCode};
+    use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode};
 
     use super::*;
 

@@ -5,7 +5,7 @@
 //! 层据此回 UNAVAILABLE，调用方可以稍后重试；SQL、解码、约束等错误报 `DatabaseError`，仍是
 //! INTERNAL。错误文本只进 `details`，不进 gRPC 状态。
 
-use flare_server_core::error::{ErrorCode, FlareError, Result, map_infra_error};
+use flare_im_server_runtime::error::{ErrorCode, FlareError, Result, map_infra_error};
 
 /// 连接类错误的 SQLSTATE（不含 `08` 整类，整类另判）。
 const UNAVAILABLE_SQLSTATES: [&str; 4] = ["57P01", "57P02", "57P03", "53300"];

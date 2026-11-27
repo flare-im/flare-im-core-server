@@ -2,7 +2,7 @@
 
 use crate::domain::model::{Event, ReadPayload};
 use crate::domain::repository::{ArchiveStoreRepository, EventStreamRepository};
-use flare_server_core::error::{ErrorCode, Result, map_infra_error};
+use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
 
 use super::{EventContext, stream_append_failure};
 
@@ -68,7 +68,7 @@ mod tests {
     use super::*;
     use crate::domain::model::{EventPayload, EventType};
     use flare_im_core_contracts::utils::Context;
-    use flare_server_core::error::Result as AnyhowResult;
+    use flare_im_server_runtime::error::Result as AnyhowResult;
     use std::sync::Arc;
 
     struct NoopArchiveRepository;
@@ -113,7 +113,7 @@ mod tests {
             _ctx: &flare_im_core_contracts::Ctx,
             _event: &Event,
         ) -> AnyhowResult<()> {
-            Err(flare_server_core::error::FlareError::system(
+            Err(flare_im_server_runtime::error::FlareError::system(
                 "read receipt event stream unavailable".to_string(),
             ))
         }
@@ -190,7 +190,7 @@ mod tests {
                 _ctx: &flare_im_core_contracts::Ctx,
                 _event: &Event,
             ) -> AnyhowResult<()> {
-                Err(flare_server_core::flare_err!(
+                Err(flare_im_server_runtime::flare_err!(
                     ErrorCode::HttpConflict,
                     "event stream conflict tenant_id=tenant-a conversation_id=conversation-a seq=8 existing_type=8 new_type=10"
                 ))

@@ -5,7 +5,7 @@
 //! Answers are Capability's JSON unchanged. Capability checks scope and permission again.
 use axum::{Json, body::Bytes, extract::Extension, http::HeaderMap};
 use flare_im_core_service_kit::clients::AdminGrpcClients;
-use flare_server_core::{
+use flare_im_server_runtime::{
     AuthenticatedPrincipal,
     error::{ErrorBuilder, ErrorCode},
     http::{ApiResponse, HttpApiError, Result},

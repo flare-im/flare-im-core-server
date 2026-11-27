@@ -99,7 +99,7 @@ mod tests {
     use super::*;
     use crate::domain::model::NoticeOutcome;
     use crate::domain::repository::tenant_notice_outbox::PendingTenantNotice;
-    use flare_server_core::error::{FlareError, Result};
+    use flare_im_server_runtime::error::{FlareError, Result};
     use std::sync::Mutex;
 
     #[derive(Default)]

@@ -5,8 +5,8 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::utils::require_user_id_from_context;
+use flare_im_server_runtime::SignedContextSigner;
 use flare_proto::common::{Sync, SyncRes};
-use flare_server_core::SignedContextSigner;
 use tonic::Status;
 
 use crate::domain::ports::ISyncPort;
@@ -32,11 +32,11 @@ impl ISyncPort for StorageSyncPort {
         &self,
         tx: &Ctx,
         sync: Sync,
-    ) -> flare_server_core::error::Result<SyncRes> {
+    ) -> flare_im_server_runtime::error::Result<SyncRes> {
         let _ = require_user_id_from_context(tx)
-            .map_err(|s| flare_server_core::error::FlareError::system(s.to_string()))?;
+            .map_err(|s| flare_im_server_runtime::error::FlareError::system(s.to_string()))?;
         let mut client = self.pool.ensure_sync_client().await.map_err(|e| {
-            flare_server_core::error::FlareError::system(format!("sync client: {e}"))
+            flare_im_server_runtime::error::FlareError::system(format!("sync client: {e}"))
         })?;
         let request = crate::infrastructure::connection_context::signed_connection_read(
             sync,
@@ -54,13 +54,13 @@ impl ISyncPort for StorageSyncPort {
 
 /// Preserve downstream classifications, not their display strings. Structured internal
 /// ErrorDetail is authoritative; legacy peers without details retain the gRPC code.
-fn sync_rpc_error(status: Status) -> flare_server_core::error::FlareError {
-    use flare_server_core::error::{ErrorCode, FlareError};
+fn sync_rpc_error(status: Status) -> flare_im_server_runtime::error::FlareError {
+    use flare_im_server_runtime::error::{ErrorCode, FlareError};
     if !status.details().is_empty()
-        && let Some(detail) = flare_server_core::error::grpc::decode_error_detail(&status)
+        && let Some(detail) = flare_im_server_runtime::error::grpc::decode_error_detail(&status)
         && ErrorCode::from_u32(detail.code.max(0) as u32).is_some()
     {
-        return flare_server_core::error::from_error_detail(&detail);
+        return flare_im_server_runtime::error::from_error_detail(&detail);
     }
     let code = match status.code() {
         tonic::Code::PermissionDenied => ErrorCode::PermissionDenied,
@@ -83,7 +83,7 @@ fn sync_rpc_error(status: Status) -> flare_server_core::error::FlareError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_server_core::error::{ErrorCode, FlareError};
+    use flare_im_server_runtime::error::{ErrorCode, FlareError};
 
     #[test]
     fn sync_rpc_error_preserves_permission_denied_with_and_without_details() {
@@ -129,7 +129,8 @@ mod tests {
             message: "PermissionDenied".into(),
             ..Default::default()
         };
-        let status = flare_server_core::error::grpc::build_status(tonic::Code::Unavailable, detail);
+        let status =
+            flare_im_server_runtime::error::grpc::build_status(tonic::Code::Unavailable, detail);
         assert_eq!(
             sync_rpc_error(status).code(),
             Some(ErrorCode::ServiceUnavailable)

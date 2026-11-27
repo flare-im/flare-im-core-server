@@ -19,7 +19,7 @@ use flare_im_core_service_kit::{
     gateway_auth::TenantRuntimeGuard,
     tenant_runtime::{TenantAccessPolicy, TenantRuntimeCache},
 };
-use flare_server_core::{
+use flare_im_server_runtime::{
     AuthError, AuthenticatedPrincipal, SignedActorType, SignedContextClaims, SignedContextLayer,
     SignedContextSigner, SignedContextVerifier, TokenValidationRequest, TokenValidator,
     VerifiedContext,
@@ -94,7 +94,7 @@ struct FakePushProxy {
 
 impl FakePushProxy {
     fn admit<T>(&self, request: &tonic::Request<T>) -> Result<SignedContextClaims, tonic::Status> {
-        let ctx = flare_server_core::require_ctx_from_request(request)?;
+        let ctx = flare_im_server_runtime::require_ctx_from_request(request)?;
         let claims = ctx
             .get_data::<VerifiedContext>()
             .and_then(|marker| marker.claims())
@@ -216,7 +216,7 @@ impl PushService for FakePushProxy {
         &self,
         request: tonic::Request<RevokeDevicePushBindingRequest>,
     ) -> Result<tonic::Response<RevokeDevicePushBindingResponse>, tonic::Status> {
-        let ctx = flare_server_core::require_ctx_from_request(&request)?;
+        let ctx = flare_im_server_runtime::require_ctx_from_request(&request)?;
         let claims = ctx
             .get_data::<VerifiedContext>()
             .and_then(|v| v.claims())

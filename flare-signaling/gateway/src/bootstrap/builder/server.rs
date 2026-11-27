@@ -5,12 +5,12 @@ use std::time::Duration;
 
 use crate::bootstrap::config::AccessGatewayConfig;
 use crate::interface::link::LongConnectionHandler;
-use flare_core::server::builder::flare::{FlareServer, FlareServerBuilder};
-use flare_core::server::connection::ConnectionManager;
-use flare_server_core::error::{ErrorBuilder, ErrorCode, Result};
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
+use flare_im_transport::server::builder::flare::{FlareServer, FlareServerBuilder};
+use flare_im_transport::server::connection::ConnectionManager;
 use tokio::sync::Mutex;
 
-type PushHandleSlot = Arc<Mutex<Option<Arc<dyn flare_core::server::handle::ServerHandle>>>>;
+type PushHandleSlot = Arc<Mutex<Option<Arc<dyn flare_im_transport::server::handle::ServerHandle>>>>;
 
 /// 使用 Flare 模式构建服务器
 ///
@@ -24,17 +24,17 @@ pub fn build_flare_server(
     quic_addr: Option<String>,
     connection_handler: Arc<LongConnectionHandler>,
     connection_manager: Arc<ConnectionManager>,
-    device_manager: Arc<flare_core::server::device::DeviceManager>,
-    authenticator: Arc<dyn flare_core::server::auth::Authenticator + Send + Sync>,
-    compression_algorithm: flare_core::common::compression::CompressionAlgorithm,
+    device_manager: Arc<flare_im_transport::server::device::DeviceManager>,
+    authenticator: Arc<dyn flare_im_transport::server::auth::Authenticator + Send + Sync>,
+    compression_algorithm: flare_im_transport::common::compression::CompressionAlgorithm,
     encryption_enabled: bool,
     access_config: &AccessGatewayConfig,
     gateway_id: &str,
 ) -> Result<FlareServer> {
-    use flare_core::common::config_types::{HeartbeatConfig, TransportProtocol};
-    use flare_core::common::protocol::SerializationFormat;
+    use flare_im_transport::common::config_types::{HeartbeatConfig, TransportProtocol};
+    use flare_im_transport::common::protocol::SerializationFormat;
 
-    let event_handler: Arc<dyn flare_core::server::events::handler::ServerEventHandler> =
+    let event_handler: Arc<dyn flare_im_transport::server::events::handler::ServerEventHandler> =
         connection_handler.clone();
 
     let mut builder = FlareServerBuilder::new(ws_addr.clone(), event_handler)
@@ -44,7 +44,7 @@ pub fn build_flare_server(
         .with_authenticator(authenticator)
         .with_auth_timeout(Duration::from_secs(access_config.auth_timeout_secs))
         .with_max_connections(access_config.max_connections)
-        // 握手闸门：不设的话用 flare-core 默认 1024，会先于 fd 和
+        // 握手闸门：不设的话用 flare-im-transport 默认 1024，会先于 fd 和
         // max_connections 成为接入瓶颈（压测实测连接数恒定在 1038）。
         .with_max_handshake_concurrency(access_config.max_handshake_concurrency)
         .with_connection_timeout(Duration::from_secs(access_config.connection_timeout_secs))
@@ -56,7 +56,7 @@ pub fn build_flare_server(
         .with_default_format(SerializationFormat::Protobuf)
         .with_default_compression(compression_algorithm)
         // CONNECT_ACK 带给客户端的诊断信息：稳定网关 ID、接入点 ID（配置了才报）。服务端时间与
-        // 心跳建议（取上面的心跳间隔）由 flare-core 填；清单 serial 由认证器按应用给出。
+        // 心跳建议（取上面的心跳间隔）由 flare-im-transport 填；清单 serial 由认证器按应用给出。
         .with_gateway_id(gateway_id);
     if let Some(ap_id) = access_config.ap_id.as_deref() {
         builder = builder.with_ap_id(ap_id);
@@ -65,7 +65,7 @@ pub fn build_flare_server(
     // 可选：启用加密
     if encryption_enabled {
         builder = builder.with_default_encryption(
-            flare_core::common::encryption::EncryptionAlgorithm::Aes256Gcm,
+            flare_im_transport::common::encryption::EncryptionAlgorithm::Aes256Gcm,
         );
     }
 
@@ -93,11 +93,11 @@ pub fn build_flare_server(
 /// 构建长连接服务器
 #[allow(clippy::too_many_arguments)]
 pub async fn build_long_connection_server(
-    runtime_config: &flare_server_core::Config,
+    runtime_config: &flare_im_server_runtime::Config,
     ws_port: u16,
     quic_port: u16,
     connection_manager: Arc<ConnectionManager>,
-    authenticator: Arc<dyn flare_core::server::auth::Authenticator + Send + Sync>,
+    authenticator: Arc<dyn flare_im_transport::server::auth::Authenticator + Send + Sync>,
     connection_handler: Arc<LongConnectionHandler>,
     access_config: Arc<AccessGatewayConfig>,
     push_handle_slot: PushHandleSlot,
@@ -108,8 +108,8 @@ pub async fn build_long_connection_server(
     //
     // 同平台互斥只在同一（租户，用户）内生效：租户取自 AuthHandler 写进认证结果的已验证租户，
     // 两个租户里 user_id 相同的用户不会互相顶掉设备。
-    use flare_core::common::device::DeviceConflictStrategyBuilder;
-    use flare_core::server::device::DeviceManager;
+    use flare_im_transport::common::device::DeviceConflictStrategyBuilder;
+    use flare_im_transport::server::device::DeviceManager;
     let device_manager = Arc::new(DeviceManager::new(
         DeviceConflictStrategyBuilder::new()
             .platform_exclusive()
@@ -160,7 +160,7 @@ pub async fn build_long_connection_server(
         Err(e) => {
             // 判据优先看**端口是否真的占用**，而不是错误文本。
             //
-            // 底层 io::Error 在 flare-core 里被格式化成了字符串，ErrorKind 丢失，
+            // 底层 io::Error 在 flare-im-transport 里被格式化成了字符串，ErrorKind 丢失，
             // 所以这里原本只能匹配 "Address already in use"——那是**依赖系统 locale
             // 的英文文案**：换个语言环境或上游改一版措辞，这条降级就静默失效，
             // 网关不再退回 WS-only 而是直接起不来。
@@ -218,10 +218,10 @@ async fn setup_server_components(
     connection_manager: &Arc<ConnectionManager>,
     push_handle_slot: Option<&PushHandleSlot>,
 ) {
-    use flare_core::server::handle::DefaultServerHandle;
+    use flare_im_transport::server::handle::DefaultServerHandle;
 
     let handle = Arc::new(DefaultServerHandle::new(connection_manager.clone()
-        as Arc<dyn flare_core::server::connection::ConnectionManagerTrait>));
+        as Arc<dyn flare_im_transport::server::connection::ConnectionManagerTrait>));
 
     if let Some(slot) = push_handle_slot {
         let mut guard = slot.lock().await;

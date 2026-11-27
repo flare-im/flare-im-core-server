@@ -6,7 +6,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
-use flare_server_core::context::Context;
+use flare_im_server_runtime::context::Context;
 
 use super::record::{
     HookExecutionClass, HookExecutionOutcome, HookExecutionRecord, MAX_RECORDED_FIELD_CHARS,

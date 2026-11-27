@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use flare_server_core::error::Result;
+use flare_im_server_runtime::error::Result;
 use sqlx::PgPool;
 
 use super::internal_ctx::{admin_staff_verifier_from_env, internal_ctx_verifier_from_env};
@@ -107,7 +107,7 @@ pub async fn init_capability_extension_stack(
             crate::infrastructure::config::plugin_publishers::publisher_trust_from_env()?,
             flare_im_core_service_kit::control_auth::PlatformAssertionVerifier::from_env()
                 .map_err(|_| {
-                    flare_server_core::error::FlareError::system(
+                    flare_im_server_runtime::error::FlareError::system(
                         "invalid FLARE_CORE_PLATFORM_PUBLIC_KEY",
                     )
                 })?,

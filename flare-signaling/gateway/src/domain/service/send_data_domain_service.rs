@@ -6,12 +6,12 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use flare_core::common::ErrorCode;
-use flare_core::common::error::{Result, TransportError};
 use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::constants::user_inbox::{
     is_user_inbox_conversation_id, user_inbox_conversation_id,
 };
+use flare_im_transport::common::ErrorCode;
+use flare_im_transport::common::error::{Result, TransportError};
 use flare_proto::common::data_packet::Payload as DataPayload;
 use flare_proto::common::realtime_control_packet::Payload as RealtimePayload;
 use flare_proto::common::sync::Payload as SyncPayload;
@@ -510,7 +510,7 @@ mod tests {
         calls: Mutex<Vec<PushCall>>,
     }
 
-    type PushResult<T> = flare_server_core::error::Result<T>;
+    type PushResult<T> = flare_im_server_runtime::error::Result<T>;
 
     #[async_trait]
     impl IPushPort for CapturingPushPort {
@@ -596,7 +596,7 @@ mod tests {
             &self,
             _: &Ctx,
             _: CustomData,
-        ) -> flare_server_core::error::Result<Option<Vec<u8>>> {
+        ) -> flare_im_server_runtime::error::Result<Option<Vec<u8>>> {
             Ok(None)
         }
     }
@@ -608,7 +608,7 @@ mod tests {
             &self,
             _: &Ctx,
             _: ClientSync,
-        ) -> flare_server_core::error::Result<SyncRes> {
+        ) -> flare_im_server_runtime::error::Result<SyncRes> {
             unreachable!("sync not exercised in typing relay test")
         }
     }
@@ -633,7 +633,7 @@ mod tests {
 
     fn authenticated_ctx(connection_id: &str, user_id: &str, tenant_id: &str) -> Ctx {
         Arc::new(
-            flare_server_core::Context::root()
+            flare_im_server_runtime::Context::root()
                 .with_tenant_id(tenant_id)
                 .with_user_id(user_id)
                 .insert_data(crate::domain::model::AuthenticatedConnectionOrigin::new(
@@ -681,7 +681,7 @@ mod tests {
         );
         assert_eq!(
             payload_type,
-            flare_core::common::protocol::payload_command::Type::Data as i32,
+            flare_im_transport::common::protocol::payload_command::Type::Data as i32,
             "typing aggregate relayed on DATA channel"
         );
         let decoded = DataPacket::decode(payload.as_slice()).expect("decode DataPacket");
@@ -729,7 +729,7 @@ mod tests {
         registry.join("t1", "same", "conn-bob");
         let (service, push, broadcast) = service_with(registry);
         let forged: Ctx = Arc::new(
-            flare_server_core::Context::root()
+            flare_im_server_runtime::Context::root()
                 .with_tenant_id("t1")
                 .with_user_id("alice"),
         );
@@ -922,7 +922,7 @@ mod tests {
             &self,
             _: &Ctx,
             _: ClientSync,
-        ) -> flare_server_core::error::Result<SyncRes> {
+        ) -> flare_im_server_runtime::error::Result<SyncRes> {
             Ok(self.0.clone())
         }
     }

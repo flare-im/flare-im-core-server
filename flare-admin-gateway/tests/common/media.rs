@@ -21,9 +21,9 @@ use flare_admin_gateway::interface::http::create_admin_router;
 use flare_grpc_proto::media::media_service_server::{MediaService, MediaServiceServer};
 use flare_grpc_proto::media::*;
 use flare_im_core_service_kit::audit_effects::AuditEffects;
-use flare_server_core::auth::kid;
-use flare_server_core::grpc::middleware::signed_context::verify_signed_context_metadata;
-use flare_server_core::{
+use flare_im_server_runtime::auth::kid;
+use flare_im_server_runtime::grpc::middleware::signed_context::verify_signed_context_metadata;
+use flare_im_server_runtime::{
     SignedContextLayer, SignedContextSigner, SignedContextVerifier, VerifiedContext,
 };
 use tonic::transport::Channel;
@@ -158,7 +158,7 @@ impl MediaFake {
         if claims.tenant_id.is_empty() {
             return Err(Status::permission_denied("media application required"));
         }
-        flare_server_core::require_staff_permission(&ctx, permission).map(|_| ())
+        flare_im_server_runtime::require_staff_permission(&ctx, permission).map(|_| ())
     }
 }
 

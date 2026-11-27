@@ -5,8 +5,8 @@
 //! 不在消息路由的路径上。
 
 use flare_im_core_contracts::Ctx;
+use flare_im_server_runtime::error::FlareError;
 use flare_proto::common::Message;
-use flare_server_core::error::FlareError;
 
 #[async_trait::async_trait]
 pub trait MessageLookupRepository: Send + Sync {

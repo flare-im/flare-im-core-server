@@ -20,8 +20,8 @@ use std::time::Duration;
 use flare_grpc_proto::conversation::ListConversationParticipantsRequest;
 use flare_grpc_proto::conversation::conversation_read_service_client::ConversationReadServiceClient;
 use flare_im_core_contracts::Ctx;
-use flare_server_core::SignedContextSigner;
-use flare_server_core::error::{ErrorBuilder, ErrorCode, FlareError, Result};
+use flare_im_server_runtime::SignedContextSigner;
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError, Result};
 use tonic::transport::Channel;
 
 use crate::domain::repository::{ConversationMembershipRepository, MembershipRead};
@@ -84,7 +84,7 @@ impl ConversationMembershipRepository for ConversationReadMembership {
             ..Default::default()
         });
         request.set_timeout(READ_TIMEOUT);
-        flare_server_core::set_signed_context_token(&mut request, &token)
+        flare_im_server_runtime::set_signed_context_token(&mut request, &token)
             .map_err(|_| unavailable("the read context could not be encoded"))?;
         let mut client = ConversationReadServiceClient::new(self.channel.clone());
         match tokio::time::timeout(READ_TIMEOUT, client.list_conversation_participants(request))
@@ -197,7 +197,7 @@ mod tests {
     }
 
     fn ctx() -> Ctx {
-        Arc::new(flare_server_core::Context::with_request_id("req").with_tenant_id("t"))
+        Arc::new(flare_im_server_runtime::Context::with_request_id("req").with_tenant_id("t"))
     }
 
     #[tokio::test]
@@ -413,7 +413,7 @@ mod tests {
             ))))
             .with_clock(|| NOW);
         let alice: Ctx = Arc::new(
-            flare_server_core::Context::with_request_id("req")
+            flare_im_server_runtime::Context::with_request_id("req")
                 .with_tenant_id("t")
                 .with_user_id("alice"),
         );
@@ -489,7 +489,12 @@ mod tests {
     }
 
     /// Who asked (actor type, actor, tenant) and what (`conversation:ids`).
-    type Asked = (flare_server_core::SignedActorType, String, String, String);
+    type Asked = (
+        flare_im_server_runtime::SignedActorType,
+        String,
+        String,
+        String,
+    );
 
     /// A conversation read service behind the same signed-read boundary Core uses (signature
     /// required): records who asked for which ids and answers the lookup.
@@ -512,8 +517,8 @@ mod tests {
             let claims = request
                 .extensions()
                 .get::<Ctx>()
-                .and_then(|ctx| ctx.get_data::<flare_server_core::VerifiedContext>())
-                .and_then(flare_server_core::VerifiedContext::claims)
+                .and_then(|ctx| ctx.get_data::<flare_im_server_runtime::VerifiedContext>())
+                .and_then(flare_im_server_runtime::VerifiedContext::claims)
                 .expect("the boundary only admits verified calls")
                 .clone();
             let req = request.into_inner();
@@ -588,7 +593,7 @@ mod tests {
         let signer =
             SignedContextSigner::from_private_key(&key.to_pkcs8_pem(Default::default()).unwrap())
                 .unwrap();
-        let verifier = flare_server_core::SignedContextVerifier::from_public_key(
+        let verifier = flare_im_server_runtime::SignedContextVerifier::from_public_key(
             &key.verifying_key()
                 .to_public_key_pem(Default::default())
                 .unwrap(),
@@ -597,7 +602,7 @@ mod tests {
         let fake = FakeLookup::default();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
-        let service = flare_server_core::SignedFirstContextLayer::new(Some(verifier)).require_signed(true)
+        let service = flare_im_server_runtime::SignedFirstContextLayer::new(Some(verifier)).require_signed(true)
             .layer(
                 flare_grpc_proto::conversation::conversation_read_service_server::ConversationReadServiceServer::new(
                     fake.clone(),
@@ -614,7 +619,7 @@ mod tests {
         let membership = ConversationReadMembership::new(channel, signer);
         // The caller's own (user) context names nobody in the read.
         let caller: Ctx = Arc::new(
-            flare_server_core::Context::with_request_id("req")
+            flare_im_server_runtime::Context::with_request_id("req")
                 .with_tenant_id("tenant-a")
                 .with_user_id("mallory"),
         );
@@ -667,7 +672,10 @@ mod tests {
             ]
         );
         for (actor_type, actor, tenant, _) in &seen {
-            assert_eq!(*actor_type, flare_server_core::SignedActorType::Service);
+            assert_eq!(
+                *actor_type,
+                flare_im_server_runtime::SignedActorType::Service
+            );
             assert_eq!(actor, flare_im_core_contracts::service_names::ORCHESTRATOR);
             assert_eq!(tenant, "tenant-a");
         }

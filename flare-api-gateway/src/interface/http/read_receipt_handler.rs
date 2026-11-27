@@ -19,7 +19,7 @@ use flare_grpc_proto::conversation::{
     MessageReaderState,
 };
 use flare_im_core_service_kit::clients::GrpcClients;
-use flare_server_core::{
+use flare_im_server_runtime::{
     AuthenticatedPrincipal,
     error::{ErrorBuilder, ErrorCode, FlareError},
     http::{ApiResponse, HttpApiError as GatewayError, Result},

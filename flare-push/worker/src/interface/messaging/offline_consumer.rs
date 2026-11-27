@@ -20,9 +20,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use flare_im_core_contracts::Ctx;
 use flare_im_core_service_kit::metrics::PushWorkerMetrics;
 use flare_im_core_usage::{PushOutcome, UsageRecorder};
+use flare_im_server_runtime::FlareError;
+use flare_im_server_runtime::mq::consumer::{
+    ConsumerError, Message, MessageHandler, MessageResult,
+};
 use flare_proto::PushTaskEnvelope;
-use flare_server_core::FlareError;
-use flare_server_core::mq::consumer::{ConsumerError, Message, MessageHandler, MessageResult};
 use prost::Message as _;
 use tracing::instrument;
 
@@ -407,9 +409,9 @@ impl OfflinePushConsumerFactory {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use flare_im_server_runtime::context::Context;
+    use flare_im_server_runtime::mq::consumer::{ContentType, MessageContext};
     use flare_proto::common::PushDisposition;
-    use flare_server_core::context::Context;
-    use flare_server_core::mq::consumer::{ContentType, MessageContext};
 
     /// 路由发出的任务形状：一台目标设备、一个处置。
     fn task_envelope() -> PushTaskEnvelope {
@@ -471,7 +473,7 @@ mod tests {
         }
     }
 
-    struct FailingExecutor(flare_server_core::error::ErrorCode);
+    struct FailingExecutor(flare_im_server_runtime::error::ErrorCode);
 
     #[async_trait::async_trait]
     impl OfflinePushExecutor for FailingExecutor {
@@ -481,7 +483,7 @@ mod tests {
             _envelope: &PushTaskEnvelope,
         ) -> Result<(), FlareError> {
             Err(
-                flare_server_core::error::ErrorBuilder::new(self.0, "provider failed")
+                flare_im_server_runtime::error::ErrorBuilder::new(self.0, "provider failed")
                     .build_error(),
             )
         }
@@ -490,7 +492,7 @@ mod tests {
     /// 每次投递按租户、通道与结果计一次 `push.attempts`；结果与 handler 的重投/死信划分一致。
     #[tokio::test]
     async fn every_delivery_attempt_is_counted_by_provider_and_result() {
-        use flare_server_core::error::ErrorCode;
+        use flare_im_server_runtime::error::ErrorCode;
         let usage = UsageRecorder::unpublished("push-worker-test");
         let delivered = UsageCountedExecutor::wrap(
             Arc::new(RecordingExecutor {

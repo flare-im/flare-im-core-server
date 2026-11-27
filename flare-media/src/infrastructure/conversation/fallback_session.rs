@@ -5,7 +5,7 @@ use tracing::warn;
 
 use crate::domain::model::UploadSession;
 use crate::domain::repository::{SessionUpdate, UploadSessionStore};
-use flare_server_core::error::Result;
+use flare_im_server_runtime::error::Result;
 
 /// Redis 优先、内存兜底的上传会话存储。
 ///

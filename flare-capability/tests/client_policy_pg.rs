@@ -52,7 +52,7 @@ impl Drop for Server {
 }
 
 struct Worker {
-    signer: flare_server_core::TokenService,
+    signer: flare_im_server_runtime::TokenService,
     client: TenantProjectionClient<Channel>,
 }
 
@@ -110,8 +110,11 @@ async fn start(pool: &PgPool) -> anyhow::Result<(Server, Worker)> {
     let key = SigningKey::from_bytes(&[91; 32]);
     let private = key.to_pkcs8_pem(Default::default())?;
     let public = key.verifying_key().to_public_key_pem(Default::default())?;
-    let signer =
-        flare_server_core::TokenService::from_ed25519_private_key(&private, PLATFORM_ISSUER, 60)?;
+    let signer = flare_im_server_runtime::TokenService::from_ed25519_private_key(
+        &private,
+        PLATFORM_ISSUER,
+        60,
+    )?;
     let service = TenantProjectionGrpcServer::new(
         Arc::new(PostgresTenantProjectionRepository::new(Arc::new(
             pool.clone(),

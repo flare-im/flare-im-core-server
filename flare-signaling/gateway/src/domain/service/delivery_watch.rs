@@ -792,7 +792,7 @@ fn unix_millis() -> i64 {
 pub(crate) mod testing {
     use super::*;
     use async_trait::async_trait;
-    use flare_server_core::error::Result;
+    use flare_im_server_runtime::error::Result;
 
     #[derive(Default)]
     pub(crate) struct RecordingHandoffs {

@@ -47,7 +47,7 @@ fn im_core_production_errors_use_server_core_error_foundation() {
 
     assert!(
         violations.is_empty(),
-        "IM production code must use flare_server_core::error directly:\n{}",
+        "IM production code must use flare_im_server_runtime::error directly:\n{}",
         violations.join("\n")
     );
 }

@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use flare_server_core::error::Result;
+use flare_im_server_runtime::error::Result;
 
 use redis::{AsyncCommands, aio::ConnectionManager};
 
@@ -32,7 +32,7 @@ impl RedisSubscriptionRepository {
         ConnectionManager::new(self.client.as_ref().clone())
             .await
             .map_err(|e| {
-                flare_server_core::error::FlareError::system(format!(
+                flare_im_server_runtime::error::FlareError::system(format!(
                     "failed to open redis connection: {}",
                     e
                 ))
@@ -53,7 +53,7 @@ impl crate::domain::repository::SubscriptionRepository for RedisSubscriptionRepo
 
         // 保存用户的订阅
         let _: () = conn.hset(&user_key, &topic, "1").await.map_err(|e| {
-            flare_server_core::error::FlareError::system(format!(
+            flare_im_server_runtime::error::FlareError::system(format!(
                 "failed to add subscription: {}",
                 e
             ))
@@ -61,7 +61,7 @@ impl crate::domain::repository::SubscriptionRepository for RedisSubscriptionRepo
 
         // 添加到主题的订阅者列表
         let _: () = conn.sadd(&topic_key, &user_id).await.map_err(|e| {
-            flare_server_core::error::FlareError::system(format!("operation failed: {}", e))
+            flare_im_server_runtime::error::FlareError::system(format!("operation failed: {}", e))
         })?;
 
         // 设置过期时间
@@ -69,7 +69,10 @@ impl crate::domain::repository::SubscriptionRepository for RedisSubscriptionRepo
             .expire(&user_key, self.config.redis_ttl_seconds as i64)
             .await
             .map_err(|e| {
-                flare_server_core::error::FlareError::system(format!("operation failed: {}", e))
+                flare_im_server_runtime::error::FlareError::system(format!(
+                    "operation failed: {}",
+                    e
+                ))
             })?;
 
         Ok(())
@@ -77,16 +80,18 @@ impl crate::domain::repository::SubscriptionRepository for RedisSubscriptionRepo
 
     async fn remove_subscription(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         topics: &[String],
     ) -> Result<()> {
         let user_id = ctx.user_id().ok_or_else(|| {
-            flare_server_core::error::FlareError::system(
+            flare_im_server_runtime::error::FlareError::system(
                 "user_id is required in context".to_string(),
             )
         })?;
         let tenant_id = ctx.tenant_id().ok_or_else(|| {
-            flare_server_core::error::FlareError::system("tenant_id required for subscription")
+            flare_im_server_runtime::error::FlareError::system(
+                "tenant_id required for subscription",
+            )
         })?;
         let mut conn = self.connection().await?;
         let user_key = Self::subscription_key(tenant_id, user_id);
@@ -94,7 +99,7 @@ impl crate::domain::repository::SubscriptionRepository for RedisSubscriptionRepo
         for topic in topics {
             // 从用户的订阅中移除
             let _: i64 = conn.hdel(&user_key, topic).await.map_err(|e| {
-                flare_server_core::error::FlareError::system(format!(
+                flare_im_server_runtime::error::FlareError::system(format!(
                     "failed to remove subscription: {}",
                     e
                 ))
@@ -103,7 +108,7 @@ impl crate::domain::repository::SubscriptionRepository for RedisSubscriptionRepo
             // 从主题的订阅者列表中移除
             let topic_key = Self::topic_subscribers_key(tenant_id, topic);
             let _: i64 = conn.srem(&topic_key, user_id).await.map_err(|e| {
-                flare_server_core::error::FlareError::system(format!(
+                flare_im_server_runtime::error::FlareError::system(format!(
                     "failed to remove subscriber: {}",
                     e
                 ))
@@ -115,21 +120,23 @@ impl crate::domain::repository::SubscriptionRepository for RedisSubscriptionRepo
 
     async fn get_user_subscriptions(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
     ) -> Result<Vec<(String, HashMap<String, String>)>> {
         let user_id = ctx.user_id().ok_or_else(|| {
-            flare_server_core::error::FlareError::system(
+            flare_im_server_runtime::error::FlareError::system(
                 "user_id is required in context".to_string(),
             )
         })?;
         let tenant_id = ctx.tenant_id().ok_or_else(|| {
-            flare_server_core::error::FlareError::system("tenant_id required for subscription")
+            flare_im_server_runtime::error::FlareError::system(
+                "tenant_id required for subscription",
+            )
         })?;
         let mut conn = self.connection().await?;
         let user_key = Self::subscription_key(tenant_id, user_id);
         let subscriptions: HashMap<String, String> =
             conn.hgetall(&user_key).await.map_err(|e| {
-                flare_server_core::error::FlareError::system(format!(
+                flare_im_server_runtime::error::FlareError::system(format!(
                     "failed to get subscriptions: {}",
                     e
                 ))
@@ -138,7 +145,7 @@ impl crate::domain::repository::SubscriptionRepository for RedisSubscriptionRepo
         let mut result = Vec::new();
         for (topic, value_str) in subscriptions {
             let value: serde_json::Value = serde_json::from_str(&value_str).map_err(|e| {
-                flare_server_core::error::FlareError::system(format!(
+                flare_im_server_runtime::error::FlareError::system(format!(
                     "failed to parse subscription: {}",
                     e
                 ))
@@ -159,7 +166,7 @@ impl crate::domain::repository::SubscriptionRepository for RedisSubscriptionRepo
         let mut conn = self.connection().await?;
         let topic_key = Self::topic_subscribers_key(tenant_id, topic);
         let subscribers: Vec<String> = conn.smembers(&topic_key).await.map_err(|e| {
-            flare_server_core::error::FlareError::system(format!("operation failed: {}", e))
+            flare_im_server_runtime::error::FlareError::system(format!("operation failed: {}", e))
         })?;
 
         Ok(subscribers)

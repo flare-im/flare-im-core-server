@@ -6,11 +6,11 @@ use flare_im_core_capability_core::plugin::{
     invocation::PluginCallVerifier,
     runtime::{PluginDeployment, PluginRuntimeSnapshot, ResolvedPlugin, configuration_digest},
 };
-use flare_proto::common::{Message as RawMessage, MessageContent, TextContent};
-use flare_server_core::{
+use flare_im_server_runtime::{
     Context,
     mq::consumer::{ContentType, MessageContext},
 };
+use flare_proto::common::{Message as RawMessage, MessageContent, TextContent};
 use prost::Message as _;
 use serde_json::json;
 use std::sync::{
@@ -83,7 +83,8 @@ impl PluginAuthorizationReader for Projection {
     async fn event_directory(
         &self,
         tenant: &str,
-    ) -> flare_server_core::error::Result<crate::domain::repository::PluginEventDirectory> {
+    ) -> flare_im_server_runtime::error::Result<crate::domain::repository::PluginEventDirectory>
+    {
         if self.1.load(Ordering::SeqCst) == 3 {
             return Ok(Default::default());
         }
@@ -132,13 +133,13 @@ impl PluginAuthorizationReader for Projection {
         _: &str,
         _: u64,
         _: &str,
-    ) -> flare_server_core::error::Result<Option<i64>> {
+    ) -> flare_im_server_runtime::error::Result<Option<i64>> {
         Ok(Some(1000))
     }
     async fn plugin_snapshot(
         &self,
         tenant: &str,
-    ) -> flare_server_core::error::Result<Option<Arc<PluginRuntimeSnapshot>>> {
+    ) -> flare_im_server_runtime::error::Result<Option<Arc<PluginRuntimeSnapshot>>> {
         if self.1.load(Ordering::SeqCst) == 1 {
             return Ok(None);
         }
@@ -407,12 +408,12 @@ async fn run_jetstream(
     notify: Arc<tokio::sync::Notify>,
 ) {
     use crate::bootstrap::wire::message_events::{EventMqConfig, build_tasks};
-    use flare_core_runtime::task::Task;
-    use flare_server_core::mq::{
+    use flare_im_server_runtime::mq::{
         consumer::{MessageFetcher, failure::HEADER_ORIGINAL_TOPIC},
         nats::{NatsMessageFetcher, NatsProducer, default_stream_specs},
         producer::Producer,
     };
+    use flare_im_server_runtime_runtime::task::Task;
     struct Broker {
         child: std::process::Child,
         dir: std::path::PathBuf,

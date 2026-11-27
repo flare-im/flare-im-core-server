@@ -4,7 +4,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use flare_core_base::config::LayeredConfig;
+use flare_im_server_runtime_base::config::LayeredConfig;
 
 use super::buffer::{HookExecutionBufferSettings, sample_every};
 use crate::hooks::circuit::HookCircuitPolicy;

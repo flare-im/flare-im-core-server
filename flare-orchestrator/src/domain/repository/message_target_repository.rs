@@ -3,8 +3,8 @@
 use std::collections::HashMap;
 
 use flare_im_core_contracts::Ctx;
+use flare_im_server_runtime::error::Result;
 use flare_proto::common::Message;
-use flare_server_core::error::Result;
 
 #[async_trait::async_trait]
 pub trait MessageTargetRepository: Send + Sync {

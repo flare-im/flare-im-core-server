@@ -6,7 +6,7 @@ use crate::Ctx;
 use async_trait::async_trait;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use flare_server_core::error::{ErrorBuilder, ErrorCode, Result};
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
 use hmac::{Hmac, Mac};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
@@ -580,7 +580,7 @@ impl PreSendHook for WebhookPreSendHook {
 #[cfg(test)]
 mod tenant_tests {
     use super::*;
-    use flare_server_core::context::Context;
+    use flare_im_server_runtime::context::Context;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
     use tokio::net::TcpListener;

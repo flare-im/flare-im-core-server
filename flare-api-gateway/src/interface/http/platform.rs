@@ -17,8 +17,8 @@ use flare_im_core_service_kit::{
     credential_projection::{PostgresCredentialReader, connect_readonly_credential_pool},
     tenant_runtime::{TenantLookup, TenantRuntimeCache},
 };
-use flare_server_core::error::FlareError;
-use flare_server_core::{
+use flare_im_server_runtime::error::FlareError;
+use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner,
     auth::{
         api_key::ApiKeyPepper,
@@ -35,7 +35,7 @@ use tokio::time::timeout;
 use tonic::transport::{Channel, Endpoint};
 
 /// Startup and configuration errors; callers map them to one opaque startup failure.
-type ConfigResult<T> = flare_server_core::error::Result<T>;
+type ConfigResult<T> = flare_im_server_runtime::error::Result<T>;
 
 const SCOPE: &str = "platform.conversations.read";
 const RPC_TIMEOUT: Duration = Duration::from_secs(2);
@@ -126,7 +126,7 @@ impl PlatformConfig {
             conversation: channel(conversation_url)?,
             ingest: channel(ingest_url)?,
             signer: self.signer,
-            origin_verifier: flare_server_core::SignedContextVerifier::from_env_optional(
+            origin_verifier: flare_im_server_runtime::SignedContextVerifier::from_env_optional(
                 flare_im_core_service_kit::env_registry::CORE_ENV,
             )
             .map_err(|_| FlareError::system("invalid Platform origin public key set"))?,
@@ -167,7 +167,7 @@ fn channel(url: &str) -> ConfigResult<Channel> {
         .connect_lazy())
 }
 struct PlatformState {
-    origin_verifier: Option<flare_server_core::SignedContextVerifier>,
+    origin_verifier: Option<flare_im_server_runtime::SignedContextVerifier>,
     verifier: CachedApiKeyVerifier,
     gate: TenantRuntimeCache,
     pepper: ApiKeyPepper,
@@ -449,7 +449,7 @@ async fn participants(
         .into_iter()
         .collect(),
     });
-    if flare_server_core::set_signed_context_token(&mut request, &token).is_err() {
+    if flare_im_server_runtime::set_signed_context_token(&mut request, &token).is_err() {
         return unavailable();
     }
     request.set_timeout(RPC_TIMEOUT);
@@ -504,7 +504,7 @@ mod tests {
     use flare_im_core_service_kit::tenant_runtime::{
         TenantRuntimeCacheOptions, TenantRuntimeSource,
     };
-    use flare_server_core::auth::{
+    use flare_im_server_runtime::auth::{
         api_key::{ApiKeyKind, ApiKeyToken},
         credential_snapshot::CredentialKeyRecord,
         credential_verifier::{CredentialReadError, LocalCredential, LocalCredentialReader},

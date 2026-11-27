@@ -10,8 +10,8 @@ use flare_grpc_proto::{
     },
     conversation::*,
 };
+use flare_im_server_runtime::SignedContextVerifier;
 use flare_proto::common::{ConversationDetail, ConversationParticipant};
-use flare_server_core::SignedContextVerifier;
 use serde_json::json;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};

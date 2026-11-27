@@ -25,10 +25,10 @@ use flare_im_core_service_kit::metrics::MessageOrchestratorMetrics;
 use flare_im_core_service_kit::push_delivery::{
     INTERNAL_CTX_PUBLIC_KEY_ENV, INTERNAL_CTX_PUBLIC_KEYS_ENV,
 };
-use flare_server_core::auth::{KeySet, SignedContextVerifier};
-use flare_server_core::error::{AnyhowContext, Result};
-use flare_server_core::mq::kafka::KafkaProducer;
-use flare_server_core::mq::nats::NatsProducer;
+use flare_im_server_runtime::auth::{KeySet, SignedContextVerifier};
+use flare_im_server_runtime::error::{AnyhowContext, Result};
+use flare_im_server_runtime::mq::kafka::KafkaProducer;
+use flare_im_server_runtime::mq::nats::NatsProducer;
 
 use crate::application::extension::{ExtensionOrchestrator, ExtensionRouting};
 use crate::application::handlers::{
@@ -107,7 +107,7 @@ async fn initialize_with_config(
             ),
         )
         .map_err(|e| {
-            flare_server_core::error::FlareError::system(format!(
+            flare_im_server_runtime::error::FlareError::system(format!(
                 "lazy conversation channel ({conversation_service_type}) failed: {e}"
             ))
         })?;
@@ -131,7 +131,7 @@ async fn initialize_with_config(
     let sequence_allocator = SequenceAllocator::new(redis_client.clone(), 100)
         .await
         .map_err(|e| {
-            flare_server_core::error::FlareError::system(format!("sequence allocator: {}", e))
+            flare_im_server_runtime::error::FlareError::system(format!("sequence allocator: {}", e))
         })?;
 
     // seq 回退自愈：懒连接 storage-reader，用其权威 max_seq 作 seq 分配 floor 下限。
@@ -146,7 +146,9 @@ async fn initialize_with_config(
             flare_im_core_service_kit::discovery::default_static_grpc_fallback(STORAGE_READER),
         )
         .map_err(|e| {
-            flare_server_core::error::FlareError::system(format!("sequence floor reader: {e}"))
+            flare_im_server_runtime::error::FlareError::system(format!(
+                "sequence floor reader: {e}"
+            ))
         })?;
     let sequence_allocator = sequence_allocator.with_floor_provider(Arc::new(
         flare_im_core_service_kit::sequence_floor::StorageSeqFloorProvider::new(
@@ -173,7 +175,7 @@ async fn initialize_with_config(
         )
         .with_write_verifier(
             flare_im_core_service_kit::audit_effects::write_proof::ProofVerifier::from_env()
-                .map_err(flare_server_core::error::FlareError::system)?,
+                .map_err(flare_im_server_runtime::error::FlareError::system)?,
         ),
     );
 
@@ -240,7 +242,7 @@ async fn initialize_with_config(
     let tenant_runtime = match config.tenant_runtime_postgres_url.as_deref() {
         Some(url) => flare_im_core_service_kit::tenant_runtime::TenantRuntimeCache::connect(url, 2)
             .await
-            .map_err(flare_server_core::error::FlareError::system)?,
+            .map_err(flare_im_server_runtime::error::FlareError::system)?,
         None => {
             tracing::info!(
                 "tenant runtime database not configured; send quotas fall back to global rate limits"
@@ -251,12 +253,12 @@ async fn initialize_with_config(
     let tenant_policy = flare_im_core_service_kit::tenant_runtime::TenantAccessPolicy::from_env(
         "FLARE_CORE_MESSAGE_INGEST_TENANT_POLICY",
     )
-    .map_err(flare_server_core::error::FlareError::system)?
+    .map_err(flare_im_server_runtime::error::FlareError::system)?
     .unwrap_or_default();
     if tenant_policy == flare_im_core_service_kit::tenant_runtime::TenantAccessPolicy::Strict
         && !tenant_runtime.is_enabled()
     {
-        return Err(flare_server_core::error::FlareError::system(
+        return Err(flare_im_server_runtime::error::FlareError::system(
             "strict message-ingest tenant policy requires tenant runtime projection database",
         ));
     }
@@ -275,7 +277,7 @@ async fn initialize_with_config(
             let ledger = match std::env::var("FLARE_CORE_MESSAGE_INGEST_LEDGER_MAX_CONNECTIONS") {
                 Ok(raw) => {
                     let limit = raw.parse().map_err(|_| {
-                        flare_server_core::error::FlareError::system(
+                        flare_im_server_runtime::error::FlareError::system(
                             "invalid FLARE_CORE_MESSAGE_INGEST_LEDGER_MAX_CONNECTIONS",
                         )
                     })?;
@@ -284,7 +286,11 @@ async fn initialize_with_config(
                 Err(std::env::VarError::NotPresent) => {
                     PostgresIdempotencyLedger::connect_lazy(url)?
                 }
-                Err(e) => return Err(flare_server_core::error::FlareError::system(e.to_string())),
+                Err(e) => {
+                    return Err(flare_im_server_runtime::error::FlareError::system(
+                        e.to_string(),
+                    ));
+                }
             };
             message_ingest_handler = message_ingest_handler.with_idempotency_ledger(
                 Arc::new(ledger),
@@ -366,7 +372,7 @@ pub fn send_verifier(
     KeySet::from_sources(key_set, single_key)
         .map(|keys| keys.map(SignedContextVerifier::from_key_set))
         .map_err(|e| {
-            flare_server_core::error::FlareError::system(format!(
+            flare_im_server_runtime::error::FlareError::system(format!(
                 "invalid internal context public keys: {e}"
             ))
         })
@@ -386,11 +392,11 @@ async fn build_redis_client(config: &MessageIngestConfig) -> Result<Arc<redis::C
 
 async fn build_mq_producer(
     config: &MessageIngestConfig,
-) -> Result<Arc<dyn flare_server_core::mq::producer::Producer>> {
+) -> Result<Arc<dyn flare_im_server_runtime::mq::producer::Producer>> {
     match config.mq_backend.as_str() {
         "kafka" => {
             let producer = KafkaProducer::new(config).map_err(|e| {
-                flare_server_core::error::FlareError::system(format!(
+                flare_im_server_runtime::error::FlareError::system(format!(
                     "failed to create Kafka producer: {}",
                     e
                 ))
@@ -399,14 +405,14 @@ async fn build_mq_producer(
         }
         "nats" => {
             let producer = NatsProducer::new(config).await.map_err(|e| {
-                flare_server_core::error::FlareError::system(format!(
+                flare_im_server_runtime::error::FlareError::system(format!(
                     "failed to create JetStream producer: {}",
                     e
                 ))
             })?;
             Ok(Arc::new(producer))
         }
-        other => Err(flare_server_core::error::FlareError::system(format!(
+        other => Err(flare_im_server_runtime::error::FlareError::system(format!(
             "unsupported mq backend: {}",
             other
         ))),
@@ -437,7 +443,7 @@ fn load_deployment_hooks(
         loader = loader.add_candidate(PathBuf::from(d));
     }
     let hook_cfg = loader.load().map_err(|e| {
-        flare_server_core::error::FlareError::system(format!("load hook config: {e}"))
+        flare_im_server_runtime::error::FlareError::system(format!("load hook config: {e}"))
     })?;
     validate_static_hook_routes(&hook_cfg, static_registry_mode)?;
     Ok(hook_cfg)
@@ -475,14 +481,16 @@ async fn build_hook_runtime(
 ) -> Result<(Arc<HookDispatcher>, HookBackgroundTasks)> {
     let registry = HookRegistry::new();
     let factory = Arc::new(DefaultHookFactory::new().map_err(|e| {
-        flare_server_core::error::FlareError::system(format!("hook DefaultHookFactory: {e}"))
+        flare_im_server_runtime::error::FlareError::system(format!("hook DefaultHookFactory: {e}"))
     })?);
 
     // DefaultHookFactory installs each enabled definition or returns an error.
     // Disabled definitions must not masquerade as active policy gates in logs.
     deployment_hooks
         .install(&registry, factory.as_ref())
-        .map_err(|e| flare_server_core::error::FlareError::system(format!("install hooks: {e}")))?;
+        .map_err(|e| {
+            flare_im_server_runtime::error::FlareError::system(format!("install hooks: {e}"))
+        })?;
     tracing::info!(
         pre_send = deployment_hooks.enabled_count(),
         "message ingest hooks installed"
@@ -504,7 +512,9 @@ async fn build_hook_runtime(
                 static_registry_mode,
             );
             reloader.load_initial().await.map_err(|e| {
-                flare_server_core::error::FlareError::system(format!("load database hooks: {e}"))
+                flare_im_server_runtime::error::FlareError::system(format!(
+                    "load database hooks: {e}"
+                ))
             })?;
             tasks.reloader = Some(reloader);
 

@@ -9,7 +9,7 @@ use flare_im_core_service_kit::gateway::lease::{
 use flare_im_core_service_kit::redis_connection::{
     RedisConnectionLimits, SharedRedisConnection, redis_error_code,
 };
-use flare_server_core::error::{ErrorBuilder, ErrorCode, FlareError, Result};
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError, Result};
 use redis::AsyncCommands;
 use serde::Deserialize;
 

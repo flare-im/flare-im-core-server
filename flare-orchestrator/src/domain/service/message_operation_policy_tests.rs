@@ -6,6 +6,12 @@ use std::sync::{Arc, Mutex};
 
 use ed25519_dalek::SigningKey;
 use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
+use flare_im_server_runtime::auth::KeySet;
+use flare_im_server_runtime::context::{ActorContext, ActorType};
+use flare_im_server_runtime::error::ErrorCode;
+use flare_im_server_runtime::{
+    Context, SignedActorType, SignedContextIdentity, SignedContextSigner, SignedContextVerifier,
+};
 use flare_proto::common::event::Payload;
 use flare_proto::common::message_content::Content;
 use flare_proto::common::{
@@ -13,12 +19,6 @@ use flare_proto::common::{
     Event, EventType, ImageContent, MarkEvent, Message, MessageContent, MessageDeleteEvent,
     MessageEditEvent, MessageRecallEvent, MessageRetentionExpiredEvent, PinEvent, ReactionEvent,
     ReadReceiptEvent, TextContent, UnmarkEvent, UnpinEvent,
-};
-use flare_server_core::auth::KeySet;
-use flare_server_core::context::{ActorContext, ActorType};
-use flare_server_core::error::ErrorCode;
-use flare_server_core::{
-    Context, SignedActorType, SignedContextIdentity, SignedContextSigner, SignedContextVerifier,
 };
 
 use super::*;
@@ -293,7 +293,7 @@ fn signed(kid: Option<&str>, identity: SignedContextIdentity) -> Ctx {
     carrier
         .metadata_mut()
         .insert("x-flare-ctx", token.parse().unwrap());
-    flare_server_core::grpc::middleware::signed_context::verify_signed_context_metadata(
+    flare_im_server_runtime::grpc::middleware::signed_context::verify_signed_context_metadata(
         carrier.metadata(),
         &verifier,
     )

@@ -2,11 +2,11 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use flare_im_core_contracts::Ctx;
+use flare_im_server_runtime::error::Result;
+use flare_im_server_runtime::mq::kafka::KafkaProducerBuilder;
+use flare_im_server_runtime::mq::nats::NatsProducerBuilder;
+use flare_im_server_runtime::mq::producer::Producer;
 use flare_proto::PushTaskEnvelope;
-use flare_server_core::error::Result;
-use flare_server_core::mq::kafka::KafkaProducerBuilder;
-use flare_server_core::mq::nats::NatsProducerBuilder;
-use flare_server_core::mq::producer::Producer;
 use prost::Message as _;
 
 use crate::bootstrap::config::PushServerConfig;
@@ -34,7 +34,7 @@ impl PushServerMqPublisher {
         let producer: Arc<dyn Producer> = match config.mq_backend.as_str() {
             "kafka" => Arc::new(KafkaProducerBuilder::new().build(config.as_ref()).map_err(
                 |e| {
-                    flare_server_core::error::FlareError::system(format!(
+                    flare_im_server_runtime::error::FlareError::system(format!(
                         "failed to build kafka producer: {}",
                         e
                     ))
@@ -45,14 +45,14 @@ impl PushServerMqPublisher {
                     .build(config.as_ref())
                     .await
                     .map_err(|e| {
-                        flare_server_core::error::FlareError::system(format!(
+                        flare_im_server_runtime::error::FlareError::system(format!(
                             "failed to build jetstream producer: {}",
                             e
                         ))
                     })?,
             ),
             other => {
-                return Err(flare_server_core::error::FlareError::system(format!(
+                return Err(flare_im_server_runtime::error::FlareError::system(format!(
                     "unsupported mq backend: {other}"
                 )));
             }
@@ -74,7 +74,7 @@ impl PushServerMqPublisher {
     ) -> Result<()> {
         // 验证 payload 为有效的 PushTaskEnvelope
         let _task = PushTaskEnvelope::decode(payload.as_slice()).map_err(|e| {
-            flare_server_core::error::FlareError::system(format!(
+            flare_im_server_runtime::error::FlareError::system(format!(
                 "decode PushTaskEnvelope failed: {}",
                 e
             ))
@@ -84,7 +84,10 @@ impl PushServerMqPublisher {
             .send(ctx, &self.config.push_online_topic, key, payload, None)
             .await
             .map_err(|e| {
-                flare_server_core::error::FlareError::system(format!("mq publish failed: {}", e))
+                flare_im_server_runtime::error::FlareError::system(format!(
+                    "mq publish failed: {}",
+                    e
+                ))
             })
     }
 
@@ -106,7 +109,7 @@ impl PushServerMqPublisher {
     ) -> Result<()> {
         // 验证 payload 为有效的 PushTaskEnvelope，并取出它的幂等键
         let task = PushTaskEnvelope::decode(payload.as_slice()).map_err(|e| {
-            flare_server_core::error::FlareError::system(format!(
+            flare_im_server_runtime::error::FlareError::system(format!(
                 "decode PushTaskEnvelope failed: {}",
                 e
             ))
@@ -117,7 +120,10 @@ impl PushServerMqPublisher {
             .send(ctx, self.offline_topic(lane), key, payload, headers)
             .await
             .map_err(|e| {
-                flare_server_core::error::FlareError::system(format!("mq publish failed: {}", e))
+                flare_im_server_runtime::error::FlareError::system(format!(
+                    "mq publish failed: {}",
+                    e
+                ))
             })
     }
 
@@ -126,7 +132,10 @@ impl PushServerMqPublisher {
             .send(ctx, &self.config.push_dlq_topic, key, payload, None)
             .await
             .map_err(|e| {
-                flare_server_core::error::FlareError::system(format!("mq publish failed: {}", e))
+                flare_im_server_runtime::error::FlareError::system(format!(
+                    "mq publish failed: {}",
+                    e
+                ))
             })
     }
 }
@@ -156,7 +165,7 @@ impl crate::domain::ports::PushTaskPublisher for PushServerMqPublisher {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_server_core::mq::producer::{ProducerError, ProducerMessage};
+    use flare_im_server_runtime::mq::producer::{ProducerError, ProducerMessage};
     use std::sync::Mutex;
 
     /// 交给 Broker 的一条：(topic, key, 记录头)。
@@ -212,7 +221,7 @@ mod tests {
     }
 
     fn ctx() -> Ctx {
-        Arc::new(flare_server_core::context::Context::with_request_id(
+        Arc::new(flare_im_server_runtime::context::Context::with_request_id(
             "req-1",
         ))
     }

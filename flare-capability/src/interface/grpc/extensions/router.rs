@@ -16,15 +16,15 @@
 
 use std::sync::Arc;
 
-use flare_core_base::context::Ctx;
 use flare_grpc_proto::capability::extension_plugin_server::{
     ExtensionPlugin, ExtensionPluginServer,
 };
 use flare_grpc_proto::capability::{GenericRequest, GenericResponse};
-use flare_server_core::grpc::middleware::signed_context::{
+use flare_im_server_runtime::grpc::middleware::signed_context::{
     SignedContextLayer, SignedContextService, VerifiedContext,
 };
-use flare_server_core::{SignedActorType, SignedContextVerifier};
+use flare_im_server_runtime::{SignedActorType, SignedContextVerifier};
+use flare_im_server_runtime_base::context::Ctx;
 use tokio::sync::RwLock;
 use tonic::{Request, Response, Status};
 
@@ -185,7 +185,7 @@ mod tests {
     use crate::interface::grpc::hooks::test_support::{CellKeys, cell_keys, signed_ctx};
     use async_trait::async_trait;
     use flare_grpc_proto::capability::extension_plugin_client::ExtensionPluginClient;
-    use flare_server_core::{SignedContextIdentity, SignedContextSigner};
+    use flare_im_server_runtime::{SignedContextIdentity, SignedContextSigner};
     use prost_types::Any;
     use std::collections::HashMap;
     use std::sync::Mutex;

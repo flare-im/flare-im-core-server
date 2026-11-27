@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use flare_server_core::error::{FlareError, Result};
+use flare_im_server_runtime::error::{FlareError, Result};
 use sqlx::PgPool;
 
 use crate::application::handlers::PluginRouteBook;
@@ -119,13 +119,13 @@ fn optional_env(name: &str) -> Result<Option<String>> {
 
 /// Capability's own context signer (`FLARE_CORE_CAPABILITY_CTX_PRIVATE_KEY`, `kid=capability`): the
 /// key of its platform card posts and of its plugin shared state publishes. `None` when unset.
-fn capability_signer() -> Result<Option<flare_server_core::SignedContextSigner>> {
+fn capability_signer() -> Result<Option<flare_im_server_runtime::SignedContextSigner>> {
     optional_env("FLARE_CORE_CAPABILITY_CTX_PRIVATE_KEY")?
         .map(|key| capability_signer_from(&key))
         .transpose()
 }
 
-fn capability_signer_from(key: &str) -> Result<flare_server_core::SignedContextSigner> {
+fn capability_signer_from(key: &str) -> Result<flare_im_server_runtime::SignedContextSigner> {
     // The key is Capability's own: a Cell key every component holds would let any of them post
     // plugin cards or publish shared state.
     if optional_env(flare_im_core_service_kit::push_delivery::INTERNAL_CTX_PRIVATE_KEY_ENV)?
@@ -135,7 +135,7 @@ fn capability_signer_from(key: &str) -> Result<flare_server_core::SignedContextS
             "FLARE_CORE_CAPABILITY_CTX_PRIVATE_KEY must not be the Cell key (FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY)",
         ));
     }
-    flare_server_core::SignedContextSigner::from_private_key(key)
+    flare_im_server_runtime::SignedContextSigner::from_private_key(key)
         .and_then(|signer| {
             signer.with_kid(flare_im_core_service_kit::plugin_platform::CARD_POST_KID)
         })

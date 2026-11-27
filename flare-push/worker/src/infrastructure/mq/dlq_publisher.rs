@@ -2,11 +2,11 @@ use std::sync::Arc;
 
 use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::event::types::types;
-use flare_server_core::error::Result;
-use flare_server_core::eventbus::{EventEnvelope, EventPublisher, MqEventBus};
-use flare_server_core::mq::kafka::KafkaProducerBuilder;
-use flare_server_core::mq::nats::NatsProducerBuilder;
-use flare_server_core::mq::producer::Producer;
+use flare_im_server_runtime::error::Result;
+use flare_im_server_runtime::eventbus::{EventEnvelope, EventPublisher, MqEventBus};
+use flare_im_server_runtime::mq::kafka::KafkaProducerBuilder;
+use flare_im_server_runtime::mq::nats::NatsProducerBuilder;
+use flare_im_server_runtime::mq::producer::Producer;
 
 use crate::bootstrap::config::PushWorkerConfig;
 
@@ -20,7 +20,7 @@ impl DlqPublisher {
         let producer: Arc<dyn Producer> = match config.mq_backend.as_str() {
             "kafka" => Arc::new(KafkaProducerBuilder::new().build(config.as_ref()).map_err(
                 |e| {
-                    flare_server_core::error::FlareError::system(format!(
+                    flare_im_server_runtime::error::FlareError::system(format!(
                         "failed to build kafka producer: {}",
                         e
                     ))
@@ -31,14 +31,14 @@ impl DlqPublisher {
                     .build(config.as_ref())
                     .await
                     .map_err(|e| {
-                        flare_server_core::error::FlareError::system(format!(
+                        flare_im_server_runtime::error::FlareError::system(format!(
                             "failed to build jetstream producer: {}",
                             e
                         ))
                     })?,
             ),
             other => {
-                return Err(flare_server_core::error::FlareError::system(format!(
+                return Err(flare_im_server_runtime::error::FlareError::system(format!(
                     "unsupported mq backend: {other}"
                 )));
             }
@@ -67,7 +67,10 @@ impl DlqPublisher {
             .publish(ctx, &self.dlq_topic, &envelope)
             .await
             .map_err(|e| {
-                flare_server_core::error::FlareError::system(format!("event publish failed: {}", e))
+                flare_im_server_runtime::error::FlareError::system(format!(
+                    "event publish failed: {}",
+                    e
+                ))
             })
     }
 }
@@ -75,9 +78,9 @@ impl DlqPublisher {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use flare_im_server_runtime::Context;
+    use flare_im_server_runtime::mq::producer::{ProducerError, ProducerMessage};
     use flare_proto::common::EventBusEnvelope;
-    use flare_server_core::Context;
-    use flare_server_core::mq::producer::{ProducerError, ProducerMessage};
     use prost::Message as _;
     use std::collections::HashMap;
     use std::sync::Mutex;

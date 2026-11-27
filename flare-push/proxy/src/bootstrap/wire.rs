@@ -5,8 +5,8 @@ use std::sync::Arc;
 use flare_im_core_service_kit::metrics::PushProxyMetrics;
 use flare_im_core_service_kit::push_trace::{PushTraceConfig, PushTraceRecorder};
 use flare_im_core_service_kit::redis_connection::{RedisConnectionLimits, SharedRedisConnection};
-use flare_server_core::SignedContextVerifier;
-use flare_server_core::error::Result;
+use flare_im_server_runtime::SignedContextVerifier;
+use flare_im_server_runtime::error::Result;
 
 use crate::application::{PushProxyCommandHandler, PushTaskStatusQuery};
 use crate::bootstrap::config::PushProxyConfig;

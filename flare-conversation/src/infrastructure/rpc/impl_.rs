@@ -7,8 +7,10 @@ use crate::domain::repository::MessageProvider;
 use flare_grpc_proto::storage::QueryMessagesRequest;
 use flare_grpc_proto::storage::storage_reader_service_client::StorageReaderServiceClient;
 use flare_im_core_service_kit::ServiceClient;
-use flare_server_core::context::Context;
-use flare_server_core::error::{ErrorBuilder, ErrorCode, FlareError, Result, map_infra_error};
+use flare_im_server_runtime::context::Context;
+use flare_im_server_runtime::error::{
+    ErrorBuilder, ErrorCode, FlareError, Result, map_infra_error,
+};
 use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::{Mutex, Semaphore};
@@ -45,8 +47,8 @@ enum StorageReaderTarget {
 /// 调用方元数据，另把入站验过签的 `x-flare-ctx` 原样转发：Storage Reader 的读接口以签名为准，
 /// 两者一致不算冲突。入站没有签名时不发：Storage Reader 只收签名的调用。
 fn set_context_metadata<T>(request: &mut Request<T>, ctx: &Context) -> Result<()> {
-    flare_server_core::client::set_context_metadata(request, ctx);
-    match flare_server_core::client::forward_signed_context(request, ctx) {
+    flare_im_server_runtime::client::set_context_metadata(request, ctx);
+    match flare_im_server_runtime::client::forward_signed_context(request, ctx) {
         Ok(true) => Ok(()),
         Ok(false) => Err(unsigned_read("the inbound call carries no signed context")),
         Err(status) => Err(unsigned_read(status.message())),
@@ -65,7 +67,7 @@ fn unsigned_read(reason: &str) -> FlareError {
     .build_error()
 }
 
-fn grpc_call_failed(op: &str, status: tonic::Status) -> flare_server_core::error::FlareError {
+fn grpc_call_failed(op: &str, status: tonic::Status) -> flare_im_server_runtime::error::FlareError {
     ErrorBuilder::new(
         ErrorCode::ServiceUnavailable,
         format!("storage reader {} failed", op),
@@ -304,9 +306,10 @@ impl MessageProvider for StorageReaderClient {
                         .await
                         .map_err(|e| grpc_call_failed("query_messages_by_seq", e))?
                         .into_inner();
-                    Ok::<Vec<flare_proto::common::Message>, flare_server_core::error::FlareError>(
-                        response.messages,
-                    )
+                    Ok::<
+                        Vec<flare_proto::common::Message>,
+                        flare_im_server_runtime::error::FlareError,
+                    >(response.messages)
                 } else {
                     let mut request = Request::new(Self::build_request(
                         &task_ctx,
@@ -321,9 +324,10 @@ impl MessageProvider for StorageReaderClient {
                         .await
                         .map_err(|e| grpc_call_failed("query_messages", e))?
                         .into_inner();
-                    Ok::<Vec<flare_proto::common::Message>, flare_server_core::error::FlareError>(
-                        response.messages,
-                    )
+                    Ok::<
+                        Vec<flare_proto::common::Message>,
+                        flare_im_server_runtime::error::FlareError,
+                    >(response.messages)
                 }
             });
         }

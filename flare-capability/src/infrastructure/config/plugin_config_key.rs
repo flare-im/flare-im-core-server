@@ -16,7 +16,7 @@ use aes_gcm::aead::{Aead, OsRng, Payload};
 use aes_gcm::{AeadCore, Aes256Gcm, KeyInit, Nonce};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use flare_im_core_capability_core::plugin::configuration::SecretPath;
-use flare_server_core::error::{FlareError, Result};
+use flare_im_server_runtime::error::{FlareError, Result};
 use serde_json::{Map, Value, json};
 
 use crate::domain::plugin::{AppPluginState, PluginRegistryError, RegistryResult};

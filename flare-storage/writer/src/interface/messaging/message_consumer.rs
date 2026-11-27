@@ -16,8 +16,10 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use flare_im_core_contracts::utils::normalize_optional_tenant_id;
 use flare_im_core_contracts::{Ctx, context_from_mq_metadata};
+use flare_im_server_runtime::mq::consumer::{
+    ConsumerError, Message, MessageHandler, MessageResult,
+};
 use flare_proto::common::{MqEnvelope, MqPayloadKind, mq_envelope};
-use flare_server_core::mq::consumer::{ConsumerError, Message, MessageHandler, MessageResult};
 use tracing::instrument;
 
 use crate::application::commands::ProcessStoreMessageCommand;
@@ -366,12 +368,12 @@ impl MessageCreatedConsumerFactory {
     /// - `Arc<dyn MessageHandler>`: 消息创建处理器实例
     pub fn create_handler(
         persistence_handler: Arc<MessagePersistenceHandler>,
-    ) -> flare_server_core::error::Result<Arc<dyn MessageHandler>> {
+    ) -> flare_im_server_runtime::error::Result<Arc<dyn MessageHandler>> {
         let verifier =
             flare_im_core_service_kit::audit_effects::write_proof::ProofVerifier::from_env()
-                .map_err(flare_server_core::error::FlareError::system)?
+                .map_err(flare_im_server_runtime::error::FlareError::system)?
                 .ok_or_else(|| {
-                    flare_server_core::error::FlareError::system(
+                    flare_im_server_runtime::error::FlareError::system(
                         "writer proof public key is required",
                     )
                 })?;
@@ -421,8 +423,8 @@ mod tests {
     use flare_im_core_contracts::context_to_mq_metadata;
     use flare_im_core_contracts::event::mq_envelope_for_main_queue_message_with_headers;
     use flare_im_core_contracts::utils::Context;
-    use flare_server_core::error::Result as FlareResult;
-    use flare_server_core::mq::consumer::{ContentType, MessageContext};
+    use flare_im_server_runtime::error::Result as FlareResult;
+    use flare_im_server_runtime::mq::consumer::{ContentType, MessageContext};
     use prost::Message as _;
     use std::sync::Mutex;
 

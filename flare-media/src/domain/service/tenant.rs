@@ -1,9 +1,9 @@
 use super::*;
-use flare_server_core::context::ActorType;
+use flare_im_server_runtime::context::ActorType;
 
 pub(super) fn staff_actor(ctx: &Context, permission: &str) -> Result<String> {
-    flare_server_core::require_staff_permission(ctx, permission).map_err(|_| {
-        flare_server_core::flare_err!(
+    flare_im_server_runtime::require_staff_permission(ctx, permission).map_err(|_| {
+        flare_im_server_runtime::flare_err!(
             ErrorCode::PermissionDenied,
             "media Staff permission required"
         )
@@ -12,7 +12,7 @@ pub(super) fn staff_actor(ctx: &Context, permission: &str) -> Result<String> {
         .actor()
         .filter(|actor| actor.actor_type == ActorType::Staff)
         .ok_or_else(|| {
-            flare_server_core::flare_err!(
+            flare_im_server_runtime::flare_err!(
                 ErrorCode::PermissionDenied,
                 "authenticated Staff required"
             )
@@ -22,7 +22,7 @@ pub(super) fn staff_actor(ctx: &Context, permission: &str) -> Result<String> {
 
 pub(crate) fn require_tenant(ctx: &Context) -> Result<&str> {
     let tenant = ctx.tenant_id().ok_or_else(|| {
-        flare_server_core::flare_err!(
+        flare_im_server_runtime::flare_err!(
             ErrorCode::PermissionDenied,
             "media tenant context is required"
         )
@@ -32,7 +32,7 @@ pub(crate) fn require_tenant(ctx: &Context) -> Result<&str> {
 
 pub(crate) fn validate_tenant(tenant: &str) -> Result<&str> {
     if tenant.is_empty() || tenant.trim() != tenant || tenant == "*" {
-        return Err(flare_server_core::flare_err!(
+        return Err(flare_im_server_runtime::flare_err!(
             ErrorCode::PermissionDenied,
             "a concrete media tenant is required"
         ));
@@ -53,7 +53,7 @@ pub(crate) fn authenticated_user(ctx: &Context) -> Option<&str> {
 
 pub(crate) fn require_owner(ctx: &Context) -> Result<&str> {
     authenticated_user(ctx).ok_or_else(|| {
-        flare_server_core::flare_err!(
+        flare_im_server_runtime::flare_err!(
             ErrorCode::PermissionDenied,
             "authenticated media owner is required"
         )
@@ -66,7 +66,7 @@ impl MediaService {
         if metadata.owner_kind != MediaOwnerKind::User
             || metadata.owner_id.as_deref() != Some(require_owner(ctx)?)
         {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::PermissionDenied,
                 "media mutation requires the authenticated owner"
             ));
@@ -78,14 +78,14 @@ impl MediaService {
             UploadActorKind::User => require_owner(ctx)?.to_owned(),
             UploadActorKind::Staff => staff_actor(
                 ctx,
-                flare_server_core::auth::core_admin::permission::MEDIAS_WRITE,
+                flare_im_server_runtime::auth::core_admin::permission::MEDIAS_WRITE,
             )?,
         };
         if session.tenant_id.is_empty()
             || session.tenant_id != require_tenant(ctx)?
             || session.actor_id != actor
         {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::MessageNotFound,
                 "upload session not found; restart uploads created before tenant isolation"
             ));
@@ -106,13 +106,13 @@ impl MediaService {
                 && ((metadata.purpose == MediaPurpose::Avatar && authenticated_user(ctx).is_some())
                     || staff_actor(
                         ctx,
-                        flare_server_core::auth::core_admin::permission::MEDIAS_READ,
+                        flare_im_server_runtime::auth::core_admin::permission::MEDIAS_READ,
                     )
                     .is_ok())
             {
                 return Ok(());
             }
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::PermissionDenied,
                 "application media read denied"
             ));
@@ -131,7 +131,7 @@ impl MediaService {
         {
             return Ok(());
         }
-        Err(flare_server_core::flare_err!(
+        Err(flare_im_server_runtime::flare_err!(
             ErrorCode::PermissionDenied,
             "media access is not authorized"
         ))

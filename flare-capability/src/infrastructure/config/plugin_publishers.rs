@@ -3,7 +3,7 @@
 //! every package.
 use base64::{Engine, engine::general_purpose::STANDARD};
 use flare_im_core_capability_core::plugin::signature::PublisherTrustStore;
-use flare_server_core::error::{FlareError, Result};
+use flare_im_server_runtime::error::{FlareError, Result};
 use serde::Deserialize;
 
 const ENV: &str = "FLARE_CORE_PLUGIN_PUBLISHER_KEYS";

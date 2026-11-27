@@ -73,7 +73,7 @@ mod tests {
 
     use super::{HookSelector, MatchRule};
     use crate::Ctx;
-    use flare_server_core::context::Context;
+    use flare_im_server_runtime::context::Context;
 
     fn ctx(tenant: Option<&str>) -> Ctx {
         let ctx = Context::with_request_id("selector-test");

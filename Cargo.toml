@@ -106,7 +106,7 @@ deadpool-redis = "0.18"
 # （签名时找不到 CryptoProvider 而 panic）。后端用 aws_lc_rs：aws-lc 已经随 rustls 进了每个
 # 二进制，不再编 RustCrypto 的 rsa（RUSTSEC-2023-0071）与 p256 / crypto-bigint 0.5。
 # 本仓直接签的只有厂商令牌，见 flare-push-worker 的 vendor_jwt（APNs ES256、FCM RS256）；
-# 接入令牌与内部上下文由 flare-server-core 签验，它装自己的进程级 provider（HS256/384/512、EdDSA）。
+# 接入令牌与内部上下文由 flare-im-server-runtime 签验，它装自己的进程级 provider（HS256/384/512、EdDSA）。
 jsonwebtoken = { version = "10.2", default-features = false, features = [
     "aws_lc_rs",
 ] }
@@ -140,13 +140,13 @@ axum = "0.8"
 etcd-client = "0.17"
 
 # Flare Core
-flare-core = { version = "2.0.0", path = "../flare-im-transport" }
+flare-im-transport = { version = "2.0.0", path = "../flare-im-transport" }
 
 # Flare Server Core (启用 proto feature 以使用错误转换函数)
-flare-server-core = { version = "1.1.1", path = "../flare-im-server-runtime", features = ["proto", "grpc", "http"] }
-flare-core-base = { version = "1.1.1", path = "../flare-im-server-runtime/flare-core-base" }
-flare-core-messaging = { version = "1.1.1", path = "../flare-im-server-runtime/flare-core-messaging" }
-flare-core-runtime = { version = "1.1.1", path = "../flare-im-server-runtime/flare-core-runtime" }
+flare-im-server-runtime = { version = "1.1.1", path = "../flare-im-server-runtime", features = ["proto", "grpc", "http"] }
+flare-im-server-runtime-base = { version = "1.1.1", path = "../flare-im-server-runtime/flare-im-server-runtime-base" }
+flare-im-server-runtime-messaging = { version = "1.1.1", path = "../flare-im-server-runtime/flare-im-server-runtime-messaging" }
+flare-im-server-runtime-runtime = { version = "1.1.1", path = "../flare-im-server-runtime/flare-im-server-runtime-runtime" }
 
 # Flare IM shared crates
 flare-im-core-contracts = { version = "1.0.3", path = "crates/flare-im-core-contracts" }

@@ -1,4 +1,4 @@
-use flare_server_core::error::{ErrorBuilder, ErrorCode, FlareError};
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError};
 
 pub fn cursor_regression(previous: i64, attempted: i64) -> FlareError {
     ErrorBuilder::new(

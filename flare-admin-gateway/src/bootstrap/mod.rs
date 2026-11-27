@@ -1,12 +1,12 @@
 use axum::extract::DefaultBodyLimit;
-use flare_core_runtime::ServiceRuntime;
 use flare_im_core_service_kit::{
     clients::{AdminGrpcClients, CapabilityAdminClientWrapper, DownstreamGrpcResolver},
     gateway::{GatewayEnvScope, GatewaySettings, capability_downstream_from_env},
     service_names::ADMIN_GATEWAY,
     staff_context::admin_staff_verifier_from_env,
 };
-use flare_server_core::error::{AnyhowContext, Result};
+use flare_im_server_runtime::error::{AnyhowContext, Result};
+use flare_im_server_runtime_runtime::ServiceRuntime;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
@@ -48,7 +48,7 @@ impl ApplicationBootstrap {
                 .context("invalid FLARE_CORE_ADMIN_GATEWAY_BIND_ADDRESS")?,
             Err(std::env::VarError::NotPresent) => configured_address,
             Err(std::env::VarError::NotUnicode(_)) => {
-                return Err(flare_server_core::error::FlareError::system(
+                return Err(flare_im_server_runtime::error::FlareError::system(
                     "FLARE_CORE_ADMIN_GATEWAY_BIND_ADDRESS has invalid encoding",
                 ));
             }
@@ -109,17 +109,18 @@ impl ApplicationBootstrap {
         };
 
         let observed_verifier = staff_verifier.clone();
-        let ops = flare_server_core::flare_core_infra::ops::RuntimeProbe::from_env(
-            flare_im_core_service_kit::env_registry::CORE_ENV,
-            "core-admin",
-            move || {
-                use flare_server_core::flare_core_infra::ops::LoadedKeys;
-                Some(std::collections::BTreeMap::from([(
-                    "context".into(),
-                    LoadedKeys::context(observed_verifier.key_set()),
-                )]))
-            },
-        )?;
+        let ops =
+            flare_im_server_runtime::flare_im_server_runtime_infra::ops::RuntimeProbe::from_env(
+                flare_im_core_service_kit::env_registry::CORE_ENV,
+                "core-admin",
+                move || {
+                    use flare_im_server_runtime::flare_im_server_runtime_infra::ops::LoadedKeys;
+                    Some(std::collections::BTreeMap::from([(
+                        "context".into(),
+                        LoadedKeys::context(observed_verifier.key_set()),
+                    )]))
+                },
+            )?;
         let app = create_admin_router(clients, capability)
             .layer(flare_im_core_service_kit::metrics::HttpMetricsLayer::new(
                 ADMIN_GATEWAY,
@@ -132,13 +133,13 @@ impl ApplicationBootstrap {
                     .layer(TraceLayer::new_for_http())
                     .layer(CorsLayer::permissive()),
             )
-            .merge(flare_server_core::http::ops::router(ops));
+            .merge(flare_im_server_runtime::http::ops::router(ops));
 
         let runtime = flare_im_core_service_kit::health::attach_runtime_health_checks(
             ServiceRuntime::new(ADMIN_GATEWAY)
                 .with_address(address)
                 .with_health_failure_action(
-                    flare_core_runtime::HealthFailureAction::GracefulShutdown,
+                    flare_im_server_runtime_runtime::HealthFailureAction::GracefulShutdown,
                 )
                 .add_spawn_with_shutdown("admin-gateway-http", move |shutdown_rx| async move {
                     let listener = TcpListener::bind(address).await?;

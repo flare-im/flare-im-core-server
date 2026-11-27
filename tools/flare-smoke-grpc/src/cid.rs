@@ -1,4 +1,4 @@
-//! 单聊会话 ID，与 flare-core `generate_single_chat_conversation_id` 相同：
+//! 单聊会话 ID，与 flare-im-transport `generate_single_chat_conversation_id` 相同：
 //! SHA256("DM:v1:{min}:{max}") 取前 10 字节 → Crockford Base32 → 加前缀 "1A"。
 
 use sha2::{Digest, Sha256};

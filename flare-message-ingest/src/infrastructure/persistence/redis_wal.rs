@@ -5,7 +5,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use flare_im_core_contracts::wal_pending_index_key;
-use flare_server_core::error::Result;
+use flare_im_server_runtime::error::Result;
 use prost::Message;
 use redis::AsyncCommands;
 use redis::aio::ConnectionManager;
@@ -84,15 +84,14 @@ impl RedisWalRepository {
     }
 
     async fn connection(&self) -> Result<ConnectionManager> {
-        let manager = self
-            .connection
-            .get_or_try_init(|| async {
-                self.client
-                    .get_connection_manager()
-                    .await
-                    .map_err(|e| flare_server_core::error::FlareError::system(e.to_string()))
-            })
-            .await?;
+        let manager =
+            self.connection
+                .get_or_try_init(|| async {
+                    self.client.get_connection_manager().await.map_err(|e| {
+                        flare_im_server_runtime::error::FlareError::system(e.to_string())
+                    })
+                })
+                .await?;
         Ok(manager.clone())
     }
 
@@ -106,7 +105,7 @@ impl RedisWalRepository {
 
     fn require_wal_key(&self) -> Result<&str> {
         self.configured_wal_key().ok_or_else(|| {
-            flare_server_core::error::FlareError::system(
+            flare_im_server_runtime::error::FlareError::system(
                 "Redis WAL hash key is required for durable message append",
             )
         })
@@ -130,7 +129,7 @@ impl RedisWalRepository {
             .invoke_async(conn)
             .await
             .map_err(|e| {
-                flare_server_core::error::FlareError::system(format!(
+                flare_im_server_runtime::error::FlareError::system(format!(
                     "Redis WAL claim script error: {}",
                     e
                 ))
@@ -145,13 +144,16 @@ impl RedisWalRepository {
         conn.zrem::<_, _, ()>(pending_key, message_id)
             .await
             .map_err(|e| {
-                flare_server_core::error::FlareError::system(format!("Redis zrem error: {}", e))
+                flare_im_server_runtime::error::FlareError::system(format!(
+                    "Redis zrem error: {}",
+                    e
+                ))
             })
     }
 
     fn decode_wal_snapshot(entry_json: &str) -> Result<WalEntrySnapshot> {
         serde_json::from_str(entry_json).map_err(|e| {
-            flare_server_core::error::FlareError::system(format!(
+            flare_im_server_runtime::error::FlareError::system(format!(
                 "Failed to deserialize WAL entry: {}",
                 e
             ))
@@ -164,14 +166,14 @@ impl RedisWalRepository {
     ) -> Result<flare_proto::common::Message> {
         // 解码 base64 编码的 payload
         let payload_bytes = BASE64.decode(&entry.encoded).map_err(|e| {
-            flare_server_core::error::FlareError::system(format!(
+            flare_im_server_runtime::error::FlareError::system(format!(
                 "Failed to decode base64 payload from WAL: {}",
                 e
             ))
         })?;
 
         let message = flare_proto::common::Message::decode(&payload_bytes[..]).map_err(|e| {
-            flare_server_core::error::FlareError::system(format!(
+            flare_im_server_runtime::error::FlareError::system(format!(
                 "Failed to decode Message from WAL: {}",
                 e
             ))
@@ -246,7 +248,7 @@ impl WalRepository for RedisWalRepository {
             }
 
             let _: Vec<redis::Value> = pipe.query_async(&mut conn).await.map_err(|e| {
-                flare_server_core::error::FlareError::system(format!(
+                flare_im_server_runtime::error::FlareError::system(format!(
                     "Redis WAL append pipeline error: {}",
                     e
                 ))
@@ -291,7 +293,7 @@ impl WalRepository for RedisWalRepository {
             );
 
             let mut conn = _self.connection().await.map_err(|e| {
-                flare_server_core::error::FlareError::system(format!(
+                flare_im_server_runtime::error::FlareError::system(format!(
                     "Redis connection error: {}",
                     e
                 ))
@@ -301,7 +303,7 @@ impl WalRepository for RedisWalRepository {
             let entry_json: Option<String> = match conn.hget(wal_key, &_message_id).await {
                 Ok(value) => value,
                 Err(e) => {
-                    return Err(flare_server_core::error::FlareError::system(format!(
+                    return Err(flare_im_server_runtime::error::FlareError::system(format!(
                         "Redis hget error: {}",
                         e
                     )));
@@ -325,7 +327,7 @@ impl WalRepository for RedisWalRepository {
 
             let all_entries: std::collections::HashMap<String, String> =
                 conn.hgetall(wal_key).await.map_err(|e| {
-                    flare_server_core::error::FlareError::system(format!(
+                    flare_im_server_runtime::error::FlareError::system(format!(
                         "Redis hgetall error: {}",
                         e
                     ))
@@ -392,7 +394,7 @@ impl WalRepository for RedisWalRepository {
                 .query_async(&mut conn)
                 .await
                 .map_err(|e| {
-                    flare_server_core::error::FlareError::system(format!(
+                    flare_im_server_runtime::error::FlareError::system(format!(
                         "Redis hmget WAL entries error: {}",
                         e
                     ))
@@ -427,7 +429,7 @@ impl WalRepository for RedisWalRepository {
                         .arg(&pending_key)
                         .arg(&message_id);
                     let _: Vec<redis::Value> = pipe.query_async(&mut conn).await.map_err(|e| {
-                        flare_server_core::error::FlareError::system(format!(
+                        flare_im_server_runtime::error::FlareError::system(format!(
                             "Redis WAL persisted cleanup error: {}",
                             e
                         ))
@@ -489,7 +491,7 @@ impl WalRepository for RedisWalRepository {
                 .arg(&pending_key)
                 .arg(&_message_id);
             let _: Vec<redis::Value> = pipe.query_async(&mut conn).await.map_err(|e| {
-                flare_server_core::error::FlareError::system(format!(
+                flare_im_server_runtime::error::FlareError::system(format!(
                     "Redis WAL remove pipeline error: {}",
                     e
                 ))

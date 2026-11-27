@@ -7,10 +7,10 @@ use flare_im_core_contracts::Ctx;
 use flare_im_core_service_kit::discovery::{
     invalidate_static_channel_on_transport_failure, resolve_grpc_channel,
 };
+use flare_im_server_runtime::SignedActorType;
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError, Result};
+use flare_im_server_runtime::grpc::middleware::signed_context::VerifiedContext;
 use flare_proto::common::{DeviceAppState, DeviceAttention};
-use flare_server_core::SignedActorType;
-use flare_server_core::error::{ErrorBuilder, ErrorCode, FlareError, Result};
-use flare_server_core::grpc::middleware::signed_context::VerifiedContext;
 use redis::aio::ConnectionManager;
 
 use crate::bootstrap::config::PushServerConfig;
@@ -424,7 +424,7 @@ async fn query_online_service(
         let mut req = tonic::Request::new(BatchGetUserPresenceRequest {
             user_ids: batch.to_vec(),
         });
-        flare_server_core::set_signed_context_token(&mut req, token)?;
+        flare_im_server_runtime::set_signed_context_token(&mut req, token)?;
         let resp = match client.batch_get_user_presence(req).await {
             Ok(resp) => resp.into_inner(),
             Err(status) => {

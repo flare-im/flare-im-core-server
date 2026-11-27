@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use flare_server_core::error::{AnyhowContext, Result};
+use flare_im_server_runtime::error::{AnyhowContext, Result};
 
 use crate::bootstrap::config::CapabilityServiceConfig;
 use crate::infrastructure::persistence::postgres_config::PostgresHookConfigRepository;

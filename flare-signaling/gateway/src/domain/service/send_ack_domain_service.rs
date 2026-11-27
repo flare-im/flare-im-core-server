@@ -7,8 +7,8 @@
 
 use std::sync::Arc;
 
-use flare_core::common::error::{Result, TransportError};
 use flare_im_core_contracts::Ctx;
+use flare_im_transport::common::error::{Result, TransportError};
 use flare_proto::common::ack::Payload as AckPayload;
 use tracing::instrument;
 
@@ -115,7 +115,7 @@ mod tests {
             &self,
             _tx: &Ctx,
             ack: PushAck,
-        ) -> flare_server_core::error::Result<()> {
+        ) -> flare_im_server_runtime::error::Result<()> {
             self.reported.lock().unwrap().push(AckPayload::Push(ack));
             Ok(())
         }
@@ -124,7 +124,7 @@ mod tests {
             &self,
             _tx: &Ctx,
             ack: ReadAck,
-        ) -> flare_server_core::error::Result<()> {
+        ) -> flare_im_server_runtime::error::Result<()> {
             self.reported.lock().unwrap().push(AckPayload::Read(ack));
             Ok(())
         }
@@ -133,7 +133,7 @@ mod tests {
             &self,
             _tx: &Ctx,
             ack: AckBatch,
-        ) -> flare_server_core::error::Result<()> {
+        ) -> flare_im_server_runtime::error::Result<()> {
             self.reported.lock().unwrap().push(AckPayload::Batch(ack));
             Ok(())
         }
@@ -252,7 +252,7 @@ mod tests {
             })
         );
 
-        let ctx: Ctx = Arc::new(flare_server_core::Context::root());
+        let ctx: Ctx = Arc::new(flare_im_server_runtime::Context::root());
         service
             .report_upstream(&ctx, upstream.clone())
             .await

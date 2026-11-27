@@ -1,5 +1,5 @@
 use flare_core_initialize::ensure;
-use flare_server_core::error::{FlareError, Result};
+use flare_im_server_runtime::error::{FlareError, Result};
 use sqlx::{Connection, PgConnection, postgres::PgConnectOptions};
 use std::{str::FromStr, time::Duration};
 

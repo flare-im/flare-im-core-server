@@ -3,11 +3,11 @@
 use std::sync::Arc;
 
 use flare_grpc_proto::signaling::online::{PresenceEvent, UserPresenceEvent, WatchPresenceRequest};
-use flare_server_core::error::{ErrorBuilder, ErrorCode};
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode};
 use tracing::info;
 
 use crate::domain::repository::{PresencePublisher, SubscriptionRepository};
-use flare_server_core::error::Result;
+use flare_im_server_runtime::error::Result;
 
 /// 订阅领域服务 - 包含所有业务逻辑（泛型依赖，避免 `dyn` 异步 trait）
 pub struct SubscriptionService<

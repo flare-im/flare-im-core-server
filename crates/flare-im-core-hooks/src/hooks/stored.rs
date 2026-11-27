@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use flare_server_core::error::{ErrorBuilder, ErrorCode, FlareError, Result};
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError, Result};
 use serde::Deserialize;
 use serde_json::Value;
 

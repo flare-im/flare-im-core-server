@@ -25,8 +25,8 @@ use flare_im_core_contracts::utils::normalize_optional_tenant_id;
 use flare_im_core_service_kit::config::FlareAppConfig;
 #[cfg(test)]
 use flare_im_core_service_kit::config::ServiceRuntimeConfig;
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError};
 use flare_proto::Message;
-use flare_server_core::error::{ErrorBuilder, ErrorCode, FlareError};
 use redis::aio::ConnectionManager;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, OnceLock};
@@ -45,8 +45,8 @@ use crate::domain::ports::{
 /// 下游请求：调用方元数据，另把入站验过签的 `x-flare-ctx` 原样转发。会话与 Storage Reader 的
 /// 读接口以签名为准；两者一致，所以元数据不会被判为冲突。入站没有签名时不发：下游只收签名的调用。
 fn request_with_context<T>(payload: T, ctx: &Ctx) -> Result<tonic::Request<T>, FlareError> {
-    let mut request = flare_server_core::client::request_with_context(payload, ctx);
-    match flare_server_core::client::forward_signed_context(&mut request, ctx) {
+    let mut request = flare_im_server_runtime::client::request_with_context(payload, ctx);
+    match flare_im_server_runtime::client::forward_signed_context(&mut request, ctx) {
         Ok(true) => Ok(request),
         Ok(false) => Err(unsigned_read("the inbound call carries no signed context")),
         Err(status) => Err(unsigned_read(status.message())),
@@ -577,7 +577,7 @@ impl ConversationVersionIndexPort for GrpcSyncAdapters {
 mod tests {
     use super::GrpcSyncAdapters;
     use flare_im_core_contracts::Ctx;
-    use flare_server_core::Context;
+    use flare_im_server_runtime::Context;
     use std::sync::Arc;
 
     /// 缺租户的读不再落到租户 "0" 的会话版本键（W11-T）；显式租户 "0" 照常。

@@ -6,7 +6,7 @@ use flare_proto::common::{
 };
 use prost::Message as _;
 
-use flare_server_core::error::ErrorCode;
+use flare_im_server_runtime::error::ErrorCode;
 
 use super::{
     CONVERSATION_ENSURE_EVENT_NAME, CONVERSATION_ENSURE_EVENT_VERSION,

@@ -11,8 +11,8 @@
 //! 幂等：重试直接返回首发的 `(server_id, conversation_seq)`，不再分配 seq、不再投递。
 
 use async_trait::async_trait;
+use flare_im_server_runtime::error::Result;
 use flare_proto::common::SendAckDurability;
-use flare_server_core::error::Result;
 
 /// 首发成功后记录的幂等结果，用于在重试时重建 ACK。
 #[derive(Debug, Clone, PartialEq, Eq)]

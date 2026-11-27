@@ -4,7 +4,7 @@
 //! 补一次提示。Online 只上报「网关失联」这一种交接：正常断开、登出、踢线与客户端主动托管都由
 //! 持有连接的网关自己上报。
 
-use flare_server_core::error::Result;
+use flare_im_server_runtime::error::Result;
 
 /// 一台设备因所在网关失联而交接给推送通道。
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -1,4 +1,4 @@
-use flare_server_core::context::Ctx;
+use flare_im_server_runtime::context::Ctx;
 /// 会话序列号分配器（Session Sequence Allocator）
 ///
 /// # 核心职责
@@ -37,8 +37,8 @@ use flare_server_core::context::Ctx;
 ///
 /// - 微信 MsgService 序列号设计：https://cloud.tencent.com/developer/article/1006035
 /// - Telegram Sequence Number：https://core.telegram.org/mtproto/description#message-identifier-msg-id
-use flare_server_core::error::AnyhowContext;
-use flare_server_core::error::{ErrorCode, FlareError, Result};
+use flare_im_server_runtime::error::AnyhowContext;
+use flare_im_server_runtime::error::{ErrorCode, FlareError, Result};
 use redis::aio::ConnectionManager;
 use std::sync::Arc;
 use tracing::debug;
@@ -436,7 +436,7 @@ mod tests {
         // 分配 3 次，验证递增
         let seq1 = allocator
             .allocate_seq(
-                &Arc::new(flare_server_core::context::Context::root()),
+                &Arc::new(flare_im_server_runtime::context::Context::root()),
                 conversation_id,
                 tenant_id,
             )
@@ -444,7 +444,7 @@ mod tests {
             .unwrap();
         let seq2 = allocator
             .allocate_seq(
-                &Arc::new(flare_server_core::context::Context::root()),
+                &Arc::new(flare_im_server_runtime::context::Context::root()),
                 conversation_id,
                 tenant_id,
             )
@@ -452,7 +452,7 @@ mod tests {
             .unwrap();
         let seq3 = allocator
             .allocate_seq(
-                &Arc::new(flare_server_core::context::Context::root()),
+                &Arc::new(flare_im_server_runtime::context::Context::root()),
                 conversation_id,
                 tenant_id,
             )
@@ -483,7 +483,7 @@ mod tests {
 
         let seqs = allocator
             .allocate_batch(
-                &Arc::new(flare_server_core::context::Context::root()),
+                &Arc::new(flare_im_server_runtime::context::Context::root()),
                 conversation_id,
                 tenant_id,
             )

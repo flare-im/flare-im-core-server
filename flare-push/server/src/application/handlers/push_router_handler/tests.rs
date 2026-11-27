@@ -1,8 +1,8 @@
 use super::*;
 use async_trait::async_trait;
+use flare_im_server_runtime::Context;
 use flare_proto::PushTaskEnvelope;
 use flare_proto::common::EventEnvelopeDeliveryMode;
-use flare_server_core::Context;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
@@ -35,7 +35,7 @@ pub(super) struct MockOnlineStatusReader {
 impl OnlineStatusReader for MockOnlineStatusReader {
     async fn device_reachability(
         &self,
-        _ctx: &flare_server_core::context::Ctx,
+        _ctx: &flare_im_server_runtime::context::Ctx,
         user_ids: &[String],
     ) -> Result<HashMap<String, UserReachability>> {
         let mut reachability = reachability_of(&self.statuses);
@@ -84,12 +84,12 @@ impl DeviceReachability {
 impl OnlineStatusReader for DeviceReachability {
     async fn device_reachability(
         &self,
-        _ctx: &flare_server_core::context::Ctx,
+        _ctx: &flare_im_server_runtime::context::Ctx,
         user_ids: &[String],
     ) -> Result<HashMap<String, UserReachability>> {
         self.reads.fetch_add(1, Ordering::SeqCst);
         if self.fail {
-            return Err(flare_server_core::error::FlareError::localized(
+            return Err(flare_im_server_runtime::error::FlareError::localized(
                 ErrorCode::ServiceUnavailable,
                 "online unavailable",
             ));
@@ -143,8 +143,8 @@ impl MockDeviceBindings {
         }
     }
 
-    fn unavailable() -> flare_server_core::error::FlareError {
-        flare_server_core::error::FlareError::localized(
+    fn unavailable() -> flare_im_server_runtime::error::FlareError {
+        flare_im_server_runtime::error::FlareError::localized(
             ErrorCode::ServiceUnavailable,
             "device binding registry unavailable",
         )
@@ -155,7 +155,7 @@ impl MockDeviceBindings {
 impl DeviceBindingRepository for MockDeviceBindings {
     async fn bound_devices(
         &self,
-        _ctx: &flare_server_core::context::Ctx,
+        _ctx: &flare_im_server_runtime::context::Ctx,
         _tenant_id: &str,
         user_ids: &[String],
     ) -> Result<HashMap<String, BoundDevices>> {
@@ -172,7 +172,7 @@ impl DeviceBindingRepository for MockDeviceBindings {
 
     async fn bound_devices_fresh(
         &self,
-        _ctx: &flare_server_core::context::Ctx,
+        _ctx: &flare_im_server_runtime::context::Ctx,
         _tenant_id: &str,
         user_id: &str,
     ) -> Result<BoundDevices> {
@@ -342,7 +342,7 @@ impl MockPushTaskPublisher {
 impl PushTaskPublisher for MockPushTaskPublisher {
     async fn publish_online_task(
         &self,
-        _ctx: &flare_server_core::context::Ctx,
+        _ctx: &flare_im_server_runtime::context::Ctx,
         key: Option<&str>,
         payload: Vec<u8>,
     ) -> Result<()> {
@@ -357,13 +357,13 @@ impl PushTaskPublisher for MockPushTaskPublisher {
 
     async fn publish_offline_task(
         &self,
-        _ctx: &flare_server_core::context::Ctx,
+        _ctx: &flare_im_server_runtime::context::Ctx,
         lane: OfflineLane,
         key: Option<&str>,
         payload: Vec<u8>,
     ) -> Result<()> {
         if self.fail_offline {
-            return Err(flare_server_core::error::FlareError::system(
+            return Err(flare_im_server_runtime::error::FlareError::system(
                 "mq publish failed",
             ));
         }
@@ -390,7 +390,7 @@ pub(super) struct MockConversationOnlineIndexReader {
 impl ConversationOnlineIndexReader for MockConversationOnlineIndexReader {
     async fn online_user_ids(
         &self,
-        _ctx: &flare_server_core::context::Ctx,
+        _ctx: &flare_im_server_runtime::context::Ctx,
         conversation_id: &str,
     ) -> Result<Vec<String>> {
         assert_eq!(conversation_id, "conversation-large");
@@ -416,14 +416,16 @@ struct MockNotifyPolicy {
 impl NotifyPolicyRepository for MockNotifyPolicy {
     async fn preferences_for(
         &self,
-        _ctx: &flare_server_core::context::Ctx,
+        _ctx: &flare_im_server_runtime::context::Ctx,
         _conversation_id: &str,
         user_ids: &[String],
-    ) -> std::result::Result<HashMap<String, NotifyPreference>, flare_server_core::error::FlareError>
-    {
+    ) -> std::result::Result<
+        HashMap<String, NotifyPreference>,
+        flare_im_server_runtime::error::FlareError,
+    > {
         self.calls.fetch_add(1, Ordering::SeqCst);
         if self.fail {
-            return Err(flare_server_core::error::FlareError::localized(
+            return Err(flare_im_server_runtime::error::FlareError::localized(
                 ErrorCode::ServiceUnavailable,
                 "boom",
             ));
@@ -444,12 +446,12 @@ impl NotifyPolicyRepository for MockNotifyPolicy {
 
     async fn all_participants(
         &self,
-        _ctx: &flare_server_core::context::Ctx,
+        _ctx: &flare_im_server_runtime::context::Ctx,
         _conversation_id: &str,
         _cap: usize,
     ) -> std::result::Result<
         Option<HashMap<String, NotifyPreference>>,
-        flare_server_core::error::FlareError,
+        flare_im_server_runtime::error::FlareError,
     > {
         self.calls.fetch_add(1, Ordering::SeqCst);
         Ok(self.participants.clone())
@@ -457,22 +459,22 @@ impl NotifyPolicyRepository for MockNotifyPolicy {
 
     async fn notification_subscribers(
         &self,
-        _ctx: &flare_server_core::context::Ctx,
+        _ctx: &flare_im_server_runtime::context::Ctx,
         _conversation_id: &str,
-    ) -> std::result::Result<Vec<String>, flare_server_core::error::FlareError> {
+    ) -> std::result::Result<Vec<String>, flare_im_server_runtime::error::FlareError> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         Ok(self.subscribers.clone())
     }
 
     async fn participant_page(
         &self,
-        _ctx: &flare_server_core::context::Ctx,
+        _ctx: &flare_im_server_runtime::context::Ctx,
         _conversation_id: &str,
         _cursor: &str,
         _limit: usize,
     ) -> std::result::Result<
         crate::domain::repository::ParticipantPage,
-        flare_server_core::error::FlareError,
+        flare_im_server_runtime::error::FlareError,
     > {
         Ok(crate::domain::repository::ParticipantPage::default())
     }
@@ -1096,7 +1098,7 @@ async fn recipientless_conversation_ping_uses_online_index() {
         calls: Arc::new(AtomicUsize::new(0)),
     });
     let handler = test_router(online, online_index.clone(), publisher.clone());
-    let ctx: flare_server_core::context::Ctx = Arc::new(
+    let ctx: flare_im_server_runtime::context::Ctx = Arc::new(
         Context::with_request_id("req-recipientless-ping")
             .with_trace_id("trace-recipientless-ping")
             .with_tenant_id("tenant-a"),
@@ -1178,7 +1180,7 @@ async fn recipientless_conversation_ping_coalesces_high_volume_watermarks_before
         publisher.clone(),
     )
     .with_conversation_ping_coalesce_window(Duration::from_millis(500));
-    let ctx: flare_server_core::context::Ctx = Arc::new(
+    let ctx: flare_im_server_runtime::context::Ctx = Arc::new(
         Context::with_request_id("req-coalesced-ping")
             .with_trace_id("trace-coalesced-ping")
             .with_tenant_id("tenant-a"),
@@ -1289,7 +1291,7 @@ async fn unsupported_push_envelope_targets_fail_fast_without_publishing_tasks() 
             }),
             publisher.clone(),
         );
-        let ctx: flare_server_core::context::Ctx = Arc::new(
+        let ctx: flare_im_server_runtime::context::Ctx = Arc::new(
             Context::with_request_id("req-unsupported-push-target")
                 .with_trace_id("trace-unsupported-push-target")
                 .with_tenant_id("tenant-a"),
@@ -1337,7 +1339,7 @@ async fn unsupported_push_envelope_targets_fail_fast_without_publishing_tasks() 
 
 // ---- 按设备判定在线、按设备发离线任务 ----
 
-pub(super) fn tenant_ctx() -> flare_server_core::context::Ctx {
+pub(super) fn tenant_ctx() -> flare_im_server_runtime::context::Ctx {
     Arc::new(Context::root().with_tenant_id("tenant-a"))
 }
 

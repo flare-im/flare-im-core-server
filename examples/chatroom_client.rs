@@ -43,15 +43,15 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use flare_core::client::{FlareClientBuilder, MessageListener};
-use flare_core::common::compression::{CompressionAlgorithm, CompressionUtil};
-use flare_core::common::config_types::{HeartbeatConfig, TransportProtocol};
-use flare_core::common::device::{DeviceInfo, DevicePlatform};
-use flare_core::common::encryption::{Aes256GcmEncryptor, EncryptionUtil};
-use flare_core::common::error::Result;
-use flare_core::common::protocol::flare::core::commands::command::Type as CommandType;
-use flare_core::common::protocol::flare::core::commands::payload_command::Type as PayloadType;
-use flare_core::common::protocol::{
+use flare_im_transport::client::{FlareClientBuilder, MessageListener};
+use flare_im_transport::common::compression::{CompressionAlgorithm, CompressionUtil};
+use flare_im_transport::common::config_types::{HeartbeatConfig, TransportProtocol};
+use flare_im_transport::common::device::{DeviceInfo, DevicePlatform};
+use flare_im_transport::common::encryption::{Aes256GcmEncryptor, EncryptionUtil};
+use flare_im_transport::common::error::Result;
+use flare_im_transport::common::protocol::flare::core::commands::command::Type as CommandType;
+use flare_im_transport::common::protocol::flare::core::commands::payload_command::Type as PayloadType;
+use flare_im_transport::common::protocol::{
     Frame, PayloadCommand, Reliability, frame_with_payload_command, generate_message_id,
     send_message,
 };
@@ -60,8 +60,8 @@ use tokio::io::{AsyncBufReadExt, BufReader};
 use tracing::{debug, error, info, warn};
 
 use chrono::{DateTime, Local, Utc};
-use flare_core::common::conversation::generate_single_chat_conversation_id;
 use flare_grpc_proto::access_gateway::PushMessageRequest;
+use flare_im_transport::common::conversation::generate_single_chat_conversation_id;
 use flare_proto::common::{
     Ack, ConversationAck, EventEnvelope, Message as ProtoMessage, MessageContent, MessagePush,
     SendAck, ack::Payload as AckPayload, event::Payload as EventPayload,
@@ -138,7 +138,7 @@ async fn main() -> Result<()> {
     // 获取 token（从环境变量或生成测试 token）
     let token = std::env::var("TOKEN").unwrap_or_else(|_| {
         // 如果没有提供 token，生成一个测试 token
-        use flare_server_core::TokenService;
+        use flare_im_server_runtime::TokenService;
         let token_service = TokenService::new(
             std::env::var("TOKEN_SECRET").unwrap_or_else(|_| "insecure-secret".to_string()),
             "flare-im-core".to_string(),
@@ -161,7 +161,7 @@ async fn main() -> Result<()> {
         .with_listener(chat_listener.clone() as Arc<dyn MessageListener>)
         .with_protocol_race(vec![TransportProtocol::WebSocket]) // 只使用 WebSocket，避免协议竞速超时
         .with_protocol_url(TransportProtocol::WebSocket, ws_url.clone())
-        .with_format(flare_core::common::protocol::SerializationFormat::Protobuf)
+        .with_format(flare_im_transport::common::protocol::SerializationFormat::Protobuf)
         .with_compression(CompressionAlgorithm::None)
         .with_device_info(device_info)
         .with_user_id(user_id.clone())
@@ -271,7 +271,7 @@ async fn main() -> Result<()> {
 
                         // 序列化消息对象
                         let mut buf = Vec::new();
-                        msg.encode(&mut buf).map_err(|e| flare_core::common::error::TransportError::serialization_error(
+                        msg.encode(&mut buf).map_err(|e| flare_im_transport::common::error::TransportError::serialization_error(
                             format!("Failed to encode message: {}", e)
                         ))?;
 
@@ -310,7 +310,7 @@ async fn main() -> Result<()> {
                                     debug!("消息发送完成: message_id={}, result={:?}", message_id, result.is_ok());
                                     result
                                 } else {
-                                    Err(flare_core::common::error::TransportError::system("Client not initialized".to_string()))
+                                    Err(flare_im_transport::common::error::TransportError::system("Client not initialized".to_string()))
                                 }
                             }
                         ).await {
@@ -638,7 +638,7 @@ struct ChatListener {
     // 待确认的消息ID集合（用于ACK处理）
     pending_acks: Arc<std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>>,
     // 客户端引用（用于发送ACK）
-    client: Arc<tokio::sync::Mutex<Option<flare_core::client::FlareClient>>>,
+    client: Arc<tokio::sync::Mutex<Option<flare_im_transport::client::FlareClient>>>,
 }
 
 #[async_trait]
@@ -747,7 +747,7 @@ impl MessageListener for ChatListener {
     }
     async fn on_disconnect(
         &self,
-        reason: &flare_core::client::link::DisconnectReason,
+        reason: &flare_im_transport::client::link::DisconnectReason,
     ) -> Result<()> {
         warn!("🔴 连接断开: {}", reason);
         Ok(())
@@ -858,7 +858,7 @@ impl ChatListener {
         // 序列化
         let mut payload = Vec::new();
         ack.encode(&mut payload).map_err(|e| {
-            flare_core::common::error::TransportError::serialization_error(format!(
+            flare_im_transport::common::error::TransportError::serialization_error(format!(
                 "Failed to encode Ack: {}",
                 e
             ))
@@ -875,17 +875,17 @@ impl ChatListener {
         }
 
         // 创建ACK命令
-        let ack_cmd = flare_core::common::protocol::PayloadCommand {
-            r#type: flare_core::common::protocol::payload_command::Type::Ack as i32,
+        let ack_cmd = flare_im_transport::common::protocol::PayloadCommand {
+            r#type: flare_im_transport::common::protocol::payload_command::Type::Ack as i32,
             message_id: message_id.to_string(),
             payload,
             metadata,
             seq: 0,
         };
 
-        let ack_frame = flare_core::common::protocol::frame_with_payload_command(
+        let ack_frame = flare_im_transport::common::protocol::frame_with_payload_command(
             ack_cmd,
-            flare_core::common::protocol::Reliability::AtLeastOnce,
+            flare_im_transport::common::protocol::Reliability::AtLeastOnce,
         );
 
         // 发送ACK
@@ -894,7 +894,7 @@ impl ChatListener {
             client.send_frame(&ack_frame).await?;
             debug!(message_id = %message_id, "客户端ACK已发送");
         } else {
-            return Err(flare_core::common::error::TransportError::system(
+            return Err(flare_im_transport::common::error::TransportError::system(
                 "Client not initialized".to_string(),
             ));
         }

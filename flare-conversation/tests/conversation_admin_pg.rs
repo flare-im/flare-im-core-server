@@ -10,7 +10,7 @@ use std::sync::Arc;
 use chrono::{DateTime, TimeZone, Utc};
 use flare_conversation::domain::repository::ConversationAdminRepository;
 use flare_conversation::infrastructure::persistence::PostgresConversationAdminRepository;
-use flare_server_core::error::ErrorCode;
+use flare_im_server_runtime::error::ErrorCode;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 

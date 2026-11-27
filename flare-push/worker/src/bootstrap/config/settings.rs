@@ -11,9 +11,9 @@ use flare_im_core_service_kit::config::{
     FlareAppConfig, PushVendorGovernanceConfig, PushWorkerVendorsConfig,
 };
 use flare_im_core_service_kit::metrics::MetricsEndpointConfig;
-use flare_server_core::error::{FlareError, Result};
-use flare_server_core::mq::kafka::{KafkaConsumerConfig, KafkaProducerConfig};
-use flare_server_core::mq::nats::{
+use flare_im_server_runtime::error::{FlareError, Result};
+use flare_im_server_runtime::mq::kafka::{KafkaConsumerConfig, KafkaProducerConfig};
+use flare_im_server_runtime::mq::nats::{
     NatsConsumerConfig, NatsProducerConfig, NatsStreamSpec, default_stream_specs,
 };
 
@@ -355,8 +355,8 @@ impl PushWorkerConfig {
             non_empty_env("FLARE_CORE_PUSH_WORKER_MOBILE_APPLICATIONS_FILE");
         let mobile_snapshot_file = non_empty_env("FLARE_CORE_PUSH_WORKER_MOBILE_SNAPSHOT_FILE");
         if mobile_applications_file.is_some() && mobile_snapshot_file.is_some() {
-            return Err(flare_server_core::FlareError::localized(
-                flare_server_core::ErrorCode::InvalidParameter,
+            return Err(flare_im_server_runtime::FlareError::localized(
+                flare_im_server_runtime::ErrorCode::InvalidParameter,
                 "choose exactly one mobile credential source",
             ));
         }

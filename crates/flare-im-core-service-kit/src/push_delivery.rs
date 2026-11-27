@@ -18,11 +18,13 @@
 
 use std::sync::Arc;
 
-use flare_server_core::context::Ctx;
-use flare_server_core::error::{ErrorBuilder, ErrorCode, FlareError, Result};
-use flare_server_core::grpc::middleware::signed_context::verify_signed_context_metadata;
-use flare_server_core::mq::consumer::{ConsumerError, Message, MessageHandler, MessageResult};
-use flare_server_core::{
+use flare_im_server_runtime::context::Ctx;
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError, Result};
+use flare_im_server_runtime::grpc::middleware::signed_context::verify_signed_context_metadata;
+use flare_im_server_runtime::mq::consumer::{
+    ConsumerError, Message, MessageHandler, MessageResult,
+};
+use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, SignedContextVerifier,
 };
 
@@ -210,7 +212,7 @@ impl BrokerRecordIdentity {
             ))
             .map_err(|_| unavailable("broker record attestation could not be signed".into()))?;
         let mut carrier = tonic::Request::new(());
-        flare_server_core::set_signed_context_token(&mut carrier, &token)
+        flare_im_server_runtime::set_signed_context_token(&mut carrier, &token)
             .map_err(|_| unavailable("broker record attestation is not a valid header".into()))?;
         let verified = verify_signed_context_metadata(carrier.metadata(), &self.verifier)
             .map_err(|_| unavailable("broker record attestation did not verify".into()))?;
@@ -390,7 +392,7 @@ mod tests {
 
     #[test]
     fn broker_record_identity_is_a_verified_service_context() {
-        use flare_server_core::grpc::middleware::signed_context::VerifiedContext;
+        use flare_im_server_runtime::grpc::middleware::signed_context::VerifiedContext;
         let (private, public) = key_pair();
         let identity = BrokerRecordIdentity::new(
             PushDeliveryMode::BrokerIsolated,
@@ -450,7 +452,7 @@ mod tests {
             &self,
             message: Message,
         ) -> std::result::Result<MessageResult, ConsumerError> {
-            use flare_server_core::grpc::middleware::signed_context::VerifiedContext;
+            use flare_im_server_runtime::grpc::middleware::signed_context::VerifiedContext;
             let ctx = &message.context.ctx;
             let actor = ctx
                 .get_data::<VerifiedContext>()
@@ -470,8 +472,8 @@ mod tests {
     }
 
     fn record(tenant: Option<&str>) -> Message {
-        use flare_server_core::context::Context;
-        use flare_server_core::mq::consumer::{ContentType, MessageContext};
+        use flare_im_server_runtime::context::Context;
+        use flare_im_server_runtime::mq::consumer::{ContentType, MessageContext};
         let mut ctx = Context::with_request_id("req-1");
         if let Some(tenant) = tenant {
             ctx = ctx.with_tenant_id(tenant);

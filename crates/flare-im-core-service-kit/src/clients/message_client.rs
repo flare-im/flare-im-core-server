@@ -1,4 +1,4 @@
-use flare_server_core::error::Result;
+use flare_im_server_runtime::error::Result;
 use tonic::transport::Channel;
 
 use crate::clients::Ctx;
@@ -15,7 +15,7 @@ pub struct MessageSendServiceClientWrapper {
 
 impl MessageSendServiceClientWrapper {
     fn request_with_ctx<T>(ctx: &Ctx, payload: T) -> tonic::Request<T> {
-        flare_server_core::request_with_context(payload, ctx)
+        flare_im_server_runtime::request_with_context(payload, ctx)
     }
 
     pub fn from_channel(channel: Channel) -> Self {
@@ -57,7 +57,7 @@ impl MessageSendServiceClientWrapper {
         token: &str,
     ) -> std::result::Result<SendMessageResponse, tonic::Status> {
         let mut request = tonic::Request::new(request);
-        flare_server_core::grpc::client::set_signed_context_token(&mut request, token)?;
+        flare_im_server_runtime::grpc::client::set_signed_context_token(&mut request, token)?;
         Ok(self.client.send_message(request).await?.into_inner())
     }
 
@@ -155,7 +155,7 @@ pub struct MessageEventServiceClientWrapper {
 
 impl MessageEventServiceClientWrapper {
     fn request_with_ctx<T>(ctx: &Ctx, payload: T) -> tonic::Request<T> {
-        flare_server_core::request_with_context(payload, ctx)
+        flare_im_server_runtime::request_with_context(payload, ctx)
     }
 
     pub fn from_channel(channel: Channel) -> Self {
@@ -181,7 +181,7 @@ impl MessageEventServiceClientWrapper {
         request: ExecuteEventRequest,
     ) -> std::result::Result<(), tonic::Status> {
         let mut request = Self::request_with_ctx(ctx, request);
-        flare_server_core::set_signed_context_token(&mut request, signed)?;
+        flare_im_server_runtime::set_signed_context_token(&mut request, signed)?;
         self.client.execute_event(request).await?;
         Ok(())
     }
@@ -195,7 +195,7 @@ pub struct MessageActionServiceClientWrapper {
 
 impl MessageActionServiceClientWrapper {
     fn request_with_ctx<T>(ctx: &Ctx, payload: T) -> tonic::Request<T> {
-        flare_server_core::request_with_context(payload, ctx)
+        flare_im_server_runtime::request_with_context(payload, ctx)
     }
 
     pub fn from_channel(channel: Channel) -> Self {
@@ -223,7 +223,7 @@ impl MessageActionServiceClientWrapper {
         request: RecallMessageRequest,
     ) -> std::result::Result<RecallMessageResponse, tonic::Status> {
         let mut request = Self::request_with_ctx(ctx, request);
-        flare_server_core::set_signed_context_token(&mut request, signed)?;
+        flare_im_server_runtime::set_signed_context_token(&mut request, signed)?;
         let response = self.client.recall_message(request).await?;
         Ok(response.into_inner())
     }

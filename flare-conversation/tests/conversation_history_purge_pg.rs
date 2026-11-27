@@ -24,8 +24,8 @@ use flare_conversation::infrastructure::persistence::redis_presence::RedisPresen
 use flare_grpc_proto::conversation::{
     PurgeConversationHistoryRequest, PurgeConversationHistoryResponse,
 };
-use flare_server_core::context::Context;
-use flare_server_core::error::ErrorCode;
+use flare_im_server_runtime::context::Context;
+use flare_im_server_runtime::error::ErrorCode;
 use prost::Message as _;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
@@ -502,7 +502,7 @@ impl MessageCacheInvalidator for RecordingInvalidator {
         tenant_id: &str,
         conversation_id: &str,
         message_ids: &[String],
-    ) -> flare_server_core::error::Result<()> {
+    ) -> flare_im_server_runtime::error::Result<()> {
         let mut sorted = message_ids.to_vec();
         sorted.sort();
         self.calls
@@ -510,7 +510,7 @@ impl MessageCacheInvalidator for RecordingInvalidator {
             .unwrap()
             .push((tenant_id.into(), conversation_id.into(), sorted));
         if self.fail.load(Ordering::SeqCst) {
-            return Err(flare_server_core::error::ErrorBuilder::new(
+            return Err(flare_im_server_runtime::error::ErrorBuilder::new(
                 ErrorCode::NetworkError,
                 "injected cache outage",
             )

@@ -2,7 +2,7 @@
 
 use crate::domain::model::Event;
 use flare_im_core_contracts::Ctx;
-use flare_server_core::error::Result;
+use flare_im_server_runtime::error::Result;
 
 /// 事件流中与待应用事件同一位置 `(tenant_id, conversation_id, seq)` 上已有的事件与它的关系。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

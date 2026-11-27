@@ -1,6 +1,6 @@
 use flare_grpc_proto::sync::sync_service_server::SyncServiceServer;
 use flare_im_core_contracts::service_names::SYNC_ORCHESTRATOR;
-use flare_server_core::error::Result;
+use flare_im_server_runtime::error::Result;
 use tonic::transport::Server;
 
 use crate::interface::grpc::SyncOrchestratorGrpcHandler;
@@ -38,7 +38,7 @@ impl ApplicationBootstrap {
         // 随下游读原样转发。
         let read_layer =
             flare_im_core_service_kit::signed_read::signed_read_layer_from_env(SYNC_ORCHESTRATOR)?
-                .allow_actor_types([flare_server_core::SignedActorType::User]);
+                .allow_actor_types([flare_im_server_runtime::SignedActorType::User]);
         let handler = SyncOrchestratorGrpcHandler::new();
         let runtime = runtime_plan.service_runtime().add_spawn_with_shutdown(
             "sync-orchestrator-grpc",
@@ -66,6 +66,6 @@ impl ApplicationBootstrap {
                 })
             })
             .await
-            .map_err(flare_server_core::error::FlareError::from)
+            .map_err(flare_im_server_runtime::error::FlareError::from)
     }
 }

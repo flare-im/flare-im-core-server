@@ -3,7 +3,7 @@
 //! 用户级设置每个（租户，用户）一份，跨会话、跨设备，核心只存取与校验，怎么用由推送判定（规则
 //! crate）决定。没有存过的用户按默认值处理：没有勿扰时段、完整预览、多端延迟，版本为 0。
 
-use flare_server_core::error::{ErrorBuilder, ErrorCode, FlareError, Result};
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError, Result};
 
 /// 一天的分钟数：勿扰的起止分钟取 `0..MINUTES_PER_DAY`。
 pub const MINUTES_PER_DAY: u32 = 1440;

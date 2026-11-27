@@ -16,9 +16,9 @@ use flare_grpc_proto::control::{
 };
 use flare_im_core_contracts::domain::tenant::TenantStatus;
 use flare_im_core_service_kit::staff_context::{VerifiedStaff, require_staff};
-use flare_server_core::SignedContextVerifier;
-use flare_server_core::auth::core_admin::permission::{CAPABILITIES_READ, TENANT_READ};
-use flare_server_core::error::grpc::IntoGrpc;
+use flare_im_server_runtime::SignedContextVerifier;
+use flare_im_server_runtime::auth::core_admin::permission::{CAPABILITIES_READ, TENANT_READ};
+use flare_im_server_runtime::error::grpc::IntoGrpc;
 use prost_types::Timestamp;
 use tonic::{Request, Response, Status};
 
@@ -165,8 +165,8 @@ mod tests {
     use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
     use flare_im_core_contracts::domain::tenant::{TenantCoreQuota, TenantQuota};
     use flare_im_core_service_kit::control_auth::{CORE_PROJECTION_AUDIENCE, PLATFORM_ISSUER};
-    use flare_server_core::auth::{KeySet, kid};
-    use flare_server_core::{SignedActorType, SignedContextIdentity, SignedContextSigner};
+    use flare_im_server_runtime::auth::{KeySet, kid};
+    use flare_im_server_runtime::{SignedActorType, SignedContextIdentity, SignedContextSigner};
     use tonic::Code;
 
     use super::*;
@@ -180,7 +180,7 @@ mod tests {
         async fn tenant_runtime(
             &self,
             tenant_id: &str,
-        ) -> flare_server_core::error::Result<Option<TenantRuntimeView>> {
+        ) -> flare_im_server_runtime::error::Result<Option<TenantRuntimeView>> {
             Ok(self.0.get(tenant_id).cloned())
         }
     }
@@ -303,7 +303,7 @@ mod tests {
             Code::Unauthenticated
         );
         // 平台断言放在 authorization 里不是身份。
-        let platform = flare_server_core::TokenService::from_ed25519_private_key(
+        let platform = flare_im_server_runtime::TokenService::from_ed25519_private_key(
             &pem([55; 32]).0,
             PLATFORM_ISSUER,
             60,

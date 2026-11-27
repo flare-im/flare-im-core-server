@@ -14,8 +14,8 @@ use axum::http::{HeaderValue, header::RETRY_AFTER};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use flare_im_core_service_kit::gateway::RateLimitConfig;
-use flare_server_core::error::{ErrorBuilder, ErrorCode};
-use flare_server_core::http::HttpApiError;
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode};
+use flare_im_server_runtime::http::HttpApiError;
 
 /// 不计入限流的路径：健康检查。
 const UNLIMITED_PATHS: &[&str] = &["/health"];

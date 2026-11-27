@@ -4,7 +4,7 @@ use crate::domain::{
     model::{MediaOwnerKind, MediaPurpose, ObjectStat, UploadContext},
     repository::MediaObjectRepository,
 };
-use flare_server_core::error::{ErrorCode, Result as DomainResult};
+use flare_im_server_runtime::error::{ErrorCode, Result as DomainResult};
 use std::sync::{
     Mutex,
     atomic::{AtomicBool, Ordering},
@@ -53,7 +53,7 @@ impl MediaObjectRepository for Objects {
     }
     async fn presign_object(&self, key: &str, ttl: i64) -> DomainResult<String> {
         if self.fail_sign.load(Ordering::SeqCst) {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::ServiceUnavailable,
                 "signing unavailable"
             ));
@@ -74,7 +74,7 @@ impl MediaObjectRepository for Objects {
     async fn read_object_bounded(&self, key: &str, limit: u64) -> DomainResult<Vec<u8>> {
         let bytes = self.bytes.lock().unwrap().get(key).unwrap().clone();
         if bytes.len() as u64 > limit {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::InvalidParameter,
                 "too large"
             ));

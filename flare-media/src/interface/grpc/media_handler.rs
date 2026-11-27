@@ -21,10 +21,10 @@ use flare_grpc_proto::media::{
     UploadMultipartChunkResponse,
 };
 use flare_im_core_service_kit::audit_effects::durable::StaffAudit;
-use flare_server_core::auth::core_admin::permission::{MEDIAS_READ, MEDIAS_WRITE};
-use flare_server_core::context::Ctx;
-use flare_server_core::error::grpc::IntoGrpc;
-use flare_server_core::{
+use flare_im_server_runtime::auth::core_admin::permission::{MEDIAS_READ, MEDIAS_WRITE};
+use flare_im_server_runtime::context::Ctx;
+use flare_im_server_runtime::error::grpc::IntoGrpc;
+use flare_im_server_runtime::{
     SignedContextLayer, SignedContextService, SignedContextVerifier, VerifiedContext,
 };
 use prost_types::Timestamp;
@@ -774,8 +774,10 @@ pub fn authenticated_media_service(
     handler: MediaGrpcHandler,
     verifier: SignedContextVerifier,
 ) -> SignedContextService<MediaServiceServer<MediaGrpcHandler>> {
-    SignedContextLayer::new(verifier.require_staff_kid([flare_server_core::auth::kid::GATEWAY]))
-        .layer(MediaServiceServer::new(handler))
+    SignedContextLayer::new(
+        verifier.require_staff_kid([flare_im_server_runtime::auth::kid::GATEWAY]),
+    )
+    .layer(MediaServiceServer::new(handler))
 }
 
 /// 身份只来自签名层注入的已验上下文。即便 handler 被错误地挂在没有签名层的
@@ -814,7 +816,7 @@ fn upload_tenant(ctx: &Ctx) -> Result<String, Status> {
 /// 管理操作只接受具体应用的 Staff 与当前路由权限；有效 User/System/TenantAdmin 也不能代用。
 fn require_media_admin(ctx: &Ctx, permission: &str) -> Result<(), Status> {
     crate::domain::service::require_tenant(ctx).into_grpc()?;
-    flare_server_core::require_staff_permission(ctx, permission).map(|_| ())
+    flare_im_server_runtime::require_staff_permission(ctx, permission).map(|_| ())
 }
 
 #[cfg(test)]

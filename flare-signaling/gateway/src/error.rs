@@ -1,18 +1,18 @@
-//! Server-core 到 flare-core 的错误边界转换。
+//! Server-core 到 flare-im-transport 的错误边界转换。
 
-use flare_core::common::error::TransportError;
-use flare_core::common::error::code::ErrorCode as CoreErrorCode;
-use flare_server_core::error::ErrorCode as ServerErrorCode;
-use flare_server_core::error::FlareError as ServerFlareError;
+use flare_im_server_runtime::error::ErrorCode as ServerErrorCode;
+use flare_im_server_runtime::error::FlareError as ServerFlareError;
+use flare_im_transport::common::error::TransportError;
+use flare_im_transport::common::error::code::ErrorCode as CoreErrorCode;
 use tracing::warn;
 
-/// flare-server-core 的错误码在 flare-core 里没有对应码时用的兜底码。
+/// flare-im-server-runtime 的错误码在 flare-im-transport 里没有对应码时用的兜底码。
 ///
 /// 一般性的操作失败：不可重试，也不属于认证类，客户端不会因此去换令牌或终止会话。
 /// 原始的原因文本保留在错误的 `reason` 里。
 pub const FALLBACK_CORE_ERROR_CODE: CoreErrorCode = CoreErrorCode::OperationFailed;
 
-/// 将 `flare_server_core::error::FlareError` 转换为 `flare_core::common::error::TransportError`
+/// 将 `flare_im_server_runtime::error::FlareError` 转换为 `flare_im_transport::common::error::TransportError`
 pub fn server_error_to_core(error: ServerFlareError) -> TransportError {
     match error {
         ServerFlareError::Localized {
@@ -39,24 +39,24 @@ pub fn server_error_to_core(error: ServerFlareError) -> TransportError {
 
 /// 将 server error code 映射到 core error code。
 ///
-/// 两边的枚举不是同一个：flare-server-core 另有 `BadRequest`、`SyncCursorRegression` 与 HTTP
-/// 状态码一族，flare-core 没有。以前按内存表示直接转换，这些码会得到 flare-core 枚举里不存在的
-/// 判别值，属于未定义行为。现在逐个变体对照；flare-core 表达不了的用
+/// 两边的枚举不是同一个：flare-im-server-runtime 另有 `BadRequest`、`SyncCursorRegression` 与 HTTP
+/// 状态码一族，flare-im-transport 没有。以前按内存表示直接转换，这些码会得到 flare-im-transport 枚举里不存在的
+/// 判别值，属于未定义行为。现在逐个变体对照；flare-im-transport 表达不了的用
 /// [`FALLBACK_CORE_ERROR_CODE`] 并记一条 warn。
 fn map_server_code_to_core(server_code: ServerErrorCode) -> CoreErrorCode {
     core_code_for(server_code).unwrap_or_else(|| {
         warn!(
             server_code = ?server_code,
             fallback = FALLBACK_CORE_ERROR_CODE.as_str(),
-            "server error code has no flare-core equivalent, using the fallback code"
+            "server error code has no flare-im-transport equivalent, using the fallback code"
         );
         FALLBACK_CORE_ERROR_CODE
     })
 }
 
-/// flare-core 中与 `server_code` 对应的错误码；没有对应码时为 `None`。
+/// flare-im-transport 中与 `server_code` 对应的错误码；没有对应码时为 `None`。
 ///
-/// 不写通配分支：flare-server-core 新增变体时这里编译失败，必须在这里决定它的映射。
+/// 不写通配分支：flare-im-server-runtime 新增变体时这里编译失败，必须在这里决定它的映射。
 fn core_code_for(server_code: ServerErrorCode) -> Option<CoreErrorCode> {
     use CoreErrorCode as C;
     use ServerErrorCode as S;
@@ -121,7 +121,7 @@ fn core_code_for(server_code: ServerErrorCode) -> Option<CoreErrorCode> {
         S::OperationTimeout => C::OperationTimeout,
         S::UnknownError => C::UnknownError,
 
-        // 以下只有 flare-server-core 有，按语义归到 flare-core 的码
+        // 以下只有 flare-im-server-runtime 有，按语义归到 flare-im-transport 的码
         S::BadRequest | S::HttpBadRequest | S::HttpUnprocessableEntity => C::InvalidParameter,
         S::HttpUnauthorized => C::AuthenticationFailed,
         S::HttpForbidden => C::PermissionDenied,
@@ -131,7 +131,7 @@ fn core_code_for(server_code: ServerErrorCode) -> Option<CoreErrorCode> {
         S::HttpInternalServerError => C::InternalError,
         S::HttpBadGateway | S::HttpServiceUnavailable => C::ServiceUnavailable,
 
-        // flare-core 没有能表达的码：同步游标回退（应重拉快照）、资源不存在、冲突
+        // flare-im-transport 没有能表达的码：同步游标回退（应重拉快照）、资源不存在、冲突
         S::SyncCursorRegression | S::HttpNotFound | S::HttpConflict => return None,
     };
     Some(code)
@@ -141,13 +141,13 @@ fn core_code_for(server_code: ServerErrorCode) -> Option<CoreErrorCode> {
 mod tests {
     use super::*;
 
-    /// flare-server-core 的全部错误码。枚举没有迭代器，按 `from_u32` 扫一遍数字空间
+    /// flare-im-server-runtime 的全部错误码。枚举没有迭代器，按 `from_u32` 扫一遍数字空间
     /// （HTTP 一族用 400–504，其余在 1000–9999）。
     fn all_server_codes() -> Vec<ServerErrorCode> {
         (0..=10_000).filter_map(ServerErrorCode::from_u32).collect()
     }
 
-    /// 只有 flare-server-core 才有的码，以及它们在 flare-core 里的归宿（`None` = 兜底）。
+    /// 只有 flare-im-server-runtime 才有的码，以及它们在 flare-im-transport 里的归宿（`None` = 兜底）。
     fn server_only_codes() -> Vec<(ServerErrorCode, Option<CoreErrorCode>)> {
         use CoreErrorCode as C;
         use ServerErrorCode as S;
@@ -180,8 +180,8 @@ mod tests {
         }
     }
 
-    /// 每个 server-core 码都映射成 flare-core 枚举里真实存在的变体。按内存表示转换时，
-    /// `BadRequest`（9005）等码得到的判别值在 flare-core 里不存在，这里会失败。
+    /// 每个 server-core 码都映射成 flare-im-transport 枚举里真实存在的变体。按内存表示转换时，
+    /// `BadRequest`（9005）等码得到的判别值在 flare-im-transport 里不存在，这里会失败。
     #[test]
     fn every_server_code_maps_to_a_real_core_variant() {
         for server_code in all_server_codes() {
@@ -189,7 +189,7 @@ mod tests {
             let raw = map_server_code_to_core(server_code).as_u32();
             assert!(
                 CoreErrorCode::from_u32(raw).is_some(),
-                "{server_code:?} became the invalid flare-core discriminant {raw}"
+                "{server_code:?} became the invalid flare-im-transport discriminant {raw}"
             );
         }
     }
@@ -234,7 +234,7 @@ mod tests {
         assert!(!FALLBACK_CORE_ERROR_CODE.is_retryable());
         assert_ne!(
             FALLBACK_CORE_ERROR_CODE.category(),
-            flare_core::common::error::ErrorCategory::Authentication
+            flare_im_transport::common::error::ErrorCategory::Authentication
         );
     }
 

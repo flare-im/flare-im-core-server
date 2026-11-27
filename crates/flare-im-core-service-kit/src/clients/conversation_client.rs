@@ -1,4 +1,4 @@
-use flare_server_core::error::Result;
+use flare_im_server_runtime::error::Result;
 use tonic::transport::Channel;
 
 use crate::clients::Ctx;
@@ -29,11 +29,11 @@ impl ConversationReadServiceClientWrapper {
         signed: Option<&str>,
         payload: T,
     ) -> Result<tonic::Request<T>> {
-        let mut request = flare_server_core::request_with_context(payload, ctx);
+        let mut request = flare_im_server_runtime::request_with_context(payload, ctx);
         match signed {
-            Some(token) => flare_server_core::set_signed_context_token(&mut request, token)?,
+            Some(token) => flare_im_server_runtime::set_signed_context_token(&mut request, token)?,
             None => {
-                if !flare_server_core::forward_signed_context(&mut request, ctx)? {
+                if !flare_im_server_runtime::forward_signed_context(&mut request, ctx)? {
                     return Err(super::unsigned_read());
                 }
             }
@@ -158,7 +158,7 @@ pub struct ConversationManageServiceClientWrapper {
 
 impl ConversationManageServiceClientWrapper {
     fn request_with_ctx<T>(ctx: &Ctx, payload: T) -> tonic::Request<T> {
-        flare_server_core::request_with_context(payload, ctx)
+        flare_im_server_runtime::request_with_context(payload, ctx)
     }
 
     pub fn from_channel(channel: Channel) -> Self {

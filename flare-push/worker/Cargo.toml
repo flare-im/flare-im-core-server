@@ -12,8 +12,8 @@ name = "flare-push-worker"
 path = "src/main.rs"
 
 [dependencies]
-flare-server-core = { workspace = true, features = ["nats", "kafka"] }
-flare-core-runtime = { workspace = true }
+flare-im-server-runtime = { workspace = true, features = ["nats", "kafka"] }
+flare-im-server-runtime-runtime = { workspace = true }
 flare-proto = { workspace = true }
 flare-grpc-proto = { workspace = true }
 # 通知文案模板（与客户端引擎共用一份）；提示规则也在这个 crate 里
@@ -57,8 +57,8 @@ regex = "1.12"
 ed25519-dalek = { version = "2", features = ["pkcs8", "pem"] }
 # 厂商令牌测试现生成 APNs（P-256）与 FCM（RSA）测试密钥；aws-lc 已随 rustls 在依赖树里
 aws-lc-rs = "1"
-# JWT 后端互验：flare-server-core 的令牌服务（HS256 接入令牌、EdDSA 内部上下文）
-flare-server-core = { workspace = true, features = ["auth"] }
+# JWT 后端互验：flare-im-server-runtime 的令牌服务（HS256 接入令牌、EdDSA 内部上下文）
+flare-im-server-runtime = { workspace = true, features = ["auth"] }
 
 [lints]
 workspace = true

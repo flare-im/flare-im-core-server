@@ -216,7 +216,7 @@ mod tests {
     use std::sync::Mutex;
     use std::sync::atomic::AtomicUsize;
 
-    use flare_server_core::error::{FlareError, Result};
+    use flare_im_server_runtime::error::{FlareError, Result};
 
     use super::*;
 

@@ -6,7 +6,7 @@ use flare_grpc_proto::storage::{
     QueryMessagesBySeqRequest, storage_reader_service_client::StorageReaderServiceClient,
 };
 use flare_im_core_service_kit::ServiceClient;
-use flare_server_core::{
+use flare_im_server_runtime::{
     context::Context,
     error::{ErrorCode, Result},
 };
@@ -34,7 +34,7 @@ impl Reader {
             Target::Static(
                 flare_im_core_service_kit::discovery::connect_static_channel_lazy(url.trim())
                     .map_err(|_| {
-                        flare_server_core::flare_err!(
+                        flare_im_server_runtime::flare_err!(
                             ErrorCode::ConfigurationError,
                             "invalid Media Storage Reader endpoint"
                         )
@@ -43,7 +43,7 @@ impl Reader {
         } else if let Some(discover) = flare_im_core_service_kit::discovery::create_discover(&name)
             .await
             .map_err(|_| {
-                flare_server_core::flare_err!(
+                flare_im_server_runtime::flare_err!(
                     ErrorCode::ConfigurationError,
                     "Media Storage Reader discovery unavailable"
                 )
@@ -58,7 +58,7 @@ impl Reader {
                     ),
                 )
                 .map_err(|_| {
-                    flare_server_core::flare_err!(
+                    flare_im_server_runtime::flare_err!(
                         ErrorCode::ConfigurationError,
                         "invalid Media Storage Reader endpoint"
                     )
@@ -78,7 +78,7 @@ impl Reader {
                 )
                 .await
                 .map_err(|_| {
-                    flare_server_core::flare_err!(
+                    flare_im_server_runtime::flare_err!(
                         ErrorCode::ServiceUnavailable,
                         "message attachment reader unavailable"
                     )
@@ -96,13 +96,12 @@ impl MessageAttachmentReader for Reader {
         conversation_id: &str,
         message_seq: i64,
     ) -> Result<Option<flare_proto::common::Message>> {
-        if ctx
-            .actor()
-            .is_some_and(|actor| actor.actor_type == flare_server_core::context::ActorType::Staff)
-        {
-            flare_server_core::require_staff_permission(ctx, "core:messages:read").map_err(
+        if ctx.actor().is_some_and(|actor| {
+            actor.actor_type == flare_im_server_runtime::context::ActorType::Staff
+        }) {
+            flare_im_server_runtime::require_staff_permission(ctx, "core:messages:read").map_err(
                 |_| {
-                    flare_server_core::flare_err!(
+                    flare_im_server_runtime::flare_err!(
                         ErrorCode::PermissionDenied,
                         "message inspection permission required"
                     )
@@ -138,8 +137,10 @@ impl MessageAttachmentReader for Reader {
                         }),
                         ..Default::default()
                     });
-                if !flare_server_core::forward_signed_context(&mut request, ctx).unwrap_or(false) {
-                    return Err(flare_server_core::flare_err!(
+                if !flare_im_server_runtime::forward_signed_context(&mut request, ctx)
+                    .unwrap_or(false)
+                {
+                    return Err(flare_im_server_runtime::flare_err!(
                         ErrorCode::PermissionDenied,
                         "verified message reader context required"
                     ));
@@ -148,14 +149,14 @@ impl MessageAttachmentReader for Reader {
                     .search_messages(request)
                     .await
                     .map_err(|_| {
-                        flare_server_core::flare_err!(
+                        flare_im_server_runtime::flare_err!(
                             ErrorCode::ServiceUnavailable,
                             "message attachment reader unavailable"
                         )
                     })?
                     .into_inner();
                 if response.messages.len() > 1 {
-                    return Err(flare_server_core::flare_err!(
+                    return Err(flare_im_server_runtime::flare_err!(
                         ErrorCode::ServiceUnavailable,
                         "invalid message attachment reader response"
                     ));
@@ -165,14 +166,14 @@ impl MessageAttachmentReader for Reader {
             return tokio::time::timeout(Duration::from_secs(3), call)
                 .await
                 .map_err(|_| {
-                    flare_server_core::flare_err!(
+                    flare_im_server_runtime::flare_err!(
                         ErrorCode::ServiceUnavailable,
                         "message attachment reader unavailable"
                     )
                 })?;
         }
         let user = ctx.user_id().filter(|id| !id.is_empty()).ok_or_else(|| {
-            flare_server_core::flare_err!(
+            flare_im_server_runtime::flare_err!(
                 ErrorCode::PermissionDenied,
                 "message attachment requires a User"
             )
@@ -186,13 +187,15 @@ impl MessageAttachmentReader for Reader {
                 user_id: user.into(),
                 include_burned_placeholder: false,
             });
-            if !flare_server_core::forward_signed_context(&mut request, ctx).map_err(|_| {
-                flare_server_core::flare_err!(
-                    ErrorCode::PermissionDenied,
-                    "verified message reader context required"
-                )
-            })? {
-                return Err(flare_server_core::flare_err!(
+            if !flare_im_server_runtime::forward_signed_context(&mut request, ctx).map_err(
+                |_| {
+                    flare_im_server_runtime::flare_err!(
+                        ErrorCode::PermissionDenied,
+                        "verified message reader context required"
+                    )
+                },
+            )? {
+                return Err(flare_im_server_runtime::flare_err!(
                     ErrorCode::PermissionDenied,
                     "verified message reader context required"
                 ));
@@ -202,14 +205,14 @@ impl MessageAttachmentReader for Reader {
                 .query_messages_by_seq(request)
                 .await
                 .map_err(|_| {
-                    flare_server_core::flare_err!(
+                    flare_im_server_runtime::flare_err!(
                         ErrorCode::ServiceUnavailable,
                         "message attachment reader unavailable"
                     )
                 })?
                 .into_inner();
             if response.messages.len() > 1 {
-                return Err(flare_server_core::flare_err!(
+                return Err(flare_im_server_runtime::flare_err!(
                     ErrorCode::ServiceUnavailable,
                     "invalid message attachment reader response"
                 ));
@@ -219,7 +222,7 @@ impl MessageAttachmentReader for Reader {
         tokio::time::timeout(Duration::from_secs(3), call)
             .await
             .map_err(|_| {
-                flare_server_core::flare_err!(
+                flare_im_server_runtime::flare_err!(
                     ErrorCode::ServiceUnavailable,
                     "message attachment reader unavailable"
                 )

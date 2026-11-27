@@ -1,9 +1,9 @@
-//! Supervisor error helpers on top of `flare_server_core::error`.
+//! Supervisor error helpers on top of `flare_im_server_runtime::error`.
 //!
 //! The supervisor only reports operator-facing failures, so every error is a
 //! `FlareError::system` carrying the failed step and its cause.
 
-pub use flare_server_core::error::{FlareError, Result};
+pub use flare_im_server_runtime::error::{FlareError, Result};
 
 /// Attach the failed step to an error or a missing value.
 pub trait Context<T> {

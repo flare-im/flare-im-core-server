@@ -1,9 +1,9 @@
 //! 消息/ACK/事件/DATA/设备状态处理：实现 ServerEventHandler，按命令类型解码 flare-proto 并委托应用层。
 
 use async_trait::async_trait;
-use flare_core::common::error::{Result as CoreResult, TransportError};
-use flare_core::common::protocol::{Frame, NotificationCommand, PayloadCommand};
-use flare_core::server::events::handler::ServerEventHandler;
+use flare_im_transport::common::error::{Result as CoreResult, TransportError};
+use flare_im_transport::common::protocol::{Frame, NotificationCommand, PayloadCommand};
+use flare_im_transport::server::events::handler::ServerEventHandler;
 use tracing::{debug, error, instrument};
 
 use crate::application::EventUplinkOutcome;
@@ -18,8 +18,8 @@ use crate::interface::link::frames::{
     decode_message_payload,
 };
 
-fn proto_ack_error_code(code: flare_core::common::error::ErrorCode) -> i32 {
-    use flare_core::common::error::ErrorCode as CoreCode;
+fn proto_ack_error_code(code: flare_im_transport::common::error::ErrorCode) -> i32 {
+    use flare_im_transport::common::error::ErrorCode as CoreCode;
     use flare_proto::common::ErrorCode as ProtoCode;
 
     match code {
@@ -174,7 +174,7 @@ impl ServerEventHandler for LongConnectionHandler {
 
     async fn handle_custom_command(
         &self,
-        _command: &flare_core::common::protocol::CustomCommand,
+        _command: &flare_im_transport::common::protocol::CustomCommand,
         _connection_id: &str,
     ) -> CoreResult<Option<Frame>> {
         Ok(None)
@@ -261,7 +261,7 @@ impl LongConnectionHandler {
 
     /// 事件发送处理：解码 Event → SendEventCommand → SendHandler → **必须**返回下行 Frame。
     ///
-    /// 若返回 `None`，flare-core 会发送通用自动 ACK，破坏 `EventAck` 协议。
+    /// 若返回 `None`，flare-im-transport 会发送通用自动 ACK，破坏 `EventAck` 协议。
     async fn handle_event_send(
         &self,
         command: &PayloadCommand,

@@ -17,8 +17,8 @@ use flare_grpc_proto::capability::{
 };
 use flare_im_core_service_kit::audit_effects::durable::StaffAudit;
 use flare_im_core_service_kit::staff_context::VerifiedStaff;
-use flare_server_core::auth::core_admin::PLATFORM_SCOPE_TENANT;
-use flare_server_core::auth::core_admin::permission::{HOOKS_PLATFORM_WRITE, HOOKS_WRITE};
+use flare_im_server_runtime::auth::core_admin::PLATFORM_SCOPE_TENANT;
+use flare_im_server_runtime::auth::core_admin::permission::{HOOKS_PLATFORM_WRITE, HOOKS_WRITE};
 use prost::Message;
 use tonic::{Request, Status};
 
@@ -404,7 +404,7 @@ fn test_staff(
         SigningKey,
         pkcs8::{EncodePrivateKey, EncodePublicKey},
     };
-    use flare_server_core::{
+    use flare_im_server_runtime::{
         SignedActorType, SignedContextIdentity, SignedContextSigner, SignedContextVerifier,
     };
     let key = SigningKey::from_bytes(&[91; 32]);
@@ -439,7 +439,7 @@ fn test_staff(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_server_core::utils::require_ctx_from_request;
+    use flare_im_server_runtime::utils::require_ctx_from_request;
 
     fn staff_with(tenant: &str, permission: &str, org: Option<&str>) -> HookAdministrator {
         test_staff("employee-7", tenant, "request-1", permission, org)
@@ -456,10 +456,10 @@ mod tests {
         assert_eq!(ctx.actor().unwrap().actor_id(), "employee-7");
         assert_eq!(
             ctx.actor().unwrap().actor_type,
-            flare_server_core::context::ActorType::Staff
+            flare_im_server_runtime::context::ActorType::Staff
         );
         assert!(
-            ctx.get_data::<flare_server_core::VerifiedContext>()
+            ctx.get_data::<flare_im_server_runtime::VerifiedContext>()
                 .is_some()
         );
         assert!(actor.require_tenant("tenant-a").is_ok());

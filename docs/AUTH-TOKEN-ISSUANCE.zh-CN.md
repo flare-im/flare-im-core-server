@@ -13,7 +13,7 @@
 
 | 形态 | 谁签发/刷新 | 谁校验 | 客户端拿 token 的方式 |
 |---|---|---|---|
-| **只用 core** | `flare-api-gateway` 暴露 `/api/v1/auth/tokens`（签发）与 `/api/v1/auth/tokens/refresh`（刷新），生命周期实现在 `flare-server-core::auth::issuer`，网关只做路由 | 各网关 `core_jwt` 模式 | **SDK 托管**：配置 `auth.tokenEndpoint`，`login(userId)` 不传 token，SDK 自己去网关取并到期前刷新 |
+| **只用 core** | `flare-api-gateway` 暴露 `/api/v1/auth/tokens`（签发）与 `/api/v1/auth/tokens/refresh`（刷新），生命周期实现在 `flare-im-server-runtime::auth::issuer`，网关只做路由 | 各网关 `core_jwt` 模式 | **SDK 托管**：配置 `auth.tokenEndpoint`，`login(userId)` 不传 token，SDK 自己去网关取并到期前刷新 |
 | **flare-im** | `flare-user` 登录返回 `im_connect_token`（`local_generate`），刷新走 `flare-user` 的 refresh；或 `hook` 模式由业务系统签 | 网关信任 IM Server issuer，或 `http_hook` 回调 IM Server | **应用托管**：IM SDK 已把 `im_connect_token` 作为显式 token 传给 core `login`，刷新后调 `update_access_token`（现状已如此，本次只验证不改） |
 | **自建业务** | 业务后端自己签（持有密钥或调网关签发接口，用 app 凭据） | `core_jwt`（trusted issuer）或 `http_hook` | **应用托管**：同上，业务 App 调自家登录接口拿 token，传给 `login(userId, token)`；监听 `TOKEN_EXPIRED` 后刷新并 `update_access_token` |
 
@@ -23,7 +23,7 @@
 ## 3. 网关 API（core-only 形态）
 
 原则遵守 `GATEWAY_SPEC.md`：网关不拥有 token 生命周期，签发/刷新/撤销实现下沉到
-`flare-server-core::auth::issuer::TokenIssuer`，网关只暴露路由、做入站鉴权与限流。
+`flare-im-server-runtime::auth::issuer::TokenIssuer`，网关只暴露路由、做入站鉴权与限流。
 
 ### 3.1 签发 `POST /api/v1/auth/tokens`
 

@@ -1,18 +1,18 @@
 use async_trait::async_trait;
-use flare_core::client::{ClientEventHandler, ObserverClientBuilder};
-use flare_core::common::MessageParser;
-use flare_core::common::compression::CompressionAlgorithm;
-use flare_core::common::config_types::{HeartbeatConfig, TransportProtocol};
-use flare_core::common::device::{DeviceInfo, DevicePlatform};
-use flare_core::common::error::Result;
-use flare_core::common::protocol::flare::core::commands::command::Type;
-use flare_core::common::protocol::flare::core::commands::notification_command::Type as NotifType;
-use flare_core::common::protocol::flare::core::commands::payload_command::Type as MsgType;
-use flare_core::common::protocol::flare::core::commands::system_command::Type as SysType;
-use flare_core::common::protocol::{
+use flare_im_transport::client::{ClientEventHandler, ObserverClientBuilder};
+use flare_im_transport::common::MessageParser;
+use flare_im_transport::common::compression::CompressionAlgorithm;
+use flare_im_transport::common::config_types::{HeartbeatConfig, TransportProtocol};
+use flare_im_transport::common::device::{DeviceInfo, DevicePlatform};
+use flare_im_transport::common::error::Result;
+use flare_im_transport::common::protocol::flare::core::commands::command::Type;
+use flare_im_transport::common::protocol::flare::core::commands::notification_command::Type as NotifType;
+use flare_im_transport::common::protocol::flare::core::commands::payload_command::Type as MsgType;
+use flare_im_transport::common::protocol::flare::core::commands::system_command::Type as SysType;
+use flare_im_transport::common::protocol::{
     Frame, Reliability, frame_with_message_command, generate_message_id, send_message,
 };
-use flare_core::transport::events::{ConnectionEvent, ConnectionObserver};
+use flare_im_transport::transport::events::{ConnectionEvent, ConnectionObserver};
 use prost::Message;
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
@@ -68,7 +68,7 @@ async fn main() -> Result<()> {
     });
     let handler = Arc::new(Events);
     let token = std::env::var("TOKEN").unwrap_or_else(|_| {
-        use flare_server_core::TokenService;
+        use flare_im_server_runtime::TokenService;
         TokenService::new(
             std::env::var("TOKEN_SECRET").unwrap_or_else(|_| "insecure-secret".to_string()),
             "flare-im-core".to_string(),
@@ -82,7 +82,7 @@ async fn main() -> Result<()> {
         .with_event_handler(handler as Arc<dyn ClientEventHandler>)
         .with_protocol_race(vec![TransportProtocol::WebSocket])
         .with_protocol_url(TransportProtocol::WebSocket, ws_url.clone())
-        .with_format(flare_core::common::protocol::SerializationFormat::Json)
+        .with_format(flare_im_transport::common::protocol::SerializationFormat::Json)
         .with_compression(CompressionAlgorithm::None)
         .with_device_info(device_info)
         .with_user_id(user_id.clone())

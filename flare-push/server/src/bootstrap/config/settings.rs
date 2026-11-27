@@ -13,8 +13,8 @@ use flare_im_core_contracts::domain::push_binding::PUSH_BINDING_INACTIVE_DAYS_DE
 use flare_im_core_contracts::utils::normalize_tenant_id;
 use flare_im_core_service_kit::config::{FlareAppConfig, ServiceEndpointConfig};
 use flare_im_core_service_kit::push_trace::PushTraceConfig;
-use flare_server_core::mq::kafka::{KafkaConsumerConfig, KafkaProducerConfig};
-use flare_server_core::mq::nats::{
+use flare_im_server_runtime::mq::kafka::{KafkaConsumerConfig, KafkaProducerConfig};
+use flare_im_server_runtime::mq::nats::{
     NatsConsumerConfig, NatsProducerConfig, NatsStreamSpec, default_stream_specs,
 };
 

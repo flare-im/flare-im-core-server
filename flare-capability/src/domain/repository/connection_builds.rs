@@ -2,7 +2,7 @@
 //! summed over the gateways that are still alive.
 
 use flare_im_core_service_kit::gateway::connection_builds::ConnectionBuildRow;
-use flare_server_core::error::Result;
+use flare_im_server_runtime::error::Result;
 
 /// A tenant's online connections by (platform, build), and how many gateways contributed.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

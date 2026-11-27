@@ -7,7 +7,7 @@ use redis::aio::ConnectionManager;
 use crate::domain::repository::{ConversationChange, UserSyncIndexRepository};
 use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::utils::normalize_optional_tenant_id;
-use flare_server_core::error::{FlareError, Result};
+use flare_im_server_runtime::error::{FlareError, Result};
 
 /// 单个 Redis pipeline 里最多塞多少个用户的 EVAL。
 ///
@@ -505,7 +505,7 @@ mod tests {
     #[test]
     fn index_tenant_must_come_from_the_context() {
         use flare_im_core_contracts::Ctx;
-        use flare_server_core::Context;
+        use flare_im_server_runtime::Context;
         use std::sync::Arc;
         for missing in [
             Context::with_request_id("req"),

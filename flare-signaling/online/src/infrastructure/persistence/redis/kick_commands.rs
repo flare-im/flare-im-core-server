@@ -2,7 +2,7 @@
 //! requires the addressed gateway's acknowledgement, never PUBLISH's subscriber count.
 use super::*;
 use flare_im_core_service_kit::audit_effects::AuditEffects;
-use flare_server_core::error::FlareError;
+use flare_im_server_runtime::error::FlareError;
 use serde_json::Value;
 use sqlx::Row;
 use std::time::Duration;

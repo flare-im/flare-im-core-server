@@ -1,6 +1,6 @@
 pub mod config;
 use flare_im_core_contracts::service_names::CONVERSATION;
-use flare_server_core::error::AnyhowContext;
+use flare_im_server_runtime::error::AnyhowContext;
 use tracing::info;
 
 mod wire;
@@ -8,7 +8,7 @@ mod wire;
 pub use wire::{ApplicationContext, ProductionConversationAdapters};
 
 /// 进程入口：初始化日志后启动服务。
-pub async fn run() -> flare_server_core::error::Result<()> {
+pub async fn run() -> flare_im_server_runtime::error::Result<()> {
     // 先加载配置再初始化日志，便于使用 logging.with_ansi、level 等，且默认会抑制第三方库噪音
     let app_config = flare_im_core_service_kit::load_app_config_from_env();
     let _tracing =
@@ -21,7 +21,7 @@ pub struct ApplicationBootstrap;
 
 impl ApplicationBootstrap {
     /// 运行应用的主入口点
-    pub async fn run() -> flare_server_core::error::Result<()> {
+    pub async fn run() -> flare_im_server_runtime::error::Result<()> {
         let app_config = flare_im_core_service_kit::load_app_config_from_env();
         let service_config = app_config.conversation_service();
         let runtime_plan = flare_im_core_service_kit::build_service_runtime_plan(
@@ -52,8 +52,8 @@ impl ApplicationBootstrap {
     async fn run_with_context(
         context: ApplicationContext,
         runtime_plan: flare_im_core_service_kit::ImServiceRuntimePlan,
-        read_layer: flare_server_core::SignedFirstContextLayer,
-    ) -> flare_server_core::error::Result<()> {
+        read_layer: flare_im_server_runtime::SignedFirstContextLayer,
+    ) -> flare_im_server_runtime::error::Result<()> {
         use flare_grpc_proto::conversation::conversation_admin_service_server::ConversationAdminServiceServer;
         use flare_grpc_proto::conversation::conversation_manage_service_server::ConversationManageServiceServer;
         use tonic::transport::Server;
@@ -75,7 +75,7 @@ impl ApplicationBootstrap {
         let mut runtime = runtime_plan.service_runtime().add_spawn_with_shutdown(
             "conversation-grpc",
             move |shutdown_rx| async move {
-                use flare_server_core::middleware::ContextLayer;
+                use flare_im_server_runtime::middleware::ContextLayer;
 
                 let read_svc =
                     crate::interface::grpc::signed_read_service(handler.clone(), &read_layer);
@@ -177,7 +177,7 @@ impl ApplicationBootstrap {
             })
             .await
             .map_err(|e| {
-                flare_server_core::error::FlareError::system(format!("runtime error: {}", e))
+                flare_im_server_runtime::error::FlareError::system(format!("runtime error: {}", e))
             })
     }
 }

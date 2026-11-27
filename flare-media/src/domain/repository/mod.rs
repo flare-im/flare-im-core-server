@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
-use flare_server_core::{context::Context, error::Result};
+use flare_im_server_runtime::{context::Context, error::Result};
 
 use crate::domain::model::{
     MediaAssetStatus, MediaFileMetadata, MediaReference, ObjectStat, UploadContext, UploadSession,
@@ -41,8 +41,8 @@ pub trait MediaObjectRepository: Send + Sync {
         bytes: &[u8],
     ) -> Result<()> {
         let _ = (object_path, mime_type, bytes);
-        Err(flare_server_core::flare_err!(
-            flare_server_core::error::ErrorCode::OperationNotSupported,
+        Err(flare_im_server_runtime::flare_err!(
+            flare_im_server_runtime::error::ErrorCode::OperationNotSupported,
             "validated object write unavailable"
         ))
     }
@@ -50,8 +50,8 @@ pub trait MediaObjectRepository: Send + Sync {
     /// authoritative HEAD and declared-size check for administrative images.
     async fn read_object_bounded(&self, object_path: &str, max_bytes: u64) -> Result<Vec<u8>> {
         let _ = (object_path, max_bytes);
-        Err(flare_server_core::flare_err!(
-            flare_server_core::error::ErrorCode::OperationNotSupported,
+        Err(flare_im_server_runtime::flare_err!(
+            flare_im_server_runtime::error::ErrorCode::OperationNotSupported,
             "bounded object read unavailable"
         ))
     }
@@ -69,8 +69,8 @@ pub trait MediaObjectRepository: Send + Sync {
         if headers.is_empty() {
             return self.presign_object(object_path, expires_in).await;
         }
-        Err(flare_server_core::flare_err!(
-            flare_server_core::error::ErrorCode::OperationNotSupported,
+        Err(flare_im_server_runtime::flare_err!(
+            flare_im_server_runtime::error::ErrorCode::OperationNotSupported,
             "signed response overrides are unavailable for this object store"
         ))
     }
@@ -85,8 +85,8 @@ pub trait MediaObjectRepository: Send + Sync {
         expires_in: i64,
     ) -> Result<String> {
         let _ = (object_path, content_type, content_length, expires_in);
-        Err(flare_server_core::flare_err!(
-            flare_server_core::error::ErrorCode::ConfigurationError,
+        Err(flare_im_server_runtime::flare_err!(
+            flare_im_server_runtime::error::ErrorCode::ConfigurationError,
             "direct upload is not supported by current object store"
         ))
     }
@@ -96,8 +96,8 @@ pub trait MediaObjectRepository: Send + Sync {
         content_type: &str,
     ) -> Result<String> {
         let _ = (object_path, content_type);
-        Err(flare_server_core::flare_err!(
-            flare_server_core::error::ErrorCode::ConfigurationError,
+        Err(flare_im_server_runtime::flare_err!(
+            flare_im_server_runtime::error::ErrorCode::ConfigurationError,
             "multipart direct upload is not supported by current object store"
         ))
     }
@@ -118,8 +118,8 @@ pub trait MediaObjectRepository: Send + Sync {
             content_length,
             expires_in,
         );
-        Err(flare_server_core::flare_err!(
-            flare_server_core::error::ErrorCode::ConfigurationError,
+        Err(flare_im_server_runtime::flare_err!(
+            flare_im_server_runtime::error::ErrorCode::ConfigurationError,
             "multipart direct upload is not supported by current object store"
         ))
     }
@@ -132,24 +132,24 @@ pub trait MediaObjectRepository: Send + Sync {
         parts: &[UploadedPartRecord],
     ) -> Result<()> {
         let _ = (object_path, upload_id, parts);
-        Err(flare_server_core::flare_err!(
-            flare_server_core::error::ErrorCode::ConfigurationError,
+        Err(flare_im_server_runtime::flare_err!(
+            flare_im_server_runtime::error::ErrorCode::ConfigurationError,
             "multipart direct upload is not supported by current object store"
         ))
     }
     /// 幂等：上传已完成或已中止（存储报 NoSuchUpload）时也返回成功，回收任务据此收尾。
     async fn abort_multipart_upload(&self, object_path: &str, upload_id: &str) -> Result<()> {
         let _ = (object_path, upload_id);
-        Err(flare_server_core::flare_err!(
-            flare_server_core::error::ErrorCode::ConfigurationError,
+        Err(flare_im_server_runtime::flare_err!(
+            flare_im_server_runtime::error::ErrorCode::ConfigurationError,
             "multipart direct upload is not supported by current object store"
         ))
     }
     /// 对象不存在时返回 `Ok(None)`：调用方据此区分「客户端还没写」与存储故障。
     async fn stat_object(&self, object_path: &str) -> Result<Option<ObjectStat>> {
         let _ = object_path;
-        Err(flare_server_core::flare_err!(
-            flare_server_core::error::ErrorCode::ConfigurationError,
+        Err(flare_im_server_runtime::flare_err!(
+            flare_im_server_runtime::error::ErrorCode::ConfigurationError,
             "object stat is not supported by current object store"
         ))
     }
@@ -189,8 +189,8 @@ pub trait MediaMetadataStore: Send + Sync {
         _file_id: &str,
         _users: &[String],
     ) -> Result<()> {
-        Err(flare_server_core::flare_err!(
-            flare_server_core::error::ErrorCode::OperationNotSupported,
+        Err(flare_im_server_runtime::flare_err!(
+            flare_im_server_runtime::error::ErrorCode::OperationNotSupported,
             "media read grants unavailable"
         ))
     }
@@ -205,25 +205,25 @@ pub trait MediaMetadataStore: Send + Sync {
         _after: &str,
         _limit: u32,
     ) -> Result<Vec<MediaFileMetadata>> {
-        Err(flare_server_core::flare_err!(
-            flare_server_core::error::ErrorCode::OperationNotSupported,
+        Err(flare_im_server_runtime::flare_err!(
+            flare_im_server_runtime::error::ErrorCode::OperationNotSupported,
             "media index unavailable"
         ))
     }
     async fn save_metadata(&self, ctx: &Context, metadata: &MediaFileMetadata) -> Result<()>;
     async fn load_metadata(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         file_id: &str,
     ) -> Result<Option<MediaFileMetadata>>;
     async fn load_by_hash(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         sha256: &str,
     ) -> Result<Option<MediaFileMetadata>>;
     async fn delete_metadata(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         file_id: &str,
     ) -> Result<()>;
     async fn list_orphaned_assets(
@@ -245,7 +245,7 @@ pub trait MediaMetadataStore: Send + Sync {
     ) -> Result<Option<Box<dyn OrphanAssetClaim>>>;
     async fn update_status(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         file_id: &str,
         status: MediaAssetStatus,
         grace_expires_at: Option<DateTime<Utc>>,
@@ -293,32 +293,32 @@ pub trait MediaReferenceStore: Send + Sync {
     async fn create_reference(&self, reference: &MediaReference) -> Result<bool>;
     async fn delete_reference(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         reference_id: &str,
     ) -> Result<bool>;
     async fn delete_any_reference(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         file_id: &str,
     ) -> Result<Option<String>>;
     async fn delete_all_references(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         file_id: &str,
     ) -> Result<u64>;
     async fn list_references(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         file_id: &str,
     ) -> Result<Vec<MediaReference>>;
     async fn count_references(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         file_id: &str,
     ) -> Result<u64>;
     async fn reference_exists(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         file_id: &str,
         namespace: &str,
         owner_id: &str,

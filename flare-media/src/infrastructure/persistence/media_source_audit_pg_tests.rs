@@ -21,7 +21,7 @@ use flare_grpc_proto::media::{
     CleanupOrphanedAssetsRequest, media_service_client::MediaServiceClient,
 };
 use flare_im_core_service_kit::audit_effects::durable::StaffAudit;
-use flare_server_core::{
+use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, SignedContextVerifier,
     context::{Context, Ctx},
 };
@@ -64,7 +64,7 @@ fn request(app: &str, permission: &str, dry_run: bool) -> Request<CleanupOrphane
         )
         .unwrap();
     let mut request = Request::new(CleanupOrphanedAssetsRequest { limit: 10, dry_run });
-    flare_server_core::set_signed_context_token(&mut request, &token).unwrap();
+    flare_im_server_runtime::set_signed_context_token(&mut request, &token).unwrap();
     request
         .metadata_mut()
         .insert("x-tenant-id", "spoofed-other-app".parse().unwrap());
@@ -415,7 +415,7 @@ fn signed<T>(
         identity
     };
     let mut r = Request::new(payload);
-    flare_server_core::set_signed_context_token(&mut r, &keys().0.sign(&identity).unwrap())
+    flare_im_server_runtime::set_signed_context_token(&mut r, &keys().0.sign(&identity).unwrap())
         .unwrap();
     r
 }

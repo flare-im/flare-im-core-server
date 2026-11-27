@@ -1,6 +1,6 @@
 //! Shared HTTP gateway authentication helpers.
 //!
-//! Token validation itself lives in `flare-server-core::auth`; this module keeps
+//! Token validation itself lives in `flare-im-server-runtime::auth`; this module keeps
 //! Axum request adaptation consistent across Flare IM gateways.
 
 use std::sync::Arc;
@@ -11,12 +11,12 @@ use axum::{
     http::{HeaderMap, HeaderValue, StatusCode},
     response::{IntoResponse, Response},
 };
-use flare_core_base::{
+use flare_im_server_runtime::{
+    AuthError, AuthenticatedPrincipal, TokenValidationRequest, TokenValidator, http::ApiResponse,
+};
+use flare_im_server_runtime_base::{
     context::keys,
     error::{ErrorBuilder, ErrorCode},
-};
-use flare_server_core::{
-    AuthError, AuthenticatedPrincipal, TokenValidationRequest, TokenValidator, http::ApiResponse,
 };
 use tracing::{debug, warn};
 

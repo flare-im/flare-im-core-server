@@ -1,5 +1,5 @@
 use flare_capability::bootstrap::ApplicationBootstrap;
-use flare_server_core::error::Result;
+use flare_im_server_runtime::error::Result;
 
 #[tokio::main]
 async fn main() -> Result<()> {

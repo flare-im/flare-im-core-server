@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use flare_server_core::error::{AnyhowContext, Result};
+use flare_im_server_runtime::error::{AnyhowContext, Result};
 use sqlx::ConnectOptions;
 use sqlx::postgres::PgConnectOptions;
 use sqlx::postgres::PgPoolOptions;
@@ -53,7 +53,7 @@ pub async fn initialize(
     let postgres_url = config
         .postgres_url
         .as_ref()
-        .ok_or_else(|| flare_server_core::error::FlareError::system("PostgreSQL URL not configured. Set FLARE_CORE_STORAGE_POSTGRES_URL, or define postgres profile in config".to_string()))?;
+        .ok_or_else(|| flare_im_server_runtime::error::FlareError::system("PostgreSQL URL not configured. Set FLARE_CORE_STORAGE_POSTGRES_URL, or define postgres profile in config".to_string()))?;
     let connect_opts: PgConnectOptions = postgres_url
         .parse::<PgConnectOptions>()
         .with_context(|| "Invalid PostgreSQL URL")?
@@ -107,7 +107,7 @@ pub async fn initialize(
 
     // 5. 构建 gRPC 处理器。管理检索只认 admin-gateway 转发的 Staff `x-flare-ctx`，用 Cell 公钥集
     //    验签（Staff 钉死 kid=gateway）；没配公钥时这些 RPC 一律 UNAUTHENTICATED（其余 RPC 不受影响）。
-    let cell_verifier = flare_server_core::SignedContextVerifier::from_env_optional(
+    let cell_verifier = flare_im_server_runtime::SignedContextVerifier::from_env_optional(
         flare_im_core_service_kit::env_registry::CORE_ENV,
     );
     let head_verifier = cell_verifier.as_ref().ok().cloned().flatten();
@@ -124,7 +124,7 @@ pub async fn initialize(
             None
         }
         Err(error) => {
-            return Err(flare_server_core::error::FlareError::system(format!(
+            return Err(flare_im_server_runtime::error::FlareError::system(format!(
                 "invalid Cell public key set for storage reader: {error}"
             )));
         }

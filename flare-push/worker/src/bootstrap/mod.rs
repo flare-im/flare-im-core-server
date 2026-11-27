@@ -4,7 +4,7 @@ mod mobile_credentials;
 pub mod wire;
 
 use flare_im_core_contracts::service_names::PUSH_WORKER;
-use flare_server_core::error::Result;
+use flare_im_server_runtime::error::Result;
 use tracing::info;
 
 use self::consumer_lanes::LaneBrokerSettings;
@@ -46,7 +46,7 @@ impl ApplicationBootstrap {
 
     async fn run_with_runtime(
         context: ApplicationContext,
-        mut runtime: flare_core_runtime::ServiceRuntime,
+        mut runtime: flare_im_server_runtime_runtime::ServiceRuntime,
     ) -> Result<()> {
         info!(
             "Starting Push Worker (push-online, push-offline, push-offline-group, push-offline-bulk) via ServiceRuntime..."
@@ -82,20 +82,20 @@ impl ApplicationBootstrap {
         for lane in context.consumers {
             let settings = LaneBrokerSettings::new(context.config.clone(), &lane.spec);
             let tasks = match context.config.mq_backend.as_str() {
-                "kafka" => flare_server_core::mq::kafka::build_kafka_consumer_tasks(
+                "kafka" => flare_im_server_runtime::mq::kafka::build_kafka_consumer_tasks(
                     &settings,
                     lane.consumer_config,
                     lane.dispatcher.clone(),
                     lane.spec.name,
                 )
                 .map_err(|e| {
-                    flare_server_core::error::FlareError::system(format!(
+                    flare_im_server_runtime::error::FlareError::system(format!(
                         "create push-worker kafka consumer {}: {}",
                         lane.spec.name, e
                     ))
                 })?,
                 // 接通死信:处理失败/毒消息投到独立死信流 flare.im.dlq.push-delivery,不再无限重投。
-                "nats" => flare_server_core::mq::nats::build_nats_consumer_tasks_with_dlq(
+                "nats" => flare_im_server_runtime::mq::nats::build_nats_consumer_tasks_with_dlq(
                     &settings,
                     lane.consumer_config,
                     lane.dispatcher.clone(),
@@ -104,13 +104,13 @@ impl ApplicationBootstrap {
                 )
                 .await
                 .map_err(|e| {
-                    flare_server_core::error::FlareError::system(format!(
+                    flare_im_server_runtime::error::FlareError::system(format!(
                         "create push-worker nats consumer {}: {}",
                         lane.spec.name, e
                     ))
                 })?,
                 other => {
-                    return Err(flare_server_core::error::FlareError::system(format!(
+                    return Err(flare_im_server_runtime::error::FlareError::system(format!(
                         "unsupported mq backend: {other}"
                     )));
                 }
@@ -123,7 +123,7 @@ impl ApplicationBootstrap {
         runtime
             .run()
             .await
-            .map_err(flare_server_core::error::FlareError::from)
+            .map_err(flare_im_server_runtime::error::FlareError::from)
     }
 }
 
@@ -149,7 +149,7 @@ fn require_delivery_provenance(
 #[cfg(test)]
 mod provenance_gate_tests {
     use super::*;
-    use flare_server_core::error::ErrorCode;
+    use flare_im_server_runtime::error::ErrorCode;
 
     /// The default deployment keeps Push paused; the refusal happens before
     /// wiring, i.e. before any broker consumer or DLQ publisher exists.

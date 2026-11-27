@@ -16,7 +16,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use flare_server_core::error::{AnyhowContext, ErrorBuilder, ErrorCode, FlareError, Result};
+use flare_im_server_runtime::error::{AnyhowContext, ErrorBuilder, ErrorCode, FlareError, Result};
 
 use flare_grpc_proto::access_gateway::access_gateway_client::AccessGatewayClient;
 use flare_grpc_proto::access_gateway::{
@@ -375,8 +375,8 @@ impl GatewayRouter {
                         // ⚠️ 必须用 localized：FlareError 只有 Localized 变体带 ErrorCode，
                         // 其余变体 code() 返回 None → is_retryable() 恒 false。
                         // 用 ::system 构造的话，无论语义如何都会被判成不可重试。
-                        return Err(flare_server_core::error::FlareError::localized(
-                            flare_server_core::error::ErrorCode::ServiceUnavailable,
+                        return Err(flare_im_server_runtime::error::FlareError::localized(
+                            flare_im_server_runtime::error::ErrorCode::ServiceUnavailable,
                             format!(
                                 "Gateway instance not found: gateway_id={}. Available instances: {}",
                                 gateway_id,
@@ -418,7 +418,7 @@ impl GatewayRouter {
             self.connect_channel(uri, "static Access Gateway fallback")
                 .await?
         } else {
-            return Err(flare_server_core::error::FlareError::system(
+            return Err(flare_im_server_runtime::error::FlareError::system(
                 "Neither ServiceDiscover nor ServiceClient is available, and static_fallback_endpoint is unset. Inject discovery via with_service_client() / with_service_client_and_discover(), or set GatewayRouterConfig.static_fallback_endpoint (e.g. FLARE_CORE_ACCESS_GATEWAY_GRPC_ENDPOINT in dev)."
                     .to_string(),
             ));
@@ -477,7 +477,7 @@ impl GatewayRouter {
             match self.get_or_create_client(&gateway_id).await {
                 Ok(mut client) => {
                     let mut signed_request = tonic::Request::new(request.clone());
-                    if flare_server_core::set_signed_context_token(
+                    if flare_im_server_runtime::set_signed_context_token(
                         &mut signed_request,
                         signed_token,
                     )
@@ -523,7 +523,7 @@ impl GatewayRouter {
     /// 离线成员靠版本号增量拉兜底）。无服务发现实例时走静态 fallback 单端点。
     pub async fn broadcast_deliver_to_conversation(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         request: DeliverToConversationRequest,
     ) -> Result<()> {
         // Reject unscoped work before opening a channel. Gateway conversation
@@ -579,7 +579,7 @@ impl GatewayRouter {
     /// most once, never retried).
     pub async fn broadcast_push_capability(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         request: PushCapabilityRequest,
     ) -> Result<()> {
         // Refuse unscoped work before opening a channel.
@@ -897,7 +897,7 @@ mod tests {
     #[test]
     fn conversation_delivery_rejects_unsigned_tenant_metadata() {
         use super::*;
-        use flare_server_core::context::Context;
+        use flare_im_server_runtime::context::Context;
         for tenant in ["tenant-a", "tenant-b"] {
             let ctx = Arc::new(Context::with_request_id("delivery-request").with_tenant_id(tenant));
             assert!(
@@ -938,7 +938,7 @@ mod tests {
     /// is_retryable() 恒 false。所以构造时必须用 localized 而不是 system。
     #[test]
     fn gateway_not_found_is_retryable() {
-        use flare_server_core::error::{ErrorCode, FlareError};
+        use flare_im_server_runtime::error::{ErrorCode, FlareError};
 
         let err = FlareError::localized(
             ErrorCode::ServiceUnavailable,
@@ -960,11 +960,11 @@ mod tests {
 /// `request` carrying the verified push producer token of `ctx` (`flare-push-worker`, the
 /// context's own tenant): the gateway admits Push RPCs only under that identity.
 fn push_producer_request<T>(
-    ctx: &flare_server_core::context::Ctx,
+    ctx: &flare_im_server_runtime::context::Ctx,
     request: T,
 ) -> Result<tonic::Request<T>> {
-    use flare_server_core::auth::SignedActorType;
-    use flare_server_core::grpc::middleware::signed_context::VerifiedContext;
+    use flare_im_server_runtime::auth::SignedActorType;
+    use flare_im_server_runtime::grpc::middleware::signed_context::VerifiedContext;
 
     let verified = ctx.get_data::<VerifiedContext>().ok_or_else(|| {
         ErrorBuilder::new(
@@ -1001,7 +1001,7 @@ fn push_producer_request<T>(
         .build_error()
     })?;
     let mut outbound = tonic::Request::new(request);
-    flare_server_core::set_signed_context_token(&mut outbound, token).map_err(|_| {
+    flare_im_server_runtime::set_signed_context_token(&mut outbound, token).map_err(|_| {
         ErrorBuilder::new(ErrorCode::PermissionDenied, "invalid push producer token").build_error()
     })?;
     Ok(outbound)

@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use flare_server_core::error::{FlareError, Result};
+use flare_im_server_runtime::error::{FlareError, Result};
 use sqlx::{PgPool, Postgres, Row, Transaction};
 
 use crate::domain::model::{

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
-use flare_server_core::error::Result;
+use flare_im_server_runtime::error::Result;
 use tokio::sync::oneshot;
 
 use super::buffer::HookExecutionBuffer;
@@ -176,7 +176,7 @@ mod tests {
     use crate::hooks::execution::buffer::{HookExecutionBufferSettings, test_records::record};
     use crate::hooks::execution::guard::HookExecutionObserver;
     use crate::hooks::execution::record::{HookExecutionClass, HookExecutionOutcome};
-    use flare_server_core::error::{ErrorBuilder, ErrorCode};
+    use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode};
 
     /// 记下写入的批；`fail` 打开时写入报错，`hang` 打开时写入不返回。
     #[derive(Default)]

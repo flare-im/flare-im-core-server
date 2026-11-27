@@ -7,7 +7,7 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
-flare-server-core = { workspace = true }
+flare-im-server-runtime = { workspace = true }
 sha2.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true

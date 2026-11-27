@@ -163,7 +163,7 @@ async fn every_admin_operation_documents_its_request_rejections() {
 /// 用同一张表解析并签权限码，这里的路由表现为 utoipa 路径。
 #[tokio::test]
 async fn documented_operations_are_exactly_the_shared_core_admin_route_table() {
-    use flare_server_core::auth::core_admin::{ADMIN_ROOT, ROUTES};
+    use flare_im_server_runtime::auth::core_admin::{ADMIN_ROOT, ROUTES};
     let documented = documented_operations().await;
     let table: BTreeSet<String> = ROUTES
         .iter()
@@ -251,13 +251,14 @@ async fn contract_inventory_and_openapi_list_the_same_operations() {
             })
             .collect::<Vec<_>>()
             .join("/");
-        let shared = flare_server_core::auth::core_admin::resolve(&endpoint.method, &concrete)
-            .unwrap_or_else(|| {
-                panic!(
-                    "{} {} is not in core_admin::ROUTES",
-                    endpoint.method, endpoint.path
-                )
-            });
+        let shared =
+            flare_im_server_runtime::auth::core_admin::resolve(&endpoint.method, &concrete)
+                .unwrap_or_else(|| {
+                    panic!(
+                        "{} {} is not in core_admin::ROUTES",
+                        endpoint.method, endpoint.path
+                    )
+                });
         assert_eq!(shared.write, endpoint.write, "{}", endpoint.path);
     }
 }

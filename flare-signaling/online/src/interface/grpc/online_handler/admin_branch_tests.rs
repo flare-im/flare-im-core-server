@@ -9,11 +9,11 @@ use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
 use flare_im_core_service_kit::control_auth::{
     CORE_PROJECTION_AUDIENCE, PLATFORM_ISSUER, PROJECTION_WORKER_SUBJECT, SCHEDULER_SUBJECT,
 };
+use flare_im_server_runtime::auth::{KeySet, kid};
+use flare_im_server_runtime::context::Context;
+use flare_im_server_runtime::error::Result as FlareResult;
+use flare_im_server_runtime::{SignedContextIdentity, SignedContextSigner};
 use flare_proto::common::{DeviceAppState as ProtoAppState, DeviceAttention as ProtoAttention};
-use flare_server_core::auth::{KeySet, kid};
-use flare_server_core::context::Context;
-use flare_server_core::error::Result as FlareResult;
-use flare_server_core::{SignedContextIdentity, SignedContextSigner};
 use tonic::Code;
 
 use super::*;
@@ -379,7 +379,7 @@ fn seeded() -> Arc<TenantSessions> {
 
 /// 平台签的控制断言，放在 `authorization`。
 fn signed<T>(payload: T, subject: &str, tenant: &str, token_use: &str, aud: &str) -> Request<T> {
-    let token = flare_server_core::TokenService::from_ed25519_private_key(
+    let token = flare_im_server_runtime::TokenService::from_ed25519_private_key(
         &pem(PLATFORM_KEY).0,
         PLATFORM_ISSUER,
         60,

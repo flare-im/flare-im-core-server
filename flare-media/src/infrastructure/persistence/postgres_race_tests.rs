@@ -10,7 +10,7 @@ use crate::domain::repository::{
     MediaObjectRepository, MetadataStoreRef, ObjectRepositoryRef, ReferenceStoreRef,
 };
 use crate::domain::service::MediaService;
-use flare_server_core::context::Context;
+use flare_im_server_runtime::context::Context;
 use futures_util::FutureExt;
 use std::collections::HashSet;
 use std::sync::Mutex;
@@ -64,7 +64,7 @@ impl MediaObjectRepository for Objects {
             gate.pass().await;
         }
         if *self.fail_delete.lock().unwrap() {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::ServiceUnavailable,
                 "object store unavailable"
             ));

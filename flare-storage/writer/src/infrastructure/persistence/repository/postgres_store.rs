@@ -1,11 +1,11 @@
 use base64::Engine;
 use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::utils::normalize_tenant_id;
+use flare_im_server_runtime::error::Result;
 use flare_proto::common::{
     ContentVisibility, MessageContent, MessageRetentionLifecycle, MessageRetentionPolicy,
     MessageRetentionState, RetentionMode,
 };
-use flare_server_core::error::Result;
 use prost::Message as ProstMessage;
 use serde_json::to_value;
 use sqlx::{Pool, Postgres, Row, postgres::PgPoolOptions};
@@ -476,7 +476,7 @@ fn resolve_tenant_id(
         .filter(|tenant_id| !tenant_id.trim().is_empty())
         .map(normalize_tenant_id)
         .ok_or_else(|| {
-            flare_server_core::error::FlareError::system(format!(
+            flare_im_server_runtime::error::FlareError::system(format!(
                 "tenant_id is required for message {}",
                 message_id
             ))
@@ -571,7 +571,7 @@ async fn claim_send_idempotency(
     .fetch_all(&mut *conn)
     .await
     .map_err(|err| {
-        flare_server_core::error::FlareError::system(format!(
+        flare_im_server_runtime::error::FlareError::system(format!(
             "claim message idempotency ledger failed batch_size={}: {err}",
             claims.len()
         ))
@@ -619,7 +619,7 @@ async fn claim_send_idempotency(
     .fetch_all(&mut *conn)
     .await
     .map_err(|err| {
-        flare_server_core::error::FlareError::system(format!(
+        flare_im_server_runtime::error::FlareError::system(format!(
             "read message idempotency ledger occupants failed: {err}"
         ))
     })?;
@@ -687,7 +687,7 @@ impl crate::domain::repository::IdempotencyLedgerRetention for PostgresMessageSt
             .execute(&self.pool)
             .await
             .map_err(|err| {
-                flare_server_core::error::FlareError::system(format!(
+                flare_im_server_runtime::error::FlareError::system(format!(
                     "delete expired message idempotency ledger rows failed: {err}"
                 ))
             })?;
@@ -710,13 +710,13 @@ impl PostgresMessageStore {
         let content_bytes = message_content_bytes(proto_msg.content.as_ref());
         let extra_value = build_extra_value(&message.extra)?;
         let seq = i64::try_from(proto_msg.conversation_seq).map_err(|_| {
-            flare_server_core::error::FlareError::system(format!(
+            flare_im_server_runtime::error::FlareError::system(format!(
                 "invalid seq overflow for message {}",
                 proto_msg.server_id
             ))
         })?;
         if seq <= 0 {
-            return Err(flare_server_core::error::FlareError::system(format!(
+            return Err(flare_im_server_runtime::error::FlareError::system(format!(
                 "invalid seq={}, message must be assigned in orchestrator: {}",
                 seq, proto_msg.server_id
             )));
@@ -770,7 +770,7 @@ impl PostgresMessageStore {
                 seq,
                 "insert message write ledger failed"
             );
-            flare_server_core::error::FlareError::system(format!(
+            flare_im_server_runtime::error::FlareError::system(format!(
                 "insert message write ledger failed message_id={} conversation_id={} seq={}: {err}",
                 proto_msg.server_id, proto_msg.conversation_id, seq
             ))
@@ -837,7 +837,7 @@ impl PostgresMessageStore {
                 seq,
                 "insert message archive failed"
             );
-            flare_server_core::error::FlareError::system(format!(
+            flare_im_server_runtime::error::FlareError::system(format!(
                 "insert message archive failed message_id={} conversation_id={} seq={}: {err}",
                 proto_msg.server_id,
                 proto_msg.conversation_id,
@@ -857,7 +857,9 @@ impl PostgresMessageStore {
                 )
                 .await
                 .map_err(|_| {
-                    flare_server_core::error::FlareError::system("machine commit audit unavailable")
+                    flare_im_server_runtime::error::FlareError::system(
+                        "machine commit audit unavailable",
+                    )
                 })?;
         }
         let committing = std::time::Instant::now();
@@ -1288,7 +1290,7 @@ impl ArchiveStoreRepository for PostgresMessageStore {
         let _ = ctx; // 上下文用于日志追踪
         let proto_event = convert::event_to_proto(event);
         if tenant_id.is_empty() {
-            return Err(flare_server_core::error::FlareError::system(
+            return Err(flare_im_server_runtime::error::FlareError::system(
                 "tenant_id is required".to_string(),
             ));
         }
@@ -1418,13 +1420,13 @@ impl PostgresMessageStore {
                 let created_at_dt = get_message_timestamp(&proto_msg);
                 let extra_value = build_extra_value(&message.extra)?;
                 let seq = i64::try_from(proto_msg.conversation_seq).map_err(|_| {
-                    flare_server_core::error::FlareError::system(format!(
+                    flare_im_server_runtime::error::FlareError::system(format!(
                         "invalid seq overflow for message {}",
                         proto_msg.server_id
                     ))
                 })?;
                 if seq <= 0 {
-                    return Err(flare_server_core::error::FlareError::system(format!(
+                    return Err(flare_im_server_runtime::error::FlareError::system(format!(
                         "invalid seq={}, message must be assigned in orchestrator: {}",
                         seq, proto_msg.server_id
                     )));
@@ -1497,7 +1499,7 @@ impl PostgresMessageStore {
 
         // 重试机制（最多 3 次）
         let max_retries = 3;
-        let mut last_error: Option<flare_server_core::error::FlareError> = None;
+        let mut last_error: Option<flare_im_server_runtime::error::FlareError> = None;
 
         for attempt in 0..max_retries {
             // 使用事务确保原子性
@@ -1505,7 +1507,7 @@ impl PostgresMessageStore {
             let mut tx = match self.pool.begin().await {
                 Ok(tx) => tx,
                 Err(e) => {
-                    last_error = Some(flare_server_core::error::FlareError::from(e));
+                    last_error = Some(flare_im_server_runtime::error::FlareError::from(e));
                     if attempt < max_retries - 1 {
                         // 指数退避：1s, 2s, 4s
                         let backoff = Duration::from_millis(1000 * (1 << attempt));
@@ -1518,7 +1520,7 @@ impl PostgresMessageStore {
                         continue;
                     }
                     return Err(last_error.unwrap_or_else(|| {
-                        flare_server_core::error::FlareError::system(
+                        flare_im_server_runtime::error::FlareError::system(
                             "Failed to begin transaction after retries".to_string(),
                         )
                     }));
@@ -1541,7 +1543,7 @@ impl PostgresMessageStore {
                         continue;
                     }
                     return Err(last_error.unwrap_or_else(|| {
-                        flare_server_core::error::FlareError::system(
+                        flare_im_server_runtime::error::FlareError::system(
                             "Failed to claim message idempotency ledger batch after retries"
                                 .to_string(),
                         )
@@ -1585,7 +1587,7 @@ impl PostgresMessageStore {
             {
                 Ok(rows) => rows,
                 Err(e) => {
-                    last_error = Some(flare_server_core::error::FlareError::from(e));
+                    last_error = Some(flare_im_server_runtime::error::FlareError::from(e));
                     let _ = tx.rollback().await;
                     if attempt < max_retries - 1 {
                         let backoff = Duration::from_millis(1000 * (1 << attempt));
@@ -1598,7 +1600,7 @@ impl PostgresMessageStore {
                         continue;
                     }
                     return Err(last_error.unwrap_or_else(|| {
-                        flare_server_core::error::FlareError::system(
+                        flare_im_server_runtime::error::FlareError::system(
                             "Failed to insert message write ledger batch after retries".to_string(),
                         )
                     }));
@@ -1675,7 +1677,7 @@ impl PostgresMessageStore {
             match query_builder.build().execute(&mut *tx).await {
                 Ok(_) => {
                     if let Some(proof)=ctx.get_data::<flare_im_core_service_kit::audit_effects::write_proof::VerifiedWrite>() {
-                        for row in &rows_to_insert {proof.record(&mut tx,&row.0,&row.1,&row.2).await.map_err(|_|flare_server_core::error::FlareError::system("machine commit audit unavailable"))?;}
+                        for row in &rows_to_insert {proof.record(&mut tx,&row.0,&row.1,&row.2).await.map_err(|_|flare_im_server_runtime::error::FlareError::system("machine commit audit unavailable"))?;}
                     }
                     // 提交事务
                     let committing = std::time::Instant::now();
@@ -1699,7 +1701,7 @@ impl PostgresMessageStore {
                             return Ok(outcome);
                         }
                         Err(e) => {
-                            last_error = Some(flare_server_core::error::FlareError::from(e));
+                            last_error = Some(flare_im_server_runtime::error::FlareError::from(e));
                             if attempt < max_retries - 1 {
                                 let backoff = Duration::from_millis(1000 * (1 << attempt));
                                 tracing::warn!(
@@ -1714,7 +1716,7 @@ impl PostgresMessageStore {
                     }
                 }
                 Err(e) => {
-                    last_error = Some(flare_server_core::error::FlareError::system(format!(
+                    last_error = Some(flare_im_server_runtime::error::FlareError::system(format!(
                         "batch insert message archive failed batch_size={} attempt={}: {e}",
                         messages.len(),
                         attempt + 1
@@ -1736,7 +1738,7 @@ impl PostgresMessageStore {
         }
 
         // 所有重试都失败
-        Err(flare_server_core::error::FlareError::system(format!(
+        Err(flare_im_server_runtime::error::FlareError::system(format!(
             "Failed to batch insert {} messages after {} attempts: {}",
             messages.len(),
             max_retries,

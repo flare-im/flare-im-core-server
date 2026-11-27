@@ -17,7 +17,7 @@
 
 use std::time::{Duration, Instant};
 
-use flare_server_core::error::{ErrorBuilder, ErrorCode, Result};
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
 use redis::aio::{ConnectionManager, ConnectionManagerConfig};
 use redis::{ErrorKind, RedisError, RedisResult};
 
@@ -57,7 +57,7 @@ impl Default for RedisConnectionLimits {
     }
 }
 
-fn config_error(message: String) -> flare_server_core::error::FlareError {
+fn config_error(message: String) -> flare_im_server_runtime::error::FlareError {
     ErrorBuilder::new(ErrorCode::ConfigurationError, &message).build_error()
 }
 

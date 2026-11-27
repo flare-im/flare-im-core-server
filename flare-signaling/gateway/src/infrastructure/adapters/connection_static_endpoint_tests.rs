@@ -1,9 +1,9 @@
 use super::*;
-use flare_core::server::connection::ConnectionManager;
 use flare_grpc_proto::signaling::online::{
     online_service_server::{OnlineService, OnlineServiceServer},
     *,
 };
+use flare_im_transport::server::connection::ConnectionManager;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use tokio_stream::wrappers::{ReceiverStream, TcpListenerStream};
 use tonic::{Request, Response, Status};

@@ -9,13 +9,13 @@ use async_trait::async_trait;
 use flare_grpc_proto::message::SendMessageResponse;
 use flare_grpc_proto::signaling::router::{RouteMessageRequest, RouteOptions};
 use flare_im_core_contracts::Ctx;
+use flare_im_server_runtime::client::request_with_context;
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode as ServerErrorCode, Result};
+use flare_im_server_runtime::{
+    SignedActorType, SignedContextIdentity, SignedContextSigner, set_signed_context_token,
+};
 use flare_proto::common::{
     ErrorCode, Message, MessageSource, SendAccepted, SendAck, SendAckDurability, send_ack,
-};
-use flare_server_core::client::request_with_context;
-use flare_server_core::error::{ErrorBuilder, ErrorCode as ServerErrorCode, Result};
-use flare_server_core::{
-    SignedActorType, SignedContextIdentity, SignedContextSigner, set_signed_context_token,
 };
 use prost::Message as ProstMessage;
 
@@ -105,7 +105,9 @@ impl IMessageCommandPort for RouterMessageCommandPort {
             .route_message(request)
             .await
             .map_err(|status| {
-                if let Some(detail) = flare_server_core::error::grpc::decode_error_detail(&status) {
+                if let Some(detail) =
+                    flare_im_server_runtime::error::grpc::decode_error_detail(&status)
+                {
                     let code = ServerErrorCode::from_u32(detail.code.max(0) as u32)
                         .unwrap_or(ServerErrorCode::GeneralError);
                     return ErrorBuilder::new(code, detail.reason)

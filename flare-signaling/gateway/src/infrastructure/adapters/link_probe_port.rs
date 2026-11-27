@@ -3,9 +3,9 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use flare_core::common::protocol::{Reliability, frame_with_system_command, ping};
-use flare_core::server::handle::ServerHandle;
-use flare_server_core::error::{ErrorBuilder, ErrorCode, Result};
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
+use flare_im_transport::common::protocol::{Reliability, frame_with_system_command, ping};
+use flare_im_transport::server::handle::ServerHandle;
 use tokio::sync::Mutex;
 
 use crate::domain::ports::ILinkProbePort;
@@ -58,9 +58,9 @@ impl ILinkProbePort for ServerHandleLinkProbe {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_core::common::error::Result as CoreResult;
-    use flare_core::common::protocol::{Frame, command, system_command};
-    use flare_core::server::DeviceOwner;
+    use flare_im_transport::common::error::Result as CoreResult;
+    use flare_im_transport::common::protocol::{Frame, command, system_command};
+    use flare_im_transport::server::DeviceOwner;
     use std::sync::Mutex as StdMutex;
 
     /// 记下写给连接的系统命令类型与被断开的连接。

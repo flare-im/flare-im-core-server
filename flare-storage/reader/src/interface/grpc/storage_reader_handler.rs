@@ -30,11 +30,11 @@ use flare_im_core_service_kit::roster_policy::{
 };
 use flare_im_core_service_kit::staff_context::{VerifiedStaff, require_staff};
 use flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals;
-use flare_server_core::SignedContextVerifier;
-use flare_server_core::auth::core_admin::permission::{MESSAGES_EXPORT, MESSAGES_READ};
-use flare_server_core::context::keys;
-use flare_server_core::utils::extract_ctx_from_request_opt;
-use flare_server_core::{SignedActorType, VerifiedContext};
+use flare_im_server_runtime::SignedContextVerifier;
+use flare_im_server_runtime::auth::core_admin::permission::{MESSAGES_EXPORT, MESSAGES_READ};
+use flare_im_server_runtime::context::keys;
+use flare_im_server_runtime::utils::extract_ctx_from_request_opt;
+use flare_im_server_runtime::{SignedActorType, VerifiedContext};
 
 #[derive(Clone)]
 pub struct StorageReaderGrpcHandler<M>
@@ -59,7 +59,7 @@ where
     pub async fn new(
         query_handler: Arc<MessageStorageQueryHandler<M>>,
         staff_verifier: Option<SignedContextVerifier>,
-    ) -> flare_server_core::error::Result<Self> {
+    ) -> flare_im_server_runtime::error::Result<Self> {
         Ok(Self {
             query_handler,
             staff_verifier,
@@ -87,13 +87,13 @@ where
     fn head_read_ctx<T>(
         &self,
         request: &Request<T>,
-    ) -> Result<flare_server_core::context::Ctx, Status> {
+    ) -> Result<flare_im_server_runtime::context::Ctx, Status> {
         let verifier = self
             .head_verifier
             .as_ref()
             .ok_or_else(|| Status::unauthenticated("signed context verifier not configured"))?;
         let ctx =
-            flare_server_core::grpc::middleware::signed_context::verify_signed_context_metadata(
+            flare_im_server_runtime::grpc::middleware::signed_context::verify_signed_context_metadata(
                 request.metadata(),
                 verifier,
             )?;
@@ -126,7 +126,7 @@ where
     fn signed_read_ctx<T>(
         &self,
         request: &Request<T>,
-    ) -> Result<flare_server_core::context::Ctx, Status> {
+    ) -> Result<flare_im_server_runtime::context::Ctx, Status> {
         let ctx = extract_ctx_from_request_opt(request)
             .filter(|ctx| ctx.get_data::<VerifiedContext>().is_some())
             .ok_or_else(|| Status::unauthenticated("signed context required"))?;
@@ -146,7 +146,7 @@ where
 
     async fn protect_group_history<'a>(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         messages: impl Iterator<Item = &'a mut flare_proto::Message>,
     ) {
         if trusted_internal_reader(ctx) {
@@ -188,7 +188,7 @@ where
         &self,
         request: &Request<T>,
         permission: &str,
-    ) -> Result<flare_server_core::context::Ctx, Status> {
+    ) -> Result<flare_im_server_runtime::context::Ctx, Status> {
         let verifier = self
             .staff_verifier
             .as_ref()
@@ -205,19 +205,19 @@ where
     fn message_operation_ctx<T>(
         &self,
         request: &Request<T>,
-    ) -> Result<Option<flare_server_core::context::Ctx>, Status> {
+    ) -> Result<Option<flare_im_server_runtime::context::Ctx>, Status> {
         let Some(verifier) = self.staff_verifier.as_ref() else {
             return Ok(None);
         };
         if request
             .metadata()
-            .get(flare_server_core::grpc::middleware::SIGNED_CONTEXT_HEADER)
+            .get(flare_im_server_runtime::grpc::middleware::SIGNED_CONTEXT_HEADER)
             .is_none()
         {
             return Ok(None);
         }
         let ctx =
-            flare_server_core::grpc::middleware::signed_context::verify_signed_context_metadata(
+            flare_im_server_runtime::grpc::middleware::signed_context::verify_signed_context_metadata(
                 request.metadata(),
                 verifier,
             )?;
@@ -360,7 +360,7 @@ const MAX_CORRELATION_ID_BYTES: usize = 128;
 fn admin_context(
     metadata: &tonic::metadata::MetadataMap,
     staff: &VerifiedStaff,
-) -> flare_server_core::context::Ctx {
+) -> flare_im_server_runtime::context::Ctx {
     let correlation = |key: &str| {
         metadata
             .get(key)
@@ -373,7 +373,7 @@ fn admin_context(
         .filter(|id| !id.is_empty())
         .or_else(|| correlation(keys::REQUEST_ID))
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-    let ctx = flare_server_core::context::Context::with_request_id(request_id)
+    let ctx = flare_im_server_runtime::context::Context::with_request_id(request_id)
         .with_tenant_id(&staff.tenant_id)
         .with_user_id(&staff.actor_id);
     Arc::new(
@@ -393,7 +393,7 @@ fn admin_context(
 /// 同租户内可以指名他人、按别人的下限读），留空按签名用户补上（留空等于不加下限）。Service、
 /// TenantAdmin 签名的调用（替用户读的服务）与读接口边界放行的未签名调用仍按请求体。
 fn bound_read_user(
-    ctx: &flare_server_core::context::Ctx,
+    ctx: &flare_im_server_runtime::context::Ctx,
     requested: String,
 ) -> Result<Option<String>, Status> {
     let signed_user = ctx
@@ -424,8 +424,8 @@ enum StorageRead {
 /// NOT_FOUND，在列表类读上是 INTERNAL（见 [`StorageRead`]）；其余（数据库错误、解码失败、未分类的
 /// 系统错误）是 INTERNAL。状态里只有固定说明：错误的原因、details 与系统错误的文本里可能有数据库
 /// 报文、SQL 片段或请求里的取值，只进调用处的错误日志。
-fn storage_failure(err: &flare_server_core::error::FlareError, read: StorageRead) -> Status {
-    use flare_server_core::error::ErrorCode;
+fn storage_failure(err: &flare_im_server_runtime::error::FlareError, read: StorageRead) -> Status {
+    use flare_im_server_runtime::error::ErrorCode;
     match err.code() {
         Some(
             ErrorCode::ServiceUnavailable

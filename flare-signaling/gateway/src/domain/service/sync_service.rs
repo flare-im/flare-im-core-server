@@ -4,10 +4,10 @@
 
 use std::sync::Arc;
 
-use flare_core::common::ErrorCode;
-use flare_core::common::error::{Result, TransportError};
 use flare_im_core_contracts::Ctx;
 use flare_im_core_service_kit::tenant_runtime::TenantRuntimeCache;
+use flare_im_transport::common::ErrorCode;
+use flare_im_transport::common::error::{Result, TransportError};
 use flare_proto::common::sync::Payload as SyncPayload;
 use flare_proto::common::{Sync, SyncRes};
 
@@ -122,13 +122,13 @@ mod tests {
             &self,
             _tx: &Ctx,
             _sync: Sync,
-        ) -> flare_server_core::error::Result<SyncRes> {
+        ) -> flare_im_server_runtime::error::Result<SyncRes> {
             self.calls.fetch_add(1, Ordering::Relaxed);
             Ok(SyncRes::default())
         }
     }
 
-    struct RejectingSyncPort(flare_server_core::error::ErrorCode);
+    struct RejectingSyncPort(flare_im_server_runtime::error::ErrorCode);
 
     #[async_trait]
     impl ISyncPort for RejectingSyncPort {
@@ -136,8 +136,8 @@ mod tests {
             &self,
             _tx: &Ctx,
             _sync: Sync,
-        ) -> flare_server_core::error::Result<SyncRes> {
-            Err(flare_server_core::error::FlareError::localized(
+        ) -> flare_im_server_runtime::error::Result<SyncRes> {
+            Err(flare_im_server_runtime::error::FlareError::localized(
                 self.0,
                 "typed sync failure",
             ))
@@ -146,7 +146,7 @@ mod tests {
 
     fn context() -> Ctx {
         Arc::new(
-            flare_server_core::Context::root()
+            flare_im_server_runtime::Context::root()
                 .with_tenant_id("t1")
                 .with_user_id("u1")
                 .with_device_id("d1"),
@@ -155,7 +155,7 @@ mod tests {
 
     #[tokio::test]
     async fn sync_forward_preserves_authorization_and_dependency_error_types() {
-        use flare_server_core::error::ErrorCode as ServerCode;
+        use flare_im_server_runtime::error::ErrorCode as ServerCode;
         for (server_code, expected) in [
             (ServerCode::PermissionDenied, ErrorCode::PermissionDenied),
             (
@@ -229,8 +229,8 @@ mod tests {
             )),
         };
         for ctx in [
-            flare_server_core::Context::root().with_user_id("u1"),
-            flare_server_core::Context::root()
+            flare_im_server_runtime::Context::root().with_user_id("u1"),
+            flare_im_server_runtime::Context::root()
                 .with_user_id("u1")
                 .with_tenant_id("  "),
         ] {

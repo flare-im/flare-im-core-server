@@ -6,7 +6,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
-use flare_server_core::error::{ErrorBuilder, ErrorCode, Result, map_infra_error, require_user_id};
+use flare_im_server_runtime::error::{
+    ErrorBuilder, ErrorCode, Result, map_infra_error, require_user_id,
+};
 use sqlx::{PgPool, Row};
 use tracing::debug;
 
@@ -210,7 +212,7 @@ impl crate::domain::repository::ConversationRosterOwnerRepository
 {
     async fn external_roster_channel(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         conversation_id: &str,
         external_business_types: &[String],
         provider_configured: bool,
@@ -450,7 +452,7 @@ impl PostgresConversationRepository {
 /// 本仓储读写所用的租户：只取上下文。读接口经签名优先层（签名必带租户），会话管理接口按调用方
 /// 元数据，事件消费者按事件声明的租户建上下文；缺失时报错，不再按租户 "0" 读写——单聊会话 ID
 /// 不含租户，落到 "0" 会读写租户 0 的同 ID 会话（W11-T）。显式的租户 "0" 照常。
-fn required_tenant(ctx: &flare_server_core::context::Context) -> Result<&str> {
+fn required_tenant(ctx: &flare_im_server_runtime::context::Context) -> Result<&str> {
     ctx.tenant_id()
         .filter(|tenant_id| !tenant_id.trim().is_empty())
         .ok_or_else(|| {
@@ -464,13 +466,13 @@ fn required_tenant(ctx: &flare_server_core::context::Context) -> Result<&str> {
 
 /// 受信内部调用（Service/System actor，如网关读扩散成员订阅 bootstrap）：成员读跳过"调用者须为成员"
 /// 的鉴权，仅按 tenant + conversation 范围读取；用户态调用仍要求 user_id 且必须是会话成员。
-fn is_internal_actor(ctx: &flare_server_core::context::Context) -> bool {
+fn is_internal_actor(ctx: &flare_im_server_runtime::context::Context) -> bool {
     ctx.actor()
         .map(|actor| {
             matches!(
                 actor.actor_type,
-                flare_server_core::context::ActorType::Service
-                    | flare_server_core::context::ActorType::System
+                flare_im_server_runtime::context::ActorType::Service
+                    | flare_im_server_runtime::context::ActorType::System
             )
         })
         .unwrap_or(false)
@@ -525,7 +527,7 @@ fn participant_from_row(row: &sqlx::postgres::PgRow) -> ConversationParticipant 
 impl ConversationRepository for PostgresConversationRepository {
     async fn load_bootstrap(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         client_cursor: &HashMap<String, i64>,
         updated_after_ms: i64,
     ) -> Result<ConversationBootstrapResult> {
@@ -844,7 +846,7 @@ impl ConversationRepository for PostgresConversationRepository {
 
     async fn update_cursor(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         conversation_id: &str,
         sync_seq: i64,
     ) -> Result<()> {
@@ -897,7 +899,7 @@ impl ConversationRepository for PostgresConversationRepository {
 
     async fn create_conversation(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         session: &Conversation,
     ) -> Result<()> {
         let tenant_id = required_tenant(ctx)?;
@@ -1004,7 +1006,7 @@ impl ConversationRepository for PostgresConversationRepository {
 
     async fn get_conversation(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         conversation_id: &str,
     ) -> Result<Option<Conversation>> {
         let tenant_id = required_tenant(ctx)?;
@@ -1111,7 +1113,7 @@ impl ConversationRepository for PostgresConversationRepository {
 
     async fn update_conversation(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         conversation_id: &str,
         update: &ConversationUpdate,
     ) -> Result<()> {
@@ -1177,7 +1179,7 @@ impl ConversationRepository for PostgresConversationRepository {
 
     async fn delete_conversation(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         conversation_id: &str,
         hard_delete: bool,
     ) -> Result<()> {
@@ -1307,7 +1309,7 @@ impl ConversationRepository for PostgresConversationRepository {
 
     async fn clear_history_for_everyone(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         conversation_id: &str,
         through_seq: i64,
     ) -> Result<u64> {
@@ -1396,7 +1398,7 @@ impl ConversationRepository for PostgresConversationRepository {
 
     async fn purge_history(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         conversation_id: &str,
         boundary: &HistoryPurgeBoundary,
     ) -> Result<ConversationHistoryPurge> {
@@ -1644,7 +1646,7 @@ impl ConversationRepository for PostgresConversationRepository {
 
     async fn manage_participants(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         conversation_id: &str,
         to_add: &[ConversationParticipant],
         to_remove: &[String],
@@ -1793,7 +1795,7 @@ impl ConversationRepository for PostgresConversationRepository {
 
     async fn list_conversation_participants(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         conversation_id: &str,
         cursor: Option<&str>,
         limit: i32,
@@ -1806,7 +1808,7 @@ impl ConversationRepository for PostgresConversationRepository {
         let is_internal = is_internal_actor(ctx);
         let conversation_id = conversation_id.trim();
         if conversation_id.is_empty() {
-            return Err(flare_server_core::error::ErrorBuilder::new(
+            return Err(flare_im_server_runtime::error::ErrorBuilder::new(
                 ErrorCode::InvalidParameter,
                 "conversation_id is required",
             )
@@ -1960,14 +1962,14 @@ impl ConversationRepository for PostgresConversationRepository {
 
     async fn find_conversation_members(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         conversation_id: &str,
         user_ids: &[String],
     ) -> Result<Vec<ConversationParticipant>> {
         let tenant_id = required_tenant(ctx)?;
         let conversation_id = conversation_id.trim();
         if conversation_id.is_empty() {
-            return Err(flare_server_core::error::ErrorBuilder::new(
+            return Err(flare_im_server_runtime::error::ErrorBuilder::new(
                 ErrorCode::InvalidParameter,
                 "conversation_id is required",
             )
@@ -1986,7 +1988,7 @@ impl ConversationRepository for PostgresConversationRepository {
 
     async fn list_recent_unread_conversations(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         user_id: &str,
         since: DateTime<Utc>,
         limit: usize,
@@ -2123,7 +2125,7 @@ impl ConversationRepository for PostgresConversationRepository {
 
     async fn retract_message_unread(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         conversation_id: &str,
         server_msg_id: &str,
     ) -> Result<()> {
@@ -2214,7 +2216,7 @@ impl ConversationRepository for PostgresConversationRepository {
 
     async fn list_member_read_positions(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         conversation_id: &str,
         limit: usize,
     ) -> Result<Vec<crate::domain::model::MemberReadPosition>> {
@@ -2252,7 +2254,7 @@ impl ConversationRepository for PostgresConversationRepository {
 
     async fn find_receipt_messages(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         conversation_id: &str,
         server_msg_ids: &[String],
     ) -> Result<Vec<crate::domain::model::ReceiptMessage>> {
@@ -2289,7 +2291,7 @@ impl ConversationRepository for PostgresConversationRepository {
 
     async fn search_conversations(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         filters: &[ConversationFilter],
         sort: &[ConversationSort],
         limit: usize,
@@ -2569,7 +2571,7 @@ impl ConversationRepository for PostgresConversationRepository {
 
     async fn mark_as_read(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         conversation_id: &str,
         seq: i64,
     ) -> Result<()> {
@@ -2698,7 +2700,7 @@ impl ConversationRepository for PostgresConversationRepository {
 
     async fn update_user_settings(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         patch: &crate::domain::model::UpdateConversationUserSettingsPatch,
     ) -> Result<crate::domain::model::ConversationUserSettings> {
         use crate::domain::model::ConversationUserSettings;
@@ -2814,7 +2816,7 @@ impl ConversationRepository for PostgresConversationRepository {
 
     async fn apply_message_event(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         conversation_id: &str,
         sender_id: &str,
         seq: i64,
@@ -2903,7 +2905,7 @@ impl ConversationRepository for PostgresConversationRepository {
 
     async fn get_unread_count(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         conversation_id: &str,
     ) -> Result<i32> {
         let tenant_id = required_tenant(ctx)?;

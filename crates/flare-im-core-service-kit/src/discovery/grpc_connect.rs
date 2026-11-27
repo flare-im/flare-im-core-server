@@ -17,7 +17,7 @@ use crate::service_names::{
     CAPABILITY, CONVERSATION, MEDIA, MESSAGE_INGEST, ORCHESTRATOR, PUSH_PROXY, SIGNALING_ONLINE,
     SIGNALING_ROUTE, STORAGE_READER, SYNC_ORCHESTRATOR,
 };
-use flare_server_core::error::{ErrorBuilder, ErrorCode};
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode};
 
 use super::channel_resolve::{
     DISCOVERY_CHANNEL_TIMEOUT, STATIC_ACCESS_GATEWAY_GRPC_URI, StaticChannelPolicy,
@@ -42,7 +42,7 @@ fn connect_static_lazy(
 pub fn static_grpc_endpoint_from_app_config(
     app: &FlareAppConfig,
     dependency: &str,
-) -> flare_server_core::error::Result<String> {
+) -> flare_im_server_runtime::error::Result<String> {
     let (runtime, prefix): (Option<&ServiceRuntimeConfig>, &str) = match dependency {
         CONVERSATION => (
             app.services.conversation.as_ref().map(|s| &s.runtime),

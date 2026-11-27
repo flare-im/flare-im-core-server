@@ -17,7 +17,7 @@ use flare_im_core_service_kit::{
     credential_projection::PostgresCredentialReader,
     tenant_runtime::{PgTenantRuntimeSource, TenantRuntimeSource},
 };
-use flare_server_core::auth::credential_verifier::LocalCredentialReader;
+use flare_im_server_runtime::auth::credential_verifier::LocalCredentialReader;
 use futures_util::FutureExt;
 use sqlx::{
     PgPool,
@@ -32,7 +32,7 @@ impl Drop for Server {
     }
 }
 fn request<T>(
-    signer: &flare_server_core::TokenService,
+    signer: &flare_im_server_runtime::TokenService,
     payload: T,
     app: &str,
     subject: &str,
@@ -83,8 +83,11 @@ async fn exercise(pool: &PgPool) -> anyhow::Result<()> {
     let key = SigningKey::from_bytes(&[83; 32]);
     let private = key.to_pkcs8_pem(Default::default())?;
     let public = key.verifying_key().to_public_key_pem(Default::default())?;
-    let signer =
-        flare_server_core::TokenService::from_ed25519_private_key(&private, PLATFORM_ISSUER, 60)?;
+    let signer = flare_im_server_runtime::TokenService::from_ed25519_private_key(
+        &private,
+        PLATFORM_ISSUER,
+        60,
+    )?;
     let service = TenantProjectionGrpcServer::new(
         Arc::new(PostgresTenantProjectionRepository::new(Arc::new(
             pool.clone(),

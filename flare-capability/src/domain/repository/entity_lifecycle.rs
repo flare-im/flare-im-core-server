@@ -60,7 +60,7 @@ pub trait EntityLifecycleOutbox: Send + Sync {
         entity: &str,
         reason: &str,
         server_msg_id: Option<&str>,
-    ) -> flare_server_core::error::Result<()>;
+    ) -> flare_im_server_runtime::error::Result<()>;
 
     /// A `post_failed` whose cause is not known yet: Ingest did not answer whether it stored the
     /// card (unavailable, timed out, a first send still in flight). The row is due after
@@ -75,7 +75,7 @@ pub trait EntityLifecycleOutbox: Send + Sync {
         contribution_id: &str,
         entity: &str,
         verify_after: Duration,
-    ) -> flare_server_core::error::Result<()>;
+    ) -> flare_im_server_runtime::error::Result<()>;
 
     /// Whether the platform already gave up posting the card of this entity (a confirmed
     /// `post_failed` row exists): a replayed result must not post a card for an entity the plugin
@@ -85,14 +85,14 @@ pub trait EntityLifecycleOutbox: Send + Sync {
         tenant_id: &str,
         plugin_id: &str,
         entity: &str,
-    ) -> flare_server_core::error::Result<bool>;
+    ) -> flare_im_server_runtime::error::Result<bool>;
 
     /// Claim up to `limit` due rows for `lease`: another worker sees them again only after it.
     async fn claim_due(
         &self,
         limit: u32,
         lease: Duration,
-    ) -> flare_server_core::error::Result<Vec<LifecycleTask>>;
+    ) -> flare_im_server_runtime::error::Result<Vec<LifecycleTask>>;
 
     /// End a row.
     async fn complete(
@@ -100,7 +100,7 @@ pub trait EntityLifecycleOutbox: Send + Sync {
         id: i64,
         outcome: LifecycleOutcome,
         note: Option<&str>,
-    ) -> flare_server_core::error::Result<()>;
+    ) -> flare_im_server_runtime::error::Result<()>;
 
     /// Try a row again after `delay`, recording why this attempt failed.
     async fn retry_after(
@@ -108,5 +108,5 @@ pub trait EntityLifecycleOutbox: Send + Sync {
         id: i64,
         delay: Duration,
         error: &str,
-    ) -> flare_server_core::error::Result<()>;
+    ) -> flare_im_server_runtime::error::Result<()>;
 }

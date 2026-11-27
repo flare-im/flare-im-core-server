@@ -1,4 +1,4 @@
-//! 推送仓储实现：基于 [flare_server_core::mq::Producer] trait，
+//! 推送仓储实现：基于 [flare_im_server_runtime::mq::Producer] trait，
 //! 将消息和事件发布到 TOPIC_MESSAGE_MAIN 或 TOPIC_PUSH_MESSAGES/TOPIC_PUSH_EVENTS。
 //!
 //! ## 架构
@@ -26,12 +26,12 @@ use flare_im_core_contracts::utils::{
     TimelineMetadata, context_to_mq_metadata, current_millis, embed_timeline_in_extra_map,
     normalize_optional_tenant_id,
 };
+use flare_im_server_runtime::mq::producer::{Producer, ProducerError};
 use flare_proto::common::{Event, EventType, Message, MqEnvelope, PushEnvelope};
-use flare_server_core::mq::producer::{Producer, ProducerError};
 use prost::Message as _;
 
 use crate::repository::PushRepository;
-use flare_server_core::error::{ErrorBuilder, ErrorCode, Result};
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
 
 /// 推送仓储实现：基于 Producer trait 发布消息和事件
 ///
@@ -58,7 +58,7 @@ impl MqPushRepository {
     pub fn from_env(producer: Arc<dyn Producer>) -> Result<Arc<Self>> {
         let write_signer =
             flare_im_core_service_kit::audit_effects::write_proof::ProofSigner::from_env()
-                .map_err(flare_server_core::error::FlareError::system)?;
+                .map_err(flare_im_server_runtime::error::FlareError::system)?;
         Ok(Arc::new(Self {
             producer,
             write_signer,
@@ -66,14 +66,14 @@ impl MqPushRepository {
     }
 
     /// 将 ProducerError 转换为 FlareError
-    fn map_producer_error(e: ProducerError) -> flare_server_core::error::FlareError {
+    fn map_producer_error(e: ProducerError) -> flare_im_server_runtime::error::FlareError {
         e.into_flare_error()
     }
 
     /// 上下文没有租户时拒绝发布：下游消费者（Storage Writer、会话、推送等）按消息头的
     /// `x-tenant-id` 落库或投递，这里以前盖上 "0"，使缺租户的消息与事件被当成租户 0 处理，
     /// 消费者的死信分支也就永远走不到（W10-A 复审）。显式的租户 "0" 照常发布。
-    fn missing_tenant_error() -> flare_server_core::error::FlareError {
+    fn missing_tenant_error() -> flare_im_server_runtime::error::FlareError {
         ErrorBuilder::new(
             ErrorCode::InvalidParameter,
             "tenant required to publish to the message queue",
@@ -115,7 +115,7 @@ impl MqPushRepository {
             self.write_signer.as_ref(),
             headers,
         )
-        .map_err(flare_server_core::error::FlareError::system)
+        .map_err(flare_im_server_runtime::error::FlareError::system)
     }
 
     fn event_headers(ctx: &Ctx, event: &Event) -> Result<HashMap<String, String>> {
@@ -781,9 +781,9 @@ impl PushRepository for MqPushRepository {
 mod tests {
     use super::*;
     use flare_im_core_contracts::constants::topics::TOPIC_MESSAGE_MAIN;
+    use flare_im_server_runtime::Context;
+    use flare_im_server_runtime::mq::producer::ProducerMessage;
     use flare_proto::common::MqEnvelope;
-    use flare_server_core::Context;
-    use flare_server_core::mq::producer::ProducerMessage;
     use std::sync::Mutex;
 
     #[derive(Debug, Clone)]

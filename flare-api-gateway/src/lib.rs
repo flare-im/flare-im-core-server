@@ -17,5 +17,5 @@ pub mod interface;
 
 // 重新导出常用类型
 pub use flare_im_core_service_kit::gateway::GatewaySettings;
-pub use flare_server_core::context::Ctx;
-pub use flare_server_core::http::{HttpApiError as GatewayError, Result};
+pub use flare_im_server_runtime::context::Ctx;
+pub use flare_im_server_runtime::http::{HttpApiError as GatewayError, Result};

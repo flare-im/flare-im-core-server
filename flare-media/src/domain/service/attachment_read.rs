@@ -13,13 +13,13 @@ impl MediaService {
         conversation_id: &str,
         message_seq: i64,
     ) -> Result<PresignedUrl> {
-        let staff = ctx
-            .actor()
-            .is_some_and(|actor| actor.actor_type == flare_server_core::context::ActorType::Staff);
+        let staff = ctx.actor().is_some_and(|actor| {
+            actor.actor_type == flare_im_server_runtime::context::ActorType::Staff
+        });
         if staff {
-            flare_server_core::require_staff_permission(ctx, "core:messages:read").map_err(
+            flare_im_server_runtime::require_staff_permission(ctx, "core:messages:read").map_err(
                 |_| {
-                    flare_server_core::flare_err!(
+                    flare_im_server_runtime::flare_err!(
                         ErrorCode::PermissionDenied,
                         "message inspection permission required"
                     )
@@ -33,7 +33,7 @@ impl MediaService {
             || conversation_id.trim() != conversation_id
             || !(1..i64::MAX).contains(&message_seq)
         {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::InvalidParameter,
                 "invalid message attachment reference"
             ));
@@ -49,7 +49,7 @@ impl MediaService {
                 .await;
         }
         let reader = self.message_reader.as_ref().ok_or_else(|| {
-            flare_server_core::flare_err!(
+            flare_im_server_runtime::flare_err!(
                 ErrorCode::ServiceUnavailable,
                 "message attachment reader unavailable"
             )
@@ -60,7 +60,7 @@ impl MediaService {
         if !message.as_ref().is_some_and(|message| {
             owns_visible_attachment(message, &metadata, conversation_id, message_seq)
         }) {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::PermissionDenied,
                 "message attachment is not readable"
             ));
@@ -79,7 +79,7 @@ impl MediaService {
                 metadata.storage_bucket().is_some() && repository.use_presigned_urls()
             })
             .ok_or_else(|| {
-                flare_server_core::flare_err!(
+                flare_im_server_runtime::flare_err!(
                     ErrorCode::ServiceUnavailable,
                     "signed attachment storage unavailable"
                 )
@@ -88,7 +88,7 @@ impl MediaService {
             .presign_object(metadata.storage_path().unwrap_or(file_id), ttl)
             .await?;
         if !is_absolute_http_url(&url) {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::ServiceUnavailable,
                 "signed attachment URL unavailable"
             ));

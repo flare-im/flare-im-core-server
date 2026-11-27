@@ -122,7 +122,7 @@ impl PushRouterHandler {
     /// 重试——重试会让在线成员收到重复消息。
     pub(super) async fn conversation_offline_alerts(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         conversation_id: &str,
         template: OfflineFanoutTemplate<'_>,
     ) {
@@ -208,7 +208,7 @@ impl PushRouterHandler {
     /// 波次到期：有累加就枚举一次。
     pub(super) async fn emit_due_wave(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         due: &WaveDue,
         now_ms: i64,
     ) {
@@ -226,7 +226,7 @@ impl PushRouterHandler {
     /// 读不到接收者时按普通消息处理。
     async fn wave_trigger(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         key: &WaveKey,
         facts: &AlertFacts,
     ) -> WaveTrigger {
@@ -277,7 +277,7 @@ impl PushRouterHandler {
     /// 只留确实在会话里的人；查不到时谁也不直接推——在接收者里的人照样随波次收到。
     async fn named_members(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         conversation_id: &str,
         facts: &AlertFacts,
     ) -> HashMap<String, NotifyPreference> {
@@ -301,7 +301,7 @@ impl PushRouterHandler {
     /// 被点名的成员：不等波次，按人走正常的离线路由（偏好、提示规则与闸门），点名走单聊通道。
     async fn push_named_members(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         key: &WaveKey,
         template: &OfflineFanoutTemplate<'_>,
         named: &HashMap<String, NotifyPreference>,
@@ -357,7 +357,7 @@ impl PushRouterHandler {
     /// 群会话的接收者，进程内缓存 15 秒：成员不超过上限时是全体成员及其偏好，超过时是订阅者。
     async fn wave_audience(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         key: &WaveKey,
     ) -> Result<Arc<WaveAudience>> {
         if let Some(audience) = self.audience_cache.get(key).await {
@@ -388,7 +388,7 @@ impl PushRouterHandler {
     /// 枚举一批的接收者，逐块进闸门并发出。
     async fn emit_wave(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         key: &WaveKey,
         release: WaveRelease,
         priority: i32,
@@ -466,7 +466,7 @@ impl PushRouterHandler {
     /// 整册成员。订阅者按这一批的条数推，其余成员只为这条 @所有人 推一条。
     async fn emit_to_everyone(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         emission: &WaveEmission<'_>,
         subscribers: &[String],
     ) {
@@ -524,7 +524,7 @@ impl PushRouterHandler {
     /// 一条）并发出。失败只告警：这一块的人打开应用时同步可见。
     async fn emit_wave_chunk(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         emission: &WaveEmission<'_>,
         recipients: Vec<WaveRecipient>,
         audience: &'static str,

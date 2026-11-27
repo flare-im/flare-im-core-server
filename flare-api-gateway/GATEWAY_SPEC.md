@@ -28,7 +28,7 @@
 - 在 gateway 内写消息顺序、未读数、好友关系、群权限等业务规则。
 - 在 gateway 中绕过 orchestrator 直接写 storage。
 - 在 HTTP 请求体中信任 `user_id`、`tenant_id` 作为权威身份。
-- 在 gateway 内实现 token 的签发、刷新、撤销或存储逻辑。网关只暴露 `/api/v1/auth/tokens`、`/api/v1/auth/tokens/refresh` 两条路由并做入站鉴权（app 凭据 / 联调开关 / bearer），生命周期实现在 `flare-server-core::auth::issuer`（见 docs/AUTH-TOKEN-ISSUANCE.zh-CN.md）。
+- 在 gateway 内实现 token 的签发、刷新、撤销或存储逻辑。网关只暴露 `/api/v1/auth/tokens`、`/api/v1/auth/tokens/refresh` 两条路由并做入站鉴权（app 凭据 / 联调开关 / bearer），生命周期实现在 `flare-im-server-runtime::auth::issuer`（见 docs/AUTH-TOKEN-ISSUANCE.zh-CN.md）。
 
 ## 3. 路由规范
 
@@ -64,7 +64,7 @@ REST 命名规则：
 
 ### 4.1 入站认证
 
-网关从请求中提取认证材料，但具体 token 校验、签发、刷新、撤销、会话存储必须下沉到 `flare-server-core` auth provider / `TokenIssuer` 或业务认证系统。Gateway 只消费标准 principal，不拥有 token 生命周期；客户端也不再本地签发（core-only 形态由 SDK 向网关取 token，IM SDK / 自建业务由应用取）。
+网关从请求中提取认证材料，但具体 token 校验、签发、刷新、撤销、会话存储必须下沉到 `flare-im-server-runtime` auth provider / `TokenIssuer` 或业务认证系统。Gateway 只消费标准 principal，不拥有 token 生命周期；客户端也不再本地签发（core-only 形态由 SDK 向网关取 token，IM SDK / 自建业务由应用取）。
 
 网关从以下来源恢复上下文：
 
@@ -83,7 +83,7 @@ REST 命名规则：
 - 请求体中的 `user_id` 只能作为业务参数，不能覆盖认证身份。
 - 管理面 API 必须校验下沉认证 provider 返回的 Admin scope；业务管理员、角色和审批由业务系统自行实现。
 - 服务间调用使用 mTLS 或内网服务 token，不能复用普通用户 JWT。
-- 当前 `core_jwt` claims 不携带 scopes，因此默认不能访问 Admin API；业务端应通过 `http_hook` 或共享 `flare-server-core::auth` provider 返回 `admin_gateway:admin` / `admin_gateway:admin:*`。
+- 当前 `core_jwt` claims 不携带 scopes，因此默认不能访问 Admin API；业务端应通过 `http_hook` 或共享 `flare-im-server-runtime::auth` provider 返回 `admin_gateway:admin` / `admin_gateway:admin:*`。
 - Admin 写操作必须透传 `x-actor-id`、`x-audit-reason` 和 `x-request-id` / `Idempotency-Key`，并由下游服务记录审计事件。
 - 不建议配置 `ADMIN_SECRET` 直接放行 Gateway Admin API；密钥应放在业务 auth provider、hook secret、JWT issuer 或 mTLS 层。
 - Admin 接入前可调用 `GET /api/v1/admin/capabilities` 发现所需 scope、header、安全边界和当前可用 endpoint。

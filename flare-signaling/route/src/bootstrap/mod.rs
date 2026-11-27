@@ -11,7 +11,7 @@ pub use wire::ApplicationContext;
 
 // 应用启动器 - 负责依赖注入和服务启动
 
-use flare_server_core::error::Result;
+use flare_im_server_runtime::error::Result;
 use tracing::info;
 
 use flare_im_core_contracts::service_names::SIGNALING_ROUTE;
@@ -70,7 +70,7 @@ impl ApplicationBootstrap {
         let runtime = runtime_plan.service_runtime().add_spawn_with_shutdown(
             "router-grpc",
             move |shutdown_rx| async move {
-                use flare_server_core::middleware::ContextLayer;
+                use flare_im_server_runtime::middleware::ContextLayer;
 
                 let upstream_service = ContextLayer::new()
                     .allow_missing()
@@ -99,6 +99,6 @@ impl ApplicationBootstrap {
                 })
             })
             .await
-            .map_err(flare_server_core::error::FlareError::from)
+            .map_err(flare_im_server_runtime::error::FlareError::from)
     }
 }

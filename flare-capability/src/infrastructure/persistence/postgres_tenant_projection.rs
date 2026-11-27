@@ -6,11 +6,11 @@
 use std::sync::Arc;
 
 use flare_im_core_contracts::domain::tenant::{TenantQuota, TenantStatus};
-use flare_server_core::auth::credential_snapshot::CredentialSnapshot;
-use flare_server_core::auth::credential_verifier::{
+use flare_im_server_runtime::auth::credential_snapshot::CredentialSnapshot;
+use flare_im_server_runtime::auth::credential_verifier::{
     CredentialReadError, LocalCredential, LocalCredentialReader,
 };
-use flare_server_core::error::{ErrorCode, Result, map_infra_error};
+use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
 use sqlx::{PgPool, Row};
 
 use crate::domain::model::{TenantProjectionOutcome, TenantProjectionRecord, TenantRuntimeView};
@@ -58,7 +58,7 @@ impl TenantProjectionRepository for PostgresTenantProjectionRepository {
     async fn replace_credentials(&self, p: &CredentialSnapshot) -> Result<TenantProjectionOutcome> {
         // Never surface SQL row/detail text (it can contain credential material).
         let unavailable = |_| {
-            flare_server_core::error::FlareError::system(
+            flare_im_server_runtime::error::FlareError::system(
                 "credential projection storage unavailable",
             )
         };
@@ -89,7 +89,9 @@ impl TenantProjectionRepository for PostgresTenantProjectionRepository {
             .map_err(unavailable)?;
         for key in p.keys() {
             let payload = serde_json::to_value(key).map_err(|_| {
-                flare_server_core::error::FlareError::system("credential storage encoding failed")
+                flare_im_server_runtime::error::FlareError::system(
+                    "credential storage encoding failed",
+                )
             })?;
             // Global key_id uniqueness refuses collisions instead of transferring
             // another application's grant. The entire version/key TX rolls back.
@@ -130,7 +132,7 @@ impl TenantProjectionRepository for PostgresTenantProjectionRepository {
     async fn credential_versions(&self, app_ids: &[String]) -> Result<Vec<(String, u64)>> {
         let rows=sqlx::query("SELECT app_id,version FROM credential_projection_versions WHERE cardinality($1::text[])=0 OR app_id=ANY($1) ORDER BY app_id")
             .bind(app_ids).fetch_all(&*self.pool).await
-            .map_err(|_| flare_server_core::error::FlareError::system("credential version storage unavailable"))?;
+            .map_err(|_| flare_im_server_runtime::error::FlareError::system("credential version storage unavailable"))?;
         Ok(rows
             .into_iter()
             .map(|row| (row.get("app_id"), row.get::<i64, _>("version") as u64))
@@ -238,13 +240,13 @@ impl TenantRuntimeReader for PostgresTenantProjectionRepository {
         };
         let status: String = row.get("status");
         let status = TenantStatus::parse(&status).ok_or_else(|| {
-            flare_server_core::error::FlareError::system(format!(
+            flare_im_server_runtime::error::FlareError::system(format!(
                 "tenant {tenant_id} has unknown status `{status}`"
             ))
         })?;
         let quota_json: String = row.get("quota_json");
         let quota = serde_json::from_str::<TenantQuota>(&quota_json).map_err(|e| {
-            flare_server_core::error::FlareError::system(format!(
+            flare_im_server_runtime::error::FlareError::system(format!(
                 "tenant {tenant_id} has malformed quota: {e}"
             ))
         })?;
@@ -283,7 +285,7 @@ mod credential_postgres_tests {
             .to_public_key_pem(Default::default())
             .unwrap();
         let private = key.to_pkcs8_pem(Default::default()).unwrap();
-        let signer = flare_server_core::TokenService::from_ed25519_private_key(
+        let signer = flare_im_server_runtime::TokenService::from_ed25519_private_key(
             &private,
             "flare-platform",
             60,
@@ -319,7 +321,7 @@ mod credential_postgres_tests {
             .await
             .unwrap();
         let mut client = TenantProjectionClient::new(channel);
-        use flare_server_core::auth::api_key::{ApiKeyKind, ApiKeyPepper, ApiKeyToken};
+        use flare_im_server_runtime::auth::api_key::{ApiKeyKind, ApiKeyPepper, ApiKeyToken};
         let material = ApiKeyToken::generate(ApiKeyKind::Test).unwrap();
         let pepper =
             ApiKeyPepper::from_base64url("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA").unwrap();
@@ -459,7 +461,7 @@ mod credential_postgres_tests {
             .unwrap();
         assert_eq!(identity.app_id, "rpc-app");
         assert_eq!(identity.service_account_id, "sa-rpc");
-        use flare_server_core::auth::credential_verifier::{
+        use flare_im_server_runtime::auth::credential_verifier::{
             CachedApiKeyVerifier, CredentialAuthError,
         };
         assert_eq!(
@@ -599,7 +601,7 @@ mod credential_postgres_tests {
     }
 
     use super::*;
-    use flare_server_core::auth::credential_snapshot::CredentialKeyRecord;
+    use flare_im_server_runtime::auth::credential_snapshot::CredentialKeyRecord;
     use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
     use std::time::Duration;
 

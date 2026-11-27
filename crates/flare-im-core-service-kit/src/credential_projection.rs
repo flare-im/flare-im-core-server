@@ -1,5 +1,5 @@
 //! Read-only local-primary credential adapter. Gateways never import Capability's writer.
-use flare_server_core::auth::credential_verifier::{
+use flare_im_server_runtime::auth::credential_verifier::{
     CredentialReadError, LocalCredential, LocalCredentialReader,
 };
 use sqlx::{PgPool, Row};

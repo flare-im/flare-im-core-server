@@ -11,7 +11,7 @@ use aws_sdk_s3::types::{
     BucketLocationConstraint, CompletedMultipartUpload, CompletedPart, CreateBucketConfiguration,
 };
 use chrono::{Datelike, Utc};
-use flare_server_core::error::{ErrorCode, Result, map_infra_error};
+use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
 use tokio::io::AsyncReadExt;
 
 use crate::bootstrap::config::settings::normalize_optional_url;
@@ -40,7 +40,7 @@ pub struct S3ObjectStore {
 impl S3ObjectStore {
     pub async fn from_config(cfg: &ObjectStoreConfig) -> Result<Self> {
         let bucket = cfg.bucket.clone().ok_or_else(|| {
-            flare_server_core::flare_err!(
+            flare_im_server_runtime::flare_err!(
                 ErrorCode::ConfigurationError,
                 "object storage bucket is required"
             )
@@ -429,7 +429,7 @@ impl MediaObjectRepository for S3ObjectStore {
             .content_length()
             .is_some_and(|size| size < 0 || size as u64 > max_bytes)
         {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::InvalidParameter,
                 "image exceeds upload limit"
             ));
@@ -445,7 +445,7 @@ impl MediaObjectRepository for S3ObjectStore {
                 map_infra_error(err, ErrorCode::NetworkError, "failed to read image bytes")
             })?;
         if bytes.len() as u64 > max_bytes {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::InvalidParameter,
                 "image exceeds upload limit"
             ));
@@ -610,7 +610,7 @@ impl MediaObjectRepository for S3ObjectStore {
                 )
             })?;
         response.upload_id().map(|s| s.to_string()).ok_or_else(|| {
-            flare_server_core::flare_err!(
+            flare_im_server_runtime::flare_err!(
                 ErrorCode::InternalError,
                 "multipart upload id missing from object store response"
             )
@@ -699,7 +699,7 @@ impl MediaObjectRepository for S3ObjectStore {
                     )
                 }) =>
             {
-                Err(flare_server_core::flare_err_details!(
+                Err(flare_im_server_runtime::flare_err_details!(
                     ErrorCode::InvalidParameter,
                     "committed parts do not match the uploaded parts",
                     format!("key={object_path}")
@@ -713,7 +713,7 @@ impl MediaObjectRepository for S3ObjectStore {
                     .as_service_error()
                     .is_some_and(|service| service.code() == Some("NoSuchUpload")) =>
             {
-                Err(flare_server_core::flare_err_details!(
+                Err(flare_im_server_runtime::flare_err_details!(
                     ErrorCode::InvalidParameter,
                     "multipart upload no longer exists; start a new upload",
                     format!("key={object_path}")
@@ -986,7 +986,7 @@ mod tenant_key_tests {
                 8 * 1024 * 1024,
             ),
         );
-        let ctx = flare_server_core::context::Context::root()
+        let ctx = flare_im_server_runtime::context::Context::root()
             .with_tenant_id("tenant-a")
             .with_user_id("owner");
         let generated = service.generate_upload_url(&ctx, None, None);

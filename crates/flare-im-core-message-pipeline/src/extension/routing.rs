@@ -48,8 +48,8 @@ mod tests {
 
     use super::ExtensionRouting;
     use flare_im_core_contracts::Ctx;
+    use flare_im_server_runtime::Context;
     use flare_proto::common::Message;
-    use flare_server_core::Context;
 
     fn test_ctx(tenant_id: &str) -> Ctx {
         Arc::new(

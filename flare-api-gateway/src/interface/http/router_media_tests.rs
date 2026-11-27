@@ -10,10 +10,10 @@ use flare_im_core_service_kit::{
     gateway_auth::TenantRuntimeGuard,
     tenant_runtime::{TenantAccessPolicy, TenantRuntimeCache},
 };
-use flare_server_core::{
+use flare_im_server_runtime::{
     AuthError, AuthenticatedPrincipal, TokenValidationRequest, TokenValidator,
 };
-use flare_server_core::{SignedActorType, SignedContextSigner, SignedContextVerifier};
+use flare_im_server_runtime::{SignedActorType, SignedContextSigner, SignedContextVerifier};
 use std::sync::Mutex as StdMutex;
 use std::task::Poll;
 use tokio::sync::Mutex;
@@ -394,24 +394,24 @@ impl tower::Service<axum::http::Request<tonic::body::Body>> for ScriptedMedia {
 
     fn call(&mut self, request: axum::http::Request<tonic::body::Body>) -> Self::Future {
         use flare_grpc_proto::media::*;
-        use flare_server_core::error::ErrorCode;
+        use flare_im_server_runtime::error::ErrorCode;
         let method = request.uri().path().rsplit('/').next().unwrap_or_default();
         let response = match self.0 {
             MediaVerdict::CrossTenant => {
-                tonic::Status::from(flare_server_core::flare_err_details!(
+                tonic::Status::from(flare_im_server_runtime::flare_err_details!(
                     ErrorCode::MessageNotFound,
                     "metadata not found",
                     FILE_ID
                 ))
                 .into_http()
             }
-            MediaVerdict::CrossOwner => tonic::Status::from(flare_server_core::flare_err!(
+            MediaVerdict::CrossOwner => tonic::Status::from(flare_im_server_runtime::flare_err!(
                 ErrorCode::PermissionDenied,
                 "media access is not authorized"
             ))
             .into_http(),
             MediaVerdict::ForeignUploadSession => {
-                tonic::Status::from(flare_server_core::flare_err_details!(
+                tonic::Status::from(flare_im_server_runtime::flare_err_details!(
                     ErrorCode::MessageNotFound,
                     "upload session not found",
                     format!("upload_id={UPLOAD_ID}")
@@ -419,7 +419,7 @@ impl tower::Service<axum::http::Request<tonic::body::Body>> for ScriptedMedia {
                 .into_http()
             }
             MediaVerdict::InvalidArgument => {
-                tonic::Status::from(flare_server_core::flare_err_details!(
+                tonic::Status::from(flare_im_server_runtime::flare_err_details!(
                     ErrorCode::InvalidParameter,
                     "part number out of range",
                     format!("part_number=9 total_parts=2 upload_id={UPLOAD_ID} file_id={FILE_ID}")
@@ -427,7 +427,7 @@ impl tower::Service<axum::http::Request<tonic::body::Body>> for ScriptedMedia {
                 .into_http()
             }
             MediaVerdict::StorageFailure => {
-                tonic::Status::from(flare_server_core::flare_err_details!(
+                tonic::Status::from(flare_im_server_runtime::flare_err_details!(
                     ErrorCode::NetworkError,
                     "failed to presign s3 put url",
                     format!("key={LEGACY_CDN_KEY}")
@@ -439,7 +439,7 @@ impl tower::Service<axum::http::Request<tonic::body::Body>> for ScriptedMedia {
                     .into_http()
             }
             MediaVerdict::InternalFailure => {
-                tonic::Status::from(flare_server_core::flare_err_details!(
+                tonic::Status::from(flare_im_server_runtime::flare_err_details!(
                     ErrorCode::InternalError,
                     "failed to presign s3 put url",
                     format!("key={LEGACY_CDN_KEY}")
@@ -865,6 +865,8 @@ async fn unreachable_media_is_a_retryable_503_on_every_media_route() {
 /// the signed-context layer) read through the public HTTP routes.
 mod real_media {
     use super::*;
+    use flare_im_server_runtime::context::Context;
+    use flare_im_server_runtime::error::{ErrorCode, Result as FlareResult};
     use flare_media::application::handlers::{MediaCommandHandler, MediaQueryHandler};
     use flare_media::domain::{
         FileAccessType, MediaAssetStatus, MediaDomainConfig, MediaFileMetadata, MediaMetadataStore,
@@ -872,8 +874,6 @@ mod real_media {
         STORAGE_PATH_METADATA_KEY, UploadContext, UploadSession, UploadSessionStore,
     };
     use flare_media::interface::grpc::{MediaGrpcHandler, authenticated_media_service};
-    use flare_server_core::context::Context;
-    use flare_server_core::error::{ErrorCode, Result as FlareResult};
     use std::collections::HashMap;
 
     const EDGE_MEDIA: &str = "https://edge.test:18443/flare-media";
@@ -895,7 +895,7 @@ mod real_media {
     #[async_trait::async_trait]
     impl MediaObjectRepository for SigningBucket {
         async fn put_object(&self, _context: &UploadContext<'_>) -> FlareResult<String> {
-            Err(flare_server_core::flare_err!(
+            Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::InternalError,
                 "this contract never streams bytes"
             ))

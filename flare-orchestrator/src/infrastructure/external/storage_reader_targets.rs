@@ -10,9 +10,9 @@ use flare_grpc_proto::storage::storage_message_lookup_service_client::StorageMes
 use flare_grpc_proto::storage::storage_reader_service_client::StorageReaderServiceClient;
 use flare_grpc_proto::storage::{GetMessageRequest, LocateMessagesRequest};
 use flare_im_core_contracts::Ctx;
+use flare_im_server_runtime::SignedContextSigner;
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError, Result};
 use flare_proto::common::Message;
-use flare_server_core::SignedContextSigner;
-use flare_server_core::error::{ErrorBuilder, ErrorCode, FlareError, Result};
 use tonic::transport::Channel;
 
 use crate::domain::repository::MessageTargetRepository;
@@ -58,7 +58,7 @@ impl StorageReaderMessageTargets {
         )?;
         let mut request = tonic::Request::new(payload);
         request.set_timeout(READ_TIMEOUT);
-        flare_server_core::set_signed_context_token(&mut request, &token)
+        flare_im_server_runtime::set_signed_context_token(&mut request, &token)
             .map_err(|_| unavailable("the read context could not be encoded"))?;
         Ok(request)
     }
@@ -137,7 +137,7 @@ mod tests {
 
     /// Who asked (actor type, actor, tenant) for which ids.
     type Asked = (
-        flare_server_core::SignedActorType,
+        flare_im_server_runtime::SignedActorType,
         String,
         String,
         Vec<String>,
@@ -158,8 +158,8 @@ mod tests {
             let claims = request
                 .extensions()
                 .get::<Ctx>()
-                .and_then(|ctx| ctx.get_data::<flare_server_core::VerifiedContext>())
-                .and_then(flare_server_core::VerifiedContext::claims)
+                .and_then(|ctx| ctx.get_data::<flare_im_server_runtime::VerifiedContext>())
+                .and_then(flare_im_server_runtime::VerifiedContext::claims)
                 .expect("the boundary only admits verified calls")
                 .clone();
             let ids = request.into_inner().server_msg_ids;
@@ -200,7 +200,7 @@ mod tests {
         let signer =
             SignedContextSigner::from_private_key(&key.to_pkcs8_pem(Default::default()).unwrap())
                 .unwrap();
-        let verifier = flare_server_core::SignedContextVerifier::from_public_key(
+        let verifier = flare_im_server_runtime::SignedContextVerifier::from_public_key(
             &key.verifying_key()
                 .to_public_key_pem(Default::default())
                 .unwrap(),
@@ -209,7 +209,7 @@ mod tests {
         let fake = FakeLookup::default();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
-        let service = flare_server_core::SignedFirstContextLayer::new(Some(verifier))
+        let service = flare_im_server_runtime::SignedFirstContextLayer::new(Some(verifier))
             .require_signed(true)
             .layer(StorageMessageLookupServiceServer::new(fake.clone()));
         tokio::spawn(
@@ -222,7 +222,7 @@ mod tests {
             .connect_lazy();
         let targets = StorageReaderMessageTargets::new(channel, signer);
         let caller: Ctx = Arc::new(
-            flare_server_core::Context::with_request_id("req")
+            flare_im_server_runtime::Context::with_request_id("req")
                 .with_tenant_id("tenant-a")
                 .with_user_id("mallory"),
         );
@@ -256,7 +256,10 @@ mod tests {
         assert_eq!(seen.len(), 2, "one call per batch, none for no ids");
         assert_eq!(seen[0].3, ids(&["m-here", "m-there", "ghost"]));
         for (actor_type, actor, tenant, _) in &seen {
-            assert_eq!(*actor_type, flare_server_core::SignedActorType::Service);
+            assert_eq!(
+                *actor_type,
+                flare_im_server_runtime::SignedActorType::Service
+            );
             assert_eq!(actor, flare_im_core_contracts::service_names::ORCHESTRATOR);
             assert_eq!(tenant, "tenant-a");
         }

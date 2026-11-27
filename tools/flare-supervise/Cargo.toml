@@ -10,7 +10,7 @@ name = "flare-supervise"
 path = "src/main.rs"
 
 [dependencies]
-flare-server-core = { workspace = true }
+flare-im-server-runtime = { workspace = true }
 serde.workspace = true
 tokio.workspace = true
 toml.workspace = true

@@ -3,8 +3,8 @@
 //! HTTP 发送与 Media 各有自己的映射（`message_handler::send_failure`、
 //! `media_handler::errors::media_rpc_error`），暂时性故障的口径与这里相同：下游不可用或超时
 //! 回可重试的 503/504，不回显下游文本。
-use flare_server_core::error::{ErrorBuilder, ErrorCode, FlareError};
-use flare_server_core::http::HttpApiError as GatewayError;
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError};
+use flare_im_server_runtime::http::HttpApiError as GatewayError;
 
 /// 下游不可用（gRPC `UNAVAILABLE`，含连不上下游）或超过请求超时（`DEADLINE_EXCEEDED`，含网关
 /// 按 `GRPC_REQUEST_TIMEOUT_SECS` 放弃的调用）是暂时性故障：回 503 `SERVICE_UNAVAILABLE`，与

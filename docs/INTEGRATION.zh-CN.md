@@ -144,7 +144,7 @@ export FLARE_CORE_APPLICATION_TOKEN_KEYS_FILE=/run/flare/application-token-keys.
 ### Rust
 
 ```rust
-use flare_im_core_sdk::prelude::*;
+use flare_im_core_engine::prelude::*;
 
 let client = IMClient::new();
 client.init(Some("my-app".into()), None).await?;

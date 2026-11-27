@@ -31,8 +31,8 @@ use async_trait::async_trait;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use ed25519_dalek::{Signature, VerifyingKey};
-use flare_server_core::error::{FlareError, Result};
-use flare_server_core::{
+use flare_im_server_runtime::error::{FlareError, Result};
+use flare_im_server_runtime::{
     AuthError, AuthenticatedPrincipal, TokenValidationRequest, TokenValidator,
     auth::ChainedTokenValidator,
 };

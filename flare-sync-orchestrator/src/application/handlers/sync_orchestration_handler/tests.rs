@@ -3,7 +3,7 @@ use flare_grpc_proto::conversation::{
     ConversationBootstrapResponse, UpdateConversationUserSettingsRequest,
     UpdateUserNotificationSettingsRequest,
 };
-use flare_server_core::context::Context;
+use flare_im_server_runtime::context::Context;
 use std::sync::Mutex;
 
 /// 快照分页缓存不再把缺租户的请求记到租户 "0" 名下（W11-T）；显式租户 "0" 照常。

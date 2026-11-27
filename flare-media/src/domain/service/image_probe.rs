@@ -4,8 +4,8 @@ use super::*;
 use crate::domain::model::AdminImageUploadPolicy;
 use image::ImageDecoder;
 
-fn invalid() -> flare_server_core::error::FlareError {
-    flare_server_core::flare_err!(
+fn invalid() -> flare_im_server_runtime::error::FlareError {
+    flare_im_server_runtime::flare_err!(
         ErrorCode::InvalidParameter,
         "invalid or unsupported image dimensions"
     )

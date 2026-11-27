@@ -23,10 +23,13 @@ pub trait TenantNoticeOutbox: Send + Sync {
         &self,
         limit: u32,
         lease: Duration,
-    ) -> flare_server_core::error::Result<Vec<PendingTenantNotice>>;
+    ) -> flare_im_server_runtime::error::Result<Vec<PendingTenantNotice>>;
 
     /// End a published row. A row that moved to a newer version meanwhile stays.
-    async fn complete(&self, notice: &PendingTenantNotice) -> flare_server_core::error::Result<()>;
+    async fn complete(
+        &self,
+        notice: &PendingTenantNotice,
+    ) -> flare_im_server_runtime::error::Result<()>;
 
     /// Make a row due again after `delay`.
     async fn retry_after(
@@ -34,5 +37,5 @@ pub trait TenantNoticeOutbox: Send + Sync {
         notice: &PendingTenantNotice,
         delay: Duration,
         error: &str,
-    ) -> flare_server_core::error::Result<()>;
+    ) -> flare_im_server_runtime::error::Result<()>;
 }

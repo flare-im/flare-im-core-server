@@ -5,15 +5,15 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use flare_core::common::protocol::{
+use flare_im_core_contracts::Ctx;
+use flare_im_core_contracts::utils::normalize_optional_tenant_id;
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
+use flare_im_transport::common::protocol::{
     PayloadCommand, Reliability, frame_with_payload_command, generate_message_id,
     payload_command::Type as PayloadType,
 };
-use flare_core::server::DeviceOwner;
-use flare_core::server::handle::ServerHandle;
-use flare_im_core_contracts::Ctx;
-use flare_im_core_contracts::utils::normalize_optional_tenant_id;
-use flare_server_core::error::{ErrorBuilder, ErrorCode, Result};
+use flare_im_transport::server::DeviceOwner;
+use flare_im_transport::server::handle::ServerHandle;
 use tokio::sync::Mutex;
 use tracing::{debug, info, warn};
 
@@ -29,7 +29,7 @@ impl PushRepository {
         Self { server_handle }
     }
 
-    /// 按用户推送的目标：（租户，用户）。flare-core 只投递到该租户下的连接，
+    /// 按用户推送的目标：（租户，用户）。flare-im-transport 只投递到该租户下的连接，
     /// 上下文没有租户时拒绝，不会退到默认租户去投。
     fn target_user(tx: &Ctx, user_id: &str) -> Result<DeviceOwner> {
         let tenant_id = normalize_optional_tenant_id(tx.tenant_id()).ok_or_else(|| {
@@ -204,7 +204,7 @@ impl IPushPort for PushRepository {
             seq: 0,
         };
         let frame = frame_with_payload_command(cmd, Reliability::AtLeastOnce);
-        // 分组扇出（flare-core）：同（格式,压缩）无加密连接共享一次序列化，
+        // 分组扇出（flare-im-transport）：同（格式,压缩）无加密连接共享一次序列化，
         // N 订阅者下行从 N 次 serialize+compress → 组数次（通常 1）。
         let (success, failure) = handle.send_to_connections(&connection_ids, &frame).await;
         if failure > 0 {
@@ -228,8 +228,8 @@ impl IPushPort for PushRepository {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_core::common::error::Result as CoreResult;
-    use flare_core::common::protocol::Frame;
+    use flare_im_transport::common::error::Result as CoreResult;
+    use flare_im_transport::common::protocol::Frame;
     use std::sync::Mutex as StdMutex;
 
     /// 记下每次按用户推送的目标（租户，用户）。
@@ -280,7 +280,7 @@ mod tests {
     }
 
     fn ctx(tenant_id: Option<&str>) -> Ctx {
-        let root = flare_server_core::Context::root();
+        let root = flare_im_server_runtime::Context::root();
         Arc::new(match tenant_id {
             Some(tenant_id) => root.with_tenant_id(tenant_id),
             None => root,

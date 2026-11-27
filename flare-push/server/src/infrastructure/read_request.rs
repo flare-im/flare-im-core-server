@@ -1,7 +1,7 @@
 //! 出站读请求的身份。
 
 use flare_im_core_contracts::Ctx;
-use flare_server_core::{
+use flare_im_server_runtime::{
     client::{forward_signed_context, request_with_context as with_metadata},
     error::{ErrorBuilder, ErrorCode, FlareError},
 };

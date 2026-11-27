@@ -20,7 +20,7 @@ use crate::application::commands::{
     PushMessageCommand, PushNotificationCommand,
 };
 use crate::domain::service::{EventEnvelopePushRequest, PushDomainService};
-use flare_server_core::error::{ErrorBuilder, ErrorCode, Result};
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
 
 fn push_result_at_now(
     pushed_device_count: i32,
@@ -59,14 +59,14 @@ impl PushHandler {
     ) -> Result<PushResponse> {
         if req.user_ids.is_empty() {
             return Err(ErrorBuilder::new(
-                flare_server_core::error::ErrorCode::InvalidParameter,
+                flare_im_server_runtime::error::ErrorCode::InvalidParameter,
                 "PushMessage: user_ids is empty",
             )
             .build_error());
         }
         if req.messages.is_empty() {
             return Err(ErrorBuilder::new(
-                flare_server_core::error::ErrorCode::InvalidParameter,
+                flare_im_server_runtime::error::ErrorCode::InvalidParameter,
                 "PushMessage: messages is empty",
             )
             .build_error());
@@ -219,7 +219,7 @@ impl PushHandler {
     ) -> Result<PushResponse> {
         if req.user_ids.is_empty() {
             return Err(ErrorBuilder::new(
-                flare_server_core::error::ErrorCode::InvalidParameter,
+                flare_im_server_runtime::error::ErrorCode::InvalidParameter,
                 "PushEvent: user_ids is empty",
             )
             .build_error());
@@ -228,7 +228,7 @@ impl PushHandler {
             && (req.conversation_id.trim().is_empty() || req.max_conversation_seq == 0)
         {
             return Err(ErrorBuilder::new(
-                flare_server_core::error::ErrorCode::InvalidParameter,
+                flare_im_server_runtime::error::ErrorCode::InvalidParameter,
                 "PushEvent: events is empty and ping fields are incomplete",
             )
             .build_error());

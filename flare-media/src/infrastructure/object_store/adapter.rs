@@ -1,4 +1,4 @@
-use flare_server_core::error::Result;
+use flare_im_server_runtime::error::Result;
 
 use super::s3::S3ObjectStore;
 use crate::domain::repository::ObjectRepositoryRef;

@@ -3,7 +3,7 @@
 # 且当它属于同级仓时，文档在附近说清楚了这一点。
 #
 # 这类错误已经出现两次，都在新人最先读的文档里：
-#   - QUICKSTART 的 `mint_token` 在 flare-server-core
+#   - QUICKSTART 的 `mint_token` 在 flare-im-server-runtime
 #   - README / INTEGRATION 的 `e2ee_demo` 在 flare-im-core-sdk
 # 两者都被写成本仓可直接执行的样子，照做只会得到「找不到该 example」——
 # 而这恰好是评估者遇到的头几条命令，第一印象就成了「文档不可信」。

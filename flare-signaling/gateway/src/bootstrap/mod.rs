@@ -20,7 +20,7 @@ use self::startup::start_services;
 use crate::bootstrap::config::PortConfig;
 use flare_im_core_contracts::service_names::ACCESS_GATEWAY;
 use flare_im_core_service_kit::FlareAppConfig;
-use flare_server_core::error::Result;
+use flare_im_server_runtime::error::Result;
 use tracing::{error, info};
 
 /// 进程入口：初始化日志后启动服务。

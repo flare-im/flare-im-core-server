@@ -4,7 +4,7 @@
 //! 基于 DDD 原则,Connection 是访问连接相关数据的唯一入口。
 
 use chrono::{DateTime, Utc};
-use flare_core::common::device::DeviceInfo;
+use flare_im_transport::common::device::DeviceInfo;
 use std::collections::HashMap;
 use std::fmt;
 
@@ -294,7 +294,7 @@ impl std::error::Error for DomainError {}
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_core::common::device::DevicePlatform;
+    use flare_im_transport::common::device::DevicePlatform;
 
     #[test]
     fn test_new_connection() {

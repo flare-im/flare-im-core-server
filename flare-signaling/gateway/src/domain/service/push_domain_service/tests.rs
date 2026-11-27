@@ -157,7 +157,7 @@ async fn push_event_envelope_sets_window_and_delivery_contract() {
         Arc::new(flare_im_core_service_kit::metrics::AccessGatewayMetrics::new()),
         detached(),
     );
-    let ctx: Ctx = Arc::new(flare_server_core::Context::root().with_tenant_id("t1"));
+    let ctx: Ctx = Arc::new(flare_im_server_runtime::Context::root().with_tenant_id("t1"));
     let user_ids = vec!["u1".to_string()];
     let event = Event {
         conversation_id: "c1".to_string(),
@@ -187,7 +187,7 @@ async fn push_event_envelope_sets_window_and_delivery_contract() {
     assert_eq!(payloads.len(), 1);
     assert_eq!(
         payloads[0].0,
-        flare_core::common::protocol::payload_command::Type::Message as i32
+        flare_im_transport::common::protocol::payload_command::Type::Message as i32
     );
     let envelope = EventEnvelope::decode(payloads[0].1.as_slice()).expect("decode EventEnvelope");
     assert_eq!(envelope.window_id, "window-1");
@@ -225,8 +225,8 @@ async fn push_to_users_without_a_context_tenant_is_rejected_not_counted_as_tenan
     );
     let user_ids = vec!["u1".to_string()];
     for ctx in [
-        flare_server_core::Context::root(),
-        flare_server_core::Context::root().with_tenant_id("  "),
+        flare_im_server_runtime::Context::root(),
+        flare_im_server_runtime::Context::root().with_tenant_id("  "),
     ] {
         let ctx: Ctx = Arc::new(ctx);
         let error = service
@@ -284,7 +284,7 @@ async fn conversation_delivery_prunes_subscriptions_of_gone_connections() {
         Arc::new(flare_im_core_service_kit::metrics::AccessGatewayMetrics::new()),
         detached(),
     );
-    let ctx: Ctx = Arc::new(flare_server_core::Context::root());
+    let ctx: Ctx = Arc::new(flare_im_server_runtime::Context::root());
 
     let _ = &ctx;
     let (live, pruned) = service.live_subscribers("t1", "c1").await;
@@ -613,7 +613,7 @@ async fn capability_push_reaches_the_users_connections_in_its_tenant_only() {
         payload: br#"{"callId":"c-1"}"#.to_vec(),
         ..Default::default()
     };
-    let ctx: Ctx = Arc::new(flare_server_core::Context::root().with_tenant_id("t1"));
+    let ctx: Ctx = Arc::new(flare_im_server_runtime::Context::root().with_tenant_id("t1"));
     let rows = service
         .push_capability_to_users(
             &ctx,
@@ -633,7 +633,7 @@ async fn capability_push_reaches_the_users_connections_in_its_tenant_only() {
     assert_eq!(deliveries, vec![vec!["c1".to_string(), "c2".to_string()]]);
 
     // No tenant: refused before any connection is looked up.
-    let bare: Ctx = Arc::new(flare_server_core::Context::root());
+    let bare: Ctx = Arc::new(flare_im_server_runtime::Context::root());
     assert!(
         service
             .push_capability_to_users(&bare, &["u1".to_string()], packet, &PushOptions::default())
@@ -663,7 +663,7 @@ async fn capability_push_writes_one_data_packet() {
         packet_type: "call.snapshot".into(),
         ..Default::default()
     };
-    let ctx: Ctx = Arc::new(flare_server_core::Context::root().with_tenant_id("t1"));
+    let ctx: Ctx = Arc::new(flare_im_server_runtime::Context::root().with_tenant_id("t1"));
     service
         .push_capability_to_users(
             &ctx,
@@ -677,7 +677,7 @@ async fn capability_push_writes_one_data_packet() {
     assert_eq!(payloads.len(), 1);
     assert_eq!(
         payloads[0].0,
-        flare_core::common::protocol::payload_command::Type::Data as i32
+        flare_im_transport::common::protocol::payload_command::Type::Data as i32
     );
     assert_eq!(
         DataPacket::decode(payloads[0].1.as_slice())
@@ -757,7 +757,7 @@ impl MemberHarness {
             }),
             ..Default::default()
         };
-        let ctx = Arc::new(flare_server_core::Context::root().with_tenant_id("t1"));
+        let ctx = Arc::new(flare_im_server_runtime::Context::root().with_tenant_id("t1"));
         let before = self.push.deliveries.lock().expect("deliveries mutex").len();
         self.service
             .push_message_to_conversation(&ctx, conversation_id, vec![message])
@@ -771,7 +771,7 @@ impl MemberHarness {
     }
 
     async fn deliver_for_tenant(&self, tenant_id: &str, conversation_id: &str) -> Vec<String> {
-        let ctx: Ctx = Arc::new(flare_server_core::Context::root().with_tenant_id(tenant_id));
+        let ctx: Ctx = Arc::new(flare_im_server_runtime::Context::root().with_tenant_id(tenant_id));
         let before = self.push.deliveries.lock().expect("mutex").len();
         self.service
             .deliver_to_conversation(&ctx, conversation_id, 1, b"payload", &[])
@@ -880,7 +880,7 @@ async fn a_failed_connection_lookup_never_unsubscribes_anyone() {
         .expect("failing mutex poisoned")
         .insert("owner".to_string());
     let before = h.push.deliveries.lock().expect("deliveries mutex").len();
-    let ctx = Arc::new(flare_server_core::Context::root().with_tenant_id("t1"));
+    let ctx = Arc::new(flare_im_server_runtime::Context::root().with_tenant_id("t1"));
     let error = h
         .service
         .deliver_to_conversation(&ctx, "g1", 1, b"must not send", &[])
@@ -956,7 +956,7 @@ async fn unavailable_authority_never_falls_back_to_cached_members_or_subscribers
         .failing
         .store(true, std::sync::atomic::Ordering::SeqCst);
     let before = h.push.deliveries.lock().expect("deliveries mutex").len();
-    let ctx = Arc::new(flare_server_core::Context::root().with_tenant_id("t1"));
+    let ctx = Arc::new(flare_im_server_runtime::Context::root().with_tenant_id("t1"));
     let error = h
         .service
         .deliver_to_conversation(&ctx, "g1", 1, b"no send", &[])
@@ -1056,7 +1056,7 @@ fn alerting_message(conversation_id: &str, seq: u64) -> Message {
 }
 
 fn t1() -> Ctx {
-    Arc::new(flare_server_core::Context::root().with_tenant_id("t1"))
+    Arc::new(flare_im_server_runtime::Context::root().with_tenant_id("t1"))
 }
 
 impl MemberHarness {

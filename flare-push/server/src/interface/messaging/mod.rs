@@ -11,7 +11,7 @@ pub mod handoff_consumer;
 pub mod message_consumer;
 pub mod push_consumer;
 
-use flare_server_core::mq::consumer::{ConsumerError, MessageResult};
+use flare_im_server_runtime::mq::consumer::{ConsumerError, MessageResult};
 
 /// A source message may be acknowledged only after its dead-letter copy is
 /// durably accepted. Propagate publish failure to the consumer runtime, which

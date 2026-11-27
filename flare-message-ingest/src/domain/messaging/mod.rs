@@ -1,6 +1,6 @@
-//! 主消息队列 `TOPIC_MESSAGE_MAIN`：JetStream 外层为 [`flare_server_core::eventbus::EventEnvelope`]（JSON），
+//! 主消息队列 `TOPIC_MESSAGE_MAIN`：JetStream 外层为 [`flare_im_server_runtime::eventbus::EventEnvelope`]（JSON），
 //! `payload` 为 [`flare_proto::common::MqEnvelope`]（含 `recipient_user_ids` 与 `Message`/`Event` 二选一）。
-//! `tenant_id` / `trace_id` / `request_id` 由外层 [`flare_server_core::eventbus::EventEnvelope`]、MQ 头或 [`flare_server_core::context::Ctx`] 传递。
+//! `tenant_id` / `trace_id` / `request_id` 由外层 [`flare_im_server_runtime::eventbus::EventEnvelope`]、MQ 头或 [`flare_im_server_runtime::context::Ctx`] 传递。
 //! Orchestrator 从本 Topic 拆分持久化与投递：持久会话消息下行统一发布到
 //! `TOPIC_PUSH_EVENTS`（inline `EVENT_MESSAGE` 或 pure ping）；仅推送、不经过主队列的
 //! 非持久/direct 场景仍可走 `TOPIC_PUSH_MESSAGES` 等。

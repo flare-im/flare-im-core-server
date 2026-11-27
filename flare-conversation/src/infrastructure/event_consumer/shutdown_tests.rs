@@ -3,7 +3,7 @@
 use std::sync::Mutex as StdMutex;
 use std::time::Instant;
 
-use flare_server_core::mq::consumer::{ConsumerError, ContentType, MessageContext};
+use flare_im_server_runtime::mq::consumer::{ConsumerError, ContentType, MessageContext};
 
 use super::*;
 

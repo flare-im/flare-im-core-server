@@ -1,6 +1,6 @@
 //! Shared transport bounds; never return provider bodies, bearer tokens, or request URLs.
 use crate::domain::vendor_delivery::vendor_unavailable;
-use flare_server_core::FlareError;
+use flare_im_server_runtime::FlareError;
 use std::time::Duration;
 
 pub fn client() -> Result<reqwest::Client, FlareError> {

@@ -7,8 +7,8 @@ pub use wire::ApplicationContext;
 
 // 应用启动器 - 负责依赖注入和服务启动
 
-use flare_server_core::SignedContextVerifier;
-use flare_server_core::error::Result;
+use flare_im_server_runtime::SignedContextVerifier;
+use flare_im_server_runtime::error::Result;
 use tracing::info;
 
 use flare_im_core_contracts::service_names::MEDIA;
@@ -135,7 +135,7 @@ impl ApplicationBootstrap {
                 })
             })
             .await
-            .map_err(flare_server_core::error::FlareError::from)
+            .map_err(flare_im_server_runtime::error::FlareError::from)
     }
 }
 

@@ -10,12 +10,12 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 
 use flare_im_core_contracts::Ctx;
+use flare_im_server_runtime::error::Result;
 use flare_message_ingest::application::handlers::{WalReplayHandler, WalReplayPublisher};
 use flare_message_ingest::domain::repository::{WalPendingMessage, WalRepository};
 use flare_message_ingest::domain::{MessageProfile, MessageSubmission, PersistenceMode};
 use flare_proto::common::message_content::Content;
 use flare_proto::common::{Message, MessageContent, TextContent};
-use flare_server_core::error::Result;
 
 /// 只读的 WAL：`list_pending` 每次都交回同一批条目（相当于租约到期后再被领取），`remove`
 /// 记下被删的 id。

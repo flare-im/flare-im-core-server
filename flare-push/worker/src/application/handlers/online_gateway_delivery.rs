@@ -13,8 +13,8 @@ use flare_grpc_proto::access_gateway::{
 use flare_grpc_proto::signaling::online::DeviceInfo;
 use flare_grpc_proto::signaling::router::PushStrategy;
 use flare_im_core_contracts::Ctx;
+use flare_im_server_runtime::error::{ErrorCode, FlareError, Result, map_infra_error};
 use flare_proto::common::{Event, Message};
-use flare_server_core::error::{ErrorCode, FlareError, Result, map_infra_error};
 
 use flare_im_core_service_kit::gateway::{GatewayRouter, GatewayRouterTrait};
 
@@ -68,7 +68,7 @@ impl GatewayPushExecutor {
 
     async fn list_user_devices_cached(
         &self,
-        core: &flare_server_core::context::Context,
+        core: &flare_im_server_runtime::context::Context,
         target_user_id: &str,
     ) -> Result<Vec<DeviceInfo>> {
         let tenant_id = core
@@ -115,7 +115,7 @@ impl GatewayPushExecutor {
 
     async fn list_user_devices(
         &self,
-        core: &flare_server_core::context::Context,
+        core: &flare_im_server_runtime::context::Context,
         target_user_id: &str,
     ) -> Result<Vec<DeviceInfo>> {
         let devices_resp = self
@@ -143,7 +143,7 @@ impl GatewayPushExecutor {
         push: PushMessageRequest,
     ) -> Result<()> {
         if push.messages.is_empty() {
-            return Err(flare_server_core::error::ErrorBuilder::new(
+            return Err(flare_im_server_runtime::error::ErrorBuilder::new(
                 ErrorCode::InvalidParameter,
                 "PushMessage: messages is empty",
             )
@@ -191,7 +191,7 @@ impl GatewayPushExecutor {
         if push.events.is_empty() {
             let conversation_id = push.conversation_id.trim().to_string();
             if conversation_id.is_empty() || push.max_conversation_seq == 0 {
-                return Err(flare_server_core::error::ErrorBuilder::new(
+                return Err(flare_im_server_runtime::error::ErrorBuilder::new(
                     ErrorCode::InvalidParameter,
                     "PushEvent: events is empty and ping fields are incomplete",
                 )
@@ -282,7 +282,7 @@ impl GatewayPushExecutor {
             && let Some((error, code)) = first_error
         {
             return Err(Self::map_route_failure(
-                flare_server_core::error::FlareError::system((error).to_string()),
+                flare_im_server_runtime::error::FlareError::system((error).to_string()),
                 code,
                 "Failed to route push notification",
             ));
@@ -334,7 +334,7 @@ impl GatewayPushExecutor {
             && let Some((error, code)) = first_error
         {
             return Err(Self::map_route_failure(
-                flare_server_core::error::FlareError::system((error).to_string()),
+                flare_im_server_runtime::error::FlareError::system((error).to_string()),
                 code,
                 "Failed to route push ack",
             ));
@@ -407,7 +407,7 @@ impl GatewayPushExecutor {
             && let Some((error, code)) = first_error
         {
             return Err(Self::map_route_failure(
-                flare_server_core::error::FlareError::system((error).to_string()),
+                flare_im_server_runtime::error::FlareError::system((error).to_string()),
                 code,
                 "Failed to route push custom",
             ));
@@ -492,7 +492,7 @@ mod tests {
 
     #[test]
     fn gateway_unavailable_route_errors_are_retryable() {
-        let error = flare_server_core::error::FlareError::system(
+        let error = flare_im_server_runtime::error::FlareError::system(
             "Gateway instance not found: gateway_id=gateway-a".to_string(),
         );
         let code = GatewayPushExecutor::route_failure_code(&error);

@@ -685,7 +685,7 @@ fn now_ms() -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_server_core::FlareError;
+    use flare_im_server_runtime::FlareError;
 
     const C1: &str = "c:11111111111111111111111111111111";
     const C2: &str = "c:22222222222222222222222222222222";

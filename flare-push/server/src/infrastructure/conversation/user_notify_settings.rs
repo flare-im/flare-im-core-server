@@ -13,7 +13,7 @@ use flare_grpc_proto::conversation::conversation_internal_read_service_client::C
 use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::service_names::{CONVERSATION, get_service_name};
 use flare_im_notify_rules::UserPrefs;
-use flare_server_core::error::{ErrorCode, FlareError};
+use flare_im_server_runtime::error::{ErrorCode, FlareError};
 use tokio::sync::Mutex;
 use tonic::transport::Channel;
 
@@ -211,7 +211,7 @@ mod tests {
     }
 
     fn ctx() -> Ctx {
-        Arc::new(flare_server_core::context::Context::with_request_id(
+        Arc::new(flare_im_server_runtime::context::Context::with_request_id(
             "req-1",
         ))
     }

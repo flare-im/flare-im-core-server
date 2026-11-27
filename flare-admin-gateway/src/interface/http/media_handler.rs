@@ -9,7 +9,7 @@ use axum::{
 };
 use flare_grpc_proto::media::*;
 use flare_im_core_service_kit::clients::{AdminGrpcClients, MediaCaller};
-use flare_server_core::{
+use flare_im_server_runtime::{
     AuthenticatedPrincipal,
     error::{ErrorBuilder, ErrorCode},
     http::{ApiResponse, HttpApiError, Result},
@@ -353,8 +353,8 @@ mod tests {
     use ed25519_dalek::SigningKey;
     use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
     use flare_im_core_service_kit::clients::*;
-    use flare_server_core::auth::{KeySet, kid};
-    use flare_server_core::{
+    use flare_im_server_runtime::auth::{KeySet, kid};
+    use flare_im_server_runtime::{
         SignedActorType, SignedContextIdentity, SignedContextSigner, SignedContextVerifier,
     };
     use std::sync::Mutex as StdMutex;

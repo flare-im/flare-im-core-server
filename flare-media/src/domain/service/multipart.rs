@@ -26,7 +26,7 @@ impl MediaService {
             .insert("tenant_id".to_string(), tenant_id.to_string());
 
         let Some(store) = &self.upload_conversation_store else {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::ConfigurationError,
                 "multipart upload is not configured"
             ));
@@ -102,14 +102,14 @@ impl MediaService {
         ctx.ensure_not_cancelled().map_err(map_context_error)?;
 
         let Some(store) = &self.upload_conversation_store else {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::ConfigurationError,
                 "multipart upload is not configured"
             ));
         };
 
         let mut session = store.get_session(&chunk.upload_id).await?.ok_or_else(|| {
-            flare_server_core::flare_err_details!(
+            flare_im_server_runtime::flare_err_details!(
                 ErrorCode::MessageNotFound,
                 "upload session not found",
                 format!("upload_id={}", chunk.upload_id)
@@ -118,7 +118,7 @@ impl MediaService {
 
         Self::authorize_upload_session(ctx, &session)?;
         if session.status != UploadSessionStatus::Pending {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::InvalidParameter,
                 "upload session is not pending"
             ));
@@ -126,7 +126,7 @@ impl MediaService {
 
         let chunk_len = chunk.bytes.len() as i64;
         if chunk_len == 0 {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::InvalidParameter,
                 "chunk payload is empty"
             ));
@@ -134,7 +134,7 @@ impl MediaService {
         if chunk_len > self.config.max_chunk_size_bytes {
             // InvalidParameter 经 gRPC 往返后仍可识别为调用方错误（网关回 400）；
             // MessageTooLarge 没有对应的 gRPC 码，会变成 Unknown，被当成服务端故障。
-            return Err(flare_server_core::flare_err_details!(
+            return Err(flare_im_server_runtime::flare_err_details!(
                 ErrorCode::InvalidParameter,
                 "chunk size exceeds limit",
                 format!(
@@ -200,14 +200,14 @@ impl MediaService {
         ctx.ensure_not_cancelled().map_err(map_context_error)?;
 
         let Some(store) = &self.upload_conversation_store else {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::ConfigurationError,
                 "multipart upload is not configured"
             ));
         };
 
         let mut session = store.get_session(upload_id).await?.ok_or_else(|| {
-            flare_server_core::flare_err_details!(
+            flare_im_server_runtime::flare_err_details!(
                 ErrorCode::MessageNotFound,
                 "upload session not found",
                 format!("upload_id={upload_id}")
@@ -216,7 +216,7 @@ impl MediaService {
 
         Self::authorize_upload_session(ctx, &session)?;
         if session.uploaded_chunks.is_empty() {
-            return Err(flare_server_core::flare_err_details!(
+            return Err(flare_im_server_runtime::flare_err_details!(
                 ErrorCode::InvalidParameter,
                 "no chunks uploaded for session",
                 format!("upload_id={upload_id}")
@@ -277,7 +277,7 @@ impl MediaService {
         ctx.ensure_not_cancelled().map_err(map_context_error)?;
 
         let Some(store) = &self.upload_conversation_store else {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::ConfigurationError,
                 "multipart upload is not configured"
             ));

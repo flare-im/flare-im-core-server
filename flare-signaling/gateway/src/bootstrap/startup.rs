@@ -9,7 +9,7 @@ use std::sync::Arc;
 use crate::bootstrap::config::PortConfig;
 use crate::bootstrap::display::StartupInfo;
 use crate::bootstrap::wire::ApplicationContext;
-use flare_server_core::error::{ErrorBuilder, ErrorCode, Result};
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
 use tracing::{error, info};
 
 /// 启动服务
@@ -20,10 +20,10 @@ pub async fn start_services(
     gateway_id: String,
     region: Option<String>,
 ) -> Result<()> {
-    use flare_core_runtime::RuntimeConfig;
     use flare_grpc_proto::access_gateway::access_gateway_server::AccessGatewayServer;
     use flare_im_core_contracts::service_names::ACCESS_GATEWAY;
-    use flare_server_core::middleware::ContextLayer;
+    use flare_im_server_runtime::middleware::ContextLayer;
+    use flare_im_server_runtime_runtime::RuntimeConfig;
     use tonic::transport::Server;
 
     // 创建并打印启动信息

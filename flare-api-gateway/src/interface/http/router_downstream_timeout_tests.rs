@@ -16,7 +16,7 @@ use flare_im_core_service_kit::{
     gateway_auth::TenantRuntimeGuard,
     tenant_runtime::{TenantAccessPolicy, TenantRuntimeCache},
 };
-use flare_server_core::{
+use flare_im_server_runtime::{
     AuthError, AuthenticatedPrincipal, SignedContextSigner, TokenValidationRequest, TokenValidator,
 };
 use serde_json::{Value, json};

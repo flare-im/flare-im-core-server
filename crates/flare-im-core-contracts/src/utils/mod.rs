@@ -27,19 +27,19 @@ pub fn normalize_optional_tenant_id(tenant_id: Option<&str>) -> Option<String> {
         .map(normalize_tenant_id)
 }
 
-// 重新导出 flare-server-core 的 context 工具函数
-pub use flare_core_base::utils::{
+// 重新导出 flare-im-server-runtime 的 context 工具函数
+pub use flare_im_server_runtime_base::utils::{
     ctx_to_map as context_to_mq_metadata, map_to_ctx as context_from_mq_metadata,
 };
 
-// 从 flare_server_core 根导入 gRPC 相关函数
-pub use flare_server_core::{
+// 从 flare_im_server_runtime 根导入 gRPC 相关函数
+pub use flare_im_server_runtime::{
     extract_ctx_from_request_opt as extract_context_opt,
     require_ctx_from_request as require_context,
 };
 
-// 从 flare_core_base 导入 context 相关函数
-pub use flare_core_base::context::{Context, Ctx};
+// 从 flare_im_server_runtime_base 导入 context 相关函数
+pub use flare_im_server_runtime_base::context::{Context, Ctx};
 
 // 提供便捷函数
 pub fn extract_session_id_from_context(ctx: &Ctx) -> Option<String> {

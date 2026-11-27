@@ -16,11 +16,11 @@ use flare_im_core_hooks::is_pre_send_rejection;
 use flare_im_core_service_kit::metrics::MessageOrchestratorMetrics;
 use flare_im_core_service_kit::plugin_platform;
 use flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals;
+use flare_im_server_runtime::auth::{SignedActorType, SignedContextClaims, SignedContextVerifier};
+use flare_im_server_runtime::error::grpc::IntoGrpc;
+use flare_im_server_runtime::grpc::middleware::signed_context::verify_signed_context_metadata;
+use flare_im_server_runtime::utils::require_ctx_from_request;
 use flare_proto::common::{Message, MessageSource, MessageType};
-use flare_server_core::auth::{SignedActorType, SignedContextClaims, SignedContextVerifier};
-use flare_server_core::error::grpc::IntoGrpc;
-use flare_server_core::grpc::middleware::signed_context::verify_signed_context_metadata;
-use flare_server_core::utils::require_ctx_from_request;
 use prost_types;
 use tonic::{Request, Response, Status};
 use tracing::instrument;
@@ -57,7 +57,7 @@ impl MessageSendGrpcHandler {
     pub(super) fn verified_send_ctx<T>(
         &self,
         request: &Request<T>,
-    ) -> Result<flare_server_core::context::Ctx, Status> {
+    ) -> Result<flare_im_server_runtime::context::Ctx, Status> {
         let verifier = self
             .message_verifier
             .as_ref()
@@ -69,12 +69,12 @@ impl MessageSendGrpcHandler {
 /// The message envelope is untrusted data. Only a signed, source-bound actor
 /// may send it; legacy message attributes never confer internal privileges.
 pub(super) fn authorize_message(
-    ctx: &flare_server_core::context::Ctx,
+    ctx: &flare_im_server_runtime::context::Ctx,
     message: &Message,
     system_only: bool,
     trusted: &TrustedIntegrationPrincipals,
 ) -> Result<(), Status> {
-    use flare_server_core::grpc::middleware::signed_context::VerifiedContext;
+    use flare_im_server_runtime::grpc::middleware::signed_context::VerifiedContext;
     let claims = ctx
         .get_data::<VerifiedContext>()
         .and_then(|verified| verified.claims())
@@ -205,8 +205,8 @@ fn authorize_message_claims(
 /// `PERMISSION_DENIED` with reason [`plugin_platform::PLUGIN_CARD_PLATFORM_ONLY`].
 fn platform_only(details: &str) -> Status {
     Status::from(
-        flare_server_core::error::ErrorBuilder::new(
-            flare_server_core::error::ErrorCode::PermissionDenied,
+        flare_im_server_runtime::error::ErrorBuilder::new(
+            flare_im_server_runtime::error::ErrorCode::PermissionDenied,
             plugin_platform::PLUGIN_CARD_PLATFORM_ONLY,
         )
         .details(details)
@@ -217,11 +217,11 @@ fn platform_only(details: &str) -> Status {
 /// A card post is signed for the message's conversation; the request-level conversation may only
 /// repeat it, so a card cannot be rerouted to another conversation.
 fn request_conversation_matches(
-    ctx: &flare_server_core::context::Ctx,
+    ctx: &flare_im_server_runtime::context::Ctx,
     request_conversation_id: &str,
     message: &Message,
 ) -> Result<(), Status> {
-    use flare_server_core::grpc::middleware::signed_context::VerifiedContext;
+    use flare_im_server_runtime::grpc::middleware::signed_context::VerifiedContext;
     let card_post = ctx
         .get_data::<VerifiedContext>()
         .and_then(|verified| verified.claims())
@@ -242,21 +242,21 @@ fn request_conversation_matches(
 /// signaling-route 把它当成故障记 ERROR。`ErrorDetail` 不变，网关与客户端看到的错误码、原因
 /// 与说明都照旧；details 里 `google.rpc.Status` 的 code 随状态码一起换（不一致时 grpc-go 等
 /// 客户端只给 Internal）。扩展不可用、超时等其余失败仍按错误码映射。
-fn send_failure_status(err: flare_server_core::error::FlareError) -> Status {
+fn send_failure_status(err: flare_im_server_runtime::error::FlareError) -> Status {
     let policy_rejection = is_pre_send_rejection(&err);
     let status = Status::from(err);
     if !policy_rejection {
         return status;
     }
-    flare_server_core::error::grpc::with_code(status, tonic::Code::FailedPrecondition)
+    flare_im_server_runtime::error::grpc::with_code(status, tonic::Code::FailedPrecondition)
 }
 
 /// `sync=true`（落库后才应答）不提供：消息经 WAL 与 JetStream 异步落库，成功应答的 `durability`
 /// 说明已跨过的可靠性边界，要等落库的调用方等存储侧的持久化事件。显式以 `INVALID_ARGUMENT`
 /// 拒绝，不悄悄当异步发送；批量发送里这一条进 `failures`。
-fn sync_send_unsupported() -> flare_server_core::error::FlareError {
-    flare_server_core::error::ErrorBuilder::new(
-        flare_server_core::error::ErrorCode::InvalidParameter,
+fn sync_send_unsupported() -> flare_im_server_runtime::error::FlareError {
+    flare_im_server_runtime::error::ErrorBuilder::new(
+        flare_im_server_runtime::error::ErrorCode::InvalidParameter,
         "sync persisted send is not supported; send asynchronously and read durability from the response",
     )
     .build_error()
@@ -542,7 +542,7 @@ mod tests {
     const INTEGRATION: &str = "business-integration";
 
     fn authorize_message(
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         message: &Message,
         system_only: bool,
     ) -> Result<(), Status> {
@@ -585,7 +585,7 @@ mod tests {
 
     #[test]
     fn pre_send_policy_rejection_is_failed_precondition_with_the_same_error_detail() {
-        use flare_server_core::error::{ErrorBuilder, ErrorCode};
+        use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode};
 
         let rejection = flare_im_core_hooks::pre_send_rejection(
             ErrorBuilder::new(ErrorCode::OperationFailed, "pre-send hook rejected")
@@ -597,7 +597,8 @@ mod tests {
             details_code(&status),
             tonic::Code::FailedPrecondition as i32
         );
-        let detail = flare_server_core::error::grpc::decode_error_detail(&status).expect("detail");
+        let detail =
+            flare_im_server_runtime::error::grpc::decode_error_detail(&status).expect("detail");
         assert_eq!(detail.code, ErrorCode::OperationFailed.as_u32() as i32);
         assert_eq!(detail.reason, "pre-send hook rejected");
         assert_eq!(detail.message, "allow=false");
@@ -623,10 +624,11 @@ mod tests {
         let status = Status::from(sync_send_unsupported());
         assert_eq!(status.code(), tonic::Code::InvalidArgument);
         assert_eq!(details_code(&status), tonic::Code::InvalidArgument as i32);
-        let detail = flare_server_core::error::grpc::decode_error_detail(&status).expect("detail");
+        let detail =
+            flare_im_server_runtime::error::grpc::decode_error_detail(&status).expect("detail");
         assert_eq!(
             detail.code,
-            flare_server_core::error::ErrorCode::InvalidParameter.as_u32() as i32
+            flare_im_server_runtime::error::ErrorCode::InvalidParameter.as_u32() as i32
         );
         assert!(
             detail
@@ -688,7 +690,7 @@ mod tests {
                 ExtensionRouting::default(),
             );
             let ctx: Ctx = Arc::new(
-                flare_server_core::context::Context::with_request_id("req")
+                flare_im_server_runtime::context::Context::with_request_id("req")
                     .with_tenant_id("tenant-a"),
             );
             let error = match tokio::time::timeout(
@@ -732,7 +734,7 @@ mod tests {
             trace_id: None,
             session_id: None,
             reason: None,
-            kid: flare_server_core::auth::LEGACY_KID.to_owned(),
+            kid: flare_im_server_runtime::auth::LEGACY_KID.to_owned(),
         }
     }
 
@@ -926,7 +928,8 @@ mod tests {
         let status = authorize_message_claims(&user, &plugin_card_message("alice"), false)
             .expect_err("a user-assembled plugin card must not pass");
         assert_eq!(status.code(), tonic::Code::PermissionDenied);
-        let detail = flare_server_core::error::grpc::decode_error_detail(&status).expect("detail");
+        let detail =
+            flare_im_server_runtime::error::grpc::decode_error_detail(&status).expect("detail");
         assert_eq!(detail.reason, plugin_platform::PLUGIN_CARD_PLATFORM_ONLY);
         // Neither may the bridge, as a notification.
         let bridge = claims(SignedActorType::Service, INTEGRATION);
@@ -978,7 +981,7 @@ mod tests {
                 .expect_err("a forged custom plugin card must not pass");
             assert_eq!(status.code(), tonic::Code::PermissionDenied, "{kind:?}");
             let detail =
-                flare_server_core::error::grpc::decode_error_detail(&status).expect("detail");
+                flare_im_server_runtime::error::grpc::decode_error_detail(&status).expect("detail");
             assert_eq!(detail.reason, plugin_platform::PLUGIN_CARD_PLATFORM_ONLY);
             let mut app_card = plugin_card_message("alice");
             app_card.client_msg_id = "cm-1".into();
@@ -1017,16 +1020,16 @@ mod tests {
     /// A card post's request-level conversation can only repeat the signed one.
     #[test]
     fn a_card_post_request_names_only_its_signed_conversation() {
-        use flare_server_core::grpc::middleware::signed_context::verify_signed_context_metadata;
+        use flare_im_server_runtime::grpc::middleware::signed_context::verify_signed_context_metadata;
         let key = ed25519_dalek::SigningKey::from_bytes(&[61; 32]);
-        let signer = flare_server_core::SignedContextSigner::from_private_key(
+        let signer = flare_im_server_runtime::SignedContextSigner::from_private_key(
             &ed25519_dalek::pkcs8::EncodePrivateKey::to_pkcs8_pem(&key, Default::default())
                 .unwrap(),
         )
         .unwrap()
         .with_kid(plugin_platform::CARD_POST_KID)
         .unwrap();
-        let mut keys = flare_server_core::auth::KeySet::empty();
+        let mut keys = flare_im_server_runtime::auth::KeySet::empty();
         keys.insert(
             plugin_platform::CARD_POST_KID,
             &ed25519_dalek::pkcs8::EncodePublicKey::to_public_key_pem(
@@ -1040,7 +1043,7 @@ mod tests {
         let msg = plugin_card_message("alice");
         let token = signer
             .sign(
-                &flare_server_core::SignedContextIdentity::new(
+                &flare_im_server_runtime::SignedContextIdentity::new(
                     SignedActorType::User,
                     "alice",
                     "tenant-a",
@@ -1067,7 +1070,7 @@ mod tests {
     #[test]
     fn the_wired_verifier_admits_capability_card_posts_from_the_key_set() {
         use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
-        use flare_server_core::grpc::middleware::signed_context::verify_signed_context_metadata;
+        use flare_im_server_runtime::grpc::middleware::signed_context::verify_signed_context_metadata;
         let pem = |seed: u8| {
             let key = ed25519_dalek::SigningKey::from_bytes(&[seed; 32]);
             (
@@ -1081,7 +1084,7 @@ mod tests {
         let (capability_private, capability_public) = pem(72);
         let (rogue_private, _) = pem(73);
         let msg = plugin_card_message("alice");
-        let post = flare_server_core::SignedContextIdentity::new(
+        let post = flare_im_server_runtime::SignedContextIdentity::new(
             SignedActorType::User,
             "alice",
             "tenant-a",
@@ -1089,7 +1092,8 @@ mod tests {
         )
         .with_roles(vec![plugin_platform::CARD_POST_ROLE.into()]);
         let signed = |private: &str, kid: Option<&str>| {
-            let signer = flare_server_core::SignedContextSigner::from_private_key(private).unwrap();
+            let signer =
+                flare_im_server_runtime::SignedContextSigner::from_private_key(private).unwrap();
             let signer = match kid {
                 Some(kid) => signer.with_kid(kid).unwrap(),
                 None => signer,
@@ -1153,7 +1157,7 @@ mod tests {
         assert!(authorize_message_claims(&text_poster, &text, false).is_err());
         // The card post role under another key is a plain user context: no plugin card.
         let mut legacy = poster.clone();
-        legacy.kid = flare_server_core::auth::LEGACY_KID.into();
+        legacy.kid = flare_im_server_runtime::auth::LEGACY_KID.into();
         assert!(authorize_message_claims(&legacy, &msg, false).is_err());
         // The card post key without the role.
         let mut roleless = poster;

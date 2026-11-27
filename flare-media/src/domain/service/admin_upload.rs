@@ -1,6 +1,6 @@
 use super::*;
 use crate::domain::model::AdminImageUploadPolicy;
-use flare_server_core::{SignedActorType, VerifiedContext};
+use flare_im_server_runtime::{SignedActorType, VerifiedContext};
 
 impl MediaService {
     pub fn admin_upload_policy(
@@ -11,10 +11,10 @@ impl MediaService {
         require_tenant(ctx)?;
         tenant::staff_actor(
             ctx,
-            flare_server_core::auth::core_admin::permission::MEDIAS_WRITE,
+            flare_im_server_runtime::auth::core_admin::permission::MEDIAS_WRITE,
         )?;
         if !purpose.is_application_image() {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::InvalidParameter,
                 "application image purpose required"
             ));
@@ -23,7 +23,7 @@ impl MediaService {
             .admin_image_upload
             .validate()
             .map_err(|message| {
-                flare_server_core::flare_err!(ErrorCode::ConfigurationError, message)
+                flare_im_server_runtime::flare_err!(ErrorCode::ConfigurationError, message)
             })?;
         Ok(self.config.admin_image_upload.clone())
     }
@@ -38,7 +38,7 @@ impl MediaService {
     ) -> Result<DirectUploadSessionState> {
         let policy = self.admin_upload_policy(ctx, purpose)?;
         if self.metadata_store.is_none() {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::ConfigurationError,
                 "persistent image metadata required"
             ));
@@ -53,14 +53,14 @@ impl MediaService {
                 .iter()
                 .any(|allowed| allowed == mime_type)
         {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::InvalidParameter,
                 "image does not satisfy upload policy"
             ));
         }
         let actor_id = tenant::staff_actor(
             ctx,
-            flare_server_core::auth::core_admin::permission::MEDIAS_WRITE,
+            flare_im_server_runtime::auth::core_admin::permission::MEDIAS_WRITE,
         )?;
         let metadata = flare_grpc_proto::media::UploadFileMetadata {
             file_name: file_name.to_owned(),
@@ -100,7 +100,7 @@ impl MediaService {
                         .any(|actor| actor == &claims.actor_id)
             });
         if !valid {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::PermissionDenied,
                 "application media validator denied"
             ));
@@ -116,7 +116,7 @@ impl MediaService {
     ) -> Result<MediaFileMetadata> {
         self.require_application_validator(ctx)?;
         if !purpose.is_application_image() {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::InvalidParameter,
                 "application image purpose required"
             ));
@@ -127,7 +127,7 @@ impl MediaService {
             || metadata.purpose != purpose
             || metadata.status != MediaAssetStatus::Active
         {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::MessageNotFound,
                 "application media not found"
             ));
@@ -166,28 +166,28 @@ impl MediaService {
         }
         let policy = &self.config.admin_image_upload;
         policy.validate().map_err(|message| {
-            flare_server_core::flare_err!(ErrorCode::ConfigurationError, message)
+            flare_im_server_runtime::flare_err!(ErrorCode::ConfigurationError, message)
         })?;
         let repository = self.object_repo.as_ref().ok_or_else(|| {
-            flare_server_core::flare_err!(
+            flare_im_server_runtime::flare_err!(
                 ErrorCode::ConfigurationError,
                 "image object storage required"
             )
         })?;
         let stat = repository.stat_object(object_key).await?.ok_or_else(|| {
-            flare_server_core::flare_err!(ErrorCode::InvalidParameter, "image object missing")
+            flare_im_server_runtime::flare_err!(ErrorCode::InvalidParameter, "image object missing")
         })?;
         let size = stat
             .size
             .filter(|size| *size > 0 && *size as u64 <= policy.max_bytes)
             .ok_or_else(|| {
-                flare_server_core::flare_err!(
+                flare_im_server_runtime::flare_err!(
                     ErrorCode::InvalidParameter,
                     "image size violates policy"
                 )
             })?;
         if Some(size) != session.total_size {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::InvalidParameter,
                 "image size violates policy"
             ));
@@ -196,7 +196,7 @@ impl MediaService {
             .read_object_bounded(object_key, policy.max_bytes)
             .await?;
         if bytes.len() as i64 != size {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::InvalidParameter,
                 "image size changed during validation"
             ));
@@ -205,7 +205,7 @@ impl MediaService {
         let image_policy = policy.clone();
         let bytes = tokio::task::spawn_blocking(move || {
             validate_image_bytes(&bytes, &declared_mime, &image_policy)?;
-            Ok::<_, flare_server_core::error::FlareError>(bytes)
+            Ok::<_, flare_im_server_runtime::error::FlareError>(bytes)
         })
         .await
         .map_err(|error| {
@@ -231,7 +231,7 @@ impl MediaService {
             .and_then(|key| key.strip_prefix("staging/"))
             .filter(|key| !key.is_empty())
             .ok_or_else(|| {
-                flare_server_core::flare_err!(
+                flare_im_server_runtime::flare_err!(
                     ErrorCode::InternalError,
                     "administrative staging object missing"
                 )
@@ -245,7 +245,10 @@ pub(super) fn validate_image_bytes(
     policy: &AdminImageUploadPolicy,
 ) -> Result<()> {
     let invalid = || {
-        flare_server_core::flare_err!(ErrorCode::InvalidParameter, "invalid or unsupported image")
+        flare_im_server_runtime::flare_err!(
+            ErrorCode::InvalidParameter,
+            "invalid or unsupported image"
+        )
     };
     let format = image::guess_format(bytes).map_err(|_| invalid())?;
     let mime = match format {

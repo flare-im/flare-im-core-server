@@ -7,7 +7,7 @@ use ed25519_dalek::{
     pkcs8::{EncodePrivateKey, EncodePublicKey},
 };
 use flare_im_core_service_kit::audit_effects::durable::StaffAudit;
-use flare_server_core::{
+use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, SignedContextVerifier,
 };
 use sqlx::{PgPool, postgres::PgConnectOptions};
@@ -39,7 +39,7 @@ fn staff() -> flare_im_core_contracts::Ctx {
         )
         .unwrap();
     let mut request = tonic::Request::new(());
-    flare_server_core::set_signed_context_token(&mut request, &token).unwrap();
+    flare_im_server_runtime::set_signed_context_token(&mut request, &token).unwrap();
     flare_im_core_service_kit::staff_context::verify_staff_metadata(
         request.metadata(),
         &verifier,

@@ -59,13 +59,13 @@ use std::sync::Arc;
 use flare_im_core_contracts::Ctx;
 use flare_im_core_service_kit::plugin_platform;
 use flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals;
+use flare_im_server_runtime::VerifiedContext;
+use flare_im_server_runtime::auth::SignedActorType;
+use flare_im_server_runtime::context::ActorType;
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError, Result};
 use flare_proto::common::event::Payload;
 use flare_proto::common::message_content::Content;
 use flare_proto::common::{Event, EventType, Message, MessageContent, MessageStatus};
-use flare_server_core::VerifiedContext;
-use flare_server_core::auth::SignedActorType;
-use flare_server_core::context::ActorType;
-use flare_server_core::error::{ErrorBuilder, ErrorCode, FlareError, Result};
 
 use crate::domain::repository::{
     ConversationMembershipRepository, MembershipRead, MessageTargetRepository,

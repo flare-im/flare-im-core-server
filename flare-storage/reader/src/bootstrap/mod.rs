@@ -1,6 +1,6 @@
 pub mod config;
 use flare_im_core_contracts::service_names::STORAGE_READER;
-use flare_server_core::error::Result;
+use flare_im_server_runtime::error::Result;
 use tracing::info;
 
 mod wire;
@@ -48,7 +48,7 @@ impl ApplicationBootstrap {
     async fn run_with_context(
         context: ApplicationContext<MessageStorageType>,
         runtime_plan: flare_im_core_service_kit::ImServiceRuntimePlan,
-        read_layer: flare_server_core::SignedFirstContextLayer,
+        read_layer: flare_im_server_runtime::SignedFirstContextLayer,
     ) -> Result<()> {
         use tonic::transport::Server;
 

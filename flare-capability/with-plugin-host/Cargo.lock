@@ -835,15 +835,15 @@ dependencies = [
  "base64",
  "chrono",
  "dashmap",
- "flare-core-base",
- "flare-core-runtime",
+ "flare-im-server-runtime-base",
+ "flare-im-server-runtime-runtime",
  "flare-grpc-proto",
  "flare-im-core-capability-core",
  "flare-im-core-contracts",
  "flare-im-core-hooks",
  "flare-im-core-service-kit",
  "flare-proto",
- "flare-server-core",
+ "flare-im-server-runtime",
  "futures-util",
  "hex",
  "once_cell",
@@ -872,14 +872,14 @@ dependencies = [
  "flare-capability",
  "flare-grpc-proto",
  "flare-im-plugin-host",
- "flare-server-core",
+ "flare-im-server-runtime",
  "tokio",
  "tokio-stream",
  "tonic",
 ]
 
 [[package]]
-name = "flare-core"
+name = "flare-im-transport"
 version = "2.0.0"
 dependencies = [
  "aes-gcm",
@@ -923,7 +923,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "flare-core-base"
+name = "flare-im-server-runtime-base"
 version = "1.1.1"
 dependencies = [
  "anyhow",
@@ -945,7 +945,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "flare-core-infra"
+name = "flare-im-server-runtime-infra"
 version = "1.1.1"
 dependencies = [
  "anyhow",
@@ -954,7 +954,7 @@ dependencies = [
  "chrono",
  "ed25519-dalek",
  "etcd-client",
- "flare-core-base",
+ "flare-im-server-runtime-base",
  "hmac",
  "ipnet",
  "jsonwebtoken",
@@ -980,7 +980,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "flare-core-messaging"
+name = "flare-im-server-runtime-messaging"
 version = "1.1.1"
 dependencies = [
  "anyhow",
@@ -988,8 +988,8 @@ dependencies = [
  "async-nats",
  "async-trait",
  "chrono",
- "flare-core-base",
- "flare-core-runtime",
+ "flare-im-server-runtime-base",
+ "flare-im-server-runtime-runtime",
  "flare-proto",
  "futures",
  "futures-util",
@@ -1007,13 +1007,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "flare-core-runtime"
+name = "flare-im-server-runtime-runtime"
 version = "1.1.1"
 dependencies = [
  "anyhow",
  "async-trait",
  "chrono",
- "flare-core-base",
+ "flare-im-server-runtime-base",
  "futures",
  "num_cpus",
  "serde",
@@ -1025,7 +1025,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "flare-core-transport"
+name = "flare-im-server-runtime-transport"
 version = "1.1.1"
 dependencies = [
  "anyhow",
@@ -1034,9 +1034,9 @@ dependencies = [
  "base64",
  "chrono",
  "etcd-client",
- "flare-core-base",
- "flare-core-infra",
- "flare-core-runtime",
+ "flare-im-server-runtime-base",
+ "flare-im-server-runtime-infra",
+ "flare-im-server-runtime-runtime",
  "flare-proto",
  "futures",
  "http",
@@ -1073,7 +1073,7 @@ version = "1.0.3"
 dependencies = [
  "async-trait",
  "chrono",
- "flare-core-base",
+ "flare-im-server-runtime-base",
  "flare-im-plugin-protocol",
  "prost-types",
  "serde",
@@ -1087,11 +1087,11 @@ version = "1.0.3"
 dependencies = [
  "async-trait",
  "chrono",
- "flare-core",
- "flare-core-base",
- "flare-core-messaging",
+ "flare-im-transport",
+ "flare-im-server-runtime-base",
+ "flare-im-server-runtime-messaging",
  "flare-proto",
- "flare-server-core",
+ "flare-im-server-runtime",
  "prost",
  "prost-types",
  "serde",
@@ -1108,12 +1108,12 @@ dependencies = [
  "arc-swap",
  "async-trait",
  "base64",
- "flare-core-base",
+ "flare-im-server-runtime-base",
  "flare-grpc-proto",
  "flare-im-core-contracts",
  "flare-im-core-service-kit",
  "flare-proto",
- "flare-server-core",
+ "flare-im-server-runtime",
  "hex",
  "hmac",
  "once_cell",
@@ -1136,7 +1136,7 @@ dependencies = [
 name = "flare-im-core-seq"
 version = "1.0.3"
 dependencies = [
- "flare-server-core",
+ "flare-im-server-runtime",
  "redis",
  "tokio",
  "tracing",
@@ -1154,15 +1154,15 @@ dependencies = [
  "dotenvy",
  "ed25519-dalek",
  "etcd-client",
- "flare-core",
- "flare-core-base",
- "flare-core-runtime",
+ "flare-im-transport",
+ "flare-im-server-runtime-base",
+ "flare-im-server-runtime-runtime",
  "flare-grpc-proto",
  "flare-im-core-contracts",
  "flare-im-core-seq",
  "flare-im-plugin-protocol",
  "flare-proto",
- "flare-server-core",
+ "flare-im-server-runtime",
  "futures",
  "hex",
  "hyper-util",
@@ -1197,7 +1197,7 @@ dependencies = [
  "base64",
  "flare-grpc-proto",
  "flare-im-plugin-protocol",
- "flare-server-core",
+ "flare-im-server-runtime",
  "prost-types",
  "serde",
  "serde_json",
@@ -1234,14 +1234,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "flare-server-core"
+name = "flare-im-server-runtime"
 version = "1.1.1"
 dependencies = [
- "flare-core-base",
- "flare-core-infra",
- "flare-core-messaging",
- "flare-core-runtime",
- "flare-core-transport",
+ "flare-im-server-runtime-base",
+ "flare-im-server-runtime-infra",
+ "flare-im-server-runtime-messaging",
+ "flare-im-server-runtime-runtime",
+ "flare-im-server-runtime-transport",
 ]
 
 [[package]]

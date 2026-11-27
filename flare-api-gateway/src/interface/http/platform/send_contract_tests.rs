@@ -39,9 +39,9 @@ impl flare_grpc_proto::message::message_send_service_server::MessageSendService 
         request: tonic::Request<flare_grpc_proto::message::SendSystemMessageRequest>,
     ) -> Result<tonic::Response<flare_grpc_proto::message::SendSystemMessageResponse>, tonic::Status>
     {
-        let ctx = flare_server_core::require_ctx_from_request(&request)?;
+        let ctx = flare_im_server_runtime::require_ctx_from_request(&request)?;
         let claims = ctx
-            .get_data::<flare_server_core::VerifiedContext>()
+            .get_data::<flare_im_server_runtime::VerifiedContext>()
             .and_then(|v| v.claims())
             .unwrap();
         assert_eq!(claims.tenant_id, "app-a");
@@ -65,16 +65,16 @@ async fn system_write_uses_api_key_machine_context_and_preserves_retry_identity(
         .verifying_key()
         .to_public_key_pem(Default::default())
         .unwrap();
-    let mut keys = flare_server_core::auth::KeySet::empty();
+    let mut keys = flare_im_server_runtime::auth::KeySet::empty();
     keys.insert(
         flare_im_core_service_kit::platform_send::PLATFORM_API_KID,
         &public,
     )
     .unwrap();
-    let verifier = flare_server_core::SignedContextVerifier::from_key_set(keys);
+    let verifier = flare_im_server_runtime::SignedContextVerifier::from_key_set(keys);
     let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
     let seen_ids = Arc::new(std::sync::Mutex::new(Vec::new()));
-    let service = flare_server_core::SignedContextLayer::new(verifier).layer(
+    let service = flare_im_server_runtime::SignedContextLayer::new(verifier).layer(
         flare_grpc_proto::message::message_send_service_server::MessageSendServiceServer::new(
             SystemIngest(seen.clone(), seen_ids.clone()),
         ),
@@ -94,7 +94,7 @@ async fn system_write_uses_api_key_machine_context_and_preserves_retry_identity(
     );
     Arc::get_mut(&mut sender).unwrap().ingest = channel(&endpoint).unwrap();
     let gateway_key = SigningKey::from_bytes(&[31; 32]);
-    let mut origin_keys = flare_server_core::auth::KeySet::empty();
+    let mut origin_keys = flare_im_server_runtime::auth::KeySet::empty();
     origin_keys
         .insert(
             "gateway",
@@ -104,9 +104,8 @@ async fn system_write_uses_api_key_machine_context_and_preserves_retry_identity(
                 .unwrap(),
         )
         .unwrap();
-    Arc::get_mut(&mut sender).unwrap().origin_verifier = Some(
-        flare_server_core::SignedContextVerifier::from_key_set(origin_keys),
-    );
+    Arc::get_mut(&mut sender).unwrap().origin_verifier =
+        Some(flare_im_server_runtime::SignedContextVerifier::from_key_set(origin_keys));
     let path = "/platform/v1/apps/app-a/conversations/group:g1/system-messages";
     let id = uuid::Uuid::new_v4().to_string();
     let payload =

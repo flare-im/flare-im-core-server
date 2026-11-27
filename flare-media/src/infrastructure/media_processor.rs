@@ -5,7 +5,7 @@
 use std::path::Path;
 use tracing::instrument;
 
-use flare_server_core::error::{ErrorCode, Result, map_infra_error};
+use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
 
 use crate::domain::ports::{ImageOperation, MediaProcessingPort, ProcessingResult, VideoOperation};
 
@@ -234,7 +234,7 @@ impl MediaProcessor {
 
         // 检查输入文件是否存在
         if !Path::new(input_path).exists() {
-            return Err(flare_server_core::flare_err_details!(
+            return Err(flare_im_server_runtime::flare_err_details!(
                 ErrorCode::InvalidParameter,
                 "Input file does not exist",
                 input_path

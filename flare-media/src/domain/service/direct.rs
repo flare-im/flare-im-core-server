@@ -58,13 +58,13 @@ impl MediaService {
         let tenant_id = require_tenant(ctx)?;
 
         let Some(store) = &self.upload_conversation_store else {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::ConfigurationError,
                 "direct upload is not configured"
             ));
         };
         let Some(object_repo) = &self.object_repo else {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::ConfigurationError,
                 "object storage is required for direct upload"
             ));
@@ -215,13 +215,13 @@ impl MediaService {
     ) -> Result<DirectUploadSessionState> {
         ctx.ensure_not_cancelled().map_err(map_context_error)?;
         let Some(store) = &self.upload_conversation_store else {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::ConfigurationError,
                 "direct upload is not configured"
             ));
         };
         let session = store.get_session(upload_id).await?.ok_or_else(|| {
-            flare_server_core::flare_err_details!(
+            flare_im_server_runtime::flare_err_details!(
                 ErrorCode::MessageNotFound,
                 "upload session not found",
                 format!("upload_id={upload_id}")
@@ -246,19 +246,19 @@ impl MediaService {
     ) -> Result<Vec<PresignedUploadPartUrl>> {
         ctx.ensure_not_cancelled().map_err(map_context_error)?;
         let Some(store) = &self.upload_conversation_store else {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::ConfigurationError,
                 "direct upload is not configured"
             ));
         };
         let Some(object_repo) = &self.object_repo else {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::ConfigurationError,
                 "object storage is required for direct upload"
             ));
         };
         let session = store.get_session(upload_id).await?.ok_or_else(|| {
-            flare_server_core::flare_err_details!(
+            flare_im_server_runtime::flare_err_details!(
                 ErrorCode::MessageNotFound,
                 "upload session not found",
                 format!("upload_id={upload_id}")
@@ -267,19 +267,19 @@ impl MediaService {
         Self::authorize_upload_session(ctx, &session)?;
         self.ensure_direct_session(&session)?;
         if session.transport_kind != Some(DirectUploadTransportKind::MultipartPut) {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::InvalidParameter,
                 "presign parts is only valid for multipart direct upload"
             ));
         }
         let storage_upload_id = session.storage_upload_id.as_deref().ok_or_else(|| {
-            flare_server_core::flare_err!(
+            flare_im_server_runtime::flare_err!(
                 ErrorCode::InternalError,
                 "storage_upload_id missing in direct upload session"
             )
         })?;
         let object_key = session.object_key.as_deref().ok_or_else(|| {
-            flare_server_core::flare_err!(
+            flare_im_server_runtime::flare_err!(
                 ErrorCode::InternalError,
                 "object_key missing in direct upload session"
             )
@@ -289,7 +289,7 @@ impl MediaService {
         let mut urls = Vec::with_capacity(part_numbers.len());
         for part_number in part_numbers {
             if *part_number == 0 || *part_number > total_parts {
-                return Err(flare_server_core::flare_err_details!(
+                return Err(flare_im_server_runtime::flare_err_details!(
                     ErrorCode::InvalidParameter,
                     "part number out of range",
                     format!("part_number={} total_parts={}", part_number, total_parts)
@@ -332,13 +332,13 @@ impl MediaService {
     ) -> Result<DirectUploadSessionState> {
         ctx.ensure_not_cancelled().map_err(map_context_error)?;
         let Some(store) = &self.upload_conversation_store else {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::ConfigurationError,
                 "direct upload is not configured"
             ));
         };
         let session = store.get_session(upload_id).await?.ok_or_else(|| {
-            flare_server_core::flare_err_details!(
+            flare_im_server_runtime::flare_err_details!(
                 ErrorCode::MessageNotFound,
                 "upload session not found",
                 format!("upload_id={upload_id}")
@@ -349,7 +349,7 @@ impl MediaService {
         let total_parts = session.total_parts.unwrap_or_default();
         for part in parts {
             if part.part_number == 0 || part.part_number > total_parts {
-                return Err(flare_server_core::flare_err_details!(
+                return Err(flare_im_server_runtime::flare_err_details!(
                     ErrorCode::InvalidParameter,
                     "part number out of range",
                     format!(
@@ -359,7 +359,7 @@ impl MediaService {
                 ));
             }
             if part.etag.trim().is_empty() {
-                return Err(flare_server_core::flare_err!(
+                return Err(flare_im_server_runtime::flare_err!(
                     ErrorCode::InvalidParameter,
                     "etag is required when committing uploaded part"
                 ));
@@ -397,19 +397,19 @@ impl MediaService {
     ) -> Result<MediaFileMetadata> {
         ctx.ensure_not_cancelled().map_err(map_context_error)?;
         let Some(store) = &self.upload_conversation_store else {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::ConfigurationError,
                 "direct upload is not configured"
             ));
         };
         let Some(object_repo) = &self.object_repo else {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::ConfigurationError,
                 "object storage is required for direct upload"
             ));
         };
         let mut session = store.get_session(upload_id).await?.ok_or_else(|| {
-            flare_server_core::flare_err_details!(
+            flare_im_server_runtime::flare_err_details!(
                 ErrorCode::MessageNotFound,
                 "upload session not found",
                 format!("upload_id={upload_id}")
@@ -419,14 +419,17 @@ impl MediaService {
         self.ensure_direct_session(&session)?;
         if session.status == UploadSessionStatus::Aborted {
             // 大小不符被拒、对象又没删掉的分片会话：留给回收任务删对象，不能再完成。
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::InvalidParameter,
                 "upload session is no longer active; start a new upload"
             ));
         }
 
         let object_key = session.object_key.clone().ok_or_else(|| {
-            flare_server_core::flare_err!(ErrorCode::InternalError, "object_key missing in session")
+            flare_im_server_runtime::flare_err!(
+                ErrorCode::InternalError,
+                "object_key missing in session"
+            )
         })?;
         let bucket = session.bucket.clone().unwrap_or_default();
         let file_id = session
@@ -454,7 +457,7 @@ impl MediaService {
             // 对象不存在：调用方还没按地址 PUT 就来完成，是调用方错误。声明大小为 0 的上传
             // 写入 0 字节对象即可完成，与经 Media 中转的上传一致；其余大小由下面核对。
             let stat = object_repo.stat_object(&object_key).await?.ok_or_else(|| {
-                flare_server_core::flare_err!(
+                flare_im_server_runtime::flare_err!(
                     ErrorCode::InvalidParameter,
                     "single put object is missing; upload it before completing"
                 )
@@ -545,7 +548,7 @@ impl MediaService {
     pub async fn abort_direct_upload(&self, ctx: &Context, upload_id: &str) -> Result<()> {
         ctx.ensure_not_cancelled().map_err(map_context_error)?;
         let Some(store) = &self.upload_conversation_store else {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::ConfigurationError,
                 "direct upload is not configured"
             ));
@@ -563,7 +566,7 @@ impl MediaService {
                             .as_ref()
                             .is_some_and(|claim| claim.lease_until > Utc::now())
                         {
-                            return Err(flare_server_core::flare_err!(
+                            return Err(flare_im_server_runtime::flare_err!(
                                 ErrorCode::ServiceUnavailable,
                                 "upload completion is in progress; retry abort later"
                             ));
@@ -644,7 +647,7 @@ impl MediaService {
                 || metadata.owner_id.as_deref() != Some(session.tenant_id.as_str())
                 || metadata.purpose != session.purpose)
         {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::PermissionDenied,
                 "registered upload ownership differs"
             ));
@@ -659,7 +662,7 @@ impl MediaService {
                     .storage_path()
                     .is_some_and(|key| key.starts_with("avatars/")))
         {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::PermissionDenied,
                 "registered avatar publication differs"
             ));
@@ -667,8 +670,8 @@ impl MediaService {
         Ok(())
     }
 
-    fn session_not_found(upload_id: &str) -> flare_server_core::error::FlareError {
-        flare_server_core::flare_err_details!(
+    fn session_not_found(upload_id: &str) -> flare_im_server_runtime::error::FlareError {
+        flare_im_server_runtime::flare_err_details!(
             ErrorCode::MessageNotFound,
             "upload session not found",
             format!("upload_id={upload_id}")
@@ -679,7 +682,7 @@ impl MediaService {
     fn ensure_all_parts_committed(session: &UploadSession) -> Result<()> {
         let total_parts = session.total_parts.unwrap_or_default();
         if total_parts == 0 || session.uploaded_parts.len() != total_parts as usize {
-            return Err(flare_server_core::flare_err_details!(
+            return Err(flare_im_server_runtime::flare_err_details!(
                 ErrorCode::InvalidParameter,
                 "not all multipart parts are committed",
                 format!(
@@ -710,7 +713,7 @@ impl MediaService {
                     return Err(Self::session_not_found(upload_id));
                 }
                 if current.status != UploadSessionStatus::Pending {
-                    return Err(flare_server_core::flare_err!(
+                    return Err(flare_im_server_runtime::flare_err!(
                         ErrorCode::InvalidParameter,
                         "upload session is no longer active; start a new upload"
                     ));
@@ -720,7 +723,7 @@ impl MediaService {
                     .as_ref()
                     .is_some_and(|claim| claim.lease_until > now)
                 {
-                    return Err(flare_server_core::flare_err!(
+                    return Err(flare_im_server_runtime::flare_err!(
                         ErrorCode::ServiceUnavailable,
                         "completion of this upload is already in progress; retry later"
                     ));
@@ -852,7 +855,7 @@ impl MediaService {
     async fn release_direct_completion(
         store: &dyn crate::domain::repository::UploadSessionStore,
         claim: &DirectCompletionClaim,
-        err: &flare_server_core::error::FlareError,
+        err: &flare_im_server_runtime::error::FlareError,
     ) {
         let restore = err.code() == Some(ErrorCode::InvalidParameter);
         let renewed_until = claim.renewed_until();
@@ -889,13 +892,13 @@ impl MediaService {
         file_size: i64,
     ) -> Result<()> {
         let Some(object_repo) = &self.object_repo else {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::ConfigurationError,
                 "object storage is required for direct upload"
             ));
         };
         let storage_upload_id = session.storage_upload_id.clone().ok_or_else(|| {
-            flare_server_core::flare_err!(
+            flare_im_server_runtime::flare_err!(
                 ErrorCode::InternalError,
                 "storage_upload_id missing in session"
             )
@@ -924,7 +927,7 @@ impl MediaService {
         let stat = match merged {
             Some(stat) => stat,
             None => object_repo.stat_object(object_key).await?.ok_or_else(|| {
-                flare_server_core::flare_err!(
+                flare_im_server_runtime::flare_err!(
                     ErrorCode::InternalError,
                     "merged multipart object is missing"
                 )
@@ -1024,7 +1027,7 @@ impl MediaService {
         let offset = i64::from(part_number.saturating_sub(1)).saturating_mul(part_size);
         let length = total_size.saturating_sub(offset).min(part_size);
         if part_number == 0 || length <= 0 {
-            return Err(flare_server_core::flare_err_details!(
+            return Err(flare_im_server_runtime::flare_err_details!(
                 ErrorCode::InternalError,
                 "direct upload session has no bytes for this part",
                 format!("part_number={part_number} part_size={part_size} total_size={total_size}")
@@ -1039,7 +1042,7 @@ impl MediaService {
         if stat.size == Some(declared) {
             return Ok(());
         }
-        Err(flare_server_core::flare_err_details!(
+        Err(flare_im_server_runtime::flare_err_details!(
             ErrorCode::InvalidParameter,
             "uploaded object size does not match the declared size",
             format!("declared={declared} actual={:?}", stat.size)

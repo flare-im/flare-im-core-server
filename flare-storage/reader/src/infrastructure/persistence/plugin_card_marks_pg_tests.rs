@@ -133,7 +133,7 @@ async fn reads_mark_the_copies_of_a_bound_card_and_only_them() {
     );
     let handler = MessageStorageQueryHandler::new(Arc::new(storage));
     let ctx: flare_im_core_contracts::Ctx = Arc::new(
-        flare_server_core::Context::with_request_id("pcm-read")
+        flare_im_server_runtime::Context::with_request_id("pcm-read")
             .with_tenant_id(&tenant)
             .with_user_id("alice"),
     );

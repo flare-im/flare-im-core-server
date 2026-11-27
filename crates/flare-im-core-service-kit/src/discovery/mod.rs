@@ -1,6 +1,6 @@
 //! 服务发现模块
 //!
-//! `flare_server_core::discovery` 提供类型与后端；[init] 提供基于 `FlareAppConfig` 的启动封装（仅在本 crate）。
+//! `flare_im_server_runtime::discovery` 提供类型与后端；[init] 提供基于 `FlareAppConfig` 的启动封装（仅在本 crate）。
 //! [grpc_connect] 提供通用 gRPC Channel / [`crate::gateway::GatewayRouter`] 构建，供 push-worker 等复用。
 //!
 //! ## 使用方式
@@ -24,9 +24,9 @@ pub mod client_pool;
 pub mod grpc_connect;
 pub mod init;
 
-// 统一服务发现模块已移动到 flare-server-core
+// 统一服务发现模块已移动到 flare-im-server-runtime
 // 通过 re-export 提供访问
-pub use flare_server_core::discovery::{
+pub use flare_im_server_runtime::discovery::{
     BackendType, ChannelService, DiscoveryBackend, DiscoveryConfig, DiscoveryFactory,
     HealthCheckConfig, InstanceMetadata, LoadBalanceStrategy, NamespaceConfig, ServiceClient,
     ServiceDiscover, ServiceDiscoverUpdater, ServiceInstance, ServiceRegistry, TagFilter,

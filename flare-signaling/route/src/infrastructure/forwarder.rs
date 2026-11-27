@@ -14,8 +14,8 @@ use prost::Message as ProstMessage;
 use tokio::sync::RwLock;
 use tonic::transport::Channel;
 
-use flare_server_core::context::Context as ServerContext;
-use flare_server_core::error::{ErrorBuilder, ErrorCode, map_infra_error};
+use flare_im_server_runtime::context::Context as ServerContext;
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, map_infra_error};
 use tracing::{debug, info};
 
 use crate::domain::repository::{DefaultRouteRepository, RouteRepository};
@@ -26,8 +26,8 @@ use flare_im_core_service_kit::config::ServicesConfig;
 use flare_im_core_service_kit::discovery::{
     invalidate_static_channel_on_transport_failure, is_transport_failure, resolve_grpc_channel,
 };
-use flare_server_core::error::Result;
-use flare_server_core::{SignedActorType, VerifiedContext, set_signed_context_token};
+use flare_im_server_runtime::error::Result;
+use flare_im_server_runtime::{SignedActorType, VerifiedContext, set_signed_context_token};
 
 /// SVID 常量定义
 pub mod svid {
@@ -697,7 +697,8 @@ impl MessageForwarder {
                         .await;
                     }
                 }
-                if let Some(detail) = flare_server_core::error::grpc::decode_error_detail(&e) {
+                if let Some(detail) = flare_im_server_runtime::error::grpc::decode_error_detail(&e)
+                {
                     let code = ErrorCode::from_u32(detail.code.max(0) as u32)
                         .unwrap_or(ErrorCode::GeneralError);
                     return Err(ErrorBuilder::new(code, detail.reason)
@@ -810,13 +811,13 @@ impl MessageForwarder {
             event: Some(event.clone()),
         };
         let mut grpc_request = tonic::Request::new(exec_req);
-        flare_server_core::grpc::utils::encode_context_to_metadata(
+        flare_im_server_runtime::grpc::utils::encode_context_to_metadata(
             grpc_request.metadata_mut(),
             &forwarding_ctx,
         );
         // A signed connection identity travels on unchanged: the Orchestrator decides the operator
         // from it, never from the metadata above.
-        flare_server_core::forward_signed_context(&mut grpc_request, ctx).map_err(|_| {
+        flare_im_server_runtime::forward_signed_context(&mut grpc_request, ctx).map_err(|_| {
             map_infra_error(
                 std::io::Error::new(std::io::ErrorKind::InvalidData, "signed context"),
                 ErrorCode::InternalError,

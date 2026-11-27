@@ -19,9 +19,9 @@
 //! is the plugin card type as a plugin card as well, so a refusal ([`claims_plugin_card`]) covers
 //! both an APP_CARD and a Custom of that type, ignoring surrounding white space and ASCII case.
 //! The platform's own post ([`verify_card_post`]) is held to the exact type.
+use flare_im_server_runtime::{SignedActorType, auth::SignedContextClaims};
 use flare_proto::common::message_content::Content;
 use flare_proto::common::{AppCardContent, Message, MessageContent, MessageSource, MessageType};
-use flare_server_core::{SignedActorType, auth::SignedContextClaims};
 use sha2::{Digest, Sha256};
 
 /// APP_CARD `card_type` of a plugin card.
@@ -31,7 +31,7 @@ pub const PLUGIN_CARD_PAYLOAD_SCHEMA: &str = "flare.plugin.message/v1";
 /// The only role of a card post context.
 pub const CARD_POST_ROLE: &str = "plugin.card.post";
 /// Key id of Capability's context key.
-pub const CARD_POST_KID: &str = flare_server_core::auth::kid::CAPABILITY;
+pub const CARD_POST_KID: &str = flare_im_server_runtime::auth::kid::CAPABILITY;
 /// Prefix of the client message id of every platform card post. The namespace is reserved: Ingest
 /// refuses it from any other sender ([`is_reserved_client_msg_id`]), so nobody can occupy the id
 /// of a card before the platform posts it (Ingest and Storage Writer both deduplicate by

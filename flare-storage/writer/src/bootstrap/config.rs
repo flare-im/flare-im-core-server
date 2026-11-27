@@ -10,9 +10,9 @@ use flare_im_core_contracts::constants::topics::{
 use flare_im_core_service_kit::config::FlareAppConfig;
 use flare_im_core_service_kit::metrics::MetricsEndpointConfig;
 use flare_im_core_service_kit::redis_connection::RedisConnectionLimits;
-use flare_server_core::error::Result;
-use flare_server_core::mq::kafka::{KafkaConsumerConfig, KafkaProducerConfig};
-use flare_server_core::mq::nats::{
+use flare_im_server_runtime::error::Result;
+use flare_im_server_runtime::mq::kafka::{KafkaConsumerConfig, KafkaProducerConfig};
+use flare_im_server_runtime::mq::nats::{
     NatsConsumerConfig, NatsProducerConfig, NatsStreamSpec, default_stream_specs,
 };
 use std::{collections::HashMap, env};

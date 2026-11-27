@@ -7,11 +7,11 @@ use flare_im_core_service_kit::push_delivery::{
     AttestedRecordHandler, BrokerRecordIdentity, PushDeliveryMode,
 };
 use flare_im_core_service_kit::push_trace::PushTraceRecorder;
-use flare_server_core::error::Result;
-use flare_server_core::mq::consumer::ConsumerConfig;
-use flare_server_core::mq::consumer::MessageHandler;
-use flare_server_core::mq::consumer::TopicDispatcher;
-use flare_server_core::mq::consumer::dispatcher::Dispatcher;
+use flare_im_server_runtime::error::Result;
+use flare_im_server_runtime::mq::consumer::ConsumerConfig;
+use flare_im_server_runtime::mq::consumer::MessageHandler;
+use flare_im_server_runtime::mq::consumer::TopicDispatcher;
+use flare_im_server_runtime::mq::consumer::dispatcher::Dispatcher;
 
 use crate::application::{NotifyGate, NotifyWaves, PushRouterHandler};
 use crate::bootstrap::config::PushServerConfig;
@@ -208,7 +208,7 @@ fn register_handler(
     handler: Arc<dyn MessageHandler>,
 ) -> Result<()> {
     Dispatcher::register(dispatcher, topic.clone(), handler).map_err(|err| {
-        flare_server_core::error::FlareError::system(format!(
+        flare_im_server_runtime::error::FlareError::system(format!(
             "register push server consumer {topic}: {err}"
         ))
     })
@@ -217,11 +217,11 @@ fn register_handler(
 #[cfg(test)]
 mod wire_tests {
     use super::*;
-    use flare_server_core::mq::nats::NatsConsumerConfig;
+    use flare_im_server_runtime::mq::nats::NatsConsumerConfig;
 
     fn push_server_nats_config() -> PushServerConfig {
         PushServerConfig {
-            jetstream_stream_specs: flare_server_core::mq::nats::default_stream_specs(),
+            jetstream_stream_specs: flare_im_server_runtime::mq::nats::default_stream_specs(),
             ..PushServerConfig::for_tests()
         }
     }

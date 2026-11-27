@@ -11,7 +11,7 @@ There is no platform-issued employee assertion any more. The former `token_use=a
 
 ## The staff context
 
-The gateway admin partition authenticates the employee (staff session or personal access token), resolves the request against the shared Core admin route table `flare_core_infra::auth::core_admin::ROUTES` (the same table Admin Gateway resolves `/api/v1/admin/<path>` with, so the two cannot drift), checks the employee's role bundle, and signs:
+The gateway admin partition authenticates the employee (staff session or personal access token), resolves the request against the shared Core admin route table `flare_im_server_runtime_infra::auth::core_admin::ROUTES` (the same table Admin Gateway resolves `/api/v1/admin/<path>` with, so the two cannot drift), checks the employee's role bundle, and signs:
 
 | Claim | Value |
 | --- | --- |
@@ -26,7 +26,7 @@ The gateway admin partition authenticates the employee (staff session or persona
 
 The token has the usual cell-internal shape (`iss`/`aud` `flare-internal`, `token_use=internal_context`, EdDSA, lifetime at most 60 seconds) and verifies with `SignedContextVerifier::from_env().require_staff_kid([kid::GATEWAY])`. The pin reads the JWT header: a Staff token without a `kid` is `legacy` and is refused even on a deployment that holds a single Cell key, so the admin partition sets `kid=gateway` on every deployment. On a single-key deployment a token naming `kid=gateway` resolves to that one key (`KeySet` fallback, removed in R6-4 once per-component keys exist); a Staff token signed with any other component key (`hook`, `bridge`, `ingest`, `admin-gateway`) is refused by kid.
 
-`flare_im_core_service_kit::staff_context` is the shared gate: `admin_staff_verifier_from_env(service)` builds the pinned verifier (a configuration error naming both key variables when neither is set), `require_staff(request, verifier, code)` verifies exactly one `x-flare-ctx`, requires a `Staff` actor whose signed `permission` is `code` (`flare_server_core::require_staff_permission`), and refuses an empty or wildcard application. Missing, duplicate or invalid tokens (including a wrong kid) are `UNAUTHENTICATED`; a verified non-staff actor, another code, or no application is `PERMISSION_DENIED`. `staff_context_request` / `staff_traced_request` forward the verified token unchanged as `x-flare-ctx` to the next admin service, with nothing else.
+`flare_im_core_service_kit::staff_context` is the shared gate: `admin_staff_verifier_from_env(service)` builds the pinned verifier (a configuration error naming both key variables when neither is set), `require_staff(request, verifier, code)` verifies exactly one `x-flare-ctx`, requires a `Staff` actor whose signed `permission` is `code` (`flare_im_server_runtime::require_staff_permission`), and refuses an empty or wildcard application. Missing, duplicate or invalid tokens (including a wrong kid) are `UNAUTHENTICATED`; a verified non-staff actor, another code, or no application is `PERMISSION_DENIED`. `staff_context_request` / `staff_traced_request` forward the verified token unchanged as `x-flare-ctx` to the next admin service, with nothing else.
 
 ### Admin Gateway
 

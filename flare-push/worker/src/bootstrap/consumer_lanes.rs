@@ -7,8 +7,8 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use flare_server_core::mq::kafka::{KafkaConsumerConfig, KafkaProducerConfig};
-use flare_server_core::mq::nats::{NatsConsumerConfig, NatsProducerConfig, NatsStreamSpec};
+use flare_im_server_runtime::mq::kafka::{KafkaConsumerConfig, KafkaProducerConfig};
+use flare_im_server_runtime::mq::nats::{NatsConsumerConfig, NatsProducerConfig, NatsStreamSpec};
 
 use crate::bootstrap::config::PushWorkerConfig;
 

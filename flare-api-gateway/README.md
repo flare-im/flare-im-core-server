@@ -82,7 +82,7 @@ Core principles:
 
 - The gateway only performs boundary adaptation from HTTP/JSON to internal gRPC; it does not carry domain rules such as message ordering, friend relationships, or unread counts.
 - The gateway does not issue, refresh, or store tokens; protected API calls offload to an authentication provider to restore the principal, and propagate `x-trace-id`, `x-request-id`, `x-tenant-id`, and `x-user-id` downstream.
-- All JSON APIs uniformly return `flare_server_core::http::ApiResponse<T>`.
+- All JSON APIs uniformly return `flare_im_server_runtime::http::ApiResponse<T>`.
 - Downstream gRPC errors must be mapped to a stable HTTP status + `ErrorCode`; internal errors must not be exposed to the client.
 
 ## Authentication integration points
@@ -128,7 +128,7 @@ Hook success response:
 
 When the hook returns `401`/`403` or `{"active": false}`, the Gateway returns `401` to the client. When the hook is unreachable, times out, returns a non-2xx status, or returns an incomplete response contract, the Gateway returns `503`, to avoid mistaking a failure of the business authentication system for an invalid user credential.
 
-The Admin API is no longer carried by the `flare-api-gateway` public process; it is uniformly served by the standalone internal `flare-admin-gateway` process. When the business side needs management capabilities, the business authentication system should return the `admin_gateway:admin` / `admin_gateway:admin:*` scopes via `http_hook` or the shared `flare-server-core::auth` provider. Secret configuration can be used internally within the business authentication system, for example a hook secret, a business JWT issuer secret, or mTLS; configuring `ADMIN_SECRET` on the Gateway to directly grant access is not recommended.
+The Admin API is no longer carried by the `flare-api-gateway` public process; it is uniformly served by the standalone internal `flare-admin-gateway` process. When the business side needs management capabilities, the business authentication system should return the `admin_gateway:admin` / `admin_gateway:admin:*` scopes via `http_hook` or the shared `flare-im-server-runtime::auth` provider. Secret configuration can be used internally within the business authentication system, for example a hook secret, a business JWT issuer secret, or mTLS; configuring `ADMIN_SECRET` on the Gateway to directly grant access is not recommended.
 
 Admin authentication check:
 

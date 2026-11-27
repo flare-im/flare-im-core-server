@@ -4,7 +4,7 @@ use flare_grpc_proto::signaling::online::{
     HeartbeatRequest, LoginRequest, LogoutRequest, ReportDeviceStateRequest,
     SubscribeUserPresenceRequest, WatchPresenceRequest,
 };
-use flare_server_core::context::Context;
+use flare_im_server_runtime::context::Context;
 
 /// 登录命令
 #[derive(Debug, Clone)]

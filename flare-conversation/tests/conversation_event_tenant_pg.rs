@@ -21,11 +21,11 @@ use flare_conversation::domain::model::{
 use flare_conversation::infrastructure::event_consumer::ConversationEventHandler;
 use flare_conversation::infrastructure::persistence::PostgresConversationRepository;
 use flare_conversation::infrastructure::persistence::redis_presence::RedisPresenceRepository;
+use flare_im_server_runtime::error::ErrorCode;
 use flare_proto::common::{
     CustomEvent, Event, EventType, Message, MqEnvelope, MqPayloadKind, ReadReceiptEvent, event,
     mq_envelope,
 };
-use flare_server_core::error::ErrorCode;
 use prost::Message as _;
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{PgPool, Row};
@@ -353,7 +353,7 @@ fn handler(pool: &PgPool) -> ConversationEventHandler {
     ConversationEventHandler::new(Arc::new(domain))
 }
 
-fn assert_rejected(result: flare_server_core::error::Result<()>, what: &str) {
+fn assert_rejected(result: flare_im_server_runtime::error::Result<()>, what: &str) {
     let error = result.expect_err(what);
     assert_eq!(
         error.code(),

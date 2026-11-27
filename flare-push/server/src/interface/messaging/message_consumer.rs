@@ -14,12 +14,14 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use flare_grpc_proto::access_gateway::PushMessageRequest;
+use flare_im_server_runtime::mq::consumer::{
+    ConsumerError, Message, MessageHandler, MessageResult,
+};
 use flare_proto::common::{MqEnvelope, MqPayloadKind, mq_envelope};
-use flare_server_core::mq::consumer::{ConsumerError, Message, MessageHandler, MessageResult};
 use prost::Message as _;
 use tracing::instrument;
 
-use flare_server_core::error::FlareError;
+use flare_im_server_runtime::error::FlareError;
 
 use super::acknowledge_after_dlq;
 use crate::application::PushRouterHandler;
@@ -239,7 +241,7 @@ impl MessageHandler for PushMessageHandler {
 
 #[cfg(test)]
 mod tests {
-    use flare_server_core::error::{ErrorBuilder, ErrorCode};
+    use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode};
 
     use super::*;
 

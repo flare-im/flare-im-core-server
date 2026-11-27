@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::utils::{TimelineMetadata, normalize_optional_tenant_id};
-use flare_server_core::Context;
-use flare_server_core::error::Result;
+use flare_im_server_runtime::Context;
+use flare_im_server_runtime::error::Result;
 use tracing::instrument;
 use uuid::Uuid;
 
@@ -214,9 +214,9 @@ mod tests {
     use crate::domain::model::MessageProfile;
     use crate::domain::model::MessageSubmission;
     use crate::domain::repository::{WalPendingMessage, WalRepository};
+    use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
     use flare_proto::common::message_content::Content;
     use flare_proto::common::{Message, MessageContent, NotificationContent, TextContent};
-    use flare_server_core::error::{ErrorBuilder, ErrorCode, Result};
     use std::collections::HashMap;
     use std::future::Future;
     use std::pin::Pin;
@@ -676,7 +676,7 @@ mod tests {
             audit_effects::write_proof::{HEADER, ProofSigner, ProofVerifier, queue_headers},
             platform_send::{PLATFORM_API_KID, SYSTEM_MESSAGE_SCOPE},
         };
-        use flare_server_core::{
+        use flare_im_server_runtime::{
             SignedActorType, SignedContextIdentity, SignedContextSigner, SignedContextVerifier,
         };
         struct ProofPublisher(Mutex<Vec<String>>);
@@ -690,7 +690,7 @@ mod tests {
             ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>> {
                 Box::pin(async move {
                     let headers = queue_headers(ctx, &submission.message, None, HashMap::new())
-                        .map_err(flare_server_core::error::FlareError::system)?;
+                        .map_err(flare_im_server_runtime::error::FlareError::system)?;
                     self.0.lock().unwrap().push(headers[HEADER].clone());
                     Ok(())
                 })
@@ -706,7 +706,7 @@ mod tests {
             .unwrap()
             .with_kid(PLATFORM_API_KID)
             .unwrap();
-        let mut ring = flare_server_core::auth::KeySet::empty();
+        let mut ring = flare_im_server_runtime::auth::KeySet::empty();
         ring.insert(PLATFORM_API_KID, &public).unwrap();
         let verifier = SignedContextVerifier::from_key_set(ring);
         let token = signer
@@ -722,9 +722,9 @@ mod tests {
             )
             .unwrap();
         let mut r = tonic::Request::new(());
-        flare_server_core::set_signed_context_token(&mut r, &token).unwrap();
+        flare_im_server_runtime::set_signed_context_token(&mut r, &token).unwrap();
         let ctx =
-            flare_server_core::grpc::middleware::signed_context::verify_signed_context_metadata(
+            flare_im_server_runtime::grpc::middleware::signed_context::verify_signed_context_metadata(
                 r.metadata(),
                 &verifier,
             )

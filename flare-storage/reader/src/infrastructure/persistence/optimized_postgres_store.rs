@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use flare_server_core::error::Result;
+use flare_im_server_runtime::error::Result;
 use serde_json::Value;
 use sqlx::Row;
 use tokio::time::Instant;
@@ -48,8 +48,8 @@ fn tenant_id_from_ctx(ctx: &Ctx) -> Result<&str> {
     ctx.tenant_id()
         .filter(|tenant_id| !tenant_id.trim().is_empty())
         .ok_or_else(|| {
-            flare_server_core::flare_err!(
-                flare_server_core::error::ErrorCode::InvalidParameter,
+            flare_im_server_runtime::flare_err!(
+                flare_im_server_runtime::error::ErrorCode::InvalidParameter,
                 "tenant required to read messages"
             )
         })
@@ -1843,7 +1843,7 @@ impl MessageStorage for OptimizedPostgresMessageStorageImpl {
         draft: MessageExportTaskDraft,
     ) -> Result<String> {
         if tenant_id_from_ctx(ctx)? != draft.tenant_id {
-            return Err(flare_server_core::error::FlareError::system(
+            return Err(flare_im_server_runtime::error::FlareError::system(
                 "export application mismatch",
             ));
         }
@@ -1880,7 +1880,9 @@ impl MessageStorage for OptimizedPostgresMessageStorageImpl {
         Ok::<_, sqlx::Error>(())
         }.await;
         work.map_err(|_| {
-            flare_server_core::error::FlareError::system("export source transaction unavailable")
+            flare_im_server_runtime::error::FlareError::system(
+                "export source transaction unavailable",
+            )
         })?;
 
         Ok(draft.task_id)
@@ -2434,8 +2436,8 @@ mod tests {
     use crate::domain::repository::message_storage::MessageStorage;
     use crate::infrastructure::persistence::postgres_base::PostgresBaseStorage;
     use flare_im_core_contracts::Ctx;
-    use flare_server_core::context::Context;
-    use flare_server_core::error::{ErrorCode, FlareError, Result};
+    use flare_im_server_runtime::context::Context;
+    use flare_im_server_runtime::error::{ErrorCode, FlareError, Result};
 
     #[test]
     fn conversation_high_water_uses_durable_event_stream() {

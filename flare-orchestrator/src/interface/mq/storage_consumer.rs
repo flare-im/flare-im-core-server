@@ -14,8 +14,10 @@ use std::sync::Arc;
 
 use flare_im_core_contracts::utils::normalize_optional_tenant_id;
 use flare_im_core_contracts::{Ctx, context_from_mq_metadata};
+use flare_im_server_runtime::mq::consumer::{
+    ConsumerError, Message, MessageHandler, MessageResult,
+};
 use flare_proto::common::MqEnvelope;
-use flare_server_core::mq::consumer::{ConsumerError, Message, MessageHandler, MessageResult};
 use tracing::instrument;
 
 use crate::application::handlers::StorageHandler;
@@ -142,8 +144,8 @@ impl MessageHandler for StorageConsumerHandler {
 mod tests {
     use super::*;
     use flare_im_core_contracts::context_to_mq_metadata;
-    use flare_server_core::Context;
-    use flare_server_core::mq::consumer::{ContentType, MessageContext};
+    use flare_im_server_runtime::Context;
+    use flare_im_server_runtime::mq::consumer::{ContentType, MessageContext};
 
     fn main_queue_message(header_tenant: Option<&str>) -> (Message, MqEnvelope) {
         let mut sender = Context::with_request_id("req-main");

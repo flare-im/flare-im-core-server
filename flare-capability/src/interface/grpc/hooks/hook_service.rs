@@ -16,10 +16,10 @@ use flare_grpc_proto::capability::{
 };
 use flare_im_core_hooks::hooks::execution::execution_hook_id;
 use flare_im_core_hooks::hooks::{HOOK_POINTS, HookDefinition, StoredHook, test_call};
-use flare_server_core::auth::core_admin::PLATFORM_SCOPE_TENANT;
-use flare_server_core::error::Result as FlareResult;
-use flare_server_core::error::{ErrorBuilder, ErrorCode, FlareError};
-use flare_server_core::utils::require_ctx_from_request;
+use flare_im_server_runtime::auth::core_admin::PLATFORM_SCOPE_TENANT;
+use flare_im_server_runtime::error::Result as FlareResult;
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError};
+use flare_im_server_runtime::utils::require_ctx_from_request;
 use std::sync::Arc;
 use tonic::{Request, Response, Status};
 
@@ -897,7 +897,7 @@ pub(crate) const READ_BACK_VALUE_MASK: &str = "<redacted>";
 
 const CLEAR_WITH_NEW_SECRET: &str = "transport.secret must be empty when metadata clear_signing_secret is \"true\": send a new secret to rotate it, or clear it, not both";
 
-fn invalid_parameter(reason: String) -> flare_server_core::error::FlareError {
+fn invalid_parameter(reason: String) -> flare_im_server_runtime::error::FlareError {
     ErrorBuilder::new(ErrorCode::InvalidParameter, reason).build_error()
 }
 

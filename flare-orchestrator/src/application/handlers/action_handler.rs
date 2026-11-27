@@ -29,7 +29,7 @@ use crate::domain::builder::{
 };
 use crate::domain::repository::MessageTargetRepository;
 use crate::domain::service::event_domain_service::SequenceAllocatorPort;
-use flare_server_core::error::{ErrorBuilder, ErrorCode, Result};
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
 
 /// 消息操作处理器（编排层）
 pub struct MessageActionHandler<PR = MqPushRepository, SA = SequenceAllocator>
@@ -215,8 +215,8 @@ where
     ))]
     pub async fn read_burn_message(&self, ctx: &Ctx, cmd: ReadBurnMessageCommand) -> Result<i64> {
         if cmd.burn_after_read_seconds <= 0 {
-            return Err(flare_server_core::flare_err!(
-                flare_server_core::error::ErrorCode::InvalidParameter,
+            return Err(flare_im_server_runtime::flare_err!(
+                flare_im_server_runtime::error::ErrorCode::InvalidParameter,
                 "burn_after_read_seconds must be positive"
             ));
         }

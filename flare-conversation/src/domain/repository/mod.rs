@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use flare_proto::common::Message;
 
-use flare_server_core::error::{ErrorBuilder, ErrorCode, Result};
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
 
 use crate::domain::model::{
     ConflictResolutionPolicy, Conversation, ConversationBootstrapResult, ConversationParticipant,
@@ -27,7 +27,7 @@ pub trait ConversationRosterOwnerRepository: Send + Sync {
     /// 命中时返回 `(channel_id, 是否外部业务类型)`。
     async fn external_roster_channel(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         conversation_id: &str,
         external_business_types: &[String],
         provider_configured: bool,
@@ -43,37 +43,37 @@ pub trait ConversationRepository: Send + Sync {
     /// （存储层增量过滤，热启/重连列表同步 O(变化)）；`0` = 全量。
     async fn load_bootstrap(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         client_cursor: &HashMap<String, i64>,
         updated_after_ms: i64,
     ) -> Result<ConversationBootstrapResult>;
 
     async fn update_cursor(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         conversation_id: &str,
         sync_seq: i64,
     ) -> Result<()>;
 
     async fn create_conversation(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         conversation: &Conversation,
     ) -> Result<()>;
     async fn get_conversation(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         conversation_id: &str,
     ) -> Result<Option<Conversation>>;
     async fn update_conversation(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         conversation_id: &str,
         update: &ConversationUpdate,
     ) -> Result<()>;
     async fn delete_conversation(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         conversation_id: &str,
         hard_delete: bool,
     ) -> Result<()>;
@@ -85,7 +85,7 @@ pub trait ConversationRepository: Send + Sync {
     /// [`HistoryPurgeBoundary`]: crate::domain::model::HistoryPurgeBoundary
     async fn purge_history(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         conversation_id: &str,
         boundary: &crate::domain::model::HistoryPurgeBoundary,
     ) -> Result<crate::domain::model::ConversationHistoryPurge>;
@@ -93,7 +93,7 @@ pub trait ConversationRepository: Send + Sync {
     /// the persisted high-water mark and never backwards. Returns the cutoff now in effect.
     async fn clear_history_for_everyone(
         &self,
-        _ctx: &flare_server_core::context::Context,
+        _ctx: &flare_im_server_runtime::context::Context,
         _conversation_id: &str,
         _through_seq: i64,
     ) -> Result<u64> {
@@ -105,7 +105,7 @@ pub trait ConversationRepository: Send + Sync {
     }
     async fn manage_participants(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         conversation_id: &str,
         to_add: &[ConversationParticipant],
         to_remove: &[String],
@@ -117,7 +117,7 @@ pub trait ConversationRepository: Send + Sync {
     #[allow(clippy::too_many_arguments)]
     async fn list_conversation_participants(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         conversation_id: &str,
         cursor: Option<&str>,
         limit: i32,
@@ -132,7 +132,7 @@ pub trait ConversationRepository: Send + Sync {
     /// `(joined_at, user_id)` 排序，不是成员的 id 不出现。
     async fn find_conversation_members(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         conversation_id: &str,
         user_ids: &[String],
     ) -> Result<Vec<ConversationParticipant>>;
@@ -144,7 +144,7 @@ pub trait ConversationRepository: Send + Sync {
     /// 按用户读、不取调用上下文里的用户：调用方是 Cell 内服务，接口层已核对身份。租户仍只取上下文。
     async fn list_recent_unread_conversations(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         user_id: &str,
         since: chrono::DateTime<chrono::Utc>,
         limit: usize,
@@ -154,7 +154,7 @@ pub trait ConversationRepository: Send + Sync {
     /// 他人消息计数，只会变少，重复调用结果相同。超过精确未读阈值的会话本来就不物化未读，跳过。
     async fn retract_message_unread(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         conversation_id: &str,
         server_msg_id: &str,
     ) -> Result<()>;
@@ -164,7 +164,7 @@ pub trait ConversationRepository: Send + Sync {
     /// 不做调用者鉴权，调用方先核对调用者是成员。
     async fn list_member_read_positions(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         conversation_id: &str,
         limit: usize,
     ) -> Result<Vec<crate::domain::model::MemberReadPosition>>;
@@ -173,14 +173,14 @@ pub trait ConversationRepository: Send + Sync {
     /// O(ids)）；不属于该会话的 ID 不出现。不做调用者鉴权。
     async fn find_receipt_messages(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         conversation_id: &str,
         server_msg_ids: &[String],
     ) -> Result<Vec<crate::domain::model::ReceiptMessage>>;
 
     async fn search_conversations(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         filters: &[crate::domain::model::ConversationFilter],
         sort: &[crate::domain::model::ConversationSort],
         limit: usize,
@@ -189,21 +189,21 @@ pub trait ConversationRepository: Send + Sync {
 
     async fn mark_as_read(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         conversation_id: &str,
         seq: i64,
     ) -> Result<()>;
 
     async fn update_user_settings(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         patch: &crate::domain::model::UpdateConversationUserSettingsPatch,
     ) -> Result<crate::domain::model::ConversationUserSettings>;
 
     /// 应用新消息事件：推进会话最大 seq，并为非发送者增量维护 unread_count。
     async fn apply_message_event(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         conversation_id: &str,
         sender_id: &str,
         seq: i64,
@@ -212,7 +212,7 @@ pub trait ConversationRepository: Send + Sync {
 
     async fn get_unread_count(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         conversation_id: &str,
     ) -> Result<i32>;
 }
@@ -224,14 +224,14 @@ pub trait NotificationSettingsRepository: Send + Sync {
     /// 一个用户存过的设置；从没存过时 `None`。
     async fn get_user_notification_settings(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         user_id: &str,
     ) -> Result<Option<crate::domain::model::UserNotificationSettings>>;
 
     /// 一批用户里存过设置的那些（没存过的不返回，由调用方补默认值）。
     async fn batch_get_user_notification_settings(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         user_ids: &[String],
     ) -> Result<Vec<(String, crate::domain::model::UserNotificationSettings)>>;
 
@@ -240,7 +240,7 @@ pub trait NotificationSettingsRepository: Send + Sync {
     /// 不生效并返回冲突。
     async fn update_user_notification_settings(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         user_id: &str,
         patch: &crate::domain::model::UserNotificationSettingsPatch,
     ) -> Result<crate::domain::model::UserNotificationSettings>;
@@ -249,7 +249,7 @@ pub trait NotificationSettingsRepository: Send + Sync {
     /// 按 user_id 升序，只要严格大于 `after_user_id` 的，至多 `limit` 个。
     async fn list_notification_subscribers(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         conversation_id: &str,
         after_user_id: Option<&str>,
         limit: usize,
@@ -262,12 +262,12 @@ pub trait NotificationSettingsRepository: Send + Sync {
 pub trait PresenceRepository: Send + Sync {
     async fn list_devices(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         user_id: &str,
     ) -> Result<Vec<DevicePresence>>;
     async fn update_presence(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         update: PresenceUpdate,
     ) -> Result<()>;
 }
@@ -278,7 +278,7 @@ pub trait PresenceRepository: Send + Sync {
 pub trait MessageProvider: Send + Sync {
     async fn sync_messages(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         conversation_id: &str,
         since_ts: i64,
         cursor: Option<&str>,
@@ -287,7 +287,7 @@ pub trait MessageProvider: Send + Sync {
 
     async fn recent_messages(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         conversation_ids: &[String],
         limit_per_session: i32,
         client_cursor: &HashMap<String, i64>,
@@ -309,7 +309,7 @@ pub trait MessageProvider: Send + Sync {
     /// 如果实现不支持基于 seq 的同步，可以返回 `Err` 或降级到基于时间戳的同步
     async fn sync_messages_by_seq(
         &self,
-        _ctx: &flare_server_core::context::Context,
+        _ctx: &flare_im_server_runtime::context::Context,
         _conversation_id: &str,
         _after_seq: i64,
         _before_seq: Option<i64>,

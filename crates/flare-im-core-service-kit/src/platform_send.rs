@@ -1,8 +1,8 @@
 //! Verified machine authority for the narrow Platform system-message path.
-use flare_server_core::{SignedActorType, auth::SignedContextClaims};
+use flare_im_server_runtime::{SignedActorType, auth::SignedContextClaims};
 pub const SYSTEM_MESSAGE_SCOPE: &str = "platform.messages.send";
 /// Distinct from the business gateway's Staff context and the Cell's legacy/user signer.
-pub const PLATFORM_API_KID: &str = flare_server_core::auth::kid::API_GATEWAY;
+pub const PLATFORM_API_KID: &str = flare_im_server_runtime::auth::kid::API_GATEWAY;
 /// Signed request correlation on the private unified Gateway -> Core HTTP hop.
 pub const ORIGIN_CONTEXT_HEADER: &str = "x-flare-origin-ctx";
 

@@ -1,5 +1,5 @@
 //! Generic Core communication database initialization. No product directories/policy.
-use flare_server_core::error::{FlareError, Result};
+use flare_im_server_runtime::error::{FlareError, Result};
 use sha2::{Digest, Sha256};
 use sqlx::{Connection, PgConnection};
 mod model;

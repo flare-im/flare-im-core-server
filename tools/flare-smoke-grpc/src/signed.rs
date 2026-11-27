@@ -8,8 +8,8 @@ use std::fmt;
 use std::path::Path;
 
 use crate::error::{Result, err};
-use flare_server_core::auth::{SignedActorType, SignedContextIdentity, SignedContextSigner};
-use flare_server_core::grpc::client::set_signed_context_token;
+use flare_im_server_runtime::auth::{SignedActorType, SignedContextIdentity, SignedContextSigner};
+use flare_im_server_runtime::grpc::client::set_signed_context_token;
 
 use crate::secret_file::{MAX_KEY_FILE, read_private_file};
 
@@ -74,8 +74,8 @@ pub(crate) mod tests {
     use super::*;
     use ed25519_dalek::SigningKey;
     use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
-    use flare_server_core::SignedContextVerifier;
-    use flare_server_core::grpc::middleware::signed_context::SIGNED_CONTEXT_HEADER;
+    use flare_im_server_runtime::SignedContextVerifier;
+    use flare_im_server_runtime::grpc::middleware::signed_context::SIGNED_CONTEXT_HEADER;
 
     pub(crate) fn key_pair(seed: u8) -> (String, String) {
         let key = SigningKey::from_bytes(&[seed; 32]);

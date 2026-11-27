@@ -15,9 +15,9 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use flare_im_core_contracts::{Ctx, DevicePushToken};
+use flare_im_server_runtime::{ErrorCode, FlareError};
 use flare_proto::PushTaskEnvelope;
 use flare_proto::common::PushDisposition;
-use flare_server_core::{ErrorCode, FlareError};
 
 use crate::domain::offline_delivery::task_disposition;
 

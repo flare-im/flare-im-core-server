@@ -18,10 +18,10 @@ use flare_grpc_proto::conversation::{
 use flare_grpc_proto::message::SendMessageRequest;
 use flare_grpc_proto::message::message_send_service_client::MessageSendServiceClient;
 use flare_im_core_service_kit::plugin_platform::{CARD_POST_ROLE, card_post_request_id};
-use flare_proto::common::{ConversationType, Message};
-use flare_server_core::{
+use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, set_signed_context_token,
 };
+use flare_proto::common::{ConversationType, Message};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -56,7 +56,7 @@ pub fn conversation_kind(conversation_id: &str) -> Option<ConversationType> {
 /// (permission, membership, invalid input, PreSend policy) is final.
 fn classify(status: &tonic::Status) -> CardPostError {
     use tonic::Code;
-    let reason = flare_server_core::error::grpc::decode_error_detail(status)
+    let reason = flare_im_server_runtime::error::grpc::decode_error_detail(status)
         .map(|detail| detail.reason)
         .filter(|reason| !reason.is_empty())
         .unwrap_or_else(|| status.message().chars().take(200).collect());

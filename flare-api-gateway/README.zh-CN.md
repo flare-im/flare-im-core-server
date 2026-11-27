@@ -82,7 +82,7 @@ Admin API 已拆分到独立内网服务 `flare-admin-gateway`；三方 HTTP API
 
 - 网关只做 HTTP/JSON 到内部 gRPC 的边界适配，不承载消息顺序、好友关系、未读数等领域规则。
 - 网关不签发、不刷新、不存储 token；受保护 API 调用下沉认证 provider 恢复 principal，并向下游透传 `x-trace-id`、`x-request-id`、`x-tenant-id`、`x-user-id`。
-- 所有 JSON API 统一返回 `flare_server_core::http::ApiResponse<T>`。
+- 所有 JSON API 统一返回 `flare_im_server_runtime::http::ApiResponse<T>`。
 - 下游 gRPC 错误必须映射为稳定的 HTTP status + `ErrorCode`，不能把内部错误裸露给客户端。
 
 ## 认证接入点
@@ -128,7 +128,7 @@ Hook 成功响应：
 
 Hook 返回 `401`/`403` 或 `{"active": false}` 时，Gateway 对客户端返回 `401`；Hook 不可达、超时、返回非 2xx 或响应合同不完整时，Gateway 返回 `503`，避免把业务认证系统故障误判为用户凭证错误。
 
-Admin API 不再由 `flare-api-gateway` public 进程承载，统一由 `flare-admin-gateway` 独立内网进程提供。业务端需要管理能力时，应由业务认证系统通过 `http_hook` 或共享 `flare-server-core::auth` provider 返回 `admin_gateway:admin` / `admin_gateway:admin:*` scope。密钥配置可以用于业务认证系统内部，例如 hook secret、业务 JWT issuer secret 或 mTLS，不建议在 Gateway 配置 `ADMIN_SECRET` 直接放行。
+Admin API 不再由 `flare-api-gateway` public 进程承载，统一由 `flare-admin-gateway` 独立内网进程提供。业务端需要管理能力时，应由业务认证系统通过 `http_hook` 或共享 `flare-im-server-runtime::auth` provider 返回 `admin_gateway:admin` / `admin_gateway:admin:*` scope。密钥配置可以用于业务认证系统内部，例如 hook secret、业务 JWT issuer secret 或 mTLS，不建议在 Gateway 配置 `ADMIN_SECRET` 直接放行。
 
 Admin 认证检查：
 

@@ -30,11 +30,11 @@ pub mod tracing;
 pub mod trusted_integration;
 
 pub use flare_im_core_contracts::{Ctx, service_names};
-pub use flare_server_core::TopicEventBus;
-pub use flare_server_core::discovery::{
+pub use flare_im_server_runtime::TopicEventBus;
+pub use flare_im_server_runtime::discovery::{
     ServiceClient, ServiceDiscover, ServiceDiscoverUpdater, ServiceInstance, ServiceRegistry,
 };
-pub use flare_server_core::{Config, EnvPrefix, RegistryConfig, ServerConfig, ServiceConfig};
+pub use flare_im_server_runtime::{Config, EnvPrefix, RegistryConfig, ServerConfig, ServiceConfig};
 
 pub use clients::{AdminGrpcClients, GrpcClients};
 pub use config::{

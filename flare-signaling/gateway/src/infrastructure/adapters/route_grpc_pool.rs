@@ -5,7 +5,7 @@ use flare_im_core_contracts::service_names::{SIGNALING_ROUTE, get_service_name};
 use flare_im_core_service_kit::discovery::{
     connect_grpc_channel_resilient, connect_static_channel,
 };
-use flare_server_core::error::{ErrorBuilder, ErrorCode, Result};
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
 use tokio::sync::Mutex;
 use tonic::transport::Channel;
 

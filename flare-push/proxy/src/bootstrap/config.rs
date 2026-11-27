@@ -4,8 +4,8 @@ use flare_im_core_contracts::constants::topics::{
     TOPIC_PUSH_ENVELOPE, TOPIC_PUSH_MESSAGES, TOPIC_PUSH_OFFLINE, TOPIC_PUSH_ONLINE,
 };
 use flare_im_core_service_kit::config::FlareAppConfig;
-use flare_server_core::mq::kafka::KafkaProducerConfig;
-use flare_server_core::mq::nats::{NatsProducerConfig, NatsStreamSpec, default_stream_specs};
+use flare_im_server_runtime::mq::kafka::KafkaProducerConfig;
+use flare_im_server_runtime::mq::nats::{NatsProducerConfig, NatsStreamSpec, default_stream_specs};
 use std::{collections::HashMap, env};
 
 #[derive(Clone, Debug)]

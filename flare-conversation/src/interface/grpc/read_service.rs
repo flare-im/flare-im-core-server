@@ -6,8 +6,8 @@ use flare_grpc_proto::conversation::{
     GetConversationDetailResponse, ListConversationParticipantsRequest,
     ListConversationParticipantsResponse, ListConversationsRequest, ListConversationsResponse,
 };
-use flare_server_core::error::grpc::IntoGrpc;
-use flare_server_core::utils::require_ctx_from_request;
+use flare_im_server_runtime::error::grpc::IntoGrpc;
+use flare_im_server_runtime::utils::require_ctx_from_request;
 use tonic::{Request, Response, Status};
 
 use crate::application::queries::{

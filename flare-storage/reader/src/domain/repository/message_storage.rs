@@ -23,7 +23,7 @@ use crate::domain::model::{
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use flare_im_core_contracts::Ctx;
-use flare_server_core::error::Result;
+use flare_im_server_runtime::error::Result;
 use std::collections::HashMap;
 
 /// 回溯尾页约定：`after_seq == 0` 且 `before_seq` 有值 ⇒「取最新 limit 条」
@@ -34,9 +34,9 @@ pub fn is_backfill_tail_page(after_seq: i64, before_seq: Option<i64>) -> bool {
 }
 
 /// 存储后端没有实现的可选能力：`OperationNotSupported`，gRPC 层据此回 UNIMPLEMENTED。
-fn unsupported_by_backend(operation: &str) -> flare_server_core::error::FlareError {
-    flare_server_core::error::ErrorBuilder::new(
-        flare_server_core::error::ErrorCode::OperationNotSupported,
+fn unsupported_by_backend(operation: &str) -> flare_im_server_runtime::error::FlareError {
+    flare_im_server_runtime::error::ErrorBuilder::new(
+        flare_im_server_runtime::error::ErrorCode::OperationNotSupported,
         format!("{operation} is not implemented for this storage backend"),
     )
     .build_error()

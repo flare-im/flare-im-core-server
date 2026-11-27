@@ -6,8 +6,8 @@ use flare_grpc_proto::conversation::{
     GetMessageReadSummariesRequest, GetMessageReadSummariesResponse, ListMessageReadersRequest,
     ListMessageReadersResponse, MessageReadSummary as ProtoMessageReadSummary, MessageReaderState,
 };
-use flare_server_core::error::grpc::IntoGrpc;
-use flare_server_core::utils::require_ctx_from_request;
+use flare_im_server_runtime::error::grpc::IntoGrpc;
+use flare_im_server_runtime::utils::require_ctx_from_request;
 use tonic::{Request, Response, Status};
 
 use super::ConversationGrpcHandler;

@@ -12,7 +12,7 @@ use ed25519_dalek::{
 use flare_im_core_capability_core::plugin::PluginManifest;
 use flare_im_core_capability_core::plugin::invocation::{PluginCallSigner, PluginCallVerifier};
 use flare_im_core_capability_core::plugin::runtime::PluginRuntimeSnapshot;
-use flare_server_core::{
+use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, SignedContextVerifier,
 };
 use serde_json::json;
@@ -96,7 +96,7 @@ impl PluginAuthorizationReader for Projection {
     async fn plugin_snapshot(
         &self,
         tenant: &str,
-    ) -> flare_server_core::error::Result<Option<Arc<PluginRuntimeSnapshot>>> {
+    ) -> flare_im_server_runtime::error::Result<Option<Arc<PluginRuntimeSnapshot>>> {
         Ok(self
             .0
             .lock()
@@ -128,7 +128,7 @@ impl PluginAuthorizationReader for ProjectionChangingDuringRead {
     async fn plugin_snapshot(
         &self,
         tenant: &str,
-    ) -> flare_server_core::error::Result<Option<Arc<PluginRuntimeSnapshot>>> {
+    ) -> flare_im_server_runtime::error::Result<Option<Arc<PluginRuntimeSnapshot>>> {
         if tenant != self.snapshot.tenant_id {
             return Ok(None);
         }

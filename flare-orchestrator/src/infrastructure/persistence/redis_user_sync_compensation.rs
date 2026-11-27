@@ -5,7 +5,7 @@ use async_trait::async_trait;
 use redis::aio::ConnectionManager;
 
 use crate::domain::repository::{UserSyncCompensationRepository, UserSyncCompensationTask};
-use flare_server_core::error::{FlareError, Result};
+use flare_im_server_runtime::error::{FlareError, Result};
 
 const PENDING_KEY: &str = "sync:user:compensation:pending";
 const TASK_KEY_PREFIX: &str = "sync:user:compensation:task";

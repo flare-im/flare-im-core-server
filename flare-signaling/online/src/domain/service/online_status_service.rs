@@ -13,9 +13,9 @@ use flare_im_core_contracts::domain::tenant::is_valid_tenant_id;
 use flare_im_core_service_kit::tenant_runtime::{
     TenantAccessPolicy, TenantLookup, TenantRuntimeCache,
 };
-use flare_server_core::context::Context;
-use flare_server_core::error::{ErrorCode, Result, map_infra_error};
-use flare_server_core::flare_err;
+use flare_im_server_runtime::context::Context;
+use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
+use flare_im_server_runtime::flare_err;
 use prost_types::Timestamp;
 use tokio::sync::RwLock;
 use tracing::{info, warn};
@@ -456,7 +456,9 @@ where
                 session
                     .session
                     .refresh_heartbeat(quality_opt)
-                    .map_err(|e| flare_server_core::error::FlareError::system((e).to_string()))?;
+                    .map_err(|e| {
+                        flare_im_server_runtime::error::FlareError::system((e).to_string())
+                    })?;
             }
         }
 
@@ -617,7 +619,7 @@ impl ConversationRepository for NoopConversationRepository {
     async fn save_connection(
         &self,
         _connection: &Connection,
-    ) -> flare_server_core::error::Result<()> {
+    ) -> flare_im_server_runtime::error::Result<()> {
         Ok(())
     }
     async fn admit_connection(
@@ -626,7 +628,7 @@ impl ConversationRepository for NoopConversationRepository {
         _gateway_connection_id: &str,
         _strategy: DeviceConflictStrategy,
         _max_devices: u32,
-    ) -> flare_server_core::error::Result<Vec<EvictedConnection>> {
+    ) -> flare_im_server_runtime::error::Result<Vec<EvictedConnection>> {
         Ok(Vec::new())
     }
     async fn remove_connection(
@@ -634,7 +636,7 @@ impl ConversationRepository for NoopConversationRepository {
         _tenant_id: &str,
         _conversation_id: &ConnectionId,
         _user_id: &UserId,
-    ) -> flare_server_core::error::Result<()> {
+    ) -> flare_im_server_runtime::error::Result<()> {
         Ok(())
     }
     async fn touch_connection(
@@ -642,21 +644,21 @@ impl ConversationRepository for NoopConversationRepository {
         _tenant_id: &str,
         _conversation_id: &ConnectionId,
         _user_id: &UserId,
-    ) -> flare_server_core::error::Result<()> {
+    ) -> flare_im_server_runtime::error::Result<()> {
         Ok(())
     }
     async fn fetch_statuses(
         &self,
         _tenant_id: &str,
         _user_ids: &[String],
-    ) -> flare_server_core::error::Result<HashMap<String, OnlineStatusRecord>> {
+    ) -> flare_im_server_runtime::error::Result<HashMap<String, OnlineStatusRecord>> {
         Ok(HashMap::new())
     }
     async fn get_user_connections(
         &self,
         _tenant_id: &str,
         _user_id: &UserId,
-    ) -> flare_server_core::error::Result<Vec<Connection>> {
+    ) -> flare_im_server_runtime::error::Result<Vec<Connection>> {
         Ok(vec![])
     }
     async fn remove_user_connections(
@@ -664,7 +666,7 @@ impl ConversationRepository for NoopConversationRepository {
         _tenant_id: &str,
         _user_id: &UserId,
         _device_ids: Option<&[DeviceId]>,
-    ) -> flare_server_core::error::Result<()> {
+    ) -> flare_im_server_runtime::error::Result<()> {
         Ok(())
     }
     async fn get_connection_by_device(
@@ -672,13 +674,13 @@ impl ConversationRepository for NoopConversationRepository {
         _tenant_id: &str,
         _user_id: &UserId,
         _device_id: &DeviceId,
-    ) -> flare_server_core::error::Result<Option<Connection>> {
+    ) -> flare_im_server_runtime::error::Result<Option<Connection>> {
         Ok(None)
     }
     async fn list_user_connections(
         &self,
         _ctx: &Context,
-    ) -> flare_server_core::error::Result<Vec<Connection>> {
+    ) -> flare_im_server_runtime::error::Result<Vec<Connection>> {
         Ok(vec![])
     }
     async fn scan_tenant_sessions(
@@ -686,14 +688,14 @@ impl ConversationRepository for NoopConversationRepository {
         _tenant_id: &str,
         _cursor: u64,
         _count: usize,
-    ) -> flare_server_core::error::Result<(u64, Vec<String>)> {
+    ) -> flare_im_server_runtime::error::Result<(u64, Vec<String>)> {
         Ok((0, vec![]))
     }
     async fn unindex_tenant_session(
         &self,
         _tenant_id: &str,
         _member: &str,
-    ) -> flare_server_core::error::Result<()> {
+    ) -> flare_im_server_runtime::error::Result<()> {
         Ok(())
     }
     async fn broadcast_user_kick(
@@ -703,7 +705,7 @@ impl ConversationRepository for NoopConversationRepository {
         _device_id: Option<&str>,
         _connection_id: Option<&str>,
         _reason: &str,
-    ) -> flare_server_core::error::Result<()> {
+    ) -> flare_im_server_runtime::error::Result<()> {
         Ok(())
     }
 }

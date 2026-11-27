@@ -20,7 +20,7 @@ use flare_capability::domain::repository::service_dispatch::{
 };
 use flare_capability::infrastructure::capability::InMemoryCapabilityGrants;
 use flare_capability_with_plugin_host::PluginHostServiceRouter;
-use flare_server_core::error::{FlareError, Result};
+use flare_im_server_runtime::error::{FlareError, Result};
 
 /// `None`: nothing installed for the tenant. `Some(())`: the projection store is down.
 struct Projection(Option<()>);

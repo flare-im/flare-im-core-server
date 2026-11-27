@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
-use flare_server_core::error::Result;
+use flare_im_server_runtime::error::Result;
 use tokio::sync::oneshot;
 
 use super::config::HookFactory;
@@ -205,8 +205,8 @@ mod tests {
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicBool, Ordering};
 
-    use flare_server_core::context::Context;
-    use flare_server_core::error::{ErrorBuilder, ErrorCode};
+    use flare_im_server_runtime::context::Context;
+    use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode};
     use serde_json::{Value, json};
 
     use super::*;

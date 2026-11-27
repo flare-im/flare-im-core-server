@@ -1,4 +1,4 @@
-use flare_server_core::error::Result;
+use flare_im_server_runtime::error::Result;
 use tonic::transport::Channel;
 
 use crate::clients::Ctx;
@@ -23,8 +23,8 @@ pub struct OnlineServiceClientWrapper {
 
 impl OnlineServiceClientWrapper {
     fn request_with_ctx<T>(ctx: &Ctx, payload: T, token: &str) -> Result<tonic::Request<T>> {
-        let mut request = flare_server_core::request_with_context(payload, ctx);
-        flare_server_core::set_signed_context_token(&mut request, token)?;
+        let mut request = flare_im_server_runtime::request_with_context(payload, ctx);
+        flare_im_server_runtime::set_signed_context_token(&mut request, token)?;
         Ok(request)
     }
 

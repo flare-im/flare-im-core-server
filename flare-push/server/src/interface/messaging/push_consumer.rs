@@ -10,8 +10,10 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use flare_im_server_runtime::mq::consumer::{
+    ConsumerError, Message, MessageHandler, MessageResult,
+};
 use flare_proto::PushEnvelope;
-use flare_server_core::mq::consumer::{ConsumerError, Message, MessageHandler, MessageResult};
 use prost::Message as _;
 use tracing::{debug, instrument};
 
@@ -142,7 +144,7 @@ mod tests {
     /// 被 NAK 过的信封重投后处理成功时记一行 INFO；首投成功不记。
     #[test]
     fn a_redelivered_envelope_that_succeeds_is_logged() {
-        use flare_server_core::mq::consumer::{ContentType, MessageContext};
+        use flare_im_server_runtime::mq::consumer::{ContentType, MessageContext};
 
         let captured = CapturedLogs::default();
         let writer = captured.clone();
@@ -158,7 +160,7 @@ mod tests {
             Vec::new(),
             ContentType::Protobuf,
             MessageContext::new(
-                Arc::new(flare_server_core::context::Context::with_request_id(
+                Arc::new(flare_im_server_runtime::context::Context::with_request_id(
                     "req-1",
                 )),
                 "flare.im.push.envelope".to_string(),

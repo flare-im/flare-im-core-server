@@ -3,9 +3,9 @@
 //! Command 仅表达写路径；读模型由 Storage Reader 提供。
 
 use chrono::{DateTime, Utc};
+use flare_im_server_runtime::error::Result;
 use flare_proto::common::Pagination as ProtoPagination;
 use flare_proto::message_content_ext::MessageContentExt;
-use flare_server_core::error::Result;
 use serde::{Deserialize, Serialize};
 
 pub const MESSAGE_PIN_SCOPE_CONVERSATION: i32 = 0;
@@ -21,19 +21,19 @@ fn normalize_message_pin_scope(scope: i32) -> i32 {
 
 /// 消息操作命令的租户只取调用上下文：缺租户即 `InvalidParameter`，不再按租户 "0" 构造命令
 /// （W12-T）。之后的 `handle_event` 也拒绝缺租户的上下文，这里在入口就拒绝。显式的 "0" 照常。
-fn tenant_from_ctx(ctx: &flare_server_core::context::Ctx) -> Result<String> {
+fn tenant_from_ctx(ctx: &flare_im_server_runtime::context::Ctx) -> Result<String> {
     ctx.tenant_id()
         .filter(|tenant_id| !tenant_id.trim().is_empty())
         .map(str::to_string)
         .ok_or_else(|| {
-            flare_server_core::flare_err!(
-                flare_server_core::error::ErrorCode::InvalidParameter,
+            flare_im_server_runtime::flare_err!(
+                flare_im_server_runtime::error::ErrorCode::InvalidParameter,
                 "tenant required for a message action"
             )
         })
 }
 
-fn operator_id_from_ctx(ctx: &flare_server_core::context::Ctx) -> String {
+fn operator_id_from_ctx(ctx: &flare_im_server_runtime::context::Ctx) -> String {
     ctx.actor()
         .map(|a| a.actor_id().to_string())
         .or_else(|| ctx.user_id().map(|u| u.to_string()))
@@ -116,7 +116,7 @@ impl RecallMessageCommand {
     /// 从protobuf请求创建命令
     pub fn from_request(
         request: &flare_grpc_proto::message::RecallMessageRequest,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
     ) -> Result<Self> {
         let operator_id = operator_id_from_ctx(ctx);
 
@@ -161,7 +161,7 @@ impl EditMessageCommand {
     /// 从protobuf请求创建命令
     pub fn from_request(
         request: &flare_grpc_proto::message::EditMessageRequest,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
     ) -> Result<Self> {
         let operator_id = operator_id_from_ctx(ctx);
 
@@ -218,7 +218,7 @@ impl DeleteMessageCommand {
     /// 从protobuf请求创建命令
     pub fn from_request(
         request: &flare_grpc_proto::message::DeleteMessageRequest,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
     ) -> Result<Self> {
         let operator_id = operator_id_from_ctx(ctx);
         let target_user_id = operator_id.clone();
@@ -338,7 +338,7 @@ impl AddReactionCommand {
     /// 从protobuf请求创建命令
     pub fn from_request(
         request: &flare_grpc_proto::message::AddReactionRequest,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
     ) -> Result<Self> {
         let operator_id = ctx
             .actor()
@@ -372,7 +372,7 @@ impl RemoveReactionCommand {
     /// 从protobuf请求创建命令
     pub fn from_request(
         request: &flare_grpc_proto::message::RemoveReactionRequest,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
     ) -> Result<Self> {
         let operator_id = ctx
             .actor()
@@ -410,7 +410,7 @@ impl PinMessageCommand {
     /// 从protobuf请求创建命令
     pub fn from_request(
         request: &flare_grpc_proto::message::PinMessageRequest,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
     ) -> Result<Self> {
         let operator_id = operator_id_from_ctx(ctx);
 
@@ -450,7 +450,7 @@ impl UnpinMessageCommand {
     /// 从protobuf请求创建命令
     pub fn from_request(
         request: &flare_grpc_proto::message::UnpinMessageRequest,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
     ) -> Result<Self> {
         let operator_id = operator_id_from_ctx(ctx);
 
@@ -481,7 +481,7 @@ impl MarkMessageCommand {
     /// 从protobuf请求创建命令
     pub fn from_request(
         request: &flare_grpc_proto::message::MarkMessageRequest,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
     ) -> Result<Self> {
         let operator_id = ctx
             .actor()
@@ -517,7 +517,7 @@ impl UnmarkMessageCommand {
     /// 从protobuf请求创建命令
     pub fn from_request(
         request: &flare_grpc_proto::message::UnmarkMessageRequest,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
     ) -> Result<Self> {
         let operator_id = ctx
             .actor()
@@ -874,8 +874,8 @@ mod tests {
         PinMessageRequest, RecallMessageRequest, RemoveReactionRequest, UnmarkMessageRequest,
         UnpinMessageRequest,
     };
-    use flare_server_core::context::{Context, Ctx};
-    use flare_server_core::error::ErrorCode;
+    use flare_im_server_runtime::context::{Context, Ctx};
+    use flare_im_server_runtime::error::ErrorCode;
 
     use super::*;
 

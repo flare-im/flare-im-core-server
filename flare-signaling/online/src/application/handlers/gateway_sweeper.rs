@@ -23,8 +23,8 @@ use flare_im_core_service_kit::gateway::lease::{
     LEASE_RENEW_INTERVAL, LEASE_TTL_SECS, base_gateway_id, parse_connection_member,
 };
 use flare_im_core_service_kit::metrics::OnlineSweeperMetrics;
-use flare_server_core::context::Context;
-use flare_server_core::error::Result;
+use flare_im_server_runtime::context::Context;
+use flare_im_server_runtime::error::Result;
 use futures_util::StreamExt;
 use tracing::{debug, info, warn};
 

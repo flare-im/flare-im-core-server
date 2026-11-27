@@ -19,8 +19,8 @@ use flare_im_core_service_kit::control_auth::{
     PlatformActorKind, PlatformAssertionVerifier, require_platform_assertion,
 };
 use flare_im_core_service_kit::staff_context::{VerifiedStaff, require_staff_any};
-use flare_server_core::auth::core_admin::PLATFORM_SCOPE_TENANT;
-use flare_server_core::auth::core_admin::permission::{
+use flare_im_server_runtime::auth::core_admin::PLATFORM_SCOPE_TENANT;
+use flare_im_server_runtime::auth::core_admin::permission::{
     PLUGINS_PLATFORM_WRITE, PLUGINS_READ, PLUGINS_WRITE,
 };
 use serde::de::DeserializeOwned;

@@ -6,7 +6,7 @@
 
 截至 2026-06-11，已完成第一轮无兼容清理：
 
-- `flare-signaling/gateway` 已使用 `flare-server-core::auth::TokenValidator` 作为长连接认证边界，并校验 token device_id 与连接 device_id。
+- `flare-signaling/gateway` 已使用 `flare-im-server-runtime::auth::TokenValidator` 作为长连接认证边界，并校验 token device_id 与连接 device_id。
 - `AccessGatewayServiceConfig` 已增加一等 `auth` provider 配置，支持 `core_jwt` 与 `http_hook`；`http_hook` 模式不再要求 Core JWT secret。
 - `conversation.ensure` 已改为 protobuf `MqEnvelope(EventCustom)` 投递，conversation consumer 不再解析旧 JSON `EventEnvelope` 或 direct protobuf `Event` payload。
 - send path 已增加架构契约测试，要求 conversation 不承载 send/seq，api-gateway 与 signaling route 的消息发送入口收敛到 `flare-message-ingest`。
@@ -50,7 +50,7 @@ flowchart LR
 - `flare-message-ingest` 是上行消息写入真源，负责校验、Hook、seq、WAL、conversation ensure 和主消息流发布。
 - `flare-storage/writer` 异步消费 MQ，使用 PostgreSQL / TimescaleDB 持久化消息、事件和 ledger。
 - MongoDB 不再出现在 Core 持久化路径中；Redis 不是主存储，只做热状态和短期恢复辅助。
-- 鉴权统一由 `flare-server-core::auth::TokenValidator` 抽象负责，HTTP 和长连接网关只做传输适配。
+- 鉴权统一由 `flare-im-server-runtime::auth::TokenValidator` 抽象负责，HTTP 和长连接网关只做传输适配。
 - 共享服务脚手架必须从 `flare-im-core-service-kit` 的宽口径工具箱收敛为小 crate 组合，避免所有服务因为一个 kit 同时依赖 discovery、HTTP auth、metrics、client pool 和 config 解析。
 
 ## 2. 取舍分析
@@ -101,7 +101,7 @@ flowchart LR
 
 理由：
 
-- `flare-server-core::auth::TokenValidator` 已经是传输无关抽象，可覆盖 Core JWT、trusted issuer 和 HTTP Hook。
+- `flare-im-server-runtime::auth::TokenValidator` 已经是传输无关抽象，可覆盖 Core JWT、trusted issuer 和 HTTP Hook。
 - HTTP gateway 与长连接 gateway 可以复用同一套 validator，不需要先增加独立进程和网络跳转。
 - 如果未来需要 Envoy/ext_authz、OPA、SSO 或零信任网格，可以把同一套 provider 包装成 `flare-auth-sidecar`，但 gateway 仍依赖同一个 principal contract。
 

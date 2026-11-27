@@ -15,19 +15,19 @@ use crate::infrastructure::adapters::{
 };
 use crate::interface::link::LongConnectionHandler;
 use flare_im_core_service_kit::tenant_runtime::TenantRuntimeCache;
-use flare_server_core::auth::{
+use flare_im_server_runtime::auth::{
     AuthProviderConfig, AuthProviderMode, RedisTokenStore, TokenService, TokenValidator,
     TrustedIssuerConfig, build_http_hook_token_validator, build_token_validator,
 };
 
-type SharedAuthenticator = Arc<dyn flare_core::server::auth::Authenticator + Send + Sync>;
+type SharedAuthenticator = Arc<dyn flare_im_transport::server::auth::Authenticator + Send + Sync>;
 
 /// 构建认证器（token 校验 + 租户投影闸门）
 pub async fn build_authenticator(
     config: &AccessGatewayConfig,
     tenant_runtime: TenantRuntimeCache,
     metrics: Arc<flare_im_core_service_kit::metrics::AccessGatewayMetrics>,
-) -> flare_server_core::error::Result<SharedAuthenticator> {
+) -> flare_im_server_runtime::error::Result<SharedAuthenticator> {
     let core_tokens = match config.auth_provider.mode {
         AuthProviderMode::CoreJwt => Some(Arc::new(core_token_service(config)?)),
         AuthProviderMode::HttpHook => None,
@@ -38,7 +38,7 @@ pub async fn build_authenticator(
         &config.trusted_token_issuers,
     )
     .map_err(|err| {
-        flare_server_core::error::FlareError::system(format!(
+        flare_im_server_runtime::error::FlareError::system(format!(
             "failed to initialize access-gateway auth validator: {err}"
         ))
     })?;
@@ -62,11 +62,11 @@ pub async fn build_authenticator(
 /// `core_jwt` 模式下本地验签用的 [`TokenService`]：core 密钥，配了 token store 时挂上撤销检查。
 fn core_token_service(
     config: &AccessGatewayConfig,
-) -> flare_server_core::error::Result<TokenService> {
+) -> flare_im_server_runtime::error::Result<TokenService> {
     use tracing::{info, warn};
 
     let token_secret = config.token_secret.as_deref().ok_or_else(|| {
-        flare_server_core::error::FlareError::system(
+        flare_im_server_runtime::error::FlareError::system(
             "access-gateway token secret is required when auth.mode=core_jwt",
         )
     })?;
@@ -112,7 +112,7 @@ fn connect_token_validator(
     auth: &AuthProviderConfig,
     core_tokens: Option<Arc<TokenService>>,
     trusted_issuers: &[TrustedIssuerConfig],
-) -> flare_server_core::error::Result<Arc<dyn TokenValidator>> {
+) -> flare_im_server_runtime::error::Result<Arc<dyn TokenValidator>> {
     // 基建层的 build_* 返回 anyhow::Result；服务边界统一转为 server_core 错误体系。
     let base = match core_tokens {
         Some(token_service) => build_token_validator(auth, token_service, trusted_issuers),
@@ -133,7 +133,7 @@ pub fn build_long_connection_handler(
     tenant_runtime: TenantRuntimeCache,
     realtime_relay: Arc<crate::domain::service::RealtimeControlRelay>,
     realtime_broadcast: Arc<dyn crate::domain::service::IRealtimeBroadcastPort>,
-    message_signer: Option<flare_server_core::SignedContextSigner>,
+    message_signer: Option<flare_im_server_runtime::SignedContextSigner>,
     delivery_watch: Arc<crate::domain::service::DeliveryWatch>,
 ) -> Arc<LongConnectionHandler> {
     let storage_sync = Arc::new(StorageSyncPort::new(
@@ -187,7 +187,7 @@ mod tests {
 
     use base64::Engine;
     use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-    use flare_server_core::auth::{AuthError, TokenValidationRequest};
+    use flare_im_server_runtime::auth::{AuthError, TokenValidationRequest};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::{TcpListener, TcpStream};
 

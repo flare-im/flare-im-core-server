@@ -2,6 +2,7 @@
 //! 写入侧仅序列化 `Event.payload` oneof 的内层消息（见 `flare-storage/writer` `event_stream.rs`）。
 
 use chrono::{DateTime, Utc};
+use flare_im_server_runtime::error::{ErrorCode, FlareError, map_infra_error};
 use flare_proto::common::event::Payload as EventPayload;
 use flare_proto::common::{
     ConversationDeleteEvent, ConversationUpdateEvent, CustomEvent, Event,
@@ -10,7 +11,6 @@ use flare_proto::common::{
     MessageRetentionScheduledEvent, PinEvent, PluginStateEvent, ReactionEvent, ReadReceiptEvent,
     UnmarkEvent, UnpinEvent,
 };
-use flare_server_core::error::{ErrorCode, FlareError, map_infra_error};
 use prost::Message as ProstMessage;
 
 /// 由 `events` 表一行组装完整 `Event`（`event_id` = `{conversation_id}:{seq}`）。
@@ -24,7 +24,7 @@ pub fn proto_event_from_events_row(
     request_id: Option<String>,
     _event_seq: Option<i64>,
     payload: &[u8],
-) -> flare_server_core::error::Result<Event> {
+) -> flare_im_server_runtime::error::Result<Event> {
     let event_id = format!("{conversation_id}:{seq}");
     let payload_oneof = decode_payload_oneof(event_type, payload)?;
 
@@ -54,7 +54,7 @@ fn decode_failure(kind: &'static str) -> impl Fn(prost::DecodeError) -> FlareErr
 fn decode_payload_oneof(
     event_type: i32,
     payload: &[u8],
-) -> flare_server_core::error::Result<Option<EventPayload>> {
+) -> flare_im_server_runtime::error::Result<Option<EventPayload>> {
     if payload.is_empty() {
         return Ok(None);
     }

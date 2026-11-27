@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use flare_server_core::error::Result;
+use flare_im_server_runtime::error::Result;
 use redis::AsyncCommands;
 
 use crate::bootstrap::config::PushProxyConfig;

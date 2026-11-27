@@ -11,18 +11,18 @@ use crate::application::dto::{
     ExecuteCustomEventHttpRequest, ExecuteCustomEventHttpResponse, RecallMessageHttpRequest,
     RecallMessageHttpResponse, SendMessageHttpRequest, SendMessageHttpResponse,
 };
-use flare_core_base::error::{ErrorBuilder, ErrorCode, FlareError};
 use flare_grpc_proto::message::{ExecuteEventRequest, RecallMessageRequest, SendMessageRequest};
 use flare_im_core_service_kit::clients::GrpcClients;
-use flare_proto::common::{
-    CustomContent, CustomEvent, Event, EventType, Message, MessageContent, MessageSource,
-    MessageStatus, event, message_content,
-};
-use flare_server_core::{
+use flare_im_server_runtime::{
     AuthenticatedPrincipal,
     auth::{SignedActorType, SignedContextIdentity, SignedContextSigner},
     context::{ActorContext, ActorType, Context, Ctx},
     http::{ApiResponse, ContextFromHeaders, HttpApiError as GatewayError, Result},
+};
+use flare_im_server_runtime_base::error::{ErrorBuilder, ErrorCode, FlareError};
+use flare_proto::common::{
+    CustomContent, CustomEvent, Event, EventType, Message, MessageContent, MessageSource,
+    MessageStatus, event, message_content,
 };
 
 const TENANT_UNAVAILABLE: &str = "TENANT_UNAVAILABLE";
@@ -268,7 +268,7 @@ fn send_status_failure(status: tonic::Status) -> GatewayError {
 
 /// 摄入侧结构化 `ErrorDetail` 里的原因；没有结构化详情（例如纯文本的 `Status`）时为 `None`。
 fn ingest_detail_reason(status: &tonic::Status) -> Option<String> {
-    flare_server_core::error::grpc::decode_error_detail(status)
+    flare_im_server_runtime::error::grpc::decode_error_detail(status)
         .map(|detail| detail.reason)
         .filter(|reason| !reason.trim().is_empty())
 }
@@ -324,7 +324,7 @@ fn message_operation_failure(reason: &'static str, status: tonic::Status) -> Gat
         tonic::Code::NotFound => (ErrorCode::HttpNotFound, NOT_FOUND),
         _ => return downstream_failure(reason, FlareError::from(status)),
     };
-    let reason = flare_server_core::error::grpc::decode_error_detail(&status)
+    let reason = flare_im_server_runtime::error::grpc::decode_error_detail(&status)
         .map(|detail| detail.reason)
         .filter(|reason| is_reason_code(reason))
         .unwrap_or_else(|| fallback.to_owned());
@@ -563,8 +563,8 @@ fn now_millis() -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use flare_im_server_runtime::context::Context;
     use flare_proto::common::event;
-    use flare_server_core::context::Context;
     use serde_json::json;
     use std::sync::Arc;
 

@@ -1,7 +1,7 @@
 //! Capability extension ports.
 
 use async_trait::async_trait;
-use flare_core_base::context::Ctx;
+use flare_im_server_runtime_base::context::Ctx;
 
 use crate::context::{ConversationKind, ResolveTrigger};
 use crate::error::{CapabilityError, Result as CapabilityResult};

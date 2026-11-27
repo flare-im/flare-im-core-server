@@ -34,9 +34,9 @@ use flare_im_core_capability_core::plugin::authorization::TenantPluginGrant;
 use flare_im_core_capability_core::plugin::runtime::{
     MAX_PROJECTION_LEASE_MS, PluginProjection, ProjectedLifecycle, ProjectedPlugin, digest_bytes,
 };
-use flare_server_core::error::grpc::decode_error_detail;
-use flare_server_core::grpc::client::set_signed_context_token;
-use flare_server_core::{
+use flare_im_server_runtime::error::grpc::decode_error_detail;
+use flare_im_server_runtime::grpc::client::set_signed_context_token;
+use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, TokenService,
 };
 use tonic::Request;

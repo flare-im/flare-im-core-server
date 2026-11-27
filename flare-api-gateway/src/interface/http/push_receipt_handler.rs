@@ -11,7 +11,7 @@ use axum::{
     http::HeaderMap,
 };
 use flare_grpc_proto::push::{PushReceipt, ReportPushReceiptsRequest};
-use flare_server_core::{
+use flare_im_server_runtime::{
     AuthenticatedPrincipal,
     error::{ErrorBuilder, ErrorCode},
     http::{ApiResponse, HttpApiError as GatewayError, Result},

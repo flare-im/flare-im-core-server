@@ -10,8 +10,8 @@ use std::sync::Arc;
 use chrono::{DateTime, TimeZone, Utc};
 use flare_grpc_proto::conversation::ListConversationParticipantsRequest;
 use flare_grpc_proto::conversation::conversation_read_service_server::ConversationReadService;
-use flare_server_core::context::{ActorContext, ActorType, Context};
-use flare_server_core::error::ErrorCode;
+use flare_im_server_runtime::context::{ActorContext, ActorType, Context};
+use flare_im_server_runtime::error::ErrorCode;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 
@@ -214,7 +214,7 @@ async fn lookup(
         include_removed: true,
         ext: [("member_ids".to_string(), user_ids.to_string())].into(),
     });
-    flare_server_core::client::set_context_metadata(&mut request, ctx);
+    flare_im_server_runtime::client::set_context_metadata(&mut request, ctx);
     handler
         .list_conversation_participants(request)
         .await

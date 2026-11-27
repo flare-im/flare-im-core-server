@@ -155,7 +155,7 @@ do not know fall through to Route A and, when `hook_url` is set, to Route B; kee
 ### Rust
 
 ```rust
-use flare_im_core_sdk::prelude::*;
+use flare_im_core_engine::prelude::*;
 
 let client = IMClient::new();
 client.init(Some("my-app".into()), None).await?;

@@ -9,7 +9,7 @@ use flare_im_core_service_kit::gateway_auth::{
     TenantRuntimeGuard, auth_error_response, authenticate_http_request,
 };
 use flare_im_core_usage::UsageRecorder;
-use flare_server_core::{AuthenticatedPrincipal, TokenValidator};
+use flare_im_server_runtime::{AuthenticatedPrincipal, TokenValidator};
 
 const GATEWAY_NAME: &str = "api-gateway";
 
@@ -77,7 +77,7 @@ mod tests {
     use flare_im_core_service_kit::tenant_runtime::{
         TenantAccessPolicy, TenantRuntimeCache, TenantRuntimeCacheOptions, TenantRuntimeSource,
     };
-    use flare_server_core::{AuthError, AuthenticatedPrincipal, TokenValidationRequest};
+    use flare_im_server_runtime::{AuthError, AuthenticatedPrincipal, TokenValidationRequest};
     use tower::ServiceExt;
 
     struct AcceptToken;

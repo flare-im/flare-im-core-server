@@ -14,8 +14,8 @@ use flare_admin_gateway::interface::http::create_admin_router;
 use flare_im_core_service_kit::audit_effects::AuditEffects;
 use flare_im_core_service_kit::control_auth::{CORE_PROJECTION_AUDIENCE, PLATFORM_ISSUER};
 use flare_im_core_service_kit::staff_context::admin_staff_verifier_from_sources;
-use flare_server_core::auth::kid;
-use flare_server_core::{
+use flare_im_server_runtime::auth::kid;
+use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, TokenService,
 };
 use tonic::transport::Channel;
@@ -61,7 +61,7 @@ async fn platform_assertions_in_authorization_are_not_an_identity() {
 async fn a_staff_context_signed_by_the_hook_key_is_refused() {
     let h = harness(true).await;
     for (method, path) in [READ, WRITE] {
-        let route = flare_server_core::auth::core_admin::resolve(
+        let route = flare_im_server_runtime::auth::core_admin::resolve(
             method,
             path.strip_prefix("/api/v1/admin").unwrap(),
         )

@@ -2,7 +2,7 @@
 //!
 //! 负责会话QPS、群聊fanout、系统反压检查
 
-use flare_server_core::error::{FlareError, Result};
+use flare_im_server_runtime::error::{FlareError, Result};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
@@ -13,21 +13,21 @@ use crate::domain::service::RouteContext;
 /// 监控客户端trait，用于查询系统反压信号
 pub trait MonitoringClient: Send + Sync {
     /// 获取JetStream Lag值
-    async fn get_jetstream_lag(&self) -> flare_server_core::error::Result<u64>;
+    async fn get_jetstream_lag(&self) -> flare_im_server_runtime::error::Result<u64>;
 
     /// 获取Storage写入延迟（P99）
-    async fn get_storage_latency(&self) -> flare_server_core::error::Result<f64>;
+    async fn get_storage_latency(&self) -> flare_im_server_runtime::error::Result<f64>;
 }
 
 /// Noop 监控客户端实现（用于不需要监控的场景）
 pub struct NoopMonitoringClient;
 
 impl MonitoringClient for NoopMonitoringClient {
-    async fn get_jetstream_lag(&self) -> flare_server_core::error::Result<u64> {
+    async fn get_jetstream_lag(&self) -> flare_im_server_runtime::error::Result<u64> {
         Ok(0)
     }
 
-    async fn get_storage_latency(&self) -> flare_server_core::error::Result<f64> {
+    async fn get_storage_latency(&self) -> flare_im_server_runtime::error::Result<f64> {
         Ok(0.0)
     }
 }

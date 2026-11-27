@@ -5,9 +5,9 @@
 //! 错误（ServiceUnavailable），由 JetStream 重投保证任务不丢。
 
 use flare_im_core_contracts::Ctx;
+use flare_im_server_runtime::error::{ErrorCode, FlareError};
+use flare_im_server_runtime::flare_err;
 use flare_proto::PushTaskEnvelope;
-use flare_server_core::error::{ErrorCode, FlareError};
-use flare_server_core::flare_err;
 use prost::Message as _;
 use redis::aio::ConnectionManager;
 

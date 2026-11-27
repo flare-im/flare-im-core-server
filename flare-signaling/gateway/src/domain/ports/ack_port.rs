@@ -5,8 +5,8 @@
 
 use async_trait::async_trait;
 use flare_im_core_contracts::Ctx;
+use flare_im_server_runtime::error::Result;
 use flare_proto::common::{AckBatch, PushAck, ReadAck};
-use flare_server_core::error::Result;
 
 #[async_trait]
 pub trait IAckReportPort: Send + Sync {

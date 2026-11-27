@@ -14,7 +14,7 @@ use flare_im_core_hooks::hooks::{
     DeploymentHookSummary, HookConfigStore, HookScope, HookScopeChange, PRE_SEND_HOOK_TYPE,
     StoredHook,
 };
-use flare_server_core::error::{FlareError, Result};
+use flare_im_server_runtime::error::{FlareError, Result};
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{FromRow, PgPool};
 

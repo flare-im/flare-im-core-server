@@ -14,7 +14,7 @@
 //!
 //! pub API 与拆分前完全一致（经本模块 re-export），调用方无需改动。
 
-pub use flare_server_core::auth::{
+pub use flare_im_server_runtime::auth::{
     AuthProviderConfig, TrustedIssuerConfig as TrustedTokenIssuerConfig,
 };
 

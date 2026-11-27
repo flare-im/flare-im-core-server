@@ -17,7 +17,7 @@ use flare_proto::common::{MqEnvelope, MqPayloadKind, mq_envelope};
 use tracing::instrument;
 
 use crate::domain::service::{EventDomainService, MessageFanoutService};
-use flare_server_core::error::Result;
+use flare_im_server_runtime::error::Result;
 
 /// 存储处理器（编排层）
 pub struct StorageHandler {
@@ -65,7 +65,7 @@ impl StorageHandler {
                 let message = match &envelope.payload {
                     Some(mq_envelope::Payload::Message(msg)) => msg.clone(),
                     _ => {
-                        return Err(flare_server_core::error::FlareError::system(
+                        return Err(flare_im_server_runtime::error::FlareError::system(
                             "Message payload is missing in MqEnvelope".to_string(),
                         ));
                     }
@@ -101,7 +101,7 @@ impl StorageHandler {
                 let event = match &envelope.payload {
                     Some(mq_envelope::Payload::Event(evt)) => evt.clone(),
                     _ => {
-                        return Err(flare_server_core::error::FlareError::system(
+                        return Err(flare_im_server_runtime::error::FlareError::system(
                             "Event payload is missing in MqEnvelope".to_string(),
                         ));
                     }

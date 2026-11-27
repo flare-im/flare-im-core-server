@@ -1,5 +1,5 @@
 use axum::{Json, extract::Extension, http::HeaderMap};
-use flare_server_core::{
+use flare_im_server_runtime::{
     AuthenticatedPrincipal,
     http::{ApiResponse, HttpApiError as GatewayError, Result},
 };
@@ -394,8 +394,8 @@ pub async fn admin_get_message(
         let caller = flare_im_core_service_kit::clients::MediaCaller::staff(staff.ctx().clone())
             .map_err(|_| {
                 GatewayError(
-                    flare_server_core::error::ErrorBuilder::new(
-                        flare_server_core::error::ErrorCode::HttpForbidden,
+                    flare_im_server_runtime::error::ErrorBuilder::new(
+                        flare_im_server_runtime::error::ErrorCode::HttpForbidden,
                         "ADMIN_IDENTITY_REQUIRED",
                     )
                     .build_error(),

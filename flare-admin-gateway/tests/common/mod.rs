@@ -75,18 +75,18 @@ use flare_im_core_service_kit::clients::{
 use flare_im_core_service_kit::staff_context::{
     VerifiedStaff, admin_staff_verifier_from_sources, require_staff_any,
 };
-use flare_proto::common::{
-    ConversationDetail, ConversationLifecycleState, ConversationParticipant,
-    ConversationVisibility, DevicePriority,
-};
-use flare_server_core::auth::core_admin;
-use flare_server_core::auth::core_admin::permission::{
+use flare_im_server_runtime::auth::core_admin;
+use flare_im_server_runtime::auth::core_admin::permission::{
     CAPABILITIES_READ, CAPABILITIES_WRITE, CONVERSATIONS_READ, HOOKS_PLATFORM_WRITE, HOOKS_READ,
     HOOKS_WRITE, PLUGINS_READ, PLUGINS_WRITE, TENANT_KICK, TENANT_READ, USERS_KICK, USERS_READ,
 };
-use flare_server_core::auth::kid;
-use flare_server_core::{
+use flare_im_server_runtime::auth::kid;
+use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, SignedContextVerifier,
+};
+use flare_proto::common::{
+    ConversationDetail, ConversationLifecycleState, ConversationParticipant,
+    ConversationVisibility, DevicePriority,
 };
 use prost::Message;
 use tonic::transport::Channel;

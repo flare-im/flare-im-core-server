@@ -2,7 +2,7 @@
 
 pub mod config;
 use flare_im_core_contracts::service_names::STORAGE_WRITER;
-use flare_server_core::error::Result;
+use flare_im_server_runtime::error::Result;
 use tracing::info;
 
 mod wire;
@@ -51,7 +51,7 @@ impl ApplicationBootstrap {
 
     async fn run_with_runtime(
         context: ApplicationContext,
-        mut runtime: flare_core_runtime::ServiceRuntime,
+        mut runtime: flare_im_server_runtime_runtime::ServiceRuntime,
     ) -> Result<()> {
         info!(backend = %context.config.mq_backend, "Starting Storage Writer (MQ consumer via ServiceRuntime)");
 
@@ -103,7 +103,7 @@ impl ApplicationBootstrap {
 
         let mut tasks = match context.config.mq_backend.as_str() {
             "kafka" => {
-                flare_server_core::mq::kafka::build_kafka_consumer_tasks_with_failure_publishers(
+                flare_im_server_runtime::mq::kafka::build_kafka_consumer_tasks_with_failure_publishers(
                     context.config.as_ref(),
                     context.consumer_config.clone(),
                     context.dispatcher.clone(),
@@ -111,14 +111,14 @@ impl ApplicationBootstrap {
                     context.failure_publishers.clone(),
                 )
                 .map_err(|e| {
-                    flare_server_core::error::FlareError::system(format!(
+                    flare_im_server_runtime::error::FlareError::system(format!(
                         "create storage-writer kafka consumers: {}",
                         e
                     ))
                 })?
             }
             "nats" => {
-                flare_server_core::mq::nats::build_nats_consumer_tasks_with_failure_publishers(
+                flare_im_server_runtime::mq::nats::build_nats_consumer_tasks_with_failure_publishers(
                     context.config.as_ref(),
                     context.consumer_config.clone(),
                     context.dispatcher.clone(),
@@ -127,14 +127,14 @@ impl ApplicationBootstrap {
                 )
                 .await
                 .map_err(|e| {
-                    flare_server_core::error::FlareError::system(format!(
+                    flare_im_server_runtime::error::FlareError::system(format!(
                         "create storage-writer nats consumers: {}",
                         e
                     ))
                 })?
             }
             other => {
-                return Err(flare_server_core::error::FlareError::system(format!(
+                return Err(flare_im_server_runtime::error::FlareError::system(format!(
                     "unsupported mq backend: {other}"
                 )));
             }
@@ -144,7 +144,7 @@ impl ApplicationBootstrap {
             && let Some(dispatcher) = context.retry_forwarder_dispatcher.clone()
         {
             let retry_tasks =
-                flare_server_core::mq::kafka::build_kafka_consumer_tasks_with_failure_publishers(
+                flare_im_server_runtime::mq::kafka::build_kafka_consumer_tasks_with_failure_publishers(
                     context.config.as_ref(),
                     context
                         .consumer_config
@@ -156,7 +156,7 @@ impl ApplicationBootstrap {
                     context.failure_publishers.clone(),
                 )
                 .map_err(|e| {
-                    flare_server_core::error::FlareError::system(format!(
+                    flare_im_server_runtime::error::FlareError::system(format!(
                         "create storage-writer kafka retry-forwarder consumers: {}",
                         e
                     ))
@@ -171,6 +171,6 @@ impl ApplicationBootstrap {
         runtime
             .run()
             .await
-            .map_err(flare_server_core::error::FlareError::from)
+            .map_err(flare_im_server_runtime::error::FlareError::from)
     }
 }

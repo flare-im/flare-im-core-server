@@ -3,8 +3,8 @@ use std::sync::Arc;
 
 use chrono::{DateTime, TimeZone, Utc};
 use flare_grpc_proto::signaling::online::DeviceConflictStrategy;
-use flare_server_core::auth::KickSignal;
-use flare_server_core::error::Result;
+use flare_im_server_runtime::auth::KickSignal;
+use flare_im_server_runtime::error::Result;
 use redis::{AsyncCommands, aio::ConnectionManager};
 use serde::{Deserialize, Serialize};
 
@@ -19,7 +19,7 @@ use crate::domain::value_object::{
     ConnectionId, DeviceAppState, DeviceAttention, DeviceId, DevicePriority, DeviceStateUpdate,
     TokenVersion, UserId,
 };
-use flare_server_core::context::Context as SrvContext;
+use flare_im_server_runtime::context::Context as SrvContext;
 
 const CONNECTION_KEY_PREFIX: &str = "session";
 /// 租户在线索引：`tenant:sessions:{tenant}` = SET of v2 长度编码成员，TTL 与 `session:{tenant}:{user}` 同步续期。
@@ -364,7 +364,10 @@ impl RedisConversationRepository {
         ConnectionManager::new(self.client.as_ref().clone())
             .await
             .map_err(|e| {
-                flare_server_core::error::FlareError::system(format!("redis connection: {}", e))
+                flare_im_server_runtime::error::FlareError::system(format!(
+                    "redis connection: {}",
+                    e
+                ))
             })
     }
 
@@ -395,7 +398,10 @@ impl RedisConversationRepository {
 
     fn parse_record(payload: &str) -> Result<RedisConnectionRecord> {
         serde_json::from_str(payload).map_err(|e| {
-            flare_server_core::error::FlareError::system(format!("invalid session payload: {}", e))
+            flare_im_server_runtime::error::FlareError::system(format!(
+                "invalid session payload: {}",
+                e
+            ))
         })
     }
 
@@ -411,11 +417,13 @@ impl RedisConversationRepository {
         record: RedisConnectionRecord,
     ) -> Result<Connection> {
         let conversation_id = ConnectionId::from_string(record.conversation_id)
-            .map_err(|e| flare_server_core::error::FlareError::system((e).to_string()))?;
+            .map_err(|e| flare_im_server_runtime::error::FlareError::system((e).to_string()))?;
         let device_id = DeviceId::new(record.device_id)
-            .map_err(|e| flare_server_core::error::FlareError::system((e).to_string()))?;
+            .map_err(|e| flare_im_server_runtime::error::FlareError::system((e).to_string()))?;
         let last_seen = Self::to_timestamp(record.last_seen).ok_or_else(|| {
-            flare_server_core::error::FlareError::system("invalid last_seen timestamp".to_string())
+            flare_im_server_runtime::error::FlareError::system(
+                "invalid last_seen timestamp".to_string(),
+            )
         })?;
 
         let identity_session_id = record.identity_session_id;
@@ -492,11 +500,11 @@ impl RedisConversationRepository {
     ) -> Result<Vec<RedisConnectionRecord>> {
         let key = Self::connection_key(tenant_id, user_id);
         let values: HashMap<String, String> = conn.hgetall(&key).await.map_err(|e| {
-            flare_server_core::error::FlareError::system(format!("operation failed: {}", e))
+            flare_im_server_runtime::error::FlareError::system(format!("operation failed: {}", e))
         })?;
         let records = Self::records_from_values(values)?;
         if records.iter().any(|record| record.tenant_id != tenant_id) {
-            return Err(flare_server_core::error::FlareError::system(
+            return Err(flare_im_server_runtime::error::FlareError::system(
                 "session tenant mismatch",
             ));
         }
@@ -510,7 +518,7 @@ impl ConversationRepository for RedisConversationRepository {
         let key = Self::connection_key(session.tenant_id(), session.user_id().as_str());
         let record = Self::record_from_connection(session);
         let value = serde_json::to_string(&record).map_err(|e| {
-            flare_server_core::error::FlareError::system(format!(
+            flare_im_server_runtime::error::FlareError::system(format!(
                 "serialize session payload: {}",
                 e
             ))
@@ -543,7 +551,10 @@ impl ConversationRepository for RedisConversationRepository {
             .query_async(&mut conn)
             .await
             .map_err(|e| {
-                flare_server_core::error::FlareError::system(format!("operation failed: {}", e))
+                flare_im_server_runtime::error::FlareError::system(format!(
+                    "operation failed: {}",
+                    e
+                ))
             })?;
         Ok(())
     }
@@ -556,14 +567,16 @@ impl ConversationRepository for RedisConversationRepository {
         max_devices: u32,
     ) -> Result<Vec<EvictedConnection>> {
         if gateway_connection_id.is_empty() {
-            return Err(flare_server_core::error::FlareError::system(
+            return Err(flare_im_server_runtime::error::FlareError::system(
                 "authenticated gateway connection ID is required",
             ));
         }
         let mut record = Self::record_from_connection(session);
         record.connection_id = gateway_connection_id.to_owned();
         let payload = serde_json::to_string(&record).map_err(|e| {
-            flare_server_core::error::FlareError::system(format!("serialize session payload: {e}"))
+            flare_im_server_runtime::error::FlareError::system(format!(
+                "serialize session payload: {e}"
+            ))
         })?;
         let mut conn = self.connection().await?;
         let script = redis::Script::new(ADMIT_CONNECTION_SCRIPT);
@@ -596,12 +609,12 @@ impl ConversationRepository for RedisConversationRepository {
                 .arg(session.user_id().as_str())
                 .arg(flare_im_core_service_kit::gateway::lease::CONNS_KEY_PREFIX);
             let encoded: String = invocation.invoke_async(&mut conn).await.map_err(|e| {
-                flare_server_core::error::FlareError::system(format!(
+                flare_im_server_runtime::error::FlareError::system(format!(
                     "atomic session admission failed: {e}"
                 ))
             })?;
             let reply: AdmissionReply = serde_json::from_str(&encoded).map_err(|e| {
-                flare_server_core::error::FlareError::system(format!(
+                flare_im_server_runtime::error::FlareError::system(format!(
                     "invalid admission result: {e}"
                 ))
             })?;
@@ -628,7 +641,7 @@ impl ConversationRepository for RedisConversationRepository {
                 }
             }
         }
-        Err(flare_server_core::error::FlareError::system(
+        Err(flare_im_server_runtime::error::FlareError::system(
             "atomic session admission kept racing with logins on other gateways",
         ))
     }
@@ -659,7 +672,7 @@ impl ConversationRepository for RedisConversationRepository {
             .ignore();
         }
         let _: () = pipe.query_async(&mut conn).await.map_err(|e| {
-            flare_server_core::error::FlareError::system(format!("operation failed: {}", e))
+            flare_im_server_runtime::error::FlareError::system(format!("operation failed: {}", e))
         })?;
         tracing::info!(conversation_id = %conversation_id.as_ref(), user_id = %user_id.as_ref(), "session removed from redis");
         Ok(())
@@ -680,8 +693,8 @@ impl ConversationRepository for RedisConversationRepository {
             )
             .await
             .map_err(|_| {
-                flare_server_core::flare_err!(
-                    flare_server_core::error::ErrorCode::DatabaseError,
+                flare_im_server_runtime::flare_err!(
+                    flare_im_server_runtime::error::ErrorCode::DatabaseError,
                     "kick session lookup failed"
                 )
             })?;
@@ -690,8 +703,8 @@ impl ConversationRepository for RedisConversationRepository {
         };
         let record = Self::parse_record(&raw)?;
         if record.tenant_id != tenant || record.connection_id.is_empty() {
-            return Err(flare_server_core::flare_err!(
-                flare_server_core::error::ErrorCode::PermissionDenied,
+            return Err(flare_im_server_runtime::flare_err!(
+                flare_im_server_runtime::error::ErrorCode::PermissionDenied,
                 "kick session mismatch"
             ));
         }
@@ -701,16 +714,17 @@ impl ConversationRepository for RedisConversationRepository {
             &record.connection_id,
             "retire",
         )
-        .map_err(|_| flare_server_core::error::FlareError::system("kick attribution rejected"))?
-        {
+        .map_err(|_| {
+            flare_im_server_runtime::error::FlareError::system("kick attribution rejected")
+        })? {
             let id = self
                 .prepare_command(tenant, user.as_str(), &record, reason, &evidence)
                 .await?;
             if self.advance_command(&id).await? {
                 return Ok(Some(record.connection_id));
             }
-            return Err(flare_server_core::flare_err!(
-                flare_server_core::error::ErrorCode::ServiceUnavailable,
+            return Err(flare_im_server_runtime::flare_err!(
+                flare_im_server_runtime::error::ErrorCode::ServiceUnavailable,
                 KICK_PENDING_CONFIRMATION
             ));
         }
@@ -736,8 +750,8 @@ impl ConversationRepository for RedisConversationRepository {
             .invoke_async(&mut conn)
             .await
             .map_err(|_| {
-                flare_server_core::flare_err!(
-                    flare_server_core::error::ErrorCode::DatabaseError,
+                flare_im_server_runtime::flare_err!(
+                    flare_im_server_runtime::error::ErrorCode::DatabaseError,
                     "conditional session removal failed"
                 )
             })
@@ -772,7 +786,7 @@ impl ConversationRepository for RedisConversationRepository {
                 .query_async(&mut conn)
                 .await
                 .map_err(|error| {
-                    flare_server_core::error::FlareError::system(format!(
+                    flare_im_server_runtime::error::FlareError::system(format!(
                         "identity revocation persistence failed: {error}"
                     ))
                 })?;
@@ -807,8 +821,8 @@ impl ConversationRepository for RedisConversationRepository {
                     .prepare_command(tenant, user.as_str(), &record, "TOKEN_REVOKED", &evidence)
                     .await?;
                 if !self.advance_command(&command).await? {
-                    return Err(flare_server_core::flare_err!(
-                        flare_server_core::error::ErrorCode::ServiceUnavailable,
+                    return Err(flare_im_server_runtime::flare_err!(
+                        flare_im_server_runtime::error::ErrorCode::ServiceUnavailable,
                         "identity connection retirement pending receiver confirmation"
                     ));
                 }
@@ -854,12 +868,12 @@ return 1
         .invoke_async(&mut conn)
         .await
         .map_err(|_| {
-            flare_server_core::error::FlareError::system(
+            flare_im_server_runtime::error::FlareError::system(
                 "connection heartbeat unavailable or revoked",
             )
         })?;
         if touched != 1 {
-            return Err(flare_server_core::error::FlareError::system(
+            return Err(flare_im_server_runtime::error::FlareError::system(
                 "connection not found",
             ));
         }
@@ -884,7 +898,7 @@ return 1
             .invoke_async(&mut conn)
             .await
             .map_err(|e| {
-                flare_server_core::error::FlareError::system(format!(
+                flare_im_server_runtime::error::FlareError::system(format!(
                     "device state report failed: {e}"
                 ))
             })?;
@@ -919,7 +933,7 @@ return 1
 
         let records_by_user: Vec<HashMap<String, String>> =
             pipe.query_async(&mut conn).await.map_err(|e| {
-                flare_server_core::error::FlareError::system(format!(
+                flare_im_server_runtime::error::FlareError::system(format!(
                     "fetch statuses pipeline failed: {}",
                     e
                 ))
@@ -929,7 +943,7 @@ return 1
         for (user_id, values) in user_ids.iter().zip(records_by_user) {
             let records = Self::records_from_values(values)?;
             if records.iter().any(|record| record.tenant_id != tenant_id) {
-                return Err(flare_server_core::error::FlareError::system(
+                return Err(flare_im_server_runtime::error::FlareError::system(
                     "session tenant mismatch",
                 ));
             }
@@ -1015,7 +1029,7 @@ return 1
         }
 
         let _: () = pipe.query_async(&mut conn).await.map_err(|e| {
-            flare_server_core::error::FlareError::system(format!("operation failed: {}", e))
+            flare_im_server_runtime::error::FlareError::system(format!("operation failed: {}", e))
         })?;
 
         Ok(())
@@ -1035,15 +1049,15 @@ return 1
 
     async fn list_user_connections(&self, ctx: &SrvContext) -> Result<Vec<Connection>> {
         let tenant_id = ctx.tenant_id().ok_or_else(|| {
-            flare_server_core::error::FlareError::system("tenant_id is required in context")
+            flare_im_server_runtime::error::FlareError::system("tenant_id is required in context")
         })?;
         let user_id = ctx.user_id().ok_or_else(|| {
-            flare_server_core::error::FlareError::system(
+            flare_im_server_runtime::error::FlareError::system(
                 "user_id is required in context".to_string(),
             )
         })?;
         let user_id_vo = UserId::new(user_id.to_string())
-            .map_err(|e| flare_server_core::error::FlareError::system((e).to_string()))?;
+            .map_err(|e| flare_im_server_runtime::error::FlareError::system((e).to_string()))?;
         self.get_user_connections(tenant_id, &user_id_vo).await
     }
 
@@ -1062,7 +1076,10 @@ return 1
             .query_async(&mut conn)
             .await
             .map_err(|e| {
-                flare_server_core::error::FlareError::system(format!("operation failed: {}", e))
+                flare_im_server_runtime::error::FlareError::system(format!(
+                    "operation failed: {}",
+                    e
+                ))
             })?;
         Ok((next, members))
     }
@@ -1080,8 +1097,8 @@ return 1
                 .invoke_async(&mut conn)
                 .await
                 .map_err(|_| {
-                    flare_server_core::flare_err!(
-                        flare_server_core::error::ErrorCode::DatabaseError,
+                    flare_im_server_runtime::flare_err!(
+                        flare_im_server_runtime::error::ErrorCode::DatabaseError,
                         "conditional index cleanup failed"
                     )
                 })?;
@@ -1091,7 +1108,10 @@ return 1
             .srem(Self::tenant_sessions_key(tenant_id), member)
             .await
             .map_err(|e| {
-                flare_server_core::error::FlareError::system(format!("operation failed: {}", e))
+                flare_im_server_runtime::error::FlareError::system(format!(
+                    "operation failed: {}",
+                    e
+                ))
             })?;
         Ok(())
     }
@@ -1107,7 +1127,10 @@ return 1
         let mut conn = ConnectionManager::new(self.kick_client.as_ref().clone())
             .await
             .map_err(|e| {
-                flare_server_core::error::FlareError::system(format!("redis connection: {}", e))
+                flare_im_server_runtime::error::FlareError::system(format!(
+                    "redis connection: {}",
+                    e
+                ))
             })?;
         let signal = KickSignal {
             tenant_id: tenant_id.to_owned(),
@@ -1117,13 +1140,18 @@ return 1
             reason: Some(reason.to_owned()),
         };
         let payload = serde_json::to_string(&signal).map_err(|e| {
-            flare_server_core::error::FlareError::system(format!("serialize kick signal: {e}"))
+            flare_im_server_runtime::error::FlareError::system(format!(
+                "serialize kick signal: {e}"
+            ))
         })?;
         let _: () = conn
             .publish(&self.config.kick_channel, payload)
             .await
             .map_err(|e| {
-                flare_server_core::error::FlareError::system(format!("operation failed: {}", e))
+                flare_im_server_runtime::error::FlareError::system(format!(
+                    "operation failed: {}",
+                    e
+                ))
             })?;
         Ok(())
     }
@@ -1149,7 +1177,10 @@ impl RedisPresencePublisher {
         ConnectionManager::new(self.client.as_ref().clone())
             .await
             .map_err(|e| {
-                flare_server_core::error::FlareError::system(format!("redis connection: {}", e))
+                flare_im_server_runtime::error::FlareError::system(format!(
+                    "redis connection: {}",
+                    e
+                ))
             })
     }
 
@@ -1170,7 +1201,10 @@ impl crate::domain::repository::PresencePublisher for RedisPresencePublisher {
             .publish(format!("presence_events:{tenant_id}"), payload)
             .await
             .map_err(|e| {
-                flare_server_core::error::FlareError::system(format!("operation failed: {}", e))
+                flare_im_server_runtime::error::FlareError::system(format!(
+                    "operation failed: {}",
+                    e
+                ))
             })?;
         if !event.user_id.trim().is_empty() {
             let status = event.status.as_ref();
@@ -1202,7 +1236,10 @@ impl crate::domain::repository::PresencePublisher for RedisPresencePublisher {
                 )
                 .await
                 .map_err(|e| {
-                    flare_server_core::error::FlareError::system(format!("operation failed: {}", e))
+                    flare_im_server_runtime::error::FlareError::system(format!(
+                        "operation failed: {}",
+                        e
+                    ))
                 })?;
         }
         Ok(())
@@ -1219,7 +1256,10 @@ impl crate::domain::repository::PresencePublisher for RedisPresencePublisher {
             .publish(format!("user_presence_events:{tenant_id}"), payload)
             .await
             .map_err(|e| {
-                flare_server_core::error::FlareError::system(format!("operation failed: {}", e))
+                flare_im_server_runtime::error::FlareError::system(format!(
+                    "operation failed: {}",
+                    e
+                ))
             })?;
         Ok(())
     }

@@ -1,7 +1,7 @@
 //! 协议工具：解码 `PayloadCommand` 载荷、构造下行 Frame（SendAck / EventAck / DATA / DEVICE_STATE_ACK）。
 
-use flare_core::common::error::{Result as CoreResult, TransportError};
-use flare_core::common::protocol::{
+use flare_im_transport::common::error::{Result as CoreResult, TransportError};
+use flare_im_transport::common::protocol::{
     Frame, PayloadCommand, Reliability, command, device_state_ack, frame_with_payload_command,
     frame_with_system_command, payload_command::Type as PayloadType,
 };
@@ -190,8 +190,8 @@ pub fn build_data_error_frame(message_id: String, _kind: &str, err: &TransportEr
     frame_with_payload_command(cmd, Reliability::AtLeastOnce)
 }
 
-fn proto_data_error_code(code: flare_core::common::error::ErrorCode) -> i32 {
-    use flare_core::common::error::ErrorCode as CoreCode;
+fn proto_data_error_code(code: flare_im_transport::common::error::ErrorCode) -> i32 {
+    use flare_im_transport::common::error::ErrorCode as CoreCode;
     use flare_proto::common::ErrorCode as ProtoCode;
     match code {
         CoreCode::PermissionDenied => ProtoCode::PermissionDenied as i32,
@@ -245,7 +245,7 @@ pub fn build_data_frame_with_payload(message_id: String, payload: Vec<u8>) -> Fr
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_core::common::protocol::{device_state, system_command};
+    use flare_im_transport::common::protocol::{device_state, system_command};
     use flare_proto::common::{
         DeviceAttention, SendAckDurability, ack::Payload as AckPayload,
         send_ack::Result as SendAckResult,
@@ -304,7 +304,7 @@ mod tests {
     #[test]
     fn data_error_frame_carries_official_permission_denied_code_and_legacy_text() {
         let error = TransportError::localized(
-            flare_core::common::error::ErrorCode::PermissionDenied,
+            flare_im_transport::common::error::ErrorCode::PermissionDenied,
             "conversation access denied",
         );
         let custom = decode_data_error(
@@ -319,7 +319,7 @@ mod tests {
         );
         assert_ne!(
             custom.attributes.get("error_code").unwrap(),
-            &flare_core::common::error::ErrorCode::PermissionDenied
+            &flare_im_transport::common::error::ErrorCode::PermissionDenied
                 .as_u32()
                 .to_string(),
             "internal enum numbers are not official wire codes",
@@ -332,7 +332,7 @@ mod tests {
 
     #[test]
     fn data_error_frame_classifies_types_without_guessing_display_strings() {
-        use flare_core::common::error::ErrorCode;
+        use flare_im_transport::common::error::ErrorCode;
         for (error, expected) in [
             (
                 TransportError::localized(ErrorCode::ServiceUnavailable, "unavailable"),

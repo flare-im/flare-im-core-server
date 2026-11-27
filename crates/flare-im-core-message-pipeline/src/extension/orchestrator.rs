@@ -6,7 +6,7 @@ use flare_proto::common::Message;
 
 use super::ExtensionRouting;
 use crate::{HookExecutionContext, HookExecutionService};
-use flare_server_core::error::Result;
+use flare_im_server_runtime::error::Result;
 
 const EXTENSION_LOG_SCHEMA: &str = "extension.v1";
 
@@ -141,8 +141,8 @@ mod tests {
         HookDispatcher, HookMetadata, HookRegistry, HookSelector, MessageDraft, PreSendDecision,
         PreSendHook, is_pre_send_rejection,
     };
-    use flare_server_core::context::Context;
-    use flare_server_core::error::ErrorCode;
+    use flare_im_server_runtime::context::Context;
+    use flare_im_server_runtime::error::ErrorCode;
 
     /// 永不返回的 PreSend Hook：模拟被暂停、只接连接不回应答的扩展。
     struct HangingPreSend;

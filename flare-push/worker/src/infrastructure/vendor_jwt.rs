@@ -1,7 +1,7 @@
 //! 厂商令牌（APNs provider token、FCM 服务账号断言）的签名：显式用 jsonwebtoken 的 aws-lc 后端，
 //! 不经进程级默认 `CryptoProvider`。
 //!
-//! jsonwebtoken 10 的 `encode` 取进程级默认 provider。flare-server-core 在建令牌服务时装上自己的
+//! jsonwebtoken 10 的 `encode` 取进程级默认 provider。flare-im-server-runtime 在建令牌服务时装上自己的
 //! provider，只认 HS256/384/512 与 EdDSA（接入令牌、Cell 内部上下文），ES256、RS256 在那里一律
 //! `InvalidAlgorithm`；它装上之前，默认值又由 crate 特性决定。厂商令牌若走默认 provider，能不能签
 //! 取决于进程里谁先用到 jsonwebtoken。这里每处调用只认自己的那一个算法（APNs 为 ES256，FCM 为

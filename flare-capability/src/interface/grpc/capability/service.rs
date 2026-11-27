@@ -19,12 +19,12 @@ use flare_grpc_proto::capability::{
 use flare_im_core_contracts::utils::normalize_tenant_id;
 use flare_im_core_service_kit::audit_effects::durable::StaffAudit;
 use flare_im_core_service_kit::staff_context::{VerifiedStaff, require_staff, require_staff_any};
-use flare_server_core::SignedContextVerifier;
-use flare_server_core::auth::core_admin::permission::{
+use flare_im_server_runtime::SignedContextVerifier;
+use flare_im_server_runtime::auth::core_admin::permission::{
     CAPABILITIES_READ, CAPABILITIES_WRITE, HOOKS_PLATFORM_WRITE, HOOKS_READ, HOOKS_WRITE,
     PLUGINS_READ,
 };
-use flare_server_core::grpc::middleware::signed_context::verify_signed_context_metadata;
+use flare_im_server_runtime::grpc::middleware::signed_context::verify_signed_context_metadata;
 use tonic::{Request, Response, Status};
 
 use super::administer::{

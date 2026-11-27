@@ -12,8 +12,8 @@ use tracing::{info, warn};
 use crate::domain::model::{ConnectionQualityRecord, ConnectionRecord};
 use crate::domain::repository::ConversationRepository;
 use crate::domain::value_object::{ConnectionId, UserId};
-use flare_server_core::error::{ErrorCode, Result, map_infra_error};
-use flare_server_core::flare_err;
+use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
+use flare_im_server_runtime::flare_err;
 
 /// 设备管理领域服务（泛型仓储，避免 `dyn` 异步 trait）
 pub struct DeviceManagerService<R: ConversationRepository + Send + Sync> {
@@ -83,7 +83,7 @@ impl<R: ConversationRepository + Send + Sync> DeviceManagerService<R> {
         new_token_version: i64,
     ) -> Result<Vec<String>> {
         let uid = UserId::new(user_id.to_string())
-            .map_err(|e| flare_server_core::error::FlareError::system((e).to_string()))?;
+            .map_err(|e| flare_im_server_runtime::error::FlareError::system((e).to_string()))?;
         let sessions = self
             .repository
             .get_user_connections(tenant_id, &uid)
@@ -139,7 +139,7 @@ impl<R: ConversationRepository + Send + Sync> DeviceManagerService<R> {
         user_id: &str,
     ) -> Result<Option<ConnectionRecord>> {
         let uid = UserId::new(user_id.to_string())
-            .map_err(|e| flare_server_core::error::FlareError::system((e).to_string()))?;
+            .map_err(|e| flare_im_server_runtime::error::FlareError::system((e).to_string()))?;
         let mut sessions: Vec<ConnectionRecord> = self
             .repository
             .get_user_connections(tenant_id, &uid)
@@ -189,7 +189,7 @@ impl<R: ConversationRepository + Send + Sync> DeviceManagerService<R> {
         include_low_priority: bool,
     ) -> Result<Vec<ConnectionRecord>> {
         let uid = UserId::new(user_id.to_string())
-            .map_err(|e| flare_server_core::error::FlareError::system((e).to_string()))?;
+            .map_err(|e| flare_im_server_runtime::error::FlareError::system((e).to_string()))?;
         let sessions = self
             .repository
             .get_user_connections(tenant_id, &uid)
@@ -269,9 +269,9 @@ impl<R: ConversationRepository + Send + Sync> DeviceManagerService<R> {
         reason: &str,
     ) -> Result<()> {
         let uid = UserId::new(user_id.to_string())
-            .map_err(|e| flare_server_core::error::FlareError::system((e).to_string()))?;
+            .map_err(|e| flare_im_server_runtime::error::FlareError::system((e).to_string()))?;
         let sid = ConnectionId::from_string(conversation_id.to_string())
-            .map_err(|e| flare_server_core::error::FlareError::system((e).to_string()))?;
+            .map_err(|e| flare_im_server_runtime::error::FlareError::system((e).to_string()))?;
         warn!(
             user_id = %user_id,
             conversation_id = %conversation_id,

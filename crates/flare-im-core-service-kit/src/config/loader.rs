@@ -11,7 +11,7 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 use crate::{Config, RegistryConfig, ServerConfig, ServiceConfig};
-use flare_server_core::error::{AnyhowContext, Result};
+use flare_im_server_runtime::error::{AnyhowContext, Result};
 use serde::Deserialize;
 use toml::Value;
 use tracing::warn;
@@ -127,7 +127,7 @@ impl FlareAppConfig {
                     key.as_str(),
                     "max_age_seconds" | "duplicate_window_seconds" | "max_bytes" | "num_replicas"
                 ) {
-                    return Err(flare_server_core::error::FlareError::system(format!(
+                    return Err(flare_im_server_runtime::error::FlareError::system(format!(
                         "jetstream.{profile_name}.options.{key} is unsupported; stream retention/storage are fixed to limits/file, and consumer ack settings belong to service consumer configuration"
                     )));
                 }
@@ -142,7 +142,7 @@ impl FlareAppConfig {
                 continue;
             }
             let stream_name = stream_name.ok_or_else(|| {
-                flare_server_core::error::FlareError::system(format!(
+                flare_im_server_runtime::error::FlareError::system(format!(
                     "jetstream.{profile_name}.stream_name is required for stream topology"
                 ))
             })?;
@@ -152,7 +152,7 @@ impl FlareAppConfig {
                     .iter()
                     .any(|subject| subject.trim().is_empty())
             {
-                return Err(flare_server_core::error::FlareError::system(format!(
+                return Err(flare_im_server_runtime::error::FlareError::system(format!(
                     "jetstream.{profile_name}.subjects must contain non-empty subjects"
                 )));
             }
@@ -176,7 +176,7 @@ impl FlareAppConfig {
                 DEFAULT_STREAM_MAX_BYTES as u64,
             )?;
             let max_bytes = i64::try_from(max_bytes).map_err(|_| {
-                flare_server_core::error::FlareError::system(format!(
+                flare_im_server_runtime::error::FlareError::system(format!(
                     "jetstream.{profile_name}.options.max_bytes exceeds i64::MAX"
                 ))
             })?;
@@ -187,7 +187,7 @@ impl FlareAppConfig {
                 DEFAULT_STREAM_NUM_REPLICAS as u64,
             )?;
             if !(1..=5).contains(&num_replicas) {
-                return Err(flare_server_core::error::FlareError::system(format!(
+                return Err(flare_im_server_runtime::error::FlareError::system(format!(
                     "jetstream.{profile_name}.options.num_replicas must be between 1 and 5"
                 )));
             }
@@ -203,7 +203,7 @@ impl FlareAppConfig {
         specs.sort_by(|a, b| a.stream_name.cmp(&b.stream_name));
         for duplicate in specs.windows(2) {
             if duplicate[0].stream_name == duplicate[1].stream_name {
-                return Err(flare_server_core::error::FlareError::system(format!(
+                return Err(flare_im_server_runtime::error::FlareError::system(format!(
                     "JetStream stream {} is declared by multiple profiles",
                     duplicate[0].stream_name
                 )));
@@ -370,14 +370,14 @@ impl FlareAppConfig {
             "nats" => {}
             "kafka" => {
                 if self.kafka.is_empty() {
-                    return Err(flare_server_core::error::FlareError::system(
+                    return Err(flare_im_server_runtime::error::FlareError::system(
                         "mq.default_backend is kafka but no [kafka.*] profile is configured"
                             .to_string(),
                     ));
                 }
             }
             other => {
-                return Err(flare_server_core::error::FlareError::system(format!(
+                return Err(flare_im_server_runtime::error::FlareError::system(format!(
                     "unsupported mq.default_backend '{}'; expected 'nats' or 'kafka'",
                     other
                 )));
@@ -388,7 +388,7 @@ impl FlareAppConfig {
         if let Some(cfg) = &self.services.access_gateway {
             if let Some(token_store) = &cfg.token_store {
                 self.redis_profile(token_store).ok_or_else(|| {
-                    flare_server_core::error::FlareError::system(format!(
+                    flare_im_server_runtime::error::FlareError::system(format!(
                         "Redis config '{}' not found (token_store)",
                         token_store
                     ))
@@ -396,7 +396,7 @@ impl FlareAppConfig {
             }
             if let Some(session_store) = &cfg.session_store {
                 self.redis_profile(session_store).ok_or_else(|| {
-                    flare_server_core::error::FlareError::system(format!(
+                    flare_im_server_runtime::error::FlareError::system(format!(
                         "Redis config '{}' not found (session_store)",
                         session_store
                     ))
@@ -408,7 +408,7 @@ impl FlareAppConfig {
         if let Some(cfg) = &self.services.media {
             if let Some(metadata_store) = &cfg.metadata_store {
                 self.postgres_profile(metadata_store).ok_or_else(|| {
-                    flare_server_core::error::FlareError::system(format!(
+                    flare_im_server_runtime::error::FlareError::system(format!(
                         "PostgreSQL config '{}' not found (metadata_store)",
                         metadata_store
                     ))
@@ -416,7 +416,7 @@ impl FlareAppConfig {
             }
             if let Some(metadata_cache) = &cfg.metadata_cache {
                 self.redis_profile(metadata_cache).ok_or_else(|| {
-                    flare_server_core::error::FlareError::system(format!(
+                    flare_im_server_runtime::error::FlareError::system(format!(
                         "Redis config '{}' not found (metadata_cache)",
                         metadata_cache
                     ))
@@ -424,7 +424,7 @@ impl FlareAppConfig {
             }
             if let Some(object_store) = &cfg.object_store {
                 self.object_store_profile(object_store).ok_or_else(|| {
-                    flare_server_core::error::FlareError::system(format!(
+                    flare_im_server_runtime::error::FlareError::system(format!(
                         "Object storage config '{}' not found (object_store)",
                         object_store
                     ))
@@ -432,7 +432,7 @@ impl FlareAppConfig {
             }
             if let Some(upload_session_store) = &cfg.upload_session_store {
                 self.redis_profile(upload_session_store).ok_or_else(|| {
-                    flare_server_core::error::FlareError::system(format!(
+                    flare_im_server_runtime::error::FlareError::system(format!(
                         "Redis config '{}' not found (upload_session_store)",
                         upload_session_store
                     ))
@@ -443,7 +443,7 @@ impl FlareAppConfig {
         if let Some(cfg) = &self.services.push_server {
             if let Some(jetstream) = &cfg.jetstream {
                 self.jetstream_profile(jetstream).ok_or_else(|| {
-                    flare_server_core::error::FlareError::system(format!(
+                    flare_im_server_runtime::error::FlareError::system(format!(
                         "JetStream config '{}' not found (push_server)",
                         jetstream
                     ))
@@ -451,7 +451,7 @@ impl FlareAppConfig {
             }
             if let Some(redis) = &cfg.redis {
                 self.redis_profile(redis).ok_or_else(|| {
-                    flare_server_core::error::FlareError::system(format!(
+                    flare_im_server_runtime::error::FlareError::system(format!(
                         "Redis config '{}' not found (push_server)",
                         redis
                     ))
@@ -463,7 +463,7 @@ impl FlareAppConfig {
             && let Some(jetstream) = &cfg.jetstream
         {
             self.jetstream_profile(jetstream).ok_or_else(|| {
-                flare_server_core::error::FlareError::system(format!(
+                flare_im_server_runtime::error::FlareError::system(format!(
                     "JetStream config '{}' not found (push_worker)",
                     jetstream
                 ))
@@ -474,7 +474,7 @@ impl FlareAppConfig {
         if let Some(cfg) = &self.services.message_orchestrator {
             if let Some(jetstream) = &cfg.jetstream {
                 self.jetstream_profile(jetstream).ok_or_else(|| {
-                    flare_server_core::error::FlareError::system(format!(
+                    flare_im_server_runtime::error::FlareError::system(format!(
                         "JetStream config '{}' not found (message_orchestrator)",
                         jetstream
                     ))
@@ -482,7 +482,7 @@ impl FlareAppConfig {
             }
             if let Some(wal_store) = &cfg.wal_store {
                 self.redis_profile(wal_store).ok_or_else(|| {
-                    flare_server_core::error::FlareError::system(format!(
+                    flare_im_server_runtime::error::FlareError::system(format!(
                         "Redis config '{}' not found (wal_store)",
                         wal_store
                     ))
@@ -490,7 +490,7 @@ impl FlareAppConfig {
             }
             if let Some(redis_store) = &cfg.redis_store {
                 self.redis_profile(redis_store).ok_or_else(|| {
-                    flare_server_core::error::FlareError::system(format!(
+                    flare_im_server_runtime::error::FlareError::system(format!(
                         "Redis config '{}' not found (message_orchestrator redis_store)",
                         redis_store
                     ))
@@ -502,7 +502,7 @@ impl FlareAppConfig {
         if let Some(cfg) = &self.services.message_ingest {
             if let Some(jetstream) = &cfg.jetstream {
                 self.jetstream_profile(jetstream).ok_or_else(|| {
-                    flare_server_core::error::FlareError::system(format!(
+                    flare_im_server_runtime::error::FlareError::system(format!(
                         "JetStream config '{}' not found (message_ingest)",
                         jetstream
                     ))
@@ -510,7 +510,7 @@ impl FlareAppConfig {
             }
             if let Some(wal_store) = &cfg.wal_store {
                 self.redis_profile(wal_store).ok_or_else(|| {
-                    flare_server_core::error::FlareError::system(format!(
+                    flare_im_server_runtime::error::FlareError::system(format!(
                         "Redis config '{}' not found (message_ingest wal_store)",
                         wal_store
                     ))
@@ -522,7 +522,7 @@ impl FlareAppConfig {
             && let Some(redis) = &cfg.redis
         {
             self.redis_profile(redis).ok_or_else(|| {
-                flare_server_core::error::FlareError::system(format!(
+                flare_im_server_runtime::error::FlareError::system(format!(
                     "Redis config '{}' not found (signaling_online)",
                     redis
                 ))
@@ -533,7 +533,7 @@ impl FlareAppConfig {
         if let Some(cfg) = &self.services.storage_reader {
             if let Some(redis) = &cfg.redis {
                 self.redis_profile(redis).ok_or_else(|| {
-                    flare_server_core::error::FlareError::system(format!(
+                    flare_im_server_runtime::error::FlareError::system(format!(
                         "Redis config '{}' not found (storage_reader)",
                         redis
                     ))
@@ -541,7 +541,7 @@ impl FlareAppConfig {
             }
             if let Some(postgres) = &cfg.postgres {
                 self.postgres_profile(postgres).ok_or_else(|| {
-                    flare_server_core::error::FlareError::system(format!(
+                    flare_im_server_runtime::error::FlareError::system(format!(
                         "PostgreSQL config '{}' not found (storage_reader)",
                         postgres
                     ))
@@ -553,7 +553,7 @@ impl FlareAppConfig {
             && let Some(postgres) = &cfg.postgres
         {
             self.postgres_profile(postgres).ok_or_else(|| {
-                flare_server_core::error::FlareError::system(format!(
+                flare_im_server_runtime::error::FlareError::system(format!(
                     "PostgreSQL config '{}' not found (capability)",
                     postgres
                 ))
@@ -564,7 +564,7 @@ impl FlareAppConfig {
         if let Some(cfg) = &self.services.storage_writer {
             if let Some(jetstream) = &cfg.jetstream {
                 self.jetstream_profile(jetstream).ok_or_else(|| {
-                    flare_server_core::error::FlareError::system(format!(
+                    flare_im_server_runtime::error::FlareError::system(format!(
                         "JetStream config '{}' not found (storage_writer)",
                         jetstream
                     ))
@@ -572,7 +572,7 @@ impl FlareAppConfig {
             }
             if let Some(postgres) = &cfg.postgres {
                 self.postgres_profile(postgres).ok_or_else(|| {
-                    flare_server_core::error::FlareError::system(format!(
+                    flare_im_server_runtime::error::FlareError::system(format!(
                         "PostgreSQL config '{}' not found (storage_writer)",
                         postgres
                     ))
@@ -580,7 +580,7 @@ impl FlareAppConfig {
             }
             if let Some(wal_store) = &cfg.wal_store {
                 self.redis_profile(wal_store).ok_or_else(|| {
-                    flare_server_core::error::FlareError::system(format!(
+                    flare_im_server_runtime::error::FlareError::system(format!(
                         "Redis config '{}' not found (storage_writer.wal_store)",
                         wal_store
                     ))
@@ -591,7 +591,7 @@ impl FlareAppConfig {
         if let Some(cfg) = &self.services.conversation {
             if let Some(redis) = &cfg.redis {
                 self.redis_profile(redis).ok_or_else(|| {
-                    flare_server_core::error::FlareError::system(format!(
+                    flare_im_server_runtime::error::FlareError::system(format!(
                         "Redis config '{}' not found (conversation)",
                         redis
                     ))
@@ -599,7 +599,7 @@ impl FlareAppConfig {
             }
             if let Some(jetstream) = &cfg.jetstream {
                 self.jetstream_profile(jetstream).ok_or_else(|| {
-                    flare_server_core::error::FlareError::system(format!(
+                    flare_im_server_runtime::error::FlareError::system(format!(
                         "JetStream config '{}' not found (conversation)",
                         jetstream
                     ))
@@ -813,7 +813,7 @@ fn load_with_fallback(candidates: &[PathBuf]) -> LoadedConfig {
 pub(crate) fn load_config_from_source(path: &Path) -> Result<FlareAppConfig> {
     // 检查配置路径是否存在
     if !path.exists() {
-        return Err(flare_server_core::error::FlareError::system(format!(
+        return Err(flare_im_server_runtime::error::FlareError::system(format!(
             "configuration path {} does not exist",
             path.display()
         )));
@@ -850,7 +850,7 @@ fn load_config_from_file(path: &Path) -> Result<FlareAppConfig> {
 fn load_config_from_directory(path: &Path) -> Result<FlareAppConfig> {
     let base_file = path.join("base.toml");
     if !base_file.exists() {
-        return Err(flare_server_core::error::FlareError::system(format!(
+        return Err(flare_im_server_runtime::error::FlareError::system(format!(
             "missing base configuration: {}",
             base_file.display()
         )));
@@ -859,7 +859,7 @@ fn load_config_from_directory(path: &Path) -> Result<FlareAppConfig> {
     let mut merged = load_toml_value(&base_file)?;
 
     if !merged.is_table() {
-        return Err(flare_server_core::error::FlareError::system(format!(
+        return Err(flare_im_server_runtime::error::FlareError::system(format!(
             "base configuration must be a table: {}",
             base_file.display()
         )));
@@ -968,7 +968,7 @@ where
         output.push_str(&input[cursor..start]);
         let name_start = start + 2;
         let Some(end_rel) = input[name_start..].find('}') else {
-            return Err(flare_server_core::error::FlareError::system(format!(
+            return Err(flare_im_server_runtime::error::FlareError::system(format!(
                 "unclosed environment placeholder in {}",
                 path.display()
             )));
@@ -991,7 +991,7 @@ where
         };
 
         if !is_valid_env_placeholder_name(name) {
-            return Err(flare_server_core::error::FlareError::system(format!(
+            return Err(flare_im_server_runtime::error::FlareError::system(format!(
                 "invalid environment placeholder '${{{}}}' in {}",
                 body,
                 path.display()
@@ -1005,7 +1005,7 @@ where
             (Some(value), _) => value,
             (None, Some(default)) => default.to_string(),
             (None, None) => {
-                return Err(flare_server_core::error::FlareError::system(format!(
+                return Err(flare_im_server_runtime::error::FlareError::system(format!(
                     "environment variable {} required by {} is not set",
                     name,
                     path.display()

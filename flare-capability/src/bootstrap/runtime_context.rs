@@ -17,7 +17,7 @@ use crate::interface::grpc::{
 
 /// 应用上下文：接口层 gRPC 依赖 + 能力注册表 + 策略后端。
 pub struct ApplicationContext {
-    pub(crate) plugin_message_events: Vec<flare_server_core::mq::consumer::MqConsumerTask>,
+    pub(crate) plugin_message_events: Vec<flare_im_server_runtime::mq::consumer::MqConsumerTask>,
     pub plugin_resource_bridge:
         Option<crate::interface::grpc::resource_bridge::PluginHostBridgeGrpc>,
     /// Source-owned queue delivery, independent of IM ordering. Disabled broker retains rows.
@@ -32,7 +32,7 @@ pub struct ApplicationContext {
     /// 通用 `ExtensionPlugin` 路由器：具体 operation 由插件注册（核心不感知实现）。
     pub extension_router: ExtensionPluginRouter,
     /// `ExtensionPlugin.Call` 的验签器（Cell 公钥集）；没有时路由器只回答健康检查。
-    pub extension_verifier: Option<flare_server_core::SignedContextVerifier>,
+    pub extension_verifier: Option<flare_im_server_runtime::SignedContextVerifier>,
     /// 能力扩展：Resolver 注册表。
     pub capability_registry: CapabilityExtensionRegistry,
     /// 用户授权与租户开关（内存或 PostgreSQL，与 `CapabilityService` 共用）。

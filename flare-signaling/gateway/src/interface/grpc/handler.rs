@@ -19,13 +19,13 @@ use flare_grpc_proto::access_gateway::{
     PushNotificationResponse, PushResponse, PushResult, RelayRealtimeControlRequest,
 };
 use flare_im_core_contracts::Ctx;
+use flare_im_server_runtime::auth::{SignedActorType, SignedContextClaims, SignedContextVerifier};
+use flare_im_server_runtime::grpc::middleware::signed_context::{
+    VerifiedContext, verify_signed_context_metadata,
+};
 use flare_proto::common::DataPacket;
 use flare_proto::common::data_packet::Payload as DataPayload;
 use flare_proto::common::realtime_control_packet::Payload as RealtimePayload;
-use flare_server_core::auth::{SignedActorType, SignedContextClaims, SignedContextVerifier};
-use flare_server_core::grpc::middleware::signed_context::{
-    VerifiedContext, verify_signed_context_metadata,
-};
 use prost::Message as ProstMessage;
 use prost_types::Timestamp;
 use tonic::{Request, Response, Status};
@@ -475,7 +475,7 @@ impl AccessGateway for AccessGatewayHandler {
                 UserConnectionsQuery::new(req.user_id, req.platforms, req.limit),
             )
             .await
-            .map_err(|e: flare_server_core::error::FlareError| {
+            .map_err(|e: flare_im_server_runtime::error::FlareError| {
                 tracing::error!(?e, "Failed to get user connections");
                 Status::internal(e.to_string())
             })?;
@@ -532,7 +532,7 @@ mod realtime_relay_tests {
             trace_id: None,
             session_id: None,
             reason: None,
-            kid: flare_server_core::auth::LEGACY_KID.to_owned(),
+            kid: flare_im_server_runtime::auth::LEGACY_KID.to_owned(),
         }
     }
 

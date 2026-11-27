@@ -7,8 +7,8 @@
 use std::env;
 use std::net::SocketAddr;
 
-use flare_core_runtime::{HealthFailureAction, ServiceRuntime};
-use flare_server_core::error::{AnyhowContext, Result};
+use flare_im_server_runtime::error::{AnyhowContext, Result};
+use flare_im_server_runtime_runtime::{HealthFailureAction, ServiceRuntime};
 
 use crate::config::{FlareAppConfig, ServiceEndpointConfig, ServiceRuntimeConfig};
 use crate::metrics::{MetricsEndpointConfig, attach_metrics_endpoint};

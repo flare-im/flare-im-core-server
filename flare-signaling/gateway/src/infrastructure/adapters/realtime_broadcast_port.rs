@@ -10,7 +10,7 @@ use async_trait::async_trait;
 use flare_grpc_proto::access_gateway::RelayRealtimeControlRequest;
 use flare_im_core_contracts::Ctx;
 use flare_im_core_service_kit::gateway::GatewayRouter;
-use flare_server_core::{SignedActorType, SignedContextIdentity, SignedContextSigner};
+use flare_im_server_runtime::{SignedActorType, SignedContextIdentity, SignedContextSigner};
 
 use crate::domain::model::AuthenticatedConnectionOrigin;
 use crate::domain::service::IRealtimeBroadcastPort;

@@ -2,7 +2,7 @@
 
 use flare_im_core_contracts::Ctx;
 use flare_im_core_service_kit::metrics::StorageWriterMetrics;
-use flare_server_core::error::{ErrorCode, FlareError, Result, map_infra_error};
+use flare_im_server_runtime::error::{ErrorCode, FlareError, Result, map_infra_error};
 use std::sync::Arc;
 use std::time::Instant;
 use tracing::instrument;

@@ -11,7 +11,7 @@ use std::collections::HashMap;
 
 use flare_im_core_contracts::Ctx;
 use flare_im_notify_rules::UserPrefs;
-use flare_server_core::error::FlareError;
+use flare_im_server_runtime::error::FlareError;
 
 use crate::domain::model::{
     BadgeBase, BadgeChange, BadgeValue, DelayedAlert, DeviceSignals, DueClaim, GateDevice,

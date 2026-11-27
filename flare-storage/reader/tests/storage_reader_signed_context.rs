@@ -19,8 +19,8 @@ use flare_grpc_proto::storage::{
     QueryConversationsMessageWindowsRequest, QueryMessagesBySeqRequest,
 };
 use flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals;
-use flare_server_core::auth::kid;
-use flare_server_core::{
+use flare_im_server_runtime::auth::kid;
+use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, SignedContextVerifier,
     SignedFirstContextLayer,
 };

@@ -15,7 +15,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use flare_core_base::context::Ctx;
+use flare_im_server_runtime_base::context::Ctx;
 
 use crate::domain::capability::{
     CapabilityDispatchCommand, CapabilityDispatchResult, CapabilityDispatchRoute,
@@ -66,8 +66,8 @@ mod tests {
     use std::time::Duration;
 
     use async_trait::async_trait;
-    use flare_core_base::context::Ctx;
-    use flare_server_core::Context;
+    use flare_im_server_runtime::Context;
+    use flare_im_server_runtime_base::context::Ctx;
 
     use super::dispatch_capability_command;
     use crate::domain::capability::{

@@ -1,8 +1,8 @@
 use flare_im_core_contracts::constants::groups::CONVERSATION_READ_RECEIPT_GROUP_DEFAULT;
 use flare_im_core_contracts::constants::topics::{TOPIC_CONVERSATION_ENSURE, TOPIC_MESSAGE_EVENTS};
 use flare_im_core_service_kit::config::FlareAppConfig;
-use flare_server_core::error::Result;
-use flare_server_core::mq::nats::{NatsStreamSpec, default_stream_specs};
+use flare_im_server_runtime::error::Result;
+use flare_im_server_runtime::mq::nats::{NatsStreamSpec, default_stream_specs};
 use std::collections::HashMap;
 use std::env;
 

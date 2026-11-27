@@ -22,10 +22,11 @@ pub(crate) fn bridge_status(error: CapabilityError) -> Status {
             if code == PLUGIN_MESSAGE_RECALLED || code == PLUGIN_CARD_UNBOUND =>
         {
             let code = code.clone();
-            flare_server_core::error::grpc::build_status(
+            flare_im_server_runtime::error::grpc::build_status(
                 tonic::Code::FailedPrecondition,
                 flare_proto::common::ErrorDetail {
-                    code: flare_server_core::error::ErrorCode::PermissionDenied.as_u32() as i32,
+                    code: flare_im_server_runtime::error::ErrorCode::PermissionDenied.as_u32()
+                        as i32,
                     reason: code,
                     message: String::new(),
                     track: String::new(),
@@ -115,7 +116,8 @@ mod tests {
             let status = bridge_status(CapabilityError::plugin(code, "why"));
             assert_eq!(status.code(), tonic::Code::FailedPrecondition, "{code}");
             assert_eq!(status.message(), code);
-            let detail = flare_server_core::error::grpc::decode_error_detail(&status).unwrap();
+            let detail =
+                flare_im_server_runtime::error::grpc::decode_error_detail(&status).unwrap();
             assert_eq!(detail.reason, code);
         }
         for denied in [

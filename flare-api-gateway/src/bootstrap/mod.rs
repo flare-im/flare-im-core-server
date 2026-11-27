@@ -1,5 +1,4 @@
 use axum::extract::DefaultBodyLimit;
-use flare_core_runtime::ServiceRuntime;
 use flare_im_core_service_kit::{
     clients::GrpcClients,
     gateway::{GatewayEnvScope, GatewaySettings, require_secure_token_secret},
@@ -7,14 +6,15 @@ use flare_im_core_service_kit::{
     service_names::API_GATEWAY,
     tenant_runtime::{TenantAccessPolicy, TenantRuntimeCache},
 };
-use flare_server_core::error::{AnyhowContext, Result};
-use flare_server_core::{
+use flare_im_server_runtime::error::{AnyhowContext, Result};
+use flare_im_server_runtime::{
     TokenService,
     auth::{
         AuthProviderMode, RedisTokenStore, SignedContextSigner, TokenIssuer,
         build_http_hook_token_validator, build_token_issuer, build_token_validator,
     },
 };
+use flare_im_server_runtime_runtime::ServiceRuntime;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
@@ -48,7 +48,7 @@ impl ApplicationBootstrap {
 
         let settings = GatewaySettings::from_env_for(GatewayEnvScope::Api)?;
         let platform = crate::interface::http::platform::PlatformConfig::load().map_err(|_| {
-            flare_server_core::error::FlareError::system("invalid Platform configuration")
+            flare_im_server_runtime::error::FlareError::system("invalid Platform configuration")
         })?;
         ensure_dev_issue_allowed(
             std::env::var("FLARE_CORE_ENV").ok().as_deref(),
@@ -90,7 +90,7 @@ impl ApplicationBootstrap {
         // 设备推送令牌接口直连 Push Proxy 的静态地址（惰性连接，不阻塞启动）。
         let push_proxy_url = push_proxy_url_from_env();
         let push_tokens = PushTokenClient::connect_lazy(&push_proxy_url, request_timeout)
-            .map_err(flare_server_core::error::FlareError::system)?;
+            .map_err(flare_im_server_runtime::error::FlareError::system)?;
         info!(push_proxy_url = %push_proxy_url, "device push token endpoint uses static Push Proxy address");
 
         // Hook-owned identity must not require or construct an unused local HMAC authority.
@@ -111,7 +111,7 @@ impl ApplicationBootstrap {
                 // 刷新令牌有效期（长效，支撑 7x24 免重登）。缺省 30 天。
                 let refresh_ttl = gateway_config
                     .refresh_token_ttl_seconds
-                    .unwrap_or(flare_server_core::auth::DEFAULT_REFRESH_TTL_SECS);
+                    .unwrap_or(flare_im_server_runtime::auth::DEFAULT_REFRESH_TTL_SECS);
                 let mut base = base.with_refresh_ttl(refresh_ttl);
                 // 接上 token 撤销/轮换存储：刷新令牌轮换后旧的立即作废、校验查撤销位。
                 // 约定用 `[redis.token_store]`（可经 services.api_gateway.token_store 改名）；
@@ -169,7 +169,7 @@ impl ApplicationBootstrap {
             .or_else(|| gateway_config.tenant_policy.clone())
             .map(|value| {
                 TenantAccessPolicy::parse(&value).ok_or_else(|| {
-                    flare_server_core::error::FlareError::system(
+                    flare_im_server_runtime::error::FlareError::system(
                         "FLARE_CORE_API_GATEWAY_TENANT_POLICY must be lenient or strict",
                     )
                 })
@@ -189,9 +189,9 @@ impl ApplicationBootstrap {
         let tenant_runtime = match tenant_url.as_deref() {
             Some(url) => TenantRuntimeCache::connect(url, 2)
                 .await
-                .map_err(flare_server_core::error::FlareError::system)?,
+                .map_err(flare_im_server_runtime::error::FlareError::system)?,
             None if tenant_policy == TenantAccessPolicy::Strict => {
-                return Err(flare_server_core::error::FlareError::system(
+                return Err(flare_im_server_runtime::error::FlareError::system(
                     "strict API tenant policy requires a tenant runtime projection database",
                 ));
             }
@@ -212,7 +212,7 @@ impl ApplicationBootstrap {
                     .as_deref()
                     .is_some_and(|url| !url.trim().is_empty()) =>
                 {
-                    flare_server_core::auth::issuer::HttpHookTokenIssuer::new(&settings.auth)
+                    flare_im_server_runtime::auth::issuer::HttpHookTokenIssuer::new(&settings.auth)
                         .map(|issuer| Some(Arc::new(issuer) as Arc<dyn TokenIssuer>))
                 }
                 None => Ok(None),
@@ -235,7 +235,7 @@ impl ApplicationBootstrap {
         let message_signer = match std::env::var("FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY") {
             Ok(material) => Some(SignedContextSigner::from_private_key(&material).map_err(
                 |e| {
-                    flare_server_core::error::FlareError::system(format!(
+                    flare_im_server_runtime::error::FlareError::system(format!(
                         "invalid internal context private key: {e}"
                     ))
                 },
@@ -253,7 +253,7 @@ impl ApplicationBootstrap {
                 config
                     .router(
                         tenant_url.as_deref().ok_or_else(|| {
-                            flare_server_core::error::FlareError::system(
+                            flare_im_server_runtime::error::FlareError::system(
                                 "Platform requires a local primary database",
                             )
                         })?,
@@ -262,7 +262,7 @@ impl ApplicationBootstrap {
                     )
                     .await
                     .map_err(|_| {
-                        flare_server_core::error::FlareError::system(
+                        flare_im_server_runtime::error::FlareError::system(
                             "Platform initialization failed",
                         )
                     })?,
@@ -276,7 +276,11 @@ impl ApplicationBootstrap {
         // 限流在指标层之内：被拒的请求也计入 HTTP 指标。
         let capability_user_client =
             crate::interface::http::capability_handler::CapabilityUserClient::from_env().map_err(
-                |_| flare_server_core::error::FlareError::system("invalid API capability endpoint"),
+                |_| {
+                    flare_im_server_runtime::error::FlareError::system(
+                        "invalid API capability endpoint",
+                    )
+                },
             )?;
         let app = with_request_rate_limit(create_public_router(clients), &settings.rate_limit)
             .layer(axum::Extension(capability_user_client))
@@ -315,11 +319,11 @@ impl ApplicationBootstrap {
             ServiceRuntime::new(API_GATEWAY)
                 .with_address(address)
                 .with_config(
-                    flare_core_runtime::RuntimeConfig::default()
+                    flare_im_server_runtime_runtime::RuntimeConfig::default()
                         .with_shutdown_timeout(SHUTDOWN_TIMEOUT),
                 )
                 .with_health_failure_action(
-                    flare_core_runtime::HealthFailureAction::GracefulShutdown,
+                    flare_im_server_runtime_runtime::HealthFailureAction::GracefulShutdown,
                 )
                 .add_spawn_with_shutdown("gateway-http", move |shutdown_rx| async move {
                     let listener = TcpListener::bind(address).await?;
@@ -376,7 +380,7 @@ fn ensure_dev_issue_allowed(environment: Option<&str>, dev_issue: bool) -> Resul
     let production =
         environment.is_some_and(|value| value.trim().eq_ignore_ascii_case("production"));
     if dev_issue && production {
-        return Err(flare_server_core::error::FlareError::system(
+        return Err(flare_im_server_runtime::error::FlareError::system(
             "FLARE_CORE_ENV=production forbids FLARE_CORE_API_GATEWAY_AUTH_DEV_ISSUE=true: \
              dev issuance mints tokens for any userId without app credentials",
         ));

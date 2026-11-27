@@ -1,5 +1,5 @@
 use crate::domain::cursor_regression;
-use flare_server_core::error::FlareError;
+use flare_im_server_runtime::error::FlareError;
 
 /// 用户在某会话的同步游标只允许单调前移；多端并发时取较大值合并，避免误报回退。
 pub fn merge_cursor_monotonic(previous_last_seq: Option<i64>, new_last_seq: i64) -> i64 {

@@ -52,7 +52,7 @@ fn api_gateway_runtime_identity_is_consistent() {
     }
 
     let old_const = ["CORE", "GATEWAY"].join("_");
-    let old_service_name = ["flare-core", "gateway"].join("-");
+    let old_service_name = ["flare-im-transport", "gateway"].join("-");
     let old_service_key = ["services.core", "gateway"].join("_");
     let old_config_file = ["core", "gateway.toml"].join("_");
     let old_env_prefix = ["FLARE_CORE", "GATEWAY"].join("_");

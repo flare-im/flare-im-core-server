@@ -6,7 +6,7 @@ edition.workspace = true
 
 [features]
 default = []
-proto = ["flare-server-core/proto"]
+proto = ["flare-im-server-runtime/proto"]
 
 [lib]
 path = "src/lib.rs"
@@ -20,8 +20,8 @@ anyhow = { workspace = true }
 async-trait = { workspace = true }
 futures = { workspace = true }
 thiserror = { workspace = true }
-flare-server-core = { workspace = true, features = ["discovery", "proto"] }
-flare-core-runtime = { workspace = true }
+flare-im-server-runtime = { workspace = true, features = ["discovery", "proto"] }
+flare-im-server-runtime-runtime = { workspace = true }
 flare-proto = { workspace = true }
 flare-grpc-proto = { workspace = true }
 flare-im-core-contracts = { workspace = true }

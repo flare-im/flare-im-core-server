@@ -168,7 +168,7 @@ impl PluginCardBindingSource for Source {
         self.lookups.fetch_add(1, Ordering::SeqCst);
         self.asked.lock().unwrap().push(server_ids.to_vec());
         if self.failing {
-            return Err(flare_server_core::error::FlareError::system("down"));
+            return Err(flare_im_server_runtime::error::FlareError::system("down"));
         }
         Ok(self.bound.clone())
     }
@@ -180,7 +180,7 @@ impl PluginCardBindingSource for Source {
     ) -> Result<Option<Arc<EntityRules>>> {
         self.rule_reads.fetch_add(1, Ordering::SeqCst);
         if self.failing {
-            return Err(flare_server_core::error::FlareError::system("down"));
+            return Err(flare_im_server_runtime::error::FlareError::system("down"));
         }
         Ok(self.rules.clone())
     }

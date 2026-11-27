@@ -14,6 +14,6 @@ pub async fn tenant_capability_switches(
 pub async fn tenant_runtime<R: TenantRuntimeReader + ?Sized>(
     reader: &R,
     tenant_id: &str,
-) -> flare_server_core::error::Result<Option<TenantRuntimeView>> {
+) -> flare_im_server_runtime::error::Result<Option<TenantRuntimeView>> {
     reader.tenant_runtime(tenant_id).await
 }

@@ -13,9 +13,11 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use flare_im_server_runtime::error::FlareError;
+use flare_im_server_runtime::mq::consumer::{
+    ConsumerError, Message, MessageHandler, MessageResult,
+};
 use flare_proto::common::DeviceHandoff;
-use flare_server_core::error::FlareError;
-use flare_server_core::mq::consumer::{ConsumerError, Message, MessageHandler, MessageResult};
 use prost::Message as _;
 use tracing::instrument;
 
@@ -150,7 +152,7 @@ impl MessageHandler for PushHandoffHandler {
 
 #[cfg(test)]
 mod tests {
-    use flare_server_core::error::{ErrorBuilder, ErrorCode};
+    use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode};
 
     use super::*;
 

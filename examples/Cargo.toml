@@ -57,11 +57,11 @@ name = "perf_message_send"
 path = "perf_message_send.rs"
 
 [dependencies]
-flare-core = { workspace = true }
+flare-im-transport = { workspace = true }
 flare-proto = { workspace = true }
 flare-grpc-proto = { workspace = true }
-flare-server-core = { workspace = true }
-flare-core-base = { workspace = true }
+flare-im-server-runtime = { workspace = true }
+flare-im-server-runtime-base = { workspace = true }
 flare-im-core-ack = { workspace = true }
 flare-im-core-capability-core = { workspace = true }
 

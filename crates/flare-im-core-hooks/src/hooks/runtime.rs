@@ -8,8 +8,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError, Result};
 use flare_proto::common::MessageContent;
-use flare_server_core::error::{ErrorBuilder, ErrorCode, FlareError, Result};
 use prost::Message as _;
 use tokio::time::{Instant, timeout};
 
@@ -243,8 +243,8 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use async_trait::async_trait;
+    use flare_im_server_runtime::context::Context;
     use flare_proto::common::{TextContent, message_content::Content};
-    use flare_server_core::context::Context;
 
     use super::*;
     use crate::hooks::circuit::HookCircuitPolicy;

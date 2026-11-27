@@ -22,10 +22,10 @@ use flare_im_core_contracts::push_trace::{PushTraceEntry, TraceStage, trace_key}
 use flare_im_core_contracts::service_names::{ACCESS_GATEWAY, SIGNALING_ONLINE};
 use flare_im_core_service_kit::metrics::{PushProxyMetrics, sanitized_app_version};
 use flare_im_core_service_kit::push_trace::PushTraceRecorder;
+use flare_im_server_runtime::auth::{SignedActorType, SignedContextClaims};
+use flare_im_server_runtime::grpc::middleware::signed_context::VerifiedContext;
+use flare_im_server_runtime::utils::require_ctx_from_request;
 use flare_proto::common::{DeviceHandoff, DeviceHandoffCause};
-use flare_server_core::auth::{SignedActorType, SignedContextClaims};
-use flare_server_core::grpc::middleware::signed_context::VerifiedContext;
-use flare_server_core::utils::require_ctx_from_request;
 use tonic::{Request, Response, Status};
 use tracing::instrument;
 
@@ -476,7 +476,7 @@ fn binding_error(error: crate::infrastructure::BindingError) -> Status {
 /// The downstream Push Server/Worker consumers are intentionally paused until
 /// signed MQ ingress and both delivery stages have been verified. Do not
 /// acknowledge new tasks as "pending" when no consumer can deliver them.
-fn require_tenant_id(ctx: &flare_server_core::context::Ctx) -> Result<String, Status> {
+fn require_tenant_id(ctx: &flare_im_server_runtime::context::Ctx) -> Result<String, Status> {
     ctx.tenant_id()
         .filter(|tenant_id| {
             flare_im_core_contracts::domain::tenant::is_valid_tenant_id(tenant_id)
@@ -770,7 +770,7 @@ fn require_metadata_tenant(
 }
 
 fn validate_registration_owner(
-    ctx: &flare_server_core::context::Ctx,
+    ctx: &flare_im_server_runtime::context::Ctx,
     request_user_id: &str,
 ) -> Result<(), Status> {
     require_non_empty(request_user_id, "user_id")?;

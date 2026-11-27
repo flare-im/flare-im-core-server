@@ -8,8 +8,8 @@ mod impl_;
 pub use impl_::ConversationClient;
 
 use crate::model::ConversationType;
-use flare_server_core::context::Context;
-use flare_server_core::error::Result;
+use flare_im_server_runtime::context::Context;
+use flare_im_server_runtime::error::Result;
 use std::future::Future;
 use std::pin::Pin;
 

@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use chrono::{DateTime, Utc};
-use flare_server_core::error::{ErrorBuilder, ErrorCode, FlareError, Result};
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError, Result};
 use sqlx::{PgPool, Row};
 
 use crate::domain::model::{

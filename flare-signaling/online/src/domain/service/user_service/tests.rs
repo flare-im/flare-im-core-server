@@ -253,7 +253,7 @@ impl ConversationRepository for MemoryRepo {
 
     async fn list_user_connections(
         &self,
-        _ctx: &flare_server_core::context::Context,
+        _ctx: &flare_im_server_runtime::context::Context,
     ) -> Result<Vec<Connection>> {
         unreachable!("not used by kick_tenant")
     }

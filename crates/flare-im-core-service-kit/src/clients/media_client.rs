@@ -1,5 +1,5 @@
-use flare_server_core::error::{FlareError, Result};
-use flare_server_core::{
+use flare_im_server_runtime::error::{FlareError, Result};
+use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, set_signed_context_token,
 };
 use tokio_stream::{self as stream};
@@ -37,12 +37,12 @@ impl MediaCaller {
     pub fn staff(ctx: Ctx) -> Result<Self> {
         let rejected = || {
             FlareError::localized(
-                flare_server_core::error::ErrorCode::AuthenticationRequired,
+                flare_im_server_runtime::error::ErrorCode::AuthenticationRequired,
                 "verified gateway staff required for Media",
             )
         };
         let claims = crate::staff_context::staff_claims_of(&ctx).ok_or_else(rejected)?;
-        if claims.kid != flare_server_core::auth::kid::GATEWAY {
+        if claims.kid != flare_im_server_runtime::auth::kid::GATEWAY {
             return Err(rejected());
         }
         let staff = crate::staff_context::VerifiedStaff::from_verified(claims, ctx.clone())
@@ -104,7 +104,7 @@ impl MediaCaller {
         let token = signer
             .sign(identity)
             .map_err(|_| FlareError::system("media caller identity signing failed"))?;
-        let mut request = flare_server_core::request_with_context(payload, &self.ctx);
+        let mut request = flare_im_server_runtime::request_with_context(payload, &self.ctx);
         set_signed_context_token(&mut request, &token)?;
         Ok(request)
     }
@@ -576,9 +576,9 @@ mod tests {
     use super::*;
     use ed25519_dalek::SigningKey;
     use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
-    use flare_server_core::SignedContextVerifier;
-    use flare_server_core::context::Context;
-    use flare_server_core::grpc::middleware::signed_context::SIGNED_CONTEXT_HEADER;
+    use flare_im_server_runtime::SignedContextVerifier;
+    use flare_im_server_runtime::context::Context;
+    use flare_im_server_runtime::grpc::middleware::signed_context::SIGNED_CONTEXT_HEADER;
 
     fn keys() -> (SignedContextSigner, SignedContextVerifier) {
         let key = SigningKey::from_bytes(&[41; 32]);
@@ -654,7 +654,7 @@ mod tests {
         let mut carrier = tonic::Request::new(());
         set_signed_context_token(&mut carrier, &token).unwrap();
         let ctx =
-            flare_server_core::grpc::middleware::signed_context::verify_signed_context_metadata(
+            flare_im_server_runtime::grpc::middleware::signed_context::verify_signed_context_metadata(
                 carrier.metadata(),
                 &verifier,
             )

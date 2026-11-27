@@ -1,5 +1,5 @@
-use flare_server_core::auth::{AppCredential, AuthProviderConfig, AuthProviderMode};
-use flare_server_core::error::{ErrorBuilder, ErrorCode, FlareError, Result};
+use flare_im_server_runtime::auth::{AppCredential, AuthProviderConfig, AuthProviderMode};
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError, Result};
 use serde::Deserialize;
 use std::str::FromStr;
 

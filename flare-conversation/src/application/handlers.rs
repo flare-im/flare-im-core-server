@@ -1,7 +1,7 @@
 //! 会话用例处理器：命令侧 `command`，查询侧 `query`（含管理检索 `query::admin`）。
 
-use flare_server_core::context::Context;
-use flare_server_core::error::{ErrorBuilder, ErrorCode, Result};
+use flare_im_server_runtime::context::Context;
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
 
 mod command;
 mod query;

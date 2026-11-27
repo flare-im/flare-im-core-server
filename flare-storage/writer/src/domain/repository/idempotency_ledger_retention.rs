@@ -5,7 +5,7 @@
 
 use std::future::Future;
 
-use flare_server_core::error::Result;
+use flare_im_server_runtime::error::Result;
 
 pub trait IdempotencyLedgerRetention: Send + Sync {
     /// 删除入账时间早于 `cutoff` 的行，至多 `limit` 行，返回删除的行数。

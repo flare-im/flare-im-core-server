@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use flare_server_core::error::AnyhowContext;
+use flare_im_server_runtime::error::AnyhowContext;
 
 use crate::application::handlers::{ConnectionHandler, ConnectionQueryHandler, PushHandler};
 use crate::bootstrap::builder::{
@@ -21,10 +21,10 @@ use crate::infrastructure::adapters::{
     StorageSyncGrpcPool,
 };
 use crate::interface::grpc::handler::AccessGatewayHandler;
-use flare_core::server::connection::{ConnectionManager, ConnectionManagerTrait};
 use flare_im_core_service_kit::metrics::AccessGatewayMetrics;
-use flare_server_core::Config;
-use flare_server_core::error::Result;
+use flare_im_server_runtime::Config;
+use flare_im_server_runtime::error::Result;
+use flare_im_transport::server::connection::{ConnectionManager, ConnectionManagerTrait};
 use tokio::sync::Mutex;
 
 /// gRPC 服务集合
@@ -36,7 +36,7 @@ pub struct GrpcServices {
 /// 应用上下文 - 包含所有已初始化的服务
 pub struct ApplicationContext {
     pub long_connection_server:
-        Arc<tokio::sync::Mutex<Option<flare_core::server::builder::flare::FlareServer>>>,
+        Arc<tokio::sync::Mutex<Option<flare_im_transport::server::builder::flare::FlareServer>>>,
     pub grpc_services: GrpcServices,
     pub push_domain_service: Arc<PushDomainService>,
     pub gateway_id: String,
@@ -170,8 +170,8 @@ pub async fn initialize(
     // message ingress path; callers must prove connection provenance.
     let message_signer = match std::env::var("FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY") {
         Ok(key) => Some(
-            flare_server_core::SignedContextSigner::from_private_key(&key).map_err(|_| {
-                flare_server_core::error::FlareError::system(
+            flare_im_server_runtime::SignedContextSigner::from_private_key(&key).map_err(|_| {
+                flare_im_server_runtime::error::FlareError::system(
                     "invalid FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY for signaling gateway",
                 )
             })?,
@@ -183,7 +183,7 @@ pub async fn initialize(
             None
         }
         Err(std::env::VarError::NotUnicode(_)) => {
-            return Err(flare_server_core::error::FlareError::system(
+            return Err(flare_im_server_runtime::error::FlareError::system(
                 "invalid FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY encoding",
             ));
         }
@@ -214,8 +214,9 @@ pub async fn initialize(
     // 6a. 送达确认跟踪：按连接记未确认的可提示下行帧，确认超时或链路断开时把提示交接给推送通道
     // （经 Push Proxy 上报）。探活与关连接走 `ServerHandle`，槽位在第 13 步长连接服务器启动时填入；
     // 那之前没有连接，也就没有要探的。
-    let push_handle_slot: Arc<Mutex<Option<Arc<dyn flare_core::server::handle::ServerHandle>>>> =
-        Arc::new(Mutex::new(None));
+    let push_handle_slot: Arc<
+        Mutex<Option<Arc<dyn flare_im_transport::server::handle::ServerHandle>>>,
+    > = Arc::new(Mutex::new(None));
     let handoff_reporter: Arc<dyn crate::domain::ports::IDeviceHandoffPort> = Arc::new(
         crate::infrastructure::adapters::PushProxyHandoffReporter::spawn(
             Arc::new(crate::infrastructure::adapters::PushProxyGrpcPool::new()),
@@ -316,7 +317,7 @@ pub async fn initialize(
     let tenant_runtime = match access_config.tenant_runtime_postgres_url.as_deref() {
         Some(url) => flare_im_core_service_kit::tenant_runtime::TenantRuntimeCache::connect(url, 2)
             .await
-            .map_err(flare_server_core::error::FlareError::system)?,
+            .map_err(flare_im_server_runtime::error::FlareError::system)?,
         None => {
             info!(
                 policy = access_config.tenant_policy.as_str(),
@@ -411,18 +412,20 @@ pub async fn initialize(
     debug!("Building gRPC handlers");
     let gateway_identity_verifier = match std::env::var("FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY") {
         Ok(key) => Some(
-            flare_server_core::SignedContextVerifier::from_public_key(&key).map_err(|_| {
-                flare_server_core::error::FlareError::system(
-                    "invalid FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY for Gateway",
-                )
-            })?,
+            flare_im_server_runtime::SignedContextVerifier::from_public_key(&key).map_err(
+                |_| {
+                    flare_im_server_runtime::error::FlareError::system(
+                        "invalid FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY for Gateway",
+                    )
+                },
+            )?,
         ),
         Err(std::env::VarError::NotPresent) => {
             tracing::warn!("Gateway GetUserConnections disabled: identity verifier missing");
             None
         }
         Err(std::env::VarError::NotUnicode(_)) => {
-            return Err(flare_server_core::error::FlareError::system(
+            return Err(flare_im_server_runtime::error::FlareError::system(
                 "invalid FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY encoding",
             ));
         }

@@ -12,7 +12,7 @@ use crate::discovery::{
 use crate::service_names::{
     CONVERSATION, MEDIA, MESSAGE_INGEST, ORCHESTRATOR, PUSH_PROXY, SIGNALING_ONLINE, STORAGE_READER,
 };
-use flare_server_core::error::{AnyhowContext, Result};
+use flare_im_server_runtime::error::{AnyhowContext, Result};
 use tonic::transport::Channel;
 use tracing::info;
 
@@ -117,7 +117,7 @@ impl DownstreamGrpcResolver {
                 &endpoint,
                 self.static_channel_policy(),
             )
-            .map_err(|e| flare_server_core::error::FlareError::system(e.to_string()));
+            .map_err(|e| flare_im_server_runtime::error::FlareError::system(e.to_string()));
         }
         if is_discovery_route_authority(route) {
             info!(
@@ -149,7 +149,7 @@ impl DownstreamGrpcResolver {
             );
             resolve_grpc_channel_with_policy(route, self.static_channel_policy())
                 .await
-                .map_err(|e| flare_server_core::error::FlareError::system((e).to_string()))
+                .map_err(|e| flare_im_server_runtime::error::FlareError::system((e).to_string()))
                 .with_context(|| format!("connect static override for {label} at {route}"))
         } else {
             info!(
@@ -170,7 +170,7 @@ impl DownstreamGrpcResolver {
                     service_name, "downstream gRPC channel ready"
                 );
             })
-            .map_err(|e| flare_server_core::error::FlareError::system((e).to_string()))
+            .map_err(|e| flare_im_server_runtime::error::FlareError::system((e).to_string()))
             .with_context(|| format!("connect {label} ({service_name})"))
         }
     }
@@ -221,7 +221,9 @@ impl DownstreamGrpcResolver {
         policy: StaticChannelPolicy,
     ) -> Result<Channel> {
         if static_fallback.trim().is_empty() {
-            return Err(flare_server_core::error::FlareError::system(discover_err));
+            return Err(flare_im_server_runtime::error::FlareError::system(
+                discover_err,
+            ));
         }
         tracing::warn!(
             service = label,
@@ -232,7 +234,7 @@ impl DownstreamGrpcResolver {
         resolve_grpc_channel_with_policy(static_fallback, policy)
             .await
             .map_err(|e| {
-                flare_server_core::error::FlareError::system(format!(
+                flare_im_server_runtime::error::FlareError::system(format!(
                     "discovery failed ({discover_err}); static fallback also failed: {e}"
                 ))
             })

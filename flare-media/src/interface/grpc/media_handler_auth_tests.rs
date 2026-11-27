@@ -13,8 +13,8 @@ use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
 use flare_grpc_proto::media::media_service_client::MediaServiceClient;
 use flare_grpc_proto::media::{GetFileInfoRequest, UploadFileMetadata};
 use flare_im_core_service_kit::clients::{MediaCaller, MediaServiceClientWrapper};
-use flare_server_core::context::Context;
-use flare_server_core::{
+use flare_im_server_runtime::context::Context;
+use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, set_signed_context_token,
 };
 use std::collections::HashMap;

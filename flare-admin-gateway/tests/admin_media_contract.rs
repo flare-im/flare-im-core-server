@@ -6,8 +6,8 @@ mod common;
 use axum::http::StatusCode;
 use common::media::*;
 use common::*;
-use flare_server_core::SignedActorType;
-use flare_server_core::auth::kid;
+use flare_im_server_runtime::SignedActorType;
+use flare_im_server_runtime::auth::kid;
 
 fn reason(body: &serde_json::Value) -> &str {
     body["reason"].as_str().unwrap_or_default()
@@ -60,7 +60,7 @@ async fn every_media_route_rejects_another_routes_permission_code() {
             "core:medias:write",
         ] {
             let relative = path.strip_prefix("/api/v1/admin").unwrap();
-            let route = flare_server_core::auth::core_admin::resolve(
+            let route = flare_im_server_runtime::auth::core_admin::resolve(
                 method,
                 relative.split('?').next().unwrap(),
             )

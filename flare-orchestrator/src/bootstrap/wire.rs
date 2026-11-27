@@ -20,15 +20,15 @@ use flare_im_core_message_pipeline::{
     ConversationClient, MqPushRepository, RecipientRepositoryImpl,
 };
 use flare_im_core_seq::SequenceAllocator;
-use flare_server_core::error::{AnyhowContext, Result};
-use flare_server_core::mq::consumer::dispatcher::{Dispatcher, TopicDispatcher};
-use flare_server_core::mq::consumer::{ConsumerConfig, MessageHandler as MqMessageHandler};
-use flare_server_core::mq::consumer::{
+use flare_im_server_runtime::error::{AnyhowContext, Result};
+use flare_im_server_runtime::mq::consumer::dispatcher::{Dispatcher, TopicDispatcher};
+use flare_im_server_runtime::mq::consumer::{ConsumerConfig, MessageHandler as MqMessageHandler};
+use flare_im_server_runtime::mq::consumer::{
     ConsumerFailurePublishers, FailureTopic, ProducerDeadLetterPublisher, ProducerRetryPublisher,
     RetryForwarderHandler,
 };
-use flare_server_core::mq::kafka::KafkaProducer;
-use flare_server_core::mq::nats::NatsProducer;
+use flare_im_server_runtime::mq::kafka::KafkaProducer;
+use flare_im_server_runtime::mq::nats::NatsProducer;
 
 use crate::application::handlers::{EventHandler, MessageActionHandler, StorageHandler};
 use crate::bootstrap::config::MessageOrchestratorConfig;
@@ -102,7 +102,7 @@ pub async fn initialize(
             ),
         )
         .map_err(|e| {
-            flare_server_core::error::FlareError::system(format!(
+            flare_im_server_runtime::error::FlareError::system(format!(
                 "lazy conversation channel ({conversation_service_type}) failed: {e}"
             ))
         })?;
@@ -127,7 +127,7 @@ pub async fn initialize(
             ),
         )
         .map_err(|e| {
-            flare_server_core::error::FlareError::system(format!(
+            flare_im_server_runtime::error::FlareError::system(format!(
                 "lazy storage reader channel ({storage_reader_name}) failed: {e}"
             ))
         })?;
@@ -162,7 +162,7 @@ pub async fn initialize(
     let sequence_allocator = SequenceAllocator::new(redis_client.clone(), 100)
         .await
         .map_err(|e| {
-            flare_server_core::error::FlareError::system(format!("sequence allocator: {}", e))
+            flare_im_server_runtime::error::FlareError::system(format!("sequence allocator: {}", e))
         })?
         .with_floor_provider(Arc::new(
             flare_im_core_service_kit::sequence_floor::StorageSeqFloorProvider::new(
@@ -175,7 +175,7 @@ pub async fn initialize(
     // Client read acks that do not raise the reader's watermark are dropped before they
     // get a seq; see EventDomainService::admit_event.
     let read_watermark_connection = redis_client.get_connection_manager().await.map_err(|e| {
-        flare_server_core::error::FlareError::system(format!(
+        flare_im_server_runtime::error::FlareError::system(format!(
             "read watermark redis connection: {}",
             e
         ))
@@ -230,7 +230,7 @@ pub async fn initialize(
     topic_dispatcher
         .register(TOPIC_MESSAGE_MAIN.to_string(), mq_handler)
         .map_err(|e| {
-            flare_server_core::error::FlareError::system(format!(
+            flare_im_server_runtime::error::FlareError::system(format!(
                 "register main queue dispatcher: {}",
                 e
             ))
@@ -284,11 +284,11 @@ async fn build_redis_client(config: &MessageOrchestratorConfig) -> Result<Arc<re
 
 async fn build_mq_producer(
     config: &MessageOrchestratorConfig,
-) -> Result<Arc<dyn flare_server_core::mq::producer::Producer>> {
+) -> Result<Arc<dyn flare_im_server_runtime::mq::producer::Producer>> {
     match config.mq_backend.as_str() {
         "kafka" => {
             let producer = KafkaProducer::new(config).map_err(|e| {
-                flare_server_core::error::FlareError::system(format!(
+                flare_im_server_runtime::error::FlareError::system(format!(
                     "failed to create Kafka producer: {}",
                     e
                 ))
@@ -297,14 +297,14 @@ async fn build_mq_producer(
         }
         "nats" => {
             let producer = NatsProducer::new(config).await.map_err(|e| {
-                flare_server_core::error::FlareError::system(format!(
+                flare_im_server_runtime::error::FlareError::system(format!(
                     "failed to create JetStream producer: {}",
                     e
                 ))
             })?;
             Ok(Arc::new(producer))
         }
-        other => Err(flare_server_core::error::FlareError::system(format!(
+        other => Err(flare_im_server_runtime::error::FlareError::system(format!(
             "unsupported mq backend: {}",
             other
         ))),
@@ -313,7 +313,7 @@ async fn build_mq_producer(
 
 fn build_failure_publishers(
     config: &MessageOrchestratorConfig,
-    producer: Arc<dyn flare_server_core::mq::producer::Producer>,
+    producer: Arc<dyn flare_im_server_runtime::mq::producer::Producer>,
 ) -> ConsumerFailurePublishers {
     let dlq = Arc::new(ProducerDeadLetterPublisher::new(
         producer.clone(),
@@ -337,7 +337,7 @@ fn build_failure_publishers(
 
 fn build_retry_forwarder_dispatcher(
     config: &MessageOrchestratorConfig,
-    producer: Arc<dyn flare_server_core::mq::producer::Producer>,
+    producer: Arc<dyn flare_im_server_runtime::mq::producer::Producer>,
 ) -> Result<Option<Arc<dyn Dispatcher>>> {
     if config.mq_backend.as_str() != "kafka" {
         return Ok(None);
@@ -349,7 +349,7 @@ fn build_retry_forwarder_dispatcher(
     dispatcher
         .register(config.message_retry_topic.clone(), handler)
         .map_err(|e| {
-            flare_server_core::error::FlareError::system(format!(
+            flare_im_server_runtime::error::FlareError::system(format!(
                 "register orchestrator retry-forwarder consumer {}: {}",
                 config.message_retry_topic, e
             ))
@@ -360,7 +360,7 @@ fn build_retry_forwarder_dispatcher(
 #[cfg(test)]
 mod consumer_retry_tests {
     use super::*;
-    use flare_server_core::mq::nats::NatsConsumerConfig;
+    use flare_im_server_runtime::mq::nats::NatsConsumerConfig;
 
     /// 门禁：NATS 后端的主队列消费者按退避重投，重试预算覆盖下游停机与重启窗口，且首投加
     /// 全部重试落在编排服务 JetStream 消费者的 `max_deliver` 之内。Kafka 后端不变。

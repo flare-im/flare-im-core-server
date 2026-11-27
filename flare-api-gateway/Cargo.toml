@@ -14,9 +14,9 @@ path = "src/main.rs"
 
 [dependencies]
 # 内部依赖
-flare-server-core = { workspace = true, features = ["http", "proto"] }
-flare-core-runtime = { workspace = true }
-flare-core-base = { workspace = true }
+flare-im-server-runtime = { workspace = true, features = ["http", "proto"] }
+flare-im-server-runtime-runtime = { workspace = true }
+flare-im-server-runtime-base = { workspace = true }
 flare-im-core-service-kit = { workspace = true }
 flare-im-core-contracts = { workspace = true }
 flare-im-core-usage = { workspace = true }

@@ -14,19 +14,23 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use flare_im_core_contracts::utils::normalize_tenant_id;
-use flare_proto::common::event::Payload;
-use flare_proto::common::{Event, EventType, MqEnvelope, MqPayloadKind, mq_envelope};
-use flare_server_core::context::Context;
-use flare_server_core::error::{ErrorBuilder, ErrorCode, FlareError, Result, map_infra_error};
-use flare_server_core::mq::consumer::{
+use flare_im_server_runtime::context::Context;
+use flare_im_server_runtime::error::{
+    ErrorBuilder, ErrorCode, FlareError, Result, map_infra_error,
+};
+use flare_im_server_runtime::mq::consumer::{
     ConsumerConfig, DeadLetterPublisher, FailureAction, FailureContext, FailureTopic,
     Message as MqMessage, MessageAck, MessageFetcher, ProducerDeadLetterPublisher, RetryPolicy,
 };
-use flare_server_core::mq::kafka::{KafkaConsumerConfig, KafkaMessageFetcher, KafkaProducerConfig};
-use flare_server_core::mq::nats::config::dlq_stream_spec;
-use flare_server_core::mq::nats::{
+use flare_im_server_runtime::mq::kafka::{
+    KafkaConsumerConfig, KafkaMessageFetcher, KafkaProducerConfig,
+};
+use flare_im_server_runtime::mq::nats::config::dlq_stream_spec;
+use flare_im_server_runtime::mq::nats::{
     NatsConsumerConfig, NatsMessageFetcher, NatsProducer, NatsProducerConfig, NatsStreamSpec,
 };
+use flare_proto::common::event::Payload;
+use flare_proto::common::{Event, EventType, MqEnvelope, MqPayloadKind, mq_envelope};
 use prost::Message as _;
 use tracing::{debug, error, info, warn};
 

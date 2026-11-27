@@ -4,7 +4,7 @@
 
 ## 架构方向
 
-- Transport agnostic：IM Core 不绑定 WebSocket、QUIC、HTTP 或某个客户端协议，长连接接入由 `flare-signaling/gateway` 和 `flare-core` 承担。
+- Transport agnostic：IM Core 不绑定 WebSocket、QUIC、HTTP 或某个客户端协议，长连接接入由 `flare-signaling/gateway` 和 `flare-im-transport` 承担。
 - Business neutral：用户资料、好友关系、群资料、业务规则不进入 Core，业务规则通过 Hook、Capability、业务系统 Bridge 或第三方服务接入。
 - Event driven：跨服务写路径通过 MQ 和领域事件衔接，降低同步调用链长度。
 - DDD + CQRS：领域层维护不变量，Command 负责状态变化，Query/Projection 负责读模型。
@@ -15,8 +15,8 @@
 
 | 模块 | 责任 | 不属于它的内容 |
 |------|------|----------------|
-| `flare-core` | transport frame、连接、心跳、协商、基础协议 | IM 消息业务语义 |
-| `flare-server-core` | 运行时、上下文、错误、服务发现、MQ、auth 基础设施 | IM 领域规则或业务系统规则 |
+| `flare-im-transport` | transport frame、连接、心跳、协商、基础协议 | IM 消息业务语义 |
+| `flare-im-server-runtime` | 运行时、上下文、错误、服务发现、MQ、auth 基础设施 | IM 领域规则或业务系统规则 |
 | `flare-im-core` | message、conversation、seq、sync、push、hooks、capability、media | 好友关系、群资料、业务产品规则 |
 | 业务系统 | 用户、好友、群目录、业务 BFF、业务系统到 IM Core 的 Bridge、业务 Hook | Core 持久化消息链路 |
 | `flare-plugin` | 可选服务端能力，例如 SFU/WebRTC | Core 主链必需依赖 |
@@ -85,7 +85,7 @@ flowchart TB
 
 ## 接入与连接边界
 
-客户端推荐只建立一条主长连接到 `flare-signaling/gateway`。这条连接由 `flare-core` 承载 frame、心跳、认证和传输协商，在连接内部用 typed frame / command 逻辑多路复用：
+客户端推荐只建立一条主长连接到 `flare-signaling/gateway`。这条连接由 `flare-im-transport` 承载 frame、心跳、认证和传输协商，在连接内部用 typed frame / command 逻辑多路复用：
 
 - 消息上行：`flare-signaling/gateway` 将 send frame 转发到 `flare-signaling/route`，再进入 `flare-message-ingest`。
 - ACK / read / sync：在同一条长连接上承载对应 frame，服务端再转发到 route、conversation 或 sync-orchestrator。
@@ -95,7 +95,7 @@ flowchart TB
 
 `flare-api-gateway` 不作为客户端长连接入口；它是业务系统、三方系统和低频后台调用 Core typed API 的 HTTP facade。`flare-admin-gateway` 只服务管理面、审计和运维查询。若未来需要 HTTP/2 或 QUIC multiplexed stream，应优先保持同一个客户端接入网关进程，并在 transport 内隔离逻辑 stream，而不是让 core/signaling/admin 三个网关同时暴露客户端 WebSocket。
 
-鉴权统一由 `flare-server-core::auth::TokenValidator` 负责，网关只做传输适配：
+鉴权统一由 `flare-im-server-runtime::auth::TokenValidator` 负责，网关只做传输适配：
 
 - HTTP 网关使用 shared `gateway_auth` 注入 `user_id`、`tenant_id`、`device_id`、`app_id`。
 - 长连接网关在 AUTH frame 阶段复用同一套 token validator，并把认证主体写入连接 metadata。

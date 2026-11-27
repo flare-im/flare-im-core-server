@@ -14,9 +14,11 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use flare_im_core_contracts::context_from_mq_metadata;
+use flare_im_server_runtime::error::FlareError;
+use flare_im_server_runtime::mq::consumer::{
+    ConsumerError, Message, MessageHandler, MessageResult,
+};
 use flare_proto::common::{MqEnvelope, MqPayloadKind, mq_envelope};
-use flare_server_core::error::FlareError;
-use flare_server_core::mq::consumer::{ConsumerError, Message, MessageHandler, MessageResult};
 use tracing::instrument;
 
 use crate::application::commands::ProcessEventCommand;
@@ -220,8 +222,8 @@ impl MessageEventsConsumerFactory {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_server_core::error::ErrorCode;
-    use flare_server_core::flare_err;
+    use flare_im_server_runtime::error::ErrorCode;
+    use flare_im_server_runtime::flare_err;
 
     /// 冲突直接进死信（W13-R1）；其余失败仍走重投。
     #[test]

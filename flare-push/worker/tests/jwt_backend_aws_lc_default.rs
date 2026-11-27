@@ -1,6 +1,6 @@
 //! JWT 后端互验（二）：进程级默认 provider 由 crate 特性决定，即 aws-lc。
 //!
-//! 进程里在 flare-server-core 装上自己的 provider 之前若已用过 jsonwebtoken，默认值就定成 aws-lc，server-core
+//! 进程里在 flare-im-server-runtime 装上自己的 provider 之前若已用过 jsonwebtoken，默认值就定成 aws-lc，server-core
 //! 之后的安装不再生效。这里先签一次让默认值落定，再跑同一组用例：令牌、算法混淆与声明判定都与（一）一致。
 
 use std::sync::Once;

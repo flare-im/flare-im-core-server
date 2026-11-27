@@ -11,8 +11,8 @@ use flare_grpc_proto::signaling::online::{
 };
 use flare_im_core_contracts::domain::tenant::is_valid_tenant_id;
 use flare_im_core_contracts::utils::normalize_tenant_id;
-use flare_server_core::error::{ErrorCode, Result, map_infra_error};
-use flare_server_core::flare_err;
+use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
+use flare_im_server_runtime::flare_err;
 use prost_types::Timestamp;
 use tracing::{info, warn};
 
@@ -281,7 +281,7 @@ impl<R: ConversationRepository + Send + Sync> UserService<R> {
         let user_id = request.user_id;
 
         let user_id_vo = crate::domain::value_object::UserId::new(user_id)
-            .map_err(|e| flare_server_core::error::FlareError::system((e).to_string()))?;
+            .map_err(|e| flare_im_server_runtime::error::FlareError::system((e).to_string()))?;
         let sessions = self
             .conversation_repository
             .get_user_connections(tenant_id, &user_id_vo)
@@ -314,8 +314,9 @@ impl<R: ConversationRepository + Send + Sync> UserService<R> {
         signing_key_id: &str,
     ) -> Result<u32> {
         let received_at_ms = Utc::now().timestamp_millis();
-        let user = crate::domain::value_object::UserId::new(user.to_owned())
-            .map_err(|error| flare_server_core::error::FlareError::system(error.to_string()))?;
+        let user = crate::domain::value_object::UserId::new(user.to_owned()).map_err(|error| {
+            flare_im_server_runtime::error::FlareError::system(error.to_string())
+        })?;
         self.revoke_bindings_of_identity_sessions(
             tenant,
             &user,
@@ -362,9 +363,9 @@ impl<R: ConversationRepository + Send + Sync> UserService<R> {
 
         // 查找设备对应的会话
         let user_vo = crate::domain::value_object::UserId::new(user_id.to_string())
-            .map_err(|e| flare_server_core::error::FlareError::system((e).to_string()))?;
+            .map_err(|e| flare_im_server_runtime::error::FlareError::system((e).to_string()))?;
         let device_vo = crate::domain::value_object::DeviceId::new(device_id.to_string())
-            .map_err(|e| flare_server_core::error::FlareError::system((e).to_string()))?;
+            .map_err(|e| flare_im_server_runtime::error::FlareError::system((e).to_string()))?;
         let session = self
             .conversation_repository
             .get_connection_by_device(expected_tenant_id, &user_vo, &device_vo)
@@ -522,9 +523,9 @@ impl<R: ConversationRepository + Send + Sync> UserService<R> {
         let device_id = &request.device_id;
 
         let user_id_vo = crate::domain::value_object::UserId::new(user_id.to_string())
-            .map_err(|e| flare_server_core::error::FlareError::system((e).to_string()))?;
+            .map_err(|e| flare_im_server_runtime::error::FlareError::system((e).to_string()))?;
         let device_vo = crate::domain::value_object::DeviceId::new(device_id.to_string())
-            .map_err(|e| flare_server_core::error::FlareError::system((e).to_string()))?;
+            .map_err(|e| flare_im_server_runtime::error::FlareError::system((e).to_string()))?;
         let session = self
             .conversation_repository
             .get_connection_by_device(tenant_id, &user_id_vo, &device_vo)

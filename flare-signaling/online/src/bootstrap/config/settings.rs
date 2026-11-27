@@ -1,6 +1,6 @@
 use flare_im_core_service_kit::config::FlareAppConfig;
 use flare_im_core_service_kit::tenant_runtime::TenantAccessPolicy;
-use flare_server_core::error::Result;
+use flare_im_server_runtime::error::Result;
 use std::env;
 
 #[derive(Debug, Clone)]
@@ -82,10 +82,10 @@ impl OnlineConfig {
                 });
         let tenant_policy =
             TenantAccessPolicy::from_env("FLARE_CORE_SIGNALING_ONLINE_TENANT_POLICY")
-                .map_err(flare_server_core::error::FlareError::system)?
+                .map_err(flare_im_server_runtime::error::FlareError::system)?
                 .unwrap_or_default();
         if tenant_policy == TenantAccessPolicy::Strict && tenant_runtime_postgres_url.is_none() {
-            return Err(flare_server_core::error::FlareError::system(
+            return Err(flare_im_server_runtime::error::FlareError::system(
                 "FLARE_CORE_SIGNALING_ONLINE_TENANT_POLICY=strict requires tenant_runtime Postgres",
             ));
         }
@@ -96,7 +96,7 @@ impl OnlineConfig {
         .map(|value| value.parse::<u32>())
         .transpose()
         .map_err(|_| {
-            flare_server_core::error::FlareError::system(
+            flare_im_server_runtime::error::FlareError::system(
                 "FLARE_CORE_SIGNALING_ONLINE_MAX_DEVICES_PER_USER must be an unsigned integer",
             )
         })?

@@ -1,4 +1,4 @@
-use flare_server_core::error::ErrorCode;
+use flare_im_server_runtime::error::ErrorCode;
 
 use super::*;
 use crate::domain::model::{DueClaim, WaveMessage, WaveTrigger};

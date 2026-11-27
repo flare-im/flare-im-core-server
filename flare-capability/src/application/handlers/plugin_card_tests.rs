@@ -24,7 +24,7 @@ impl EntityLifecycleOutbox for MemoryOutbox {
         entity: &str,
         reason: &str,
         server_msg_id: Option<&str>,
-    ) -> flare_server_core::error::Result<()> {
+    ) -> flare_im_server_runtime::error::Result<()> {
         let mut rows = self.rows.lock().unwrap();
         // A confirmed row replaces an unconfirmed one of the entity.
         self.unconfirmed.lock().unwrap().retain(|(r, _)| {
@@ -52,7 +52,7 @@ impl EntityLifecycleOutbox for MemoryOutbox {
         contribution_id: &str,
         entity: &str,
         verify_after: Duration,
-    ) -> flare_server_core::error::Result<()> {
+    ) -> flare_im_server_runtime::error::Result<()> {
         let same = |r: &OutboxRow| {
             r.0 == tenant_id && r.1 == plugin_id && r.3 == entity && r.4 == "post_failed"
         };
@@ -78,9 +78,11 @@ impl EntityLifecycleOutbox for MemoryOutbox {
         tenant_id: &str,
         plugin_id: &str,
         entity: &str,
-    ) -> flare_server_core::error::Result<bool> {
+    ) -> flare_im_server_runtime::error::Result<bool> {
         if self.fail_reads.load(std::sync::atomic::Ordering::SeqCst) {
-            return Err(flare_server_core::error::FlareError::system("injected"));
+            return Err(flare_im_server_runtime::error::FlareError::system(
+                "injected",
+            ));
         }
         Ok(self
             .rows
@@ -93,7 +95,7 @@ impl EntityLifecycleOutbox for MemoryOutbox {
         &self,
         _limit: u32,
         _lease: Duration,
-    ) -> flare_server_core::error::Result<Vec<LifecycleTask>> {
+    ) -> flare_im_server_runtime::error::Result<Vec<LifecycleTask>> {
         Ok(vec![])
     }
     async fn complete(
@@ -101,7 +103,7 @@ impl EntityLifecycleOutbox for MemoryOutbox {
         _id: i64,
         _outcome: LifecycleOutcome,
         _note: Option<&str>,
-    ) -> flare_server_core::error::Result<()> {
+    ) -> flare_im_server_runtime::error::Result<()> {
         Ok(())
     }
     async fn retry_after(
@@ -109,7 +111,7 @@ impl EntityLifecycleOutbox for MemoryOutbox {
         _id: i64,
         _delay: Duration,
         _error: &str,
-    ) -> flare_server_core::error::Result<()> {
+    ) -> flare_im_server_runtime::error::Result<()> {
         Ok(())
     }
 }

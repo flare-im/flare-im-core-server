@@ -7,8 +7,8 @@ use std::sync::Arc;
 use crate::application::handlers::EventHandler;
 use flare_grpc_proto::message::ExecuteEventRequest;
 use flare_grpc_proto::message::message_event_service_server::MessageEventService;
-use flare_server_core::error::grpc::IntoGrpc;
-use flare_server_core::utils::require_ctx_from_request;
+use flare_im_server_runtime::error::grpc::IntoGrpc;
+use flare_im_server_runtime::utils::require_ctx_from_request;
 use tonic::{Request, Response, Status};
 use tracing::{debug, instrument};
 

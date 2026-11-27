@@ -12,7 +12,7 @@ use serde_json::Value;
 use tonic::metadata::{Ascii, MetadataValue};
 use tonic::{Code, Request, Status};
 
-use flare_server_core::error::grpc::decode_error_detail;
+use flare_im_server_runtime::error::grpc::decode_error_detail;
 
 use crate::domain::capability::{
     CapabilityError, PluginCall, PluginInvocationPort, PluginRefusal, PluginReply, Result,
@@ -256,7 +256,7 @@ mod tests {
     /// A refusal carries the `ErrorDetail.reason` of the status.
     #[test]
     fn a_refusal_carries_the_error_detail_reason() {
-        use flare_server_core::error::{ErrorBuilder, ErrorCode, grpc::with_code};
+        use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, grpc::with_code};
         let status = with_code(
             Status::from(
                 ErrorBuilder::new(ErrorCode::PermissionDenied, "POLL_CLOSED").build_error(),

@@ -39,7 +39,7 @@ impl MediaService {
         };
         let (url, expires_at) = if metadata.storage_bucket().is_some() {
             let repository = self.object_repo.as_ref().ok_or_else(|| {
-                flare_server_core::flare_err!(
+                flare_im_server_runtime::flare_err!(
                     ErrorCode::ServiceUnavailable,
                     "signed media storage unavailable"
                 )
@@ -58,7 +58,7 @@ impl MediaService {
                 )
                 .await?;
             if !is_absolute_http_url(&url) {
-                return Err(flare_server_core::flare_err!(
+                return Err(flare_im_server_runtime::flare_err!(
                     ErrorCode::ServiceUnavailable,
                     "signed media URL unavailable"
                 ));
@@ -66,13 +66,13 @@ impl MediaService {
             (url, (now + Duration::seconds(ttl)).min(approved.expires_at))
         } else {
             let mut url = url::Url::parse(&approved.url).map_err(|_| {
-                flare_server_core::flare_err!(
+                flare_im_server_runtime::flare_err!(
                     ErrorCode::ConfigurationError,
                     "absolute local media URL required"
                 )
             })?;
             if !matches!(url.scheme(), "http" | "https") {
-                return Err(flare_server_core::flare_err!(
+                return Err(flare_im_server_runtime::flare_err!(
                     ErrorCode::ConfigurationError,
                     "HTTP local media URL required"
                 ));

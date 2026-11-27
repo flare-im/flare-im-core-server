@@ -6,8 +6,8 @@ use flare_grpc_proto::signaling::online::{
     HeartbeatResponse, LoginRequest, LoginResponse, LogoutResponse, OnlineStatus, PresenceEvent,
     ReportDeviceStateResponse, UserPresenceEvent, WatchPresenceRequest,
 };
-use flare_server_core::context::Context;
-use flare_server_core::error::{ErrorCode, Result, map_infra_error};
+use flare_im_server_runtime::context::Context;
+use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
 use prost_types::Timestamp;
 use tracing::{instrument, warn};
 
@@ -300,8 +300,8 @@ where
 /// 登录失败的对外错误。租户闸门的拒绝（`PermissionDenied` + `TENANT_UNAVAILABLE`）是确定的业务
 /// 结论，原样交给网关，网关据此告诉客户端租户不可用；其余错误仍按内部错误上报，明细放进 details。
 fn login_error(
-    error: flare_server_core::error::FlareError,
-) -> flare_server_core::error::FlareError {
+    error: flare_im_server_runtime::error::FlareError,
+) -> flare_im_server_runtime::error::FlareError {
     if error.code() == Some(ErrorCode::PermissionDenied)
         && error.reason() == kick_reason::TENANT_UNAVAILABLE
     {
@@ -354,7 +354,7 @@ mod tests {
     /// 其余登录失败仍折叠成内部错误，不把领域错误码带出去。
     #[test]
     fn only_the_tenant_rejection_keeps_its_code_and_reason() {
-        let tenant = login_error(flare_server_core::flare_err!(
+        let tenant = login_error(flare_im_server_runtime::flare_err!(
             ErrorCode::PermissionDenied,
             kick_reason::TENANT_UNAVAILABLE
         ));
@@ -365,11 +365,14 @@ mod tests {
         assert_eq!(status.message(), kick_reason::TENANT_UNAVAILABLE);
 
         for other in [
-            flare_server_core::flare_err!(
+            flare_im_server_runtime::flare_err!(
                 ErrorCode::PermissionDenied,
                 "verified tenant is required"
             ),
-            flare_server_core::flare_err!(ErrorCode::InvalidParameter, "device_id is required"),
+            flare_im_server_runtime::flare_err!(
+                ErrorCode::InvalidParameter,
+                "device_id is required"
+            ),
         ] {
             let mapped = login_error(other);
             assert_eq!(mapped.code(), Some(ErrorCode::InternalError));

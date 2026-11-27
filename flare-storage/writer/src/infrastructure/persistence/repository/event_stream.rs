@@ -1,8 +1,8 @@
 //! 事件流写入（init_v2：event_type INT，payload BYTEA 单列）
 
 use flare_im_core_contracts::Ctx;
+use flare_im_server_runtime::error::{ErrorCode, FlareError, Result, map_infra_error};
 use flare_proto::common::event::Payload;
-use flare_server_core::error::{ErrorCode, FlareError, Result, map_infra_error};
 use sqlx::{Pool, Postgres, QueryBuilder, Row};
 use std::collections::{HashMap, HashSet};
 use tracing::{debug, instrument, warn};
@@ -138,7 +138,7 @@ fn same_message(
 
 /// 同一位置上的另一个事件：重试不会改变已有行，按不可重试的冲突（`HttpConflict`）报错。
 fn event_stream_conflict(row: &EventStreamInsertRow, existing_event_type: i32) -> FlareError {
-    flare_server_core::flare_err!(
+    flare_im_server_runtime::flare_err!(
         ErrorCode::HttpConflict,
         format!(
             "event stream conflict tenant_id={} conversation_id={} seq={} existing_type={} new_type={}",
@@ -456,7 +456,7 @@ impl EventStreamRepository for PostgresEventStreamStore {
                 && match_existing_event(previous.event_type, &previous.payload, row, false)
                     == ExistingEvent::Conflict
             {
-                return Err(flare_server_core::error::FlareError::system(format!(
+                return Err(flare_im_server_runtime::error::FlareError::system(format!(
                     "event stream batch contains conflicting duplicate tenant_id={} conversation_id={} seq={}",
                     row.tenant_id, row.conversation_id, row.seq
                 )));

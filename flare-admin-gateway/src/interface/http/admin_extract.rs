@@ -12,7 +12,7 @@ use axum::{
     },
     http::{StatusCode, request::Parts},
 };
-use flare_server_core::http::HttpApiError;
+use flare_im_server_runtime::http::HttpApiError;
 use serde::de::DeserializeOwned;
 
 /// 请求体不是声明为 `application/json` 的 JSON，或字段缺失、类型不对。

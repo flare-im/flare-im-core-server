@@ -4,7 +4,7 @@
 //! 波次的到期条目与闸门的尾部刷新、推迟提示在同一个到期队列里，由
 //! [`super::NotifyGateStore::claim_due`] 一起领取。
 
-use flare_server_core::error::FlareError;
+use flare_im_server_runtime::error::FlareError;
 
 use crate::domain::model::{WaveKey, WaveState};
 

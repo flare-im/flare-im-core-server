@@ -13,8 +13,8 @@ use crate::application::dto::{
 };
 use flare_grpc_proto::media::*;
 use flare_im_core_service_kit::clients::GrpcClients;
-use flare_server_core::error::{ErrorBuilder, ErrorCode};
-use flare_server_core::http::{ApiResponse, HttpApiError as GatewayError, Result};
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode};
+use flare_im_server_runtime::http::{ApiResponse, HttpApiError as GatewayError, Result};
 
 use super::errors::media_rpc_error;
 use super::identity::MediaIdentity;

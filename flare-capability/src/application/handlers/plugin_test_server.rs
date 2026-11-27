@@ -92,7 +92,7 @@ impl ExtensionPlugin for Endpoint {
 
 /// `<code>[:<reason>]` as a status (see the module docs).
 fn scripted_status(spec: &str) -> Status {
-    use flare_server_core::error::{ErrorBuilder, ErrorCode};
+    use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode};
     let (code, reason) = spec.split_once(':').unwrap_or((spec, ""));
     let code = match code {
         "permission_denied" => tonic::Code::PermissionDenied,
@@ -103,7 +103,7 @@ fn scripted_status(spec: &str) -> Status {
     if reason.is_empty() {
         return Status::new(code, "scripted refusal");
     }
-    flare_server_core::error::grpc::with_code(
+    flare_im_server_runtime::error::grpc::with_code(
         Status::from(ErrorBuilder::new(ErrorCode::PermissionDenied, reason).build_error()),
         code,
     )

@@ -1,6 +1,6 @@
 //! 接入 token 签发与刷新（`/api/v1/auth/tokens`）。
 //!
-//! 生命周期实现在 `flare_server_core::auth::issuer`，这里只做：入站鉴权（app 凭据 / 联调开关 /
+//! 生命周期实现在 `flare_im_server_runtime::auth::issuer`，这里只做：入站鉴权（app 凭据 / 联调开关 /
 //! bearer）、参数校验、错误映射。见 `flare-im-core-server/docs/AUTH-TOKEN-ISSUANCE.zh-CN.md`。
 
 use std::sync::Arc;
@@ -18,11 +18,11 @@ use flare_im_core_service_kit::gateway::GatewaySettings;
 use flare_im_core_service_kit::gateway_auth::{
     TenantRuntimeGuard, auth_error_response, extract_bearer_token,
 };
-use flare_server_core::TokenService;
-use flare_server_core::auth::{
+use flare_im_server_runtime::TokenService;
+use flare_im_server_runtime::auth::{
     AuthError, AuthProviderMode, IssuedToken, KickSignal, TokenIssueRequest, TokenIssuer,
 };
-use flare_server_core::http::ApiResponse;
+use flare_im_server_runtime::http::ApiResponse;
 
 const GATEWAY_NAME: &str = "api-gateway";
 pub const APP_ID_HEADER: &str = "x-app-id";
@@ -418,7 +418,7 @@ mod tests {
     use flare_im_core_service_kit::tenant_runtime::{
         TenantAccessPolicy, TenantRuntimeCache, TenantRuntimeCacheOptions, TenantRuntimeSource,
     };
-    use flare_server_core::auth::{CoreJwtTokenIssuer, TokenService};
+    use flare_im_server_runtime::auth::{CoreJwtTokenIssuer, TokenService};
     use std::collections::HashMap;
     use tower::ServiceExt;
 

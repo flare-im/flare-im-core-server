@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use crate::RegistryConfig;
-use flare_server_core::error::Result;
+use flare_im_server_runtime::error::Result;
 use serde::Deserialize;
 
 /// Redis 连接池配置
@@ -63,7 +63,7 @@ pub struct JetStreamTopologySpec {
     pub max_bytes: i64,
 }
 
-// Keep these fallback values in sync with flare-server-core's NatsStreamSpec::new.
+// Keep these fallback values in sync with flare-im-server-runtime's NatsStreamSpec::new.
 // The checked-in base.toml states all four limits explicitly, so production does not
 // depend on these compatibility defaults.
 pub(crate) const DEFAULT_STREAM_MAX_AGE_SECONDS: u64 = 7 * 24 * 3600;
@@ -81,12 +81,12 @@ pub(crate) fn positive_stream_option(
         return Ok(default);
     };
     let value = raw.parse::<u64>().map_err(|_| {
-        flare_server_core::error::FlareError::system(format!(
+        flare_im_server_runtime::error::FlareError::system(format!(
             "jetstream.{profile_name}.options.{key} must be a positive integer"
         ))
     })?;
     if value == 0 {
-        return Err(flare_server_core::error::FlareError::system(format!(
+        return Err(flare_im_server_runtime::error::FlareError::system(format!(
             "jetstream.{profile_name}.options.{key} must be a positive integer"
         )));
     }

@@ -5,8 +5,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use flare_server_core::auth::SignedContextVerifier;
-use flare_server_core::error::{ErrorBuilder, ErrorCode, Result};
+use flare_im_server_runtime::auth::SignedContextVerifier;
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
 use sqlx::postgres::PgPoolOptions;
 
 use crate::application::ConversationAdminQueryHandler;
@@ -363,7 +363,7 @@ where
     Ok(match discover().await? {
         Some(discover) => StorageReaderClient::with_service_client(
             service_name,
-            flare_server_core::discovery::ServiceClient::new(discover),
+            flare_im_server_runtime::discovery::ServiceClient::new(discover),
         ),
         None => {
             let url = flare_im_core_service_kit::discovery::default_static_grpc_fallback(

@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
-use flare_server_core::context::Context;
+use flare_im_server_runtime::context::Context;
 
-use flare_server_core::error::{ErrorBuilder, ErrorCode, Result, require_user_id};
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result, require_user_id};
 use tracing::debug;
 
 use crate::application::queries::{

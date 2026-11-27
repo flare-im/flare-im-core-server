@@ -16,7 +16,7 @@ use ed25519_dalek::{
 };
 use flare_grpc_proto::capability::{capability_service_server::CapabilityService, *};
 use flare_im_core_service_kit::audit_effects::durable::{EvidencePublisher, StaffAudit, drain_one};
-use flare_server_core::{
+use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, SignedContextVerifier,
     auth::core_admin::{PLATFORM_SCOPE_TENANT, permission::HOOKS_PLATFORM_WRITE},
     context::{Context, Ctx},
@@ -69,7 +69,7 @@ fn request<T>(body: T, app: &str, permission: &str) -> Request<T> {
         )
         .unwrap();
     let mut request = Request::new(body);
-    flare_server_core::set_signed_context_token(&mut request, &token).unwrap();
+    flare_im_server_runtime::set_signed_context_token(&mut request, &token).unwrap();
     request
 }
 fn hook(operation: &str, body: impl Message) -> GenericRequest {

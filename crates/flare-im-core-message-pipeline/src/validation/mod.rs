@@ -15,7 +15,7 @@ use std::sync::Arc;
 use flare_im_core_contracts::Ctx;
 use flare_proto::common::{Event, Message};
 
-use flare_server_core::error::Result;
+use flare_im_server_runtime::error::Result;
 
 /// 校验上下文
 pub struct ValidationContext<'a> {
@@ -278,8 +278,8 @@ impl EventValidationStrategy for PluginStateEventValidationStrategy {
         context: &'a ValidationContext<'a>,
         event: &'a Event,
     ) -> Pin<Box<dyn Future<Output = Result<ValidationResult>> + Send + 'a>> {
+        use flare_im_server_runtime::grpc::middleware::signed_context::VerifiedContext;
         use flare_proto::common::{EventType, event::Payload};
-        use flare_server_core::grpc::middleware::signed_context::VerifiedContext;
         Box::pin(async move {
             let is_plugin_state = event.r#type == EventType::EventMessagePluginState as i32;
             let from_system = context
@@ -436,21 +436,23 @@ mod plugin_state_tests {
         }
     }
 
-    fn actor_ctx(actor_type: flare_server_core::context::ActorType) -> Ctx {
-        std::sync::Arc::new(flare_server_core::Context::with_request_id("r").with_actor(
-            flare_server_core::context::ActorContext::new("actor").with_type(actor_type),
-        ))
+    fn actor_ctx(actor_type: flare_im_server_runtime::context::ActorType) -> Ctx {
+        std::sync::Arc::new(
+            flare_im_server_runtime::Context::with_request_id("r").with_actor(
+                flare_im_server_runtime::context::ActorContext::new("actor").with_type(actor_type),
+            ),
+        )
     }
 
     /// A context verified from a token `signer` signed (the way the signed-first layer builds it).
     pub(crate) fn signed_ctx(
         seed: u8,
         kid: Option<&str>,
-        identity: flare_server_core::SignedContextIdentity,
+        identity: flare_im_server_runtime::SignedContextIdentity,
     ) -> Ctx {
         use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
         let key = ed25519_dalek::SigningKey::from_bytes(&[seed; 32]);
-        let mut signer = flare_server_core::SignedContextSigner::from_private_key(
+        let mut signer = flare_im_server_runtime::SignedContextSigner::from_private_key(
             &key.to_pkcs8_pem(Default::default()).unwrap(),
         )
         .unwrap();
@@ -461,18 +463,20 @@ mod plugin_state_tests {
         let verifier = match kid {
             Some(kid) => {
                 signer = signer.with_kid(kid).unwrap();
-                let mut keys = flare_server_core::auth::KeySet::empty();
+                let mut keys = flare_im_server_runtime::auth::KeySet::empty();
                 keys.insert(kid, &public).unwrap();
-                flare_server_core::SignedContextVerifier::from_key_set(keys)
+                flare_im_server_runtime::SignedContextVerifier::from_key_set(keys)
             }
-            None => flare_server_core::SignedContextVerifier::from_public_key(&public).unwrap(),
+            None => {
+                flare_im_server_runtime::SignedContextVerifier::from_public_key(&public).unwrap()
+            }
         };
         let token = signer.sign(&identity).unwrap();
         let mut carrier = tonic::Request::new(());
         carrier
             .metadata_mut()
             .insert("x-flare-ctx", token.parse().unwrap());
-        flare_server_core::grpc::middleware::signed_context::verify_signed_context_metadata(
+        flare_im_server_runtime::grpc::middleware::signed_context::verify_signed_context_metadata(
             carrier.metadata(),
             &verifier,
         )
@@ -487,8 +491,8 @@ mod plugin_state_tests {
         signed_ctx(
             41,
             Some(CARD_POST_KID),
-            flare_server_core::SignedContextIdentity::new(
-                flare_server_core::SignedActorType::System,
+            flare_im_server_runtime::SignedContextIdentity::new(
+                flare_im_server_runtime::SignedActorType::System,
                 STATE_PUBLISHER_ID,
                 "app-a",
                 "r",
@@ -559,7 +563,7 @@ mod plugin_state_tests {
     /// card it can see, nor freeze it with a maximal version.
     #[tokio::test]
     async fn plugin_state_from_anyone_but_the_system_is_rejected() {
-        use flare_server_core::context::ActorType;
+        use flare_im_server_runtime::context::ActorType;
         let event = state_event(PluginStateEvent {
             version: i64::MAX as u64,
             ..valid_state()
@@ -578,13 +582,14 @@ mod plugin_state_tests {
                 "{actor_type:?}"
             );
         }
-        let anonymous: Ctx = std::sync::Arc::new(flare_server_core::Context::with_request_id("r"));
+        let anonymous: Ctx =
+            std::sync::Arc::new(flare_im_server_runtime::Context::with_request_id("r"));
         assert!(!check_as(&anonymous, &event).await);
         // Unsigned System metadata is not the publisher; nor is a System actor signed by a
         // Cell key, nor a card post token signed by Capability's own key.
         assert!(
             !check_as(
-                &actor_ctx(flare_server_core::context::ActorType::System),
+                &actor_ctx(flare_im_server_runtime::context::ActorType::System),
                 &event
             )
             .await
@@ -595,8 +600,8 @@ mod plugin_state_tests {
         let cell_system = signed_ctx(
             42,
             None,
-            flare_server_core::SignedContextIdentity::new(
-                flare_server_core::SignedActorType::System,
+            flare_im_server_runtime::SignedContextIdentity::new(
+                flare_im_server_runtime::SignedActorType::System,
                 STATE_PUBLISHER_ID,
                 "app-a",
                 "r",
@@ -607,8 +612,8 @@ mod plugin_state_tests {
         let card_post = signed_ctx(
             43,
             Some(CARD_POST_KID),
-            flare_server_core::SignedContextIdentity::new(
-                flare_server_core::SignedActorType::User,
+            flare_im_server_runtime::SignedContextIdentity::new(
+                flare_im_server_runtime::SignedActorType::User,
                 "alice",
                 "app-a",
                 "r",

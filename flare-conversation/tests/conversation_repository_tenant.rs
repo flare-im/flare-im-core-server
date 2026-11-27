@@ -20,8 +20,8 @@ use flare_conversation::domain::model::{
 use flare_conversation::domain::repository::ConversationRepository;
 use flare_conversation::infrastructure::persistence::PostgresConversationRepository;
 use flare_conversation::infrastructure::persistence::redis_presence::RedisPresenceRepository;
-use flare_server_core::context::Context;
-use flare_server_core::error::{ErrorCode, FlareError};
+use flare_im_server_runtime::context::Context;
+use flare_im_server_runtime::error::{ErrorCode, FlareError};
 use sqlx::postgres::PgPoolOptions;
 
 type Domain = flare_conversation::domain::service::ConversationDomainService<

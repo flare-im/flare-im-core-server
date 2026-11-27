@@ -4,7 +4,9 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use chrono::TimeZone;
-use flare_core::common::conversation::{
+use flare_im_server_runtime::context::Context;
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result, require_user_id};
+use flare_im_transport::common::conversation::{
     generate_ai_conversation_id, generate_broadcast_conversation_id,
     generate_channel_conversation_id, generate_customer_conversation_id,
     generate_group_conversation_id, generate_single_chat_conversation_id,
@@ -12,8 +14,6 @@ use flare_core::common::conversation::{
 };
 use flare_proto::common::Message;
 use flare_proto::common::message_content::Content;
-use flare_server_core::context::Context;
-use flare_server_core::error::{ErrorBuilder, ErrorCode, Result, require_user_id};
 use tracing::{debug, warn};
 use uuid::Uuid;
 
@@ -38,8 +38,8 @@ fn member_read_viewer(ctx: &Context) -> Option<&str> {
     let internal = ctx.actor().is_some_and(|actor| {
         matches!(
             actor.actor_type,
-            flare_server_core::context::ActorType::Service
-                | flare_server_core::context::ActorType::System
+            flare_im_server_runtime::context::ActorType::Service
+                | flare_im_server_runtime::context::ActorType::System
         )
     });
     if internal {
@@ -993,7 +993,7 @@ impl<CR: ConversationRepository, PR: PresenceRepository, MP: MessageProvider>
         caller: &str,
     ) -> Result<Option<crate::domain::model::read_receipt::ReadWatermarks>> {
         use crate::domain::model::read_receipt::{READ_RECEIPT_MEMBER_LIMIT, ReadWatermarks};
-        if !flare_core::common::conversation::is_group_chat_conversation(conversation_id) {
+        if !flare_im_transport::common::conversation::is_group_chat_conversation(conversation_id) {
             return Ok(None);
         }
         let members = self

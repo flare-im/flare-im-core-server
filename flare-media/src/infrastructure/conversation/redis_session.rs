@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use chrono::{DateTime, Duration, Utc};
-use flare_server_core::error::{ErrorCode, Result, map_infra_error};
+use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
 use redis::AsyncCommands;
 use redis::aio::ConnectionManager;
 use tokio::sync::Mutex;
@@ -242,7 +242,7 @@ impl UploadSessionStore for RedisUploadSessionStore {
                 tokio::time::sleep(update_backoff(attempt)).await;
             }
         }
-        Err(flare_server_core::flare_err!(
+        Err(flare_im_server_runtime::flare_err!(
             ErrorCode::ServiceUnavailable,
             "upload session is being updated concurrently; retry"
         ))
@@ -625,7 +625,7 @@ mod tests {
         let err = replicas[1]
             .update_session(&base.upload_id, &|current| {
                 current.uploaded_parts.clear();
-                Err(flare_server_core::flare_err!(
+                Err(flare_im_server_runtime::flare_err!(
                     ErrorCode::InvalidParameter,
                     "rejected"
                 ))

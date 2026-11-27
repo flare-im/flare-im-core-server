@@ -115,7 +115,7 @@ mod tests {
             &self,
             tenant_id: &str,
             _now_ms: i64,
-        ) -> flare_server_core::error::Result<ConnectionBuildSummary> {
+        ) -> flare_im_server_runtime::error::Result<ConnectionBuildSummary> {
             self.asked.lock().unwrap().push(tenant_id.to_string());
             Ok(ConnectionBuildSummary {
                 rows: vec![
@@ -161,7 +161,7 @@ mod tests {
     fn signed_for<T>(payload: T, tenant_id: &str, subject: &str, audience: &str) -> Request<T> {
         let key = SigningKey::from_bytes(&[71; 32]);
         let private = key.to_pkcs8_pem(Default::default()).unwrap();
-        let signer = flare_server_core::TokenService::from_ed25519_private_key(
+        let signer = flare_im_server_runtime::TokenService::from_ed25519_private_key(
             &private,
             flare_im_core_service_kit::control_auth::PLATFORM_ISSUER,
             60,

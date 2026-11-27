@@ -15,7 +15,7 @@ mod resource_bridge;
 
 use std::sync::Arc;
 
-use flare_server_core::error::Result;
+use flare_im_server_runtime::error::Result;
 
 use crate::application::handlers::tenant_notice_relay::TenantNoticeRelay;
 use crate::infrastructure::persistence::PostgresTenantProjectionRepository;
@@ -73,7 +73,7 @@ pub(crate) async fn initialize(
     let platform_verifier =
         flare_im_core_service_kit::control_auth::PlatformAssertionVerifier::from_env().map_err(
             |_| {
-                flare_server_core::error::FlareError::system(
+                flare_im_server_runtime::error::FlareError::system(
                     "invalid FLARE_CORE_PLATFORM_PUBLIC_KEY",
                 )
             },
@@ -180,7 +180,7 @@ fn connection_build_stats(
         return Ok(None);
     };
     let client = redis::Client::open(url).map_err(|_| {
-        flare_server_core::error::FlareError::system("invalid connection build Redis URL")
+        flare_im_server_runtime::error::FlareError::system("invalid connection build Redis URL")
     })?;
     Ok(Some(Arc::new(RedisConnectionBuildStats::new(client))))
 }
@@ -198,7 +198,7 @@ fn tenant_notices(
         return Ok(None);
     };
     let client = redis::Client::open(url).map_err(|_| {
-        flare_server_core::error::FlareError::system("invalid tenant notice Redis URL")
+        flare_im_server_runtime::error::FlareError::system("invalid tenant notice Redis URL")
     })?;
     Ok(Some(Arc::new(RedisTenantNotices::new(
         client,

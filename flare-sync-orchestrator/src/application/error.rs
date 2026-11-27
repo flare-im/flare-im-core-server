@@ -1,6 +1,6 @@
 //! 同步编排错误：统一为 `FlareError`，gRPC 层经 `IntoGrpc` / `tonic::Status` 暴露给客户端。
 
-use flare_server_core::error::{ErrorBuilder, ErrorCode, FlareError};
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError};
 
 pub fn discovery_unavailable(service: &str, cause: impl std::fmt::Display) -> FlareError {
     ErrorBuilder::new(

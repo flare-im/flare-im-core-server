@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use flare_im_core_contracts::service_names::MESSAGE_INGEST;
-use flare_server_core::error::{AnyhowContext, Result};
+use flare_im_server_runtime::error::{AnyhowContext, Result};
 use tracing::info;
 
 pub mod config;
@@ -20,7 +20,9 @@ pub fn run() -> Result<()> {
         .thread_stack_size(WORKER_STACK_BYTES)
         .build()
         .map_err(|e| {
-            flare_server_core::error::FlareError::system(format!("message ingest runtime: {e}"))
+            flare_im_server_runtime::error::FlareError::system(format!(
+                "message ingest runtime: {e}"
+            ))
         })?
         .block_on(async {
             let _tracing = flare_im_core_service_kit::tracing::init_tracing_from_config(None)?;
@@ -87,7 +89,7 @@ impl ApplicationBootstrap {
         let mut service_runtime = runtime_plan.service_runtime().add_spawn_with_shutdown(
             "message-ingest-grpc",
             move |shutdown_rx| async move {
-                use flare_server_core::middleware::ContextLayer;
+                use flare_im_server_runtime::middleware::ContextLayer;
 
                 let notification_service = ContextLayer::new()
                     .allow_missing()
@@ -270,7 +272,7 @@ impl ApplicationBootstrap {
             })
             .await
             .map_err(|e| {
-                flare_server_core::error::FlareError::system(format!("runtime error: {}", e))
+                flare_im_server_runtime::error::FlareError::system(format!("runtime error: {}", e))
             })
     }
 }

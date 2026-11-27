@@ -1,8 +1,8 @@
 //! 与 deploy/init.sql、common/message.proto 对齐的持久化辅助
 
 use chrono::{DateTime, Utc};
+use flare_im_server_runtime::error::Result;
 use flare_proto::common::Message;
-use flare_server_core::error::Result;
 use serde_json::{Map, Value};
 
 /// 编码消息内容为字节数组（proto Message.content）

@@ -7,11 +7,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use flare_server_core::context::{Context, Ctx};
-use flare_server_core::error::{ErrorBuilder, ErrorCode, Result};
-use flare_server_core::mq::nats::NatsProducer;
-use flare_server_core::mq::nats::config::{NatsProducerConfig, NatsStreamSpec};
-use flare_server_core::mq::producer::{Producer, ProducerError};
+use flare_im_server_runtime::context::{Context, Ctx};
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
+use flare_im_server_runtime::mq::nats::NatsProducer;
+use flare_im_server_runtime::mq::nats::config::{NatsProducerConfig, NatsStreamSpec};
+use flare_im_server_runtime::mq::producer::{Producer, ProducerError};
 use futures::StreamExt;
 use parking_lot::Mutex;
 
@@ -474,7 +474,7 @@ fn window_from_env(raw: Option<&str>) -> Result<Duration> {
     Ok(Duration::from_secs(secs))
 }
 
-fn config_error(message: String) -> flare_server_core::error::FlareError {
+fn config_error(message: String) -> flare_im_server_runtime::error::FlareError {
     ErrorBuilder::new(ErrorCode::ConfigurationError, message).build_error()
 }
 
@@ -482,7 +482,7 @@ fn config_error(message: String) -> flare_server_core::error::FlareError {
 mod tests {
     use std::sync::atomic::AtomicU32;
 
-    use flare_server_core::mq::producer::ProducerMessage;
+    use flare_im_server_runtime::mq::producer::ProducerMessage;
 
     use super::*;
     use crate::event::UsageEvent;

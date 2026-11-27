@@ -24,9 +24,9 @@ use flare_im_core_service_kit::{
     gateway_auth::TenantRuntimeGuard,
     tenant_runtime::{TenantAccessPolicy, TenantRuntimeCache},
 };
-use flare_server_core::error::{ErrorBuilder, ErrorCode};
-use flare_server_core::grpc::middleware::signed_context::VerifiedContext;
-use flare_server_core::{
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode};
+use flare_im_server_runtime::grpc::middleware::signed_context::VerifiedContext;
+use flare_im_server_runtime::{
     AuthError, AuthenticatedPrincipal, SignedActorType, SignedContextSigner, SignedContextVerifier,
     SignedFirstContextLayer, TokenValidationRequest, TokenValidator,
 };
@@ -82,7 +82,7 @@ impl FakeOrchestrator {
     fn record<T>(&self, rpc: &'static str, request: &tonic::Request<T>) {
         let claims = request
             .extensions()
-            .get::<flare_server_core::context::Ctx>()
+            .get::<flare_im_server_runtime::context::Ctx>()
             .and_then(|ctx| ctx.get_data::<VerifiedContext>())
             .and_then(VerifiedContext::claims)
             .expect("the boundary only admits verified calls");

@@ -20,11 +20,11 @@ use flare_im_core_capability_core::plugin::runtime::{
 use flare_im_core_capability_core::plugin::state::SharedState;
 use flare_im_core_contracts::Ctx;
 use flare_im_core_message_pipeline::{ConversationType, PushRepository, RecipientRepository};
+use flare_im_server_runtime::error::Result;
 use flare_orchestrator::application::handlers::EventHandler;
 use flare_orchestrator::domain::service::EventDomainService;
 use flare_orchestrator::domain::service::event_domain_service::SequenceAllocatorPort;
 use flare_proto::common::{Event, EventType, Message, PluginStateEvent, PushEnvelope};
-use flare_server_core::error::Result;
 use flare_storage_reader::MessageStorage;
 use flare_storage_reader::infrastructure::persistence::optimized_postgres_store::OptimizedPostgresMessageStorageImpl;
 use flare_storage_reader::infrastructure::persistence::postgres_base::PostgresBaseStorage;
@@ -173,7 +173,7 @@ impl PluginStateEventSink for InProcessOrchestrator {
 }
 
 fn ctx() -> Ctx {
-    Arc::new(flare_server_core::Context::with_request_id("pg-test").with_tenant_id(TENANT))
+    Arc::new(flare_im_server_runtime::Context::with_request_id("pg-test").with_tenant_id(TENANT))
 }
 
 fn vote(version: u64, counts: [u64; 2], voters: u64) -> SharedState {

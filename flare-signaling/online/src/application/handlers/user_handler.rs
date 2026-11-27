@@ -12,7 +12,7 @@ use flare_grpc_proto::signaling::online::{
 
 use crate::domain::repository::ConversationRepository;
 use crate::domain::service::UserService;
-use flare_server_core::error::Result;
+use flare_im_server_runtime::error::Result;
 
 #[derive(Clone)]
 pub struct OnlineUserHandler<R: ConversationRepository + Send + Sync> {

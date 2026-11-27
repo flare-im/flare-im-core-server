@@ -1,6 +1,6 @@
 //! Access Gateway 配置
 //!
-//! 连接与稳定性相关项（max_connections、heartbeat、auth_timeout、send_timeout）对接 flare-core
+//! 连接与稳定性相关项（max_connections、heartbeat、auth_timeout、send_timeout）对接 flare-im-transport
 //! ServerConfig，便于扩容连接数与调优消息收发稳定性；可通过环境变量覆盖。
 
 use flare_im_core_contracts::utils::normalize_tenant_id;
@@ -10,8 +10,8 @@ use flare_im_core_service_kit::config::{
 };
 use flare_im_core_service_kit::gateway::require_secure_token_secret;
 use flare_im_core_service_kit::tenant_runtime::TenantAccessPolicy;
-use flare_server_core::auth::AuthProviderMode;
-use flare_server_core::error::{ErrorBuilder, ErrorCode, FlareError, Result};
+use flare_im_server_runtime::auth::AuthProviderMode;
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError, Result};
 
 use crate::domain::service::{DeliveryWatchConfig, SyncPullRateLimitConfig};
 
@@ -54,10 +54,10 @@ pub struct AccessGatewayConfig {
     pub enable_encryption: bool,
     pub encryption_key: Option<String>,
 
-    // 连接与稳定性（对接 flare-core ServerConfig，便于扩容与调优）
+    // 连接与稳定性（对接 flare-im-transport ServerConfig，便于扩容与调优）
     /// 最大连接数，默认 50_000，可通过 FLARE_CORE_ACCESS_GATEWAY_MAX_CONNECTIONS 覆盖
     pub max_connections: usize,
-    /// 连接空闲超时（秒），默认 300，flare-core 用于清理长时间无活动的连接
+    /// 连接空闲超时（秒），默认 300，flare-im-transport 用于清理长时间无活动的连接
     pub connection_timeout_secs: u64,
     /// 心跳间隔（秒），默认 30
     pub heartbeat_interval_secs: u64,
@@ -65,7 +65,7 @@ pub struct AccessGatewayConfig {
     pub heartbeat_timeout_secs: u64,
     /// 认证超时（秒），默认 30，连接建立后须在此时间内完成认证
     pub auth_timeout_secs: u64,
-    /// 并发握手上限。flare-core 默认 1024——它是**握手闸门**而不是连接总数：
+    /// 并发握手上限。flare-im-transport 默认 1024——它是**握手闸门**而不是连接总数：
     /// 同一时刻最多 N 个连接在做握手，握完即释放名额。网关此前从不设置它，
     /// 于是无论 fd 和 max_connections 调到多大，接入速率都被 1024 卡住
     /// （压测实测：fd 给到 30 万、max_connections 给到 25 万，网关持有的
@@ -234,7 +234,7 @@ impl AccessGatewayConfig {
             .ok()
             .and_then(|v| v.parse::<u64>().ok())
             .unwrap_or(30);
-        // 默认从 flare-core 的 1024 提到 16384：握手是短暂动作，闸门开大不会
+        // 默认从 flare-im-transport 的 1024 提到 16384：握手是短暂动作，闸门开大不会
         // 常驻占用资源，但闸门太小会直接封死接入速率上限。
         let max_handshake_concurrency =
             std::env::var("FLARE_CORE_ACCESS_GATEWAY_MAX_HANDSHAKE_CONCURRENCY")

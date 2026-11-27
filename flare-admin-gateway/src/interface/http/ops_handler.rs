@@ -6,7 +6,6 @@
 //! 设备、在线状态、推送决策链四条敏感读也记一条审计日志。每次下游调用都受
 //! `FLARE_CORE_ADMIN_GATEWAY_GRPC_REQUEST_TIMEOUT_SECS` 限时。
 use axum::{Json, extract::Extension, http::HeaderMap};
-use flare_core_base::context::keys;
 use flare_grpc_proto::capability::SetTenantCapabilitySwitchRequest;
 use flare_grpc_proto::conversation::{
     AdminGetConversationRequest, AdminListConversationsRequest, AdminListParticipantsRequest,
@@ -18,11 +17,12 @@ use flare_grpc_proto::signaling::online::{
 use flare_im_core_service_kit::clients::{
     AdminGrpcClients, CapabilityAdminClientWrapper, CapabilityDownstreamConfig,
 };
-use flare_server_core::{
+use flare_im_server_runtime::{
     AuthenticatedPrincipal,
     error::{ErrorBuilder, ErrorCode, FlareError},
     http::{ApiResponse, HttpApiError, Result},
 };
+use flare_im_server_runtime_base::context::keys;
 use std::sync::Arc;
 
 use super::admin_auth_middleware::VerifiedStaffContext;

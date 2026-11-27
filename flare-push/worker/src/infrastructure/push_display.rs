@@ -28,6 +28,7 @@ use flare_im_core_contracts::domain::push_policy::{
 use flare_im_notify_rules::text::{
     Lang, Phrase, count_prefix, digest_text, mentions_already, phrase,
 };
+use flare_im_server_runtime::error::{ErrorCode, FlareError};
 use flare_proto::PushTaskEnvelope;
 use flare_proto::common::event::Payload as EventPayload;
 use flare_proto::common::message_content::Content;
@@ -35,7 +36,6 @@ use flare_proto::common::{
     AlertClass, ContentVisibility, ConversationType, MessageSource, NotificationPreview,
     PushDisposition, PushTaskPayloadKind,
 };
-use flare_server_core::error::{ErrorCode, FlareError};
 use prost::Message as _;
 use serde_json::{Map, Value};
 

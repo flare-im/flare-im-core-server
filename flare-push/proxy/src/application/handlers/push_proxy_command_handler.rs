@@ -6,8 +6,8 @@ use flare_grpc_proto::push::{
     PushCapabilityRequest, PushCustomRequest, PushMessageRequest, PushNotificationRequest,
 };
 use flare_im_core_contracts::Ctx;
+use flare_im_server_runtime::error::Result;
 use flare_proto::common::DeviceHandoff;
-use flare_server_core::error::Result;
 use tracing::instrument;
 
 use crate::domain::ports::PushEnqueuePort;

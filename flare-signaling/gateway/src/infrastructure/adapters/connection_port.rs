@@ -7,8 +7,6 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use flare_core::server::DeviceOwner;
-use flare_core::server::connection::{ConnectionManagerTrait, TraitConnectionInfo};
 use flare_grpc_proto::signaling::online::online_service_client::OnlineServiceClient;
 use flare_grpc_proto::signaling::online::{
     GetOnlineStatusRequest, GetOnlineStatusResponse, HeartbeatRequest, HeartbeatResponse,
@@ -18,10 +16,12 @@ use flare_grpc_proto::signaling::online::{
 use flare_im_core_contracts::service_names::{SIGNALING_ONLINE, get_service_name};
 use flare_im_core_contracts::utils::normalize_tenant_id;
 use flare_im_core_service_kit::ServiceClient;
-use flare_server_core::error::{ErrorBuilder, ErrorCode, Result};
-use flare_server_core::{
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
+use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, set_signed_context_token,
 };
+use flare_im_transport::server::DeviceOwner;
+use flare_im_transport::server::connection::{ConnectionManagerTrait, TraitConnectionInfo};
 use tokio::sync::Mutex;
 use tonic::transport::Channel;
 
@@ -232,14 +232,14 @@ impl ConnectionRepository {
                         .build_error()
                     })?;
             let Some(discover) = discover else {
-                return Err(flare_server_core::error::FlareError::system(
+                return Err(flare_im_server_runtime::error::FlareError::system(
                     "Service discovery not configured; explicit static Signaling Online route unavailable",
                 ));
             };
             *service_client_guard = Some(ServiceClient::new(discover));
         }
         let service_client = service_client_guard.as_mut().ok_or_else(|| {
-            flare_server_core::error::FlareError::system(
+            flare_im_server_runtime::error::FlareError::system(
                 "Service client not initialized".to_string(),
             )
         })?;
@@ -375,7 +375,7 @@ impl IConnectionPort for ConnectionRepository {
         tenant_id: &str,
         user_id: &str,
     ) -> Result<Vec<DomainConnectionInfo>> {
-        // flare-core 的用户索引按（租户，用户）建立，这里只拿到本租户的连接；下面仍逐条核对认证状态与租户
+        // flare-im-transport 的用户索引按（租户，用户）建立，这里只拿到本租户的连接；下面仍逐条核对认证状态与租户
         let connection_ids = self
             .connection_manager
             .get_user_connections(&DeviceOwner::new(Some(tenant_id), user_id))
@@ -585,9 +585,9 @@ fn is_distribution(value: &str) -> bool {
 }
 
 /// Online 登录失败的网关侧错误。租户闸门的拒绝（PERMISSION_DENIED，`TENANT_UNAVAILABLE`）保留为
-/// 类型化的权限拒绝，一路交给 flare-core，由它在 CONNECT_ACK 之后给客户端下发同一个原因；其余失败
+/// 类型化的权限拒绝，一路交给 flare-im-transport，由它在 CONNECT_ACK 之后给客户端下发同一个原因；其余失败
 /// 仍按「Online 不可用」处理，状态文本只进 details，不会下发给客户端。
-fn online_login_error(status: tonic::Status) -> flare_server_core::error::FlareError {
+fn online_login_error(status: tonic::Status) -> flare_im_server_runtime::error::FlareError {
     if status.code() == tonic::Code::PermissionDenied
         && status.message() == AUTH_FAILURE_MSG_TENANT_UNAVAILABLE
     {

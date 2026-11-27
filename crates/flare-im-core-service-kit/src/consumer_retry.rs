@@ -11,7 +11,7 @@
 
 use std::time::Duration;
 
-use flare_server_core::mq::consumer::{ConsumerConfig, RetryBackoff};
+use flare_im_server_runtime::mq::consumer::{ConsumerConfig, RetryBackoff};
 
 /// 重试次数上限：首投加全部重试不得超过 JetStream 消费者的 `max_deliver`（默认 16），否则
 /// broker 先停止投递，消息既不送达也不进 DLQ。

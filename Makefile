@@ -47,7 +47,7 @@ lint:
 check: check-dashboard-metrics check-dockerfile-build-args
 	$(CARGO) check
 
-# 面板与告警只能引用源码里注册过的指标与标签（依赖同级仓库 flare-server-core、flare-core）。
+# 面板与告警只能引用源码里注册过的指标与标签（依赖同级仓库 flare-im-server-runtime、flare-im-transport）。
 check-dashboard-metrics:
 	bash scripts/check_dashboard_metrics.sh
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts -p 'test_check_dashboard_metrics.py'

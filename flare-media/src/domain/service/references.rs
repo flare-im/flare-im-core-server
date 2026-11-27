@@ -120,13 +120,13 @@ impl MediaService {
         let limit = if limit == 0 { 100 } else { limit.min(1000) };
 
         let Some(store) = &self.metadata_store else {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::ServiceUnavailable,
                 "media metadata store is not configured"
             ));
         };
         if self.object_repo.is_none() && self.local_store.is_none() {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::ServiceUnavailable,
                 "media object storage is not configured"
             ));

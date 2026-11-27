@@ -1,7 +1,7 @@
 use base64::Engine;
 use chrono::Utc;
+use flare_im_server_runtime::error::Result;
 use flare_proto::common::{Event, EventType, MessageStatus};
-use flare_server_core::error::Result;
 use prost::Message as ProstMessage;
 use serde_json::{Value, json};
 use sqlx::{Pool, Postgres, Row};
@@ -216,8 +216,8 @@ impl OperationStore {
             .ok()
             .filter(|seq| *seq > 0)
             .ok_or_else(|| {
-                flare_server_core::flare_err!(
-                    flare_server_core::error::ErrorCode::InvalidParameter,
+                flare_im_server_runtime::flare_err!(
+                    flare_im_server_runtime::error::ErrorCode::InvalidParameter,
                     "edit event requires a positive signed 64-bit sequence"
                 )
             })?;
@@ -252,7 +252,7 @@ impl OperationStore {
             }
             None => {
                 tx.rollback().await?;
-                return Err(flare_server_core::error::FlareError::system(format!(
+                return Err(flare_im_server_runtime::error::FlareError::system(format!(
                     "Message not found: {} (tenant_id: {}).",
                     message_id, tenant_id
                 )));
@@ -390,8 +390,8 @@ impl OperationStore {
         event_seq: u64,
     ) -> Result<()> {
         if event_seq == 0 || event_seq > i64::MAX as u64 {
-            return Err(flare_server_core::flare_err!(
-                flare_server_core::error::ErrorCode::InvalidParameter,
+            return Err(flare_im_server_runtime::flare_err!(
+                flare_im_server_runtime::error::ErrorCode::InvalidParameter,
                 "reaction requires a positive signed 64-bit sequence"
             ));
         }
@@ -405,8 +405,8 @@ impl OperationStore {
         .fetch_optional(&mut *tx)
         .await?
         .ok_or_else(|| {
-            flare_server_core::flare_err!(
-                flare_server_core::error::ErrorCode::DatabaseError,
+            flare_im_server_runtime::flare_err!(
+                flare_im_server_runtime::error::ErrorCode::DatabaseError,
                 "reaction target has not been archived"
             )
         })?;
@@ -504,7 +504,7 @@ impl OperationStore {
             .ok()
             .filter(|version| *version > 0)
             .ok_or_else(|| {
-                flare_server_core::error::FlareError::system(
+                flare_im_server_runtime::error::FlareError::system(
                     "plugin state version out of range".to_string(),
                 )
             })?;

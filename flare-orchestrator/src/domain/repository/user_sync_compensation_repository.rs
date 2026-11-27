@@ -4,7 +4,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use async_trait::async_trait;
 use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::utils::normalize_optional_tenant_id;
-use flare_server_core::error::Result;
+use flare_im_server_runtime::error::Result;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -156,7 +156,7 @@ fn normalized_user_ids(user_ids: &[String]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_server_core::Context;
+    use flare_im_server_runtime::Context;
     use std::sync::Arc;
 
     /// 缺租户的上下文不建补偿任务，不再落到租户 "0"（W11-T）；显式租户 "0" 照常。

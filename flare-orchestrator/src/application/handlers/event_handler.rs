@@ -23,7 +23,7 @@ use tracing::instrument;
 use crate::domain::PersistenceMode;
 use crate::domain::service::event_domain_service::SequenceAllocatorPort;
 use crate::domain::service::{EventAdmission, EventDomainService};
-use flare_server_core::error::Result;
+use flare_im_server_runtime::error::Result;
 
 /// 事件处理器（编排层）
 pub struct EventHandler<PR = MqPushRepository, SA = SequenceAllocator>
@@ -71,8 +71,8 @@ fn parse_event_slow_log_ms(raw: Option<&str>) -> u64 {
 /// 事件的租户只来自上下文；缺失即拒绝，不再按租户 "0" 分配 seq 与发布（显式的 "0" 照常）。
 fn event_tenant(ctx: &Ctx) -> Result<String> {
     normalize_optional_tenant_id(ctx.tenant_id()).ok_or_else(|| {
-        flare_server_core::flare_err!(
-            flare_server_core::error::ErrorCode::InvalidParameter,
+        flare_im_server_runtime::flare_err!(
+            flare_im_server_runtime::error::ErrorCode::InvalidParameter,
             "tenant required to handle a message event"
         )
     })
@@ -260,7 +260,7 @@ where
 mod tests {
     use super::{event_tenant, parse_event_slow_log_ms};
     use flare_im_core_contracts::Ctx;
-    use flare_server_core::Context;
+    use flare_im_server_runtime::Context;
     use std::sync::Arc;
 
     /// ExecuteEvent 与内部事件入口在上下文缺租户时拒绝，不按租户 "0" 处理（W11-T）。
@@ -275,7 +275,7 @@ mod tests {
             let error = event_tenant(&ctx).expect_err("no tenant");
             assert_eq!(
                 error.code(),
-                Some(flare_server_core::error::ErrorCode::InvalidParameter)
+                Some(flare_im_server_runtime::error::ErrorCode::InvalidParameter)
             );
         }
         for tenant in ["tenant-a", "0"] {
@@ -309,11 +309,11 @@ mod read_ack_admission_tests {
     use crate::domain::service::event_domain_service::SequenceAllocatorPort;
     use flare_im_core_contracts::Ctx;
     use flare_im_core_message_pipeline::{ConversationType, PushRepository};
+    use flare_im_server_runtime::Context;
+    use flare_im_server_runtime::error::{FlareError, Result};
     use flare_proto::common::{
         Event, EventType, Message, PushEnvelope, ReadReceiptEvent, event::Payload,
     };
-    use flare_server_core::Context;
-    use flare_server_core::error::{FlareError, Result};
     use std::collections::HashMap;
     use std::future::Future;
     use std::pin::Pin;
@@ -643,8 +643,8 @@ mod read_ack_admission_tests {
                 .with_tenant_id("tenant-a")
                 .with_user_id(user)
                 .with_actor(
-                    flare_server_core::context::ActorContext::new(user)
-                        .with_type(flare_server_core::context::ActorType::User),
+                    flare_im_server_runtime::context::ActorContext::new(user)
+                        .with_type(flare_im_server_runtime::context::ActorType::User),
                 ),
         )
     }
@@ -656,13 +656,13 @@ mod read_ack_admission_tests {
             CARD_POST_KID, STATE_PUBLISH_ROLE, STATE_PUBLISHER_ID,
         };
         let key = ed25519_dalek::SigningKey::from_bytes(&[29; 32]);
-        let signer = flare_server_core::SignedContextSigner::from_private_key(
+        let signer = flare_im_server_runtime::SignedContextSigner::from_private_key(
             &key.to_pkcs8_pem(Default::default()).unwrap(),
         )
         .unwrap()
         .with_kid(CARD_POST_KID)
         .unwrap();
-        let mut keys = flare_server_core::auth::KeySet::empty();
+        let mut keys = flare_im_server_runtime::auth::KeySet::empty();
         keys.insert(
             CARD_POST_KID,
             &key.verifying_key()
@@ -672,8 +672,8 @@ mod read_ack_admission_tests {
         .unwrap();
         let token = signer
             .sign(
-                &flare_server_core::SignedContextIdentity::new(
-                    flare_server_core::SignedActorType::System,
+                &flare_im_server_runtime::SignedContextIdentity::new(
+                    flare_im_server_runtime::SignedActorType::System,
                     STATE_PUBLISHER_ID,
                     "tenant-a",
                     request_id,
@@ -685,9 +685,9 @@ mod read_ack_admission_tests {
         carrier
             .metadata_mut()
             .insert("x-flare-ctx", token.parse().unwrap());
-        flare_server_core::grpc::middleware::signed_context::verify_signed_context_metadata(
+        flare_im_server_runtime::grpc::middleware::signed_context::verify_signed_context_metadata(
             carrier.metadata(),
-            &flare_server_core::SignedContextVerifier::from_key_set(keys),
+            &flare_im_server_runtime::SignedContextVerifier::from_key_set(keys),
         )
         .unwrap()
     }
@@ -911,7 +911,7 @@ mod read_ack_admission_tests {
                 .expect_err("another member's operation");
             assert_eq!(
                 error.code(),
-                Some(flare_server_core::error::ErrorCode::PermissionDenied)
+                Some(flare_im_server_runtime::error::ErrorCode::PermissionDenied)
             );
         }
         assert_eq!(h.allocated_seqs(), 0);
@@ -1290,7 +1290,7 @@ mod read_ack_admission_tests {
             .expect_err("no such stored message");
         assert_eq!(
             error.code(),
-            Some(flare_server_core::error::ErrorCode::ServiceUnavailable)
+            Some(flare_im_server_runtime::error::ErrorCode::ServiceUnavailable)
         );
         // A named conversation is kept and checked against the stored message.
         let elsewhere = EditMessageRequest {
@@ -1308,7 +1308,7 @@ mod read_ack_admission_tests {
             .expect_err("another conversation than the message's");
         assert_eq!(
             error.code(),
-            Some(flare_server_core::error::ErrorCode::PermissionDenied)
+            Some(flare_im_server_runtime::error::ErrorCode::PermissionDenied)
         );
         assert_eq!(h.allocated_seqs(), 8);
     }

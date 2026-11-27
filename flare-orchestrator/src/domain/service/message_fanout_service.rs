@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use flare_im_core_contracts::Ctx;
 use flare_im_core_message_pipeline::{MqPushRepository, PushRepository};
+use flare_im_server_runtime::error::Result;
 use flare_proto::common::Message;
-use flare_server_core::error::Result;
 use tracing::instrument;
 
 use crate::domain::repository::{
@@ -329,13 +329,13 @@ mod tests {
         HEADER_INLINE_EVENTS_TRUNCATED,
     };
     use flare_im_core_contracts::constants::topics::{TOPIC_MESSAGE_CREATED, TOPIC_PUSH_EVENTS};
+    use flare_im_server_runtime::Context;
+    use flare_im_server_runtime::error::Result as FlareResult;
+    use flare_im_server_runtime::mq::producer::{Producer, ProducerError, ProducerMessage};
     use flare_proto::common::{
         ConversationType as ProtoConversationType, EventType, MqEnvelope, MqPayloadKind,
         TextContent, message_content, mq_envelope,
     };
-    use flare_server_core::Context;
-    use flare_server_core::error::Result as FlareResult;
-    use flare_server_core::mq::producer::{Producer, ProducerError, ProducerMessage};
     use prost::Message as _;
     use std::collections::HashMap;
     use std::sync::Mutex;
@@ -424,7 +424,7 @@ mod tests {
             _occurred_at_ms: i64,
         ) -> FlareResult<()> {
             if self.fail {
-                return Err(flare_server_core::error::FlareError::system(
+                return Err(flare_im_server_runtime::error::FlareError::system(
                     "injected user sync failure".to_string(),
                 ));
             }
@@ -443,7 +443,7 @@ mod tests {
             _occurred_at_ms: i64,
         ) -> FlareResult<u64> {
             if self.fail {
-                return Err(flare_server_core::error::FlareError::system(
+                return Err(flare_im_server_runtime::error::FlareError::system(
                     "injected user sync failure".to_string(),
                 ));
             }

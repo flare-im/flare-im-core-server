@@ -24,7 +24,7 @@ use flare_im_core_service_kit::discovery::{
     StaticChannelPolicy, invalidate_static_channel_on_transport_failure, resolve_grpc_channel,
     static_grpc_endpoint,
 };
-use flare_server_core::{
+use flare_im_server_runtime::{
     AuthenticatedPrincipal, SignedActorType, SignedContextIdentity,
     context::Ctx,
     error::{ErrorBuilder, ErrorCode},
@@ -219,10 +219,11 @@ pub(super) struct PushTokenCaller {
 
 impl PushTokenCaller {
     pub(super) fn request<T>(&self, payload: T) -> Result<tonic::Request<T>> {
-        let mut request = flare_server_core::request_with_context(payload, &self.ctx);
-        flare_server_core::set_signed_context_token(&mut request, &self.signed_context).map_err(
-            |_| GatewayError::internal("PUSH_SIGNING_FAILED", "internal identity signing failed"),
-        )?;
+        let mut request = flare_im_server_runtime::request_with_context(payload, &self.ctx);
+        flare_im_server_runtime::set_signed_context_token(&mut request, &self.signed_context)
+            .map_err(|_| {
+                GatewayError::internal("PUSH_SIGNING_FAILED", "internal identity signing failed")
+            })?;
         Ok(request)
     }
 }

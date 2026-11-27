@@ -7,7 +7,7 @@ use flare_im_core_contracts::ConnectionEvent;
 
 pub trait ConnectionEventPublisher: Send + Sync {
     /// 发布连接领域事件（ConnectionRegistered / ConnectionKicked / ConnectionDisconnected）
-    async fn publish(&self, event: &ConnectionEvent) -> flare_server_core::error::Result<()>;
+    async fn publish(&self, event: &ConnectionEvent) -> flare_im_server_runtime::error::Result<()>;
 }
 
 /// 默认无操作实现（Rust 2024：避免 `dyn ConnectionEventPublisher`）
@@ -15,7 +15,10 @@ pub trait ConnectionEventPublisher: Send + Sync {
 pub struct NoopConnectionEventPublisher;
 
 impl ConnectionEventPublisher for NoopConnectionEventPublisher {
-    async fn publish(&self, _event: &ConnectionEvent) -> flare_server_core::error::Result<()> {
+    async fn publish(
+        &self,
+        _event: &ConnectionEvent,
+    ) -> flare_im_server_runtime::error::Result<()> {
         Ok(())
     }
 }

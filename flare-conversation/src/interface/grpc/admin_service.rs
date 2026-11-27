@@ -12,10 +12,10 @@ use flare_grpc_proto::conversation::{
     AdminListConversationsResponse, AdminListParticipantsRequest, AdminListParticipantsResponse,
 };
 use flare_im_core_service_kit::staff_context::{VerifiedStaff, require_staff};
+use flare_im_server_runtime::SignedContextVerifier;
+use flare_im_server_runtime::auth::core_admin::permission::CONVERSATIONS_READ;
+use flare_im_server_runtime::error::grpc::IntoGrpc;
 use flare_proto::common::ConversationDetail;
-use flare_server_core::SignedContextVerifier;
-use flare_server_core::auth::core_admin::permission::CONVERSATIONS_READ;
-use flare_server_core::error::grpc::IntoGrpc;
 use tonic::{Request, Response, Status};
 
 use super::shared::{domain_to_conversation_detail, participant_domain_to_proto};
@@ -158,9 +158,9 @@ mod tests {
     use ed25519_dalek::SigningKey;
     use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
     use flare_im_core_service_kit::control_auth::{CORE_PROJECTION_AUDIENCE, PLATFORM_ISSUER};
-    use flare_server_core::auth::{KeySet, kid};
-    use flare_server_core::error::Result as FlareResult;
-    use flare_server_core::{SignedActorType, SignedContextIdentity, SignedContextSigner};
+    use flare_im_server_runtime::auth::{KeySet, kid};
+    use flare_im_server_runtime::error::Result as FlareResult;
+    use flare_im_server_runtime::{SignedActorType, SignedContextIdentity, SignedContextSigner};
     use tonic::Code;
 
     use super::*;
@@ -411,7 +411,7 @@ mod tests {
         // 未签名的租户/actor 元数据与平台断言都不是身份。
         let mut forged = Request::new(get("g-a"));
         let (private, _) = pem([63; 32]);
-        let assertion = flare_server_core::TokenService::from_ed25519_private_key(
+        let assertion = flare_im_server_runtime::TokenService::from_ed25519_private_key(
             &private,
             PLATFORM_ISSUER,
             60,
@@ -431,7 +431,7 @@ mod tests {
             code(conversations.admin_get_conversation(forged).await),
             Code::Unauthenticated
         );
-        let control = flare_server_core::TokenService::from_ed25519_private_key(
+        let control = flare_im_server_runtime::TokenService::from_ed25519_private_key(
             &private,
             PLATFORM_ISSUER,
             60,

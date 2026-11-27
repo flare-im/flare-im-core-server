@@ -2,7 +2,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use flare_im_core_contracts::domain::push_policy::conversation_collapse_key;
-use flare_server_core::error::FlareError;
+use flare_im_server_runtime::error::FlareError;
 
 use super::super::tests::{
     MockConversationOnlineIndexReader, MockDeviceBindings, MockOnlineStatusReader,
@@ -71,7 +71,7 @@ impl Membership {
 impl NotifyPolicyRepository for Membership {
     async fn preferences_for(
         &self,
-        _ctx: &flare_server_core::context::Ctx,
+        _ctx: &flare_im_server_runtime::context::Ctx,
         conversation_id: &str,
         user_ids: &[String],
     ) -> std::result::Result<HashMap<String, NotifyPreference>, FlareError> {
@@ -94,7 +94,7 @@ impl NotifyPolicyRepository for Membership {
 
     async fn all_participants(
         &self,
-        _ctx: &flare_server_core::context::Ctx,
+        _ctx: &flare_im_server_runtime::context::Ctx,
         _conversation_id: &str,
         _cap: usize,
     ) -> std::result::Result<Option<HashMap<String, NotifyPreference>>, FlareError> {
@@ -103,7 +103,7 @@ impl NotifyPolicyRepository for Membership {
 
     async fn notification_subscribers(
         &self,
-        _ctx: &flare_server_core::context::Ctx,
+        _ctx: &flare_im_server_runtime::context::Ctx,
         _conversation_id: &str,
     ) -> std::result::Result<Vec<String>, FlareError> {
         Ok(Vec::new())
@@ -111,7 +111,7 @@ impl NotifyPolicyRepository for Membership {
 
     async fn participant_page(
         &self,
-        _ctx: &flare_server_core::context::Ctx,
+        _ctx: &flare_im_server_runtime::context::Ctx,
         _conversation_id: &str,
         _cursor: &str,
         _limit: usize,
@@ -132,7 +132,7 @@ struct Messages {
 impl MessageLookupRepository for Messages {
     async fn message_at(
         &self,
-        _ctx: &flare_server_core::context::Ctx,
+        _ctx: &flare_im_server_runtime::context::Ctx,
         conversation_id: &str,
         seq: u64,
         user_id: &str,
@@ -178,7 +178,7 @@ impl Recent {
 impl RecentConversationRepository for Recent {
     async fn recent_conversations(
         &self,
-        _ctx: &flare_server_core::context::Ctx,
+        _ctx: &flare_im_server_runtime::context::Ctx,
         user_id: &str,
         since: i64,
         limit: usize,

@@ -14,8 +14,8 @@ use flare_grpc_proto::capability::{
 };
 use flare_im_core_contracts::utils::normalize_tenant_id;
 use flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals;
-use flare_server_core::auth::{SignedActorType, SignedContextVerifier};
-use flare_server_core::grpc::middleware::signed_context::{
+use flare_im_server_runtime::auth::{SignedActorType, SignedContextVerifier};
+use flare_im_server_runtime::grpc::middleware::signed_context::{
     VerifiedContext, verify_signed_context_metadata,
 };
 use tonic::{Request, Response, Status};
@@ -208,7 +208,7 @@ mod tests {
     use ed25519_dalek::SigningKey;
     use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
     use flare_grpc_proto::capability::RealtimeUsers;
-    use flare_server_core::{SignedContextIdentity, SignedContextSigner};
+    use flare_im_server_runtime::{SignedContextIdentity, SignedContextSigner};
     use std::sync::Mutex;
 
     #[derive(Default)]

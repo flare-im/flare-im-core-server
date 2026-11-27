@@ -2,7 +2,7 @@
 //!
 //! 用于封装应用层到接口层的数据传输
 //!
-//! 错误处理：使用 flare_server_core::error::Result 和 FlareError
+//! 错误处理：使用 flare_im_server_runtime::error::Result 和 FlareError
 
 use flare_grpc_proto::signaling::router::RouteMetadata;
 use std::collections::HashMap;

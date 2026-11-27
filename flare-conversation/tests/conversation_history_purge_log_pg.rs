@@ -18,7 +18,7 @@ use flare_conversation::domain::model::{
 };
 use flare_conversation::infrastructure::persistence::PostgresConversationRepository;
 use flare_conversation::infrastructure::persistence::redis_presence::RedisPresenceRepository;
-use flare_server_core::context::Context;
+use flare_im_server_runtime::context::Context;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 

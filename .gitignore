@@ -44,7 +44,7 @@ release/dist/
 logs/
 *.pid
 
-# 本地开发证书(用 flare-core 的 rcgen 自生成,勿提交)
+# 本地开发证书(用 flare-im-transport 的 rcgen 自生成,勿提交)
 certs/
 
 # 代码索引工具的本机缓存（随每次索引变动，不进仓）

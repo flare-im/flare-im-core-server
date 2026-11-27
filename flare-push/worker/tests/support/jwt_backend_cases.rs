@@ -1,5 +1,5 @@
 //! JWT 后端互验的共用用例。两个测试二进制各自先定下进程级默认 provider（`super::setup`），再跑这些用例：
-//! flare-server-core 签验的 HS256 接入令牌与 EdDSA 令牌，在 server-core 的 provider 与 aws-lc 后端下逐字节相同、
+//! flare-im-server-runtime 签验的 HS256 接入令牌与 EdDSA 令牌，在 server-core 的 provider 与 aws-lc 后端下逐字节相同、
 //! 互相可验；算法混淆一律被拒；过期、签发时间与 nbf 的判定与后端无关。
 
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -11,11 +11,11 @@ use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use ed25519_dalek::SigningKey;
 use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
-use flare_push_worker::infrastructure::vendor_jwt::sign_vendor_jwt;
-use flare_server_core::{
+use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, SignedContextVerifier,
     TokenService,
 };
+use flare_push_worker::infrastructure::vendor_jwt::sign_vendor_jwt;
 use jsonwebtoken::crypto::aws_lc::DEFAULT_PROVIDER as AWS_LC;
 use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation};
 use serde_json::json;

@@ -1,8 +1,8 @@
 //! Cell 签名上下文（`x-flare-ctx`）的验签公钥集：`FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS` 叠加在
-//! `FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY` 之上（见 flare-server-core `KeySet`）。
+//! `FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY` 之上（见 flare-im-server-runtime `KeySet`）。
 
-use flare_server_core::SignedContextVerifier;
-use flare_server_core::error::{FlareError, Result};
+use flare_im_server_runtime::SignedContextVerifier;
+use flare_im_server_runtime::error::{FlareError, Result};
 
 /// 读验签公钥集。没有配置时告警并返回 `None`，`consumer` 的接口据此一律拒绝（fail closed）；
 /// 配置了但解析不了时启动失败。

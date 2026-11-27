@@ -7,7 +7,7 @@ mod push_client;
 mod resolver;
 mod storage_client;
 
-use flare_server_core::error::{ErrorBuilder, ErrorCode, FlareError, Result};
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError, Result};
 use serde::Deserialize;
 use std::sync::Arc;
 use std::time::Duration;
@@ -19,7 +19,7 @@ pub use capability_client::{CapabilityAdminClientWrapper, CapabilityDownstreamCo
 pub use conversation_client::{
     ConversationManageServiceClientWrapper, ConversationReadServiceClientWrapper,
 };
-pub use flare_server_core::context::Ctx;
+pub use flare_im_server_runtime::context::Ctx;
 pub use media_client::{MediaCaller, MediaServiceClientWrapper};
 pub use message_client::{
     MessageActionServiceClientWrapper, MessageEventServiceClientWrapper,
@@ -280,7 +280,7 @@ fn optional_static_fallback(uri: &str) -> Option<String> {
 #[cfg(test)]
 mod request_timeout_tests {
     use super::{DOWNSTREAM_REQUEST_TIMED_OUT, bounded_request};
-    use flare_server_core::error::{ErrorCode, FlareError};
+    use flare_im_server_runtime::error::{ErrorCode, FlareError};
     use std::time::Duration;
 
     /// 超时回 `DEADLINE_EXCEEDED`；按 `FlareError` 取结果的调用方拿到 `OperationTimeout`

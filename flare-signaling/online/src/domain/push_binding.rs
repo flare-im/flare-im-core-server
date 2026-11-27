@@ -7,7 +7,7 @@
 //! 只在「服务端有意结束会话」时吊销。普通断开、客户端登出、心跳过期、托管、网关失联清扫都不是：
 //! 那些设备的登录仍然有效，推送正是它们的通道。
 
-use flare_server_core::error::Result;
+use flare_im_server_runtime::error::Result;
 
 /// 吊销原因（诊断用）。[`Self::as_str`] 是推送侧约定的小写蛇形取值。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

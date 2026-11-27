@@ -2,7 +2,7 @@
 
 ## 概述
 
-本模块提供统一的服务发现和注册功能，基于 `flare-server-core` 的通用服务发现接口，从配置文件中自动读取配置并构建服务注册和发现实例。
+本模块提供统一的服务发现和注册功能，基于 `flare-im-server-runtime` 的通用服务发现接口，从配置文件中自动读取配置并构建服务注册和发现实例。
 
 ## 特性
 
@@ -30,7 +30,7 @@
 └────────────────────┬────────────────────────────────────┘
                      │
 ┌────────────────────▼────────────────────────────────────┐
-│         flare-server-core::discovery (通用层)             │
+│         flare-im-server-runtime::discovery (通用层)             │
 │  ┌──────────┬──────────┬──────────┬──────────┐         │
 │  │  Etcd    │  Consul  │   DNS    │   Mesh   │         │
 │  └──────────┴──────────┴──────────┴──────────┘         │
@@ -259,4 +259,4 @@ Consul endpoint；正式模板仍须提供完整静态地址并跑真实消息 s
 
 ## 相关文档
 
-- [flare-server-core 服务发现文档](https://github.com/flare-im/flare-im-server-runtime/blob/main/flare-core-transport/src/discovery/README.md)
+- [flare-im-server-runtime 服务发现文档](https://github.com/flare-im/flare-im-server-runtime/blob/main/flare-im-server-runtime-transport/src/discovery/README.md)

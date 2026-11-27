@@ -32,7 +32,7 @@ body:
     attributes:
       label: 你觉得它属于哪一层 / Which layer do you think it belongs to
       description: |
-        传输（flare-core）/ 服务端（flare-im-core）/ 客户端核心（flare-im-core-sdk）/ UI Kit / 其他。
+        传输（flare-im-transport）/ 服务端（flare-im-core）/ 客户端核心（flare-im-core-sdk）/ UI Kit / 其他。
         不确定也没关系，写「不确定」即可——分层判断本来就是维护者的活。
       placeholder: 不确定
     validations:

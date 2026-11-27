@@ -14,17 +14,17 @@ use std::sync::Arc;
 use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::utils::normalize_optional_tenant_id;
 use flare_im_core_hooks::hooks::HookDispatcher;
+use flare_im_server_runtime::error::AnyhowContext;
+use flare_im_server_runtime::error::ErrorCode;
+use flare_im_server_runtime::flare_err;
 use flare_proto::common::Message;
-use flare_server_core::error::AnyhowContext;
-use flare_server_core::error::ErrorCode;
-use flare_server_core::flare_err;
 use tracing::instrument;
 
 use super::builder::{
     apply_draft_to_request, build_draft_from_request, build_hook_context,
     build_hook_context_from_ctx, merge_context,
 };
-use flare_server_core::error::Result;
+use flare_im_server_runtime::error::Result;
 
 /// Hook 执行结果
 pub struct HookExecutionContext {
@@ -124,8 +124,8 @@ mod tests {
     use flare_im_core_hooks::hooks::{
         HookMetadata, HookRegistry, HookSelector, MessageDraft, PreSendDecision, PreSendHook,
     };
-    use flare_server_core::context::Context;
-    use flare_server_core::error::{ErrorBuilder, FlareError};
+    use flare_im_server_runtime::context::Context;
+    use flare_im_server_runtime::error::{ErrorBuilder, FlareError};
 
     struct PolicyDenial;
 

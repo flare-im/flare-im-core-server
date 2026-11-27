@@ -142,7 +142,7 @@ class HttpGateSafetyTests(unittest.TestCase):
         self.assertFalse(gate.echoes("anything", ""))
 
     def test_success_requires_the_core_envelope(self):
-        # flare-server-core ApiResponse::success serializes code 0.
+        # flare-im-server-runtime ApiResponse::success serializes code 0.
         self.assertEqual(gate.successful_data((200, {}, b'{"code":0,"data":{"file_id":"fixture"}}')), {"file_id": "fixture"})
         for response in [(200, {}, b'{"code":500,"data":null}'), (200, {}, b'{"code":0}'),
                          (200, {}, b'{"code":0,"data":null}'), (201, {}, b'{"code":0,"data":{}}'),

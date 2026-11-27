@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use crate::Ctx;
 use async_trait::async_trait;
-use flare_server_core::error::{ErrorBuilder, FlareError, Result};
+use flare_im_server_runtime::error::{ErrorBuilder, FlareError, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
 

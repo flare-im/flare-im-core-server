@@ -19,8 +19,8 @@ use flare_conversation::infrastructure::persistence::PostgresConversationReposit
 use flare_conversation::infrastructure::persistence::message_cache::MessageCacheInvalidator;
 use flare_conversation::infrastructure::persistence::redis_presence::RedisPresenceRepository;
 use flare_grpc_proto::conversation::PurgeConversationHistoryRequest;
-use flare_server_core::context::Context;
-use flare_server_core::error::ErrorCode;
+use flare_im_server_runtime::context::Context;
+use flare_im_server_runtime::error::ErrorCode;
 use prost::Message as _;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
@@ -350,7 +350,7 @@ impl MessageCacheInvalidator for RecordingInvalidator {
         _tenant_id: &str,
         _conversation_id: &str,
         message_ids: &[String],
-    ) -> flare_server_core::error::Result<()> {
+    ) -> flare_im_server_runtime::error::Result<()> {
         let mut sorted = message_ids.to_vec();
         sorted.sort();
         self.calls.lock().unwrap().push(sorted);

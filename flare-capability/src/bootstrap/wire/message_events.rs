@@ -4,7 +4,7 @@ use crate::{
     application::handlers::message_events::MessageEventHandler,
     domain::capability::CapabilityPolicyBackend,
 };
-use flare_server_core::{
+use flare_im_server_runtime::{
     error::{FlareError, Result},
     mq::{
         NatsConsumerConfig, NatsProducerConfig,
@@ -107,7 +107,7 @@ pub(super) async fn tasks(
         })
         .collect::<Vec<_>>();
     let streams = if streams.is_empty() {
-        flare_server_core::mq::nats::default_stream_specs()
+        flare_im_server_runtime::mq::nats::default_stream_specs()
     } else {
         streams
     };

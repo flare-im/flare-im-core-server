@@ -157,7 +157,7 @@ impl MediaLocalStore for Files {
     }
     async fn read(&self, key: &str) -> Result<Vec<u8>> {
         self.0.lock().unwrap().get(key).cloned().ok_or_else(|| {
-            flare_server_core::flare_err!(ErrorCode::MessageNotFound, "file not found")
+            flare_im_server_runtime::flare_err!(ErrorCode::MessageNotFound, "file not found")
         })
     }
     async fn delete(&self, key: &str) -> Result<()> {
@@ -256,7 +256,7 @@ pub(crate) fn ctx(tenant: &str, user: &str) -> Context {
     Context::root()
         .with_tenant_id(tenant)
         .with_user_id(user)
-        .with_actor(flare_server_core::context::ActorContext::new(user))
+        .with_actor(flare_im_server_runtime::context::ActorContext::new(user))
 }
 
 struct VisibleAttachmentReader {
@@ -277,7 +277,7 @@ impl crate::domain::repository::MediaObjectRepository for AttachmentObjects {
     }
     async fn presign_object(&self, _: &str, _: i64) -> Result<String> {
         if self.fail {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::ServiceUnavailable,
                 "signing unavailable"
             ));
@@ -306,7 +306,7 @@ impl crate::domain::repository::MessageAttachmentReader for VisibleAttachmentRea
         sequence: i64,
     ) -> Result<Option<flare_proto::common::Message>> {
         if self.unavailable {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::ServiceUnavailable,
                 "reader unavailable"
             ));
@@ -830,7 +830,7 @@ async fn multipart_requires_session_tenant_and_owner_before_io_or_abort() {
 /// 也不能以该用户名义上传。公开文件仍按租户可读。
 #[tokio::test]
 async fn employee_and_service_principals_never_count_as_the_im_owner() {
-    use flare_server_core::context::{ActorContext, ActorType};
+    use flare_im_server_runtime::context::{ActorContext, ActorType};
     let f = Fixture::new();
     let owner = ctx("tenant-a", "1001");
     let data = b"owner bytes";

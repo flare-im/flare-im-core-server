@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use crate::domain::model::Event;
 use flare_im_core_contracts::Ctx;
-use flare_server_core::error::{ErrorCode, Result, map_infra_error};
-use flare_server_core::flare_err;
+use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
+use flare_im_server_runtime::flare_err;
 use tracing::instrument;
 
 use crate::domain::repository::{ArchiveStoreRepository, EventStreamRepository, StoredEventMatch};
@@ -113,7 +113,7 @@ mod tests {
     use super::*;
     use crate::domain::model::{EventPayload, EventType, RecallPayload};
     use flare_im_core_contracts::utils::Context;
-    use flare_server_core::error::Result as AnyhowResult;
+    use flare_im_server_runtime::error::Result as AnyhowResult;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     struct NoopArchiveRepository;

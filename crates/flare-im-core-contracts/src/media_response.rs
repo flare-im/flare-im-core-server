@@ -1,7 +1,7 @@
 //! Bounded HTTP response options shared by object-store signing and local media delivery.
 use std::collections::HashMap;
 
-use flare_server_core::error::{ErrorCode, Result};
+use flare_im_server_runtime::error::{ErrorCode, Result};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MediaResponseHeaders {
@@ -20,7 +20,7 @@ impl MediaResponseHeaders {
                 || value.len() > 1024
                 || value.bytes().any(|byte| !(0x20..=0x7e).contains(&byte))
             {
-                return Err(flare_server_core::flare_err!(
+                return Err(flare_im_server_runtime::flare_err!(
                     ErrorCode::InvalidParameter,
                     "invalid media response header value"
                 ));
@@ -28,7 +28,7 @@ impl MediaResponseHeaders {
             if name.eq_ignore_ascii_case("cache-control")
                 && !matches!(value.as_str(), "no-store" | "private, no-store")
             {
-                return Err(flare_server_core::flare_err!(
+                return Err(flare_im_server_runtime::flare_err!(
                     ErrorCode::InvalidParameter,
                     "media cache override must remain private and uncacheable"
                 ));
@@ -37,14 +37,14 @@ impl MediaResponseHeaders {
                 "content-type" => &mut result.content_type,
                 "cache-control" => &mut result.cache_control,
                 _ => {
-                    return Err(flare_server_core::flare_err!(
+                    return Err(flare_im_server_runtime::flare_err!(
                         ErrorCode::InvalidParameter,
                         "unsupported media response header"
                     ));
                 }
             };
             if slot.replace(value.clone()).is_some() {
-                return Err(flare_server_core::flare_err!(
+                return Err(flare_im_server_runtime::flare_err!(
                     ErrorCode::InvalidParameter,
                     "duplicate media response header"
                 ));
@@ -61,7 +61,7 @@ impl MediaResponseHeaders {
             .as_ref()
             .is_some_and(|value| !value.eq_ignore_ascii_case(authoritative))
         {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::InvalidParameter,
                 "media content type override differs from stored metadata"
             ));
@@ -85,7 +85,7 @@ impl MediaResponseHeaders {
 /// never become response-header syntax or filesystem paths on the recipient.
 pub fn attachment_content_disposition(file_name: &str) -> Result<String> {
     if file_name.len() > 1024 || file_name.chars().any(char::is_control) {
-        return Err(flare_server_core::flare_err!(
+        return Err(flare_im_server_runtime::flare_err!(
             ErrorCode::InvalidParameter,
             "invalid media download filename"
         ));

@@ -13,19 +13,19 @@ struct LocationOnlyBucket;
 #[async_trait::async_trait]
 impl MediaObjectRepository for LocationOnlyBucket {
     async fn put_object(&self, _context: &UploadContext<'_>) -> Result<String> {
-        Err(flare_server_core::flare_err!(
+        Err(flare_im_server_runtime::flare_err!(
             ErrorCode::InternalError,
             "upload-url must not write objects"
         ))
     }
     async fn delete_object(&self, _object_path: &str) -> Result<()> {
-        Err(flare_server_core::flare_err!(
+        Err(flare_im_server_runtime::flare_err!(
             ErrorCode::InternalError,
             "upload-url must not delete objects"
         ))
     }
     async fn presign_object(&self, _object_path: &str, _expires_in: i64) -> Result<String> {
-        Err(flare_server_core::flare_err!(
+        Err(flare_im_server_runtime::flare_err!(
             ErrorCode::InternalError,
             "upload-url must not sign reads"
         ))

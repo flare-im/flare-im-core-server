@@ -4,7 +4,7 @@
 use crate::domain::repository::connection_builds::{ConnectionBuildStats, ConnectionBuildSummary};
 use flare_im_core_service_kit::gateway::connection_builds::read_tenant_builds;
 use flare_im_core_service_kit::redis_connection::{RedisConnectionLimits, SharedRedisConnection};
-use flare_server_core::error::{FlareError, Result};
+use flare_im_server_runtime::error::{FlareError, Result};
 
 pub struct RedisConnectionBuildStats {
     connection: SharedRedisConnection,

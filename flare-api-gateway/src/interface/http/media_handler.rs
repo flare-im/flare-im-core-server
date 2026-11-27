@@ -22,7 +22,7 @@ pub async fn require_media_identity(
 ) -> axum::response::Response {
     let valid = request
         .extensions()
-        .get::<flare_server_core::AuthenticatedPrincipal>()
+        .get::<flare_im_server_runtime::AuthenticatedPrincipal>()
         .is_some_and(|principal| {
             !principal.user_id.trim().is_empty()
                 && principal.tenant_id.as_deref().is_some_and(|tenant| {
@@ -31,7 +31,7 @@ pub async fn require_media_identity(
         });
     if !valid {
         return flare_im_core_service_kit::gateway_auth::auth_error_response(
-            flare_server_core::AuthError::Forbidden(
+            flare_im_server_runtime::AuthError::Forbidden(
                 "media requires a tenant-bound user identity".to_string(),
             ),
             "api-gateway",

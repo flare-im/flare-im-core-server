@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use flare_im_core_service_kit::config::PostgresInstanceConfig;
-use flare_server_core::error::{ErrorCode, FlareError, Result, map_infra_error};
+use flare_im_server_runtime::error::{ErrorCode, FlareError, Result, map_infra_error};
 use serde_json::Value;
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{FromRow, PgPool, Row};
@@ -90,13 +90,13 @@ impl TryFrom<MediaAssetRow> for MediaFileMetadata {
         Ok(MediaFileMetadata {
             owner_id: row.owner_id,
             owner_kind: row.owner_kind.parse::<MediaOwnerKind>().map_err(|_| {
-                flare_server_core::flare_err!(
+                flare_im_server_runtime::flare_err!(
                     ErrorCode::DeserializationError,
                     "invalid media owner kind"
                 )
             })?,
             purpose: row.purpose.parse::<MediaPurpose>().map_err(|_| {
-                flare_server_core::flare_err!(
+                flare_im_server_runtime::flare_err!(
                     ErrorCode::DeserializationError,
                     "invalid media purpose"
                 )
@@ -275,7 +275,7 @@ impl PostgresMetadataStore {
 impl MediaMetadataStore for PostgresMetadataStore {
     async fn replace_read_grants(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         file_id: &str,
         users: &[String],
     ) -> Result<()> {
@@ -301,7 +301,7 @@ impl MediaMetadataStore for PostgresMetadataStore {
             Ok(true)
         }.await.map_err(|_|FlareError::system("media grants transaction unavailable"))?;
         if !work {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::MessageNotFound,
                 "media asset not found"
             ));
@@ -310,7 +310,7 @@ impl MediaMetadataStore for PostgresMetadataStore {
     }
     async fn has_read_grant(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         file_id: &str,
         user: &str,
     ) -> Result<bool> {
@@ -320,7 +320,7 @@ impl MediaMetadataStore for PostgresMetadataStore {
     }
     async fn list_registered(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         prefix: &str,
         after: &str,
         limit: u32,
@@ -343,7 +343,7 @@ impl MediaMetadataStore for PostgresMetadataStore {
     }
     async fn save_metadata(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         metadata: &MediaFileMetadata,
     ) -> Result<()> {
         let metadata_json = Self::metadata_to_json(&metadata.metadata)?;
@@ -449,7 +449,7 @@ impl MediaMetadataStore for PostgresMetadataStore {
 
     async fn load_metadata(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         file_id: &str,
     ) -> Result<Option<MediaFileMetadata>> {
         let tenant_id = crate::domain::service::require_tenant(ctx)?;
@@ -493,7 +493,7 @@ impl MediaMetadataStore for PostgresMetadataStore {
 
     async fn load_by_hash(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         sha256: &str,
     ) -> Result<Option<MediaFileMetadata>> {
         let tenant_id = crate::domain::service::require_tenant(ctx)?;
@@ -547,7 +547,7 @@ impl MediaMetadataStore for PostgresMetadataStore {
 
     async fn delete_metadata(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         file_id: &str,
     ) -> Result<()> {
         let tenant_id = crate::domain::service::require_tenant(ctx)?;
@@ -578,7 +578,7 @@ impl MediaMetadataStore for PostgresMetadataStore {
 
     async fn list_orphaned_assets(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         before: DateTime<Utc>,
         limit: u32,
     ) -> Result<Vec<MediaFileMetadata>> {
@@ -640,7 +640,7 @@ impl MediaMetadataStore for PostgresMetadataStore {
 
     async fn claim_orphaned_asset(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         file_id: &str,
         before: DateTime<Utc>,
     ) -> Result<Option<Box<dyn OrphanAssetClaim>>> {
@@ -716,7 +716,7 @@ impl MediaMetadataStore for PostgresMetadataStore {
 
     async fn update_status(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         file_id: &str,
         status: MediaAssetStatus,
         grace_expires_at: Option<DateTime<Utc>>,
@@ -755,7 +755,7 @@ impl MediaReferenceStore for PostgresMetadataStore {
         let metadata_json = Self::metadata_to_json(&reference.metadata)?;
         let tenant_id = crate::domain::service::validate_tenant(&reference.tenant_id)?;
         if tenant_id.is_empty() {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::InvalidParameter,
                 "tenant_id is required for media reference"
             ));
@@ -792,7 +792,7 @@ impl MediaReferenceStore for PostgresMetadataStore {
                     "failed to abort media reference creation",
                 )
             })?;
-            return Err(flare_server_core::flare_err_details!(
+            return Err(flare_im_server_runtime::flare_err_details!(
                 ErrorCode::MessageNotFound,
                 "metadata not found",
                 reference.file_id.clone()
@@ -847,7 +847,7 @@ impl MediaReferenceStore for PostgresMetadataStore {
 
     async fn delete_reference(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         reference_id: &str,
     ) -> Result<bool> {
         let tenant_id = crate::domain::service::require_tenant(ctx)?;
@@ -870,7 +870,7 @@ impl MediaReferenceStore for PostgresMetadataStore {
 
     async fn delete_any_reference(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         file_id: &str,
     ) -> Result<Option<String>> {
         let tenant_id = crate::domain::service::require_tenant(ctx)?;
@@ -901,7 +901,7 @@ impl MediaReferenceStore for PostgresMetadataStore {
 
     async fn delete_all_references(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         file_id: &str,
     ) -> Result<u64> {
         let tenant_id = crate::domain::service::require_tenant(ctx)?;
@@ -924,7 +924,7 @@ impl MediaReferenceStore for PostgresMetadataStore {
 
     async fn list_references(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         file_id: &str,
     ) -> Result<Vec<MediaReference>> {
         let tenant_id = crate::domain::service::require_tenant(ctx)?;
@@ -962,7 +962,7 @@ impl MediaReferenceStore for PostgresMetadataStore {
 
     async fn count_references(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         file_id: &str,
     ) -> Result<u64> {
         let tenant_id = crate::domain::service::require_tenant(ctx)?;
@@ -989,7 +989,7 @@ impl MediaReferenceStore for PostgresMetadataStore {
 
     async fn reference_exists(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         file_id: &str,
         namespace: &str,
         owner_id: &str,

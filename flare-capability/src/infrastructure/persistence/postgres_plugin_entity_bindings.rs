@@ -5,7 +5,7 @@
 use crate::domain::repository::plugin_state::{
     ClaimedBinding, EntityBinding, MessageBinding, PluginEntityBindingStore,
 };
-use flare_server_core::error::{FlareError, Result};
+use flare_im_server_runtime::error::{FlareError, Result};
 use sqlx::PgPool;
 use std::sync::Arc;
 

@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use flare_core_base::config::LayeredConfig;
+use flare_im_server_runtime_base::config::LayeredConfig;
 
 /// 能力 gRPC 的运行时护栏：负载、超时、滥用防护。
 #[derive(Debug, Clone)]

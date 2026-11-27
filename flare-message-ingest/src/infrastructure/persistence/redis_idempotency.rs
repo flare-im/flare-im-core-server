@@ -16,8 +16,8 @@ use tokio::sync::OnceCell;
 use crate::domain::repository::ingest_idempotency::{
     IdempotencyBegin, IdempotentRecord, IngestIdempotencyStore,
 };
+use flare_im_server_runtime::error::{FlareError, Result};
 use flare_proto::common::SendAckDurability;
-use flare_server_core::error::{FlareError, Result};
 
 const PENDING_MARKER: &str = "PENDING";
 

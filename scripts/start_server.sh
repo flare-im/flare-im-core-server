@@ -437,7 +437,7 @@ echo ""
 GATEWAY_MODE="${1:-single}"  # 默认单网关模式
 VERBOSE_LOG_MODE=""           # 第二参数 trace|debug 时启用全量 RUST_LOG=trace（仅排障）
 
-# 与 flare-server-core `default_env_filter` 同类项对齐：默认业务 info，ORM/MQ/gRPC 栈降噪。
+# 与 flare-im-server-runtime `default_env_filter` 同类项对齐：默认业务 info，ORM/MQ/gRPC 栈降噪。
 # 勿默认 trace：会覆盖 TOML 降噪并让 sqlx 等把 logs/ 撑到数 GB。
 IM_CORE_DEFAULT_RUST_LOG='info,hyper=warn,reqwest=warn,h2=warn,rdkafka=warn,tower=warn,tokio=warn,sqlx=warn,tantivy=warn,async_nats=warn,tonic=warn,redis=warn'
 

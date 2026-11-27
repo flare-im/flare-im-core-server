@@ -3,7 +3,7 @@
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
 use flare_im_core_service_kit::clients::MediaCaller;
-use flare_server_core::{
+use flare_im_server_runtime::{
     AuthenticatedPrincipal,
     context::Ctx,
     error::{ErrorBuilder, ErrorCode},

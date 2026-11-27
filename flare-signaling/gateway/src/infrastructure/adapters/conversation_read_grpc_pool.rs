@@ -5,7 +5,7 @@ use flare_im_core_contracts::service_names::{ACCESS_GATEWAY, CONVERSATION, get_s
 use flare_im_core_service_kit::discovery::{
     connect_grpc_channel_resilient, connect_static_channel,
 };
-use flare_server_core::error::{ErrorBuilder, ErrorCode, Result};
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
 use tokio::sync::Mutex;
 use tonic::transport::Channel;
 
@@ -15,7 +15,7 @@ pub struct ConversationReadGrpcPool {
     service_name: String,
     client: Mutex<Option<ConversationReadServiceClient<Channel>>>,
     /// 代已认证连接读会话列表、以网关服务身份读成员时签 `x-flare-ctx`（Cell 私钥）。
-    signer: Option<flare_server_core::SignedContextSigner>,
+    signer: Option<flare_im_server_runtime::SignedContextSigner>,
     static_endpoint: Option<String>,
 }
 
@@ -38,7 +38,10 @@ impl ConversationReadGrpcPool {
         self
     }
 
-    pub fn with_signer(mut self, signer: Option<flare_server_core::SignedContextSigner>) -> Self {
+    pub fn with_signer(
+        mut self,
+        signer: Option<flare_im_server_runtime::SignedContextSigner>,
+    ) -> Self {
         self.signer = signer;
         self
     }
@@ -63,7 +66,7 @@ impl ConversationReadGrpcPool {
         payload: T,
         tenant_id: Option<&str>,
     ) -> Result<tonic::Request<T>> {
-        use flare_server_core::context::{ActorContext, ActorType, Context};
+        use flare_im_server_runtime::context::{ActorContext, ActorType, Context};
 
         const READ_FANOUT_ACTOR: &str = "gateway-read-fanout";
         let Some(signer) = self.signer.as_ref() else {
@@ -74,7 +77,7 @@ impl ConversationReadGrpcPool {
             let internal_ctx = base
                 .with_user_id(READ_FANOUT_ACTOR)
                 .with_actor(ActorContext::new(READ_FANOUT_ACTOR).with_type(ActorType::Service));
-            return Ok(flare_server_core::client::request_with_context(
+            return Ok(flare_im_server_runtime::client::request_with_context(
                 payload,
                 &internal_ctx,
             ));
@@ -95,8 +98,8 @@ impl ConversationReadGrpcPool {
             tenant_id,
             ctx.request_id(),
         )?;
-        let mut request = flare_server_core::client::request_with_context(payload, &ctx);
-        flare_server_core::set_signed_context_token(&mut request, &token)?;
+        let mut request = flare_im_server_runtime::client::request_with_context(payload, &ctx);
+        flare_im_server_runtime::set_signed_context_token(&mut request, &token)?;
         Ok(request)
     }
 
@@ -228,10 +231,10 @@ impl Default for ConversationReadGrpcPool {
 mod tests {
     use ed25519_dalek::SigningKey;
     use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
-    use flare_server_core::grpc::middleware::signed_context::{
+    use flare_im_server_runtime::grpc::middleware::signed_context::{
         VerifiedContext, verify_signed_context_metadata,
     };
-    use flare_server_core::{SignedActorType, SignedContextSigner, SignedContextVerifier};
+    use flare_im_server_runtime::{SignedActorType, SignedContextSigner, SignedContextVerifier};
 
     use super::*;
 

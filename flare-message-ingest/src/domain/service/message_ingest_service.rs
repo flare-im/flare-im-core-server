@@ -17,8 +17,8 @@ use std::sync::Arc;
 use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::abstractions::decorator::{MessageDecorator, NoopMessageDecorator};
 use flare_im_core_seq::SequenceAllocator;
+use flare_im_server_runtime::{flare_err, flare_err_details};
 use flare_proto::common::Message;
-use flare_server_core::{flare_err, flare_err_details};
 use tracing::instrument;
 
 use crate::domain::model::{MessageDefaults, MessageSubmission};
@@ -30,7 +30,7 @@ use flare_im_core_message_pipeline::MqPushRepository;
 use flare_im_core_message_pipeline::{
     CompositeMessageValidationStrategy, MessageValidationStrategy, ValidationContext,
 };
-use flare_server_core::error::{ErrorCode, Result};
+use flare_im_server_runtime::error::{ErrorCode, Result};
 
 /// 消息摄入服务。
 pub struct MessageIngestService {

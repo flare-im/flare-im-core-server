@@ -1,5 +1,5 @@
 use super::*;
-use flare_server_core::Context;
+use flare_im_server_runtime::Context;
 use std::sync::Arc;
 
 #[test]
@@ -204,8 +204,8 @@ use crate::infrastructure::persistence::postgres_base::PostgresBaseStorage;
 use ed25519_dalek::SigningKey;
 use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
 use flare_im_core_service_kit::control_auth::{CORE_PROJECTION_AUDIENCE, PLATFORM_ISSUER};
-use flare_server_core::auth::{KeySet, kid};
-use flare_server_core::{SignedContextIdentity, SignedContextSigner};
+use flare_im_server_runtime::auth::{KeySet, kid};
+use flare_im_server_runtime::{SignedContextIdentity, SignedContextSigner};
 
 const GATEWAY_KEY: [u8; 32] = [47; 32];
 const HOOK_KEY: [u8; 32] = [48; 32];
@@ -334,7 +334,7 @@ async fn codes_of(
 async fn admin_retrieval_requires_the_forwarded_staff_context() {
     let handler = unreachable_store_handler(Some(staff_verifier()));
     let unsigned = [("x-tenant-id", "tenant-a"), ("x-user-id", "employee-1")];
-    let platform = flare_server_core::TokenService::from_ed25519_private_key(
+    let platform = flare_im_server_runtime::TokenService::from_ed25519_private_key(
         &pem([49; 32]).0,
         PLATFORM_ISSUER,
         60,
@@ -603,8 +603,8 @@ async fn the_admin_tenant_comes_from_the_signed_context_only() {
 /// INTERNAL（系统错误的原文里就是数据库报文）。
 #[test]
 fn storage_failures_are_classified_and_never_carry_their_text() {
-    use flare_server_core::error::{ErrorCode, FlareError, map_infra_error};
-    use flare_server_core::flare_err;
+    use flare_im_server_runtime::error::{ErrorCode, FlareError, map_infra_error};
+    use flare_im_server_runtime::flare_err;
     const RAW: &str = "relation \"messages\" leak-marker-77 at 10.0.0.7:5432";
     let cases: Vec<(FlareError, tonic::Code)> = vec![
         (
@@ -669,8 +669,8 @@ fn storage_failures_are_classified_and_never_carry_their_text() {
 /// 都把 MessageNotFound 回 NOT_FOUND。
 #[test]
 fn not_found_is_only_an_answer_for_lookups() {
-    use flare_server_core::error::ErrorCode;
-    use flare_server_core::flare_err;
+    use flare_im_server_runtime::error::ErrorCode;
+    use flare_im_server_runtime::flare_err;
     let missing = flare_err!(ErrorCode::MessageNotFound, "message m1 at 10.0.0.7");
     assert_eq!(
         storage_failure(&missing, StorageRead::Lookup).code(),
@@ -778,26 +778,26 @@ fn signed_request<T>(payload: T, actor_type: SignedActorType, actor: &str) -> Re
 }
 
 /// 经真实验签得到的上下文（带 `VerifiedContext`），与读接口边界放行后处理器拿到的相同。
-fn signed_ctx(actor_type: SignedActorType, actor: &str) -> flare_server_core::context::Ctx {
+fn signed_ctx(actor_type: SignedActorType, actor: &str) -> flare_im_server_runtime::context::Ctx {
     let key = SigningKey::from_bytes(&[61; 32]);
-    let signer = flare_server_core::SignedContextSigner::from_private_key(
+    let signer = flare_im_server_runtime::SignedContextSigner::from_private_key(
         &key.to_pkcs8_pem(Default::default()).unwrap(),
     )
     .unwrap();
-    let verifier = flare_server_core::SignedContextVerifier::from_public_key(
+    let verifier = flare_im_server_runtime::SignedContextVerifier::from_public_key(
         &key.verifying_key()
             .to_public_key_pem(Default::default())
             .unwrap(),
     )
     .unwrap();
     let token = signer
-        .sign(&flare_server_core::SignedContextIdentity::new(
+        .sign(&flare_im_server_runtime::SignedContextIdentity::new(
             actor_type, actor, "tenant-a", "req-bind",
         ))
         .unwrap();
     let mut metadata = tonic::metadata::MetadataMap::new();
     metadata.insert("x-flare-ctx", token.parse().unwrap());
-    flare_server_core::grpc::middleware::signed_context::verify_signed_context_metadata(
+    flare_im_server_runtime::grpc::middleware::signed_context::verify_signed_context_metadata(
         &metadata, &verifier,
     )
     .unwrap()
@@ -836,7 +836,7 @@ fn signed_users_read_only_with_their_own_visibility_floor() {
         assert_eq!(bound_read_user(&ctx, String::new()).unwrap(), None);
     }
 
-    let unsigned: flare_server_core::context::Ctx = Arc::new(
+    let unsigned: flare_im_server_runtime::context::Ctx = Arc::new(
         Context::with_request_id("req-legacy")
             .with_tenant_id("tenant-a")
             .with_user_id("alice"),

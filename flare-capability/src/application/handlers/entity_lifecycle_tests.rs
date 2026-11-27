@@ -17,7 +17,7 @@ impl PluginAuthorizationReader for Projection {
     async fn plugin_snapshot(
         &self,
         tenant: &str,
-    ) -> flare_server_core::error::Result<Option<Arc<PluginRuntimeSnapshot>>> {
+    ) -> flare_im_server_runtime::error::Result<Option<Arc<PluginRuntimeSnapshot>>> {
         Ok(self
             .0
             .lock()
@@ -87,7 +87,7 @@ impl EntityLifecycleOutbox for Recorder {
         _: &str,
         _: &str,
         _: Option<&str>,
-    ) -> flare_server_core::error::Result<()> {
+    ) -> flare_im_server_runtime::error::Result<()> {
         Ok(())
     }
     async fn enqueue_unconfirmed(
@@ -97,7 +97,7 @@ impl EntityLifecycleOutbox for Recorder {
         _: &str,
         _: &str,
         _: Duration,
-    ) -> flare_server_core::error::Result<()> {
+    ) -> flare_im_server_runtime::error::Result<()> {
         Ok(())
     }
     async fn post_failed(
@@ -105,14 +105,14 @@ impl EntityLifecycleOutbox for Recorder {
         _: &str,
         _: &str,
         _: &str,
-    ) -> flare_server_core::error::Result<bool> {
+    ) -> flare_im_server_runtime::error::Result<bool> {
         Ok(false)
     }
     async fn claim_due(
         &self,
         _limit: u32,
         _lease: Duration,
-    ) -> flare_server_core::error::Result<Vec<LifecycleTask>> {
+    ) -> flare_im_server_runtime::error::Result<Vec<LifecycleTask>> {
         Ok(std::mem::take(&mut *self.due.lock().unwrap()))
     }
     async fn complete(
@@ -120,7 +120,7 @@ impl EntityLifecycleOutbox for Recorder {
         id: i64,
         outcome: LifecycleOutcome,
         _note: Option<&str>,
-    ) -> flare_server_core::error::Result<()> {
+    ) -> flare_im_server_runtime::error::Result<()> {
         self.completed.lock().unwrap().push((id, outcome));
         Ok(())
     }
@@ -129,7 +129,7 @@ impl EntityLifecycleOutbox for Recorder {
         id: i64,
         _delay: Duration,
         _error: &str,
-    ) -> flare_server_core::error::Result<()> {
+    ) -> flare_im_server_runtime::error::Result<()> {
         self.retried.lock().unwrap().push(id);
         Ok(())
     }

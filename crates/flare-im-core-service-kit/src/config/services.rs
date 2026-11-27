@@ -5,7 +5,7 @@
 use serde::Deserialize;
 
 use super::types::*;
-use flare_server_core::auth::{
+use flare_im_server_runtime::auth::{
     AuthProviderConfig, TrustedIssuerConfig as TrustedTokenIssuerConfig,
 };
 

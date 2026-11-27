@@ -1,6 +1,6 @@
 //! Source-bound initial schema admission and authority checks.
 use crate::{SEEDS, SQL, digest, ensure};
-use flare_server_core::error::{FlareError, Result};
+use flare_im_server_runtime::error::{FlareError, Result};
 use sha2::{Digest, Sha256};
 use sqlx::PgConnection;
 /// The version a fresh initialization creates and every upgrade ends at.

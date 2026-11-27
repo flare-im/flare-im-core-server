@@ -6,8 +6,8 @@
 //! are refused. A service without the Cell public key does not start. Callers that have no inbound
 //! signature to forward sign as their own `Service` actor ([`sign_service_read`]).
 
-use flare_server_core::error::{ErrorBuilder, ErrorCode, FlareError, Result};
-use flare_server_core::{
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError, Result};
+use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, SignedContextVerifier,
     SignedFirstContextLayer,
 };

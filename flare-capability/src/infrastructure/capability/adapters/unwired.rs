@@ -1,7 +1,7 @@
 //! 未接线的占位适配器（单一实现，避免按传输层重复一份空壳）。
 
 use async_trait::async_trait;
-use flare_core_base::context::Ctx;
+use flare_im_server_runtime_base::context::Ctx;
 
 use crate::domain::capability::{
     CapabilityError, ConversationKind, RecipientResolveRequest, RecipientResolveResult,

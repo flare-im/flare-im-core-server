@@ -4,7 +4,7 @@
 
 use async_trait::async_trait;
 use flare_im_core_contracts::Ctx;
-use flare_server_core::error::Result;
+use flare_im_server_runtime::error::Result;
 
 /// 用户会话列表的一页。
 #[derive(Debug, Clone, Default)]

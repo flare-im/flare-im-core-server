@@ -497,7 +497,7 @@ def cmd_send_body(dest, conversation_id, recipient, client_msg_id, text):
 
 
 def cmd_cid(first, second):
-    # Mirrors flare-core generate_single_chat_conversation_id:
+    # Mirrors flare-im-transport generate_single_chat_conversation_id:
     # SHA256("DM:v1:{min}:{max}")[:10] -> Crockford Base32 -> "1A" prefix.
     low, high = (first, second) if first <= second else (second, first)
     digest = hashlib.sha256(f"DM:v1:{low}:{high}".encode()).digest()[:10]

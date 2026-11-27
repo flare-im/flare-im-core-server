@@ -5,8 +5,8 @@
 use std::sync::Arc;
 
 use flare_im_core_contracts::utils::normalize_tenant_id;
-use flare_server_core::SignedContextVerifier;
-use flare_server_core::error::{AnyhowContext, FlareError, Result};
+use flare_im_server_runtime::SignedContextVerifier;
+use flare_im_server_runtime::error::{AnyhowContext, FlareError, Result};
 
 use crate::application::handlers::{
     AckRoutingHandler, DataRoutingHandler, EventRoutingHandler, MessageRoutingHandler,
@@ -53,7 +53,7 @@ pub async fn initialize(
 
     let message_verifier = match std::env::var("FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY") {
         Ok(key) => Some(SignedContextVerifier::from_public_key(&key).map_err(|_| {
-            flare_server_core::error::FlareError::system(
+            flare_im_server_runtime::error::FlareError::system(
                 "invalid FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY for signaling route",
             )
         })?),
@@ -62,7 +62,7 @@ pub async fn initialize(
             None
         }
         Err(std::env::VarError::NotUnicode(_)) => {
-            return Err(flare_server_core::error::FlareError::system(
+            return Err(flare_im_server_runtime::error::FlareError::system(
                 "invalid FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY encoding",
             ));
         }

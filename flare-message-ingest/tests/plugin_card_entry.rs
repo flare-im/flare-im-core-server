@@ -24,6 +24,13 @@ use flare_im_core_message_pipeline::MqPushRepository;
 use flare_im_core_seq::SequenceAllocator;
 use flare_im_core_service_kit::metrics::MessageOrchestratorMetrics;
 use flare_im_core_service_kit::plugin_platform;
+use flare_im_server_runtime::auth::KeySet;
+use flare_im_server_runtime::error::{ErrorCode, Result};
+use flare_im_server_runtime::grpc::middleware::signed_context::verify_signed_context_metadata;
+use flare_im_server_runtime::mq::producer::{Producer, ProducerError, ProducerMessage};
+use flare_im_server_runtime::{
+    Context, SignedActorType, SignedContextIdentity, SignedContextSigner, SignedContextVerifier,
+};
 use flare_message_ingest::application::MessageIngestHandler;
 use flare_message_ingest::application::commands::SendMessageCommand;
 use flare_message_ingest::application::extension::{ExtensionOrchestrator, ExtensionRouting};
@@ -41,13 +48,6 @@ use flare_proto::common::message_content::Content;
 use flare_proto::common::{
     AppCardContent, CustomContent, Message, MessageContent, MessageSource, MessageType, MqEnvelope,
     TextContent, mq_envelope,
-};
-use flare_server_core::auth::KeySet;
-use flare_server_core::error::{ErrorCode, Result};
-use flare_server_core::grpc::middleware::signed_context::verify_signed_context_metadata;
-use flare_server_core::mq::producer::{Producer, ProducerError, ProducerMessage};
-use flare_server_core::{
-    Context, SignedActorType, SignedContextIdentity, SignedContextSigner, SignedContextVerifier,
 };
 use prost::Message as _;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -294,7 +294,7 @@ impl PreSendHook for RewritingHook {
             Rewrite::Refuse => {
                 return PreSendDecision::Reject {
                     error: flare_im_core_hooks::pre_send_rejection(
-                        flare_server_core::error::ErrorBuilder::new(
+                        flare_im_server_runtime::error::ErrorBuilder::new(
                             ErrorCode::OperationFailed,
                             "muted",
                         ),
@@ -459,7 +459,7 @@ fn command(message: Message) -> SendMessageCommand {
     }
 }
 
-fn reason(error: &flare_server_core::error::FlareError) -> String {
+fn reason(error: &flare_im_server_runtime::error::FlareError) -> String {
     error.reason().to_string()
 }
 

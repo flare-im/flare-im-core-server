@@ -32,10 +32,10 @@ use std::env;
 use flare_grpc_proto::access_gateway::{
     PushMessageRequest, PushResponse, access_gateway_client::AccessGatewayClient,
 };
+use flare_im_server_runtime::TokenService;
 use flare_proto::common::{
     Message, MessageContent, MessageSource, MessageType, TextContent, message_content,
 };
-use flare_server_core::TokenService;
 use tonic::Request;
 use tracing::{error, info, warn};
 use uuid::Uuid;

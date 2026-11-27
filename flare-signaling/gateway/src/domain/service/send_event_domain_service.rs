@@ -6,8 +6,8 @@
 
 use std::sync::Arc;
 
-use flare_core::common::error::{Result, TransportError};
 use flare_im_core_contracts::Ctx;
+use flare_im_transport::common::error::{Result, TransportError};
 use tracing::instrument;
 
 use crate::application::commands::SendEventCommand;

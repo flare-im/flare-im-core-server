@@ -10,8 +10,8 @@ use flare_grpc_proto::capability::{PublishTenantNoticeRequest, PublishTenantNoti
 use flare_im_core_contracts::domain::tenant::is_valid_tenant_id;
 use flare_im_core_contracts::utils::normalize_tenant_id;
 use flare_im_core_service_kit::tenant_notice::ALL_TENANTS;
-use flare_server_core::auth::{SignedActorType, SignedContextVerifier};
-use flare_server_core::grpc::middleware::signed_context::{
+use flare_im_server_runtime::auth::{SignedActorType, SignedContextVerifier};
+use flare_im_server_runtime::grpc::middleware::signed_context::{
     VerifiedContext, verify_signed_context_metadata,
 };
 use tonic::metadata::MetadataMap;
@@ -115,7 +115,7 @@ mod tests {
     use crate::domain::model::NoticeOutcome;
     use ed25519_dalek::SigningKey;
     use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
-    use flare_server_core::{SignedContextIdentity, SignedContextSigner};
+    use flare_im_server_runtime::{SignedContextIdentity, SignedContextSigner};
     use std::sync::Mutex;
 
     #[derive(Default)]
@@ -131,7 +131,7 @@ mod tests {
             tenant_id: &str,
             topic: &str,
             version: u64,
-        ) -> flare_server_core::error::Result<NoticeOutcome> {
+        ) -> flare_im_server_runtime::error::Result<NoticeOutcome> {
             let mut last = self.last.lock().unwrap();
             if version <= *last {
                 return Ok(NoticeOutcome {

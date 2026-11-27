@@ -1,4 +1,4 @@
-use flare_server_core::error::Result;
+use flare_im_server_runtime::error::Result;
 use std::future::Future;
 use std::pin::Pin;
 

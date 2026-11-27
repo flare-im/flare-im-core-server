@@ -6,6 +6,7 @@ use flare_grpc_proto::access_gateway;
 use flare_im_core_service_kit::metrics::PushServerMetrics;
 use flare_im_core_service_kit::push_trace::PushTraceRecorder;
 use flare_im_notify_rules::{ConversationKind, Mentioned};
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result, map_infra_error};
 use flare_proto::common::EventEnvelopeDeliveryMode;
 use flare_proto::common::{
     Ack, AckPayload, AlertClass, CustomData, CustomPayload, EventType, NotificationKind,
@@ -13,7 +14,6 @@ use flare_proto::common::{
     PushDisposition, PushEnvelope, PushTaskEnvelope, PushTaskPayloadKind, SystemPayload, ack,
     notification_message, push_envelope,
 };
-use flare_server_core::error::{ErrorBuilder, ErrorCode, Result, map_infra_error};
 use futures::stream::{self, StreamExt};
 use prost::Message as _;
 use tokio::sync::Mutex as AsyncMutex;
@@ -1133,7 +1133,7 @@ impl PushRouterHandler {
 
     async fn load_reachability(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         user_ids: &[String],
     ) -> Result<HashMap<String, UserReachability>> {
         self.online_status
@@ -1155,7 +1155,7 @@ impl PushRouterHandler {
     /// 「该静音的响了一声」远好过「该到的推送没到」。
     async fn notify_preferences(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         conversation_id: &str,
         user_ids: &[String],
     ) -> PreferenceLookup {
@@ -1192,7 +1192,7 @@ impl PushRouterHandler {
     /// 给了 `route` 时，每位接收者的每台设备在决策链里记一条 `route`（绑定读不到时不记）。
     async fn push_target_devices(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         tenant_id: &str,
         user_ids: &[String],
         reachability: &HashMap<String, UserReachability>,
@@ -1248,7 +1248,7 @@ impl PushRouterHandler {
     /// 按在线状态发在线任务，另给每个收件人不活跃的已绑定设备发离线任务。
     async fn publish_targeted_tasks(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         user_ids: &[String],
         reachability: &HashMap<String, UserReachability>,
         template: PushTaskTemplate<'_>,
@@ -1276,7 +1276,7 @@ impl PushRouterHandler {
     #[allow(clippy::too_many_arguments)]
     async fn publish_targeted_tasks_inner(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         user_ids: &[String],
         reachability: &HashMap<String, UserReachability>,
         template: PushTaskTemplate<'_>,
@@ -1467,7 +1467,7 @@ impl PushRouterHandler {
     /// （已经发出的那些靠幂等键在重投时去重）。
     async fn publish_pending_tasks(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         tasks: Vec<PendingPushTask>,
     ) -> Result<()> {
         let publisher = self.publisher.clone();
@@ -1593,7 +1593,7 @@ impl PushRouterHandler {
 
     async fn publish_event_to_user_batch(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         req: &access_gateway::PushEventRequest,
         user_ids: &[String],
         online_only: bool,
@@ -1655,7 +1655,7 @@ impl PushRouterHandler {
 
     async fn publish_event_to_online_index_batch(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         req: &access_gateway::PushEventRequest,
         user_ids: &[String],
     ) -> Result<()> {
@@ -1704,7 +1704,7 @@ impl PushRouterHandler {
     /// 过滤投递（O(在线/节点)，与群人数无关）。离线成员靠 conversation 版本号增量拉兜底（orchestrator 已 bump）。
     async fn publish_event_broadcast_task(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         req: access_gateway::PushEventRequest,
         conversation_id: String,
     ) -> Result<()> {
@@ -1762,7 +1762,7 @@ impl PushRouterHandler {
 
     async fn handle_conversation_ping_without_recipients(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         req: access_gateway::PushEventRequest,
         conversation_id: String,
     ) -> Result<()> {
@@ -1797,7 +1797,7 @@ impl PushRouterHandler {
 
     async fn handle_coalesced_conversation_ping_without_recipients(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         req: access_gateway::PushEventRequest,
         conversation_id: String,
         max_conversation_seq: u64,
@@ -1835,7 +1835,7 @@ impl PushRouterHandler {
 
     fn spawn_coalesced_conversation_ping(
         &self,
-        ctx: flare_server_core::context::Ctx,
+        ctx: flare_im_server_runtime::context::Ctx,
         coalescer: Arc<ConversationPingCoalescer>,
         key: ConversationPingCoalesceKey,
         delay: Duration,
@@ -1874,7 +1874,10 @@ impl PushRouterHandler {
 
     // A broker header is not authenticated, but a missing or noncanonical tenant
     // must never silently become the deployment default before provenance exists.
-    fn request_tenant_id<'a>(&self, ctx: &'a flare_server_core::context::Ctx) -> Result<&'a str> {
+    fn request_tenant_id<'a>(
+        &self,
+        ctx: &'a flare_im_server_runtime::context::Ctx,
+    ) -> Result<&'a str> {
         ctx.tenant_id()
             .filter(|tenant_id| {
                 flare_im_core_contracts::domain::tenant::is_valid_tenant_id(tenant_id)
@@ -1891,7 +1894,7 @@ impl PushRouterHandler {
 
     pub async fn handle_message(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         req: access_gateway::PushMessageRequest,
     ) -> Result<()> {
         if req.user_ids.is_empty() {
@@ -1931,7 +1934,7 @@ impl PushRouterHandler {
 
     pub async fn handle_event(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         req: access_gateway::PushEventRequest,
     ) -> Result<()> {
         // 已读与撤回是对已发出通知的修正，只在闸门接线时做。修正失败只记日志：
@@ -1950,7 +1953,7 @@ impl PushRouterHandler {
 
     async fn route_event(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         req: access_gateway::PushEventRequest,
     ) -> Result<()> {
         if req.user_ids.is_empty() {
@@ -1994,7 +1997,7 @@ impl PushRouterHandler {
     /// - 支持全量推送、用户列表推送、设备列表推送
     pub async fn handle_push_envelope(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         envelope: PushEnvelope,
     ) -> Result<()> {
         let tenant_id = self.request_tenant_id(ctx)?;

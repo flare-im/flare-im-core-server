@@ -347,7 +347,7 @@ impl PushRouterHandler {
     /// 不带角标。
     async fn gate_device_profiles(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         tenant_id: &str,
         user_ids: &[String],
     ) -> HashMap<String, Vec<DeviceProfile>> {
@@ -369,7 +369,7 @@ impl PushRouterHandler {
 
     async fn gate_device_profile(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         device: &GateDevice,
     ) -> DeviceProfile {
         let profiles = self
@@ -384,7 +384,7 @@ impl PushRouterHandler {
 
     async fn gate_device_signals(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         gate: &NotifyGate,
         device: &GateDevice,
     ) -> DeviceSignals {
@@ -397,7 +397,7 @@ impl PushRouterHandler {
 
     async fn gate_preview(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         gate: &NotifyGate,
         tenant_id: &str,
         user_id: &str,
@@ -412,7 +412,7 @@ impl PushRouterHandler {
     /// 读回要展示的那条消息。读不到（没接线、已撤回、读取失败）是 `None`，调用方用占位继续。
     async fn gate_message(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         conversation_id: &str,
         seq: u64,
         user_id: &str,
@@ -437,7 +437,7 @@ impl PushRouterHandler {
 
     async fn publish_gated(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         task: PendingPushTask,
     ) -> Result<()> {
         let PendingPushTask {
@@ -473,7 +473,7 @@ impl PushRouterHandler {
     /// 不会失败：设置、设备信号、绑定登记读不到都用默认值，闸门状态用不上就按会话第一条放行。
     pub(super) async fn gated_offline_tasks(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         template: &PushTaskTemplate<'_>,
         facts: &AlertFacts,
         reachability: &HashMap<String, UserReachability>,
@@ -742,7 +742,7 @@ impl PushRouterHandler {
     /// 已读与撤回的修正。失败只记日志：修正是尽力而为，打开应用时会再校准一次。
     pub(super) async fn apply_event_corrections(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         corrections: EventCorrections,
     ) {
         let Some(gate) = self.notify_gate.as_ref() else {
@@ -776,7 +776,7 @@ impl PushRouterHandler {
 
     async fn publish_corrections(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         tasks: Vec<PendingPushTask>,
     ) {
         for task in tasks {
@@ -790,7 +790,7 @@ impl PushRouterHandler {
     #[allow(clippy::too_many_arguments)]
     async fn read_corrections(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         gate: &NotifyGate,
         tenant_id: &str,
         conversation_id: &str,
@@ -892,7 +892,7 @@ impl PushRouterHandler {
     /// 展示过这条消息的设备：正在展示的仍是它时，用撤回文案替换，条数减一。
     async fn recall_corrections(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         gate: &NotifyGate,
         tenant_id: &str,
         conversation_id: &str,
@@ -981,7 +981,7 @@ impl PushRouterHandler {
     /// 闸门与波次是软状态，通知暂时显示旧的内容或计数、或这一批没有提示，打开应用时同步纠正。
     pub async fn handle_notify_due(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         claim: DueClaim,
     ) -> Result<()> {
         let tenant_id = self.request_tenant_id(ctx)?;
@@ -1013,7 +1013,7 @@ impl PushRouterHandler {
     /// 尾部刷新：静默替换会话通知，显示最新一条与正确的条数。
     async fn emit_tail(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         gate: &NotifyGate,
         entry: &DueEntry,
         now_ms: i64,
@@ -1107,7 +1107,7 @@ impl PushRouterHandler {
     /// 其余这一批按条数进闸门。
     async fn emit_delayed(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         gate: &NotifyGate,
         entry: &DueEntry,
         now_ms: i64,

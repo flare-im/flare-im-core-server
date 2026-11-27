@@ -10,11 +10,13 @@ use flare_im_core_capability_core::plugin::{
     invocation::{PLUGIN_CALL_HEADER, PluginCallSigner},
     runtime::digest_bytes,
 };
+use flare_im_server_runtime::mq::consumer::{
+    ConsumerError, Message, MessageHandler, MessageResult,
+};
 use flare_proto::common::{
     ConversationType, MessageSource, MessageType, MqEnvelope, MqPayloadKind, message_content,
     mq_envelope,
 };
-use flare_server_core::mq::consumer::{ConsumerError, Message, MessageHandler, MessageResult};
 use futures_util::StreamExt;
 use std::{sync::Arc, time::Duration};
 

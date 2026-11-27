@@ -10,8 +10,8 @@ use flare_grpc_proto::media::{
     InitiateDirectUploadRequest, InitiateMultipartUploadRequest, ProcessImageRequest,
     ProcessVideoRequest, SetObjectAclRequest, UploadFileMetadata, UploadMultipartChunkRequest,
 };
-use flare_server_core::context::Context;
-use flare_server_core::error::{ErrorCode, Result, map_infra_error};
+use flare_im_server_runtime::context::Context;
+use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
 use tracing::debug;
 
 use crate::domain::model::{
@@ -150,13 +150,13 @@ impl MediaCommandHandler {
         request: UploadMultipartChunkRequest,
     ) -> Result<MultipartUploadSession> {
         if request.upload_id.is_empty() {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::InvalidParameter,
                 "upload_id is required"
             ));
         }
         if request.payload.is_empty() {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::InvalidParameter,
                 "chunk payload is empty"
             ));
@@ -199,7 +199,7 @@ impl MediaCommandHandler {
         request: InitiateDirectUploadRequest,
     ) -> Result<DirectUploadSessionState> {
         let metadata = request.metadata.ok_or_else(|| {
-            flare_server_core::flare_err!(
+            flare_im_server_runtime::flare_err!(
                 ErrorCode::InvalidParameter,
                 "direct upload metadata missing"
             )
@@ -311,7 +311,7 @@ impl MediaCommandHandler {
         request: SetObjectAclRequest,
     ) -> Result<()> {
         if request.file_id.is_empty() {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::InvalidParameter,
                 "file_id is required"
             ));
@@ -319,7 +319,7 @@ impl MediaCommandHandler {
         let mut users = Vec::with_capacity(request.entries.len().min(128));
         for entry in request.entries {
             if entry.permissions != ["read"] || !entry.principal.starts_with("user:") {
-                return Err(flare_server_core::flare_err!(
+                return Err(flare_im_server_runtime::flare_err!(
                     ErrorCode::InvalidParameter,
                     "ACL supports explicit user:<id> read grants only"
                 ));
@@ -398,7 +398,7 @@ impl MediaCommandHandler {
                 "watermark".to_string()
             }
             None => {
-                return Err(flare_server_core::flare_err!(
+                return Err(flare_im_server_runtime::flare_err!(
                     ErrorCode::InvalidParameter,
                     "Invalid image operation"
                 ));
@@ -460,7 +460,7 @@ impl MediaCommandHandler {
                 "subtitle_burn".to_string()
             }
             None => {
-                return Err(flare_server_core::flare_err!(
+                return Err(flare_im_server_runtime::flare_err!(
                     ErrorCode::InvalidParameter,
                     "Invalid video operation"
                 ));
@@ -532,7 +532,7 @@ impl MediaCommandHandler {
                         .await?
                 }
                 _ => {
-                    return Err(flare_server_core::flare_err_details!(
+                    return Err(flare_im_server_runtime::flare_err_details!(
                         ErrorCode::InvalidParameter,
                         "Unsupported image operation",
                         media_operation.r#type.clone()
@@ -628,7 +628,7 @@ impl MediaCommandHandler {
                         .await?
                 }
                 _ => {
-                    return Err(flare_server_core::flare_err_details!(
+                    return Err(flare_im_server_runtime::flare_err_details!(
                         ErrorCode::InvalidParameter,
                         "Unsupported video operation",
                         media_operation.r#type.clone()

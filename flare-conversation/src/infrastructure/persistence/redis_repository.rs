@@ -11,7 +11,9 @@ use crate::domain::model::{
     ConversationUpdate,
 };
 use crate::domain::repository::ConversationRepository;
-use flare_server_core::error::{ErrorBuilder, ErrorCode, Result, map_infra_error, require_user_id};
+use flare_im_server_runtime::error::{
+    ErrorBuilder, ErrorCode, Result, map_infra_error, require_user_id,
+};
 
 const HSET_CURSOR_MAX_SCRIPT: &str = r#"
 local current = redis.call('HGET', KEYS[1], ARGV[1])
@@ -36,7 +38,7 @@ pub struct RedisConversationRepository {
     config: Arc<ConversationConfig>,
 }
 
-fn redis_not_supported(method: &str) -> flare_server_core::error::FlareError {
+fn redis_not_supported(method: &str) -> flare_im_server_runtime::error::FlareError {
     ErrorBuilder::new(
         ErrorCode::OperationNotSupported,
         format!(
@@ -98,7 +100,7 @@ impl RedisConversationRepository {
 impl ConversationRepository for RedisConversationRepository {
     async fn load_bootstrap(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         client_cursor: &HashMap<String, i64>,
         updated_after_ms: i64,
     ) -> Result<ConversationBootstrapResult> {
@@ -210,7 +212,7 @@ impl ConversationRepository for RedisConversationRepository {
 
     async fn update_cursor(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         conversation_id: &str,
         sync_seq: i64,
     ) -> Result<()> {
@@ -230,7 +232,7 @@ impl ConversationRepository for RedisConversationRepository {
 
     async fn create_conversation(
         &self,
-        _ctx: &flare_server_core::context::Context,
+        _ctx: &flare_im_server_runtime::context::Context,
         _session: &Conversation,
     ) -> Result<()> {
         Err(redis_not_supported("create_conversation"))
@@ -238,7 +240,7 @@ impl ConversationRepository for RedisConversationRepository {
 
     async fn get_conversation(
         &self,
-        _ctx: &flare_server_core::context::Context,
+        _ctx: &flare_im_server_runtime::context::Context,
         _conversation_id: &str,
     ) -> Result<Option<Conversation>> {
         Err(redis_not_supported("get_conversation"))
@@ -246,7 +248,7 @@ impl ConversationRepository for RedisConversationRepository {
 
     async fn update_conversation(
         &self,
-        _ctx: &flare_server_core::context::Context,
+        _ctx: &flare_im_server_runtime::context::Context,
         _conversation_id: &str,
         _update: &ConversationUpdate,
     ) -> Result<()> {
@@ -255,7 +257,7 @@ impl ConversationRepository for RedisConversationRepository {
 
     async fn delete_conversation(
         &self,
-        _ctx: &flare_server_core::context::Context,
+        _ctx: &flare_im_server_runtime::context::Context,
         _conversation_id: &str,
         _hard_delete: bool,
     ) -> Result<()> {
@@ -264,7 +266,7 @@ impl ConversationRepository for RedisConversationRepository {
 
     async fn purge_history(
         &self,
-        _ctx: &flare_server_core::context::Context,
+        _ctx: &flare_im_server_runtime::context::Context,
         _conversation_id: &str,
         _boundary: &crate::domain::model::HistoryPurgeBoundary,
     ) -> Result<crate::domain::model::ConversationHistoryPurge> {
@@ -273,7 +275,7 @@ impl ConversationRepository for RedisConversationRepository {
 
     async fn manage_participants(
         &self,
-        _ctx: &flare_server_core::context::Context,
+        _ctx: &flare_im_server_runtime::context::Context,
         _conversation_id: &str,
         _to_add: &[ConversationParticipant],
         _to_remove: &[String],
@@ -284,7 +286,7 @@ impl ConversationRepository for RedisConversationRepository {
 
     async fn list_conversation_participants(
         &self,
-        _ctx: &flare_server_core::context::Context,
+        _ctx: &flare_im_server_runtime::context::Context,
         _conversation_id: &str,
         _cursor: Option<&str>,
         _limit: i32,
@@ -297,7 +299,7 @@ impl ConversationRepository for RedisConversationRepository {
 
     async fn find_conversation_members(
         &self,
-        _ctx: &flare_server_core::context::Context,
+        _ctx: &flare_im_server_runtime::context::Context,
         _conversation_id: &str,
         _user_ids: &[String],
     ) -> Result<Vec<ConversationParticipant>> {
@@ -306,7 +308,7 @@ impl ConversationRepository for RedisConversationRepository {
 
     async fn list_recent_unread_conversations(
         &self,
-        _ctx: &flare_server_core::context::Context,
+        _ctx: &flare_im_server_runtime::context::Context,
         _user_id: &str,
         _since: chrono::DateTime<chrono::Utc>,
         _limit: usize,
@@ -316,7 +318,7 @@ impl ConversationRepository for RedisConversationRepository {
 
     async fn retract_message_unread(
         &self,
-        _ctx: &flare_server_core::context::Context,
+        _ctx: &flare_im_server_runtime::context::Context,
         _conversation_id: &str,
         _server_msg_id: &str,
     ) -> Result<()> {
@@ -325,7 +327,7 @@ impl ConversationRepository for RedisConversationRepository {
 
     async fn list_member_read_positions(
         &self,
-        _ctx: &flare_server_core::context::Context,
+        _ctx: &flare_im_server_runtime::context::Context,
         _conversation_id: &str,
         _limit: usize,
     ) -> Result<Vec<crate::domain::model::MemberReadPosition>> {
@@ -334,7 +336,7 @@ impl ConversationRepository for RedisConversationRepository {
 
     async fn find_receipt_messages(
         &self,
-        _ctx: &flare_server_core::context::Context,
+        _ctx: &flare_im_server_runtime::context::Context,
         _conversation_id: &str,
         _server_msg_ids: &[String],
     ) -> Result<Vec<crate::domain::model::ReceiptMessage>> {
@@ -343,7 +345,7 @@ impl ConversationRepository for RedisConversationRepository {
 
     async fn search_conversations(
         &self,
-        _ctx: &flare_server_core::context::Context,
+        _ctx: &flare_im_server_runtime::context::Context,
         _filters: &[ConversationFilter],
         _sort: &[ConversationSort],
         _limit: usize,
@@ -354,7 +356,7 @@ impl ConversationRepository for RedisConversationRepository {
 
     async fn mark_as_read(
         &self,
-        _ctx: &flare_server_core::context::Context,
+        _ctx: &flare_im_server_runtime::context::Context,
         _conversation_id: &str,
         _seq: i64,
     ) -> Result<()> {
@@ -363,7 +365,7 @@ impl ConversationRepository for RedisConversationRepository {
 
     async fn update_user_settings(
         &self,
-        _ctx: &flare_server_core::context::Context,
+        _ctx: &flare_im_server_runtime::context::Context,
         _patch: &crate::domain::model::UpdateConversationUserSettingsPatch,
     ) -> Result<crate::domain::model::ConversationUserSettings> {
         Err(redis_not_supported("update_user_settings"))
@@ -371,7 +373,7 @@ impl ConversationRepository for RedisConversationRepository {
 
     async fn apply_message_event(
         &self,
-        _ctx: &flare_server_core::context::Context,
+        _ctx: &flare_im_server_runtime::context::Context,
         _conversation_id: &str,
         _sender_id: &str,
         _seq: i64,
@@ -382,7 +384,7 @@ impl ConversationRepository for RedisConversationRepository {
 
     async fn get_unread_count(
         &self,
-        ctx: &flare_server_core::context::Context,
+        ctx: &flare_im_server_runtime::context::Context,
         conversation_id: &str,
     ) -> Result<i32> {
         let user_id = require_user_id(ctx)?;

@@ -13,7 +13,7 @@ use flare_grpc_proto::capability::{
     QueryHookExecutionsResponse, SetHookStatusResponse, UpdateHookConfigResponse,
 };
 use flare_im_core_service_kit::clients::{AdminGrpcClients, CapabilityAdminClientWrapper};
-use flare_server_core::{
+use flare_im_server_runtime::{
     AuthenticatedPrincipal,
     error::{ErrorBuilder, ErrorCode},
     http::{ApiResponse, HttpApiError, Result},

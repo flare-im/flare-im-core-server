@@ -9,7 +9,7 @@ The machine-readable contract is the OpenAPI document at `GET /api-doc/openapi.j
 Every `/api/v1/admin/**` request carries exactly one `x-flare-ctx`: the cell-internal signed context (EdDSA, lifetime at most 60 seconds) with `actor_type=staff`, signed by the IM Server gateway admin partition with the Cell key registered as `kid=gateway`. The gateway verifies it with the Cell key set (`FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS` layered over `FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY`, Staff pinned to `kid=gateway`) and then checks the signed grant against the route:
 
 - `tenant_id` is the application being administered: one concrete tenant (empty and `*` are refused);
-- `permission` is the route's code from `flare_core_infra::auth::core_admin::ROUTES`, the table both ends resolve; the routes and codes are listed below;
+- `permission` is the route's code from `flare_im_server_runtime_infra::auth::core_admin::ROUTES`, the table both ends resolve; the routes and codes are listed below;
 - `org_id` is the staff member's organization, absent for platform staff; the two plugin registration routes are for platform staff only;
 - `actor_id` is the employee, recorded as the operator everywhere downstream; `request_id` and `trace_id` are its correlation ids.
 

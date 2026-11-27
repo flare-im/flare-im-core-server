@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use flare_server_core::error::{AnyhowContext, Result};
+use flare_im_server_runtime::error::{AnyhowContext, Result};
 
 use crate::application::handlers::{MediaCommandHandler, MediaQueryHandler};
 use crate::bootstrap::config::MediaConfig;
@@ -185,8 +185,8 @@ async fn build_media_service(
         config.max_chunk_size_bytes,
     );
     config.admin_image_upload.validate().map_err(|message| {
-        flare_server_core::flare_err!(
-            flare_server_core::error::ErrorCode::ConfigurationError,
+        flare_im_server_runtime::flare_err!(
+            flare_im_server_runtime::error::ErrorCode::ConfigurationError,
             message
         )
     })?;

@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use flare_im_core_capability_core::plugin::PluginManifest;
 use flare_im_core_capability_core::plugin::runtime::{ManifestCache, PluginProjection};
-use flare_server_core::error::{ErrorCode, Result, map_infra_error};
+use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
 use sqlx::{Pool, Postgres};
 
 use crate::domain::model::plugin_card::{EntityRules, PluginCardBindingSource};
@@ -22,7 +22,7 @@ pub struct PostgresPluginCardBindings {
     manifests: ManifestCache,
 }
 
-fn db_error(operation: &str, err: sqlx::Error) -> flare_server_core::error::FlareError {
+fn db_error(operation: &str, err: sqlx::Error) -> flare_im_server_runtime::error::FlareError {
     map_infra_error(err, ErrorCode::DatabaseError, operation)
 }
 

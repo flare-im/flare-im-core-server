@@ -6,8 +6,8 @@ use std::num::NonZeroU32;
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
+use flare_im_server_runtime::error::{FlareError, Result};
 use flare_proto::common::SendAckDurability;
-use flare_server_core::error::{FlareError, Result};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 

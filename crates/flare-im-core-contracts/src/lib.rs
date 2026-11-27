@@ -13,8 +13,8 @@ pub mod service_names;
 pub mod utils;
 pub mod wal;
 
-pub use flare_core_base::context::Ctx;
-pub use flare_core_messaging::eventbus::{EventEnvelope, TopicEventBus};
+pub use flare_im_server_runtime_base::context::Ctx;
+pub use flare_im_server_runtime_messaging::eventbus::{EventEnvelope, TopicEventBus};
 
 pub use abstractions::storage_payload::{EXTRA_KEY_SYNC, EXTRA_KEY_TAGS, StorageMessagePayload};
 pub use domain::{

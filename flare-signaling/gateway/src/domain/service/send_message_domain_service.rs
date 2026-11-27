@@ -4,8 +4,8 @@
 
 use std::sync::Arc;
 
-use flare_core::common::error::{ErrorBuilder, ErrorCode, Result, TransportError};
 use flare_im_core_contracts::Ctx;
+use flare_im_transport::common::error::{ErrorBuilder, ErrorCode, Result, TransportError};
 use flare_proto::common::send_ack;
 use tracing::instrument;
 
@@ -57,9 +57,9 @@ impl SendMessageDomainService {
     }
 }
 
-fn from_server_error(err: flare_server_core::error::FlareError) -> TransportError {
+fn from_server_error(err: flare_im_server_runtime::error::FlareError) -> TransportError {
     match err {
-        flare_server_core::error::FlareError::Localized {
+        flare_im_server_runtime::error::FlareError::Localized {
             code,
             reason,
             details,
@@ -72,7 +72,7 @@ fn from_server_error(err: flare_server_core::error::FlareError) -> TransportErro
             }
             builder.build()
         }
-        flare_server_core::error::FlareError::System(msg) => TransportError::system(msg),
-        flare_server_core::error::FlareError::Io(msg) => TransportError::io(msg),
+        flare_im_server_runtime::error::FlareError::System(msg) => TransportError::system(msg),
+        flare_im_server_runtime::error::FlareError::Io(msg) => TransportError::io(msg),
     }
 }

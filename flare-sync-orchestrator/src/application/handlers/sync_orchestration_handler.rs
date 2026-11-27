@@ -12,6 +12,7 @@ use flare_grpc_proto::conversation::{
 };
 use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::utils::normalize_optional_tenant_id;
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError};
 use flare_proto::Message;
 use flare_proto::common::SyncRecoveryHint;
 use flare_proto::common::sync::Payload as SyncPayload;
@@ -31,7 +32,6 @@ use flare_proto::common::{
     SyncStaleContext, SyncTombstoneItem, UpdateSyncCursorSync, UpdateSyncCursorSyncRes,
     UserNotificationSettingsSync, UserNotificationSettingsSyncRes,
 };
-use flare_server_core::error::{ErrorBuilder, ErrorCode, FlareError};
 use tracing::{debug, trace, warn};
 
 use crate::application::error::require_nonempty_conversation_id;
@@ -1272,7 +1272,7 @@ where
     ) -> Result<UpdateSyncCursorSyncRes, FlareError> {
         let cursor = req.cursor.as_ref().ok_or_else(|| {
             FlareError::localized(
-                flare_server_core::error::ErrorCode::InvalidParameter,
+                flare_im_server_runtime::error::ErrorCode::InvalidParameter,
                 "cursor is required",
             )
         })?;

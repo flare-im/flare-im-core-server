@@ -23,7 +23,7 @@ impl MediaObjectRepository for Objects {
     async fn read_object_bounded(&self, key: &str, limit: u64) -> Result<Vec<u8>> {
         let bytes = self.0.lock().unwrap().get(key).unwrap().clone();
         if bytes.len() as u64 > limit {
-            return Err(flare_server_core::flare_err!(
+            return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::InvalidParameter,
                 "image too large"
             ));

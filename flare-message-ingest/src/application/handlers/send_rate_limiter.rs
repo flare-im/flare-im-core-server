@@ -12,8 +12,8 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
 use flare_proto::common::Message;
-use flare_server_core::error::{ErrorBuilder, ErrorCode, Result};
 
 const DEFAULT_WINDOW_MS: u64 = 1000;
 const DEFAULT_MAX_TRACKED_KEYS: usize = 200_000;
@@ -249,7 +249,7 @@ fn rate_limit_error(
     scope: RateLimitScope,
     limit: u32,
     window_ms: u64,
-) -> flare_server_core::error::FlareError {
+) -> flare_im_server_runtime::error::FlareError {
     ErrorBuilder::new(
         ErrorCode::MessageRateLimitExceeded,
         "message send rate limit exceeded",

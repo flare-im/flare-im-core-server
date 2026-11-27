@@ -12,12 +12,12 @@ use async_trait::async_trait;
 use flare_grpc_proto::push::ReportDeviceHandoffRequest;
 use flare_im_core_contracts::service_names::ACCESS_GATEWAY;
 use flare_im_core_service_kit::metrics::AccessGatewayMetrics;
-use flare_proto::common::DeviceHandoff;
-use flare_server_core::client::request_with_context;
-use flare_server_core::context::{ActorContext, ActorType, Context};
-use flare_server_core::{
+use flare_im_server_runtime::client::request_with_context;
+use flare_im_server_runtime::context::{ActorContext, ActorType, Context};
+use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, set_signed_context_token,
 };
+use flare_proto::common::DeviceHandoff;
 use tokio::sync::mpsc::error::TrySendError;
 use tokio::sync::{Semaphore, mpsc};
 use tracing::{debug, warn};
@@ -280,11 +280,11 @@ mod tests {
 
     use ed25519_dalek::SigningKey;
     use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
-    use flare_proto::common::{DeviceHandoffCause, DeviceHandoffItem};
-    use flare_server_core::SignedContextVerifier;
-    use flare_server_core::grpc::middleware::signed_context::{
+    use flare_im_server_runtime::SignedContextVerifier;
+    use flare_im_server_runtime::grpc::middleware::signed_context::{
         VerifiedContext, verify_signed_context_metadata,
     };
+    use flare_proto::common::{DeviceHandoffCause, DeviceHandoffItem};
 
     use super::*;
 

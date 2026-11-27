@@ -19,14 +19,14 @@ use std::sync::Arc;
 
 use flare_im_core_contracts::domain::tenant::is_valid_tenant_id;
 use flare_im_core_contracts::utils::normalize_tenant_id;
-use flare_server_core::TokenService;
+use flare_im_server_runtime::TokenService;
 use tonic::{Request, Status};
 
-// Wire values shared with the platform signer live in flare-core-base (single source of
+// Wire values shared with the platform signer live in flare-im-server-runtime-base (single source of
 // truth for both sides of the control boundary); re-exported under these historical
 // names so callers do not change.
-pub use flare_core_base::platform_auth::FLARE_PLATFORM_ISSUER as PLATFORM_ISSUER;
-pub use flare_core_base::platform_auth::{
+pub use flare_im_server_runtime_base::platform_auth::FLARE_PLATFORM_ISSUER as PLATFORM_ISSUER;
+pub use flare_im_server_runtime_base::platform_auth::{
     CORE_BUILD_STATS_AUDIENCE, CORE_PROJECTION_AUDIENCE, PROJECTION_WORKER_SUBJECT,
     SCHEDULER_SUBJECT,
 };
@@ -35,7 +35,7 @@ pub const PLATFORM_PUBLIC_KEY_ENV: &str = "FLARE_CORE_PLATFORM_PUBLIC_KEY";
 const TOKEN_USE_CONTROL: &str = "control";
 const MAX_TOKEN_BYTES: usize = 8192;
 const MAX_TOKEN_LIFETIME_SECONDS: usize =
-    flare_core_base::platform_auth::PLATFORM_CONTROL_TOKEN_TTL_SECONDS as usize;
+    flare_im_server_runtime_base::platform_auth::PLATFORM_CONTROL_TOKEN_TTL_SECONDS as usize;
 
 #[derive(Clone)]
 pub struct PlatformAssertionVerifier(Arc<TokenService>);
@@ -75,7 +75,7 @@ impl VerifiedPlatformActor {
 }
 
 impl PlatformAssertionVerifier {
-    pub fn from_public_key(material: &str) -> flare_server_core::error::Result<Self> {
+    pub fn from_public_key(material: &str) -> flare_im_server_runtime::error::Result<Self> {
         Ok(Self(Arc::new(TokenService::from_ed25519_public_key(
             material,
             PLATFORM_ISSUER,
@@ -84,12 +84,12 @@ impl PlatformAssertionVerifier {
 
     /// Parsing an absent key does not grant a legacy fallback: protected RPCs
     /// will return UNAUTHENTICATED until the platform public key is configured.
-    pub fn from_env() -> flare_server_core::error::Result<Option<Self>> {
+    pub fn from_env() -> flare_im_server_runtime::error::Result<Option<Self>> {
         match std::env::var("FLARE_CORE_PLATFORM_PUBLIC_KEY") {
             Ok(material) => Ok(Some(Self::from_public_key(&material)?)),
             Err(std::env::VarError::NotPresent) => Ok(None),
             Err(std::env::VarError::NotUnicode(_)) => {
-                Err(flare_server_core::error::FlareError::system(
+                Err(flare_im_server_runtime::error::FlareError::system(
                     "FLARE_CORE_PLATFORM_PUBLIC_KEY has invalid encoding",
                 ))
             }

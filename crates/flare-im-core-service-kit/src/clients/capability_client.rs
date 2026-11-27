@@ -5,7 +5,7 @@
 //! 连 Capability。调用原样转发中间件验证过的 Staff `x-flare-ctx`；插件管理的 JSON 调用还可
 //! 转发私有上下文中的独立二次验证凭据。Capability 按 RPC 族复核签名里的权限码。
 
-use flare_server_core::error::Result;
+use flare_im_server_runtime::error::Result;
 use prost::Message;
 use tonic::transport::Channel;
 

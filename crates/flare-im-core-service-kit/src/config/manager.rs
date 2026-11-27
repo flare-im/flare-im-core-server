@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::env;
 use std::path::{Path, PathBuf};
 
-use flare_server_core::error::{AnyhowContext, Result};
+use flare_im_server_runtime::error::{AnyhowContext, Result};
 use toml::Value;
 
 use super::{FlareAppConfig, MqBackendConfig, ObjectStoreConfig};

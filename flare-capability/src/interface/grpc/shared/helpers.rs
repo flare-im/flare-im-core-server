@@ -13,10 +13,10 @@ use crate::domain::capability::CapabilityError;
 
 /// 从 metadata 取 `Ctx`；缺失时生成带新 `request_id` 的上下文（与 `ContextLayer::allow_missing` 配合）。
 pub fn ctx_allow_missing<T>(req: &Request<T>) -> flare_im_core_contracts::Ctx {
-    flare_server_core::middleware::get_context(req)
+    flare_im_server_runtime::middleware::get_context(req)
         .cloned()
         .unwrap_or_else(|| {
-            Arc::new(flare_server_core::context::Context::with_request_id(
+            Arc::new(flare_im_server_runtime::context::Context::with_request_id(
                 uuid::Uuid::new_v4().to_string(),
             ))
         })
@@ -36,7 +36,8 @@ pub fn capability_error_to_status(e: CapabilityError) -> Status {
         CapabilityError::Timeout(_) => Status::deadline_exceeded(msg),
         // A request Core cannot read (the catalog without a valid client UI descriptor).
         CapabilityError::Flare(error)
-            if error.code() == Some(flare_server_core::error::ErrorCode::InvalidParameter) =>
+            if error.code()
+                == Some(flare_im_server_runtime::error::ErrorCode::InvalidParameter) =>
         {
             Status::invalid_argument(msg)
         }

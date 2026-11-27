@@ -8,19 +8,19 @@
 
 use std::sync::Arc;
 
+use flare_im_server_runtime::context::Context;
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode};
 use flare_proto::common::Ack;
 use flare_proto::common::ack::Payload as AckPayload;
 use flare_proto::common::{
     Event, EventType, PushAck, ReadAck, ReadReceiptEvent, event::Payload as EventPayload,
 };
-use flare_server_core::context::Context;
-use flare_server_core::error::{ErrorBuilder, ErrorCode};
 use tracing::{debug, info, warn};
 use uuid::Uuid;
 
 use crate::domain::repository::NoopRouteRepository;
 use crate::infrastructure::forwarder::{MessageForwarder, svid};
-use flare_server_core::error::{Result, require_user_id};
+use flare_im_server_runtime::error::{Result, require_user_id};
 
 /// 客户端 ACK 转发器：显式会话已读 → ReadReceiptEvent；PushAck → 占位日志。
 pub struct AckToPushProxyForwarder {

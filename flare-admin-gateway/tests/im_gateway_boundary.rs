@@ -1,5 +1,5 @@
 use flare_im_core_service_kit::gateway::{GatewayEnvScope, GatewaySettings};
-use flare_server_core::{
+use flare_im_server_runtime::{
     context::Ctx,
     http::{ContextFromHeaders, HttpApiError},
 };
@@ -13,8 +13,11 @@ fn gateway_shared_contracts_live_in_im_core_and_server_core() {
 
     assert!(settings_type.starts_with("flare_im_core_service_kit::gateway::"));
     assert!(scope_type.starts_with("flare_im_core_service_kit::gateway::"));
-    assert!(error_type.starts_with("flare_core_transport::http::"));
-    assert!(ctx_type.starts_with("alloc::sync::Arc<flare_core_base::context::core::Context>"));
+    assert!(error_type.starts_with("flare_im_server_runtime_transport::http::"));
+    assert!(
+        ctx_type
+            .starts_with("alloc::sync::Arc<flare_im_server_runtime_base::context::core::Context>")
+    );
 }
 
 #[test]

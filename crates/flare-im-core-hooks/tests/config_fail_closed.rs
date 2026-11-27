@@ -1,7 +1,7 @@
 use flare_im_core_hooks::hooks::adapters::DefaultHookFactory;
 use flare_im_core_hooks::hooks::hook_context_data::{HookContextData, set_hook_context_data};
 use flare_im_core_hooks::{Ctx, HookConfigLoader, HookRegistry};
-use flare_server_core::context::Context;
+use flare_im_server_runtime::context::Context;
 use std::path::PathBuf;
 use std::sync::Arc;
 

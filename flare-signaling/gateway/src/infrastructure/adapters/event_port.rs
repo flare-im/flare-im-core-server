@@ -11,12 +11,12 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use flare_grpc_proto::signaling::router::{RouteEventRequest, RouteOptions};
 use flare_im_core_contracts::Ctx;
-use flare_proto::common::Event;
-use flare_server_core::client::request_with_context;
-use flare_server_core::error::{ErrorBuilder, ErrorCode as ServerErrorCode, Result};
-use flare_server_core::{
+use flare_im_server_runtime::client::request_with_context;
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode as ServerErrorCode, Result};
+use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, set_signed_context_token,
 };
+use flare_proto::common::Event;
 
 use crate::domain::constants::DEFAULT_ROUTE_SVID;
 use crate::domain::ports::IEventCommandPort;
@@ -108,11 +108,11 @@ mod tests {
 
     use ed25519_dalek::SigningKey;
     use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
-    use flare_server_core::context::{ActorContext, ActorType, Context};
-    use flare_server_core::grpc::middleware::signed_context::{
+    use flare_im_server_runtime::context::{ActorContext, ActorType, Context};
+    use flare_im_server_runtime::grpc::middleware::signed_context::{
         VerifiedContext, verify_signed_context_metadata,
     };
-    use flare_server_core::{SignedActorType, SignedContextSigner, SignedContextVerifier};
+    use flare_im_server_runtime::{SignedActorType, SignedContextSigner, SignedContextVerifier};
 
     use super::*;
     use crate::domain::model::AuthenticatedConnectionOrigin;

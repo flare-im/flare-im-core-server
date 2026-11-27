@@ -11,14 +11,14 @@ use flare_grpc_proto::conversation::{
 };
 use flare_im_core_contracts::utils::normalize_tenant_id;
 use flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals;
-use flare_proto::common::DeviceState as ProtoDeviceState;
-use flare_server_core::auth::{SignedActorType, SignedContextVerifier};
-use flare_server_core::context::Ctx;
-use flare_server_core::error::grpc::IntoGrpc;
-use flare_server_core::grpc::middleware::signed_context::{
+use flare_im_server_runtime::auth::{SignedActorType, SignedContextVerifier};
+use flare_im_server_runtime::context::Ctx;
+use flare_im_server_runtime::error::grpc::IntoGrpc;
+use flare_im_server_runtime::grpc::middleware::signed_context::{
     VerifiedContext, verify_signed_context_metadata,
 };
-use flare_server_core::utils::require_ctx_from_request;
+use flare_im_server_runtime::utils::require_ctx_from_request;
+use flare_proto::common::DeviceState as ProtoDeviceState;
 use tonic::metadata::MetadataMap;
 use tonic::{Request, Response, Status};
 
@@ -33,7 +33,7 @@ use crate::domain::model::{
     ConflictResolutionPolicy, ConversationLifecycleState, ConversationType, ConversationVisibility,
     DeviceState,
 };
-use flare_server_core::error::{ErrorBuilder, ErrorCode};
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode};
 
 use super::ConversationGrpcHandler;
 use super::shared::{
@@ -90,7 +90,7 @@ pub(crate) fn external_conversation_id(
     if key.trim() != key || key.is_empty() || key.len() > 128 || key.chars().any(char::is_control) {
         return None;
     }
-    use flare_core::common::conversation::{
+    use flare_im_transport::common::conversation::{
         generate_customer_conversation_id, generate_group_conversation_id,
         generate_system_conversation_id,
     };
@@ -526,7 +526,7 @@ impl<A: ConversationAdapters> ConversationManageService for ConversationGrpcHand
 #[cfg(test)]
 mod external_key_tests {
     use super::*;
-    use flare_core::common::conversation::{
+    use flare_im_transport::common::conversation::{
         generate_group_conversation_id, validate_conversation_id,
     };
 
@@ -578,7 +578,7 @@ mod purge_authorization_tests {
     use super::*;
     use ed25519_dalek::SigningKey;
     use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
-    use flare_server_core::{SignedContextIdentity, SignedContextSigner};
+    use flare_im_server_runtime::{SignedContextIdentity, SignedContextSigner};
 
     /// 测试部署信任的业务集成服务身份。
     const INTEGRATION: &str = "business-integration";

@@ -6,7 +6,7 @@ use crate::domain::model::NoticeOutcome;
 use crate::domain::repository::tenant_notice::TenantNotices;
 use flare_im_core_service_kit::redis_connection::{RedisConnectionLimits, SharedRedisConnection};
 use flare_im_core_service_kit::tenant_notice::TenantNotice;
-use flare_server_core::error::{FlareError, Result};
+use flare_im_server_runtime::error::{FlareError, Result};
 
 /// How long the last published version of a topic is remembered.
 const LAST_VERSION_TTL_SECS: u64 = 30 * 24 * 3600;

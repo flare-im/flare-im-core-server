@@ -3,8 +3,8 @@
 
 use std::sync::Arc;
 
-use flare_core_base::context::{ActorContext, ActorType, Context, Ctx};
-use flare_server_core::{SignedActorType, SignedContextVerifier};
+use flare_im_server_runtime::{SignedActorType, SignedContextVerifier};
+use flare_im_server_runtime_base::context::{ActorContext, ActorType, Context, Ctx};
 use tonic::Status;
 use tonic::metadata::MetadataMap;
 
@@ -74,7 +74,7 @@ mod tests {
         Signer, SigningKey,
         pkcs8::{EncodePrivateKey, EncodePublicKey},
     };
-    use flare_server_core::{SignedContextIdentity, SignedContextSigner};
+    use flare_im_server_runtime::{SignedContextIdentity, SignedContextSigner};
 
     fn key(seed: u8) -> SigningKey {
         SigningKey::from_bytes(&[seed; 32])

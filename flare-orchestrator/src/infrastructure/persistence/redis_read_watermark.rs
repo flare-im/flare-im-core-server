@@ -2,7 +2,7 @@ use async_trait::async_trait;
 use redis::aio::ConnectionManager;
 
 use crate::domain::repository::{ReadWatermarkAdvance, ReadWatermarkRepository};
-use flare_server_core::error::{FlareError, Result};
+use flare_im_server_runtime::error::{FlareError, Result};
 
 /// Raise the watermark only when the offered position is strictly greater, in one
 /// round trip, so concurrent acks from several devices admit at most one of them.

@@ -23,7 +23,7 @@ impl PluginAuthorizationReader for Projection {
     async fn plugin_snapshot(
         &self,
         tenant: &str,
-    ) -> flare_server_core::error::Result<Option<Arc<PluginRuntimeSnapshot>>> {
+    ) -> flare_im_server_runtime::error::Result<Option<Arc<PluginRuntimeSnapshot>>> {
         Ok(Some(self.0.lock().unwrap().clone())
             .filter(|s| s.tenant_id == tenant)
             .map(Arc::new))

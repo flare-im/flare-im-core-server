@@ -1,7 +1,7 @@
 //! Runtime convergence and the keys of plugin configuration secrets.
 use std::sync::Arc;
 
-use flare_server_core::error::Result;
+use flare_im_server_runtime::error::Result;
 use sqlx::PgPool;
 
 use crate::application::handlers::PluginRouteBook;

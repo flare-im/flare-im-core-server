@@ -25,10 +25,10 @@ use flare_im_core_contracts::domain::tenant::{ClientBuildPolicy, ClientBuildRang
 use flare_im_core_service_kit::control_auth::{
     PlatformActorKind, PlatformAssertionVerifier, require_platform_assertion,
 };
-use flare_server_core::auth::credential_snapshot::{
+use flare_im_server_runtime::auth::credential_snapshot::{
     CredentialKeyRecord, CredentialSnapshot, MAX_CREDENTIAL_KEYS,
 };
-use flare_server_core::error::grpc::IntoGrpc;
+use flare_im_server_runtime::error::grpc::IntoGrpc;
 use tonic::{Request, Response, Status};
 
 use crate::application::commands::{apply_client_policy, apply_tenant_projection};
@@ -347,7 +347,7 @@ mod tests {
     use ed25519_dalek::SigningKey;
     use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
     use flare_grpc_proto::control::TenantStatus as ProtoStatus;
-    use flare_server_core::error::Result as FlareResult;
+    use flare_im_server_runtime::error::Result as FlareResult;
     use std::sync::Mutex;
 
     /// 内存仓储：复刻「只接受更高版本」的写规则，用来验证接口层的幂等语义。
@@ -515,7 +515,7 @@ mod tests {
             tenant_id: &str,
             topic: &str,
             version: u64,
-        ) -> flare_server_core::error::Result<crate::domain::model::NoticeOutcome> {
+        ) -> flare_im_server_runtime::error::Result<crate::domain::model::NoticeOutcome> {
             assert_eq!(topic, PLUGIN_CATALOG_TOPIC);
             self.0.lock().unwrap().push((tenant_id.into(), version));
             Ok(crate::domain::model::NoticeOutcome {
@@ -755,7 +755,7 @@ mod tests {
     fn signed_request<T>(payload: T, tenant_id: &str, subject: &str, audience: &str) -> Request<T> {
         let key = SigningKey::from_bytes(&[71; 32]);
         let private = key.to_pkcs8_pem(Default::default()).unwrap();
-        let signer = flare_server_core::TokenService::from_ed25519_private_key(
+        let signer = flare_im_server_runtime::TokenService::from_ed25519_private_key(
             &private,
             flare_im_core_service_kit::control_auth::PLATFORM_ISSUER,
             60,

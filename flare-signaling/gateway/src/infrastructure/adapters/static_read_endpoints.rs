@@ -4,7 +4,7 @@ use flare_im_core_contracts::service_names::{
     CONVERSATION, SIGNALING_ROUTE, STORAGE_READER, SYNC_ORCHESTRATOR,
 };
 use flare_im_core_service_kit::config::FlareAppConfig;
-use flare_server_core::error::Result;
+use flare_im_server_runtime::error::Result;
 
 #[derive(Debug, Default)]
 pub(crate) struct StaticReadEndpoints {

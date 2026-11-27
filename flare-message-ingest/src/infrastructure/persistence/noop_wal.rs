@@ -2,7 +2,7 @@
 
 use crate::domain::model::MessageSubmission;
 use crate::domain::repository::{WalPendingMessage, WalRepository};
-use flare_server_core::error::Result;
+use flare_im_server_runtime::error::Result;
 use std::future::Future;
 use std::pin::Pin;
 
@@ -19,7 +19,7 @@ impl WalRepository for NoopWalRepository {
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>> {
         Box::pin(async move {
             if _write_proof.is_some() {
-                return Err(flare_server_core::error::FlareError::system(
+                return Err(flare_im_server_runtime::error::FlareError::system(
                     "machine messages require a durable WAL",
                 ));
             }

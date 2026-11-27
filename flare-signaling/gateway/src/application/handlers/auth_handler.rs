@@ -1,14 +1,14 @@
 use async_trait::async_trait;
-use flare_core::common::DeviceInfo;
-use flare_core::common::constants::metadata_keys;
-use flare_core::server::{AuthResult, Authenticator};
 use flare_im_core_contracts::utils::{normalize_optional_tenant_id, normalize_tenant_id};
 use flare_im_core_service_kit::tenant_runtime::{
     TenantAccessPolicy, TenantLookup, TenantRuntimeCache,
 };
-use flare_server_core::auth::{
+use flare_im_server_runtime::auth::{
     AuthError, AuthenticatedPrincipal, TokenValidationRequest, TokenValidator,
 };
+use flare_im_transport::common::DeviceInfo;
+use flare_im_transport::common::constants::metadata_keys;
+use flare_im_transport::server::{AuthResult, Authenticator};
 use std::collections::HashMap;
 use std::sync::Arc;
 use tracing::{debug, info, instrument, warn};
@@ -216,7 +216,7 @@ impl AuthHandler {
     }
 
     /// 连接的租户：令牌里的租户，没有就用网关的默认租户；两者都按 `normalize_tenant_id` 归一，
-    /// `default` 与 `0` 是同一个默认租户。这个值会写进连接元数据，flare-core 按它给设备冲突、
+    /// `default` 与 `0` 是同一个默认租户。这个值会写进连接元数据，flare-im-transport 按它给设备冲突、
     /// 按用户投递分桶，网关的连接查询也按它精确比对，所以必须与租户闸门、Online 用的写法一致。
     fn resolve_tenant_id(&self, principal: &AuthenticatedPrincipal) -> String {
         normalize_optional_tenant_id(principal.tenant_id.as_deref())
@@ -275,7 +275,7 @@ impl Authenticator for AuthHandler {
         connection_id: &str,
         device_info: Option<&DeviceInfo>,
         _metadata: Option<&HashMap<String, Vec<u8>>>,
-    ) -> flare_core::client::Result<AuthResult> {
+    ) -> flare_im_transport::client::Result<AuthResult> {
         // 记录设备信息（用于 tracing 层级）
         if let Some(device) = device_info {
             tracing::Span::current().record("device_id", &device.device_id);
@@ -302,7 +302,7 @@ impl Authenticator for AuthHandler {
                             AUTH_FAILURE_MSG_TENANT_UNAVAILABLE.to_string(),
                         ));
                     }
-                    // flare-core 以 SERVICE_UNAVAILABLE 拒绝 CONNECT；说明文本不下发给客户端
+                    // flare-im-transport 以 SERVICE_UNAVAILABLE 拒绝 CONNECT；说明文本不下发给客户端
                     TenantAdmission::Unreadable => {
                         self.record_rejection("tenant_unreadable");
                         return Ok(AuthResult::retryable_failure(
@@ -319,7 +319,7 @@ impl Authenticator for AuthHandler {
                         }
                     };
                 // 版本门禁在租户准入之后：停用的租户先按租户不可用拒，不提示升级。
-                // flare-core 以 UPGRADE_REQUIRED 拒绝 CONNECT，客户端进入强制更新、不重连。
+                // flare-im-transport 以 UPGRADE_REQUIRED 拒绝 CONNECT，客户端进入强制更新、不重连。
                 if let Some(upgrade) = self
                     .upgrade_gate(&tenant_id, device_info, connection_id)
                     .await
@@ -360,7 +360,7 @@ impl Authenticator for AuthHandler {
                 }
                 let access_serial = self.latest_access_serial(&tenant_id, device_info).await;
                 debug!( connection_id = %connection_id,user_id = %user_id,tenant_id = %tenant_id,"Token 验证成功，租户ID已设置");
-                // 关键：已验证的租户总是存在（令牌没带就用默认租户）。flare-core 用它给设备冲突
+                // 关键：已验证的租户总是存在（令牌没带就用默认租户）。flare-im-transport 用它给设备冲突
                 // 按（租户，用户）分桶，并写进连接元数据；两个租户里 user_id 相同的用户不会互踢。
                 Ok(
                     AuthResult::success_with_metadata(Some(user_id), user_metadata)
@@ -380,7 +380,7 @@ impl Authenticator for AuthHandler {
                     AUTH_FAILURE_MSG_TOKEN_INVALID.to_string(),
                 ))
             }
-            // flare-core 以 SERVICE_UNAVAILABLE 拒绝 CONNECT；说明文本不下发给客户端
+            // flare-im-transport 以 SERVICE_UNAVAILABLE 拒绝 CONNECT；说明文本不下发给客户端
             TokenVerdict::ProviderUnavailable => {
                 self.record_rejection("auth_provider_unavailable");
                 Ok(AuthResult::retryable_failure(
@@ -410,14 +410,14 @@ fn default_tenant_id() -> String {
 mod tests {
     use super::*;
     use crate::domain::constants::METADATA_KEY_TENANT_ID;
-    use flare_core::common::DevicePlatform;
     use flare_im_core_contracts::domain::tenant::{
         TenantClientPolicy, TenantRuntimeSnapshot, TenantStatus,
     };
     use flare_im_core_service_kit::tenant_runtime::{
         TenantRuntimeCacheOptions, TenantRuntimeSource,
     };
-    use flare_server_core::auth::{AuthError, AuthenticatedPrincipal};
+    use flare_im_server_runtime::auth::{AuthError, AuthenticatedPrincipal};
+    use flare_im_transport::common::DevicePlatform;
     use std::sync::Mutex;
 
     struct StaticTokenValidator {
@@ -526,7 +526,7 @@ mod tests {
 
         assert!(result.authenticated);
         assert_eq!(result.user_id.as_deref(), Some("user-a"));
-        // flare-core 按这个租户给设备冲突分桶
+        // flare-im-transport 按这个租户给设备冲突分桶
         assert_eq!(result.tenant_id(), Some("tenant-a"));
         let metadata = result.user_metadata.expect("metadata");
         assert_eq!(
@@ -654,7 +654,7 @@ mod tests {
 
     /// 严格策略下投影库读不到：仍然拒绝（fail-closed），但这是暂时性拒绝，不是 `TENANT_UNAVAILABLE`。
     /// 客户端收到 `TENANT_UNAVAILABLE` 会终止会话、不再重连，一次数据库抖动就会让这段时间里
-    /// 连进来的客户端一直离线；暂时性拒绝经 flare-core 变成 `SERVICE_UNAVAILABLE`，客户端退避重连。
+    /// 连进来的客户端一直离线；暂时性拒绝经 flare-im-transport 变成 `SERVICE_UNAVAILABLE`，客户端退避重连。
     #[tokio::test]
     async fn projection_outage_under_strict_is_a_retryable_rejection() {
         let handler = handler(
@@ -823,16 +823,16 @@ mod tests {
         assert_eq!(result.access_serial, 0);
     }
 
-    /// 真实握手：网关的认证器接在 flare-core 上，CONNECT_ACK 带的是投影里的 serial。
+    /// 真实握手：网关的认证器接在 flare-im-transport 上，CONNECT_ACK 带的是投影里的 serial。
     #[tokio::test]
     async fn the_connect_ack_reports_the_projected_serial() {
-        use flare_core::common::link::ConnectAckInfo;
-        use flare_core::common::protocol::flare::core::commands::command;
-        use flare_core::common::protocol::{
+        use flare_im_transport::common::link::ConnectAckInfo;
+        use flare_im_transport::common::protocol::flare::core::commands::command;
+        use flare_im_transport::common::protocol::{
             Reliability, SerializationFormat, builder, frame_with_system_command,
         };
-        use flare_core::server::ServerConfig;
-        use flare_core::server::transports::server_core::ServerCore;
+        use flare_im_transport::server::ServerConfig;
+        use flare_im_transport::server::transports::server_core::ServerCore;
 
         let authenticator = handler(
             Some(principal(None)),
@@ -1074,7 +1074,7 @@ mod tests {
         )
     }
 
-    /// 认证提供方不可用（hook 请求失败等）不是对令牌的结论：按暂时性拒绝，flare-core 以可重试的
+    /// 认证提供方不可用（hook 请求失败等）不是对令牌的结论：按暂时性拒绝，flare-im-transport 以可重试的
     /// `SERVICE_UNAVAILABLE` 拒绝 CONNECT。报成令牌无效会让客户端去换一个本来有效的令牌。
     #[tokio::test]
     async fn auth_provider_outage_is_a_retryable_rejection() {

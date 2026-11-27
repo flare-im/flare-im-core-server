@@ -12,7 +12,7 @@ use flare_im_core_contracts::domain::push_binding::{
     push_binding_inactive, push_binding_last_active_ms,
 };
 use flare_im_core_contracts::{Ctx, device_push_token_registry_key};
-use flare_server_core::error::{ErrorCode, FlareError};
+use flare_im_server_runtime::error::{ErrorCode, FlareError};
 use redis::aio::ConnectionManager;
 
 use crate::domain::model::DeviceProfile;
@@ -593,7 +593,7 @@ mod tests {
     }
 
     fn ctx() -> Ctx {
-        Arc::new(flare_server_core::context::Context::with_request_id(
+        Arc::new(flare_im_server_runtime::context::Context::with_request_id(
             "req-1",
         ))
     }

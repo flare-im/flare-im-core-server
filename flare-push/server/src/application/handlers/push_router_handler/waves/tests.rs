@@ -1,10 +1,10 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use flare_im_notify_rules::{Gate, GateConfig};
+use flare_im_server_runtime::error::FlareError;
 use flare_proto::common::{
     ConversationType, Mention, MentionType, MessageContent, message_content::Content,
 };
-use flare_server_core::error::FlareError;
 
 use super::super::tests::{
     MockConversationOnlineIndexReader, MockDeviceBindings, MockOnlineStatusReader,
@@ -71,7 +71,7 @@ impl Group {
 impl NotifyPolicyRepository for Group {
     async fn preferences_for(
         &self,
-        _ctx: &flare_server_core::context::Ctx,
+        _ctx: &flare_im_server_runtime::context::Ctx,
         _conversation_id: &str,
         user_ids: &[String],
     ) -> std::result::Result<HashMap<String, NotifyPreference>, FlareError> {
@@ -84,7 +84,7 @@ impl NotifyPolicyRepository for Group {
 
     async fn all_participants(
         &self,
-        _ctx: &flare_server_core::context::Ctx,
+        _ctx: &flare_im_server_runtime::context::Ctx,
         _conversation_id: &str,
         _cap: usize,
     ) -> std::result::Result<Option<HashMap<String, NotifyPreference>>, FlareError> {
@@ -94,7 +94,7 @@ impl NotifyPolicyRepository for Group {
 
     async fn notification_subscribers(
         &self,
-        _ctx: &flare_server_core::context::Ctx,
+        _ctx: &flare_im_server_runtime::context::Ctx,
         _conversation_id: &str,
     ) -> std::result::Result<Vec<String>, FlareError> {
         Ok(self.subscribers.clone())
@@ -102,7 +102,7 @@ impl NotifyPolicyRepository for Group {
 
     async fn participant_page(
         &self,
-        _ctx: &flare_server_core::context::Ctx,
+        _ctx: &flare_im_server_runtime::context::Ctx,
         _conversation_id: &str,
         cursor: &str,
         _limit: usize,

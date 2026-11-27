@@ -5,10 +5,10 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use flare_core::server::DeviceOwner;
-use flare_core::server::connection::ConnectionManagerTrait;
 use flare_im_core_contracts::Ctx;
-use flare_server_core::error::{ErrorBuilder, ErrorCode, Result};
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
+use flare_im_transport::server::DeviceOwner;
+use flare_im_transport::server::connection::ConnectionManagerTrait;
 
 use super::connection_port::core_info_to_domain;
 use crate::domain::model::ConnectionInfo as DomainConnectionInfo;
@@ -112,7 +112,7 @@ fn required_tenant(tx: &Ctx) -> Result<&str> {
 }
 
 fn matches_tenant_connection(
-    info: &flare_core::server::connection::TraitConnectionInfo,
+    info: &flare_im_transport::server::connection::TraitConnectionInfo,
     tenant_id: &str,
     user_id: &str,
 ) -> bool {

@@ -1,6 +1,6 @@
 //! Opt-in real PostgreSQL regression. Only connection-local TEMP tables are used.
 use super::*;
-use flare_server_core::context::Context;
+use flare_im_server_runtime::context::Context;
 
 #[tokio::test]
 #[ignore = "requires FLARE_CORE_MEDIA_TEST_DATABASE_URL pointing at disposable PostgreSQL"]

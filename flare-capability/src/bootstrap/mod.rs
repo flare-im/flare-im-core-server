@@ -19,7 +19,7 @@ pub use runtime_context::ApplicationContext;
 pub use wire::init_capability_extension_stack;
 
 /// 进程入口：读配置、初始化日志并启动服务。
-pub async fn run() -> flare_server_core::error::Result<()> {
+pub async fn run() -> flare_im_server_runtime::error::Result<()> {
     ApplicationBootstrap::run_from_env().await
 }
 
@@ -28,7 +28,7 @@ pub async fn run() -> flare_server_core::error::Result<()> {
 // 解析监听地址、调用 [`self::wire::initialize`] 装配依赖，并注册 **gRPC + 运行时**。
 
 use flare_im_core_contracts::service_names::CAPABILITY;
-use flare_server_core::error::Result;
+use flare_im_server_runtime::error::Result;
 use tracing::info;
 
 /// 应用启动器（仅进程生命周期与传输层）。
@@ -188,7 +188,7 @@ impl ApplicationBootstrap {
         }
         let runtime = runtime
             .add_spawn_with_shutdown("flare-capability-grpc", move |shutdown_rx| async move {
-                use flare_server_core::middleware::ContextLayer;
+                use flare_im_server_runtime::middleware::ContextLayer;
 
                 // ExtensionPlugin.Call: the Cell-signed `x-flare-ctx` is the only identity. Anonymous
                 // admission answers the health check alone; without a key set the router is served
@@ -290,7 +290,7 @@ impl ApplicationBootstrap {
                 })
             })
             .await
-            .map_err(flare_server_core::error::FlareError::from)
+            .map_err(flare_im_server_runtime::error::FlareError::from)
     }
 }
 
@@ -310,8 +310,8 @@ fn resolve_database_url(
                 .map(str::to_string)
         })
         .ok_or_else(|| {
-            flare_server_core::error::ErrorBuilder::new(
-                flare_server_core::error::ErrorCode::ConfigurationError,
+            flare_im_server_runtime::error::ErrorBuilder::new(
+                flare_im_server_runtime::error::ErrorCode::ConfigurationError,
                 "flare-capability needs a PostgreSQL connection: set FLARE_CORE_CAPABILITY_DATABASE_URL, or a postgres profile for the capability service ([services.capability].postgres, or [postgres.media])",
             )
             .build_error()
@@ -379,7 +379,7 @@ fn capability_config_from_env(
         &std::env::var("FLARE_CORE_TENANT_NOTICE_PUBLISHERS").unwrap_or_default(),
     )
     .map_err(|detail| {
-        flare_server_core::error::FlareError::system(format!(
+        flare_im_server_runtime::error::FlareError::system(format!(
             "invalid FLARE_CORE_TENANT_NOTICE_PUBLISHERS: {detail}"
         ))
     })?;

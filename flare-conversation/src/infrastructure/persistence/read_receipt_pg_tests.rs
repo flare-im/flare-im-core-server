@@ -13,16 +13,16 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use flare_core::common::conversation::{
-    generate_group_conversation_id, generate_single_chat_conversation_id,
-};
 use flare_grpc_proto::conversation::message_read_receipt_service_server::MessageReadReceiptService;
 use flare_grpc_proto::conversation::{
     GetMessageReadSummariesRequest, GetMessageReadSummariesResponse, ListMessageReadersRequest,
     ListMessageReadersResponse, MessageReadSummary, MessageReaderState,
 };
-use flare_server_core::context::{ActorContext, ActorType, Context};
-use flare_server_core::error::Result as FlareResult;
+use flare_im_server_runtime::context::{ActorContext, ActorType, Context};
+use flare_im_server_runtime::error::Result as FlareResult;
+use flare_im_transport::common::conversation::{
+    generate_group_conversation_id, generate_single_chat_conversation_id,
+};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 
@@ -283,7 +283,7 @@ async fn summaries(
         conversation_id: cid.into(),
         server_msg_ids,
     });
-    flare_server_core::client::set_context_metadata(&mut request, &user(caller));
+    flare_im_server_runtime::client::set_context_metadata(&mut request, &user(caller));
     handler
         .get_message_read_summaries(request)
         .await
@@ -306,7 +306,7 @@ async fn readers(
         cursor: cursor.into(),
         limit,
     });
-    flare_server_core::client::set_context_metadata(&mut request, &user(caller));
+    flare_im_server_runtime::client::set_context_metadata(&mut request, &user(caller));
     handler
         .list_message_readers(request)
         .await
@@ -342,7 +342,7 @@ async fn lookup(
             ..Default::default()
         },
     );
-    flare_server_core::client::set_context_metadata(&mut request, ctx);
+    flare_im_server_runtime::client::set_context_metadata(&mut request, ctx);
     handler
         .list_conversation_participants(request)
         .await
@@ -950,7 +950,7 @@ async fn list_page(
             ..Default::default()
         },
     );
-    flare_server_core::client::set_context_metadata(&mut request, ctx);
+    flare_im_server_runtime::client::set_context_metadata(&mut request, ctx);
     handler
         .list_conversation_participants(request)
         .await
@@ -974,7 +974,7 @@ async fn detail(
             conversation_id: cid.into(),
         },
     );
-    flare_server_core::client::set_context_metadata(&mut request, &user(caller));
+    flare_im_server_runtime::client::set_context_metadata(&mut request, &user(caller));
     handler
         .get_conversation_detail(request)
         .await
@@ -1493,7 +1493,7 @@ async fn member_rows_carry_personal_settings_only_for_their_owner() {
                     ..Default::default()
                 },
             );
-            flare_server_core::client::set_context_metadata(&mut request, &ctx);
+            flare_im_server_runtime::client::set_context_metadata(&mut request, &ctx);
             handler
                 .list_conversation_participants(request)
                 .await
@@ -1548,7 +1548,7 @@ async fn member_rows_carry_personal_settings_only_for_their_owner() {
                     ..Default::default()
                 },
             );
-            flare_server_core::client::set_context_metadata(&mut request, &ctx);
+            flare_im_server_runtime::client::set_context_metadata(&mut request, &ctx);
             handler
                 .list_conversation_participants(request)
                 .await
@@ -1648,7 +1648,7 @@ async fn member_rows_carry_personal_settings_only_for_their_owner() {
             }],
             ..Default::default()
         });
-    flare_server_core::client::set_context_metadata(&mut request, &user("carol"));
+    flare_im_server_runtime::client::set_context_metadata(&mut request, &user("carol"));
     let answer = handler
         .manage_participants(request)
         .await
@@ -1922,7 +1922,7 @@ async fn recent_unread(
         since,
         limit,
     });
-    flare_server_core::client::set_context_metadata(&mut request, caller);
+    flare_im_server_runtime::client::set_context_metadata(&mut request, caller);
     handler
         .list_recent_unread_conversations(request)
         .await

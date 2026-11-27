@@ -6,8 +6,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use flare_im_core_seq::{SeqFloorProvider, SequenceAllocator};
-use flare_server_core::context::{Context, Ctx};
-use flare_server_core::error::{ErrorCode, FlareError, Result};
+use flare_im_server_runtime::context::{Context, Ctx};
+use flare_im_server_runtime::error::{ErrorCode, FlareError, Result};
 use tokio::sync::{Barrier, mpsc};
 
 struct RedisServer {

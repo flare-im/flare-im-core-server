@@ -426,7 +426,7 @@ fn timestamp_seconds(seconds: i64) -> prost_types::Timestamp {
     prost_types::Timestamp { seconds, nanos: 0 }
 }
 
-/// 从 request_id 构建领域 RequestContext（与 flare_server_core Context 对齐，无 proto 依赖）
+/// 从 request_id 构建领域 RequestContext（与 flare_im_server_runtime Context 对齐，无 proto 依赖）
 pub fn request_context_from_request_id(request_id: Option<&str>) -> RequestContext {
     RequestContext {
         request_id: request_id.unwrap_or("").to_string(),
@@ -435,7 +435,7 @@ pub fn request_context_from_request_id(request_id: Option<&str>) -> RequestConte
     }
 }
 
-/// 从 tenant_id 构建领域 TenantContext（与 flare_server_core Context 对齐，无 proto 依赖）
+/// 从 tenant_id 构建领域 TenantContext（与 flare_im_server_runtime Context 对齐，无 proto 依赖）
 pub fn tenant_context_from_tenant_id(tenant_id: Option<&str>) -> TenantContext {
     TenantContext {
         tenant_id: tenant_id.map(normalize_tenant_id).unwrap_or_default(),

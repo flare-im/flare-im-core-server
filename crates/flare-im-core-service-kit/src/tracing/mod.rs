@@ -1,6 +1,6 @@
 //! 日志与 trace 初始化
 //!
-//! 实现落在 [flare_server_core::telemetry]；本模块把 `flare_im_core_service_kit::config::LoggingConfig`
+//! 实现落在 [flare_im_server_runtime::telemetry]；本模块把 `flare_im_core_service_kit::config::LoggingConfig`
 //! 与标准环境变量映射为 subscriber 选项，是 Core 各服务进程唯一的初始化入口：
 //!
 //! * `FLARE_CORE_LOG_FORMAT`（`text` | `json`）优先于 `[logging].format`；
@@ -12,8 +12,8 @@
 
 use std::time::Duration;
 
-use flare_server_core::error::{FlareError, Result};
-use flare_server_core::{LogFormat, LoggingSubscriberOptions, OtlpTracingOptions};
+use flare_im_server_runtime::error::{FlareError, Result};
+use flare_im_server_runtime::{LogFormat, LoggingSubscriberOptions, OtlpTracingOptions};
 
 const OTLP_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -29,7 +29,7 @@ pub fn init_tracing_from_config(
     logging_config: Option<&crate::config::LoggingConfig>,
 ) -> Result<TracingGuard> {
     let plan = resolve_tracing_plan(logging_config, |key| std::env::var(key).ok())?;
-    flare_server_core::init_tracing_subscriber(Some(&plan.logging), plan.otlp.as_ref())
+    flare_im_server_runtime::init_tracing_subscriber(Some(&plan.logging), plan.otlp.as_ref())
         .map_err(|error| FlareError::system(format!("tracing initialization failed: {error}")))?;
     if let Some(otlp) = &plan.otlp {
         tracing::info!(
@@ -56,7 +56,7 @@ impl Drop for TracingGuard {
         if !self.otlp_enabled {
             return;
         }
-        let shutdown = || flare_server_core::shutdown_tracing(OTLP_SHUTDOWN_TIMEOUT);
+        let shutdown = || flare_im_server_runtime::shutdown_tracing(OTLP_SHUTDOWN_TIMEOUT);
         // exporter 的 gRPC 通道由 tokio 运行时驱动：多线程运行时里让出当前工作线程，
         // 否则（单线程或无运行时）直接调用，最坏情况按超时返回，不会挂死退出流程。
         let result = match tokio::runtime::Handle::try_current() {

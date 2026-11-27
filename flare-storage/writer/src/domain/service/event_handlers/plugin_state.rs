@@ -7,8 +7,8 @@
 use crate::domain::model::{Event, PluginStatePayload};
 use crate::domain::repository::{ArchiveStoreRepository, EventStreamRepository, PluginStateWrite};
 use flare_im_core_capability_core::plugin::state::SharedState;
-use flare_server_core::error::{ErrorCode, Result, map_infra_error};
-use flare_server_core::flare_err;
+use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
+use flare_im_server_runtime::flare_err;
 
 use super::{EventContext, append_event_and_stream};
 

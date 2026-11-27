@@ -1,7 +1,7 @@
 //! Media RPC 失败到对外 HTTP 错误的映射。所有 media 路由（文件、引用、上传、分片、直传、
 //! 处理）都经这一个函数出错，保证拒绝码与响应体形状一致。
-use flare_server_core::error::{ErrorBuilder, ErrorCode, FlareError};
-use flare_server_core::http::HttpApiError as GatewayError;
+use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError};
+use flare_im_server_runtime::http::HttpApiError as GatewayError;
 
 /// Media 的失败按类别回固定 reason，响应体里不带 Media 的原始文案。
 ///
@@ -79,7 +79,7 @@ mod tests {
 
     #[tokio::test]
     async fn not_found_and_denied_map_to_typed_statuses_without_echoing_media_text() {
-        let not_found = through_grpc(flare_server_core::flare_err_details!(
+        let not_found = through_grpc(flare_im_server_runtime::flare_err_details!(
             ErrorCode::MessageNotFound,
             "metadata not found",
             "secret-file-id"
@@ -90,7 +90,7 @@ mod tests {
         assert_eq!(body["reason"], "NOT_FOUND");
         assert!(!body.to_string().contains("secret-file-id"), "{body}");
 
-        let denied = through_grpc(flare_server_core::flare_err!(
+        let denied = through_grpc(flare_im_server_runtime::flare_err!(
             ErrorCode::PermissionDenied,
             "media access is not authorized"
         ));
@@ -105,17 +105,17 @@ mod tests {
     #[tokio::test]
     async fn invalid_arguments_map_to_bad_request_without_echoing_media_text() {
         for invalid in [
-            flare_server_core::flare_err_details!(
+            flare_im_server_runtime::flare_err_details!(
                 ErrorCode::InvalidParameter,
                 "part number out of range",
                 "part_number=9 total_parts=2 upload_id=secret-upload-id"
             ),
-            flare_server_core::flare_err_details!(
+            flare_im_server_runtime::flare_err_details!(
                 ErrorCode::InvalidParameter,
                 "chunk size exceeds limit",
                 "chunk_size=99 max=8 upload_id=secret-upload-id"
             ),
-            flare_server_core::flare_err!(
+            flare_im_server_runtime::flare_err!(
                 ErrorCode::MessageFormatError,
                 "secret-upload-id is malformed"
             ),
@@ -139,7 +139,7 @@ mod tests {
                 "MEDIA_UNAVAILABLE",
             ),
             (
-                tonic::Status::from(flare_server_core::flare_err_details!(
+                tonic::Status::from(flare_im_server_runtime::flare_err_details!(
                     ErrorCode::NetworkError,
                     "failed to presign s3 put url",
                     "key=secret-object-key"

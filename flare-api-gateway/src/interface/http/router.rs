@@ -18,7 +18,7 @@ use super::push_receipt_handler;
 use super::push_token_handler;
 use super::read_receipt_handler;
 use flare_im_core_service_kit::clients::GrpcClients;
-use flare_server_core::http::HttpApiError;
+use flare_im_server_runtime::http::HttpApiError;
 
 /// OpenAPI 文档定义（由 utoipa 过程宏消费，编译器视为未构造）
 #[allow(dead_code)]

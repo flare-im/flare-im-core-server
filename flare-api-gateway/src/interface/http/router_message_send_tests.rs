@@ -12,7 +12,6 @@ use axum::{
 };
 use ed25519_dalek::SigningKey;
 use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
-use flare_core_base::error::{ErrorBuilder, ErrorCode};
 use flare_grpc_proto::message::message_send_service_server::{
     MessageSendService, MessageSendServiceServer,
 };
@@ -22,10 +21,11 @@ use flare_im_core_service_kit::{
     gateway_auth::TenantRuntimeGuard,
     tenant_runtime::{TenantAccessPolicy, TenantRuntimeCache},
 };
-use flare_server_core::{
+use flare_im_server_runtime::{
     AuthError, AuthenticatedPrincipal, SignedContextLayer, SignedContextSigner,
     SignedContextVerifier, TokenValidationRequest, TokenValidator,
 };
+use flare_im_server_runtime_base::error::{ErrorBuilder, ErrorCode};
 use serde_json::{Value, json};
 use tokio::sync::Mutex;
 use tonic::transport::Channel;
@@ -67,7 +67,7 @@ fn ingest_policy_rejection() -> tonic::Status {
         .details("allow=false")
         .param("pre_send_rejection", "true")
         .build_error();
-    flare_server_core::error::grpc::with_code(
+    flare_im_server_runtime::error::grpc::with_code(
         tonic::Status::from(rejection),
         tonic::Code::FailedPrecondition,
     )
@@ -80,7 +80,7 @@ impl MessageSendService for FakeIngest {
         request: tonic::Request<SendMessageRequest>,
     ) -> Result<tonic::Response<SendMessageResponse>, tonic::Status> {
         // 只受理带签名身份的请求（SignedContextLayer 已验签）。
-        flare_server_core::require_ctx_from_request(&request)?;
+        flare_im_server_runtime::require_ctx_from_request(&request)?;
         let request = request.into_inner();
         if let Some(message) = request.message.as_ref() {
             self.seen_client_msg_ids

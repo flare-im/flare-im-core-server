@@ -18,9 +18,11 @@ use flare_grpc_proto::access_gateway::{
     PushNotificationRequest, PushOptions,
 };
 use flare_grpc_proto::signaling::router::PushStrategy;
+use flare_im_server_runtime::mq::consumer::{
+    ConsumerError, Message, MessageHandler, MessageResult,
+};
+use flare_im_server_runtime::{ErrorCode, FlareError, flare_err};
 use flare_proto::common::{PushTaskEnvelope, PushTaskPayloadKind};
-use flare_server_core::mq::consumer::{ConsumerError, Message, MessageHandler, MessageResult};
-use flare_server_core::{ErrorCode, FlareError, flare_err};
 use futures::{StreamExt, stream};
 use prost::Message as _;
 use tracing::instrument;
@@ -164,7 +166,7 @@ impl OnlinePushHandler {
 
     async fn route_by_payload_kind(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         envelope: &PushTaskEnvelope,
         user_id: &str,
         strategy: PushStrategy,
@@ -514,9 +516,9 @@ impl OnlinePushConsumerFactory {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use flare_im_server_runtime::Context;
+    use flare_im_server_runtime::mq::consumer::{ContentType, MessageContext};
     use flare_proto::common::Message as ProtoMessage;
-    use flare_server_core::Context;
-    use flare_server_core::mq::consumer::{ContentType, MessageContext};
 
     pub(super) fn batch_entry(index: usize, user_id: &str, server_id: &str) -> BatchEntry {
         let request = PushMessageRequest {
@@ -698,7 +700,7 @@ mod tests {
     }
 
     #[async_trait::async_trait]
-    impl flare_server_core::mq::producer::Producer for CountingProducer {
+    impl flare_im_server_runtime::mq::producer::Producer for CountingProducer {
         async fn send(
             &self,
             _ctx: &flare_im_core_contracts::Ctx,
@@ -706,7 +708,7 @@ mod tests {
             _key: Option<&str>,
             _payload: Vec<u8>,
             _headers: Option<HashMap<String, String>>,
-        ) -> std::result::Result<(), flare_server_core::mq::producer::ProducerError> {
+        ) -> std::result::Result<(), flare_im_server_runtime::mq::producer::ProducerError> {
             self.sends.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             Ok(())
         }
@@ -714,8 +716,8 @@ mod tests {
         async fn send_batch(
             &self,
             _ctx: &flare_im_core_contracts::Ctx,
-            _messages: Vec<flare_server_core::mq::producer::ProducerMessage>,
-        ) -> std::result::Result<(), flare_server_core::mq::producer::ProducerError> {
+            _messages: Vec<flare_im_server_runtime::mq::producer::ProducerMessage>,
+        ) -> std::result::Result<(), flare_im_server_runtime::mq::producer::ProducerError> {
             Ok(())
         }
 
@@ -897,7 +899,7 @@ mod redelivery_tests {
     use flare_im_core_service_kit::push_delivery::{
         AttestedRecordHandler, BrokerRecordIdentity, PushDeliveryMode,
     };
-    use flare_server_core::mq::consumer::{
+    use flare_im_server_runtime::mq::consumer::{
         ConsumerConfig, ConsumerRuntime, DeadLetterPublisher, Dispatcher, FailureContext,
         MessageAck, MessageFetcher, TopicDispatcher,
     };

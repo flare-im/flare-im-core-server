@@ -16,7 +16,7 @@ use flare_im_core_capability_core::plugin::{
     invocation::{PLUGIN_CALL_HEADER, PluginCallSigner, PluginCallVerifier},
     runtime::*,
 };
-use flare_server_core::{
+use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, SignedContextVerifier,
 };
 use std::sync::Mutex;
@@ -29,7 +29,7 @@ impl PluginAuthorizationReader for Projection {
     async fn plugin_snapshot(
         &self,
         tenant: &str,
-    ) -> flare_server_core::error::Result<Option<Arc<PluginRuntimeSnapshot>>> {
+    ) -> flare_im_server_runtime::error::Result<Option<Arc<PluginRuntimeSnapshot>>> {
         Ok(self
             .0
             .lock()
@@ -192,13 +192,13 @@ async fn a_lapsed_projection_is_an_outage_not_an_uninstall() {
         async fn plugin_snapshot(
             &self,
             _tenant: &str,
-        ) -> flare_server_core::error::Result<Option<Arc<PluginRuntimeSnapshot>>> {
+        ) -> flare_im_server_runtime::error::Result<Option<Arc<PluginRuntimeSnapshot>>> {
             Ok(None)
         }
         async fn plugin_projection_lapsed(
             &self,
             _tenant: &str,
-        ) -> flare_server_core::error::Result<bool> {
+        ) -> flare_im_server_runtime::error::Result<bool> {
             Ok(self.0)
         }
     }
@@ -342,7 +342,8 @@ async fn dispatch_without_a_binding_verified_origin_is_denied() {
     let backend: Arc<dyn CapabilityPolicyBackend> = Arc::new(InMemoryCapabilityGrants::new());
     let routes = Arc::new(PluginRouteBook::default());
     let service = identity(SignedActorType::Service);
-    let unverified: Ctx = Arc::new(flare_core_base::context::Context::with_request_id("r1"));
+    let unverified: Ctx =
+        Arc::new(flare_im_server_runtime_base::context::Context::with_request_id("r1"));
     for ctx in [service, unverified] {
         let result =
             dispatch_remote(&ctx, &command(), &routes, &backend, Duration::from_secs(1)).await;
@@ -361,7 +362,7 @@ async fn authorization_storage_wait_is_bounded_by_dispatch_deadline() {
         async fn plugin_snapshot(
             &self,
             _: &str,
-        ) -> flare_server_core::error::Result<Option<Arc<PluginRuntimeSnapshot>>> {
+        ) -> flare_im_server_runtime::error::Result<Option<Arc<PluginRuntimeSnapshot>>> {
             std::future::pending().await
         }
     }

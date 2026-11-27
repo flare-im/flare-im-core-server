@@ -168,7 +168,7 @@ pub struct RedisDeviceTokenRegistry {
     key_prefix: String,
 }
 impl RedisDeviceTokenRegistry {
-    pub fn new(config: Arc<PushProxyConfig>) -> flare_server_core::error::Result<Self> {
+    pub fn new(config: Arc<PushProxyConfig>) -> flare_im_server_runtime::error::Result<Self> {
         Ok(Self {
             client: redis::Client::open(config.device_token_redis_url.as_str())?,
             key_prefix: config.device_token_key_prefix.clone(),

@@ -6,7 +6,7 @@ use flare_im_core_contracts::message::{Message, message_to_proto};
 use flare_im_core_contracts::utils::{
     extract_seq_from_message, require_tenant_id_from_context, require_user_id_from_context,
 };
-use flare_server_core::error::{ErrorCode, Result, map_infra_error};
+use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
 use std::sync::Arc;
 use tracing::instrument;
 
@@ -25,18 +25,18 @@ use crate::domain::repository::MessageStorage;
 /// 状态；未分类的系统错误包成 `DatabaseError`。以前只有 `ServiceUnavailable` 原样上报，其余都被
 /// 包成 `DatabaseError`，超时、解码失败与不支持一律成了 INTERNAL。
 fn storage_error(
-    err: flare_server_core::error::FlareError,
+    err: flare_im_server_runtime::error::FlareError,
     message: &str,
-) -> flare_server_core::error::FlareError {
+) -> flare_im_server_runtime::error::FlareError {
     match err {
-        flare_server_core::error::FlareError::Localized { .. } => err,
+        flare_im_server_runtime::error::FlareError::Localized { .. } => err,
         unclassified => map_infra_error(unclassified, ErrorCode::DatabaseError, message),
     }
 }
 
-fn required_tenant_id(ctx: &flare_server_core::context::Ctx) -> Result<String> {
+fn required_tenant_id(ctx: &flare_im_server_runtime::context::Ctx) -> Result<String> {
     require_tenant_id_from_context(ctx)
-        .map_err(|msg| flare_server_core::flare_err!(ErrorCode::InvalidParameter, msg))
+        .map_err(|msg| flare_im_server_runtime::flare_err!(ErrorCode::InvalidParameter, msg))
 }
 
 /// The page as the carriers of the plugin card copy mark.
@@ -47,9 +47,9 @@ fn carriers(messages: &mut [Message]) -> Vec<&mut dyn PluginCardCarrier> {
         .collect()
 }
 
-fn required_user_id(ctx: &flare_server_core::context::Ctx) -> Result<String> {
+fn required_user_id(ctx: &flare_im_server_runtime::context::Ctx) -> Result<String> {
     require_user_id_from_context(ctx)
-        .map_err(|msg| flare_server_core::flare_err!(ErrorCode::InvalidParameter, msg))
+        .map_err(|msg| flare_im_server_runtime::flare_err!(ErrorCode::InvalidParameter, msg))
 }
 
 /// 查询结果结构
@@ -88,7 +88,7 @@ where
     #[instrument(skip(self, ctx), fields(conversation_id = %query.conversation_id))]
     pub async fn handle_query_messages(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         query: QueryMessagesQuery,
     ) -> Result<Vec<Message>> {
         let start_time = if query.start_time == 0 {
@@ -126,7 +126,7 @@ where
     #[instrument(skip(self), fields(conversation_id = %query.conversation_id))]
     pub async fn handle_query_messages_with_pagination(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         query: QueryMessagesQuery,
     ) -> Result<QueryMessagesResult> {
         let _ = ctx; // 上下文用于日志追踪
@@ -187,7 +187,7 @@ where
     #[instrument(skip(self, ctx), fields(message_id = %query.message_id))]
     pub async fn handle_get_message(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         query: GetMessageQuery,
     ) -> Result<Option<Message>> {
         let mut message = self
@@ -207,7 +207,7 @@ where
     #[instrument(skip(self, ctx), fields(message_id = %message_id))]
     pub async fn handle_get_message_timestamp(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         message_id: &str,
     ) -> Result<Option<DateTime<Utc>>> {
         let _ = ctx; // 上下文用于日志追踪
@@ -221,7 +221,7 @@ where
     #[instrument(skip(self, ctx))]
     pub async fn handle_search_messages(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         query: SearchMessagesQuery,
     ) -> Result<Vec<Message>> {
         let _ = ctx; // 上下文用于日志追踪
@@ -252,7 +252,7 @@ where
     #[instrument(skip(self, ctx))]
     pub async fn handle_list_message_tags(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         _query: ListMessageTagsQuery,
     ) -> Result<Vec<String>> {
         let _ = ctx; // 上下文用于日志追踪
@@ -266,7 +266,7 @@ where
     #[instrument(skip(self, ctx), fields(conversation_id = %query.conversation_id, after_seq = query.after_seq, before_seq = ?query.before_seq))]
     pub async fn handle_query_messages_by_seq(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         query: QueryMessagesBySeqQuery,
     ) -> Result<(Vec<Message>, Option<i64>)> {
         let _ = ctx; // 上下文用于日志追踪
@@ -301,7 +301,7 @@ where
     #[instrument(skip(self, ctx, targets), fields(conversations = targets.len(), limit = per_conversation_limit))]
     pub async fn handle_query_conversations_message_windows(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         targets: &[(String, i64)],
         user_id: Option<&str>,
         per_conversation_limit: i32,
@@ -334,7 +334,7 @@ where
     #[instrument(skip(self, ctx), fields(message_id = %query.message_id))]
     pub async fn handle_query_message_operations(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         query: QueryMessageOperationsQuery,
     ) -> Result<Vec<Event>> {
         let _ = ctx; // 上下文用于日志追踪
@@ -348,7 +348,7 @@ where
     #[instrument(skip(self, ctx, query), fields(tenant_id = %query.tenant_id))]
     pub async fn handle_query_message_write_ledger(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         query: MessageWriteLedgerQuery,
     ) -> Result<(Vec<MessageWriteLedgerEntry>, bool)> {
         self.storage
@@ -361,7 +361,7 @@ where
     #[instrument(skip(self, ctx))]
     pub async fn get_sync_snapshot(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         conversation_ids: &[String],
         messages_per_conversation: i32,
     ) -> Result<Vec<(String, Vec<Message>, i64)>> {
@@ -391,7 +391,7 @@ where
     #[instrument(skip(self, ctx))]
     pub async fn query_events(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         conversation_id: &str,
         after_seq: i64,
         before_seq: i64,
@@ -421,7 +421,7 @@ where
     ))]
     pub async fn query_conversation_events_page(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         query: QueryConversationEventsQuery,
         to_proto: impl Fn(&Event) -> flare_proto::common::Event,
     ) -> Result<(Vec<flare_proto::common::Event>, i64, bool, String)> {
@@ -475,7 +475,7 @@ where
     #[instrument(skip(self, ctx))]
     pub async fn get_conversation_message_head_grpc(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         conversation_id: &str,
     ) -> Result<Option<ConversationMessageHead>> {
         self.storage
@@ -488,7 +488,7 @@ where
     #[instrument(skip(self, ctx))]
     pub async fn get_conversation_max_seq(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         conversation_id: &str,
     ) -> Result<Option<i64>> {
         let tenant_id = required_tenant_id(ctx)?;
@@ -502,7 +502,7 @@ where
     #[instrument(skip(self, ctx))]
     pub async fn get_sync_cursor(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         user_id: &str,
         conversation_id: &str,
     ) -> Result<Option<crate::domain::model::SyncCursor>> {
@@ -517,7 +517,7 @@ where
     #[instrument(skip(self, ctx))]
     pub async fn update_sync_cursor(
         &self,
-        ctx: &flare_server_core::context::Ctx,
+        ctx: &flare_im_server_runtime::context::Ctx,
         user_id: &str,
         conversation_id: &str,
         last_synced_seq: i64,
@@ -549,7 +549,7 @@ mod tests {
     };
     use async_trait::async_trait;
     use flare_im_core_contracts::utils::Context;
-    use flare_server_core::error::Result as AnyhowResult;
+    use flare_im_server_runtime::error::Result as AnyhowResult;
     use std::collections::HashMap;
     use std::sync::{Arc, Mutex};
 
@@ -811,8 +811,8 @@ mod tests {
     /// 未分类的系统错误包成数据库错误。修复前除「暂不可用」外都被包成数据库错误。
     #[test]
     fn classified_storage_errors_keep_their_code() {
-        use flare_server_core::error::FlareError;
-        use flare_server_core::flare_err;
+        use flare_im_server_runtime::error::FlareError;
+        use flare_im_server_runtime::flare_err;
         for code in [
             ErrorCode::ServiceUnavailable,
             ErrorCode::OperationTimeout,

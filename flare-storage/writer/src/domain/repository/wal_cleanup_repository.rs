@@ -8,5 +8,9 @@
 use flare_im_core_contracts::Ctx;
 
 pub trait WalCleanupRepository: Send + Sync {
-    async fn remove(&self, ctx: &Ctx, message_id: &str) -> flare_server_core::error::Result<()>;
+    async fn remove(
+        &self,
+        ctx: &Ctx,
+        message_id: &str,
+    ) -> flare_im_server_runtime::error::Result<()>;
 }

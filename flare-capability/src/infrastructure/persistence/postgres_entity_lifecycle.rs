@@ -3,7 +3,7 @@
 use crate::domain::repository::entity_lifecycle::{
     EntityLifecycleOutbox, LifecycleOutcome, LifecycleTask,
 };
-use flare_server_core::error::{FlareError, Result};
+use flare_im_server_runtime::error::{FlareError, Result};
 use sqlx::PgPool;
 use std::sync::Arc;
 use std::time::Duration;
