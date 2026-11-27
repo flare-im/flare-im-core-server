@@ -595,7 +595,7 @@ mod hook_startup_tests {
         config.pre_send.push(HookDefinition {
             name: "policy-pre-send".into(),
             transport: HookTransportConfig::Grpc {
-                endpoint: "discovery://flare-im-hook".into(),
+                endpoint: "discovery://policy-hook".into(),
                 metadata: HashMap::new(),
             },
             ..Default::default()
@@ -625,7 +625,7 @@ mod hook_startup_tests {
         let discovery_hook = HookDefinition {
             name: "phase-hook".into(),
             transport: HookTransportConfig::Grpc {
-                endpoint: "discovery://flare-im-hook".into(),
+                endpoint: "discovery://policy-hook".into(),
                 metadata: HashMap::new(),
             },
             ..Default::default()
