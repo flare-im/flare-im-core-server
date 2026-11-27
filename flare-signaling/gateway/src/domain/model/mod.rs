@@ -12,6 +12,7 @@ mod event_uplink_outcome;
 mod message;
 mod message_send_outcome;
 mod push_result;
+mod connection_filter;
 mod online_session;
 mod quality;
 
@@ -32,6 +33,7 @@ pub use event_uplink_outcome::EventUplinkOutcome;
 pub use message::MessageWrapper;
 pub use message_send_outcome::MessageSendOutcome;
 pub use push_result::DomainPushResult;
+pub use connection_filter::ConnectionFilter;
 pub use online_session::{
     DeviceConflict, DeviceStateReport, LoginVerdict, OnlineHeartbeat, OnlineLogin, OnlineLogout,
 };

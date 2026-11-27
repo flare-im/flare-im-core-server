@@ -6,13 +6,12 @@
 use std::sync::Arc;
 
 use chrono::Utc;
-use flare_grpc_proto::access_gateway::DeliverToConversationRequest;
 use flare_im_core_contracts::Ctx;
 use tracing::instrument;
 
 use crate::application::commands::{
-    PushAckCommand, PushCapabilityCommand, PushCustomDataCommand, PushEventCommand,
-    PushMessageCommand, PushNotificationCommand,
+    ConversationPayload, DeliverToConversationCommand, PushAckCommand, PushCapabilityCommand,
+    PushCustomDataCommand, PushEventCommand, PushMessageCommand, PushNotificationCommand,
 };
 use crate::domain::service::{EventEnvelopePushRequest, PushDomainService};
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
@@ -126,10 +125,8 @@ impl PushHandler {
     pub async fn handle_deliver_to_conversation(
         &self,
         ctx: &Ctx,
-        req: DeliverToConversationRequest,
+        req: DeliverToConversationCommand,
     ) -> Result<PushReport> {
-        use flare_grpc_proto::access_gateway::deliver_to_conversation_request::Payload;
-
         let conversation_id = req.conversation_id;
         if conversation_id.trim().is_empty() {
             return Err(ErrorBuilder::new(
@@ -147,28 +144,36 @@ impl PushHandler {
             .build_error())
         };
         let (pushed, failed) = match req.payload {
-            Some(Payload::Messages(delivery)) if !delivery.messages.is_empty() => {
+            Some(ConversationPayload::Messages(messages)) if !messages.is_empty() => {
                 self.push_domain_service
-                    .push_message_to_conversation(ctx, &conversation_id, delivery.messages)
+                    .push_message_to_conversation(ctx, &conversation_id, messages)
                     .await?
             }
-            Some(Payload::Messages(_)) => return invalid("messages payload is empty"),
-            Some(Payload::Events(delivery)) if !delivery.events.is_empty() => {
+            Some(ConversationPayload::Messages(_)) => return invalid("messages payload is empty"),
+            Some(ConversationPayload::Events {
+                events,
+                delivery_mode,
+                inline_events_truncated,
+            }) if !events.is_empty() => {
                 let window_id = uuid::Uuid::new_v4().to_string();
                 self.push_domain_service
                     .deliver_event_envelope_to_conversation(
                         ctx,
                         &conversation_id,
-                        delivery.events,
+                        events,
                         &window_id,
                         0, // 水位由网关从 events 推断
-                        delivery.delivery_mode,
-                        delivery.inline_events_truncated,
+                        delivery_mode,
+                        inline_events_truncated,
                     )
                     .await?
             }
-            Some(Payload::Events(_)) => return invalid("events payload is empty"),
-            Some(Payload::Ping(ping)) if ping.max_conversation_seq > 0 => {
+            Some(ConversationPayload::Events { .. }) => return invalid("events payload is empty"),
+            Some(ConversationPayload::Ping {
+                max_conversation_seq,
+                delivery_mode,
+                inline_events_truncated,
+            }) if max_conversation_seq > 0 => {
                 let window_id = uuid::Uuid::new_v4().to_string();
                 self.push_domain_service
                     .deliver_event_envelope_to_conversation(
@@ -176,13 +181,15 @@ impl PushHandler {
                         &conversation_id,
                         Vec::new(),
                         &window_id,
-                        ping.max_conversation_seq,
-                        ping.delivery_mode,
-                        ping.inline_events_truncated,
+                        max_conversation_seq,
+                        delivery_mode,
+                        inline_events_truncated,
                     )
                     .await?
             }
-            Some(Payload::Ping(_)) => return invalid("ping requires max_conversation_seq > 0"),
+            Some(ConversationPayload::Ping { .. }) => {
+                return invalid("ping requires max_conversation_seq > 0");
+            }
             None => return invalid("missing payload"),
         };
 

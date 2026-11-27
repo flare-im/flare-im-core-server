@@ -7,10 +7,11 @@ use std::sync::Arc;
 
 use crate::application::UserConnectionsQuery;
 use crate::application::commands::{
-    PushAckCommand, PushCapabilityCommand, PushCustomDataCommand, PushEventCommand,
-    PushMessageCommand, PushNotificationCommand,
+    DeliverToConversationCommand, PushAckCommand, PushCapabilityCommand, PushCustomDataCommand,
+    PushEventCommand, PushMessageCommand, PushNotificationCommand,
 };
 use crate::application::handlers::{ConnectionQueryHandler, PushHandler};
+use crate::domain::model::ConnectionFilter;
 use flare_grpc_proto::access_gateway::access_gateway_service_server::AccessGatewayService;
 use flare_grpc_proto::access_gateway::{
     ConnectionInfo as ProtoConnectionInfo, DeliverToConversationRequest, GetUserConnectionsRequest,
@@ -222,7 +223,11 @@ impl AccessGatewayService for AccessGatewayHandler {
             .push_handler
             .handle_push_message(
                 &ctx,
-                PushMessageCommand::new(req.user_ids, req.messages, req.options),
+                PushMessageCommand::new(
+                    req.user_ids,
+                    req.messages,
+                    req.options.map(ConnectionFilter::from),
+                ),
             )
             .await
             .map_err(|e| {
@@ -256,7 +261,7 @@ impl AccessGatewayService for AccessGatewayHandler {
         }
         let response = self
             .push_handler
-            .handle_deliver_to_conversation(&ctx, req)
+            .handle_deliver_to_conversation(&ctx, DeliverToConversationCommand::from(req))
             .await
             .map_err(|e| {
                 tracing::error!(?e, "Failed to deliver to conversation");
@@ -331,7 +336,7 @@ impl AccessGatewayService for AccessGatewayHandler {
                 PushEventCommand::new(
                     req.user_ids,
                     req.events,
-                    req.options,
+                    req.options.map(ConnectionFilter::from),
                     req.conversation_id,
                     req.max_conversation_seq,
                     req.delivery_mode,
@@ -362,7 +367,7 @@ impl AccessGatewayService for AccessGatewayHandler {
                 &ctx,
                 PushNotificationCommand {
                     user_ids: req.user_ids,
-                    options: req.options,
+                    options: req.options.map(ConnectionFilter::from),
                 },
             )
             .await
@@ -390,7 +395,7 @@ impl AccessGatewayService for AccessGatewayHandler {
                 PushAckCommand {
                     user_ids: req.user_ids,
                     ack: ack.encode_to_vec(),
-                    options: req.options,
+                    options: req.options.map(ConnectionFilter::from),
                 },
             )
             .await
@@ -417,7 +422,7 @@ impl AccessGatewayService for AccessGatewayHandler {
                 &ctx,
                 PushCustomDataCommand {
                     user_ids: req.user_ids,
-                    options: req.options,
+                    options: req.options.map(ConnectionFilter::from),
                 },
             )
             .await
@@ -446,7 +451,7 @@ impl AccessGatewayService for AccessGatewayHandler {
                         payload: Some(DataPayload::Capability(packet)),
                     }
                     .encode_to_vec(),
-                    options: req.options,
+                    options: req.options.map(ConnectionFilter::from),
                 },
             )
             .await

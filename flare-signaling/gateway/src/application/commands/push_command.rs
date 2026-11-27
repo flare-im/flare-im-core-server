@@ -2,7 +2,7 @@
 //!
 //! PushMessage / PushEvent / PushNotification / PushAck / PushCustom / PushCapability 均使用 user_ids + options。
 
-use flare_grpc_proto::access_gateway::PushOptions;
+use crate::domain::model::ConnectionFilter;
 use flare_proto::common::{Event, Message};
 
 /// 推送消息命令（对应 PushMessageRequest）
@@ -13,14 +13,14 @@ pub struct PushMessageCommand {
     /// 消息列表（至少一条）
     pub messages: Vec<Message>,
     /// 推送选项，空则用默认（至少一次、全部设备）
-    pub options: Option<PushOptions>,
+    pub options: Option<ConnectionFilter>,
 }
 
 impl PushMessageCommand {
     pub fn new(
         user_ids: Vec<String>,
         messages: Vec<Message>,
-        options: Option<PushOptions>,
+        options: Option<ConnectionFilter>,
     ) -> Self {
         Self {
             user_ids,
@@ -35,7 +35,7 @@ impl PushMessageCommand {
 pub struct PushEventCommand {
     pub user_ids: Vec<String>,
     pub events: Vec<Event>,
-    pub options: Option<PushOptions>,
+    pub options: Option<ConnectionFilter>,
     pub conversation_id: String,
     pub max_conversation_seq: u64,
     pub delivery_mode: i32,
@@ -46,7 +46,7 @@ impl PushEventCommand {
     pub fn new(
         user_ids: Vec<String>,
         events: Vec<Event>,
-        options: Option<PushOptions>,
+        options: Option<ConnectionFilter>,
         conversation_id: String,
         max_conversation_seq: u64,
         delivery_mode: i32,
@@ -69,7 +69,7 @@ impl PushEventCommand {
 #[derive(Debug, Clone)]
 pub struct PushNotificationCommand {
     pub user_ids: Vec<String>,
-    pub options: Option<PushOptions>,
+    pub options: Option<ConnectionFilter>,
 }
 
 /// 推送 ACK 命令（对应 PushAckRequest）：`ack` 是已编码的 `Ack`，原样下行。
@@ -77,7 +77,7 @@ pub struct PushNotificationCommand {
 pub struct PushAckCommand {
     pub user_ids: Vec<String>,
     pub ack: Vec<u8>,
-    pub options: Option<PushOptions>,
+    pub options: Option<ConnectionFilter>,
 }
 
 /// 推送自定义数据命令（对应 PushCustomRequest）。网关不下发自定义数据（应答固定为 0 投递），
@@ -85,7 +85,7 @@ pub struct PushAckCommand {
 #[derive(Debug, Clone)]
 pub struct PushCustomDataCommand {
     pub user_ids: Vec<String>,
-    pub options: Option<PushOptions>,
+    pub options: Option<ConnectionFilter>,
 }
 
 /// A plugin realtime packet for the listed users (`PushCapabilityRequest`). `packet` is the
@@ -95,5 +95,27 @@ pub struct PushCapabilityCommand {
     pub user_ids: Vec<String>,
     pub capability_id: String,
     pub packet: Vec<u8>,
-    pub options: Option<PushOptions>,
+    pub options: Option<ConnectionFilter>,
+}
+
+/// 按会话读扩散的一次下行（对应 DeliverToConversationRequest），载荷缺失时为 `None`。
+#[derive(Debug, Clone)]
+pub struct DeliverToConversationCommand {
+    pub conversation_id: String,
+    pub payload: Option<ConversationPayload>,
+}
+
+#[derive(Debug, Clone)]
+pub enum ConversationPayload {
+    Messages(Vec<Message>),
+    Events {
+        events: Vec<Event>,
+        delivery_mode: i32,
+        inline_events_truncated: bool,
+    },
+    Ping {
+        max_conversation_seq: u64,
+        delivery_mode: i32,
+        inline_events_truncated: bool,
+    },
 }

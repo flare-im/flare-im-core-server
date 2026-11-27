@@ -202,7 +202,7 @@ async fn push_event_envelope_sets_window_and_delivery_contract() {
             EventEnvelopePushRequest {
                 user_ids: &user_ids,
                 events: vec![event],
-                options: &PushOptions::default(),
+                options: &ConnectionFilter::default(),
                 window_id: "window-1",
                 conversation_id: "",
                 max_conversation_seq: 0,
@@ -277,7 +277,7 @@ async fn push_to_users_without_a_context_tenant_is_rejected_not_counted_as_tenan
                         conversation_seq: 1,
                         ..Default::default()
                     }],
-                    options: &PushOptions::default(),
+                    options: &ConnectionFilter::default(),
                     window_id: "window-1",
                     conversation_id: "",
                     max_conversation_seq: 0,
@@ -661,7 +661,7 @@ async fn capability_push_reaches_the_users_connections_in_its_tenant_only() {
             &["u1".to_string(), "u2".to_string()],
             "plugin.call",
             packet.clone(),
-            &PushOptions::default(),
+            &ConnectionFilter::default(),
         )
         .await
         .unwrap();
@@ -683,7 +683,7 @@ async fn capability_push_reaches_the_users_connections_in_its_tenant_only() {
                 &["u1".to_string()],
                 "plugin.call",
                 packet,
-                &PushOptions::default(),
+                &ConnectionFilter::default(),
             )
             .await
             .is_err()
@@ -720,7 +720,7 @@ async fn capability_push_writes_one_data_packet() {
             &["u1".to_string()],
             "plugin.call",
             packet.clone(),
-            &PushOptions::default(),
+            &ConnectionFilter::default(),
         )
         .await
         .unwrap();
@@ -1316,7 +1316,7 @@ async fn per_user_pushes_are_watched_and_ack_frames_are_not_gated() {
             &t1(),
             &users,
             vec![alerting_message("g1", 7)],
-            &PushOptions::default(),
+            &ConnectionFilter::default(),
         )
         .await
         .expect("pushed");
@@ -1332,7 +1332,7 @@ async fn per_user_pushes_are_watched_and_ack_frames_are_not_gated() {
     assert_eq!(handoffs[0].connection_id, "c2");
 
     service
-        .push_ack_to_users(&t1(), &users, vec![1, 2, 3], &PushOptions::default())
+        .push_ack_to_users(&t1(), &users, vec![1, 2, 3], &ConnectionFilter::default())
         .await
         .expect("ack pushed");
     assert_eq!(push.last(), ["c1", "c2"]);
@@ -1346,7 +1346,7 @@ async fn per_user_pushes_are_watched_and_ack_frames_are_not_gated() {
             &t1(),
             &users,
             vec![alerting_message("g1", 8)],
-            &PushOptions::default(),
+            &ConnectionFilter::default(),
         )
         .await
         .expect("pushed");

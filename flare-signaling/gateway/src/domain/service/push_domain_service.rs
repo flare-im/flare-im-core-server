@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use flare_grpc_proto::access_gateway::PushOptions;
+use crate::domain::model::ConnectionFilter;
 use flare_im_core_contracts::Ctx;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
 use flare_proto::common::{Event, Message};
@@ -133,7 +133,7 @@ pub struct PushDomainService {
 pub struct EventEnvelopePushRequest<'a> {
     pub user_ids: &'a [String],
     pub events: Vec<Event>,
-    pub options: &'a PushOptions,
+    pub options: &'a ConnectionFilter,
     pub window_id: &'a str,
     pub conversation_id: &'a str,
     pub max_conversation_seq: u64,
@@ -581,7 +581,7 @@ impl PushDomainService {
         &self,
         _tx: &Ctx,
         connections: &[ConnectionInfo],
-        options: &PushOptions,
+        options: &ConnectionFilter,
     ) -> Vec<ConnectionInfo> {
         connections
             .iter()
@@ -659,7 +659,7 @@ impl PushDomainService {
         &self,
         tx: &Ctx,
         user_id: &str,
-        options: &PushOptions,
+        options: &ConnectionFilter,
     ) -> Result<Vec<ConnectionInfo>> {
         let connections = self
             .connection_query
@@ -676,7 +676,7 @@ impl PushDomainService {
         &self,
         tx: &Ctx,
         user_id: String,
-        options: &PushOptions,
+        options: &ConnectionFilter,
         payload: Arc<Vec<u8>>,
         payload_type: i32,
         log_kind: &'static str,
@@ -740,7 +740,7 @@ impl PushDomainService {
         &self,
         tx: &Ctx,
         user_ids: &[String],
-        options: &PushOptions,
+        options: &ConnectionFilter,
         payload: Vec<u8>,
         payload_type: i32,
         log_kind: &'static str,
@@ -787,7 +787,7 @@ impl PushDomainService {
         tx: &Ctx,
         user_ids: &[String],
         messages: Vec<Message>,
-        options: &PushOptions,
+        options: &ConnectionFilter,
     ) -> Result<Vec<(String, i32, i32, i32)>> {
         let watch = DeliveryItem::from_messages(&messages);
         let payload = self.encoder.encode_messages(messages);
@@ -849,7 +849,7 @@ impl PushDomainService {
         user_ids: &[String],
         capability_id: &str,
         packet: Vec<u8>,
-        options: &PushOptions,
+        options: &ConnectionFilter,
     ) -> Result<Vec<(String, i32, i32)>> {
         let tenant_id = tx
             .tenant_id()
@@ -921,7 +921,7 @@ impl PushDomainService {
         tx: &Ctx,
         user_ids: &[String],
         ack_payload: Vec<u8>,
-        options: &PushOptions,
+        options: &ConnectionFilter,
     ) -> Result<Vec<(String, i32, i32, i32)>> {
         self.push_encoded_payload_to_users(
             tx,
