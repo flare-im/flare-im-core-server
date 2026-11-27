@@ -158,20 +158,7 @@ fn assemble(
         // Usage (`push.attempts`) is counted per attempt by the binding selection, with the
         // vendor as provider.
         let mut providers = Vec::<(Vendor, Arc<dyn BindingDelivery>)>::new();
-        let mut disabled = Vec::new();
-        for p in app.disabled_providers {
-            let name = match p.as_str() {
-                "apns" => Vendor::Apns,
-                "fcm" => Vendor::Fcm,
-                "getui" => Vendor::Getui,
-                "jpush" => Vendor::Jpush,
-                _ => return Err(rejected()),
-            };
-            if disabled.contains(&name) {
-                return Err(rejected());
-            }
-            disabled.push(name);
-        }
+        let disabled = disabled_vendors(app.disabled_providers)?;
         if let Some(account) = app.fcm {
             if !allowed.contains(&OfflineDeliveryBackend::Fcm) {
                 return Err(rejected());
@@ -217,24 +204,9 @@ fn assemble(
             if !allowed.contains(&OfflineDeliveryBackend::Getui) {
                 return Err(rejected());
             }
-            let android_vendor = account.android_vendor.unwrap_or_default();
-            android_vendor.validate()?;
-            let cfg = GetuiConfig::new(
-                account.app_id,
-                account.app_key,
-                account.master_secret,
-                None,
-                ttl_ms,
-                request_ms,
-            )?;
             providers.push((
                 Vendor::Getui,
-                Arc::new(GetuiOfflinePushExecutor::new(
-                    tokens.clone(),
-                    Arc::new(GetuiClient::new(cfg)?),
-                    ttl_ms,
-                    android_vendor,
-                )),
+                getui_adapter(account, tokens.clone(), ttl_ms, request_ms)?,
             ));
         }
         if (providers.is_empty() && disabled.is_empty())
@@ -256,6 +228,49 @@ fn assemble(
         applications: apps,
         tokens,
     })
+}
+
+/// `disabled_providers` as vendors; an unknown name or a duplicate rejects the document.
+fn disabled_vendors(names: Vec<String>) -> Result<Vec<Vendor>, FlareError> {
+    let mut disabled = Vec::new();
+    for p in names {
+        let name = match p.as_str() {
+            "apns" => Vendor::Apns,
+            "fcm" => Vendor::Fcm,
+            "getui" => Vendor::Getui,
+            "jpush" => Vendor::Jpush,
+            _ => return Err(rejected()),
+        };
+        if disabled.contains(&name) {
+            return Err(rejected());
+        }
+        disabled.push(name);
+    }
+    Ok(disabled)
+}
+
+fn getui_adapter(
+    account: GetuiCredentials,
+    tokens: Arc<dyn DeviceTokenRepository>,
+    ttl_ms: u64,
+    request_ms: u64,
+) -> Result<Arc<dyn BindingDelivery>, FlareError> {
+    let android_vendor = account.android_vendor.unwrap_or_default();
+    android_vendor.validate()?;
+    let cfg = GetuiConfig::new(
+        account.app_id,
+        account.app_key,
+        account.master_secret,
+        None,
+        ttl_ms,
+        request_ms,
+    )?;
+    Ok(Arc::new(GetuiOfflinePushExecutor::new(
+        tokens,
+        Arc::new(GetuiClient::new(cfg)?),
+        ttl_ms,
+        android_vendor,
+    )))
 }
 
 #[cfg(test)]

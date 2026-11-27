@@ -135,6 +135,102 @@ fn apply_active(gate: &Gate, device: &mut DeviceRecord, active_at_ms: i64) -> bo
     }
 }
 
+/// 一次读改写里闸门对这条（这批）消息的计划：重投只静默更新，否则逐条计数后写回槽位与设备。
+fn plan_admit(
+    gate: &Gate,
+    now_ms: i64,
+    input: GateInput,
+    times: u32,
+    request: &AdmitRequest,
+    snapshot: GateSnapshot,
+) -> Planned<(SlotAction, Option<DigestAlert>)> {
+    let mut slot = snapshot.slot;
+    let mut device = snapshot.device;
+    // 同一条消息再进一次（broker 重投了整条记录）：不再计数、不再改角标，只把通知按当前
+    // 条数静默更新一次——上一次的任务可能正是因为没发出去才重投的。
+    let redelivered = times == 1
+        && !request.message.message_id.is_empty()
+        && slot.state.is_open()
+        && slot.side.latest.message_id == request.message.message_id;
+    if redelivered {
+        return Planned {
+            commit: None,
+            result: (
+                SlotAction::Quiet {
+                    count: slot.state.count(),
+                },
+                None,
+            ),
+        };
+    }
+    apply_active(gate, &mut device, request.signals.active_at_ms);
+
+    let mut loud = false;
+    let mut quiet = false;
+    let mut last = None;
+    let mut digest = None;
+    for _ in 0..times {
+        let admitted = gate.admit(now_ms, input, &mut slot.state, &mut device.state);
+        match admitted.slot {
+            SlotAction::Loud { .. } => loud = true,
+            SlotAction::Quiet { .. } => quiet = true,
+            SlotAction::Defer { .. } | SlotAction::CountOnly { .. } => {}
+        }
+        last = Some(admitted.slot);
+        if admitted.digest.is_some() {
+            digest = admitted.digest;
+        }
+    }
+    // 一批消息同时进闸门：只要有一条该发就发一次，内容是最新的一条，条数是全部。
+    let count = slot.state.count();
+    let action = if loud {
+        SlotAction::Loud { count }
+    } else if quiet {
+        SlotAction::Quiet { count }
+    } else {
+        last.unwrap_or(SlotAction::CountOnly { count })
+    };
+
+    slot.side.conversation_id = request.key.conversation_id.clone();
+    slot.side.kind = kind_code(request.kind);
+    if request.message.seq == 0 || request.message.seq >= slot.side.latest.seq {
+        slot.side.latest = request.message.clone();
+    }
+    let sends = action.sends();
+    if sends {
+        slot.side.shown = request.message.clone();
+        slot.side.shown_generation = device.state.generation();
+        slot.side.shown_at_ms = now_ms;
+    }
+
+    let mut commit = GateCommit::new(request.key.clone());
+    commit.slot = Some(VersionedWrite {
+        expect: snapshot.slot_version,
+        value: Some(slot.encode()),
+    });
+    commit.device = Some(VersionedWrite {
+        expect: snapshot.device_version,
+        value: Some(device.encode()),
+    });
+    commit.slot_ttl_ms = slot_ttl_ms(gate);
+    commit.device_ttl_ms = DEVICE_TTL_MS;
+    commit.due = slot
+        .state
+        .due_ms()
+        .map_or(DueChange::None, DueChange::Schedule);
+    commit.shown_message_id = sends
+        .then(|| request.message.message_id.clone())
+        .filter(|message_id| !message_id.is_empty());
+    commit.badge = request.badge.map(|change| BadgeWrite {
+        change,
+        base: request.signals.badge_base,
+    });
+    Planned {
+        commit: Some(commit),
+        result: (action, digest),
+    }
+}
+
 fn slot_ttl_ms(gate: &Gate) -> i64 {
     gate.config()
         .slot_idle_expiry_ms
@@ -346,93 +442,8 @@ impl NotifyGate {
             tier: request.tier,
             tag: ConversationTag::of(request.key.conversation_id.as_bytes()),
         };
-        let plan = |snapshot: GateSnapshot| {
-            let mut slot = snapshot.slot;
-            let mut device = snapshot.device;
-            // 同一条消息再进一次（broker 重投了整条记录）：不再计数、不再改角标，只把通知按当前
-            // 条数静默更新一次——上一次的任务可能正是因为没发出去才重投的。
-            let redelivered = times == 1
-                && !request.message.message_id.is_empty()
-                && slot.state.is_open()
-                && slot.side.latest.message_id == request.message.message_id;
-            if redelivered {
-                return Planned {
-                    commit: None,
-                    result: (
-                        SlotAction::Quiet {
-                            count: slot.state.count(),
-                        },
-                        None,
-                    ),
-                };
-            }
-            apply_active(&gate, &mut device, request.signals.active_at_ms);
-
-            let mut loud = false;
-            let mut quiet = false;
-            let mut last = None;
-            let mut digest = None;
-            for _ in 0..times {
-                let admitted = gate.admit(now_ms, input, &mut slot.state, &mut device.state);
-                match admitted.slot {
-                    SlotAction::Loud { .. } => loud = true,
-                    SlotAction::Quiet { .. } => quiet = true,
-                    SlotAction::Defer { .. } | SlotAction::CountOnly { .. } => {}
-                }
-                last = Some(admitted.slot);
-                if admitted.digest.is_some() {
-                    digest = admitted.digest;
-                }
-            }
-            // 一批消息同时进闸门：只要有一条该发就发一次，内容是最新的一条，条数是全部。
-            let count = slot.state.count();
-            let action = if loud {
-                SlotAction::Loud { count }
-            } else if quiet {
-                SlotAction::Quiet { count }
-            } else {
-                last.unwrap_or(SlotAction::CountOnly { count })
-            };
-
-            slot.side.conversation_id = request.key.conversation_id.clone();
-            slot.side.kind = kind_code(request.kind);
-            if request.message.seq == 0 || request.message.seq >= slot.side.latest.seq {
-                slot.side.latest = request.message.clone();
-            }
-            let sends = action.sends();
-            if sends {
-                slot.side.shown = request.message.clone();
-                slot.side.shown_generation = device.state.generation();
-                slot.side.shown_at_ms = now_ms;
-            }
-
-            let mut commit = GateCommit::new(request.key.clone());
-            commit.slot = Some(VersionedWrite {
-                expect: snapshot.slot_version,
-                value: Some(slot.encode()),
-            });
-            commit.device = Some(VersionedWrite {
-                expect: snapshot.device_version,
-                value: Some(device.encode()),
-            });
-            commit.slot_ttl_ms = slot_ttl_ms(&gate);
-            commit.device_ttl_ms = DEVICE_TTL_MS;
-            commit.due = slot
-                .state
-                .due_ms()
-                .map_or(DueChange::None, DueChange::Schedule);
-            commit.shown_message_id = sends
-                .then(|| request.message.message_id.clone())
-                .filter(|message_id| !message_id.is_empty());
-            commit.badge = request.badge.map(|change| BadgeWrite {
-                change,
-                base: request.signals.badge_base,
-            });
-            Planned {
-                commit: Some(commit),
-                result: (action, digest),
-            }
-        };
+        let plan =
+            |snapshot: GateSnapshot| plan_admit(&gate, now_ms, input, times, request, snapshot);
 
         let (slot, digest, badge) = match self.update_with_fallback(&request.key, &plan).await {
             Ok(Updated::Applied((slot, digest), badge)) => (slot, digest, badge),

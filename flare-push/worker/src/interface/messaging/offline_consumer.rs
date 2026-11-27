@@ -232,6 +232,53 @@ impl OfflinePushHandler {
             .map_err(|e| ConsumerError::DeadLetter(e.to_string()))?;
         Ok(MessageResult::Ack)
     }
+
+    /// 没配投递后端：有死信就写死信，否则在本地有界停车场停一下；两种都确认。
+    async fn handle_unconfigured_backend(
+        &self,
+        ctx: &Ctx,
+        envelope: &PushTask,
+        message: &Message,
+    ) -> Result<MessageResult, ConsumerError> {
+        tracing::warn!(
+            user_id = %envelope.user_id,
+            tenant_id = %envelope.tenant_id,
+            message_id = %envelope.message_id,
+            conversation_id = %envelope.conversation_id,
+            "offline push delivery backend is not configured; parking or DLQ then acking"
+        );
+        if let Some(dlq) = &self.dlq {
+            dlq.publish(
+                ctx,
+                Some(&envelope.conversation_id),
+                message.payload.clone(),
+            )
+            .await
+            .map_err(|e| ConsumerError::DeadLetter(e.to_string()))?;
+            self.metrics
+                .record_offline_redelivery("backend_unconfigured", "dlq_ack");
+            return Ok(MessageResult::Ack);
+        }
+
+        if self.parking_lot.park(envelope, message.payload.len()) {
+            self.metrics
+                .record_offline_redelivery("backend_unconfigured", "park_ack");
+            tracing::debug!(
+                parked_len = self.parking_lot.len(),
+                message_id = %envelope.message_id,
+                "offline push task parked because delivery backend is not configured"
+            );
+        } else {
+            self.metrics
+                .record_offline_redelivery("backend_unconfigured", "parking_full_ack");
+            tracing::error!(
+                capacity = self.parking_lot.capacity,
+                message_id = %envelope.message_id,
+                "offline push parking lot is full; acking to prevent redelivery storm"
+            );
+        }
+        Ok(MessageResult::Ack)
+    }
 }
 
 #[async_trait::async_trait]
@@ -290,44 +337,9 @@ impl MessageHandler for OfflinePushHandler {
         }
 
         let Some(delivery) = &self.delivery else {
-            tracing::warn!(
-                user_id = %envelope.user_id,
-                tenant_id = %envelope.tenant_id,
-                message_id = %envelope.message_id,
-                conversation_id = %envelope.conversation_id,
-                "offline push delivery backend is not configured; parking or DLQ then acking"
-            );
-            if let Some(dlq) = &self.dlq {
-                dlq.publish(
-                    ctx,
-                    Some(&envelope.conversation_id),
-                    message.payload.clone(),
-                )
-                .await
-                .map_err(|e| ConsumerError::DeadLetter(e.to_string()))?;
-                self.metrics
-                    .record_offline_redelivery("backend_unconfigured", "dlq_ack");
-                return Ok(MessageResult::Ack);
-            }
-
-            if self.parking_lot.park(&envelope, message.payload.len()) {
-                self.metrics
-                    .record_offline_redelivery("backend_unconfigured", "park_ack");
-                tracing::debug!(
-                    parked_len = self.parking_lot.len(),
-                    message_id = %envelope.message_id,
-                    "offline push task parked because delivery backend is not configured"
-                );
-            } else {
-                self.metrics
-                    .record_offline_redelivery("backend_unconfigured", "parking_full_ack");
-                tracing::error!(
-                    capacity = self.parking_lot.capacity,
-                    message_id = %envelope.message_id,
-                    "offline push parking lot is full; acking to prevent redelivery storm"
-                );
-            }
-            return Ok(MessageResult::Ack);
+            return self
+                .handle_unconfigured_backend(ctx, &envelope, &message)
+                .await;
         };
 
         let outcome = tokio::time::timeout(

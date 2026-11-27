@@ -399,30 +399,7 @@ impl PushRouterHandler {
         let preference = preferences.preference_of(user_id);
         // 免打扰不看消息内容，先判掉，省一次读消息。
         if preference.muted {
-            if self.tracing_enabled() {
-                let key = trace_key(
-                    &catch_up_message_id(&target.message_id, target),
-                    &target.conversation_id,
-                    target.seq,
-                );
-                self.trace_handoff(
-                    tenant_id,
-                    user_id,
-                    device_id,
-                    &key,
-                    &target.conversation_id,
-                    handoff,
-                );
-                self.trace_suppressed(
-                    tenant_id,
-                    user_id,
-                    &key,
-                    &target.conversation_id,
-                    &[device_id.to_string()],
-                    AlertClass::Unspecified,
-                    preference,
-                );
-            }
+            self.trace_muted_catch_up(tenant_id, user_id, device_id, target, handoff, preference);
             return Ok(false);
         }
 
@@ -445,30 +422,17 @@ impl PushRouterHandler {
             &target.conversation_id,
             handoff,
         );
-        if let Some(message) = loaded.as_ref() {
-            // 自己从别的设备发出的消息也会写到这条连接上，但不该让自己的手机响。
-            if message.sender_id == user_id {
-                self.trace_entry(
-                    tenant_id,
-                    user_id,
-                    &handoff_key,
-                    &target.conversation_id,
-                    device_id,
-                    TraceStage::Decide,
-                    &[
-                        (
-                            "class",
-                            super::trace::class_label(message_alert_class(message)),
-                        ),
-                        ("decision", "drop"),
-                        ("reason", "self"),
-                    ],
-                );
-                return Ok(false);
-            }
-            if !class_alerts(message_alert_class(message)) {
-                return Ok(false);
-            }
+        if let Some(message) = loaded.as_ref()
+            && self.loaded_message_stays_silent(
+                tenant_id,
+                user_id,
+                device_id,
+                target,
+                &handoff_key,
+                message,
+            )
+        {
+            return Ok(false);
         }
         let message = loaded.unwrap_or_else(|| placeholder_message(target));
         let mentions = mentions_of_message(&message);
@@ -492,6 +456,107 @@ impl PushRouterHandler {
             return Ok(false);
         }
 
+        self.publish_catch_up(
+            ctx,
+            tenant_id,
+            user_id,
+            device_id,
+            target,
+            &message_id,
+            message,
+            &mentions,
+            preference,
+        )
+        .await?;
+        Ok(true)
+    }
+
+    /// 免打扰挡掉的补提示也记进决策链。
+    fn trace_muted_catch_up(
+        &self,
+        tenant_id: &str,
+        user_id: &str,
+        device_id: &str,
+        target: &HandoffTarget,
+        handoff: &HandoffTrace,
+        preference: NotifyPreference,
+    ) {
+        if self.tracing_enabled() {
+            let key = trace_key(
+                &catch_up_message_id(&target.message_id, target),
+                &target.conversation_id,
+                target.seq,
+            );
+            self.trace_handoff(
+                tenant_id,
+                user_id,
+                device_id,
+                &key,
+                &target.conversation_id,
+                handoff,
+            );
+            self.trace_suppressed(
+                tenant_id,
+                user_id,
+                &key,
+                &target.conversation_id,
+                &[device_id.to_string()],
+                AlertClass::Unspecified,
+                preference,
+            );
+        }
+    }
+
+    /// 读到的消息是本人发的，或本身不提示：这个会话不补提示。
+    fn loaded_message_stays_silent(
+        &self,
+        tenant_id: &str,
+        user_id: &str,
+        device_id: &str,
+        target: &HandoffTarget,
+        handoff_key: &str,
+        message: &Message,
+    ) -> bool {
+        // 自己从别的设备发出的消息也会写到这条连接上，但不该让自己的手机响。
+        if message.sender_id == user_id {
+            self.trace_entry(
+                tenant_id,
+                user_id,
+                handoff_key,
+                &target.conversation_id,
+                device_id,
+                TraceStage::Decide,
+                &[
+                    (
+                        "class",
+                        super::trace::class_label(message_alert_class(message)),
+                    ),
+                    ("decision", "drop"),
+                    ("reason", "self"),
+                ],
+            );
+            return true;
+        }
+        if !class_alerts(message_alert_class(message)) {
+            return true;
+        }
+        false
+    }
+
+    /// 补提示任务成形，按批量通道发出并计数。
+    #[allow(clippy::too_many_arguments)]
+    async fn publish_catch_up(
+        &self,
+        ctx: &flare_im_server_runtime::context::Ctx,
+        tenant_id: &str,
+        user_id: &str,
+        device_id: &str,
+        target: &HandoffTarget,
+        message_id: &str,
+        message: Message,
+        mentions: &MentionTargets,
+        preference: NotifyPreference,
+    ) -> Result<()> {
         let alert_class =
             recipient_alert_class(message_alert_class(&message), mentions.names(user_id));
         let conversation_seq = if message.conversation_seq == 0 {
@@ -503,7 +568,7 @@ impl PushRouterHandler {
             class: alert_class,
             mentions: MentionTargets::default(),
             conversation_seq,
-            message_id: message_id.clone(),
+            message_id: message_id.to_string(),
             sender_id: message.sender_id.clone(),
             conversation_kind: conversation_kind(
                 message.conversation_type,
@@ -518,7 +583,7 @@ impl PushRouterHandler {
         .encode_to_vec();
         let headers = HashMap::new();
         let template = PushTaskTemplate {
-            message_id: &message_id,
+            message_id,
             conversation_id: &target.conversation_id,
             tenant_id,
             priority: CATCH_UP_PRIORITY,
@@ -565,7 +630,7 @@ impl PushRouterHandler {
                 self.trace_task(user_id, trace, disposition, lane);
             }
         }
-        Ok(true)
+        Ok(())
     }
 
     /// 补提示的任务。闸门接线时与正常提示一样先决策、再进闸门：设备刚失去链路，一连串补提示

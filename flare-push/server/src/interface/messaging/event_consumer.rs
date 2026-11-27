@@ -61,6 +61,23 @@ impl PushEventHandler {
             publisher,
         }
     }
+
+    /// 原始载荷以会话为键写进 DLQ，写成功即确认。
+    async fn dead_letter(
+        &self,
+        message: &Message,
+        envelope: &MqEnvelope,
+    ) -> Result<MessageResult, ConsumerError> {
+        acknowledge_after_dlq(
+            self.publisher
+                .publish_dlq(
+                    &message.context.ctx,
+                    Some(&envelope.conversation_id),
+                    message.payload.clone(),
+                )
+                .await,
+        )
+    }
 }
 
 #[async_trait]
@@ -128,16 +145,7 @@ impl MessageHandler for PushEventHandler {
                 "Unexpected payload_kind, expected EVENT, sending to DLQ"
             );
             // 发送到 DLQ
-            let ctx = &message.context.ctx;
-            return acknowledge_after_dlq(
-                self.publisher
-                    .publish_dlq(
-                        ctx,
-                        Some(&envelope.conversation_id),
-                        message.payload.clone(),
-                    )
-                    .await,
-            );
+            return self.dead_letter(&message, &envelope).await;
         }
 
         // 3. 从 payload oneof 提取 Event
@@ -148,16 +156,7 @@ impl MessageHandler for PushEventHandler {
                     envelope_id = %envelope.envelope_id,
                     "Event payload missing or wrong variant, sending to DLQ"
                 );
-                let ctx = &message.context.ctx;
-                return acknowledge_after_dlq(
-                    self.publisher
-                        .publish_dlq(
-                            ctx,
-                            Some(&envelope.conversation_id),
-                            message.payload.clone(),
-                        )
-                        .await,
-                );
+                return self.dead_letter(&message, &envelope).await;
             }
         };
 
@@ -165,67 +164,8 @@ impl MessageHandler for PushEventHandler {
         let ctx = &message.context.ctx;
 
         // 5. 构建 PushEventRequest
-        let is_ping = envelope
-            .headers
-            .get(HEADER_DELIVERY_MODE)
-            .is_some_and(|mode| mode == DELIVERY_MODE_PING);
-        let inline_events_truncated = envelope
-            .headers
-            .get(HEADER_INLINE_EVENTS_TRUNCATED)
-            .is_some_and(|value| value.eq_ignore_ascii_case("true"));
-        if envelope.large_conversation && !envelope.recipient_user_ids.is_empty() {
-            tracing::error!(
-                envelope_id = %envelope.envelope_id,
-                conversation_id = %envelope.conversation_id,
-                recipient_count = envelope.recipient_user_ids.len(),
-                "Large conversation push event envelope must not carry materialized recipients"
-            );
-            return acknowledge_after_dlq(
-                self.publisher
-                    .publish_dlq(
-                        ctx,
-                        Some(&envelope.conversation_id),
-                        message.payload.clone(),
-                    )
-                    .await,
-            );
-        }
-        if is_ping && envelope.recipient_user_ids.is_empty() && !envelope.large_conversation {
-            tracing::error!(
-                envelope_id = %envelope.envelope_id,
-                conversation_id = %envelope.conversation_id,
-                "Recipient-less ping requires large_conversation=true"
-            );
-            return acknowledge_after_dlq(
-                self.publisher
-                    .publish_dlq(
-                        ctx,
-                        Some(&envelope.conversation_id),
-                        message.payload.clone(),
-                    )
-                    .await,
-            );
-        }
-        let req = if is_ping {
-            PushEventRequest {
-                user_ids: envelope.recipient_user_ids.clone(),
-                events: vec![],
-                options: None,
-                conversation_id: proto_event.conversation_id.clone(),
-                max_conversation_seq: proto_event.conversation_seq,
-                delivery_mode: EventEnvelopeDeliveryMode::Ping as i32,
-                inline_events_truncated: true,
-            }
-        } else {
-            PushEventRequest {
-                user_ids: envelope.recipient_user_ids.clone(),
-                events: vec![proto_event.clone()],
-                options: None,
-                conversation_id: proto_event.conversation_id.clone(),
-                max_conversation_seq: proto_event.conversation_seq,
-                delivery_mode: EventEnvelopeDeliveryMode::PingWithInline as i32,
-                inline_events_truncated,
-            }
+        let Some(req) = push_event_request(&envelope, proto_event) else {
+            return self.dead_letter(&message, &envelope).await;
         };
 
         // 6. 调用 Application 层
@@ -260,15 +200,7 @@ impl MessageHandler for PushEventHandler {
                     "Failed to process MqEnvelope, sending to DLQ"
                 );
                 // 发送到 DLQ
-                acknowledge_after_dlq(
-                    self.publisher
-                        .publish_dlq(
-                            ctx,
-                            Some(&envelope.conversation_id),
-                            message.payload.clone(),
-                        )
-                        .await,
-                )
+                self.dead_letter(&message, &envelope).await
             }
         }
     }
@@ -277,6 +209,59 @@ impl MessageHandler for PushEventHandler {
     fn name(&self) -> &str {
         "push-event-handler"
     }
+}
+
+/// 按投递模式把事件信封转成网关请求；信封形状不合法（要进 DLQ）时返回 `None`。
+fn push_event_request(
+    envelope: &MqEnvelope,
+    proto_event: &flare_proto::common::Event,
+) -> Option<PushEventRequest> {
+    let is_ping = envelope
+        .headers
+        .get(HEADER_DELIVERY_MODE)
+        .is_some_and(|mode| mode == DELIVERY_MODE_PING);
+    let inline_events_truncated = envelope
+        .headers
+        .get(HEADER_INLINE_EVENTS_TRUNCATED)
+        .is_some_and(|value| value.eq_ignore_ascii_case("true"));
+    if envelope.large_conversation && !envelope.recipient_user_ids.is_empty() {
+        tracing::error!(
+            envelope_id = %envelope.envelope_id,
+            conversation_id = %envelope.conversation_id,
+            recipient_count = envelope.recipient_user_ids.len(),
+            "Large conversation push event envelope must not carry materialized recipients"
+        );
+        return None;
+    }
+    if is_ping && envelope.recipient_user_ids.is_empty() && !envelope.large_conversation {
+        tracing::error!(
+            envelope_id = %envelope.envelope_id,
+            conversation_id = %envelope.conversation_id,
+            "Recipient-less ping requires large_conversation=true"
+        );
+        return None;
+    }
+    Some(if is_ping {
+        PushEventRequest {
+            user_ids: envelope.recipient_user_ids.clone(),
+            events: vec![],
+            options: None,
+            conversation_id: proto_event.conversation_id.clone(),
+            max_conversation_seq: proto_event.conversation_seq,
+            delivery_mode: EventEnvelopeDeliveryMode::Ping as i32,
+            inline_events_truncated: true,
+        }
+    } else {
+        PushEventRequest {
+            user_ids: envelope.recipient_user_ids.clone(),
+            events: vec![proto_event.clone()],
+            options: None,
+            conversation_id: proto_event.conversation_id.clone(),
+            max_conversation_seq: proto_event.conversation_seq,
+            delivery_mode: EventEnvelopeDeliveryMode::PingWithInline as i32,
+            inline_events_truncated,
+        }
+    })
 }
 
 #[cfg(test)]

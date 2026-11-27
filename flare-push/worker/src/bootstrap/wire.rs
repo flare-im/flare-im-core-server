@@ -67,6 +67,38 @@ pub async fn initialize(
     let dlq = Arc::new(build_dlq_publisher(&config).await?);
     let metrics = Arc::new(PushWorkerMetrics::new());
 
+    // 2-4. Online 客户端 + Gateway Router → GatewayPushExecutor
+    let gateway_push = build_gateway_push(app_config, &config).await?;
+
+    // 5. 创建 MessageHandler（直接实现，无适配器）
+    let online_handler = OnlinePushConsumerFactory::create_handler(gateway_push, dlq.clone());
+
+    // 5.1 离线推送后端：开发期按生产目标显式选择，不做隐式降级。每个后端经用量计数包一层。
+    let usage = flare_im_core_usage::UsageReporter::from_env("flare-push-worker").await?;
+    let (offline_handler, digest_coalescer) =
+        build_offline_handler(&config, dlq, metrics, &usage).await?;
+
+    // 6. 每个主题一个消费者：在线投递，与离线任务的单聊、群、批量三条通道。三条离线通道共用
+    //    同一个处理器，只是各自拉取、各自限并发：批量通道积压不影响单聊。
+    let online_handler: Arc<dyn MessageHandler> =
+        Arc::new(AttestedRecordHandler::new(identity.clone(), online_handler));
+    let offline_handler: Arc<dyn MessageHandler> =
+        Arc::new(AttestedRecordHandler::new(identity, offline_handler));
+    let consumers = build_consumer_lanes(&config, online_handler, offline_handler)?;
+
+    Ok(ApplicationContext {
+        config,
+        consumers,
+        usage,
+        digest_coalescer,
+    })
+}
+
+/// 2-4. 解析 Online gRPC 与 Access Gateway，组成在线推送执行器。
+async fn build_gateway_push(
+    app_config: &flare_im_core_service_kit::config::FlareAppConfig,
+    config: &PushWorkerConfig,
+) -> Result<Arc<GatewayPushExecutor>> {
     // 2. 创建 Online 服务客户端
     let online_service = get_service_name(SIGNALING_ONLINE);
     tracing::info!(
@@ -102,15 +134,20 @@ pub async fn initialize(
     })?;
 
     // 4. 创建 GatewayPushExecutor（统一读扩散：事件按会话广播，无 per-user ping 去抖）
-    let gateway_push = Arc::new(GatewayPushExecutor::new(online_client, gateway_router));
+    Ok(Arc::new(GatewayPushExecutor::new(
+        online_client,
+        gateway_router,
+    )))
+}
 
-    // 5. 创建 MessageHandler（直接实现，无适配器）
-    let online_handler = OnlinePushConsumerFactory::create_handler(gateway_push, dlq.clone());
-
-    // 5.1 离线推送后端：开发期按生产目标显式选择，不做隐式降级。每个后端经用量计数包一层。
-    let usage = flare_im_core_usage::UsageReporter::from_env("flare-push-worker").await?;
-    let mut digest_coalescer = None;
-    let offline_handler = match config.offline_delivery_backend {
+/// 5.1 按配置选离线推送后端；厂商后端额外返回攒提示的合并器。
+async fn build_offline_handler(
+    config: &PushWorkerConfig,
+    dlq: Arc<DlqPublisher>,
+    metrics: Arc<PushWorkerMetrics>,
+    usage: &flare_im_core_usage::UsageReporter,
+) -> Result<(Arc<dyn MessageHandler>, Option<Arc<DigestCoalescer>>)> {
+    match config.offline_delivery_backend {
         OfflineDeliveryBackend::Outbox => {
             let redis_url = config.offline_outbox_redis_url.as_deref().ok_or_else(|| {
                 FlareError::localized(
@@ -130,99 +167,23 @@ pub async fn initialize(
                 "{} (Redis Stream)",
                 OfflineDeliveryBackend::Outbox.enabled_line()
             );
-            OfflinePushConsumerFactory::create_handler_with_delivery(
+            let handler = OfflinePushConsumerFactory::create_handler_with_delivery(
                 dlq,
                 UsageCountedExecutor::wrap(Arc::new(outbox), "outbox", usage.recorder()),
                 config.offline_parking_capacity,
                 metrics,
                 VendorTrace::disabled(),
-            )
+            );
+            Ok((handler, None))
         }
         backend @ (OfflineDeliveryBackend::Apns
         | OfflineDeliveryBackend::Fcm
         | OfflineDeliveryBackend::Getui
         | OfflineDeliveryBackend::Jpush
         | OfflineDeliveryBackend::Mobile) => {
-            let providers = if backend == OfflineDeliveryBackend::Mobile {
-                config.offline_mobile_providers.clone()
-            } else {
-                vec![backend]
-            };
-            let provider_names = providers
-                .iter()
-                .map(|provider| provider.name())
-                .collect::<Vec<_>>()
-                .join(",");
-            let tokens = Arc::new(
-                RedisDeviceTokenRepository::connect(
-                    &config.device_token_redis_url,
-                    config.device_token_key_prefix.clone(),
-                    config.binding_inactive_days,
-                )
-                .await?,
-            );
-            // 厂商治理、绑定选择与限流降级摘要活得和进程一样长：凭据租约轮换只重建厂商适配器。
-            // 决策链写进推送 Redis（与设备绑定同一个实例），读 `[services.push_worker.trace]`。
-            let trace = VendorTrace::new(push_trace_recorder(&config.device_token_redis_url));
-            let governance = Arc::new(VendorGovernance::new(|vendor| config.vendor_limits(vendor)));
-            let coalescer = Arc::new(DigestCoalescer::new(
-                CoalescerLimits::default(),
-                governance.clone(),
-                trace.clone(),
-            ));
-            let runtime = Arc::new(DeliveryRuntime {
-                binding_order: config.binding_order.clone(),
-                governance,
-                coalescer: coalescer.clone(),
-                trace: trace.clone(),
-                usage: usage.recorder(),
-            });
-            let binding_order = config
-                .binding_order
-                .iter()
-                .map(|vendor| vendor.as_str())
-                .collect::<Vec<_>>()
-                .join(",");
-            tracing::info!(binding_order = %binding_order, "offline push binding order");
-            let executor: Arc<dyn crate::domain::offline_delivery::OfflinePushExecutor> = match (
-                &config.mobile_applications_file,
-                &config.mobile_snapshot_file,
-            ) {
-                (Some(path), None) => Arc::new(super::mobile_credentials::build(
-                    std::path::Path::new(path),
-                    &providers,
-                    tokens,
-                    runtime,
-                    config.getui_default_ttl_ms,
-                    config.getui_request_timeout_ms,
-                )?),
-                (None, Some(path)) => Arc::new(super::mobile_credentials::LeasedApplications::new(
-                    path.into(),
-                    providers,
-                    tokens,
-                    runtime,
-                    config.getui_default_ttl_ms,
-                    config.getui_request_timeout_ms,
-                )),
-                _ => {
-                    return Err(FlareError::localized(
-                        ErrorCode::InvalidParameter,
-                        "exactly one private mobile credential source required",
-                    ));
-                }
-            };
-            // 攒下的提示交还给同一个投递后端（弱引用：后端本身持有攒提示的地方）。
-            coalescer.set_target(Arc::downgrade(&executor));
-            digest_coalescer = Some(coalescer);
-            // 每次启动一行，说明在用哪个厂商后端（部署冒烟据此核对）。
-            tracing::info!(providers = %provider_names, "{}", backend.enabled_line());
-            OfflinePushConsumerFactory::create_handler_with_delivery(
-                dlq,
-                executor,
-                config.offline_parking_capacity,
-                metrics,
-                trace,
-            )
+            let (handler, coalescer) =
+                build_vendor_offline_handler(config, backend, dlq, metrics, usage).await?;
+            Ok((handler, Some(coalescer)))
         }
         OfflineDeliveryBackend::Disabled => {
             // 启动时只说这一次：离线推送是关着的，不是坏了。生产环境走到这里必然是显式配置的，
@@ -230,23 +191,115 @@ pub async fn initialize(
             tracing::warn!(
                 "offline push is off: FLARE_CORE_PUSH_WORKER_OFFLINE_DELIVERY_BACKEND is disabled or unset; nothing reaches a phone and offline tasks go to the DLQ"
             );
-            OfflinePushConsumerFactory::create_handler(
+            let handler = OfflinePushConsumerFactory::create_handler(
                 dlq,
                 config.offline_parking_capacity,
                 metrics,
                 VendorTrace::disabled(),
-            )
+            );
+            Ok((handler, None))
+        }
+    }
+}
+
+/// 厂商后端（APNs / FCM / 个推 / 极光 / 多厂商）：设备绑定、治理、合并器与凭据来源。
+async fn build_vendor_offline_handler(
+    config: &PushWorkerConfig,
+    backend: OfflineDeliveryBackend,
+    dlq: Arc<DlqPublisher>,
+    metrics: Arc<PushWorkerMetrics>,
+    usage: &flare_im_core_usage::UsageReporter,
+) -> Result<(Arc<dyn MessageHandler>, Arc<DigestCoalescer>)> {
+    let providers = if backend == OfflineDeliveryBackend::Mobile {
+        config.offline_mobile_providers.clone()
+    } else {
+        vec![backend]
+    };
+    let provider_names = providers
+        .iter()
+        .map(|provider| provider.name())
+        .collect::<Vec<_>>()
+        .join(",");
+    let tokens = Arc::new(
+        RedisDeviceTokenRepository::connect(
+            &config.device_token_redis_url,
+            config.device_token_key_prefix.clone(),
+            config.binding_inactive_days,
+        )
+        .await?,
+    );
+    // 厂商治理、绑定选择与限流降级摘要活得和进程一样长：凭据租约轮换只重建厂商适配器。
+    // 决策链写进推送 Redis（与设备绑定同一个实例），读 `[services.push_worker.trace]`。
+    let trace = VendorTrace::new(push_trace_recorder(&config.device_token_redis_url));
+    let governance = Arc::new(VendorGovernance::new(|vendor| config.vendor_limits(vendor)));
+    let coalescer = Arc::new(DigestCoalescer::new(
+        CoalescerLimits::default(),
+        governance.clone(),
+        trace.clone(),
+    ));
+    let runtime = Arc::new(DeliveryRuntime {
+        binding_order: config.binding_order.clone(),
+        governance,
+        coalescer: coalescer.clone(),
+        trace: trace.clone(),
+        usage: usage.recorder(),
+    });
+    let binding_order = config
+        .binding_order
+        .iter()
+        .map(|vendor| vendor.as_str())
+        .collect::<Vec<_>>()
+        .join(",");
+    tracing::info!(binding_order = %binding_order, "offline push binding order");
+    let executor: Arc<dyn crate::domain::offline_delivery::OfflinePushExecutor> = match (
+        &config.mobile_applications_file,
+        &config.mobile_snapshot_file,
+    ) {
+        (Some(path), None) => Arc::new(super::mobile_credentials::build(
+            std::path::Path::new(path),
+            &providers,
+            tokens,
+            runtime,
+            config.getui_default_ttl_ms,
+            config.getui_request_timeout_ms,
+        )?),
+        (None, Some(path)) => Arc::new(super::mobile_credentials::LeasedApplications::new(
+            path.into(),
+            providers,
+            tokens,
+            runtime,
+            config.getui_default_ttl_ms,
+            config.getui_request_timeout_ms,
+        )),
+        _ => {
+            return Err(FlareError::localized(
+                ErrorCode::InvalidParameter,
+                "exactly one private mobile credential source required",
+            ));
         }
     };
+    // 攒下的提示交还给同一个投递后端（弱引用：后端本身持有攒提示的地方）。
+    coalescer.set_target(Arc::downgrade(&executor));
+    // 每次启动一行，说明在用哪个厂商后端（部署冒烟据此核对）。
+    tracing::info!(providers = %provider_names, "{}", backend.enabled_line());
+    let handler = OfflinePushConsumerFactory::create_handler_with_delivery(
+        dlq,
+        executor,
+        config.offline_parking_capacity,
+        metrics,
+        trace,
+    );
+    Ok((handler, coalescer))
+}
 
-    // 6. 每个主题一个消费者：在线投递，与离线任务的单聊、群、批量三条通道。三条离线通道共用
-    //    同一个处理器，只是各自拉取、各自限并发：批量通道积压不影响单聊。
-    let online_handler: Arc<dyn MessageHandler> =
-        Arc::new(AttestedRecordHandler::new(identity.clone(), online_handler));
-    let offline_handler: Arc<dyn MessageHandler> =
-        Arc::new(AttestedRecordHandler::new(identity, offline_handler));
+/// 6. 按通道清单为每个主题建一个只登记了它自己的分发器。
+fn build_consumer_lanes(
+    config: &PushWorkerConfig,
+    online_handler: Arc<dyn MessageHandler>,
+    offline_handler: Arc<dyn MessageHandler>,
+) -> Result<Vec<ConsumerLane>> {
     let mut consumers = Vec::new();
-    for spec in lane_specs(&config) {
+    for spec in lane_specs(config) {
         let handler = match spec.kind {
             LaneKind::Online => online_handler.clone(),
             LaneKind::Offline => offline_handler.clone(),
@@ -272,13 +325,7 @@ pub async fn initialize(
             spec,
         });
     }
-
-    Ok(ApplicationContext {
-        config,
-        consumers,
-        usage,
-        digest_coalescer,
-    })
+    Ok(consumers)
 }
 
 /// 决策链的写入端：推送 Redis 地址读不懂时关掉决策链（不拦启动，也不把地址写进日志）。

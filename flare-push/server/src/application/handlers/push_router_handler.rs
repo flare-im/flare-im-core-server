@@ -611,10 +611,39 @@ impl PushRouterHandler {
         };
 
         let now_ms = now_millis();
+        let (mut offline_tasks, gated) = self.route_offline_candidates(
+            &template,
+            &facts,
+            &trace_key,
+            &offline_candidates,
+            &preferences,
+            now_ms,
+        )?;
+        if !gated.is_empty() {
+            offline_tasks.extend(
+                self.gated_offline_tasks(ctx, &template, &facts, reachability, gated, now_ms)
+                    .await,
+            );
+        }
+
+        let tasks = with_online_fanout_tasks(&template, &online_user_ids, offline_tasks)?;
+        self.publish_pending_tasks(ctx, tasks).await
+    }
+
+    /// 离线一路逐个候选人过偏好过滤，按设备出任务；闸门接线时交给提示规则的接收者另列。
+    fn route_offline_candidates(
+        &self,
+        template: &PushTaskTemplate<'_>,
+        facts: &AlertFacts,
+        trace_key: &str,
+        offline_candidates: &[(String, Vec<String>)],
+        preferences: &PreferenceLookup,
+        now_ms: i64,
+    ) -> Result<(Vec<PendingPushTask>, Vec<alerting::GatedRecipient>)> {
         let mut offline_tasks = Vec::new();
         // 闸门接线时，过了下面这些过滤的接收者交给提示规则逐设备处理。
         let mut gated: Vec<alerting::GatedRecipient> = Vec::new();
-        for (user_id, devices) in &offline_candidates {
+        for (user_id, devices) in offline_candidates {
             let preference = preferences.preference_of(user_id);
             if let Some(reason) =
                 push_suppressed_by_preference(preference, facts.mentions.mentions(user_id))
@@ -628,7 +657,7 @@ impl PushRouterHandler {
                 self.trace_suppressed(
                     template.tenant_id,
                     user_id,
-                    &trace_key,
+                    trace_key,
                     template.conversation_id,
                     devices,
                     recipient_alert_class(facts.class, facts.mentions.names(user_id)),
@@ -691,7 +720,7 @@ impl PushRouterHandler {
                     trace: Some(trace::TaskTrace::of(
                         &envelope,
                         template.conversation_id,
-                        &trace_key,
+                        trace_key,
                     )),
                     task: envelope,
                     online: false,
@@ -700,51 +729,7 @@ impl PushRouterHandler {
                 });
             }
         }
-        if !gated.is_empty() {
-            offline_tasks.extend(
-                self.gated_offline_tasks(ctx, &template, &facts, reachability, gated, now_ms)
-                    .await,
-            );
-        }
-
-        // 在线推送按 ONLINE_FANOUT_CHUNK 分片，不把整份在线名单塞进一条信封。
-        //
-        // 原实现是 `request.user_ids = online_user_ids` —— 一条消息带走全群在线
-        // 用户 ID。10 万人的群单条就是 1.6MB；线上实测 FLARE_PUSH 里 12,503 条
-        // 占了 1.07GB（平均 86KB/条），既把 NATS 的 1GB 配额顶穿，也让
-        // push-server 反复 OOM。
-        //
-        // 分片后每条信封只带一批用户，单条大小与群规模脱钩。分区键仍用
-        // conversation_id，同一条消息的各分片落在同一主题上，保持投递顺序。
-        let online_chunks = online_user_ids.chunks(ONLINE_FANOUT_CHUNK).len();
-        let mut tasks = Vec::with_capacity(offline_tasks.len() + online_chunks);
-        for chunk in online_user_ids.chunks(ONLINE_FANOUT_CHUNK) {
-            let push_payload =
-                rewrite_push_payload_user_ids(template.payload_kind, template.push_payload, chunk)?;
-            // 在线任务不填按设备的字段：它按会话或按用户广播，由网关落到各条连接上。
-            let task = PushTask {
-                user_id: String::new(),
-                message_id: template.message_id.to_string(),
-                conversation_id: template.conversation_id.to_string(),
-                tenant_id: template.tenant_id.to_string(),
-                priority: template.priority,
-                expire_at: template.expire_at,
-                push_payload,
-                headers: template.headers.clone(),
-                payload_kind: template.payload_kind,
-                ..Default::default()
-            };
-            tasks.push(PendingPushTask {
-                user_id: template.conversation_id.to_string(),
-                task: task,
-                online: true,
-                disposition: PushDisposition::Unspecified,
-                lane: OfflineLane::Direct,
-                trace: None,
-            });
-        }
-        tasks.extend(offline_tasks);
-        self.publish_pending_tasks(ctx, tasks).await
+        Ok((offline_tasks, gated))
     }
 
     /// 并发发出一批任务：在线任务进在线主题，离线任务进各自优先级通道的主题。任何一条失败整批报错
@@ -1033,6 +1018,52 @@ fn unsupported_push_target<T>(target: &str) -> Result<T> {
         format!("push target type `{target}` is not supported"),
     )
     .build_error())
+}
+
+/// 在线任务按分片排在离线任务前面。
+fn with_online_fanout_tasks(
+    template: &PushTaskTemplate<'_>,
+    online_user_ids: &[String],
+    offline_tasks: Vec<PendingPushTask>,
+) -> Result<Vec<PendingPushTask>> {
+    // 在线推送按 ONLINE_FANOUT_CHUNK 分片，不把整份在线名单塞进一条信封。
+    //
+    // 原实现是 `request.user_ids = online_user_ids` —— 一条消息带走全群在线
+    // 用户 ID。10 万人的群单条就是 1.6MB；线上实测 FLARE_PUSH 里 12,503 条
+    // 占了 1.07GB（平均 86KB/条），既把 NATS 的 1GB 配额顶穿，也让
+    // push-server 反复 OOM。
+    //
+    // 分片后每条信封只带一批用户，单条大小与群规模脱钩。分区键仍用
+    // conversation_id，同一条消息的各分片落在同一主题上，保持投递顺序。
+    let online_chunks = online_user_ids.chunks(ONLINE_FANOUT_CHUNK).len();
+    let mut tasks = Vec::with_capacity(offline_tasks.len() + online_chunks);
+    for chunk in online_user_ids.chunks(ONLINE_FANOUT_CHUNK) {
+        let push_payload =
+            rewrite_push_payload_user_ids(template.payload_kind, template.push_payload, chunk)?;
+        // 在线任务不填按设备的字段：它按会话或按用户广播，由网关落到各条连接上。
+        let task = PushTask {
+            user_id: String::new(),
+            message_id: template.message_id.to_string(),
+            conversation_id: template.conversation_id.to_string(),
+            tenant_id: template.tenant_id.to_string(),
+            priority: template.priority,
+            expire_at: template.expire_at,
+            push_payload,
+            headers: template.headers.clone(),
+            payload_kind: template.payload_kind,
+            ..Default::default()
+        };
+        tasks.push(PendingPushTask {
+            user_id: template.conversation_id.to_string(),
+            task: task,
+            online: true,
+            disposition: PushDisposition::Unspecified,
+            lane: OfflineLane::Direct,
+            trace: None,
+        });
+    }
+    tasks.extend(offline_tasks);
+    Ok(tasks)
 }
 
 #[cfg(test)]

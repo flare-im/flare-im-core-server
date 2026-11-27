@@ -601,113 +601,32 @@ impl PushRouterHandler {
         } else {
             Mentioned::No
         };
-        let payload_for = |user_id: &str| {
-            access_gateway::PushMessageRequest {
-                user_ids: vec![user_id.to_string()],
-                messages: vec![emission.message.clone()],
-                options: None,
-            }
-            .encode_to_vec()
-        };
-        let headers = HashMap::new();
         let now_ms = now_millis();
 
         let tasks = if self.notify_gate.is_some() {
-            let template = PushTaskTemplate {
-                message_id: &message_id,
-                conversation_id: &emission.key.conversation_id,
-                tenant_id: &emission.key.tenant_id,
-                priority: emission.priority,
-                expire_at: emission.expire_at,
-                push_payload: &[],
-                headers: &headers,
-                payload_kind: PushTaskPayloadKind::Message,
-            };
-            let facts = AlertFacts {
-                class: alert_class,
-                mentions: MentionTargets::default(),
-                conversation_seq: batch.newest.seq,
-                message_id: message_id.clone(),
-                // 发送者已经减掉了：不再按「本人发的」整批丢掉。
-                sender_id: String::new(),
-                conversation_kind: ConversationKind::Group,
-            };
-            let gated: Vec<GatedRecipient> = candidates
-                .into_iter()
-                .filter_map(|(user_id, devices)| {
-                    let recipient = recipients.get(&user_id)?;
-                    let push_payload = payload_for(&user_id);
-                    Some(GatedRecipient {
-                        user_id,
-                        devices,
-                        push_payload,
-                        alert_class,
-                        mentioned,
-                        preference: recipient.preference,
-                        times: recipient.times,
-                        lane: emission.lane,
-                    })
-                })
-                .collect();
-            self.gated_offline_tasks(ctx, &template, &facts, &reachability, gated, now_ms)
-                .await
+            self.gated_wave_tasks(
+                ctx,
+                emission,
+                &recipients,
+                candidates,
+                &reachability,
+                &message_id,
+                alert_class,
+                mentioned,
+                now_ms,
+            )
+            .await
         } else {
-            // 没有闸门：按偏好过滤后每台设备一条，条数照实写上。
-            let mut tasks = Vec::new();
-            for (user_id, devices) in candidates {
-                let Some(recipient) = recipients.get(&user_id) else {
-                    continue;
-                };
-                if push_suppressed_by_preference(recipient.preference, mentioned != Mentioned::No)
-                    .is_some()
-                {
-                    self.trace_suppressed(
-                        &emission.key.tenant_id,
-                        &user_id,
-                        &trace_key,
-                        &emission.key.conversation_id,
-                        &devices,
-                        alert_class,
-                        recipient.preference,
-                    );
-                    continue;
-                }
-                let push_payload = payload_for(&user_id);
-                let spec = OfflineTaskSpec {
-                    tenant_id: &emission.key.tenant_id,
-                    user_id: &user_id,
-                    conversation_id: &emission.key.conversation_id,
-                    message_id: &message_id,
-                    alert_message_id: &message_id,
-                    priority: emission.priority,
-                    expire_at: emission.expire_at,
-                    push_payload: &push_payload,
-                    headers: &headers,
-                    payload_kind: PushTaskPayloadKind::Message,
-                    alert_class,
-                    conversation_seq: batch.newest.seq,
-                };
-                let shape = TaskShape {
-                    count: recipient.times,
-                    ..TaskShape::per_message(alert_class)
-                };
-                for device_id in &devices {
-                    let envelope = offline_task_shaped(&spec, device_id, now_ms, shape);
-                    tasks.push(PendingPushTask {
-                        user_id: user_id.clone(),
-                        trace: Some(TaskTrace::of(
-                            &envelope,
-                            &emission.key.conversation_id,
-                            &trace_key,
-                        )),
-                        task: envelope,
-                        online: false,
-                        disposition: shape.disposition,
-                        lane: emission.lane,
-                    });
-                }
-            }
-            tasks
+            self.ungated_wave_tasks(
+                emission,
+                &recipients,
+                candidates,
+                &trace_key,
+                &message_id,
+                alert_class,
+                mentioned,
+                now_ms,
+            )
         };
         if let Err(error) = self.publish_pending_tasks(ctx, tasks).await {
             tracing::warn!(
@@ -717,6 +636,144 @@ impl PushRouterHandler {
             );
         }
     }
+
+    /// 闸门接线时：这一块的接收者交给提示规则逐设备处理。
+    #[allow(clippy::too_many_arguments)]
+    async fn gated_wave_tasks(
+        &self,
+        ctx: &flare_im_server_runtime::context::Ctx,
+        emission: &WaveEmission<'_>,
+        recipients: &HashMap<String, WaveRecipient>,
+        candidates: Vec<(String, Vec<String>)>,
+        reachability: &HashMap<String, UserReachability>,
+        message_id: &str,
+        alert_class: AlertClass,
+        mentioned: Mentioned,
+        now_ms: i64,
+    ) -> Vec<PendingPushTask> {
+        let batch = emission.batch;
+        let headers = HashMap::new();
+        let template = PushTaskTemplate {
+            message_id,
+            conversation_id: &emission.key.conversation_id,
+            tenant_id: &emission.key.tenant_id,
+            priority: emission.priority,
+            expire_at: emission.expire_at,
+            push_payload: &[],
+            headers: &headers,
+            payload_kind: PushTaskPayloadKind::Message,
+        };
+        let facts = AlertFacts {
+            class: alert_class,
+            mentions: MentionTargets::default(),
+            conversation_seq: batch.newest.seq,
+            message_id: message_id.to_string(),
+            // 发送者已经减掉了：不再按「本人发的」整批丢掉。
+            sender_id: String::new(),
+            conversation_kind: ConversationKind::Group,
+        };
+        let gated: Vec<GatedRecipient> = candidates
+            .into_iter()
+            .filter_map(|(user_id, devices)| {
+                let recipient = recipients.get(&user_id)?;
+                let push_payload = wave_payload(emission, &user_id);
+                Some(GatedRecipient {
+                    user_id,
+                    devices,
+                    push_payload,
+                    alert_class,
+                    mentioned,
+                    preference: recipient.preference,
+                    times: recipient.times,
+                    lane: emission.lane,
+                })
+            })
+            .collect();
+        self.gated_offline_tasks(ctx, &template, &facts, reachability, gated, now_ms)
+            .await
+    }
+
+    /// 没有闸门：按偏好过滤后每台设备一条，条数照实写上。
+    #[allow(clippy::too_many_arguments)]
+    fn ungated_wave_tasks(
+        &self,
+        emission: &WaveEmission<'_>,
+        recipients: &HashMap<String, WaveRecipient>,
+        candidates: Vec<(String, Vec<String>)>,
+        trace_key: &str,
+        message_id: &str,
+        alert_class: AlertClass,
+        mentioned: Mentioned,
+        now_ms: i64,
+    ) -> Vec<PendingPushTask> {
+        let batch = emission.batch;
+        let headers = HashMap::new();
+        let mut tasks = Vec::new();
+        for (user_id, devices) in candidates {
+            let Some(recipient) = recipients.get(&user_id) else {
+                continue;
+            };
+            if push_suppressed_by_preference(recipient.preference, mentioned != Mentioned::No)
+                .is_some()
+            {
+                self.trace_suppressed(
+                    &emission.key.tenant_id,
+                    &user_id,
+                    trace_key,
+                    &emission.key.conversation_id,
+                    &devices,
+                    alert_class,
+                    recipient.preference,
+                );
+                continue;
+            }
+            let push_payload = wave_payload(emission, &user_id);
+            let spec = OfflineTaskSpec {
+                tenant_id: &emission.key.tenant_id,
+                user_id: &user_id,
+                conversation_id: &emission.key.conversation_id,
+                message_id,
+                alert_message_id: message_id,
+                priority: emission.priority,
+                expire_at: emission.expire_at,
+                push_payload: &push_payload,
+                headers: &headers,
+                payload_kind: PushTaskPayloadKind::Message,
+                alert_class,
+                conversation_seq: batch.newest.seq,
+            };
+            let shape = TaskShape {
+                count: recipient.times,
+                ..TaskShape::per_message(alert_class)
+            };
+            for device_id in &devices {
+                let envelope = offline_task_shaped(&spec, device_id, now_ms, shape);
+                tasks.push(PendingPushTask {
+                    user_id: user_id.clone(),
+                    trace: Some(TaskTrace::of(
+                        &envelope,
+                        &emission.key.conversation_id,
+                        trace_key,
+                    )),
+                    task: envelope,
+                    online: false,
+                    disposition: shape.disposition,
+                    lane: emission.lane,
+                });
+            }
+        }
+        tasks
+    }
+}
+
+/// 一位接收者的离线载荷：只含本人与这一批最新的那条消息。
+fn wave_payload(emission: &WaveEmission<'_>, user_id: &str) -> Vec<u8> {
+    access_gateway::PushMessageRequest {
+        user_ids: vec![user_id.to_string()],
+        messages: vec![emission.message.clone()],
+        options: None,
+    }
+    .encode_to_vec()
 }
 
 #[cfg(test)]

@@ -28,8 +28,8 @@ use super::trace::{TaskTrace, alert_trace_key};
 use super::*;
 use crate::application::handlers::notify_gate::{Admission, AdmitRequest};
 use crate::domain::model::{
-    BadgeChange, DelayedAlert, DeviceProfile, DeviceSignals, DueClaim, DueEntry, DueKind,
-    GateDevice, GateSlotKey, SlotMessage,
+    BadgeBase, BadgeChange, DelayedAlert, DeviceProfile, DeviceSignals, DueClaim, DueEntry,
+    DueKind, GateDevice, GateSlotKey, SlotMessage,
 };
 use crate::domain::notify_inputs::{
     counts_toward_badge, local_minute_of_week, preview_to_proto, rules_alert_class,
@@ -567,6 +567,150 @@ impl PushRouterHandler {
             other_device_attentive,
         } = device;
         let tenant_id = template.tenant_id;
+        let (decision, trace_key) = self.decide_device(
+            gate,
+            template,
+            facts,
+            recipient,
+            &profile,
+            user,
+            other_device_attentive,
+            now_ms,
+        );
+
+        let spec = gated_task_spec(template, facts, recipient);
+        let preview = preview_to_proto(gate.preview(tenant_id, user.preview));
+        let device_id = profile.device_id.as_str();
+
+        if template.conversation_id.trim().is_empty() {
+            return slotless_task(
+                &spec, device_id, now_ms, decision, recipient, preview, &trace_key,
+            );
+        }
+
+        let key = GateSlotKey::new(
+            GateDevice::new(tenant_id, recipient.user_id.as_str(), device_id),
+            template.conversation_id,
+        );
+        let message = SlotMessage {
+            message_id: if facts.message_id.is_empty() {
+                template.message_id.to_string()
+            } else {
+                facts.message_id.clone()
+            },
+            seq: facts.conversation_seq,
+            alert_class: recipient.alert_class as i32,
+        };
+        let times = recipient.times.max(1);
+        // 角标表只为 iOS 设备维护：只有它的推送带角标绝对值。一批进来的按条数加。
+        let badge_change = (profile.ios && counts_toward_badge(recipient.alert_class))
+            .then_some(BadgeChange::Add(times));
+
+        let tier = match decision {
+            Decision::Drop => return Vec::new(),
+            Decision::BadgeOnly => {
+                return self
+                    .badge_only_task(
+                        gate,
+                        &key,
+                        &message,
+                        template,
+                        recipient,
+                        &profile,
+                        badge_change,
+                        signals.badge_base,
+                        &trace_key,
+                        now_ms,
+                    )
+                    .await;
+            }
+            Decision::Delay { delay_ms, then } => {
+                let badge = badge_change.map(|change| BadgeWrite {
+                    change,
+                    base: signals.badge_base,
+                });
+                let alert = DelayedAlert {
+                    key: key.clone(),
+                    kind: facts.conversation_kind,
+                    tier: then,
+                    latest: message.clone(),
+                    count: times,
+                    created_ms: now_ms,
+                    due_ms: now_ms.saturating_add(delay_ms),
+                };
+                match defer_alert(gate, &alert, delay_ms, badge).await {
+                    Some(tier) => tier,
+                    None => return Vec::new(),
+                }
+            }
+            other => other.tier().unwrap_or(Tier::Normal),
+        };
+
+        let request = AdmitRequest {
+            key,
+            kind: facts.conversation_kind,
+            tier,
+            times,
+            message,
+            signals,
+            badge: badge_change,
+        };
+        self.admit_device(
+            gate,
+            &spec,
+            device_id,
+            &request,
+            preview,
+            profile.ios,
+            recipient.lane,
+            &trace_key,
+            now_ms,
+        )
+        .await
+    }
+
+    /// 进闸门，把闸门的结论记进决策链，再按结论出任务。
+    #[allow(clippy::too_many_arguments)]
+    async fn admit_device(
+        &self,
+        gate: &NotifyGate,
+        spec: &OfflineTaskSpec<'_>,
+        device_id: &str,
+        request: &AdmitRequest,
+        preview: NotificationPreview,
+        ios: bool,
+        lane: OfflineLane,
+        trace_key: &str,
+        now_ms: i64,
+    ) -> Vec<PendingPushTask> {
+        let admission = gate.admit(now_ms, request).await;
+        self.trace_admission(
+            spec.tenant_id,
+            spec.user_id,
+            trace_key,
+            spec.conversation_id,
+            device_id,
+            &admission,
+        );
+        admitted_tasks(
+            spec, device_id, now_ms, admission, preview, ios, lane, trace_key,
+        )
+    }
+
+    /// 按提示规则为这台设备决策，并把决策记进决策链。
+    #[allow(clippy::too_many_arguments)]
+    fn decide_device(
+        &self,
+        gate: &NotifyGate,
+        template: &PushTaskTemplate<'_>,
+        facts: &AlertFacts,
+        recipient: &GatedRecipient,
+        profile: &DeviceProfile,
+        user: UserPrefs,
+        other_device_attentive: bool,
+        now_ms: i64,
+    ) -> (Decision, String) {
+        let tenant_id = template.tenant_id;
         let input = DecideInput {
             class: rules_alert_class(recipient.alert_class),
             mentioned: recipient.mentioned,
@@ -592,153 +736,50 @@ impl PushRouterHandler {
             decision,
             &input,
         );
+        (decision, trace_key)
+    }
 
-        let spec = OfflineTaskSpec {
-            tenant_id,
-            user_id: recipient.user_id.as_str(),
-            conversation_id: template.conversation_id,
-            message_id: template.message_id,
-            alert_message_id: facts.message_id.as_str(),
-            priority: template.priority,
-            expire_at: template.expire_at,
-            push_payload: recipient.push_payload.as_slice(),
-            headers: template.headers,
-            payload_kind: template.payload_kind,
-            alert_class: recipient.alert_class,
-            conversation_seq: facts.conversation_seq,
-        };
-        let preview = preview_to_proto(gate.preview(tenant_id, user.preview));
-        let device_id = profile.device_id.as_str();
-
-        // 不属于任何会话的推送（系统通知、自定义推送）没有槽位：只按决策响不响，
-        // 不合并、不推迟、不计角标。
-        if template.conversation_id.trim().is_empty() {
-            let disposition = match decision.without_delay() {
-                Decision::Drop | Decision::BadgeOnly => return Vec::new(),
-                Decision::Quiet => PushDisposition::Quiet,
-                _ => disposition_of(recipient.alert_class),
-            };
-            return vec![pending(
-                &spec,
-                device_id,
-                now_ms,
-                TaskShape {
-                    disposition,
-                    count: 1,
-                    preview,
-                    badge: None,
-                },
-                recipient.lane,
-                &trace_key,
-            )];
+    /// 只更新角标：角标表只为 iOS 设备维护。
+    #[allow(clippy::too_many_arguments)]
+    async fn badge_only_task(
+        &self,
+        gate: &NotifyGate,
+        key: &GateSlotKey,
+        message: &SlotMessage,
+        template: &PushTaskTemplate<'_>,
+        recipient: &GatedRecipient,
+        profile: &DeviceProfile,
+        badge_change: Option<BadgeChange>,
+        badge_base: Option<BadgeBase>,
+        trace_key: &str,
+        now_ms: i64,
+    ) -> Vec<PendingPushTask> {
+        if !profile.ios {
+            return Vec::new();
         }
-
-        let key = GateSlotKey::new(
-            GateDevice::new(tenant_id, recipient.user_id.as_str(), device_id),
-            template.conversation_id,
-        );
-        let message = SlotMessage {
-            message_id: if facts.message_id.is_empty() {
-                template.message_id.to_string()
-            } else {
-                facts.message_id.clone()
+        let write = BadgeWrite {
+            change: badge_change.unwrap_or(BadgeChange::Get),
+            base: badge_base,
+        };
+        let Some(badge) = gate.badge(&key.device, &key.conversation_id, write).await else {
+            return Vec::new();
+        };
+        vec![bare_task(
+            BareTask {
+                tenant_id: template.tenant_id,
+                user_id: recipient.user_id.as_str(),
+                device_id: profile.device_id.as_str(),
+                conversation_id: template.conversation_id,
+                message_id: message.message_id.clone(),
+                seq: message.seq,
+                disposition: PushDisposition::BadgeOnly,
+                badge: Some(badge),
+                collapse: false,
+                lane: recipient.lane,
+                trace_key: Some(trace_key.to_string()),
             },
-            seq: facts.conversation_seq,
-            alert_class: recipient.alert_class as i32,
-        };
-        let times = recipient.times.max(1);
-        // 角标表只为 iOS 设备维护：只有它的推送带角标绝对值。一批进来的按条数加。
-        let badge_change = (profile.ios && counts_toward_badge(recipient.alert_class))
-            .then_some(BadgeChange::Add(times));
-
-        let tier = match decision {
-            Decision::Drop => return Vec::new(),
-            Decision::BadgeOnly => {
-                if !profile.ios {
-                    return Vec::new();
-                }
-                let write = BadgeWrite {
-                    change: badge_change.unwrap_or(BadgeChange::Get),
-                    base: signals.badge_base,
-                };
-                let Some(badge) = gate.badge(&key.device, &key.conversation_id, write).await else {
-                    return Vec::new();
-                };
-                return vec![bare_task(
-                    BareTask {
-                        tenant_id,
-                        user_id: recipient.user_id.as_str(),
-                        device_id,
-                        conversation_id: template.conversation_id,
-                        message_id: message.message_id.clone(),
-                        seq: message.seq,
-                        disposition: PushDisposition::BadgeOnly,
-                        badge: Some(badge),
-                        collapse: false,
-                        lane: recipient.lane,
-                        trace_key: Some(trace_key.clone()),
-                    },
-                    now_ms,
-                )];
-            }
-            Decision::Delay { delay_ms, then } => {
-                let alert = DelayedAlert {
-                    key: key.clone(),
-                    kind: facts.conversation_kind,
-                    tier: then,
-                    latest: message.clone(),
-                    count: times,
-                    created_ms: now_ms,
-                    due_ms: now_ms.saturating_add(delay_ms),
-                };
-                let badge = badge_change.map(|change| BadgeWrite {
-                    change,
-                    base: signals.badge_base,
-                });
-                match gate.defer(&alert, delay_ms, badge).await {
-                    Ok(_) => return Vec::new(),
-                    Err(error) => {
-                        // 无处登记到期：宁可现在提示，不丢提示。
-                        tracing::warn!(error = %error, "delayed alert not registered; alerting now");
-                        then
-                    }
-                }
-            }
-            other => other.tier().unwrap_or(Tier::Normal),
-        };
-
-        let admission = gate
-            .admit(
-                now_ms,
-                &AdmitRequest {
-                    key,
-                    kind: facts.conversation_kind,
-                    tier,
-                    times,
-                    message,
-                    signals,
-                    badge: badge_change,
-                },
-            )
-            .await;
-        self.trace_admission(
-            tenant_id,
-            &recipient.user_id,
-            &trace_key,
-            template.conversation_id,
-            device_id,
-            &admission,
-        );
-        admitted_tasks(
-            &spec,
-            device_id,
             now_ms,
-            admission,
-            preview,
-            profile.ios,
-            recipient.lane,
-            &trace_key,
-        )
+        )]
     }
 
     /// 已读与撤回的修正。失败只记日志：修正是尽力而为，打开应用时会再校准一次。
@@ -1211,6 +1252,76 @@ impl PushRouterHandler {
 }
 
 /// 一台候选设备的输入。
+/// 不属于任何会话的推送（系统通知、自定义推送）没有槽位：只按决策响不响，
+/// 不合并、不推迟、不计角标。
+fn slotless_task(
+    spec: &OfflineTaskSpec<'_>,
+    device_id: &str,
+    now_ms: i64,
+    decision: Decision,
+    recipient: &GatedRecipient,
+    preview: NotificationPreview,
+    trace_key: &str,
+) -> Vec<PendingPushTask> {
+    let disposition = match decision.without_delay() {
+        Decision::Drop | Decision::BadgeOnly => return Vec::new(),
+        Decision::Quiet => PushDisposition::Quiet,
+        _ => disposition_of(recipient.alert_class),
+    };
+    vec![pending(
+        &spec,
+        device_id,
+        now_ms,
+        TaskShape {
+            disposition,
+            count: 1,
+            preview,
+            badge: None,
+        },
+        recipient.lane,
+        trace_key,
+    )]
+}
+
+/// 登记一条推迟的提示：登记上了返回 `None`，登记不上返回要当场用的等级。
+async fn defer_alert(
+    gate: &NotifyGate,
+    alert: &DelayedAlert,
+    delay_ms: i64,
+    badge: Option<BadgeWrite>,
+) -> Option<Tier> {
+    match gate.defer(alert, delay_ms, badge).await {
+        Ok(_) => None,
+        Err(error) => {
+            // 无处登记到期：宁可现在提示，不丢提示。
+            tracing::warn!(error = %error, "delayed alert not registered; alerting now");
+            Some(alert.tier)
+        }
+    }
+}
+
+/// 一位过了闸门的接收者在这条消息上的离线任务字段。
+fn gated_task_spec<'a>(
+    template: &'a PushTaskTemplate<'a>,
+    facts: &'a AlertFacts,
+    recipient: &'a GatedRecipient,
+) -> OfflineTaskSpec<'a> {
+    OfflineTaskSpec {
+        tenant_id: template.tenant_id,
+        user_id: recipient.user_id.as_str(),
+        conversation_id: template.conversation_id,
+        message_id: template.message_id,
+        alert_message_id: facts.message_id.as_str(),
+        priority: template.priority,
+        expire_at: template.expire_at,
+        push_payload: recipient.push_payload.as_slice(),
+        headers: template.headers,
+        payload_kind: template.payload_kind,
+        alert_class: recipient.alert_class,
+        conversation_seq: facts.conversation_seq,
+    }
+}
+
 struct GatedDevice<'a> {
     template: &'a PushTaskTemplate<'a>,
     facts: &'a AlertFacts,

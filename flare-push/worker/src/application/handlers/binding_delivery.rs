@@ -26,7 +26,9 @@ use flare_im_core_usage::{PushOutcome, UsageRecorder};
 use flare_im_server_runtime::{ErrorCode, FlareError};
 
 use crate::application::handlers::digest_coalescer::{DigestCoalescer, is_coalesced_task};
-use crate::application::handlers::vendor_governance::{Admission, BindingKey, VendorGovernance};
+use crate::application::handlers::vendor_governance::{
+    Admission, BindingKey, GovernanceTicket, VendorGovernance,
+};
 use crate::application::handlers::vendor_metrics;
 use crate::application::handlers::vendor_trace::{VendorEvent, VendorOutcome, VendorTrace};
 use crate::domain::vendor_delivery::vendor_unavailable;
@@ -133,53 +135,9 @@ impl DevicePush {
         let runtime = &self.runtime;
         let app_version = binding.app_version.as_str();
         let binding_key = BindingKey::of(&self.application, &binding.token);
-        // A binding the vendor throttled on its own waits without taking a token or a slot.
-        if let Some(until) =
-            runtime
-                .governance
-                .binding_throttled_until(vendor, binding_key, Instant::now())
-        {
-            vendor_metrics::record_throttled(vendor);
-            self.trace(
-                task,
-                VendorEvent::new(Some(vendor), VendorOutcome::Throttled)
-                    .app_version(app_version)
-                    .code("local"),
-            );
-            return Step::Switch(Cause::Throttled {
-                until,
-                binding: Some(binding_key),
-            });
-        }
-        let ticket = match runtime
-            .governance
-            .admit(vendor, &self.application, Instant::now())
-        {
-            Admission::Granted(ticket) => ticket,
-            Admission::BreakerOpen => {
-                self.trace(
-                    task,
-                    VendorEvent::new(Some(vendor), VendorOutcome::BreakerOpen)
-                        .app_version(app_version),
-                );
-                return Step::Switch(Cause::Unavailable(FlareError::localized(
-                    ErrorCode::ServiceUnavailable,
-                    "push vendor circuit open",
-                )));
-            }
-            Admission::Throttled { until } => {
-                vendor_metrics::record_throttled(vendor);
-                self.trace(
-                    task,
-                    VendorEvent::new(Some(vendor), VendorOutcome::Throttled)
-                        .app_version(app_version)
-                        .code("local"),
-                );
-                return Step::Switch(Cause::Throttled {
-                    until,
-                    binding: None,
-                });
-            }
+        let ticket = match self.admit(task, vendor, binding_key, app_version) {
+            Ok(ticket) => ticket,
+            Err(step) => return step,
         };
         let Some(slot) = ticket.acquire_slot(SLOT_WAIT).await else {
             vendor_metrics::record_failure(vendor, FailureReason::Saturated);
@@ -216,6 +174,81 @@ impl DevicePush {
         if reached_vendor(&outcome) {
             vendor_metrics::record_latency(vendor, latency);
         }
+        self.settle(task, vendor, binding, binding_key, latency, outcome)
+    }
+
+    /// The binding's own throttle, then the vendor's breaker and rate limit for the application.
+    fn admit(
+        &self,
+        task: &PushTask,
+        vendor: Vendor,
+        binding_key: BindingKey,
+        app_version: &str,
+    ) -> Result<GovernanceTicket, Step> {
+        let runtime = &self.runtime;
+        // A binding the vendor throttled on its own waits without taking a token or a slot.
+        if let Some(until) =
+            runtime
+                .governance
+                .binding_throttled_until(vendor, binding_key, Instant::now())
+        {
+            vendor_metrics::record_throttled(vendor);
+            self.trace(
+                task,
+                VendorEvent::new(Some(vendor), VendorOutcome::Throttled)
+                    .app_version(app_version)
+                    .code("local"),
+            );
+            return Err(Step::Switch(Cause::Throttled {
+                until,
+                binding: Some(binding_key),
+            }));
+        }
+        let ticket = match runtime
+            .governance
+            .admit(vendor, &self.application, Instant::now())
+        {
+            Admission::Granted(ticket) => ticket,
+            Admission::BreakerOpen => {
+                self.trace(
+                    task,
+                    VendorEvent::new(Some(vendor), VendorOutcome::BreakerOpen)
+                        .app_version(app_version),
+                );
+                return Err(Step::Switch(Cause::Unavailable(FlareError::localized(
+                    ErrorCode::ServiceUnavailable,
+                    "push vendor circuit open",
+                ))));
+            }
+            Admission::Throttled { until } => {
+                vendor_metrics::record_throttled(vendor);
+                self.trace(
+                    task,
+                    VendorEvent::new(Some(vendor), VendorOutcome::Throttled)
+                        .app_version(app_version)
+                        .code("local"),
+                );
+                return Err(Step::Switch(Cause::Throttled {
+                    until,
+                    binding: None,
+                }));
+            }
+        };
+        Ok(ticket)
+    }
+
+    /// Metrics, trace and governance marks for the vendor's answer; where the selection goes next.
+    fn settle(
+        &self,
+        task: &PushTask,
+        vendor: Vendor,
+        binding: &DevicePushToken,
+        binding_key: BindingKey,
+        latency: Duration,
+        outcome: BindingOutcome,
+    ) -> Step {
+        let runtime = &self.runtime;
+        let app_version = binding.app_version.as_str();
         let event = |outcome| {
             VendorEvent::new(Some(vendor), outcome)
                 .latency(latency)
