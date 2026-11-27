@@ -89,11 +89,13 @@ pub trait ConversationRepository: Send + Sync {
         conversation_id: &str,
         boundary: &crate::domain::model::HistoryPurgeBoundary,
     ) -> Result<crate::domain::model::ConversationHistoryPurge>;
-    /// Advance the conversation-wide participant visibility cutoff.
+    /// Advance the conversation-wide participant visibility cutoff through `through_seq`, never past
+    /// the persisted high-water mark and never backwards. Returns the cutoff now in effect.
     async fn clear_history_for_everyone(
         &self,
         _ctx: &flare_server_core::context::Context,
         _conversation_id: &str,
+        _through_seq: i64,
     ) -> Result<u64> {
         Err(ErrorBuilder::new(
             ErrorCode::ServiceUnavailable,

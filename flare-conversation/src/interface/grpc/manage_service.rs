@@ -273,9 +273,10 @@ impl<A: ConversationAdapters> ConversationManageService for ConversationGrpcHand
             self.purge_verifier.as_ref(),
             &self.trusted_integrations,
         )?;
+        let request = request.into_inner();
         let cleared_through_seq = self
             .command_handler
-            .handle_clear_history_for_everyone(&ctx, &request.into_inner().conversation_id)
+            .handle_clear_history_for_everyone(&ctx, &request.conversation_id, request.through_seq)
             .await
             .into_grpc()?;
         Ok(Response::new(ClearConversationHistoryResponse {

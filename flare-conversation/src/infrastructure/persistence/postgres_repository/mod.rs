@@ -1309,6 +1309,7 @@ impl ConversationRepository for PostgresConversationRepository {
         &self,
         ctx: &flare_server_core::context::Context,
         conversation_id: &str,
+        through_seq: i64,
     ) -> Result<u64> {
         let tenant_id = required_tenant(ctx)?;
         let mut tx = self.pool.begin().await.map_err(|e| {
@@ -1323,9 +1324,11 @@ impl ConversationRepository for PostgresConversationRepository {
             UPDATE conversations c
             SET history_cleared_through_seq = GREATEST(
                     c.history_cleared_through_seq,
-                    COALESCE(c.last_message_seq, 0),
-                    COALESCE((SELECT MAX(m.seq) FROM messages m
-                        WHERE m.tenant_id = c.tenant_id AND m.conversation_id = c.conversation_id), 0)
+                    LEAST($3, GREATEST(
+                        COALESCE(c.last_message_seq, 0),
+                        COALESCE((SELECT MAX(m.seq) FROM messages m
+                            WHERE m.tenant_id = c.tenant_id AND m.conversation_id = c.conversation_id), 0)
+                    ))
                 ),
                 updated_at = clock_timestamp()
             WHERE c.tenant_id = $1 AND c.conversation_id = $2
@@ -1335,6 +1338,7 @@ impl ConversationRepository for PostgresConversationRepository {
         )
         .bind(tenant_id)
         .bind(conversation_id)
+        .bind(through_seq)
         .fetch_optional(&mut *tx)
         .await
         .map_err(|e| map_infra_error(e, ErrorCode::DatabaseError, "advance conversation history cutoff"))?;

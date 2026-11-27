@@ -105,14 +105,15 @@ where
             .await
     }
 
-    /// Advance the history cutoff after a verified service operation.
+    /// Advance the history cutoff through `through_seq` after a verified service operation.
     pub async fn handle_clear_history_for_everyone(
         &self,
         ctx: &Context,
         conversation_id: &str,
+        through_seq: u64,
     ) -> Result<u64> {
         self.domain_service
-            .clear_history_for_everyone(ctx, conversation_id)
+            .clear_history_for_everyone(ctx, conversation_id, through_seq)
             .await
     }
 

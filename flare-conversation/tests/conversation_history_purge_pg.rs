@@ -301,12 +301,41 @@ async fn clear_for_everyone_advances_only_the_target_conversation_cutoff() {
     ));
     let ctx = Context::root().with_tenant_id("a");
 
+    // Clears only through the caller's seq: seq 6 arrived after the caller decided and stays.
     assert_eq!(
         domain
-            .clear_history_for_everyone(&ctx, "group")
+            .clear_history_for_everyone(&ctx, "group", 3)
+            .await
+            .unwrap(),
+        3
+    );
+    let unread_after_partial: i32 = sqlx::query_scalar(
+        "SELECT unread_count FROM conversation_participants WHERE tenant_id = 'a'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(unread_after_partial, 1);
+    // Never moves backwards, and never past the persisted high-water mark.
+    assert_eq!(
+        domain
+            .clear_history_for_everyone(&ctx, "group", 2)
+            .await
+            .unwrap(),
+        3
+    );
+    assert_eq!(
+        domain
+            .clear_history_for_everyone(&ctx, "group", 99)
             .await
             .unwrap(),
         6
+    );
+    assert!(
+        domain
+            .clear_history_for_everyone(&ctx, "group", 0)
+            .await
+            .is_err()
     );
     seed_message(&pool, "a", "group", "after-clear", 7, 40).await;
 

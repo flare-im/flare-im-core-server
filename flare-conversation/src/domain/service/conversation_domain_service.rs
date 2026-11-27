@@ -774,6 +774,7 @@ impl<CR: ConversationRepository, PR: PresenceRepository, MP: MessageProvider>
         &self,
         ctx: &Context,
         conversation_id: &str,
+        through_seq: u64,
     ) -> Result<u64> {
         if conversation_id.trim().is_empty() {
             return Err(ErrorBuilder::new(
@@ -782,8 +783,18 @@ impl<CR: ConversationRepository, PR: PresenceRepository, MP: MessageProvider>
             )
             .build_error());
         }
+        let through_seq = i64::try_from(through_seq)
+            .ok()
+            .filter(|seq| *seq > 0)
+            .ok_or_else(|| {
+                ErrorBuilder::new(
+                    ErrorCode::InvalidParameter,
+                    "through_seq must be a positive conversation seq",
+                )
+                .build_error()
+            })?;
         self.conversation_repo
-            .clear_history_for_everyone(ctx, conversation_id)
+            .clear_history_for_everyone(ctx, conversation_id, through_seq)
             .await
     }
 
