@@ -3,8 +3,7 @@
 ```sh
 python3 scripts/smoke_opensource_container.py --dry-run
 python3 scripts/smoke_opensource_container.py \
-  --core-image localhost/flare/core:w14 \
-  --migrate-image localhost/flare/core-migrate:w14
+  --core-image localhost/flare/core:w14
 make test-opensource-runner
 ```
 
