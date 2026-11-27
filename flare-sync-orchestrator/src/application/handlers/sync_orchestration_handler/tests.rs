@@ -1,8 +1,8 @@
 use super::*;
-use flare_grpc_proto::conversation::{
-    ConversationBootstrapResponse, UpdateConversationUserSettingsRequest,
-    UpdateUserNotificationSettingsRequest,
+use crate::domain::model::{
+    ConversationBootstrap, ConversationDetailPayload, ConversationUserSettings,
 };
+use flare_grpc_proto::conversation::UpdateConversationUserSettingsRequest;
 use flare_im_server_runtime::context::Context;
 use std::sync::Mutex;
 
@@ -74,14 +74,14 @@ fn conversation_type_prefers_conversation_over_message() {
 
 #[derive(Default)]
 struct MockInfra {
-    bootstrap: ConversationBootstrapResponse,
+    bootstrap: ConversationBootstrap,
     messages: Vec<Message>,
     message_head: crate::domain::ports::StorageConversationMessageHead,
     message_queries: Mutex<Vec<MessageQuery>>,
     events_page: crate::domain::ports::QueryEventsPage,
     updates: Mutex<Vec<UpdateCursorRequest>>,
     settings_updates: Mutex<Vec<UpdateConversationUserSettingsRequest>>,
-    notification_settings_updates: Mutex<Vec<UpdateUserNotificationSettingsRequest>>,
+    notification_settings_updates: Mutex<Vec<Vec<u8>>>,
     notification_settings_reads: Mutex<usize>,
     version_changes: Vec<crate::domain::ports::ConversationVersionChange>,
     read_access: Option<HashSet<(String, String, String)>>,
@@ -107,7 +107,7 @@ impl ConversationSyncPort for MockInfra {
         &self,
         _ctx: &Ctx,
         _req: ConversationBootstrapRequest,
-    ) -> Result<ConversationBootstrapResponse, FlareError> {
+    ) -> Result<ConversationBootstrap, FlareError> {
         Ok(self.bootstrap.clone())
     }
 
@@ -124,7 +124,7 @@ impl ConversationSyncPort for MockInfra {
         &self,
         ctx: &Ctx,
         req: flare_grpc_proto::conversation::GetConversationDetailRequest,
-    ) -> Result<flare_grpc_proto::conversation::GetConversationDetailResponse, FlareError> {
+    ) -> Result<Option<ConversationDetailPayload>, FlareError> {
         let key = (
             snapshot_tenant(ctx)?,
             ctx.user_id().unwrap_or_default().to_string(),
@@ -148,56 +148,43 @@ impl ConversationSyncPort for MockInfra {
             );
         }
         if self.detail_absent {
-            return Ok(Default::default());
+            return Ok(None);
         }
-        Ok(
-            flare_grpc_proto::conversation::GetConversationDetailResponse {
-                detail: Some(flare_proto::common::ConversationDetail {
-                    conversation_id: req.conversation_id,
-                    ..Default::default()
-                }),
-                ..Default::default()
-            },
-        )
+        Ok(Some(ConversationDetailPayload {
+            conversation_id: req.conversation_id,
+            encoded: Vec::new(),
+        }))
     }
 
     async fn list_conversation_participants(
         &self,
         _ctx: &Ctx,
         req: ListConversationParticipantsRequest,
-    ) -> Result<flare_grpc_proto::conversation::ListConversationParticipantsResponse, FlareError>
-    {
+    ) -> Result<ParticipantPage, FlareError> {
         self.participant_requests.lock().unwrap().push(req.clone());
-        Ok(
-            flare_grpc_proto::conversation::ListConversationParticipantsResponse {
-                conversation_id: req.conversation_id,
-                ..Default::default()
-            },
-        )
+        Ok(ParticipantPage {
+            conversation_id: req.conversation_id,
+            ..Default::default()
+        })
     }
 
     async fn update_conversation_user_settings(
         &self,
         _ctx: &Ctx,
         req: UpdateConversationUserSettingsRequest,
-    ) -> Result<flare_grpc_proto::conversation::UpdateConversationUserSettingsResponse, FlareError>
-    {
+    ) -> Result<Option<ConversationUserSettings>, FlareError> {
         self.settings_updates
             .lock()
             .expect("settings updates lock")
             .push(req.clone());
-        Ok(
-            flare_grpc_proto::conversation::UpdateConversationUserSettingsResponse {
-                settings: Some(flare_proto::common::ConversationUserSettings {
-                    is_pinned: req.is_pinned.unwrap_or_default(),
-                    is_muted: req.is_muted.unwrap_or_default(),
-                    is_archived: req.is_archived.unwrap_or_default(),
-                    draft: req.draft.unwrap_or_default(),
-                    settings_version: req.base_settings_version.saturating_add(1),
-                    ..Default::default()
-                }),
-            },
-        )
+        Ok(Some(ConversationUserSettings {
+            is_pinned: req.is_pinned.unwrap_or_default(),
+            is_muted: req.is_muted.unwrap_or_default(),
+            is_archived: req.is_archived.unwrap_or_default(),
+            draft: req.draft.unwrap_or_default(),
+            settings_version: req.base_settings_version.saturating_add(1),
+            ..Default::default()
+        }))
     }
 
     async fn create_conversation(
@@ -211,43 +198,24 @@ impl ConversationSyncPort for MockInfra {
     async fn get_user_notification_settings(
         &self,
         _ctx: &Ctx,
-        _req: GetUserNotificationSettingsRequest,
-    ) -> Result<flare_grpc_proto::conversation::GetUserNotificationSettingsResponse, FlareError>
-    {
+    ) -> Result<Option<Vec<u8>>, FlareError> {
         *self
             .notification_settings_reads
             .lock()
             .expect("notification settings reads lock") += 1;
-        Ok(
-            flare_grpc_proto::conversation::GetUserNotificationSettingsResponse {
-                settings: Some(flare_proto::common::UserNotificationSettings {
-                    settings_version: 3,
-                    ..Default::default()
-                }),
-            },
-        )
+        Ok(Some(b"settings-v3".to_vec()))
     }
 
     async fn update_user_notification_settings(
         &self,
         _ctx: &Ctx,
-        req: UpdateUserNotificationSettingsRequest,
-    ) -> Result<flare_grpc_proto::conversation::UpdateUserNotificationSettingsResponse, FlareError>
-    {
+        patch: Vec<u8>,
+    ) -> Result<Option<Vec<u8>>, FlareError> {
         self.notification_settings_updates
             .lock()
             .expect("notification settings updates lock")
-            .push(req);
-        Ok(
-            flare_grpc_proto::conversation::UpdateUserNotificationSettingsResponse {
-                settings: Some(flare_proto::common::UserNotificationSettings {
-                    quiet_hours: req.quiet_hours,
-                    preview: req.preview.unwrap_or_default(),
-                    multi_device: req.multi_device.unwrap_or_default(),
-                    settings_version: req.base_settings_version.saturating_add(1),
-                }),
-            },
-        )
+            .push(patch.clone());
+        Ok(Some(patch))
     }
 }
 
@@ -427,7 +395,7 @@ async fn sync_read_authorization_denies_missing_and_nonmembers_before_head_or_re
                 .single_conversation_sync(
                     &ctx(),
                     "22",
-                    SingleConversationSync {
+                    SingleConversationQuery {
                         conversation_id: cid.into(),
                         before_conversation_seq: before,
                         limit: 20,
@@ -454,7 +422,7 @@ async fn participant_sync_asks_for_the_member_scope() {
     handler
         .conversation_participants_sync(
             &ctx(),
-            ConversationParticipantsSync {
+            ParticipantsQuery {
                 conversation_id: "2AGROUP".into(),
                 limit: 50,
                 ..Default::default()
@@ -487,7 +455,7 @@ async fn sync_read_authorization_binds_tenant_and_authenticated_user() {
         .single_conversation_sync(
             &foreign,
             "22",
-            SingleConversationSync {
+            SingleConversationQuery {
                 conversation_id: "protected".into(),
                 ..Default::default()
             },
@@ -503,7 +471,7 @@ async fn sync_read_authorization_binds_tenant_and_authenticated_user() {
         .single_conversation_sync(
             &ctx(),
             "spoofed",
-            SingleConversationSync {
+            SingleConversationQuery {
                 conversation_id: "protected".into(),
                 ..Default::default()
             },
@@ -522,7 +490,7 @@ async fn sync_read_authorization_binds_tenant_and_authenticated_user() {
             .single_conversation_sync(
                 &missing_tenant,
                 "22",
-                SingleConversationSync {
+                SingleConversationQuery {
                     conversation_id: "protected".into(),
                     ..Default::default()
                 }
@@ -547,7 +515,7 @@ async fn sync_read_authorization_dependency_unavailable_is_not_permission_denied
             .single_conversation_sync(
                 &ctx(),
                 "22",
-                SingleConversationSync {
+                SingleConversationQuery {
                     conversation_id: "protected".into(),
                     ..Default::default()
                 },
@@ -567,7 +535,7 @@ async fn sync_read_authorization_dependency_unavailable_is_not_permission_denied
         .single_conversation_sync(
             &ctx(),
             "22",
-            SingleConversationSync {
+            SingleConversationQuery {
                 conversation_id: "protected".into(),
                 ..Default::default()
             },
@@ -600,7 +568,7 @@ async fn sync_read_authorization_preserves_authorized_single_group_and_history_r
             .single_conversation_sync(
                 &ctx(),
                 "22",
-                SingleConversationSync {
+                SingleConversationQuery {
                     conversation_id: cid.into(),
                     limit: 20,
                     ..Default::default()
@@ -630,7 +598,7 @@ async fn sync_read_authorization_rejects_entire_mixed_batch_before_any_data_read
         .multi_conversation_sync(
             &ctx(),
             "22",
-            MultiConversationSync {
+            MultiConversationQuery {
                 conversation_ids: vec!["allowed".into(), "protected".into()],
                 ..Default::default()
             },
@@ -656,7 +624,7 @@ async fn sync_read_authorization_batch_cardinality_and_duplicates_fail_before_de
             .multi_conversation_sync(
                 &ctx(),
                 "22",
-                MultiConversationSync {
+                MultiConversationQuery {
                     conversation_ids,
                     ..Default::default()
                 },
@@ -689,7 +657,7 @@ async fn sync_read_authorization_batch_accepts_exactly_one_hundred_unique_ids() 
         .multi_conversation_sync(
             &ctx(),
             "22",
-            MultiConversationSync {
+            MultiConversationQuery {
                 conversation_ids,
                 ..Default::default()
             },
@@ -729,7 +697,7 @@ async fn sync_read_authorization_authorized_batch_skips_virtual_inbox_storage() 
         .multi_conversation_sync(
             &ctx(),
             "22",
-            MultiConversationSync {
+            MultiConversationQuery {
                 conversation_ids: vec!["inbox:22".into(), "group".into()],
                 limit_per_conversation: 20,
                 ..Default::default()
@@ -782,7 +750,7 @@ async fn sync_read_authorization_virtual_inbox_is_owner_only_without_physical_re
         .single_conversation_sync(
             &ctx(),
             "22",
-            SingleConversationSync {
+            SingleConversationQuery {
                 conversation_id: "inbox:22".into(),
                 ..Default::default()
             },
@@ -795,7 +763,7 @@ async fn sync_read_authorization_virtual_inbox_is_owner_only_without_physical_re
         .multi_conversation_sync(
             &ctx(),
             "22",
-            MultiConversationSync {
+            MultiConversationQuery {
                 conversation_ids: vec!["inbox:22".into()],
                 ..Default::default()
             },
@@ -809,7 +777,7 @@ async fn sync_read_authorization_virtual_inbox_is_owner_only_without_physical_re
             .single_conversation_sync(
                 &ctx(),
                 "22",
-                SingleConversationSync {
+                SingleConversationQuery {
                     conversation_id: cid.into(),
                     ..Default::default()
                 },
@@ -848,7 +816,7 @@ async fn single_conversation_cold_start_returns_sparse_tail_message() {
         .single_conversation_sync(
             &ctx(),
             "22",
-            SingleConversationSync {
+            SingleConversationQuery {
                 conversation_id: "c1".to_string(),
                 after_conversation_seq: 0,
                 limit: 200,
@@ -863,7 +831,7 @@ async fn single_conversation_cold_start_returns_sparse_tail_message() {
     assert_eq!(response.items[0].conversation_seq, 1_211_546);
     assert!(matches!(
         response.items[0].payload,
-        Some(SyncSlicePayload::Message(_))
+        SyncItemPayload::Message(_)
     ));
     let queries = infra.message_queries.lock().expect("message queries lock");
     assert_eq!(queries.len(), 1);
@@ -912,11 +880,11 @@ async fn query_events_sync_returns_stale_context_on_event_gap() {
         .query_events_sync(
             &ctx(),
             "22",
-            QueryEventsSync {
+            EventReplayQuery {
                 conversation_id: "c1".to_string(),
                 after_conversation_seq: 1,
                 limit: 100,
-                replay_preset: EventReplayPreset::AllPersisted as i32,
+                replay_preset: EventReplayPreset::AllPersisted,
                 ..Default::default()
             },
         )
@@ -927,23 +895,11 @@ async fn query_events_sync_returns_stale_context_on_event_gap() {
     assert_eq!(stale.conversation_id, "c1");
     assert_eq!(stale.client_reported_conversation_seq, 1);
     assert_eq!(stale.server_earliest_available_conversation_seq, 3);
-    assert_eq!(
-        stale.recommended_action,
-        SyncRecoveryHint::ResyncConversation as i32
-    );
+    assert_eq!(stale.recommended_action, RecoveryHint::ResyncConversation);
     let hints = response.hints.expect("gap should return recovery hints");
-    assert_eq!(
-        hints.recovery_hint,
-        SyncRecoveryHint::ResyncConversation as i32
-    );
+    assert_eq!(hints.recovery_hint, RecoveryHint::ResyncConversation);
     assert_eq!(hints.server_replay_max_conversation_seq, 4);
-    assert!(
-        response
-            .envelope
-            .expect("gap response still carries empty envelope")
-            .events
-            .is_empty()
-    );
+    assert!(response.envelope.events.is_empty());
 }
 
 #[tokio::test]
@@ -956,29 +912,24 @@ async fn conversation_user_settings_sync_forwards_to_conversation_port() {
         .execute_sync(
             &ctx(),
             "22",
-            flare_proto::common::Sync {
-                device_id: "device-a".to_string(),
-                payload: Some(SyncPayload::ConversationUserSettings(
-                    ConversationUserSettingsSync {
-                        conversation_id: "c1".to_string(),
-                        is_pinned: Some(true),
-                        is_muted: Some(false),
-                        is_archived: Some(true),
-                        draft: Some("draft text".to_string()),
-                        base_settings_version: 7,
-                        clear_history_through_seq: Some(42),
-                        notify_all: Some(true),
-                    },
-                )),
-            },
+            SyncRequest::ConversationUserSettings(ConversationUserSettingsPatch {
+                conversation_id: "c1".to_string(),
+                is_pinned: Some(true),
+                is_muted: Some(false),
+                is_archived: Some(true),
+                draft: Some("draft text".to_string()),
+                base_settings_version: 7,
+                clear_history_through_seq: Some(42),
+                notify_all: Some(true),
+            }),
         )
         .await
         .expect("conversation user settings sync");
 
-    let Some(SyncResPayload::ConversationUserSettings(res)) = response.payload else {
+    let SyncReply::ConversationUserSettings(settings) = response else {
         panic!("expected conversation user settings response");
     };
-    let settings = res.settings.expect("settings");
+    let settings = settings.expect("settings");
     assert!(settings.is_pinned);
     assert!(!settings.is_muted);
     assert!(settings.is_archived);
@@ -996,58 +947,34 @@ async fn conversation_user_settings_sync_forwards_to_conversation_port() {
     assert_eq!(updates[0].notify_all, Some(true));
 }
 
+/// 通知设置不经编排层解释：补丁原样交给会话端口，端口回的设置原样返回。
 #[tokio::test]
 async fn user_notification_settings_sync_forwards_to_conversation_port() {
     let infra = Arc::new(MockInfra::default());
     let handler =
         SyncOrchestrationHandler::new(infra.clone(), Arc::new(MemorySyncCursorCache::new()));
-    let quiet = flare_proto::common::QuietHours {
-        start_minute: 22 * 60,
-        end_minute: 7 * 60,
-        weekdays: 0,
-        allow_mentions: true,
-    };
 
     let response = handler
         .execute_sync(
             &ctx(),
             "22",
-            flare_proto::common::Sync {
-                device_id: "device-a".to_string(),
-                payload: Some(SyncPayload::UserNotificationSettings(
-                    UserNotificationSettingsSync {
-                        quiet_hours: Some(quiet),
-                        clear_quiet_hours: false,
-                        preview: Some(flare_proto::common::NotificationPreview::Hidden as i32),
-                        multi_device: None,
-                        base_settings_version: 4,
-                    },
-                )),
-            },
+            SyncRequest::UserNotificationSettings(UserNotificationSettingsPatch {
+                base_settings_version: 4,
+                encoded: b"patch".to_vec(),
+            }),
         )
         .await
         .expect("user notification settings sync");
 
-    let Some(SyncResPayload::UserNotificationSettings(res)) = response.payload else {
+    let SyncReply::UserNotificationSettings(settings) = response else {
         panic!("expected user notification settings response");
     };
-    let settings = res.settings.expect("settings");
-    assert_eq!(settings.quiet_hours, Some(quiet));
-    assert_eq!(
-        settings.preview,
-        flare_proto::common::NotificationPreview::Hidden as i32
-    );
-    assert_eq!(settings.settings_version, 5);
-
+    assert_eq!(settings.as_deref(), Some(b"patch".as_slice()));
     let updates = infra
         .notification_settings_updates
         .lock()
         .expect("notification settings updates lock");
-    assert_eq!(updates.len(), 1);
-    assert_eq!(updates[0].quiet_hours, Some(quiet));
-    assert!(!updates[0].clear_quiet_hours);
-    assert_eq!(updates[0].multi_device, None);
-    assert_eq!(updates[0].base_settings_version, 4);
+    assert_eq!(updates.as_slice(), &[b"patch".to_vec()]);
 }
 
 #[tokio::test]
@@ -1057,23 +984,14 @@ async fn get_user_notification_settings_sync_reads_through_the_conversation_port
         SyncOrchestrationHandler::new(infra.clone(), Arc::new(MemorySyncCursorCache::new()));
 
     let response = handler
-        .execute_sync(
-            &ctx(),
-            "22",
-            flare_proto::common::Sync {
-                device_id: "device-a".to_string(),
-                payload: Some(SyncPayload::GetUserNotificationSettings(
-                    GetUserNotificationSettingsSync {},
-                )),
-            },
-        )
+        .execute_sync(&ctx(), "22", SyncRequest::GetUserNotificationSettings)
         .await
         .expect("get user notification settings sync");
 
-    let Some(SyncResPayload::GetUserNotificationSettings(res)) = response.payload else {
+    let SyncReply::GetUserNotificationSettings(settings) = response else {
         panic!("expected get user notification settings response");
     };
-    assert_eq!(res.settings.expect("settings").settings_version, 3);
+    assert_eq!(settings.as_deref(), Some(b"settings-v3".as_slice()));
     assert_eq!(
         *infra
             .notification_settings_reads
@@ -1130,7 +1048,7 @@ fn snapshot_summary_member_count_falls_back_to_participant_version() {
     };
     let hint = ConversationSyncRoutingHint {
         participant_version: 100_000,
-        member_preview: vec![ConversationParticipant::default(); 10],
+        member_preview: vec![Participant::default(); 10],
         ..Default::default()
     };
 
@@ -1308,8 +1226,8 @@ fn snapshot_summary_drops_impossible_peer_read_seq_hint() {
 #[tokio::test]
 async fn conversations_sync_uses_participant_last_read_seq() {
     let infra = Arc::new(MockInfra {
-        bootstrap: ConversationBootstrapResponse {
-            conversations: vec![ConversationSummary {
+        bootstrap: ConversationBootstrap {
+            conversations: vec![BootstrapConversation {
                 conversation_id: "c1".to_string(),
                 max_conversation_seq: 100,
                 unread_count: 39,
@@ -1329,7 +1247,7 @@ async fn conversations_sync_uses_participant_last_read_seq() {
         .conversations_sync(
             &ctx(),
             "22",
-            ConversationsSync {
+            ConversationListQuery {
                 limit: 100,
                 ..Default::default()
             },
@@ -1348,21 +1266,21 @@ async fn conversations_sync_uses_participant_last_read_seq() {
 #[tokio::test]
 async fn conversations_sync_drops_invalid_and_internal_conversation_ids() {
     let infra = Arc::new(MockInfra {
-        bootstrap: ConversationBootstrapResponse {
+        bootstrap: ConversationBootstrap {
             conversations: vec![
-                ConversationSummary {
+                BootstrapConversation {
                     conversation_id: String::new(),
                     max_conversation_seq: 100,
                     updated_at: 3_000,
                     ..Default::default()
                 },
-                ConversationSummary {
+                BootstrapConversation {
                     conversation_id: "inbox:internal".to_string(),
                     max_conversation_seq: 100,
                     updated_at: 2_000,
                     ..Default::default()
                 },
-                ConversationSummary {
+                BootstrapConversation {
                     conversation_id: "c1".to_string(),
                     max_conversation_seq: 100,
                     updated_at: 1_000,
@@ -1379,7 +1297,7 @@ async fn conversations_sync_drops_invalid_and_internal_conversation_ids() {
         .conversations_sync(
             &ctx(),
             "22",
-            ConversationsSync {
+            ConversationListQuery {
                 limit: 100,
                 ..Default::default()
             },
@@ -1394,8 +1312,8 @@ async fn conversations_sync_drops_invalid_and_internal_conversation_ids() {
 #[tokio::test]
 async fn conversations_sync_echoes_client_cursor_when_no_changes() {
     let infra = Arc::new(MockInfra {
-        bootstrap: ConversationBootstrapResponse {
-            conversations: vec![ConversationSummary {
+        bootstrap: ConversationBootstrap {
+            conversations: vec![BootstrapConversation {
                 conversation_id: "c1".to_string(),
                 max_conversation_seq: 10,
                 updated_at: 1_000,
@@ -1411,7 +1329,7 @@ async fn conversations_sync_echoes_client_cursor_when_no_changes() {
         .conversations_sync(
             &ctx(),
             "22",
-            ConversationsSync {
+            ConversationListQuery {
                 cursor: build_snapshot_cursor(2_000, ""),
                 limit: 100,
                 ..Default::default()
@@ -1430,8 +1348,8 @@ async fn get_sync_cursor_returns_participant_last_read_seq() {
     let mut server_cursor_map = HashMap::new();
     server_cursor_map.insert("c1".to_string(), 100);
     let infra = Arc::new(MockInfra {
-        bootstrap: ConversationBootstrapResponse {
-            conversations: vec![ConversationSummary {
+        bootstrap: ConversationBootstrap {
+            conversations: vec![BootstrapConversation {
                 conversation_id: "c1".to_string(),
                 max_conversation_seq: 100,
                 unread_count: 1,
@@ -1450,7 +1368,7 @@ async fn get_sync_cursor_returns_participant_last_read_seq() {
         .get_sync_cursor_sync(
             &ctx(),
             "22",
-            GetSyncCursorSync {
+            SyncCursorQuery {
                 device_id: "sdk-22".to_string(),
                 conversation_id: "c1".to_string(),
                 ..Default::default()
@@ -1470,7 +1388,7 @@ async fn get_sync_cursor_falls_back_to_persistent_bootstrap_cursor() {
     let mut server_cursor_map = HashMap::new();
     server_cursor_map.insert("__conversations__".to_string(), 1_778_673_857_000);
     let infra = Arc::new(MockInfra {
-        bootstrap: ConversationBootstrapResponse {
+        bootstrap: ConversationBootstrap {
             server_cursor_map,
             ..Default::default()
         },
@@ -1482,7 +1400,7 @@ async fn get_sync_cursor_falls_back_to_persistent_bootstrap_cursor() {
         .get_sync_cursor_sync(
             &ctx(),
             "22",
-            GetSyncCursorSync {
+            SyncCursorQuery {
                 device_id: "sdk-22-9357".to_string(),
                 conversation_id: "__conversations__".to_string(),
                 ..Default::default()
@@ -1501,8 +1419,8 @@ async fn get_sync_cursor_returns_conversation_version_hints() {
     let mut server_cursor_map = HashMap::new();
     server_cursor_map.insert("c1".to_string(), 100);
     let infra = Arc::new(MockInfra {
-        bootstrap: ConversationBootstrapResponse {
-            conversations: vec![ConversationSummary {
+        bootstrap: ConversationBootstrap {
+            conversations: vec![BootstrapConversation {
                 conversation_id: "c1".to_string(),
                 max_conversation_seq: 100,
                 updated_at: 1_000,
@@ -1525,14 +1443,10 @@ async fn get_sync_cursor_returns_conversation_version_hints() {
         .get_sync_cursor_sync(
             &ctx(),
             "22",
-            GetSyncCursorSync {
+            SyncCursorQuery {
                 device_id: "sdk-22".to_string(),
                 conversation_id: "c1".to_string(),
-                known_conversation_versions: vec![ConversationVersion {
-                    conversation_id: "c-large".to_string(),
-                    version: 6,
-                    ..Default::default()
-                }],
+                known_conversation_versions: vec![("c-large".to_string(), 6)],
             },
         )
         .await
@@ -1543,7 +1457,7 @@ async fn get_sync_cursor_returns_conversation_version_hints() {
     assert_eq!(hints.conversation_versions[0].conversation_id, "c-large");
     assert_eq!(hints.conversation_versions[0].version, 7);
     assert_eq!(hints.conversation_versions[0].max_conversation_seq, 900);
-    assert_eq!(hints.conversation_versions[0].updated_at, 1_700);
+    assert_eq!(hints.conversation_versions[0].updated_at_ms, 1_700);
 }
 
 #[tokio::test]
@@ -1556,8 +1470,8 @@ async fn update_sync_cursor_persists_cursor_and_updates_cache() {
         .update_sync_cursor_sync(
             &ctx(),
             "22",
-            UpdateSyncCursorSync {
-                cursor: Some(MultiDeviceCursor {
+            UpdateSyncCursorCommand {
+                cursor: Some(SyncCursor {
                     device_id: "sdk-22".to_string(),
                     conversation_id: "c1".to_string(),
                     last_conversation_seq: 42,
@@ -1596,7 +1510,7 @@ async fn update_sync_cursor_keeps_high_water_for_stale_device_report() {
     cache
         .put(
             "22",
-            crate::domain::model::SyncCursor {
+            SyncCursor {
                 device_id: "sdk-new".to_string(),
                 conversation_id: "c1".to_string(),
                 last_conversation_seq: 120,
@@ -1612,8 +1526,8 @@ async fn update_sync_cursor_keeps_high_water_for_stale_device_report() {
         .update_sync_cursor_sync(
             &ctx(),
             "22",
-            UpdateSyncCursorSync {
-                cursor: Some(MultiDeviceCursor {
+            UpdateSyncCursorCommand {
+                cursor: Some(SyncCursor {
                     device_id: "sdk-old".to_string(),
                     conversation_id: "c1".to_string(),
                     last_conversation_seq: 90,

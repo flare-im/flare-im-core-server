@@ -1,7 +1,7 @@
 //! 同步快照：会话列表首屏，合并会话行与最新消息。
 
 use super::*;
-use flare_grpc_proto::conversation::ConversationBootstrapResponse;
+use crate::domain::model::ConversationBootstrap;
 
 impl<I> SyncOrchestrationHandler<I>
 where
@@ -16,7 +16,7 @@ where
         &self,
         ctx: &Ctx,
         user_id: &str,
-        req: SyncSnapshotSync,
+        req: SnapshotQuery,
     ) -> Result<SyncSnapshotOutcome, FlareError> {
         let started = std::time::Instant::now();
         let message_limit = clamp_messages_per_conversation(req.messages_per_conversation);
@@ -122,7 +122,7 @@ where
         );
 
         Ok(SyncSnapshotOutcome {
-            res: SyncSnapshotSyncRes {
+            res: SyncSnapshot {
                 conversations,
                 snapshot_version: snapshot_version.max(0) as u64,
                 snapshot_at,
@@ -142,7 +142,7 @@ where
         user_id: &str,
         updated_after_ms: i64,
         is_continuation_page: bool,
-    ) -> Result<(Arc<ConversationBootstrapResponse>, bool), FlareError> {
+    ) -> Result<(Arc<ConversationBootstrap>, bool), FlareError> {
         let cached = if is_continuation_page {
             self.bootstrap_page_cache
                 .get(tenant_id, user_id, updated_after_ms)
@@ -236,7 +236,7 @@ where
     }
 }
 
-fn merged_row_from_bootstrap(bootstrap: &ConversationSummary) -> MergedSnapshotRow {
+fn merged_row_from_bootstrap(bootstrap: &BootstrapConversation) -> MergedSnapshotRow {
     let max_seq = bootstrap.max_conversation_seq as i64;
     MergedSnapshotRow {
         row: SnapshotConversationRow {
@@ -252,7 +252,7 @@ fn merged_row_from_bootstrap(bootstrap: &ConversationSummary) -> MergedSnapshotR
     }
 }
 
-fn routing_hint_from_bootstrap(bootstrap: &ConversationSummary) -> ConversationSyncRoutingHint {
+fn routing_hint_from_bootstrap(bootstrap: &BootstrapConversation) -> ConversationSyncRoutingHint {
     ConversationSyncRoutingHint {
         channel_id: bootstrap.channel_id.clone(),
         conversation_type: conversation_type_from_summary(&bootstrap.conversation_type),
@@ -276,9 +276,9 @@ fn routing_hint_from_bootstrap(bootstrap: &ConversationSummary) -> ConversationS
 
 /// 丢掉非法会话 ID，并按请求的 conversation_ids（非空时）筛选；返回 (候选索引, 被筛掉的行数)。
 fn snapshot_candidates<'a>(
-    conversations: &'a [ConversationSummary],
+    conversations: &'a [BootstrapConversation],
     conversation_ids: &[String],
-) -> (HashMap<&'a str, &'a ConversationSummary>, usize) {
+) -> (HashMap<&'a str, &'a BootstrapConversation>, usize) {
     let filter_set: Option<HashSet<&str>> = if conversation_ids.is_empty() {
         None
     } else {
@@ -287,7 +287,7 @@ fn snapshot_candidates<'a>(
 
     // 引用级筛选/去重/排序/分页——bootstrap 摘要（draft/preview/成员预览等大字段）
     // 只在**最终页**克隆一次；缓存命中时续拉页不再为全账号做 K×N 克隆 + K 次全量排序开销以外的复制。
-    let mut candidate_index: HashMap<&'a str, &'a ConversationSummary> = HashMap::new();
+    let mut candidate_index: HashMap<&'a str, &'a BootstrapConversation> = HashMap::new();
     let mut filtered_out = 0usize;
     for bootstrap in conversations.iter() {
         if !valid_sync_conversation_id(&bootstrap.conversation_id) {
@@ -311,7 +311,7 @@ fn snapshot_candidates<'a>(
 
 /// 按 (updated_at, conversation_id) 排序后从游标之后取键；`newest_first` 为降序。
 fn snapshot_page_keys<'a>(
-    candidate_index: &HashMap<&'a str, &'a ConversationSummary>,
+    candidate_index: &HashMap<&'a str, &'a BootstrapConversation>,
     newest_first: bool,
     page_cursor: &Option<(i64, String)>,
 ) -> Vec<(i64, &'a str)> {
@@ -345,7 +345,7 @@ fn snapshot_page_keys<'a>(
 }
 
 /// 页大小与每会话消息数正交；`conversation_page_limit=0` 沿用 messages_per_conversation 派生的旧默认。
-fn snapshot_page_limit(req: &SyncSnapshotSync) -> usize {
+fn snapshot_page_limit(req: &SnapshotQuery) -> usize {
     if req.conversation_page_limit > 0 {
         req.conversation_page_limit
     } else {
@@ -384,7 +384,7 @@ fn snapshot_rows_with_routing(
 /// DESC（冷启 bundle）与定向 conversation_ids 快照需要全集，不过滤。
 /// 边界取 cursor_ms - 1：分页元组过滤是 (ms,cid) > (cursor_ms,cid)，同毫秒不同 cid
 /// 的行仍可入页，-1 保证存储层返回的是元组过滤结果的超集（绝不欠拉）。
-fn snapshot_updated_after_ms(req: &SyncSnapshotSync, page_cursor: Option<&(i64, String)>) -> i64 {
+fn snapshot_updated_after_ms(req: &SnapshotQuery, page_cursor: Option<&(i64, String)>) -> i64 {
     (req.conversation_ids.is_empty() && !req.newest_first)
         .then(|| page_cursor.map(|(ms, _)| ms.saturating_sub(1).max(0)))
         .flatten()

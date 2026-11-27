@@ -45,24 +45,24 @@ pub(super) fn event_replay_gap_repair_context(
     after_seq: u64,
     server_replay_max_seq: u64,
     gap: EventReplayGap,
-) -> (SyncSessionHints, SyncStaleContext) {
+) -> (SyncHints, StaleContext) {
     let mut localization_params = HashMap::new();
     localization_params.insert("expected_seq".to_string(), gap.expected_seq.to_string());
     localization_params.insert("observed_seq".to_string(), gap.observed_seq.to_string());
 
     (
-        SyncSessionHints {
-            recovery_hint: SyncRecoveryHint::ResyncConversation as i32,
+        SyncHints {
+            recovery_hint: RecoveryHint::ResyncConversation,
             localization_key: "sync.events.gap_detected".to_string(),
             localization_params,
             server_replay_max_conversation_seq: server_replay_max_seq,
             ..Default::default()
         },
-        SyncStaleContext {
+        StaleContext {
             conversation_id: conversation_id.to_string(),
             client_reported_conversation_seq: after_seq,
             server_earliest_available_conversation_seq: gap.observed_seq,
-            recommended_action: SyncRecoveryHint::ResyncConversation as i32,
+            recommended_action: RecoveryHint::ResyncConversation,
         },
     )
 }

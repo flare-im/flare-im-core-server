@@ -8,36 +8,27 @@ use flare_grpc_proto::sync::sync_service_server::SyncService;
 use flare_im_core_contracts::utils::require_user_id_from_context;
 use flare_im_server_runtime::error::grpc::IntoGrpc;
 use flare_im_server_runtime::utils::extract_ctx_from_request_opt;
-use flare_proto::common::{Sync, SyncRes};
+use flare_proto::common::{Sync as WireSync, SyncRes};
 use tonic::{Request, Response, Status};
 
 use crate::application::handlers::SyncOrchestrationHandler;
-use crate::domain::ports::MemorySyncCursorCache;
-use crate::infrastructure::rpc::SyncInfra;
+use crate::application::queries::sync::SyncRequest;
+use crate::infrastructure::rpc::GrpcSyncAdapters;
 
 /// gRPC 入口：`user_id` 仅从认证上下文读取。
 pub struct SyncOrchestratorGrpcHandler {
-    inner: Arc<SyncOrchestrationHandler<SyncInfra>>,
+    inner: Arc<SyncOrchestrationHandler<GrpcSyncAdapters>>,
 }
 
 impl SyncOrchestratorGrpcHandler {
-    pub fn new() -> Self {
-        let cache = Arc::new(MemorySyncCursorCache::new());
-        let infra = Arc::new(SyncInfra);
-        let inner = Arc::new(SyncOrchestrationHandler::new(infra, cache));
+    pub fn new(inner: Arc<SyncOrchestrationHandler<GrpcSyncAdapters>>) -> Self {
         Self { inner }
-    }
-}
-
-impl Default for SyncOrchestratorGrpcHandler {
-    fn default() -> Self {
-        Self::new()
     }
 }
 
 #[tonic::async_trait]
 impl SyncService for SyncOrchestratorGrpcHandler {
-    async fn execute_sync(&self, request: Request<Sync>) -> Result<Response<SyncRes>, Status> {
+    async fn execute_sync(&self, request: Request<WireSync>) -> Result<Response<SyncRes>, Status> {
         // Only the verified context the read boundary attached; no fallback to a root context.
         let ctx = extract_ctx_from_request_opt(&request)
             .filter(|ctx| {
@@ -45,13 +36,13 @@ impl SyncService for SyncOrchestratorGrpcHandler {
                     .is_some()
             })
             .ok_or_else(|| Status::unauthenticated("signed context required"))?;
-        let sync = request.into_inner();
         let user_id = require_user_id_from_context(&ctx).map_err(Status::unauthenticated)?;
-        let res = self
+        let sync = SyncRequest::try_from(request.into_inner()).into_grpc()?;
+        let reply = self
             .inner
             .execute_sync(&ctx, &user_id, sync)
             .await
             .into_grpc()?;
-        Ok(Response::new(res))
+        Ok(Response::new(SyncRes::try_from(reply).into_grpc()?))
     }
 }

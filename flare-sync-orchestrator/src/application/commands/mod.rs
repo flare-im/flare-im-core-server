@@ -1,1 +1,3 @@
-//! 写侧命令：更新同步游标（经 `SyncKind::UPDATE_SYNC_CURSOR` → Conversation 持久化 + 本地 L1 缓存）。
+//! 写侧命令：同步游标、会话个人设置、用户通知设置、显式建群。
+
+pub mod sync;

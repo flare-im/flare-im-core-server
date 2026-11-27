@@ -1,6 +1,7 @@
 //! 会话个人设置与用户通知设置的同步读写。
 
 use super::*;
+use crate::domain::model::ConversationUserSettings;
 
 impl<I> SyncOrchestrationHandler<I>
 where
@@ -15,8 +16,8 @@ where
         &self,
         ctx: &Ctx,
         user_id: &str,
-        req: ConversationUserSettingsSync,
-    ) -> Result<ConversationUserSettingsSyncRes, FlareError> {
+        req: ConversationUserSettingsPatch,
+    ) -> Result<Option<ConversationUserSettings>, FlareError> {
         require_nonempty_conversation_id(&req.conversation_id)?;
         debug!(
             user_id = %user_id,
@@ -24,8 +25,7 @@ where
             base_settings_version = req.base_settings_version,
             "conversation_user_settings sync"
         );
-        let resp = self
-            .infra
+        self.infra
             .update_conversation_user_settings(
                 ctx,
                 UpdateConversationUserSettingsRequest {
@@ -42,10 +42,7 @@ where
                     notify_all: req.notify_all,
                 },
             )
-            .await?;
-        Ok(ConversationUserSettingsSyncRes {
-            settings: resp.settings,
-        })
+            .await
     }
 
     /// 部分更新当前用户的用户级通知设置：原样转给会话服务（校验与版本冲突都在那边），用户只取
@@ -54,29 +51,16 @@ where
         &self,
         ctx: &Ctx,
         user_id: &str,
-        req: UserNotificationSettingsSync,
-    ) -> Result<UserNotificationSettingsSyncRes, FlareError> {
+        req: UserNotificationSettingsPatch,
+    ) -> Result<Option<Vec<u8>>, FlareError> {
         debug!(
             user_id = %user_id,
             base_settings_version = req.base_settings_version,
             "user_notification_settings sync"
         );
-        let resp = self
-            .infra
-            .update_user_notification_settings(
-                ctx,
-                UpdateUserNotificationSettingsRequest {
-                    quiet_hours: req.quiet_hours,
-                    clear_quiet_hours: req.clear_quiet_hours,
-                    preview: req.preview,
-                    multi_device: req.multi_device,
-                    base_settings_version: req.base_settings_version,
-                },
-            )
-            .await?;
-        Ok(UserNotificationSettingsSyncRes {
-            settings: resp.settings,
-        })
+        self.infra
+            .update_user_notification_settings(ctx, req.encoded)
+            .await
     }
 
     /// 读当前用户的用户级通知设置。
@@ -84,15 +68,8 @@ where
         &self,
         ctx: &Ctx,
         user_id: &str,
-        _req: GetUserNotificationSettingsSync,
-    ) -> Result<GetUserNotificationSettingsSyncRes, FlareError> {
+    ) -> Result<Option<Vec<u8>>, FlareError> {
         debug!(user_id = %user_id, "get_user_notification_settings sync");
-        let resp = self
-            .infra
-            .get_user_notification_settings(ctx, GetUserNotificationSettingsRequest {})
-            .await?;
-        Ok(GetUserNotificationSettingsSyncRes {
-            settings: resp.settings,
-        })
+        self.infra.get_user_notification_settings(ctx).await
     }
 }

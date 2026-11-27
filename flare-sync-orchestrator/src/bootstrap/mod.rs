@@ -3,7 +3,7 @@ use flare_im_core_contracts::service_names::SYNC_ORCHESTRATOR;
 use flare_im_server_runtime::error::Result;
 use tonic::transport::Server;
 
-use crate::interface::grpc::SyncOrchestratorGrpcHandler;
+mod wire;
 
 /// 进程入口：读配置、初始化日志并启动服务。
 pub async fn run() -> Result<()> {
@@ -39,7 +39,7 @@ impl ApplicationBootstrap {
         let read_layer =
             flare_im_core_service_kit::signed_read::signed_read_layer_from_env(SYNC_ORCHESTRATOR)?
                 .allow_actor_types([flare_im_server_runtime::SignedActorType::User]);
-        let handler = SyncOrchestratorGrpcHandler::new();
+        let handler = wire::sync_grpc_handler();
         let runtime = runtime_plan.service_runtime().add_spawn_with_shutdown(
             "sync-orchestrator-grpc",
             move |shutdown_rx| async move {

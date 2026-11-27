@@ -6,13 +6,10 @@ use flare_grpc_proto::conversation::conversation_manage_service_client::Conversa
 use flare_grpc_proto::conversation::conversation_read_service_client::ConversationReadServiceClient;
 use flare_grpc_proto::conversation::user_notification_settings_service_client::UserNotificationSettingsServiceClient;
 use flare_grpc_proto::conversation::{
-    ConversationBootstrapRequest, ConversationBootstrapResponse, CreateConversationRequest,
-    CreateConversationResponse, GetConversationDetailRequest, GetConversationDetailResponse,
-    GetUserNotificationSettingsRequest, GetUserNotificationSettingsResponse,
-    ListConversationParticipantsRequest, ListConversationParticipantsResponse,
-    UpdateConversationUserSettingsRequest, UpdateConversationUserSettingsResponse,
+    ConversationBootstrapRequest, CreateConversationRequest, CreateConversationResponse,
+    GetConversationDetailRequest, GetUserNotificationSettingsRequest,
+    ListConversationParticipantsRequest, UpdateConversationUserSettingsRequest,
     UpdateCursorRequest, UpdateUserNotificationSettingsRequest,
-    UpdateUserNotificationSettingsResponse,
 };
 use flare_grpc_proto::storage::storage_reader_service_client::StorageReaderServiceClient;
 use flare_grpc_proto::storage::{
@@ -27,6 +24,8 @@ use flare_im_core_service_kit::config::FlareAppConfig;
 use flare_im_core_service_kit::config::ServiceRuntimeConfig;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError};
 use flare_proto::Message;
+use flare_proto::common::UserNotificationSettingsSync;
+use prost::Message as _;
 use redis::aio::ConnectionManager;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, OnceLock};
@@ -37,6 +36,10 @@ use tracing::warn;
 use crate::application::error::discovery_unavailable;
 use crate::infrastructure::grpc_error::flare_from_tonic_status;
 
+use crate::domain::model::{
+    BootstrapConversation, ConversationBootstrap, ConversationDetailPayload,
+    ConversationUserSettings, Participant, ParticipantPage,
+};
 use crate::domain::ports::{
     ConversationEventReadPort, ConversationSyncPort, ConversationVersionChange,
     ConversationVersionIndexPort, QueryEventsPage, StorageConversationMessageHead, StorageReadPort,
@@ -67,9 +70,11 @@ fn unsigned_read(reason: &str) -> FlareError {
 
 /// gRPC 同步适配器（基于 tonic）
 ///
-/// 实现 application 层的 Port trait，通过 gRPC 调用下游服务。
-#[derive(Clone, Copy, Default)]
-pub struct GrpcSyncAdapters;
+/// 实现 domain 的 Port trait，通过 gRPC 调用下游服务；会话版本索引读 Redis（未配置时不给版本提示）。
+#[derive(Clone)]
+pub struct GrpcSyncAdapters {
+    version_index_redis: Option<Arc<redis::Client>>,
+}
 
 fn static_sync_endpoint(
     app: &FlareAppConfig,
@@ -95,6 +100,13 @@ fn static_sync_endpoint(
 mod static_endpoint_tests;
 
 impl GrpcSyncAdapters {
+    /// `version_index_redis` 由 bootstrap 按配置构造后注入。
+    pub fn new(version_index_redis: Option<Arc<redis::Client>>) -> Self {
+        Self {
+            version_index_redis,
+        }
+    }
+
     fn channel_cache() -> &'static Mutex<HashMap<String, Channel>> {
         static CACHE: OnceLock<Mutex<HashMap<String, Channel>>> = OnceLock::new();
         CACHE.get_or_init(|| Mutex::new(HashMap::new()))
@@ -167,28 +179,10 @@ impl GrpcSyncAdapters {
         Ok(StorageReaderServiceClient::new(ch))
     }
 
-    fn conversation_version_redis_client() -> Option<Arc<redis::Client>> {
-        static CLIENT: OnceLock<Option<Arc<redis::Client>>> = OnceLock::new();
-        CLIENT
-            .get_or_init(|| {
-                let Ok(url) = std::env::var("FLARE_CORE_SYNC_ORCHESTRATOR_REDIS_URL") else {
-                    return None;
-                };
-
-                match redis::Client::open(url.as_str()) {
-                    Ok(client) => Some(Arc::new(client)),
-                    Err(error) => {
-                        warn!(error = %error, "invalid sync orchestrator Redis URL");
-                        None
-                    }
-                }
-            })
-            .clone()
-    }
-
-    async fn conversation_version_redis_connection() -> Result<Option<ConnectionManager>, FlareError>
-    {
-        let Some(client) = Self::conversation_version_redis_client() else {
+    async fn conversation_version_redis_connection(
+        &self,
+    ) -> Result<Option<ConnectionManager>, FlareError> {
+        let Some(client) = self.version_index_redis.as_ref() else {
             return Ok(None);
         };
         ConnectionManager::new(client.as_ref().clone())
@@ -302,13 +296,21 @@ impl ConversationSyncPort for GrpcSyncAdapters {
         &self,
         ctx: &Ctx,
         req: ConversationBootstrapRequest,
-    ) -> Result<ConversationBootstrapResponse, FlareError> {
+    ) -> Result<ConversationBootstrap, FlareError> {
         let mut client = Self::conversation_read_client().await?;
         let resp = client
             .conversation_bootstrap(request_with_context(req, ctx)?)
             .await
-            .map_err(|e| flare_from_tonic_status(&e))?;
-        Ok(resp.into_inner())
+            .map_err(|e| flare_from_tonic_status(&e))?
+            .into_inner();
+        Ok(ConversationBootstrap {
+            conversations: resp
+                .conversations
+                .into_iter()
+                .map(BootstrapConversation::from)
+                .collect(),
+            server_cursor_map: resp.server_cursor_map,
+        })
     }
 
     async fn update_sync_cursor(
@@ -328,39 +330,56 @@ impl ConversationSyncPort for GrpcSyncAdapters {
         &self,
         ctx: &Ctx,
         req: GetConversationDetailRequest,
-    ) -> Result<GetConversationDetailResponse, FlareError> {
+    ) -> Result<Option<ConversationDetailPayload>, FlareError> {
         let mut client = Self::conversation_read_client().await?;
         let resp = client
             .get_conversation_detail(request_with_context(req, ctx)?)
             .await
-            .map_err(|e| flare_from_tonic_status(&e))?;
-        Ok(resp.into_inner())
+            .map_err(|e| flare_from_tonic_status(&e))?
+            .into_inner();
+        Ok(resp.detail.map(|detail| ConversationDetailPayload {
+            conversation_id: detail.conversation_id.clone(),
+            encoded: detail.encode_to_vec(),
+        }))
     }
 
     async fn list_conversation_participants(
         &self,
         ctx: &Ctx,
         req: ListConversationParticipantsRequest,
-    ) -> Result<ListConversationParticipantsResponse, FlareError> {
+    ) -> Result<ParticipantPage, FlareError> {
         let mut client = Self::conversation_read_client().await?;
         let resp = client
             .list_conversation_participants(request_with_context(req, ctx)?)
             .await
-            .map_err(|e| flare_from_tonic_status(&e))?;
-        Ok(resp.into_inner())
+            .map_err(|e| flare_from_tonic_status(&e))?
+            .into_inner();
+        Ok(ParticipantPage {
+            conversation_id: resp.conversation_id,
+            participants: resp
+                .participants
+                .into_iter()
+                .map(Participant::from)
+                .collect(),
+            next_cursor: resp.next_cursor,
+            has_more: resp.has_more,
+            participant_version: resp.participant_version,
+            member_count: resp.member_count,
+        })
     }
 
     async fn update_conversation_user_settings(
         &self,
         ctx: &Ctx,
         req: UpdateConversationUserSettingsRequest,
-    ) -> Result<UpdateConversationUserSettingsResponse, FlareError> {
+    ) -> Result<Option<ConversationUserSettings>, FlareError> {
         let mut client = Self::conversation_manage_client().await?;
         let resp = client
             .update_conversation_user_settings(request_with_context(req, ctx)?)
             .await
-            .map_err(|e| flare_from_tonic_status(&e))?;
-        Ok(resp.into_inner())
+            .map_err(|e| flare_from_tonic_status(&e))?
+            .into_inner();
+        Ok(resp.settings.map(ConversationUserSettings::from))
     }
 
     async fn create_conversation(
@@ -379,28 +398,55 @@ impl ConversationSyncPort for GrpcSyncAdapters {
     async fn get_user_notification_settings(
         &self,
         ctx: &Ctx,
-        req: GetUserNotificationSettingsRequest,
-    ) -> Result<GetUserNotificationSettingsResponse, FlareError> {
+    ) -> Result<Option<Vec<u8>>, FlareError> {
         let mut client = Self::user_notification_settings_client().await?;
         let resp = client
-            .get_user_notification_settings(request_with_context(req, ctx)?)
+            .get_user_notification_settings(request_with_context(
+                GetUserNotificationSettingsRequest {},
+                ctx,
+            )?)
             .await
-            .map_err(|e| flare_from_tonic_status(&e))?;
-        Ok(resp.into_inner())
+            .map_err(|e| flare_from_tonic_status(&e))?
+            .into_inner();
+        Ok(resp.settings.map(|settings| settings.encode_to_vec()))
     }
 
     async fn update_user_notification_settings(
         &self,
         ctx: &Ctx,
-        req: UpdateUserNotificationSettingsRequest,
-    ) -> Result<UpdateUserNotificationSettingsResponse, FlareError> {
+        patch: Vec<u8>,
+    ) -> Result<Option<Vec<u8>>, FlareError> {
         let mut client = Self::user_notification_settings_client().await?;
         let resp = client
-            .update_user_notification_settings(request_with_context(req, ctx)?)
+            .update_user_notification_settings(request_with_context(
+                user_notification_settings_request(&patch)?,
+                ctx,
+            )?)
             .await
-            .map_err(|e| flare_from_tonic_status(&e))?;
-        Ok(resp.into_inner())
+            .map_err(|e| flare_from_tonic_status(&e))?
+            .into_inner();
+        Ok(resp.settings.map(|settings| settings.encode_to_vec()))
     }
+}
+
+/// 客户端的通知设置补丁 → 会话服务的部分更新请求。
+fn user_notification_settings_request(
+    patch: &[u8],
+) -> Result<UpdateUserNotificationSettingsRequest, FlareError> {
+    let patch = UserNotificationSettingsSync::decode(patch).map_err(|error| {
+        ErrorBuilder::new(
+            ErrorCode::InvalidParameter,
+            format!("user notification settings patch: {error}"),
+        )
+        .build_error()
+    })?;
+    Ok(UpdateUserNotificationSettingsRequest {
+        quiet_hours: patch.quiet_hours,
+        clear_quiet_hours: patch.clear_quiet_hours,
+        preview: patch.preview,
+        multi_device: patch.multi_device,
+        base_settings_version: patch.base_settings_version,
+    })
 }
 
 impl StorageReadPort for GrpcSyncAdapters {
@@ -539,7 +585,7 @@ impl ConversationVersionIndexPort for GrpcSyncAdapters {
             return Ok(Vec::new());
         }
 
-        let Some(mut conn) = Self::conversation_version_redis_connection().await? else {
+        let Some(mut conn) = self.conversation_version_redis_connection().await? else {
             return Ok(Vec::new());
         };
 
@@ -591,5 +637,39 @@ mod tests {
         }
         let zero: Ctx = Arc::new(Context::with_request_id("req").with_tenant_id("0"));
         assert_eq!(GrpcSyncAdapters::tenant_id(&zero).unwrap(), "0");
+    }
+
+    /// 客户端的通知设置补丁原样翻成会话服务的部分更新；坏载荷报参数错误。
+    #[test]
+    fn notification_settings_patch_maps_to_the_update_request() {
+        use flare_proto::common::{NotificationPreview, QuietHours, UserNotificationSettingsSync};
+        use prost::Message as _;
+
+        let quiet = QuietHours {
+            start_minute: 22 * 60,
+            end_minute: 7 * 60,
+            weekdays: 0,
+            allow_mentions: true,
+        };
+        let patch = UserNotificationSettingsSync {
+            quiet_hours: Some(quiet),
+            clear_quiet_hours: false,
+            preview: Some(NotificationPreview::Hidden as i32),
+            multi_device: None,
+            base_settings_version: 4,
+        }
+        .encode_to_vec();
+        let request = super::user_notification_settings_request(&patch).unwrap();
+        assert_eq!(request.quiet_hours, Some(quiet));
+        assert!(!request.clear_quiet_hours);
+        assert_eq!(request.preview, Some(NotificationPreview::Hidden as i32));
+        assert_eq!(request.multi_device, None);
+        assert_eq!(request.base_settings_version, 4);
+
+        let error = super::user_notification_settings_request(&[0xff, 0xff]).unwrap_err();
+        assert_eq!(
+            error.code(),
+            Some(flare_im_server_runtime::error::ErrorCode::InvalidParameter)
+        );
     }
 }

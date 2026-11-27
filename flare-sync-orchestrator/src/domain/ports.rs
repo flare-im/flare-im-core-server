@@ -2,13 +2,9 @@
 #![allow(async_fn_in_trait)] // 内部端口，由具体类型实现并 `Send`；与仓库 Rust 2024 异步 trait 风格一致。
 
 use flare_grpc_proto::conversation::{
-    ConversationBootstrapRequest, ConversationBootstrapResponse, CreateConversationRequest,
-    CreateConversationResponse, GetConversationDetailRequest, GetConversationDetailResponse,
-    GetUserNotificationSettingsRequest, GetUserNotificationSettingsResponse,
-    ListConversationParticipantsRequest, ListConversationParticipantsResponse,
-    UpdateConversationUserSettingsRequest, UpdateConversationUserSettingsResponse,
-    UpdateCursorRequest, UpdateUserNotificationSettingsRequest,
-    UpdateUserNotificationSettingsResponse,
+    ConversationBootstrapRequest, CreateConversationRequest, CreateConversationResponse,
+    GetConversationDetailRequest, ListConversationParticipantsRequest,
+    UpdateConversationUserSettingsRequest, UpdateCursorRequest,
 };
 use flare_im_core_contracts::Ctx;
 use flare_im_server_runtime::error::FlareError;
@@ -16,7 +12,10 @@ use flare_proto::Message;
 use flare_proto::common::Event;
 use std::collections::{HashMap, VecDeque};
 
-use crate::domain::model::SyncCursor;
+use crate::domain::model::{
+    ConversationBootstrap, ConversationDetailPayload, ConversationUserSettings, ParticipantPage,
+    SyncCursor,
+};
 
 /// 会话域在同步编排中需要的**原子**能力（经 gRPC：`ConversationReadService` + `ConversationManageService::UpdateCursor`）。
 /// 消息按 seq 拉取、事件流等由 `StorageReadPort` / `ConversationEventReadPort` 承担，不经会话聚合 RPC。
@@ -25,7 +24,7 @@ pub trait ConversationSyncPort: Send + Sync {
         &self,
         ctx: &Ctx,
         req: ConversationBootstrapRequest,
-    ) -> Result<ConversationBootstrapResponse, FlareError>;
+    ) -> Result<ConversationBootstrap, FlareError>;
 
     async fn update_sync_cursor(
         &self,
@@ -37,19 +36,19 @@ pub trait ConversationSyncPort: Send + Sync {
         &self,
         ctx: &Ctx,
         req: GetConversationDetailRequest,
-    ) -> Result<GetConversationDetailResponse, FlareError>;
+    ) -> Result<Option<ConversationDetailPayload>, FlareError>;
 
     async fn list_conversation_participants(
         &self,
         ctx: &Ctx,
         req: ListConversationParticipantsRequest,
-    ) -> Result<ListConversationParticipantsResponse, FlareError>;
+    ) -> Result<ParticipantPage, FlareError>;
 
     async fn update_conversation_user_settings(
         &self,
         ctx: &Ctx,
         req: UpdateConversationUserSettingsRequest,
-    ) -> Result<UpdateConversationUserSettingsResponse, FlareError>;
+    ) -> Result<Option<ConversationUserSettings>, FlareError>;
 
     /// 显式建群：服务端按请求(含 attributes["conversation_id"])创建/确保会话存在(幂等)。
     async fn create_conversation(
@@ -59,18 +58,19 @@ pub trait ConversationSyncPort: Send + Sync {
     ) -> Result<CreateConversationResponse, FlareError>;
 
     /// 调用者本人的用户级通知设置（会话服务的 `UserNotificationSettingsService`）。
+    /// 同步编排不解释通知设置：返回编码好的客户端设置记录（不透明载荷）。
     async fn get_user_notification_settings(
         &self,
         ctx: &Ctx,
-        req: GetUserNotificationSettingsRequest,
-    ) -> Result<GetUserNotificationSettingsResponse, FlareError>;
+    ) -> Result<Option<Vec<u8>>, FlareError>;
 
-    /// 部分更新调用者本人的用户级通知设置。
+    /// 部分更新调用者本人的用户级通知设置：`patch` 是客户端发来的编码好的补丁，原样转给会话服务，
+    /// 返回更新后的编码好的设置记录。
     async fn update_user_notification_settings(
         &self,
         ctx: &Ctx,
-        req: UpdateUserNotificationSettingsRequest,
-    ) -> Result<UpdateUserNotificationSettingsResponse, FlareError>;
+        patch: Vec<u8>,
+    ) -> Result<Option<Vec<u8>>, FlareError>;
 }
 
 /// 存储读侧返回的会话最新消息水位（`messages` 表，按 `seq` 最大的一行）
@@ -269,7 +269,7 @@ struct BootstrapCacheEntry {
     /// 只允许"更旧或相等边界"的条目服务请求（超集规则）：全量(0)可服务任何请求，
     /// 过滤过的条目只能服务过滤边界 ≥ 它的请求——绝不让子集冒充全集。
     updated_after_ms: i64,
-    resp: std::sync::Arc<ConversationBootstrapResponse>,
+    resp: std::sync::Arc<ConversationBootstrap>,
 }
 
 pub struct BootstrapPageCache {
@@ -322,7 +322,7 @@ impl BootstrapPageCache {
         tenant_id: &str,
         user_id: &str,
         requested_updated_after_ms: i64,
-    ) -> Option<std::sync::Arc<ConversationBootstrapResponse>> {
+    ) -> Option<std::sync::Arc<ConversationBootstrap>> {
         if self.ttl.is_zero() {
             return None;
         }
@@ -339,7 +339,7 @@ impl BootstrapPageCache {
         tenant_id: &str,
         user_id: &str,
         updated_after_ms: i64,
-        resp: std::sync::Arc<ConversationBootstrapResponse>,
+        resp: std::sync::Arc<ConversationBootstrap>,
     ) {
         if self.ttl.is_zero() {
             return;
@@ -379,7 +379,7 @@ mod bootstrap_page_cache_tests {
     #[test]
     fn page_cache_hits_within_ttl_and_expires_after() {
         let cache = BootstrapPageCache::with_ttl(std::time::Duration::from_millis(50));
-        let resp = std::sync::Arc::new(ConversationBootstrapResponse::default());
+        let resp = std::sync::Arc::new(ConversationBootstrap::default());
         cache.put("0", "u1", 0, resp.clone());
         assert!(cache.get("0", "u1", 0).is_some(), "hit within ttl");
         assert!(cache.get("0", "u2", 0).is_none(), "other user misses");
@@ -390,7 +390,7 @@ mod bootstrap_page_cache_tests {
     #[test]
     fn page_cache_enforces_superset_rule_for_filtered_entries() {
         let cache = BootstrapPageCache::with_ttl(std::time::Duration::from_millis(200));
-        let resp = std::sync::Arc::new(ConversationBootstrapResponse::default());
+        let resp = std::sync::Arc::new(ConversationBootstrap::default());
         // 过滤边界 1000 的条目：可服务边界 ≥1000 的请求，绝不服务需要更全集合的请求。
         cache.put("0", "u1", 1_000, resp.clone());
         assert!(cache.get("0", "u1", 1_000).is_some(), "equal boundary hits");
@@ -418,7 +418,7 @@ mod bootstrap_page_cache_tests {
             "0",
             "u1",
             0,
-            std::sync::Arc::new(ConversationBootstrapResponse::default()),
+            std::sync::Arc::new(ConversationBootstrap::default()),
         );
         assert!(cache.get("0", "u1", 0).is_none());
     }

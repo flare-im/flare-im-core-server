@@ -1,6 +1,7 @@
 //! 快照行到会话摘要：最新消息、会话类型、预览文案。
 
 use super::*;
+use flare_proto::common::ConversationType as ProtoConversationType;
 
 pub(super) fn latest_message(item: &SnapshotConversationRow) -> Option<&Message> {
     item.messages
@@ -130,7 +131,7 @@ pub(super) fn message_preview(message: Option<&Message>, sent_at: i64) -> Option
         MessagePreview {
             message_id: m.server_id.clone(),
             sender_id: m.sender_id.clone(),
-            r#type: m.message_type,
+            message_type: m.message_type,
             text,
             created_at: sent_at,
         }
@@ -148,7 +149,7 @@ pub(super) fn normalize_participant_read_seq(
 pub(super) fn snapshot_row_to_summary(
     item: &SnapshotConversationRow,
     hint: &ConversationSyncRoutingHint,
-) -> ConversationSummary {
+) -> ConversationSummaryView {
     let latest = latest_message(item);
     let mut ext = HashMap::new();
     if let Some(msg) = latest {
@@ -191,7 +192,7 @@ pub(super) fn snapshot_row_to_summary(
     } else {
         item.unread_count as u32
     };
-    ConversationSummary {
+    ConversationSummaryView {
         conversation_id: item.conversation_id.clone(),
         conversation_type: conversation_type_label(conversation_type).to_string(),
         display_name,
@@ -204,14 +205,11 @@ pub(super) fn snapshot_row_to_summary(
         is_mention_only: hint.is_mention_only,
         notify_all: hint.notify_all,
         is_pinned: hint.is_pinned,
-        mute_until: None,
         is_archived: hint.is_archived,
         user_settings_version: hint.user_settings_version,
         draft: hint.draft.clone(),
         visible_after_conversation_seq: visible_after_seq,
         updated_at: item.last_message_at,
-        created_at: 0,
-        labels: Vec::new(),
         // ext 来自最新消息的 attributes（见上 `ext.extend(msg.attributes)`），消息从不携带
         // member_count，故 `ext["member_count"]` 恒缺失 → 旧代码 unwrap_or(0) 恒 0。
         // 客户端(flare-im-core-sdk conversation.rs)对 member_count=0 会兜底 `.max(member_preview.len())`，

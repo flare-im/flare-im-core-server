@@ -1,43 +1,37 @@
 //! 同步编排应用服务：组合 Conversation + Storage +（可选）事件读端口，落实初始化/离线/增量策略。
 //!
-//! 对外统一为 `flare.common.v1.Sync` / `SyncRes`（gRPC `ExecuteSync` 与 DATA 信道一致；`SyncRes` 仅承载 `payload`，错误走 gRPC `Status`）。
+//! 入口收 [`SyncRequest`]、回 [`SyncReply`]；客户端 Sync 协议（gRPC `ExecuteSync` 与 DATA 信道一致）的编解码在 interface。
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use flare_grpc_proto::conversation::{
-    ConversationBootstrapRequest, GetUserNotificationSettingsRequest,
-    ListConversationParticipantsRequest, UpdateConversationUserSettingsRequest,
-    UpdateCursorRequest, UpdateUserNotificationSettingsRequest,
+    ConversationBootstrapRequest, ListConversationParticipantsRequest,
+    UpdateConversationUserSettingsRequest, UpdateCursorRequest,
 };
 use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::utils::normalize_optional_tenant_id;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError};
 use flare_proto::Message;
-use flare_proto::common::SyncRecoveryHint;
-use flare_proto::common::sync::Payload as SyncPayload;
-use flare_proto::common::sync_res::Payload as SyncResPayload;
-use flare_proto::common::sync_slice_item::Payload as SyncSlicePayload;
-use flare_proto::common::{
-    ConversationDetailSync, ConversationDetailSyncRes, ConversationParticipant,
-    ConversationParticipantsSync, ConversationParticipantsSyncRes, ConversationSummary,
-    ConversationType as ProtoConversationType, ConversationUserSettingsSync,
-    ConversationUserSettingsSyncRes, ConversationVersion, ConversationsSync, ConversationsSyncRes,
-    EnsureConversationSync, EnsureConversationSyncRes, EventEnvelope, EventEnvelopeDeliveryMode,
-    EventReplayPreset, EventStreamAckSyncRes, GetSyncCursorSync, GetSyncCursorSyncRes,
-    GetUserNotificationSettingsSync, GetUserNotificationSettingsSyncRes, MessagePreview,
-    MultiConversationSync, MultiConversationSyncRes, MultiDeviceCursor, QueryEventsSync,
-    QueryEventsSyncRes, SingleConversationSync, SingleConversationSyncRes, SnapshotConversationRow,
-    SyncRes, SyncSessionHints, SyncSkipItem, SyncSliceItem, SyncSnapshotSync, SyncSnapshotSyncRes,
-    SyncStaleContext, SyncTombstoneItem, UpdateSyncCursorSync, UpdateSyncCursorSyncRes,
-    UserNotificationSettingsSync, UserNotificationSettingsSyncRes,
-};
 use tracing::{debug, trace, warn};
 
+use crate::application::commands::sync::{
+    ConversationUserSettingsPatch, EnsureConversationCommand, UpdateSyncCursorCommand,
+    UserNotificationSettingsPatch,
+};
 use crate::application::error::require_nonempty_conversation_id;
+use crate::application::queries::sync::{
+    ConversationDetailQuery, ConversationListPage, ConversationListQuery, ConversationMessagesPage,
+    ConversationSummaryView, EnsureConversationResult, EventReplayPreset, EventReplayQuery,
+    EventReplayResult, EventWindow, MessagePreview, MultiConversationPage, MultiConversationQuery,
+    ParticipantsQuery, RecoveryHint, SingleConversationQuery, SnapshotConversationRow,
+    SnapshotQuery, StaleContext, SyncCursorQuery, SyncCursorResult, SyncHints, SyncItem,
+    SyncItemPayload, SyncReply, SyncRequest, SyncSnapshot,
+};
 use crate::domain::model::{
-    MAX_MULTI_SYNC_CONVERSATIONS, SyncCursor, SyncIntent, clamp_messages_per_conversation,
-    clamp_query_events_limit, normalize_query_event_types,
+    BootstrapConversation, MAX_MULTI_SYNC_CONVERSATIONS, Participant, ParticipantPage, SyncCursor,
+    SyncIntent, clamp_messages_per_conversation, clamp_query_events_limit,
+    normalize_query_event_types,
 };
 use crate::domain::ports::{
     BootstrapPageCache, ConversationEventReadPort, ConversationSyncPort,
@@ -66,14 +60,14 @@ const MULTI_SYNC_QUERY_CONCURRENCY: usize = 8;
 /// 受 conversation 侧硬上限共同钳制。
 const SNAPSHOT_BOOTSTRAP_MAX_CONVERSATIONS: i32 = 5_000;
 
-/// 与 `SyncSnapshotSyncRes.conversations` 逐行对齐，来自 ConversationBootstrap 摘要（单聊 `channel_id` 等对端路由）
+/// 与 `SyncSnapshot.conversations` 逐行对齐，来自 ConversationBootstrap 摘要（单聊 `channel_id` 等对端路由）
 #[derive(Clone, Default)]
 struct ConversationSyncRoutingHint {
     channel_id: String,
     conversation_type: i32,
     peer_read_seq: u64,
     participant_version: u64,
-    member_preview: Vec<ConversationParticipant>,
+    member_preview: Vec<Participant>,
     is_muted: bool,
     is_mention_only: Option<bool>,
     notify_all: Option<bool>,
@@ -85,13 +79,13 @@ struct ConversationSyncRoutingHint {
 }
 
 pub struct SyncSnapshotOutcome {
-    pub res: SyncSnapshotSyncRes,
+    pub res: SyncSnapshot,
     routing: Vec<ConversationSyncRoutingHint>,
 }
 
 struct MergedSnapshotRow {
     row: SnapshotConversationRow,
-    bootstrap: ConversationSummary,
+    bootstrap: BootstrapConversation,
 }
 
 pub struct SyncOrchestrationHandler<I>
@@ -126,124 +120,66 @@ where
         }
     }
 
-    /// 统一入口：`Sync` → 编排逻辑 → `SyncRes`。失败返回 `FlareError`；gRPC 层用 `IntoGrpc` 转为 `tonic::Status`（与 media 等服务一致）。
+    /// 统一入口：同步请求 → 编排逻辑 → 同步结果。失败返回 `FlareError`；gRPC 层用 `IntoGrpc` 转为 `tonic::Status`（与 media 等服务一致）。
     pub async fn execute_sync(
         &self,
         ctx: &Ctx,
         user_id: &str,
-        mut sync: flare_proto::common::Sync,
-    ) -> Result<SyncRes, FlareError> {
-        let Some(payload) = sync.payload.take() else {
-            return Err(
-                ErrorBuilder::new(ErrorCode::InvalidParameter, "sync payload is required")
-                    .build_error(),
-            );
-        };
-
-        match payload {
-            SyncPayload::SingleConversation(req) => {
-                let v = self.single_conversation_sync(ctx, user_id, req).await?;
-                Ok(SyncRes {
-                    payload: Some(SyncResPayload::SingleConversation(v)),
-                })
+        request: SyncRequest,
+    ) -> Result<SyncReply, FlareError> {
+        Ok(match request {
+            SyncRequest::SingleConversation(req) => SyncReply::SingleConversation(
+                self.single_conversation_sync(ctx, user_id, req).await?,
+            ),
+            SyncRequest::MultiConversation(req) => {
+                SyncReply::MultiConversation(self.multi_conversation_sync(ctx, user_id, req).await?)
             }
-            SyncPayload::MultiConversation(req) => {
-                let v = self.multi_conversation_sync(ctx, user_id, req).await?;
-                Ok(SyncRes {
-                    payload: Some(SyncResPayload::MultiConversation(v)),
-                })
+            SyncRequest::Conversations(req) => {
+                SyncReply::Conversations(self.conversations_sync(ctx, user_id, req).await?)
             }
-            SyncPayload::Conversations(req) => {
-                let v = self.conversations_sync(ctx, user_id, req).await?;
-                Ok(SyncRes {
-                    payload: Some(SyncResPayload::Conversations(v)),
-                })
+            SyncRequest::ConversationDetail(req) => SyncReply::ConversationDetail(
+                self.conversation_detail_sync(ctx, user_id, req).await?,
+            ),
+            SyncRequest::QueryEvents(req) => {
+                SyncReply::QueryEvents(self.query_events_sync(ctx, user_id, req).await?)
             }
-            SyncPayload::ConversationDetail(req) => {
-                let v = self.conversation_detail_sync(ctx, user_id, req).await?;
-                Ok(SyncRes {
-                    payload: Some(SyncResPayload::ConversationDetail(v)),
-                })
+            SyncRequest::GetSyncCursor(req) => {
+                SyncReply::GetSyncCursor(self.get_sync_cursor_sync(ctx, user_id, req).await?)
             }
-            SyncPayload::QueryEvents(req) => {
-                let v = self.query_events_sync(ctx, user_id, req).await?;
-                Ok(SyncRes {
-                    payload: Some(SyncResPayload::QueryEvents(v)),
-                })
+            SyncRequest::UpdateSyncCursor(req) => {
+                SyncReply::UpdateSyncCursor(self.update_sync_cursor_sync(ctx, user_id, req).await?)
             }
-            SyncPayload::GetSyncCursor(req) => {
-                let v = self.get_sync_cursor_sync(ctx, user_id, req).await?;
-                Ok(SyncRes {
-                    payload: Some(SyncResPayload::GetSyncCursor(v)),
-                })
+            SyncRequest::ConversationUserSettings(req) => SyncReply::ConversationUserSettings(
+                self.conversation_user_settings_sync(ctx, user_id, req)
+                    .await?,
+            ),
+            SyncRequest::EventStreamAck => SyncReply::EventStreamAck,
+            SyncRequest::SyncSnapshot(req) => {
+                SyncReply::SyncSnapshot(self.get_sync_snapshot(ctx, user_id, req).await?.res)
             }
-            SyncPayload::UpdateSyncCursor(req) => {
-                let v = self.update_sync_cursor_sync(ctx, user_id, req).await?;
-                Ok(SyncRes {
-                    payload: Some(SyncResPayload::UpdateSyncCursor(v)),
-                })
-            }
-            SyncPayload::ConversationUserSettings(req) => {
-                let v = self
-                    .conversation_user_settings_sync(ctx, user_id, req)
-                    .await?;
-                Ok(SyncRes {
-                    payload: Some(SyncResPayload::ConversationUserSettings(v)),
-                })
-            }
-            SyncPayload::EventStreamAck(_) => Ok(SyncRes {
-                payload: Some(SyncResPayload::EventStreamAckRes(EventStreamAckSyncRes {})),
-            }),
-            SyncPayload::SyncSnapshot(req) => {
-                let outcome = self.get_sync_snapshot(ctx, user_id, req).await?;
-                Ok(SyncRes {
-                    payload: Some(SyncResPayload::SyncSnapshotRes(outcome.res)),
-                })
-            }
-            SyncPayload::ConversationParticipants(req) => {
-                let v = self.conversation_participants_sync(ctx, req).await?;
-                Ok(SyncRes {
-                    payload: Some(SyncResPayload::ConversationParticipants(v)),
-                })
-            }
-            SyncPayload::EnsureConversation(req) => {
-                let v = self.ensure_conversation_sync(ctx, user_id, req).await?;
-                Ok(SyncRes {
-                    payload: Some(SyncResPayload::EnsureConversation(v)),
-                })
-            }
-            SyncPayload::UserNotificationSettings(req) => {
-                let v = self
-                    .user_notification_settings_sync(ctx, user_id, req)
-                    .await?;
-                Ok(SyncRes {
-                    payload: Some(SyncResPayload::UserNotificationSettings(v)),
-                })
-            }
-            SyncPayload::GetUserNotificationSettings(req) => {
-                let v = self
-                    .get_user_notification_settings_sync(ctx, user_id, req)
-                    .await?;
-                Ok(SyncRes {
-                    payload: Some(SyncResPayload::GetUserNotificationSettings(v)),
-                })
-            }
-            SyncPayload::ConversationsIncremental(_)
-            | SyncPayload::ConversationsAll(_)
-            | SyncPayload::ConversationMaxSeq(_) => Err(ErrorBuilder::new(
-                ErrorCode::InvalidParameter,
-                "sync payload is not supported by orchestrator",
-            )
-            .build_error()),
-        }
+            SyncRequest::ConversationParticipants(req) => SyncReply::ConversationParticipants(
+                self.conversation_participants_sync(ctx, req).await?,
+            ),
+            SyncRequest::EnsureConversation(req) => SyncReply::EnsureConversation(
+                self.ensure_conversation_sync(ctx, user_id, req).await?,
+            ),
+            SyncRequest::UserNotificationSettings(req) => SyncReply::UserNotificationSettings(
+                self.user_notification_settings_sync(ctx, user_id, req)
+                    .await?,
+            ),
+            SyncRequest::GetUserNotificationSettings => SyncReply::GetUserNotificationSettings(
+                self.get_user_notification_settings_sync(ctx, user_id)
+                    .await?,
+            ),
+        })
     }
 
     async fn single_conversation_sync(
         &self,
         ctx: &Ctx,
         user_id: &str,
-        req: SingleConversationSync,
-    ) -> Result<SingleConversationSyncRes, FlareError> {
+        req: SingleConversationQuery,
+    ) -> Result<ConversationMessagesPage, FlareError> {
         let conversation_id = req.conversation_id;
         require_nonempty_conversation_id(&conversation_id)?;
         let virtual_inbox = self
@@ -252,7 +188,7 @@ where
         if virtual_inbox {
             // Business ephemeral inboxes have neither participants nor durable history/seq.
             // Ownership is explicit in the namespace; never query a physical conversation.
-            return Ok(SingleConversationSyncRes {
+            return Ok(ConversationMessagesPage {
                 conversation_id,
                 ..Default::default()
             });
@@ -280,15 +216,7 @@ where
                 messages.drain(0..overflow);
             }
             let page = build_backfill_sync_items(messages, has_more)?;
-            return Ok(SingleConversationSyncRes {
-                conversation_id,
-                items: page.items,
-                max_conversation_seq: page.max_seq,
-                next_cursor: page.next_cursor,
-                has_more: page.has_more,
-                hints: None,
-                stale: None,
-            });
+            return Ok(page.into_page(conversation_id));
         }
         let head_max_seq = self
             .conversation_head_max_seq(ctx, &conversation_id, requested_after_seq as i64)
@@ -323,15 +251,7 @@ where
                 head_max_seq as u64,
             )?
         };
-        Ok(SingleConversationSyncRes {
-            conversation_id,
-            items: page.items,
-            max_conversation_seq: page.max_seq,
-            next_cursor: page.next_cursor,
-            has_more: page.has_more,
-            hints: None,
-            stale: None,
-        })
+        Ok(page.into_page(conversation_id))
     }
 
     /// Authorize before any message/head read. Conversation detail is the existing
@@ -388,7 +308,6 @@ where
                 _ => error,
             })?;
         if detail
-            .detail
             .as_ref()
             .is_none_or(|detail| detail.conversation_id != conversation_id)
         {
@@ -424,8 +343,8 @@ where
         &self,
         ctx: &Ctx,
         user_id: &str,
-        req: MultiConversationSync,
-    ) -> Result<MultiConversationSyncRes, FlareError> {
+        req: MultiConversationQuery,
+    ) -> Result<MultiConversationPage, FlareError> {
         let limit = req.limit_per_conversation.clamp(1, 500);
         let targets = multi_sync_targets(&req)?;
         // Preflight the complete batch before touching Reader or any message head.
@@ -513,12 +432,12 @@ where
         &self,
         ctx: &Ctx,
         user_id: &str,
-        req: ConversationsSync,
-    ) -> Result<ConversationsSyncRes, FlareError> {
+        req: ConversationListQuery,
+    ) -> Result<ConversationListPage, FlareError> {
         let limit = req.limit.max(1);
         let client_cursor = req.cursor.trim().to_string();
         let is_cold_start = client_cursor.is_empty();
-        let snap_req = SyncSnapshotSync {
+        let snap_req = SnapshotQuery {
             conversation_ids: Vec::new(),
             // 列表同步只需最新 1 条做预览/身份合并——旧值 `limit`(列表页大小) 会对页内每会话
             // 拉整页消息再丢弃（J1 消灭的 DB 放大之一）。
@@ -550,19 +469,18 @@ where
             client_cursor
         };
 
-        Ok(ConversationsSyncRes {
+        Ok(ConversationListPage {
             conversations,
             next_cursor,
             has_more: response.has_more,
-            hints: None,
         })
     }
 
     async fn conversation_participants_sync(
         &self,
         ctx: &Ctx,
-        req: ConversationParticipantsSync,
-    ) -> Result<ConversationParticipantsSyncRes, FlareError> {
+        req: ParticipantsQuery,
+    ) -> Result<ParticipantPage, FlareError> {
         require_nonempty_conversation_id(&req.conversation_id)?;
         let cursor_empty = req.cursor.trim().is_empty();
         let page = self
@@ -584,20 +502,16 @@ where
             && req.known_participant_version == page.participant_version
             && cursor_empty
         {
-            return Ok(ConversationParticipantsSyncRes {
+            return Ok(ParticipantPage {
                 conversation_id: req.conversation_id,
                 participant_version: page.participant_version,
                 member_count: page.member_count,
                 ..Default::default()
             });
         }
-        Ok(ConversationParticipantsSyncRes {
+        Ok(ParticipantPage {
             conversation_id: req.conversation_id,
-            participants: page.participants,
-            next_cursor: page.next_cursor,
-            has_more: page.has_more,
-            participant_version: page.participant_version,
-            member_count: page.member_count,
+            ..page
         })
     }
 
@@ -607,8 +521,8 @@ where
         &self,
         ctx: &Ctx,
         user_id: &str,
-        req: EnsureConversationSync,
-    ) -> Result<EnsureConversationSyncRes, FlareError> {
+        req: EnsureConversationCommand,
+    ) -> Result<EnsureConversationResult, FlareError> {
         require_nonempty_conversation_id(&req.conversation_id)?;
 
         // 成员去重 + 确保发起者在内。
@@ -634,7 +548,7 @@ where
         );
 
         match self.infra.create_conversation(ctx, request).await {
-            Ok(_) => Ok(EnsureConversationSyncRes {
+            Ok(_) => Ok(EnsureConversationResult {
                 conversation_id: req.conversation_id,
                 ok: true,
                 error: String::new(),
@@ -643,7 +557,7 @@ where
             // 失败返回 ok=false(非 Err):客户端据此回退到"首条消息携带成员表"的兜底建群。
             Err(error) => {
                 warn!(conversation_id = %req.conversation_id, %error, "ensure_conversation_sync failed");
-                Ok(EnsureConversationSyncRes {
+                Ok(EnsureConversationResult {
                     conversation_id: req.conversation_id,
                     ok: false,
                     error: error.to_string(),
@@ -657,8 +571,8 @@ where
         &self,
         ctx: &Ctx,
         _user_id: &str,
-        req: ConversationDetailSync,
-    ) -> Result<ConversationDetailSyncRes, FlareError> {
+        req: ConversationDetailQuery,
+    ) -> Result<Option<Vec<u8>>, FlareError> {
         require_nonempty_conversation_id(&req.conversation_id)?;
         let detail = self
             .infra
@@ -669,21 +583,18 @@ where
                 },
             )
             .await?;
-        Ok(ConversationDetailSyncRes {
-            detail: detail.detail,
-            ..Default::default()
-        })
+        Ok(detail.map(|detail| detail.encoded))
     }
 
     async fn query_events_sync(
         &self,
         ctx: &Ctx,
         user_id: &str,
-        mut req: QueryEventsSync,
-    ) -> Result<QueryEventsSyncRes, FlareError> {
+        mut req: EventReplayQuery,
+    ) -> Result<EventReplayResult, FlareError> {
         require_nonempty_conversation_id(&req.conversation_id)?;
-        let unfiltered_replay_requested = req.event_types.is_empty()
-            && req.replay_preset == EventReplayPreset::AllPersisted as i32;
+        let unfiltered_replay_requested =
+            req.event_types.is_empty() && req.replay_preset == EventReplayPreset::AllPersisted;
         if !unfiltered_replay_requested {
             normalize_query_event_types(&mut req.event_types);
         }
@@ -746,37 +657,29 @@ where
                 server_replay_max_seq,
                 "event replay gap detected; returning stale context for conversation resync"
             );
-            return Ok(QueryEventsSyncRes {
-                envelope: Some(EventEnvelope {
+            return Ok(EventReplayResult {
+                envelope: EventWindow {
                     events: Vec::new(),
                     max_conversation_seq: req.after_conversation_seq,
                     has_more: false,
                     next_cursor: String::new(),
-                    window_id: String::new(),
-                    delivery_mode: EventEnvelopeDeliveryMode::Inline as i32,
                     conversation_id: req.conversation_id,
                     min_conversation_seq: req.after_conversation_seq,
-                    inline_events_truncated: false,
-                    attributes: Default::default(),
-                }),
+                },
                 hints: Some(hints),
                 stale: Some(stale),
             });
         }
 
-        Ok(QueryEventsSyncRes {
-            envelope: Some(EventEnvelope {
+        Ok(EventReplayResult {
+            envelope: EventWindow {
                 events,
                 max_conversation_seq: last_seq.max(0) as u64,
                 has_more: page.has_more,
                 next_cursor: page.next_cursor,
-                window_id: String::new(),
-                delivery_mode: EventEnvelopeDeliveryMode::Inline as i32,
                 conversation_id: req.conversation_id,
                 min_conversation_seq: min_seq,
-                inline_events_truncated: false,
-                attributes: Default::default(),
-            }),
+            },
             hints: None,
             stale: None,
         })
@@ -786,8 +689,8 @@ where
         &self,
         ctx: &Ctx,
         user_id: &str,
-        req: GetSyncCursorSync,
-    ) -> Result<GetSyncCursorSyncRes, FlareError> {
+        req: SyncCursorQuery,
+    ) -> Result<SyncCursorResult, FlareError> {
         require_nonempty_conversation_id(&req.conversation_id)?;
         let hints = self
             .conversation_version_hints(ctx, user_id, &req.known_conversation_versions)
@@ -798,8 +701,8 @@ where
                 conversation_id = %req.conversation_id,
                 "get sync cursor hit (L1)"
             );
-            return Ok(GetSyncCursorSyncRes {
-                cursor: Some(cursor.into()),
+            return Ok(SyncCursorResult {
+                cursor: Some(cursor),
                 hints,
             });
         }
@@ -837,7 +740,7 @@ where
             .filter(|seq| *seq > 0)
             .map(|seq| seq.max(0) as u64);
         let Some(last_sync_seq) = last_sync_seq else {
-            return Ok(GetSyncCursorSyncRes {
+            return Ok(SyncCursorResult {
                 cursor: None,
                 hints,
             });
@@ -867,8 +770,8 @@ where
             last_read_seq = cursor.last_read_seq,
             "get sync cursor hit (persistent)"
         );
-        Ok(GetSyncCursorSyncRes {
-            cursor: Some(cursor.into()),
+        Ok(SyncCursorResult {
+            cursor: Some(cursor),
             hints,
         })
     }
@@ -877,12 +780,12 @@ where
         &self,
         ctx: &Ctx,
         user_id: &str,
-        known_versions: &[ConversationVersion],
-    ) -> Option<SyncSessionHints> {
+        known_versions: &[(String, u64)],
+    ) -> Option<SyncHints> {
         let known = known_versions
             .iter()
-            .map(|version| (version.conversation_id.clone(), version.version))
             .filter(|(conversation_id, _)| !conversation_id.trim().is_empty())
+            .cloned()
             .collect::<Vec<_>>();
         if known.is_empty() {
             return None;
@@ -894,16 +797,8 @@ where
             .await
         {
             Ok(changes) if changes.is_empty() => None,
-            Ok(changes) => Some(SyncSessionHints {
-                conversation_versions: changes
-                    .into_iter()
-                    .map(|change| ConversationVersion {
-                        conversation_id: change.conversation_id,
-                        version: change.version,
-                        max_conversation_seq: change.max_conversation_seq,
-                        updated_at: change.updated_at_ms,
-                    })
-                    .collect(),
+            Ok(changes) => Some(SyncHints {
+                conversation_versions: changes,
                 ..Default::default()
             }),
             Err(error) => {
@@ -922,8 +817,8 @@ where
         &self,
         ctx: &Ctx,
         user_id: &str,
-        req: UpdateSyncCursorSync,
-    ) -> Result<UpdateSyncCursorSyncRes, FlareError> {
+        req: UpdateSyncCursorCommand,
+    ) -> Result<SyncCursorResult, FlareError> {
         let cursor = req.cursor.as_ref().ok_or_else(|| {
             FlareError::localized(
                 flare_im_server_runtime::error::ErrorCode::InvalidParameter,
@@ -988,15 +883,15 @@ where
         };
         self.cursor_cache.put(user_id, out.clone()).await;
 
-        Ok(UpdateSyncCursorSyncRes {
-            cursor: Some(out.into()),
+        Ok(SyncCursorResult {
+            cursor: Some(out),
             hints: None,
         })
     }
 }
 
 /// 校验批量同步请求并展开为 (会话, 起始 seq)；超量或重复 ID 整批拒绝。
-fn multi_sync_targets(req: &MultiConversationSync) -> Result<Vec<(String, i64)>, FlareError> {
+fn multi_sync_targets(req: &MultiConversationQuery) -> Result<Vec<(String, i64)>, FlareError> {
     if req.conversation_ids.len() > MAX_MULTI_SYNC_CONVERSATIONS {
         return Err(ErrorBuilder::new(
             ErrorCode::InvalidParameter,
@@ -1033,31 +928,20 @@ fn multi_sync_targets(req: &MultiConversationSync) -> Result<Vec<(String, i64)>,
 
 fn multi_sync_res_from_pages(
     query_results: Vec<(String, ContiguousSyncPage)>,
-) -> MultiConversationSyncRes {
+) -> MultiConversationPage {
     let mut slices = Vec::with_capacity(query_results.len());
     let mut max_seq_per_conversation = HashMap::new();
     let mut has_more = false;
     for (cid, page) in query_results {
-        let slice_has_more = page.has_more;
-        if page.has_more {
-            has_more = true;
-        }
-        let max_seq = page.max_seq;
-        max_seq_per_conversation.insert(cid.clone(), max_seq);
-        slices.push(flare_proto::common::ConversationSyncSlice {
-            conversation_id: cid,
-            items: page.items,
-            max_conversation_seq: max_seq,
-            next_cursor: page.next_cursor,
-            has_more: slice_has_more,
-        });
+        has_more |= page.has_more;
+        max_seq_per_conversation.insert(cid.clone(), page.max_seq);
+        slices.push(page.into_page(cid));
     }
 
-    MultiConversationSyncRes {
+    MultiConversationPage {
         slices,
         max_conversation_seq_per_conversation: max_seq_per_conversation,
         has_more,
-        hints: None,
     }
 }
 
@@ -1086,16 +970,3 @@ fn sync_read_access_denied() -> FlareError {
 
 #[cfg(test)]
 mod tests;
-
-impl From<SyncCursor> for MultiDeviceCursor {
-    fn from(cursor: SyncCursor) -> Self {
-        Self {
-            device_id: cursor.device_id,
-            conversation_id: cursor.conversation_id,
-            last_conversation_seq: cursor.last_conversation_seq,
-            last_sync_at: cursor.last_sync_at,
-            last_read_seq: cursor.last_read_seq,
-            last_message_seq: cursor.last_message_seq,
-        }
-    }
-}

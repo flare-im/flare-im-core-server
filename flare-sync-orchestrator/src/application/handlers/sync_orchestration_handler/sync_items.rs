@@ -2,34 +2,46 @@
 
 use super::*;
 
-pub(super) fn message_to_sync_item(message: &Message) -> Result<SyncSliceItem, FlareError> {
+pub(super) fn message_to_sync_item(message: &Message) -> Result<SyncItem, FlareError> {
     let skip_reason = message
         .attributes
         .get("__sync_skip")
         .cloned()
         .unwrap_or_default();
     if !skip_reason.trim().is_empty() {
-        return Ok(SyncSliceItem {
+        return Ok(SyncItem {
             conversation_seq: message.conversation_seq,
             created_at: message.created_at,
-            payload: Some(SyncSlicePayload::Skip(SyncSkipItem {
+            payload: SyncItemPayload::Skip {
                 reason: skip_reason,
-            })),
+            },
         });
     }
 
-    Ok(SyncSliceItem {
+    Ok(SyncItem {
         conversation_seq: message.conversation_seq,
         created_at: message.created_at,
-        payload: Some(SyncSlicePayload::Message(message.clone())),
+        payload: SyncItemPayload::Message(message.clone()),
     })
 }
 
 pub(super) struct ContiguousSyncPage {
-    pub(super) items: Vec<SyncSliceItem>,
+    pub(super) items: Vec<SyncItem>,
     pub(super) max_seq: u64,
     pub(super) next_cursor: String,
     pub(super) has_more: bool,
+}
+
+impl ContiguousSyncPage {
+    pub(super) fn into_page(self, conversation_id: String) -> ConversationMessagesPage {
+        ConversationMessagesPage {
+            conversation_id,
+            items: self.items,
+            max_conversation_seq: self.max_seq,
+            next_cursor: self.next_cursor,
+            has_more: self.has_more,
+        }
+    }
 }
 
 pub(super) fn cold_start_tail_after_seq(
@@ -152,13 +164,13 @@ pub(super) fn build_contiguous_sync_items(
                 first_missing_seq = seq;
             }
             last_missing_seq = seq;
-            items.push(SyncSliceItem {
+            items.push(SyncItem {
                 conversation_seq: seq,
                 created_at: 0,
-                payload: Some(SyncSlicePayload::Tombstone(SyncTombstoneItem {
+                payload: SyncItemPayload::Tombstone {
                     tombstone_id: format!("{conversation_id}:{seq}"),
                     reason: Some("storage_missing_committed_seq".to_string()),
-                })),
+                },
             });
         }
     }
