@@ -26,8 +26,8 @@ use std::time::{Duration, Instant};
 use flare_grpc_proto::message::SendMessageRequest;
 use flare_grpc_proto::message::message_send_service_client::MessageSendServiceClient;
 use flare_im_server_runtime_base::context::Context;
-use flare_im_transport::common::conversation::generate_single_chat_conversation_id;
-use flare_im_transport::common::protocol::generate_message_id;
+use flare_im_transport::conversation::generate_single_chat_conversation_id;
+use flare_im_transport::protocol::generate_message_id;
 use flare_proto::common::message_content::Content;
 use flare_proto::common::{
     ConversationType, Message, MessageContent, MessageSource, MessageStatus, MessageType,

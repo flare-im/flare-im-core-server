@@ -93,7 +93,7 @@ impl RealtimeControlRelay {
         if targets.is_empty() {
             return 0;
         }
-        let payload_type = flare_im_transport::common::protocol::payload_command::Type::Data as i32;
+        let payload_type = flare_im_transport::protocol::payload_command::Type::Data as i32;
         if let Err(error) = self
             .push_port
             .push_payload_to_connections(tx, &targets, payload_type, packet)

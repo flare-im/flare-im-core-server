@@ -20,7 +20,7 @@ use flare_grpc_proto::conversation::{
 };
 use flare_im_server_runtime::context::{ActorContext, ActorType, Context};
 use flare_im_server_runtime::error::Result as FlareResult;
-use flare_im_transport::common::conversation::{
+use flare_im_transport::conversation::{
     generate_group_conversation_id, generate_single_chat_conversation_id,
 };
 use sqlx::PgPool;

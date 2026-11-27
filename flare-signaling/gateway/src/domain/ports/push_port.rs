@@ -4,7 +4,7 @@
 //!
 //! - **经 [`IPushPort`] 下发的流量**：服务端主动下行、AccessGateway gRPC 批量推送、以及任何需与
 //!   [`flare_im_transport::server::handle::ServerHandle`] 对齐的发送路径（与 `PayloadCommand` 帧格式一致）。
-//! - **长连接请求-响应帧**：`ServerEventHandler` 对 **MESSAGE** 等仍通过返回 [`Frame`](flare_im_transport::common::protocol::Frame)
+//! - **长连接请求-响应帧**：`ServerEventHandler` 对 **MESSAGE** 等仍通过返回 [`Frame`](flare_im_transport::protocol::Frame)
 //!   回包；flare-im-transport 在返回 [`None`] 时会发送**通用自动 ACK**，**不能**用「仅 `IPushPort` + 返回 `None`」
 //!   代替 EVENT 的 `EventAck` 或 DATA 的 `DataPacket` 回包（见 `flare-im-transport` `ServerMessageWrapper`）。
 //! - **推荐**：多目标、业务侧发起的下行一律走本 Port + [`crate::domain::service::PushDomainService`]；
@@ -19,7 +19,7 @@
 //! | `3` | Ack（如 [`flare_proto::common::Ack`] 序列化体） |
 //! | `4` | Data（[`flare_proto::common::DataPacket`]：`sync_request` / `sync_response` / `user_custom`） |
 //!
-//! 具体数值以 `flare_im_transport::common::protocol::payload_command::Type` 为准。
+//! 具体数值以 `flare_im_transport::protocol::payload_command::Type` 为准。
 
 use async_trait::async_trait;
 use flare_im_core_contracts::Ctx;

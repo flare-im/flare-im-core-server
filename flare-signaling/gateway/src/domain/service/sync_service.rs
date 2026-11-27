@@ -10,8 +10,8 @@ use crate::domain::ports::ISyncPort;
 use crate::domain::service::SyncPullLimiter;
 use flare_im_core_contracts::Ctx;
 use flare_im_core_service_kit::tenant_runtime::TenantRuntimeCache;
-use flare_im_transport::common::ErrorCode;
-use flare_im_transport::common::error::{Result, TransportError};
+use flare_im_transport::ErrorCode;
+use flare_im_transport::error::{Result, TransportError};
 
 pub struct SyncService {
     port: Arc<dyn ISyncPort>,

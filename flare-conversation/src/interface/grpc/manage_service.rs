@@ -90,7 +90,7 @@ pub(crate) fn external_conversation_id(
     if key.trim() != key || key.is_empty() || key.len() > 128 || key.chars().any(char::is_control) {
         return None;
     }
-    use flare_im_transport::common::conversation::{
+    use flare_im_transport::conversation::{
         generate_customer_conversation_id, generate_group_conversation_id,
         generate_system_conversation_id,
     };
@@ -526,7 +526,7 @@ impl<A: ConversationAdapters> ConversationManageService for ConversationGrpcHand
 #[cfg(test)]
 mod external_key_tests {
     use super::*;
-    use flare_im_transport::common::conversation::{
+    use flare_im_transport::conversation::{
         generate_group_conversation_id, validate_conversation_id,
     };
 

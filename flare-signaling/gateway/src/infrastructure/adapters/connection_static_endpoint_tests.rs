@@ -3,7 +3,7 @@ use flare_grpc_proto::signaling::online::{
     online_service_server::{OnlineService, OnlineServiceServer},
     *,
 };
-use flare_im_transport::server::connection::ConnectionManager;
+use flare_im_transport::server::connection::ConnectionRegistry;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use tokio_stream::wrappers::{ReceiverStream, TcpListenerStream};
 use tonic::{Request, Response, Status};
@@ -141,7 +141,7 @@ async fn configured_static_online_port_receives_actual_tonic_request() {
     let app = configured("127.0.0.1", address.port());
     let endpoint = ConnectionRepository::resolve_online_static_endpoint(&app, true).unwrap();
     let repository = ConnectionRepository::new(
-        Arc::new(ConnectionManager::new()),
+        Arc::new(ConnectionRegistry::new()),
         "0".into(),
         crate::infrastructure::connection_context::test_signer(),
     )

@@ -6,8 +6,8 @@ use flare_im_core_service_kit::tenant_runtime::{
 use flare_im_server_runtime::auth::{
     AuthError, AuthenticatedPrincipal, TokenValidationRequest, TokenValidator,
 };
-use flare_im_transport::common::DeviceInfo;
-use flare_im_transport::common::constants::metadata_keys;
+use flare_im_transport::DeviceDescriptor;
+use flare_im_transport::constants::metadata_keys;
 use flare_im_transport::server::{AuthResult, Authenticator};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -94,7 +94,11 @@ impl AuthHandler {
     }
 
     /// 这条连接的 CONNECT_ACK 要报的接入清单 serial：应用投影的最新值，读不到是 0。
-    async fn latest_access_serial(&self, tenant_id: &str, device_info: Option<&DeviceInfo>) -> u64 {
+    async fn latest_access_serial(
+        &self,
+        tenant_id: &str,
+        device_info: Option<&DeviceDescriptor>,
+    ) -> u64 {
         let latest = self.tenant_runtime.access_serial(tenant_id).await;
         if let Some(metrics) = &self.metrics {
             let reported = device_info
@@ -117,7 +121,7 @@ impl AuthHandler {
     async fn upgrade_gate(
         &self,
         tenant_id: &str,
-        device_info: Option<&DeviceInfo>,
+        device_info: Option<&DeviceDescriptor>,
         connection_id: &str,
     ) -> Option<UpgradeRequired> {
         let device = device_info?;
@@ -226,7 +230,7 @@ impl AuthHandler {
     fn resolve_bound_device_id(
         &self,
         principal: &AuthenticatedPrincipal,
-        device_info: Option<&DeviceInfo>,
+        device_info: Option<&DeviceDescriptor>,
         connection_id: &str,
     ) -> Result<Option<String>, String> {
         let claimed_device_id = principal
@@ -273,7 +277,7 @@ impl Authenticator for AuthHandler {
         &self,
         token: &str,
         connection_id: &str,
-        device_info: Option<&DeviceInfo>,
+        device_info: Option<&DeviceDescriptor>,
         _metadata: Option<&HashMap<String, Vec<u8>>>,
     ) -> flare_im_transport::client::Result<AuthResult> {
         // 记录设备信息（用于 tracing 层级）
@@ -417,7 +421,7 @@ mod tests {
         TenantRuntimeCacheOptions, TenantRuntimeSource,
     };
     use flare_im_server_runtime::auth::{AuthError, AuthenticatedPrincipal};
-    use flare_im_transport::common::DevicePlatform;
+    use flare_im_transport::DevicePlatform;
     use std::sync::Mutex;
 
     struct StaticTokenValidator {
@@ -517,7 +521,7 @@ mod tests {
             TenantRuntimeCache::disabled(),
             TenantAccessPolicy::Lenient,
         );
-        let device = DeviceInfo::new("device-a".to_string(), DevicePlatform::Web);
+        let device = DeviceDescriptor::new("device-a".to_string(), DevicePlatform::Web);
 
         let result = handler
             .authenticate("token", "conn-a", Some(&device), None)
@@ -550,7 +554,7 @@ mod tests {
             TenantRuntimeCache::disabled(),
             TenantAccessPolicy::Lenient,
         );
-        let device = DeviceInfo::new("device-b".to_string(), DevicePlatform::Web);
+        let device = DeviceDescriptor::new("device-b".to_string(), DevicePlatform::Web);
 
         let result = handler
             .authenticate("token", "conn-a", Some(&device), None)
@@ -787,8 +791,8 @@ mod tests {
         )
     }
 
-    fn device_reporting(serial: Option<&str>) -> DeviceInfo {
-        let device = DeviceInfo::new("device-a".to_string(), DevicePlatform::Web);
+    fn device_reporting(serial: Option<&str>) -> DeviceDescriptor {
+        let device = DeviceDescriptor::new("device-a".to_string(), DevicePlatform::Web);
         match serial {
             Some(serial) => {
                 device.with_metadata(metadata_keys::ACCESS_SERIAL.to_string(), serial.to_string())
@@ -826,9 +830,9 @@ mod tests {
     /// 真实握手：网关的认证器接在 flare-im-transport 上，CONNECT_ACK 带的是投影里的 serial。
     #[tokio::test]
     async fn the_connect_ack_reports_the_projected_serial() {
-        use flare_im_transport::common::link::ConnectAckInfo;
-        use flare_im_transport::common::protocol::flare::core::commands::command;
-        use flare_im_transport::common::protocol::{
+        use flare_im_transport::link::ConnectAckMetadata;
+        use flare_im_transport::protocol::flare::core::commands::command;
+        use flare_im_transport::protocol::{
             Reliability, SerializationFormat, builder, frame_with_system_command,
         };
         use flare_im_transport::server::ServerConfig;
@@ -862,7 +866,7 @@ mod tests {
             panic!("system command expected");
         };
         assert_eq!(
-            ConnectAckInfo::from_metadata(&system.metadata).access_serial,
+            ConnectAckMetadata::from_metadata(&system.metadata).access_serial,
             Some(42)
         );
     }
@@ -928,8 +932,8 @@ mod tests {
         }
     }
 
-    fn device_with_build(platform: DevicePlatform, build: Option<&str>) -> DeviceInfo {
-        let device = DeviceInfo::new("device-a".to_string(), platform);
+    fn device_with_build(platform: DevicePlatform, build: Option<&str>) -> DeviceDescriptor {
+        let device = DeviceDescriptor::new("device-a".to_string(), platform);
         match build {
             Some(build) => {
                 device.with_metadata(METADATA_KEY_APP_BUILD.to_string(), build.to_string())
@@ -1124,7 +1128,7 @@ mod tests {
         authenticated
             .metadata
             .insert("identity_session_id".into(), sid.clone());
-        let mut device = DeviceInfo::new("device-a".into(), DevicePlatform::Web);
+        let mut device = DeviceDescriptor::new("device-a".into(), DevicePlatform::Web);
         device.metadata.insert(
             "identity_session_id".into(),
             uuid::Uuid::new_v4().to_string(),

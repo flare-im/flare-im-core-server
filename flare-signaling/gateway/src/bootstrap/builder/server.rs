@@ -7,7 +7,7 @@ use crate::bootstrap::config::AccessGatewayConfig;
 use crate::interface::link::LongConnectionHandler;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
 use flare_im_transport::server::builder::flare::{FlareServer, FlareServerBuilder};
-use flare_im_transport::server::connection::ConnectionManager;
+use flare_im_transport::server::connection::ConnectionRegistry;
 use tokio::sync::Mutex;
 
 type PushHandleSlot = Arc<Mutex<Option<Arc<dyn flare_im_transport::server::handle::ServerHandle>>>>;
@@ -23,16 +23,16 @@ pub fn build_flare_server(
     ws_addr: String,
     quic_addr: Option<String>,
     connection_handler: Arc<LongConnectionHandler>,
-    connection_manager: Arc<ConnectionManager>,
-    device_manager: Arc<flare_im_transport::server::device::DeviceManager>,
+    connection_manager: Arc<ConnectionRegistry>,
+    device_manager: Arc<flare_im_transport::server::device::DeviceSessions>,
     authenticator: Arc<dyn flare_im_transport::server::auth::Authenticator + Send + Sync>,
-    compression_algorithm: flare_im_transport::common::compression::CompressionAlgorithm,
+    compression_algorithm: flare_im_transport::compression::CompressionAlgorithm,
     encryption_enabled: bool,
     access_config: &AccessGatewayConfig,
     gateway_id: &str,
 ) -> Result<FlareServer> {
-    use flare_im_transport::common::config_types::{HeartbeatConfig, TransportProtocol};
-    use flare_im_transport::common::protocol::SerializationFormat;
+    use flare_im_transport::config_types::{HeartbeatConfig, TransportProtocol};
+    use flare_im_transport::protocol::SerializationFormat;
 
     let event_handler: Arc<dyn flare_im_transport::server::events::handler::ServerEventHandler> =
         connection_handler.clone();
@@ -65,7 +65,7 @@ pub fn build_flare_server(
     // 可选：启用加密
     if encryption_enabled {
         builder = builder.with_default_encryption(
-            flare_im_transport::common::encryption::EncryptionAlgorithm::Aes256Gcm,
+            flare_im_transport::encryption::EncryptionAlgorithm::Aes256Gcm,
         );
     }
 
@@ -96,7 +96,7 @@ pub async fn build_long_connection_server(
     runtime_config: &flare_im_server_runtime::Config,
     ws_port: u16,
     quic_port: u16,
-    connection_manager: Arc<ConnectionManager>,
+    connection_manager: Arc<ConnectionRegistry>,
     authenticator: Arc<dyn flare_im_transport::server::auth::Authenticator + Send + Sync>,
     connection_handler: Arc<LongConnectionHandler>,
     access_config: Arc<AccessGatewayConfig>,
@@ -108,9 +108,9 @@ pub async fn build_long_connection_server(
     //
     // 同平台互斥只在同一（租户，用户）内生效：租户取自 AuthHandler 写进认证结果的已验证租户，
     // 两个租户里 user_id 相同的用户不会互相顶掉设备。
-    use flare_im_transport::common::device::DeviceConflictStrategyBuilder;
-    use flare_im_transport::server::device::DeviceManager;
-    let device_manager = Arc::new(DeviceManager::new(
+    use flare_im_transport::device::DeviceConflictStrategyBuilder;
+    use flare_im_transport::server::device::DeviceSessions;
+    let device_manager = Arc::new(DeviceSessions::new(
         DeviceConflictStrategyBuilder::new()
             .platform_exclusive()
             .build(),
@@ -215,13 +215,13 @@ pub async fn build_long_connection_server(
 
 /// 设置服务器组件
 async fn setup_server_components(
-    connection_manager: &Arc<ConnectionManager>,
+    connection_manager: &Arc<ConnectionRegistry>,
     push_handle_slot: Option<&PushHandleSlot>,
 ) {
     use flare_im_transport::server::handle::DefaultServerHandle;
 
     let handle = Arc::new(DefaultServerHandle::new(connection_manager.clone()
-        as Arc<dyn flare_im_transport::server::connection::ConnectionManagerTrait>));
+        as Arc<dyn flare_im_transport::server::connection::ConnectionRegistryPort>));
 
     if let Some(slot) = push_handle_slot {
         let mut guard = slot.lock().await;

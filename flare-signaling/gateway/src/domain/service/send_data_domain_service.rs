@@ -10,7 +10,7 @@ use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::constants::user_inbox::{
     is_user_inbox_conversation_id, user_inbox_conversation_id,
 };
-use flare_im_transport::common::error::{Result, TransportError};
+use flare_im_transport::error::{Result, TransportError};
 
 use crate::application::commands::SendDataCommand;
 use crate::domain::model::{
@@ -562,7 +562,7 @@ mod tests {
         );
         assert_eq!(
             payload_type,
-            flare_im_transport::common::protocol::payload_command::Type::Data as i32,
+            flare_im_transport::protocol::payload_command::Type::Data as i32,
             "typing aggregate relayed on DATA channel"
         );
         let frames = broadcast.frames();

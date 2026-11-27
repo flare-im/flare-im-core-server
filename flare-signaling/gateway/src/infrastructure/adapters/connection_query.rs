@@ -1,6 +1,6 @@
 //! [`ConnectionQuery`] 实现（与 `domain/ports/connection_query.rs` 对应）
 //!
-//! 基于 [`ConnectionManagerTrait`] 的本地连接读模型（CQRS 查询侧）。
+//! 基于 [`ConnectionRegistryPort`] 的本地连接读模型（CQRS 查询侧）。
 
 use std::sync::Arc;
 
@@ -8,7 +8,7 @@ use async_trait::async_trait;
 use flare_im_core_contracts::Ctx;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
 use flare_im_transport::server::DeviceOwner;
-use flare_im_transport::server::connection::ConnectionManagerTrait;
+use flare_im_transport::server::connection::ConnectionRegistryPort;
 
 use super::connection_port::core_info_to_domain;
 use crate::domain::model::ConnectionInfo as DomainConnectionInfo;
@@ -16,12 +16,12 @@ use crate::domain::ports::ConnectionQuery;
 
 /// 从连接管理器查询用户连接列表
 pub struct ManagerConnectionQuery {
-    manager: Arc<dyn ConnectionManagerTrait>,
+    manager: Arc<dyn ConnectionRegistryPort>,
     default_tenant_id: String,
 }
 
 impl ManagerConnectionQuery {
-    pub fn new(manager: Arc<dyn ConnectionManagerTrait>, default_tenant_id: String) -> Self {
+    pub fn new(manager: Arc<dyn ConnectionRegistryPort>, default_tenant_id: String) -> Self {
         Self {
             manager,
             default_tenant_id,
@@ -112,7 +112,7 @@ fn required_tenant(tx: &Ctx) -> Result<&str> {
 }
 
 fn matches_tenant_connection(
-    info: &flare_im_transport::server::connection::TraitConnectionInfo,
+    info: &flare_im_transport::server::connection::ConnectionEntry,
     tenant_id: &str,
     user_id: &str,
 ) -> bool {

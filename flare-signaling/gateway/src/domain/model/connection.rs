@@ -4,7 +4,7 @@
 //! 基于 DDD 原则,Connection 是访问连接相关数据的唯一入口。
 
 use chrono::{DateTime, Utc};
-use flare_im_transport::common::device::DeviceInfo;
+use flare_im_transport::device::DeviceDescriptor;
 use std::collections::HashMap;
 use std::fmt;
 
@@ -96,7 +96,7 @@ pub struct Connection {
     /// 租户ID
     pub tenant_id: String,
     /// 设备信息
-    pub device_info: DeviceInfo,
+    pub device_info: DeviceDescriptor,
     /// 连接状态
     pub state: ConnectionState,
     /// 连接元数据
@@ -128,7 +128,7 @@ impl Connection {
         connection_id: String,
         user_id: String,
         tenant_id: String,
-        device_info: DeviceInfo,
+        device_info: DeviceDescriptor,
         protocol: String,
     ) -> Self {
         let now = Utc::now();
@@ -294,11 +294,11 @@ impl std::error::Error for DomainError {}
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_im_transport::common::device::DevicePlatform;
+    use flare_im_transport::device::DevicePlatform;
 
     #[test]
     fn test_new_connection() {
-        let device_info = DeviceInfo::new("device123".to_string(), DevicePlatform::Web);
+        let device_info = DeviceDescriptor::new("device123".to_string(), DevicePlatform::Web);
         let connection = Connection::new(
             "conn123".to_string(),
             "user123".to_string(),
@@ -315,7 +315,7 @@ mod tests {
 
     #[test]
     fn test_authenticate_success() {
-        let device_info = DeviceInfo::new("device123".to_string(), DevicePlatform::Web);
+        let device_info = DeviceDescriptor::new("device123".to_string(), DevicePlatform::Web);
         let mut connection = Connection::new(
             "conn123".to_string(),
             "user123".to_string(),
@@ -332,7 +332,7 @@ mod tests {
 
     #[test]
     fn test_authenticate_invalid_state() {
-        let device_info = DeviceInfo::new("device123".to_string(), DevicePlatform::Web);
+        let device_info = DeviceDescriptor::new("device123".to_string(), DevicePlatform::Web);
         let mut connection = Connection::new(
             "conn123".to_string(),
             "user123".to_string(),
@@ -352,7 +352,7 @@ mod tests {
 
     #[test]
     fn test_activate_success() {
-        let device_info = DeviceInfo::new("device123".to_string(), DevicePlatform::Web);
+        let device_info = DeviceDescriptor::new("device123".to_string(), DevicePlatform::Web);
         let mut connection = Connection::new(
             "conn123".to_string(),
             "user123".to_string(),
@@ -369,7 +369,7 @@ mod tests {
 
     #[test]
     fn test_activate_invalid_state() {
-        let device_info = DeviceInfo::new("device123".to_string(), DevicePlatform::Web);
+        let device_info = DeviceDescriptor::new("device123".to_string(), DevicePlatform::Web);
         let mut connection = Connection::new(
             "conn123".to_string(),
             "user123".to_string(),
@@ -386,7 +386,7 @@ mod tests {
 
     #[test]
     fn test_disconnect_success() {
-        let device_info = DeviceInfo::new("device123".to_string(), DevicePlatform::Web);
+        let device_info = DeviceDescriptor::new("device123".to_string(), DevicePlatform::Web);
         let mut connection = Connection::new(
             "conn123".to_string(),
             "user123".to_string(),
@@ -405,7 +405,7 @@ mod tests {
 
     #[test]
     fn test_disconnect_already_disconnected() {
-        let device_info = DeviceInfo::new("device123".to_string(), DevicePlatform::Web);
+        let device_info = DeviceDescriptor::new("device123".to_string(), DevicePlatform::Web);
         let mut connection = Connection::new(
             "conn123".to_string(),
             "user123".to_string(),
@@ -426,7 +426,7 @@ mod tests {
 
     #[test]
     fn test_is_active() {
-        let device_info = DeviceInfo::new("device123".to_string(), DevicePlatform::Web);
+        let device_info = DeviceDescriptor::new("device123".to_string(), DevicePlatform::Web);
         let mut connection = Connection::new(
             "conn123".to_string(),
             "user123".to_string(),
@@ -446,7 +446,7 @@ mod tests {
 
     #[test]
     fn test_is_authenticated() {
-        let device_info = DeviceInfo::new("device123".to_string(), DevicePlatform::Web);
+        let device_info = DeviceDescriptor::new("device123".to_string(), DevicePlatform::Web);
         let mut connection = Connection::new(
             "conn123".to_string(),
             "user123".to_string(),
@@ -466,7 +466,7 @@ mod tests {
 
     #[test]
     fn test_update_quality() {
-        let device_info = DeviceInfo::new("device123".to_string(), DevicePlatform::Web);
+        let device_info = DeviceDescriptor::new("device123".to_string(), DevicePlatform::Web);
         let mut connection = Connection::new(
             "conn123".to_string(),
             "user123".to_string(),
@@ -485,7 +485,7 @@ mod tests {
 
     #[test]
     fn test_metadata() {
-        let device_info = DeviceInfo::new("device123".to_string(), DevicePlatform::Web);
+        let device_info = DeviceDescriptor::new("device123".to_string(), DevicePlatform::Web);
         let mut connection = Connection::new(
             "conn123".to_string(),
             "user123".to_string(),
@@ -504,7 +504,7 @@ mod tests {
 
     #[test]
     fn test_duration_ms() {
-        let device_info = DeviceInfo::new("device123".to_string(), DevicePlatform::Web);
+        let device_info = DeviceDescriptor::new("device123".to_string(), DevicePlatform::Web);
         let connection = Connection::new(
             "conn123".to_string(),
             "user123".to_string(),

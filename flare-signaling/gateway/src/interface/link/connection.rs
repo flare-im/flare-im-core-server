@@ -6,8 +6,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use flare_im_transport::common::error::Result as CoreResult;
-use flare_im_transport::server::connection::ConnectionManagerTrait;
+use flare_im_transport::error::Result as CoreResult;
+use flare_im_transport::server::connection::ConnectionRegistryPort;
 use flare_im_transport::server::handle::ServerHandle;
 use tokio::sync::Mutex;
 use tracing::{debug, instrument, warn};
@@ -107,5 +107,5 @@ impl LongConnectionHandler {
     pub async fn set_server_handle(&self, _handle: Arc<dyn ServerHandle>) {}
 
     /// 注入连接管理器；当前无状态，占位以匹配启动装配。
-    pub async fn set_connection_manager(&self, _manager: Arc<dyn ConnectionManagerTrait>) {}
+    pub async fn set_connection_manager(&self, _manager: Arc<dyn ConnectionRegistryPort>) {}
 }

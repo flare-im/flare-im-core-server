@@ -44,14 +44,14 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use flare_im_transport::client::{FlareClientBuilder, MessageListener};
-use flare_im_transport::common::compression::{CompressionAlgorithm, CompressionUtil};
-use flare_im_transport::common::config_types::{HeartbeatConfig, TransportProtocol};
-use flare_im_transport::common::device::{DeviceInfo, DevicePlatform};
-use flare_im_transport::common::encryption::{Aes256GcmEncryptor, EncryptionUtil};
-use flare_im_transport::common::error::Result;
-use flare_im_transport::common::protocol::flare::core::commands::command::Type as CommandType;
-use flare_im_transport::common::protocol::flare::core::commands::payload_command::Type as PayloadType;
-use flare_im_transport::common::protocol::{
+use flare_im_transport::compression::{self, CompressionAlgorithm};
+use flare_im_transport::config_types::{HeartbeatConfig, TransportProtocol};
+use flare_im_transport::device::{DeviceDescriptor, DevicePlatform};
+use flare_im_transport::encryption::{self, Aes256GcmEncryptor};
+use flare_im_transport::error::Result;
+use flare_im_transport::protocol::flare::core::commands::command::Type as CommandType;
+use flare_im_transport::protocol::flare::core::commands::payload_command::Type as PayloadType;
+use flare_im_transport::protocol::{
     Frame, PayloadCommand, Reliability, frame_with_payload_command, generate_message_id,
     send_message,
 };
@@ -61,7 +61,7 @@ use tracing::{debug, error, info, warn};
 
 use chrono::{DateTime, Local, Utc};
 use flare_grpc_proto::access_gateway::PushMessageRequest;
-use flare_im_transport::common::conversation::generate_single_chat_conversation_id;
+use flare_im_transport::conversation::generate_single_chat_conversation_id;
 use flare_proto::common::{
     Ack, ConversationAck, EventEnvelope, Message as ProtoMessage, MessageContent, MessagePush,
     SendAck, ack::Payload as AckPayload, event::Payload as EventPayload,
@@ -89,7 +89,7 @@ async fn main() -> Result<()> {
         .map(|value| DevicePlatform::from_str(&value))
         .unwrap_or(DevicePlatform::PC);
 
-    let device_info = DeviceInfo::new(
+    let device_info = DeviceDescriptor::new(
         format!("p2p-client-{}-{}", platform.as_str(), std::process::id()),
         platform.clone(),
     )
@@ -182,7 +182,7 @@ async fn main() -> Result<()> {
 /// 建监听器并经 WebSocket 连上网关，客户端引用挂到监听器上。
 async fn connect_chat_client(
     ws_url: &str,
-    device_info: DeviceInfo,
+    device_info: DeviceDescriptor,
     user_id: &str,
     recipient_id: &str,
 ) -> Result<Arc<ChatListener>> {
@@ -206,7 +206,7 @@ async fn connect_chat_client(
         .with_listener(chat_listener.clone() as Arc<dyn MessageListener>)
         .with_protocol_race(vec![TransportProtocol::WebSocket]) // 只使用 WebSocket，避免协议竞速超时
         .with_protocol_url(TransportProtocol::WebSocket, ws_url.to_string())
-        .with_format(flare_im_transport::common::protocol::SerializationFormat::Protobuf)
+        .with_format(flare_im_transport::protocol::SerializationFormat::Protobuf)
         .with_compression(CompressionAlgorithm::None)
         .with_device_info(device_info)
         .with_user_id(user_id.to_string())
@@ -250,7 +250,7 @@ async fn send_chat_message(
     // 序列化消息对象
     let mut buf = Vec::new();
     msg.encode(&mut buf).map_err(|e| {
-        flare_im_transport::common::error::TransportError::serialization_error(format!(
+        flare_im_transport::error::TransportError::serialization_error(format!(
             "Failed to encode message: {}",
             e
         ))
@@ -296,7 +296,7 @@ async fn send_chat_message(
                 );
                 result
             } else {
-                Err(flare_im_transport::common::error::TransportError::system(
+                Err(flare_im_transport::error::TransportError::system(
                     "Client not initialized".to_string(),
                 ))
             }
@@ -393,7 +393,7 @@ fn register_example_encryptor() {
     let encryption_key = b"01234567890123456789012345678901"; // 32 bytes for AES-256
     match Aes256GcmEncryptor::new(encryption_key) {
         Ok(encryptor) => {
-            EncryptionUtil::register_custom(Arc::new(encryptor));
+            encryption::register_custom(Arc::new(encryptor));
             info!("🔐 已注册 AES-256-GCM 加密器");
         }
         Err(e) => {
@@ -560,7 +560,7 @@ fn parse_message_content(content: &MessageContent) -> String {
 
 /// 若 payload 为 Gzip 等压缩数据则解压，否则返回原数据。
 fn ensure_decompressed_payload(payload: &[u8]) -> Vec<u8> {
-    match CompressionUtil::auto_decompress(payload) {
+    match compression::auto_decompress(payload) {
         Ok((decompressed, _)) => decompressed,
         Err(_) => payload.to_vec(),
     }
@@ -915,7 +915,7 @@ impl ChatListener {
         // 序列化
         let mut payload = Vec::new();
         ack.encode(&mut payload).map_err(|e| {
-            flare_im_transport::common::error::TransportError::serialization_error(format!(
+            flare_im_transport::error::TransportError::serialization_error(format!(
                 "Failed to encode Ack: {}",
                 e
             ))
@@ -932,17 +932,17 @@ impl ChatListener {
         }
 
         // 创建ACK命令
-        let ack_cmd = flare_im_transport::common::protocol::PayloadCommand {
-            r#type: flare_im_transport::common::protocol::payload_command::Type::Ack as i32,
+        let ack_cmd = flare_im_transport::protocol::PayloadCommand {
+            r#type: flare_im_transport::protocol::payload_command::Type::Ack as i32,
             message_id: message_id.to_string(),
             payload,
             metadata,
             seq: 0,
         };
 
-        let ack_frame = flare_im_transport::common::protocol::frame_with_payload_command(
+        let ack_frame = flare_im_transport::protocol::frame_with_payload_command(
             ack_cmd,
-            flare_im_transport::common::protocol::Reliability::AtLeastOnce,
+            flare_im_transport::protocol::Reliability::AtLeastOnce,
         );
 
         // 发送ACK
@@ -951,7 +951,7 @@ impl ChatListener {
             client.send_frame(&ack_frame).await?;
             debug!(message_id = %message_id, "客户端ACK已发送");
         } else {
-            return Err(flare_im_transport::common::error::TransportError::system(
+            return Err(flare_im_transport::error::TransportError::system(
                 "Client not initialized".to_string(),
             ));
         }

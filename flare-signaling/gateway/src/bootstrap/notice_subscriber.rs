@@ -18,7 +18,7 @@ use flare_im_core_contracts::domain::tenant::is_valid_tenant_id;
 use flare_im_core_service_kit::tenant_notice::{
     ALL_TENANTS, MAX_TENANT_NOTICE_BYTES, TenantNotice, notice_channel, spread_ms, valid_topic,
 };
-use flare_im_transport::server::connection::ConnectionManagerTrait;
+use flare_im_transport::server::connection::ConnectionRegistryPort;
 use futures::StreamExt;
 use prost::Message as _;
 use tokio::sync::Semaphore;
@@ -49,7 +49,7 @@ pub fn refresh_rps_per_node_from_env() -> u32 {
 pub fn spawn_notice_subscriber(
     redis_url: String,
     namespace: String,
-    connection_manager: Arc<dyn ConnectionManagerTrait>,
+    connection_manager: Arc<dyn ConnectionRegistryPort>,
     push_port: Arc<dyn IPushPort>,
     refresh_rps_per_node: u32,
     evictor: Option<Arc<BuildFloorEvictor>>,
@@ -119,7 +119,7 @@ fn parse_notice(payload: &str) -> Option<TenantNotice> {
 }
 
 struct NoticeForwarder {
-    connection_manager: Arc<dyn ConnectionManagerTrait>,
+    connection_manager: Arc<dyn ConnectionRegistryPort>,
     push_port: Arc<dyn IPushPort>,
     refresh_rps_per_node: u32,
     /// `flare.access` / `flare.release` mean the app's `client_policy` changed: its connections
@@ -164,7 +164,7 @@ impl NoticeForwarder {
             return 0;
         };
         let payload = packet.encode_to_vec();
-        let payload_type = flare_im_transport::common::protocol::payload_command::Type::Data as i32;
+        let payload_type = flare_im_transport::protocol::payload_command::Type::Data as i32;
         let chunks: Vec<(String, Vec<String>)> = targets
             .iter()
             .flat_map(|(tenant, ids)| {
@@ -215,29 +215,29 @@ mod tests {
     use std::sync::Mutex;
 
     struct Silent {
-        last_active: flare_im_transport::common::platform::MonotonicInstant,
+        last_active: flare_im_transport::platform::MonotonicInstant,
     }
 
     #[async_trait::async_trait]
     impl Connection for Silent {
         fn add_observer(&mut self, _: flare_im_transport::transport::events::ArcObserver) {}
         fn remove_observer(&mut self, _: flare_im_transport::transport::events::ArcObserver) {}
-        async fn send(&mut self, _: &[u8]) -> flare_im_transport::common::error::Result<()> {
+        async fn send(&mut self, _: &[u8]) -> flare_im_transport::error::Result<()> {
             Ok(())
         }
-        async fn close(&mut self) -> flare_im_transport::common::error::Result<()> {
+        async fn close(&mut self) -> flare_im_transport::error::Result<()> {
             Ok(())
         }
-        fn last_active_time(&self) -> flare_im_transport::common::platform::MonotonicInstant {
+        fn last_active_time(&self) -> flare_im_transport::platform::MonotonicInstant {
             self.last_active
         }
         fn update_active_time(&mut self) {
-            self.last_active = flare_im_transport::common::platform::monotonic_now();
+            self.last_active = flare_im_transport::platform::monotonic_now();
         }
     }
 
     async fn connect(
-        manager: &flare_im_transport::server::connection::ConnectionManager,
+        manager: &flare_im_transport::server::connection::ConnectionRegistry,
         connection_id: &str,
         tenant_id: &str,
         authenticated: bool,
@@ -246,7 +246,7 @@ mod tests {
             .add_connection(
                 connection_id.into(),
                 Box::new(Silent {
-                    last_active: flare_im_transport::common::platform::monotonic_now(),
+                    last_active: flare_im_transport::platform::monotonic_now(),
                 }),
                 Some("u1".into()),
                 true,
@@ -256,15 +256,15 @@ mod tests {
             .update_connection_negotiation(
                 connection_id,
                 None,
-                flare_im_transport::common::protocol::SerializationFormat::Json,
-                flare_im_transport::common::CompressionAlgorithm::None,
-                flare_im_transport::common::EncryptionAlgorithm::None,
+                flare_im_transport::protocol::SerializationFormat::Json,
+                flare_im_transport::CompressionAlgorithm::None,
+                flare_im_transport::EncryptionAlgorithm::None,
                 Some("u1".into()),
                 Some(HashMap::from([("tenant_id".into(), tenant_id.into())])),
             )
             .unwrap();
         if authenticated {
-            ConnectionManagerTrait::set_connection_authenticated(
+            ConnectionRegistryPort::set_connection_authenticated(
                 manager,
                 connection_id,
                 Some("u1".into()),
@@ -367,11 +367,11 @@ mod tests {
     }
 
     fn forwarder(
-        manager: &Arc<flare_im_transport::server::connection::ConnectionManager>,
+        manager: &Arc<flare_im_transport::server::connection::ConnectionRegistry>,
         recorder: &Arc<Recorder>,
     ) -> NoticeForwarder {
         NoticeForwarder {
-            connection_manager: manager.clone() as Arc<dyn ConnectionManagerTrait>,
+            connection_manager: manager.clone() as Arc<dyn ConnectionRegistryPort>,
             push_port: recorder.clone(),
             refresh_rps_per_node: DEFAULT_REFRESH_RPS_PER_NODE,
             evictor: None,
@@ -388,7 +388,7 @@ mod tests {
     /// The packet reaches the authenticated connections of the notice's tenant only.
     #[tokio::test]
     async fn a_notice_reaches_the_authenticated_connections_of_its_tenant_only() {
-        let manager = Arc::new(flare_im_transport::server::connection::ConnectionManager::new());
+        let manager = Arc::new(flare_im_transport::server::connection::ConnectionRegistry::new());
         connect(&manager, "a-1", "app-a", true).await;
         connect(&manager, "a-2", "app-a", true).await;
         connect(&manager, "a-anonymous", "app-a", false).await;
@@ -406,7 +406,7 @@ mod tests {
         assert_eq!(ids, &vec!["a-1".to_string(), "a-2".to_string()]);
         assert_eq!(
             *payload_type,
-            flare_im_transport::common::protocol::payload_command::Type::Data as i32
+            flare_im_transport::protocol::payload_command::Type::Data as i32
         );
         let sent = sent_notice(payload);
         assert_eq!(
@@ -430,7 +430,7 @@ mod tests {
     /// or generation as the version, with the spread the gateway computes for this node.
     #[tokio::test]
     async fn access_and_release_notices_carry_their_watermark_and_spread() {
-        let manager = Arc::new(flare_im_transport::server::connection::ConnectionManager::new());
+        let manager = Arc::new(flare_im_transport::server::connection::ConnectionRegistry::new());
         connect(&manager, "a-1", "app-a", true).await;
         let recorder = Arc::new(Recorder::default());
         let forwarder = forwarder(&manager, &recorder);
@@ -454,7 +454,7 @@ mod tests {
     /// `*` reaches every tenant's authenticated connections, each chunk under its own tenant.
     #[tokio::test]
     async fn a_tenant_wide_notice_reaches_every_tenant() {
-        let manager = Arc::new(flare_im_transport::server::connection::ConnectionManager::new());
+        let manager = Arc::new(flare_im_transport::server::connection::ConnectionRegistry::new());
         connect(&manager, "a-1", "app-a", true).await;
         connect(&manager, "b-1", "app-b", true).await;
         connect(&manager, "b-anonymous", "app-b", false).await;

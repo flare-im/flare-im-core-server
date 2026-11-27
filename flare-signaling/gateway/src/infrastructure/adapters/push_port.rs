@@ -8,7 +8,7 @@ use async_trait::async_trait;
 use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::utils::normalize_optional_tenant_id;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
-use flare_im_transport::common::protocol::{
+use flare_im_transport::protocol::{
     PayloadCommand, Reliability, frame_with_payload_command, generate_message_id,
     payload_command::Type as PayloadType,
 };
@@ -228,8 +228,8 @@ impl IPushPort for PushRepository {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_im_transport::common::error::Result as CoreResult;
-    use flare_im_transport::common::protocol::Frame;
+    use flare_im_transport::error::Result as CoreResult;
+    use flare_im_transport::protocol::Frame;
     use std::sync::Mutex as StdMutex;
 
     /// 记下每次按用户推送的目标（租户，用户）。

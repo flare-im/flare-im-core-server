@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
-use flare_im_transport::common::protocol::{Reliability, frame_with_system_command, ping};
+use flare_im_transport::protocol::{Reliability, frame_with_system_command, ping};
 use flare_im_transport::server::handle::ServerHandle;
 use tokio::sync::Mutex;
 
@@ -58,8 +58,8 @@ impl ILinkProbePort for ServerHandleLinkProbe {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_im_transport::common::error::Result as CoreResult;
-    use flare_im_transport::common::protocol::{Frame, command, system_command};
+    use flare_im_transport::error::Result as CoreResult;
+    use flare_im_transport::protocol::{Frame, command, system_command};
     use flare_im_transport::server::DeviceOwner;
     use std::sync::Mutex as StdMutex;
 

@@ -2,8 +2,8 @@
 
 use flare_im_server_runtime::error::ErrorCode as ServerErrorCode;
 use flare_im_server_runtime::error::FlareError as ServerFlareError;
-use flare_im_transport::common::error::TransportError;
-use flare_im_transport::common::error::code::ErrorCode as CoreErrorCode;
+use flare_im_transport::error::TransportError;
+use flare_im_transport::error::code::ErrorCode as CoreErrorCode;
 use tracing::warn;
 
 /// flare-im-server-runtime 的错误码在 flare-im-transport 里没有对应码时用的兜底码。
@@ -12,7 +12,7 @@ use tracing::warn;
 /// 原始的原因文本保留在错误的 `reason` 里。
 pub const FALLBACK_CORE_ERROR_CODE: CoreErrorCode = CoreErrorCode::OperationFailed;
 
-/// 将 `flare_im_server_runtime::error::FlareError` 转换为 `flare_im_transport::common::error::TransportError`
+/// 将 `flare_im_server_runtime::error::FlareError` 转换为 `flare_im_transport::error::TransportError`
 pub fn server_error_to_core(error: ServerFlareError) -> TransportError {
     match error {
         ServerFlareError::Localized {
@@ -234,7 +234,7 @@ mod tests {
         assert!(!FALLBACK_CORE_ERROR_CODE.is_retryable());
         assert_ne!(
             FALLBACK_CORE_ERROR_CODE.category(),
-            flare_im_transport::common::error::ErrorCategory::Authentication
+            flare_im_transport::error::ErrorCategory::Authentication
         );
     }
 

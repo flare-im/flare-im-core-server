@@ -6,7 +6,7 @@ use std::sync::Arc;
 use chrono::TimeZone;
 use flare_im_server_runtime::context::Context;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result, require_user_id};
-use flare_im_transport::common::conversation::{
+use flare_im_transport::conversation::{
     generate_ai_conversation_id, generate_broadcast_conversation_id,
     generate_channel_conversation_id, generate_customer_conversation_id,
     generate_group_conversation_id, generate_single_chat_conversation_id,
@@ -870,7 +870,7 @@ impl<CR: ConversationRepository, PR: PresenceRepository, MP: MessageProvider>
         caller: &str,
     ) -> Result<Option<crate::domain::model::read_receipt::ReadWatermarks>> {
         use crate::domain::model::read_receipt::{READ_RECEIPT_MEMBER_LIMIT, ReadWatermarks};
-        if !flare_im_transport::common::conversation::is_group_chat_conversation(conversation_id) {
+        if !flare_im_transport::conversation::is_group_chat_conversation(conversation_id) {
             return Ok(None);
         }
         let members = self

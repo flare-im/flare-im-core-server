@@ -1,15 +1,15 @@
 use async_trait::async_trait;
+use flare_im_transport::MessageParser;
 use flare_im_transport::client::{ClientEventHandler, ObserverClientBuilder};
-use flare_im_transport::common::MessageParser;
-use flare_im_transport::common::compression::CompressionAlgorithm;
-use flare_im_transport::common::config_types::{HeartbeatConfig, TransportProtocol};
-use flare_im_transport::common::device::{DeviceInfo, DevicePlatform};
-use flare_im_transport::common::error::Result;
-use flare_im_transport::common::protocol::flare::core::commands::command::Type;
-use flare_im_transport::common::protocol::flare::core::commands::notification_command::Type as NotifType;
-use flare_im_transport::common::protocol::flare::core::commands::payload_command::Type as MsgType;
-use flare_im_transport::common::protocol::flare::core::commands::system_command::Type as SysType;
-use flare_im_transport::common::protocol::{
+use flare_im_transport::compression::CompressionAlgorithm;
+use flare_im_transport::config_types::{HeartbeatConfig, TransportProtocol};
+use flare_im_transport::device::{DeviceDescriptor, DevicePlatform};
+use flare_im_transport::error::Result;
+use flare_im_transport::protocol::flare::core::commands::command::Type;
+use flare_im_transport::protocol::flare::core::commands::notification_command::Type as NotifType;
+use flare_im_transport::protocol::flare::core::commands::payload_command::Type as MsgType;
+use flare_im_transport::protocol::flare::core::commands::system_command::Type as SysType;
+use flare_im_transport::protocol::{
     Frame, Reliability, frame_with_message_command, generate_message_id, send_message,
 };
 use flare_im_transport::transport::events::{ConnectionEvent, ConnectionObserver};
@@ -43,7 +43,7 @@ async fn main() -> Result<()> {
     let platform = std::env::var("DEVICE_PLATFORM")
         .map(|v| DevicePlatform::from_str(&v))
         .unwrap_or(DevicePlatform::PC);
-    let device_info = DeviceInfo::new(
+    let device_info = DeviceDescriptor::new(
         format!(
             "integration-client-{}-{}",
             platform.as_str(),
@@ -82,7 +82,7 @@ async fn main() -> Result<()> {
         .with_event_handler(handler as Arc<dyn ClientEventHandler>)
         .with_protocol_race(vec![TransportProtocol::WebSocket])
         .with_protocol_url(TransportProtocol::WebSocket, ws_url.clone())
-        .with_format(flare_im_transport::common::protocol::SerializationFormat::Json)
+        .with_format(flare_im_transport::protocol::SerializationFormat::Json)
         .with_compression(CompressionAlgorithm::None)
         .with_device_info(device_info)
         .with_user_id(user_id.clone())

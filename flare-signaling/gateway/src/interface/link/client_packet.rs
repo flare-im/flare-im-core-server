@@ -1,7 +1,7 @@
 //! 上行 `DataPacket` → 领域 [`ClientPacket`]：网关要看的字段拆出来，其余保持已编码的原样。
 
-use flare_im_transport::common::ErrorCode;
-use flare_im_transport::common::error::TransportError;
+use flare_im_transport::ErrorCode;
+use flare_im_transport::error::TransportError;
 use flare_proto::common::DataPacket;
 use flare_proto::common::data_packet::Payload as DataPayload;
 use flare_proto::common::realtime_control_packet::Payload as RealtimePayload;

@@ -11,10 +11,10 @@ use std::time::Duration;
 
 use flare_im_core_contracts::domain::tenant::is_valid_tenant_id;
 use flare_im_server_runtime::auth::KickSignal;
-use flare_im_transport::common::MessageParser;
-use flare_im_transport::common::protocol::{Reliability, builder, frame_with_system_command};
+use flare_im_transport::MessageParser;
+use flare_im_transport::protocol::{Reliability, builder, frame_with_system_command};
 use flare_im_transport::server::DeviceOwner;
-use flare_im_transport::server::connection::{ConnectionManagerTrait, TraitConnectionInfo};
+use flare_im_transport::server::connection::{ConnectionEntry, ConnectionRegistryPort};
 use flare_im_transport::transport::connection::Connection;
 use futures::StreamExt;
 use tokio::sync::{Mutex, Semaphore};
@@ -32,7 +32,7 @@ const MAX_CONCURRENT_KICK_SIGNALS: usize = 64;
 pub fn spawn_revoke_subscriber(
     redis_url: String,
     namespace: String,
-    connection_manager: Arc<dyn ConnectionManagerTrait>,
+    connection_manager: Arc<dyn ConnectionRegistryPort>,
     gateway_id: String,
 ) {
     let channel = format!("{namespace}:kick");
@@ -124,7 +124,7 @@ fn kick_reason(signal: &KickSignal) -> &str {
 /// 把踢线信号交给独立任务执行，同时进行的信号数有上限。
 #[derive(Clone)]
 struct KickDispatcher {
-    connection_manager: Arc<dyn ConnectionManagerTrait>,
+    connection_manager: Arc<dyn ConnectionRegistryPort>,
     permits: Arc<Semaphore>,
     kicker: Arc<Kicker>,
 }
@@ -136,7 +136,7 @@ struct ReceiptAck {
 }
 async fn execute_and_confirm(
     kicker: &Kicker,
-    manager: &dyn ConnectionManagerTrait,
+    manager: &dyn ConnectionRegistryPort,
     signal: &KickSignal,
     receipt: Option<ReceiptAck>,
 ) -> usize {
@@ -158,7 +158,7 @@ async fn execute_and_confirm(
 
 impl KickDispatcher {
     fn new(
-        connection_manager: Arc<dyn ConnectionManagerTrait>,
+        connection_manager: Arc<dyn ConnectionRegistryPort>,
         max_signals: usize,
         send_timeout: Duration,
     ) -> Self {
@@ -216,7 +216,7 @@ impl Kicker {
     /// 执行一个踢线信号并记录结果；返回关闭数。
     async fn kick(
         &self,
-        connection_manager: &dyn ConnectionManagerTrait,
+        connection_manager: &dyn ConnectionRegistryPort,
         signal: &KickSignal,
     ) -> usize {
         let closed = self.close_matching(connection_manager, signal).await;
@@ -229,7 +229,7 @@ impl Kicker {
     /// 关闭本节点上与信号匹配的连接，每条先下发带原因的 KICKED 帧；返回关闭数。
     async fn close_matching(
         &self,
-        connection_manager: &dyn ConnectionManagerTrait,
+        connection_manager: &dyn ConnectionRegistryPort,
         signal: &KickSignal,
     ) -> usize {
         let reason = kick_reason(signal);
@@ -307,7 +307,7 @@ impl Drop for InFlight<'_> {
 /// 写队列：随后的移除会立刻关闭写队列，排队中的帧会被丢掉。写不出去不影响关连接。
 async fn send_kicked(
     connection: &Arc<Mutex<Box<dyn Connection>>>,
-    info: &TraitConnectionInfo,
+    info: &ConnectionEntry,
     reason: &str,
     send_timeout: Duration,
 ) {
@@ -421,7 +421,7 @@ mod tests {
         })
         .await
         .unwrap();
-        let manager = Arc::new(flare_im_transport::server::connection::ConnectionManager::new());
+        let manager = Arc::new(flare_im_transport::server::connection::ConnectionRegistry::new());
         let sent = authenticated(&manager, "physical-old", "tenant-a").await;
         let new = authenticated(&manager, "physical-new", "tenant-a").await;
         let dispatcher = KickDispatcher::new(manager.clone(), 2, Duration::from_millis(50));
@@ -565,7 +565,7 @@ mod tests {
     /// 记下写到连接上的每一帧。
     struct Recording {
         sent: Arc<std::sync::Mutex<Vec<Vec<u8>>>>,
-        last_active: flare_im_transport::common::platform::MonotonicInstant,
+        last_active: flare_im_transport::platform::MonotonicInstant,
         peer: Peer,
     }
 
@@ -575,7 +575,7 @@ mod tests {
 
         fn remove_observer(&mut self, _: flare_im_transport::transport::events::ArcObserver) {}
 
-        async fn send(&mut self, data: &[u8]) -> flare_im_transport::common::error::Result<()> {
+        async fn send(&mut self, data: &[u8]) -> flare_im_transport::error::Result<()> {
             match self.peer {
                 Peer::Reads => {}
                 Peer::Slow(delay) => tokio::time::sleep(delay).await,
@@ -585,22 +585,22 @@ mod tests {
             Ok(())
         }
 
-        async fn close(&mut self) -> flare_im_transport::common::error::Result<()> {
+        async fn close(&mut self) -> flare_im_transport::error::Result<()> {
             Ok(())
         }
 
-        fn last_active_time(&self) -> flare_im_transport::common::platform::MonotonicInstant {
+        fn last_active_time(&self) -> flare_im_transport::platform::MonotonicInstant {
             self.last_active
         }
 
         fn update_active_time(&mut self) {
-            self.last_active = flare_im_transport::common::platform::monotonic_now();
+            self.last_active = flare_im_transport::platform::monotonic_now();
         }
     }
 
     /// 一条已认证、JSON 编码、用户为 u1 的连接。
     async fn authenticated(
-        manager: &flare_im_transport::server::connection::ConnectionManager,
+        manager: &flare_im_transport::server::connection::ConnectionRegistry,
         connection_id: &str,
         tenant_id: &str,
     ) -> Arc<std::sync::Mutex<Vec<Vec<u8>>>> {
@@ -608,7 +608,7 @@ mod tests {
     }
 
     async fn connected(
-        manager: &flare_im_transport::server::connection::ConnectionManager,
+        manager: &flare_im_transport::server::connection::ConnectionRegistry,
         connection_id: &str,
         tenant_id: &str,
         user_id: &str,
@@ -620,7 +620,7 @@ mod tests {
                 connection_id.into(),
                 Box::new(Recording {
                     sent: sent.clone(),
-                    last_active: flare_im_transport::common::platform::monotonic_now(),
+                    last_active: flare_im_transport::platform::monotonic_now(),
                     peer,
                 }),
                 Some(user_id.into()),
@@ -631,14 +631,14 @@ mod tests {
             .update_connection_negotiation(
                 connection_id,
                 None,
-                flare_im_transport::common::protocol::SerializationFormat::Json,
-                flare_im_transport::common::CompressionAlgorithm::None,
-                flare_im_transport::common::EncryptionAlgorithm::None,
+                flare_im_transport::protocol::SerializationFormat::Json,
+                flare_im_transport::CompressionAlgorithm::None,
+                flare_im_transport::EncryptionAlgorithm::None,
                 Some(user_id.into()),
                 Some(HashMap::from([("tenant_id".into(), tenant_id.into())])),
             )
             .unwrap();
-        ConnectionManagerTrait::set_connection_authenticated(
+        ConnectionRegistryPort::set_connection_authenticated(
             manager,
             connection_id,
             Some(user_id.into()),
@@ -659,13 +659,11 @@ mod tests {
     }
 
     fn kicked_message(data: &[u8]) -> String {
-        use flare_im_transport::common::protocol::flare::core::commands::{
-            command, system_command,
-        };
+        use flare_im_transport::protocol::flare::core::commands::{command, system_command};
         let frame = MessageParser::new(
-            flare_im_transport::common::protocol::SerializationFormat::Json,
-            flare_im_transport::common::CompressionAlgorithm::None,
-            flare_im_transport::common::EncryptionAlgorithm::None,
+            flare_im_transport::protocol::SerializationFormat::Json,
+            flare_im_transport::CompressionAlgorithm::None,
+            flare_im_transport::EncryptionAlgorithm::None,
         )
         .parse(data)
         .expect("JSON frame");
@@ -683,7 +681,7 @@ mod tests {
     /// 被踢的连接在关闭前收到带原因的 KICKED；别的租户的同名用户不受影响。
     #[tokio::test]
     async fn kicked_connections_learn_the_reason_before_the_close() {
-        let manager = flare_im_transport::server::connection::ConnectionManager::new();
+        let manager = flare_im_transport::server::connection::ConnectionRegistry::new();
         let kicked = authenticated(&manager, "c-a", "tenant-a").await;
         let spared = authenticated(&manager, "c-b", "tenant-b").await;
         let signal = KickSignal {
@@ -725,7 +723,7 @@ mod tests {
     /// 所在网关的设备管理器不认识旧设备，旧设备只收到这一条。
     #[tokio::test]
     async fn device_conflict_kicks_reach_the_old_device_as_session_ending() {
-        let manager = flare_im_transport::server::connection::ConnectionManager::new();
+        let manager = flare_im_transport::server::connection::ConnectionRegistry::new();
         let old_device = authenticated(&manager, "old-pc", "tenant-a").await;
         let new_device = authenticated(&manager, "new-pc", "tenant-a").await;
         let signal = KickSignal {
@@ -733,7 +731,7 @@ mod tests {
             user_id: "u1".into(),
             device_id: None,
             connection_id: Some("old-pc".into()),
-            reason: Some(flare_im_transport::common::kick::DEVICE_CONFLICT_REASON.into()),
+            reason: Some(flare_im_transport::kick::DEVICE_CONFLICT_REASON.into()),
         };
 
         let kicker = Kicker::new(KICKED_SEND_TIMEOUT);
@@ -742,11 +740,8 @@ mod tests {
         let frames = old_device.lock().unwrap().clone();
         assert_eq!(frames.len(), 1);
         let reason = kicked_message(&frames[0]);
-        assert_eq!(
-            reason,
-            flare_im_transport::common::kick::DEVICE_CONFLICT_REASON
-        );
-        assert!(flare_im_transport::common::kick::ends_session(&reason));
+        assert_eq!(reason, flare_im_transport::kick::DEVICE_CONFLICT_REASON);
+        assert!(flare_im_transport::kick::ends_session(&reason));
         assert!(manager.get_connection("old-pc").is_none());
         assert!(new_device.lock().unwrap().is_empty());
         assert!(manager.get_connection("new-pc").is_some());
@@ -757,7 +752,7 @@ mod tests {
     #[tokio::test]
     async fn stuck_peers_do_not_serialize_one_signal() {
         const TIMEOUT: Duration = Duration::from_millis(300);
-        let manager = flare_im_transport::server::connection::ConnectionManager::new();
+        let manager = flare_im_transport::server::connection::ConnectionRegistry::new();
         for i in 0..4 {
             connected(
                 &manager,
@@ -793,7 +788,7 @@ mod tests {
     #[tokio::test]
     async fn a_stuck_signal_does_not_hold_back_the_next_one() {
         const TIMEOUT: Duration = Duration::from_secs(2);
-        let manager = Arc::new(flare_im_transport::server::connection::ConnectionManager::new());
+        let manager = Arc::new(flare_im_transport::server::connection::ConnectionRegistry::new());
         connected(&manager, "stuck", "tenant-a", "slow-user", Peer::Stuck).await;
         let reader = connected(&manager, "reader", "tenant-a", "u1", Peer::Reads).await;
         let dispatcher = KickDispatcher::new(manager.clone(), 8, TIMEOUT);
@@ -818,7 +813,7 @@ mod tests {
     /// 并发到达的重复信号（如设备踢与租户踢同时命中）不会让同一条连接收到两次 KICKED。
     #[tokio::test]
     async fn one_connection_is_kicked_once_by_concurrent_signals() {
-        let manager = Arc::new(flare_im_transport::server::connection::ConnectionManager::new());
+        let manager = Arc::new(flare_im_transport::server::connection::ConnectionRegistry::new());
         let slow = connected(
             &manager,
             "slow",
@@ -841,7 +836,7 @@ mod tests {
     /// 名额用满时后来的信号等前面的做完，不会无界地起任务。
     #[tokio::test]
     async fn dispatch_waits_for_a_free_slot() {
-        let manager = Arc::new(flare_im_transport::server::connection::ConnectionManager::new());
+        let manager = Arc::new(flare_im_transport::server::connection::ConnectionRegistry::new());
         connected(&manager, "stuck", "tenant-a", "slow-user", Peer::Stuck).await;
         let dispatcher = KickDispatcher::new(manager.clone(), 1, Duration::from_millis(300));
 
@@ -858,7 +853,7 @@ mod tests {
     #[tokio::test]
     async fn a_closed_limiter_still_kicks_one_signal_at_a_time() {
         const TIMEOUT: Duration = Duration::from_millis(300);
-        let manager = Arc::new(flare_im_transport::server::connection::ConnectionManager::new());
+        let manager = Arc::new(flare_im_transport::server::connection::ConnectionRegistry::new());
         connected(&manager, "stuck", "tenant-a", "slow-user", Peer::Stuck).await;
         let reader = connected(&manager, "reader", "tenant-a", "u1", Peer::Reads).await;
         let dispatcher = KickDispatcher::new(manager.clone(), 8, TIMEOUT);

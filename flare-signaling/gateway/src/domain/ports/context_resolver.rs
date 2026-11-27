@@ -2,7 +2,7 @@
 
 use async_trait::async_trait;
 use flare_im_core_contracts::Ctx;
-use flare_im_transport::common::error::Result;
+use flare_im_transport::error::Result;
 
 #[async_trait]
 pub trait IContextResolver: Send + Sync {

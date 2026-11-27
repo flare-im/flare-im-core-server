@@ -5,7 +5,7 @@
 //! effective time, or a new blocked range), connections already online keep running the old build.
 //! This sweeps this node's authenticated connections, applies the same verdict, and closes each
 //! one that CONNECT would now refuse, after writing the same typed refusal CONNECT sends:
-//! `UPGRADE_REQUIRED` with `min_build` (`flare_im_transport::common::link::upgrade_required_command`).
+//! `UPGRADE_REQUIRED` with `min_build` (`flare_im_transport::link::upgrade_required_command`).
 //!
 //! Triggers:
 //! - a `flare.access` / `flare.release` notice of the app (the projection of `client_policy`
@@ -28,10 +28,10 @@ use std::time::Duration;
 use flare_im_core_service_kit::metrics::AccessGatewayMetrics;
 use flare_im_core_service_kit::tenant_notice::{ACCESS_TOPIC, ALL_TENANTS, RELEASE_TOPIC};
 use flare_im_core_service_kit::tenant_runtime::TenantRuntimeCache;
-use flare_im_transport::common::MessageParser;
-use flare_im_transport::common::link::upgrade_required_command;
-use flare_im_transport::common::protocol::{Reliability, frame_with_system_command};
-use flare_im_transport::server::connection::{ConnectionManagerTrait, TraitConnectionInfo};
+use flare_im_transport::MessageParser;
+use flare_im_transport::link::upgrade_required_command;
+use flare_im_transport::protocol::{Reliability, frame_with_system_command};
+use flare_im_transport::server::connection::{ConnectionEntry, ConnectionRegistryPort};
 use flare_im_transport::transport::connection::Connection;
 use tokio::sync::Mutex;
 use tracing::{debug, info, warn};
@@ -125,7 +125,7 @@ pub fn is_client_policy_topic(topic: &str) -> bool {
 
 /// The gate input of one live connection: authenticated, with a tenant and CONNECT device info.
 /// `None` for connections the gate never judged (not authenticated, no device info).
-pub fn live_client_build(info: &TraitConnectionInfo) -> Option<(String, LiveClientBuild)> {
+pub fn live_client_build(info: &ConnectionEntry) -> Option<(String, LiveClientBuild)> {
     if !info.authenticated {
         return None;
     }
@@ -149,7 +149,7 @@ pub fn live_client_build(info: &TraitConnectionInfo) -> Option<(String, LiveClie
 
 /// Sweeps this node's connections against the current build floors and closes the ones below.
 pub struct BuildFloorEvictor {
-    connection_manager: Arc<dyn ConnectionManagerTrait>,
+    connection_manager: Arc<dyn ConnectionRegistryPort>,
     tenant_runtime: TenantRuntimeCache,
     metrics: Arc<AccessGatewayMetrics>,
     pacing: EvictionPacing,
@@ -159,7 +159,7 @@ pub struct BuildFloorEvictor {
 
 impl BuildFloorEvictor {
     pub fn new(
-        connection_manager: Arc<dyn ConnectionManagerTrait>,
+        connection_manager: Arc<dyn ConnectionRegistryPort>,
         tenant_runtime: TenantRuntimeCache,
         metrics: Arc<AccessGatewayMetrics>,
         pacing: EvictionPacing,
@@ -339,7 +339,7 @@ impl BuildFloorEvictor {
 /// straight to the connection, not through the write queue the following close shuts.
 async fn send_upgrade_required(
     connection: &Arc<Mutex<Box<dyn Connection>>>,
-    info: &TraitConnectionInfo,
+    info: &ConnectionEntry,
     min_build: u64,
 ) {
     let frame = frame_with_system_command(
@@ -388,8 +388,8 @@ mod tests {
     use flare_im_core_service_kit::tenant_runtime::{
         TenantRuntimeCacheOptions, TenantRuntimeSource,
     };
-    use flare_im_transport::common::DevicePlatform;
-    use flare_im_transport::common::device::DeviceInfo;
+    use flare_im_transport::DevicePlatform;
+    use flare_im_transport::device::DeviceDescriptor;
     use std::collections::HashMap;
 
     #[test]
@@ -463,32 +463,32 @@ mod tests {
 
     struct Silent {
         sent: Arc<std::sync::Mutex<Vec<Vec<u8>>>>,
-        last_active: flare_im_transport::common::platform::MonotonicInstant,
+        last_active: flare_im_transport::platform::MonotonicInstant,
     }
 
     #[async_trait]
     impl Connection for Silent {
         fn add_observer(&mut self, _: flare_im_transport::transport::events::ArcObserver) {}
         fn remove_observer(&mut self, _: flare_im_transport::transport::events::ArcObserver) {}
-        async fn send(&mut self, data: &[u8]) -> flare_im_transport::common::error::Result<()> {
+        async fn send(&mut self, data: &[u8]) -> flare_im_transport::error::Result<()> {
             self.sent.lock().unwrap().push(data.to_vec());
             Ok(())
         }
-        async fn close(&mut self) -> flare_im_transport::common::error::Result<()> {
+        async fn close(&mut self) -> flare_im_transport::error::Result<()> {
             Ok(())
         }
-        fn last_active_time(&self) -> flare_im_transport::common::platform::MonotonicInstant {
+        fn last_active_time(&self) -> flare_im_transport::platform::MonotonicInstant {
             self.last_active
         }
         fn update_active_time(&mut self) {
-            self.last_active = flare_im_transport::common::platform::monotonic_now();
+            self.last_active = flare_im_transport::platform::monotonic_now();
         }
     }
 
     /// One connection of `tenant_id`; `build` = `None` leaves `app_build` unreported. Returns what
     /// the connection was sent.
     async fn connect(
-        manager: &flare_im_transport::server::connection::ConnectionManager,
+        manager: &flare_im_transport::server::connection::ConnectionRegistry,
         connection_id: &str,
         tenant_id: &str,
         platform: DevicePlatform,
@@ -501,13 +501,13 @@ mod tests {
                 connection_id.into(),
                 Box::new(Silent {
                     sent: sent.clone(),
-                    last_active: flare_im_transport::common::platform::monotonic_now(),
+                    last_active: flare_im_transport::platform::monotonic_now(),
                 }),
                 Some("u1".into()),
                 true,
             )
             .unwrap();
-        let mut device = DeviceInfo::new(format!("device-{connection_id}"), platform);
+        let mut device = DeviceDescriptor::new(format!("device-{connection_id}"), platform);
         if let Some(build) = build {
             device = device.with_metadata(METADATA_KEY_APP_BUILD.to_string(), build.to_string());
         }
@@ -515,9 +515,9 @@ mod tests {
             .update_connection_negotiation(
                 connection_id,
                 Some(device),
-                flare_im_transport::common::protocol::SerializationFormat::Json,
-                flare_im_transport::common::CompressionAlgorithm::None,
-                flare_im_transport::common::EncryptionAlgorithm::None,
+                flare_im_transport::protocol::SerializationFormat::Json,
+                flare_im_transport::CompressionAlgorithm::None,
+                flare_im_transport::EncryptionAlgorithm::None,
                 Some("u1".into()),
                 Some(HashMap::from([(
                     METADATA_KEY_TENANT_ID.to_string(),
@@ -526,7 +526,7 @@ mod tests {
             )
             .unwrap();
         if authenticated {
-            ConnectionManagerTrait::set_connection_authenticated(
+            ConnectionRegistryPort::set_connection_authenticated(
                 manager,
                 connection_id,
                 Some("u1".into()),
@@ -568,11 +568,11 @@ mod tests {
     }
 
     async fn wait_until_removed(
-        manager: &flare_im_transport::server::connection::ConnectionManager,
+        manager: &flare_im_transport::server::connection::ConnectionRegistry,
         connection_id: &str,
     ) {
         for _ in 0..200 {
-            if ConnectionManagerTrait::get_connection(manager, connection_id)
+            if ConnectionRegistryPort::get_connection(manager, connection_id)
                 .await
                 .is_none()
             {
@@ -587,7 +587,7 @@ mod tests {
     /// leaves the rest of the app and the other apps alone.
     #[tokio::test]
     async fn a_raised_floor_closes_the_connections_below_it_after_the_refusal() {
-        let manager = Arc::new(flare_im_transport::server::connection::ConnectionManager::new());
+        let manager = Arc::new(flare_im_transport::server::connection::ConnectionRegistry::new());
         let old = connect(
             &manager,
             "old",
@@ -648,7 +648,7 @@ mod tests {
         );
         let metrics = Arc::new(AccessGatewayMetrics::new());
         let evictor = Arc::new(BuildFloorEvictor::new(
-            manager.clone() as Arc<dyn ConnectionManagerTrait>,
+            manager.clone() as Arc<dyn ConnectionRegistryPort>,
             cache,
             metrics.clone(),
             EvictionPacing {
@@ -682,7 +682,7 @@ mod tests {
             ("other-app", &other_app),
         ] {
             assert!(
-                ConnectionManagerTrait::get_connection(manager.as_ref(), id)
+                ConnectionRegistryPort::get_connection(manager.as_ref(), id)
                     .await
                     .is_some(),
                 "{id}"
@@ -701,7 +701,7 @@ mod tests {
     /// A floor lowered before a scheduled close spares the connection.
     #[tokio::test]
     async fn a_floor_lowered_inside_the_window_spares_the_connection() {
-        let manager = Arc::new(flare_im_transport::server::connection::ConnectionManager::new());
+        let manager = Arc::new(flare_im_transport::server::connection::ConnectionRegistry::new());
         let sent = connect(
             &manager,
             "old",
@@ -724,7 +724,7 @@ mod tests {
         );
         let metrics = Arc::new(AccessGatewayMetrics::new());
         let evictor = Arc::new(BuildFloorEvictor::new(
-            manager.clone() as Arc<dyn ConnectionManagerTrait>,
+            manager.clone() as Arc<dyn ConnectionRegistryPort>,
             cache.clone(),
             metrics.clone(),
             EvictionPacing::default(),
@@ -743,7 +743,7 @@ mod tests {
         cache.invalidate_client_policy("app-a").await;
         assert!(!evictor.evict("app-a", &connection).await);
         assert!(
-            ConnectionManagerTrait::get_connection(manager.as_ref(), "old")
+            ConnectionRegistryPort::get_connection(manager.as_ref(), "old")
                 .await
                 .is_some()
         );
@@ -761,8 +761,8 @@ mod tests {
     #[test]
     fn a_scheduled_connection_is_claimed_once() {
         let evictor = BuildFloorEvictor::new(
-            Arc::new(flare_im_transport::server::connection::ConnectionManager::new())
-                as Arc<dyn ConnectionManagerTrait>,
+            Arc::new(flare_im_transport::server::connection::ConnectionRegistry::new())
+                as Arc<dyn ConnectionRegistryPort>,
             TenantRuntimeCache::disabled(),
             Arc::new(AccessGatewayMetrics::new()),
             EvictionPacing::default(),

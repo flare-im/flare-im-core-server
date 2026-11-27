@@ -14,8 +14,8 @@ use flare_im_core_service_kit::tenant_runtime::{TenantAccessPolicy, TenantRuntim
 use flare_im_server_runtime::auth::{
     AuthError, AuthenticatedPrincipal, TokenValidationRequest, TokenValidator,
 };
-use flare_im_transport::common::{DeviceInfo, DevicePlatform};
 use flare_im_transport::server::Authenticator;
+use flare_im_transport::{DeviceDescriptor, DevicePlatform};
 use flare_signaling_gateway::application::handlers::AuthHandler;
 
 struct StaticTokenValidator(Option<AuthenticatedPrincipal>);
@@ -84,7 +84,7 @@ async fn authenticate_never_logs_the_token_or_connect_metadata() {
     };
     // 两种令牌 × 令牌被拒、令牌通过两条路径都走一遍
     for token in [&jwt, &opaque] {
-        let mut device = DeviceInfo::new("device-a".to_string(), DevicePlatform::Web);
+        let mut device = DeviceDescriptor::new("device-a".to_string(), DevicePlatform::Web);
         device.metadata.insert("token".to_string(), token.clone());
         let metadata = HashMap::from([("token".to_string(), token.clone().into_bytes())]);
         for principal in [None, Some(principal.clone())] {

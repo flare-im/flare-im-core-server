@@ -1,6 +1,6 @@
 //! 配置解析和设置
 
-use flare_im_transport::common::compression::CompressionAlgorithm;
+use flare_im_transport::compression::CompressionAlgorithm;
 
 /// 加密配置
 pub struct EncryptionConfig {
@@ -32,7 +32,7 @@ pub async fn setup_encryption_config(
         return EncryptionConfig { enabled: false };
     }
 
-    use flare_im_transport::common::encryption::{Aes256GcmEncryptor, EncryptionUtil};
+    use flare_im_transport::encryption::{self, Aes256GcmEncryptor};
     use tracing::{info, warn};
 
     // 解析加密密钥（32字节）
@@ -62,7 +62,7 @@ pub async fn setup_encryption_config(
 
     match Aes256GcmEncryptor::new(&encryption_key) {
         Ok(encryptor) => {
-            EncryptionUtil::register_custom(std::sync::Arc::new(encryptor));
+            encryption::register_custom(std::sync::Arc::new(encryptor));
             info!("AES-256-GCM encryption enabled with custom key");
             EncryptionConfig { enabled: true }
         }

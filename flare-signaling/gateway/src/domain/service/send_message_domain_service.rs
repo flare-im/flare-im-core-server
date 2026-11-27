@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use flare_im_core_contracts::Ctx;
-use flare_im_transport::common::error::{ErrorBuilder, ErrorCode, Result, TransportError};
+use flare_im_transport::error::{ErrorBuilder, ErrorCode, Result, TransportError};
 use flare_proto::common::send_ack;
 use tracing::instrument;
 

@@ -2,7 +2,7 @@ use flare_im_core_service_kit::roster_policy::{
     RosterVisibility, check_channels, trusted_internal_reader,
 };
 use flare_im_server_runtime::{context::Context, error::grpc::IntoGrpc};
-use flare_im_transport::common::conversation::{
+use flare_im_transport::conversation::{
     generate_group_conversation_id, is_group_chat_conversation,
 };
 use tonic::Status;
