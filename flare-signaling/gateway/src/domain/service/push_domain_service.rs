@@ -986,4 +986,5 @@ impl PushDomainService {
 }
 
 #[cfg(test)]
+#[path = "push_domain_service_tests.rs"]
 mod tests;

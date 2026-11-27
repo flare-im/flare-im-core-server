@@ -505,4 +505,5 @@ impl<R: ConversationRepository + Send + Sync> UserService<R> {
 }
 
 #[cfg(test)]
+#[path = "user_service_tests.rs"]
 mod tests;

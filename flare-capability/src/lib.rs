@@ -37,4 +37,3 @@ pub use bootstrap::{
 };
 pub use domain::hook_integration::{HookTransportSurface, classify_transport};
 pub use domain::model::HookExecutionStatistics;
-pub use infrastructure::capability::CapabilityExtensionRegistry;

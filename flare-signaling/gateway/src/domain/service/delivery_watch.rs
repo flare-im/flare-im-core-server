@@ -899,4 +899,5 @@ pub(crate) mod testing {
 }
 
 #[cfg(test)]
+#[path = "delivery_watch_tests.rs"]
 mod tests;

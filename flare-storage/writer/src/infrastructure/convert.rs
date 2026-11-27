@@ -98,7 +98,7 @@ fn event_type_to_proto_i32(t: EventType) -> i32 {
         EventType::Custom => P::EventCustom,
         EventType::Typing | EventType::Presence | EventType::Unspecified => P::Unspecified,
     };
-    proto as i32
+    i32::from(proto)
 }
 
 fn event_type_from_i32(v: i32) -> EventType {
@@ -376,8 +376,8 @@ fn retention_state_scheduled(
     expire_at: i64,
 ) -> common::MessageRetentionState {
     common::MessageRetentionState {
-        lifecycle: common::MessageRetentionLifecycle::Scheduled as i32,
-        content_visibility: common::ContentVisibility::Available as i32,
+        lifecycle: i32::from(common::MessageRetentionLifecycle::Scheduled),
+        content_visibility: i32::from(common::ContentVisibility::Available),
         first_triggered_at: None,
         expire_at: Some(expire_at),
         expired_at: None,
@@ -392,8 +392,8 @@ fn retention_state_expired(
     expired_at: i64,
 ) -> common::MessageRetentionState {
     common::MessageRetentionState {
-        lifecycle: common::MessageRetentionLifecycle::Expired as i32,
-        content_visibility: common::ContentVisibility::Redacted as i32,
+        lifecycle: i32::from(common::MessageRetentionLifecycle::Expired),
+        content_visibility: i32::from(common::ContentVisibility::Redacted),
         first_triggered_at: None,
         expire_at: Some(expire_at),
         expired_at: Some(expired_at),
@@ -409,8 +409,8 @@ fn retention_state_purged(
     purged_at: i64,
 ) -> common::MessageRetentionState {
     common::MessageRetentionState {
-        lifecycle: common::MessageRetentionLifecycle::Purged as i32,
-        content_visibility: common::ContentVisibility::Purged as i32,
+        lifecycle: i32::from(common::MessageRetentionLifecycle::Purged),
+        content_visibility: i32::from(common::ContentVisibility::Purged),
         first_triggered_at: None,
         expire_at,
         expired_at,
@@ -471,7 +471,7 @@ mod tests {
         event_from_proto(&flare_proto::common::Event {
             conversation_id: "conv-a".to_string(),
             conversation_seq: 3,
-            r#type: common::EventType::EventMessageRecall as i32,
+            r#type: i32::from(common::EventType::EventMessageRecall),
             ..Default::default()
         })
     }

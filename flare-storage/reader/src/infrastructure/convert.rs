@@ -12,13 +12,9 @@ use prost::Message as ProstMessage;
 pub fn datetime_to_timestamp(dt: Option<DateTime<Utc>>) -> Option<prost_types::Timestamp> {
     dt.map(|dt| prost_types::Timestamp {
         seconds: dt.timestamp(),
-        nanos: dt.timestamp_subsec_nanos() as i32,
+        // chrono 的纳秒部分 < 2e9（含闰秒），总在 i32 内；饱和只是兜底，不会触发。
+        nanos: i32::try_from(dt.timestamp_subsec_nanos()).unwrap_or(i32::MAX),
     })
-}
-
-/// Timestamp -> DateTime<Utc>
-pub fn timestamp_to_datetime(ts: Option<prost_types::Timestamp>) -> Option<DateTime<Utc>> {
-    ts.and_then(|ts| DateTime::from_timestamp(ts.seconds, ts.nanos as u32))
 }
 
 fn datetime_to_millis(dt: Option<DateTime<Utc>>) -> i64 {
@@ -99,25 +95,27 @@ pub fn event_type_from_proto_i32(v: i32) -> EventType {
 
 pub fn event_type_to_proto_i32(v: EventType) -> i32 {
     match v {
-        EventType::Message => ProtoEventType::EventMessage as i32,
-        EventType::MessageRecall => ProtoEventType::EventMessageRecall as i32,
-        EventType::MessageEdit => ProtoEventType::EventMessageEdit as i32,
-        EventType::MessageDelete => ProtoEventType::EventMessageDelete as i32,
-        EventType::ReadReceipt => ProtoEventType::EventReadReceipt as i32,
-        EventType::ConversationUpdate => ProtoEventType::EventConversationUpdate as i32,
-        EventType::ConversationDelete => ProtoEventType::EventConversationDelete as i32,
-        EventType::Reaction => ProtoEventType::EventReaction as i32,
-        EventType::Pin => ProtoEventType::EventPin as i32,
-        EventType::Unpin => ProtoEventType::EventUnpin as i32,
-        EventType::Mark => ProtoEventType::EventMark as i32,
-        EventType::Unmark => ProtoEventType::EventUnmark as i32,
-        EventType::MessageBurnScheduled => ProtoEventType::EventMessageRetentionScheduled as i32,
-        EventType::MessageBurned => ProtoEventType::EventMessageRetentionExpired as i32,
-        EventType::MessageHardDeleted => ProtoEventType::EventMessageRetentionPurged as i32,
-        EventType::Custom => ProtoEventType::EventCustom as i32,
-        EventType::PluginState => ProtoEventType::EventMessagePluginState as i32,
+        EventType::Message => i32::from(ProtoEventType::EventMessage),
+        EventType::MessageRecall => i32::from(ProtoEventType::EventMessageRecall),
+        EventType::MessageEdit => i32::from(ProtoEventType::EventMessageEdit),
+        EventType::MessageDelete => i32::from(ProtoEventType::EventMessageDelete),
+        EventType::ReadReceipt => i32::from(ProtoEventType::EventReadReceipt),
+        EventType::ConversationUpdate => i32::from(ProtoEventType::EventConversationUpdate),
+        EventType::ConversationDelete => i32::from(ProtoEventType::EventConversationDelete),
+        EventType::Reaction => i32::from(ProtoEventType::EventReaction),
+        EventType::Pin => i32::from(ProtoEventType::EventPin),
+        EventType::Unpin => i32::from(ProtoEventType::EventUnpin),
+        EventType::Mark => i32::from(ProtoEventType::EventMark),
+        EventType::Unmark => i32::from(ProtoEventType::EventUnmark),
+        EventType::MessageBurnScheduled => {
+            i32::from(ProtoEventType::EventMessageRetentionScheduled)
+        }
+        EventType::MessageBurned => i32::from(ProtoEventType::EventMessageRetentionExpired),
+        EventType::MessageHardDeleted => i32::from(ProtoEventType::EventMessageRetentionPurged),
+        EventType::Custom => i32::from(ProtoEventType::EventCustom),
+        EventType::PluginState => i32::from(ProtoEventType::EventMessagePluginState),
         EventType::Typing | EventType::Presence | EventType::Unspecified => {
-            ProtoEventType::Unspecified as i32
+            i32::from(ProtoEventType::Unspecified)
         }
     }
 }
@@ -181,10 +179,6 @@ pub fn visibility_status_from_proto(v: i32) -> VisibilityStatus {
     }
 }
 
-pub fn visibility_status_to_proto(v: VisibilityStatus) -> i32 {
-    v as i32
-}
-
 /// 从 proto MessageReadRecord 转为领域 ReadListEntry
 pub fn read_list_entry_from_proto(p: &flare_proto::common::MessageReadRecord) -> ReadListEntry {
     ReadListEntry {
@@ -241,21 +235,6 @@ pub fn filter_expression_from_proto(
     }
 }
 
-/// 领域 FilterExpression -> Proto FilterExpression
-pub fn filter_expression_to_proto(
-    d: &crate::domain::model::FilterExpression,
-) -> flare_proto::common::FilterExpression {
-    flare_proto::common::FilterExpression {
-        field: d.field.clone(),
-        op: flare_proto::common::FilterOperator::Eq as i32, // 默认使用 Eq，实际应根据 operator 字符串解析
-        values: if d.value.is_empty() {
-            vec![]
-        } else {
-            vec![d.value.clone()]
-        },
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -264,11 +243,11 @@ mod tests {
     fn event_type_to_proto_i32_uses_proto_database_values() {
         assert_eq!(
             event_type_to_proto_i32(EventType::Reaction),
-            ProtoEventType::EventReaction as i32
+            i32::from(ProtoEventType::EventReaction)
         );
         assert_eq!(
             event_type_to_proto_i32(EventType::MessageBurnScheduled),
-            ProtoEventType::EventMessageRetentionScheduled as i32
+            i32::from(ProtoEventType::EventMessageRetentionScheduled)
         );
     }
 }

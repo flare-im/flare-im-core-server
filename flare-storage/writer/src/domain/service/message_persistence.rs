@@ -644,4 +644,5 @@ fn build_event_message(message: &crate::domain::model::Message) -> Result<Event>
 }
 
 #[cfg(test)]
+#[path = "message_persistence_tests.rs"]
 mod tests;

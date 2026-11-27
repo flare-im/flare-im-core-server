@@ -35,8 +35,8 @@ Flare IM 目前由核心团队维护，**尚未形成多方治理结构**。这�
 ### 版本对齐（目标，尚未达成）
 
 契约层（`flare-proto` / `flare-grpc-proto`）独立演进；实现层
-（`flare-im-transport` / `flare-im-server-runtime` / `flare-im-core` / `flare-im-core-sdk` /
-`flare-im-core-client-sdk` / `flare-im-design`）**同一发布批次使用同一版本号**，
+（`flare-im-transport` / `flare-im-server-runtime` / `flare-im-core-server` / `flare-im-core-engine` /
+`flare-im-core-sdk` / `flare-im-design`）**同一发布批次使用同一版本号**，
 每次发布附兼容矩阵。
 
 > 注意：**当前尚未对齐**：实现层实际是 1.0.3 与 1.0.4 混用（契约层已到 2.0.0）。
@@ -57,9 +57,9 @@ Flare IM 采用**开放核心（Open Core）**模式：**通信开源，身份�
 | `flare-proto` / `flare-grpc-proto` | 协议契约 |
 | `flare-im-transport` | 传输层（WebSocket / QUIC） |
 | `flare-im-server-runtime` | 服务端基座 + 鉴权契约 |
-| `flare-im-core` | IM 微服务 |
-| `flare-im-core-sdk` | 客户端核心 |
-| `flare-im-core-client-sdk` | 七端 SDK |
+| `flare-im-core-server` | IM 微服务 |
+| `flare-im-core-engine` | 客户端核心 |
+| `flare-im-core-sdk` | 七端 SDK |
 | `flare-im-design` | 跨端 UI Kit |
 
 ### 商业授权
