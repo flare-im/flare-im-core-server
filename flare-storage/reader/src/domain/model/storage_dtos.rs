@@ -68,6 +68,14 @@ pub struct FilterExpression {
     pub value: String,
 }
 
+/// 导出任务的一条过滤条件，按请求原样记录（`op` 是 storage.proto `FilterOperator` 的编码）。
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct ExportFilter {
+    pub field: String,
+    pub op: i32,
+    pub values: Vec<String>,
+}
+
 /// 管理面消息导出任务草案。Storage Reader 只创建任务，真实文件生成由后续 export worker 执行。
 #[derive(Debug, Clone)]
 pub struct MessageExportTaskDraft {
@@ -76,7 +84,7 @@ pub struct MessageExportTaskDraft {
     pub conversation_id: String,
     pub start_time: i64,
     pub end_time: i64,
-    pub filters: serde_json::Value,
+    pub filters: Vec<ExportFilter>,
     pub requested_by: Option<String>,
     pub request_id: String,
     pub trace_id: String,

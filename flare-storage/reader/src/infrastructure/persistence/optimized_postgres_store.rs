@@ -1867,7 +1867,7 @@ impl MessageStorage for OptimizedPostgresMessageStorageImpl {
         .bind(&draft.conversation_id)
         .bind(draft.start_time)
         .bind(draft.end_time)
-        .bind(&draft.filters)
+        .bind(sqlx::types::Json(&draft.filters))
         .bind(&draft.requested_by)
         .bind(&draft.request_id)
         .bind(&draft.trace_id)

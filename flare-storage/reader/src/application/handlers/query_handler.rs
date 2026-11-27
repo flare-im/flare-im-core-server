@@ -852,7 +852,7 @@ mod tests {
                     conversation_id: "c1".into(),
                     start_time: 0,
                     end_time: 0,
-                    filters: serde_json::Value::Null,
+                    filters: Vec::new(),
                     requested_by: None,
                     request_id: "req-defaults".into(),
                     trace_id: String::new(),

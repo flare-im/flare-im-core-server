@@ -112,7 +112,7 @@ async fn check(pool: PgPool) {
         conversation_id: "group:a".into(),
         start_time: 1,
         end_time: 1000,
-        filters: serde_json::json!([]),
+        filters: Vec::new(),
         requested_by: Some("employee".into()),
         request_id: "export-request".into(),
         trace_id: "trace".into(),

@@ -14,7 +14,7 @@ use crate::application::queries::{
     QueryMessagesQuery, SearchMessagesQuery,
 };
 use crate::domain::model::{
-    EventType, MessageExportTaskDraft, MessageWriteLedgerEntry as DomainMessageWriteLedgerEntry,
+    EventType, ExportFilter, MessageExportTaskDraft, MessageWriteLedgerEntry as DomainMessageWriteLedgerEntry,
     MessageWriteLedgerQuery,
 };
 use crate::domain::repository::MessageStorage;
@@ -649,18 +649,15 @@ fn message_export_task_draft(
         ));
     }
 
-    let filters = serde_json::json!(
-        req.filters
-            .iter()
-            .map(|filter| {
-                serde_json::json!({
-                    "field": filter.field,
-                    "op": filter.op,
-                    "values": filter.values,
-                })
-            })
-            .collect::<Vec<_>>()
-    );
+    let filters: Vec<ExportFilter> = req
+        .filters
+        .iter()
+        .map(|filter| ExportFilter {
+            field: filter.field.clone(),
+            op: filter.op,
+            values: filter.values.clone(),
+        })
+        .collect();
     let request_id = ctx.request_id().to_string();
     let trace_id = ctx.trace_id().to_string();
     let task_id = stable_export_task_id(
@@ -690,7 +687,7 @@ fn stable_export_task_id(
     conversation_id: &str,
     start_time: i64,
     end_time: i64,
-    filters: &serde_json::Value,
+    filters: &[ExportFilter],
     request_id: &str,
 ) -> String {
     let mut hasher = Sha256::new();
@@ -701,7 +698,7 @@ fn stable_export_task_id(
     hasher.update(start_time.to_be_bytes());
     hasher.update(end_time.to_be_bytes());
     hasher.update(b"\0");
-    hasher.update(filters.to_string().as_bytes());
+    hasher.update(serde_json::to_string(filters).unwrap_or_default().as_bytes());
     hasher.update(b"\0");
     hasher.update(request_id.as_bytes());
     let digest = hasher.finalize();

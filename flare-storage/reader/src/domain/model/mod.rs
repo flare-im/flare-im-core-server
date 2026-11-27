@@ -10,7 +10,8 @@ pub use conversation_head::ConversationMessageHead;
 pub use event::{Event, EventType};
 pub use message::{Attachment, Message};
 pub use storage_dtos::{
-    EditHistoryEntry, FilterExpression, MarkEntry, MessageExportTaskDraft, MessageWriteLedgerEntry,
+    EditHistoryEntry, ExportFilter, FilterExpression, MarkEntry, MessageExportTaskDraft,
+    MessageWriteLedgerEntry,
     MessageWriteLedgerQuery, PinnedMessageInfo, ReactionItem, ReadListEntry, SyncCursor,
     VisibilityStatus,
 };
