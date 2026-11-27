@@ -6,7 +6,6 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use flare_grpc_proto::signaling::router::RouteOptions;
 use flare_im_server_runtime::context::{ActorType, Context, ContextExt};
 use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
 use flare_im_server_runtime::flare_err;
@@ -119,7 +118,7 @@ impl EventRoutingHandler {
         ctx: &Context,
         svid: &str,
         event: Event,
-        route_options: RouteOptions,
+        load_balance_strategy: i32,
     ) -> Result<EventRouteResult> {
         ctx.ensure_not_cancelled().ok();
         let start_time = Instant::now();
@@ -203,7 +202,7 @@ impl EventRoutingHandler {
                 business_duration.as_millis() as i64,
                 decision_duration.as_millis() as i64,
                 svid,
-                route_options.load_balance_strategy,
+                load_balance_strategy,
             ),
         })
     }

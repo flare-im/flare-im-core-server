@@ -7,7 +7,7 @@ use tonic::{Request, Response, Status};
 
 use flare_grpc_proto::signaling::router::{
     RouteAckRequest, RouteAckResponse, RouteDataRequest, RouteDataResponse, RouteEventRequest,
-    RouteEventResponse, RouteMessageRequest, RouteMessageResponse,
+    RouteEventResponse, RouteMessageRequest, RouteMessageResponse, RouteMetadata,
     router_upstream_service_server::RouterUpstreamService,
 };
 use flare_im_server_runtime::VerifiedContext;
@@ -80,11 +80,11 @@ impl RouterUpstreamService for RouterUpstreamHandler {
                 "message sender does not match signed context",
             ));
         }
-        let options = req.options.unwrap_or_default();
+        let load_balance_strategy = req.options.unwrap_or_default().load_balance_strategy;
 
         let result = self
             .message_handler
-            .route_message(&ctx, &svid, message, options)
+            .route_message(&ctx, &svid, message, load_balance_strategy)
             .await
             .into_grpc()?;
 
@@ -92,7 +92,7 @@ impl RouterUpstreamService for RouterUpstreamHandler {
         let response = RouteMessageResponse {
             response_data: result.response_data,
             routed_endpoint: result.routed_endpoint,
-            metadata: Some(result.metadata),
+            metadata: Some(route_metadata(result.metadata)),
         };
 
         Ok(Response::new(response))
@@ -127,11 +127,11 @@ impl RouterUpstreamService for RouterUpstreamHandler {
                 "Event is required"
             )
         })?;
-        let options = req.options.unwrap_or_default();
+        let load_balance_strategy = req.options.unwrap_or_default().load_balance_strategy;
 
         let result = self
             .event_handler
-            .route_event(&ctx, &svid, event, options)
+            .route_event(&ctx, &svid, event, load_balance_strategy)
             .await
             .into_grpc()?;
 
@@ -139,7 +139,7 @@ impl RouterUpstreamService for RouterUpstreamHandler {
         let response = RouteEventResponse {
             response_data: result.response_data,
             routed_endpoint: result.routed_endpoint,
-            metadata: Some(result.metadata),
+            metadata: Some(route_metadata(result.metadata)),
         };
 
         Ok(Response::new(response))
@@ -162,18 +162,18 @@ impl RouterUpstreamService for RouterUpstreamHandler {
                 "Ack is required"
             )
         })?;
-        let options = req.options.unwrap_or_default();
+        let load_balance_strategy = req.options.unwrap_or_default().load_balance_strategy;
 
         let result = self
             .ack_handler
-            .route_ack(&ctx, &svid, ack.into(), options)
+            .route_ack(&ctx, &svid, ack.into(), load_balance_strategy)
             .await
             .into_grpc()?;
 
         // 4. 构建响应
         let response = RouteAckResponse {
             routed_endpoint: result.routed_endpoint,
-            metadata: Some(result.metadata),
+            metadata: Some(route_metadata(result.metadata)),
         };
 
         Ok(Response::new(response))
@@ -196,11 +196,11 @@ impl RouterUpstreamService for RouterUpstreamHandler {
                 "Data is required"
             )
         })?;
-        let options = req.options.unwrap_or_default();
+        let load_balance_strategy = req.options.unwrap_or_default().load_balance_strategy;
 
         let result = self
             .data_handler
-            .route_data(&ctx, &svid, data.into(), options)
+            .route_data(&ctx, &svid, data.into(), load_balance_strategy)
             .await
             .into_grpc()?;
 
@@ -208,9 +208,26 @@ impl RouterUpstreamService for RouterUpstreamHandler {
         let response = RouteDataResponse {
             response_data: result.response_data,
             routed_endpoint: result.routed_endpoint,
-            metadata: Some(result.metadata),
+            metadata: Some(route_metadata(result.metadata)),
         };
 
         Ok(Response::new(response))
+    }
+}
+
+fn route_metadata(timing: crate::application::dto::RouteTiming) -> RouteMetadata {
+    RouteMetadata {
+        route_duration_ms: timing.route_duration_ms,
+        business_duration_ms: timing.business_duration_ms,
+        decision_duration_ms: timing.decision_duration_ms,
+        from_cache: false,
+        decision_details: [
+            ("svid".to_string(), timing.svid),
+            (
+                "load_balance_strategy".to_string(),
+                timing.load_balance_strategy.to_string(),
+            ),
+        ]
+        .into(),
     }
 }

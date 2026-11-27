@@ -6,7 +6,6 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use flare_grpc_proto::signaling::router::RouteOptions;
 use flare_im_server_runtime::context::{Context, ContextExt};
 use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
 use flare_im_server_runtime::flare_err;
@@ -64,7 +63,7 @@ impl MessageRoutingHandler {
         ctx: &Context,
         svid: &str,
         message: Message,
-        route_options: RouteOptions,
+        load_balance_strategy: i32,
     ) -> Result<MessageRouteResult> {
         ctx.ensure_not_cancelled().map_err(|e| {
             flare_err!(
@@ -136,7 +135,7 @@ impl MessageRoutingHandler {
                 business_duration.as_millis() as i64,
                 decision_duration.as_millis() as i64,
                 svid,
-                route_options.load_balance_strategy,
+                load_balance_strategy,
             ),
         })
     }

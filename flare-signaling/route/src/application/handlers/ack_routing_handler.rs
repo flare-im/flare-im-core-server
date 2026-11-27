@@ -3,7 +3,6 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use flare_grpc_proto::signaling::router::RouteOptions;
 use flare_im_server_runtime::context::Context;
 use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
 use flare_im_server_runtime::flare_err;
@@ -28,7 +27,7 @@ impl AckRoutingHandler {
         ctx: &Context,
         svid: &str,
         ack: ClientAck,
-        route_options: RouteOptions,
+        load_balance_strategy: i32,
     ) -> Result<MessageRouteResult> {
         let start_time = Instant::now();
         let decision_duration = start_time.elapsed();
@@ -66,7 +65,7 @@ impl AckRoutingHandler {
                 total_duration.as_millis() as i64,
                 decision_duration.as_millis() as i64,
                 svid,
-                route_options.load_balance_strategy,
+                load_balance_strategy,
             ),
         })
     }
