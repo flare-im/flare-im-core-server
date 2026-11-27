@@ -236,7 +236,7 @@ async fn archive_claims_conversation_scoped_receipts_in_an_initializer_built_dat
     pool.close().await;
 }
 async fn check_archive(pool: PgPool) {
-    let schema = include_str!("../../../../../migrations/0001_baseline.sql");
+    let schema = include_str!("../../../../../initial/schema.sql");
     let start = schema.find("CREATE TABLE messages (").unwrap();
     let end = schema.find("SELECT create_hypertable('messages'").unwrap();
     sqlx::raw_sql(&schema[start..end])
@@ -249,24 +249,23 @@ async fn check_archive(pool: PgPool) {
         .execute(&pool)
         .await
         .unwrap();
-    sqlx::raw_sql(include_str!(
-        "../../../../../migrations/0012_20261015_core_audit_outbox.sql"
-    ))
-    .execute(&pool)
-    .await
-    .unwrap();
-    sqlx::raw_sql(include_str!(
-        "../../../../../migrations/0020_20261104_message_idempotency_ledger.sql"
-    ))
-    .execute(&pool)
-    .await
-    .unwrap();
-    sqlx::raw_sql(include_str!(
-        "../../../../../migrations/0032_20261118_conversation_send_idempotency.sql"
-    ))
-    .execute(&pool)
-    .await
-    .unwrap();
+    for (start, end) in [
+        (
+            "CREATE TABLE core_audit_outbox (",
+            "CREATE TABLE media_read_grants (",
+        ),
+        (
+            "CREATE TABLE message_idempotency_ledger (",
+            "CREATE TABLE tenant_client_policy (",
+        ),
+    ] {
+        let from = schema.find(start).unwrap();
+        let to = from + schema[from..].find(end).unwrap();
+        sqlx::raw_sql(&schema[from..to])
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
     let store = ArchiveRepo::from_pool(pool.clone());
     let (signer, verifier, ctx) = keys();
     let prepare = |id: &str| {

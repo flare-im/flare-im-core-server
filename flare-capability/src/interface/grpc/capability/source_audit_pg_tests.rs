@@ -126,28 +126,24 @@ where
     );
     let run = pool.clone();
     let outcome = tokio::spawn(async move {
-        let baseline = include_str!("../../../../../migrations/0001_baseline.sql");
-        let start = baseline.find("CREATE TABLE hook_configs").unwrap();
-        let end = baseline
-            .find("-- FLARE_EXTRACT:END_HOOK_CAPABILITY")
-            .unwrap();
-        sqlx::raw_sql(&baseline[start..end])
-            .execute(&*run)
-            .await
-            .unwrap();
-        sqlx::raw_sql(include_str!(
-            "../../../../../migrations/0012_20261015_core_audit_outbox.sql"
-        ))
-        .execute(&*run)
-        .await
-        .unwrap();
-        // 0024 gives hook_configs its current shape and the scope versions the repository bumps.
-        sqlx::raw_sql(include_str!(
-            "../../../../../migrations/0024_20261107_hook_runtime_unification.sql"
-        ))
-        .execute(&*run)
-        .await
-        .unwrap();
+        let schema = include_str!("../../../../../initial/schema.sql");
+        for (start, end) in [
+            (
+                "CREATE TABLE hook_configs",
+                "-- FLARE_EXTRACT:END_HOOK_CAPABILITY",
+            ),
+            (
+                "CREATE TABLE core_audit_outbox (",
+                "CREATE TABLE media_read_grants (",
+            ),
+        ] {
+            let from = schema.find(start).unwrap();
+            let to = from + schema[from..].find(end).unwrap();
+            sqlx::raw_sql(&schema[from..to])
+                .execute(&*run)
+                .await
+                .unwrap();
+        }
         work(run, url).await;
     })
     .await;

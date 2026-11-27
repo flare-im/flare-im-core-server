@@ -23,13 +23,17 @@ async fn event_activation_survives_renewals_and_advances_on_new_body_grants_and_
         projected_revision bigint DEFAULT 1,updated_at bigint DEFAULT 1);
         INSERT INTO plugin_app_states(app_id,binding_id) VALUES('app','grant');")
         .execute(&mut *tx).await.unwrap();
-    sqlx::raw_sql(include_str!(concat!(
+    let schema_sql = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../migrations/0028_20261108_plugin_event_activation.sql"
-    )))
-    .execute(&mut *tx)
-    .await
-    .unwrap();
+        "/../initial/schema.sql"
+    ));
+    let activation = schema_sql
+        .find("ALTER TABLE plugin_app_states ADD COLUMN IF NOT EXISTS event_active_since_ms")
+        .expect("event activation DDL in initial/schema.sql");
+    sqlx::raw_sql(&schema_sql[activation..])
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     let first: i64 = sqlx::query_scalar("SELECT event_active_since_ms FROM plugin_app_states")
         .fetch_one(&mut *tx)
         .await

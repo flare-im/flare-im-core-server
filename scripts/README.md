@@ -137,9 +137,7 @@ PLUGIN_SMOKE_DIR=/tmp/plugin-smoke ./scripts/smoke_plugin_lifecycle.sh
 | 脚本 | 说明 | 用途 |
 |------|------|------|
 | `check_services.sh` | 检查服务状态 | 验证服务是否正常运行 |
-| `check_schema_parity.sh` | 只读校验迁移账本与完整逻辑结构 | 显式 DATABASE_URL/PG*；缺账本、pending、断连、checksum/结构漂移均失败；不混入 IM Server SQL |
 | `start_client.sh` | 启动客户端 | 快速启动聊天客户端 |
-| `migrate_db.sh` | Core 原子迁移账本 | migrations/*.sql；非破坏性升级，不执行 init.sql |
 | `dev_reset_db.sh` | 显式开发重置 | 删除 Core 数据；仅 make dev-reset + FLARE_ALLOW_DEV_RESET=1 |
 | `backfill_conversation_last_message_seq.sql` | 会话 `last_message_seq` 存量回填 | 按租户对齐、只升不降、可重复执行；用法与不覆盖的范围见文件头 |
 | `smoke_message_flow.sh` | 消息流烟测 | 经 Edge 发送一条消息，检查会话回读、落库与 ledger；`--mode grpc` 带签名直连 Message Ingest，只读数据库回读 |
@@ -357,18 +355,10 @@ SMOKE_PG_CONTAINER=<postgres 容器名> \
 
 ---
 
-## 数据库迁移
+## 数据库初始化
 
-### 账本迁移（空库或严格匹配的旧基线）
-
-```bash
-# 先通过安全环境设置 DATABASE_URL，或设置 PGHOST/PGPORT/PGUSER/PGDATABASE。
-bash scripts/migrate_db.sh
-bash scripts/check_schema_parity.sh
-```
-
-维护窗口内运行；DDL 与 SHA-256 账本一起提交。旧库只在完整结构与历史数据安全门禁通过后登记 baseline；不能凭表存在或版本标签跳过。
-详见 [迁移工具](../tools/flare-migrate/README.md)。不要用 SQLx CLI 创建另一套账本，也不要把 deploy/init.sql 当升级脚本。
+发布前只有一个初始模型：全新库用 `flare-core-initialize` 按 `initial/schema.sql` 建（见 `initial/README.md`）；
+已有的开发 / 测试库改结构后直接重建，不写迁移。不要把 deploy/init.sql 当升级脚本。
 
 ---
 

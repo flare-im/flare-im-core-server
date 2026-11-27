@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # 重复索引门禁：同一张表上不能有两个列定义完全相同的索引。
 #
-# 为什么会出现：init.sql（全新部署）与 migrations/（已部署增量）各写了一份同一个索引，
-# 但用了**不同的名字**，于是 `IF NOT EXISTS` 去重不掉。跑过迁移的库再跑 init.sql
-# 就会建出两份完全相同的索引——查询用不上第二份，写入却要维护两遍。
+# 为什么会出现：同一个索引在 SQL 里写了两份，用了**不同的名字**，于是 `IF NOT EXISTS`
+# 去重不掉，库里会建出两份完全相同的索引——查询用不上第二份，写入却要维护两遍。
 # 线上实测撞到两处：events(tenant_id,conversation_id,seq) 与
 # flare_moments_visibility_rules(tenant_id,peer_id,rule_kind)。
 #

@@ -22,7 +22,7 @@ Hook 更新现在真正保存名称；数字 ID 删除直接按不可变 ID 删�
 
 Hook DB 提交在运行时 reload 之前。reload 失败意味着运行态尚未确认，不得删除已经提交事实的审计证据；调用结果与源效果分别表达，不能把RPC错误一概解释为没有业务提交。
 
-`migrations/0012_20261015_core_audit_outbox.sql` 是最终初始化的源 DDL 输入。本批不在存量开发库应用迁移，不做旧版本兼容/回切，也没有安装新服务。R6源规格已声明该 DDL、Capability 发布用途和 Core 未覆盖列表，仍 `installable=false`。
+`core_audit_outbox` 的 DDL 在单一初始模型 `initial/schema.sql` 里。本批不在存量开发库应用迁移，不做旧版本兼容/回切，也没有安装新服务。R6源规格已声明该 DDL、Capability 发布用途和 Core 未覆盖列表，仍 `installable=false`。
 
 ## 相关验证与边界
 

@@ -1,4 +1,4 @@
-//! `tenant_client_policy` (migrations/0023) and `tenant_notice_outbox`. The row and the notices its
+//! `tenant_client_policy` (initial/schema.sql) and `tenant_notice_outbox`. The row and the notices its
 //! watermarks owe commit together; `flare.*` notices leave through the outbox only.
 use std::sync::Arc;
 use std::time::Duration;

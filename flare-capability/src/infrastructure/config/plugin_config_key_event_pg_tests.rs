@@ -37,19 +37,24 @@ async fn event_activation_secret_record_delivery_keeps_the_accepted_backlog() {
             .await
             .unwrap(),
     );
+    // The plugin projection and registry tables, then the event activation boundary.
+    let schema_sql = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../initial/schema.sql"
+    ));
+    let section = |start: &str, end: &str| {
+        let from = schema_sql.find(start).expect(start);
+        let to = from + schema_sql[from..].find(end).expect(end);
+        &schema_sql[from..to]
+    };
     for ddl in [
-        include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../migrations/0025_20261107_plugin_registry.sql"
-        )),
-        include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../migrations/0026_20261107_plugin_development.sql"
-        )),
-        include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../migrations/0028_20261108_plugin_event_activation.sql"
-        )),
+        section(
+            "CREATE TABLE IF NOT EXISTS plugin_authorization_snapshots (",
+            "CREATE TABLE core_audit_outbox (",
+        ),
+        &schema_sql[schema_sql
+            .find("ALTER TABLE plugin_app_states ADD COLUMN IF NOT EXISTS event_active_since_ms")
+            .expect("event activation DDL")..],
     ] {
         sqlx::raw_sql(ddl).execute(pool.as_ref()).await.unwrap();
     }
@@ -141,13 +146,6 @@ async fn event_activation_secret_record_delivery_keeps_the_accepted_backlog() {
         authorization::TenantPluginGrant,
         runtime::{PluginProjection, ProjectedLifecycle, ProjectedPlugin},
     };
-    sqlx::raw_sql(include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../migrations/0017_20261022_plugin_projection_tables.sql"
-    )))
-    .execute(pool.as_ref())
-    .await
-    .unwrap();
     let projection = PluginProjection {
         tenant_id: "app".into(),
         organization_id: Some("org".into()),

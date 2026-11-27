@@ -11,19 +11,6 @@ env:
   RUSTFLAGS: -D warnings
 
 jobs:
-  # 迁移账本的源码测试单独成 job：它不需要编译，失败原因也与 Rust 门禁无关。
-  # 放在 fmt / clippy / test 的第一步时，它一红，后面所有 Rust 门禁就都不跑了：
-  # 迁移 0012 起没有补审定的 schema 画像（见 tools/flare-migrate/README.md 里
-  # 「When a new migration changes the shape」一段），这一步因此一直红，
-  # 同期 clippy / test 里的问题也就一起被盖住了。
-  migration-ledger:
-    name: Core migration ledger source tests
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Core migration ledger source tests
-        run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tools/flare-migrate -p test_unit.py -v
-
   check:
     name: fmt / clippy / test
     runs-on: ubuntu-latest
@@ -186,9 +173,8 @@ jobs:
       - name: 校验数据库连接预算
         run: ./scripts/check_pg_connection_budget.sh
 
-      # init.sql 与 migrations/ 各写一份同一个索引却用了不同的名字时，
-      # IF NOT EXISTS 去重不掉，跑过迁移的库会建出两份完全相同的索引：
-      # 查询只用一个，写入维护两个。线上实测撞到两处。
+      # 同一个索引写了两份不同的名字时，IF NOT EXISTS 去重不掉，库里会建出两份
+      # 完全相同的索引：查询只用一个，写入维护两个。线上实测撞到两处。
       - name: 校验重复索引
         run: ./scripts/check_duplicate_indexes.sh
 

@@ -9,7 +9,7 @@
 //!
 //! 需要 `FLARE_CORE_CONVERSATION_TEST_DATABASE_URL`（任意可建 schema 的 PostgreSQL）。用例标了
 //! `#[ignore]`：默认的 `cargo test` 只记为 ignored，`-- --ignored` 显式运行时变量必须已设置，
-//! 否则直接失败。表结构取自 `migrations/0001_baseline.sql`，建在独立 schema 里，跑完整个删掉。
+//! 否则直接失败。表结构取自 `initial/schema.sql`，建在独立 schema 里，跑完整个删掉。
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -84,10 +84,8 @@ fn test_config() -> Arc<ConversationConfig> {
     })
 }
 
-fn migration(name: &str) -> String {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../migrations")
-        .join(name);
+fn initial_schema() -> String {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../initial/schema.sql");
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()))
 }
 
@@ -97,7 +95,7 @@ fn backfill_script() -> String {
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()))
 }
 
-/// 从基线迁移里原样取出一张表的建表语句（到第一个独占一行的 `);`）。
+/// 从初始模型里原样取出一张表的建表语句（到第一个独占一行的 `);`）。
 fn create_table(baseline: &str, table: &str) -> String {
     let start = baseline
         .find(&format!("CREATE TABLE {table} ("))
@@ -130,7 +128,7 @@ async fn isolated_schema(url: &str) -> (PgPool, PgPool, String) {
         .connect(url)
         .await
         .unwrap();
-    let baseline = migration("0001_baseline.sql");
+    let baseline = initial_schema();
     let ddl = [
         create_table(&baseline, "messages"),
         create_table(&baseline, "conversations"),

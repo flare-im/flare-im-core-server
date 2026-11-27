@@ -3,7 +3,7 @@
 //!
 //! 需要 `FLARE_CORE_CONVERSATION_TEST_DATABASE_URL`（任意可建 schema 的 PostgreSQL）。用例标了
 //! `#[ignore]`：默认的 `cargo test` 只记为 ignored，`-- --ignored` 显式运行时变量必须已设置。
-//! 表结构取自 `migrations/0001_baseline.sql` 与后续迁移（含 0030），建在独立 schema 里，跑完整个删掉。
+//! 表结构取自 `initial/schema.sql`，建在独立 schema 里，跑完整个删掉。
 
 use std::sync::Arc;
 
@@ -67,14 +67,12 @@ fn test_config() -> Arc<ConversationConfig> {
     })
 }
 
-fn migration(name: &str) -> String {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../migrations")
-        .join(name);
+fn initial_schema() -> String {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../initial/schema.sql");
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()))
 }
 
-/// 从基线迁移里原样取出一张表的建表语句（到第一个独占一行的 `);`）。
+/// 从初始模型里原样取出一张表的建表语句（到第一个独占一行的 `);`）。
 fn create_table(baseline: &str, table: &str) -> String {
     let start = baseline
         .find(&format!("CREATE TABLE {table} ("))
@@ -107,16 +105,20 @@ async fn isolated_schema(url: &str) -> (PgPool, PgPool, String) {
         .connect(url)
         .await
         .unwrap();
-    let baseline = migration("0001_baseline.sql");
+    let baseline = initial_schema();
     let ddl = [
         create_table(&baseline, "messages"),
         create_table(&baseline, "conversations"),
         create_table(&baseline, "conversation_participants"),
-        migration("0003_20260810_add_participant_visible_from_seq.sql"),
-        migration("0004_20260812_add_participant_mention_only.sql"),
-        migration("0021_20261103_conversation_history_clear.sql"),
-        migration("0006_20260901_participants_joined_at_index.sql"),
-        migration("0030_20261111_user_notification_settings.sql"),
+        baseline
+            .lines()
+            .filter(|line| {
+                line.contains("idx_conversation_participants_conv_joined ON")
+                    || line.contains("idx_conversation_participants_notify_all ON")
+            })
+            .collect::<Vec<_>>()
+            .join("\n"),
+        create_table(&baseline, "user_notification_settings"),
     ]
     .join("\n");
     sqlx::raw_sql(&ddl).execute(&pool).await.unwrap();

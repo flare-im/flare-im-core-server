@@ -96,14 +96,17 @@ def main():
         created = True
         def sql(statement):
             return checked(['psql', *address, '-X', '-qAt', '-d', db, '-v', 'ON_ERROR_STOP=1', '-f', '-'], input=statement.encode()).decode().strip()
-        baseline = (ROOT / 'migrations/0001_baseline.sql').read_text()
+        schema = (ROOT / 'initial/schema.sql').read_text()
         for table in ('tenants', 'conversations', 'conversation_participants'):
-            statements = re.findall(rf'^CREATE TABLE {table} \(\n.*?^\);', baseline, flags=re.M | re.S)
+            statements = re.findall(rf'^CREATE TABLE {table} \(\n.*?^\);', schema, flags=re.M | re.S)
             if len(statements) != 1:
-                raise RuntimeError('baseline fixture shape changed')
+                raise RuntimeError('initial schema fixture shape changed')
             sql(statements[0])
         sql('CREATE INDEX ON conversation_participants(tenant_id,conversation_id,joined_at,user_id);')
-        checked(['psql', *address, '-X', '-d', db, '-v', 'ON_ERROR_STOP=1', '-1', '-f', str(ROOT / 'migrations/0010_20261004_credential_projection.sql')])
+        credentials = re.findall(r'^CREATE TABLE IF NOT EXISTS credential_projection_versions \(\n.*?^CREATE INDEX IF NOT EXISTS credential_keys_app_idx [^\n]*$', schema, flags=re.M | re.S)
+        if len(credentials) != 1:
+            raise RuntimeError('initial schema credential shape changed')
+        sql(credentials[0])
         user = sql('SELECT current_user;')
         password = os.environ.get('PGPASSWORD')
         credential = quote(user, safe='') + (':' + quote(password, safe='') if password else '')

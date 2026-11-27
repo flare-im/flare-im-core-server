@@ -12,6 +12,13 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def credential_ddl():
+    """The credential projection tables, as initial/schema.sql defines them."""
+    schema = (ROOT / 'initial/schema.sql').read_text()
+    start = schema.index('CREATE TABLE IF NOT EXISTS credential_projection_versions (')
+    return schema[start:schema.index('-- Authenticated control-plane plugin snapshots', start)]
+
+
 def main():
     host = os.environ.get('PGHOST', '/tmp')
     if (host not in ('/tmp', 'localhost', '127.0.0.1', '::1')
@@ -27,10 +34,9 @@ def main():
     try:
         subprocess.run(['createdb', *address, name], check=True, timeout=15)
         created = True
-        for path in [ROOT / 'migrations/0010_20261004_credential_projection.sql']:
-            subprocess.run(['psql', *address, '-X', '-d', name, '-v', 'ON_ERROR_STOP=1',
-                            '-1', '-f', str(path)], check=True, stdout=subprocess.DEVNULL,
-                           stderr=subprocess.PIPE, timeout=20)
+        subprocess.run(['psql', *address, '-X', '-d', name, '-v', 'ON_ERROR_STOP=1',
+                        '-1', '-f', '-'], input=credential_ddl().encode(), check=True,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=20)
         subprocess.run(['psql', *address, '-X', '-d', name, '-v', 'ON_ERROR_STOP=1', '-c',
                         f"CREATE TABLE flare_credential_test_fixture(token TEXT); INSERT INTO flare_credential_test_fixture VALUES('{name}')"],
                        check=True, stdout=subprocess.DEVNULL, timeout=10)

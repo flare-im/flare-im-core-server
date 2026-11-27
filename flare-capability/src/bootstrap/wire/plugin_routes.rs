@@ -40,7 +40,7 @@ pub(super) fn runtime_authorization(
 }
 
 /// The platform card path and the entity lifecycle outbox (plugin platform v2 §1, §3), on a
-/// database. The bindings check card actions; the outbox (migration 0018, checked at startup)
+/// database. The bindings check card actions; the outbox (initial/schema.sql, checked at startup)
 /// carries `recalled` and `post_failed` notifications, delivered by [`lifecycle_worker`]. Posting
 /// needs `FLARE_CORE_PLUGIN_CARD_INGEST_URL` (Message Ingest), `FLARE_CORE_CAPABILITY_CTX_PRIVATE_KEY`
 /// (Capability's own context key, `kid=capability`), `FLARE_CORE_PLUGIN_RESOURCE_CONVERSATION_URL` and
@@ -60,7 +60,7 @@ pub(super) async fn card_posting(
     };
     let outbox = PostgresEntityLifecycleOutbox { pool: pool.clone() };
     outbox.check_schema().await.map_err(|_| {
-        FlareError::system("plugin_entity_lifecycle_outbox missing (migration 0018 applied?)")
+        FlareError::system("plugin_entity_lifecycle_outbox missing (database not initialised from initial/schema.sql?)")
     })?;
     let outbox: Arc<dyn EntityLifecycleOutbox> = Arc::new(outbox);
     let bindings: Arc<dyn PluginEntityBindingStore> =

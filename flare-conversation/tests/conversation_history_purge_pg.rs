@@ -179,7 +179,7 @@ async fn ids(
     .unwrap()
 }
 
-/// 独立 schema：清理与未读重算会碰到的列与主键，与 migrations/0001_baseline.sql 一致
+/// 独立 schema：清理与未读重算会碰到的列与主键，与 initial/schema.sql 一致
 /// （不依赖 TimescaleDB）。返回（管理连接, 绑定该 schema 的池, schema 名）。
 async fn isolated_schema(url: &str) -> (PgPool, PgPool, String) {
     let admin = PgPool::connect(url).await.expect("connect test database");
@@ -278,17 +278,14 @@ async fn clear_for_everyone_advances_only_the_target_conversation_cutoff() {
         ALTER TABLE conversations ADD COLUMN last_message_seq BIGINT;
         ALTER TABLE conversations ADD COLUMN updated_at TIMESTAMPTZ;
         ALTER TABLE conversations ADD COLUMN lifecycle_state TEXT NOT NULL DEFAULT 'active';
+        ALTER TABLE conversations ADD COLUMN history_cleared_through_seq BIGINT NOT NULL DEFAULT 0;
+        ALTER TABLE conversation_participants
+            ADD COLUMN history_cleared_through_seq BIGINT NOT NULL DEFAULT 0;
         INSERT INTO conversations (tenant_id, conversation_id) VALUES ('a', 'group'), ('b', 'group');
         INSERT INTO conversation_participants (tenant_id, conversation_id, user_id, unread_count)
         VALUES ('a', 'group', 'bob', 2), ('b', 'group', 'bob', 1);
         "#,
     )
-    .execute(&pool)
-    .await
-    .unwrap();
-    sqlx::raw_sql(include_str!(
-        "../../migrations/0021_20261103_conversation_history_clear.sql"
-    ))
     .execute(&pool)
     .await
     .unwrap();

@@ -173,7 +173,7 @@ impl OperationStore {
         }
         if status_int == MessageStatus::Recalled as i32 {
             // 撤回的插件卡片不再接收共享状态，针对它的插件调用也被拒绝（Capability 读这一列）。
-            // 同一条语句给插件写生命周期通知（outbox，migrations/0018）：撤回与通知一起提交，
+            // 同一条语句给插件写生命周期通知（outbox，initial/schema.sql）：撤回与通知一起提交，
             // Capability 之后至少一次调用插件的 entityLifecycle.unbound（reason recalled），插件取消
             // 投票、退回红包。走 (tenant_id, server_msg_id) 索引；不是插件卡片的消息命中零行，
             // 重复的撤回事件不再命中（recalled_at 已写），通知也只有一条。
@@ -661,7 +661,7 @@ impl OperationStore {
     ///
     /// 幂等：一行的自然身份是（租户，会话，seq，消息）——操作事件在事件流里以（租户，会话，seq）为键，
     /// 已读回执一个事件对应多条消息。各 handler 先记操作历史、再写事件流，写事件流失败后的重投会再走到
-    /// 这里，唯一索引 `idx_message_operation_history_event_identity`（迁移 0009）让重复的一行不再写入。
+    /// 这里，唯一索引 `idx_message_operation_history_event_identity`（initial/schema.sql）让重复的一行不再写入。
     /// 没有会话 ID 的事件不落事件流，也没有身份可判重，两列记 NULL（与迁移前的存量行一样不受约束）。
     pub async fn append_event(
         &self,

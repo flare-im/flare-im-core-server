@@ -58,49 +58,27 @@ async fn the_writer_stores_one_message_per_client_message_and_expires_ledger_row
 }
 
 async fn create_schema(pool: &PgPool) {
-    let baseline = include_str!("../../../migrations/0001_baseline.sql");
-    let start = baseline.find("CREATE TABLE messages (").unwrap();
-    let end = baseline
-        .find("SELECT create_hypertable('messages'")
-        .unwrap();
-    sqlx::raw_sql(&baseline[start..end])
+    let schema = include_str!("../../../initial/schema.sql");
+    let start = schema.find("CREATE TABLE messages (").unwrap();
+    let end = schema.find("SELECT create_hypertable('messages'").unwrap();
+    sqlx::raw_sql(&schema[start..end])
         .execute(pool)
         .await
         .expect("messages table");
-    let start = baseline
-        .find("CREATE TABLE message_write_ledger (")
-        .unwrap();
-    let end = start + baseline[start..].find("\n);").unwrap() + 3;
-    sqlx::raw_sql(&baseline[start..end])
+    let start = schema.find("CREATE TABLE message_write_ledger (").unwrap();
+    let end = start + schema[start..].find("\n);").unwrap() + 3;
+    sqlx::raw_sql(&schema[start..end])
         .execute(pool)
         .await
         .expect("message write ledger");
-    sqlx::raw_sql(include_str!(
-        "../../../migrations/0020_20261104_message_idempotency_ledger.sql"
-    ))
-    .execute(pool)
-    .await
-    .expect("migration 0020 applies");
-    sqlx::raw_sql("INSERT INTO message_idempotency_ledger VALUES ('migration-tenant', 'alice', 'shared', 'a', 'kept-receipt', 1, 4, now());
-        INSERT INTO messages (tenant_id, server_id, conversation_id, client_msg_id, sender_id, source, seq, timestamp, conversation_type, message_type, status, created_at)
-        VALUES ('migration-tenant', 'first-b', 'b', 'shared', 'alice', 1, 2, now(), 2, 1, 2, now() - interval '1 minute'),
-               ('migration-tenant', 'retry-b', 'b', 'shared', 'alice', 1, 3, now(), 2, 1, 2, now());")
-        .execute(pool).await.unwrap();
-    sqlx::raw_sql(include_str!(
-        "../../../migrations/0032_20261118_conversation_send_idempotency.sql"
-    ))
-    .execute(pool)
-    .await
-    .expect("migration 0032 applies");
-    let receipts: Vec<(String, String)> = sqlx::query_as("SELECT conversation_id, server_id FROM message_idempotency_ledger WHERE tenant_id = 'migration-tenant' ORDER BY conversation_id")
-        .fetch_all(pool).await.unwrap();
-    assert_eq!(
-        receipts,
-        [
-            ("a".into(), "kept-receipt".into()),
-            ("b".into(), "first-b".into())
-        ]
-    );
+    let start = schema
+        .find("CREATE TABLE message_idempotency_ledger (")
+        .unwrap();
+    let end = schema.find("CREATE TABLE tenant_client_policy (").unwrap();
+    sqlx::raw_sql(&schema[start..end])
+        .execute(pool)
+        .await
+        .expect("message idempotency ledger");
 }
 
 fn ctx() -> Ctx {

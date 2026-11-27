@@ -1,7 +1,7 @@
 //! Locating a batch of messages on PostgreSQL (`MessageStorage::locate_messages`, behind
 //! `StorageMessageLookupService.LocateMessages`): one lookup answers where each stored message is,
 //! by server id only and within the caller's tenant. Needs `FLARE_CORE_STORAGE_TEST_DATABASE_URL`
-//! naming a disposable `flare_c2_*` database (`deploy/init.sql` or migrations 0001..); it writes
+//! naming a disposable `flare_c2_*` database (`deploy/init.sql` or `initial/schema.sql`); it writes
 //! and then deletes rows of two random tenants only.
 use std::sync::Arc;
 
@@ -30,7 +30,7 @@ async fn insert(pool: &PgPool, tenant: &str, conversation: &str, server_id: &str
 }
 
 #[tokio::test]
-#[ignore = "needs FLARE_CORE_STORAGE_TEST_DATABASE_URL (a disposable flare_c2_* database from deploy/init.sql or migrations)"]
+#[ignore = "needs FLARE_CORE_STORAGE_TEST_DATABASE_URL (a disposable flare_c2_* database from deploy/init.sql or initial/schema.sql)"]
 async fn a_batch_is_located_in_one_read_by_server_id_within_the_tenant() {
     let url = std::env::var(ENV_DATABASE_URL).expect(ENV_DATABASE_URL);
     let database = url.rsplit('/').next().unwrap_or_default();

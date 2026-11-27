@@ -439,7 +439,4 @@ capability、push proxy）直接设成上表地址，preflight 核对它们。
 `Dockerfile.partial` 不声明检查，增量镜像原样继承这一条，所以 118 这类单进程
 部署在换用 `ca9c41a` 之后的完整镜像或其增量镜像之前，必须先在 compose 里给
 每个服务关掉健康检查。
-一次性迁移镜像 `Dockerfile.migrate` 显式声明 `HEALTHCHECK NONE`：
-`flare-im-deploy/release/build_local.py` 对缺检查的常驻镜像和没写 NONE 的一次性
-镜像都直接拒绝。
 `python3 release/tests/test_runtime_image.py` 静态校验上述几处。

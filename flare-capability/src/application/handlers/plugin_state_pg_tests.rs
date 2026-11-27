@@ -557,13 +557,6 @@ async fn the_lifecycle_outbox_and_platform_bindings_hold_on_postgres() {
         .await
         .unwrap();
     assert!(name.starts_with("flare_c2_"), "refusing database {name}");
-    // The migrations apply over a database that already has the tables (IF NOT EXISTS).
-    for migration in [
-        include_str!("../../../../migrations/0017_20261022_plugin_projection_tables.sql"),
-        include_str!("../../../../migrations/0018_20261022_plugin_entity_lifecycle_outbox.sql"),
-    ] {
-        sqlx::raw_sql(migration).execute(&pool).await.unwrap();
-    }
     reset(&pool).await;
     let pool = Arc::new(pool);
     let outbox = PostgresEntityLifecycleOutbox { pool: pool.clone() };

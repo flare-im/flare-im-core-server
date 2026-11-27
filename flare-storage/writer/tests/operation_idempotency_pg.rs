@@ -3,9 +3,9 @@
 //! - 应用前判重：同一 `(tenant_id, conversation_id, seq)` 上已有同一个事件（重投）时跳过；已有的是另一个
 //!   事件时不应用、报不可重试的冲突（`HttpConflict`）。修复前只按键查、不比内容，另一个事件被静默吞掉。
 //! - 操作历史：各 handler 先记操作历史、再写事件流；写事件流失败后的重投再记一次时，按（租户，会话，seq，
-//!   消息）只留一行（迁移 0009 的唯一索引）。修复前每次重投多记一行。
+//!   消息）只留一行（initial/schema.sql 里的唯一索引）。修复前每次重投多记一行。
 //!
-//! 需要 `FLARE_CORE_STORAGE_TEST_DATABASE_URL`，指向已按 `migrations/`（`flare-migrate run`）或 `deploy/init.sql`
+//! 需要 `FLARE_CORE_STORAGE_TEST_DATABASE_URL`，指向已按 `initial/schema.sql` 或 `deploy/init.sql`
 //! 建好的库。用例标了 `#[ignore]`：默认的 `cargo test` 只记为 ignored，`-- --ignored` 显式运行时变量必须
 //! 已设置，否则直接失败。每次运行用新的会话与消息 ID，结束时删掉自己的行。
 
@@ -135,10 +135,10 @@ async fn stored_event_type(pool: &PgPool, conversation_id: &str, seq: i64) -> Op
 }
 
 #[tokio::test]
-#[ignore = "requires FLARE_CORE_STORAGE_TEST_DATABASE_URL pointing at a migrated Core database"]
+#[ignore = "requires FLARE_CORE_STORAGE_TEST_DATABASE_URL pointing at an initialised Core database"]
 async fn operation_events_are_deduplicated_by_content_and_history_rows_by_identity() {
     let url = std::env::var(ENV_DATABASE_URL)
-        .unwrap_or_else(|_| panic!("set {ENV_DATABASE_URL} to a migrated Core database"));
+        .unwrap_or_else(|_| panic!("set {ENV_DATABASE_URL} to an initialised Core database"));
     let pool = PgPool::connect(&url).await.expect("connect");
     assert_eq!(
         count(
@@ -149,7 +149,7 @@ async fn operation_events_are_deduplicated_by_content_and_history_rows_by_identi
         )
         .await,
         1,
-        "the database lacks migration 0009; run flare-migrate first"
+        "the database lacks idx_message_operation_history_event_identity; initialise it from initial/schema.sql"
     );
 
     let archive = Arc::new(PostgresMessageStore::from_pool(pool.clone()));

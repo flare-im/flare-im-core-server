@@ -8,7 +8,7 @@
 //!
 //! 需要 `FLARE_CORE_CONVERSATION_TEST_DATABASE_URL`（任意可建 schema 的 PostgreSQL）。用例标了
 //! `#[ignore]`：默认的 `cargo test` 只记为 ignored，`-- --ignored` 显式运行时变量必须已设置。
-//! 表结构取自 `migrations/0001_baseline.sql` 与后续迁移，建在独立 schema 里，跑完整个删掉。
+//! 表结构取自 `initial/schema.sql`，建在独立 schema 里，跑完整个删掉。
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -86,14 +86,12 @@ fn test_config() -> Arc<ConversationConfig> {
     })
 }
 
-fn migration(name: &str) -> String {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../migrations")
-        .join(name);
+fn initial_schema() -> String {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../initial/schema.sql");
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()))
 }
 
-/// 从基线迁移里原样取出一张表的建表语句（到第一个独占一行的 `);`）。
+/// 从初始模型里原样取出一张表的建表语句（到第一个独占一行的 `);`）。
 fn create_table(baseline: &str, table: &str) -> String {
     let start = baseline
         .find(&format!("CREATE TABLE {table} ("))
@@ -104,7 +102,7 @@ fn create_table(baseline: &str, table: &str) -> String {
     format!("{};", &baseline[start..start + end + 2])
 }
 
-/// 基线里给 `table` 建索引的语句（读路径依赖的索引与线上一致）。
+/// 初始模型里给 `table` 建索引的语句（读路径依赖的索引与线上一致）。
 fn indexes(baseline: &str, table: &str) -> String {
     baseline
         .lines()
@@ -135,7 +133,7 @@ async fn isolated_schema(url: &str) -> (PgPool, PgPool, String) {
         .connect(url)
         .await
         .unwrap();
-    let baseline = migration("0001_baseline.sql");
+    let baseline = initial_schema();
     let ddl = [
         create_table(&baseline, "messages"),
         create_table(&baseline, "message_visibility"),
@@ -144,11 +142,7 @@ async fn isolated_schema(url: &str) -> (PgPool, PgPool, String) {
         create_table(&baseline, "conversation_participants"),
         indexes(&baseline, "conversation_participants"),
         create_table(&baseline, "user_sync_cursor"),
-        migration("0003_20260810_add_participant_visible_from_seq.sql"),
-        migration("0004_20260812_add_participant_mention_only.sql"),
-        migration("0006_20260901_participants_joined_at_index.sql"),
-        migration("0021_20261103_conversation_history_clear.sql"),
-        migration("0030_20261111_user_notification_settings.sql"),
+        create_table(&baseline, "user_notification_settings"),
     ]
     .join("\n");
     sqlx::raw_sql(&ddl).execute(&pool).await.unwrap();
@@ -1272,33 +1266,29 @@ async fn lifecycle_archive_converges_through_incremental_bootstrap_and_keeps_his
         .unwrap_or_else(|_| panic!("set {ENV_DATABASE_URL} to a disposable PostgreSQL instance"));
     let (admin, pool, schema) = isolated_schema(&url).await;
     let group = generate_group_conversation_id("archive-live");
-    let legacy = generate_group_conversation_id("archive-legacy");
     let suspended = generate_group_conversation_id("archive-suspended");
     let alice = user("alice");
     let bob = user("bob");
-    for id in [&group, &legacy, &suspended] {
+    for id in [&group, &suspended] {
         conversation(&pool, id, 2).await;
         member(&pool, id, "alice", 0, false, false).await;
     }
     member(&pool, &group, "bob", 0, false, false).await;
     message(&pool, &group, "historic-message", 1, "alice", 1).await;
     sqlx::query(
-        "UPDATE conversations SET lifecycle_state = 'suspended' WHERE conversation_id IN ($1, $2)",
+        "UPDATE conversations SET lifecycle_state = 'suspended' WHERE conversation_id = $1",
     )
-    .bind(&legacy)
     .bind(&suspended)
     .execute(&pool)
     .await
     .unwrap();
-    sqlx::query("UPDATE conversations SET attributes = jsonb_build_object('im_state', 'group_dissolved') WHERE conversation_id = $1")
-        .bind(&legacy).execute(&pool).await.unwrap();
     sqlx::raw_sql("UPDATE conversations SET updated_at = '2020-01-01'; UPDATE conversation_participants SET updated_at = '2020-01-01', joined_at = '2020-01-01'; UPDATE messages SET timestamp = '2020-01-01';")
         .execute(&pool).await.unwrap();
 
     let repo = PostgresConversationRepository::new(Arc::new(pool.clone()), test_config());
     let cursor = std::collections::HashMap::new();
     let original = repo.load_bootstrap(&alice, &cursor, 0).await.unwrap();
-    assert_eq!(original.summaries.len(), 3);
+    assert_eq!(original.summaries.len(), 2);
     assert!(
         original
             .summaries
@@ -1345,15 +1335,9 @@ async fn lifecycle_archive_converges_through_incremental_bootstrap_and_keeps_his
     )
     .await
     .unwrap();
-    sqlx::raw_sql(&migration(
-        "0022_20261105_archive_legacy_dissolved_groups.sql",
-    ))
-    .execute(&pool)
-    .await
-    .unwrap();
 
     let delta = repo.load_bootstrap(&alice, &cursor, since).await.unwrap();
-    assert_eq!(delta.summaries.len(), 2);
+    assert_eq!(delta.summaries.len(), 1);
     assert!(
         delta
             .summaries
@@ -1370,12 +1354,6 @@ async fn lifecycle_archive_converges_through_incremental_bootstrap_and_keeps_his
         Some("Renamed archived group")
     );
     assert_eq!(summary.last_message_id.as_deref(), Some("historic-message"));
-    assert!(
-        delta
-            .summaries
-            .iter()
-            .any(|summary| summary.conversation_id == legacy)
-    );
     assert_eq!(
         repo.get_conversation(&alice, &suspended)
             .await

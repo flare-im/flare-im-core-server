@@ -1,5 +1,5 @@
 -- ============================================================================
--- Flare IM Core 开发重置快照（仅 make dev-reset；生产使用 migrations/ 账本）
+-- Flare IM Core 开发重置快照（仅 make dev-reset；全新部署用 initial/ 与 flare-core-initialize）
 -- ============================================================================
 -- 设计依据:
 --   - common/message.proto   (Message, MessageStatus, MessageSource, MessageType, MessageTimeline, MessageReadRecord)
@@ -10,9 +10,9 @@
 --   - storage.proto         (StoreMessage, VisibilityStatus)
 --   - flare-capability: hook_configs / hook_executions（Hook 控制面，运行时在 Message Ingest）；capability_*（CapabilityService 策略）
 -- 数据库: PostgreSQL + TimescaleDB
--- 维护约定: 生产 DDL 只追加 migrations/*.sql；本文件同步最新开发快照，不用于升级已有数据库。
+-- 维护约定: 结构以 initial/schema.sql 为准；本文件同步最新开发快照，不用于升级已有数据库。
 
--- Hash-only credential read model (migration 0010); dev reset only.
+-- Hash-only credential read model; dev reset only.
 DROP TABLE IF EXISTS credential_keys CASCADE;
 DROP TABLE IF EXISTS credential_projection_versions CASCADE;
 CREATE TABLE credential_projection_versions (
@@ -33,9 +33,6 @@ CREATE INDEX credential_keys_app_idx ON credential_keys(app_id);
 -- ============================================================================
 
 CREATE EXTENSION IF NOT EXISTS timescaledb;
-
--- dev-reset invalidates the old ledger together with Core data.
-DROP TABLE IF EXISTS flare_schema_migrations;
 
 -- ============================================================================
 -- 1. 租户与支撑层
@@ -120,7 +117,7 @@ COMMENT ON COLUMN alert_history.triggered_at IS '触发时间';
 COMMENT ON COLUMN alert_history.resolved_at IS '恢复时间';
 CREATE INDEX IF NOT EXISTS idx_alert_history_triggered_at ON alert_history(triggered_at);
 
--- Durable audit effects outbox (migration 0012): staff audit and hook management evidence.
+-- Durable audit effects outbox: staff audit and hook management evidence.
 DROP TABLE IF EXISTS core_audit_outbox CASCADE;
 CREATE TABLE core_audit_outbox (
     event_id UUID PRIMARY KEY,
@@ -133,7 +130,7 @@ CREATE TABLE core_audit_outbox (
 CREATE INDEX core_audit_outbox_pending ON core_audit_outbox(next_at,event_id) WHERE delivered_at IS NULL;
 CREATE INDEX core_audit_outbox_delivered ON core_audit_outbox(delivered_at) WHERE delivered_at IS NOT NULL;
 
--- Client policy projection and Core's tenant notice outbox (migration 0023).
+-- Client policy projection and Core's tenant notice outbox.
 DROP TABLE IF EXISTS tenant_client_policy CASCADE;
 CREATE TABLE tenant_client_policy (
     tenant_id TEXT PRIMARY KEY CHECK (tenant_id ~ '^[0-9A-Za-z_-]{1,32}$'),
@@ -162,7 +159,7 @@ CREATE TABLE tenant_notice_outbox (
 COMMENT ON TABLE tenant_notice_outbox IS 'Core 自发 flare.* 租户通知的 outbox：与投影同事务写入，发出后删除';
 CREATE INDEX idx_tenant_notice_outbox_due ON tenant_notice_outbox(next_attempt_at);
 
--- Durable physical-target kick command journal (migration 0014). Redis session indexes remain projections.
+-- Durable physical-target kick command journal. Redis session indexes remain projections.
 DROP TABLE IF EXISTS online_kick_commands CASCADE;
 CREATE TABLE online_kick_commands (
  id UUID PRIMARY KEY,
@@ -298,7 +295,7 @@ CREATE INDEX IF NOT EXISTS idx_message_write_ledger_failed_updated
     ON message_write_ledger(tenant_id, updated_at DESC)
     WHERE failed_at IS NOT NULL;
 
--- 发送幂等账本（migration 0020）：(tenant_id, sender_id, conversation_id, client_msg_id) 唯一，Storage Writer 与消息同一事务
+-- 发送幂等账本：(tenant_id, sender_id, conversation_id, client_msg_id) 唯一，Storage Writer 与消息同一事务
 -- 认领，Ingest 只为客户端创建时间早于 Redis 去重窗口的重发回查。不放进 Timescale 超表（超表唯一约束必须含
 -- 时间列）；按 (tenant_id, sender_id) 哈希分区，分区键在主键内，唯一性全局成立。保留 7 天，按 created_at 分批删。
 DROP TABLE IF EXISTS message_idempotency_ledger CASCADE;
@@ -512,7 +509,7 @@ COMMENT ON COLUMN message_reactions.last_updated IS '最后更新时间';
 COMMENT ON COLUMN message_reactions.created_at IS '首次添加时间';
 CREATE INDEX IF NOT EXISTS idx_message_reactions_tenant_message ON message_reactions(tenant_id, message_id);
 
--- 插件实体共享状态（migrations/0016）：实体绑定与每条插件卡片的最新共享状态。
+-- 插件实体共享状态：实体绑定与每条插件卡片的最新共享状态。
 DROP TABLE IF EXISTS message_plugin_states CASCADE;
 DROP TABLE IF EXISTS plugin_entity_bindings CASCADE;
 CREATE TABLE plugin_entity_bindings (
@@ -552,10 +549,10 @@ CREATE TABLE message_plugin_states (
     CONSTRAINT message_plugin_states_version_check CHECK (version > 0),
     CONSTRAINT message_plugin_states_values_check CHECK (octet_length(values_json) <= 8192)
 );
-COMMENT ON TABLE plugin_entity_bindings IS '插件实体绑定（与 migrations/0016 同一结构）：插件卡片落库时由 Storage Writer 按目录投影的 entityPath 登记；Capability 只给已绑定的实体发布共享状态，published_version 以比较并设置单调抬高';
-COMMENT ON TABLE message_plugin_states IS '插件卡片最新共享状态（EVENT_MESSAGE_PLUGIN_STATE，与 migrations/0016 同一结构）：每条消息一行，按版本单调覆盖；读侧挂到 extra.pluginSharedStateJson / pluginSharedStateVersion';
+COMMENT ON TABLE plugin_entity_bindings IS '插件实体绑定（与 initial/schema.sql 同一结构）：插件卡片落库时由 Storage Writer 按目录投影的 entityPath 登记；Capability 只给已绑定的实体发布共享状态，published_version 以比较并设置单调抬高';
+COMMENT ON TABLE message_plugin_states IS '插件卡片最新共享状态（EVENT_MESSAGE_PLUGIN_STATE，与 initial/schema.sql 同一结构）：每条消息一行，按版本单调覆盖；读侧挂到 extra.pluginSharedStateJson / pluginSharedStateVersion';
 
--- 插件实体生命周期 outbox（migrations/0018）：卡片撤回、平台代发最终失败时通知插件 entityLifecycle.unbound。
+-- 插件实体生命周期 outbox：卡片撤回、平台代发最终失败时通知插件 entityLifecycle.unbound。
 DROP TABLE IF EXISTS plugin_entity_lifecycle_outbox CASCADE;
 CREATE TABLE plugin_entity_lifecycle_outbox (
     id BIGSERIAL PRIMARY KEY,
@@ -595,7 +592,7 @@ CREATE TABLE plugin_entity_lifecycle_outbox (
 );
 CREATE INDEX idx_plugin_entity_lifecycle_outbox_due
     ON plugin_entity_lifecycle_outbox(next_attempt_at) WHERE status = 'pending';
-COMMENT ON TABLE plugin_entity_lifecycle_outbox IS '插件实体生命周期通知（与 migrations/0018 同一结构）：Storage Writer 撤回绑定卡片时同语句写 recalled，Capability 代发最终失败时写 post_failed；Capability 后台以平台系统票据至少一次调用插件声明的 entityLifecycle.unbound';
+COMMENT ON TABLE plugin_entity_lifecycle_outbox IS '插件实体生命周期通知（与 initial/schema.sql 同一结构）：Storage Writer 撤回绑定卡片时同语句写 recalled，Capability 代发最终失败时写 post_failed；Capability 后台以平台系统票据至少一次调用插件声明的 entityLifecycle.unbound';
 
 DROP TABLE IF EXISTS pinned_messages CASCADE;
 CREATE TABLE pinned_messages (
@@ -1031,7 +1028,7 @@ CREATE INDEX IF NOT EXISTS idx_media_references_tenant_file ON media_references(
 CREATE INDEX IF NOT EXISTS idx_media_references_tenant_scope_lookup
     ON media_references(tenant_id, file_id, namespace, owner_id, business_tag);
 
--- Application read grants (migration 0013), never bucket/IAM ACLs.
+-- Application read grants, never bucket/IAM ACLs.
 CREATE TABLE media_read_grants (
     tenant_id TEXT NOT NULL,
     file_id TEXT NOT NULL,
@@ -1165,7 +1162,7 @@ CREATE TABLE hook_executions (
     sample_weight INTEGER NOT NULL DEFAULT 1
         CONSTRAINT hook_executions_sample_weight_check CHECK (sample_weight >= 1)
 );
-COMMENT ON TABLE hook_executions IS 'Hook 执行记录表（排障；与 migrations/0015 同一结构）：拒绝、失败、超时全量，成功与熔断短路按 1/N 采样，保留期由 Capability 分批清理';
+COMMENT ON TABLE hook_executions IS 'Hook 执行记录表（排障；与 initial/schema.sql 同一结构）：拒绝、失败、超时全量，成功与熔断短路按 1/N 采样，保留期由 Capability 分批清理';
 COMMENT ON COLUMN hook_executions.execution_id IS '执行 ID（主键）';
 COMMENT ON COLUMN hook_executions.hook_id IS '关联 hook_configs.id 或 hook_id 文本';
 COMMENT ON COLUMN hook_executions.hook_name IS 'Hook 名称';

@@ -1,5 +1,5 @@
-//! [`PluginCardBindingSource`] on the Core database: `plugin_entity_bindings` (migration 0016, the
-//! index on `(tenant_id, server_msg_id)`), `plugin_authorization_snapshots` (0017) and the
+//! [`PluginCardBindingSource`] on the Core database: `plugin_entity_bindings` (with its
+//! index on `(tenant_id, server_msg_id)`), `plugin_authorization_snapshots` and the
 //! registry's `plugin_versions`, read only. A projection names its manifests by digest: each digest
 //! is read and parsed once per process, and the rules are cached per (tenant, projection version),
 //! like Storage Writer does for binding.

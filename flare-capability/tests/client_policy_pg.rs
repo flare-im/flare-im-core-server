@@ -41,7 +41,7 @@ use sqlx::{
 use std::{collections::HashMap, sync::Arc, time::Duration};
 use tonic::{Code, Request, transport::Channel};
 
-const SCHEMA: &str = include_str!("../../migrations/0023_20261105_tenant_client_policy.sql");
+const SCHEMA: &str = include_str!("../../initial/schema.sql");
 const APP: &str = "owned-a";
 
 struct Server(tokio::task::JoinHandle<Result<(), tonic::transport::Error>>);
@@ -409,7 +409,15 @@ async fn exercise(pool: &PgPool, redis_url: &str) -> anyhow::Result<()> {
         let end = ddl[start..].find("\n);").expect("complete table block") + start + 3;
         sqlx::raw_sql(&ddl[start..end]).execute(pool).await?;
     }
-    sqlx::raw_sql(SCHEMA).execute(pool).await?;
+    // tenant_client_policy and tenant_notice_outbox, as the initial model defines them.
+    let from = SCHEMA
+        .find("CREATE TABLE tenant_client_policy (")
+        .expect("client policy table");
+    let to = SCHEMA[from..]
+        .find("CREATE TABLE core_initial_history (")
+        .expect("end of client policy tables")
+        + from;
+    sqlx::raw_sql(&SCHEMA[from..to]).execute(pool).await?;
     let (_server, worker) = start(pool).await?;
     idempotence(pool, &worker).await?;
     atomicity(pool, &worker).await?;

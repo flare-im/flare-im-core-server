@@ -1,7 +1,7 @@
 //! `plugin_entity_bindings` for Capability: Capability registers the card it posts and Storage Writer
 //! the cards it stores, and the writer marks them recalled; Capability reads them, checks card
 //! actions against them and raises `published_version` by compare-and-set before it fans a version
-//! out (migrations/0016).
+//! out (initial/schema.sql).
 use crate::domain::repository::plugin_state::{
     ClaimedBinding, EntityBinding, MessageBinding, PluginEntityBindingStore,
 };
@@ -22,7 +22,7 @@ fn version_param(version: u64) -> Result<i64> {
 }
 
 impl PostgresPluginEntityBindings {
-    /// Fails when the table is absent (migration 0016 not applied).
+    /// Fails when the table is absent (database not initialised from initial/schema.sql).
     pub async fn check_schema(&self) -> Result<()> {
         sqlx::query("SELECT tenant_id, plugin_id, entity, server_msg_id, conversation_id, contribution_id, published_version, recalled_at FROM plugin_entity_bindings LIMIT 0")
             .execute(self.pool.as_ref())

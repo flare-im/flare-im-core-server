@@ -41,9 +41,6 @@ async fn postgres_media_owner_migration_and_tenant_cleanup() {
         .filter(|line| {
             *line != "    owner_id TEXT,"
                 && !line.starts_with("COMMENT ON COLUMN media_assets.owner_id")
-                && !line.contains("owner_kind")
-                && !line.contains("purpose TEXT")
-                && !line.starts_with("COMMENT ON COLUMN media_assets.purpose")
         })
         .collect::<Vec<_>>()
         .join("\n");
@@ -63,12 +60,6 @@ async fn postgres_media_owner_migration_and_tenant_cleanup() {
     let patch = include_str!("../../../../deploy/patches/20260929_media_authenticated_owner.sql");
     sqlx::raw_sql(patch).execute(&pool).await.unwrap();
     sqlx::raw_sql(patch).execute(&pool).await.unwrap();
-    sqlx::raw_sql(include_str!(
-        "../../../../migrations/0029_20261109_application_media_ownership.sql"
-    ))
-    .execute(&pool)
-    .await
-    .unwrap();
     let store = PostgresMetadataStore {
         pool: Arc::new(pool),
     };

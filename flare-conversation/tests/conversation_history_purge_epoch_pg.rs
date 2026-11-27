@@ -267,7 +267,7 @@ async fn unread(pool: &PgPool, tenant: &str, conversation: &str) -> Vec<(String,
     .unwrap()
 }
 
-/// 独立 schema：清理会碰到的列与主键，与 migrations/0001_baseline.sql 一致（不依赖 TimescaleDB）。
+/// 独立 schema：清理会碰到的列与主键，与 initial/schema.sql 一致（不依赖 TimescaleDB）。
 async fn isolated_schema(url: &str) -> (PgPool, PgPool, String) {
     let admin = PgPool::connect(url).await.expect("connect test database");
     let schema = format!("conv_purge_epoch_{}", uuid::Uuid::new_v4().simple());

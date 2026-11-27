@@ -138,19 +138,29 @@ async fn owned_command_fixture(identity: bool) {
         std::panic::resume_unwind(error.into_panic());
     }
 }
+/// core_audit_outbox and online_kick_commands, as the initial model defines them.
+async fn create_tables(pool: &PgPool) {
+    let schema = include_str!("../../../../../../initial/schema.sql");
+    for (start, end) in [
+        (
+            "CREATE TABLE core_audit_outbox (",
+            "CREATE TABLE media_read_grants (",
+        ),
+        (
+            "CREATE TABLE online_kick_commands (",
+            "-- Send idempotency ledger:",
+        ),
+    ] {
+        let from = schema.find(start).unwrap();
+        let to = from + schema[from..].find(end).unwrap();
+        sqlx::raw_sql(&schema[from..to])
+            .execute(pool)
+            .await
+            .unwrap();
+    }
+}
 async fn check_commands(pool: Arc<PgPool>, client: Arc<redis::Client>, url: String) {
-    sqlx::raw_sql(include_str!(
-        "../../../../../../migrations/0012_20261015_core_audit_outbox.sql"
-    ))
-    .execute(&*pool)
-    .await
-    .unwrap();
-    sqlx::raw_sql(include_str!(
-        "../../../../../../migrations/0014_20261015_online_kick_commands.sql"
-    ))
-    .execute(&*pool)
-    .await
-    .unwrap();
+    create_tables(&pool).await;
     let config = Arc::new(OnlineConfig {
         redis_url: url.clone(),
         kick_redis_url: url,
@@ -366,18 +376,7 @@ async fn check_commands(pool: Arc<PgPool>, client: Arc<redis::Client>, url: Stri
 }
 
 async fn check_identity_commands(pool: Arc<PgPool>, client: Arc<redis::Client>, url: String) {
-    sqlx::raw_sql(include_str!(
-        "../../../../../../migrations/0012_20261015_core_audit_outbox.sql"
-    ))
-    .execute(&*pool)
-    .await
-    .unwrap();
-    sqlx::raw_sql(include_str!(
-        "../../../../../../migrations/0014_20261015_online_kick_commands.sql"
-    ))
-    .execute(&*pool)
-    .await
-    .unwrap();
+    create_tables(&pool).await;
     let config = Arc::new(OnlineConfig {
         redis_url: url.clone(),
         kick_redis_url: url,

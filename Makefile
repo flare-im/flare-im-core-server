@@ -69,22 +69,13 @@ test-opensource-runner:
 test-launcher-keys:
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/test_start_server_keys.py
 
-.PHONY: db-migrate check-schema dev-reset test-migrations
+.PHONY: dev-reset
 .PHONY: test-credential-projection
 test-credential-projection:
 	PYTHONDONTWRITEBYTECODE=1 python3 scripts/test_credential_projection.py
 
-db-migrate:
-	bash scripts/migrate_db.sh
-
-check-schema:
-	bash scripts/check_schema_parity.sh
-
 dev-reset:
 	bash scripts/dev_reset_db.sh
-
-test-migrations:
-	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tools/flare-migrate -p 'test_unit.py' -v
 
 clean:
 	$(CARGO) clean

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """SEC-03 isolated, real Core + PostgreSQL/Redis/NATS/RustFS smoke (no IM Server/Control).
 
-Requires cached Core/migrator images and the sibling SDK. Never pulls images,
+Requires the cached Core image (which carries flare-core-initialize) and the sibling SDK. Never pulls images,
 restarts a VM, overwrites dev secrets or joins the installed p0e2e networks.
 Only owned containers/networks are removed, including on failed/timeout runs.
 SDK clients execute on the host; all server services and infrastructure are real
@@ -27,7 +27,6 @@ ROOT = Path(__file__).resolve().parents[1]
 LABEL = 'io.flare.opensource-smoke'
 IMAGES = {
     'core': 'localhost/flare/core:w14',
-    'migrate': 'localhost/flare/core-migrate:w14',
     'postgres': 'docker.io/timescale/timescaledb:latest-pg16',
     'redis': 'docker.io/library/redis:7.2-alpine',
     'nats': 'docker.io/library/nats:2.10-alpine',
@@ -48,7 +47,7 @@ def private_write(path, content):
 
 def remove_secret_files(fixture):
     for name in ('cell-private.pem', 'cell-public.pem', 'core.env', 'postgres.env',
-                 'migrate.env', 'nats.env', 'rustfs.env', 'redis.conf', 'nats.conf'):
+                 'initialize.env', 'nats.env', 'rustfs.env', 'redis.conf', 'nats.conf'):
         (fixture / name).unlink(missing_ok=True)
 
 
@@ -211,8 +210,8 @@ def execute(stack, sdk, token):
     private.chmod(0o600)
     public.chmod(0o600)
     pk, pub = [base64.b64encode(p.read_bytes()).decode() for p in (private, public)]
-    pg_pw, run_pw, redis_pw, nats_pw, s3_pw = [secrets.token_hex(32) for _ in range(5)]
-    stack.sensitive = [token, pk, pg_pw, run_pw, redis_pw, nats_pw, s3_pw]
+    pg_pw, init_pw, run_pw, redis_pw, nats_pw, s3_pw = [secrets.token_hex(32) for _ in range(5)]
+    stack.sensitive = [token, pk, pg_pw, init_pw, run_pw, redis_pw, nats_pw, s3_pw]
     private_net, public_net, broker_net = [stack.owner + '-' + n for n in ('private', 'ingress', 'broker')]
     for name, internal in [(private_net, True), (public_net, False), (broker_net, True)]:
         stack.network(name, internal)
@@ -228,21 +227,26 @@ def execute(stack, sdk, token):
         'POSTGRES_USER': 'fixture', 'POSTGRES_DB': 'flare_core', 'POSTGRES_PASSWORD': pg_pw}))
     # The entrypoint's temporary Unix-only init server is NOT network readiness.
     stack.wait(pg, ['pg_isready', '-q', '-h', '127.0.0.1', '-U', 'fixture', '-d', 'flare_core'])
-    migration_name = stack.owner + '-migrate'
-    stack.containers.append(migration_name)
-    stack.call('run', '--pull=never', '--name', migration_name, '--label', f'{LABEL}={stack.owner}',
-               '--network', private_net, *env_file('migrate', {
-                   'DATABASE_URL': f'postgres://fixture:{pg_pw}@{pg}:5432/flare_core'}),
-               stack.images['migrate'], 'run', timeout=120)
-    # A dedicated DML role, never the migrator's owner role; the ledger stays read-only.
-    grants = (f"CREATE ROLE core_runtime LOGIN PASSWORD '{run_pw}'; "
-              "GRANT CONNECT ON DATABASE flare_core TO core_runtime; "
-              "GRANT USAGE ON SCHEMA public TO core_runtime; "
-              "GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO core_runtime; "
-              "GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO core_runtime; "
-              "REVOKE INSERT,UPDATE,DELETE ON flare_schema_migrations FROM core_runtime;")
+    # The installer's part of initial/roles.sql and initial/database.sql: the two login roles,
+    # the reviewed extension and an owner-only database; flare-core-initialize then creates
+    # the single initial model and the runtime grants itself.
+    setup = (f"CREATE ROLE core_initialize LOGIN PASSWORD '{init_pw}'; "
+             f"CREATE ROLE core_runtime LOGIN PASSWORD '{run_pw}'; "
+             "CREATE EXTENSION IF NOT EXISTS timescaledb; "
+             "ALTER DATABASE flare_core OWNER TO core_initialize; "
+             "REVOKE CONNECT, TEMPORARY ON DATABASE flare_core FROM PUBLIC; "
+             "GRANT CONNECT ON DATABASE flare_core TO core_initialize, core_runtime;")
     stack.call('exec', '-i', pg, 'psql', '-X', '-q', '-v', 'ON_ERROR_STOP=1', '-U', 'fixture',
-               '-d', 'flare_core', input=grants)
+               '-d', 'flare_core', input=setup)
+    initialize_name = stack.owner + '-initialize'
+    stack.containers.append(initialize_name)
+    stack.call('run', '--pull=never', '--name', initialize_name, '--label', f'{LABEL}={stack.owner}',
+               '--network', private_net, '--entrypoint', '/usr/local/bin/flare-core-initialize',
+               *env_file('initialize', {
+                   'FLARE_CORE_INITIAL_DATABASE_URL':
+                       f'postgres://core_initialize:{init_pw}@{pg}:5432/flare_core',
+                   'FLARE_CORE_INITIAL_DATABASE': 'flare_core'}),
+               stack.images['core'], timeout=120)
     redis_config = stack.fixture / 'redis.conf'
     private_write(redis_config, f'bind 0.0.0.0\nrequirepass {redis_pw}\nappendonly no\n')
     redis = stack.start('redis', [private_net], ['--entrypoint', 'redis-server',
@@ -311,11 +315,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--runtime', choices=['podman'], default='podman')
     parser.add_argument('--core-image', default=IMAGES['core'])
-    parser.add_argument('--migrate-image', default=IMAGES['migrate'])
     parser.add_argument('--sdk-root', type=Path, default=ROOT.parent / 'flare-im-core-engine')
     parser.add_argument('--dry-run', action='store_true')
     args = parser.parse_args()
-    images = dict(IMAGES, core=args.core_image, migrate=args.migrate_image)
+    images = dict(IMAGES, core=args.core_image)
     if args.dry_run:
         print(json.dumps({'cached_images_only': images, 'server_roles': list(images),
                           'publish': ['127.0.0.1:8080:60051', '127.0.0.1:50050:50050'],

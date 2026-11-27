@@ -114,34 +114,25 @@ where
     let files = Files(root.clone());
     let run = pool.clone();
     let outcome = tokio::spawn(async move {
-        let baseline = include_str!("../../../../migrations/0001_baseline.sql");
-        let start = baseline.find("CREATE TABLE media_assets (").unwrap();
-        let end = baseline.find("CREATE TABLE ack_archive_records (").unwrap();
         // Assemble only the target Media schema in the new fixture; never alter a runtime DB.
-        let schema = baseline[start..end].replacen(
-            "file_id TEXT NOT NULL,",
-            "file_id TEXT NOT NULL,\n    owner_id TEXT,",
-            1,
-        );
-        sqlx::raw_sql(&schema).execute(&*run).await.unwrap();
-        sqlx::raw_sql(include_str!(
-            "../../../../migrations/0029_20261109_application_media_ownership.sql"
-        ))
-        .execute(&*run)
-        .await
-        .unwrap();
-        sqlx::raw_sql(include_str!(
-            "../../../../migrations/0012_20261015_core_audit_outbox.sql"
-        ))
-        .execute(&*run)
-        .await
-        .unwrap();
-        sqlx::raw_sql(include_str!(
-            "../../../../migrations/0013_20261015_media_read_grants.sql"
-        ))
-        .execute(&*run)
-        .await
-        .unwrap();
+        let schema = include_str!("../../../../initial/schema.sql");
+        for (start, end) in [
+            (
+                "CREATE TABLE media_assets (",
+                "CREATE TABLE ack_archive_records (",
+            ),
+            (
+                "CREATE TABLE core_audit_outbox (",
+                "-- Durable physical-target command journal.",
+            ),
+        ] {
+            let from = schema.find(start).unwrap();
+            let to = from + schema[from..].find(end).unwrap();
+            sqlx::raw_sql(&schema[from..to])
+                .execute(&*run)
+                .await
+                .unwrap();
+        }
         work(run, root).await;
     })
     .await;

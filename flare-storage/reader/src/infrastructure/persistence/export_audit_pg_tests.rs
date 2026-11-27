@@ -79,21 +79,24 @@ async fn export_intent_and_source_evidence_share_commit_rollback_and_replay() {
 }
 
 async fn check(pool: PgPool) {
-    sqlx::raw_sql(include_str!(
-        "../../../../../migrations/0012_20261015_core_audit_outbox.sql"
-    ))
-    .execute(&pool)
-    .await
-    .unwrap();
-    let baseline = include_str!("../../../../../migrations/0001_baseline.sql");
-    let start = baseline
-        .find("CREATE TABLE message_export_tasks (")
-        .unwrap();
-    let end = start + baseline[start..].find("\n);").unwrap() + 3;
-    sqlx::raw_sql(&baseline[start..end])
-        .execute(&pool)
-        .await
-        .unwrap();
+    let schema = include_str!("../../../../../initial/schema.sql");
+    for (start, end) in [
+        (
+            "CREATE TABLE core_audit_outbox (",
+            "CREATE TABLE media_read_grants (",
+        ),
+        (
+            "CREATE TABLE message_export_tasks (",
+            "CREATE TABLE message_edit_history (",
+        ),
+    ] {
+        let from = schema.find(start).unwrap();
+        let to = from + schema[from..].find(end).unwrap();
+        sqlx::raw_sql(&schema[from..to])
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
     let storage = OptimizedPostgresMessageStorageImpl::new(
         PostgresBaseStorage {
             pool: pool.clone(),

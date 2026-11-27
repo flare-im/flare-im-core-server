@@ -1,4 +1,4 @@
-//! `plugin_entity_lifecycle_outbox` (migrations/0018): Capability adds `post_failed` rows, Storage
+//! `plugin_entity_lifecycle_outbox` (initial/schema.sql): Capability adds `post_failed` rows, Storage
 //! Writer adds `recalled` rows with the recall itself, and Capability's worker claims and ends them.
 use crate::domain::repository::entity_lifecycle::{
     EntityLifecycleOutbox, LifecycleOutcome, LifecycleTask,
@@ -26,7 +26,7 @@ fn bounded(note: &str) -> String {
 }
 
 impl PostgresEntityLifecycleOutbox {
-    /// Fails when the table or its `unconfirmed` column is absent (migration 0018 not applied).
+    /// Fails when the table or its `unconfirmed` column is absent (database not initialised from initial/schema.sql).
     pub async fn check_schema(&self) -> Result<()> {
         sqlx::query(
             "SELECT id, tenant_id, plugin_id, contribution_id, entity, reason, server_msg_id, status, \

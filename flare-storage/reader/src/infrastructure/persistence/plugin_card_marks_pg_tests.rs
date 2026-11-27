@@ -1,5 +1,5 @@
 //! The plugin card copy mark on PostgreSQL: bindings and the projection read from the Core
-//! schema (`deploy/init.sql` or migrations 0001..), through the query handler that every gRPC read
+//! schema (`deploy/init.sql` or `initial/schema.sql`), through the query handler that every gRPC read
 //! uses. Needs `FLARE_CORE_STORAGE_TEST_DATABASE_URL` naming a disposable `flare_c2_*` database; it
 //! writes and then deletes rows of one random tenant only.
 use std::sync::Arc;
@@ -47,7 +47,7 @@ async fn insert_message(
 }
 
 #[tokio::test]
-#[ignore = "needs FLARE_CORE_STORAGE_TEST_DATABASE_URL (a disposable flare_c2_* database from deploy/init.sql or migrations)"]
+#[ignore = "needs FLARE_CORE_STORAGE_TEST_DATABASE_URL (a disposable flare_c2_* database from deploy/init.sql or initial/schema.sql)"]
 async fn reads_mark_the_copies_of_a_bound_card_and_only_them() {
     let url = std::env::var(ENV_DATABASE_URL).expect(ENV_DATABASE_URL);
     let database = url.rsplit('/').next().unwrap_or_default();
