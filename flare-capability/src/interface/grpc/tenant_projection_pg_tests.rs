@@ -1,4 +1,7 @@
-async fn exercise_credential_rpc(repo: Arc<PostgresTenantProjectionRepository>) {
+async fn exercise_credential_rpc(
+    repo: Arc<PostgresTenantProjectionRepository>,
+    pool: &sqlx::PgPool,
+) {
     use ed25519_dalek::{
         SigningKey,
         pkcs8::{EncodePrivateKey, EncodePublicKey},
@@ -24,7 +27,7 @@ async fn exercise_credential_rpc(repo: Arc<PostgresTenantProjectionRepository>) 
         60,
     )
     .unwrap();
-    let handler = crate::interface::grpc::TenantProjectionGrpcServer::new(
+    let handler = super::TenantProjectionGrpcServer::new(
         repo.clone(),
         Some(
             flare_im_core_service_kit::control_auth::PlatformAssertionVerifier::from_public_key(
@@ -176,7 +179,7 @@ async fn exercise_credential_rpc(repo: Arc<PostgresTenantProjectionRepository>) 
         "SELECT payload FROM credential_keys WHERE key_id=$1 AND app_id='rpc-app'",
     )
     .bind(material.key_id())
-    .fetch_one(&*repo.pool)
+    .fetch_one(pool)
     .await
     .unwrap();
     let stored: CredentialKeyRecord = serde_json::from_value(stored).unwrap();
@@ -236,7 +239,7 @@ async fn exercise_credential_rpc(repo: Arc<PostgresTenantProjectionRepository>) 
         sqlx::query("UPDATE credential_keys SET payload=$2 WHERE key_id=$1")
             .bind(&selector)
             .bind(stored_json)
-            .execute(&*repo.pool)
+            .execute(pool)
             .await
             .unwrap();
         assert!(matches!(
@@ -258,7 +261,7 @@ async fn exercise_credential_rpc(repo: Arc<PostgresTenantProjectionRepository>) 
     sqlx::query("UPDATE credential_keys SET payload=$2 WHERE key_id=$1")
         .bind(&selector)
         .bind(stored_json)
-        .execute(&*repo.pool)
+        .execute(pool)
         .await
         .unwrap();
     assert!(matches!(
@@ -269,18 +272,18 @@ async fn exercise_credential_rpc(repo: Arc<PostgresTenantProjectionRepository>) 
     sqlx::query("UPDATE credential_keys SET payload=$2 WHERE key_id=$1")
         .bind(&selector)
         .bind(stored_json)
-        .execute(&*repo.pool)
+        .execute(pool)
         .await
         .unwrap();
 
     // An operator-corrupted alias binding must not normalize into tenant 0.
     sqlx::query("INSERT INTO credential_projection_versions(app_id,version) VALUES('default',1)")
-        .execute(&*repo.pool)
+        .execute(pool)
         .await
         .unwrap();
     sqlx::query("UPDATE credential_keys SET app_id='default' WHERE key_id=$1")
         .bind(&selector)
-        .execute(&*repo.pool)
+        .execute(pool)
         .await
         .unwrap();
     assert!(matches!(
@@ -289,7 +292,7 @@ async fn exercise_credential_rpc(repo: Arc<PostgresTenantProjectionRepository>) 
     ));
     sqlx::query("UPDATE credential_keys SET app_id='rpc-app' WHERE key_id=$1")
         .bind(&selector)
-        .execute(&*repo.pool)
+        .execute(pool)
         .await
         .unwrap();
     let mut empty = payload();
@@ -331,8 +334,15 @@ async fn exercise_credential_rpc(repo: Arc<PostgresTenantProjectionRepository>) 
         .unwrap();
 }
 
-use super::*;
+use std::sync::Arc;
+
+use crate::domain::repository::TenantProjectionRepository;
+use crate::infrastructure::persistence::PostgresTenantProjectionRepository;
 use flare_im_server_runtime::auth::credential_snapshot::CredentialKeyRecord;
+use flare_im_server_runtime::auth::credential_snapshot::CredentialSnapshot;
+use flare_im_server_runtime::auth::credential_verifier::{
+    CredentialReadError, LocalCredentialReader,
+};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use std::time::Duration;
 
@@ -439,7 +449,7 @@ async fn credential_postgres_atomic_regression() {
         pool.clone(),
     )));
     let p = snapshot("app-a", 9, Some("ABCDEFGHIJKL"));
-    exercise_credential_rpc(repo.clone()).await;
+    exercise_credential_rpc(repo.clone(), &pool).await;
     assert!(repo.replace_credentials(&p).await.unwrap().accepted);
     for version in [8, 9] {
         let a = repo

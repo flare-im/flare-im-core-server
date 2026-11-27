@@ -25,57 +25,22 @@ use flare_im_server_runtime::grpc::middleware::signed_context::{
 };
 use flare_im_server_runtime::{SignedActorType, SignedContextVerifier};
 use flare_im_server_runtime_base::context::Ctx;
-use tokio::sync::RwLock;
 use tonic::{Request, Response, Status};
 
-use crate::domain::capability::DynExtensionOperationHandler;
+use crate::application::handlers::ExtensionOperationRegistry;
 
 /// 唯一允许匿名调用的 operation：插件宿主与运维探活用，不带任何身份、不读任何数据。
 pub const HEALTH_CHECK_OPERATION: &str = "flare.capability.v1.health_check";
 
-#[derive(Clone, Default)]
+/// `ExtensionPluginService` 的 tonic 实现：准入后把请求交给 [`ExtensionOperationRegistry`] 选中的 handler。
+#[derive(Clone)]
 pub struct ExtensionPluginRouter {
-    handlers: Arc<RwLock<Vec<DynExtensionOperationHandler>>>,
+    operations: ExtensionOperationRegistry,
 }
 
 impl ExtensionPluginRouter {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    pub async fn register(&self, handler: DynExtensionOperationHandler) {
-        let mut guard = self.handlers.write().await;
-        // 相同 id 视为替换（便于热重载 / 重启注册）。
-        if let Some(pos) = guard.iter().position(|h| h.id() == handler.id()) {
-            guard[pos] = handler;
-        } else {
-            guard.push(handler);
-        }
-    }
-
-    pub async fn handler_ids(&self) -> Vec<String> {
-        self.handlers
-            .read()
-            .await
-            .iter()
-            .map(|h| h.id().to_string())
-            .collect()
-    }
-
-    async fn resolve(&self, operation: &str) -> Option<DynExtensionOperationHandler> {
-        let guard = self.handlers.read().await;
-        let mut best: Option<(usize, DynExtensionOperationHandler)> = None;
-        for h in guard.iter() {
-            for prefix in h.operation_prefixes() {
-                if operation.starts_with(prefix) {
-                    let len = prefix.len();
-                    if best.as_ref().map(|(n, _)| len > *n).unwrap_or(true) {
-                        best = Some((len, h.clone()));
-                    }
-                }
-            }
-        }
-        best.map(|(_, h)| h)
+    pub fn new(operations: ExtensionOperationRegistry) -> Self {
+        Self { operations }
     }
 }
 
@@ -155,11 +120,15 @@ impl ExtensionPluginService for ExtensionPluginRouter {
         }
 
         let ctx = admitted_context(verified.as_ref())?;
-        let handler = self.resolve(operation.as_str()).await.ok_or_else(|| {
-            Status::unimplemented(format!(
-                "no ExtensionOperationHandler registered for operation: {operation}"
-            ))
-        })?;
+        let handler = self
+            .operations
+            .resolve(operation.as_str())
+            .await
+            .ok_or_else(|| {
+                Status::unimplemented(format!(
+                    "no ExtensionOperationHandler registered for operation: {operation}"
+                ))
+            })?;
 
         let any = handler
             .call(&ctx, operation.as_str(), outer.payload)
@@ -181,7 +150,7 @@ impl ExtensionPluginService for ExtensionPluginRouter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::capability::ExtensionOperationHandler;
+    use crate::domain::capability::{DynExtensionOperationHandler, ExtensionOperationHandler};
     use crate::interface::grpc::hooks::test_support::{CellKeys, cell_keys, signed_ctx};
     use async_trait::async_trait;
     use flare_grpc_proto::capability::extension_plugin_service_client::ExtensionPluginServiceClient;
@@ -266,13 +235,14 @@ mod tests {
     #[tokio::test]
     async fn longest_prefix_handler_wins() {
         let keys = cell_keys(71);
-        let router = ExtensionPluginRouter::new();
+        let operations = ExtensionOperationRegistry::new();
         let generic: DynExtensionOperationHandler =
             Arc::new(MockHandler::new("generic", &["flare.media."]));
         let specific: DynExtensionOperationHandler =
             Arc::new(MockHandler::new("specific", &["flare.media.v1."]));
-        router.register(generic).await;
-        router.register(specific).await;
+        operations.register(generic).await;
+        operations.register(specific).await;
+        let router = ExtensionPluginRouter::new(operations);
 
         let resp = router
             .call(signed_request(&keys, "flare.media.v1.health_check"))
@@ -287,12 +257,13 @@ mod tests {
     #[tokio::test]
     async fn commercial_plugin_handler_can_be_injected() {
         let keys = cell_keys(72);
-        let router = ExtensionPluginRouter::new();
+        let operations = ExtensionOperationRegistry::new();
         let commercial: DynExtensionOperationHandler = Arc::new(MockHandler::new(
             "vendor.commercial.plugin",
             &["vendor.commercial.v1."],
         ));
-        router.register(commercial).await;
+        operations.register(commercial).await;
+        let router = ExtensionPluginRouter::new(operations);
 
         let resp = router
             .call(signed_request(&keys, "vendor.commercial.v1.policy_sync"))
@@ -367,10 +338,11 @@ mod tests {
     #[tokio::test]
     async fn anonymous_callers_get_only_the_health_check() {
         let keys = cell_keys(73);
-        let router = ExtensionPluginRouter::new();
+        let operations = ExtensionOperationRegistry::new();
         let handler = Arc::new(MockHandler::new("media", &["flare.media.v1."]));
         let seen = Arc::clone(&handler.seen);
-        router.register(handler).await;
+        operations.register(handler).await;
+        let router = ExtensionPluginRouter::new(operations);
         let mut client = client(&serve(router, Some(keys.verifier.clone())).await).await;
 
         let health = client
@@ -399,10 +371,11 @@ mod tests {
     #[tokio::test]
     async fn the_handler_context_comes_from_the_signed_claims_only() {
         let keys = cell_keys(74);
-        let router = ExtensionPluginRouter::new();
+        let operations = ExtensionOperationRegistry::new();
         let handler = Arc::new(MockHandler::new("media", &["flare.media.v1."]));
         let seen = Arc::clone(&handler.seen);
-        router.register(handler).await;
+        operations.register(handler).await;
+        let router = ExtensionPluginRouter::new(operations);
         let mut client = client(&serve(router, Some(keys.verifier.clone())).await).await;
 
         for actor in [
@@ -432,10 +405,11 @@ mod tests {
     #[tokio::test]
     async fn staff_system_guest_and_non_concrete_tenants_are_refused() {
         let keys = cell_keys(75);
-        let router = ExtensionPluginRouter::new();
+        let operations = ExtensionOperationRegistry::new();
         let handler = Arc::new(MockHandler::new("media", &["flare.media.v1."]));
         let seen = Arc::clone(&handler.seen);
-        router.register(handler).await;
+        operations.register(handler).await;
+        let router = ExtensionPluginRouter::new(operations);
         let mut client = client(&serve(router, Some(keys.verifier.clone())).await).await;
 
         for (actor, tenant) in [
@@ -458,10 +432,11 @@ mod tests {
     #[tokio::test]
     async fn without_a_key_set_only_the_health_check_answers() {
         let keys = cell_keys(76);
-        let router = ExtensionPluginRouter::new();
+        let operations = ExtensionOperationRegistry::new();
         let handler = Arc::new(MockHandler::new("media", &["flare.media.v1."]));
         let seen = Arc::clone(&handler.seen);
-        router.register(handler).await;
+        operations.register(handler).await;
+        let router = ExtensionPluginRouter::new(operations);
         let mut client = client(&serve(router, None).await).await;
 
         assert!(

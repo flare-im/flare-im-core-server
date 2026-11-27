@@ -1,12 +1,14 @@
 //! 领域模型（Entity, Value Object）
 
 mod device_reachability;
+mod gate_override;
 mod notify_gate;
 mod notify_wave;
 mod offline_lane;
 mod push_envelope;
 
 pub use device_reachability::{LinkState, UserReachability};
+pub use gate_override::GateOverride;
 pub use notify_gate::{
     BadgeBase, BadgeChange, BadgeValue, DelayedAlert, DeviceProfile, DeviceRecord, DeviceSignals,
     DueClaim, DueEntry, DueKind, GateDevice, GateSlotKey, GateSnapshot, GateStoreOrigin,

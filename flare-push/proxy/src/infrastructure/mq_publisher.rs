@@ -14,8 +14,6 @@ use flare_im_core_contracts::constants::topics::TOPIC_PUSH_HANDOFF;
 use flare_im_core_contracts::event::mq_envelope_for_main_queue_message_with_headers;
 use flare_im_server_runtime::context::keys;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
-use flare_im_server_runtime::mq::kafka::KafkaProducerBuilder;
-use flare_im_server_runtime::mq::nats::NatsProducerBuilder;
 use flare_im_server_runtime::mq::producer::Producer;
 use flare_proto::common::{
     CustomPayload, NotificationPayload, PushEnvelope, PushOptions, PushPayloadKind, PushTargetType,
@@ -24,8 +22,6 @@ use flare_proto::common::{
 use prost::Message as _;
 use tracing::instrument;
 use uuid::Uuid;
-
-use crate::bootstrap::config::PushProxyConfig;
 
 const MAX_PUSH_ENVELOPE_SIZE: usize = 10 * 1024 * 1024;
 
@@ -37,46 +33,23 @@ struct MqRecord {
     headers: HashMap<String, String>,
 }
 
+/// Push Proxy 写入的两个入站主题。
+#[derive(Clone, Debug, Default)]
+pub struct PushProxyTopics {
+    pub push_request: String,
+    pub push_envelope: String,
+}
+
 /// Push Proxy 使用的 MQ 发布器。
 pub struct PushProxyMqPublisher {
-    config: Arc<PushProxyConfig>,
+    topics: PushProxyTopics,
     producer: Arc<dyn Producer>,
 }
 
 impl PushProxyMqPublisher {
-    pub async fn new(config: Arc<PushProxyConfig>) -> Result<Self> {
-        let producer: Arc<dyn Producer> = match config.mq_backend.as_str() {
-            "kafka" => Arc::new(KafkaProducerBuilder::new().build(config.as_ref()).map_err(
-                |e| {
-                    flare_im_server_runtime::error::FlareError::system(format!(
-                        "failed to build kafka producer: {}",
-                        e
-                    ))
-                },
-            )?),
-            "nats" => Arc::new(
-                NatsProducerBuilder::new()
-                    .build(config.as_ref())
-                    .await
-                    .map_err(|e| {
-                        flare_im_server_runtime::error::FlareError::system(format!(
-                            "failed to build jetstream producer: {}",
-                            e
-                        ))
-                    })?,
-            ),
-            other => {
-                return Err(flare_im_server_runtime::error::FlareError::system(format!(
-                    "unsupported mq backend: {other}"
-                )));
-            }
-        };
-        Ok(Self::with_producer(config, producer))
-    }
-
     /// 使用已构建的 Producer 创建发布器（Broker 选择由调用方决定）。
-    pub fn with_producer(config: Arc<PushProxyConfig>, producer: Arc<dyn Producer>) -> Self {
-        Self { config, producer }
+    pub fn with_producer(topics: PushProxyTopics, producer: Arc<dyn Producer>) -> Self {
+        Self { topics, producer }
     }
 
     /// 将 PushMessageRequest 写入 push-request topic（设计文档：PushProxy 只负责入队缓冲）。
@@ -90,7 +63,7 @@ impl PushProxyMqPublisher {
         self.producer
             .send(
                 ctx,
-                &self.config.push_request_topic,
+                &self.topics.push_request,
                 Some(record.key.as_str()),
                 record.payload,
                 Some(record.headers),
@@ -166,7 +139,7 @@ impl PushProxyMqPublisher {
         self.producer
             .send(
                 ctx,
-                &self.config.push_envelope_topic,
+                &self.topics.push_envelope,
                 Some(envelope.envelope_id.as_str()),
                 payload,
                 Some(envelope.headers.clone()),

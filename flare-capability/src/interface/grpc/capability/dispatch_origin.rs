@@ -1,10 +1,7 @@
 //! `CapabilityService.Dispatch` 的可信入口：验 `x-flare-ctx` 签名上下文，得到
 //! [`VerifiedDispatchOrigin`] 并建立应用上下文；application 只接收验过的来源。
 
-use std::sync::Arc;
-
 use flare_im_server_runtime::{SignedActorType, SignedContextVerifier};
-use flare_im_server_runtime_base::context::{ActorContext, ActorType, Context, Ctx};
 use tonic::Status;
 use tonic::metadata::MetadataMap;
 
@@ -50,24 +47,10 @@ pub(crate) fn require_user_binding(
         .map_err(|_| Status::permission_denied(DISPATCH_IDENTITY_MISMATCH))
 }
 
-/// The application context of a verified dispatch; it carries the origin for the handlers.
-pub(crate) fn dispatch_context(origin: VerifiedDispatchOrigin) -> Ctx {
-    let mut actor = ActorContext::new(origin.actor_id()).with_type(ActorType::User);
-    for role in origin.roles() {
-        actor = actor.with_role(role);
-    }
-    Arc::new(
-        Context::with_request_id(origin.request_id())
-            .with_tenant_id(origin.tenant_id())
-            .with_user_id(origin.actor_id())
-            .with_actor(actor)
-            .insert_data(origin),
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::application::handlers::dispatch_context;
     use base64::Engine;
     use base64::engine::general_purpose::URL_SAFE_NO_PAD;
     use ed25519_dalek::{

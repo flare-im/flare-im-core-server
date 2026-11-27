@@ -20,7 +20,6 @@
 
 pub mod adapter;
 pub mod channel_resolve;
-pub mod client_pool;
 pub mod grpc_connect;
 pub mod init;
 
@@ -53,7 +52,6 @@ pub use grpc_connect::{
 };
 
 // Re-exports
-pub use client_pool::{shared_service_client, tag_filters_pool_suffix};
 pub use init::{
     create_discover, create_discover_from_config, create_discover_from_registry_config,
     create_discover_from_registry_config_with_filters, init_from_app_config, init_from_config,

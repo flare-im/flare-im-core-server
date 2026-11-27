@@ -4,10 +4,10 @@ use std::sync::Arc;
 
 use tokio::sync::RwLock;
 
+use crate::application::handlers::ExtensionOperationRegistry;
 use crate::domain::capability::{
     CapabilityDispatchRoute, DynExtensionOperationHandler, RecipientResolver,
 };
-use crate::interface::grpc::ExtensionPluginRouter;
 
 use crate::infrastructure::capability::dispatch::RecipientResolverRuntime;
 
@@ -18,7 +18,7 @@ pub struct CapabilityExtensionRegistry {
 #[derive(Default)]
 pub struct RegistryInner {
     pub recipient: RecipientResolverRuntime,
-    pub extension_router: ExtensionPluginRouter,
+    pub extension_operations: ExtensionOperationRegistry,
     /// 分发路由表：**核心不认识任何具体插件**，只按注册顺序询问谁接管。
     /// 由组合根装配，空表时全部走远端插件路由。
     pub dispatch_routes: Vec<Arc<dyn CapabilityDispatchRoute>>,
@@ -48,9 +48,9 @@ impl CapabilityExtensionRegistry {
         self.inner.read().await.recipient.register(resolver).await;
     }
 
-    /// 取通用 `ExtensionPlugin` 路由器（core 与 binary 装 tonic service 时共享同一实例）。
-    pub async fn extension_router(&self) -> ExtensionPluginRouter {
-        self.inner.read().await.extension_router.clone()
+    /// 取扩展 operation 表（core 与 binary 装 tonic service 时共享同一实例）。
+    pub async fn extension_operations(&self) -> ExtensionOperationRegistry {
+        self.inner.read().await.extension_operations.clone()
     }
 
     /// 由进程内扩展在 `wire(..)` 时注册自己的 operation handler。
@@ -58,7 +58,7 @@ impl CapabilityExtensionRegistry {
         self.inner
             .read()
             .await
-            .extension_router
+            .extension_operations
             .register(handler)
             .await;
     }

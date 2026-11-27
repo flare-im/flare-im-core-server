@@ -5,6 +5,7 @@ pub mod getui_push;
 pub mod jpush;
 pub mod mq;
 pub mod offline_outbox;
+pub(crate) mod offline_parking;
 pub mod push_display;
 #[cfg(test)]
 pub(crate) mod push_test_support;

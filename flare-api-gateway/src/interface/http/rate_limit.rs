@@ -5,7 +5,6 @@
 //! 碰下游。只按进程计数，不分租户与来源：网关在 Edge 之后，来源地址都是 Edge。`/health`
 //! 不计入，限流时健康检查照常。`RATE_LIMIT_ENABLED=false` 时不挂这一层。
 
-use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
 use axum::Router;
@@ -17,57 +16,10 @@ use flare_im_core_service_kit::gateway::RateLimitConfig;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode};
 use flare_im_server_runtime::http::HttpApiError;
 
+use crate::application::rate_limiter::RequestRateLimiter;
+
 /// 不计入限流的路径：健康检查。
 const UNLIMITED_PATHS: &[&str] = &["/health"];
-
-#[derive(Clone)]
-pub struct RequestRateLimiter(Arc<Mutex<TokenBucket>>);
-
-struct TokenBucket {
-    per_second: f64,
-    capacity: f64,
-    tokens: f64,
-    refilled_at: Instant,
-}
-
-impl RequestRateLimiter {
-    /// 关闭时为 `None`，网关不挂限流层。配置校验已保证开启时速率大于 0。
-    pub fn from_config(config: &RateLimitConfig) -> Option<Self> {
-        if !config.enabled {
-            return None;
-        }
-        Some(Self::new(
-            config.requests_per_second,
-            config.burst_capacity,
-            Instant::now(),
-        ))
-    }
-
-    fn new(per_second: u32, burst: u32, now: Instant) -> Self {
-        let capacity = f64::from(burst.max(1));
-        Self(Arc::new(Mutex::new(TokenBucket {
-            per_second: f64::from(per_second),
-            capacity,
-            tokens: capacity,
-            refilled_at: now,
-        })))
-    }
-
-    /// 按 `now` 补令牌后取一个；取不到为 `false`。
-    fn try_acquire(&self, now: Instant) -> bool {
-        let mut bucket = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let elapsed = now.saturating_duration_since(bucket.refilled_at);
-        bucket.tokens =
-            (bucket.tokens + elapsed.as_secs_f64() * bucket.per_second).min(bucket.capacity);
-        bucket.refilled_at = bucket.refilled_at.max(now);
-        if bucket.tokens >= 1.0 {
-            bucket.tokens -= 1.0;
-            true
-        } else {
-            false
-        }
-    }
-}
 
 /// 按配置给路由挂上限流层；关闭时原样返回。
 pub fn with_request_rate_limit(router: Router, config: &RateLimitConfig) -> Router {
@@ -116,39 +68,8 @@ mod tests {
     use axum::body::{Body, to_bytes};
     use axum::http::StatusCode;
     use axum::routing::get;
-    use std::time::Duration;
+    use std::sync::Arc;
     use tower::ServiceExt;
-
-    #[test]
-    fn the_bucket_allows_a_burst_then_refills_at_the_configured_rate() {
-        let start = Instant::now();
-        let limiter = RequestRateLimiter::new(2, 3, start);
-        assert!((0..3).all(|_| limiter.try_acquire(start)));
-        assert!(!limiter.try_acquire(start));
-        // 半秒补 1 个，再取就空了。
-        let later = start + Duration::from_millis(500);
-        assert!(limiter.try_acquire(later));
-        assert!(!limiter.try_acquire(later));
-        // 空闲很久也只存到突发容量。
-        let idle = later + Duration::from_secs(60);
-        assert!((0..3).all(|_| limiter.try_acquire(idle)));
-        assert!(!limiter.try_acquire(idle));
-    }
-
-    #[test]
-    fn a_disabled_limit_installs_nothing_and_a_zero_burst_still_admits_one() {
-        let mut config = RateLimitConfig {
-            enabled: false,
-            requests_per_second: 1,
-            burst_capacity: 0,
-        };
-        assert!(RequestRateLimiter::from_config(&config).is_none());
-        config.enabled = true;
-        let limiter = RequestRateLimiter::from_config(&config).unwrap();
-        let now = Instant::now();
-        assert!(limiter.try_acquire(now));
-        assert!(!limiter.try_acquire(now));
-    }
 
     async fn status(router: &Router, path: &str) -> (StatusCode, Option<String>, String) {
         let response = router

@@ -15,8 +15,7 @@
 
 use flare_im_core_contracts::domain::push_task::PushTask;
 use flare_im_core_contracts::event::decode_push_task;
-use std::collections::VecDeque;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use flare_im_core_contracts::Ctx;
@@ -31,64 +30,10 @@ use tracing::instrument;
 use crate::application::handlers::vendor_trace::{VendorEvent, VendorOutcome, VendorTrace};
 use crate::domain::offline_delivery::{OfflinePushExecutor, validate_offline_task};
 use crate::infrastructure::mq::dlq_publisher::DlqPublisher;
+use crate::infrastructure::offline_parking::OfflineParkingLot;
 
 #[cfg(test)]
 const DEFAULT_OFFLINE_PARKING_CAPACITY: usize = 4096;
-
-#[allow(dead_code)]
-#[derive(Clone)]
-struct ParkedOfflinePush {
-    tenant_id: String,
-    user_id: String,
-    device_id: String,
-    message_id: String,
-    conversation_id: String,
-    payload_len: usize,
-    parked_at_ms: i64,
-}
-
-struct OfflineParkingLot {
-    capacity: usize,
-    queue: Mutex<VecDeque<ParkedOfflinePush>>,
-}
-
-impl OfflineParkingLot {
-    fn new(capacity: usize) -> Self {
-        Self {
-            capacity: capacity.max(1),
-            queue: Mutex::new(VecDeque::with_capacity(capacity.min(1024))),
-        }
-    }
-
-    fn park(&self, envelope: &PushTask, payload_len: usize) -> bool {
-        let Ok(mut queue) = self.queue.lock() else {
-            return false;
-        };
-        if queue.len() >= self.capacity {
-            return false;
-        }
-        queue.push_back(ParkedOfflinePush {
-            tenant_id: envelope.tenant_id.clone(),
-            user_id: envelope.user_id.clone(),
-            device_id: envelope.device_id.clone(),
-            message_id: envelope.message_id.clone(),
-            conversation_id: envelope.conversation_id.clone(),
-            payload_len,
-            parked_at_ms: SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map(|duration| duration.as_millis() as i64)
-                .unwrap_or_default(),
-        });
-        true
-    }
-
-    fn len(&self) -> usize {
-        self.queue
-            .lock()
-            .map(|queue| queue.len())
-            .unwrap_or_default()
-    }
-}
 
 /// 用量计数点（`push.attempts`）：包住不经厂商的离线推送后端（开发用的 outbox），每次投递按租户、
 /// 通道与结果计一次。结果的划分与 [`OfflinePushHandler`] 一致：可重试的失败会重投，其余失败进死信。
@@ -272,7 +217,7 @@ impl OfflinePushHandler {
             self.metrics
                 .record_offline_redelivery("backend_unconfigured", "parking_full_ack");
             tracing::error!(
-                capacity = self.parking_lot.capacity,
+                capacity = self.parking_lot.capacity(),
                 message_id = %envelope.message_id,
                 "offline push parking lot is full; acking to prevent redelivery storm"
             );

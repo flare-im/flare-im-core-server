@@ -90,7 +90,7 @@ async fn application_image_upload_signed_authority_validation_sealing_and_rollba
     database(check).await;
 }
 async fn check(pool: Arc<PgPool>, root: PathBuf) {
-    let store = Arc::new(PostgresMetadataStore { pool: pool.clone() });
+    let store = Arc::new(PostgresMetadataStore::from_pool(pool.clone()));
     let objects = Arc::new(Objects::default());
     let sessions = Arc::new(Sessions::default());
     let mut config =

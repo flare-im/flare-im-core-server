@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::sync::Arc;
 
 use flare_grpc_proto::signaling::online::online_service_client::OnlineServiceClient;
 use flare_grpc_proto::signaling::online::{BatchGetUserPresenceRequest, UserPresence};
@@ -13,7 +12,6 @@ use flare_im_server_runtime::grpc::middleware::signed_context::VerifiedContext;
 use flare_proto::common::{DeviceAppState, DeviceAttention};
 use redis::aio::ConnectionManager;
 
-use crate::bootstrap::config::PushServerConfig;
 use crate::domain::model::{LinkState, UserReachability};
 
 /// 会话记录里的应用状态（决策链用）。缺省按前台；认不出的取值为 `None`。
@@ -198,14 +196,24 @@ fn require_tenant(ctx: &Ctx) -> Result<&str> {
     Ok(tenant_id)
 }
 
+/// 在线状态查询用到的配置项（由 bootstrap 从推送服务配置取出）。
+#[derive(Clone, Debug, Default)]
+pub struct OnlineStatusSettings {
+    /// `redis` 或 `grpc`。
+    pub backend: String,
+    pub redis_url: String,
+    pub online_service_endpoint: String,
+    pub default_tenant_id: String,
+}
+
 pub struct OnlineStatusService {
-    config: Arc<PushServerConfig>,
+    config: OnlineStatusSettings,
     backend: OnlineStatusBackend,
 }
 
 impl OnlineStatusService {
-    pub async fn new(config: Arc<PushServerConfig>) -> Result<Self> {
-        let backend = match config.online_status_backend.as_str() {
+    pub async fn new(config: OnlineStatusSettings) -> Result<Self> {
+        let backend = match config.backend.as_str() {
             "redis" => {
                 let client = redis::Client::open(config.redis_url.clone()).map_err(|err| {
                     FlareError::system(format!(
@@ -732,11 +740,11 @@ mod online_grpc_channel_tests {
     use super::*;
     use flare_im_core_service_kit::discovery::is_static_channel_cached;
 
-    fn grpc_backend_config(endpoint: &str) -> PushServerConfig {
-        PushServerConfig {
-            online_status_backend: "grpc".into(),
+    fn grpc_backend_config(endpoint: &str) -> OnlineStatusSettings {
+        OnlineStatusSettings {
+            backend: "grpc".into(),
             online_service_endpoint: endpoint.to_string(),
-            ..PushServerConfig::for_tests()
+            ..OnlineStatusSettings::default()
         }
     }
 
@@ -751,7 +759,7 @@ mod online_grpc_channel_tests {
             listener.local_addr().unwrap()
         };
         let endpoint = format!("http://{closed}");
-        OnlineStatusService::new(Arc::new(grpc_backend_config(&endpoint)))
+        OnlineStatusService::new(grpc_backend_config(&endpoint))
             .await
             .unwrap_or_else(|_| panic!("unreachable online service must not fail startup"));
         assert!(
@@ -770,7 +778,7 @@ mod online_grpc_channel_tests {
     #[tokio::test]
     async fn an_invalid_online_endpoint_is_a_startup_error() {
         assert!(
-            OnlineStatusService::new(Arc::new(grpc_backend_config("http://bad host:1")))
+            OnlineStatusService::new(grpc_backend_config("http://bad host:1"))
                 .await
                 .is_err()
         );

@@ -12,7 +12,6 @@ use redis::aio::ConnectionManager;
 use serde::{Deserialize, Serialize};
 use tokio::sync::OnceCell;
 
-use crate::bootstrap::config::MessageIngestConfig;
 use crate::domain::model::MessageSubmission;
 use crate::domain::repository::{WalPendingMessage, WalRepository};
 
@@ -49,9 +48,17 @@ struct WalEntrySnapshot {
     persisted: bool,
 }
 
+/// WAL 仓储用到的配置项（由 bootstrap 从消息接入配置取出）。
+#[derive(Clone, Debug, Default)]
+pub struct RedisWalSettings {
+    pub wal_hash_key: Option<String>,
+    pub wal_ttl_seconds: u64,
+    pub wal_replay_claim_lease_ms: u64,
+}
+
 pub struct RedisWalRepository {
     client: Arc<redis::Client>,
-    config: Arc<MessageIngestConfig>,
+    config: RedisWalSettings,
     connection: OnceCell<ConnectionManager>,
 }
 
@@ -64,7 +71,7 @@ impl std::fmt::Debug for RedisWalRepository {
 }
 
 impl RedisWalRepository {
-    pub fn new(client: Arc<redis::Client>, config: Arc<MessageIngestConfig>) -> Self {
+    pub fn new(client: Arc<redis::Client>, config: RedisWalSettings) -> Self {
         Self {
             client,
             config,
@@ -516,11 +523,11 @@ mod tests {
 
     fn repository_with_wal_key(wal_hash_key: Option<String>) -> RedisWalRepository {
         let client = redis::Client::open("redis://127.0.0.1/").unwrap();
-        let config = MessageIngestConfig {
+        let config = RedisWalSettings {
             wal_hash_key,
-            ..MessageIngestConfig::default()
+            ..RedisWalSettings::default()
         };
-        RedisWalRepository::new(Arc::new(client), Arc::new(config))
+        RedisWalRepository::new(Arc::new(client), config)
     }
 
     fn submission() -> MessageSubmission {

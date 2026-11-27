@@ -20,8 +20,7 @@ use flare_proto::common::{
     ConversationType, DeviceHandoff, DeviceHandoffCause, DeviceHandoffItem, Message,
     MessageContent, MessageSource, MessageType, MqPayloadKind, TextContent,
 };
-use flare_push_proxy::bootstrap::config::PushProxyConfig;
-use flare_push_proxy::infrastructure::PushProxyMqPublisher;
+use flare_push_proxy::infrastructure::{PushProxyMqPublisher, PushProxyTopics};
 use flare_push_server::interface::messaging::handoff_consumer::decode_device_handoff_record;
 use flare_push_server::interface::messaging::message_consumer::decode_push_message_record;
 use prost::Message as _;
@@ -87,25 +86,10 @@ impl Producer for RecordingProducer {
     }
 }
 
-fn proxy_config() -> PushProxyConfig {
-    PushProxyConfig {
-        mq_backend: "nats".to_string(),
-        jetstream_url: String::new(),
-        push_request_topic: TOPIC_PUSH_MESSAGES.to_string(),
-        push_envelope_topic: String::new(),
-        push_online_topic: String::new(),
-        push_offline_topic: String::new(),
-        jetstream_timeout_ms: 0,
-        jetstream_retries: 0,
-        jetstream_retry_backoff_ms: 0,
-        jetstream_stream_specs: Vec::new(),
-        kafka_brokers: Vec::new(),
-        kafka_client_id: String::new(),
-        kafka_options: HashMap::new(),
-        redis_url: String::new(),
-        redis_key_prefix: String::new(),
-        device_token_redis_url: String::new(),
-        device_token_key_prefix: String::new(),
+fn proxy_topics() -> PushProxyTopics {
+    PushProxyTopics {
+        push_request: TOPIC_PUSH_MESSAGES.to_string(),
+        push_envelope: String::new(),
     }
 }
 
@@ -159,7 +143,7 @@ fn golden_request() -> PushMessageRequest {
 #[tokio::test]
 async fn proxy_push_message_bytes_decode_in_push_server() {
     let producer = Arc::new(RecordingProducer::default());
-    let publisher = PushProxyMqPublisher::with_producer(Arc::new(proxy_config()), producer.clone());
+    let publisher = PushProxyMqPublisher::with_producer(proxy_topics(), producer.clone());
     let req = golden_request();
 
     publisher
@@ -239,7 +223,7 @@ async fn legacy_event_bus_encoding_is_rejected_by_push_server() {
 #[tokio::test]
 async fn proxy_device_handoff_bytes_decode_in_push_server() {
     let producer = Arc::new(RecordingProducer::default());
-    let publisher = PushProxyMqPublisher::with_producer(Arc::new(proxy_config()), producer.clone());
+    let publisher = PushProxyMqPublisher::with_producer(proxy_topics(), producer.clone());
     let handoff = DeviceHandoff {
         tenant_id: "tenant-golden".to_string(),
         user_id: "user-a".to_string(),
@@ -290,7 +274,7 @@ async fn proxy_device_handoff_bytes_decode_in_push_server() {
 #[tokio::test]
 async fn proxy_refuses_to_publish_a_handoff_for_another_tenant() {
     let producer = Arc::new(RecordingProducer::default());
-    let publisher = PushProxyMqPublisher::with_producer(Arc::new(proxy_config()), producer.clone());
+    let publisher = PushProxyMqPublisher::with_producer(proxy_topics(), producer.clone());
     let handoff = DeviceHandoff {
         tenant_id: "tenant-other".to_string(),
         user_id: "user-a".to_string(),

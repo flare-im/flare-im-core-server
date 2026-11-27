@@ -1,3 +1,4 @@
+use crate::infrastructure::object_store::s3::normalize_optional_url;
 use flare_im_core_service_kit::config::{
     ObjectStoreConfig, PostgresInstanceConfig, RedisPoolConfig,
 };
@@ -20,18 +21,6 @@ pub struct MediaConfig {
     pub max_chunk_size_bytes: i64,
     pub admin_image_upload: crate::domain::model::AdminImageUploadPolicy,
     pub application_media_validators: Vec<String>,
-}
-
-/// 空串一律当成「没配」。
-///
-/// TOML 里 `${VAR:-}` 在环境变量缺省时会展开成空串而不是消失，直接当成有效值用会
-/// 拼出相对路径这种半可用的地址——比彻底没配更难查。
-pub(crate) fn normalize_optional_url(value: &Option<String>) -> Option<String> {
-    value
-        .as_deref()
-        .map(str::trim)
-        .filter(|v| !v.is_empty())
-        .map(str::to_string)
 }
 
 /// 服务级 `cdn_base_url` 优先，其次对象存储档案里的；两处的空白值都按没配处理。

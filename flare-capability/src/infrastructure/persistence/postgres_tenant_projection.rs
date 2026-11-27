@@ -263,6 +263,3 @@ impl TenantRuntimeReader for PostgresTenantProjectionRepository {
         }))
     }
 }
-#[cfg(test)]
-#[path = "postgres_tenant_projection_tests.rs"]
-mod credential_postgres_tests;

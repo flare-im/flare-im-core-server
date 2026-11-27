@@ -31,13 +31,14 @@ use super::administer::{
     HookAdministrator, PLATFORM_WRITE_OPERATIONS, READ_OPERATIONS, WRITE_OPERATIONS,
     dispatch_hook_administer,
 };
-use super::dispatch_origin::{dispatch_context, require_user_binding, verify_dispatch_origin};
+use super::dispatch_origin::{require_user_binding, verify_dispatch_origin};
 use crate::application::handlers::PluginRouteBook;
 use crate::application::handlers::admin_dispatch::{
     AdminCall, AdminEvidence, AdminIntent, AdminOutcome, AdminPluginRequest, admin_evidence_action,
     dispatch_admin,
 };
 use crate::application::handlers::dispatch_capability_command;
+use crate::application::handlers::dispatch_context;
 use crate::application::queries::list_registered_capabilities;
 use crate::domain::capability::{CapabilityDispatchCommand, CapabilityPolicyBackend};
 use crate::infrastructure::capability::{CapabilityExtensionRegistry, DispatchRateLimiter};

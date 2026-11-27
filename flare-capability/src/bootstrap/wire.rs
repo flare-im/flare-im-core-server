@@ -85,7 +85,9 @@ pub(crate) async fn initialize(
 
     let tenant_notice = tenant_notice_service(&config, notices.clone())?;
 
-    let extension_router = capability_registry.extension_router().await;
+    let extension_router = crate::interface::grpc::ExtensionPluginRouter::new(
+        capability_registry.extension_operations().await,
+    );
     // ExtensionPlugin.Call 只认 Cell 签名的上下文；没有公钥集时只回答健康检查。
     let extension_verifier = internal_ctx::internal_ctx_verifier_from_env("ExtensionPlugin")?;
 

@@ -7,11 +7,15 @@ use flare_im_core_service_kit::push_trace::{PushTraceConfig, PushTraceRecorder};
 use flare_im_core_service_kit::redis_connection::{RedisConnectionLimits, SharedRedisConnection};
 use flare_im_server_runtime::SignedContextVerifier;
 use flare_im_server_runtime::error::Result;
+use flare_im_server_runtime::mq::kafka::KafkaProducerBuilder;
+use flare_im_server_runtime::mq::nats::NatsProducerBuilder;
+use flare_im_server_runtime::mq::producer::Producer;
 
 use crate::application::{PushProxyCommandHandler, PushTaskStatusQuery};
 use crate::bootstrap::config::PushProxyConfig;
 use crate::infrastructure::{
-    PushProxyMqPublisher, PushTraceStore, RedisDeviceTokenRegistry, RedisStateStore,
+    PushProxyMqPublisher, PushProxyTopics, PushTraceStore, RedisDeviceTokenRegistry,
+    RedisStateStore,
 };
 use crate::interface::grpc::{PushAdminHandler, PushServiceHandler};
 
@@ -30,7 +34,7 @@ pub async fn initialize(
     if let Some(reason) = &delivery_refusal {
         tracing::warn!(%reason, "Push enqueue refused until broker provenance is enforced");
     }
-    let publisher = Arc::new(PushProxyMqPublisher::new(config.clone()).await?);
+    let publisher = Arc::new(mq_publisher(&config).await?);
     let store = Arc::new(RedisStateStore::new(
         &config.redis_url,
         config.redis_key_prefix.clone(),
@@ -96,4 +100,37 @@ fn delivery_refusal(config: &PushProxyConfig) -> Option<String> {
     )
     .err()
     .map(|error| error.to_string())
+}
+
+/// 按配置的 MQ 后端建 Producer，交给发布器。
+async fn mq_publisher(config: &PushProxyConfig) -> Result<PushProxyMqPublisher> {
+    let producer: Arc<dyn Producer> = match config.mq_backend.as_str() {
+        "kafka" => Arc::new(KafkaProducerBuilder::new().build(config).map_err(|e| {
+            flare_im_server_runtime::error::FlareError::system(format!(
+                "failed to build kafka producer: {}",
+                e
+            ))
+        })?),
+        "nats" => Arc::new(
+            NatsProducerBuilder::new()
+                .build(config)
+                .await
+                .map_err(|e| {
+                    flare_im_server_runtime::error::FlareError::system(format!(
+                        "failed to build jetstream producer: {}",
+                        e
+                    ))
+                })?,
+        ),
+        other => {
+            return Err(flare_im_server_runtime::error::FlareError::system(format!(
+                "unsupported mq backend: {other}"
+            )));
+        }
+    };
+    let topics = PushProxyTopics {
+        push_request: config.push_request_topic.clone(),
+        push_envelope: config.push_envelope_topic.clone(),
+    };
+    Ok(PushProxyMqPublisher::with_producer(topics, producer))
 }

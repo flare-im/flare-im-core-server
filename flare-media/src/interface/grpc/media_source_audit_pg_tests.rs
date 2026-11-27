@@ -1,6 +1,19 @@
 //! Production Media gRPC + owned fresh PG + real local filesystem. Not S3, Gateway HTTP,
 //! broker delivery or container acceptance. Fixture rows are not an upload-flow proof.
-use super::*;
+use std::collections::HashMap;
+use std::str::FromStr;
+use std::sync::Arc;
+
+use chrono::Utc;
+use flare_im_server_runtime::error::{ErrorCode, Result};
+use serde_json::Value;
+use sqlx::PgPool;
+use sqlx::postgres::PgPoolOptions;
+
+use super::{MediaGrpcHandler, authenticated_media_service};
+use crate::domain::model::{MediaAssetStatus, MediaFileMetadata, STORAGE_PATH_METADATA_KEY};
+use crate::domain::repository::MediaMetadataStore;
+use crate::infrastructure::persistence::postgres_metadata::*;
 use crate::{
     application::handlers::{MediaCommandHandler, MediaQueryHandler},
     domain::{
@@ -11,7 +24,6 @@ use crate::{
         service::MediaService,
     },
     infrastructure::local::filesystem::FilesystemMediaStore,
-    interface::grpc::{MediaGrpcHandler, authenticated_media_service},
 };
 use ed25519_dalek::{
     SigningKey,
@@ -209,7 +221,7 @@ async fn signed_media_cleanup_commits_each_source_effect_and_failures_preserve_r
 }
 
 async fn check_cleanup(pool: Arc<PgPool>, root: PathBuf) {
-    let store = Arc::new(PostgresMetadataStore { pool: pool.clone() });
+    let store = Arc::new(PostgresMetadataStore::from_pool(pool.clone()));
     let local = Arc::new(FilesystemMediaStore::new(&root, None).unwrap());
     let service = Arc::new(MediaService::new(
         None,
@@ -416,7 +428,7 @@ fn signed<T>(
 async fn application_media_ownership_and_source_audit_commit_atomically() {
     database(|pool, _root| async move {
         use crate::domain::model::{MediaOwnerKind, MediaPurpose};
-        let store = PostgresMetadataStore { pool: pool.clone() };
+        let store = PostgresMetadataStore::from_pool(pool.clone());
         let carrier = request("app-a", "core:medias:write", false);
         let verified = flare_im_core_service_kit::staff_context::verify_staff_metadata(carrier.metadata(), &keys().1, "core:medias:write").unwrap();
         let ctx = verified.ctx;
@@ -453,7 +465,7 @@ async fn check_acl(pool: Arc<PgPool>, root: PathBuf) {
         AccessControlEntry, DeleteFileRequest, GetFileInfoRequest, ListObjectsRequest,
         SetObjectAclRequest,
     };
-    let store = Arc::new(PostgresMetadataStore { pool: pool.clone() });
+    let store = Arc::new(PostgresMetadataStore::from_pool(pool.clone()));
     let local = Arc::new(FilesystemMediaStore::new(&root, None).unwrap());
     let service = Arc::new(MediaService::new(
         None,

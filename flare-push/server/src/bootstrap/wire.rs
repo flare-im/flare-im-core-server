@@ -17,7 +17,9 @@ use crate::application::{NotifyGate, NotifyWaves, PushRouterHandler};
 use crate::bootstrap::config::PushServerConfig;
 use crate::infrastructure::mq::publisher::{PushServerMqPublisher, PushTopics};
 use crate::infrastructure::notify::GateKeys;
-use crate::infrastructure::online::online_status_service::OnlineStatusService;
+use crate::infrastructure::online::online_status_service::{
+    OnlineStatusService, OnlineStatusSettings,
+};
 use crate::infrastructure::{
     CachedDeviceBindings, CachedUserNotifySettings, ConversationRecentUnread,
     ConversationUserNotifySettings, MemoryGateStore, RedisDeviceBindingRegistry,
@@ -103,7 +105,15 @@ pub async fn initialize(
     };
 
     let publisher = Arc::new(build_push_publisher(&config).await?);
-    let online_status = Arc::new(OnlineStatusService::new(config.clone()).await?);
+    let online_status = Arc::new(
+        OnlineStatusService::new(OnlineStatusSettings {
+            backend: config.online_status_backend.clone(),
+            redis_url: config.redis_url.clone(),
+            online_service_endpoint: config.online_service_endpoint.clone(),
+            default_tenant_id: config.default_tenant_id.clone(),
+        })
+        .await?,
+    );
     let policy = Arc::new(crate::infrastructure::ConversationNotifyPolicy::new());
     // 设备推送绑定：直读 Proxy 登记的绑定表，前面加一层进程内缓存。
     let device_bindings = Arc::new(CachedDeviceBindings::new(Arc::new(

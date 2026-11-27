@@ -1,14 +1,9 @@
 use super::*;
+use crate::application::handlers::dispatch_context;
 use crate::application::handlers::plugin_state::tests::{with_features, with_manifest};
+use crate::domain::capability::VerifiedDispatchOrigin;
 use crate::domain::repository::PluginAuthorizationReader;
 use crate::infrastructure::capability::InMemoryCapabilityGrants;
-use crate::interface::grpc::capability::dispatch_origin::{
-    dispatch_context, verify_dispatch_origin,
-};
-use ed25519_dalek::{
-    SigningKey,
-    pkcs8::{EncodePrivateKey, EncodePublicKey},
-};
 use flare_grpc_proto::capability::GenericRequest;
 use flare_im_core_capability_core::plugin::{
     PluginManifest,
@@ -16,11 +11,8 @@ use flare_im_core_capability_core::plugin::{
     invocation::{PLUGIN_CALL_HEADER, PluginCallSigner, PluginCallVerifier},
     runtime::*,
 };
-use flare_im_server_runtime::{
-    SignedActorType, SignedContextIdentity, SignedContextSigner, SignedContextVerifier,
-};
+use flare_im_server_runtime::SignedActorType;
 use std::sync::Mutex;
-use tonic::metadata::MetadataMap;
 use tonic::{Request, Status};
 
 #[path = "remote_dispatch_tests/ui_catalog_tests.rs"]
@@ -321,22 +313,13 @@ async fn an_installed_plugin_needs_no_user_grant_and_the_emergency_switch_still_
 }
 
 fn identity(actor: SignedActorType) -> Ctx {
-    let key = SigningKey::from_bytes(&[54; 32]);
-    let signer =
-        SignedContextSigner::from_private_key(&key.to_pkcs8_pem(Default::default()).unwrap())
-            .unwrap();
-    let verifier = SignedContextVerifier::from_public_key(
-        &key.verifying_key()
-            .to_public_key_pem(Default::default())
-            .unwrap(),
-    )
-    .unwrap();
-    let token = signer
-        .sign(&SignedContextIdentity::new(actor, "u1", "app-a", "r1"))
-        .unwrap();
-    let mut metadata = MetadataMap::new();
-    metadata.insert("x-flare-ctx", token.parse().unwrap());
-    dispatch_context(verify_dispatch_origin(&metadata, &verifier).unwrap())
+    dispatch_context(VerifiedDispatchOrigin::new(
+        actor == SignedActorType::User,
+        "app-a".into(),
+        "u1".into(),
+        "r1".into(),
+        vec![],
+    ))
 }
 /// The handlers refuse a context whose verified origin does not bind the command, or that
 /// carries no verified origin at all.

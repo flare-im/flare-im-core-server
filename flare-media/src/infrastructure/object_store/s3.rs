@@ -14,10 +14,21 @@ use chrono::{Datelike, Utc};
 use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
 use tokio::io::AsyncReadExt;
 
-use crate::bootstrap::config::settings::normalize_optional_url;
 use crate::domain::model::{ObjectStat, UploadContext, UploadedPartRecord};
 use crate::domain::repository::MediaObjectRepository;
 use flare_im_core_service_kit::config::ObjectStoreConfig;
+
+/// 空串一律当成「没配」。
+///
+/// TOML 里 `${VAR:-}` 在环境变量缺省时会展开成空串而不是消失，直接当成有效值用会
+/// 拼出相对路径这种半可用的地址——比彻底没配更难查。
+pub(crate) fn normalize_optional_url(value: &Option<String>) -> Option<String> {
+    value
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .map(str::to_string)
+}
 
 #[derive(Clone)]
 pub struct S3ObjectStore {

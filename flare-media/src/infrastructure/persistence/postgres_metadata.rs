@@ -28,10 +28,6 @@ mod tests;
 #[path = "postgres_race_tests.rs"]
 mod race_tests;
 
-#[cfg(test)]
-#[path = "media_source_audit_pg_tests.rs"]
-mod source_audit_tests;
-
 #[derive(Debug, FromRow)]
 struct MediaAssetRow {
     owner_id: Option<String>,
@@ -211,6 +207,11 @@ pub struct PostgresMetadataStore {
 }
 
 impl PostgresMetadataStore {
+    #[cfg(test)]
+    pub(crate) fn from_pool(pool: Arc<PgPool>) -> Self {
+        Self { pool }
+    }
+
     pub async fn new(config: &str) -> Result<Self> {
         Self::connect(config, DEFAULT_MAX_CONNECTIONS, 2, 10, 300, 1800).await
     }

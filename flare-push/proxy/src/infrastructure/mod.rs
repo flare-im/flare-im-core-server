@@ -6,6 +6,6 @@ mod push_trace_store;
 mod state_store;
 
 pub use device_token_registry::{BindingError, RedisDeviceTokenRegistry};
-pub use mq_publisher::PushProxyMqPublisher;
+pub use mq_publisher::{PushProxyMqPublisher, PushProxyTopics};
 pub use push_trace_store::{PushTraceRead, PushTraceStore, TraceReadUnavailable};
 pub use state_store::RedisStateStore;

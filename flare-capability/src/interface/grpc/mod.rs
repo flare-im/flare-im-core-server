@@ -10,6 +10,8 @@ pub mod resource_bridge;
 pub mod shared;
 pub mod tenant_notice;
 pub mod tenant_projection;
+#[cfg(test)]
+mod tenant_projection_pg_tests;
 
 pub use capability::{
     CapabilityGrpcServer, CapabilityInvocationMetrics, CapabilityMetricsSnapshot,

@@ -41,7 +41,7 @@ use crate::domain::service::{
 };
 use crate::infrastructure::messaging::conversation_ensure_publisher::MqConversationEnsurePublisher;
 use crate::infrastructure::persistence::postgres_hook_store::PostgresHookStore;
-use crate::infrastructure::persistence::redis_wal::RedisWalRepository;
+use crate::infrastructure::persistence::redis_wal::{RedisWalRepository, RedisWalSettings};
 use crate::interface::grpc::MessageSendGrpcHandler;
 
 /// 应用上下文 - 包含所有已初始化的服务
@@ -99,9 +99,15 @@ async fn initialize_with_config(
         ConversationRecipientRepository::new(conversation_repository.clone()),
     );
 
-    let wal_repository: Arc<dyn crate::domain::repository::WalRepository> = Arc::new(
-        RedisWalRepository::new(redis_client.clone(), config.clone()),
-    );
+    let wal_repository: Arc<dyn crate::domain::repository::WalRepository> =
+        Arc::new(RedisWalRepository::new(
+            redis_client.clone(),
+            RedisWalSettings {
+                wal_hash_key: config.wal_hash_key.clone(),
+                wal_ttl_seconds: config.wal_ttl_seconds,
+                wal_replay_claim_lease_ms: config.wal_replay_claim_lease_ms,
+            },
+        ));
 
     let sequence_allocator =
         build_sequence_allocator(app_config, redis_client.clone(), service_signer).await?;

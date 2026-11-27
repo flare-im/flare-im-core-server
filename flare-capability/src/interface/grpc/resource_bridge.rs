@@ -139,4 +139,70 @@ mod tests {
             tonic::Code::Unavailable
         );
     }
+
+    #[tokio::test]
+    async fn dedicated_bridge_rpc_rejects_cell_identity_and_duplicate_tickets() {
+        use crate::application::handlers::resource_bridge_tests::fixture;
+        use flare_grpc_proto::capability::{
+            GenericRequest, plugin_host_bridge_service_client::PluginHostBridgeServiceClient,
+            plugin_host_bridge_service_server::PluginHostBridgeServiceServer,
+        };
+        let (bridge, _, _, signer, claims, _) = fixture();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let authority = format!("http://{}", listener.local_addr().unwrap());
+        let (stop, stopped) = tokio::sync::oneshot::channel();
+        let server = tokio::spawn(
+            tonic::transport::Server::builder()
+                .add_service(PluginHostBridgeServiceServer::new(PluginHostBridgeGrpc(
+                    bridge,
+                )))
+                .serve_with_incoming_shutdown(
+                    tokio_stream::wrappers::TcpListenerStream::new(listener),
+                    async {
+                        let _ = stopped.await;
+                    },
+                ),
+        );
+        let mut client = PluginHostBridgeServiceClient::connect(authority)
+            .await
+            .unwrap();
+        let body = GenericRequest {
+            operation: "im.conversation.read".into(),
+            request_id: "req-1".into(),
+            payload: Some(prost_types::Any {
+                type_url: "json".into(),
+                value: crate::application::handlers::resource_bridge_tests::READ.into(),
+            }),
+            ..Default::default()
+        };
+        let mut raw = tonic::Request::new(body.clone());
+        raw.metadata_mut()
+            .insert("x-flare-ctx", "forged-user".parse().unwrap());
+        assert_eq!(
+            client.call(raw).await.unwrap_err().code(),
+            tonic::Code::Unauthenticated
+        );
+        let token = signer
+            .sign(&claims, chrono::Utc::now().timestamp_millis())
+            .unwrap();
+        let mut request = tonic::Request::new(body.clone());
+        request.metadata_mut().insert(
+            flare_im_core_capability_core::plugin::invocation::PLUGIN_CALL_HEADER,
+            token.parse().unwrap(),
+        );
+        assert!(client.call(request).await.unwrap().into_inner().ok);
+        let mut duplicate = tonic::Request::new(body);
+        for _ in 0..2 {
+            duplicate.metadata_mut().append(
+                flare_im_core_capability_core::plugin::invocation::PLUGIN_CALL_HEADER,
+                token.parse().unwrap(),
+            );
+        }
+        assert_eq!(
+            client.call(duplicate).await.unwrap_err().code(),
+            tonic::Code::Unauthenticated
+        );
+        stop.send(()).unwrap();
+        server.await.unwrap().unwrap();
+    }
 }

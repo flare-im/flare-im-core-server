@@ -51,11 +51,11 @@ pub struct AdminCapabilityDownstream {
     pub client: CapabilityAdminClientWrapper,
 }
 
-/// 路由层扩展：客户端在锁里只取一份克隆，调用期间不占锁。
+/// 路由层扩展：每次调用取一份客户端克隆（tonic 客户端克隆共享同一通道）。
 #[derive(Clone)]
 pub(crate) struct AdminCapability {
     pub(crate) config: Option<CapabilityDownstreamConfig>,
-    client: Option<Arc<tokio::sync::Mutex<CapabilityAdminClientWrapper>>>,
+    client: Option<CapabilityAdminClientWrapper>,
 }
 
 impl AdminCapability {
@@ -63,7 +63,7 @@ impl AdminCapability {
         match downstream {
             Some(downstream) => Self {
                 config: Some(downstream.config),
-                client: Some(Arc::new(tokio::sync::Mutex::new(downstream.client))),
+                client: Some(downstream.client),
             },
             None => Self {
                 config: None,
@@ -74,7 +74,7 @@ impl AdminCapability {
 
     pub(crate) async fn client(&self) -> Result<CapabilityAdminClientWrapper> {
         match &self.client {
-            Some(client) => Ok(client.lock().await.clone()),
+            Some(client) => Ok(client.clone()),
             None => Err(HttpApiError(
                 ErrorBuilder::new(
                     ErrorCode::HttpServiceUnavailable,
