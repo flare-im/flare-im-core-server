@@ -36,7 +36,7 @@ use tracing::{debug, trace, warn};
 
 use crate::application::error::require_nonempty_conversation_id;
 use crate::domain::model::{
-    MAX_MULTI_SYNC_CONVERSATIONS, SyncIntent, clamp_messages_per_conversation,
+    MAX_MULTI_SYNC_CONVERSATIONS, SyncCursor, SyncIntent, clamp_messages_per_conversation,
     clamp_query_events_limit, normalize_query_event_types,
 };
 use crate::domain::ports::{
@@ -799,7 +799,7 @@ where
                 "get sync cursor hit (L1)"
             );
             return Ok(GetSyncCursorSyncRes {
-                cursor: Some(cursor),
+                cursor: Some(cursor.into()),
                 hints,
             });
         }
@@ -851,7 +851,7 @@ where
                 )
             })
             .unwrap_or(0);
-        let cursor = MultiDeviceCursor {
+        let cursor = SyncCursor {
             device_id: req.device_id,
             conversation_id: req.conversation_id,
             last_conversation_seq: last_sync_seq,
@@ -868,7 +868,7 @@ where
             "get sync cursor hit (persistent)"
         );
         Ok(GetSyncCursorSyncRes {
-            cursor: Some(cursor),
+            cursor: Some(cursor.into()),
             hints,
         })
     }
@@ -978,7 +978,7 @@ where
             )
             .await?;
 
-        let out = MultiDeviceCursor {
+        let out = SyncCursor {
             device_id: cursor.device_id.clone(),
             conversation_id: cursor.conversation_id.clone(),
             last_conversation_seq: merged_seq,
@@ -989,7 +989,7 @@ where
         self.cursor_cache.put(user_id, out.clone()).await;
 
         Ok(UpdateSyncCursorSyncRes {
-            cursor: Some(out),
+            cursor: Some(out.into()),
             hints: None,
         })
     }
@@ -1086,3 +1086,16 @@ fn sync_read_access_denied() -> FlareError {
 
 #[cfg(test)]
 mod tests;
+
+impl From<SyncCursor> for MultiDeviceCursor {
+    fn from(cursor: SyncCursor) -> Self {
+        Self {
+            device_id: cursor.device_id,
+            conversation_id: cursor.conversation_id,
+            last_conversation_seq: cursor.last_conversation_seq,
+            last_sync_at: cursor.last_sync_at,
+            last_read_seq: cursor.last_read_seq,
+            last_message_seq: cursor.last_message_seq,
+        }
+    }
+}

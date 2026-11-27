@@ -13,8 +13,10 @@ use flare_grpc_proto::conversation::{
 use flare_im_core_contracts::Ctx;
 use flare_im_server_runtime::error::FlareError;
 use flare_proto::Message;
-use flare_proto::common::{Event, MultiDeviceCursor};
+use flare_proto::common::Event;
 use std::collections::{HashMap, VecDeque};
+
+use crate::domain::model::SyncCursor;
 
 /// 会话域在同步编排中需要的**原子**能力（经 gRPC：`ConversationReadService` + `ConversationManageService::UpdateCursor`）。
 /// 消息按 seq 拉取、事件流等由 `StorageReadPort` / `ConversationEventReadPort` 承担，不经会话聚合 RPC。
@@ -76,7 +78,6 @@ pub trait ConversationSyncPort: Send + Sync {
 pub struct StorageConversationMessageHead {
     pub max_seq: i64,
     pub last_message_id: String,
-    pub last_timestamp: Option<prost_types::Timestamp>,
 }
 
 /// 存储读侧：按 seq 拉消息页 + 会话消息水位。
@@ -155,10 +156,10 @@ pub struct QueryEventsPage {
 
 /// 进程内 L1 游标缓存（可选）；权威仍以 Conversation / 未来 Redis 为准。
 pub trait SyncCursorCachePort: Send + Sync {
-    async fn get(&self, user_id: &str, conversation_id: &str) -> Option<MultiDeviceCursor>;
+    async fn get(&self, user_id: &str, conversation_id: &str) -> Option<SyncCursor>;
 
-    /// `user_id` 为认证上下文中的用户（`MultiDeviceCursor` 不再携带 user_id）。
-    async fn put(&self, user_id: &str, cursor: MultiDeviceCursor);
+    /// `user_id` 为认证上下文中的用户（`SyncCursor` 不再携带 user_id）。
+    async fn put(&self, user_id: &str, cursor: SyncCursor);
 
     /// 返回更新前的 `last_conversation_seq`（若存在），用于单调性校验。
     async fn previous_last_seq(&self, user_id: &str, conversation_id: &str) -> Option<i64>;
@@ -169,7 +170,7 @@ const DEFAULT_SYNC_CURSOR_CACHE_CAPACITY: usize = 200_000;
 
 /// 有界游标映射：FIFO 淘汰最旧条目封顶内存。被淘汰条目下次 `get` miss → 由权威源重取（安全）。
 struct BoundedCursorMap {
-    map: HashMap<(String, String), MultiDeviceCursor>,
+    map: HashMap<(String, String), SyncCursor>,
     order: VecDeque<(String, String)>,
     capacity: usize,
 }
@@ -189,7 +190,7 @@ impl BoundedCursorMap {
         }
     }
 
-    fn insert(&mut self, key: (String, String), cursor: MultiDeviceCursor) {
+    fn insert(&mut self, key: (String, String), cursor: SyncCursor) {
         if !self.map.contains_key(&key) {
             self.order.push_back(key.clone());
             while self.order.len() > self.capacity {
@@ -201,7 +202,7 @@ impl BoundedCursorMap {
         self.map.insert(key, cursor);
     }
 
-    fn get(&self, key: &(String, String)) -> Option<&MultiDeviceCursor> {
+    fn get(&self, key: &(String, String)) -> Option<&SyncCursor> {
         self.map.get(key)
     }
 }
@@ -232,12 +233,12 @@ impl MemorySyncCursorCache {
 }
 
 impl SyncCursorCachePort for MemorySyncCursorCache {
-    async fn get(&self, user_id: &str, conversation_id: &str) -> Option<MultiDeviceCursor> {
+    async fn get(&self, user_id: &str, conversation_id: &str) -> Option<SyncCursor> {
         let key = (user_id.to_string(), conversation_id.to_string());
         self.inner.read().await.get(&key).cloned()
     }
 
-    async fn put(&self, user_id: &str, cursor: MultiDeviceCursor) {
+    async fn put(&self, user_id: &str, cursor: SyncCursor) {
         let key = (user_id.to_string(), cursor.conversation_id.clone());
         self.inner.write().await.insert(key, cursor);
     }
@@ -427,8 +428,8 @@ mod bootstrap_page_cache_tests {
 mod bounded_cursor_cache_tests {
     use super::*;
 
-    fn cursor(seq: u64) -> MultiDeviceCursor {
-        MultiDeviceCursor {
+    fn cursor(seq: u64) -> SyncCursor {
+        SyncCursor {
             last_conversation_seq: seq,
             ..Default::default()
         }

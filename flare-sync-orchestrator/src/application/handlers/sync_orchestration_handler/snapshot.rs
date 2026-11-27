@@ -103,7 +103,8 @@ where
 
         let (conversations, routing) = snapshot_rows_with_routing(page, req.include_conversations);
 
-        let snapshot_version = snapshot_global_seq(&conversations);
+        let snapshot_version =
+            snapshot_global_seq(conversations.iter().map(|c| c.last_conversation_seq));
         let snapshot_at = conversations
             .iter()
             .map(|i| i.last_message_at)

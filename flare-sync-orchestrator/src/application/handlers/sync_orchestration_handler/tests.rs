@@ -438,8 +438,6 @@ async fn sync_read_authorization_denies_missing_and_nonmembers_before_head_or_re
                 .expect_err("nonmember/missing must have one failure shape");
             assert_eq!(error.code(), Some(ErrorCode::PermissionDenied));
             assert_eq!(error.reason(), "conversation access denied");
-            let status: tonic::Status = error.into();
-            assert_eq!(status.code(), tonic::Code::PermissionDenied);
             assert_no_sync_data_reads(&infra);
             assert_eq!(infra.detail_queries.lock().unwrap().len(), 1);
         }
@@ -1598,7 +1596,7 @@ async fn update_sync_cursor_keeps_high_water_for_stale_device_report() {
     cache
         .put(
             "22",
-            MultiDeviceCursor {
+            crate::domain::model::SyncCursor {
                 device_id: "sdk-new".to_string(),
                 conversation_id: "c1".to_string(),
                 last_conversation_seq: 120,

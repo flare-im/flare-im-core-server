@@ -1,12 +1,11 @@
 use flare_proto::Message;
 use flare_proto::common::Event;
-use flare_proto::common::SnapshotConversationRow;
 
-/// 从快照条目中取全局水位（多会话取 max last_conversation_seq）。
-pub fn snapshot_global_seq(items: &[SnapshotConversationRow]) -> i64 {
-    items
-        .iter()
-        .map(|i| i.last_conversation_seq as i64)
+/// 从快照条目的会话水位中取全局水位（多会话取 max last_conversation_seq）。
+pub fn snapshot_global_seq(last_conversation_seqs: impl IntoIterator<Item = u64>) -> i64 {
+    last_conversation_seqs
+        .into_iter()
+        .map(|seq| seq as i64)
         .max()
         .unwrap_or(0)
 }

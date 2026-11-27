@@ -452,7 +452,6 @@ impl StorageReadPort for GrpcSyncAdapters {
         Ok(StorageConversationMessageHead {
             max_seq: resp.max_seq,
             last_message_id: resp.last_message_id,
-            last_timestamp: resp.last_timestamp,
         })
     }
 

@@ -17,10 +17,3 @@ pub fn parse_snapshot_cursor(cursor: &str) -> Option<(i64, String)> {
 pub fn build_snapshot_cursor(ms: i64, conversation_id: &str) -> String {
     format!("{ms}|{conversation_id}")
 }
-
-pub fn ts_millis(ts: Option<&prost_types::Timestamp>) -> i64 {
-    let Some(ts) = ts else {
-        return 0;
-    };
-    (ts.seconds * 1000) + (ts.nanos as i64 / 1_000_000)
-}
