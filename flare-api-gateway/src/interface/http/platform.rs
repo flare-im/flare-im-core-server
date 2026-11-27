@@ -37,7 +37,7 @@ use tonic::transport::{Channel, Endpoint};
 /// Startup and configuration errors; callers map them to one opaque startup failure.
 type ConfigResult<T> = flare_im_server_runtime::error::Result<T>;
 
-const SCOPE: &str = "platform.conversations.read";
+const SCOPE: &str = flare_im_core_service_kit::platform_send::CONVERSATION_READ_SCOPE;
 const RPC_TIMEOUT: Duration = Duration::from_secs(2);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 mod send;

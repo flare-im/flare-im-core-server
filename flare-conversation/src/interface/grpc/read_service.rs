@@ -16,6 +16,8 @@ use crate::application::queries::{
 };
 use crate::domain::model::{ConversationParticipant, ParticipantScope};
 
+use super::service_readers::{ReadKind, admit_service_reader};
+
 /// `ListConversationParticipantsRequest.ext` 的按 id 查成员键：逗号分隔的 user id（至多 500 个）。
 /// 带上它时这次读只返回其中的成员——有参与者行且未退出，隐藏了会话（从本人列表删除）的也算。
 /// 一次主键查找，与群规模无关；游标、`limit`、`include_removed` 不参与，`has_more` 恒为 false，
@@ -55,6 +57,7 @@ impl<A: ConversationAdapters> ConversationReadService for ConversationGrpcHandle
         request: Request<ConversationBootstrapRequest>,
     ) -> Result<Response<ConversationBootstrapResponse>, Status> {
         let ctx = require_ctx_from_request(&request)?;
+        admit_service_reader(&ctx, &self.trusted_integrations, ReadKind::Other)?;
         let req = request.into_inner();
         let cursor_map = req.client_cursor_map;
 
@@ -98,6 +101,7 @@ impl<A: ConversationAdapters> ConversationReadService for ConversationGrpcHandle
         request: Request<ListConversationsRequest>,
     ) -> Result<Response<ListConversationsResponse>, Status> {
         let ctx = require_ctx_from_request(&request)?;
+        admit_service_reader(&ctx, &self.trusted_integrations, ReadKind::Other)?;
         let req = request.into_inner();
         let (mut summaries, next_cursor, has_more) = self
             .query_handler
@@ -130,6 +134,7 @@ impl<A: ConversationAdapters> ConversationReadService for ConversationGrpcHandle
         request: Request<GetConversationDetailRequest>,
     ) -> Result<Response<GetConversationDetailResponse>, Status> {
         let ctx = require_ctx_from_request(&request)?;
+        admit_service_reader(&ctx, &self.trusted_integrations, ReadKind::Other)?;
         let req = request.into_inner();
 
         let conv = self
@@ -156,6 +161,7 @@ impl<A: ConversationAdapters> ConversationReadService for ConversationGrpcHandle
         request: Request<ListConversationParticipantsRequest>,
     ) -> Result<Response<ListConversationParticipantsResponse>, Status> {
         let ctx = require_ctx_from_request(&request)?;
+        admit_service_reader(&ctx, &self.trusted_integrations, ReadKind::Participants)?;
         let req = request.into_inner();
         if let Some(ids) = req.ext.get(PARTICIPANT_MEMBERSHIP_EXT_KEY) {
             let query = FindConversationMembersQuery {

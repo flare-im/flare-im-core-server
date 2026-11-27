@@ -139,29 +139,39 @@ pub mod service_names {
     pub const FLARE_CAPABILITY: &str = CAPABILITY;
 }
 
+/// Core 的全部服务名常量。
+pub const CORE_SERVICES: [&str; 16] = [
+    service_names::CONVERSATION,
+    service_names::SIGNALING_ONLINE,
+    service_names::SIGNALING_ROUTE,
+    service_names::PUSH_SERVER,
+    service_names::PUSH_WORKER,
+    service_names::PUSH_PROXY,
+    service_names::ACCESS_GATEWAY,
+    service_names::API_GATEWAY,
+    service_names::ADMIN_GATEWAY,
+    service_names::MESSAGE_INGEST,
+    service_names::ORCHESTRATOR,
+    service_names::STORAGE_WRITER,
+    service_names::STORAGE_READER,
+    service_names::SYNC_ORCHESTRATOR,
+    service_names::MEDIA,
+    service_names::CAPABILITY,
+];
+
 /// 服务名验证函数
 ///
 /// 验证服务名是否有效（是否在常量定义中）
 pub fn validate_service_name(name: &str) -> bool {
-    matches!(
-        name,
-        service_names::CONVERSATION
-            | service_names::SIGNALING_ONLINE
-            | service_names::SIGNALING_ROUTE
-            | service_names::PUSH_SERVER
-            | service_names::PUSH_WORKER
-            | service_names::PUSH_PROXY
-            | service_names::ACCESS_GATEWAY
-            | service_names::API_GATEWAY
-            | service_names::ADMIN_GATEWAY
-            | service_names::MESSAGE_INGEST
-            | service_names::ORCHESTRATOR
-            | service_names::STORAGE_WRITER
-            | service_names::STORAGE_READER
-            | service_names::SYNC_ORCHESTRATOR
-            | service_names::MEDIA
-            | service_names::CAPABILITY
-    )
+    CORE_SERVICES.contains(&name)
+}
+
+/// `name` 是某个 Core 服务的常量名，或部署用环境变量覆盖后的服务名（[`get_service_name`]）。
+pub fn is_core_service(name: &str) -> bool {
+    validate_service_name(name)
+        || CORE_SERVICES
+            .iter()
+            .any(|constant| get_service_name(constant) == name)
 }
 
 /// 获取服务名的环境变量名称
