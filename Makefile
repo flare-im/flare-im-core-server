@@ -69,13 +69,17 @@ test-opensource-runner:
 test-launcher-keys:
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/test_start_server_keys.py
 
-.PHONY: dev-reset
+.PHONY: dev-reset dev-tenant
 .PHONY: test-credential-projection
 test-credential-projection:
 	PYTHONDONTWRITEBYTECODE=1 python3 scripts/test_credential_projection.py
 
 dev-reset:
 	bash scripts/dev_reset_db.sh
+
+# Development only: project the default tenant "0" into a running Core (needs Capability up).
+dev-tenant:
+	cargo run -q -p flare-dev-tenant
 
 clean:
 	$(CARGO) clean

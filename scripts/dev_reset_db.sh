@@ -39,3 +39,4 @@ if [[ -n "${FLARE_CORE_INITIALIZE_BIN:-}" ]]; then
 else
   (cd "$repo_root" && cargo run -q -p flare-core-initialize)
 fi
+echo "Core schema created. After the stack is up, project the development tenant with: make dev-tenant" >&2

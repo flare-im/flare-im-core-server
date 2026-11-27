@@ -85,7 +85,17 @@ make dev-reset
 ```
 
 `FLARE_CORE_INITIALIZE_BIN` 可指向已构建的 `flare-core-initialize`，不设则 `cargo run -p flare-core-initialize`。
-初始模型不预置租户 `"0"`：租户要经控制面投影后才可用。
+初始模型不预置租户 `"0"`：租户要经控制面投影后才可用。本地开发在服务起来之后执行一次
+`make dev-tenant`，它以开发平台私钥签一个投影工作者断言，经 Capability 的
+`TenantProjectionService.UpsertTenant` 投影默认租户 `"0"`，和控制面投影应用走同一个入口：
+
+```bash
+FLARE_CORE_DEV_PLATFORM_PRIVATE_KEY="$(cat <开发平台私钥.pem>)" \
+FLARE_CORE_DEV_CAPABILITY_URL=http://127.0.0.1:50110 \
+make dev-tenant
+```
+
+私钥要和 Capability 的 `FLARE_CORE_PLATFORM_PUBLIC_KEY` 成对；只用于开发环境，生产租户只由控制面投影。
 
 ### 改账号密码
 
