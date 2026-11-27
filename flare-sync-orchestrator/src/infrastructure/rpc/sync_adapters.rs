@@ -371,14 +371,7 @@ impl ConversationSyncPort for GrpcSyncAdapters {
         ctx: &Ctx,
         query: ParticipantPageQuery,
     ) -> Result<ParticipantPage, FlareError> {
-        let req = ListConversationParticipantsRequest {
-            conversation_id: query.conversation_id,
-            cursor: query.cursor,
-            limit: query.limit,
-            include_removed: query.include_removed,
-            // 客户端看到的成员表：把会话从自己列表里隐藏的成员仍是成员（会话服务的成员范围）。
-            ext: [("members".to_string(), "1".to_string())].into(),
-        };
+        let req = participants_request(query);
         let mut client = self.conversation_read_client().await?;
         let resp = client
             .list_conversation_participants(request_with_context(req, ctx)?)
@@ -481,6 +474,17 @@ impl ConversationSyncPort for GrpcSyncAdapters {
 }
 
 /// 客户端的通知设置补丁 → 会话服务的部分更新请求。
+fn participants_request(query: ParticipantPageQuery) -> ListConversationParticipantsRequest {
+    ListConversationParticipantsRequest {
+        conversation_id: query.conversation_id,
+        cursor: query.cursor,
+        limit: query.limit,
+        include_removed: query.include_removed,
+        // 客户端看到的成员表：把会话从自己列表里隐藏的成员仍是成员（会话服务的成员范围）。
+        ext: [("members".to_string(), "1".to_string())].into(),
+    }
+}
+
 fn user_notification_settings_request(
     patch: &[u8],
 ) -> Result<UpdateUserNotificationSettingsRequest, FlareError> {
@@ -722,5 +726,22 @@ mod tests {
             error.code(),
             Some(flare_im_server_runtime::error::ErrorCode::InvalidParameter)
         );
+    }
+
+    /// 参与者分页总按会话服务的成员范围查（`ext["members"] = "1"`），查询字段原样带上。
+    #[test]
+    fn participant_page_query_asks_for_the_member_scope() {
+        let request = super::participants_request(crate::domain::ports::ParticipantPageQuery {
+            conversation_id: "c1".to_string(),
+            cursor: "cur".to_string(),
+            limit: 20,
+            include_removed: true,
+        });
+        assert_eq!(request.conversation_id, "c1");
+        assert_eq!(request.cursor, "cur");
+        assert_eq!(request.limit, 20);
+        assert!(request.include_removed);
+        assert_eq!(request.ext.len(), 1);
+        assert_eq!(request.ext.get("members").map(String::as_str), Some("1"));
     }
 }
