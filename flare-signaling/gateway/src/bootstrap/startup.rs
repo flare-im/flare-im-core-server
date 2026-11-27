@@ -20,11 +20,8 @@ pub async fn start_services(
     gateway_id: String,
     region: Option<String>,
 ) -> Result<()> {
-    use flare_grpc_proto::access_gateway::access_gateway_service_server::AccessGatewayServiceServer;
     use flare_im_core_contracts::service_names::ACCESS_GATEWAY;
-    use flare_im_server_runtime::middleware::ContextLayer;
     use flare_im_server_runtime_lifecycle::RuntimeConfig;
-    use tonic::transport::Server;
 
     // 创建并打印启动信息
     let startup_banner = StartupBanner::new(
@@ -51,27 +48,9 @@ pub async fn start_services(
     let (drained_tx, drained_rx) = tokio::sync::watch::channel(false);
     let long_conn_readiness = readiness.clone();
 
-    let grpc_addr: SocketAddr = format!("{}:{}", address, port_config.grpc_port)
-        .parse()
-        .map_err(|err| {
-            ErrorBuilder::new(
-                ErrorCode::InvalidParameter,
-                format!("Invalid gRPC address: {}", err),
-            )
-            .build_error()
-        })?;
+    let grpc_addr = parse_grpc_addr(&address, port_config.grpc_port)?;
 
-    // 验证长连接服务器已启动
-    {
-        let server_guard = context.long_connection_server.lock().await;
-        if server_guard.is_none() {
-            error!("长连接服务器未启动");
-            return Err(
-                ErrorBuilder::new(ErrorCode::InternalError, "长连接服务器未启动").build_error(),
-            );
-        }
-        info!("长连接服务器已在 wire.rs 中启动");
-    }
+    ensure_long_connection_server(&context.long_connection_server).await?;
 
     // 配置 Runtime
     let config = RuntimeConfig::default().with_shutdown_timeout(std::time::Duration::from_secs(10));
@@ -90,65 +69,23 @@ pub async fn start_services(
     .with_config(config)
     // gRPC 服务任务
     .add_spawn_with_shutdown("grpc-server", move |shutdown_rx| {
-        let handler = context.grpc_services.access_gateway_handler.clone();
-        let addr = grpc_addr;
-
-        async move {
-            info!("Starting gRPC server on {}", addr);
-
-            let service = ContextLayer::new()
-                .allow_missing()
-                .layer(AccessGatewayServiceServer::new((*handler).clone()));
-
-            let result = Server::builder()
-                .layer(grpc_metrics)
-                .add_service(service)
-                .serve_with_shutdown(addr, async {
-                    let _ = shutdown_rx.await;
-                    info!("gRPC server shutdown signal received");
-                })
-                .await;
-
-            match result {
-                Ok(_) => {
-                    info!("gRPC server stopped gracefully");
-                    Ok(())
-                }
-                Err(e) => {
-                    error!(error = %e, "gRPC server failed");
-                    Err(format!("gRPC server error: {}", e).into())
-                }
-            }
-        }
+        serve_grpc(
+            context.grpc_services.access_gateway_handler.clone(),
+            grpc_addr,
+            grpc_metrics,
+            shutdown_rx,
+        )
     })
     // 用量 flush 循环：停机时补发当前窗口
     .add_spawn_with_shutdown("usage-flush", move |shutdown_rx| usage.run(shutdown_rx))
     // 长连接服务器任务
     .add_spawn_with_shutdown("long-conn-server", move |shutdown_rx| {
-        let server = context.long_connection_server.clone();
-
-        async move {
-            info!("Long connection server is running");
-
-            // 等待 shutdown 信号
-            let _ = shutdown_rx.await;
-            info!("Long connection server shutdown signal received");
-            long_conn_readiness.mark_draining();
-
-            // 停止服务器：按现有断开逻辑关闭全部连接（各连接向 Online 注销）
-            if let Some(s) = server.lock().await.take() {
-                info!("Stopping long connection server...");
-                if let Err(e) = s.stop().await {
-                    error!(error = %e, "Failed to stop long connection server");
-                } else {
-                    info!("Long connection server stopped gracefully");
-                }
-            }
-            // 连接关完再放行租约删除与 `/readyz` 下线
-            let _ = drained_tx.send(true);
-
-            Ok(())
-        }
+        drain_long_connection_server(
+            context.long_connection_server.clone(),
+            long_conn_readiness,
+            drained_tx,
+            shutdown_rx,
+        )
     });
     let runtime = flare_im_core_service_kit::metrics::attach_metrics_endpoint_with_readiness(
         runtime,
@@ -157,25 +94,7 @@ pub async fn start_services(
         readiness.clone(),
         wait_drained(drained_rx.clone(), DRAIN_WAIT),
     );
-    // 网关租约续期；停机时等连接关完再删租约
-    let runtime = match lease {
-        Some(lease) => {
-            let drained = wait_drained(drained_rx, DRAIN_WAIT);
-            runtime.add_spawn_with_shutdown("gateway-lease", move |shutdown_rx| {
-                lease.run(shutdown_rx, drained)
-            })
-        }
-        None => runtime,
-    };
-
-    // 构建分布上报；停机时删掉本网关写的数据
-    let runtime = match build_reporter {
-        Some(reporter) => runtime
-            .add_spawn_with_shutdown("gateway-connection-builds", move |shutdown_rx| {
-                reporter.run(shutdown_rx)
-            }),
-        None => runtime,
-    };
+    let runtime = attach_gateway_reporting(runtime, lease, build_reporter, drained_rx);
 
     // 运行服务（带服务注册）
     let gateway_id_for_reg = gateway_id.clone();
@@ -211,6 +130,133 @@ pub async fn start_services(
         .await?;
 
     Ok(())
+}
+
+type TaskResult = std::result::Result<(), Box<dyn std::error::Error + Send + Sync>>;
+
+/// 解析 gRPC 监听地址。
+fn parse_grpc_addr(address: &str, grpc_port: u16) -> Result<SocketAddr> {
+    format!("{}:{}", address, grpc_port).parse().map_err(|err| {
+        ErrorBuilder::new(
+            ErrorCode::InvalidParameter,
+            format!("Invalid gRPC address: {}", err),
+        )
+        .build_error()
+    })
+}
+
+/// 验证长连接服务器已启动
+async fn ensure_long_connection_server(
+    server: &tokio::sync::Mutex<Option<flare_im_transport::server::builder::flare::FlareServer>>,
+) -> Result<()> {
+    let server_guard = server.lock().await;
+    if server_guard.is_none() {
+        error!("长连接服务器未启动");
+        return Err(
+            ErrorBuilder::new(ErrorCode::InternalError, "长连接服务器未启动").build_error(),
+        );
+    }
+    info!("长连接服务器已在 wire.rs 中启动");
+    Ok(())
+}
+
+/// gRPC 服务任务
+async fn serve_grpc(
+    handler: Arc<crate::interface::grpc::handler::AccessGatewayHandler>,
+    addr: SocketAddr,
+    grpc_metrics: flare_im_core_service_kit::metrics::GrpcMetricsLayer,
+    shutdown_rx: tokio::sync::oneshot::Receiver<()>,
+) -> TaskResult {
+    use flare_grpc_proto::access_gateway::access_gateway_service_server::AccessGatewayServiceServer;
+    use flare_im_server_runtime::middleware::ContextLayer;
+    use tonic::transport::Server;
+
+    info!("Starting gRPC server on {}", addr);
+
+    let service = ContextLayer::new()
+        .allow_missing()
+        .layer(AccessGatewayServiceServer::new((*handler).clone()));
+
+    let result = Server::builder()
+        .layer(grpc_metrics)
+        .add_service(service)
+        .serve_with_shutdown(addr, async {
+            let _ = shutdown_rx.await;
+            info!("gRPC server shutdown signal received");
+        })
+        .await;
+
+    match result {
+        Ok(_) => {
+            info!("gRPC server stopped gracefully");
+            Ok(())
+        }
+        Err(e) => {
+            error!(error = %e, "gRPC server failed");
+            Err(format!("gRPC server error: {}", e).into())
+        }
+    }
+}
+
+/// 长连接服务器任务
+async fn drain_long_connection_server(
+    server: Arc<
+        tokio::sync::Mutex<Option<flare_im_transport::server::builder::flare::FlareServer>>,
+    >,
+    readiness: Arc<flare_im_core_service_kit::health::Readiness>,
+    drained_tx: tokio::sync::watch::Sender<bool>,
+    shutdown_rx: tokio::sync::oneshot::Receiver<()>,
+) -> TaskResult {
+    info!("Long connection server is running");
+
+    // 等待 shutdown 信号
+    let _ = shutdown_rx.await;
+    info!("Long connection server shutdown signal received");
+    readiness.mark_draining();
+
+    // 停止服务器：按现有断开逻辑关闭全部连接（各连接向 Online 注销）
+    if let Some(s) = server.lock().await.take() {
+        info!("Stopping long connection server...");
+        if let Err(e) = s.stop().await {
+            error!(error = %e, "Failed to stop long connection server");
+        } else {
+            info!("Long connection server stopped gracefully");
+        }
+    }
+    // 连接关完再放行租约删除与 `/readyz` 下线
+    let _ = drained_tx.send(true);
+
+    Ok(())
+}
+
+/// 挂上租约续期与构建分布上报两条后台循环（各自没配时跳过）。
+fn attach_gateway_reporting(
+    runtime: flare_im_server_runtime_lifecycle::ServiceRuntime,
+    lease: Option<Arc<crate::bootstrap::gateway_lease::GatewayLeaseWriter>>,
+    build_reporter: Option<
+        Arc<crate::bootstrap::connection_build_reporter::ConnectionBuildReporter>,
+    >,
+    drained_rx: tokio::sync::watch::Receiver<bool>,
+) -> flare_im_server_runtime_lifecycle::ServiceRuntime {
+    // 网关租约续期；停机时等连接关完再删租约
+    let runtime = match lease {
+        Some(lease) => {
+            let drained = wait_drained(drained_rx, DRAIN_WAIT);
+            runtime.add_spawn_with_shutdown("gateway-lease", move |shutdown_rx| {
+                lease.run(shutdown_rx, drained)
+            })
+        }
+        None => runtime,
+    };
+
+    // 构建分布上报；停机时删掉本网关写的数据
+    match build_reporter {
+        Some(reporter) => runtime
+            .add_spawn_with_shutdown("gateway-connection-builds", move |shutdown_rx| {
+                reporter.run(shutdown_rx)
+            }),
+        None => runtime,
+    }
 }
 
 /// 停机时等长连接服务器关完连接的上限：留在运行时 10s 停机时限之内，租约删除与指标端口收尾都还来得及。

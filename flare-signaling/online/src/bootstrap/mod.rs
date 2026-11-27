@@ -68,59 +68,7 @@ impl ApplicationBootstrap {
         );
 
         let address_clone = address;
-        let gateway_sweeper = context.gateway_sweeper;
-        let mut runtime = runtime_plan.service_runtime().add_spawn_with_shutdown(
-            "online-gateway-sweeper",
-            move |shutdown| async move {
-                gateway_sweeper
-                    .run(async {
-                        let _ = shutdown.await;
-                    })
-                    .await;
-                Ok(())
-            },
-        );
-        // 交接上报与清扫分开跑：清扫器只入队，推送代理慢或不可达都不拖住清扫。
-        if let Some(dispatcher) = context.handoff_dispatcher {
-            runtime = runtime.add_spawn_with_shutdown(
-                "online-handoff-reporter",
-                move |shutdown| async move {
-                    dispatcher
-                        .run(async {
-                            let _ = shutdown.await;
-                        })
-                        .await;
-                    Ok(())
-                },
-            );
-        }
-        // 推送绑定吊销同样在后台送：踢线与身份吊销只提交请求，不等推送代理，也不因它失败。
-        if let Some(dispatcher) = context.revocation_dispatcher {
-            runtime = runtime.add_spawn_with_shutdown(
-                "online-binding-revoker",
-                move |shutdown| async move {
-                    dispatcher
-                        .run(async {
-                            let _ = shutdown.await;
-                        })
-                        .await;
-                    Ok(())
-                },
-            );
-        }
-        if let Some((repository, pool, publisher)) = context.command_delivery {
-            runtime = runtime.add_spawn_with_shutdown(
-                "online-command-delivery",
-                move |shutdown| async move {
-                    repository
-                        .run_commands(pool, publisher, async {
-                            let _ = shutdown.await;
-                        })
-                        .await;
-                    Ok(())
-                },
-            );
-        }
+        let runtime = Self::attach_background_tasks(runtime_plan.service_runtime(), context);
         let runtime = runtime.add_spawn_with_shutdown(
             "signaling-online-grpc",
             move |shutdown_rx| async move {
@@ -170,5 +118,64 @@ impl ApplicationBootstrap {
                     "Runtime error",
                 )
             })
+    }
+
+    /// 挂上网关清扫、交接上报、绑定吊销与命令投递这几条后台任务（没配的跳过）。
+    fn attach_background_tasks(
+        runtime: flare_im_server_runtime_lifecycle::ServiceRuntime,
+        context: ApplicationContext,
+    ) -> flare_im_server_runtime_lifecycle::ServiceRuntime {
+        let gateway_sweeper = context.gateway_sweeper;
+        let mut runtime =
+            runtime.add_spawn_with_shutdown("online-gateway-sweeper", move |shutdown| async move {
+                gateway_sweeper
+                    .run(async {
+                        let _ = shutdown.await;
+                    })
+                    .await;
+                Ok(())
+            });
+        // 交接上报与清扫分开跑：清扫器只入队，推送代理慢或不可达都不拖住清扫。
+        if let Some(dispatcher) = context.handoff_dispatcher {
+            runtime = runtime.add_spawn_with_shutdown(
+                "online-handoff-reporter",
+                move |shutdown| async move {
+                    dispatcher
+                        .run(async {
+                            let _ = shutdown.await;
+                        })
+                        .await;
+                    Ok(())
+                },
+            );
+        }
+        // 推送绑定吊销同样在后台送：踢线与身份吊销只提交请求，不等推送代理，也不因它失败。
+        if let Some(dispatcher) = context.revocation_dispatcher {
+            runtime = runtime.add_spawn_with_shutdown(
+                "online-binding-revoker",
+                move |shutdown| async move {
+                    dispatcher
+                        .run(async {
+                            let _ = shutdown.await;
+                        })
+                        .await;
+                    Ok(())
+                },
+            );
+        }
+        if let Some((repository, pool, publisher)) = context.command_delivery {
+            runtime = runtime.add_spawn_with_shutdown(
+                "online-command-delivery",
+                move |shutdown| async move {
+                    repository
+                        .run_commands(pool, publisher, async {
+                            let _ = shutdown.await;
+                        })
+                        .await;
+                    Ok(())
+                },
+            );
+        }
+        runtime
     }
 }

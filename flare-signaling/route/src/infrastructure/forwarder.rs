@@ -354,73 +354,7 @@ impl MessageForwarder {
     ) -> Result<BusinessGrpcClients> {
         // 特殊处理：如果 SVID 是 svid.im，使用调用方指定的内部 IM 服务名
         if svid == svid::IM {
-            use flare_im_core_service_kit::config::app_config;
-            use flare_im_core_service_kit::discovery::create_discover_from_registry_config_with_filters;
-
-            let im_service = endpoint.to_string();
-            let app_config = app_config();
-
-            // 使用 svid.im 作为过滤条件
-            let mut tag_filters = std::collections::HashMap::new();
-            tag_filters.insert("svid".to_string(), svid::IM.to_string());
-
-            debug!(
-                service = %im_service,
-                svid = svid::IM,
-                "Creating service discover for svid.im"
-            );
-
-            let discover = if let Some(registry_config) = &app_config.core.registry {
-                create_discover_from_registry_config_with_filters(
-                    registry_config,
-                    &im_service,
-                    Some(tag_filters),
-                )
-                .await
-                .map_err(|e| {
-                    map_infra_error(
-                        e,
-                        ErrorCode::NetworkError,
-                        format!(
-                            "Failed to create service discover for {} with SVID filter (svid={})",
-                            im_service,
-                            svid::IM
-                        ),
-                    )
-                })?
-            } else {
-                let static_endpoint = static_im_endpoint(&app_config.services, &im_service)
-                    .ok_or_else(|| {
-                        map_infra_error(
-                            std::io::Error::new(
-                                std::io::ErrorKind::NotFound,
-                                "Static IM service endpoint unavailable",
-                            ),
-                            ErrorCode::NetworkError,
-                            format!(
-                                "Static IM service endpoint unavailable or unsupported for {}",
-                                im_service
-                            ),
-                        )
-                    })?;
-                return BusinessGrpcClients::from_static_authority(&static_endpoint).await;
-            };
-
-            let mut service_client = ServiceClient::new(discover);
-            // 添加超时保护，避免服务发现阻塞过长时间
-            let channel = tokio::time::timeout(
-                std::time::Duration::from_secs(3), // 3秒超时
-                service_client.get_channel(),
-            )
-            .await
-            .map_err(|_| map_infra_error(
-                std::io::Error::new(std::io::ErrorKind::TimedOut, "Timeout waiting for service discovery"),
-                ErrorCode::NetworkError,
-                format!("Timeout waiting for service discovery to get channel for {} (svid={}) (3s)", im_service, svid::IM)
-            ))?
-            .map_err(|e| map_infra_error(e, ErrorCode::NetworkError, format!("Failed to get channel from service discovery for {} (svid={})", im_service, svid::IM)))?;
-
-            return Ok(BusinessGrpcClients::from_channel(channel));
+            return Self::create_im_clients(endpoint).await;
         }
 
         // 其他业务系统：判断 endpoint 是服务名还是 URL
@@ -432,85 +366,207 @@ impl MessageForwarder {
             return BusinessGrpcClients::from_static_authority(&format!("http://{endpoint}")).await;
         } else {
             // 服务名（通过服务发现，支持 SVID 过滤）
-            use flare_im_core_service_kit::config::app_config;
-            use flare_im_core_service_kit::discovery::create_discover_from_registry_config_with_filters;
-
-            let app_config = app_config();
-
-            // 根据 SVID 过滤服务实例（如果提供了 SVID）
-            let tag_filters = if !svid.is_empty() {
-                let mut filters = std::collections::HashMap::new();
-                filters.insert("svid".to_string(), svid.to_string());
-                Some(filters)
-            } else {
-                None
-            };
-
-            let discover = if let Some(registry_config) = &app_config.core.registry {
-                if tag_filters.is_some() {
-                    info!(
-                        service = %endpoint,
-                        svid = %svid,
-                        "Creating service discover with SVID filter"
-                    );
-                    create_discover_from_registry_config_with_filters(
-                        registry_config,
-                        endpoint,
-                        tag_filters,
-                    )
-                    .await
-                    .map_err(|e| map_infra_error(e, ErrorCode::NetworkError, format!("Failed to create service discover for {} with SVID filter (svid={})", endpoint, svid)))?
-                } else {
-                    // 没有 SVID，使用普通的服务发现
-                    let discover_result =
-                        flare_im_core_service_kit::discovery::create_discover(endpoint)
-                            .await
-                            .map_err(|e| {
-                                map_infra_error(
-                                    e,
-                                    ErrorCode::NetworkError,
-                                    format!("Failed to create service discover for {}", endpoint),
-                                )
-                            })?;
-
-                    discover_result.ok_or_else(|| {
-                        map_infra_error(
-                            std::io::Error::new(
-                                std::io::ErrorKind::NotFound,
-                                "Service discovery not configured",
-                            ),
-                            ErrorCode::NetworkError,
-                            format!("Service discovery not configured for {}", endpoint),
-                        )
-                    })?
-                }
-            } else {
-                return Err(map_infra_error(
-                    std::io::Error::new(
-                        std::io::ErrorKind::NotFound,
-                        "Service discovery not configured",
-                    ),
-                    ErrorCode::NetworkError,
-                    format!("Service discovery not configured for {}", endpoint),
-                ));
-            };
-
-            let mut service_client = ServiceClient::new(discover);
-            // 添加超时保护，避免服务发现阻塞过长时间
-            tokio::time::timeout(
-                std::time::Duration::from_secs(3), // 3秒超时
-                service_client.get_channel(),
-            )
-            .await
-            .map_err(|_| map_infra_error(
-                std::io::Error::new(std::io::ErrorKind::TimedOut, "Timeout waiting for service discovery"),
-                ErrorCode::NetworkError,
-                format!("Timeout waiting for service discovery to get channel for {} (svid={}) (3s)", endpoint, svid)
-            ))?
-            .map_err(|e| map_infra_error(e, ErrorCode::NetworkError, format!("Failed to get channel from service discovery for {} (svid={})", endpoint, svid)))?
+            Self::discovered_channel(endpoint, svid).await?
         };
 
         Ok(BusinessGrpcClients::from_channel(channel))
+    }
+
+    /// svid.im：经服务发现（带 svid 标签过滤）找调用方指定的内部 IM 服务；没有注册中心时走静态端点。
+    async fn create_im_clients(endpoint: &str) -> Result<BusinessGrpcClients> {
+        use flare_im_core_service_kit::config::app_config;
+        use flare_im_core_service_kit::discovery::create_discover_from_registry_config_with_filters;
+
+        let im_service = endpoint.to_string();
+        let app_config = app_config();
+
+        // 使用 svid.im 作为过滤条件
+        let mut tag_filters = std::collections::HashMap::new();
+        tag_filters.insert("svid".to_string(), svid::IM.to_string());
+
+        debug!(
+            service = %im_service,
+            svid = svid::IM,
+            "Creating service discover for svid.im"
+        );
+
+        let discover = if let Some(registry_config) = &app_config.core.registry {
+            create_discover_from_registry_config_with_filters(
+                registry_config,
+                &im_service,
+                Some(tag_filters),
+            )
+            .await
+            .map_err(|e| {
+                map_infra_error(
+                    e,
+                    ErrorCode::NetworkError,
+                    format!(
+                        "Failed to create service discover for {} with SVID filter (svid={})",
+                        im_service,
+                        svid::IM
+                    ),
+                )
+            })?
+        } else {
+            let static_endpoint = static_im_endpoint(&app_config.services, &im_service)
+                .ok_or_else(|| {
+                    map_infra_error(
+                        std::io::Error::new(
+                            std::io::ErrorKind::NotFound,
+                            "Static IM service endpoint unavailable",
+                        ),
+                        ErrorCode::NetworkError,
+                        format!(
+                            "Static IM service endpoint unavailable or unsupported for {}",
+                            im_service
+                        ),
+                    )
+                })?;
+            return BusinessGrpcClients::from_static_authority(&static_endpoint).await;
+        };
+
+        let mut service_client = ServiceClient::new(discover);
+        // 添加超时保护，避免服务发现阻塞过长时间
+        let channel = tokio::time::timeout(
+            std::time::Duration::from_secs(3), // 3秒超时
+            service_client.get_channel(),
+        )
+        .await
+        .map_err(|_| {
+            map_infra_error(
+                std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    "Timeout waiting for service discovery",
+                ),
+                ErrorCode::NetworkError,
+                format!(
+                    "Timeout waiting for service discovery to get channel for {} (svid={}) (3s)",
+                    im_service,
+                    svid::IM
+                ),
+            )
+        })?
+        .map_err(|e| {
+            map_infra_error(
+                e,
+                ErrorCode::NetworkError,
+                format!(
+                    "Failed to get channel from service discovery for {} (svid={})",
+                    im_service,
+                    svid::IM
+                ),
+            )
+        })?;
+
+        return Ok(BusinessGrpcClients::from_channel(channel));
+    }
+
+    /// 按服务名经服务发现取 channel（给了 SVID 时按 svid 标签过滤实例）。
+    async fn discovered_channel(endpoint: &str, svid: &str) -> Result<Channel> {
+        use flare_im_core_service_kit::config::app_config;
+        use flare_im_core_service_kit::discovery::create_discover_from_registry_config_with_filters;
+
+        let app_config = app_config();
+
+        // 根据 SVID 过滤服务实例（如果提供了 SVID）
+        let tag_filters = if !svid.is_empty() {
+            let mut filters = std::collections::HashMap::new();
+            filters.insert("svid".to_string(), svid.to_string());
+            Some(filters)
+        } else {
+            None
+        };
+
+        let discover = if let Some(registry_config) = &app_config.core.registry {
+            if tag_filters.is_some() {
+                info!(
+                    service = %endpoint,
+                    svid = %svid,
+                    "Creating service discover with SVID filter"
+                );
+                create_discover_from_registry_config_with_filters(
+                    registry_config,
+                    endpoint,
+                    tag_filters,
+                )
+                .await
+                .map_err(|e| {
+                    map_infra_error(
+                        e,
+                        ErrorCode::NetworkError,
+                        format!(
+                            "Failed to create service discover for {} with SVID filter (svid={})",
+                            endpoint, svid
+                        ),
+                    )
+                })?
+            } else {
+                // 没有 SVID，使用普通的服务发现
+                let discover_result =
+                    flare_im_core_service_kit::discovery::create_discover(endpoint)
+                        .await
+                        .map_err(|e| {
+                            map_infra_error(
+                                e,
+                                ErrorCode::NetworkError,
+                                format!("Failed to create service discover for {}", endpoint),
+                            )
+                        })?;
+
+                discover_result.ok_or_else(|| {
+                    map_infra_error(
+                        std::io::Error::new(
+                            std::io::ErrorKind::NotFound,
+                            "Service discovery not configured",
+                        ),
+                        ErrorCode::NetworkError,
+                        format!("Service discovery not configured for {}", endpoint),
+                    )
+                })?
+            }
+        } else {
+            return Err(map_infra_error(
+                std::io::Error::new(
+                    std::io::ErrorKind::NotFound,
+                    "Service discovery not configured",
+                ),
+                ErrorCode::NetworkError,
+                format!("Service discovery not configured for {}", endpoint),
+            ));
+        };
+
+        let mut service_client = ServiceClient::new(discover);
+        // 添加超时保护，避免服务发现阻塞过长时间
+        let channel = tokio::time::timeout(
+            std::time::Duration::from_secs(3), // 3秒超时
+            service_client.get_channel(),
+        )
+        .await
+        .map_err(|_| {
+            map_infra_error(
+                std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    "Timeout waiting for service discovery",
+                ),
+                ErrorCode::NetworkError,
+                format!(
+                    "Timeout waiting for service discovery to get channel for {} (svid={}) (3s)",
+                    endpoint, svid
+                ),
+            )
+        })?
+        .map_err(|e| {
+            map_infra_error(
+                e,
+                ErrorCode::NetworkError,
+                format!(
+                    "Failed to get channel from service discovery for {} (svid={})",
+                    endpoint, svid
+                ),
+            )
+        })?;
+        Ok(channel)
     }
 
     /// 根据 endpoint 和 SVID 获取或创建业务系统客户端（带缓存）
@@ -542,65 +598,13 @@ impl MessageForwarder {
         message: Message,
         route_repository: Arc<DefaultRouteRepository>,
     ) -> Result<(String, Vec<u8>)> {
-        let origin = ctx.get_data::<VerifiedContext>().ok_or_else(|| {
-            ErrorBuilder::new(
-                ErrorCode::PermissionDenied,
-                "verified message origin required",
-            )
-            .build_error()
-        })?;
-        let claims = origin.claims().ok_or_else(|| {
-            ErrorBuilder::new(
-                ErrorCode::PermissionDenied,
-                "signed message origin required",
-            )
-            .build_error()
-        })?;
-        if claims.actor_type != SignedActorType::User
-            || ctx.tenant_id() != Some(claims.tenant_id.as_str())
-            || message.sender_id != claims.actor_id
-            || message.source != MessageSource::User as i32
-        {
-            return Err(
-                ErrorBuilder::new(ErrorCode::PermissionDenied, "message sender mismatch")
-                    .build_error(),
-            );
-        }
+        let origin = verified_sender(ctx, &message)?;
         // 提取或使用默认 SVID
         let resolved_svid = if svid.is_empty() { svid::IM } else { svid };
         debug!(svid = %resolved_svid, "Forwarding message to business system");
 
         // 对于 svid.im，直接使用服务发现，不需要 RouteRepository
-        let endpoint = if resolved_svid == svid::IM {
-            use flare_im_core_contracts::service_names::{MESSAGE_INGEST, get_service_name};
-            get_service_name(MESSAGE_INGEST)
-        } else {
-            // 其他 SVID：从路由仓储解析端点
-            use crate::domain::model::Svid;
-            let svid_obj = Svid::new(resolved_svid.to_string())
-                .map_err(|e| map_infra_error(e, ErrorCode::DatabaseError, "Invalid SVID"))?;
-
-            match route_repository.find_by_svid(svid_obj.as_str()).await {
-                Ok(Some(route)) => route.endpoint().as_str().to_string(),
-                Ok(None) => {
-                    return Err(map_infra_error(
-                        std::io::Error::new(
-                            std::io::ErrorKind::NotFound,
-                            "Business service not found",
-                        ),
-                        ErrorCode::DatabaseError,
-                        format!("Business service not found for SVID {}", resolved_svid),
-                    ));
-                }
-                Err(e) => {
-                    return Err(map_infra_error(
-                        e,
-                        ErrorCode::DatabaseError,
-                        format!("Failed to resolve route for SVID {}", resolved_svid),
-                    ));
-                }
-            }
-        };
+        let endpoint = resolve_endpoint(resolved_svid, &route_repository).await?;
 
         // 获取或创建业务系统客户端（带缓存，使用 SVID 过滤）
         let mut business_clients = self.get_business_clients(&endpoint, resolved_svid).await?;
@@ -655,70 +659,14 @@ impl MessageForwarder {
         let response = match business_clients.send.send_message(grpc_request).await {
             Ok(resp) => resp,
             Err(e) => {
-                match send_failure_log_level(e.code()) {
-                    SendFailureLogLevel::Info => info!(
-                        message_id = %message_id,
-                        message_type = message_type,
-                        conversation_id = %conversation_id_for_log,
-                        svid = %resolved_svid,
-                        endpoint = %endpoint,
-                        error_code = ?e.code(),
-                        error_message = %e.message(),
-                        "Business service rejected the message"
-                    ),
-                    SendFailureLogLevel::Warn => tracing::warn!(
-                        message_id = %message_id,
-                        message_type = message_type,
-                        conversation_id = %conversation_id_for_log,
-                        svid = %resolved_svid,
-                        endpoint = %endpoint,
-                        error_code = ?e.code(),
-                        error_message = %e.message(),
-                        "Business service refused the message (check signing context and tenant configuration if unexpected)"
-                    ),
-                    SendFailureLogLevel::Error => {
-                        tracing::error!(
-                            message_id = %message_id,
-                            message_type = message_type,
-                            conversation_id = %conversation_id_for_log,
-                            svid = %resolved_svid,
-                            endpoint = %endpoint,
-                            error = %e,
-                            error_code = ?e.code(),
-                            error_message = %e.message(),
-                            "Failed to send message to business service"
-                        );
-                        self.forget_clients_after_failure(
-                            resolved_svid,
-                            &endpoint,
-                            &business_clients,
-                            &e,
-                        )
-                        .await;
-                    }
-                }
-                if let Some(detail) = flare_im_server_runtime::error::grpc::decode_error_detail(&e)
-                {
-                    let code = ErrorCode::from_u32(detail.code.max(0) as u32)
-                        .unwrap_or(ErrorCode::GeneralError);
-                    return Err(ErrorBuilder::new(code, detail.reason)
-                        .details(detail.message)
-                        .build_error());
-                }
-                return Err(map_infra_error(
-                    std::io::Error::new(
-                        std::io::ErrorKind::ConnectionRefused,
-                        e.message().to_string(),
-                    ),
-                    ErrorCode::NetworkError,
-                    format!(
-                        "Failed to send message to business service {} (svid={}): {} (code: {:?})",
-                        endpoint,
-                        resolved_svid,
-                        e.message(),
-                        e.code()
-                    ),
-                ));
+                let target = SendTarget {
+                    message_id: &message_id,
+                    message_type,
+                    conversation_id: &conversation_id_for_log,
+                    svid: resolved_svid,
+                    endpoint: &endpoint,
+                };
+                return Err(self.send_failure(&target, &business_clients, e).await);
             }
         };
 
@@ -740,6 +688,78 @@ impl MessageForwarder {
             "Message forwarded to business service"
         );
         Ok((endpoint, response_bytes))
+    }
+
+    /// 业务服务拒收或调用失败：按错误级别记日志（传输层失败时丢弃缓存的客户端），还原成对外错误。
+    async fn send_failure(
+        &self,
+        target: &SendTarget<'_>,
+        business_clients: &BusinessGrpcClients,
+        e: tonic::Status,
+    ) -> flare_im_server_runtime::error::FlareError {
+        match send_failure_log_level(e.code()) {
+            SendFailureLogLevel::Info => info!(
+                message_id = %target.message_id,
+                message_type = target.message_type,
+                conversation_id = %target.conversation_id,
+                svid = %target.svid,
+                endpoint = %target.endpoint,
+                error_code = ?e.code(),
+                error_message = %e.message(),
+                "Business service rejected the message"
+            ),
+            SendFailureLogLevel::Warn => tracing::warn!(
+                message_id = %target.message_id,
+                message_type = target.message_type,
+                conversation_id = %target.conversation_id,
+                svid = %target.svid,
+                endpoint = %target.endpoint,
+                error_code = ?e.code(),
+                error_message = %e.message(),
+                "Business service refused the message (check signing context and tenant configuration if unexpected)"
+            ),
+            SendFailureLogLevel::Error => {
+                tracing::error!(
+                    message_id = %target.message_id,
+                    message_type = target.message_type,
+                    conversation_id = %target.conversation_id,
+                    svid = %target.svid,
+                    endpoint = %target.endpoint,
+                    error = %e,
+                    error_code = ?e.code(),
+                    error_message = %e.message(),
+                    "Failed to send message to business service"
+                );
+                self.forget_clients_after_failure(
+                    target.svid,
+                    target.endpoint,
+                    business_clients,
+                    &e,
+                )
+                .await;
+            }
+        }
+        if let Some(detail) = flare_im_server_runtime::error::grpc::decode_error_detail(&e) {
+            let code =
+                ErrorCode::from_u32(detail.code.max(0) as u32).unwrap_or(ErrorCode::GeneralError);
+            return ErrorBuilder::new(code, detail.reason)
+                .details(detail.message)
+                .build_error();
+        }
+        map_infra_error(
+            std::io::Error::new(
+                std::io::ErrorKind::ConnectionRefused,
+                e.message().to_string(),
+            ),
+            ErrorCode::NetworkError,
+            format!(
+                "Failed to send message to business service {} (svid={}): {} (code: {:?})",
+                target.endpoint,
+                target.svid,
+                e.message(),
+                e.code()
+            ),
+        )
     }
 
     /// 转发 DATA 通道 `CustomData`（当前无统一编排 RPC 时返回空响应，供网关走「无回包」语义）。
@@ -887,6 +907,78 @@ impl crate::domain::ports::BusinessForwardPort for MessageForwarder {
     ) -> Result<(String, Vec<u8>)> {
         MessageForwarder::forward_event(self, ctx, svid, event, route_repository).await
     }
+}
+
+/// 一次转发的目标与消息标识，用于失败日志与错误文案。
+struct SendTarget<'a> {
+    message_id: &'a str,
+    message_type: i32,
+    conversation_id: &'a str,
+    svid: &'a str,
+    endpoint: &'a str,
+}
+
+/// 只转发由签名上下文里的 User 本人、以 User 来源发出的消息。
+fn verified_sender<'a>(ctx: &'a ServerContext, message: &Message) -> Result<&'a VerifiedContext> {
+    let origin = ctx.get_data::<VerifiedContext>().ok_or_else(|| {
+        ErrorBuilder::new(
+            ErrorCode::PermissionDenied,
+            "verified message origin required",
+        )
+        .build_error()
+    })?;
+    let claims = origin.claims().ok_or_else(|| {
+        ErrorBuilder::new(
+            ErrorCode::PermissionDenied,
+            "signed message origin required",
+        )
+        .build_error()
+    })?;
+    if claims.actor_type != SignedActorType::User
+        || ctx.tenant_id() != Some(claims.tenant_id.as_str())
+        || message.sender_id != claims.actor_id
+        || message.source != MessageSource::User as i32
+    {
+        return Err(
+            ErrorBuilder::new(ErrorCode::PermissionDenied, "message sender mismatch").build_error(),
+        );
+    }
+    Ok(origin)
+}
+
+/// svid.im 直接用服务发现找 Ingest；其他 SVID 从路由仓储解析端点。
+async fn resolve_endpoint(
+    resolved_svid: &str,
+    route_repository: &DefaultRouteRepository,
+) -> Result<String> {
+    let endpoint = if resolved_svid == svid::IM {
+        use flare_im_core_contracts::service_names::{MESSAGE_INGEST, get_service_name};
+        get_service_name(MESSAGE_INGEST)
+    } else {
+        // 其他 SVID：从路由仓储解析端点
+        use crate::domain::model::Svid;
+        let svid_obj = Svid::new(resolved_svid.to_string())
+            .map_err(|e| map_infra_error(e, ErrorCode::DatabaseError, "Invalid SVID"))?;
+
+        match route_repository.find_by_svid(svid_obj.as_str()).await {
+            Ok(Some(route)) => route.endpoint().as_str().to_string(),
+            Ok(None) => {
+                return Err(map_infra_error(
+                    std::io::Error::new(std::io::ErrorKind::NotFound, "Business service not found"),
+                    ErrorCode::DatabaseError,
+                    format!("Business service not found for SVID {}", resolved_svid),
+                ));
+            }
+            Err(e) => {
+                return Err(map_infra_error(
+                    e,
+                    ErrorCode::DatabaseError,
+                    format!("Failed to resolve route for SVID {}", resolved_svid),
+                ));
+            }
+        }
+    };
+    Ok(endpoint)
 }
 
 #[cfg(test)]

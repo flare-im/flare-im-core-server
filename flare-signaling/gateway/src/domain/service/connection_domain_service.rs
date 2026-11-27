@@ -53,75 +53,21 @@ impl ConnectionDomainService {
         connection_metadata: Option<&std::collections::HashMap<String, String>>,
     ) -> Result<String> {
         let user_id = user_id.trim();
-        let tenant_id = match ctx.tenant_id() {
-            Some(tenant_id) if ctx.user_id() == Some(user_id) => tenant_id,
-            _ => {
-                return Err(ErrorBuilder::new(
-                    ErrorCode::PermissionDenied,
-                    "verified online identity mismatch",
-                )
-                .build_error());
-            }
-        };
-        if user_id.is_empty() {
-            return Err(
-                ErrorBuilder::new(ErrorCode::InvalidParameter, "user_id is required").build_error(),
-            );
-        }
-        let device_id = device_id.trim();
-        if device_id.is_empty() || device_id.eq_ignore_ascii_case("unknown") {
-            return Err(
-                ErrorBuilder::new(ErrorCode::InvalidParameter, "device_id is required")
-                    .build_error(),
-            );
-        }
-        let device_platform = device_platform.unwrap_or("").trim();
-        if device_platform.is_empty() || device_platform.eq_ignore_ascii_case("unknown") {
-            return Err(ErrorBuilder::new(
-                ErrorCode::InvalidParameter,
-                "device_platform is required",
-            )
-            .build_error());
-        }
+        let tenant_id = verified_tenant_id(ctx, user_id)?;
+        let (device_id, device_platform) =
+            validate_device_fields(user_id, device_id, device_platform)?;
         let server_id = self.config.gateway_id.clone();
 
-        // 构建 metadata，包含 gateway_id
-        let mut metadata = std::collections::HashMap::new();
-        metadata.insert("gateway_id".to_string(), self.config.gateway_id.clone());
-        metadata.insert("tenant_id".to_string(), tenant_id.to_string());
-        if let Some(connection_id) = connection_id {
-            metadata.insert("connection_id".to_string(), connection_id.to_string());
-        }
+        let metadata = login_metadata(
+            &self.config.gateway_id,
+            tenant_id,
+            connection_id,
+            connection_metadata,
+        );
         let desired_conflict_strategy = connection_metadata
             .map(resolve_desired_conflict_strategy)
             .unwrap_or(DeviceConflictStrategy::PlatformExclusive as i32);
-        if let Some(connection_metadata) = connection_metadata {
-            for key in [
-                "identity_session_id", // authenticated ConnectionIdentity metadata only
-                "app_version",
-                "system_version",
-                "model",
-                "desired_conflict_strategy",
-            ] {
-                if let Some(value) = connection_metadata.get(key)
-                    && !value.trim().is_empty()
-                {
-                    metadata.insert(key.to_string(), value.clone());
-                }
-            }
-        }
-        let app_version = metadata.get("app_version").cloned().unwrap_or_default();
-        // 构建号与分发渠道只进日志（按客户端版本排查连接问题），不改 Online 登录请求。
-        let client_build = |key: &str| {
-            connection_metadata
-                .and_then(|connection_metadata| connection_metadata.get(key))
-                .cloned()
-                .unwrap_or_default()
-        };
-        let app_build = client_build("app_build");
-        let distribution = client_build("distribution");
-        let connection_epoch = client_build("connection_epoch");
-        let access_serial = client_build("access_serial");
+        let client = ClientBuildFields::collect(&metadata, connection_metadata);
         // 建连时的设备状态（CONNECT 里的 `device_state`，随设备元数据进连接元数据）：Online 据此
         // 登记这台设备是前台还是后台，没带时是前台。
         let device_state = DeviceLinkState::from_connection_metadata(connection_metadata);
@@ -133,7 +79,7 @@ impl ConnectionDomainService {
             server_id: server_id.clone(),
             metadata,
             device_platform: device_platform.to_string(),
-            app_version: app_version.clone(),
+            app_version: client.app_version.clone(),
             desired_conflict_strategy,
             device_priority: 2, // Normal 优先级
             token_version: 0,
@@ -150,65 +96,7 @@ impl ConnectionDomainService {
         )
         .await;
 
-        match login_result {
-            Ok(Ok(response)) => {
-                if response.success {
-                    info!(
-                        user_id = %user_id,
-                        conversation_id = %response.conversation_id,
-                        app_version = %app_version,
-                        app_build = %app_build,
-                        distribution = %distribution,
-                        connection_epoch = %connection_epoch,
-                        access_serial = %access_serial,
-                        "Connection registered successfully"
-                    );
-                    Ok(response.conversation_id)
-                } else {
-                    warn!(
-                        user_id = %user_id,
-                        error = %response.error_message,
-                        "Failed to register connection"
-                    );
-                    Err(ErrorBuilder::new(
-                        ErrorCode::OperationFailed,
-                        format!("Failed to register connection: {}", response.error_message),
-                    )
-                    .build_error())
-                }
-            }
-            // Online 明确拒绝（如租户不可用）：原样上抛，flare-im-transport 据此把原因下发给客户端
-            Ok(Err(e)) if e.code() == Some(ErrorCode::PermissionDenied) => {
-                warn!(
-                    user_id = %user_id,
-                    reason = %e.reason(),
-                    "signaling login rejected"
-                );
-                Err(e)
-            }
-            Ok(Err(e)) => {
-                warn!(
-                    ?e,
-                    user_id = %user_id,
-                    "Failed to call signaling login"
-                );
-                Err(ErrorBuilder::new(
-                    ErrorCode::InternalError,
-                    format!("Signaling login failed: {}", e),
-                )
-                .build_error())
-            }
-            Err(_) => {
-                warn!(
-                    user_id = %user_id,
-                    "Timeout while calling signaling login (5s)"
-                );
-                Err(
-                    ErrorBuilder::new(ErrorCode::OperationTimeout, "Signaling login timeout")
-                        .build_error(),
-                )
-            }
-        }
+        login_outcome(login_result, user_id, &client)
     }
 
     /// 注销连接（离线状态）
@@ -367,6 +255,179 @@ impl ConnectionDomainService {
                         .build_error(),
                 )
             }
+        }
+    }
+}
+
+/// 连接元数据里的身份必须与已验证的上下文一致，返回该身份的租户。
+fn verified_tenant_id(ctx: &Ctx, user_id: &str) -> Result<String> {
+    let tenant_id = match ctx.tenant_id() {
+        Some(tenant_id) if ctx.user_id() == Some(user_id) => tenant_id.to_string(),
+        _ => {
+            return Err(ErrorBuilder::new(
+                ErrorCode::PermissionDenied,
+                "verified online identity mismatch",
+            )
+            .build_error());
+        }
+    };
+    Ok(tenant_id)
+}
+
+/// 校验 user_id / device_id / device_platform 均已给出，返回去空白后的设备 ID 与平台。
+fn validate_device_fields<'a>(
+    user_id: &str,
+    device_id: &'a str,
+    device_platform: Option<&'a str>,
+) -> Result<(&'a str, &'a str)> {
+    if user_id.is_empty() {
+        return Err(
+            ErrorBuilder::new(ErrorCode::InvalidParameter, "user_id is required").build_error(),
+        );
+    }
+    let device_id = device_id.trim();
+    if device_id.is_empty() || device_id.eq_ignore_ascii_case("unknown") {
+        return Err(
+            ErrorBuilder::new(ErrorCode::InvalidParameter, "device_id is required").build_error(),
+        );
+    }
+    let device_platform = device_platform.unwrap_or("").trim();
+    if device_platform.is_empty() || device_platform.eq_ignore_ascii_case("unknown") {
+        return Err(
+            ErrorBuilder::new(ErrorCode::InvalidParameter, "device_platform is required")
+                .build_error(),
+        );
+    }
+    Ok((device_id, device_platform))
+}
+
+/// 构建 metadata，包含 gateway_id、租户、连接 ID 与已认证的设备元数据。
+fn login_metadata(
+    gateway_id: &str,
+    tenant_id: String,
+    connection_id: Option<&str>,
+    connection_metadata: Option<&std::collections::HashMap<String, String>>,
+) -> std::collections::HashMap<String, String> {
+    let mut metadata = std::collections::HashMap::new();
+    metadata.insert("gateway_id".to_string(), gateway_id.to_string());
+    metadata.insert("tenant_id".to_string(), tenant_id);
+    if let Some(connection_id) = connection_id {
+        metadata.insert("connection_id".to_string(), connection_id.to_string());
+    }
+    if let Some(connection_metadata) = connection_metadata {
+        for key in [
+            "identity_session_id", // authenticated ConnectionIdentity metadata only
+            "app_version",
+            "system_version",
+            "model",
+            "desired_conflict_strategy",
+        ] {
+            if let Some(value) = connection_metadata.get(key)
+                && !value.trim().is_empty()
+            {
+                metadata.insert(key.to_string(), value.clone());
+            }
+        }
+    }
+    metadata
+}
+
+/// 构建号与分发渠道只进日志（按客户端版本排查连接问题），不改 Online 登录请求。
+struct ClientBuildFields {
+    app_version: String,
+    app_build: String,
+    distribution: String,
+    connection_epoch: String,
+    access_serial: String,
+}
+
+impl ClientBuildFields {
+    fn collect(
+        metadata: &std::collections::HashMap<String, String>,
+        connection_metadata: Option<&std::collections::HashMap<String, String>>,
+    ) -> Self {
+        let client_build = |key: &str| {
+            connection_metadata
+                .and_then(|connection_metadata| connection_metadata.get(key))
+                .cloned()
+                .unwrap_or_default()
+        };
+        Self {
+            app_version: metadata.get("app_version").cloned().unwrap_or_default(),
+            app_build: client_build("app_build"),
+            distribution: client_build("distribution"),
+            connection_epoch: client_build("connection_epoch"),
+            access_serial: client_build("access_serial"),
+        }
+    }
+}
+
+/// 把（带超时的）Online 登录结果映射成会话 ID 或对外错误。
+fn login_outcome(
+    login_result: std::result::Result<
+        Result<flare_grpc_proto::signaling::LoginResponse>,
+        tokio::time::error::Elapsed,
+    >,
+    user_id: &str,
+    client: &ClientBuildFields,
+) -> Result<String> {
+    match login_result {
+        Ok(Ok(response)) => {
+            if response.success {
+                info!(
+                    user_id = %user_id,
+                    conversation_id = %response.conversation_id,
+                    app_version = %client.app_version,
+                    app_build = %client.app_build,
+                    distribution = %client.distribution,
+                    connection_epoch = %client.connection_epoch,
+                    access_serial = %client.access_serial,
+                    "Connection registered successfully"
+                );
+                Ok(response.conversation_id)
+            } else {
+                warn!(
+                    user_id = %user_id,
+                    error = %response.error_message,
+                    "Failed to register connection"
+                );
+                Err(ErrorBuilder::new(
+                    ErrorCode::OperationFailed,
+                    format!("Failed to register connection: {}", response.error_message),
+                )
+                .build_error())
+            }
+        }
+        // Online 明确拒绝（如租户不可用）：原样上抛，flare-im-transport 据此把原因下发给客户端
+        Ok(Err(e)) if e.code() == Some(ErrorCode::PermissionDenied) => {
+            warn!(
+                user_id = %user_id,
+                reason = %e.reason(),
+                "signaling login rejected"
+            );
+            Err(e)
+        }
+        Ok(Err(e)) => {
+            warn!(
+                ?e,
+                user_id = %user_id,
+                "Failed to call signaling login"
+            );
+            Err(ErrorBuilder::new(
+                ErrorCode::InternalError,
+                format!("Signaling login failed: {}", e),
+            )
+            .build_error())
+        }
+        Err(_) => {
+            warn!(
+                user_id = %user_id,
+                "Timeout while calling signaling login (5s)"
+            );
+            Err(
+                ErrorBuilder::new(ErrorCode::OperationTimeout, "Signaling login timeout")
+                    .build_error(),
+            )
         }
     }
 }

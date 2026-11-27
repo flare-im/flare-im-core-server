@@ -108,49 +108,7 @@ impl AccessGatewayConfig {
             .and_then(|name| app.redis_profile(name))
             .cloned();
 
-        // 使用服务注册发现获取服务名（必须配置）
-        // 注意：服务名必须与注册中心中的服务类型一致（不带 flare- 前缀）
-        let signaling_service = service
-            .signaling_service
-            .clone()
-            .unwrap_or_else(|| "signaling-online".to_string());
-
-        let message_service = service
-            .message_service
-            .clone()
-            .unwrap_or_else(|| "message-orchestrator".to_string());
-
-        let push_service = service
-            .push_service
-            .clone()
-            .unwrap_or_else(|| "push-server".to_string());
-
-        // Route 服务配置
-        let route_service = service.route_service.clone();
-
-        // 默认 SVID（新增）
-        let default_svid = service
-            .default_svid
-            .clone()
-            .or_else(|| std::env::var("FLARE_CORE_ACCESS_GATEWAY_DEFAULT_SVID").ok())
-            .unwrap_or_else(|| "svid.im".to_string());
-
-        // 默认租户ID（新增，默认 "0"）
-        let default_tenant_id = std::env::var("FLARE_CORE_ACCESS_GATEWAY_DEFAULT_TENANT_ID")
-            .ok()
-            .map(normalize_tenant_id)
-            .unwrap_or_else(|| "0".to_string());
-
-        // 是否使用 Route 服务（新增，默认 true）
-        let use_route_service = if let Some(use_route) =
-            std::env::var("FLARE_CORE_ACCESS_GATEWAY_USE_ROUTE_SERVICE")
-                .ok()
-                .and_then(|v| v.parse::<bool>().ok())
-        {
-            use_route
-        } else {
-            service.use_route_service
-        };
+        let upstream = upstream_section(&service);
 
         let auth_provider = resolve_auth_provider(&service)?;
         let token_secret = match auth_provider.mode {
@@ -164,6 +122,7 @@ impl AccessGatewayConfig {
 
         let token_issuer = service
             .token_issuer
+            .clone()
             .unwrap_or_else(|| "flare-im-core".to_string());
 
         let token_ttl_seconds = service.token_ttl_seconds.unwrap_or(3600);
@@ -176,23 +135,7 @@ impl AccessGatewayConfig {
             .and_then(|v| v.parse::<bool>().ok())
             .unwrap_or(true); // 默认开启
 
-        // 跨地区网关路由配置
-        let gateway_id = std::env::var("FLARE_CORE_ACCESS_GATEWAY_ID")
-            .ok()
-            .or_else(|| service.gateway_id.clone());
-
-        let region = std::env::var("FLARE_CORE_ACCESS_GATEWAY_REGION")
-            .ok()
-            .or_else(|| service.region.clone());
-
-        let zone = std::env::var("FLARE_CORE_ACCESS_GATEWAY_ZONE")
-            .ok()
-            .and_then(non_empty)
-            .or_else(|| service.zone.clone().and_then(non_empty));
-
-        let ap_id = std::env::var("FLARE_CORE_ACCESS_GATEWAY_AP_ID")
-            .ok()
-            .and_then(non_empty);
+        let placement = placement_section(&service);
 
         // 压缩算法配置（支持环境变量覆盖）
         let compression_algorithm =
@@ -211,131 +154,28 @@ impl AccessGatewayConfig {
             .ok()
             .or_else(|| service.encryption_key.clone());
 
-        let max_connections = std::env::var("FLARE_CORE_ACCESS_GATEWAY_MAX_CONNECTIONS")
-            .ok()
-            .and_then(|v| v.parse::<usize>().ok())
-            .unwrap_or(50_000);
-        let connection_timeout_secs =
-            std::env::var("FLARE_CORE_ACCESS_GATEWAY_CONNECTION_TIMEOUT_SECS")
-                .ok()
-                .and_then(|v| v.parse::<u64>().ok())
-                .unwrap_or(300);
-        let heartbeat_interval_secs =
-            std::env::var("FLARE_CORE_ACCESS_GATEWAY_HEARTBEAT_INTERVAL_SECS")
-                .ok()
-                .and_then(|v| v.parse::<u64>().ok())
-                .unwrap_or(30);
-        let heartbeat_timeout_secs =
-            std::env::var("FLARE_CORE_ACCESS_GATEWAY_HEARTBEAT_TIMEOUT_SECS")
-                .ok()
-                .and_then(|v| v.parse::<u64>().ok())
-                .unwrap_or(90);
-        let auth_timeout_secs = std::env::var("FLARE_CORE_ACCESS_GATEWAY_AUTH_TIMEOUT_SECS")
-            .ok()
-            .and_then(|v| v.parse::<u64>().ok())
-            .unwrap_or(30);
-        // 默认从 flare-im-transport 的 1024 提到 16384：握手是短暂动作，闸门开大不会
-        // 常驻占用资源，但闸门太小会直接封死接入速率上限。
-        let max_handshake_concurrency =
-            std::env::var("FLARE_CORE_ACCESS_GATEWAY_MAX_HANDSHAKE_CONCURRENCY")
-                .ok()
-                .and_then(|v| v.parse::<usize>().ok())
-                .unwrap_or(16384);
-        let send_timeout_secs = std::env::var("FLARE_CORE_ACCESS_GATEWAY_SEND_TIMEOUT_SECS")
-            .ok()
-            .and_then(|v| v.parse::<u64>().ok())
-            .unwrap_or(10);
-        let sync_pull_defaults = SyncPullRateLimitConfig::default();
-        let sync_pull_rate_limit_enabled =
-            env_bool("FLARE_CORE_ACCESS_GATEWAY_SYNC_PULL_RATE_LIMIT_ENABLED")
-                .or(service.sync_pull_rate_limit_enabled)
-                .unwrap_or(sync_pull_defaults.enabled);
-        let sync_pull_user_requests_per_second =
-            env_u32("FLARE_CORE_ACCESS_GATEWAY_SYNC_PULL_USER_REQUESTS_PER_SECOND")
-                .or(service.sync_pull_user_requests_per_second)
-                .unwrap_or(sync_pull_defaults.user_requests_per_second);
-        let sync_pull_user_burst = env_u32("FLARE_CORE_ACCESS_GATEWAY_SYNC_PULL_USER_BURST")
-            .or(service.sync_pull_user_burst)
-            .unwrap_or(sync_pull_defaults.user_burst);
-        let sync_pull_tenant_requests_per_second =
-            env_u32("FLARE_CORE_ACCESS_GATEWAY_SYNC_PULL_TENANT_REQUESTS_PER_SECOND")
-                .or(service.sync_pull_tenant_requests_per_second)
-                .unwrap_or(sync_pull_defaults.tenant_requests_per_second);
-        let sync_pull_tenant_burst = env_u32("FLARE_CORE_ACCESS_GATEWAY_SYNC_PULL_TENANT_BURST")
-            .or(service.sync_pull_tenant_burst)
-            .unwrap_or(sync_pull_defaults.tenant_burst);
+        let limits = connection_limits();
+        let sync_pull = sync_pull_section(&service);
 
-        // 租户投影：策略 env > toml > lenient；库 env > toml profile > 无。
-        let tenant_policy = match TenantAccessPolicy::from_env("FLARE_CORE_ACCESS_GATEWAY_TENANT_POLICY")
-            .map_err(config_error)?
-        {
-            Some(policy) => policy,
-            None => match service.tenant_policy.as_deref() {
-                Some(raw) => TenantAccessPolicy::parse(raw).ok_or_else(|| {
-                    config_error(format!(
-                        "services.access_gateway.tenant_policy must be `lenient` or `strict`, got `{raw}`"
-                    ))
-                })?,
-                None => TenantAccessPolicy::default(),
-            },
-        };
-        let tenant_runtime_postgres_url =
-            std::env::var("FLARE_CORE_ACCESS_GATEWAY_TENANT_RUNTIME_POSTGRES_URL")
-                .ok()
-                .and_then(non_empty)
-                .or_else(|| {
-                    service
-                        .postgres
-                        .as_deref()
-                        .and_then(|name| app.postgres_profile(name))
-                        .map(|profile| profile.url.clone())
-                });
-        if tenant_policy == TenantAccessPolicy::Strict && tenant_runtime_postgres_url.is_none() {
-            return Err(config_error(
-                "tenant_policy=strict requires a tenant runtime database (services.access_gateway.postgres or FLARE_CORE_ACCESS_GATEWAY_TENANT_RUNTIME_POSTGRES_URL)",
-            ));
-        }
+        let (tenant_policy, tenant_runtime_postgres_url) = tenant_section(app, &service)?;
 
-        // 送达确认期限与探活时限：0 没有意义（等于不等确认），按未配置处理。
-        let delivery_watch_defaults = DeliveryWatchConfig::default();
-        let delivery_ack_active_deadline_ms =
-            env_positive_millis("FLARE_CORE_ACCESS_GATEWAY_DELIVERY_ACK_ACTIVE_DEADLINE_MS")
-                .unwrap_or(delivery_watch_defaults.active_deadline.as_millis() as u64);
-        let delivery_ack_standby_deadline_ms =
-            env_positive_millis("FLARE_CORE_ACCESS_GATEWAY_DELIVERY_ACK_STANDBY_DEADLINE_MS")
-                .unwrap_or(delivery_watch_defaults.standby_deadline.as_millis() as u64);
-        let delivery_probe_timeout_ms =
-            env_positive_millis("FLARE_CORE_ACCESS_GATEWAY_DELIVERY_PROBE_TIMEOUT_MS")
-                .unwrap_or(delivery_watch_defaults.probe_timeout.as_millis() as u64);
+        let (
+            delivery_ack_active_deadline_ms,
+            delivery_ack_standby_deadline_ms,
+            delivery_probe_timeout_ms,
+        ) = delivery_ack_millis();
 
-        // 指标端点：与 ingest/orchestrator/storage-writer 同一套约定
-        // （*_METRICS_ENABLED / _ADDRESS / _PORT / _PATH），默认开启。
-        let metrics = {
-            let enabled = env_bool("FLARE_CORE_ACCESS_GATEWAY_METRICS_ENABLED").unwrap_or(true);
-            let address = std::env::var("FLARE_CORE_ACCESS_GATEWAY_METRICS_ADDRESS")
-                .unwrap_or_else(|_| "0.0.0.0".to_string());
-            let port = std::env::var("FLARE_CORE_ACCESS_GATEWAY_METRICS_PORT")
-                .ok()
-                .and_then(|v| v.parse::<u16>().ok())
-                .unwrap_or(19183);
-            let path = std::env::var("FLARE_CORE_ACCESS_GATEWAY_METRICS_PATH")
-                .unwrap_or_else(|_| "/metrics".to_string());
-            let mut cfg =
-                flare_im_core_service_kit::metrics::MetricsEndpointConfig::new(address, port)
-                    .with_path(path);
-            cfg.enabled = enabled;
-            cfg
-        };
+        let metrics = metrics_endpoint();
 
         Ok(Self {
             metrics,
-            signaling_service,
-            route_service,
-            message_service,
-            push_service,
-            default_svid,
-            use_route_service,
-            default_tenant_id,
+            signaling_service: upstream.signaling_service,
+            route_service: upstream.route_service,
+            message_service: upstream.message_service,
+            push_service: upstream.push_service,
+            default_svid: upstream.default_svid,
+            use_route_service: upstream.use_route_service,
+            default_tenant_id: upstream.default_tenant_id,
             auth_provider,
             token_secret,
             token_issuer,
@@ -344,25 +184,25 @@ impl AccessGatewayConfig {
             token_store_redis_url: token_profile.as_ref().map(|p| p.url.clone()),
             token_store_namespace: token_profile.as_ref().and_then(|p| p.namespace.clone()),
             use_ack_report,
-            gateway_id,
-            region,
-            zone,
-            ap_id,
+            gateway_id: placement.gateway_id,
+            region: placement.region,
+            zone: placement.zone,
+            ap_id: placement.ap_id,
             compression_algorithm,
             enable_encryption,
             encryption_key,
-            max_connections,
-            connection_timeout_secs,
-            heartbeat_interval_secs,
-            heartbeat_timeout_secs,
-            auth_timeout_secs,
-            max_handshake_concurrency,
-            send_timeout_secs,
-            sync_pull_rate_limit_enabled,
-            sync_pull_user_requests_per_second,
-            sync_pull_user_burst,
-            sync_pull_tenant_requests_per_second,
-            sync_pull_tenant_burst,
+            max_connections: limits.max_connections,
+            connection_timeout_secs: limits.connection_timeout_secs,
+            heartbeat_interval_secs: limits.heartbeat_interval_secs,
+            heartbeat_timeout_secs: limits.heartbeat_timeout_secs,
+            auth_timeout_secs: limits.auth_timeout_secs,
+            max_handshake_concurrency: limits.max_handshake_concurrency,
+            send_timeout_secs: limits.send_timeout_secs,
+            sync_pull_rate_limit_enabled: sync_pull.enabled,
+            sync_pull_user_requests_per_second: sync_pull.user_requests_per_second,
+            sync_pull_user_burst: sync_pull.user_burst,
+            sync_pull_tenant_requests_per_second: sync_pull.tenant_requests_per_second,
+            sync_pull_tenant_burst: sync_pull.tenant_burst,
             tenant_policy,
             tenant_runtime_postgres_url,
             delivery_ack_active_deadline_ms,
@@ -520,6 +360,269 @@ fn check_auth_hook(mut auth: AuthProviderConfig) -> Result<AuthProviderConfig> {
     }
 
     Ok(auth)
+}
+
+/// 下游服务名、默认 SVID / 租户与是否走 Route 服务。
+struct UpstreamSection {
+    signaling_service: String,
+    route_service: Option<String>,
+    message_service: String,
+    push_service: String,
+    default_svid: String,
+    use_route_service: bool,
+    default_tenant_id: String,
+}
+
+fn upstream_section(service: &AccessGatewayServiceConfig) -> UpstreamSection {
+    // 使用服务注册发现获取服务名（必须配置）
+    // 注意：服务名必须与注册中心中的服务类型一致（不带 flare- 前缀）
+    let signaling_service = service
+        .signaling_service
+        .clone()
+        .unwrap_or_else(|| "signaling-online".to_string());
+
+    let message_service = service
+        .message_service
+        .clone()
+        .unwrap_or_else(|| "message-orchestrator".to_string());
+
+    let push_service = service
+        .push_service
+        .clone()
+        .unwrap_or_else(|| "push-server".to_string());
+
+    // Route 服务配置
+    let route_service = service.route_service.clone();
+
+    // 默认 SVID（新增）
+    let default_svid = service
+        .default_svid
+        .clone()
+        .or_else(|| std::env::var("FLARE_CORE_ACCESS_GATEWAY_DEFAULT_SVID").ok())
+        .unwrap_or_else(|| "svid.im".to_string());
+
+    // 默认租户ID（新增，默认 "0"）
+    let default_tenant_id = std::env::var("FLARE_CORE_ACCESS_GATEWAY_DEFAULT_TENANT_ID")
+        .ok()
+        .map(normalize_tenant_id)
+        .unwrap_or_else(|| "0".to_string());
+
+    // 是否使用 Route 服务（新增，默认 true）
+    let use_route_service = if let Some(use_route) =
+        std::env::var("FLARE_CORE_ACCESS_GATEWAY_USE_ROUTE_SERVICE")
+            .ok()
+            .and_then(|v| v.parse::<bool>().ok())
+    {
+        use_route
+    } else {
+        service.use_route_service
+    };
+
+    UpstreamSection {
+        signaling_service,
+        route_service,
+        message_service,
+        push_service,
+        default_svid,
+        use_route_service,
+        default_tenant_id,
+    }
+}
+
+/// 跨地区网关路由：网关 ID、region、zone 与接入点 ID。
+struct PlacementSection {
+    gateway_id: Option<String>,
+    region: Option<String>,
+    zone: Option<String>,
+    ap_id: Option<String>,
+}
+
+fn placement_section(service: &AccessGatewayServiceConfig) -> PlacementSection {
+    // 跨地区网关路由配置
+    let gateway_id = std::env::var("FLARE_CORE_ACCESS_GATEWAY_ID")
+        .ok()
+        .or_else(|| service.gateway_id.clone());
+
+    let region = std::env::var("FLARE_CORE_ACCESS_GATEWAY_REGION")
+        .ok()
+        .or_else(|| service.region.clone());
+
+    let zone = std::env::var("FLARE_CORE_ACCESS_GATEWAY_ZONE")
+        .ok()
+        .and_then(non_empty)
+        .or_else(|| service.zone.clone().and_then(non_empty));
+
+    let ap_id = std::env::var("FLARE_CORE_ACCESS_GATEWAY_AP_ID")
+        .ok()
+        .and_then(non_empty);
+
+    PlacementSection {
+        gateway_id,
+        region,
+        zone,
+        ap_id,
+    }
+}
+
+/// 连接与稳定性（对接 flare-im-transport ServerConfig），全部可经环境变量覆盖。
+struct ConnectionLimits {
+    max_connections: usize,
+    connection_timeout_secs: u64,
+    heartbeat_interval_secs: u64,
+    heartbeat_timeout_secs: u64,
+    auth_timeout_secs: u64,
+    max_handshake_concurrency: usize,
+    send_timeout_secs: u64,
+}
+
+fn connection_limits() -> ConnectionLimits {
+    let max_connections = std::env::var("FLARE_CORE_ACCESS_GATEWAY_MAX_CONNECTIONS")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .unwrap_or(50_000);
+    let connection_timeout_secs =
+        std::env::var("FLARE_CORE_ACCESS_GATEWAY_CONNECTION_TIMEOUT_SECS")
+            .ok()
+            .and_then(|v| v.parse::<u64>().ok())
+            .unwrap_or(300);
+    let heartbeat_interval_secs =
+        std::env::var("FLARE_CORE_ACCESS_GATEWAY_HEARTBEAT_INTERVAL_SECS")
+            .ok()
+            .and_then(|v| v.parse::<u64>().ok())
+            .unwrap_or(30);
+    let heartbeat_timeout_secs = std::env::var("FLARE_CORE_ACCESS_GATEWAY_HEARTBEAT_TIMEOUT_SECS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(90);
+    let auth_timeout_secs = std::env::var("FLARE_CORE_ACCESS_GATEWAY_AUTH_TIMEOUT_SECS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(30);
+    // 默认从 flare-im-transport 的 1024 提到 16384：握手是短暂动作，闸门开大不会
+    // 常驻占用资源，但闸门太小会直接封死接入速率上限。
+    let max_handshake_concurrency =
+        std::env::var("FLARE_CORE_ACCESS_GATEWAY_MAX_HANDSHAKE_CONCURRENCY")
+            .ok()
+            .and_then(|v| v.parse::<usize>().ok())
+            .unwrap_or(16384);
+    let send_timeout_secs = std::env::var("FLARE_CORE_ACCESS_GATEWAY_SEND_TIMEOUT_SECS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(10);
+
+    ConnectionLimits {
+        max_connections,
+        connection_timeout_secs,
+        heartbeat_interval_secs,
+        heartbeat_timeout_secs,
+        auth_timeout_secs,
+        max_handshake_concurrency,
+        send_timeout_secs,
+    }
+}
+
+/// 同步拉取限流：env > toml > 默认值。
+fn sync_pull_section(service: &AccessGatewayServiceConfig) -> SyncPullRateLimitConfig {
+    let sync_pull_defaults = SyncPullRateLimitConfig::default();
+    let sync_pull_rate_limit_enabled =
+        env_bool("FLARE_CORE_ACCESS_GATEWAY_SYNC_PULL_RATE_LIMIT_ENABLED")
+            .or(service.sync_pull_rate_limit_enabled)
+            .unwrap_or(sync_pull_defaults.enabled);
+    let sync_pull_user_requests_per_second =
+        env_u32("FLARE_CORE_ACCESS_GATEWAY_SYNC_PULL_USER_REQUESTS_PER_SECOND")
+            .or(service.sync_pull_user_requests_per_second)
+            .unwrap_or(sync_pull_defaults.user_requests_per_second);
+    let sync_pull_user_burst = env_u32("FLARE_CORE_ACCESS_GATEWAY_SYNC_PULL_USER_BURST")
+        .or(service.sync_pull_user_burst)
+        .unwrap_or(sync_pull_defaults.user_burst);
+    let sync_pull_tenant_requests_per_second =
+        env_u32("FLARE_CORE_ACCESS_GATEWAY_SYNC_PULL_TENANT_REQUESTS_PER_SECOND")
+            .or(service.sync_pull_tenant_requests_per_second)
+            .unwrap_or(sync_pull_defaults.tenant_requests_per_second);
+    let sync_pull_tenant_burst = env_u32("FLARE_CORE_ACCESS_GATEWAY_SYNC_PULL_TENANT_BURST")
+        .or(service.sync_pull_tenant_burst)
+        .unwrap_or(sync_pull_defaults.tenant_burst);
+    SyncPullRateLimitConfig {
+        enabled: sync_pull_rate_limit_enabled,
+        user_requests_per_second: sync_pull_user_requests_per_second,
+        user_burst: sync_pull_user_burst,
+        tenant_requests_per_second: sync_pull_tenant_requests_per_second,
+        tenant_burst: sync_pull_tenant_burst,
+    }
+}
+
+/// 租户投影：策略 env > toml > lenient；库 env > toml profile > 无。
+fn tenant_section(
+    app: &FlareAppConfig,
+    service: &AccessGatewayServiceConfig,
+) -> Result<(TenantAccessPolicy, Option<String>)> {
+    let tenant_policy = match TenantAccessPolicy::from_env("FLARE_CORE_ACCESS_GATEWAY_TENANT_POLICY")
+        .map_err(config_error)?
+    {
+        Some(policy) => policy,
+        None => match service.tenant_policy.as_deref() {
+            Some(raw) => TenantAccessPolicy::parse(raw).ok_or_else(|| {
+                config_error(format!(
+                    "services.access_gateway.tenant_policy must be `lenient` or `strict`, got `{raw}`"
+                ))
+            })?,
+            None => TenantAccessPolicy::default(),
+        },
+    };
+    let tenant_runtime_postgres_url =
+        std::env::var("FLARE_CORE_ACCESS_GATEWAY_TENANT_RUNTIME_POSTGRES_URL")
+            .ok()
+            .and_then(non_empty)
+            .or_else(|| {
+                service
+                    .postgres
+                    .as_deref()
+                    .and_then(|name| app.postgres_profile(name))
+                    .map(|profile| profile.url.clone())
+            });
+    if tenant_policy == TenantAccessPolicy::Strict && tenant_runtime_postgres_url.is_none() {
+        return Err(config_error(
+            "tenant_policy=strict requires a tenant runtime database (services.access_gateway.postgres or FLARE_CORE_ACCESS_GATEWAY_TENANT_RUNTIME_POSTGRES_URL)",
+        ));
+    }
+    Ok((tenant_policy, tenant_runtime_postgres_url))
+}
+
+/// 送达确认期限与探活时限（毫秒）：0 没有意义（等于不等确认），按未配置处理。
+fn delivery_ack_millis() -> (u64, u64, u64) {
+    let delivery_watch_defaults = DeliveryWatchConfig::default();
+    let delivery_ack_active_deadline_ms =
+        env_positive_millis("FLARE_CORE_ACCESS_GATEWAY_DELIVERY_ACK_ACTIVE_DEADLINE_MS")
+            .unwrap_or(delivery_watch_defaults.active_deadline.as_millis() as u64);
+    let delivery_ack_standby_deadline_ms =
+        env_positive_millis("FLARE_CORE_ACCESS_GATEWAY_DELIVERY_ACK_STANDBY_DEADLINE_MS")
+            .unwrap_or(delivery_watch_defaults.standby_deadline.as_millis() as u64);
+    let delivery_probe_timeout_ms =
+        env_positive_millis("FLARE_CORE_ACCESS_GATEWAY_DELIVERY_PROBE_TIMEOUT_MS")
+            .unwrap_or(delivery_watch_defaults.probe_timeout.as_millis() as u64);
+    (
+        delivery_ack_active_deadline_ms,
+        delivery_ack_standby_deadline_ms,
+        delivery_probe_timeout_ms,
+    )
+}
+
+/// 指标端点：与 ingest/orchestrator/storage-writer 同一套约定
+/// （*_METRICS_ENABLED / _ADDRESS / _PORT / _PATH），默认开启。
+fn metrics_endpoint() -> flare_im_core_service_kit::metrics::MetricsEndpointConfig {
+    let enabled = env_bool("FLARE_CORE_ACCESS_GATEWAY_METRICS_ENABLED").unwrap_or(true);
+    let address = std::env::var("FLARE_CORE_ACCESS_GATEWAY_METRICS_ADDRESS")
+        .unwrap_or_else(|_| "0.0.0.0".to_string());
+    let port = std::env::var("FLARE_CORE_ACCESS_GATEWAY_METRICS_PORT")
+        .ok()
+        .and_then(|v| v.parse::<u16>().ok())
+        .unwrap_or(19183);
+    let path = std::env::var("FLARE_CORE_ACCESS_GATEWAY_METRICS_PATH")
+        .unwrap_or_else(|_| "/metrics".to_string());
+    let mut cfg = flare_im_core_service_kit::metrics::MetricsEndpointConfig::new(address, port)
+        .with_path(path);
+    cfg.enabled = enabled;
+    cfg
 }
 
 fn non_empty(value: String) -> Option<String> {

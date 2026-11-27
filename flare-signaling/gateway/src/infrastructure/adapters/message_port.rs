@@ -39,26 +39,7 @@ impl RouterMessageCommandPort {
 #[async_trait]
 impl IMessageCommandPort for RouterMessageCommandPort {
     async fn send_message(&self, tx: &Ctx, message: Message) -> Result<SendAck> {
-        let origin = tx
-            .get_data::<crate::domain::model::AuthenticatedConnectionOrigin>()
-            .ok_or_else(|| {
-                ErrorBuilder::new(
-                    ServerErrorCode::PermissionDenied,
-                    "authenticated connection required",
-                )
-                .build_error()
-            })?;
-        if tx.user_id() != Some(origin.user_id())
-            || tx.tenant_id() != Some(origin.tenant_id())
-            || message.sender_id != origin.user_id()
-            || message.source != MessageSource::User as i32
-        {
-            return Err(ErrorBuilder::new(
-                ServerErrorCode::PermissionDenied,
-                "message sender does not match authenticated connection",
-            )
-            .build_error());
-        }
+        let origin = verified_origin(tx, &message)?;
         let token = self
             .signer
             .sign(&SignedContextIdentity::new(
@@ -98,23 +79,7 @@ impl IMessageCommandPort for RouterMessageCommandPort {
         let resp = client
             .route_message(request)
             .await
-            .map_err(|status| {
-                if let Some(detail) =
-                    flare_im_server_runtime::error::grpc::decode_error_detail(&status)
-                {
-                    let code = ServerErrorCode::from_u32(detail.code.max(0) as u32)
-                        .unwrap_or(ServerErrorCode::GeneralError);
-                    return ErrorBuilder::new(code, detail.reason)
-                        .details(detail.message)
-                        .build_error();
-                }
-                ErrorBuilder::new(
-                    ServerErrorCode::ServiceUnavailable,
-                    "RouteMessage RPC failed",
-                )
-                .details(status.to_string())
-                .build_error()
-            })?
+            .map_err(route_status_error)?
             .into_inner();
 
         if resp.response_data.is_empty() {
@@ -132,50 +97,100 @@ impl IMessageCommandPort for RouterMessageCommandPort {
                     .build_error()
             })?;
 
-        if !send_resp.success {
-            return Ok(send_ack_from_failure(
-                &message,
-                ErrorCode::Internal as i32,
-                "SendMessageResponse.success is false".to_string(),
-            ));
-        }
-        if send_resp.server_msg_id.trim().is_empty() {
-            return Ok(send_ack_from_failure(
-                &message,
-                ErrorCode::Internal as i32,
-                "SendMessageResponse.server_msg_id is empty".to_string(),
-            ));
-        }
-        if send_resp.conversation_seq == 0 {
-            return Ok(send_ack_from_failure(
-                &message,
-                ErrorCode::Internal as i32,
-                "SendMessageResponse.conversation_seq is zero".to_string(),
-            ));
-        }
-        if send_resp.durability() == SendAckDurability::Unspecified {
-            return Ok(send_ack_from_failure(
-                &message,
-                ErrorCode::Internal as i32,
-                "SendMessageResponse.durability is unspecified".to_string(),
-            ));
-        }
+        Ok(send_ack_from_response(&message, send_resp))
+    }
+}
 
-        Ok(SendAck {
-            client_msg_id: message.client_msg_id.clone(),
-            conversation_id: message.conversation_id.clone(),
-            ack_id: None,
-            result: Some(send_ack::Result::Accepted(SendAccepted {
-                server_msg_id: send_resp.server_msg_id.trim().to_string(),
-                conversation_seq: send_resp.conversation_seq,
-                server_time: send_resp
-                    .sent_at
-                    .as_ref()
-                    .map(timestamp_to_millis)
-                    .unwrap_or_else(now_millis),
-                durability: send_resp.durability,
-            })),
-        })
+/// 上行消息只能由建连时认证过的用户、以 User 来源发出。
+fn verified_origin<'a>(
+    tx: &'a Ctx,
+    message: &Message,
+) -> Result<&'a crate::domain::model::AuthenticatedConnectionOrigin> {
+    let origin = tx
+        .get_data::<crate::domain::model::AuthenticatedConnectionOrigin>()
+        .ok_or_else(|| {
+            ErrorBuilder::new(
+                ServerErrorCode::PermissionDenied,
+                "authenticated connection required",
+            )
+            .build_error()
+        })?;
+    if tx.user_id() != Some(origin.user_id())
+        || tx.tenant_id() != Some(origin.tenant_id())
+        || message.sender_id != origin.user_id()
+        || message.source != MessageSource::User as i32
+    {
+        return Err(ErrorBuilder::new(
+            ServerErrorCode::PermissionDenied,
+            "message sender does not match authenticated connection",
+        )
+        .build_error());
+    }
+    Ok(origin)
+}
+
+/// 把 RouteMessage 的 gRPC 状态还原成服务端错误（带结构化详情时按详情的错误码）。
+fn route_status_error(status: tonic::Status) -> flare_im_server_runtime::error::FlareError {
+    if let Some(detail) = flare_im_server_runtime::error::grpc::decode_error_detail(&status) {
+        let code = ServerErrorCode::from_u32(detail.code.max(0) as u32)
+            .unwrap_or(ServerErrorCode::GeneralError);
+        return ErrorBuilder::new(code, detail.reason)
+            .details(detail.message)
+            .build_error();
+    }
+    ErrorBuilder::new(
+        ServerErrorCode::ServiceUnavailable,
+        "RouteMessage RPC failed",
+    )
+    .details(status.to_string())
+    .build_error()
+}
+
+/// 校验 Orchestrator 的发送结果，组装成功或失败回执。
+fn send_ack_from_response(message: &Message, send_resp: SendMessageResponse) -> SendAck {
+    if !send_resp.success {
+        return send_ack_from_failure(
+            message,
+            ErrorCode::Internal as i32,
+            "SendMessageResponse.success is false".to_string(),
+        );
+    }
+    if send_resp.server_msg_id.trim().is_empty() {
+        return send_ack_from_failure(
+            message,
+            ErrorCode::Internal as i32,
+            "SendMessageResponse.server_msg_id is empty".to_string(),
+        );
+    }
+    if send_resp.conversation_seq == 0 {
+        return send_ack_from_failure(
+            message,
+            ErrorCode::Internal as i32,
+            "SendMessageResponse.conversation_seq is zero".to_string(),
+        );
+    }
+    if send_resp.durability() == SendAckDurability::Unspecified {
+        return send_ack_from_failure(
+            message,
+            ErrorCode::Internal as i32,
+            "SendMessageResponse.durability is unspecified".to_string(),
+        );
+    }
+
+    SendAck {
+        client_msg_id: message.client_msg_id.clone(),
+        conversation_id: message.conversation_id.clone(),
+        ack_id: None,
+        result: Some(send_ack::Result::Accepted(SendAccepted {
+            server_msg_id: send_resp.server_msg_id.trim().to_string(),
+            conversation_seq: send_resp.conversation_seq,
+            server_time: send_resp
+                .sent_at
+                .as_ref()
+                .map(timestamp_to_millis)
+                .unwrap_or_else(now_millis),
+            durability: send_resp.durability,
+        })),
     }
 }
 

@@ -7,7 +7,7 @@ use std::sync::Arc;
 use redis::Client;
 
 use crate::application::handlers::{
-    GatewaySweeper, HandoffDispatchConfig, HandoffDispatcher, OnlineCommandHandler,
+    GatewaySweeper, HandoffDispatchConfig, HandoffDispatcher, HandoffQueue, OnlineCommandHandler,
     OnlinePresenceWatcherHandler, OnlineQueryHandler, OnlineUserHandler, RevocationDispatchConfig,
     RevocationDispatcher, handoff_channel, revocation_channel,
 };
@@ -56,11 +56,7 @@ pub struct ApplicationContext {
     pub handoff_dispatcher: Option<WiredHandoffDispatcher>,
     /// 推送绑定吊销的派发；没配 Push Proxy 地址时为空，踢线与身份吊销也不提交吊销。
     pub revocation_dispatcher: Option<WiredRevocationDispatcher>,
-    pub command_delivery: Option<(
-        Arc<RedisConversationRepository>,
-        Arc<sqlx::PgPool>,
-        flare_im_core_service_kit::audit_effects::AuditEffects,
-    )>,
+    pub command_delivery: Option<CommandDelivery>,
 }
 
 /// 构建应用上下文
@@ -90,40 +86,8 @@ pub async fn initialize(
     })?);
 
     // 3. 构建仓储（具体类型，禁止 `Arc<dyn>` + 异步 trait）
-    let command_pool = if let Some(url) = online_config.tenant_runtime_postgres_url.as_deref() {
-        Some(Arc::new(
-            sqlx::postgres::PgPoolOptions::new()
-                .max_connections(2)
-                .min_connections(0)
-                .acquire_timeout(std::time::Duration::from_millis(500))
-                .connect_lazy(url)
-                .map_err(|_| {
-                    flare_im_server_runtime::error::FlareError::system(
-                        "invalid Online command store configuration",
-                    )
-                })?,
-        ))
-    } else {
-        None
-    };
-    let mut repository = RedisConversationRepository::new(
-        redis_client.clone(),
-        redis_session_settings(&online_config),
-    );
-    if let Some(pool) = &command_pool {
-        repository = repository.with_command_pool(pool.clone());
-    }
-    let conversation_repository = Arc::new(repository);
-    let command_delivery = if let Some(pool) = command_pool {
-        Some((
-            conversation_repository.clone(),
-            pool,
-            flare_im_core_service_kit::audit_effects::AuditEffects::from_env("signaling-online")
-                .await?,
-        ))
-    } else {
-        None
-    };
+    let (conversation_repository, command_delivery) =
+        build_conversation_repository(&redis_client, &online_config).await?;
 
     let subscription_repository: Arc<RedisSubscriptionRepository> = Arc::new(
         RedisSubscriptionRepository::new(redis_client.clone(), online_config.redis_ttl_seconds),
@@ -135,40 +99,12 @@ pub async fn initialize(
     let presence_watcher: Arc<RedisPresenceWatcher> =
         Arc::new(RedisPresenceWatcher::new(redis_client.clone()));
 
-    // 推送通道：配了 Push Proxy 地址才接。交接上报与绑定吊销共用一个客户端（同一条通道、同一把
-    // 签名器），各有各的队列与派发任务。调用以 Online 自己的 Service 身份签名，所以地址配了而没有
-    // 本 Cell 的签名私钥时拒绝启动，不留一个每次调用都被拒的半配置状态。
-    let (handoff_queue, handoff_dispatcher, binding_revocations, revocation_dispatcher) =
-        match online_config.push_proxy_url.as_deref() {
-            Some(url) => {
-                let signer =
-                    flare_im_core_service_kit::signed_read::service_signer_from_env("signaling-online")?
-                        .ok_or_else(|| {
-                            flare_im_server_runtime::error::FlareError::system(
-                                "FLARE_CORE_SIGNALING_ONLINE_PUSH_PROXY_URL requires the internal context private key: Online calls the push proxy as itself",
-                            )
-                        })?;
-                let push_proxy = Arc::new(GrpcPushProxyClient::new(url, signer)?);
-                let (handoff_queue, handoff_dispatcher) =
-                    handoff_channel(push_proxy.clone(), HandoffDispatchConfig::default());
-                let (revocation_queue, revocation_dispatcher) =
-                    revocation_channel(push_proxy, RevocationDispatchConfig::default());
-                let binding_revocations: Arc<dyn BindingRevocationSink> =
-                    Arc::new(revocation_queue);
-                (
-                    Some(handoff_queue),
-                    Some(handoff_dispatcher),
-                    Some(binding_revocations),
-                    Some(revocation_dispatcher),
-                )
-            }
-            None => {
-                tracing::info!(
-                    "push proxy address not configured: lost-gateway devices are not handed off to push and push bindings are not revoked on kicks"
-                );
-                (None, None, None, None)
-            }
-        };
+    let PushProxyChannels {
+        handoff_queue,
+        handoff_dispatcher,
+        binding_revocations,
+        revocation_dispatcher,
+    } = push_proxy_channels(&online_config)?;
 
     // 4. 构建领域服务
     let gateway_id = format!("gateway-{}", &uuid::Uuid::new_v4().to_string()[..8]);
@@ -227,7 +163,142 @@ pub async fn initialize(
     let query_handler = Arc::new(OnlineQueryHandler::new(conversation_repository.clone()));
 
     // 6. 构建 OnlineService Handler（interface::grpc，仅编排 application handlers）
-    // 平台公钥只验 KickTenant 的调度器断言；员工经 admin-gateway 转发的 Staff 上下文用 Cell 公钥集验。
+    let (control_verifier, identity_verifier, staff_verifier) = load_rpc_verifiers()?;
+    let online_handler = OnlineHandler::new(
+        command_handler,
+        query_handler,
+        user_handler,
+        presence_watcher_handler,
+    )
+    .with_control_verifier(control_verifier)
+    .with_tenant_kick_fence(tenant_runtime.kick_fence())
+    .with_identity_verifier(identity_verifier)
+    .with_staff_verifier(staff_verifier)
+    .with_trusted_integrations(
+        flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals::from_env(),
+    );
+
+    Ok(ApplicationContext {
+        online_handler,
+        gateway_sweeper,
+        handoff_dispatcher,
+        revocation_dispatcher,
+        command_delivery,
+    })
+}
+
+/// 命令投递所需：会话仓储、命令侧库与审计副作用（没配命令侧库时为空）。
+type CommandDelivery = (
+    Arc<RedisConversationRepository>,
+    Arc<sqlx::PgPool>,
+    flare_im_core_service_kit::audit_effects::AuditEffects,
+);
+
+/// 会话仓储；配了命令侧库时同时挂上命令池并备好命令投递。
+async fn build_conversation_repository(
+    redis_client: &Arc<Client>,
+    online_config: &OnlineConfig,
+) -> Result<(Arc<RedisConversationRepository>, Option<CommandDelivery>)> {
+    let command_pool = open_command_pool(online_config)?;
+    let mut repository = RedisConversationRepository::new(
+        redis_client.clone(),
+        redis_session_settings(online_config),
+    );
+    if let Some(pool) = &command_pool {
+        repository = repository.with_command_pool(pool.clone());
+    }
+    let conversation_repository = Arc::new(repository);
+    let command_delivery = if let Some(pool) = command_pool {
+        Some((
+            conversation_repository.clone(),
+            pool,
+            flare_im_core_service_kit::audit_effects::AuditEffects::from_env("signaling-online")
+                .await?,
+        ))
+    } else {
+        None
+    };
+    Ok((conversation_repository, command_delivery))
+}
+
+/// 3. 命令侧库：配了租户运行时库才开（懒连接，小池）。
+fn open_command_pool(online_config: &OnlineConfig) -> Result<Option<Arc<sqlx::PgPool>>> {
+    let pool = if let Some(url) = online_config.tenant_runtime_postgres_url.as_deref() {
+        Some(Arc::new(
+            sqlx::postgres::PgPoolOptions::new()
+                .max_connections(2)
+                .min_connections(0)
+                .acquire_timeout(std::time::Duration::from_millis(500))
+                .connect_lazy(url)
+                .map_err(|_| {
+                    flare_im_server_runtime::error::FlareError::system(
+                        "invalid Online command store configuration",
+                    )
+                })?,
+        ))
+    } else {
+        None
+    };
+    Ok(pool)
+}
+
+/// 推送通道的两端：交接上报与绑定吊销各自的队列与派发器（没配 Push Proxy 时全为空）。
+struct PushProxyChannels {
+    handoff_queue: Option<HandoffQueue>,
+    handoff_dispatcher: Option<WiredHandoffDispatcher>,
+    binding_revocations: Option<Arc<dyn BindingRevocationSink>>,
+    revocation_dispatcher: Option<WiredRevocationDispatcher>,
+}
+
+/// 推送通道：配了 Push Proxy 地址才接。交接上报与绑定吊销共用一个客户端（同一条通道、同一把
+/// 签名器），各有各的队列与派发任务。调用以 Online 自己的 Service 身份签名，所以地址配了而没有
+/// 本 Cell 的签名私钥时拒绝启动，不留一个每次调用都被拒的半配置状态。
+fn push_proxy_channels(online_config: &OnlineConfig) -> Result<PushProxyChannels> {
+    let (handoff_queue, handoff_dispatcher, binding_revocations, revocation_dispatcher) =
+        match online_config.push_proxy_url.as_deref() {
+            Some(url) => {
+                let signer =
+                    flare_im_core_service_kit::signed_read::service_signer_from_env("signaling-online")?
+                        .ok_or_else(|| {
+                            flare_im_server_runtime::error::FlareError::system(
+                                "FLARE_CORE_SIGNALING_ONLINE_PUSH_PROXY_URL requires the internal context private key: Online calls the push proxy as itself",
+                            )
+                        })?;
+                let push_proxy = Arc::new(GrpcPushProxyClient::new(url, signer)?);
+                let (handoff_queue, handoff_dispatcher) =
+                    handoff_channel(push_proxy.clone(), HandoffDispatchConfig::default());
+                let (revocation_queue, revocation_dispatcher) =
+                    revocation_channel(push_proxy, RevocationDispatchConfig::default());
+                let binding_revocations: Arc<dyn BindingRevocationSink> =
+                    Arc::new(revocation_queue);
+                (
+                    Some(handoff_queue),
+                    Some(handoff_dispatcher),
+                    Some(binding_revocations),
+                    Some(revocation_dispatcher),
+                )
+            }
+            None => {
+                tracing::info!(
+                    "push proxy address not configured: lost-gateway devices are not handed off to push and push bindings are not revoked on kicks"
+                );
+                (None, None, None, None)
+            }
+        };
+    Ok(PushProxyChannels {
+        handoff_queue,
+        handoff_dispatcher,
+        binding_revocations,
+        revocation_dispatcher,
+    })
+}
+
+/// 平台公钥只验 KickTenant 的调度器断言；员工经 admin-gateway 转发的 Staff 上下文用 Cell 公钥集验。
+fn load_rpc_verifiers() -> Result<(
+    Option<flare_im_core_service_kit::control_auth::PlatformAssertionVerifier>,
+    Option<SignedContextVerifier>,
+    Option<SignedContextVerifier>,
+)> {
     let control_verifier =
         flare_im_core_service_kit::control_auth::PlatformAssertionVerifier::from_env().map_err(
             |_| {
@@ -263,27 +334,7 @@ pub async fn initialize(
             )
         })
         .transpose()?;
-    let online_handler = OnlineHandler::new(
-        command_handler,
-        query_handler,
-        user_handler,
-        presence_watcher_handler,
-    )
-    .with_control_verifier(control_verifier)
-    .with_tenant_kick_fence(tenant_runtime.kick_fence())
-    .with_identity_verifier(identity_verifier)
-    .with_staff_verifier(staff_verifier)
-    .with_trusted_integrations(
-        flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals::from_env(),
-    );
-
-    Ok(ApplicationContext {
-        online_handler,
-        gateway_sweeper,
-        handoff_dispatcher,
-        revocation_dispatcher,
-        command_delivery,
-    })
+    Ok((control_verifier, identity_verifier, staff_verifier))
 }
 
 use flare_grpc_proto::signaling::online::online_admin_service_server::OnlineAdminService;
