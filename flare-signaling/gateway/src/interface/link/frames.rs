@@ -1,6 +1,6 @@
 //! 协议工具：解码 `PayloadCommand` 载荷、构造下行 Frame（SendAck / EventAck / DATA / DEVICE_STATE_ACK）。
 
-use flare_core::common::error::{FlareError as CoreFlareError, Result as CoreResult};
+use flare_core::common::error::{Result as CoreResult, TransportError};
 use flare_core::common::protocol::{
     Frame, PayloadCommand, Reliability, command, device_state_ack, frame_with_payload_command,
     frame_with_system_command, payload_command::Type as PayloadType,
@@ -121,7 +121,7 @@ pub fn build_message_ack_frame(
 
     let mut buf = Vec::new();
     ack.encode(&mut buf)
-        .map_err(|e| CoreFlareError::serialization_error(format!("encode Ack(SendAck): {}", e)))?;
+        .map_err(|e| TransportError::serialization_error(format!("encode Ack(SendAck): {}", e)))?;
 
     let cmd = PayloadCommand {
         r#type: PayloadType::Ack as i32,
@@ -150,7 +150,7 @@ pub fn build_event_ack_operation_frame(message_id: &str, event_id: &str) -> Core
 
     let mut buf = Vec::new();
     ack.encode(&mut buf)
-        .map_err(|e| CoreFlareError::serialization_error(format!("encode Ack(EventAck): {}", e)))?;
+        .map_err(|e| TransportError::serialization_error(format!("encode Ack(EventAck): {}", e)))?;
 
     let cmd = PayloadCommand {
         r#type: PayloadType::Ack as i32,
@@ -163,11 +163,11 @@ pub fn build_event_ack_operation_frame(message_id: &str, event_id: &str) -> Core
 }
 
 /// DATA 通道错误回包（`DataKind::USER_CUSTOM`）
-pub fn build_data_error_frame(message_id: String, _kind: &str, err: &CoreFlareError) -> Frame {
+pub fn build_data_error_frame(message_id: String, _kind: &str, err: &TransportError) -> Frame {
     let code = match err {
-        CoreFlareError::Localized { code, .. } => proto_data_error_code(*code),
-        CoreFlareError::System(_) => flare_proto::common::ErrorCode::Internal as i32,
-        CoreFlareError::Io(_) => flare_proto::common::ErrorCode::Unavailable as i32,
+        TransportError::Localized { code, .. } => proto_data_error_code(*code),
+        TransportError::System(_) => flare_proto::common::ErrorCode::Internal as i32,
+        TransportError::Io(_) => flare_proto::common::ErrorCode::Unavailable as i32,
     };
     let inner = CustomData {
         r#type: "error".to_string(),
@@ -303,7 +303,7 @@ mod tests {
 
     #[test]
     fn data_error_frame_carries_official_permission_denied_code_and_legacy_text() {
-        let error = CoreFlareError::localized(
+        let error = TransportError::localized(
             flare_core::common::error::ErrorCode::PermissionDenied,
             "conversation access denied",
         );
@@ -335,18 +335,18 @@ mod tests {
         use flare_core::common::error::ErrorCode;
         for (error, expected) in [
             (
-                CoreFlareError::localized(ErrorCode::ServiceUnavailable, "unavailable"),
+                TransportError::localized(ErrorCode::ServiceUnavailable, "unavailable"),
                 "51",
             ),
             (
-                CoreFlareError::localized(ErrorCode::OperationTimeout, "timeout"),
+                TransportError::localized(ErrorCode::OperationTimeout, "timeout"),
                 "50",
             ),
             (
-                CoreFlareError::localized(ErrorCode::DeserializationError, "invalid payload"),
+                TransportError::localized(ErrorCode::DeserializationError, "invalid payload"),
                 "10",
             ),
-            (CoreFlareError::system("PermissionDenied"), "60"),
+            (TransportError::system("PermissionDenied"), "60"),
         ] {
             let custom = decode_data_error(
                 build_data_error_frame("sync-2".into(), "sync", &error),

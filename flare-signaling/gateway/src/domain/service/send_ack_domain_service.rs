@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use flare_core::common::error::{FlareError, Result};
+use flare_core::common::error::{Result, TransportError};
 use flare_im_core_contracts::Ctx;
 use flare_proto::common::ack::Payload as AckPayload;
 use tracing::instrument;
@@ -59,10 +59,10 @@ impl SendAckDomainService {
             Some(payload @ (AckPayload::Push(_) | AckPayload::Read(_))) => {
                 Ok(Some(payload.clone()))
             }
-            Some(AckPayload::Send(_)) => Err(FlareError::system(
+            Some(AckPayload::Send(_)) => Err(TransportError::system(
                 "uplink Ack.payload.send is invalid: SendAck is for downlink send receipt only",
             )),
-            Some(AckPayload::Event(_)) => Err(FlareError::system(
+            Some(AckPayload::Event(_)) => Err(TransportError::system(
                 "uplink Ack.payload.event is invalid: use EVENT channel for events",
             )),
         }
@@ -76,17 +76,17 @@ impl SendAckDomainService {
                 .ack_port
                 .report_push_ack(tx, push_ack)
                 .await
-                .map_err(|e| FlareError::system(format!("report push ack failed: {e}"))),
+                .map_err(|e| TransportError::system(format!("report push ack failed: {e}"))),
             AckPayload::Read(read_ack) => self
                 .ack_port
                 .report_read_ack(tx, read_ack)
                 .await
-                .map_err(|e| FlareError::system(format!("report read ack failed: {e}"))),
+                .map_err(|e| TransportError::system(format!("report read ack failed: {e}"))),
             AckPayload::Batch(batch) => self
                 .ack_port
                 .report_ack_batch(tx, batch)
                 .await
-                .map_err(|e| FlareError::system(format!("report ack batch failed: {e}"))),
+                .map_err(|e| TransportError::system(format!("report ack batch failed: {e}"))),
             // 送达确认不出网关；send / event 不是上行回执，早在消化那一步就被拒了。
             AckPayload::Conversation(_) | AckPayload::Send(_) | AckPayload::Event(_) => Ok(()),
         }

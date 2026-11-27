@@ -1,6 +1,6 @@
 //! Server-core 到 flare-core 的错误边界转换。
 
-use flare_core::common::error::FlareError;
+use flare_core::common::error::TransportError;
 use flare_core::common::error::code::ErrorCode as CoreErrorCode;
 use flare_server_core::error::ErrorCode as ServerErrorCode;
 use flare_server_core::error::FlareError as ServerFlareError;
@@ -12,8 +12,8 @@ use tracing::warn;
 /// 原始的原因文本保留在错误的 `reason` 里。
 pub const FALLBACK_CORE_ERROR_CODE: CoreErrorCode = CoreErrorCode::OperationFailed;
 
-/// 将 `flare_server_core::error::FlareError` 转换为 `flare_core::common::error::FlareError`
-pub fn server_error_to_core(error: ServerFlareError) -> FlareError {
+/// 将 `flare_server_core::error::FlareError` 转换为 `flare_core::common::error::TransportError`
+pub fn server_error_to_core(error: ServerFlareError) -> TransportError {
     match error {
         ServerFlareError::Localized {
             code,
@@ -24,7 +24,7 @@ pub fn server_error_to_core(error: ServerFlareError) -> FlareError {
         } => {
             // 将 server error code 映射到 core error code
             let core_code = map_server_code_to_core(code);
-            FlareError::Localized {
+            TransportError::Localized {
                 code: core_code,
                 reason,
                 details,
@@ -32,8 +32,8 @@ pub fn server_error_to_core(error: ServerFlareError) -> FlareError {
                 timestamp,
             }
         }
-        ServerFlareError::System(message) => FlareError::System(message),
-        ServerFlareError::Io(message) => FlareError::Io(message),
+        ServerFlareError::System(message) => TransportError::System(message),
+        ServerFlareError::Io(message) => TransportError::Io(message),
     }
 }
 

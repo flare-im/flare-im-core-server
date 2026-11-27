@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use flare_core::common::error::{FlareError, Result};
+use flare_core::common::error::{Result, TransportError};
 use flare_im_core_contracts::Ctx;
 use tracing::instrument;
 
@@ -32,7 +32,7 @@ impl SendEventDomainService {
         self.event_port
             .send_event(tx, cmd.event.clone())
             .await
-            .map_err(|e| FlareError::system(format!("send event failed: {}", e)))?;
+            .map_err(|e| TransportError::system(format!("send event failed: {}", e)))?;
 
         Ok(EventUplinkOutcome::Operation {
             event_id: cmd.event.event_id.clone(),

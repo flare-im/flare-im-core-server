@@ -271,7 +271,7 @@ async fn main() -> Result<()> {
 
                         // 序列化消息对象
                         let mut buf = Vec::new();
-                        msg.encode(&mut buf).map_err(|e| flare_core::common::error::FlareError::serialization_error(
+                        msg.encode(&mut buf).map_err(|e| flare_core::common::error::TransportError::serialization_error(
                             format!("Failed to encode message: {}", e)
                         ))?;
 
@@ -310,7 +310,7 @@ async fn main() -> Result<()> {
                                     debug!("消息发送完成: message_id={}, result={:?}", message_id, result.is_ok());
                                     result
                                 } else {
-                                    Err(flare_core::common::error::FlareError::system("Client not initialized".to_string()))
+                                    Err(flare_core::common::error::TransportError::system("Client not initialized".to_string()))
                                 }
                             }
                         ).await {
@@ -858,7 +858,7 @@ impl ChatListener {
         // 序列化
         let mut payload = Vec::new();
         ack.encode(&mut payload).map_err(|e| {
-            flare_core::common::error::FlareError::serialization_error(format!(
+            flare_core::common::error::TransportError::serialization_error(format!(
                 "Failed to encode Ack: {}",
                 e
             ))
@@ -894,7 +894,7 @@ impl ChatListener {
             client.send_frame(&ack_frame).await?;
             debug!(message_id = %message_id, "客户端ACK已发送");
         } else {
-            return Err(flare_core::common::error::FlareError::system(
+            return Err(flare_core::common::error::TransportError::system(
                 "Client not initialized".to_string(),
             ));
         }

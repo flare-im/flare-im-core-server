@@ -1,7 +1,7 @@
 //! 消息/ACK/事件/DATA/设备状态处理：实现 ServerEventHandler，按命令类型解码 flare-proto 并委托应用层。
 
 use async_trait::async_trait;
-use flare_core::common::error::{FlareError as CoreFlareError, Result as CoreResult};
+use flare_core::common::error::{Result as CoreResult, TransportError};
 use flare_core::common::protocol::{Frame, NotificationCommand, PayloadCommand};
 use flare_core::server::events::handler::ServerEventHandler;
 use tracing::{debug, error, instrument};
@@ -39,9 +39,9 @@ fn proto_ack_error_code(code: flare_core::common::error::ErrorCode) -> i32 {
     }
 }
 
-fn send_ack_failure_from_error(err: CoreFlareError) -> SendAckFailure {
+fn send_ack_failure_from_error(err: TransportError) -> SendAckFailure {
     match err {
-        CoreFlareError::Localized {
+        TransportError::Localized {
             code,
             reason,
             details,
@@ -58,7 +58,7 @@ fn send_ack_failure_from_error(err: CoreFlareError) -> SendAckFailure {
                 },
             )
         }
-        CoreFlareError::System(msg) | CoreFlareError::Io(msg) => {
+        TransportError::System(msg) | TransportError::Io(msg) => {
             SendAckFailure::new(flare_proto::common::ErrorCode::Internal as i32, msg)
         }
     }
@@ -205,7 +205,7 @@ impl LongConnectionHandler {
         let message = match decode_message_payload(&command.payload) {
             Ok(m) => m,
             Err(e) => {
-                let error = CoreFlareError::from(e);
+                let error = TransportError::from(e);
                 let frame =
                     build_data_error_frame(command.message_id.clone(), "decode_error", &error);
                 return Ok(Some(frame));
@@ -269,13 +269,13 @@ impl LongConnectionHandler {
     ) -> CoreResult<Option<Frame>> {
         self.spawn_refresh_session(connection_id);
         let event = decode_event_payload(&command.payload)
-            .map_err(|e| CoreFlareError::system(format!("Decode event failed: {}", e)))?;
+            .map_err(|e| TransportError::system(format!("Decode event failed: {}", e)))?;
         let send_command = SendEventCommand::new(connection_id.to_string(), event, command.seq);
         let outcome = self
             .send_handler
             .handle_send_event(&send_command)
             .await
-            .map_err(|e| CoreFlareError::system(format!("Send event failed: {}", e)))?;
+            .map_err(|e| TransportError::system(format!("Send event failed: {}", e)))?;
         match outcome {
             EventUplinkOutcome::Operation { event_id } => {
                 build_event_ack_operation_frame(&command.message_id, &event_id).map(Some)
@@ -293,7 +293,7 @@ impl LongConnectionHandler {
         let packet = match decode_data_packet(&command.payload) {
             Ok(p) => p,
             Err(e) => {
-                let error = CoreFlareError::from(e);
+                let error = TransportError::from(e);
                 let frame =
                     build_data_error_frame(command.message_id.clone(), "decode_error", &error);
                 return Ok(Some(frame));
@@ -322,7 +322,7 @@ impl LongConnectionHandler {
     ) -> CoreResult<Option<Frame>> {
         self.spawn_refresh_session(connection_id);
         let ack = decode_ack_payload(&command.payload)
-            .map_err(|e| CoreFlareError::system(format!("decode Ack: {}", e)))?;
+            .map_err(|e| TransportError::system(format!("decode Ack: {}", e)))?;
         let send_command = SendAckCommand::new(
             connection_id.to_string(),
             ack,
@@ -331,7 +331,7 @@ impl LongConnectionHandler {
         self.send_handler
             .handle_send_ack(&send_command)
             .await
-            .map_err(|e| CoreFlareError::system(format!("Send ack failed: {}", e)))?;
+            .map_err(|e| TransportError::system(format!("Send ack failed: {}", e)))?;
         Ok(None)
     }
 }

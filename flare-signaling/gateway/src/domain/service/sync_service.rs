@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use flare_core::common::ErrorCode;
-use flare_core::common::error::{FlareError, Result};
+use flare_core::common::error::{Result, TransportError};
 use flare_im_core_contracts::Ctx;
 use flare_im_core_service_kit::tenant_runtime::TenantRuntimeCache;
 use flare_proto::common::sync::Payload as SyncPayload;
@@ -54,7 +54,10 @@ impl SyncService {
                 .tenant_id()
                 .filter(|tenant_id| !tenant_id.trim().is_empty())
                 .ok_or_else(|| {
-                    FlareError::localized(ErrorCode::InvalidParameter, "tenant required to sync")
+                    TransportError::localized(
+                        ErrorCode::InvalidParameter,
+                        "tenant required to sync",
+                    )
                 })?;
             let user_id = tx.user_id().unwrap_or(connection_id);
             let tenant_sync_pull_qps = self
@@ -66,7 +69,7 @@ impl SyncService {
                 .try_acquire(tenant_id, user_id, tenant_sync_pull_qps)
                 .await
             {
-                return Err(FlareError::localized(
+                return Err(TransportError::localized(
                     ErrorCode::MessageRateLimitExceeded,
                     "sync pull rate limit exceeded",
                 ));

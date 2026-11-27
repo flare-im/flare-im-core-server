@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use flare_core::common::ErrorCode;
-use flare_core::common::error::{FlareError, Result};
+use flare_core::common::error::{Result, TransportError};
 use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::constants::user_inbox::{
     is_user_inbox_conversation_id, user_inbox_conversation_id,
@@ -201,12 +201,12 @@ impl SendDataDomainService {
                 Ok(Some(out.encode_to_vec()))
             }
             Some(DataPayload::UserCustom(data)) => self.forward_user_custom(tx, data).await,
-            Some(DataPayload::SyncResponse(_)) => Err(FlareError::localized(
+            Some(DataPayload::SyncResponse(_)) => Err(TransportError::localized(
                 ErrorCode::MessageFormatError,
                 "uplink DataPacket must not use sync_response",
             )),
             // Tenant notices only travel downlink, from Core's notice channel.
-            Some(DataPayload::TenantNotice(_)) => Err(FlareError::localized(
+            Some(DataPayload::TenantNotice(_)) => Err(TransportError::localized(
                 ErrorCode::MessageFormatError,
                 "uplink DataPacket must not use tenant_notice",
             )),
@@ -218,7 +218,7 @@ impl SendDataDomainService {
                     .await;
                 Ok(None)
             }
-            None => Err(FlareError::localized(
+            None => Err(TransportError::localized(
                 ErrorCode::MessageFormatError,
                 "DataPacket.payload is required",
             )),
@@ -368,7 +368,7 @@ impl SendDataDomainService {
             .data_port
             .send_data(tx, data.clone())
             .await
-            .map_err(|e| FlareError::system(format!("send_data failed: {e}")))?;
+            .map_err(|e| TransportError::system(format!("send_data failed: {e}")))?;
         let Some(raw) = opt else {
             return Ok(None);
         };

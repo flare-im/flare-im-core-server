@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use flare_core::common::error::{ErrorBuilder, ErrorCode, FlareError, Result};
+use flare_core::common::error::{ErrorBuilder, ErrorCode, Result, TransportError};
 use flare_im_core_contracts::Ctx;
 use flare_proto::common::send_ack;
 use tracing::instrument;
@@ -43,21 +43,21 @@ impl SendMessageDomainService {
                     durability,
                 })
             }
-            Some(send_ack::Result::Error(error)) => Err(FlareError::message_send_failed(
+            Some(send_ack::Result::Error(error)) => Err(TransportError::message_send_failed(
                 if error.message.trim().is_empty() {
                     "message send failed".to_string()
                 } else {
                     error.message
                 },
             )),
-            None => Err(FlareError::message_send_failed(
+            None => Err(TransportError::message_send_failed(
                 "message send failed: empty SendAck.result".to_string(),
             )),
         }
     }
 }
 
-fn from_server_error(err: flare_server_core::error::FlareError) -> FlareError {
+fn from_server_error(err: flare_server_core::error::FlareError) -> TransportError {
     match err {
         flare_server_core::error::FlareError::Localized {
             code,
@@ -72,7 +72,7 @@ fn from_server_error(err: flare_server_core::error::FlareError) -> FlareError {
             }
             builder.build()
         }
-        flare_server_core::error::FlareError::System(msg) => FlareError::system(msg),
-        flare_server_core::error::FlareError::Io(msg) => FlareError::io(msg),
+        flare_server_core::error::FlareError::System(msg) => TransportError::system(msg),
+        flare_server_core::error::FlareError::Io(msg) => TransportError::io(msg),
     }
 }
