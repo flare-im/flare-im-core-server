@@ -1,9 +1,5 @@
-use std::sync::Arc;
-
 use flare_im_server_runtime::error::Result;
 use redis::AsyncCommands;
-
-use crate::bootstrap::config::PushProxyConfig;
 
 /// 最小状态：仅任务粗粒度状态（供 QueryPushStatus）。
 pub struct RedisStateStore {
@@ -12,12 +8,9 @@ pub struct RedisStateStore {
 }
 
 impl RedisStateStore {
-    pub fn new(config: Arc<PushProxyConfig>) -> Result<Self> {
-        let client = redis::Client::open(config.redis_url.as_str())?;
-        Ok(Self {
-            client,
-            key_prefix: config.redis_key_prefix.clone(),
-        })
+    pub fn new(redis_url: &str, key_prefix: String) -> Result<Self> {
+        let client = redis::Client::open(redis_url)?;
+        Ok(Self { client, key_prefix })
     }
 
     fn key_task_status(&self, tenant_id: &str, task_id: &str) -> String {

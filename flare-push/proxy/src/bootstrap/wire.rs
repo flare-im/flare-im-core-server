@@ -31,8 +31,14 @@ pub async fn initialize(
         tracing::warn!(%reason, "Push enqueue refused until broker provenance is enforced");
     }
     let publisher = Arc::new(PushProxyMqPublisher::new(config.clone()).await?);
-    let store = Arc::new(RedisStateStore::new(config.clone())?);
-    let device_tokens = Arc::new(RedisDeviceTokenRegistry::new(config.clone())?);
+    let store = Arc::new(RedisStateStore::new(
+        &config.redis_url,
+        config.redis_key_prefix.clone(),
+    )?);
+    let device_tokens = Arc::new(RedisDeviceTokenRegistry::new(
+        &config.device_token_redis_url,
+        config.device_token_key_prefix.clone(),
+    )?);
     let command_handler = Arc::new(PushProxyCommandHandler::new(publisher));
     let status_query = Arc::new(PushTaskStatusQuery::new(store.clone()));
 

@@ -1,11 +1,10 @@
 //! Conditional binding, revoke-before-PUT tombstones and read-back, in one Redis authority.
-use crate::bootstrap::config::PushProxyConfig;
 use flare_im_core_contracts::domain::push_binding::*;
 use flare_im_core_contracts::{
     DevicePushToken, device_push_token_registry_field, device_push_token_registry_key,
 };
 use sha2::{Digest, Sha256};
-use std::{sync::Arc, time::Duration};
+use std::time::Duration;
 const BUDGET: Duration = Duration::from_secs(3);
 // A binding stores the prior account's index/command keys. These bounded
 // writes follow those authority-owned references atomically. Dragonfly must
@@ -168,10 +167,13 @@ pub struct RedisDeviceTokenRegistry {
     key_prefix: String,
 }
 impl RedisDeviceTokenRegistry {
-    pub fn new(config: Arc<PushProxyConfig>) -> flare_im_server_runtime::error::Result<Self> {
+    pub fn new(
+        redis_url: &str,
+        key_prefix: String,
+    ) -> flare_im_server_runtime::error::Result<Self> {
         Ok(Self {
-            client: redis::Client::open(config.device_token_redis_url.as_str())?,
-            key_prefix: config.device_token_key_prefix.clone(),
+            client: redis::Client::open(redis_url)?,
+            key_prefix,
         })
     }
     pub async fn register(
