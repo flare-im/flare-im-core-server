@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use flare_grpc_proto::message::message_event_service_client::MessageEventServiceClient;
 use flare_grpc_proto::message::message_send_service_client::MessageSendServiceClient;
 use flare_grpc_proto::message::{ExecuteEventRequest, SendMessageRequest, SendMessageResponse};
-use flare_proto::common::{CustomData, Event as ProtoEvent, Message, MessageSource};
+use flare_proto::common::{Event as ProtoEvent, Message, MessageSource};
 use prost::Message as ProstMessage;
 use tokio::sync::RwLock;
 use tonic::transport::Channel;
@@ -18,6 +18,7 @@ use flare_im_server_runtime::context::Context as ServerContext;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, map_infra_error};
 use tracing::{debug, info};
 
+use crate::domain::model::CustomDataUplink;
 use crate::domain::repository::{DefaultRouteRepository, RouteRepository};
 use flare_im_core_contracts::service_names::{MESSAGE_INGEST, MESSAGE_ORCHESTRATOR};
 use flare_im_core_contracts::utils::normalize_tenant_id;
@@ -767,11 +768,11 @@ impl MessageForwarder {
         &self,
         _ctx: &ServerContext,
         _svid: &str,
-        data: CustomData,
+        data: CustomDataUplink,
         _route_repository: Arc<DefaultRouteRepository>,
     ) -> Result<(String, Vec<u8>)> {
         tracing::warn!(
-            r#type = %data.r#type,
+            r#type = %data.kind,
             "CustomData uplink accepted; downstream orchestrator RPC not wired — returning empty response_data"
         );
         Ok(("unwired-custom-data".to_string(), Vec::new()))
@@ -892,7 +893,7 @@ impl crate::domain::ports::BusinessForwardPort for MessageForwarder {
         &self,
         ctx: &ServerContext,
         svid: &str,
-        data: CustomData,
+        data: CustomDataUplink,
         route_repository: Arc<DefaultRouteRepository>,
     ) -> Result<(String, Vec<u8>)> {
         MessageForwarder::forward_custom_data(self, ctx, svid, data, route_repository).await

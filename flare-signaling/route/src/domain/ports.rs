@@ -4,8 +4,9 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use flare_im_server_runtime::{context::Context, error::Result};
-use flare_proto::common::{Ack, CustomData, Event, Message};
+use flare_proto::common::{Event, Message};
 
+use crate::domain::model::{ClientAck, CustomDataUplink};
 use crate::domain::repository::DefaultRouteRepository;
 
 /// 业务转发端口：把上行消息 / 事件 / CustomData 交给业务系统，返回 `(端点, 响应数据)`。
@@ -23,7 +24,7 @@ pub trait BusinessForwardPort: Send + Sync {
         &self,
         ctx: &Context,
         svid: &str,
-        data: CustomData,
+        data: CustomDataUplink,
         route_repository: Arc<DefaultRouteRepository>,
     ) -> Result<(String, Vec<u8>)>;
 
@@ -39,7 +40,7 @@ pub trait BusinessForwardPort: Send + Sync {
 /// 客户端 ACK 转发端口。
 #[async_trait]
 pub trait ClientAckForwardPort: Send + Sync {
-    async fn forward_client_ack(&self, ctx: &Context, ack: Ack) -> Result<()>;
+    async fn forward_client_ack(&self, ctx: &Context, ack: ClientAck) -> Result<()>;
 }
 
 /// 会话 QPS 计数端口：返回当前 1 秒窗口内该会话的计数（含本次）。

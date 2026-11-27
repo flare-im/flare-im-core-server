@@ -166,7 +166,7 @@ impl RouterUpstreamService for RouterUpstreamHandler {
 
         let result = self
             .ack_handler
-            .route_ack(&ctx, &svid, ack, options)
+            .route_ack(&ctx, &svid, ack.into(), options)
             .await
             .into_grpc()?;
 
@@ -200,7 +200,7 @@ impl RouterUpstreamService for RouterUpstreamHandler {
 
         let result = self
             .data_handler
-            .route_data(&ctx, &svid, data, options)
+            .route_data(&ctx, &svid, data.into(), options)
             .await
             .into_grpc()?;
 

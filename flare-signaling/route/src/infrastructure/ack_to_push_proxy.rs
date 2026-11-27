@@ -18,6 +18,7 @@ use flare_proto::common::{
 use tracing::{debug, info, warn};
 use uuid::Uuid;
 
+use crate::domain::model::ClientAck;
 use crate::domain::repository::NoopRouteRepository;
 use crate::infrastructure::forwarder::{MessageForwarder, svid};
 use flare_im_server_runtime::error::{Result, require_user_id};
@@ -164,7 +165,14 @@ fn build_read_receipt_event(
 
 #[async_trait::async_trait]
 impl crate::domain::ports::ClientAckForwardPort for AckToPushProxyForwarder {
-    async fn forward_client_ack(&self, ctx: &Context, ack: Ack) -> Result<()> {
+    async fn forward_client_ack(&self, ctx: &Context, ack: ClientAck) -> Result<()> {
+        let ack = <Ack as prost::Message>::decode(ack.encoded.as_slice()).map_err(|error| {
+            ErrorBuilder::new(
+                ErrorCode::InvalidParameter,
+                format!("invalid client ack: {error}"),
+            )
+            .build_error()
+        })?;
         AckToPushProxyForwarder::forward_client_ack(self, ctx, ack).await
     }
 }

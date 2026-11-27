@@ -7,11 +7,10 @@ use flare_grpc_proto::signaling::router::RouteOptions;
 use flare_im_server_runtime::context::Context;
 use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
 use flare_im_server_runtime::flare_err;
-use flare_proto::common::Ack;
-use flare_proto::common::ack::Payload as AckPayload;
 use tracing::instrument;
 
 use crate::application::dto::{MessageRouteResult, build_route_metadata};
+use crate::domain::model::ClientAck;
 use crate::domain::ports::ClientAckForwardPort;
 
 pub struct AckRoutingHandler {
@@ -28,18 +27,16 @@ impl AckRoutingHandler {
         &self,
         ctx: &Context,
         svid: &str,
-        ack: Ack,
+        ack: ClientAck,
         route_options: RouteOptions,
     ) -> Result<MessageRouteResult> {
         let start_time = Instant::now();
         let decision_duration = start_time.elapsed();
 
-        let forward = is_client_uplink_ack(ack.payload.as_ref());
-
-        if !forward {
+        if !ack.kind.is_some_and(|kind| kind.is_client_uplink()) {
             tracing::warn!(
                 request_id = %ctx.request_id(),
-                ack_payload = ack_payload_name(ack.payload.as_ref()),
+                ack_payload = ack.kind.map_or("none", |kind| kind.as_str()),
                 "RouteAck: not a client uplink ack variant"
             );
             return Err(flare_err!(
@@ -72,66 +69,5 @@ impl AckRoutingHandler {
                 route_options.load_balance_strategy,
             ),
         })
-    }
-}
-
-fn ack_payload_name(payload: Option<&AckPayload>) -> &'static str {
-    match payload {
-        Some(AckPayload::Send(_)) => "send",
-        Some(AckPayload::Event(_)) => "event",
-        Some(AckPayload::Push(_)) => "push",
-        Some(AckPayload::Conversation(_)) => "conversation",
-        Some(AckPayload::Read(_)) => "read",
-        Some(AckPayload::Batch(_)) => "batch",
-        None => "none",
-    }
-}
-
-fn is_client_uplink_ack(payload: Option<&AckPayload>) -> bool {
-    matches!(
-        payload,
-        Some(
-            AckPayload::Push(_)
-                | AckPayload::Conversation(_)
-                | AckPayload::Read(_)
-                | AckPayload::Batch(_),
-        )
-    )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use flare_proto::common::{AckBatch, ConversationAck, EventAck, PushAck, ReadAck, SendAck};
-
-    #[test]
-    fn read_ack_is_a_client_uplink_ack() {
-        assert!(is_client_uplink_ack(Some(&AckPayload::Read(
-            ReadAck::default()
-        ))));
-    }
-
-    #[test]
-    fn only_client_uplink_ack_payloads_are_forwarded() {
-        assert!(is_client_uplink_ack(Some(&AckPayload::Push(
-            PushAck::default()
-        ))));
-        assert!(is_client_uplink_ack(Some(&AckPayload::Conversation(
-            ConversationAck::default(),
-        ))));
-        assert!(is_client_uplink_ack(Some(&AckPayload::Read(
-            ReadAck::default()
-        ))));
-        assert!(is_client_uplink_ack(Some(&AckPayload::Batch(
-            AckBatch::default()
-        ))));
-
-        assert!(!is_client_uplink_ack(Some(&AckPayload::Send(
-            SendAck::default()
-        ))));
-        assert!(!is_client_uplink_ack(Some(&AckPayload::Event(
-            EventAck::default()
-        ))));
-        assert!(!is_client_uplink_ack(None));
     }
 }

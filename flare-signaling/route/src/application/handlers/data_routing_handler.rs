@@ -1,4 +1,4 @@
-//! DATA 通道 UserCustom：`common.CustomData` 上行路由（下游编排 RPC 未全时可为空响应）。
+//! DATA 通道 UserCustom：自定义数据上行路由（下游编排 RPC 未全时可为空响应）。
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -6,10 +6,10 @@ use std::time::Instant;
 use flare_grpc_proto::signaling::router::RouteOptions;
 use flare_im_server_runtime::context::Context;
 use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
-use flare_proto::common::CustomData;
 use tracing::instrument;
 
 use crate::application::dto::{MessageRouteResult, build_route_metadata};
+use crate::domain::model::CustomDataUplink;
 use crate::domain::ports::BusinessForwardPort;
 
 pub struct DataRoutingHandler {
@@ -26,7 +26,7 @@ impl DataRoutingHandler {
         &self,
         ctx: &Context,
         svid: &str,
-        data: CustomData,
+        data: CustomDataUplink,
         route_options: RouteOptions,
     ) -> Result<MessageRouteResult> {
         let start_time = Instant::now();
