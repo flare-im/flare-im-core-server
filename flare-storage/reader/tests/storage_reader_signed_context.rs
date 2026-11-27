@@ -215,7 +215,7 @@ async fn unsigned_reads_are_refused() {
     }
 }
 
-/// 正确签名（用户或 Cell 服务）通过边界走到存储。
+/// 正确签名（用户或 Core 自己的服务读者）通过边界走到存储；不在名单里的服务被拒。
 #[tokio::test]
 async fn valid_signatures_reach_the_store() {
     let (signer, verifier) = cell_keys(91);
@@ -226,11 +226,14 @@ async fn valid_signatures_reach_the_store() {
     .await;
     for token in [
         sign(&signer, SignedActorType::User, "alice"),
-        sign(&signer, SignedActorType::Service, "flare-sync-orchestrator"),
+        sign(&signer, SignedActorType::Service, "flare-orchestrator"),
     ] {
         let status = read_messages(&mut required, &[("x-flare-ctx", &token)]).await;
         assert_eq!(status.code(), Code::Unavailable, "{status:?}");
     }
+    let stranger = sign(&signer, SignedActorType::Service, "some-service");
+    let status = read_messages(&mut required, &[("x-flare-ctx", &stranger)]).await;
+    assert_eq!(status.code(), Code::PermissionDenied, "{status:?}");
 }
 
 /// 按 seq 读与批量窗口的 `user_id` 是可见性下限（W13-R2）：签名的 User 指名他人时回
@@ -242,7 +245,7 @@ async fn signed_users_cannot_read_with_another_users_visibility_floor() {
     let (signer, verifier) = cell_keys(91);
     let mallory = sign(&signer, SignedActorType::User, "mallory");
     let alice = sign(&signer, SignedActorType::User, "alice");
-    let service = sign(&signer, SignedActorType::Service, "flare-sync-orchestrator");
+    let service = sign(&signer, SignedActorType::Service, "flare-orchestrator");
     let mut client = serve(
         SignedFirstContextLayer::new(Some(verifier.clone())).require_signed(true),
         None,

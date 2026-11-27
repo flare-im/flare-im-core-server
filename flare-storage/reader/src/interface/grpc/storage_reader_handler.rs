@@ -81,7 +81,7 @@ where
     }
 
     /// `GetConversationMessageHead` 的上下文：必须带验过签的 `x-flare-ctx`，租户只取签名里的。
-    /// 放行签名的用户（同步编排代用户读）、Core 自己的 seq floor 读者（[`HEAD_SERVICE_READERS`]）
+    /// 放行签名的用户（同步编排代用户读）、Core 自己的服务读者（[`SERVICE_READERS`]）
     /// 和部署信任的业务集成服务；其余身份、未签名或验签失败一律拒绝，调用方自报的
     /// `x-tenant-id` 不起作用。
     fn head_read_ctx<T>(
@@ -107,7 +107,7 @@ where
         let admitted = match claims.actor_type {
             SignedActorType::User => true,
             SignedActorType::Service => {
-                HEAD_SERVICE_READERS.contains(&claims.actor_id.as_str())
+                SERVICE_READERS.contains(&claims.actor_id.as_str())
                     || self.trusted_integrations.contains(&claims.actor_id)
             }
             _ => false,
@@ -116,6 +116,30 @@ where
             return Err(Status::permission_denied(
                 "actor may not read conversation heads",
             ));
+        }
+        Ok(ctx)
+    }
+
+    /// The verified context the read boundary attached, for the other read RPCs. A read that did not
+    /// pass the boundary is refused (no fallback to a root or metadata context); a signed `Service`
+    /// must be a Core reader ([`SERVICE_READERS`]) or a trusted business integration.
+    fn signed_read_ctx<T>(
+        &self,
+        request: &Request<T>,
+    ) -> Result<flare_server_core::context::Ctx, Status> {
+        let ctx = extract_ctx_from_request_opt(request)
+            .filter(|ctx| ctx.get_data::<VerifiedContext>().is_some())
+            .ok_or_else(|| Status::unauthenticated("signed context required"))?;
+        let service = ctx
+            .get_data::<VerifiedContext>()
+            .and_then(VerifiedContext::claims)
+            .filter(|claims| claims.actor_type == SignedActorType::Service)
+            .map(|claims| claims.actor_id.clone());
+        if let Some(actor) = service
+            && !SERVICE_READERS.contains(&actor.as_str())
+            && !self.trusted_integrations.contains(&actor)
+        {
+            return Err(Status::permission_denied("service may not read messages"));
         }
         Ok(ctx)
     }
@@ -313,24 +337,19 @@ fn protect_group_notice(
     }
 }
 
-/// The verified context the read boundary attached. A read that did not pass the boundary (no
-/// signed context) is refused; there is no fallback to a root or metadata context.
-fn signed_read_ctx<T>(request: &Request<T>) -> Result<flare_server_core::context::Ctx, Status> {
-    extract_ctx_from_request_opt(request)
-        .filter(|ctx| ctx.get_data::<VerifiedContext>().is_some())
-        .ok_or_else(|| Status::unauthenticated("signed context required"))
-}
-
 /// Services that read a message by id to authorize an operation on it (see
 /// [`StorageReaderGrpcHandler::message_operation_ctx`]).
 pub const MESSAGE_OPERATION_READERS: [&str; 1] =
     [flare_im_core_contracts::service_names::ORCHESTRATOR];
 
-/// Core services that read a conversation head as themselves (the seq floor of message ingest and
-/// the orchestrator). Business integrations are admitted by deployment configuration instead.
-pub const HEAD_SERVICE_READERS: [&str; 2] = [
+/// Core services that read Storage Reader as themselves: the seq floor of message ingest and the
+/// orchestrator, the orchestrator's operation checks, and Push Server's message lookups. Business
+/// integrations are admitted by deployment configuration instead
+/// (`FLARE_CORE_TRUSTED_INTEGRATION_PRINCIPALS`).
+pub const SERVICE_READERS: [&str; 3] = [
     flare_im_core_contracts::service_names::MESSAGE_INGEST,
     flare_im_core_contracts::service_names::ORCHESTRATOR,
+    flare_im_core_contracts::service_names::PUSH_SERVER,
 ];
 
 /// 请求号与追踪号的长度上限：更长的值不用（请求号另生成），只为关联日志，不是身份。
@@ -699,7 +718,7 @@ where
         request: Request<QueryMessagesRequest>,
     ) -> Result<Response<QueryMessagesResponse>, Status> {
         // 从请求中提取上下文
-        let ctx = signed_read_ctx(&request)?;
+        let ctx = self.signed_read_ctx(&request)?;
 
         let req = request.into_inner();
         let cursor_clone = req.cursor.clone();
@@ -757,7 +776,7 @@ where
         request: Request<QueryMessagesBySeqRequest>,
     ) -> Result<Response<QueryMessagesBySeqResponse>, Status> {
         // 从请求中提取上下文
-        let ctx = signed_read_ctx(&request)?;
+        let ctx = self.signed_read_ctx(&request)?;
 
         let req = request.into_inner();
         let user_id = bound_read_user(&ctx, req.user_id)?;
@@ -839,7 +858,7 @@ where
         &self,
         request: Request<QueryConversationsMessageWindowsRequest>,
     ) -> Result<Response<QueryConversationsMessageWindowsResponse>, Status> {
-        let ctx = signed_read_ctx(&request)?;
+        let ctx = self.signed_read_ctx(&request)?;
         let req = request.into_inner();
         let user_id = bound_read_user(&ctx, req.user_id)?;
         let targets: Vec<(String, i64)> = req
@@ -989,7 +1008,7 @@ where
         request: Request<ListMessageTagsRequest>,
     ) -> Result<Response<ListMessageTagsResponse>, Status> {
         // 从请求中提取上下文
-        let ctx = signed_read_ctx(&request)?;
+        let ctx = self.signed_read_ctx(&request)?;
 
         let _req = request.into_inner();
 
@@ -1128,7 +1147,7 @@ where
         &self,
         request: Request<QueryMessageEditHistoryRequest>,
     ) -> Result<Response<QueryMessageEditHistoryResponse>, Status> {
-        let ctx = signed_read_ctx(&request)?;
+        let ctx = self.signed_read_ctx(&request)?;
         let req = request.into_inner();
         if req.message_id.trim().is_empty() {
             return Err(Status::invalid_argument("message_id is required"));
@@ -1177,7 +1196,7 @@ where
         &self,
         request: Request<QueryMessageReadListRequest>,
     ) -> Result<Response<QueryMessageReadListResponse>, Status> {
-        let ctx = signed_read_ctx(&request)?;
+        let ctx = self.signed_read_ctx(&request)?;
         let req = request.into_inner();
         if req.message_id.trim().is_empty() {
             return Err(Status::invalid_argument("message_id is required"));
@@ -1226,7 +1245,7 @@ where
         &self,
         request: Request<QueryMessageMarksRequest>,
     ) -> Result<Response<QueryMessageMarksResponse>, Status> {
-        let ctx = signed_read_ctx(&request)?;
+        let ctx = self.signed_read_ctx(&request)?;
         let req = request.into_inner();
         if req.message_id.trim().is_empty() {
             return Err(Status::invalid_argument("message_id is required"));
@@ -1275,7 +1294,7 @@ where
         &self,
         request: Request<QueryMessageReactionsRequest>,
     ) -> Result<Response<QueryMessageReactionsResponse>, Status> {
-        let ctx = signed_read_ctx(&request)?;
+        let ctx = self.signed_read_ctx(&request)?;
         let req = request.into_inner();
         if req.message_id.trim().is_empty() {
             return Err(Status::invalid_argument("message_id is required"));
@@ -1305,7 +1324,7 @@ where
         &self,
         request: Request<QueryConversationEventsRequest>,
     ) -> Result<Response<QueryConversationEventsResponse>, Status> {
-        let ctx = signed_read_ctx(&request)?;
+        let ctx = self.signed_read_ctx(&request)?;
         let req = request.into_inner();
         if req.conversation_id.trim().is_empty() {
             return Err(Status::invalid_argument("conversation_id is required"));
