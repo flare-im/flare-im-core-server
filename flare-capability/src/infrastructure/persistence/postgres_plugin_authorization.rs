@@ -416,7 +416,10 @@ mod tests {
         let pool = Arc::new(PgPool::connect(&url).await.unwrap());
         let owned:bool=sqlx::query_scalar("SELECT current_database() LIKE 'flare_plugin_test_%' AND shobj_description((SELECT oid FROM pg_database WHERE datname=current_database()),'pg_database')='flare-plugin-owned/v1' AND to_regclass('public.plugin_authorization_snapshots') IS NULL").fetch_one(pool.as_ref()).await.unwrap();
         assert!(owned, "refuse unowned/nonempty Core fixture");
-        let source = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../deploy/init.sql"));
+        let source = include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../initial/schema.sql"
+        ));
         let start = source
             .find("CREATE TABLE IF NOT EXISTS plugin_authorization_snapshots (")
             .unwrap();

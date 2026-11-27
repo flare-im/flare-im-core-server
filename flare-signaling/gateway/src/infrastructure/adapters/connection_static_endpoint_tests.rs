@@ -145,7 +145,7 @@ async fn configured_static_online_port_receives_actual_tonic_request() {
         "0".into(),
         crate::infrastructure::connection_context::test_signer(),
     )
-        .with_static_online_endpoint(endpoint);
+    .with_static_online_endpoint(endpoint);
     let mut client = repository
         .ensure_client()
         .await

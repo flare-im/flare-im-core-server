@@ -156,10 +156,9 @@ async fn router() -> (Router, Seen) {
     let seen: Seen = Arc::default();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
-    let service = SignedIdentityLayer::new(verifier)
-        .layer(MessageReadReceiptServiceServer::new(FakeReceipts(
-            seen.clone(),
-        )));
+    let service = SignedIdentityLayer::new(verifier).layer(MessageReadReceiptServiceServer::new(
+        FakeReceipts(seen.clone()),
+    ));
     tokio::spawn(
         tonic::transport::Server::builder()
             .add_service(service)

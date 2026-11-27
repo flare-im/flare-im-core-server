@@ -194,11 +194,7 @@ impl FloorRead {
 async fn unsigned_reads_are_refused() {
     let (signer, verifier) = cell_keys(91);
     let (other_signer, _) = cell_keys(92);
-    let mut client = serve(
-        SignedIdentityLayer::new(verifier),
-        None,
-    )
-    .await;
+    let mut client = serve(SignedIdentityLayer::new(verifier), None).await;
 
     let status = read_messages(&mut client, &UNSIGNED_VICTIM).await;
     assert_eq!(status.code(), Code::Unauthenticated, "{status:?}");
@@ -219,11 +215,7 @@ async fn unsigned_reads_are_refused() {
 #[tokio::test]
 async fn valid_signatures_reach_the_store() {
     let (signer, verifier) = cell_keys(91);
-    let mut required = serve(
-        SignedIdentityLayer::new(verifier.clone()),
-        None,
-    )
-    .await;
+    let mut required = serve(SignedIdentityLayer::new(verifier.clone()), None).await;
     for token in [
         sign(&signer, SignedActorType::User, "alice"),
         sign(&signer, SignedActorType::Service, "flare-orchestrator"),
@@ -246,11 +238,7 @@ async fn signed_users_cannot_read_with_another_users_visibility_floor() {
     let mallory = sign(&signer, SignedActorType::User, "mallory");
     let alice = sign(&signer, SignedActorType::User, "alice");
     let service = sign(&signer, SignedActorType::Service, "flare-orchestrator");
-    let mut client = serve(
-        SignedIdentityLayer::new(verifier.clone()),
-        None,
-    )
-    .await;
+    let mut client = serve(SignedIdentityLayer::new(verifier.clone()), None).await;
     for read in [FloorRead::BySeq, FloorRead::Windows] {
         let status = read
             .call(&mut client, "alice", &[("x-flare-ctx", &mallory)])
@@ -301,11 +289,7 @@ async fn signed_users_cannot_read_with_another_users_visibility_floor() {
 async fn admin_retrieval_keeps_its_staff_context_check() {
     let (_, verifier) = cell_keys(91);
     let (gateway_signer, staff_verifier) = gateway();
-    let mut client = serve(
-        SignedIdentityLayer::new(verifier),
-        Some(staff_verifier),
-    )
-    .await;
+    let mut client = serve(SignedIdentityLayer::new(verifier), Some(staff_verifier)).await;
     let staff = gateway_signer
         .sign(
             &SignedContextIdentity::new(SignedActorType::Staff, "employee-1", "tenant-a", "req-1")
@@ -384,13 +368,8 @@ async fn conversation_head_reads_need_a_signed_admitted_actor() {
         assert_eq!(status.code(), Code::PermissionDenied, "{status:?}");
     }
 
-    let mut unconfigured = serve_with(
-        SignedIdentityLayer::new(verifier),
-        None,
-        None,
-        trusted,
-    )
-    .await;
+    let mut unconfigured =
+        serve_with(SignedIdentityLayer::new(verifier), None, None, trusted).await;
     let token = sign(&signer, SignedActorType::Service, "integration-a");
     let status = read_head(&mut unconfigured, &[("x-flare-ctx", &token)]).await;
     assert_eq!(status.code(), Code::Unauthenticated, "{status:?}");

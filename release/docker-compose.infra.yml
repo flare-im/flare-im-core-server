@@ -86,7 +86,6 @@ services:
       - "127.0.0.1:25432:5432"
     volumes:
       - ./data/postgres:/var/lib/postgresql/data
-      - ./sql/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
     command:
       - postgres
       - -c
@@ -198,32 +197,3 @@ services:
       - "/data"
     mem_limit: 512m
 
-  # 升级用的数据库补丁执行器。
-  # init.sql 走 postgres 的 docker-entrypoint-initdb.d，**只在数据目录为空时**执行一次；
-  # 已经在跑的部署升级到新版本后，新增的列永远不会补上，且失败形态是运行期 500
-  # （曾经线上 list_conversations 因为缺 visible_from_seq 整体报错，实时投递静默失效）。
-  # 这些补丁全部是 ADD COLUMN IF NOT EXISTS，可以每次启动都跑。
-  db-migrate:
-    image: timescale/timescaledb:latest-pg16
-    container_name: flare-db-migrate
-    networks:
-      - flare-network
-    depends_on:
-      postgres:
-        condition: service_healthy
-    environment:
-      PGPASSWORD: ${POSTGRES_PASSWORD:-flare123}
-    volumes:
-      - ./sql/patches:/patches:ro
-    entrypoint: ["/bin/sh", "-c"]
-    command:
-      - |
-        set -e
-        for f in /patches/*.sql; do
-          [ -e "$$f" ] || continue
-          echo "applying $$f"
-          psql -h postgres -U "${POSTGRES_USER:-flare}" -d "${POSTGRES_DB:-flare2}" \
-               -v ON_ERROR_STOP=1 -f "$$f"
-        done
-        echo "db patches applied"
-    restart: "no"

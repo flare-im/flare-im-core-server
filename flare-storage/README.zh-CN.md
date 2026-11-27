@@ -93,7 +93,7 @@ Reader 常用环境变量：
 
 ## PostgreSQL / TimescaleDB
 
-权威的 schema 是单一初始模型 `initial/schema.sql`，由 `flare-core-initialize` 建库（见 `initial/README.md`）。`deploy/init.sql` 只是同一 schema 的破坏性开发快照（`make dev-reset`），不能用来升级已有的库。本 README 不复制 DDL，避免 schema 漂移。
+权威的 schema 是单一初始模型 `initial/schema.sql`，由 `flare-core-initialize` 建库（见 `initial/README.md`）。旧结构的库直接重建（开发库用 `make dev-reset`），不做升级。本 README 不复制 DDL，避免 schema 漂移。
 
 当前核心约定：
 
@@ -104,7 +104,7 @@ Reader 常用环境变量：
 - 同步查询优先使用 `(tenant_id, conversation_id, seq)`。
 - 管理端检索优先使用租户 + 维度 + `timestamp DESC` 组合索引。
 
-完整字段、索引、压缩策略和触发器见 `initial/schema.sql`（或 `deploy/init.sql` 中的快照）与 `deploy/TIMESCALEDB_GUIDE.md`。
+完整字段、索引、压缩策略和触发器见 `initial/schema.sql` 与 `deploy/TIMESCALEDB_GUIDE.md`。
 
 ## 验证
 

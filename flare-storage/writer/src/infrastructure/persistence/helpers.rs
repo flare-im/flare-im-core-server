@@ -1,4 +1,4 @@
-//! 与 deploy/init.sql、common/message.proto 对齐的持久化辅助
+//! 与 initial/schema.sql、common/message.proto 对齐的持久化辅助
 
 use chrono::{DateTime, Utc};
 use flare_im_server_runtime::error::Result;

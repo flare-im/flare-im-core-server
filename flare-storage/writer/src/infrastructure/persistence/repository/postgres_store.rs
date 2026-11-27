@@ -26,7 +26,7 @@ const LEGACY_BURN_STATUS_BURN_PENDING: i32 = 3;
 const LEGACY_BURN_STATUS_BURNED: i32 = 4;
 const LEGACY_BURN_STATUS_HARD_DELETED: i32 = 5;
 
-/// 与 deploy/init.sql messages 表结构对齐（无 receiver_id，与 common/message.proto 一致）
+/// 与 initial/schema.sql messages 表结构对齐（无 receiver_id，与 common/message.proto 一致）
 #[derive(sqlx::FromRow)]
 #[allow(dead_code)]
 struct MessageRow {

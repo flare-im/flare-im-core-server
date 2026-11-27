@@ -69,7 +69,7 @@ pub struct TenantRuntimeSnapshot {
     pub tenant_id: String,
     pub status: TenantStatus,
     pub quota: TenantQuota,
-    /// 控制面版本；`0` = 从未投影（如 init.sql 预置的默认租户）。
+    /// 控制面版本；`0` = 从未投影。
     pub version: u64,
 }
 

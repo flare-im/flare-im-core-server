@@ -7,7 +7,7 @@
 
 ## 概述
 
-本目录只保留 Flare IM Core 本地开发/压测所需的中间件编排，覆盖注册发现、缓存、主存储、消息队列、对象存储和 Grafana 可观测性栈。数据库 schema 以根目录 `init.sql` 为唯一入口。
+本目录只保留 Flare IM Core 本地开发/压测所需的中间件编排，覆盖注册发现、缓存、主存储、消息队列、对象存储和 Grafana 可观测性栈。数据库 schema 只有一个来源：根目录 `initial/` 的唯一初始模型（`schema.sql` + `seeds.sql`），由 `flare-core-initialize` 建库。
 
 ---
 
@@ -69,6 +69,24 @@ docker compose -f docker-compose.yml -f docker-compose.kafka.yml up -d
 export FLARE_CORE_MQ_DEFAULT_BACKEND=kafka
 ```
 
+### 建库（A、B 都要做一次）
+
+postgres 容器只建空的 `flare2`，不建表。首次启动后（或结构变了要重建时）在仓库根目录跑一次，
+它会**删掉并重建**目标库：按 `initial/roles.sql`、`initial/database.sql` 建角色和库、装 TimescaleDB，
+再运行 `flare-core-initialize` 建唯一初始模型。只用于一次性开发库：
+
+```bash
+FLARE_ALLOW_DEV_RESET=1 \
+DATABASE_URL=postgres://flare:flare123@localhost:25432/postgres \
+FLARE_CORE_INITIAL_DATABASE=flare2 \
+FLARE_CORE_INITIAL_DATABASE_URL=postgres://core_initialize:<密码>@localhost:25432/flare2 \
+FLARE_CORE_INITIALIZE_PASSWORD=<密码> FLARE_CORE_RUNTIME_PASSWORD=<密码> \
+make dev-reset
+```
+
+`FLARE_CORE_INITIALIZE_BIN` 可指向已构建的 `flare-core-initialize`，不设则 `cargo run -p flare-core-initialize`。
+初始模型不预置租户 `"0"`：租户要经控制面投影后才可用。
+
 ### 改账号密码
 
 全部在 `deploy/.env`，不用动任何 yml。基础设施容器和 Flare 服务读的是同一批变量：
@@ -125,7 +143,7 @@ python3 compose.py -f docker-compose.yml -f docker-compose.stack.yml logs -f api
 - **密码**: flare123
 - **访问**: postgresql://flare:flare123@localhost:25432/flare2
 - **数据目录**: `./data/postgres`
-- **初始化脚本**: `./init.sql`
+- **初始化**: postgres 容器只建空库；schema 由 `make dev-reset`（见下文「建库」）用 `flare-core-initialize` 创建
 - **特性**:
   - TimescaleDB 扩展已启用
   - 消息表使用超表（Hypertable）按 `created_at` 分区

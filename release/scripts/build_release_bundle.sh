@@ -137,6 +137,7 @@ if [ "$skip_build" -ne 1 ]; then
         -p flare-media
         -p flare-api-gateway
         -p flare-signaling-gateway
+        -p flare-core-initialize
         --bins
     )
     if [ "$profile" = "release" ]; then
@@ -258,11 +259,8 @@ cp "$SCRIPT_DIR/lib/common.sh" "$package_dir/scripts/lib/common.sh"
 cp "$PROJECT_ROOT/scripts/smoke_message_flow.sh" "$package_dir/scripts/smoke_message_flow.sh"
 
 copy_release_config "$package_dir/config"
-cp "$PROJECT_ROOT/deploy/init.sql" "$package_dir/sql/init.sql"
-# 升级补丁：init.sql 只在空库时由 postgres entrypoint 执行，已部署的库靠这些幂等补丁补列。
-# 不打进包，已有部署升级后就永远缺列（曾导致线上 list_conversations 整体 500）。
-mkdir -p "$package_dir/sql/patches"
-cp "$PROJECT_ROOT"/deploy/patches/*.sql "$package_dir/sql/patches/"
+# 唯一初始模型：管理员按 roles.sql + database.sql 建角色和空库、装 TimescaleDB，再由 bin/flare-core-initialize 建 schema。
+cp "$PROJECT_ROOT/initial/roles.sql" "$PROJECT_ROOT/initial/database.sql" "$package_dir/sql/"
 cp -R "$WORKSPACE_ROOT/flare-im-protocol-grpc/proto" "$package_dir/proto/flare-grpc-proto/proto"
 cp -R "$WORKSPACE_ROOT/flare-im-protocol-grpc/crates/flare-proto/generated/proto" "$package_dir/proto/flare-proto/proto"
 
@@ -271,6 +269,9 @@ while IFS= read -r bin; do
     [ -x "$src" ] || flare_die "missing binary: $src"
     cp "$src" "$package_dir/bin/$bin"
 done < <(flare_release_required_bins)
+src="$target_profile_dir/flare-core-initialize"
+[ -x "$src" ] || flare_die "missing binary: $src"
+cp "$src" "$package_dir/bin/flare-core-initialize"
 
 chmod +x "$package_dir"/scripts/*.sh "$package_dir/scripts/lib/common.sh"
 

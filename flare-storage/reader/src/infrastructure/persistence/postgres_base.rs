@@ -118,7 +118,7 @@ impl PostgresBaseStorage {
         Self::from_pool_and_cache(pool, cache).await.map(Some)
     }
 
-    /// 验证运行时 schema 与 `deploy/init.sql` 的当前契约一致。
+    /// 验证运行时 schema 与 `initial/schema.sql` 的当前契约一致。
     pub async fn verify_schema(&self) -> Result<()> {
         self.require_table("messages").await?;
         self.require_columns(
@@ -235,7 +235,7 @@ impl PostgresBaseStorage {
             return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::ConfigurationError,
                 format!(
-                    "PostgreSQL schema mismatch: required table `{table_name}` is missing; re-run flare-im-core-server/deploy/init.sql"
+                    "PostgreSQL schema mismatch: required table `{table_name}` is missing; rebuild it with flare-core-initialize (initial/schema.sql)"
                 )
             ));
         }
@@ -270,7 +270,7 @@ impl PostgresBaseStorage {
             return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::ConfigurationError,
                 format!(
-                    "PostgreSQL schema mismatch: table `{table_name}` missing columns [{}]; re-run flare-im-core-server/deploy/init.sql",
+                    "PostgreSQL schema mismatch: table `{table_name}` missing columns [{}]; rebuild it with flare-core-initialize (initial/schema.sql)",
                     missing.join(", ")
                 )
             ));

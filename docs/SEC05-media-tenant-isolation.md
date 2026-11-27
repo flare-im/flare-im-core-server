@@ -24,7 +24,7 @@
 
 ## Upgrade gates and deliberate compatibility changes
 
-1. Back up metadata; apply `deploy/patches/20260929_media_authenticated_owner.sql` **before** starting the new Media binary. The patch is additive and repeatable. Fresh databases use `deploy/init.sql`; never run that destructive bootstrap against an existing database.
+1. Before the first release there are no upgrades: databases are created from the single initial model (`initial/schema.sql`, which already has `media_assets.owner_id`) by `flare-core-initialize`; a database from an older structure is rebuilt, never patched.
 2. Deploy compatible Media and gateway binaries with the trusted public-key ring and correct signing purposes. User RPCs require the ingress signer; Staff RPCs preserve the verified gateway assertion. Drain old unsigned upload sessions before rollout. Existing sessions without an application identity must restart; never backfill it from client-controlled metadata.
 3. Historical assets with `owner_id = NULL` fail closed for owner-authorized operations; application-wide User presentation reads remain allowed. Audit ownership against trusted application records or re-upload; do not bulk-copy historical `metadata.owner_id` / `metadata.user_id`. Unknown assets stay unavailable. Any administrative backfill must include tenant + file ID, have a recorded approval/source, and invalidate the corresponding new cache entry.
 4. Redis metadata uses the `media:metadata:v2` namespace. Old entries are ignored; operator cleanup can remove the retired namespace after rollout. Do not flush a shared Redis database. Rolling back only the binary is unsafe because it restores anonymous access and unbound sessions.

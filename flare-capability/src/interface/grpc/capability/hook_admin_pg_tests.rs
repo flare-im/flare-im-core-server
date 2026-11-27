@@ -2,7 +2,7 @@
 //! 在同一事务里递增范围版本，Ingest 据此热加载；平台 Hook 只能用平台写码写；应用 Hook 建不出来（H3），
 //! 用例里的应用行直接写库；应用不能占用平台和部署 Hook 的名字。
 //!
-//! 需要 `FLARE_CORE_TENANT_TEST_DATABASE_URL`（用 `deploy/init.sql` 初始化的库）。用例标了 `#[ignore]`：
+//! 需要 `FLARE_CORE_TENANT_TEST_DATABASE_URL`（用 `initial/schema.sql` 初始化的库）。用例标了 `#[ignore]`：
 //! 默认的 `cargo test` 只记为 ignored，`-- --ignored` 显式运行时变量必须已设置，否则直接失败。只写随机
 //! 租户与随机名的行，结束时（含断言失败的 unwind）删除。
 
@@ -25,7 +25,7 @@ const ENV_DATABASE_URL: &str = "FLARE_CORE_TENANT_TEST_DATABASE_URL";
 
 fn database_url() -> String {
     std::env::var(ENV_DATABASE_URL).unwrap_or_else(|_| {
-        panic!("set {ENV_DATABASE_URL} to a database initialised with deploy/init.sql")
+        panic!("set {ENV_DATABASE_URL} to a database initialised with initial/schema.sql")
     })
 }
 
@@ -266,7 +266,7 @@ async fn repository() -> Arc<PostgresHookConfigRepository> {
 /// create、get、list 都不带密钥；照读回的配置写回（密钥为空）沿用原密钥；传新值即换钥；密钥照常存在
 /// 库里，Ingest 要用它签名。
 #[tokio::test]
-#[ignore = "requires FLARE_CORE_TENANT_TEST_DATABASE_URL pointing at a database initialised with deploy/init.sql"]
+#[ignore = "requires FLARE_CORE_TENANT_TEST_DATABASE_URL pointing at a database initialised with initial/schema.sql"]
 async fn webhook_signing_secrets_are_write_only() {
     let repository = repository().await;
     let run = suffix();
@@ -350,7 +350,7 @@ async fn scope_version(repository: &PostgresHookConfigRepository, tenant: &str) 
 
 /// 每种写入都让这个应用的版本前进：Ingest 只取版本晚于已加载版本的范围，漏掉的写入永远不生效。
 #[tokio::test]
-#[ignore = "requires FLARE_CORE_TENANT_TEST_DATABASE_URL pointing at a database initialised with deploy/init.sql"]
+#[ignore = "requires FLARE_CORE_TENANT_TEST_DATABASE_URL pointing at a database initialised with initial/schema.sql"]
 async fn every_write_bumps_the_scope_version() {
     let repository = repository().await;
     let run = suffix();
@@ -385,7 +385,7 @@ async fn every_write_bumps_the_scope_version() {
 
 /// 点位只有发送前，保留头不能写，`local` 不是库里的目标；被拒的请求什么也没写。
 #[tokio::test]
-#[ignore = "requires FLARE_CORE_TENANT_TEST_DATABASE_URL pointing at a database initialised with deploy/init.sql"]
+#[ignore = "requires FLARE_CORE_TENANT_TEST_DATABASE_URL pointing at a database initialised with initial/schema.sql"]
 async fn administer_rejects_removed_hook_types_and_reserved_headers() {
     let repository = repository().await;
     let run = suffix();
@@ -451,7 +451,7 @@ async fn administer_rejects_removed_hook_types_and_reserved_headers() {
 /// 平台 Hook：用平台写码建，按请求写 `order` 和 `required`，tenant_id 是 NULL，版本记在空串范围；应用
 /// 的员工读不到、改不了；列表里各看各的。
 #[tokio::test]
-#[ignore = "requires FLARE_CORE_TENANT_TEST_DATABASE_URL pointing at a database initialised with deploy/init.sql"]
+#[ignore = "requires FLARE_CORE_TENANT_TEST_DATABASE_URL pointing at a database initialised with initial/schema.sql"]
 async fn platform_hooks_are_written_with_the_platform_code() {
     let repository = repository().await;
     let run = suffix();
@@ -517,7 +517,7 @@ async fn platform_hooks_are_written_with_the_platform_code() {
 
 /// 应用 Hook 要出站校验和出网开关，这些没有之前建不出来，什么也不写。
 #[tokio::test]
-#[ignore = "requires FLARE_CORE_TENANT_TEST_DATABASE_URL pointing at a database initialised with deploy/init.sql"]
+#[ignore = "requires FLARE_CORE_TENANT_TEST_DATABASE_URL pointing at a database initialised with initial/schema.sql"]
 async fn application_hooks_cannot_be_created_yet() {
     let repository = repository().await;
     let run = suffix();
@@ -548,7 +548,7 @@ async fn application_hooks_cannot_be_created_yet() {
 
 /// 应用不能占用平台行（停用的也算）和部署摘要里的 Hook 的名字。
 #[tokio::test]
-#[ignore = "requires FLARE_CORE_TENANT_TEST_DATABASE_URL pointing at a database initialised with deploy/init.sql"]
+#[ignore = "requires FLARE_CORE_TENANT_TEST_DATABASE_URL pointing at a database initialised with initial/schema.sql"]
 async fn applications_cannot_take_platform_or_deployment_names() {
     let repository = repository().await;
     let pool = repository.connection_pool();

@@ -1,4 +1,4 @@
-//! `tenants` 表的投影仓储（与 `deploy/init.sql` 第 1 节对齐）。
+//! `tenants` 表的投影仓储（与 `initial/schema.sql` 第 1 节对齐）。
 //!
 //! 写入是一条带 `WHERE tenants.version < EXCLUDED.version` 的 upsert：版本比较与写入在同一条
 //! 语句里完成，并发重推同一租户也不会回退版本。

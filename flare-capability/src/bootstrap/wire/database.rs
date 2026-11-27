@@ -20,7 +20,7 @@ pub(crate) fn log_capability_db_target(database_url: &str) {
             tracing::info!(
                 target = "flare_capability::db",
                 postgres_after_at = %host_db,
-                "flare-capability PostgreSQL target (credentials omitted); deploy/init.sql must be applied to this host/database"
+                "flare-capability PostgreSQL target (credentials omitted); flare-core-initialize must have initialized this host/database"
             );
         }
         None => {

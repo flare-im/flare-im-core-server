@@ -1,13 +1,13 @@
 # TimescaleDB 使用指南
 
 > 版本: 0.1.0
-> 用途: 说明 `deploy/init.sql` 中消息主存储的 TimescaleDB 设计和维护方式
+> 用途: 说明 `initial/schema.sql` 中消息主存储的 TimescaleDB 设计和维护方式
 
 ---
 
 ## 概述
 
-Flare IM Core 使用 PostgreSQL + TimescaleDB 承载消息主存储。当前部署脚本以 [init.sql](./init.sql) 为唯一 schema 入口，`messages` 表被转换为 TimescaleDB Hypertable，用于优化按时间写入、会话消息查询、管理端检索和历史数据压缩。
+Flare IM Core 使用 PostgreSQL + TimescaleDB 承载消息主存储。schema 只有唯一初始模型 [initial/schema.sql](../initial/schema.sql)（由 `flare-core-initialize` 创建），`messages` 表被转换为 TimescaleDB Hypertable，用于优化按时间写入、会话消息查询、管理端检索和历史数据压缩。
 
 ---
 
@@ -63,13 +63,13 @@ PRIMARY KEY (tenant_id, server_id)
 - `content`: protobuf 编码后的消息体
 - `extra` / `extensions`: 扩展字段
 
-完整字段以 [init.sql](./init.sql) 为准。
+完整字段以 [initial/schema.sql](../initial/schema.sql) 为准。
 
 ---
 
 ## 查询索引
 
-当前 `init.sql` 为写入、同步、管理端查询和媒体生命周期保留了核心索引：
+当前 `initial/schema.sql` 为写入、同步、管理端查询和媒体生命周期保留了核心索引：
 
 ```sql
 CREATE INDEX IF NOT EXISTS idx_messages_tenant_conv_seq
@@ -129,7 +129,7 @@ ALTER TABLE messages SET (
 CALL add_columnstore_policy('messages', after => INTERVAL '2 days');
 ```
 
-`init.sql` 已兼容不支持 `add_columnstore_policy` 的 TimescaleDB 版本：如果函数不可用，会打印 notice 并跳过，不影响本地初始化。
+`initial/schema.sql` 已兼容不支持 `add_columnstore_policy` 的 TimescaleDB 版本：如果函数不可用，会打印 notice 并跳过，不影响本地初始化。
 
 ---
 
@@ -221,13 +221,13 @@ WHERE hypertable_name = 'messages'
   AND range_start < NOW() - INTERVAL '2 days';
 ```
 
-不同 TimescaleDB 版本对 compression / columnstore API 命名不同，本地以 `init.sql` 兼容逻辑为准。
+不同 TimescaleDB 版本对 compression / columnstore API 命名不同，本地以 `initial/schema.sql` 兼容逻辑为准。
 
 ---
 
 ## 后续扩展
 
-连续聚合视图目前未在 `init.sql` 中默认创建。原因是当前核心优先保证消息写入、同步、管理端检索和压缩策略清晰；统计型视图建议在管理分析服务或独立迁移中按真实运营指标追加，例如按租户、会话类型、消息类型、小时级流量聚合。
+连续聚合视图目前未在 `initial/schema.sql` 中默认创建。原因是当前核心优先保证消息写入、同步、管理端检索和压缩策略清晰；统计型视图建议在管理分析服务中按真实运营指标追加（Core 首发前不写迁移，结构变化直接改初始模型），例如按租户、会话类型、消息类型、小时级流量聚合。
 
 如需增加连续聚合，建议单独评估：
 
@@ -240,6 +240,6 @@ WHERE hypertable_name = 'messages'
 
 ## 相关文件
 
-- [init.sql](./init.sql): 唯一数据库初始化入口
+- [initial/schema.sql](../initial/schema.sql): 唯一初始模型（`flare-core-initialize` 创建）
 - [docker-compose.yml](./docker-compose.yml): 本地 TimescaleDB 容器配置
 - [README.md](./README.md): deploy 目录整体说明

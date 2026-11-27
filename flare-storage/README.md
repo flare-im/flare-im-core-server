@@ -93,7 +93,7 @@ The actual configuration comes primarily from `config/services/*.toml` and `Flar
 
 ## PostgreSQL / TimescaleDB
 
-The authoritative schema is the single initial model `initial/schema.sql`, created by `flare-core-initialize` (see `initial/README.md`). `deploy/init.sql` is only the destructive development snapshot of the same schema (`make dev-reset`), never an upgrade path for an existing database. The DDL is not duplicated in this README, to avoid schema drift.
+The authoritative schema is the single initial model `initial/schema.sql`, created by `flare-core-initialize` (see `initial/README.md`). A database with an older structure is rebuilt (`make dev-reset` for development), never upgraded. The DDL is not duplicated in this README, to avoid schema drift.
 
 Current core conventions:
 
@@ -104,7 +104,7 @@ Current core conventions:
 - Sync queries preferentially use `(tenant_id, conversation_id, seq)`.
 - Management-side retrieval preferentially uses a composite index of tenant + dimension + `timestamp DESC`.
 
-For the complete fields, indexes, compression policies, and triggers, see `initial/schema.sql` (or the snapshot in `deploy/init.sql`) and `deploy/TIMESCALEDB_GUIDE.md`.
+For the complete fields, indexes, compression policies, and triggers, see `initial/schema.sql` and `deploy/TIMESCALEDB_GUIDE.md`.
 
 ## Verification
 

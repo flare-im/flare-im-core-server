@@ -184,8 +184,7 @@ mod tests {
     fn reads_are_signed_for_the_authenticated_connection() {
         let (signer, verifier) = keys();
         let request =
-            signed_connection_read((), &connection_ctx("alice", "tenant-a"), &signer)
-                .unwrap();
+            signed_connection_read((), &connection_ctx("alice", "tenant-a"), &signer).unwrap();
         let ctx = verify_signed_context_metadata(request.metadata(), &verifier).unwrap();
         let claims = ctx
             .get_data::<VerifiedContext>()

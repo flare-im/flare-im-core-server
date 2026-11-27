@@ -394,20 +394,19 @@ async fn gateways_read_the_projection(pool: &PgPool, worker: &Worker) -> anyhow:
 }
 
 async fn exercise(pool: &PgPool, redis_url: &str) -> anyhow::Result<()> {
-    // GetVersions reads these read models too. Only their CREATE blocks from the development DDL:
-    // never its DROP, seed or Timescale sections.
-    let ddl = include_str!("../../deploy/init.sql");
+    // GetVersions reads these read models too. Only their CREATE blocks from the initial model:
+    // never its seed or Timescale sections.
     for name in [
         "tenants",
         "credential_projection_versions",
         "plugin_authorization_snapshots",
     ] {
-        let start = ddl
+        let start = SCHEMA
             .find(&format!("CREATE TABLE {name} ("))
-            .or_else(|| ddl.find(&format!("CREATE TABLE IF NOT EXISTS {name} (")))
+            .or_else(|| SCHEMA.find(&format!("CREATE TABLE IF NOT EXISTS {name} (")))
             .expect("canonical read model table");
-        let end = ddl[start..].find("\n);").expect("complete table block") + start + 3;
-        sqlx::raw_sql(&ddl[start..end]).execute(pool).await?;
+        let end = SCHEMA[start..].find("\n);").expect("complete table block") + start + 3;
+        sqlx::raw_sql(&SCHEMA[start..end]).execute(pool).await?;
     }
     // tenant_client_policy and tenant_notice_outbox, as the initial model defines them.
     let from = SCHEMA

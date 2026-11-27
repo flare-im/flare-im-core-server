@@ -120,9 +120,7 @@ impl Operator {
             };
         }
         match claims.actor_type {
-            SignedActorType::User | SignedActorType::TenantAdmin
-                if !claims.actor_id.is_empty() =>
-            {
+            SignedActorType::User | SignedActorType::TenantAdmin if !claims.actor_id.is_empty() => {
                 Self::User(claims.actor_id.clone())
             }
             SignedActorType::System if !claims.actor_id.is_empty() => {

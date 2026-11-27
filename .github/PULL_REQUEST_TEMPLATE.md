@@ -16,4 +16,4 @@ cargo fmt --all -- --check && cargo clippy --all-targets -- -D warnings && cargo
 - [ ] 门禁命令本地跑过
 - [ ] 加了能覆盖这个改动的测试（或说明为什么不需要）
 - [ ] 改了协议 / 契约的话，相关仓库已同步（proto、bindings、各端 SDK）
-- [ ] 加了表或列的话，改的是 `initial/schema.sql`（开发快照 `deploy/init.sql` 同步）
+- [ ] 加了表或列的话，改的是唯一初始模型 `initial/schema.sql`（并重生成 `initial/descriptors/`）

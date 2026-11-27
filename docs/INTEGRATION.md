@@ -246,8 +246,8 @@ enforces three things from it.
 | `GetVersions(GetVersionsRequest)` | Reconciliation: the `tenant_version` the core holds per tenant (`features_version` is always `0`). |
 | `UpsertFeatureFlags` | `UNIMPLEMENTED` — the core has capability switches (`CapabilityService.SetTenantCapabilitySwitch`), not product feature flags. |
 
-`deploy/init.sql` seeds tenant `"0"` as `active`, so a single-tenant deployment never has
-to push a projection.
+The initial model (`initial/seeds.sql`) seeds no tenant: every tenant, including a
+single-tenant deployment's, becomes usable only after its projection is pushed.
 
 **Admission policy.** The signaling gateway checks the projection *after* the token is
 valid:

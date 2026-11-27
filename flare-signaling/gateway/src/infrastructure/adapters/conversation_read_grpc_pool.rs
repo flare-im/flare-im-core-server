@@ -47,11 +47,7 @@ impl ConversationReadGrpcPool {
         payload: T,
         tx: &flare_im_core_contracts::Ctx,
     ) -> Result<tonic::Request<T>> {
-        crate::infrastructure::connection_context::signed_connection_read(
-            payload,
-            tx,
-            &self.signer,
-        )
+        crate::infrastructure::connection_context::signed_connection_read(payload, tx, &self.signer)
     }
 
     /// 以网关服务身份读某租户的会话成员：签 Service 身份，元数据也只写这个服务身份（服务不是

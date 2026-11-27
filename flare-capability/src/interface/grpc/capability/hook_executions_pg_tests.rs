@@ -2,7 +2,7 @@
 //! 与 `hook_config.query_executions` 经 Administer 读回，按签名租户与 Hook 限定，计数按采样权重加权；
 //! 保留期清理分批删最旧的行。
 //!
-//! 需要 `FLARE_CORE_TENANT_TEST_DATABASE_URL`（用 `deploy/init.sql` 或 `initial/schema.sql` 初始化的库）。用例标了
+//! 需要 `FLARE_CORE_TENANT_TEST_DATABASE_URL`（用 `initial/schema.sql` 初始化的库）。用例标了
 //! `#[ignore]`：默认的 `cargo test` 只记为 ignored，`-- --ignored` 显式运行时变量必须已设置，否则直接
 //! 失败。只写随机租户与随机名的行，结束时（含断言失败的 unwind）删除；保留期用例把自己的行写在
 //! 2000 年，截止时间取 2001 年，删不到别人的行。
@@ -39,7 +39,7 @@ const ENV_DATABASE_URL: &str = "FLARE_CORE_TENANT_TEST_DATABASE_URL";
 fn database_url() -> String {
     std::env::var(ENV_DATABASE_URL).unwrap_or_else(|_| {
         panic!(
-            "set {ENV_DATABASE_URL} to a database initialised with deploy/init.sql or initial/schema.sql"
+            "set {ENV_DATABASE_URL} to a database initialised with initial/schema.sql"
         )
     })
 }
@@ -176,7 +176,7 @@ fn scope(tenant: &str, name: &str) -> HookExecutionScope {
 /// 各自计数，耗时不含熔断短路，p99 加权）；查询从新到旧、按消息号与只看成功过滤；别的租户同名
 /// Hook 的行不进统计也查不到。
 #[tokio::test]
-#[ignore = "requires FLARE_CORE_TENANT_TEST_DATABASE_URL pointing at a database initialised with deploy/init.sql or initial/schema.sql"]
+#[ignore = "requires FLARE_CORE_TENANT_TEST_DATABASE_URL pointing at a database initialised with initial/schema.sql"]
 async fn the_repository_reads_weighted_tenant_scoped_statistics() {
     let url = database_url();
     let run = run_id();
@@ -356,7 +356,7 @@ async fn the_repository_reads_weighted_tenant_scoped_statistics() {
 
 /// 保留期清理按执行时间从旧到新分批删，只删早于截止时间的行。
 #[tokio::test]
-#[ignore = "requires FLARE_CORE_TENANT_TEST_DATABASE_URL pointing at a database initialised with deploy/init.sql or initial/schema.sql"]
+#[ignore = "requires FLARE_CORE_TENANT_TEST_DATABASE_URL pointing at a database initialised with initial/schema.sql"]
 async fn the_retention_sweep_deletes_only_expired_rows_in_batches() {
     let url = database_url();
     let run = run_id();
@@ -547,7 +547,7 @@ async fn executions(
 /// 两个租户各经 Administer 登记一条同名 PreSend Hook，执行记录写在各自名下；员工经 Administer 读到的
 /// 统计与执行记录只是本租户这条 Hook 的，读别的租户的 Hook 被拒。
 #[tokio::test]
-#[ignore = "requires FLARE_CORE_TENANT_TEST_DATABASE_URL pointing at a database initialised with deploy/init.sql or initial/schema.sql"]
+#[ignore = "requires FLARE_CORE_TENANT_TEST_DATABASE_URL pointing at a database initialised with initial/schema.sql"]
 async fn administer_reads_the_recorded_executions_of_its_own_tenant() {
     let url = database_url();
     let run = run_id();

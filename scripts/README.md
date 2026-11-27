@@ -358,7 +358,7 @@ SMOKE_PG_CONTAINER=<postgres 容器名> \
 ## 数据库初始化
 
 发布前只有一个初始模型：全新库用 `flare-core-initialize` 按 `initial/schema.sql` 建（见 `initial/README.md`）；
-已有的开发 / 测试库改结构后直接重建，不写迁移。不要把 deploy/init.sql 当升级脚本。
+已有的开发 / 测试库改结构后直接重建（`make dev-reset`，见 `scripts/dev_reset_db.sh`），不写迁移、不打补丁。
 
 ---
 
@@ -417,7 +417,7 @@ sleep 10
 
 **问题**：`flare-capability` 启动失败，或报 `capability_service_settings` 不存在、或 `user capability grant missing`（`PostgresCapabilityPolicy`）
 
-**说明**：数据库初始化与种子数据均在 **`deploy/init.sql`**（开发阶段可删库后整文件重跑，或按需执行其中 Hook+Capability 节）。
+**说明**：表结构与系统种子只在唯一初始模型 **`initial/schema.sql`** + **`initial/seeds.sql`**，由 `flare-core-initialize` 建库（开发库用 `make dev-reset` 删库重建）。
 
 **排查**：
 ```bash

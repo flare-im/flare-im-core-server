@@ -25,7 +25,7 @@ Flare IM **能力服务**：**Hook 控制面**（配置、校验、统计和保�
 { "codec": "VP8" }
 ```
 
-进程配置 **`database_url`** 时，`CapabilityService` 的授权/租户开关走 **`PostgresCapabilityPolicy`**，与 Hook 配置共用连接池；Hook 与 capability 表均在 **`deploy/init.sql`** 的「Hook 引擎 + Capability 策略」节（`hook_configs`、`hook_executions`、`capability_user_grants`、`capability_tenant_switches`、`capability_service_settings`、`capability_audit_log` 等；该节对前述对象均 **`DROP TABLE IF EXISTS ... CASCADE` 后再 `CREATE TABLE`**）。若报错 `relation "capability_service_settings" does not exist`，说明 **flare-capability 当前连接的那套 PostgreSQL** 里没有该表：常见原因是 **脚本跑在别的实例/库**（例如编排器用 `5432`，独立进程 **`flare-capability` 连 `FLARE_CORE_CAPABILITY_DATABASE_URL`，没有则连所加载配置里 `[services.capability].postgres` 指定的 postgres 档（未指定时 `[postgres.media]`）；两者都没有时拒绝启动**，不再回落到内置的连接串，见 `bootstrap/mod.rs`）。启动时会打 `flare_capability::db` 日志（脱敏后的 `host:port/dbname`），请与执行 `deploy/init.sql` 的目标对齐。**注意**：该节会删除并重建 Hook/Capability 相关表，生产库请用迁移流程评估数据。未配置数据库时使用 **`InMemoryCapabilityGrants`** 并注入开发用示例授权。
+进程配置 **`database_url`** 时，`CapabilityService` 的授权/租户开关走 **`PostgresCapabilityPolicy`**，与 Hook 配置共用连接池；Hook 与 capability 表均在唯一初始模型 **`initial/schema.sql`** 的「Hook 引擎 + Capability 策略」节（`hook_configs`、`hook_executions`、`capability_user_grants`、`capability_tenant_switches`、`capability_service_settings`、`capability_audit_log` 等），由 `flare-core-initialize` 建库。若报错 `relation "capability_service_settings" does not exist`，说明 **flare-capability 当前连接的那套 PostgreSQL** 里没有该表：常见原因是 **脚本跑在别的实例/库**（例如编排器用 `5432`，独立进程 **`flare-capability` 连 `FLARE_CORE_CAPABILITY_DATABASE_URL`，没有则连所加载配置里 `[services.capability].postgres` 指定的 postgres 档（未指定时 `[postgres.media]`）；两者都没有时拒绝启动**，不再回落到内置的连接串，见 `bootstrap/mod.rs`）。启动时会打 `flare_capability::db` 日志（脱敏后的 `host:port/dbname`），请与 `flare-core-initialize` 初始化的库对齐。未配置数据库时使用 **`InMemoryCapabilityGrants`** 并注入开发用示例授权。
 
 ### 插件部署
 
@@ -51,7 +51,7 @@ Flare IM **能力服务**：**Hook 控制面**（配置、校验、统计和保�
 Hook 在 Message Ingest 里运行：`flare-im-core-hooks` 是唯一的运行时，调用链、适配器、熔断、时限和执行记录
 都在那里。本服务是控制面，不执行 Hook，所以 Capability 故障不影响发送。
 
-配置在 `hook_configs` 表（结构见 `deploy/init.sql`）。`tenant_id` 有值的行属于这个应用，为空的行是平台
+配置在 `hook_configs` 表（结构见 `initial/schema.sql`）。`tenant_id` 有值的行属于这个应用，为空的行是平台
 Hook。部署文件里的 Hook 不在这里，Message Ingest 把只读摘要写到 `hook_deployment_summary`。
 
 `CapabilityService.Administer` 提供 `flare.extension.v1.hook_config.*`：`create`、`get`、`list`、`update`、

@@ -163,18 +163,21 @@ impl RaceDb {
             .connect_with(options.options([("search_path", schema.as_str())]))
             .await
             .unwrap();
-        let source = include_str!("../../../../deploy/init.sql");
-        let tables = source
-            .split("CREATE TABLE media_assets (")
-            .nth(1)
-            .unwrap()
-            .split("DROP TABLE IF EXISTS ack_archive_records")
-            .next()
-            .unwrap();
-        sqlx::raw_sql(&format!("CREATE TABLE media_assets ({tables}"))
-            .execute(&pool)
-            .await
-            .unwrap();
+        let source = include_str!("../../../../initial/schema.sql");
+        for (start, end) in [
+            (
+                "CREATE TABLE media_assets (",
+                "CREATE TABLE ack_archive_records (",
+            ),
+            ("CREATE TABLE media_read_grants (", "\n);"),
+        ] {
+            let from = source.find(start).unwrap();
+            let to = from + source[from..].find(end).unwrap() + if end == "\n);" { 3 } else { 0 };
+            sqlx::raw_sql(&source[from..to])
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
         // Never touch durable media tables: both must resolve inside the fresh schema.
         let owners: Vec<String> = sqlx::query_scalar(
             "SELECT n.nspname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace

@@ -65,14 +65,14 @@ fn runtime(
     }
 }
 async fn exercise(pool: &PgPool) -> anyhow::Result<()> {
-    // Only the actual read-model CREATE blocks from the canonical Core development DDL: the
-    // three this receiver writes, and the two GetVersions also reads (plugin and client policy
-    // projection versions). Never execute its DROP/default seed/Timescale sections.
-    let ddl = include_str!("../../deploy/init.sql");
+    // Only the actual read-model CREATE blocks from the Core initial model: the three this
+    // receiver writes, and the two GetVersions also reads (plugin and client policy projection
+    // versions). Never execute its seed/Timescale sections.
+    let ddl = include_str!("../../initial/schema.sql");
     for head in [
         "CREATE TABLE tenants (",
-        "CREATE TABLE credential_projection_versions (",
-        "CREATE TABLE credential_keys (",
+        "CREATE TABLE IF NOT EXISTS credential_projection_versions (",
+        "CREATE TABLE IF NOT EXISTS credential_keys (",
         "CREATE TABLE tenant_client_policy (",
         "CREATE TABLE IF NOT EXISTS plugin_authorization_snapshots (",
     ] {

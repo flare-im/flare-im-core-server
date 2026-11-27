@@ -191,8 +191,7 @@ async fn unsigned_and_forged_reads_are_refused() {
 #[tokio::test]
 async fn bare_identity_that_disagrees_with_the_signature_is_refused() {
     let (signer, verifier) = keys(81);
-    let mut client =
-        serve(SignedIdentityLayer::new(verifier.clone())).await;
+    let mut client = serve(SignedIdentityLayer::new(verifier.clone())).await;
     let mallory = sign(&signer, SignedActorType::User, "mallory");
     for (name, value) in [
         ("x-user-id", "alice"),
@@ -278,10 +277,7 @@ async fn ask_read_summaries(
 #[tokio::test]
 async fn read_receipts_always_require_a_signed_user() {
     let (signer, verifier) = keys(81);
-    let mut client = serve_read_receipts(
-        SignedIdentityLayer::new(verifier.clone()),
-    )
-    .await;
+    let mut client = serve_read_receipts(SignedIdentityLayer::new(verifier.clone())).await;
 
     let status = ask_read_summaries(&mut client, "2AGROUP", &UNSIGNED_VICTIM).await;
     assert_eq!(status.code(), Code::Unauthenticated, "{status:?}");

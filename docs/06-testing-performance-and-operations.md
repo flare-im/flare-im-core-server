@@ -109,11 +109,11 @@ python3 scripts/test_smoke_message_flow.py
 
 | 变量 | 需要的环境 | 用例 |
 |------|------------|------|
-| `FLARE_CORE_TENANT_TEST_DATABASE_URL` | 已用 `deploy/init.sql` 初始化的库（含 TimescaleDB） | `flare-capability` 的 `tenant_projection_pg`（2 条）、`capability_admin_pg` |
+| `FLARE_CORE_TENANT_TEST_DATABASE_URL` | 已用 `flare-core-initialize`（`initial/schema.sql`，如 `make dev-reset`）初始化的库（含 TimescaleDB） | `flare-capability` 的 `tenant_projection_pg`、`capability_admin_pg` |
 | `FLARE_CORE_CONVERSATION_TEST_DATABASE_URL` | 任意可建 schema 的一次性 PostgreSQL | `flare-conversation` 的 `conversation_admin_pg`、`conversation_history_purge_pg`（2 条） |
 | `FLARE_CORE_CONVERSATION_TEST_REDIS_URL` | 一次性 Redis | `conversation_history_purge_pg` 的读侧缓存失效用例 |
 | `FLARE_CORE_MEDIA_TEST_DATABASE_URL` | 一次性 PostgreSQL | `flare-media` lib 的 5 条 |
-| `FLARE_CORE_STORAGE_TEST_DATABASE_URL` | 一次性 PostgreSQL；`operation_idempotency_pg` 需要已按 `initial/schema.sql`（`flare-core-initialize`）或 `deploy/init.sql` 建好的库 | `flare-storage-writer` 的 `event_stream_redelivery_pg`、`operation_idempotency_pg` |
+| `FLARE_CORE_STORAGE_TEST_DATABASE_URL` | 一次性 PostgreSQL；`operation_idempotency_pg` 需要已按 `initial/schema.sql`（`flare-core-initialize`）建好的库 | `flare-storage-writer` 的 `event_stream_redelivery_pg`、`operation_idempotency_pg` |
 | `FLARE_CORE_REDIS_TEST_URL` | 一次性 Redis | `flare-im-core-ack` 的 `test_ack_status_management` |
 | `FLARE_CORE_TEST_REDIS_URL` | 一次性 Redis | `flare-signaling-online` 的准入用例；`flare-im-core-seq` 的 `leased_allocator` 3 条（未设置时连本机 `redis://127.0.0.1/`，`sequence_allocator` 的 3 条固定连这个地址） |
 | `FLARE_CORE_PUSH_WORKER_GETUI_APP_ID` / `_APP_KEY` / `_MASTER_SECRET` / `_SANDBOX_CID` | 个推沙箱凭据 | `flare-push-worker` 的 `getui_sandbox_push` |

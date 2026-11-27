@@ -211,7 +211,7 @@ MQ：
 
 ### Phase 3: PostgreSQL / TimescaleDB 强化
 
-- 确认 `deploy/init.sql` 覆盖 messages、events、ledger、conversation metadata 的索引和 hypertable。
+- 确认唯一初始模型 `initial/schema.sql` 覆盖 messages、events、ledger、conversation metadata 的索引和 hypertable。
 - storage-reader 查询只依赖 PostgreSQL / TimescaleDB 和 Redis cache，不引入第二主存储。
 - 写入失败路径标准化为 backend-specific retry/DLQ + ledger error；Kafka 使用 retry topic + DLQ + retry-forwarder，NATS/JetStream 使用 broker-native retry/NACK + DLQ。
 - storage-writer retry/DLQ policy 已契约化；ledger ACK failure/retry 测试覆盖。

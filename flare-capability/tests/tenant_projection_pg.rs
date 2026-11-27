@@ -1,12 +1,11 @@
 //! 租户投影的真库校验：写 `tenants` 表的幂等 SQL、`GetVersions` 与网关侧 `PgTenantRuntimeSource` 读回。
 //!
-//! 需要 `FLARE_CORE_TENANT_TEST_DATABASE_URL`（一个已用 `deploy/init.sql` 初始化的库）。用例标了
+//! 需要 `FLARE_CORE_TENANT_TEST_DATABASE_URL`（一个已用 `initial/schema.sql` 初始化的库）。用例标了
 //! `#[ignore]`：默认的 `cargo test` 只记为 ignored，`-- --ignored` 显式运行时变量必须已设置，
 //! 否则直接失败。用法：
 //!
 //! ```bash
-//! docker exec flare-postgres psql -U flare -d postgres -c "CREATE DATABASE flare_d0_check"
-//! docker exec -i flare-postgres psql -U flare -d flare_d0_check < deploy/init.sql
+//! FLARE_ALLOW_DEV_RESET=1 FLARE_CORE_INITIAL_DATABASE=flare_d0_check make dev-reset   # 其余变量见 scripts/dev_reset_db.sh
 //! FLARE_CORE_TENANT_TEST_DATABASE_URL=postgres://flare:flare123@localhost:25432/flare_d0_check \
 //!   cargo test -p flare-capability --test tenant_projection_pg -- --ignored
 //! ```
@@ -26,7 +25,7 @@ const ENV_DATABASE_URL: &str = "FLARE_CORE_TENANT_TEST_DATABASE_URL";
 
 async fn pool() -> sqlx::PgPool {
     let url = std::env::var(ENV_DATABASE_URL).unwrap_or_else(|_| {
-        panic!("set {ENV_DATABASE_URL} to a database initialised with deploy/init.sql")
+        panic!("set {ENV_DATABASE_URL} to a database initialised with initial/schema.sql")
     });
     PgPoolOptions::new()
         .max_connections(2)
@@ -63,7 +62,7 @@ fn upsert(
 }
 
 #[tokio::test]
-#[ignore = "requires FLARE_CORE_TENANT_TEST_DATABASE_URL pointing at a database initialised with deploy/init.sql"]
+#[ignore = "requires FLARE_CORE_TENANT_TEST_DATABASE_URL pointing at a database initialised with initial/schema.sql"]
 async fn projection_round_trips_through_postgres() {
     let pool = pool().await;
     // 租户 ID 上限 32 字符：取 uuid 的前 12 个十六进制位即可唯一。
@@ -123,31 +122,15 @@ async fn projection_round_trips_through_postgres() {
     assert_eq!(config["locale"], "zh-CN");
     assert!(projected_at.is_some());
 
-    // GetVersions：按 id 过滤与全量都含它；init.sql 预置的 "0" 也在全量里。
+    // GetVersions：按 id 过滤与全量都含它。
     let filtered = repo.versions(std::slice::from_ref(&tenant)).await.unwrap();
     assert_eq!(filtered, vec![(tenant.clone(), 6)]);
     let all = repo.versions(&[]).await.unwrap();
     assert!(all.iter().any(|(id, v)| id == &tenant && *v == 6));
-    assert!(all.iter().any(|(id, v)| id == "0" && *v == 0));
 
     sqlx::query("DELETE FROM tenants WHERE tenant_id = $1")
         .bind(&tenant)
         .execute(&pool)
         .await
         .unwrap();
-}
-
-#[tokio::test]
-#[ignore = "requires FLARE_CORE_TENANT_TEST_DATABASE_URL pointing at a database initialised with deploy/init.sql"]
-async fn seeded_default_tenant_is_active_and_unversioned() {
-    let pool = pool().await;
-    let source = PgTenantRuntimeSource::new(pool);
-    let zero = source
-        .load("0")
-        .await
-        .unwrap()
-        .expect("init.sql seeds tenant 0");
-    assert_eq!(zero.status, TenantStatus::Active);
-    assert_eq!(zero.version, 0);
-    assert_eq!(zero.quota.core.send_qps, 0, "unlimited by default");
 }

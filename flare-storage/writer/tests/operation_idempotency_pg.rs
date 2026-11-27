@@ -5,7 +5,7 @@
 //! - 操作历史：各 handler 先记操作历史、再写事件流；写事件流失败后的重投再记一次时，按（租户，会话，seq，
 //!   消息）只留一行（initial/schema.sql 里的唯一索引）。修复前每次重投多记一行。
 //!
-//! 需要 `FLARE_CORE_STORAGE_TEST_DATABASE_URL`，指向已按 `initial/schema.sql` 或 `deploy/init.sql`
+//! 需要 `FLARE_CORE_STORAGE_TEST_DATABASE_URL`，指向已按 `initial/schema.sql`
 //! 建好的库。用例标了 `#[ignore]`：默认的 `cargo test` 只记为 ignored，`-- --ignored` 显式运行时变量必须
 //! 已设置，否则直接失败。每次运行用新的会话与消息 ID，结束时删掉自己的行。
 

@@ -4,7 +4,7 @@ use flare_im_server_runtime::context::Context;
 
 #[tokio::test]
 #[ignore = "requires FLARE_CORE_MEDIA_TEST_DATABASE_URL pointing at disposable PostgreSQL"]
-async fn postgres_media_owner_migration_and_tenant_cleanup() {
+async fn postgres_media_owner_and_tenant_cleanup() {
     let url = std::env::var("FLARE_CORE_MEDIA_TEST_DATABASE_URL")
         .expect("set FLARE_CORE_MEDIA_TEST_DATABASE_URL to a disposable PostgreSQL instance");
     // One connection keeps all repository operations in this session's pg_temp schema.
@@ -13,15 +13,21 @@ async fn postgres_media_owner_migration_and_tenant_cleanup() {
         .connect(&url)
         .await
         .unwrap();
-    let source = include_str!("../../../../deploy/init.sql");
-    let schema = source
-        .split("CREATE TABLE media_assets (")
-        .nth(1)
-        .unwrap()
-        .split("DROP TABLE IF EXISTS ack_archive_records")
-        .next()
-        .unwrap();
-    let schema = format!("CREATE TABLE media_assets ({schema}")
+    let source = include_str!("../../../../initial/schema.sql");
+    let mut schema = String::new();
+    for (start, end) in [
+        (
+            "CREATE TABLE media_assets (",
+            "CREATE TABLE ack_archive_records (",
+        ),
+        ("CREATE TABLE media_read_grants (", "\n);"),
+    ] {
+        let from = source.find(start).unwrap();
+        let to = from + source[from..].find(end).unwrap() + if end == "\n);" { 3 } else { 0 };
+        schema.push_str(&source[from..to]);
+        schema.push('\n');
+    }
+    let schema = schema
         .replace(
             "CREATE TABLE media_assets",
             "CREATE TEMPORARY TABLE media_assets",
@@ -34,16 +40,6 @@ async fn postgres_media_owner_migration_and_tenant_cleanup() {
             "CREATE TABLE media_read_grants",
             "CREATE TEMPORARY TABLE media_read_grants",
         );
-    // Model an old deployment: the migration must add owner_id without trusting metadata.
-    let schema = schema
-        .replace("ALTER TABLE media_assets ADD CONSTRAINT media_assets_application_owner\n    CHECK (owner_kind <> 'application' OR (owner_id IS NOT NULL AND owner_id = tenant_id));", "")
-        .lines()
-        .filter(|line| {
-            *line != "    owner_id TEXT,"
-                && !line.starts_with("COMMENT ON COLUMN media_assets.owner_id")
-        })
-        .collect::<Vec<_>>()
-        .join("\n");
     sqlx::raw_sql(&schema).execute(&pool).await.unwrap();
     let temporary: bool = sqlx::query_scalar(
         "SELECT relpersistence = 't' FROM pg_class WHERE oid = 'media_assets'::regclass",
@@ -55,25 +51,11 @@ async fn postgres_media_owner_migration_and_tenant_cleanup() {
         temporary,
         "never run this test against durable media tables"
     );
-    sqlx::query("INSERT INTO media_assets (tenant_id,file_id,file_name,mime_type,file_size,url,metadata) VALUES ('a','legacy','legacy','text/plain',1,'', '{\"owner_id\":\"untrusted\"}'::jsonb)")
-        .execute(&pool).await.unwrap();
-    let patch = include_str!("../../../../deploy/patches/20260929_media_authenticated_owner.sql");
-    sqlx::raw_sql(patch).execute(&pool).await.unwrap();
-    sqlx::raw_sql(patch).execute(&pool).await.unwrap();
     let store = PostgresMetadataStore {
         pool: Arc::new(pool),
     };
     let a = Context::root().with_tenant_id("a").with_user_id("owner-a");
     let b = Context::root().with_tenant_id("b").with_user_id("owner-b");
-    assert_eq!(
-        store
-            .load_metadata(&a, "legacy")
-            .await
-            .unwrap()
-            .unwrap()
-            .owner_id,
-        None
-    );
     for (ctx, id) in [(&a, "same-id"), (&a, "second"), (&b, "same-id")] {
         store
             .save_metadata(

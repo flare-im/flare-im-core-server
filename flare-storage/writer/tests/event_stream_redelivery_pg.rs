@@ -3,7 +3,7 @@
 //! 对同一位置上的另一个事件仍报冲突。单条与批量两条写入路径都覆盖。
 //!
 //! 需要 `FLARE_CORE_STORAGE_TEST_DATABASE_URL`（任意 PostgreSQL；没有 `events` 表时按
-//! `deploy/init.sql` 的列建一张）。用例标了 `#[ignore]`：默认的 `cargo test` 只记为 ignored，
+//! `initial/schema.sql` 的列建一张）。用例标了 `#[ignore]`：默认的 `cargo test` 只记为 ignored，
 //! `-- --ignored` 显式运行时变量必须已设置，否则直接失败。每次运行用新的会话 ID，结束时删掉自己的行。
 
 use std::sync::Arc;

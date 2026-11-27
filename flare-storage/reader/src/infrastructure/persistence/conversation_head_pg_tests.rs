@@ -2,7 +2,7 @@
 //! `StorageReaderService.GetConversationMessageHead`): a conversation with no messages or events has
 //! no head (the RPC answers `max_seq = 0`), and a stored message is read within the caller's tenant
 //! only. Needs `FLARE_CORE_STORAGE_TEST_DATABASE_URL` naming a disposable `flare_c2_*` database
-//! (`deploy/init.sql` or `initial/schema.sql`); it writes and then deletes rows of two random tenants.
+//! (`initial/schema.sql`); it writes and then deletes rows of two random tenants.
 use std::sync::Arc;
 
 use sqlx::PgPool;
@@ -14,7 +14,7 @@ use crate::domain::repository::MessageStorage;
 const ENV_DATABASE_URL: &str = "FLARE_CORE_STORAGE_TEST_DATABASE_URL";
 
 #[tokio::test]
-#[ignore = "needs FLARE_CORE_STORAGE_TEST_DATABASE_URL (a disposable flare_c2_* database from deploy/init.sql or initial/schema.sql)"]
+#[ignore = "needs FLARE_CORE_STORAGE_TEST_DATABASE_URL (a disposable flare_c2_* database from initial/schema.sql)"]
 async fn an_empty_conversation_has_no_head_and_heads_stay_in_the_tenant() {
     let url = std::env::var(ENV_DATABASE_URL).expect(ENV_DATABASE_URL);
     let database = url.rsplit('/').next().unwrap_or_default();

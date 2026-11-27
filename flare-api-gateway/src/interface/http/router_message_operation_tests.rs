@@ -274,10 +274,7 @@ async fn start_orchestrator(verifier: SignedContextVerifier) -> (Channel, Seen) 
 }
 
 /// `signer` 为网关的签名私钥。
-async fn router(
-    signer: SignedContextSigner,
-    verifier: SignedContextVerifier,
-) -> (Router, Seen) {
+async fn router(signer: SignedContextSigner, verifier: SignedContextVerifier) -> (Router, Seen) {
     let (orchestrator, seen) = start_orchestrator(verifier).await;
     // 其它下游的惰性通道在这些用例里从不连接。
     let c = Channel::from_static("http://127.0.0.1:9").connect_lazy();

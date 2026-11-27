@@ -20,10 +20,7 @@ fn config_error(message: String) -> FlareError {
 
 /// The read boundary for `service` from the Cell public key; a missing or unusable key is a
 /// startup error.
-pub fn signed_read_layer(
-    service: &str,
-    public_key: Option<&str>,
-) -> Result<SignedIdentityLayer> {
+pub fn signed_read_layer(service: &str, public_key: Option<&str>) -> Result<SignedIdentityLayer> {
     let key = public_key
         .map(str::trim)
         .filter(|key| !key.is_empty())

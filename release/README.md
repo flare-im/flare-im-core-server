@@ -186,7 +186,7 @@ nats/nats.conf               # JetStream 轻量配置
 proto/                       # grpcurl smoke 所需 proto
 run/                         # pid 文件
 scripts/                     # 启动、停止、状态、烟测脚本
-sql/init.sql                 # 首次初始化数据库 schema
+sql/roles.sql, database.sql  # 管理员建角色和空库（随后装 TimescaleDB、运行 bin/flare-core-initialize）
 .env.example                 # 环境变量模板
 ```
 
@@ -315,6 +315,11 @@ export FLARE_DEPLOY_PASSWORD='your-password'
 cd /opt/flare-im-core/current
 ./scripts/start.sh
 ```
+
+postgres 容器只建空库，不建表，也不再每次启动跑补丁。首次部署时由数据库管理员按 `sql/roles.sql`、
+`sql/database.sql` 建 `core_initialize` / `core_runtime` 角色和空库，在新库里装 TimescaleDB，再以
+`FLARE_CORE_INITIAL_DATABASE_URL`（`core_initialize` 登录，私下设置）和 `FLARE_CORE_INITIAL_DATABASE`
+运行 `bin/flare-core-initialize`（详见源码仓 `initial/README.md`）。首发前没有升级：结构变化的库重建。
 
 ## 验证
 

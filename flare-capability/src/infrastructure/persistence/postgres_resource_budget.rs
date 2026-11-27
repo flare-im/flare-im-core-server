@@ -68,13 +68,16 @@ impl ResourceCallBudget for PostgresResourceBudget {
 pub(crate) mod tests {
     use super::*;
     pub async fn run(pool: Arc<sqlx::PgPool>) {
-        let source = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../deploy/init.sql"));
+        let source = include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../initial/schema.sql"
+        ));
         let start = source
             .find("CREATE TABLE capability_plugin_resource_calls (")
             .unwrap();
         let end = start
             + source[start..]
-                .find("-- FLARE_EXTRACT:END_HOOK_CAPABILITY")
+                .find("CREATE TABLE core_audit_outbox (")
                 .unwrap();
         sqlx::raw_sql(&source[start..end])
             .execute(pool.as_ref())
