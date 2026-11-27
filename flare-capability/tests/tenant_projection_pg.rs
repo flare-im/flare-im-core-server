@@ -40,7 +40,7 @@ fn upsert(
     version: u64,
     send_qps: u32,
 ) -> TenantProjectionRecord {
-    TenantProjectionRecord::from_proto(&TenantProjectionUpsert {
+    TenantProjectionRecord::try_from(&TenantProjectionUpsert {
         organization_id: Default::default(),
         im_tenant_id: tenant.to_string(),
         name: format!("tenant {tenant}"),

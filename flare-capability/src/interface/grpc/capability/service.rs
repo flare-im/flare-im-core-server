@@ -529,7 +529,21 @@ impl CapabilityService for CapabilityGrpcServer {
             .instances(r.tenant_id.as_str(), r.capability_id.as_str())
             .await
             .map_err(|_| Status::unavailable("plugin authorization is unavailable"))?;
-        Ok(Response::new(ListRegisteredPluginsResponse { instances }))
+        Ok(Response::new(ListRegisteredPluginsResponse {
+            instances: instances
+                .into_iter()
+                .map(|i| flare_grpc_proto::capability::RegisteredPluginInstance {
+                    plugin_id: i.plugin_id,
+                    capability_id: i.capability_id,
+                    grpc_authority: i.grpc_authority,
+                    plugin_version: i.plugin_version,
+                    api_version: i.api_version,
+                    manifest_sha256: i.manifest_sha256,
+                    declared_operations: i.declared_operations,
+                    ..Default::default()
+                })
+                .collect(),
+        }))
     }
 
     async fn administer(

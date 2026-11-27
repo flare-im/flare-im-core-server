@@ -231,7 +231,7 @@ impl<R: TenantProjectionRepository + 'static> TenantProjectionService
         let actor = require_platform_assertion(&request, self.control_verifier.as_ref())?;
         actor.require_kind(PlatformActorKind::ProjectionWorker)?;
         actor.require_tenant(&request.get_ref().im_tenant_id)?;
-        let record = TenantProjectionRecord::from_proto(request.get_ref())
+        let record = TenantProjectionRecord::try_from(request.get_ref())
             .map_err(|e| Status::invalid_argument(e.to_string()))?;
         let outcome = apply_tenant_projection(self.repository.as_ref(), &record)
             .await

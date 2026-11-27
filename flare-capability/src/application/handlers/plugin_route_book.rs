@@ -4,7 +4,6 @@
 
 use std::sync::Arc;
 
-use flare_grpc_proto::capability::RegisteredPluginInstance;
 use flare_im_core_capability_core::plugin::manifest::PLUGIN_API_VERSION;
 use flare_im_server_runtime::error::Result;
 
@@ -119,17 +118,17 @@ impl PluginRouteBook {
         &self,
         tenant_id: &str,
         capability_id: &str,
-    ) -> Result<Vec<RegisteredPluginInstance>> {
+    ) -> Result<Vec<PluginInstance>> {
         let Some(reader) = &self.authorization else {
             return Ok(Vec::new());
         };
         let Some(snapshot) = reader.plugin_snapshot(tenant_id).await? else {
             return Ok(Vec::new());
         };
-        let mut instances: Vec<RegisteredPluginInstance> = snapshot
+        let mut instances: Vec<PluginInstance> = snapshot
             .plugins
             .iter()
-            .map(|plugin| RegisteredPluginInstance {
+            .map(|plugin| PluginInstance {
                 plugin_id: plugin.deployment.plugin_id.clone(),
                 capability_id: capability_id.to_owned(),
                 grpc_authority: plugin.deployment.grpc_authority.clone(),
@@ -137,7 +136,6 @@ impl PluginRouteBook {
                 api_version: PLUGIN_API_VERSION.to_owned(),
                 manifest_sha256: plugin.deployment.manifest_digest.clone(),
                 declared_operations: plugin.manifest().operation_ids().into_iter().collect(),
-                ..Default::default()
             })
             .filter(|instance| {
                 capability_id.is_empty()
@@ -150,4 +148,16 @@ impl PluginRouteBook {
         instances.sort_by(|a, b| a.plugin_id.cmp(&b.plugin_id));
         Ok(instances)
     }
+}
+
+/// One plugin a tenant has deployed, as the diagnostics listing shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PluginInstance {
+    pub plugin_id: String,
+    pub capability_id: String,
+    pub grpc_authority: String,
+    pub plugin_version: String,
+    pub api_version: String,
+    pub manifest_sha256: String,
+    pub declared_operations: Vec<String>,
 }

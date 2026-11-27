@@ -11,6 +11,7 @@ pub mod service_directory;
 pub mod shared;
 pub mod tenant_notice;
 pub mod tenant_projection;
+mod tenant_projection_convert;
 #[cfg(test)]
 mod tenant_projection_pg_tests;
 

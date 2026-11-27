@@ -48,7 +48,7 @@ async fn tenant_runtime_and_switches_read_back_per_tenant() {
             .is_none()
     );
 
-    let record = TenantProjectionRecord::from_proto(&TenantProjectionUpsert {
+    let record = TenantProjectionRecord::try_from(&TenantProjectionUpsert {
         organization_id: Default::default(),
         im_tenant_id: tenant_a.clone(),
         name: "Tenant A".to_string(),

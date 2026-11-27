@@ -3,7 +3,6 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use flare_grpc_proto::capability::RegisteredPluginInstance;
 use flare_im_server_runtime_base::context::Ctx;
 use serde_json::Value;
 
@@ -270,25 +269,20 @@ async fn invoke_authorized(
         .ok_or_else(|| denied(()))?
         .sign(&claims, now)
         .map_err(|_| denied(()))?;
-    let endpoint = RegisteredPluginInstance {
-        plugin_id: manifest.plugin_id.clone(),
-        plugin_version: manifest.version.clone(),
-        api_version: manifest.api_version.clone(),
-        manifest_sha256: projected
-            .grant
-            .manifest_digest
-            .trim_start_matches("sha256:")
-            .into(),
-        declared_operations: manifest.operation_ids().into_iter().collect(),
-        capability_id: req.capability_id.clone(),
-        grpc_authority: projected.deployment.grpc_authority.clone(),
-        unverified: false,
-        labels: Default::default(),
-    };
     let invocation = routes.plugin_invocation()?;
     let result = tokio::time::timeout(
         timeout,
-        invoke_once(ctx, req, &endpoint, invocation, timeout, &ticket),
+        invoke_once(
+            ctx,
+            req,
+            PluginEndpoint {
+                plugin_id: &manifest.plugin_id,
+                grpc_authority: &projected.deployment.grpc_authority,
+            },
+            invocation,
+            timeout,
+            &ticket,
+        ),
     )
     .await
     .map_err(|_| CapabilityError::Timeout("plugin invocation deadline exceeded".into()))??;
@@ -506,10 +500,17 @@ fn publish_call_result(
 #[path = "remote_dispatch_tests.rs"]
 mod tests;
 
+/// The plugin a dispatch was authorized to call.
+#[derive(Clone, Copy)]
+struct PluginEndpoint<'a> {
+    plugin_id: &'a str,
+    grpc_authority: &'a str,
+}
+
 async fn invoke_once(
     ctx: &Ctx,
     req: &CapabilityDispatchCommand,
-    endpoint: &RegisteredPluginInstance,
+    endpoint: PluginEndpoint<'_>,
     invocation: &dyn PluginInvocationPort,
     timeout: Duration,
     ticket: &str,
@@ -530,8 +531,8 @@ async fn invoke_once(
     call_plugin(
         invocation,
         PluginCall {
-            grpc_authority: &endpoint.grpc_authority,
-            plugin_id: &endpoint.plugin_id,
+            grpc_authority: endpoint.grpc_authority,
+            plugin_id: endpoint.plugin_id,
             operation: &req.capability_id,
             tenant_id: &tenant_id,
             user_id: (!user_id.is_empty()).then_some(user_id.as_str()),
