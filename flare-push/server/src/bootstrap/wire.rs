@@ -15,7 +15,7 @@ use flare_im_server_runtime::mq::consumer::dispatcher::Dispatcher;
 
 use crate::application::{NotifyGate, NotifyWaves, PushRouterHandler};
 use crate::bootstrap::config::PushServerConfig;
-use crate::infrastructure::mq::publisher::PushServerMqPublisher;
+use crate::infrastructure::mq::publisher::{PushServerMqPublisher, PushTopics};
 use crate::infrastructure::notify::GateKeys;
 use crate::infrastructure::online::online_status_service::OnlineStatusService;
 use crate::infrastructure::{
@@ -102,7 +102,7 @@ pub async fn initialize(
         Arc::new(AttestedRecordHandler::new(identity.clone(), handler))
     };
 
-    let publisher = Arc::new(PushServerMqPublisher::new(config.clone()).await?);
+    let publisher = Arc::new(build_push_publisher(&config).await?);
     let online_status = Arc::new(OnlineStatusService::new(config.clone()).await?);
     let policy = Arc::new(crate::infrastructure::ConversationNotifyPolicy::new());
     // 设备推送绑定：直读 Proxy 登记的绑定表，前面加一层进程内缓存。
@@ -244,4 +244,46 @@ mod wire_tests {
         assert!(consumer.ordered);
         assert!(consumer.enable_dlq);
     }
+}
+
+/// 按配置的 MQ 后端建推送任务的发布器。
+async fn build_push_publisher(config: &PushServerConfig) -> Result<PushServerMqPublisher> {
+    let producer: Arc<dyn flare_im_server_runtime::mq::producer::Producer> =
+        match config.mq_backend.as_str() {
+            "kafka" => Arc::new(
+                flare_im_server_runtime::mq::kafka::KafkaProducerBuilder::new()
+                    .build(config)
+                    .map_err(|e| {
+                        flare_im_server_runtime::error::FlareError::system(format!(
+                            "failed to build kafka producer: {}",
+                            e
+                        ))
+                    })?,
+            ),
+            "nats" => Arc::new(
+                flare_im_server_runtime::mq::nats::NatsProducerBuilder::new()
+                    .build(config)
+                    .await
+                    .map_err(|e| {
+                        flare_im_server_runtime::error::FlareError::system(format!(
+                            "failed to build jetstream producer: {}",
+                            e
+                        ))
+                    })?,
+            ),
+            other => {
+                return Err(flare_im_server_runtime::error::FlareError::system(format!(
+                    "unsupported mq backend: {other}"
+                )));
+            }
+        };
+
+    let topics = PushTopics {
+        online: config.push_online_topic.clone(),
+        offline: config.push_offline_topic.clone(),
+        offline_group: config.push_offline_group_topic.clone(),
+        offline_bulk: config.push_offline_bulk_topic.clone(),
+        dlq: config.push_dlq_topic.clone(),
+    };
+    Ok(PushServerMqPublisher::with_producer(topics, producer))
 }

@@ -5,11 +5,8 @@ use std::sync::Arc;
 
 use flare_im_core_contracts::Ctx;
 use flare_im_server_runtime::error::Result;
-use flare_im_server_runtime::mq::kafka::KafkaProducerBuilder;
-use flare_im_server_runtime::mq::nats::NatsProducerBuilder;
 use flare_im_server_runtime::mq::producer::Producer;
 
-use crate::bootstrap::config::PushServerConfig;
 use crate::domain::model::OfflineLane;
 
 /// Broker 按它去重的记录头：NATS 生产者把这个头的值作为 JetStream 的消息标识，
@@ -24,46 +21,25 @@ fn offline_task_headers(task: &PushTask) -> Option<HashMap<String, String>> {
     (!key.is_empty()).then(|| HashMap::from([(HEADER_MESSAGE_ID.to_string(), key.to_string())]))
 }
 
+/// 推送任务发往的主题。
+#[derive(Clone, Debug, Default)]
+pub struct PushTopics {
+    pub online: String,
+    pub offline: String,
+    pub offline_group: String,
+    pub offline_bulk: String,
+    pub dlq: String,
+}
+
 pub struct PushServerMqPublisher {
     producer: Arc<dyn Producer>,
-    config: Arc<PushServerConfig>,
+    topics: PushTopics,
 }
 
 impl PushServerMqPublisher {
-    pub async fn new(config: Arc<PushServerConfig>) -> Result<Self> {
-        let producer: Arc<dyn Producer> = match config.mq_backend.as_str() {
-            "kafka" => Arc::new(KafkaProducerBuilder::new().build(config.as_ref()).map_err(
-                |e| {
-                    flare_im_server_runtime::error::FlareError::system(format!(
-                        "failed to build kafka producer: {}",
-                        e
-                    ))
-                },
-            )?),
-            "nats" => Arc::new(
-                NatsProducerBuilder::new()
-                    .build(config.as_ref())
-                    .await
-                    .map_err(|e| {
-                        flare_im_server_runtime::error::FlareError::system(format!(
-                            "failed to build jetstream producer: {}",
-                            e
-                        ))
-                    })?,
-            ),
-            other => {
-                return Err(flare_im_server_runtime::error::FlareError::system(format!(
-                    "unsupported mq backend: {other}"
-                )));
-            }
-        };
-
-        Ok(Self::with_producer(config, producer))
-    }
-
     /// 使用已构建的 Producer 创建发布器（Broker 选择由调用方决定）。
-    pub fn with_producer(config: Arc<PushServerConfig>, producer: Arc<dyn Producer>) -> Self {
-        Self { producer, config }
+    pub fn with_producer(topics: PushTopics, producer: Arc<dyn Producer>) -> Self {
+        Self { producer, topics }
     }
 
     pub async fn publish_online_task(
@@ -74,7 +50,7 @@ impl PushServerMqPublisher {
     ) -> Result<()> {
         let payload = encode_push_task(&task);
         self.producer
-            .send(ctx, &self.config.push_online_topic, key, payload, None)
+            .send(ctx, &self.topics.online, key, payload, None)
             .await
             .map_err(|e| {
                 flare_im_server_runtime::error::FlareError::system(format!(
@@ -87,9 +63,9 @@ impl PushServerMqPublisher {
     /// 离线任务这条优先级通道的主题。
     fn offline_topic(&self, lane: OfflineLane) -> &str {
         match lane {
-            OfflineLane::Direct => &self.config.push_offline_topic,
-            OfflineLane::Group => &self.config.push_offline_group_topic,
-            OfflineLane::Bulk => &self.config.push_offline_bulk_topic,
+            OfflineLane::Direct => &self.topics.offline,
+            OfflineLane::Group => &self.topics.offline_group,
+            OfflineLane::Bulk => &self.topics.offline_bulk,
         }
     }
 
@@ -116,7 +92,7 @@ impl PushServerMqPublisher {
 
     pub async fn publish_dlq(&self, ctx: &Ctx, key: Option<&str>, payload: Vec<u8>) -> Result<()> {
         self.producer
-            .send(ctx, &self.config.push_dlq_topic, key, payload, None)
+            .send(ctx, &self.topics.dlq, key, payload, None)
             .await
             .map_err(|e| {
                 flare_im_server_runtime::error::FlareError::system(format!(
@@ -196,13 +172,13 @@ mod tests {
 
     fn publisher(producer: Arc<RecordingProducer>) -> PushServerMqPublisher {
         PushServerMqPublisher::with_producer(
-            Arc::new(PushServerConfig {
-                push_online_topic: "online".into(),
-                push_offline_topic: "offline".into(),
-                push_offline_group_topic: "offline_group".into(),
-                push_offline_bulk_topic: "offline_bulk".into(),
-                ..PushServerConfig::for_tests()
-            }),
+            PushTopics {
+                online: "online".into(),
+                offline: "offline".into(),
+                offline_group: "offline_group".into(),
+                offline_bulk: "offline_bulk".into(),
+                ..PushTopics::default()
+            },
             producer,
         )
     }
