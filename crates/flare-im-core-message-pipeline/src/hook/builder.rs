@@ -237,6 +237,30 @@ pub fn build_draft_from_request(request: &Message) -> Result<MessageDraft> {
         .get(EXTRA_KEY_TAGS)
         .and_then(|s| serde_json::from_str(s).ok())
         .unwrap_or_default();
+    draft.metadata = draft_metadata(request, message_type_label);
+    draft.extra("conversation_id", json!(request.conversation_id));
+    let sync = request.attributes.get(EXTRA_KEY_SYNC).map(|s| s.as_str()) == Some("true");
+    draft.extra("sync", json!(sync));
+    draft.extra("request_context", request_context(request));
+    if let Some(tenant_id) = request.attributes.get("x-tenant-id") {
+        draft.extra(
+            "tenant_context",
+            json!({
+                "tenant_id": tenant_id,
+                "business_type": request.attributes.get("business_type").unwrap_or(&"".to_string()),
+                "environment": request.attributes.get("environment").unwrap_or(&"".to_string()),
+                "attributes": { "labels": {}, "custom_attributes": request.attributes.clone() },
+            }),
+        );
+    }
+    Ok(draft)
+}
+
+/// 草稿的 metadata：请求属性去掉内部键，补齐会话、消息与内容类型等路由字段。
+fn draft_metadata(
+    request: &Message,
+    message_type_label: &str,
+) -> std::collections::HashMap<String, String> {
     let mut metadata = request.attributes.clone();
     metadata.remove(EXTRA_KEY_SYNC);
     metadata.remove(EXTRA_KEY_TAGS);
@@ -303,10 +327,11 @@ pub fn build_draft_from_request(request: &Message) -> Result<MessageDraft> {
             .entry("conversation_id".into())
             .or_insert(request.conversation_id.clone());
     }
-    draft.metadata = metadata;
-    draft.extra("conversation_id", json!(request.conversation_id));
-    let sync = request.attributes.get(EXTRA_KEY_SYNC).map(|s| s.as_str()) == Some("true");
-    draft.extra("sync", json!(sync));
+    metadata
+}
+
+/// 草稿 extra 里的 request_context：请求 ID、追踪 ID 与非内部属性。
+fn request_context(request: &Message) -> serde_json::Value {
     let request_id_value = request
         .attributes
         .get("x-request-id")
@@ -329,19 +354,8 @@ pub fn build_draft_from_request(request: &Message) -> Result<MessageDraft> {
     if !attrs.is_empty() {
         request_context_json["attributes"] = json!(attrs);
     }
-    draft.extra("request_context", request_context_json);
-    if let Some(tenant_id) = request.attributes.get("x-tenant-id") {
-        draft.extra(
-            "tenant_context",
-            json!({
-                "tenant_id": tenant_id,
-                "business_type": request.attributes.get("business_type").unwrap_or(&"".to_string()),
-                "environment": request.attributes.get("environment").unwrap_or(&"".to_string()),
-                "attributes": { "labels": {}, "custom_attributes": request.attributes.clone() },
-            }),
-        );
-    }
-    Ok(draft)
+
+    request_context_json
 }
 
 /// 把跑完 Hook 的草稿写回消息。

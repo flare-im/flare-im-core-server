@@ -40,20 +40,7 @@ pub(crate) async fn initialize(
         hook_runtime::build_hook_governance(hook_config_repository.as_ref(), &retention_settings);
 
     let db_pool = hook_config_repository.as_ref().map(|r| r.connection_pool());
-    let plugin_routes = Arc::new(
-        plugin_routes::card_posting(
-            plugin_routes::runtime_authorization(
-                crate::application::handlers::PluginRouteBook::new().with_plugin_invocation(
-                    Arc::new(
-                        crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter,
-                    ),
-                ),
-                db_pool.as_ref(),
-            )?,
-            db_pool.as_ref(),
-        )
-        .await?,
-    );
+    let plugin_routes = plugin_route_book(db_pool.as_ref()).await?;
     let (capability_registry, capability_policy, capability_grpc) =
         init_capability_extension_stack(
             runtime_config_file,
@@ -70,17 +57,7 @@ pub(crate) async fn initialize(
 
     // 租户投影只在有库时可用：没有库就没有 `tenants` 表可写，控制面推送会得到 Unimplemented 的路由缺席错误。
     // 投影只认平台 worker 的控制断言（FLARE_CORE_PLATFORM_PUBLIC_KEY）；员工不经这里。
-    let platform_verifier =
-        flare_im_core_service_kit::control_auth::PlatformAssertionVerifier::from_env().map_err(
-            |_| {
-                flare_im_server_runtime::error::FlareError::system(
-                    "invalid FLARE_CORE_PLATFORM_PUBLIC_KEY",
-                )
-            },
-        )?;
-    if platform_verifier.is_none() {
-        tracing::warn!("platform public key missing; tenant projection RPCs fail closed");
-    }
+    let platform_verifier = platform_verifier()?;
     let plugin_reconciler = capability_grpc.plugin_reconciler();
     let tenant_projection_repository = db_pool
         .as_ref()
@@ -106,16 +83,7 @@ pub(crate) async fn initialize(
         internal_ctx::admin_staff_verifier_from_env("Capability admin RPCs")?,
     );
 
-    if config.notice_publishers.is_empty() {
-        tracing::warn!(
-            "FLARE_CORE_TENANT_NOTICE_PUBLISHERS empty; TenantNoticeService accepts no publisher"
-        );
-    }
-    let tenant_notice = crate::interface::grpc::TenantNoticeGrpcServer::new(
-        notices.clone(),
-        config.notice_publishers.clone(),
-        internal_ctx::internal_ctx_verifier_from_env("TenantNoticeService")?,
-    );
+    let tenant_notice = tenant_notice_service(&config, notices.clone())?;
 
     let extension_router = capability_registry.extension_router().await;
     // ExtensionPlugin.Call 只认 Cell 签名的上下文；没有公钥集时只回答健康检查。
@@ -131,21 +99,7 @@ pub(crate) async fn initialize(
     let realtime = resource_bridge::realtime_service()?;
     let plugin_message_events =
         message_events::tasks(&plugin_routes, Arc::clone(&capability_policy)).await?;
-    let audit_delivery = if let Some(pool) = db_pool {
-        let publisher =
-            flare_im_core_service_kit::audit_effects::AuditEffects::from_env("flare-capability")
-                .await?;
-        if publisher.enabled() {
-            Some((pool, publisher))
-        } else {
-            tracing::warn!(
-                "Core source audit evidence is retained in PostgreSQL; broker delivery is disabled"
-            );
-            None
-        }
-    } else {
-        None
-    };
+    let audit_delivery = audit_delivery(db_pool).await?;
     Ok(ApplicationContext {
         plugin_resource_bridge,
         plugin_message_events,
@@ -167,6 +121,85 @@ pub(crate) async fn initialize(
         entity_lifecycle_worker,
         tenant_notice_relay,
         plugin_reconciler,
+    })
+}
+
+/// 插件路由簿：插件调用适配器 + 运行时授权 + 卡片投递。
+async fn plugin_route_book(
+    db_pool: Option<&Arc<sqlx::PgPool>>,
+) -> Result<Arc<crate::application::handlers::PluginRouteBook>> {
+    Ok(Arc::new(
+        plugin_routes::card_posting(
+            plugin_routes::runtime_authorization(
+                crate::application::handlers::PluginRouteBook::new().with_plugin_invocation(
+                    Arc::new(
+                        crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter,
+                    ),
+                ),
+                db_pool,
+            )?,
+            db_pool,
+        )
+        .await?,
+    ))
+}
+
+/// 平台 worker 控制断言的验签器（FLARE_CORE_PLATFORM_PUBLIC_KEY）；没配时投影 RPC fail closed。
+fn platform_verifier()
+-> Result<Option<flare_im_core_service_kit::control_auth::PlatformAssertionVerifier>> {
+    let platform_verifier =
+        flare_im_core_service_kit::control_auth::PlatformAssertionVerifier::from_env().map_err(
+            |_| {
+                flare_im_server_runtime::error::FlareError::system(
+                    "invalid FLARE_CORE_PLATFORM_PUBLIC_KEY",
+                )
+            },
+        )?;
+    if platform_verifier.is_none() {
+        tracing::warn!("platform public key missing; tenant projection RPCs fail closed");
+    }
+    Ok(platform_verifier)
+}
+
+fn tenant_notice_service(
+    config: &CapabilityServiceConfig,
+    notices: Option<Arc<dyn crate::domain::repository::tenant_notice::TenantNotices>>,
+) -> Result<crate::interface::grpc::TenantNoticeGrpcServer> {
+    if config.notice_publishers.is_empty() {
+        tracing::warn!(
+            "FLARE_CORE_TENANT_NOTICE_PUBLISHERS empty; TenantNoticeService accepts no publisher"
+        );
+    }
+    Ok(crate::interface::grpc::TenantNoticeGrpcServer::new(
+        notices,
+        config.notice_publishers.clone(),
+        internal_ctx::internal_ctx_verifier_from_env("TenantNoticeService")?,
+    ))
+}
+
+/// Core 来源审计证据的队列投递；没有库或 broker 关闭时证据只留在 PostgreSQL。
+async fn audit_delivery(
+    db_pool: Option<Arc<sqlx::PgPool>>,
+) -> Result<
+    Option<(
+        Arc<sqlx::PgPool>,
+        flare_im_core_service_kit::audit_effects::AuditEffects,
+    )>,
+> {
+    Ok(if let Some(pool) = db_pool {
+        let publisher =
+            flare_im_core_service_kit::audit_effects::AuditEffects::from_env("flare-capability")
+                .await?;
+        if publisher.enabled() {
+            Some((pool, publisher))
+        } else {
+            tracing::warn!(
+                "Core source audit evidence is retained in PostgreSQL; broker delivery is disabled"
+            );
+            None
+        }
+    } else {
+        None
     })
 }
 

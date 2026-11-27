@@ -55,6 +55,30 @@ pub const AGGREGATED_TENANT_LABEL: &str = "_all";
 
 static TENANT_LABELS: AtomicBool = AtomicBool::new(true);
 
+/// 建计数器族并登记到全局注册表（重复登记忽略）。
+fn registered_counter_vec(name: &str, help: &str, labels: &[&str]) -> IntCounterVec {
+    let metric = IntCounterVec::new(Opts::new(name, help), labels)
+        .unwrap_or_else(|e| panic!("Failed to create {name} metric: {e:?}"));
+    let _ = REGISTRY.register(Box::new(metric.clone()));
+    metric
+}
+
+/// 建仪表并登记到全局注册表（重复登记忽略）。
+fn registered_gauge(name: &str, help: &str) -> IntGauge {
+    let metric = IntGauge::new(name, help)
+        .unwrap_or_else(|e| panic!("Failed to create {name} metric: {e:?}"));
+    let _ = REGISTRY.register(Box::new(metric.clone()));
+    metric
+}
+
+/// 建计数器并登记到全局注册表（重复登记忽略）。
+fn registered_counter(name: &str, help: &str) -> IntCounter {
+    let metric = IntCounter::new(name, help)
+        .unwrap_or_else(|e| panic!("Failed to create {name} metric: {e:?}"));
+    let _ = REGISTRY.register(Box::new(metric.clone()));
+    metric
+}
+
 /// 设置 `[metrics] tenant_labels`。配置加载时调用一次；关闭后按租户的数据改走用量流与
 /// trace/log，指标只保留聚合序列，避免云上租户数把时序基数放大（设计 §13.2）。
 pub fn set_tenant_labels(enabled: bool) {
@@ -340,136 +364,81 @@ pub struct PushServerMetrics {
 
 impl PushServerMetrics {
     pub fn new() -> Self {
-        let offline_tasks_total = IntCounterVec::new(
-            Opts::new(
-                "push_server_offline_tasks_total",
-                "Offline push tasks emitted by the push router, one per target device",
-            ),
+        let offline_tasks_total = registered_counter_vec(
+            "push_server_offline_tasks_total",
+            "Offline push tasks emitted by the push router, one per target device",
             &["disposition"],
-        )
-        .expect("Failed to create push_server_offline_tasks_total metric");
-        let device_handoffs_total = IntCounterVec::new(
-            Opts::new(
-                "push_server_device_handoffs_total",
-                "Device handoffs consumed by the push router",
-            ),
+        );
+        let device_handoffs_total = registered_counter_vec(
+            "push_server_device_handoffs_total",
+            "Device handoffs consumed by the push router",
             &["cause"],
-        )
-        .expect("Failed to create push_server_device_handoffs_total metric");
-        let catch_up_alerts_total = IntCounter::new(
+        );
+        let catch_up_alerts_total = registered_counter(
             "push_server_catch_up_alerts_total",
             "Offline push tasks emitted to catch up a handed-off device",
-        )
-        .expect("Failed to create push_server_catch_up_alerts_total metric");
-        let binding_lookup_failures_total = IntCounter::new(
+        );
+        let binding_lookup_failures_total = registered_counter(
             "push_server_binding_lookup_failures_total",
             "Failed reads of the device push binding registry",
-        )
-        .expect("Failed to create push_server_binding_lookup_failures_total metric");
-        let notify_decisions_total = IntCounterVec::new(
-            Opts::new(
-                "push_server_notify_decisions_total",
-                "Alert decisions made for candidate devices, by decision",
-            ),
+        );
+        let notify_decisions_total = registered_counter_vec(
+            "push_server_notify_decisions_total",
+            "Alert decisions made for candidate devices, by decision",
             &["decision"],
-        )
-        .expect("Failed to create push_server_notify_decisions_total metric");
-        let notify_gate_outcomes_total = IntCounterVec::new(
-            Opts::new(
-                "push_server_notify_gate_outcomes_total",
-                "Anti-disturbance gate outcomes, by outcome",
-            ),
+        );
+        let notify_gate_outcomes_total = registered_counter_vec(
+            "push_server_notify_gate_outcomes_total",
+            "Anti-disturbance gate outcomes, by outcome",
             &["outcome"],
-        )
-        .expect("Failed to create push_server_notify_gate_outcomes_total metric");
-        let notify_gate_cas_conflicts_total = IntCounter::new(
+        );
+        let notify_gate_cas_conflicts_total = registered_counter(
             "push_server_notify_gate_cas_conflicts_total",
             "Compare-and-set conflicts while writing gate state",
-        )
-        .expect("Failed to create push_server_notify_gate_cas_conflicts_total metric");
-        let notify_gate_fail_open_total = IntCounterVec::new(
-            Opts::new(
-                "push_server_notify_gate_fail_open_total",
-                "Messages let through as a conversation's first because gate state could not be used",
-            ),
+        );
+        let notify_gate_fail_open_total = registered_counter_vec(
+            "push_server_notify_gate_fail_open_total",
+            "Messages let through as a conversation's first because gate state could not be used",
             &["reason"],
-        )
-        .expect("Failed to create push_server_notify_gate_fail_open_total metric");
-        let notify_gate_fallbacks_total = IntCounter::new(
+        );
+        let notify_gate_fallbacks_total = registered_counter(
             "push_server_notify_gate_fallbacks_total",
             "Gate operations served by the in-process gate because push Redis was unavailable",
-        )
-        .expect("Failed to create push_server_notify_gate_fallbacks_total metric");
-        let notify_due_entries_total = IntCounterVec::new(
-            Opts::new(
-                "push_server_notify_due_entries_total",
-                "Due queue entries claimed by the push server, by kind and result",
-            ),
+        );
+        let notify_due_entries_total = registered_counter_vec(
+            "push_server_notify_due_entries_total",
+            "Due queue entries claimed by the push server, by kind and result",
             &["kind", "result"],
-        )
-        .expect("Failed to create push_server_notify_due_entries_total metric");
-        let notify_corrections_total = IntCounterVec::new(
-            Opts::new(
-                "push_server_notify_corrections_total",
-                "Corrections of notifications already sent, by kind",
-            ),
+        );
+        let notify_corrections_total = registered_counter_vec(
+            "push_server_notify_corrections_total",
+            "Corrections of notifications already sent, by kind",
             &["kind"],
-        )
-        .expect("Failed to create push_server_notify_corrections_total metric");
-        let notify_waves_total = IntCounterVec::new(
-            Opts::new(
-                "push_server_notify_waves_total",
-                "Conversation wave events of group offline push, by event",
-            ),
+        );
+        let notify_waves_total = registered_counter_vec(
+            "push_server_notify_waves_total",
+            "Conversation wave events of group offline push, by event",
             &["event"],
-        )
-        .expect("Failed to create push_server_notify_waves_total metric");
-        let wave_recipients_enumerated_total = IntCounterVec::new(
-            Opts::new(
-                "push_server_wave_recipients_enumerated_total",
-                "Recipients enumerated by conversation waves, by audience",
-            ),
+        );
+        let wave_recipients_enumerated_total = registered_counter_vec(
+            "push_server_wave_recipients_enumerated_total",
+            "Recipients enumerated by conversation waves, by audience",
             &["audience"],
-        )
-        .expect("Failed to create push_server_wave_recipients_enumerated_total metric");
-        let wave_direct_mentions_total = IntCounter::new(
+        );
+        let wave_direct_mentions_total = registered_counter(
             "push_server_wave_direct_mentions_total",
             "Mentioned members pushed directly instead of waiting for the conversation wave",
-        )
-        .expect("Failed to create push_server_wave_direct_mentions_total metric");
-        let all_mentions_total = IntCounterVec::new(
-            Opts::new(
-                "push_server_all_mentions_total",
-                "Messages mentioning everyone in a group, by how they were pushed",
-            ),
+        );
+        let all_mentions_total = registered_counter_vec(
+            "push_server_all_mentions_total",
+            "Messages mentioning everyone in a group, by how they were pushed",
             &["result"],
-        )
-        .expect("Failed to create push_server_all_mentions_total metric");
-        let offline_lane_tasks_total = IntCounterVec::new(
-            Opts::new(
-                "push_server_offline_lane_tasks_total",
-                "Offline push tasks emitted by the push router, by priority lane",
-            ),
+        );
+        let offline_lane_tasks_total = registered_counter_vec(
+            "push_server_offline_lane_tasks_total",
+            "Offline push tasks emitted by the push router, by priority lane",
             &["lane"],
-        )
-        .expect("Failed to create push_server_offline_lane_tasks_total metric");
-
-        let _ = REGISTRY.register(Box::new(offline_tasks_total.clone()));
-        let _ = REGISTRY.register(Box::new(device_handoffs_total.clone()));
-        let _ = REGISTRY.register(Box::new(catch_up_alerts_total.clone()));
-        let _ = REGISTRY.register(Box::new(binding_lookup_failures_total.clone()));
-        let _ = REGISTRY.register(Box::new(notify_decisions_total.clone()));
-        let _ = REGISTRY.register(Box::new(notify_gate_outcomes_total.clone()));
-        let _ = REGISTRY.register(Box::new(notify_gate_cas_conflicts_total.clone()));
-        let _ = REGISTRY.register(Box::new(notify_gate_fail_open_total.clone()));
-        let _ = REGISTRY.register(Box::new(notify_gate_fallbacks_total.clone()));
-        let _ = REGISTRY.register(Box::new(notify_due_entries_total.clone()));
-        let _ = REGISTRY.register(Box::new(notify_corrections_total.clone()));
-        let _ = REGISTRY.register(Box::new(notify_waves_total.clone()));
-        let _ = REGISTRY.register(Box::new(wave_recipients_enumerated_total.clone()));
-        let _ = REGISTRY.register(Box::new(wave_direct_mentions_total.clone()));
-        let _ = REGISTRY.register(Box::new(all_mentions_total.clone()));
-        let _ = REGISTRY.register(Box::new(offline_lane_tasks_total.clone()));
+        );
 
         Self {
             offline_tasks_total,
@@ -841,42 +810,31 @@ struct BuildState {
 impl AccessGatewayMetrics {
     pub fn new() -> Self {
         let connections_active =
-            IntGauge::new("connections_active", "Number of active connections")
-                .expect("Failed to create connections_active metric");
-
-        let messages_pushed_total = IntCounterVec::new(
-            Opts::new("messages_pushed_total", "Total number of messages pushed"),
+            registered_gauge("connections_active", "Number of active connections");
+        let messages_pushed_total = registered_counter_vec(
+            "messages_pushed_total",
+            "Total number of messages pushed",
             &["tenant_id"],
-        )
-        .expect("Failed to create messages_pushed_total metric");
-
-        let push_success_total = IntCounterVec::new(
-            Opts::new("push_success_total", "Total number of successful pushes"),
+        );
+        let push_success_total = registered_counter_vec(
+            "push_success_total",
+            "Total number of successful pushes",
             &["tenant_id"],
-        )
-        .expect("Failed to create push_success_total metric");
-
-        let push_failure_total = IntCounterVec::new(
-            Opts::new("push_failure_total", "Total number of failed pushes"),
+        );
+        let push_failure_total = registered_counter_vec(
+            "push_failure_total",
+            "Total number of failed pushes",
             &["failure_reason", "tenant_id"],
-        )
-        .expect("Failed to create push_failure_total metric");
-
-        let connection_disconnected_total = IntCounter::new(
+        );
+        let connection_disconnected_total = registered_counter(
             "connection_disconnected_total",
             "Total number of disconnected connections",
-        )
-        .expect("Failed to create connection_disconnected_total metric");
-
-        let client_ack_received_total = IntCounterVec::new(
-            Opts::new(
-                "client_ack_received_total",
-                "Total number of client ACKs received",
-            ),
+        );
+        let client_ack_received_total = registered_counter_vec(
+            "client_ack_received_total",
+            "Total number of client ACKs received",
             &["tenant_id"],
-        )
-        .expect("Failed to create client_ack_received_total metric");
-
+        );
         let push_latency_seconds = HistogramVec::new(
             HistogramOpts::new(
                 "access_gateway_push_latency_seconds",
@@ -886,46 +844,25 @@ impl AccessGatewayMetrics {
             &["tenant_id"],
         )
         .expect("Failed to create push_latency_seconds metric");
-
-        let online_cache_hit_total = IntCounter::new(
+        let online_cache_hit_total = registered_counter(
             "online_cache_hit_total",
             "Total number of online cache hits",
-        )
-        .expect("Failed to create online_cache_hit_total metric");
-
-        let online_cache_miss_total = IntCounter::new(
+        );
+        let online_cache_miss_total = registered_counter(
             "online_cache_miss_total",
             "Total number of online cache misses",
-        )
-        .expect("Failed to create online_cache_miss_total metric");
-
-        let connect_access_serial_total = IntCounterVec::new(
-            Opts::new(
-                "connect_access_serial_total",
-                "Authenticated CONNECTs by the client access serial against the projected one",
-            ),
+        );
+        let connect_access_serial_total = registered_counter_vec(
+            "connect_access_serial_total",
+            "Authenticated CONNECTs by the client access serial against the projected one",
             &["tenant_id", "state"],
-        )
-        .expect("Failed to create connect_access_serial_total metric");
-
-        let _ = REGISTRY.register(Box::new(connections_active.clone()));
-        let _ = REGISTRY.register(Box::new(messages_pushed_total.clone()));
-        let _ = REGISTRY.register(Box::new(push_success_total.clone()));
-        let _ = REGISTRY.register(Box::new(push_failure_total.clone()));
-        let _ = REGISTRY.register(Box::new(connection_disconnected_total.clone()));
-        let _ = REGISTRY.register(Box::new(client_ack_received_total.clone()));
+        );
         let _ = REGISTRY.register(Box::new(push_latency_seconds.clone()));
-        let _ = REGISTRY.register(Box::new(online_cache_hit_total.clone()));
-        let _ = REGISTRY.register(Box::new(online_cache_miss_total.clone()));
-        let handshake_rejected_total = IntCounterVec::new(
-            Opts::new(
-                "handshake_rejected_total",
-                "Rejected CONNECTs by reason, including the client version gate",
-            ),
+        let handshake_rejected_total = registered_counter_vec(
+            "handshake_rejected_total",
+            "Rejected CONNECTs by reason, including the client version gate",
             &["reason"],
-        )
-        .expect("Failed to create handshake_rejected_total metric");
-
+        );
         let connections_by_build = IntGaugeVec::new(
             Opts::new(
                 "connections_by_build",
@@ -934,61 +871,34 @@ impl AccessGatewayMetrics {
             &["tenant_id", "platform", "app_build"],
         )
         .expect("Failed to create connections_by_build metric");
-
-        let connections_evicted_total = IntCounterVec::new(
-            Opts::new(
-                "connections_evicted_total",
-                "Online connections closed because a raised client build floor now requires an upgrade, by reason",
-            ),
+        let connections_evicted_total = registered_counter_vec(
+            "connections_evicted_total",
+            "Online connections closed because a raised client build floor now requires an upgrade, by reason",
             &["reason"],
-        )
-        .expect("Failed to create connections_evicted_total metric");
-
-        let device_handoffs_total = IntCounterVec::new(
-            Opts::new(
-                "device_handoffs_total",
-                "Device handoffs reported to the push channel, by cause",
-            ),
+        );
+        let device_handoffs_total = registered_counter_vec(
+            "device_handoffs_total",
+            "Device handoffs reported to the push channel, by cause",
             &["cause"],
-        )
-        .expect("Failed to create device_handoffs_total metric");
-
-        let device_handoffs_dropped_total = IntCounterVec::new(
-            Opts::new(
-                "device_handoffs_dropped_total",
-                "Device handoffs that never reached the push channel, by reason",
-            ),
+        );
+        let device_handoffs_dropped_total = registered_counter_vec(
+            "device_handoffs_dropped_total",
+            "Device handoffs that never reached the push channel, by reason",
             &["reason"],
-        )
-        .expect("Failed to create device_handoffs_dropped_total metric");
-
-        let delivery_ack_timeouts_total = IntCounter::new(
+        );
+        let delivery_ack_timeouts_total = registered_counter(
             "delivery_ack_timeouts_total",
             "Connections whose alert frames were not confirmed within the delivery ack deadline",
-        )
-        .expect("Failed to create delivery_ack_timeouts_total metric");
-
-        let connections_probe_closed_total = IntCounter::new(
+        );
+        let connections_probe_closed_total = registered_counter(
             "connections_probe_closed_total",
             "Connections closed because the probe after a delivery ack timeout got no answer",
-        )
-        .expect("Failed to create connections_probe_closed_total metric");
-
-        let connections_immediate_handoff = IntGauge::new(
+        );
+        let connections_immediate_handoff = registered_gauge(
             "connections_immediate_handoff",
             "Connections whose alert frames are handed to the push channel as they are written",
-        )
-        .expect("Failed to create connections_immediate_handoff metric");
-
-        let _ = REGISTRY.register(Box::new(connect_access_serial_total.clone()));
-        let _ = REGISTRY.register(Box::new(handshake_rejected_total.clone()));
+        );
         let _ = REGISTRY.register(Box::new(connections_by_build.clone()));
-        let _ = REGISTRY.register(Box::new(connections_evicted_total.clone()));
-        let _ = REGISTRY.register(Box::new(device_handoffs_total.clone()));
-        let _ = REGISTRY.register(Box::new(device_handoffs_dropped_total.clone()));
-        let _ = REGISTRY.register(Box::new(delivery_ack_timeouts_total.clone()));
-        let _ = REGISTRY.register(Box::new(connections_probe_closed_total.clone()));
-        let _ = REGISTRY.register(Box::new(connections_immediate_handoff.clone()));
 
         Self {
             connections_active,

@@ -339,6 +339,33 @@ impl GatewayRouter {
             }
         }
 
+        let channel = self.resolve_gateway_channel(gateway_id).await?;
+
+        let client = AccessGatewayServiceClient::new(channel);
+
+        // 存入连接池
+        {
+            let mut pool = self.connection_pool.write().await;
+            pool.insert(
+                gateway_id.to_string(),
+                ConnectionPoolEntry {
+                    client: client.clone(),
+                    last_used: Instant::now(),
+                },
+            );
+        }
+
+        info!(
+            gateway_id = %gateway_id,
+            service_name = %self.config.access_gateway_service,
+            "Created new gateway connection via service discovery"
+        );
+
+        Ok(client)
+    }
+
+    /// 按 gateway_id 解析通往该网关实例的 Channel。
+    async fn resolve_gateway_channel(&self, gateway_id: &str) -> Result<Channel> {
         // 使用服务发现获取特定 gateway_id 的 Channel
         // 优先使用 ServiceDiscover 根据 instance_id 过滤实例，如果不可用则回退到 ServiceClient 的负载均衡
         let channel = if let Some(ref service_discover) = self.service_discover {
@@ -426,28 +453,7 @@ impl GatewayRouter {
                     .to_string(),
             ));
         };
-
-        let client = AccessGatewayServiceClient::new(channel);
-
-        // 存入连接池
-        {
-            let mut pool = self.connection_pool.write().await;
-            pool.insert(
-                gateway_id.to_string(),
-                ConnectionPoolEntry {
-                    client: client.clone(),
-                    last_used: Instant::now(),
-                },
-            );
-        }
-
-        info!(
-            gateway_id = %gateway_id,
-            service_name = %self.config.access_gateway_service,
-            "Created new gateway connection via service discovery"
-        );
-
-        Ok(client)
+        Ok(channel)
     }
 
     /// 轻量信令跨节点直转：把一条已聚合的 RealtimeControl 帧**广播给其余网关节点**，各节点再发给

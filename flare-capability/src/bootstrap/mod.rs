@@ -29,6 +29,7 @@ pub async fn run() -> flare_im_server_runtime::error::Result<()> {
 
 use flare_im_core_contracts::service_names::CAPABILITY;
 use flare_im_server_runtime::error::Result;
+use flare_im_server_runtime_lifecycle::ServiceRuntime;
 use tracing::info;
 
 /// 应用启动器（仅进程生命周期与传输层）。
@@ -81,11 +82,9 @@ impl ApplicationBootstrap {
     }
 
     async fn run_with_context(
-        context: ApplicationContext,
+        mut context: ApplicationContext,
         runtime_plan: flare_im_core_service_kit::ImServiceRuntimePlan,
     ) -> Result<()> {
-        use tonic::transport::Server;
-
         let address = runtime_plan.address;
         let service_name = runtime_plan.service_name.clone();
         let grpc_metrics =
@@ -96,186 +95,10 @@ impl ApplicationBootstrap {
             "Starting Flare Capability gRPC (ExtensionPlugin + CapabilityService)..."
         );
 
-        let address_clone = address;
-        let capability_grpc = context.capability_grpc;
-        let extension_router = context.extension_router;
-        let extension_verifier = context.extension_verifier;
-        let plugin_resource_bridge = context.plugin_resource_bridge;
-        let tenant_projection = context.tenant_projection;
-        let client_build_stats = context.client_build_stats;
-        let tenant_notice = context.tenant_notice;
-        let realtime = context.realtime;
-        let capability_admin = context.capability_admin;
-        let hook_retention_background = context.hook_retention_background;
-        let entity_lifecycle_worker = context.entity_lifecycle_worker;
-        let tenant_notice_relay = context.tenant_notice_relay;
-        let plugin_reconciler = context.plugin_reconciler;
-
-        let mut runtime = runtime_plan.service_runtime();
-        for task in context.plugin_message_events {
-            runtime = runtime.add_task(Box::new(task));
-        }
-        if let Some((pool, publisher)) = context.audit_delivery {
-            runtime = runtime.add_spawn_with_shutdown(
-                "flare-capability-audit-delivery",
-                move |shutdown| async move {
-                    publisher
-                        .run_durable(pool, async {
-                            let _ = shutdown.await;
-                        })
-                        .await;
-                    Ok(())
-                },
-            );
-        }
-        // 插件实体生命周期通知：至少一次调用插件的 entityLifecycle.unbound，停机时结束本轮。
-        if let Some(worker) = entity_lifecycle_worker {
-            runtime = runtime.add_spawn_with_shutdown(
-                "flare-capability-entity-lifecycle",
-                move |shutdown| async move {
-                    worker
-                        .run(async {
-                            let _ = shutdown.await;
-                        })
-                        .await;
-                    Ok(())
-                },
-            );
-        }
-        // 插件运行时收敛：比较期望和已确认状态，向插件进程下发，停机时结束本轮。
-        if let Some(reconciler) = plugin_reconciler {
-            runtime = runtime.add_spawn_with_shutdown(
-                "flare-capability-plugin-reconcile",
-                move |shutdown| async move {
-                    reconciler
-                        .run(async {
-                            let _ = shutdown.await;
-                        })
-                        .await;
-                    Ok(())
-                },
-            );
-        }
-        // 租户通知 outbox：至少一次发到通知通道，多副本并发时通道按版本去重。
-        if let Some(relay) = tenant_notice_relay {
-            runtime = runtime.add_spawn_with_shutdown(
-                "flare-capability-tenant-notice-relay",
-                move |shutdown| async move {
-                    relay
-                        .run(async {
-                            let _ = shutdown.await;
-                        })
-                        .await;
-                    Ok(())
-                },
-            );
-        }
-        // Hook 执行证据的保留期清理；写入在 Ingest。
-        if let Some(background) = hook_retention_background {
-            runtime = runtime.add_spawn_with_shutdown(
-                "flare-capability-hook-execution-retention",
-                move |shutdown_rx| async move {
-                    crate::infrastructure::hook_retention::run_retention(
-                        background.repository,
-                        background.metrics,
-                        background.task,
-                        shutdown_rx,
-                    )
-                    .await;
-                    Ok(())
-                },
-            );
-        }
+        let runtime = Self::with_background_tasks(runtime_plan.service_runtime(), &mut context);
         let runtime = runtime
-            .add_spawn_with_shutdown("flare-capability-grpc", move |shutdown_rx| async move {
-                use flare_im_server_runtime::middleware::ContextLayer;
-
-                // ExtensionPlugin.Call: the Cell-signed `x-flare-ctx` is the only identity. Anonymous
-                // admission answers the health check alone; without a key set the router is served
-                // bare and answers nothing but the health check (caller metadata is never read).
-                let (extension_plugin_signed, extension_plugin_unverified) =
-                    crate::interface::grpc::extensions::extension_plugin_services(
-                        extension_router,
-                        extension_verifier,
-                    );
-
-                let capability_service = ContextLayer::new()
-                    .allow_missing()
-                    .layer(
-                        // Administer carries plugin packages: up to 32 MiB of raw bytes.
-                        flare_grpc_proto::capability::capability_service_server::CapabilityServiceServer::new(
-                            capability_grpc,
-                        )
-                        .max_decoding_message_size(48 * 1024 * 1024)
-                        .max_encoding_message_size(48 * 1024 * 1024),
-                    );
-
-                let capability_admin_service = ContextLayer::new().allow_missing().layer(
-                    flare_grpc_proto::capability::capability_admin_service_server::CapabilityAdminServiceServer::new(
-                        capability_admin,
-                    ),
-                );
-
-                let tenant_projection_service = tenant_projection.map(|server| {
-                    ContextLayer::new().allow_missing().layer(
-                        flare_grpc_proto::control::tenant_projection_service_server::TenantProjectionServiceServer::new(
-                            server,
-                        ),
-                    )
-                });
-
-                let client_build_stats_service = client_build_stats.map(|server| {
-                    ContextLayer::new().allow_missing().layer(
-                        flare_grpc_proto::control::client_build_stats_service_server::ClientBuildStatsServiceServer::new(
-                            server,
-                        ),
-                    )
-                });
-
-                info!(
-                    tenant_projection = tenant_projection_service.is_some(),
-                    client_build_stats = client_build_stats_service.is_some(),
-                    "ExtensionPlugin (router) + CapabilityService registered"
-                );
-                let server = Server::builder()
-                    .layer(grpc_metrics)
-                    .add_optional_service(extension_plugin_signed)
-                    .add_optional_service(extension_plugin_unverified)
-                    .add_service(capability_service)
-                    .add_service(capability_admin_service)
-                    .add_optional_service(plugin_resource_bridge.map(|bridge| flare_grpc_proto::capability::plugin_host_bridge_service_server::PluginHostBridgeServiceServer::new(bridge)
-                        .max_decoding_message_size(16384).max_encoding_message_size(66560)))
-                    .add_optional_service(tenant_projection_service)
-                    .add_optional_service(client_build_stats_service)
-                    .add_service(
-                        flare_grpc_proto::capability::tenant_notice_service_server::TenantNoticeServiceServer::new(
-                            tenant_notice,
-                        ),
-                    )
-                    .add_service(
-                        flare_grpc_proto::capability::realtime_service_server::RealtimeServiceServer::new(
-                            realtime,
-                        ),
-                    );
-
-                server
-                    .serve_with_shutdown(address_clone, async {
-                        let _ = shutdown_rx.await;
-                    })
-                    .await
-                    .map_err(|e| {
-                        // tonic 的 transport error 把真因（AddrInUse / 权限 / TLS 等）
-                        // 藏在 source() 链里，只 `{}` 打顶层就只剩一句
-                        // "transport error"——服务崩溃重启 83 次却查不出为什么。
-                        let mut detail = e.to_string();
-                        let mut cause: Option<&(dyn std::error::Error + 'static)> =
-                            std::error::Error::source(&e);
-                        while let Some(c) = cause {
-                            detail.push_str(&format!(" <- {c}"));
-                            cause = c.source();
-                        }
-                        format!("gRPC server error: {detail} (address={address_clone})").into()
-                    })
+            .add_spawn_with_shutdown("flare-capability-grpc", move |shutdown_rx| {
+                Self::serve_grpc(context, grpc_metrics, address, shutdown_rx)
             });
 
         runtime
@@ -291,6 +114,193 @@ impl ApplicationBootstrap {
             })
             .await
             .map_err(flare_im_server_runtime::error::FlareError::from)
+    }
+
+    /// 把装配好的后台任务挂到运行时上；取走 `context` 里的后台句柄，gRPC 句柄留给 [`Self::serve_grpc`]。
+    fn with_background_tasks(
+        mut runtime: ServiceRuntime,
+        context: &mut ApplicationContext,
+    ) -> ServiceRuntime {
+        for task in std::mem::take(&mut context.plugin_message_events) {
+            runtime = runtime.add_task(Box::new(task));
+        }
+        if let Some((pool, publisher)) = context.audit_delivery.take() {
+            runtime = runtime.add_spawn_with_shutdown(
+                "flare-capability-audit-delivery",
+                move |shutdown| async move {
+                    publisher
+                        .run_durable(pool, async {
+                            let _ = shutdown.await;
+                        })
+                        .await;
+                    Ok(())
+                },
+            );
+        }
+        // 插件实体生命周期通知：至少一次调用插件的 entityLifecycle.unbound，停机时结束本轮。
+        if let Some(worker) = context.entity_lifecycle_worker.take() {
+            runtime = runtime.add_spawn_with_shutdown(
+                "flare-capability-entity-lifecycle",
+                move |shutdown| async move {
+                    worker
+                        .run(async {
+                            let _ = shutdown.await;
+                        })
+                        .await;
+                    Ok(())
+                },
+            );
+        }
+        // 插件运行时收敛：比较期望和已确认状态，向插件进程下发，停机时结束本轮。
+        if let Some(reconciler) = context.plugin_reconciler.take() {
+            runtime = runtime.add_spawn_with_shutdown(
+                "flare-capability-plugin-reconcile",
+                move |shutdown| async move {
+                    reconciler
+                        .run(async {
+                            let _ = shutdown.await;
+                        })
+                        .await;
+                    Ok(())
+                },
+            );
+        }
+        // 租户通知 outbox：至少一次发到通知通道，多副本并发时通道按版本去重。
+        if let Some(relay) = context.tenant_notice_relay.take() {
+            runtime = runtime.add_spawn_with_shutdown(
+                "flare-capability-tenant-notice-relay",
+                move |shutdown| async move {
+                    relay
+                        .run(async {
+                            let _ = shutdown.await;
+                        })
+                        .await;
+                    Ok(())
+                },
+            );
+        }
+        // Hook 执行证据的保留期清理；写入在 Ingest。
+        if let Some(background) = context.hook_retention_background.take() {
+            runtime = runtime.add_spawn_with_shutdown(
+                "flare-capability-hook-execution-retention",
+                move |shutdown_rx| async move {
+                    crate::infrastructure::hook_retention::run_retention(
+                        background.repository,
+                        background.metrics,
+                        background.task,
+                        shutdown_rx,
+                    )
+                    .await;
+                    Ok(())
+                },
+            );
+        }
+        runtime
+    }
+
+    async fn serve_grpc(
+        context: ApplicationContext,
+        grpc_metrics: flare_im_core_service_kit::metrics::GrpcMetricsLayer,
+        address: std::net::SocketAddr,
+        shutdown_rx: tokio::sync::oneshot::Receiver<()>,
+    ) -> std::result::Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        use tonic::transport::Server;
+
+        let capability_grpc = context.capability_grpc;
+        let extension_router = context.extension_router;
+        let extension_verifier = context.extension_verifier;
+        let plugin_resource_bridge = context.plugin_resource_bridge;
+        let tenant_projection = context.tenant_projection;
+        let client_build_stats = context.client_build_stats;
+        let tenant_notice = context.tenant_notice;
+        let realtime = context.realtime;
+        let capability_admin = context.capability_admin;
+        use flare_im_server_runtime::middleware::ContextLayer;
+
+        // ExtensionPlugin.Call: the Cell-signed `x-flare-ctx` is the only identity. Anonymous
+        // admission answers the health check alone; without a key set the router is served
+        // bare and answers nothing but the health check (caller metadata is never read).
+        let (extension_plugin_signed, extension_plugin_unverified) =
+            crate::interface::grpc::extensions::extension_plugin_services(
+                extension_router,
+                extension_verifier,
+            );
+
+        let capability_service = ContextLayer::new().allow_missing().layer(
+            // Administer carries plugin packages: up to 32 MiB of raw bytes.
+            flare_grpc_proto::capability::capability_service_server::CapabilityServiceServer::new(
+                capability_grpc,
+            )
+            .max_decoding_message_size(48 * 1024 * 1024)
+            .max_encoding_message_size(48 * 1024 * 1024),
+        );
+
+        let capability_admin_service = ContextLayer::new().allow_missing().layer(
+            flare_grpc_proto::capability::capability_admin_service_server::CapabilityAdminServiceServer::new(
+                capability_admin,
+            ),
+        );
+
+        let tenant_projection_service = tenant_projection.map(|server| {
+            ContextLayer::new().allow_missing().layer(
+                flare_grpc_proto::control::tenant_projection_service_server::TenantProjectionServiceServer::new(
+                    server,
+                ),
+            )
+        });
+
+        let client_build_stats_service = client_build_stats.map(|server| {
+            ContextLayer::new().allow_missing().layer(
+                flare_grpc_proto::control::client_build_stats_service_server::ClientBuildStatsServiceServer::new(
+                    server,
+                ),
+            )
+        });
+
+        info!(
+            tenant_projection = tenant_projection_service.is_some(),
+            client_build_stats = client_build_stats_service.is_some(),
+            "ExtensionPlugin (router) + CapabilityService registered"
+        );
+        let server = Server::builder()
+            .layer(grpc_metrics)
+            .add_optional_service(extension_plugin_signed)
+            .add_optional_service(extension_plugin_unverified)
+            .add_service(capability_service)
+            .add_service(capability_admin_service)
+            .add_optional_service(plugin_resource_bridge.map(|bridge| flare_grpc_proto::capability::plugin_host_bridge_service_server::PluginHostBridgeServiceServer::new(bridge)
+                .max_decoding_message_size(16384).max_encoding_message_size(66560)))
+            .add_optional_service(tenant_projection_service)
+            .add_optional_service(client_build_stats_service)
+            .add_service(
+                flare_grpc_proto::capability::tenant_notice_service_server::TenantNoticeServiceServer::new(
+                    tenant_notice,
+                ),
+            )
+            .add_service(
+                flare_grpc_proto::capability::realtime_service_server::RealtimeServiceServer::new(
+                    realtime,
+                ),
+            );
+
+        server
+            .serve_with_shutdown(address, async {
+                let _ = shutdown_rx.await;
+            })
+            .await
+            .map_err(|e| {
+                // tonic 的 transport error 把真因（AddrInUse / 权限 / TLS 等）
+                // 藏在 source() 链里，只 `{}` 打顶层就只剩一句
+                // "transport error"——服务崩溃重启 83 次却查不出为什么。
+                let mut detail = e.to_string();
+                let mut cause: Option<&(dyn std::error::Error + 'static)> =
+                    std::error::Error::source(&e);
+                while let Some(c) = cause {
+                    detail.push_str(&format!(" <- {c}"));
+                    cause = c.source();
+                }
+                format!("gRPC server error: {detail} (address={address})").into()
+            })
     }
 }
 

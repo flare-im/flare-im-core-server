@@ -183,107 +183,118 @@ impl Manifest {
                 "duplicate service: {}",
                 service.name
             );
+            self.validate_service(service)?;
+        }
+        Ok(())
+    }
+
+    fn validate_service(&self, service: &Service) -> Result<()> {
+        ensure!(
+            Path::new(&service.command).is_absolute(),
+            "{} command must be absolute",
+            service.name
+        );
+        for name in service.inherit_env.iter().chain(&service.required_env) {
+            validate_env_name(name)?;
+        }
+        for prefix in &service.inherit_env_prefixes {
+            validate_env_name(prefix)?;
+        }
+        validate_required_env_unless(
+            &service.name,
+            &service.required_env_unless,
+            &service.required_env,
+            |name| self.env_allowed(service, name),
+        )?;
+        for name in service.environment.keys() {
+            validate_env_name(name)?;
             ensure!(
-                Path::new(&service.command).is_absolute(),
-                "{} command must be absolute",
+                !self.forbidden_env.iter().any(|forbidden| forbidden == name),
+                "{} injects forbidden environment variable {name}",
                 service.name
             );
-            for name in service.inherit_env.iter().chain(&service.required_env) {
-                validate_env_name(name)?;
-            }
-            for prefix in &service.inherit_env_prefixes {
-                validate_env_name(prefix)?;
-            }
-            validate_required_env_unless(
-                &service.name,
-                &service.required_env_unless,
-                &service.required_env,
-                |name| self.env_allowed(service, name),
-            )?;
-            for name in service.environment.keys() {
-                validate_env_name(name)?;
-                ensure!(
-                    !self.forbidden_env.iter().any(|forbidden| forbidden == name),
-                    "{} injects forbidden environment variable {name}",
-                    service.name
-                );
-            }
-            for condition in self
-                .required_env_unless
-                .iter()
-                .chain(&service.required_env_unless)
-            {
-                ensure!(
-                    !service.environment.contains_key(&condition.when_env),
-                    "{} overrides conditional mode {}",
-                    service.name,
-                    condition.when_env
-                );
-            }
-            self.validate_environment_defaults(service)?;
-            for (target, source) in &service.environment_bindings {
-                validate_env_name(target)
-                    .map_err(|_| FlareError::system("invalid binding variable name"))?;
-                validate_env_name(source)
-                    .map_err(|_| FlareError::system("invalid binding variable name"))?;
-                ensure!(
-                    target != source && self.env_allowed(service, target),
-                    "{} binding destination must be explicitly inherited",
-                    service.name
-                );
-                ensure!(
-                    !self.forbidden_env.contains(source)
-                        && !self.env_allowed(service, source)
-                        && !service.environment.contains_key(source)
-                        && !service
-                            .environment_defaults
-                            .iter()
-                            .any(|defaults| defaults.values.contains_key(source)),
-                    "{} binding source is forbidden or already inherited",
-                    service.name
-                );
-                ensure!(
-                    !service.environment.contains_key(target)
-                        && !service
-                            .environment_defaults
-                            .iter()
-                            .any(|defaults| defaults.values.contains_key(target)),
-                    "{} binding destination conflicts with a literal/default",
-                    service.name
-                );
-                ensure!(
-                    !self
-                        .required_env_unless
+        }
+        for condition in self
+            .required_env_unless
+            .iter()
+            .chain(&service.required_env_unless)
+        {
+            ensure!(
+                !service.environment.contains_key(&condition.when_env),
+                "{} overrides conditional mode {}",
+                service.name,
+                condition.when_env
+            );
+        }
+        self.validate_environment_defaults(service)?;
+        self.validate_environment_bindings(service)?;
+        if let Some(name) = &service.enabled_if_env {
+            validate_env_name(name)?;
+        }
+        if let Some(address) = &service.tcp_health {
+            ensure!(
+                address.parse::<std::net::SocketAddr>().is_ok(),
+                "{} tcp_health must be numeric host:port",
+                service.name
+            );
+        }
+        for name in self.required_env.iter().chain(&service.required_env) {
+            ensure!(
+                self.env_allowed(service, name) || service.environment.contains_key(name),
+                "{} required env {} is not allowed to child",
+                service.name,
+                name
+            );
+        }
+        Ok(())
+    }
+
+    /// Destination must be explicitly inherited; source must be private to the parent.
+    fn validate_environment_bindings(&self, service: &Service) -> Result<()> {
+        for (target, source) in &service.environment_bindings {
+            validate_env_name(target)
+                .map_err(|_| FlareError::system("invalid binding variable name"))?;
+            validate_env_name(source)
+                .map_err(|_| FlareError::system("invalid binding variable name"))?;
+            ensure!(
+                target != source && self.env_allowed(service, target),
+                "{} binding destination must be explicitly inherited",
+                service.name
+            );
+            ensure!(
+                !self.forbidden_env.contains(source)
+                    && !self.env_allowed(service, source)
+                    && !service.environment.contains_key(source)
+                    && !service
+                        .environment_defaults
                         .iter()
-                        .chain(&service.required_env_unless)
-                        .any(|condition| &condition.when_env == target)
-                        && service.enabled_if_env.as_ref() != Some(target)
-                        && !service
-                            .environment_defaults
-                            .iter()
-                            .any(|defaults| &defaults.when_env == target),
-                    "{} binding destination cannot select a mode",
-                    service.name
-                );
-            }
-            if let Some(name) = &service.enabled_if_env {
-                validate_env_name(name)?;
-            }
-            if let Some(address) = &service.tcp_health {
-                ensure!(
-                    address.parse::<std::net::SocketAddr>().is_ok(),
-                    "{} tcp_health must be numeric host:port",
-                    service.name
-                );
-            }
-            for name in self.required_env.iter().chain(&service.required_env) {
-                ensure!(
-                    self.env_allowed(service, name) || service.environment.contains_key(name),
-                    "{} required env {} is not allowed to child",
-                    service.name,
-                    name
-                );
-            }
+                        .any(|defaults| defaults.values.contains_key(source)),
+                "{} binding source is forbidden or already inherited",
+                service.name
+            );
+            ensure!(
+                !service.environment.contains_key(target)
+                    && !service
+                        .environment_defaults
+                        .iter()
+                        .any(|defaults| defaults.values.contains_key(target)),
+                "{} binding destination conflicts with a literal/default",
+                service.name
+            );
+            ensure!(
+                !self
+                    .required_env_unless
+                    .iter()
+                    .chain(&service.required_env_unless)
+                    .any(|condition| &condition.when_env == target)
+                    && service.enabled_if_env.as_ref() != Some(target)
+                    && !service
+                        .environment_defaults
+                        .iter()
+                        .any(|defaults| &defaults.when_env == target),
+                "{} binding destination cannot select a mode",
+                service.name
+            );
         }
         Ok(())
     }

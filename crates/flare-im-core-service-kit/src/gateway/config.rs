@@ -157,129 +157,9 @@ impl GatewaySettings {
             );
         }
 
-        let max_body_size = parse_env(
-            &mut source,
-            scope,
-            "SERVER_MAX_BODY_SIZE",
-            scope.default_max_body_size(),
-        )?;
-        let server = match scope {
-            GatewayEnvScope::Admin => ServerConfig {
-                bind: env_or(&mut source, scope, "SERVER_BIND", DEFAULT_SERVER_BIND),
-                port: parse_env(&mut source, scope, "SERVER_PORT", scope.default_port())?,
-                timeout_secs: parse_env(
-                    &mut source,
-                    scope,
-                    "SERVER_TIMEOUT_SECS",
-                    DEFAULT_SERVER_TIMEOUT_SECS,
-                )?,
-                max_body_size,
-            },
-            // 监听地址取 flare-api-gateway.toml，没有整体请求超时：这三项不读，取缺省值。
-            GatewayEnvScope::Api => ServerConfig {
-                bind: DEFAULT_SERVER_BIND.to_string(),
-                port: parse_default(scope.default_port())?,
-                timeout_secs: parse_default(DEFAULT_SERVER_TIMEOUT_SECS)?,
-                max_body_size,
-            },
-        };
+        let server = Self::server_from_source(&mut source, scope)?;
 
-        let grpc = GatewayGrpcConfig {
-            media_service_url: env_or(
-                &mut source,
-                scope,
-                "GRPC_MEDIA_SERVICE_URL",
-                &discovery_route_authority(MEDIA),
-            ),
-            message_ingest_service_url: env_or(
-                &mut source,
-                scope,
-                "GRPC_MESSAGE_INGEST_SERVICE_URL",
-                &discovery_route_authority(MESSAGE_INGEST),
-            ),
-            message_orchestrator_service_url: env_or(
-                &mut source,
-                scope,
-                "GRPC_MESSAGE_ORCHESTRATOR_SERVICE_URL",
-                &discovery_route_authority(ORCHESTRATOR),
-            ),
-            conversation_service_url: env_or(
-                &mut source,
-                scope,
-                "GRPC_CONVERSATION_SERVICE_URL",
-                &discovery_route_authority(CONVERSATION),
-            ),
-            online_service_url: env_or(
-                &mut source,
-                scope,
-                "GRPC_ONLINE_SERVICE_URL",
-                &discovery_route_authority(SIGNALING_ONLINE),
-            ),
-            storage_reader_service_url: env_or(
-                &mut source,
-                scope,
-                "GRPC_STORAGE_READER_SERVICE_URL",
-                &discovery_route_authority(STORAGE_READER),
-            ),
-            // 只有 Admin Gateway 连 Push Proxy 的管理员入口；API Gateway 拨 Push Proxy 用自己的
-            // `FLARE_CORE_API_GATEWAY_GRPC_PUSH_PROXY_URL`，这两项在 API 作用域不读、恒为缺省。
-            push_proxy_service_url: admin_env_or(
-                &mut source,
-                scope,
-                "GRPC_PUSH_PROXY_SERVICE_URL",
-                &discovery_route_authority(PUSH_PROXY),
-            ),
-            media_static_fallback: env_or(
-                &mut source,
-                scope,
-                "GRPC_MEDIA_STATIC_FALLBACK",
-                "http://127.0.0.1:60081",
-            ),
-            message_ingest_static_fallback: env_or(
-                &mut source,
-                scope,
-                "GRPC_MESSAGE_INGEST_STATIC_FALLBACK",
-                "http://127.0.0.1:50182",
-            ),
-            message_orchestrator_static_fallback: env_or(
-                &mut source,
-                scope,
-                "GRPC_MESSAGE_ORCHESTRATOR_STATIC_FALLBACK",
-                "http://127.0.0.1:50181",
-            ),
-            conversation_static_fallback: env_or(
-                &mut source,
-                scope,
-                "GRPC_CONVERSATION_STATIC_FALLBACK",
-                "http://127.0.0.1:50090",
-            ),
-            online_static_fallback: env_or(
-                &mut source,
-                scope,
-                "GRPC_ONLINE_STATIC_FALLBACK",
-                "http://127.0.0.1:50061",
-            ),
-            storage_reader_static_fallback: env_or(
-                &mut source,
-                scope,
-                "GRPC_STORAGE_READER_STATIC_FALLBACK",
-                "http://127.0.0.1:60083",
-            ),
-            push_proxy_static_fallback: admin_env_or(
-                &mut source,
-                scope,
-                "GRPC_PUSH_PROXY_STATIC_FALLBACK",
-                "http://127.0.0.1:50091",
-            ),
-            // 缺省 2 秒，与 StaticChannelPolicy::DEFAULT 一致（以前写 5，却从不生效）。
-            connect_timeout_secs: parse_env(&mut source, scope, "GRPC_CONNECT_TIMEOUT_SECS", "2")?,
-            request_timeout_secs: parse_env(
-                &mut source,
-                scope,
-                "GRPC_REQUEST_TIMEOUT_SECS",
-                scope.default_grpc_request_timeout_secs(),
-            )?,
-        };
+        let grpc = Self::grpc_from_source(&mut source, scope)?;
 
         let (auth, rate_limit) = match scope {
             GatewayEnvScope::Api => (
@@ -294,23 +174,7 @@ impl GatewaySettings {
             ),
         };
 
-        let tracing = match scope {
-            GatewayEnvScope::Admin => TracingConfig {
-                enabled: parse_env(&mut source, scope, "TRACING_ENABLED", "true")?,
-                service_name: env_or(
-                    &mut source,
-                    scope,
-                    "TRACING_SERVICE_NAME",
-                    scope.default_tracing_service_name(),
-                ),
-                sample_rate: parse_env(&mut source, scope, "TRACING_SAMPLE_RATE", "1.0")?,
-            },
-            GatewayEnvScope::Api => TracingConfig {
-                enabled: true,
-                service_name: scope.default_tracing_service_name().to_string(),
-                sample_rate: 1.0,
-            },
-        };
+        let tracing = Self::tracing_from_source(&mut source, scope)?;
 
         let settings = GatewaySettings {
             server,
@@ -328,6 +192,166 @@ impl GatewaySettings {
         }
 
         Ok(settings)
+    }
+
+    fn server_from_source<F>(source: &mut F, scope: GatewayEnvScope) -> Result<ServerConfig>
+    where
+        F: FnMut(&str) -> Option<String>,
+    {
+        let max_body_size = parse_env(
+            source,
+            scope,
+            "SERVER_MAX_BODY_SIZE",
+            scope.default_max_body_size(),
+        )?;
+        let server = match scope {
+            GatewayEnvScope::Admin => ServerConfig {
+                bind: env_or(source, scope, "SERVER_BIND", DEFAULT_SERVER_BIND),
+                port: parse_env(source, scope, "SERVER_PORT", scope.default_port())?,
+                timeout_secs: parse_env(
+                    source,
+                    scope,
+                    "SERVER_TIMEOUT_SECS",
+                    DEFAULT_SERVER_TIMEOUT_SECS,
+                )?,
+                max_body_size,
+            },
+            // 监听地址取 flare-api-gateway.toml，没有整体请求超时：这三项不读，取缺省值。
+            GatewayEnvScope::Api => ServerConfig {
+                bind: DEFAULT_SERVER_BIND.to_string(),
+                port: parse_default(scope.default_port())?,
+                timeout_secs: parse_default(DEFAULT_SERVER_TIMEOUT_SECS)?,
+                max_body_size,
+            },
+        };
+        Ok(server)
+    }
+
+    fn grpc_from_source<F>(source: &mut F, scope: GatewayEnvScope) -> Result<GatewayGrpcConfig>
+    where
+        F: FnMut(&str) -> Option<String>,
+    {
+        let grpc = GatewayGrpcConfig {
+            media_service_url: env_or(
+                source,
+                scope,
+                "GRPC_MEDIA_SERVICE_URL",
+                &discovery_route_authority(MEDIA),
+            ),
+            message_ingest_service_url: env_or(
+                source,
+                scope,
+                "GRPC_MESSAGE_INGEST_SERVICE_URL",
+                &discovery_route_authority(MESSAGE_INGEST),
+            ),
+            message_orchestrator_service_url: env_or(
+                source,
+                scope,
+                "GRPC_MESSAGE_ORCHESTRATOR_SERVICE_URL",
+                &discovery_route_authority(ORCHESTRATOR),
+            ),
+            conversation_service_url: env_or(
+                source,
+                scope,
+                "GRPC_CONVERSATION_SERVICE_URL",
+                &discovery_route_authority(CONVERSATION),
+            ),
+            online_service_url: env_or(
+                source,
+                scope,
+                "GRPC_ONLINE_SERVICE_URL",
+                &discovery_route_authority(SIGNALING_ONLINE),
+            ),
+            storage_reader_service_url: env_or(
+                source,
+                scope,
+                "GRPC_STORAGE_READER_SERVICE_URL",
+                &discovery_route_authority(STORAGE_READER),
+            ),
+            // 只有 Admin Gateway 连 Push Proxy 的管理员入口；API Gateway 拨 Push Proxy 用自己的
+            // `FLARE_CORE_API_GATEWAY_GRPC_PUSH_PROXY_URL`，这两项在 API 作用域不读、恒为缺省。
+            push_proxy_service_url: admin_env_or(
+                source,
+                scope,
+                "GRPC_PUSH_PROXY_SERVICE_URL",
+                &discovery_route_authority(PUSH_PROXY),
+            ),
+            media_static_fallback: env_or(
+                source,
+                scope,
+                "GRPC_MEDIA_STATIC_FALLBACK",
+                "http://127.0.0.1:60081",
+            ),
+            message_ingest_static_fallback: env_or(
+                source,
+                scope,
+                "GRPC_MESSAGE_INGEST_STATIC_FALLBACK",
+                "http://127.0.0.1:50182",
+            ),
+            message_orchestrator_static_fallback: env_or(
+                source,
+                scope,
+                "GRPC_MESSAGE_ORCHESTRATOR_STATIC_FALLBACK",
+                "http://127.0.0.1:50181",
+            ),
+            conversation_static_fallback: env_or(
+                source,
+                scope,
+                "GRPC_CONVERSATION_STATIC_FALLBACK",
+                "http://127.0.0.1:50090",
+            ),
+            online_static_fallback: env_or(
+                source,
+                scope,
+                "GRPC_ONLINE_STATIC_FALLBACK",
+                "http://127.0.0.1:50061",
+            ),
+            storage_reader_static_fallback: env_or(
+                source,
+                scope,
+                "GRPC_STORAGE_READER_STATIC_FALLBACK",
+                "http://127.0.0.1:60083",
+            ),
+            push_proxy_static_fallback: admin_env_or(
+                source,
+                scope,
+                "GRPC_PUSH_PROXY_STATIC_FALLBACK",
+                "http://127.0.0.1:50091",
+            ),
+            // 缺省 2 秒，与 StaticChannelPolicy::DEFAULT 一致（以前写 5，却从不生效）。
+            connect_timeout_secs: parse_env(source, scope, "GRPC_CONNECT_TIMEOUT_SECS", "2")?,
+            request_timeout_secs: parse_env(
+                source,
+                scope,
+                "GRPC_REQUEST_TIMEOUT_SECS",
+                scope.default_grpc_request_timeout_secs(),
+            )?,
+        };
+        Ok(grpc)
+    }
+
+    fn tracing_from_source<F>(source: &mut F, scope: GatewayEnvScope) -> Result<TracingConfig>
+    where
+        F: FnMut(&str) -> Option<String>,
+    {
+        let tracing = match scope {
+            GatewayEnvScope::Admin => TracingConfig {
+                enabled: parse_env(source, scope, "TRACING_ENABLED", "true")?,
+                service_name: env_or(
+                    source,
+                    scope,
+                    "TRACING_SERVICE_NAME",
+                    scope.default_tracing_service_name(),
+                ),
+                sample_rate: parse_env(source, scope, "TRACING_SAMPLE_RATE", "1.0")?,
+            },
+            GatewayEnvScope::Api => TracingConfig {
+                enabled: true,
+                service_name: scope.default_tracing_service_name().to_string(),
+                sample_rate: 1.0,
+            },
+        };
+        Ok(tracing)
     }
 
     /// 验证配置

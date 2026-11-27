@@ -29,30 +29,7 @@ impl MediaService {
                 "upload identity does not match authenticated context"
             ));
         }
-        let purpose =
-            Self::user_upload_purpose(&context.metadata, context.namespace, context.business_tag)?;
-        self.validate_public_avatar_payload(&mut context, purpose)
-            .await?;
-        context
-            .metadata
-            .insert("tenant_id".to_string(), tenant_id.to_string());
-        context.metadata.remove(STORAGE_BUCKET_METADATA_KEY);
-        context.metadata.remove(STORAGE_PATH_METADATA_KEY);
-
-        tracing::trace!(
-            file_id = context.file_id,
-            file_name = context.file_name,
-            file_size = context.file_size,
-            user_id = context.user_id,
-            "开始存储媒体文件"
-        );
-
-        let category = Self::ensure_file_category(&mut context);
-        context
-            .metadata
-            .insert(FILE_CATEGORY_METADATA_KEY.to_string(), category.clone());
-        let message_managed = Self::is_message_lifecycle_context(&context);
-        Self::stamp_lifecycle_scope(&mut context.metadata, message_managed);
+        let (purpose, message_managed) = self.prepare_user_upload(&mut context, tenant_id).await?;
 
         let sha256 = self.compute_sha256(context.payload);
         tracing::trace!(
@@ -64,78 +41,18 @@ impl MediaService {
         let scope = self.extract_reference_scope(&context);
         tracing::trace!(file_id = context.file_id, scope = ?scope, "提取引用范围");
 
-        if let Some(store) = &self.metadata_store {
-            tracing::trace!(
-                file_id = context.file_id,
-                "检查数据库中是否已存在相同哈希的文件"
-            );
-            if let Some(mut existing) = store.load_by_hash(ctx, &sha256).await? {
-                tracing::trace!(
-                    file_id = context.file_id,
-                    existing_file_id = existing.file_id,
-                    "发现已存在的文件，使用去重机制"
-                );
-                existing
-                    .metadata
-                    .entry(FILE_CATEGORY_METADATA_KEY.to_string())
-                    .or_insert_with(|| category.clone());
-                if Self::can_reuse_hash_match(&existing, message_managed)
-                    && existing.owner_id.as_deref() == Some(owner_id)
-                    && existing.owner_kind == MediaOwnerKind::User
-                    && existing.purpose == purpose
-                    && matches!(
-                        (existing.access_type, purpose),
-                        (FileAccessType::Public, MediaPurpose::Avatar)
-                            | (FileAccessType::Private, MediaPurpose::General)
-                    )
-                {
-                    if let Some(scope) = scope.as_ref() {
-                        tracing::trace!(file_id = context.file_id, "为已存在的文件创建引用");
-                        self.ensure_reference(ctx, &mut existing, &context, scope)
-                            .await?;
-                    } else {
-                        tracing::trace!(
-                            file_id = context.file_id,
-                            existing_file_id = existing.file_id,
-                            "复用非消息媒体去重结果，不变更引用生命周期"
-                        );
-                        if !Self::is_message_managed_asset(&existing) {
-                            existing.status = MediaAssetStatus::Active;
-                            existing.grace_expires_at = None;
-                            existing
-                                .metadata
-                                .entry(MEDIA_LIFECYCLE_SCOPE_METADATA_KEY.to_string())
-                                .or_insert_with(|| EXTERNAL_MEDIA_LIFECYCLE_SCOPE.to_string());
-                            self.save_and_cache(ctx, &existing).await?;
-                        }
-                    }
-
-                    if let Some(cache) = &self.metadata_cache {
-                        cache.cache_metadata(ctx, &existing).await.ok();
-                    }
-
-                    tracing::trace!(
-                        file_id = context.file_id,
-                        existing_file_id = existing.file_id,
-                        "返回已存在的文件元数据"
-                    );
-                    return Ok(existing);
-                } else {
-                    tracing::trace!(
-                        file_id = context.file_id,
-                        existing_file_id = existing.file_id,
-                        "跳过待归档消息媒体的跨生命周期哈希复用"
-                    );
-                }
-            } else {
-                tracing::trace!(
-                    file_id = context.file_id,
-                    sha256 = &sha256,
-                    "数据库中未找到相同哈希的文件"
-                );
-            }
-        } else {
-            tracing::warn!(file_id = context.file_id, "未配置元数据存储");
+        if let Some(existing) = self
+            .reuse_hash_match(
+                ctx,
+                &context,
+                &sha256,
+                purpose,
+                message_managed,
+                scope.as_ref(),
+            )
+            .await?
+        {
+            return Ok(existing);
         }
 
         let digest = format!("{:x}", md5_compute(context.payload));
@@ -146,117 +63,8 @@ impl MediaService {
         );
         let md5 = Some(digest);
 
-        let mut storage_bucket = self
-            .object_repo
-            .as_ref()
-            .and_then(|repo| repo.bucket_name());
-
-        let (url, cdn_url, storage_path) = if let Some(object_repo) = &self.object_repo {
-            tracing::trace!(file_id = context.file_id, "使用对象存储存储文件");
-            match object_repo.put_object(&context).await {
-                Ok(path) => {
-                    tracing::trace!(
-                        file_id = context.file_id,
-                        object_path = &path,
-                        "文件已存储到对象存储"
-                    );
-
-                    let direct_base = object_repo.base_url();
-                    let cdn = self
-                        .config
-                        .cdn_base_url
-                        .clone()
-                        .or_else(|| object_repo.cdn_base_url());
-                    let mut primary_url = String::new();
-
-                    if object_repo.use_presigned_urls() {
-                        match object_repo
-                            .presign_object(&path, self.config.default_ttl)
-                            .await
-                        {
-                            Ok(value) => primary_url = value,
-                            Err(err) => {
-                                tracing::error!(
-                                    object_path = &path,
-                                    error = %err,
-                                    "生成预签名URL失败，回退到直链"
-                                );
-                                if let Some(base) = &direct_base {
-                                    primary_url = Self::build_full_url(base, &path);
-                                }
-                            }
-                        }
-                    } else if let Some(base) = &direct_base {
-                        primary_url = Self::build_full_url(base, &path);
-                    }
-
-                    if primary_url.is_empty() {
-                        primary_url = path.clone();
-                    }
-
-                    let cdn_url = Self::client_cdn_url(cdn, &path);
-
-                    (primary_url, cdn_url, Some(path))
-                }
-                Err(err) => {
-                    tracing::error!(
-                        file_id = context.file_id,
-                        error = ?err,
-                        "上传对象到媒体存储失败，尝试回退到本地存储"
-                    );
-
-                    if let Some(local_store) = &self.local_store {
-                        let path = local_store.write(&context).await?;
-                        let base = local_store.base_url();
-                        // 对象存储失败后已明确回退到本地文件系统，此时不能再继续返回对象存储 CDN，
-                        // 否则客户端会拿到一条“本地文件已写入、但 URL 仍指向失效 bucket”的错误地址。
-                        let cdn = base.clone();
-                        storage_bucket = None;
-                        (
-                            base.map(|base| Self::build_full_url(&base, &path))
-                                .unwrap_or_default(),
-                            Self::client_cdn_url(cdn, &path),
-                            Some(path),
-                        )
-                    } else {
-                        return Err(err);
-                    }
-                }
-            }
-        } else if let Some(local_store) = &self.local_store {
-            tracing::trace!(file_id = context.file_id, "使用本地存储存储文件");
-            let path = local_store.write(&context).await?;
-            tracing::trace!(
-                file_id = context.file_id,
-                local_path = &path,
-                "文件已存储到本地存储"
-            );
-            let base = local_store.base_url();
-            let cdn = self.config.cdn_base_url.clone().or_else(|| base.clone());
-            (
-                base.map(|base| Self::build_full_url(&base, &path))
-                    .unwrap_or_default(),
-                Self::client_cdn_url(cdn, &path),
-                Some(path),
-            )
-        } else {
-            tracing::error!(file_id = context.file_id, "未配置媒体存储后端");
-            return Err(flare_im_server_runtime::flare_err!(
-                ErrorCode::ConfigurationError,
-                "no media storage backend configured"
-            ));
-        };
-
-        if let Some(ref path) = storage_path {
-            context
-                .metadata
-                .insert(STORAGE_PATH_METADATA_KEY.to_string(), path.clone());
-        }
-        if let Some(ref bucket) = storage_bucket {
-            context
-                .metadata
-                .insert(STORAGE_BUCKET_METADATA_KEY.to_string(), bucket.clone());
-        }
+        let (url, cdn_url, storage_path, storage_bucket) =
+            self.write_media_payload(&mut context).await?;
 
         tracing::trace!(
             file_id = context.file_id,
@@ -316,6 +124,258 @@ impl MediaService {
 
         tracing::trace!(file_id = context.file_id, "文件存储完成");
         Ok(metadata)
+    }
+
+    /// Resolves the upload purpose and stamps tenant, category and lifecycle metadata.
+    /// Returns `(purpose, message_managed)`.
+    async fn prepare_user_upload(
+        &self,
+        context: &mut UploadContext<'_>,
+        tenant_id: &str,
+    ) -> Result<(MediaPurpose, bool)> {
+        let purpose =
+            Self::user_upload_purpose(&context.metadata, context.namespace, context.business_tag)?;
+        self.validate_public_avatar_payload(context, purpose)
+            .await?;
+        context
+            .metadata
+            .insert("tenant_id".to_string(), tenant_id.to_string());
+        context.metadata.remove(STORAGE_BUCKET_METADATA_KEY);
+        context.metadata.remove(STORAGE_PATH_METADATA_KEY);
+
+        tracing::trace!(
+            file_id = context.file_id,
+            file_name = context.file_name,
+            file_size = context.file_size,
+            user_id = context.user_id,
+            "开始存储媒体文件"
+        );
+
+        let category = Self::ensure_file_category(context);
+        context
+            .metadata
+            .insert(FILE_CATEGORY_METADATA_KEY.to_string(), category);
+        let message_managed = Self::is_message_lifecycle_context(context);
+        Self::stamp_lifecycle_scope(&mut context.metadata, message_managed);
+        Ok((purpose, message_managed))
+    }
+
+    /// Returns an existing same-hash asset the caller may reuse, or `None` to store a new copy.
+    async fn reuse_hash_match(
+        &self,
+        ctx: &Context,
+        context: &UploadContext<'_>,
+        sha256: &str,
+        purpose: MediaPurpose,
+        message_managed: bool,
+        scope: Option<&MediaReferenceScope>,
+    ) -> Result<Option<MediaFileMetadata>> {
+        // `prepare_user_upload` verified `user_id` equals the authenticated owner.
+        let owner_id = context.user_id;
+        let Some(store) = &self.metadata_store else {
+            tracing::warn!(file_id = context.file_id, "未配置元数据存储");
+            return Ok(None);
+        };
+        tracing::trace!(
+            file_id = context.file_id,
+            "检查数据库中是否已存在相同哈希的文件"
+        );
+        let Some(mut existing) = store.load_by_hash(ctx, sha256).await? else {
+            tracing::trace!(
+                file_id = context.file_id,
+                sha256 = sha256,
+                "数据库中未找到相同哈希的文件"
+            );
+            return Ok(None);
+        };
+        tracing::trace!(
+            file_id = context.file_id,
+            existing_file_id = existing.file_id,
+            "发现已存在的文件，使用去重机制"
+        );
+        let category = context
+            .metadata
+            .get(FILE_CATEGORY_METADATA_KEY)
+            .cloned()
+            .unwrap_or_default();
+        existing
+            .metadata
+            .entry(FILE_CATEGORY_METADATA_KEY.to_string())
+            .or_insert(category);
+        if !(Self::can_reuse_hash_match(&existing, message_managed)
+            && existing.owner_id.as_deref() == Some(owner_id)
+            && existing.owner_kind == MediaOwnerKind::User
+            && existing.purpose == purpose
+            && matches!(
+                (existing.access_type, purpose),
+                (FileAccessType::Public, MediaPurpose::Avatar)
+                    | (FileAccessType::Private, MediaPurpose::General)
+            ))
+        {
+            tracing::trace!(
+                file_id = context.file_id,
+                existing_file_id = existing.file_id,
+                "跳过待归档消息媒体的跨生命周期哈希复用"
+            );
+            return Ok(None);
+        }
+
+        if let Some(scope) = scope {
+            tracing::trace!(file_id = context.file_id, "为已存在的文件创建引用");
+            self.ensure_reference(ctx, &mut existing, context, scope)
+                .await?;
+        } else {
+            tracing::trace!(
+                file_id = context.file_id,
+                existing_file_id = existing.file_id,
+                "复用非消息媒体去重结果，不变更引用生命周期"
+            );
+            if !Self::is_message_managed_asset(&existing) {
+                existing.status = MediaAssetStatus::Active;
+                existing.grace_expires_at = None;
+                existing
+                    .metadata
+                    .entry(MEDIA_LIFECYCLE_SCOPE_METADATA_KEY.to_string())
+                    .or_insert_with(|| EXTERNAL_MEDIA_LIFECYCLE_SCOPE.to_string());
+                self.save_and_cache(ctx, &existing).await?;
+            }
+        }
+
+        if let Some(cache) = &self.metadata_cache {
+            cache.cache_metadata(ctx, &existing).await.ok();
+        }
+
+        tracing::trace!(
+            file_id = context.file_id,
+            existing_file_id = existing.file_id,
+            "返回已存在的文件元数据"
+        );
+        Ok(Some(existing))
+    }
+
+    /// Writes the payload to object storage (falling back to local) and records the location
+    /// in `context.metadata`. Returns `(url, cdn_url, storage_path, storage_bucket)`.
+    async fn write_media_payload(
+        &self,
+        context: &mut UploadContext<'_>,
+    ) -> Result<(String, String, Option<String>, Option<String>)> {
+        let mut storage_bucket = self
+            .object_repo
+            .as_ref()
+            .and_then(|repo| repo.bucket_name());
+
+        let (url, cdn_url, storage_path) = if let Some(object_repo) = &self.object_repo {
+            tracing::trace!(file_id = context.file_id, "使用对象存储存储文件");
+            match object_repo.put_object(context).await {
+                Ok(path) => {
+                    tracing::trace!(
+                        file_id = context.file_id,
+                        object_path = &path,
+                        "文件已存储到对象存储"
+                    );
+                    let primary_url = self.object_primary_url(object_repo, &path).await;
+                    let cdn = self
+                        .config
+                        .cdn_base_url
+                        .clone()
+                        .or_else(|| object_repo.cdn_base_url());
+                    let cdn_url = Self::client_cdn_url(cdn, &path);
+
+                    (primary_url, cdn_url, Some(path))
+                }
+                Err(err) => {
+                    tracing::error!(
+                        file_id = context.file_id,
+                        error = ?err,
+                        "上传对象到媒体存储失败，尝试回退到本地存储"
+                    );
+
+                    if let Some(local_store) = &self.local_store {
+                        let path = local_store.write(context).await?;
+                        let base = local_store.base_url();
+                        // 对象存储失败后已明确回退到本地文件系统，此时不能再继续返回对象存储 CDN，
+                        // 否则客户端会拿到一条“本地文件已写入、但 URL 仍指向失效 bucket”的错误地址。
+                        let cdn = base.clone();
+                        storage_bucket = None;
+                        (
+                            base.map(|base| Self::build_full_url(&base, &path))
+                                .unwrap_or_default(),
+                            Self::client_cdn_url(cdn, &path),
+                            Some(path),
+                        )
+                    } else {
+                        return Err(err);
+                    }
+                }
+            }
+        } else if let Some(local_store) = &self.local_store {
+            tracing::trace!(file_id = context.file_id, "使用本地存储存储文件");
+            let path = local_store.write(context).await?;
+            tracing::trace!(
+                file_id = context.file_id,
+                local_path = &path,
+                "文件已存储到本地存储"
+            );
+            let base = local_store.base_url();
+            let cdn = self.config.cdn_base_url.clone().or_else(|| base.clone());
+            (
+                base.map(|base| Self::build_full_url(&base, &path))
+                    .unwrap_or_default(),
+                Self::client_cdn_url(cdn, &path),
+                Some(path),
+            )
+        } else {
+            tracing::error!(file_id = context.file_id, "未配置媒体存储后端");
+            return Err(flare_im_server_runtime::flare_err!(
+                ErrorCode::ConfigurationError,
+                "no media storage backend configured"
+            ));
+        };
+
+        if let Some(ref path) = storage_path {
+            context
+                .metadata
+                .insert(STORAGE_PATH_METADATA_KEY.to_string(), path.clone());
+        }
+        if let Some(ref bucket) = storage_bucket {
+            context
+                .metadata
+                .insert(STORAGE_BUCKET_METADATA_KEY.to_string(), bucket.clone());
+        }
+        Ok((url, cdn_url, storage_path, storage_bucket))
+    }
+
+    /// Primary URL for a freshly stored object: presigned when configured, else the direct link,
+    /// else the bare object path.
+    async fn object_primary_url(&self, object_repo: &ObjectRepositoryRef, path: &str) -> String {
+        let direct_base = object_repo.base_url();
+        let mut primary_url = String::new();
+
+        if object_repo.use_presigned_urls() {
+            match object_repo
+                .presign_object(path, self.config.default_ttl)
+                .await
+            {
+                Ok(value) => primary_url = value,
+                Err(err) => {
+                    tracing::error!(
+                        object_path = path,
+                        error = %err,
+                        "生成预签名URL失败，回退到直链"
+                    );
+                    if let Some(base) = &direct_base {
+                        primary_url = Self::build_full_url(base, path);
+                    }
+                }
+            }
+        } else if let Some(base) = &direct_base {
+            primary_url = Self::build_full_url(base, path);
+        }
+
+        if primary_url.is_empty() {
+            primary_url = path.to_string();
+        }
+        primary_url
     }
 
     #[instrument(skip(self, ctx))]
@@ -486,45 +546,10 @@ impl MediaService {
     ) -> Result<PresignedUrl> {
         ctx.ensure_not_cancelled().map_err(map_context_error)?;
         let tenant = require_tenant(ctx)?;
-        let file_id = metadata.file_id.as_str();
         if metadata.owner_kind == MediaOwnerKind::Application {
-            // Application assets are always signed; storage/CDN paths must never escape on failure.
-            let ttl_cap = if tenant::authenticated_user(ctx).is_some() {
-                3600
-            } else {
-                300
-            };
-            let ttl = if expires_in > 0 {
-                expires_in.min(ttl_cap)
-            } else {
-                ttl_cap
-            };
-            let repository = self.object_repo.as_ref().ok_or_else(|| {
-                flare_im_server_runtime::flare_err!(
-                    ErrorCode::ConfigurationError,
-                    "application media storage required"
-                )
-            })?;
-            let path = metadata.storage_path().ok_or_else(|| {
-                flare_im_server_runtime::flare_err!(
-                    ErrorCode::ConfigurationError,
-                    "application media storage path missing"
-                )
-            })?;
-            let url = repository.presign_object(path, ttl).await?;
-            if !is_absolute_http_url(&url) {
-                return Err(flare_im_server_runtime::flare_err!(
-                    ErrorCode::ServiceUnavailable,
-                    "signed application media URL unavailable"
-                ));
-            }
-            self.usage
-                .media_egress(tenant, usage_bytes(metadata.file_size));
-            return Ok(PresignedUrl {
-                url,
-                cdn_url: String::new(),
-                expires_at: Utc::now() + Duration::seconds(ttl),
-            });
+            return self
+                .presign_application_asset(ctx, tenant, metadata, expires_in)
+                .await;
         }
         let expires_in = if expires_in > 0 {
             expires_in
@@ -538,110 +563,13 @@ impl MediaService {
             .map(|s| s.to_string())
             .unwrap_or_else(|| metadata.file_id.clone());
 
-        let mut url = metadata.url.clone();
-        // 历史行里的 cdn_url 可能是空基址拼出的裸 key，只接受绝对 http(s) 地址。
-        let mut cdn_url = metadata.client_cdn_url().to_string();
-
         let stored_in_object_store = metadata.storage_bucket().is_some();
 
-        if stored_in_object_store {
-            if let Some(repo) = &self.object_repo {
-                match metadata.access_type {
-                    FileAccessType::Public => {
-                        if url.is_empty()
-                            && let Some(base) = repo.base_url()
-                        {
-                            url = Self::build_full_url(&base, &object_path);
-                        }
-                        if cdn_url.is_empty()
-                            && let Some(cdn_base) = self
-                                .config
-                                .cdn_base_url
-                                .clone()
-                                .or_else(|| repo.cdn_base_url())
-                        {
-                            cdn_url = Self::build_full_url(&cdn_base, &object_path);
-                        }
-                    }
-                    FileAccessType::Private => {
-                        if repo.use_presigned_urls() {
-                            match repo.presign_object(&object_path, expires_in).await {
-                                Ok(presigned) => url = presigned,
-                                Err(err) => {
-                                    tracing::error!(file_id = file_id, error = %err, "生成预签名URL失败，回退到直链");
-                                    if let Some(base) = repo.base_url() {
-                                        url = Self::build_full_url(&base, &object_path);
-                                    }
-                                }
-                            }
-                        } else if let Some(base) = repo.base_url() {
-                            url = Self::build_full_url(&base, &object_path);
-                        }
-
-                        if cdn_url.is_empty()
-                            && let Some(cdn_base) = self
-                                .config
-                                .cdn_base_url
-                                .clone()
-                                .or_else(|| repo.cdn_base_url())
-                        {
-                            cdn_url = Self::build_full_url(&cdn_base, &object_path);
-                        }
-                    }
-                }
-            }
-        } else if let Some(base) = self.local_store.as_ref().and_then(|store| store.base_url()) {
-            if url.is_empty() {
-                url = Self::build_full_url(&base, &object_path);
-            }
-            if cdn_url.is_empty() {
-                cdn_url = Self::build_full_url(&base, &object_path);
-            }
-        }
-
-        if url.is_empty() {
-            if stored_in_object_store {
-                if let Some(base) = self.object_repo.as_ref().and_then(|repo| repo.base_url()) {
-                    url = Self::build_full_url(&base, &object_path);
-                }
-            } else if let Some(base) = self.local_store.as_ref().and_then(|store| store.base_url())
-            {
-                url = Self::build_full_url(&base, &object_path);
-            }
-        }
-        if url.is_empty() {
-            url = metadata.url.clone();
-        }
-        if url.is_empty() {
-            url = object_path.clone();
-        }
-
-        if cdn_url.is_empty() {
-            if stored_in_object_store {
-                if let Some(base) = self.config.cdn_base_url.clone() {
-                    cdn_url = Self::build_full_url(&base, &object_path);
-                }
-            } else if let Some(base) = self.local_store.as_ref().and_then(|store| store.base_url())
-            {
-                cdn_url = Self::build_full_url(&base, &object_path);
-            }
-        }
-        let final_cdn_url = if cdn_url.is_empty() {
-            if stored_in_object_store {
-                if let Some(base) = self.config.cdn_base_url.clone() {
-                    Self::build_full_url(&base, &object_path)
-                } else {
-                    String::new()
-                }
-            } else if let Some(base) = self.local_store.as_ref().and_then(|store| store.base_url())
-            {
-                Self::build_full_url(&base, &object_path)
-            } else {
-                String::new()
-            }
-        } else {
-            cdn_url
-        };
+        let (url, cdn_url) = self
+            .stored_object_urls(metadata, &object_path, expires_in, stored_in_object_store)
+            .await;
+        let (url, final_cdn_url) =
+            self.fallback_object_urls(metadata, &object_path, stored_in_object_store, url, cdn_url);
         // CDN 地址是给客户端（以及 `/files/{id}` 的 307）直接用的，拼不出绝对地址就不给，
         // 调用方回退到 `url`（私有对象即签名 URL）。
         let final_cdn_url = if is_absolute_http_url(&final_cdn_url) {
@@ -662,6 +590,177 @@ impl MediaService {
             cdn_url: final_cdn_url,
             expires_at,
         })
+    }
+
+    async fn presign_application_asset(
+        &self,
+        ctx: &Context,
+        tenant: &str,
+        metadata: &MediaFileMetadata,
+        expires_in: i64,
+    ) -> Result<PresignedUrl> {
+        // Application assets are always signed; storage/CDN paths must never escape on failure.
+        let ttl_cap = if tenant::authenticated_user(ctx).is_some() {
+            3600
+        } else {
+            300
+        };
+        let ttl = if expires_in > 0 {
+            expires_in.min(ttl_cap)
+        } else {
+            ttl_cap
+        };
+        let repository = self.object_repo.as_ref().ok_or_else(|| {
+            flare_im_server_runtime::flare_err!(
+                ErrorCode::ConfigurationError,
+                "application media storage required"
+            )
+        })?;
+        let path = metadata.storage_path().ok_or_else(|| {
+            flare_im_server_runtime::flare_err!(
+                ErrorCode::ConfigurationError,
+                "application media storage path missing"
+            )
+        })?;
+        let url = repository.presign_object(path, ttl).await?;
+        if !is_absolute_http_url(&url) {
+            return Err(flare_im_server_runtime::flare_err!(
+                ErrorCode::ServiceUnavailable,
+                "signed application media URL unavailable"
+            ));
+        }
+        self.usage
+            .media_egress(tenant, usage_bytes(metadata.file_size));
+        Ok(PresignedUrl {
+            url,
+            cdn_url: String::new(),
+            expires_at: Utc::now() + Duration::seconds(ttl),
+        })
+    }
+
+    /// `(url, cdn_url)` from the backend that holds the object, signing private objects.
+    async fn stored_object_urls(
+        &self,
+        metadata: &MediaFileMetadata,
+        object_path: &str,
+        expires_in: i64,
+        stored_in_object_store: bool,
+    ) -> (String, String) {
+        let file_id = metadata.file_id.as_str();
+        let mut url = metadata.url.clone();
+        // 历史行里的 cdn_url 可能是空基址拼出的裸 key，只接受绝对 http(s) 地址。
+        let mut cdn_url = metadata.client_cdn_url().to_string();
+
+        if stored_in_object_store {
+            if let Some(repo) = &self.object_repo {
+                match metadata.access_type {
+                    FileAccessType::Public => {
+                        if url.is_empty()
+                            && let Some(base) = repo.base_url()
+                        {
+                            url = Self::build_full_url(&base, object_path);
+                        }
+                        if cdn_url.is_empty()
+                            && let Some(cdn_base) = self
+                                .config
+                                .cdn_base_url
+                                .clone()
+                                .or_else(|| repo.cdn_base_url())
+                        {
+                            cdn_url = Self::build_full_url(&cdn_base, object_path);
+                        }
+                    }
+                    FileAccessType::Private => {
+                        if repo.use_presigned_urls() {
+                            match repo.presign_object(object_path, expires_in).await {
+                                Ok(presigned) => url = presigned,
+                                Err(err) => {
+                                    tracing::error!(file_id = file_id, error = %err, "生成预签名URL失败，回退到直链");
+                                    if let Some(base) = repo.base_url() {
+                                        url = Self::build_full_url(&base, object_path);
+                                    }
+                                }
+                            }
+                        } else if let Some(base) = repo.base_url() {
+                            url = Self::build_full_url(&base, object_path);
+                        }
+
+                        if cdn_url.is_empty()
+                            && let Some(cdn_base) = self
+                                .config
+                                .cdn_base_url
+                                .clone()
+                                .or_else(|| repo.cdn_base_url())
+                        {
+                            cdn_url = Self::build_full_url(&cdn_base, object_path);
+                        }
+                    }
+                }
+            }
+        } else if let Some(base) = self.local_store.as_ref().and_then(|store| store.base_url()) {
+            if url.is_empty() {
+                url = Self::build_full_url(&base, object_path);
+            }
+            if cdn_url.is_empty() {
+                cdn_url = Self::build_full_url(&base, object_path);
+            }
+        }
+        (url, cdn_url)
+    }
+
+    /// Fills whichever of `(url, cdn_url)` is still empty from the configured base URLs.
+    fn fallback_object_urls(
+        &self,
+        metadata: &MediaFileMetadata,
+        object_path: &str,
+        stored_in_object_store: bool,
+        mut url: String,
+        mut cdn_url: String,
+    ) -> (String, String) {
+        if url.is_empty() {
+            if stored_in_object_store {
+                if let Some(base) = self.object_repo.as_ref().and_then(|repo| repo.base_url()) {
+                    url = Self::build_full_url(&base, object_path);
+                }
+            } else if let Some(base) = self.local_store.as_ref().and_then(|store| store.base_url())
+            {
+                url = Self::build_full_url(&base, object_path);
+            }
+        }
+        if url.is_empty() {
+            url = metadata.url.clone();
+        }
+        if url.is_empty() {
+            url = object_path.to_string();
+        }
+
+        if cdn_url.is_empty() {
+            if stored_in_object_store {
+                if let Some(base) = self.config.cdn_base_url.clone() {
+                    cdn_url = Self::build_full_url(&base, object_path);
+                }
+            } else if let Some(base) = self.local_store.as_ref().and_then(|store| store.base_url())
+            {
+                cdn_url = Self::build_full_url(&base, object_path);
+            }
+        }
+        let final_cdn_url = if cdn_url.is_empty() {
+            if stored_in_object_store {
+                if let Some(base) = self.config.cdn_base_url.clone() {
+                    Self::build_full_url(&base, object_path)
+                } else {
+                    String::new()
+                }
+            } else if let Some(base) = self.local_store.as_ref().and_then(|store| store.base_url())
+            {
+                Self::build_full_url(&base, object_path)
+            } else {
+                String::new()
+            }
+        } else {
+            cdn_url
+        };
+        (url, final_cdn_url)
     }
 
     /// `POST /api/v1/medias/upload-url`：给出调用方租户下的一个对象位置。

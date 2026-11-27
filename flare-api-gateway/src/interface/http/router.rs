@@ -246,8 +246,92 @@ pub fn create_router(clients: Arc<GrpcClients>) -> Router {
 
 /// 创建 public API Gateway 路由。
 pub fn create_public_router(clients: Arc<GrpcClients>) -> Router {
-    // Media API 路由
-    let media_router = Router::new()
+    let media_router = media_routes(&clients);
+
+    // Message API 路由
+    let message_router = Router::new()
+        .route("/send", post(message_handler::send_message))
+        .route(
+            "/events/custom",
+            post(message_handler::execute_custom_event),
+        )
+        .route("/recall", post(message_handler::recall_message))
+        .route(
+            "/read-summaries",
+            post(read_receipt_handler::get_message_read_summaries),
+        )
+        .route("/readers", get(read_receipt_handler::list_message_readers))
+        .layer(axum::Extension(clients.clone()))
+        .route_layer(middleware::from_fn(gateway_auth_middleware));
+
+    // Conversation API 路由
+    let conversation_router = Router::new()
+        .route("/", get(conversation_handler::list_conversations))
+        .route(
+            "/participants",
+            get(conversation_handler::list_conversation_participants),
+        )
+        .route(
+            "/participants/manage",
+            post(conversation_handler::manage_participants),
+        )
+        .layer(axum::Extension(clients.clone()))
+        .route_layer(middleware::from_fn(gateway_auth_middleware));
+
+    let presence_router = presence_routes(&clients);
+
+    // Device API 路由：设备推送令牌。用户/租户只取自 IM 令牌，Push Proxy 客户端由启动层以
+    // Extension 注入。
+    let device_router = Router::new()
+        .route(
+            "/{device_id}/push-token",
+            put(push_token_handler::register_push_token)
+                .get(push_token_handler::inspect_push_token),
+        )
+        .route_layer(middleware::from_fn(gateway_auth_middleware));
+
+    let capability_router = Router::new()
+        .route("/dispatch", post(super::capability_handler::dispatch))
+        .layer(axum::extract::DefaultBodyLimit::max(70 * 1024))
+        .route_layer(middleware::from_fn(gateway_auth_middleware));
+
+    // 主路由
+    // 签发/刷新是"拿 token 之前"的接口，不能套 bearer 中间件；自己的鉴权（app 凭据 / 联调开关 /
+    // 刷新用旧 token）在 handler 里做。生命周期实现不在网关（GATEWAY_SPEC 第 3 节）。
+    let auth_router = Router::new()
+        .route("/tokens", post(auth_handler::issue_token))
+        .route("/tokens/refresh", post(auth_handler::refresh_token))
+        .route("/revoke", post(auth_handler::revoke_user));
+
+    let api_router = Router::new()
+        .route(
+            "/api/v1/push/bindings/revoke",
+            post(push_token_handler::revoke_push_token)
+                .layer(axum::extract::DefaultBodyLimit::max(512)),
+        )
+        // 推送到达回执：与设备推送令牌同一套鉴权（用户与租户只取自 IM 令牌）。
+        .route(
+            "/api/v1/push/receipts",
+            post(push_receipt_handler::report_push_receipts)
+                .layer(axum::extract::DefaultBodyLimit::max(
+                    push_receipt_handler::RECEIPTS_BODY_LIMIT,
+                ))
+                .route_layer(middleware::from_fn(gateway_auth_middleware)),
+        )
+        .nest("/api/v1/auth", auth_router)
+        .nest("/api/v1/capabilities", capability_router)
+        .nest("/api/v1/medias", media_router)
+        .nest("/api/v1/messages", message_router)
+        .nest("/api/v1/conversations", conversation_router)
+        .nest("/api/v1/presence", presence_router)
+        .nest("/api/v1/devices", device_router);
+
+    compose_router(api_router)
+}
+
+/// Media API 路由。
+fn media_routes(clients: &Arc<GrpcClients>) -> Router {
+    Router::new()
         .route("/files/{file_id}", get(media_handler::serve_file))
         .route("/upload-url", post(media_handler::generate_upload_url))
         .route("/upload-file", post(media_handler::upload_file))
@@ -298,40 +382,12 @@ pub fn create_public_router(clients: Arc<GrpcClients>) -> Router {
         .route("/process-video", post(media_handler::process_video))
         .layer(axum::Extension(clients.clone()))
         .route_layer(middleware::from_fn(media_handler::require_media_identity))
-        .route_layer(middleware::from_fn(gateway_auth_middleware));
+        .route_layer(middleware::from_fn(gateway_auth_middleware))
+}
 
-    // Message API 路由
-    let message_router = Router::new()
-        .route("/send", post(message_handler::send_message))
-        .route(
-            "/events/custom",
-            post(message_handler::execute_custom_event),
-        )
-        .route("/recall", post(message_handler::recall_message))
-        .route(
-            "/read-summaries",
-            post(read_receipt_handler::get_message_read_summaries),
-        )
-        .route("/readers", get(read_receipt_handler::list_message_readers))
-        .layer(axum::Extension(clients.clone()))
-        .route_layer(middleware::from_fn(gateway_auth_middleware));
-
-    // Conversation API 路由
-    let conversation_router = Router::new()
-        .route("/", get(conversation_handler::list_conversations))
-        .route(
-            "/participants",
-            get(conversation_handler::list_conversation_participants),
-        )
-        .route(
-            "/participants/manage",
-            post(conversation_handler::manage_participants),
-        )
-        .layer(axum::Extension(clients.clone()))
-        .route_layer(middleware::from_fn(gateway_auth_middleware));
-
-    // Presence API 路由
-    let presence_router = Router::new()
+/// Presence API 路由。
+fn presence_routes(clients: &Arc<GrpcClients>) -> Router {
+    Router::new()
         .route("/users/{user_id}", get(presence_handler::get_user_presence))
         .route(
             "/users/{user_id}/devices",
@@ -348,55 +404,7 @@ pub fn create_public_router(clients: Arc<GrpcClients>) -> Router {
         )
         .route("/logout", post(presence_handler::logout_presence))
         .layer(axum::Extension(clients.clone()))
-        .route_layer(middleware::from_fn(gateway_auth_middleware));
-
-    // Device API 路由：设备推送令牌。用户/租户只取自 IM 令牌，Push Proxy 客户端由启动层以
-    // Extension 注入。
-    let device_router = Router::new()
-        .route(
-            "/{device_id}/push-token",
-            put(push_token_handler::register_push_token)
-                .get(push_token_handler::inspect_push_token),
-        )
-        .route_layer(middleware::from_fn(gateway_auth_middleware));
-
-    let capability_router = Router::new()
-        .route("/dispatch", post(super::capability_handler::dispatch))
-        .layer(axum::extract::DefaultBodyLimit::max(70 * 1024))
-        .route_layer(middleware::from_fn(gateway_auth_middleware));
-
-    // 主路由
-    // 签发/刷新是"拿 token 之前"的接口，不能套 bearer 中间件；自己的鉴权（app 凭据 / 联调开关 /
-    // 刷新用旧 token）在 handler 里做。生命周期实现不在网关（GATEWAY_SPEC 第 3 节）。
-    let auth_router = Router::new()
-        .route("/tokens", post(auth_handler::issue_token))
-        .route("/tokens/refresh", post(auth_handler::refresh_token))
-        .route("/revoke", post(auth_handler::revoke_user));
-
-    let api_router = Router::new()
-        .route(
-            "/api/v1/push/bindings/revoke",
-            post(push_token_handler::revoke_push_token)
-                .layer(axum::extract::DefaultBodyLimit::max(512)),
-        )
-        // 推送到达回执：与设备推送令牌同一套鉴权（用户与租户只取自 IM 令牌）。
-        .route(
-            "/api/v1/push/receipts",
-            post(push_receipt_handler::report_push_receipts)
-                .layer(axum::extract::DefaultBodyLimit::max(
-                    push_receipt_handler::RECEIPTS_BODY_LIMIT,
-                ))
-                .route_layer(middleware::from_fn(gateway_auth_middleware)),
-        )
-        .nest("/api/v1/auth", auth_router)
-        .nest("/api/v1/capabilities", capability_router)
-        .nest("/api/v1/medias", media_router)
-        .nest("/api/v1/messages", message_router)
-        .nest("/api/v1/conversations", conversation_router)
-        .nest("/api/v1/presence", presence_router)
-        .nest("/api/v1/devices", device_router);
-
-    compose_router(api_router)
+        .route_layer(middleware::from_fn(gateway_auth_middleware))
 }
 
 /// 对外 HTTP 的 CORS 策略：允许任意来源、方法与请求头，暴露全部应答头

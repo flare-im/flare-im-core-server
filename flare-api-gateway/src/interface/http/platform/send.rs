@@ -64,26 +64,8 @@ pub(super) async fn send(
         Err(_) => return unavailable(),
     };
     let client_id = input.client_msg_id.to_string();
-    let origin_header = flare_im_core_service_kit::platform_send::ORIGIN_CONTEXT_HEADER;
-    let request_id = if let Some(token) = headers.get(origin_header) {
-        let claims = state
-            .origin_verifier
-            .as_ref()
-            .and_then(|v| token.to_str().ok().and_then(|s| v.verify(s).ok()));
-        let Some(claims) = claims.filter(|c| {
-            c.actor_type == SignedActorType::Service
-                && c.kid == flare_im_server_runtime::auth::kid::GATEWAY
-                && c.tenant_id == app
-                && c.actor_id == key.service_account_id
-                && c.credential_id.as_deref() == Some(key.key_id.as_str())
-                && c.roles == [SYSTEM_MESSAGE_SCOPE]
-                && headers.get_all(origin_header).iter().count() == 1
-        }) else {
-            return unavailable();
-        };
-        claims.request_id
-    } else {
-        uuid::Uuid::new_v4().to_string()
+    let Some(request_id) = origin_request_id(&state, &headers, &app, &key) else {
+        return unavailable();
     };
     let identity = SignedContextIdentity::new(
         SignedActorType::Service,
@@ -97,26 +79,13 @@ pub(super) async fn send(
         Ok(t) => t,
         Err(_) => return unavailable(),
     };
-    let message = Message {
-        client_msg_id: client_id.clone(),
-        conversation_id: conversation.clone(),
-        channel_id: channel.into(),
-        sender_id: key.service_account_id,
-        source: MessageSource::System as i32,
-        message_type: MessageType::System as i32,
-        conversation_type: ConversationType::Group as i32,
-        created_at: chrono::Utc::now().timestamp_millis(),
-        status: MessageStatus::Sent as i32,
-        content: Some(MessageContent {
-            content: Some(Content::System(SystemContent {
-                event_kind: format!("platform.{}", input.kind),
-                body: input.body,
-                attributes: Default::default(),
-                payload: vec![],
-            })),
-        }),
-        ..Default::default()
-    };
+    let message = system_message(
+        &client_id,
+        &conversation,
+        channel,
+        key.service_account_id,
+        &input,
+    );
     let mut request = tonic::Request::new(SendSystemMessageRequest {
         conversation_id: conversation,
         message: Some(message),
@@ -162,6 +131,65 @@ pub(super) async fn send(
             ticket.settle(Outcome::Failure);
             unavailable()
         }
+    }
+}
+
+/// A forwarded origin context must bind to exactly this key and scope; otherwise a fresh id.
+fn origin_request_id(
+    state: &PlatformState,
+    headers: &HeaderMap,
+    app: &str,
+    key: &AuthorizedApiKey,
+) -> Option<String> {
+    let origin_header = flare_im_core_service_kit::platform_send::ORIGIN_CONTEXT_HEADER;
+    if let Some(token) = headers.get(origin_header) {
+        let claims = state
+            .origin_verifier
+            .as_ref()
+            .and_then(|v| token.to_str().ok().and_then(|s| v.verify(s).ok()));
+        let Some(claims) = claims.filter(|c| {
+            c.actor_type == SignedActorType::Service
+                && c.kid == flare_im_server_runtime::auth::kid::GATEWAY
+                && c.tenant_id == app
+                && c.actor_id == key.service_account_id
+                && c.credential_id.as_deref() == Some(key.key_id.as_str())
+                && c.roles == [SYSTEM_MESSAGE_SCOPE]
+                && headers.get_all(origin_header).iter().count() == 1
+        }) else {
+            return None;
+        };
+        Some(claims.request_id)
+    } else {
+        Some(uuid::Uuid::new_v4().to_string())
+    }
+}
+
+fn system_message(
+    client_id: &str,
+    conversation: &str,
+    channel: &str,
+    sender_id: String,
+    input: &Input,
+) -> Message {
+    Message {
+        client_msg_id: client_id.to_string(),
+        conversation_id: conversation.to_string(),
+        channel_id: channel.into(),
+        sender_id,
+        source: MessageSource::System as i32,
+        message_type: MessageType::System as i32,
+        conversation_type: ConversationType::Group as i32,
+        created_at: chrono::Utc::now().timestamp_millis(),
+        status: MessageStatus::Sent as i32,
+        content: Some(MessageContent {
+            content: Some(Content::System(SystemContent {
+                event_kind: format!("platform.{}", input.kind),
+                body: input.body.clone(),
+                attributes: Default::default(),
+                payload: vec![],
+            })),
+        }),
+        ..Default::default()
     }
 }
 

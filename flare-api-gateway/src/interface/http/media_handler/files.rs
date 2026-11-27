@@ -132,26 +132,7 @@ pub async fn serve_file(
         .info
         .ok_or_else(|| GatewayError::not_found("File info not found"))?;
 
-    let requested_headers: HashMap<String, String> = [
-        ("Content-Type", options.content_type.clone()),
-        ("Cache-Control", options.cache_control.clone()),
-    ]
-    .into_iter()
-    .filter_map(|(name, value)| value.map(|value| (name.to_string(), value)))
-    .collect();
-    let mut response_options =
-        flare_im_core_contracts::media_response::MediaResponseHeaders::from_request(
-            &requested_headers,
-        )
-        .map_err(media_rpc_error)?;
-    response_options
-        .validate_content_type(&info.mime_type)
-        .map_err(media_rpc_error)?;
-    if options.download {
-        response_options = response_options
-            .with_download(&info.file_name)
-            .map_err(media_rpc_error)?;
-    }
+    let (requested_headers, response_options) = file_response_options(&options, &info)?;
 
     if !info.bucket.trim().is_empty() {
         let url_res = clients
@@ -214,7 +195,48 @@ pub async fn serve_file(
     });
     let body = Body::from_stream(body_stream);
     let mut response = Response::new(body);
-    let response_headers = response.headers_mut();
+    apply_file_headers(response.headers_mut(), &info, response_options)?;
+
+    Ok(response)
+}
+
+/// 调用方要求的应答头：按文件的 MIME 校验，下载时补 Content-Disposition。
+fn file_response_options(
+    options: &ServeFileQuery,
+    info: &FileInfo,
+) -> Result<(
+    HashMap<String, String>,
+    flare_im_core_contracts::media_response::MediaResponseHeaders,
+)> {
+    let requested_headers: HashMap<String, String> = [
+        ("Content-Type", options.content_type.clone()),
+        ("Cache-Control", options.cache_control.clone()),
+    ]
+    .into_iter()
+    .filter_map(|(name, value)| value.map(|value| (name.to_string(), value)))
+    .collect();
+    let mut response_options =
+        flare_im_core_contracts::media_response::MediaResponseHeaders::from_request(
+            &requested_headers,
+        )
+        .map_err(media_rpc_error)?;
+    response_options
+        .validate_content_type(&info.mime_type)
+        .map_err(media_rpc_error)?;
+    if options.download {
+        response_options = response_options
+            .with_download(&info.file_name)
+            .map_err(media_rpc_error)?;
+    }
+    Ok((requested_headers, response_options))
+}
+
+/// 本地流式下载的应答头：缓存、类型、长度与调用方要求的覆盖头。
+fn apply_file_headers(
+    response_headers: &mut axum::http::HeaderMap,
+    info: &FileInfo,
+    response_options: flare_im_core_contracts::media_response::MediaResponseHeaders,
+) -> Result<()> {
     response_headers.insert(
         header::CACHE_CONTROL,
         HeaderValue::from_static("private, max-age=60"),
@@ -253,8 +275,7 @@ pub async fn serve_file(
             );
         }
     }
-
-    Ok(response)
+    Ok(())
 }
 
 #[utoipa::path(

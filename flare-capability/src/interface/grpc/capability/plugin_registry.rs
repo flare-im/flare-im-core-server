@@ -368,6 +368,23 @@ async fn run(
     operation: &str,
     payload: Vec<u8>,
 ) -> Result<(String, Value), Status> {
+    match operation {
+        VERSION_VERIFY | VERSION_REGISTER | VERSION_SET_STATE | VERSION_LIST | VERSION_GET
+        | VERSION_ASSET => run_version(registry, operation, payload).await,
+        WEB_BUNDLE_ATTACH | WEB_BUNDLE_WITHDRAW | WEB_BUNDLE_LIST | DEPLOYMENT_REGISTER
+        | DEPLOYMENT_LIST | DEV_FLAG_APP => run_distribution(registry, operation, payload).await,
+        CONFIG_PUT | CONFIG_GET | STATUS_GET | RUNTIME_APPLY | DATA_CALL | DEV_REGISTER => {
+            run_application(registry, caller, operation, payload).await
+        }
+        _ => Err(Status::unimplemented("unknown plugin registry operation")),
+    }
+}
+
+async fn run_version(
+    registry: &PluginRegistryApi,
+    operation: &str,
+    payload: Vec<u8>,
+) -> Result<(String, Value), Status> {
     let platform = PLATFORM_SCOPE_TENANT.to_owned();
     let value = |serialized: serde_json::Result<Value>| {
         serialized.map_err(|_| Status::internal("plugin registry answer"))
@@ -442,6 +459,20 @@ async fn run(
                 }),
             ))
         }
+        _ => Err(Status::unimplemented("unknown plugin registry operation")),
+    }
+}
+
+async fn run_distribution(
+    registry: &PluginRegistryApi,
+    operation: &str,
+    payload: Vec<u8>,
+) -> Result<(String, Value), Status> {
+    let platform = PLATFORM_SCOPE_TENANT.to_owned();
+    let value = |serialized: serde_json::Result<Value>| {
+        serialized.map_err(|_| Status::internal("plugin registry answer"))
+    };
+    match operation {
         WEB_BUNDLE_ATTACH => {
             let input: WebBundleApproval = parse(&payload)?;
             let row = registry
@@ -487,6 +518,30 @@ async fn run(
                 .map_err(into_status)?;
             Ok((platform, json!({"items": items})))
         }
+        DEV_FLAG_APP => {
+            let input: DevAppFlag = parse(&payload)?;
+            registry
+                .commands
+                .flag_development_app(&input)
+                .await
+                .map_err(into_status)?;
+            Ok((platform, json!({})))
+        }
+        _ => Err(Status::unimplemented("unknown plugin registry operation")),
+    }
+}
+
+async fn run_application(
+    registry: &PluginRegistryApi,
+    caller: &Caller,
+    operation: &str,
+    payload: Vec<u8>,
+) -> Result<(String, Value), Status> {
+    let platform = PLATFORM_SCOPE_TENANT.to_owned();
+    let value = |serialized: serde_json::Result<Value>| {
+        serialized.map_err(|_| Status::internal("plugin registry answer"))
+    };
+    match operation {
         CONFIG_PUT => {
             let input: PutConfig = parse(&payload)?;
             caller.require_application(&input.desired.app_id)?;
@@ -572,15 +627,6 @@ async fn run(
                 .await
                 .map_err(into_status)?;
             Ok((tenant, value(serde_json::to_value(registered))?))
-        }
-        DEV_FLAG_APP => {
-            let input: DevAppFlag = parse(&payload)?;
-            registry
-                .commands
-                .flag_development_app(&input)
-                .await
-                .map_err(into_status)?;
-            Ok((platform, json!({})))
         }
         _ => Err(Status::unimplemented("unknown plugin registry operation")),
     }

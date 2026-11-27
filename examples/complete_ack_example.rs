@@ -3,7 +3,7 @@
 
 use flare_im_core_ack::ack::metrics::{AckMetrics, PerformanceConfig};
 use flare_im_core_ack::ack::{
-    AckModule, AckModuleStats, AckServiceConfig, AckStatus, AckRecord, AckType, ImportanceLevel,
+    AckModule, AckModuleStats, AckRecord, AckServiceConfig, AckStatus, AckType, ImportanceLevel,
 };
 use prometheus::Registry;
 use std::sync::Arc;
@@ -66,30 +66,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // 等待批处理完成
     tokio::time::sleep(tokio::time::Duration::from_millis(200)).await;
 
-    // 查询ACK状态
-    println!("\n--- 查询ACK状态 ---");
-    for ack_info in &ack_infos {
-        let status = ack_module
-            .get_ack_status(&ack_info.tenant_id, &ack_info.message_id, &ack_info.user_id)
-            .await?;
-        if let Some(status) = status {
-            println!(
-                "消息 '{}' 的ACK状态: {:?}",
-                ack_info.message_id, status.status
-            );
-        } else {
-            println!("未找到消息 '{}' 的ACK状态", ack_info.message_id);
-        }
-    }
-
-    // 检查ACK是否存在
-    println!("\n--- 检查ACK存在性 ---");
-    for ack_info in &ack_infos {
-        let exists = ack_module
-            .exists_ack(&ack_info.tenant_id, &ack_info.message_id, &ack_info.user_id)
-            .await?;
-        println!("消息 '{}' 的ACK是否存在: {}", ack_info.message_id, exists);
-    }
+    report_ack_states(&ack_module, &ack_infos).await?;
 
     // 获取模块统计信息
     println!("\n--- 模块统计信息 ---");
@@ -106,7 +83,51 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let performance_config = PerformanceConfig::default();
     println!("性能配置: {:?}", performance_config);
 
-    // 模拟大量ACK处理
+    run_bulk_ack_benchmark(&ack_module).await?;
+
+    // 再次获取统计信息
+    println!("\n--- 更新后的统计信息 ---");
+    let stats = ack_module.get_stats().await?;
+    print_stats(&stats);
+
+    println!("\n=== 示例完成 ===");
+    Ok(())
+}
+
+/// 查询每条 ACK 的状态，并检查是否存在。
+async fn report_ack_states(
+    ack_module: &AckModule,
+    ack_infos: &[AckRecord],
+) -> Result<(), Box<dyn std::error::Error>> {
+    // 查询ACK状态
+    println!("\n--- 查询ACK状态 ---");
+    for ack_info in ack_infos {
+        let status = ack_module
+            .get_ack_status(&ack_info.tenant_id, &ack_info.message_id, &ack_info.user_id)
+            .await?;
+        if let Some(status) = status {
+            println!(
+                "消息 '{}' 的ACK状态: {:?}",
+                ack_info.message_id, status.status
+            );
+        } else {
+            println!("未找到消息 '{}' 的ACK状态", ack_info.message_id);
+        }
+    }
+
+    // 检查ACK是否存在
+    println!("\n--- 检查ACK存在性 ---");
+    for ack_info in ack_infos {
+        let exists = ack_module
+            .exists_ack(&ack_info.tenant_id, &ack_info.message_id, &ack_info.user_id)
+            .await?;
+        println!("消息 '{}' 的ACK是否存在: {}", ack_info.message_id, exists);
+    }
+    Ok(())
+}
+
+/// 模拟大量ACK处理
+async fn run_bulk_ack_benchmark(ack_module: &AckModule) -> Result<(), Box<dyn std::error::Error>> {
     println!("\n--- 批量处理性能测试 ---");
     let start_time = SystemTime::now();
     for i in 0..1000 {
@@ -130,13 +151,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let duration = SystemTime::now().duration_since(start_time)?.as_millis();
     println!("处理1000个ACK耗时: {} ms", duration);
-
-    // 再次获取统计信息
-    println!("\n--- 更新后的统计信息 ---");
-    let stats = ack_module.get_stats().await?;
-    print_stats(&stats);
-
-    println!("\n=== 示例完成 ===");
     Ok(())
 }
 

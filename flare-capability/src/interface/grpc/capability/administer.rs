@@ -149,156 +149,179 @@ async fn dispatch_verified(
         .payload
         .ok_or_else(|| Status::invalid_argument("payload required"))?;
 
+    if let Some(rsp) =
+        dispatch_hook_config(governance, &operation, &payload, actor, &request_id).await?
+    {
+        return Ok(rsp);
+    }
+    if let Some(rsp) =
+        dispatch_hook_tooling(governance, &operation, &payload, actor, &request_id).await?
+    {
+        return Ok(rsp);
+    }
+    Err(Status::unimplemented(format!(
+        "unknown administer operation: {operation}"
+    )))
+}
+
+/// Hook 配置的增删改查与启停。
+async fn dispatch_hook_config(
+    governance: &HookServiceServer,
+    operation: &str,
+    payload: &prost_types::Any,
+    actor: &HookAdministrator,
+    request_id: &str,
+) -> Result<Option<tonic::Response<GenericResponse>>, Status> {
     if operation == "flare.extension.v1.hook_config.create" {
         let inner = CreateHookConfigRequest::decode(payload.value.as_slice())
             .map_err(|e| Status::invalid_argument(format!("decode request: {e}")))?;
         actor.require_scope(&inner.tenant_id, Access::Write)?;
         let rsp = governance
-            .grpc_create_hook_config(trusted_request(inner, actor, &request_id))
+            .grpc_create_hook_config(trusted_request(inner, actor, request_id))
             .await?
             .into_inner();
         return pack_ok(
-            request_id,
+            request_id.to_owned(),
             "type.googleapis.com/flare.capability.v1.CreateHookConfigResponse",
             &rsp,
-        );
+        )
+        .map(Some);
     }
     if operation == "flare.extension.v1.hook_config.get" {
         let inner = GetHookConfigRequest::decode(payload.value.as_slice())
             .map_err(|e| Status::invalid_argument(format!("decode request: {e}")))?;
-        require_hook_scope(governance, &inner.hook_id, actor, &request_id, Access::Read).await?;
+        require_hook_scope(governance, &inner.hook_id, actor, request_id, Access::Read).await?;
         let rsp = governance
-            .grpc_get_hook_config(trusted_request(inner, actor, &request_id))
+            .grpc_get_hook_config(trusted_request(inner, actor, request_id))
             .await?
             .into_inner();
         return pack_ok(
-            request_id,
+            request_id.to_owned(),
             "type.googleapis.com/flare.capability.v1.GetHookConfigResponse",
             &rsp,
-        );
+        )
+        .map(Some);
     }
     if operation == "flare.extension.v1.hook_config.update" {
         let inner = UpdateHookConfigRequest::decode(payload.value.as_slice())
             .map_err(|e| Status::invalid_argument(format!("decode request: {e}")))?;
-        require_hook_scope(
-            governance,
-            &inner.hook_id,
-            actor,
-            &request_id,
-            Access::Write,
-        )
-        .await?;
+        require_hook_scope(governance, &inner.hook_id, actor, request_id, Access::Write).await?;
         let rsp = governance
-            .grpc_update_hook_config(trusted_request(inner, actor, &request_id))
+            .grpc_update_hook_config(trusted_request(inner, actor, request_id))
             .await?
             .into_inner();
         return pack_ok(
-            request_id,
+            request_id.to_owned(),
             "type.googleapis.com/flare.capability.v1.UpdateHookConfigResponse",
             &rsp,
-        );
+        )
+        .map(Some);
     }
     if operation == "flare.extension.v1.hook_config.list" {
         let inner = ListHookConfigsRequest::decode(payload.value.as_slice())
             .map_err(|e| Status::invalid_argument(format!("decode request: {e}")))?;
         actor.require_scope(&inner.tenant_id, Access::Read)?;
         let rsp = governance
-            .grpc_list_hook_configs(trusted_request(inner, actor, &request_id))
+            .grpc_list_hook_configs(trusted_request(inner, actor, request_id))
             .await?
             .into_inner();
         return pack_ok(
-            request_id,
+            request_id.to_owned(),
             "type.googleapis.com/flare.capability.v1.ListHookConfigsResponse",
             &rsp,
-        );
+        )
+        .map(Some);
     }
     if operation == "flare.extension.v1.hook_config.delete" {
         let inner = DeleteHookConfigRequest::decode(payload.value.as_slice())
             .map_err(|e| Status::invalid_argument(format!("decode request: {e}")))?;
-        require_hook_scope(
-            governance,
-            &inner.hook_id,
-            actor,
-            &request_id,
-            Access::Write,
-        )
-        .await?;
+        require_hook_scope(governance, &inner.hook_id, actor, request_id, Access::Write).await?;
         let rsp = governance
-            .grpc_delete_hook_config(trusted_request(inner, actor, &request_id))
+            .grpc_delete_hook_config(trusted_request(inner, actor, request_id))
             .await?
             .into_inner();
         return pack_ok(
-            request_id,
+            request_id.to_owned(),
             "type.googleapis.com/flare.capability.v1.DeleteHookConfigResponse",
             &rsp,
-        );
+        )
+        .map(Some);
     }
     if operation == "flare.extension.v1.hook_config.set_status" {
         let inner = SetHookStatusRequest::decode(payload.value.as_slice())
             .map_err(|e| Status::invalid_argument(format!("decode request: {e}")))?;
-        require_hook_scope(
-            governance,
-            &inner.hook_id,
-            actor,
-            &request_id,
-            Access::Write,
-        )
-        .await?;
+        require_hook_scope(governance, &inner.hook_id, actor, request_id, Access::Write).await?;
         let rsp = governance
-            .grpc_set_hook_status(trusted_request(inner, actor, &request_id))
+            .grpc_set_hook_status(trusted_request(inner, actor, request_id))
             .await?
             .into_inner();
         return pack_ok(
-            request_id,
+            request_id.to_owned(),
             "type.googleapis.com/flare.capability.v1.SetHookStatusResponse",
             &rsp,
-        );
+        )
+        .map(Some);
     }
+    Ok(None)
+}
+
+/// Hook 证据查询、Hook 点与部署目录、试跑。
+async fn dispatch_hook_tooling(
+    governance: &HookServiceServer,
+    operation: &str,
+    payload: &prost_types::Any,
+    actor: &HookAdministrator,
+    request_id: &str,
+) -> Result<Option<tonic::Response<GenericResponse>>, Status> {
     if operation == "flare.extension.v1.hook_config.get_statistics" {
         let inner = GetHookStatisticsRequest::decode(payload.value.as_slice())
             .map_err(|e| Status::invalid_argument(format!("decode request: {e}")))?;
-        require_evidence_scope(governance, &inner.hook_id, actor, &request_id).await?;
+        require_evidence_scope(governance, &inner.hook_id, actor, request_id).await?;
         let rsp = governance
-            .grpc_get_hook_statistics(trusted_request(inner, actor, &request_id))
+            .grpc_get_hook_statistics(trusted_request(inner, actor, request_id))
             .await?
             .into_inner();
         return pack_ok(
-            request_id,
+            request_id.to_owned(),
             "type.googleapis.com/flare.capability.v1.GetHookStatisticsResponse",
             &rsp,
-        );
+        )
+        .map(Some);
     }
     if operation == "flare.extension.v1.hook_config.query_executions" {
         let inner = QueryHookExecutionsRequest::decode(payload.value.as_slice())
             .map_err(|e| Status::invalid_argument(format!("decode request: {e}")))?;
-        require_evidence_scope(governance, &inner.hook_id, actor, &request_id).await?;
+        require_evidence_scope(governance, &inner.hook_id, actor, request_id).await?;
         let rsp = governance
-            .grpc_query_hook_executions(trusted_request(inner, actor, &request_id))
+            .grpc_query_hook_executions(trusted_request(inner, actor, request_id))
             .await?
             .into_inner();
         return pack_ok(
-            request_id,
+            request_id.to_owned(),
             "type.googleapis.com/flare.capability.v1.QueryHookExecutionsResponse",
             &rsp,
-        );
+        )
+        .map(Some);
     }
 
     if operation == HOOK_POINT_LIST {
         return pack_ok(
-            request_id,
+            request_id.to_owned(),
             "type.googleapis.com/flare.capability.v1.ListHookPointsResponse",
             &governance.hook_points(),
-        );
+        )
+        .map(Some);
     }
     if operation == HOOK_PROFILE_LIST {
         // 部署 Hook 的目标是内网地址，不给应用看。
         actor.require_platform(Access::Read)?;
         let rsp = governance.hook_profiles().await?;
         return pack_ok(
-            request_id,
+            request_id.to_owned(),
             "type.googleapis.com/flare.capability.v1.ListHookProfilesResponse",
             &rsp,
-        );
+        )
+        .map(Some);
     }
     if operation == HOOK_CONFIG_TEST {
         let inner = TestHookConfigRequest::decode(payload.value.as_slice())
@@ -306,26 +329,18 @@ async fn dispatch_verified(
         actor.require_platform(Access::Write)?;
         if !inner.hook_id.is_empty() {
             // 平台的写码只能测平台 Hook。
-            require_hook_scope(
-                governance,
-                &inner.hook_id,
-                actor,
-                &request_id,
-                Access::Write,
-            )
-            .await?;
+            require_hook_scope(governance, &inner.hook_id, actor, request_id, Access::Write)
+                .await?;
         }
-        let rsp = governance.test_hook_config(inner, &request_id).await?;
+        let rsp = governance.test_hook_config(inner, request_id).await?;
         return pack_ok(
-            request_id,
+            request_id.to_owned(),
             "type.googleapis.com/flare.capability.v1.TestHookConfigResponse",
             &rsp,
-        );
+        )
+        .map(Some);
     }
-
-    Err(Status::unimplemented(format!(
-        "unknown administer operation: {operation}"
-    )))
+    Ok(None)
 }
 
 fn trusted_request<T>(payload: T, actor: &HookAdministrator, _request_id: &str) -> Request<T> {

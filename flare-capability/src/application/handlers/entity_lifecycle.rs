@@ -158,13 +158,7 @@ impl EntityLifecycleWorker {
     /// Deliver one row (see the module docs).
     pub async fn deliver(&self, task: &LifecycleTask) -> Disposition {
         let now = chrono::Utc::now().timestamp_millis();
-        let retry = |error: &str| {
-            if now.saturating_sub(task.created_at_ms) >= RETENTION.as_millis() as i64 {
-                Disposition::Done(LifecycleOutcome::Abandoned, Some(error.to_owned()))
-            } else {
-                Disposition::Retry(backoff(task.attempts), error.to_owned())
-            }
-        };
+        let retry = |error: &str| retry_disposition(task, now, error);
         if task.reason == UNBOUND_REASON_POST_FAILED {
             let Some(bindings) = &self.bindings else {
                 return retry("plugin entity bindings are not configured");
@@ -196,54 +190,15 @@ impl EntityLifecycleWorker {
         }) else {
             return retry("plugin not enabled for the tenant");
         };
-        let manifest = projected.manifest();
-        let Some(operation) = manifest
-            .client_extensions
-            .contributions
-            .iter()
-            .find(|c| c.kind == UiContributionKind::MessageContent && c.id == task.contribution_id)
-            .and_then(|c| c.entity_lifecycle.as_ref())
-            .map(|lifecycle| lifecycle.unbound.clone())
-        else {
-            return Disposition::Done(
-                LifecycleOutcome::Skipped,
-                Some("the contribution declares no entityLifecycle.unbound".into()),
-            );
+        let (operation, declared_timeout_ms) = match unbound_operation(projected, task) {
+            Ok(found) => found,
+            Err(skipped) => return skipped,
         };
-        let Some(declared) = manifest.operation(&operation) else {
-            return Disposition::Done(
-                LifecycleOutcome::Skipped,
-                Some("the unbound operation is not declared".into()),
-            );
-        };
-        if !projected.grant.approved_operations.contains(&operation) {
-            return Disposition::Done(
-                LifecycleOutcome::Skipped,
-                Some("the installation did not approve the unbound operation".into()),
-            );
-        }
         let timeout = self
             .call_timeout
-            .min(Duration::from_millis(u64::from(declared.timeout_ms)));
+            .min(Duration::from_millis(u64::from(declared_timeout_ms)));
         let request_id = format!("lifecycle-{}", task.id);
-        let claims = PluginSystemCallClaims {
-            tenant_id: task.tenant_id.clone(),
-            plugin_id: projected.grant.plugin_id.clone(),
-            plugin_version: projected.grant.plugin_version.clone(),
-            manifest_digest: projected.grant.manifest_digest.clone(),
-            deployment_id: projected.deployment.deployment_id.clone(),
-            grant_id: projected.grant.grant_id.clone(),
-            grant_revision: projected.grant.revision,
-            configuration_digest: projected.configuration_digest.clone(),
-            operation: operation.clone(),
-            entity: task.entity.clone(),
-            reason: task.reason.clone(),
-            request_id: request_id.clone(),
-            issued_at_ms: now,
-            expires_at_ms: now
-                .saturating_add(timeout.as_millis().min(120_000) as i64)
-                .min(projected.grant.valid_until_ms),
-        };
+        let claims = lifecycle_claims(task, projected, &operation, &request_id, now, timeout);
         let ticket = match self.signer.sign_system(&claims, now) {
             Ok(ticket) => ticket,
             Err(_) => {
@@ -273,48 +228,125 @@ impl EntityLifecycleWorker {
             .await
             .map(|reply| reply.map(|reply| plugin_answer(&call, reply)));
         match outcome {
-            Ok(Ok(answer @ PluginAnswer::Refused { code, .. }))
-                if answer.is_credential_refusal() =>
-            {
-                tracing::error!(
-                    tenant_id = %task.tenant_id,
-                    plugin_id = %task.plugin_id,
-                    entity = %task.entity,
-                    reason = %task.reason,
-                    code = ?code,
-                    "plugin host refused the lifecycle system ticket; the callback did not run (Core signing defect)"
-                );
-                Disposition::Done(
-                    LifecycleOutcome::Abandoned,
-                    Some(format!(
-                        "plugin host refused the system ticket ({code:?}); the callback did not run"
-                    )),
-                )
-            }
-            Ok(Ok(PluginAnswer::Answered(result))) if result.success => {
-                Disposition::Done(LifecycleOutcome::Delivered, None)
-            }
-            Ok(Ok(PluginAnswer::Answered(result))) => Disposition::Done(
-                LifecycleOutcome::Delivered,
-                Some(format!(
-                    "plugin answered {}",
-                    result
-                        .data
-                        .get("errorCode")
-                        .and_then(serde_json::Value::as_str)
-                        .unwrap_or("PLUGIN_REJECTED")
-                )),
-            ),
-            Ok(Ok(PluginAnswer::Refused { code, reason })) => Disposition::Done(
-                LifecycleOutcome::Delivered,
-                Some(format!(
-                    "plugin refused {code:?} {}",
-                    super::remote_dispatch::plugin_error_code(&reason)
-                )),
-            ),
+            Ok(Ok(answer)) => answered_disposition(task, answer),
             Ok(Err(error)) => retry(&error.to_string()),
             Err(_) => retry("plugin lifecycle call deadline exceeded"),
         }
+    }
+}
+
+/// Retried with backoff, or abandoned once the row is older than [`RETENTION`].
+fn retry_disposition(task: &LifecycleTask, now: i64, error: &str) -> Disposition {
+    if now.saturating_sub(task.created_at_ms) >= RETENTION.as_millis() as i64 {
+        Disposition::Done(LifecycleOutcome::Abandoned, Some(error.to_owned()))
+    } else {
+        Disposition::Retry(backoff(task.attempts), error.to_owned())
+    }
+}
+
+/// The `entityLifecycle.unbound` operation the row's contribution declares and the installation
+/// approved, with its declared timeout; otherwise the `skipped` disposition.
+fn unbound_operation(
+    projected: &flare_im_core_capability_core::plugin::runtime::ResolvedPlugin,
+    task: &LifecycleTask,
+) -> std::result::Result<(String, u32), Disposition> {
+    let manifest = projected.manifest();
+    let Some(operation) = manifest
+        .client_extensions
+        .contributions
+        .iter()
+        .find(|c| c.kind == UiContributionKind::MessageContent && c.id == task.contribution_id)
+        .and_then(|c| c.entity_lifecycle.as_ref())
+        .map(|lifecycle| lifecycle.unbound.clone())
+    else {
+        return Err(Disposition::Done(
+            LifecycleOutcome::Skipped,
+            Some("the contribution declares no entityLifecycle.unbound".into()),
+        ));
+    };
+    let Some(declared) = manifest.operation(&operation) else {
+        return Err(Disposition::Done(
+            LifecycleOutcome::Skipped,
+            Some("the unbound operation is not declared".into()),
+        ));
+    };
+    if !projected.grant.approved_operations.contains(&operation) {
+        return Err(Disposition::Done(
+            LifecycleOutcome::Skipped,
+            Some("the installation did not approve the unbound operation".into()),
+        ));
+    }
+    Ok((operation, declared.timeout_ms))
+}
+
+fn lifecycle_claims(
+    task: &LifecycleTask,
+    projected: &flare_im_core_capability_core::plugin::runtime::ResolvedPlugin,
+    operation: &str,
+    request_id: &str,
+    now: i64,
+    timeout: Duration,
+) -> PluginSystemCallClaims {
+    PluginSystemCallClaims {
+        tenant_id: task.tenant_id.clone(),
+        plugin_id: projected.grant.plugin_id.clone(),
+        plugin_version: projected.grant.plugin_version.clone(),
+        manifest_digest: projected.grant.manifest_digest.clone(),
+        deployment_id: projected.deployment.deployment_id.clone(),
+        grant_id: projected.grant.grant_id.clone(),
+        grant_revision: projected.grant.revision,
+        configuration_digest: projected.configuration_digest.clone(),
+        operation: operation.to_owned(),
+        entity: task.entity.clone(),
+        reason: task.reason.clone(),
+        request_id: request_id.to_owned(),
+        issued_at_ms: now,
+        expires_at_ms: now
+            .saturating_add(timeout.as_millis().min(120_000) as i64)
+            .min(projected.grant.valid_until_ms),
+    }
+}
+
+/// The disposition of a call the plugin host answered (see the module docs).
+fn answered_disposition(task: &LifecycleTask, answer: PluginAnswer) -> Disposition {
+    match answer {
+        answer @ PluginAnswer::Refused { code, .. } if answer.is_credential_refusal() => {
+            tracing::error!(
+                tenant_id = %task.tenant_id,
+                plugin_id = %task.plugin_id,
+                entity = %task.entity,
+                reason = %task.reason,
+                code = ?code,
+                "plugin host refused the lifecycle system ticket; the callback did not run (Core signing defect)"
+            );
+            Disposition::Done(
+                LifecycleOutcome::Abandoned,
+                Some(format!(
+                    "plugin host refused the system ticket ({code:?}); the callback did not run"
+                )),
+            )
+        }
+        PluginAnswer::Answered(result) if result.success => {
+            Disposition::Done(LifecycleOutcome::Delivered, None)
+        }
+        PluginAnswer::Answered(result) => Disposition::Done(
+            LifecycleOutcome::Delivered,
+            Some(format!(
+                "plugin answered {}",
+                result
+                    .data
+                    .get("errorCode")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("PLUGIN_REJECTED")
+            )),
+        ),
+        PluginAnswer::Refused { code, reason } => Disposition::Done(
+            LifecycleOutcome::Delivered,
+            Some(format!(
+                "plugin refused {code:?} {}",
+                super::remote_dispatch::plugin_error_code(&reason)
+            )),
+        ),
     }
 }
 

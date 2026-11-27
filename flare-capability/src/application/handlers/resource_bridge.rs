@@ -208,15 +208,7 @@ impl ResourceBridge {
             .iter()
             .find(|p| p.grant.grant_id == claims.grant_id)
             .ok_or_else(denied)?;
-        if claims.tenant_id != snapshot.tenant_id
-            || claims.plugin_id != projected.grant.plugin_id
-            || claims.plugin_version != projected.grant.plugin_version
-            || claims.manifest_digest != projected.grant.manifest_digest
-            || claims.deployment_id != projected.deployment.deployment_id
-            || claims.grant_revision != projected.grant.revision
-            || claims.configuration_digest != projected.configuration_digest
-            || claims.expires_at_ms > projected.grant.valid_until_ms
-        {
+        if !claims_match_projection(&claims, &snapshot, projected) {
             return Err(denied());
         }
         let manifest = projected.manifest();
@@ -266,6 +258,17 @@ impl ResourceBridge {
         {
             return Err(denied());
         }
+        self.reauthorize_after_read(&claims, projected).await?;
+        Ok(result)
+    }
+
+    /// The read's answer goes out only while the call is still allowed: no emergency stop, and
+    /// the same deployment, configuration and grant revision still authorize it.
+    async fn reauthorize_after_read(
+        &self,
+        claims: &flare_im_core_capability_core::plugin::invocation::PluginCallClaims,
+        projected: &ResolvedPlugin,
+    ) -> Result<()> {
         self.policy
             .ensure_not_suspended(&claims.tenant_id, &claims.operation)
             .await?;
@@ -298,8 +301,7 @@ impl ResourceBridge {
                 platform_enabled: true,
                 now_ms: chrono::Utc::now().timestamp_millis(),
             })
-            .map_err(|_| denied())?;
-        Ok(result)
+            .map_err(|_| denied())
     }
 
     /// Events authorize only a membership lookup of their signed actor, under Core's service
@@ -789,6 +791,23 @@ struct Writer {
     /// User calls only: the ticket's conversation, the only one the write may touch.
     conversation_id: Option<String>,
     expires_at_ms: i64,
+}
+
+/// The call ticket names exactly the projected grant, deployment and configuration, and expires
+/// no later than the grant.
+fn claims_match_projection(
+    claims: &flare_im_core_capability_core::plugin::invocation::PluginCallClaims,
+    snapshot: &PluginRuntimeSnapshot,
+    projected: &ResolvedPlugin,
+) -> bool {
+    claims.tenant_id == snapshot.tenant_id
+        && claims.plugin_id == projected.grant.plugin_id
+        && claims.plugin_version == projected.grant.plugin_version
+        && claims.manifest_digest == projected.grant.manifest_digest
+        && claims.deployment_id == projected.deployment.deployment_id
+        && claims.grant_revision == projected.grant.revision
+        && claims.configuration_digest == projected.configuration_digest
+        && claims.expires_at_ms <= projected.grant.valid_until_ms
 }
 
 fn grant_of<'s>(snapshot: &'s PluginRuntimeSnapshot, grant_id: &str) -> Result<&'s ResolvedPlugin> {

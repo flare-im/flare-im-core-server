@@ -122,29 +122,7 @@ impl MediaService {
         file_id: &str,
         file_size: i64,
     ) -> Result<MediaFileMetadata> {
-        let mut metadata_map = session.metadata.clone();
-        metadata_map.remove(crate::domain::model::PUBLIC_AVATAR_METADATA_KEY);
-        if session.actor_kind == UploadActorKind::User && session.purpose == MediaPurpose::Avatar {
-            metadata_map.insert(
-                crate::domain::model::PUBLIC_AVATAR_METADATA_KEY.into(),
-                "true".into(),
-            );
-        }
-        metadata_map.insert(STORAGE_BUCKET_METADATA_KEY.to_string(), bucket.to_string());
-        metadata_map.insert(
-            STORAGE_PATH_METADATA_KEY.to_string(),
-            object_key.to_string(),
-        );
-        if let Some(fingerprint) = session.file_fingerprint.as_ref() {
-            metadata_map
-                .entry("file_fingerprint".to_string())
-                .or_insert_with(|| fingerprint.clone());
-        }
-        if let Some(head_tail_sha256) = session.head_tail_sha256.as_ref() {
-            metadata_map
-                .entry("head_tail_sha256".to_string())
-                .or_insert_with(|| head_tail_sha256.clone());
-        }
+        let mut metadata_map = Self::direct_upload_metadata_map(session, bucket, object_key);
         let empty = [];
         let scope_file_category = session
             .metadata
@@ -171,20 +149,7 @@ impl MediaService {
         Self::stamp_lifecycle_scope(&mut metadata_map, message_managed);
         scope_context.metadata = metadata_map.clone();
 
-        let direct_base = self.object_repo.as_ref().and_then(|repo| repo.base_url());
-        let cdn_base = self.config.cdn_base_url.clone().or_else(|| {
-            self.object_repo
-                .as_ref()
-                .and_then(|repo| repo.cdn_base_url())
-        });
-        let mut url = direct_base
-            .map(|base| Self::build_full_url(&base, object_key))
-            .unwrap_or_else(|| object_key.to_string());
-        let mut cdn_url = Self::client_cdn_url(cdn_base, object_key);
-        if session.actor_kind == UploadActorKind::Staff {
-            url.clear();
-            cdn_url.clear();
-        }
+        let (url, cdn_url) = self.direct_upload_urls(session, object_key);
 
         let (reference_count, status, grace_expires_at) = Self::initial_lifecycle_state(
             message_managed,
@@ -244,6 +209,57 @@ impl MediaService {
         }
 
         Ok(metadata)
+    }
+
+    /// Session metadata plus the storage location and public-avatar marker of the stored object.
+    fn direct_upload_metadata_map(
+        session: &UploadSession,
+        bucket: &str,
+        object_key: &str,
+    ) -> HashMap<String, String> {
+        let mut metadata_map = session.metadata.clone();
+        metadata_map.remove(crate::domain::model::PUBLIC_AVATAR_METADATA_KEY);
+        if session.actor_kind == UploadActorKind::User && session.purpose == MediaPurpose::Avatar {
+            metadata_map.insert(
+                crate::domain::model::PUBLIC_AVATAR_METADATA_KEY.into(),
+                "true".into(),
+            );
+        }
+        metadata_map.insert(STORAGE_BUCKET_METADATA_KEY.to_string(), bucket.to_string());
+        metadata_map.insert(
+            STORAGE_PATH_METADATA_KEY.to_string(),
+            object_key.to_string(),
+        );
+        if let Some(fingerprint) = session.file_fingerprint.as_ref() {
+            metadata_map
+                .entry("file_fingerprint".to_string())
+                .or_insert_with(|| fingerprint.clone());
+        }
+        if let Some(head_tail_sha256) = session.head_tail_sha256.as_ref() {
+            metadata_map
+                .entry("head_tail_sha256".to_string())
+                .or_insert_with(|| head_tail_sha256.clone());
+        }
+        metadata_map
+    }
+
+    /// `(url, cdn_url)` for a direct upload; staff uploads get none since they are always signed.
+    fn direct_upload_urls(&self, session: &UploadSession, object_key: &str) -> (String, String) {
+        let direct_base = self.object_repo.as_ref().and_then(|repo| repo.base_url());
+        let cdn_base = self.config.cdn_base_url.clone().or_else(|| {
+            self.object_repo
+                .as_ref()
+                .and_then(|repo| repo.cdn_base_url())
+        });
+        let mut url = direct_base
+            .map(|base| Self::build_full_url(&base, object_key))
+            .unwrap_or_else(|| object_key.to_string());
+        let mut cdn_url = Self::client_cdn_url(cdn_base, object_key);
+        if session.actor_kind == UploadActorKind::Staff {
+            url.clear();
+            cdn_url.clear();
+        }
+        (url, cdn_url)
     }
 
     pub(super) async fn save_and_cache(

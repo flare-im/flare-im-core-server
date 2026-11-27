@@ -96,21 +96,7 @@ async fn main() -> Result<()> {
     .with_model(platform.as_str().to_string())
     .with_app_version("1.0.0".to_string());
 
-    // ============================================================
-    // 注册加密器（如果服务端启用了加密，客户端也需要注册）
-    // ============================================================
-    // 注意：在生产环境中，密钥应该从安全配置中读取，不要硬编码
-    // 这里使用与服务端相同的示例密钥（32 字节）
-    let encryption_key = b"01234567890123456789012345678901"; // 32 bytes for AES-256
-    match Aes256GcmEncryptor::new(encryption_key) {
-        Ok(encryptor) => {
-            EncryptionUtil::register_custom(Arc::new(encryptor));
-            info!("🔐 已注册 AES-256-GCM 加密器");
-        }
-        Err(e) => {
-            warn!(error = %e, "无法注册加密器，如果服务端启用加密，连接可能失败");
-        }
-    }
+    register_example_encryptor();
 
     // 解析用户ID和接收方ID
     let (user_id, recipient_id) = resolve_user_and_recipient_id().await;
@@ -122,72 +108,9 @@ async fn main() -> Result<()> {
         "🚀 启动一对一聊天客户端"
     );
 
-    let heartbeat = HeartbeatConfig::default()
-        .with_interval(Duration::from_secs(30))
-        .with_timeout(Duration::from_secs(90));
+    let chat_listener = connect_chat_client(&ws_url, device_info, &user_id, &recipient_id).await?;
 
-    let chat_listener = Arc::new(ChatListener {
-        message_count: Arc::new(std::sync::atomic::AtomicU64::new(0)),
-        user_id: user_id.clone(),
-        recipient_id: recipient_id.clone(),
-        seen_message_ids: Arc::new(std::sync::Mutex::new(std::collections::HashSet::new())),
-        pending_acks: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
-        client: Arc::new(tokio::sync::Mutex::new(None)),
-    });
-
-    // 获取 token（从环境变量或生成测试 token）
-    let token = std::env::var("TOKEN").unwrap_or_else(|_| {
-        // 如果没有提供 token，生成一个测试 token
-        use flare_im_server_runtime::TokenService;
-        let token_service = TokenService::new(
-            std::env::var("TOKEN_SECRET").unwrap_or_else(|_| "insecure-secret".to_string()),
-            "flare-im-core".to_string(),
-            3600,
-        );
-        match token_service.generate_token(&user_id, None, Some("0")) {
-            Ok(t) => {
-                info!("🔑 自动生成测试 token");
-                t
-            }
-            Err(e) => {
-                warn!(?e, "无法生成 token，连接可能失败");
-                String::new()
-            }
-        }
-    });
-
-    // 使用 FlareClientBuilder 构建客户端
-    let mut client_builder = FlareClientBuilder::new(&ws_url)
-        .with_listener(chat_listener.clone() as Arc<dyn MessageListener>)
-        .with_protocol_race(vec![TransportProtocol::WebSocket]) // 只使用 WebSocket，避免协议竞速超时
-        .with_protocol_url(TransportProtocol::WebSocket, ws_url.clone())
-        .with_format(flare_im_transport::common::protocol::SerializationFormat::Protobuf)
-        .with_compression(CompressionAlgorithm::None)
-        .with_device_info(device_info)
-        .with_user_id(user_id.clone())
-        .with_heartbeat(heartbeat)
-        .with_connect_timeout(Duration::from_secs(10));
-
-    // 如果提供了 token，添加到客户端配置
-    if !token.is_empty() {
-        client_builder = client_builder.with_token(token);
-    }
-
-    let client = client_builder.build_with_race().await?;
-
-    // 设置客户端引用到监听器
-    {
-        let mut client_ref = chat_listener.client.lock().await;
-        *client_ref = Some(client);
-    }
-
-    info!("✅ 已连接到 {host}");
-    info!("   当前用户ID: {user_id}");
-    info!("   接收方用户ID: {recipient_id}");
-    info!("   输入聊天内容后回车即可发送，输入 'quit' 或 'exit' 退出");
-    info!("   输入 '/userid' 查看当前用户ID");
-    info!("   输入 '/recipient' 查看接收方ID");
-    info!("   输入 '/help' 查看帮助");
+    log_connected(&host, &user_id, &recipient_id);
 
     let stdin = tokio::io::stdin();
     let mut reader = BufReader::new(stdin);
@@ -230,119 +153,7 @@ async fn main() -> Result<()> {
                             _ => {}
                         }
 
-                        // 发送一对一消息
-                        // 构造消息内容
-                        let text_content = flare_proto::common::TextContent {
-                            text: message.clone(),
-                            mentions: vec![],
-                        };
-
-                        let message_content = flare_proto::common::MessageContent {
-                            content: Some(flare_proto::common::message_content::Content::Text(text_content)),
-                        };
-
-                        // 构造完整的Message对象，将recipient_id作为conversation_id
-                        let created_at = chrono::Utc::now().timestamp_millis();
-
-                        // 使用工具类生成单聊会话ID（格式：1-{hash}）；服务端会在首条消息时自行创建会话，客户端不调用创建会话接口
-                        let conversation_id = generate_single_chat_conversation_id(&user_id, &recipient_id);
-
-                        let mut extra = std::collections::HashMap::new();
-                        extra.insert("recipient_id".to_string(), recipient_id.clone());
-                        extra.insert("source".to_string(), "user".to_string());
-                        extra.insert("conversation_type".to_string(), "single".to_string());
-
-                        // 单聊时 channel_id = 对方 user_id（proto 无 receiver_id 字段）
-                        let msg = flare_proto::common::Message {
-                            server_id: generate_message_id(),
-                            conversation_id: conversation_id.clone(),
-                            client_msg_id: String::new(),
-                            sender_id: user_id.clone(),
-                            source: flare_proto::common::MessageSource::User as i32,
-                            conversation_seq: 0,
-                            created_at,
-                            conversation_type: flare_proto::common::ConversationType::Single as i32,
-                            message_type: flare_proto::common::MessageType::Text as i32,
-                            channel_id: recipient_id.clone(),
-                            content: Some(message_content),
-                            attributes: extra,
-                            ..Default::default()
-                        };
-
-                        // 序列化消息对象
-                        let mut buf = Vec::new();
-                        msg.encode(&mut buf).map_err(|e| flare_im_transport::common::error::TransportError::serialization_error(
-                            format!("Failed to encode message: {}", e)
-                        ))?;
-
-                        // 构建 metadata，包含 conversation_id（Gateway 需要从 metadata 中提取）
-                        let mut metadata = std::collections::HashMap::new();
-                        metadata.insert("conversation_id".to_string(), msg.conversation_id.as_bytes().to_vec());
-
-                        let cmd = send_message(
-                            msg.server_id.clone(),
-                            buf,
-                            Some(metadata),
-                            None,
-                        );
-                        let frame = frame_with_payload_command(cmd, Reliability::AtLeastOnce);
-                        // 记录发送开始时间
-                        let send_start = std::time::Instant::now();
-
-                        // 记录待确认的消息ID
-                        {
-                            let mut pending = chat_listener.pending_acks.lock().unwrap();
-                            pending.insert(msg.server_id.clone(), std::time::Instant::now());
-                        }
-
-                        // 使用较长的超时时间发送消息，确保消息真正发送
-                        let frame_clone = frame.clone();
-                        let listener_clone = chat_listener.clone();
-                        let message_id = msg.server_id.clone();
-                        let recipient_id_clone = recipient_id.clone();
-                        match tokio::time::timeout(
-                            std::time::Duration::from_secs(5), // 5秒超时，确保消息真正发送
-                            async move {
-                                let client_ref = listener_clone.client.lock().await;
-                                if let Some(client) = client_ref.as_ref() {
-                                    debug!("开始发送消息: message_id={}, receiver_id={}", message_id, recipient_id_clone);
-                                    let result = client.send_frame(&frame_clone).await;
-                                    debug!("消息发送完成: message_id={}, result={:?}", message_id, result.is_ok());
-                                    result
-                                } else {
-                                    Err(flare_im_transport::common::error::TransportError::system("Client not initialized".to_string()))
-                                }
-                            }
-                        ).await {
-                            Ok(result) => {
-                                match result {
-                                    Ok(_) => {
-                                        let elapsed = send_start.elapsed();
-                                        info!("消息已发送给 {} (耗时: {:?})", recipient_id, elapsed);
-                                        let now = chrono::Local::now();
-                                        let send_time = format!("{}.{:03}", now.format("%H:%M:%S"), now.timestamp_subsec_millis());
-                                        println!("[{}] 我 → {}: {}", send_time, recipient_id, message);
-                                    }
-                                    Err(err) => {
-                                        let elapsed = send_start.elapsed();
-                                        error!(?err, message_id = %msg.server_id, "发送消息失败 (耗时: {:?})", elapsed);
-                                        eprintln!("❌ 发送失败: {}", err);
-                                        // 移除待确认的消息ID
-                                        let mut pending = chat_listener.pending_acks.lock().unwrap();
-                                        pending.remove(&msg.server_id);
-                                    }
-                                }
-                            }
-                            Err(_) => {
-                                // 超时，消息发送失败
-                                let elapsed = send_start.elapsed();
-                                error!(message_id = %msg.server_id, "消息发送超时 (耗时: {:?})", elapsed);
-                                eprintln!("❌ 发送超时: 消息可能未成功发送");
-                                // 移除待确认的消息ID
-                                let mut pending = chat_listener.pending_acks.lock().unwrap();
-                                pending.remove(&msg.server_id);
-                            }
-                        }
+                        send_chat_message(&chat_listener, &user_id, &recipient_id, message).await?;
 
                     }
                     Err(err) => {
@@ -366,6 +177,252 @@ async fn main() -> Result<()> {
     }
     info!("客户端已断开");
     Ok(())
+}
+
+/// 建监听器并经 WebSocket 连上网关，客户端引用挂到监听器上。
+async fn connect_chat_client(
+    ws_url: &str,
+    device_info: DeviceInfo,
+    user_id: &str,
+    recipient_id: &str,
+) -> Result<Arc<ChatListener>> {
+    let heartbeat = HeartbeatConfig::default()
+        .with_interval(Duration::from_secs(30))
+        .with_timeout(Duration::from_secs(90));
+
+    let chat_listener = Arc::new(ChatListener {
+        message_count: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+        user_id: user_id.to_string(),
+        recipient_id: recipient_id.to_string(),
+        seen_message_ids: Arc::new(std::sync::Mutex::new(std::collections::HashSet::new())),
+        pending_acks: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+        client: Arc::new(tokio::sync::Mutex::new(None)),
+    });
+
+    let token = example_token(user_id);
+
+    // 使用 FlareClientBuilder 构建客户端
+    let mut client_builder = FlareClientBuilder::new(ws_url)
+        .with_listener(chat_listener.clone() as Arc<dyn MessageListener>)
+        .with_protocol_race(vec![TransportProtocol::WebSocket]) // 只使用 WebSocket，避免协议竞速超时
+        .with_protocol_url(TransportProtocol::WebSocket, ws_url.to_string())
+        .with_format(flare_im_transport::common::protocol::SerializationFormat::Protobuf)
+        .with_compression(CompressionAlgorithm::None)
+        .with_device_info(device_info)
+        .with_user_id(user_id.to_string())
+        .with_heartbeat(heartbeat)
+        .with_connect_timeout(Duration::from_secs(10));
+
+    // 如果提供了 token，添加到客户端配置
+    if !token.is_empty() {
+        client_builder = client_builder.with_token(token);
+    }
+
+    let client = client_builder.build_with_race().await?;
+
+    // 设置客户端引用到监听器
+    {
+        let mut client_ref = chat_listener.client.lock().await;
+        *client_ref = Some(client);
+    }
+    Ok(chat_listener)
+}
+
+fn log_connected(host: &str, user_id: &str, recipient_id: &str) {
+    info!("✅ 已连接到 {host}");
+    info!("   当前用户ID: {user_id}");
+    info!("   接收方用户ID: {recipient_id}");
+    info!("   输入聊天内容后回车即可发送，输入 'quit' 或 'exit' 退出");
+    info!("   输入 '/userid' 查看当前用户ID");
+    info!("   输入 '/recipient' 查看接收方ID");
+    info!("   输入 '/help' 查看帮助");
+}
+
+/// 把一行输入作为单聊文本消息发给接收方，等发送结果并打印。
+async fn send_chat_message(
+    chat_listener: &Arc<ChatListener>,
+    user_id: &str,
+    recipient_id: &str,
+    message: String,
+) -> Result<()> {
+    let msg = build_chat_message(user_id, recipient_id, &message);
+
+    // 序列化消息对象
+    let mut buf = Vec::new();
+    msg.encode(&mut buf).map_err(|e| {
+        flare_im_transport::common::error::TransportError::serialization_error(format!(
+            "Failed to encode message: {}",
+            e
+        ))
+    })?;
+
+    // 构建 metadata，包含 conversation_id（Gateway 需要从 metadata 中提取）
+    let mut metadata = std::collections::HashMap::new();
+    metadata.insert(
+        "conversation_id".to_string(),
+        msg.conversation_id.as_bytes().to_vec(),
+    );
+
+    let cmd = send_message(msg.server_id.clone(), buf, Some(metadata), None);
+    let frame = frame_with_payload_command(cmd, Reliability::AtLeastOnce);
+    // 记录发送开始时间
+    let send_start = std::time::Instant::now();
+
+    // 记录待确认的消息ID
+    {
+        let mut pending = chat_listener.pending_acks.lock().unwrap();
+        pending.insert(msg.server_id.clone(), std::time::Instant::now());
+    }
+
+    // 使用较长的超时时间发送消息，确保消息真正发送
+    let frame_clone = frame.clone();
+    let listener_clone = chat_listener.clone();
+    let message_id = msg.server_id.clone();
+    let recipient_id_clone = recipient_id.to_string();
+    match tokio::time::timeout(
+        std::time::Duration::from_secs(5), // 5秒超时，确保消息真正发送
+        async move {
+            let client_ref = listener_clone.client.lock().await;
+            if let Some(client) = client_ref.as_ref() {
+                debug!(
+                    "开始发送消息: message_id={}, receiver_id={}",
+                    message_id, recipient_id_clone
+                );
+                let result = client.send_frame(&frame_clone).await;
+                debug!(
+                    "消息发送完成: message_id={}, result={:?}",
+                    message_id,
+                    result.is_ok()
+                );
+                result
+            } else {
+                Err(flare_im_transport::common::error::TransportError::system(
+                    "Client not initialized".to_string(),
+                ))
+            }
+        },
+    )
+    .await
+    {
+        Ok(result) => {
+            match result {
+                Ok(_) => {
+                    let elapsed = send_start.elapsed();
+                    info!("消息已发送给 {} (耗时: {:?})", recipient_id, elapsed);
+                    let now = chrono::Local::now();
+                    let send_time = format!(
+                        "{}.{:03}",
+                        now.format("%H:%M:%S"),
+                        now.timestamp_subsec_millis()
+                    );
+                    println!("[{}] 我 → {}: {}", send_time, recipient_id, message);
+                }
+                Err(err) => {
+                    let elapsed = send_start.elapsed();
+                    error!(?err, message_id = %msg.server_id, "发送消息失败 (耗时: {:?})", elapsed);
+                    eprintln!("❌ 发送失败: {}", err);
+                    // 移除待确认的消息ID
+                    let mut pending = chat_listener.pending_acks.lock().unwrap();
+                    pending.remove(&msg.server_id);
+                }
+            }
+        }
+        Err(_) => {
+            // 超时，消息发送失败
+            let elapsed = send_start.elapsed();
+            error!(message_id = %msg.server_id, "消息发送超时 (耗时: {:?})", elapsed);
+            eprintln!("❌ 发送超时: 消息可能未成功发送");
+            // 移除待确认的消息ID
+            let mut pending = chat_listener.pending_acks.lock().unwrap();
+            pending.remove(&msg.server_id);
+        }
+    }
+    Ok(())
+}
+
+/// 单聊文本消息：channel_id 是对方 user_id。
+fn build_chat_message(user_id: &str, recipient_id: &str, message: &str) -> ProtoMessage {
+    // 发送一对一消息
+    // 构造消息内容
+    let text_content = flare_proto::common::TextContent {
+        text: message.to_string(),
+        mentions: vec![],
+    };
+
+    let message_content = flare_proto::common::MessageContent {
+        content: Some(flare_proto::common::message_content::Content::Text(
+            text_content,
+        )),
+    };
+
+    // 构造完整的Message对象，将recipient_id作为conversation_id
+    let created_at = chrono::Utc::now().timestamp_millis();
+
+    // 使用工具类生成单聊会话ID（格式：1-{hash}）；服务端会在首条消息时自行创建会话，客户端不调用创建会话接口
+    let conversation_id = generate_single_chat_conversation_id(user_id, recipient_id);
+
+    let mut extra = std::collections::HashMap::new();
+    extra.insert("recipient_id".to_string(), recipient_id.to_string());
+    extra.insert("source".to_string(), "user".to_string());
+    extra.insert("conversation_type".to_string(), "single".to_string());
+
+    // 单聊时 channel_id = 对方 user_id（proto 无 receiver_id 字段）
+    let msg = flare_proto::common::Message {
+        server_id: generate_message_id(),
+        conversation_id: conversation_id.clone(),
+        client_msg_id: String::new(),
+        sender_id: user_id.to_string(),
+        source: flare_proto::common::MessageSource::User as i32,
+        conversation_seq: 0,
+        created_at,
+        conversation_type: flare_proto::common::ConversationType::Single as i32,
+        message_type: flare_proto::common::MessageType::Text as i32,
+        channel_id: recipient_id.to_string(),
+        content: Some(message_content),
+        attributes: extra,
+        ..Default::default()
+    };
+    msg
+}
+fn register_example_encryptor() {
+    // ============================================================
+    // 注册加密器（如果服务端启用了加密，客户端也需要注册）
+    // ============================================================
+    // 注意：在生产环境中，密钥应该从安全配置中读取，不要硬编码
+    // 这里使用与服务端相同的示例密钥（32 字节）
+    let encryption_key = b"01234567890123456789012345678901"; // 32 bytes for AES-256
+    match Aes256GcmEncryptor::new(encryption_key) {
+        Ok(encryptor) => {
+            EncryptionUtil::register_custom(Arc::new(encryptor));
+            info!("🔐 已注册 AES-256-GCM 加密器");
+        }
+        Err(e) => {
+            warn!(error = %e, "无法注册加密器，如果服务端启用加密，连接可能失败");
+        }
+    }
+}
+
+/// 获取 token（从环境变量或生成测试 token）
+fn example_token(user_id: &str) -> String {
+    std::env::var("TOKEN").unwrap_or_else(|_| {
+        // 如果没有提供 token，生成一个测试 token
+        use flare_im_server_runtime::TokenService;
+        let token_service = TokenService::new(
+            std::env::var("TOKEN_SECRET").unwrap_or_else(|_| "insecure-secret".to_string()),
+            "flare-im-core".to_string(),
+            3600,
+        );
+        match token_service.generate_token(user_id, None, Some("0")) {
+            Ok(t) => {
+                info!("🔑 自动生成测试 token");
+                t
+            }
+            Err(e) => {
+                warn!(?e, "无法生成 token，连接可能失败");
+                String::new()
+            }
+        }
+    })
 }
 
 fn print_help() {

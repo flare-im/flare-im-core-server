@@ -384,6 +384,13 @@ impl FlareAppConfig {
             }
         }
 
+        self.validate_edge_service_references()?;
+        self.validate_message_service_references()?;
+        self.validate_storage_service_references()?;
+        Ok(())
+    }
+
+    fn validate_edge_service_references(&self) -> Result<()> {
         // 验证接入网关配置
         if let Some(cfg) = &self.services.access_gateway {
             if let Some(token_store) = &cfg.token_store {
@@ -470,6 +477,10 @@ impl FlareAppConfig {
             })?;
         }
 
+        Ok(())
+    }
+
+    fn validate_message_service_references(&self) -> Result<()> {
         // 验证消息编排服务配置
         if let Some(cfg) = &self.services.message_orchestrator {
             if let Some(jetstream) = &cfg.jetstream {
@@ -529,6 +540,10 @@ impl FlareAppConfig {
             })?;
         }
 
+        Ok(())
+    }
+
+    fn validate_storage_service_references(&self) -> Result<()> {
         // 验证存储读取服务配置
         if let Some(cfg) = &self.services.storage_reader {
             if let Some(redis) = &cfg.redis {

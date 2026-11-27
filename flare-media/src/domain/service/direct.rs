@@ -97,54 +97,20 @@ impl MediaService {
 
         let now = Utc::now();
         let expires_at = now + Duration::seconds(self.config.chunk_ttl_seconds.max(300));
-        let transport_kind = if file_size <= DIRECT_SINGLE_PUT_THRESHOLD_BYTES {
-            DirectUploadTransportKind::SinglePut
-        } else {
-            DirectUploadTransportKind::MultipartPut
-        };
-        let part_size = if transport_kind == DirectUploadTransportKind::SinglePut {
-            file_size.max(1)
-        } else {
-            desired_part_size
-                .max(DIRECT_MULTIPART_MIN_PART_SIZE_BYTES)
-                .min(
-                    self.config
-                        .max_chunk_size_bytes
-                        .max(DIRECT_MULTIPART_MIN_PART_SIZE_BYTES),
-                )
-        };
-        let total_parts = if transport_kind == DirectUploadTransportKind::SinglePut {
-            1
-        } else {
-            ((file_size + part_size - 1) / part_size) as u32
-        };
-
-        let single_part_upload_url = if transport_kind == DirectUploadTransportKind::SinglePut {
-            // 声明的大小签进地址；地址不比会话活得久，会话过期回收后不会再有 PUT 落进来。
-            let session_ttl = (expires_at - now).num_seconds();
-            Some(
-                object_repo
-                    .presign_put_object(
-                        &object_key,
-                        &metadata.mime_type,
-                        file_size,
-                        self.config.default_ttl.min(session_ttl).max(1),
-                    )
-                    .await?,
+        let (transport_kind, part_size, total_parts) =
+            self.direct_transport_plan(file_size, desired_part_size);
+        // 声明的大小签进地址；地址不比会话活得久，会话过期回收后不会再有 PUT 落进来。
+        let session_ttl = (expires_at - now).num_seconds();
+        let (single_part_upload_url, storage_upload_id) = self
+            .open_direct_transport(
+                object_repo,
+                transport_kind,
+                &object_key,
+                &metadata.mime_type,
+                file_size,
+                session_ttl,
             )
-        } else {
-            None
-        };
-
-        let storage_upload_id = if transport_kind == DirectUploadTransportKind::MultipartPut {
-            Some(
-                object_repo
-                    .create_multipart_upload(&object_key, &metadata.mime_type)
-                    .await?,
-            )
-        } else {
-            None
-        };
+            .await?;
 
         let mut metadata_map = metadata.metadata.clone();
         metadata_map.insert("tenant_id".to_string(), tenant_id.to_string());
@@ -176,21 +142,9 @@ impl MediaService {
             actor_id,
             actor_kind,
             purpose,
-            namespace: if metadata.namespace.is_empty() {
-                None
-            } else {
-                Some(metadata.namespace.clone())
-            },
-            business_tag: if metadata.business_tag.is_empty() {
-                None
-            } else {
-                Some(metadata.business_tag.clone())
-            },
-            trace_id: if metadata.trace_id.is_empty() {
-                None
-            } else {
-                Some(metadata.trace_id.clone())
-            },
+            namespace: non_empty(&metadata.namespace),
+            business_tag: non_empty(&metadata.business_tag),
+            trace_id: non_empty(&metadata.trace_id),
             metadata: metadata_map,
             status: UploadSessionStatus::Pending,
             expires_at,
@@ -201,6 +155,64 @@ impl MediaService {
 
         store.create_session(&session).await?;
         Ok(self.direct_state_from_session(&session))
+    }
+
+    /// `(transport_kind, part_size, total_parts)` for a direct upload of `file_size` bytes.
+    fn direct_transport_plan(
+        &self,
+        file_size: i64,
+        desired_part_size: i64,
+    ) -> (DirectUploadTransportKind, i64, u32) {
+        let transport_kind = if file_size <= DIRECT_SINGLE_PUT_THRESHOLD_BYTES {
+            DirectUploadTransportKind::SinglePut
+        } else {
+            DirectUploadTransportKind::MultipartPut
+        };
+        let part_size = if transport_kind == DirectUploadTransportKind::SinglePut {
+            file_size.max(1)
+        } else {
+            desired_part_size
+                .max(DIRECT_MULTIPART_MIN_PART_SIZE_BYTES)
+                .min(
+                    self.config
+                        .max_chunk_size_bytes
+                        .max(DIRECT_MULTIPART_MIN_PART_SIZE_BYTES),
+                )
+        };
+        let total_parts = if transport_kind == DirectUploadTransportKind::SinglePut {
+            1
+        } else {
+            ((file_size + part_size - 1) / part_size) as u32
+        };
+        (transport_kind, part_size, total_parts)
+    }
+
+    /// `(single_part_upload_url, storage_upload_id)`: a signed PUT for single uploads, a
+    /// storage multipart upload otherwise.
+    async fn open_direct_transport(
+        &self,
+        object_repo: &ObjectRepositoryRef,
+        transport_kind: DirectUploadTransportKind,
+        object_key: &str,
+        mime_type: &str,
+        file_size: i64,
+        session_ttl: i64,
+    ) -> Result<(Option<String>, Option<String>)> {
+        if transport_kind == DirectUploadTransportKind::SinglePut {
+            let url = object_repo
+                .presign_put_object(
+                    object_key,
+                    mime_type,
+                    file_size,
+                    self.config.default_ttl.min(session_ttl).max(1),
+                )
+                .await?;
+            return Ok((Some(url), None));
+        }
+        let upload_id = object_repo
+            .create_multipart_upload(object_key, mime_type)
+            .await?;
+        Ok((None, Some(upload_id)))
     }
 
     #[instrument(skip(self, ctx), fields(
@@ -396,34 +408,8 @@ impl MediaService {
         upload_id: &str,
     ) -> Result<MediaFileMetadata> {
         ctx.ensure_not_cancelled().map_err(map_context_error)?;
-        let Some(store) = &self.upload_conversation_store else {
-            return Err(flare_im_server_runtime::flare_err!(
-                ErrorCode::ConfigurationError,
-                "direct upload is not configured"
-            ));
-        };
-        let Some(object_repo) = &self.object_repo else {
-            return Err(flare_im_server_runtime::flare_err!(
-                ErrorCode::ConfigurationError,
-                "object storage is required for direct upload"
-            ));
-        };
-        let mut session = store.get_session(upload_id).await?.ok_or_else(|| {
-            flare_im_server_runtime::flare_err_details!(
-                ErrorCode::MessageNotFound,
-                "upload session not found",
-                format!("upload_id={upload_id}")
-            )
-        })?;
-        Self::authorize_upload_session(ctx, &session)?;
-        self.ensure_direct_session(&session)?;
-        if session.status == UploadSessionStatus::Aborted {
-            // 大小不符被拒、对象又没删掉的分片会话：留给回收任务删对象，不能再完成。
-            return Err(flare_im_server_runtime::flare_err!(
-                ErrorCode::InvalidParameter,
-                "upload session is no longer active; start a new upload"
-            ));
-        }
+        let (store, object_repo, mut session) =
+            self.load_completable_session(ctx, upload_id).await?;
 
         let object_key = session.object_key.clone().ok_or_else(|| {
             flare_im_server_runtime::flare_err!(
@@ -440,10 +426,7 @@ impl MediaService {
 
         // 完成可以重试：上一次已登记文件、只是没删掉会话（或答复丢了）时，原样答复已登记的
         // 文件，不再碰存储，也不重写登记（重写会把其间加上的引用计数清掉）。
-        if let Some(metadata_store) = &self.metadata_store
-            && let Some(registered) = metadata_store.load_metadata(ctx, &file_id).await?
-        {
-            Self::validate_registered_upload(&session, &registered)?;
+        if let Some(registered) = self.load_registered_upload(ctx, &session, &file_id).await? {
             Self::finish_direct_session(store.as_ref(), &mut session).await;
             return Ok(registered);
         }
@@ -451,32 +434,14 @@ impl MediaService {
         let transport_kind = session
             .transport_kind
             .unwrap_or(DirectUploadTransportKind::SinglePut);
-        // 先做不写会话的校验：单次 PUT 的对象已写入且大小与声明一致，分片会话已提交齐全部
-        // 分片。通不过的完成不领取、不续期，反复调用也不能让会话一直续命。
-        if transport_kind == DirectUploadTransportKind::SinglePut {
-            // 对象不存在：调用方还没按地址 PUT 就来完成，是调用方错误。声明大小为 0 的上传
-            // 写入 0 字节对象即可完成，与经 Media 中转的上传一致；其余大小由下面核对。
-            let stat = object_repo.stat_object(&object_key).await?.ok_or_else(|| {
-                flare_im_server_runtime::flare_err!(
-                    ErrorCode::InvalidParameter,
-                    "single put object is missing; upload it before completing"
-                )
-            })?;
-            // 地址已签了长度；存储不校验 signed headers 时这里兜底。删掉写错的对象，
-            // 会话保留，调用方可以在地址有效期内按声明大小重传。删除失败不改变答复：
-            // 会话未完成、文件未登记，对象由回收任务在会话过期后删除。
-            if let Err(err) = Self::ensure_declared_size(&stat, file_size) {
-                if let Err(delete_err) = object_repo.delete_object(&object_key).await {
-                    tracing::warn!(
-                        error = %delete_err,
-                        "failed to delete a single put object of the wrong size; reclaim will retry"
-                    );
-                }
-                return Err(err);
-            }
-        } else {
-            Self::ensure_all_parts_committed(&session)?;
-        }
+        Self::verify_direct_upload_written(
+            object_repo,
+            &session,
+            transport_kind,
+            &object_key,
+            file_size,
+        )
+        .await?;
 
         // 领取完成并续期：合并与登记期间会话不会过期，回收任务领不到它，不会删掉正在合并的
         // 对象；同一会话的另一次完成在租期内得到可重试的拒绝，不会再合并、再登记一次。
@@ -493,10 +458,9 @@ impl MediaService {
                     Some(ErrorCode::MessageNotFound | ErrorCode::InvalidParameter)
                 ) =>
             {
-                if let Some(metadata_store) = &self.metadata_store
-                    && let Some(registered) = metadata_store.load_metadata(ctx, &file_id).await?
+                if let Some(registered) =
+                    self.load_registered_upload(ctx, &session, &file_id).await?
                 {
-                    Self::validate_registered_upload(&session, &registered)?;
                     return Ok(registered);
                 }
                 return Err(err);
@@ -538,6 +502,95 @@ impl MediaService {
                 Err(err)
             }
         }
+    }
+
+    /// Direct upload stores plus the caller's session, which must still be completable.
+    async fn load_completable_session(
+        &self,
+        ctx: &Context,
+        upload_id: &str,
+    ) -> Result<(&UploadSessionStoreRef, &ObjectRepositoryRef, UploadSession)> {
+        let Some(store) = &self.upload_conversation_store else {
+            return Err(flare_im_server_runtime::flare_err!(
+                ErrorCode::ConfigurationError,
+                "direct upload is not configured"
+            ));
+        };
+        let Some(object_repo) = &self.object_repo else {
+            return Err(flare_im_server_runtime::flare_err!(
+                ErrorCode::ConfigurationError,
+                "object storage is required for direct upload"
+            ));
+        };
+        let session = store.get_session(upload_id).await?.ok_or_else(|| {
+            flare_im_server_runtime::flare_err_details!(
+                ErrorCode::MessageNotFound,
+                "upload session not found",
+                format!("upload_id={upload_id}")
+            )
+        })?;
+        Self::authorize_upload_session(ctx, &session)?;
+        self.ensure_direct_session(&session)?;
+        if session.status == UploadSessionStatus::Aborted {
+            // 大小不符被拒、对象又没删掉的分片会话：留给回收任务删对象，不能再完成。
+            return Err(flare_im_server_runtime::flare_err!(
+                ErrorCode::InvalidParameter,
+                "upload session is no longer active; start a new upload"
+            ));
+        }
+        Ok((store, object_repo, session))
+    }
+
+    /// The file an earlier completion of `session` already registered, validated against it.
+    async fn load_registered_upload(
+        &self,
+        ctx: &Context,
+        session: &UploadSession,
+        file_id: &str,
+    ) -> Result<Option<MediaFileMetadata>> {
+        if let Some(metadata_store) = &self.metadata_store
+            && let Some(registered) = metadata_store.load_metadata(ctx, file_id).await?
+        {
+            Self::validate_registered_upload(session, &registered)?;
+            return Ok(Some(registered));
+        }
+        Ok(None)
+    }
+
+    /// Completion checks that do not write the session.
+    async fn verify_direct_upload_written(
+        object_repo: &ObjectRepositoryRef,
+        session: &UploadSession,
+        transport_kind: DirectUploadTransportKind,
+        object_key: &str,
+        file_size: i64,
+    ) -> Result<()> {
+        // 先做不写会话的校验：单次 PUT 的对象已写入且大小与声明一致，分片会话已提交齐全部
+        // 分片。通不过的完成不领取、不续期，反复调用也不能让会话一直续命。
+        if transport_kind != DirectUploadTransportKind::SinglePut {
+            return Self::ensure_all_parts_committed(session);
+        }
+        // 对象不存在：调用方还没按地址 PUT 就来完成，是调用方错误。声明大小为 0 的上传
+        // 写入 0 字节对象即可完成，与经 Media 中转的上传一致；其余大小由下面核对。
+        let stat = object_repo.stat_object(object_key).await?.ok_or_else(|| {
+            flare_im_server_runtime::flare_err!(
+                ErrorCode::InvalidParameter,
+                "single put object is missing; upload it before completing"
+            )
+        })?;
+        // 地址已签了长度；存储不校验 signed headers 时这里兜底。删掉写错的对象，
+        // 会话保留，调用方可以在地址有效期内按声明大小重传。删除失败不改变答复：
+        // 会话未完成、文件未登记，对象由回收任务在会话过期后删除。
+        if let Err(err) = Self::ensure_declared_size(&stat, file_size) {
+            if let Err(delete_err) = object_repo.delete_object(object_key).await {
+                tracing::warn!(
+                    error = %delete_err,
+                    "failed to delete a single put object of the wrong size; reclaim will retry"
+                );
+            }
+            return Err(err);
+        }
+        Ok(())
     }
 
     #[instrument(skip(self, ctx), fields(
@@ -1047,5 +1100,13 @@ impl MediaService {
             "uploaded object size does not match the declared size",
             format!("declared={declared} actual={:?}", stat.size)
         ))
+    }
+}
+
+fn non_empty(value: &str) -> Option<String> {
+    if value.is_empty() {
+        None
+    } else {
+        Some(value.to_string())
     }
 }

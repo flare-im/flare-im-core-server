@@ -73,56 +73,14 @@ async fn main() -> anyhow::Result<()> {
     let business_user_id =
         env::var("BUSINESS_USER_ID").unwrap_or_else(|_| "business-system".to_string());
 
-    let token_service = TokenService::new(token_secret.clone(), "flare-im-core".to_string(), 3600);
-
-    let token = env::var("TOKEN").unwrap_or_else(|_| {
-        match token_service.generate_token(&business_user_id, None, Some(&tenant_id)) {
-            Ok(t) => {
-                info!("🔑 自动生成测试 JWT Token");
-                t
-            }
-            Err(e) => {
-                warn!(?e, "无法生成 token，连接可能失败");
-                String::new()
-            }
-        }
-    });
+    let token = business_token(&token_secret, &business_user_id, &tenant_id);
 
     if token.is_empty() {
         error!("❌ Token 为空，无法连接 API Gateway");
         return Err(anyhow::anyhow!("Token is required"));
     }
 
-    // 连接到 API Gateway
-    info!("📡 连接到 API Gateway: {}", gateway_endpoint);
-    let mut client = match AccessGatewayServiceClient::connect(gateway_endpoint.clone()).await {
-        Ok(client) => {
-            info!("✅ 已连接到 API Gateway");
-            client
-        }
-        Err(e) => {
-            error!(
-                error = %e,
-                endpoint = %gateway_endpoint,
-                "❌ 连接 API Gateway 失败"
-            );
-            eprintln!();
-            eprintln!("💡 提示：");
-            eprintln!("   1. 确保 API Gateway 服务已启动：");
-            eprintln!("      ./scripts/start_server.sh [single|multi]");
-            eprintln!("   2. 检查服务端口是否正确（默认: 50050）");
-            eprintln!("   3. 可以通过环境变量指定其他地址：");
-            eprintln!(
-                "      API_GATEWAY_ENDPOINT=http://localhost:50050 cargo run --example business_push_client"
-            );
-            eprintln!();
-            return Err(anyhow::anyhow!(
-                "Failed to connect to API Gateway at {}: {}",
-                gateway_endpoint,
-                e
-            ));
-        }
-    };
+    let mut client = connect_gateway(&gateway_endpoint).await?;
 
     // 构建推送消息请求
     // 如果 target_user_ids 为空，表示推送给所有在线用户（聊天室广播）
@@ -134,43 +92,12 @@ async fn main() -> anyhow::Result<()> {
         "📤 准备推送消息"
     );
 
-    // 构建 Message（统一消息定义，用于持久化和推送）
-    let now = chrono::Utc::now();
-    let mut extra = std::collections::HashMap::new();
-    extra.insert("source".to_string(), "business_system".to_string());
-    if is_broadcast {
-        extra.insert("chatroom".to_string(), "true".to_string());
-    }
-
-    // 统一使用 "chatroom" 作为 conversation_id，确保所有消息都发送到同一个聊天室
-    // 注意：business_push_client 和 chatroom_client 都使用相同的 conversation_id
-    let conversation_id = "chatroom".to_string();
-
-    extra.insert("business_type".to_string(), "chatroom".to_string());
-    extra.insert("source".to_string(), "system".to_string());
-    extra.insert("conversation_type".to_string(), "group".to_string());
-    extra.insert("tenant_id".to_string(), tenant_id.clone());
-
-    let message = Message {
-        server_id: format!("msg-{}", Uuid::new_v4()),
-        conversation_id: conversation_id.clone(),
-        client_msg_id: String::new(),
-        sender_id: business_user_id.clone(),
-        source: MessageSource::System as i32,
-        conversation_seq: 0,
-        created_at: now.timestamp_millis(),
-        conversation_type: flare_proto::common::ConversationType::Group as i32,
-        message_type: MessageType::Text as i32,
-        content: Some(MessageContent {
-            content: Some(message_content::Content::Text(TextContent {
-                text: message_content.clone(),
-                mentions: Vec::new(),
-            })),
-        }),
-        channel_id: conversation_id.clone(),
-        attributes: extra,
-        ..Default::default()
-    };
+    let message = build_chatroom_message(
+        is_broadcast,
+        &tenant_id,
+        &business_user_id,
+        &message_content,
+    );
 
     // 构建 PushMessageRequest（直接使用 StorageMessage）
     let push_request = PushMessageRequest {
@@ -214,29 +141,7 @@ async fn main() -> anyhow::Result<()> {
                 "✅ 推送请求完成"
             );
 
-            if let Some(stats) = &push_response.result {
-                println!();
-                println!("📊 推送统计:");
-                println!("  在线推送设备数: {}", stats.pushed_device_count);
-                println!("  离线待推送数: {}", stats.offline_pending_count);
-                println!("  window_id: {}", stats.window_id);
-                println!("  耗时: {}ms", elapsed.as_millis());
-            }
-
-            // 显示推送结果详情
-            if !push_response.user_results.is_empty() {
-                println!();
-                println!("📋 推送结果详情:");
-                for result in &push_response.user_results {
-                    let detail = result.result.as_ref();
-                    println!(
-                        "  - {}: 在线设备 {}, 离线待推送 {}",
-                        result.user_id,
-                        detail.map(|r| r.pushed_device_count).unwrap_or(0),
-                        detail.map(|r| r.offline_pending_count).unwrap_or(0)
-                    );
-                }
-            }
+            print_push_response(&push_response, elapsed);
 
             Ok(())
         }
@@ -245,4 +150,131 @@ async fn main() -> anyhow::Result<()> {
             Err(anyhow::anyhow!("Push request failed: {}", e))
         }
     }
+}
+
+/// 连接到 API Gateway，失败时打印排查提示。
+async fn connect_gateway(
+    gateway_endpoint: &str,
+) -> anyhow::Result<AccessGatewayServiceClient<tonic::transport::Channel>> {
+    info!("📡 连接到 API Gateway: {}", gateway_endpoint);
+    let client = match AccessGatewayServiceClient::connect(gateway_endpoint.to_string()).await {
+        Ok(client) => {
+            info!("✅ 已连接到 API Gateway");
+            client
+        }
+        Err(e) => {
+            error!(
+                error = %e,
+                endpoint = %gateway_endpoint,
+                "❌ 连接 API Gateway 失败"
+            );
+            eprintln!();
+            eprintln!("💡 提示：");
+            eprintln!("   1. 确保 API Gateway 服务已启动：");
+            eprintln!("      ./scripts/start_server.sh [single|multi]");
+            eprintln!("   2. 检查服务端口是否正确（默认: 50050）");
+            eprintln!("   3. 可以通过环境变量指定其他地址：");
+            eprintln!(
+                "      API_GATEWAY_ENDPOINT=http://localhost:50050 cargo run --example business_push_client"
+            );
+            eprintln!();
+            return Err(anyhow::anyhow!(
+                "Failed to connect to API Gateway at {}: {}",
+                gateway_endpoint,
+                e
+            ));
+        }
+    };
+    Ok(client)
+}
+
+fn build_chatroom_message(
+    is_broadcast: bool,
+    tenant_id: &str,
+    business_user_id: &str,
+    message_content: &str,
+) -> Message {
+    // 构建 Message（统一消息定义，用于持久化和推送）
+    let now = chrono::Utc::now();
+    let mut extra = std::collections::HashMap::new();
+    extra.insert("source".to_string(), "business_system".to_string());
+    if is_broadcast {
+        extra.insert("chatroom".to_string(), "true".to_string());
+    }
+
+    // 统一使用 "chatroom" 作为 conversation_id，确保所有消息都发送到同一个聊天室
+    // 注意：business_push_client 和 chatroom_client 都使用相同的 conversation_id
+    let conversation_id = "chatroom".to_string();
+
+    extra.insert("business_type".to_string(), "chatroom".to_string());
+    extra.insert("source".to_string(), "system".to_string());
+    extra.insert("conversation_type".to_string(), "group".to_string());
+    extra.insert("tenant_id".to_string(), tenant_id.to_string());
+
+    Message {
+        server_id: format!("msg-{}", Uuid::new_v4()),
+        conversation_id: conversation_id.clone(),
+        client_msg_id: String::new(),
+        sender_id: business_user_id.to_string(),
+        source: MessageSource::System as i32,
+        conversation_seq: 0,
+        created_at: now.timestamp_millis(),
+        conversation_type: flare_proto::common::ConversationType::Group as i32,
+        message_type: MessageType::Text as i32,
+        content: Some(MessageContent {
+            content: Some(message_content::Content::Text(TextContent {
+                text: message_content.to_string(),
+                mentions: Vec::new(),
+            })),
+        }),
+        channel_id: conversation_id.clone(),
+        attributes: extra,
+        ..Default::default()
+    }
+}
+
+/// 显示推送统计与按用户的推送结果详情。
+fn print_push_response(push_response: &PushResponse, elapsed: std::time::Duration) {
+    if let Some(stats) = &push_response.result {
+        println!();
+        println!("📊 推送统计:");
+        println!("  在线推送设备数: {}", stats.pushed_device_count);
+        println!("  离线待推送数: {}", stats.offline_pending_count);
+        println!("  window_id: {}", stats.window_id);
+        println!("  耗时: {}ms", elapsed.as_millis());
+    }
+
+    // 显示推送结果详情
+    if !push_response.user_results.is_empty() {
+        println!();
+        println!("📋 推送结果详情:");
+        for result in &push_response.user_results {
+            let detail = result.result.as_ref();
+            println!(
+                "  - {}: 在线设备 {}, 离线待推送 {}",
+                result.user_id,
+                detail.map(|r| r.pushed_device_count).unwrap_or(0),
+                detail.map(|r| r.offline_pending_count).unwrap_or(0)
+            );
+        }
+    }
+}
+
+/// 环境变量 TOKEN 优先，否则用业务密钥自签一个测试令牌。
+fn business_token(token_secret: &str, business_user_id: &str, tenant_id: &str) -> String {
+    let token_service =
+        TokenService::new(token_secret.to_string(), "flare-im-core".to_string(), 3600);
+
+    env::var("TOKEN").unwrap_or_else(|_| {
+        match token_service.generate_token(business_user_id, None, Some(tenant_id)) {
+            Ok(t) => {
+                info!("🔑 自动生成测试 JWT Token");
+                t
+            }
+            Err(e) => {
+                warn!(?e, "无法生成 token，连接可能失败");
+                String::new()
+            }
+        }
+    })
 }

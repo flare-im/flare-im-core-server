@@ -163,33 +163,15 @@ impl MessageEventHandler {
             .operation(&subscription.operation)
             .ok_or_else(|| ConsumerError::DeadLetter("plugin event operation missing".into()))?;
         let timeout = Duration::from_millis(u64::from(op.timeout_ms).min(3000));
-        let claims = PluginEventClaims {
-            tenant_id: event.app.clone(),
-            plugin_id: plugin.grant.plugin_id.clone(),
-            plugin_version: plugin.grant.plugin_version.clone(),
-            manifest_digest: plugin.grant.manifest_digest.clone(),
-            deployment_id: plugin.deployment.deployment_id.clone(),
-            grant_id: plugin.grant.grant_id.clone(),
-            grant_revision: plugin.grant.revision,
-            configuration_digest: plugin.configuration_digest.clone(),
-            enabled_features: plugin
-                .features
-                .iter()
-                .filter(|(_, enabled)| **enabled)
-                .map(|(id, _)| id.clone())
-                .collect(),
+        let claims = event_claims(
+            event,
+            plugin,
+            subscription,
+            &bytes,
             active_since_ms,
-            operation: subscription.operation.clone(),
-            event_id: event.id.clone(),
-            request_digest: digest_bytes(&bytes),
-            actor_id: event.data.actor_id.clone(),
-            conversation_id: event.data.conversation_id.clone(),
-            issued_at_ms: now,
-            expires_at_ms: now
-                .saturating_add(30_000)
-                .min(plugin.grant.valid_until_ms)
-                .min(lease),
-        };
+            now,
+            lease,
+        );
         let token = self
             .signer
             .sign_event(&claims, now)
@@ -206,22 +188,64 @@ impl MessageEventHandler {
                 timeout,
             )
             .await
-            .map_err(|error| match error {
-                PluginEventDeliveryError::InvalidTicket => {
-                    ConsumerError::DeadLetter("plugin event ticket".into())
-                }
-                PluginEventDeliveryError::Unavailable => {
-                    ConsumerError::Handler("plugin event endpoint unavailable".into())
-                }
-                PluginEventDeliveryError::CallFailed => {
-                    ConsumerError::Handler("plugin event call failed".into())
-                }
-                PluginEventDeliveryError::NotAcknowledged => {
-                    ConsumerError::Handler("plugin event not acknowledged".into())
-                }
-                PluginEventDeliveryError::Deadline => {
-                    ConsumerError::Handler("plugin event deadline".into())
-                }
-            })
+            .map_err(delivery_error)
+    }
+}
+
+fn event_claims(
+    event: &PluginMessageEvent,
+    plugin: &flare_im_core_capability_core::plugin::runtime::ResolvedPlugin,
+    subscription: &PluginEventSubscription,
+    bytes: &[u8],
+    active_since_ms: i64,
+    now: i64,
+    lease: i64,
+) -> PluginEventClaims {
+    PluginEventClaims {
+        tenant_id: event.app.clone(),
+        plugin_id: plugin.grant.plugin_id.clone(),
+        plugin_version: plugin.grant.plugin_version.clone(),
+        manifest_digest: plugin.grant.manifest_digest.clone(),
+        deployment_id: plugin.deployment.deployment_id.clone(),
+        grant_id: plugin.grant.grant_id.clone(),
+        grant_revision: plugin.grant.revision,
+        configuration_digest: plugin.configuration_digest.clone(),
+        enabled_features: plugin
+            .features
+            .iter()
+            .filter(|(_, enabled)| **enabled)
+            .map(|(id, _)| id.clone())
+            .collect(),
+        active_since_ms,
+        operation: subscription.operation.clone(),
+        event_id: event.id.clone(),
+        request_digest: digest_bytes(bytes),
+        actor_id: event.data.actor_id.clone(),
+        conversation_id: event.data.conversation_id.clone(),
+        issued_at_ms: now,
+        expires_at_ms: now
+            .saturating_add(30_000)
+            .min(plugin.grant.valid_until_ms)
+            .min(lease),
+    }
+}
+
+fn delivery_error(error: PluginEventDeliveryError) -> ConsumerError {
+    match error {
+        PluginEventDeliveryError::InvalidTicket => {
+            ConsumerError::DeadLetter("plugin event ticket".into())
+        }
+        PluginEventDeliveryError::Unavailable => {
+            ConsumerError::Handler("plugin event endpoint unavailable".into())
+        }
+        PluginEventDeliveryError::CallFailed => {
+            ConsumerError::Handler("plugin event call failed".into())
+        }
+        PluginEventDeliveryError::NotAcknowledged => {
+            ConsumerError::Handler("plugin event not acknowledged".into())
+        }
+        PluginEventDeliveryError::Deadline => {
+            ConsumerError::Handler("plugin event deadline".into())
+        }
     }
 }

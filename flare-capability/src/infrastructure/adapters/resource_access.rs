@@ -209,6 +209,126 @@ impl GrpcResourceAccess {
         }
         Err(denied(()))
     }
+
+    async fn participants_page(
+        &self,
+        im: &mut ConversationReadServiceClient<tonic::transport::Channel>,
+        actor: &ResourceActor,
+        cursor: &str,
+        limit: &u32,
+    ) -> Result<Value> {
+        // The plugin cursor is the decimal offset of the next participant
+        // (the protocol allows digits only); Conversation reads a plain
+        // number as an offset in its (joined_at, user_id) order, while its
+        // own keyset cursor never reaches the plugin.
+        let offset = participant_offset(cursor)?;
+        let page = im
+            .list_conversation_participants(
+                self.request(
+                    actor,
+                    ListConversationParticipantsRequest {
+                        conversation_id: actor.conversation_id.clone(),
+                        cursor: if offset == 0 {
+                            String::new()
+                        } else {
+                            offset.to_string()
+                        },
+                        limit: *limit as i32,
+                        include_removed: false,
+                        ext: [
+                            ("skip_meta".to_string(), "1".to_string()),
+                            (
+                                PARTICIPANT_MEMBERS_SCOPE_EXT_KEY.to_string(),
+                                "1".to_string(),
+                            ),
+                        ]
+                        .into(),
+                    },
+                )?,
+            )
+            .await
+            .map_err(|status| resource_status("conversation_participants", status))?
+            .into_inner();
+        if page.conversation_id != actor.conversation_id
+            || page.participants.len() > *limit as usize
+            || (page.has_more && page.participants.is_empty())
+        {
+            return Err(denied(()));
+        }
+        let next_cursor = if page.has_more {
+            offset
+                .checked_add(page.participants.len() as u64)
+                .ok_or_else(|| denied(()))?
+                .to_string()
+        } else {
+            String::new()
+        };
+        serde_json::to_value(ParticipantPage {
+            conversation_id: page.conversation_id,
+            participants: page
+                .participants
+                .into_iter()
+                .map(|p| ParticipantView {
+                    user_id: p.user_id,
+                    roles: p.roles,
+                })
+                .collect(),
+            next_cursor,
+            has_more: page.has_more,
+        })
+        .map_err(denied)
+    }
+
+    async fn business_resource(
+        &self,
+        actor: &ResourceActor,
+        detail: &flare_proto::common::ConversationDetail,
+        read: &ResourceRead,
+    ) -> Result<Value> {
+        let authority = self
+            .resource_authorities
+            .route(&read.capability)
+            .ok_or_else(|| denied(()))?;
+        let channel = resolve_plugin_channel(authority)
+            .await
+            .map_err(dependency_unavailable)?;
+        // The plugin's params travel with the conversation as Core read it for the
+        // member; the authority decides what that conversation means for its resource.
+        let payload = serde_json::to_vec(&ResourceAuthorityRequest {
+            conversation_id: detail.conversation_id.clone(),
+            conversation_type: detail.conversation_type.clone(),
+            channel_id: detail.channel_id.clone(),
+            params: read.params.clone(),
+        })
+        .map_err(denied)?;
+        let response = PluginResourceBackendServiceClient::new(channel)
+            .max_decoding_message_size(MAX_RESOURCE_BYTES)
+            .call(self.request(
+                actor,
+                GenericRequest {
+                    operation: read.capability.as_str().into(),
+                    request_id: actor.request_id.clone(),
+                    payload: Some(prost_types::Any {
+                        type_url: "type.googleapis.com/flare.capability.v1.PayloadJson".into(),
+                        value: payload,
+                    }),
+                    ..Default::default()
+                },
+            )?)
+            .await
+            .map_err(|status| resource_status("business_resource", status))?
+            .into_inner();
+        if !response.ok || response.request_id != actor.request_id {
+            return Err(denied(()));
+        }
+        let answer: Value =
+            serde_json::from_slice(&response.payload.ok_or_else(|| denied(()))?.value)
+                .map_err(denied)?;
+        if !answer.is_object() {
+            return Err(denied(()));
+        }
+        Ok(answer)
+    }
 }
 #[async_trait::async_trait]
 impl crate::domain::repository::realtime_delivery::ConversationAudience for GrpcResourceAccess {
@@ -308,66 +428,7 @@ impl ResourceAccessBackend for GrpcResourceAccess {
             })
             .map_err(denied),
             ResourceRequest::ConversationParticipantsRead { cursor, limit } => {
-                // The plugin cursor is the decimal offset of the next participant
-                // (the protocol allows digits only); Conversation reads a plain
-                // number as an offset in its (joined_at, user_id) order, while its
-                // own keyset cursor never reaches the plugin.
-                let offset = participant_offset(cursor)?;
-                let page = im
-                    .list_conversation_participants(
-                        self.request(
-                            actor,
-                            ListConversationParticipantsRequest {
-                                conversation_id: actor.conversation_id.clone(),
-                                cursor: if offset == 0 {
-                                    String::new()
-                                } else {
-                                    offset.to_string()
-                                },
-                                limit: *limit as i32,
-                                include_removed: false,
-                                ext: [
-                                    ("skip_meta".to_string(), "1".to_string()),
-                                    (
-                                        PARTICIPANT_MEMBERS_SCOPE_EXT_KEY.to_string(),
-                                        "1".to_string(),
-                                    ),
-                                ]
-                                .into(),
-                            },
-                        )?,
-                    )
-                    .await
-                    .map_err(|status| resource_status("conversation_participants", status))?
-                    .into_inner();
-                if page.conversation_id != actor.conversation_id
-                    || page.participants.len() > *limit as usize
-                    || (page.has_more && page.participants.is_empty())
-                {
-                    return Err(denied(()));
-                }
-                let next_cursor = if page.has_more {
-                    offset
-                        .checked_add(page.participants.len() as u64)
-                        .ok_or_else(|| denied(()))?
-                        .to_string()
-                } else {
-                    String::new()
-                };
-                serde_json::to_value(ParticipantPage {
-                    conversation_id: page.conversation_id,
-                    participants: page
-                        .participants
-                        .into_iter()
-                        .map(|p| ParticipantView {
-                            user_id: p.user_id,
-                            roles: p.roles,
-                        })
-                        .collect(),
-                    next_cursor,
-                    has_more: page.has_more,
-                })
-                .map_err(denied)
+                self.participants_page(&mut im, actor, cursor, limit).await
             }
             ResourceRequest::ConversationMembersCheck { user_ids } => {
                 let identity = SignedContextIdentity::new(
@@ -384,52 +445,7 @@ impl ResourceAccessBackend for GrpcResourceAccess {
                 }))
                 .map_err(denied)
             }
-            ResourceRequest::Resource(read) => {
-                let authority = self
-                    .resource_authorities
-                    .route(&read.capability)
-                    .ok_or_else(|| denied(()))?;
-                let channel = resolve_plugin_channel(authority)
-                    .await
-                    .map_err(dependency_unavailable)?;
-                // The plugin's params travel with the conversation as Core read it for the
-                // member; the authority decides what that conversation means for its resource.
-                let payload = serde_json::to_vec(&ResourceAuthorityRequest {
-                    conversation_id: detail.conversation_id.clone(),
-                    conversation_type: detail.conversation_type.clone(),
-                    channel_id: detail.channel_id.clone(),
-                    params: read.params.clone(),
-                })
-                .map_err(denied)?;
-                let response = PluginResourceBackendServiceClient::new(channel)
-                    .max_decoding_message_size(MAX_RESOURCE_BYTES)
-                    .call(self.request(
-                        actor,
-                        GenericRequest {
-                            operation: read.capability.as_str().into(),
-                            request_id: actor.request_id.clone(),
-                            payload: Some(prost_types::Any {
-                                type_url:
-                                    "type.googleapis.com/flare.capability.v1.PayloadJson".into(),
-                                value: payload,
-                            }),
-                            ..Default::default()
-                        },
-                    )?)
-                    .await
-                    .map_err(|status| resource_status("business_resource", status))?
-                    .into_inner();
-                if !response.ok || response.request_id != actor.request_id {
-                    return Err(denied(()));
-                }
-                let answer: Value =
-                    serde_json::from_slice(&response.payload.ok_or_else(|| denied(()))?.value)
-                        .map_err(denied)?;
-                if !answer.is_object() {
-                    return Err(denied(()));
-                }
-                Ok(answer)
-            }
+            ResourceRequest::Resource(read) => self.business_resource(actor, &detail, read).await,
         }
     }
 

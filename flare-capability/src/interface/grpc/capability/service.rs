@@ -44,7 +44,9 @@ use crate::infrastructure::capability::{CapabilityExtensionRegistry, DispatchRat
 use crate::infrastructure::config::CapabilityRuntimeConfig;
 use crate::infrastructure::persistence::PostgresCapabilityAuditLog;
 use crate::interface::grpc::hooks::HookServiceServer;
-use crate::interface::grpc::shared::grpc_context::{capability_error_to_status, trace_id_from_request};
+use crate::interface::grpc::shared::grpc_context::{
+    capability_error_to_status, trace_id_from_request,
+};
 
 /// 可观测计数（后续可对接 Prometheus / OTel）。
 #[derive(Debug, Default)]
@@ -277,6 +279,27 @@ impl CapabilityGrpcServer {
     pub fn runtime_config(&self) -> Arc<CapabilityRuntimeConfig> {
         Arc::clone(&self.runtime)
     }
+
+    /// 按租户与用户的每分钟限流；租户已通过规范写法检查。
+    fn admit_dispatch(
+        &self,
+        normalized_tenant_id: &str,
+        user_id: Option<&str>,
+    ) -> Result<(), Status> {
+        if let Some(ref lim) = self.rate_limiter {
+            // 限流键的租户就是已通过规范写法检查的租户（必然非空），不再有 "_" 占位（W14-D）。
+            let u = user_id.unwrap_or("_");
+            if !lim.check_and_record(normalized_tenant_id, u) {
+                self.metrics
+                    .dispatch_rate_limited
+                    .fetch_add(1, Ordering::Relaxed);
+                return Err(Status::resource_exhausted(
+                    "capability dispatch rate limit exceeded for this tenant and user (per minute)",
+                ));
+            }
+        }
+        Ok(())
+    }
 }
 
 fn domain_descriptor_to_proto(
@@ -301,6 +324,36 @@ fn require_canonical_dispatch_tenant_id(tenant_id: &str) -> Result<String, Statu
         return Err(Status::invalid_argument("tenant_id must be canonical"));
     }
     Ok(normalized)
+}
+
+fn dispatch_command(
+    r: DispatchCapabilityRequest,
+    normalized_tenant_id: String,
+) -> Result<CapabilityDispatchCommand, Status> {
+    let user_id = (!r.user_id.is_empty()).then_some(r.user_id.as_str());
+    let payload = if r.payload_json.trim().is_empty() {
+        serde_json::Value::Null
+    } else {
+        serde_json::from_str(&r.payload_json)
+            .map_err(|e| Status::invalid_argument(format!("payload_json: {e}")))?
+    };
+    Ok(CapabilityDispatchCommand {
+        capability_id: r.capability_id,
+        tenant_id: Some(normalized_tenant_id),
+        user_id: user_id.map(str::to_string),
+        conversation_id: if r.conversation_id.is_empty() {
+            None
+        } else {
+            Some(r.conversation_id)
+        },
+        payload: Some(payload),
+        request_id: if r.request_id.is_empty() {
+            None
+        } else {
+            Some(r.request_id)
+        },
+        message_id: (!r.message_id.is_empty()).then_some(r.message_id),
+    })
 }
 
 #[tonic::async_trait]
@@ -361,42 +414,9 @@ impl CapabilityService for CapabilityGrpcServer {
             Some(r.user_id.as_str())
         };
 
-        if let Some(ref lim) = self.rate_limiter {
-            // 限流键的租户就是已通过规范写法检查的租户（必然非空），不再有 "_" 占位（W14-D）。
-            let u = user_id.unwrap_or("_");
-            if !lim.check_and_record(&normalized_tenant_id, u) {
-                self.metrics
-                    .dispatch_rate_limited
-                    .fetch_add(1, Ordering::Relaxed);
-                return Err(Status::resource_exhausted(
-                    "capability dispatch rate limit exceeded for this tenant and user (per minute)",
-                ));
-            }
-        }
+        self.admit_dispatch(&normalized_tenant_id, user_id)?;
 
-        let payload = if r.payload_json.trim().is_empty() {
-            serde_json::Value::Null
-        } else {
-            serde_json::from_str(&r.payload_json)
-                .map_err(|e| Status::invalid_argument(format!("payload_json: {e}")))?
-        };
-        let cmd = CapabilityDispatchCommand {
-            capability_id: r.capability_id,
-            tenant_id: Some(normalized_tenant_id),
-            user_id: user_id.map(str::to_string),
-            conversation_id: if r.conversation_id.is_empty() {
-                None
-            } else {
-                Some(r.conversation_id)
-            },
-            payload: Some(payload),
-            request_id: if r.request_id.is_empty() {
-                None
-            } else {
-                Some(r.request_id)
-            },
-            message_id: (!r.message_id.is_empty()).then_some(r.message_id),
-        };
+        let cmd = dispatch_command(r, normalized_tenant_id)?;
 
         let dispatch_routes = self.registry.dispatch_routes().await;
         let fut = dispatch_capability_command(

@@ -229,14 +229,7 @@ pub async fn dispatch_admin(
         ));
     }
     let tenant = staff.tenant_id.as_str();
-    let snapshot = routes
-        .authorization
-        .as_ref()
-        .ok_or_else(|| denied("plugin authorization unavailable"))?
-        .plugin_snapshot(tenant)
-        .await
-        .map_err(|_| denied("plugin authorization unavailable"))?
-        .ok_or_else(|| denied("no plugin projection for this application"))?;
+    let snapshot = admin_snapshot(routes, tenant).await?;
     // Reading may deliver a renewed grant, or take long enough for the old one
     // to expire. Authorize against the time after that asynchronous boundary.
     let now = chrono::Utc::now().timestamp_millis();
@@ -264,118 +257,32 @@ pub async fn dispatch_admin(
             AdminCall::Dispatch => op.mode == OperationMode::Command,
         })
         .ok_or_else(|| denied("operation is not an admin operation of this kind"))?;
-    let scope = match declared.scope {
-        flare_im_core_capability_core::plugin::admin::AdminOperationScope::Application => {
-            if staff.organization_scope.is_some() {
-                return Err(denied("application operation refuses organization scope"));
-            }
-            flare_im_core_capability_core::plugin::invocation::PluginAdminScope::Application
-        }
-        flare_im_core_capability_core::plugin::admin::AdminOperationScope::Organization => {
-            let organization = staff
-                .organization_scope
-                .as_deref()
-                .ok_or_else(|| denied("organization operation needs explicit signed scope"))?;
-            if snapshot.organization_id.as_deref() != Some(organization)
-                || staff
-                    .org_id
-                    .as_deref()
-                    .is_some_and(|member| member != organization)
-            {
-                return Err(denied("organization scope does not own this application"));
-            }
-            flare_im_core_capability_core::plugin::invocation::PluginAdminScope::Organization {
-                organization_id: organization.into(),
-            }
-        }
-    };
-    let audit_target: Option<String> = declared
-        .audit_target
-        .as_deref()
-        .and_then(|pointer| request.input.pointer(pointer))
-        .map(|value| match value {
-            Value::String(text) => text.chars().take(256).collect(),
-            other => other.to_string().chars().take(256).collect(),
-        });
-    // The staff member holds exactly the permission the operation declares
-    // (`admin.operations[].permission`).
-    let permission = manifest
-        .admin_permission_for(&request.operation)
-        .ok_or_else(|| denied("operation declares no staff permission"))?;
-    if staff.permission.as_deref() != Some(permission.as_str()) {
-        return Err(denied(
-            "staff permission is not the one this operation needs",
-        ));
-    }
-    // A change the manifest asks a reason for comes with the one the staff member stated (the
-    // admin partition signed it into the Staff context).
-    if declared.requires_reason && staff.reason.is_none() {
-        return Err(denied("operation requires the staff member's reason"));
-    }
+    let scope = admin_scope(staff, declared, snapshot.organization_id.as_deref())?;
+    let audit_target = audit_target(declared, &request.input);
+    let permission = required_staff_permission(staff, manifest, declared, &request.operation)?;
     let operation = manifest
         .operation(&request.operation)
         .ok_or_else(|| denied("operation not declared"))?;
-    projected
-        .authorize(&PluginInvocation {
-            tenant_id: tenant,
-            actor_id: &staff.actor_id,
-            operation: &request.operation,
-            actor_permissions: &operation.permission_ids.iter().cloned().collect(),
-            platform_enabled: true,
-            now_ms: now,
-        })
-        .map_err(|error| {
-            let reason = match error {
-                ProtocolError::Denied(reason) => reason,
-                _ => "protocol_validation_failed",
-            };
-            tracing::warn!(
-                authorization_reason = reason,
-                "plugin admin authorization denied"
-            );
-            denied("operation not approved for this application")
-        })?;
+    authorize_admin(staff, projected, &request.operation, operation, now)?;
     let timeout = timeout.min(Duration::from_millis(u64::from(operation.timeout_ms)));
-    // One intent, one command: the command id comes from the staff member and the console's
-    // key, whatever the input said.
-    if call == AdminCall::Dispatch
-        && let Some(key) = request.idempotency_key.as_deref()
-    {
-        let command_id = staff_command_id(&staff.actor_id, key);
-        request
-            .input
-            .as_object_mut()
-            .ok_or_else(|| denied("operation input is not an object"))?
-            .insert("commandId".into(), Value::String(command_id));
+    if call == AdminCall::Dispatch {
+        bind_command_id(staff, &mut request)?;
     }
-    let claims = PluginStaffCallClaims {
+    let claims = staff_claims(
+        staff,
+        projected,
         scope,
-        tenant_id: tenant.to_owned(),
-        plugin_id: projected.grant.plugin_id.clone(),
-        plugin_version: projected.grant.plugin_version.clone(),
-        manifest_digest: projected.grant.manifest_digest.clone(),
-        deployment_id: projected.deployment.deployment_id.clone(),
-        grant_id: projected.grant.grant_id.clone(),
-        grant_revision: projected.grant.revision,
-        configuration_digest: projected.configuration_digest.clone(),
-        staff_id: staff.actor_id.clone(),
-        org_id: staff.org_id.clone(),
         permission,
-        operation: request.operation.clone(),
-        request_id: staff.request_id.clone(),
-        reason: staff.reason.clone(),
-        issued_at_ms: now,
-        expires_at_ms: now
-            .saturating_add(timeout.as_millis().min(120_000) as i64)
-            .min(projected.grant.valid_until_ms),
-    };
+        &request.operation,
+        now,
+        timeout,
+    );
     let ticket = routes
         .invocation_signer
         .as_ref()
         .ok_or_else(|| denied("plugin invocation signer absent"))?
         .sign_staff(&claims, now)
         .map_err(|_| denied("staff ticket rejected"))?;
-    let trace_id = staff.trace_id.clone().unwrap_or_default();
     let aggregate_id = format!("{}:{}", request.plugin_id, request.operation);
     let invocation = routes.plugin_invocation()?;
     let intent = AdminIntent {
@@ -389,28 +296,7 @@ pub async fn dispatch_admin(
             tracing::error!(%error, tenant_id = tenant, %aggregate_id, "plugin admin intent evidence not recorded; the plugin is not called");
             CapabilityError::System("plugin admin audit unavailable".into())
         })?;
-    let answer = tokio::time::timeout(
-        timeout,
-        call_plugin(
-            invocation,
-            PluginCall {
-                grpc_authority: &projected.deployment.grpc_authority,
-                plugin_id: &projected.grant.plugin_id,
-                operation: &request.operation,
-                tenant_id: tenant,
-                user_id: None,
-                request_id: &staff.request_id,
-                trace_id: &trace_id,
-                payload: &request.input,
-                ticket: &ticket,
-                reauthentication_proof: staff.reauthentication_proof(),
-            },
-            timeout,
-        ),
-    )
-    .await
-    .map_err(|_| CapabilityError::Timeout("plugin admin call deadline exceeded".into()))
-    .and_then(|answer| answer);
+    let answer = call_admin_plugin(invocation, staff, projected, &request, &ticket, timeout).await;
     let outcome = match &answer {
         Ok(result) if result.success => AdminOutcome::Succeeded,
         Ok(_) => AdminOutcome::Refused,
@@ -428,13 +314,218 @@ pub async fn dispatch_admin(
     {
         publish_admin_result(routes, tenant, &projected.grant.plugin_id, &result.data);
     }
+    Ok(admin_result(result, audit_target))
+}
+
+async fn admin_snapshot(
+    routes: &PluginRouteBook,
+    tenant: &str,
+) -> Result<Arc<flare_im_core_capability_core::plugin::runtime::PluginRuntimeSnapshot>> {
+    routes
+        .authorization
+        .as_ref()
+        .ok_or_else(|| denied("plugin authorization unavailable"))?
+        .plugin_snapshot(tenant)
+        .await
+        .map_err(|_| denied("plugin authorization unavailable"))?
+        .ok_or_else(|| denied("no plugin projection for this application"))
+}
+
+/// The staff permission the operation declares, which the staff member must hold exactly.
+fn required_staff_permission(
+    staff: &VerifiedStaff,
+    manifest: &flare_im_core_capability_core::plugin::PluginManifest,
+    declared: &flare_im_core_capability_core::plugin::admin::AdminOperation,
+    operation: &str,
+) -> Result<String> {
+    // The staff member holds exactly the permission the operation declares
+    // (`admin.operations[].permission`).
+    let permission = manifest
+        .admin_permission_for(operation)
+        .ok_or_else(|| denied("operation declares no staff permission"))?;
+    if staff.permission.as_deref() != Some(permission.as_str()) {
+        return Err(denied(
+            "staff permission is not the one this operation needs",
+        ));
+    }
+    // A change the manifest asks a reason for comes with the one the staff member stated (the
+    // admin partition signed it into the Staff context).
+    if declared.requires_reason && staff.reason.is_none() {
+        return Err(denied("operation requires the staff member's reason"));
+    }
+    Ok(permission)
+}
+
+/// One intent, one command: the command id comes from the staff member and the console's
+/// key, whatever the input said.
+fn bind_command_id(staff: &VerifiedStaff, request: &mut AdminPluginRequest) -> Result<()> {
+    if let Some(key) = request.idempotency_key.as_deref() {
+        let command_id = staff_command_id(&staff.actor_id, key);
+        request
+            .input
+            .as_object_mut()
+            .ok_or_else(|| denied("operation input is not an object"))?
+            .insert("commandId".into(), Value::String(command_id));
+    }
+    Ok(())
+}
+
+async fn call_admin_plugin(
+    invocation: &dyn crate::domain::capability::PluginInvocationPort,
+    staff: &VerifiedStaff,
+    projected: &flare_im_core_capability_core::plugin::runtime::ResolvedPlugin,
+    request: &AdminPluginRequest,
+    ticket: &str,
+    timeout: Duration,
+) -> Result<crate::domain::capability::CapabilityDispatchResult> {
+    let tenant = staff.tenant_id.as_str();
+    let trace_id = staff.trace_id.clone().unwrap_or_default();
+    tokio::time::timeout(
+        timeout,
+        call_plugin(
+            invocation,
+            PluginCall {
+                grpc_authority: &projected.deployment.grpc_authority,
+                plugin_id: &projected.grant.plugin_id,
+                operation: &request.operation,
+                tenant_id: tenant,
+                user_id: None,
+                request_id: &staff.request_id,
+                trace_id: &trace_id,
+                payload: &request.input,
+                ticket,
+                reauthentication_proof: staff.reauthentication_proof(),
+            },
+            timeout,
+        ),
+    )
+    .await
+    .map_err(|_| CapabilityError::Timeout("plugin admin call deadline exceeded".into()))
+    .and_then(|answer| answer)
+}
+
+/// The scope the staff ticket carries: an application operation refuses an organization scope,
+/// an organization operation needs the signed scope of the organization owning the application.
+fn admin_scope(
+    staff: &VerifiedStaff,
+    declared: &flare_im_core_capability_core::plugin::admin::AdminOperation,
+    application_organization: Option<&str>,
+) -> Result<flare_im_core_capability_core::plugin::invocation::PluginAdminScope> {
+    Ok(match declared.scope {
+        flare_im_core_capability_core::plugin::admin::AdminOperationScope::Application => {
+            if staff.organization_scope.is_some() {
+                return Err(denied("application operation refuses organization scope"));
+            }
+            flare_im_core_capability_core::plugin::invocation::PluginAdminScope::Application
+        }
+        flare_im_core_capability_core::plugin::admin::AdminOperationScope::Organization => {
+            let organization = staff
+                .organization_scope
+                .as_deref()
+                .ok_or_else(|| denied("organization operation needs explicit signed scope"))?;
+            if application_organization != Some(organization)
+                || staff
+                    .org_id
+                    .as_deref()
+                    .is_some_and(|member| member != organization)
+            {
+                return Err(denied("organization scope does not own this application"));
+            }
+            flare_im_core_capability_core::plugin::invocation::PluginAdminScope::Organization {
+                organization_id: organization.into(),
+            }
+        }
+    })
+}
+
+/// The audited target the operation declares, read from the input and bounded to 256 chars.
+fn audit_target(
+    declared: &flare_im_core_capability_core::plugin::admin::AdminOperation,
+    input: &Value,
+) -> Option<String> {
+    declared
+        .audit_target
+        .as_deref()
+        .and_then(|pointer| input.pointer(pointer))
+        .map(|value| match value {
+            Value::String(text) => text.chars().take(256).collect(),
+            other => other.to_string().chars().take(256).collect(),
+        })
+}
+
+/// The operation belongs to the enabled, approved grant of the local projection.
+fn authorize_admin(
+    staff: &VerifiedStaff,
+    projected: &flare_im_core_capability_core::plugin::runtime::ResolvedPlugin,
+    operation_id: &str,
+    operation: &flare_im_core_capability_core::plugin::manifest::PluginOperation,
+    now: i64,
+) -> Result<()> {
+    projected
+        .authorize(&PluginInvocation {
+            tenant_id: staff.tenant_id.as_str(),
+            actor_id: &staff.actor_id,
+            operation: operation_id,
+            actor_permissions: &operation.permission_ids.iter().cloned().collect(),
+            platform_enabled: true,
+            now_ms: now,
+        })
+        .map_err(|error| {
+            let reason = match error {
+                ProtocolError::Denied(reason) => reason,
+                _ => "protocol_validation_failed",
+            };
+            tracing::warn!(
+                authorization_reason = reason,
+                "plugin admin authorization denied"
+            );
+            denied("operation not approved for this application")
+        })
+}
+
+fn staff_claims(
+    staff: &VerifiedStaff,
+    projected: &flare_im_core_capability_core::plugin::runtime::ResolvedPlugin,
+    scope: flare_im_core_capability_core::plugin::invocation::PluginAdminScope,
+    permission: String,
+    operation: &str,
+    now: i64,
+    timeout: Duration,
+) -> PluginStaffCallClaims {
+    PluginStaffCallClaims {
+        scope,
+        tenant_id: staff.tenant_id.clone(),
+        plugin_id: projected.grant.plugin_id.clone(),
+        plugin_version: projected.grant.plugin_version.clone(),
+        manifest_digest: projected.grant.manifest_digest.clone(),
+        deployment_id: projected.deployment.deployment_id.clone(),
+        grant_id: projected.grant.grant_id.clone(),
+        grant_revision: projected.grant.revision,
+        configuration_digest: projected.configuration_digest.clone(),
+        staff_id: staff.actor_id.clone(),
+        org_id: staff.org_id.clone(),
+        permission,
+        operation: operation.to_owned(),
+        request_id: staff.request_id.clone(),
+        reason: staff.reason.clone(),
+        issued_at_ms: now,
+        expires_at_ms: now
+            .saturating_add(timeout.as_millis().min(120_000) as i64)
+            .min(projected.grant.valid_until_ms),
+    }
+}
+
+fn admin_result(
+    result: crate::domain::capability::CapabilityDispatchResult,
+    audit_target: Option<String>,
+) -> AdminPluginResult {
     let refusal = |key: &str| {
         (!result.success)
             .then(|| result.data[key].as_str().map(str::to_owned))
             .flatten()
     };
     let (error_code, error_message) = (refusal("errorCode"), refusal("errorMessage"));
-    Ok(AdminPluginResult {
+    AdminPluginResult {
         plugin_id: result.plugin_id,
         operation: result.capability_id,
         request_id: result.request_id,
@@ -443,7 +534,7 @@ pub async fn dispatch_admin(
         error_code,
         error_message,
         audit_target,
-    })
+    }
 }
 
 fn publish_admin_result(routes: &PluginRouteBook, tenant: &str, plugin_id: &str, data: &Value) {

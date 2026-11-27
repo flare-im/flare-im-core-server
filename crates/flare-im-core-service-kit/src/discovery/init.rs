@@ -372,6 +372,71 @@ pub async fn register_service_from_registry_config_with_metadata(
     let backend_type = parse_backend_type(&registry_config.registry_type)
         .map_err(|e| -> Box<dyn std::error::Error + Send + Sync> { Box::from(e) })?;
 
+    let config = registration_discovery_config(registry_config, service_type, backend_type)?;
+
+    // 创建后端
+    let backend = DiscoveryFactory::create_backend(&config).await?;
+
+    // 创建服务实例
+    let instance_id = generate_instance_id(service_type, instance_id);
+
+    let mut instance = ServiceInstance::new(service_type, instance_id, service_address);
+
+    // 设置命名空间（如果配置了）
+    if !registry_config.namespace.is_empty() {
+        instance = instance.with_namespace(&registry_config.namespace);
+    }
+
+    instance = with_instance_metadata(instance, metadata);
+
+    // 注册服务实例
+    backend
+        .register(instance.clone())
+        .await
+        .map_err(|e| format!("Failed to register service: {}", e))?;
+
+    // 记录注册时的 tags 和 metadata，用于调试
+    let tags_info: Vec<String> = instance
+        .tags
+        .iter()
+        .map(|(k, v)| format!("{}={}", k, v))
+        .collect();
+    let metadata_info: Vec<String> = instance
+        .metadata
+        .custom
+        .iter()
+        .map(|(k, v)| format!("{}={}", k, v))
+        .collect();
+
+    tracing::info!(
+        service_type = %service_type,
+        instance_id = %instance.instance_id,
+        address = %instance.address,
+        registry_type = %registry_config.registry_type,
+        tags = ?tags_info,
+        metadata = ?metadata_info,
+        "✅ Service registered with tags and metadata"
+    );
+
+    // 创建服务注册器（自动处理心跳和注销）
+    // 心跳机制通过 DiscoveryBackend::heartbeat() 统一处理，各后端自行实现
+    // 心跳间隔可通过环境变量调整，默认 20 秒（平衡检测速度和开销）
+    let heartbeat_interval = std::env::var("FLARE_CORE_SERVICE_HEARTBEAT_INTERVAL")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(20); // 默认 20 秒（平衡模式）
+
+    let registry = ServiceRegistry::new(backend, instance, heartbeat_interval);
+
+    Ok(registry)
+}
+
+/// 服务注册用的发现配置：按后端类型填后端参数，固定健康检查与刷新间隔。
+fn registration_discovery_config(
+    registry_config: &RegistryConfig,
+    service_type: &str,
+    backend_type: BackendType,
+) -> Result<crate::discovery::DiscoveryConfig, Box<dyn std::error::Error + Send + Sync>> {
     // 创建后端配置
     use serde_json::json;
     use std::collections::HashMap;
@@ -417,20 +482,14 @@ pub async fn register_service_from_registry_config_with_metadata(
         }),
         refresh_interval: Some(30),
     };
+    Ok(config)
+}
 
-    // 创建后端
-    let backend = DiscoveryFactory::create_backend(&config).await?;
-
-    // 创建服务实例
-    let instance_id = generate_instance_id(service_type, instance_id);
-
-    let mut instance = ServiceInstance::new(service_type, instance_id, service_address);
-
-    // 设置命名空间（如果配置了）
-    if !registry_config.namespace.is_empty() {
-        instance = instance.with_namespace(&registry_config.namespace);
-    }
-
+/// 把注册元数据写进实例的 tags 与 metadata.custom。
+fn with_instance_metadata(
+    mut instance: ServiceInstance,
+    metadata: Option<std::collections::HashMap<String, String>>,
+) -> ServiceInstance {
     // 添加元数据（如果提供了）
     if let Some(metadata) = metadata {
         for (key, value) in metadata {
@@ -448,47 +507,7 @@ pub async fn register_service_from_registry_config_with_metadata(
             instance.metadata.custom.insert(key, value);
         }
     }
-
-    // 注册服务实例
-    backend
-        .register(instance.clone())
-        .await
-        .map_err(|e| format!("Failed to register service: {}", e))?;
-
-    // 记录注册时的 tags 和 metadata，用于调试
-    let tags_info: Vec<String> = instance
-        .tags
-        .iter()
-        .map(|(k, v)| format!("{}={}", k, v))
-        .collect();
-    let metadata_info: Vec<String> = instance
-        .metadata
-        .custom
-        .iter()
-        .map(|(k, v)| format!("{}={}", k, v))
-        .collect();
-
-    tracing::info!(
-        service_type = %service_type,
-        instance_id = %instance.instance_id,
-        address = %instance.address,
-        registry_type = %registry_config.registry_type,
-        tags = ?tags_info,
-        metadata = ?metadata_info,
-        "✅ Service registered with tags and metadata"
-    );
-
-    // 创建服务注册器（自动处理心跳和注销）
-    // 心跳机制通过 DiscoveryBackend::heartbeat() 统一处理，各后端自行实现
-    // 心跳间隔可通过环境变量调整，默认 20 秒（平衡检测速度和开销）
-    let heartbeat_interval = std::env::var("FLARE_CORE_SERVICE_HEARTBEAT_INTERVAL")
-        .ok()
-        .and_then(|v| v.parse::<u64>().ok())
-        .unwrap_or(20); // 默认 20 秒（平衡模式）
-
-    let registry = ServiceRegistry::new(backend, instance, heartbeat_interval);
-
-    Ok(registry)
+    instance
 }
 
 /// 创建服务发现器（只用于服务发现，不进行服务注册）
@@ -592,85 +611,7 @@ pub async fn create_discover_from_registry_config_with_filters(
 
     // 如果有标签过滤器，使用 DiscoveryConfig 创建服务发现器
     if let Some(filters) = tag_filters {
-        use serde_json::json;
-        use std::collections::HashMap;
-        let mut backend_config = HashMap::new();
-        match backend_type {
-            BackendType::Etcd => {
-                backend_config.insert("endpoints".to_string(), json!(registry_config.endpoints));
-                backend_config.insert("service_type".to_string(), json!(service_type));
-            }
-            BackendType::Consul => {
-                backend_config.insert(
-                    "url".to_string(),
-                    json!(
-                        registry_config
-                            .endpoints
-                            .first()
-                            .unwrap_or(&"http://localhost:8500".to_string())
-                    ),
-                );
-                backend_config.insert("service_type".to_string(), json!(service_type));
-            }
-            _ => {
-                // DNS 和 Mesh 后端不支持标签过滤，使用默认创建方式
-                let (discover, _updater) = DiscoveryFactory::create_with_defaults(
-                    crate::env_registry::CORE_ENV,
-                    backend_type,
-                    registry_config.endpoints.clone(),
-                    service_type.to_string(),
-                )
-                .await
-                .map_err(|e| format!("Failed to create service discover: {}", e))?;
-
-                tracing::trace!(
-                    service_type = %service_type,
-                    registry_type = %registry_config.registry_type,
-                    "✅ Service discover created (without tag filters, backend doesn't support it)"
-                );
-
-                return Ok(discover);
-            }
-        }
-
-        use crate::discovery::{DiscoveryConfig, LoadBalanceStrategy};
-        // 将 HashMap 转换为 TagFilter 向量
-        let tag_filters: Vec<TagFilter> = filters
-            .into_iter()
-            .map(|(key, value)| TagFilter {
-                key,
-                value: Some(value),
-                pattern: Some("exact".to_string()),
-            })
-            .collect();
-
-        let config = DiscoveryConfig {
-            env: crate::env_registry::CORE_ENV,
-            backend: backend_type,
-            backend_config,
-            namespace: None,
-            version: None,
-            tag_filters,
-            load_balance: LoadBalanceStrategy::ConsistentHash,
-            health_check: None,
-            refresh_interval: Some(
-                flare_im_server_runtime::discovery::discovery_refresh_interval_secs(
-                    crate::env_registry::CORE_ENV,
-                ),
-            ),
-        };
-
-        let (discover, _updater) = DiscoveryFactory::create_discover(config)
-            .await
-            .map_err(|e| format!("Failed to create service discover with filters: {}", e))?;
-
-        tracing::trace!(
-            service_type = %service_type,
-            registry_type = %registry_config.registry_type,
-            "✅ Service discover created with tag filters"
-        );
-
-        Ok(discover)
+        create_filtered_discover(registry_config, service_type, backend_type, filters).await
     } else {
         // 没有标签过滤器，使用默认创建方式
         let (discover, _updater) = DiscoveryFactory::create_with_defaults(
@@ -690,4 +631,92 @@ pub async fn create_discover_from_registry_config_with_filters(
 
         Ok(discover)
     }
+}
+
+/// 按标签过滤器建服务发现器；DNS 与 Mesh 后端不支持过滤，退回默认创建方式。
+async fn create_filtered_discover(
+    registry_config: &RegistryConfig,
+    service_type: &str,
+    backend_type: BackendType,
+    filters: std::collections::HashMap<String, String>,
+) -> Result<ServiceDiscover, Box<dyn std::error::Error + Send + Sync>> {
+    use serde_json::json;
+    use std::collections::HashMap;
+    let mut backend_config = HashMap::new();
+    match backend_type {
+        BackendType::Etcd => {
+            backend_config.insert("endpoints".to_string(), json!(registry_config.endpoints));
+            backend_config.insert("service_type".to_string(), json!(service_type));
+        }
+        BackendType::Consul => {
+            backend_config.insert(
+                "url".to_string(),
+                json!(
+                    registry_config
+                        .endpoints
+                        .first()
+                        .unwrap_or(&"http://localhost:8500".to_string())
+                ),
+            );
+            backend_config.insert("service_type".to_string(), json!(service_type));
+        }
+        _ => {
+            // DNS 和 Mesh 后端不支持标签过滤，使用默认创建方式
+            let (discover, _updater) = DiscoveryFactory::create_with_defaults(
+                crate::env_registry::CORE_ENV,
+                backend_type,
+                registry_config.endpoints.clone(),
+                service_type.to_string(),
+            )
+            .await
+            .map_err(|e| format!("Failed to create service discover: {}", e))?;
+
+            tracing::trace!(
+                service_type = %service_type,
+                registry_type = %registry_config.registry_type,
+                "✅ Service discover created (without tag filters, backend doesn't support it)"
+            );
+
+            return Ok(discover);
+        }
+    }
+
+    use crate::discovery::{DiscoveryConfig, LoadBalanceStrategy};
+    // 将 HashMap 转换为 TagFilter 向量
+    let tag_filters: Vec<TagFilter> = filters
+        .into_iter()
+        .map(|(key, value)| TagFilter {
+            key,
+            value: Some(value),
+            pattern: Some("exact".to_string()),
+        })
+        .collect();
+
+    let config = DiscoveryConfig {
+        env: crate::env_registry::CORE_ENV,
+        backend: backend_type,
+        backend_config,
+        namespace: None,
+        version: None,
+        tag_filters,
+        load_balance: LoadBalanceStrategy::ConsistentHash,
+        health_check: None,
+        refresh_interval: Some(
+            flare_im_server_runtime::discovery::discovery_refresh_interval_secs(
+                crate::env_registry::CORE_ENV,
+            ),
+        ),
+    };
+
+    let (discover, _updater) = DiscoveryFactory::create_discover(config)
+        .await
+        .map_err(|e| format!("Failed to create service discover with filters: {}", e))?;
+
+    tracing::trace!(
+        service_type = %service_type,
+        registry_type = %registry_config.registry_type,
+        "✅ Service discover created with tag filters"
+    );
+
+    Ok(discover)
 }

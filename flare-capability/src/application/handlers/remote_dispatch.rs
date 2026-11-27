@@ -700,34 +700,15 @@ async fn client_ui_catalog(
     policy: &Arc<dyn CapabilityPolicyBackend>,
     descriptor: &flare_im_core_capability_core::plugin::ui::ClientUiDescriptor,
 ) -> Result<CapabilityDispatchResult> {
-    use super::catalog_selection::{CatalogSelectionMetrics, select_contributions};
+    use super::catalog_selection::CatalogSelectionMetrics;
     use flare_im_core_capability_core::plugin::ui::{
-        ClientPlugin, UI_CATALOG_OPERATION, UiActionTarget, UiCatalog, UiUnavailablePlugin,
-        UiUnavailableReason,
+        UI_CATALOG_OPERATION, UiCatalog, UiUnavailablePlugin, UiUnavailableReason,
     };
     let metrics = CatalogSelectionMetrics::registered();
     let descriptor_hash = descriptor.hash();
     metrics.record_descriptor(&descriptor_hash);
     let now = chrono::Utc::now().timestamp_millis();
-    let snapshot = match &routes.authorization {
-        Some(reader) => {
-            let snapshot = reader
-                .plugin_snapshot(tenant)
-                .await
-                .map_err(|_| CapabilityError::PolicyDenied("plugin catalog unavailable".into()))?;
-            // An empty catalog would read as "nothing installed" on every client.
-            if snapshot.is_none()
-                && reader
-                    .plugin_projection_lapsed(tenant)
-                    .await
-                    .unwrap_or(true)
-            {
-                return Err(CapabilityError::System(LAPSED_PROJECTION.into()));
-            }
-            snapshot
-        }
-        None => None,
-    };
+    let snapshot = catalog_snapshot(tenant, routes).await?;
     let mut result = UiCatalog {
         tenant_id: tenant.into(),
         version: 0,
@@ -771,135 +752,265 @@ async fn client_ui_catalog(
                 note(&grant.plugin_id, UiUnavailableReason::Disabled);
                 continue;
             }
-            let manifest = projected.manifest();
-            let restricted = restricted_operations(manifest);
-            let closed = projected.closed();
-            let mut operations = std::collections::BTreeSet::new();
-            let mut permissions = std::collections::BTreeSet::new();
-            let mut stopped = !closed.contributions.is_empty();
-            for operation in manifest.operation_ids() {
-                if restricted.contains(&operation)
-                    || !grant.approved_operations.contains(&operation)
-                    || !manifest.operation(&operation).is_some_and(|op| {
-                        op.permission_ids
-                            .iter()
-                            .all(|p| grant.approved_permissions.contains(p))
-                    })
-                {
-                    continue;
+            match catalog_plugin(tenant, policy, descriptor, projected, &selection).await {
+                CatalogPluginEntry::Listed {
+                    plugin,
+                    transients,
+                    outcomes,
+                } => {
+                    for outcome in outcomes {
+                        metrics.record_outcome(outcome);
+                    }
+                    result.valid_until_ms = result.valid_until_ms.min(grant.valid_until_ms);
+                    authorized_transients.insert(plugin.plugin_id.clone(), transients);
+                    result.plugins.push(plugin);
                 }
-                if closed.operations.contains(&operation)
-                    || policy
-                        .ensure_not_suspended(tenant, &operation)
-                        .await
-                        .is_err()
-                {
-                    stopped = true;
-                    continue;
-                }
-                if let Some(op) = manifest.operation(&operation) {
-                    permissions.extend(op.permission_ids.iter().cloned());
-                }
-                operations.insert(operation);
+                CatalogPluginEntry::Unavailable(reason) => note(&grant.plugin_id, reason),
+                CatalogPluginEntry::Hidden => {}
             }
-            let query_operations: std::collections::BTreeSet<String> = operations
-                .iter()
-                .filter(|operation| {
-                    manifest.operation(operation).is_some_and(|op| {
-                        op.mode == flare_im_core_capability_core::plugin::manifest::OperationMode::Query
-                    })
-                })
-                .cloned()
-                .collect();
-            authorized_transients.insert(
-                manifest.plugin_id.clone(),
-                operations
-                    .iter()
-                    .filter(|operation| {
-                        manifest.operation(operation).is_some_and(|op|
-                    op.mode == flare_im_core_capability_core::plugin::manifest::OperationMode::Command
-                        && !schema_has_command_identity(&op.input_schema))
-                    })
-                    .cloned()
-                    .collect(),
-            );
-            // Reached only through a host confirmation (a payment order's operation).
-            let transient_operations: std::collections::BTreeSet<String> = operations
-                .iter()
-                .filter(|operation| manifest.operation(operation).is_some_and(|op| op.transient))
-                .cloned()
-                .collect();
-            let configuration = client_configuration(manifest, projected);
-            // The variant this client renders, or its upgrade placeholder; identity, permissions
-            // and the feature a contribution belongs to are the same in every variant.
-            let selected = selection
-                .get(&(grant.plugin_id.clone(), grant.manifest_digest.clone()))
-                .cloned()
-                .unwrap_or_else(|| {
-                    select_contributions(
-                        &manifest.client_extensions.contributions,
-                        descriptor,
-                        &projected.web_bundles,
-                    )
-                    .into()
-                });
-            let declared_client_surfaces = !selected.is_empty();
-            let mut outcomes = Vec::new();
-            let mut extensions = manifest.client_extensions.clone();
-            extensions.contributions = selected
-                .iter()
-                .filter(|s| {
-                    !closed.contributions.contains(&s.contribution.id)
-                        && s.contribution
-                            .required_permissions
-                            .iter()
-                            .all(|p| permissions.contains(p))
-                })
-                .map(|s| {
-                    outcomes.push(s.outcome);
-                    s.contribution.clone()
-                })
-                .collect();
-            extensions.web_bundles = catalog_web_bundles(
-                &extensions.contributions,
-                &projected.web_bundles,
-                descriptor.platform,
-            );
-            if extensions.contributions.is_empty() {
-                if declared_client_surfaces {
-                    note(
-                        &grant.plugin_id,
-                        if stopped {
-                            UiUnavailableReason::Disabled
-                        } else {
-                            UiUnavailableReason::NoPermission
-                        },
-                    );
-                }
-                continue;
-            }
-            for outcome in outcomes {
-                metrics.record_outcome(outcome);
-            }
-            result.valid_until_ms = result.valid_until_ms.min(grant.valid_until_ms);
-            result.plugins.push(ClientPlugin {
-                plugin_id: manifest.plugin_id.clone(),
-                version: manifest.version.clone(),
-                manifest_digest: grant.manifest_digest.clone(),
-                grant_revision: grant.revision,
-                extensions,
-                operations,
-                query_operations,
-                transient_operations,
-                configuration,
-            });
         }
     }
-    // Resolve page navigation only after every destination's installed grant,
-    // operation permissions and emergency switches have been checked. A source
-    // contribution cannot make an unavailable peer page visible.
-    let pages: std::collections::BTreeSet<(String, String)> = result
+    resolve_catalog_targets(&mut result.plugins, authorized_transients);
+    let available: std::collections::BTreeSet<&str> = result
         .plugins
+        .iter()
+        .map(|p| p.plugin_id.as_str())
+        .collect();
+    result.unavailable = unavailable
+        .into_iter()
+        .filter(|(plugin_id, _)| !available.contains(plugin_id.as_str()))
+        .map(|(plugin_id, reason)| UiUnavailablePlugin { plugin_id, reason })
+        .collect();
+    result.payment_provider = crate::domain::plugin::payment_provider::catalog_payment_provider(
+        routes.payment_provider.as_deref(),
+        &result.plugins,
+    );
+    let value = serde_json::to_value(result)
+        .map_err(|_| CapabilityError::System("plugin UI encoding failed".into()))?;
+    Ok(CapabilityDispatchResult::ok(
+        request_id,
+        "flare.plugin",
+        UI_CATALOG_OPERATION,
+        value,
+    ))
+}
+
+/// The tenant's plugin projection for the catalog, or `None` when routing has no authorization
+/// reader or the tenant has no projection.
+async fn catalog_snapshot(
+    tenant: &str,
+    routes: &PluginRouteBook,
+) -> Result<Option<Arc<flare_im_core_capability_core::plugin::runtime::PluginRuntimeSnapshot>>> {
+    let Some(reader) = &routes.authorization else {
+        return Ok(None);
+    };
+    let snapshot = reader
+        .plugin_snapshot(tenant)
+        .await
+        .map_err(|_| CapabilityError::PolicyDenied("plugin catalog unavailable".into()))?;
+    // An empty catalog would read as "nothing installed" on every client.
+    if snapshot.is_none()
+        && reader
+            .plugin_projection_lapsed(tenant)
+            .await
+            .unwrap_or(true)
+    {
+        return Err(CapabilityError::System(LAPSED_PROJECTION.into()));
+    }
+    Ok(snapshot)
+}
+
+/// What one usable (enabled, in effect) plugin contributes to a client's catalog.
+enum CatalogPluginEntry {
+    Listed {
+        plugin: flare_im_core_capability_core::plugin::ui::ClientPlugin,
+        /// The commands a declared reauthenticate flow may call.
+        transients: std::collections::BTreeSet<String>,
+        outcomes: Vec<&'static str>,
+    },
+    Unavailable(flare_im_core_capability_core::plugin::ui::UiUnavailableReason),
+    /// Declares no client surface: nothing to list and nothing to explain.
+    Hidden,
+}
+
+async fn catalog_plugin(
+    tenant: &str,
+    policy: &Arc<dyn CapabilityPolicyBackend>,
+    descriptor: &flare_im_core_capability_core::plugin::ui::ClientUiDescriptor,
+    projected: &flare_im_core_capability_core::plugin::runtime::ResolvedPlugin,
+    selection: &super::catalog_selection::SnapshotSelection,
+) -> CatalogPluginEntry {
+    use flare_im_core_capability_core::plugin::manifest::OperationMode;
+    use flare_im_core_capability_core::plugin::ui::{ClientPlugin, UiUnavailableReason};
+    let grant = &projected.grant;
+    let manifest = projected.manifest();
+    let (operations, permissions, stopped) = user_operations(tenant, policy, projected).await;
+    let query_operations =
+        operations_where(manifest, &operations, |op| op.mode == OperationMode::Query);
+    let transients = operations_where(manifest, &operations, |op| {
+        op.mode == OperationMode::Command && !schema_has_command_identity(&op.input_schema)
+    });
+    // Reached only through a host confirmation (a payment order's operation).
+    let transient_operations = operations_where(manifest, &operations, |op| op.transient);
+    let configuration = client_configuration(manifest, projected);
+    let (declared_client_surfaces, extensions, outcomes) =
+        catalog_extensions(descriptor, projected, selection, &permissions);
+    if extensions.contributions.is_empty() {
+        if !declared_client_surfaces {
+            return CatalogPluginEntry::Hidden;
+        }
+        return CatalogPluginEntry::Unavailable(if stopped {
+            UiUnavailableReason::Disabled
+        } else {
+            UiUnavailableReason::NoPermission
+        });
+    }
+    CatalogPluginEntry::Listed {
+        plugin: ClientPlugin {
+            plugin_id: manifest.plugin_id.clone(),
+            version: manifest.version.clone(),
+            manifest_digest: grant.manifest_digest.clone(),
+            grant_revision: grant.revision,
+            extensions,
+            operations,
+            query_operations,
+            transient_operations,
+            configuration,
+        },
+        transients,
+        outcomes,
+    }
+}
+
+/// The user operations of `projected` a client may call: approved by the installation with all
+/// their permissions, neither admin nor lifecycle, not closed by a feature and not stopped by an
+/// emergency switch. Also the permissions those operations hold, and whether anything was
+/// stopped (a closed contribution counts).
+async fn user_operations(
+    tenant: &str,
+    policy: &Arc<dyn CapabilityPolicyBackend>,
+    projected: &flare_im_core_capability_core::plugin::runtime::ResolvedPlugin,
+) -> (
+    std::collections::BTreeSet<String>,
+    std::collections::BTreeSet<String>,
+    bool,
+) {
+    let grant = &projected.grant;
+    let manifest = projected.manifest();
+    let restricted = restricted_operations(manifest);
+    let closed = projected.closed();
+    let mut operations = std::collections::BTreeSet::new();
+    let mut permissions = std::collections::BTreeSet::new();
+    let mut stopped = !closed.contributions.is_empty();
+    for operation in manifest.operation_ids() {
+        if restricted.contains(&operation)
+            || !grant.approved_operations.contains(&operation)
+            || !manifest.operation(&operation).is_some_and(|op| {
+                op.permission_ids
+                    .iter()
+                    .all(|p| grant.approved_permissions.contains(p))
+            })
+        {
+            continue;
+        }
+        if closed.operations.contains(&operation)
+            || policy
+                .ensure_not_suspended(tenant, &operation)
+                .await
+                .is_err()
+        {
+            stopped = true;
+            continue;
+        }
+        if let Some(op) = manifest.operation(&operation) {
+            permissions.extend(op.permission_ids.iter().cloned());
+        }
+        operations.insert(operation);
+    }
+    (operations, permissions, stopped)
+}
+
+/// The operations in `operations` whose manifest declaration satisfies `keep`.
+fn operations_where(
+    manifest: &flare_im_core_capability_core::plugin::PluginManifest,
+    operations: &std::collections::BTreeSet<String>,
+    keep: impl Fn(&flare_im_core_capability_core::plugin::manifest::PluginOperation) -> bool,
+) -> std::collections::BTreeSet<String> {
+    operations
+        .iter()
+        .filter(|operation| manifest.operation(operation).is_some_and(&keep))
+        .cloned()
+        .collect()
+}
+
+/// The client extensions of `projected` for this client: the selected contributions its
+/// permissions allow and no closed feature names, with the web bundles they open. Also whether
+/// the plugin declares any client surface for this client, and each kept contribution's
+/// selection outcome.
+fn catalog_extensions(
+    descriptor: &flare_im_core_capability_core::plugin::ui::ClientUiDescriptor,
+    projected: &flare_im_core_capability_core::plugin::runtime::ResolvedPlugin,
+    selection: &super::catalog_selection::SnapshotSelection,
+    permissions: &std::collections::BTreeSet<String>,
+) -> (
+    bool,
+    flare_im_core_capability_core::plugin::manifest::ClientExtensions,
+    Vec<&'static str>,
+) {
+    use super::catalog_selection::select_contributions;
+    let grant = &projected.grant;
+    let manifest = projected.manifest();
+    let closed = projected.closed();
+    // The variant this client renders, or its upgrade placeholder; identity, permissions
+    // and the feature a contribution belongs to are the same in every variant.
+    let selected = selection
+        .get(&(grant.plugin_id.clone(), grant.manifest_digest.clone()))
+        .cloned()
+        .unwrap_or_else(|| {
+            select_contributions(
+                &manifest.client_extensions.contributions,
+                descriptor,
+                &projected.web_bundles,
+            )
+            .into()
+        });
+    let declared_client_surfaces = !selected.is_empty();
+    let mut outcomes = Vec::new();
+    let mut extensions = manifest.client_extensions.clone();
+    extensions.contributions = selected
+        .iter()
+        .filter(|s| {
+            !closed.contributions.contains(&s.contribution.id)
+                && s.contribution
+                    .required_permissions
+                    .iter()
+                    .all(|p| permissions.contains(p))
+        })
+        .map(|s| {
+            outcomes.push(s.outcome);
+            s.contribution.clone()
+        })
+        .collect();
+    extensions.web_bundles = catalog_web_bundles(
+        &extensions.contributions,
+        &projected.web_bundles,
+        descriptor.platform,
+    );
+    (declared_client_surfaces, extensions, outcomes)
+}
+
+/// Resolves page navigation only after every destination's installed grant,
+/// operation permissions and emergency switches have been checked. A source
+/// contribution cannot make an unavailable peer page visible.
+fn resolve_catalog_targets(
+    plugins: &mut [flare_im_core_capability_core::plugin::ui::ClientPlugin],
+    mut authorized_transients: std::collections::BTreeMap<
+        String,
+        std::collections::BTreeSet<String>,
+    >,
+) {
+    use flare_im_core_capability_core::plugin::ui::UiActionTarget;
+    let pages: std::collections::BTreeSet<(String, String)> = plugins
         .iter()
         .flat_map(|plugin| {
             plugin
@@ -913,7 +1024,7 @@ async fn client_ui_catalog(
                 .map(|c| (plugin.plugin_id.clone(), c.id.clone()))
         })
         .collect();
-    for plugin in &mut result.plugins {
+    for plugin in plugins.iter_mut() {
         for contribution in &mut plugin.extensions.contributions {
             contribution.retain_targets(|target| match target {
                 UiActionTarget::Operation { operation } => plugin.operations.contains(operation),
@@ -939,28 +1050,6 @@ async fn client_ui_catalog(
             );
         }
     }
-    let available: std::collections::BTreeSet<&str> = result
-        .plugins
-        .iter()
-        .map(|p| p.plugin_id.as_str())
-        .collect();
-    result.unavailable = unavailable
-        .into_iter()
-        .filter(|(plugin_id, _)| !available.contains(plugin_id.as_str()))
-        .map(|(plugin_id, reason)| UiUnavailablePlugin { plugin_id, reason })
-        .collect();
-    result.payment_provider = crate::domain::plugin::payment_provider::catalog_payment_provider(
-        routes.payment_provider.as_deref(),
-        &result.plugins,
-    );
-    let value = serde_json::to_value(result)
-        .map_err(|_| CapabilityError::System("plugin UI encoding failed".into()))?;
-    Ok(CapabilityDispatchResult::ok(
-        request_id,
-        "flare.plugin",
-        UI_CATALOG_OPERATION,
-        value,
-    ))
 }
 
 /// The web bundles of a plugin's catalog entry: the served bundles (approved in the registry, not

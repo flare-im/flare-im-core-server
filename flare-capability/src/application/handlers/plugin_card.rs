@@ -303,21 +303,7 @@ impl PluginCardPoster {
             return Ok(data);
         };
         let plugin_id = call.manifest.plugin_id.as_str();
-        let checked = serde_json::from_value::<PluginMessage>(raw.clone())
-            .ok()
-            .filter(|envelope| envelope.plugin_id == plugin_id && envelope.validate().is_ok())
-            .and_then(|envelope| {
-                let contribution = card_contribution(call.manifest, &envelope)?;
-                let entity = match &contribution.entity_path {
-                    Some(_) => Some((
-                        contribution.id.clone(),
-                        contribution.entity_of(&envelope.payload)?,
-                    )),
-                    None => None,
-                };
-                Some((envelope, entity))
-            });
-        let Some((mut envelope, entity)) = checked else {
+        let Some((mut envelope, entity)) = checked_envelope(call.manifest, &raw) else {
             tracing::warn!(
                 tenant_id = call.tenant_id,
                 plugin_id,
@@ -326,30 +312,13 @@ impl PluginCardPoster {
             self.give_up(&call, raw_entity(call.manifest, &raw)).await;
             return Err(not_posted("the plugin returned an invalid card"));
         };
-        if let Some((_, entity)) = &entity {
-            match self.bound_card(&call, entity).await? {
-                None => {}
-                Some(Ok((bound_conversation, server_msg_id))) => {
-                    // The client message id the bound card was posted with when the original call
-                    // carried the same command.
-                    let client_msg_id = card_client_msg_id(
-                        call.tenant_id,
-                        plugin_id,
-                        call.user_id,
-                        &bound_conversation,
-                        call.request_id,
-                        call.input,
-                    );
-                    if let Some(object) = data.as_object_mut() {
-                        object.insert(
-                            "posted".into(),
-                            posted_json(&bound_conversation, &server_msg_id, &client_msg_id),
-                        );
-                    }
-                    return Ok(data);
-                }
-                Some(Err(recalled)) => return Err(recalled),
+        if let Some((_, entity)) = &entity
+            && let Some(posted) = self.replayed_post(&call, entity).await?
+        {
+            if let Some(object) = data.as_object_mut() {
+                object.insert("posted".into(), posted);
             }
+            return Ok(data);
         }
         let Some(conversation_id) = call.conversation_id.filter(|id| !id.is_empty()) else {
             self.give_up(&call, entity).await;
@@ -357,25 +326,8 @@ impl PluginCardPoster {
                 "the call has no conversation to post the card to",
             ));
         };
-        if let (Some(lifecycle), Some((_, entity))) = (&self.lifecycle, &entity) {
-            match lifecycle
-                .post_failed(call.tenant_id, plugin_id, entity)
-                .await
-            {
-                Ok(false) => {}
-                Ok(true) => {
-                    return Err(not_posted(
-                        "the card of this entity was given up; the plugin rolled it back",
-                    ));
-                }
-                Err(error) => {
-                    // Posting unchecked could put a card on an entity the plugin rolled back.
-                    tracing::warn!(%error, tenant_id = call.tenant_id, plugin_id, %entity, "lifecycle outbox unavailable; no card posted");
-                    return Err(outcome_unknown(
-                        "plugin entity lifecycle outbox unavailable; retry",
-                    ));
-                }
-            }
+        if let Some((_, entity)) = &entity {
+            self.ensure_not_given_up(&call, entity).await?;
         }
         envelope.display_name = envelope_display_name(&call.manifest.display_name);
         let payload = serde_json::to_vec(&envelope)
@@ -401,9 +353,113 @@ impl PluginCardPoster {
             call.request_id,
             call.input,
         );
+        let card = match self
+            .send_card(
+                delivery.as_ref(),
+                &call,
+                conversation_id,
+                &client_msg_id,
+                &payload,
+            )
+            .await
+        {
+            Ok(card) => card,
+            Err((last, sent_unanswered)) => {
+                return Err(self
+                    .fail_post(&call, entity, conversation_id, last, sent_unanswered)
+                    .await);
+            }
+        };
+        if let (Some(bindings), Some((contribution_id, entity))) = (&self.bindings, &entity)
+            && let Err(error) = bindings
+                .register(
+                    call.tenant_id,
+                    plugin_id,
+                    contribution_id,
+                    entity,
+                    &card.server_msg_id,
+                    conversation_id,
+                )
+                .await
+        {
+            tracing::warn!(%error, tenant_id = call.tenant_id, plugin_id, %entity, "posted plugin card not bound yet; Storage Writer binds it when it stores the card");
+        }
+        if let Some(object) = data.as_object_mut() {
+            object.insert(
+                "posted".into(),
+                posted_json(conversation_id, &card.server_msg_id, &client_msg_id),
+            );
+        }
+        Ok(data)
+    }
+
+    /// The `posted` answer of a replayed create whose entity already has a live card; a recalled
+    /// one refuses the call. `None` when the entity has no card yet.
+    async fn replayed_post(&self, call: &CardPostCall<'_>, entity: &str) -> Result<Option<Value>> {
+        match self.bound_card(call, entity).await? {
+            None => Ok(None),
+            Some(Ok((bound_conversation, server_msg_id))) => {
+                // The client message id the bound card was posted with when the original call
+                // carried the same command.
+                let client_msg_id = card_client_msg_id(
+                    call.tenant_id,
+                    &call.manifest.plugin_id,
+                    call.user_id,
+                    &bound_conversation,
+                    call.request_id,
+                    call.input,
+                );
+                Ok(Some(posted_json(
+                    &bound_conversation,
+                    &server_msg_id,
+                    &client_msg_id,
+                )))
+            }
+            Some(Err(recalled)) => Err(recalled),
+        }
+    }
+
+    /// Refuses to post a card for an entity whose card was already given up (the plugin rolled
+    /// it back).
+    async fn ensure_not_given_up(&self, call: &CardPostCall<'_>, entity: &str) -> Result<()> {
+        let Some(lifecycle) = &self.lifecycle else {
+            return Ok(());
+        };
+        let plugin_id = call.manifest.plugin_id.as_str();
+        match lifecycle
+            .post_failed(call.tenant_id, plugin_id, entity)
+            .await
+        {
+            Ok(false) => Ok(()),
+            Ok(true) => Err(not_posted(
+                "the card of this entity was given up; the plugin rolled it back",
+            )),
+            Err(error) => {
+                // Posting unchecked could put a card on an entity the plugin rolled back.
+                tracing::warn!(%error, tenant_id = call.tenant_id, plugin_id, %entity, "lifecycle outbox unavailable; no card posted");
+                Err(outcome_unknown(
+                    "plugin entity lifecycle outbox unavailable; retry",
+                ))
+            }
+        }
+    }
+
+    /// Sends the card through Ingest, retrying availability failures with the same client
+    /// message id. A failure carries the last error and whether a send reached Ingest without a
+    /// definite answer: only then may the card exist.
+    async fn send_card(
+        &self,
+        delivery: &dyn PluginCardDelivery,
+        call: &CardPostCall<'_>,
+        conversation_id: &str,
+        client_msg_id: &str,
+        payload: &[u8],
+    ) -> std::result::Result<
+        crate::domain::repository::plugin_card::PostedCard,
+        (CardPostError, bool),
+    > {
+        let plugin_id = call.manifest.plugin_id.as_str();
         let mut last = CardPostError::Unavailable("not attempted".into());
-        let mut posted = None;
-        // Whether a send reached Ingest without a definite answer: only then may the card exist.
         let mut sent_unanswered = false;
         for attempt in 0..MAX_POST_ATTEMPTS {
             if attempt > 0 {
@@ -430,30 +486,9 @@ impl PluginCardPoster {
                     continue;
                 }
             };
-            let message = Message {
-                client_msg_id: client_msg_id.clone(),
-                conversation_id: conversation_id.to_owned(),
-                sender_id: call.user_id.to_owned(),
-                source: MessageSource::User as i32,
-                message_type: MessageType::AppCard as i32,
-                conversation_type: route.conversation_type,
-                channel_id: route.channel_id,
-                content: Some(MessageContent {
-                    content: Some(Content::AppCard(AppCardContent {
-                        app_id: plugin_id.to_owned(),
-                        card_type: PLUGIN_CARD_TYPE.into(),
-                        payload_schema: PLUGIN_CARD_PAYLOAD_SCHEMA.into(),
-                        payload: payload.clone(),
-                        ..Default::default()
-                    })),
-                }),
-                ..Default::default()
-            };
+            let message = card_message(call, conversation_id, client_msg_id, payload, route);
             match delivery.post(call.tenant_id, message).await {
-                Ok(card) => {
-                    posted = Some(card);
-                    break;
-                }
+                Ok(card) => return Ok(card),
                 Err(error) => {
                     tracing::warn!(tenant_id = call.tenant_id, plugin_id, attempt, %error, "plugin card post failed");
                     last = error;
@@ -464,47 +499,90 @@ impl PluginCardPoster {
                 }
             }
         }
-        let Some(card) = posted else {
-            if sent_unanswered {
-                // A send reached Ingest without a definite answer, so the card may be stored (a
-                // later refusal of the route does not undo it): roll nothing back now.
-                tracing::warn!(tenant_id = call.tenant_id, plugin_id, conversation_id, error = %last, "plugin card post outcome unknown; post_failed queued unconfirmed");
-                self.queue_post_failed(&call, entity, Some(POST_VERIFY_DELAY))
-                    .await;
-                return Err(outcome_unknown(format!(
-                    "the card post outcome is unknown ({last}); retry with the same command"
-                )));
+        Err((last, sent_unanswered))
+    }
+
+    /// The answer of a card that was not posted: an open outcome when a send went unanswered,
+    /// otherwise the plugin is told `post_failed`.
+    async fn fail_post(
+        &self,
+        call: &CardPostCall<'_>,
+        entity: Option<(String, String)>,
+        conversation_id: &str,
+        last: CardPostError,
+        sent_unanswered: bool,
+    ) -> CapabilityError {
+        let plugin_id = call.manifest.plugin_id.as_str();
+        if sent_unanswered {
+            // A send reached Ingest without a definite answer, so the card may be stored (a
+            // later refusal of the route does not undo it): roll nothing back now.
+            tracing::warn!(tenant_id = call.tenant_id, plugin_id, conversation_id, error = %last, "plugin card post outcome unknown; post_failed queued unconfirmed");
+            self.queue_post_failed(call, entity, Some(POST_VERIFY_DELAY))
+                .await;
+            return outcome_unknown(format!(
+                "the card post outcome is unknown ({last}); retry with the same command"
+            ));
+        }
+        tracing::warn!(tenant_id = call.tenant_id, plugin_id, conversation_id, error = %last, "plugin card not posted; the plugin is told post_failed");
+        self.give_up(call, entity).await;
+        not_posted(match last {
+            CardPostError::Refused(reason) => format!("the card was refused: {reason}"),
+            CardPostError::Unavailable(reason) => {
+                format!("the card could not be delivered: {reason}")
             }
-            tracing::warn!(tenant_id = call.tenant_id, plugin_id, conversation_id, error = %last, "plugin card not posted; the plugin is told post_failed");
-            self.give_up(&call, entity).await;
-            return Err(not_posted(match last {
-                CardPostError::Refused(reason) => format!("the card was refused: {reason}"),
-                CardPostError::Unavailable(reason) => {
-                    format!("the card could not be delivered: {reason}")
-                }
-            }));
-        };
-        if let (Some(bindings), Some((contribution_id, entity))) = (&self.bindings, &entity)
-            && let Err(error) = bindings
-                .register(
-                    call.tenant_id,
-                    plugin_id,
-                    contribution_id,
-                    entity,
-                    &card.server_msg_id,
-                    conversation_id,
-                )
-                .await
-        {
-            tracing::warn!(%error, tenant_id = call.tenant_id, plugin_id, %entity, "posted plugin card not bound yet; Storage Writer binds it when it stores the card");
-        }
-        if let Some(object) = data.as_object_mut() {
-            object.insert(
-                "posted".into(),
-                posted_json(conversation_id, &card.server_msg_id, &client_msg_id),
-            );
-        }
-        Ok(data)
+        })
+    }
+}
+
+/// The envelope of `raw` when it is a valid [`PluginMessage`] of the invoked plugin whose
+/// contribution is a declared message-content, with its entity (contribution id, entity) when
+/// the contribution declares an `entityPath`.
+fn checked_envelope(
+    manifest: &PluginManifest,
+    raw: &Value,
+) -> Option<(PluginMessage, Option<(String, String)>)> {
+    serde_json::from_value::<PluginMessage>(raw.clone())
+        .ok()
+        .filter(|envelope| envelope.plugin_id == manifest.plugin_id && envelope.validate().is_ok())
+        .and_then(|envelope| {
+            let contribution = card_contribution(manifest, &envelope)?;
+            let entity = match &contribution.entity_path {
+                Some(_) => Some((
+                    contribution.id.clone(),
+                    contribution.entity_of(&envelope.payload)?,
+                )),
+                None => None,
+            };
+            Some((envelope, entity))
+        })
+}
+
+/// The APP_CARD `flare.plugin.message.v1` the user posts to `conversation_id`.
+fn card_message(
+    call: &CardPostCall<'_>,
+    conversation_id: &str,
+    client_msg_id: &str,
+    payload: &[u8],
+    route: crate::domain::repository::plugin_card::CardRoute,
+) -> Message {
+    Message {
+        client_msg_id: client_msg_id.to_owned(),
+        conversation_id: conversation_id.to_owned(),
+        sender_id: call.user_id.to_owned(),
+        source: MessageSource::User as i32,
+        message_type: MessageType::AppCard as i32,
+        conversation_type: route.conversation_type,
+        channel_id: route.channel_id,
+        content: Some(MessageContent {
+            content: Some(Content::AppCard(AppCardContent {
+                app_id: call.manifest.plugin_id.clone(),
+                card_type: PLUGIN_CARD_TYPE.into(),
+                payload_schema: PLUGIN_CARD_PAYLOAD_SCHEMA.into(),
+                payload: payload.to_vec(),
+                ..Default::default()
+            })),
+        }),
+        ..Default::default()
     }
 }
 
