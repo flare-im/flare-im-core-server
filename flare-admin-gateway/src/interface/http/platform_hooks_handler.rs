@@ -22,7 +22,7 @@ use super::admin_extract::{AdminJson, AdminPath, AdminQuery};
 use super::audit_target::AuditTarget;
 use super::hooks_handler::{self, administer, bad_request};
 use super::ops_handler::{AdminCapability, audit_write};
-use crate::application::admin_hooks::{
+use crate::interface::http::convert::admin_hooks::{
     AdminHookCreateHttpRequest, AdminHookDeleteHttp, AdminHookDetailHttp,
     AdminHookExecutionsPageHttp, AdminHookExecutionsQuery, AdminHookListQuery, AdminHookPointsHttp,
     AdminHookProfilesHttp, AdminHookStatisticsHttp, AdminHookStatisticsQuery, AdminHookStatusHttp,

@@ -29,7 +29,7 @@ use super::admin_auth_middleware::VerifiedStaffContext;
 use super::admin_contract::{IDEMPOTENCY_KEY_HEADER, audit_reason};
 use super::admin_extract::{AdminJson, AdminPath, AdminQuery};
 use super::audit_target::AuditTarget;
-use crate::application::admin_ops::{
+use crate::interface::http::convert::admin_ops::{
     AdminCapabilityCatalogHttp, AdminCapabilitySwitchUpdateHttp, AdminConversationDetailHttp,
     AdminConversationListQuery, AdminConversationPageHttp, AdminDeviceKickHttp,
     AdminParticipantListQuery, AdminParticipantPageHttp, AdminPluginListQuery, AdminPluginsHttp,

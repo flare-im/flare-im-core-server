@@ -10,7 +10,7 @@ use super::admin_contract::{APP_ID_HEADER, AdminCapabilitiesResponse, build_admi
 use super::admin_extract::{AdminJson, AdminPath, AdminQuery};
 use super::audit_target::AuditTarget;
 use super::ops_handler::{AdminCapability, admin_rpc_error, audit_write};
-use crate::application::admin_messages::{
+use crate::interface::http::convert::admin_messages::{
     AdminMessageDetailHttpResponse, AdminMessageDetailQuery, AdminMessageEventsHttpResponse,
     AdminMessageEventsQueryHttpRequest, AdminMessageExportHttpRequest,
     AdminMessageExportHttpResponse, AdminMessageQueryHttpRequest, AdminMessageQueryHttpResponse,
@@ -428,7 +428,7 @@ pub async fn admin_get_message(
             ));
         }
         response.attachment = Some(
-            crate::application::message_body::AdminMessageAttachmentAccessHttp {
+            crate::interface::http::convert::message_body::AdminMessageAttachmentAccessHttp {
                 file_id,
                 url: access.url,
                 expires_at: access

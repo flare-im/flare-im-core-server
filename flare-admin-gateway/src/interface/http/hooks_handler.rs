@@ -25,7 +25,7 @@ use super::admin_auth_middleware::VerifiedStaffContext;
 use super::admin_extract::{AdminJson, AdminPath, AdminQuery};
 use super::audit_target::AuditTarget;
 use super::ops_handler::{AdminCapability, admin_rpc_error, audit_write, verified_tenant};
-use crate::application::admin_hooks::{
+use crate::interface::http::convert::admin_hooks::{
     AdminHookCreateHttpRequest, AdminHookDeleteHttp, AdminHookDetailHttp,
     AdminHookExecutionsPageHttp, AdminHookExecutionsQuery, AdminHookListQuery,
     AdminHookStatisticsHttp, AdminHookStatisticsQuery, AdminHookStatusHttp,

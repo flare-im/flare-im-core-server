@@ -3,6 +3,7 @@ mod admin_contract;
 mod admin_extract;
 mod admin_handler;
 mod audit_target;
+pub mod convert;
 mod hooks_handler;
 mod media_handler;
 mod media_upload_handler;
