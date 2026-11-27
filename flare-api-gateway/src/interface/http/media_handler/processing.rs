@@ -2,7 +2,7 @@ use axum::extract::{Extension, Json};
 use std::sync::Arc;
 use tracing::{debug, instrument};
 
-use crate::application::dto::{
+use crate::interface::http::dto::{
     ImageOperationHttp, ProcessImageHttpRequest, ProcessImageHttpResponse, ProcessVideoHttpRequest,
     ProcessVideoHttpResponse, VideoOperationHttp,
 };

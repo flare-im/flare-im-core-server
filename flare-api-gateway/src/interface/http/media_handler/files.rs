@@ -8,7 +8,7 @@ use futures::StreamExt;
 use std::{collections::HashMap, sync::Arc};
 use tracing::{debug, instrument};
 
-use crate::application::dto::{
+use crate::interface::http::dto::{
     FileInfoHttpResponse, GetFileUrlHttpRequest as GetFileUrlHttpRequestDto, GetFileUrlHttpResponse,
 };
 use flare_grpc_proto::media::*;

@@ -3,6 +3,7 @@ mod auth_middleware;
 pub(crate) mod capability_handler;
 mod conversation_handler;
 mod downstream;
+pub(crate) mod dto;
 mod media_handler;
 mod message_handler;
 pub(crate) mod platform;

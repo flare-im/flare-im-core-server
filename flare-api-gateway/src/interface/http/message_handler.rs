@@ -7,7 +7,7 @@ use std::sync::Arc;
 use tracing::{debug, instrument};
 
 use super::downstream::downstream_failure;
-use crate::application::dto::{
+use crate::interface::http::dto::{
     ExecuteCustomEventHttpRequest, ExecuteCustomEventHttpResponse, RecallMessageHttpRequest,
     RecallMessageHttpResponse, SendMessageHttpRequest, SendMessageHttpResponse,
 };
