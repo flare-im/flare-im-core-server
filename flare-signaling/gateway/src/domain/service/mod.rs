@@ -17,7 +17,7 @@ pub use connection_quality_service::ConnectionQualityService;
 pub use conversation_subscription::ConversationSubscriptionRegistry;
 pub use delivery_watch::{DeliveryItem, DeliveryWatch, DeliveryWatchConfig, WatchedDevice};
 pub use push_domain_service::{EventEnvelopePushRequest, PushDomainService};
-pub use realtime_relay::{IRealtimeBroadcastPort, NoRealtimeBroadcast, RealtimeControlRelay};
+pub use realtime_relay::{IRealtimeBroadcastPort, RealtimeControlRelay};
 pub use send_ack_domain_service::SendAckDomainService;
 pub use send_data_domain_service::SendDataDomainService;
 pub use send_event_domain_service::SendEventDomainService;

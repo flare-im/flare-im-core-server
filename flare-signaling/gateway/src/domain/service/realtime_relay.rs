@@ -17,6 +17,7 @@ use std::sync::Arc;
 use flare_im_core_contracts::Ctx;
 use sha2::{Digest, Sha256};
 
+use crate::domain::model::RealtimeFrame;
 use crate::domain::ports::IPushPort;
 use crate::domain::service::ConversationSubscriptionRegistry;
 
@@ -37,17 +38,13 @@ pub(crate) fn relay_body_request_id(conversation_id: &str, packet: &[u8]) -> Str
 /// 把一条已编码的 RealtimeControl 帧广播给**其余**网关节点。
 ///
 /// 发起节点自己的连接已经由本地直转覆盖，所以实现要跳过自己；单实例部署没有对等节点，是空操作。
+/// 网关生成的帧（typing 聚合、设置变更信号）也由它编码：本地直转与广播发的是同一份字节。
 #[async_trait::async_trait]
 pub trait IRealtimeBroadcastPort: Send + Sync {
+    /// 把网关生成的帧编码成下行 DATA 载荷。
+    fn encode_frame(&self, frame: &RealtimeFrame) -> Vec<u8>;
+
     async fn broadcast(&self, tx: &Ctx, conversation_id: &str, packet: Vec<u8>);
-}
-
-/// 不广播：单节点部署，或还没接上服务发现时的行为——本地直转已经覆盖了全部在线订阅者。
-pub struct NoRealtimeBroadcast;
-
-#[async_trait::async_trait]
-impl IRealtimeBroadcastPort for NoRealtimeBroadcast {
-    async fn broadcast(&self, _tx: &Ctx, _conversation_id: &str, _packet: Vec<u8>) {}
 }
 
 /// 会话在线订阅集合内的直转。

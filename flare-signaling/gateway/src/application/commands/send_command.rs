@@ -1,6 +1,8 @@
 use flare_proto::Message;
-use flare_proto::common::{Ack, DataPacket, Event};
+use flare_proto::common::{Ack, Event};
 use std::collections::HashMap;
+
+use crate::domain::model::ClientPacket;
 
 // 上行命令
 
@@ -44,17 +46,17 @@ impl crate::application::SendEventCommand {
     }
 }
 
-/// 发数据命令（PayloadCommand.type = DATA，载荷为 [`DataPacket`]，见 `common/data.proto`）
+/// 发数据命令（PayloadCommand.type = DATA，入口层已把 `DataPacket` 转成 [`ClientPacket`]）
 #[derive(Debug, Clone)]
 pub struct SendDataCommand {
     pub connection_id: String,
     pub seq: u64,
-    pub packet: DataPacket,
+    pub packet: ClientPacket,
     pub metadata: HashMap<String, Vec<u8>>,
 }
 
 impl SendDataCommand {
-    pub fn new(connection_id: String, packet: DataPacket, seq: u64) -> Self {
+    pub fn new(connection_id: String, packet: ClientPacket, seq: u64) -> Self {
         Self {
             connection_id,
             packet,

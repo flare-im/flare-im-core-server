@@ -1,6 +1,6 @@
 //! 数据发送领域服务
 //!
-//! DATA 通道载荷为 [`flare_proto::common::DataPacket`]（`common/data.proto`）：`SYNC_REQUEST` / `SYNC_RESPONSE` / `USER_CUSTOM`。
+//! DATA 通道上行包已由入口层转成 [`ClientPacket`]：同步请求、业务自定义数据、轻量信令、能力声明。
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -10,19 +10,13 @@ use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::constants::user_inbox::{
     is_user_inbox_conversation_id, user_inbox_conversation_id,
 };
-use flare_im_transport::common::ErrorCode;
 use flare_im_transport::common::error::{Result, TransportError};
-use flare_proto::common::data_packet::Payload as DataPayload;
-use flare_proto::common::realtime_control_packet::Payload as RealtimePayload;
-use flare_proto::common::sync::Payload as SyncPayload;
-use flare_proto::common::sync_res::Payload as SyncResPayload;
-use flare_proto::common::{
-    CustomData, DataPacket, RealtimeControlPacket, SyncRes, TypingAggregatePacket,
-    UserSettingsChanged,
-};
-use prost::Message;
 
 use crate::application::commands::SendDataCommand;
+use crate::domain::model::{
+    ClientPacket, RealtimeControl, RealtimeFrame, RealtimeKind, SettingsChanged, SyncRequest,
+    TypingAggregate,
+};
 use crate::domain::ports::IDataCommandPort;
 use crate::domain::service::{IRealtimeBroadcastPort, RealtimeControlRelay, SyncService};
 
@@ -32,9 +26,6 @@ const TYPING_TTL_MS_ENV: &str = "FLARE_CORE_ACCESS_GATEWAY_TYPING_TTL_MS";
 const DEFAULT_TYPING_TTL_MS: u64 = 6000;
 const TYPING_SAMPLE_CAP: usize = 6;
 const TYPING_AGG_MAX_CONVERSATIONS: usize = 65536;
-
-/// 用户设置变更信号的 `CustomData.type`（见 sync.proto 的 `UserSettingsChanged`）。
-pub(crate) const USER_SETTINGS_CHANGED_TYPE: &str = "flare.user_settings_changed";
 
 #[derive(Default)]
 struct ConversationTypingState {
@@ -76,7 +67,7 @@ impl TypingAggregator {
         conversation_id: &str,
         user_id: &str,
         typing: bool,
-    ) -> Option<TypingAggregatePacket> {
+    ) -> Option<TypingAggregate> {
         let now = Instant::now();
         let mut guard = self.state.lock().ok()?;
         let key = (tenant_id.to_string(), conversation_id.to_string());
@@ -122,11 +113,11 @@ impl TypingAggregator {
         if is_empty {
             guard.remove(&key);
         }
-        Some(TypingAggregatePacket {
+        Some(TypingAggregate {
             conversation_id: conversation_id.to_string(),
             typing_user_ids: user_ids,
             typing_count,
-            occurred_at: Some(chrono::Utc::now().timestamp_millis()),
+            occurred_at_ms: chrono::Utc::now().timestamp_millis(),
         })
     }
 }
@@ -160,69 +151,65 @@ impl SendDataDomainService {
     }
 
     pub async fn execute(&self, tx: &Ctx, cmd: &SendDataCommand) -> Result<Option<Vec<u8>>> {
-        match cmd.packet.payload.as_ref() {
-            Some(DataPayload::SyncRequest(sync)) => {
-                let sync = sync.clone();
-                let sync_payload = sync_payload_name(sync.payload.as_ref());
-                let signal_scope = settings_signal_scope(sync.payload.as_ref());
-                tracing::trace!(
-                    connection_id = %cmd.connection_id,
-                    sync_payload,
-                    "DATA SYNC_REQUEST → forward"
-                );
-                // 单次 sync_request 的服务端耗时。客户端引导阶段会**串行**发十几次
-                // sync_request，每次的服务端耗时直接叠加成首屏时延（线上实测响应间隔
-                // p50 407ms、max 2189ms，而 TCP RTT 只有 1ms）。此前这条链路上一个
-                // 耗时数字都没有，只能看到客户端在等、看不到等在哪个 sync 变体上。
-                let started = Instant::now();
-                let sync_res = self
-                    .sync_service
-                    .execute(tx, cmd.connection_id.as_str(), sync)
-                    .await;
-                let elapsed_ms = started.elapsed().as_millis();
-                if elapsed_ms >= sync_slow_log_threshold_ms() {
-                    tracing::info!(
-                        connection_id = %cmd.connection_id,
-                        sync_payload,
-                        elapsed_ms = elapsed_ms as u64,
-                        ok = sync_res.is_ok(),
-                        "slow sync_request"
-                    );
-                }
-                let sync_res = sync_res?;
-                if let Some(signal) =
-                    signal_scope.and_then(|scope| settings_signal(scope, &sync_res))
-                {
-                    self.announce_settings_change(tx, &cmd.connection_id, signal);
-                }
-                let out = DataPacket {
-                    payload: Some(DataPayload::SyncResponse(sync_res)),
-                };
-                Ok(Some(out.encode_to_vec()))
-            }
-            Some(DataPayload::UserCustom(data)) => self.forward_user_custom(tx, data).await,
-            Some(DataPayload::SyncResponse(_)) => Err(TransportError::localized(
-                ErrorCode::MessageFormatError,
-                "uplink DataPacket must not use sync_response",
-            )),
-            // Tenant notices only travel downlink, from Core's notice channel.
-            Some(DataPayload::TenantNotice(_)) => Err(TransportError::localized(
-                ErrorCode::MessageFormatError,
-                "uplink DataPacket must not use tenant_notice",
-            )),
-            Some(DataPayload::Capability(_)) => Ok(None),
-            Some(DataPayload::RealtimeControl(rc)) => {
+        match &cmd.packet {
+            ClientPacket::Sync(sync) => self
+                .forward_sync(tx, &cmd.connection_id, sync.clone())
+                .await
+                .map(Some),
+            ClientPacket::UserCustom(data) => self
+                .data_port
+                .send_data(tx, data.clone())
+                .await
+                .map_err(|e| TransportError::system(format!("send_data failed: {e}"))),
+            ClientPacket::Capability => Ok(None),
+            ClientPacket::RealtimeControl(rc) => {
                 // 轻量信令（typing/presence/已读光标）：网关在会话在线订阅集合内**直转**，
                 // 绝不入 NATS/持久化/ACK；丢失可接受、最新覆盖旧。复杂度 O(本节点在线/会话)。
-                self.relay_realtime_control(tx, &cmd.connection_id, rc, &cmd.packet)
+                self.relay_realtime_control(tx, &cmd.connection_id, rc)
                     .await;
                 Ok(None)
             }
-            None => Err(TransportError::localized(
-                ErrorCode::MessageFormatError,
-                "DataPacket.payload is required",
-            )),
         }
+    }
+
+    /// 转发同步请求，返回回给发起连接的 DATA 载荷；写成了需要多端收敛的设置时顺带发信号。
+    async fn forward_sync(
+        &self,
+        tx: &Ctx,
+        connection_id: &str,
+        sync: SyncRequest,
+    ) -> Result<Vec<u8>> {
+        let sync_payload = sync.kind.name();
+        let signal_scope = sync.kind.settings_scope();
+        tracing::trace!(
+            connection_id = %connection_id,
+            sync_payload,
+            "DATA SYNC_REQUEST → forward"
+        );
+        // 单次 sync_request 的服务端耗时。客户端引导阶段会**串行**发十几次
+        // sync_request，每次的服务端耗时直接叠加成首屏时延（线上实测响应间隔
+        // p50 407ms、max 2189ms，而 TCP RTT 只有 1ms）。此前这条链路上一个
+        // 耗时数字都没有，只能看到客户端在等、看不到等在哪个 sync 变体上。
+        let started = Instant::now();
+        let forwarded = self.sync_service.execute(tx, connection_id, sync).await;
+        let elapsed_ms = started.elapsed().as_millis();
+        if elapsed_ms >= sync_slow_log_threshold_ms() {
+            tracing::info!(
+                connection_id = %connection_id,
+                sync_payload,
+                elapsed_ms = elapsed_ms as u64,
+                ok = forwarded.is_ok(),
+                "slow sync_request"
+            );
+        }
+        let forwarded = forwarded?;
+        if let Some(signal) = signal_scope
+            .zip(forwarded.settings_written.as_ref())
+            .and_then(|(scope, written)| SettingsChanged::from_write(scope, written))
+        {
+            self.announce_settings_change(tx, connection_id, signal);
+        }
+        Ok(forwarded.reply)
     }
 
     /// 在会话在线订阅集合内直转轻量信令。
@@ -239,10 +226,9 @@ impl SendDataDomainService {
         &self,
         tx: &Ctx,
         sender_connection_id: &str,
-        rc: &RealtimeControlPacket,
-        packet: &DataPacket,
+        rc: &RealtimeControl,
     ) {
-        let conversation_id = Self::realtime_conversation_id(rc);
+        let conversation_id = rc.conversation_id();
         if conversation_id.is_empty() {
             return;
         }
@@ -268,39 +254,28 @@ impl SendDataDomainService {
             return;
         }
         // 聚合包只能由网关生成，客户端不能伪造其他用户的 typing 列表。
-        if matches!(
-            rc.payload.as_ref(),
-            Some(RealtimePayload::TypingAggregate(_))
-        ) {
-            return;
-        }
-
-        let (relay_payload, include_sender) = match rc.payload.as_ref() {
-            Some(RealtimePayload::Typing(typing)) => {
-                if typing.user_id != origin.user_id() {
+        let (relay_payload, include_sender) = match &rc.kind {
+            RealtimeKind::TypingAggregate => return,
+            RealtimeKind::Typing {
+                user_id, typing, ..
+            } => {
+                if user_id != origin.user_id() {
                     return;
                 }
                 // 超大群"N 人正在输入"聚合 + 风暴防护：逐键与人数两维都压成 ≤1 条/窗口/会话。
-                let Some(aggregate) = self.typing_aggregator.observe(
-                    tenant_id,
-                    &conversation_id,
-                    &typing.user_id,
-                    typing.typing,
-                ) else {
+                let Some(aggregate) =
+                    self.typing_aggregator
+                        .observe(tenant_id, &conversation_id, user_id, *typing)
+                else {
                     return; // 窗口内折叠
                 };
-                let aggregate_packet = DataPacket {
-                    payload: Some(DataPayload::RealtimeControl(RealtimeControlPacket {
-                        control_type: "typing_aggregate".to_string(),
-                        conversation_id: Some(conversation_id.clone()),
-                        correlation_id: None,
-                        attributes: Default::default(),
-                        payload: Some(RealtimePayload::TypingAggregate(aggregate)),
-                    })),
-                };
-                (aggregate_packet.encode_to_vec(), true)
+                (
+                    self.broadcast
+                        .encode_frame(&RealtimeFrame::TypingAggregate(aggregate)),
+                    true,
+                )
             }
-            _ => (packet.encode_to_vec(), false),
+            RealtimeKind::Opaque => (rc.raw.clone(), false),
         };
 
         self.relay
@@ -322,26 +297,10 @@ impl SendDataDomainService {
             .await;
     }
 
-    /// 解析轻量信令的会话 ID：优先 RealtimeControlPacket.conversation_id，回退 typing 内层 conversation_id。
-    fn realtime_conversation_id(rc: &RealtimeControlPacket) -> String {
-        if let Some(conversation_id) = rc
-            .conversation_id
-            .as_ref()
-            .map(|id| id.trim())
-            .filter(|id| !id.is_empty())
-        {
-            return conversation_id.to_string();
-        }
-        match rc.payload.as_ref() {
-            Some(RealtimePayload::Typing(typing)) => typing.conversation_id.trim().to_string(),
-            _ => String::new(),
-        }
-    }
-
     /// 告诉该用户其余在线连接去重新读设置：在他自己的 用户收件箱上发一帧
-    /// `UserSettingsChanged`（本节点直转，排除发起写入的连接；再广播给其余网关节点）。只在线、
+    /// 设置变更信号（本节点直转，排除发起写入的连接；再广播给其余网关节点）。只在线、
     /// 尽力而为，后台发送，不拖慢写入的应答；发不出去只记 trace，设置本身已经写成功。
-    fn announce_settings_change(&self, tx: &Ctx, connection_id: &str, signal: UserSettingsChanged) {
+    fn announce_settings_change(&self, tx: &Ctx, connection_id: &str, signal: SettingsChanged) {
         let Some(origin) = tx.get_data::<crate::domain::model::AuthenticatedConnectionOrigin>()
         else {
             return;
@@ -350,7 +309,12 @@ impl SendDataDomainService {
             return;
         }
         let inbox = user_inbox_conversation_id(origin.user_id());
-        let packet = settings_changed_packet(&inbox, &signal);
+        let packet = self
+            .broadcast
+            .encode_frame(&RealtimeFrame::SettingsChanged {
+                inbox: inbox.clone(),
+                signal,
+            });
         let relay = self.relay.clone();
         let broadcast = self.broadcast.clone();
         let tx = tx.clone();
@@ -362,78 +326,6 @@ impl SendDataDomainService {
             broadcast.broadcast(&tx, &inbox, packet).await;
         });
     }
-
-    async fn forward_user_custom(&self, tx: &Ctx, data: &CustomData) -> Result<Option<Vec<u8>>> {
-        let opt = self
-            .data_port
-            .send_data(tx, data.clone())
-            .await
-            .map_err(|e| TransportError::system(format!("send_data failed: {e}")))?;
-        let Some(raw) = opt else {
-            return Ok(None);
-        };
-        let custom = CustomData::decode(raw.as_slice()).unwrap_or_else(|_| CustomData {
-            r#type: "binary".to_string(),
-            payload: raw,
-            attributes: Default::default(),
-        });
-        let reply = DataPacket {
-            payload: Some(DataPayload::UserCustom(custom)),
-        };
-        Ok(Some(reply.encode_to_vec()))
-    }
-}
-
-/// 改了需要多端收敛的设置的同步请求：用户级通知设置的写入（返回空的会话 ID），或改了
-/// `notify_all` 的会话个人设置写入（返回该会话 ID）。其余同步请求——包括只改置顶、草稿、归档的
-/// 会话设置——不发信号，返回 `None`。
-fn settings_signal_scope(payload: Option<&SyncPayload>) -> Option<String> {
-    match payload {
-        Some(SyncPayload::UserNotificationSettings(_)) => Some(String::new()),
-        Some(SyncPayload::ConversationUserSettings(req)) if req.notify_all.is_some() => {
-            Some(req.conversation_id.clone())
-        }
-        _ => None,
-    }
-}
-
-/// 由写入结果组出信号：版本取结果里的新版本，会话设置另带 `notify_all` 的新值；结果与请求
-/// 不对应、或不带设置时不发。
-fn settings_signal(scope: String, response: &SyncRes) -> Option<UserSettingsChanged> {
-    let (settings_version, notify_all) = match response.payload.as_ref()? {
-        SyncResPayload::UserNotificationSettings(res) if scope.is_empty() => {
-            (res.settings.as_ref()?.settings_version, false)
-        }
-        SyncResPayload::ConversationUserSettings(res) if !scope.is_empty() => {
-            let settings = res.settings.as_ref()?;
-            (settings.settings_version, settings.notify_all)
-        }
-        _ => return None,
-    };
-    Some(UserSettingsChanged {
-        conversation_id: scope,
-        settings_version,
-        notify_all,
-    })
-}
-
-/// 收件箱上的信号帧：`DataPacket.realtime_control`，`custom.type` 为
-/// [`USER_SETTINGS_CHANGED_TYPE`]，`custom.payload` 是 `UserSettingsChanged` 的编码。
-fn settings_changed_packet(inbox: &str, signal: &UserSettingsChanged) -> Vec<u8> {
-    DataPacket {
-        payload: Some(DataPayload::RealtimeControl(RealtimeControlPacket {
-            control_type: "custom".to_string(),
-            conversation_id: Some(inbox.to_string()),
-            correlation_id: None,
-            attributes: Default::default(),
-            payload: Some(RealtimePayload::Custom(CustomData {
-                r#type: USER_SETTINGS_CHANGED_TYPE.to_string(),
-                payload: signal.encode_to_vec(),
-                attributes: Default::default(),
-            })),
-        })),
-    }
-    .encode_to_vec()
 }
 
 /// 慢 `sync_request` 日志阈值（毫秒），env `FLARE_CORE_SYNC_SLOW_LOG_MS`，默认 100。
@@ -452,29 +344,6 @@ fn parse_slow_log_ms(raw: Option<&str>) -> u128 {
     match raw {
         Some(v) => v.trim().parse::<u128>().unwrap_or(DEFAULT_MS),
         None => DEFAULT_MS,
-    }
-}
-
-fn sync_payload_name(payload: Option<&SyncPayload>) -> &'static str {
-    match payload {
-        Some(SyncPayload::SingleConversation(_)) => "single_conversation",
-        Some(SyncPayload::MultiConversation(_)) => "multi_conversation",
-        Some(SyncPayload::ConversationsIncremental(_)) => "conversations_incremental",
-        Some(SyncPayload::ConversationsAll(_)) => "conversations_all",
-        Some(SyncPayload::ConversationDetail(_)) => "conversation_detail",
-        Some(SyncPayload::QueryEvents(_)) => "query_events",
-        Some(SyncPayload::GetSyncCursor(_)) => "get_sync_cursor",
-        Some(SyncPayload::UpdateSyncCursor(_)) => "update_sync_cursor",
-        Some(SyncPayload::EventStreamAck(_)) => "event_stream_ack",
-        Some(SyncPayload::SyncSnapshot(_)) => "sync_snapshot",
-        Some(SyncPayload::ConversationMaxSeq(_)) => "conversation_max_seq",
-        Some(SyncPayload::Conversations(_)) => "conversations",
-        Some(SyncPayload::ConversationParticipants(_)) => "conversation_participants",
-        Some(SyncPayload::ConversationUserSettings(_)) => "conversation_user_settings",
-        Some(SyncPayload::EnsureConversation(_)) => "ensure_conversation",
-        Some(SyncPayload::UserNotificationSettings(_)) => "user_notification_settings",
-        Some(SyncPayload::GetUserNotificationSettings(_)) => "get_user_notification_settings",
-        None => "none",
     }
 }
 
@@ -497,9 +366,11 @@ mod tests {
         assert_eq!(parse_slow_log_ms(Some("-5")), 100);
     }
 
+    use crate::domain::model::{
+        SettingsScope, SettingsWritten, SyncForwarded, SyncKind, SyncRequest,
+    };
     use crate::domain::ports::{IPushPort, ISyncPort};
     use async_trait::async_trait;
-    use flare_proto::common::{Sync as ClientSync, SyncRes, TypingStatePacket};
     use std::sync::Mutex;
 
     /// 一次推送调用的捕获记录：(接收者 user_ids, 事件类型, 负载)。
@@ -554,14 +425,30 @@ mod tests {
         }
     }
 
-    /// 记下每一次跨节点广播。广播是这轮修的东西，所以必须能被断言，而不是「看起来发了」。
+    /// 记下每一次跨节点广播与每一帧网关生成的帧。广播是这轮修的东西，所以必须能被断言，
+    /// 而不是「看起来发了」。编码成帧的 Debug 文本，好让断言比对字节一致。
     #[derive(Default)]
     struct CapturingBroadcast {
         calls: Mutex<Vec<(String, Vec<u8>)>>,
+        frames: Mutex<Vec<RealtimeFrame>>,
+    }
+
+    impl CapturingBroadcast {
+        fn frames(&self) -> Vec<RealtimeFrame> {
+            self.frames.lock().expect("frames mutex poisoned").clone()
+        }
     }
 
     #[async_trait]
     impl IRealtimeBroadcastPort for CapturingBroadcast {
+        fn encode_frame(&self, frame: &RealtimeFrame) -> Vec<u8> {
+            self.frames
+                .lock()
+                .expect("frames mutex poisoned")
+                .push(frame.clone());
+            format!("{frame:?}").into_bytes()
+        }
+
         async fn broadcast(&self, _tx: &Ctx, conversation_id: &str, packet: Vec<u8>) {
             self.calls
                 .lock()
@@ -595,7 +482,7 @@ mod tests {
         async fn send_data(
             &self,
             _: &Ctx,
-            _: CustomData,
+            _: Vec<u8>,
         ) -> flare_im_server_runtime::error::Result<Option<Vec<u8>>> {
             Ok(None)
         }
@@ -607,28 +494,22 @@ mod tests {
         async fn forward_sync(
             &self,
             _: &Ctx,
-            _: ClientSync,
-        ) -> flare_im_server_runtime::error::Result<SyncRes> {
+            _: Vec<u8>,
+        ) -> flare_im_server_runtime::error::Result<SyncForwarded> {
             unreachable!("sync not exercised in typing relay test")
         }
     }
 
-    fn typing_packet(conversation_id: &str, user_id: &str, typing: bool) -> DataPacket {
-        DataPacket {
-            payload: Some(DataPayload::RealtimeControl(RealtimeControlPacket {
-                control_type: "typing".to_string(),
-                conversation_id: Some(conversation_id.to_string()),
-                correlation_id: None,
-                attributes: Default::default(),
-                payload: Some(RealtimePayload::Typing(TypingStatePacket {
-                    conversation_id: conversation_id.to_string(),
-                    user_id: user_id.to_string(),
-                    typing,
-                    device_id: None,
-                    occurred_at: None,
-                })),
-            })),
-        }
+    fn typing_packet(conversation_id: &str, user_id: &str, typing: bool) -> ClientPacket {
+        ClientPacket::RealtimeControl(RealtimeControl {
+            conversation_id: Some(conversation_id.to_string()),
+            kind: RealtimeKind::Typing {
+                conversation_id: conversation_id.to_string(),
+                user_id: user_id.to_string(),
+                typing,
+            },
+            raw: b"typing".to_vec(),
+        })
     }
 
     fn authenticated_ctx(connection_id: &str, user_id: &str, tenant_id: &str) -> Ctx {
@@ -684,12 +565,9 @@ mod tests {
             flare_im_transport::common::protocol::payload_command::Type::Data as i32,
             "typing aggregate relayed on DATA channel"
         );
-        let decoded = DataPacket::decode(payload.as_slice()).expect("decode DataPacket");
-        let Some(DataPayload::RealtimeControl(rc)) = decoded.payload else {
-            panic!("expected realtime_control");
-        };
-        let Some(RealtimePayload::TypingAggregate(agg)) = rc.payload else {
-            panic!("expected typing_aggregate payload");
+        let frames = broadcast.frames();
+        let [RealtimeFrame::TypingAggregate(agg)] = frames.as_slice() else {
+            panic!("expected one typing aggregate frame, got {frames:?}");
         };
         assert_eq!(agg.conversation_id, "conv-1");
         assert_eq!(agg.typing_count, 1);
@@ -886,15 +764,11 @@ mod tests {
         let registry = Arc::new(ConversationSubscriptionRegistry::new());
         registry.join("t1", "conv-1", "conn-sender");
         let (service, push, broadcast) = service_with(registry);
-        let packet = DataPacket {
-            payload: Some(DataPayload::RealtimeControl(RealtimeControlPacket {
-                control_type: "typing".to_string(),
-                conversation_id: Some("conv-1".to_string()),
-                correlation_id: None,
-                attributes: Default::default(),
-                payload: None,
-            })),
-        };
+        let packet = ClientPacket::RealtimeControl(RealtimeControl {
+            conversation_id: Some("conv-1".to_string()),
+            kind: RealtimeKind::Opaque,
+            raw: b"opaque".to_vec(),
+        });
         let cmd = SendDataCommand::new("conn-sender".to_string(), packet, 0);
         let ctx = authenticated_ctx("conn-sender", "u-sender", "t1");
         service.execute(&ctx, &cmd).await.expect("noop ok");
@@ -914,22 +788,25 @@ mod tests {
     }
 
     /// 同步端口固定回一个结果，用来驱动「写入成功之后」的分支。
-    struct FixedSyncPort(SyncRes);
+    struct FixedSyncPort(Option<SettingsWritten>);
 
     #[async_trait]
     impl ISyncPort for FixedSyncPort {
         async fn forward_sync(
             &self,
             _: &Ctx,
-            _: ClientSync,
-        ) -> flare_im_server_runtime::error::Result<SyncRes> {
-            Ok(self.0.clone())
+            _: Vec<u8>,
+        ) -> flare_im_server_runtime::error::Result<SyncForwarded> {
+            Ok(SyncForwarded {
+                reply: b"sync-reply".to_vec(),
+                settings_written: self.0.clone(),
+            })
         }
     }
 
     fn service_answering(
         registry: Arc<ConversationSubscriptionRegistry>,
-        response: SyncRes,
+        response: Option<SettingsWritten>,
     ) -> (
         SendDataDomainService,
         Arc<CapturingPushPort>,
@@ -946,40 +823,22 @@ mod tests {
         (service, push, broadcast)
     }
 
-    fn sync_request(payload: SyncPayload) -> DataPacket {
-        DataPacket {
-            payload: Some(DataPayload::SyncRequest(ClientSync {
-                device_id: "d1".to_string(),
-                payload: Some(payload),
-            })),
-        }
+    fn sync_request(kind: SyncKind) -> ClientPacket {
+        ClientPacket::Sync(SyncRequest {
+            kind,
+            body: b"sync".to_vec(),
+        })
     }
 
-    fn notification_settings_written(version: u64) -> SyncRes {
-        SyncRes {
-            payload: Some(SyncResPayload::UserNotificationSettings(
-                flare_proto::common::UserNotificationSettingsSyncRes {
-                    settings: Some(flare_proto::common::UserNotificationSettings {
-                        settings_version: version,
-                        ..Default::default()
-                    }),
-                },
-            )),
-        }
+    fn notification_settings_written(version: u64) -> Option<SettingsWritten> {
+        Some(SettingsWritten::User { version })
     }
 
-    fn conversation_settings_written(version: u64) -> SyncRes {
-        SyncRes {
-            payload: Some(SyncResPayload::ConversationUserSettings(
-                flare_proto::common::ConversationUserSettingsSyncRes {
-                    settings: Some(flare_proto::common::ConversationUserSettings {
-                        settings_version: version,
-                        notify_all: true,
-                        ..Default::default()
-                    }),
-                },
-            )),
-        }
+    fn conversation_settings_written(version: u64) -> Option<SettingsWritten> {
+        Some(SettingsWritten::Conversation {
+            version,
+            notify_all: true,
+        })
     }
 
     /// 信号在后台发：让出几次调度，等它跑完。
@@ -989,19 +848,13 @@ mod tests {
         }
     }
 
-    /// 解出收件箱上的信号帧。
-    fn decode_signal(payload: &[u8]) -> (String, UserSettingsChanged) {
-        let packet = DataPacket::decode(payload).expect("decode DataPacket");
-        let Some(DataPayload::RealtimeControl(rc)) = packet.payload else {
-            panic!("expected realtime_control");
+    /// 取出网关生成的那一帧设置变更信号。
+    fn the_signal(broadcast: &CapturingBroadcast) -> (String, SettingsChanged) {
+        let frames = broadcast.frames();
+        let [RealtimeFrame::SettingsChanged { inbox, signal }] = frames.as_slice() else {
+            panic!("expected one settings signal frame, got {frames:?}");
         };
-        assert_eq!(rc.control_type, "custom");
-        let Some(RealtimePayload::Custom(custom)) = rc.payload else {
-            panic!("expected a custom payload");
-        };
-        assert_eq!(custom.r#type, USER_SETTINGS_CHANGED_TYPE);
-        let signal = UserSettingsChanged::decode(custom.payload.as_slice()).expect("decode signal");
-        (rc.conversation_id.unwrap_or_default(), signal)
+        (inbox.clone(), signal.clone())
     }
 
     /// 改了用户级通知设置：该用户其余在线连接在自己的 用户收件箱上收到一帧信号（发起写入的连接
@@ -1017,31 +870,20 @@ mod tests {
         let ctx = authenticated_ctx("conn-a", "alice", "t1");
         let cmd = SendDataCommand::new(
             "conn-a".to_string(),
-            sync_request(SyncPayload::UserNotificationSettings(
-                flare_proto::common::UserNotificationSettingsSync {
-                    preview: Some(3),
-                    ..Default::default()
-                },
-            )),
+            sync_request(SyncKind::UserNotificationSettings),
             0,
         );
 
         let reply = service.execute(&ctx, &cmd).await.expect("sync ok");
-        let reply = DataPacket::decode(reply.expect("sync reply").as_slice()).unwrap();
-        assert!(matches!(
-            reply.payload,
-            Some(DataPayload::SyncResponse(SyncRes {
-                payload: Some(SyncResPayload::UserNotificationSettings(_))
-            }))
-        ));
+        assert_eq!(reply.as_deref(), Some(b"sync-reply".as_slice()));
         settle().await;
 
         let calls = push.calls.lock().expect("calls mutex poisoned");
         assert_eq!(calls.len(), 1);
         assert_eq!(calls[0].0, ["conn-b"]);
-        let (inbox, signal) = decode_signal(&calls[0].2);
+        let (inbox, signal) = the_signal(&broadcast);
         assert_eq!(inbox, "inbox:alice");
-        assert_eq!(signal.conversation_id, "");
+        assert_eq!(signal.scope, SettingsScope::User);
         assert_eq!(signal.settings_version, 6);
         assert!(!signal.notify_all);
 
@@ -1063,13 +905,10 @@ mod tests {
 
         let pin_only = SendDataCommand::new(
             "conn-a".to_string(),
-            sync_request(SyncPayload::ConversationUserSettings(
-                flare_proto::common::ConversationUserSettingsSync {
-                    conversation_id: "2G1".to_string(),
-                    is_pinned: Some(true),
-                    ..Default::default()
-                },
-            )),
+            sync_request(SyncKind::ConversationUserSettings {
+                conversation_id: "2G1".to_string(),
+                changes_notify_all: false,
+            }),
             0,
         );
         service.execute(&ctx, &pin_only).await.expect("sync ok");
@@ -1085,13 +924,10 @@ mod tests {
 
         let notify_all = SendDataCommand::new(
             "conn-a".to_string(),
-            sync_request(SyncPayload::ConversationUserSettings(
-                flare_proto::common::ConversationUserSettingsSync {
-                    conversation_id: "2G1".to_string(),
-                    notify_all: Some(true),
-                    ..Default::default()
-                },
-            )),
+            sync_request(SyncKind::ConversationUserSettings {
+                conversation_id: "2G1".to_string(),
+                changes_notify_all: true,
+            }),
             0,
         );
         service.execute(&ctx, &notify_all).await.expect("sync ok");
@@ -1099,9 +935,9 @@ mod tests {
         let calls = push.calls.lock().expect("calls mutex poisoned");
         assert_eq!(calls.len(), 1);
         assert_eq!(calls[0].0, ["conn-b"]);
-        let (inbox, signal) = decode_signal(&calls[0].2);
+        let (inbox, signal) = the_signal(&broadcast);
         assert_eq!(inbox, "inbox:alice");
-        assert_eq!(signal.conversation_id, "2G1");
+        assert_eq!(signal.scope, SettingsScope::Conversation("2G1".to_string()));
         assert_eq!(signal.settings_version, 9);
         assert!(signal.notify_all);
     }
@@ -1111,18 +947,11 @@ mod tests {
     async fn reading_notification_settings_signals_nothing() {
         let registry = Arc::new(ConversationSubscriptionRegistry::new());
         registry.join("t1", "inbox:alice", "conn-b");
-        let response = SyncRes {
-            payload: Some(SyncResPayload::GetUserNotificationSettings(
-                flare_proto::common::GetUserNotificationSettingsSyncRes::default(),
-            )),
-        };
-        let (service, push, broadcast) = service_answering(registry, response);
+        let (service, push, broadcast) = service_answering(registry, None);
         let ctx = authenticated_ctx("conn-a", "alice", "t1");
         let cmd = SendDataCommand::new(
             "conn-a".to_string(),
-            sync_request(SyncPayload::GetUserNotificationSettings(
-                flare_proto::common::GetUserNotificationSettingsSync {},
-            )),
+            sync_request(SyncKind::GetUserNotificationSettings),
             0,
         );
         service.execute(&ctx, &cmd).await.expect("sync ok");
@@ -1146,16 +975,12 @@ mod tests {
         let (service, push, broadcast) = service_with(registry);
         let ctx = authenticated_ctx("conn-a", "alice", "t1");
         for inbox in ["inbox:bob", "inbox:alice"] {
-            let forged = UserSettingsChanged {
-                conversation_id: String::new(),
-                settings_version: 99,
-                notify_all: false,
-            };
-            let cmd = SendDataCommand::new(
-                "conn-a".to_string(),
-                DataPacket::decode(settings_changed_packet(inbox, &forged).as_slice()).unwrap(),
-                0,
-            );
+            let forged = ClientPacket::RealtimeControl(RealtimeControl {
+                conversation_id: Some(inbox.to_string()),
+                kind: RealtimeKind::Opaque,
+                raw: b"forged settings signal".to_vec(),
+            });
+            let cmd = SendDataCommand::new("conn-a".to_string(), forged, 0);
             service.execute(&ctx, &cmd).await.expect("ephemeral drop");
         }
         assert!(push.calls.lock().expect("calls mutex poisoned").is_empty());
@@ -1170,22 +995,28 @@ mod tests {
 
     #[test]
     fn a_signal_needs_the_matching_write_result() {
+        let user = SettingsWritten::User { version: 3 };
+        let conversation = SettingsWritten::Conversation {
+            version: 3,
+            notify_all: true,
+        };
         assert_eq!(
-            settings_signal(String::new(), &conversation_settings_written(3)),
+            SettingsChanged::from_write(SettingsScope::User, &conversation),
             None,
             "a notification settings write answered with conversation settings"
         );
         assert_eq!(
-            settings_signal("2G1".to_string(), &notification_settings_written(3)),
+            SettingsChanged::from_write(SettingsScope::Conversation("2G1".to_string()), &user),
             None,
             "a conversation settings write answered with notification settings"
         );
-        let without_settings = SyncRes {
-            payload: Some(SyncResPayload::UserNotificationSettings(
-                flare_proto::common::UserNotificationSettingsSyncRes { settings: None },
-            )),
-        };
-        assert_eq!(settings_signal(String::new(), &without_settings), None);
-        assert_eq!(settings_signal(String::new(), &SyncRes::default()), None);
+        assert_eq!(
+            SettingsChanged::from_write(SettingsScope::User, &user),
+            Some(SettingsChanged {
+                scope: SettingsScope::User,
+                settings_version: 3,
+                notify_all: false,
+            })
+        );
     }
 }

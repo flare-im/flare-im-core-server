@@ -9,6 +9,7 @@ use tracing::{debug, error, instrument};
 use crate::application::EventUplinkOutcome;
 use crate::application::SendAckCommand;
 use crate::application::commands::{SendDataCommand, SendEventCommand, SendMessageCommand};
+use crate::domain::model::ClientPacket;
 
 use super::connection::LongConnectionHandler;
 use crate::interface::link::frames::{
@@ -283,7 +284,7 @@ impl LongConnectionHandler {
         }
     }
 
-    /// 数据发送处理：解码 `DataPacket` → SendDataCommand → SendHandler；下行仍为 DATA（`PayloadCommand.type=DATA`）。
+    /// 数据发送处理：解码 `DataPacket` → [`ClientPacket`] → SendDataCommand → SendHandler；下行仍为 DATA（`PayloadCommand.type=DATA`）。
     async fn handle_data_send(
         &self,
         command: &PayloadCommand,
@@ -296,6 +297,14 @@ impl LongConnectionHandler {
                 let error = TransportError::from(e);
                 let frame =
                     build_data_error_frame(command.message_id.clone(), "decode_error", &error);
+                return Ok(Some(frame));
+            }
+        };
+        let packet = match ClientPacket::try_from(packet) {
+            Ok(p) => p,
+            Err(e) => {
+                let frame =
+                    build_data_error_frame(command.message_id.clone(), "send_data_error", &e);
                 return Ok(Some(frame));
             }
         };

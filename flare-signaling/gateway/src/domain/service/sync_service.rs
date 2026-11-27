@@ -1,18 +1,17 @@
-//! 同步领域服务（DATA `DataPacket` / `sync_request`）
+//! 同步领域服务（DATA `sync_request`）
 //!
-//! 网关 **零解析**：补全 `device_id` 后透传 [`ISyncPort::forward_sync`]；语义校验与 `SyncRes` 组装全部由 sync-orchestrator 负责。
+//! 网关 **零解析**：按种类限流后透传 [`ISyncPort::forward_sync`]（`device_id` 由端口补全）；
+//! 语义校验与应答组装全部由 sync-orchestrator 负责。
 
 use std::sync::Arc;
 
+use crate::domain::model::{SyncForwarded, SyncRequest};
+use crate::domain::ports::ISyncPort;
+use crate::domain::service::SyncPullLimiter;
 use flare_im_core_contracts::Ctx;
 use flare_im_core_service_kit::tenant_runtime::TenantRuntimeCache;
 use flare_im_transport::common::ErrorCode;
 use flare_im_transport::common::error::{Result, TransportError};
-use flare_proto::common::sync::Payload as SyncPayload;
-use flare_proto::common::{Sync, SyncRes};
-
-use crate::domain::ports::ISyncPort;
-use crate::domain::service::SyncPullLimiter;
 
 pub struct SyncService {
     port: Arc<dyn ISyncPort>,
@@ -40,12 +39,14 @@ impl SyncService {
         self
     }
 
-    /// 处理同步：仅连接态补全 → 下游返回 `SyncRes`；传输/RPC 失败返回领域错误。
-    pub async fn execute(&self, tx: &Ctx, connection_id: &str, mut sync: Sync) -> Result<SyncRes> {
-        if sync.device_id.is_empty() {
-            sync.device_id = tx.device_id().map(str::to_string).unwrap_or_default();
-        }
-        if is_pull_sync(&sync)
+    /// 处理同步：拉取限流 → 下游返回应答；传输/RPC 失败返回领域错误。
+    pub async fn execute(
+        &self,
+        tx: &Ctx,
+        connection_id: &str,
+        sync: SyncRequest,
+    ) -> Result<SyncForwarded> {
+        if sync.kind.is_pull()
             && let Some(limiter) = &self.pull_limiter
         {
             // 拉取限流按连接上下文的租户计配额（认证时已绑定）。缺租户即拒绝，不再记在租户 "0"
@@ -77,38 +78,19 @@ impl SyncService {
         }
 
         self.port
-            .forward_sync(tx, sync)
+            .forward_sync(tx, sync.body)
             .await
             .map_err(crate::error::server_error_to_core)
     }
-}
-
-fn is_pull_sync(sync: &Sync) -> bool {
-    matches!(
-        sync.payload.as_ref(),
-        Some(SyncPayload::SingleConversation(_))
-            | Some(SyncPayload::MultiConversation(_))
-            | Some(SyncPayload::ConversationsIncremental(_))
-            | Some(SyncPayload::ConversationsAll(_))
-            | Some(SyncPayload::ConversationDetail(_))
-            | Some(SyncPayload::QueryEvents(_))
-            | Some(SyncPayload::SyncSnapshot(_))
-            | Some(SyncPayload::ConversationMaxSeq(_))
-            | Some(SyncPayload::Conversations(_))
-            | Some(SyncPayload::ConversationParticipants(_))
-            | Some(SyncPayload::ConversationUserSettings(_))
-            | Some(SyncPayload::UserNotificationSettings(_))
-            | Some(SyncPayload::GetUserNotificationSettings(_))
-    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    use crate::domain::model::SyncKind;
     use crate::domain::service::SyncPullRateLimitConfig;
     use async_trait::async_trait;
-    use flare_proto::common::{EventStreamAckSync, SingleConversationSync};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[derive(Default)]
@@ -121,10 +103,13 @@ mod tests {
         async fn forward_sync(
             &self,
             _tx: &Ctx,
-            _sync: Sync,
-        ) -> flare_im_server_runtime::error::Result<SyncRes> {
+            _body: Vec<u8>,
+        ) -> flare_im_server_runtime::error::Result<SyncForwarded> {
             self.calls.fetch_add(1, Ordering::Relaxed);
-            Ok(SyncRes::default())
+            Ok(SyncForwarded {
+                reply: Vec::new(),
+                settings_written: None,
+            })
         }
     }
 
@@ -135,12 +120,19 @@ mod tests {
         async fn forward_sync(
             &self,
             _tx: &Ctx,
-            _sync: Sync,
-        ) -> flare_im_server_runtime::error::Result<SyncRes> {
+            _body: Vec<u8>,
+        ) -> flare_im_server_runtime::error::Result<SyncForwarded> {
             Err(flare_im_server_runtime::error::FlareError::localized(
                 self.0,
                 "typed sync failure",
             ))
+        }
+    }
+
+    fn sync(kind: SyncKind) -> SyncRequest {
+        SyncRequest {
+            kind,
+            body: Vec::new(),
         }
     }
 
@@ -166,7 +158,7 @@ mod tests {
         ] {
             let service = SyncService::new(Arc::new(RejectingSyncPort(server_code)));
             let error = service
-                .execute(&context(), "conn-1", Sync::default())
+                .execute(&context(), "conn-1", sync(SyncKind::Unspecified))
                 .await
                 .unwrap_err();
             assert_eq!(error.code(), Some(expected));
@@ -187,12 +179,7 @@ mod tests {
                 tenant_burst: 100,
             }),
         ));
-        let sync = Sync {
-            device_id: String::new(),
-            payload: Some(SyncPayload::SingleConversation(
-                SingleConversationSync::default(),
-            )),
-        };
+        let sync = sync(SyncKind::SingleConversation);
 
         service
             .execute(&context(), "conn-1", sync.clone())
@@ -222,12 +209,7 @@ mod tests {
                 tenant_burst: 100,
             }),
         ));
-        let sync = Sync {
-            device_id: String::new(),
-            payload: Some(SyncPayload::SingleConversation(
-                SingleConversationSync::default(),
-            )),
-        };
+        let sync = sync(SyncKind::SingleConversation);
         for ctx in [
             flare_im_server_runtime::Context::root().with_user_id("u1"),
             flare_im_server_runtime::Context::root()
@@ -263,10 +245,7 @@ mod tests {
                 tenant_burst: 1,
             }),
         ));
-        let sync = Sync {
-            device_id: String::new(),
-            payload: Some(SyncPayload::EventStreamAck(EventStreamAckSync::default())),
-        };
+        let sync = sync(SyncKind::EventStreamAck);
 
         service
             .execute(&context(), "conn-1", sync.clone())

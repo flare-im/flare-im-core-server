@@ -306,7 +306,7 @@ async fn build_realtime_broadcast(
                 ?err,
                 "realtime control cross-node relay disabled: gateway router unavailable"
             );
-            Arc::new(crate::domain::service::NoRealtimeBroadcast)
+            Arc::new(crate::infrastructure::adapters::NoRealtimeBroadcast)
         }
     }
 }

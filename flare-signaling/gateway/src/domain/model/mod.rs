@@ -1,5 +1,6 @@
 //! 领域模型（实体、值对象、配置）
 
+mod client_packet;
 mod connection;
 mod connection_config;
 mod connection_info;
@@ -11,6 +12,10 @@ mod message_send_outcome;
 mod push_result;
 mod quality;
 
+pub use client_packet::{
+    ClientPacket, RealtimeControl, RealtimeFrame, RealtimeKind, SettingsChanged, SettingsScope,
+    SettingsWritten, SyncForwarded, SyncKind, SyncRequest, TypingAggregate,
+};
 pub use connection::{Connection, ConnectionQuality, ConnectionState, DomainError};
 pub use connection_config::ConnectionDomainServiceConfig;
 pub use connection_info::ConnectionInfo;

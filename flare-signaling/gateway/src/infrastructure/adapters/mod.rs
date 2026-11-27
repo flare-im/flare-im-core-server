@@ -32,7 +32,7 @@ pub use link_probe_port::ServerHandleLinkProbe;
 pub use message_port::RouterMessageCommandPort;
 pub use push_port::PushRepository;
 pub use push_proxy_grpc_pool::PushProxyGrpcPool;
-pub use realtime_broadcast_port::GatewayRealtimeBroadcast;
+pub use realtime_broadcast_port::{GatewayRealtimeBroadcast, NoRealtimeBroadcast};
 pub use route_grpc_pool::SignalingRouteGrpcPool;
 pub(crate) use static_read_endpoints::StaticReadEndpoints;
 pub use storage_sync_grpc_pool::StorageSyncGrpcPool;

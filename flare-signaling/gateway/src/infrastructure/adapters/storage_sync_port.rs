@@ -1,4 +1,5 @@
-//! [`ISyncPort`] → sync-orchestrator `ExecuteSync`，**不读** `Sync` 内容。
+//! [`ISyncPort`] → sync-orchestrator `ExecuteSync`，**不读** `Sync` 内容：只补全 `device_id`、
+//! 把 `SyncRes` 包成 DATA 回包，并从应答里取出写成的设置版本。
 
 use std::sync::Arc;
 
@@ -6,9 +7,14 @@ use async_trait::async_trait;
 use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::utils::require_user_id_from_context;
 use flare_im_server_runtime::SignedContextSigner;
-use flare_proto::common::{Sync, SyncRes};
+use flare_im_server_runtime::error::{ErrorCode as ServerErrorCode, FlareError};
+use flare_proto::common::data_packet::Payload as DataPayload;
+use flare_proto::common::sync_res::Payload as SyncResPayload;
+use flare_proto::common::{DataPacket, Sync, SyncRes};
+use prost::Message;
 use tonic::Status;
 
+use crate::domain::model::{SettingsWritten, SyncForwarded};
 use crate::domain::ports::ISyncPort;
 
 use super::storage_sync_grpc_pool::StorageSyncGrpcPool;
@@ -31,8 +37,14 @@ impl ISyncPort for StorageSyncPort {
     async fn forward_sync(
         &self,
         tx: &Ctx,
-        sync: Sync,
-    ) -> flare_im_server_runtime::error::Result<SyncRes> {
+        body: Vec<u8>,
+    ) -> flare_im_server_runtime::error::Result<SyncForwarded> {
+        let mut sync = Sync::decode(body.as_slice()).map_err(|e| {
+            FlareError::localized(ServerErrorCode::InvalidParameter, format!("sync: {e}"))
+        })?;
+        if sync.device_id.is_empty() {
+            sync.device_id = tx.device_id().map(str::to_string).unwrap_or_default();
+        }
         let _ = require_user_id_from_context(tx)
             .map_err(|s| flare_im_server_runtime::error::FlareError::system(s.to_string()))?;
         let mut client = self.pool.ensure_sync_client().await.map_err(|e| {
@@ -48,7 +60,31 @@ impl ISyncPort for StorageSyncPort {
             .await
             .map_err(sync_rpc_error)?
             .into_inner();
-        Ok(res)
+        let settings_written = settings_written(&res);
+        Ok(SyncForwarded {
+            reply: DataPacket {
+                payload: Some(DataPayload::SyncResponse(res)),
+            }
+            .encode_to_vec(),
+            settings_written,
+        })
+    }
+}
+
+/// 应答里写成的设置：用户级通知设置或会话个人设置；不带设置的应答不算。
+fn settings_written(res: &SyncRes) -> Option<SettingsWritten> {
+    match res.payload.as_ref()? {
+        SyncResPayload::UserNotificationSettings(res) => Some(SettingsWritten::User {
+            version: res.settings.as_ref()?.settings_version,
+        }),
+        SyncResPayload::ConversationUserSettings(res) => {
+            let settings = res.settings.as_ref()?;
+            Some(SettingsWritten::Conversation {
+                version: settings.settings_version,
+                notify_all: settings.notify_all,
+            })
+        }
+        _ => None,
     }
 }
 
@@ -84,6 +120,49 @@ fn sync_rpc_error(status: Status) -> flare_im_server_runtime::error::FlareError 
 mod tests {
     use super::*;
     use flare_im_server_runtime::error::{ErrorCode, FlareError};
+
+    #[test]
+    fn settings_written_comes_only_from_a_settings_answer_that_carries_settings() {
+        let user = SyncRes {
+            payload: Some(SyncResPayload::UserNotificationSettings(
+                flare_proto::common::UserNotificationSettingsSyncRes {
+                    settings: Some(flare_proto::common::UserNotificationSettings {
+                        settings_version: 6,
+                        ..Default::default()
+                    }),
+                },
+            )),
+        };
+        assert_eq!(
+            settings_written(&user),
+            Some(SettingsWritten::User { version: 6 })
+        );
+        let conversation = SyncRes {
+            payload: Some(SyncResPayload::ConversationUserSettings(
+                flare_proto::common::ConversationUserSettingsSyncRes {
+                    settings: Some(flare_proto::common::ConversationUserSettings {
+                        settings_version: 9,
+                        notify_all: true,
+                        ..Default::default()
+                    }),
+                },
+            )),
+        };
+        assert_eq!(
+            settings_written(&conversation),
+            Some(SettingsWritten::Conversation {
+                version: 9,
+                notify_all: true
+            })
+        );
+        let without_settings = SyncRes {
+            payload: Some(SyncResPayload::UserNotificationSettings(
+                flare_proto::common::UserNotificationSettingsSyncRes { settings: None },
+            )),
+        };
+        assert_eq!(settings_written(&without_settings), None);
+        assert_eq!(settings_written(&SyncRes::default()), None);
+    }
 
     #[test]
     fn sync_rpc_error_preserves_permission_denied_with_and_without_details() {

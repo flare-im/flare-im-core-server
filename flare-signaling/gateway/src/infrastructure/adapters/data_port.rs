@@ -1,4 +1,5 @@
-//! [`IDataCommandPort`]：经 Router `RouteData` 投递 **内层** [`CustomData`]（`DataPacket.user_custom` 解包后的业务载荷）
+//! [`IDataCommandPort`]：经 Router `RouteData` 投递 **内层** [`CustomData`]（`DataPacket.user_custom` 解包后的业务载荷），
+//! 应答包回 `DataPacket.user_custom`。
 
 use std::sync::Arc;
 
@@ -7,7 +8,9 @@ use flare_grpc_proto::signaling::router::{RouteDataRequest, RouteOptions};
 use flare_im_core_contracts::Ctx;
 use flare_im_server_runtime::client::request_with_context;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode as ServerErrorCode, Result};
-use flare_proto::common::CustomData;
+use flare_proto::common::data_packet::Payload as DataPayload;
+use flare_proto::common::{CustomData, DataPacket};
+use prost::Message;
 
 use crate::domain::constants::DEFAULT_ROUTE_SVID;
 use crate::domain::ports::IDataCommandPort;
@@ -26,7 +29,12 @@ impl RouterDataCommandPort {
 
 #[async_trait]
 impl IDataCommandPort for RouterDataCommandPort {
-    async fn send_data(&self, tx: &Ctx, data: CustomData) -> Result<Option<Vec<u8>>> {
+    async fn send_data(&self, tx: &Ctx, data: Vec<u8>) -> Result<Option<Vec<u8>>> {
+        let data = CustomData::decode(data.as_slice()).map_err(|e| {
+            ErrorBuilder::new(ServerErrorCode::InvalidParameter, "user_custom")
+                .details(e.to_string())
+                .build_error()
+        })?;
         let mut client = self.pool.ensure_client().await?;
         let req = RouteDataRequest {
             svid: DEFAULT_ROUTE_SVID.to_string(),
@@ -47,11 +55,21 @@ impl IDataCommandPort for RouterDataCommandPort {
                 .build_error()
         })?;
 
-        let inner = resp.into_inner();
-        if inner.response_data.is_empty() {
-            Ok(None)
-        } else {
-            Ok(Some(inner.response_data))
+        let raw = resp.into_inner().response_data;
+        if raw.is_empty() {
+            return Ok(None);
         }
+        // 路由的应答通常是 `CustomData`；解不出就当原始二进制包一层。
+        let custom = CustomData::decode(raw.as_slice()).unwrap_or_else(|_| CustomData {
+            r#type: "binary".to_string(),
+            payload: raw,
+            attributes: Default::default(),
+        });
+        Ok(Some(
+            DataPacket {
+                payload: Some(DataPayload::UserCustom(custom)),
+            }
+            .encode_to_vec(),
+        ))
     }
 }
