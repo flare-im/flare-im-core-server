@@ -1,7 +1,7 @@
 //! 送达确认跟踪（DeliveryWatch）
 //!
 //! 帧写进套接字不等于送达：半开连接、被系统冻结的进程都会照单全收却什么也不提示。网关按连接
-//! 记下还没被客户端确认的可提示下行帧，客户端按会话回 `ConversationAck.last_delivered_seq`
+//! 记下还没被客户端确认的可提示下行帧，客户端按会话回 `ConversationAck.last_delivered_seq`（领域里是 [`DeliveryAck`]）
 //! 清掉它们；到期没清掉的，连同之后写给这条连接的可提示帧，一律交接给推送通道。
 //!
 //! 每条连接只有两样东西：一个有界环（[`RING_CAPACITY`] 项，存会话、seq、消息 ID 与写出时间），
@@ -40,10 +40,10 @@ use flare_im_core_contracts::domain::push_policy::{
 };
 use flare_im_core_service_kit::metrics::AccessGatewayMetrics;
 use flare_proto::common::event::Payload as EventPayload;
-use flare_proto::common::{ConversationAck, DeviceAppState, EventEnvelope, Message};
+use flare_proto::common::{Event, Message};
 use tracing::{debug, info};
 
-use crate::domain::model::DeviceLinkState;
+use crate::domain::model::{AppState, DeliveryAck, DeviceLinkState};
 use crate::domain::ports::{IDeviceHandoffPort, ILinkProbePort};
 use crate::domain::service::ConnectionQualityService;
 
@@ -127,10 +127,9 @@ impl DeliveryItem {
     }
 
     /// 一个下行事件批里需要送达确认的那些：批里内联的、提示等级要求跟踪的事件。
-    pub fn from_envelope(envelope: &EventEnvelope) -> Vec<Self> {
+    pub fn from_events(events: &[Event]) -> Vec<Self> {
         // 纯水位通知（没有内联事件）不跟踪：客户端靠同步拉取这些消息，拉来的消息不回送达确认。
-        envelope
-            .events
+        events
             .iter()
             .filter(|event| alert_class_needs_delivery_watch(event_alert_class(event)))
             .filter_map(|event| {
@@ -151,7 +150,7 @@ impl DeliveryItem {
     }
 
     /// 这条确认是否覆盖本条目：同一会话，seq 不大于确认值，或消息 ID 被逐条点到。
-    fn confirmed_by(&self, ack: &ConversationAck) -> bool {
+    fn confirmed_by(&self, ack: &DeliveryAck) -> bool {
         &*self.conversation_id == ack.conversation_id.as_str()
             && (self.seq <= ack.last_delivered_seq
                 || (!self.message_id.is_empty()
@@ -336,11 +335,11 @@ impl DeliveryWatch {
             connection.state = state;
             connection.cancel_probe();
             match state.app_state {
-                DeviceAppState::Active => {
+                AppState::Active => {
                     self.leave_immediate_handoff(connection);
                     None
                 }
-                DeviceAppState::Deferred => {
+                AppState::Deferred => {
                     self.leave_immediate_handoff(connection);
                     if connection.ring.is_empty() {
                         None
@@ -458,7 +457,7 @@ impl DeliveryWatch {
     ///
     /// 回了送达确认，说明对端在处理下行、也在负责提示（不管确认的是哪个会话）：待关闭取消，
     /// 立即交接结束，之后写出的可提示帧恢复入环等确认。
-    pub fn confirm(&self, connection_id: &str, ack: &ConversationAck) {
+    pub fn confirm(&self, connection_id: &str, ack: &DeliveryAck) {
         let mut shard = self.shard(connection_id);
         let Some(connection) = shard.get_mut(connection_id) else {
             return;
@@ -679,9 +678,9 @@ impl DeliveryWatch {
 
     /// 等送达确认的期限：按设备状态取上限；往返时延已知时取
     /// `clamp(4 × RTT + 500ms, 1s, 上限)`，好链路上更早发现没确认的帧。
-    fn ack_deadline(&self, app_state: DeviceAppState, rtt: Option<Duration>) -> Duration {
+    fn ack_deadline(&self, app_state: AppState, rtt: Option<Duration>) -> Duration {
         let ceiling = match app_state {
-            DeviceAppState::Active => self.config.active_deadline,
+            AppState::Active => self.config.active_deadline,
             // 后台与托管中的进程随时可能被挂起，按较短的期限等。`Deferred` 的连接不跟踪，
             // 环是空的，走不到这里。
             _ => self.config.standby_deadline,

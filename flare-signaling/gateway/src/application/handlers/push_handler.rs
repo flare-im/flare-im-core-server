@@ -1,18 +1,13 @@
 //! 推送应用层处理器
 //!
-//! 职责：接收 proto 请求 → 转领域命令/参数 → 调用 PushDomainService（业务下沉领域层）→ 组装 proto 响应。
-//! 业务逻辑在 PushDomainService 中实现，此处仅做编排与 DTO 转换。
+//! 职责：接收命令 → 调用 PushDomainService（业务下沉领域层）→ 汇总成 [`PushReport`]；
+//! 入口层把它转成 proto 响应。
 
 use std::sync::Arc;
 
 use chrono::Utc;
-use flare_grpc_proto::access_gateway::{
-    DeliverToConversationRequest, PushAckResponse, PushNotificationResponse, PushResponse,
-    PushResult, UserPushResult,
-};
+use flare_grpc_proto::access_gateway::DeliverToConversationRequest;
 use flare_im_core_contracts::Ctx;
-use prost::Message as ProstMessage;
-use prost_types::Timestamp;
 use tracing::instrument;
 
 use crate::application::commands::{
@@ -22,19 +17,49 @@ use crate::application::commands::{
 use crate::domain::service::{EventEnvelopePushRequest, PushDomainService};
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
 
-fn push_result_at_now(
-    pushed_device_count: i32,
-    offline_pending_count: i32,
-    window_id: String,
-) -> PushResult {
-    PushResult {
-        pushed_device_count,
-        offline_pending_count,
-        window_id,
-        at: Some(Timestamp {
-            seconds: Utc::now().timestamp(),
-            nanos: 0,
-        }),
+/// 一次推送的结果：总数与按用户的明细，共用同一个窗口 ID 与时间。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PushReport {
+    pub window_id: String,
+    /// 推送时刻，Unix epoch millis
+    pub at_ms: i64,
+    pub pushed_device_count: i32,
+    pub offline_pending_count: i32,
+    pub user_results: Vec<UserPushReport>,
+}
+
+/// 一个用户的推送结果。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct UserPushReport {
+    pub user_id: String,
+    pub pushed_device_count: i32,
+    pub offline_pending_count: i32,
+}
+
+impl PushReport {
+    fn now(window_id: String) -> Self {
+        Self {
+            window_id,
+            at_ms: Utc::now().timestamp_millis(),
+            ..Default::default()
+        }
+    }
+
+    /// 按用户的 `(user_id, pushed, failed, offline)` 汇总；返回报告与失败的连接总数。
+    fn from_rows(window_id: String, rows: Vec<(String, i32, i32, i32)>) -> (Self, i32) {
+        let mut report = Self::now(window_id);
+        let mut total_failed: i32 = 0;
+        for (user_id, pushed, fail, offline) in rows {
+            report.pushed_device_count = report.pushed_device_count.saturating_add(pushed);
+            report.offline_pending_count = report.offline_pending_count.saturating_add(offline);
+            total_failed = total_failed.saturating_add(fail);
+            report.user_results.push(UserPushReport {
+                user_id,
+                pushed_device_count: pushed,
+                offline_pending_count: offline,
+            });
+        }
+        (report, total_failed)
     }
 }
 
@@ -56,7 +81,7 @@ impl PushHandler {
         &self,
         ctx: &Ctx,
         req: PushMessageCommand,
-    ) -> Result<PushResponse> {
+    ) -> Result<PushReport> {
         if req.user_ids.is_empty() {
             return Err(ErrorBuilder::new(
                 flare_im_server_runtime::error::ErrorCode::InvalidParameter,
@@ -78,51 +103,20 @@ impl PushHandler {
             .push_message_push_to_users(ctx, &req.user_ids, req.messages, &options)
             .await?;
 
-        let window_id = uuid::Uuid::new_v4().to_string();
-        let at = Timestamp {
-            seconds: Utc::now().timestamp(),
-            nanos: 0,
-        };
-
-        let mut total_pushed: i32 = 0;
-        let mut total_failed: i32 = 0;
-        let mut total_offline: i32 = 0;
-        let mut user_results: Vec<UserPushResult> = Vec::with_capacity(per_user.len());
-
-        for (user_id, pushed, fail, offline) in per_user {
-            total_pushed = total_pushed.saturating_add(pushed);
-            total_failed = total_failed.saturating_add(fail);
-            total_offline = total_offline.saturating_add(offline);
-            user_results.push(UserPushResult {
-                user_id,
-                result: Some(PushResult {
-                    pushed_device_count: pushed,
-                    offline_pending_count: offline,
-                    window_id: window_id.clone(),
-                    at: Some(at),
-                }),
-            });
-        }
+        let (report, total_failed) =
+            PushReport::from_rows(uuid::Uuid::new_v4().to_string(), per_user);
         if total_failed > 0 {
             return Err(ErrorBuilder::new(
                 ErrorCode::ServiceUnavailable,
                 "PushMessage: failed to write to one or more online connections",
             )
             .details(format!(
-                "pushed_device_count={total_pushed}, failed_connection_count={total_failed}, offline_pending_count={total_offline}"
+                "pushed_device_count={}, failed_connection_count={total_failed}, offline_pending_count={}",
+                report.pushed_device_count, report.offline_pending_count
             ))
             .build_error());
         }
-
-        Ok(PushResponse {
-            result: Some(PushResult {
-                pushed_device_count: total_pushed,
-                offline_pending_count: total_offline,
-                window_id: window_id.clone(),
-                at: Some(at),
-            }),
-            user_results,
-        })
+        Ok(report)
     }
 
     /// DeliverToConversation（统一读扩散）：把会话载荷扇给"本网关节点订阅该会话的在线连接"。
@@ -133,7 +127,7 @@ impl PushHandler {
         &self,
         ctx: &Ctx,
         req: DeliverToConversationRequest,
-    ) -> Result<PushResponse> {
+    ) -> Result<PushReport> {
         use flare_grpc_proto::access_gateway::deliver_to_conversation_request::Payload;
 
         let conversation_id = req.conversation_id;
@@ -200,23 +194,15 @@ impl PushHandler {
             .details(format!("pushed={pushed}, failed={failed}"))
             .build_error());
         }
-        Ok(PushResponse {
-            result: Some(push_result_at_now(
-                pushed,
-                0,
-                uuid::Uuid::new_v4().to_string(),
-            )),
-            user_results: vec![],
+        Ok(PushReport {
+            pushed_device_count: pushed,
+            ..PushReport::now(uuid::Uuid::new_v4().to_string())
         })
     }
 
     /// PushEvent：将 `Event` 列表封装为 `EventEnvelope` 下行（与 PushMessage 对称，客户端走同一 `PayloadCommand::Message` + 内层 proto 解码）。
     #[instrument(skip(self, req), fields(user_count = req.user_ids.len(), event_count = req.events.len()))]
-    pub async fn handle_push_event(
-        &self,
-        ctx: &Ctx,
-        req: PushEventCommand,
-    ) -> Result<PushResponse> {
+    pub async fn handle_push_event(&self, ctx: &Ctx, req: PushEventCommand) -> Result<PushReport> {
         if req.user_ids.is_empty() {
             return Err(ErrorBuilder::new(
                 flare_im_server_runtime::error::ErrorCode::InvalidParameter,
@@ -253,50 +239,19 @@ impl PushHandler {
             )
             .await?;
 
-        let at = Timestamp {
-            seconds: Utc::now().timestamp(),
-            nanos: 0,
-        };
-
-        let mut total_pushed: i32 = 0;
-        let mut total_failed: i32 = 0;
-        let mut total_offline: i32 = 0;
-        let mut user_results: Vec<UserPushResult> = Vec::with_capacity(per_user.len());
-
-        for (user_id, pushed, fail, offline) in per_user {
-            total_pushed = total_pushed.saturating_add(pushed);
-            total_failed = total_failed.saturating_add(fail);
-            total_offline = total_offline.saturating_add(offline);
-            user_results.push(UserPushResult {
-                user_id,
-                result: Some(PushResult {
-                    pushed_device_count: pushed,
-                    offline_pending_count: offline,
-                    window_id: window_id.clone(),
-                    at: Some(at),
-                }),
-            });
-        }
+        let (report, total_failed) = PushReport::from_rows(window_id, per_user);
         if total_failed > 0 {
             return Err(ErrorBuilder::new(
                 ErrorCode::ServiceUnavailable,
                 "PushEvent: failed to write to one or more online connections",
             )
             .details(format!(
-                "pushed_device_count={total_pushed}, failed_connection_count={total_failed}, offline_pending_count={total_offline}"
+                "pushed_device_count={}, failed_connection_count={total_failed}, offline_pending_count={}",
+                report.pushed_device_count, report.offline_pending_count
             ))
             .build_error());
         }
-
-        Ok(PushResponse {
-            result: Some(PushResult {
-                pushed_device_count: total_pushed,
-                offline_pending_count: total_offline,
-                window_id: window_id.clone(),
-                at: Some(at),
-            }),
-            user_results,
-        })
+        Ok(report)
     }
 
     /// PushNotification：编排领域层
@@ -305,20 +260,14 @@ impl PushHandler {
         &self,
         ctx: &Ctx,
         req: PushNotificationCommand,
-    ) -> Result<PushNotificationResponse> {
-        let _ = req;
-        let window_id = uuid::Uuid::new_v4().to_string();
-        Ok(PushNotificationResponse {
-            result: Some(push_result_at_now(0, 0, window_id)),
-            user_results: vec![],
-            notification_id: None,
-        })
+    ) -> Result<PushReport> {
+        let _ = (ctx, req);
+        Ok(PushReport::now(uuid::Uuid::new_v4().to_string()))
     }
 
     /// PushAck：编排领域层（可委托 push_domain_service.push_ack_to_user）
     #[instrument(skip(self))]
-    pub async fn handle_push_ack(&self, ctx: &Ctx, req: PushAckCommand) -> Result<PushAckResponse> {
-        let window_id = uuid::Uuid::new_v4().to_string();
+    pub async fn handle_push_ack(&self, ctx: &Ctx, req: PushAckCommand) -> Result<PushReport> {
         if req.user_ids.is_empty() {
             return Err(ErrorBuilder::new(
                 ErrorCode::InvalidParameter,
@@ -328,47 +277,13 @@ impl PushHandler {
         }
 
         let options = req.options.unwrap_or_default();
-        let mut ack_payload = Vec::new();
-        req.ack.encode(&mut ack_payload).map_err(|e| {
-            ErrorBuilder::new(ErrorCode::InternalError, "encode PushAck payload failed")
-                .details(e.to_string())
-                .build_error()
-        })?;
         let per_user = self
             .push_domain_service
-            .push_ack_to_users(ctx, &req.user_ids, ack_payload, &options)
+            .push_ack_to_users(ctx, &req.user_ids, req.ack, &options)
             .await?;
-        let at = Timestamp {
-            seconds: Utc::now().timestamp(),
-            nanos: 0,
-        };
-
-        let mut total_pushed: i32 = 0;
-        let mut total_offline: i32 = 0;
-        let mut user_results: Vec<UserPushResult> = Vec::with_capacity(per_user.len());
-        for (user_id, pushed, _fail, offline) in per_user {
-            total_pushed = total_pushed.saturating_add(pushed);
-            total_offline = total_offline.saturating_add(offline);
-            user_results.push(UserPushResult {
-                user_id,
-                result: Some(PushResult {
-                    pushed_device_count: pushed,
-                    offline_pending_count: offline,
-                    window_id: window_id.clone(),
-                    at: Some(at),
-                }),
-            });
-        }
-
-        Ok(PushAckResponse {
-            result: Some(PushResult {
-                pushed_device_count: total_pushed,
-                offline_pending_count: total_offline,
-                window_id,
-                at: Some(at),
-            }),
-            user_results,
-        })
+        // ACK 是尽力下发：写失败的连接不让整次推送失败。
+        let (report, _failed) = PushReport::from_rows(uuid::Uuid::new_v4().to_string(), per_user);
+        Ok(report)
     }
 
     /// PushCustom：编排领域层
@@ -377,13 +292,9 @@ impl PushHandler {
         &self,
         ctx: &Ctx,
         req: PushCustomDataCommand,
-    ) -> Result<PushResponse> {
-        let _ = req;
-        let window_id = uuid::Uuid::new_v4().to_string();
-        Ok(PushResponse {
-            result: Some(push_result_at_now(0, 0, window_id)),
-            user_results: vec![],
-        })
+    ) -> Result<PushReport> {
+        let _ = (ctx, req);
+        Ok(PushReport::now(uuid::Uuid::new_v4().to_string()))
     }
 
     /// PushCapability: the plugin realtime packet to the users' connections on this node.
@@ -392,26 +303,19 @@ impl PushHandler {
         &self,
         ctx: &Ctx,
         req: PushCapabilityCommand,
-    ) -> Result<PushResponse> {
-        let window_id = uuid::Uuid::new_v4().to_string();
+    ) -> Result<PushReport> {
         let options = req.options.unwrap_or_default();
         let per_user = self
             .push_domain_service
-            .push_capability_to_users(ctx, &req.user_ids, req.packet, &options)
+            .push_capability_to_users(ctx, &req.user_ids, &req.capability_id, req.packet, &options)
             .await?;
-        let mut total_pushed: i32 = 0;
-        let mut user_results = Vec::with_capacity(per_user.len());
-        for (user_id, pushed, _failed) in per_user {
-            total_pushed = total_pushed.saturating_add(pushed);
-            user_results.push(UserPushResult {
-                user_id,
-                result: Some(push_result_at_now(pushed, 0, window_id.clone())),
-            });
-        }
-        Ok(PushResponse {
-            result: Some(push_result_at_now(total_pushed, 0, window_id)),
-            user_results,
-        })
+        // 插件实时包是尽力下发：失败数不进应答。
+        let rows = per_user
+            .into_iter()
+            .map(|(user_id, pushed, _failed)| (user_id, pushed, 0, 0))
+            .collect();
+        let (report, _) = PushReport::from_rows(uuid::Uuid::new_v4().to_string(), rows);
+        Ok(report)
     }
 
     /// 供 gRPC 层将 proto 请求转为 Command 时使用（可选）

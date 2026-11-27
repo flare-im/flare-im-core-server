@@ -141,6 +141,7 @@ pub async fn initialize(
         conversation_read_pool.clone(),
         metrics.clone(),
         delivery_watch,
+        Arc::new(crate::infrastructure::adapters::ProtoDownlinkEncoder),
     ));
 
     // 12–13. 认证器与长连接服务器

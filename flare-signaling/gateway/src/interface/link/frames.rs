@@ -6,12 +6,12 @@ use flare_im_transport::protocol::{
     frame_with_system_command, payload_command::Type as PayloadType,
 };
 use flare_proto::common::{
-    Ack, CustomData, DataPacket, DeviceAppState, DeviceStateAck, DeviceStateReport, ErrorDetail,
-    Event, Message, SendAccepted, SendAck, ack, data_packet, send_ack,
+    Ack, CustomData, DataPacket, DeviceStateAck, DeviceStateReport, ErrorDetail, Event, Message,
+    SendAccepted, SendAck, ack, data_packet, send_ack,
 };
 use prost::Message as ProstMessage;
 
-use crate::domain::model::MessageSendOutcome;
+use crate::domain::model::{AppState, MessageSendOutcome};
 
 #[derive(Debug, Clone)]
 pub struct SendAckFailure {
@@ -67,7 +67,7 @@ pub fn decode_device_state_report(frame: &Frame) -> Option<DeviceStateReport> {
 /// 设备状态已生效 → DEVICE_STATE_ACK，载荷为 `DeviceStateAck`。
 ///
 /// 同一条连接上帧按写出顺序到达：客户端收到这一帧时，网关在它之前写出的帧都已经到了。
-pub fn build_device_state_ack_frame(state: DeviceAppState) -> Frame {
+pub fn build_device_state_ack_frame(state: AppState) -> Frame {
     let ack = DeviceStateAck {
         state: state as i32,
         server_time: now_millis(),
@@ -247,7 +247,7 @@ mod tests {
     use super::*;
     use flare_im_transport::protocol::{device_state, system_command};
     use flare_proto::common::{
-        DeviceAttention, SendAckDurability, ack::Payload as AckPayload,
+        DeviceAppState, DeviceAttention, SendAckDurability, ack::Payload as AckPayload,
         send_ack::Result as SendAckResult,
     };
 
@@ -276,7 +276,7 @@ mod tests {
             None
         );
 
-        let ack = build_device_state_ack_frame(DeviceAppState::Parking);
+        let ack = build_device_state_ack_frame(AppState::Parking);
         let system = match ack.command.and_then(|command| command.r#type) {
             Some(command::Type::System(system)) => system,
             other => panic!("expected system command, got {other:?}"),

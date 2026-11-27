@@ -10,7 +10,7 @@ use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
 use std::sync::Arc;
 use tracing::{info, instrument, warn};
 
-use crate::domain::model::{ConnectionDomainServiceConfig, DeviceLinkState};
+use crate::domain::model::{ConnectionDomainServiceConfig, DeviceLinkState, QualitySample};
 use crate::domain::ports::IConnectionPort;
 use crate::domain::service::ConnectionQualityService;
 
@@ -200,15 +200,13 @@ impl ConnectionDomainService {
                 .unwrap_or(0);
             let last_measured_at =
                 (now_ms - metrics.last_update.elapsed().as_millis() as i64).max(0);
-            flare_proto::common::ConnectionQuality {
+            QualitySample {
                 rtt_ms: metrics.rtt_ms,
                 packet_loss_rate: metrics.packet_loss_rate,
-                last_measured_at,
+                last_measured_at_ms: last_measured_at,
                 network_type: metrics.network_type,
-                // 服务端质量服务仅采集 RTT/丢包；无线信号强度属客户端设备指标，
-                // 服务端不可得，0 表示「不可用」（非「信号极差」）。
-                signal_strength: 0,
             }
+            .into()
         });
 
         let heartbeat_request = HeartbeatRequest {
@@ -454,6 +452,7 @@ fn resolve_desired_conflict_strategy(metadata: &std::collections::HashMap<String
 mod tests {
     use super::*;
     use crate::domain::model::ConnectionInfo;
+    use crate::domain::model::{AppState, Attention};
     use crate::domain::ports::IConnectionPort;
     use async_trait::async_trait;
     use flare_grpc_proto::signaling::{
@@ -461,7 +460,6 @@ mod tests {
         LoginResponse, LogoutRequest, LogoutResponse, ReportDeviceStateResponse,
     };
     use flare_im_core_contracts::Ctx;
-    use flare_proto::common::{DeviceAppState, DeviceAttention};
     use std::collections::HashMap;
     use tokio::sync::Mutex;
 
@@ -630,8 +628,8 @@ mod tests {
         );
         assert_eq!(request.metadata.get("tenant_id"), Some(&"acme".to_string()));
         // 客户端没带设备状态：按前台登记。
-        assert_eq!(request.app_state, DeviceAppState::Active as i32);
-        assert_eq!(request.attention, DeviceAttention::Unspecified as i32);
+        assert_eq!(request.app_state, AppState::Active as i32);
+        assert_eq!(request.attention, Attention::Unspecified as i32);
     }
 
     /// 建连时的设备状态（连接元数据里那一份）随 Online 登录带上：后台建连的设备一登记就是后台，
@@ -639,17 +637,9 @@ mod tests {
     #[tokio::test]
     async fn register_connection_passes_the_initial_device_state_to_online_login() {
         for (connect_state, app_state, attention) in [
-            ("active", DeviceAppState::Active, DeviceAttention::Attentive),
-            (
-                "standby",
-                DeviceAppState::Standby,
-                DeviceAttention::Unspecified,
-            ),
-            (
-                "deferred",
-                DeviceAppState::Deferred,
-                DeviceAttention::Unspecified,
-            ),
+            ("active", AppState::Active, Attention::Attentive),
+            ("standby", AppState::Standby, Attention::Unspecified),
+            ("deferred", AppState::Deferred, Attention::Unspecified),
         ] {
             let port = std::sync::Arc::new(CapturingConnectionPort::default());
             let service = service_with_port(port.clone());
@@ -685,8 +675,8 @@ mod tests {
     #[tokio::test]
     async fn device_state_reports_carry_the_session_and_fail_when_it_is_gone() {
         let parking = DeviceLinkState {
-            app_state: DeviceAppState::Parking,
-            attention: DeviceAttention::Idle,
+            app_state: AppState::Parking,
+            attention: Attention::Idle,
         };
         let port = std::sync::Arc::new(CapturingConnectionPort::default());
         let service = service_with_port(port.clone());
@@ -699,8 +689,8 @@ mod tests {
             Some(ReportDeviceStateRequest {
                 user_id: "u1".to_string(),
                 conversation_id: "presence-session-1".to_string(),
-                app_state: DeviceAppState::Parking as i32,
-                attention: DeviceAttention::Idle as i32,
+                app_state: AppState::Parking as i32,
+                attention: Attention::Idle as i32,
                 badge: 7,
             })
         );

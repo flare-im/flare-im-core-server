@@ -3,7 +3,7 @@
 //! PushMessage / PushEvent / PushNotification / PushAck / PushCustom / PushCapability 均使用 user_ids + options。
 
 use flare_grpc_proto::access_gateway::PushOptions;
-use flare_proto::common::{Ack, CapabilityPacket, CustomData, Event, Message, NotificationMessage};
+use flare_proto::common::{Event, Message};
 
 /// 推送消息命令（对应 PushMessageRequest）
 #[derive(Debug, Clone)]
@@ -64,72 +64,36 @@ impl PushEventCommand {
     }
 }
 
-/// 推送通知命令（对应 PushNotificationRequest）
+/// 推送通知命令（对应 PushNotificationRequest）。网关不下发通知内容（应答固定为 0 投递），
+/// 入口层只校验请求带了通知。
 #[derive(Debug, Clone)]
 pub struct PushNotificationCommand {
     pub user_ids: Vec<String>,
-    pub notification: NotificationMessage,
     pub options: Option<PushOptions>,
 }
 
-impl PushNotificationCommand {
-    pub fn new(
-        user_ids: Vec<String>,
-        notification: NotificationMessage,
-        options: Option<PushOptions>,
-    ) -> Self {
-        Self {
-            user_ids,
-            notification,
-            options,
-        }
-    }
-}
-
-/// 推送 ACK 命令（对应 PushAckRequest）
+/// 推送 ACK 命令（对应 PushAckRequest）：`ack` 是已编码的 `Ack`，原样下行。
 #[derive(Debug, Clone)]
 pub struct PushAckCommand {
     pub user_ids: Vec<String>,
-    pub ack: Ack,
+    pub ack: Vec<u8>,
     pub options: Option<PushOptions>,
 }
 
-impl PushAckCommand {
-    pub fn new(user_ids: Vec<String>, ack: Ack, options: Option<PushOptions>) -> Self {
-        Self {
-            user_ids,
-            ack,
-            options,
-        }
-    }
-}
-
-/// 推送自定义数据命令（对应 PushCustomRequest）
+/// 推送自定义数据命令（对应 PushCustomRequest）。网关不下发自定义数据（应答固定为 0 投递），
+/// 入口层只校验请求带了数据。
 #[derive(Debug, Clone)]
 pub struct PushCustomDataCommand {
     pub user_ids: Vec<String>,
-    pub custom_data: CustomData,
     pub options: Option<PushOptions>,
 }
 
-impl PushCustomDataCommand {
-    pub fn new(
-        user_ids: Vec<String>,
-        custom_data: CustomData,
-        options: Option<PushOptions>,
-    ) -> Self {
-        Self {
-            user_ids,
-            custom_data,
-            options,
-        }
-    }
-}
-
-/// A plugin realtime packet for the listed users (`PushCapabilityRequest`).
+/// A plugin realtime packet for the listed users (`PushCapabilityRequest`). `packet` is the
+/// encoded DATA payload (`DataPacket.capability`), opaque to the gateway.
 #[derive(Debug, Clone)]
 pub struct PushCapabilityCommand {
     pub user_ids: Vec<String>,
-    pub packet: CapabilityPacket,
+    pub capability_id: String,
+    pub packet: Vec<u8>,
     pub options: Option<PushOptions>,
 }

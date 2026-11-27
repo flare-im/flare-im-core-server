@@ -9,8 +9,8 @@ use flare_grpc_proto::signaling::router::{RouteAckRequest, RouteOptions};
 use flare_im_core_contracts::Ctx;
 use flare_im_server_runtime::client::request_with_context;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode as ServerErrorCode, Result};
-use flare_proto::common::ack::Payload as AckPayload;
-use flare_proto::common::{Ack, AckBatch, PushAck, ReadAck};
+use flare_proto::common::Ack;
+use prost::Message;
 
 use super::route_grpc_pool::SignalingRouteGrpcPool;
 
@@ -49,30 +49,12 @@ impl RouterAckReportPort {
 
 #[async_trait]
 impl IAckReportPort for RouterAckReportPort {
-    async fn report_push_ack(&self, tx: &Ctx, ack: PushAck) -> Result<()> {
-        let wrapped = Ack {
-            ack_id: ack.ack_id.clone(),
-            ack_at: ack.ack_at,
-            payload: Some(AckPayload::Push(ack)),
-        };
-        self.route_ack(tx, wrapped).await
-    }
-
-    async fn report_read_ack(&self, tx: &Ctx, ack: ReadAck) -> Result<()> {
-        let wrapped = Ack {
-            ack_id: ack.ack_id.clone(),
-            ack_at: None,
-            payload: Some(AckPayload::Read(ack)),
-        };
-        self.route_ack(tx, wrapped).await
-    }
-
-    async fn report_ack_batch(&self, tx: &Ctx, batch: AckBatch) -> Result<()> {
-        let wrapped = Ack {
-            ack_id: None,
-            ack_at: None,
-            payload: Some(AckPayload::Batch(batch)),
-        };
-        self.route_ack(tx, wrapped).await
+    async fn report_ack(&self, tx: &Ctx, ack: Vec<u8>) -> Result<()> {
+        let ack = Ack::decode(ack.as_slice()).map_err(|e| {
+            ErrorBuilder::new(ServerErrorCode::InvalidParameter, "uplink ack")
+                .details(e.to_string())
+                .build_error()
+        })?;
+        self.route_ack(tx, ack).await
     }
 }

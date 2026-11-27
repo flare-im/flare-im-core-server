@@ -13,7 +13,7 @@ mod push_handler;
 mod send_handler;
 
 pub use auth_handler::AuthHandler;
-pub use push_handler::PushHandler;
+pub use push_handler::{PushHandler, PushReport, UserPushReport};
 pub use send_handler::SendHandler;
 
 pub use connection_handler::ConnectionHandler;

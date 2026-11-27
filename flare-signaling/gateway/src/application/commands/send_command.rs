@@ -1,8 +1,8 @@
 use flare_proto::Message;
-use flare_proto::common::{Ack, Event};
+use flare_proto::common::Event;
 use std::collections::HashMap;
 
-use crate::domain::model::ClientPacket;
+use crate::domain::model::{ClientAck, ClientPacket};
 
 // 上行命令
 
@@ -66,17 +66,17 @@ impl SendDataCommand {
     }
 }
 
-/// 上行 ACK（PayloadCommand.type = ACK）：载荷为完整 [`Ack`]（Push / Conversation / Batch）
+/// 上行 ACK（PayloadCommand.type = ACK）：入口层已把 `Ack` 拆成送达确认与要上报路由的部分
 #[derive(Debug, Clone)]
 pub struct SendAckCommand {
     pub connection_id: String,
     pub ack_id: Option<String>,
-    pub ack: Ack,
+    pub ack: ClientAck,
     pub metadata: HashMap<String, Vec<u8>>,
 }
 
 impl SendAckCommand {
-    pub fn new(connection_id: String, ack: Ack, ack_id: Option<String>) -> Self {
+    pub fn new(connection_id: String, ack: ClientAck, ack_id: Option<String>) -> Self {
         Self {
             connection_id,
             ack,

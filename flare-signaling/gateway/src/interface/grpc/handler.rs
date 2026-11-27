@@ -229,7 +229,7 @@ impl AccessGatewayService for AccessGatewayHandler {
                 tracing::error!(?e, "Failed to push message");
                 Status::internal(e.to_string())
             })?;
-        Ok(Response::new(response))
+        Ok(Response::new(response.into()))
     }
 
     async fn deliver_to_conversation(
@@ -262,7 +262,7 @@ impl AccessGatewayService for AccessGatewayHandler {
                 tracing::error!(?e, "Failed to deliver to conversation");
                 Status::internal(e.to_string())
             })?;
-        Ok(Response::new(response))
+        Ok(Response::new(response.into()))
     }
 
     /// 另一个网关节点转来的轻量信令：只发给**本节点**订阅该会话的在线连接。
@@ -343,7 +343,7 @@ impl AccessGatewayService for AccessGatewayHandler {
                 tracing::error!(?e, "Failed to push event");
                 Status::internal(e.to_string())
             })?;
-        Ok(Response::new(response))
+        Ok(Response::new(response.into()))
     }
 
     async fn push_notification(
@@ -353,21 +353,24 @@ impl AccessGatewayService for AccessGatewayHandler {
         let ctx = self.require_push_producer(&request)?;
         let req = request.into_inner();
         debug!("PushNotification request: {} users", req.user_ids.len());
-        let notification = req
-            .notification
-            .ok_or_else(|| Status::invalid_argument("missing notification"))?;
+        if req.notification.is_none() {
+            return Err(Status::invalid_argument("missing notification"));
+        }
         let response = self
             .push_handler
             .handle_push_notification(
                 &ctx,
-                PushNotificationCommand::new(req.user_ids, notification, req.options),
+                PushNotificationCommand {
+                    user_ids: req.user_ids,
+                    options: req.options,
+                },
             )
             .await
             .map_err(|e| {
                 tracing::error!(?e, "Failed to push notification");
                 Status::internal(e.to_string())
             })?;
-        Ok(Response::new(response))
+        Ok(Response::new(response.into()))
     }
 
     async fn push_ack(
@@ -382,13 +385,20 @@ impl AccessGatewayService for AccessGatewayHandler {
             .ok_or_else(|| Status::invalid_argument("missing ack"))?;
         let response = self
             .push_handler
-            .handle_push_ack(&ctx, PushAckCommand::new(req.user_ids, ack, req.options))
+            .handle_push_ack(
+                &ctx,
+                PushAckCommand {
+                    user_ids: req.user_ids,
+                    ack: ack.encode_to_vec(),
+                    options: req.options,
+                },
+            )
             .await
             .map_err(|e| {
                 tracing::error!(?e, "Failed to push ack");
                 Status::internal(e.to_string())
             })?;
-        Ok(Response::new(response))
+        Ok(Response::new(response.into()))
     }
 
     async fn push_custom(
@@ -398,21 +408,24 @@ impl AccessGatewayService for AccessGatewayHandler {
         let ctx = self.require_push_producer(&request)?;
         let req = request.into_inner();
         debug!("PushCustom request: {} users", req.user_ids.len());
-        let custom_data = req
-            .custom_data
-            .ok_or_else(|| Status::invalid_argument("missing custom_data"))?;
+        if req.custom_data.is_none() {
+            return Err(Status::invalid_argument("missing custom_data"));
+        }
         let response = self
             .push_handler
             .handle_push_custom(
                 &ctx,
-                PushCustomDataCommand::new(req.user_ids, custom_data, req.options),
+                PushCustomDataCommand {
+                    user_ids: req.user_ids,
+                    options: req.options,
+                },
             )
             .await
             .map_err(|e| {
                 tracing::error!(?e, "Failed to push custom");
                 Status::internal(e.to_string())
             })?;
-        Ok(Response::new(response))
+        Ok(Response::new(response.into()))
     }
 
     async fn push_capability(
@@ -428,7 +441,11 @@ impl AccessGatewayService for AccessGatewayHandler {
                 &ctx,
                 PushCapabilityCommand {
                     user_ids: req.user_ids,
-                    packet,
+                    capability_id: packet.capability_id.clone(),
+                    packet: DataPacket {
+                        payload: Some(DataPayload::Capability(packet)),
+                    }
+                    .encode_to_vec(),
                     options: req.options,
                 },
             )
@@ -437,7 +454,7 @@ impl AccessGatewayService for AccessGatewayHandler {
                 tracing::warn!(?e, "Failed to push capability packet");
                 Status::internal(e.to_string())
             })?;
-        Ok(Response::new(response))
+        Ok(Response::new(response.into()))
     }
 
     async fn get_user_connections(

@@ -1,20 +1,21 @@
 use super::testing::{WatchFixture, detached, device, fixture};
 use super::*;
+use crate::domain::model::Attention;
 use flare_im_core_contracts::domain::device_handoff::{DeviceHandoff, DeviceHandoffCause};
 use flare_proto::common::message_content::Content;
-use flare_proto::common::{Event, EventType, MessageContent, NotificationContent};
+use flare_proto::common::{EventType, MessageContent, NotificationContent};
 
 const PARKING: DeviceLinkState = DeviceLinkState {
-    app_state: DeviceAppState::Parking,
-    attention: flare_proto::common::DeviceAttention::Unspecified,
+    app_state: AppState::Parking,
+    attention: Attention::Unspecified,
 };
 const STANDBY: DeviceLinkState = DeviceLinkState {
-    app_state: DeviceAppState::Standby,
-    attention: flare_proto::common::DeviceAttention::Unspecified,
+    app_state: AppState::Standby,
+    attention: Attention::Unspecified,
 };
 const DEFERRED: DeviceLinkState = DeviceLinkState {
-    app_state: DeviceAppState::Deferred,
-    attention: flare_proto::common::DeviceAttention::Unspecified,
+    app_state: AppState::Deferred,
+    attention: Attention::Unspecified,
 };
 
 fn ms(millis: u64) -> Duration {
@@ -25,8 +26,8 @@ fn item(conversation_id: &str, seq: u64) -> DeliveryItem {
     DeliveryItem::new(conversation_id, seq, &format!("m-{seq}"))
 }
 
-fn ack(conversation_id: &str, last_delivered_seq: u64) -> ConversationAck {
-    ConversationAck {
+fn ack(conversation_id: &str, last_delivered_seq: u64) -> DeliveryAck {
+    DeliveryAck {
         conversation_id: conversation_id.to_string(),
         last_delivered_seq,
         ..Default::default()
@@ -70,7 +71,7 @@ fn an_ack_clears_that_conversation_up_to_the_acked_seq() {
     // 逐条点到消息 ID 的确认也算数。
     f.watch.confirm(
         "c1",
-        &ConversationAck {
+        &DeliveryAck {
             conversation_id: "g2".to_string(),
             server_msg_ids: vec!["m-9".to_string()],
             ..Default::default()
@@ -402,24 +403,24 @@ async fn a_standby_connection_times_out_sooner_and_a_known_rtt_tightens_it() {
 #[test]
 fn the_deadline_follows_state_and_rtt_within_bounds() {
     let watch = detached();
-    assert_eq!(watch.ack_deadline(DeviceAppState::Active, None), ms(3_000));
-    assert_eq!(watch.ack_deadline(DeviceAppState::Standby, None), ms(1_500));
-    assert_eq!(watch.ack_deadline(DeviceAppState::Parking, None), ms(1_500));
+    assert_eq!(watch.ack_deadline(AppState::Active, None), ms(3_000));
+    assert_eq!(watch.ack_deadline(AppState::Standby, None), ms(1_500));
+    assert_eq!(watch.ack_deadline(AppState::Parking, None), ms(1_500));
     assert_eq!(
-        watch.ack_deadline(DeviceAppState::Active, Some(ms(50))),
+        watch.ack_deadline(AppState::Active, Some(ms(50))),
         ms(1_000)
     );
     // 4 × 300 + 500 = 1.7s：前台直接用，后台压到 1.5s。
     assert_eq!(
-        watch.ack_deadline(DeviceAppState::Active, Some(ms(300))),
+        watch.ack_deadline(AppState::Active, Some(ms(300))),
         ms(1_700)
     );
     assert_eq!(
-        watch.ack_deadline(DeviceAppState::Standby, Some(ms(300))),
+        watch.ack_deadline(AppState::Standby, Some(ms(300))),
         ms(1_500)
     );
     assert_eq!(
-        watch.ack_deadline(DeviceAppState::Active, Some(ms(5_000))),
+        watch.ack_deadline(AppState::Active, Some(ms(5_000))),
         ms(3_000)
     );
     assert_eq!(watch.earliest_deadline(), ms(1_000));
@@ -431,10 +432,7 @@ fn the_deadline_follows_state_and_rtt_within_bounds() {
         probe_timeout: ms(100),
     })
     .watch;
-    assert_eq!(
-        tight.ack_deadline(DeviceAppState::Active, Some(ms(10))),
-        ms(400)
-    );
+    assert_eq!(tight.ack_deadline(AppState::Active, Some(ms(10))), ms(400));
     assert_eq!(tight.earliest_deadline(), ms(200));
 }
 
@@ -599,12 +597,6 @@ fn only_alerting_content_with_a_seq_is_watched() {
         [DeliveryItem::new("g1", 7, "m1")]
     );
 
-    let envelope = |events: Vec<Event>, max_conversation_seq: u64| EventEnvelope {
-        events,
-        conversation_id: "g1".to_string(),
-        max_conversation_seq,
-        ..Default::default()
-    };
     let message_event = Event {
         conversation_id: "g1".to_string(),
         conversation_seq: 7,
@@ -619,10 +611,9 @@ fn only_alerting_content_with_a_seq_is_watched() {
         ..Default::default()
     };
     assert_eq!(
-        DeliveryItem::from_envelope(&envelope(vec![message_event, read_receipt], 8)),
+        DeliveryItem::from_events(&[message_event, read_receipt]),
         [DeliveryItem::new("g1", 7, "m1")]
     );
-    // 纯水位通知不跟踪，带不带会话 seq 都一样。
-    assert!(DeliveryItem::from_envelope(&envelope(Vec::new(), 9)).is_empty());
-    assert!(DeliveryItem::from_envelope(&envelope(Vec::new(), 0)).is_empty());
+    // 纯水位通知（没有内联事件）不跟踪。
+    assert!(DeliveryItem::from_events(&[]).is_empty());
 }

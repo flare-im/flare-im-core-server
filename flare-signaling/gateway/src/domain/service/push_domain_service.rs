@@ -7,16 +7,14 @@ use std::sync::Arc;
 use flare_grpc_proto::access_gateway::PushOptions;
 use flare_im_core_contracts::Ctx;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
-use flare_proto::common::{
-    CapabilityPacket, DataPacket, Event, EventEnvelope, EventEnvelopeDeliveryMode, Message,
-    MessagePush, data_packet,
-};
+use flare_proto::common::{Event, Message};
 use futures::{StreamExt, stream};
-use prost::Message as ProstMessage;
 use tracing::{info, instrument};
 
-use crate::domain::model::{ConnectionInfo, DomainPushResult};
-use crate::domain::ports::{ConnectionQuery, ConversationParticipantSource, IPushPort};
+use crate::domain::model::{ConnectionInfo, DomainPushResult, EventBatch, EventDeliveryMode};
+use crate::domain::ports::{
+    ConnectionQuery, ConversationParticipantSource, IDownlinkEncoder, IPushPort,
+};
 use crate::domain::service::delivery_watch::{DeliveryItem, DeliveryWatch};
 
 const USER_PUSH_FANOUT_CONCURRENCY: usize = 64;
@@ -128,6 +126,8 @@ pub struct PushDomainService {
     metrics: Arc<flare_im_core_service_kit::metrics::AccessGatewayMetrics>,
     /// 送达确认跟踪：消息 / 事件帧写出之前先过它，决定哪些连接真的要写、哪些内容要等确认。
     delivery_watch: Arc<DeliveryWatch>,
+    /// 下行载荷（消息批、事件批）编成客户端协议字节。
+    encoder: Arc<dyn IDownlinkEncoder>,
 }
 
 pub struct EventEnvelopePushRequest<'a> {
@@ -149,8 +149,10 @@ impl PushDomainService {
         conversation_read: Arc<dyn ConversationParticipantSource>,
         metrics: Arc<flare_im_core_service_kit::metrics::AccessGatewayMetrics>,
         delivery_watch: Arc<DeliveryWatch>,
+        encoder: Arc<dyn IDownlinkEncoder>,
     ) -> Self {
         Self {
+            encoder,
             push_port,
             connection_query,
             conversation_subscriptions,
@@ -427,16 +429,7 @@ impl PushDomainService {
         messages: Vec<Message>,
     ) -> Result<(i32, i32)> {
         let watch = DeliveryItem::from_messages(&messages);
-        let push = MessagePush {
-            messages,
-            notifications: vec![],
-        };
-        let mut payload = Vec::new();
-        push.encode(&mut payload).map_err(|e| {
-            ErrorBuilder::new(ErrorCode::InternalError, "encode MessagePush failed")
-                .details(e.to_string())
-                .build_error()
-        })?;
+        let payload = self.encoder.encode_messages(messages);
         self.deliver_to_conversation(
             tx,
             conversation_id,
@@ -461,7 +454,7 @@ impl PushDomainService {
         delivery_mode: i32,
         inline_events_truncated: bool,
     ) -> Result<(i32, i32)> {
-        let envelope = Self::build_event_envelope(
+        let batch = Self::build_event_batch(
             events,
             window_id,
             conversation_id,
@@ -469,13 +462,8 @@ impl PushDomainService {
             delivery_mode,
             inline_events_truncated,
         )?;
-        let watch = DeliveryItem::from_envelope(&envelope);
-        let mut payload = Vec::new();
-        envelope.encode(&mut payload).map_err(|e| {
-            ErrorBuilder::new(ErrorCode::InternalError, "encode EventEnvelope failed")
-                .details(e.to_string())
-                .build_error()
-        })?;
+        let watch = DeliveryItem::from_events(&batch.events);
+        let payload = self.encoder.encode_event_batch(batch);
         self.deliver_to_conversation(
             tx,
             conversation_id,
@@ -486,14 +474,14 @@ impl PushDomainService {
         .await
     }
 
-    fn build_event_envelope(
+    fn build_event_batch(
         events: Vec<Event>,
         window_id: &str,
         conversation_id_hint: &str,
         max_conversation_seq_hint: u64,
         delivery_mode_hint: i32,
         inline_events_truncated: bool,
-    ) -> Result<EventEnvelope> {
+    ) -> Result<EventBatch> {
         let conversation_id = events
             .first()
             .map(|event| event.conversation_id.trim().to_string())
@@ -543,42 +531,34 @@ impl PushDomainService {
         }
         let delivery_mode =
             Self::resolve_event_envelope_delivery_mode(delivery_mode_hint, events.is_empty())?;
-        Ok(EventEnvelope {
+        Ok(EventBatch {
             events,
-            max_conversation_seq,
-            has_more: false,
-            next_cursor: if max_conversation_seq > 0 {
-                format!("evt:{max_conversation_seq}")
-            } else {
-                String::new()
-            },
-            window_id: window_id.to_string(),
-            delivery_mode,
             conversation_id,
+            window_id: window_id.to_string(),
             min_conversation_seq,
+            max_conversation_seq,
+            delivery_mode,
             inline_events_truncated,
-            attributes: Default::default(),
         })
     }
 
-    fn resolve_event_envelope_delivery_mode(delivery_mode: i32, events_empty: bool) -> Result<i32> {
-        let mode = EventEnvelopeDeliveryMode::try_from(delivery_mode)
-            .unwrap_or(EventEnvelopeDeliveryMode::Unspecified);
-        let resolved = match mode {
-            EventEnvelopeDeliveryMode::Unspecified if events_empty => {
-                EventEnvelopeDeliveryMode::Ping
-            }
-            EventEnvelopeDeliveryMode::Unspecified => EventEnvelopeDeliveryMode::PingWithInline,
-            other => other,
+    fn resolve_event_envelope_delivery_mode(
+        delivery_mode: i32,
+        events_empty: bool,
+    ) -> Result<EventDeliveryMode> {
+        let resolved = match EventDeliveryMode::from_code(delivery_mode) {
+            None if events_empty => EventDeliveryMode::Ping,
+            None => EventDeliveryMode::PingWithInline,
+            Some(mode) => mode,
         };
-        if events_empty && resolved != EventEnvelopeDeliveryMode::Ping {
+        if events_empty && resolved != EventDeliveryMode::Ping {
             return Err(ErrorBuilder::new(
                 ErrorCode::InvalidParameter,
                 "EventEnvelope: pure ping must use PING delivery mode",
             )
             .build_error());
         }
-        Ok(resolved as i32)
+        Ok(resolved)
     }
 
     /// 检查用户是否在线
@@ -810,16 +790,7 @@ impl PushDomainService {
         options: &PushOptions,
     ) -> Result<Vec<(String, i32, i32, i32)>> {
         let watch = DeliveryItem::from_messages(&messages);
-        let push = MessagePush {
-            messages,
-            notifications: vec![],
-        };
-        let mut payload = Vec::new();
-        push.encode(&mut payload).map_err(|e| {
-            ErrorBuilder::new(ErrorCode::InternalError, "encode MessagePush failed")
-                .details(e.to_string())
-                .build_error()
-        })?;
+        let payload = self.encoder.encode_messages(messages);
 
         self.push_encoded_payload_to_users(
             tx,
@@ -842,7 +813,7 @@ impl PushDomainService {
         tx: &Ctx,
         request: EventEnvelopePushRequest<'_>,
     ) -> Result<Vec<(String, i32, i32, i32)>> {
-        let envelope = Self::build_event_envelope(
+        let batch = Self::build_event_batch(
             request.events,
             request.window_id,
             request.conversation_id,
@@ -850,13 +821,8 @@ impl PushDomainService {
             request.delivery_mode,
             request.inline_events_truncated,
         )?;
-        let watch = DeliveryItem::from_envelope(&envelope);
-        let mut payload = Vec::new();
-        envelope.encode(&mut payload).map_err(|e| {
-            ErrorBuilder::new(ErrorCode::InternalError, "encode EventEnvelope failed")
-                .details(e.to_string())
-                .build_error()
-        })?;
+        let watch = DeliveryItem::from_events(&batch.events);
+        let payload = self.encoder.encode_event_batch(batch);
 
         self.push_encoded_payload_to_users(
             tx,
@@ -875,12 +841,14 @@ impl PushDomainService {
     /// the packet is broadcast to every node and most hold none of the recipients.
     ///
     /// Returns `(user_id, delivered_connection_count, failed_connection_count)` per user.
-    #[instrument(skip(self, tx, packet), fields(user_count = user_ids.len(), capability_id = %packet.capability_id))]
+    /// `packet` is the encoded DATA payload (`DataPacket.capability`), opaque to the gateway.
+    #[instrument(skip(self, tx, packet), fields(user_count = user_ids.len(), capability_id = %capability_id))]
     pub async fn push_capability_to_users(
         &self,
         tx: &Ctx,
         user_ids: &[String],
-        packet: CapabilityPacket,
+        capability_id: &str,
+        packet: Vec<u8>,
         options: &PushOptions,
     ) -> Result<Vec<(String, i32, i32)>> {
         let tenant_id = tx
@@ -894,12 +862,7 @@ impl PushDomainService {
                 )
                 .build_error()
             })?;
-        let payload = Arc::new(
-            DataPacket {
-                payload: Some(data_packet::Payload::Capability(packet)),
-            }
-            .encode_to_vec(),
-        );
+        let payload = Arc::new(packet);
         let payload_type = flare_im_transport::protocol::payload_command::Type::Data as i32;
         let results = stream::iter(user_ids.iter().cloned())
             .map(|user_id| {

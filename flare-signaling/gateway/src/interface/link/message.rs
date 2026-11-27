@@ -9,7 +9,7 @@ use tracing::{debug, error, instrument};
 use crate::application::EventUplinkOutcome;
 use crate::application::SendAckCommand;
 use crate::application::commands::{SendDataCommand, SendEventCommand, SendMessageCommand};
-use crate::domain::model::ClientPacket;
+use crate::domain::model::{ClientAck, ClientPacket};
 
 use super::connection::LongConnectionHandler;
 use crate::interface::link::frames::{
@@ -157,11 +157,15 @@ impl ServerEventHandler for LongConnectionHandler {
             debug!(connection_id = %connection_id, "undecodable DEVICE_STATE report ignored");
             return Ok(None);
         };
-        let Some(applied) = self
-            .connection_handler
-            .apply_device_state(connection_id, &report)
-            .await
-        else {
+        let applied = match super::device_state::device_state_update(&report) {
+            Some(update) => {
+                self.connection_handler
+                    .apply_device_state(connection_id, update)
+                    .await
+            }
+            None => None,
+        };
+        let Some(applied) = applied else {
             debug!(
                 connection_id = %connection_id,
                 state = report.state,
@@ -323,7 +327,7 @@ impl LongConnectionHandler {
         }
     }
 
-    /// ACK 发送处理：解码 [`flare_proto::common::Ack`] → 按 payload 分发上报（Push / Conversation / Batch）。
+    /// ACK 发送处理：解码 [`flare_proto::common::Ack`] → [`ClientAck`]（送达确认就地消化，其余上报路由）。
     async fn handle_ack_send(
         &self,
         command: &PayloadCommand,
@@ -332,6 +336,8 @@ impl LongConnectionHandler {
         self.spawn_refresh_session(connection_id);
         let ack = decode_ack_payload(&command.payload)
             .map_err(|e| TransportError::system(format!("decode Ack: {}", e)))?;
+        let ack = ClientAck::try_from(ack)
+            .map_err(|e| TransportError::system(format!("Send ack failed: {}", e)))?;
         let send_command = SendAckCommand::new(
             connection_id.to_string(),
             ack,

@@ -2,10 +2,11 @@ use super::*;
 use flare_im_core_contracts::domain::device_handoff::DeviceHandoffCause;
 
 use crate::domain::model::DeviceLinkState;
+use crate::domain::model::{AppState, Attention};
 use crate::domain::service::delivery_watch::testing::{WatchFixture, detached, device, fixture};
 use async_trait::async_trait;
+use flare_proto::common::EventType;
 use flare_proto::common::event::Payload as EventPayload;
-use flare_proto::common::{DeviceAppState, DeviceAttention, EventType};
 use std::sync::Mutex;
 
 #[test]
@@ -135,8 +136,31 @@ impl ConnectionQuery for StaticConnectionQuery {
     }
 }
 
+/// 记下要编码的事件批；编出的字节是它的 Debug 文本，只用来比对「写出去的是同一份」。
+#[derive(Default)]
+struct RecordingEncoder {
+    batches: Mutex<Vec<EventBatch>>,
+}
+
+impl IDownlinkEncoder for RecordingEncoder {
+    fn encode_messages(&self, messages: Vec<Message>) -> Vec<u8> {
+        format!("{messages:?}").into_bytes()
+    }
+
+    fn encode_event_batch(&self, batch: EventBatch) -> Vec<u8> {
+        let bytes = format!("{batch:?}").into_bytes();
+        self.batches.lock().unwrap().push(batch);
+        bytes
+    }
+}
+
+fn test_encoder() -> Arc<RecordingEncoder> {
+    Arc::new(RecordingEncoder::default())
+}
+
 #[tokio::test]
 async fn push_event_envelope_sets_window_and_delivery_contract() {
+    let encoder = test_encoder();
     let push_port = Arc::new(CapturingPushPort::default());
     let connection_query = Arc::new(StaticConnectionQuery {
         live: None,
@@ -161,6 +185,7 @@ async fn push_event_envelope_sets_window_and_delivery_contract() {
         ),
         Arc::new(flare_im_core_service_kit::metrics::AccessGatewayMetrics::new()),
         detached(),
+        encoder.clone(),
     );
     let ctx: Ctx = Arc::new(flare_im_server_runtime::Context::root().with_tenant_id("t1"));
     let user_ids = vec!["u1".to_string()];
@@ -194,16 +219,17 @@ async fn push_event_envelope_sets_window_and_delivery_contract() {
         payloads[0].0,
         flare_im_transport::protocol::payload_command::Type::Message as i32
     );
-    let envelope = EventEnvelope::decode(payloads[0].1.as_slice()).expect("decode EventEnvelope");
-    assert_eq!(envelope.window_id, "window-1");
-    assert_eq!(envelope.conversation_id, "c1");
-    assert_eq!(envelope.min_conversation_seq, 42);
-    assert_eq!(envelope.max_conversation_seq, 42);
-    assert_eq!(
-        envelope.delivery_mode,
-        EventEnvelopeDeliveryMode::PingWithInline as i32
-    );
-    assert!(!envelope.inline_events_truncated);
+    let batches = encoder.batches.lock().unwrap();
+    let [batch] = batches.as_slice() else {
+        panic!("expected one event batch, got {batches:?}");
+    };
+    assert_eq!(payloads[0].1, format!("{batch:?}").into_bytes());
+    assert_eq!(batch.window_id, "window-1");
+    assert_eq!(batch.conversation_id, "c1");
+    assert_eq!(batch.min_conversation_seq, 42);
+    assert_eq!(batch.max_conversation_seq, 42);
+    assert_eq!(batch.delivery_mode, EventDeliveryMode::PingWithInline);
+    assert!(!batch.inline_events_truncated);
 }
 
 /// 按用户推送时上下文缺租户（含空白）即 `PERMISSION_DENIED`，不查连接、不投递，也不再按
@@ -231,6 +257,7 @@ async fn push_to_users_without_a_context_tenant_is_rejected_not_counted_as_tenan
         ),
         Arc::new(flare_im_core_service_kit::metrics::AccessGatewayMetrics::new()),
         detached(),
+        test_encoder(),
     );
     let user_ids = vec!["u1".to_string()];
     for ctx in [
@@ -296,6 +323,7 @@ async fn conversation_delivery_prunes_subscriptions_of_gone_connections() {
         ),
         Arc::new(flare_im_core_service_kit::metrics::AccessGatewayMetrics::new()),
         detached(),
+        test_encoder(),
     );
     let ctx: Ctx = Arc::new(flare_im_server_runtime::Context::root());
 
@@ -316,7 +344,7 @@ async fn conversation_delivery_prunes_subscriptions_of_gone_connections() {
 }
 
 #[test]
-fn build_event_envelope_rejects_mixed_conversation_ids() {
+fn build_event_batch_rejects_mixed_conversation_ids() {
     let events = vec![
         Event {
             conversation_id: "c1".to_string(),
@@ -330,32 +358,29 @@ fn build_event_envelope_rejects_mixed_conversation_ids() {
         },
     ];
 
-    let error = PushDomainService::build_event_envelope(events, "window-1", "", 0, 0, false)
+    let error = PushDomainService::build_event_batch(events, "window-1", "", 0, 0, false)
         .expect_err("mixed conversations must be rejected");
 
     assert!(error.to_string().contains("mixed conversation_id"));
 }
 
 #[test]
-fn build_event_envelope_supports_pure_ping() {
-    let envelope = PushDomainService::build_event_envelope(
+fn build_event_batch_supports_pure_ping() {
+    let batch = PushDomainService::build_event_batch(
         vec![],
         "window-1",
         "c1",
         99,
-        EventEnvelopeDeliveryMode::Ping as i32,
+        EventDeliveryMode::Ping as i32,
         true,
     )
     .expect("pure ping should be valid");
 
-    assert!(envelope.events.is_empty());
-    assert_eq!(envelope.conversation_id, "c1");
-    assert_eq!(envelope.max_conversation_seq, 99);
-    assert_eq!(
-        envelope.delivery_mode,
-        EventEnvelopeDeliveryMode::Ping as i32
-    );
-    assert!(envelope.inline_events_truncated);
+    assert!(batch.events.is_empty());
+    assert_eq!(batch.conversation_id, "c1");
+    assert_eq!(batch.max_conversation_seq, 99);
+    assert_eq!(batch.delivery_mode, EventDeliveryMode::Ping);
+    assert!(batch.inline_events_truncated);
 }
 
 // ── 权威成员读取与订阅收口 ────────────────────────────────────────────────
@@ -622,19 +647,15 @@ async fn capability_push_reaches_the_users_connections_in_its_tenant_only() {
         ),
         Arc::new(flare_im_core_service_kit::metrics::AccessGatewayMetrics::new()),
         detached(),
+        test_encoder(),
     );
-    let packet = CapabilityPacket {
-        capability_id: "plugin.call".into(),
-        packet_type: "call.snapshot".into(),
-        version: "1".into(),
-        payload: br#"{"callId":"c-1"}"#.to_vec(),
-        ..Default::default()
-    };
+    let packet = br#"capability packet"#.to_vec();
     let ctx: Ctx = Arc::new(flare_im_server_runtime::Context::root().with_tenant_id("t1"));
     let rows = service
         .push_capability_to_users(
             &ctx,
             &["u1".to_string(), "u2".to_string()],
+            "plugin.call",
             packet.clone(),
             &PushOptions::default(),
         )
@@ -653,7 +674,13 @@ async fn capability_push_reaches_the_users_connections_in_its_tenant_only() {
     let bare: Ctx = Arc::new(flare_im_server_runtime::Context::root());
     assert!(
         service
-            .push_capability_to_users(&bare, &["u1".to_string()], packet, &PushOptions::default())
+            .push_capability_to_users(
+                &bare,
+                &["u1".to_string()],
+                "plugin.call",
+                packet,
+                &PushOptions::default(),
+            )
             .await
             .is_err()
     );
@@ -678,17 +705,15 @@ async fn capability_push_writes_one_data_packet() {
         ),
         Arc::new(flare_im_core_service_kit::metrics::AccessGatewayMetrics::new()),
         detached(),
+        test_encoder(),
     );
-    let packet = CapabilityPacket {
-        capability_id: "plugin.call".into(),
-        packet_type: "call.snapshot".into(),
-        ..Default::default()
-    };
+    let packet = b"capability data packet".to_vec();
     let ctx: Ctx = Arc::new(flare_im_server_runtime::Context::root().with_tenant_id("t1"));
     service
         .push_capability_to_users(
             &ctx,
             &["u1".to_string()],
+            "plugin.call",
             packet.clone(),
             &PushOptions::default(),
         )
@@ -701,10 +726,8 @@ async fn capability_push_writes_one_data_packet() {
         flare_im_transport::protocol::payload_command::Type::Data as i32
     );
     assert_eq!(
-        DataPacket::decode(payloads[0].1.as_slice())
-            .unwrap()
-            .payload,
-        Some(data_packet::Payload::Capability(packet))
+        payloads[0].1, packet,
+        "the DATA payload is written as given"
     );
 }
 
@@ -733,6 +756,7 @@ impl MemberHarness {
             participants.clone(),
             Arc::new(flare_im_core_service_kit::metrics::AccessGatewayMetrics::new()),
             delivery.watch.clone(),
+            test_encoder(),
         )
         .with_participants_ttl(ttl, ttl);
         Self {
@@ -1059,12 +1083,12 @@ async fn the_user_inbox_is_delivered_without_a_member_lookup() {
 // 消息 / 事件帧写出之前逐连接登记待确认的内容；帧本身不因连接而异，仍然一次扇出。
 
 const PARKING: DeviceLinkState = DeviceLinkState {
-    app_state: DeviceAppState::Parking,
-    attention: DeviceAttention::Unspecified,
+    app_state: AppState::Parking,
+    attention: Attention::Unspecified,
 };
 const DEFERRED: DeviceLinkState = DeviceLinkState {
-    app_state: DeviceAppState::Deferred,
-    attention: DeviceAttention::Unspecified,
+    app_state: AppState::Deferred,
+    attention: Attention::Unspecified,
 };
 
 fn alerting_message(conversation_id: &str, seq: u64) -> Message {
@@ -1242,7 +1266,7 @@ async fn event_envelopes_are_watched_by_their_alerting_events_and_pure_pings_are
             Vec::new(),
             "window-3",
             9,
-            EventEnvelopeDeliveryMode::Ping as i32,
+            EventDeliveryMode::Ping as i32,
             false,
         )
         .await
@@ -1273,6 +1297,7 @@ async fn per_user_pushes_are_watched_and_ack_frames_are_not_gated() {
         ),
         Arc::new(flare_im_core_service_kit::metrics::AccessGatewayMetrics::new()),
         delivery.watch.clone(),
+        test_encoder(),
     );
     delivery
         .watch

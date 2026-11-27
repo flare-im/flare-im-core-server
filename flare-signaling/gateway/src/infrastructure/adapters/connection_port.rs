@@ -698,3 +698,18 @@ mod static_route_tests {
 #[cfg(test)]
 #[path = "connection_static_endpoint_tests.rs"]
 mod connection_static_endpoint_tests;
+
+/// 心跳里上报给 Online 的服务端测量。
+impl From<crate::domain::model::QualitySample> for flare_proto::common::ConnectionQuality {
+    fn from(sample: crate::domain::model::QualitySample) -> Self {
+        Self {
+            rtt_ms: sample.rtt_ms,
+            packet_loss_rate: sample.packet_loss_rate,
+            last_measured_at: sample.last_measured_at_ms,
+            network_type: sample.network_type,
+            // 服务端质量服务仅采集 RTT/丢包；无线信号强度属客户端设备指标，
+            // 服务端不可得，0 表示「不可用」（非「信号极差」）。
+            signal_strength: 0,
+        }
+    }
+}

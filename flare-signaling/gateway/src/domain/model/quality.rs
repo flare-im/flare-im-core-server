@@ -20,6 +20,16 @@ pub struct ConnectionQualityMetrics {
     pub quality_level: QualityLevel,
 }
 
+/// 上报给 Online 的一次服务端测量（心跳携带）。
+#[derive(Debug, Clone, PartialEq)]
+pub struct QualitySample {
+    pub rtt_ms: i64,
+    pub packet_loss_rate: f64,
+    /// 测量时刻，Unix epoch millis
+    pub last_measured_at_ms: i64,
+    pub network_type: String,
+}
+
 /// 质量等级
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum QualityLevel {

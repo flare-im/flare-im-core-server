@@ -11,13 +11,12 @@ use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::abstractions::state::{ConnectionState, ConnectionStateNotifier};
 use flare_im_core_usage::UsageRecorder;
 use flare_im_server_runtime::error::Result;
-use flare_proto::common::{DeviceAppState, DeviceStateReport};
 use std::collections::HashMap;
 use tokio::sync::RwLock;
 use tracing::{debug, instrument, warn};
 
 use crate::domain::constants::{METADATA_KEY_APP_BUILD, METADATA_KEY_DISTRIBUTION};
-use crate::domain::model::{ConnectionInfo, DeviceLinkState};
+use crate::domain::model::{AppState, ConnectionInfo, DeviceStateUpdate};
 use crate::domain::service::client_build_gate::{reported_build, stats_platform};
 use crate::domain::service::{ConnectionDomainService, DeliveryWatch, WatchedDevice};
 
@@ -31,13 +30,6 @@ struct OnlineSession {
     authenticated_ctx: Ctx,
     /// 计入构建分布时的（平台，构建），下线时按同一对减回去
     build: (&'static str, u64),
-}
-
-/// 等着转给 Online 的一次设备状态上报。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct DeviceStateUpdate {
-    state: DeviceLinkState,
-    badge: u32,
 }
 
 /// 设备状态的转发表（`ConnectionHandler` 的 `device_state_outbox` 字段）。
@@ -253,17 +245,14 @@ impl ConnectionHandler {
     /// 上报可能先于 Online 登录完成到达。这时照样生效、照样应答：用已认证的连接信息先把送达
     /// 确认跟踪建起来，上报记在本地，会话登记完成后把最新一份转给 Online。
     ///
-    /// 返回 `None`（不应答）只有两种情况：状态缺省或不认识；连接已经不在，或没有通过认证。
+    /// 返回 `None`（不应答）：连接已经不在，或没有通过认证。状态缺省或不认识的上报在入口层就
+    /// 不构成 [`DeviceStateUpdate`]。
     pub async fn apply_device_state(
         &self,
         connection_id: &str,
-        report: &DeviceStateReport,
-    ) -> Option<DeviceAppState> {
-        let state = DeviceLinkState::from_report(report)?;
-        let update = DeviceStateUpdate {
-            state,
-            badge: report.badge,
-        };
+        update: DeviceStateUpdate,
+    ) -> Option<AppState> {
+        let state = update.state;
         let tracked = self.delivery_watch.set_device_state(connection_id, state);
         if tracked && self.has_online_session(connection_id).await {
             self.forward_device_state(connection_id, update);
@@ -599,7 +588,7 @@ impl ConnectionHandler {
 #[cfg(test)]
 mod disconnect_tests {
     use super::*;
-    use crate::domain::model::{ConnectionDomainServiceConfig, ConnectionInfo};
+    use crate::domain::model::{ConnectionDomainServiceConfig, ConnectionInfo, DeviceLinkState};
     use crate::domain::service::{ConnectionQualityService, ConversationSubscriptionRegistry};
     use async_trait::async_trait;
     use flare_grpc_proto::signaling::{
@@ -1062,11 +1051,13 @@ mod disconnect_tests {
         assert_eq!(handler.delivery_watch().device_state("conn-1"), None);
     }
 
-    fn device_state_report(state: DeviceAppState, badge: u32) -> DeviceStateReport {
-        DeviceStateReport {
-            state: state as i32,
+    fn device_state_report(app_state: AppState, badge: u32) -> DeviceStateUpdate {
+        DeviceStateUpdate {
+            state: DeviceLinkState {
+                app_state,
+                attention: crate::domain::model::Attention::Unspecified,
+            },
             badge,
-            ..Default::default()
         }
     }
 
@@ -1083,23 +1074,23 @@ mod disconnect_tests {
         port.hold_device_states.store(true, Ordering::SeqCst);
         assert_eq!(
             handler
-                .apply_device_state("conn-1", &device_state_report(DeviceAppState::Standby, 1))
+                .apply_device_state("conn-1", device_state_report(AppState::Standby, 1))
                 .await,
-            Some(DeviceAppState::Standby)
+            Some(AppState::Standby)
         );
         // 第一份上报已经在途。
         port.device_state_entered.notified().await;
         handler
-            .apply_device_state("conn-1", &device_state_report(DeviceAppState::Active, 2))
+            .apply_device_state("conn-1", device_state_report(AppState::Active, 2))
             .await;
         handler
-            .apply_device_state("conn-1", &device_state_report(DeviceAppState::Standby, 3))
+            .apply_device_state("conn-1", device_state_report(AppState::Standby, 3))
             .await;
         assert_eq!(
             handler
-                .apply_device_state("conn-1", &device_state_report(DeviceAppState::Parking, 4))
+                .apply_device_state("conn-1", device_state_report(AppState::Parking, 4))
                 .await,
-            Some(DeviceAppState::Parking)
+            Some(AppState::Parking)
         );
         // 内存里已经是最新状态，不等 Online。
         assert_eq!(
@@ -1107,7 +1098,7 @@ mod disconnect_tests {
                 .delivery_watch()
                 .device_state("conn-1")
                 .map(|state| state.app_state),
-            Some(DeviceAppState::Parking)
+            Some(AppState::Parking)
         );
 
         port.hold_device_states.store(false, Ordering::SeqCst);
@@ -1134,8 +1125,8 @@ mod disconnect_tests {
         assert_eq!(
             sent,
             [
-                ("presence-1".to_string(), DeviceAppState::Standby as i32, 1),
-                ("presence-1".to_string(), DeviceAppState::Parking as i32, 4),
+                ("presence-1".to_string(), AppState::Standby as i32, 1),
+                ("presence-1".to_string(), AppState::Parking as i32, 4),
             ]
         );
         assert!(
@@ -1165,15 +1156,15 @@ mod disconnect_tests {
 
         assert_eq!(
             handler
-                .apply_device_state("conn-1", &device_state_report(DeviceAppState::Standby, 5))
+                .apply_device_state("conn-1", device_state_report(AppState::Standby, 5))
                 .await,
-            Some(DeviceAppState::Standby)
+            Some(AppState::Standby)
         );
         assert_eq!(
             handler
-                .apply_device_state("conn-1", &device_state_report(DeviceAppState::Parking, 6))
+                .apply_device_state("conn-1", device_state_report(AppState::Parking, 6))
                 .await,
-            Some(DeviceAppState::Parking)
+            Some(AppState::Parking)
         );
         // 内存状态已经是报来的那个，Online 还没有会话可更新。
         assert_eq!(
@@ -1181,7 +1172,7 @@ mod disconnect_tests {
                 .delivery_watch()
                 .device_state("conn-1")
                 .map(|state| state.app_state),
-            Some(DeviceAppState::Parking)
+            Some(AppState::Parking)
         );
         assert!(port.device_states.lock().unwrap().is_empty());
 
@@ -1190,7 +1181,7 @@ mod disconnect_tests {
         eventually(|| port.device_states.lock().unwrap().len() == 1).await;
         let forwarded = port.device_states.lock().unwrap()[0].clone();
         assert_eq!(forwarded.conversation_id, "presence-1");
-        assert_eq!(forwarded.app_state, DeviceAppState::Parking as i32);
+        assert_eq!(forwarded.app_state, AppState::Parking as i32);
         assert_eq!(forwarded.badge, 6);
         // 登记没有把它报来的状态改回 CONNECT 时的前台。
         assert_eq!(
@@ -1198,7 +1189,7 @@ mod disconnect_tests {
                 .delivery_watch()
                 .device_state("conn-1")
                 .map(|state| state.app_state),
-            Some(DeviceAppState::Parking)
+            Some(AppState::Parking)
         );
         assert!(handler.early_device_states.lock().unwrap().is_empty());
         eventually(|| handler.device_state_outbox.lock().unwrap().is_empty()).await;
@@ -1215,20 +1206,20 @@ mod disconnect_tests {
 
         assert_eq!(
             handler
-                .apply_device_state("conn-1", &device_state_report(DeviceAppState::Deferred, 9))
+                .apply_device_state("conn-1", device_state_report(AppState::Deferred, 9))
                 .await,
-            Some(DeviceAppState::Deferred)
+            Some(AppState::Deferred)
         );
         assert_eq!(
             handler
                 .delivery_watch()
                 .device_state("conn-1")
                 .map(|state| state.app_state),
-            Some(DeviceAppState::Deferred)
+            Some(AppState::Deferred)
         );
         eventually(|| port.device_states.lock().unwrap().len() == 1).await;
         let forwarded = port.device_states.lock().unwrap()[0].clone();
-        assert_eq!(forwarded.app_state, DeviceAppState::Deferred as i32);
+        assert_eq!(forwarded.app_state, AppState::Deferred as i32);
         assert_eq!(forwarded.badge, 9);
     }
 
@@ -1240,9 +1231,9 @@ mod disconnect_tests {
         let connect = connect_until_login_waits(&handler, &port).await;
         assert_eq!(
             handler
-                .apply_device_state("conn-1", &device_state_report(DeviceAppState::Standby, 5))
+                .apply_device_state("conn-1", device_state_report(AppState::Standby, 5))
                 .await,
-            Some(DeviceAppState::Standby)
+            Some(AppState::Standby)
         );
 
         handler
@@ -1258,24 +1249,17 @@ mod disconnect_tests {
         assert!(port.device_states.lock().unwrap().is_empty());
     }
 
-    /// 不应答的只有两种上报：状态缺省或不认识的，以及连接已经不在的。两者都不留任何状态。
+    /// 连接已经不在时上报不应答，也不留任何状态（状态缺省或不认识的上报在入口层就被丢弃）。
     #[tokio::test]
     async fn a_device_state_report_that_cannot_apply_is_not_acknowledged() {
         let port = Arc::new(GatedLoginPort::new());
         let handler = Arc::new(handler(port.clone()));
 
-        // 连接在：状态缺省的上报不生效。
-        assert_eq!(
-            handler
-                .apply_device_state("conn-1", &DeviceStateReport::default())
-                .await,
-            None
-        );
         // 连接已经不在连接表里。
         port.connected.store(false, Ordering::SeqCst);
         assert_eq!(
             handler
-                .apply_device_state("conn-1", &device_state_report(DeviceAppState::Standby, 0))
+                .apply_device_state("conn-1", device_state_report(AppState::Standby, 0))
                 .await,
             None
         );

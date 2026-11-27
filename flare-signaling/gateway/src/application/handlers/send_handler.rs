@@ -76,7 +76,7 @@ impl SendHandler {
     /// 送达确认（ConversationAck）在网关就地消化，只清这条连接自己的待确认条目，不需要请求
     /// 上下文；只有还剩要上报路由的回执（ReadAck / PushAck）时才解析上下文并发 RPC。
     pub async fn handle_send_ack(&self, command: &SendAckCommand) -> Result<()> {
-        let Some(upstream) = self.send_ack_service.absorb_delivery_acks(command)? else {
+        let Some(upstream) = self.send_ack_service.absorb_delivery_acks(command) else {
             return Ok(());
         };
         let ctx = self
