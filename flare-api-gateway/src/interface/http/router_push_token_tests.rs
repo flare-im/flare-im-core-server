@@ -104,7 +104,7 @@ impl FakePushProxy {
             return Err(tonic::Status::permission_denied("user actor required"));
         }
         if !flare_im_core_contracts::domain::tenant::is_valid_tenant_id(&claims.tenant_id)
-            || flare_im_core_contracts::utils::normalize_tenant_id(&claims.tenant_id)
+            || flare_im_core_contracts::tenant::normalize_tenant_id(&claims.tenant_id)
                 != claims.tenant_id
         {
             return Err(tonic::Status::permission_denied(

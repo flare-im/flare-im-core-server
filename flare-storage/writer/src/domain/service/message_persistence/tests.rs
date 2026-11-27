@@ -5,7 +5,8 @@ use crate::domain::repository::{
     MessageWriteLedgerRepository, MessageWriteStage, WalCleanupRepository,
 };
 use flare_im_core_contracts::message::Message;
-use flare_im_core_contracts::utils::{Context, TimelineMetadata};
+use flare_im_core_contracts::timeline::TimelineMetadata;
+use flare_im_server_runtime::context::Context;
 use flare_im_server_runtime::error::Result as AnyhowResult;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};

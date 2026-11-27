@@ -483,7 +483,7 @@ fn require_tenant_id(ctx: &flare_im_server_runtime::context::Ctx) -> Result<Stri
     ctx.tenant_id()
         .filter(|tenant_id| {
             flare_im_core_contracts::domain::tenant::is_valid_tenant_id(tenant_id)
-                && flare_im_core_contracts::utils::normalize_tenant_id(tenant_id) == *tenant_id
+                && flare_im_core_contracts::tenant::normalize_tenant_id(tenant_id) == *tenant_id
         })
         .map(ToString::to_string)
         .ok_or_else(|| Status::permission_denied("canonical signed tenant_id is required"))
@@ -508,7 +508,7 @@ fn validate_actor_claims(
 ) -> Result<(), Status> {
     if claims.actor_type != expected
         || !flare_im_core_contracts::domain::tenant::is_valid_tenant_id(&claims.tenant_id)
-        || flare_im_core_contracts::utils::normalize_tenant_id(&claims.tenant_id)
+        || flare_im_core_contracts::tenant::normalize_tenant_id(&claims.tenant_id)
             != claims.tenant_id
     {
         return Err(Status::permission_denied(

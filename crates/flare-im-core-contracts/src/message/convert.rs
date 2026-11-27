@@ -1,7 +1,7 @@
 //! Proto 与统一消息领域模型互转（与 common/message.proto 严格 1:1）
 
 use super::model::Message;
-use crate::utils::{millis_to_timestamp, timestamp_to_millis};
+use crate::timestamp::{millis_to_timestamp, timestamp_to_millis};
 
 /// 从 proto Message 转为领域 Message
 pub fn message_from_proto(p: &flare_proto::common::Message) -> Message {

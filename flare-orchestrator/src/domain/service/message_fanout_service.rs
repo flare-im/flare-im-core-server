@@ -29,7 +29,7 @@ pub struct MessageFanoutService {
 /// 客户端时钟偏了服务端就跟着偏（实测有客户端慢 34 秒），
 /// 拿它算服务端耗时会得出负数或荒谬的值。
 pub fn ingestion_ts_from_headers(headers: &std::collections::HashMap<String, String>) -> i64 {
-    flare_im_core_contracts::utils::extract_timeline_from_extra(headers, 0).ingestion_ts
+    flare_im_core_contracts::timeline::extract_timeline_from_extra(headers, 0).ingestion_ts
 }
 
 struct UserSyncCompensationRequest<'a> {

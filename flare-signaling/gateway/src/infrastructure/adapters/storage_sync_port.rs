@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use flare_im_core_contracts::Ctx;
-use flare_im_core_contracts::utils::require_user_id_from_context;
+use flare_im_core_contracts::request_context::require_user_id_from_context;
 use flare_im_server_runtime::SignedContextSigner;
 use flare_im_server_runtime::error::{ErrorCode as ServerErrorCode, FlareError};
 use flare_proto::common::data_packet::Payload as DataPayload;

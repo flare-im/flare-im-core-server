@@ -12,7 +12,7 @@ use flare_grpc_proto::capability::realtime_service_server::RealtimeService;
 use flare_grpc_proto::capability::{
     DeliverRealtimeRequest, DeliverRealtimeResponse, deliver_realtime_request::Audience,
 };
-use flare_im_core_contracts::utils::normalize_tenant_id;
+use flare_im_core_contracts::tenant::normalize_tenant_id;
 use flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals;
 use flare_im_server_runtime::auth::{SignedActorType, SignedContextVerifier};
 use flare_im_server_runtime::grpc::middleware::signed_context::{

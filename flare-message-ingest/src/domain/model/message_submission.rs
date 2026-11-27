@@ -1,5 +1,7 @@
 use crate::domain::model::ConversationType;
-use flare_im_core_contracts::utils::{TimelineMetadata, current_millis, normalize_tenant_id};
+use flare_im_core_contracts::tenant::normalize_tenant_id;
+use flare_im_core_contracts::timeline::TimelineMetadata;
+use flare_im_core_contracts::timestamp::current_millis;
 use flare_im_server_runtime::error::{ErrorCode, Result};
 use flare_im_server_runtime::flare_err;
 use flare_proto::common::Message;

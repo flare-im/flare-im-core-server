@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use flare_im_core_contracts::Ctx;
-use flare_im_core_contracts::utils::normalize_optional_tenant_id;
+use flare_im_core_contracts::tenant::normalize_optional_tenant_id;
 use flare_im_core_service_kit::redis_connection::{SharedRedisConnection, redis_error_code};
 use flare_im_server_runtime::error::{ErrorCode, FlareError, Result, map_infra_error};
 use prost::Message as _;
@@ -278,14 +278,15 @@ mod tests {
     /// 缺租户的上下文不写进租户 "0" 的缓存键（W11-T）；显式租户 "0" 照常。
     #[test]
     fn hot_cache_tenant_must_come_from_the_context() {
-        let missing: Ctx = std::sync::Arc::new(flare_im_core_contracts::utils::Context::default());
+        let missing: Ctx =
+            std::sync::Arc::new(flare_im_server_runtime::context::Context::default());
         assert!(RedisHotCacheRepository::tenant_id(&missing).is_err());
         let blank: Ctx = std::sync::Arc::new(
-            flare_im_core_contracts::utils::Context::default().with_tenant_id(" "),
+            flare_im_server_runtime::context::Context::default().with_tenant_id(" "),
         );
         assert!(RedisHotCacheRepository::tenant_id(&blank).is_err());
         let zero: Ctx = std::sync::Arc::new(
-            flare_im_core_contracts::utils::Context::default().with_tenant_id("0"),
+            flare_im_server_runtime::context::Context::default().with_tenant_id("0"),
         );
         assert_eq!(RedisHotCacheRepository::tenant_id(&zero).unwrap(), "0");
     }
@@ -432,8 +433,9 @@ mod tests {
     /// ConfigurationError（W14-R (b)，修复前是 InternalError）。
     #[tokio::test]
     async fn hot_cache_writes_classify_redis_replies() {
-        let ctx: Ctx =
-            Arc::new(flare_im_core_contracts::utils::Context::default().with_tenant_id("tenant-a"));
+        let ctx: Ctx = Arc::new(
+            flare_im_server_runtime::context::Context::default().with_tenant_id("tenant-a"),
+        );
         let message = crate::domain::model::Message {
             server_id: "m1".into(),
             conversation_id: "conv-a".into(),
@@ -480,8 +482,9 @@ mod tests {
     /// 60 s 仍未返回；持久写之后同一消费处理内的这一步因此卡住 Writer 消费者。
     #[tokio::test]
     async fn a_hot_cache_write_to_an_unreachable_redis_fails_within_the_bound() {
-        let ctx: Ctx =
-            Arc::new(flare_im_core_contracts::utils::Context::default().with_tenant_id("tenant-a"));
+        let ctx: Ctx = Arc::new(
+            flare_im_server_runtime::context::Context::default().with_tenant_id("tenant-a"),
+        );
         let message = crate::domain::model::Message {
             server_id: "m1".into(),
             conversation_id: "conv-a".into(),

@@ -42,7 +42,7 @@ use flare_im_core_service_kit::tenant_notice::PLUGIN_CATALOG_TOPIC;
 fn credentials_snapshot(req: CredentialsProjectionUpsert) -> Result<CredentialSnapshot, Status> {
     let invalid = || Status::invalid_argument("invalid credential projection");
     if !flare_im_core_contracts::domain::tenant::is_valid_tenant_id(&req.app_id)
-        || req.app_id != flare_im_core_contracts::utils::normalize_tenant_id(&req.app_id)
+        || req.app_id != flare_im_core_contracts::tenant::normalize_tenant_id(&req.app_id)
         || req.keys.len() > MAX_CREDENTIAL_KEYS
     {
         return Err(invalid());
@@ -296,7 +296,7 @@ impl<R: TenantProjectionRepository + 'static> TenantProjectionService
         }
         if ids.iter().any(|id| {
             !flare_im_core_contracts::domain::tenant::is_valid_tenant_id(id)
-                || id != &flare_im_core_contracts::utils::normalize_tenant_id(id)
+                || id != &flare_im_core_contracts::tenant::normalize_tenant_id(id)
         }) {
             return Err(Status::invalid_argument("im_tenant_ids must be canonical"));
         }

@@ -18,7 +18,7 @@ use flare_grpc_proto::storage::{
 };
 use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::service_names::{CONVERSATION, STORAGE_READER, get_service_name};
-use flare_im_core_contracts::utils::normalize_optional_tenant_id;
+use flare_im_core_contracts::tenant::normalize_optional_tenant_id;
 use flare_im_core_service_kit::config::FlareAppConfig;
 #[cfg(test)]
 use flare_im_core_service_kit::config::ServiceRuntimeConfig;

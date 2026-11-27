@@ -3,9 +3,9 @@
 
 use chrono::{DateTime, Utc};
 use flare_im_core_contracts::message::{Message, message_to_proto};
-use flare_im_core_contracts::utils::{
-    extract_seq_from_message, require_tenant_id_from_context, require_user_id_from_context,
-};
+use flare_im_core_contracts::request_context::require_tenant_id_from_context;
+use flare_im_core_contracts::request_context::require_user_id_from_context;
+use flare_im_core_contracts::seq::extract_seq_from_message;
 use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
 use std::sync::Arc;
 use tracing::instrument;
@@ -548,7 +548,7 @@ mod tests {
         ReadListEntry, SyncCursor, VisibilityStatus,
     };
     use async_trait::async_trait;
-    use flare_im_core_contracts::utils::Context;
+    use flare_im_server_runtime::context::Context;
     use flare_im_server_runtime::error::Result as AnyhowResult;
     use std::collections::HashMap;
     use std::sync::{Arc, Mutex};

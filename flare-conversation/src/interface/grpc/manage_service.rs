@@ -9,7 +9,7 @@ use flare_grpc_proto::conversation::{
     UpdateConversationRequest, UpdateConversationResponse, UpdateConversationUserSettingsRequest,
     UpdateConversationUserSettingsResponse, UpdateCursorRequest, UpdatePresenceRequest,
 };
-use flare_im_core_contracts::utils::normalize_tenant_id;
+use flare_im_core_contracts::tenant::normalize_tenant_id;
 use flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals;
 use flare_im_server_runtime::auth::{SignedActorType, SignedContextVerifier};
 use flare_im_server_runtime::context::Ctx;

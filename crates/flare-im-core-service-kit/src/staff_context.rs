@@ -11,7 +11,7 @@
 
 use crate::push_delivery::{INTERNAL_CTX_PUBLIC_KEY_ENV, INTERNAL_CTX_PUBLIC_KEYS_ENV};
 use flare_im_core_contracts::domain::tenant::is_valid_tenant_id;
-use flare_im_core_contracts::utils::normalize_tenant_id;
+use flare_im_core_contracts::tenant::normalize_tenant_id;
 pub use flare_im_plugin_protocol::staff_reauth::STAFF_REAUTH_HEADER;
 use flare_im_plugin_protocol::staff_reauth::valid_staff_reauth_token;
 use flare_im_server_runtime::SignedContextVerifier;

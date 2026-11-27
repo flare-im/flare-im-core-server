@@ -113,7 +113,7 @@ fn parse_notice(payload: &str) -> Option<TenantNotice> {
     let notice: TenantNotice = serde_json::from_str(payload).ok()?;
     let tenant_ok = notice.tenant_wide()
         || (is_valid_tenant_id(&notice.tenant_id)
-            && flare_im_core_contracts::utils::normalize_tenant_id(&notice.tenant_id)
+            && flare_im_core_contracts::tenant::normalize_tenant_id(&notice.tenant_id)
                 == notice.tenant_id);
     (tenant_ok && valid_topic(&notice.topic) && notice.version().is_some()).then_some(notice)
 }

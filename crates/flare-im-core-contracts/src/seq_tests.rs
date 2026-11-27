@@ -2,7 +2,7 @@
 
 #[cfg(test)]
 mod tests {
-    use crate::utils::{
+    use crate::seq::{
         calculate_unread_count, embed_seq_in_extra, embed_seq_in_message, extract_seq_from_extra,
         extract_seq_from_message,
     };

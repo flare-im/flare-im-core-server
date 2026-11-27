@@ -16,7 +16,7 @@ use flare_grpc_proto::capability::{
     ListRegisteredPluginsResponse, SetTenantCapabilitySwitchRequest,
     SetTenantCapabilitySwitchResponse,
 };
-use flare_im_core_contracts::utils::normalize_tenant_id;
+use flare_im_core_contracts::tenant::normalize_tenant_id;
 use flare_im_core_service_kit::audit_effects::durable::StaffAudit;
 use flare_im_core_service_kit::staff_context::{VerifiedStaff, require_staff, require_staff_any};
 use flare_im_server_runtime::SignedContextVerifier;

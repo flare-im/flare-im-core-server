@@ -346,7 +346,7 @@ fn signed_message_operator(
     let tenant_id = principal
         .tenant_id
         .as_deref()
-        .map(flare_im_core_contracts::utils::normalize_tenant_id)
+        .map(flare_im_core_contracts::tenant::normalize_tenant_id)
         .ok_or_else(|| {
             GatewayError::bad_request("TENANT_REQUIRED", "authenticated tenant required")
         })?;

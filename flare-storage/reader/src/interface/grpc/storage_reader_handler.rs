@@ -23,7 +23,7 @@ use crate::infrastructure::convert::{
     event_type_from_proto_i32, filter_expression_from_proto, mark_entry_to_proto,
     message_into_proto, message_to_proto, reaction_item_to_proto, read_list_entry_to_proto,
 };
-use flare_im_core_contracts::utils::extract_seq_from_message;
+use flare_im_core_contracts::seq::extract_seq_from_message;
 use flare_im_core_service_kit::audit_effects::durable::StaffAudit;
 use flare_im_core_service_kit::roster_policy::{
     check_channels, endpoint_from_env, trusted_internal_reader,

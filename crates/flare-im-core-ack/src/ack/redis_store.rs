@@ -191,7 +191,7 @@ impl RedisAckStore {
     /// 格式化Redis键
     pub(crate) fn validate_tenant(tenant_id: &str) -> RedisResult<()> {
         if flare_im_core_contracts::domain::tenant::is_valid_tenant_id(tenant_id)
-            && flare_im_core_contracts::utils::normalize_tenant_id(tenant_id) == tenant_id
+            && flare_im_core_contracts::tenant::normalize_tenant_id(tenant_id) == tenant_id
         {
             Ok(())
         } else {

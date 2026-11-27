@@ -182,7 +182,7 @@ impl ConnectionHandler {
         };
         let Some(tenant_id) = ctx.tenant_id().filter(|tenant| {
             flare_im_core_contracts::domain::tenant::is_valid_tenant_id(tenant)
-                && flare_im_core_contracts::utils::normalize_tenant_id(tenant) == *tenant
+                && flare_im_core_contracts::tenant::normalize_tenant_id(tenant) == *tenant
         }) else {
             warn!(%user_id, %connection_id, "eager subscribe: canonical tenant missing");
             return;

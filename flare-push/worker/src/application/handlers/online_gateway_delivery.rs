@@ -75,7 +75,7 @@ impl GatewayPushExecutor {
             .tenant_id()
             .ok_or_else(|| FlareError::system("push device lookup requires tenant"))?;
         if !flare_im_core_contracts::domain::tenant::is_valid_tenant_id(tenant_id)
-            || flare_im_core_contracts::utils::normalize_tenant_id(tenant_id) != tenant_id
+            || flare_im_core_contracts::tenant::normalize_tenant_id(tenant_id) != tenant_id
         {
             return Err(FlareError::system("invalid push device lookup tenant"));
         }

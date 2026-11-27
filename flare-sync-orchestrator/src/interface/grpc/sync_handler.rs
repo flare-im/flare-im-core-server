@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use flare_grpc_proto::sync::sync_service_server::SyncService;
-use flare_im_core_contracts::utils::require_user_id_from_context;
+use flare_im_core_contracts::request_context::require_user_id_from_context;
 use flare_im_server_runtime::error::grpc::IntoGrpc;
 use flare_im_server_runtime::utils::extract_ctx_from_request_opt;
 use flare_proto::common::{Sync as WireSync, SyncRes};

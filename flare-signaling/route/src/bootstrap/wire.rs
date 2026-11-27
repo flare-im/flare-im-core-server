@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use flare_im_core_contracts::utils::normalize_tenant_id;
+use flare_im_core_contracts::tenant::normalize_tenant_id;
 use flare_im_server_runtime::SignedContextVerifier;
 use flare_im_server_runtime::error::{AnyhowContext, FlareError, Result};
 

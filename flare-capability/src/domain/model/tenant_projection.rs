@@ -5,7 +5,7 @@
 use flare_im_core_contracts::domain::tenant::{
     TenantCoreQuota, TenantQuota, TenantStatus, is_valid_tenant_id,
 };
-use flare_im_core_contracts::utils::normalize_tenant_id;
+use flare_im_core_contracts::tenant::normalize_tenant_id;
 
 /// 一条待写入的租户投影。
 #[derive(Debug, Clone, PartialEq, Eq)]

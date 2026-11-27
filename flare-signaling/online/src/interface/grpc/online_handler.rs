@@ -152,7 +152,7 @@ where
             .cloned()
             .ok_or_else(|| Status::unauthenticated("online identity required"))?;
         if claims.tenant_id
-            != flare_im_core_contracts::utils::normalize_tenant_id(&claims.tenant_id)
+            != flare_im_core_contracts::tenant::normalize_tenant_id(&claims.tenant_id)
         {
             return Err(Status::permission_denied("non-canonical online tenant"));
         }

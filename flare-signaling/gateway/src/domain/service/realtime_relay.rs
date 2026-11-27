@@ -80,7 +80,7 @@ impl RealtimeControlRelay {
         }
         let Some(tenant_id) = tx.tenant_id().filter(|tenant| {
             flare_im_core_contracts::domain::tenant::is_valid_tenant_id(tenant)
-                && flare_im_core_contracts::utils::normalize_tenant_id(tenant) == *tenant
+                && flare_im_core_contracts::tenant::normalize_tenant_id(tenant) == *tenant
         }) else {
             return 0;
         };

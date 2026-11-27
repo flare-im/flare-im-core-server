@@ -7,7 +7,8 @@ use crate::domain::model::{
     ReadPayload, RecallPayload, RequestContext, TenantContext, UnmarkPayload, UnpinPayload,
 };
 use flare_im_core_contracts::Ctx;
-use flare_im_core_contracts::utils::{normalize_optional_tenant_id, normalize_tenant_id};
+use flare_im_core_contracts::tenant::normalize_optional_tenant_id;
+use flare_im_core_contracts::tenant::normalize_tenant_id;
 use flare_proto::common;
 use flare_proto::common::message_content::Content;
 use prost::Message as ProstMessage;
@@ -463,7 +464,7 @@ pub fn message_command_from_proto(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_im_core_contracts::utils::Context;
+    use flare_im_server_runtime::context::Context;
     use std::sync::Arc;
 
     fn operation_event() -> Event {

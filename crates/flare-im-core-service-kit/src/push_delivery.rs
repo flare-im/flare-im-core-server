@@ -189,7 +189,7 @@ impl BrokerRecordIdentity {
     /// Verified context for one broker record of `tenant_id`.
     pub fn attest(&self, tenant_id: &str, request_id: &str, trace_id: &str) -> Result<Ctx> {
         if !flare_im_core_contracts::domain::tenant::is_valid_tenant_id(tenant_id)
-            || flare_im_core_contracts::utils::normalize_tenant_id(tenant_id) != tenant_id
+            || flare_im_core_contracts::tenant::normalize_tenant_id(tenant_id) != tenant_id
         {
             return Err(ErrorBuilder::new(
                 ErrorCode::PermissionDenied,

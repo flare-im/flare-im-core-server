@@ -3,7 +3,7 @@
 //! 连接与稳定性相关项（max_connections、heartbeat、auth_timeout、send_timeout）对接 flare-im-transport
 //! ServerConfig，便于扩容连接数与调优消息收发稳定性；可通过环境变量覆盖。
 
-use flare_im_core_contracts::utils::normalize_tenant_id;
+use flare_im_core_contracts::tenant::normalize_tenant_id;
 use flare_im_core_service_kit::config::{
     AccessGatewayServiceConfig, AuthProviderConfig, FlareAppConfig, RedisPoolConfig,
     TrustedTokenIssuerConfig,

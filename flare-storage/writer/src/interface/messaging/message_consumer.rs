@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use flare_im_core_contracts::utils::normalize_optional_tenant_id;
+use flare_im_core_contracts::tenant::normalize_optional_tenant_id;
 use flare_im_core_contracts::{Ctx, context_from_mq_metadata};
 use flare_im_server_runtime::mq::consumer::{
     ConsumerError, Message, MessageHandler, MessageResult,
@@ -422,7 +422,7 @@ mod tests {
     use crate::domain::service::MessagePersistenceDomainService;
     use flare_im_core_contracts::context_to_mq_metadata;
     use flare_im_core_contracts::event::mq_envelope_for_main_queue_message_with_headers;
-    use flare_im_core_contracts::utils::Context;
+    use flare_im_server_runtime::context::Context;
     use flare_im_server_runtime::error::Result as FlareResult;
     use flare_im_server_runtime::mq::consumer::{ContentType, MessageContext};
     use prost::Message as _;

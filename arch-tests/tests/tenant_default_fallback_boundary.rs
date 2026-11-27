@@ -10,7 +10,7 @@
 //! serde 的租户默认值，以及 `normalize_tenant_id(... unwrap_or_default())` 这种借归一化把空串
 //! 变成 `"0"` 的写法。`ALLOWED` 是尚未处理、各有理由的存量（按文件精确计数）：新增一处、或修掉
 //! 一处而不更新清单都会失败，清单只能缩小。缺租户应当报错或进死信，见
-//! `flare_im_core_contracts::utils::normalize_optional_tenant_id`。
+//! `flare_im_core_contracts::tenant::normalize_optional_tenant_id`。
 
 use std::collections::BTreeMap;
 use std::fs;

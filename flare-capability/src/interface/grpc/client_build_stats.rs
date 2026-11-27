@@ -72,7 +72,7 @@ impl ClientBuildStatsService for ClientBuildStatsGrpcServer {
         actor.require_kind(PlatformActorKind::ProjectionWorker)?;
         let app_id = request.into_inner().app_id;
         if !flare_im_core_contracts::domain::tenant::is_valid_tenant_id(&app_id)
-            || app_id != flare_im_core_contracts::utils::normalize_tenant_id(&app_id)
+            || app_id != flare_im_core_contracts::tenant::normalize_tenant_id(&app_id)
         {
             return Err(Status::invalid_argument("app_id must be canonical"));
         }

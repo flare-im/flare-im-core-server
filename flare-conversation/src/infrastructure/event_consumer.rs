@@ -13,7 +13,7 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
-use flare_im_core_contracts::utils::normalize_tenant_id;
+use flare_im_core_contracts::tenant::normalize_tenant_id;
 use flare_im_server_runtime::context::Context;
 use flare_im_server_runtime::error::{
     ErrorBuilder, ErrorCode, FlareError, Result, map_infra_error,

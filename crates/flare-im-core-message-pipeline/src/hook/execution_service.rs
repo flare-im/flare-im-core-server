@@ -12,7 +12,7 @@
 use std::sync::Arc;
 
 use flare_im_core_contracts::Ctx;
-use flare_im_core_contracts::utils::normalize_optional_tenant_id;
+use flare_im_core_contracts::tenant::normalize_optional_tenant_id;
 use flare_im_core_hooks::hooks::HookDispatcher;
 use flare_im_server_runtime::error::AnyhowContext;
 use flare_im_server_runtime::error::ErrorCode;

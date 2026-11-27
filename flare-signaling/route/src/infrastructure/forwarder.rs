@@ -21,7 +21,7 @@ use tracing::{debug, info};
 use crate::domain::model::CustomDataUplink;
 use crate::domain::repository::{DefaultRouteRepository, RouteRepository};
 use flare_im_core_contracts::service_names::{MESSAGE_INGEST, MESSAGE_ORCHESTRATOR};
-use flare_im_core_contracts::utils::normalize_tenant_id;
+use flare_im_core_contracts::tenant::normalize_tenant_id;
 use flare_im_core_service_kit::ServiceClient;
 use flare_im_core_service_kit::config::ServicesConfig;
 use flare_im_core_service_kit::discovery::{

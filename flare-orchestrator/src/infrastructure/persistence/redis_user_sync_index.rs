@@ -6,7 +6,7 @@ use redis::aio::ConnectionManager;
 
 use crate::domain::repository::{ConversationChange, UserSyncIndexRepository};
 use flare_im_core_contracts::Ctx;
-use flare_im_core_contracts::utils::normalize_optional_tenant_id;
+use flare_im_core_contracts::tenant::normalize_optional_tenant_id;
 use flare_im_server_runtime::error::{FlareError, Result};
 
 /// 单个 Redis pipeline 里最多塞多少个用户的 EVAL。

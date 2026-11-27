@@ -11,7 +11,7 @@ use flare_grpc_proto::message::{
     SendAckResponse, SendCustomDataRequest, SendCustomDataResponse, SendMessageRequest,
     SendMessageResponse, SendSystemMessageRequest, SendSystemMessageResponse,
 };
-use flare_im_core_contracts::utils::normalize_tenant_id;
+use flare_im_core_contracts::tenant::normalize_tenant_id;
 use flare_im_core_hooks::is_pre_send_rejection;
 use flare_im_core_service_kit::metrics::MessageOrchestratorMetrics;
 use flare_im_core_service_kit::plugin_platform;
@@ -1236,6 +1236,9 @@ mod tests {
         assert!(response.success);
         assert_eq!(response.server_msg_id, "server-1");
         assert_eq!(response.conversation_seq, 42);
-        assert_eq!(response.durability, SendAckDurability::BrokerAccepted.code());
+        assert_eq!(
+            response.durability,
+            SendAckDurability::BrokerAccepted.code()
+        );
     }
 }

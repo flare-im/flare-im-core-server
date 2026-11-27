@@ -20,7 +20,7 @@ use flare_im_core_contracts::domain::tenant::{
     ClientBuildPolicy, TenantClientPolicy, TenantCoreQuota, TenantQuota, TenantRuntimeSnapshot,
     TenantStatus,
 };
-use flare_im_core_contracts::utils::normalize_tenant_id;
+use flare_im_core_contracts::tenant::normalize_tenant_id;
 use moka::future::Cache;
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{PgPool, Row};

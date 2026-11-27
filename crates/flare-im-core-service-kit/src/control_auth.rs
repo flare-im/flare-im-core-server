@@ -18,7 +18,7 @@
 use std::sync::Arc;
 
 use flare_im_core_contracts::domain::tenant::is_valid_tenant_id;
-use flare_im_core_contracts::utils::normalize_tenant_id;
+use flare_im_core_contracts::tenant::normalize_tenant_id;
 use flare_im_server_runtime::TokenService;
 use tonic::{Request, Status};
 

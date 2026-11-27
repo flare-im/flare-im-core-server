@@ -1,6 +1,6 @@
 use base64::Engine;
 use flare_im_core_contracts::Ctx;
-use flare_im_core_contracts::utils::normalize_tenant_id;
+use flare_im_core_contracts::tenant::normalize_tenant_id;
 use flare_im_server_runtime::error::Result;
 use flare_proto::common::{
     ContentVisibility, MessageContent, MessageRetentionLifecycle, MessageRetentionPolicy,

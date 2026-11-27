@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
 use flare_im_core_contracts::abstractions::storage_payload::{EXTRA_KEY_SYNC, EXTRA_KEY_TAGS};
-use flare_im_core_contracts::utils::{normalize_optional_tenant_id, normalize_tenant_id};
+use flare_im_core_contracts::tenant::normalize_optional_tenant_id;
+use flare_im_core_contracts::tenant::normalize_tenant_id;
 use flare_im_core_hooks::hooks::MessageDraft;
 use flare_im_core_hooks::hooks::hook_context_fields::{HookContextFields, set_hook_context_data};
 use flare_im_server_runtime::context::{Context, Ctx};

@@ -14,7 +14,7 @@ use flare_grpc_proto::signaling::online::{
     ReportDeviceStateResponse,
 };
 use flare_im_core_contracts::service_names::{SIGNALING_ONLINE, get_service_name};
-use flare_im_core_contracts::utils::normalize_tenant_id;
+use flare_im_core_contracts::tenant::normalize_tenant_id;
 use flare_im_core_service_kit::ServiceClient;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
 use flare_im_server_runtime::{

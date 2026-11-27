@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 
 use chrono::{DateTime, Utc};
 use flare_im_core_contracts::message::Message;
-use flare_im_core_contracts::utils::datetime_to_timestamp;
+use flare_im_core_contracts::timestamp::datetime_to_timestamp;
 use flare_im_server_runtime::error::{ErrorCode, Result};
 use flare_proto::common::{
     ContentVisibility, MessageContent, MessageRetentionLifecycle, MessageRetentionState,

@@ -6,9 +6,10 @@ use std::sync::Arc;
 
 use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::message::retention_mode_enabled;
-use flare_im_core_contracts::utils::{
-    current_millis, extract_timeline_from_extra, normalize_optional_tenant_id, normalize_tenant_id,
-};
+use flare_im_core_contracts::tenant::normalize_optional_tenant_id;
+use flare_im_core_contracts::tenant::normalize_tenant_id;
+use flare_im_core_contracts::timeline::extract_timeline_from_extra;
+use flare_im_core_contracts::timestamp::current_millis;
 use flare_im_core_service_kit::metrics::StorageWriterMetrics;
 use flare_im_core_usage::UsageRecorder;
 use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};

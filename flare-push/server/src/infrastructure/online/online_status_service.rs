@@ -162,7 +162,7 @@ fn require_tenant(ctx: &Ctx) -> Result<&str> {
         .build_error()
     })?;
     if !flare_im_core_contracts::domain::tenant::is_valid_tenant_id(tenant_id)
-        || flare_im_core_contracts::utils::normalize_tenant_id(tenant_id) != tenant_id
+        || flare_im_core_contracts::tenant::normalize_tenant_id(tenant_id) != tenant_id
     {
         return Err(
             ErrorBuilder::new(ErrorCode::PermissionDenied, "non-canonical push tenant")

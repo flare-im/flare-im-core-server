@@ -287,7 +287,7 @@ fn identifier(value: &str, app: bool) -> bool {
                 || matches!(b, b'_' | b'-')
                 || (!app && matches!(b, b'.' | b':' | b'@'))
         })
-        && (!app || value == flare_im_core_contracts::utils::normalize_tenant_id(value))
+        && (!app || value == flare_im_core_contracts::tenant::normalize_tenant_id(value))
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

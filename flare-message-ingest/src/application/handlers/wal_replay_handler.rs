@@ -3,7 +3,8 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use flare_im_core_contracts::Ctx;
-use flare_im_core_contracts::utils::{TimelineMetadata, normalize_optional_tenant_id};
+use flare_im_core_contracts::tenant::normalize_optional_tenant_id;
+use flare_im_core_contracts::timeline::TimelineMetadata;
 use flare_im_server_runtime::Context;
 use flare_im_server_runtime::error::Result;
 use tracing::instrument;

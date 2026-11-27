@@ -993,7 +993,7 @@ fn push_producer_request<T>(
         || claims.actor_id != "flare-push-worker"
         || ctx.tenant_id() != Some(claims.tenant_id.as_str())
         || !flare_im_core_contracts::domain::tenant::is_valid_tenant_id(&claims.tenant_id)
-        || flare_im_core_contracts::utils::normalize_tenant_id(&claims.tenant_id)
+        || flare_im_core_contracts::tenant::normalize_tenant_id(&claims.tenant_id)
             != claims.tenant_id
     {
         return Err(ErrorBuilder::new(

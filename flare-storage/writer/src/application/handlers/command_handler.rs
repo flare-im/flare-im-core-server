@@ -223,7 +223,7 @@ mod tests {
         WalCleanupRepository,
     };
     use flare_im_core_contracts::message::Message;
-    use flare_im_core_contracts::utils::Context;
+    use flare_im_server_runtime::context::Context;
     use flare_im_server_runtime::error::Result as AnyhowResult;
     use std::collections::HashMap;
     use std::sync::atomic::{AtomicUsize, Ordering};

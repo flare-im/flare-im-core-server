@@ -3,7 +3,7 @@
 use crate::application::commands::BurnDueMessagesCommand;
 use crate::domain::builder::build_burned_event;
 use flare_im_core_contracts::Ctx;
-use flare_im_core_contracts::utils::normalize_optional_tenant_id;
+use flare_im_core_contracts::tenant::normalize_optional_tenant_id;
 use flare_im_server_runtime::error::Result;
 use flare_proto::common::Event;
 use std::sync::Arc;

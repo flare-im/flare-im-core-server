@@ -85,7 +85,7 @@ fn validate_push_producer_claims(claims: &SignedContextClaims) -> Result<(), Sta
     if claims.actor_type != SignedActorType::Service
         || claims.actor_id != "flare-push-worker"
         || !flare_im_core_contracts::domain::tenant::is_valid_tenant_id(&claims.tenant_id)
-        || flare_im_core_contracts::utils::normalize_tenant_id(&claims.tenant_id)
+        || flare_im_core_contracts::tenant::normalize_tenant_id(&claims.tenant_id)
             != claims.tenant_id
     {
         return Err(Status::permission_denied(
@@ -159,7 +159,7 @@ fn validate_realtime_relay_body(
         || claims.credential_id.as_deref() != Some("signaling-gateway")
         || claims.actor_id.is_empty()
         || !flare_im_core_contracts::domain::tenant::is_valid_tenant_id(&claims.tenant_id)
-        || flare_im_core_contracts::utils::normalize_tenant_id(&claims.tenant_id)
+        || flare_im_core_contracts::tenant::normalize_tenant_id(&claims.tenant_id)
             != claims.tenant_id
     {
         return Err(Status::permission_denied(
@@ -454,7 +454,7 @@ impl AccessGatewayService for AccessGatewayHandler {
             .ok_or_else(|| Status::unauthenticated("signed gateway identity required"))?;
         if !flare_im_core_contracts::domain::tenant::is_valid_tenant_id(&claims.tenant_id)
             || claims.tenant_id
-                != flare_im_core_contracts::utils::normalize_tenant_id(&claims.tenant_id)
+                != flare_im_core_contracts::tenant::normalize_tenant_id(&claims.tenant_id)
             || (claims.actor_type == SignedActorType::User
                 && claims.actor_id != request.get_ref().user_id)
             || (claims.actor_type != SignedActorType::User

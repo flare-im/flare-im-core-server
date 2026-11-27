@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use chrono::Utc;
 use flare_im_core_contracts::domain::tenant::is_valid_tenant_id;
-use flare_im_core_contracts::utils::normalize_tenant_id;
+use flare_im_core_contracts::tenant::normalize_tenant_id;
 use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
 use flare_im_server_runtime::flare_err;
 use tracing::{info, warn};

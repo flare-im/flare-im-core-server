@@ -8,7 +8,7 @@ use std::sync::Arc;
 use flare_grpc_proto::capability::tenant_notice_service_server::TenantNoticeService;
 use flare_grpc_proto::capability::{PublishTenantNoticeRequest, PublishTenantNoticeResponse};
 use flare_im_core_contracts::domain::tenant::is_valid_tenant_id;
-use flare_im_core_contracts::utils::normalize_tenant_id;
+use flare_im_core_contracts::tenant::normalize_tenant_id;
 use flare_im_core_service_kit::tenant_notice::ALL_TENANTS;
 use flare_im_server_runtime::auth::{SignedActorType, SignedContextVerifier};
 use flare_im_server_runtime::grpc::middleware::signed_context::{

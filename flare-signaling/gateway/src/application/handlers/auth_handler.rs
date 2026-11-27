@@ -1,5 +1,6 @@
 use async_trait::async_trait;
-use flare_im_core_contracts::utils::{normalize_optional_tenant_id, normalize_tenant_id};
+use flare_im_core_contracts::tenant::normalize_optional_tenant_id;
+use flare_im_core_contracts::tenant::normalize_tenant_id;
 use flare_im_core_service_kit::tenant_runtime::{
     TenantAccessPolicy, TenantLookup, TenantRuntimeCache,
 };

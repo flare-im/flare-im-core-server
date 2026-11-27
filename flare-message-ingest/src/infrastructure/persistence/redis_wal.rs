@@ -518,7 +518,7 @@ impl WalRepository for RedisWalRepository {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_im_core_contracts::utils::TimelineMetadata;
+    use flare_im_core_contracts::timeline::TimelineMetadata;
     use flare_proto::common::Message as ProtoMessage;
 
     fn repository_with_wal_key(wal_hash_key: Option<String>) -> RedisWalRepository {

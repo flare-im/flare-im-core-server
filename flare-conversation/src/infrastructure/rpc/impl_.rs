@@ -172,7 +172,7 @@ impl StorageReaderClient {
     fn last_seq(messages: &[flare_proto::common::Message]) -> Option<i64> {
         messages
             .last()
-            .and_then(flare_im_core_contracts::utils::extract_seq_from_message)
+            .and_then(flare_im_core_contracts::seq::extract_seq_from_message)
     }
 
     fn map_response(resp: flare_grpc_proto::storage::QueryMessagesResponse) -> MessageSyncResult {

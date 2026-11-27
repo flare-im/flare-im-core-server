@@ -4,7 +4,7 @@
 //! Context 与 metadata 通过 [context_to_mq_metadata] / [context_from_mq_metadata] 双向编解码。
 
 use crate::Ctx;
-use crate::utils::{context_from_mq_metadata, context_to_mq_metadata};
+use crate::request_context::{context_from_mq_metadata, context_to_mq_metadata};
 use flare_proto::common::Message;
 use std::collections::HashMap;
 

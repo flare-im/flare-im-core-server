@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 
 use flare_im_core_contracts::domain::tenant::{ClientBuildPolicy, is_valid_tenant_id};
-use flare_im_core_contracts::utils::normalize_tenant_id;
+use flare_im_core_contracts::tenant::normalize_tenant_id;
 use flare_im_core_service_kit::tenant_notice::{ACCESS_TOPIC, RELEASE_TOPIC};
 
 /// 一个应用最多带多少个平台的构建策略。

@@ -66,7 +66,7 @@ where
 mod tests {
     use super::*;
     use crate::domain::model::{EventPayload, EventType};
-    use flare_im_core_contracts::utils::Context;
+    use flare_im_server_runtime::context::Context;
     use flare_im_server_runtime::error::Result as AnyhowResult;
     use std::sync::Arc;
 

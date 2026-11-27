@@ -432,7 +432,7 @@ impl MessageIngestHandler {
         let Some(tenant) = ctx.tenant_id() else {
             return;
         };
-        let tenant = flare_im_core_contracts::utils::normalize_tenant_id(tenant);
+        let tenant = flare_im_core_contracts::tenant::normalize_tenant_id(tenant);
         let key = if client_id.is_empty() {
             &outcome.message_id
         } else {
@@ -551,13 +551,13 @@ impl MessageIngestHandler {
         };
         let Some(reason) = policy.reason(
             message.created_at,
-            flare_im_core_contracts::utils::current_millis(),
+            flare_im_core_contracts::timestamp::current_millis(),
         ) else {
             return Ok(None);
         };
         let start = Instant::now();
         // Writer 按归一化后的租户入账（消息头租户经 normalize），这里同样归一。
-        let tenant_id = flare_im_core_contracts::utils::normalize_tenant_id(tenant_id);
+        let tenant_id = flare_im_core_contracts::tenant::normalize_tenant_id(tenant_id);
         let found = tokio::time::timeout(
             LEDGER_LOOKUP_TIMEOUT,
             ledger.find(

@@ -243,7 +243,7 @@ impl SendDataDomainService {
         };
         let Some(tenant_id) = tx.tenant_id().filter(|tenant| {
             !tenant.is_empty()
-                && flare_im_core_contracts::utils::normalize_tenant_id(tenant) == *tenant
+                && flare_im_core_contracts::tenant::normalize_tenant_id(tenant) == *tenant
         }) else {
             return;
         };

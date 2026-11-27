@@ -22,10 +22,11 @@ use flare_im_core_contracts::constants::topics::{
 use flare_im_core_contracts::event::{
     mq_envelope_for_main_queue_event_with_headers, mq_envelope_for_main_queue_message_with_headers,
 };
-use flare_im_core_contracts::utils::{
-    TimelineMetadata, context_to_mq_metadata, current_millis, embed_timeline_in_extra_map,
-    normalize_optional_tenant_id,
-};
+use flare_im_core_contracts::request_context::context_to_mq_metadata;
+use flare_im_core_contracts::tenant::normalize_optional_tenant_id;
+use flare_im_core_contracts::timeline::TimelineMetadata;
+use flare_im_core_contracts::timeline::embed_timeline_in_extra_map;
+use flare_im_core_contracts::timestamp::current_millis;
 use flare_im_server_runtime::mq::producer::{Producer, ProducerError};
 use flare_proto::common::{Event, EventType, Message, MqEnvelope, PushEnvelope};
 use prost::Message as _;

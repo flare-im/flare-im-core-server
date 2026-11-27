@@ -10,7 +10,7 @@ use flare_grpc_proto::conversation::{
     UpdateConversationUserSettingsRequest, UpdateCursorRequest,
 };
 use flare_im_core_contracts::Ctx;
-use flare_im_core_contracts::utils::normalize_optional_tenant_id;
+use flare_im_core_contracts::tenant::normalize_optional_tenant_id;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError};
 use flare_proto::Message;
 use tracing::{debug, trace, warn};

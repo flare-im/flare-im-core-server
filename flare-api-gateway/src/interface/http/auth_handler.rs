@@ -344,7 +344,7 @@ pub(crate) fn authorize_admin(
                 let tenant_id = credential.tenant_id.trim();
                 if tenant_id.is_empty()
                     || !flare_im_core_contracts::domain::tenant::is_valid_tenant_id(tenant_id)
-                    || flare_im_core_contracts::utils::normalize_tenant_id(tenant_id) != tenant_id
+                    || flare_im_core_contracts::tenant::normalize_tenant_id(tenant_id) != tenant_id
                 {
                     return Err(AuthError::Forbidden(
                         "app credential tenant is invalid".into(),

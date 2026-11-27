@@ -61,7 +61,7 @@ mod tests {
     use crate::domain::model::{EventPayload, EventType};
     use crate::domain::repository::StoredEventMatch;
     use flare_im_core_contracts::Ctx;
-    use flare_im_core_contracts::utils::Context;
+    use flare_im_server_runtime::context::Context;
     use std::sync::{Arc, Mutex};
 
     #[derive(Default)]

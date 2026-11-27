@@ -265,7 +265,7 @@ fn device_caller(
         .as_deref()
         .map(str::trim)
         .filter(|tenant| !tenant.is_empty())
-        .map(flare_im_core_contracts::utils::normalize_tenant_id)
+        .map(flare_im_core_contracts::tenant::normalize_tenant_id)
         .filter(|tenant| flare_im_core_contracts::domain::tenant::is_valid_tenant_id(tenant))
         .ok_or_else(|| forbidden("TENANT_REQUIRED", "a tenant-bound user token is required"))?;
     let user_id = principal.user_id.trim();

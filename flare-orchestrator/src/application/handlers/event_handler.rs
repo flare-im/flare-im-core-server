@@ -14,7 +14,7 @@
 use std::sync::Arc;
 
 use flare_im_core_contracts::Ctx;
-use flare_im_core_contracts::utils::normalize_optional_tenant_id;
+use flare_im_core_contracts::tenant::normalize_optional_tenant_id;
 use flare_im_core_message_pipeline::{MqPushRepository, PushRepository};
 use flare_im_core_seq::SequenceAllocator;
 use flare_proto::common::Event;
