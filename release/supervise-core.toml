@@ -112,7 +112,8 @@ command = "/usr/local/bin/flare-conversation"
 inherit_env_prefixes = ["FLARE_CORE_CONVERSATION_"]
 # The Cell key set verifies the Staff context Admin Gateway forwards (every admin read fails
 # closed without it), the trusted integration service context of PurgeConversationHistory, and
-# the x-flare-ctx every read carries (unsigned reads are refused).
+# the x-flare-ctx every read carries (unsigned reads are refused). Platform API roster reads are
+# signed with the API gateway's key, so its kid=api-gateway entry must be in the key set.
 inherit_env = [
   "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS",
   "FLARE_CORE_EXTERNAL_ROSTER_BUSINESS_TYPES",
@@ -256,6 +257,8 @@ inherit_env_prefixes = ["FLARE_CORE_API_GATEWAY_", "FLARE_CORE_USAGE_"]
 inherit_env = [
   "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY",
   "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS",
+  # The Platform API signs its machine reads and sends with this key (kid=api-gateway).
+  "FLARE_CORE_API_GATEWAY_CTX_PRIVATE_KEY",
   "FLARE_CORE_API_KEY_PEPPER", "FLARE_CORE_PLATFORM_API_ENABLED", "FLARE_CORE_PLATFORM_TRUSTED_PROXY_CIDRS",
 ]
 required_env = ["FLARE_CORE_API_GATEWAY_TOKEN_SECRET", "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY"]
