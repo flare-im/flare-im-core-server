@@ -146,6 +146,7 @@ pub async fn init_from_registry_config(
 
     // 使用 DiscoveryFactory::register_and_discover 创建服务注册和发现
     let (registry, discover, updater) = DiscoveryFactory::register_and_discover(
+        crate::env_registry::CORE_ENV,
         backend_type,
         registry_config.endpoints.clone(),
         service_type.to_string(),
@@ -400,6 +401,7 @@ pub async fn register_service_from_registry_config_with_metadata(
 
     use crate::discovery::{DiscoveryConfig, HealthCheckConfig, LoadBalanceStrategy};
     let config = DiscoveryConfig {
+        env: crate::env_registry::CORE_ENV,
         backend: backend_type,
         backend_config,
         namespace: None,
@@ -613,6 +615,7 @@ pub async fn create_discover_from_registry_config_with_filters(
             _ => {
                 // DNS 和 Mesh 后端不支持标签过滤，使用默认创建方式
                 let (discover, _updater) = DiscoveryFactory::create_with_defaults(
+                    crate::env_registry::CORE_ENV,
                     backend_type,
                     registry_config.endpoints.clone(),
                     service_type.to_string(),
@@ -642,6 +645,7 @@ pub async fn create_discover_from_registry_config_with_filters(
             .collect();
 
         let config = DiscoveryConfig {
+            env: crate::env_registry::CORE_ENV,
             backend: backend_type,
             backend_config,
             namespace: None,
@@ -650,7 +654,9 @@ pub async fn create_discover_from_registry_config_with_filters(
             load_balance: LoadBalanceStrategy::ConsistentHash,
             health_check: None,
             refresh_interval: Some(
-                flare_server_core::discovery::default_discovery_refresh_interval_secs(),
+                flare_server_core::discovery::discovery_refresh_interval_secs(
+                    crate::env_registry::CORE_ENV,
+                ),
             ),
         };
 
@@ -668,6 +674,7 @@ pub async fn create_discover_from_registry_config_with_filters(
     } else {
         // 没有标签过滤器，使用默认创建方式
         let (discover, _updater) = DiscoveryFactory::create_with_defaults(
+            crate::env_registry::CORE_ENV,
             backend_type,
             registry_config.endpoints.clone(),
             service_type.to_string(),

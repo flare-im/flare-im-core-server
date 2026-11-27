@@ -239,7 +239,9 @@ pub async fn initialize(
     if control_verifier.is_none() {
         tracing::warn!("platform public key missing; the scheduler KickTenant branch fails closed");
     }
-    let identity_verifier = match SignedContextVerifier::from_env_optional() {
+    let identity_verifier = match SignedContextVerifier::from_env_optional(
+        flare_im_core_service_kit::env_registry::CORE_ENV,
+    ) {
         Ok(Some(verifier)) => Some(verifier),
         Ok(None) => {
             tracing::warn!(

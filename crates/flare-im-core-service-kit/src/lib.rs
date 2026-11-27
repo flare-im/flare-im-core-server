@@ -34,7 +34,7 @@ pub use flare_server_core::TopicEventBus;
 pub use flare_server_core::discovery::{
     ServiceClient, ServiceDiscover, ServiceDiscoverUpdater, ServiceInstance, ServiceRegistry,
 };
-pub use flare_server_core::{Config, RegistryConfig, ServerConfig, ServiceConfig};
+pub use flare_server_core::{Config, EnvPrefix, RegistryConfig, ServerConfig, ServiceConfig};
 
 pub use clients::{AdminGrpcClients, GrpcClients};
 pub use config::{

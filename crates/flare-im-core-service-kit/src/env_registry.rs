@@ -52,6 +52,9 @@ pub enum EnvPurpose {
 use EnvOwner::*;
 use EnvPurpose::*;
 
+/// Core 交给共享运行时的变量前缀：运行时按 `FLARE_CORE_<KEY>` 读发现调优、ops 令牌与内部上下文公钥。
+pub const CORE_ENV: crate::EnvPrefix = crate::EnvPrefix::new("FLARE_CORE");
+
 // 一行一个变量：表格式的登记比 rustfmt 的折行好查好审。
 #[rustfmt::skip]
 pub const REGISTERED_ENV_VARS: &[EnvVarSpec] = &[

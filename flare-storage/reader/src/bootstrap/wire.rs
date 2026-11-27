@@ -107,7 +107,9 @@ pub async fn initialize(
 
     // 5. 构建 gRPC 处理器。管理检索只认 admin-gateway 转发的 Staff `x-flare-ctx`，用 Cell 公钥集
     //    验签（Staff 钉死 kid=gateway）；没配公钥时这些 RPC 一律 UNAUTHENTICATED（其余 RPC 不受影响）。
-    let staff_verifier = match flare_server_core::SignedContextVerifier::from_env_optional() {
+    let staff_verifier = match flare_server_core::SignedContextVerifier::from_env_optional(
+        flare_im_core_service_kit::env_registry::CORE_ENV,
+    ) {
         Ok(Some(_)) => Some(
             flare_im_core_service_kit::staff_context::admin_staff_verifier_from_env(
                 "storage-reader",

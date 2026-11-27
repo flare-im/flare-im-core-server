@@ -110,6 +110,7 @@ impl ApplicationBootstrap {
 
         let observed_verifier = staff_verifier.clone();
         let ops = flare_server_core::flare_core_infra::ops::RuntimeProbe::from_env(
+            flare_im_core_service_kit::env_registry::CORE_ENV,
             "core-admin",
             move || {
                 use flare_server_core::flare_core_infra::ops::LoadedKeys;

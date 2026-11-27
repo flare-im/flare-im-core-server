@@ -222,7 +222,9 @@ pub async fn initialize(
         );
     // 管理员只读只认网关 admin 分区签的 Staff `x-flare-ctx`（Cell 公钥集，Staff 钉死
     // kid=gateway）；没配公钥时 fail closed（UNAUTHENTICATED）。
-    let staff_verifier = match SignedContextVerifier::from_env_optional() {
+    let staff_verifier = match SignedContextVerifier::from_env_optional(
+        flare_im_core_service_kit::env_registry::CORE_ENV,
+    ) {
         Ok(Some(_)) => Some(
             flare_im_core_service_kit::staff_context::admin_staff_verifier_from_env(
                 "conversation",

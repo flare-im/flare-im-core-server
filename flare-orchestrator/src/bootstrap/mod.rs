@@ -256,7 +256,10 @@ impl ApplicationBootstrap {
 /// platform.
 fn event_identity_layer() -> Result<flare_server_core::SignedFirstContextLayer> {
     use flare_server_core::SignedActorType;
-    let verifier = flare_server_core::SignedContextVerifier::from_env_optional().map_err(|e| {
+    let verifier = flare_server_core::SignedContextVerifier::from_env_optional(
+        flare_im_core_service_kit::env_registry::CORE_ENV,
+    )
+    .map_err(|e| {
         flare_server_core::error::FlareError::system(format!(
             "invalid Cell public key set for the orchestrator: {e}"
         ))

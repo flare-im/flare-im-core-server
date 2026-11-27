@@ -9,7 +9,9 @@ use flare_server_core::error::{FlareError, Result};
 pub(crate) fn internal_ctx_verifier_from_env(
     consumer: &str,
 ) -> Result<Option<SignedContextVerifier>> {
-    match SignedContextVerifier::from_env_optional() {
+    match SignedContextVerifier::from_env_optional(
+        flare_im_core_service_kit::env_registry::CORE_ENV,
+    ) {
         Ok(Some(verifier)) => Ok(Some(verifier)),
         Ok(None) => {
             tracing::warn!("{consumer} disabled: FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY(S) missing");

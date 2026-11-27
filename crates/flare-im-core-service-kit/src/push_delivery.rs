@@ -29,6 +29,7 @@ use flare_server_core::{
 pub const BROKER_ISOLATED: &str = "broker-isolated";
 pub const INTERNAL_CTX_PRIVATE_KEY_ENV: &str = "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY";
 pub const INTERNAL_CTX_PUBLIC_KEY_ENV: &str = "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY";
+pub const INTERNAL_CTX_PUBLIC_KEYS_ENV: &str = "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS";
 
 /// How Push records on the broker are protected for this process.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
