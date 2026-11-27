@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use crate::ServiceRegistry as TransportRegistry;
 use flare_im_server_runtime_lifecycle::error::RegistryError;
-use flare_im_server_runtime_lifecycle::registry::{ServiceInfo, ServiceRegistry as RegistryTrait};
+use flare_im_server_runtime_lifecycle::registry::{ServiceRegistration, ServiceRegistry as RegistryTrait};
 
 /// ServiceRegistry 适配器
 ///
@@ -17,7 +17,7 @@ use flare_im_server_runtime_lifecycle::registry::{ServiceInfo, ServiceRegistry a
 /// `flare_im_server_runtime_lifecycle::registry::ServiceRegistry` trait 实现
 pub struct ServiceRegistryAdapter {
     inner: TransportRegistry,
-    service_info: ServiceInfo,
+    service_info: ServiceRegistration,
 }
 
 impl ServiceRegistryAdapter {
@@ -25,7 +25,7 @@ impl ServiceRegistryAdapter {
     pub fn new(registry: TransportRegistry) -> Self {
         // 从 registry 获取服务实例信息
         let instance = registry.instance();
-        let service_info = ServiceInfo::new(
+        let service_info = ServiceRegistration::new(
             &instance.service_type,
             &instance.instance_id,
             instance.address,
@@ -52,7 +52,7 @@ impl ServiceRegistryAdapter {
 impl RegistryTrait for ServiceRegistryAdapter {
     fn register<'a>(
         &'a mut self,
-        service: &'a ServiceInfo,
+        service: &'a ServiceRegistration,
     ) -> Pin<Box<dyn Future<Output = Result<(), RegistryError>> + Send + 'a>> {
         Box::pin(async move {
             // TransportRegistry 的注册已经在构造时完成
@@ -64,7 +64,7 @@ impl RegistryTrait for ServiceRegistryAdapter {
 
     fn deregister<'a>(
         &'a mut self,
-        service: &'a ServiceInfo,
+        service: &'a ServiceRegistration,
     ) -> Pin<Box<dyn Future<Output = Result<(), RegistryError>> + Send + 'a>> {
         Box::pin(async move {
             // 调用 shutdown 进行注销
