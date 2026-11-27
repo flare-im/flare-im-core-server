@@ -3,9 +3,9 @@
 //! 这里覆盖每片签入的长度、完成时的兜底核对与错误优先级，以及回收任务。
 use super::super::isolation_tests::{Metadata, ctx};
 use super::*;
+use crate::domain::model::UploadFileSpec;
 use crate::domain::repository::{MediaMetadataStore, MediaObjectRepository, UploadSessionStore};
 use crate::infrastructure::conversation::memory_session::MemoryUploadSessionStore;
-use flare_grpc_proto::media::UploadFileMetadata;
 use std::sync::{Arc, Mutex};
 
 #[path = "reclaim_tests/direct_upload_tests.rs"]
@@ -233,7 +233,7 @@ impl Fixture {
         self.service
             .initiate_direct_upload(
                 &owner(),
-                &UploadFileMetadata {
+                &UploadFileSpec {
                     file_name: "photo.png".to_string(),
                     mime_type: "image/png".to_string(),
                     file_size: size,

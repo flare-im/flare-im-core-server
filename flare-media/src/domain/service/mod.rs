@@ -16,7 +16,7 @@ use crate::domain::model::{
     MediaOwnerKind, MediaPurpose, MediaReference, MediaReferenceScope, MultipartChunkPayload,
     MultipartUploadInit, MultipartUploadSession, ObjectStat, PresignedUploadPartUrl, PresignedUrl,
     STORAGE_BUCKET_METADATA_KEY, STORAGE_PATH_METADATA_KEY, UploadActorKind, UploadContext,
-    UploadSession, UploadSessionStatus, UploadedPartRecord, infer_file_category,
+    UploadFileSpec, UploadSession, UploadSessionStatus, UploadedPartRecord, infer_file_category,
     is_absolute_http_url,
 };
 use crate::domain::repository::{

@@ -15,9 +15,9 @@ use flare_grpc_proto::media::{
     GetFileInfoResponse, GetFileUrlRequest, GetFileUrlResponse, InitiateDirectUploadRequest,
     InitiateDirectUploadResponse, InitiateMultipartUploadRequest, InitiateMultipartUploadResponse,
     ListObjectsRequest, ListObjectsResponse, ListReferencesRequest, ListReferencesResponse,
-    PresignDirectUploadPartsRequest, PresignDirectUploadPartsResponse, ProcessImageRequest,
-    ProcessImageResponse, ProcessVideoRequest, ProcessVideoResponse, SetObjectAclRequest,
-    UploadFileRequest, UploadFileResponse, UploadMultipartChunkRequest,
+    PresignDirectUploadPartsRequest, PresignDirectUploadPartsResponse, PresignedUploadPart,
+    ProcessImageRequest, ProcessImageResponse, ProcessVideoRequest, ProcessVideoResponse,
+    SetObjectAclRequest, UploadFileRequest, UploadFileResponse, UploadMultipartChunkRequest,
     UploadMultipartChunkResponse,
 };
 use flare_im_core_service_kit::audit_effects::durable::StaffAudit;
@@ -31,9 +31,10 @@ use tokio_stream::StreamExt;
 use tonic::{Request, Response, Status};
 use tracing::instrument;
 
+use super::convert::{acl_read_users, inventory_page, stored_file_url, uploaded_parts};
 use super::file_info_mapping::{to_proto_file_info, to_proto_reference, to_proto_timestamp};
 use crate::application::handlers::{MediaCommandHandler, MediaQueryHandler};
-use crate::domain::model::MediaReferenceScope;
+use crate::domain::model::{MediaReferenceScope, MultipartChunkPayload};
 
 #[derive(Clone)]
 pub struct MediaGrpcHandler {
@@ -87,7 +88,13 @@ impl MediaService for MediaGrpcHandler {
         let purpose = application_purpose(req.purpose)?;
         let session = self
             .command_handler
-            .handle_admin_initiate_direct_upload(&ctx, purpose, req)
+            .handle_admin_initiate_direct_upload(
+                &ctx,
+                purpose,
+                &req.file_name,
+                &req.mime_type,
+                req.file_size,
+            )
             .await
             .into_grpc()?;
         Ok(Response::new(to_initiate_direct_upload_response(session)))
@@ -184,24 +191,13 @@ impl MediaService for MediaGrpcHandler {
 
         let metadata = self
             .command_handler
-            .handle_upload_file(&ctx, upload_metadata, payload)
+            .handle_upload_file(&ctx, upload_metadata.into(), payload)
             .await
             .into_grpc()?;
         // 上传完成后，返回预签名URL
         let presigned = self
             .query_handler
-            .handle_get_file_url(
-                &ctx,
-                flare_grpc_proto::media::GetFileUrlRequest {
-                    file_id: metadata.file_id.clone(),
-                    expires_in: 0, // 使用服务默认TTL
-                    download: false,
-                    response_headers: Default::default(),
-                    retention_protected: false,
-                    content_visibility: flare_proto::common::ContentVisibility::Available as i32,
-                    ..Default::default()
-                },
-            )
+            .handle_get_file_url(&ctx, stored_file_url(&metadata.file_id))
             .await
             .into_grpc()?;
         Ok(Response::new(UploadFileResponse {
@@ -223,7 +219,11 @@ impl MediaService for MediaGrpcHandler {
         let req = request.into_inner();
         let session = self
             .command_handler
-            .handle_initiate_multipart_upload(&ctx, req)
+            .handle_initiate_multipart_upload(
+                &ctx,
+                req.metadata.map(Into::into),
+                req.desired_chunk_size,
+            )
             .await
             .into_grpc()?;
 
@@ -246,7 +246,14 @@ impl MediaService for MediaGrpcHandler {
         let chunk_index = req.chunk_index;
         let session = self
             .command_handler
-            .handle_upload_multipart_chunk(&ctx, req)
+            .handle_upload_multipart_chunk(
+                &ctx,
+                MultipartChunkPayload {
+                    upload_id: req.upload_id,
+                    chunk_index,
+                    bytes: req.payload,
+                },
+            )
             .await
             .into_grpc()?;
 
@@ -269,24 +276,13 @@ impl MediaService for MediaGrpcHandler {
         let req = request.into_inner();
         let metadata = self
             .command_handler
-            .handle_complete_multipart_upload(&ctx, req)
+            .handle_complete_multipart_upload(&ctx, &req.upload_id)
             .await
             .into_grpc()?;
         // 完成分片上传后也返回预签名URL
         let presigned = self
             .query_handler
-            .handle_get_file_url(
-                &ctx,
-                flare_grpc_proto::media::GetFileUrlRequest {
-                    file_id: metadata.file_id.clone(),
-                    expires_in: 0, // 使用服务默认TTL
-                    download: false,
-                    response_headers: Default::default(),
-                    retention_protected: false,
-                    content_visibility: flare_proto::common::ContentVisibility::Available as i32,
-                    ..Default::default()
-                },
-            )
+            .handle_get_file_url(&ctx, stored_file_url(&metadata.file_id))
             .await
             .into_grpc()?;
         Ok(Response::new(UploadFileResponse {
@@ -307,7 +303,7 @@ impl MediaService for MediaGrpcHandler {
         let ctx = verified_ctx(&request)?;
         let req = request.into_inner();
         self.command_handler
-            .handle_abort_multipart_upload(&ctx, req)
+            .handle_abort_multipart_upload(&ctx, &req.upload_id)
             .await
             .into_grpc()?;
 
@@ -326,7 +322,7 @@ impl MediaService for MediaGrpcHandler {
         let req = request.into_inner();
         let session = self
             .command_handler
-            .handle_initiate_direct_upload(&ctx, req)
+            .handle_initiate_direct_upload(&ctx, req.into())
             .await
             .into_grpc()?;
         Ok(Response::new(to_initiate_direct_upload_response(session)))
@@ -341,7 +337,7 @@ impl MediaService for MediaGrpcHandler {
         let req = request.into_inner();
         let state = self
             .query_handler
-            .handle_get_direct_upload_status(&ctx, req)
+            .handle_get_direct_upload_status(&ctx, &req.upload_id)
             .await
             .into_grpc()?;
         Ok(Response::new(to_direct_upload_status_response(state)))
@@ -354,12 +350,28 @@ impl MediaService for MediaGrpcHandler {
     ) -> Result<Response<PresignDirectUploadPartsResponse>, Status> {
         let ctx = verified_ctx(&request)?;
         let req = request.into_inner();
-        let response = self
+        let parts = self
             .query_handler
-            .handle_presign_direct_upload_parts(&ctx, req)
+            .handle_presign_direct_upload_parts(
+                &ctx,
+                &req.upload_id,
+                &req.part_numbers,
+                req.expires_in,
+            )
             .await
             .into_grpc()?;
-        Ok(Response::new(response))
+        Ok(Response::new(PresignDirectUploadPartsResponse {
+            parts: parts
+                .into_iter()
+                .map(|part| PresignedUploadPart {
+                    part_number: part.part_number,
+                    upload_url: part.upload_url,
+                    headers: part.headers,
+                })
+                .collect(),
+            success: true,
+            error_message: String::new(),
+        }))
     }
 
     #[instrument(skip(self, request))]
@@ -371,7 +383,7 @@ impl MediaService for MediaGrpcHandler {
         let req = request.into_inner();
         let session = self
             .command_handler
-            .handle_commit_direct_upload_parts(&ctx, req)
+            .handle_commit_direct_upload_parts(&ctx, &req.upload_id, uploaded_parts(req.parts))
             .await
             .into_grpc()?;
         Ok(Response::new(CommitDirectUploadPartsResponse {
@@ -395,7 +407,7 @@ impl MediaService for MediaGrpcHandler {
         let req = request.into_inner();
         let metadata = self
             .command_handler
-            .handle_complete_direct_upload(&ctx, req)
+            .handle_complete_direct_upload(&ctx, &req.upload_id)
             .staff_audit(&ctx, "flare-media")
             .await
             .into_grpc()?;
@@ -411,18 +423,7 @@ impl MediaService for MediaGrpcHandler {
         }
         let presigned = self
             .query_handler
-            .handle_get_file_url(
-                &ctx,
-                flare_grpc_proto::media::GetFileUrlRequest {
-                    file_id: metadata.file_id.clone(),
-                    expires_in: 0,
-                    download: false,
-                    response_headers: Default::default(),
-                    retention_protected: false,
-                    content_visibility: flare_proto::common::ContentVisibility::Available as i32,
-                    ..Default::default()
-                },
-            )
+            .handle_get_file_url(&ctx, stored_file_url(&metadata.file_id))
             .await
             .into_grpc()?;
         Ok(Response::new(UploadFileResponse {
@@ -443,7 +444,7 @@ impl MediaService for MediaGrpcHandler {
         let ctx = verified_ctx(&request)?;
         let req = request.into_inner();
         self.command_handler
-            .handle_abort_direct_upload(&ctx, req)
+            .handle_abort_direct_upload(&ctx, &req.upload_id)
             .await
             .into_grpc()?;
         Ok(Response::new(AbortMultipartUploadResponse {
@@ -600,7 +601,7 @@ impl MediaService for MediaGrpcHandler {
         let req = request.into_inner();
         let presigned = self
             .query_handler
-            .handle_get_file_url(&ctx, req)
+            .handle_get_file_url(&ctx, req.into())
             .await
             .into_grpc()?;
         Ok(Response::new(GetFileUrlResponse {
@@ -640,10 +641,14 @@ impl MediaService for MediaGrpcHandler {
         let req = request.into_inner();
         let chunks = self
             .query_handler
-            .handle_download_file(&ctx, req)
+            .handle_download_file(&ctx, &req.file_id)
             .await
             .into_grpc()?;
-        let stream = tokio_stream::iter(chunks.into_iter().map(Ok));
+        let stream = tokio_stream::iter(
+            chunks
+                .into_iter()
+                .map(|chunk_data| Ok(DownloadFileChunk { chunk_data })),
+        );
         Ok(Response::new(Box::pin(stream) as Self::DownloadFileStream))
     }
 
@@ -655,7 +660,7 @@ impl MediaService for MediaGrpcHandler {
         let ctx = verified_ctx(&request)?;
         let req = request.into_inner();
         self.command_handler
-            .handle_delete_file(&ctx, req)
+            .handle_delete_file(&ctx, &req.file_id)
             .await
             .into_grpc()?;
         Ok(Response::new(DeleteFileResponse {
@@ -673,7 +678,7 @@ impl MediaService for MediaGrpcHandler {
         let req = request.into_inner();
         let result = self
             .command_handler
-            .handle_process_image(&ctx, req)
+            .handle_process_image(&ctx, req.try_into().into_grpc()?)
             .await
             .into_grpc()?;
         Ok(Response::new(ProcessImageResponse {
@@ -694,7 +699,7 @@ impl MediaService for MediaGrpcHandler {
         let req = request.into_inner();
         let result = self
             .command_handler
-            .handle_process_video(&ctx, req)
+            .handle_process_video(&ctx, req.try_into().into_grpc()?)
             .await
             .into_grpc()?;
         Ok(Response::new(ProcessVideoResponse {
@@ -713,8 +718,9 @@ impl MediaService for MediaGrpcHandler {
         let ctx = verified_ctx(&request)?;
         require_media_admin(&ctx, MEDIAS_WRITE)?;
         let req = request.into_inner();
+        let users = acl_read_users(req.entries).into_grpc()?;
         self.command_handler
-            .handle_set_object_acl(&ctx, req)
+            .handle_set_object_acl(&ctx, &req.file_id, users)
             .staff_audit(&ctx, "flare-media")
             .await
             .into_grpc()?;
@@ -728,9 +734,10 @@ impl MediaService for MediaGrpcHandler {
         let ctx = verified_ctx(&request)?;
         require_media_admin(&ctx, MEDIAS_READ)?;
         let req = request.into_inner();
+        let (cursor, limit) = inventory_page(&req).into_grpc()?;
         let page = self
             .query_handler
-            .handle_list_objects(&ctx, req)
+            .handle_list_objects(&ctx, &req.bucket, &req.prefix, &cursor, limit)
             .await
             .into_grpc()?;
         Ok(Response::new(ListObjectsResponse {
@@ -750,12 +757,15 @@ impl MediaService for MediaGrpcHandler {
     ) -> Result<Response<GenerateUploadUrlResponse>, Status> {
         let ctx = verified_ctx(&request)?;
         let req = request.into_inner();
-        let response = self
+        let (upload_url, object_key) = self
             .query_handler
-            .handle_generate_upload_url(&ctx, req)
+            .handle_generate_upload_url(&ctx, &req.bucket, &req.object_key)
             .await
             .into_grpc()?;
-        Ok(Response::new(response))
+        Ok(Response::new(GenerateUploadUrlResponse {
+            upload_url,
+            object_key,
+        }))
     }
 
     async fn describe_bucket(
@@ -765,12 +775,18 @@ impl MediaService for MediaGrpcHandler {
         let ctx = verified_ctx(&request)?;
         require_media_admin(&ctx, MEDIAS_READ)?;
         let req = request.into_inner();
-        let response = self
+        let bucket = self
             .query_handler
-            .handle_describe_bucket(&ctx, req)
+            .handle_describe_bucket(&ctx, &req.bucket)
             .await
             .into_grpc()?;
-        Ok(Response::new(response))
+        Ok(Response::new(DescribeBucketResponse {
+            bucket: bucket.bucket,
+            region: bucket.region,
+            storage_class: bucket.storage_class,
+            versioning_enabled: bucket.versioning_enabled,
+            metadata: bucket.metadata,
+        }))
     }
 }
 

@@ -4,19 +4,14 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use flare_grpc_proto::media::{
-    AbortDirectUploadRequest, AbortMultipartUploadRequest, CommitDirectUploadPartsRequest,
-    CompleteDirectUploadRequest, CompleteMultipartUploadRequest, DeleteFileRequest,
-    InitiateDirectUploadRequest, InitiateMultipartUploadRequest, ProcessImageRequest,
-    ProcessVideoRequest, SetObjectAclRequest, UploadFileMetadata, UploadMultipartChunkRequest,
-};
 use flare_im_server_runtime::context::Context;
 use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
 use tracing::debug;
 
 use crate::domain::model::{
-    DirectUploadSessionState, MediaFileMetadata, MediaReferenceScope, MultipartChunkPayload,
-    MultipartUploadSession, UploadContext, UploadedPartRecord,
+    DirectUploadSessionState, MediaFileMetadata, MediaOperation, MediaReferenceScope,
+    MultipartChunkPayload, MultipartUploadSession, UploadContext, UploadFileSpec,
+    UploadedPartRecord,
 };
 use crate::domain::ports::{ImageOperation, MediaProcessingPort, VideoOperation};
 use crate::domain::service::MediaService;
@@ -28,6 +23,23 @@ pub struct MediaCommandHandler {
     media_processor: Arc<dyn MediaProcessingPort>,
     /// 临时文件目录，用于媒体处理
     temp_dir: PathBuf,
+}
+
+/// 发起直传：文件描述、期望分片大小与客户端给的指纹（空串已归一为 `None`）。
+#[derive(Debug)]
+pub struct InitiateDirectUploadCommand {
+    pub metadata: Option<UploadFileSpec>,
+    pub desired_part_size: i64,
+    pub file_fingerprint: Option<String>,
+    pub head_tail_sha256: Option<String>,
+    pub full_sha256: Option<String>,
+}
+
+/// 处理图片或视频：目标文件与已解析的操作序列。
+#[derive(Debug)]
+pub struct ProcessMediaCommand {
+    pub file_id: String,
+    pub operations: Vec<MediaOperation>,
 }
 
 /// 处理后的媒体结果
@@ -42,16 +54,12 @@ impl MediaCommandHandler {
         &self,
         ctx: &Context,
         purpose: crate::domain::model::MediaPurpose,
-        request: flare_grpc_proto::media::AdminInitiateDirectUploadRequest,
+        file_name: &str,
+        mime_type: &str,
+        file_size: i64,
     ) -> Result<DirectUploadSessionState> {
         self.domain_service
-            .initiate_admin_direct_upload(
-                ctx,
-                purpose,
-                &request.file_name,
-                &request.mime_type,
-                request.file_size,
-            )
+            .initiate_admin_direct_upload(ctx, purpose, file_name, mime_type, file_size)
             .await
     }
 
@@ -91,7 +99,7 @@ impl MediaCommandHandler {
     pub async fn handle_upload_file(
         &self,
         ctx: &Context,
-        metadata: UploadFileMetadata,
+        metadata: UploadFileSpec,
         payload: Vec<u8>,
     ) -> Result<MediaFileMetadata> {
         // 使用领域服务准备上传上下文数据（业务逻辑下沉到领域层）
@@ -120,25 +128,20 @@ impl MediaCommandHandler {
             .await
     }
 
-    pub async fn handle_delete_file(
-        &self,
-        ctx: &Context,
-        request: DeleteFileRequest,
-    ) -> Result<()> {
-        self.domain_service
-            .delete_media_file(ctx, &request.file_id)
-            .await
+    pub async fn handle_delete_file(&self, ctx: &Context, file_id: &str) -> Result<()> {
+        self.domain_service.delete_media_file(ctx, file_id).await
     }
 
     pub async fn handle_initiate_multipart_upload(
         &self,
         ctx: &Context,
-        request: InitiateMultipartUploadRequest,
+        metadata: Option<UploadFileSpec>,
+        desired_chunk_size: i64,
     ) -> Result<MultipartUploadSession> {
         // 使用领域服务准备分片上传初始化（业务逻辑下沉到领域层）
         let init = self
             .domain_service
-            .prepare_multipart_upload_init(&request)?;
+            .prepare_multipart_upload_init(metadata.as_ref(), desired_chunk_size)?;
 
         self.domain_service
             .initiate_multipart_upload(ctx, init)
@@ -148,26 +151,20 @@ impl MediaCommandHandler {
     pub async fn handle_upload_multipart_chunk(
         &self,
         ctx: &Context,
-        request: UploadMultipartChunkRequest,
+        payload: MultipartChunkPayload,
     ) -> Result<MultipartUploadSession> {
-        if request.upload_id.is_empty() {
+        if payload.upload_id.is_empty() {
             return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::InvalidParameter,
                 "upload_id is required"
             ));
         }
-        if request.payload.is_empty() {
+        if payload.bytes.is_empty() {
             return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::InvalidParameter,
                 "chunk payload is empty"
             ));
         }
-
-        let payload = MultipartChunkPayload {
-            upload_id: request.upload_id.clone(),
-            chunk_index: request.chunk_index,
-            bytes: request.payload,
-        };
 
         self.domain_service
             .upload_multipart_chunk(ctx, payload)
@@ -177,29 +174,29 @@ impl MediaCommandHandler {
     pub async fn handle_complete_multipart_upload(
         &self,
         ctx: &Context,
-        request: CompleteMultipartUploadRequest,
+        upload_id: &str,
     ) -> Result<MediaFileMetadata> {
         self.domain_service
-            .complete_multipart_upload(ctx, &request.upload_id)
+            .complete_multipart_upload(ctx, upload_id)
             .await
     }
 
     pub async fn handle_abort_multipart_upload(
         &self,
         ctx: &Context,
-        request: AbortMultipartUploadRequest,
+        upload_id: &str,
     ) -> Result<()> {
         self.domain_service
-            .abort_multipart_upload(ctx, &request.upload_id)
+            .abort_multipart_upload(ctx, upload_id)
             .await
     }
 
     pub async fn handle_initiate_direct_upload(
         &self,
         ctx: &Context,
-        request: InitiateDirectUploadRequest,
+        command: InitiateDirectUploadCommand,
     ) -> Result<DirectUploadSessionState> {
-        let metadata = request.metadata.ok_or_else(|| {
+        let metadata = command.metadata.ok_or_else(|| {
             flare_im_server_runtime::flare_err!(
                 ErrorCode::InvalidParameter,
                 "direct upload metadata missing"
@@ -209,22 +206,10 @@ impl MediaCommandHandler {
             .initiate_direct_upload(
                 ctx,
                 &metadata,
-                request.desired_part_size,
-                if request.file_fingerprint.is_empty() {
-                    None
-                } else {
-                    Some(request.file_fingerprint)
-                },
-                if request.head_tail_sha256.is_empty() {
-                    None
-                } else {
-                    Some(request.head_tail_sha256)
-                },
-                if request.full_sha256.is_empty() {
-                    None
-                } else {
-                    Some(request.full_sha256)
-                },
+                command.desired_part_size,
+                command.file_fingerprint,
+                command.head_tail_sha256,
+                command.full_sha256,
             )
             .await
     }
@@ -232,44 +217,27 @@ impl MediaCommandHandler {
     pub async fn handle_commit_direct_upload_parts(
         &self,
         ctx: &Context,
-        request: CommitDirectUploadPartsRequest,
+        upload_id: &str,
+        parts: Vec<UploadedPartRecord>,
     ) -> Result<DirectUploadSessionState> {
-        let parts = request
-            .parts
-            .into_iter()
-            .map(|part| UploadedPartRecord {
-                part_number: part.part_number,
-                etag: part.etag,
-                size: part.size,
-                sha256: if part.sha256.is_empty() {
-                    None
-                } else {
-                    Some(part.sha256)
-                },
-            })
-            .collect::<Vec<_>>();
         self.domain_service
-            .commit_direct_upload_parts(ctx, &request.upload_id, &parts)
+            .commit_direct_upload_parts(ctx, upload_id, &parts)
             .await
     }
 
     pub async fn handle_complete_direct_upload(
         &self,
         ctx: &Context,
-        request: CompleteDirectUploadRequest,
+        upload_id: &str,
     ) -> Result<MediaFileMetadata> {
         self.domain_service
-            .complete_direct_upload(ctx, &request.upload_id)
+            .complete_direct_upload(ctx, upload_id)
             .await
     }
 
-    pub async fn handle_abort_direct_upload(
-        &self,
-        ctx: &Context,
-        request: AbortDirectUploadRequest,
-    ) -> Result<()> {
+    pub async fn handle_abort_direct_upload(&self, ctx: &Context, upload_id: &str) -> Result<()> {
         self.domain_service
-            .abort_direct_upload(ctx, &request.upload_id)
+            .abort_direct_upload(ctx, upload_id)
             .await
     }
 
@@ -309,33 +277,24 @@ impl MediaCommandHandler {
     pub async fn handle_set_object_acl(
         &self,
         ctx: &Context,
-        request: SetObjectAclRequest,
+        file_id: &str,
+        users: Vec<String>,
     ) -> Result<()> {
-        if request.file_id.is_empty() {
+        if file_id.is_empty() {
             return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::InvalidParameter,
                 "file_id is required"
             ));
         }
-        let mut users = Vec::with_capacity(request.entries.len().min(128));
-        for entry in request.entries {
-            if entry.permissions != ["read"] || !entry.principal.starts_with("user:") {
-                return Err(flare_im_server_runtime::flare_err!(
-                    ErrorCode::InvalidParameter,
-                    "ACL supports explicit user:<id> read grants only"
-                ));
-            }
-            users.push(entry.principal[5..].to_owned());
-        }
         self.domain_service
-            .set_object_acl(ctx, &request.file_id, users)
+            .set_object_acl(ctx, file_id, users)
             .await
     }
 
     pub async fn handle_process_image(
         &self,
         ctx: &Context,
-        request: ProcessImageRequest,
+        request: ProcessMediaCommand,
     ) -> Result<ProcessedMediaResult> {
         debug!(
             file_id = %request.file_id,
@@ -349,7 +308,7 @@ impl MediaCommandHandler {
     pub async fn handle_process_video(
         &self,
         ctx: &Context,
-        request: ProcessVideoRequest,
+        request: ProcessMediaCommand,
     ) -> Result<ProcessedMediaResult> {
         debug!(
             file_id = %request.file_id,
@@ -358,116 +317,6 @@ impl MediaCommandHandler {
         );
         // 集成真实的视频处理管道
         self.process_video_pipeline(ctx, request).await
-    }
-
-    /// 将flare_proto::ImageOperation转换为domain::model::MediaOperation
-    fn convert_image_operation(
-        &self,
-        operation: &flare_grpc_proto::media::ImageOperation,
-    ) -> Result<crate::domain::model::MediaOperation> {
-        use crate::domain::model::MediaOperationParam as Param;
-        use flare_grpc_proto::media::image_operation::Operation::*;
-        use std::collections::HashMap;
-
-        let mut parameters = HashMap::new();
-        let operation_type = match &operation.operation {
-            Some(Resize(resize_op)) => {
-                parameters.insert("width".to_string(), Param::Int(resize_op.width.into()));
-                parameters.insert("height".to_string(), Param::Int(resize_op.height.into()));
-                "resize".to_string()
-            }
-            Some(Compress(compress_op)) => {
-                parameters.insert(
-                    "quality".to_string(),
-                    Param::Int(compress_op.quality.into()),
-                );
-                "compress".to_string()
-            }
-            Some(Thumbnail(thumb_op)) => {
-                parameters.insert("size".to_string(), Param::Int(thumb_op.size.into()));
-                "thumbnail".to_string()
-            }
-            Some(Watermark(watermark_op)) => {
-                parameters.insert("text".to_string(), Param::Text(watermark_op.text.clone()));
-                "watermark".to_string()
-            }
-            None => {
-                return Err(flare_im_server_runtime::flare_err!(
-                    ErrorCode::InvalidParameter,
-                    "Invalid image operation"
-                ));
-            }
-        };
-
-        Ok(crate::domain::model::MediaOperation {
-            r#type: operation_type,
-            parameters,
-            output_format: None,
-            quality: None,
-        })
-    }
-
-    /// 将flare_proto::VideoOperation转换为domain::model::MediaOperation
-    fn convert_video_operation(
-        &self,
-        operation: &flare_grpc_proto::media::VideoOperation,
-    ) -> Result<crate::domain::model::MediaOperation> {
-        use crate::domain::model::MediaOperationParam as Param;
-        use flare_grpc_proto::media::video_operation::Operation::*;
-        use std::collections::HashMap;
-
-        let mut parameters = HashMap::new();
-        let operation_type = match &operation.operation {
-            Some(Transcode(transcode_op)) => {
-                parameters.insert(
-                    "format".to_string(),
-                    Param::Text(transcode_op.format.clone()),
-                );
-                parameters.insert(
-                    "quality".to_string(),
-                    Param::Text(transcode_op.quality.clone()),
-                );
-                "transcode".to_string()
-            }
-            Some(ExtractThumbnail(thumb_op)) => {
-                parameters.insert(
-                    "time".to_string(),
-                    Param::Float(if thumb_op.time.is_finite() {
-                        thumb_op.time
-                    } else {
-                        0.0
-                    }),
-                );
-                "extract_thumbnail".to_string()
-            }
-            Some(Compress(compress_op)) => {
-                parameters.insert(
-                    "bitrate".to_string(),
-                    Param::Int(compress_op.bitrate.into()),
-                );
-                "compress".to_string()
-            }
-            Some(SubtitleBurn(subtitle_op)) => {
-                parameters.insert(
-                    "subtitle_file_id".to_string(),
-                    Param::Text(subtitle_op.subtitle_file_id.clone()),
-                );
-                "subtitle_burn".to_string()
-            }
-            None => {
-                return Err(flare_im_server_runtime::flare_err!(
-                    ErrorCode::InvalidParameter,
-                    "Invalid video operation"
-                ));
-            }
-        };
-
-        Ok(crate::domain::model::MediaOperation {
-            r#type: operation_type,
-            parameters,
-            output_format: None,
-            quality: None,
-        })
     }
 
     /// 处理图片管道
@@ -482,7 +331,7 @@ impl MediaCommandHandler {
     async fn process_image_pipeline(
         &self,
         ctx: &Context,
-        request: ProcessImageRequest,
+        request: ProcessMediaCommand,
     ) -> Result<ProcessedMediaResult> {
         debug!(
             file_id = %request.file_id,
@@ -502,9 +351,7 @@ impl MediaCommandHandler {
         // 2. 执行图片处理操作
         let mut processing_results = Vec::new();
 
-        for operation in &request.operations {
-            // 将flare_proto::ImageOperation转换为domain::model::MediaOperation
-            let media_operation = self.convert_image_operation(operation)?;
+        for media_operation in &request.operations {
             let operation_result = match media_operation.r#type.as_str() {
                 "resize" => {
                     self.process_image_resize(&original_file, &media_operation)
@@ -575,7 +422,7 @@ impl MediaCommandHandler {
     async fn process_video_pipeline(
         &self,
         ctx: &Context,
-        request: ProcessVideoRequest,
+        request: ProcessMediaCommand,
     ) -> Result<ProcessedMediaResult> {
         debug!(
             file_id = %request.file_id,
@@ -598,9 +445,7 @@ impl MediaCommandHandler {
         // 2. 执行视频处理操作
         let mut processing_results = Vec::new();
 
-        for operation in &request.operations {
-            // 将flare_proto::VideoOperation转换为domain::model::MediaOperation
-            let media_operation = self.convert_video_operation(operation)?;
+        for media_operation in &request.operations {
             let operation_result = match media_operation.r#type.as_str() {
                 "transcode" => {
                     self.process_video_transcode(&original_file, &media_operation)

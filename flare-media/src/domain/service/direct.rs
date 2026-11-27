@@ -12,7 +12,7 @@ impl MediaService {
     pub async fn initiate_direct_upload(
         &self,
         ctx: &Context,
-        metadata: &flare_grpc_proto::media::UploadFileMetadata,
+        metadata: &UploadFileSpec,
         desired_part_size: i64,
         file_fingerprint: Option<String>,
         head_tail_sha256: Option<String>,
@@ -45,7 +45,7 @@ impl MediaService {
     pub(super) async fn initiate_direct_upload_as(
         &self,
         ctx: &Context,
-        metadata: &flare_grpc_proto::media::UploadFileMetadata,
+        metadata: &UploadFileSpec,
         desired_part_size: i64,
         file_fingerprint: Option<String>,
         head_tail_sha256: Option<String>,
@@ -73,7 +73,7 @@ impl MediaService {
         let file_size = metadata.file_size.max(0);
         let file_id = Uuid::new_v4().to_string();
         let file_category = infer_file_category(
-            Some(metadata.file_type().as_str_name()),
+            Some(metadata.file_type.as_str()),
             metadata.mime_type.as_str(),
         );
         let bucket = object_repo
@@ -124,7 +124,7 @@ impl MediaService {
             file_id: Some(file_id.clone()),
             file_name: metadata.file_name.clone(),
             mime_type: metadata.mime_type.clone(),
-            file_type: metadata.file_type().as_str_name().to_string(),
+            file_type: metadata.file_type.clone(),
             chunk_size: part_size,
             total_size: Some(file_size),
             uploaded_size: 0,

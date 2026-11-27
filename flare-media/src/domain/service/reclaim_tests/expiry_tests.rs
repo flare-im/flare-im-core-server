@@ -163,7 +163,7 @@ pub(super) async fn failed_release_keeps_the_session_for_a_later_round() {
     let state = service
         .initiate_direct_upload(
             &owner(),
-            &UploadFileMetadata {
+            &UploadFileSpec {
                 file_name: "a.png".to_string(),
                 mime_type: "image/png".to_string(),
                 file_size: 5,

@@ -281,13 +281,13 @@ impl MediaService {
         Ok(())
     }
 
-    /// 准备上传上下文数据（从 protobuf 元数据提取并处理业务逻辑）
+    /// 准备上传上下文数据（从上传文件描述提取并处理业务逻辑）
     ///
-    /// 这是领域服务方法，负责将应用层的 protobuf 类型转换为领域模型所需的数据
+    /// 这是领域服务方法，负责把上传文件描述整理成领域模型所需的数据
     /// 返回包含所有数据的结构，调用者需要构建 UploadContext（因为 UploadContext 需要生命周期参数）
     pub fn prepare_upload_request_context<'a>(
         &self,
-        metadata: &'a flare_grpc_proto::media::UploadFileMetadata,
+        metadata: &'a UploadFileSpec,
     ) -> UploadRequestContext<'a> {
         let file_id = Uuid::new_v4().to_string();
 
@@ -324,7 +324,7 @@ impl MediaService {
         };
 
         let file_category = infer_file_category(
-            Some(metadata.file_type().as_str_name()),
+            Some(metadata.file_type.as_str()),
             metadata.mime_type.as_str(),
         );
         extra_metadata
@@ -341,28 +341,29 @@ impl MediaService {
         )
     }
 
-    /// 准备分片上传初始化（从 protobuf 请求构建 MultipartUploadInit）
+    /// 准备分片上传初始化（从上传文件描述构建 MultipartUploadInit）
     ///
-    /// 这是领域服务方法，负责将应用层的 protobuf 类型转换为领域模型
+    /// 这是领域服务方法，负责把上传文件描述整理成领域模型
     pub fn prepare_multipart_upload_init(
         &self,
-        request: &flare_grpc_proto::media::InitiateMultipartUploadRequest,
+        metadata: Option<&UploadFileSpec>,
+        desired_chunk_size: i64,
     ) -> Result<MultipartUploadInit> {
-        let metadata = request.metadata.as_ref().ok_or_else(|| {
+        let metadata = metadata.ok_or_else(|| {
             flare_im_server_runtime::flare_err!(
                 ErrorCode::InvalidParameter,
                 "multipart metadata missing"
             )
         })?;
 
-        let desired_chunk_size = if request.desired_chunk_size > 0 {
-            request.desired_chunk_size
+        let desired_chunk_size = if desired_chunk_size > 0 {
+            desired_chunk_size
         } else {
             256 * 1024 // 默认 256KB，更适合 HTTP JSON 分片上传
         };
 
         let file_category = infer_file_category(
-            Some(metadata.file_type().as_str_name()),
+            Some(metadata.file_type.as_str()),
             metadata.mime_type.as_str(),
         );
 
@@ -379,7 +380,7 @@ impl MediaService {
             } else {
                 None
             },
-            file_type: metadata.file_type().as_str_name().to_string(),
+            file_type: metadata.file_type.clone(),
             chunk_size: desired_chunk_size,
             user_id: metadata.user_id.clone(),
             namespace: if metadata.namespace.is_empty() {

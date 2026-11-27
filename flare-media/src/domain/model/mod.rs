@@ -408,6 +408,21 @@ impl UploadSession {
     }
 }
 
+/// 上传请求里客户端给出的文件描述。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct UploadFileSpec {
+    pub file_name: String,
+    pub mime_type: String,
+    pub file_size: i64,
+    /// 文件类型提示（如 `FILE_TYPE_IMAGE`）；认不出时按 MIME 推断。
+    pub file_type: String,
+    pub metadata: HashMap<String, String>,
+    pub user_id: String,
+    pub trace_id: String,
+    pub namespace: String,
+    pub business_tag: String,
+}
+
 #[derive(Debug, Clone)]
 pub struct MultipartUploadInit {
     pub file_name: String,

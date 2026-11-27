@@ -8,19 +8,37 @@
 
 use std::sync::Arc;
 
-use flare_grpc_proto::media::{
-    DescribeBucketRequest, DescribeBucketResponse, DownloadFileChunk, DownloadFileRequest,
-    GenerateUploadUrlRequest, GenerateUploadUrlResponse, GetDirectUploadStatusRequest,
-    GetFileUrlRequest, ListObjectsRequest, PresignDirectUploadPartsRequest,
-    PresignDirectUploadPartsResponse, PresignedUploadPart,
-};
 use flare_im_server_runtime::context::Context;
 use flare_im_server_runtime::error::{ErrorCode, Result};
 
 use crate::domain::model::{
-    DirectUploadSessionState, MediaFileMetadata, MediaReference, PresignedUrl,
+    DirectUploadSessionState, MediaFileMetadata, MediaReference, PresignedUploadPartUrl,
+    PresignedUrl,
 };
 use crate::domain::service::MediaService;
+
+/// 取文件访问地址：可选地按消息（会话 + 序号）校验，并带保留期保护与可见性。
+#[derive(Debug, Clone, Default)]
+pub struct FileUrlQuery {
+    pub file_id: String,
+    pub expires_in: i32,
+    pub download: bool,
+    pub response_headers: std::collections::HashMap<String, String>,
+    pub retention_protected: bool,
+    /// 消息内容可见性；`None` 表示认不出的值。
+    pub content_visibility: Option<flare_proto::common::ContentVisibility>,
+    pub conversation_id: String,
+    pub message_seq: i64,
+}
+
+/// 存储桶描述：名称、区域、存储类别、是否开版本与扩展。
+pub struct BucketDescription {
+    pub bucket: String,
+    pub region: String,
+    pub storage_class: String,
+    pub versioning_enabled: bool,
+    pub metadata: std::collections::HashMap<String, String>,
+}
 
 /// 对象清单的一页：文件与续页游标。
 pub struct ListObjectsPage {
@@ -88,14 +106,14 @@ impl MediaQueryHandler {
     pub async fn handle_get_file_url(
         &self,
         ctx: &Context,
-        request: GetFileUrlRequest,
+        request: FileUrlQuery,
     ) -> Result<PresignedUrl> {
         if request.retention_protected
             && matches!(
-                flare_proto::common::ContentVisibility::try_from(request.content_visibility),
-                Ok(flare_proto::common::ContentVisibility::Hidden)
-                    | Ok(flare_proto::common::ContentVisibility::Redacted)
-                    | Ok(flare_proto::common::ContentVisibility::Purged)
+                request.content_visibility,
+                Some(flare_proto::common::ContentVisibility::Hidden)
+                    | Some(flare_proto::common::ContentVisibility::Redacted)
+                    | Some(flare_proto::common::ContentVisibility::Purged)
             )
         {
             return Err(flare_im_server_runtime::flare_err!(
@@ -128,62 +146,37 @@ impl MediaQueryHandler {
             .await
     }
 
-    pub async fn handle_download_file(
-        &self,
-        ctx: &Context,
-        request: DownloadFileRequest,
-    ) -> Result<Vec<DownloadFileChunk>> {
+    pub async fn handle_download_file(&self, ctx: &Context, file_id: &str) -> Result<Vec<Vec<u8>>> {
         let bytes = self
             .domain_service
-            .download_local_file(ctx, &request.file_id)
+            .download_local_file(ctx, file_id)
             .await?;
         const CHUNK_SIZE: usize = 64 * 1024;
-        Ok(bytes
-            .chunks(CHUNK_SIZE)
-            .map(|chunk| DownloadFileChunk {
-                chunk_data: chunk.to_vec(),
-            })
-            .collect())
+        Ok(bytes.chunks(CHUNK_SIZE).map(<[u8]>::to_vec).collect())
     }
 
     pub async fn handle_generate_upload_url(
         &self,
         ctx: &Context,
-        request: GenerateUploadUrlRequest,
-    ) -> Result<GenerateUploadUrlResponse> {
-        let (upload_url, object_key) = self.domain_service.generate_upload_url(
-            ctx,
-            Some(request.bucket.as_str()),
-            Some(request.object_key.as_str()),
-        )?;
-        Ok(GenerateUploadUrlResponse {
-            upload_url,
-            object_key,
-        })
+        bucket: &str,
+        object_key: &str,
+    ) -> Result<(String, String)> {
+        self.domain_service
+            .generate_upload_url(ctx, Some(bucket), Some(object_key))
     }
 
     pub async fn handle_list_objects(
         &self,
         ctx: &Context,
-        request: ListObjectsRequest,
+        bucket: &str,
+        prefix: &str,
+        cursor: &str,
+        limit: i32,
     ) -> Result<ListObjectsPage> {
-        if !request.filters.is_empty() || !request.sort.is_empty() {
-            return Err(flare_im_server_runtime::flare_err!(
-                ErrorCode::InvalidParameter,
-                "media inventory only supports prefix and file cursor"
-            ));
-        }
-        let page = request.pagination.unwrap_or_default();
-        let limit = if page.limit == 0 { 50 } else { page.limit };
+        let limit = if limit == 0 { 50 } else { limit };
         let (files, more) = self
             .domain_service
-            .list_objects(
-                ctx,
-                &request.bucket,
-                &request.prefix,
-                &page.cursor,
-                limit.try_into().unwrap_or(0),
-            )
+            .list_objects(ctx, bucket, prefix, cursor, limit.try_into().unwrap_or(0))
             .await?;
         let cursor = if more {
             files.last().map(|f| f.file_id.clone()).unwrap_or_default()
@@ -201,12 +194,11 @@ impl MediaQueryHandler {
     pub async fn handle_describe_bucket(
         &self,
         ctx: &Context,
-        request: DescribeBucketRequest,
-    ) -> Result<DescribeBucketResponse> {
-        let (bucket, region, storage_class, versioning_enabled, metadata) = self
-            .domain_service
-            .describe_bucket(ctx, Some(request.bucket.as_str()))?;
-        Ok(DescribeBucketResponse {
+        bucket: &str,
+    ) -> Result<BucketDescription> {
+        let (bucket, region, storage_class, versioning_enabled, metadata) =
+            self.domain_service.describe_bucket(ctx, Some(bucket))?;
+        Ok(BucketDescription {
             bucket,
             region,
             storage_class,
@@ -218,35 +210,23 @@ impl MediaQueryHandler {
     pub async fn handle_get_direct_upload_status(
         &self,
         ctx: &Context,
-        request: GetDirectUploadStatusRequest,
+        upload_id: &str,
     ) -> Result<DirectUploadSessionState> {
         self.domain_service
-            .get_direct_upload_status(ctx, &request.upload_id)
+            .get_direct_upload_status(ctx, upload_id)
             .await
     }
 
     pub async fn handle_presign_direct_upload_parts(
         &self,
         ctx: &Context,
-        request: PresignDirectUploadPartsRequest,
-    ) -> Result<PresignDirectUploadPartsResponse> {
-        let expires_in = i64::from(request.expires_in);
-        let parts = self
-            .domain_service
-            .presign_direct_upload_parts(ctx, &request.upload_id, &request.part_numbers, expires_in)
-            .await?;
-        Ok(PresignDirectUploadPartsResponse {
-            parts: parts
-                .into_iter()
-                .map(|part| PresignedUploadPart {
-                    part_number: part.part_number,
-                    upload_url: part.upload_url,
-                    headers: part.headers,
-                })
-                .collect(),
-            success: true,
-            error_message: String::new(),
-        })
+        upload_id: &str,
+        part_numbers: &[u32],
+        expires_in: i32,
+    ) -> Result<Vec<PresignedUploadPartUrl>> {
+        self.domain_service
+            .presign_direct_upload_parts(ctx, upload_id, part_numbers, i64::from(expires_in))
+            .await
     }
 
     /// 列出文件引用（通过领域服务）

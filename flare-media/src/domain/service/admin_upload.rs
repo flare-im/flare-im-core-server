@@ -62,11 +62,11 @@ impl MediaService {
             ctx,
             flare_im_server_runtime::auth::core_admin::permission::MEDIAS_WRITE,
         )?;
-        let metadata = flare_grpc_proto::media::UploadFileMetadata {
+        let metadata = UploadFileSpec {
             file_name: file_name.to_owned(),
             mime_type: mime_type.to_owned(),
             file_size,
-            file_type: flare_grpc_proto::media::FileType::Image as i32,
+            file_type: "FILE_TYPE_IMAGE".into(),
             namespace: "application".into(),
             business_tag: purpose.as_str().into(),
             ..Default::default()
