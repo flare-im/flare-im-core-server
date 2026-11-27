@@ -18,13 +18,6 @@ pub mod probe_name {
     pub const MESSAGE_PRE_SEND_INVOKED: &str = "core.hook.message.pre_send.invoked";
     pub const MESSAGE_PRE_SEND_ALLOWED: &str = "core.hook.message.pre_send.allowed";
     pub const MESSAGE_PRE_SEND_REJECTED: &str = "core.hook.message.pre_send.rejected";
-    pub const MESSAGE_POST_SEND_INVOKED: &str = "core.hook.message.post_send.invoked";
-    pub const MESSAGE_DELIVERY_OBSERVED: &str = "core.hook.message.delivery.observed";
-    pub const MESSAGE_RECALL_INVOKED: &str = "core.hook.message.recall.invoked";
-    pub const MESSAGE_READ_OBSERVED: &str = "core.hook.message.read.observed";
-    pub const MESSAGE_REACTION_INVOKED: &str = "core.hook.message.reaction.invoked";
-    pub const CONVERSATION_LIFECYCLE_OBSERVED: &str = "core.hook.conversation.lifecycle.observed";
-    pub const CONVERSATION_MEMBER_INVOKED: &str = "core.hook.conversation.member.invoked";
     pub const MESSAGE_SEND_ACCEPTED: &str = "core.message.send.accepted";
     pub const MESSAGE_SEND_REJECTED: &str = "core.message.send.rejected";
     pub const MESSAGE_PERSISTED: &str = "core.message.persisted";
