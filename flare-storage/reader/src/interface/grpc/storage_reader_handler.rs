@@ -14,8 +14,8 @@ use crate::application::queries::{
     QueryMessagesQuery, SearchMessagesQuery,
 };
 use crate::domain::model::{
-    EventType, ExportFilter, MessageExportTaskDraft, MessageWriteLedgerEntry as DomainMessageWriteLedgerEntry,
-    MessageWriteLedgerQuery,
+    EventType, ExportFilter, MessageExportTaskDraft,
+    MessageWriteLedgerEntry as DomainMessageWriteLedgerEntry, MessageWriteLedgerQuery,
 };
 use crate::domain::repository::MessageStorage;
 use crate::infrastructure::convert::{
@@ -698,7 +698,11 @@ fn stable_export_task_id(
     hasher.update(start_time.to_be_bytes());
     hasher.update(end_time.to_be_bytes());
     hasher.update(b"\0");
-    hasher.update(serde_json::to_string(filters).unwrap_or_default().as_bytes());
+    hasher.update(
+        serde_json::to_string(filters)
+            .unwrap_or_default()
+            .as_bytes(),
+    );
     hasher.update(b"\0");
     hasher.update(request_id.as_bytes());
     let digest = hasher.finalize();

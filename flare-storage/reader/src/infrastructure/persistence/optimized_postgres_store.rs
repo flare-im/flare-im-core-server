@@ -478,287 +478,17 @@ impl MessageStorage for PgMessageStorage {
         limit: i32,
         include_burned_placeholder: bool,
     ) -> Result<Vec<Message>> {
-        let tenant_id = tenant_id_from_ctx(ctx)?.to_string();
-        let start = Instant::now();
-        let start_ts = start_time.unwrap_or_else(|| Utc::now() - chrono::Duration::days(7));
-        let end_ts = end_time.unwrap_or(Utc::now());
-        let limit = limit.clamp(1, 1000);
-        let visible_from_seq = self
-            .participant_visible_from_seq(&tenant_id, conversation_id, user_id.unwrap_or_default())
-            .await;
-
-        // A user view must check current message visibility. The shared Redis range cache has
-        // no user dimension and may still contain a message hidden since the range was cached.
-        if user_id.is_none()
-            && let Some(cache) = &self.cache
-            && let Ok(Some(cached_messages)) = cache
-                .get_session_messages(&tenant_id, conversation_id, start_ts, end_ts, limit)
-                .await
-        {
-            tracing::trace!(
-                conversation_id = %conversation_id,
-                cached_count = cached_messages.len(),
-                "Cache hit: retrieved messages from Redis"
-            );
-
-            // 转换 proto 类型的消息为领域模型类型
-            let mut domain_messages: Vec<Message> = cached_messages
-                .into_iter()
-                .map(|msg| message_from_proto(&msg))
-                .collect();
-            self.apply_current_pin_state(
-                &tenant_id,
-                conversation_id,
-                user_id_from_ctx(ctx),
-                &mut domain_messages,
-            )
-            .await?;
-
-            tracing::trace!(
-                conversation_id = %conversation_id,
-                cached_count = domain_messages.len(),
-                "Cache hit: retrieved messages from Redis"
-            );
-
-            // 记录缓存命中指标
-            if let Some(ref metrics) = self.metrics {
-                metrics.record_cache_hit("redis");
-            }
-
-            let mut visible = Vec::with_capacity(domain_messages.len());
-            for mut message in domain_messages {
-                // 缓存跨用户共享，成员历史下限只能在这里按视角过滤。
-                if (message.conversation_seq as i64) <= visible_from_seq {
-                    continue;
-                }
-                if apply_burn_query_visibility(&mut message, include_burned_placeholder) {
-                    visible.push(message);
-                }
-            }
-            return Ok(visible);
-        }
-
-        // 记录缓存未命中
-        if let Some(ref metrics) = self.metrics {
-            metrics.record_cache_miss("redis");
-        }
-
-        // init_v2: messages 列为 INT + channel_id, offline_push_info, extensions；visibility_status 为 INT（1=HIDDEN, 2=DELETED）
-        let result = if let Some(uid) = user_id {
-            sqlx::query(
-                r#"
-                SELECT
-                    m.tenant_id, m.server_id, m.conversation_id, GREATEST(COALESCE((m.extra->'serverEdit'->>'eventSeq')::bigint, 0), COALESCE((SELECT MAX(h.seq) FROM message_operation_history h WHERE h.tenant_id=m.tenant_id AND h.conversation_id=m.conversation_id AND h.message_id=m.server_id AND h.operation_type='EVENT_MESSAGE_EDIT'), 0)) AS last_edit_seq,
-                    CASE WHEN EXISTS (
-                        SELECT 1 FROM message_visibility mv
-                        WHERE mv.tenant_id = m.tenant_id AND mv.message_id = m.server_id
-                          AND mv.visibility_status IN (1, 2)
-                          AND (mv.scope = 2 OR (mv.scope = 1 AND mv.user_id = $5))
-                    ) THEN '' ELSE m.client_msg_id END AS client_msg_id,
-                    CASE WHEN EXISTS (
-                        SELECT 1 FROM message_visibility mv
-                        WHERE mv.tenant_id = m.tenant_id AND mv.message_id = m.server_id
-                          AND mv.visibility_status IN (1, 2)
-                          AND (mv.scope = 2 OR (mv.scope = 1 AND mv.user_id = $5))
-                    ) THEN '' ELSE m.sender_id END AS sender_id,
-                    CASE WHEN EXISTS (
-                        SELECT 1 FROM message_visibility mv
-                        WHERE mv.tenant_id = m.tenant_id AND mv.message_id = m.server_id
-                          AND mv.visibility_status IN (1, 2)
-                          AND (mv.scope = 2 OR (mv.scope = 1 AND mv.user_id = $5))
-                    ) THEN '' ELSE m.sender_name END AS sender_name,
-                    CASE WHEN EXISTS (
-                        SELECT 1 FROM message_visibility mv
-                        WHERE mv.tenant_id = m.tenant_id AND mv.message_id = m.server_id
-                          AND mv.visibility_status IN (1, 2)
-                          AND (mv.scope = 2 OR (mv.scope = 1 AND mv.user_id = $5))
-                    ) THEN '' ELSE m.sender_avatar END AS sender_avatar,
-                    m.channel_id, m.source, m.seq, m.timestamp, m.conversation_type,
-                    CASE WHEN EXISTS (
-                        SELECT 1 FROM message_visibility mv
-                        WHERE mv.tenant_id = m.tenant_id AND mv.message_id = m.server_id
-                          AND mv.visibility_status IN (1, 2)
-                          AND (mv.scope = 2 OR (mv.scope = 1 AND mv.user_id = $5))
-                    ) THEN 0 ELSE m.message_type END AS message_type,
-                    CASE WHEN EXISTS (
-                        SELECT 1 FROM message_visibility mv
-                        WHERE mv.tenant_id = m.tenant_id AND mv.message_id = m.server_id
-                          AND mv.visibility_status IN (1, 2)
-                          AND (mv.scope = 2 OR (mv.scope = 1 AND mv.user_id = $5))
-                    ) THEN '\x'::bytea ELSE m.content END AS content,
-                    m.status,
-                    CASE WHEN EXISTS (
-                        SELECT 1 FROM message_visibility mv
-                        WHERE mv.tenant_id = m.tenant_id AND mv.message_id = m.server_id
-                          AND mv.visibility_status IN (1, 2)
-                          AND (mv.scope = 2 OR (mv.scope = 1 AND mv.user_id = $5))
-                    ) THEN NULL ELSE m.offline_push_info END AS offline_push_info,
-                    CASE
-                        WHEN EXISTS (
-                            SELECT 1 FROM message_visibility mv
-                            WHERE mv.tenant_id = m.tenant_id AND mv.message_id = m.server_id
-                              AND mv.visibility_status IN (1, 2)
-                              AND (mv.scope = 2 OR (mv.scope = 1 AND mv.user_id = $5))
-                        )
-                        THEN jsonb_build_object('__sync_skip', 'visibility_filtered')
-                        ELSE m.extra
-                    END AS extra,
-                    CASE WHEN EXISTS (
-                        SELECT 1 FROM message_visibility mv
-                        WHERE mv.tenant_id = m.tenant_id AND mv.message_id = m.server_id
-                          AND mv.visibility_status IN (1, 2)
-                          AND (mv.scope = 2 OR (mv.scope = 1 AND mv.user_id = $5))
-                    ) THEN NULL ELSE m.extensions END AS extensions,
-                    m.created_at, m.persisted_at, m.delivered_at,
-                    COALESCE((
-                        SELECT jsonb_agg(
-                            jsonb_build_object(
-                                'emoji', mr.emoji,
-                                'userIds', mr.user_ids,
-                                'count', mr.count
-                            )
-                        )
-                        FROM message_reactions mr
-                        WHERE mr.tenant_id = m.tenant_id AND mr.message_id = m.server_id
-                    ), '[]'::jsonb) AS reactions_json,
-                    (
-                        SELECT jsonb_build_object('version', ps.version, 'valuesJson', ps.values_json, 'entity', ps.entity)
-                        FROM message_plugin_states ps
-                        WHERE ps.tenant_id = m.tenant_id AND ps.server_msg_id = m.server_id
-                    ) AS plugin_shared_state,
-                    EXISTS (
-                        SELECT 1 FROM pinned_messages pm
-                        WHERE pm.tenant_id = m.tenant_id
-                          AND pm.conversation_id = m.conversation_id
-                          AND pm.message_id = m.server_id
-                          AND (pm.expire_at IS NULL OR pm.expire_at > CURRENT_TIMESTAMP)
-                    ) AS is_pinned
-	                FROM messages m
-	                WHERE m.tenant_id = $1 AND m.conversation_id = $2 AND m.timestamp >= $3 AND m.timestamp <= $4
-	                  AND m.seq > $7
-	                  AND NOT EXISTS (
-	                      SELECT 1 FROM message_visibility mv
-	                      WHERE mv.tenant_id = m.tenant_id AND mv.message_id = m.server_id
-	                        AND mv.visibility_status IN (1, 2)
-	                        AND (mv.scope = 2 OR (mv.scope = 1 AND mv.user_id = $5))
-	                  )
-	                ORDER BY m.timestamp DESC, m.seq DESC NULLS LAST
-	                LIMIT $6
-	                "#,
-            )
-            .bind(&tenant_id)
-            .bind(conversation_id)
-            .bind(start_ts)
-            .bind(end_ts)
-            .bind(uid)
-            .bind(limit)
-            .bind(visible_from_seq)
-            .fetch_all(&self.base.pool)
-            .await
-        } else {
-            sqlx::query(
-                r#"
-                SELECT
-                    tenant_id, server_id, conversation_id, GREATEST(COALESCE((messages.extra->'serverEdit'->>'eventSeq')::bigint, 0), COALESCE((SELECT MAX(h.seq) FROM message_operation_history h WHERE h.tenant_id=messages.tenant_id AND h.conversation_id=messages.conversation_id AND h.message_id=messages.server_id AND h.operation_type='EVENT_MESSAGE_EDIT'), 0)) AS last_edit_seq, client_msg_id, sender_id, sender_name, sender_avatar,
-                    channel_id, thread_id, source, seq, timestamp, conversation_type, message_type, content,
-                    status, offline_push_info, extra, extensions, created_at, persisted_at, delivered_at,
-                    COALESCE((
-                        SELECT jsonb_agg(
-                            jsonb_build_object(
-                                'emoji', mr.emoji,
-                                'userIds', mr.user_ids,
-                                'count', mr.count
-                            )
-                        )
-                        FROM message_reactions mr
-                        WHERE mr.tenant_id = messages.tenant_id AND mr.message_id = messages.server_id
-                    ), '[]'::jsonb) AS reactions_json,
-                    (
-                        SELECT jsonb_build_object('version', ps.version, 'valuesJson', ps.values_json, 'entity', ps.entity)
-                        FROM message_plugin_states ps
-                        WHERE ps.tenant_id = messages.tenant_id AND ps.server_msg_id = messages.server_id
-                    ) AS plugin_shared_state,
-                    EXISTS (
-                        SELECT 1 FROM pinned_messages pm
-                        WHERE pm.tenant_id = messages.tenant_id
-                          AND pm.conversation_id = messages.conversation_id
-                          AND pm.message_id = messages.server_id
-                          AND (pm.expire_at IS NULL OR pm.expire_at > CURRENT_TIMESTAMP)
-                    ) AS is_pinned
-	                FROM messages
-	                WHERE tenant_id = $1 AND conversation_id = $2 AND timestamp >= $3 AND timestamp <= $4
-	                ORDER BY timestamp DESC, seq DESC NULLS LAST
-	                LIMIT $5
-	                "#,
-            )
-            .bind(&tenant_id)
-            .bind(conversation_id)
-            .bind(start_ts)
-            .bind(end_ts)
-            .bind(limit)
-            .fetch_all(&self.base.pool)
-            .await
-        }
-        .db_context("Failed to query messages");
-
-        // 记录查询性能指标
-        let duration = start.elapsed();
-        if let Some(ref metrics) = self.metrics {
-            metrics.record_query("query_messages", duration.as_millis() as u64);
-        }
-
-        let rows = result?;
-
-        let mut messages = Vec::with_capacity(rows.len());
-        for row in rows {
-            let mut message = self.base.row_to_message(&row)?;
-            if apply_burn_query_visibility(&mut message, include_burned_placeholder) {
-                messages.push(message);
-            }
-        }
-        self.apply_current_pin_state(
-            &tenant_id,
+        queries::query_messages(
+            self,
+            ctx,
             conversation_id,
-            user_id_from_ctx(ctx),
-            &mut messages,
+            user_id,
+            start_time,
+            end_time,
+            limit,
+            include_burned_placeholder,
         )
-        .await?;
-
-        // 反转顺序，使最旧的消息在前（符合历史消息查询习惯）
-        messages.reverse();
-
-        // 回填缓存（异步，不阻塞）
-        if user_id.is_none()
-            && let Some(cache) = &self.cache
-        {
-            let cache_clone = std::sync::Arc::clone(cache);
-            let messages_clone = messages.clone();
-            let tenant_id_clone = tenant_id.clone();
-            let conversation_id_clone = conversation_id.to_string();
-            tokio::spawn(async move {
-                // 转换领域模型消息为 proto 类型
-                let proto_messages: Vec<flare_proto::Message> =
-                    messages_clone.iter().map(message_to_proto).collect();
-
-                if let Err(e) = cache_clone
-                    .cache_session_messages(
-                        &tenant_id_clone,
-                        &conversation_id_clone,
-                        start_ts,
-                        end_ts,
-                        &proto_messages,
-                    )
-                    .await
-                {
-                    tracing::warn!(
-                        error = %e,
-                        "Failed to cache messages to Redis (non-blocking)"
-                    );
-                }
-            });
-        }
-
-        Ok(messages)
+        .await
     }
 
     #[instrument(skip(self), fields(conversation_id))]
@@ -772,148 +502,17 @@ impl MessageStorage for PgMessageStorage {
         limit: i32,
         include_burned_placeholder: bool,
     ) -> Result<Vec<Message>> {
-        let tenant_id = tenant_id_from_ctx(ctx)?.to_string();
-        let limit = limit.clamp(1, 1000);
-        let backfill_tail_page =
-            crate::domain::repository::is_backfill_tail_page(after_seq, before_seq);
-
-        if user_id.is_none()
-            && let Some(cache) = &self.cache
-        {
-            match cache
-                .get_tail_messages_by_seq(&tenant_id, conversation_id, after_seq, before_seq, limit)
-                .await
-            {
-                Ok(Some(cached_messages)) => {
-                    if let Some(ref metrics) = self.metrics {
-                        metrics.record_cache_hit("redis_tail");
-                    }
-
-                    let mut messages: Vec<Message> = cached_messages
-                        .into_iter()
-                        .map(|message| message_from_proto(&message))
-                        .collect();
-                    self.apply_current_pin_state(
-                        &tenant_id,
-                        conversation_id,
-                        user_id_from_ctx(ctx),
-                        &mut messages,
-                    )
-                    .await?;
-
-                    let mut visible = Vec::with_capacity(messages.len());
-                    for mut message in messages {
-                        if apply_burn_query_visibility(&mut message, include_burned_placeholder) {
-                            visible.push(message);
-                        }
-                    }
-                    return Ok(visible);
-                }
-                Ok(None) => {
-                    if let Some(ref metrics) = self.metrics {
-                        metrics.record_cache_miss("redis_tail");
-                    }
-                }
-                Err(err) => {
-                    warn!(
-                        error = %err,
-                        conversation_id = %conversation_id,
-                        "Redis tail cache query failed; falling back to PostgreSQL"
-                    );
-                    if let Some(ref metrics) = self.metrics {
-                        metrics.record_cache_miss("redis_tail");
-                    }
-                }
-            }
-        }
-
-        // 构建查询：基于 seq 查询（性能更好），支持多租户
-        // 回溯页（after==0 且带 before）按 seq **降序**取"最近 limit 条"再在内存反转为升序——
-        // 显式 ORDER BY 方向走 (tenant_id, conversation_id, seq) 索引；
-        // 旧 `ORDER BY CASE WHEN ... THEN -seq ...` 使规划器无法用索引序，每页全范围排序。
-        let seq_order = if backfill_tail_page { "DESC" } else { "ASC" };
-        let rows = if let Some(uid) = user_id {
-            let floor = visible_from_seq_sql("$1", "$2", "$5");
-            let sql = format!(
-                "SELECT\n{projection}\nFROM messages m\nWHERE m.tenant_id = $1 AND m.conversation_id = $2 AND m.seq > GREATEST($3, {floor}) AND ($4::BIGINT IS NULL OR m.seq < $4)\nORDER BY m.seq {seq_order}\nLIMIT $6",
-                projection = message_row_projection("$5"),
-                floor = floor,
-                seq_order = seq_order,
-            );
-            sqlx::query(&sql)
-                .bind(&tenant_id)
-                .bind(conversation_id)
-                .bind(after_seq)
-                .bind(before_seq)
-                .bind(uid)
-                .bind(limit)
-                .fetch_all(&self.base.pool)
-                .await
-        } else {
-            let sql = format!(
-                r#"
-                SELECT tenant_id, server_id, conversation_id, GREATEST(COALESCE((messages.extra->'serverEdit'->>'eventSeq')::bigint, 0), COALESCE((SELECT MAX(h.seq) FROM message_operation_history h WHERE h.tenant_id=messages.tenant_id AND h.conversation_id=messages.conversation_id AND h.message_id=messages.server_id AND h.operation_type='EVENT_MESSAGE_EDIT'), 0)) AS last_edit_seq, client_msg_id, sender_id, sender_name, sender_avatar,
-                    channel_id, thread_id, source, seq, timestamp, conversation_type, message_type, content,
-                    status, offline_push_info, extra, extensions, created_at, persisted_at, delivered_at,
-                    COALESCE((
-                        SELECT jsonb_agg(
-                            jsonb_build_object(
-                                'emoji', mr.emoji,
-                                'userIds', mr.user_ids,
-                                'count', mr.count
-                            )
-                        )
-                        FROM message_reactions mr
-                        WHERE mr.tenant_id = messages.tenant_id AND mr.message_id = messages.server_id
-                    ), '[]'::jsonb) AS reactions_json,
-                    (
-                        SELECT jsonb_build_object('version', ps.version, 'valuesJson', ps.values_json, 'entity', ps.entity)
-                        FROM message_plugin_states ps
-                        WHERE ps.tenant_id = messages.tenant_id AND ps.server_msg_id = messages.server_id
-                    ) AS plugin_shared_state,
-                    EXISTS (
-                        SELECT 1 FROM pinned_messages pm
-                        WHERE pm.tenant_id = messages.tenant_id
-                          AND pm.conversation_id = messages.conversation_id
-                          AND pm.message_id = messages.server_id
-                          AND (pm.expire_at IS NULL OR pm.expire_at > CURRENT_TIMESTAMP)
-                    ) AS is_pinned
-	                FROM messages
-	                WHERE tenant_id = $1 AND conversation_id = $2 AND seq > $3 AND ($4::BIGINT IS NULL OR seq < $4)
-	                ORDER BY seq {seq_order}
-	                LIMIT $5
-	                "#
-            );
-            sqlx::query(&sql)
-                .bind(&tenant_id)
-                .bind(conversation_id)
-                .bind(after_seq)
-                .bind(before_seq)
-                .bind(limit)
-                .fetch_all(&self.base.pool)
-                .await
-        }
-        .db_context("Failed to query messages by seq")?;
-
-        let mut messages = Vec::with_capacity(rows.len());
-        for row in rows {
-            let mut message = self.base.row_to_message(&row)?;
-            if apply_burn_query_visibility(&mut message, include_burned_placeholder) {
-                messages.push(message);
-            }
-        }
-        if backfill_tail_page {
-            messages.reverse();
-        }
-        self.apply_current_pin_state(
-            &tenant_id,
+        queries::query_messages_by_seq(
+            self,
+            ctx,
             conversation_id,
-            user_id_from_ctx(ctx),
-            &mut messages,
+            user_id,
+            after_seq,
+            before_seq,
+            limit,
+            include_burned_placeholder,
         )
-        .await?;
-
-        Ok(messages)
+        .await
     }
 
     /// 批量窗口：单条 SQL（unnest + LATERAL）取 N 个会话的消息窗口。
@@ -930,72 +529,16 @@ impl MessageStorage for PgMessageStorage {
         newest_window: bool,
         include_burned_placeholder: bool,
     ) -> Result<Vec<(String, Vec<Message>)>> {
-        const MAX_WINDOW_CONVERSATIONS: usize = 200;
-        let tenant_id = tenant_id_from_ctx(ctx)?.to_string();
-        let limit = per_conversation_limit.clamp(1, 500);
-        let targets: Vec<(String, i64)> = targets
-            .iter()
-            .filter(|(id, _)| !id.trim().is_empty())
-            .take(MAX_WINDOW_CONVERSATIONS)
-            .cloned()
-            .collect();
-        if targets.is_empty() {
-            return Ok(Vec::new());
-        }
-        let ids: Vec<String> = targets.iter().map(|(id, _)| id.clone()).collect();
-        let after_seqs: Vec<i64> = targets.iter().map(|(_, after)| *after).collect();
-
-        // LATERAL 内 ORDER BY 方向恒定 → 每会话走索引序只读 limit 行：
-        // newest_window：seq DESC 截最新 limit 条（后统一反转为升序）；
-        // 增量：seq > after_seq 升序前 limit 条（与 QueryMessagesBySeq 一致）。
-        let projection = message_row_projection("$5");
-        let floor = visible_from_seq_sql("$1", "t.cid", "$5");
-        let sql = if newest_window {
-            format!(
-                "SELECT w.* FROM unnest($2::text[], $3::bigint[]) AS t(cid, after_seq)\nCROSS JOIN LATERAL (\nSELECT\n{projection}\nFROM messages m\nWHERE m.tenant_id = $1 AND m.conversation_id = t.cid AND m.seq > {floor}\nORDER BY m.seq DESC\nLIMIT $4\n) w",
-            )
-        } else {
-            format!(
-                "SELECT w.* FROM unnest($2::text[], $3::bigint[]) AS t(cid, after_seq)\nCROSS JOIN LATERAL (\nSELECT\n{projection}\nFROM messages m\nWHERE m.tenant_id = $1 AND m.conversation_id = t.cid AND m.seq > GREATEST(t.after_seq, {floor})\nORDER BY m.seq ASC\nLIMIT $4\n) w",
-            )
-        };
-        let uid = user_id.unwrap_or_default();
-        let rows = sqlx::query(&sql)
-            .bind(&tenant_id)
-            .bind(&ids)
-            .bind(&after_seqs)
-            .bind(limit as i64)
-            .bind(uid)
-            .fetch_all(&self.base.pool)
-            .await
-            .db_context("Failed to query conversations message windows")?;
-
-        let mut grouped: HashMap<String, Vec<Message>> = HashMap::with_capacity(ids.len());
-        for row in rows {
-            let mut message = self.base.row_to_message(&row)?;
-            if apply_burn_query_visibility(&mut message, include_burned_placeholder) {
-                grouped
-                    .entry(message.conversation_id.clone())
-                    .or_default()
-                    .push(message);
-            }
-        }
-        if newest_window {
-            // tail 形态返回 DESC，统一为 seq 升序。
-            for messages in grouped.values_mut() {
-                messages.reverse();
-            }
-        }
-        self.apply_current_pin_state_multi(&tenant_id, user_id_from_ctx(ctx), &ids, &mut grouped)
-            .await?;
-
-        Ok(ids
-            .into_iter()
-            .map(|conversation_id| {
-                let messages = grouped.remove(&conversation_id).unwrap_or_default();
-                (conversation_id, messages)
-            })
-            .collect())
+        queries::query_conversations_message_windows(
+            self,
+            ctx,
+            targets,
+            user_id,
+            per_conversation_limit,
+            newest_window,
+            include_burned_placeholder,
+        )
+        .await
     }
 
     async fn mark_plugin_card_copies(
@@ -1046,88 +589,7 @@ impl MessageStorage for PgMessageStorage {
 
     #[instrument(skip(self), fields(message_id))]
     async fn get_message(&self, ctx: &Ctx, message_id: &str) -> Result<Option<Message>> {
-        let tenant_id = tenant_id_from_ctx(ctx)?.to_string();
-        // 1. Query Database
-        // Support querying by server_id or client_msg_id
-        let row = sqlx::query(
-            r#"
-            SELECT
-                tenant_id, server_id, conversation_id, GREATEST(COALESCE((messages.extra->'serverEdit'->>'eventSeq')::bigint, 0), COALESCE((SELECT MAX(h.seq) FROM message_operation_history h WHERE h.tenant_id=messages.tenant_id AND h.conversation_id=messages.conversation_id AND h.message_id=messages.server_id AND h.operation_type='EVENT_MESSAGE_EDIT'), 0)) AS last_edit_seq, client_msg_id, sender_id, sender_name, sender_avatar,
-                channel_id, thread_id, source, seq, timestamp, conversation_type, message_type, content,
-                status, offline_push_info, extra, extensions, created_at, persisted_at, delivered_at,
-                COALESCE((
-                    SELECT jsonb_agg(
-                        jsonb_build_object(
-                            'emoji', mr.emoji,
-                            'userIds', mr.user_ids,
-                            'count', mr.count
-                        )
-                    )
-                    FROM message_reactions mr
-                    WHERE mr.tenant_id = messages.tenant_id AND mr.message_id = messages.server_id
-                ), '[]'::jsonb) AS reactions_json,
-                (
-                    SELECT jsonb_build_object('version', ps.version, 'valuesJson', ps.values_json, 'entity', ps.entity)
-                    FROM message_plugin_states ps
-                    WHERE ps.tenant_id = messages.tenant_id AND ps.server_msg_id = messages.server_id
-                ) AS plugin_shared_state,
-                EXISTS (
-                    SELECT 1 FROM pinned_messages pm
-                    WHERE pm.tenant_id = messages.tenant_id
-                      AND pm.conversation_id = messages.conversation_id
-                      AND pm.message_id = messages.server_id
-                      AND (pm.expire_at IS NULL OR pm.expire_at > CURRENT_TIMESTAMP)
-                ) AS is_pinned
-	            FROM messages
-	            WHERE tenant_id = $1 AND (server_id = $2 OR client_msg_id = $2)
-	            -- A server id match always wins: another sender's client_msg_id may equal it.
-	            ORDER BY (server_id = $2) DESC
-	            LIMIT 1
-	            "#,
-        )
-        .bind(&tenant_id)
-        .bind(message_id)
-        .fetch_optional(&self.base.pool)
-        .await
-        .db_context("Failed to get message")?;
-
-        match row {
-            Some(row) => {
-                let mut message = self.base.row_to_message(&row)?;
-                let conversation_id = message.conversation_id.clone();
-                self.apply_current_pin_state(
-                    &tenant_id,
-                    &conversation_id,
-                    user_id_from_ctx(ctx),
-                    std::slice::from_mut(&mut message),
-                )
-                .await?;
-
-                // 回填缓存（异步，不阻塞）
-                if let Some(cache) = &self.cache {
-                    let cache_clone = std::sync::Arc::clone(cache);
-                    let message_clone = message.clone();
-                    let tenant_id_clone = tenant_id.clone();
-                    tokio::spawn(async move {
-                        // 转换领域模型消息为 proto 类型
-                        let proto_msg = message_to_proto(&message_clone);
-
-                        if let Err(e) = cache_clone
-                            .cache_message(&tenant_id_clone, &proto_msg)
-                            .await
-                        {
-                            tracing::warn!(
-                                error = %e,
-                                "Failed to cache message to Redis (non-blocking)"
-                            );
-                        }
-                    });
-                }
-
-                Ok(Some(message))
-            }
-            None => Ok(None),
-        }
+        queries::get_message(self, ctx, message_id).await
     }
 
     #[instrument(skip(self), fields(message_id))]
@@ -1168,98 +630,7 @@ impl MessageStorage for PgMessageStorage {
         message_id: &str,
         updates: MessageUpdate,
     ) -> Result<()> {
-        let tenant_id = tenant_id_from_ctx(ctx)?;
-        // 使用 QueryBuilder 构建动态 UPDATE 语句
-        let mut query = sqlx::QueryBuilder::new("UPDATE messages SET ");
-        let mut has_updates = false;
-
-        // 使用 separated 来添加逗号分隔的 SET 子句
-        let mut separated = query.separated(", ");
-
-        if let Some(is_recalled) = updates.is_recalled
-            && is_recalled
-        {
-            separated.push("status = ");
-            separated.push_bind(MessageStatus::Recalled as i32);
-            has_updates = true;
-        }
-        if updates.recalled_at.is_some() {
-            // init_v2 messages 无 recalled_at 列，忽略
-        }
-        if let Some(_read_by) = updates.read_by {
-            // read_by moved to message_read_records table
-            // separated.push("read_by = ");
-            // ...
-            // has_updates = true;
-        }
-        if let Some(_operations) = updates.operations {
-            // operations moved to message_operation_history table
-            // separated.push("operations = ");
-            // ...
-            // has_updates = true;
-        }
-        if let Some(_visibility) = updates.visibility {
-            // visibility moved to message_visibility table
-            // separated.push(r#"visibility = COALESCE(visibility, '{}'::jsonb) || "#);
-            // ...
-            // has_updates = true;
-        }
-        if let Some(attributes) = updates.attributes {
-            // 更新 extra 中的 attributes（需要合并到 extra JSONB）
-            separated.push(r#"extra = COALESCE(extra, '{}'::jsonb) || "#);
-            let attrs_json: HashMap<String, Value> = attributes
-                .into_iter()
-                .map(|(k, v)| (k, Value::String(v)))
-                .collect();
-            separated.push_bind(serde_json::to_value(&attrs_json)?);
-            separated.push("::jsonb");
-            has_updates = true;
-        }
-        if let Some(tags) = updates.tags {
-            // 更新 extra 中的 tags
-            separated
-                .push(r#"extra = COALESCE(extra, '{}'::jsonb) || jsonb_build_object('tags', "#);
-            separated.push_bind(serde_json::to_value(&tags)?);
-            separated.push(")");
-            has_updates = true;
-        }
-        if let Some(status) = updates.status {
-            separated.push("status = ");
-            separated.push_bind(status);
-            has_updates = true;
-        }
-        if updates.reactions.is_some() {
-            // init_v2: reactions 在 message_reactions 表，不更新 messages 列
-        }
-
-        if !has_updates {
-            return Ok(());
-        }
-
-        // 添加 WHERE 子句
-        query.push(" WHERE tenant_id = ");
-        query.push_bind(tenant_id);
-        query.push(" AND server_id = ");
-        query.push_bind(message_id);
-
-        query
-            .build()
-            .execute(&self.base.pool)
-            .await
-            .db_context("Failed to update message")?;
-
-        // 更新后清除缓存
-        // 注意：需要 conversation_id 才能清除缓存，但这里只有 message_id
-        // 实际生产环境可以维护 message_id -> conversation_id 的映射，或通过查询获取
-        // 这里暂时不实现缓存失效，因为需要额外的查询开销
-        if self.cache.is_some() {
-            tracing::trace!(
-                message_id = %message_id,
-                "Message updated, cache invalidation skipped (requires conversation_id query)"
-            );
-        }
-
-        Ok(())
+        writes::update_message(self, ctx, message_id, updates).await
     }
 
     #[instrument(skip(self, message_ids), fields(user_id, visibility))]
@@ -1270,32 +641,7 @@ impl MessageStorage for PgMessageStorage {
         user_id: &str,
         visibility: VisibilityStatus,
     ) -> Result<usize> {
-        let tenant_id = tenant_id_from_ctx(ctx)?;
-        if message_ids.is_empty() {
-            return Ok(0);
-        }
-
-        let vis_int = visibility as i32;
-
-        let result = sqlx::query(
-            r#"
-	            INSERT INTO message_visibility (tenant_id, message_id, user_id, scope, visibility_status, changed_at)
-	            SELECT m.tenant_id, m.server_id, $1, 1, $2, CURRENT_TIMESTAMP
-	            FROM messages m
-	            WHERE m.tenant_id = $3 AND m.server_id = ANY($4)
-	            ON CONFLICT (tenant_id, message_id, user_id, scope)
-	            DO UPDATE SET visibility_status = EXCLUDED.visibility_status, changed_at = CURRENT_TIMESTAMP
-	            "#,
-        )
-        .bind(user_id)
-        .bind(vis_int)
-        .bind(tenant_id)
-        .bind(message_ids)
-        .execute(&self.base.pool)
-        .await
-        .db_context("Failed to batch update visibility")?;
-
-        Ok(result.rows_affected() as usize)
+        writes::batch_update_visibility(self, ctx, message_ids, user_id, visibility).await
     }
 
     #[instrument(skip(self), fields(conversation_id))]
@@ -1307,42 +653,7 @@ impl MessageStorage for PgMessageStorage {
         start_time: Option<DateTime<Utc>>,
         end_time: Option<DateTime<Utc>>,
     ) -> Result<i64> {
-        let tenant_id = tenant_id_from_ctx(ctx)?;
-        let start_ts = start_time.unwrap_or_else(|| Utc::now() - chrono::Duration::days(7));
-        let end_ts = end_time.unwrap_or(Utc::now());
-
-        // 修复：使用独立的查询构建器，避免参数绑定冲突
-        let query_builder =
-            sqlx::QueryBuilder::new("SELECT COUNT(*) FROM messages WHERE tenant_id = ");
-        let mut query = query_builder;
-        query.push_bind(tenant_id);
-        query.push(" AND conversation_id = ");
-        query.push_bind(conversation_id);
-        query.push(" AND timestamp >= ");
-        query.push_bind(start_ts);
-        query.push(" AND timestamp <= ");
-        query.push_bind(end_ts);
-
-        if let Some(uid) = user_id {
-            // Filter out hidden/deleted messages for the user
-            query.push(" AND NOT EXISTS (");
-            query.push("SELECT 1 FROM message_visibility mv ");
-            query.push("WHERE mv.tenant_id = messages.tenant_id ");
-            query.push("AND mv.message_id = messages.server_id ");
-            query.push("AND mv.visibility_status IN (1, 2) ");
-            query.push("AND (mv.scope = 2 OR (mv.scope = 1 AND mv.user_id = ");
-            query.push_bind(uid);
-            query.push(")))");
-        }
-
-        let count: i64 = query
-            .build()
-            .fetch_one(&self.base.pool)
-            .await
-            .map(|row| row.get::<i64, _>(0))
-            .db_context("Failed to count messages")?;
-
-        Ok(count)
+        queries::count_messages(self, ctx, conversation_id, user_id, start_time, end_time).await
     }
 
     #[instrument(skip(self, filters), fields(filter_count = filters.len()))]
@@ -1354,189 +665,7 @@ impl MessageStorage for PgMessageStorage {
         end_time: Option<DateTime<Utc>>,
         limit: i32,
     ) -> Result<Vec<Message>> {
-        let tenant_id = tenant_id_from_ctx(ctx)?;
-        let start_ts = start_time.unwrap_or_else(|| Utc::now() - chrono::Duration::days(7));
-        let end_ts = end_time.unwrap_or(Utc::now());
-        let limit = limit.clamp(1, 1000);
-
-        let mut query = sqlx::QueryBuilder::new(
-            r#"
-            SELECT
-                tenant_id, server_id, conversation_id, GREATEST(COALESCE((messages.extra->'serverEdit'->>'eventSeq')::bigint, 0), COALESCE((SELECT MAX(h.seq) FROM message_operation_history h WHERE h.tenant_id=messages.tenant_id AND h.conversation_id=messages.conversation_id AND h.message_id=messages.server_id AND h.operation_type='EVENT_MESSAGE_EDIT'), 0)) AS last_edit_seq, client_msg_id, sender_id, sender_name, sender_avatar,
-                channel_id, thread_id, source, seq, timestamp, conversation_type, message_type, content,
-                status, offline_push_info, extra, extensions, created_at, persisted_at, delivered_at,
-                COALESCE((
-                    SELECT jsonb_agg(
-                        jsonb_build_object(
-                            'emoji', mr.emoji,
-                            'userIds', mr.user_ids,
-                            'count', mr.count
-                        )
-                        ORDER BY mr.last_updated ASC
-                    )
-                    FROM message_reactions mr
-                    WHERE mr.tenant_id = messages.tenant_id
-                      AND mr.message_id = messages.server_id
-                ), '[]'::jsonb) AS reactions_json,
-                (
-                    SELECT jsonb_build_object('version', ps.version, 'valuesJson', ps.values_json, 'entity', ps.entity)
-                    FROM message_plugin_states ps
-                    WHERE ps.tenant_id = messages.tenant_id AND ps.server_msg_id = messages.server_id
-                ) AS plugin_shared_state,
-                EXISTS (
-                    SELECT 1 FROM pinned_messages pm
-                    WHERE pm.tenant_id = messages.tenant_id
-                      AND pm.conversation_id = messages.conversation_id
-                      AND pm.message_id = messages.server_id
-                      AND (pm.expire_at IS NULL OR pm.expire_at > CURRENT_TIMESTAMP)
-                ) AS is_pinned
-            FROM messages
-            WHERE tenant_id =
-            "#,
-        );
-        query.push_bind(tenant_id);
-        query.push(" AND timestamp >= ");
-        query.push_bind(start_ts);
-        query.push(" AND timestamp <= ");
-        query.push_bind(end_ts);
-
-        for filter in filters {
-            let field = filter.field.trim();
-            let value = filter.value.trim();
-            if field.is_empty() || value.is_empty() {
-                continue;
-            }
-            match field {
-                "tenant_id" => {
-                    if value != tenant_id {
-                        query.push(" AND 1 = 0");
-                    }
-                }
-                "conversation_id" => {
-                    query.push(" AND conversation_id = ");
-                    query.push_bind(value);
-                }
-                "sender_id" => {
-                    query.push(" AND sender_id = ");
-                    query.push_bind(value);
-                }
-                "channel_id" => {
-                    query.push(" AND channel_id = ");
-                    query.push_bind(value);
-                }
-                "client_msg_id" => {
-                    query.push(" AND client_msg_id = ");
-                    query.push_bind(value);
-                }
-                "server_id" | "message_id" => {
-                    query.push(" AND server_id = ");
-                    query.push_bind(value);
-                }
-                "message_type" => {
-                    if let Ok(v) = value.parse::<i32>() {
-                        query.push(" AND message_type = ");
-                        query.push_bind(v);
-                    }
-                }
-                "conversation_type" => {
-                    if let Ok(v) = value.parse::<i32>() {
-                        query.push(" AND conversation_type = ");
-                        query.push_bind(v);
-                    }
-                }
-                "source" => {
-                    if let Ok(v) = value.parse::<i32>() {
-                        query.push(" AND source = ");
-                        query.push_bind(v);
-                    }
-                }
-                "status" => {
-                    if let Ok(v) = value.parse::<i32>() {
-                        query.push(" AND status = ");
-                        query.push_bind(v);
-                    }
-                }
-                "is_recalled" => {
-                    let val = matches!(
-                        value.to_ascii_lowercase().as_str(),
-                        "true" | "1" | "yes" | "y"
-                    );
-                    if val {
-                        query.push(" AND status = ");
-                        query.push_bind(MessageStatus::Recalled as i32);
-                    } else {
-                        query.push(" AND status != ");
-                        query.push_bind(MessageStatus::Recalled as i32);
-                    }
-                }
-                "seq_after" | "after_seq" | "conversation_seq_after" => {
-                    if let Ok(v) = value.parse::<i64>() {
-                        query.push(" AND seq > ");
-                        query.push_bind(v);
-                    }
-                }
-                "seq_from" | "seq_ge" | "conversation_seq_from" => {
-                    if let Ok(v) = value.parse::<i64>() {
-                        query.push(" AND seq >= ");
-                        query.push_bind(v);
-                    }
-                }
-                "seq_before" | "before_seq" | "conversation_seq_before" => {
-                    if let Ok(v) = value.parse::<i64>() {
-                        query.push(" AND seq < ");
-                        query.push_bind(v);
-                    }
-                }
-                "seq_to" | "seq_le" | "conversation_seq_to" => {
-                    if let Ok(v) = value.parse::<i64>() {
-                        query.push(" AND seq <= ");
-                        query.push_bind(v);
-                    }
-                }
-                _ => {
-                    tracing::trace!(field, "忽略未支持的消息搜索过滤字段");
-                }
-            }
-        }
-
-        query.push(" ORDER BY timestamp DESC, seq DESC NULLS LAST LIMIT ");
-        query.push_bind(limit);
-
-        let rows = query
-            .build()
-            .fetch_all(&self.base.pool)
-            .await
-            .db_context("Failed to search messages")?;
-
-        let mut messages = Vec::with_capacity(rows.len());
-        for row in rows {
-            messages.push(self.base.row_to_message(&row)?);
-        }
-        let mut indexes_by_conversation: HashMap<String, Vec<usize>> = HashMap::new();
-        for (index, message) in messages.iter().enumerate() {
-            indexes_by_conversation
-                .entry(message.conversation_id.clone())
-                .or_default()
-                .push(index);
-        }
-        for (conversation_id, indexes) in indexes_by_conversation {
-            let mut subset: Vec<Message> = indexes
-                .iter()
-                .map(|index| messages[*index].clone())
-                .collect();
-            self.apply_current_pin_state(
-                tenant_id,
-                &conversation_id,
-                user_id_from_ctx(ctx),
-                &mut subset,
-            )
-            .await?;
-            for (index, message) in indexes.into_iter().zip(subset.into_iter()) {
-                messages[index].extra = message.extra;
-            }
-        }
-
-        Ok(messages)
+        search::search_messages(self, ctx, filters, start_time, end_time, limit).await
     }
 
     #[instrument(skip(self, attributes, tags), fields(message_id))]
@@ -1547,41 +676,7 @@ impl MessageStorage for PgMessageStorage {
         attributes: HashMap<String, String>,
         tags: Vec<String>,
     ) -> Result<()> {
-        let tenant_id = tenant_id_from_ctx(ctx)?;
-        // 更新 extra JSONB 中的 attributes 和 tags
-        let mut extra_updates = serde_json::Map::new();
-
-        // 添加 attributes
-        for (k, v) in &attributes {
-            extra_updates.insert(k.clone(), serde_json::Value::String(v.clone()));
-        }
-
-        // 添加 tags
-        if !tags.is_empty() {
-            extra_updates.insert(
-                "tags".to_string(),
-                serde_json::Value::Array(
-                    tags.iter()
-                        .map(|t| serde_json::Value::String(t.clone()))
-                        .collect(),
-                ),
-            );
-        }
-
-        sqlx::query(
-            r#"
-	            UPDATE messages SET extra = COALESCE(extra, '{}'::jsonb) || $1::jsonb
-	            WHERE tenant_id = $2 AND server_id = $3
-	            "#,
-        )
-        .bind(serde_json::to_value(&extra_updates)?)
-        .bind(tenant_id)
-        .bind(message_id)
-        .execute(&self.base.pool)
-        .await
-        .db_context("Failed to update message attributes")?;
-
-        Ok(())
+        writes::update_message_attributes(self, ctx, message_id, attributes, tags).await
     }
 
     #[instrument(skip(self))]
@@ -1952,83 +1047,7 @@ impl MessageStorage for PgMessageStorage {
         limit: i32,
         offset: i64,
     ) -> Result<(Vec<Event>, bool)> {
-        let tenant_id = tenant_id_from_ctx(ctx)?;
-        let limit = limit.clamp(1, 500);
-        let offset = offset.max(0);
-
-        let message_row = sqlx::query(
-            r#"
-            SELECT tenant_id, conversation_id, seq
-            FROM messages
-            WHERE tenant_id = $1
-              AND (server_id = $2 OR client_msg_id = $2)
-            LIMIT 1
-            "#,
-        )
-        .bind(tenant_id)
-        .bind(message_id)
-        .fetch_optional(&self.base.pool)
-        .await
-        .db_context("query message coordinate for event chain")?;
-
-        let Some(message_row) = message_row else {
-            return Ok((Vec::new(), false));
-        };
-        let message_tenant_id: String = message_row
-            .try_get("tenant_id")
-            .db_context("message tenant_id")?;
-        let conversation_id: String = message_row
-            .try_get("conversation_id")
-            .db_context("message conversation_id")?;
-        let message_seq: Option<i64> = message_row.try_get("seq").db_context("message seq")?;
-        let Some(message_seq) = message_seq.filter(|seq| *seq > 0) else {
-            return Ok((Vec::new(), false));
-        };
-
-        let event_type_filter: Vec<i32> = event_types
-            .unwrap_or_default()
-            .iter()
-            .map(|event_type| event_type_to_proto_i32(*event_type))
-            .filter(|event_type| *event_type != 0)
-            .collect();
-        if event_types.is_some() && event_type_filter.is_empty() {
-            return Ok((Vec::new(), false));
-        }
-
-        let mut b = sqlx::QueryBuilder::new(
-            "SELECT seq, event_type, created_at, operator_id, request_id, event_seq, payload FROM events WHERE tenant_id = ",
-        );
-        b.push_bind(&message_tenant_id);
-        b.push(" AND conversation_id = ");
-        b.push_bind(&conversation_id);
-        b.push(" AND (seq = ");
-        b.push_bind(message_seq);
-        b.push(" OR event_seq = ");
-        b.push_bind(message_seq);
-        b.push(")");
-        if !event_type_filter.is_empty() {
-            b.push(" AND event_type = ANY(");
-            b.push_bind(event_type_filter);
-            b.push(")");
-        }
-        b.push(" ORDER BY seq ASC LIMIT ");
-        b.push_bind(limit + 1);
-        b.push(" OFFSET ");
-        b.push_bind(offset);
-
-        let rows = b
-            .build()
-            .fetch_all(&self.base.pool)
-            .await
-            .db_context("query message event chain")?;
-
-        let has_more = rows.len() as i32 > limit;
-        let mut events = Vec::with_capacity(rows.len().min(limit as usize));
-        for row in rows.into_iter().take(limit as usize) {
-            events.push(domain_event_from_events_row(&row, &conversation_id)?);
-        }
-
-        Ok((events, has_more))
+        events::query_message_events(self, ctx, message_id, event_types, limit, offset).await
     }
 
     #[instrument(
@@ -2045,129 +1064,17 @@ impl MessageStorage for PgMessageStorage {
         limit: i32,
         event_type_filter: Vec<i32>,
     ) -> Result<Vec<Event>> {
-        let limit = limit.clamp(1, 500);
-
-        let mut b = sqlx::QueryBuilder::new(
-            "SELECT seq, event_type, created_at, operator_id, request_id, event_seq, payload FROM events WHERE tenant_id = ",
-        );
-        b.push_bind(tenant_id);
-        b.push(" AND conversation_id = ");
-        b.push_bind(conversation_id);
-        b.push(" AND seq > ");
-        b.push_bind(after_seq);
-
-        // events 行存的是整条消息 payload，客户端会据此materialize出消息——所以它和
-        // 消息查询一样要守成员历史下限，否则时间线挡住了、事件回放又把同样的内容送了回去。
-        // 用户身份取自 ctx（这里原先直接 `let _ = ctx;` 丢掉了它），因此不必改 proto。
-        // 与消息查询一致地失败关闭：查不到参与者行 = 此刻不在这个会话里，一条都不给。
-        let viewer_id = user_id_from_ctx(ctx);
-        if !viewer_id.is_empty() {
-            b.push(" AND seq > COALESCE((SELECT GREATEST(cp.visible_from_seq, cp.history_cleared_through_seq, c.history_cleared_through_seq) FROM conversation_participants cp JOIN conversations c USING (tenant_id, conversation_id) WHERE cp.tenant_id = ");
-            b.push_bind(tenant_id);
-            b.push(" AND cp.conversation_id = ");
-            b.push_bind(conversation_id);
-            b.push(" AND cp.user_id = ");
-            b.push_bind(viewer_id.to_string());
-            b.push("), ");
-            b.push_bind(i64::MAX);
-            b.push(")");
-            // The archived send event still carries the original body. A user who explicitly
-            // requests message events must not bypass a conversation-wide delete.
-            b.push(" AND (event_type <> ");
-            b.push_bind(flare_proto::common::EventType::EventMessage as i32);
-            b.push(" OR NOT EXISTS (SELECT 1 FROM messages m JOIN message_visibility mv ON mv.tenant_id = m.tenant_id AND mv.message_id = m.server_id WHERE m.tenant_id = events.tenant_id AND m.conversation_id = events.conversation_id AND m.seq = events.seq AND mv.scope = 2 AND mv.visibility_status IN (1, 2)))");
-        }
-        if before_seq > 0 {
-            b.push(" AND seq < ");
-            b.push_bind(before_seq);
-        }
-        if !event_type_filter.is_empty() {
-            b.push(" AND event_type = ANY(");
-            b.push_bind(event_type_filter);
-            b.push(")");
-        }
-        b.push(" ORDER BY seq ASC LIMIT ");
-        b.push_bind(limit);
-
-        let rows = b
-            .build()
-            .fetch_all(&self.base.pool)
-            .await
-            .db_context("query events by conversation seq")?;
-
-        let mut out = Vec::with_capacity(rows.len());
-        for row in rows {
-            let seq: i64 = row.try_get("seq").db_context("row seq")?;
-            let event_type: i32 = row.try_get("event_type").db_context("row event_type")?;
-            let created_at: DateTime<Utc> =
-                row.try_get("created_at").db_context("row created_at")?;
-            let operator_id: String = row
-                .try_get::<Option<String>, _>("operator_id")
-                .db_context("row operator_id")?
-                .unwrap_or_default();
-            let request_id: Option<String> = row.try_get("request_id").ok();
-            let event_seq: Option<i64> = row.try_get("event_seq").ok();
-            let payload: Vec<u8> = row.try_get("payload").unwrap_or_default();
-
-            let proto_ev = match proto_event_from_events_row(
-                conversation_id,
-                seq,
-                event_type,
-                created_at,
-                operator_id,
-                request_id.clone(),
-                event_seq,
-                &payload,
-            ) {
-                Ok(ev) => ev,
-                Err(e) => {
-                    tracing::warn!(
-                        error = %e,
-                        conversation_id = %conversation_id,
-                        seq,
-                        "proto_event_from_events_row failed; returning shell Event"
-                    );
-                    flare_proto::common::Event {
-                        conversation_id: conversation_id.to_string(),
-                        conversation_seq: seq as u64,
-                        r#type: event_type,
-                        created_at: created_at.timestamp_millis(),
-                        event_id: format!("{conversation_id}:{seq}"),
-                        request_id,
-                        ..Default::default()
-                    }
-                }
-            };
-            out.push(proto_ev);
-        }
-        if !viewer_id.is_empty() {
-            // The stored edit payload, rather than event_seq, carries its target message ID.
-            let edit_targets: Vec<_> = out
-                .iter()
-                .filter_map(|event| match event.payload.as_ref() {
-                    Some(ProtoEventPayload::Edit(edit)) => Some(edit.server_msg_id.clone()),
-                    _ => None,
-                })
-                .collect();
-            if !edit_targets.is_empty() {
-                let hidden_message_ids = sqlx::query_scalar::<_, String>(
-                    r#"
-                    SELECT message_id FROM message_visibility
-                    WHERE tenant_id = $1 AND message_id = ANY($2)
-                      AND scope = 2 AND visibility_status IN (1, 2)
-                    "#,
-                )
-                .bind(tenant_id)
-                .bind(edit_targets)
-                .fetch_all(&self.base.pool)
-                .await
-                .db_context("query visibility of replayed message edits")?
-                .into_iter()
-                .collect();
-                redact_deleted_edit_events(&mut out, &hidden_message_ids);
-            }
-        }
-        Ok(out.iter().map(event_from_proto).collect())
+        events::query_events(
+            self,
+            ctx,
+            tenant_id,
+            conversation_id,
+            after_seq,
+            before_seq,
+            limit,
+            event_type_filter,
+        )
+        .await
     }
 
     #[instrument(skip(self), fields(tenant_id, conversation_id))]
@@ -2193,50 +1100,7 @@ impl MessageStorage for PgMessageStorage {
         ctx: &Ctx,
         conversation_id: &str,
     ) -> Result<Option<ConversationMessageHead>> {
-        let tenant_id = tenant_id_from_ctx(ctx)?;
-        // 消息与事件共用同一会话 seq 计数器，max_seq 必须取两表 GREATEST，
-        // 否则事件占据高位时（如已读回执晚于最后一条消息）水位偏低撞号。
-        let row = sqlx::query(
-            r#"
-            SELECT m.seq AS msg_seq, m.server_id, m.timestamp, e.ev_max
-            FROM (
-                SELECT MAX(seq) AS ev_max
-                FROM events
-                WHERE tenant_id = $1 AND conversation_id = $2
-            ) e
-            LEFT JOIN LATERAL (
-                -- 按 created_at DESC(= 压缩 hypertable 的 orderby 列)取最新一条:
-                -- 可走 chunk 时间排除 + 压缩段 min/max 元数据,O(1) 级;而 ORDER BY seq DESC
-                -- 因 seq 不在压缩 orderby,压缩 chunk 需全解压再排序(十万群实测 76-510ms,
-                -- 曾致 seq floor RPC 800ms 超时降级 plain INCR)。max_seq 仍取与 ev_max 的
-                -- GREATEST:events 是持久事件流的权威高水位(含所有消息 seq + 事件 seq),
-                -- 即便"最新 by 时间"与"最高 seq"因时钟偏斜偶有出入,ev_max 也兜住不会偏低。
-                SELECT seq, server_id, timestamp
-                FROM messages
-                WHERE tenant_id = $1 AND conversation_id = $2
-                ORDER BY created_at DESC NULLS LAST
-                LIMIT 1
-            ) m ON TRUE
-            "#,
-        )
-        .bind(tenant_id)
-        .bind(conversation_id)
-        .fetch_one(&self.base.pool)
-        .await
-        .db_context("get_conversation_message_head")?;
-
-        let msg_seq: Option<i64> = row.try_get("msg_seq").ok().flatten();
-        let ev_max: Option<i64> = row.try_get("ev_max").ok().flatten();
-        if msg_seq.is_none() && ev_max.is_none() {
-            return Ok(None);
-        }
-        let last_message_id: String = row.try_get("server_id").unwrap_or_default();
-        let last_at: Option<DateTime<Utc>> = row.try_get("timestamp").ok();
-        Ok(Some(ConversationMessageHead {
-            max_seq: msg_seq.unwrap_or(0).max(ev_max.unwrap_or(0)),
-            last_message_id,
-            last_at,
-        }))
+        snapshot::get_conversation_message_head(self, ctx, conversation_id).await
     }
 
     #[instrument(skip(self), fields(tenant_id, user_id, conversation_id))]
@@ -2247,32 +1111,7 @@ impl MessageStorage for PgMessageStorage {
         user_id: &str,
         conversation_id: &str,
     ) -> Result<Option<crate::domain::model::SyncCursor>> {
-        let _ = ctx;
-        let row = sqlx::query(
-            r#"
-            SELECT user_id, conversation_id, last_synced_seq, last_synced_ts
-            FROM user_sync_cursor
-            WHERE tenant_id = $1 AND user_id = $2 AND conversation_id = $3
-            "#,
-        )
-        .bind(tenant_id)
-        .bind(user_id)
-        .bind(conversation_id)
-        .fetch_optional(&self.base.pool)
-        .await
-        .db_context("get sync cursor")?;
-
-        Ok(row.map(|row| crate::domain::model::SyncCursor {
-            user_id: row
-                .try_get("user_id")
-                .unwrap_or_else(|_| user_id.to_string()),
-            conversation_id: row
-                .try_get("conversation_id")
-                .unwrap_or_else(|_| conversation_id.to_string()),
-            last_seq: row.try_get("last_synced_seq").unwrap_or_default(),
-            last_message_id: 0,
-            last_timestamp: row.try_get("last_synced_ts").unwrap_or_default(),
-        }))
+        snapshot::get_sync_cursor(self, ctx, tenant_id, user_id, conversation_id).await
     }
 
     #[instrument(skip(self), fields(tenant_id, user_id))]
@@ -2284,108 +1123,15 @@ impl MessageStorage for PgMessageStorage {
         conversation_ids: &[String],
         messages_per_conversation: i32,
     ) -> Result<Vec<(String, Vec<Message>, i64)>> {
-        let _ = ctx; // 上下文用于日志追踪
-
-        let limit = messages_per_conversation.clamp(1, 100); // 限制范围 1-100
-        let mut results = Vec::new();
-
-        // conversation_ids 为空时，按最近活跃会话回填快照（避免冷启动永远空列表）
-        let target_conversation_ids: Vec<String> = if conversation_ids.is_empty() {
-            let rows = sqlx::query(
-                r#"
-	                SELECT conversation_id
-	                FROM messages
-	                WHERE tenant_id = $1
-	                GROUP BY conversation_id
-	                ORDER BY MAX(seq) DESC
-	                LIMIT $2
-	                "#,
-            )
-            .bind(tenant_id)
-            .bind(limit)
-            .fetch_all(&self.base.pool)
-            .await
-            .db_context("Failed to query recent conversations for sync snapshot")?;
-
-            rows.into_iter()
-                .filter_map(|row| row.try_get::<String, _>("conversation_id").ok())
-                .collect()
-        } else {
-            conversation_ids.to_vec()
-        };
-
-        // 对每个会话查询最新的消息
-        for conversation_id in &target_conversation_ids {
-            // 查询会话内最新的消息
-            let rows = sqlx::query(
-                r#"
-                SELECT
-                    tenant_id, server_id, conversation_id, GREATEST(COALESCE((messages.extra->'serverEdit'->>'eventSeq')::bigint, 0), COALESCE((SELECT MAX(h.seq) FROM message_operation_history h WHERE h.tenant_id=messages.tenant_id AND h.conversation_id=messages.conversation_id AND h.message_id=messages.server_id AND h.operation_type='EVENT_MESSAGE_EDIT'), 0)) AS last_edit_seq, client_msg_id, sender_id, sender_name, sender_avatar,
-                    channel_id, thread_id, source, seq, timestamp, conversation_type, message_type, content,
-                    status, offline_push_info, extra, extensions, created_at, persisted_at, delivered_at,
-                    COALESCE((
-                        SELECT jsonb_agg(
-                            jsonb_build_object(
-                                'emoji', mr.emoji,
-                                'userIds', mr.user_ids,
-                                'count', mr.count
-                            )
-                        )
-                        FROM message_reactions mr
-                        WHERE mr.tenant_id = messages.tenant_id AND mr.message_id = messages.server_id
-                    ), '[]'::jsonb) AS reactions_json,
-                    (
-                        SELECT jsonb_build_object('version', ps.version, 'valuesJson', ps.values_json, 'entity', ps.entity)
-                        FROM message_plugin_states ps
-                        WHERE ps.tenant_id = messages.tenant_id AND ps.server_msg_id = messages.server_id
-                    ) AS plugin_shared_state,
-                    EXISTS (
-                        SELECT 1 FROM pinned_messages pm
-                        WHERE pm.tenant_id = messages.tenant_id
-                          AND pm.conversation_id = messages.conversation_id
-                          AND pm.message_id = messages.server_id
-                          AND (pm.expire_at IS NULL OR pm.expire_at > CURRENT_TIMESTAMP)
-                    ) AS is_pinned
-	                FROM messages
-	                WHERE tenant_id = $1 AND conversation_id = $2
-	                ORDER BY seq DESC
-	                LIMIT $3
-	                "#,
-            )
-            .bind(tenant_id)
-            .bind(conversation_id)
-            .bind(limit)
-            .fetch_all(&self.base.pool)
-            .await
-            .db_context("Failed to query sync snapshot messages")?;
-
-            let mut messages = Vec::with_capacity(rows.len());
-            let mut max_seq = 0;
-
-            for row in rows {
-                let mut message = self.base.row_to_message(&row)?;
-                if !apply_burn_query_visibility(&mut message, false) {
-                    continue;
-                }
-                let seq_i64 = message.conversation_seq as i64;
-                max_seq = max_seq.max(seq_i64);
-                messages.push(message);
-            }
-            self.apply_current_pin_state(
-                tenant_id,
-                conversation_id,
-                user_id_from_ctx(ctx),
-                &mut messages,
-            )
-            .await?;
-
-            // 反转顺序，使最旧的消息在前
-            messages.reverse();
-
-            results.push((conversation_id.clone(), messages, max_seq));
-        }
-
-        Ok(results)
+        snapshot::get_sync_snapshot(
+            self,
+            ctx,
+            tenant_id,
+            _user_id,
+            conversation_ids,
+            messages_per_conversation,
+        )
+        .await
     }
 
     #[instrument(skip(self), fields(tenant_id, user_id, conversation_id))]
@@ -2399,239 +1145,24 @@ impl MessageStorage for PgMessageStorage {
         last_synced_ts: i64,
         device_id: Option<&str>,
     ) -> Result<()> {
-        let _ = ctx;
-        sqlx::query(
-            r#"
-            INSERT INTO user_sync_cursor (
-                tenant_id, user_id, conversation_id, last_synced_seq,
-                last_synced_ts, device_id, updated_at
-            )
-            VALUES ($1, $2, $3, $4, $5, $6, CURRENT_TIMESTAMP)
-            ON CONFLICT (tenant_id, user_id, conversation_id)
-            DO UPDATE SET
-                last_synced_seq = EXCLUDED.last_synced_seq,
-                last_synced_ts = EXCLUDED.last_synced_ts,
-                device_id = EXCLUDED.device_id,
-                updated_at = CURRENT_TIMESTAMP
-            "#,
+        snapshot::update_sync_cursor(
+            self,
+            ctx,
+            tenant_id,
+            user_id,
+            conversation_id,
+            last_synced_seq,
+            last_synced_ts,
+            device_id,
         )
-        .bind(tenant_id)
-        .bind(user_id)
-        .bind(conversation_id)
-        .bind(last_synced_seq)
-        .bind(last_synced_ts)
-        .bind(device_id)
-        .execute(&self.base.pool)
         .await
-        .db_context("update sync cursor")?;
-        Ok(())
     }
 }
 
+mod events;
+mod queries;
+mod search;
+mod snapshot;
 #[cfg(test)]
-mod tests {
-    use std::sync::Arc;
-
-    use super::{CONVERSATION_EVENT_HIGH_WATER_SQL, PgMessageStorage};
-    use crate::domain::repository::message_storage::MessageStorage;
-    use crate::infrastructure::persistence::postgres_base::PostgresBaseStorage;
-    use flare_im_core_contracts::Ctx;
-    use flare_im_server_runtime::context::Context;
-    use flare_im_server_runtime::error::{ErrorCode, FlareError, Result};
-
-    #[test]
-    fn conversation_high_water_uses_durable_event_stream() {
-        assert!(CONVERSATION_EVENT_HIGH_WATER_SQL.contains("FROM events"));
-        assert!(!CONVERSATION_EVENT_HIGH_WATER_SQL.contains("FROM messages"));
-    }
-
-    #[test]
-    fn replay_masks_only_edits_of_globally_deleted_messages_and_keeps_their_seq() {
-        use super::{ProtoEvent, ProtoEventPayload, redact_deleted_edit_events};
-        use flare_proto::common::message_content::Content;
-        use flare_proto::common::{
-            EventType, MessageContent, MessageDeleteEvent, MessageEditEvent, ReactionEvent,
-            TextContent,
-        };
-        use std::collections::HashSet;
-
-        let edit = |seq, id: &str| ProtoEvent {
-            conversation_seq: seq,
-            r#type: EventType::EventMessageEdit as i32,
-            payload: Some(ProtoEventPayload::Edit(MessageEditEvent {
-                server_msg_id: id.into(),
-                reason: "private edit reason".into(),
-                new_content: Some(MessageContent {
-                    content: Some(Content::Text(TextContent {
-                        text: "edited body".into(),
-                        ..Default::default()
-                    })),
-                }),
-                ..Default::default()
-            })),
-            ..Default::default()
-        };
-        let mut events = [
-            edit(21, "hidden"),
-            edit(22, "visible"),
-            ProtoEvent {
-                payload: Some(ProtoEventPayload::Delete(MessageDeleteEvent {
-                    server_msg_id: "hidden".into(),
-                    ..Default::default()
-                })),
-                ..Default::default()
-            },
-            ProtoEvent {
-                payload: Some(ProtoEventPayload::Reaction(ReactionEvent {
-                    server_msg_id: "hidden".into(),
-                    ..Default::default()
-                })),
-                ..Default::default()
-            },
-        ];
-        redact_deleted_edit_events(&mut events, &HashSet::from(["hidden".into()]));
-        assert_eq!(events[0].conversation_seq, 21);
-        assert_eq!(events[0].r#type, EventType::EventMessageEdit as i32);
-        assert!(events[0].payload.is_none());
-        assert!(matches!(
-            events[1].payload,
-            Some(ProtoEventPayload::Edit(_))
-        ));
-        assert!(matches!(
-            events[2].payload,
-            Some(ProtoEventPayload::Delete(_))
-        ));
-        assert!(matches!(
-            events[3].payload,
-            Some(ProtoEventPayload::Reaction(_))
-        ));
-    }
-
-    fn storage() -> PgMessageStorage {
-        // 端口 1 不监听：真正发出的查询会是连接错误，不会是参数错误。
-        let pool = sqlx::postgres::PgPoolOptions::new()
-            .acquire_timeout(std::time::Duration::from_millis(200))
-            .connect_lazy("postgres://flare@127.0.0.1:1/none")
-            .expect("lazy pool");
-        PgMessageStorage::new(
-            PostgresBaseStorage { pool, cache: None },
-            None,
-            None,
-        )
-    }
-
-    /// 读接口的几种代表：经 `tenant_id_from_ctx` 的、以及以前各自写 `unwrap_or("0")` 的三处。
-    async fn reads(
-        storage: &PgMessageStorage,
-        ctx: &Ctx,
-    ) -> Vec<(&'static str, Result<()>)> {
-        vec![
-            (
-                "get_message",
-                storage.get_message(ctx, "m1").await.map(drop),
-            ),
-            ("list_all_tags", storage.list_all_tags(ctx).await.map(drop)),
-            (
-                "count_messages",
-                storage
-                    .count_messages(ctx, "c1", None, None, None)
-                    .await
-                    .map(drop),
-            ),
-            (
-                "search_messages",
-                storage
-                    .search_messages(ctx, &[], None, None, 10)
-                    .await
-                    .map(drop),
-            ),
-            (
-                "query_message_events",
-                storage
-                    .query_message_events(ctx, "m1", None, 10, 0)
-                    .await
-                    .map(drop),
-            ),
-        ]
-    }
-
-    fn is_tenant_required(error: &FlareError) -> bool {
-        error.code() == Some(ErrorCode::InvalidParameter)
-            && error.reason().contains("tenant required")
-    }
-
-    /// 读路径缺租户（含空白）即 `InvalidParameter`，在发出 SQL 之前返回，不再按租户 "0" 去读
-    /// （W12-T）；显式的租户（含 "0"）越过检查去查库，这里得到的是连接错误。
-    #[tokio::test]
-    async fn reads_require_a_context_tenant_instead_of_reading_tenant_zero() {
-        let storage = storage();
-        for ctx in [
-            Context::with_request_id("req").with_user_id("alice"),
-            Context::with_request_id("req")
-                .with_user_id("alice")
-                .with_tenant_id("  "),
-        ] {
-            let ctx: Ctx = Arc::new(ctx);
-            for (read, result) in reads(&storage, &ctx).await {
-                let error = result.expect_err(read);
-                assert!(is_tenant_required(&error), "{read}: {error}");
-            }
-        }
-
-        for tenant in ["0", "tenant-a"] {
-            let ctx: Ctx = Arc::new(Context::with_request_id("req").with_tenant_id(tenant));
-            for (read, result) in reads(&storage, &ctx).await {
-                let error = result.expect_err("no database behind the lazy pool");
-                assert!(!is_tenant_required(&error), "{tenant} {read}: {error}");
-            }
-        }
-    }
-
-    /// 操作历史的类型串按 Writer 写的 proto 取值名解析（W12-R）。修复前只认 `OPERATION_TYPE_*`
-    /// 与小写名，Writer 写的 `EVENT_*` 全部读成 Custom。期望值照 `event.proto` 写死，不用同一张映射现算。
-    #[test]
-    fn operation_type_names_written_by_the_writer_map_to_their_event_types() {
-        use super::event_type_from_operation_type;
-        use crate::domain::model::EventType;
-
-        let cases = [
-            ("EVENT_TYPE_UNSPECIFIED", EventType::Unspecified),
-            ("EVENT_MESSAGE", EventType::Message),
-            ("EVENT_MESSAGE_RECALL", EventType::MessageRecall),
-            ("EVENT_MESSAGE_EDIT", EventType::MessageEdit),
-            ("EVENT_MESSAGE_DELETE", EventType::MessageDelete),
-            ("EVENT_READ_RECEIPT", EventType::ReadReceipt),
-            ("EVENT_CONVERSATION_UPDATE", EventType::ConversationUpdate),
-            ("EVENT_CONVERSATION_DELETE", EventType::ConversationDelete),
-            ("EVENT_REACTION", EventType::Reaction),
-            ("EVENT_PIN", EventType::Pin),
-            ("EVENT_UNPIN", EventType::Unpin),
-            ("EVENT_MARK", EventType::Mark),
-            ("EVENT_UNMARK", EventType::Unmark),
-            (
-                "EVENT_MESSAGE_RETENTION_SCHEDULED",
-                EventType::MessageBurnScheduled,
-            ),
-            ("EVENT_MESSAGE_RETENTION_EXPIRED", EventType::MessageBurned),
-            (
-                "EVENT_MESSAGE_RETENTION_PURGED",
-                EventType::MessageHardDeleted,
-            ),
-            ("EVENT_CUSTOM", EventType::Custom),
-        ];
-        for (name, expected) in cases {
-            assert_eq!(event_type_from_operation_type(name), expected, "{name}");
-        }
-
-        // 2026-03 之前的 Writer 写的旧串照原义读；认不出的串仍归 Custom。
-        for (name, expected) in [
-            ("OPERATION_TYPE_RECALL", EventType::MessageRecall),
-            ("OPERATION_TYPE_REACTION_REMOVE", EventType::Reaction),
-            ("unpin", EventType::Unpin),
-            ("EVENT_SOMETHING_NEW", EventType::Custom),
-            ("", EventType::Custom),
-        ] {
-            assert_eq!(event_type_from_operation_type(name), expected, "{name}");
-        }
-    }
-}
+mod tests;
+mod writes;

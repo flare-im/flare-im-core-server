@@ -11,9 +11,8 @@ pub use event::{Event, EventType};
 pub use message::{Attachment, Message};
 pub use storage_dtos::{
     EditHistoryEntry, ExportFilter, FilterExpression, MarkEntry, MessageExportTaskDraft,
-    MessageWriteLedgerEntry,
-    MessageWriteLedgerQuery, PinnedMessage, ReactionItem, ReadListEntry, SyncCursor,
-    VisibilityStatus,
+    MessageWriteLedgerEntry, MessageWriteLedgerQuery, PinnedMessage, ReactionItem, ReadListEntry,
+    SyncCursor, VisibilityStatus,
 };
 
 /// 消息更新结构（读模型侧，写操作如已读/撤回/反应更新）
