@@ -1,6 +1,5 @@
 pub mod builder;
 pub mod enums;
-pub mod messaging;
 pub mod model;
 pub mod repository;
 pub mod service;

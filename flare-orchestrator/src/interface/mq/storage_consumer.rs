@@ -3,7 +3,7 @@
 //! ## 核心职责
 //! 1. 消费 TOPIC_MESSAGE_MAIN 中的 MqEnvelope 消息
 //! 2. 消费者组由 [crate::bootstrap::config::MessageOrchestratorConfig] 的 `JetStreamConsumerConfig::consumer_group`（默认 `ORCHESTRATOR_MAIN_GROUP_DEFAULT`）与 [ConsumerConfig::jetstream_consumer_group_override] 决定
-//! 3. 反序列化 MqEnvelope 并调用 StorageHandler 处理
+//! 3. 反序列化 MqEnvelope、解出 [`MainStreamEntry`] 并调用 StorageHandler 处理
 //!
 //! ## 设计原则
 //! - Interface 层：负责 MQ 消息的接收和反序列化
@@ -17,10 +17,38 @@ use flare_im_core_contracts::{Ctx, context_from_mq_metadata};
 use flare_im_server_runtime::mq::consumer::{
     ConsumerError, Message, MessageHandler, MessageResult,
 };
-use flare_proto::common::MqEnvelope;
+use flare_proto::common::{MqEnvelope, MqPayloadKind, mq_envelope};
 use tracing::instrument;
 
+use crate::application::commands::MainStreamEntry;
 use crate::application::handlers::StorageHandler;
+use crate::domain::service::message_fanout_service::ingestion_ts_from_headers;
+
+/// 解出主流信封里的一条记录。载荷类型不认识返回 `Ok(None)`（跳过），声明的载荷缺失是错误。
+fn main_stream_entry(envelope: MqEnvelope) -> Result<Option<MainStreamEntry>, String> {
+    let kind = envelope.payload_kind;
+    if kind == MqPayloadKind::Message as i32 {
+        let Some(mq_envelope::Payload::Message(message)) = envelope.payload else {
+            return Err("Message payload is missing in MqEnvelope".to_string());
+        };
+        return Ok(Some(MainStreamEntry::Message {
+            message,
+            ingestion_ts_ms: ingestion_ts_from_headers(&envelope.headers),
+            recipient_user_ids: envelope.recipient_user_ids,
+            large_conversation: envelope.large_conversation,
+        }));
+    }
+    if kind == MqPayloadKind::Event as i32 {
+        let Some(mq_envelope::Payload::Event(event)) = envelope.payload else {
+            return Err("Event payload is missing in MqEnvelope".to_string());
+        };
+        return Ok(Some(MainStreamEntry::Event {
+            event,
+            recipient_user_ids: envelope.recipient_user_ids,
+        }));
+    }
+    Ok(None)
+}
 
 /// 主队列信封的消息头里没有租户：不扇出，首投即进死信（不再按租户 "0" 继续）。
 const ENVELOPE_WITHOUT_TENANT: &str = "main queue envelope without a tenant header";
@@ -69,7 +97,7 @@ impl MessageHandler for StorageConsumerHandler {
     /// # 处理流程
     /// 1. 反序列化 MqEnvelope
     /// 2. 从 headers 中重建上下文
-    /// 3. 调用 StorageHandler.handle_envelope()
+    /// 3. 调用 StorageHandler.handle_entry()
     /// 4. 返回处理结果
     ///
     /// # 参数
@@ -105,8 +133,24 @@ impl MessageHandler for StorageConsumerHandler {
         // 2. 从外层 MQ headers + 内层 MqEnvelope headers 中重建上下文；没有租户首投即进死信。
         let ctx = envelope_context(&message, &envelope)?;
 
-        // 3. 调用 StorageHandler 处理
-        match self.storage_handler.handle_envelope(&ctx, envelope).await {
+        // 3. 解出记录交给 StorageHandler；载荷类型不认识的跳过
+        let envelope_id = envelope.envelope_id.clone();
+        let entry = match main_stream_entry(envelope) {
+            Ok(Some(entry)) => entry,
+            Ok(None) => {
+                tracing::warn!(
+                    envelope_id = %envelope_id,
+                    "Unknown payload kind in MqEnvelope, skipping"
+                );
+                return Ok(MessageResult::Ack);
+            }
+            Err(error) => {
+                return Err(ConsumerError::Handler(format!(
+                    "StorageHandler error: {error}"
+                )));
+            }
+        };
+        match self.storage_handler.handle_entry(&ctx, entry).await {
             Ok(()) => {
                 tracing::trace!(
                     topic = %message.context.topic,

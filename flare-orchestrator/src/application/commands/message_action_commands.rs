@@ -4,7 +4,6 @@
 
 use chrono::{DateTime, Utc};
 use flare_im_server_runtime::error::Result;
-use flare_proto::common::Pagination as ProtoPagination;
 use flare_proto::message_content_ext::MessageContentExt;
 use serde::{Deserialize, Serialize};
 
@@ -38,49 +37,6 @@ fn operator_id_from_ctx(ctx: &flare_im_server_runtime::context::Ctx) -> String {
         .map(|a| a.actor_id().to_string())
         .or_else(|| ctx.user_id().map(|u| u.to_string()))
         .unwrap_or_default()
-}
-
-/// 本地分页结构体（用于序列化/反序列化）
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct LocalPagination {
-    /// 下一页游标（空表示没有更多数据）
-    pub cursor: Option<String>,
-    /// 每页数量限制（1-1000，建议20-100）
-    pub limit: Option<i32>,
-    /// 是否有更多数据
-    pub has_more: Option<bool>,
-    /// 上一页游标（可选）
-    pub previous_cursor: Option<String>,
-    /// 总记录数（可选，可能影响性能）
-    pub total_size: Option<i64>,
-}
-
-impl From<&ProtoPagination> for LocalPagination {
-    fn from(pagination: &ProtoPagination) -> Self {
-        Self {
-            cursor: if pagination.cursor.is_empty() {
-                None
-            } else {
-                Some(pagination.cursor.clone())
-            },
-            limit: if pagination.limit > 0 {
-                Some(pagination.limit)
-            } else {
-                None
-            },
-            has_more: Some(pagination.has_more),
-            previous_cursor: if pagination.previous_cursor.is_empty() {
-                None
-            } else {
-                Some(pagination.previous_cursor.clone())
-            },
-            total_size: if pagination.total_size > 0 {
-                Some(pagination.total_size)
-            } else {
-                None
-            },
-        }
-    }
 }
 
 /// 消息操作命令基类

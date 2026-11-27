@@ -9,12 +9,13 @@
 //! - 类型安全：编译时检查必填字段
 
 use chrono::Utc;
+use flare_im_core_contracts::message::burn_after_read_policy;
 use flare_proto::common::{
     ContentVisibility, CustomEvent, Event, EventType, MarkEvent, MessageContent,
     MessageDeleteEvent, MessageEditEvent, MessageRecallEvent, MessageRetentionExpiredEvent,
     MessageRetentionLifecycle, MessageRetentionPolicy, MessageRetentionPurgedEvent,
     MessageRetentionScheduledEvent, MessageRetentionState, PinEvent, ReactionEvent,
-    ReadReceiptEvent, RetentionMode, RetentionTrigger, UnmarkEvent, UnpinEvent, event,
+    ReadReceiptEvent, UnmarkEvent, UnpinEvent, event,
 };
 use prost::Message as ProstMessage;
 use uuid::Uuid;
@@ -47,16 +48,10 @@ fn decode_message_content(bytes: &[u8]) -> MessageContent {
 }
 
 fn retention_policy_after_read(burn_at: i64, event_time: i64) -> MessageRetentionPolicy {
-    MessageRetentionPolicy {
-        mode: RetentionMode::AfterRead as i32,
-        trigger: RetentionTrigger::AfterRead as i32,
-        expire_after_seconds: burn_at
-            .checked_sub(event_time)
-            .filter(|seconds| *seconds > 0),
-        expire_at: Some(timestamp_seconds(burn_at)),
-        visibility_after_expiration: ContentVisibility::Redacted as i32,
-        attributes: Default::default(),
-    }
+    burn_after_read_policy(
+        burn_at.checked_sub(event_time).filter(|seconds| *seconds > 0),
+        Some(timestamp_seconds(burn_at)),
+    )
 }
 
 fn retention_state(
