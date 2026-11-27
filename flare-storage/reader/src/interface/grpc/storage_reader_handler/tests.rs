@@ -701,9 +701,10 @@ fn not_found_is_only_an_answer_for_lookups() {
 async fn listing_tags_reports_storage_failures_instead_of_an_empty_list() {
     let handler = unreachable_store_handler(Some(staff_verifier()));
     let status = handler
-        .list_message_tags(with_metadata(
+        .list_message_tags(signed_request(
             ListMessageTagsRequest::default(),
-            &[("x-tenant-id", "tenant-a"), ("x-user-id", "u1")],
+            SignedActorType::User,
+            "u1",
         ))
         .await
         .unwrap_err();
@@ -752,12 +753,13 @@ async fn an_unreachable_database_is_unavailable_not_internal() {
     assert_eq!(status.code(), tonic::Code::Unavailable, "{status:?}");
 
     let status = handler
-        .query_messages_by_seq(with_metadata(
+        .query_messages_by_seq(signed_request(
             QueryMessagesBySeqRequest {
                 conversation_id: "c1".into(),
                 ..Default::default()
             },
-            &[("x-tenant-id", "tenant-a"), ("x-user-id", "u1")],
+            SignedActorType::User,
+            "u1",
         ))
         .await
         .unwrap_err();
@@ -765,6 +767,15 @@ async fn an_unreachable_database_is_unavailable_not_internal() {
 }
 
 // ---- 按 seq 读与批量窗口：请求体 user_id 与签名用户绑定（W13-R2）----
+
+/// 带 [`signed_ctx`] 的请求：与读接口边界放行后处理器收到的相同。
+fn signed_request<T>(payload: T, actor_type: SignedActorType, actor: &str) -> Request<T> {
+    let mut request = Request::new(payload);
+    request
+        .extensions_mut()
+        .insert(signed_ctx(actor_type, actor));
+    request
+}
 
 /// 经真实验签得到的上下文（带 `VerifiedContext`），与读接口边界放行后处理器拿到的相同。
 fn signed_ctx(actor_type: SignedActorType, actor: &str) -> flare_server_core::context::Ctx {
@@ -835,4 +846,28 @@ fn signed_users_read_only_with_their_own_visibility_floor() {
         Some("bob")
     );
     assert_eq!(bound_read_user(&unsigned, String::new()).unwrap(), None);
+}
+
+/// 没有经过读接口边界（请求里没有上下文）的读不回落到根上下文，一律 UNAUTHENTICATED。
+#[tokio::test]
+async fn reads_without_a_context_are_refused() {
+    let handler = unreachable_store_handler(None);
+    let status = handler
+        .query_messages_by_seq(Request::new(QueryMessagesBySeqRequest {
+            conversation_id: "group:g1".into(),
+            after_seq: 0,
+            limit: 10,
+            ..Default::default()
+        }))
+        .await
+        .unwrap_err();
+    assert_eq!(status.code(), tonic::Code::Unauthenticated);
+    let status = handler
+        .query_conversation_events(Request::new(QueryConversationEventsRequest {
+            conversation_id: "group:g1".into(),
+            ..Default::default()
+        }))
+        .await
+        .unwrap_err();
+    assert_eq!(status.code(), tonic::Code::Unauthenticated);
 }

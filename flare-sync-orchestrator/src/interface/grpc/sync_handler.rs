@@ -38,8 +38,13 @@ impl Default for SyncOrchestratorGrpcHandler {
 #[tonic::async_trait]
 impl SyncService for SyncOrchestratorGrpcHandler {
     async fn execute_sync(&self, request: Request<Sync>) -> Result<Response<SyncRes>, Status> {
+        // Only the verified context the read boundary attached; no fallback to a root context.
         let ctx = extract_ctx_from_request_opt(&request)
-            .unwrap_or_else(|| Arc::new(flare_server_core::context::Context::root()));
+            .filter(|ctx| {
+                ctx.get_data::<flare_server_core::VerifiedContext>()
+                    .is_some()
+            })
+            .ok_or_else(|| Status::unauthenticated("signed context required"))?;
         let sync = request.into_inner();
         let user_id = require_user_id_from_context(&ctx).map_err(Status::unauthenticated)?;
         let res = self

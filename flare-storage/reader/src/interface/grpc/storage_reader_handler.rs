@@ -313,6 +313,14 @@ fn protect_group_notice(
     }
 }
 
+/// The verified context the read boundary attached. A read that did not pass the boundary (no
+/// signed context) is refused; there is no fallback to a root or metadata context.
+fn signed_read_ctx<T>(request: &Request<T>) -> Result<flare_server_core::context::Ctx, Status> {
+    extract_ctx_from_request_opt(request)
+        .filter(|ctx| ctx.get_data::<VerifiedContext>().is_some())
+        .ok_or_else(|| Status::unauthenticated("signed context required"))
+}
+
 /// Services that read a message by id to authorize an operation on it (see
 /// [`StorageReaderGrpcHandler::message_operation_ctx`]).
 pub const MESSAGE_OPERATION_READERS: [&str; 1] =
@@ -691,8 +699,7 @@ where
         request: Request<QueryMessagesRequest>,
     ) -> Result<Response<QueryMessagesResponse>, Status> {
         // 从请求中提取上下文
-        let ctx = extract_ctx_from_request_opt(&request)
-            .unwrap_or_else(|| Arc::new(flare_server_core::context::Context::root()));
+        let ctx = signed_read_ctx(&request)?;
 
         let req = request.into_inner();
         let cursor_clone = req.cursor.clone();
@@ -750,8 +757,7 @@ where
         request: Request<QueryMessagesBySeqRequest>,
     ) -> Result<Response<QueryMessagesBySeqResponse>, Status> {
         // 从请求中提取上下文
-        let ctx = extract_ctx_from_request_opt(&request)
-            .unwrap_or_else(|| Arc::new(flare_server_core::context::Context::root()));
+        let ctx = signed_read_ctx(&request)?;
 
         let req = request.into_inner();
         let user_id = bound_read_user(&ctx, req.user_id)?;
@@ -833,8 +839,7 @@ where
         &self,
         request: Request<QueryConversationsMessageWindowsRequest>,
     ) -> Result<Response<QueryConversationsMessageWindowsResponse>, Status> {
-        let ctx = extract_ctx_from_request_opt(&request)
-            .unwrap_or_else(|| Arc::new(flare_server_core::context::Context::root()));
+        let ctx = signed_read_ctx(&request)?;
         let req = request.into_inner();
         let user_id = bound_read_user(&ctx, req.user_id)?;
         let targets: Vec<(String, i64)> = req
@@ -984,8 +989,7 @@ where
         request: Request<ListMessageTagsRequest>,
     ) -> Result<Response<ListMessageTagsResponse>, Status> {
         // 从请求中提取上下文
-        let ctx = extract_ctx_from_request_opt(&request)
-            .unwrap_or_else(|| Arc::new(flare_server_core::context::Context::root()));
+        let ctx = signed_read_ctx(&request)?;
 
         let _req = request.into_inner();
 
@@ -1124,8 +1128,7 @@ where
         &self,
         request: Request<QueryMessageEditHistoryRequest>,
     ) -> Result<Response<QueryMessageEditHistoryResponse>, Status> {
-        let ctx = extract_ctx_from_request_opt(&request)
-            .unwrap_or_else(|| Arc::new(flare_server_core::context::Context::root()));
+        let ctx = signed_read_ctx(&request)?;
         let req = request.into_inner();
         if req.message_id.trim().is_empty() {
             return Err(Status::invalid_argument("message_id is required"));
@@ -1174,8 +1177,7 @@ where
         &self,
         request: Request<QueryMessageReadListRequest>,
     ) -> Result<Response<QueryMessageReadListResponse>, Status> {
-        let ctx = extract_ctx_from_request_opt(&request)
-            .unwrap_or_else(|| Arc::new(flare_server_core::context::Context::root()));
+        let ctx = signed_read_ctx(&request)?;
         let req = request.into_inner();
         if req.message_id.trim().is_empty() {
             return Err(Status::invalid_argument("message_id is required"));
@@ -1224,8 +1226,7 @@ where
         &self,
         request: Request<QueryMessageMarksRequest>,
     ) -> Result<Response<QueryMessageMarksResponse>, Status> {
-        let ctx = extract_ctx_from_request_opt(&request)
-            .unwrap_or_else(|| Arc::new(flare_server_core::context::Context::root()));
+        let ctx = signed_read_ctx(&request)?;
         let req = request.into_inner();
         if req.message_id.trim().is_empty() {
             return Err(Status::invalid_argument("message_id is required"));
@@ -1274,8 +1275,7 @@ where
         &self,
         request: Request<QueryMessageReactionsRequest>,
     ) -> Result<Response<QueryMessageReactionsResponse>, Status> {
-        let ctx = extract_ctx_from_request_opt(&request)
-            .unwrap_or_else(|| Arc::new(flare_server_core::context::Context::root()));
+        let ctx = signed_read_ctx(&request)?;
         let req = request.into_inner();
         if req.message_id.trim().is_empty() {
             return Err(Status::invalid_argument("message_id is required"));
@@ -1305,8 +1305,7 @@ where
         &self,
         request: Request<QueryConversationEventsRequest>,
     ) -> Result<Response<QueryConversationEventsResponse>, Status> {
-        let ctx = extract_ctx_from_request_opt(&request)
-            .unwrap_or_else(|| Arc::new(flare_server_core::context::Context::root()));
+        let ctx = signed_read_ctx(&request)?;
         let req = request.into_inner();
         if req.conversation_id.trim().is_empty() {
             return Err(Status::invalid_argument("conversation_id is required"));
