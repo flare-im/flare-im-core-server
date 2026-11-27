@@ -67,22 +67,24 @@ cargo run --example chatroom_client -- user2
 
 ### 4. 验证消息收发读链路
 
-消息流烟测只走对外入口（经 Edge 的 HTTPS），需要 Edge + Core + IM Server + PostgreSQL 全栈，单独启动 Core 不够：用 IM Server 公共 API 在隔离的 `e2e-` 租户里注册、登录两个新用户并互加好友，再用 IM Server 登录返回的 IM 令牌经 Core api-gateway 发送一条单聊消息、经会话列表回读，最后在数据库容器内以只读事务核对落库：
+消息流烟测只走对外入口（经 Edge 的 HTTPS），只调 Core 自己的接口，需要 Edge + Core + PostgreSQL，不起任何业务服务：用绑定到隔离 `e2e-` 租户的应用凭据经 Core api-gateway 的 `/api/v1/auth/tokens` 给两个一次性用户签发接入令牌，再用发送方令牌经 Core api-gateway 发送一条单聊消息、经会话列表回读，最后在数据库容器内以只读事务核对落库：
 
 ```bash
 SMOKE_BASE_URL=https://im.example.test:18443 \
 SMOKE_CA_FILE=/path/to/edge-ca.pem \
 SMOKE_TENANT_ID=e2e-0123456789abcdef0123 \
+SMOKE_APP_ID=<绑定该租户的应用凭据 id> \
+SMOKE_APP_SECRET_FILE=/path/to/app-secret \
 SMOKE_PG_CONTAINER=<postgres 容器名> \
 ./scripts/smoke_message_flow.sh
 ```
 
 脚本检查：
-- 发送：`POST {Edge}/api/api/v1/messages/send` 成功并返回正的会话序号，Bearer 为 IM Server 登录返回的 IM 令牌
+- 发送：`POST {Edge}/api/api/v1/messages/send` 成功并返回正的会话序号，Bearer 为 Core 签发的接入令牌
 - 回读：收发双方 `GET {Edge}/api/api/v1/conversations` 中该会话的 `max_seq` 不低于发送序号
 - 持久化：`messages` 有该条记录，`message_write_ledger.write_state` 至少达到 `archive_persisted`
 
-约束：租户只接受 `e2e-<20 位小写十六进制>`（可用 `flare-im-server/scripts/prepare_e2e_fixture.py` 创建），不接受默认租户 `0`；口令只从 `SMOKE_PASSWORD_FILE`（600 权限）读取或在私有临时目录生成，令牌与口令不进命令行参数、不回显。全部参数见 `./scripts/smoke_message_flow.sh --help`，脚本自检为 `python3 scripts/test_smoke_message_flow.py`。
+约束：租户只接受 `e2e-<20 位小写十六进制>`，须已在 Core 租户投影里生效，不接受默认租户 `0`；应用凭据密钥只从 `SMOKE_APP_SECRET_FILE`（600 权限）读取，令牌与密钥不进命令行参数、不回显。全部参数见 `./scripts/smoke_message_flow.sh --help`，脚本自检为 `python3 scripts/test_smoke_message_flow.py`。
 
 带签名的 gRPC 模式（`--mode grpc`，DEP-06）直连单容器 Core 的 Message Ingest，由 `tools/flare-smoke-grpc` 执行：
 

@@ -48,11 +48,11 @@ fn smoke_message_flow_script_sends_through_edge_and_checks_durable_storage() {
     let smoke = script("scripts/smoke_message_flow.sh");
 
     for required in [
-        "/api/v1/auth/register",
-        "/api/v1/auth/login",
+        "/api/v1/auth/tokens",
+        "SMOKE_APP_ID",
+        "SMOKE_APP_SECRET_FILE",
         "/api/v1/messages/send",
         "/api/v1/conversations",
-        "tokens.im_connect_token",
         "SMOKE_BASE_URL",
         "SMOKE_CA_FILE",
         "SMOKE_SERVER_NAME",

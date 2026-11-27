@@ -11,9 +11,9 @@ usage() {
     cat <<'USAGE'
 Usage: smoke.sh [options]
 
-Run the Flare IM message-flow smoke test. It only uses the public Edge
-(IM Server login + Core HTTP API), so the deployment needs Edge and IM Server in
-front of this Core; a Core-only bundle cannot pass it.
+Run the Flare IM message-flow smoke test. It only uses the public Edge and Core's
+own HTTP API (token issuance with an app credential, send, conversation list), so
+no business service needs to run in front of this Core.
 
 Options:
   -h, --help   Show this help.
@@ -21,6 +21,8 @@ Options:
 Required environment (see scripts/smoke_message_flow.sh --help for all):
   SMOKE_BASE_URL       Public Edge origin, e.g. https://im.example.test
   SMOKE_TENANT_ID      Isolated fixture tenant e2e-<20 lowercase hex>
+  SMOKE_APP_ID         App credential id bound to that tenant
+  SMOKE_APP_SECRET_FILE  Mode-600 file holding the credential secret
   SMOKE_PG_CONTAINER   PostgreSQL container for the read-only check
                        (or SMOKE_SKIP_DB_CHECK=1)
 USAGE

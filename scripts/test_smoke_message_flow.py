@@ -3,13 +3,14 @@
 
 Runs the real script against recording stubs of curl, podman, docker, grpcurl
 and psql placed first on PATH; no network, container or database is touched.
-The stub curl is a tiny fake of the Edge routes and enforces that IM Server calls
-carry the IM Server access token and Core calls carry the IM token.
+The stub curl is a tiny fake of Core's Edge routes: token issuance needs the app
+credential, and every other Core call carries a token Core issued.
 
 Main guarantees asserted:
   * the HTTP mode never sends identity headers (x-tenant-id, x-user-id,
     x-flare-ctx, x-actor-*) and no gRPC client or host psql is ever invoked;
-  * tokens and passwords never appear in any child's argv or in the output;
+  * tokens and the app secret never appear in any child's argv or in the output;
+  * only Core routes are called (no business API);
   * the default tenant and malformed tenants are refused before any request;
   * the persistence check is a read-only SELECT executed inside the container;
   * --mode grpc only execs flare-smoke-grpc, handing it non-secret values and
@@ -40,7 +41,8 @@ from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parent / "smoke_message_flow.sh"
 TENANT = "e2e-" + "0123456789abcdef0123"
-PASSWORD = "Smoke-Fixture-Passw0rd"
+APP_ID = "smoke-app"
+APP_SECRET = "Smoke-Fixture-App-Secret-0"
 BASE_URL = "https://edge.smoke.test:18443"
 PG_CONTAINER = "flare-p0e2e-postgres-1"
 FORBIDDEN_HEADER = re.compile(r"^\s*x-(tenant-id|user-id|flare-ctx|actor-[a-z-]+)\s*:", re.I)
@@ -48,12 +50,10 @@ CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 
 USERS = {"a": "10001", "b": "10002"}
 TOKENS = {
-    ("access", "10001"): "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMDAwMSJ9.im-access-signature-a",
-    ("access", "10002"): "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMDAwMiJ9.im-access-signature-b",
     ("im", "10001"): "eyJhbGciOiJFZERTQSJ9.eyJzdWIiOiIxMDAwMSJ9.im-connect-signature-a",
     ("im", "10002"): "eyJhbGciOiJFZERTQSJ9.eyJzdWIiOiIxMDAwMiJ9.im-connect-signature-b",
 }
-SECRETS = [PASSWORD, *TOKENS.values(), "refresh-secret-value-a", "refresh-secret-value-b"]
+SECRETS = [APP_SECRET, *TOKENS.values(), "refresh-secret-value-a", "refresh-secret-value-b"]
 
 FAKE_CURL = r'''
 import json, os, sys, urllib.parse
@@ -62,10 +62,9 @@ log_dir = os.environ["FAKE_LOG_DIR"]
 tokens = json.loads(os.environ["FAKE_TOKENS"])
 users = json.loads(os.environ["FAKE_USERS"])
 fail = os.environ.get("FAKE_FAIL", "")
-im_api = os.environ.get("FAKE_IM_PREFIX", "/im-api") + "/api/v1"
 core = os.environ.get("FAKE_CORE_PREFIX", "/api") + "/api/v1"
 state_path = os.path.join(log_dir, "state.json")
-state = json.load(open(state_path)) if os.path.exists(state_path) else {"passwords": {}}
+state = json.load(open(state_path)) if os.path.exists(state_path) else {}
 
 VALUE = {"-X", "-H", "-o", "-w", "--data-binary", "--cacert", "--connect-to", "--proto",
          "--max-time", "--connect-timeout", "--max-redirs", "--noproxy"}
@@ -119,30 +118,25 @@ def ok(data):
 def err(status, code, reason, message=""):
     return status, {"code": code, "reason": reason, "message": message}
 
-def session(uid):
-    return ok({"user_id": uid, "tokens": {
-        "access_token": tokens["access:" + uid], "refresh_token": "refresh-secret-value-" + ("a" if uid == users["a"] else "b"),
-        "expires_in": 900, "session_id": "sess-" + uid, "im_connect_token": tokens["im:" + uid]}})
-
-def user_for(login_key):
-    return users["a"] if login_key.startswith("smoke-a-") else users["b"]
+def header(name):
+    for h in rec["headers"]:
+        key, _, value = h.partition(":")
+        if key.strip().lower() == name:
+            return value.strip()
+    return None
 
 status, payload = 404, {"code": 404, "reason": "NOT_FOUND"}
-if path == im_api + "/auth/register" and rec["method"] == "POST":
-    if body.get("tenant_id") != os.environ["FAKE_TENANT"]:
-        status, payload = err(404, 404, "TENANT_NOT_FOUND")
+if path == core + "/auth/tokens" and rec["method"] == "POST":
+    uid = users["a"] if body.get("userId", "").startswith("smoke-a-") else users["b"]
+    if header("x-app-id") != os.environ["FAKE_APP_ID"] or header("x-app-secret") != os.environ["FAKE_APP_SECRET"]:
+        status, payload = err(403, 403, "FORBIDDEN", "unknown app credential")
+    elif body.get("tenantId") != os.environ["FAKE_TENANT"]:
+        status, payload = err(403, 403, "FORBIDDEN", "tenantId does not match app credential")
+    elif fail == "issue":
+        status, payload = err(401, 401, "INVALID_CREDENTIALS", "rejected " + tokens["im:" + uid])
     else:
-        state["passwords"][body["login_key"]] = body["password"]
-        status, payload = session(user_for(body["login_key"]))
-elif path == im_api + "/auth/login" and rec["method"] == "POST":
-    uid = user_for(body["login_key"])
-    if fail == "login":
-        status, payload = err(401, 401, "INVALID_CREDENTIALS",
-                              "rejected " + tokens["access:" + uid])
-    elif state["passwords"].get(body["login_key"]) != body.get("password"):
-        status, payload = err(401, 401, "INVALID_CREDENTIALS")
-    else:
-        status, payload = session(uid)
+        status, payload = ok({"token": tokens["im:" + uid], "expiresAt": 1900000000, "userId": uid,
+                              "tenantId": body["tenantId"], "refreshToken": "refresh-secret-value-a"})
 elif path == core + "/messages/send" and rec["method"] == "POST":
     if who("im") != users["a"]:
         status, payload = err(401, 401, "UNAUTHORIZED", "IM token required")
@@ -234,9 +228,9 @@ class SmokeMessageFlowTests(unittest.TestCase):
             stub.write_text(f"#!{sys.executable}\n" + textwrap.dedent(source))
             stub.chmod(0o755)
         (self.bin / "python3").symlink_to(sys.executable)
-        self.password_file = self.tmp / "password"
-        self.password_file.write_text(PASSWORD + "\n")
-        self.password_file.chmod(0o600)
+        self.secret_file = self.tmp / "app-secret"
+        self.secret_file.write_text(APP_SECRET + "\n")
+        self.secret_file.chmod(0o600)
         self.ca_file = self.tmp / "ca.pem"
         self.ca_file.write_text("-----BEGIN CERTIFICATE-----\nfixture\n-----END CERTIFICATE-----\n")
         self.runs = 0
@@ -255,11 +249,14 @@ class SmokeMessageFlowTests(unittest.TestCase):
             "SMOKE_BASE_URL": BASE_URL,
             "SMOKE_CA_FILE": str(self.ca_file),
             "SMOKE_TENANT_ID": TENANT,
-            "SMOKE_PASSWORD_FILE": str(self.password_file),
+            "SMOKE_APP_ID": APP_ID,
+            "SMOKE_APP_SECRET_FILE": str(self.secret_file),
             "SMOKE_PG_CONTAINER": PG_CONTAINER,
             "SMOKE_TIMEOUT_SECONDS": "2",
             "FAKE_LOG_DIR": str(log_dir),
             "FAKE_TENANT": TENANT,
+            "FAKE_APP_ID": APP_ID,
+            "FAKE_APP_SECRET": APP_SECRET,
             "FAKE_USERS": json.dumps(USERS),
             "FAKE_TOKENS": json.dumps({f"{kind}:{uid}": token for (kind, uid), token in TOKENS.items()}),
         }
@@ -309,9 +306,8 @@ class SmokeMessageFlowTests(unittest.TestCase):
         urls = [(rec["method"], rec["url"]) for rec in run.curl]
         self.assertIn(("POST", f"{BASE_URL}/api/api/v1/messages/send"), urls)
         self.assertIn(("GET", f"{BASE_URL}/api/api/v1/conversations?limit=100"), urls)
-        self.assertIn(("POST", f"{BASE_URL}/im-api/api/v1/auth/register"), urls)
-        self.assertIn(("POST", f"{BASE_URL}/im-api/api/v1/auth/login"), urls)
-        self.assertFalse([url for _, url in urls if "/relations/" in url])
+        self.assertIn(("POST", f"{BASE_URL}/api/api/v1/auth/tokens"), urls)
+        self.assertEqual([url for _, url in urls if not url.startswith(f"{BASE_URL}/api/api/v1/")], [])
         for rec in run.curl:
             self.assertEqual(rec["opts"].get("--cacert"), str(self.ca_file))
             self.assertEqual(rec["opts"].get("--proto"), "=https")
@@ -326,12 +322,12 @@ class SmokeMessageFlowTests(unittest.TestCase):
         self.assertEqual(body["conversation_type"], 1)
         self.assertIn(f"Authorization: Bearer {TOKENS[('im', USERS['a'])]}", send["headers"])
         for rec in run.curl:
-            if "/im-api/" in rec["url"] and "/auth/" not in rec["url"]:
-                self.assertTrue(any(h.startswith("Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.")
-                                    for h in rec["headers"]), rec["url"])
-            if "/auth/" in rec["url"]:
+            if rec["url"].endswith("/auth/tokens"):
                 self.assertFalse(any(h.lower().startswith("authorization:") for h in rec["headers"]))
-                self.assertEqual(json.loads(rec["body"])["tenant_id"], TENANT)
+                self.assertIn(f"x-app-id: {APP_ID}", rec["headers"])
+                self.assertEqual(json.loads(rec["body"])["tenantId"], TENANT)
+            else:
+                self.assertFalse(any(h.lower().startswith("x-app-") for h in rec["headers"]), rec["url"])
         self.assert_no_unsigned_identity(run)
         self.assert_no_secret_leak(run)
 
@@ -370,17 +366,10 @@ class SmokeMessageFlowTests(unittest.TestCase):
         self.assertIn("auditor", argv)
         self.assert_no_unsigned_identity(run)
 
-    def test_generated_password_when_no_file_given(self):
-        run = self.run_smoke(drop=("SMOKE_PASSWORD_FILE",))
-        self.assert_passed(run)
-        bodies = [json.loads(rec["body"]) for rec in run.curl if "/auth/" in rec["url"]]
-        passwords = {body["password"] for body in bodies}
-        self.assertEqual(len(passwords), 1)
-        generated = passwords.pop()
-        self.assertGreaterEqual(len(generated), 24)
-        self.assertNotIn(generated, run.output)
-        for rec in run.curl + run.containers:
-            self.assertNotIn(generated, " ".join(rec["argv"]))
+    def test_app_credential_is_required(self):
+        self.assert_refused_before_network(self.run_smoke(drop=("SMOKE_APP_ID",)), "SMOKE_APP_ID is required")
+        self.assert_refused_before_network(self.run_smoke(drop=("SMOKE_APP_SECRET_FILE",)),
+                                           "SMOKE_APP_SECRET_FILE is required")
 
     # ---- every mode: never unsigned identity headers ------------------------
 
@@ -391,8 +380,7 @@ class SmokeMessageFlowTests(unittest.TestCase):
             "docker-runtime": ({"SMOKE_CONTAINER_RUNTIME": "docker"}, ()),
             "skip-db": ({"SMOKE_SKIP_DB_CHECK": "1"}, ("SMOKE_PG_CONTAINER",)),
             "loopback-http": ({"SMOKE_BASE_URL": "http://127.0.0.1:18080", "SMOKE_CORE_API_PREFIX": "/core",
-                               "SMOKE_IM_API_PREFIX": "/im", "FAKE_CORE_PREFIX": "/core",
-                               "FAKE_IM_PREFIX": "/im"}, ("SMOKE_CA_FILE",)),
+                               "FAKE_CORE_PREFIX": "/core"}, ("SMOKE_CA_FILE",)),
             "grpc-mode": ({"SMOKE_MODE": "grpc"}, ()),
             "grpc-signed-mode": ({"SMOKE_MODE": "grpc-signed"}, ()),
             "legacy-endpoint": ({"SMOKE_MESSAGE_INGEST_ENDPOINT": "127.0.0.1:50182"}, ()),
@@ -464,13 +452,13 @@ class SmokeMessageFlowTests(unittest.TestCase):
         self.assert_refused_before_network(
             self.run_smoke({"SMOKE_CORE_API_PREFIX": "/api/../admin"}), "SMOKE_CORE_API_PREFIX")
 
-    def test_password_file_must_be_private(self):
-        self.password_file.chmod(0o644)
+    def test_app_secret_file_must_be_private(self):
+        self.secret_file.chmod(0o644)
         run = self.run_smoke()
         self.assert_refused_before_network(run, "chmod 600")
-        self.password_file.chmod(0o600)
-        self.password_file.write_text("short\n")
-        self.assert_refused_before_network(self.run_smoke(), "printable password of 8-4096 characters")
+        self.secret_file.chmod(0o600)
+        self.secret_file.write_text("short\n")
+        self.assert_refused_before_network(self.run_smoke(), "printable secret of 8-4096 characters")
 
     def test_db_check_needs_container_unless_skipped(self):
         run = self.run_smoke(drop=("SMOKE_PG_CONTAINER",))
@@ -483,9 +471,9 @@ class SmokeMessageFlowTests(unittest.TestCase):
     # ---- failure reporting --------------------------------------------------
 
     def test_failure_summary_redacts_tokens_and_hides_data(self):
-        run = self.run_smoke({"FAKE_FAIL": "login"})
+        run = self.run_smoke({"FAKE_FAIL": "issue"})
         self.assertNotEqual(run.proc.returncode, 0)
-        self.assertIn("step=login-a", run.proc.stderr)
+        self.assertIn("step=issue-a", run.proc.stderr)
         self.assertIn("reason=INVALID_CREDENTIALS", run.proc.stderr)
         self.assertIn("[redacted]", run.proc.stderr)
         self.assert_no_secret_leak(run)
@@ -724,7 +712,7 @@ class GrpcModeTests(GrpcHarness):
 
     def test_http_and_legacy_unsigned_settings_are_refused(self):
         for name, value in (("SMOKE_BASE_URL", BASE_URL), ("SMOKE_PG_CONTAINER", PG_CONTAINER),
-                            ("SMOKE_SKIP_DB_CHECK", "1"), ("SMOKE_PASSWORD_FILE", str(self.password_file))):
+                            ("SMOKE_SKIP_DB_CHECK", "1"), ("SMOKE_APP_SECRET_FILE", str(self.password_file))):
             with self.subTest(name=name):
                 self.assert_refused(self.run_grpc({name: value}), f"{name} is an HTTP-mode setting")
         for name, value in (("SMOKE_POSTGRES_URL", "postgres://flare:flare123@localhost:25432/flare2"),

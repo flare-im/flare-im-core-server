@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Flare IM Core 消息链路冒烟（DEP-06 / SEC-07 / S1），两种模式：
 #
-# http（默认）：只走对外入口。经 Edge 调 IM Server 公共 API 注册并登录两个用户（只为取
-# IM 令牌；Core 自证不依赖任何业务 API，业务档的发送前置条件由夹具租户自己放开）→ 用 IM 令牌经 Edge 调
-# Core api-gateway 发送单聊消息 → 经 Core 会话列表回读 → 在数据库容器内以只读事务
+# http（默认）：只走对外入口，只调 Core 自己的接口，不需要起任何业务服务。用绑定到夹具租户的
+# 应用凭据经 Edge 调 Core api-gateway 的 `/api/v1/auth/tokens` 给两个一次性用户签发接入令牌 → 用
+# 发送方令牌经 Edge 调 Core api-gateway 发送单聊消息 → 经 Core 会话列表回读 → 在数据库容器内以只读事务
 # SELECT 核对 messages 与 message_write_ledger 已持久化。
 #
 # grpc（--mode grpc）：直连单容器 Core 的 Message Ingest gRPC 发送，交给
@@ -33,20 +33,24 @@ Usage: smoke_message_flow.sh [--mode http|grpc] [--dry-run] [-h|--help]
   --dry-run     grpc mode only: validate settings, key and password, print the
                 plan, open no connection.
 
-HTTP mode: message-flow smoke through the public Edge. Registers two
-fresh users in an isolated e2e- tenant via the IM Server public API (only to
-obtain their IM tokens; no other business API is called, so the fixture tenant
-must let the two users message each other), sends one single-chat message through Core's /api/v1/messages/send
-with the IM token returned by IM Server login, reads it back through Core's
+HTTP mode: message-flow smoke through the public Edge that calls Core only; no
+business service needs to run. Issues access tokens for two one-off users of an
+isolated e2e- tenant through Core's /api/v1/auth/tokens with an app credential
+bound to that tenant, sends one single-chat message through Core's
+/api/v1/messages/send with the sender's token, reads it back through Core's
 conversation list, and verifies persistence with a read-only SELECT executed
 inside the PostgreSQL container.
 
 Required:
   SMOKE_BASE_URL           Public origin, e.g. https://im.example.test:18443
                            (https only; plain http is accepted for loopback hosts).
-  SMOKE_TENANT_ID          Isolated fixture tenant e2e-<20 lowercase hex>, e.g. one
-                           created by flare-im-server/scripts/prepare_e2e_fixture.py.
+  SMOKE_TENANT_ID          Isolated fixture tenant e2e-<20 lowercase hex>, active in
+                           Core's tenant projection.
                            The default tenant "0" is never accepted.
+  SMOKE_APP_ID             App credential id configured on Core's api-gateway and
+                           bound to SMOKE_TENANT_ID.
+  SMOKE_APP_SECRET_FILE    File holding that credential's secret (mode 600,
+                           8-4096 printable characters).
   SMOKE_PG_CONTAINER       PostgreSQL container used for the read-only check,
                            unless SMOKE_SKIP_DB_CHECK=1.
 
@@ -56,18 +60,13 @@ Optional:
                            SMOKE_BASE_URL (the connection still goes to that host).
   SMOKE_HOST_HEADER        Explicit Host header (default: derived from the URL).
   SMOKE_CORE_API_PREFIX    Edge prefix of the Core API (default: /api).
-  SMOKE_IM_API_PREFIX  Edge prefix of the IM Server API (default: /im-api).
-  SMOKE_PASSWORD_FILE      File holding the password for the two fixture users
-                           (mode 600, 8-4096 printable characters). When unset a
-                           one-time random password is generated in a private
-                           temporary directory.
   SMOKE_CONTAINER_RUNTIME  podman (default) or docker.
   SMOKE_PG_DATABASE        Core database inside the container (default: flare_core).
   SMOKE_PG_USER            Database role (default: the container's POSTGRES_USER).
   SMOKE_SKIP_DB_CHECK      1 skips the persistence check (reported as skipped).
   SMOKE_TIMEOUT_SECONDS    Per-wait timeout, 1-900 (default: 60).
 
-Fixture users stay in the isolated tenant for diagnosis; nothing is deleted.
+The two users exist only as token subjects in the isolated tenant; nothing is deleted.
 
 gRPC mode (--mode grpc): runs flare-smoke-grpc (flare-im-core
 tools/flare-smoke-grpc). It sends one text message through Message Ingest's
@@ -184,7 +183,7 @@ require_private_file() {
 run_grpc_mode() {
     local setting
     for setting in SMOKE_BASE_URL SMOKE_CA_FILE SMOKE_SERVER_NAME SMOKE_HOST_HEADER \
-        SMOKE_CORE_API_PREFIX SMOKE_IM_API_PREFIX SMOKE_PASSWORD_FILE \
+        SMOKE_CORE_API_PREFIX SMOKE_APP_ID SMOKE_APP_SECRET_FILE \
         SMOKE_CONTAINER_RUNTIME SMOKE_PG_CONTAINER SMOKE_PG_DATABASE SMOKE_PG_USER \
         SMOKE_SKIP_DB_CHECK; do
         if [ -n "${!setting:-}" ]; then
@@ -247,8 +246,8 @@ ca_file="${SMOKE_CA_FILE:-}"
 server_name="${SMOKE_SERVER_NAME:-}"
 host_header_override="${SMOKE_HOST_HEADER:-}"
 core_prefix="${SMOKE_CORE_API_PREFIX-/api}"
-im_prefix="${SMOKE_IM_API_PREFIX-/im-api}"
-password_file="${SMOKE_PASSWORD_FILE:-}"
+app_id="${SMOKE_APP_ID:-}"
+app_secret_file="${SMOKE_APP_SECRET_FILE:-}"
 container_runtime="${SMOKE_CONTAINER_RUNTIME:-podman}"
 pg_container="${SMOKE_PG_CONTAINER:-}"
 pg_database="${SMOKE_PG_DATABASE:-flare_core}"
@@ -257,6 +256,8 @@ skip_db_check="${SMOKE_SKIP_DB_CHECK:-0}"
 timeout_seconds="${SMOKE_TIMEOUT_SECONDS:-60}"
 
 [ -n "$base_url" ] || die "SMOKE_BASE_URL is required (see --help)"
+[[ "$app_id" =~ ^[A-Za-z0-9._:-]{1,128}$ ]] || die "SMOKE_APP_ID is required (an app credential id bound to SMOKE_TENANT_ID)"
+[ -n "$app_secret_file" ] || die "SMOKE_APP_SECRET_FILE is required (see --help)"
 if ! [[ "$tenant_id" =~ ^e2e-[0-9a-f]{20}$ ]]; then
     die "SMOKE_TENANT_ID must be an isolated fixture tenant e2e-<20 lowercase hex>; the default tenant is never used"
 fi
@@ -305,7 +306,7 @@ helper="$work_dir/helper.py"
 cat > "$helper" <<'PY'
 """JSON/credential helper for smoke_message_flow.sh.
 
-Tokens and passwords only ever move between private files; nothing secret is
+Tokens and the app secret only ever move between private files; nothing secret is
 printed. Failure summaries carry code/reason/message with token-like strings
 redacted, never the response data.
 """
@@ -333,7 +334,6 @@ SECRET_LIKE = (
     re.compile(r"[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}"),
     re.compile(r"[A-Za-z0-9+/=_.~-]{32,}"),
 )
-LOGIN_TYPE_EMAIL = 1
 CONVERSATION_TYPE_SINGLE = 1
 # The HTTP gateway wraps the JSON body as CustomContent("http.json").
 MESSAGE_TYPE_CUSTOM = 19
@@ -391,12 +391,12 @@ def lookup(data, dotted):
     return value
 
 
-def read_password(path):
+def read_secret(path):
     with open(path, encoding="utf-8") as handle:
         value = handle.read(4098)
     value = value.rstrip("\r\n")
     if not 8 <= len(value) <= 4096 or any(not ch.isprintable() for ch in value):
-        raise Failure("password file must hold one printable password of 8-4096 characters")
+        raise Failure("SMOKE_APP_SECRET_FILE must hold one printable secret of 8-4096 characters")
     return value
 
 
@@ -437,38 +437,21 @@ def cmd_auth_header(path, dotted, dest):
     return 0
 
 
-def cmd_password(candidate, generated):
-    if candidate:
-        try:
-            info = os.stat(candidate)
-        except OSError as error:
-            raise Failure("SMOKE_PASSWORD_FILE is not readable") from error
-        if not stat.S_ISREG(info.st_mode):
-            raise Failure("SMOKE_PASSWORD_FILE must be a regular file")
-        if info.st_mode & 0o077:
-            raise Failure("SMOKE_PASSWORD_FILE must not be accessible by group or others (chmod 600)")
-        read_password(candidate)
-        print(candidate)
-    else:
-        write_private(generated, secrets.token_urlsafe(24) + "\n")
-        print(generated)
+def cmd_app_auth(app_id, secret_path, dest):
+    try:
+        info = os.stat(secret_path)
+    except OSError as error:
+        raise Failure("SMOKE_APP_SECRET_FILE is not readable") from error
+    if not stat.S_ISREG(info.st_mode):
+        raise Failure("SMOKE_APP_SECRET_FILE must be a regular file")
+    if info.st_mode & 0o077:
+        raise Failure("SMOKE_APP_SECRET_FILE must not be accessible by group or others (chmod 600)")
+    write_private(dest, f"x-app-id: {app_id}\nx-app-secret: {read_secret(secret_path)}\n")
     return 0
 
 
-def cmd_auth_body(dest, kind, tenant, login_key, password_path, device_id):
-    body = {
-        "tenant_id": tenant,
-        "login_type": LOGIN_TYPE_EMAIL,
-        "login_key": login_key,
-        "password": read_password(password_path),
-        "device_id": device_id,
-        "device_name": "flare-message-flow-smoke",
-    }
-    if kind == "register":
-        body["display_name"] = login_key.split("@", 1)[0]
-    elif kind != "login":
-        raise Failure("unknown auth body kind")
-    write_json(dest, body)
+def cmd_issue_body(dest, user_id, tenant, device_id):
+    write_json(dest, {"userId": user_id, "tenantId": tenant, "deviceId": device_id})
     return 0
 
 
@@ -508,7 +491,7 @@ def cmd_conversation_seq(path, conversation_id):
     return 0
 
 
-def cmd_origin(dest, base_url, server_name, host_header, core_prefix, im_prefix):
+def cmd_origin(dest, base_url, server_name, host_header, core_prefix):
     parts = urllib.parse.urlsplit(base_url)
     if parts.scheme not in ("https", "http") or not parts.hostname:
         raise Failure("SMOKE_BASE_URL must be an absolute https:// origin")
@@ -529,10 +512,8 @@ def cmd_origin(dest, base_url, server_name, host_header, core_prefix, im_prefix)
         raise Failure("SMOKE_SERVER_NAME must be a DNS name")
     if host_header and not HOST_HEADER.match(host_header):
         raise Failure("SMOKE_HOST_HEADER has unexpected characters")
-    for name, prefix in (("SMOKE_CORE_API_PREFIX", core_prefix),
-                         ("SMOKE_IM_API_PREFIX", im_prefix)):
-        if not PREFIX.match(prefix) or "/../" in prefix + "/" or "/./" in prefix + "/":
-            raise Failure(f"{name} must be empty or a plain /path")
+    if not PREFIX.match(core_prefix) or "/../" in core_prefix + "/" or "/./" in core_prefix + "/":
+        raise Failure("SMOKE_CORE_API_PREFIX must be empty or a plain /path")
 
     def bracket(value):
         return f"[{value}]" if ":" in value else value
@@ -549,7 +530,6 @@ def cmd_origin(dest, base_url, server_name, host_header, core_prefix, im_prefix)
         f"connect_to={connect_to}",
         f"host_header={host_header}",
         f"core_base={origin}{core_prefix}",
-        f"im_base={origin}{im_prefix}",
     ]
     write_private(dest, "\n".join(lines) + "\n")
     return 0
@@ -559,8 +539,8 @@ COMMANDS = {
     "check": lambda a: cmd_check(*a[:3], quiet=a[3:] == ["--quiet"]),
     "scalar": lambda a: cmd_scalar(*a),
     "auth-header": lambda a: cmd_auth_header(*a),
-    "password": lambda a: cmd_password(*a),
-    "auth-body": lambda a: cmd_auth_body(*a),
+    "app-auth": lambda a: cmd_app_auth(*a),
+    "issue-body": lambda a: cmd_issue_body(*a),
     "send-body": lambda a: cmd_send_body(*a),
     "cid": lambda a: cmd_cid(*a),
     "conversation-seq": lambda a: cmd_conversation_seq(*a),
@@ -589,13 +569,12 @@ py() {
 }
 
 py origin "$work_dir/origin.env" "$base_url" "$server_name" "$host_header_override" \
-    "$core_prefix" "$im_prefix" || exit 1
+    "$core_prefix" || exit 1
 scheme=""
 origin=""
 connect_to=""
 host_header=""
 core_base=""
-im_base=""
 while IFS='=' read -r key value; do
     case "$key" in
         scheme) scheme="$value" ;;
@@ -603,12 +582,11 @@ while IFS='=' read -r key value; do
         connect_to) connect_to="$value" ;;
         host_header) host_header="$value" ;;
         core_base) core_base="$value" ;;
-        im_base) im_base="$value" ;;
     esac
 done < "$work_dir/origin.env"
 [ -n "$scheme" ] && [ -n "$origin" ] || die "could not derive the request origin"
 
-password_path="$(py password "$password_file" "$work_dir/generated-password")" || exit 1
+py app-auth "$app_id" "$app_secret_file" "$work_dir/app.auth" || exit 1
 
 # 所有请求共用：不走本机代理（避免令牌发往无关代理）、不跟随重定向、只允许
 # 目标协议；鉴权头从私有文件读入，令牌不出现在 curl 的命令行参数里。
@@ -650,40 +628,29 @@ now() {
 
 run_id="$(py run-id)" || exit 1
 
-# 两个全新用户：IM Server 公共 API 注册，再显式登录，取登录返回的 IM Server 访问令牌
-# （调 IM Server）与 IM 令牌（调 Core）。
-register_and_login() {
-    local who="$1" login_key registered logged_in
-    login_key="smoke-${who}-${run_id}@e2e.invalid"
-    py auth-body "$work_dir/register-$who.body" register "$tenant_id" "$login_key" \
-        "$password_path" "smoke-${run_id}-${who}" || exit 1
-    api "register-$who" POST "$im_base/api/v1/auth/register" "" "$work_dir/register-$who.body" \
-        || die "IM Server registration failed (verification-code or invite-only tenants are not supported by this smoke)"
-    registered="$(py scalar "$work_dir/register-$who.json" user_id)" || exit 1
-
-    py auth-body "$work_dir/login-$who.body" login "$tenant_id" "$login_key" \
-        "$password_path" "smoke-${run_id}-${who}" || exit 1
-    api "login-$who" POST "$im_base/api/v1/auth/login" "" "$work_dir/login-$who.body" \
-        || die "IM Server login failed"
-    logged_in="$(py scalar "$work_dir/login-$who.json" user_id)" || exit 1
-    [ "$logged_in" = "$registered" ] || die "IM Server login returned a different user than registration"
-    py auth-header "$work_dir/login-$who.json" tokens.access_token "$work_dir/account-$who.auth" \
-        || die "IM Server login returned no access token"
-    py auth-header "$work_dir/login-$who.json" tokens.im_connect_token "$work_dir/im-$who.auth" \
-        || die "IM Server login returned no IM token; Core requests need it"
-    rm -f "$work_dir/register-$who.body" "$work_dir/login-$who.body"
-    printf -v "user_$who" '%s' "$registered"
+# 两个一次性用户：Core 按应用凭据签发接入令牌，用户 id 以签发应答为准。
+issue_token() {
+    local who="$1" issued
+    py issue-body "$work_dir/issue-$who.body" "smoke-${who}-${run_id}" "$tenant_id" \
+        "smoke-${run_id}-${who}" || exit 1
+    api "issue-$who" POST "$core_base/api/v1/auth/tokens" "$work_dir/app.auth" \
+        "$work_dir/issue-$who.body" || die "Core token issuance failed"
+    issued="$(py scalar "$work_dir/issue-$who.json" userId)" || exit 1
+    py auth-header "$work_dir/issue-$who.json" token "$work_dir/token-$who.auth" \
+        || die "Core token issuance returned no token"
+    rm -f "$work_dir/issue-$who.body"
+    printf -v "user_$who" '%s' "$issued"
 }
 
 user_a=""
 user_b=""
-register_and_login a
-register_and_login b
+issue_token a
+issue_token b
 
 conversation_id="$(py cid "$user_a" "$user_b")" || exit 1
 py send-body "$work_dir/send.body" "$conversation_id" "$user_b" "smoke-$run_id" \
     "flare message-flow smoke $run_id" || exit 1
-api send POST "$core_base/api/v1/messages/send" "$work_dir/im-a.auth" "$work_dir/send.body" \
+api send POST "$core_base/api/v1/messages/send" "$work_dir/token-a.auth" "$work_dir/send.body" \
     || die "Core send through Edge failed"
 send_success="$(py scalar "$work_dir/send.json" success)" || exit 1
 [ "$send_success" = "true" ] || die "Core send returned success=false"
@@ -698,7 +665,7 @@ readback() {
     while :; do
         seen=""
         if api "conversations-$who" GET "$core_base/api/v1/conversations?limit=100" \
-            "$work_dir/im-$who.auth" "" --quiet; then
+            "$work_dir/token-$who.auth" "" --quiet; then
             seen="$(py conversation-seq "$work_dir/conversations-$who.json" "$conversation_id")" || seen=""
         fi
         if [ -n "$seen" ] && [ "$seen" -ge "$conversation_seq" ]; then
