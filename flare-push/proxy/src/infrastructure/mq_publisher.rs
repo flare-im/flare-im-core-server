@@ -23,6 +23,8 @@ use prost::Message as _;
 use tracing::instrument;
 use uuid::Uuid;
 
+use crate::domain::model::{PushSubmission, PushSubmissionKind};
+
 const MAX_PUSH_ENVELOPE_SIZE: usize = 10 * 1024 * 1024;
 
 /// 一条待写入 Broker 的记录：分区键、字节与记录头。
@@ -472,24 +474,27 @@ fn current_time_ms() -> i64 {
 
 #[async_trait::async_trait]
 impl crate::domain::ports::PushEnqueuePort for PushProxyMqPublisher {
-    async fn publish_push_message(&self, ctx: &Ctx, req: &PushMessageRequest) -> Result<()> {
-        PushProxyMqPublisher::publish_push_message(self, ctx, req).await
-    }
-
-    async fn publish_push_notification(
-        &self,
-        ctx: &Ctx,
-        req: &PushNotificationRequest,
-    ) -> Result<()> {
-        PushProxyMqPublisher::publish_push_notification(self, ctx, req).await
-    }
-
-    async fn publish_push_custom(&self, ctx: &Ctx, req: &PushCustomRequest) -> Result<()> {
-        PushProxyMqPublisher::publish_push_custom(self, ctx, req).await
-    }
-
-    async fn publish_push_capability(&self, ctx: &Ctx, req: &PushCapabilityRequest) -> Result<()> {
-        PushProxyMqPublisher::publish_push_capability(self, ctx, req).await
+    async fn publish_push(&self, ctx: &Ctx, push: &PushSubmission) -> Result<()> {
+        fn decode<T: prost::Message + Default>(bytes: &[u8]) -> Result<T> {
+            T::decode(bytes).map_err(|e| {
+                ErrorBuilder::new(
+                    ErrorCode::InvalidParameter,
+                    format!("decode push request: {e}"),
+                )
+                .build_error()
+            })
+        }
+        let bytes = push.encoded.as_slice();
+        match push.kind {
+            PushSubmissionKind::Message => self.publish_push_message(ctx, &decode(bytes)?).await,
+            PushSubmissionKind::Notification => {
+                self.publish_push_notification(ctx, &decode(bytes)?).await
+            }
+            PushSubmissionKind::Custom => self.publish_push_custom(ctx, &decode(bytes)?).await,
+            PushSubmissionKind::Capability => {
+                self.publish_push_capability(ctx, &decode(bytes)?).await
+            }
+        }
     }
 
     async fn publish_device_handoff(&self, ctx: &Ctx, handoff: &DeviceHandoff) -> Result<()> {

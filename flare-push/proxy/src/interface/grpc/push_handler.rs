@@ -29,6 +29,21 @@ use flare_proto::common::{DeviceHandoff, DeviceHandoffCause};
 use tonic::{Request, Response, Status};
 use tracing::instrument;
 
+use crate::domain::model::{PushSubmission, PushSubmissionKind};
+
+/// 代理不解释推送请求，整包编码后入队。
+fn submission(
+    kind: PushSubmissionKind,
+    user_ids: &[String],
+    request: &impl prost::Message,
+) -> PushSubmission {
+    PushSubmission {
+        kind,
+        user_count: user_ids.len(),
+        encoded: request.encode_to_vec(),
+    }
+}
+
 use crate::application::{PushProxyCommandHandler, PushTaskStatusQuery};
 use crate::infrastructure::{RedisDeviceTokenRegistry, RedisStateStore};
 
@@ -111,7 +126,10 @@ impl PushService for PushServiceHandler {
             }));
         }
         self.command_handler
-            .enqueue_push_message(&ctx, &req)
+            .enqueue_push(
+                &ctx,
+                &submission(PushSubmissionKind::Message, &req.user_ids, &req),
+            )
             .await
             .map_err(|e| Status::internal(e.to_string()))?;
         let task_id = uuid::Uuid::new_v4().to_string();
@@ -153,7 +171,10 @@ impl PushService for PushServiceHandler {
             }));
         }
         self.command_handler
-            .enqueue_push_notification(&ctx, &req)
+            .enqueue_push(
+                &ctx,
+                &submission(PushSubmissionKind::Notification, &req.user_ids, &req),
+            )
             .await
             .map_err(|e| Status::internal(e.to_string()))?;
         let task_id = uuid::Uuid::new_v4().to_string();
@@ -195,7 +216,10 @@ impl PushService for PushServiceHandler {
             }));
         }
         self.command_handler
-            .enqueue_push_custom(&ctx, &req)
+            .enqueue_push(
+                &ctx,
+                &submission(PushSubmissionKind::Custom, &req.user_ids, &req),
+            )
             .await
             .map_err(|e| Status::internal(e.to_string()))?;
         let task_id = uuid::Uuid::new_v4().to_string();
@@ -225,7 +249,10 @@ impl PushService for PushServiceHandler {
         self.require_delivery_ready()?;
         let req = request.into_inner();
         self.command_handler
-            .enqueue_push_capability(&ctx, &req)
+            .enqueue_push(
+                &ctx,
+                &submission(PushSubmissionKind::Capability, &req.user_ids, &req),
+            )
             .await
             .map_err(|e| Status::internal(e.to_string()))?;
         Ok(Response::new(PushCapabilityResponse {
