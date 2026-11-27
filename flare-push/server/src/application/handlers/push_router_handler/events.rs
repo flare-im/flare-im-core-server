@@ -1,7 +1,7 @@
 //! 事件扇出：按用户、按在线索引、按会话广播，以及纯会话 ping 的合并路径。
 
-use flare_im_core_contracts::domain::push_task::{PushTask, PushTaskPayloadKind};
 use super::*;
+use flare_im_core_contracts::domain::push_task::{PushTask, PushTaskPayloadKind};
 
 impl PushRouterHandler {
     /// 整批事件都是已读回执时，只推在线、绝不生成离线任务。
@@ -22,7 +22,9 @@ impl PushRouterHandler {
                 .all(|event| EventType::try_from(event.r#type) == Ok(EventType::EventReadReceipt))
     }
 
-    pub(super) fn pure_conversation_ping(req: &access_gateway::PushEventRequest) -> Option<(String, u64)> {
+    pub(super) fn pure_conversation_ping(
+        req: &access_gateway::PushEventRequest,
+    ) -> Option<(String, u64)> {
         if !req.events.is_empty() {
             return None;
         }

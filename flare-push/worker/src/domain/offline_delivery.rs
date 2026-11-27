@@ -1,7 +1,7 @@
 //! Offline delivery domain contracts.
 
-use flare_im_core_contracts::domain::push_task::{PushDisposition, PushTask};
 use async_trait::async_trait;
+use flare_im_core_contracts::domain::push_task::{PushDisposition, PushTask};
 use flare_im_core_contracts::{Ctx, DevicePushToken};
 use flare_im_server_runtime::{ErrorCode, FlareError};
 

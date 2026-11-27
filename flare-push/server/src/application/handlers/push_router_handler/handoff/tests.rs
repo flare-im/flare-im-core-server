@@ -1,4 +1,6 @@
-use flare_im_core_contracts::domain::push_task::{AlertClass, PushDisposition, PushTask, PushTaskPayloadKind};
+use flare_im_core_contracts::domain::push_task::{
+    AlertClass, PushDisposition, PushTask, PushTaskPayloadKind,
+};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -1055,7 +1057,8 @@ async fn catch_up_alerts_go_through_the_gate_on_the_bulk_lane() {
 
     let sent = publisher.offline_with_lanes();
     assert!(sent.iter().all(|(_, lane)| *lane == OfflineLane::Bulk));
-    let dispositions: Vec<PushDisposition> = sent.iter().map(|(task, _)| task.disposition).collect();
+    let dispositions: Vec<PushDisposition> =
+        sent.iter().map(|(task, _)| task.disposition).collect();
     assert_eq!(
         dispositions,
         vec![PushDisposition::Loud, PushDisposition::Quiet],

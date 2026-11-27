@@ -9,7 +9,11 @@ use flare_im_core_service_kit::push_trace::PushTraceRecorder;
 use flare_im_notify_rules::{ConversationKind, Mentioned};
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result, map_infra_error};
 use flare_proto::common::EventEnvelopeDeliveryMode;
-use flare_proto::common::{Ack, AckPayload, CustomData, CustomPayload, EventType, NotificationKind, NotificationMessage, NotificationPayload, NotificationPriority, PushAck, PushEnvelope, SystemPayload, ack, notification_message, push_envelope};
+use flare_proto::common::{
+    Ack, AckPayload, CustomData, CustomPayload, EventType, NotificationKind, NotificationMessage,
+    NotificationPayload, NotificationPriority, PushAck, PushEnvelope, SystemPayload, ack,
+    notification_message, push_envelope,
+};
 use futures::stream::{self, StreamExt};
 use prost::Message as _;
 use tokio::sync::Mutex as AsyncMutex;

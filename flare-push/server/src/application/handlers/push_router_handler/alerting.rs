@@ -10,7 +10,9 @@
 //!
 //! 规则只在 `flare-im-notify-rules` 里，状态读写在 [`NotifyGate`]；这里不做任何「该不该响」的判断。
 
-use flare_im_core_contracts::domain::push_task::{AlertClass, NotificationPreview, PushDisposition, PushTask, PushTaskPayloadKind};
+use flare_im_core_contracts::domain::push_task::{
+    AlertClass, NotificationPreview, PushDisposition, PushTask, PushTaskPayloadKind,
+};
 use std::collections::BTreeSet;
 
 use flare_im_core_contracts::domain::push_policy::{

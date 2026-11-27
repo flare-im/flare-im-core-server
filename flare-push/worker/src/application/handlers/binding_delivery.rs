@@ -455,10 +455,10 @@ fn throttle_window(retry_after: Option<Duration>) -> Duration {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_im_core_contracts::domain::push_task::PushDisposition;
     use crate::application::handlers::digest_coalescer::CoalescerLimits;
     use crate::domain::vendor_delivery::CAPABILITY_SERVICE_EXTENSION;
     use crate::domain::vendor_policy::{BreakerConfig, VendorLimits};
+    use flare_im_core_contracts::domain::push_task::PushDisposition;
     use std::sync::Mutex;
 
     /// A vendor adapter that answers from a script and records which bindings it was given.

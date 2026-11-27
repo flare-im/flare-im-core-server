@@ -227,12 +227,7 @@ mod tests {
         };
 
         publisher
-            .publish_offline_task(
-                &ctx(),
-                OfflineLane::Direct,
-                Some("u1"),
-                task,
-            )
+            .publish_offline_task(&ctx(), OfflineLane::Direct, Some("u1"), task)
             .await
             .unwrap();
 

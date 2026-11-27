@@ -1,6 +1,8 @@
-use flare_im_core_contracts::domain::push_task::{AlertClass, NotificationPreview, PushDisposition, PushTask, PushTaskPayloadKind};
 use super::*;
 use flare_grpc_proto::access_gateway::PushMessageRequest;
+use flare_im_core_contracts::domain::push_task::{
+    AlertClass, NotificationPreview, PushDisposition, PushTask, PushTaskPayloadKind,
+};
 use flare_proto::common::ContentVisibility;
 use flare_proto::common::{
     Message, MessageContent, MessageRetentionState, OfflinePushInfo, PlaceholderContent,
@@ -203,18 +205,10 @@ impl DeviceTokenRepository for FakeTokenRepository {
     async fn is_current(&self, _: &DevicePushToken) -> Result<bool, FlareError> {
         Ok(true)
     }
-    async fn was_accepted(
-        &self,
-        _: &DevicePushToken,
-        _: &PushTask,
-    ) -> Result<bool, FlareError> {
+    async fn was_accepted(&self, _: &DevicePushToken, _: &PushTask) -> Result<bool, FlareError> {
         Ok(false)
     }
-    async fn record_accepted(
-        &self,
-        _: &DevicePushToken,
-        _: &PushTask,
-    ) -> Result<(), FlareError> {
+    async fn record_accepted(&self, _: &DevicePushToken, _: &PushTask) -> Result<(), FlareError> {
         Ok(())
     }
     async fn list_device_tokens(

@@ -1,5 +1,5 @@
-use flare_im_core_contracts::domain::push_task::PushTaskPayloadKind;
 use super::*;
+use flare_im_core_contracts::domain::push_task::PushTaskPayloadKind;
 
 fn payload_with_recipients(n: usize) -> Vec<u8> {
     access_gateway::PushMessageRequest {

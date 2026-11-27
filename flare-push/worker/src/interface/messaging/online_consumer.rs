@@ -73,9 +73,7 @@ impl OnlinePushHandler {
             .unwrap_or(PushTaskPayloadKind::Unspecified)
     }
 
-    fn decode_push_message_request(
-        envelope: &PushTask,
-    ) -> Result<PushMessageRequest, FlareError> {
+    fn decode_push_message_request(envelope: &PushTask) -> Result<PushMessageRequest, FlareError> {
         PushMessageRequest::decode(envelope.push_payload.as_slice()).map_err(|e| {
             flare_err!(
                 ErrorCode::InvalidParameter,

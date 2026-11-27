@@ -253,8 +253,8 @@ fn rejected_response(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_im_core_contracts::domain::push_task::PushDisposition;
     use crate::infrastructure::push_test_support::{Tokens, device_task, http_peer, token};
+    use flare_im_core_contracts::domain::push_task::PushDisposition;
 
     #[test]
     fn addresses_one_registration_with_platform_specific_payload() {

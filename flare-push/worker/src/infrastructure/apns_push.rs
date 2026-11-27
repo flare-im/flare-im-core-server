@@ -533,13 +533,13 @@ impl BindingDelivery for ApnsOfflinePushExecutor {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_im_core_contracts::domain::push_task::AlertClass;
-    use flare_im_core_contracts::domain::push_task::NotificationPreview;
-    use flare_im_core_contracts::domain::push_task::PushDisposition;
     use crate::domain::vendor_delivery::Vendor;
     use crate::infrastructure::push_test_support::{
         Tokens, deliver_governed, device_task, push_info_payload, token,
     };
+    use flare_im_core_contracts::domain::push_task::AlertClass;
+    use flare_im_core_contracts::domain::push_task::NotificationPreview;
+    use flare_im_core_contracts::domain::push_task::PushDisposition;
 
     const COLLAPSE_KEY: &str = "c:0123456789abcdef0123456789abcdef";
 

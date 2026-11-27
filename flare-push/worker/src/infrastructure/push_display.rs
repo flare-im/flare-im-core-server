@@ -18,12 +18,14 @@
 //!   隐藏时标题正文都换成通用文案。内容不可见、已清除或是 E2EE 占位时不论预览设置一律用通用文案；
 //! - 一条通知代表多条未读时标题前带条数；摘要通知的文案只由条数与会话数生成。
 
-use flare_im_core_contracts::domain::push_task::{AlertClass, NotificationPreview, PushDisposition, PushTask, PushTaskPayloadKind};
 use flare_grpc_proto::access_gateway::{
     PushEventRequest, PushMessageRequest, PushNotificationRequest,
 };
 use flare_im_core_contracts::domain::push_policy::{
     event_has_mobile_alert, message_has_mobile_alert,
+};
+use flare_im_core_contracts::domain::push_task::{
+    AlertClass, NotificationPreview, PushDisposition, PushTask, PushTaskPayloadKind,
 };
 // 文案模板与引擎共用一份，见 flare-im-notify-rules 的 text 模块。
 use flare_im_notify_rules::text::{

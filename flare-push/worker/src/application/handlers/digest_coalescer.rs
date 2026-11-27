@@ -167,12 +167,7 @@ impl HeldDevice {
     /// Hold `task` under its collapse key: it replaces the held one unless it represents an
     /// older message (a redelivery overtaken by a newer task). A clear forgets that the key
     /// rang; a loud task remembers it even when a newer task is held.
-    fn hold(
-        &mut self,
-        task: PushTask,
-        arrival: u64,
-        max_keys: usize,
-    ) -> Result<(), CoalescerFull> {
+    fn hold(&mut self, task: PushTask, arrival: u64, max_keys: usize) -> Result<(), CoalescerFull> {
         let full = self.slots.len() >= max_keys;
         let held = match self.slots.entry(slot_key(&task)) {
             Entry::Vacant(vacant) => {

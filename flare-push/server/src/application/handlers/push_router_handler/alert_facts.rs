@@ -1,7 +1,7 @@
 //! 提示等级与载荷里的提示事实：决定一条推送要不要在设备上产生提示。
 
-use flare_im_core_contracts::domain::push_task::{AlertClass, PushTaskPayloadKind};
 use super::*;
+use flare_im_core_contracts::domain::push_task::{AlertClass, PushTaskPayloadKind};
 
 /// 这个等级要不要在设备上产生提示。不提示的载荷（已读回执、能力包、只供同步的事实）
 /// 只走在线一路，永远不建离线任务。

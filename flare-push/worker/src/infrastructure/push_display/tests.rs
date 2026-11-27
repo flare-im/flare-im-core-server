@@ -1,5 +1,7 @@
-use flare_im_core_contracts::domain::push_task::{AlertClass, NotificationPreview, PushDisposition, PushTask, PushTaskPayloadKind};
 use super::*;
+use flare_im_core_contracts::domain::push_task::{
+    AlertClass, NotificationPreview, PushDisposition, PushTask, PushTaskPayloadKind,
+};
 use flare_proto::common::{
     Event, ImageContent, Message, MessageContent, MessageRetentionState, NotificationContent,
     OfflinePushInfo, PlaceholderContent, QuoteContent, RichTextContent, TextContent,

@@ -1,6 +1,8 @@
-use flare_im_core_contracts::domain::push_task::{AlertClass, PushDisposition, PushTask, PushTaskPayloadKind};
 use super::*;
 use async_trait::async_trait;
+use flare_im_core_contracts::domain::push_task::{
+    AlertClass, PushDisposition, PushTask, PushTaskPayloadKind,
+};
 use flare_im_server_runtime::Context;
 use flare_proto::common::EventEnvelopeDeliveryMode;
 use std::sync::Mutex;
@@ -2384,10 +2386,7 @@ fn payloads_that_do_not_alert_have_no_alert_class() {
         (PushTaskPayloadKind::Capability, Vec::new()),
         (PushTaskPayloadKind::Unspecified, Vec::new()),
     ] {
-        assert!(
-            !class_alerts(alert_facts(kind, &payload).class),
-            "{kind:?}"
-        );
+        assert!(!class_alerts(alert_facts(kind, &payload).class), "{kind:?}");
     }
     // 通知与自定义推送没有消息体，按普通消息提示。
     for kind in [

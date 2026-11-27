@@ -1,7 +1,9 @@
 //! 推送任务的形状：离线任务的处置、TTL、幂等键、优先级通道，以及在线一路的接收者。
 
-use flare_im_core_contracts::domain::push_task::{AlertClass, NotificationPreview, PushDisposition, PushTask, PushTaskPayloadKind};
 use super::*;
+use flare_im_core_contracts::domain::push_task::{
+    AlertClass, NotificationPreview, PushDisposition, PushTask, PushTaskPayloadKind,
+};
 
 /// 会话广播之后给离线成员补推所需的最小信息。
 pub(super) struct OfflineFanoutTemplate<'a> {
@@ -24,7 +26,11 @@ pub(super) struct PendingPushTask {
 }
 
 /// 一条离线任务走哪条优先级通道：不属于会话的推送走单聊通道，其余按会话类型与这个接收者的提示等级。
-pub(super) fn route_lane(conversation_id: &str, kind: ConversationKind, class: AlertClass) -> OfflineLane {
+pub(super) fn route_lane(
+    conversation_id: &str,
+    kind: ConversationKind,
+    class: AlertClass,
+) -> OfflineLane {
     if conversation_id.trim().is_empty() {
         OfflineLane::Direct
     } else {
@@ -73,7 +79,10 @@ pub(super) fn online_task_recipients(
 ///
 /// 电脑在线、手机已托管的用户，手机在这里；连着、却在后台不能自己提示的手机也在这里，
 /// 它的提示从路由这一刻起就归推送通道。没有任何绑定的用户这里是空的。
-pub(super) fn devices_to_push(bound: &BoundDevices, reach: Option<&UserReachability>) -> Vec<String> {
+pub(super) fn devices_to_push(
+    bound: &BoundDevices,
+    reach: Option<&UserReachability>,
+) -> Vec<String> {
     bound
         .iter()
         .filter(|device_id| !reach.is_some_and(|reach| reach.is_live(device_id)))
@@ -350,8 +359,7 @@ pub(super) fn rewrite_push_payload_user_ids(
     payload: &[u8],
     user_ids: &[String],
 ) -> Result<Vec<u8>> {
-    let kind =
-        payload_kind;
+    let kind = payload_kind;
     match kind {
         PushTaskPayloadKind::Message => {
             let mut request = access_gateway::PushMessageRequest::decode(payload).map_err(|e| {

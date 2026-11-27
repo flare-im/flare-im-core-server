@@ -28,12 +28,8 @@ pub trait OnlineStatusReader: Send + Sync {
 
 #[async_trait]
 pub trait PushTaskPublisher: Send + Sync {
-    async fn publish_online_task(
-        &self,
-        ctx: &Ctx,
-        key: Option<&str>,
-        task: PushTask,
-    ) -> Result<()>;
+    async fn publish_online_task(&self, ctx: &Ctx, key: Option<&str>, task: PushTask)
+    -> Result<()>;
 
     /// 离线任务发到它那条优先级通道的主题上。
     async fn publish_offline_task(

@@ -1,7 +1,7 @@
 //! The attested application's identity selects its own provider credentials.
-use flare_im_core_contracts::domain::push_task::PushTask;
 use crate::application::handlers::binding_delivery::DeviceBindingsDelivery;
 use crate::domain::offline_delivery::{DeviceTokenRepository, OfflinePushExecutor};
+use flare_im_core_contracts::domain::push_task::PushTask;
 use flare_im_core_contracts::{Ctx, DevicePushToken};
 use flare_im_server_runtime::{ErrorCode, FlareError};
 use std::{collections::HashMap, sync::Arc};

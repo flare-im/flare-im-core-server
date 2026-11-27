@@ -1,6 +1,6 @@
 //! Controlled test peer; not a vendor/phone or final system-stack fixture.
-use flare_im_core_contracts::domain::push_task::{PushDisposition, PushTask, PushTaskPayloadKind};
 use crate::domain::DeviceTokenRepository;
+use flare_im_core_contracts::domain::push_task::{PushDisposition, PushTask, PushTaskPayloadKind};
 use flare_im_core_contracts::{Ctx, DevicePushToken};
 use flare_im_server_runtime::FlareError;
 use std::collections::HashSet;
@@ -46,10 +46,7 @@ pub(crate) fn token(device: &str) -> DevicePushToken {
     }
 }
 /// A device-targeted task with a renderable payload; tests override what they exercise.
-pub(crate) fn device_task(
-    device: &str,
-    disposition: PushDisposition,
-) -> PushTask {
+pub(crate) fn device_task(device: &str, disposition: PushDisposition) -> PushTask {
     PushTask {
         user_id: "u1".into(),
         message_id: "m1".into(),
@@ -103,22 +100,14 @@ impl DeviceTokenRepository for Tokens {
         self.removed.lock().unwrap().push(t.registration_id.clone());
         Ok(())
     }
-    async fn was_accepted(
-        &self,
-        t: &DevicePushToken,
-        e: &PushTask,
-    ) -> Result<bool, FlareError> {
+    async fn was_accepted(&self, t: &DevicePushToken, e: &PushTask) -> Result<bool, FlareError> {
         Ok(self
             .accepted
             .lock()
             .unwrap()
             .contains(&(t.registration_id.clone(), task_identity(e))))
     }
-    async fn record_accepted(
-        &self,
-        t: &DevicePushToken,
-        e: &PushTask,
-    ) -> Result<(), FlareError> {
+    async fn record_accepted(&self, t: &DevicePushToken, e: &PushTask) -> Result<(), FlareError> {
         self.accepted
             .lock()
             .unwrap()

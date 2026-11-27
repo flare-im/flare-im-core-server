@@ -464,11 +464,7 @@ mod tests {
 
     #[async_trait::async_trait]
     impl OfflinePushExecutor for RecordingExecutor {
-        async fn deliver(
-            &self,
-            _ctx: &Ctx,
-            _envelope: &PushTask,
-        ) -> Result<(), FlareError> {
+        async fn deliver(&self, _ctx: &Ctx, _envelope: &PushTask) -> Result<(), FlareError> {
             self.delivered
                 .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             Ok(())
@@ -479,11 +475,7 @@ mod tests {
 
     #[async_trait::async_trait]
     impl OfflinePushExecutor for FailingExecutor {
-        async fn deliver(
-            &self,
-            _ctx: &Ctx,
-            _envelope: &PushTask,
-        ) -> Result<(), FlareError> {
+        async fn deliver(&self, _ctx: &Ctx, _envelope: &PushTask) -> Result<(), FlareError> {
             Err(
                 flare_im_server_runtime::error::ErrorBuilder::new(self.0, "provider failed")
                     .build_error(),
