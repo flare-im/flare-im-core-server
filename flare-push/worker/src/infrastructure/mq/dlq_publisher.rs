@@ -4,11 +4,7 @@ use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::event::types::types;
 use flare_im_server_runtime::error::Result;
 use flare_im_server_runtime::eventbus::{EventEnvelope, EventPublisher, MqEventBus};
-use flare_im_server_runtime::mq::kafka::KafkaProducerBuilder;
-use flare_im_server_runtime::mq::nats::NatsProducerBuilder;
 use flare_im_server_runtime::mq::producer::Producer;
-
-use crate::bootstrap::config::PushWorkerConfig;
 
 pub struct DlqPublisher {
     event_publisher: Arc<MqEventBus>,
@@ -16,42 +12,7 @@ pub struct DlqPublisher {
 }
 
 impl DlqPublisher {
-    pub async fn new(config: Arc<PushWorkerConfig>) -> Result<Self> {
-        let producer: Arc<dyn Producer> = match config.mq_backend.as_str() {
-            "kafka" => Arc::new(KafkaProducerBuilder::new().build(config.as_ref()).map_err(
-                |e| {
-                    flare_im_server_runtime::error::FlareError::system(format!(
-                        "failed to build kafka producer: {}",
-                        e
-                    ))
-                },
-            )?),
-            "nats" => Arc::new(
-                NatsProducerBuilder::new()
-                    .build(config.as_ref())
-                    .await
-                    .map_err(|e| {
-                        flare_im_server_runtime::error::FlareError::system(format!(
-                            "failed to build jetstream producer: {}",
-                            e
-                        ))
-                    })?,
-            ),
-            other => {
-                return Err(flare_im_server_runtime::error::FlareError::system(format!(
-                    "unsupported mq backend: {other}"
-                )));
-            }
-        };
-
-        Ok(Self {
-            event_publisher: MqEventBus::new(producer),
-            dlq_topic: config.push_dlq_topic.clone(),
-        })
-    }
-
-    #[cfg(test)]
-    pub(crate) fn from_producer(producer: Arc<dyn Producer>, dlq_topic: impl Into<String>) -> Self {
+    pub fn from_producer(producer: Arc<dyn Producer>, dlq_topic: impl Into<String>) -> Self {
         Self {
             event_publisher: MqEventBus::new(producer),
             dlq_topic: dlq_topic.into(),

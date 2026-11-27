@@ -64,7 +64,7 @@ pub async fn initialize(
     let identity = BrokerRecordIdentity::from_env(mode, "flare-push-worker")?;
 
     // 1. 创建 DLQ 发布器
-    let dlq = Arc::new(DlqPublisher::new(config.clone()).await?);
+    let dlq = Arc::new(build_dlq_publisher(&config).await?);
     let metrics = Arc::new(PushWorkerMetrics::new());
 
     // 2. 创建 Online 服务客户端
@@ -375,4 +375,42 @@ mod wire_tests {
         assert!(consumer.ordered);
         assert!(consumer.enable_dlq);
     }
+}
+
+/// 按配置的 MQ 后端建死信发布器。
+async fn build_dlq_publisher(config: &PushWorkerConfig) -> Result<DlqPublisher> {
+    let producer: Arc<dyn flare_im_server_runtime::mq::producer::Producer> =
+        match config.mq_backend.as_str() {
+            "kafka" => Arc::new(
+                flare_im_server_runtime::mq::kafka::KafkaProducerBuilder::new()
+                    .build(config)
+                    .map_err(|e| {
+                        flare_im_server_runtime::error::FlareError::system(format!(
+                            "failed to build kafka producer: {}",
+                            e
+                        ))
+                    })?,
+            ),
+            "nats" => Arc::new(
+                flare_im_server_runtime::mq::nats::NatsProducerBuilder::new()
+                    .build(config)
+                    .await
+                    .map_err(|e| {
+                        flare_im_server_runtime::error::FlareError::system(format!(
+                            "failed to build jetstream producer: {}",
+                            e
+                        ))
+                    })?,
+            ),
+            other => {
+                return Err(flare_im_server_runtime::error::FlareError::system(format!(
+                    "unsupported mq backend: {other}"
+                )));
+            }
+        };
+
+    Ok(DlqPublisher::from_producer(
+        producer,
+        config.push_dlq_topic.clone(),
+    ))
 }
