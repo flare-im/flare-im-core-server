@@ -1,0 +1,397 @@
+use super::*;
+
+#[test]
+fn capability_pushes_need_a_packet_and_one_to_thirty_two_unique_users() {
+    let packet = flare_proto::common::CapabilityPacket {
+        capability_id: "plugin.call".into(),
+        packet_type: "call.snapshot".into(),
+        version: "1".into(),
+        payload: b"{}".to_vec(),
+        ..Default::default()
+    };
+    let request = |users: Vec<&str>, packet: Option<flare_proto::common::CapabilityPacket>| {
+        PushCapabilityRequest {
+            user_ids: users.into_iter().map(String::from).collect(),
+            packet,
+            expire_at_ms: 0,
+        }
+    };
+    assert!(validate_capability_request(&request(vec!["u1", "u2"], Some(packet.clone()))).is_ok());
+    let many: Vec<String> = (0..33).map(|i| format!("u{i}")).collect();
+    for bad in [
+        request(vec![], Some(packet.clone())),
+        request(vec!["u1", "u1"], Some(packet.clone())),
+        request(vec!["u1"], None),
+        PushCapabilityRequest {
+            user_ids: many,
+            packet: Some(packet.clone()),
+            expire_at_ms: 0,
+        },
+        request(
+            vec!["u1"],
+            Some(flare_proto::common::CapabilityPacket {
+                payload: vec![b'x'; 9 * 1024],
+                ..packet.clone()
+            }),
+        ),
+    ] {
+        assert_eq!(
+            validate_capability_request(&bad).unwrap_err().code(),
+            tonic::Code::InvalidArgument
+        );
+    }
+}
+
+fn claims(actor_type: SignedActorType, tenant_id: &str) -> SignedContextClaims {
+    SignedContextClaims {
+        sub: "producer".into(),
+        iss: "flare-cell".into(),
+        aud: "flare-cell-internal".into(),
+        token_use: "internal_context".into(),
+        iat: 1,
+        exp: 2,
+        jti: "test".into(),
+        actor_type,
+        actor_id: "producer".into(),
+        tenant_id: tenant_id.into(),
+        roles: Vec::new(),
+        credential_id: None,
+        request_id: "req-1".into(),
+        org_id: None,
+        organization_scope: None,
+        permission: None,
+        reason: None,
+        perm_version: None,
+        trace_id: None,
+        session_id: None,
+        kid: flare_server_core::auth::LEGACY_KID.to_owned(),
+    }
+}
+
+#[test]
+fn service_push_and_user_device_roles_are_separate() {
+    let service = claims(SignedActorType::Service, "t1");
+    let user = claims(SignedActorType::User, "t1");
+    assert!(validate_actor_claims(&service, SignedActorType::Service).is_ok());
+    assert!(validate_actor_claims(&user, SignedActorType::User).is_ok());
+    assert_eq!(
+        validate_actor_claims(&user, SignedActorType::Service)
+            .unwrap_err()
+            .code(),
+        tonic::Code::PermissionDenied
+    );
+    assert_eq!(
+        validate_actor_claims(&service, SignedActorType::User)
+            .unwrap_err()
+            .code(),
+        tonic::Code::PermissionDenied
+    );
+}
+
+#[test]
+fn canonical_tenant_and_body_metadata_must_match_signed_claims() {
+    for tenant in ["", "default", " t1", "t1:other", "*"] {
+        assert_eq!(
+            validate_actor_claims(
+                &claims(SignedActorType::Service, tenant),
+                SignedActorType::Service
+            )
+            .unwrap_err()
+            .code(),
+            tonic::Code::PermissionDenied
+        );
+    }
+    let forged = HashMap::from([("tenant_id".into(), "t2".into())]);
+    assert_eq!(
+        require_metadata_tenant(&forged, "t1").unwrap_err().code(),
+        tonic::Code::PermissionDenied
+    );
+    let matching = HashMap::from([("x-tenant-id".into(), "t1".into())]);
+    assert!(require_metadata_tenant(&matching, "t1").is_ok());
+}
+
+#[test]
+fn bare_legacy_metadata_cannot_authenticate_push_proxy() {
+    let mut request = Request::new(PushMessageRequest::default());
+    request
+        .metadata_mut()
+        .insert("x-tenant-id", "t1".parse().unwrap());
+    request
+        .metadata_mut()
+        .insert("x-actor-type", "2".parse().unwrap());
+    assert_eq!(
+        require_verified_actor(&request, SignedActorType::Service)
+            .unwrap_err()
+            .code(),
+        tonic::Code::Unauthenticated
+    );
+}
+
+fn service_claims(actor_id: &str) -> SignedContextClaims {
+    SignedContextClaims {
+        actor_id: actor_id.into(),
+        ..claims(SignedActorType::Service, "t1")
+    }
+}
+
+/// 交接只收接入网关与 Online 的服务身份：别的服务、以及任何用户身份（哪怕 actor_id 撞名）
+/// 都不行。
+#[test]
+fn only_the_gateway_and_online_services_may_report_a_device_handoff() {
+    for reporter in [ACCESS_GATEWAY, SIGNALING_ONLINE] {
+        assert!(validate_handoff_reporter(&service_claims(reporter)).is_ok());
+    }
+    for other in [
+        "flare-push-worker",
+        "flare-push-server",
+        "flare-api-gateway",
+        "flare-orchestrator",
+        "producer",
+        "",
+    ] {
+        assert_eq!(
+            validate_handoff_reporter(&service_claims(other))
+                .unwrap_err()
+                .code(),
+            tonic::Code::PermissionDenied,
+            "{other}"
+        );
+    }
+    let user_named_like_the_gateway = SignedContextClaims {
+        actor_id: ACCESS_GATEWAY.into(),
+        ..claims(SignedActorType::User, "t1")
+    };
+    assert_eq!(
+        validate_handoff_reporter(&user_named_like_the_gateway)
+            .unwrap_err()
+            .code(),
+        tonic::Code::PermissionDenied
+    );
+}
+
+fn handoff() -> DeviceHandoff {
+    DeviceHandoff {
+        tenant_id: "t1".into(),
+        user_id: "u1".into(),
+        device_id: "d1".into(),
+        connection_id: "c1".into(),
+        gateway_id: "g1".into(),
+        cause: DeviceHandoffCause::LinkLost as i32,
+        since: 0,
+        occurred_at: 1,
+        pending: vec![flare_proto::common::DeviceHandoffItem {
+            conversation_id: "conv".into(),
+            seq: 3,
+            message_id: "m3".into(),
+        }],
+    }
+}
+
+#[test]
+fn a_device_handoff_needs_its_targets_a_cause_and_a_bounded_pending_list() {
+    assert!(validate_device_handoff(&handoff(), Some("t1")).is_ok());
+    // 网关失联没有 pending，补提示范围由 since 决定。
+    let gateway_lost = DeviceHandoff {
+        cause: DeviceHandoffCause::GatewayLost as i32,
+        since: 1_760_000_000_000,
+        pending: Vec::new(),
+        ..handoff()
+    };
+    assert!(validate_device_handoff(&gateway_lost, Some("t1")).is_ok());
+
+    let full = DeviceHandoff {
+        pending: vec![Default::default(); MAX_HANDOFF_PENDING],
+        ..handoff()
+    };
+    assert!(validate_device_handoff(&full, Some("t1")).is_ok());
+
+    for invalid in [
+        DeviceHandoff {
+            tenant_id: String::new(),
+            ..handoff()
+        },
+        DeviceHandoff {
+            user_id: "  ".into(),
+            ..handoff()
+        },
+        DeviceHandoff {
+            device_id: String::new(),
+            ..handoff()
+        },
+        DeviceHandoff {
+            cause: DeviceHandoffCause::Unspecified as i32,
+            ..handoff()
+        },
+        DeviceHandoff {
+            cause: 99,
+            ..handoff()
+        },
+        DeviceHandoff {
+            pending: vec![Default::default(); MAX_HANDOFF_PENDING + 1],
+            ..handoff()
+        },
+    ] {
+        assert_eq!(
+            validate_device_handoff(&invalid, Some("t1"))
+                .unwrap_err()
+                .code(),
+            tonic::Code::InvalidArgument
+        );
+    }
+}
+
+/// 上下文带租户时交接必须属于它；不带时只做交接体自身的校验。
+#[test]
+fn a_device_handoff_must_belong_to_the_signed_tenant() {
+    assert_eq!(
+        validate_device_handoff(&handoff(), Some("t2"))
+            .unwrap_err()
+            .code(),
+        tonic::Code::PermissionDenied
+    );
+    assert!(validate_device_handoff(&handoff(), None).is_ok());
+}
+
+/// 吊销绑定只收 Online 的服务身份：接入网关能上报交接，但不能吊销绑定；别的服务、
+/// 以及任何用户身份（哪怕 actor_id 撞名）都不行。
+#[test]
+fn only_the_online_service_may_revoke_device_bindings() {
+    assert!(validate_binding_revoker(&service_claims(SIGNALING_ONLINE)).is_ok());
+    for other in [
+        ACCESS_GATEWAY,
+        "flare-push-worker",
+        "flare-push-server",
+        "flare-api-gateway",
+        "producer",
+        "",
+    ] {
+        assert_eq!(
+            validate_binding_revoker(&service_claims(other))
+                .unwrap_err()
+                .code(),
+            tonic::Code::PermissionDenied,
+            "{other}"
+        );
+    }
+    let user_named_like_online = SignedContextClaims {
+        actor_id: SIGNALING_ONLINE.into(),
+        ..claims(SignedActorType::User, "t1")
+    };
+    assert_eq!(
+        validate_binding_revoker(&user_named_like_online)
+            .unwrap_err()
+            .code(),
+        tonic::Code::PermissionDenied
+    );
+}
+
+fn revocation() -> RevokeDeviceBindingsRequest {
+    RevokeDeviceBindingsRequest {
+        tenant_id: "t1".into(),
+        user_id: "u1".into(),
+        device_id: "d1".into(),
+        reason: "kicked".into(),
+        registered_before: 1_760_000_000_000,
+    }
+}
+
+/// 四种原因都收；设备 ID 为空表示这个用户的全部设备。
+#[test]
+fn a_binding_revocation_names_a_user_a_known_reason_and_a_time_bound() {
+    for reason in BINDING_REVOCATION_REASONS {
+        let request = RevokeDeviceBindingsRequest {
+            reason: reason.into(),
+            ..revocation()
+        };
+        assert!(
+            validate_binding_revocation(&request, "t1").is_ok(),
+            "{reason}"
+        );
+    }
+    let every_device = RevokeDeviceBindingsRequest {
+        device_id: String::new(),
+        ..revocation()
+    };
+    assert!(validate_binding_revocation(&every_device, "t1").is_ok());
+
+    for invalid in [
+        RevokeDeviceBindingsRequest {
+            user_id: String::new(),
+            ..revocation()
+        },
+        RevokeDeviceBindingsRequest {
+            user_id: "  ".into(),
+            ..revocation()
+        },
+        RevokeDeviceBindingsRequest {
+            device_id: "  ".into(),
+            ..revocation()
+        },
+        RevokeDeviceBindingsRequest {
+            registered_before: 0,
+            ..revocation()
+        },
+        RevokeDeviceBindingsRequest {
+            registered_before: -1,
+            ..revocation()
+        },
+        RevokeDeviceBindingsRequest {
+            reason: String::new(),
+            ..revocation()
+        },
+        RevokeDeviceBindingsRequest {
+            reason: "KICKED".into(),
+            ..revocation()
+        },
+        RevokeDeviceBindingsRequest {
+            reason: "logout".into(),
+            ..revocation()
+        },
+    ] {
+        assert_eq!(
+            validate_binding_revocation(&invalid, "t1")
+                .unwrap_err()
+                .code(),
+            tonic::Code::InvalidArgument,
+            "{invalid:?}"
+        );
+    }
+}
+
+/// 请求体里的租户必须就是签名里的租户：别的租户、没写租户都拒绝，而且先于其余校验。
+#[test]
+fn a_binding_revocation_must_belong_to_the_signed_tenant() {
+    assert_eq!(
+        validate_binding_revocation(&revocation(), "t2")
+            .unwrap_err()
+            .code(),
+        tonic::Code::PermissionDenied
+    );
+    let no_tenant = RevokeDeviceBindingsRequest {
+        tenant_id: String::new(),
+        ..revocation()
+    };
+    assert_eq!(
+        validate_binding_revocation(&no_tenant, "t1")
+            .unwrap_err()
+            .code(),
+        tonic::Code::PermissionDenied
+    );
+    let foreign_and_malformed = RevokeDeviceBindingsRequest {
+        tenant_id: "t2".into(),
+        reason: "logout".into(),
+        ..revocation()
+    };
+    assert_eq!(
+        validate_binding_revocation(&foreign_and_malformed, "t1")
+            .unwrap_err()
+            .code(),
+        tonic::Code::PermissionDenied
+    );
+}
+
+#[test]
+fn the_log_names_every_device_as_all() {
+    assert_eq!(revoked_device_label(""), "all");
+    assert_eq!(revoked_device_label("d1"), "d1");
+}
