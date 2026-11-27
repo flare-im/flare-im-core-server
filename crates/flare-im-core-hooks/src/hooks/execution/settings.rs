@@ -170,7 +170,7 @@ mod tests {
             uuid::Uuid::new_v4().simple()
         ));
         std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("message-ingest.toml");
+        let path = dir.join("flare-message-ingest.toml");
         std::fs::write(&path, raw).unwrap();
         let settings =
             HookRuntimeSettings::from_layered(&LayeredConfig::from_optional_toml(Some(&path)));

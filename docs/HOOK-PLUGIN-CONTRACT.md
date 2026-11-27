@@ -102,7 +102,7 @@ Each Ingest instance keeps a circuit breaker per (application, hook): consecutiv
 timeouts inside a window open it, and while open the hook is not called and the table above applies.
 After the open period one probe goes through. An answer, allow or reject, counts as healthy. Budget
 exhaustion counts for nothing, since the hook was not at fault. Settings are `[hook_circuit]` in
-`config/services/message-ingest.toml` and `FLARE_CORE_HOOK_CIRCUIT_*`.
+`config/services/flare-message-ingest.toml` and `FLARE_CORE_HOOK_CIRCUIT_*`.
 
 Message Ingest records each call in `hook_executions` through a bounded buffer: rejections,
 failures and timeouts in full, allows and short circuits sampled, without message content or

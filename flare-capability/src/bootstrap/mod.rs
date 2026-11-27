@@ -363,7 +363,11 @@ fn capability_config_from_env(
     let runtime_config_file = std::env::var("FLARE_CORE_CAPABILITY_RUNTIME_CONFIG_FILE")
         .ok()
         .map(std::path::PathBuf::from)
-        .or_else(|| Some(std::path::PathBuf::from("config/services/capability.toml")));
+        .or_else(|| {
+            Some(std::path::PathBuf::from(
+                "config/services/flare-capability.toml",
+            ))
+        });
     // The tenant notice channel lives next to the gateway kick channel `{namespace}:kick`.
     let token_store = app_config.redis_profile("token_store");
     let notice_redis_url = std::env::var("FLARE_CORE_CAPABILITY_NOTICE_REDIS_URL")

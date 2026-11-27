@@ -29,7 +29,7 @@
 | `FLARE_CORE_PUSH_PROXY_PUSH_OFFLINE_TOPIC` | 离线推送任务 Topic | `flare.im.push.offline` |
 | `FLARE_CORE_PUSH_PROXY_JETSTREAM_TIMEOUT_MS` | JetStream 发送超时（毫秒） | `5000` |
 
-也可通过 `config/services/push-server.toml` 等应用配置中的 JetStream 配置引用（`push_server.jetstream`）间接影响 bootstrap。
+也可通过 `config/services/flare-push-server.toml` 等应用配置中的 JetStream 配置引用（`push_server.jetstream`）间接影响 bootstrap。
 
 ## 运行
 

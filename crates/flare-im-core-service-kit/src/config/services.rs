@@ -588,7 +588,7 @@ pub struct StorageReaderServiceConfig {
     /// Redis 配置（可选，用于缓存）
     #[serde(default)]
     pub redis: Option<String>,
-    /// PostgreSQL profile（`base.toml` 中 `[postgres.*]`），与 `services/storage-reader.toml` 中 `postgres = "media"` 等对齐；可被 `FLARE_CORE_STORAGE_POSTGRES_URL` 覆盖
+    /// PostgreSQL profile（`base.toml` 中 `[postgres.*]`），与 `services/flare-storage-reader.toml` 中 `postgres = "media"` 等对齐；可被 `FLARE_CORE_STORAGE_POSTGRES_URL` 覆盖
     #[serde(default)]
     pub postgres: Option<String>,
     /// 默认分页大小

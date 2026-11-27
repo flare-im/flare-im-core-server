@@ -35,22 +35,22 @@ Service files use kebab-case names; TOML table keys keep snake_case.
 
 | File | Table | Runtime package |
 | --- | --- | --- |
-| `access-gateway.toml` | `[services.access_gateway]` | `flare-signaling-gateway` |
-| `admin-gateway.toml` | `[services.admin_gateway]` | `flare-admin-gateway` |
-| `api-gateway.toml` | `[services.api_gateway]` | `flare-api-gateway` |
-| `capability.toml` | `[services.capability]` | `flare-capability` |
-| `conversation.toml` | `[services.conversation]` | `flare-conversation` |
-| `media.toml` | `[services.media]` | `flare-media` |
-| `message-ingest.toml` | `[services.message_ingest]` | `flare-message-ingest` |
-| `message-orchestrator.toml` | `[services.message_orchestrator]` | `flare-orchestrator` |
-| `push-proxy.toml` | `[services.push_proxy]` | `flare-push-proxy` |
-| `push-server.toml` | `[services.push_server]` | `flare-push-server` |
-| `push-worker.toml` | `[services.push_worker]` | `flare-push-worker` |
-| `signaling-online.toml` | `[services.signaling_online]` | `flare-signaling-online` |
-| `signaling-route.toml` | `[services.signaling_route]` | `flare-signaling-route` |
-| `storage-reader.toml` | `[services.storage_reader]` | `flare-storage-reader` |
-| `storage-writer.toml` | `[services.storage_writer]` | `flare-storage-writer` |
-| `sync-orchestrator.toml` | `[services.sync_orchestrator]` | `flare-sync-orchestrator` |
+| `flare-signaling-gateway.toml` | `[services.access_gateway]` | `flare-signaling-gateway` |
+| `flare-admin-gateway.toml` | `[services.admin_gateway]` | `flare-admin-gateway` |
+| `flare-api-gateway.toml` | `[services.api_gateway]` | `flare-api-gateway` |
+| `flare-capability.toml` | `[services.capability]` | `flare-capability` |
+| `flare-conversation.toml` | `[services.conversation]` | `flare-conversation` |
+| `flare-media.toml` | `[services.media]` | `flare-media` |
+| `flare-message-ingest.toml` | `[services.message_ingest]` | `flare-message-ingest` |
+| `flare-orchestrator.toml` | `[services.message_orchestrator]` | `flare-orchestrator` |
+| `flare-push-proxy.toml` | `[services.push_proxy]` | `flare-push-proxy` |
+| `flare-push-server.toml` | `[services.push_server]` | `flare-push-server` |
+| `flare-push-worker.toml` | `[services.push_worker]` | `flare-push-worker` |
+| `flare-signaling-online.toml` | `[services.signaling_online]` | `flare-signaling-online` |
+| `flare-signaling-route.toml` | `[services.signaling_route]` | `flare-signaling-route` |
+| `flare-storage-reader.toml` | `[services.storage_reader]` | `flare-storage-reader` |
+| `flare-storage-writer.toml` | `[services.storage_writer]` | `flare-storage-writer` |
+| `flare-sync-orchestrator.toml` | `[services.sync_orchestrator]` | `flare-sync-orchestrator` |
 
 ## Runtime Overrides
 

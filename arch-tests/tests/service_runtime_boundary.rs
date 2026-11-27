@@ -211,7 +211,7 @@ fn service_kit_config_model(root: &std::path::Path) -> String {
 fn sync_orchestrator_has_typed_service_config() {
     let root = workspace_root();
     let config_model = service_kit_config_model(&root);
-    let config_file = root.join("config/services/sync-orchestrator.toml");
+    let config_file = root.join("config/services/flare-sync-orchestrator.toml");
 
     assert!(
         config_model.contains("SyncOrchestratorServiceConfig"),
@@ -227,7 +227,7 @@ fn sync_orchestrator_has_typed_service_config() {
     );
     assert!(
         config_file.is_file(),
-        "sync orchestrator should be configured through config/services/sync-orchestrator.toml"
+        "sync orchestrator should be configured through config/services/flare-sync-orchestrator.toml"
     );
 }
 
@@ -235,7 +235,7 @@ fn sync_orchestrator_has_typed_service_config() {
 fn push_proxy_has_typed_service_config() {
     let root = workspace_root();
     let config_model = service_kit_config_model(&root);
-    let config_file = root.join("config/services/push-proxy.toml");
+    let config_file = root.join("config/services/flare-push-proxy.toml");
 
     assert!(
         config_model.contains("PushProxyServiceConfig"),
@@ -251,7 +251,7 @@ fn push_proxy_has_typed_service_config() {
     );
     assert!(
         config_file.is_file(),
-        "push proxy should be configured through config/services/push-proxy.toml"
+        "push proxy should be configured through config/services/flare-push-proxy.toml"
     );
 }
 

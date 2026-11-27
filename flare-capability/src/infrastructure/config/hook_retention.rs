@@ -96,7 +96,7 @@ mod tests {
             uuid::Uuid::new_v4().simple()
         ));
         std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("capability.toml");
+        let path = dir.join("flare-capability.toml");
         std::fs::write(&path, raw).unwrap();
         let settings =
             HookRetentionConfig::from_layered(&LayeredConfig::from_optional_toml(Some(&path)));

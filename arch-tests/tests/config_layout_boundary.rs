@@ -8,25 +8,25 @@ fn service_config_files_are_kebab_case_and_indexed() {
     let readme = fs::read_to_string(root.join("config/README.md")).expect("read config readme");
 
     let expected = [
-        ("access-gateway.toml", "[services.access_gateway]"),
-        ("admin-gateway.toml", "[services.admin_gateway]"),
-        ("api-gateway.toml", "[services.api_gateway]"),
-        ("capability.toml", "[services.capability]"),
-        ("conversation.toml", "[services.conversation]"),
-        ("media.toml", "[services.media]"),
-        ("message-ingest.toml", "[services.message_ingest]"),
+        ("flare-signaling-gateway.toml", "[services.access_gateway]"),
+        ("flare-admin-gateway.toml", "[services.admin_gateway]"),
+        ("flare-api-gateway.toml", "[services.api_gateway]"),
+        ("flare-capability.toml", "[services.capability]"),
+        ("flare-conversation.toml", "[services.conversation]"),
+        ("flare-media.toml", "[services.media]"),
+        ("flare-message-ingest.toml", "[services.message_ingest]"),
+        ("flare-orchestrator.toml", "[services.message_orchestrator]"),
+        ("flare-push-proxy.toml", "[services.push_proxy]"),
+        ("flare-push-server.toml", "[services.push_server]"),
+        ("flare-push-worker.toml", "[services.push_worker]"),
+        ("flare-signaling-online.toml", "[services.signaling_online]"),
+        ("flare-signaling-route.toml", "[services.signaling_route]"),
+        ("flare-storage-reader.toml", "[services.storage_reader]"),
+        ("flare-storage-writer.toml", "[services.storage_writer]"),
         (
-            "message-orchestrator.toml",
-            "[services.message_orchestrator]",
+            "flare-sync-orchestrator.toml",
+            "[services.sync_orchestrator]",
         ),
-        ("push-proxy.toml", "[services.push_proxy]"),
-        ("push-server.toml", "[services.push_server]"),
-        ("push-worker.toml", "[services.push_worker]"),
-        ("signaling-online.toml", "[services.signaling_online]"),
-        ("signaling-route.toml", "[services.signaling_route]"),
-        ("storage-reader.toml", "[services.storage_reader]"),
-        ("storage-writer.toml", "[services.storage_writer]"),
-        ("sync-orchestrator.toml", "[services.sync_orchestrator]"),
     ];
 
     let toml_files = fs::read_dir(&services_dir)

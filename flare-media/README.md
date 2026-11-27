@@ -59,7 +59,7 @@ To ensure the security of resource access, the system provides the following sec
 
 ## Configuration
 
-By default the service reads the `config/` directory at the workspace root; base dependencies are defined in `config/base.toml`, and service overrides live in `config/services/media.toml`. Core fields:
+By default the service reads the `config/` directory at the workspace root; base dependencies are defined in `config/base.toml`, and service overrides live in `config/services/flare-media.toml`. Core fields:
 
 ```toml
 [services.media]

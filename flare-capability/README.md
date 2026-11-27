@@ -98,7 +98,7 @@ Message Ingest writes `hook_executions` in batches. Here:
 | `hook_executions.retention_delete_batch` | `FLARE_CORE_CAPABILITY_HOOK_EXECUTIONS_RETENTION_DELETE_BATCH` | 5000 | 100 to 100000 |
 
 The sampling, buffer and circuit breaker settings belong to Message Ingest:
-`[hook_executions]` and `[hook_circuit]` in `config/services/message-ingest.toml`, and
+`[hook_executions]` and `[hook_circuit]` in `config/services/flare-message-ingest.toml`, and
 `FLARE_CORE_HOOK_EXECUTIONS_*`, `FLARE_CORE_HOOK_CIRCUIT_*`.
 
 ## Reference documentation

@@ -55,7 +55,7 @@ echo "$TOKEN"
 cargo run -q --example mint_token -- alice --tenant 0 --ttl 86400
 ```
 
-签发者默认是 `flare-im-core`，与网关配置（`config/services/api-gateway.toml`
+签发者默认是 `flare-im-core`，与网关配置（`config/services/flare-api-gateway.toml`
 的 `token_issuer`）一致。**密钥或签发者对不上，第 4 步就会 401** —— 这是这份
 快速上手最容易踩的坑，所以工具在没拿到密钥时会直接报错退出，而不是签出一个
 注定用不了的 token。

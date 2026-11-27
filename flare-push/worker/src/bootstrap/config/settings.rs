@@ -146,7 +146,7 @@ pub struct PushWorkerConfig {
     pub push_dlq_topic: String,
     pub consumer_concurrency: ConsumerConcurrency,
 
-    /// flare-signaling/online（ListUserDevices）gRPC 地址（与 `config/services/signaling-online.toml` 中 server.port 一致）
+    /// flare-signaling/online（ListUserDevices）gRPC 地址（与 `config/services/flare-signaling-online.toml` 中 server.port 一致）
     pub online_service_endpoint: String,
     /// 无注册中心时 Access Gateway gRPC 直连地址（与 `GatewayRouterConfig.static_fallback_endpoint` 一致）
     pub access_gateway_static_endpoint: Option<String>,

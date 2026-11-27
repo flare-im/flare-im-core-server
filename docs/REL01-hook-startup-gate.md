@@ -22,7 +22,7 @@ The deployment file is one source; `hook_configs` is the other. With a Core data
 
 Capability has no hook file and no config center source. It does not run hooks.
 
-The generic `hooks.example.toml` holds HookConfig only. Capability discovery belongs in `config/services/capability.toml`.
+The generic `hooks.example.toml` holds HookConfig only. Capability discovery belongs in `config/services/flare-capability.toml`.
 
 ## Focused regression gates
 

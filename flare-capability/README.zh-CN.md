@@ -92,7 +92,7 @@ Message Ingest 批量写 `hook_executions`。这里负责：
 | `hook_executions.retention_sweep_secs` | `FLARE_CORE_CAPABILITY_HOOK_EXECUTIONS_RETENTION_SWEEP_SECS` | 600 | 10 到 86400 |
 | `hook_executions.retention_delete_batch` | `FLARE_CORE_CAPABILITY_HOOK_EXECUTIONS_RETENTION_DELETE_BATCH` | 5000 | 100 到 100000 |
 
-采样、缓冲和熔断的参数归 Message Ingest：`config/services/message-ingest.toml` 的 `[hook_executions]`、
+采样、缓冲和熔断的参数归 Message Ingest：`config/services/flare-message-ingest.toml` 的 `[hook_executions]`、
 `[hook_circuit]`，环境变量 `FLARE_CORE_HOOK_EXECUTIONS_*`、`FLARE_CORE_HOOK_CIRCUIT_*`。
 
 ## 参考文档

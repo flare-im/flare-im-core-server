@@ -92,7 +92,7 @@ POST /api/v1/admin/medias/object-acl
 
 The conversation, session, kick, tenant runtime, capability, plugin, hook and media routes are described in [docs/admin-api.md](../docs/admin-api.md). The route set is the shared Core admin route table `core_admin::ROUTES`; a test keeps this list equal to the OpenAPI document and to that table.
 
-Locally it listens on `0.0.0.0:50051` by default, and its configuration file is `config/services/admin-gateway.toml`.
+Locally it listens on `0.0.0.0:50051` by default, and its configuration file is `config/services/flare-admin-gateway.toml`.
 
 ## API docs
 

@@ -40,7 +40,7 @@ impl ApplicationBootstrap {
                 ADMIN_GATEWAY,
             )
             .context(
-                "invalid admin-gateway listen address (check config/services/admin-gateway.toml)",
+                "invalid admin-gateway listen address (check config/services/flare-admin-gateway.toml)",
             )?;
         let address = match std::env::var("FLARE_CORE_ADMIN_GATEWAY_BIND_ADDRESS") {
             Ok(value) => value

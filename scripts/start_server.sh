@@ -785,9 +785,9 @@ for service in "${CORE_SERVICES[@]}"; do
             PACKAGE="flare-signaling-online"
             BIN_NAME="flare-signaling-online"
             # 优先使用命令行参数，其次使用配置文件，最后使用默认值
-            SIGNALING_ONLINE_HOST=${SIGNALING_ONLINE_SERVICE_HOST:-$(grep -E '^[[:space:]]*address[[:space:]]*=' "$PROJECT_ROOT/config/services/signaling-online.toml" | sed -E 's/.*=[[:space:]]*"([^"]*)".*/\1/' | head -1)}
+            SIGNALING_ONLINE_HOST=${SIGNALING_ONLINE_SERVICE_HOST:-$(grep -E '^[[:space:]]*address[[:space:]]*=' "$PROJECT_ROOT/config/services/flare-signaling-online.toml" | sed -E 's/.*=[[:space:]]*"([^"]*)".*/\1/' | head -1)}
             SIGNALING_ONLINE_HOST=${SIGNALING_ONLINE_HOST:-"0.0.0.0"}
-            SIGNALING_ONLINE_PORT=${SIGNALING_ONLINE_SERVICE_PORT:-$(grep -E '^[[:space:]]*port[[:space:]]*=' "$PROJECT_ROOT/config/services/signaling-online.toml" | sed -E 's/.*=[[:space:]]*([0-9]+).*/\1/' | head -1)}
+            SIGNALING_ONLINE_PORT=${SIGNALING_ONLINE_SERVICE_PORT:-$(grep -E '^[[:space:]]*port[[:space:]]*=' "$PROJECT_ROOT/config/services/flare-signaling-online.toml" | sed -E 's/.*=[[:space:]]*([0-9]+).*/\1/' | head -1)}
             SIGNALING_ONLINE_PORT=${SIGNALING_ONLINE_PORT:-50061}
             ONLINE_SERVICE_ENDPOINT=${ONLINE_SERVICE_ENDPOINT:-"http://${SIGNALING_ONLINE_HOST}:${SIGNALING_ONLINE_PORT}"}
             # 直接设置环境变量
@@ -800,9 +800,9 @@ for service in "${CORE_SERVICES[@]}"; do
             PACKAGE="flare-signaling-route"
             BIN_NAME="flare-signaling-route"
             # 优先使用命令行参数，其次使用配置文件，最后使用默认值
-            SIGNALING_ROUTE_HOST=${SIGNALING_ROUTE_SERVICE_HOST:-$(grep -E '^[[:space:]]*address[[:space:]]*=' "$PROJECT_ROOT/config/services/signaling-route.toml" | sed -E 's/.*=[[:space:]]*"([^"]*)".*/\1/' | head -1)}
+            SIGNALING_ROUTE_HOST=${SIGNALING_ROUTE_SERVICE_HOST:-$(grep -E '^[[:space:]]*address[[:space:]]*=' "$PROJECT_ROOT/config/services/flare-signaling-route.toml" | sed -E 's/.*=[[:space:]]*"([^"]*)".*/\1/' | head -1)}
             SIGNALING_ROUTE_HOST=${SIGNALING_ROUTE_HOST:-"0.0.0.0"}
-            SIGNALING_ROUTE_PORT=${SIGNALING_ROUTE_SERVICE_PORT:-$(grep -E '^[[:space:]]*port[[:space:]]*=' "$PROJECT_ROOT/config/services/signaling-route.toml" | sed -E 's/.*=[[:space:]]*([0-9]+).*/\1/' | head -1)}
+            SIGNALING_ROUTE_PORT=${SIGNALING_ROUTE_SERVICE_PORT:-$(grep -E '^[[:space:]]*port[[:space:]]*=' "$PROJECT_ROOT/config/services/flare-signaling-route.toml" | sed -E 's/.*=[[:space:]]*([0-9]+).*/\1/' | head -1)}
             SIGNALING_ROUTE_PORT=${SIGNALING_ROUTE_PORT:-50062}
             ROUTE_SERVICE_ENDPOINT=${ROUTE_SERVICE_ENDPOINT:-"http://${SIGNALING_ROUTE_HOST}:${SIGNALING_ROUTE_PORT}"}
             # 直接设置环境变量
@@ -874,13 +874,13 @@ for service in "${CORE_SERVICES[@]}"; do
         "api-gateway")
             PACKAGE="flare-api-gateway"
             BIN_NAME="flare-api-gateway"
-            MESSAGE_INGEST_PORT=${MESSAGE_INGEST_PORT:-$(grep -E '^[[:space:]]*port[[:space:]]*=' "$PROJECT_ROOT/config/services/message-ingest.toml" | sed -E 's/.*=[[:space:]]*([0-9]+).*/\1/' | head -1)}
+            MESSAGE_INGEST_PORT=${MESSAGE_INGEST_PORT:-$(grep -E '^[[:space:]]*port[[:space:]]*=' "$PROJECT_ROOT/config/services/flare-message-ingest.toml" | sed -E 's/.*=[[:space:]]*([0-9]+).*/\1/' | head -1)}
             MESSAGE_INGEST_PORT=${MESSAGE_INGEST_PORT:-50182}
-            MESSAGE_ORCH_PORT=${MESSAGE_ORCH_PORT:-$(grep -E '^[[:space:]]*port[[:space:]]*=' "$PROJECT_ROOT/config/services/message-orchestrator.toml" | sed -E 's/.*=[[:space:]]*([0-9]+).*/\1/' | head -1)}
+            MESSAGE_ORCH_PORT=${MESSAGE_ORCH_PORT:-$(grep -E '^[[:space:]]*port[[:space:]]*=' "$PROJECT_ROOT/config/services/flare-orchestrator.toml" | sed -E 's/.*=[[:space:]]*([0-9]+).*/\1/' | head -1)}
             MESSAGE_ORCH_PORT=${MESSAGE_ORCH_PORT:-50181}
-            CONVERSATION_PORT=${CONVERSATION_PORT:-$(grep -E '^[[:space:]]*port[[:space:]]*=' "$PROJECT_ROOT/config/services/conversation.toml" | sed -E 's/.*=[[:space:]]*([0-9]+).*/\1/' | head -1)}
+            CONVERSATION_PORT=${CONVERSATION_PORT:-$(grep -E '^[[:space:]]*port[[:space:]]*=' "$PROJECT_ROOT/config/services/flare-conversation.toml" | sed -E 's/.*=[[:space:]]*([0-9]+).*/\1/' | head -1)}
             CONVERSATION_PORT=${CONVERSATION_PORT:-50090}
-            MEDIA_PORT=${MEDIA_PORT:-$(grep -E '^[[:space:]]*port[[:space:]]*=' "$PROJECT_ROOT/config/services/media.toml" | sed -E 's/.*=[[:space:]]*([0-9]+).*/\1/' | head -1)}
+            MEDIA_PORT=${MEDIA_PORT:-$(grep -E '^[[:space:]]*port[[:space:]]*=' "$PROJECT_ROOT/config/services/flare-media.toml" | sed -E 's/.*=[[:space:]]*([0-9]+).*/\1/' | head -1)}
             MEDIA_PORT=${MEDIA_PORT:-60081}
             export FLARE_CORE_API_GATEWAY_GRPC_MESSAGE_INGEST_STATIC_FALLBACK="${FLARE_CORE_API_GATEWAY_GRPC_MESSAGE_INGEST_STATIC_FALLBACK:-http://127.0.0.1:${MESSAGE_INGEST_PORT}}"
             export FLARE_CORE_API_GATEWAY_GRPC_MESSAGE_ORCHESTRATOR_STATIC_FALLBACK="${FLARE_CORE_API_GATEWAY_GRPC_MESSAGE_ORCHESTRATOR_STATIC_FALLBACK:-http://127.0.0.1:${MESSAGE_ORCH_PORT}}"
@@ -904,11 +904,11 @@ for service in "${CORE_SERVICES[@]}"; do
     
     # message-ingest/message-orchestrator：启动前确保端口未被残留进程占用
     if [ "$service" = "message-ingest" ]; then
-        ingest_port=${MESSAGE_INGEST_PORT:-$(grep -E '^[[:space:]]*port[[:space:]]*=' "$PROJECT_ROOT/config/services/message-ingest.toml" | sed -E 's/.*=[[:space:]]*([0-9]+).*/\1/' | head -1)}
+        ingest_port=${MESSAGE_INGEST_PORT:-$(grep -E '^[[:space:]]*port[[:space:]]*=' "$PROJECT_ROOT/config/services/flare-message-ingest.toml" | sed -E 's/.*=[[:space:]]*([0-9]+).*/\1/' | head -1)}
         ingest_port=${ingest_port:-50182}
         free_listen_port "$ingest_port"
     elif [ "$service" = "message-orchestrator" ]; then
-        orch_port=${MESSAGE_ORCH_PORT:-$(grep -E '^[[:space:]]*port[[:space:]]*=' "$PROJECT_ROOT/config/services/message-orchestrator.toml" | sed -E 's/.*=[[:space:]]*([0-9]+).*/\1/' | head -1)}
+        orch_port=${MESSAGE_ORCH_PORT:-$(grep -E '^[[:space:]]*port[[:space:]]*=' "$PROJECT_ROOT/config/services/flare-orchestrator.toml" | sed -E 's/.*=[[:space:]]*([0-9]+).*/\1/' | head -1)}
         orch_port=${orch_port:-50181}
         free_listen_port "$orch_port"
     fi
@@ -946,7 +946,7 @@ for service in "${CORE_SERVICES[@]}"; do
             # 配了 proxy 地址却没有私钥时 Online 拒绝启动，所以两者一起给。
             env_args+=("FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY=$CORE_INTERNAL_PUBLIC_KEY")
             env_args+=("FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY=$CORE_INTERNAL_PRIVATE_KEY")
-            FLARE_CORE_PUSH_PROXY_PORT=${FLARE_CORE_PUSH_PROXY_PORT:-$(grep -E '^[[:space:]]*port[[:space:]]*=' "$PROJECT_ROOT/config/services/push-proxy.toml" | sed -E 's/.*=[[:space:]]*([0-9]+).*/\1/' | head -1)}
+            FLARE_CORE_PUSH_PROXY_PORT=${FLARE_CORE_PUSH_PROXY_PORT:-$(grep -E '^[[:space:]]*port[[:space:]]*=' "$PROJECT_ROOT/config/services/flare-push-proxy.toml" | sed -E 's/.*=[[:space:]]*([0-9]+).*/\1/' | head -1)}
             FLARE_CORE_PUSH_PROXY_PORT=${FLARE_CORE_PUSH_PROXY_PORT:-50091}
             env_args+=("FLARE_CORE_SIGNALING_ONLINE_PUSH_PROXY_URL=${FLARE_CORE_SIGNALING_ONLINE_PUSH_PROXY_URL:-http://127.0.0.1:${FLARE_CORE_PUSH_PROXY_PORT}}") ;;
         signaling-route|capability|push-proxy|media|conversation|storage-reader)

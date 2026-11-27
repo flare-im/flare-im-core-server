@@ -461,7 +461,7 @@ fn deployment_source(ingest_cfg: &MessageIngestConfig) -> String {
 fn hook_runtime_config_file() -> PathBuf {
     std::env::var("FLARE_CORE_MESSAGE_INGEST_RUNTIME_CONFIG_FILE")
         .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("config/services/message-ingest.toml"))
+        .unwrap_or_else(|_| PathBuf::from("config/services/flare-message-ingest.toml"))
 }
 
 /// 一个 Hook 运行时：部署文件装进部署段，`hook_configs` 全量读进平台段和应用段。读不到库就报错，
@@ -562,19 +562,19 @@ mod hook_startup_tests {
     fn shipped_defaults_select_the_empty_core_profile_not_a_business_profile_link() {
         for (raw, name) in [
             (
-                include_str!("../../../config/services/message-ingest.toml"),
+                include_str!("../../../config/services/flare-message-ingest.toml"),
                 "message_ingest",
             ),
             (
-                include_str!("../../../config/services/message-orchestrator.toml"),
+                include_str!("../../../config/services/flare-orchestrator.toml"),
                 "message_orchestrator",
             ),
             (
-                include_str!("../../../config/services/push-server.toml"),
+                include_str!("../../../config/services/flare-push-server.toml"),
                 "push_server",
             ),
             (
-                include_str!("../../../config/services/push-worker.toml"),
+                include_str!("../../../config/services/flare-push-worker.toml"),
                 "push_worker",
             ),
         ] {

@@ -13,7 +13,7 @@ fn crate_surface_and_runtime_service_contract_are_api_gateway() {
     assert!(SERVICE_RS.contains("create_public_router"));
     assert!(SERVICE_RS.contains("GatewayEnvScope::Api"));
     assert!(SERVICE_RS.contains("API_GATEWAY"));
-    assert!(SERVICE_RS.contains("config/services/api-gateway.toml"));
+    assert!(SERVICE_RS.contains("config/services/flare-api-gateway.toml"));
 
     let old_service_const = ["CORE", "GATEWAY"].join("_");
     let old_config_path = ["config/services/core", "gateway.toml"].join("_");

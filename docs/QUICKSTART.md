@@ -60,7 +60,7 @@ cargo run -q --example mint_token -- alice --tenant 0 --ttl 86400
 ```
 
 The issuer defaults to `flare-im-core`, matching `token_issuer` in
-`config/services/api-gateway.toml`. **A mismatched secret or issuer gives you a 401 in
+`config/services/flare-api-gateway.toml`. **A mismatched secret or issuer gives you a 401 in
 step 4** — the single most common trip-up in this guide, which is why the tool exits with
 an error when it can't find a secret instead of minting a token that is guaranteed not to
 work.

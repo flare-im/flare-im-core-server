@@ -210,7 +210,7 @@ pub const REGISTERED_ENV_VARS: &[EnvVarSpec] = &[
     // 静态下游通道（http(s):// 覆盖与静态回退）一次建连的上限。
     env("FLARE_CORE_API_GATEWAY_GRPC_CONNECT_TIMEOUT_SECS", ApiGateway, GatewayRuntime),
     // 请求体上限（缺省 16 MiB）。API 作用域不读 SERVER_BIND/PORT/TIMEOUT_SECS 与 TRACING_*
-    // （监听地址取 api-gateway.toml），它们不在此登记，出现时启动日志 WARN。
+    // （监听地址取 flare-api-gateway.toml），它们不在此登记，出现时启动日志 WARN。
     env("FLARE_CORE_API_GATEWAY_SERVER_MAX_BODY_SIZE", ApiGateway, GatewayRuntime),
     env("FLARE_CORE_API_GATEWAY_TOKEN_SECRET", ApiGateway, Auth),
     // 单容器清单（release/supervise-core.toml）的开关：设了才启动 admin-gateway。
@@ -221,7 +221,7 @@ pub const REGISTERED_ENV_VARS: &[EnvVarSpec] = &[
     // 生效的：SERVER_MAX_BODY_SIZE（请求体上限）、GRPC_*_SERVICE_URL 与 *_STATIC_FALLBACK（下游路由）、
     // GRPC_CONNECT_TIMEOUT_SECS（静态下游的建连上限）、GRPC_REQUEST_TIMEOUT_SECS（每次下游调用的
     // 请求超时，缺省 5 秒）。SERVER_BIND/PORT/TIMEOUT_SECS 与 TRACING_* 只在 /gateway/config 快照里
-    // 回报；监听地址取 admin-gateway.toml 或 FLARE_CORE_ADMIN_GATEWAY_BIND_ADDRESS。
+    // 回报；监听地址取 flare-admin-gateway.toml 或 FLARE_CORE_ADMIN_GATEWAY_BIND_ADDRESS。
     env("FLARE_CORE_ADMIN_GATEWAY_SERVER_BIND", AdminGateway, GatewayRuntime),
     env("FLARE_CORE_ADMIN_GATEWAY_SERVER_PORT", AdminGateway, GatewayRuntime),
     env("FLARE_CORE_ADMIN_GATEWAY_SERVER_TIMEOUT_SECS", AdminGateway, GatewayRuntime),

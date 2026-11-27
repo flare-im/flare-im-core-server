@@ -32,7 +32,9 @@ pub struct CapabilityServiceConfig {
 impl Default for CapabilityServiceConfig {
     fn default() -> Self {
         Self {
-            runtime_config_file: Some(std::path::PathBuf::from("config/services/capability.toml")),
+            runtime_config_file: Some(std::path::PathBuf::from(
+                "config/services/flare-capability.toml",
+            )),
             database_url: None,
             postgres_max_connections: 10,
             postgres_min_connections: 2,

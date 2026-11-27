@@ -53,7 +53,7 @@ pub struct PushServerConfig {
     /// Worker 遇到时删除。
     pub binding_inactive_days: u32,
 
-    /// flare-signaling/online 的 gRPC endpoint（与 `config/services/signaling-online.toml` 中 server.port 一致）
+    /// flare-signaling/online 的 gRPC endpoint（与 `config/services/flare-signaling-online.toml` 中 server.port 一致）
     pub online_service_endpoint: String,
     /// 大群 pure ping 在解析成员前按会话合并的窗口（毫秒），0 表示关闭。
     pub event_ping_coalesce_window_ms: u64,

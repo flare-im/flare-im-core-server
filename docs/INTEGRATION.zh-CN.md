@@ -33,7 +33,7 @@
 你的登录接口 ──签发 JWT──> App ──带 token 连接──> Flare 网关（用同一密钥验签）
 ```
 
-配置 `config/services/access-gateway.toml`：
+配置 `config/services/flare-signaling-gateway.toml`：
 
 ```toml
 [services.access_gateway]

@@ -59,7 +59,7 @@ Flare Media 是 Flare IM 的媒资子系统，负责音视频/文件的去重存
 
 ## 配置
 
-服务默认读取工作空间根部 `config/` 目录，基础依赖定义在 `config/base.toml`，服务覆盖项位于 `config/services/media.toml`。核心字段：
+服务默认读取工作空间根部 `config/` 目录，基础依赖定义在 `config/base.toml`，服务覆盖项位于 `config/services/flare-media.toml`。核心字段：
 
 ```toml
 [services.media]

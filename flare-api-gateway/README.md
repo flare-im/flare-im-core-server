@@ -87,7 +87,7 @@ Core principles:
 
 ## Authentication integration points
 
-The API Gateway uses the `core_jwt` mode by default to delegate token validation to a shared auth provider. Its configuration comes from `token_secret`, `token_issuer`, and `token_ttl_seconds` in `config/services/api-gateway.toml`, and it supports `trusted_token_issuers` to trust JWTs issued by business systems. The Gateway does not provide token issuance, refresh, revocation, or storage APIs. When a business system needs a fully customized login state, it can set:
+The API Gateway uses the `core_jwt` mode by default to delegate token validation to a shared auth provider. Its configuration comes from `token_secret`, `token_issuer`, and `token_ttl_seconds` in `config/services/flare-api-gateway.toml`, and it supports `trusted_token_issuers` to trust JWTs issued by business systems. The Gateway does not provide token issuance, refresh, revocation, or storage APIs. When a business system needs a fully customized login state, it can set:
 
 ```bash
 FLARE_CORE_API_GATEWAY_AUTH_MODE=http_hook

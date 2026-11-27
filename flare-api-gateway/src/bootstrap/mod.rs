@@ -60,7 +60,9 @@ impl ApplicationBootstrap {
             &gateway_config.runtime,
             API_GATEWAY,
         )
-        .context("invalid api-gateway listen address (check config/services/api-gateway.toml)")?;
+        .context(
+            "invalid api-gateway listen address (check config/services/flare-api-gateway.toml)",
+        )?;
         info!(address = %address, "HTTP listen address resolved");
 
         info!("Connecting to gRPC services...");

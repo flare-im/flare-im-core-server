@@ -46,4 +46,4 @@ secret = "replace-me"
 X-Service = "flare-im-core"
 
 # Capability Runtime is a service configuration, not a HookConfig field.
-# Configure plugin discovery/health checks in config/services/capability.toml.
+# Configure plugin discovery/health checks in config/services/flare-capability.toml.

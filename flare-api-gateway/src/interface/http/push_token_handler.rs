@@ -672,7 +672,7 @@ mod tests {
                 .unwrap_or_else(|error| panic!("read {path}: {error}"))
         };
         let mut section = "";
-        let port = read("config/services/push-proxy.toml")
+        let port = read("config/services/flare-push-proxy.toml")
             .lines()
             .map(str::trim)
             .find_map(|line| {
@@ -687,7 +687,7 @@ mod tests {
                 let value = line.strip_prefix("port")?.trim().strip_prefix('=')?;
                 (section == "server").then(|| value.trim().parse::<u16>().ok())?
             })
-            .expect("push-proxy.toml declares [services.push_proxy.server] port");
+            .expect("flare-push-proxy.toml declares [services.push_proxy.server] port");
 
         // single：supervise-core.toml 的 push-proxy 健康探针地址就是网关的缺省拨号地址。
         assert_eq!(DEFAULT_PUSH_PROXY_URL, format!("http://127.0.0.1:{port}"));

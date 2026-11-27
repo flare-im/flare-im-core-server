@@ -202,20 +202,20 @@ copy_release_config() {
 HEADER
 
     service_files=(
-        access-gateway
-        api-gateway
-        capability
-        conversation
-        media
-        message-ingest
-        message-orchestrator
-        push-server
-        push-worker
-        signaling-online
-        signaling-route
-        storage-reader
-        storage-writer
-        sync-orchestrator
+        flare-signaling-gateway
+        flare-api-gateway
+        flare-capability
+        flare-conversation
+        flare-media
+        flare-message-ingest
+        flare-orchestrator
+        flare-push-server
+        flare-push-worker
+        flare-signaling-online
+        flare-signaling-route
+        flare-storage-reader
+        flare-storage-writer
+        flare-sync-orchestrator
     )
 
     for service_name in "${service_files[@]}"; do

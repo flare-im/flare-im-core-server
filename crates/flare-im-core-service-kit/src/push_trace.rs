@@ -521,7 +521,7 @@ mod tests {
         fs::create_dir_all(dir.join("services")).unwrap();
         fs::create_dir_all(dir.join("overrides")).unwrap();
         fs::write(
-            dir.join("services/push-server.toml"),
+            dir.join("services/flare-push-server.toml"),
             "[services.push_server.trace]\nqueue = 1024\nbatch = 64\n",
         )
         .unwrap();
@@ -556,7 +556,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("services")).unwrap();
         fs::write(
-            dir.join("services/push-server.toml"),
+            dir.join("services/flare-push-server.toml"),
             "[services.push_server.trace]\nqueue_size = 3\n",
         )
         .unwrap();

@@ -92,7 +92,7 @@ POST /api/v1/admin/medias/object-acl
 
 会话、在线、踢线、租户运行时、能力目录与开关、插件、Hook 治理以及媒资路由的说明见 [docs/admin-api.md](../docs/admin-api.md)（英文）。路由集合就是共享的 Core 管理路由表 `core_admin::ROUTES`；本清单与 OpenAPI 文档及该表的一致性由测试保证。
 
-本地默认监听 `0.0.0.0:50051`，配置文件为 `config/services/admin-gateway.toml`。
+本地默认监听 `0.0.0.0:50051`，配置文件为 `config/services/flare-admin-gateway.toml`。
 
 ## API 文档
 

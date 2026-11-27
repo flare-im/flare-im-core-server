@@ -29,7 +29,7 @@ Code layout: the crate follows the shared server skeleton (`application/`, `infr
 | `FLARE_CORE_PUSH_PROXY_PUSH_OFFLINE_TOPIC` | Offline push task topic | `flare.im.push.offline` |
 | `FLARE_CORE_PUSH_PROXY_JETSTREAM_TIMEOUT_MS` | JetStream send timeout (milliseconds) | `5000` |
 
-It can also be indirectly influenced at bootstrap via the JetStream config reference (`push_server.jetstream`) in application configs such as `config/services/push-server.toml`.
+It can also be indirectly influenced at bootstrap via the JetStream config reference (`push_server.jetstream`) in application configs such as `config/services/flare-push-server.toml`.
 
 ## Running
 

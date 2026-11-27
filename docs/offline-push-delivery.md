@@ -417,7 +417,7 @@ it, and the client corrects the badge when it runs.
 
 ### Tenant overrides
 
-`[services.push_server.notify]` in `config/services/push-server.toml` holds `enabled`,
+`[services.push_server.notify]` in `config/services/flare-push-server.toml` holds `enabled`,
 `due_shards`, `due_poll_interval_ms`, `due_batch`, and per tenant
 `[services.push_server.notify.tenants."<tenant>"]` with `force_hidden_preview`,
 `all_mention_interval_ms` (the @all quota of groups above the member cap, default 600 000; zero

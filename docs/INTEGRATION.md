@@ -38,7 +38,7 @@ Best when you already have a login flow and can mint one extra token on success.
 your login API ──signs JWT──> app ──connects with token──> Flare gateway (validates with the same secret)
 ```
 
-Configure `config/services/access-gateway.toml`:
+Configure `config/services/flare-signaling-gateway.toml`:
 
 ```toml
 [services.access_gateway]

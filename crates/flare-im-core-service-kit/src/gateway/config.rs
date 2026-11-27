@@ -81,7 +81,7 @@ pub struct GatewaySettings {
 /// HTTP 服务器配置
 ///
 /// `bind`、`port`、`timeout_secs` 只有 Admin 作用域读取（在 `/gateway/config` 快照里回报）；
-/// API Gateway 的监听地址取 `api-gateway.toml`，不做整体请求超时，这三项在 API 作用域恒为缺省值，
+/// API Gateway 的监听地址取 `flare-api-gateway.toml`，不做整体请求超时，这三项在 API 作用域恒为缺省值，
 /// 见 [`ignored_settings`]。`max_body_size` 两个网关都按它设请求体上限。
 #[derive(Debug, Clone, Deserialize)]
 pub struct ServerConfig {
@@ -175,7 +175,7 @@ impl GatewaySettings {
                 )?,
                 max_body_size,
             },
-            // 监听地址取 api-gateway.toml，没有整体请求超时：这三项不读，取缺省值。
+            // 监听地址取 flare-api-gateway.toml，没有整体请求超时：这三项不读，取缺省值。
             GatewayEnvScope::Api => ServerConfig {
                 bind: DEFAULT_SERVER_BIND.to_string(),
                 port: parse_default(scope.default_port())?,
@@ -442,7 +442,7 @@ impl GatewaySettings {
 const DEFAULT_SERVER_BIND: &str = "0.0.0.0";
 const DEFAULT_SERVER_TIMEOUT_SECS: &str = "30";
 
-/// API Gateway 不读取的设置名（不含作用域前缀）：监听地址取 `api-gateway.toml`，没有整体请求
+/// API Gateway 不读取的设置名（不含作用域前缀）：监听地址取 `flare-api-gateway.toml`，没有整体请求
 /// 超时，日志与追踪按 `config/` 的 logging 配置初始化。
 const API_IGNORED_SETTINGS: &[&str] = &[
     "SERVER_BIND",
@@ -479,7 +479,7 @@ fn ignored_setting_names(scope: GatewayEnvScope) -> &'static [&'static str] {
 fn ignored_reason(scope: GatewayEnvScope) -> &'static str {
     match scope {
         GatewayEnvScope::Api => {
-            "its listen address comes from api-gateway.toml, it applies no overall request timeout, and logging and tracing follow the logging config"
+            "its listen address comes from flare-api-gateway.toml, it applies no overall request timeout, and logging and tracing follow the logging config"
         }
         GatewayEnvScope::Admin => {
             "it verifies the gateway-signed staff context with the Cell public key set and applies no request rate limit"
@@ -970,7 +970,7 @@ mod tests {
             assert!(!logged.contains(value), "{value} leaked: {logged}");
         }
     }
-    /// API Gateway 的监听地址取 api-gateway.toml、没有整体请求超时、日志追踪按 logging 配置：
+    /// API Gateway 的监听地址取 flare-api-gateway.toml、没有整体请求超时、日志追踪按 logging 配置：
     /// `SERVER_BIND`/`SERVER_PORT`/`SERVER_TIMEOUT_SECS` 与 `TRACING_*` 在 API 作用域不读，
     /// 写错也不挡启动（以前只做格式校验、从不生效）；Admin 作用域照旧读取并回报。
     #[test]
