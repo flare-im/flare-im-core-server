@@ -4,6 +4,7 @@ mod device_reachability;
 mod notify_gate;
 mod notify_wave;
 mod offline_lane;
+mod push_envelope;
 
 pub use device_reachability::{LinkState, UserReachability};
 pub use notify_gate::{
@@ -18,3 +19,4 @@ pub use notify_wave::{
     wave_state_ttl_ms,
 };
 pub use offline_lane::OfflineLane;
+pub use push_envelope::{EventDeliveryMode, PushEnvelope, PushEnvelopeContent, PushTargetType};

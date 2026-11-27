@@ -1,4 +1,4 @@
-//! 把协议与绑定里的数据换成提示规则的输入，以及把规则的输出换回协议取值。
+//! 把消息与绑定里的数据换成提示规则的输入，以及把规则的输出换回协议取值。
 //!
 //! 规则 crate 不依赖协议（要单独编进 wasm），两边的对应关系只在这里写一次。
 
@@ -6,10 +6,9 @@ use chrono::{Offset, TimeZone, Utc};
 use chrono_tz::Tz;
 use flare_im_core_contracts::domain::push_task::{AlertClass, NotificationPreview};
 use flare_im_notify_rules::{
-    AlertClass as RulesAlertClass, ConversationKind, Decision, MinuteOfWeek, MultiDevicePolicy,
-    PreviewMode, QuietHours, UserPrefs,
+    AlertClass as RulesAlertClass, ConversationKind, Decision, MinuteOfWeek, PreviewMode,
 };
-use flare_proto::common::{ConversationType, MultiDeviceAlertPolicy, UserNotificationSettings};
+use flare_proto::common::ConversationType;
 
 /// 协议的提示等级换成规则的等级。未指定按不提示处理：路由在这之前已经挡掉了不提示的载荷。
 pub fn rules_alert_class(class: AlertClass) -> RulesAlertClass {
@@ -67,34 +66,6 @@ fn utc_offset_minutes(time_zone: &str, now_ms: i64) -> i32 {
     offset.fix().local_minus_utc() / 60
 }
 
-/// 协议的用户级通知设置换成规则的用户偏好。认不出的预览按隐藏（宁可少露），认不出的多端策略
-/// 按延迟（缺省值）。
-pub fn user_prefs(settings: &UserNotificationSettings) -> UserPrefs {
-    let quiet_hours = settings.quiet_hours.as_ref().map(|quiet| QuietHours {
-        start_minute: u16::try_from(quiet.start_minute).unwrap_or(u16::MAX),
-        end_minute: u16::try_from(quiet.end_minute).unwrap_or(u16::MAX),
-        weekdays: (quiet.weekdays & 0x7f) as u8,
-        allow_mentions: quiet.allow_mentions,
-    });
-    let preview = match NotificationPreview::from_wire(settings.preview) {
-        Some(NotificationPreview::Unspecified | NotificationPreview::Full) => PreviewMode::Full,
-        Some(NotificationPreview::SenderOnly) => PreviewMode::SenderOnly,
-        Some(NotificationPreview::Hidden) | None => PreviewMode::Hidden,
-    };
-    let multi_device = match MultiDeviceAlertPolicy::try_from(settings.multi_device) {
-        Ok(MultiDeviceAlertPolicy::Immediate) => MultiDevicePolicy::Immediate,
-        Ok(MultiDeviceAlertPolicy::BadgeOnly) => MultiDevicePolicy::BadgeOnly,
-        Ok(MultiDeviceAlertPolicy::Unspecified | MultiDeviceAlertPolicy::Delay) | Err(_) => {
-            MultiDevicePolicy::Delay
-        }
-    };
-    UserPrefs {
-        quiet_hours,
-        preview,
-        multi_device,
-    }
-}
-
 /// 规则的预览换成离线任务里的协议取值。
 pub fn preview_to_proto(preview: PreviewMode) -> NotificationPreview {
     match preview {
@@ -119,7 +90,6 @@ pub fn decision_label(decision: Decision) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_proto::common::QuietHours as ProtoQuietHours;
 
     /// 2026-11-11（周三）00:30 UTC。
     const WEDNESDAY_0030_UTC: i64 = 1_794_357_000_000;
@@ -141,40 +111,6 @@ mod tests {
             (new_york.weekday(), new_york.minute_of_day()),
             (1, 19 * 60 + 30)
         );
-    }
-
-    #[test]
-    fn user_settings_map_to_rule_prefs() {
-        let defaults = user_prefs(&UserNotificationSettings::default());
-        assert_eq!(defaults, UserPrefs::default());
-
-        let settings = UserNotificationSettings {
-            quiet_hours: Some(ProtoQuietHours {
-                start_minute: 22 * 60,
-                end_minute: 7 * 60,
-                weekdays: 0b1_0001_1111,
-                allow_mentions: true,
-            }),
-            preview: NotificationPreview::SenderOnly.wire(),
-            multi_device: MultiDeviceAlertPolicy::BadgeOnly as i32,
-            settings_version: 3,
-        };
-        let prefs = user_prefs(&settings);
-        let quiet = prefs.quiet_hours.expect("quiet hours");
-        assert_eq!((quiet.start_minute, quiet.end_minute), (1320, 420));
-        assert_eq!(quiet.weekdays, 0b001_1111, "高于周日的位丢掉");
-        assert!(quiet.allow_mentions);
-        assert_eq!(prefs.preview, PreviewMode::SenderOnly);
-        assert_eq!(prefs.multi_device, MultiDevicePolicy::BadgeOnly);
-
-        let unknown = UserNotificationSettings {
-            preview: 99,
-            multi_device: 99,
-            ..Default::default()
-        };
-        let prefs = user_prefs(&unknown);
-        assert_eq!(prefs.preview, PreviewMode::Hidden, "认不出的预览宁可少露");
-        assert_eq!(prefs.multi_device, MultiDevicePolicy::Delay);
     }
 
     #[test]

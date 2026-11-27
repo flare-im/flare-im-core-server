@@ -147,7 +147,7 @@ pub(super) fn pending_conversation_ping_request(
     pending.events.clear();
     pending.conversation_id = conversation_id.to_string();
     pending.max_conversation_seq = max_conversation_seq;
-    pending.delivery_mode = EventEnvelopeDeliveryMode::Ping as i32;
+    pending.delivery_mode = EventDeliveryMode::Ping.wire();
     pending.inline_events_truncated = true;
     pending
 }
@@ -162,7 +162,7 @@ pub(super) fn merge_pending_conversation_ping(
     existing.options = incoming.options.or(existing.options);
     existing.user_ids.clear();
     existing.events.clear();
-    existing.delivery_mode = EventEnvelopeDeliveryMode::Ping as i32;
+    existing.delivery_mode = EventDeliveryMode::Ping.wire();
     existing.inline_events_truncated = true;
     existing
 }

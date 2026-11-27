@@ -11,13 +11,14 @@ use std::time::Duration;
 use flare_grpc_proto::conversation::BatchGetUserNotificationSettingsRequest;
 use flare_grpc_proto::conversation::conversation_internal_read_service_client::ConversationInternalReadServiceClient;
 use flare_im_core_contracts::Ctx;
+use flare_im_core_contracts::domain::push_task::NotificationPreview;
 use flare_im_core_contracts::service_names::{CONVERSATION, get_service_name};
-use flare_im_notify_rules::UserPrefs;
+use flare_im_notify_rules::{MultiDevicePolicy, PreviewMode, QuietHours, UserPrefs};
 use flare_im_server_runtime::error::{ErrorCode, FlareError};
+use flare_proto::common::{MultiDeviceAlertPolicy, UserNotificationSettings};
 use tokio::sync::Mutex;
 use tonic::transport::Channel;
 
-use crate::domain::notify_inputs::user_prefs;
 use crate::domain::repository::UserNotifySettingsRepository;
 use crate::infrastructure::read_request::request_with_context;
 
@@ -118,6 +119,34 @@ impl UserNotifySettingsRepository for ConversationUserNotifySettings {
     }
 }
 
+/// 协议的用户级通知设置换成规则的用户偏好。认不出的预览按隐藏（宁可少露），认不出的多端策略
+/// 按延迟（缺省值）。
+pub fn user_prefs(settings: &UserNotificationSettings) -> UserPrefs {
+    let quiet_hours = settings.quiet_hours.as_ref().map(|quiet| QuietHours {
+        start_minute: u16::try_from(quiet.start_minute).unwrap_or(u16::MAX),
+        end_minute: u16::try_from(quiet.end_minute).unwrap_or(u16::MAX),
+        weekdays: (quiet.weekdays & 0x7f) as u8,
+        allow_mentions: quiet.allow_mentions,
+    });
+    let preview = match NotificationPreview::from_wire(settings.preview) {
+        Some(NotificationPreview::Unspecified | NotificationPreview::Full) => PreviewMode::Full,
+        Some(NotificationPreview::SenderOnly) => PreviewMode::SenderOnly,
+        Some(NotificationPreview::Hidden) | None => PreviewMode::Hidden,
+    };
+    let multi_device = match MultiDeviceAlertPolicy::try_from(settings.multi_device) {
+        Ok(MultiDeviceAlertPolicy::Immediate) => MultiDevicePolicy::Immediate,
+        Ok(MultiDeviceAlertPolicy::BadgeOnly) => MultiDevicePolicy::BadgeOnly,
+        Ok(MultiDeviceAlertPolicy::Unspecified | MultiDeviceAlertPolicy::Delay) | Err(_) => {
+            MultiDevicePolicy::Delay
+        }
+    };
+    UserPrefs {
+        quiet_hours,
+        preview,
+        multi_device,
+    }
+}
+
 /// 给设置读取加一层进程内缓存：有界、定时过期，没设置过的用户（默认值）同样缓存。
 /// 读失败不进缓存。
 pub struct CachedUserNotifySettings {
@@ -181,7 +210,7 @@ impl UserNotifySettingsRepository for CachedUserNotifySettings {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_im_notify_rules::{MultiDevicePolicy, PreviewMode};
+    use flare_proto::common::QuietHours as ProtoQuietHours;
     use std::sync::Mutex as StdMutex;
 
     #[derive(Default)]
@@ -278,5 +307,39 @@ mod tests {
                 .is_ok()
         );
         assert_eq!(source.reads.lock().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn user_settings_map_to_rule_prefs() {
+        let defaults = user_prefs(&UserNotificationSettings::default());
+        assert_eq!(defaults, UserPrefs::default());
+
+        let settings = UserNotificationSettings {
+            quiet_hours: Some(ProtoQuietHours {
+                start_minute: 22 * 60,
+                end_minute: 7 * 60,
+                weekdays: 0b1_0001_1111,
+                allow_mentions: true,
+            }),
+            preview: NotificationPreview::SenderOnly.wire(),
+            multi_device: MultiDeviceAlertPolicy::BadgeOnly as i32,
+            settings_version: 3,
+        };
+        let prefs = user_prefs(&settings);
+        let quiet = prefs.quiet_hours.expect("quiet hours");
+        assert_eq!((quiet.start_minute, quiet.end_minute), (1320, 420));
+        assert_eq!(quiet.weekdays, 0b001_1111, "高于周日的位丢掉");
+        assert!(quiet.allow_mentions);
+        assert_eq!(prefs.preview, PreviewMode::SenderOnly);
+        assert_eq!(prefs.multi_device, MultiDevicePolicy::BadgeOnly);
+
+        let unknown = UserNotificationSettings {
+            preview: 99,
+            multi_device: 99,
+            ..Default::default()
+        };
+        let prefs = user_prefs(&unknown);
+        assert_eq!(prefs.preview, PreviewMode::Hidden, "认不出的预览宁可少露");
+        assert_eq!(prefs.multi_device, MultiDevicePolicy::Delay);
     }
 }

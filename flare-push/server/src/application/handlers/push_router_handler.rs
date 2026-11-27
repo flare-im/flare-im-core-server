@@ -8,19 +8,16 @@ use flare_im_core_service_kit::metrics::PushServerMetrics;
 use flare_im_core_service_kit::push_trace::PushTraceRecorder;
 use flare_im_notify_rules::{ConversationKind, Mentioned};
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result, map_infra_error};
-use flare_proto::common::EventEnvelopeDeliveryMode;
-use flare_proto::common::{
-    Ack, AckPayload, CustomData, CustomPayload, EventType, NotificationKind, NotificationMessage,
-    NotificationPayload, NotificationPriority, PushAck, PushEnvelope, SystemPayload, ack,
-    notification_message, push_envelope,
-};
+use flare_proto::common::EventType;
 use futures::stream::{self, StreamExt};
 use prost::Message as _;
 use tokio::sync::Mutex as AsyncMutex;
 
 use crate::application::handlers::notify_gate::NotifyGate;
 use crate::application::handlers::notify_wave::NotifyWaves;
-use crate::domain::model::{OfflineLane, UserReachability};
+use crate::domain::model::{
+    EventDeliveryMode, OfflineLane, PushEnvelope, PushTargetType, UserReachability,
+};
 use crate::domain::notify_inputs::conversation_kind;
 use crate::domain::ports::{ConversationOnlineIndexReader, OnlineStatusReader, PushTaskPublisher};
 use crate::domain::repository::{
@@ -235,184 +232,6 @@ impl PushRouterHandler {
                 Some(Arc::new(ConversationPingCoalescer::new(window)));
         }
         self
-    }
-
-    fn gateway_options(
-        options: &Option<flare_proto::common::PushOptions>,
-        device_ids: &[String],
-    ) -> Option<access_gateway::PushOptions> {
-        if options.is_none() && device_ids.is_empty() {
-            return None;
-        }
-
-        let common = options.as_ref();
-        Some(access_gateway::PushOptions {
-            require_ack: common.map(|o| o.require_ack).unwrap_or(false),
-            priority: common.map(|o| o.priority).unwrap_or(5),
-            expire_at_ms: common.and_then(|o| o.expire_at).unwrap_or_default(),
-            offline_push: false,
-            device_ids: device_ids.to_vec(),
-            platforms: Vec::new(),
-            delivery_mode: 0,
-            allow_duplicate: false,
-            enforce_order: false,
-            shard_key: String::new(),
-        })
-    }
-
-    fn ack_from_payload(envelope_id: &str, payload: AckPayload) -> Ack {
-        let mut metadata = HashMap::new();
-        metadata.insert("conversation_id".to_string(), payload.conversation_id);
-        metadata.insert("ack_type".to_string(), payload.ack_type);
-
-        Ack {
-            ack_id: Some(envelope_id.to_string()),
-            ack_at: Some(payload.ack_at),
-            payload: Some(ack::Payload::Push(PushAck {
-                window_id: payload.message_id,
-                ack_seq: payload.seq,
-                ack_id: Some(envelope_id.to_string()),
-                ack_at: Some(payload.ack_at),
-                device_id: None,
-                attributes: metadata,
-            })),
-        }
-    }
-
-    fn notification_from_payload(payload: NotificationPayload) -> NotificationMessage {
-        let mut attributes = payload.attributes;
-        if !payload.icon.is_empty() {
-            attributes.insert("icon".to_string(), payload.icon);
-        }
-        if !payload.sound.is_empty() {
-            attributes.insert("sound".to_string(), payload.sound);
-        }
-        if !payload.click_action.is_empty() {
-            attributes.insert("click_action".to_string(), payload.click_action);
-        }
-
-        NotificationMessage {
-            kind: NotificationKind::Custom as i32,
-            notification_id: payload.notification_id,
-            title: payload.title,
-            body: payload.body,
-            priority: NotificationPriority::Normal as i32,
-            expire_at: None,
-            created_at: payload.created_at,
-            attributes,
-            action: None,
-            payload: None,
-        }
-    }
-
-    fn notification_from_system(payload: SystemPayload) -> NotificationMessage {
-        NotificationMessage {
-            kind: NotificationKind::System as i32,
-            notification_id: format!("system-{}", uuid::Uuid::new_v4()),
-            title: payload.title,
-            body: payload.content,
-            priority: NotificationPriority::Normal as i32,
-            expire_at: None,
-            created_at: payload.created_at,
-            attributes: payload.attributes,
-            action: None,
-            payload: Some(notification_message::Payload::System(Default::default())),
-        }
-    }
-
-    fn custom_from_payload(payload: CustomPayload) -> CustomData {
-        CustomData {
-            r#type: payload.custom_type,
-            payload: payload.custom_data,
-            attributes: payload.attributes,
-        }
-    }
-
-    fn push_task_payload(
-        envelope: &PushEnvelope,
-        target_user_ids: Vec<String>,
-    ) -> Result<(PushTaskPayloadKind, Vec<u8>, String)> {
-        let options = Self::gateway_options(&envelope.options, &envelope.target_device_ids);
-        let payload = envelope.payload.clone().ok_or_else(|| {
-            ErrorBuilder::new(ErrorCode::InvalidParameter, "push envelope payload missing")
-                .build_error()
-        })?;
-
-        match payload {
-            push_envelope::Payload::Ack(ack) => {
-                let req = access_gateway::PushAckRequest {
-                    user_ids: target_user_ids,
-                    ack: Some(Self::ack_from_payload(&envelope.envelope_id, ack)),
-                    options,
-                };
-                Ok((
-                    PushTaskPayloadKind::Ack,
-                    req.encode_to_vec(),
-                    envelope.envelope_id.clone(),
-                ))
-            }
-            push_envelope::Payload::Notification(notification) => {
-                let message_id = if notification.notification_id.is_empty() {
-                    envelope.envelope_id.clone()
-                } else {
-                    notification.notification_id.clone()
-                };
-                let req = access_gateway::PushNotificationRequest {
-                    user_ids: target_user_ids,
-                    notification: Some(Self::notification_from_payload(notification)),
-                    options,
-                };
-                Ok((
-                    PushTaskPayloadKind::Notification,
-                    req.encode_to_vec(),
-                    message_id,
-                ))
-            }
-            push_envelope::Payload::Custom(custom) => {
-                let message_id = if custom.custom_type.is_empty() {
-                    envelope.envelope_id.clone()
-                } else {
-                    format!("{}:{}", envelope.envelope_id, custom.custom_type)
-                };
-                let req = access_gateway::PushCustomRequest {
-                    user_ids: target_user_ids,
-                    custom_data: Some(Self::custom_from_payload(custom)),
-                    options,
-                };
-                Ok((PushTaskPayloadKind::Custom, req.encode_to_vec(), message_id))
-            }
-            push_envelope::Payload::Capability(packet) => {
-                // Online only: alert_facts gives this kind no alert class, so no offline
-                // task is ever made, and the gateway writes it as DataPacket.capability.
-                let message_id = packet
-                    .correlation_id
-                    .clone()
-                    .filter(|id| !id.is_empty())
-                    .unwrap_or_else(|| envelope.envelope_id.clone());
-                let req = access_gateway::PushCapabilityRequest {
-                    user_ids: target_user_ids,
-                    packet: Some(packet),
-                    options,
-                };
-                Ok((
-                    PushTaskPayloadKind::Capability,
-                    req.encode_to_vec(),
-                    message_id,
-                ))
-            }
-            push_envelope::Payload::System(system) => {
-                let req = access_gateway::PushNotificationRequest {
-                    user_ids: target_user_ids,
-                    notification: Some(Self::notification_from_system(system)),
-                    options,
-                };
-                Ok((
-                    PushTaskPayloadKind::Notification,
-                    req.encode_to_vec(),
-                    envelope.envelope_id.clone(),
-                ))
-            }
-        }
     }
 
     async fn load_reachability(
@@ -942,34 +761,30 @@ impl PushRouterHandler {
             )
             .build_error());
         }
-        // 提取推送选项
-        let priority = envelope.options.as_ref().map(|o| o.priority).unwrap_or(5);
-        let expire_at = envelope.options.as_ref().and_then(|o| o.expire_at);
-
-        // 根据目标类型处理
-        let target_user_ids = match flare_proto::PushTargetType::try_from(envelope.target_type) {
-            Ok(flare_proto::PushTargetType::All) => return unsupported_push_target("all"),
-            Ok(flare_proto::PushTargetType::Users) => envelope.target_user_ids.clone(),
-            Ok(flare_proto::PushTargetType::Devices) => return unsupported_push_target("devices"),
-            Ok(flare_proto::PushTargetType::Unspecified) | Err(_) => {
-                return unsupported_push_target("unspecified");
-            }
+        let target_user_ids = match envelope.target_type {
+            PushTargetType::All => return unsupported_push_target("all"),
+            PushTargetType::Users => envelope.target_user_ids,
+            PushTargetType::Devices => return unsupported_push_target("devices"),
+            PushTargetType::Unspecified => return unsupported_push_target("unspecified"),
         };
 
         if target_user_ids.is_empty() {
             return Ok(());
         }
 
-        let (payload_kind, push_payload, message_id) =
-            Self::push_task_payload(&envelope, target_user_ids.clone())?;
+        let content = envelope.content.ok_or_else(|| {
+            ErrorBuilder::new(ErrorCode::InvalidParameter, "push envelope payload missing")
+                .build_error()
+        })?;
+        let payload_kind = content.kind;
         let conversation_id = String::new();
         let template = PushTaskTemplate {
-            message_id: &message_id,
+            message_id: &content.message_id,
             conversation_id: &conversation_id,
             tenant_id,
-            priority,
-            expire_at,
-            push_payload: &push_payload,
+            priority: envelope.priority,
+            expire_at: envelope.expire_at,
+            push_payload: &content.gateway_request,
             headers: &envelope.headers,
             payload_kind,
         };

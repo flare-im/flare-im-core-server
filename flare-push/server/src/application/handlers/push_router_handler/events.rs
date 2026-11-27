@@ -31,8 +31,7 @@ impl PushRouterHandler {
         if req.conversation_id.trim().is_empty() || req.max_conversation_seq == 0 {
             return None;
         }
-        let mode = EventEnvelopeDeliveryMode::try_from(req.delivery_mode).ok()?;
-        matches!(mode, EventEnvelopeDeliveryMode::Ping)
+        (EventDeliveryMode::from_wire(req.delivery_mode) == Some(EventDeliveryMode::Ping))
             .then(|| (req.conversation_id.clone(), req.max_conversation_seq))
     }
 

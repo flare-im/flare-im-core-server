@@ -1,10 +1,10 @@
 use super::*;
+use crate::domain::model::PushEnvelopeContent;
 use async_trait::async_trait;
 use flare_im_core_contracts::domain::push_task::{
     AlertClass, PushDisposition, PushTask, PushTaskPayloadKind,
 };
 use flare_im_server_runtime::Context;
-use flare_proto::common::EventEnvelopeDeliveryMode;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
@@ -272,26 +272,28 @@ async fn capability_envelopes_make_online_tasks_only() {
         }),
         publisher.clone(),
     );
-    let packet = flare_proto::common::CapabilityPacket {
-        capability_id: "plugin.call".into(),
-        packet_type: "call.snapshot".into(),
-        version: "1".into(),
-        payload: b"{}".to_vec(),
-        correlation_id: Some("d-1".into()),
+    let options = access_gateway::PushOptions {
+        priority: 9,
+        expire_at_ms: 1_730_000_060_000,
         ..Default::default()
+    };
+    let gateway_request = access_gateway::PushCapabilityRequest {
+        user_ids: vec!["u1".into(), "u2".into()],
+        packet: None,
+        options: Some(options.clone()),
     };
     let envelope = PushEnvelope {
         envelope_id: "env-1".into(),
         tenant_id: "t1".into(),
-        target_type: flare_proto::PushTargetType::Users as i32,
+        target_type: PushTargetType::Users,
         target_user_ids: vec!["u1".into(), "u2".into()],
-        payload_kind: flare_proto::PushPayloadKind::Capability as i32,
-        options: Some(flare_proto::common::PushOptions {
-            priority: 9,
-            expire_at: Some(1_730_000_060_000),
-            ..Default::default()
+        priority: 9,
+        expire_at: Some(1_730_000_060_000),
+        content: Some(PushEnvelopeContent {
+            kind: PushTaskPayloadKind::Capability,
+            message_id: "d-1".into(),
+            gateway_request: gateway_request.encode_to_vec(),
         }),
-        payload: Some(push_envelope::Payload::Capability(packet.clone())),
         ..Default::default()
     };
     let ctx = Arc::new(Context::root().with_tenant_id("t1"));
@@ -306,12 +308,9 @@ async fn capability_envelopes_make_online_tasks_only() {
     assert_eq!(task.payload_kind, PushTaskPayloadKind::Capability);
     let request =
         access_gateway::PushCapabilityRequest::decode(task.push_payload.as_slice()).unwrap();
-    assert_eq!(request.user_ids, vec!["u1", "u2"]);
-    assert_eq!(request.packet, Some(packet));
-    assert_eq!(
-        request.options.map(|o| o.expire_at_ms),
-        Some(1_730_000_060_000)
-    );
+    assert_eq!(request, gateway_request);
+    assert_eq!(task.priority, 9);
+    assert_eq!(task.expire_at, Some(1_730_000_060_000));
 }
 
 #[derive(Default)]
@@ -588,7 +587,7 @@ async fn run_conversation_broadcast(
         }],
         conversation_id: "conversation-large".to_string(),
         max_conversation_seq: 3,
-        delivery_mode: flare_proto::common::EventEnvelopeDeliveryMode::PingWithInline as i32,
+        delivery_mode: EventDeliveryMode::PingWithInline.wire(),
         inline_events_truncated: false,
         options: None,
     };
@@ -777,7 +776,7 @@ async fn run_mention_only_push(
         }],
         conversation_id: "conversation-group".to_string(),
         max_conversation_seq: 9,
-        delivery_mode: flare_proto::common::EventEnvelopeDeliveryMode::PingWithInline as i32,
+        delivery_mode: EventDeliveryMode::PingWithInline.wire(),
         inline_events_truncated: false,
         options: None,
     };
@@ -930,7 +929,7 @@ async fn inline_event_creates_offline_tasks_for_offline_recipients() {
         }],
         conversation_id: "conversation-group".to_string(),
         max_conversation_seq: 7,
-        delivery_mode: flare_proto::common::EventEnvelopeDeliveryMode::PingWithInline as i32,
+        delivery_mode: EventDeliveryMode::PingWithInline.wire(),
         inline_events_truncated: false,
         options: None,
     };
@@ -1111,7 +1110,7 @@ async fn recipientless_conversation_ping_uses_online_index() {
                 options: None,
                 conversation_id: "conversation-large".to_string(),
                 max_conversation_seq: 42,
-                delivery_mode: EventEnvelopeDeliveryMode::Ping as i32,
+                delivery_mode: EventDeliveryMode::Ping.wire(),
                 inline_events_truncated: true,
             },
         )
@@ -1146,7 +1145,7 @@ async fn recipientless_conversation_ping_uses_online_index() {
         assert!(push.events.is_empty());
         assert_eq!(push.conversation_id, "conversation-large");
         assert_eq!(push.max_conversation_seq, 42);
-        assert_eq!(push.delivery_mode, EventEnvelopeDeliveryMode::Ping as i32);
+        assert_eq!(push.delivery_mode, EventDeliveryMode::Ping.wire());
         assert!(push.inline_events_truncated);
         assert_eq!(
             push.user_ids,
@@ -1193,7 +1192,7 @@ async fn recipientless_conversation_ping_coalesces_high_volume_watermarks_before
                 options: None,
                 conversation_id: "conversation-large".to_string(),
                 max_conversation_seq: 41,
-                delivery_mode: EventEnvelopeDeliveryMode::Ping as i32,
+                delivery_mode: EventDeliveryMode::Ping.wire(),
                 inline_events_truncated: true,
             },
         )
@@ -1229,7 +1228,7 @@ async fn recipientless_conversation_ping_coalesces_high_volume_watermarks_before
                 options: None,
                 conversation_id: "conversation-large".to_string(),
                 max_conversation_seq: 45,
-                delivery_mode: EventEnvelopeDeliveryMode::Ping as i32,
+                delivery_mode: EventDeliveryMode::Ping.wire(),
                 inline_events_truncated: true,
             },
         )
@@ -1262,19 +1261,16 @@ async fn recipientless_conversation_ping_coalesces_high_volume_watermarks_before
     assert!(pending.events.is_empty());
     assert_eq!(pending.conversation_id, "conversation-large");
     assert_eq!(pending.max_conversation_seq, 45);
-    assert_eq!(
-        pending.delivery_mode,
-        EventEnvelopeDeliveryMode::Ping as i32
-    );
+    assert_eq!(pending.delivery_mode, EventDeliveryMode::Ping.wire());
     assert!(pending.inline_events_truncated);
 }
 
 #[tokio::test]
 async fn unsupported_push_envelope_targets_fail_fast_without_publishing_tasks() {
     for target_type in [
-        flare_proto::PushTargetType::All,
-        flare_proto::PushTargetType::Devices,
-        flare_proto::PushTargetType::Unspecified,
+        PushTargetType::All,
+        PushTargetType::Devices,
+        PushTargetType::Unspecified,
     ] {
         let online = Arc::new(MockOnlineStatusReader {
             statuses: HashMap::new(),
@@ -1301,15 +1297,8 @@ async fn unsupported_push_envelope_targets_fail_fast_without_publishing_tasks() 
                 PushEnvelope {
                     envelope_id: format!("envelope-{target_type:?}"),
                     tenant_id: "tenant-a".to_string(),
-                    trace_id: "trace-unsupported-push-target".to_string(),
-                    created_at: 1,
-                    target_type: target_type as i32,
-                    target_user_ids: Vec::new(),
-                    target_device_ids: vec!["device-a".to_string()],
-                    payload_kind: 0,
-                    options: None,
-                    payload: None,
-                    headers: HashMap::new(),
+                    target_type,
+                    ..Default::default()
                 },
             )
             .await
@@ -1399,7 +1388,7 @@ fn message_event_request(
         user_ids: recipients.iter().map(|user| user.to_string()).collect(),
         conversation_id: message.conversation_id.clone(),
         max_conversation_seq: message.conversation_seq,
-        delivery_mode: EventEnvelopeDeliveryMode::PingWithInline as i32,
+        delivery_mode: EventDeliveryMode::PingWithInline.wire(),
         inline_events_truncated: false,
         options: None,
         events: vec![flare_proto::common::Event {
@@ -2239,18 +2228,21 @@ async fn a_conversationless_push_is_not_collapsed() {
         Arc::new(MockDeviceBindings::default()),
         publisher.clone(),
     );
+    let gateway_request = access_gateway::PushNotificationRequest {
+        user_ids: vec!["alice".into()],
+        ..Default::default()
+    };
     let envelope = PushEnvelope {
         envelope_id: "env-9".into(),
         tenant_id: "tenant-a".into(),
-        target_type: flare_proto::PushTargetType::Users as i32,
+        target_type: PushTargetType::Users,
         target_user_ids: vec!["alice".into()],
-        payload_kind: flare_proto::PushPayloadKind::Notification as i32,
-        payload: Some(push_envelope::Payload::Notification(NotificationPayload {
-            notification_id: "n-1".into(),
-            title: "标题".into(),
-            body: "正文".into(),
-            ..Default::default()
-        })),
+        priority: 5,
+        content: Some(PushEnvelopeContent {
+            kind: PushTaskPayloadKind::Notification,
+            message_id: "n-1".into(),
+            gateway_request: gateway_request.encode_to_vec(),
+        }),
         ..Default::default()
     };
 

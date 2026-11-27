@@ -91,7 +91,7 @@ impl MessageHandler for PushHandler {
         let envelope_id = envelope.envelope_id.clone();
         match self
             .route_handler
-            .handle_push_envelope(&message.context.ctx, envelope)
+            .handle_push_envelope(&message.context.ctx, envelope.into())
             .await
         {
             Ok(()) => {

@@ -214,7 +214,7 @@ impl Rig {
                 access_gateway::PushEventRequest {
                     conversation_id: GROUP.to_string(),
                     max_conversation_seq: seq,
-                    delivery_mode: EventEnvelopeDeliveryMode::PingWithInline as i32,
+                    delivery_mode: EventDeliveryMode::PingWithInline.wire(),
                     events: vec![flare_proto::common::Event {
                         conversation_id: GROUP.to_string(),
                         conversation_seq: seq,

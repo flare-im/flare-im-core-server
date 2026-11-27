@@ -15,15 +15,16 @@ fn device_priority_i32(d: &DeviceInfo) -> i32 {
     d.priority
 }
 
-fn calculate_quality_score(quality: &Option<flare_proto::ConnectionQuality>) -> f64 {
+/// 连接质量打分：`(rtt_ms, packet_loss_rate)`，没有质量数据时取中间值。
+fn calculate_quality_score(quality: Option<(i64, f64)>) -> f64 {
     match quality {
-        Some(q) => {
-            let rtt_score = if q.rtt_ms > 0 {
-                (1000.0_f64 / q.rtt_ms as f64).min(100.0_f64)
+        Some((rtt_ms, packet_loss_rate)) => {
+            let rtt_score = if rtt_ms > 0 {
+                (1000.0_f64 / rtt_ms as f64).min(100.0_f64)
             } else {
                 100.0
             };
-            let loss_score = (1.0 - q.packet_loss_rate) * 100.0;
+            let loss_score = (1.0 - packet_loss_rate) * 100.0;
             rtt_score * 0.6 + loss_score * 0.4
         }
         None => 50.0,
@@ -44,7 +45,11 @@ pub fn select_push_targets(
                 gateway_id: d.gateway_id.clone(),
             };
             let pq = device_priority_i32(d);
-            let qs = calculate_quality_score(&d.connection_quality);
+            let qs = calculate_quality_score(
+                d.connection_quality
+                    .as_ref()
+                    .map(|q| (q.rtt_ms, q.packet_loss_rate)),
+            );
             (t, pq, qs)
         })
         .collect();
