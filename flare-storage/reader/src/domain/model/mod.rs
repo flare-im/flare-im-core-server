@@ -12,7 +12,7 @@ pub use message::{Attachment, Message};
 pub use storage_dtos::{
     EditHistoryEntry, ExportFilter, FilterExpression, MarkEntry, MessageExportTaskDraft,
     MessageWriteLedgerEntry,
-    MessageWriteLedgerQuery, PinnedMessageInfo, ReactionItem, ReadListEntry, SyncCursor,
+    MessageWriteLedgerQuery, PinnedMessage, ReactionItem, ReadListEntry, SyncCursor,
     VisibilityStatus,
 };
 

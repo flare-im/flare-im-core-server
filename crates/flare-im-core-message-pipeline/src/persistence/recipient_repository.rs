@@ -22,19 +22,19 @@ use crate::repository::RecipientRepository;
 use crate::rpc::{ConversationClient, ConversationRpcClient};
 
 /// 接收者仓储实现，依赖会话服务。
-pub struct RecipientRepositoryImpl {
+pub struct ConversationRecipientRepository {
     conversation_repo: Arc<ConversationClient>,
 }
 
-impl std::fmt::Debug for RecipientRepositoryImpl {
+impl std::fmt::Debug for ConversationRecipientRepository {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("RecipientRepositoryImpl")
+        f.debug_struct("ConversationRecipientRepository")
             .field("conversation_repo", &self.conversation_repo)
             .finish()
     }
 }
 
-impl RecipientRepositoryImpl {
+impl ConversationRecipientRepository {
     pub fn new(conversation_repo: Arc<ConversationClient>) -> Self {
         Self { conversation_repo }
     }
@@ -45,7 +45,7 @@ impl RecipientRepositoryImpl {
     }
 }
 
-impl RecipientRepository for RecipientRepositoryImpl {
+impl RecipientRepository for ConversationRecipientRepository {
     /// 获取消息接收者列表
     ///
     /// ## 逻辑
@@ -232,12 +232,12 @@ impl RecipientRepository for RecipientRepositoryImpl {
 
 #[cfg(test)]
 mod tests {
-    use super::RecipientRepositoryImpl;
+    use super::ConversationRecipientRepository;
 
     #[test]
     fn explicit_single_chat_recipient_prefers_non_self_channel_id() {
         assert_eq!(
-            RecipientRepositoryImpl::explicit_single_chat_recipient(Some(" user-b "), "user-a"),
+            ConversationRecipientRepository::explicit_single_chat_recipient(Some(" user-b "), "user-a"),
             Some("user-b".to_string())
         );
     }
@@ -245,15 +245,15 @@ mod tests {
     #[test]
     fn explicit_single_chat_recipient_ignores_empty_or_self_channel_id() {
         assert_eq!(
-            RecipientRepositoryImpl::explicit_single_chat_recipient(Some(""), "user-a"),
+            ConversationRecipientRepository::explicit_single_chat_recipient(Some(""), "user-a"),
             None
         );
         assert_eq!(
-            RecipientRepositoryImpl::explicit_single_chat_recipient(Some("user-a"), "user-a"),
+            ConversationRecipientRepository::explicit_single_chat_recipient(Some("user-a"), "user-a"),
             None
         );
         assert_eq!(
-            RecipientRepositoryImpl::explicit_single_chat_recipient(None, "user-a"),
+            ConversationRecipientRepository::explicit_single_chat_recipient(None, "user-a"),
             None
         );
     }

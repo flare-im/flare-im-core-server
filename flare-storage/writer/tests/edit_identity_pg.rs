@@ -3,7 +3,7 @@ use flare_im_server_runtime::context::Context;
 use flare_storage_reader::{
     domain::repository::message_storage::MessageStorage,
     infrastructure::persistence::{
-        optimized_postgres_store::OptimizedPostgresMessageStorageImpl,
+        optimized_postgres_store::PgMessageStorage,
         postgres_base::PostgresBaseStorage,
     },
 };
@@ -47,7 +47,7 @@ async fn check(pool: PgPool) {
 CREATE TABLE message_reactions(tenant_id TEXT,message_id TEXT,emoji TEXT,user_ids TEXT[],count INT,last_updated TIMESTAMPTZ,PRIMARY KEY(tenant_id,message_id,emoji));
 CREATE TABLE message_plugin_states(tenant_id TEXT,server_msg_id TEXT,version BIGINT,values_json JSONB,entity TEXT);
 CREATE TABLE pinned_messages(tenant_id TEXT,conversation_id TEXT,message_id TEXT,scope INT,owner_user_id TEXT,expire_at TIMESTAMPTZ);").execute(&pool).await.unwrap();
-    let reader = OptimizedPostgresMessageStorageImpl::new(
+    let reader = PgMessageStorage::new(
         PostgresBaseStorage {
             pool: pool.clone(),
             cache: None,
@@ -201,7 +201,7 @@ CREATE TABLE pinned_messages(tenant_id TEXT,conversation_id TEXT,message_id TEXT
 
 async fn check_reaction_ordering_and_snapshots(
     pool: &PgPool,
-    reader: &OptimizedPostgresMessageStorageImpl,
+    reader: &PgMessageStorage,
 ) {
     sqlx::query("INSERT INTO messages(tenant_id,server_id,client_msg_id,content) VALUES ('a','reaction-target','reaction-client','body'::bytea),('b','reaction-target','reaction-client','body'::bytea)").execute(pool).await.unwrap();
     let store = OperationStore::new(pool.clone());

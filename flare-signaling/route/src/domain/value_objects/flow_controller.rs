@@ -63,7 +63,7 @@ impl FailureLog {
 /// 热点会话信息
 #[derive(Debug, Clone)]
 #[allow(dead_code)]
-struct HotSessionInfo {
+struct HotSession {
     last_detected: std::time::SystemTime,
     current_qps: u32,
     degraded: bool,
@@ -90,7 +90,7 @@ pub struct FlowController<MC> {
     /// 监控客户端（用于反压信号）
     monitoring_client: Option<Arc<MC>>,
     /// 热点会话缓存
-    hot_sessions: Arc<RwLock<HashMap<String, HotSessionInfo>>>,
+    hot_sessions: Arc<RwLock<HashMap<String, HotSession>>>,
     /// 计数失败的日志节流
     counter_failures: Mutex<FailureLog>,
 }
@@ -189,7 +189,7 @@ impl<MC: MonitoringClient> FlowController<MC> {
             .hot_sessions
             .write()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let info = HotSessionInfo {
+        let info = HotSession {
             last_detected: std::time::SystemTime::now(),
             current_qps,
             degraded: current_qps > self.hot_session_threshold,

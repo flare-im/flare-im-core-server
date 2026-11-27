@@ -11,7 +11,7 @@ use crate::Ctx;
 
 use super::adapters::{DefaultHookFactory, test_grpc_pre_send};
 use super::config::{HookDefinition, HookFactory, HookTransportConfig};
-use super::hook_context_data::{HookContextData, set_hook_context_data};
+use super::hook_context_fields::{HookContextFields, set_hook_context_data};
 use super::types::{MessageDraft, PreSendDecision, is_pre_send_rejection};
 
 /// 样例消息的元数据：目标看到它就知道这不是真消息，不该有副作用。
@@ -61,7 +61,7 @@ pub struct HookTestReport {
 
 fn sample_context(tenant: &str, request_id: &str) -> Ctx {
     let ctx = Context::with_request_id(request_id).with_tenant_id(tenant);
-    let data = HookContextData::new()
+    let data = HookContextFields::new()
         .with_conversation_id(SAMPLE_CONVERSATION_ID)
         .with_conversation_type("single")
         .with_message_type("text")

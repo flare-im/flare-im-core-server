@@ -6,7 +6,7 @@ use crate::bootstrap::config::PortConfig;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
 
 /// 启动信息展示器
-pub struct StartupInfo {
+pub struct StartupBanner {
     /// 网关 ID
     pub gateway_id: String,
     /// 地区
@@ -16,19 +16,19 @@ pub struct StartupInfo {
     /// 服务器地址
     pub address: String,
     /// gRPC 服务列表
-    pub grpc_services: Vec<GrpcServiceInfo>,
+    pub grpc_services: Vec<GrpcServiceEntry>,
 }
 
 /// gRPC 服务信息
 #[derive(Debug, Clone)]
-pub struct GrpcServiceInfo {
+pub struct GrpcServiceEntry {
     /// 服务名称
     pub name: String,
     /// 服务描述
     pub description: String,
 }
 
-impl StartupInfo {
+impl StartupBanner {
     /// 创建启动信息
     pub fn new(
         gateway_id: String,
@@ -41,7 +41,7 @@ impl StartupInfo {
             region,
             port_config,
             address,
-            grpc_services: vec![GrpcServiceInfo {
+            grpc_services: vec![GrpcServiceEntry {
                 name: "AccessGateway".to_string(),
                 description: "业务系统推送消息".to_string(),
             }],

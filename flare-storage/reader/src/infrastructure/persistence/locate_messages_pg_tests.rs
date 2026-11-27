@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use sqlx::PgPool;
 
-use super::optimized_postgres_store::OptimizedPostgresMessageStorageImpl;
+use super::optimized_postgres_store::PgMessageStorage;
 use super::postgres_base::PostgresBaseStorage;
 use crate::domain::repository::MessageStorage;
 
@@ -46,7 +46,7 @@ async fn a_batch_is_located_in_one_read_by_server_id_within_the_tenant() {
     insert(&pool, &tenant, "2-there", "m-there", 1).await;
     insert(&pool, &other_tenant, "2-here", "m-foreign", 1).await;
 
-    let storage = OptimizedPostgresMessageStorageImpl::new(
+    let storage = PgMessageStorage::new(
         PostgresBaseStorage {
             pool: pool.clone(),
             cache: None,

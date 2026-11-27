@@ -258,7 +258,7 @@ fn build_context(
     ctx: &Ctx,
     static_metadata: &HashMap<String, String>,
 ) -> ProtoHookInvocationContext {
-    use crate::hooks::hook_context_data::get_hook_context_data;
+    use crate::hooks::hook_context_fields::get_hook_context_data;
 
     let hook_data = get_hook_context_data(ctx).cloned().unwrap_or_default();
     let corridor = hook_data

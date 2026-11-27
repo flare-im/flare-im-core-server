@@ -34,7 +34,7 @@ impl ApplicationBootstrap {
         let settings = GatewaySettings::from_env_for(GatewayEnvScope::Admin)?;
         let admin_config = app_config.admin_gateway_service();
         let configured_address: SocketAddr =
-            flare_im_core_service_kit::ServiceHelper::parse_server_addr(
+            flare_im_core_service_kit::ServiceStartup::parse_server_addr(
                 app_config,
                 &admin_config.runtime,
                 ADMIN_GATEWAY,

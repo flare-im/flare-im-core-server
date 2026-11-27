@@ -489,7 +489,7 @@ async fn ui_catalog_requires_a_valid_client_ui_descriptor() {
         let error = dispatch_remote(&ctx, &request, &routes, &backend, Duration::from_secs(1))
             .await
             .unwrap_err();
-        let status = crate::interface::grpc::shared::helpers::capability_error_to_status(error);
+        let status = crate::interface::grpc::shared::grpc_context::capability_error_to_status(error);
         assert_eq!(status.code(), tonic::Code::InvalidArgument, "{payload:?}");
     }
     assert_eq!(routes.catalog_selection.cached(), 0);

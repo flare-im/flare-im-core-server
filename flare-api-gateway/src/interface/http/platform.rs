@@ -373,7 +373,7 @@ async fn authorize(
     }
 }
 #[derive(Serialize)]
-struct ParticipantData {
+struct ParticipantBody {
     user_id: String,
     roles: Vec<String>,
 }
@@ -392,7 +392,7 @@ fn page_response(
     let participants: Vec<_> = page
         .participants
         .into_iter()
-        .map(|p| ParticipantData {
+        .map(|p| ParticipantBody {
             user_id: p.user_id,
             roles: p.roles,
         })

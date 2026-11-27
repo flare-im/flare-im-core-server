@@ -463,7 +463,7 @@ mod signature_tests {
 /// The delivery's context. A context without a tenant is refused instead of being sent as
 /// tenant "0": the receiver would act on another tenant's data (W11-T).
 fn webhook_context(ctx: &Ctx) -> Result<WebhookContextPayload> {
-    use crate::hooks::hook_context_data::get_hook_context_data;
+    use crate::hooks::hook_context_fields::get_hook_context_data;
 
     let tenant_id = ctx
         .tenant_id()

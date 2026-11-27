@@ -48,9 +48,9 @@ pub enum VisibilityStatus {
     Deleted = 2,
 }
 
-/// 置顶消息信息（对应 storage.proto PinnedMessageInfo）
+/// 置顶消息信息（对应 storage.proto PinnedMessage）
 #[derive(Debug, Clone)]
-pub struct PinnedMessageInfo {
+pub struct PinnedMessage {
     pub message_id: String,
     pub user_id: String,
     pub scope: i32,

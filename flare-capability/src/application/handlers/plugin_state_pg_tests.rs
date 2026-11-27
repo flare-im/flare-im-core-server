@@ -26,7 +26,7 @@ use flare_orchestrator::domain::service::EventDomainService;
 use flare_orchestrator::domain::service::event_domain_service::SequenceAllocatorPort;
 use flare_proto::common::{Event, EventType, Message, PluginStateEvent, PushEnvelope};
 use flare_storage_reader::MessageStorage;
-use flare_storage_reader::infrastructure::persistence::optimized_postgres_store::OptimizedPostgresMessageStorageImpl;
+use flare_storage_reader::infrastructure::persistence::optimized_postgres_store::PgMessageStorage;
 use flare_storage_reader::infrastructure::persistence::postgres_base::PostgresBaseStorage;
 use flare_storage_writer::domain::model::Message as StoredMessage;
 use flare_storage_writer::domain::repository::{
@@ -434,7 +434,7 @@ async fn two_voters_publish_a_third_member_receives_and_offline_sync_converges()
 
     // Carol was offline. History: the card carries the latest shared layer; the sender's preset
     // version is gone.
-    let reader = OptimizedPostgresMessageStorageImpl::new(
+    let reader = PgMessageStorage::new(
         PostgresBaseStorage::from_pool_and_cache(pool.clone(), None)
             .await
             .unwrap(),

@@ -22,7 +22,7 @@ pub use extension::{ExtensionOrchestrator, ExtensionRouting};
 pub use hook::{HookExecutionContext, HookExecutionService};
 pub use messaging::MqPushRepository;
 pub use model::ConversationType;
-pub use persistence::RecipientRepositoryImpl;
+pub use persistence::ConversationRecipientRepository;
 pub use repository::{PushRepository, RecipientRepository, needs_member_lookup};
 pub use rpc::ConversationClient;
 pub use service::{MessageTemporaryService, TemporaryMessageType};

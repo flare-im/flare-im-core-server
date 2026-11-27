@@ -25,7 +25,7 @@ use flare_im_server_runtime::{
     SignedIdentityLayer,
 };
 use flare_storage_reader::application::handlers::MessageStorageQueryHandler;
-use flare_storage_reader::infrastructure::persistence::optimized_postgres_store::OptimizedPostgresMessageStorageImpl;
+use flare_storage_reader::infrastructure::persistence::optimized_postgres_store::PgMessageStorage;
 use flare_storage_reader::infrastructure::persistence::postgres_base::PostgresBaseStorage;
 use flare_storage_reader::interface::grpc::{StorageReaderGrpcHandler, signed_read_service};
 use tonic::Code;
@@ -93,7 +93,7 @@ async fn serve_with(
         .acquire_timeout(Duration::from_millis(500))
         .connect_lazy("postgres://reader@127.0.0.1:1/flare")
         .unwrap();
-    let storage = Arc::new(OptimizedPostgresMessageStorageImpl::new(
+    let storage = Arc::new(PgMessageStorage::new(
         PostgresBaseStorage { pool, cache: None },
         None,
         None,

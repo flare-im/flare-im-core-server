@@ -16,7 +16,7 @@ use serde::Deserialize;
 use toml::Value;
 use tracing::warn;
 
-use super::manager;
+use super::overlay;
 use super::services::*;
 use super::types::*;
 use super::types::{
@@ -709,7 +709,7 @@ pub fn load_config(path: Option<&str>) -> &'static FlareAppConfig {
         let loaded = load_with_fallback(&candidates);
         let mut cfg = loaded.config;
         // 加载环境特定配置
-        if let Err(err) = manager::ConfigManager::load_environment_config_from_root(
+        if let Err(err) = overlay::ConfigOverlay::load_environment_config_from_root(
             &mut cfg,
             loaded.source_path.as_deref(),
         ) {

@@ -544,7 +544,7 @@ mod tests {
     use super::*;
     use crate::domain::model::{
         ConversationMessageHead, EditHistoryEntry, EventType, FilterExpression, MessageUpdate,
-        MessageWriteLedgerEntry, MessageWriteLedgerQuery, PinnedMessageInfo, ReactionItem,
+        MessageWriteLedgerEntry, MessageWriteLedgerQuery, PinnedMessage, ReactionItem,
         ReadListEntry, SyncCursor, VisibilityStatus,
     };
     use async_trait::async_trait;
@@ -736,7 +736,7 @@ mod tests {
             &self,
             _ctx: &flare_im_core_contracts::Ctx,
             _conversation_id: &str,
-        ) -> AnyhowResult<Vec<PinnedMessageInfo>> {
+        ) -> AnyhowResult<Vec<PinnedMessage>> {
             unimplemented!()
         }
 

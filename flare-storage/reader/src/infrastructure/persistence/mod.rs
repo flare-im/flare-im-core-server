@@ -1,6 +1,6 @@
 mod db_error;
 pub mod event_stream_row;
-pub mod helpers;
+pub mod extra_fields;
 pub mod optimized_postgres_store;
 pub mod plugin_card_bindings;
 pub mod postgres_base;

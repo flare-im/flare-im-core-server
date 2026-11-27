@@ -1,5 +1,5 @@
 use flare_im_core_hooks::hooks::adapters::DefaultHookFactory;
-use flare_im_core_hooks::hooks::hook_context_data::{HookContextData, set_hook_context_data};
+use flare_im_core_hooks::hooks::hook_context_fields::{HookContextFields, set_hook_context_data};
 use flare_im_core_hooks::{Ctx, HookConfigLoader, HookRegistry};
 use flare_im_server_runtime::context::Context;
 use std::path::PathBuf;
@@ -172,7 +172,7 @@ fn a_mandatory_profile_installs_one_pre_send_for_all_chat_tenants() {
                 Context::with_request_id("mandatory-profile-install").with_tenant_id(tenant);
             let ctx: Ctx = Arc::new(set_hook_context_data(
                 context,
-                HookContextData::new().with_conversation_type(conversation_type),
+                HookContextFields::new().with_conversation_type(conversation_type),
             ));
             let plans = registry.plan_pre_send(&ctx);
             assert_eq!(plans.len(), 1, "{tenant}/{conversation_type}");

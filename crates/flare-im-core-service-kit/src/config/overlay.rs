@@ -14,10 +14,10 @@ use toml::Value;
 
 use super::{FlareAppConfig, MqBackendConfig, ObjectStoreConfig};
 
-/// 配置管理器
-pub struct ConfigManager;
+/// 按环境选择对象存储、合并环境配置的覆盖层
+pub struct ConfigOverlay;
 
-impl ConfigManager {
+impl ConfigOverlay {
     /// 根据环境变量或配置选择对象存储配置
     ///
     /// 优先级：
@@ -208,7 +208,7 @@ mod tests {
             .cloned()
             .expect("base.toml defines object_storage.default");
 
-        if let Err(err) = ConfigManager::load_environment_config_for(&mut config, Some(&root), env)
+        if let Err(err) = ConfigOverlay::load_environment_config_for(&mut config, Some(&root), env)
         {
             panic!("FLARE_CORE_ENV={env} must not fail config loading: {err}");
         }

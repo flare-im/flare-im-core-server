@@ -97,7 +97,7 @@ pub(crate) fn positive_stream_option(
 ///
 /// 手动指定方式（优先级从高到低）：
 /// 1. 环境变量 `FLARE_CORE_MQ_DEFAULT_BACKEND`（`nats` 或 `kafka`）
-/// 2. `config/environments/{FLARE_CORE_ENV}.toml` 根级 `[mq]`（由 [`ConfigManager::load_environment_config`] 合并）
+/// 2. `config/environments/{FLARE_CORE_ENV}.toml` 根级 `[mq]`（由 [`ConfigOverlay::load_environment_config`] 合并）
 /// 3. `config/base.toml` 中的 `[mq]`
 ///
 /// `nats` 表示 NATS JetStream。生产运行时 Kafka 与 JetStream 二选一。

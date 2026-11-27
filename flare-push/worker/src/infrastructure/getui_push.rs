@@ -205,7 +205,7 @@ struct GetuiResponse<T> {
 }
 
 #[derive(Debug, Deserialize)]
-struct GetuiAuthData {
+struct GetuiAuthBody {
     token: String,
     #[serde(deserialize_with = "deserialize_i64")]
     expire_time: i64,
@@ -446,7 +446,7 @@ impl GetuiClient {
             .map_err(retryable_getui_error)?;
 
         let status = response.status();
-        let payload: GetuiResponse<GetuiAuthData> =
+        let payload: GetuiResponse<GetuiAuthBody> =
             serde_json::from_str(&vendor_http::body(response).await?)
                 .map_err(|_| vendor_unavailable("getui auth response invalid"))?;
         if payload.code != 0 {

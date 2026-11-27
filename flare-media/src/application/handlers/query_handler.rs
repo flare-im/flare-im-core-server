@@ -185,7 +185,7 @@ impl MediaQueryHandler {
         Ok(ListObjectsResponse {
             files: files
                 .iter()
-                .map(crate::application::utils::to_proto_file_info)
+                .map(crate::application::file_info_mapping::to_proto_file_info)
                 .collect(),
             pagination: Some(flare_grpc_proto::Pagination {
                 cursor,
@@ -262,7 +262,7 @@ impl MediaQueryHandler {
         &self,
         metadata: &MediaFileMetadata,
     ) -> flare_grpc_proto::media::FileInfo {
-        crate::application::utils::to_proto_file_info(metadata)
+        crate::application::file_info_mapping::to_proto_file_info(metadata)
     }
 }
 

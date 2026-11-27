@@ -82,7 +82,7 @@ impl MediaConfig {
             .object_store
             .as_deref()
             .and_then(|name| {
-                flare_im_core_service_kit::config::ConfigManager::select_object_store_config(
+                flare_im_core_service_kit::config::ConfigOverlay::select_object_store_config(
                     app, name,
                 )
             })

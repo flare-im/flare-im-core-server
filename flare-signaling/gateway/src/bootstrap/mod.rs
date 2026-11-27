@@ -11,7 +11,7 @@ pub(crate) mod revoke_subscriber;
 pub mod startup;
 mod wire;
 
-pub use display::{GrpcServiceInfo, StartupInfo};
+pub use display::{GrpcServiceEntry, StartupBanner};
 pub use wire::{ApplicationContext, GrpcServices};
 
 // 应用启动器 - 负责依赖注入和服务启动

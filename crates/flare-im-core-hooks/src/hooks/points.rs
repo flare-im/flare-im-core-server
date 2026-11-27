@@ -6,7 +6,7 @@ pub const PRE_SEND_HOOK_TYPE: &str = "pre_send";
 
 /// 目录里的一个点位。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct HookPointInfo {
+pub struct HookPointDescriptor {
     /// 对外的点位名。
     pub id: &'static str,
     /// 存储用的类型名。
@@ -15,7 +15,7 @@ pub struct HookPointInfo {
 }
 
 /// 全部点位。
-pub const HOOK_POINTS: [HookPointInfo; 1] = [HookPointInfo {
+pub const HOOK_POINTS: [HookPointDescriptor; 1] = [HookPointDescriptor {
     id: "message.pre_send",
     hook_type: PRE_SEND_HOOK_TYPE,
     summary: "消息进入持久化之前；可放行、拒绝或改写",

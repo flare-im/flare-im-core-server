@@ -7,9 +7,9 @@ use flare_im_server_runtime::error::{AnyhowContext, Result};
 use std::net::SocketAddr;
 
 /// 服务启动辅助函数
-pub struct ServiceHelper;
+pub struct ServiceStartup;
 
-impl ServiceHelper {
+impl ServiceStartup {
     /// 加载配置并验证
     ///
     /// # 参数

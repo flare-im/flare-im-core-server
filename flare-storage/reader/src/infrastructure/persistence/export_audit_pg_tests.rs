@@ -1,5 +1,5 @@
 //! Source transaction only: no export worker, object download, or broker delivery.
-use super::optimized_postgres_store::OptimizedPostgresMessageStorageImpl;
+use super::optimized_postgres_store::PgMessageStorage;
 use super::postgres_base::PostgresBaseStorage;
 use crate::domain::{model::MessageExportTaskDraft, repository::MessageStorage};
 use ed25519_dalek::{
@@ -97,7 +97,7 @@ async fn check(pool: PgPool) {
             .await
             .unwrap();
     }
-    let storage = OptimizedPostgresMessageStorageImpl::new(
+    let storage = PgMessageStorage::new(
         PostgresBaseStorage {
             pool: pool.clone(),
             cache: None,

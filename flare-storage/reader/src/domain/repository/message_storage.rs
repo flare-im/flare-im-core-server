@@ -17,7 +17,7 @@ use crate::domain::model::plugin_card::{PLUGIN_CARD_UNBOUND_KEY, PluginCardCarri
 use crate::domain::model::{
     ConversationMessageHead, EditHistoryEntry, Event, EventType, FilterExpression, MarkEntry,
     Message, MessageExportTaskDraft, MessageUpdate, MessageWriteLedgerEntry,
-    MessageWriteLedgerQuery, PinnedMessageInfo, ReactionItem, ReadListEntry, SyncCursor,
+    MessageWriteLedgerQuery, PinnedMessage, ReactionItem, ReadListEntry, SyncCursor,
     VisibilityStatus,
 };
 use async_trait::async_trait;
@@ -241,7 +241,7 @@ pub trait MessageStorage: Send + Sync {
         &self,
         ctx: &Ctx,
         conversation_id: &str,
-    ) -> Result<Vec<PinnedMessageInfo>>;
+    ) -> Result<Vec<PinnedMessage>>;
 
     /// 同步用：按会话拉取事件（`seq > after_seq`，可选 `before_seq` 上界与类型过滤）
     async fn query_events(

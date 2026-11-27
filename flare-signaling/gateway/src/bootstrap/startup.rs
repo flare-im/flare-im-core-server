@@ -7,7 +7,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 use crate::bootstrap::config::PortConfig;
-use crate::bootstrap::display::StartupInfo;
+use crate::bootstrap::display::StartupBanner;
 use crate::bootstrap::wire::ApplicationContext;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
 use tracing::{error, info};
@@ -27,13 +27,13 @@ pub async fn start_services(
     use tonic::transport::Server;
 
     // 创建并打印启动信息
-    let startup_info = StartupInfo::new(
+    let startup_banner = StartupBanner::new(
         gateway_id.clone(),
         region.clone(),
         port_config.clone(),
         address.clone(),
     );
-    startup_info.print();
+    startup_banner.print();
 
     // 解析 gRPC 地址
     // 必须在 context 被 move 进各任务闭包之前取出来

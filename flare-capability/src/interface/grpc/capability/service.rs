@@ -44,7 +44,7 @@ use crate::infrastructure::capability::{CapabilityExtensionRegistry, DispatchRat
 use crate::infrastructure::config::CapabilityRuntimeConfig;
 use crate::infrastructure::persistence::PostgresCapabilityAuditLog;
 use crate::interface::grpc::hooks::HookServiceServer;
-use crate::interface::grpc::shared::helpers::{capability_error_to_status, trace_id_from_request};
+use crate::interface::grpc::shared::grpc_context::{capability_error_to_status, trace_id_from_request};
 
 /// 可观测计数（后续可对接 Prometheus / OTel）。
 #[derive(Debug, Default)]

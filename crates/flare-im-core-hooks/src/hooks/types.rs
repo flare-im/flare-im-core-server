@@ -34,7 +34,7 @@ impl HookSource {
     }
 }
 
-// Hook 特定的数据通过 Context 的自定义数据存储（见 HookContextData）
+// Hook 特定的数据通过 Context 的自定义数据存储（见 HookContextFields）
 
 /// 消息草稿（Pre-Send 阶段可修改）
 #[derive(Debug, Clone, Serialize, Deserialize)]

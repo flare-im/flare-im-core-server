@@ -96,7 +96,7 @@ impl MediaCommandHandler {
     ) -> Result<MediaFileMetadata> {
         // 使用领域服务准备上传上下文数据（业务逻辑下沉到领域层）
         let (file_id, file_category, extra_metadata, trace_id, namespace, business_tag) =
-            self.domain_service.prepare_upload_context_data(&metadata);
+            self.domain_service.prepare_upload_request_context(&metadata);
 
         // 构建 UploadContext（在命令处理器作用域中，确保生命周期正确）
         let upload_context = UploadContext {
@@ -363,7 +363,7 @@ impl MediaCommandHandler {
         &self,
         metadata: &MediaFileMetadata,
     ) -> flare_grpc_proto::media::FileInfo {
-        crate::application::utils::to_proto_file_info(metadata)
+        crate::application::file_info_mapping::to_proto_file_info(metadata)
     }
 
     /// 将flare_proto::ImageOperation转换为domain::model::MediaOperation

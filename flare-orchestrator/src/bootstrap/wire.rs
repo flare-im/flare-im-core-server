@@ -17,7 +17,7 @@ use std::time::Duration;
 use flare_im_core_contracts::constants::topics::TOPIC_MESSAGE_MAIN;
 use flare_im_core_contracts::service_names::CONVERSATION;
 use flare_im_core_message_pipeline::{
-    ConversationClient, MqPushRepository, RecipientRepositoryImpl,
+    ConversationClient, MqPushRepository, ConversationRecipientRepository,
 };
 use flare_im_core_seq::SequenceAllocator;
 use flare_im_server_runtime::error::{AnyhowContext, Result};
@@ -156,7 +156,7 @@ pub async fn initialize(
     );
 
     let recipient_repository: Arc<dyn crate::domain::repository::RecipientRepository> = Arc::new(
-        RecipientRepositoryImpl::new(conversation_repository.clone()),
+        ConversationRecipientRepository::new(conversation_repository.clone()),
     );
 
     let sequence_allocator = SequenceAllocator::new(redis_client.clone(), 100)

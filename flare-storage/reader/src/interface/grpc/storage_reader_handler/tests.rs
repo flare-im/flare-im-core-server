@@ -199,7 +199,7 @@ fn message_write_ledger_query_rejects_tenant_override() {
 
 // ---- 管理检索的验签与数据库不可用 ----
 
-use crate::infrastructure::persistence::optimized_postgres_store::OptimizedPostgresMessageStorageImpl;
+use crate::infrastructure::persistence::optimized_postgres_store::PgMessageStorage;
 use crate::infrastructure::persistence::postgres_base::PostgresBaseStorage;
 use ed25519_dalek::SigningKey;
 use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
@@ -244,12 +244,12 @@ fn staff_token(seed: [u8; 32], key_id: &str, tenant: &str, permission: &str) -> 
 /// 连一个不监听的回环端口：取连接立即失败，模拟数据库不可达（不需要真库）。
 fn unreachable_store_handler(
     verifier: Option<SignedContextVerifier>,
-) -> StorageReaderGrpcHandler<OptimizedPostgresMessageStorageImpl> {
+) -> StorageReaderGrpcHandler<PgMessageStorage> {
     let pool = sqlx::postgres::PgPoolOptions::new()
         .acquire_timeout(std::time::Duration::from_millis(500))
         .connect_lazy("postgres://reader@127.0.0.1:1/flare")
         .unwrap();
-    let storage = Arc::new(OptimizedPostgresMessageStorageImpl::new(
+    let storage = Arc::new(PgMessageStorage::new(
         PostgresBaseStorage { pool, cache: None },
         None,
         None,
@@ -272,7 +272,7 @@ fn with_metadata<T>(payload: T, entries: &[(&'static str, &str)]) -> Request<T> 
 }
 
 async fn codes_of(
-    handler: &StorageReaderGrpcHandler<OptimizedPostgresMessageStorageImpl>,
+    handler: &StorageReaderGrpcHandler<PgMessageStorage>,
     entries: &[(&'static str, &str)],
 ) -> [tonic::Code; 5] {
     [

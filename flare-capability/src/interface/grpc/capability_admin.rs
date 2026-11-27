@@ -26,7 +26,7 @@ use crate::application::queries::{tenant_capability_switches, tenant_runtime};
 use crate::domain::capability::CapabilityPolicyBackend;
 use crate::domain::model::TenantRuntimeView;
 use crate::domain::repository::TenantRuntimeReader;
-use crate::interface::grpc::shared::helpers::capability_error_to_status;
+use crate::interface::grpc::shared::grpc_context::capability_error_to_status;
 
 pub struct CapabilityAdminGrpcServer<R: TenantRuntimeReader + 'static> {
     policy: Arc<dyn CapabilityPolicyBackend>,

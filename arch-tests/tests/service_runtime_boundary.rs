@@ -49,7 +49,7 @@ fn message_pipeline_services_use_shared_service_runtime_scaffold() {
             ],
             &[
                 "load_config(Some(\"config\"))",
-                "ServiceHelper::parse_server_addr",
+                "ServiceStartup::parse_server_addr",
                 "ServiceRuntime::new",
                 "attach_runtime_health_checks",
             ],
@@ -130,7 +130,7 @@ fn grpc_services_use_shared_service_runtime_plan() {
             ],
             &[
                 "load_config(Some(",
-                "ServiceHelper::parse_server_addr",
+                "ServiceStartup::parse_server_addr",
                 "ServiceRuntime::new",
                 "with_health_failure_action",
                 "attach_runtime_health_checks",

@@ -8,7 +8,7 @@ pub mod adapters;
 pub mod circuit;
 mod config;
 pub mod execution;
-pub mod hook_context_data;
+pub mod hook_context_fields;
 mod name;
 mod points;
 mod registry;
@@ -28,7 +28,7 @@ pub use config::{
     HookFactory, HookSelectorConfig, HookTargetSummary, HookTransportConfig,
 };
 pub use name::{LoggableName, MAX_HOOK_NAME_CHARS, validate_hook_name};
-pub use points::{HOOK_POINTS, HookPointInfo, PRE_SEND_HOOK_TYPE};
+pub use points::{HOOK_POINTS, HookPointDescriptor, PRE_SEND_HOOK_TYPE};
 pub use registry::{HookChain, HookRegistry, HookScope, PreSendPlan};
 pub use reload::{HOOK_CONFIG_POLL_INTERVAL, HookConfigReloader, HookConfigStore, HookScopeChange};
 pub use runtime::{DEFAULT_PRE_SEND_BUDGET, HookDispatcher};

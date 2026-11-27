@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use sqlx::PgPool;
 
-use super::optimized_postgres_store::OptimizedPostgresMessageStorageImpl;
+use super::optimized_postgres_store::PgMessageStorage;
 use super::postgres_base::PostgresBaseStorage;
 use crate::domain::repository::MessageStorage;
 
@@ -36,7 +36,7 @@ async fn an_empty_conversation_has_no_head_and_heads_stay_in_the_tenant() {
     .await
     .unwrap();
 
-    let storage = OptimizedPostgresMessageStorageImpl::new(
+    let storage = PgMessageStorage::new(
         PostgresBaseStorage {
             pool: pool.clone(),
             cache: None,

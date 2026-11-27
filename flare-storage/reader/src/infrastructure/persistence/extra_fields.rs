@@ -17,7 +17,7 @@ fn timestamp_json_to_millis(value: Option<&Value>) -> Option<i64> {
 
 /// 从 extra 解析出的租户信息（与 metadata 解耦，仅读模型使用）
 #[derive(Debug, Clone, Default)]
-pub struct TenantInfo {
+pub struct TenantLabels {
     pub tenant_id: String,
     pub business_type: String,
     pub environment: String,
@@ -32,7 +32,7 @@ pub fn extract_seq_from_extra(extra: &serde_json::Map<String, Value>) -> Option<
 }
 
 /// 从 extra JSONB 中解析租户信息
-pub fn parse_tenant_from_extra(extra_map: &HashMap<String, String>) -> Option<TenantInfo> {
+pub fn parse_tenant_from_extra(extra_map: &HashMap<String, String>) -> Option<TenantLabels> {
     extra_map.get("tenant_id").map(|tenant_id| {
         let mut labels = HashMap::new();
         if let Some(labels_str) = extra_map.get("labels")
@@ -46,7 +46,7 @@ pub fn parse_tenant_from_extra(extra_map: &HashMap<String, String>) -> Option<Te
         {
             tenant_attributes = attrs_obj;
         }
-        TenantInfo {
+        TenantLabels {
             tenant_id: tenant_id.clone(),
             business_type: extra_map.get("business_type").cloned().unwrap_or_default(),
             environment: extra_map.get("environment").cloned().unwrap_or_default(),

@@ -3,7 +3,7 @@ use std::sync::Arc;
 use flare_im_core_contracts::abstractions::storage_payload::{EXTRA_KEY_SYNC, EXTRA_KEY_TAGS};
 use flare_im_core_contracts::utils::{normalize_optional_tenant_id, normalize_tenant_id};
 use flare_im_core_hooks::hooks::MessageDraft;
-use flare_im_core_hooks::hooks::hook_context_data::{HookContextData, set_hook_context_data};
+use flare_im_core_hooks::hooks::hook_context_fields::{HookContextFields, set_hook_context_data};
 use flare_im_server_runtime::context::{Context, Ctx};
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
 use flare_im_server_runtime::grpc::middleware::signed_context::VerifiedContext;
@@ -52,7 +52,7 @@ fn conversation_type_int_to_label(ty: i32) -> String {
 
 /// 从 Ctx + Message 构建 hook_context（Message 的 envelope 在 extra）
 pub fn build_hook_context_from_ctx(ctx: &Ctx, request: &Message) -> Ctx {
-    use flare_im_core_hooks::hooks::hook_context_data::{
+    use flare_im_core_hooks::hooks::hook_context_fields::{
         get_hook_context_data, set_hook_context_data,
     };
     let mut hook_ctx = (**ctx).clone();
@@ -139,7 +139,7 @@ pub fn build_hook_context(request: &Message, default_tenant: Option<&String>) ->
     {
         ctx = Arc::new((*ctx).clone().with_tenant_id(tenant_id));
     }
-    let mut hook_data = HookContextData::new();
+    let mut hook_data = HookContextFields::new();
     hook_data.conversation_id = non_empty(request.conversation_id.clone());
     hook_data.tags = request
         .attributes
@@ -216,7 +216,7 @@ pub fn build_hook_context(request: &Message, default_tenant: Option<&String>) ->
 
     let hook_data = hook_data.occurred_now();
 
-    // 将 HookContextData 存储到 Context
+    // 将 HookContextFields 存储到 Context
     let mut c = (*ctx).clone();
     c = set_hook_context_data(c, hook_data);
     Arc::new(c)
@@ -397,7 +397,7 @@ pub fn apply_draft_to_request(request: &mut Message, draft: &MessageDraft) -> Re
 }
 
 pub fn merge_context(original: &Ctx, updated: Ctx) -> Ctx {
-    use flare_im_core_hooks::hooks::hook_context_data::{
+    use flare_im_core_hooks::hooks::hook_context_fields::{
         get_hook_context_data, set_hook_context_data,
     };
 
@@ -429,7 +429,7 @@ pub fn merge_context(original: &Ctx, updated: Ctx) -> Ctx {
         merged_ctx = merged_ctx.with_tenant_id(tenant_id);
     }
 
-    // 合并 HookContextData
+    // 合并 HookContextFields
     if updated_data.sender_id.is_none() {
         updated_data.sender_id = original_data.sender_id.clone();
     }
@@ -459,7 +459,7 @@ pub fn merge_context(original: &Ctx, updated: Ctx) -> Ctx {
         updated_data.request_metadata = original_data.request_metadata.clone();
     }
 
-    // 将合并后的 HookContextData 存储到 Context
+    // 将合并后的 HookContextFields 存储到 Context
     Arc::new(set_hook_context_data(merged_ctx, updated_data))
 }
 

@@ -703,7 +703,7 @@ impl PostgresMessageStore {
         ctx: &Ctx,
         message: &Message,
     ) -> Result<crate::domain::repository::ArchiveOutcome> {
-        use crate::infrastructure::persistence::helpers::*;
+        use crate::infrastructure::persistence::message_columns::*;
 
         let proto_msg = convert::message_to_proto(message);
         let created_at_dt = get_message_timestamp(&proto_msg);
@@ -1411,7 +1411,7 @@ impl PostgresMessageStore {
         use std::collections::HashSet;
         use std::time::Duration;
 
-        use crate::infrastructure::persistence::helpers::*;
+        use crate::infrastructure::persistence::message_columns::*;
 
         let prepared_data: Vec<_> = messages
             .iter()

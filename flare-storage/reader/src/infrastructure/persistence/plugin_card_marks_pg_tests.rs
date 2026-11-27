@@ -8,7 +8,7 @@ use flare_proto::common::MessageContent;
 use prost::Message as _;
 use sqlx::PgPool;
 
-use super::optimized_postgres_store::OptimizedPostgresMessageStorageImpl;
+use super::optimized_postgres_store::PgMessageStorage;
 use super::postgres_base::PostgresBaseStorage;
 use crate::application::handlers::MessageStorageQueryHandler;
 use crate::application::queries::{GetMessageQuery, QueryMessagesBySeqQuery};
@@ -123,7 +123,7 @@ async fn reads_mark_the_copies_of_a_bound_card_and_only_them() {
     .await
     .unwrap();
 
-    let storage = OptimizedPostgresMessageStorageImpl::new(
+    let storage = PgMessageStorage::new(
         PostgresBaseStorage {
             pool: pool.clone(),
             cache: None,

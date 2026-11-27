@@ -21,7 +21,7 @@ use crate::domain::model::{
 use crate::domain::repository::ConversationRepository;
 use crate::infrastructure::persistence::message_cache::MessageCacheInvalidator;
 
-mod helpers;
+mod member_queries;
 mod tests;
 
 /// 用户级通知设置与会话通知订阅者（`NotificationSettingsRepository`）。

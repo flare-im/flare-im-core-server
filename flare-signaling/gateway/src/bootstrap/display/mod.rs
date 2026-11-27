@@ -2,6 +2,6 @@
 //!
 //! 提供服务启动信息的展示功能
 
-pub mod startup_info;
+pub mod startup_banner;
 
-pub use startup_info::{GrpcServiceInfo, StartupInfo};
+pub use startup_banner::{GrpcServiceEntry, StartupBanner};

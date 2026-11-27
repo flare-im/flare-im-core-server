@@ -20,7 +20,7 @@ pub mod redis_connection;
 pub mod roster_policy;
 pub mod runtime;
 pub mod sequence_floor;
-pub mod service_helper;
+pub mod service_startup;
 pub mod signed_read;
 pub mod staff_context;
 pub mod tenant_kick_fence;
@@ -39,7 +39,7 @@ pub use flare_im_server_runtime::{Config, EnvPrefix, RegistryConfig, ServerConfi
 pub use clients::{AdminGrpcClients, GrpcClients};
 pub use config::{
     AccessGatewayServiceConfig, AdminGatewayServiceConfig, ApiGatewayServiceConfig,
-    CapabilityServiceConfig, ConfigManager, ConversationServiceConfig, FlareAppConfig,
+    CapabilityServiceConfig, ConfigOverlay, ConversationServiceConfig, FlareAppConfig,
     JetStreamClusterConfig, KafkaClusterConfig, MediaServiceConfig, MessageIngestServiceConfig,
     MessageOrchestratorServiceConfig, MetricsPolicyConfig, MqBackendConfig, ObjectStoreConfig,
     PostgresInstanceConfig, PushProxyServiceConfig, RedisPoolConfig, ServiceEndpointConfig,
@@ -65,7 +65,7 @@ pub use runtime::{
     ImServiceRuntimePlan, background_service_runtime, build_background_service_runtime,
     build_service_runtime_plan, load_app_config_from_env, resolve_config_path,
 };
-pub use service_helper::ServiceHelper;
+pub use service_startup::ServiceStartup;
 pub use tenant_runtime::{
     TenantAccessPolicy, TenantLookup, TenantRuntimeCache, TenantRuntimeCacheOptions,
     TenantRuntimeSource,

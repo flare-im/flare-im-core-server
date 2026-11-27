@@ -10,7 +10,7 @@ use std::time::SystemTime;
 ///
 /// 这些字段会被存储到 `Context` 的自定义数据中
 #[derive(Debug, Clone, Default)]
-pub struct HookContextData {
+pub struct HookContextFields {
     pub conversation_id: Option<String>,
     pub conversation_type: Option<String>,
     pub message_type: Option<String>,
@@ -21,7 +21,7 @@ pub struct HookContextData {
     pub occurred_at: Option<SystemTime>,
 }
 
-impl HookContextData {
+impl HookContextFields {
     pub fn new() -> Self {
         Self::default()
     }
@@ -68,11 +68,11 @@ impl HookContextData {
 }
 
 /// 从 `Context` 中提取 Hook 上下文数据
-pub fn get_hook_context_data(ctx: &Context) -> Option<&HookContextData> {
-    ctx.get_data::<HookContextData>()
+pub fn get_hook_context_data(ctx: &Context) -> Option<&HookContextFields> {
+    ctx.get_data::<HookContextFields>()
 }
 
 /// 将 Hook 上下文数据存储到 `Context` 中
-pub fn set_hook_context_data(ctx: Context, data: HookContextData) -> Context {
+pub fn set_hook_context_data(ctx: Context, data: HookContextFields) -> Context {
     ctx.insert_data(data)
 }

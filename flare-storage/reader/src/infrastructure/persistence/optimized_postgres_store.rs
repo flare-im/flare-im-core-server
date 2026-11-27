@@ -16,7 +16,7 @@ use tracing::{instrument, warn};
 use crate::domain::model::{
     ConversationMessageHead, Event, EventType, FilterExpression, MarkEntry, Message,
     MessageExportTaskDraft, MessageUpdate, MessageWriteLedgerEntry, MessageWriteLedgerQuery,
-    PinnedMessageInfo, ReactionItem, ReadListEntry, VisibilityStatus,
+    PinnedMessage, ReactionItem, ReadListEntry, VisibilityStatus,
 };
 use crate::domain::repository::message_storage::MessageStorage;
 use crate::infrastructure::convert::{
@@ -160,7 +160,7 @@ fn domain_event_from_events_row(
 
 /// 优化的 PostgreSQL 消息存储实现
 #[derive(Clone)]
-pub struct OptimizedPostgresMessageStorageImpl {
+pub struct PgMessageStorage {
     pub base: PostgresBaseStorage,
     pub cache: Option<Arc<RedisMessageCache>>,
     pub metrics: Option<Arc<PerformanceMetrics>>,
@@ -168,7 +168,7 @@ pub struct OptimizedPostgresMessageStorageImpl {
     plugin_cards: Arc<PostgresPluginCardBindings>,
 }
 
-impl OptimizedPostgresMessageStorageImpl {
+impl PgMessageStorage {
     pub fn new(
         base: PostgresBaseStorage,
         cache: Option<Arc<RedisMessageCache>>,
@@ -449,7 +449,7 @@ fn apply_burn_query_visibility(message: &mut Message, include_placeholder: bool)
 }
 
 #[async_trait]
-impl MessageStorage for OptimizedPostgresMessageStorageImpl {
+impl MessageStorage for PgMessageStorage {
     #[instrument(skip(self, _message), fields(message_id = %_message.server_id))]
     async fn store_message(
         &self,
@@ -1903,7 +1903,7 @@ impl MessageStorage for OptimizedPostgresMessageStorageImpl {
         &self,
         ctx: &Ctx,
         conversation_id: &str,
-    ) -> Result<Vec<crate::domain::model::PinnedMessageInfo>> {
+    ) -> Result<Vec<crate::domain::model::PinnedMessage>> {
         let tenant_id = tenant_id_from_ctx(ctx)?;
         let user_id = user_id_from_ctx(ctx);
         let rows = sqlx::query(
@@ -1928,7 +1928,7 @@ impl MessageStorage for OptimizedPostgresMessageStorageImpl {
 
         rows.into_iter()
             .map(|row| {
-                Ok(PinnedMessageInfo {
+                Ok(PinnedMessage {
                     message_id: row.try_get("message_id").db_context("pinned message_id")?,
                     user_id: row.try_get("pinned_by").db_context("pinned_by")?,
                     scope: row.try_get("scope").db_context("pin scope")?,
@@ -2432,7 +2432,7 @@ impl MessageStorage for OptimizedPostgresMessageStorageImpl {
 mod tests {
     use std::sync::Arc;
 
-    use super::{CONVERSATION_EVENT_HIGH_WATER_SQL, OptimizedPostgresMessageStorageImpl};
+    use super::{CONVERSATION_EVENT_HIGH_WATER_SQL, PgMessageStorage};
     use crate::domain::repository::message_storage::MessageStorage;
     use crate::infrastructure::persistence::postgres_base::PostgresBaseStorage;
     use flare_im_core_contracts::Ctx;
@@ -2507,13 +2507,13 @@ mod tests {
         ));
     }
 
-    fn storage() -> OptimizedPostgresMessageStorageImpl {
+    fn storage() -> PgMessageStorage {
         // 端口 1 不监听：真正发出的查询会是连接错误，不会是参数错误。
         let pool = sqlx::postgres::PgPoolOptions::new()
             .acquire_timeout(std::time::Duration::from_millis(200))
             .connect_lazy("postgres://flare@127.0.0.1:1/none")
             .expect("lazy pool");
-        OptimizedPostgresMessageStorageImpl::new(
+        PgMessageStorage::new(
             PostgresBaseStorage { pool, cache: None },
             None,
             None,
@@ -2522,7 +2522,7 @@ mod tests {
 
     /// 读接口的几种代表：经 `tenant_id_from_ctx` 的、以及以前各自写 `unwrap_or("0")` 的三处。
     async fn reads(
-        storage: &OptimizedPostgresMessageStorageImpl,
+        storage: &PgMessageStorage,
         ctx: &Ctx,
     ) -> Vec<(&'static str, Result<()>)> {
         vec![

@@ -18,7 +18,7 @@ use flare_im_core_hooks::hooks::{
     HookConfig, HookConfigLoader, HookConfigReloader, HookConfigStore, HookDispatcher, HookRegistry,
 };
 use flare_im_core_message_pipeline::{
-    ConversationClient, MqPushRepository, RecipientRepositoryImpl,
+    ConversationClient, MqPushRepository, ConversationRecipientRepository,
 };
 use flare_im_core_seq::SequenceAllocator;
 use flare_im_core_service_kit::metrics::MessageOrchestratorMetrics;
@@ -121,7 +121,7 @@ async fn initialize_with_config(
     );
 
     let recipient_repository: Arc<dyn crate::domain::repository::RecipientRepository> = Arc::new(
-        RecipientRepositoryImpl::new(conversation_repository.clone()),
+        ConversationRecipientRepository::new(conversation_repository.clone()),
     );
 
     let wal_repository: Arc<dyn crate::domain::repository::WalRepository> = Arc::new(

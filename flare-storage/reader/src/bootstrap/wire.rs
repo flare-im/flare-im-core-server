@@ -8,14 +8,14 @@ use sqlx::postgres::PgPoolOptions;
 use crate::application::handlers::MessageStorageQueryHandler;
 use crate::bootstrap::config::StorageReaderConfig;
 use crate::domain::repository::MessageStorage;
-use crate::infrastructure::persistence::optimized_postgres_store::OptimizedPostgresMessageStorageImpl;
+use crate::infrastructure::persistence::optimized_postgres_store::PgMessageStorage;
 use crate::infrastructure::persistence::postgres_base::PostgresBaseStorage;
 use crate::infrastructure::persistence::redis_cache::RedisMessageCache;
 use crate::interface::grpc::StorageReaderGrpcHandler;
 use flare_im_core_service_kit::redis_connection::SharedRedisConnection;
 
 // 类型别名，简化泛型参数
-pub type MessageStorageType = OptimizedPostgresMessageStorageImpl;
+pub type MessageStorageType = PgMessageStorage;
 type QueryHandlerType = MessageStorageQueryHandler<MessageStorageType>;
 type GrpcHandlerType = StorageReaderGrpcHandler<MessageStorageType>;
 

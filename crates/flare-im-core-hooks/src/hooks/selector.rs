@@ -50,7 +50,7 @@ impl HookSelector {
     /// 上下文缺租户时只有不限租户（`Any`）的 Hook 被选中：按租户列出的 Hook（含只列 "0" 的）
     /// 不再把缺租户当成租户 "0" 执行（W12-T）。发送路径在执行 Hook 之前已拒绝缺租户的消息。
     pub fn matches(&self, ctx: &Ctx) -> bool {
-        use crate::hooks::hook_context_data::get_hook_context_data;
+        use crate::hooks::hook_context_fields::get_hook_context_data;
 
         let tenant_id = ctx
             .tenant_id()

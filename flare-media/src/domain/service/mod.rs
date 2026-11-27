@@ -39,7 +39,7 @@ fn usage_bytes(file_size: i64) -> u64 {
     u64::try_from(file_size).unwrap_or(0)
 }
 
-type UploadContextData<'a> = (
+type UploadRequestContext<'a> = (
     String,
     String,
     HashMap<String, String>,
@@ -121,7 +121,8 @@ mod attachment_read;
 #[cfg(test)]
 mod cdn_url_tests;
 mod direct;
-mod helpers;
+mod asset_lifecycle;
+mod upload_session;
 mod image_probe;
 #[cfg(test)]
 pub(crate) mod isolation_tests;

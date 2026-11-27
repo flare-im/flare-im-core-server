@@ -55,7 +55,7 @@ impl ApplicationBootstrap {
             settings.auth.dev_issue,
         )?;
         let gateway_config = app_config.api_gateway_service();
-        let address: SocketAddr = flare_im_core_service_kit::ServiceHelper::parse_server_addr(
+        let address: SocketAddr = flare_im_core_service_kit::ServiceStartup::parse_server_addr(
             app_config,
             &gateway_config.runtime,
             API_GATEWAY,

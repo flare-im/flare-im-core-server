@@ -33,7 +33,7 @@ use tonic::{Request, Response, Status};
 use tracing::instrument;
 
 use crate::application::handlers::{MediaCommandHandler, MediaQueryHandler};
-use crate::application::utils::{to_proto_file_info, to_proto_reference};
+use crate::application::file_info_mapping::{to_proto_file_info, to_proto_reference};
 use crate::domain::model::MediaReferenceScope;
 
 #[derive(Clone)]
