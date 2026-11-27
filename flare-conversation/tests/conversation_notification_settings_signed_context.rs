@@ -90,11 +90,11 @@ fn handler() -> ConversationGrpcHandler<Adapters> {
         .unwrap();
     let repo = Arc::new(PostgresConversationRepository::new(
         Arc::new(pool),
-        test_config(),
+        test_config().postgres_settings(),
     ));
     let presence = Arc::new(RedisPresenceRepository::new(
         Arc::new(redis::Client::open("redis://127.0.0.1:9/").unwrap()),
-        test_config(),
+        test_config().presence_prefix.clone(),
     ));
     let domain: Arc<Domain> = Arc::new(Domain::new(
         repo.clone(),

@@ -9,6 +9,8 @@ use std::collections::HashMap;
 use std::env;
 
 use crate::domain::model::{ConflictResolutionPolicy, ConversationPolicy};
+use crate::infrastructure::event_consumer::ConversationMqSettings;
+use crate::infrastructure::persistence::PostgresConversationSettings;
 
 #[derive(Clone, Debug)]
 pub struct ConversationConfig {
@@ -46,6 +48,29 @@ pub struct ConversationConfig {
 }
 
 impl ConversationConfig {
+    pub fn postgres_settings(&self) -> PostgresConversationSettings {
+        PostgresConversationSettings {
+            default_policy: self.default_policy.clone(),
+            large_conversation_precise_unread_threshold: self
+                .large_conversation_precise_unread_threshold,
+        }
+    }
+
+    pub fn mq_settings(&self) -> ConversationMqSettings {
+        ConversationMqSettings {
+            mq_backend: self.mq_backend.clone(),
+            jetstream_url: self.jetstream_url.clone(),
+            jetstream_operation_subject: self.jetstream_operation_subject.clone(),
+            jetstream_events_subject: self.jetstream_events_subject.clone(),
+            jetstream_group: self.jetstream_group.clone(),
+            jetstream_ensure_subject: self.jetstream_ensure_subject.clone(),
+            jetstream_ensure_group: self.jetstream_ensure_group.clone(),
+            jetstream_stream_specs: self.jetstream_stream_specs.clone(),
+            kafka_brokers: self.kafka_brokers.clone(),
+            kafka_client_id: self.kafka_client_id.clone(),
+        }
+    }
+
     /// 从应用配置加载（新方式，推荐）
     pub fn load(app: &FlareAppConfig) -> Result<Self> {
         let service_config = app.conversation_service();

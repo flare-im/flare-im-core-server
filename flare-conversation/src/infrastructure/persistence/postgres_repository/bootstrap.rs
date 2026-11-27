@@ -241,7 +241,7 @@ pub(super) async fn load_bootstrap(
         summaries,
         recent_messages: Vec::new(),
         cursor_map: server_cursor,
-        policy: repo.config.default_policy.clone(),
+        policy: repo.settings.default_policy.clone(),
     })
 }
 

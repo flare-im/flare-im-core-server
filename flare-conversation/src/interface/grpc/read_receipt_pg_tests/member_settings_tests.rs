@@ -32,7 +32,7 @@ pub(super) async fn lifecycle_archive_converges_through_incremental_bootstrap_an
     sqlx::raw_sql("UPDATE conversations SET updated_at = '2020-01-01'; UPDATE conversation_participants SET updated_at = '2020-01-01', joined_at = '2020-01-01'; UPDATE messages SET timestamp = '2020-01-01';")
         .execute(&pool).await.unwrap();
 
-    let repo = PostgresConversationRepository::new(Arc::new(pool.clone()), test_config());
+    let repo = PostgresConversationRepository::new(Arc::new(pool.clone()), test_settings());
     let cursor = std::collections::HashMap::new();
     let original = repo.load_bootstrap(&alice, &cursor, 0).await.unwrap();
     assert_eq!(original.summaries.len(), 2);
@@ -168,7 +168,7 @@ pub(super) async fn member_rows_carry_personal_settings_only_for_their_owner() {
     }
     let repo = Arc::new(PostgresConversationRepository::new(
         Arc::new(pool.clone()),
-        test_config(),
+        test_settings(),
     ));
     let set = |muted: bool, pinned: bool, mention_only: bool| {
         crate::domain::model::UpdateConversationUserSettingsPatch {
@@ -433,7 +433,7 @@ pub(super) async fn adding_an_existing_member_keeps_their_own_settings() {
     for who in ["alice", "bob"] {
         member(&pool, &group, who, 0, false, false).await;
     }
-    let repo = PostgresConversationRepository::new(Arc::new(pool.clone()), test_config());
+    let repo = PostgresConversationRepository::new(Arc::new(pool.clone()), test_settings());
     repo.update_user_settings(
         &user("bob"),
         &crate::domain::model::UpdateConversationUserSettingsPatch {
@@ -561,7 +561,7 @@ pub(super) async fn personal_history_cutoff_is_monotonic_and_isolated_from_other
     member(&pool, &group, "bob", 0, false, false).await;
     member(&pool, &group, "former", 0, false, true).await;
     message(&pool, &group, "old", 2, "bob", 1).await;
-    let repo = PostgresConversationRepository::new(Arc::new(pool.clone()), test_config());
+    let repo = PostgresConversationRepository::new(Arc::new(pool.clone()), test_settings());
 
     let clear = |seq| crate::domain::model::UpdateConversationUserSettingsPatch {
         conversation_id: group.clone(),

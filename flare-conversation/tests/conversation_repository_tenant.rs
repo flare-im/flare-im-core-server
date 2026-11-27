@@ -75,7 +75,7 @@ fn lazy_pool() -> sqlx::PgPool {
 }
 
 fn repository() -> PostgresConversationRepository {
-    PostgresConversationRepository::new(Arc::new(lazy_pool()), test_config())
+    PostgresConversationRepository::new(Arc::new(lazy_pool()), test_config().postgres_settings())
 }
 
 fn tenantless_contexts() -> [Context; 3] {
@@ -276,7 +276,7 @@ async fn a_present_tenant_passes_the_check_and_reaches_the_database() {
 async fn domain_service_requires_a_context_tenant_to_create_a_conversation() {
     let presence = RedisPresenceRepository::new(
         Arc::new(redis::Client::open("redis://127.0.0.1:9/").expect("redis url")),
-        test_config(),
+        test_config().presence_prefix.clone(),
     );
     let service = Domain::new(
         Arc::new(repository()),

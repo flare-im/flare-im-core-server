@@ -95,7 +95,7 @@ fn test_config() -> Arc<ConversationConfig> {
 fn domain_over(repo: PostgresConversationRepository) -> Domain {
     let presence = Arc::new(RedisPresenceRepository::new(
         Arc::new(redis::Client::open("redis://127.0.0.1:9/").unwrap()),
-        test_config(),
+        test_config().presence_prefix.clone(),
     ));
     Domain::new(
         Arc::new(repo),
@@ -114,7 +114,7 @@ async fn epoch_fence_arguments_are_validated_before_touching_storage() {
         .unwrap();
     let domain = domain_over(PostgresConversationRepository::new(
         Arc::new(pool),
-        test_config(),
+        test_config().postgres_settings(),
     ));
     let ctx = Context::with_request_id("purge-epoch-args").with_tenant_id("tenant-a");
     let too_long = "k".repeat(129);
@@ -435,8 +435,11 @@ async fn epoch_fence_purges_by_epoch_regardless_of_either_clock() {
 
     let cache = Arc::new(RecordingInvalidator::default());
     let domain = domain_over(
-        PostgresConversationRepository::new(Arc::new(pool.clone()), test_config())
-            .with_message_cache_invalidator(cache.clone()),
+        PostgresConversationRepository::new(
+            Arc::new(pool.clone()),
+            test_config().postgres_settings(),
+        )
+        .with_message_cache_invalidator(cache.clone()),
     );
     let ctx = Context::with_request_id("purge-epoch-contract").with_tenant_id(tenant);
 
@@ -570,7 +573,7 @@ async fn epoch_fence_without_time_boundary_never_touches_untagged_messages() {
 
     let domain = domain_over(PostgresConversationRepository::new(
         Arc::new(pool.clone()),
-        test_config(),
+        test_config().postgres_settings(),
     ));
     let ctx = Context::with_request_id("purge-epoch-no-time").with_tenant_id(tenant);
 
@@ -689,7 +692,7 @@ async fn epoch_one_repair_purge_keeps_the_current_relationship() {
 
     let domain = domain_over(PostgresConversationRepository::new(
         Arc::new(pool.clone()),
-        test_config(),
+        test_config().postgres_settings(),
     ));
     let ctx = Context::with_request_id("purge-epoch-one-repair").with_tenant_id(tenant);
 

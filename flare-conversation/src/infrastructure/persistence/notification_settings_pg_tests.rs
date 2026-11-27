@@ -13,15 +13,16 @@ use flare_im_server_runtime::error::ErrorCode;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 
-use crate::bootstrap::config::ConversationConfig;
 use crate::domain::model::{
     ConflictResolutionPolicy, ConversationDomainConfig, ConversationPolicy, MultiDeviceAlertPolicy,
     NotificationPreview, QuietHours, SubscriberCursor, UpdateConversationUserSettingsPatch,
     UserNotificationSettings, UserNotificationSettingsPatch,
 };
 use crate::domain::repository::{ConversationRepository, NotificationSettingsRepository};
-use crate::infrastructure::persistence::PostgresConversationRepository;
 use crate::infrastructure::persistence::redis_presence::RedisPresenceRepository;
+use crate::infrastructure::persistence::{
+    PostgresConversationRepository, PostgresConversationSettings,
+};
 
 type Domain = crate::domain::service::ConversationDomainService<
     crate::infrastructure::persistence::PostgresConversationRepository,
@@ -31,23 +32,8 @@ type Domain = crate::domain::service::ConversationDomainService<
 
 const ENV_DATABASE_URL: &str = "FLARE_CORE_CONVERSATION_TEST_DATABASE_URL";
 
-fn test_config() -> Arc<ConversationConfig> {
-    Arc::new(ConversationConfig {
-        mq_backend: "nats".into(),
-        redis_url: "redis://127.0.0.1:9/".into(),
-        postgres_url: None,
-        postgres_max_connections: 1,
-        postgres_min_connections: 0,
-        postgres_acquire_timeout_seconds: 1,
-        postgres_idle_timeout_seconds: 60,
-        postgres_max_lifetime_seconds: 600,
-        conversation_state_prefix: "test:state".into(),
-        conversation_unread_prefix: "test:unread".into(),
-        user_cursor_prefix: "test:cursor".into(),
-        presence_prefix: "test:presence".into(),
-        large_conversation_precise_unread_threshold: 500,
-        storage_reader_service: None,
-        recent_message_limit: 20,
+fn test_settings() -> PostgresConversationSettings {
+    PostgresConversationSettings {
         default_policy: ConversationPolicy {
             conflict_resolution: ConflictResolutionPolicy::Coexist,
             max_devices: 5,
@@ -55,16 +41,8 @@ fn test_config() -> Arc<ConversationConfig> {
             allow_history_sync: true,
             metadata: Default::default(),
         },
-        jetstream_url: None,
-        jetstream_operation_subject: None,
-        jetstream_events_subject: None,
-        jetstream_group: None,
-        jetstream_stream_specs: vec![],
-        kafka_brokers: vec![],
-        kafka_client_id: "test".into(),
-        jetstream_ensure_subject: None,
-        jetstream_ensure_group: None,
-    })
+        large_conversation_precise_unread_threshold: 500,
+    }
 }
 
 fn initial_schema() -> String {
@@ -198,7 +176,7 @@ fn service(tenant: &str) -> Context {
 fn domain(repo: Arc<PostgresConversationRepository>) -> Domain {
     let presence = Arc::new(RedisPresenceRepository::new(
         Arc::new(redis::Client::open("redis://127.0.0.1:9/").unwrap()),
-        test_config(),
+        "test:presence".into(),
     ));
     Domain::new(repo, presence, None, ConversationDomainConfig::default())
 }
@@ -231,7 +209,7 @@ async fn user_notification_settings_are_versioned_partial_writes() {
     let (admin, pool, schema) = isolated_schema(&url).await;
     let repo = Arc::new(PostgresConversationRepository::new(
         Arc::new(pool.clone()),
-        test_config(),
+        test_settings(),
     ));
     let domain = domain(repo.clone());
     let alice = user("tenant-a", "alice");
@@ -339,7 +317,7 @@ async fn a_batch_read_answers_every_user_in_order_with_defaults() {
     let (admin, pool, schema) = isolated_schema(&url).await;
     let repo = Arc::new(PostgresConversationRepository::new(
         Arc::new(pool.clone()),
-        test_config(),
+        test_settings(),
     ));
     let domain = domain(repo.clone());
     repo.update_user_notification_settings(
@@ -420,7 +398,7 @@ async fn notify_all_round_trips_through_conversation_settings_into_the_subscribe
     member(&pool, "tenant-b", "2G1", "bob", on).await;
     let repo = Arc::new(PostgresConversationRepository::new(
         Arc::new(pool.clone()),
-        test_config(),
+        test_settings(),
     ));
     let domain = domain(repo.clone());
     let push = service("tenant-a");

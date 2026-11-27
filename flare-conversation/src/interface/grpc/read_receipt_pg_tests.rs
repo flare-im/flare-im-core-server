@@ -27,12 +27,13 @@ use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 
 use crate::application::handlers::{ConversationCommandHandler, ConversationQueryHandler};
-use crate::bootstrap::config::ConversationConfig;
 use crate::domain::model::{ConversationDomainConfig, DevicePresence};
 use crate::domain::repository::{ConversationRepository, PresenceRepository, PresenceUpdate};
 use crate::domain::service::ConversationDomainService;
-use crate::infrastructure::persistence::PostgresConversationRepository;
 use crate::infrastructure::persistence::redis_presence::RedisPresenceRepository;
+use crate::infrastructure::persistence::{
+    PostgresConversationRepository, PostgresConversationSettings,
+};
 use crate::interface::grpc::ConversationGrpcHandler;
 
 mod unread_tests;
@@ -57,23 +58,8 @@ type Domain = crate::domain::service::ConversationDomainService<
 const ENV_DATABASE_URL: &str = "FLARE_CORE_CONVERSATION_TEST_DATABASE_URL";
 const TENANT: &str = "tenant-a";
 
-fn test_config() -> Arc<ConversationConfig> {
-    Arc::new(ConversationConfig {
-        mq_backend: "nats".into(),
-        redis_url: "redis://127.0.0.1:9/".into(),
-        postgres_url: None,
-        postgres_max_connections: 1,
-        postgres_min_connections: 0,
-        postgres_acquire_timeout_seconds: 1,
-        postgres_idle_timeout_seconds: 60,
-        postgres_max_lifetime_seconds: 600,
-        conversation_state_prefix: "test:state".into(),
-        conversation_unread_prefix: "test:unread".into(),
-        user_cursor_prefix: "test:cursor".into(),
-        presence_prefix: "test:presence".into(),
-        large_conversation_precise_unread_threshold: 500,
-        storage_reader_service: None,
-        recent_message_limit: 20,
+fn test_settings() -> PostgresConversationSettings {
+    PostgresConversationSettings {
         default_policy: crate::domain::model::ConversationPolicy {
             conflict_resolution: crate::domain::model::ConflictResolutionPolicy::Coexist,
             max_devices: 5,
@@ -81,16 +67,8 @@ fn test_config() -> Arc<ConversationConfig> {
             allow_history_sync: true,
             metadata: Default::default(),
         },
-        jetstream_url: None,
-        jetstream_operation_subject: None,
-        jetstream_events_subject: None,
-        jetstream_group: None,
-        jetstream_stream_specs: vec![],
-        kafka_brokers: vec![],
-        kafka_client_id: "test".into(),
-        jetstream_ensure_subject: None,
-        jetstream_ensure_group: None,
-    })
+        large_conversation_precise_unread_threshold: 500,
+    }
 }
 
 fn initial_schema() -> String {
@@ -256,7 +234,7 @@ impl PresenceRepository for EmptyPresence {
 fn handler(repo: Arc<PostgresConversationRepository>) -> ConversationGrpcHandler<Adapters> {
     let presence = Arc::new(RedisPresenceRepository::new(
         Arc::new(redis::Client::open("redis://127.0.0.1:9/").unwrap()),
-        test_config(),
+        "test:presence".into(),
     ));
     let domain = Arc::new(Domain::new(
         repo.clone(),

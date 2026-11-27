@@ -89,7 +89,7 @@ impl PostgresConversationRepository {
         tenant_id: &str,
         conversation_id: &str,
     ) -> Result<bool> {
-        let precise_unread_threshold = self.config.large_conversation_precise_unread_threshold;
+        let precise_unread_threshold = self.settings.large_conversation_precise_unread_threshold;
         if precise_unread_threshold <= 0 {
             return Ok(false);
         }

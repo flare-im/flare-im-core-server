@@ -12,7 +12,6 @@ use flare_im_server_runtime::error::{
 use sqlx::{PgPool, Row};
 use tracing::debug;
 
-use crate::bootstrap::config::ConversationConfig;
 use crate::domain::model::{
     Conversation, ConversationBootstrapResult, ConversationFilter, ConversationHistoryPurge,
     ConversationParticipant, ConversationParticipantsPage, ConversationSort, ConversationSummary,
@@ -205,10 +204,17 @@ struct ConversationRow {
     updated_at: DateTime<Utc>,
 }
 
+/// 会话 PostgreSQL 仓储用到的配置项（由 bootstrap 从会话服务配置取出）。
+#[derive(Clone, Debug)]
+pub struct PostgresConversationSettings {
+    pub default_policy: crate::domain::model::ConversationPolicy,
+    pub large_conversation_precise_unread_threshold: i32,
+}
+
 /// PostgreSQL Conversation Repository实现
 pub struct PostgresConversationRepository {
     pool: Arc<PgPool>,
-    config: Arc<ConversationConfig>,
+    settings: PostgresConversationSettings,
     /// storage-reader 的消息热缓存；未配置表示 reader 不读缓存，清除历史无需失效。
     message_cache: Option<Arc<dyn MessageCacheInvalidator>>,
 }
@@ -239,10 +245,10 @@ impl crate::domain::repository::ConversationRosterOwnerRepository
 
 impl PostgresConversationRepository {
     /// 创建PostgreSQL Conversation Repository
-    pub fn new(pool: Arc<PgPool>, config: Arc<ConversationConfig>) -> Self {
+    pub fn new(pool: Arc<PgPool>, settings: PostgresConversationSettings) -> Self {
         Self {
             pool,
-            config,
+            settings,
             message_cache: None,
         }
     }

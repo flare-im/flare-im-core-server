@@ -4,18 +4,20 @@ use chrono::{TimeZone, Utc};
 use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
 use redis::{AsyncCommands, aio::ConnectionManager};
 
-use crate::bootstrap::config::ConversationConfig;
 use crate::domain::model::{DevicePresence, DeviceState};
 use crate::domain::repository::{PresenceRepository, PresenceUpdate};
 
 pub struct RedisPresenceRepository {
     client: Arc<redis::Client>,
-    config: Arc<ConversationConfig>,
+    presence_prefix: String,
 }
 
 impl RedisPresenceRepository {
-    pub fn new(client: Arc<redis::Client>, config: Arc<ConversationConfig>) -> Self {
-        Self { client, config }
+    pub fn new(client: Arc<redis::Client>, presence_prefix: String) -> Self {
+        Self {
+            client,
+            presence_prefix,
+        }
     }
 
     async fn connection(&self) -> Result<ConnectionManager> {
@@ -25,11 +27,11 @@ impl RedisPresenceRepository {
     }
 
     fn device_key(&self, user_id: &str, device_id: &str) -> String {
-        device_key(&self.config.presence_prefix, user_id, device_id)
+        device_key(&self.presence_prefix, user_id, device_id)
     }
 
     fn devices_index_key(&self, user_id: &str) -> String {
-        devices_index_key(&self.config.presence_prefix, user_id)
+        devices_index_key(&self.presence_prefix, user_id)
     }
 }
 

@@ -85,7 +85,7 @@ pub async fn initialize(
     // 5. 创建在线状态仓储
     let presence_repo: Arc<RedisPresenceRepository> = Arc::new(RedisPresenceRepository::new(
         redis_client.clone(),
-        conversation_config.clone(),
+        conversation_config.presence_prefix.clone(),
     ));
 
     // 6. 创建消息提供者（可选）
@@ -194,7 +194,7 @@ fn build_conversation_repo(
     conversation_config: Arc<ConversationConfig>,
 ) -> Result<Arc<PostgresConversationRepository>> {
     let mut conversation_repo =
-        PostgresConversationRepository::new(postgres_pool, conversation_config);
+        PostgresConversationRepository::new(postgres_pool, conversation_config.postgres_settings());
     // storage-reader 读消息热缓存时，清除历史要在同一个 Redis 上失效被删的消息。
     if let Some(cache_url) = RedisMessageCacheInvalidator::storage_reader_redis_url(app_config) {
         let cache_client = redis::Client::open(cache_url).map_err(|e| {
@@ -305,8 +305,9 @@ async fn build_mq_consumers(
 ) {
     let mq_consumers_enabled =
         conversation_config.mq_backend == "kafka" || conversation_config.jetstream_url.is_some();
+    let mq_settings = conversation_config.mq_settings();
     let read_receipt_consumer = if mq_consumers_enabled {
-        match ReadReceiptEventConsumer::new(conversation_config, domain_service.clone()).await {
+        match ReadReceiptEventConsumer::new(&mq_settings, domain_service.clone()).await {
             Ok(c) => Some(c),
             Err(e) => {
                 tracing::warn!(error = %e, "ReadReceipt JetStream consumer init failed, skipping");
@@ -318,9 +319,7 @@ async fn build_mq_consumers(
     };
 
     let conversation_ensure_consumer = if mq_consumers_enabled {
-        match ConversationEnsureEventConsumer::new(conversation_config, domain_service.clone())
-            .await
-        {
+        match ConversationEnsureEventConsumer::new(&mq_settings, domain_service.clone()).await {
             Ok(c) => Some(c),
             Err(e) => {
                 tracing::warn!(error = %e, "ConversationEnsure JetStream consumer init failed, skipping");

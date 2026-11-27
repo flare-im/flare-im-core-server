@@ -257,7 +257,7 @@ async fn drop_schema(admin: PgPool, pool: PgPool, schema: &str) {
 fn domain_over(repo: PostgresConversationRepository) -> Domain {
     let presence = Arc::new(RedisPresenceRepository::new(
         Arc::new(redis::Client::open("redis://127.0.0.1:9/").unwrap()),
-        test_config(),
+        test_config().presence_prefix.clone(),
     ));
     Domain::new(
         Arc::new(repo),
@@ -294,7 +294,7 @@ async fn clear_for_everyone_advances_only_the_target_conversation_cutoff() {
     seed_message(&pool, "b", "group", "other-tenant", 12, 30).await;
     let domain = domain_over(PostgresConversationRepository::new(
         Arc::new(pool.clone()),
-        test_config(),
+        test_config().postgres_settings(),
     ));
     let ctx = Context::root().with_tenant_id("a");
 
@@ -404,7 +404,7 @@ async fn purge_deletes_only_history_before_the_boundary() {
 
     let domain = domain_over(PostgresConversationRepository::new(
         Arc::new(pool.clone()),
-        test_config(),
+        test_config().postgres_settings(),
     ));
     let ctx = Context::with_request_id("purge-contract").with_tenant_id(tenant);
 
@@ -590,8 +590,11 @@ async fn purge_recomputes_unread_and_invalidates_reader_cache() {
 
     let cache = Arc::new(RecordingInvalidator::default());
     let domain = domain_over(
-        PostgresConversationRepository::new(Arc::new(pool.clone()), test_config())
-            .with_message_cache_invalidator(cache.clone()),
+        PostgresConversationRepository::new(
+            Arc::new(pool.clone()),
+            test_config().postgres_settings(),
+        )
+        .with_message_cache_invalidator(cache.clone()),
     );
     let ctx = Context::with_request_id("purge-unread").with_tenant_id(tenant);
     let purged_ids = vec![

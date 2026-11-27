@@ -5,6 +5,10 @@ mod admin_service;
 mod internal_read_service;
 mod manage_service;
 mod notification_settings_service;
+#[cfg(test)]
+mod participant_lookup_pg_tests;
+#[cfg(test)]
+mod read_receipt_pg_tests;
 mod read_receipt_service;
 mod read_service;
 mod roster_policy;

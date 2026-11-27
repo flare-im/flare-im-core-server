@@ -39,12 +39,26 @@ use flare_im_core_contracts::constants::topics::{
     TOPIC_CONVERSATION_ENSURE, TOPIC_MESSAGE_CREATED, TOPIC_MESSAGE_EVENTS,
 };
 
-use crate::bootstrap::config::ConversationConfig;
 use crate::domain::model::{ConversationParticipant, ConversationType, ConversationVisibility};
 use crate::domain::service::ConversationDomainService;
 use crate::infrastructure::persistence::PostgresConversationRepository;
 use crate::infrastructure::persistence::redis_presence::RedisPresenceRepository;
 use crate::infrastructure::rpc::StorageReaderClient;
+
+/// 两个会话事件消费者用到的 MQ 配置项（由 bootstrap 从会话服务配置取出）。
+#[derive(Clone, Debug)]
+pub struct ConversationMqSettings {
+    pub mq_backend: String,
+    pub jetstream_url: Option<String>,
+    pub jetstream_operation_subject: Option<String>,
+    pub jetstream_events_subject: Option<String>,
+    pub jetstream_group: Option<String>,
+    pub jetstream_ensure_subject: Option<String>,
+    pub jetstream_ensure_group: Option<String>,
+    pub jetstream_stream_specs: Vec<NatsStreamSpec>,
+    pub kafka_brokers: Vec<String>,
+    pub kafka_client_id: String,
+}
 
 /// The domain service the consumers apply events to: over the production stores.
 type ConsumerDomainService = ConversationDomainService<
@@ -685,7 +699,7 @@ pub struct ReadReceiptEventConsumer {
 
 impl ReadReceiptEventConsumer {
     pub async fn new(
-        config: &ConversationConfig,
+        config: &ConversationMqSettings,
         domain_service: Arc<ConsumerDomainService>,
     ) -> Result<Self> {
         let url = config
@@ -983,7 +997,7 @@ pub struct ConversationEnsureEventConsumer {
 
 impl ConversationEnsureEventConsumer {
     pub async fn new(
-        config: &ConversationConfig,
+        config: &ConversationMqSettings,
         domain_service: Arc<ConsumerDomainService>,
     ) -> Result<Self> {
         let url = config

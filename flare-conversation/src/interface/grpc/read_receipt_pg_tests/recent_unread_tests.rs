@@ -147,7 +147,7 @@ pub(super) async fn recent_unread_conversations_follow_the_conversation_list_unr
 
     let repo = Arc::new(PostgresConversationRepository::new(
         Arc::new(pool.clone()),
-        test_config(),
+        test_settings(),
     ));
     let handler = handler(repo);
     let push_server = Context::with_request_id("req-recent-unread")
@@ -242,7 +242,7 @@ pub(super) async fn repo_bootstrap_unread(
     pool: &PgPool,
     user_id: &str,
 ) -> std::collections::HashMap<String, i32> {
-    let repo = PostgresConversationRepository::new(Arc::new(pool.clone()), test_config());
+    let repo = PostgresConversationRepository::new(Arc::new(pool.clone()), test_settings());
     repo.load_bootstrap(&user(user_id), &Default::default(), 0)
         .await
         .unwrap()

@@ -19,7 +19,7 @@ pub(super) async fn the_member_lookup_keeps_who_hid_the_conversation_and_drops_w
     member(&pool, &group, "frank", 0, false, true).await;
     let repo = Arc::new(PostgresConversationRepository::new(
         Arc::new(pool.clone()),
-        test_config(),
+        test_settings(),
     ));
     // The real hide path: what "delete conversation" does for one user.
     repo.delete_conversation(&user("erin"), &group, false)
@@ -102,7 +102,7 @@ pub(super) async fn recalled_and_deleted_messages_leave_the_unread_count() {
     }
     let repo = Arc::new(PostgresConversationRepository::new(
         Arc::new(pool.clone()),
-        test_config(),
+        test_settings(),
     ));
     let system = Context::with_request_id("req-unread").with_tenant_id(TENANT);
     for seq in 1..=4 {
@@ -203,9 +203,9 @@ pub(super) async fn a_retraction_in_a_large_group_touches_no_member() {
     .execute(&pool)
     .await
     .unwrap();
-    let mut config = (*test_config()).clone();
+    let mut config = test_settings();
     config.large_conversation_precise_unread_threshold = 2;
-    let repo = PostgresConversationRepository::new(Arc::new(pool.clone()), Arc::new(config));
+    let repo = PostgresConversationRepository::new(Arc::new(pool.clone()), config);
     let system = Context::with_request_id("req-unread").with_tenant_id(TENANT);
     repo.retract_message_unread(&system, &group, "m1")
         .await

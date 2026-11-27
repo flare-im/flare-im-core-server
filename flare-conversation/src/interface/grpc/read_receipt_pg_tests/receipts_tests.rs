@@ -34,7 +34,7 @@ pub(super) async fn senders_see_who_read_their_group_messages_by_read_watermark(
     message(&pool, &other, "mx", 1, "alice", SENT).await;
     let repo = Arc::new(PostgresConversationRepository::new(
         Arc::new(pool.clone()),
-        test_config(),
+        test_settings(),
     ));
     // Read positions through the path read receipts take.
     for (reader, seq) in [("bob", 10), ("carol", 5), ("dave", 12), ("erin", 12)] {
@@ -262,7 +262,7 @@ pub(super) async fn the_member_limit_bounds_every_read_and_the_cost_stays_flat()
     let batch = crate::domain::model::read_receipt::MAX_READ_SUMMARY_MESSAGES as i64;
     let repo = Arc::new(PostgresConversationRepository::new(
         Arc::new(pool.clone()),
-        test_config(),
+        test_settings(),
     ));
     let handler = handler(repo.clone());
 

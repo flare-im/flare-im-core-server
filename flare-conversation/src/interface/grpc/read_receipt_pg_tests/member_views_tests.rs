@@ -73,7 +73,7 @@ pub(super) async fn member_lists_and_details_keep_who_hid_the_group_and_drop_who
     member(&pool, &group, "frank", 0, false, true).await;
     let repo = Arc::new(PostgresConversationRepository::new(
         Arc::new(pool.clone()),
-        test_config(),
+        test_settings(),
     ));
     repo.delete_conversation(&user("erin"), &group, false)
         .await
@@ -187,7 +187,7 @@ pub(super) async fn hiding_a_conversation_is_not_reading_it() {
     let (admin, pool, schema) = isolated_schema(&url).await;
     let repo = Arc::new(PostgresConversationRepository::new(
         Arc::new(pool.clone()),
-        test_config(),
+        test_settings(),
     ));
 
     // A single chat: Alice sends five messages, Bob reads two of them.

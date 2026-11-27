@@ -183,12 +183,12 @@ async fn purge_summary_reports_epoch_and_time_fallback_counts_at_info() {
 
     let presence = Arc::new(RedisPresenceRepository::new(
         Arc::new(redis::Client::open("redis://127.0.0.1:9/").unwrap()),
-        test_config(),
+        test_config().presence_prefix.clone(),
     ));
     let domain = Domain::new(
         Arc::new(PostgresConversationRepository::new(
             Arc::new(pool.clone()),
-            test_config(),
+            test_config().postgres_settings(),
         )),
         presence,
         None,
