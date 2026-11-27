@@ -3,33 +3,6 @@
 
 use std::collections::HashMap;
 
-macro_rules! wire_enum {
-    ($(#[$meta:meta])* $name:ident { $($(#[$vmeta:meta])* $variant:ident = $code:literal),+ $(,)? }) => {
-        $(#[$meta])*
-        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-        pub enum $name {
-            #[default]
-            $($(#[$vmeta])* $variant),+
-        }
-
-        impl $name {
-            /// 线上的取值；不认识的值返回 `None`。
-            pub fn from_wire(value: i32) -> Option<Self> {
-                match value {
-                    $($code => Some(Self::$variant),)+
-                    _ => None,
-                }
-            }
-
-            pub fn wire(self) -> i32 {
-                match self {
-                    $(Self::$variant => $code),+
-                }
-            }
-        }
-    };
-}
-
 wire_enum! {
     /// 一条推送对接收者的提示等级。
     AlertClass {

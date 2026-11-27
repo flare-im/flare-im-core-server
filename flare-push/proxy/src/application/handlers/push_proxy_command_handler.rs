@@ -1,5 +1,6 @@
 //! 将 Push gRPC 语义编排为「入队 JetStream」：委托 [`PushEnqueuePort`]。
 
+use flare_im_core_contracts::domain::device_handoff::DeviceHandoff;
 use std::sync::Arc;
 
 use flare_grpc_proto::push::{
@@ -7,7 +8,6 @@ use flare_grpc_proto::push::{
 };
 use flare_im_core_contracts::Ctx;
 use flare_im_server_runtime::error::Result;
-use flare_proto::common::DeviceHandoff;
 use tracing::instrument;
 
 use crate::domain::ports::PushEnqueuePort;

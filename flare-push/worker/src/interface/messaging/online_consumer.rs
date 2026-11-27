@@ -69,8 +69,7 @@ impl OnlinePushHandler {
     }
 
     fn payload_kind(envelope: &PushTask) -> PushTaskPayloadKind {
-        PushTaskPayloadKind::try_from(envelope.payload_kind)
-            .unwrap_or(PushTaskPayloadKind::Unspecified)
+        envelope.payload_kind
     }
 
     fn decode_push_message_request(envelope: &PushTask) -> Result<PushMessageRequest, FlareError> {

@@ -1,5 +1,6 @@
 use super::testing::{WatchFixture, detached, device, fixture};
 use super::*;
+use flare_im_core_contracts::domain::device_handoff::{DeviceHandoff, DeviceHandoffCause};
 use flare_proto::common::message_content::Content;
 use flare_proto::common::{Event, EventType, MessageContent, NotificationContent};
 
@@ -98,7 +99,7 @@ async fn an_unconfirmed_alert_is_handed_off_probed_and_the_dead_link_closed() {
     let handoffs = f.handoffs.take();
     assert_eq!(handoffs.len(), 1);
     let handoff = &handoffs[0];
-    assert_eq!(handoff.cause, DeviceHandoffCause::AckTimeout as i32);
+    assert_eq!(handoff.cause, DeviceHandoffCause::AckTimeout);
     assert_eq!(handoff.tenant_id, "t1");
     assert_eq!(handoff.user_id, "u1");
     assert_eq!(handoff.device_id, "dev-u1");
@@ -162,7 +163,7 @@ async fn a_pong_keeps_the_connection_but_its_alerts_keep_going_to_push_until_an_
     assert_eq!(targets, ["c1"]);
     let handoffs = f.handoffs.take();
     assert_eq!(handoffs.len(), 1);
-    assert_eq!(handoffs[0].cause, DeviceHandoffCause::AckTimeout as i32);
+    assert_eq!(handoffs[0].cause, DeviceHandoffCause::AckTimeout);
     assert_eq!(pending_of(&handoffs[0]), [("g1".to_string(), 6)]);
     assert!(f.watch.pending("c1").is_empty());
     // 没有在等确认的条目，也就不会再超时、再探活。
@@ -296,7 +297,7 @@ async fn declaring_deferred_hands_off_what_was_written_before_and_stops_watching
     assert!(f.watch.set_device_state("c1", DEFERRED));
     let handoffs = f.handoffs.take();
     assert_eq!(handoffs.len(), 1);
-    assert_eq!(handoffs[0].cause, DeviceHandoffCause::AckTimeout as i32);
+    assert_eq!(handoffs[0].cause, DeviceHandoffCause::AckTimeout);
     assert_eq!(handoffs[0].connection_id, "c1");
     assert_eq!(
         pending_of(&handoffs[0]),
@@ -453,7 +454,7 @@ fn a_parking_connection_gets_no_message_frames_and_its_alerts_go_to_push() {
     assert_eq!(targets, ["c2", "unknown"]);
     let handoffs = f.handoffs.take();
     assert_eq!(handoffs.len(), 1);
-    assert_eq!(handoffs[0].cause, DeviceHandoffCause::Parked as i32);
+    assert_eq!(handoffs[0].cause, DeviceHandoffCause::Parked);
     assert_eq!(handoffs[0].connection_id, "c1");
     assert_eq!(pending_of(&handoffs[0]), [("g1".to_string(), 5)]);
     assert_eq!(f.handoffs_counted("parked"), 1);
@@ -485,7 +486,7 @@ fn a_full_ring_hands_its_oldest_entry_to_push_instead_of_growing() {
         .admit(&mut targets, &[item("g1", 65), item("g1", 66)]);
     let handoffs = f.handoffs.take();
     assert_eq!(handoffs.len(), 1, "one handoff per frame, not per entry");
-    assert_eq!(handoffs[0].cause, DeviceHandoffCause::AckTimeout as i32);
+    assert_eq!(handoffs[0].cause, DeviceHandoffCause::AckTimeout);
     assert_eq!(
         pending_of(&handoffs[0]),
         [("g1".to_string(), 1), ("g1".to_string(), 2)]
@@ -531,15 +532,15 @@ async fn a_disconnect_hands_the_unconfirmed_ring_to_push_and_forgets_the_connect
     f.watch.unregister("never-registered").await;
 
     let handoffs = f.handoffs.take();
-    let causes: Vec<(String, i32)> = handoffs
+    let causes: Vec<(String, DeviceHandoffCause)> = handoffs
         .iter()
         .map(|handoff| (handoff.connection_id.clone(), handoff.cause))
         .collect();
     assert_eq!(
         causes,
         [
-            ("lost".to_string(), DeviceHandoffCause::LinkLost as i32),
-            ("parked".to_string(), DeviceHandoffCause::Parked as i32),
+            ("lost".to_string(), DeviceHandoffCause::LinkLost),
+            ("parked".to_string(), DeviceHandoffCause::Parked),
         ]
     );
     assert_eq!(pending_of(&handoffs[0]), [("g1".to_string(), 5)]);

@@ -13,12 +13,11 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use flare_im_core_contracts::domain::device_handoff::DeviceHandoff;
 use flare_im_server_runtime::error::FlareError;
 use flare_im_server_runtime::mq::consumer::{
     ConsumerError, Message, MessageHandler, MessageResult,
 };
-use flare_proto::common::DeviceHandoff;
-use prost::Message as _;
 use tracing::instrument;
 
 use super::acknowledge_after_dlq;
@@ -26,8 +25,8 @@ use crate::application::PushRouterHandler;
 use crate::infrastructure::mq::publisher::PushServerMqPublisher;
 
 /// 按交接 Topic 的线格式解码一条记录：字节就是 protobuf `DeviceHandoff`，不套信封。
-pub fn decode_device_handoff_record(payload: &[u8]) -> Result<DeviceHandoff, prost::DecodeError> {
-    DeviceHandoff::decode(payload)
+pub fn decode_device_handoff_record(payload: &[u8]) -> Result<DeviceHandoff, FlareError> {
+    flare_im_core_contracts::event::decode_device_handoff(payload)
 }
 
 /// 处理失败后这条交接的去向。
@@ -107,7 +106,7 @@ impl MessageHandler for PushHandoffHandler {
         tracing::trace!(
             user_id = %handoff.user_id,
             device_id = %handoff.device_id,
-            cause = handoff.cause,
+            cause = handoff.cause.wire(),
             pending = handoff.pending.len(),
             "Processing DeviceHandoff from TOPIC_PUSH_HANDOFF"
         );
@@ -185,7 +184,10 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            decode_device_handoff_record(&handoff.encode_to_vec()).unwrap(),
+            decode_device_handoff_record(&flare_im_core_contracts::event::encode_device_handoff(
+                &handoff
+            ))
+            .unwrap(),
             handoff
         );
         assert!(decode_device_handoff_record(&[0xff, 0xff, 0xff]).is_err());

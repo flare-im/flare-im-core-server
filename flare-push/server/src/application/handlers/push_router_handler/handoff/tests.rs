@@ -1,3 +1,4 @@
+use flare_im_core_contracts::domain::device_handoff::{DeviceHandoff, DeviceHandoffItem};
 use flare_im_core_contracts::domain::push_task::{
     AlertClass, PushDisposition, PushTask, PushTaskPayloadKind,
 };
@@ -38,7 +39,7 @@ fn handoff(cause: DeviceHandoffCause, pending: Vec<DeviceHandoffItem>) -> Device
         device_id: "alice-phone".to_string(),
         connection_id: "conn-1".to_string(),
         gateway_id: "gw-1".to_string(),
-        cause: cause as i32,
+        cause,
         since: 0,
         occurred_at: 1_760_000_000_000,
         pending,
@@ -957,15 +958,12 @@ async fn malformed_and_foreign_handoffs_are_rejected_for_good() {
     let mut no_device = handoff(DeviceHandoffCause::AckTimeout, pending());
     no_device.device_id.clear();
     let unspecified = handoff(DeviceHandoffCause::Unspecified, pending());
-    let mut unknown_cause = handoff(DeviceHandoffCause::AckTimeout, pending());
-    unknown_cause.cause = 99;
 
     for (rejected, code) in [
         (foreign, ErrorCode::PermissionDenied),
         (no_user, ErrorCode::InvalidParameter),
         (no_device, ErrorCode::InvalidParameter),
         (unspecified, ErrorCode::InvalidParameter),
-        (unknown_cause, ErrorCode::InvalidParameter),
     ] {
         let error = handler
             .handle_device_handoff(&tenant_ctx(), rejected)

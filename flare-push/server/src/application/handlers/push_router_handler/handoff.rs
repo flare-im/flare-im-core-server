@@ -6,10 +6,13 @@
 //!
 //! 只读每个会话的最新一条，不逐条回放：补的是「有新消息」这件事，内容靠同步补齐。
 
+use flare_im_core_contracts::domain::device_handoff::{
+    DeviceHandoff, DeviceHandoffCause, DeviceHandoffItem,
+};
 use flare_im_core_contracts::domain::push_policy::message_alert_class;
 use flare_im_core_contracts::domain::push_task::{AlertClass, PushTaskPayloadKind};
 use flare_im_core_contracts::push_trace::{TraceStage, trace_key};
-use flare_proto::common::{DeviceHandoff, DeviceHandoffCause, DeviceHandoffItem, Message};
+use flare_proto::common::Message;
 
 use super::trace::{PATH_CATCHUP, PATH_HANDOFF, TaskTrace, alert_trace_key};
 use super::*;
@@ -185,12 +188,10 @@ impl PushRouterHandler {
         if user_id.is_empty() || device_id.is_empty() {
             return Err(invalid_handoff("device handoff requires user and device"));
         }
-        let cause = match DeviceHandoffCause::try_from(handoff.cause) {
-            Ok(DeviceHandoffCause::Unspecified) | Err(_) => {
-                return Err(invalid_handoff("device handoff cause is required"));
-            }
-            Ok(cause) => cause,
-        };
+        let cause = handoff.cause;
+        if cause == DeviceHandoffCause::Unspecified {
+            return Err(invalid_handoff("device handoff cause is required"));
+        }
         if let Some(metrics) = &self.metrics {
             metrics.record_device_handoff(handoff_cause_label(cause));
         }

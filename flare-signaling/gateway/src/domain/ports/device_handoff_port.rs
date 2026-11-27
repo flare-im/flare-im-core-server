@@ -4,7 +4,7 @@
 //! 条目交给推送侧。基础设施实现见
 //! [`crate::infrastructure::adapters::PushProxyHandoffReporter`]。
 
-use flare_proto::common::DeviceHandoff;
+use flare_im_core_contracts::domain::device_handoff::DeviceHandoff;
 
 pub trait IDeviceHandoffPort: Send + Sync {
     /// 提交一次交接。调用方在下行写出路径和连接读循环里，这里不能等下游：实现方排队后由后台

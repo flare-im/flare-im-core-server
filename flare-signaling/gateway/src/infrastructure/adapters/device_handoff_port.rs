@@ -5,6 +5,7 @@
 //! （`device_handoffs_dropped_total`）并留日志——消息本身不会丢（客户端回来后按 seq 同步），
 //! 丢的是这一次提示。
 
+use flare_im_core_contracts::domain::device_handoff::DeviceHandoff;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -17,7 +18,6 @@ use flare_im_server_runtime::context::{ActorContext, ActorType, Context};
 use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, set_signed_context_token,
 };
-use flare_proto::common::DeviceHandoff;
 use tokio::sync::mpsc::error::TrySendError;
 use tokio::sync::{Semaphore, mpsc};
 use tracing::{debug, warn};
@@ -180,7 +180,7 @@ fn record_drop(
         connection_id = %handoff.connection_id,
         user_id = %handoff.user_id,
         device_id = %handoff.device_id,
-        cause = handoff.cause,
+        cause = handoff.cause.wire(),
         pending = handoff.pending.len(),
         reason = %reason,
         detail = %detail,
@@ -218,7 +218,7 @@ impl PushProxyHandoffSink {
             .map_err(|_| SendFailure::Fatal("handoff identity could not be signed".to_string()))?;
         let mut request = request_with_context(
             ReportDeviceHandoffRequest {
-                handoff: Some(handoff.clone()),
+                handoff: Some(handoff.clone().into()),
             },
             &ctx,
         );
@@ -276,9 +276,10 @@ mod tests {
     use flare_im_server_runtime::grpc::middleware::signed_context::{
         VerifiedContext, verify_signed_context_metadata,
     };
-    use flare_proto::common::{DeviceHandoffCause, DeviceHandoffItem};
 
     use super::*;
+    use flare_im_core_contracts::domain::device_handoff::DeviceHandoffCause;
+    use flare_im_core_contracts::domain::device_handoff::DeviceHandoffItem;
 
     fn handoff(connection_id: &str) -> DeviceHandoff {
         DeviceHandoff {
@@ -287,7 +288,7 @@ mod tests {
             device_id: "d1".to_string(),
             connection_id: connection_id.to_string(),
             gateway_id: "gateway-test".to_string(),
-            cause: DeviceHandoffCause::AckTimeout as i32,
+            cause: DeviceHandoffCause::AckTimeout,
             since: 0,
             occurred_at: 1_794_000_000_000,
             pending: vec![DeviceHandoffItem {
@@ -481,7 +482,7 @@ mod tests {
         assert_eq!(claims.credential_id.as_deref(), Some(GATEWAY_CREDENTIAL));
         assert_eq!(claims.request_id, "req-1");
         assert!(request.metadata().get("x-user-id").is_none());
-        assert_eq!(request.get_ref().handoff, Some(handoff("c1")));
+        assert_eq!(request.get_ref().handoff, Some(handoff("c1").into()));
     }
 
     #[test]

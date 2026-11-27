@@ -309,9 +309,8 @@ pub fn client_payload(
         ValueShape::Native => Value::from(value),
         ValueShape::Strings => Value::from(value.to_string()),
     };
-    let disposition =
-        PushDisposition::try_from(envelope.disposition).unwrap_or(PushDisposition::Unspecified);
-    let class = AlertClass::try_from(envelope.alert_class).unwrap_or(AlertClass::Unspecified);
+    let disposition = envelope.disposition;
+    let class = envelope.alert_class;
     let alert = match plan {
         PushPlan::Alert(alert) => Some(alert),
         PushPlan::BadgeOnly | PushPlan::Clear | PushPlan::Nothing => None,
@@ -355,8 +354,8 @@ pub fn client_payload(
 
 /// 不展示内容的任务（仅角标、清除）只看任务本身：业务通知与自定义推送是通知，其余按会话判断。
 fn task_chat_kind(envelope: &PushTask) -> ChatKind {
-    match PushTaskPayloadKind::try_from(envelope.payload_kind) {
-        Ok(PushTaskPayloadKind::Notification | PushTaskPayloadKind::Custom) => ChatKind::Notice,
+    match envelope.payload_kind {
+        PushTaskPayloadKind::Notification | PushTaskPayloadKind::Custom => ChatKind::Notice,
         _ => ChatKind::of_conversation(
             ConversationType::Unspecified as i32,
             &envelope.conversation_id,
@@ -486,10 +485,10 @@ enum Preview {
 
 /// 未指明按完整处理；不认识的取值按隐藏：宁可少露，不可多露。
 fn preview_of(envelope: &PushTask) -> Preview {
-    match NotificationPreview::try_from(envelope.preview) {
-        Ok(NotificationPreview::Unspecified | NotificationPreview::Full) => Preview::Full,
-        Ok(NotificationPreview::SenderOnly) => Preview::SenderOnly,
-        Ok(NotificationPreview::Hidden) | Err(_) => Preview::Hidden,
+    match envelope.preview {
+        NotificationPreview::Unspecified | NotificationPreview::Full => Preview::Full,
+        NotificationPreview::SenderOnly => Preview::SenderOnly,
+        NotificationPreview::Hidden => Preview::Hidden,
     }
 }
 
@@ -556,18 +555,16 @@ fn digest_copy(envelope: &PushTask) -> AlertCopy {
 
 /// Defense for queued tasks made before routing policy was corrected. No business event names.
 pub fn mobile_alert_eligible(envelope: &PushTask) -> bool {
-    match PushTaskPayloadKind::try_from(envelope.payload_kind) {
-        Ok(PushTaskPayloadKind::Message) => {
+    match envelope.payload_kind {
+        PushTaskPayloadKind::Message => {
             PushMessageRequest::decode(envelope.push_payload.as_slice())
                 .ok()
                 .is_some_and(|req| req.messages.iter().any(message_has_mobile_alert))
         }
-        Ok(PushTaskPayloadKind::Event) => {
-            PushEventRequest::decode(envelope.push_payload.as_slice())
-                .ok()
-                .is_some_and(|req| req.events.iter().any(event_has_mobile_alert))
-        }
-        Ok(PushTaskPayloadKind::Notification | PushTaskPayloadKind::Custom) => true,
+        PushTaskPayloadKind::Event => PushEventRequest::decode(envelope.push_payload.as_slice())
+            .ok()
+            .is_some_and(|req| req.events.iter().any(event_has_mobile_alert)),
+        PushTaskPayloadKind::Notification | PushTaskPayloadKind::Custom => true,
         _ => false,
     }
 }
@@ -626,9 +623,7 @@ impl Shown {
 }
 
 fn shown_content(envelope: &PushTask) -> Shown {
-    match PushTaskPayloadKind::try_from(envelope.payload_kind)
-        .unwrap_or(PushTaskPayloadKind::Unspecified)
-    {
+    match envelope.payload_kind {
         PushTaskPayloadKind::Notification => {
             PushNotificationRequest::decode(envelope.push_payload.as_slice())
                 .ok()

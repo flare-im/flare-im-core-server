@@ -25,6 +25,9 @@
 //! 设备也可以事先声明自己在后台不能提示（`Deferred`）：推送路由在路由消息时就直接给它推送，
 //! 这条链路上的帧照常写出，但完全不跟踪——不入环、没有期限、不交接、不探活。
 
+use flare_im_core_contracts::domain::device_handoff::{
+    DeviceHandoff, DeviceHandoffCause, DeviceHandoffItem,
+};
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, VecDeque};
 use std::hash::{Hash, Hasher};
@@ -37,10 +40,7 @@ use flare_im_core_contracts::domain::push_policy::{
 };
 use flare_im_core_service_kit::metrics::AccessGatewayMetrics;
 use flare_proto::common::event::Payload as EventPayload;
-use flare_proto::common::{
-    ConversationAck, DeviceAppState, DeviceHandoff, DeviceHandoffCause, DeviceHandoffItem,
-    EventEnvelope, Message,
-};
+use flare_proto::common::{ConversationAck, DeviceAppState, EventEnvelope, Message};
 use tracing::{debug, info};
 
 use crate::domain::model::DeviceLinkState;
@@ -308,7 +308,7 @@ impl DeliveryWatch {
                 connection_id = %connection_id,
                 user_id = %handoff.user_id,
                 device_id = %handoff.device_id,
-                cause = handoff.cause,
+                cause = handoff.cause.wire(),
                 pending = handoff.pending.len(),
                 "connection closed with unconfirmed alerts: handed to push"
             );
@@ -728,7 +728,7 @@ impl DeliveryWatch {
             device_id: connection.device.device_id.clone(),
             connection_id: connection.id.to_string(),
             gateway_id: self.gateway_id.clone(),
-            cause: cause as i32,
+            cause,
             since: 0,
             occurred_at: unix_millis(),
             pending,
@@ -770,13 +770,13 @@ impl DeliveryWatch {
 }
 
 /// 交接原因在指标里的标签。
-fn handoff_cause_label(cause: i32) -> &'static str {
-    match DeviceHandoffCause::try_from(cause) {
-        Ok(DeviceHandoffCause::Parked) => "parked",
-        Ok(DeviceHandoffCause::AckTimeout) => "ack_timeout",
-        Ok(DeviceHandoffCause::LinkLost) => "link_lost",
-        Ok(DeviceHandoffCause::GatewayLost) => "gateway_lost",
-        Ok(DeviceHandoffCause::Unspecified) | Err(_) => "unspecified",
+fn handoff_cause_label(cause: DeviceHandoffCause) -> &'static str {
+    match cause {
+        DeviceHandoffCause::Parked => "parked",
+        DeviceHandoffCause::AckTimeout => "ack_timeout",
+        DeviceHandoffCause::LinkLost => "link_lost",
+        DeviceHandoffCause::GatewayLost => "gateway_lost",
+        DeviceHandoffCause::Unspecified => "unspecified",
     }
 }
 

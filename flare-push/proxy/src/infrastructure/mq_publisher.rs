@@ -1,5 +1,6 @@
 //! 将 Push 请求写入 MQ。
 
+use flare_im_core_contracts::domain::device_handoff::DeviceHandoff;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -17,8 +18,8 @@ use flare_im_server_runtime::mq::kafka::KafkaProducerBuilder;
 use flare_im_server_runtime::mq::nats::NatsProducerBuilder;
 use flare_im_server_runtime::mq::producer::Producer;
 use flare_proto::common::{
-    CustomPayload, DeviceHandoff, NotificationPayload, PushEnvelope, PushOptions, PushPayloadKind,
-    PushTargetType, push_envelope,
+    CustomPayload, NotificationPayload, PushEnvelope, PushOptions, PushPayloadKind, PushTargetType,
+    push_envelope,
 };
 use prost::Message as _;
 use tracing::instrument;
@@ -363,7 +364,7 @@ fn device_handoff_record(ctx: &Ctx, handoff: &DeviceHandoff) -> Result<MqRecord>
         current_time_ms().to_string(),
     );
 
-    let payload = handoff.encode_to_vec();
+    let payload = flare_im_core_contracts::event::encode_device_handoff(handoff);
     ensure_payload_size(payload.len(), "device handoff too large")?;
     Ok(MqRecord {
         key: handoff.user_id.clone(),
@@ -527,6 +528,8 @@ impl crate::domain::ports::PushEnqueuePort for PushProxyMqPublisher {
 mod tests {
     use super::*;
     use flare_grpc_proto::push::{Notification, PushOptions as GrpcPushOptions};
+    use flare_im_core_contracts::domain::device_handoff::DeviceHandoffCause;
+    use flare_im_core_contracts::domain::device_handoff::DeviceHandoffItem;
     use flare_im_server_runtime::Context;
     use flare_proto::common::{CustomData, Message, MqEnvelope, MqPayloadKind, mq_envelope};
 
@@ -779,14 +782,13 @@ mod tests {
     }
 
     fn device_handoff(tenant_id: &str) -> DeviceHandoff {
-        use flare_proto::common::{DeviceHandoffCause, DeviceHandoffItem};
         DeviceHandoff {
             tenant_id: tenant_id.to_string(),
             user_id: "user-7".to_string(),
             device_id: "phone-7".to_string(),
             connection_id: "conn-7".to_string(),
             gateway_id: "gw-1".to_string(),
-            cause: DeviceHandoffCause::AckTimeout as i32,
+            cause: DeviceHandoffCause::AckTimeout,
             since: 0,
             occurred_at: 1_760_000_000_000,
             pending: vec![DeviceHandoffItem {
@@ -812,7 +814,8 @@ mod tests {
 
         assert_eq!(record.key, "user-7");
         assert_eq!(
-            DeviceHandoff::decode(record.payload.as_slice()).unwrap(),
+            flare_im_core_contracts::event::decode_device_handoff(record.payload.as_slice())
+                .unwrap(),
             handoff
         );
         for (name, value) in [

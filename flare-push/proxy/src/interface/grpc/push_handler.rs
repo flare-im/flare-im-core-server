@@ -342,6 +342,9 @@ impl PushService for PushServiceHandler {
             .handoff
             .ok_or_else(|| Status::invalid_argument("device handoff required"))?;
         validate_device_handoff(&handoff, Some(signed_tenant.as_str()))?;
+        let handoff =
+            flare_im_core_contracts::domain::device_handoff::DeviceHandoff::try_from(handoff)
+                .map_err(|e| Status::invalid_argument(e.to_string()))?;
         self.require_delivery_ready()?;
         self.command_handler
             .enqueue_device_handoff(&ctx, &handoff)

@@ -7,6 +7,9 @@ use crate::Ctx;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
+#[macro_use]
+mod wire_enum;
+pub mod device_handoff;
 pub mod push_policy;
 pub mod push_task;
 pub mod tenant;

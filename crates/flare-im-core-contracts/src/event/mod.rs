@@ -3,11 +3,13 @@
 //! 提供快速构建 EventEnvelope 的方法和事件类型定义
 //! 具体操作类型由事件 payload 中的字段定义
 
+pub mod device_handoff_codec;
 pub mod main_queue_payload;
 pub mod push_task_codec;
 pub mod topic_envelope;
 pub mod types;
 
+pub use device_handoff_codec::{decode_device_handoff, encode_device_handoff};
 pub use main_queue_payload::{
     MqEnvelopeDecodeError, decode_mq_envelope, mq_envelope_for_main_queue_event,
     mq_envelope_for_main_queue_event_with_headers, mq_envelope_for_main_queue_message,

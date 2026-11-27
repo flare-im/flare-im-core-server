@@ -1,10 +1,11 @@
 use super::*;
+use flare_im_core_contracts::domain::device_handoff::DeviceHandoffCause;
 
 use crate::domain::model::DeviceLinkState;
 use crate::domain::service::delivery_watch::testing::{WatchFixture, detached, device, fixture};
 use async_trait::async_trait;
 use flare_proto::common::event::Payload as EventPayload;
-use flare_proto::common::{DeviceAppState, DeviceAttention, DeviceHandoffCause, EventType};
+use flare_proto::common::{DeviceAppState, DeviceAttention, EventType};
 use std::sync::Mutex;
 
 #[test]
@@ -1138,7 +1139,7 @@ async fn a_parked_connection_is_skipped_and_its_alert_handed_to_push() {
     assert_eq!(h.push.last(), ["c-a"]);
     let handoffs = h.delivery.handoffs.take();
     assert_eq!(handoffs.len(), 1);
-    assert_eq!(handoffs[0].cause, DeviceHandoffCause::Parked as i32);
+    assert_eq!(handoffs[0].cause, DeviceHandoffCause::Parked);
     assert_eq!(handoffs[0].connection_id, "c-b");
     assert_eq!(handoffs[0].user_id, "b");
     assert_eq!(handoffs[0].pending.len(), 1);
@@ -1296,7 +1297,7 @@ async fn per_user_pushes_are_watched_and_ack_frames_are_not_gated() {
     );
     let handoffs = delivery.handoffs.take();
     assert_eq!(handoffs.len(), 1);
-    assert_eq!(handoffs[0].cause, DeviceHandoffCause::Parked as i32);
+    assert_eq!(handoffs[0].cause, DeviceHandoffCause::Parked);
     assert_eq!(handoffs[0].connection_id, "c2");
 
     service

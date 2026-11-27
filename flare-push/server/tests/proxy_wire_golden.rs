@@ -262,6 +262,8 @@ async fn proxy_device_handoff_bytes_decode_in_push_server() {
             },
         ],
     };
+    let handoff = flare_im_core_contracts::domain::device_handoff::DeviceHandoff::try_from(handoff)
+        .expect("golden handoff is a valid domain handoff");
 
     publisher
         .publish_device_handoff(&golden_ctx(), &handoff)
@@ -296,6 +298,8 @@ async fn proxy_refuses_to_publish_a_handoff_for_another_tenant() {
         cause: DeviceHandoffCause::LinkLost as i32,
         ..Default::default()
     };
+    let handoff = flare_im_core_contracts::domain::device_handoff::DeviceHandoff::try_from(handoff)
+        .expect("golden handoff is a valid domain handoff");
 
     assert!(
         publisher
