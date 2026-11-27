@@ -99,7 +99,7 @@ impl ConversationRepository for MemoryRepo {
         &self,
         connection: &Connection,
         _gateway_connection_id: &str,
-        _strategy: flare_grpc_proto::signaling::online::DeviceConflictStrategy,
+        _strategy: crate::domain::value_object::DeviceConflictStrategy,
         _max_devices: u32,
     ) -> Result<Vec<crate::domain::repository::EvictedConnection>> {
         self.save_connection(connection).await?;
@@ -339,8 +339,6 @@ fn connection(tenant: &str, user: &str, device: &str) -> Connection {
 /// 时刻与角标。
 #[tokio::test]
 async fn device_queries_expose_the_reported_device_state() {
-    use flare_proto::common::{DeviceAppState as ProtoAppState, DeviceAttention as ProtoAttention};
-
     let repo = Arc::new(MemoryRepo::default());
     let mut parked = connection("acme", "u1", "phone");
     let parked_at = parked.created_at() + chrono::Duration::seconds(3);
@@ -357,62 +355,35 @@ async fn device_queries_expose_the_reported_device_state() {
     repo.save_connection(&untouched).await.unwrap();
     let service = UserService::new(repo);
 
-    let assert_parked = |device: &DeviceInfo| {
-        assert_eq!(device.app_state, ProtoAppState::Parking as i32);
-        assert_eq!(device.attention, ProtoAttention::Idle as i32);
-        assert_eq!(device.badge, 4);
-        assert_eq!(device.state_since, Some(timestamp(parked_at)));
+    let assert_parked = |device: &Connection| {
+        assert_eq!(device.app_state(), DeviceAppState::Parking);
+        assert_eq!(device.attention(), DeviceAttention::Idle);
+        assert_eq!(device.badge(), 4);
+        assert_eq!(device.state_since(), parked_at);
     };
-    let find = |devices: Vec<DeviceInfo>, id: &str| {
+    let find = |devices: Vec<Connection>, id: &str| {
         devices
             .into_iter()
-            .find(|device| device.device_id == id)
+            .find(|device| device.device_id().as_str() == id)
             .unwrap()
     };
 
     let listed = service
-        .list_user_devices(
-            "acme",
-            ListUserDevicesRequest {
-                user_id: "u1".into(),
-            },
-        )
+        .list_user_devices("acme", "u1".into())
         .await
-        .unwrap()
-        .devices;
+        .unwrap();
     assert_parked(&find(listed.clone(), "phone"));
     // 没上报过的设备：建连时的状态、自建连起、角标 0。
     let desk = find(listed, "desk");
-    assert_eq!(desk.app_state, ProtoAppState::Active as i32);
-    assert_eq!(desk.attention, ProtoAttention::Unspecified as i32);
-    assert_eq!(desk.badge, 0);
-    assert_eq!(desk.state_since, Some(timestamp(untouched.created_at())));
+    assert_eq!(desk.app_state(), DeviceAppState::Active);
+    assert_eq!(desk.attention(), DeviceAttention::Unspecified);
+    assert_eq!(desk.badge(), 0);
+    assert_eq!(desk.state_since(), untouched.created_at());
 
-    let presence = service
-        .get_user_presence(
-            "acme",
-            GetUserPresenceRequest {
-                user_id: "u1".into(),
-            },
-        )
-        .await
-        .unwrap()
-        .presence
-        .unwrap();
+    let presence = service.get_user_presence("acme", "u1").await.unwrap();
     assert_parked(&find(presence.devices, "phone"));
 
-    let device = service
-        .get_device(
-            "acme",
-            GetDeviceRequest {
-                user_id: "u1".into(),
-                device_id: "phone".into(),
-            },
-        )
-        .await
-        .unwrap()
-        .device
-        .unwrap();
+    let device = service.get_device("acme", "u1", "phone").await.unwrap();
     assert_parked(&device);
 }
 
@@ -506,8 +477,8 @@ async fn seeded_with_revocations() -> (
     (repo, service, revocations)
 }
 
-fn kick(user: &str, device: &str) -> KickDeviceRequest {
-    KickDeviceRequest {
+fn kick(user: &str, device: &str) -> DeviceKick {
+    DeviceKick {
         user_id: user.into(),
         device_id: device.into(),
         reason: "lost phone".into(),
@@ -523,10 +494,9 @@ async fn a_kicked_device_loses_its_push_bindings() {
     let before_ms = now_ms();
     assert!(
         service
-            .kick_device(kick("u1", "d1"), "acme")
+            .kick_device(&kick("u1", "d1"), "acme")
             .await
             .unwrap()
-            .success
     );
     let after_ms = now_ms();
 
@@ -555,7 +525,7 @@ async fn a_kick_of_a_device_without_a_live_session_still_revokes_its_bindings() 
 
     let before_ms = now_ms();
     let missing = service
-        .kick_device(kick("u1", "parked-phone"), "acme")
+        .kick_device(&kick("u1", "parked-phone"), "acme")
         .await;
     let after_ms = now_ms();
 
@@ -581,14 +551,18 @@ async fn a_kick_that_leaves_the_device_online_revokes_nothing() {
     *repo.kick_behaviour.lock().unwrap() = KickBehaviour::Replaced;
     assert!(
         !service
-            .kick_device(kick("u1", "d1"), "acme")
+            .kick_device(&kick("u1", "d1"), "acme")
             .await
             .unwrap()
-            .success
     );
 
     *repo.kick_behaviour.lock().unwrap() = KickBehaviour::Unavailable;
-    assert!(service.kick_device(kick("u1", "d1"), "acme").await.is_err());
+    assert!(
+        service
+            .kick_device(&kick("u1", "d1"), "acme")
+            .await
+            .is_err()
+    );
 
     assert!(revocations.targets().is_empty());
 }
@@ -601,7 +575,7 @@ async fn a_kick_awaiting_gateway_confirmation_still_revokes_the_bindings() {
     *repo.kick_behaviour.lock().unwrap() = KickBehaviour::Pending;
 
     let error = service
-        .kick_device(kick("u1", "d1"), "acme")
+        .kick_device(&kick("u1", "d1"), "acme")
         .await
         .unwrap_err();
 
@@ -624,16 +598,9 @@ async fn kicking_a_tenant_revokes_the_bindings_of_each_removed_device() {
     let (repo, service, revocations) = seeded_with_revocations().await;
     repo.seed_stale("acme", &tenant_session_member("ghost", "d1"));
 
-    let response = service
-        .kick_tenant(KickTenantRequest {
-            tenant_id: "acme".to_string(),
-            reason: "suspended".to_string(),
-            expected_tenant_version: None,
-        })
-        .await
-        .unwrap();
+    let response = service.kick_tenant("acme", "suspended").await.unwrap();
 
-    assert_eq!(response.kicked, 3);
+    assert_eq!(response, 3);
     let tenant_kicked = |user: &str, device: &str| {
         target(
             "acme",
@@ -813,12 +780,11 @@ async fn without_a_revocation_sink_nothing_changes() {
 
     assert!(
         service
-            .kick_device(kick("u1", "d1"), "acme")
+            .kick_device(&kick("u1", "d1"), "acme")
             .await
             .unwrap()
-            .success
     );
-    let missing = service.kick_device(kick("u1", "gone"), "acme").await;
+    let missing = service.kick_device(&kick("u1", "gone"), "acme").await;
     assert_eq!(missing.unwrap_err().code(), Some(ErrorCode::UserNotFound));
     let kicked = service
         .revoke_identity_sessions("acme", "u1", &[], i64::MAX, "req-1", "svc", "legacy")
@@ -839,7 +805,7 @@ async fn operator_device_kick_tells_the_connection_a_typed_reason() {
     let (repo, service) = seeded().await;
     service
         .kick_device(
-            KickDeviceRequest {
+            &DeviceKick {
                 user_id: "u1".into(),
                 device_id: "d1".into(),
                 reason: "lost phone".into(),
@@ -892,7 +858,7 @@ async fn a_kick_reason_with_line_breaks_cannot_add_a_log_line() {
     let (repo, service) = seeded().await;
     service
         .kick_device(
-            KickDeviceRequest {
+            &DeviceKick {
                 user_id: "u1".into(),
                 device_id: "d1".into(),
                 reason: forged.into(),
@@ -901,14 +867,7 @@ async fn a_kick_reason_with_line_breaks_cannot_add_a_log_line() {
         )
         .await
         .unwrap();
-    service
-        .kick_tenant(KickTenantRequest {
-            tenant_id: "acme".to_string(),
-            reason: forged.to_string(),
-            expected_tenant_version: None,
-        })
-        .await
-        .unwrap();
+    service.kick_tenant("acme", &forged).await.unwrap();
     drop(guard);
 
     let output = String::from_utf8(logs.0.lock().unwrap().clone()).unwrap();
@@ -943,7 +902,7 @@ async fn kick_device_cannot_remove_another_tenants_session() {
     let (repo, service) = seeded().await;
     let result = service
         .kick_device(
-            KickDeviceRequest {
+            &DeviceKick {
                 user_id: "u9".into(),
                 device_id: "d1".into(),
                 reason: "test".into(),
@@ -970,7 +929,7 @@ async fn same_user_and_device_are_isolated_between_tenants() {
     let service = UserService::new(repo.clone());
     service
         .kick_device(
-            KickDeviceRequest {
+            &DeviceKick {
                 user_id: "same".into(),
                 device_id: "d1".into(),
                 reason: "self".into(),
@@ -1005,16 +964,9 @@ async fn same_user_and_device_are_isolated_between_tenants() {
 async fn kick_tenant_removes_every_session_of_that_tenant_only() {
     let (repo, service) = seeded().await;
 
-    let response = service
-        .kick_tenant(KickTenantRequest {
-            tenant_id: "acme".to_string(),
-            reason: "suspended".to_string(),
-            expected_tenant_version: None,
-        })
-        .await
-        .unwrap();
+    let response = service.kick_tenant("acme", "suspended").await.unwrap();
 
-    assert_eq!(response.kicked, 3);
+    assert_eq!(response, 3);
     assert!(repo.members("acme").is_empty(), "index emptied");
     assert!(
         repo.get_user_connections("acme", &UserId::new("u1".into()).unwrap())
@@ -1055,16 +1007,9 @@ async fn kick_tenant_drops_stale_index_members_without_counting_them() {
     repo.seed_stale("acme", "ghost:d1");
     repo.seed_stale("acme", "malformed");
 
-    let response = service
-        .kick_tenant(KickTenantRequest {
-            tenant_id: "acme".to_string(),
-            reason: String::new(),
-            expected_tenant_version: None,
-        })
-        .await
-        .unwrap();
+    let response = service.kick_tenant("acme", "").await.unwrap();
 
-    assert_eq!(response.kicked, 3);
+    assert_eq!(response, 3);
     assert!(repo.members("acme").is_empty());
     assert!(
         !repo
@@ -1085,15 +1030,8 @@ async fn kick_tenant_pages_through_the_index() {
             .unwrap();
     }
     let service = UserService::new(repo.clone());
-    let response = service
-        .kick_tenant(KickTenantRequest {
-            tenant_id: "big".to_string(),
-            reason: String::new(),
-            expected_tenant_version: None,
-        })
-        .await
-        .unwrap();
-    assert_eq!(response.kicked as usize, KICK_TENANT_SCAN_PAGE * 2 + 5);
+    let response = service.kick_tenant("big", "").await.unwrap();
+    assert_eq!(response as usize, KICK_TENANT_SCAN_PAGE * 2 + 5);
     assert!(
         repo.page_size_seen.lock().unwrap().len() >= 3,
         "at least three SSCAN pages"
@@ -1108,23 +1046,9 @@ async fn kick_tenant_normalizes_and_validates_tenant_id() {
         .await
         .unwrap();
 
-    let response = service
-        .kick_tenant(KickTenantRequest {
-            tenant_id: "default".to_string(),
-            reason: String::new(),
-            expected_tenant_version: None,
-        })
-        .await
-        .unwrap();
-    assert_eq!(response.kicked, 1);
+    let response = service.kick_tenant("default", "").await.unwrap();
+    assert_eq!(response, 1);
 
-    let err = service
-        .kick_tenant(KickTenantRequest {
-            tenant_id: "*".to_string(),
-            reason: String::new(),
-            expected_tenant_version: None,
-        })
-        .await
-        .unwrap_err();
+    let err = service.kick_tenant("*", "").await.unwrap_err();
     assert_eq!(err.code(), Some(ErrorCode::InvalidParameter));
 }

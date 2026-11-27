@@ -167,7 +167,7 @@ pub(super) async fn admit_with(
         .arg(&item.conversation_id)
         .arg(serde_json::to_string(item).unwrap())
         .arg(60)
-        .arg(strategy as i32)
+        .arg(admission_strategy_code(strategy))
         .arg(max_devices)
         .arg(tenant_session_member_prefix("shared-user"))
         .arg("shared-user")

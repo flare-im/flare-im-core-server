@@ -90,7 +90,7 @@ impl ConversationRepository for TenantSessions {
         &self,
         connection: &Connection,
         _: &str,
-        _: DeviceConflictStrategy,
+        _: crate::domain::value_object::DeviceConflictStrategy,
         _: u32,
     ) -> FlareResult<Vec<EvictedConnection>> {
         self.sessions
@@ -293,10 +293,14 @@ impl SubscriptionRepository for NoSubscriptions {
 struct NoPresence;
 
 impl PresencePublisher for NoPresence {
-    async fn publish_presence_event(&self, _: &str, _: PresenceEvent) -> FlareResult<()> {
+    async fn publish_presence_event(&self, _: &str, _: PresenceChangeEvent) -> FlareResult<()> {
         Ok(())
     }
-    async fn publish_user_presence_event(&self, _: &str, _: UserPresenceEvent) -> FlareResult<()> {
+    async fn publish_user_presence_event(
+        &self,
+        _: &str,
+        _: crate::domain::repository::UserPresenceChange,
+    ) -> FlareResult<()> {
         Ok(())
     }
 }

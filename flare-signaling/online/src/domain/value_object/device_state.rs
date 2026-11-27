@@ -4,9 +4,6 @@
 //! 提示由这条链路上的进程自己负责，还是归推送通道（[`DeviceAppState::alerts_owned_by_push`]）：
 //! 已托管的设备连链路都不再算可达，后台不能自行提示的设备消息仍走链路、提示走推送。
 
-use flare_proto::common::{
-    DeviceAppState as ProtoDeviceAppState, DeviceAttention as ProtoDeviceAttention,
-};
 use serde::{Deserialize, Serialize};
 
 /// 设备应用状态。
@@ -28,26 +25,6 @@ pub enum DeviceAppState {
 }
 
 impl DeviceAppState {
-    /// 线上枚举转领域值。未指定按前台处理：建连时客户端可以不带状态，本版本不认识的取值经
-    /// prost 的访问器也落在未指定上。
-    pub fn from_proto(state: ProtoDeviceAppState) -> Self {
-        match state {
-            ProtoDeviceAppState::Unspecified | ProtoDeviceAppState::Active => Self::Active,
-            ProtoDeviceAppState::Standby => Self::Standby,
-            ProtoDeviceAppState::Parking => Self::Parking,
-            ProtoDeviceAppState::Deferred => Self::Deferred,
-        }
-    }
-
-    pub fn to_proto(self) -> ProtoDeviceAppState {
-        match self {
-            Self::Active => ProtoDeviceAppState::Active,
-            Self::Standby => ProtoDeviceAppState::Standby,
-            Self::Parking => ProtoDeviceAppState::Parking,
-            Self::Deferred => ProtoDeviceAppState::Deferred,
-        }
-    }
-
     /// 会话记录里的取值。
     pub fn as_str(self) -> &'static str {
         match self {
@@ -81,22 +58,6 @@ pub enum DeviceAttention {
 }
 
 impl DeviceAttention {
-    pub fn from_proto(attention: ProtoDeviceAttention) -> Self {
-        match attention {
-            ProtoDeviceAttention::Unspecified => Self::Unspecified,
-            ProtoDeviceAttention::Attentive => Self::Attentive,
-            ProtoDeviceAttention::Idle => Self::Idle,
-        }
-    }
-
-    pub fn to_proto(self) -> ProtoDeviceAttention {
-        match self {
-            Self::Unspecified => ProtoDeviceAttention::Unspecified,
-            Self::Attentive => ProtoDeviceAttention::Attentive,
-            Self::Idle => ProtoDeviceAttention::Idle,
-        }
-    }
-
     /// 会话记录里的取值。
     pub fn as_str(self) -> &'static str {
         match self {
@@ -154,39 +115,6 @@ mod tests {
                 serde_json::from_str::<DeviceAttention>(&format!("\"{name}\"")).unwrap(),
                 attention
             );
-        }
-    }
-
-    /// 未指定的应用状态按前台处理；注意力的未指定原样保留。
-    #[test]
-    fn an_unspecified_app_state_is_active() {
-        assert_eq!(
-            DeviceAppState::from_proto(ProtoDeviceAppState::Unspecified),
-            DeviceAppState::Active
-        );
-        assert_eq!(DeviceAppState::default(), DeviceAppState::Active);
-        assert_eq!(
-            DeviceAttention::from_proto(ProtoDeviceAttention::Unspecified),
-            DeviceAttention::Unspecified
-        );
-        for state in [
-            DeviceAppState::Active,
-            DeviceAppState::Standby,
-            DeviceAppState::Parking,
-            DeviceAppState::Deferred,
-        ] {
-            assert_eq!(DeviceAppState::from_proto(state.to_proto()), state);
-        }
-        assert_eq!(
-            DeviceAppState::Deferred.to_proto(),
-            ProtoDeviceAppState::Deferred
-        );
-        for attention in [
-            DeviceAttention::Unspecified,
-            DeviceAttention::Attentive,
-            DeviceAttention::Idle,
-        ] {
-            assert_eq!(DeviceAttention::from_proto(attention.to_proto()), attention);
         }
     }
 

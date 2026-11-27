@@ -172,7 +172,7 @@ async fn identity_tombstone_fences_pending_admission_without_rejecting_new_sid_o
         .arg(&old.conversation_id)
         .arg(serde_json::to_string(&old).unwrap())
         .arg(60)
-        .arg(DeviceConflictStrategy::Coexist as i32)
+        .arg(admission_strategy_code(DeviceConflictStrategy::Coexist))
         .arg(10)
         .arg(tenant_session_member_prefix("shared-user"))
         .arg("shared-user")

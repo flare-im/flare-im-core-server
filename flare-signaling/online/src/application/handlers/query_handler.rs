@@ -6,8 +6,6 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use flare_grpc_proto::signaling::online::{GetOnlineStatusResponse, OnlineStatus};
-use prost_types::Timestamp;
 use tracing::instrument;
 
 use crate::application::queries::GetOnlineStatusQuery;
@@ -25,50 +23,28 @@ impl<R: crate::domain::repository::ConversationRepository + Send + Sync> OnlineQ
         Self { repository }
     }
 
-    /// 查询在线状态（直接调用基础设施层）
-    #[instrument(skip(self), fields(user_count = query.request.user_ids.len()))]
+    /// 查询在线状态（直接调用基础设施层）：每个请求的用户都有一条，查不到会话的是离线。
+    #[instrument(skip(self), fields(user_count = query.user_ids.len()))]
     pub async fn get_online_status(
         &self,
         tenant_id: &str,
         query: GetOnlineStatusQuery,
-    ) -> Result<GetOnlineStatusResponse> {
+    ) -> Result<HashMap<String, OnlineStatusRecord>> {
         let statuses = self
             .repository
-            .fetch_statuses(tenant_id, &query.request.user_ids)
+            .fetch_statuses(tenant_id, &query.user_ids)
             .await?;
 
-        let mut result = HashMap::new();
-        for user_id in &query.request.user_ids {
-            let status = statuses
-                .get(user_id)
-                .cloned()
-                .unwrap_or_else(|| OnlineStatusRecord {
-                    online: false,
-                    server_id: String::new(),
-                    gateway_id: None,
-                    cluster_id: None,
-                    last_seen: None,
-                    device_id: None,
-                    device_platform: None,
-                });
-
-            result.insert(
-                user_id.clone(),
-                OnlineStatus {
-                    online: status.online,
-                    server_id: status.server_id,
-                    cluster_id: status.cluster_id.unwrap_or_default(),
-                    last_seen: status.last_seen.as_ref().map(|dt| Timestamp {
-                        seconds: dt.timestamp(),
-                        nanos: dt.timestamp_subsec_nanos() as i32,
-                    }),
-                    device_id: status.device_id.unwrap_or_default(),
-                    device_platform: status.device_platform.unwrap_or_default(),
-                    gateway_id: status.gateway_id.unwrap_or_default(),
-                },
-            );
-        }
-
-        Ok(GetOnlineStatusResponse { statuses: result })
+        Ok(query
+            .user_ids
+            .into_iter()
+            .map(|user_id| {
+                let status = statuses
+                    .get(&user_id)
+                    .cloned()
+                    .unwrap_or_else(OnlineStatusRecord::offline);
+                (user_id, status)
+            })
+            .collect())
     }
 }

@@ -67,23 +67,6 @@ impl ConnectionQuality {
         })
     }
 
-    /// 从 Proto 消息创建（用于适配层）
-    pub fn from_proto(proto: &flare_proto::common::ConnectionQuality) -> Result<Self, String> {
-        let network_type = NetworkType::from_string(&proto.network_type);
-        let signal_strength = if proto.signal_strength == 0 {
-            None
-        } else {
-            Some(proto.signal_strength)
-        };
-
-        Self::new(
-            proto.rtt_ms,
-            proto.packet_loss_rate,
-            network_type,
-            signal_strength,
-        )
-    }
-
     /// 获取 RTT
     pub fn rtt_ms(&self) -> i64 {
         self.rtt_ms

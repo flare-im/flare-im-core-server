@@ -2,19 +2,17 @@
 
 use std::sync::Arc;
 
-use flare_grpc_proto::signaling::online::{
-    HeartbeatResponse, LoginRequest, LoginResponse, LogoutResponse, OnlineStatus, PresenceEvent,
-    ReportDeviceStateResponse, UserPresenceEvent, WatchPresenceRequest,
-};
 use flare_im_server_runtime::context::Context;
 use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
-use prost_types::Timestamp;
 use tracing::{instrument, warn};
 
 use crate::application::commands::{
     HeartbeatCommand, LoginCommand, LogoutCommand, ReportDeviceStateCommand,
 };
-use crate::domain::repository::{PresencePublisher, SubscriptionRepository, kick_reason};
+use crate::domain::model::{LoginOutcome, OnlineStatusRecord};
+use crate::domain::repository::{
+    PresenceChangeEvent, PresencePublisher, SubscriptionRepository, UserPresenceChange, kick_reason,
+};
 use crate::domain::service::{OnlineStatusService, SubscriptionService};
 
 /// 在线状态命令处理器（编排层）
@@ -45,38 +43,41 @@ where
     }
 
     /// 处理登录命令
-    // LoginRequest carries the access token and LoginCommand repeats the Context:
-    // record only identifying fields, never the request/command as a whole.
+    // Record only identifying fields, never the command as a whole.
     #[instrument(
         skip_all,
-        fields(user_id = %command.request.user_id, device_id = %command.request.device_id)
+        fields(user_id = %command.attempt.user_id, device_id = %command.attempt.device_id)
     )]
-    pub async fn handle_login(
-        &self,
-        ctx: &Context,
-        command: LoginCommand,
-    ) -> Result<LoginResponse> {
-        let request = command.request;
-        let response = self
+    pub async fn handle_login(&self, ctx: &Context, command: LoginCommand) -> Result<LoginOutcome> {
+        let attempt = command.attempt;
+        let outcome = self
             .online_domain_service
-            .login(ctx, request.clone())
+            .login(ctx, attempt.clone())
             .await
             .map_err(login_error)?;
 
-        self.publish_login_presence(ctx, request, &response).await;
-        Ok(response)
+        if !attempt.user_id.trim().is_empty() {
+            let status = OnlineStatusRecord {
+                online: true,
+                server_id: attempt.server_id,
+                gateway_id: Some(attempt.gateway_id.unwrap_or_default()),
+                cluster_id: None,
+                last_seen: Some(chrono::Utc::now()),
+                device_id: Some(attempt.device_id),
+                device_platform: Some(attempt.device_platform),
+            };
+            self.publish_presence(ctx, &attempt.user_id, status, "login")
+                .await;
+        }
+        Ok(outcome)
     }
 
     /// 处理登出命令
     #[instrument(
         skip_all,
-        fields(user_id = %command.request.user_id, conversation_id = %command.request.conversation_id)
+        fields(user_id = %command.user_id, conversation_id = %command.conversation_id)
     )]
-    pub async fn handle_logout(
-        &self,
-        ctx: &Context,
-        command: LogoutCommand,
-    ) -> Result<LogoutResponse> {
+    pub async fn handle_logout(&self, ctx: &Context, command: LogoutCommand) -> Result<()> {
         self.disconnect(ctx, command, "logout").await
     }
 
@@ -84,215 +85,124 @@ where
     /// 移除会话、发布 presence 快照（用户没有别的连接时即离线事件），只是原因标为 `gateway_lost`。
     #[instrument(
         skip_all,
-        fields(user_id = %command.request.user_id, conversation_id = %command.request.conversation_id)
+        fields(user_id = %command.user_id, conversation_id = %command.conversation_id)
     )]
-    pub async fn handle_gateway_lost(
-        &self,
-        ctx: &Context,
-        command: LogoutCommand,
-    ) -> Result<LogoutResponse> {
+    pub async fn handle_gateway_lost(&self, ctx: &Context, command: LogoutCommand) -> Result<()> {
         self.disconnect(ctx, command, "gateway_lost").await
     }
 
-    async fn disconnect(
-        &self,
-        ctx: &Context,
-        command: LogoutCommand,
-        reason: &str,
-    ) -> Result<LogoutResponse> {
-        let request = command.request;
-        let response = self
-            .online_domain_service
-            .logout(ctx, request.clone())
+    async fn disconnect(&self, ctx: &Context, command: LogoutCommand, reason: &str) -> Result<()> {
+        self.online_domain_service
+            .logout(ctx, &command.user_id, &command.conversation_id)
             .await
             .map_err(|e| map_infra_error(e, ErrorCode::InternalError, "Failed to logout"))?;
 
-        self.publish_presence_snapshot(ctx, &request.user_id, reason)
+        self.publish_presence_snapshot(ctx, &command.user_id, reason)
             .await;
-        Ok(response)
+        Ok(())
     }
 
     /// 处理心跳命令
     #[instrument(
         skip_all,
-        fields(conversation_id = %command.request.conversation_id, user_id = %command.request.user_id)
+        fields(conversation_id = %command.conversation_id, user_id = %command.user_id)
     )]
-    pub async fn handle_heartbeat(
-        &self,
-        ctx: &Context,
-        command: HeartbeatCommand,
-    ) -> Result<HeartbeatResponse> {
+    pub async fn handle_heartbeat(&self, ctx: &Context, command: HeartbeatCommand) -> Result<()> {
         self.online_domain_service
             .heartbeat(
                 ctx,
-                &command.request.conversation_id,
-                &command.request.user_id,
-                command.request.current_quality.as_ref(),
+                &command.conversation_id,
+                &command.user_id,
+                command.quality,
             )
             .await
             .map_err(|e| map_infra_error(e, ErrorCode::InternalError, "Failed to heartbeat"))
     }
 
-    /// 处理设备状态上报命令
+    /// 处理设备状态上报命令；返回会话是否还在。
     #[instrument(
         skip_all,
-        fields(conversation_id = %command.request.conversation_id, user_id = %command.request.user_id)
+        fields(conversation_id = %command.conversation_id, user_id = %command.user_id)
     )]
     pub async fn handle_report_device_state(
         &self,
         ctx: &Context,
         command: ReportDeviceStateCommand,
-    ) -> Result<ReportDeviceStateResponse> {
+    ) -> Result<bool> {
         self.online_domain_service
-            .report_device_state(ctx, &command.request)
+            .report_device_state(
+                ctx,
+                &command.user_id,
+                &command.conversation_id,
+                command.update,
+            )
             .await
             .map_err(|e| {
                 map_infra_error(e, ErrorCode::InternalError, "Failed to report device state")
             })
     }
 
-    /// 处理订阅用户状态命令
-    #[instrument(skip(self), fields(user_id = %user_id))]
-    pub async fn handle_subscribe_user_presence(
-        &self,
-        tenant_id: &str,
-        user_id: String,
-    ) -> Result<Vec<flare_grpc_proto::signaling::online::UserPresenceEvent>> {
-        self.subscription_domain_service
-            .subscribe_user_presence(tenant_id, user_id)
-            .await
-    }
-
-    /// 处理订阅在线状态命令
-    #[instrument(skip(self))]
-    pub async fn handle_watch_presence(
-        &self,
-        tenant_id: &str,
-        request: WatchPresenceRequest,
-    ) -> Result<Vec<flare_grpc_proto::signaling::online::PresenceEvent>> {
-        self.subscription_domain_service
-            .watch_presence(tenant_id, request)
-            .await
-    }
-
-    async fn publish_login_presence(
-        &self,
-        ctx: &Context,
-        request: LoginRequest,
-        response: &LoginResponse,
-    ) {
-        if !response.success || request.user_id.trim().is_empty() {
-            return;
-        }
-        let Some(tenant_id) = ctx.tenant_id() else {
-            return;
-        };
-        let now = chrono::Utc::now();
-        let ts = Timestamp {
-            seconds: now.timestamp(),
-            nanos: now.timestamp_subsec_nanos() as i32,
-        };
-        let status = OnlineStatus {
-            online: true,
-            server_id: request.server_id.clone(),
-            cluster_id: String::new(),
-            last_seen: Some(ts),
-            device_id: request.device_id.clone(),
-            device_platform: request.device_platform.clone(),
-            gateway_id: request
-                .metadata
-                .get("gateway_id")
-                .cloned()
-                .unwrap_or_default(),
-        };
-        let presence = PresenceEvent {
-            user_id: request.user_id.clone(),
-            status: Some(status),
-            occurred_at: Some(ts),
-            conflict_action: 0,
-            reason: "login".to_string(),
-        };
-        if let Err(err) = self
-            .subscription_domain_service
-            .publish_presence_event(tenant_id, presence)
-            .await
-        {
-            warn!(%err, user_id = %request.user_id, "publish login presence event failed");
-        }
-        let user_presence = UserPresenceEvent {
-            user_id: request.user_id.clone(),
-            is_online: true,
-            device_id: request.device_id,
-            timestamp: Some(ts),
-        };
-        if let Err(err) = self
-            .subscription_domain_service
-            .publish_user_presence_event(tenant_id, user_presence)
-            .await
-        {
-            warn!(%err, user_id = %request.user_id, "publish login user presence event failed");
-        }
-    }
-
     async fn publish_presence_snapshot(&self, ctx: &Context, user_id: &str, reason: &str) {
-        let Some(tenant_id) = ctx.tenant_id() else {
-            return;
-        };
         let user_id = user_id.trim();
         if user_id.is_empty() {
             return;
         }
-        let now = chrono::Utc::now();
-        let ts = Timestamp {
-            seconds: now.timestamp(),
-            nanos: now.timestamp_subsec_nanos() as i32,
-        };
         let status = match self
             .online_domain_service
             .get_online_status(ctx, &[user_id.to_string()])
             .await
         {
-            Ok(response) => response.statuses.get(user_id).cloned(),
+            Ok(mut statuses) => statuses.remove(user_id),
             Err(err) => {
                 warn!(%err, user_id = %user_id, "query presence snapshot after logout failed");
                 None
             }
         }
-        .unwrap_or_else(|| OnlineStatus {
-            online: false,
-            server_id: String::new(),
-            cluster_id: String::new(),
-            last_seen: Some(ts),
-            device_id: String::new(),
-            device_platform: String::new(),
-            gateway_id: String::new(),
+        .unwrap_or_else(|| OnlineStatusRecord {
+            last_seen: Some(chrono::Utc::now()),
+            ..OnlineStatusRecord::offline()
         });
-        let presence = PresenceEvent {
+        self.publish_presence(ctx, user_id, status, reason).await;
+    }
+
+    /// 发布一条在线状态事件与对应的上下线简报；发布失败只记日志。
+    async fn publish_presence(
+        &self,
+        ctx: &Context,
+        user_id: &str,
+        status: OnlineStatusRecord,
+        reason: &str,
+    ) {
+        let Some(tenant_id) = ctx.tenant_id() else {
+            return;
+        };
+        let occurred_at = chrono::Utc::now();
+        let user_presence = UserPresenceChange {
             user_id: user_id.to_string(),
-            status: Some(status.clone()),
-            occurred_at: Some(ts),
-            conflict_action: 0,
-            reason: reason.to_string(),
+            is_online: status.online,
+            device_id: status.device_id.clone().unwrap_or_default(),
+            occurred_at,
+        };
+        let presence = PresenceChangeEvent {
+            user_id: user_id.to_string(),
+            status,
+            occurred_at,
+            conflict_action: None,
+            reason: Some(reason.to_string()),
         };
         if let Err(err) = self
             .subscription_domain_service
             .publish_presence_event(tenant_id, presence)
             .await
         {
-            warn!(%err, user_id = %user_id, "publish presence snapshot event failed");
+            warn!(%err, user_id = %user_id, reason, "publish presence event failed");
         }
-        let user_presence = UserPresenceEvent {
-            user_id: user_id.to_string(),
-            is_online: status.online,
-            device_id: status.device_id,
-            timestamp: Some(ts),
-        };
         if let Err(err) = self
             .subscription_domain_service
             .publish_user_presence_event(tenant_id, user_presence)
             .await
         {
-            warn!(%err, user_id = %user_id, "publish user presence snapshot event failed");
+            warn!(%err, user_id = %user_id, reason, "publish user presence event failed");
         }
     }
 }
@@ -314,10 +224,10 @@ fn login_error(
 mod tests {
     use std::collections::HashMap;
 
-    use flare_grpc_proto::signaling::online::DeviceConflictStrategy;
-
     use super::*;
+    use crate::domain::model::LoginAttempt;
     use crate::domain::service::online_status_service::NoopConversationRepository;
+    use crate::domain::value_object::DeviceConflictStrategy;
 
     struct NoopSubscriptions;
 
@@ -342,15 +252,15 @@ mod tests {
     struct NoopPresence;
 
     impl PresencePublisher for NoopPresence {
-        async fn publish_presence_event(&self, _: &str, _: PresenceEvent) -> Result<()> {
+        async fn publish_presence_event(&self, _: &str, _: PresenceChangeEvent) -> Result<()> {
             Ok(())
         }
-        async fn publish_user_presence_event(&self, _: &str, _: UserPresenceEvent) -> Result<()> {
+        async fn publish_user_presence_event(&self, _: &str, _: UserPresenceChange) -> Result<()> {
             Ok(())
         }
     }
 
-    /// 租户闸门的拒绝原样交给网关（gRPC PERMISSION_DENIED，reason `TENANT_UNAVAILABLE`）；
+    /// 租户闸门的拒绝原样交给网关（PERMISSION_DENIED，reason `TENANT_UNAVAILABLE`）；
     /// 其余登录失败仍折叠成内部错误，不把领域错误码带出去。
     #[test]
     fn only_the_tenant_rejection_keeps_its_code_and_reason() {
@@ -360,9 +270,6 @@ mod tests {
         ));
         assert_eq!(tenant.code(), Some(ErrorCode::PermissionDenied));
         assert_eq!(tenant.reason(), kick_reason::TENANT_UNAVAILABLE);
-        let status = tonic::Status::from(tenant);
-        assert_eq!(status.code(), tonic::Code::PermissionDenied);
-        assert_eq!(status.message(), kick_reason::TENANT_UNAVAILABLE);
 
         for other in [
             flare_im_server_runtime::flare_err!(
@@ -380,7 +287,7 @@ mod tests {
         }
     }
 
-    /// 投影库读不到（如 PG 抖动）时登记失败，但交给网关的不是租户拒绝：gRPC 状态既不是
+    /// 投影库读不到（如 PG 抖动）时登记失败，但交给网关的不是租户拒绝：错误码既不是
     /// PERMISSION_DENIED 也不带 `TENANT_UNAVAILABLE`，网关按「Online 不可用」处理，客户端照常重连，
     /// 而不是收到终止会话的 KICKED `TENANT_UNAVAILABLE`。
     #[tokio::test]
@@ -425,32 +332,21 @@ mod tests {
         let ctx = Context::root()
             .with_tenant_id("tenant-a")
             .with_user_id("alice");
-        let request = LoginRequest {
+        let attempt = LoginAttempt {
             user_id: "alice".to_string(),
             device_id: "device-a".to_string(),
             device_platform: "web".to_string(),
-            desired_conflict_strategy: DeviceConflictStrategy::Coexist as i32,
-            metadata: HashMap::from([("connection_id".to_string(), "conn-a".to_string())]),
+            conflict_strategy: Some(DeviceConflictStrategy::Coexist),
+            gateway_connection_id: Some("conn-a".to_string()),
             ..Default::default()
         };
 
         let error = handler
-            .handle_login(
-                &ctx,
-                LoginCommand {
-                    request,
-                    ctx: ctx.clone(),
-                },
-            )
+            .handle_login(&ctx, LoginCommand { attempt })
             .await
             .expect_err("login must fail closed while the projection is unreachable");
 
-        let status = tonic::Status::from(error);
-        assert_ne!(status.code(), tonic::Code::PermissionDenied, "{status:?}");
-        assert_ne!(
-            status.message(),
-            kick_reason::TENANT_UNAVAILABLE,
-            "{status:?}"
-        );
+        assert_ne!(error.code(), Some(ErrorCode::PermissionDenied), "{error:?}");
+        assert_ne!(error.reason(), kick_reason::TENANT_UNAVAILABLE, "{error:?}");
     }
 }

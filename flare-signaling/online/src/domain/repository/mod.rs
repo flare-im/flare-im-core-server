@@ -1,13 +1,12 @@
 use std::collections::HashMap;
 
-use flare_grpc_proto::signaling::online::DeviceConflictStrategy;
 use flare_im_server_runtime::error::Result;
 use serde::Deserialize;
 
 use crate::domain::aggregate::Connection;
 use crate::domain::model::OnlineStatusRecord;
 use crate::domain::value_object::{
-    ConnectionId, DeviceAppState, DeviceId, DeviceStateUpdate, UserId,
+    ConnectionId, DeviceAppState, DeviceConflictStrategy, DeviceId, DeviceStateUpdate, UserId,
 };
 
 /// A physical gateway connection removed by an atomic login admission.
@@ -278,13 +277,13 @@ pub trait PresencePublisher: Send + Sync {
     async fn publish_presence_event(
         &self,
         tenant_id: &str,
-        event: flare_grpc_proto::signaling::online::PresenceEvent,
+        event: PresenceChangeEvent,
     ) -> Result<()>;
     /// 发布用户状态事件
     async fn publish_user_presence_event(
         &self,
         tenant_id: &str,
-        event: flare_grpc_proto::signaling::online::UserPresenceEvent,
+        event: UserPresenceChange,
     ) -> Result<()>;
 }
 
@@ -308,6 +307,15 @@ pub struct PresenceChangeEvent {
     pub occurred_at: chrono::DateTime<chrono::Utc>,
     pub conflict_action: Option<i32>, // ConflictAction enum value
     pub reason: Option<String>,
+}
+
+/// 用户上线 / 下线的简报（只说在不在线，不带会话明细）。
+#[derive(Debug, Clone)]
+pub struct UserPresenceChange {
+    pub user_id: String,
+    pub is_online: bool,
+    pub device_id: String,
+    pub occurred_at: chrono::DateTime<chrono::Utc>,
 }
 
 /// 踢线已经持久登记、目标网关还没确认关闭连接时，[`ConversationRepository::remove_connection_for_kick`]

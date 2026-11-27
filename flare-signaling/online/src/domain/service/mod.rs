@@ -8,7 +8,7 @@ pub mod user_service;
 pub use device_manager_service::DeviceManagerService;
 pub use online_status_service::{DefaultOnlineStatusService, OnlineStatusService};
 pub use subscription_service::SubscriptionService;
-pub use user_service::UserService;
+pub use user_service::{DeviceKick, UserService};
 
 use std::borrow::Cow;
 

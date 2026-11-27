@@ -3,11 +3,6 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use flare_grpc_proto::signaling::online::{
-    DeviceConflictStrategy, GetOnlineStatusResponse, HeartbeatResponse, LoginRequest,
-    LoginResponse, LogoutRequest, LogoutResponse, OnlineStatus, ReportDeviceStateRequest,
-    ReportDeviceStateResponse,
-};
 use flare_im_core_contracts::ConnectionEvent;
 use flare_im_core_contracts::domain::tenant::is_valid_tenant_id;
 use flare_im_core_service_kit::tenant_runtime::{
@@ -16,7 +11,6 @@ use flare_im_core_service_kit::tenant_runtime::{
 use flare_im_server_runtime::context::Context;
 use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
 use flare_im_server_runtime::flare_err;
-use prost_types::Timestamp;
 use tokio::sync::RwLock;
 use tracing::{info, warn};
 
@@ -24,7 +18,7 @@ use crate::domain::aggregate::{Connection, ConnectionCreateParams};
 use crate::domain::connection_event_publisher::{
     ConnectionEventPublisher, NoopConnectionEventPublisher,
 };
-use crate::domain::model::OnlineStatusRecord;
+use crate::domain::model::{LoginAttempt, LoginOutcome, OnlineStatusRecord};
 use crate::domain::push_binding::{
     BindingRevocation, BindingRevocationReason, BindingRevocationSink,
 };
@@ -32,8 +26,7 @@ use crate::domain::repository::{
     ConversationRepository, EvictedConnection, EvictionCause, kick_reason,
 };
 use crate::domain::value_object::{
-    ConnectionId, ConnectionQuality, DeviceAppState, DeviceAttention, DeviceId, DevicePriority,
-    DeviceStateUpdate, TokenVersion, UserId,
+    ConnectionId, ConnectionQuality, DeviceConflictStrategy, DeviceId, DeviceStateUpdate, UserId,
 };
 
 #[derive(Debug, Clone)]
@@ -146,52 +139,94 @@ where
         }
     }
 
-    pub async fn login(&self, ctx: &Context, request: LoginRequest) -> Result<LoginResponse> {
+    pub async fn login(&self, ctx: &Context, attempt: LoginAttempt) -> Result<LoginOutcome> {
         let tenant_id = required_tenant(ctx)?;
         tracing::trace!(
             trace_id = %ctx.trace_id(),
-            user_id = %request.user_id,
-            device_id = %request.device_id,
+            user_id = %attempt.user_id,
+            device_id = %attempt.device_id,
             "Handling login request"
         );
-
-        // 参数验证
-        if request.user_id.is_empty() {
-            return Err(flare_err!(
-                ErrorCode::InvalidParameter,
-                "user_id is required"
-            ));
-        }
-        if request.device_id.is_empty() {
-            return Err(flare_err!(
-                ErrorCode::InvalidParameter,
-                "device_id is required"
-            ));
-        }
-
-        let user_id = &request.user_id;
-        let device_id = &request.device_id;
-        let device_platform = request.device_platform.as_str();
-        let desired_strategy = request.desired_conflict_strategy();
-        if !matches!(
-            desired_strategy,
-            DeviceConflictStrategy::Exclusive
-                | DeviceConflictStrategy::PlatformExclusive
-                | DeviceConflictStrategy::Coexist
-        ) {
-            return Err(flare_err!(
-                ErrorCode::InvalidParameter,
-                "desired_conflict_strategy is required"
-            ));
-        }
-        let applied_strategy = desired_strategy;
-
-        let user_vo = UserId::new(user_id.clone()).map_err(|e| {
+        let applied_strategy = validate_login(&attempt)?;
+        let user_vo = UserId::new(attempt.user_id.clone()).map_err(|e| {
             flare_err!(
                 ErrorCode::InvalidParameter,
                 format!("invalid user_id: {}", e)
             )
         })?;
+        let max_devices = self.admitted_device_cap(tenant_id).await?;
+        let gateway_id = attempt
+            .gateway_id
+            .clone()
+            .unwrap_or_else(|| self.gateway_id.clone());
+        let session = new_connection(tenant_id, user_vo, &gateway_id, &attempt)?;
+        let conversation_id = session.id().as_str().to_string();
+        let user_id = attempt.user_id.as_str();
+        let device_id = attempt.device_id.as_str();
+
+        let gateway_connection_id = attempt.gateway_connection_id.as_deref().ok_or_else(|| {
+            flare_err!(
+                ErrorCode::PermissionDenied,
+                "authenticated gateway connection ID required"
+            )
+        })?;
+        let evicted = self
+            .repository
+            .admit_connection(
+                &session,
+                gateway_connection_id,
+                applied_strategy,
+                max_devices,
+            )
+            .await
+            .map_err(|error| {
+                map_infra_error(
+                    error,
+                    ErrorCode::DatabaseError,
+                    "Failed to atomically admit Online connection",
+                )
+            })?;
+        self.remove_memory_evicted(&evicted).await;
+        self.kick_evicted(tenant_id, user_id, &evicted).await;
+        // 准入已经提交：被顶下线的设备不论踢线通知有没有送到，绑定都要吊销。
+        self.revoke_bindings_of_displaced_devices(tenant_id, user_id, device_id, &evicted);
+
+        self.sessions.write().await.insert(
+            conversation_id.clone(),
+            InMemoryConnection {
+                session: session.clone(),
+            },
+        );
+
+        if let Some(publisher) = &self.connection_event_publisher {
+            let event = ConnectionEvent {
+                user_id: user_id.to_string(),
+                device_id: Some(device_id.to_string()),
+                state: "registered".to_string(),
+            };
+            if let Err(e) = publisher.publish(&event).await {
+                warn!(error = %e, "Failed to publish ConnectionRegistered event");
+            }
+        }
+
+        info!(
+            user_id = %user_id,
+            tenant_id = %tenant_id,
+            conversation_id = %conversation_id,
+            device_id = %device_id,
+            gateway_id = %gateway_id,
+            "User logged in successfully"
+        );
+
+        Ok(LoginOutcome {
+            conversation_id,
+            route_server: attempt.server_id,
+            applied_strategy,
+        })
+    }
+
+    /// 租户闸门放行后这位用户可同时在线的设备数：投影里配了就用投影的，否则用本服务的配置。
+    async fn admitted_device_cap(&self, tenant_id: &str) -> Result<u32> {
         let lookup = self.tenant_runtime.lookup(tenant_id).await;
         match &lookup {
             // 投影读不到（数据库抖动等）：不论策略都拒绝登记（fail-closed），但这是暂时故障，
@@ -216,92 +251,16 @@ where
             _ => {}
         }
         let projected_cap = lookup.core_quota().max_online_devices_per_user;
-        let max_devices = if projected_cap > 0 {
+        Ok(if projected_cap > 0 {
             projected_cap
         } else {
             self.max_online_devices_per_user
-        };
+        })
+    }
 
-        // 从 metadata 中提取 gateway_id（用于跨地区路由）
-        // 如果 metadata 中没有 gateway_id，使用配置的默认值
-        let gateway_id = request
-            .metadata
-            .get("gateway_id")
-            .cloned()
-            .unwrap_or_else(|| self.gateway_id.clone());
-
-        // 提取设备优先级（默认为普通优先级=2）
-        let device_priority = request.device_priority;
-
-        // 提取 Token 版本（默认为0）
-        let token_version = request.token_version;
-
-        // 提取初始链接质量
-        let connection_quality = request
-            .initial_quality
-            .as_ref()
-            .and_then(|q| ConnectionQuality::from_proto(q).ok());
-
-        // 创建新会话
-        let device_vo = DeviceId::new(device_id.clone()).map_err(|e| {
-            flare_err!(
-                ErrorCode::InvalidParameter,
-                format!("invalid device_id: {}", e)
-            )
-        })?;
-        let priority_vo = DevicePriority::from_i32(device_priority);
-        let token_vo = TokenVersion::from(token_version);
-        let params = ConnectionCreateParams {
-            user_id: user_vo.clone(),
-            device_id: device_vo.clone(),
-            tenant_id: tenant_id.to_owned(),
-            device_platform: device_platform.to_string(),
-            server_id: request.server_id.clone(),
-            gateway_id: gateway_id.clone(),
-            device_priority: priority_vo,
-            token_version: token_vo,
-            initial_quality: connection_quality.clone(),
-            // CONNECT 元数据带来的初始状态；没带（未指定）就是前台。
-            app_state: DeviceAppState::from_proto(request.app_state()),
-            attention: DeviceAttention::from_proto(request.attention()),
-        };
-        let identity_session_id = request.metadata.get("identity_session_id").cloned();
-        if identity_session_id
-            .as_ref()
-            .is_some_and(|sid| uuid::Uuid::parse_str(sid).is_err())
-        {
-            return Err(flare_err!(
-                ErrorCode::PermissionDenied,
-                "invalid authenticated identity session"
-            ));
-        }
-        let session = Connection::create(params).with_identity_session_id(identity_session_id);
-        let conversation_id = session.id().as_str().to_string();
-
-        let gateway_connection_id = request.metadata.get("connection_id").ok_or_else(|| {
-            flare_err!(
-                ErrorCode::PermissionDenied,
-                "authenticated gateway connection ID required"
-            )
-        })?;
-        let evicted = self
-            .repository
-            .admit_connection(
-                &session,
-                gateway_connection_id,
-                applied_strategy,
-                max_devices,
-            )
-            .await
-            .map_err(|error| {
-                map_infra_error(
-                    error,
-                    ErrorCode::DatabaseError,
-                    "Failed to atomically admit Online connection",
-                )
-            })?;
-        self.remove_memory_evicted(&evicted).await;
-        for old in &evicted {
+    /// 通知准入挤掉的旧连接下线。
+    async fn kick_evicted(&self, tenant_id: &str, user_id: &str, evicted: &[EvictedConnection]) {
+        for old in evicted {
             // 原因随挤掉的缘由：冲突策略挤掉的其他设备收到 DEVICE_CONFLICT，结束会话、不再重连。
             // 多网关时新设备所在网关的设备管理器不认识旧设备，旧设备只会收到这一条踢线；若报成
             // SESSION_REPLACED，它会自动重连回来再把新设备挤掉，两台设备来回互踢。
@@ -323,62 +282,19 @@ where
                 warn!(tenant_id, user_id, connection_id = %old.connection_id, %error, "old connection kick publish failed after admission");
             }
         }
-        // 准入已经提交：被顶下线的设备不论踢线通知有没有送到，绑定都要吊销。
-        self.revoke_bindings_of_displaced_devices(tenant_id, user_id, device_id, &evicted);
-
-        {
-            let mut map = self.sessions.write().await;
-            map.insert(
-                conversation_id.clone(),
-                InMemoryConnection {
-                    session: session.clone(),
-                },
-            );
-        }
-
-        if let (Some(publisher), Some(_connection_id)) = (
-            &self.connection_event_publisher,
-            request.metadata.get("connection_id"),
-        ) {
-            let event = ConnectionEvent {
-                user_id: user_id.clone(),
-                device_id: Some(device_id.clone()),
-                state: "registered".to_string(),
-            };
-            if let Err(e) = publisher.publish(&event).await {
-                warn!(error = %e, "Failed to publish ConnectionRegistered event");
-            }
-        }
-
-        info!(
-            user_id = %user_id,
-            tenant_id = %tenant_id,
-            conversation_id = %conversation_id,
-            device_id = %device_id,
-            gateway_id = %gateway_id,
-            "User logged in successfully"
-        );
-
-        Ok(LoginResponse {
-            success: true,
-            conversation_id,
-            route_server: request.server_id,
-            error_message: String::new(),
-            applied_conflict_strategy: applied_strategy as i32,
-        })
     }
 
-    pub async fn logout(&self, ctx: &Context, request: LogoutRequest) -> Result<LogoutResponse> {
+    pub async fn logout(&self, ctx: &Context, user_id: &str, conversation_id: &str) -> Result<()> {
         let tenant_id = required_tenant(ctx)?;
         tracing::trace!(
             trace_id = %ctx.trace_id(),
-            user_id = %request.user_id,
-            conversation_id = %request.conversation_id,
+            user_id = %user_id,
+            conversation_id = %conversation_id,
             "Handling logout request"
         );
 
-        let user_id = request.user_id.trim();
-        let conversation_id = request.conversation_id.trim();
+        let user_id = user_id.trim();
+        let conversation_id = conversation_id.trim();
         if user_id.is_empty() {
             return Err(flare_err!(
                 ErrorCode::InvalidParameter,
@@ -427,7 +343,7 @@ where
             "User logged out successfully"
         );
 
-        Ok(LogoutResponse { success: true })
+        Ok(())
     }
 
     pub async fn heartbeat(
@@ -435,8 +351,8 @@ where
         ctx: &Context,
         conversation_id: &str,
         user_id: &str,
-        connection_quality: Option<&flare_proto::common::ConnectionQuality>,
-    ) -> Result<HeartbeatResponse> {
+        connection_quality: Option<ConnectionQuality>,
+    ) -> Result<()> {
         let tenant_id = required_tenant(ctx)?;
         tracing::trace!(
             trace_id = %ctx.trace_id(),
@@ -451,11 +367,9 @@ where
                 entry.session.tenant_id() == tenant_id
                     && entry.session.user_id().as_str() == user_id
             }) {
-                let quality_opt =
-                    connection_quality.and_then(|q| ConnectionQuality::from_proto(q).ok());
                 session
                     .session
-                    .refresh_heartbeat(quality_opt)
+                    .refresh_heartbeat(connection_quality)
                     .map_err(|e| {
                         flare_im_server_runtime::error::FlareError::system((e).to_string())
                     })?;
@@ -481,21 +395,21 @@ where
                 map_infra_error(e, ErrorCode::DatabaseError, "Failed to touch connection")
             })?;
 
-        Ok(HeartbeatResponse { success: true })
+        Ok(())
     }
 
     /// 记录客户端上报的设备状态（网关转发 DEVICE_STATE）。
     ///
     /// 只改这条会话的应用状态、注意力与角标，不算心跳：不续 TTL、不动最后活跃时间。会话已不存在
-    /// 时 `success = false`，网关据此知道这条连接在 Online 已经没有记录。
+    /// 时返回 `false`，网关据此知道这条连接在 Online 已经没有记录。
     pub async fn report_device_state(
         &self,
         ctx: &Context,
-        request: &ReportDeviceStateRequest,
-    ) -> Result<ReportDeviceStateResponse> {
+        user_id: &str,
+        conversation_id: &str,
+        update: DeviceStateUpdate,
+    ) -> Result<bool> {
         let tenant_id = required_tenant(ctx)?;
-        let user_id = request.user_id.as_str();
-        let conversation_id = request.conversation_id.as_str();
         tracing::trace!(
             trace_id = %ctx.trace_id(),
             user_id = %user_id,
@@ -515,12 +429,6 @@ where
                 format!("invalid conversation_id: {}", e)
             )
         })?;
-        let update = DeviceStateUpdate {
-            app_state: DeviceAppState::from_proto(request.app_state()),
-            attention: DeviceAttention::from_proto(request.attention()),
-            badge: request.badge,
-        };
-
         let recorded = self
             .repository
             .report_device_state(tenant_id, &session_vo, &user_vo, update)
@@ -541,14 +449,14 @@ where
             }
         }
 
-        Ok(ReportDeviceStateResponse { success: recorded })
+        Ok(recorded)
     }
 
     pub async fn get_online_status(
         &self,
         ctx: &Context,
         user_ids: &[String],
-    ) -> Result<GetOnlineStatusResponse> {
+    ) -> Result<HashMap<String, OnlineStatusRecord>> {
         let tenant_id = required_tenant(ctx)?;
         tracing::trace!(
             trace_id = %ctx.trace_id(),
@@ -564,38 +472,16 @@ where
                 map_infra_error(e, ErrorCode::DatabaseError, "Failed to fetch statuses")
             })?;
 
-        let mut result = HashMap::new();
-        for user_id in user_ids {
-            let status = statuses
-                .get(user_id)
-                .cloned()
-                .unwrap_or_else(|| OnlineStatusRecord {
-                    online: false,
-                    server_id: String::new(),
-                    gateway_id: None,
-                    cluster_id: None,
-                    last_seen: None,
-                    device_id: None,
-                    device_platform: None,
-                });
-            result.insert(
-                user_id.clone(),
-                OnlineStatus {
-                    online: status.online,
-                    server_id: status.server_id,
-                    cluster_id: status.cluster_id.unwrap_or_default(),
-                    last_seen: status.last_seen.as_ref().map(|dt| Timestamp {
-                        seconds: dt.timestamp(),
-                        nanos: dt.timestamp_subsec_nanos() as i32,
-                    }),
-                    device_id: status.device_id.unwrap_or_default(),
-                    device_platform: status.device_platform.unwrap_or_default(),
-                    gateway_id: status.gateway_id.unwrap_or_default(), // 返回 gateway_id 用于跨地区路由
-                },
-            );
-        }
-
-        Ok(GetOnlineStatusResponse { statuses: result })
+        Ok(user_ids
+            .iter()
+            .map(|user_id| {
+                let status = statuses
+                    .get(user_id)
+                    .cloned()
+                    .unwrap_or_else(OnlineStatusRecord::offline);
+                (user_id.clone(), status)
+            })
+            .collect())
     }
 }
 
@@ -610,6 +496,68 @@ fn required_tenant(ctx: &Context) -> Result<&str> {
         ));
     }
     Ok(tenant_id)
+}
+
+/// 登录请求里必须有的：用户、设备与冲突策略。返回这次登录采用的策略。
+fn validate_login(attempt: &LoginAttempt) -> Result<DeviceConflictStrategy> {
+    if attempt.user_id.is_empty() {
+        return Err(flare_err!(
+            ErrorCode::InvalidParameter,
+            "user_id is required"
+        ));
+    }
+    if attempt.device_id.is_empty() {
+        return Err(flare_err!(
+            ErrorCode::InvalidParameter,
+            "device_id is required"
+        ));
+    }
+    attempt.conflict_strategy.ok_or_else(|| {
+        flare_err!(
+            ErrorCode::InvalidParameter,
+            "desired_conflict_strategy is required"
+        )
+    })
+}
+
+/// 这次登录要登记的会话。
+fn new_connection(
+    tenant_id: &str,
+    user_id: UserId,
+    gateway_id: &str,
+    attempt: &LoginAttempt,
+) -> Result<Connection> {
+    let device_id = DeviceId::new(attempt.device_id.clone()).map_err(|e| {
+        flare_err!(
+            ErrorCode::InvalidParameter,
+            format!("invalid device_id: {}", e)
+        )
+    })?;
+    let identity_session_id = attempt.identity_session_id.clone();
+    if identity_session_id
+        .as_ref()
+        .is_some_and(|sid| uuid::Uuid::parse_str(sid).is_err())
+    {
+        return Err(flare_err!(
+            ErrorCode::PermissionDenied,
+            "invalid authenticated identity session"
+        ));
+    }
+    let params = ConnectionCreateParams {
+        user_id,
+        device_id,
+        tenant_id: tenant_id.to_owned(),
+        device_platform: attempt.device_platform.clone(),
+        server_id: attempt.server_id.clone(),
+        gateway_id: gateway_id.to_owned(),
+        device_priority: attempt.device_priority,
+        token_version: attempt.token_version,
+        initial_quality: attempt.initial_quality.clone(),
+        // CONNECT 元数据带来的初始状态；没带（未指定）就是前台。
+        app_state: attempt.app_state,
+        attention: attempt.attention,
+    };
+    Ok(Connection::create(params).with_identity_session_id(identity_session_id))
 }
 
 /// Noop ConversationRepository 实现
@@ -781,19 +729,19 @@ mod tests {
         )
     }
 
-    async fn login_alice(service: &DefaultOnlineStatusService) -> Result<LoginResponse> {
+    async fn login_alice(service: &DefaultOnlineStatusService) -> Result<LoginOutcome> {
         let ctx = Context::root()
             .with_tenant_id("tenant-a")
             .with_user_id("alice");
         service
             .login(
                 &ctx,
-                LoginRequest {
+                LoginAttempt {
                     user_id: "alice".to_string(),
                     device_id: "device-a".to_string(),
                     device_platform: "web".to_string(),
-                    desired_conflict_strategy: DeviceConflictStrategy::Coexist as i32,
-                    metadata: HashMap::from([("connection_id".to_string(), "conn-a".to_string())]),
+                    conflict_strategy: Some(DeviceConflictStrategy::Coexist),
+                    gateway_connection_id: Some("conn-a".to_string()),
                     ..Default::default()
                 },
             )
@@ -996,12 +944,12 @@ mod tests {
         service
             .login(
                 &ctx,
-                LoginRequest {
+                LoginAttempt {
                     user_id: "alice".to_string(),
                     device_id: "device-a".to_string(),
                     device_platform: "pc".to_string(),
-                    desired_conflict_strategy: DeviceConflictStrategy::PlatformExclusive as i32,
-                    metadata: HashMap::from([("connection_id".to_string(), "conn-a".to_string())]),
+                    conflict_strategy: Some(DeviceConflictStrategy::PlatformExclusive),
+                    gateway_connection_id: Some("conn-a".to_string()),
                     ..Default::default()
                 },
             )
@@ -1055,19 +1003,19 @@ mod tests {
     }
 
     /// alice 的 `device-a`（PC）以平台互斥策略登录。
-    async fn login_device_a(service: &OnlineStatusService<EvictingRepository>) -> LoginResponse {
+    async fn login_device_a(service: &OnlineStatusService<EvictingRepository>) -> LoginOutcome {
         let ctx = Context::root()
             .with_tenant_id("tenant-a")
             .with_user_id("alice");
         service
             .login(
                 &ctx,
-                LoginRequest {
+                LoginAttempt {
                     user_id: "alice".to_string(),
                     device_id: "device-a".to_string(),
                     device_platform: "pc".to_string(),
-                    desired_conflict_strategy: DeviceConflictStrategy::PlatformExclusive as i32,
-                    metadata: HashMap::from([("connection_id".to_string(), "conn-a".to_string())]),
+                    conflict_strategy: Some(DeviceConflictStrategy::PlatformExclusive),
+                    gateway_connection_id: Some("conn-a".to_string()),
                     ..Default::default()
                 },
             )
@@ -1141,13 +1089,7 @@ mod tests {
 
         let login = login_device_a(&service).await;
         service
-            .logout(
-                &ctx,
-                LogoutRequest {
-                    user_id: "alice".to_string(),
-                    conversation_id: login.conversation_id,
-                },
-            )
+            .logout(&ctx, "alice", &login.conversation_id)
             .await
             .expect("logout removes the session");
 

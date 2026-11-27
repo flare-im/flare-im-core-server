@@ -4,14 +4,12 @@
 
 use std::sync::Arc;
 
-use flare_grpc_proto::signaling::online::{
-    BatchGetUserPresenceRequest, BatchGetUserPresenceResponse, GetDeviceRequest, GetDeviceResponse,
-    GetUserPresenceRequest, GetUserPresenceResponse, KickDeviceRequest, KickDeviceResponse,
-    KickTenantRequest, KickTenantResponse, ListUserDevicesRequest, ListUserDevicesResponse,
-};
+use std::collections::HashMap;
 
+use crate::domain::aggregate::Connection;
+use crate::domain::model::UserPresence;
 use crate::domain::repository::ConversationRepository;
-use crate::domain::service::UserService;
+use crate::domain::service::{DeviceKick, UserService};
 use flare_im_server_runtime::error::Result;
 
 #[derive(Clone)]
@@ -24,28 +22,26 @@ impl<R: ConversationRepository + Send + Sync> OnlineUserHandler<R> {
         Self { inner }
     }
 
-    pub async fn get_user_presence(
-        &self,
-        tenant_id: &str,
-        request: GetUserPresenceRequest,
-    ) -> Result<GetUserPresenceResponse> {
-        self.inner.get_user_presence(tenant_id, request).await
+    pub async fn get_user_presence(&self, tenant_id: &str, user_id: &str) -> Result<UserPresence> {
+        self.inner.get_user_presence(tenant_id, user_id).await
     }
 
     pub async fn batch_get_user_presence(
         &self,
         tenant_id: &str,
-        request: BatchGetUserPresenceRequest,
-    ) -> Result<BatchGetUserPresenceResponse> {
-        self.inner.batch_get_user_presence(tenant_id, request).await
+        user_ids: &[String],
+    ) -> Result<HashMap<String, UserPresence>> {
+        self.inner
+            .batch_get_user_presence(tenant_id, user_ids)
+            .await
     }
 
     pub async fn list_user_devices(
         &self,
         tenant_id: &str,
-        request: ListUserDevicesRequest,
-    ) -> Result<ListUserDevicesResponse> {
-        self.inner.list_user_devices(tenant_id, request).await
+        user_id: String,
+    ) -> Result<Vec<Connection>> {
+        self.inner.list_user_devices(tenant_id, user_id).await
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -72,23 +68,20 @@ impl<R: ConversationRepository + Send + Sync> OnlineUserHandler<R> {
             .await
     }
 
-    pub async fn kick_device(
-        &self,
-        request: KickDeviceRequest,
-        expected_tenant_id: &str,
-    ) -> Result<KickDeviceResponse> {
-        self.inner.kick_device(request, expected_tenant_id).await
+    pub async fn kick_device(&self, target: DeviceKick, expected_tenant_id: &str) -> Result<bool> {
+        self.inner.kick_device(&target, expected_tenant_id).await
     }
 
-    pub async fn kick_tenant(&self, request: KickTenantRequest) -> Result<KickTenantResponse> {
-        self.inner.kick_tenant(request).await
+    pub async fn kick_tenant(&self, tenant_id: &str, reason: &str) -> Result<u32> {
+        self.inner.kick_tenant(tenant_id, reason).await
     }
 
     pub async fn get_device(
         &self,
         tenant_id: &str,
-        request: GetDeviceRequest,
-    ) -> Result<GetDeviceResponse> {
-        self.inner.get_device(tenant_id, request).await
+        user_id: &str,
+        device_id: &str,
+    ) -> Result<Connection> {
+        self.inner.get_device(tenant_id, user_id, device_id).await
     }
 }

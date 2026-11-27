@@ -18,7 +18,6 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use flare_grpc_proto::signaling::online::LogoutRequest;
 use flare_im_core_service_kit::gateway::lease::{
     LEASE_RENEW_INTERVAL, LEASE_TTL_SECS, base_gateway_id, parse_connection_member,
 };
@@ -391,11 +390,8 @@ where
                     .with_tenant_id(tenant_id)
                     .with_user_id(user_id);
                 let command = LogoutCommand {
-                    request: LogoutRequest {
-                        user_id: user_id.to_string(),
-                        conversation_id: session_field.to_string(),
-                    },
-                    ctx: ctx.clone(),
+                    user_id: user_id.to_string(),
+                    conversation_id: session_field.to_string(),
                 };
                 match self.commands.handle_gateway_lost(&ctx, command).await {
                     Ok(_) => Retired {
@@ -476,9 +472,6 @@ mod tests {
     use std::collections::{HashMap, HashSet};
     use std::sync::Mutex;
 
-    use flare_grpc_proto::signaling::online::{
-        DeviceConflictStrategy, PresenceEvent, UserPresenceEvent,
-    };
     use flare_im_core_service_kit::gateway::lease::{connection_member, orphan_gateway_id};
 
     use super::*;
@@ -489,7 +482,9 @@ mod tests {
     use crate::domain::device_handoff::DeviceHandoffReporter;
     use crate::domain::model::OnlineStatusRecord;
     use crate::domain::repository::EvictedConnection;
+    use crate::domain::repository::{PresenceChangeEvent, UserPresenceChange};
     use crate::domain::service::{OnlineStatusService, SubscriptionService};
+    use crate::domain::value_object::DeviceConflictStrategy;
     use crate::domain::value_object::{ConnectionId, DeviceAppState, DeviceId, UserId};
 
     type Sessions = Arc<Mutex<HashMap<(String, String, String), SessionOwner>>>;
@@ -769,15 +764,15 @@ mod tests {
     /// 记下发布的 presence 事件。
     #[derive(Default)]
     struct RecordedPresence {
-        presence: Mutex<Vec<(String, PresenceEvent)>>,
-        user_presence: Mutex<Vec<(String, UserPresenceEvent)>>,
+        presence: Mutex<Vec<(String, PresenceChangeEvent)>>,
+        user_presence: Mutex<Vec<(String, UserPresenceChange)>>,
     }
 
     impl PresencePublisher for RecordedPresence {
         async fn publish_presence_event(
             &self,
             tenant_id: &str,
-            event: PresenceEvent,
+            event: PresenceChangeEvent,
         ) -> Result<()> {
             self.presence
                 .lock()
@@ -788,7 +783,7 @@ mod tests {
         async fn publish_user_presence_event(
             &self,
             tenant_id: &str,
-            event: UserPresenceEvent,
+            event: UserPresenceChange,
         ) -> Result<()> {
             self.user_presence
                 .lock()
@@ -920,8 +915,8 @@ mod tests {
             .iter()
             .map(|(tenant, event)| {
                 assert_eq!(tenant, "tenant-a");
-                assert_eq!(event.reason, "gateway_lost");
-                assert!(!event.status.as_ref().unwrap().online);
+                assert_eq!(event.reason.as_deref(), Some("gateway_lost"));
+                assert!(!event.status.online);
                 event.user_id.as_str()
             })
             .collect();

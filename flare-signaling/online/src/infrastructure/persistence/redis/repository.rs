@@ -2,7 +2,6 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use chrono::{DateTime, TimeZone, Utc};
-use flare_grpc_proto::signaling::online::DeviceConflictStrategy;
 use flare_im_server_runtime::auth::KickSignal;
 use flare_im_server_runtime::error::Result;
 use redis::{AsyncCommands, aio::ConnectionManager};
@@ -15,13 +14,23 @@ use crate::domain::repository::{
     ConversationRepository, EvictedConnection, KICK_PENDING_CONFIRMATION, tenant_session_member,
     tenant_session_member_prefix,
 };
+use crate::domain::repository::{PresenceChangeEvent, UserPresenceChange};
 use crate::domain::value_object::{
-    ConnectionId, DeviceAppState, DeviceAttention, DeviceId, DevicePriority, DeviceStateUpdate,
-    TokenVersion, UserId,
+    ConnectionId, DeviceAppState, DeviceAttention, DeviceConflictStrategy, DeviceId,
+    DevicePriority, DeviceStateUpdate, TokenVersion, UserId,
 };
 use flare_im_server_runtime::context::Context as SrvContext;
 
 const CONNECTION_KEY_PREFIX: &str = "session";
+
+/// 准入脚本 `ARGV[4]` 认的冲突策略编码（1 互斥、2 平台互斥、3 共存）。
+fn admission_strategy_code(strategy: DeviceConflictStrategy) -> i32 {
+    match strategy {
+        DeviceConflictStrategy::Exclusive => 1,
+        DeviceConflictStrategy::PlatformExclusive => 2,
+        DeviceConflictStrategy::Coexist => 3,
+    }
+}
 /// 租户在线索引：`tenant:sessions:{tenant}` = SET of v2 长度编码成员，TTL 与 `session:{tenant}:{user}` 同步续期。
 const TENANT_SESSIONS_KEY_PREFIX: &str = "tenant:sessions";
 
@@ -603,7 +612,7 @@ impl ConversationRepository for RedisConversationRepository {
                 .arg(session.id().as_str())
                 .arg(&payload)
                 .arg(self.ttl())
-                .arg(strategy as i32)
+                .arg(admission_strategy_code(strategy))
                 .arg(max_devices)
                 .arg(tenant_session_member_prefix(session.user_id().as_str()))
                 .arg(session.user_id().as_str())
@@ -1193,10 +1202,28 @@ impl crate::domain::repository::PresencePublisher for RedisPresencePublisher {
     async fn publish_presence_event(
         &self,
         tenant_id: &str,
-        event: flare_grpc_proto::signaling::online::PresenceEvent,
+        event: PresenceChangeEvent,
     ) -> Result<()> {
         let mut conn = self.connection().await?;
-        let payload = prost::Message::encode_to_vec(&event);
+        let value = serde_json::json!({
+            "online": event.status.online,
+            "server_id": event.status.server_id,
+            "cluster_id": event.status.cluster_id.clone().unwrap_or_default(),
+            "last_seen": event
+                .status
+                .last_seen
+                .map_or_else(|| chrono::Utc::now().timestamp(), |at| at.timestamp()),
+            "device_id": event.status.device_id.clone().unwrap_or_default(),
+            "device_platform": event.status.device_platform.clone().unwrap_or_default(),
+            "gateway_id": event.status.gateway_id.clone().unwrap_or_default(),
+            "occurred_at": event.occurred_at.timestamp(),
+            "conflict_action": event.conflict_action.unwrap_or(0),
+            "reason": event.reason.clone().unwrap_or_default(),
+        });
+        let user_id = event.user_id.clone();
+        let payload = prost::Message::encode_to_vec(
+            &flare_grpc_proto::signaling::online::PresenceEvent::from(event),
+        );
         let _: () = conn
             .publish(format!("presence_events:{tenant_id}"), payload)
             .await
@@ -1206,32 +1233,10 @@ impl crate::domain::repository::PresencePublisher for RedisPresencePublisher {
                     e
                 ))
             })?;
-        if !event.user_id.trim().is_empty() {
-            let status = event.status.as_ref();
-            let last_seen = status
-                .and_then(|s| s.last_seen.as_ref())
-                .map(|ts| ts.seconds)
-                .unwrap_or_else(|| chrono::Utc::now().timestamp());
-            let occurred_at = event
-                .occurred_at
-                .as_ref()
-                .map(|ts| ts.seconds)
-                .unwrap_or_else(|| chrono::Utc::now().timestamp());
-            let value = serde_json::json!({
-                "online": status.map(|s| s.online).unwrap_or(false),
-                "server_id": status.map(|s| s.server_id.as_str()).unwrap_or_default(),
-                "cluster_id": status.map(|s| s.cluster_id.as_str()).unwrap_or_default(),
-                "last_seen": last_seen,
-                "device_id": status.map(|s| s.device_id.as_str()).unwrap_or_default(),
-                "device_platform": status.map(|s| s.device_platform.as_str()).unwrap_or_default(),
-                "gateway_id": status.map(|s| s.gateway_id.as_str()).unwrap_or_default(),
-                "occurred_at": occurred_at,
-                "conflict_action": event.conflict_action,
-                "reason": event.reason.clone(),
-            });
+        if !user_id.trim().is_empty() {
             let _: () = conn
                 .publish(
-                    Self::presence_channel(tenant_id, &event.user_id),
+                    Self::presence_channel(tenant_id, &user_id),
                     value.to_string(),
                 )
                 .await
@@ -1248,10 +1253,12 @@ impl crate::domain::repository::PresencePublisher for RedisPresencePublisher {
     async fn publish_user_presence_event(
         &self,
         tenant_id: &str,
-        event: flare_grpc_proto::signaling::online::UserPresenceEvent,
+        event: UserPresenceChange,
     ) -> Result<()> {
         let mut conn = self.connection().await?;
-        let payload = prost::Message::encode_to_vec(&event);
+        let payload = prost::Message::encode_to_vec(
+            &flare_grpc_proto::signaling::online::UserPresenceEvent::from(event),
+        );
         let _: () = conn
             .publish(format!("user_presence_events:{tenant_id}"), payload)
             .await

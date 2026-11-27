@@ -5,7 +5,6 @@
 use std::sync::Arc;
 
 use flare_grpc_proto::signaling::online::*;
-use prost_types::Timestamp;
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Request, Response, Status};
@@ -27,6 +26,9 @@ use crate::application::commands::{
     HeartbeatCommand, LoginCommand, LogoutCommand, ReportDeviceStateCommand,
 };
 use crate::application::queries::GetOnlineStatusQuery;
+use crate::domain::service::DeviceKick;
+use crate::infrastructure::adapters::presence_conversion::timestamp;
+use crate::interface::grpc::convert::online::{devices, online_statuses};
 use flare_im_core_service_kit::audit_effects::durable::StaffAudit;
 use flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals;
 
@@ -221,16 +223,13 @@ where
         {
             return Err(Status::permission_denied("online login tenant mismatch"));
         }
-        let command = LoginCommand {
-            request: request.into_inner(),
-            ctx: ctx.as_ref().clone(),
-        };
-        let response = self
+        let command = LoginCommand::from(request.into_inner());
+        let outcome = self
             .command_handler
             .handle_login(&ctx, command)
             .await
             .into_grpc()?;
-        Ok(Response::new(response))
+        Ok(Response::new(LoginResponse::from(outcome)))
     }
 
     pub async fn handle_logout(
@@ -239,16 +238,12 @@ where
     ) -> Result<Response<LogoutResponse>, Status> {
         let (ctx, claims) = self.verified_identity(&request)?;
         Self::require_user(&claims, &request.get_ref().user_id)?;
-        let command = LogoutCommand {
-            request: request.into_inner(),
-            ctx: ctx.as_ref().clone(),
-        };
-        let response = self
-            .command_handler
+        let command = LogoutCommand::from(request.into_inner());
+        self.command_handler
             .handle_logout(&ctx, command)
             .await
             .into_grpc()?;
-        Ok(Response::new(response))
+        Ok(Response::new(LogoutResponse { success: true }))
     }
 
     pub async fn handle_heartbeat(
@@ -257,16 +252,12 @@ where
     ) -> Result<Response<HeartbeatResponse>, Status> {
         let (ctx, claims) = self.verified_identity(&request)?;
         Self::require_user(&claims, &request.get_ref().user_id)?;
-        let command = HeartbeatCommand {
-            request: request.into_inner(),
-            ctx: ctx.as_ref().clone(),
-        };
-        let response = self
-            .command_handler
+        let command = HeartbeatCommand::from(request.into_inner());
+        self.command_handler
             .handle_heartbeat(&ctx, command)
             .await
             .into_grpc()?;
-        Ok(Response::new(response))
+        Ok(Response::new(HeartbeatResponse { success: true }))
     }
 
     /// 设备状态上报：与心跳同一个调用方（网关替这位用户签的上下文）、同一个租户边界，
@@ -277,16 +268,13 @@ where
     ) -> Result<Response<ReportDeviceStateResponse>, Status> {
         let (ctx, claims) = self.verified_identity(&request)?;
         Self::require_user(&claims, &request.get_ref().user_id)?;
-        let command = ReportDeviceStateCommand {
-            request: request.into_inner(),
-            ctx: ctx.as_ref().clone(),
-        };
-        let response = self
+        let command = ReportDeviceStateCommand::from(request.into_inner());
+        let success = self
             .command_handler
             .handle_report_device_state(&ctx, command)
             .await
             .into_grpc()?;
-        Ok(Response::new(response))
+        Ok(Response::new(ReportDeviceStateResponse { success }))
     }
 
     pub async fn handle_get_online_status(
@@ -295,15 +283,13 @@ where
     ) -> Result<Response<GetOnlineStatusResponse>, Status> {
         let (_, claims) = self.verified_identity(&request)?;
         Self::require_query_actor(&claims)?;
-        let query = GetOnlineStatusQuery {
-            request: request.into_inner(),
-        };
-        let response = self
+        let query = GetOnlineStatusQuery::from(request.into_inner());
+        let statuses = self
             .query_handler
             .get_online_status(&claims.tenant_id, query)
             .await
             .into_grpc()?;
-        Ok(Response::new(response))
+        Ok(Response::new(online_statuses(statuses)))
     }
 
     pub async fn handle_watch_presence(
@@ -335,29 +321,11 @@ where
             loop {
                 match receiver.recv().await {
                     Some(Ok(event)) => {
-                        let presence_event = PresenceEvent {
-                            user_id: event.user_id,
-                            status: Some(OnlineStatus {
-                                online: event.status.online,
-                                server_id: event.status.server_id,
-                                cluster_id: event.status.cluster_id.unwrap_or_default(),
-                                last_seen: event.status.last_seen.as_ref().map(|dt| Timestamp {
-                                    seconds: dt.timestamp(),
-                                    nanos: dt.timestamp_subsec_nanos() as i32,
-                                }),
-                                device_id: event.status.device_id.unwrap_or_default(),
-                                device_platform: event.status.device_platform.unwrap_or_default(),
-                                gateway_id: event.status.gateway_id.unwrap_or_default(),
-                            }),
-                            occurred_at: Some(Timestamp {
-                                seconds: event.occurred_at.timestamp(),
-                                nanos: event.occurred_at.timestamp_subsec_nanos() as i32,
-                            }),
-                            conflict_action: event.conflict_action.unwrap_or(0),
-                            reason: event.reason.unwrap_or_default(),
-                        };
-
-                        if stream_tx.send(Ok(presence_event)).await.is_err() {
+                        if stream_tx
+                            .send(Ok(PresenceEvent::from(event)))
+                            .await
+                            .is_err()
+                        {
                             break;
                         }
                     }
@@ -383,12 +351,14 @@ where
     ) -> Result<Response<GetUserPresenceResponse>, Status> {
         let (_, claims) = self.verified_identity(&request)?;
         Self::require_query_actor(&claims)?;
-        let response = self
+        let presence = self
             .user_handler
-            .get_user_presence(&claims.tenant_id, request.into_inner())
+            .get_user_presence(&claims.tenant_id, &request.into_inner().user_id)
             .await
             .into_grpc()?;
-        Ok(Response::new(response))
+        Ok(Response::new(GetUserPresenceResponse {
+            presence: Some(presence.into()),
+        }))
     }
 
     pub async fn handle_batch_get_user_presence(
@@ -397,12 +367,17 @@ where
     ) -> Result<Response<BatchGetUserPresenceResponse>, Status> {
         let (_, claims) = self.verified_identity(&request)?;
         Self::require_query_actor(&claims)?;
-        let response = self
+        let presences = self
             .user_handler
-            .batch_get_user_presence(&claims.tenant_id, request.into_inner())
+            .batch_get_user_presence(&claims.tenant_id, &request.into_inner().user_ids)
             .await
             .into_grpc()?;
-        Ok(Response::new(response))
+        Ok(Response::new(BatchGetUserPresenceResponse {
+            presences: presences
+                .into_iter()
+                .map(|(user_id, presence)| (user_id, presence.into()))
+                .collect(),
+        }))
     }
 
     pub async fn handle_subscribe_user_presence(
@@ -435,13 +410,10 @@ where
                 match receiver.recv().await {
                     Some(Ok(event)) => {
                         let presence_event = UserPresenceEvent {
-                            user_id: event.user_id.clone(),
+                            user_id: event.user_id,
                             is_online: event.status.online,
                             device_id: event.status.device_id.unwrap_or_default(),
-                            timestamp: Some(Timestamp {
-                                seconds: event.occurred_at.timestamp(),
-                                nanos: event.occurred_at.timestamp_subsec_nanos() as i32,
-                            }),
+                            timestamp: Some(timestamp(event.occurred_at)),
                         };
 
                         if stream_tx.send(Ok(presence_event)).await.is_err() {
@@ -476,12 +448,14 @@ where
         {
             return Err(Status::permission_denied("device list actor not permitted"));
         }
-        let response = self
+        let sessions = self
             .user_handler
-            .list_user_devices(&claims.tenant_id, request.into_inner())
+            .list_user_devices(&claims.tenant_id, request.into_inner().user_id)
             .await
             .into_grpc()?;
-        Ok(Response::new(response))
+        Ok(Response::new(ListUserDevicesResponse {
+            devices: devices(&sessions),
+        }))
     }
 
     /// 管理员分支：只认 admin-gateway 原样转发的 Staff `x-flare-ctx`（网关 admin 分区签，
@@ -520,12 +494,14 @@ where
         let user_id = request.into_inner().user_id;
         Self::require_admin_user_id(&user_id)?;
         tracing::info!(actor_id = %staff.actor_id, tenant_id = %staff.tenant_id, request_id = %staff.request_id, "admin list_user_devices");
-        let response = self
+        let sessions = self
             .user_handler
-            .list_user_devices(&staff.tenant_id, ListUserDevicesRequest { user_id })
+            .list_user_devices(&staff.tenant_id, user_id)
             .await
             .into_grpc()?;
-        Ok(Response::new(response))
+        Ok(Response::new(ListUserDevicesResponse {
+            devices: devices(&sessions),
+        }))
     }
 
     pub async fn handle_admin_get_user_presence(
@@ -536,12 +512,14 @@ where
         let user_id = request.into_inner().user_id;
         Self::require_admin_user_id(&user_id)?;
         tracing::info!(actor_id = %staff.actor_id, tenant_id = %staff.tenant_id, request_id = %staff.request_id, "admin get_user_presence");
-        let response = self
+        let presence = self
             .user_handler
-            .get_user_presence(&staff.tenant_id, GetUserPresenceRequest { user_id })
+            .get_user_presence(&staff.tenant_id, &user_id)
             .await
             .into_grpc()?;
-        Ok(Response::new(response))
+        Ok(Response::new(GetUserPresenceResponse {
+            presence: Some(presence.into()),
+        }))
     }
 
     pub async fn handle_kick_device(
@@ -551,13 +529,13 @@ where
         // admin-gateway 转发的 Staff 上下文（`core:users:kick`）；租户取自签名，会话须属于它。
         let staff = self.staff(&request, USERS_KICK)?;
         tracing::info!(actor_id = %staff.actor_id, tenant_id = %staff.tenant_id, request_id = %staff.request_id, "staff kick_device authorized");
-        let response = self
+        let success = self
             .user_handler
-            .kick_device(request.into_inner(), &staff.tenant_id)
+            .kick_device(DeviceKick::from(request.into_inner()), &staff.tenant_id)
             .staff_audit(&staff.ctx, "signaling-online")
             .await
             .into_grpc()?;
-        Ok(Response::new(response))
+        Ok(Response::new(KickDeviceResponse { success }))
     }
 
     pub async fn handle_self_kick_device(
@@ -566,12 +544,12 @@ where
     ) -> Result<Response<KickDeviceResponse>, Status> {
         let (_, claims) = self.verified_identity(&request)?;
         Self::require_user(&claims, &request.get_ref().user_id)?;
-        let response = self
+        let success = self
             .user_handler
-            .kick_device(request.into_inner(), &claims.tenant_id)
+            .kick_device(DeviceKick::from(request.into_inner()), &claims.tenant_id)
             .await
             .into_grpc()?;
-        Ok(Response::new(response))
+        Ok(Response::new(KickDeviceResponse { success }))
     }
 
     pub async fn handle_kick_tenant(
@@ -616,8 +594,9 @@ where
         } else {
             None
         };
-        let response = tokio::time::timeout(std::time::Duration::from_secs(10), async {
-            let work = self.user_handler.kick_tenant(request.into_inner());
+        let reason = request.into_inner().reason;
+        let kicked = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            let work = self.user_handler.kick_tenant(&tenant_id, &reason);
             match audit_ctx {
                 Some(ctx) => work.staff_audit(&ctx, "signaling-online").await,
                 None => work.await,
@@ -629,7 +608,10 @@ where
         if let Some(lease) = lease {
             lease.finish().await?;
         }
-        Ok(Response::new(response))
+        Ok(Response::new(KickTenantResponse {
+            kicked,
+            superseded: false,
+        }))
     }
 
     /// Private durable identity-owner effect. Staff and ordinary Service contexts
@@ -691,12 +673,15 @@ where
     ) -> Result<Response<GetDeviceResponse>, Status> {
         let (_, claims) = self.verified_identity(&request)?;
         Self::require_user(&claims, &request.get_ref().user_id)?;
-        let response = self
+        let request = request.into_inner();
+        let session = self
             .user_handler
-            .get_device(&claims.tenant_id, request.into_inner())
+            .get_device(&claims.tenant_id, &request.user_id, &request.device_id)
             .await
             .into_grpc()?;
-        Ok(Response::new(response))
+        Ok(Response::new(GetDeviceResponse {
+            device: Some(DeviceInfo::from(&session)),
+        }))
     }
 }
 

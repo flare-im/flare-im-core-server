@@ -1,57 +1,34 @@
-//! 命令结构体定义（Command DTO）
+//! 命令结构体定义（Command DTO）：入口层把 gRPC 请求转成这些命令，应用层不见线上类型。
 
-use flare_grpc_proto::signaling::online::{
-    HeartbeatRequest, LoginRequest, LogoutRequest, ReportDeviceStateRequest,
-    SubscribeUserPresenceRequest, WatchPresenceRequest,
-};
-use flare_im_server_runtime::context::Context;
+use crate::domain::model::LoginAttempt;
+use crate::domain::value_object::{ConnectionQuality, DeviceStateUpdate};
 
 /// 登录命令
 #[derive(Debug, Clone)]
 pub struct LoginCommand {
-    /// 原始请求
-    pub request: LoginRequest,
-    /// 上下文
-    pub ctx: Context,
+    pub attempt: LoginAttempt,
 }
 
-/// 登出命令
+/// 登出命令（也用于清扫器代替宕机网关注销连接）
 #[derive(Debug, Clone)]
 pub struct LogoutCommand {
-    /// 原始请求
-    pub request: LogoutRequest,
-    /// 上下文
-    pub ctx: Context,
+    pub user_id: String,
+    pub conversation_id: String,
 }
 
 /// 心跳命令
 #[derive(Debug, Clone)]
 pub struct HeartbeatCommand {
-    /// 原始请求
-    pub request: HeartbeatRequest,
-    /// 上下文
-    pub ctx: Context,
+    pub user_id: String,
+    pub conversation_id: String,
+    /// 客户端带来的链路质量；没带或不合法时为空。
+    pub quality: Option<ConnectionQuality>,
 }
 
 /// 设备状态上报命令
 #[derive(Debug, Clone)]
 pub struct ReportDeviceStateCommand {
-    /// 原始请求
-    pub request: ReportDeviceStateRequest,
-    /// 上下文
-    pub ctx: Context,
-}
-
-/// 订阅用户状态命令
-#[derive(Debug, Clone)]
-pub struct SubscribeUserPresenceCommand {
-    /// 原始请求
-    pub request: SubscribeUserPresenceRequest,
-}
-
-/// 订阅在线状态命令
-#[derive(Debug, Clone)]
-pub struct WatchPresenceCommand {
-    /// 原始请求
-    pub request: WatchPresenceRequest,
+    pub user_id: String,
+    pub conversation_id: String,
+    pub update: DeviceStateUpdate,
 }
