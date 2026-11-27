@@ -1,5 +1,6 @@
 use axum::extract::DefaultBodyLimit;
 use flare_im_core_service_kit::{
+    AdminGatewayServiceConfig, FlareAppConfig,
     clients::{AdminGrpcClients, CapabilityAdminClientWrapper, DownstreamGrpcResolver},
     gateway::{GatewayEnvScope, GatewaySettings, capability_downstream_from_env},
     service_names::ADMIN_GATEWAY,
@@ -33,26 +34,7 @@ impl ApplicationBootstrap {
 
         let settings = GatewaySettings::from_env_for(GatewayEnvScope::Admin)?;
         let admin_config = app_config.admin_gateway_service();
-        let configured_address: SocketAddr =
-            flare_im_core_service_kit::ServiceStartup::parse_server_addr(
-                app_config,
-                &admin_config.runtime,
-                ADMIN_GATEWAY,
-            )
-            .context(
-                "invalid admin-gateway listen address (check config/services/flare-admin-gateway.toml)",
-            )?;
-        let address = match std::env::var("FLARE_CORE_ADMIN_GATEWAY_BIND_ADDRESS") {
-            Ok(value) => value
-                .parse::<SocketAddr>()
-                .context("invalid FLARE_CORE_ADMIN_GATEWAY_BIND_ADDRESS")?,
-            Err(std::env::VarError::NotPresent) => configured_address,
-            Err(std::env::VarError::NotUnicode(_)) => {
-                return Err(flare_im_server_runtime::error::FlareError::system(
-                    "FLARE_CORE_ADMIN_GATEWAY_BIND_ADDRESS has invalid encoding",
-                ));
-            }
-        };
+        let address = listen_address(app_config, &admin_config)?;
         info!(address = %address, "Admin Gateway HTTP listen address resolved");
 
         // The Staff context the business gateway admin partition signs is the only identity on
@@ -89,24 +71,7 @@ impl ApplicationBootstrap {
 
         // 租户运行时、能力目录与开关、插件、Hook 治理只经这条可选下游；URL 设为空串即关闭，
         // 对应路由回 503，其余管理接口不受影响。
-        let capability = match capability_downstream_from_env(GatewayEnvScope::Admin)? {
-            Some(config) => {
-                info!(
-                    capability_service_url = %config.service_url,
-                    "Using capability downstream for admin tenant runtime, switches, plugins and hooks"
-                );
-                let resolver = DownstreamGrpcResolver::new(
-                    Arc::new(app_config.clone()),
-                    settings.grpc.clone(),
-                );
-                let client = CapabilityAdminClientWrapper::connect(&resolver, &config).await?;
-                Some(AdminCapabilityDownstream { config, client })
-            }
-            None => {
-                warn!("capability downstream disabled; admin capability routes answer 503");
-                None
-            }
-        };
+        let capability = connect_capability(app_config, &settings).await?;
 
         let observed_verifier = staff_verifier.clone();
         let ops =
@@ -177,4 +142,58 @@ impl ApplicationBootstrap {
             })
             .await?)
     }
+}
+
+/// The configured listen address, overridden by `FLARE_CORE_ADMIN_GATEWAY_BIND_ADDRESS`.
+fn listen_address(
+    app_config: &FlareAppConfig,
+    admin_config: &AdminGatewayServiceConfig,
+) -> Result<SocketAddr> {
+    let configured_address: SocketAddr =
+        flare_im_core_service_kit::ServiceStartup::parse_server_addr(
+            app_config,
+            &admin_config.runtime,
+            ADMIN_GATEWAY,
+        )
+        .context(
+            "invalid admin-gateway listen address (check config/services/flare-admin-gateway.toml)",
+        )?;
+    match std::env::var("FLARE_CORE_ADMIN_GATEWAY_BIND_ADDRESS") {
+        Ok(value) => Ok(value
+            .parse::<SocketAddr>()
+            .context("invalid FLARE_CORE_ADMIN_GATEWAY_BIND_ADDRESS")?),
+        Err(std::env::VarError::NotPresent) => Ok(configured_address),
+        Err(std::env::VarError::NotUnicode(_)) => {
+            Err(flare_im_server_runtime::error::FlareError::system(
+                "FLARE_CORE_ADMIN_GATEWAY_BIND_ADDRESS has invalid encoding",
+            ))
+        }
+    }
+}
+
+/// 租户运行时、能力目录与开关、插件、Hook 治理只经这条可选下游；URL 设为空串即关闭。
+async fn connect_capability(
+    app_config: &FlareAppConfig,
+    settings: &GatewaySettings,
+) -> Result<Option<AdminCapabilityDownstream>> {
+    Ok(
+        match capability_downstream_from_env(GatewayEnvScope::Admin)? {
+            Some(config) => {
+                info!(
+                    capability_service_url = %config.service_url,
+                    "Using capability downstream for admin tenant runtime, switches, plugins and hooks"
+                );
+                let resolver = DownstreamGrpcResolver::new(
+                    Arc::new(app_config.clone()),
+                    settings.grpc.clone(),
+                );
+                let client = CapabilityAdminClientWrapper::connect(&resolver, &config).await?;
+                Some(AdminCapabilityDownstream { config, client })
+            }
+            None => {
+                warn!("capability downstream disabled; admin capability routes answer 503");
+                None
+            }
+        },
+    )
 }

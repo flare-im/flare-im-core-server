@@ -383,7 +383,18 @@ pub fn create_admin_router(
     clients: Arc<AdminGrpcClients>,
     capability: Option<AdminCapabilityDownstream>,
 ) -> Router {
-    let admin_router = Router::new()
+    let admin_router =
+        plugin_hook_admin_routes(ops_admin_routes(media_admin_routes(Router::new())))
+            .layer(axum::Extension(clients))
+            .layer(axum::Extension(AdminCapability::new(capability)))
+            .route_layer(middleware::from_fn(admin_auth_middleware));
+
+    compose_router(admin_router)
+}
+
+/// Media bucket, object and upload routes.
+fn media_admin_routes(router: Router) -> Router {
+    router
         .route(
             "/medias/cleanup-orphaned-assets",
             post(media_handler::cleanup_orphaned_assets),
@@ -423,6 +434,11 @@ pub fn create_admin_router(
             "/medias/files/{file_id}/url",
             get(media_upload_handler::resolve_media),
         )
+}
+
+/// Gateway, message, conversation, user, tenant and capability routes.
+fn ops_admin_routes(router: Router) -> Router {
+    router
         .route("/auth/check", get(admin_handler::admin_auth_check))
         .route("/capabilities", get(admin_handler::admin_capabilities))
         .route("/gateway/health", get(admin_handler::admin_gateway_health))
@@ -490,6 +506,11 @@ pub fn create_admin_router(
             put(ops_handler::set_tenant_capability_switch),
         )
         .route("/plugins", get(ops_handler::list_plugins))
+}
+
+/// Hook, platform hook, plugin admin and plugin registry routes.
+fn plugin_hook_admin_routes(router: Router) -> Router {
+    router
         .route(
             "/hooks",
             get(hooks_handler::list_hooks).post(hooks_handler::create_hook),
@@ -596,11 +617,6 @@ pub fn create_admin_router(
             "/plugin-registry/bindings/{binding_id}/config",
             get(plugin_registry_handler::get_config).put(plugin_registry_handler::put_config),
         )
-        .layer(axum::Extension(clients))
-        .layer(axum::Extension(AdminCapability::new(capability)))
-        .route_layer(middleware::from_fn(admin_auth_middleware));
-
-    compose_router(admin_router)
 }
 
 /// 顶层路由装配；与下游 gRPC 客户端无关，单测可直接用它验证文档页与健康检查。
