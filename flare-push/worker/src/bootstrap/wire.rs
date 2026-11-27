@@ -139,7 +139,9 @@ async fn build_gateway_push(
     // 4. 创建 GatewayPushExecutor（统一读扩散：事件按会话广播，无 per-user ping 去抖）
     Ok(Arc::new(GatewayPushExecutor::new(
         online_client,
-        gateway_router,
+        Arc::new(crate::infrastructure::rpc::GatewayRouterDelivery::new(
+            gateway_router,
+        )),
     )))
 }
 

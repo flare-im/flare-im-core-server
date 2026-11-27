@@ -15,11 +15,13 @@ use flare_im_core_contracts::event::decode_push_task;
 use std::collections::{HashMap, HashSet, hash_map::Entry};
 use std::sync::Arc;
 
-use flare_grpc_proto::access_gateway::{
-    PushAckRequest, PushCapabilityRequest, PushCustomRequest, PushEventRequest, PushMessageRequest,
-    PushNotificationRequest, PushOptions,
+use flare_grpc_proto::access_gateway::PushMessageRequest;
+
+use super::push_task_convert::{
+    decode_capability_push, decode_direct_push, decode_event_push, decode_message_push,
+    options_blob,
 };
-use flare_grpc_proto::signaling::router::PushStrategy;
+use crate::domain::model::{DirectPushKind, MessagePush};
 use flare_im_server_runtime::mq::consumer::{
     ConsumerError, Message, MessageHandler, MessageResult,
 };
@@ -81,13 +83,6 @@ impl OnlinePushHandler {
         })
     }
 
-    fn push_options_key(options: &Option<PushOptions>) -> Vec<u8> {
-        options
-            .as_ref()
-            .map(|options| options.encode_to_vec())
-            .unwrap_or_default()
-    }
-
     fn build_message_groups(
         entries: &[BatchEntry],
     ) -> (HashMap<MessageBatchKey, MessageBatchGroup>, HashSet<usize>) {
@@ -121,7 +116,7 @@ impl OnlinePushHandler {
             if user_ids.is_empty() {
                 continue;
             }
-            let options = Self::push_options_key(&request.options);
+            let options = options_blob(&request.options).0;
             let messages = std::mem::take(&mut request.messages);
             request.user_ids = user_ids.clone();
             request.messages = messages;
@@ -167,73 +162,39 @@ impl OnlinePushHandler {
         ctx: &flare_im_server_runtime::context::Ctx,
         envelope: &PushTask,
         user_id: &str,
-        strategy: PushStrategy,
     ) -> Result<(), FlareError> {
+        let bytes = envelope.push_payload.as_slice();
+        let direct = |kind| decode_direct_push(kind, bytes);
         match Self::payload_kind(envelope) {
             PushTaskPayloadKind::Message => {
-                let req = Self::decode_push_message_request(envelope)?;
                 self.gateway_push
-                    .push_message(ctx, user_id, strategy, req)
+                    .push_message(ctx, decode_message_push(bytes)?)
                     .await
             }
             PushTaskPayloadKind::Event => {
-                let req =
-                    PushEventRequest::decode(envelope.push_payload.as_slice()).map_err(|e| {
-                        flare_err!(
-                            ErrorCode::InvalidParameter,
-                            format!("decode PushEventRequest: {}", e)
-                        )
-                    })?;
                 self.gateway_push
-                    .push_event(ctx, user_id, strategy, req)
+                    .push_event(ctx, decode_event_push(bytes)?)
                     .await
             }
             PushTaskPayloadKind::Notification => {
-                let req = PushNotificationRequest::decode(envelope.push_payload.as_slice())
-                    .map_err(|e| {
-                        flare_err!(
-                            ErrorCode::InvalidParameter,
-                            format!("decode PushNotificationRequest: {}", e)
-                        )
-                    })?;
                 self.gateway_push
-                    .push_notification(ctx, user_id, strategy, req)
+                    .push_direct(ctx, user_id, direct(DirectPushKind::Notification)?)
                     .await
             }
             PushTaskPayloadKind::Ack => {
-                let req =
-                    PushAckRequest::decode(envelope.push_payload.as_slice()).map_err(|e| {
-                        flare_err!(
-                            ErrorCode::InvalidParameter,
-                            format!("decode PushAckRequest: {}", e)
-                        )
-                    })?;
                 self.gateway_push
-                    .push_ack(ctx, user_id, strategy, req)
+                    .push_direct(ctx, user_id, direct(DirectPushKind::Ack)?)
                     .await
             }
             PushTaskPayloadKind::Custom => {
-                let req =
-                    PushCustomRequest::decode(envelope.push_payload.as_slice()).map_err(|e| {
-                        flare_err!(
-                            ErrorCode::InvalidParameter,
-                            format!("decode PushCustomRequest: {}", e)
-                        )
-                    })?;
                 self.gateway_push
-                    .push_custom(ctx, user_id, strategy, req)
+                    .push_direct(ctx, user_id, direct(DirectPushKind::Custom)?)
                     .await
             }
             PushTaskPayloadKind::Capability => {
-                let req = PushCapabilityRequest::decode(envelope.push_payload.as_slice()).map_err(
-                    |e| {
-                        flare_err!(
-                            ErrorCode::InvalidParameter,
-                            format!("decode PushCapabilityRequest: {}", e)
-                        )
-                    },
-                )?;
-                self.gateway_push.push_capability(ctx, req).await
+                self.gateway_push
+                    .push_capability(ctx, decode_capability_push(bytes)?)
+                    .await
             }
             PushTaskPayloadKind::Unspecified => Err(flare_err!(
                 ErrorCode::InvalidParameter,
@@ -370,12 +331,9 @@ impl MessageHandler for OnlinePushHandler {
         // 2. 获取上下文
         let ctx = &message.context.ctx;
         let user_id = &envelope.user_id;
-        let strategy = PushStrategy::AllDevices;
 
         // 3. 根据 payload_kind 路由
-        let result = self
-            .route_by_payload_kind(ctx, &envelope, user_id, strategy)
-            .await;
+        let result = self.route_by_payload_kind(ctx, &envelope, user_id).await;
 
         self.apply_route_result(&message, &envelope, result).await
     }
@@ -409,12 +367,7 @@ impl MessageHandler for OnlinePushHandler {
                     let first = group_entries[0];
                     let result = self
                         .gateway_push
-                        .push_message(
-                            &first.message.context.ctx,
-                            &first.envelope.user_id,
-                            PushStrategy::AllDevices,
-                            group.request,
-                        )
+                        .push_message(&first.message.context.ctx, MessagePush::from(group.request))
                         .await;
                     let route_result = self
                         .apply_group_route_result(&group_entries, result)
@@ -443,7 +396,6 @@ impl MessageHandler for OnlinePushHandler {
                         &entry.message.context.ctx,
                         &entry.envelope,
                         &entry.envelope.user_id,
-                        PushStrategy::AllDevices,
                     )
                     .await;
                 let route_result = self
@@ -471,7 +423,6 @@ impl MessageHandler for OnlinePushHandler {
                     &entry.message.context.ctx,
                     &entry.envelope,
                     &entry.envelope.user_id,
-                    PushStrategy::AllDevices,
                 )
                 .await;
             results[entry.index] = self
@@ -514,6 +465,7 @@ impl OnlinePushConsumerFactory {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use flare_grpc_proto::access_gateway::PushAckRequest;
     use flare_im_core_contracts::event::encode_push_task;
     use flare_im_server_runtime::Context;
     use flare_im_server_runtime::mq::consumer::{ContentType, MessageContext};
@@ -754,7 +706,12 @@ mod tests {
         );
         let producer = Arc::new(CountingProducer::default());
         let handler = OnlinePushHandler::new(
-            Arc::new(GatewayPushExecutor::new(Arc::new(online), router)),
+            Arc::new(GatewayPushExecutor::new(
+                Arc::new(online),
+                Arc::new(crate::infrastructure::rpc::GatewayRouterDelivery::new(
+                    router,
+                )),
+            )),
             Arc::new(DlqPublisher::from_producer(
                 producer.clone(),
                 "flare.im.dlq.push",
@@ -814,7 +771,9 @@ mod tests {
         let handler = OnlinePushHandler::new(
             Arc::new(GatewayPushExecutor::new(
                 Arc::new(crate::infrastructure::rpc::OnlineServiceClient::from_channel(unused)),
-                flare_im_core_service_kit::gateway::GatewayRouter::new(Default::default()),
+                Arc::new(crate::infrastructure::rpc::GatewayRouterDelivery::new(
+                    flare_im_core_service_kit::gateway::GatewayRouter::new(Default::default()),
+                )),
             )),
             Arc::new(DlqPublisher::from_producer(
                 Arc::new(CountingProducer::default()),
@@ -892,7 +851,9 @@ mod redelivery_tests {
     };
     use flare_grpc_proto::access_gateway::{
         DeliverToConversationRequest, GetUserConnectionsRequest, GetUserConnectionsResponse,
-        PushAckResponse, PushNotificationResponse, PushResponse, RelayRealtimeControlRequest,
+        PushAckRequest, PushAckResponse, PushCapabilityRequest, PushCustomRequest,
+        PushEventRequest, PushNotificationRequest, PushNotificationResponse, PushResponse,
+        RelayRealtimeControlRequest,
     };
     use flare_im_core_service_kit::gateway::{GatewayRouter, GatewayRouterConfig};
     use flare_im_core_service_kit::push_delivery::{
@@ -1184,7 +1145,12 @@ mod redelivery_tests {
         );
         let handler_dlq = Arc::new(CountingProducer::default());
         let online_handler = OnlinePushConsumerFactory::create_handler(
-            Arc::new(GatewayPushExecutor::new(Arc::new(online), router)),
+            Arc::new(GatewayPushExecutor::new(
+                Arc::new(online),
+                Arc::new(crate::infrastructure::rpc::GatewayRouterDelivery::new(
+                    router,
+                )),
+            )),
             Arc::new(DlqPublisher::from_producer(
                 handler_dlq.clone(),
                 "flare.im.dlq.push",

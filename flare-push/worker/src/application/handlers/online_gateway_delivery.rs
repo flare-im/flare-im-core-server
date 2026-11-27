@@ -4,25 +4,17 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use flare_grpc_proto::access_gateway::{
-    ConversationEventsDelivery, ConversationMessagesDelivery, ConversationWatermarkPing,
-    DeliverToConversationRequest, PushAckRequest, PushCapabilityRequest, PushCustomRequest,
-    PushEventRequest, PushMessageRequest, PushNotificationRequest,
-    deliver_to_conversation_request::Payload as DeliverPayload,
-};
-use flare_grpc_proto::signaling::online::DeviceInfo;
-use flare_grpc_proto::signaling::router::PushStrategy;
 use flare_im_core_contracts::Ctx;
 use flare_im_server_runtime::error::{ErrorCode, FlareError, Result, map_infra_error};
 use flare_proto::common::{Event, Message};
 
-use flare_im_core_service_kit::gateway::{GatewayRouter, GatewayRouterTrait};
-
-use crate::domain::model::GatewayPushTarget;
-use crate::domain::ports::OnlineDevicePort;
+use crate::domain::model::{
+    CapabilityPush, ConversationDelivery, ConversationPayload, DirectPush, EventPush,
+    GatewayPushTarget, MessagePush, OnlineDevice,
+};
+use crate::domain::ports::{GatewayDeliveryPort, OnlineDevicePort};
 use crate::domain::push_routing::{
-    merge_push_ack_for_gateway, merge_push_custom_for_gateway, merge_push_notification_for_gateway,
-    partition_targets_by_gateway, select_push_targets,
+    gateway_audience, partition_targets_by_gateway, select_push_targets,
 };
 
 const DEFAULT_DEVICE_ROUTE_CACHE_TTL: Duration = Duration::from_secs(5);
@@ -31,21 +23,21 @@ const DEVICE_ROUTE_CACHE_TTL_ENV: &str = "FLARE_CORE_PUSH_DEVICE_ROUTE_CACHE_TTL
 
 pub struct GatewayPushExecutor {
     online: Arc<dyn OnlineDevicePort>,
-    gateway_router: Arc<GatewayRouter>,
+    gateway: Arc<dyn GatewayDeliveryPort>,
     device_cache: tokio::sync::Mutex<HashMap<String, CachedDevices>>,
 }
 
 #[derive(Clone)]
 struct CachedDevices {
-    devices: Vec<DeviceInfo>,
+    devices: Vec<OnlineDevice>,
     expires_at: Instant,
 }
 
 impl GatewayPushExecutor {
-    pub fn new(online: Arc<dyn OnlineDevicePort>, gateway_router: Arc<GatewayRouter>) -> Self {
+    pub fn new(online: Arc<dyn OnlineDevicePort>, gateway: Arc<dyn GatewayDeliveryPort>) -> Self {
         Self {
             online,
-            gateway_router,
+            gateway,
             device_cache: tokio::sync::Mutex::new(HashMap::new()),
         }
     }
@@ -70,7 +62,7 @@ impl GatewayPushExecutor {
         &self,
         core: &flare_im_server_runtime::context::Context,
         target_user_id: &str,
-    ) -> Result<Vec<DeviceInfo>> {
+    ) -> Result<Vec<OnlineDevice>> {
         let tenant_id = core
             .tenant_id()
             .ok_or_else(|| FlareError::system("push device lookup requires tenant"))?;
@@ -117,9 +109,8 @@ impl GatewayPushExecutor {
         &self,
         core: &flare_im_server_runtime::context::Context,
         target_user_id: &str,
-    ) -> Result<Vec<DeviceInfo>> {
-        let devices_resp = self
-            .online
+    ) -> Result<Vec<OnlineDevice>> {
+        self.online
             .list_user_devices(core, target_user_id)
             .await
             .map_err(|e| {
@@ -128,20 +119,12 @@ impl GatewayPushExecutor {
                     ErrorCode::ServiceUnavailable,
                     "Failed to list user devices",
                 )
-            })?;
-        Ok(devices_resp.devices)
+            })
     }
 
     /// 统一读扩散：**不再解析收件人/按用户分网关**。按 conversation_id 分组（同批可能含多会话），
-    /// 每会话经 [`GatewayRouter::broadcast_deliver_to_conversation`] 广播到所有网关节点，各节点用
-    /// 本地会话订阅表过滤投递（O(在线/节点)，与群人数无关）。`target_user_id`/`strategy` 在读扩散下不再需要。
-    pub async fn push_message(
-        &self,
-        ctx: &Ctx,
-        _target_user_id: &str,
-        _strategy: PushStrategy,
-        push: PushMessageRequest,
-    ) -> Result<()> {
+    /// 每会话广播到所有网关节点，各节点用本地会话订阅表过滤投递（O(在线/节点)，与群人数无关）。
+    pub async fn push_message(&self, ctx: &Ctx, push: MessagePush) -> Result<()> {
         if push.messages.is_empty() {
             return Err(flare_im_server_runtime::error::ErrorBuilder::new(
                 ErrorCode::InvalidParameter,
@@ -162,32 +145,20 @@ impl GatewayPushExecutor {
                 tracing::warn!("PushMessage: skip message batch with empty conversation_id");
                 continue;
             }
-            let request = DeliverToConversationRequest {
+            let delivery = ConversationDelivery {
                 conversation_id,
                 options: push.options.clone(),
-                payload: Some(DeliverPayload::Messages(ConversationMessagesDelivery {
-                    messages,
-                })),
+                payload: ConversationPayload::Messages(messages),
             };
-            self.gateway_router
-                .broadcast_deliver_to_conversation(ctx, request)
-                .await?;
+            self.gateway.deliver_to_conversation(ctx, delivery).await?;
         }
         Ok(())
     }
 
-    /// 统一读扩散：**不再解析收件人/按用户分网关**。按 conversation_id 分组事件，
-    /// 每会话经 [`GatewayRouter::broadcast_deliver_to_conversation`] 广播 `EventEnvelope` 到所有网关节点，
+    /// 统一读扩散：按 conversation_id 分组事件，每会话广播一次 `EventEnvelope` 到所有网关节点，
     /// 各节点用本地会话订阅表过滤投递（O(在线/节点)，与群人数无关）。群消息主路径（消息经 EventEnvelope 下行）。
-    /// `target_user_id`/`strategy` 在读扩散下不再需要。
-    pub async fn push_event(
-        &self,
-        ctx: &Ctx,
-        _target_user_id: &str,
-        _strategy: PushStrategy,
-        push: PushEventRequest,
-    ) -> Result<()> {
-        // 纯 ping（events 空）：按 request.conversation_id 广播一次水位 ping。
+    pub async fn push_event(&self, ctx: &Ctx, push: EventPush) -> Result<()> {
+        // 纯 ping（events 空）：按 conversation_id 广播一次水位 ping。
         if push.events.is_empty() {
             let conversation_id = push.conversation_id.trim().to_string();
             if conversation_id.is_empty() || push.max_conversation_seq == 0 {
@@ -197,19 +168,16 @@ impl GatewayPushExecutor {
                 )
                 .build_error());
             }
-            let request = DeliverToConversationRequest {
+            let delivery = ConversationDelivery {
                 conversation_id,
-                options: push.options.clone(),
-                payload: Some(DeliverPayload::Ping(ConversationWatermarkPing {
+                options: push.options,
+                payload: ConversationPayload::Ping {
                     max_conversation_seq: push.max_conversation_seq,
-                    delivery_mode: push.delivery_mode,
+                    delivery: push.delivery,
                     inline_events_truncated: push.inline_events_truncated,
-                })),
+                },
             };
-            self.gateway_router
-                .broadcast_deliver_to_conversation(ctx, request)
-                .await?;
-            return Ok(());
+            return self.gateway.deliver_to_conversation(ctx, delivery).await;
         }
 
         // 有 events：按 conversation_id 分组（同批可能含多会话），每会话广播一次。
@@ -226,45 +194,39 @@ impl GatewayPushExecutor {
                 tracing::warn!("PushEvent: skip event batch with empty conversation_id");
                 continue;
             }
-            let request = DeliverToConversationRequest {
+            let delivery = ConversationDelivery {
                 conversation_id,
                 options: push.options.clone(),
-                payload: Some(DeliverPayload::Events(ConversationEventsDelivery {
+                payload: ConversationPayload::Events {
                     events,
-                    delivery_mode: push.delivery_mode,
+                    delivery: push.delivery,
                     inline_events_truncated: push.inline_events_truncated,
-                })),
+                },
             };
-            self.gateway_router
-                .broadcast_deliver_to_conversation(ctx, request)
-                .await?;
+            self.gateway.deliver_to_conversation(ctx, delivery).await?;
         }
         Ok(())
     }
 
-    pub async fn push_notification(
+    /// 通知、ACK、自定义数据：查目标用户的在线设备，按所在网关分组逐个直推。
+    pub async fn push_direct(
         &self,
         ctx: &Ctx,
         target_user_id: &str,
-        strategy: PushStrategy,
-        push: PushNotificationRequest,
+        push: DirectPush,
     ) -> Result<()> {
         let core = ctx.as_ref();
         let devices = self.list_user_devices_cached(core, target_user_id).await?;
-        let targets = select_push_targets(&devices, target_user_id, strategy)?;
-        let targets = retain_routable_targets(&self.gateway_router, targets).await;
+        let targets = select_push_targets(&devices, target_user_id);
+        let targets = retain_routable_targets(self.gateway.as_ref(), targets).await;
         let by_gw = partition_targets_by_gateway(&targets);
         let mut success_count = 0usize;
         let mut failure_count = 0usize;
         let mut first_error = None::<(String, ErrorCode)>;
         for (gid, ts) in by_gw {
-            let push_g = merge_push_notification_for_gateway(push.clone(), &ts);
-            match self
-                .gateway_router
-                .route_push_notification(&gid, push_g)
-                .await
-            {
-                Ok(_) => success_count += 1,
+            let audience = gateway_audience(&push.user_ids, &ts);
+            match self.gateway.deliver_direct(&gid, &push, audience).await {
+                Ok(()) => success_count += 1,
                 Err(error) => {
                     failure_count += 1;
                     let code = Self::route_failure_code(&error);
@@ -272,8 +234,9 @@ impl GatewayPushExecutor {
                     tracing::warn!(
                         target_user_id,
                         gateway_id = %gid,
+                        kind = ?push.kind,
                         error = %error,
-                        "Skipping failed gateway route for push notification"
+                        "Skipping failed gateway route for direct push"
                     );
                 }
             }
@@ -282,69 +245,18 @@ impl GatewayPushExecutor {
             && let Some((error, code)) = first_error
         {
             return Err(Self::map_route_failure(
-                flare_im_server_runtime::error::FlareError::system((error).to_string()),
+                FlareError::system(error),
                 code,
-                "Failed to route push notification",
+                "Failed to route direct push",
             ));
         }
         if failure_count > 0 {
             tracing::warn!(
                 target_user_id,
+                kind = ?push.kind,
                 success_gateway_count = success_count,
                 failed_gateway_count = failure_count,
-                "Push notification completed with stale or failed gateway routes"
-            );
-        }
-        Ok(())
-    }
-
-    pub async fn push_ack(
-        &self,
-        ctx: &Ctx,
-        target_user_id: &str,
-        strategy: PushStrategy,
-        push: PushAckRequest,
-    ) -> Result<()> {
-        let core = ctx.as_ref();
-        let devices = self.list_user_devices_cached(core, target_user_id).await?;
-        let targets = select_push_targets(&devices, target_user_id, strategy)?;
-        let targets = retain_routable_targets(&self.gateway_router, targets).await;
-        let by_gw = partition_targets_by_gateway(&targets);
-        let mut success_count = 0usize;
-        let mut failure_count = 0usize;
-        let mut first_error = None::<(String, ErrorCode)>;
-        for (gid, ts) in by_gw {
-            let push_g = merge_push_ack_for_gateway(push.clone(), &ts);
-            match self.gateway_router.route_push_ack(&gid, push_g).await {
-                Ok(_) => success_count += 1,
-                Err(error) => {
-                    failure_count += 1;
-                    let code = Self::route_failure_code(&error);
-                    first_error.get_or_insert_with(|| (error.to_string(), code));
-                    tracing::warn!(
-                        target_user_id,
-                        gateway_id = %gid,
-                        error = %error,
-                        "Skipping failed gateway route for push ack"
-                    );
-                }
-            }
-        }
-        if success_count == 0
-            && let Some((error, code)) = first_error
-        {
-            return Err(Self::map_route_failure(
-                flare_im_server_runtime::error::FlareError::system((error).to_string()),
-                code,
-                "Failed to route push ack",
-            ));
-        }
-        if failure_count > 0 {
-            tracing::warn!(
-                target_user_id,
-                success_gateway_count = success_count,
-                failed_gateway_count = failure_count,
-                "Push ack completed with stale or failed gateway routes"
+                "Direct push completed with stale or failed gateway routes"
             );
         }
         Ok(())
@@ -353,72 +265,16 @@ impl GatewayPushExecutor {
     /// A plugin realtime packet: broadcast to every gateway node, each of which writes it to the
     /// listed users' own connections. At most once: past its expiry it is dropped, and a failed
     /// node is skipped rather than retried (a redelivered packet would arrive twice).
-    pub async fn push_capability(&self, ctx: &Ctx, push: PushCapabilityRequest) -> Result<()> {
-        if capability_expired(&push, chrono::Utc::now().timestamp_millis()) {
+    pub async fn push_capability(&self, ctx: &Ctx, push: CapabilityPush) -> Result<()> {
+        if push.expired_at(chrono::Utc::now().timestamp_millis()) {
             tracing::debug!(
-                user_count = push.user_ids.len(),
+                user_count = push.user_count,
                 "Dropping expired capability packet"
             );
             return Ok(());
         }
-        if let Err(error) = self
-            .gateway_router
-            .broadcast_push_capability(ctx, push)
-            .await
-        {
+        if let Err(error) = self.gateway.broadcast_capability(ctx, push).await {
             tracing::warn!(%error, "Capability packet not delivered (dropped)");
-        }
-        Ok(())
-    }
-
-    pub async fn push_custom(
-        &self,
-        ctx: &Ctx,
-        target_user_id: &str,
-        strategy: PushStrategy,
-        push: PushCustomRequest,
-    ) -> Result<()> {
-        let core = ctx.as_ref();
-        let devices = self.list_user_devices_cached(core, target_user_id).await?;
-        let targets = select_push_targets(&devices, target_user_id, strategy)?;
-        let targets = retain_routable_targets(&self.gateway_router, targets).await;
-        let by_gw = partition_targets_by_gateway(&targets);
-        let mut success_count = 0usize;
-        let mut failure_count = 0usize;
-        let mut first_error = None::<(String, ErrorCode)>;
-        for (gid, ts) in by_gw {
-            let push_g = merge_push_custom_for_gateway(push.clone(), &ts);
-            match self.gateway_router.route_push_custom(&gid, push_g).await {
-                Ok(_) => success_count += 1,
-                Err(error) => {
-                    failure_count += 1;
-                    let code = Self::route_failure_code(&error);
-                    first_error.get_or_insert_with(|| (error.to_string(), code));
-                    tracing::warn!(
-                        target_user_id,
-                        gateway_id = %gid,
-                        error = %error,
-                        "Skipping failed gateway route for push custom"
-                    );
-                }
-            }
-        }
-        if success_count == 0
-            && let Some((error, code)) = first_error
-        {
-            return Err(Self::map_route_failure(
-                flare_im_server_runtime::error::FlareError::system((error).to_string()),
-                code,
-                "Failed to route push custom",
-            ));
-        }
-        if failure_count > 0 {
-            tracing::warn!(
-                target_user_id,
-                success_gateway_count = success_count,
-                failed_gateway_count = failure_count,
-                "Push custom completed with stale or failed gateway routes"
-            );
         }
         Ok(())
     }
@@ -428,7 +284,7 @@ impl GatewayPushExecutor {
 /// 网关 Nack 重投；离线通道由 push-server 依据 Online 在线状态决定（Online 清扫器会在网关宕机后
 /// 移除这些会话）。全部设备都在死网关上时与「没有在线设备」同一结果。
 async fn retain_routable_targets(
-    router: &GatewayRouter,
+    router: &dyn GatewayDeliveryPort,
     targets: Vec<GatewayPushTarget>,
 ) -> Vec<GatewayPushTarget> {
     let mut verdicts: HashMap<String, bool> = HashMap::new();
@@ -456,13 +312,6 @@ async fn retain_routable_targets(
     routable
 }
 
-/// `options.expire_at_ms > 0` and already reached.
-fn capability_expired(push: &PushCapabilityRequest, now_ms: i64) -> bool {
-    push.options
-        .as_ref()
-        .is_some_and(|options| options.expire_at_ms > 0 && now_ms >= options.expire_at_ms)
-}
-
 fn device_route_cache_ttl() -> Duration {
     std::env::var(DEVICE_ROUTE_CACHE_TTL_ENV)
         .ok()
@@ -474,20 +323,18 @@ fn device_route_cache_ttl() -> Duration {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::model::GatewayAudience;
 
     #[test]
     fn capability_packets_expire_at_their_deadline_only() {
-        let push = |expire_at_ms| PushCapabilityRequest {
-            options: Some(flare_grpc_proto::access_gateway::PushOptions {
-                expire_at_ms,
-                ..Default::default()
-            }),
-            ..Default::default()
+        let push = |expire_at_ms| CapabilityPush {
+            user_count: 1,
+            expire_at_ms,
+            encoded: Vec::new(),
         };
-        assert!(!capability_expired(&push(0), 10));
-        assert!(!capability_expired(&push(11), 10));
-        assert!(capability_expired(&push(10), 10));
-        assert!(!capability_expired(&PushCapabilityRequest::default(), 10));
+        assert!(!push(0).expired_at(10));
+        assert!(!push(11).expired_at(10));
+        assert!(push(10).expired_at(10));
     }
 
     #[test]
@@ -504,13 +351,22 @@ mod tests {
     struct DeadGateways(&'static [&'static str]);
 
     #[async_trait::async_trait]
-    impl flare_im_core_service_kit::gateway::lease::GatewayLeaseSource for DeadGateways {
-        async fn lookup(&self, gateway_id: &str) -> redis::RedisResult<(bool, bool)> {
-            Ok((true, !self.0.contains(&gateway_id)))
+    impl GatewayDeliveryPort for DeadGateways {
+        async fn is_gateway_routable(&self, gateway_id: &str) -> bool {
+            !self.0.contains(&gateway_id)
+        }
+        async fn deliver_direct(&self, _: &str, _: &DirectPush, _: GatewayAudience) -> Result<()> {
+            Ok(())
+        }
+        async fn deliver_to_conversation(&self, _: &Ctx, _: ConversationDelivery) -> Result<()> {
+            Ok(())
+        }
+        async fn broadcast_capability(&self, _: &Ctx, _: CapabilityPush) -> Result<()> {
+            Ok(())
         }
     }
 
-    /// 死网关（租约缺失）上的设备不再投递；没挂租约探针时一律照常投递。
+    /// 死网关（租约缺失）上的设备不再投递。
     #[tokio::test]
     async fn devices_on_gateways_without_lease_are_dropped_from_online_routing() {
         let target = |device: &str, gateway: &str| GatewayPushTarget {
@@ -524,17 +380,14 @@ mod tests {
             target("pad", "gw-dead"),
         ];
 
-        let router = GatewayRouter::new(Default::default());
-        let kept = retain_routable_targets(&router, targets.clone()).await;
-        assert_eq!(kept.len(), 3, "no probe: every device stays routable");
+        let kept = retain_routable_targets(&DeadGateways(&[]), targets.clone()).await;
+        assert_eq!(
+            kept.len(),
+            3,
+            "every gateway alive: every device stays routable"
+        );
 
-        router.attach_lease_probe(Arc::new(
-            flare_im_core_service_kit::gateway::lease::GatewayLeaseProbe::new(
-                Arc::new(DeadGateways(&["gw-dead"])),
-                flare_im_core_service_kit::gateway::lease::LEASE_PROBE_CACHE_TTL,
-            ),
-        ));
-        let kept = retain_routable_targets(&router, targets).await;
+        let kept = retain_routable_targets(&DeadGateways(&["gw-dead"]), targets).await;
         let devices: Vec<&str> = kept.iter().map(|t| t.device_id.as_str()).collect();
         assert_eq!(devices, vec!["pc"]);
     }
