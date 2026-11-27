@@ -35,12 +35,12 @@ use crate::infrastructure::persistence::PostgresConversationRepository;
 use crate::infrastructure::persistence::redis_presence::RedisPresenceRepository;
 use crate::interface::grpc::ConversationGrpcHandler;
 
-mod unread;
-use unread::*;
-mod receipts;
-mod member_views;
-mod member_settings;
-mod recent_unread;
+mod unread_tests;
+use unread_tests::*;
+mod member_settings_tests;
+mod member_views_tests;
+mod receipts_tests;
+mod recent_unread_tests;
 
 /// The production adapters, assembled here as bootstrap does.
 type Adapters = (

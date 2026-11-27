@@ -1,7 +1,7 @@
 //! 踢出与吊销时撤销推送绑定。
 
-use super::device_state::{RevocationTarget, user_ctx};
-use super::kicks::kick_device_req;
+use super::device_state_tests::{RevocationTarget, user_ctx};
+use super::kicks_tests::kick_device_req;
 use super::*;
 
 pub(super) fn revocation_target(

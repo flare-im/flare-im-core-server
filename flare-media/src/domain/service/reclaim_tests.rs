@@ -8,14 +8,14 @@ use crate::infrastructure::conversation::memory_session::MemoryUploadSessionStor
 use flare_grpc_proto::media::UploadFileMetadata;
 use std::sync::{Arc, Mutex};
 
-#[path = "reclaim_tests/direct_upload.rs"]
-mod direct_upload;
-#[path = "reclaim_tests/expiry.rs"]
-mod expiry;
-#[path = "reclaim_tests/races.rs"]
-mod races;
-#[path = "reclaim_tests/retries.rs"]
-mod retries;
+#[path = "reclaim_tests/direct_upload_tests.rs"]
+mod direct_upload_tests;
+#[path = "reclaim_tests/expiry_tests.rs"]
+mod expiry_tests;
+#[path = "reclaim_tests/races_tests.rs"]
+mod races_tests;
+#[path = "reclaim_tests/retries_tests.rs"]
+mod retries_tests;
 
 const STORAGE_UPLOAD_ID: &str = "storage-upload-1";
 

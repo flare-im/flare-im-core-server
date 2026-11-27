@@ -1,6 +1,6 @@
 //! 元数据或会话存储失败后的重试与幂等完成。
 
-use super::direct_upload::commit_all_parts;
+use super::direct_upload_tests::commit_all_parts;
 use super::*;
 
 /// 元数据端口：前 `fail_saves` 次登记失败（数据库暂时不可用），其余照常；`saves` 计成功

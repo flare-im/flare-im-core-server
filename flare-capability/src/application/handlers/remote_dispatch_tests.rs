@@ -23,8 +23,8 @@ use std::sync::Mutex;
 use tonic::metadata::MetadataMap;
 use tonic::{Request, Status};
 
-#[path = "remote_dispatch_tests/ui_catalog.rs"]
-mod ui_catalog;
+#[path = "remote_dispatch_tests/ui_catalog_tests.rs"]
+mod ui_catalog_tests;
 
 struct Projection(Mutex<Option<PluginRuntimeSnapshot>>);
 #[async_trait::async_trait]
@@ -387,11 +387,11 @@ async fn authorization_storage_wait_is_bounded_by_dispatch_deadline() {
 }
 
 #[cfg(test)]
-#[path = "remote_dispatch_tests/plugin_state_and_catalog.rs"]
-mod plugin_state_and_catalog;
+#[path = "remote_dispatch_tests/plugin_state_and_catalog_tests.rs"]
+mod plugin_state_and_catalog_tests;
 
 /// The application side of the port: a scripted endpoint (no transport) answers each reply kind,
 /// and the dispatch result is what the gRPC path gave before.
 #[cfg(test)]
-#[path = "remote_dispatch_tests/invocation_port.rs"]
-mod invocation_port;
+#[path = "remote_dispatch_tests/invocation_port_tests.rs"]
+mod invocation_port_tests;

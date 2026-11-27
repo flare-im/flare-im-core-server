@@ -1,7 +1,7 @@
 //! 并发完成、续租与被超车的完成。
 
-use super::direct_upload::commit_all_parts;
-use super::retries::{FlakyMetadata, fixture_counting_saves};
+use super::direct_upload_tests::commit_all_parts;
+use super::retries_tests::{FlakyMetadata, fixture_counting_saves};
 use super::*;
 
 /// 会话端口：`race` 设了就在下一次读会话之后、把一次分片提交写进存储（模拟在完成读出会话

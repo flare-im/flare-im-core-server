@@ -18,10 +18,10 @@ use tonic::Code;
 
 use super::*;
 
-mod admin_reads;
-mod binding_revocation;
-mod device_state;
-mod kicks;
+mod admin_reads_tests;
+mod binding_revocation_tests;
+mod device_state_tests;
+mod kicks_tests;
 
 /// 测试部署信任的业务集成服务身份。
 const INTEGRATION: &str = "business-integration";
