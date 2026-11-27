@@ -15,6 +15,7 @@
 //! a notification that is already late. The hold is bounded (devices, and collapse keys per
 //! device); when it is full the task is not held and the broker redelivers it instead.
 
+use flare_im_core_contracts::domain::push_task::{AlertClass, PushDisposition, PushTask};
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -23,8 +24,6 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::domain::push_policy::device_digest_collapse_key;
-use flare_proto::PushTaskEnvelope;
-use flare_proto::common::{AlertClass, PushDisposition};
 use futures::StreamExt;
 use sha2::{Digest, Sha256};
 use tokio::sync::oneshot;
@@ -85,7 +84,7 @@ struct DeviceKey {
 }
 
 impl DeviceKey {
-    fn of(task: &PushTaskEnvelope) -> Self {
+    fn of(task: &PushTask) -> Self {
         Self {
             tenant_id: task.tenant_id.clone(),
             user_id: task.user_id.clone(),
@@ -97,7 +96,7 @@ impl DeviceKey {
 /// The newest held task of one collapse key.
 #[derive(Debug, Clone)]
 struct HeldTask {
-    task: PushTaskEnvelope,
+    task: PushTask,
     arrival: u64,
     /// A task held under this key would have rung (loud or digest) and no clear came after it.
     rang: bool,
@@ -106,7 +105,7 @@ struct HeldTask {
 }
 
 impl HeldTask {
-    fn new(task: PushTaskEnvelope, arrival: u64) -> Self {
+    fn new(task: PushTask, arrival: u64) -> Self {
         let rang = rings(&task);
         Self {
             ring_expire_at: if rang { expiry(&task) } else { None },
@@ -133,7 +132,7 @@ impl HeldTask {
         self.expire_at().is_some_and(|at| at <= now_ms)
     }
 
-    fn remember_ring(&mut self, task: &PushTaskEnvelope) {
+    fn remember_ring(&mut self, task: &PushTask) {
         self.rang = true;
         self.ring_expire_at = later(self.ring_expire_at, expiry(task));
     }
@@ -170,7 +169,7 @@ impl HeldDevice {
     /// rang; a loud task remembers it even when a newer task is held.
     fn hold(
         &mut self,
-        task: PushTaskEnvelope,
+        task: PushTask,
         arrival: u64,
         max_keys: usize,
     ) -> Result<(), CoalescerFull> {
@@ -224,7 +223,7 @@ impl HeldDevice {
     }
 
     /// Remove the held tasks whose expiry passed and return them (for the trace).
-    fn drop_expired(&mut self, now_ms: i64) -> Vec<PushTaskEnvelope> {
+    fn drop_expired(&mut self, now_ms: i64) -> Vec<PushTask> {
         let expired: Vec<String> = self
             .slots
             .iter()
@@ -239,7 +238,7 @@ impl HeldDevice {
     }
 
     /// The one task this device gets. `None` when nothing is held.
-    fn merged(&self, device: &DeviceKey) -> Option<PushTaskEnvelope> {
+    fn merged(&self, device: &DeviceKey) -> Option<PushTask> {
         // The badge is absolute: the newest one known is the right one.
         let badge = self
             .slots
@@ -299,7 +298,7 @@ impl HeldDevice {
         }
         let mut task = newest_alert.task.clone();
         if newest_alert.upgrades() {
-            task.disposition = PushDisposition::Loud as i32;
+            task.disposition = PushDisposition::Loud;
             task.expire_at = newest_alert.expire_at();
         }
         task.badge = badge.or(task.badge);
@@ -314,7 +313,7 @@ impl HeldDevice {
         conversations: u32,
         messages: u32,
         badge: Option<u32>,
-    ) -> PushTaskEnvelope {
+    ) -> PushTask {
         // The payload decides whether the digest may ring (the message's own sound setting):
         // take it from the newest task that would have rung.
         let ringing = alerts
@@ -325,7 +324,7 @@ impl HeldDevice {
             .unwrap_or(newest);
         let collapse_key =
             device_digest_collapse_key(&device.tenant_id, &device.user_id, &device.device_id);
-        coalesced(PushTaskEnvelope {
+        coalesced(PushTask {
             user_id: device.user_id.clone(),
             message_id: newest.task.message_id.clone(),
             // A digest spans conversations: a tap opens the conversation list.
@@ -344,8 +343,8 @@ impl HeldDevice {
             idempotency_key: self.digest_identity(device),
             thread_key: collapse_key.clone(),
             collapse_key,
-            disposition: PushDisposition::Digest as i32,
-            alert_class: AlertClass::Normal as i32,
+            disposition: PushDisposition::Digest,
+            alert_class: AlertClass::Normal,
             count: messages,
             badge,
             // Seqs of different conversations do not compare.
@@ -444,7 +443,7 @@ impl DigestCoalescer {
     pub fn absorb(
         &self,
         ctx: &Ctx,
-        task: &PushTaskEnvelope,
+        task: &PushTask,
         vendor: Vendor,
         ready_at: Instant,
         binding: Option<BindingKey>,
@@ -611,7 +610,7 @@ impl DigestCoalescer {
 
 /// The collapse key a task is held under. A task without one (a notice outside any
 /// conversation) never replaces another: it gets a key of its own.
-fn slot_key(task: &PushTaskEnvelope) -> String {
+fn slot_key(task: &PushTask) -> String {
     if !task.collapse_key.is_empty() {
         task.collapse_key.clone()
     } else if !task.idempotency_key.is_empty() {
@@ -623,13 +622,13 @@ fn slot_key(task: &PushTaskEnvelope) -> String {
 
 /// Whether `incoming` replaces `held` under the same key: unless it represents an older message
 /// of the conversation.
-fn supersedes(incoming: &PushTaskEnvelope, held: &PushTaskEnvelope) -> bool {
+fn supersedes(incoming: &PushTask, held: &PushTask) -> bool {
     incoming.conversation_seq == 0
         || held.conversation_seq == 0
         || incoming.conversation_seq >= held.conversation_seq
 }
 
-fn rings(task: &PushTaskEnvelope) -> bool {
+fn rings(task: &PushTask) -> bool {
     matches!(
         task_disposition(task),
         Some(PushDisposition::Loud | PushDisposition::Digest)
@@ -637,7 +636,7 @@ fn rings(task: &PushTaskEnvelope) -> bool {
 }
 
 /// A notification the user sees (or one that replaces it).
-fn shows(task: &PushTaskEnvelope) -> bool {
+fn shows(task: &PushTask) -> bool {
     matches!(
         task_disposition(task),
         Some(
@@ -649,11 +648,11 @@ fn shows(task: &PushTaskEnvelope) -> bool {
     )
 }
 
-fn is_digest(task: &PushTaskEnvelope) -> bool {
+fn is_digest(task: &PushTask) -> bool {
     task_disposition(task) == Some(PushDisposition::Digest)
 }
 
-fn expiry(task: &PushTaskEnvelope) -> Option<i64> {
+fn expiry(task: &PushTask) -> Option<i64> {
     task.expire_at.filter(|at| *at > 0)
 }
 
@@ -664,14 +663,14 @@ fn later(a: Option<i64>, b: Option<i64>) -> Option<i64> {
     }
 }
 
-fn coalesced(mut task: PushTaskEnvelope) -> PushTaskEnvelope {
+fn coalesced(mut task: PushTask) -> PushTask {
     task.headers
         .insert(COALESCED_TASK_HEADER.to_string(), "1".to_string());
     task
 }
 
 /// Whether delivery is handling a task the coalescer built.
-pub fn is_coalesced_task(task: &PushTaskEnvelope) -> bool {
+pub fn is_coalesced_task(task: &PushTask) -> bool {
     task.headers.contains_key(COALESCED_TASK_HEADER)
 }
 
@@ -696,8 +695,8 @@ mod tests {
         disposition: PushDisposition,
         seq: u64,
         count: u32,
-    ) -> PushTaskEnvelope {
-        PushTaskEnvelope {
+    ) -> PushTask {
+        PushTask {
             tenant_id: "t1".into(),
             user_id: "u1".into(),
             device_id: "d1".into(),
@@ -705,11 +704,11 @@ mod tests {
             message_id: format!("{conversation}-{seq}"),
             collapse_key: collapse.into(),
             thread_key: collapse.into(),
-            disposition: disposition as i32,
-            alert_class: AlertClass::Normal as i32,
+            disposition: disposition,
+            alert_class: AlertClass::Normal,
             conversation_seq: seq,
             count,
-            idempotency_key: format!("{collapse}-{seq}-{}", disposition as i32),
+            idempotency_key: format!("{collapse}-{seq}-{}", disposition.wire()),
             expire_at: Some(i64::MAX),
             ..Default::default()
         }
@@ -723,7 +722,7 @@ mod tests {
         )
     }
 
-    fn held_task(coalescer: &DigestCoalescer) -> Option<PushTaskEnvelope> {
+    fn held_task(coalescer: &DigestCoalescer) -> Option<PushTask> {
         let held = coalescer.lock();
         let key = DeviceKey {
             tenant_id: "t1".into(),
@@ -733,7 +732,7 @@ mod tests {
         held.get(&key).and_then(|device| device.merged(&key))
     }
 
-    fn absorb(coalescer: &DigestCoalescer, task: &PushTaskEnvelope) -> Result<(), CoalescerFull> {
+    fn absorb(coalescer: &DigestCoalescer, task: &PushTask) -> Result<(), CoalescerFull> {
         coalescer.absorb(&Ctx::default(), task, Vendor::Fcm, Instant::now(), None)
     }
 
@@ -904,13 +903,13 @@ mod tests {
     }
 
     struct Target {
-        delivered: Mutex<Vec<PushTaskEnvelope>>,
+        delivered: Mutex<Vec<PushTask>>,
         throttled: bool,
     }
 
     #[async_trait::async_trait]
     impl OfflinePushExecutor for Target {
-        async fn deliver(&self, _: &Ctx, task: &PushTaskEnvelope) -> Result<(), FlareError> {
+        async fn deliver(&self, _: &Ctx, task: &PushTask) -> Result<(), FlareError> {
             self.delivered.lock().unwrap().push(task.clone());
             if self.throttled {
                 Err(crate::domain::vendor_delivery::throttled_error())

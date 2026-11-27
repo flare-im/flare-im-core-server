@@ -4,6 +4,7 @@
 //! 具体操作类型由事件 payload 中的字段定义
 
 pub mod main_queue_payload;
+pub mod push_task_codec;
 pub mod topic_envelope;
 pub mod types;
 
@@ -12,6 +13,7 @@ pub use main_queue_payload::{
     mq_envelope_for_main_queue_event_with_headers, mq_envelope_for_main_queue_message,
     mq_envelope_for_main_queue_message_with_headers,
 };
+pub use push_task_codec::{decode_push_task, encode_push_task};
 pub use topic_envelope::{
     CONVERSATION_UPDATE_TYPE_REMOVE, CONVERSATION_UPDATE_TYPE_SUMMARY,
     CONVERSATION_UPDATE_TYPE_UNREAD, EVENT_TYPE_CONVERSATION_ENSURE, EVENT_TYPE_MESSAGE_CREATED,

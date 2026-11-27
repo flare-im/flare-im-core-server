@@ -1,3 +1,4 @@
+use flare_im_core_contracts::domain::push_task::{AlertClass, PushDisposition, PushTask, PushTaskPayloadKind};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -243,7 +244,7 @@ fn member(conversation_id: &str) -> (&str, &str, NotifyPreference) {
     (conversation_id, "alice", NotifyPreference::default())
 }
 
-fn task_message(task: &PushTaskEnvelope) -> Message {
+fn task_message(task: &PushTask) -> Message {
     let mut request = access_gateway::PushMessageRequest::decode(task.push_payload.as_slice())
         .expect("catch-up payload decodes");
     assert_eq!(request.user_ids, vec!["alice".to_string()]);
@@ -374,11 +375,11 @@ async fn a_handoff_alerts_exactly_the_handed_off_device() {
     assert_eq!(first.user_id, "alice");
     assert_eq!(first.collapse_key, collapse_key);
     assert_eq!(first.thread_key, collapse_key);
-    assert_eq!(first.alert_class, AlertClass::Normal as i32);
-    assert_eq!(first.disposition, PushDisposition::Loud as i32);
+    assert_eq!(first.alert_class, AlertClass::Normal);
+    assert_eq!(first.disposition, PushDisposition::Loud);
     assert_eq!(first.count, 1);
     assert_eq!(first.badge, None);
-    assert_eq!(first.payload_kind, PushTaskPayloadKind::Message as i32);
+    assert_eq!(first.payload_kind, PushTaskPayloadKind::Message);
     assert!(first.expire_at.is_some());
     assert_eq!(
         first.idempotency_key,
@@ -599,7 +600,7 @@ async fn mention_only_follows_the_loaded_message() {
     let tasks = offline_tasks(&publisher);
     assert_eq!(tasks.len(), 1);
     assert_eq!(tasks[0].conversation_id, "conv-named");
-    assert_eq!(tasks[0].alert_class, AlertClass::Mention as i32);
+    assert_eq!(tasks[0].alert_class, AlertClass::Mention);
 }
 
 /// 自己从别的设备发的消息、以及本来就不提示的消息，不补提示。
@@ -672,8 +673,8 @@ async fn an_unloadable_message_still_alerts_with_a_generic_payload() {
         let generic = &tasks[1];
         assert_eq!(generic.message_id, "m-6");
         assert_eq!(generic.conversation_seq, 6);
-        assert_eq!(generic.alert_class, AlertClass::Normal as i32);
-        assert_eq!(generic.disposition, PushDisposition::Loud as i32);
+        assert_eq!(generic.alert_class, AlertClass::Normal);
+        assert_eq!(generic.disposition, PushDisposition::Loud);
         let placeholder = task_message(generic);
         assert_eq!(placeholder.server_id, "m-6");
         assert_eq!(placeholder.conversation_id, "conv-1");
@@ -745,7 +746,7 @@ async fn a_gateway_loss_alerts_conversations_with_new_unread_messages() {
         *recent.asks.lock().unwrap(),
         vec![("alice".to_string(), 1_000, GATEWAY_LOST_CANDIDATE_LIMIT)]
     );
-    let published: Vec<PushTaskEnvelope> = publisher
+    let published: Vec<PushTask> = publisher
         .offline
         .lock()
         .unwrap()
@@ -759,7 +760,7 @@ async fn a_gateway_loss_alerts_conversations_with_new_unread_messages() {
     assert_eq!(published[0].conversation_id, "conv-b");
     assert_eq!(published[0].message_id, "m-conv-b");
     assert_eq!(published[0].conversation_seq, 4);
-    assert_eq!(published[0].disposition, PushDisposition::Loud as i32);
+    assert_eq!(published[0].disposition, PushDisposition::Loud);
     assert_eq!(
         task_message(&published[0]),
         text_message("conv-b", "m-conv-b", 4, "bob")
@@ -1054,10 +1055,10 @@ async fn catch_up_alerts_go_through_the_gate_on_the_bulk_lane() {
 
     let sent = publisher.offline_with_lanes();
     assert!(sent.iter().all(|(_, lane)| *lane == OfflineLane::Bulk));
-    let dispositions: Vec<i32> = sent.iter().map(|(task, _)| task.disposition).collect();
+    let dispositions: Vec<PushDisposition> = sent.iter().map(|(task, _)| task.disposition).collect();
     assert_eq!(
         dispositions,
-        vec![PushDisposition::Loud as i32, PushDisposition::Quiet as i32],
+        vec![PushDisposition::Loud, PushDisposition::Quiet],
         "第一次响铃，重复的那次静默更新，下一条被合并"
     );
     assert!(sent.iter().all(|(task, _)| task.device_id == "alice-phone"));

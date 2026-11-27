@@ -1,10 +1,11 @@
+use flare_im_core_contracts::domain::push_task::{AlertClass, NotificationPreview, PushDisposition, PushTask, PushTaskPayloadKind};
 use super::*;
 use flare_proto::common::{
     Event, ImageContent, Message, MessageContent, MessageRetentionState, NotificationContent,
     OfflinePushInfo, PlaceholderContent, QuoteContent, RichTextContent, TextContent,
 };
 
-fn event_task(message: Message) -> PushTaskEnvelope {
+fn event_task(message: Message) -> PushTask {
     let req = PushEventRequest {
         events: vec![Event {
             r#type: flare_proto::common::EventType::EventMessage as i32,
@@ -13,10 +14,10 @@ fn event_task(message: Message) -> PushTaskEnvelope {
         }],
         ..Default::default()
     };
-    PushTaskEnvelope {
-        payload_kind: PushTaskPayloadKind::Event as i32,
+    PushTask {
+        payload_kind: PushTaskPayloadKind::Event,
         push_payload: req.encode_to_vec(),
-        disposition: PushDisposition::Loud as i32,
+        disposition: PushDisposition::Loud,
         ..Default::default()
     }
 }
@@ -41,31 +42,31 @@ fn message_with_content(content: Content) -> Message {
     }
 }
 
-fn with_disposition(mut task: PushTaskEnvelope, disposition: PushDisposition) -> PushTaskEnvelope {
-    task.disposition = disposition as i32;
+fn with_disposition(mut task: PushTask, disposition: PushDisposition) -> PushTask {
+    task.disposition = disposition;
     task
 }
 
-fn with_preview(mut task: PushTaskEnvelope, preview: NotificationPreview) -> PushTaskEnvelope {
-    task.preview = preview as i32;
+fn with_preview(mut task: PushTask, preview: NotificationPreview) -> PushTask {
+    task.preview = preview;
     task
 }
 
 /// 事件里只有一个空事件：没有任何可展示的内容。
-fn bare_event_task(disposition: PushDisposition) -> PushTaskEnvelope {
+fn bare_event_task(disposition: PushDisposition) -> PushTask {
     let req = PushEventRequest {
         events: vec![Event::default()],
         ..Default::default()
     };
-    PushTaskEnvelope {
-        payload_kind: PushTaskPayloadKind::Event as i32,
+    PushTask {
+        payload_kind: PushTaskPayloadKind::Event,
         push_payload: req.encode_to_vec(),
-        disposition: disposition as i32,
+        disposition: disposition,
         ..Default::default()
     }
 }
 
-fn alert_of(task: &PushTaskEnvelope) -> PushAlert {
+fn alert_of(task: &PushTask) -> PushAlert {
     match push_plan(task).expect("plan") {
         PushPlan::Alert(alert) => alert,
         other => panic!("expected an alert, got {other:?}"),
@@ -73,13 +74,13 @@ fn alert_of(task: &PushTaskEnvelope) -> PushAlert {
 }
 
 /// 中文渲染的 (标题, 正文)。
-fn zh(task: &PushTaskEnvelope) -> (String, String) {
+fn zh(task: &PushTask) -> (String, String) {
     let text = alert_of(task).text(Lang::Zh);
     (text.title, text.body)
 }
 
 /// 英文渲染的 (标题, 正文)。
-fn en(task: &PushTaskEnvelope) -> (String, String) {
+fn en(task: &PushTask) -> (String, String) {
     let text = alert_of(task).text(Lang::En);
     (text.title, text.body)
 }
@@ -260,7 +261,7 @@ fn withheld_content_stays_generic_under_every_preview() {
             NotificationPreview::Hidden,
         ] {
             let mut task = with_preview(event_task(message.clone()), preview);
-            task.alert_class = AlertClass::Mention as i32;
+            task.alert_class = AlertClass::Mention;
             assert_eq!(zh(&task), pair("新消息", "你收到一条新消息"), "{preview:?}");
         }
     }
@@ -297,9 +298,6 @@ fn preview_setting_decides_how_much_is_shown() {
         assert_eq!(zh(&task), zh_text, "{preview:?}");
         assert_eq!(en(&task), en_text, "{preview:?}");
     }
-    let mut unknown = event_task(message.clone());
-    unknown.preview = 9_999;
-    assert_eq!(zh(&unknown), pair("新消息", "你收到一条新消息"));
 
     // 只显示发送者却没有标题：「发来一条消息」没有主语，说通用的那句。
     let untitled = with_preview(
@@ -325,7 +323,7 @@ fn preview_setting_decides_how_much_is_shown() {
 #[test]
 fn mention_marker_is_prepended_once() {
     let mut task = event_task(message_with_push_info("项目群", "小明: @你 看下这个"));
-    task.alert_class = AlertClass::Mention as i32;
+    task.alert_class = AlertClass::Mention;
     assert_eq!(zh(&task), pair("项目群", "[有人@你] 小明: @你 看下这个"));
     assert_eq!(
         en(&task),
@@ -344,7 +342,7 @@ fn mention_marker_is_prepended_once() {
     // IM Server 盖写的文案已经带了标记。
     for already in ["[有人@你] 小明: 看下这个", "[Mentioned you] Alice: look"] {
         let mut said = event_task(message_with_push_info("项目群", already));
-        said.alert_class = AlertClass::Mention as i32;
+        said.alert_class = AlertClass::Mention;
         assert_eq!(zh(&said), pair("项目群", already));
     }
 
@@ -352,14 +350,14 @@ fn mention_marker_is_prepended_once() {
     let mut image = event_task(message_with_content(
         Content::Image(ImageContent::default()),
     ));
-    image.alert_class = AlertClass::Mention as i32;
+    image.alert_class = AlertClass::Mention;
     assert_eq!(en(&image), pair("New message", "[Mentioned you] [Image]"));
-    image.alert_class = AlertClass::Urgent as i32;
+    image.alert_class = AlertClass::Urgent;
     assert_eq!(en(&image), pair("New message", "[Image]"));
 
     // 正文被截到上限时标记仍在开头，总长仍在上限内。
     let mut long = event_task(message_with_push_info("项目群", &"长".repeat(400)));
-    long.alert_class = AlertClass::Mention as i32;
+    long.alert_class = AlertClass::Mention;
     let (_, body) = zh(&long);
     assert!(body.starts_with("[有人@你] 长"));
     assert_eq!(body.chars().count(), 180);
@@ -375,7 +373,7 @@ fn notices_use_the_notice_wording() {
         ..Default::default()
     }));
     let mut task = event_task(notice);
-    task.alert_class = AlertClass::Mention as i32;
+    task.alert_class = AlertClass::Mention;
     assert_eq!(zh(&task), pair("好友申请", "小明请求添加你为好友"));
     let sender_only = with_preview(task.clone(), NotificationPreview::SenderOnly);
     assert_eq!(zh(&sender_only), pair("好友申请", "你收到一条通知"));
@@ -394,16 +392,16 @@ fn notices_use_the_notice_wording() {
         notification: Some(Default::default()),
         ..Default::default()
     };
-    let notification_task = PushTaskEnvelope {
-        payload_kind: PushTaskPayloadKind::Notification as i32,
+    let notification_task = PushTask {
+        payload_kind: PushTaskPayloadKind::Notification,
         push_payload: request.encode_to_vec(),
-        disposition: PushDisposition::Loud as i32,
+        disposition: PushDisposition::Loud,
         ..Default::default()
     };
     assert_eq!(zh(&notification_task), pair("新消息", "你收到一条通知"));
-    let custom = PushTaskEnvelope {
-        payload_kind: PushTaskPayloadKind::Custom as i32,
-        disposition: PushDisposition::Loud as i32,
+    let custom = PushTask {
+        payload_kind: PushTaskPayloadKind::Custom,
+        disposition: PushDisposition::Loud,
         ..Default::default()
     };
     assert_eq!(
@@ -475,17 +473,17 @@ fn a_loud_task_still_honours_the_message_sound_setting() {
 #[test]
 fn only_an_urgent_loud_task_is_time_sensitive() {
     let mut task = event_task(message_with_push_info("值班群", "线上告警"));
-    task.alert_class = AlertClass::Urgent as i32;
+    task.alert_class = AlertClass::Urgent;
     assert_eq!(alert_of(&task).interruption, Interruption::TimeSensitive);
-    task.alert_class = AlertClass::Mention as i32;
+    task.alert_class = AlertClass::Mention;
     assert_eq!(alert_of(&task).interruption, Interruption::Active);
-    task.alert_class = AlertClass::Urgent as i32;
+    task.alert_class = AlertClass::Urgent;
     for (disposition, interruption) in [
         (PushDisposition::Digest, Interruption::Active),
         (PushDisposition::Quiet, Interruption::Passive),
         (PushDisposition::RecallReplace, Interruption::Passive),
     ] {
-        task.disposition = disposition as i32;
+        task.disposition = disposition;
         assert_eq!(
             alert_of(&task).interruption,
             interruption,
@@ -511,7 +509,7 @@ fn recall_replacement_keeps_the_title_and_replaces_the_body() {
     assert_eq!(zh(&hidden), pair("新消息", "撤回了一条消息"));
     // 点名的消息被撤回：正文只是撤回文案，不带标记。
     let mut mention = task;
-    mention.alert_class = AlertClass::Mention as i32;
+    mention.alert_class = AlertClass::Mention;
     assert_eq!(zh(&mention), pair("项目群", "撤回了一条消息"));
 
     let bare = bare_event_task(PushDisposition::RecallReplace);
@@ -565,8 +563,8 @@ fn title_carries_the_unread_count_capped_at_99() {
 /// 摘要的文案只由条数与会话数生成：载荷为空也照常展示，标题不再带条数，合并键原样取自任务。
 #[test]
 fn digest_is_rendered_from_counts_alone() {
-    let mut digest = PushTaskEnvelope {
-        disposition: PushDisposition::Digest as i32,
+    let mut digest = PushTask {
+        disposition: PushDisposition::Digest,
         collapse_key: "d:device-digest".into(),
         thread_key: "d:device-digest".into(),
         count: 42,
@@ -593,8 +591,8 @@ fn digest_is_rendered_from_counts_alone() {
     assert_eq!(payload["body"], "42 new messages in 7 chats");
 
     // 预览设置与点名都不改摘要；会话数缺省时只说条数。
-    digest.preview = NotificationPreview::Hidden as i32;
-    digest.alert_class = AlertClass::Mention as i32;
+    digest.preview = NotificationPreview::Hidden;
+    digest.alert_class = AlertClass::Mention;
     digest.digest_conversations = 0;
     assert_eq!(zh(&digest), pair("新消息", "42 条新消息"));
 
@@ -612,14 +610,14 @@ fn digest_is_rendered_from_counts_alone() {
 /// 仅角标与清除不展示任何内容，不能要求载荷可渲染。
 #[test]
 fn badge_and_clear_plans_do_not_depend_on_the_payload() {
-    let mut task = PushTaskEnvelope {
-        disposition: PushDisposition::BadgeOnly as i32,
+    let mut task = PushTask {
+        disposition: PushDisposition::BadgeOnly,
         ..Default::default()
     };
     assert_eq!(push_plan(&task).unwrap(), PushPlan::Nothing);
     task.badge = Some(0);
     assert_eq!(push_plan(&task).unwrap(), PushPlan::BadgeOnly);
-    task.disposition = PushDisposition::Clear as i32;
+    task.disposition = PushDisposition::Clear;
     assert_eq!(push_plan(&task).unwrap(), PushPlan::Clear);
     task.badge = None;
     assert_eq!(push_plan(&task).unwrap(), PushPlan::Clear);
@@ -644,9 +642,6 @@ fn a_missing_disposition_or_unusable_collapse_key_is_terminal() {
         PushDisposition::Unspecified,
     );
     assert!(!push_plan(&unspecified).unwrap_err().is_retryable());
-    let mut unknown = unspecified.clone();
-    unknown.disposition = 9_999;
-    assert!(!push_plan(&unknown).unwrap_err().is_retryable());
 
     let mut task = with_disposition(unspecified, PushDisposition::Loud);
     task.collapse_key = "c:0123456789abcdef0123456789abcdef".into();
@@ -666,7 +661,7 @@ fn a_missing_disposition_or_unusable_collapse_key_is_terminal() {
 /// 文案按给定的语言渲染。
 #[test]
 fn client_payload_carries_the_shared_keys_in_either_shape() {
-    let mut task = PushTaskEnvelope {
+    let mut task = PushTask {
         user_id: "u1".into(),
         tenant_id: "t1".into(),
         conversation_id: "c1".into(),
@@ -674,8 +669,8 @@ fn client_payload_carries_the_shared_keys_in_either_shape() {
         collapse_key: "c:abc".into(),
         thread_key: "c:abc".into(),
         conversation_seq: 42,
-        disposition: PushDisposition::BadgeOnly as i32,
-        alert_class: AlertClass::Mention as i32,
+        disposition: PushDisposition::BadgeOnly,
+        alert_class: AlertClass::Mention,
         badge: Some(5),
         ..Default::default()
     };
@@ -818,7 +813,7 @@ fn origin_keys_name_the_sender_only_where_the_body_does() {
         conversation_type: ConversationType::Group as i32,
         ..message_with_push_info("项目群", body)
     };
-    let origin = |task: &PushTaskEnvelope| match push_plan(task).unwrap() {
+    let origin = |task: &PushTask| match push_plan(task).unwrap() {
         PushPlan::Alert(alert) => alert.origin,
         other => panic!("{other:?}"),
     };

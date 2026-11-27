@@ -1,3 +1,4 @@
+use flare_im_core_contracts::domain::push_task::{AlertClass, PushDisposition};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use flare_im_notify_rules::{Gate, GateConfig};
@@ -249,9 +250,8 @@ impl Rig {
             .map(|(task, lane)| {
                 (
                     task.user_id.clone(),
-                    PushDisposition::try_from(task.disposition)
-                        .unwrap_or(PushDisposition::Unspecified),
-                    AlertClass::try_from(task.alert_class).unwrap_or(AlertClass::Unspecified),
+                    task.disposition,
+                    task.alert_class,
                     task.count,
                     lane,
                 )

@@ -10,6 +10,7 @@
 //!
 //! 规则只在 `flare-im-notify-rules` 里，状态读写在 [`NotifyGate`]；这里不做任何「该不该响」的判断。
 
+use flare_im_core_contracts::domain::push_task::{AlertClass, NotificationPreview, PushDisposition, PushTask, PushTaskPayloadKind};
 use std::collections::BTreeSet;
 
 use flare_im_core_contracts::domain::push_policy::{
@@ -142,7 +143,7 @@ fn bare_task(task: BareTask<'_>, now_ms: i64) -> PendingPushTask {
         options: None,
     }
     .encode_to_vec();
-    let envelope = PushTaskEnvelope {
+    let envelope = PushTask {
         user_id: task.user_id.to_string(),
         message_id: task.message_id.clone(),
         conversation_id: task.conversation_id.to_string(),
@@ -151,7 +152,7 @@ fn bare_task(task: BareTask<'_>, now_ms: i64) -> PendingPushTask {
         expire_at: Some(now_ms + default_task_ttl_ms(task.disposition)),
         push_payload,
         headers: HashMap::new(),
-        payload_kind: PushTaskPayloadKind::Message as i32,
+        payload_kind: PushTaskPayloadKind::Message,
         device_id: task.device_id.to_string(),
         idempotency_key: offline_idempotency_key(
             task.tenant_id,
@@ -164,12 +165,12 @@ fn bare_task(task: BareTask<'_>, now_ms: i64) -> PendingPushTask {
         ),
         thread_key: collapse_key.clone(),
         collapse_key,
-        disposition: task.disposition as i32,
-        alert_class: AlertClass::None as i32,
+        disposition: task.disposition,
+        alert_class: AlertClass::None,
         count: 0,
         badge: task.badge,
         conversation_seq: task.seq,
-        preview: NotificationPreview::Unspecified as i32,
+        preview: NotificationPreview::Unspecified,
         digest_conversations: 0,
     };
     PendingPushTask {
@@ -178,7 +179,7 @@ fn bare_task(task: BareTask<'_>, now_ms: i64) -> PendingPushTask {
             .trace_key
             .as_deref()
             .map(|key| TaskTrace::of(&envelope, task.conversation_id, key)),
-        payload: envelope.encode_to_vec(),
+        task: envelope,
         online: false,
         disposition: task.disposition,
         lane: task.lane,
@@ -197,7 +198,7 @@ fn pending(
     PendingPushTask {
         user_id: spec.user_id.to_string(),
         trace: Some(TaskTrace::of(&envelope, spec.conversation_id, trace_key)),
-        payload: envelope.encode_to_vec(),
+        task: envelope,
         online: false,
         disposition: shape.disposition,
         lane,
@@ -221,7 +222,7 @@ fn digest_task(
     } else {
         spec.alert_message_id
     };
-    let envelope = PushTaskEnvelope {
+    let envelope = PushTask {
         user_id: spec.user_id.to_string(),
         message_id: alert_message_id.to_string(),
         // 摘要跨会话，点开回到会话列表。
@@ -247,19 +248,19 @@ fn digest_task(
         ),
         thread_key: collapse_key.clone(),
         collapse_key,
-        disposition: PushDisposition::Digest as i32,
-        alert_class: AlertClass::Normal as i32,
+        disposition: PushDisposition::Digest,
+        alert_class: AlertClass::Normal,
         count: digest.messages,
         badge,
         // 不同会话的 seq 不可比，摘要不带，端上不会因此丢掉一条更新。
         conversation_seq: 0,
-        preview: preview as i32,
+        preview: preview,
         digest_conversations: u32::from(digest.conversations),
     };
     PendingPushTask {
         user_id: spec.user_id.to_string(),
         trace: Some(TaskTrace::of(&envelope, spec.conversation_id, trace_key)),
-        payload: envelope.encode_to_vec(),
+        task: envelope,
         online: false,
         disposition: PushDisposition::Digest,
         lane: OfflineLane::Bulk,
@@ -336,8 +337,7 @@ fn placeholder(conversation_id: &str, latest: &SlotMessage) -> Message {
 }
 
 fn alert_class_of(code: i32) -> AlertClass {
-    AlertClass::try_from(code)
-        .ok()
+    AlertClass::from_wire(code)
         .filter(|class| class_alerts(*class))
         .unwrap_or(AlertClass::Normal)
 }
@@ -442,7 +442,7 @@ impl PushRouterHandler {
     ) -> Result<()> {
         let PendingPushTask {
             user_id,
-            payload,
+            task: payload,
             disposition,
             lane,
             trace,
@@ -941,7 +941,7 @@ impl PushRouterHandler {
                 expire_at: None,
                 push_payload: push_payload.as_slice(),
                 headers: &headers,
-                payload_kind: PushTaskPayloadKind::Message as i32,
+                payload_kind: PushTaskPayloadKind::Message,
                 alert_class: alert_class_of(verdict.shown.alert_class),
                 conversation_seq: verdict.shown.seq,
             };
@@ -1065,7 +1065,7 @@ impl PushRouterHandler {
             expire_at: None,
             push_payload: &push_payload,
             headers: &headers,
-            payload_kind: PushTaskPayloadKind::Message as i32,
+            payload_kind: PushTaskPayloadKind::Message,
             alert_class: alert_class_of(latest.alert_class),
             conversation_seq: latest.seq,
         };
@@ -1174,7 +1174,7 @@ impl PushRouterHandler {
             expire_at: None,
             push_payload: &push_payload,
             headers: &headers,
-            payload_kind: PushTaskPayloadKind::Message as i32,
+            payload_kind: PushTaskPayloadKind::Message,
             alert_class: alert_class_of(alert.latest.alert_class),
             conversation_seq: alert.latest.seq,
         };

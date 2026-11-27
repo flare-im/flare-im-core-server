@@ -1,6 +1,6 @@
 //! 厂商无关的投递计划与通知文案。
 //!
-//! 把 `PushTaskEnvelope` 解成「标题 + 正文」是所有厂商通道共用的一步。三家对「消息被撤回、
+//! 把 `PushTask` 解成「标题 + 正文」是所有厂商通道共用的一步。三家对「消息被撤回、
 //! 内容不可见、接收者不想露出内容时该显示什么」的判断只在这里做一次，否则会各自漂移 ——
 //! 而那正是最容易泄露内容的地方。
 //!
@@ -18,6 +18,7 @@
 //!   隐藏时标题正文都换成通用文案。内容不可见、已清除或是 E2EE 占位时不论预览设置一律用通用文案；
 //! - 一条通知代表多条未读时标题前带条数；摘要通知的文案只由条数与会话数生成。
 
+use flare_im_core_contracts::domain::push_task::{AlertClass, NotificationPreview, PushDisposition, PushTask, PushTaskPayloadKind};
 use flare_grpc_proto::access_gateway::{
     PushEventRequest, PushMessageRequest, PushNotificationRequest,
 };
@@ -29,13 +30,9 @@ use flare_im_notify_rules::text::{
     Lang, Phrase, count_prefix, digest_text, mentions_already, phrase,
 };
 use flare_im_server_runtime::error::{ErrorCode, FlareError};
-use flare_proto::PushTaskEnvelope;
 use flare_proto::common::event::Payload as EventPayload;
 use flare_proto::common::message_content::Content;
-use flare_proto::common::{
-    AlertClass, ContentVisibility, ConversationType, MessageSource, NotificationPreview,
-    PushDisposition, PushTaskPayloadKind,
-};
+use flare_proto::common::{ContentVisibility, ConversationType, MessageSource};
 use prost::Message as _;
 use serde_json::{Map, Value};
 
@@ -301,7 +298,7 @@ pub enum ClientText {
 /// - `sender_id`、`sender_name`、`kind`：见 [`Origin`]；值总是字符串，不知道时为空串
 ///   （`kind` 总有取值）。
 pub fn client_payload(
-    envelope: &PushTaskEnvelope,
+    envelope: &PushTask,
     plan: &PushPlan,
     shape: ValueShape,
     text: ClientText,
@@ -355,7 +352,7 @@ pub fn client_payload(
 }
 
 /// 不展示内容的任务（仅角标、清除）只看任务本身：业务通知与自定义推送是通知，其余按会话判断。
-fn task_chat_kind(envelope: &PushTaskEnvelope) -> ChatKind {
+fn task_chat_kind(envelope: &PushTask) -> ChatKind {
     match PushTaskPayloadKind::try_from(envelope.payload_kind) {
         Ok(PushTaskPayloadKind::Notification | PushTaskPayloadKind::Custom) => ChatKind::Notice,
         _ => ChatKind::of_conversation(
@@ -392,7 +389,7 @@ fn alert_class_name(class: AlertClass) -> &'static str {
 ///
 /// 没有处置、或合并键进不了 HTTP 头部的任务返回终态错误：这类任务重试多少次都不会变好，
 /// 该进死信而不是占着重投预算。
-pub fn push_plan(envelope: &PushTaskEnvelope) -> Result<PushPlan, FlareError> {
+pub fn push_plan(envelope: &PushTask) -> Result<PushPlan, FlareError> {
     let Some(disposition) = task_disposition(envelope) else {
         return Err(FlareError::localized(
             ErrorCode::InvalidParameter,
@@ -440,13 +437,13 @@ pub fn push_plan(envelope: &PushTaskEnvelope) -> Result<PushPlan, FlareError> {
 }
 
 fn alert(
-    envelope: &PushTaskEnvelope,
+    envelope: &PushTask,
     disposition: PushDisposition,
     copy: AlertCopy,
     shown: &Shown,
 ) -> PushAlert {
     let loud = matches!(disposition, PushDisposition::Loud | PushDisposition::Digest);
-    let urgent = envelope.alert_class == AlertClass::Urgent as i32;
+    let urgent = envelope.alert_class == AlertClass::Urgent;
     // 摘要跨会话、不代表某一个发送者；名字只在正文原样带着它时才给，端上替换的就是这一段。
     let origin = if disposition == PushDisposition::Digest {
         Origin::anonymous(shown.chat)
@@ -486,7 +483,7 @@ enum Preview {
 }
 
 /// 未指明按完整处理；不认识的取值按隐藏：宁可少露，不可多露。
-fn preview_of(envelope: &PushTaskEnvelope) -> Preview {
+fn preview_of(envelope: &PushTask) -> Preview {
     match NotificationPreview::try_from(envelope.preview) {
         Ok(NotificationPreview::Unspecified | NotificationPreview::Full) => Preview::Full,
         Ok(NotificationPreview::SenderOnly) => Preview::SenderOnly,
@@ -495,7 +492,7 @@ fn preview_of(envelope: &PushTaskEnvelope) -> Preview {
 }
 
 /// 一条消息或通知的文案，按预览设置露出。
-fn content_copy(envelope: &PushTaskEnvelope, shown: &Shown) -> AlertCopy {
+fn content_copy(envelope: &PushTask, shown: &Shown) -> AlertCopy {
     let count = envelope.count;
     if shown.withheld {
         return AlertCopy::generic(shown.kind, count);
@@ -505,7 +502,7 @@ fn content_copy(envelope: &PushTaskEnvelope, shown: &Shown) -> AlertCopy {
         .clone()
         .map_or(TitleCopy::Generic, TitleCopy::Text);
     let mention = shown.kind == CopyKind::Message
-        && envelope.alert_class == AlertClass::Mention as i32
+        && envelope.alert_class == AlertClass::Mention
         && !shown.says_mentioned();
     match preview_of(envelope) {
         Preview::Hidden => AlertCopy::generic(shown.kind, count),
@@ -529,7 +526,7 @@ fn content_copy(envelope: &PushTaskEnvelope, shown: &Shown) -> AlertCopy {
 }
 
 /// 撤回替换：正文换成撤回文案，标题按预览设置与内容可见性取原通知的来源或通用标题。
-fn recall_copy(envelope: &PushTaskEnvelope, shown: &Shown) -> AlertCopy {
+fn recall_copy(envelope: &PushTask, shown: &Shown) -> AlertCopy {
     let title = match (&shown.title, shown.withheld, preview_of(envelope)) {
         (Some(title), false, Preview::Full | Preview::SenderOnly) => TitleCopy::Text(title.clone()),
         _ => TitleCopy::Generic,
@@ -543,7 +540,7 @@ fn recall_copy(envelope: &PushTaskEnvelope, shown: &Shown) -> AlertCopy {
 }
 
 /// 摘要：通用标题，正文是「N 个会话有 M 条新消息」。条数已经写在正文里，标题不再带。
-fn digest_copy(envelope: &PushTaskEnvelope) -> AlertCopy {
+fn digest_copy(envelope: &PushTask) -> AlertCopy {
     AlertCopy {
         title: TitleCopy::Generic,
         body: BodyCopy::Digest {
@@ -556,7 +553,7 @@ fn digest_copy(envelope: &PushTaskEnvelope) -> AlertCopy {
 }
 
 /// Defense for queued tasks made before routing policy was corrected. No business event names.
-pub fn mobile_alert_eligible(envelope: &PushTaskEnvelope) -> bool {
+pub fn mobile_alert_eligible(envelope: &PushTask) -> bool {
     match PushTaskPayloadKind::try_from(envelope.payload_kind) {
         Ok(PushTaskPayloadKind::Message) => {
             PushMessageRequest::decode(envelope.push_payload.as_slice())
@@ -610,7 +607,7 @@ impl Shown {
     }
 
     /// 读不出消息时的展示：会话类别按任务的会话判断。
-    fn generic_in(kind: CopyKind, envelope: &PushTaskEnvelope) -> Self {
+    fn generic_in(kind: CopyKind, envelope: &PushTask) -> Self {
         Self {
             chat: match kind {
                 CopyKind::Message => task_chat_kind(envelope),
@@ -626,7 +623,7 @@ impl Shown {
     }
 }
 
-fn shown_content(envelope: &PushTaskEnvelope) -> Shown {
+fn shown_content(envelope: &PushTask) -> Shown {
     match PushTaskPayloadKind::try_from(envelope.payload_kind)
         .unwrap_or(PushTaskPayloadKind::Unspecified)
     {
@@ -669,7 +666,7 @@ fn shown_content(envelope: &PushTaskEnvelope) -> Shown {
     }
 }
 
-fn message_shown(message: &flare_proto::common::Message, envelope: &PushTaskEnvelope) -> Shown {
+fn message_shown(message: &flare_proto::common::Message, envelope: &PushTask) -> Shown {
     let content = message.content.as_ref().and_then(|c| c.content.as_ref());
     let kind = match content {
         Some(Content::Notification(_)) => CopyKind::Notice,

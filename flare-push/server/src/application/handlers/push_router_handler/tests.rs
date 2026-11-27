@@ -1,7 +1,7 @@
+use flare_im_core_contracts::domain::push_task::{AlertClass, PushDisposition, PushTask, PushTaskPayloadKind};
 use super::*;
 use async_trait::async_trait;
 use flare_im_server_runtime::Context;
-use flare_proto::PushTaskEnvelope;
 use flare_proto::common::EventEnvelopeDeliveryMode;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -301,7 +301,7 @@ async fn capability_envelopes_make_online_tasks_only() {
     let task = &online[0].1;
     assert_eq!(task.tenant_id, "t1");
     assert_eq!(task.message_id, "d-1");
-    assert_eq!(task.payload_kind, PushTaskPayloadKind::Capability as i32);
+    assert_eq!(task.payload_kind, PushTaskPayloadKind::Capability);
     let request =
         access_gateway::PushCapabilityRequest::decode(task.push_payload.as_slice()).unwrap();
     assert_eq!(request.user_ids, vec!["u1", "u2"]);
@@ -314,8 +314,8 @@ async fn capability_envelopes_make_online_tasks_only() {
 
 #[derive(Default)]
 pub(super) struct MockPushTaskPublisher {
-    pub(super) online: Mutex<Vec<(Option<String>, PushTaskEnvelope)>>,
-    pub(super) offline: Mutex<Vec<(Option<String>, PushTaskEnvelope)>>,
+    pub(super) online: Mutex<Vec<(Option<String>, PushTask)>>,
+    pub(super) offline: Mutex<Vec<(Option<String>, PushTask)>>,
     /// 每条离线任务走的优先级通道，与 `offline` 一一对应。
     pub(super) offline_lanes: Mutex<Vec<OfflineLane>>,
     /// 模拟 broker 不可用：离线任务发布失败。
@@ -324,7 +324,7 @@ pub(super) struct MockPushTaskPublisher {
 
 impl MockPushTaskPublisher {
     /// 发出的离线任务，连同它们的通道。
-    pub(super) fn offline_with_lanes(&self) -> Vec<(PushTaskEnvelope, OfflineLane)> {
+    pub(super) fn offline_with_lanes(&self) -> Vec<(PushTask, OfflineLane)> {
         let offline = self.offline.lock().expect("offline task lock poisoned");
         let lanes = self
             .offline_lanes
@@ -344,10 +344,8 @@ impl PushTaskPublisher for MockPushTaskPublisher {
         &self,
         _ctx: &flare_im_server_runtime::context::Ctx,
         key: Option<&str>,
-        payload: Vec<u8>,
+        task: PushTask,
     ) -> Result<()> {
-        let task =
-            PushTaskEnvelope::decode(payload.as_slice()).expect("online task payload must decode");
         self.online
             .lock()
             .expect("online task lock poisoned")
@@ -360,15 +358,13 @@ impl PushTaskPublisher for MockPushTaskPublisher {
         _ctx: &flare_im_server_runtime::context::Ctx,
         lane: OfflineLane,
         key: Option<&str>,
-        payload: Vec<u8>,
+        task: PushTask,
     ) -> Result<()> {
         if self.fail_offline {
             return Err(flare_im_server_runtime::error::FlareError::system(
                 "mq publish failed",
             ));
         }
-        let task =
-            PushTaskEnvelope::decode(payload.as_slice()).expect("offline task payload must decode");
         // 两把锁按同一顺序拿，任务与通道一一对应。
         let mut offline = self.offline.lock().expect("offline task lock poisoned");
         let mut lanes = self
@@ -526,7 +522,7 @@ async fn run_targeted_push(muted: Vec<String>, fail: bool) -> (Vec<String>, usiz
                 expire_at: None,
                 push_payload: &mobile_message_payload_fixture(),
                 headers: &headers,
-                payload_kind: PushTaskPayloadKind::Message as i32,
+                payload_kind: PushTaskPayloadKind::Message,
             },
             false,
         )
@@ -838,7 +834,7 @@ async fn notify_preferences_are_fetched_once_per_push() {
                 expire_at: None,
                 push_payload: &mobile_message_payload_fixture(),
                 headers: &headers,
-                payload_kind: PushTaskPayloadKind::Message as i32,
+                payload_kind: PushTaskPayloadKind::Message,
             },
             false,
         )
@@ -1077,7 +1073,7 @@ async fn online_only_push_never_queries_mute_settings() {
                 expire_at: None,
                 push_payload: &mobile_message_payload_fixture(),
                 headers: &headers,
-                payload_kind: PushTaskPayloadKind::Message as i32,
+                payload_kind: PushTaskPayloadKind::Message,
             },
             true,
         )
@@ -1416,8 +1412,8 @@ fn message_event_request(
 }
 
 /// 已发布的离线任务，按 (用户, 设备) 排序。
-pub(super) fn offline_tasks(publisher: &MockPushTaskPublisher) -> Vec<PushTaskEnvelope> {
-    let mut tasks: Vec<PushTaskEnvelope> = publisher
+pub(super) fn offline_tasks(publisher: &MockPushTaskPublisher) -> Vec<PushTask> {
+    let mut tasks: Vec<PushTask> = publisher
         .offline
         .lock()
         .expect("offline lock")
@@ -1494,8 +1490,8 @@ async fn a_live_desktop_does_not_suppress_the_push_to_a_parked_phone() {
     let task = &online[0].1;
     assert!(task.device_id.is_empty() && task.collapse_key.is_empty());
     assert!(task.idempotency_key.is_empty());
-    assert_eq!(task.alert_class, AlertClass::Unspecified as i32);
-    assert_eq!(task.disposition, PushDisposition::Unspecified as i32);
+    assert_eq!(task.alert_class, AlertClass::Unspecified);
+    assert_eq!(task.disposition, PushDisposition::Unspecified);
 }
 
 /// 在后台、链路保留、却不能自己提示的手机（会话记录里是 `deferred`），而且是这个人唯一的
@@ -1537,7 +1533,7 @@ async fn a_deferred_phone_gets_the_online_task_and_its_own_offline_task() {
     assert_eq!(tasks.len(), 1, "提示归推送通道，路由时直接推");
     assert_eq!(tasks[0].user_id, "alice");
     assert_eq!(tasks[0].device_id, "alice-phone");
-    assert_eq!(tasks[0].disposition, PushDisposition::Loud as i32);
+    assert_eq!(tasks[0].disposition, PushDisposition::Loud);
 }
 
 /// 同一台手机回到前台（`active`）或换成能自己提示的后台（`standby`）之后由链路负责提示，
@@ -1735,8 +1731,8 @@ async fn offline_tasks_carry_the_per_device_fields() {
     assert_eq!(task.conversation_id, "conv-1");
     assert_eq!(task.collapse_key, collapse_key);
     assert_eq!(task.thread_key, collapse_key);
-    assert_eq!(task.alert_class, AlertClass::Normal as i32);
-    assert_eq!(task.disposition, PushDisposition::Loud as i32);
+    assert_eq!(task.alert_class, AlertClass::Normal);
+    assert_eq!(task.disposition, PushDisposition::Loud);
     assert_eq!(task.count, 1);
     assert_eq!(task.badge, None, "不带角标：缺省表示不改设备上的角标");
     assert_eq!(task.conversation_seq, 7);
@@ -1886,13 +1882,13 @@ async fn a_named_recipient_is_alerted_as_a_mention() {
     let tasks = offline_tasks(&publisher);
     assert_eq!(tasks.len(), 2);
     assert_eq!(tasks[0].user_id, "alice");
-    assert_eq!(tasks[0].alert_class, AlertClass::Mention as i32);
+    assert_eq!(tasks[0].alert_class, AlertClass::Mention);
     assert_eq!(tasks[1].user_id, "dave");
-    assert_eq!(tasks[1].alert_class, AlertClass::Normal as i32);
+    assert_eq!(tasks[1].alert_class, AlertClass::Normal);
     assert!(
         tasks
             .iter()
-            .all(|task| task.disposition == PushDisposition::Loud as i32)
+            .all(|task| task.disposition == PushDisposition::Loud)
     );
 }
 
@@ -1928,7 +1924,7 @@ async fn an_unparsed_mention_does_not_raise_the_alert_class() {
 
     let tasks = offline_tasks(&publisher);
     assert_eq!(tasks.len(), 1, "拿不准是否点名时「只接收@我」照常放行");
-    assert_eq!(tasks[0].alert_class, AlertClass::Normal as i32);
+    assert_eq!(tasks[0].alert_class, AlertClass::Normal);
 }
 
 /// 只计角标、不响铃的通知类消息：静默等级，处置是静默更新。
@@ -1960,8 +1956,8 @@ async fn a_silent_notice_is_delivered_quietly() {
 
     let tasks = offline_tasks(&publisher);
     assert_eq!(tasks.len(), 1);
-    assert_eq!(tasks[0].alert_class, AlertClass::Silent as i32);
-    assert_eq!(tasks[0].disposition, PushDisposition::Quiet as i32);
+    assert_eq!(tasks[0].alert_class, AlertClass::Silent);
+    assert_eq!(tasks[0].disposition, PushDisposition::Quiet);
     // 上游没给过期时间：不响铃的任务十分钟后过期。
     let expire_at = tasks[0].expire_at.expect("offline tasks always expire");
     assert!(
@@ -2265,8 +2261,8 @@ async fn a_conversationless_push_is_not_collapsed() {
     assert_eq!(tasks.len(), 1);
     assert_eq!(tasks[0].device_id, phone("alice"));
     assert!(tasks[0].collapse_key.is_empty() && tasks[0].thread_key.is_empty());
-    assert_eq!(tasks[0].alert_class, AlertClass::Normal as i32);
-    assert_eq!(tasks[0].disposition, PushDisposition::Loud as i32);
+    assert_eq!(tasks[0].alert_class, AlertClass::Normal);
+    assert_eq!(tasks[0].disposition, PushDisposition::Loud);
     assert_eq!(tasks[0].conversation_seq, 0);
     assert_eq!(tasks[0].idempotency_key.len(), 64);
 }
@@ -2349,7 +2345,7 @@ fn preferences_suppress_only_when_known() {
 fn alert_facts_describe_the_message_that_will_be_shown() {
     let message = text_message("conv-1", "m-7", 7, "bob");
     let facts = alert_facts(
-        PushTaskPayloadKind::Message as i32,
+        PushTaskPayloadKind::Message,
         &message_request(&["alice"], message.clone()).encode_to_vec(),
     );
     assert_eq!(facts.class, AlertClass::Normal);
@@ -2361,7 +2357,7 @@ fn alert_facts_describe_the_message_that_will_be_shown() {
     // 事件路径：seq 取事件的，消息标识仍是消息自己的。
     let mut request = message_event_request(&["alice"], message);
     request.events[0].conversation_seq = 9;
-    let facts = alert_facts(PushTaskPayloadKind::Event as i32, &request.encode_to_vec());
+    let facts = alert_facts(PushTaskPayloadKind::Event, &request.encode_to_vec());
     assert_eq!(facts.class, AlertClass::Normal);
     assert_eq!(facts.conversation_seq, 9);
     assert_eq!(facts.message_id, "m-7");
@@ -2389,7 +2385,7 @@ fn payloads_that_do_not_alert_have_no_alert_class() {
         (PushTaskPayloadKind::Unspecified, Vec::new()),
     ] {
         assert!(
-            !class_alerts(alert_facts(kind as i32, &payload).class),
+            !class_alerts(alert_facts(kind, &payload).class),
             "{kind:?}"
         );
     }
@@ -2398,7 +2394,7 @@ fn payloads_that_do_not_alert_have_no_alert_class() {
         PushTaskPayloadKind::Notification,
         PushTaskPayloadKind::Custom,
     ] {
-        let facts = alert_facts(kind as i32, &[]);
+        let facts = alert_facts(kind, &[]);
         assert_eq!(facts.class, AlertClass::Normal, "{kind:?}");
         assert_eq!(facts.conversation_seq, 0);
         assert!(facts.sender_id.is_empty() && facts.message_id.is_empty());

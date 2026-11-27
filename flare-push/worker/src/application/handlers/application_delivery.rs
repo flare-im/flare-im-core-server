@@ -1,9 +1,9 @@
 //! The attested application's identity selects its own provider credentials.
+use flare_im_core_contracts::domain::push_task::PushTask;
 use crate::application::handlers::binding_delivery::DeviceBindingsDelivery;
 use crate::domain::offline_delivery::{DeviceTokenRepository, OfflinePushExecutor};
 use flare_im_core_contracts::{Ctx, DevicePushToken};
 use flare_im_server_runtime::{ErrorCode, FlareError};
-use flare_proto::PushTaskEnvelope;
 use std::{collections::HashMap, sync::Arc};
 
 pub struct ApplicationDelivery {
@@ -18,7 +18,7 @@ impl ApplicationDelivery {
     pub async fn deliver_listed(
         &self,
         ctx: &Ctx,
-        envelope: &PushTaskEnvelope,
+        envelope: &PushTask,
         registered: Vec<DevicePushToken>,
     ) -> Result<(), FlareError> {
         let Some(device) = self.applications.get(&envelope.tenant_id) else {
@@ -44,7 +44,7 @@ impl ApplicationDelivery {
 
 #[async_trait::async_trait]
 impl OfflinePushExecutor for ApplicationDelivery {
-    async fn deliver(&self, ctx: &Ctx, envelope: &PushTaskEnvelope) -> Result<(), FlareError> {
+    async fn deliver(&self, ctx: &Ctx, envelope: &PushTask) -> Result<(), FlareError> {
         if ctx.tenant_id() != Some(envelope.tenant_id.as_str()) {
             return Err(FlareError::localized(
                 ErrorCode::PermissionDenied,
@@ -76,7 +76,7 @@ mod tests {
         async fn deliver_bindings(
             &self,
             _: &Ctx,
-            _: &PushTaskEnvelope,
+            _: &PushTask,
             bindings: Vec<DevicePushToken>,
         ) -> Result<(), FlareError> {
             assert!(
@@ -112,7 +112,7 @@ mod tests {
             ]),
             tokens: tokens.clone(),
         };
-        let mut envelope = PushTaskEnvelope {
+        let mut envelope = PushTask {
             tenant_id: "app-a".into(),
             device_id: "registered-device".into(),
             ..Default::default()
@@ -143,7 +143,7 @@ mod tests {
             tokens: Arc::new(crate::infrastructure::push_test_support::Tokens::default()),
         };
         let ctx = Arc::new(Ctx::default().with_tenant_id("t1"));
-        let envelope = PushTaskEnvelope {
+        let envelope = PushTask {
             tenant_id: "t1".into(),
             user_id: "u1".into(),
             device_id: "unbound-device".into(),

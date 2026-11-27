@@ -30,6 +30,7 @@
 //! the Getui REST v2 documentation on 2026-11-12 (pages cited where they are used); no request
 //! has been sent to the Getui sandbox with them yet (`getui_sandbox_push`).
 
+use flare_im_core_contracts::domain::push_task::{PushDisposition, PushTask};
 use std::fmt::Write as _;
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -43,8 +44,6 @@ use crate::infrastructure::vendor_http;
 use flare_im_core_contracts::{Ctx, DevicePushToken};
 use flare_im_notify_rules::text::Lang;
 use flare_im_server_runtime::error::{ErrorCode, FlareError};
-use flare_proto::PushTaskEnvelope;
-use flare_proto::common::PushDisposition;
 use flare_proto::common::message_content::Content as MessageContentVariant;
 use regex::Regex;
 use reqwest::StatusCode;
@@ -621,7 +620,7 @@ impl BindingDelivery for GetuiOfflinePushExecutor {
     async fn deliver_binding(
         &self,
         ctx: &Ctx,
-        envelope: &PushTaskEnvelope,
+        envelope: &PushTask,
         token: &DevicePushToken,
     ) -> BindingOutcome {
         let plan = match push_plan(envelope) {
@@ -729,7 +728,7 @@ pub fn getui_auth_sign(app_key: &str, timestamp: &str, master_secret: &str) -> S
 /// `None` when the task has nothing to show: Getui carries displayed notifications only.
 /// Title and body are rendered in the binding's language.
 pub fn build_getui_push_request(
-    envelope: &PushTaskEnvelope,
+    envelope: &PushTask,
     plan: &PushPlan,
     token: &DevicePushToken,
     android_vendor: &GetuiAndroidVendor,
@@ -1150,7 +1149,7 @@ pub(crate) fn message_has_e2ee_placeholder(message: &flare_proto::common::Messag
     )
 }
 
-fn getui_request_id(envelope: &PushTaskEnvelope, token: &DevicePushToken) -> String {
+fn getui_request_id(envelope: &PushTask, token: &DevicePushToken) -> String {
     let mut hasher = Sha256::new();
     hasher.update(envelope.tenant_id.as_bytes());
     hasher.update([0]);
@@ -1167,7 +1166,7 @@ fn getui_request_id(envelope: &PushTaskEnvelope, token: &DevicePushToken) -> Str
     hasher.update([0]);
     hasher.update(envelope.idempotency_key.as_bytes());
     hasher.update([0]);
-    hasher.update(envelope.disposition.to_be_bytes());
+    hasher.update(envelope.disposition.wire().to_be_bytes());
     hasher.update(envelope.conversation_seq.to_be_bytes());
     hasher.update(envelope.count.to_be_bytes());
     let digest = hex::encode(hasher.finalize());

@@ -1,3 +1,4 @@
+use flare_im_core_contracts::domain::push_task::PushTaskPayloadKind;
 use super::*;
 
 fn payload_with_recipients(n: usize) -> Vec<u8> {
@@ -18,7 +19,7 @@ fn payload_with_recipients(n: usize) -> Vec<u8> {
 fn offline_payload_keeps_only_the_target_user() {
     let bulk = payload_with_recipients(100_000);
     let scoped = rewrite_push_payload_user_ids(
-        PushTaskPayloadKind::Message as i32,
+        PushTaskPayloadKind::Message,
         &bulk,
         std::slice::from_ref(&"user00000042".to_string()),
     )
@@ -43,13 +44,13 @@ fn offline_payload_keeps_only_the_target_user() {
 fn offline_payload_size_is_independent_of_group_size() {
     let target = "user00000001".to_string();
     let small = rewrite_push_payload_user_ids(
-        PushTaskPayloadKind::Message as i32,
+        PushTaskPayloadKind::Message,
         &payload_with_recipients(10),
         std::slice::from_ref(&target),
     )
     .expect("重写应成功");
     let huge = rewrite_push_payload_user_ids(
-        PushTaskPayloadKind::Message as i32,
+        PushTaskPayloadKind::Message,
         &payload_with_recipients(100_000),
         std::slice::from_ref(&target),
     )

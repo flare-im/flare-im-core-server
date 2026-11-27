@@ -1,5 +1,6 @@
 //! 推送路由调外部的端口：在线状态、会话在线索引、任务发布；实现见 `infrastructure::{online, mq}`。
 
+use flare_im_core_contracts::domain::push_task::PushTask;
 use std::collections::HashMap;
 
 use async_trait::async_trait;
@@ -31,7 +32,7 @@ pub trait PushTaskPublisher: Send + Sync {
         &self,
         ctx: &Ctx,
         key: Option<&str>,
-        payload: Vec<u8>,
+        task: PushTask,
     ) -> Result<()>;
 
     /// 离线任务发到它那条优先级通道的主题上。
@@ -40,6 +41,6 @@ pub trait PushTaskPublisher: Send + Sync {
         ctx: &Ctx,
         lane: OfflineLane,
         key: Option<&str>,
-        payload: Vec<u8>,
+        task: PushTask,
     ) -> Result<()>;
 }

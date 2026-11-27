@@ -2,16 +2,14 @@
 //!
 //! 规则 crate 不依赖协议（要单独编进 wasm），两边的对应关系只在这里写一次。
 
+use flare_im_core_contracts::domain::push_task::{AlertClass, NotificationPreview};
 use chrono::{Offset, TimeZone, Utc};
 use chrono_tz::Tz;
 use flare_im_notify_rules::{
     AlertClass as RulesAlertClass, ConversationKind, Decision, MinuteOfWeek, MultiDevicePolicy,
     PreviewMode, QuietHours, UserPrefs,
 };
-use flare_proto::common::{
-    AlertClass, ConversationType, MultiDeviceAlertPolicy, NotificationPreview,
-    UserNotificationSettings,
-};
+use flare_proto::common::{ConversationType, MultiDeviceAlertPolicy, UserNotificationSettings};
 
 /// 协议的提示等级换成规则的等级。未指定按不提示处理：路由在这之前已经挡掉了不提示的载荷。
 pub fn rules_alert_class(class: AlertClass) -> RulesAlertClass {
@@ -78,10 +76,10 @@ pub fn user_prefs(settings: &UserNotificationSettings) -> UserPrefs {
         weekdays: (quiet.weekdays & 0x7f) as u8,
         allow_mentions: quiet.allow_mentions,
     });
-    let preview = match NotificationPreview::try_from(settings.preview) {
-        Ok(NotificationPreview::Unspecified | NotificationPreview::Full) => PreviewMode::Full,
-        Ok(NotificationPreview::SenderOnly) => PreviewMode::SenderOnly,
-        Ok(NotificationPreview::Hidden) | Err(_) => PreviewMode::Hidden,
+    let preview = match NotificationPreview::from_wire(settings.preview) {
+        Some(NotificationPreview::Unspecified | NotificationPreview::Full) => PreviewMode::Full,
+        Some(NotificationPreview::SenderOnly) => PreviewMode::SenderOnly,
+        Some(NotificationPreview::Hidden) | None => PreviewMode::Hidden,
     };
     let multi_device = match MultiDeviceAlertPolicy::try_from(settings.multi_device) {
         Ok(MultiDeviceAlertPolicy::Immediate) => MultiDevicePolicy::Immediate,
@@ -157,7 +155,7 @@ mod tests {
                 weekdays: 0b1_0001_1111,
                 allow_mentions: true,
             }),
-            preview: NotificationPreview::SenderOnly as i32,
+            preview: NotificationPreview::SenderOnly.wire(),
             multi_device: MultiDeviceAlertPolicy::BadgeOnly as i32,
             settings_version: 3,
         };

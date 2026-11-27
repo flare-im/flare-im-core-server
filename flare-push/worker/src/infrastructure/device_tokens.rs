@@ -3,6 +3,7 @@
 //! A binding its device has not inspected for the inactivity window (or, never inspected,
 //! not registered within it) is absent: lookups skip it and remove it with the same
 //! conditional removal a vendor-reported dead token gets.
+use flare_im_core_contracts::domain::push_task::PushTask;
 use crate::domain::DeviceTokenRepository;
 use flare_im_core_contracts::domain::push_binding::{
     push_binding_inactive, push_binding_inactive_cutoff_ms,
@@ -11,7 +12,6 @@ use flare_im_core_contracts::{
     Ctx, DevicePushToken, device_push_token_registry_field, device_push_token_registry_key,
 };
 use flare_im_server_runtime::error::{ErrorCode, FlareError};
-use flare_proto::PushTaskEnvelope;
 use redis::aio::ConnectionManager;
 use sha2::{Digest, Sha256};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -136,7 +136,7 @@ impl RedisDeviceTokenRepository {
         Ok(())
     }
 
-    fn receipt_key(&self, token: &DevicePushToken, task: &PushTaskEnvelope) -> String {
+    fn receipt_key(&self, token: &DevicePushToken, task: &PushTask) -> String {
         format!(
             "{}:accepted:{}",
             self.key_prefix.trim_end_matches(':'),
@@ -151,7 +151,7 @@ impl RedisDeviceTokenRepository {
 /// redeliveries and republishes, while other envelope bytes (expiry, headers) may differ
 /// between two publishes of one decision; when present it is the task identity. A task
 /// without one is identified by its content.
-fn receipt_digest(token: &DevicePushToken, task: &PushTaskEnvelope) -> String {
+fn receipt_digest(token: &DevicePushToken, task: &PushTask) -> String {
     let mut hash = Sha256::new();
     for value in [
         &token.tenant_id,
@@ -176,7 +176,7 @@ fn receipt_digest(token: &DevicePushToken, task: &PushTaskEnvelope) -> String {
     hex::encode(hash.finalize())
 }
 
-fn hash_task_content(hash: &mut Sha256, task: &PushTaskEnvelope) {
+fn hash_task_content(hash: &mut Sha256, task: &PushTask) {
     for value in [
         &task.tenant_id,
         &task.user_id,
@@ -190,10 +190,10 @@ fn hash_task_content(hash: &mut Sha256, task: &PushTaskEnvelope) {
         hash.update(value.as_bytes());
     }
     hash.update(task.priority.to_be_bytes());
-    hash.update(task.payload_kind.to_be_bytes());
+    hash.update(task.payload_kind.wire().to_be_bytes());
     // A loud notification, its quiet refresh and its recall replacement can share a message id.
-    hash.update(task.disposition.to_be_bytes());
-    hash.update(task.alert_class.to_be_bytes());
+    hash.update(task.disposition.wire().to_be_bytes());
+    hash.update(task.alert_class.wire().to_be_bytes());
     hash.update(task.count.to_be_bytes());
     hash.update([u8::from(task.badge.is_some())]);
     hash.update(task.badge.unwrap_or_default().to_be_bytes());
@@ -300,7 +300,7 @@ impl DeviceTokenRepository for RedisDeviceTokenRepository {
     async fn was_accepted(
         &self,
         token: &DevicePushToken,
-        task: &PushTaskEnvelope,
+        task: &PushTask,
     ) -> Result<bool, FlareError> {
         let mut conn = self.conn.clone();
         tokio::time::timeout(
@@ -317,7 +317,7 @@ impl DeviceTokenRepository for RedisDeviceTokenRepository {
     async fn record_accepted(
         &self,
         token: &DevicePushToken,
-        task: &PushTaskEnvelope,
+        task: &PushTask,
     ) -> Result<(), FlareError> {
         let mut conn = self.conn.clone();
         tokio::time::timeout(
@@ -351,6 +351,7 @@ pub fn decode_device_token_record(value: &str) -> Result<DevicePushToken, FlareE
 #[cfg(test)]
 mod tests {
     use super::*;
+    use flare_im_core_contracts::domain::push_task::PushDisposition;
     use crate::infrastructure::push_test_support::token;
 
     struct PrivateRedis {
@@ -479,7 +480,7 @@ mod tests {
             .await
             .unwrap_err();
         assert!(!no_device.is_retryable());
-        let mut task = PushTaskEnvelope {
+        let mut task = PushTask {
             tenant_id: "t1".into(),
             user_id: "u1".into(),
             message_id: "m1".into(),
@@ -577,7 +578,7 @@ mod tests {
     #[test]
     fn a_stable_idempotency_key_is_the_receipt_identity() {
         let binding = token("device-a");
-        let task = PushTaskEnvelope {
+        let task = PushTask {
             tenant_id: "t1".into(),
             user_id: "u1".into(),
             device_id: "device-a".into(),
@@ -615,14 +616,13 @@ mod tests {
 
     #[test]
     fn without_a_key_the_task_content_is_the_receipt_identity() {
-        use flare_proto::common::PushDisposition;
         let binding = token("device-a");
-        let loud = PushTaskEnvelope {
+        let loud = PushTask {
             tenant_id: "t1".into(),
             user_id: "u1".into(),
             device_id: "device-a".into(),
             message_id: "m1".into(),
-            disposition: PushDisposition::Loud as i32,
+            disposition: PushDisposition::Loud,
             ..Default::default()
         };
         assert_eq!(
@@ -631,7 +631,7 @@ mod tests {
         );
         // The recall replacement of a message keeps its message id and must still be sent.
         let mut replaced = loud.clone();
-        replaced.disposition = PushDisposition::RecallReplace as i32;
+        replaced.disposition = PushDisposition::RecallReplace;
         let mut refreshed = loud.clone();
         refreshed.count = 2;
         let mut rebadged = loud.clone();

@@ -4,11 +4,11 @@
 //! `app_version` and `code`. Writing goes through the shared recorder: it never blocks and
 //! never fails. No token, credential or message content ever goes into an entry.
 
+use flare_im_core_contracts::domain::push_task::PushTask;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use flare_im_core_contracts::push_trace::{PushTraceEntry, TraceStage, trace_key};
 use flare_im_core_service_kit::push_trace::PushTraceRecorder;
-use flare_proto::PushTaskEnvelope;
 
 use crate::domain::vendor_delivery::{Vendor, app_version_label, trace_code};
 
@@ -101,7 +101,7 @@ impl VendorTrace {
     }
 
     /// Record `event` for `task`, keyed like every other stage writes the same message.
-    pub fn record(&self, task: &PushTaskEnvelope, event: VendorEvent<'_>) {
+    pub fn record(&self, task: &PushTask, event: VendorEvent<'_>) {
         if !self.recorder.is_enabled() {
             return;
         }

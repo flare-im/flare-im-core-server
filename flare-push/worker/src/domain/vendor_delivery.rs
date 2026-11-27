@@ -11,13 +11,12 @@
 //! Everything here is free of IO; the selection with its governance lives in
 //! `application::handlers::binding_delivery`.
 
+use flare_im_core_contracts::domain::push_task::{PushDisposition, PushTask};
 use std::time::Duration;
 
 use async_trait::async_trait;
 use flare_im_core_contracts::{Ctx, DevicePushToken};
 use flare_im_server_runtime::{ErrorCode, FlareError};
-use flare_proto::PushTaskEnvelope;
-use flare_proto::common::PushDisposition;
 
 use crate::domain::offline_delivery::task_disposition;
 
@@ -255,7 +254,7 @@ pub trait BindingDelivery: Send + Sync {
     async fn deliver_binding(
         &self,
         ctx: &Ctx,
-        task: &PushTaskEnvelope,
+        task: &PushTask,
         binding: &DevicePushToken,
     ) -> BindingOutcome;
 }
@@ -290,7 +289,7 @@ pub fn binding_has_capability(binding: &DevicePushToken, capability: &str) -> bo
 
 /// Dispositions that show (or replace) a notification the user sees: the iOS notification
 /// service extension runs for these.
-pub fn is_alert_disposition(task: &PushTaskEnvelope) -> bool {
+pub fn is_alert_disposition(task: &PushTask) -> bool {
     matches!(
         task_disposition(task),
         Some(PushDisposition::Loud | PushDisposition::Digest | PushDisposition::RecallReplace)
@@ -300,7 +299,7 @@ pub fn is_alert_disposition(task: &PushTaskEnvelope) -> bool {
 /// Whether the device reports arrival for this push: an iOS binding with a notification service
 /// extension and an alert disposition, or an Android binding that receives data messages.
 /// The denominator of the arrival rate (`receipt_capable` on the sent metric).
-pub fn receipt_capable(vendor: Vendor, binding: &DevicePushToken, task: &PushTaskEnvelope) -> bool {
+pub fn receipt_capable(vendor: Vendor, binding: &DevicePushToken, task: &PushTask) -> bool {
     let apple = is_apple_platform(&binding.platform);
     (apple
         && binding_has_capability(binding, CAPABILITY_SERVICE_EXTENSION)
@@ -395,14 +394,14 @@ mod tests {
     fn receipt_capability_follows_platform_capability_and_disposition() {
         let mut ios = binding("apns", "d1");
         ios.platform = "ios".into();
-        let mut task = PushTaskEnvelope {
-            disposition: PushDisposition::Loud as i32,
+        let mut task = PushTask {
+            disposition: PushDisposition::Loud,
             ..Default::default()
         };
         assert!(!receipt_capable(Vendor::Apns, &ios, &task));
         ios.capabilities = vec![CAPABILITY_SERVICE_EXTENSION.into()];
         assert!(receipt_capable(Vendor::Apns, &ios, &task));
-        task.disposition = PushDisposition::Quiet as i32;
+        task.disposition = PushDisposition::Quiet;
         assert!(!receipt_capable(Vendor::Apns, &ios, &task));
 
         let mut android = binding("fcm", "d2");

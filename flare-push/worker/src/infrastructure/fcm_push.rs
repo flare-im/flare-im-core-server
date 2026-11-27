@@ -35,14 +35,13 @@
 //! 429（`QUOTA_EXCEEDED` 等）按限流报给调用方（带 Retry-After），由它决定换绑定还是攒成摘要；
 //! 5xx 与无应答是可重试的失败，计入厂商熔断；401 是本应用凭据的问题，不计入熔断。
 
+use flare_im_core_contracts::domain::push_task::{PushDisposition, PushTask};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use flare_im_core_contracts::{Ctx, DevicePushToken};
 use flare_im_notify_rules::text::Lang;
 use flare_im_server_runtime::error::{ErrorCode, FlareError};
-use flare_proto::PushTaskEnvelope;
-use flare_proto::common::PushDisposition;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::RwLock;
@@ -238,7 +237,7 @@ impl FcmOfflinePushExecutor {
 /// 独立成纯函数便于测试 —— 推送体一旦组错，线上表现是「通知发出去了但点开
 /// 跳不到会话」，比彻底发不出去更难排查。
 pub fn build_fcm_message_body(
-    envelope: &PushTaskEnvelope,
+    envelope: &PushTask,
     plan: &PushPlan,
     token: &DevicePushToken,
 ) -> Option<Value> {
@@ -261,7 +260,7 @@ pub fn build_fcm_message_body(
 /// 也可以按本地的会话名与语言重新渲染。没有 `notification` 块：有了它，应用在后台时系统
 /// 会自己弹一条通知，端上代码没机会按处置覆盖、静默或丢弃。
 fn android_message(
-    envelope: &PushTaskEnvelope,
+    envelope: &PushTask,
     plan: &PushPlan,
     token: &DevicePushToken,
     lang: Lang,
@@ -290,7 +289,7 @@ fn android_message(
 /// APNs 是同一份。data 里是 [`client_payload`] 的键，FCM 把它们放在 APNs 载荷的顶层；
 /// 标题正文已经在 `aps.alert` 里，不再重复。`None` 表示 APNs 上无事可做。
 fn apple_message(
-    envelope: &PushTaskEnvelope,
+    envelope: &PushTask,
     plan: &PushPlan,
     token: &DevicePushToken,
     lang: Lang,
@@ -316,7 +315,7 @@ fn apple_message(
     Some(message)
 }
 
-fn expires_at(envelope: &PushTaskEnvelope) -> Option<i64> {
+fn expires_at(envelope: &PushTask) -> Option<i64> {
     envelope.expire_at.filter(|value| *value > 0)
 }
 
@@ -418,7 +417,7 @@ impl BindingDelivery for FcmOfflinePushExecutor {
     async fn deliver_binding(
         &self,
         ctx: &Ctx,
-        envelope: &PushTaskEnvelope,
+        envelope: &PushTask,
         token: &DevicePushToken,
     ) -> BindingOutcome {
         let plan = match push_plan(envelope) {
@@ -508,20 +507,21 @@ impl BindingDelivery for FcmOfflinePushExecutor {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use flare_im_core_contracts::domain::push_task::AlertClass;
+    use flare_im_core_contracts::domain::push_task::NotificationPreview;
     use crate::domain::vendor_delivery::Vendor;
     use crate::infrastructure::push_test_support::{
         Tokens, deliver_governed, device_task, http_peer, push_info_payload, token,
     };
-    use flare_proto::common::{AlertClass, NotificationPreview, PushDisposition};
 
     const COLLAPSE_KEY: &str = "c:0123456789abcdef0123456789abcdef";
 
     /// 发给 device-a 的一条会话消息任务：带合并键、分组键与会话 seq。
-    fn envelope(disposition: PushDisposition) -> PushTaskEnvelope {
-        PushTaskEnvelope {
+    fn envelope(disposition: PushDisposition) -> PushTask {
+        PushTask {
             collapse_key: COLLAPSE_KEY.into(),
             thread_key: COLLAPSE_KEY.into(),
-            alert_class: AlertClass::Normal as i32,
+            alert_class: AlertClass::Normal,
             conversation_seq: 42,
             ..device_task("device-a", disposition)
         }
@@ -534,7 +534,7 @@ mod tests {
     }
 
     /// 厂商会收到的请求体；`None` 表示不调用 FCM。
-    fn body(task: &PushTaskEnvelope, row: &DevicePushToken) -> Option<Value> {
+    fn body(task: &PushTask, row: &DevicePushToken) -> Option<Value> {
         build_fcm_message_body(task, &push_plan(task).expect("plan"), row)
     }
 
@@ -542,7 +542,7 @@ mod tests {
     async fn deliver(
         executor: &Arc<FcmOfflinePushExecutor>,
         repo: &Tokens,
-        task: &PushTaskEnvelope,
+        task: &PushTask,
     ) -> Result<(), FlareError> {
         deliver_governed(Vendor::Fcm, executor.clone(), repo, task).await
     }
@@ -916,7 +916,7 @@ mod tests {
         assert_eq!(digest["message"]["apns"]["headers"]["apns-priority"], "10");
 
         let mut urgent = envelope(PushDisposition::Loud);
-        urgent.alert_class = AlertClass::Urgent as i32;
+        urgent.alert_class = AlertClass::Urgent;
         let urgent = body(&urgent, &ios_token("t")).expect("body");
         assert_eq!(
             urgent["message"]["apns"]["payload"]["aps"]["interruption-level"],
@@ -1030,11 +1030,11 @@ mod tests {
     }
 
     /// 一条带推送文案、点名到接收者的消息任务。
-    fn mention_task(preview: NotificationPreview) -> PushTaskEnvelope {
-        PushTaskEnvelope {
+    fn mention_task(preview: NotificationPreview) -> PushTask {
+        PushTask {
             push_payload: push_info_payload("小明", "今晚的方案我改好了"),
-            alert_class: AlertClass::Mention as i32,
-            preview: preview as i32,
+            alert_class: AlertClass::Mention,
+            preview: preview,
             ..envelope(PushDisposition::Loud)
         }
     }

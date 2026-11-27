@@ -1,3 +1,5 @@
+use flare_im_core_contracts::domain::push_task::PushTask;
+use flare_im_core_contracts::event::encode_push_task;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -6,8 +8,6 @@ use flare_im_server_runtime::error::Result;
 use flare_im_server_runtime::mq::kafka::KafkaProducerBuilder;
 use flare_im_server_runtime::mq::nats::NatsProducerBuilder;
 use flare_im_server_runtime::mq::producer::Producer;
-use flare_proto::PushTaskEnvelope;
-use prost::Message as _;
 
 use crate::bootstrap::config::PushServerConfig;
 use crate::domain::model::OfflineLane;
@@ -19,7 +19,7 @@ const HEADER_MESSAGE_ID: &str = "x-message-id";
 /// 离线任务的记录头。带幂等键的任务以幂等键作为 broker 的消息标识：同一台设备上同一条消息的
 /// 提示无论被路由几次（源记录重投、正常路由与设备交接各产出一次）都只落盘一条。
 /// 没有幂等键的任务不带这个头，由生产者照旧生成随机标识。
-fn offline_task_headers(task: &PushTaskEnvelope) -> Option<HashMap<String, String>> {
+fn offline_task_headers(task: &PushTask) -> Option<HashMap<String, String>> {
     let key = task.idempotency_key.trim();
     (!key.is_empty()).then(|| HashMap::from([(HEADER_MESSAGE_ID.to_string(), key.to_string())]))
 }
@@ -70,16 +70,9 @@ impl PushServerMqPublisher {
         &self,
         ctx: &Ctx,
         key: Option<&str>,
-        payload: Vec<u8>,
+        task: PushTask,
     ) -> Result<()> {
-        // 验证 payload 为有效的 PushTaskEnvelope
-        let _task = PushTaskEnvelope::decode(payload.as_slice()).map_err(|e| {
-            flare_im_server_runtime::error::FlareError::system(format!(
-                "decode PushTaskEnvelope failed: {}",
-                e
-            ))
-        })?;
-
+        let payload = encode_push_task(&task);
         self.producer
             .send(ctx, &self.config.push_online_topic, key, payload, None)
             .await
@@ -105,16 +98,10 @@ impl PushServerMqPublisher {
         ctx: &Ctx,
         lane: OfflineLane,
         key: Option<&str>,
-        payload: Vec<u8>,
+        task: PushTask,
     ) -> Result<()> {
-        // 验证 payload 为有效的 PushTaskEnvelope，并取出它的幂等键
-        let task = PushTaskEnvelope::decode(payload.as_slice()).map_err(|e| {
-            flare_im_server_runtime::error::FlareError::system(format!(
-                "decode PushTaskEnvelope failed: {}",
-                e
-            ))
-        })?;
         let headers = offline_task_headers(&task);
+        let payload = encode_push_task(&task);
 
         self.producer
             .send(ctx, self.offline_topic(lane), key, payload, headers)
@@ -146,9 +133,9 @@ impl crate::domain::ports::PushTaskPublisher for PushServerMqPublisher {
         &self,
         ctx: &Ctx,
         key: Option<&str>,
-        payload: Vec<u8>,
+        task: PushTask,
     ) -> Result<()> {
-        PushServerMqPublisher::publish_online_task(self, ctx, key, payload).await
+        PushServerMqPublisher::publish_online_task(self, ctx, key, task).await
     }
 
     async fn publish_offline_task(
@@ -156,9 +143,9 @@ impl crate::domain::ports::PushTaskPublisher for PushServerMqPublisher {
         ctx: &Ctx,
         lane: OfflineLane,
         key: Option<&str>,
-        payload: Vec<u8>,
+        task: PushTask,
     ) -> Result<()> {
-        PushServerMqPublisher::publish_offline_task(self, ctx, lane, key, payload).await
+        PushServerMqPublisher::publish_offline_task(self, ctx, lane, key, task).await
     }
 }
 
@@ -232,7 +219,7 @@ mod tests {
     async fn offline_tasks_carry_their_idempotency_key_as_the_broker_message_id() {
         let producer = Arc::new(RecordingProducer::default());
         let publisher = publisher(producer.clone());
-        let task = PushTaskEnvelope {
+        let task = PushTask {
             user_id: "u1".into(),
             device_id: "phone".into(),
             idempotency_key: "abc123".into(),
@@ -244,7 +231,7 @@ mod tests {
                 &ctx(),
                 OfflineLane::Direct,
                 Some("u1"),
-                task.encode_to_vec(),
+                task,
             )
             .await
             .unwrap();
@@ -269,21 +256,21 @@ mod tests {
     async fn tasks_without_an_idempotency_key_get_no_message_id_header() {
         let producer = Arc::new(RecordingProducer::default());
         let publisher = publisher(producer.clone());
-        let task = PushTaskEnvelope {
+        let task = PushTask {
             idempotency_key: "  ".into(),
             ..Default::default()
         };
 
         publisher
-            .publish_offline_task(&ctx(), OfflineLane::Direct, None, task.encode_to_vec())
+            .publish_offline_task(&ctx(), OfflineLane::Direct, None, task)
             .await
             .unwrap();
-        let keyed = PushTaskEnvelope {
+        let keyed = PushTask {
             idempotency_key: "abc123".into(),
             ..Default::default()
         };
         publisher
-            .publish_online_task(&ctx(), None, keyed.encode_to_vec())
+            .publish_online_task(&ctx(), None, keyed)
             .await
             .unwrap();
 
@@ -299,13 +286,13 @@ mod tests {
     async fn offline_tasks_go_to_the_subject_of_their_lane() {
         let producer = Arc::new(RecordingProducer::default());
         let publisher = publisher(producer.clone());
-        let task = PushTaskEnvelope {
+        let task = PushTask {
             idempotency_key: "k".into(),
             ..Default::default()
         };
         for lane in [OfflineLane::Bulk, OfflineLane::Group, OfflineLane::Direct] {
             publisher
-                .publish_offline_task(&ctx(), lane, Some("u1"), task.encode_to_vec())
+                .publish_offline_task(&ctx(), lane, Some("u1"), task.clone())
                 .await
                 .unwrap();
         }

@@ -1,7 +1,7 @@
 //! Mobile alerts are optional display, never a substitute for client state synchronization.
-use flare_proto::common::{
-    AlertClass, Event, EventType, Message, event::Payload, message_content::Content,
-};
+use flare_proto::common::{Event, EventType, Message, event::Payload, message_content::Content};
+
+use super::push_task::AlertClass;
 
 pub fn message_has_mobile_alert(message: &Message) -> bool {
     match message.content.as_ref().and_then(|c| c.content.as_ref()) {

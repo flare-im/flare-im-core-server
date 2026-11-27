@@ -16,6 +16,7 @@
 //! - a binding of a provider the application has no credentials for (and did not disable)
 //!   is a terminal failure when nothing else is pending: the device is not silently "handled".
 
+use flare_im_core_contracts::domain::push_task::PushTask;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -23,7 +24,6 @@ use async_trait::async_trait;
 use flare_im_core_contracts::{Ctx, DevicePushToken};
 use flare_im_core_usage::{PushOutcome, UsageRecorder};
 use flare_im_server_runtime::{ErrorCode, FlareError};
-use flare_proto::PushTaskEnvelope;
 
 use crate::application::handlers::digest_coalescer::{DigestCoalescer, is_coalesced_task};
 use crate::application::handlers::vendor_governance::{Admission, BindingKey, VendorGovernance};
@@ -83,7 +83,7 @@ pub trait DeviceBindingsDelivery: Send + Sync {
     async fn deliver_bindings(
         &self,
         ctx: &Ctx,
-        task: &PushTaskEnvelope,
+        task: &PushTask,
         bindings: Vec<DevicePushToken>,
     ) -> Result<(), FlareError>;
 }
@@ -118,14 +118,14 @@ impl DevicePush {
             .map(|(_, adapter)| adapter)
     }
 
-    fn trace(&self, task: &PushTaskEnvelope, event: VendorEvent<'_>) {
+    fn trace(&self, task: &PushTask, event: VendorEvent<'_>) {
         self.runtime.trace.record(task, event);
     }
 
     async fn attempt(
         &self,
         ctx: &Ctx,
-        task: &PushTaskEnvelope,
+        task: &PushTask,
         vendor: Vendor,
         binding: &DevicePushToken,
         adapter: &dyn BindingDelivery,
@@ -321,7 +321,7 @@ impl DeviceBindingsDelivery for DevicePush {
     async fn deliver_bindings(
         &self,
         ctx: &Ctx,
-        task: &PushTaskEnvelope,
+        task: &PushTask,
         bindings: Vec<DevicePushToken>,
     ) -> Result<(), FlareError> {
         let mut missing_credentials = None;
@@ -455,10 +455,10 @@ fn throttle_window(retry_after: Option<Duration>) -> Duration {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use flare_im_core_contracts::domain::push_task::PushDisposition;
     use crate::application::handlers::digest_coalescer::CoalescerLimits;
     use crate::domain::vendor_delivery::CAPABILITY_SERVICE_EXTENSION;
     use crate::domain::vendor_policy::{BreakerConfig, VendorLimits};
-    use flare_proto::common::PushDisposition;
     use std::sync::Mutex;
 
     /// A vendor adapter that answers from a script and records which bindings it was given.
@@ -485,7 +485,7 @@ mod tests {
         async fn deliver_binding(
             &self,
             _: &Ctx,
-            _: &PushTaskEnvelope,
+            _: &PushTask,
             binding: &DevicePushToken,
         ) -> BindingOutcome {
             self.calls.lock().unwrap().push(binding.provider.clone());
@@ -513,15 +513,15 @@ mod tests {
         }
     }
 
-    fn task() -> PushTaskEnvelope {
-        PushTaskEnvelope {
+    fn task() -> PushTask {
+        PushTask {
             tenant_id: "t1".into(),
             user_id: "u1".into(),
             device_id: "d1".into(),
             conversation_id: "conv-1".into(),
             message_id: "m-1".into(),
             collapse_key: "c:0123456789abcdef0123456789abcdef".into(),
-            disposition: PushDisposition::Loud as i32,
+            disposition: PushDisposition::Loud,
             expire_at: Some(i64::MAX),
             ..Default::default()
         }

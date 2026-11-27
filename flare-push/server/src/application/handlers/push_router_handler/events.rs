@@ -1,5 +1,6 @@
 //! 事件扇出：按用户、按在线索引、按会话广播，以及纯会话 ping 的合并路径。
 
+use flare_im_core_contracts::domain::push_task::{PushTask, PushTaskPayloadKind};
 use super::*;
 
 impl PushRouterHandler {
@@ -109,7 +110,7 @@ impl PushRouterHandler {
                 expire_at,
                 push_payload: &push_payload,
                 headers: &metadata,
-                payload_kind: PushTaskPayloadKind::Event as i32,
+                payload_kind: PushTaskPayloadKind::Event,
             },
             online_only,
             // 内联事件：在线照发、离线补推，两者不互斥
@@ -156,7 +157,7 @@ impl PushRouterHandler {
                 expire_at,
                 push_payload: &push_payload,
                 headers: &metadata,
-                payload_kind: PushTaskPayloadKind::Event as i32,
+                payload_kind: PushTaskPayloadKind::Event,
             },
             true,
             OnlineLeg::Everyone,
@@ -187,7 +188,7 @@ impl PushRouterHandler {
         let push_payload = req.encode_to_vec();
         let message_id_for_offline = message_id.clone();
         let push_payload_for_offline = push_payload.clone();
-        let task = PushTaskEnvelope {
+        let task = PushTask {
             user_id: String::new(),
             message_id,
             conversation_id: conversation_id.clone(),
@@ -196,11 +197,11 @@ impl PushRouterHandler {
             expire_at,
             push_payload,
             headers: HashMap::new(),
-            payload_kind: PushTaskPayloadKind::Event as i32,
+            payload_kind: PushTaskPayloadKind::Event,
             ..Default::default()
         };
         self.publisher
-            .publish_online_task(ctx, Some(&conversation_id), task.encode_to_vec())
+            .publish_online_task(ctx, Some(&conversation_id), task)
             .await
             .map_err(|e| {
                 map_infra_error(

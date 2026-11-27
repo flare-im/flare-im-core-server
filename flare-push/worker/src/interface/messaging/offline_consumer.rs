@@ -1,7 +1,7 @@
-//! 离线推送消费者 - 处理 TOPIC_PUSH_OFFLINE 中的 PushTaskEnvelope 消息
+//! 离线推送消费者 - 处理 TOPIC_PUSH_OFFLINE 中的 PushTask 消息
 //!
 //! ## 核心职责
-//! 1. 消费 TOPIC_PUSH_OFFLINE 中的 PushTaskEnvelope 消息
+//! 1. 消费 TOPIC_PUSH_OFFLINE 中的 PushTask 消息
 //! 2. 经显式配置的 `OfflinePushExecutor` 投递（默认关闭，不冒充设备送达）；
 //!    未配置 executor 时回退 DLQ/parking
 //!
@@ -13,6 +13,8 @@
 //! - Interface 层：负责 MQ 消息的接收和反序列化
 //! - 上下文重建：从 MQ headers 中提取追踪信息
 
+use flare_im_core_contracts::domain::push_task::PushTask;
+use flare_im_core_contracts::event::decode_push_task;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -24,8 +26,6 @@ use flare_im_server_runtime::FlareError;
 use flare_im_server_runtime::mq::consumer::{
     ConsumerError, Message, MessageHandler, MessageResult,
 };
-use flare_proto::PushTaskEnvelope;
-use prost::Message as _;
 use tracing::instrument;
 
 use crate::application::handlers::vendor_trace::{VendorEvent, VendorOutcome, VendorTrace};
@@ -60,7 +60,7 @@ impl OfflineParkingLot {
         }
     }
 
-    fn park(&self, envelope: &PushTaskEnvelope, payload_len: usize) -> bool {
+    fn park(&self, envelope: &PushTask, payload_len: usize) -> bool {
         let Ok(mut queue) = self.queue.lock() else {
             return false;
         };
@@ -115,7 +115,7 @@ impl UsageCountedExecutor {
 
 #[async_trait::async_trait]
 impl OfflinePushExecutor for UsageCountedExecutor {
-    async fn deliver(&self, ctx: &Ctx, envelope: &PushTaskEnvelope) -> Result<(), FlareError> {
+    async fn deliver(&self, ctx: &Ctx, envelope: &PushTask) -> Result<(), FlareError> {
         let result = tokio::time::timeout(
             std::time::Duration::from_secs(30),
             self.inner.deliver(ctx, envelope),
@@ -195,12 +195,12 @@ impl OfflinePushHandler {
         self
     }
 
-    fn decode_task_envelope(message: &Message) -> Result<PushTaskEnvelope, ConsumerError> {
-        PushTaskEnvelope::decode(message.payload.as_slice())
-            .map_err(|e| ConsumerError::Deserialization(format!("PushTaskEnvelope: {}", e)))
+    fn decode_task_envelope(message: &Message) -> Result<PushTask, ConsumerError> {
+        decode_push_task(message.payload.as_slice())
+            .map_err(|e| ConsumerError::Deserialization(format!("PushTask: {}", e)))
     }
 
-    fn is_expired(envelope: &PushTaskEnvelope) -> bool {
+    fn is_expired(envelope: &PushTask) -> bool {
         let Some(expire_at) = envelope.expire_at else {
             return false;
         };
@@ -219,7 +219,7 @@ impl OfflinePushHandler {
     async fn dead_letter(
         &self,
         ctx: &Ctx,
-        envelope: &PushTaskEnvelope,
+        envelope: &PushTask,
         payload: Vec<u8>,
     ) -> Result<MessageResult, ConsumerError> {
         let Some(dlq) = &self.dlq else {
@@ -253,7 +253,7 @@ impl MessageHandler for OfflinePushHandler {
             tenant_id = %envelope.tenant_id,
             message_id = %envelope.message_id,
             conversation_id = %envelope.conversation_id,
-            disposition = envelope.disposition,
+            disposition = envelope.disposition.wire(),
             "offline push task received"
         );
 
@@ -409,26 +409,28 @@ impl OfflinePushConsumerFactory {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use flare_im_core_contracts::domain::push_task::PushDisposition;
+    use flare_im_core_contracts::domain::push_task::PushTaskPayloadKind;
+    use flare_im_core_contracts::event::encode_push_task;
     use flare_im_server_runtime::context::Context;
     use flare_im_server_runtime::mq::consumer::{ContentType, MessageContext};
-    use flare_proto::common::PushDisposition;
 
     /// 路由发出的任务形状：一台目标设备、一个处置。
-    fn task_envelope() -> PushTaskEnvelope {
-        PushTaskEnvelope {
+    fn task_envelope() -> PushTask {
+        PushTask {
             user_id: "user-1".to_string(),
             message_id: "msg-1".to_string(),
             conversation_id: "conv-1".to_string(),
             tenant_id: "tenant-a".to_string(),
             priority: 5,
-            payload_kind: flare_proto::common::PushTaskPayloadKind::Message as i32,
+            payload_kind: PushTaskPayloadKind::Message,
             device_id: "device-1".to_string(),
-            disposition: PushDisposition::Loud as i32,
+            disposition: PushDisposition::Loud,
             ..Default::default()
         }
     }
 
-    fn message_of(envelope: &PushTaskEnvelope) -> Message {
+    fn message_of(envelope: &PushTask) -> Message {
         let ctx = Arc::new(
             Context::root()
                 .with_tenant_id("tenant-a")
@@ -436,7 +438,7 @@ mod tests {
                 .with_trace_id("trace-offline-test"),
         );
         Message::new(
-            envelope.encode_to_vec(),
+            encode_push_task(&envelope),
             ContentType::Protobuf,
             MessageContext::new(ctx, "push.offline".to_string()),
         )
@@ -465,7 +467,7 @@ mod tests {
         async fn deliver(
             &self,
             _ctx: &Ctx,
-            _envelope: &PushTaskEnvelope,
+            _envelope: &PushTask,
         ) -> Result<(), FlareError> {
             self.delivered
                 .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -480,7 +482,7 @@ mod tests {
         async fn deliver(
             &self,
             _ctx: &Ctx,
-            _envelope: &PushTaskEnvelope,
+            _envelope: &PushTask,
         ) -> Result<(), FlareError> {
             Err(
                 flare_im_server_runtime::error::ErrorBuilder::new(self.0, "provider failed")
@@ -580,16 +582,16 @@ mod tests {
     #[tokio::test]
     async fn task_without_device_or_disposition_goes_to_dlq_not_to_delivery() {
         for malformed in [
-            PushTaskEnvelope {
+            PushTask {
                 device_id: String::new(),
                 ..task_envelope()
             },
-            PushTaskEnvelope {
+            PushTask {
                 device_id: "  ".to_string(),
                 ..task_envelope()
             },
-            PushTaskEnvelope {
-                disposition: PushDisposition::Unspecified as i32,
+            PushTask {
+                disposition: PushDisposition::Unspecified,
                 ..task_envelope()
             },
         ] {
@@ -610,7 +612,7 @@ mod tests {
 
         // 没配投递后端时同样先看形状：不可执行的任务不会被当成正常任务停泊。
         let handler = OfflinePushHandler::without_dlq_for_test();
-        let malformed = PushTaskEnvelope {
+        let malformed = PushTask {
             device_id: String::new(),
             ..task_envelope()
         };
@@ -630,8 +632,8 @@ mod tests {
             PushDisposition::Digest,
         ] {
             let (handler, delivery) = handler_with_delivery();
-            let expired = PushTaskEnvelope {
-                disposition: disposition as i32,
+            let expired = PushTask {
+                disposition: disposition,
                 badge: Some(3),
                 expire_at: Some(1),
                 ..task_envelope()
@@ -647,7 +649,7 @@ mod tests {
             );
 
             // 同一条任务没过期时照常交给投递后端。
-            let live = PushTaskEnvelope {
+            let live = PushTask {
                 expire_at: Some(i64::MAX),
                 ..expired
             };
@@ -662,7 +664,7 @@ mod tests {
 
         // 已过期又不可执行的任务只确认，不占死信。
         let (handler, delivery) = handler_with_delivery();
-        let expired_malformed = PushTaskEnvelope {
+        let expired_malformed = PushTask {
             device_id: String::new(),
             expire_at: Some(1),
             ..task_envelope()

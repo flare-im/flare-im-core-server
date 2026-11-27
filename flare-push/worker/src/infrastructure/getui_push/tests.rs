@@ -1,8 +1,7 @@
+use flare_im_core_contracts::domain::push_task::{AlertClass, NotificationPreview, PushDisposition, PushTask, PushTaskPayloadKind};
 use super::*;
 use flare_grpc_proto::access_gateway::PushMessageRequest;
-use flare_proto::common::{
-    AlertClass, ContentVisibility, NotificationPreview, PushDisposition, PushTaskPayloadKind,
-};
+use flare_proto::common::ContentVisibility;
 use flare_proto::common::{
     Message, MessageContent, MessageRetentionState, OfflinePushInfo, PlaceholderContent,
 };
@@ -12,23 +11,23 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 const COLLAPSE_KEY: &str = "c:0123456789abcdef0123456789abcdef";
 
 /// A loud task for the device `token()` is bound to, carrying `push_payload`.
-fn task(push_payload: Vec<u8>) -> PushTaskEnvelope {
-    PushTaskEnvelope {
+fn task(push_payload: Vec<u8>) -> PushTask {
+    PushTask {
         tenant_id: "tenant-a".to_string(),
         user_id: "user-1".to_string(),
         message_id: "msg-1".to_string(),
         conversation_id: "conv-1".to_string(),
         priority: 5,
         push_payload,
-        payload_kind: PushTaskPayloadKind::Message as i32,
+        payload_kind: PushTaskPayloadKind::Message,
         device_id: "ios-1".to_string(),
-        disposition: PushDisposition::Loud as i32,
+        disposition: PushDisposition::Loud,
         ..Default::default()
     }
 }
 
 /// The request Getui would receive; `None` means no vendor call.
-fn request_for(envelope: &PushTaskEnvelope) -> Option<GetuiPushRequest> {
+fn request_for(envelope: &PushTask) -> Option<GetuiPushRequest> {
     let plan = push_plan(envelope).expect("plan");
     build_getui_push_request(
         envelope,
@@ -63,7 +62,7 @@ fn bare_request() -> GetuiPushRequest {
 /// governed binding selection, Getui the only vendor.
 async fn deliver(
     executor: &Arc<GetuiOfflinePushExecutor>,
-    task: &PushTaskEnvelope,
+    task: &PushTask,
 ) -> Result<(), FlareError> {
     crate::infrastructure::push_test_support::deliver_governed(
         crate::domain::vendor_delivery::Vendor::Getui,
@@ -207,14 +206,14 @@ impl DeviceTokenRepository for FakeTokenRepository {
     async fn was_accepted(
         &self,
         _: &DevicePushToken,
-        _: &PushTaskEnvelope,
+        _: &PushTask,
     ) -> Result<bool, FlareError> {
         Ok(false)
     }
     async fn record_accepted(
         &self,
         _: &DevicePushToken,
-        _: &PushTaskEnvelope,
+        _: &PushTask,
     ) -> Result<(), FlareError> {
         Ok(())
     }
@@ -314,7 +313,7 @@ async fn tasks_with_nothing_to_show_are_acknowledged_without_calling_getui() {
         (PushDisposition::Clear, None),
     ] {
         let mut envelope = task(alert_payload());
-        envelope.disposition = disposition as i32;
+        envelope.disposition = disposition;
         envelope.badge = badge;
         deliver(&executor, &envelope).await.expect("deliver");
         assert!(request_for(&envelope).is_none());
@@ -322,7 +321,7 @@ async fn tasks_with_nothing_to_show_are_acknowledged_without_calling_getui() {
     assert!(pusher.requests.lock().unwrap().is_empty());
 
     let mut unspecified = task(alert_payload());
-    unspecified.disposition = PushDisposition::Unspecified as i32;
+    unspecified.disposition = PushDisposition::Unspecified;
     let error = deliver(&executor, &unspecified).await.unwrap_err();
     assert!(!error.is_retryable());
 }
@@ -335,7 +334,7 @@ fn loud_request_carries_the_client_keys_and_the_override_identifiers() {
     envelope.collapse_key = COLLAPSE_KEY.to_string();
     envelope.thread_key = COLLAPSE_KEY.to_string();
     envelope.conversation_seq = 42;
-    envelope.alert_class = flare_proto::common::AlertClass::Mention as i32;
+    envelope.alert_class = AlertClass::Mention;
     let request = request_for(&envelope).expect("request");
     assert_eq!(
         Value::Object(request.payload.clone()),
@@ -507,14 +506,14 @@ async fn a_getui_binding_without_an_app_bundle_is_terminal() {
         async fn was_accepted(
             &self,
             token: &DevicePushToken,
-            task: &PushTaskEnvelope,
+            task: &PushTask,
         ) -> Result<bool, FlareError> {
             self.0.was_accepted(token, task).await
         }
         async fn record_accepted(
             &self,
             token: &DevicePushToken,
-            task: &PushTaskEnvelope,
+            task: &PushTask,
         ) -> Result<(), FlareError> {
             self.0.record_accepted(token, task).await
         }
@@ -890,7 +889,7 @@ fn xiaomi_gets_a_specific_wording_when_nothing_can_be_shown() {
     );
     // Quiet updates carry no vendor notification, so no options either.
     let mut quiet = mention_task(NotificationPreview::Full);
-    quiet.disposition = PushDisposition::Quiet as i32;
+    quiet.disposition = PushDisposition::Quiet;
     let plan = push_plan(&quiet).expect("plan");
     let request = build_getui_push_request(&quiet, &plan, &token_in("zh-CN"), &vendor, 7_200_000)
         .expect("request");
@@ -913,7 +912,7 @@ fn quiet_and_recall_updates_override_the_same_notification_without_sound() {
         (PushDisposition::RecallReplace, "recall_replace"),
     ] {
         let mut envelope = loud.clone();
-        envelope.disposition = disposition as i32;
+        envelope.disposition = disposition;
         envelope.count = 4;
         envelope.badge = Some(11);
         let request = request_for(&envelope).expect("request");
@@ -934,13 +933,13 @@ fn quiet_and_recall_updates_override_the_same_notification_without_sound() {
         assert_eq!(body["push_channel"]["ios"]["auto_badge"], "11");
     }
     let mut recalled = loud.clone();
-    recalled.disposition = PushDisposition::RecallReplace as i32;
+    recalled.disposition = PushDisposition::RecallReplace;
     assert_eq!(
         request_for(&recalled).expect("request").body,
         "撤回了一条消息"
     );
     let mut digest = loud.clone();
-    digest.disposition = PushDisposition::Digest as i32;
+    digest.disposition = PushDisposition::Digest;
     assert!(request_for(&digest).expect("request").vendor_notification);
 }
 
@@ -998,10 +997,10 @@ fn request_id_is_stable_and_getui_sized() {
 
     // Getui drops a repeated request_id: a later task about the same message needs its own.
     let mut refreshed = envelope.clone();
-    refreshed.disposition = PushDisposition::Quiet as i32;
+    refreshed.disposition = PushDisposition::Quiet;
     refreshed.count = 2;
     let mut recalled = envelope.clone();
-    recalled.disposition = PushDisposition::RecallReplace as i32;
+    recalled.disposition = PushDisposition::RecallReplace;
     let mut keyed = envelope.clone();
     keyed.idempotency_key = "key-1".to_string();
     for other in [&refreshed, &recalled, &keyed] {
@@ -1164,17 +1163,17 @@ fn redacted_message_ignores_plain_offline_push_info() {
 
     // A recall replacement of hidden content keeps the generic title as well.
     let mut recalled = task(push.encode_to_vec());
-    recalled.disposition = PushDisposition::RecallReplace as i32;
+    recalled.disposition = PushDisposition::RecallReplace;
     let request = request_for(&recalled).expect("request");
     assert_eq!(request.title, "新消息");
     assert_eq!(request.body, "撤回了一条消息");
 }
 
 /// A message whose sender filled in a title and a body, mentioning the recipient.
-fn mention_task(preview: NotificationPreview) -> PushTaskEnvelope {
-    PushTaskEnvelope {
-        alert_class: AlertClass::Mention as i32,
-        preview: preview as i32,
+fn mention_task(preview: NotificationPreview) -> PushTask {
+    PushTask {
+        alert_class: AlertClass::Mention,
+        preview: preview,
         ..task(crate::infrastructure::push_test_support::push_info_payload(
             "小明",
             "今晚的方案我改好了",
@@ -1261,7 +1260,7 @@ fn text_follows_the_binding_language_and_the_preview_setting() {
 
     // Recall replacements and digests use the binding's language too.
     let mut recalled = mention_task(NotificationPreview::Full);
-    recalled.disposition = PushDisposition::RecallReplace as i32;
+    recalled.disposition = PushDisposition::RecallReplace;
     let plan = push_plan(&recalled).expect("plan");
     let request = build_getui_push_request(
         &recalled,
@@ -1276,7 +1275,7 @@ fn text_follows_the_binding_language_and_the_preview_setting() {
         ("小明", "Message recalled")
     );
     let mut digest = task(Vec::new());
-    digest.disposition = PushDisposition::Digest as i32;
+    digest.disposition = PushDisposition::Digest;
     digest.count = 30;
     digest.digest_conversations = 6;
     let plan = push_plan(&digest).expect("plan");
@@ -1305,14 +1304,14 @@ async fn delivery_renders_in_the_language_of_the_binding() {
         async fn was_accepted(
             &self,
             token: &DevicePushToken,
-            task: &PushTaskEnvelope,
+            task: &PushTask,
         ) -> Result<bool, FlareError> {
             self.0.was_accepted(token, task).await
         }
         async fn record_accepted(
             &self,
             token: &DevicePushToken,
-            task: &PushTaskEnvelope,
+            task: &PushTask,
         ) -> Result<(), FlareError> {
             self.0.record_accepted(token, task).await
         }

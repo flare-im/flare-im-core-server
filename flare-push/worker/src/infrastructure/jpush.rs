@@ -1,10 +1,10 @@
+use flare_im_core_contracts::domain::push_task::PushTask;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use flare_im_core_contracts::{Ctx, DevicePushToken};
 use flare_im_notify_rules::text::Lang;
 use flare_im_server_runtime::{ErrorCode, FlareError};
-use flare_proto::PushTaskEnvelope;
 use reqwest::StatusCode;
 use serde_json::{Value, json};
 
@@ -69,7 +69,7 @@ impl JpushExecutor {
 }
 
 fn request_body(
-    task: &PushTaskEnvelope,
+    task: &PushTask,
     plan: &PushPlan,
     token: &DevicePushToken,
     default_ttl_ms: u64,
@@ -144,7 +144,7 @@ impl BindingDelivery for JpushExecutor {
     async fn deliver_binding(
         &self,
         _ctx: &Ctx,
-        task: &PushTaskEnvelope,
+        task: &PushTask,
         token: &DevicePushToken,
     ) -> BindingOutcome {
         if !token.usable_for_provider(Vendor::Jpush.as_str()) {
@@ -253,8 +253,8 @@ fn rejected_response(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use flare_im_core_contracts::domain::push_task::PushDisposition;
     use crate::infrastructure::push_test_support::{Tokens, device_task, http_peer, token};
-    use flare_proto::common::PushDisposition;
 
     #[test]
     fn addresses_one_registration_with_platform_specific_payload() {

@@ -1,5 +1,6 @@
 //! 提示等级与载荷里的提示事实：决定一条推送要不要在设备上产生提示。
 
+use flare_im_core_contracts::domain::push_task::{AlertClass, PushTaskPayloadKind};
 use super::*;
 
 /// 这个等级要不要在设备上产生提示。不提示的载荷（已读回执、能力包、只供同步的事实）
@@ -67,9 +68,9 @@ impl AlertFacts {
 ///
 /// 等级取载荷里各条消息的最高等级；提及、seq、消息标识与发送者取第一条要提示的消息——
 /// 设备上最终展示的也是这一条。
-pub(super) fn alert_facts(payload_kind: i32, push_payload: &[u8]) -> AlertFacts {
+pub(super) fn alert_facts(payload_kind: PushTaskPayloadKind, push_payload: &[u8]) -> AlertFacts {
     use flare_im_core_contracts::domain::push_policy::{event_alert_class, message_alert_class};
-    match PushTaskPayloadKind::try_from(payload_kind).unwrap_or(PushTaskPayloadKind::Unspecified) {
+    match payload_kind {
         PushTaskPayloadKind::Message => {
             let Ok(request) = access_gateway::PushMessageRequest::decode(push_payload) else {
                 return AlertFacts::silent();

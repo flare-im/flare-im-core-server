@@ -1,7 +1,7 @@
-//! 在线推送消费者 - 处理 TOPIC_PUSH_ONLINE 中的 PushTaskEnvelope 消息
+//! 在线推送消费者 - 处理 TOPIC_PUSH_ONLINE 中的 PushTask 消息
 //!
 //! ## 核心职责
-//! 1. 消费 TOPIC_PUSH_ONLINE 中的 PushTaskEnvelope 消息
+//! 1. 消费 TOPIC_PUSH_ONLINE 中的 PushTask 消息
 //! 2. 根据 payload_kind 路由到对应的推送逻辑
 //! 3. 失败时发送到 DLQ
 //!
@@ -10,6 +10,8 @@
 //! - 上下文重建：从 MQ headers 中提取追踪信息
 //! - 委托给 Application 层：调用 GatewayPushExecutor 处理推送
 
+use flare_im_core_contracts::domain::push_task::{PushTask, PushTaskPayloadKind};
+use flare_im_core_contracts::event::decode_push_task;
 use std::collections::{HashMap, HashSet, hash_map::Entry};
 use std::sync::Arc;
 
@@ -22,7 +24,6 @@ use flare_im_server_runtime::mq::consumer::{
     ConsumerError, Message, MessageHandler, MessageResult,
 };
 use flare_im_server_runtime::{ErrorCode, FlareError, flare_err};
-use flare_proto::common::{PushTaskEnvelope, PushTaskPayloadKind};
 use futures::{StreamExt, stream};
 use prost::Message as _;
 use tracing::instrument;
@@ -42,7 +43,7 @@ pub struct OnlinePushHandler {
 struct BatchEntry {
     index: usize,
     message: Message,
-    envelope: PushTaskEnvelope,
+    envelope: PushTask,
 }
 
 #[derive(Hash, Eq, PartialEq)]
@@ -62,18 +63,18 @@ impl OnlinePushHandler {
         Self { gateway_push, dlq }
     }
 
-    fn decode_task_envelope(message: &Message) -> Result<PushTaskEnvelope, ConsumerError> {
-        PushTaskEnvelope::decode(message.payload.as_slice())
-            .map_err(|e| ConsumerError::Deserialization(format!("PushTaskEnvelope: {}", e)))
+    fn decode_task_envelope(message: &Message) -> Result<PushTask, ConsumerError> {
+        decode_push_task(message.payload.as_slice())
+            .map_err(|e| ConsumerError::Deserialization(format!("PushTask: {}", e)))
     }
 
-    fn payload_kind(envelope: &PushTaskEnvelope) -> PushTaskPayloadKind {
+    fn payload_kind(envelope: &PushTask) -> PushTaskPayloadKind {
         PushTaskPayloadKind::try_from(envelope.payload_kind)
             .unwrap_or(PushTaskPayloadKind::Unspecified)
     }
 
     fn decode_push_message_request(
-        envelope: &PushTaskEnvelope,
+        envelope: &PushTask,
     ) -> Result<PushMessageRequest, FlareError> {
         PushMessageRequest::decode(envelope.push_payload.as_slice()).map_err(|e| {
             flare_err!(
@@ -167,7 +168,7 @@ impl OnlinePushHandler {
     async fn route_by_payload_kind(
         &self,
         ctx: &flare_im_server_runtime::context::Ctx,
-        envelope: &PushTaskEnvelope,
+        envelope: &PushTask,
         user_id: &str,
         strategy: PushStrategy,
     ) -> Result<(), FlareError> {
@@ -246,7 +247,7 @@ impl OnlinePushHandler {
 
     /// 被 NAK 过的推送（`retry_count > 0`）这次送达时记一行 INFO：broker 重投到重启后的网关
     /// 实例上成功了。以前只看得出它没进 DLQ。
-    fn note_redelivered_success(message: &Message, envelope: &PushTaskEnvelope) {
+    fn note_redelivered_success(message: &Message, envelope: &PushTask) {
         let retry_count = message.context.retry_count;
         if retry_count > 0 {
             tracing::info!(
@@ -261,7 +262,7 @@ impl OnlinePushHandler {
     async fn apply_route_result(
         &self,
         message: &Message,
-        envelope: &PushTaskEnvelope,
+        envelope: &PushTask,
         result: Result<(), FlareError>,
     ) -> std::result::Result<MessageResult, ConsumerError> {
         let ctx = &message.context.ctx;
@@ -357,7 +358,7 @@ impl MessageHandler for OnlinePushHandler {
         offset = message.context.offset,
     ))]
     async fn handle(&self, message: Message) -> std::result::Result<MessageResult, ConsumerError> {
-        // 1. 反序列化 PushTaskEnvelope
+        // 1. 反序列化 PushTask
         let envelope = Self::decode_task_envelope(&message)?;
 
         tracing::trace!(
@@ -366,7 +367,7 @@ impl MessageHandler for OnlinePushHandler {
             message_id = %envelope.message_id,
             conversation_id = %envelope.conversation_id,
             payload_kind = ?envelope.payload_kind,
-            "Processing PushTaskEnvelope"
+            "Processing PushTask"
         );
 
         // 2. 获取上下文
@@ -516,6 +517,7 @@ impl OnlinePushConsumerFactory {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use flare_im_core_contracts::event::encode_push_task;
     use flare_im_server_runtime::Context;
     use flare_im_server_runtime::mq::consumer::{ContentType, MessageContext};
     use flare_proto::common::Message as ProtoMessage;
@@ -530,20 +532,20 @@ mod tests {
             }],
             options: None,
         };
-        let envelope = PushTaskEnvelope {
+        let envelope = PushTask {
             user_id: user_id.to_string(),
             message_id: server_id.to_string(),
             conversation_id: "conv-1".to_string(),
             tenant_id: "tenant-1".to_string(),
             priority: 5,
             push_payload: request.encode_to_vec(),
-            payload_kind: PushTaskPayloadKind::Message as i32,
+            payload_kind: PushTaskPayloadKind::Message,
             // 在线任务不填按设备的字段（目标设备、合并键、处置等）。
             ..Default::default()
         };
         let ctx = Arc::new(Context::with_request_id(format!("req-{server_id}")));
         let message = Message::new(
-            envelope.encode_to_vec(),
+            encode_push_task(&envelope),
             ContentType::Protobuf,
             MessageContext::new(ctx, "push.online".to_string()).with_key(user_id.to_string()),
         );
@@ -560,19 +562,19 @@ mod tests {
             ack: Some(Default::default()),
             options: None,
         };
-        let envelope = PushTaskEnvelope {
+        let envelope = PushTask {
             user_id: user_id.to_string(),
             message_id: ack_id.to_string(),
             conversation_id: "conv-1".to_string(),
             tenant_id: "tenant-1".to_string(),
             priority: 5,
             push_payload: request.encode_to_vec(),
-            payload_kind: PushTaskPayloadKind::Ack as i32,
+            payload_kind: PushTaskPayloadKind::Ack,
             ..Default::default()
         };
         let ctx = Arc::new(Context::with_request_id(format!("req-{ack_id}")));
         let message = Message::new(
-            envelope.encode_to_vec(),
+            encode_push_task(&envelope),
             ContentType::Protobuf,
             MessageContext::new(ctx, "push.online".to_string()).with_key(user_id.to_string()),
         );
@@ -662,7 +664,7 @@ mod tests {
     #[test]
     fn build_message_groups_ignores_non_message_entries() {
         let mut entry = batch_entry(0, "bob", "m1");
-        entry.envelope.payload_kind = PushTaskPayloadKind::Event as i32;
+        entry.envelope.payload_kind = PushTaskPayloadKind::Event;
         let entries = vec![entry];
 
         let (groups, grouped_indices) = OnlinePushHandler::build_message_groups(&entries);

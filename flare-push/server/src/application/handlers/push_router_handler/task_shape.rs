@@ -1,5 +1,6 @@
 //! 推送任务的形状：离线任务的处置、TTL、幂等键、优先级通道，以及在线一路的接收者。
 
+use flare_im_core_contracts::domain::push_task::{AlertClass, NotificationPreview, PushDisposition, PushTask, PushTaskPayloadKind};
 use super::*;
 
 /// 会话广播之后给离线成员补推所需的最小信息。
@@ -12,7 +13,7 @@ pub(super) struct OfflineFanoutTemplate<'a> {
 
 pub(super) struct PendingPushTask {
     pub(super) user_id: String,
-    pub(super) payload: Vec<u8>,
+    pub(super) task: PushTask,
     pub(super) online: bool,
     /// 离线任务的处置，只用于指标标签；在线任务没有处置。
     pub(super) disposition: PushDisposition,
@@ -191,7 +192,7 @@ pub(super) fn offline_idempotency_key(
     use sha2::{Digest, Sha256};
     use std::fmt::Write as _;
 
-    let disposition = (disposition as i32).to_string();
+    let disposition = disposition.wire().to_string();
     let conversation_seq = conversation_seq.to_string();
     let mut hasher = Sha256::new();
     for part in [
@@ -230,7 +231,7 @@ pub(super) struct OfflineTaskSpec<'a> {
     /// 已收敛成只含本人的载荷。
     pub(super) push_payload: &'a [u8],
     pub(super) headers: &'a HashMap<String, String>,
-    pub(super) payload_kind: i32,
+    pub(super) payload_kind: PushTaskPayloadKind,
     pub(super) alert_class: AlertClass,
     pub(super) conversation_seq: u64,
 }
@@ -259,7 +260,7 @@ impl TaskShape {
 }
 
 /// 给一台设备建离线任务。`now_ms` 只用于补过期时间。
-pub(super) fn offline_task(spec: &OfflineTaskSpec<'_>, device_id: &str, now_ms: i64) -> PushTaskEnvelope {
+pub(super) fn offline_task(spec: &OfflineTaskSpec<'_>, device_id: &str, now_ms: i64) -> PushTask {
     offline_task_shaped(
         spec,
         device_id,
@@ -275,7 +276,7 @@ pub(super) fn offline_task_shaped(
     device_id: &str,
     now_ms: i64,
     shape: TaskShape,
-) -> PushTaskEnvelope {
+) -> PushTask {
     use flare_im_core_contracts::domain::push_policy::conversation_collapse_key;
 
     // 合并键按会话取。不属于任何会话的推送（系统通知、自定义推送）不合并：
@@ -291,7 +292,7 @@ pub(super) fn offline_task_shaped(
     } else {
         spec.alert_message_id
     };
-    PushTaskEnvelope {
+    PushTask {
         user_id: spec.user_id.to_string(),
         // 离线任务带的是要提示的那条消息的 ID，不是事件标识：设备按它定位消息、报到达回执，
         // Worker 与回执按它记推送决策链，三者与路由记的是同一条链。
@@ -318,12 +319,12 @@ pub(super) fn offline_task_shaped(
         ),
         thread_key: collapse_key.clone(),
         collapse_key,
-        disposition: disposition as i32,
-        alert_class: spec.alert_class as i32,
+        disposition: disposition,
+        alert_class: spec.alert_class,
         count: shape.count,
         badge: shape.badge,
         conversation_seq: spec.conversation_seq,
-        preview: shape.preview as i32,
+        preview: shape.preview,
         digest_conversations: 0,
     }
 }
@@ -345,12 +346,12 @@ pub(super) const PUSH_TASK_PUBLISH_CONCURRENCY: usize = 64;
 pub(super) const DEFAULT_OFFLINE_FANOUT_MEMBER_CAP: usize = 1000;
 
 pub(super) fn rewrite_push_payload_user_ids(
-    payload_kind: i32,
+    payload_kind: PushTaskPayloadKind,
     payload: &[u8],
     user_ids: &[String],
 ) -> Result<Vec<u8>> {
     let kind =
-        PushTaskPayloadKind::try_from(payload_kind).unwrap_or(PushTaskPayloadKind::Unspecified);
+        payload_kind;
     match kind {
         PushTaskPayloadKind::Message => {
             let mut request = access_gateway::PushMessageRequest::decode(payload).map_err(|e| {

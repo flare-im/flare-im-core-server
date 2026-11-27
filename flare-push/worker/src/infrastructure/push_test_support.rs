@@ -1,8 +1,8 @@
 //! Controlled test peer; not a vendor/phone or final system-stack fixture.
+use flare_im_core_contracts::domain::push_task::{PushDisposition, PushTask, PushTaskPayloadKind};
 use crate::domain::DeviceTokenRepository;
 use flare_im_core_contracts::{Ctx, DevicePushToken};
 use flare_im_server_runtime::FlareError;
-use flare_proto::PushTaskEnvelope;
 use std::collections::HashSet;
 use std::sync::Mutex;
 
@@ -48,23 +48,23 @@ pub(crate) fn token(device: &str) -> DevicePushToken {
 /// A device-targeted task with a renderable payload; tests override what they exercise.
 pub(crate) fn device_task(
     device: &str,
-    disposition: flare_proto::common::PushDisposition,
-) -> PushTaskEnvelope {
-    PushTaskEnvelope {
+    disposition: PushDisposition,
+) -> PushTask {
+    PushTask {
         user_id: "u1".into(),
         message_id: "m1".into(),
         conversation_id: "c1".into(),
         tenant_id: "t1".into(),
         push_payload: alert_payload(),
-        payload_kind: flare_proto::common::PushTaskPayloadKind::Message as i32,
+        payload_kind: PushTaskPayloadKind::Message,
         device_id: device.into(),
-        disposition: disposition as i32,
+        disposition: disposition,
         ..Default::default()
     }
 }
 
 /// Mirrors the registry: the router's key names the task when it gave one.
-fn task_identity(e: &PushTaskEnvelope) -> String {
+fn task_identity(e: &PushTask) -> String {
     if e.idempotency_key.is_empty() {
         e.message_id.clone()
     } else {
@@ -106,7 +106,7 @@ impl DeviceTokenRepository for Tokens {
     async fn was_accepted(
         &self,
         t: &DevicePushToken,
-        e: &PushTaskEnvelope,
+        e: &PushTask,
     ) -> Result<bool, FlareError> {
         Ok(self
             .accepted
@@ -117,7 +117,7 @@ impl DeviceTokenRepository for Tokens {
     async fn record_accepted(
         &self,
         t: &DevicePushToken,
-        e: &PushTaskEnvelope,
+        e: &PushTask,
     ) -> Result<(), FlareError> {
         self.accepted
             .lock()
@@ -134,7 +134,7 @@ pub(crate) async fn deliver_governed(
     vendor: crate::domain::vendor_delivery::Vendor,
     adapter: std::sync::Arc<dyn crate::domain::vendor_delivery::BindingDelivery>,
     tokens: &dyn DeviceTokenRepository,
-    task: &PushTaskEnvelope,
+    task: &PushTask,
 ) -> Result<(), FlareError> {
     use crate::application::handlers::binding_delivery::{
         DeliveryRuntime, DeviceBindingsDelivery, DevicePush,

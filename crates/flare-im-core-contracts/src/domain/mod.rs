@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 pub mod push_policy;
+pub mod push_task;
 pub mod tenant;
 pub use tenant::{
     TenantCoreQuota, TenantQuota, TenantRuntimeSnapshot, TenantStatus, is_valid_tenant_id,

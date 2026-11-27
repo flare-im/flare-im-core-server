@@ -13,6 +13,7 @@
 //!
 //! 波次未接线（闸门关闭）时每条消息当场枚举、只推它自己；超过上限的 @所有人 不全员扇出。
 
+use flare_im_core_contracts::domain::push_task::{AlertClass, PushTaskPayloadKind};
 use std::time::Duration;
 
 use flare_proto::common::Message;
@@ -126,7 +127,7 @@ impl PushRouterHandler {
         conversation_id: &str,
         template: OfflineFanoutTemplate<'_>,
     ) {
-        let facts = alert_facts(PushTaskPayloadKind::Event as i32, template.push_payload);
+        let facts = alert_facts(PushTaskPayloadKind::Event, template.push_payload);
         // 不提示的载荷不值得为它枚举接收者。
         if !class_alerts(facts.class) {
             return;
@@ -332,7 +333,7 @@ impl PushRouterHandler {
                     expire_at: template.expire_at,
                     push_payload: template.push_payload,
                     headers: &headers,
-                    payload_kind: PushTaskPayloadKind::Event as i32,
+                    payload_kind: PushTaskPayloadKind::Event,
                 },
                 false,
                 // 在线一路已由会话广播承担。
@@ -589,8 +590,7 @@ impl PushRouterHandler {
         }
 
         let mention_all = batch.mention_all != MentionAll::No;
-        let class = AlertClass::try_from(batch.class)
-            .ok()
+        let class = AlertClass::from_wire(batch.class)
             .filter(|class| class_alerts(*class))
             .unwrap_or(AlertClass::Normal);
         let alert_class = recipient_alert_class(class, mention_all);
@@ -621,7 +621,7 @@ impl PushRouterHandler {
                 expire_at: emission.expire_at,
                 push_payload: &[],
                 headers: &headers,
-                payload_kind: PushTaskPayloadKind::Message as i32,
+                payload_kind: PushTaskPayloadKind::Message,
             };
             let facts = AlertFacts {
                 class: alert_class,
@@ -683,7 +683,7 @@ impl PushRouterHandler {
                     expire_at: emission.expire_at,
                     push_payload: &push_payload,
                     headers: &headers,
-                    payload_kind: PushTaskPayloadKind::Message as i32,
+                    payload_kind: PushTaskPayloadKind::Message,
                     alert_class,
                     conversation_seq: batch.newest.seq,
                 };
@@ -700,7 +700,7 @@ impl PushRouterHandler {
                             &emission.key.conversation_id,
                             &trace_key,
                         )),
-                        payload: envelope.encode_to_vec(),
+                        task: envelope,
                         online: false,
                         disposition: shape.disposition,
                         lane: emission.lane,

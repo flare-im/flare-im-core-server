@@ -4,11 +4,11 @@
 //! 由后续 vendor adapter / 运营工具以消费组方式取走。写入失败返回可重试
 //! 错误（ServiceUnavailable），由 JetStream 重投保证任务不丢。
 
+use flare_im_core_contracts::domain::push_task::PushTask;
+use flare_im_core_contracts::event::encode_push_task;
 use flare_im_core_contracts::Ctx;
 use flare_im_server_runtime::error::{ErrorCode, FlareError};
 use flare_im_server_runtime::flare_err;
-use flare_proto::PushTaskEnvelope;
-use prost::Message as _;
 use redis::aio::ConnectionManager;
 
 use crate::domain::offline_delivery::OfflinePushExecutor;
@@ -44,7 +44,7 @@ impl RedisOfflineOutbox {
 
 #[async_trait::async_trait]
 impl OfflinePushExecutor for RedisOfflineOutbox {
-    async fn deliver(&self, ctx: &Ctx, envelope: &PushTaskEnvelope) -> Result<(), FlareError> {
+    async fn deliver(&self, ctx: &Ctx, envelope: &PushTask) -> Result<(), FlareError> {
         let mut conn = self.conn.clone();
         let mut cmd = redis::cmd("XADD");
         cmd.arg(&self.stream_key)
@@ -61,7 +61,7 @@ impl OfflinePushExecutor for RedisOfflineOutbox {
             .arg("conversation_id")
             .arg(&envelope.conversation_id)
             .arg("payload_kind")
-            .arg(envelope.payload_kind)
+            .arg(envelope.payload_kind.wire())
             .arg("priority")
             .arg(envelope.priority)
             .arg("trace_id")
@@ -70,7 +70,7 @@ impl OfflinePushExecutor for RedisOfflineOutbox {
             cmd.arg("expire_at").arg(expire_at);
         }
         // 完整信封字节，vendor adapter 解码后可拿到 push_payload/headers 等全部信息
-        cmd.arg("envelope").arg(envelope.encode_to_vec());
+        cmd.arg("envelope").arg(encode_push_task(&envelope));
 
         let entry_id: String = cmd.query_async(&mut conn).await.map_err(|e| {
             flare_err!(

@@ -6,6 +6,7 @@
 //!
 //! 只读每个会话的最新一条，不逐条回放：补的是「有新消息」这件事，内容靠同步补齐。
 
+use flare_im_core_contracts::domain::push_task::{AlertClass, PushTaskPayloadKind};
 use flare_im_core_contracts::domain::push_policy::message_alert_class;
 use flare_im_core_contracts::push_trace::{TraceStage, trace_key};
 use flare_proto::common::{DeviceHandoff, DeviceHandoffCause, DeviceHandoffItem, Message};
@@ -523,7 +524,7 @@ impl PushRouterHandler {
             expire_at: None,
             push_payload: &push_payload,
             headers: &headers,
-            payload_kind: PushTaskPayloadKind::Message as i32,
+            payload_kind: PushTaskPayloadKind::Message,
         };
         let tasks = self
             .catch_up_tasks(
@@ -545,7 +546,7 @@ impl PushRouterHandler {
         for task in tasks {
             let (disposition, lane, trace) = (task.disposition, task.lane, task.trace);
             self.publisher
-                .publish_offline_task(ctx, lane, Some(user_id), task.payload)
+                .publish_offline_task(ctx, lane, Some(user_id), task.task)
                 .await
                 .map_err(|e| {
                     map_infra_error(
@@ -618,7 +619,7 @@ impl PushRouterHandler {
                         template.conversation_id,
                         &trace_key,
                     )),
-                    payload: envelope.encode_to_vec(),
+                    task: envelope,
                     online: false,
                     disposition: disposition_of(recipient.alert_class),
                     lane: recipient.lane,

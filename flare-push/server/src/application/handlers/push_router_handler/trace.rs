@@ -7,6 +7,7 @@
 //!   到达回执按同一个值记，三者落在同一条链上。
 //! - 只记结论与标签，不记载荷、文案或令牌。
 
+use flare_im_core_contracts::domain::push_task::{AlertClass, PushDisposition, PushTask};
 use std::collections::BTreeSet;
 
 use flare_im_core_contracts::push_trace::{PushTraceEntry, TraceStage, trace_key};
@@ -52,7 +53,7 @@ pub(super) struct TaskTrace {
 
 impl TaskTrace {
     /// 由要发出的信封得出。`conversation_id` 取消息所在的会话：摘要的信封不带会话。
-    pub(super) fn of(envelope: &PushTaskEnvelope, conversation_id: &str, trace_key: &str) -> Self {
+    pub(super) fn of(envelope: &PushTask, conversation_id: &str, trace_key: &str) -> Self {
         Self {
             tenant_id: envelope.tenant_id.clone(),
             device_id: envelope.device_id.clone(),
@@ -390,6 +391,7 @@ impl PushRouterHandler {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use flare_im_core_contracts::domain::push_task::PushTaskPayloadKind;
     use flare_im_notify_rules::{ConversationPrefs, Mentioned, QuietHours, UserPrefs};
 
     fn input() -> DecideInput {
@@ -521,7 +523,7 @@ mod tests {
             expire_at: None,
             push_payload: &[],
             headers: &headers,
-            payload_kind: PushTaskPayloadKind::Event as i32,
+            payload_kind: PushTaskPayloadKind::Event,
         };
         let facts = |message_id: &str, seq: u64| AlertFacts {
             message_id: message_id.to_string(),

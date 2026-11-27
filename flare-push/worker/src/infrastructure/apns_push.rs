@@ -39,6 +39,7 @@
 //! `apns-topic` 取绑定登记的应用标识，它必须列在凭据的 `topics` 里；沙盒还是生产也按绑定定，
 //! 开发构建拿到的令牌只在沙盒有效。凭据不再有全局的 topic 与环境。
 
+use flare_im_core_contracts::domain::push_task::PushTask;
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -46,7 +47,6 @@ use flare_im_core_contracts::domain::push_binding::APNS_ENVIRONMENT_SANDBOX;
 use flare_im_core_contracts::{Ctx, DevicePushToken};
 use flare_im_notify_rules::text::Lang;
 use flare_im_server_runtime::error::{ErrorCode, FlareError};
-use flare_proto::PushTaskEnvelope;
 use prometheus::{IntCounterVec, Opts};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -265,7 +265,7 @@ impl ApnsOfflinePushExecutor {
 
 /// APNs 上这条任务有没有可做的事：展示的通知，或带了角标的仅角标与清除。
 /// 与文案的语言无关，查绑定之前就能判定。
-fn apns_has_work(envelope: &PushTaskEnvelope, plan: &PushPlan) -> bool {
+fn apns_has_work(envelope: &PushTask, plan: &PushPlan) -> bool {
     match plan {
         PushPlan::Alert(_) => true,
         PushPlan::BadgeOnly | PushPlan::Clear => envelope.badge.is_some(),
@@ -275,7 +275,7 @@ fn apns_has_work(envelope: &PushTaskEnvelope, plan: &PushPlan) -> bool {
 
 /// 这条推送是否让通知扩展先处理：绑定声明了通知扩展，且是要展示的通知（响铃、摘要、撤回替换）。
 /// 静默覆盖、仅角标与清除不经扩展。
-pub(crate) fn wants_mutable_content(envelope: &PushTaskEnvelope, token: &DevicePushToken) -> bool {
+pub(crate) fn wants_mutable_content(envelope: &PushTask, token: &DevicePushToken) -> bool {
     is_alert_disposition(envelope) && binding_has_capability(token, CAPABILITY_SERVICE_EXTENSION)
 }
 
@@ -286,7 +286,7 @@ pub(crate) fn wants_mutable_content(envelope: &PushTaskEnvelope, token: &DeviceP
 /// 排查起来比彻底失败更费劲。FCM 的 `apns` 块也用这一份，
 /// 直连与经 FCM 转发的 iOS 设备才不会各走各的规则。
 pub(crate) fn build_aps(
-    envelope: &PushTaskEnvelope,
+    envelope: &PushTask,
     plan: &PushPlan,
     lang: Lang,
     mutable: bool,
@@ -332,7 +332,7 @@ pub(crate) fn build_aps(
 /// iOS 平台模块自己把它们抄进键表。`collapse_id` 与 FCM data 同名；让系统覆盖通知的是
 /// `apns-collapse-id` 头部。
 pub fn build_apns_payload(
-    envelope: &PushTaskEnvelope,
+    envelope: &PushTask,
     plan: &PushPlan,
     lang: Lang,
     mutable: bool,
@@ -424,7 +424,7 @@ impl BindingDelivery for ApnsOfflinePushExecutor {
     async fn deliver_binding(
         &self,
         ctx: &Ctx,
-        envelope: &PushTaskEnvelope,
+        envelope: &PushTask,
         token: &DevicePushToken,
     ) -> BindingOutcome {
         let plan = match push_plan(envelope) {
@@ -533,31 +533,33 @@ impl BindingDelivery for ApnsOfflinePushExecutor {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use flare_im_core_contracts::domain::push_task::AlertClass;
+    use flare_im_core_contracts::domain::push_task::NotificationPreview;
+    use flare_im_core_contracts::domain::push_task::PushDisposition;
     use crate::domain::vendor_delivery::Vendor;
     use crate::infrastructure::push_test_support::{
         Tokens, deliver_governed, device_task, push_info_payload, token,
     };
-    use flare_proto::common::{AlertClass, NotificationPreview, PushDisposition};
 
     const COLLAPSE_KEY: &str = "c:0123456789abcdef0123456789abcdef";
 
     /// 一条会话消息的离线任务：带合并键、分组键与会话 seq。
-    fn envelope(disposition: PushDisposition) -> PushTaskEnvelope {
-        PushTaskEnvelope {
+    fn envelope(disposition: PushDisposition) -> PushTask {
+        PushTask {
             collapse_key: COLLAPSE_KEY.into(),
             thread_key: COLLAPSE_KEY.into(),
-            alert_class: AlertClass::Normal as i32,
+            alert_class: AlertClass::Normal,
             conversation_seq: 42,
             ..device_task("device-a", disposition)
         }
     }
 
     /// 厂商会收到的负载与优先级（绑定没登记语言，按中文渲染）；`None` 表示不调用 APNs。
-    fn request(envelope: &PushTaskEnvelope) -> Option<(Value, &'static str)> {
+    fn request(envelope: &PushTask) -> Option<(Value, &'static str)> {
         request_in(envelope, Lang::Zh)
     }
 
-    fn request_in(envelope: &PushTaskEnvelope, lang: Lang) -> Option<(Value, &'static str)> {
+    fn request_in(envelope: &PushTask, lang: Lang) -> Option<(Value, &'static str)> {
         let plan = push_plan(envelope).expect("plan");
         build_apns_payload(envelope, &plan, lang, false)
             .map(|payload| (payload, apns_priority(&plan)))
@@ -631,7 +633,7 @@ mod tests {
     #[test]
     fn urgent_digest_and_recall_map_to_their_interruption_levels() {
         let mut urgent = envelope(PushDisposition::Loud);
-        urgent.alert_class = AlertClass::Urgent as i32;
+        urgent.alert_class = AlertClass::Urgent;
         let (p, priority) = request(&urgent).expect("payload");
         assert_eq!(p["aps"]["interruption-level"], "time-sensitive");
         assert_eq!(p["alert_class"], "urgent");
@@ -665,7 +667,7 @@ mod tests {
         assert!(p.get("title").is_none());
 
         // 清除指令带了角标就按仅角标发；没带则无事可做。
-        task.disposition = PushDisposition::Clear as i32;
+        task.disposition = PushDisposition::Clear;
         task.badge = Some(4);
         let (p, priority) = request(&task).expect("payload");
         assert_eq!(p["aps"], json!({ "badge": 4 }));
@@ -673,16 +675,16 @@ mod tests {
         assert_eq!(p["disposition"], "clear");
         task.badge = None;
         assert!(request(&task).is_none());
-        task.disposition = PushDisposition::BadgeOnly as i32;
+        task.disposition = PushDisposition::BadgeOnly;
         assert!(request(&task).is_none());
     }
 
     /// `aps.alert` 按绑定的语言渲染模板、按预览设置露出内容；标题正文仍只在 `aps.alert` 里。
     #[test]
     fn alert_text_follows_the_binding_language_and_the_preview_setting() {
-        let mut task = PushTaskEnvelope {
+        let mut task = PushTask {
             push_payload: push_info_payload("小明", "今晚的方案我改好了"),
-            alert_class: AlertClass::Mention as i32,
+            alert_class: AlertClass::Mention,
             ..envelope(PushDisposition::Loud)
         };
         for (preview, lang, title, body) in [
@@ -723,7 +725,7 @@ mod tests {
                 "You have a new message",
             ),
         ] {
-            task.preview = preview as i32;
+            task.preview = preview;
             let (p, _) = request_in(&task, lang).expect("payload");
             assert_eq!(
                 p["aps"]["alert"],
@@ -859,7 +861,7 @@ mod tests {
     async fn deliver(
         executor: &Arc<ApnsOfflinePushExecutor>,
         repo: &Tokens,
-        task: &PushTaskEnvelope,
+        task: &PushTask,
     ) -> Result<(), FlareError> {
         deliver_governed(Vendor::Apns, executor.clone(), repo, task).await
     }

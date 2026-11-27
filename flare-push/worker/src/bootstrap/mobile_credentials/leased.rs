@@ -1,7 +1,7 @@
+use flare_im_core_contracts::domain::push_task::PushTask;
 use super::*;
 use crate::domain::offline_delivery::OfflinePushExecutor;
 use flare_im_core_contracts::Ctx;
-use flare_proto::PushTaskEnvelope;
 use sha2::{Digest, Sha256};
 use std::{
     path::PathBuf,
@@ -109,7 +109,7 @@ impl LeasedApplications {
 }
 #[async_trait::async_trait]
 impl OfflinePushExecutor for LeasedApplications {
-    async fn deliver(&self, ctx: &Ctx, envelope: &PushTaskEnvelope) -> Result<(), FlareError> {
+    async fn deliver(&self, ctx: &Ctx, envelope: &PushTask) -> Result<(), FlareError> {
         if ctx.tenant_id() != Some(envelope.tenant_id.as_str()) {
             return Err(FlareError::localized(
                 ErrorCode::PermissionDenied,
@@ -243,7 +243,7 @@ mod tests {
             5_000,
         );
         let ctx = Arc::new(Ctx::default().with_tenant_id("t1"));
-        let envelope = PushTaskEnvelope {
+        let envelope = PushTask {
             tenant_id: "t1".into(),
             user_id: "u1".into(),
             device_id: "device-one".into(),

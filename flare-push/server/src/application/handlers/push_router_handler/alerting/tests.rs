@@ -1,3 +1,4 @@
+use flare_im_core_contracts::domain::push_task::{NotificationPreview, PushDisposition, PushTask};
 use std::sync::atomic::AtomicUsize;
 
 use flare_im_notify_rules::{
@@ -203,7 +204,7 @@ impl Rig {
         claimed
     }
 
-    fn tasks(&self) -> Vec<PushTaskEnvelope> {
+    fn tasks(&self) -> Vec<PushTask> {
         offline_tasks(&self.publisher)
     }
 }
@@ -236,8 +237,8 @@ fn recall(server_id: &str) -> Event {
     }
 }
 
-fn disposition(task: &PushTaskEnvelope) -> PushDisposition {
-    PushDisposition::try_from(task.disposition).unwrap_or(PushDisposition::Unspecified)
+fn disposition(task: &PushTask) -> PushDisposition {
+    task.disposition
 }
 
 /// 同一个群接连两条：第一条响铃，第二条被合并，间隔结束补一次静默的尾部刷新，条数是 2。
@@ -253,7 +254,7 @@ async fn a_burst_rings_once_then_ends_with_a_quiet_tail() {
     assert_eq!(disposition(&tasks[0]), PushDisposition::Loud);
     assert_eq!(tasks[0].count, 1);
     assert_eq!(tasks[0].badge, Some(1));
-    assert_eq!(tasks[0].preview, NotificationPreview::Full as i32);
+    assert_eq!(tasks[0].preview, NotificationPreview::Full);
 
     assert_eq!(rig.run_due().await, 1);
     let tasks = rig.tasks();
@@ -416,7 +417,7 @@ async fn preview_and_quiet_hours_shape_the_task() {
     let tasks = rig.tasks();
     assert_eq!(tasks.len(), 1);
     assert_eq!(disposition(&tasks[0]), PushDisposition::Quiet);
-    assert_eq!(tasks[0].preview, NotificationPreview::Hidden as i32);
+    assert_eq!(tasks[0].preview, NotificationPreview::Hidden);
 }
 
 /// 摘要模式：一分钟内六个会话都来了消息，从第六个起各会话只静默更新，另有一条设备级的摘要。

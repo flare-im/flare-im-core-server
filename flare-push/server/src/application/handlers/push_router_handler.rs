@@ -1,3 +1,4 @@
+use flare_im_core_contracts::domain::push_task::{PushDisposition, PushTask, PushTaskPayloadKind};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -8,12 +9,7 @@ use flare_im_core_service_kit::push_trace::PushTraceRecorder;
 use flare_im_notify_rules::{ConversationKind, Mentioned};
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result, map_infra_error};
 use flare_proto::common::EventEnvelopeDeliveryMode;
-use flare_proto::common::{
-    Ack, AckPayload, AlertClass, CustomData, CustomPayload, EventType, NotificationKind,
-    NotificationMessage, NotificationPayload, NotificationPreview, NotificationPriority, PushAck,
-    PushDisposition, PushEnvelope, PushTaskEnvelope, PushTaskPayloadKind, SystemPayload, ack,
-    notification_message, push_envelope,
-};
+use flare_proto::common::{Ack, AckPayload, CustomData, CustomPayload, EventType, NotificationKind, NotificationMessage, NotificationPayload, NotificationPriority, PushAck, PushEnvelope, SystemPayload, ack, notification_message, push_envelope};
 use futures::stream::{self, StreamExt};
 use prost::Message as _;
 use tokio::sync::Mutex as AsyncMutex;
@@ -74,7 +70,7 @@ struct PushTaskTemplate<'a> {
     expire_at: Option<i64>,
     push_payload: &'a [u8],
     headers: &'a HashMap<String, String>,
-    payload_kind: i32,
+    payload_kind: PushTaskPayloadKind,
 }
 
 /// 一条消息提到了谁。
@@ -693,7 +689,7 @@ impl PushRouterHandler {
                         template.conversation_id,
                         &trace_key,
                     )),
-                    payload: envelope.encode_to_vec(),
+                    task: envelope,
                     online: false,
                     disposition: disposition_of(spec.alert_class),
                     lane,
@@ -722,7 +718,7 @@ impl PushRouterHandler {
             let push_payload =
                 rewrite_push_payload_user_ids(template.payload_kind, template.push_payload, chunk)?;
             // 在线任务不填按设备的字段：它按会话或按用户广播，由网关落到各条连接上。
-            let task = PushTaskEnvelope {
+            let task = PushTask {
                 user_id: String::new(),
                 message_id: template.message_id.to_string(),
                 conversation_id: template.conversation_id.to_string(),
@@ -736,7 +732,7 @@ impl PushRouterHandler {
             };
             tasks.push(PendingPushTask {
                 user_id: template.conversation_id.to_string(),
-                payload: task.encode_to_vec(),
+                task: task,
                 online: true,
                 disposition: PushDisposition::Unspecified,
                 lane: OfflineLane::Direct,
@@ -767,7 +763,7 @@ impl PushRouterHandler {
                 async move {
                     if task.online {
                         publisher
-                            .publish_online_task(ctx, Some(task.user_id.as_str()), task.payload)
+                            .publish_online_task(ctx, Some(task.user_id.as_str()), task.task)
                             .await
                             .map(|()| None)
                             .map_err(|e| {
@@ -783,7 +779,7 @@ impl PushRouterHandler {
                                 ctx,
                                 task.lane,
                                 Some(task.user_id.as_str()),
-                                task.payload,
+                                task.task,
                             )
                             .await
                             .map_err(|e| {
@@ -872,7 +868,7 @@ impl PushRouterHandler {
                 expire_at,
                 push_payload: &push_payload,
                 headers: &metadata,
-                payload_kind: PushTaskPayloadKind::Message as i32,
+                payload_kind: PushTaskPayloadKind::Message,
             },
             false,
         )
@@ -986,7 +982,7 @@ impl PushRouterHandler {
             expire_at,
             push_payload: &push_payload,
             headers: &envelope.headers,
-            payload_kind: payload_kind as i32,
+            payload_kind,
         };
 
         // A plugin realtime packet skips the online index: every gateway writes it to the

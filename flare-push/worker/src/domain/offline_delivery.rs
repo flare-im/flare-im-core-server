@@ -1,29 +1,26 @@
 //! Offline delivery domain contracts.
 
+use flare_im_core_contracts::domain::push_task::{PushDisposition, PushTask};
 use async_trait::async_trait;
 use flare_im_core_contracts::{Ctx, DevicePushToken};
 use flare_im_server_runtime::{ErrorCode, FlareError};
-use flare_proto::PushTaskEnvelope;
-use flare_proto::common::PushDisposition;
 
 /// Delivery port owned by the offline push use case, not by its MQ transport adapter.
 #[async_trait]
 pub trait OfflinePushExecutor: Send + Sync {
-    async fn deliver(&self, ctx: &Ctx, envelope: &PushTaskEnvelope) -> Result<(), FlareError>;
+    async fn deliver(&self, ctx: &Ctx, envelope: &PushTask) -> Result<(), FlareError>;
 }
 
-/// The disposition the router decided for this task. An unset value, or one this build does
-/// not know, is not an executable task.
-pub fn task_disposition(envelope: &PushTaskEnvelope) -> Option<PushDisposition> {
-    PushDisposition::try_from(envelope.disposition)
-        .ok()
-        .filter(|disposition| *disposition != PushDisposition::Unspecified)
+/// The disposition the router decided for this task. An unset value is not an executable task;
+/// a value this build does not know never decodes into a task.
+pub fn task_disposition(envelope: &PushTask) -> Option<PushDisposition> {
+    Some(envelope.disposition).filter(|disposition| *disposition != PushDisposition::Unspecified)
 }
 
 /// An offline task targets exactly one device and says what the notification must do there.
 /// A task missing either is rejected with a terminal error: falling back to "every device of
 /// the user, ringing" is precisely the behaviour per-device planning exists to remove.
-pub fn validate_offline_task(envelope: &PushTaskEnvelope) -> Result<(), FlareError> {
+pub fn validate_offline_task(envelope: &PushTask) -> Result<(), FlareError> {
     if envelope.device_id.trim().is_empty() {
         return Err(FlareError::localized(
             ErrorCode::InvalidParameter,
@@ -67,12 +64,12 @@ pub trait DeviceTokenRepository: Send + Sync {
     async fn was_accepted(
         &self,
         token: &DevicePushToken,
-        task: &PushTaskEnvelope,
+        task: &PushTask,
     ) -> Result<bool, FlareError>;
     async fn record_accepted(
         &self,
         token: &DevicePushToken,
-        task: &PushTaskEnvelope,
+        task: &PushTask,
     ) -> Result<(), FlareError>;
 }
 
@@ -80,8 +77,8 @@ pub trait DeviceTokenRepository: Send + Sync {
 mod tests {
     use super::*;
 
-    fn task(device_id: &str, disposition: i32) -> PushTaskEnvelope {
-        PushTaskEnvelope {
+    fn task(device_id: &str, disposition: PushDisposition) -> PushTask {
+        PushTask {
             tenant_id: "t1".into(),
             user_id: "u1".into(),
             device_id: device_id.into(),
@@ -100,15 +97,14 @@ mod tests {
             PushDisposition::RecallReplace,
             PushDisposition::Digest,
         ] {
-            let envelope = task("device-a", disposition as i32);
+            let envelope = task("device-a", disposition);
             assert!(validate_offline_task(&envelope).is_ok());
             assert_eq!(task_disposition(&envelope), Some(disposition));
         }
         for (device_id, disposition) in [
-            ("", PushDisposition::Loud as i32),
-            ("   ", PushDisposition::Loud as i32),
-            ("device-a", PushDisposition::Unspecified as i32),
-            ("device-a", 9_999),
+            ("", PushDisposition::Loud),
+            ("   ", PushDisposition::Loud),
+            ("device-a", PushDisposition::Unspecified),
         ] {
             let error = validate_offline_task(&task(device_id, disposition)).unwrap_err();
             // Only a terminal error reaches the DLQ; a retryable one would be redelivered up
