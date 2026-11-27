@@ -10,7 +10,6 @@ use redis::{AsyncCommands, RedisError, aio::ConnectionManager};
 use std::convert::TryInto;
 use tracing::instrument;
 
-use crate::bootstrap::config::StorageWriterConfig;
 use crate::domain::repository::HotCacheRepository;
 
 /// Redis 失败按是否暂时分类，口径同 Storage Reader 的 Redis 缓存（`redis_error_code`）：超时，以及
@@ -59,14 +58,6 @@ pub struct RedisHotCacheRepository {
 }
 
 impl RedisHotCacheRepository {
-    pub fn new(redis: Arc<SharedRedisConnection>, config: &StorageWriterConfig) -> Self {
-        Self::from_parts(
-            redis,
-            config.redis_hot_ttl_seconds,
-            config.redis_hot_tail_limit,
-        )
-    }
-
     pub fn from_parts(
         redis: Arc<SharedRedisConnection>,
         ttl_seconds: u64,

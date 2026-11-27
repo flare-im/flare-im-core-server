@@ -8,13 +8,12 @@ use flare_proto::common::{
 };
 use prost::Message as ProstMessage;
 use serde_json::to_value;
-use sqlx::{Pool, Postgres, Row, postgres::PgPoolOptions};
+use sqlx::{Pool, Postgres, Row};
 use tracing::{instrument, warn};
 
 use super::operation_store;
 use crate::infrastructure::convert;
 
-use crate::bootstrap::config::StorageWriterConfig;
 use crate::domain::model::{Event, Message};
 use crate::domain::repository::{
     ArchiveStoreRepository, MessageWriteLedgerRepository, MessageWriteStage,
@@ -82,32 +81,6 @@ pub struct DueBurnMessageRow {
 }
 
 impl PostgresMessageStore {
-    pub async fn new(config: &StorageWriterConfig) -> Result<Option<Self>> {
-        let url = match &config.postgres_url {
-            Some(url) => url,
-            None => return Ok(None),
-        };
-
-        // 优化连接池配置（根据配置参数）
-        let pool = PgPoolOptions::new()
-            .max_connections(config.postgres_max_connections)
-            .min_connections(config.postgres_min_connections)
-            .acquire_timeout(std::time::Duration::from_secs(
-                config.postgres_acquire_timeout_seconds,
-            ))
-            .idle_timeout(Some(std::time::Duration::from_secs(
-                config.postgres_idle_timeout_seconds,
-            )))
-            .max_lifetime(Some(std::time::Duration::from_secs(
-                config.postgres_max_lifetime_seconds,
-            )))
-            .test_before_acquire(true) // 获取连接前测试连接是否有效
-            .connect(url)
-            .await?;
-
-        Ok(Some(Self::from_pool(pool)))
-    }
-
     /// 插件实体绑定的登记（同一个连接池）。
     pub fn plugin_entity_bindings(
         &self,

@@ -6,7 +6,6 @@ use flare_im_server_runtime::mq::producer::Producer;
 use serde_json::to_vec;
 use tracing::instrument;
 
-use crate::bootstrap::config::StorageWriterConfig;
 use crate::domain::events::AckEvent;
 use crate::domain::repository::AckPublisher;
 
@@ -16,11 +15,7 @@ pub struct MqAckPublisher {
 }
 
 impl MqAckPublisher {
-    pub fn new(
-        producer: Arc<dyn Producer>,
-        _config: Arc<StorageWriterConfig>,
-        subject: String,
-    ) -> Self {
+    pub fn new(producer: Arc<dyn Producer>, subject: String) -> Self {
         Self { producer, subject }
     }
 }

@@ -7,7 +7,6 @@ use sqlx::{Pool, Postgres, QueryBuilder, Row};
 use std::collections::{HashMap, HashSet};
 use tracing::{debug, instrument, warn};
 
-use crate::bootstrap::config::StorageWriterConfig;
 use crate::domain::repository::{EventStreamRepository, StoredEventMatch};
 
 fn encode_payload_bytes(payload: &Payload) -> Result<Vec<u8>> {
@@ -254,19 +253,6 @@ pub struct PostgresEventStreamStore {
 impl PostgresEventStreamStore {
     pub fn new(pool: Pool<sqlx::Postgres>) -> Self {
         Self { pool }
-    }
-
-    pub async fn from_config(config: &StorageWriterConfig) -> Result<Option<Self>> {
-        let url = match &config.postgres_url {
-            Some(u) => u,
-            None => return Ok(None),
-        };
-        let pool = sqlx::postgres::PgPoolOptions::new()
-            .max_connections(config.postgres_max_connections)
-            .connect(url)
-            .await
-            .map_err(|err| db_error("connect event stream postgres", err))?;
-        Ok(Some(Self::new(pool)))
     }
 
     /// 同一 `(tenant_id, conversation_id, seq)` 上已有行的类型号与载荷。

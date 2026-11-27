@@ -134,9 +134,13 @@ pub async fn initialize(
     let redis = build_redis_client(&config)
         .map(|client| Arc::new(SharedRedisConnection::new(client, config.redis_limits)));
 
-    let hot_cache_repo = redis
-        .as_ref()
-        .map(|redis| Arc::new(RedisHotCacheRepository::new(redis.clone(), &config)));
+    let hot_cache_repo = redis.as_ref().map(|redis| {
+        Arc::new(RedisHotCacheRepository::from_parts(
+            redis.clone(),
+            config.redis_hot_ttl_seconds,
+            config.redis_hot_tail_limit,
+        ))
+    });
 
     // metrics 要早于第一个使用者构造：WAL 清理仓储也要记 Redis 更新耗时。
     let metrics = Arc::new(StorageWriterMetrics::new());
@@ -149,15 +153,21 @@ pub async fn initialize(
         _ => None,
     };
 
-    let archive_repo = Arc::new(PostgresMessageStore::new(&config).await?.ok_or_else(|| {
-        flare_im_server_runtime::error::FlareError::system(
-            "PostgreSQL archive store is required".to_string(),
-        )
-    })?);
+    let archive_pool = connect_archive_pool(&config).await?;
+    let archive_repo = Arc::new(
+        archive_pool
+            .map(PostgresMessageStore::from_pool)
+            .ok_or_else(|| {
+                flare_im_server_runtime::error::FlareError::system(
+                    "PostgreSQL archive store is required".to_string(),
+                )
+            })?,
+    );
 
     let event_stream_repo = Arc::new(
-        PostgresEventStreamStore::from_config(&config)
+        connect_event_stream_pool(&config)
             .await?
+            .map(PostgresEventStreamStore::new)
             .ok_or_else(|| {
                 flare_im_server_runtime::error::FlareError::system(
                     "PostgreSQL event stream store is required".to_string(),
@@ -256,11 +266,7 @@ fn build_ack_publisher(
             "FLARE_CORE_STORAGE_JETSTREAM_ACK_SUBJECT is required".to_string(),
         )
     })?;
-    Ok(Arc::new(MqAckPublisher::new(
-        producer,
-        config.clone(),
-        topic.clone(),
-    )))
+    Ok(Arc::new(MqAckPublisher::new(producer, topic.clone())))
 }
 
 async fn build_mq_producer(config: &Arc<StorageWriterConfig>) -> Result<Arc<dyn Producer>> {
@@ -435,4 +441,48 @@ mod tests {
         assert!(kafka.retry_backoff.is_none());
         assert_eq!(kafka.max_retries, ConsumerConfig::default().max_retries);
     }
+}
+
+async fn connect_archive_pool(config: &StorageWriterConfig) -> Result<Option<sqlx::PgPool>> {
+    let url = match &config.postgres_url {
+        Some(url) => url,
+        None => return Ok(None),
+    };
+
+    // 优化连接池配置（根据配置参数）
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(config.postgres_max_connections)
+        .min_connections(config.postgres_min_connections)
+        .acquire_timeout(std::time::Duration::from_secs(
+            config.postgres_acquire_timeout_seconds,
+        ))
+        .idle_timeout(Some(std::time::Duration::from_secs(
+            config.postgres_idle_timeout_seconds,
+        )))
+        .max_lifetime(Some(std::time::Duration::from_secs(
+            config.postgres_max_lifetime_seconds,
+        )))
+        .test_before_acquire(true) // 获取连接前测试连接是否有效
+        .connect(url)
+        .await?;
+
+    Ok(Some(pool))
+}
+
+async fn connect_event_stream_pool(config: &StorageWriterConfig) -> Result<Option<sqlx::PgPool>> {
+    let Some(url) = &config.postgres_url else {
+        return Ok(None);
+    };
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(config.postgres_max_connections)
+        .connect(url)
+        .await
+        .map_err(|err| {
+            flare_im_server_runtime::error::map_infra_error(
+                err,
+                flare_im_server_runtime::error::ErrorCode::DatabaseError,
+                "connect event stream postgres",
+            )
+        })?;
+    Ok(Some(pool))
 }
