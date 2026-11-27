@@ -5,7 +5,6 @@ use flare_im_server_runtime::error::Result;
 use futures_util::StreamExt;
 use tokio::sync::mpsc;
 
-use crate::bootstrap::config::OnlineConfig;
 use crate::domain::model::OnlineStatusRecord;
 use crate::domain::repository::{PresenceChangeEvent, PresenceWatcher};
 
@@ -14,15 +13,11 @@ const PRESENCE_CHANNEL_PREFIX: &str = "presence";
 /// Redis 实现的在线状态监听器。
 pub struct RedisPresenceWatcher {
     client: Arc<redis::Client>,
-    _config: Arc<OnlineConfig>,
 }
 
 impl RedisPresenceWatcher {
-    pub fn new(client: Arc<redis::Client>, config: Arc<OnlineConfig>) -> Self {
-        Self {
-            client,
-            _config: config,
-        }
+    pub fn new(client: Arc<redis::Client>) -> Self {
+        Self { client }
     }
 
     fn presence_channel(tenant_id: &str, user_id: &str) -> String {

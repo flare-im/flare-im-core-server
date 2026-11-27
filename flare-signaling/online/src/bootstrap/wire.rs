@@ -106,8 +106,10 @@ pub async fn initialize(
     } else {
         None
     };
-    let mut repository =
-        RedisConversationRepository::new(redis_client.clone(), online_config.clone());
+    let mut repository = RedisConversationRepository::new(
+        redis_client.clone(),
+        redis_session_settings(&online_config),
+    );
     if let Some(pool) = &command_pool {
         repository = repository.with_command_pool(pool.clone());
     }
@@ -124,16 +126,14 @@ pub async fn initialize(
     };
 
     let subscription_repository: Arc<RedisSubscriptionRepository> = Arc::new(
-        RedisSubscriptionRepository::new(redis_client.clone(), online_config.clone()),
+        RedisSubscriptionRepository::new(redis_client.clone(), online_config.redis_ttl_seconds),
     );
 
     let presence_publisher: Arc<RedisPresencePublisher> =
         Arc::new(RedisPresencePublisher::new(redis_client.clone()));
 
-    let presence_watcher: Arc<RedisPresenceWatcher> = Arc::new(RedisPresenceWatcher::new(
-        redis_client.clone(),
-        online_config.clone(),
-    ));
+    let presence_watcher: Arc<RedisPresenceWatcher> =
+        Arc::new(RedisPresenceWatcher::new(redis_client.clone()));
 
     // 推送通道：配了 Push Proxy 地址才接。交接上报与绑定吊销共用一个客户端（同一条通道、同一把
     // 签名器），各有各的队列与派发任务。调用以 Online 自己的 Service 身份签名，所以地址配了而没有
@@ -428,5 +428,16 @@ impl flare_grpc_proto::auth_revoke::auth_revocation_service_server::AuthRevocati
         Status,
     > {
         self.handle_revoke_identity_sessions(request).await
+    }
+}
+
+fn redis_session_settings(
+    config: &OnlineConfig,
+) -> crate::infrastructure::persistence::redis::RedisSessionSettings {
+    crate::infrastructure::persistence::redis::RedisSessionSettings {
+        ttl_seconds: config.redis_ttl_seconds,
+        redis_url: config.redis_url.clone(),
+        kick_redis_url: config.kick_redis_url.clone(),
+        kick_channel: config.kick_channel.clone(),
     }
 }

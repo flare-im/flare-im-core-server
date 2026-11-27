@@ -5,19 +5,20 @@ use flare_im_server_runtime::error::Result;
 
 use redis::{AsyncCommands, aio::ConnectionManager};
 
-use crate::bootstrap::config::OnlineConfig;
-
 const SUBSCRIPTION_KEY_PREFIX: &str = "subscription";
 const TOPIC_SUBSCRIBERS_KEY_PREFIX: &str = "topic:subscribers";
 
 pub struct RedisSubscriptionRepository {
     client: Arc<redis::Client>,
-    config: Arc<OnlineConfig>,
+    ttl_seconds: u64,
 }
 
 impl RedisSubscriptionRepository {
-    pub fn new(client: Arc<redis::Client>, config: Arc<OnlineConfig>) -> Self {
-        Self { client, config }
+    pub fn new(client: Arc<redis::Client>, ttl_seconds: u64) -> Self {
+        Self {
+            client,
+            ttl_seconds,
+        }
     }
 
     fn subscription_key(tenant_id: &str, user_id: &str) -> String {
@@ -66,7 +67,7 @@ impl crate::domain::repository::SubscriptionRepository for RedisSubscriptionRepo
 
         // 设置过期时间
         let _: bool = conn
-            .expire(&user_key, self.config.redis_ttl_seconds as i64)
+            .expire(&user_key, self.ttl_seconds as i64)
             .await
             .map_err(|e| {
                 flare_im_server_runtime::error::FlareError::system(format!(

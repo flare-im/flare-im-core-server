@@ -6,22 +6,17 @@ use flare_im_server_runtime::error::Result;
 use redis::{AsyncCommands, aio::ConnectionManager};
 use serde_json::json;
 
-use crate::bootstrap::config::OnlineConfig;
 use crate::domain::repository::SignalPublisher;
 
 const SIGNAL_CHANNEL_PREFIX: &str = "signal";
 
 pub struct RedisSignalPublisher {
     client: Arc<redis::Client>,
-    _config: Arc<OnlineConfig>,
 }
 
 impl RedisSignalPublisher {
-    pub fn new(client: Arc<redis::Client>, config: Arc<OnlineConfig>) -> Self {
-        Self {
-            client,
-            _config: config,
-        }
+    pub fn new(client: Arc<redis::Client>) -> Self {
+        Self { client }
     }
 
     fn signal_channel(&self, topic: &str) -> String {

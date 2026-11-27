@@ -79,11 +79,11 @@ impl RedisConversationRepository {
     }
     async fn confirm_target(&self, id: &str, t: &Target) -> Result<()> {
         let mut kick = ConnectionManager::new(self.kick_client.as_ref().clone()).await?;
-        let receipt_key = format!("{}:receipt:{id}", self.config.kick_channel);
+        let receipt_key = format!("{}:receipt:{id}", self.settings.kick_channel);
         let signal = serde_json::json!({"tenant_id":t.app,"user_id":t.user,"device_id":t.record.device_id,"connection_id":t.record.connection_id,"reason":t.reason,"command_id":id,"target_gateway":t.record.gateway_id});
         let _: i64 = kick
             .publish(
-                &self.config.kick_channel,
+                &self.settings.kick_channel,
                 serde_json::to_string(&signal)
                     .map_err(|_| FlareError::system("invalid kick target"))?,
             )

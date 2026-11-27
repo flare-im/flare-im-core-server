@@ -8,7 +8,7 @@ use flare_im_server_runtime::error::Result;
 use redis::{AsyncCommands, aio::ConnectionManager};
 use serde::{Deserialize, Serialize};
 
-use crate::bootstrap::config::OnlineConfig;
+use super::RedisSessionSettings;
 use crate::domain::aggregate::Connection;
 use crate::domain::model::OnlineStatusRecord;
 use crate::domain::repository::{
@@ -238,7 +238,7 @@ pub struct RedisConversationRepository {
     client: Arc<redis::Client>,
     /// kick 频道所在实例（token_store profile），与 signaling-gateway 的订阅端一致。
     kick_client: Arc<redis::Client>,
-    config: Arc<OnlineConfig>,
+    settings: RedisSessionSettings,
 }
 
 // No split HGET/HDEL/unindex window: a concurrent login may replace the same device.
@@ -295,11 +295,11 @@ return redis.call('SREM', KEYS[2], ARGV[3])
 "#;
 
 impl RedisConversationRepository {
-    pub fn new(client: Arc<redis::Client>, config: Arc<OnlineConfig>) -> Self {
-        let kick_client = if config.kick_redis_url == config.redis_url {
+    pub fn new(client: Arc<redis::Client>, settings: RedisSessionSettings) -> Self {
+        let kick_client = if settings.kick_redis_url == settings.redis_url {
             client.clone()
         } else {
-            match redis::Client::open(config.kick_redis_url.as_str()) {
+            match redis::Client::open(settings.kick_redis_url.as_str()) {
                 Ok(kick_client) => Arc::new(kick_client),
                 Err(error) => {
                     tracing::warn!(
@@ -314,7 +314,7 @@ impl RedisConversationRepository {
             commands: None,
             client,
             kick_client,
-            config,
+            settings,
         }
     }
 
@@ -338,7 +338,7 @@ impl RedisConversationRepository {
     }
 
     fn ttl(&self) -> i64 {
-        self.config.redis_ttl_seconds as i64
+        self.settings.ttl_seconds as i64
     }
 
     /// 会话删除后同步索引：同一 (user, device) 若还有其他会话则保留成员。
@@ -1145,7 +1145,7 @@ return 1
             ))
         })?;
         let _: () = conn
-            .publish(&self.config.kick_channel, payload)
+            .publish(&self.settings.kick_channel, payload)
             .await
             .map_err(|e| {
                 flare_im_server_runtime::error::FlareError::system(format!(

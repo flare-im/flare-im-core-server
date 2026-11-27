@@ -161,17 +161,12 @@ async fn create_tables(pool: &PgPool) {
 }
 async fn check_commands(pool: Arc<PgPool>, client: Arc<redis::Client>, url: String) {
     create_tables(&pool).await;
-    let config = Arc::new(OnlineConfig {
+    let config = RedisSessionSettings {
+        ttl_seconds: 3600,
         redis_url: url.clone(),
         kick_redis_url: url,
         kick_channel: "owned:kick".into(),
-        presence_prefix: "owned:presence".into(),
-        redis_ttl_seconds: 3600,
-        tenant_runtime_postgres_url: None,
-        tenant_policy: flare_im_core_service_kit::tenant_runtime::TenantAccessPolicy::Lenient,
-        max_online_devices_per_user: 10,
-        push_proxy_url: None,
-    });
+    };
     let repo = RedisConversationRepository::new(client.clone(), config.clone())
         .with_command_pool(pool.clone());
     let mut record = RedisConnectionRecord {
@@ -377,17 +372,12 @@ async fn check_commands(pool: Arc<PgPool>, client: Arc<redis::Client>, url: Stri
 
 async fn check_identity_commands(pool: Arc<PgPool>, client: Arc<redis::Client>, url: String) {
     create_tables(&pool).await;
-    let config = Arc::new(OnlineConfig {
+    let config = RedisSessionSettings {
+        ttl_seconds: 3600,
         redis_url: url.clone(),
         kick_redis_url: url,
         kick_channel: "owned:identity-kick".into(),
-        presence_prefix: "owned:presence".into(),
-        redis_ttl_seconds: 3600,
-        tenant_runtime_postgres_url: None,
-        tenant_policy: flare_im_core_service_kit::tenant_runtime::TenantAccessPolicy::Lenient,
-        max_online_devices_per_user: 10,
-        push_proxy_url: None,
-    });
+    };
     let repo =
         RedisConversationRepository::new(client.clone(), config).with_command_pool(pool.clone());
     let old_sid = uuid::Uuid::new_v4().to_string();

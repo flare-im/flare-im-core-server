@@ -181,17 +181,12 @@ pub(super) async fn admit_with(
 fn test_repository(url: &str) -> RedisConversationRepository {
     RedisConversationRepository::new(
         Arc::new(redis::Client::open(url).unwrap()),
-        Arc::new(OnlineConfig {
+        RedisSessionSettings {
+            ttl_seconds: 60,
             redis_url: url.to_string(),
-            redis_ttl_seconds: 60,
-            presence_prefix: "presence:user".into(),
             kick_redis_url: url.to_string(),
             kick_channel: format!("flare-test-{}:kick", uuid::Uuid::new_v4().simple()),
-            tenant_runtime_postgres_url: None,
-            tenant_policy: Default::default(),
-            max_online_devices_per_user: 0,
-            push_proxy_url: None,
-        }),
+        },
     )
 }
 
