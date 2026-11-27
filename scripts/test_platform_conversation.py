@@ -4,7 +4,7 @@
 Uses the verbatim three relevant baseline DDL statements + credential migration.
 Projection/business rows are explicit SQL fixtures, NOT Control delivery, a migration
 acceptance, container full-stack, global revocation SLO or MIG-05 acceptance.
-The consolidated public contract is owned by the IM Server in this workspace.
+The contract is Core's own: contracts/platform/core-platform-v1.openapi.json.
 """
 import argparse
 import base64
@@ -68,7 +68,7 @@ def listening(number):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--contract', type=Path, default=ROOT.parent / 'flare-im-server/contracts/platform/platform-v1.openapi.json')
+    parser.add_argument('--contract', type=Path, default=ROOT / 'contracts/platform/core-platform-v1.openapi.json')
     args = parser.parse_args()
     spec = json.loads(args.contract.read_text())
     operation = '/platform/v1/apps/{app_id}/conversations/{conversation_id}/participants'

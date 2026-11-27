@@ -127,6 +127,7 @@ async fn system_write_uses_api_key_machine_context_and_preserves_retry_identity(
         assert_eq!(response.status(), StatusCode::OK);
         let body: serde_json::Value =
             serde_json::from_slice(&to_bytes(response.into_body(), 4096).await.unwrap()).unwrap();
+        super::contract::assert_conforms("SystemMessageAccepted", &body);
         assert_eq!(body["data"]["client_msg_id"], id);
         assert_eq!(body["data"]["accepted"], true);
         assert!(body["data"].get("delivered").is_none());

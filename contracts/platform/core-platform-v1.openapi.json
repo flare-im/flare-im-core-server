@@ -1,0 +1,362 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Flare Core Platform API",
+    "version": "1.0.0",
+    "description": "The Platform operations Core API Gateway serves: system messages into a conversation and the active participants of a conversation. Source of truth for these operations; the IM Server Platform contract keeps a copy checked by its consistency test."
+  },
+  "paths": {
+    "/platform/v1/apps/{app_id}/conversations/{conversation_id}/system-messages": {
+      "post": {
+        "operationId": "sendPlatformGroupSystemMessage",
+        "description": "Server-side Service Account system message, requiring platform.messages.send. Group conversations only. Source, sender, type and platform.* event namespace are fixed by the server: this cannot impersonate a user or emit an IM Server state change. UTF-8 body limit is 8192 bytes; total request limit 16 KiB, no query parameters or unknown JSON fields. Preserve the same UUIDv4 client_msg_id on an uncertain retry. No automatic POST retry. The result acknowledges ingestion acceptance only, not durable storage, sequence allocation or delivery. Core revalidates the key, app/runtime and exact scope; dedicated api-gateway signing material never falls back to the Staff Gateway or legacy Cell key.",
+        "security": [
+          {
+            "platformApiKey": []
+          }
+        ],
+        "x-flare-scope": "platform.messages.send",
+        "parameters": [
+          {
+            "name": "app_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,32}$"
+            }
+          },
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^group:[A-Za-z0-9_-]{1,128}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SystemMessageInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Ingestion accepted, not delivered",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemMessageAccepted"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "502": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          },
+          "504": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/platform/v1/apps/{app_id}/conversations/{conversation_id}/participants": {
+      "get": {
+        "operationId": "listPlatformConversationParticipants",
+        "description": "Read active Core participants under a locally authorized Service Account, never a user identity. Requires platform.conversations.read and an active app. A missing conversation and an existing conversation without active participants both return an empty page. No participant preferences or attributes. Cursor is opaque keyset-only; numeric offsets and malformed cursors are rejected. Unknown query parameters, duplicate parameters and request bodies are rejected.",
+        "security": [
+          {
+            "platformApiKey": []
+          }
+        ],
+        "x-flare-scope": "platform.conversations.read",
+        "parameters": [
+          {
+            "name": "app_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,32}$"
+            }
+          },
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_.:@-]{1,128}$"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 512
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Active participants, possibly empty",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParticipantsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "502": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          },
+          "504": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "responses": {
+      "Error": {
+        "description": "Bounded, redacted Platform error. All responses use Cache-Control: no-store and Pragma: no-cache. 429/503 may include Retry-After.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "code"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "enum": [
+                  "INVALID_REQUEST",
+                  "API_KEY_UNAUTHENTICATED",
+                  "API_KEY_FORBIDDEN",
+                  "TENANT_INACTIVE",
+                  "NOT_FOUND",
+                  "METHOD_NOT_ALLOWED",
+                  "PLATFORM_RATE_LIMITED",
+                  "UPSTREAM_INVALID_RESPONSE",
+                  "PLATFORM_OVERLOADED",
+                  "PLATFORM_UNAVAILABLE",
+                  "UPSTREAM_UNAVAILABLE",
+                  "PLATFORM_TIMEOUT"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "ParticipantsResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "conversation_id",
+              "participants",
+              "next_cursor",
+              "has_more"
+            ],
+            "properties": {
+              "conversation_id": {
+                "type": "string"
+              },
+              "participants": {
+                "type": "array",
+                "maxItems": 100,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "user_id",
+                    "roles"
+                  ],
+                  "properties": {
+                    "user_id": {
+                      "type": "string"
+                    },
+                    "roles": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              },
+              "next_cursor": {
+                "type": "string",
+                "maxLength": 512
+              },
+              "has_more": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      },
+      "SystemMessageAccepted": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "accepted",
+              "message_id",
+              "client_msg_id"
+            ],
+            "properties": {
+              "accepted": {
+                "type": "boolean",
+                "enum": [
+                  true
+                ]
+              },
+              "message_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "client_msg_id": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          }
+        }
+      },
+      "SystemMessageInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "client_msg_id",
+          "kind",
+          "body"
+        ],
+        "properties": {
+          "client_msg_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-4[0-9A-Fa-f]{3}-[89AaBb][0-9A-Fa-f]{3}-[0-9A-Fa-f]{12}$"
+          },
+          "kind": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,64}$"
+          },
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192,
+            "pattern": "\\S",
+            "x-max-utf8-bytes": 8192
+          }
+        }
+      }
+    },
+    "securitySchemes": {
+      "platformApiKey": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "flr_live/test API Key"
+      }
+    }
+  }
+}

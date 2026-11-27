@@ -9,7 +9,9 @@ Core API Gateway新增独立Platform分区，不改消息/会话数据模型与c
 本库主库只读credential pool → 本地有界Key verifier → 独立strict active tenant
 cache → Cell签名的真实Service Account/Key/request → 既有ConversationReadService。
 不使用User或员工控制令牌、不填伪造user_id、不访问Control，不依赖IM Server运行时。
-HTTP契约聚合真源位于IM Server `contracts/platform/platform-v1.openapi.json` 1.1.0。
+Core提供的两个操作（`POST …/system-messages`、`GET …/participants`）的HTTP契约真源是本仓
+`contracts/platform/core-platform-v1.openapi.json`；IM Server 的 `contracts/platform/platform-v1.openapi.json`
+是对外聚合契约，保留这两个操作的副本并靠一致性测试与本仓保持一致。
 
 默认 `FLARE_CORE_PLATFORM_API_ENABLED=false` 不注册路由；开启需独立
 `FLARE_CORE_API_KEY_PEPPER`、`FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY`、本库主库
@@ -28,8 +30,8 @@ Platform的只读PG4连接/250ms获取、独立Channel（32并发、32缓冲、2
 ## 本机可复跑组件验证（不是九容器验收）
 
 构建 `cargo build --locked -p flare-api-gateway -p flare-conversation --bins`；测试
-环境安装同级IM Server `scripts/requirements-contract.txt`，运行
-`python scripts/test_platform_conversation.py --contract ../flare-im-server/contracts/platform/platform-v1.openapi.json`。
+环境安装 `jsonschema` 与 `referencing`（Python 包），运行
+`python scripts/test_platform_conversation.py`（默认读本仓 `contracts/platform/core-platform-v1.openapi.json`）。
 只允许本机PG，随机独占库/回环端口/Cell与pepper，秘密留在0600临时配置和进程
 内存，finally清理本轮库、进程组与临时目录。采用基线三张相关表的原样DDL+
 0010；不是完整Core/Timescale迁移验收。Projection与业务数据是明确SQL夹具。

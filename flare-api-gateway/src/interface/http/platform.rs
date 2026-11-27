@@ -491,6 +491,9 @@ async fn participants(
 }
 
 #[cfg(test)]
+mod contract;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use async_trait::async_trait;
@@ -621,6 +624,25 @@ mod tests {
         let json: serde_json::Value =
             serde_json::from_slice(&to_bytes(response.into_body(), 4096).await.unwrap()).unwrap();
         assert_eq!(json, serde_json::json!({"error":{"code":code}}));
+        super::contract::assert_conforms("Error", &json);
+    }
+    /// The routes and scopes are the ones the Core Platform contract names.
+    #[test]
+    fn the_served_operations_are_the_core_contract() {
+        for (path, method) in super::contract::OPERATIONS {
+            assert!(
+                !super::contract::scope_of(path, method).is_empty(),
+                "{method} {path}"
+            );
+        }
+        assert_eq!(
+            super::contract::scope_of(super::contract::OPERATIONS[0].0, "post"),
+            flare_im_core_service_kit::platform_send::SYSTEM_MESSAGE_SCOPE
+        );
+        assert_eq!(
+            super::contract::scope_of(super::contract::OPERATIONS[1].0, "get"),
+            SCOPE
+        );
     }
     #[test]
     fn strict_inputs_do_not_reenter_legacy_offset_or_default_tenant() {
@@ -928,6 +950,7 @@ mod tests {
             value,
             serde_json::json!({"data":{"conversation_id":"c1","participants":[{"user_id":"u1","roles":["member"]}],"next_cursor":"","has_more":false}})
         );
+        super::contract::assert_conforms("ParticipantsResponse", &value);
         for bad in [
             ListConversationParticipantsResponse {
                 conversation_id: "other".into(),
