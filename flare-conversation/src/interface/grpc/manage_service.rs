@@ -17,7 +17,7 @@ use flare_im_server_runtime::error::grpc::IntoGrpc;
 use flare_im_server_runtime::grpc::middleware::signed_context::{
     VerifiedContext, verify_signed_context_metadata,
 };
-use flare_im_server_runtime::utils::require_ctx_from_request;
+use flare_im_server_runtime::require_ctx_from_request;
 use flare_proto::common::DeviceState as ProtoDeviceState;
 use tonic::metadata::MetadataMap;
 use tonic::{Request, Response, Status};

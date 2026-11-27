@@ -832,7 +832,7 @@ impl MessageForwarder {
             event: Some(event.clone()),
         };
         let mut grpc_request = tonic::Request::new(exec_req);
-        flare_im_server_runtime::grpc::utils::encode_context_to_metadata(
+        flare_im_server_runtime::grpc::metadata_context::encode_context_to_metadata(
             grpc_request.metadata_mut(),
             &forwarding_ctx,
         );

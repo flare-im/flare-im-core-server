@@ -12,7 +12,7 @@ use flare_grpc_proto::conversation::{
 };
 use flare_im_server_runtime::context::{ActorType, Context};
 use flare_im_server_runtime::error::grpc::IntoGrpc;
-use flare_im_server_runtime::utils::require_ctx_from_request;
+use flare_im_server_runtime::require_ctx_from_request;
 use flare_proto::common::{
     QuietHours as ProtoQuietHours, UserNotificationSettings as ProtoUserNotificationSettings,
 };

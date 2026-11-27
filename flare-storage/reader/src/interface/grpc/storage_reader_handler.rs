@@ -33,7 +33,7 @@ use flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals
 use flare_im_server_runtime::SignedContextVerifier;
 use flare_im_server_runtime::auth::core_admin::permission::{MESSAGES_EXPORT, MESSAGES_READ};
 use flare_im_server_runtime::context::keys;
-use flare_im_server_runtime::utils::extract_ctx_from_request_opt;
+use flare_im_server_runtime::extract_ctx_from_request_opt;
 use flare_im_server_runtime::{SignedActorType, VerifiedContext};
 
 #[derive(Clone)]

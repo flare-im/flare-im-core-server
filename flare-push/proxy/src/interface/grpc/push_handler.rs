@@ -24,7 +24,7 @@ use flare_im_core_service_kit::metrics::{PushProxyMetrics, sanitized_app_version
 use flare_im_core_service_kit::push_trace::PushTraceRecorder;
 use flare_im_server_runtime::auth::{SignedActorType, SignedContextClaims};
 use flare_im_server_runtime::grpc::middleware::signed_context::VerifiedContext;
-use flare_im_server_runtime::utils::require_ctx_from_request;
+use flare_im_server_runtime::require_ctx_from_request;
 use flare_proto::common::{DeviceHandoff, DeviceHandoffCause};
 use tonic::{Request, Response, Status};
 use tracing::instrument;

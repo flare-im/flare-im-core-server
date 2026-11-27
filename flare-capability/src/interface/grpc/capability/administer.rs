@@ -454,7 +454,7 @@ fn test_staff(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_im_server_runtime::utils::require_ctx_from_request;
+    use flare_im_server_runtime::require_ctx_from_request;
 
     fn staff_with(tenant: &str, permission: &str, org: Option<&str>) -> HookAdministrator {
         test_staff("employee-7", tenant, "request-1", permission, org)

@@ -19,7 +19,7 @@ use flare_im_core_hooks::hooks::{HOOK_POINTS, HookDefinition, StoredHook, test_c
 use flare_im_server_runtime::auth::core_admin::PLATFORM_SCOPE_TENANT;
 use flare_im_server_runtime::error::Result as FlareResult;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError};
-use flare_im_server_runtime::utils::require_ctx_from_request;
+use flare_im_server_runtime::require_ctx_from_request;
 use std::sync::Arc;
 use tonic::{Request, Response, Status};
 

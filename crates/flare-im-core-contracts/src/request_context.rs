@@ -1,7 +1,7 @@
 //! Request context: reading ids from the gRPC context and carrying it in MQ metadata.
 
 // 重新导出 flare-im-server-runtime 的 context 工具函数
-pub use flare_im_server_runtime_base::utils::{
+pub use flare_im_server_runtime_base::context_mapping::{
     ctx_to_map as context_to_mq_metadata, map_to_ctx as context_from_mq_metadata,
 };
 

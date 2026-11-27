@@ -33,7 +33,7 @@ use crate::application::commands::{
 };
 use flare_grpc_proto::message::message_action_service_server::MessageActionService;
 use flare_im_server_runtime::error::grpc::IntoGrpc;
-use flare_im_server_runtime::utils::require_ctx_from_request;
+use flare_im_server_runtime::require_ctx_from_request;
 
 /// 消息操作 gRPC：撤回、编辑、删除、反应、置顶、标记等。
 #[derive(Clone)]

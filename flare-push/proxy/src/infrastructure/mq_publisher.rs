@@ -274,7 +274,7 @@ fn push_message_record(ctx: &Ctx, req: &PushMessageRequest) -> Result<MqRecord> 
         .build_error());
     };
 
-    let mut headers = flare_im_server_runtime::utils::ctx_to_map(ctx);
+    let mut headers = flare_im_server_runtime::context_mapping::ctx_to_map(ctx);
     headers.insert(keys::TENANT_ID.to_string(), tenant_id);
     let mut envelope = mq_envelope_for_main_queue_message_with_headers(
         message,
@@ -330,7 +330,7 @@ fn device_handoff_record(ctx: &Ctx, handoff: &DeviceHandoff) -> Result<MqRecord>
         .build_error());
     }
 
-    let mut headers = flare_im_server_runtime::utils::ctx_to_map(ctx);
+    let mut headers = flare_im_server_runtime::context_mapping::ctx_to_map(ctx);
     headers.insert(keys::TENANT_ID.to_string(), tenant_id);
     headers.insert(
         "x-produced-at-ms".to_string(),
@@ -421,7 +421,7 @@ fn envelope_headers(
     envelope_id: &str,
     produced_at: i64,
 ) -> HashMap<String, String> {
-    let mut headers = flare_im_server_runtime::utils::ctx_to_map(ctx);
+    let mut headers = flare_im_server_runtime::context_mapping::ctx_to_map(ctx);
     headers
         .entry(keys::TENANT_ID.to_string())
         .or_insert_with(|| tenant_id.to_string());

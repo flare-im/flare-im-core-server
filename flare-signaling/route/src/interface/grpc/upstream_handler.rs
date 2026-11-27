@@ -14,7 +14,7 @@ use flare_im_server_runtime::VerifiedContext;
 use flare_im_server_runtime::error::grpc::IntoGrpc;
 use flare_im_server_runtime::flare_err;
 use flare_im_server_runtime::grpc::middleware::signed_context::verify_signed_context_metadata;
-use flare_im_server_runtime::utils::require_ctx_from_request;
+use flare_im_server_runtime::require_ctx_from_request;
 use flare_im_server_runtime::{SignedActorType, SignedContextVerifier};
 use flare_proto::common::MessageSource;
 
