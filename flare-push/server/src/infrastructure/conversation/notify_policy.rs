@@ -151,7 +151,7 @@ impl ConversationNotifyPolicy {
                         )]),
                     },
                     ctx,
-                ))
+                )?)
                 .await
                 .map_err(|e| {
                     FlareError::localized(
@@ -219,7 +219,7 @@ impl NotifyPolicyRepository for ConversationNotifyPolicy {
                         ..Default::default()
                     },
                     ctx,
-                ))
+                )?)
                 .await
                 .map_err(|e| {
                     FlareError::localized(
@@ -263,7 +263,7 @@ impl NotifyPolicyRepository for ConversationNotifyPolicy {
                         )]),
                     },
                     ctx,
-                ))
+                )?)
                 .await
                 .map_err(|e| {
                     FlareError::localized(
@@ -325,7 +325,7 @@ impl NotifyPolicyRepository for ConversationNotifyPolicy {
                         page_size: SUBSCRIBER_PAGE_SIZE,
                     },
                     ctx,
-                ))
+                )?)
                 .await
                 .map_err(|status| {
                     FlareError::localized(
@@ -364,7 +364,7 @@ impl NotifyPolicyRepository for ConversationNotifyPolicy {
                     ext: HashMap::from([("skip_meta".to_string(), "1".to_string())]),
                 },
                 ctx,
-            ))
+            )?)
             .await
             .map_err(|e| {
                 FlareError::localized(

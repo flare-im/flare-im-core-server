@@ -96,7 +96,7 @@ impl UserNotifySettingsRepository for ConversationUserNotifySettings {
                     user_ids: batch.to_vec(),
                 },
                 ctx,
-            );
+            )?;
             let response = tokio::time::timeout(
                 READ_TIMEOUT,
                 client.batch_get_user_notification_settings(request),

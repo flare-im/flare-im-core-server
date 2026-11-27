@@ -101,7 +101,7 @@ impl RecentConversationRepository for ConversationRecentUnread {
                 limit: wire_limit(limit),
             },
             ctx,
-        );
+        )?;
         let response = tokio::time::timeout(
             READ_TIMEOUT,
             client.list_recent_unread_conversations(request),

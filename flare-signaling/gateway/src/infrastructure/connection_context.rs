@@ -65,7 +65,7 @@ pub fn build_context_from_connection(
 /// 只认连接认证时记下的来源（[`AuthenticatedConnectionOrigin`]），上下文里的用户或租户与它
 /// 对不上就拒绝。元数据只写这个用户与租户（另带请求号、追踪号与设备），另附网关为它签的
 /// `x-flare-ctx`：会话、Storage Reader 与同步的读接口以签名为准，元数据与签名同一身份。网关
-/// 没配签名私钥时只带元数据，由下游的 `FLARE_CORE_REQUIRE_SIGNED_READ_CTX` 决定收不收。
+/// 没配签名私钥时读失败：这些读接口只收签名的调用。
 pub(crate) fn signed_connection_read<T>(
     payload: T,
     tx: &Context,
@@ -91,10 +91,14 @@ pub(crate) fn signed_connection_read<T>(
     if let Some(device_id) = tx.device_id().filter(|device| !device.is_empty()) {
         ctx = ctx.with_device_id(device_id);
     }
+    let signer = signer.ok_or_else(|| {
+        ErrorBuilder::new(
+            ErrorCode::ServiceUnavailable,
+            "read identity signing is not configured",
+        )
+        .build_error()
+    })?;
     let mut request = flare_server_core::client::request_with_context(payload, &ctx);
-    let Some(signer) = signer else {
-        return Ok(request);
-    };
     let identity = flare_server_core::SignedContextIdentity::new(
         flare_server_core::SignedActorType::User,
         origin.user_id(),
@@ -196,11 +200,8 @@ mod tests {
         assert_eq!(metadata(&request, "x-actor-id").as_deref(), Some("alice"));
         assert_eq!(metadata(&request, "x-actor-type").as_deref(), Some("1"));
 
-        // 没配私钥：只带元数据，由下游的开关决定收不收。
-        let unsigned =
-            signed_connection_read((), &connection_ctx("alice", "tenant-a"), None).unwrap();
-        assert!(metadata(&unsigned, "x-flare-ctx").is_none());
-        assert_eq!(metadata(&unsigned, "x-user-id").as_deref(), Some("alice"));
+        // 没配私钥：不发未签名的读。
+        assert!(signed_connection_read((), &connection_ctx("alice", "tenant-a"), None).is_err());
     }
 
     /// 没有认证来源、或上下文与来源对不上，不签也不发。

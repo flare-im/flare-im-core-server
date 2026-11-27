@@ -43,14 +43,26 @@ use crate::domain::ports::{
 };
 
 /// 下游请求：调用方元数据，另把入站验过签的 `x-flare-ctx` 原样转发。会话与 Storage Reader 的
-/// 读接口以签名为准；两者一致，所以元数据不会被判为冲突。入站没有签名时只带元数据，由下游的
-/// `FLARE_CORE_REQUIRE_SIGNED_READ_CTX` 决定收不收。
-fn request_with_context<T>(payload: T, ctx: &Ctx) -> tonic::Request<T> {
+/// 读接口以签名为准；两者一致，所以元数据不会被判为冲突。入站没有签名时不发：下游只收签名的调用。
+fn request_with_context<T>(payload: T, ctx: &Ctx) -> Result<tonic::Request<T>, FlareError> {
     let mut request = flare_server_core::client::request_with_context(payload, ctx);
-    if let Err(status) = flare_server_core::client::forward_signed_context(&mut request, ctx) {
-        warn!(code = ?status.code(), "signed context could not be forwarded");
+    match flare_server_core::client::forward_signed_context(&mut request, ctx) {
+        Ok(true) => Ok(request),
+        Ok(false) => Err(unsigned_read("the inbound call carries no signed context")),
+        Err(status) => Err(unsigned_read(status.message())),
     }
-    request
+}
+
+fn unsigned_read(reason: &str) -> FlareError {
+    warn!(
+        reason,
+        "downstream read refused: no signed context to forward"
+    );
+    ErrorBuilder::new(
+        ErrorCode::AuthenticationFailed,
+        format!("signed context required: {reason}"),
+    )
+    .build_error()
 }
 
 /// gRPC 同步适配器（基于 tonic）
@@ -293,7 +305,7 @@ impl ConversationSyncPort for GrpcSyncAdapters {
     ) -> Result<ConversationBootstrapResponse, FlareError> {
         let mut client = Self::conversation_read_client().await?;
         let resp = client
-            .conversation_bootstrap(request_with_context(req, ctx))
+            .conversation_bootstrap(request_with_context(req, ctx)?)
             .await
             .map_err(|e| flare_from_tonic_status(&e))?;
         Ok(resp.into_inner())
@@ -306,7 +318,7 @@ impl ConversationSyncPort for GrpcSyncAdapters {
     ) -> Result<(), FlareError> {
         let mut client = Self::conversation_manage_client().await?;
         client
-            .update_cursor(request_with_context(req, ctx))
+            .update_cursor(request_with_context(req, ctx)?)
             .await
             .map_err(|e| flare_from_tonic_status(&e))?;
         Ok(())
@@ -319,7 +331,7 @@ impl ConversationSyncPort for GrpcSyncAdapters {
     ) -> Result<GetConversationDetailResponse, FlareError> {
         let mut client = Self::conversation_read_client().await?;
         let resp = client
-            .get_conversation_detail(request_with_context(req, ctx))
+            .get_conversation_detail(request_with_context(req, ctx)?)
             .await
             .map_err(|e| flare_from_tonic_status(&e))?;
         Ok(resp.into_inner())
@@ -332,7 +344,7 @@ impl ConversationSyncPort for GrpcSyncAdapters {
     ) -> Result<ListConversationParticipantsResponse, FlareError> {
         let mut client = Self::conversation_read_client().await?;
         let resp = client
-            .list_conversation_participants(request_with_context(req, ctx))
+            .list_conversation_participants(request_with_context(req, ctx)?)
             .await
             .map_err(|e| flare_from_tonic_status(&e))?;
         Ok(resp.into_inner())
@@ -345,7 +357,7 @@ impl ConversationSyncPort for GrpcSyncAdapters {
     ) -> Result<UpdateConversationUserSettingsResponse, FlareError> {
         let mut client = Self::conversation_manage_client().await?;
         let resp = client
-            .update_conversation_user_settings(request_with_context(req, ctx))
+            .update_conversation_user_settings(request_with_context(req, ctx)?)
             .await
             .map_err(|e| flare_from_tonic_status(&e))?;
         Ok(resp.into_inner())
@@ -358,7 +370,7 @@ impl ConversationSyncPort for GrpcSyncAdapters {
     ) -> Result<CreateConversationResponse, FlareError> {
         let mut client = Self::conversation_manage_client().await?;
         let resp = client
-            .create_conversation(request_with_context(req, ctx))
+            .create_conversation(request_with_context(req, ctx)?)
             .await
             .map_err(|e| flare_from_tonic_status(&e))?;
         Ok(resp.into_inner())
@@ -371,7 +383,7 @@ impl ConversationSyncPort for GrpcSyncAdapters {
     ) -> Result<GetUserNotificationSettingsResponse, FlareError> {
         let mut client = Self::user_notification_settings_client().await?;
         let resp = client
-            .get_user_notification_settings(request_with_context(req, ctx))
+            .get_user_notification_settings(request_with_context(req, ctx)?)
             .await
             .map_err(|e| flare_from_tonic_status(&e))?;
         Ok(resp.into_inner())
@@ -384,7 +396,7 @@ impl ConversationSyncPort for GrpcSyncAdapters {
     ) -> Result<UpdateUserNotificationSettingsResponse, FlareError> {
         let mut client = Self::user_notification_settings_client().await?;
         let resp = client
-            .update_user_notification_settings(request_with_context(req, ctx))
+            .update_user_notification_settings(request_with_context(req, ctx)?)
             .await
             .map_err(|e| flare_from_tonic_status(&e))?;
         Ok(resp.into_inner())
@@ -413,7 +425,7 @@ impl StorageReadPort for GrpcSyncAdapters {
                     include_burned_placeholder: false,
                 },
                 ctx,
-            ))
+            )?)
             .await
             .map_err(|e| flare_from_tonic_status(&e))?
             .into_inner();
@@ -433,7 +445,7 @@ impl StorageReadPort for GrpcSyncAdapters {
                     conversation_id: conversation_id.to_string(),
                 },
                 ctx,
-            ))
+            )?)
             .await
             .map_err(|e| flare_from_tonic_status(&e))?
             .into_inner();
@@ -469,7 +481,7 @@ impl StorageReadPort for GrpcSyncAdapters {
                     newest_window,
                 },
                 ctx,
-            ))
+            )?)
             .await
             .map_err(|e| flare_from_tonic_status(&e))?
             .into_inner();
@@ -504,7 +516,7 @@ impl ConversationEventReadPort for GrpcSyncAdapters {
                     event_type_filter: event_types.to_vec(),
                 },
                 ctx,
-            ))
+            )?)
             .await
             .map_err(|e| flare_from_tonic_status(&e))?
             .into_inner();

@@ -14,7 +14,7 @@ use flare_grpc_proto::conversation::{
 use flare_server_core::SignedContextSigner;
 use flare_server_core::client::{forward_signed_context, set_context_metadata};
 use flare_server_core::context::{ActorContext, ActorType, Context, ContextExt};
-use flare_server_core::error::{FlareError, Result};
+use flare_server_core::error::{ErrorBuilder, ErrorCode, FlareError, Result};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -61,7 +61,7 @@ impl ConversationClient {
     }
 
     /// 读成员时，入站上下文不是验过签的就以 `actor_id` 的服务身份签名（Cell 私钥）。没有私钥时
-    /// 只带调用方元数据，会话服务打开 `FLARE_CORE_REQUIRE_SIGNED_READ_CTX` 后会拒绝。
+    /// 这类读失败：会话读接口只收签名的调用。
     pub fn with_service_read_signer(
         mut self,
         signer: Option<SignedContextSigner>,
@@ -75,7 +75,7 @@ impl ConversationClient {
     /// 1. 入站验过签（ingest 收到的发送者或业务集成服务）：元数据 + 原样转发那份签名；
     /// 2. 配了服务签名：以本服务的 Service 身份签该租户，元数据也只写这个服务身份——服务不是
     ///    哪个用户，元数据里不能再带发送者，否则会话服务按冲突拒绝；
-    /// 3. 都没有：只带调用方元数据（未迁移的部署）。
+    /// 3. 都没有：失败，不发未签名的读。
     fn member_read_request<T>(&self, payload: T, ctx: &Context) -> Result<tonic::Request<T>> {
         let mut request = tonic::Request::new(payload);
         if ctx
@@ -89,13 +89,10 @@ impl ConversationClient {
             return Ok(request);
         }
         let Some((signer, actor_id)) = self.read_signer.as_ref() else {
-            set_context_metadata(&mut request, ctx);
-            return Ok(request);
+            return Err(unsigned_member_read("no service signer is configured"));
         };
         let Some(tenant_id) = ctx.tenant_id().filter(|tenant| !tenant.trim().is_empty()) else {
-            warn!("conversation member read without a tenant cannot be signed");
-            set_context_metadata(&mut request, ctx);
-            return Ok(request);
+            return Err(unsigned_member_read("the read names no tenant"));
         };
         let token = flare_im_core_service_kit::signed_read::sign_service_read(
             signer,
@@ -114,6 +111,19 @@ impl ConversationClient {
             .map_err(|status| FlareError::system(status.message().to_string()))?;
         Ok(request)
     }
+}
+
+/// A member read that cannot carry a signed context is not sent.
+fn unsigned_member_read(reason: &str) -> FlareError {
+    warn!(
+        reason,
+        "conversation member read refused: it cannot be signed"
+    );
+    ErrorBuilder::new(
+        ErrorCode::ServiceUnavailable,
+        format!("conversation member read cannot be signed: {reason}"),
+    )
+    .build_error()
 }
 
 impl ConversationRpcClient for ConversationClient {
@@ -483,9 +493,7 @@ mod tests {
         assert_eq!(metadata.get("x-actor-type").unwrap(), "2");
         assert_eq!(metadata.get("x-tenant-id").unwrap(), "tenant-a");
 
-        // 没有私钥（未迁移的部署）：只带调用方元数据。
-        let request = client(None).member_read_request((), &legacy).unwrap();
-        assert!(request.metadata().get("x-flare-ctx").is_none());
-        assert_eq!(request.metadata().get("x-user-id").unwrap(), "alice");
+        // 没有私钥：不发未签名的读。
+        assert!(client(None).member_read_request((), &legacy).is_err());
     }
 }

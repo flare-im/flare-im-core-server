@@ -309,14 +309,18 @@ async fn conversation_reads_carry_the_gateway_signed_user() {
     );
 }
 
-/// 没配签名私钥的网关只带元数据：要求签名的会话服务拒绝，网关回 500 而不是冒充成功。
+/// 没配签名私钥的网关不发未签名的读：回 500 而不是冒充成功，请求到不了会话服务。
 #[tokio::test]
 async fn without_a_signer_a_signing_conversation_service_refuses() {
     let (_, verifier) = cell_keys(51);
     let (router, seen) = router(None, verifier).await;
     let (status, body) = get(&router, "/api/v1/conversations", "alice-a", &[]).await;
     assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{body}");
-    assert_eq!(body["reason"], json!("CONVERSATION_LIST_FAILED"), "{body}");
+    assert_eq!(
+        body["reason"],
+        json!("CONVERSATION_SIGNING_UNAVAILABLE"),
+        "{body}"
+    );
     assert!(seen.lock().unwrap().is_empty());
 }
 

@@ -153,7 +153,7 @@ pub async fn get_message_read_summaries(
         .bounded(async {
             let mut client = clients.conversation_read.lock().await.clone();
             client
-                .get_message_read_summaries_with_ctx(&ctx, token.as_deref(), grpc_req)
+                .get_message_read_summaries_with_ctx(&ctx, Some(token.as_str()), grpc_req)
                 .await
         })
         .await
@@ -214,7 +214,7 @@ pub async fn list_message_readers(
         .bounded(async {
             let mut client = clients.conversation_read.lock().await.clone();
             client
-                .list_message_readers_with_ctx(&ctx, token.as_deref(), grpc_req)
+                .list_message_readers_with_ctx(&ctx, Some(token.as_str()), grpc_req)
                 .await
         })
         .await

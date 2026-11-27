@@ -62,10 +62,9 @@ impl StorageSeqFloorProvider {
     /// 1. 配了服务签名：以摄入自己的 Service 身份为 `tenant_id`（摄入派生的消息租户）签名，元数据也只
     ///    写这个服务身份。以前原样转发入站签名，入站签名的租户与派生的租户不同时 Storage Reader 判为
     ///    元数据与签名冲突（`PERMISSION_DENIED`），自愈失效（`message_ingest_seq_floor_tenant_conflict_total`
-    ///    的来源）；入站没有签名（WAL 重放）时开关打开的 Reader 也会拒绝；
-    /// 2. 没有私钥、入站验过签且租户相同：元数据 + 原样转发那份签名（与以前相同）；
-    /// 3. 没有私钥、入站签名的租户不同或入站没有签名：只带派生租户的调用方元数据——转发别的租户的
-    ///    签名必被拒绝；只带元数据时，关着签名开关的 Reader 照常应答，开着的照样拒绝（未迁移的部署）。
+    ///    的来源）；入站没有签名（WAL 重放）时 Reader 也会拒绝；
+    /// 2. 没有私钥、入站验过签且租户相同：元数据 + 原样转发那份签名；
+    /// 3. 没有私钥、入站签名的租户不同或入站没有签名：失败，不发未签名的读（Reader 只收签名的调用）。
     fn floor_request(
         &self,
         ctx: &Ctx,
@@ -91,28 +90,21 @@ impl StorageSeqFloorProvider {
                 .map_err(|status| FlareError::system(status.message().to_string()))?;
             return Ok(request);
         }
-        // reader 侧从 ctx metadata 还原租户：显式参数与 ctx 不一致时以参数为准派生子 ctx，
-        // 避免双通道分歧导致 floor 查错租户静默失效。
-        let ctx_for_rpc: Ctx = if ctx.tenant_id() == Some(tenant_id) {
-            ctx.clone()
-        } else {
-            std::sync::Arc::new(ctx.with_tenant_id(tenant_id))
-        };
-        let mut request = flare_server_core::request_with_context(payload, &ctx_for_rpc);
+        // 没有服务签名：只有入站验过签、租户相同的读能原样转发那份签名；其余不发未签名的读。
         let signed_tenant = ctx
             .get_data::<VerifiedContext>()
             .and_then(VerifiedContext::claims)
             .map(|claims| claims.tenant_id.as_str());
-        if signed_tenant.is_none_or(|signed| signed == tenant_id) {
-            flare_server_core::forward_signed_context(&mut request, ctx)
-                .map_err(|status| FlareError::system(status.message().to_string()))?;
-        } else {
-            // 别的租户的签名不转发：转发了必被拒绝。
-            tracing::debug!(
-                tenant_id,
-                "seq floor read without a service signer: the inbound signature belongs to another tenant and is not forwarded"
-            );
+        if signed_tenant != Some(tenant_id) {
+            return Err(flare_server_core::error::ErrorBuilder::new(
+                flare_server_core::error::ErrorCode::AuthenticationFailed,
+                "signed context required: no service signer and no inbound signature for the tenant",
+            )
+            .build_error());
         }
+        let mut request = flare_server_core::request_with_context(payload, ctx);
+        flare_server_core::forward_signed_context(&mut request, ctx)
+            .map_err(|status| FlareError::system(status.message().to_string()))?;
         Ok(request)
     }
 }
@@ -239,10 +231,9 @@ mod tests {
         }
     }
 
-    /// 没有私钥（未迁移的部署）：同租户的入站签名照旧转发；别的租户的签名不转发，只带派生租户的
-    /// 元数据。
+    /// 没有私钥：同租户的入站签名照旧转发；别的租户的签名不转发，也不发未签名的读。
     #[tokio::test]
-    async fn without_a_signer_only_a_same_tenant_signature_is_forwarded() {
+    async fn without_a_signer_only_a_same_tenant_signature_goes_out() {
         let (_, verifier) = keys();
         let (ctx, token) = signed_user("tenant-a", &verifier);
 
@@ -252,10 +243,10 @@ mod tests {
         assert_eq!(same.metadata().get("x-flare-ctx").unwrap(), token.as_str());
         assert_eq!(same.metadata().get("x-tenant-id").unwrap(), "tenant-a");
 
-        let other = provider(None)
-            .floor_request(&ctx, "tenant-b", "conv-1".into())
-            .unwrap();
-        assert!(other.metadata().get("x-flare-ctx").is_none());
-        assert_eq!(other.metadata().get("x-tenant-id").unwrap(), "tenant-b");
+        assert!(
+            provider(None)
+                .floor_request(&ctx, "tenant-b", "conv-1".into())
+                .is_err()
+        );
     }
 }

@@ -90,7 +90,7 @@ impl MessageLookupRepository for StorageMessageLookup {
                 include_burned_placeholder: false,
             },
             ctx,
-        );
+        )?;
         let response = tokio::time::timeout(READ_TIMEOUT, client.query_messages_by_seq(request))
             .await
             .map_err(|_| unavailable("storage reader did not answer in time"))?

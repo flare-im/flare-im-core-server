@@ -18,10 +18,12 @@ pub struct StorageReaderServiceClientWrapper {
 
 impl StorageReaderServiceClientWrapper {
     /// 调用方元数据，另把 `ctx` 里入站验过签的 `x-flare-ctx` 原样转发（Storage Reader 的读接口
-    /// 以签名为准，两者一致）。入站没有签名时只带元数据。
+    /// 以签名为准，两者一致）。入站没有签名时不发：Storage Reader 只收签名的调用。
     fn request_with_ctx<T>(ctx: &Ctx, payload: T) -> Result<tonic::Request<T>> {
         let mut request = flare_server_core::request_with_context(payload, ctx);
-        flare_server_core::forward_signed_context(&mut request, ctx)?;
+        if !flare_server_core::forward_signed_context(&mut request, ctx)? {
+            return Err(super::unsigned_read());
+        }
         Ok(request)
     }
 

@@ -7,7 +7,7 @@ mod push_client;
 mod resolver;
 mod storage_client;
 
-use flare_server_core::error::Result;
+use flare_server_core::error::{ErrorBuilder, ErrorCode, FlareError, Result};
 use serde::Deserialize;
 use std::sync::Arc;
 use std::time::Duration;
@@ -29,6 +29,16 @@ pub use online_client::OnlineServiceClientWrapper;
 pub use push_client::PushAdminClientWrapper;
 pub use resolver::{DownstreamGrpcResolver, DownstreamKind};
 pub use storage_client::StorageReaderServiceClientWrapper;
+
+/// A read with no signed context to send: the read boundaries accept only signed calls, so it is
+/// refused here rather than sent with bare identity metadata.
+fn unsigned_read() -> FlareError {
+    ErrorBuilder::new(
+        ErrorCode::AuthenticationFailed,
+        "signed context required: the inbound call carries no signed context",
+    )
+    .build_error()
+}
 
 /// 下游 IM gRPC 客户端路由配置。
 ///

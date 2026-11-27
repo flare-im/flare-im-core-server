@@ -8,7 +8,7 @@ use flare_grpc_proto::storage::QueryMessagesRequest;
 use flare_grpc_proto::storage::storage_reader_service_client::StorageReaderServiceClient;
 use flare_im_core_service_kit::ServiceClient;
 use flare_server_core::context::Context;
-use flare_server_core::error::{ErrorBuilder, ErrorCode, Result, map_infra_error};
+use flare_server_core::error::{ErrorBuilder, ErrorCode, FlareError, Result, map_infra_error};
 use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::{Mutex, Semaphore};
@@ -43,13 +43,26 @@ enum StorageReaderTarget {
 }
 
 /// 调用方元数据，另把入站验过签的 `x-flare-ctx` 原样转发：Storage Reader 的读接口以签名为准，
-/// 两者一致不算冲突。入站没有签名（如未迁移的调用方）时只带元数据，由 Storage Reader 的
-/// `FLARE_CORE_REQUIRE_SIGNED_READ_CTX` 决定收不收。
-fn set_context_metadata<T>(request: &mut Request<T>, ctx: &Context) {
+/// 两者一致不算冲突。入站没有签名时不发：Storage Reader 只收签名的调用。
+fn set_context_metadata<T>(request: &mut Request<T>, ctx: &Context) -> Result<()> {
     flare_server_core::client::set_context_metadata(request, ctx);
-    if let Err(status) = flare_server_core::client::forward_signed_context(request, ctx) {
-        tracing::warn!(code = ?status.code(), "signed context could not be forwarded");
+    match flare_server_core::client::forward_signed_context(request, ctx) {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(unsigned_read("the inbound call carries no signed context")),
+        Err(status) => Err(unsigned_read(status.message())),
     }
+}
+
+fn unsigned_read(reason: &str) -> FlareError {
+    tracing::warn!(
+        reason,
+        "storage reader read refused: no signed context to forward"
+    );
+    ErrorBuilder::new(
+        ErrorCode::AuthenticationFailed,
+        format!("signed context required: {reason}"),
+    )
+    .build_error()
 }
 
 fn grpc_call_failed(op: &str, status: tonic::Status) -> flare_server_core::error::FlareError {
@@ -194,7 +207,7 @@ impl MessageProvider for StorageReaderClient {
             cursor,
             limit,
         ));
-        set_context_metadata(&mut request, ctx);
+        set_context_metadata(&mut request, ctx)?;
         let response = client
             .query_messages(request)
             .await
@@ -285,7 +298,7 @@ impl MessageProvider for StorageReaderClient {
                                 .unwrap_or_default(),
                             include_burned_placeholder: false,
                         });
-                    set_context_metadata(&mut request, &task_ctx);
+                    set_context_metadata(&mut request, &task_ctx)?;
                     let response = client
                         .query_messages_by_seq(request)
                         .await
@@ -302,7 +315,7 @@ impl MessageProvider for StorageReaderClient {
                         None,
                         limit,
                     ));
-                    set_context_metadata(&mut request, &task_ctx);
+                    set_context_metadata(&mut request, &task_ctx)?;
                     let response = client
                         .query_messages(request)
                         .await
@@ -354,7 +367,7 @@ impl MessageProvider for StorageReaderClient {
             include_burned_placeholder: false,
         });
 
-        set_context_metadata(&mut request, ctx);
+        set_context_metadata(&mut request, ctx)?;
 
         let response = client
             .query_messages_by_seq(request)

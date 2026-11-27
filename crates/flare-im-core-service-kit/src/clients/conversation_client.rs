@@ -22,7 +22,8 @@ pub struct ConversationReadServiceClientWrapper {
 
 impl ConversationReadServiceClientWrapper {
     /// 元数据由 `ctx` 编码，须与签名同一身份（会话读接口拒绝不一致的元数据）。`signed` 是调用方
-    /// 刚为已认证身份签的令牌；没有时转发 `ctx` 里入站验过签的令牌；都没有就只带元数据。
+    /// 刚为已认证身份签的令牌；没有时转发 `ctx` 里入站验过签的令牌；都没有就不发：会话读接口只收
+    /// 签名的调用。
     fn request_with_ctx<T>(
         ctx: &Ctx,
         signed: Option<&str>,
@@ -32,7 +33,9 @@ impl ConversationReadServiceClientWrapper {
         match signed {
             Some(token) => flare_server_core::set_signed_context_token(&mut request, token)?,
             None => {
-                flare_server_core::forward_signed_context(&mut request, ctx)?;
+                if !flare_server_core::forward_signed_context(&mut request, ctx)? {
+                    return Err(super::unsigned_read());
+                }
             }
         }
         Ok(request)
