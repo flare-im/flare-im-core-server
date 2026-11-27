@@ -15,8 +15,8 @@ HTTP契约聚合真源位于IM Server `contracts/platform/platform-v1.openapi.js
 `FLARE_CORE_API_KEY_PEPPER`、`FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY`、本库主库
 `FLARE_CORE_API_GATEWAY_TENANT_RUNTIME_POSTGRES_URL`及0010凭据表，缺失启动拒绝。
 `FLARE_CORE_API_GATEWAY_GRPC_CONVERSATION_SERVICE_URL` 是直接私网HTTP(S) authority；
-不支持userinfo/path/query或借用client discovery缓存。Conversation保持生产
-`FLARE_CORE_REQUIRE_SIGNED_READ_CTX=true` 与对应Cell公钥。
+不支持userinfo/path/query或借用client discovery缓存。Conversation的读接口一律要求签名，
+须配对应Cell公钥。
 
 Platform的只读PG4连接/250ms获取、独立Channel（32并发、32缓冲、250ms建连、2s
 请求、1MiB解码）、32HTTP并发/零排队/5s整请求、IP60/s/Key20/s/4096桶及熔断

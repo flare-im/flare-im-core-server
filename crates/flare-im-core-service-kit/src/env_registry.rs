@@ -180,7 +180,6 @@ pub const REGISTERED_ENV_VARS: &[EnvVarSpec] = &[
     env("FLARE_CORE_USAGE_NATS_URL", Shared, Mq),
     // 用量窗口秒数（10..=3600，默认 60）。
     env("FLARE_CORE_USAGE_WINDOW_SECS", Shared, RuntimeTuning),
-    env("FLARE_CORE_REQUIRE_SIGNED_READ_CTX", Shared, Auth),
     env("FLARE_CORE_API_GATEWAY_AUTH_HOOK_SECRET", ApiGateway, Auth),
     env("FLARE_CORE_API_GATEWAY_AUTH_HOOK_SECRET_HEADER", ApiGateway, Auth),
     env("FLARE_CORE_API_GATEWAY_AUTH_HOOK_TIMEOUT_MS", ApiGateway, Auth),

@@ -34,8 +34,8 @@ impl ApplicationBootstrap {
         let grpc_metrics =
             flare_im_core_service_kit::metrics::GrpcMetricsLayer::new(service_name.clone());
 
-        // 同步是按用户读会话与消息的聚合入口：带 x-flare-ctx 就验签并以之为准，只收用户身份；
-        // FLARE_CORE_REQUIRE_SIGNED_READ_CTX 打开时拒绝未签名调用。验过的令牌随下游读原样转发。
+        // 同步是按用户读会话与消息的聚合入口：必须带验过签的 x-flare-ctx，只收用户身份；验过的令牌
+        // 随下游读原样转发。
         let read_layer =
             flare_im_core_service_kit::signed_read::signed_read_layer_from_env(SYNC_ORCHESTRATOR)?
                 .allow_actor_types([flare_server_core::SignedActorType::User]);

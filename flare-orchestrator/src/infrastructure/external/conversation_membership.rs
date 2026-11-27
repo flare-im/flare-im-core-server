@@ -601,8 +601,7 @@ mod tests {
         let fake = FakeLookup::default();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
-        let service = flare_server_core::SignedFirstContextLayer::new(Some(verifier))
-            .require_signed(true)
+        let service = flare_server_core::SignedFirstContextLayer::new(Some(verifier)).require_signed(true)
             .layer(
                 flare_grpc_proto::conversation::conversation_read_service_server::ConversationReadServiceServer::new(
                     fake.clone(),

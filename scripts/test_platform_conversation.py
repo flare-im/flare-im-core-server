@@ -177,7 +177,7 @@ port = {conversation_port}
                        FLARE_CORE_CONVERSATION_REDIS_URL='redis://127.0.0.1:1/0', FLARE_CORE_CONVERSATION_STORAGE_READER_SERVICE_URL='http://127.0.0.1:1',
                        FLARE_CORE_CONVERSATION_LISTEN=f'127.0.0.1:{conversation_port}',
                        FLARE_CORE_API_GATEWAY_TOKEN_SECRET=secrets.token_urlsafe(48), FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY=private,
-                       FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY=public, FLARE_CORE_REQUIRE_SIGNED_READ_CTX='true',
+                       FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY=public,
                        FLARE_CORE_API_GATEWAY_TENANT_RUNTIME_POSTGRES_URL=url, FLARE_CORE_API_GATEWAY_TENANT_POLICY='strict',
                        FLARE_CORE_API_GATEWAY_GRPC_CONVERSATION_SERVICE_URL=f'http://127.0.0.1:{conversation_port}',
                        FLARE_CORE_PLATFORM_API_ENABLED='true', FLARE_CORE_API_KEY_PEPPER=b64(pepper),

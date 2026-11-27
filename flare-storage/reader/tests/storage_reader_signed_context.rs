@@ -191,7 +191,7 @@ impl FloorRead {
 }
 
 #[tokio::test]
-async fn unsigned_reads_are_refused_when_signing_is_required() {
+async fn unsigned_reads_are_refused() {
     let (signer, verifier) = cell_keys(91);
     let (other_signer, _) = cell_keys(92);
     let mut client = serve(
@@ -215,9 +215,9 @@ async fn unsigned_reads_are_refused_when_signing_is_required() {
     }
 }
 
-/// 正确签名（用户或 Cell 服务）通过边界走到存储；关掉开关时旧调用方照旧走到存储。
+/// 正确签名（用户或 Cell 服务）通过边界走到存储。
 #[tokio::test]
-async fn valid_signatures_and_tolerated_legacy_calls_reach_the_store() {
+async fn valid_signatures_reach_the_store() {
     let (signer, verifier) = cell_keys(91);
     let mut required = serve(
         SignedFirstContextLayer::new(Some(verifier.clone())).require_signed(true),
@@ -231,15 +231,11 @@ async fn valid_signatures_and_tolerated_legacy_calls_reach_the_store() {
         let status = read_messages(&mut required, &[("x-flare-ctx", &token)]).await;
         assert_eq!(status.code(), Code::Unavailable, "{status:?}");
     }
-
-    let mut tolerant = serve(SignedFirstContextLayer::new(Some(verifier)), None).await;
-    let status = read_messages(&mut tolerant, &UNSIGNED_VICTIM).await;
-    assert_eq!(status.code(), Code::Unavailable, "{status:?}");
 }
 
 /// 按 seq 读与批量窗口的 `user_id` 是可见性下限（W13-R2）：签名的 User 指名他人时回
-/// PERMISSION_DENIED、到不了存储，签名读开关打开与关闭都一样；指名自己、留空（按签名用户补上）
-/// 与 Service 签名指名任意用户都走到存储。开关关闭时未签名的旧调用仍按请求体。修复前 mallory
+/// PERMISSION_DENIED、到不了存储；指名自己、留空（按签名用户补上）与 Service 签名指名任意用户都走到
+/// 存储；未签名的调用被拒。修复前 mallory
 /// 带自己的签名、请求体写 alice，就能按 alice 的下限读同租户的会话。
 #[tokio::test]
 async fn signed_users_cannot_read_with_another_users_visibility_floor() {
@@ -247,58 +243,51 @@ async fn signed_users_cannot_read_with_another_users_visibility_floor() {
     let mallory = sign(&signer, SignedActorType::User, "mallory");
     let alice = sign(&signer, SignedActorType::User, "alice");
     let service = sign(&signer, SignedActorType::Service, "flare-sync-orchestrator");
-    for require in [true, false] {
-        let mut client = serve(
-            SignedFirstContextLayer::new(Some(verifier.clone())).require_signed(require),
-            None,
-        )
-        .await;
-        for read in [FloorRead::BySeq, FloorRead::Windows] {
+    let mut client = serve(
+        SignedFirstContextLayer::new(Some(verifier.clone())).require_signed(true),
+        None,
+    )
+    .await;
+    for read in [FloorRead::BySeq, FloorRead::Windows] {
+        let status = read
+            .call(&mut client, "alice", &[("x-flare-ctx", &mallory)])
+            .await;
+        assert_eq!(
+            status.code(),
+            Code::PermissionDenied,
+            "{read:?}: {status:?}"
+        );
+        assert_eq!(status.message(), "user_id does not match the signed user");
+
+        for (token, user_id) in [
+            (&alice, "alice"),
+            (&alice, ""),
+            (&mallory, ""),
+            (&service, "alice"),
+            (&service, ""),
+        ] {
             let status = read
-                .call(&mut client, "alice", &[("x-flare-ctx", &mallory)])
+                .call(&mut client, user_id, &[("x-flare-ctx", token)])
                 .await;
             assert_eq!(
                 status.code(),
-                Code::PermissionDenied,
-                "require={require} {read:?}: {status:?}"
-            );
-            assert_eq!(status.message(), "user_id does not match the signed user");
-
-            for (token, user_id) in [
-                (&alice, "alice"),
-                (&alice, ""),
-                (&mallory, ""),
-                (&service, "alice"),
-                (&service, ""),
-            ] {
-                let status = read
-                    .call(&mut client, user_id, &[("x-flare-ctx", token)])
-                    .await;
-                assert_eq!(
-                    status.code(),
-                    Code::Unavailable,
-                    "require={require} {read:?} user_id={user_id:?}: {status:?}"
-                );
-            }
-
-            let status = read
-                .call(
-                    &mut client,
-                    "alice",
-                    &[("x-tenant-id", "tenant-a"), ("x-user-id", "mallory")],
-                )
-                .await;
-            let expected = if require {
-                Code::Unauthenticated
-            } else {
-                Code::Unavailable
-            };
-            assert_eq!(
-                status.code(),
-                expected,
-                "require={require} {read:?} unsigned: {status:?}"
+                Code::Unavailable,
+                "{read:?} user_id={user_id:?}: {status:?}"
             );
         }
+
+        let status = read
+            .call(
+                &mut client,
+                "alice",
+                &[("x-tenant-id", "tenant-a"), ("x-user-id", "mallory")],
+            )
+            .await;
+        assert_eq!(
+            status.code(),
+            Code::Unauthenticated,
+            "{read:?} unsigned: {status:?}"
+        );
     }
 }
 
@@ -356,14 +345,14 @@ async fn read_head(client: &mut Client, metadata: &[(&'static str, &str)]) -> to
 }
 
 /// 会话头读只认验过签的上下文：Core 自己的 seq floor 读者、部署信任的业务集成服务与签名用户走到
-/// 存储；未签名（即使读接口开关关闭）、签名伪造、不在名单的服务、没有验签器时一律拒绝，到不了存储。
+/// 存储；未签名、签名伪造、不在名单的服务、没有验签器时一律拒绝，到不了存储。
 #[tokio::test]
 async fn conversation_head_reads_need_a_signed_admitted_actor() {
     let (signer, verifier) = cell_keys(91);
     let (other_signer, _) = cell_keys(92);
     let trusted = TrustedIntegrationPrincipals::parse("integration-a");
     let mut client = serve_with(
-        SignedFirstContextLayer::new(Some(verifier.clone())),
+        SignedFirstContextLayer::new(Some(verifier.clone())).require_signed(true),
         None,
         Some(verifier.clone()),
         trusted.clone(),
@@ -393,7 +382,7 @@ async fn conversation_head_reads_need_a_signed_admitted_actor() {
     }
 
     let mut unconfigured = serve_with(
-        SignedFirstContextLayer::new(Some(verifier)),
+        SignedFirstContextLayer::new(Some(verifier)).require_signed(true),
         None,
         None,
         trusted,

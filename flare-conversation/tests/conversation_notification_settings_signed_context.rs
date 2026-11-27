@@ -1,5 +1,5 @@
 //! 「调用者本人的用户级通知设置」的身份边界：经 `signed_notification_settings_service` 起一个真的
-//! gRPC 服务。只放行用户身份：服务、租户管理员签的调用到不了处理器；开关要求签名时未签名的调用被拒。
+//! gRPC 服务。只放行用户身份：服务、租户管理员签的调用到不了处理器；未签名的调用被拒。
 //!
 //! 通过边界的写入请求不带任何要改的项：处理器核对完身份后被参数校验拒绝，不碰数据库（只有惰性
 //! 连接池，不连）。
@@ -173,7 +173,7 @@ async fn an_unsigned_caller_is_refused_when_signing_is_required() {
 #[tokio::test]
 async fn only_a_signed_user_reaches_the_handler() {
     let (signer, verifier) = keys(71);
-    let mut client = serve(SignedFirstContextLayer::new(Some(verifier))).await;
+    let mut client = serve(SignedFirstContextLayer::new(Some(verifier)).require_signed(true)).await;
 
     let user = sign(&signer, SignedActorType::User, "alice");
     let status = empty_update(&mut client, Some(&user)).await;

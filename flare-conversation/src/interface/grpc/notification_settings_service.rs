@@ -23,8 +23,7 @@ use crate::application::commands::UpdateUserNotificationSettingsCommand;
 use crate::application::handlers::ConversationAdapters;
 use crate::domain::model::{QuietHours, UserNotificationSettings};
 
-/// 只有用户本人能读写自己的设置：服务、管理员、系统身份都没有「本人」。未签名的旧调用不带身份
-/// 类型时按上下文里的用户处理（边界跟随 `FLARE_CORE_REQUIRE_SIGNED_READ_CTX`）。
+/// 只有用户本人能读写自己的设置：服务、管理员、系统身份都没有「本人」。
 fn require_user_caller(ctx: &Context) -> Result<(), Status> {
     let user = ctx
         .actor()

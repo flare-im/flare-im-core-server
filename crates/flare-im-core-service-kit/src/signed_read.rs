@@ -1,14 +1,10 @@
-//! Signed-first identity for Core read RPCs: the conversation read service,
-//! Storage Reader and the Sync orchestrator.
+//! Signed identity for Core read RPCs: the conversation read service, Storage Reader and the Sync
+//! orchestrator.
 //!
-//! These services took the caller's tenant and user from bare `x-tenant-id` /
-//! `x-user-id` metadata, so any process able to reach their ports inside the
-//! network could read as any user of any tenant. They now admit a Cell-signed
-//! `x-flare-ctx` first ([`SignedFirstContextLayer`]): the signed tenant and
-//! actor decide, bare identity metadata that disagrees with them is refused,
-//! and with [`REQUIRE_SIGNED_READ_CTX_ENV`] on, unsigned calls are refused.
-//! The switch exists for deployments that still have unsigned callers; the
-//! single-host template turns it on.
+//! Every read carries a Cell-signed `x-flare-ctx` ([`SignedFirstContextLayer`]): the signed tenant
+//! and actor decide, bare identity metadata that disagrees with them is refused, and unsigned calls
+//! are refused. A service without the Cell public key does not start. Callers that have no inbound
+//! signature to forward sign as their own `Service` actor ([`sign_service_read`]).
 
 use flare_server_core::error::{ErrorBuilder, ErrorCode, FlareError, Result};
 use flare_server_core::{
@@ -18,78 +14,31 @@ use flare_server_core::{
 
 use crate::push_delivery::{INTERNAL_CTX_PRIVATE_KEY_ENV, INTERNAL_CTX_PUBLIC_KEY_ENV};
 
-/// `true` refuses unsigned read calls. Unset means `false`.
-pub const REQUIRE_SIGNED_READ_CTX_ENV: &str = "FLARE_CORE_REQUIRE_SIGNED_READ_CTX";
-
 fn config_error(message: String) -> FlareError {
     ErrorBuilder::new(ErrorCode::ConfigurationError, &message).build_error()
 }
 
-/// Parses the switch. Unset or empty is off; anything other than the usual
-/// spellings of on and off is a startup error rather than a silent default.
-pub fn parse_require_signed_read_ctx(value: Option<&str>) -> Result<bool> {
-    match value.map(str::trim).unwrap_or_default() {
-        "" => Ok(false),
-        value if ["1", "true", "yes", "on"].contains(&value.to_ascii_lowercase().as_str()) => {
-            Ok(true)
-        }
-        value if ["0", "false", "no", "off"].contains(&value.to_ascii_lowercase().as_str()) => {
-            Ok(false)
-        }
-        _ => Err(config_error(format!(
-            "{REQUIRE_SIGNED_READ_CTX_ENV} must be true or false"
-        ))),
-    }
-}
-
-/// The read boundary for `service` from the Cell public key and the switch.
-///
-/// - Key and switch on: only signed calls pass.
-/// - Key, switch off: signed calls are verified, unsigned ones keep the legacy
-///   metadata identity.
-/// - No key: refused at startup when the switch is on; otherwise the service
-///   keeps the legacy metadata identity for every call and says so once.
+/// The read boundary for `service` from the Cell public key; a missing or unusable key is a
+/// startup error.
 pub fn signed_read_layer(
     service: &str,
     public_key: Option<&str>,
-    require: Option<&str>,
 ) -> Result<SignedFirstContextLayer> {
-    let require = parse_require_signed_read_ctx(require)?;
-    let verifier = match public_key.map(str::trim).filter(|key| !key.is_empty()) {
-        Some(key) => Some(SignedContextVerifier::from_public_key(key).map_err(|_| {
-            config_error(format!(
-                "invalid {INTERNAL_CTX_PUBLIC_KEY_ENV} for {service}"
-            ))
-        })?),
-        None if require => {
-            return Err(config_error(format!(
-                "{service}: {REQUIRE_SIGNED_READ_CTX_ENV} needs {INTERNAL_CTX_PUBLIC_KEY_ENV}"
-            )));
-        }
-        None => {
-            tracing::warn!(
-                service,
-                "{INTERNAL_CTX_PUBLIC_KEY_ENV} is missing: read RPCs keep the unsigned \
-                 x-tenant-id / x-user-id identity"
-            );
-            None
-        }
-    };
-    if verifier.is_some() && !require {
-        tracing::warn!(
-            service,
-            "{REQUIRE_SIGNED_READ_CTX_ENV} is off: unsigned read RPCs are still admitted"
-        );
-    }
-    Ok(SignedFirstContextLayer::new(verifier).require_signed(require))
+    let key = public_key
+        .map(str::trim)
+        .filter(|key| !key.is_empty())
+        .ok_or_else(|| config_error(format!("{service} needs {INTERNAL_CTX_PUBLIC_KEY_ENV}")))?;
+    let verifier = SignedContextVerifier::from_public_key(key).map_err(|_| {
+        config_error(format!(
+            "invalid {INTERNAL_CTX_PUBLIC_KEY_ENV} for {service}"
+        ))
+    })?;
+    Ok(SignedFirstContextLayer::new(Some(verifier)).require_signed(true))
 }
 
-/// [`signed_read_layer`] from `FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY` and
-/// [`REQUIRE_SIGNED_READ_CTX_ENV`].
+/// [`signed_read_layer`] from `FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY`.
 pub fn signed_read_layer_from_env(service: &str) -> Result<SignedFirstContextLayer> {
-    let public_key = env_text(INTERNAL_CTX_PUBLIC_KEY_ENV)?;
-    let require = env_text(REQUIRE_SIGNED_READ_CTX_ENV)?;
-    signed_read_layer(service, public_key.as_deref(), require.as_deref())
+    signed_read_layer(service, env_text(INTERNAL_CTX_PUBLIC_KEY_ENV)?.as_deref())
 }
 
 /// The Cell signer for a service that reads as itself (`Service` actor), or
@@ -163,52 +112,10 @@ mod tests {
     }
 
     #[test]
-    fn the_switch_accepts_only_clear_values() {
-        for (value, expected) in [
-            (None, false),
-            (Some(""), false),
-            (Some("true"), true),
-            (Some(" TRUE "), true),
-            (Some("1"), true),
-            (Some("on"), true),
-            (Some("false"), false),
-            (Some("0"), false),
-            (Some("off"), false),
-        ] {
-            assert_eq!(
-                parse_require_signed_read_ctx(value).unwrap(),
-                expected,
-                "{value:?}"
-            );
-        }
-        for value in ["ture", "required", "2"] {
-            assert!(
-                parse_require_signed_read_ctx(Some(value)).is_err(),
-                "{value}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_required_boundary_needs_a_usable_public_key() {
-        let key = public_key();
-        assert!(
-            signed_read_layer("t", Some(&key), Some("true"))
-                .unwrap()
-                .requires_signed()
-        );
-        assert!(
-            !signed_read_layer("t", Some(&key), None)
-                .unwrap()
-                .requires_signed()
-        );
-        assert!(
-            !signed_read_layer("t", None, Some("false"))
-                .unwrap()
-                .requires_signed()
-        );
-        assert!(signed_read_layer("t", None, Some("true")).is_err());
-        assert!(signed_read_layer("t", Some("   "), Some("true")).is_err());
-        assert!(signed_read_layer("t", Some("not a key"), None).is_err());
+    fn a_boundary_needs_a_usable_public_key() {
+        assert!(signed_read_layer("t", Some(&public_key())).is_ok());
+        assert!(signed_read_layer("t", None).is_err());
+        assert!(signed_read_layer("t", Some("   ")).is_err());
+        assert!(signed_read_layer("t", Some("not a key")).is_err());
     }
 }

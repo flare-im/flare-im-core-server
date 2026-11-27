@@ -40,8 +40,7 @@ impl ApplicationBootstrap {
 
         info!("ApplicationBootstrap created successfully");
 
-        // 读接口的身份边界：带 x-flare-ctx 就验签并以之为准，FLARE_CORE_REQUIRE_SIGNED_READ_CTX
-        // 打开时拒绝未签名调用。
+        // 读接口的身份边界：每次读都必须带验过签的 x-flare-ctx，身份以之为准；没有公钥不启动。
         let read_layer =
             flare_im_core_service_kit::signed_read::signed_read_layer_from_env(CONVERSATION)?;
 

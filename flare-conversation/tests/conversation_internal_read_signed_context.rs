@@ -1,7 +1,6 @@
 //! 「服务身份按用户读」的身份边界：经 `signed_internal_read_service` 起一个真的 gRPC 服务。
-//! 这个服务按请求体里的 `user_id` 读别人有哪些未读会话，所以一律要求签名，并且只放行 Cell 内
-//! 服务——不跟随 `FLARE_CORE_REQUIRE_SIGNED_READ_CTX`：开关关着时，网内进程带一个裸
-//! `x-actor-type` 也读不到。
+//! 这个服务按请求体里的 `user_id` 读别人有哪些未读会话，所以要求签名，并且只放行 Cell 内服务：
+//! 网内进程带一个裸 `x-actor-type` 读不到。
 //!
 //! 通过边界的请求用空的 `user_id`：处理器核对完身份后被参数校验拒绝，不碰数据库（只有惰性
 //! 连接池，不连）。
@@ -168,43 +167,27 @@ async fn ask(
         .expect_err("never answered from a database here")
 }
 
-/// 冒充内部服务的裸元数据：以前的读接口在开关关着时会认它。
+/// 冒充内部服务的裸元数据。
 const UNSIGNED_SERVICE: [(&str, &str); 3] = [
     ("x-tenant-id", "tenant-a"),
     ("x-actor-id", "flare-push-server"),
     ("x-actor-type", "2"),
 ];
 
-/// 读接口的开关开着、关着，没有签名的调用都被拒；别的密钥签的也被拒；没有公钥时一律不可用。
+/// 没有签名的调用被拒；别的密钥签的也被拒。
 #[tokio::test]
 async fn an_unsigned_or_forged_caller_is_always_refused() {
     let (_, verifier) = keys(91);
     let (other_signer, _) = keys(92);
-    for require in [true, false] {
-        let mut client =
-            serve(SignedFirstContextLayer::new(Some(verifier.clone())).require_signed(require))
-                .await;
+    let mut client = serve(SignedFirstContextLayer::new(Some(verifier)).require_signed(true)).await;
 
-        let status = ask(&mut client, "alice", &UNSIGNED_SERVICE).await;
-        assert_eq!(
-            status.code(),
-            Code::Unauthenticated,
-            "require={require}: {status:?}"
-        );
-        assert_eq!(status.message(), "signed context required");
-
-        let forged = sign(&other_signer, SignedActorType::Service, "flare-push-server");
-        let status = ask(&mut client, "alice", &[("x-flare-ctx", &forged)]).await;
-        assert_eq!(
-            status.code(),
-            Code::Unauthenticated,
-            "require={require}: {status:?}"
-        );
-    }
-
-    let mut client = serve(SignedFirstContextLayer::new(None)).await;
     let status = ask(&mut client, "alice", &UNSIGNED_SERVICE).await;
-    assert_eq!(status.code(), Code::Unavailable, "{status:?}");
+    assert_eq!(status.code(), Code::Unauthenticated, "{status:?}");
+    assert_eq!(status.message(), "signed context required");
+
+    let forged = sign(&other_signer, SignedActorType::Service, "flare-push-server");
+    let status = ask(&mut client, "alice", &[("x-flare-ctx", &forged)]).await;
+    assert_eq!(status.code(), Code::Unauthenticated, "{status:?}");
 }
 
 /// 签了名但不是服务身份的调用到不了处理器：用户读自己的也不行（那是 ConversationReadService
@@ -212,7 +195,7 @@ async fn an_unsigned_or_forged_caller_is_always_refused() {
 #[tokio::test]
 async fn a_signed_caller_that_is_not_a_service_is_refused() {
     let (signer, verifier) = keys(91);
-    let mut client = serve(SignedFirstContextLayer::new(Some(verifier))).await;
+    let mut client = serve(SignedFirstContextLayer::new(Some(verifier)).require_signed(true)).await;
 
     for (actor_type, actor) in [
         (SignedActorType::User, "alice"),
@@ -234,7 +217,7 @@ async fn a_signed_caller_that_is_not_a_service_is_refused() {
 #[tokio::test]
 async fn a_signed_service_reaches_the_handler() {
     let (signer, verifier) = keys(91);
-    let mut client = serve(SignedFirstContextLayer::new(Some(verifier))).await;
+    let mut client = serve(SignedFirstContextLayer::new(Some(verifier)).require_signed(true)).await;
     let push_server = sign(&signer, SignedActorType::Service, "flare-push-server");
 
     let status = ask(&mut client, "", &[("x-flare-ctx", &push_server)]).await;
@@ -259,7 +242,7 @@ async fn a_signed_service_reaches_the_handler() {
 #[tokio::test]
 async fn the_notification_reads_sit_behind_the_same_boundary() {
     let (signer, verifier) = keys(91);
-    let mut client = serve(SignedFirstContextLayer::new(Some(verifier))).await;
+    let mut client = serve(SignedFirstContextLayer::new(Some(verifier)).require_signed(true)).await;
     let user = sign(&signer, SignedActorType::User, "alice");
     let push_server = sign(&signer, SignedActorType::Service, "flare-push-server");
 

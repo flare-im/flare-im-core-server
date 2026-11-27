@@ -1,7 +1,6 @@
 //! 会话读接口的身份边界（W10-D）：经 `signed_read_service` 起一个真的 gRPC 服务，带签名的
-//! `x-flare-ctx` 决定租户与身份，与签名不一致的裸 `x-tenant-id`、`x-user-id` 被拒；打开
-//! `FLARE_CORE_REQUIRE_SIGNED_READ_CTX`（边界要求签名）时未签名调用被拒，关掉时旧调用方照旧可用。
-//! 已读回执读接口不跟这个开关，一律要求签名。
+//! `x-flare-ctx` 决定租户与身份，与签名不一致的裸 `x-tenant-id`、`x-user-id` 被拒；未签名调用被拒。
+//! 已读回执读接口同样要求签名。
 //!
 //! 以前读接口只看调用方自报的元数据：内网里任何能连到端口的进程带上别人的 `x-user-id` 就能读。
 //!
@@ -170,7 +169,7 @@ const UNSIGNED_VICTIM: [(&str, &str); 2] = [("x-tenant-id", "tenant-a"), ("x-use
 
 /// 要求签名时：只带元数据（冒充 alice）的调用、别的密钥签的、匿名身份都被拒，到不了处理器。
 #[tokio::test]
-async fn unsigned_and_forged_reads_are_refused_when_signing_is_required() {
+async fn unsigned_and_forged_reads_are_refused() {
     let (signer, verifier) = keys(81);
     let (other_signer, _) = keys(82);
     let mut client = serve(SignedFirstContextLayer::new(Some(verifier)).require_signed(true)).await;
@@ -192,23 +191,20 @@ async fn unsigned_and_forged_reads_are_refused_when_signing_is_required() {
 #[tokio::test]
 async fn bare_identity_that_disagrees_with_the_signature_is_refused() {
     let (signer, verifier) = keys(81);
-    for require in [true, false] {
-        let mut client =
-            serve(SignedFirstContextLayer::new(Some(verifier.clone())).require_signed(require))
-                .await;
-        let mallory = sign(&signer, SignedActorType::User, "mallory");
-        for (name, value) in [
-            ("x-user-id", "alice"),
-            ("x-tenant-id", "tenant-b"),
-            ("x-actor-type", "2"),
-        ] {
-            let status = detail(&mut client, &[("x-flare-ctx", &mallory), (name, value)]).await;
-            assert_eq!(
-                status.code(),
-                Code::PermissionDenied,
-                "require={require} {name}={value}: {status:?}"
-            );
-        }
+    let mut client =
+        serve(SignedFirstContextLayer::new(Some(verifier.clone())).require_signed(true)).await;
+    let mallory = sign(&signer, SignedActorType::User, "mallory");
+    for (name, value) in [
+        ("x-user-id", "alice"),
+        ("x-tenant-id", "tenant-b"),
+        ("x-actor-type", "2"),
+    ] {
+        let status = detail(&mut client, &[("x-flare-ctx", &mallory), (name, value)]).await;
+        assert_eq!(
+            status.code(),
+            Code::PermissionDenied,
+            "{name}={value}: {status:?}"
+        );
     }
 }
 
@@ -240,19 +236,6 @@ async fn a_valid_signature_reaches_the_handler_with_the_signed_identity() {
     let service = sign(&signer, SignedActorType::Service, "flare-orchestrator");
     let status = detail(&mut client, &[("x-flare-ctx", &service)]).await;
     assert_eq!(status.message(), "user_id is required", "{status:?}");
-}
-
-/// 开关关掉（仍有旧调用方）时，只带元数据的调用照旧按元数据取身份。
-#[tokio::test]
-async fn unsigned_reads_still_work_while_the_switch_is_off() {
-    let (_, verifier) = keys(81);
-    let mut client = serve(SignedFirstContextLayer::new(Some(verifier))).await;
-    let status = detail(&mut client, &UNSIGNED_VICTIM).await;
-    assert_eq!(status.code(), Code::InvalidArgument, "{status:?}");
-    assert!(
-        status.message().contains("conversation_id is required"),
-        "{status:?}"
-    );
 }
 
 type ReceiptClient = flare_grpc_proto::conversation::message_read_receipt_service_client::MessageReadReceiptServiceClient<tonic::transport::Channel>;
@@ -290,61 +273,34 @@ async fn ask_read_summaries(
         .expect_err("never answered from a database here")
 }
 
-/// 群聊已读回执读接口用同一个验签器，但一律要求签名：读接口的开关开着、关着，只带元数据（冒充
-/// alice）的调用都被拒，没有配置公钥时一律不可用；冒名被拒；用户签名到达处理器（停在参数校验）；
+/// 群聊已读回执读接口用同一个验签器：只带元数据（冒充 alice）的调用被拒；冒名被拒；用户签名到达处理器（停在参数校验）；
 /// 服务签名没有用户，到不了按调用者核对成员的那一步（只有发送者本人能查自己消息的已读）。
 #[tokio::test]
 async fn read_receipts_always_require_a_signed_user() {
     let (signer, verifier) = keys(81);
-    for require in [true, false] {
-        let mut client = serve_read_receipts(
-            SignedFirstContextLayer::new(Some(verifier.clone())).require_signed(require),
-        )
-        .await;
+    let mut client = serve_read_receipts(
+        SignedFirstContextLayer::new(Some(verifier.clone())).require_signed(true),
+    )
+    .await;
 
-        let status = ask_read_summaries(&mut client, "2AGROUP", &UNSIGNED_VICTIM).await;
-        assert_eq!(
-            status.code(),
-            Code::Unauthenticated,
-            "require={require}: {status:?}"
-        );
-        assert_eq!(status.message(), "signed context required");
-
-        let mallory = sign(&signer, SignedActorType::User, "mallory");
-        let status = ask_read_summaries(
-            &mut client,
-            "2AGROUP",
-            &[("x-flare-ctx", &mallory), ("x-user-id", "alice")],
-        )
-        .await;
-        assert_eq!(
-            status.code(),
-            Code::PermissionDenied,
-            "require={require}: {status:?}"
-        );
-
-        let alice = sign(&signer, SignedActorType::User, "alice");
-        let status = ask_read_summaries(&mut client, "", &[("x-flare-ctx", &alice)]).await;
-        assert_eq!(
-            status.code(),
-            Code::InvalidArgument,
-            "require={require}: {status:?}"
-        );
-
-        let service = sign(&signer, SignedActorType::Service, "flare-orchestrator");
-        let status = ask_read_summaries(&mut client, "2AGROUP", &[("x-flare-ctx", &service)]).await;
-        assert_eq!(
-            status.message(),
-            "user_id is required",
-            "require={require}: {status:?}"
-        );
-    }
-
-    // 没有公钥：读接口在开关关着时按元数据取身份，已读回执接口照样不认未签名调用。
-    let mut client = serve_read_receipts(SignedFirstContextLayer::new(None)).await;
     let status = ask_read_summaries(&mut client, "2AGROUP", &UNSIGNED_VICTIM).await;
-    assert_eq!(status.code(), Code::Unavailable, "{status:?}");
-    let mut reads = serve(SignedFirstContextLayer::new(None)).await;
-    let status = detail(&mut reads, &UNSIGNED_VICTIM).await;
+    assert_eq!(status.code(), Code::Unauthenticated, "{status:?}");
+    assert_eq!(status.message(), "signed context required");
+
+    let mallory = sign(&signer, SignedActorType::User, "mallory");
+    let status = ask_read_summaries(
+        &mut client,
+        "2AGROUP",
+        &[("x-flare-ctx", &mallory), ("x-user-id", "alice")],
+    )
+    .await;
+    assert_eq!(status.code(), Code::PermissionDenied, "{status:?}");
+
+    let alice = sign(&signer, SignedActorType::User, "alice");
+    let status = ask_read_summaries(&mut client, "", &[("x-flare-ctx", &alice)]).await;
     assert_eq!(status.code(), Code::InvalidArgument, "{status:?}");
+
+    let service = sign(&signer, SignedActorType::Service, "flare-orchestrator");
+    let status = ask_read_summaries(&mut client, "2AGROUP", &[("x-flare-ctx", &service)]).await;
+    assert_eq!(status.message(), "user_id is required", "{status:?}");
 }

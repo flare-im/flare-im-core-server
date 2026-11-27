@@ -112,10 +112,9 @@ command = "/usr/local/bin/flare-conversation"
 inherit_env_prefixes = ["FLARE_CORE_CONVERSATION_"]
 # The Cell key set verifies the Staff context Admin Gateway forwards (every admin read fails
 # closed without it), the trusted integration service context of PurgeConversationHistory, and
-# the x-flare-ctx of the read service, which with FLARE_CORE_REQUIRE_SIGNED_READ_CTX refuses
-# unsigned reads.
+# the x-flare-ctx every read carries (unsigned reads are refused).
 inherit_env = [
-  "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS", "FLARE_CORE_REQUIRE_SIGNED_READ_CTX",
+  "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS",
   "FLARE_CORE_EXTERNAL_ROSTER_BUSINESS_TYPES",
 ]
 required_env = ["FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY"]
@@ -123,14 +122,11 @@ tcp_health = "127.0.0.1:50090"
 # FLARE_CORE_REGISTRY_MODE=static has no discovery: reach this container's Storage
 # Reader directly instead of falling back, with a WARN, on every startup. A
 # value the parent sets still wins; configured mode keeps discovery.
-# Static mode is the single-host template, whose callers all sign: unsigned
-# reads are refused unless the parent sets FLARE_CORE_REQUIRE_SIGNED_READ_CTX=false.
 [[services.environment_defaults]]
 when_env = "FLARE_CORE_REGISTRY_MODE"
 equals = "static"
 [services.environment_defaults.values]
 FLARE_CORE_CONVERSATION_STORAGE_READER_SERVICE_URL = "http://127.0.0.1:60083"
-FLARE_CORE_REQUIRE_SIGNED_READ_CTX = "true"
 
 [[services]]
 name = "message-ingest"
@@ -181,36 +177,26 @@ name = "storage-reader"
 command = "/usr/local/bin/flare-storage-reader"
 inherit_env_prefixes = ["FLARE_CORE_STORAGE_"]
 # The Cell key set verifies the Staff context Admin Gateway forwards on message retrieval (those
-# reads fail closed without it) and the x-flare-ctx of the other reads; see conversation for the switch.
+# reads fail closed without it) and the x-flare-ctx every other read carries.
 inherit_env = [
   "FLARE_CORE_MEDIA_SERVICE_ENDPOINT",
-  "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS", "FLARE_CORE_REQUIRE_SIGNED_READ_CTX",
+  "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS",
   "FLARE_CORE_AUDIT_NATS_URL", "FLARE_CORE_CONVERSATION_ROSTER_POLICY_GRPC_URL",
 ]
 required_env = ["FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY"]
 tcp_health = "127.0.0.1:60083"
-[[services.environment_defaults]]
-when_env = "FLARE_CORE_REGISTRY_MODE"
-equals = "static"
-[services.environment_defaults.values]
-FLARE_CORE_REQUIRE_SIGNED_READ_CTX = "true"
 
 [[services]]
 name = "sync-orchestrator"
 command = "/usr/local/bin/flare-sync-orchestrator"
 inherit_env_prefixes = ["FLARE_CORE_SYNC_ORCHESTRATOR_"]
 # ExecuteSync verifies the gateway's signed user context and forwards it to the
-# conversation and Storage Reader reads; see conversation for the switch.
+# conversation and Storage Reader reads.
 inherit_env = [
-  "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS", "FLARE_CORE_REQUIRE_SIGNED_READ_CTX",
+  "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS",
 ]
 required_env = ["FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY"]
 tcp_health = "127.0.0.1:60084"
-[[services.environment_defaults]]
-when_env = "FLARE_CORE_REGISTRY_MODE"
-equals = "static"
-[services.environment_defaults.values]
-FLARE_CORE_REQUIRE_SIGNED_READ_CTX = "true"
 
 [[services]]
 name = "push-server"

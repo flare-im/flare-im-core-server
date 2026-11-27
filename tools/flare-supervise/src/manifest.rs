@@ -1265,8 +1265,7 @@ environment_bindings = { SDK_SIGNING_KEY = "CELL_KEY" }
                 "admin-gateway"
             ]
         );
-        // Read services verify signed context; static mode (the single-host template)
-        // refuses unsigned reads unless the parent turns the switch off.
+        // Read services verify the signed context every read carries; they sign nothing.
         for name in ["conversation", "storage-reader", "sync-orchestrator"] {
             let service = manifest
                 .services
@@ -1282,42 +1281,6 @@ environment_bindings = { SDK_SIGNING_KEY = "CELL_KEY" }
             );
             assert!(
                 !manifest.env_allowed(service, "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY"),
-                "{name}"
-            );
-            let child = |parent: &[(&str, &str)]| -> std::collections::BTreeMap<String, String> {
-                manifest
-                    .child_environment(
-                        service,
-                        parent
-                            .iter()
-                            .map(|(key, value)| (OsString::from(key), OsString::from(value))),
-                    )
-                    .into_iter()
-                    .map(|(key, value)| (key.into_string().unwrap(), value.into_string().unwrap()))
-                    .collect()
-            };
-            let static_mode = child(&[("FLARE_CORE_REGISTRY_MODE", "static")]);
-            assert_eq!(
-                static_mode
-                    .get("FLARE_CORE_REQUIRE_SIGNED_READ_CTX")
-                    .map(String::as_str),
-                Some("true"),
-                "{name}"
-            );
-            let opted_out = child(&[
-                ("FLARE_CORE_REGISTRY_MODE", "static"),
-                ("FLARE_CORE_REQUIRE_SIGNED_READ_CTX", "false"),
-            ]);
-            assert_eq!(
-                opted_out
-                    .get("FLARE_CORE_REQUIRE_SIGNED_READ_CTX")
-                    .map(String::as_str),
-                Some("false"),
-                "{name}"
-            );
-            let configured = child(&[("FLARE_CORE_REGISTRY_MODE", "consul")]);
-            assert!(
-                !configured.contains_key("FLARE_CORE_REQUIRE_SIGNED_READ_CTX"),
                 "{name}"
             );
         }
