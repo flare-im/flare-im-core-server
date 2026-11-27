@@ -67,3 +67,38 @@ pub enum PluginRefusal {
 pub trait PluginInvocationPort: Send + Sync {
     async fn invoke(&self, call: &PluginCall<'_>, timeout: Duration) -> Result<PluginReply>;
 }
+
+/// One plugin event delivery: an `ExtensionPluginService.Call` carrying the serialized event and
+/// the event ticket. `body` is exactly the bytes the ticket's request digest covers.
+pub struct PluginEventDelivery<'a> {
+    pub grpc_authority: &'a str,
+    pub operation: &'a str,
+    pub event_id: &'a str,
+    pub body: Vec<u8>,
+    pub ticket: &'a str,
+}
+
+/// Why a plugin event was not acknowledged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PluginEventDeliveryError {
+    /// The ticket cannot be sent as transport metadata.
+    InvalidTicket,
+    /// The plugin endpoint could not be reached.
+    Unavailable,
+    /// The call failed in transport or at the plugin.
+    CallFailed,
+    /// The plugin answered without acknowledging this event id.
+    NotAcknowledged,
+    /// The delivery did not finish in time.
+    Deadline,
+}
+
+/// Delivers one event to a subscribed plugin endpoint.
+#[async_trait::async_trait]
+pub trait PluginEventDeliveryPort: Send + Sync {
+    async fn deliver(
+        &self,
+        delivery: PluginEventDelivery<'_>,
+        timeout: Duration,
+    ) -> std::result::Result<(), PluginEventDeliveryError>;
+}

@@ -21,7 +21,8 @@ pub use error::{CapabilityError, Result};
 pub use extension_operation::{DynExtensionOperationHandler, ExtensionOperationHandler};
 pub use grant::TenantCapabilitySwitch;
 pub use ports::{
-    CapabilityDispatchRoute, CapabilityPolicyBackend, PluginCall, PluginInvocationPort,
-    PluginRefusal, PluginReply, RecipientResolver,
+    CapabilityDispatchRoute, CapabilityPolicyBackend, PluginCall, PluginEventDelivery,
+    PluginEventDeliveryError, PluginEventDeliveryPort, PluginInvocationPort, PluginRefusal,
+    PluginReply, RecipientResolver,
 };
 pub use recipient::{RecipientResolveRequest, RecipientResolveResult};

@@ -1,22 +1,14 @@
 //! Business-neutral observations of the durable, accepted main message stream.
 //! Delivery is at least once; plugins deduplicate the stable event id. A partial
 //! fanout retries the record, so successful subscribers can see it again.
+use crate::domain::capability::{
+    PluginEventDelivery, PluginEventDeliveryError, PluginEventDeliveryPort,
+};
 use crate::domain::{capability::CapabilityPolicyBackend, repository::PluginAuthorizationReader};
-use flare_grpc_proto::capability::{
-    GenericRequest, extension_plugin_service_client::ExtensionPluginServiceClient,
-};
 use flare_im_core_capability_core::plugin::{
-    event::*,
-    invocation::{PLUGIN_CALL_HEADER, PluginCallSigner},
-    runtime::digest_bytes,
+    event::*, invocation::PluginCallSigner, runtime::digest_bytes,
 };
-use flare_im_server_runtime::mq::consumer::{
-    ConsumerError, Message, MessageHandler, MessageResult,
-};
-use flare_proto::common::{
-    ConversationType, MessageSource, MessageType, MqEnvelope, MqPayloadKind, message_content,
-    mq_envelope,
-};
+use flare_im_server_runtime::mq::consumer::ConsumerError;
 use futures_util::StreamExt;
 use std::{sync::Arc, time::Duration};
 
@@ -24,20 +16,24 @@ pub struct MessageEventHandler {
     authorization: Arc<dyn PluginAuthorizationReader>,
     policy: Arc<dyn CapabilityPolicyBackend>,
     signer: Arc<PluginCallSigner>,
+    transport: Arc<dyn PluginEventDeliveryPort>,
 }
 impl MessageEventHandler {
     pub fn new(
         authorization: Arc<dyn PluginAuthorizationReader>,
         policy: Arc<dyn CapabilityPolicyBackend>,
         signer: Arc<PluginCallSigner>,
+        transport: Arc<dyn PluginEventDeliveryPort>,
     ) -> Self {
         Self {
             authorization,
             policy,
             signer,
+            transport,
         }
     }
-    async fn deliver(&self, event: PluginMessageEvent) -> Result<(), ConsumerError> {
+    /// Fans one accepted message event out to every authorized subscriber.
+    pub async fn deliver(&self, event: PluginMessageEvent) -> Result<(), ConsumerError> {
         let now = chrono::Utc::now().timestamp_millis();
         let directory = self
             .authorization
@@ -198,124 +194,34 @@ impl MessageEventHandler {
             .signer
             .sign_event(&claims, now)
             .map_err(|_| ConsumerError::Handler("plugin event lease expired".into()))?;
-        tokio::time::timeout(timeout, async {
-            let mut client =
-                ExtensionPluginServiceClient::connect(plugin.deployment.grpc_authority.clone())
-                    .await
-                    .map_err(|_| {
-                        ConsumerError::Handler("plugin event endpoint unavailable".into())
-                    })?
-                    .max_encoding_message_size(MAX_EVENT_BYTES + 4096)
-                    .max_decoding_message_size(8192);
-            let mut request = tonic::Request::new(GenericRequest {
-                operation: subscription.operation.clone(),
-                request_id: event.id.clone(),
-                payload: Some(prost_types::Any {
-                    type_url: "type.googleapis.com/flare.capability.v1.PayloadJson".into(),
-                    value: bytes,
-                }),
-                ..Default::default()
-            });
-            request.metadata_mut().insert(
-                PLUGIN_CALL_HEADER,
-                token
-                    .parse()
-                    .map_err(|_| ConsumerError::DeadLetter("plugin event ticket".into()))?,
-            );
-            let response = client
-                .call(request)
-                .await
-                .map_err(|_| ConsumerError::Handler("plugin event call failed".into()))?
-                .into_inner();
-            if !response.ok || response.request_id != event.id {
-                return Err(ConsumerError::Handler(
-                    "plugin event not acknowledged".into(),
-                ));
-            }
-            Ok(())
-        })
-        .await
-        .map_err(|_| ConsumerError::Handler("plugin event deadline".into()))?
+        self.transport
+            .deliver(
+                PluginEventDelivery {
+                    grpc_authority: &plugin.deployment.grpc_authority,
+                    operation: &subscription.operation,
+                    event_id: &event.id,
+                    body: bytes,
+                    ticket: &token,
+                },
+                timeout,
+            )
+            .await
+            .map_err(|error| match error {
+                PluginEventDeliveryError::InvalidTicket => {
+                    ConsumerError::DeadLetter("plugin event ticket".into())
+                }
+                PluginEventDeliveryError::Unavailable => {
+                    ConsumerError::Handler("plugin event endpoint unavailable".into())
+                }
+                PluginEventDeliveryError::CallFailed => {
+                    ConsumerError::Handler("plugin event call failed".into())
+                }
+                PluginEventDeliveryError::NotAcknowledged => {
+                    ConsumerError::Handler("plugin event not acknowledged".into())
+                }
+                PluginEventDeliveryError::Deadline => {
+                    ConsumerError::Handler("plugin event deadline".into())
+                }
+            })
     }
 }
-
-/// Only original member text messages. Tenant and actor come from ingest's MQ context;
-/// neither message attributes nor plugin JSON can establish them.
-pub fn decode_message_event(
-    message: &Message,
-) -> Result<Option<PluginMessageEvent>, ConsumerError> {
-    let envelope = message
-        .decode_protobuf::<MqEnvelope>()
-        .map_err(|_| ConsumerError::DeadLetter("invalid main envelope".into()))?;
-    if envelope.payload_kind != MqPayloadKind::Message as i32 || envelope.push_only {
-        return Ok(None);
-    }
-    let Some(mq_envelope::Payload::Message(raw)) = envelope.payload else {
-        return Ok(None);
-    };
-    if raw.source != MessageSource::User as i32 || raw.message_type != MessageType::Text as i32 {
-        return Ok(None);
-    }
-    let Some(message_content::Content::Text(text)) = raw.content.and_then(|c| c.content) else {
-        return Ok(None);
-    };
-    let mut headers = message.context.headers.clone();
-    for (key, value) in envelope.headers {
-        headers.insert(key, value);
-    }
-    let context = flare_im_core_contracts::context_from_mq_metadata(&headers);
-    let app = context
-        .tenant_id()
-        .filter(|id| !id.is_empty() && *id != "*")
-        .ok_or_else(|| ConsumerError::DeadLetter("message event tenant missing".into()))?;
-    if context.user_id() != Some(raw.sender_id.as_str())
-        || envelope.conversation_id != raw.conversation_id
-    {
-        return Err(ConsumerError::DeadLetter(
-            "message event actor or conversation mismatch".into(),
-        ));
-    }
-    let kind = match ConversationType::try_from(raw.conversation_type) {
-        Ok(ConversationType::Group) => "group",
-        Ok(ConversationType::Single) => "single",
-        _ => return Ok(None),
-    };
-    let identity = format!("{app}\0{}", raw.server_id);
-    let event = PluginMessageEvent {
-        id: format!(
-            "message:{}",
-            digest_bytes(identity.as_bytes()).trim_start_matches("sha256:")
-        ),
-        event_type: MESSAGE_CREATED.into(),
-        schema_version: 1,
-        app: app.into(),
-        time: raw.created_at,
-        data: MessageCreatedData {
-            server_message_id: raw.server_id,
-            conversation_id: raw.conversation_id,
-            actor_id: raw.sender_id,
-            conversation_type: kind.into(),
-            text: Some(text.text),
-        },
-    };
-    event
-        .validate()
-        .map_err(|_| ConsumerError::DeadLetter("invalid message event".into()))?;
-    Ok(Some(event))
-}
-#[async_trait::async_trait]
-impl MessageHandler for MessageEventHandler {
-    async fn handle(&self, message: Message) -> Result<MessageResult, ConsumerError> {
-        if let Some(event) = decode_message_event(&message)? {
-            self.deliver(event).await?;
-        }
-        Ok(MessageResult::Ack)
-    }
-    fn name(&self) -> &str {
-        "plugin-message-events"
-    }
-}
-
-#[cfg(test)]
-#[path = "message_events_tests.rs"]
-mod tests;

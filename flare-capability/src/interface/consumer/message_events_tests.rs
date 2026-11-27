@@ -1,4 +1,11 @@
 use super::*;
+use crate::infrastructure::adapters::plugin_event_grpc::PluginEventGrpcAdapter;
+use crate::domain::capability::CapabilityPolicyBackend;
+use crate::domain::repository::PluginAuthorizationReader;
+use flare_grpc_proto::capability::GenericRequest;
+use flare_im_core_capability_core::plugin::invocation::{PLUGIN_CALL_HEADER, PluginCallSigner};
+use std::sync::Arc;
+use std::time::Duration;
 use crate::infrastructure::capability::InMemoryCapabilityGrants;
 use flare_im_core_capability_core::plugin::{
     PluginManifest,
@@ -303,6 +310,7 @@ async fn delivery_test(jetstream: bool, system_policy: bool, unavailable_binding
             Arc::new(InMemoryCapabilityGrants::new())
         },
         signer,
+        Arc::new(PluginEventGrpcAdapter),
     ));
     if system_policy {
         assert!(

@@ -112,7 +112,12 @@ pub(super) async fn tasks(
         streams
     };
     let config = EventMqConfig { url, streams };
-    let handler = Arc::new(MessageEventHandler::new(authorization, policy, signer));
+    let handler = Arc::new(MessageEventHandler::new(
+        authorization,
+        policy,
+        signer,
+        Arc::new(crate::infrastructure::adapters::plugin_event_grpc::PluginEventGrpcAdapter),
+    ));
     build_tasks(&config, handler).await
 }
 pub(crate) async fn build_tasks(
