@@ -12,7 +12,6 @@ use redis::{AsyncCommands, RedisError, aio::ConnectionManager};
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use crate::bootstrap::config::StorageReaderConfig;
 use flare_proto::common::Message;
 
 /// Redis 错误分类（`redis_error_code`）：超时是 `OperationTimeout`；连不上、连接断开、其他 IO 失败与
@@ -93,19 +92,7 @@ pub struct RedisMessageCache {
 }
 
 impl RedisMessageCache {
-    pub fn new(redis: Arc<SharedRedisConnection>, config: &StorageReaderConfig) -> Self {
-        Self {
-            redis,
-            message_ttl_seconds: config.redis_message_cache_ttl_seconds,
-            session_ttl_seconds: config.redis_session_cache_ttl_seconds,
-        }
-    }
-
-    /// 使用 RedisCacheConfig 创建实例
-    pub fn new_with_config(
-        redis: Arc<SharedRedisConnection>,
-        cache_config: &RedisCacheConfig,
-    ) -> Self {
+    pub fn new(redis: Arc<SharedRedisConnection>, cache_config: &RedisCacheConfig) -> Self {
         Self {
             redis,
             message_ttl_seconds: cache_config.message_ttl_seconds,
@@ -113,7 +100,7 @@ impl RedisMessageCache {
         }
     }
 
-    /// 共享的 Redis 连接（建连、应答与重试都有上限，见 `StorageReaderConfig::redis_limits`）。
+    /// 共享的 Redis 连接（建连、应答与重试都有上限，见读服务配置的 `redis_limits`）。
     async fn get_connection(&self) -> Result<ConnectionManager> {
         self.redis
             .get()
@@ -569,7 +556,7 @@ mod tests {
         let closed = listener.local_addr().unwrap();
         drop(listener);
         let limits = RedisConnectionLimits::default();
-        let cache = RedisMessageCache::new_with_config(
+        let cache = RedisMessageCache::new(
             Arc::new(SharedRedisConnection::new(
                 redis::Client::open(format!("redis://{closed}/")).unwrap(),
                 limits,

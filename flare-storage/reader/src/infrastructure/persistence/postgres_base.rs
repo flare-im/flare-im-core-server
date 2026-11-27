@@ -7,15 +7,14 @@ use std::collections::{HashMap, HashSet};
 use chrono::{DateTime, Utc};
 use flare_im_core_contracts::message::Message;
 use flare_im_core_contracts::utils::datetime_to_timestamp;
-use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
+use flare_im_server_runtime::error::{ErrorCode, Result};
 use flare_proto::common::{
     ContentVisibility, MessageContent, MessageRetentionLifecycle, MessageRetentionState,
 };
 use prost::Message as ProstMessage;
 use serde_json::{Value, from_value};
-use sqlx::{Pool, Postgres, Row, postgres::PgPoolOptions};
+use sqlx::{Pool, Postgres, Row};
 
-use crate::bootstrap::config::StorageReaderConfig;
 use crate::domain::model::{MessageWriteLedgerEntry, MessageWriteLedgerQuery};
 use crate::infrastructure::persistence::DbResultExt;
 use crate::infrastructure::persistence::redis_cache::RedisMessageCache;
@@ -67,55 +66,6 @@ impl PostgresBaseStorage {
         // 不再包一层：校验里的数据库错误已按连接类与否分类，schema 不符是配置错误。
         storage.verify_schema().await?;
         Ok(storage)
-    }
-
-    /// 创建新的 PostgreSQL 存储实例（带可选的 Redis 缓存）
-    /// 注意：生产环境建议在 wire 中创建 pool 并调用 from_pool_and_cache，以便统一配置 SQL 日志等
-    pub async fn new(config: &StorageReaderConfig) -> Result<Option<Self>> {
-        let url = match &config.postgres_url {
-            Some(url) => url,
-            None => return Ok(None),
-        };
-
-        let pool = PgPoolOptions::new()
-            .max_connections(config.postgres_max_connections)
-            .min_connections(config.postgres_min_connections)
-            .acquire_timeout(std::time::Duration::from_secs(
-                config.postgres_acquire_timeout_seconds,
-            ))
-            .idle_timeout(Some(std::time::Duration::from_secs(
-                config.postgres_idle_timeout_seconds,
-            )))
-            .max_lifetime(Some(std::time::Duration::from_secs(
-                config.postgres_max_lifetime_seconds,
-            )))
-            .test_before_acquire(true)
-            .connect(url)
-            .await
-            .db_context("Failed to connect to PostgreSQL")?;
-
-        let cache = if let Some(redis_url) = &config.redis_url {
-            let client = redis::Client::open(redis_url.as_str()).map_err(|err| {
-                map_infra_error(
-                    err,
-                    ErrorCode::ConfigurationError,
-                    "Failed to create Redis client",
-                )
-            })?;
-            Some(std::sync::Arc::new(RedisMessageCache::new(
-                std::sync::Arc::new(
-                    flare_im_core_service_kit::redis_connection::SharedRedisConnection::new(
-                        client,
-                        config.redis_limits,
-                    ),
-                ),
-                config,
-            )))
-        } else {
-            None
-        };
-
-        Self::from_pool_and_cache(pool, cache).await.map(Some)
     }
 
     /// 验证运行时 schema 与 `initial/schema.sql` 的当前契约一致。
@@ -632,6 +582,7 @@ mod plugin_shared_state_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sqlx::postgres::PgPoolOptions;
 
     /// 连一个不监听的回环端口：取连接立即失败，模拟数据库不可达（不需要真库）。
     fn unreachable_storage() -> PostgresBaseStorage {

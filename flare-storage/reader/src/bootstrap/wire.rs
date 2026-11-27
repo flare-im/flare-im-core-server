@@ -10,7 +10,7 @@ use crate::bootstrap::config::StorageReaderConfig;
 use crate::domain::repository::MessageStorage;
 use crate::infrastructure::persistence::optimized_postgres_store::PgMessageStorage;
 use crate::infrastructure::persistence::postgres_base::PostgresBaseStorage;
-use crate::infrastructure::persistence::redis_cache::RedisMessageCache;
+use crate::infrastructure::persistence::redis_cache::{RedisCacheConfig, RedisMessageCache};
 use crate::interface::grpc::StorageReaderGrpcHandler;
 use flare_im_core_service_kit::redis_connection::SharedRedisConnection;
 
@@ -81,7 +81,10 @@ pub async fn initialize(
             // 一个进程一条共享的 Redis 连接（有界建连、应答与重建）。
             Some(Arc::new(RedisMessageCache::new(
                 Arc::new(SharedRedisConnection::new(client, config.redis_limits)),
-                config.as_ref(),
+                &RedisCacheConfig {
+                    message_ttl_seconds: config.redis_message_cache_ttl_seconds,
+                    session_ttl_seconds: config.redis_session_cache_ttl_seconds,
+                },
             )))
         }
         None => None,
