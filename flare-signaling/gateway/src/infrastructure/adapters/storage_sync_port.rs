@@ -17,11 +17,11 @@ pub struct StorageSyncPort {
     pool: Arc<StorageSyncGrpcPool>,
     /// 代已认证连接签同步请求的 `x-flare-ctx`；sync-orchestrator 验签后把它原样转发给会话与
     /// Storage Reader 的读接口。
-    signer: Option<SignedContextSigner>,
+    signer: SignedContextSigner,
 }
 
 impl StorageSyncPort {
-    pub fn new(pool: Arc<StorageSyncGrpcPool>, signer: Option<SignedContextSigner>) -> Self {
+    pub fn new(pool: Arc<StorageSyncGrpcPool>, signer: SignedContextSigner) -> Self {
         Self { pool, signer }
     }
 }
@@ -41,7 +41,7 @@ impl ISyncPort for StorageSyncPort {
         let request = crate::infrastructure::connection_context::signed_connection_read(
             sync,
             tx,
-            self.signer.as_ref(),
+            &self.signer,
         )?;
         let res = client
             .execute_sync(request)

@@ -54,12 +54,7 @@ pub(super) fn conversation_reader(
     if !from_headers.trace_id().is_empty() {
         ctx = ctx.with_trace_id(from_headers.trace_id());
     }
-    let signer = signer.0.as_ref().ok_or_else(|| {
-        GatewayError::internal(
-            "CONVERSATION_SIGNING_UNAVAILABLE",
-            "internal identity signing is not configured",
-        )
-    })?;
+    let signer = &signer.0;
     let token = signer
         .sign(
             &SignedContextIdentity::new(

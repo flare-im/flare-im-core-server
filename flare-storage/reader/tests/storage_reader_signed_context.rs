@@ -22,7 +22,7 @@ use flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals
 use flare_im_server_runtime::auth::kid;
 use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, SignedContextVerifier,
-    SignedFirstContextLayer,
+    SignedIdentityLayer,
 };
 use flare_storage_reader::application::handlers::MessageStorageQueryHandler;
 use flare_storage_reader::infrastructure::persistence::optimized_postgres_store::OptimizedPostgresMessageStorageImpl;
@@ -78,13 +78,13 @@ fn sign(signer: &SignedContextSigner, actor_type: SignedActorType, actor: &str) 
 }
 
 /// 与 `service/mod.rs` 同一个装配函数，存储是连不上的回环端口。
-async fn serve(layer: SignedFirstContextLayer, admin: Option<SignedContextVerifier>) -> Client {
+async fn serve(layer: SignedIdentityLayer, admin: Option<SignedContextVerifier>) -> Client {
     serve_with(layer, admin, None, TrustedIntegrationPrincipals::default()).await
 }
 
 /// [`serve`] plus the conversation-head readers (Cell key set and trusted integrations).
 async fn serve_with(
-    layer: SignedFirstContextLayer,
+    layer: SignedIdentityLayer,
     admin: Option<SignedContextVerifier>,
     head: Option<SignedContextVerifier>,
     trusted: TrustedIntegrationPrincipals,
@@ -195,7 +195,7 @@ async fn unsigned_reads_are_refused() {
     let (signer, verifier) = cell_keys(91);
     let (other_signer, _) = cell_keys(92);
     let mut client = serve(
-        SignedFirstContextLayer::new(Some(verifier)).require_signed(true),
+        SignedIdentityLayer::new(verifier),
         None,
     )
     .await;
@@ -220,7 +220,7 @@ async fn unsigned_reads_are_refused() {
 async fn valid_signatures_reach_the_store() {
     let (signer, verifier) = cell_keys(91);
     let mut required = serve(
-        SignedFirstContextLayer::new(Some(verifier.clone())).require_signed(true),
+        SignedIdentityLayer::new(verifier.clone()),
         None,
     )
     .await;
@@ -247,7 +247,7 @@ async fn signed_users_cannot_read_with_another_users_visibility_floor() {
     let alice = sign(&signer, SignedActorType::User, "alice");
     let service = sign(&signer, SignedActorType::Service, "flare-orchestrator");
     let mut client = serve(
-        SignedFirstContextLayer::new(Some(verifier.clone())).require_signed(true),
+        SignedIdentityLayer::new(verifier.clone()),
         None,
     )
     .await;
@@ -302,7 +302,7 @@ async fn admin_retrieval_keeps_its_staff_context_check() {
     let (_, verifier) = cell_keys(91);
     let (gateway_signer, staff_verifier) = gateway();
     let mut client = serve(
-        SignedFirstContextLayer::new(Some(verifier)).require_signed(true),
+        SignedIdentityLayer::new(verifier),
         Some(staff_verifier),
     )
     .await;
@@ -355,7 +355,7 @@ async fn conversation_head_reads_need_a_signed_admitted_actor() {
     let (other_signer, _) = cell_keys(92);
     let trusted = TrustedIntegrationPrincipals::parse("integration-a");
     let mut client = serve_with(
-        SignedFirstContextLayer::new(Some(verifier.clone())).require_signed(true),
+        SignedIdentityLayer::new(verifier.clone()),
         None,
         Some(verifier.clone()),
         trusted.clone(),
@@ -385,7 +385,7 @@ async fn conversation_head_reads_need_a_signed_admitted_actor() {
     }
 
     let mut unconfigured = serve_with(
-        SignedFirstContextLayer::new(Some(verifier)).require_signed(true),
+        SignedIdentityLayer::new(verifier),
         None,
         None,
         trusted,

@@ -191,11 +191,11 @@ async fn start_ingest(verifier: SignedContextVerifier, ingest: FakeIngest) -> Ch
 }
 
 async fn router() -> Router {
-    router_with(FakeIngest::default(), true).await
+    router_with(FakeIngest::default()).await
 }
 
 /// `signed=false` 模拟网关没有配置 Cell 私钥（HTTP 发送 fail closed）。
-async fn router_with(fake: FakeIngest, signed: bool) -> Router {
+async fn router_with(fake: FakeIngest) -> Router {
     let (signer, verifier) = cell_keys();
     let ingest = start_ingest(verifier, fake).await;
     // 其它下游的惰性通道在这些用例里从不连接。
@@ -236,9 +236,7 @@ async fn router_with(fake: FakeIngest, signed: bool) -> Router {
             TenantRuntimeCache::disabled(),
             TenantAccessPolicy::Lenient,
         )))
-        .layer(axum::Extension(MessageContextSigner(
-            signed.then_some(signer),
-        )))
+        .layer(axum::Extension(MessageContextSigner(signer)))
 }
 
 async fn send_to(router: &Router, conversation_id: &str) -> (StatusCode, Value) {
@@ -371,7 +369,7 @@ async fn ingest_deadline_exceeded_is_a_retryable_503_not_a_500() {
 #[tokio::test]
 async fn generated_client_msg_id_is_returned_on_errors_so_retries_can_reuse_it() {
     let fake = FakeIngest::default();
-    let router = router_with(fake.clone(), true).await;
+    let router = router_with(fake.clone()).await;
 
     let (status, header, body) = send_with_id(&router, "group:busy", None).await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
@@ -429,17 +427,3 @@ async fn caller_client_msg_id_is_echoed_on_every_outcome() {
     }
 }
 
-/// 网关自己拒绝（还没到摄入侧，例如没有配置签名私钥）时同样带上 id。
-#[tokio::test]
-async fn gateway_side_send_failures_carry_the_client_msg_id_too() {
-    let router = router_with(FakeIngest::default(), false).await;
-    let (status, header, body) = send_with_id(&router, "group:ok", None).await;
-    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{body}");
-    assert_eq!(
-        body["reason"],
-        json!("MESSAGE_SIGNER_UNAVAILABLE"),
-        "{body}"
-    );
-    let generated = header.expect("x-client-msg-id");
-    assert_eq!(body["client_msg_id"], json!(generated), "{body}");
-}

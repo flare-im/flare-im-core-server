@@ -140,7 +140,11 @@ async fn configured_static_online_port_receives_actual_tonic_request() {
     });
     let app = configured("127.0.0.1", address.port());
     let endpoint = ConnectionRepository::resolve_online_static_endpoint(&app, true).unwrap();
-    let repository = ConnectionRepository::new(Arc::new(ConnectionManager::new()), "0".into())
+    let repository = ConnectionRepository::new(
+        Arc::new(ConnectionManager::new()),
+        "0".into(),
+        crate::infrastructure::connection_context::test_signer(),
+    )
         .with_static_online_endpoint(endpoint);
     let mut client = repository
         .ensure_client()

@@ -27,11 +27,11 @@ use super::route_grpc_pool::SignalingRouteGrpcPool;
 /// 通过 `RouterService.RouteMessage` 投递上行消息
 pub struct RouterMessageCommandPort {
     pool: Arc<SignalingRouteGrpcPool>,
-    signer: Option<SignedContextSigner>,
+    signer: SignedContextSigner,
 }
 
 impl RouterMessageCommandPort {
-    pub fn new(pool: Arc<SignalingRouteGrpcPool>, signer: Option<SignedContextSigner>) -> Self {
+    pub fn new(pool: Arc<SignalingRouteGrpcPool>, signer: SignedContextSigner) -> Self {
         Self { pool, signer }
     }
 }
@@ -59,14 +59,8 @@ impl IMessageCommandPort for RouterMessageCommandPort {
             )
             .build_error());
         }
-        let signer = self.signer.as_ref().ok_or_else(|| {
-            ErrorBuilder::new(
-                ServerErrorCode::ServiceUnavailable,
-                "signed message context unavailable",
-            )
-            .build_error()
-        })?;
-        let token = signer
+        let token = self
+            .signer
             .sign(&SignedContextIdentity::new(
                 SignedActorType::User,
                 origin.user_id(),

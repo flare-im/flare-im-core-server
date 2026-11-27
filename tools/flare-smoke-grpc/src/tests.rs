@@ -30,7 +30,7 @@ use flare_im_server_runtime::auth::SignedActorType;
 use flare_im_server_runtime::grpc::middleware::signed_context::{
     SIGNED_CONTEXT_HEADER, VerifiedContext, verify_signed_context_metadata,
 };
-use flare_im_server_runtime::{SignedContextVerifier, SignedFirstContextLayer};
+use flare_im_server_runtime::{SignedContextVerifier, SignedIdentityLayer};
 use flare_proto::common::{ConversationSummary, MessageSource, SendAckDurability};
 use tonic::metadata::KeyRef;
 use tonic::transport::server::TcpIncoming;
@@ -161,7 +161,7 @@ struct ReadsSeen {
     metadata_keys: Vec<Vec<String>>,
 }
 
-/// 与 Core 的读接口同样把关：外面套 `SignedFirstContextLayer`（要求签名），处理器只看边界放进来
+/// 与 Core 的读接口同样把关：外面套 `SignedIdentityLayer`（要求签名），处理器只看边界放进来
 /// 的已验证上下文。回的数据固定：消息 srv-smoke-grpc-1 在 seq 7，会话列表里该会话的 seq 是
 /// `conversation_seq`。
 #[derive(Clone)]
@@ -385,10 +385,8 @@ async fn start_core(
         seen: Arc::clone(&reads_seen),
         conversation_seq,
     };
-    let boundary = SignedFirstContextLayer::new(Some(
-        SignedContextVerifier::from_public_key(reads_public).unwrap(),
-    ))
-    .require_signed(true);
+    let boundary =
+        SignedIdentityLayer::new(SignedContextVerifier::from_public_key(reads_public).unwrap());
     let keys_seen = Arc::clone(&reads_seen);
     let record_keys = move |request: Request<()>| {
         let keys = request

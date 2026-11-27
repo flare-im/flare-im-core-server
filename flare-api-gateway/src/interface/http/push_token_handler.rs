@@ -258,12 +258,7 @@ fn device_caller(
     device_id: &str,
     bound_device_required: bool,
 ) -> Result<PushTokenCaller> {
-    let signer = signer.0.as_ref().ok_or_else(|| {
-        GatewayError::internal(
-            "PUSH_SIGNER_UNAVAILABLE",
-            "internal identity signer not configured",
-        )
-    })?;
+    let signer = &signer.0;
     // 先要求令牌自带非空租户，再做 default→0 规范化：空租户不能被规范化成租户 0。
     let tenant_id = principal
         .tenant_id
@@ -565,12 +560,7 @@ pub async fn revoke_push_token(
             "push revocation capability rejected",
         ));
     }
-    let signer = signer.0.as_ref().ok_or_else(|| {
-        GatewayError::internal(
-            "PUSH_SIGNER_UNAVAILABLE",
-            "internal identity signer not configured",
-        )
-    })?;
+    let signer = &signer.0;
     let signed = signer
         .sign(
             &SignedContextIdentity::new(

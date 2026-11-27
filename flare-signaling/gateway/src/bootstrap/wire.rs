@@ -169,18 +169,17 @@ pub async fn initialize(
     // login, heartbeat and logout. The same key serves the already-bound
     // message ingress path; callers must prove connection provenance.
     let message_signer = match std::env::var("FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY") {
-        Ok(key) => Some(
+        Ok(key) => {
             flare_im_server_runtime::SignedContextSigner::from_private_key(&key).map_err(|_| {
                 flare_im_server_runtime::error::FlareError::system(
                     "invalid FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY for signaling gateway",
                 )
-            })?,
-        ),
+            })?
+        }
         Err(std::env::VarError::NotPresent) => {
-            tracing::warn!(
-                "signaling message and Online RPCs disabled: internal context signer missing"
-            );
-            None
+            return Err(flare_im_server_runtime::error::FlareError::system(
+                "the signaling gateway needs FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY",
+            ));
         }
         Err(std::env::VarError::NotUnicode(_)) => {
             return Err(flare_im_server_runtime::error::FlareError::system(
@@ -193,12 +192,12 @@ pub async fn initialize(
         ConnectionRepository::new(
             connection_manager.clone() as Arc<dyn ConnectionManagerTrait>,
             access_config.default_tenant_id.clone(),
+            message_signer.clone(),
         )
         .with_static_online_endpoint(ConnectionRepository::resolve_online_static_endpoint(
             app_config,
             app_config.uses_static_registry(),
-        )?)
-        .with_signer(message_signer.clone()),
+        )?),
     );
 
     // 6. 连接领域服务
@@ -245,9 +244,8 @@ pub async fn initialize(
         app_config.uses_static_registry(),
     )?;
     let conversation_read_pool = Arc::new(
-        crate::infrastructure::adapters::ConversationReadGrpcPool::new()
-            .with_static_endpoint(static_read_endpoints.conversation)
-            .with_signer(message_signer.clone()),
+        crate::infrastructure::adapters::ConversationReadGrpcPool::new(message_signer.clone())
+            .with_static_endpoint(static_read_endpoints.conversation),
     );
 
     let usage = flare_im_core_usage::UsageReporter::from_env("flare-signaling-gateway").await?;

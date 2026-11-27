@@ -309,7 +309,6 @@ mod read_ack_admission_tests {
     use crate::domain::service::event_domain_service::SequenceAllocatorPort;
     use flare_im_core_contracts::Ctx;
     use flare_im_core_message_pipeline::{ConversationType, PushRepository};
-    use flare_im_server_runtime::Context;
     use flare_im_server_runtime::error::{FlareError, Result};
     use flare_proto::common::{
         Event, EventType, Message, PushEnvelope, ReadReceiptEvent, event::Payload,
@@ -638,15 +637,35 @@ mod read_ack_admission_tests {
     }
 
     fn ctx_as(request_id: &str, user: &str) -> Ctx {
-        Arc::new(
-            Context::with_request_id(request_id)
-                .with_tenant_id("tenant-a")
-                .with_user_id(user)
-                .with_actor(
-                    flare_im_server_runtime::context::ActorContext::new(user)
-                        .with_type(flare_im_server_runtime::context::ActorType::User),
-                ),
+        use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
+        let key = ed25519_dalek::SigningKey::from_bytes(&[31; 32]);
+        let signer = flare_im_server_runtime::SignedContextSigner::from_private_key(
+            &key.to_pkcs8_pem(Default::default()).unwrap(),
         )
+        .unwrap();
+        let verifier = flare_im_server_runtime::SignedContextVerifier::from_public_key(
+            &key.verifying_key()
+                .to_public_key_pem(Default::default())
+                .unwrap(),
+        )
+        .unwrap();
+        let token = signer
+            .sign(&flare_im_server_runtime::SignedContextIdentity::new(
+                flare_im_server_runtime::SignedActorType::User,
+                user,
+                "tenant-a",
+                request_id,
+            ))
+            .unwrap();
+        let mut carrier = tonic::Request::new(());
+        carrier
+            .metadata_mut()
+            .insert("x-flare-ctx", token.parse().unwrap());
+        flare_im_server_runtime::grpc::middleware::signed_context::verify_signed_context_metadata(
+            carrier.metadata(),
+            &verifier,
+        )
+        .unwrap()
     }
 
     /// Capability publishes plugin shared state with its own signed system context.

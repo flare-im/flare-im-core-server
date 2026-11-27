@@ -56,11 +56,11 @@ fn router() -> Router {
     // Lazy channels never connect for the rejected requests tested below.
     router_with(
         Channel::from_static("http://127.0.0.1:9").connect_lazy(),
-        None,
+        cell_keys().0,
     )
 }
 
-fn router_with(media: Channel, signer: Option<SignedContextSigner>) -> Router {
+fn router_with(media: Channel, signer: SignedContextSigner) -> Router {
     let c = Channel::from_static("http://127.0.0.1:9").connect_lazy();
     let clients = GrpcClients {
         media: Arc::new(Mutex::new(MediaServiceClientWrapper::from_channel(
@@ -173,7 +173,7 @@ fn file_info_request(token: &str) -> Request<Body> {
 async fn media_rpc_carries_signed_identity_from_token_principal_only() {
     let (signer, verifier) = cell_keys();
     let (channel, media) = capturing_media().await;
-    let response = router_with(channel, Some(signer))
+    let response = router_with(channel, signer)
         .oneshot(file_info_request("ordinary-user"))
         .await
         .unwrap();
@@ -190,15 +190,10 @@ async fn media_rpc_carries_signed_identity_from_token_principal_only() {
 }
 
 #[tokio::test]
-async fn media_route_never_sends_unsigned_or_admin_scoped_rpcs() {
+async fn media_route_never_sends_admin_scoped_rpcs() {
     let (channel, media) = capturing_media().await;
-    let response = router_with(channel.clone(), None)
-        .oneshot(file_info_request("ordinary-user"))
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
     let (signer, _) = cell_keys();
-    let response = router_with(channel, Some(signer))
+    let response = router_with(channel, signer)
         .oneshot(file_info_request("admin-scope"))
         .await
         .unwrap();
@@ -499,7 +494,7 @@ async fn scripted_router(verdict: MediaVerdict) -> Router {
         .unwrap()
         .connect_lazy();
     let (signer, _) = cell_keys();
-    router_with(channel, Some(signer))
+    router_with(channel, signer)
 }
 
 /// The file routes a W2-07 isolation probe hits, as `(method, uri, json body)`.
@@ -846,7 +841,7 @@ async fn unreachable_media_is_a_retryable_503_on_every_media_route() {
         .unwrap()
         .connect_lazy();
     let (signer, _) = cell_keys();
-    let router = router_with(channel, Some(signer));
+    let router = router_with(channel, signer);
     let mut routes = upload_routes();
     routes.extend(file_routes());
     for (method, uri, body) in &routes {
@@ -1088,7 +1083,7 @@ mod real_media {
             .unwrap()
             .connect_lazy();
         Harness {
-            router: router_with(channel, Some(signer)),
+            router: router_with(channel, signer),
             rows,
             chunks,
         }

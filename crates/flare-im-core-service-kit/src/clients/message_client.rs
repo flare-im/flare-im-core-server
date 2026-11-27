@@ -164,12 +164,6 @@ impl MessageEventServiceClientWrapper {
         }
     }
 
-    /// 执行操作事件
-    pub async fn execute_event(&mut self, request: ExecuteEventRequest) -> Result<()> {
-        self.client.execute_event(request).await?;
-        Ok(())
-    }
-
     /// 执行操作事件：带网关为已验证用户签的上下文（`signed`），Orchestrator 以签名为准。
     ///
     /// 失败时原样返回 gRPC `Status`（保留状态码与 `details` 中的 `ErrorDetail`）：转成 `FlareError`
@@ -202,15 +196,6 @@ impl MessageActionServiceClientWrapper {
         Self {
             client: MessageActionServiceClient::new(channel),
         }
-    }
-
-    /// 撤回消息
-    pub async fn recall_message(
-        &mut self,
-        request: RecallMessageRequest,
-    ) -> Result<RecallMessageResponse> {
-        let response = self.client.recall_message(request).await?;
-        Ok(response.into_inner())
     }
 
     /// 撤回消息：带网关为已验证用户签的上下文（`signed`），Orchestrator 以签名为准。失败时原样

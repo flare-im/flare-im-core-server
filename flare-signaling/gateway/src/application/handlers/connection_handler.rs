@@ -875,7 +875,9 @@ mod disconnect_tests {
             Arc::new(flare_im_core_contracts::abstractions::state::NoopConnectionStateNotifier),
             port,
             Arc::new(ConversationSubscriptionRegistry::new()),
-            Arc::new(crate::infrastructure::adapters::ConversationReadGrpcPool::new()),
+            Arc::new(crate::infrastructure::adapters::ConversationReadGrpcPool::new(
+                crate::infrastructure::connection_context::test_signer(),
+            )),
             crate::domain::service::delivery_watch::testing::detached(),
         )
     }

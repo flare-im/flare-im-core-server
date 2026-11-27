@@ -106,9 +106,7 @@ pub async fn dispatch(
             "capability endpoint not configured",
         )
     })?;
-    let signer = signer.0.ok_or_else(|| {
-        HttpApiError::internal("CAPABILITY_UNAVAILABLE", "identity signer not configured")
-    })?;
+    let signer = signer.0;
     let token = signer
         .sign(&SignedContextIdentity::new(
             SignedActorType::User,

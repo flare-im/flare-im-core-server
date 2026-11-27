@@ -249,12 +249,11 @@ impl ApplicationBootstrap {
     }
 }
 
-/// The identity boundary of both RPC services: a signed `x-flare-ctx` (verified with the Cell key
-/// set, which includes Capability's own `capability` key when configured) is the only source of a
-/// trusted identity; unsigned callers (the signaling route, the API gateway) keep their legacy
-/// metadata, which the message operation policy treats as a user at most, never as a service or the
-/// platform.
-fn event_identity_layer() -> Result<flare_im_server_runtime::SignedFirstContextLayer> {
+/// The identity boundary of both RPC services: every call carries a signed `x-flare-ctx`
+/// (verified with the Cell key set, which includes Capability's own `capability` key when
+/// configured), the only source of the operator. A process without the public key set does not
+/// start.
+fn event_identity_layer() -> Result<flare_im_server_runtime::SignedIdentityLayer> {
     use flare_im_server_runtime::SignedActorType;
     let verifier = flare_im_server_runtime::SignedContextVerifier::from_env_optional(
         flare_im_core_service_kit::env_registry::CORE_ENV,
@@ -263,14 +262,14 @@ fn event_identity_layer() -> Result<flare_im_server_runtime::SignedFirstContextL
         flare_im_server_runtime::error::FlareError::system(format!(
             "invalid Cell public key set for the orchestrator: {e}"
         ))
+    })?
+    .ok_or_else(|| {
+        flare_im_server_runtime::error::FlareError::system(
+            "the orchestrator needs FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY(S)",
+        )
     })?;
-    if verifier.is_none() {
-        tracing::warn!(
-            "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY(S) is not set: no signed identity is accepted, so plugin shared state and trusted-service operations are refused"
-        );
-    }
     Ok(
-        flare_im_server_runtime::SignedFirstContextLayer::new(verifier).allow_actor_types([
+        flare_im_server_runtime::SignedIdentityLayer::new(verifier).allow_actor_types([
             SignedActorType::User,
             SignedActorType::TenantAdmin,
             SignedActorType::Service,

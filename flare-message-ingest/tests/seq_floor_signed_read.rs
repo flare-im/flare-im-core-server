@@ -1,7 +1,7 @@
 //! seq floor 自愈对真实 Storage Reader 签名边界的读（W14-R (e)）。
 //!
 //! 摄入按消息派生会话租户查 floor。以前原样转发入站签名：入站签名的租户（tenant-a）与派生的租户
-//! （tenant-b）不同时，Reader 的 `SignedFirstContextLayer` 判为元数据与签名冲突，回
+//! （tenant-b）不同时，Reader 的 `SignedIdentityLayer` 判为元数据与签名冲突，回
 //! `PERMISSION_DENIED`，自愈失效（`message_ingest_seq_floor_tenant_conflict_total` 的来源）。现在摄入
 //! 以自己的 Service 身份为派生租户签名，读通过边界、到达存储。
 //!
@@ -21,7 +21,7 @@ use flare_im_server_runtime::error::ErrorCode;
 use flare_im_server_runtime::grpc::middleware::signed_context::verify_signed_context_metadata;
 use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, SignedContextVerifier,
-    SignedFirstContextLayer, set_signed_context_token,
+    SignedIdentityLayer, set_signed_context_token,
 };
 use flare_storage_reader::application::handlers::MessageStorageQueryHandler;
 use flare_storage_reader::infrastructure::persistence::optimized_postgres_store::OptimizedPostgresMessageStorageImpl;
@@ -59,7 +59,7 @@ async fn reader(verifier: SignedContextVerifier) -> Channel {
             .await
             .unwrap()
             .with_head_readers(Some(verifier.clone()), Default::default());
-    let layer = SignedFirstContextLayer::new(Some(verifier)).require_signed(true);
+    let layer = SignedIdentityLayer::new(verifier);
     let incoming = TcpIncoming::bind("127.0.0.1:0".parse().unwrap()).unwrap();
     let port = incoming.local_addr().unwrap().port();
     tokio::spawn(

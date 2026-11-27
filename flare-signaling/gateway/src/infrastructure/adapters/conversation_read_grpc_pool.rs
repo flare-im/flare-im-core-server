@@ -15,34 +15,29 @@ pub struct ConversationReadGrpcPool {
     service_name: String,
     client: Mutex<Option<ConversationReadServiceClient<Channel>>>,
     /// 代已认证连接读会话列表、以网关服务身份读成员时签 `x-flare-ctx`（Cell 私钥）。
-    signer: Option<flare_im_server_runtime::SignedContextSigner>,
+    signer: flare_im_server_runtime::SignedContextSigner,
     static_endpoint: Option<String>,
 }
 
 impl ConversationReadGrpcPool {
-    pub fn new() -> Self {
-        Self::new_with_service_name(get_service_name(CONVERSATION))
+    pub fn new(signer: flare_im_server_runtime::SignedContextSigner) -> Self {
+        Self::new_with_service_name(get_service_name(CONVERSATION), signer)
     }
 
-    pub(super) fn new_with_service_name(service_name: String) -> Self {
+    pub(super) fn new_with_service_name(
+        service_name: String,
+        signer: flare_im_server_runtime::SignedContextSigner,
+    ) -> Self {
         Self {
             service_name,
             client: Mutex::new(None),
-            signer: None,
+            signer,
             static_endpoint: None,
         }
     }
 
     pub(crate) fn with_static_endpoint(mut self, endpoint: Option<String>) -> Self {
         self.static_endpoint = endpoint;
-        self
-    }
-
-    pub fn with_signer(
-        mut self,
-        signer: Option<flare_im_server_runtime::SignedContextSigner>,
-    ) -> Self {
-        self.signer = signer;
         self
     }
 
@@ -55,12 +50,12 @@ impl ConversationReadGrpcPool {
         crate::infrastructure::connection_context::signed_connection_read(
             payload,
             tx,
-            self.signer.as_ref(),
+            &self.signer,
         )
     }
 
     /// 以网关服务身份读某租户的会话成员：签 Service 身份，元数据也只写这个服务身份（服务不是
-    /// 哪个用户）。没配私钥时沿用旧的未签名元数据（受信内部 Service actor）。
+    /// 哪个用户）。
     fn fanout_read_request<T>(
         &self,
         payload: T,
@@ -68,20 +63,6 @@ impl ConversationReadGrpcPool {
     ) -> Result<tonic::Request<T>> {
         use flare_im_server_runtime::context::{ActorContext, ActorType, Context};
 
-        const READ_FANOUT_ACTOR: &str = "gateway-read-fanout";
-        let Some(signer) = self.signer.as_ref() else {
-            let mut base = Context::root();
-            if let Some(tenant) = tenant_id {
-                base = base.with_tenant_id(tenant);
-            }
-            let internal_ctx = base
-                .with_user_id(READ_FANOUT_ACTOR)
-                .with_actor(ActorContext::new(READ_FANOUT_ACTOR).with_type(ActorType::Service));
-            return Ok(flare_im_server_runtime::client::request_with_context(
-                payload,
-                &internal_ctx,
-            ));
-        };
         let tenant_id = tenant_id
             .filter(|tenant| !tenant.is_empty())
             .ok_or_else(|| {
@@ -93,7 +74,7 @@ impl ConversationReadGrpcPool {
             .with_tenant_id(tenant_id)
             .with_actor(ActorContext::new(&actor_id).with_type(ActorType::Service));
         let token = flare_im_core_service_kit::signed_read::sign_service_read(
-            signer,
+            &self.signer,
             &actor_id,
             tenant_id,
             ctx.request_id(),
@@ -221,12 +202,6 @@ impl crate::domain::ports::UserConversationListPort for ConversationReadGrpcPool
     }
 }
 
-impl Default for ConversationReadGrpcPool {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use ed25519_dalek::SigningKey;
@@ -256,7 +231,7 @@ mod tests {
     #[test]
     fn fanout_member_reads_are_signed_as_the_gateway_service() {
         let (signer, verifier) = keys();
-        let pool = ConversationReadGrpcPool::new().with_signer(Some(signer));
+        let pool = ConversationReadGrpcPool::new(signer);
         let request = pool.fanout_read_request((), Some("tenant-a")).unwrap();
         let ctx = verify_signed_context_metadata(request.metadata(), &verifier).unwrap();
         let claims = ctx

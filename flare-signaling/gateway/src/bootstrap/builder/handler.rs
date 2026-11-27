@@ -133,7 +133,7 @@ pub fn build_long_connection_handler(
     tenant_runtime: TenantRuntimeCache,
     realtime_relay: Arc<crate::domain::service::RealtimeControlRelay>,
     realtime_broadcast: Arc<dyn crate::domain::service::IRealtimeBroadcastPort>,
-    message_signer: Option<flare_im_server_runtime::SignedContextSigner>,
+    message_signer: flare_im_server_runtime::SignedContextSigner,
     delivery_watch: Arc<crate::domain::service::DeliveryWatch>,
 ) -> Arc<LongConnectionHandler> {
     let storage_sync = Arc::new(StorageSyncPort::new(

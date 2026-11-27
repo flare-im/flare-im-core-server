@@ -48,7 +48,7 @@ impl ApplicationBootstrap {
     async fn run_with_context(
         context: ApplicationContext<MessageStorageType>,
         runtime_plan: flare_im_core_service_kit::ImServiceRuntimePlan,
-        read_layer: flare_im_server_runtime::SignedFirstContextLayer,
+        read_layer: flare_im_server_runtime::SignedIdentityLayer,
     ) -> Result<()> {
         use tonic::transport::Server;
 

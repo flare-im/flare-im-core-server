@@ -7,13 +7,12 @@
 //! Capability's shared state. This policy runs there, after the event's shape is validated and
 //! before it is given a conversation seq, so no entry can skip it.
 //!
-//! **Who operates.** A signed context (`x-flare-ctx`, verified by the service's signed-first
-//! layer) decides: a `User` (or `TenantAdmin`) acts as that user; a `System` actor and the
+//! **Who operates.** The signed context (`x-flare-ctx`, verified by the service's signed identity
+//! layer, which refuses every unsigned call) decides: a `User` (or `TenantAdmin`) acts as that user; a `System` actor and the
 //! business integration services the deployment trusts (`FLARE_CORE_TRUSTED_INTEGRATION_PRINCIPALS`,
 //! see [`TrustedIntegrationPrincipals`]) act as trusted services. A context signed
-//! with Capability's own key (`kid=capability`) may only publish plugin shared state. An unsigned
-//! (legacy metadata) context is at most a user: its `x-actor-type` is never trusted, since any
-//! internal process can send it.
+//! with Capability's own key (`kid=capability`) may only publish plugin shared state. A context
+//! without verified claims operates nothing: bare metadata is never an identity.
 //!
 //! **What each event may do.**
 //! - Recall: the sender within [`RECALL_WINDOW_MS`] of sending, or a trusted service with a
@@ -61,7 +60,6 @@ use flare_im_core_service_kit::plugin_platform;
 use flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals;
 use flare_im_server_runtime::VerifiedContext;
 use flare_im_server_runtime::auth::SignedActorType;
-use flare_im_server_runtime::context::ActorType;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError, Result};
 use flare_proto::common::event::Payload;
 use flare_proto::common::message_content::Content;
@@ -108,44 +106,33 @@ pub enum Operator {
 impl Operator {
     /// The operator of `ctx` (see the module docs).
     pub fn of(ctx: &Ctx, trusted: &TrustedIntegrationPrincipals) -> Self {
-        if let Some(claims) = ctx
+        let Some(claims) = ctx
             .get_data::<VerifiedContext>()
             .and_then(VerifiedContext::claims)
-        {
-            if plugin_platform::is_card_post_context(claims) {
-                return if plugin_platform::is_plugin_state_publisher(claims) {
-                    Self::StatePublisher
-                } else {
-                    Self::None
-                };
-            }
-            return match claims.actor_type {
-                SignedActorType::User | SignedActorType::TenantAdmin
-                    if !claims.actor_id.is_empty() =>
-                {
-                    Self::User(claims.actor_id.clone())
-                }
-                SignedActorType::System if !claims.actor_id.is_empty() => {
-                    Self::Trusted(claims.actor_id.clone())
-                }
-                SignedActorType::Service if trusted.contains(&claims.actor_id) => {
-                    Self::Trusted(claims.actor_id.clone())
-                }
-                _ => Self::None,
+        else {
+            return Self::None;
+        };
+        if plugin_platform::is_card_post_context(claims) {
+            return if plugin_platform::is_plugin_state_publisher(claims) {
+                Self::StatePublisher
+            } else {
+                Self::None
             };
         }
-        // Legacy metadata: a user at most, whatever actor type it claims.
-        let user = ctx
-            .user_id()
-            .filter(|user| !user.trim().is_empty())
-            .map(str::to_owned)
-            .or_else(|| {
-                ctx.actor()
-                    .filter(|actor| matches!(actor.actor_type, ActorType::User))
-                    .map(|actor| actor.actor_id().to_owned())
-                    .filter(|user| !user.trim().is_empty())
-            });
-        user.map_or(Self::None, Self::User)
+        match claims.actor_type {
+            SignedActorType::User | SignedActorType::TenantAdmin
+                if !claims.actor_id.is_empty() =>
+            {
+                Self::User(claims.actor_id.clone())
+            }
+            SignedActorType::System if !claims.actor_id.is_empty() => {
+                Self::Trusted(claims.actor_id.clone())
+            }
+            SignedActorType::Service if trusted.contains(&claims.actor_id) => {
+                Self::Trusted(claims.actor_id.clone())
+            }
+            _ => Self::None,
+        }
     }
 }
 

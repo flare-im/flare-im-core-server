@@ -19,14 +19,14 @@ pub struct GatewayRealtimeBroadcast {
     router: Arc<GatewayRouter>,
     /// 本节点的实例 id：发起节点已经转给过自己的连接，广播时要跳过自己。
     local_gateway_id: String,
-    signer: Option<SignedContextSigner>,
+    signer: SignedContextSigner,
 }
 
 impl GatewayRealtimeBroadcast {
     pub fn new(
         router: Arc<GatewayRouter>,
         local_gateway_id: String,
-        signer: Option<SignedContextSigner>,
+        signer: SignedContextSigner,
     ) -> Self {
         Self {
             router,
@@ -50,10 +50,6 @@ impl IRealtimeBroadcastPort for GatewayRealtimeBroadcast {
             tracing::warn!("realtime broadcast denied: connection identity mismatch");
             return;
         }
-        let Some(signer) = self.signer.as_ref() else {
-            tracing::warn!("realtime broadcast disabled: internal context signer unavailable");
-            return;
-        };
         let identity = SignedContextIdentity::new(
             SignedActorType::User,
             origin.user_id(),
@@ -61,7 +57,7 @@ impl IRealtimeBroadcastPort for GatewayRealtimeBroadcast {
             crate::domain::service::realtime_relay::relay_body_request_id(conversation_id, &packet),
         )
         .with_credential_id("signaling-gateway");
-        let Ok(token) = signer.sign(&identity) else {
+        let Ok(token) = self.signer.sign(&identity) else {
             tracing::warn!("realtime broadcast denied: cannot sign connection identity");
             return;
         };

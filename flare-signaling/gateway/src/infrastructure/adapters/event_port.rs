@@ -25,23 +25,27 @@ use super::route_grpc_pool::SignalingRouteGrpcPool;
 
 pub struct RouterEventCommandPort {
     pool: Arc<SignalingRouteGrpcPool>,
-    signer: Option<SignedContextSigner>,
+    signer: SignedContextSigner,
 }
 
 impl RouterEventCommandPort {
-    pub fn new(pool: Arc<SignalingRouteGrpcPool>, signer: Option<SignedContextSigner>) -> Self {
+    pub fn new(pool: Arc<SignalingRouteGrpcPool>, signer: SignedContextSigner) -> Self {
         Self { pool, signer }
     }
 }
 
-/// The signed identity of an authenticated connection's event, when the gateway can sign one.
-fn event_token(tx: &Ctx, signer: Option<&SignedContextSigner>) -> Result<Option<String>> {
-    let (Some(signer), Some(origin)) = (
-        signer,
-        tx.get_data::<crate::domain::model::AuthenticatedConnectionOrigin>(),
-    ) else {
-        return Ok(None);
-    };
+/// The signed identity of an authenticated connection's event; an event without an
+/// authenticated connection is refused.
+fn event_token(tx: &Ctx, signer: &SignedContextSigner) -> Result<String> {
+    let origin = tx
+        .get_data::<crate::domain::model::AuthenticatedConnectionOrigin>()
+        .ok_or_else(|| {
+            ErrorBuilder::new(
+                ServerErrorCode::PermissionDenied,
+                "authenticated connection required",
+            )
+            .build_error()
+        })?;
     if tx.user_id() != Some(origin.user_id()) || tx.tenant_id() != Some(origin.tenant_id()) {
         return Err(ErrorBuilder::new(
             ServerErrorCode::PermissionDenied,
@@ -56,7 +60,6 @@ fn event_token(tx: &Ctx, signer: Option<&SignedContextSigner>) -> Result<Option<
             origin.tenant_id(),
             tx.request_id(),
         ))
-        .map(Some)
         .map_err(|_| {
             ErrorBuilder::new(
                 ServerErrorCode::ServiceUnavailable,
@@ -82,17 +85,15 @@ impl IEventCommandPort for RouterEventCommandPort {
             }),
         };
 
-        let token = event_token(tx, self.signer.as_ref())?;
+        let token = event_token(tx, &self.signer)?;
         let mut request = request_with_context(req, tx);
-        if let Some(token) = token {
-            set_signed_context_token(&mut request, &token).map_err(|_| {
-                ErrorBuilder::new(
-                    ServerErrorCode::ServiceUnavailable,
-                    "signed event context unavailable",
-                )
-                .build_error()
-            })?;
-        }
+        set_signed_context_token(&mut request, &token).map_err(|_| {
+            ErrorBuilder::new(
+                ServerErrorCode::ServiceUnavailable,
+                "signed event context unavailable",
+            )
+            .build_error()
+        })?;
         client.route_event(request).await.map_err(|status| {
             ErrorBuilder::new(ServerErrorCode::ServiceUnavailable, "RouteEvent RPC failed")
                 .details(status.to_string())
@@ -145,9 +146,7 @@ mod tests {
                 .unwrap(),
         )
         .unwrap();
-        let token = event_token(&connection("alice"), Some(&signer))
-            .unwrap()
-            .expect("signed");
+        let token = event_token(&connection("alice"), &signer).unwrap();
         let mut carrier = tonic::Request::new(());
         carrier
             .metadata_mut()
@@ -161,10 +160,9 @@ mod tests {
         assert_eq!(claims.actor_id, "alice");
         assert_eq!(claims.tenant_id, "tenant-a");
         // A context that disagrees with the connection is refused, not signed.
-        assert!(event_token(&connection("bob"), Some(&signer)).is_err());
-        // Without a key, or without an authenticated connection, nothing is signed.
-        assert!(event_token(&connection("alice"), None).unwrap().is_none());
+        assert!(event_token(&connection("bob"), &signer).is_err());
+        // Without an authenticated connection the event is refused.
         let bare: Ctx = Arc::new(Context::with_request_id("req-1").with_tenant_id("tenant-a"));
-        assert!(event_token(&bare, Some(&signer)).unwrap().is_none());
+        assert!(event_token(&bare, &signer).is_err());
     }
 }

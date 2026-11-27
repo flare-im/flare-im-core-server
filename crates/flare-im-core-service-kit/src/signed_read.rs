@@ -1,7 +1,7 @@
 //! Signed identity for Core read RPCs: the conversation read service, Storage Reader and the Sync
 //! orchestrator.
 //!
-//! Every read carries a Cell-signed `x-flare-ctx` ([`SignedFirstContextLayer`]): the signed tenant
+//! Every read carries a Cell-signed `x-flare-ctx` ([`SignedIdentityLayer`]): the signed tenant
 //! and actor decide, bare identity metadata that disagrees with them is refused, and unsigned calls
 //! are refused. A service without the Cell public key does not start. Callers that have no inbound
 //! signature to forward sign as their own `Service` actor ([`sign_service_read`]).
@@ -9,7 +9,7 @@
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError, Result};
 use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, SignedContextVerifier,
-    SignedFirstContextLayer,
+    SignedIdentityLayer,
 };
 
 use crate::push_delivery::{INTERNAL_CTX_PRIVATE_KEY_ENV, INTERNAL_CTX_PUBLIC_KEY_ENV};
@@ -23,7 +23,7 @@ fn config_error(message: String) -> FlareError {
 pub fn signed_read_layer(
     service: &str,
     public_key: Option<&str>,
-) -> Result<SignedFirstContextLayer> {
+) -> Result<SignedIdentityLayer> {
     let key = public_key
         .map(str::trim)
         .filter(|key| !key.is_empty())
@@ -33,11 +33,11 @@ pub fn signed_read_layer(
             "invalid {INTERNAL_CTX_PUBLIC_KEY_ENV} for {service}"
         ))
     })?;
-    Ok(SignedFirstContextLayer::new(Some(verifier)).require_signed(true))
+    Ok(SignedIdentityLayer::new(verifier))
 }
 
 /// [`signed_read_layer`] from `FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY`.
-pub fn signed_read_layer_from_env(service: &str) -> Result<SignedFirstContextLayer> {
+pub fn signed_read_layer_from_env(service: &str) -> Result<SignedIdentityLayer> {
     signed_read_layer(service, env_text(INTERNAL_CTX_PUBLIC_KEY_ENV)?.as_deref())
 }
 

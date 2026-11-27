@@ -12,7 +12,7 @@ use flare_im_server_runtime::{
 
 use crate::interface::http::MessageContextSigner;
 
-/// Media handler 的调用方提取器。缺签名器、缺租户/用户绑定或是管理员 scope 时直接拒绝，
+/// Media handler 的调用方提取器。缺租户/用户绑定或是管理员 scope 时直接拒绝，
 /// 绝不向 Media 发出未签名的请求。
 pub(crate) struct MediaIdentity(pub(crate) MediaCaller);
 
@@ -23,7 +23,7 @@ impl<S: Send + Sync> FromRequestParts<S> for MediaIdentity {
         let signer = parts
             .extensions
             .get::<MessageContextSigner>()
-            .and_then(|signer| signer.0.clone())
+            .map(|signer| signer.0.clone())
             .ok_or_else(|| {
                 GatewayError::internal(
                     "MEDIA_SIGNER_UNAVAILABLE",

@@ -232,21 +232,19 @@ impl ApplicationBootstrap {
             "Gateway token issuer initialized"
         );
 
-        let message_signer = match std::env::var("FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY") {
-            Ok(material) => Some(SignedContextSigner::from_private_key(&material).map_err(
-                |e| {
+        let message_signer = std::env::var("FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY")
+            .map_err(|_| {
+                flare_im_server_runtime::error::FlareError::system(
+                    "the API gateway needs FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY",
+                )
+            })
+            .and_then(|material| {
+                SignedContextSigner::from_private_key(&material).map_err(|e| {
                     flare_im_server_runtime::error::FlareError::system(format!(
                         "invalid internal context private key: {e}"
                     ))
-                },
-            )?),
-            Err(_) => {
-                warn!(
-                    "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY missing; HTTP message send fails closed"
-                );
-                None
-            }
-        };
+                })
+            })?;
 
         let platform_router = match platform {
             Some(config) => Some(

@@ -52,14 +52,15 @@ pub async fn initialize(
     let data_routing_handler = Arc::new(DataRoutingHandler::new(message_forwarder));
 
     let message_verifier = match std::env::var("FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY") {
-        Ok(key) => Some(SignedContextVerifier::from_public_key(&key).map_err(|_| {
+        Ok(key) => SignedContextVerifier::from_public_key(&key).map_err(|_| {
             flare_im_server_runtime::error::FlareError::system(
                 "invalid FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY for signaling route",
             )
-        })?),
+        })?,
         Err(std::env::VarError::NotPresent) => {
-            tracing::warn!("message routing disabled: internal context verifier missing");
-            None
+            return Err(flare_im_server_runtime::error::FlareError::system(
+                "the signaling route needs FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY",
+            ));
         }
         Err(std::env::VarError::NotUnicode(_)) => {
             return Err(flare_im_server_runtime::error::FlareError::system(

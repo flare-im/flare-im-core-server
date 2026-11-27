@@ -21,7 +21,7 @@ use flare_im_core_service_kit::{
 use flare_im_server_runtime::grpc::middleware::signed_context::VerifiedContext;
 use flare_im_server_runtime::{
     AuthError, AuthenticatedPrincipal, SignedActorType, SignedContextSigner, SignedContextVerifier,
-    SignedFirstContextLayer, TokenValidationRequest, TokenValidator,
+    SignedIdentityLayer, TokenValidationRequest, TokenValidator,
 };
 use serde_json::{Value, json};
 use std::sync::Mutex as StdMutex;
@@ -156,8 +156,7 @@ async fn router() -> (Router, Seen) {
     let seen: Seen = Arc::default();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
-    let service = SignedFirstContextLayer::new(Some(verifier))
-        .require_signed(true)
+    let service = SignedIdentityLayer::new(verifier)
         .layer(MessageReadReceiptServiceServer::new(FakeReceipts(
             seen.clone(),
         )));
@@ -207,7 +206,7 @@ async fn router() -> (Router, Seen) {
             TenantRuntimeCache::disabled(),
             TenantAccessPolicy::Lenient,
         )))
-        .layer(axum::Extension(MessageContextSigner(Some(signer))));
+        .layer(axum::Extension(MessageContextSigner(signer)));
     (router, seen)
 }
 

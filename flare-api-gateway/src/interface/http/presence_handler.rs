@@ -43,12 +43,7 @@ fn signed_online_user(
             "authenticated user and tenant required",
         ));
     }
-    let signer = signer.0.as_ref().ok_or_else(|| {
-        GatewayError::internal(
-            "ONLINE_SIGNER_UNAVAILABLE",
-            "internal identity signer not configured",
-        )
-    })?;
+    let signer = &signer.0;
     signer
         .sign(
             &SignedContextIdentity::new(

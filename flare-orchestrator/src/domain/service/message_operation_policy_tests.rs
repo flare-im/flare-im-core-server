@@ -250,14 +250,9 @@ fn fixture() -> Fixture {
     }
 }
 
-/// The legacy (unsigned) context the signaling route forwards for a connected user.
+/// The signed context the signaling route forwards for a connected user.
 fn user(user: &str) -> Ctx {
-    Arc::new(
-        Context::with_request_id("req")
-            .with_tenant_id("tenant-a")
-            .with_user_id(user)
-            .with_actor(ActorContext::new(user).with_type(ActorType::User)),
-    )
+    signed_as(SignedActorType::User, user)
 }
 
 /// Unsigned metadata claiming the system actor: what any internal process can send.

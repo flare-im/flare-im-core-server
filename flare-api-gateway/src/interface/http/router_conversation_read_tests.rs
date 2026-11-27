@@ -1,6 +1,6 @@
 //! HTTP 读会话接口代用户签名（与发送、在线的写路径一致）。
 //!
-//! 替身会话服务挂与 Core 相同的读接口身份边界（`SignedFirstContextLayer`，要求签名），只看边界
+//! 替身会话服务挂与 Core 相同的读接口身份边界（`SignedIdentityLayer`，要求签名），只看边界
 //! 验过的身份。用例经路由、鉴权、签名与真实的 gRPC 连接断言：网关为令牌验出的用户与规范化
 //! 租户签名，元数据与签名一致，客户端自带的身份头带不下去。以前网关只转发未签名的
 //! `x-tenant-id` / `x-user-id`，会话服务要求签名后这两个接口直接失败。
@@ -24,7 +24,7 @@ use flare_im_core_service_kit::{
 use flare_im_server_runtime::grpc::middleware::signed_context::VerifiedContext;
 use flare_im_server_runtime::{
     AuthError, AuthenticatedPrincipal, SignedActorType, SignedContextSigner, SignedContextVerifier,
-    SignedFirstContextLayer, TokenValidationRequest, TokenValidator,
+    SignedIdentityLayer, TokenValidationRequest, TokenValidator,
 };
 use flare_proto::common::{ConversationParticipant, ConversationSummary};
 use serde_json::{Value, json};
@@ -170,8 +170,7 @@ async fn start_conversations(verifier: SignedContextVerifier) -> (Channel, Seen)
     let seen: Seen = Arc::default();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
-    let service = SignedFirstContextLayer::new(Some(verifier))
-        .require_signed(true)
+    let service = SignedIdentityLayer::new(verifier)
         .layer(ConversationReadServiceServer::new(FakeConversations(
             seen.clone(),
         )));
@@ -186,9 +185,9 @@ async fn start_conversations(verifier: SignedContextVerifier) -> (Channel, Seen)
     (channel, seen)
 }
 
-/// `signer` 为网关的签名私钥；`None` 是没配私钥的网关。
+/// `signer` 为网关的签名私钥。
 async fn router(
-    signer: Option<SignedContextSigner>,
+    signer: SignedContextSigner,
     verifier: SignedContextVerifier,
 ) -> (Router, Seen) {
     let (conversations, seen) = start_conversations(verifier).await;
@@ -261,7 +260,7 @@ async fn get(
 #[tokio::test]
 async fn conversation_reads_carry_the_gateway_signed_user() {
     let (signer, verifier) = cell_keys(51);
-    let (router, seen) = router(Some(signer), verifier).await;
+    let (router, seen) = router(signer, verifier).await;
     let forged = [
         ("x-user-id", "bob"),
         ("x-tenant-id", "tenant-b"),
@@ -309,27 +308,12 @@ async fn conversation_reads_carry_the_gateway_signed_user() {
     );
 }
 
-/// 没配签名私钥的网关不发未签名的读：回 500 而不是冒充成功，请求到不了会话服务。
-#[tokio::test]
-async fn without_a_signer_a_signing_conversation_service_refuses() {
-    let (_, verifier) = cell_keys(51);
-    let (router, seen) = router(None, verifier).await;
-    let (status, body) = get(&router, "/api/v1/conversations", "alice-a", &[]).await;
-    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{body}");
-    assert_eq!(
-        body["reason"],
-        json!("CONVERSATION_SIGNING_UNAVAILABLE"),
-        "{body}"
-    );
-    assert!(seen.lock().unwrap().is_empty());
-}
-
 /// 成员管理只给带网关管理权限的令牌：终端用户令牌在网关就回 403，请求不到会话服务（这里的
 /// 会话管理通道连不上，放行的请求回 503）；管理令牌放行到下游。
 #[tokio::test]
 async fn participant_management_refuses_end_user_tokens() {
     let (signer, verifier) = cell_keys(51);
-    let (router, seen) = router(Some(signer), verifier).await;
+    let (router, seen) = router(signer, verifier).await;
     let manage = |token: &'static str| {
         let router = router.clone();
         async move {

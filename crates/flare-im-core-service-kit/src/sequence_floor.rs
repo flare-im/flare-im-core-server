@@ -183,7 +183,7 @@ mod tests {
         assert_eq!(metadata.get("x-tenant-id").unwrap(), "tenant-b");
         assert_eq!(metadata.get("x-actor-id").unwrap(), "flare-message-ingest");
         assert!(metadata.get("x-user-id").is_none());
-        // 元数据与签名一致：签名优先的服务端入口（SignedFirstContextLayer）照收。
+        // 元数据与签名一致：签名优先的服务端入口（SignedIdentityLayer）照收。
         let verified = verify_signed_context_metadata(metadata, &verifier).unwrap();
         assert_eq!(verified.tenant_id(), Some("tenant-b"));
 

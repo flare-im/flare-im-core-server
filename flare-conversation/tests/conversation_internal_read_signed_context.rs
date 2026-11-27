@@ -27,7 +27,7 @@ use flare_grpc_proto::conversation::{
 };
 use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, SignedContextVerifier,
-    SignedFirstContextLayer,
+    SignedIdentityLayer,
 };
 use sqlx::postgres::PgPoolOptions;
 use tonic::Code;
@@ -135,7 +135,7 @@ fn sign(signer: &SignedContextSigner, actor_type: SignedActorType, actor: &str) 
 }
 
 /// 起一个只挂这个服务的 gRPC 服务（与 `service/mod.rs` 同一个装配函数）。
-async fn serve(layer: SignedFirstContextLayer) -> InternalReadClient {
+async fn serve(layer: SignedIdentityLayer) -> InternalReadClient {
     let incoming = TcpIncoming::bind("127.0.0.1:0".parse().unwrap()).unwrap();
     let port = incoming.local_addr().unwrap().port();
     tokio::spawn(
@@ -179,7 +179,7 @@ const UNSIGNED_SERVICE: [(&str, &str); 3] = [
 async fn an_unsigned_or_forged_caller_is_always_refused() {
     let (_, verifier) = keys(91);
     let (other_signer, _) = keys(92);
-    let mut client = serve(SignedFirstContextLayer::new(Some(verifier)).require_signed(true)).await;
+    let mut client = serve(SignedIdentityLayer::new(verifier)).await;
 
     let status = ask(&mut client, "alice", &UNSIGNED_SERVICE).await;
     assert_eq!(status.code(), Code::Unauthenticated, "{status:?}");
@@ -195,7 +195,7 @@ async fn an_unsigned_or_forged_caller_is_always_refused() {
 #[tokio::test]
 async fn a_signed_caller_that_is_not_a_service_is_refused() {
     let (signer, verifier) = keys(91);
-    let mut client = serve(SignedFirstContextLayer::new(Some(verifier)).require_signed(true)).await;
+    let mut client = serve(SignedIdentityLayer::new(verifier)).await;
 
     for (actor_type, actor) in [
         (SignedActorType::User, "alice"),
@@ -217,7 +217,7 @@ async fn a_signed_caller_that_is_not_a_service_is_refused() {
 #[tokio::test]
 async fn a_signed_service_reaches_the_handler() {
     let (signer, verifier) = keys(91);
-    let mut client = serve(SignedFirstContextLayer::new(Some(verifier)).require_signed(true)).await;
+    let mut client = serve(SignedIdentityLayer::new(verifier)).await;
     let push_server = sign(&signer, SignedActorType::Service, "flare-push-server");
 
     let status = ask(&mut client, "", &[("x-flare-ctx", &push_server)]).await;
@@ -242,7 +242,7 @@ async fn a_signed_service_reaches_the_handler() {
 #[tokio::test]
 async fn the_notification_reads_sit_behind_the_same_boundary() {
     let (signer, verifier) = keys(91);
-    let mut client = serve(SignedFirstContextLayer::new(Some(verifier)).require_signed(true)).await;
+    let mut client = serve(SignedIdentityLayer::new(verifier)).await;
     let user = sign(&signer, SignedActorType::User, "alice");
     let push_server = sign(&signer, SignedActorType::Service, "flare-push-server");
 

@@ -111,7 +111,7 @@ async fn router(request_timeout: Option<Duration>) -> Router {
             TenantRuntimeCache::disabled(),
             TenantAccessPolicy::Lenient,
         )))
-        .layer(axum::Extension(MessageContextSigner(Some(signer()))))
+        .layer(axum::Extension(MessageContextSigner(signer())))
         .layer(public_cors_layer())
 }
 

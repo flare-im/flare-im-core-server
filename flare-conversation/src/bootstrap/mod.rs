@@ -52,7 +52,7 @@ impl ApplicationBootstrap {
     async fn run_with_context(
         context: ApplicationContext,
         runtime_plan: flare_im_core_service_kit::ImServiceRuntimePlan,
-        read_layer: flare_im_server_runtime::SignedFirstContextLayer,
+        read_layer: flare_im_server_runtime::SignedIdentityLayer,
     ) -> flare_im_server_runtime::error::Result<()> {
         use flare_grpc_proto::conversation::conversation_admin_service_server::ConversationAdminServiceServer;
         use flare_grpc_proto::conversation::conversation_manage_service_server::ConversationManageServiceServer;

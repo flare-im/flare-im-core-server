@@ -318,7 +318,7 @@ async fn closed_port_channel() -> Channel {
         .connect_lazy()
 }
 
-fn router_with(push: Channel, signer: Option<SignedContextSigner>) -> Router {
+fn router_with(push: Channel, signer: SignedContextSigner) -> Router {
     // 其它下游的惰性通道在这些用例里从不连接。
     let c = Channel::from_static("http://127.0.0.1:9").connect_lazy();
     let clients = GrpcClients {
@@ -363,7 +363,7 @@ fn router_with(push: Channel, signer: Option<SignedContextSigner>) -> Router {
 
 async fn signed_router(fake: FakePushProxy) -> Router {
     let (signer, verifier) = cell_keys();
-    router_with(start_push_proxy(fake, verifier).await, Some(signer))
+    router_with(start_push_proxy(fake, verifier).await, signer)
 }
 
 fn with_bearer(
@@ -783,20 +783,6 @@ async fn admin_unsigned_foreign_device_and_invalid_input_never_reach_push_proxy(
     assert_denied(&bad_token, StatusCode::BAD_REQUEST, "PUSH_TOKEN_INVALID");
     assert!(fake.calls().is_empty());
 
-    let (_, verifier) = cell_keys();
-    let unsigned = router_with(start_push_proxy(fake.clone(), verifier).await, None);
-    let result = send(
-        &unsigned,
-        put_request(Some("alice-a"), "d1", registration()),
-    )
-    .await;
-    assert_denied(
-        &result,
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "PUSH_SIGNER_UNAVAILABLE",
-    );
-    assert!(fake.calls().is_empty());
-
     // 设备绑定一致时照常放行。
     let (status, body) = send(&router, put_request(Some("bound-d1"), "d1", registration())).await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -806,7 +792,7 @@ async fn admin_unsigned_foreign_device_and_invalid_input_never_reach_push_proxy(
 #[tokio::test]
 async fn unreachable_push_proxy_is_a_503_envelope() {
     let (signer, _) = cell_keys();
-    let router = router_with(closed_port_channel().await, Some(signer));
+    let router = router_with(closed_port_channel().await, signer);
     let result = send(&router, put_request(Some("alice-a"), "d1", registration())).await;
     assert_denied(
         &result,
@@ -1049,7 +1035,7 @@ async fn invalid_push_receipt_reports_never_reach_push_proxy() {
 #[tokio::test]
 async fn unreachable_push_proxy_fails_a_receipt_report_with_503() {
     let (signer, _) = cell_keys();
-    let router = router_with(closed_port_channel().await, Some(signer));
+    let router = router_with(closed_port_channel().await, signer);
     let result = send(
         &router,
         receipts_request(

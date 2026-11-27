@@ -40,7 +40,7 @@ pub struct ConnectionRepository {
     service_client: Mutex<Option<ServiceClient>>,
     client: Mutex<Option<OnlineServiceClient<Channel>>>,
     default_tenant_id: String,
-    signer: Option<SignedContextSigner>,
+    signer: SignedContextSigner,
     static_online_endpoint: Option<String>,
 }
 
@@ -91,6 +91,7 @@ impl ConnectionRepository {
     pub fn new(
         connection_manager: Arc<dyn ConnectionManagerTrait>,
         default_tenant_id: String,
+        signer: SignedContextSigner,
     ) -> Self {
         let service_name = get_service_name(SIGNALING_ONLINE);
         Self {
@@ -99,35 +100,13 @@ impl ConnectionRepository {
             service_client: Mutex::new(None),
             client: Mutex::new(None),
             default_tenant_id,
-            signer: None,
-            static_online_endpoint: None,
-        }
-    }
-
-    pub fn with_service_client(
-        connection_manager: Arc<dyn ConnectionManagerTrait>,
-        default_tenant_id: String,
-        service_client: ServiceClient,
-    ) -> Self {
-        let service_name = get_service_name(SIGNALING_ONLINE);
-        Self {
-            connection_manager,
-            service_name,
-            service_client: Mutex::new(Some(service_client)),
-            client: Mutex::new(None),
-            default_tenant_id,
-            signer: None,
+            signer,
             static_online_endpoint: None,
         }
     }
 
     pub fn with_static_online_endpoint(mut self, endpoint: Option<String>) -> Self {
         self.static_online_endpoint = endpoint;
-        self
-    }
-
-    pub fn with_signer(mut self, signer: Option<SignedContextSigner>) -> Self {
-        self.signer = signer;
         self
     }
 
@@ -156,13 +135,7 @@ impl ConnectionRepository {
             )
             .build_error());
         }
-        let signer = self.signer.as_ref().ok_or_else(|| {
-            ErrorBuilder::new(
-                ErrorCode::ServiceUnavailable,
-                "online context signer not configured",
-            )
-            .build_error()
-        })?;
+        let signer = &self.signer;
         let identity = SignedContextIdentity::new(
             SignedActorType::User,
             origin.user_id(),

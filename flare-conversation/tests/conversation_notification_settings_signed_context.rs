@@ -25,7 +25,7 @@ use flare_grpc_proto::conversation::UpdateUserNotificationSettingsRequest;
 use flare_grpc_proto::conversation::user_notification_settings_service_client::UserNotificationSettingsServiceClient;
 use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, SignedContextVerifier,
-    SignedFirstContextLayer,
+    SignedIdentityLayer,
 };
 use sqlx::postgres::PgPoolOptions;
 use tonic::Code;
@@ -133,7 +133,7 @@ fn sign(signer: &SignedContextSigner, actor_type: SignedActorType, actor: &str) 
 }
 
 /// 起一个只挂这个服务的 gRPC 服务（与 `service/mod.rs` 同一个装配函数）。
-async fn serve(layer: SignedFirstContextLayer) -> SettingsClient {
+async fn serve(layer: SignedIdentityLayer) -> SettingsClient {
     let incoming = TcpIncoming::bind("127.0.0.1:0".parse().unwrap()).unwrap();
     let port = incoming.local_addr().unwrap().port();
     tokio::spawn(
@@ -164,7 +164,7 @@ async fn empty_update(client: &mut SettingsClient, token: Option<&str>) -> tonic
 #[tokio::test]
 async fn an_unsigned_caller_is_refused_when_signing_is_required() {
     let (_, verifier) = keys(71);
-    let mut client = serve(SignedFirstContextLayer::new(Some(verifier)).require_signed(true)).await;
+    let mut client = serve(SignedIdentityLayer::new(verifier)).await;
     let status = empty_update(&mut client, None).await;
     assert_eq!(status.code(), Code::Unauthenticated, "{status:?}");
 }
@@ -173,7 +173,7 @@ async fn an_unsigned_caller_is_refused_when_signing_is_required() {
 #[tokio::test]
 async fn only_a_signed_user_reaches_the_handler() {
     let (signer, verifier) = keys(71);
-    let mut client = serve(SignedFirstContextLayer::new(Some(verifier)).require_signed(true)).await;
+    let mut client = serve(SignedIdentityLayer::new(verifier)).await;
 
     let user = sign(&signer, SignedActorType::User, "alice");
     let status = empty_update(&mut client, Some(&user)).await;

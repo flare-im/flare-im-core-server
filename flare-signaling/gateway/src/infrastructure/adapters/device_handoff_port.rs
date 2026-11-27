@@ -74,18 +74,12 @@ pub struct PushProxyHandoffReporter {
 }
 
 impl PushProxyHandoffReporter {
-    /// 建队列并起后台发送任务（须在运行时内调用）。没有内部上下文签名私钥时 Push Proxy 不会
-    /// 接受上报：照常运行，每条交接按丢弃计数。
+    /// 建队列并起后台发送任务（须在运行时内调用）。
     pub fn spawn(
         pool: Arc<PushProxyGrpcPool>,
-        signer: Option<SignedContextSigner>,
+        signer: SignedContextSigner,
         metrics: Arc<AccessGatewayMetrics>,
     ) -> Self {
-        if signer.is_none() {
-            warn!(
-                "device handoff reports disabled: internal context signer missing; unconfirmed alerts are not handed to push"
-            );
-        }
         Self::spawn_with(
             Arc::new(PushProxyHandoffSink { pool, signer }),
             metrics,
@@ -197,7 +191,7 @@ fn record_drop(
 /// 经 Push Proxy `PushService.ReportDeviceHandoff` 发送。
 struct PushProxyHandoffSink {
     pool: Arc<PushProxyGrpcPool>,
-    signer: Option<SignedContextSigner>,
+    signer: SignedContextSigner,
 }
 
 impl PushProxyHandoffSink {
@@ -208,9 +202,6 @@ impl PushProxyHandoffSink {
         handoff: &DeviceHandoff,
         request_id: &str,
     ) -> std::result::Result<tonic::Request<ReportDeviceHandoffRequest>, SendFailure> {
-        let signer = self.signer.as_ref().ok_or_else(|| {
-            SendFailure::Fatal("internal context signer not configured".to_string())
-        })?;
         let ctx = Context::with_request_id(request_id)
             .with_tenant_id(handoff.tenant_id.as_str())
             .with_actor(ActorContext::new(ACCESS_GATEWAY).with_type(ActorType::Service));
@@ -221,7 +212,8 @@ impl PushProxyHandoffSink {
             ctx.request_id(),
         )
         .with_credential_id(GATEWAY_CREDENTIAL);
-        let token = signer
+        let token = self
+            .signer
             .sign(&identity)
             .map_err(|_| SendFailure::Fatal("handoff identity could not be signed".to_string()))?;
         let mut request = request_with_context(
@@ -472,7 +464,7 @@ mod tests {
         let (signer, verifier) = keys();
         let sink = PushProxyHandoffSink {
             pool: Arc::new(PushProxyGrpcPool::new()),
-            signer: Some(signer),
+            signer,
         };
         let request = sink
             .signed_request(&handoff("c1"), "req-1")
@@ -490,19 +482,6 @@ mod tests {
         assert_eq!(claims.request_id, "req-1");
         assert!(request.metadata().get("x-user-id").is_none());
         assert_eq!(request.get_ref().handoff, Some(handoff("c1")));
-    }
-
-    /// 没配签名私钥时不发未签名的上报：Push Proxy 只认已验证的内部身份。
-    #[test]
-    fn an_unsigned_report_is_never_sent() {
-        let sink = PushProxyHandoffSink {
-            pool: Arc::new(PushProxyGrpcPool::new()),
-            signer: None,
-        };
-        assert!(matches!(
-            sink.signed_request(&handoff("c1"), "req-1"),
-            Err(SendFailure::Fatal(_))
-        ));
     }
 
     #[test]

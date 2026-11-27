@@ -1,6 +1,6 @@
 //! HTTP 撤回与自定义事件代用户签名（与发送相同）。
 //!
-//! 替身 Orchestrator 挂与 Core 相同的身份边界（`SignedFirstContextLayer`，要求签名），只看边界验过
+//! 替身 Orchestrator 挂与 Core 相同的身份边界（`SignedIdentityLayer`，要求签名），只看边界验过
 //! 的身份。用例经路由、鉴权、签名与真实的 gRPC 连接断言：网关为令牌验出的用户与规范化租户签名，
 //! 客户端自带的 `x-user-id`、`x-tenant-id`、`x-actor-*` 头带不下去；没配签名私钥的网关不转发；
 //! Orchestrator 的授权拒绝回 4xx 与它的原因码，不并进 500。
@@ -28,7 +28,7 @@ use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode};
 use flare_im_server_runtime::grpc::middleware::signed_context::VerifiedContext;
 use flare_im_server_runtime::{
     AuthError, AuthenticatedPrincipal, SignedActorType, SignedContextSigner, SignedContextVerifier,
-    SignedFirstContextLayer, TokenValidationRequest, TokenValidator,
+    SignedIdentityLayer, TokenValidationRequest, TokenValidator,
 };
 use serde_json::{Value, json};
 use std::sync::Mutex as StdMutex;
@@ -259,7 +259,7 @@ async fn start_orchestrator(verifier: SignedContextVerifier) -> (Channel, Seen) 
     let seen: Seen = Arc::default();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
-    let boundary = SignedFirstContextLayer::new(Some(verifier)).require_signed(true);
+    let boundary = SignedIdentityLayer::new(verifier);
     let fake = FakeOrchestrator(seen.clone());
     tokio::spawn(
         tonic::transport::Server::builder()
@@ -273,9 +273,9 @@ async fn start_orchestrator(verifier: SignedContextVerifier) -> (Channel, Seen) 
     (channel, seen)
 }
 
-/// `signer` 为网关的签名私钥；`None` 是没配私钥的网关。
+/// `signer` 为网关的签名私钥。
 async fn router(
-    signer: Option<SignedContextSigner>,
+    signer: SignedContextSigner,
     verifier: SignedContextVerifier,
 ) -> (Router, Seen) {
     let (orchestrator, seen) = start_orchestrator(verifier).await;
@@ -364,7 +364,7 @@ fn custom_event() -> Value {
 #[tokio::test]
 async fn message_operations_carry_the_gateway_signed_user() {
     let (signer, verifier) = cell_keys(52);
-    let (router, seen) = router(Some(signer), verifier).await;
+    let (router, seen) = router(signer, verifier).await;
     let forged = [
         ("x-user-id", "bob"),
         ("x-tenant-id", "tenant-b"),
@@ -422,32 +422,12 @@ async fn message_operations_carry_the_gateway_signed_user() {
     );
 }
 
-/// 没配签名私钥的网关不转发未签名的身份：两个接口都回 500，Orchestrator 收不到请求。
-#[tokio::test]
-async fn without_a_signer_message_operations_are_not_forwarded() {
-    let (_, verifier) = cell_keys(52);
-    let (router, seen) = router(None, verifier).await;
-    for (uri, body) in [
-        ("/api/v1/messages/recall", recall()),
-        ("/api/v1/messages/events/custom", custom_event()),
-    ] {
-        let (status, body) = post(&router, uri, "alice-a", &[], body).await;
-        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{body}");
-        assert_eq!(
-            body["reason"],
-            json!("MESSAGE_SIGNER_UNAVAILABLE"),
-            "{body}"
-        );
-    }
-    assert!(seen.lock().unwrap().is_empty());
-}
-
 /// Orchestrator 的授权拒绝回 403 与它的原因码，事件不合法回 400、找不到回 404；原因只取形如常量
 /// 的码，说明文字（可能带内部地址）不回显，没有码时用固定原因。不可用仍回 503，其余仍回接口的 500。
 #[tokio::test]
 async fn refused_message_operations_answer_4xx_with_the_orchestrator_reason() {
     let (signer, verifier) = cell_keys(52);
-    let (router, _) = router(Some(signer), verifier).await;
+    let (router, _) = router(signer, verifier).await;
     let cases = [
         ("not-sender", 403, "MESSAGE_OPERATION_NOT_SENDER"),
         ("window", 403, "MESSAGE_OPERATION_WINDOW_EXPIRED"),

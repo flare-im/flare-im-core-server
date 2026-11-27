@@ -42,7 +42,7 @@ const CLIENT_MSG_ID_HEADER_MAX_LEN: usize = 256;
 /// Present only to the API gateway ingress process; no downstream Core worker
 /// receives this private signing capability.
 #[derive(Clone)]
-pub(crate) struct MessageContextSigner(pub Option<SignedContextSigner>);
+pub(crate) struct MessageContextSigner(pub SignedContextSigner);
 
 /// 发送消息
 #[utoipa::path(
@@ -164,12 +164,7 @@ async fn send_message_with_id(
             "authenticated user required",
         ));
     }
-    let signer = signer.0.as_ref().ok_or_else(|| {
-        GatewayError::internal(
-            "MESSAGE_SIGNER_UNAVAILABLE",
-            "internal identity signer not configured",
-        )
-    })?;
+    let signer = &signer.0;
     let signed_identity = SignedContextIdentity::new(
         SignedActorType::User,
         &sender_id,
@@ -364,12 +359,7 @@ fn signed_message_operator(
             "authenticated user and tenant required",
         ));
     }
-    let signer = signer.0.as_ref().ok_or_else(|| {
-        GatewayError::internal(
-            "MESSAGE_SIGNER_UNAVAILABLE",
-            "internal identity signer not configured",
-        )
-    })?;
+    let signer = &signer.0;
     let from_headers = Ctx::from_headers(headers);
     let mut ctx = Context::with_request_id(from_headers.request_id())
         .with_tenant_id(&tenant_id)

@@ -28,7 +28,7 @@ use flare_grpc_proto::conversation::GetConversationDetailRequest;
 use flare_grpc_proto::conversation::conversation_read_service_client::ConversationReadServiceClient;
 use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, SignedContextVerifier,
-    SignedFirstContextLayer,
+    SignedIdentityLayer,
 };
 use sqlx::postgres::PgPoolOptions;
 use tonic::Code;
@@ -135,7 +135,7 @@ fn sign(signer: &SignedContextSigner, actor_type: SignedActorType, actor: &str) 
 
 /// 起一个只挂会话读接口的服务（与 `service/mod.rs` 同一个装配函数）。
 async fn serve(
-    layer: SignedFirstContextLayer,
+    layer: SignedIdentityLayer,
 ) -> ConversationReadServiceClient<tonic::transport::Channel> {
     let incoming = TcpIncoming::bind("127.0.0.1:0".parse().unwrap()).unwrap();
     let port = incoming.local_addr().unwrap().port();
@@ -172,7 +172,7 @@ const UNSIGNED_VICTIM: [(&str, &str); 2] = [("x-tenant-id", "tenant-a"), ("x-use
 async fn unsigned_and_forged_reads_are_refused() {
     let (signer, verifier) = keys(81);
     let (other_signer, _) = keys(82);
-    let mut client = serve(SignedFirstContextLayer::new(Some(verifier)).require_signed(true)).await;
+    let mut client = serve(SignedIdentityLayer::new(verifier)).await;
 
     let status = detail(&mut client, &UNSIGNED_VICTIM).await;
     assert_eq!(status.code(), Code::Unauthenticated, "{status:?}");
@@ -192,7 +192,7 @@ async fn unsigned_and_forged_reads_are_refused() {
 async fn bare_identity_that_disagrees_with_the_signature_is_refused() {
     let (signer, verifier) = keys(81);
     let mut client =
-        serve(SignedFirstContextLayer::new(Some(verifier.clone())).require_signed(true)).await;
+        serve(SignedIdentityLayer::new(verifier.clone())).await;
     let mallory = sign(&signer, SignedActorType::User, "mallory");
     for (name, value) in [
         ("x-user-id", "alice"),
@@ -213,7 +213,7 @@ async fn bare_identity_that_disagrees_with_the_signature_is_refused() {
 #[tokio::test]
 async fn a_valid_signature_reaches_the_handler_with_the_signed_identity() {
     let (signer, verifier) = keys(81);
-    let mut client = serve(SignedFirstContextLayer::new(Some(verifier)).require_signed(true)).await;
+    let mut client = serve(SignedIdentityLayer::new(verifier)).await;
 
     let alice = sign(&signer, SignedActorType::User, "alice");
     for metadata in [
@@ -241,7 +241,7 @@ async fn a_valid_signature_reaches_the_handler_with_the_signed_identity() {
 type ReceiptClient = flare_grpc_proto::conversation::message_read_receipt_service_client::MessageReadReceiptServiceClient<tonic::transport::Channel>;
 
 /// 起一个只挂已读回执读接口的服务（与 `service/mod.rs` 同一个装配函数）。
-async fn serve_read_receipts(layer: SignedFirstContextLayer) -> ReceiptClient {
+async fn serve_read_receipts(layer: SignedIdentityLayer) -> ReceiptClient {
     let incoming = TcpIncoming::bind("127.0.0.1:0".parse().unwrap()).unwrap();
     let port = incoming.local_addr().unwrap().port();
     tokio::spawn(
@@ -279,7 +279,7 @@ async fn ask_read_summaries(
 async fn read_receipts_always_require_a_signed_user() {
     let (signer, verifier) = keys(81);
     let mut client = serve_read_receipts(
-        SignedFirstContextLayer::new(Some(verifier.clone())).require_signed(true),
+        SignedIdentityLayer::new(verifier.clone()),
     )
     .await;
 

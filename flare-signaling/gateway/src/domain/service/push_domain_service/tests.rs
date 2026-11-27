@@ -153,7 +153,9 @@ async fn push_event_envelope_sets_window_and_delivery_contract() {
         push_port.clone(),
         connection_query,
         Arc::new(crate::domain::service::ConversationSubscriptionRegistry::new()),
-        Arc::new(crate::infrastructure::adapters::ConversationReadGrpcPool::new()),
+        Arc::new(crate::infrastructure::adapters::ConversationReadGrpcPool::new(
+            crate::infrastructure::connection_context::test_signer(),
+        )),
         Arc::new(flare_im_core_service_kit::metrics::AccessGatewayMetrics::new()),
         detached(),
     );
@@ -219,7 +221,9 @@ async fn push_to_users_without_a_context_tenant_is_rejected_not_counted_as_tenan
         push_port.clone(),
         connection_query,
         Arc::new(crate::domain::service::ConversationSubscriptionRegistry::new()),
-        Arc::new(crate::infrastructure::adapters::ConversationReadGrpcPool::new()),
+        Arc::new(crate::infrastructure::adapters::ConversationReadGrpcPool::new(
+            crate::infrastructure::connection_context::test_signer(),
+        )),
         Arc::new(flare_im_core_service_kit::metrics::AccessGatewayMetrics::new()),
         detached(),
     );
@@ -280,7 +284,9 @@ async fn conversation_delivery_prunes_subscriptions_of_gone_connections() {
         push_port.clone(),
         connection_query,
         subscriptions.clone(),
-        Arc::new(crate::infrastructure::adapters::ConversationReadGrpcPool::new()),
+        Arc::new(crate::infrastructure::adapters::ConversationReadGrpcPool::new(
+            crate::infrastructure::connection_context::test_signer(),
+        )),
         Arc::new(flare_im_core_service_kit::metrics::AccessGatewayMetrics::new()),
         detached(),
     );
@@ -602,7 +608,9 @@ async fn capability_push_reaches_the_users_connections_in_its_tenant_only() {
             connection("x2", "u2", "t2"),
         ])),
         Arc::new(crate::domain::service::ConversationSubscriptionRegistry::new()),
-        Arc::new(crate::infrastructure::adapters::ConversationReadGrpcPool::new()),
+        Arc::new(crate::infrastructure::adapters::ConversationReadGrpcPool::new(
+            crate::infrastructure::connection_context::test_signer(),
+        )),
         Arc::new(flare_im_core_service_kit::metrics::AccessGatewayMetrics::new()),
         detached(),
     );
@@ -654,7 +662,9 @@ async fn capability_push_writes_one_data_packet() {
             "dev-1".into(),
         )])),
         Arc::new(crate::domain::service::ConversationSubscriptionRegistry::new()),
-        Arc::new(crate::infrastructure::adapters::ConversationReadGrpcPool::new()),
+        Arc::new(crate::infrastructure::adapters::ConversationReadGrpcPool::new(
+            crate::infrastructure::connection_context::test_signer(),
+        )),
         Arc::new(flare_im_core_service_kit::metrics::AccessGatewayMetrics::new()),
         detached(),
     );
@@ -1245,7 +1255,9 @@ async fn per_user_pushes_are_watched_and_ack_frames_are_not_gated() {
         push.clone(),
         Arc::new(TenantConnections(vec![connection("c1"), connection("c2")])),
         Arc::new(crate::domain::service::ConversationSubscriptionRegistry::new()),
-        Arc::new(crate::infrastructure::adapters::ConversationReadGrpcPool::new()),
+        Arc::new(crate::infrastructure::adapters::ConversationReadGrpcPool::new(
+            crate::infrastructure::connection_context::test_signer(),
+        )),
         Arc::new(flare_im_core_service_kit::metrics::AccessGatewayMetrics::new()),
         delivery.watch.clone(),
     );

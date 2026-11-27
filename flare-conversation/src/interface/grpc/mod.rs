@@ -21,7 +21,7 @@ use flare_grpc_proto::conversation::user_notification_settings_service_server::U
 use flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals;
 use flare_im_server_runtime::auth::SignedContextVerifier;
 use flare_im_server_runtime::{
-    SignedActorType, SignedFirstContextLayer, SignedFirstContextService,
+    SignedActorType, SignedIdentityLayer, SignedIdentityService,
 };
 
 use crate::application::handlers::{
@@ -106,8 +106,8 @@ impl<A: ConversationAdapters> ConversationGrpcHandler<A> {
 /// 未签名调用一律被拒。
 pub fn signed_read_service<A: ConversationAdapters>(
     handler: ConversationGrpcHandler<A>,
-    layer: &SignedFirstContextLayer,
-) -> SignedFirstContextService<ConversationReadServiceServer<ConversationGrpcHandler<A>>> {
+    layer: &SignedIdentityLayer,
+) -> SignedIdentityService<ConversationReadServiceServer<ConversationGrpcHandler<A>>> {
     layer.layer(ConversationReadServiceServer::new(handler))
 }
 
@@ -115,8 +115,8 @@ pub fn signed_read_service<A: ConversationAdapters>(
 /// 调用者自己发送的消息）。与 [`signed_read_service`] 共用验签器。
 pub fn signed_read_receipt_service<A: ConversationAdapters>(
     handler: ConversationGrpcHandler<A>,
-    layer: &SignedFirstContextLayer,
-) -> SignedFirstContextService<MessageReadReceiptServiceServer<ConversationGrpcHandler<A>>> {
+    layer: &SignedIdentityLayer,
+) -> SignedIdentityService<MessageReadReceiptServiceServer<ConversationGrpcHandler<A>>> {
     layer
         .clone()
         .layer(MessageReadReceiptServiceServer::new(handler))
@@ -126,8 +126,8 @@ pub fn signed_read_receipt_service<A: ConversationAdapters>(
 /// Cell 内服务。这个服务按请求体里的 `user_id` 读别人有哪些未读会话。
 pub fn signed_internal_read_service<A: ConversationAdapters>(
     handler: ConversationGrpcHandler<A>,
-    layer: &SignedFirstContextLayer,
-) -> SignedFirstContextService<ConversationInternalReadServiceServer<ConversationGrpcHandler<A>>> {
+    layer: &SignedIdentityLayer,
+) -> SignedIdentityService<ConversationInternalReadServiceServer<ConversationGrpcHandler<A>>> {
     layer
         .clone()
         .allow_actor_types([SignedActorType::Service])
@@ -138,8 +138,8 @@ pub fn signed_internal_read_service<A: ConversationAdapters>(
 /// 转发网关代签的用户上下文），只放行用户身份：读写的是调用者本人的设置，服务与管理员都没有「本人」。
 pub fn signed_notification_settings_service<A: ConversationAdapters>(
     handler: ConversationGrpcHandler<A>,
-    layer: &SignedFirstContextLayer,
-) -> SignedFirstContextService<UserNotificationSettingsServiceServer<ConversationGrpcHandler<A>>> {
+    layer: &SignedIdentityLayer,
+) -> SignedIdentityService<UserNotificationSettingsServiceServer<ConversationGrpcHandler<A>>> {
     layer
         .clone()
         .allow_actor_types([SignedActorType::User])
