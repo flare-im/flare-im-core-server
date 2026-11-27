@@ -422,22 +422,8 @@ impl ConversationAdminRepository for PostgresConversationAdminRepository {
         let total = match &cursor {
             Some(cursor) => cursor.total,
             None => {
-                let sql = format!(
-                    r#"
-                    SELECT COUNT(*)::BIGINT
-                    FROM conversation_participants
-                    WHERE tenant_id = $1 AND conversation_id = $2
-                      {active_filter}
-                    "#
-                );
-                sqlx::query_scalar::<_, i64>(&sql)
-                    .bind(tenant_id)
-                    .bind(conversation_id)
-                    .fetch_one(&*self.pool)
-                    .await
-                    .map_err(|e| {
-                        map_infra_error(e, ErrorCode::DatabaseError, "admin count participants")
-                    })?
+                admin_count_participants(&self.pool, tenant_id, conversation_id, active_filter)
+                    .await?
             }
         };
         // 与 idx_conversation_participants_conv_joined(tenant_id, conversation_id, joined_at, user_id)
@@ -506,25 +492,7 @@ impl ConversationAdminRepository for PostgresConversationAdminRepository {
         } else {
             None
         };
-        let participants = rows
-            .iter()
-            .map(|row| {
-                let mut attributes = attributes_map(row.get("attributes"));
-                let nickname: String = row.get("nickname");
-                if !nickname.trim().is_empty() {
-                    attributes.insert("nickname".to_string(), nickname);
-                }
-                ConversationParticipant {
-                    user_id: row.get("user_id"),
-                    roles: row.get("roles"),
-                    muted: row.get("muted"),
-                    pinned: row.get("pinned"),
-                    attributes,
-                    visible_from_seq: row.get("visible_from_seq"),
-                    mention_only: row.get("mention_only"),
-                }
-            })
-            .collect();
+        let participants = rows.iter().map(admin_participant_from_row).collect();
         Ok(Some(ConversationParticipantsPage {
             conversation_id: conversation_id.to_string(),
             participants,
@@ -533,6 +501,46 @@ impl ConversationAdminRepository for PostgresConversationAdminRepository {
             participant_version: 0,
             member_count: i32::try_from(total).unwrap_or(i32::MAX),
         }))
+    }
+}
+
+/// 管理端成员总数（`active_filter` 为空时含已退出）。
+async fn admin_count_participants(
+    pool: &PgPool,
+    tenant_id: &str,
+    conversation_id: &str,
+    active_filter: &str,
+) -> Result<i64> {
+    let sql = format!(
+        r#"
+        SELECT COUNT(*)::BIGINT
+        FROM conversation_participants
+        WHERE tenant_id = $1 AND conversation_id = $2
+          {active_filter}
+        "#
+    );
+    sqlx::query_scalar::<_, i64>(&sql)
+        .bind(tenant_id)
+        .bind(conversation_id)
+        .fetch_one(pool)
+        .await
+        .map_err(|e| map_infra_error(e, ErrorCode::DatabaseError, "admin count participants"))
+}
+
+fn admin_participant_from_row(row: &PgRow) -> ConversationParticipant {
+    let mut attributes = attributes_map(row.get("attributes"));
+    let nickname: String = row.get("nickname");
+    if !nickname.trim().is_empty() {
+        attributes.insert("nickname".to_string(), nickname);
+    }
+    ConversationParticipant {
+        user_id: row.get("user_id"),
+        roles: row.get("roles"),
+        muted: row.get("muted"),
+        pinned: row.get("pinned"),
+        attributes,
+        visible_from_seq: row.get("visible_from_seq"),
+        mention_only: row.get("mention_only"),
     }
 }
 

@@ -2,32 +2,19 @@
 
 use super::*;
 
-pub(super) async fn list_recent_unread_conversations(
-    repo: &PostgresConversationRepository,
-    ctx: &flare_im_server_runtime::context::Context,
-    user_id: &str,
-    since: DateTime<Utc>,
-    limit: usize,
-) -> Result<Vec<crate::domain::model::RecentUnreadConversation>> {
-    let tenant_id = required_tenant(ctx)?;
-    let user_id = user_id.trim();
-    if user_id.is_empty() || limit == 0 {
-        return Ok(Vec::new());
-    }
-    // 一条语句，每一步都落在已有索引上：
-    // - 参与者行走 idx_conversation_participants_tenant_user（tenant_id, user_id 前缀）。
-    // - 窗口探针（EXISTS）走 idx_messages_conversation_ts。它只引用参与者行，规划器可以把它
-    //   下推到两个 LATERAL 之前：窗口内没有新消息的会话在这一步就被裁掉，成本是 O(有变化的会话)，
-    //   不是 O(这个用户的全部会话)。
-    // - 最后一条消息与未读重算走 idx_messages_tenant_conv_seq：前者倒序取一行，后者封顶。
-    //
-    // 未读的两段——unread_tail 与外层的 CASE——与 load_bootstrap 逐字相同，参数位置也相同
-    // （$2 用户、$4 重算上限、$5 不计未读的状态）：这是同一个「未读」，不能各写各的，
-    // 测试 recent_unread_uses_the_conversation_list_unread_definition 钉住这一点。超大群
-    // 没有物化未读（见 above_precise_unread_threshold）时 sp.unread_count 是 0，
-    // 未读就是重算值，与会话列表一致。
-    let rows = sqlx::query(
-        r#"
+/// 一条语句，每一步都落在已有索引上：
+/// - 参与者行走 idx_conversation_participants_tenant_user（tenant_id, user_id 前缀）。
+/// - 窗口探针（EXISTS）走 idx_messages_conversation_ts。它只引用参与者行，规划器可以把它
+///   下推到两个 LATERAL 之前：窗口内没有新消息的会话在这一步就被裁掉，成本是 O(有变化的会话)，
+///   不是 O(这个用户的全部会话)。
+/// - 最后一条消息与未读重算走 idx_messages_tenant_conv_seq：前者倒序取一行，后者封顶。
+///
+/// 未读的两段——unread_tail 与外层的 CASE——与 load_bootstrap 逐字相同，参数位置也相同
+/// （$2 用户、$4 重算上限、$5 不计未读的状态）：这是同一个「未读」，不能各写各的，
+/// 测试 recent_unread_uses_the_conversation_list_unread_definition 钉住这一点。超大群
+/// 没有物化未读（见 above_precise_unread_threshold）时 sp.unread_count 是 0，
+/// 未读就是重算值，与会话列表一致。
+const RECENT_UNREAD_CONVERSATIONS_SQL: &str = r#"
         SELECT recent.conversation_id,
                recent.last_message_seq,
                recent.last_message_id,
@@ -109,23 +96,36 @@ pub(super) async fn list_recent_unread_conversations(
         WHERE recent.unread_count > 0
         ORDER BY recent.last_message_at DESC, recent.conversation_id ASC
         LIMIT $6
-        "#,
-    )
-    .bind(tenant_id)
-    .bind(user_id)
-    .bind(since)
-    .bind(MAX_RECOMPUTED_UNREAD)
-    .bind(UNREAD_EXCLUDED_STATUSES.as_slice())
-    .bind(i64::try_from(limit).unwrap_or(i64::MAX))
-    .fetch_all(&*repo.pool)
-    .await
-    .map_err(|e| {
-        map_infra_error(
-            e,
-            ErrorCode::DatabaseError,
-            "list recent unread conversations",
-        )
-    })?;
+        "#;
+
+pub(super) async fn list_recent_unread_conversations(
+    repo: &PostgresConversationRepository,
+    ctx: &flare_im_server_runtime::context::Context,
+    user_id: &str,
+    since: DateTime<Utc>,
+    limit: usize,
+) -> Result<Vec<crate::domain::model::RecentUnreadConversation>> {
+    let tenant_id = required_tenant(ctx)?;
+    let user_id = user_id.trim();
+    if user_id.is_empty() || limit == 0 {
+        return Ok(Vec::new());
+    }
+    let rows = sqlx::query(RECENT_UNREAD_CONVERSATIONS_SQL)
+        .bind(tenant_id)
+        .bind(user_id)
+        .bind(since)
+        .bind(MAX_RECOMPUTED_UNREAD)
+        .bind(UNREAD_EXCLUDED_STATUSES.as_slice())
+        .bind(i64::try_from(limit).unwrap_or(i64::MAX))
+        .fetch_all(&*repo.pool)
+        .await
+        .map_err(|e| {
+            map_infra_error(
+                e,
+                ErrorCode::DatabaseError,
+                "list recent unread conversations",
+            )
+        })?;
     Ok(rows
         .iter()
         .map(|row| crate::domain::model::RecentUnreadConversation {
@@ -230,17 +230,8 @@ pub(super) async fn retract_message_unread(
     Ok(())
 }
 
-pub(super) async fn mark_as_read(
-    repo: &PostgresConversationRepository,
-    ctx: &flare_im_server_runtime::context::Context,
-    conversation_id: &str,
-    seq: i64,
-) -> Result<()> {
-    let tenant_id = required_tenant(ctx)?;
-    let user_id = require_user_id(ctx)?;
-    // 更新 conversation_participants 的 last_read_seq 和 unread_count（init_v2 列名）
-    let updated = sqlx::query(
-        r#"
+/// 推进本人已读位置并按推进区间扣减未读；返回推进前后的位置与未读供日志。
+const MARK_AS_READ_SQL: &str = r#"
         WITH conv_state AS (
             SELECT
                 COALESCE(sp.last_read_seq, 0) AS prev_read_seq,
@@ -319,16 +310,26 @@ pub(super) async fn mark_as_read(
             target.max_seq AS max_seq,
             target.prev_unread_count AS prev_unread_count,
             sp.unread_count AS next_unread_count
-        "#,
-    )
-    .bind(seq)
-    .bind(tenant_id)
-    .bind(conversation_id)
-    .bind(&user_id)
-    .bind(UNREAD_EXCLUDED_STATUSES.as_slice())
-    .fetch_optional(&*repo.pool)
-    .await
-    .map_err(|e| map_infra_error(e, ErrorCode::DatabaseError, "Failed to mark as read"))?;
+        "#;
+
+pub(super) async fn mark_as_read(
+    repo: &PostgresConversationRepository,
+    ctx: &flare_im_server_runtime::context::Context,
+    conversation_id: &str,
+    seq: i64,
+) -> Result<()> {
+    let tenant_id = required_tenant(ctx)?;
+    let user_id = require_user_id(ctx)?;
+    // 更新 conversation_participants 的 last_read_seq 和 unread_count（init_v2 列名）
+    let updated = sqlx::query(MARK_AS_READ_SQL)
+        .bind(seq)
+        .bind(tenant_id)
+        .bind(conversation_id)
+        .bind(&user_id)
+        .bind(UNREAD_EXCLUDED_STATUSES.as_slice())
+        .fetch_optional(&*repo.pool)
+        .await
+        .map_err(|e| map_infra_error(e, ErrorCode::DatabaseError, "Failed to mark as read"))?;
 
     if let Some(row) = updated {
         let prev_read_seq = row.get::<i64, _>("prev_read_seq");

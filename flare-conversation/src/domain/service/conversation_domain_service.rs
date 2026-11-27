@@ -201,48 +201,7 @@ impl<CR: ConversationRepository, PR: PresenceRepository, MP: MessageProvider>
                         .await
                         && let Some(last_msg) = sync_result.messages.first()
                     {
-                        summary.last_message_id = Some(last_msg.server_id.clone());
-
-                        let last_message_at = last_msg.created_at;
-                        summary.last_message_time = if last_message_at > 0 {
-                            chrono::Utc.timestamp_millis_opt(last_message_at).single()
-                        } else {
-                            None
-                        };
-
-                        summary.last_sender_id = Some(last_msg.sender_id.clone());
-                        summary.last_message_type = Some(last_msg.message_type() as i32);
-
-                        summary.last_content_type = last_msg.content.as_ref().and_then(|mc| {
-                            mc.content.as_ref().map(|c| match c {
-                                Content::Text(_) => "text".to_string(),
-                                Content::Image(_) => "image".to_string(),
-                                Content::Video(_) => "video".to_string(),
-                                Content::Audio(_) => "audio".to_string(),
-                                Content::File(_) => "file".to_string(),
-                                Content::Location(_) => "location".to_string(),
-                                Content::Card(_) => "card".to_string(),
-                                Content::Sticker(_) => "sticker".to_string(),
-                                Content::Emoji(_) => "emoji".to_string(),
-                                Content::Quote(_) => "quote".to_string(),
-                                Content::LinkCard(_) => "link_card".to_string(),
-                                Content::Forward(_) => "forward".to_string(),
-                                Content::Thread(_) => "thread".to_string(),
-                                Content::AppCard(_) => "app_card".to_string(),
-                                Content::RichText(_) => "rich_text".to_string(),
-                                Content::ImageGroup(_) => "image_group".to_string(),
-                                Content::System(_) => "system".to_string(),
-                                Content::Notification(_) => "notification".to_string(),
-                                Content::Custom(_) => "custom".to_string(),
-                                Content::Placeholder(_) => "placeholder".to_string(),
-                            })
-                        });
-                        summary.last_message_preview = last_message_preview_text(last_msg);
-
-                        // 更新 server_cursor_ts 为最后消息的毫秒时间戳
-                        if last_message_at > 0 {
-                            summary.server_cursor_ts = Some(last_message_at);
-                        }
+                        apply_last_message(summary, last_msg);
                     }
 
                     // 未读数已在 load_bootstrap 中从数据库读取（基于 seq）
@@ -469,28 +428,8 @@ impl<CR: ConversationRepository, PR: PresenceRepository, MP: MessageProvider>
                 .build_error()
             })?;
         let stored_channel_id = stored_channel_id.trim().to_string();
-        let resolved_channel_route_id = match conversation_type {
-            ConversationType::Channel => Some(required_route_id(
-                &attributes,
-                "channel_id",
-                Some(&stored_channel_id),
-                "channel",
-            )?),
-            ConversationType::Broadcast => Some(required_route_id(
-                &attributes,
-                "broadcast_id",
-                Some(&stored_channel_id),
-                "broadcast",
-            )?),
-            _ => None,
-        };
-        let normalized_channel_id = match conversation_type {
-            ConversationType::Single => String::new(),
-            ConversationType::Channel | ConversationType::Broadcast => {
-                resolved_channel_route_id.clone().unwrap_or_default()
-            }
-            _ => stored_channel_id.clone(),
-        };
+        let (resolved_channel_route_id, normalized_channel_id) =
+            resolve_channel_route(conversation_type, &attributes, &stored_channel_id)?;
         // 尝试从 attributes 中提取指定的 conversation_id
         if let Some(requested_conversation_id) = attributes.remove("conversation_id") {
             let requested_conversation_id = requested_conversation_id.trim().to_string();
@@ -510,43 +449,14 @@ impl<CR: ConversationRepository, PR: PresenceRepository, MP: MessageProvider>
                 .await
             {
                 // 会话已存在，更新参与者（确保所有参与者都在会话中）
-                debug!(
-                    conversation_id = %requested_conversation_id,
-                    participant_count = participants.len(),
-                    "Conversation already exists, ensuring all participants are added"
-                );
-
-                // 获取需要添加的参与者（不在现有参与者列表中的）
-                let reopen_user = if conversation_type == ConversationType::Single
-                    && existing_session.conversation_type == ConversationType::Single
-                    && existing_session.lifecycle_state == ConversationLifecycleState::Active
-                {
-                    member_read_viewer(ctx)
-                } else {
-                    None
-                };
-                let participants_to_add = participants_for_ensure(
-                    &existing_session.participants,
+                self.ensure_participants_on_existing(
+                    ctx,
+                    conversation_type,
+                    &existing_session,
                     participants,
-                    reopen_user,
-                );
-
-                if !participants_to_add.is_empty() {
-                    debug!(
-                        conversation_id = %requested_conversation_id,
-                        new_participants = participants_to_add.len(),
-                        "Adding new participants to existing session"
-                    );
-                    self.conversation_repo
-                        .manage_participants(
-                            ctx,
-                            &requested_conversation_id,
-                            &participants_to_add,
-                            &[],
-                            &[],
-                        )
-                        .await?;
-                }
+                    &requested_conversation_id,
+                )
+                .await?;
 
                 // 返回现有会话
                 Ok(existing_session)
@@ -580,93 +490,14 @@ impl<CR: ConversationRepository, PR: PresenceRepository, MP: MessageProvider>
             }
         } else {
             // 没有指定 conversation_id，根据会话类型生成
-            let conversation_id = match conversation_type {
-                ConversationType::Single => {
-                    // 单聊：从参与者中提取两个用户ID，使用 generate_single_chat_conversation_id
-                    if participants.len() != 2 {
-                        return Err(ErrorBuilder::new(
-                            ErrorCode::InvalidParameter,
-                            format!(
-                                "single chat must have exactly 2 participants, got {}",
-                                participants.len()
-                            ),
-                        )
-                        .build_error());
-                    }
-                    let user1 = &participants[0].user_id;
-                    let user2 = &participants[1].user_id;
-                    generate_single_chat_conversation_id(user1, user2)
-                }
-                ConversationType::Group => {
-                    // 群聊：使用 UUID 作为 group_id，或从 attributes 中获取
-                    let group_id = attributes
-                        .get("group_id")
-                        .cloned()
-                        .unwrap_or_else(|| Uuid::new_v4().to_string());
-                    generate_group_conversation_id(&group_id)
-                }
-                ConversationType::Ai => {
-                    // AI 助手：从参与者中提取用户ID，ai_scope 从 attributes 或默认值
-                    let user_id = participants
-                        .first()
-                        .map(|p| p.user_id.as_str())
-                        .unwrap_or_else(|| ctx.user_id().unwrap_or("unknown"));
-                    let ai_scope = attributes
-                        .get("ai_scope")
-                        .map(|s| s.as_str())
-                        .unwrap_or("0");
-                    generate_ai_conversation_id(user_id, ai_scope)
-                }
-                ConversationType::System => {
-                    // 系统会话：system_id 从 attributes 或使用 tenant_id
-                    let system_id = attributes
-                        .get("system_id")
-                        .cloned()
-                        .unwrap_or_else(|| tenant_id.to_string());
-                    let scope = attributes.get("scope").cloned();
-                    generate_system_conversation_id(&system_id, scope)
-                }
-                ConversationType::Customer => {
-                    // 客服会话：customer_id 和 channel 从 attributes 获取
-                    let customer_id = attributes
-                        .get("customer_id")
-                        .cloned()
-                        .unwrap_or_else(|| Uuid::new_v4().to_string());
-                    let channel = attributes
-                        .get("channel")
-                        .cloned()
-                        .unwrap_or_else(|| "0".to_string());
-                    generate_customer_conversation_id(&customer_id, &channel)
-                }
-                ConversationType::Temp => generate_temp_conversation_id(),
-                ConversationType::Channel => {
-                    let Some(channel_id) = resolved_channel_route_id.as_deref() else {
-                        return Err(ErrorBuilder::new(
-                            ErrorCode::InvalidParameter,
-                            "channel conversation requires channel_id",
-                        )
-                        .build_error());
-                    };
-                    generate_channel_conversation_id(channel_id)
-                }
-                ConversationType::Broadcast => {
-                    let Some(broadcast_id) = resolved_channel_route_id.as_deref() else {
-                        return Err(ErrorBuilder::new(
-                            ErrorCode::InvalidParameter,
-                            "broadcast conversation requires broadcast_id",
-                        )
-                        .build_error());
-                    };
-                    generate_broadcast_conversation_id(broadcast_id)
-                }
-                ConversationType::Unspecified => {
-                    return Err(ErrorBuilder::new(
-                        ErrorCode::InvalidParameter,
-                        "conversation_type must be specified",
-                    )
-                    .build_error());
-                }
-            };
+            let conversation_id = generate_conversation_id(
+                ctx,
+                tenant_id,
+                conversation_type,
+                &participants,
+                &attributes,
+                resolved_channel_route_id.as_deref(),
+            )?;
 
             let session = Conversation {
                 tenant_id: tenant_id.to_string(),
@@ -693,6 +524,52 @@ impl<CR: ConversationRepository, PR: PresenceRepository, MP: MessageProvider>
             );
             Ok(session)
         }
+    }
+
+    /// 已存在的会话补齐缺失成员；单聊活跃时把本人带回列表。
+    async fn ensure_participants_on_existing(
+        &self,
+        ctx: &Context,
+        conversation_type: ConversationType,
+        existing_session: &Conversation,
+        participants: Vec<ConversationParticipant>,
+        requested_conversation_id: &str,
+    ) -> Result<()> {
+        debug!(
+            conversation_id = %requested_conversation_id,
+            participant_count = participants.len(),
+            "Conversation already exists, ensuring all participants are added"
+        );
+
+        // 获取需要添加的参与者（不在现有参与者列表中的）
+        let reopen_user = if conversation_type == ConversationType::Single
+            && existing_session.conversation_type == ConversationType::Single
+            && existing_session.lifecycle_state == ConversationLifecycleState::Active
+        {
+            member_read_viewer(ctx)
+        } else {
+            None
+        };
+        let participants_to_add =
+            participants_for_ensure(&existing_session.participants, participants, reopen_user);
+
+        if !participants_to_add.is_empty() {
+            debug!(
+                conversation_id = %requested_conversation_id,
+                new_participants = participants_to_add.len(),
+                "Adding new participants to existing session"
+            );
+            self.conversation_repo
+                .manage_participants(
+                    ctx,
+                    requested_conversation_id,
+                    &participants_to_add,
+                    &[],
+                    &[],
+                )
+                .await?;
+        }
+        Ok(())
     }
 
     /// 获取会话（业务逻辑）
@@ -1266,6 +1143,188 @@ where
             cursor, limit, fetched,
         ))
     }
+}
+
+/// 频道/广播会话的路由 ID 与落库的 channel_id（单聊恒为空）。
+fn resolve_channel_route(
+    conversation_type: ConversationType,
+    attributes: &HashMap<String, String>,
+    stored_channel_id: &str,
+) -> Result<(Option<String>, String)> {
+    let resolved_channel_route_id = match conversation_type {
+        ConversationType::Channel => Some(required_route_id(
+            &attributes,
+            "channel_id",
+            Some(stored_channel_id),
+            "channel",
+        )?),
+        ConversationType::Broadcast => Some(required_route_id(
+            &attributes,
+            "broadcast_id",
+            Some(stored_channel_id),
+            "broadcast",
+        )?),
+        _ => None,
+    };
+    let normalized_channel_id = match conversation_type {
+        ConversationType::Single => String::new(),
+        ConversationType::Channel | ConversationType::Broadcast => {
+            resolved_channel_route_id.clone().unwrap_or_default()
+        }
+        _ => stored_channel_id.to_string(),
+    };
+    Ok((resolved_channel_route_id, normalized_channel_id))
+}
+
+/// 未指定 conversation_id 时按会话类型生成。
+fn generate_conversation_id(
+    ctx: &Context,
+    tenant_id: &str,
+    conversation_type: ConversationType,
+    participants: &[ConversationParticipant],
+    attributes: &HashMap<String, String>,
+    resolved_channel_route_id: Option<&str>,
+) -> Result<String> {
+    let conversation_id = match conversation_type {
+        ConversationType::Single => {
+            // 单聊：从参与者中提取两个用户ID，使用 generate_single_chat_conversation_id
+            if participants.len() != 2 {
+                return Err(ErrorBuilder::new(
+                    ErrorCode::InvalidParameter,
+                    format!(
+                        "single chat must have exactly 2 participants, got {}",
+                        participants.len()
+                    ),
+                )
+                .build_error());
+            }
+            let user1 = &participants[0].user_id;
+            let user2 = &participants[1].user_id;
+            generate_single_chat_conversation_id(user1, user2)
+        }
+        ConversationType::Group => {
+            // 群聊：使用 UUID 作为 group_id，或从 attributes 中获取
+            let group_id = attributes
+                .get("group_id")
+                .cloned()
+                .unwrap_or_else(|| Uuid::new_v4().to_string());
+            generate_group_conversation_id(&group_id)
+        }
+        ConversationType::Ai => {
+            // AI 助手：从参与者中提取用户ID，ai_scope 从 attributes 或默认值
+            let user_id = participants
+                .first()
+                .map(|p| p.user_id.as_str())
+                .unwrap_or_else(|| ctx.user_id().unwrap_or("unknown"));
+            let ai_scope = attributes
+                .get("ai_scope")
+                .map(|s| s.as_str())
+                .unwrap_or("0");
+            generate_ai_conversation_id(user_id, ai_scope)
+        }
+        ConversationType::System => {
+            // 系统会话：system_id 从 attributes 或使用 tenant_id
+            let system_id = attributes
+                .get("system_id")
+                .cloned()
+                .unwrap_or_else(|| tenant_id.to_string());
+            let scope = attributes.get("scope").cloned();
+            generate_system_conversation_id(&system_id, scope)
+        }
+        ConversationType::Customer => {
+            // 客服会话：customer_id 和 channel 从 attributes 获取
+            let customer_id = attributes
+                .get("customer_id")
+                .cloned()
+                .unwrap_or_else(|| Uuid::new_v4().to_string());
+            let channel = attributes
+                .get("channel")
+                .cloned()
+                .unwrap_or_else(|| "0".to_string());
+            generate_customer_conversation_id(&customer_id, &channel)
+        }
+        ConversationType::Temp => generate_temp_conversation_id(),
+        ConversationType::Channel => {
+            let Some(channel_id) = resolved_channel_route_id else {
+                return Err(ErrorBuilder::new(
+                    ErrorCode::InvalidParameter,
+                    "channel conversation requires channel_id",
+                )
+                .build_error());
+            };
+            generate_channel_conversation_id(channel_id)
+        }
+        ConversationType::Broadcast => {
+            let Some(broadcast_id) = resolved_channel_route_id else {
+                return Err(ErrorBuilder::new(
+                    ErrorCode::InvalidParameter,
+                    "broadcast conversation requires broadcast_id",
+                )
+                .build_error());
+            };
+            generate_broadcast_conversation_id(broadcast_id)
+        }
+        ConversationType::Unspecified => {
+            return Err(ErrorBuilder::new(
+                ErrorCode::InvalidParameter,
+                "conversation_type must be specified",
+            )
+            .build_error());
+        }
+    };
+    Ok(conversation_id)
+}
+
+/// 用存储里取到的最后一条消息补全会话摘要。
+fn apply_last_message(summary: &mut ConversationSummary, last_msg: &Message) {
+    summary.last_message_id = Some(last_msg.server_id.clone());
+
+    let last_message_at = last_msg.created_at;
+    summary.last_message_time = if last_message_at > 0 {
+        chrono::Utc.timestamp_millis_opt(last_message_at).single()
+    } else {
+        None
+    };
+
+    summary.last_sender_id = Some(last_msg.sender_id.clone());
+    summary.last_message_type = Some(last_msg.message_type() as i32);
+
+    summary.last_content_type = last_msg
+        .content
+        .as_ref()
+        .and_then(|mc| mc.content.as_ref().map(content_type_label));
+    summary.last_message_preview = last_message_preview_text(last_msg);
+
+    // 更新 server_cursor_ts 为最后消息的毫秒时间戳
+    if last_message_at > 0 {
+        summary.server_cursor_ts = Some(last_message_at);
+    }
+}
+
+fn content_type_label(content: &Content) -> String {
+    match content {
+        Content::Text(_) => "text",
+        Content::Image(_) => "image",
+        Content::Video(_) => "video",
+        Content::Audio(_) => "audio",
+        Content::File(_) => "file",
+        Content::Location(_) => "location",
+        Content::Card(_) => "card",
+        Content::Sticker(_) => "sticker",
+        Content::Emoji(_) => "emoji",
+        Content::Quote(_) => "quote",
+        Content::LinkCard(_) => "link_card",
+        Content::Forward(_) => "forward",
+        Content::Thread(_) => "thread",
+        Content::AppCard(_) => "app_card",
+        Content::RichText(_) => "rich_text",
+        Content::ImageGroup(_) => "image_group",
+        Content::System(_) => "system",
+        Content::Notification(_) => "notification",
+        Content::Custom(_) => "custom",
+        Content::Placeholder(_) => "placeholder",
+    }
+    .to_string()
 }
 
 fn valid_conversation_summary_id(conversation_id: &str) -> bool {

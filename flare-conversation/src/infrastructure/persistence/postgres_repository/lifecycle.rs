@@ -285,125 +285,144 @@ pub(super) async fn delete_conversation(
 ) -> Result<()> {
     let tenant_id = required_tenant(ctx)?;
     if hard_delete {
-        // 物理删除：消息/事件与元数据一并清理，避免同 conversation_id 重建后 sync 拉回旧历史。
-        let mut tx = repo
-            .pool
-            .begin()
-            .await
-            .map_err(|e| map_infra_error(e, ErrorCode::DatabaseError, "begin transaction"))?;
+        hard_delete_conversation(repo, tenant_id, conversation_id).await?;
+    } else {
+        soft_delete_conversation(repo, ctx, tenant_id, conversation_id).await?;
+    }
 
-        for stmt in [
-            "DELETE FROM pinned_messages WHERE tenant_id = $1 AND conversation_id = $2",
-            "DELETE FROM marked_messages WHERE tenant_id = $1 AND conversation_id = $2",
-            "DELETE FROM events WHERE tenant_id = $1 AND conversation_id = $2",
-            "DELETE FROM messages WHERE tenant_id = $1 AND conversation_id = $2",
-        ] {
-            sqlx::query(stmt)
-                .bind(tenant_id)
-                .bind(conversation_id)
-                .execute(&mut *tx)
-                .await
-                .map_err(|e| {
-                    map_infra_error(
-                        e,
-                        ErrorCode::DatabaseError,
-                        "Failed to purge conversation messages",
-                    )
-                })?;
-        }
+    debug!(conversation_id = %conversation_id, hard_delete = hard_delete, "Conversation deleted");
+    Ok(())
+}
 
-        sqlx::query("DELETE FROM conversations WHERE tenant_id = $1 AND conversation_id = $2")
+async fn hard_delete_conversation(
+    repo: &PostgresConversationRepository,
+    tenant_id: &str,
+    conversation_id: &str,
+) -> Result<()> {
+    // 物理删除：消息/事件与元数据一并清理，避免同 conversation_id 重建后 sync 拉回旧历史。
+    let mut tx = repo
+        .pool
+        .begin()
+        .await
+        .map_err(|e| map_infra_error(e, ErrorCode::DatabaseError, "begin transaction"))?;
+
+    for stmt in [
+        "DELETE FROM pinned_messages WHERE tenant_id = $1 AND conversation_id = $2",
+        "DELETE FROM marked_messages WHERE tenant_id = $1 AND conversation_id = $2",
+        "DELETE FROM events WHERE tenant_id = $1 AND conversation_id = $2",
+        "DELETE FROM messages WHERE tenant_id = $1 AND conversation_id = $2",
+    ] {
+        sqlx::query(stmt)
             .bind(tenant_id)
             .bind(conversation_id)
             .execute(&mut *tx)
             .await
             .map_err(|e| {
-                map_infra_error(e, ErrorCode::DatabaseError, "Failed to delete conversation")
+                map_infra_error(
+                    e,
+                    ErrorCode::DatabaseError,
+                    "Failed to purge conversation messages",
+                )
             })?;
+    }
 
-        tx.commit().await.map_err(|e| {
-            map_infra_error(
-                e,
-                ErrorCode::DatabaseError,
-                "commit conversation hard delete",
-            )
-        })?;
-    } else {
-        // 用户侧软删除：只隐藏当前用户的会话视图，并把消息同步游标推进到当前尾部。
-        // 这保留全局会话与对端视图；同一用户重新加入/重建会话后不会重新拉回删除前历史。
-        //
-        // 本人列表的未读清零，清到的位置记在参与者行的 last_sync_seq（只有这里写它），
-        // 本人未读一律从它之后算。已读位置 last_read_seq 不动：它是别人看到的已读
-        // （单聊 peer_read_seq、群已读摘要与名单），隐藏不是读过。删好友、拉黑在实现上
-        // 就是隐藏主动方这一侧，推高它等于把「全部已读」和这个动作一起告诉对方。
-        let user_id = require_user_id(ctx)?;
-        let mut tx = repo.pool.begin().await.map_err(|e| {
-            map_infra_error(
-                e,
-                ErrorCode::DatabaseError,
-                "begin conversation soft delete",
-            )
-        })?;
-
-        sqlx::query(
-            r#"
-            WITH tail AS (
-                -- 与会话列表同一个尾部：会话行的 last_message_seq 由消费者异步推进，可能
-                -- 落后于已落库的消息，取两者较大者（索引末端，不是全表扫）。
-                SELECT GREATEST(
-                    COALESCE(c.last_message_seq, 0),
-                    COALESCE((
-                        SELECT MAX(m.seq) FROM messages m
-                        WHERE m.tenant_id = c.tenant_id AND m.conversation_id = c.conversation_id
-                    ), 0)
-                ) AS max_seq
-                FROM conversations c
-                WHERE c.tenant_id = $1 AND c.conversation_id = $2
-            ),
-            participant AS (
-                UPDATE conversation_participants sp
-                SET
-                    is_deleted = TRUE,
-                    is_archived = FALSE,
-                    draft = NULL,
-                    unread_count = 0,
-                    last_sync_seq = GREATEST(COALESCE(sp.last_sync_seq, 0), (SELECT max_seq FROM tail)),
-                    updated_at = CURRENT_TIMESTAMP
-                WHERE sp.tenant_id = $1
-                  AND sp.conversation_id = $2
-                  AND sp.user_id = $3
-                RETURNING (SELECT max_seq FROM tail) AS max_seq
-            )
-            INSERT INTO user_sync_cursor (
-                tenant_id, user_id, conversation_id, last_synced_seq, last_synced_ts, updated_at
-            )
-            SELECT $1, $3, $2, GREATEST(COALESCE(max_seq, 0), 0), (EXTRACT(EPOCH FROM CURRENT_TIMESTAMP) * 1000)::BIGINT, CURRENT_TIMESTAMP
-            FROM participant
-            ON CONFLICT (tenant_id, user_id, conversation_id)
-            DO UPDATE SET
-                last_synced_seq = GREATEST(COALESCE(user_sync_cursor.last_synced_seq, 0), EXCLUDED.last_synced_seq),
-                last_synced_ts = GREATEST(COALESCE(user_sync_cursor.last_synced_ts, 0), EXCLUDED.last_synced_ts),
-                updated_at = CURRENT_TIMESTAMP
-            "#,
-        )
+    sqlx::query("DELETE FROM conversations WHERE tenant_id = $1 AND conversation_id = $2")
         .bind(tenant_id)
         .bind(conversation_id)
-        .bind(&user_id)
         .execute(&mut *tx)
         .await
         .map_err(|e| {
-            map_infra_error(e, ErrorCode::DatabaseError, "Failed to soft delete conversation")
+            map_infra_error(e, ErrorCode::DatabaseError, "Failed to delete conversation")
         })?;
 
-        tx.commit().await.map_err(|e| {
-            map_infra_error(
-                e,
-                ErrorCode::DatabaseError,
-                "commit conversation soft delete",
-            )
-        })?;
-    }
+    tx.commit().await.map_err(|e| {
+        map_infra_error(
+            e,
+            ErrorCode::DatabaseError,
+            "commit conversation hard delete",
+        )
+    })?;
+    Ok(())
+}
 
-    debug!(conversation_id = %conversation_id, hard_delete = hard_delete, "Conversation deleted");
+async fn soft_delete_conversation(
+    repo: &PostgresConversationRepository,
+    ctx: &flare_im_server_runtime::context::Context,
+    tenant_id: &str,
+    conversation_id: &str,
+) -> Result<()> {
+    // 用户侧软删除：只隐藏当前用户的会话视图，并把消息同步游标推进到当前尾部。
+    // 这保留全局会话与对端视图；同一用户重新加入/重建会话后不会重新拉回删除前历史。
+    //
+    // 本人列表的未读清零，清到的位置记在参与者行的 last_sync_seq（只有这里写它），
+    // 本人未读一律从它之后算。已读位置 last_read_seq 不动：它是别人看到的已读
+    // （单聊 peer_read_seq、群已读摘要与名单），隐藏不是读过。删好友、拉黑在实现上
+    // 就是隐藏主动方这一侧，推高它等于把「全部已读」和这个动作一起告诉对方。
+    let user_id = require_user_id(ctx)?;
+    let mut tx = repo.pool.begin().await.map_err(|e| {
+        map_infra_error(
+            e,
+            ErrorCode::DatabaseError,
+            "begin conversation soft delete",
+        )
+    })?;
+
+    sqlx::query(
+        r#"
+        WITH tail AS (
+            -- 与会话列表同一个尾部：会话行的 last_message_seq 由消费者异步推进，可能
+            -- 落后于已落库的消息，取两者较大者（索引末端，不是全表扫）。
+            SELECT GREATEST(
+                COALESCE(c.last_message_seq, 0),
+                COALESCE((
+                    SELECT MAX(m.seq) FROM messages m
+                    WHERE m.tenant_id = c.tenant_id AND m.conversation_id = c.conversation_id
+                ), 0)
+            ) AS max_seq
+            FROM conversations c
+            WHERE c.tenant_id = $1 AND c.conversation_id = $2
+        ),
+        participant AS (
+            UPDATE conversation_participants sp
+            SET
+                is_deleted = TRUE,
+                is_archived = FALSE,
+                draft = NULL,
+                unread_count = 0,
+                last_sync_seq = GREATEST(COALESCE(sp.last_sync_seq, 0), (SELECT max_seq FROM tail)),
+                updated_at = CURRENT_TIMESTAMP
+            WHERE sp.tenant_id = $1
+              AND sp.conversation_id = $2
+              AND sp.user_id = $3
+            RETURNING (SELECT max_seq FROM tail) AS max_seq
+        )
+        INSERT INTO user_sync_cursor (
+            tenant_id, user_id, conversation_id, last_synced_seq, last_synced_ts, updated_at
+        )
+        SELECT $1, $3, $2, GREATEST(COALESCE(max_seq, 0), 0), (EXTRACT(EPOCH FROM CURRENT_TIMESTAMP) * 1000)::BIGINT, CURRENT_TIMESTAMP
+        FROM participant
+        ON CONFLICT (tenant_id, user_id, conversation_id)
+        DO UPDATE SET
+            last_synced_seq = GREATEST(COALESCE(user_sync_cursor.last_synced_seq, 0), EXCLUDED.last_synced_seq),
+            last_synced_ts = GREATEST(COALESCE(user_sync_cursor.last_synced_ts, 0), EXCLUDED.last_synced_ts),
+            updated_at = CURRENT_TIMESTAMP
+        "#,
+    )
+    .bind(tenant_id)
+    .bind(conversation_id)
+    .bind(&user_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(|e| {
+        map_infra_error(e, ErrorCode::DatabaseError, "Failed to soft delete conversation")
+    })?;
+
+    tx.commit().await.map_err(|e| {
+        map_infra_error(
+            e,
+            ErrorCode::DatabaseError,
+            "commit conversation soft delete",
+        )
+    })?;
     Ok(())
 }

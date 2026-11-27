@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use flare_im_server_runtime::auth::SignedContextVerifier;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
+use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 
 use crate::application::ConversationAdminQueryHandler;
@@ -70,6 +71,86 @@ pub async fn initialize(
     );
 
     // 3. 创建 PostgreSQL 连接池（可选）
+    let postgres_pool = connect_postgres(&conversation_config).await?;
+
+    // 管理员只读仓储与会话仓储共用连接池，不另开连接。
+    let admin_repository = Arc::new(PostgresConversationAdminRepository::new(Arc::clone(
+        &postgres_pool,
+    )));
+
+    // 4. 创建会话仓储（硬切到 Postgres，会话元数据必须来自持久化读模型）
+    let conversation_repo =
+        build_conversation_repo(app_config, postgres_pool, conversation_config.clone())?;
+
+    // 5. 创建在线状态仓储
+    let presence_repo: Arc<RedisPresenceRepository> = Arc::new(RedisPresenceRepository::new(
+        redis_client.clone(),
+        conversation_config.clone(),
+    ));
+
+    // 6. 创建消息提供者（可选）
+    let message_provider: Option<Arc<StorageReaderClient>> =
+        Some(Arc::new(build_storage_reader_provider().await?));
+
+    // 7. 构建领域配置
+    let domain_config = ConversationDomainConfig::new(conversation_config.recent_message_limit);
+
+    // 8. 构建领域服务（使用泛型参数以获得更好的性能）
+    let domain_service = Arc::new(ConversationDomainService::new(
+        conversation_repo.clone(),
+        presence_repo.clone(),
+        message_provider.clone(),
+        domain_config,
+    ));
+
+    // 8. 构建命令处理器
+    let command_handler = Arc::new(ConversationCommandHandler::new(domain_service.clone()));
+
+    // 9. 构建查询处理器
+    let query_handler = Arc::new(ConversationQueryHandler::new(
+        conversation_repo,
+        message_provider,
+        domain_service.clone(),
+    ));
+
+    // 10. 构建 gRPC 处理器
+    let purge_verifier = purge_verifier_from_env()?;
+    let roster_policy_endpoint = flare_im_core_service_kit::roster_policy::endpoint_from_env();
+    if roster_policy_endpoint.is_none() {
+        tracing::warn!(
+            "{} is unset; rosters of externally managed groups stay hidden",
+            flare_im_core_service_kit::roster_policy::ENDPOINT_ENV
+        );
+    }
+    let grpc_handler = ConversationGrpcHandler::new(command_handler, query_handler)
+        .with_purge_verifier(purge_verifier)
+        .with_trusted_integrations(
+            flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals::from_env(
+            ),
+        )
+        .with_roster_policy_endpoint(roster_policy_endpoint)
+        .with_external_roster_business_types(
+            flare_im_core_service_kit::roster_policy::external_business_types_from_env(),
+        );
+    let staff_verifier = admin_staff_verifier()?;
+    let admin_handler = ConversationAdminGrpcHandler::new(
+        Arc::new(ConversationAdminQueryHandler::new(admin_repository)),
+        staff_verifier,
+    );
+
+    let (read_receipt_consumer, conversation_ensure_consumer) =
+        build_mq_consumers(&conversation_config, &domain_service).await;
+
+    Ok(ApplicationContext {
+        handler: grpc_handler,
+        admin_handler,
+        read_receipt_consumer,
+        conversation_ensure_consumer,
+    })
+}
+
+/// 连接 PostgreSQL；会话服务没有 Postgres 配置就拒绝启动。
+async fn connect_postgres(conversation_config: &ConversationConfig) -> Result<Arc<PgPool>> {
     let postgres_pool = if let Some(ref postgres_url) = conversation_config.postgres_url {
         let max_connections = conversation_config.postgres_max_connections.max(1);
         let min_connections = conversation_config
@@ -103,15 +184,17 @@ pub async fn initialize(
         )
         .build_error());
     };
+    Ok(postgres_pool)
+}
 
-    // 管理员只读仓储与会话仓储共用连接池，不另开连接。
-    let admin_repository = Arc::new(PostgresConversationAdminRepository::new(Arc::clone(
-        &postgres_pool,
-    )));
-
-    // 4. 创建会话仓储（硬切到 Postgres，会话元数据必须来自持久化读模型）
+/// 会话仓储（硬切到 Postgres，会话元数据必须来自持久化读模型）。
+fn build_conversation_repo(
+    app_config: &flare_im_core_service_kit::config::FlareAppConfig,
+    postgres_pool: Arc<PgPool>,
+    conversation_config: Arc<ConversationConfig>,
+) -> Result<Arc<PostgresConversationRepository>> {
     let mut conversation_repo =
-        PostgresConversationRepository::new(postgres_pool, conversation_config.clone());
+        PostgresConversationRepository::new(postgres_pool, conversation_config);
     // storage-reader 读消息热缓存时，清除历史要在同一个 Redis 上失效被删的消息。
     if let Some(cache_url) = RedisMessageCacheInvalidator::storage_reader_redis_url(app_config) {
         let cache_client = redis::Client::open(cache_url).map_err(|e| {
@@ -126,102 +209,39 @@ pub async fn initialize(
             RedisMessageCacheInvalidator::new(Arc::new(cache_client)),
         ));
     }
-    let conversation_repo = Arc::new(conversation_repo);
+    Ok(Arc::new(conversation_repo))
+}
 
-    // 5. 创建在线状态仓储
-    let presence_repo: Arc<RedisPresenceRepository> = Arc::new(RedisPresenceRepository::new(
-        redis_client.clone(),
-        conversation_config.clone(),
-    ));
-
-    // 6. 创建消息提供者（可选）
-    let message_provider: Option<Arc<StorageReaderClient>> = {
-        use flare_im_core_contracts::service_names::{STORAGE_READER, get_service_name};
-        let storage_reader_service = get_service_name(STORAGE_READER);
-        let explicit_url = storage_reader_url(
-            std::env::var("FLARE_CORE_CONVERSATION_STORAGE_READER_SERVICE_URL").ok(),
-            std::env::var("FLARE_CORE_STORAGE_READER_GRPC_ADDR").ok(),
-        )?;
-        let discover_name = storage_reader_service.clone();
-        let provider =
-            build_message_provider(explicit_url, storage_reader_service, async move || {
-                flare_im_core_service_kit::discovery::create_discover(&discover_name)
-                    .await
-                    .map_err(|e| {
-                        ErrorBuilder::new(
-                            ErrorCode::NetworkError,
-                            format!(
-                                "Failed to create storage reader service discover for {}: {}",
-                                discover_name, e
-                            ),
-                        )
-                        .build_error()
-                    })
-            })
-            .await?;
-
-        Some(Arc::new(provider))
-    };
-
-    // 7. 构建领域配置
-    let domain_config = ConversationDomainConfig::new(conversation_config.recent_message_limit);
-
-    // 8. 构建领域服务（使用泛型参数以获得更好的性能）
-    let domain_service = Arc::new(ConversationDomainService::new(
-        conversation_repo.clone(),
-        presence_repo.clone(),
-        message_provider.clone(),
-        domain_config,
-    ));
-
-    // 8. 构建命令处理器
-    let command_handler = Arc::new(ConversationCommandHandler::new(domain_service.clone()));
-
-    // 9. 构建查询处理器
-    let query_handler = Arc::new(ConversationQueryHandler::new(
-        conversation_repo,
-        message_provider,
-        domain_service.clone(),
-    ));
-
-    // 10. 构建 gRPC 处理器
-    // PurgeConversationHistory 逐 RPC 验受信业务集成服务的签名；没配公钥时该 RPC fail closed。
-    let purge_verifier = match std::env::var("FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY") {
-        Ok(material) => Some(
-            SignedContextVerifier::from_public_key(&material).map_err(|_| {
+/// 消息提供者：固定地址优先，否则走服务发现。
+async fn build_storage_reader_provider() -> Result<StorageReaderClient> {
+    use flare_im_core_contracts::service_names::{STORAGE_READER, get_service_name};
+    let storage_reader_service = get_service_name(STORAGE_READER);
+    let explicit_url = storage_reader_url(
+        std::env::var("FLARE_CORE_CONVERSATION_STORAGE_READER_SERVICE_URL").ok(),
+        std::env::var("FLARE_CORE_STORAGE_READER_GRPC_ADDR").ok(),
+    )?;
+    let discover_name = storage_reader_service.clone();
+    let provider = build_message_provider(explicit_url, storage_reader_service, async move || {
+        flare_im_core_service_kit::discovery::create_discover(&discover_name)
+            .await
+            .map_err(|e| {
                 ErrorBuilder::new(
-                    ErrorCode::ConfigurationError,
-                    "invalid FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY for conversation",
+                    ErrorCode::NetworkError,
+                    format!(
+                        "Failed to create storage reader service discover for {}: {}",
+                        discover_name, e
+                    ),
                 )
                 .build_error()
-            })?,
-        ),
-        Err(_) => {
-            tracing::warn!(
-                "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY is missing; PurgeConversationHistory fails closed"
-            );
-            None
-        }
-    };
-    let roster_policy_endpoint = flare_im_core_service_kit::roster_policy::endpoint_from_env();
-    if roster_policy_endpoint.is_none() {
-        tracing::warn!(
-            "{} is unset; rosters of externally managed groups stay hidden",
-            flare_im_core_service_kit::roster_policy::ENDPOINT_ENV
-        );
-    }
-    let grpc_handler = ConversationGrpcHandler::new(command_handler, query_handler)
-        .with_purge_verifier(purge_verifier)
-        .with_trusted_integrations(
-            flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals::from_env(
-            ),
-        )
-        .with_roster_policy_endpoint(roster_policy_endpoint)
-        .with_external_roster_business_types(
-            flare_im_core_service_kit::roster_policy::external_business_types_from_env(),
-        );
-    // 管理员只读只认网关 admin 分区签的 Staff `x-flare-ctx`（Cell 公钥集，Staff 钉死
-    // kid=gateway）；没配公钥时 fail closed（UNAUTHENTICATED）。
+            })
+    })
+    .await?;
+    Ok(provider)
+}
+
+/// 管理员只读只认网关 admin 分区签的 Staff `x-flare-ctx`（Cell 公钥集，Staff 钉死
+/// kid=gateway）；没配公钥时 fail closed（UNAUTHENTICATED）。
+fn admin_staff_verifier() -> Result<Option<SignedContextVerifier>> {
     let staff_verifier = match SignedContextVerifier::from_env_optional(
         flare_im_core_service_kit::env_registry::CORE_ENV,
     ) {
@@ -244,17 +264,49 @@ pub async fn initialize(
             .build_error());
         }
     };
-    let admin_handler = ConversationAdminGrpcHandler::new(
-        Arc::new(ConversationAdminQueryHandler::new(admin_repository)),
-        staff_verifier,
-    );
+    Ok(staff_verifier)
+}
 
+/// PurgeConversationHistory 逐 RPC 验受信业务集成服务的签名；没配公钥时该 RPC fail closed。
+fn purge_verifier_from_env() -> Result<Option<SignedContextVerifier>> {
+    let purge_verifier = match std::env::var("FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY") {
+        Ok(material) => Some(
+            SignedContextVerifier::from_public_key(&material).map_err(|_| {
+                ErrorBuilder::new(
+                    ErrorCode::ConfigurationError,
+                    "invalid FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY for conversation",
+                )
+                .build_error()
+            })?,
+        ),
+        Err(_) => {
+            tracing::warn!(
+                "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY is missing; PurgeConversationHistory fails closed"
+            );
+            None
+        }
+    };
+    Ok(purge_verifier)
+}
+
+/// 配了 MQ 才建已读回执与会话确保消费者；初始化失败只告警跳过。
+async fn build_mq_consumers(
+    conversation_config: &ConversationConfig,
+    domain_service: &Arc<
+        ConversationDomainService<
+            PostgresConversationRepository,
+            RedisPresenceRepository,
+            StorageReaderClient,
+        >,
+    >,
+) -> (
+    Option<ReadReceiptEventConsumer>,
+    Option<ConversationEnsureEventConsumer>,
+) {
     let mq_consumers_enabled =
         conversation_config.mq_backend == "kafka" || conversation_config.jetstream_url.is_some();
     let read_receipt_consumer = if mq_consumers_enabled {
-        match ReadReceiptEventConsumer::new(conversation_config.as_ref(), domain_service.clone())
-            .await
-        {
+        match ReadReceiptEventConsumer::new(conversation_config, domain_service.clone()).await {
             Ok(c) => Some(c),
             Err(e) => {
                 tracing::warn!(error = %e, "ReadReceipt JetStream consumer init failed, skipping");
@@ -266,11 +318,8 @@ pub async fn initialize(
     };
 
     let conversation_ensure_consumer = if mq_consumers_enabled {
-        match ConversationEnsureEventConsumer::new(
-            conversation_config.as_ref(),
-            domain_service.clone(),
-        )
-        .await
+        match ConversationEnsureEventConsumer::new(conversation_config, domain_service.clone())
+            .await
         {
             Ok(c) => Some(c),
             Err(e) => {
@@ -281,13 +330,7 @@ pub async fn initialize(
     } else {
         None
     };
-
-    Ok(ApplicationContext {
-        handler: grpc_handler,
-        admin_handler,
-        read_receipt_consumer,
-        conversation_ensure_consumer,
-    })
+    (read_receipt_consumer, conversation_ensure_consumer)
 }
 
 /// Storage Reader 的固定地址只认一个变量：`FLARE_CORE_CONVERSATION_STORAGE_READER_SERVICE_URL`（见

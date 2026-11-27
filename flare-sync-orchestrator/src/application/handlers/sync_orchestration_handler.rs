@@ -426,38 +426,8 @@ where
         user_id: &str,
         req: MultiConversationSync,
     ) -> Result<MultiConversationSyncRes, FlareError> {
-        if req.conversation_ids.len() > MAX_MULTI_SYNC_CONVERSATIONS {
-            return Err(ErrorBuilder::new(
-                ErrorCode::InvalidParameter,
-                "multi sync supports at most 100 conversation IDs",
-            )
-            .build_error());
-        }
         let limit = req.limit_per_conversation.clamp(1, 500);
-        let targets: Vec<(String, i64)> = req
-            .conversation_ids
-            .iter()
-            .filter(|cid| !cid.trim().is_empty())
-            .map(|cid| {
-                let after = req
-                    .last_conversation_seq_per_conversation
-                    .get(cid)
-                    .copied()
-                    .unwrap_or(0) as i64;
-                (cid.clone(), after)
-            })
-            .collect();
-        let mut unique_ids = HashSet::with_capacity(targets.len());
-        if targets
-            .iter()
-            .any(|(cid, _)| !unique_ids.insert(cid.as_str()))
-        {
-            return Err(ErrorBuilder::new(
-                ErrorCode::InvalidParameter,
-                "multi sync conversation IDs must be unique",
-            )
-            .build_error());
-        }
+        let targets = multi_sync_targets(&req)?;
         // Preflight the complete batch before touching Reader or any message head.
         // One unauthorized ID rejects the batch with the same public error as a missing ID.
         let virtual_inboxes: Vec<bool> =
@@ -536,31 +506,7 @@ where
             .try_collect()
             .await?;
 
-        let mut slices = Vec::with_capacity(query_results.len());
-        let mut max_seq_per_conversation = HashMap::new();
-        let mut has_more = false;
-        for (cid, page) in query_results {
-            let slice_has_more = page.has_more;
-            if page.has_more {
-                has_more = true;
-            }
-            let max_seq = page.max_seq;
-            max_seq_per_conversation.insert(cid.clone(), max_seq);
-            slices.push(flare_proto::common::ConversationSyncSlice {
-                conversation_id: cid,
-                items: page.items,
-                max_conversation_seq: max_seq,
-                next_cursor: page.next_cursor,
-                has_more: slice_has_more,
-            });
-        }
-
-        Ok(MultiConversationSyncRes {
-            slices,
-            max_conversation_seq_per_conversation: max_seq_per_conversation,
-            has_more,
-            hints: None,
-        })
+        Ok(multi_sync_res_from_pages(query_results))
     }
 
     async fn conversations_sync(
@@ -1046,6 +992,72 @@ where
             cursor: Some(out),
             hints: None,
         })
+    }
+}
+
+/// 校验批量同步请求并展开为 (会话, 起始 seq)；超量或重复 ID 整批拒绝。
+fn multi_sync_targets(req: &MultiConversationSync) -> Result<Vec<(String, i64)>, FlareError> {
+    if req.conversation_ids.len() > MAX_MULTI_SYNC_CONVERSATIONS {
+        return Err(ErrorBuilder::new(
+            ErrorCode::InvalidParameter,
+            "multi sync supports at most 100 conversation IDs",
+        )
+        .build_error());
+    }
+    let targets: Vec<(String, i64)> = req
+        .conversation_ids
+        .iter()
+        .filter(|cid| !cid.trim().is_empty())
+        .map(|cid| {
+            let after = req
+                .last_conversation_seq_per_conversation
+                .get(cid)
+                .copied()
+                .unwrap_or(0) as i64;
+            (cid.clone(), after)
+        })
+        .collect();
+    let mut unique_ids = HashSet::with_capacity(targets.len());
+    if targets
+        .iter()
+        .any(|(cid, _)| !unique_ids.insert(cid.as_str()))
+    {
+        return Err(ErrorBuilder::new(
+            ErrorCode::InvalidParameter,
+            "multi sync conversation IDs must be unique",
+        )
+        .build_error());
+    }
+    Ok(targets)
+}
+
+fn multi_sync_res_from_pages(
+    query_results: Vec<(String, ContiguousSyncPage)>,
+) -> MultiConversationSyncRes {
+    let mut slices = Vec::with_capacity(query_results.len());
+    let mut max_seq_per_conversation = HashMap::new();
+    let mut has_more = false;
+    for (cid, page) in query_results {
+        let slice_has_more = page.has_more;
+        if page.has_more {
+            has_more = true;
+        }
+        let max_seq = page.max_seq;
+        max_seq_per_conversation.insert(cid.clone(), max_seq);
+        slices.push(flare_proto::common::ConversationSyncSlice {
+            conversation_id: cid,
+            items: page.items,
+            max_conversation_seq: max_seq,
+            next_cursor: page.next_cursor,
+            has_more: slice_has_more,
+        });
+    }
+
+    MultiConversationSyncRes {
+        slices,
+        max_conversation_seq_per_conversation: max_seq_per_conversation,
+        has_more,
+        hints: None,
     }
 }
 

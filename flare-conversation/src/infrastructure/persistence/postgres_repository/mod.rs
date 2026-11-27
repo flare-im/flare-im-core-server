@@ -373,61 +373,13 @@ impl PostgresConversationRepository {
 
         // 真实成员数：按会话 COUNT 聚合（索引扫描，不把 O(成员) 行拉回应用层）。预览与人数都按
         // 成员口径：隐藏了会话的人仍在群里，只是本人列表里看不到这个会话。
-        let count_rows = sqlx::query(
-            r#"
-            SELECT cp.conversation_id::text AS conversation_id, COUNT(*)::bigint AS member_count
-            FROM conversation_participants cp
-            WHERE cp.tenant_id = $1
-              AND cp.conversation_id = ANY($2)
-              AND cp.quit_at IS NULL
-            GROUP BY cp.conversation_id
-            "#,
-        )
-        .bind(tenant_id)
-        .bind(&need_participants)
-        .fetch_all(pool)
-        .await
-        .map_err(|e| map_infra_error(e, ErrorCode::DatabaseError, "count conversation members"))?;
-        let mut count_by_cid: HashMap<String, i64> = HashMap::new();
-        for row in count_rows {
-            count_by_cid.insert(row.get("conversation_id"), row.get("member_count"));
-        }
+        let count_by_cid =
+            count_members_by_conversation(pool, tenant_id, &need_participants).await?;
 
         let mut by_cid: HashMap<String, Vec<ConversationParticipant>> = HashMap::new();
-        for row in rows {
-            let cid: String = row.get("conversation_id");
-            let mut attributes: HashMap<String, String> = row
-                .get::<serde_json::Value, _>("attributes")
-                .as_object()
-                .map(|obj| {
-                    obj.iter()
-                        .map(|(k, v)| {
-                            (
-                                k.clone(),
-                                v.as_str()
-                                    .map(ToOwned::to_owned)
-                                    .unwrap_or_else(|| v.to_string()),
-                            )
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
-            let nickname: String = row.get("nickname");
-            if !nickname.trim().is_empty() {
-                attributes.insert("nickname".to_string(), nickname);
-            }
-            by_cid
-                .entry(cid)
-                .or_default()
-                .push(ConversationParticipant {
-                    user_id: row.get("user_id"),
-                    roles: row.get::<Vec<String>, _>("roles"),
-                    muted: row.get("muted"),
-                    pinned: row.get("pinned"),
-                    attributes,
-                    visible_from_seq: row.get("visible_from_seq"),
-                    mention_only: row.get("mention_only"),
-                });
+        for row in &rows {
+            let (cid, participant) = preview_participant_from_row(row);
+            by_cid.entry(cid).or_default().push(participant);
         }
 
         for summary in summaries.iter_mut() {
@@ -454,6 +406,71 @@ impl PostgresConversationRepository {
 
         Ok(())
     }
+}
+
+/// 每个会话的在册成员数（未退出）。
+async fn count_members_by_conversation(
+    pool: &PgPool,
+    tenant_id: &str,
+    need_participants: &[String],
+) -> Result<HashMap<String, i64>> {
+    let count_rows = sqlx::query(
+        r#"
+        SELECT cp.conversation_id::text AS conversation_id, COUNT(*)::bigint AS member_count
+        FROM conversation_participants cp
+        WHERE cp.tenant_id = $1
+          AND cp.conversation_id = ANY($2)
+          AND cp.quit_at IS NULL
+        GROUP BY cp.conversation_id
+        "#,
+    )
+    .bind(tenant_id)
+    .bind(need_participants)
+    .fetch_all(pool)
+    .await
+    .map_err(|e| map_infra_error(e, ErrorCode::DatabaseError, "count conversation members"))?;
+    let mut count_by_cid: HashMap<String, i64> = HashMap::new();
+    for row in count_rows {
+        count_by_cid.insert(row.get("conversation_id"), row.get("member_count"));
+    }
+    Ok(count_by_cid)
+}
+
+/// 成员预览行 → (会话 ID, 成员)；昵称并进 attributes。
+fn preview_participant_from_row(row: &sqlx::postgres::PgRow) -> (String, ConversationParticipant) {
+    let cid: String = row.get("conversation_id");
+    let mut attributes: HashMap<String, String> = row
+        .get::<serde_json::Value, _>("attributes")
+        .as_object()
+        .map(|obj| {
+            obj.iter()
+                .map(|(k, v)| {
+                    (
+                        k.clone(),
+                        v.as_str()
+                            .map(ToOwned::to_owned)
+                            .unwrap_or_else(|| v.to_string()),
+                    )
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let nickname: String = row.get("nickname");
+    if !nickname.trim().is_empty() {
+        attributes.insert("nickname".to_string(), nickname);
+    }
+    (
+        cid,
+        ConversationParticipant {
+            user_id: row.get("user_id"),
+            roles: row.get::<Vec<String>, _>("roles"),
+            muted: row.get("muted"),
+            pinned: row.get("pinned"),
+            attributes,
+            visible_from_seq: row.get("visible_from_seq"),
+            mention_only: row.get("mention_only"),
+        },
+    )
 }
 
 /// 本仓储读写所用的租户：只取上下文。读接口经签名优先层（签名必带租户），会话管理接口按调用方

@@ -12,50 +12,80 @@ pub(super) async fn search_conversations(
 ) -> Result<(Vec<ConversationSummary>, usize)> {
     let tenant_id = required_tenant(ctx)?;
     let user_id = ctx.user_id();
+    let query = build_search_sql(user_id.is_some(), filters, sort);
+
+    // 执行查询（使用query而不是query_as，因为动态SQL构建）
+    let mut query_builder = sqlx::query(&query);
+
+    // 首先绑定 tenant_id（必需）
+    query_builder = query_builder.bind(tenant_id);
+
+    if let Some(uid) = user_id {
+        query_builder = query_builder.bind(tenant_id); // sp.tenant_id
+        query_builder = query_builder.bind(uid); // sp.user_id
+    }
+
+    // 绑定过滤器参数
+    for filter in filters {
+        if let Some(ref st) = filter.conversation_type {
+            query_builder = query_builder.bind(st.as_int());
+        }
+        if let Some(ref bt) = filter.business_type {
+            query_builder = query_builder.bind(bt);
+        }
+        if let Some(ref ls) = filter.lifecycle_state {
+            query_builder = query_builder.bind(ls.as_str());
+        }
+        if let Some(ref vis) = filter.visibility {
+            query_builder = query_builder.bind(vis.code());
+        }
+        if let Some(ref pid) = filter.participant_user_id {
+            query_builder = query_builder.bind(tenant_id); // sp2.tenant_id
+            query_builder = query_builder.bind(pid); // sp2.user_id
+        }
+    }
+
+    query_builder = query_builder.bind(limit as i64).bind(offset as i64);
+
+    let rows = query_builder.fetch_all(&*repo.pool).await.map_err(|e| {
+        map_infra_error(
+            e,
+            ErrorCode::DatabaseError,
+            "Failed to search conversations",
+        )
+    })?;
+
+    // 转换为ConversationSummary
+    let mut summaries: Vec<ConversationSummary> =
+        rows.iter().map(search_summary_from_row).collect();
+
+    if let Some(uid) = user_id {
+        PostgresConversationRepository::fill_single_chat_channel_ids(
+            &repo.pool,
+            tenant_id,
+            uid,
+            &mut summaries,
+        )
+        .await?;
+    }
+    PostgresConversationRepository::fill_member_preview(&repo.pool, tenant_id, &mut summaries)
+        .await?;
+    let total = count_search_results(repo, &query, tenant_id, user_id, filters).await;
+
+    Ok((summaries, total))
+}
+
+/// 按过滤与排序拼出搜索 SQL；占位符顺序与 `search_conversations` 的绑定顺序一致。
+fn build_search_sql(
+    has_user: bool,
+    filters: &[ConversationFilter],
+    sort: &[ConversationSort],
+) -> String {
     // 构建基础查询
-    let mut query = if user_id.is_some() {
-        String::from(
-            r#"
-        SELECT DISTINCT
-            s.conversation_id,
-            s.conversation_type,
-            s.business_type,
-            s.display_name,
-            s.attributes,
-            s.visibility,
-            s.lifecycle_state,
-            s.updated_at,
-            COALESCE(s.channel_id, '') as channel_id,
-            COALESCE(s.last_message_seq, 0) as last_message_seq,
-            COALESCE(sp.unread_count, 0) as unread_count,
-            -- 本人列表的已读位置（见 load_bootstrap）。
-            GREATEST(COALESCE(sp.last_read_seq, 0), COALESCE(sp.last_sync_seq, 0)) as last_read_seq
-        FROM conversations s
-        "#,
-        )
-    } else {
-        String::from(
-            r#"
-        SELECT DISTINCT
-            s.conversation_id,
-            s.conversation_type,
-            s.business_type,
-            s.display_name,
-            s.attributes,
-            s.visibility,
-            s.lifecycle_state,
-            s.updated_at,
-            COALESCE(s.channel_id, '') as channel_id,
-            COALESCE(s.last_message_seq, 0) as last_message_seq,
-            0 as unread_count,
-            0 as last_read_seq
-        FROM conversations s
-        "#,
-        )
-    };
+    let mut query = search_select_clause(has_user);
 
     // 如果指定了user_id，需要JOIN conversation_participants表
-    if user_id.is_some() {
+    if has_user {
         query.push_str("INNER JOIN conversation_participants sp ON s.tenant_id = sp.tenant_id AND s.conversation_id = sp.conversation_id\n");
     }
 
@@ -67,7 +97,7 @@ pub(super) async fn search_conversations(
     conditions.push(format!("s.tenant_id = ${}", bind_index));
     bind_index += 1;
 
-    if user_id.is_some() {
+    if has_user {
         conditions.push(format!("sp.tenant_id = ${}", bind_index));
         bind_index += 1;
         conditions.push(format!("sp.user_id = ${}", bind_index));
@@ -115,6 +145,61 @@ pub(super) async fn search_conversations(
     }
 
     // 构建ORDER BY子句
+    push_search_order_by(&mut query, sort);
+
+    // 添加LIMIT和OFFSET
+    query.push_str(&format!(
+        " LIMIT ${} OFFSET ${}",
+        bind_index,
+        bind_index + 1
+    ));
+    query
+}
+
+fn search_select_clause(has_user: bool) -> String {
+    if has_user {
+        String::from(
+            r#"
+        SELECT DISTINCT
+            s.conversation_id,
+            s.conversation_type,
+            s.business_type,
+            s.display_name,
+            s.attributes,
+            s.visibility,
+            s.lifecycle_state,
+            s.updated_at,
+            COALESCE(s.channel_id, '') as channel_id,
+            COALESCE(s.last_message_seq, 0) as last_message_seq,
+            COALESCE(sp.unread_count, 0) as unread_count,
+            -- 本人列表的已读位置（见 load_bootstrap）。
+            GREATEST(COALESCE(sp.last_read_seq, 0), COALESCE(sp.last_sync_seq, 0)) as last_read_seq
+        FROM conversations s
+        "#,
+        )
+    } else {
+        String::from(
+            r#"
+        SELECT DISTINCT
+            s.conversation_id,
+            s.conversation_type,
+            s.business_type,
+            s.display_name,
+            s.attributes,
+            s.visibility,
+            s.lifecycle_state,
+            s.updated_at,
+            COALESCE(s.channel_id, '') as channel_id,
+            COALESCE(s.last_message_seq, 0) as last_message_seq,
+            0 as unread_count,
+            0 as last_read_seq
+        FROM conversations s
+        "#,
+        )
+    }
+}
+
+fn push_search_order_by(query: &mut String, sort: &[ConversationSort]) {
     if sort.is_empty() {
         query.push_str(" ORDER BY s.updated_at DESC");
     } else {
@@ -133,118 +218,62 @@ pub(super) async fn search_conversations(
         query.push_str(" ORDER BY ");
         query.push_str(&order_clauses.join(", "));
     }
+}
 
-    // 添加LIMIT和OFFSET
-    query.push_str(&format!(
-        " LIMIT ${} OFFSET ${}",
-        bind_index,
-        bind_index + 1
-    ));
+fn search_summary_from_row(row: &sqlx::postgres::PgRow) -> ConversationSummary {
+    let conversation_id: String = row.get("conversation_id");
+    let conversation_type: i32 = row.get("conversation_type");
+    let business_type: String = row.get("business_type");
+    let display_name: Option<String> = row.get("display_name");
+    let attributes: Option<serde_json::Value> = row.get("attributes");
+    let updated_at: DateTime<Utc> = row.get("updated_at");
+    let channel_id: String = row.get("channel_id");
+    let last_message_seq: i64 = row.get("last_message_seq");
+    let unread_count: i32 = row.get("unread_count");
+    let last_read_seq: i64 = row.get("last_read_seq");
 
-    // 执行查询（使用query而不是query_as，因为动态SQL构建）
-    let mut query_builder = sqlx::query(&query);
+    let attributes: HashMap<String, String> = attributes
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default();
+    let server_cursor_ts = Some(updated_at.timestamp_millis());
 
-    // 首先绑定 tenant_id（必需）
-    query_builder = query_builder.bind(tenant_id);
-
-    if let Some(uid) = user_id {
-        query_builder = query_builder.bind(tenant_id); // sp.tenant_id
-        query_builder = query_builder.bind(uid); // sp.user_id
+    ConversationSummary {
+        conversation_id,
+        conversation_type: ConversationType::from_int(conversation_type),
+        business_type: Some(business_type),
+        last_message_id: None,
+        last_message_time: None,
+        last_sender_id: None,
+        last_message_type: None,
+        last_content_type: None,
+        last_message_preview: None,
+        unread_count,
+        last_read_seq: last_read_seq.max(0),
+        metadata: attributes,
+        server_cursor_ts,
+        display_name,
+        last_message_seq: Some(last_message_seq.max(0)),
+        channel_id,
+        participant_version: 0,
+        member_preview: Vec::new(),
+        is_muted: false,
+        is_mention_only: false,
+        notify_all: false,
+        is_pinned: false,
+        is_archived: false,
+        settings_version: 0,
+        draft: None,
+        visible_after_seq: 0,
     }
+}
 
-    // 绑定过滤器参数
-    for filter in filters {
-        if let Some(ref st) = filter.conversation_type {
-            query_builder = query_builder.bind(st.as_int());
-        }
-        if let Some(ref bt) = filter.business_type {
-            query_builder = query_builder.bind(bt);
-        }
-        if let Some(ref ls) = filter.lifecycle_state {
-            query_builder = query_builder.bind(ls.as_str());
-        }
-        if let Some(ref vis) = filter.visibility {
-            query_builder = query_builder.bind(vis.code());
-        }
-        if let Some(ref pid) = filter.participant_user_id {
-            query_builder = query_builder.bind(tenant_id); // sp2.tenant_id
-            query_builder = query_builder.bind(pid); // sp2.user_id
-        }
-    }
-
-    query_builder = query_builder.bind(limit as i64).bind(offset as i64);
-
-    let rows = query_builder.fetch_all(&*repo.pool).await.map_err(|e| {
-        map_infra_error(
-            e,
-            ErrorCode::DatabaseError,
-            "Failed to search conversations",
-        )
-    })?;
-
-    // 转换为ConversationSummary
-    let mut summaries: Vec<ConversationSummary> = rows
-        .into_iter()
-        .map(|row| {
-            let conversation_id: String = row.get("conversation_id");
-            let conversation_type: i32 = row.get("conversation_type");
-            let business_type: String = row.get("business_type");
-            let display_name: Option<String> = row.get("display_name");
-            let attributes: Option<serde_json::Value> = row.get("attributes");
-            let updated_at: DateTime<Utc> = row.get("updated_at");
-            let channel_id: String = row.get("channel_id");
-            let last_message_seq: i64 = row.get("last_message_seq");
-            let unread_count: i32 = row.get("unread_count");
-            let last_read_seq: i64 = row.get("last_read_seq");
-
-            let attributes: HashMap<String, String> = attributes
-                .and_then(|v| serde_json::from_value(v).ok())
-                .unwrap_or_default();
-            let server_cursor_ts = Some(updated_at.timestamp_millis());
-
-            ConversationSummary {
-                conversation_id,
-                conversation_type: ConversationType::from_int(conversation_type),
-                business_type: Some(business_type),
-                last_message_id: None,
-                last_message_time: None,
-                last_sender_id: None,
-                last_message_type: None,
-                last_content_type: None,
-                last_message_preview: None,
-                unread_count,
-                last_read_seq: last_read_seq.max(0),
-                metadata: attributes,
-                server_cursor_ts,
-                display_name,
-                last_message_seq: Some(last_message_seq.max(0)),
-                channel_id,
-                participant_version: 0,
-                member_preview: Vec::new(),
-                is_muted: false,
-                is_mention_only: false,
-                notify_all: false,
-                is_pinned: false,
-                is_archived: false,
-                settings_version: 0,
-                draft: None,
-                visible_after_seq: 0,
-            }
-        })
-        .collect();
-
-    if let Some(uid) = user_id {
-        PostgresConversationRepository::fill_single_chat_channel_ids(
-            &repo.pool,
-            tenant_id,
-            uid,
-            &mut summaries,
-        )
-        .await?;
-    }
-    PostgresConversationRepository::fill_member_preview(&repo.pool, tenant_id, &mut summaries)
-        .await?;
-
+async fn count_search_results(
+    repo: &PostgresConversationRepository,
+    query: &str,
+    tenant_id: &str,
+    user_id: Option<&str>,
+    filters: &[ConversationFilter],
+) -> usize {
     // 查询总数（用于分页）
     // 注意：总数查询可能较慢，生产环境建议：
     // 1. 使用Redis缓存查询结果（TTL 5-10分钟）
@@ -285,6 +314,5 @@ pub(super) async fn search_conversations(
     }
 
     let total = count_builder.fetch_one(&*repo.pool).await.unwrap_or(0) as usize;
-
-    Ok((summaries, total))
+    total
 }

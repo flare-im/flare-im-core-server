@@ -1,6 +1,7 @@
 pub mod config;
 use flare_im_core_contracts::service_names::CONVERSATION;
 use flare_im_server_runtime::error::AnyhowContext;
+use flare_im_server_runtime_lifecycle::ServiceRuntime;
 use tracing::info;
 
 mod wire;
@@ -82,7 +83,7 @@ impl ApplicationBootstrap {
         );
 
         let address_clone = address;
-        let mut runtime = runtime_plan.service_runtime().add_spawn_with_shutdown(
+        let runtime = runtime_plan.service_runtime().add_spawn_with_shutdown(
             "conversation-grpc",
             move |shutdown_rx| async move {
                 use flare_im_server_runtime::middleware::ContextLayer;
@@ -132,46 +133,11 @@ impl ApplicationBootstrap {
             },
         );
 
-        // 将 ReadReceipt JetStream 消费者纳入 Runtime 管理；停机信号到达即退出循环，
-        // 不再等运行时的任务停机超时。
-        if let Some(consumer) = context.read_receipt_consumer {
-            runtime = runtime.add_spawn_with_shutdown(
-                "read-receipt-consumer",
-                |shutdown_rx| async move {
-                    consumer
-                        .run_until(async {
-                            let _ = shutdown_rx.await;
-                        })
-                        .await
-                        .map_err(|e| -> Box<dyn std::error::Error + Send + Sync> {
-                            Box::new(std::io::Error::other(format!(
-                                "read-receipt-consumer error: {}",
-                                e
-                            )))
-                        })
-                },
-            );
-        }
-
-        // 将 ConversationEnsure JetStream 消费者纳入 Runtime 管理
-        if let Some(consumer) = context.conversation_ensure_consumer {
-            runtime = runtime.add_spawn_with_shutdown(
-                "conversation-ensure-consumer",
-                |shutdown_rx| async move {
-                    consumer
-                        .run_until(async {
-                            let _ = shutdown_rx.await;
-                        })
-                        .await
-                        .map_err(|e| -> Box<dyn std::error::Error + Send + Sync> {
-                            Box::new(std::io::Error::other(format!(
-                                "conversation-ensure-consumer error: {}",
-                                e
-                            )))
-                        })
-                },
-            );
-        }
+        let runtime = spawn_event_consumers(
+            runtime,
+            context.read_receipt_consumer,
+            context.conversation_ensure_consumer,
+        );
 
         // 运行服务（带服务注册）
         runtime
@@ -190,4 +156,53 @@ impl ApplicationBootstrap {
                 flare_im_server_runtime::error::FlareError::system(format!("runtime error: {}", e))
             })
     }
+}
+
+/// 把已初始化的 JetStream 消费者纳入 Runtime 管理。
+fn spawn_event_consumers(
+    mut runtime: ServiceRuntime,
+    read_receipt_consumer: Option<crate::infrastructure::event_consumer::ReadReceiptEventConsumer>,
+    conversation_ensure_consumer: Option<
+        crate::infrastructure::event_consumer::ConversationEnsureEventConsumer,
+    >,
+) -> ServiceRuntime {
+    // 将 ReadReceipt JetStream 消费者纳入 Runtime 管理；停机信号到达即退出循环，
+    // 不再等运行时的任务停机超时。
+    if let Some(consumer) = read_receipt_consumer {
+        runtime =
+            runtime.add_spawn_with_shutdown("read-receipt-consumer", |shutdown_rx| async move {
+                consumer
+                    .run_until(async {
+                        let _ = shutdown_rx.await;
+                    })
+                    .await
+                    .map_err(|e| -> Box<dyn std::error::Error + Send + Sync> {
+                        Box::new(std::io::Error::other(format!(
+                            "read-receipt-consumer error: {}",
+                            e
+                        )))
+                    })
+            });
+    }
+
+    // 将 ConversationEnsure JetStream 消费者纳入 Runtime 管理
+    if let Some(consumer) = conversation_ensure_consumer {
+        runtime = runtime.add_spawn_with_shutdown(
+            "conversation-ensure-consumer",
+            |shutdown_rx| async move {
+                consumer
+                    .run_until(async {
+                        let _ = shutdown_rx.await;
+                    })
+                    .await
+                    .map_err(|e| -> Box<dyn std::error::Error + Send + Sync> {
+                        Box::new(std::io::Error::other(format!(
+                            "conversation-ensure-consumer error: {}",
+                            e
+                        )))
+                    })
+            },
+        );
+    }
+    runtime
 }

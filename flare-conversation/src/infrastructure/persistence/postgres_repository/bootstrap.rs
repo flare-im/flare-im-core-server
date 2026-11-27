@@ -2,23 +2,8 @@
 
 use super::*;
 
-pub(super) async fn load_bootstrap(
-    repo: &PostgresConversationRepository,
-    ctx: &flare_im_server_runtime::context::Context,
-    client_cursor: &HashMap<String, i64>,
-    updated_after_ms: i64,
-) -> Result<ConversationBootstrapResult> {
-    let tenant_id = required_tenant(ctx)?;
-    let user_id = require_user_id(ctx)?;
-    // 增量过滤边界（None=全量）。EXISTS 探针走 idx_messages_conversation_ts，
-    // 使热启/重连列表同步的存储成本从 O(全账号会话×LATERAL) 降到 O(变化)。
-    let updated_after: Option<chrono::DateTime<chrono::Utc>> = (updated_after_ms > 0)
-        .then(|| chrono::DateTime::<chrono::Utc>::from_timestamp_millis(updated_after_ms))
-        .flatten();
-    // 1. 从 user_sync_cursor 表加载按会话消息 seq 游标。
-    // last_synced_ts 只服务于 __conversations__ 这种列表时间游标，不能参与单会话消息游标。
-    let cursor_rows = sqlx::query(
-        r#"
+/// 按会话的同步游标；`__conversations__` 行取列表时间游标。
+const LOAD_USER_CURSORS_SQL: &str = r#"
         SELECT
             conversation_id,
             CASE
@@ -35,30 +20,10 @@ pub(super) async fn load_bootstrap(
             END AS sync_cursor
         FROM user_sync_cursor
         WHERE tenant_id = $1 AND user_id = $2
-        "#,
-    )
-    .bind(tenant_id)
-    .bind(&user_id)
-    .fetch_all(&*repo.pool)
-    .await
-    .map_err(|e| map_infra_error(e, ErrorCode::DatabaseError, "Failed to load user cursors"))?;
+        "#;
 
-    let mut server_cursor: HashMap<String, i64> = cursor_rows
-        .into_iter()
-        .map(|row| {
-            let conversation_id: String = row.get("conversation_id");
-            let cursor: i64 = row.get("sync_cursor");
-            (conversation_id, cursor)
-        })
-        .collect();
-
-    // merge client cursor hints to ensure we cover requested conversations
-    for (conversation_id, ts) in client_cursor {
-        server_cursor.entry(conversation_id.clone()).or_insert(*ts);
-    }
-
-    // 2. 从conversations和conversation_participants表查询用户参与的会话（包含未读数信息）
-    let session_rows = sqlx::query(
+/// 用户参与的会话行，带最后一条消息、对端已读与封顶未读。
+const LOAD_USER_CONVERSATIONS_SQL: &str = r#"
         r#"
         SELECT DISTINCT
             s.conversation_id,
@@ -197,111 +162,63 @@ pub(super) async fn load_bootstrap(
               )
           )
         ORDER BY effective_updated_at DESC
-        "#,
-    )
-    .bind(tenant_id)
-    .bind(&user_id)
-    .bind(updated_after)
-    .bind(MAX_RECOMPUTED_UNREAD)
-    .bind(UNREAD_EXCLUDED_STATUSES.as_slice())
-    .fetch_all(&*repo.pool)
-    .await
-    .map_err(|e| {
-        map_infra_error(e, ErrorCode::DatabaseError, "Failed to load user conversations")
-    })?;
+        "#;
 
-    let mut summaries = Vec::new();
+pub(super) async fn load_bootstrap(
+    repo: &PostgresConversationRepository,
+    ctx: &flare_im_server_runtime::context::Context,
+    client_cursor: &HashMap<String, i64>,
+    updated_after_ms: i64,
+) -> Result<ConversationBootstrapResult> {
+    let tenant_id = required_tenant(ctx)?;
+    let user_id = require_user_id(ctx)?;
+    // 增量过滤边界（None=全量）。EXISTS 探针走 idx_messages_conversation_ts，
+    // 使热启/重连列表同步的存储成本从 O(全账号会话×LATERAL) 降到 O(变化)。
+    let updated_after: Option<chrono::DateTime<chrono::Utc>> = (updated_after_ms > 0)
+        .then(|| chrono::DateTime::<chrono::Utc>::from_timestamp_millis(updated_after_ms))
+        .flatten();
+    // 1. 从 user_sync_cursor 表加载按会话消息 seq 游标。
+    // last_synced_ts 只服务于 __conversations__ 这种列表时间游标，不能参与单会话消息游标。
+    let cursor_rows = sqlx::query(LOAD_USER_CURSORS_SQL)
+        .bind(tenant_id)
+        .bind(&user_id)
+        .fetch_all(&*repo.pool)
+        .await
+        .map_err(|e| map_infra_error(e, ErrorCode::DatabaseError, "Failed to load user cursors"))?;
 
-    for row in session_rows {
-        let conversation_id: String = row.get("conversation_id");
-        let conversation_type: Option<i32> = row.get("conversation_type");
-        let business_type: Option<String> = row.get("business_type");
-        let display_name: Option<String> = row.get("display_name");
-        let attributes: Option<serde_json::Value> = row.get("attributes");
-        let effective_updated_at: DateTime<Utc> = row.get("effective_updated_at");
+    let mut server_cursor: HashMap<String, i64> = cursor_rows
+        .into_iter()
+        .map(|row| {
+            let conversation_id: String = row.get("conversation_id");
+            let cursor: i64 = row.get("sync_cursor");
+            (conversation_id, cursor)
+        })
+        .collect();
 
-        // 从数据库读取未读数相关字段
-        let last_message_seq: Option<i64> = row.get("last_message_seq");
-        let channel_id: String = row.get("channel_id");
-        let last_read_seq: i64 = row.get("last_read_seq");
-        let unread_count: i32 = row.get("unread_count");
-        let is_muted: bool = row.get("muted");
-        let is_mention_only: bool = row.get("mention_only");
-        let notify_all: bool = row.get("notify_all");
-        let is_pinned: bool = row.get("pinned");
-        let is_archived: bool = row.get("is_archived");
-        let settings_version: i64 = row.get("settings_version");
-        let draft: Option<String> = row.get("draft");
-        let visible_after_seq: i64 = row.get("visible_after_seq");
-        let peer_read_seq: i64 = row.get("peer_read_seq");
-
-        // 读时补全会话最后一条消息(替代注释中未落地的 ApplicationService/MessageProvider)。
-        let last_message_id: Option<String> = row.get("last_message_id");
-        let last_sender_id: Option<String> = row.get("last_sender_id");
-        let last_message_type: Option<i32> = row.get("last_message_type");
-        let last_message_time: Option<DateTime<Utc>> = row.get("last_message_at");
-        let last_content: Option<Vec<u8>> = row.get("last_content");
-        let (last_message_preview, last_content_type) =
-            last_message_preview_from_content(last_content.as_deref());
-
-        let attributes: HashMap<String, String> = attributes
-            .and_then(|v| serde_json::from_value(v).ok())
-            .unwrap_or_default();
-        let mut attributes = attributes;
-        attributes.insert(
-            "peer_read_seq".to_string(),
-            peer_read_seq.max(0).to_string(),
-        );
-        attributes.insert("is_muted".to_string(), is_muted.to_string());
-        attributes.insert("is_pinned".to_string(), is_pinned.to_string());
-        attributes.insert("is_archived".to_string(), is_archived.to_string());
-        attributes.insert(
-            "user_settings_version".to_string(),
-            settings_version.max(0).to_string(),
-        );
-        if let Some(d) = draft.as_ref().filter(|v| !v.is_empty()) {
-            attributes.insert("draft".to_string(), d.clone());
-        }
-
-        // 注释：最后一条消息信息将在ApplicationService层通过MessageProvider补充
-        // server_cursor_ts 必须表达「会话列表行更新时间」，供 sync snapshot 做增量过滤。
-        // user_sync_cursor 同时存放单会话消息 seq，不能覆盖这里，否则会把 seq(如 884)
-        // 当作毫秒时间游标，导致客户端误判“没有会话数据”。
-        let server_cursor_ts = Some(effective_updated_at.timestamp_millis());
-
-        let summary = ConversationSummary {
-            conversation_id,
-            conversation_type: conversation_type
-                .map(ConversationType::from_int)
-                .unwrap_or(ConversationType::Unspecified),
-            business_type,
-            last_message_id,
-            last_message_time,
-            last_sender_id,
-            last_message_type,
-            last_content_type,
-            last_message_preview,
-            unread_count,
-            last_read_seq,
-            metadata: attributes,
-            server_cursor_ts,
-            display_name,
-            last_message_seq,
-            channel_id,
-            participant_version: 0,
-            member_preview: Vec::new(),
-            is_muted,
-            is_mention_only,
-            notify_all,
-            is_pinned,
-            is_archived,
-            settings_version: settings_version.max(0) as u64,
-            draft,
-            visible_after_seq: visible_after_seq.max(0),
-        };
-
-        summaries.push(summary);
+    // merge client cursor hints to ensure we cover requested conversations
+    for (conversation_id, ts) in client_cursor {
+        server_cursor.entry(conversation_id.clone()).or_insert(*ts);
     }
+
+    // 2. 从conversations和conversation_participants表查询用户参与的会话（包含未读数信息）
+    let session_rows = sqlx::query(LOAD_USER_CONVERSATIONS_SQL)
+        .bind(tenant_id)
+        .bind(&user_id)
+        .bind(updated_after)
+        .bind(MAX_RECOMPUTED_UNREAD)
+        .bind(UNREAD_EXCLUDED_STATUSES.as_slice())
+        .fetch_all(&*repo.pool)
+        .await
+        .map_err(|e| {
+            map_infra_error(
+                e,
+                ErrorCode::DatabaseError,
+                "Failed to load user conversations",
+            )
+        })?;
+
+    let mut summaries: Vec<ConversationSummary> =
+        session_rows.iter().map(summary_from_row).collect();
 
     PostgresConversationRepository::fill_single_chat_channel_ids(
         &repo.pool,
@@ -326,4 +243,94 @@ pub(super) async fn load_bootstrap(
         cursor_map: server_cursor,
         policy: repo.config.default_policy.clone(),
     })
+}
+
+/// 会话行 → 列表摘要（成员预览与单聊频道稍后批量补全）。
+fn summary_from_row(row: &sqlx::postgres::PgRow) -> ConversationSummary {
+    let conversation_id: String = row.get("conversation_id");
+    let conversation_type: Option<i32> = row.get("conversation_type");
+    let business_type: Option<String> = row.get("business_type");
+    let display_name: Option<String> = row.get("display_name");
+    let attributes: Option<serde_json::Value> = row.get("attributes");
+    let effective_updated_at: DateTime<Utc> = row.get("effective_updated_at");
+
+    // 从数据库读取未读数相关字段
+    let last_message_seq: Option<i64> = row.get("last_message_seq");
+    let channel_id: String = row.get("channel_id");
+    let last_read_seq: i64 = row.get("last_read_seq");
+    let unread_count: i32 = row.get("unread_count");
+    let is_muted: bool = row.get("muted");
+    let is_mention_only: bool = row.get("mention_only");
+    let notify_all: bool = row.get("notify_all");
+    let is_pinned: bool = row.get("pinned");
+    let is_archived: bool = row.get("is_archived");
+    let settings_version: i64 = row.get("settings_version");
+    let draft: Option<String> = row.get("draft");
+    let visible_after_seq: i64 = row.get("visible_after_seq");
+    let peer_read_seq: i64 = row.get("peer_read_seq");
+
+    // 读时补全会话最后一条消息(替代注释中未落地的 ApplicationService/MessageProvider)。
+    let last_message_id: Option<String> = row.get("last_message_id");
+    let last_sender_id: Option<String> = row.get("last_sender_id");
+    let last_message_type: Option<i32> = row.get("last_message_type");
+    let last_message_time: Option<DateTime<Utc>> = row.get("last_message_at");
+    let last_content: Option<Vec<u8>> = row.get("last_content");
+    let (last_message_preview, last_content_type) =
+        last_message_preview_from_content(last_content.as_deref());
+
+    let attributes: HashMap<String, String> = attributes
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default();
+    let mut attributes = attributes;
+    attributes.insert(
+        "peer_read_seq".to_string(),
+        peer_read_seq.max(0).to_string(),
+    );
+    attributes.insert("is_muted".to_string(), is_muted.to_string());
+    attributes.insert("is_pinned".to_string(), is_pinned.to_string());
+    attributes.insert("is_archived".to_string(), is_archived.to_string());
+    attributes.insert(
+        "user_settings_version".to_string(),
+        settings_version.max(0).to_string(),
+    );
+    if let Some(d) = draft.as_ref().filter(|v| !v.is_empty()) {
+        attributes.insert("draft".to_string(), d.clone());
+    }
+
+    // 注释：最后一条消息信息将在ApplicationService层通过MessageProvider补充
+    // server_cursor_ts 必须表达「会话列表行更新时间」，供 sync snapshot 做增量过滤。
+    // user_sync_cursor 同时存放单会话消息 seq，不能覆盖这里，否则会把 seq(如 884)
+    // 当作毫秒时间游标，导致客户端误判“没有会话数据”。
+    let server_cursor_ts = Some(effective_updated_at.timestamp_millis());
+
+    ConversationSummary {
+        conversation_id,
+        conversation_type: conversation_type
+            .map(ConversationType::from_int)
+            .unwrap_or(ConversationType::Unspecified),
+        business_type,
+        last_message_id,
+        last_message_time,
+        last_sender_id,
+        last_message_type,
+        last_content_type,
+        last_message_preview,
+        unread_count,
+        last_read_seq,
+        metadata: attributes,
+        server_cursor_ts,
+        display_name,
+        last_message_seq,
+        channel_id,
+        participant_version: 0,
+        member_preview: Vec::new(),
+        is_muted,
+        is_mention_only,
+        notify_all,
+        is_pinned,
+        is_archived,
+        settings_version: settings_version.max(0) as u64,
+        draft,
+        visible_after_seq: visible_after_seq.max(0),
+    }
 }

@@ -119,167 +119,14 @@ pub(super) async fn purge_history(
             "begin conversation history purge",
         )
     })?;
-    // (server_id, seq, 是否按纪元判定)
-    let purged: Vec<(String, i64, bool)> = match &boundary.epoch_fence {
-        // 时间边界：messages.created_at 是 ingest 盖的服务端时间。
-        None => sqlx::query_as(
-            "DELETE FROM messages WHERE tenant_id = $1 AND conversation_id = $2 AND created_at < $3 \
-             RETURNING server_id, seq, FALSE",
-        )
-        .bind(tenant_id)
-        .bind(conversation_id)
-        .bind(boundary.before)
-        .fetch_all(&mut *tx)
-        .await,
-        // 纪元围栏：纪元由业务方在 PreSend 放行时写进消息 attributes（落在 extra），
-        // 值是非负整数的消息只看纪元、不看时间，任何一台主机的时钟偏差都影响不到它。
-        // 没有纪元（或值不合法：客户端可以自带任意 attributes）的回落到时间边界，
-        // 没给时间边界就不删。正则先挡住非数字与超出 BIGINT 的值，CASE 保证只有
-        // 通过校验的值才会被转成 BIGINT。
-        Some(fence) => sqlx::query_as(
-            r#"
-            DELETE FROM messages
-            WHERE tenant_id = $1
-              AND conversation_id = $2
-              AND CASE
-                    WHEN COALESCE(extra ->> $3::TEXT, '') ~ '^[0-9]{1,18}$'
-                        THEN (extra ->> $3::TEXT)::BIGINT < $4
-                    ELSE $5::TIMESTAMPTZ IS NOT NULL AND created_at < $5::TIMESTAMPTZ
-                  END
-            RETURNING server_id, seq, COALESCE(extra ->> $3::TEXT, '') ~ '^[0-9]{1,18}$'
-            "#,
-        )
-        .bind(tenant_id)
-        .bind(conversation_id)
-        .bind(&fence.attribute)
-        .bind(fence.before_epoch)
-        .bind(boundary.before)
-        .fetch_all(&mut *tx)
-        .await,
-    }
-    .map_err(|e| {
-        map_infra_error(
-            e,
-            ErrorCode::DatabaseError,
-            "Failed to purge conversation messages before boundary",
-        )
-    })?;
+    let purged = delete_purged_messages(&mut tx, tenant_id, conversation_id, boundary).await?;
     let purged_ids: Vec<String> = purged.iter().map(|(id, _, _)| id.clone()).collect();
     if !purged_ids.is_empty() {
-        for stmt in [
-            "DELETE FROM pinned_messages WHERE tenant_id = $1 AND conversation_id = $2 AND message_id = ANY($3)",
-            "DELETE FROM marked_messages WHERE tenant_id = $1 AND conversation_id = $2 AND message_id = ANY($3)",
-        ] {
-            sqlx::query(stmt)
-                .bind(tenant_id)
-                .bind(conversation_id)
-                .bind(&purged_ids)
-                .execute(&mut *tx)
-                .await
-                .map_err(|e| {
-                    map_infra_error(
-                        e,
-                        ErrorCode::DatabaseError,
-                        "Failed to purge pins/marks of purged messages",
-                    )
-                })?;
-        }
+        delete_purged_pins_and_marks(&mut tx, tenant_id, conversation_id, &purged_ids).await?;
     }
-    match &boundary.epoch_fence {
-        None => sqlx::query(
-            "DELETE FROM events WHERE tenant_id = $1 AND conversation_id = $2 AND created_at < $3",
-        )
-        .bind(tenant_id)
-        .bind(conversation_id)
-        .bind(boundary.before)
-        .execute(&mut *tx)
-        .await,
-        // 纪元围栏下事件也不看时间（EVENT_MESSAGE 行的 created_at 还是 storage-writer
-        // 的时钟）。事件与消息共用会话 seq：被删消息所在 seq 上的事件随消息一起删；
-        // 其余非消息事件（已读、撤回、编辑、反应……）只要 seq 小于剩余最早的消息，
-        // 就产生于留下来的第一条消息之前，只可能指向被清除的旧历史，一并删掉；会话里
-        // 不剩消息时全部非消息事件都属于旧历史。剩余最早 seq 在删消息之后的新语句里读，
-        // 能看到这期间刚提交的新消息。
-        Some(_) => {
-            let purged_seqs: Vec<i64> = purged.iter().map(|(_, seq, _)| *seq).collect();
-            sqlx::query(
-                r#"
-                DELETE FROM events
-                WHERE tenant_id = $1
-                  AND conversation_id = $2
-                  AND (
-                    seq = ANY($3::BIGINT[])
-                    OR (
-                      event_type <> 1
-                      AND seq < COALESCE(
-                        (SELECT MIN(m.seq) FROM messages m
-                          WHERE m.tenant_id = $1 AND m.conversation_id = $2),
-                        9223372036854775807
-                      )
-                    )
-                  )
-                "#,
-            )
-            .bind(tenant_id)
-            .bind(conversation_id)
-            .bind(&purged_seqs)
-            .execute(&mut *tx)
-            .await
-        }
-    }
-    .map_err(|e| {
-        map_infra_error(
-            e,
-            ErrorCode::DatabaseError,
-            "Failed to purge conversation events before boundary",
-        )
-    })?;
+    delete_purged_events(&mut tx, tenant_id, conversation_id, boundary, &purged).await?;
     if !purged_ids.is_empty() {
-        // 物化的未读数只随新消息 +1、随已读 -N，从不因删消息而减少：不重算的话，
-        // 旧关系里没读的消息删掉之后红点还一直挂着。按与会话列表读时重算相同的口径
-        // （已读/可见下限之后、非本人发送、未撤回未删除）数剩下的消息；删消息只会让
-        // 未读变少，所以取与原值的较小者，并以原值为 LIMIT 封顶，不对长会话整段计数。
-        sqlx::query(
-            r#"
-            UPDATE conversation_participants sp
-            SET unread_count = LEAST(
-                    GREATEST(COALESCE(sp.unread_count, 0), 0),
-                    (
-                        SELECT COUNT(1)::INT
-                        FROM (
-                            SELECT 1
-                            FROM messages m
-                            WHERE m.tenant_id = sp.tenant_id
-                              AND m.conversation_id = sp.conversation_id
-                              AND m.seq > GREATEST(
-                                  COALESCE(sp.last_read_seq, 0),
-                                  COALESCE(sp.visible_from_seq, 0),
-                                  COALESCE(sp.last_sync_seq, 0)
-                              )
-                              AND m.sender_id <> sp.user_id
-                              AND NOT (COALESCE(m.status, 1) = ANY($3))
-                            LIMIT GREATEST(COALESCE(sp.unread_count, 0), 0)
-                        ) remaining
-                    )
-                ),
-                updated_at = CURRENT_TIMESTAMP
-            WHERE sp.tenant_id = $1
-              AND sp.conversation_id = $2
-              AND NOT COALESCE(sp.is_deleted, false)
-            "#,
-        )
-        .bind(tenant_id)
-        .bind(conversation_id)
-        .bind(UNREAD_EXCLUDED_STATUSES.as_slice())
-        .execute(&mut *tx)
-        .await
-        .map_err(|e| {
-            map_infra_error(
-                e,
-                ErrorCode::DatabaseError,
-                "Failed to recompute unread counts after history purge",
-            )
-        })?;
+        recompute_unread_after_purge(&mut tx, tenant_id, conversation_id).await?;
     }
     // 热缓存失效放在提交之前：失败就回滚，调用方重试时这批消息还在库里，
     // RETURNING 能再次拿到同一组 ID；若先提交再失效，失败后重试已无从得知删了哪些。
@@ -336,4 +183,198 @@ pub(super) async fn purge_history(
         "Conversation history purged before boundary"
     );
     Ok(outcome)
+}
+
+/// 按边界删消息，返回 (server_id, seq, 是否按纪元判定)。
+async fn delete_purged_messages(
+    tx: &mut sqlx::PgConnection,
+    tenant_id: &str,
+    conversation_id: &str,
+    boundary: &HistoryPurgeBoundary,
+) -> Result<Vec<(String, i64, bool)>> {
+    // (server_id, seq, 是否按纪元判定)
+    let purged = match &boundary.epoch_fence {
+        // 时间边界：messages.created_at 是 ingest 盖的服务端时间。
+        None => sqlx::query_as(
+            "DELETE FROM messages WHERE tenant_id = $1 AND conversation_id = $2 AND created_at < $3 \
+             RETURNING server_id, seq, FALSE",
+        )
+        .bind(tenant_id)
+        .bind(conversation_id)
+        .bind(boundary.before)
+        .fetch_all(&mut *tx)
+        .await,
+        // 纪元围栏：纪元由业务方在 PreSend 放行时写进消息 attributes（落在 extra），
+        // 值是非负整数的消息只看纪元、不看时间，任何一台主机的时钟偏差都影响不到它。
+        // 没有纪元（或值不合法：客户端可以自带任意 attributes）的回落到时间边界，
+        // 没给时间边界就不删。正则先挡住非数字与超出 BIGINT 的值，CASE 保证只有
+        // 通过校验的值才会被转成 BIGINT。
+        Some(fence) => sqlx::query_as(
+            r#"
+            DELETE FROM messages
+            WHERE tenant_id = $1
+              AND conversation_id = $2
+              AND CASE
+                    WHEN COALESCE(extra ->> $3::TEXT, '') ~ '^[0-9]{1,18}$'
+                        THEN (extra ->> $3::TEXT)::BIGINT < $4
+                    ELSE $5::TIMESTAMPTZ IS NOT NULL AND created_at < $5::TIMESTAMPTZ
+                  END
+            RETURNING server_id, seq, COALESCE(extra ->> $3::TEXT, '') ~ '^[0-9]{1,18}$'
+            "#,
+        )
+        .bind(tenant_id)
+        .bind(conversation_id)
+        .bind(&fence.attribute)
+        .bind(fence.before_epoch)
+        .bind(boundary.before)
+        .fetch_all(&mut *tx)
+        .await,
+    }
+    .map_err(|e| {
+        map_infra_error(
+            e,
+            ErrorCode::DatabaseError,
+            "Failed to purge conversation messages before boundary",
+        )
+    })?;
+    Ok(purged)
+}
+
+async fn delete_purged_pins_and_marks(
+    tx: &mut sqlx::PgConnection,
+    tenant_id: &str,
+    conversation_id: &str,
+    purged_ids: &[String],
+) -> Result<()> {
+    for stmt in [
+        "DELETE FROM pinned_messages WHERE tenant_id = $1 AND conversation_id = $2 AND message_id = ANY($3)",
+        "DELETE FROM marked_messages WHERE tenant_id = $1 AND conversation_id = $2 AND message_id = ANY($3)",
+    ] {
+        sqlx::query(stmt)
+            .bind(tenant_id)
+            .bind(conversation_id)
+            .bind(purged_ids)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| {
+                map_infra_error(
+                    e,
+                    ErrorCode::DatabaseError,
+                    "Failed to purge pins/marks of purged messages",
+                )
+            })?;
+    }
+    Ok(())
+}
+
+async fn delete_purged_events(
+    tx: &mut sqlx::PgConnection,
+    tenant_id: &str,
+    conversation_id: &str,
+    boundary: &HistoryPurgeBoundary,
+    purged: &[(String, i64, bool)],
+) -> Result<()> {
+    match &boundary.epoch_fence {
+        None => sqlx::query(
+            "DELETE FROM events WHERE tenant_id = $1 AND conversation_id = $2 AND created_at < $3",
+        )
+        .bind(tenant_id)
+        .bind(conversation_id)
+        .bind(boundary.before)
+        .execute(&mut *tx)
+        .await,
+        // 纪元围栏下事件也不看时间（EVENT_MESSAGE 行的 created_at 还是 storage-writer
+        // 的时钟）。事件与消息共用会话 seq：被删消息所在 seq 上的事件随消息一起删；
+        // 其余非消息事件（已读、撤回、编辑、反应……）只要 seq 小于剩余最早的消息，
+        // 就产生于留下来的第一条消息之前，只可能指向被清除的旧历史，一并删掉；会话里
+        // 不剩消息时全部非消息事件都属于旧历史。剩余最早 seq 在删消息之后的新语句里读，
+        // 能看到这期间刚提交的新消息。
+        Some(_) => {
+            let purged_seqs: Vec<i64> = purged.iter().map(|(_, seq, _)| *seq).collect();
+            sqlx::query(
+                r#"
+                DELETE FROM events
+                WHERE tenant_id = $1
+                  AND conversation_id = $2
+                  AND (
+                    seq = ANY($3::BIGINT[])
+                    OR (
+                      event_type <> 1
+                      AND seq < COALESCE(
+                        (SELECT MIN(m.seq) FROM messages m
+                          WHERE m.tenant_id = $1 AND m.conversation_id = $2),
+                        9223372036854775807
+                      )
+                    )
+                  )
+                "#,
+            )
+            .bind(tenant_id)
+            .bind(conversation_id)
+            .bind(&purged_seqs)
+            .execute(&mut *tx)
+            .await
+        }
+    }
+    .map_err(|e| {
+        map_infra_error(
+            e,
+            ErrorCode::DatabaseError,
+            "Failed to purge conversation events before boundary",
+        )
+    })?;
+    Ok(())
+}
+
+// 物化的未读数只随新消息 +1、随已读 -N，从不因删消息而减少：不重算的话，
+// 旧关系里没读的消息删掉之后红点还一直挂着。按与会话列表读时重算相同的口径
+// （已读/可见下限之后、非本人发送、未撤回未删除）数剩下的消息；删消息只会让
+// 未读变少，所以取与原值的较小者，并以原值为 LIMIT 封顶，不对长会话整段计数。
+async fn recompute_unread_after_purge(
+    tx: &mut sqlx::PgConnection,
+    tenant_id: &str,
+    conversation_id: &str,
+) -> Result<()> {
+    sqlx::query(
+        r#"
+        UPDATE conversation_participants sp
+        SET unread_count = LEAST(
+                GREATEST(COALESCE(sp.unread_count, 0), 0),
+                (
+                    SELECT COUNT(1)::INT
+                    FROM (
+                        SELECT 1
+                        FROM messages m
+                        WHERE m.tenant_id = sp.tenant_id
+                          AND m.conversation_id = sp.conversation_id
+                          AND m.seq > GREATEST(
+                              COALESCE(sp.last_read_seq, 0),
+                              COALESCE(sp.visible_from_seq, 0),
+                              COALESCE(sp.last_sync_seq, 0)
+                          )
+                          AND m.sender_id <> sp.user_id
+                          AND NOT (COALESCE(m.status, 1) = ANY($3))
+                        LIMIT GREATEST(COALESCE(sp.unread_count, 0), 0)
+                    ) remaining
+                )
+            ),
+            updated_at = CURRENT_TIMESTAMP
+        WHERE sp.tenant_id = $1
+          AND sp.conversation_id = $2
+          AND NOT COALESCE(sp.is_deleted, false)
+        "#,
+    )
+    .bind(tenant_id)
+    .bind(conversation_id)
+    .bind(UNREAD_EXCLUDED_STATUSES.as_slice())
+    .execute(&mut *tx)
+    .await
+    .map_err(|e| {
+        map_infra_error(
+            e,
+            ErrorCode::DatabaseError,
+            "Failed to recompute unread counts after history purge",
+        )
+    })?;
+    Ok(())
 }

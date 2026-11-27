@@ -2,25 +2,8 @@
 
 use super::*;
 
-pub(super) async fn manage_participants(
-    repo: &PostgresConversationRepository,
-    ctx: &flare_im_server_runtime::context::Context,
-    conversation_id: &str,
-    to_add: &[ConversationParticipant],
-    to_remove: &[String],
-    role_updates: &[(String, Vec<String>)],
-) -> Result<Vec<ConversationParticipant>> {
-    let tenant_id = required_tenant(ctx)?;
-    let mut tx = repo
-        .pool
-        .begin()
-        .await
-        .map_err(|e| map_infra_error(e, ErrorCode::DatabaseError, "begin transaction"))?;
-
-    // 添加参与者
-    for participant in to_add {
-        sqlx::query(
-            r#"
+/// 加人：新行插入，已有成员只更新成员身份；`$8 < 0` 解析为当前会话 seq。
+const UPSERT_PARTICIPANT_SQL: &str = r#"
             INSERT INTO conversation_participants (
                 tenant_id, conversation_id, user_id, roles, muted, pinned, attributes, visible_from_seq, created_at, updated_at
             )
@@ -52,23 +35,45 @@ pub(super) async fn manage_participants(
                 is_deleted = FALSE,
                 quit_at = NULL,
                 updated_at = CURRENT_TIMESTAMP
-            "#,
-        )
-        .bind(tenant_id)
-        .bind(conversation_id)
-        .bind(&participant.user_id)
-        .bind(&participant.roles)
-        .bind(participant.muted)
-        .bind(participant.pinned)
-        .bind(
-            serde_json::to_value(&participant.attributes).map_err(|e| {
-                map_infra_error(e, ErrorCode::SerializationError, "serialize participant attributes")
-            })?,
-        )
-        .bind(participant.visible_from_seq)
-        .execute(&mut *tx)
+            "#;
+
+pub(super) async fn manage_participants(
+    repo: &PostgresConversationRepository,
+    ctx: &flare_im_server_runtime::context::Context,
+    conversation_id: &str,
+    to_add: &[ConversationParticipant],
+    to_remove: &[String],
+    role_updates: &[(String, Vec<String>)],
+) -> Result<Vec<ConversationParticipant>> {
+    let tenant_id = required_tenant(ctx)?;
+    let mut tx = repo
+        .pool
+        .begin()
         .await
-        .map_err(|e| map_infra_error(e, ErrorCode::DatabaseError, "Failed to add participant"))?;
+        .map_err(|e| map_infra_error(e, ErrorCode::DatabaseError, "begin transaction"))?;
+
+    // 添加参与者
+    for participant in to_add {
+        sqlx::query(UPSERT_PARTICIPANT_SQL)
+            .bind(tenant_id)
+            .bind(conversation_id)
+            .bind(&participant.user_id)
+            .bind(&participant.roles)
+            .bind(participant.muted)
+            .bind(participant.pinned)
+            .bind(serde_json::to_value(&participant.attributes).map_err(|e| {
+                map_infra_error(
+                    e,
+                    ErrorCode::SerializationError,
+                    "serialize participant attributes",
+                )
+            })?)
+            .bind(participant.visible_from_seq)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| {
+                map_infra_error(e, ErrorCode::DatabaseError, "Failed to add participant")
+            })?;
     }
 
     // 删除参与者
@@ -126,29 +131,31 @@ pub(super) async fn manage_participants(
     .await
     .map_err(|e| map_infra_error(e, ErrorCode::DatabaseError, "Failed to get participants"))?;
 
-    let mut participants = Vec::new();
-    for p_row in participant_rows {
-        let user_id: String = p_row.get("user_id");
-        let roles: Vec<String> = p_row.get("roles");
-        let muted: bool = p_row.get("muted");
-        let pinned: bool = p_row.get("pinned");
-        let attributes: Option<serde_json::Value> = p_row.get("attributes");
-        let attributes: HashMap<String, String> = attributes
-            .and_then(|v| serde_json::from_value(v).ok())
-            .unwrap_or_default();
+    Ok(participant_rows
+        .iter()
+        .map(managed_participant_from_row)
+        .collect())
+}
 
-        participants.push(ConversationParticipant {
-            user_id,
-            roles,
-            muted,
-            pinned,
-            attributes,
-            visible_from_seq: p_row.get("visible_from_seq"),
-            mention_only: p_row.get("mention_only"),
-        });
+fn managed_participant_from_row(p_row: &sqlx::postgres::PgRow) -> ConversationParticipant {
+    let user_id: String = p_row.get("user_id");
+    let roles: Vec<String> = p_row.get("roles");
+    let muted: bool = p_row.get("muted");
+    let pinned: bool = p_row.get("pinned");
+    let attributes: Option<serde_json::Value> = p_row.get("attributes");
+    let attributes: HashMap<String, String> = attributes
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default();
+
+    ConversationParticipant {
+        user_id,
+        roles,
+        muted,
+        pinned,
+        attributes,
+        visible_from_seq: p_row.get("visible_from_seq"),
+        mention_only: p_row.get("mention_only"),
     }
-
-    Ok(participants)
 }
 
 pub(super) async fn list_conversation_participants(
@@ -188,15 +195,6 @@ pub(super) async fn list_conversation_participants(
         }
         (false, ParticipantScope::Members) => "AND quit_at IS NULL",
     };
-    let count_sql = format!(
-        r#"
-        SELECT COUNT(*)::BIGINT
-        FROM conversation_participants
-        WHERE tenant_id = $1
-          AND conversation_id = $2
-          {active_filter}
-        "#
-    );
     // total 与 version 只在**首页**算，之后随游标带走。
     // 这两个查询各自要聚合整张成员表（实测 41.6ms + 34.8ms），
     // 原本每页都跑一遍——十万人群 20 页就白花约 1.5 秒。
@@ -209,26 +207,7 @@ pub(super) async fn list_conversation_participants(
         // 内部调用方——它们一律忽略 total/version,只有真实用户态分页才需要。
         None if skip_metadata || is_internal => (0, 0),
         None => {
-            let total: i64 = sqlx::query_scalar(&count_sql)
-                .bind(tenant_id)
-                .bind(conversation_id)
-                .fetch_one(&*repo.pool)
-                .await
-                .map_err(|e| map_infra_error(e, ErrorCode::DatabaseError, "count participants"))?;
-
-            let version_sql = r#"
-                SELECT COALESCE(EXTRACT(EPOCH FROM MAX(updated_at)) * 1000, 0)::BIGINT
-                FROM conversation_participants
-                WHERE tenant_id = $1
-                  AND conversation_id = $2
-            "#;
-            let participant_version: i64 = sqlx::query_scalar(version_sql)
-                .bind(tenant_id)
-                .bind(conversation_id)
-                .fetch_one(&*repo.pool)
-                .await
-                .map_err(|e| map_infra_error(e, ErrorCode::DatabaseError, "participant version"))?;
-            (total, participant_version)
+            count_participants_and_version(repo, tenant_id, conversation_id, active_filter).await?
         }
     };
 
@@ -236,7 +215,91 @@ pub(super) async fn list_conversation_participants(
     // （total 现在可能是上一页带过来的旧值）。
     let fetch_limit = limit as i64 + 1;
 
-    let mut rows = match &page_cursor.keyset {
+    let mut rows = fetch_participant_rows(
+        repo,
+        tenant_id,
+        conversation_id,
+        active_filter,
+        &page_cursor,
+        fetch_limit,
+    )
+    .await?;
+
+    let has_more = rows.len() as i64 > limit as i64;
+    if has_more {
+        rows.truncate(limit as usize);
+    }
+    let next_cursor = if has_more {
+        rows.last().map(|row| {
+            encode_participant_cursor(
+                row.get::<DateTime<Utc>, _>("joined_at"),
+                row.get::<String, _>("user_id").as_str(),
+                total,
+                participant_version,
+            )
+        })
+    } else {
+        None
+    };
+
+    let participants = rows.iter().map(participant_from_row).collect::<Vec<_>>();
+    Ok(ConversationParticipantsPage {
+        conversation_id: conversation_id.to_string(),
+        participants,
+        next_cursor,
+        has_more,
+        participant_version: participant_version.max(0) as u64,
+        member_count: total.max(0) as i32,
+    })
+}
+
+/// 成员总数与名单版本（成员行最大 updated_at 毫秒）。
+async fn count_participants_and_version(
+    repo: &PostgresConversationRepository,
+    tenant_id: &str,
+    conversation_id: &str,
+    active_filter: &str,
+) -> Result<(i64, i64)> {
+    let count_sql = format!(
+        r#"
+        SELECT COUNT(*)::BIGINT
+        FROM conversation_participants
+        WHERE tenant_id = $1
+          AND conversation_id = $2
+          {active_filter}
+        "#
+    );
+    let total: i64 = sqlx::query_scalar(&count_sql)
+        .bind(tenant_id)
+        .bind(conversation_id)
+        .fetch_one(&*repo.pool)
+        .await
+        .map_err(|e| map_infra_error(e, ErrorCode::DatabaseError, "count participants"))?;
+
+    let version_sql = r#"
+        SELECT COALESCE(EXTRACT(EPOCH FROM MAX(updated_at)) * 1000, 0)::BIGINT
+        FROM conversation_participants
+        WHERE tenant_id = $1
+          AND conversation_id = $2
+    "#;
+    let participant_version: i64 = sqlx::query_scalar(version_sql)
+        .bind(tenant_id)
+        .bind(conversation_id)
+        .fetch_one(&*repo.pool)
+        .await
+        .map_err(|e| map_infra_error(e, ErrorCode::DatabaseError, "participant version"))?;
+    Ok((total, participant_version))
+}
+
+async fn fetch_participant_rows(
+    repo: &PostgresConversationRepository,
+    tenant_id: &str,
+    conversation_id: &str,
+    active_filter: &str,
+    page_cursor: &ParticipantPageCursor,
+    fetch_limit: i64,
+) -> Result<Vec<sqlx::postgres::PgRow>> {
+    let rows = match &page_cursor.keyset {
         // keyset 分页：按 (joined_at, user_id) 的行值比较定位，每页恒为 O(limit)。
         // 原来的 OFFSET 分页是 O(offset)：实测 OFFSET 95000 比首页多花约 100ms，
         // 十万人群 20 页累计浪费约 1.2 秒。
@@ -285,31 +348,5 @@ pub(super) async fn list_conversation_participants(
         }
     }
     .map_err(|e| map_infra_error(e, ErrorCode::DatabaseError, "list participants"))?;
-
-    let has_more = rows.len() as i64 > limit as i64;
-    if has_more {
-        rows.truncate(limit as usize);
-    }
-    let next_cursor = if has_more {
-        rows.last().map(|row| {
-            encode_participant_cursor(
-                row.get::<DateTime<Utc>, _>("joined_at"),
-                row.get::<String, _>("user_id").as_str(),
-                total,
-                participant_version,
-            )
-        })
-    } else {
-        None
-    };
-
-    let participants = rows.iter().map(participant_from_row).collect::<Vec<_>>();
-    Ok(ConversationParticipantsPage {
-        conversation_id: conversation_id.to_string(),
-        participants,
-        next_cursor,
-        has_more,
-        participant_version: participant_version.max(0) as u64,
-        member_count: total.max(0) as i32,
-    })
+    Ok(rows)
 }

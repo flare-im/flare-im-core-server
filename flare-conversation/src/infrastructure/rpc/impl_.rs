@@ -189,6 +189,78 @@ impl StorageReaderClient {
             server_cursor_seq,
         }
     }
+
+    /// 取一次扇出用的通道：固定地址复用首个通道，服务发现只在取通道时持锁。
+    async fn recent_messages_channel(
+        discovery: Option<(String, Arc<Mutex<ServiceClient>>)>,
+        first_channel: Channel,
+    ) -> Result<Channel> {
+        let channel = match discovery {
+            None => first_channel,
+            Some((service_name, client)) => {
+                let mut client = client.lock().await;
+                flare_im_core_service_kit::discovery::get_discovered_channel_with_timeout(
+                    &service_name,
+                    &mut client,
+                )
+                .await
+                .map_err(|e| {
+                    map_infra_error(
+                        e,
+                        ErrorCode::ServiceUnavailable,
+                        "get channel from service discovery",
+                    )
+                })?
+            }
+        };
+        Ok(channel)
+    }
+
+    /// 单个会话的最近消息：有游标按 seq 增量取，否则取最新一页。
+    async fn fetch_recent_for_conversation(
+        channel: Channel,
+        task_ctx: &Context,
+        conversation_id: &str,
+        after_seq: i64,
+        limit: i32,
+    ) -> Result<Vec<flare_proto::common::Message>> {
+        let mut client = StorageReaderServiceClient::new(channel);
+        if after_seq > 0 {
+            let mut request = Request::new(flare_grpc_proto::storage::QueryMessagesBySeqRequest {
+                conversation_id: conversation_id.to_string(),
+                after_seq,
+                before_seq: 0,
+                limit,
+                user_id: task_ctx
+                    .user_id()
+                    .map(|s| s.to_string())
+                    .unwrap_or_default(),
+                include_burned_placeholder: false,
+            });
+            set_context_metadata(&mut request, task_ctx)?;
+            let response = client
+                .query_messages_by_seq(request)
+                .await
+                .map_err(|e| grpc_call_failed("query_messages_by_seq", e))?
+                .into_inner();
+            Ok(response.messages)
+        } else {
+            let mut request = Request::new(Self::build_request(
+                task_ctx,
+                conversation_id,
+                0,
+                None,
+                limit,
+            ));
+            set_context_metadata(&mut request, task_ctx)?;
+            let response = client
+                .query_messages(request)
+                .await
+                .map_err(|e| grpc_call_failed("query_messages", e))?
+                .into_inner();
+            Ok(response.messages)
+        }
+    }
 }
 
 #[async_trait::async_trait]
@@ -267,68 +339,15 @@ impl MessageProvider for StorageReaderClient {
                 // N 个会话就是 N 次顺序 RPC，而代码看起来是并发的。
                 // 固定地址直接用它的通道。服务发现失败就让这个会话失败（与单条查询一致），
                 // 不再回退到环境变量或默认端口。
-                let channel: Channel = match discovery {
-                    None => first_channel,
-                    Some((service_name, client)) => {
-                        let mut client = client.lock().await;
-                        flare_im_core_service_kit::discovery::get_discovered_channel_with_timeout(
-                            &service_name,
-                            &mut client,
-                        )
-                        .await
-                        .map_err(|e| {
-                            map_infra_error(
-                                e,
-                                ErrorCode::ServiceUnavailable,
-                                "get channel from service discovery",
-                            )
-                        })?
-                    }
-                };
-
-                let mut client = StorageReaderServiceClient::new(channel);
-                if after_seq > 0 {
-                    let mut request =
-                        Request::new(flare_grpc_proto::storage::QueryMessagesBySeqRequest {
-                            conversation_id: conversation_id.to_string(),
-                            after_seq,
-                            before_seq: 0,
-                            limit,
-                            user_id: task_ctx
-                                .user_id()
-                                .map(|s| s.to_string())
-                                .unwrap_or_default(),
-                            include_burned_placeholder: false,
-                        });
-                    set_context_metadata(&mut request, &task_ctx)?;
-                    let response = client
-                        .query_messages_by_seq(request)
-                        .await
-                        .map_err(|e| grpc_call_failed("query_messages_by_seq", e))?
-                        .into_inner();
-                    Ok::<
-                        Vec<flare_proto::common::Message>,
-                        flare_im_server_runtime::error::FlareError,
-                    >(response.messages)
-                } else {
-                    let mut request = Request::new(Self::build_request(
-                        &task_ctx,
-                        &conversation_id,
-                        0,
-                        None,
-                        limit,
-                    ));
-                    set_context_metadata(&mut request, &task_ctx)?;
-                    let response = client
-                        .query_messages(request)
-                        .await
-                        .map_err(|e| grpc_call_failed("query_messages", e))?
-                        .into_inner();
-                    Ok::<
-                        Vec<flare_proto::common::Message>,
-                        flare_im_server_runtime::error::FlareError,
-                    >(response.messages)
-                }
+                let channel = Self::recent_messages_channel(discovery, first_channel).await?;
+                Self::fetch_recent_for_conversation(
+                    channel,
+                    &task_ctx,
+                    &conversation_id,
+                    after_seq,
+                    limit,
+                )
+                .await
             });
         }
 
