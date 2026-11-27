@@ -46,14 +46,15 @@ impl Reader {
                         )
                     })?,
             )
-        } else if let Some(discover) = flare_im_core_service_kit::discovery::create_discover(&name)
-            .await
-            .map_err(|_| {
-                flare_im_server_runtime::flare_err!(
-                    ErrorCode::ConfigurationError,
-                    "Media Storage Reader discovery unavailable"
-                )
-            })?
+        } else if let Some(discover) =
+            flare_im_core_service_kit::discovery::create_discover(channels.consul(), &name)
+                .await
+                .map_err(|_| {
+                    flare_im_server_runtime::flare_err!(
+                        ErrorCode::ConfigurationError,
+                        "Media Storage Reader discovery unavailable"
+                    )
+                })?
         {
             Target::Discovery(
                 name,

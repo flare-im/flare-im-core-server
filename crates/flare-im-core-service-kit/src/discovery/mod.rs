@@ -26,7 +26,7 @@ pub mod init;
 // 统一服务发现模块已移动到 flare-im-server-runtime
 // 通过 re-export 提供访问
 pub use flare_im_server_runtime::discovery::{
-    BackendType, ChannelService, DiscoveryBackend, DiscoveryConfig, DiscoveryFactory,
+    BackendType, ChannelService, ConsulAgent, DiscoveryBackend, DiscoveryConfig, DiscoveryFactory,
     HealthCheckConfig, InstanceMetadata, LoadBalanceStrategy, NamespaceConfig, ServiceClient,
     ServiceDiscover, ServiceDiscoverUpdater, ServiceInstance, ServiceRegistry, TagFilter,
     VersionConfig,

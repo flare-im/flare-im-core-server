@@ -66,7 +66,8 @@ impl ApplicationBootstrap {
         )?;
         info!(address = %address, "HTTP listen address resolved");
 
-        let (clients, push_tokens) = connect_downstream(app_config, &settings).await?;
+        let consul = flare_im_core_service_kit::discovery::ConsulAgent::new();
+        let (clients, push_tokens) = connect_downstream(app_config, &consul, &settings).await?;
 
         // Hook-owned identity must not require or construct an unused local HMAC authority.
         let token_service = if settings.auth.mode == AuthProviderMode::CoreJwt {
@@ -125,6 +126,7 @@ impl ApplicationBootstrap {
             .run_with_registration(|addr| {
                 Box::pin(async move {
                     flare_im_core_service_kit::discovery::register_runtime_service_only(
+                        &consul,
                         API_GATEWAY,
                         addr,
                         None,
@@ -139,6 +141,7 @@ impl ApplicationBootstrap {
 /// 连下游 gRPC 客户端与设备推送令牌用的 Push Proxy 客户端。
 async fn connect_downstream(
     app_config: &'static FlareAppConfig,
+    consul: &flare_im_core_service_kit::discovery::ConsulAgent,
     settings: &GatewaySettings,
 ) -> Result<(Arc<GrpcClients>, PushTokenClient)> {
     info!("Connecting to gRPC services...");
@@ -154,7 +157,8 @@ async fn connect_downstream(
     // 503/504；以前只有设备推送令牌接口限时，其余下游卡住时请求一直挂着。
     let request_timeout = Duration::from_secs(settings.grpc.request_timeout_secs);
     // 进程级 gRPC 通道解析器：下游客户端与设备推送令牌接口共用。
-    let channels = Arc::new(flare_im_core_service_kit::discovery::GrpcChannelResolver::new());
+    let channels =
+        Arc::new(flare_im_core_service_kit::discovery::GrpcChannelResolver::new(consul.clone()));
     let clients = Arc::new(
         GrpcClients::new(
             Arc::new(app_config.clone()),

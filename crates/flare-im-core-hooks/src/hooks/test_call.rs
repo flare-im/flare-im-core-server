@@ -266,7 +266,7 @@ mod tests {
     async fn an_allowing_target_reports_allowed() {
         let endpoint = answering(r#"{"allow":true}"#).await;
         let report = test_call(
-            &Arc::new(GrpcChannelResolver::new()),
+            &Arc::new(GrpcChannelResolver::default()),
             &webhook(endpoint, 2_000),
             "acme",
             "req",
@@ -281,7 +281,7 @@ mod tests {
         let endpoint =
             answering(r#"{"allow":false,"status":{"code":"BLOCKED_WORD","message":"no"}}"#).await;
         let report = test_call(
-            &Arc::new(GrpcChannelResolver::new()),
+            &Arc::new(GrpcChannelResolver::default()),
             &webhook(endpoint, 2_000),
             "acme",
             "req",
@@ -295,7 +295,7 @@ mod tests {
     async fn an_unreadable_answer_is_a_bad_response() {
         let endpoint = answering("not json").await;
         let report = test_call(
-            &Arc::new(GrpcChannelResolver::new()),
+            &Arc::new(GrpcChannelResolver::default()),
             &webhook(endpoint, 2_000),
             "acme",
             "req",
@@ -310,7 +310,7 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let endpoint = format!("http://{}/hook", listener.local_addr().unwrap());
         let report = test_call(
-            &Arc::new(GrpcChannelResolver::new()),
+            &Arc::new(GrpcChannelResolver::default()),
             &webhook(endpoint, 50),
             "acme",
             "req",

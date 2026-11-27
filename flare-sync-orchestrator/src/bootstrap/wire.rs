@@ -21,11 +21,13 @@ fn version_index_redis() -> Option<Arc<redis::Client>> {
     }
 }
 
-pub fn sync_grpc_handler() -> SyncOrchestratorGrpcHandler {
+pub fn sync_grpc_handler(
+    consul: &flare_im_core_service_kit::discovery::ConsulAgent,
+) -> SyncOrchestratorGrpcHandler {
     let infra = Arc::new(GrpcSyncAdapters::new(
         version_index_redis(),
         // 进程级 gRPC 通道解析器。
-        Arc::new(flare_im_core_service_kit::discovery::GrpcChannelResolver::new()),
+        Arc::new(flare_im_core_service_kit::discovery::GrpcChannelResolver::new(consul.clone())),
     ));
     let handler = SyncOrchestrationHandler::new(infra, Arc::new(MemorySyncCursorCache::new()));
     SyncOrchestratorGrpcHandler::new(Arc::new(handler))

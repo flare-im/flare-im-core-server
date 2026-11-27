@@ -41,7 +41,8 @@ impl ApplicationBootstrap {
 
         // 创建应用上下文
         info!("开始创建应用上下文...");
-        let context = match Self::create_context(app_config).await {
+        let consul = flare_im_core_service_kit::discovery::ConsulAgent::new();
+        let context = match Self::create_context(app_config, &consul).await {
             Ok(ctx) => {
                 info!("应用上下文创建成功");
                 ctx
@@ -72,6 +73,7 @@ impl ApplicationBootstrap {
         // 使用 startup 模块启动服务（会打印详细的启动信息）
         start_services(
             context,
+            consul,
             port_config,
             runtime_config.server.address.clone(),
             gateway_id,
@@ -81,7 +83,10 @@ impl ApplicationBootstrap {
     }
 
     /// 创建应用上下文
-    pub async fn create_context(config: &FlareAppConfig) -> Result<wire::ApplicationContext> {
+    pub async fn create_context(
+        config: &FlareAppConfig,
+        consul: &flare_im_core_service_kit::discovery::ConsulAgent,
+    ) -> Result<wire::ApplicationContext> {
         use self::wire;
 
         let service_cfg = config.access_gateway_service();
@@ -104,7 +109,7 @@ impl ApplicationBootstrap {
         info!("   注意: 服务注册将在后台任务中异步执行");
 
         // 使用 Wire 风格的依赖注入构建应用上下文
-        let context = wire::initialize(config, &runtime_config, port_config).await?;
+        let context = wire::initialize(config, consul, &runtime_config, port_config).await?;
 
         info!("应用上下文创建完成");
 

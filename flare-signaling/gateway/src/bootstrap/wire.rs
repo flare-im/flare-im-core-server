@@ -63,6 +63,7 @@ pub struct ApplicationContext {
 /// 按照 Wire 风格的依赖顺序构建所有组件
 pub async fn initialize(
     app_config: &flare_im_core_service_kit::config::FlareAppConfig,
+    consul: &flare_im_core_service_kit::discovery::ConsulAgent,
     runtime_config: &Config,
     port_config: PortConfig,
 ) -> Result<ApplicationContext> {
@@ -76,7 +77,7 @@ pub async fn initialize(
     log_gateway_placement(&gateway_id, &region, &zone);
 
     // 进程级 gRPC 通道解析器：Online、Conversation、Route、Storage/Sync 与 Push Proxy 的连接池共用。
-    let channels = Arc::new(GrpcChannelResolver::new());
+    let channels = Arc::new(GrpcChannelResolver::new(consul.clone()));
     let ConnectionLayer {
         metrics,
         connection_manager,
@@ -96,6 +97,7 @@ pub async fn initialize(
     .await?;
 
     let delivery = build_delivery_layer(
+        consul,
         app_config,
         &access_config,
         &gateway_id,
@@ -278,6 +280,7 @@ fn load_message_signer() -> Result<flare_im_server_runtime::SignedContextSigner>
 /// 「正在输入」。没有注册中心时没有对等节点可广播，本地直转已经覆盖了全部在线订阅者。
 async fn build_realtime_broadcast(
     app_config: &flare_im_core_service_kit::config::FlareAppConfig,
+    consul: &flare_im_core_service_kit::discovery::ConsulAgent,
     gateway_id: &str,
     message_signer: &flare_im_server_runtime::SignedContextSigner,
 ) -> Arc<dyn crate::domain::service::IRealtimeBroadcastPort> {
@@ -285,6 +288,7 @@ async fn build_realtime_broadcast(
         flare_im_core_service_kit::service_names::ACCESS_GATEWAY,
     );
     match flare_im_core_service_kit::discovery::build_gateway_router_from_app_config(
+        consul,
         app_config,
         &service_name,
         None,
@@ -673,6 +677,7 @@ struct DeliveryLayer {
 }
 
 async fn build_delivery_layer(
+    consul: &flare_im_core_service_kit::discovery::ConsulAgent,
     app_config: &flare_im_core_service_kit::config::FlareAppConfig,
     access_config: &AccessGatewayConfig,
     gateway_id: &str,
@@ -743,7 +748,8 @@ async fn build_delivery_layer(
         conversation_subscriptions.clone(),
         push_port.clone(),
     ));
-    let realtime_broadcast = build_realtime_broadcast(app_config, gateway_id, message_signer).await;
+    let realtime_broadcast =
+        build_realtime_broadcast(app_config, consul, gateway_id, message_signer).await;
     Ok(DeliveryLayer {
         push_handle_slot,
         delivery_watch,

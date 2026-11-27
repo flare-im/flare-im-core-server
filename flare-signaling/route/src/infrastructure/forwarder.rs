@@ -376,7 +376,7 @@ impl MessageForwarder {
             .await;
         } else {
             // 服务名（通过服务发现，支持 SVID 过滤）
-            Self::discovered_channel(endpoint, svid).await?
+            Self::discovered_channel(self.channels.consul(), endpoint, svid).await?
         };
 
         Ok(BusinessGrpcClients::from_channel(channel))
@@ -402,6 +402,7 @@ impl MessageForwarder {
 
         let discover = if let Some(registry_config) = &app_config.core.registry {
             create_discover_from_registry_config_with_filters(
+                self.channels.consul(),
                 registry_config,
                 &im_service,
                 Some(tag_filters),
@@ -474,7 +475,11 @@ impl MessageForwarder {
     }
 
     /// 按服务名经服务发现取 channel（给了 SVID 时按 svid 标签过滤实例）。
-    async fn discovered_channel(endpoint: &str, svid: &str) -> Result<Channel> {
+    async fn discovered_channel(
+        consul: &flare_im_core_service_kit::discovery::ConsulAgent,
+        endpoint: &str,
+        svid: &str,
+    ) -> Result<Channel> {
         use flare_im_core_service_kit::config::app_config;
         use flare_im_core_service_kit::discovery::create_discover_from_registry_config_with_filters;
 
@@ -497,6 +502,7 @@ impl MessageForwarder {
                     "Creating service discover with SVID filter"
                 );
                 create_discover_from_registry_config_with_filters(
+                    consul,
                     registry_config,
                     endpoint,
                     tag_filters,
@@ -515,7 +521,7 @@ impl MessageForwarder {
             } else {
                 // 没有 SVID，使用普通的服务发现
                 let discover_result =
-                    flare_im_core_service_kit::discovery::create_discover(endpoint)
+                    flare_im_core_service_kit::discovery::create_discover(consul, endpoint)
                         .await
                         .map_err(|e| {
                             map_infra_error(

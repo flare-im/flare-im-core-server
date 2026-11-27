@@ -195,20 +195,22 @@ impl ConnectionRepository {
         }
         let mut service_client_guard = self.service_client.lock().await;
         if service_client_guard.is_none() {
-            let discover =
-                flare_im_core_service_kit::discovery::create_discover(&self.service_name)
-                    .await
-                    .map_err(|e| {
-                        ErrorBuilder::new(
-                            ErrorCode::ServiceUnavailable,
-                            "signaling online service unavailable",
-                        )
-                        .details(format!(
-                            "Failed to create service discover for {}: {}",
-                            self.service_name, e
-                        ))
-                        .build_error()
-                    })?;
+            let discover = flare_im_core_service_kit::discovery::create_discover(
+                self.channels.consul(),
+                &self.service_name,
+            )
+            .await
+            .map_err(|e| {
+                ErrorBuilder::new(
+                    ErrorCode::ServiceUnavailable,
+                    "signaling online service unavailable",
+                )
+                .details(format!(
+                    "Failed to create service discover for {}: {}",
+                    self.service_name, e
+                ))
+                .build_error()
+            })?;
             let Some(discover) = discover else {
                 return Err(flare_im_server_runtime::error::FlareError::system(
                     "Service discovery not configured; explicit static Signaling Online route unavailable",

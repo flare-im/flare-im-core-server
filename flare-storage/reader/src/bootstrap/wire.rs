@@ -42,6 +42,7 @@ where
 /// * `ApplicationContext` - 构建好的应用上下文
 pub async fn initialize(
     app_config: &flare_im_core_service_kit::config::FlareAppConfig,
+    consul: &flare_im_core_service_kit::discovery::ConsulAgent,
 ) -> Result<ApplicationContext<MessageStorageType>> {
     // 1. 加载存储读取器配置
     let config = Arc::new(
@@ -137,7 +138,7 @@ pub async fn initialize(
         query_handler.clone(),
         staff_verifier,
         // 进程级 gRPC 通道解析器。
-        Arc::new(flare_im_core_service_kit::discovery::GrpcChannelResolver::new()),
+        Arc::new(flare_im_core_service_kit::discovery::GrpcChannelResolver::new(consul.clone())),
     )
     .await?
     .with_head_readers(

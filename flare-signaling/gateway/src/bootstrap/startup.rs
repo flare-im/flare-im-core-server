@@ -15,6 +15,7 @@ use tracing::{error, info};
 /// 启动服务
 pub async fn start_services(
     context: ApplicationContext,
+    consul: flare_im_core_service_kit::discovery::ConsulAgent,
     port_config: PortConfig,
     address: String,
     gateway_id: String,
@@ -104,10 +105,12 @@ pub async fn start_services(
         .run_with_registration(move |addr| {
             let gateway_id_clone = gateway_id_for_reg.clone();
             let metadata = instance_metadata.clone();
+            let consul = consul.clone();
 
             Box::pin(async move {
                 let registry =
                     flare_im_core_service_kit::discovery::register_runtime_service_only_with_metadata(
+                        &consul,
                         ACCESS_GATEWAY,
                         addr,
                         Some(gateway_id_clone.clone()),

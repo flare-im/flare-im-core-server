@@ -166,6 +166,7 @@ impl DownstreamGrpcResolver {
                 service_name, "resolving downstream gRPC via app registry (with static fallback)"
             );
             connect_grpc_channel_from_app_config_with_policy(
+                self.channels.consul(),
                 &self.app_config,
                 service_name,
                 service_name,
@@ -336,7 +337,9 @@ mod static_policy_tests {
         let resolver = DownstreamGrpcResolver::new(
             Arc::new(app_config_without_registry()),
             downstream(3),
-            Arc::new(GrpcChannelResolver::new()),
+            Arc::new(GrpcChannelResolver::new(
+                crate::discovery::ConsulAgent::new(),
+            )),
         );
         assert_eq!(
             resolver.static_channel_policy().connect_timeout,
@@ -377,7 +380,9 @@ mod static_policy_tests {
         let resolver = DownstreamGrpcResolver::new(
             Arc::new(configured("127.0.0.1", server.port)),
             downstream(3),
-            Arc::new(GrpcChannelResolver::new()),
+            Arc::new(GrpcChannelResolver::new(
+                crate::discovery::ConsulAgent::new(),
+            )),
         );
         let channel = resolver
             .connect_route_in_mode(
@@ -401,7 +406,9 @@ mod static_policy_tests {
         let resolver = DownstreamGrpcResolver::new(
             Arc::new(app_config_without_registry()),
             downstream(3),
-            Arc::new(GrpcChannelResolver::new()),
+            Arc::new(GrpcChannelResolver::new(
+                crate::discovery::ConsulAgent::new(),
+            )),
         );
         let endpoint = format!("http://127.0.0.1:{}", server.port);
         let channel = resolver

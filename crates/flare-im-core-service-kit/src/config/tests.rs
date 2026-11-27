@@ -47,22 +47,38 @@ async fn static_registry_mode_skips_registration_discovery_and_service_override(
 
     let address = "127.0.0.1:50061".parse().unwrap();
     assert!(
-        crate::discovery::init_from_config(&config, "test-service", address, None)
-            .await
-            .unwrap()
-            .is_none()
+        crate::discovery::init_from_config(
+            &crate::discovery::ConsulAgent::new(),
+            &config,
+            "test-service",
+            address,
+            None
+        )
+        .await
+        .unwrap()
+        .is_none()
     );
     assert!(
-        crate::discovery::register_service_from_config(&config, "test-service", address, None,)
-            .await
-            .unwrap()
-            .is_none()
+        crate::discovery::register_service_from_config(
+            &crate::discovery::ConsulAgent::new(),
+            &config,
+            "test-service",
+            address,
+            None,
+        )
+        .await
+        .unwrap()
+        .is_none()
     );
     assert!(
-        crate::discovery::create_discover_from_config(&config, "test-service")
-            .await
-            .unwrap()
-            .is_none()
+        crate::discovery::create_discover_from_config(
+            &crate::discovery::ConsulAgent::new(),
+            &config,
+            "test-service"
+        )
+        .await
+        .unwrap()
+        .is_none()
     );
 }
 

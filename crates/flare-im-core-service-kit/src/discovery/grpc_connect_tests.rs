@@ -202,6 +202,7 @@ async fn shared_static_async_alias_uses_typed_dependency_before_discovery() {
     let server = probe_server().await;
     let app = configured("127.0.0.1", server.port);
     let channel = connect_grpc_channel_from_app_config_inner(
+        &crate::discovery::ConsulAgent::new(),
         &app,
         true,
         CONVERSATION,
@@ -222,6 +223,7 @@ async fn shared_static_configured_async_retains_no_registry_fallback() {
     app.services = Default::default();
     let fallback = format!("http://127.0.0.1:{}", server.port);
     let channel = connect_grpc_channel_from_app_config_with_policy(
+        &crate::discovery::ConsulAgent::new(),
         &app,
         "unknown-canonical",
         "configured-alias",

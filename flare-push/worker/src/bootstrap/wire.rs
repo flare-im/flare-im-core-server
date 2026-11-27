@@ -57,6 +57,7 @@ pub struct ApplicationContext {
 
 pub async fn initialize(
     app_config: &flare_im_core_service_kit::config::FlareAppConfig,
+    consul: &flare_im_core_service_kit::discovery::ConsulAgent,
     mode: PushDeliveryMode,
 ) -> Result<ApplicationContext> {
     let config = Arc::new(PushWorkerConfig::load(app_config)?);
@@ -68,7 +69,7 @@ pub async fn initialize(
     let metrics = Arc::new(PushWorkerMetrics::new());
 
     // 2-4. Online 客户端 + Gateway Router → GatewayPushExecutor
-    let gateway_push = build_gateway_push(app_config, &config).await?;
+    let gateway_push = build_gateway_push(app_config, consul, &config).await?;
 
     // 5. 创建 MessageHandler（直接实现，无适配器）
     let online_handler = OnlinePushConsumerFactory::create_handler(gateway_push, dlq.clone());
@@ -97,6 +98,7 @@ pub async fn initialize(
 /// 2-4. 解析 Online gRPC 与 Access Gateway，组成在线推送执行器。
 async fn build_gateway_push(
     app_config: &flare_im_core_service_kit::config::FlareAppConfig,
+    consul: &flare_im_core_service_kit::discovery::ConsulAgent,
     config: &PushWorkerConfig,
 ) -> Result<Arc<GatewayPushExecutor>> {
     // 2. 创建 Online 服务客户端
@@ -124,6 +126,7 @@ async fn build_gateway_push(
     // 3. 创建 Gateway Router
     let access_gateway_service = get_service_name(ACCESS_GATEWAY);
     let gateway_router = build_gateway_router_from_app_config(
+        consul,
         app_config,
         &access_gateway_service,
         config.access_gateway_static_endpoint.clone(),

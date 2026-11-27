@@ -767,7 +767,7 @@ mod online_grpc_channel_tests {
             listener.local_addr().unwrap()
         };
         let endpoint = format!("http://{closed}");
-        let channels = Arc::new(GrpcChannelResolver::new());
+        let channels = Arc::new(GrpcChannelResolver::default());
         OnlineStatusService::new(grpc_backend_config(&endpoint), Arc::clone(&channels))
             .await
             .unwrap_or_else(|_| panic!("unreachable online service must not fail startup"));

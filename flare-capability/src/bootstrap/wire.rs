@@ -32,9 +32,11 @@ pub use capability_extension::init_capability_extension_stack;
 pub(crate) async fn initialize(
     config: CapabilityServiceConfig,
     extensions: crate::bootstrap::extensions::CapabilityExtensions,
+    consul: &flare_im_core_service_kit::discovery::ConsulAgent,
 ) -> Result<ApplicationContext> {
     // 进程级 gRPC 通道解析器：插件调用、资源桥、卡片投递、实时推送与 Hook 测试调用共用。
-    let channels = Arc::new(flare_im_core_service_kit::discovery::GrpcChannelResolver::new());
+    let channels =
+        Arc::new(flare_im_core_service_kit::discovery::GrpcChannelResolver::new(consul.clone()));
     let hook_config_repository = database::open_database(&config).await?;
     let runtime_config_file = config.runtime_config_file.clone();
     let retention_settings = HookRetentionConfig::from_sources(runtime_config_file.as_deref());

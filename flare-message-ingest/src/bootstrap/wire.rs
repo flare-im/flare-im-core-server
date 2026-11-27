@@ -72,13 +72,15 @@ pub struct HookExecutionWriter {
 /// 构建应用上下文。
 pub async fn initialize(
     app_config: &flare_im_core_service_kit::config::FlareAppConfig,
+    consul: &flare_im_core_service_kit::discovery::ConsulAgent,
 ) -> Result<ApplicationContext> {
     let config = Arc::new(MessageIngestConfig::load(app_config));
-    initialize_with_config(app_config, config).await
+    initialize_with_config(app_config, consul, config).await
 }
 
 async fn initialize_with_config(
     app_config: &flare_im_core_service_kit::config::FlareAppConfig,
+    consul: &flare_im_core_service_kit::discovery::ConsulAgent,
     config: Arc<MessageIngestConfig>,
 ) -> Result<ApplicationContext> {
     // Validate the deployment policy before any I/O: a broken explicit policy path must fail
@@ -86,8 +88,13 @@ async fn initialize_with_config(
     // when they cannot be read the service does not become ready.
     let static_registry_mode = app_config.uses_static_registry();
     let deployment_hooks = load_deployment_hooks(config.as_ref(), static_registry_mode)?;
-    let (hook_dispatcher, hook_tasks) =
-        build_hook_runtime(config.as_ref(), &deployment_hooks, static_registry_mode).await?;
+    let (hook_dispatcher, hook_tasks) = build_hook_runtime(
+        consul,
+        config.as_ref(),
+        &deployment_hooks,
+        static_registry_mode,
+    )
+    .await?;
 
     let redis_client = build_redis_client(&config).await?;
     let mq_producer = build_mq_producer(&config).await?;
@@ -555,13 +562,15 @@ fn hook_runtime_config_file() -> PathBuf {
 /// 一个 Hook 运行时：部署文件装进部署段，`hook_configs` 全量读进平台段和应用段。读不到库就报错，
 /// 服务不就绪。没配 Core 库的进程（本地联调）只跑部署 Hook，不记录执行证据。
 async fn build_hook_runtime(
+    consul: &flare_im_core_service_kit::discovery::ConsulAgent,
     ingest_cfg: &MessageIngestConfig,
     deployment_hooks: &HookConfig,
     static_registry_mode: bool,
 ) -> Result<(Arc<HookDispatcher>, HookBackgroundTasks)> {
     let registry = HookRegistry::new();
     // 进程级通道解析器：本服务只有 gRPC Hook 按 authority 取通道。
-    let channels = Arc::new(flare_im_core_service_kit::discovery::GrpcChannelResolver::new());
+    let channels =
+        Arc::new(flare_im_core_service_kit::discovery::GrpcChannelResolver::new(consul.clone()));
     let factory = Arc::new(DefaultHookFactory::new(channels).map_err(|e| {
         flare_im_server_runtime::error::FlareError::system(format!("hook DefaultHookFactory: {e}"))
     })?);
@@ -812,7 +821,13 @@ mod hook_startup_tests {
         config.hook_config_dir = None;
         config.redis_url = None;
         config.mq_backend = "must-not-be-initialized".into();
-        let error = match initialize_with_config(&app_config, Arc::new(config)).await {
+        let error = match initialize_with_config(
+            &app_config,
+            &flare_im_core_service_kit::discovery::ConsulAgent::new(),
+            Arc::new(config),
+        )
+        .await
+        {
             Ok(_) => panic!("missing explicit policy must prevent startup"),
             Err(error) => error,
         };

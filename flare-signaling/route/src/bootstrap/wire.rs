@@ -25,6 +25,7 @@ pub struct ApplicationContext {
 /// 构建应用上下文
 pub async fn initialize(
     app_config: &flare_im_core_service_kit::config::FlareAppConfig,
+    consul: &flare_im_core_service_kit::discovery::ConsulAgent,
 ) -> Result<ApplicationContext> {
     let route_config = Arc::new(
         RouteConfig::load(app_config)
@@ -39,7 +40,7 @@ pub async fn initialize(
     // 进程级 gRPC 通道解析器：Route 只经转发器按 authority 取通道。
     let message_forwarder = Arc::new(MessageForwarder::new(
         default_tenant_id,
-        Arc::new(flare_im_core_service_kit::discovery::GrpcChannelResolver::new()),
+        Arc::new(flare_im_core_service_kit::discovery::GrpcChannelResolver::new(consul.clone())),
     ));
 
     let flow_controller = Arc::new(flow_controller(&route_config)?);

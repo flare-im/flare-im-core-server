@@ -48,6 +48,7 @@ pub struct ApplicationContext {
 /// * `ApplicationContext` - 构建好的应用上下文
 pub async fn initialize(
     app_config: &flare_im_core_service_kit::config::FlareAppConfig,
+    consul: &flare_im_core_service_kit::discovery::ConsulAgent,
 ) -> Result<ApplicationContext> {
     // 1. 加载配置
     let media_config = MediaConfig::load(app_config);
@@ -57,7 +58,7 @@ pub async fn initialize(
     let reader =
         crate::infrastructure::message_attachment_reader::Reader::from_environment(Arc::new(
             // 进程级 gRPC 通道解析器。
-            flare_im_core_service_kit::discovery::GrpcChannelResolver::new(),
+            flare_im_core_service_kit::discovery::GrpcChannelResolver::new(consul.clone()),
         ))
         .await?;
     let (media_service, audit_pool) = build_media_service(&media_config, usage.recorder(), reader)

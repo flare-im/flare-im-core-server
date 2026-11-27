@@ -7,8 +7,8 @@ use std::net::SocketAddr;
 use uuid::Uuid;
 
 use super::{
-    BackendType, DiscoveryFactory, ServiceDiscover, ServiceDiscoverUpdater, ServiceInstance,
-    ServiceRegistry, TagFilter,
+    BackendType, ConsulAgent, DiscoveryFactory, ServiceDiscover, ServiceDiscoverUpdater,
+    ServiceInstance, ServiceRegistry, TagFilter,
 };
 use crate::RegistryConfig;
 use crate::config::FlareAppConfig;
@@ -54,7 +54,7 @@ fn generate_instance_id(service_type: &str, instance_id: Option<String>) -> Stri
 ///
 /// // 在应用启动时调用
 /// let address: SocketAddr = "127.0.0.1:8080".parse()?;
-/// if let Some((registry, discover, updater)) = init_from_app_config("session", address, None).await? {
+/// if let Some((registry, discover, updater)) = init_from_app_config(consul, "session", address, None).await? {
 ///     // registry 会自动处理心跳续期（每 30 秒）
 ///     // 当 registry 被 drop 时，会自动注销服务
 ///     // 使用 discover 进行服务发现
@@ -62,6 +62,7 @@ fn generate_instance_id(service_type: &str, instance_id: Option<String>) -> Stri
 /// }
 /// ```
 pub async fn init_from_app_config(
+    consul: &ConsulAgent,
     service_type: &str,
     service_address: SocketAddr,
     instance_id: Option<String>,
@@ -73,7 +74,14 @@ pub async fn init_from_app_config(
     use crate::config::app_config;
     let app_config = app_config();
     // 从配置初始化服务注册发现
-    init_from_config(app_config, service_type, service_address, instance_id).await
+    init_from_config(
+        consul,
+        app_config,
+        service_type,
+        service_address,
+        instance_id,
+    )
+    .await
 }
 
 /// 从应用配置自动初始化服务注册发现（服务注册 + 发现）
@@ -90,6 +98,7 @@ pub async fn init_from_app_config(
 /// # 返回
 /// 返回 `(ServiceRegistry, ServiceDiscover, ServiceDiscoverUpdater)` 元组（如果配置了 registry），否则返回 None
 pub async fn init_from_config(
+    consul: &ConsulAgent,
     app_config: &FlareAppConfig,
     service_type: &str,
     service_address: SocketAddr,
@@ -101,9 +110,15 @@ pub async fn init_from_config(
     // 检查是否配置了注册中心
     if let Some(registry_config) = &app_config.core.registry {
         // 如果配置了注册中心，则初始化服务注册发现
-        init_from_registry_config(registry_config, service_type, service_address, instance_id)
-            .await
-            .map(Some)
+        init_from_registry_config(
+            consul,
+            registry_config,
+            service_type,
+            service_address,
+            instance_id,
+        )
+        .await
+        .map(Some)
     } else {
         // 如果未配置注册中心，则返回 None
         Ok(None)
@@ -121,6 +136,7 @@ pub async fn init_from_config(
 /// # 返回
 /// 返回 `(ServiceRegistry, ServiceDiscover, ServiceDiscoverUpdater)` 元组
 pub async fn init_from_registry_config(
+    consul: &ConsulAgent,
     registry_config: &RegistryConfig,
     service_type: &str,
     service_address: SocketAddr,
@@ -145,7 +161,8 @@ pub async fn init_from_registry_config(
     }
 
     // 使用 DiscoveryFactory::register_and_discover 创建服务注册和发现
-    let (registry, discover, updater) = DiscoveryFactory::register_and_discover(
+    let (registry, discover, updater) = DiscoveryFactory::register_and_discover_with_consul(
+        consul,
         crate::env_registry::CORE_ENV,
         backend_type,
         registry_config.endpoints.clone(),
@@ -183,18 +200,20 @@ pub async fn init_from_registry_config(
 ///
 /// // 在 gRPC 服务启动后调用
 /// let address: SocketAddr = "127.0.0.1:8080".parse()?;
-/// if let Some(registry) = register_service_only("session", address, None).await? {
+/// if let Some(registry) = register_service_only(consul, "session", address, None).await? {
 ///     // registry 会自动处理心跳续期（每 30 秒）
 ///     // 当 registry 被 drop 时，会自动注销服务
 ///     let _registry = registry;
 /// }
 /// ```
 pub async fn register_service_only(
+    consul: &ConsulAgent,
     service_type: &str,
     service_address: SocketAddr,
     instance_id: Option<String>,
 ) -> Result<Option<ServiceRegistry>, Box<dyn std::error::Error + Send + Sync>> {
-    register_service_only_with_metadata(service_type, service_address, instance_id, None).await
+    register_service_only_with_metadata(consul, service_type, service_address, instance_id, None)
+        .await
 }
 
 /// 仅注册服务并适配为 runtime 注册器
@@ -202,6 +221,7 @@ pub async fn register_service_only(
 /// 用于 `flare_im_server_runtime_lifecycle::ServiceRuntime::run_with_registration`，避免各服务重复写
 /// `register_service_only + adapt_registry` 样板代码。
 pub async fn register_runtime_service_only(
+    consul: &ConsulAgent,
     service_type: &str,
     service_address: SocketAddr,
     instance_id: Option<String>,
@@ -209,7 +229,8 @@ pub async fn register_runtime_service_only(
     Option<Box<dyn flare_im_server_runtime_lifecycle::registry::ServiceRegistry>>,
     Box<dyn std::error::Error + Send + Sync>,
 > {
-    let registry = register_service_only(service_type, service_address, instance_id).await?;
+    let registry =
+        register_service_only(consul, service_type, service_address, instance_id).await?;
     Ok(crate::discovery::adapt_registry(registry))
 }
 
@@ -224,6 +245,7 @@ pub async fn register_runtime_service_only(
 /// # 返回
 /// 返回 `ServiceRegistry`（如果配置了 registry），否则返回 None
 pub async fn register_service_only_with_metadata(
+    consul: &ConsulAgent,
     service_type: &str,
     service_address: SocketAddr,
     instance_id: Option<String>,
@@ -234,6 +256,7 @@ pub async fn register_service_only_with_metadata(
     let app_config = app_config();
     // 从配置注册服务
     register_service_from_config_with_metadata(
+        consul,
         app_config,
         service_type,
         service_address,
@@ -245,6 +268,7 @@ pub async fn register_service_only_with_metadata(
 
 /// 注册服务（带元数据）并适配为 runtime 注册器
 pub async fn register_runtime_service_only_with_metadata(
+    consul: &ConsulAgent,
     service_type: &str,
     service_address: SocketAddr,
     instance_id: Option<String>,
@@ -253,9 +277,14 @@ pub async fn register_runtime_service_only_with_metadata(
     Option<Box<dyn flare_im_server_runtime_lifecycle::registry::ServiceRegistry>>,
     Box<dyn std::error::Error + Send + Sync>,
 > {
-    let registry =
-        register_service_only_with_metadata(service_type, service_address, instance_id, metadata)
-            .await?;
+    let registry = register_service_only_with_metadata(
+        consul,
+        service_type,
+        service_address,
+        instance_id,
+        metadata,
+    )
+    .await?;
     Ok(crate::discovery::adapt_registry(registry))
 }
 
@@ -270,12 +299,14 @@ pub async fn register_runtime_service_only_with_metadata(
 /// # 返回
 /// 返回 `ServiceRegistry`（如果配置了 registry），否则返回 None
 pub async fn register_service_from_config(
+    consul: &ConsulAgent,
     app_config: &FlareAppConfig,
     service_type: &str,
     service_address: SocketAddr,
     instance_id: Option<String>,
 ) -> Result<Option<ServiceRegistry>, Box<dyn std::error::Error + Send + Sync>> {
     register_service_from_config_with_metadata(
+        consul,
         app_config,
         service_type,
         service_address,
@@ -297,6 +328,7 @@ pub async fn register_service_from_config(
 /// # 返回
 /// 返回 `ServiceRegistry`（如果配置了 registry），否则返回 None
 pub async fn register_service_from_config_with_metadata(
+    consul: &ConsulAgent,
     app_config: &FlareAppConfig,
     service_type: &str,
     service_address: SocketAddr,
@@ -306,6 +338,7 @@ pub async fn register_service_from_config_with_metadata(
     // 如果配置了 registry，只注册服务
     if let Some(registry_config) = &app_config.core.registry {
         register_service_from_registry_config_with_metadata(
+            consul,
             registry_config,
             service_type,
             service_address,
@@ -330,12 +363,14 @@ pub async fn register_service_from_config_with_metadata(
 /// # 返回
 /// 返回 `ServiceRegistry`
 pub async fn register_service_from_registry_config(
+    consul: &ConsulAgent,
     registry_config: &RegistryConfig,
     service_type: &str,
     service_address: SocketAddr,
     instance_id: Option<String>,
 ) -> Result<ServiceRegistry, Box<dyn std::error::Error + Send + Sync>> {
     register_service_from_registry_config_with_metadata(
+        consul,
         registry_config,
         service_type,
         service_address,
@@ -363,6 +398,7 @@ pub async fn register_service_from_registry_config(
 /// # 返回
 /// 返回 `ServiceRegistry`
 pub async fn register_service_from_registry_config_with_metadata(
+    consul: &ConsulAgent,
     registry_config: &RegistryConfig,
     service_type: &str,
     service_address: SocketAddr,
@@ -375,7 +411,7 @@ pub async fn register_service_from_registry_config_with_metadata(
     let config = registration_discovery_config(registry_config, service_type, backend_type)?;
 
     // 创建后端
-    let backend = DiscoveryFactory::create_backend(&config).await?;
+    let backend = DiscoveryFactory::create_backend_with_consul(consul, &config).await?;
 
     // 创建服务实例
     let instance_id = generate_instance_id(service_type, instance_id);
@@ -526,7 +562,7 @@ fn with_instance_metadata(
 /// use flare_im_core_service_kit::ServiceClient;
 ///
 /// // 创建服务发现器
-/// if let Some(discover) = create_discover("signaling-online").await? {
+/// if let Some(discover) = create_discover(consul, "signaling-online").await? {
 ///     // 使用 ServiceClient 进行服务发现
 ///     let mut client = ServiceClient::new(discover);
 ///     let channel = client.get_channel().await?;
@@ -535,11 +571,12 @@ fn with_instance_metadata(
 /// }
 /// ```
 pub async fn create_discover(
+    consul: &ConsulAgent,
     service_type: &str,
 ) -> Result<Option<ServiceDiscover>, Box<dyn std::error::Error + Send + Sync>> {
     use crate::config::app_config;
     let app_config = app_config();
-    create_discover_from_config(app_config, service_type).await
+    create_discover_from_config(consul, app_config, service_type).await
 }
 
 /// 从应用配置创建服务发现器（只用于服务发现，不进行服务注册）
@@ -551,12 +588,13 @@ pub async fn create_discover(
 /// # 返回
 /// 返回 `ServiceDiscover`（如果配置了 registry），否则返回 None
 pub async fn create_discover_from_config(
+    consul: &ConsulAgent,
     app_config: &FlareAppConfig,
     service_type: &str,
 ) -> Result<Option<ServiceDiscover>, Box<dyn std::error::Error + Send + Sync>> {
     // 如果配置了 registry，创建服务发现器
     if let Some(registry_config) = &app_config.core.registry {
-        create_discover_from_registry_config(registry_config, service_type)
+        create_discover_from_registry_config(consul, registry_config, service_type)
             .await
             .map(Some)
     } else {
@@ -573,10 +611,12 @@ pub async fn create_discover_from_config(
 /// # 返回
 /// 返回 `ServiceDiscover`
 pub async fn create_discover_from_registry_config(
+    consul: &ConsulAgent,
     registry_config: &RegistryConfig,
     service_type: &str,
 ) -> Result<ServiceDiscover, Box<dyn std::error::Error + Send + Sync>> {
-    create_discover_from_registry_config_with_filters(registry_config, service_type, None).await
+    create_discover_from_registry_config_with_filters(consul, registry_config, service_type, None)
+        .await
 }
 
 /// 从注册中心配置创建服务发现器（支持标签过滤）
@@ -590,6 +630,7 @@ pub async fn create_discover_from_registry_config(
 /// # 返回
 /// 返回 `ServiceDiscover`
 pub async fn create_discover_from_registry_config_with_filters(
+    consul: &ConsulAgent,
     registry_config: &RegistryConfig,
     service_type: &str,
     tag_filters: Option<std::collections::HashMap<String, String>>,
@@ -611,10 +652,11 @@ pub async fn create_discover_from_registry_config_with_filters(
 
     // 如果有标签过滤器，使用 DiscoveryConfig 创建服务发现器
     if let Some(filters) = tag_filters {
-        create_filtered_discover(registry_config, service_type, backend_type, filters).await
+        create_filtered_discover(consul, registry_config, service_type, backend_type, filters).await
     } else {
         // 没有标签过滤器，使用默认创建方式
-        let (discover, _updater) = DiscoveryFactory::create_with_defaults(
+        let (discover, _updater) = DiscoveryFactory::create_with_defaults_with_consul(
+            consul,
             crate::env_registry::CORE_ENV,
             backend_type,
             registry_config.endpoints.clone(),
@@ -635,6 +677,7 @@ pub async fn create_discover_from_registry_config_with_filters(
 
 /// 按标签过滤器建服务发现器；DNS 与 Mesh 后端不支持过滤，退回默认创建方式。
 async fn create_filtered_discover(
+    consul: &ConsulAgent,
     registry_config: &RegistryConfig,
     service_type: &str,
     backend_type: BackendType,
@@ -662,7 +705,8 @@ async fn create_filtered_discover(
         }
         _ => {
             // DNS 和 Mesh 后端不支持标签过滤，使用默认创建方式
-            let (discover, _updater) = DiscoveryFactory::create_with_defaults(
+            let (discover, _updater) = DiscoveryFactory::create_with_defaults_with_consul(
+                consul,
                 crate::env_registry::CORE_ENV,
                 backend_type,
                 registry_config.endpoints.clone(),
@@ -708,7 +752,7 @@ async fn create_filtered_discover(
         ),
     };
 
-    let (discover, _updater) = DiscoveryFactory::create_discover(config)
+    let (discover, _updater) = DiscoveryFactory::create_discover_with_consul(consul, config)
         .await
         .map_err(|e| format!("Failed to create service discover with filters: {}", e))?;
 

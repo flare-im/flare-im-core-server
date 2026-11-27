@@ -60,7 +60,10 @@ impl ApplicationBootstrap {
         );
         let request_timeout = Duration::from_secs(settings.grpc.request_timeout_secs);
         // 进程级 gRPC 通道解析器：固定下游与可选的 Capability 下游共用。
-        let channels = Arc::new(flare_im_core_service_kit::discovery::GrpcChannelResolver::new());
+        let consul = flare_im_core_service_kit::discovery::ConsulAgent::new();
+        let channels = Arc::new(
+            flare_im_core_service_kit::discovery::GrpcChannelResolver::new(consul.clone()),
+        );
         let clients = Arc::new(
             AdminGrpcClients::connect(
                 Arc::new(app_config.clone()),
@@ -136,6 +139,7 @@ impl ApplicationBootstrap {
             .run_with_registration(|addr| {
                 Box::pin(async move {
                     flare_im_core_service_kit::discovery::register_runtime_service_only(
+                        &consul,
                         ADMIN_GATEWAY,
                         addr,
                         None,

@@ -28,7 +28,8 @@ impl ApplicationBootstrap {
             &service_config.runtime,
             PUSH_SERVER,
         )?;
-        let ctx = wire::initialize(app_config, mode).await?;
+        let consul = flare_im_core_service_kit::discovery::ConsulAgent::new();
+        let ctx = wire::initialize(app_config, &consul, mode).await?;
         Self::run_with_runtime(ctx, runtime).await
     }
 

@@ -338,7 +338,7 @@ mod tests {
     /// drops the cached channel, and an answered call keeps it.
     #[tokio::test]
     async fn an_unanswered_hook_call_drops_its_cached_channel() {
-        let channels = crate::discovery::GrpcChannelResolver::new();
+        let channels = crate::discovery::GrpcChannelResolver::default();
         let endpoint = "http://127.0.0.1:59874";
         channels.resolve(endpoint).await.unwrap();
         let mut answered = super::ForgetRouteUnlessAnswered::new(&channels, endpoint);

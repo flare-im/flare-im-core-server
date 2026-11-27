@@ -12,6 +12,7 @@ use tonic::transport::Channel;
 
 use crate::ServiceClient;
 use crate::config::{FlareAppConfig, ServiceRuntimeConfig};
+use crate::discovery::ConsulAgent;
 use crate::gateway::{GatewayRouter, GatewayRouterConfig};
 use crate::service_names::{
     CAPABILITY, CONVERSATION, MEDIA, MESSAGE_INGEST, ORCHESTRATOR, PUSH_PROXY, SIGNALING_ONLINE,
@@ -153,12 +154,14 @@ fn connect_grpc_channel_lazy_in_mode(
 /// 运行时连接：限时服务发现，失败则回退静态 lazy（用于首包 RPC 或需立即可用通道的场景）。
 /// 静态回退按 [`StaticChannelPolicy::DEFAULT`] 建连。
 pub async fn connect_grpc_channel_from_app_config(
+    consul: &ConsulAgent,
     app_config: &FlareAppConfig,
     dependency: &str,
     service_type: &str,
     static_fallback_uri: &str,
 ) -> Result<Channel, Box<dyn std::error::Error + Send + Sync>> {
     connect_grpc_channel_from_app_config_with_policy(
+        consul,
         app_config,
         dependency,
         service_type,
@@ -171,6 +174,7 @@ pub async fn connect_grpc_channel_from_app_config(
 /// 同 [`connect_grpc_channel_from_app_config`]，静态回退按给定策略建连（网关按配置的
 /// `GRPC_CONNECT_TIMEOUT_SECS`）；注册中心发现到的通道不受该策略影响。
 pub async fn connect_grpc_channel_from_app_config_with_policy(
+    consul: &ConsulAgent,
     app_config: &FlareAppConfig,
     dependency: &str,
     service_type: &str,
@@ -178,6 +182,7 @@ pub async fn connect_grpc_channel_from_app_config_with_policy(
     policy: StaticChannelPolicy,
 ) -> Result<Channel, Box<dyn std::error::Error + Send + Sync>> {
     connect_grpc_channel_from_app_config_inner(
+        consul,
         app_config,
         app_config.uses_static_registry(),
         dependency,
@@ -189,6 +194,7 @@ pub async fn connect_grpc_channel_from_app_config_with_policy(
 }
 
 async fn connect_grpc_channel_from_app_config_inner(
+    consul: &ConsulAgent,
     app_config: &FlareAppConfig,
     static_registry_mode: bool,
     dependency: &str,
@@ -200,7 +206,7 @@ async fn connect_grpc_channel_from_app_config_inner(
         let endpoint = static_grpc_endpoint_from_app_config(app_config, dependency)?;
         return connect_static_lazy(&endpoint, policy);
     }
-    match create_discover_from_config(app_config, service_type).await? {
+    match create_discover_from_config(consul, app_config, service_type).await? {
         Some(discover) => {
             let mut client = ServiceClient::new(discover);
             match tokio::time::timeout(DISCOVERY_CHANNEL_TIMEOUT, client.get_channel()).await {
@@ -231,11 +237,13 @@ async fn connect_grpc_channel_from_app_config_inner(
 
 /// 构建 [`GatewayRouter`]：有注册中心时注入双份 `ServiceDiscover` + [`ServiceClient`]；无则静态回退。
 pub async fn build_gateway_router_from_app_config(
+    consul: &ConsulAgent,
     app_config: &FlareAppConfig,
     access_gateway_service_name: &str,
     static_fallback: Option<String>,
 ) -> Result<Arc<GatewayRouter>, Box<dyn std::error::Error + Send + Sync>> {
     let router = build_gateway_router_without_lease(
+        consul,
         app_config,
         access_gateway_service_name,
         static_fallback,
@@ -258,14 +266,15 @@ pub async fn build_gateway_router_from_app_config(
 }
 
 async fn build_gateway_router_without_lease(
+    consul: &ConsulAgent,
     app_config: &FlareAppConfig,
     access_gateway_service_name: &str,
     static_fallback: Option<String>,
 ) -> Result<Arc<GatewayRouter>, Box<dyn std::error::Error + Send + Sync>> {
-    match create_discover_from_config(app_config, access_gateway_service_name).await? {
+    match create_discover_from_config(consul, app_config, access_gateway_service_name).await? {
         Some(discover_lb) => {
             let discover_filter =
-                create_discover_from_config(app_config, access_gateway_service_name)
+                create_discover_from_config(consul, app_config, access_gateway_service_name)
                     .await?
                     .ok_or_else(|| -> Box<dyn std::error::Error + Send + Sync> {
                         "access gateway second discover missing (registry misconfigured)".into()

@@ -97,6 +97,7 @@ fn push_trace_recorder(config: &PushServerConfig) -> PushTraceRecorder {
 
 pub async fn initialize(
     app_config: &flare_im_core_service_kit::config::FlareAppConfig,
+    consul: &flare_im_core_service_kit::discovery::ConsulAgent,
     mode: PushDeliveryMode,
 ) -> Result<ApplicationContext> {
     let config = Arc::new(PushServerConfig::load(app_config));
@@ -108,7 +109,8 @@ pub async fn initialize(
 
     let publisher = Arc::new(build_push_publisher(&config).await?);
     // 进程级 gRPC 通道解析器：在线状态、会话与 Storage Reader 读取共用。
-    let channels = Arc::new(flare_im_core_service_kit::discovery::GrpcChannelResolver::new());
+    let channels =
+        Arc::new(flare_im_core_service_kit::discovery::GrpcChannelResolver::new(consul.clone()));
     let online_status = Arc::new(
         OnlineStatusService::new(
             OnlineStatusSettings {

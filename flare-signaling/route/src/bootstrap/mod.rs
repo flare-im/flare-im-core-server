@@ -39,15 +39,18 @@ impl ApplicationBootstrap {
         )?;
         info!(address = %runtime_plan.address, "Server address parsed successfully");
 
-        let context = wire::initialize(app_config).await?;
+        let consul = flare_im_core_service_kit::discovery::ConsulAgent::new();
+
+        let context = wire::initialize(app_config, &consul).await?;
 
         info!("ApplicationBootstrap created successfully");
 
-        Self::run_with_context(context, runtime_plan).await
+        Self::run_with_context(consul, context, runtime_plan).await
     }
 
     /// 运行服务（带应用上下文）
     async fn run_with_context(
+        consul: flare_im_core_service_kit::discovery::ConsulAgent,
         context: ApplicationContext,
         runtime_plan: flare_im_core_service_kit::ImServiceRuntimePlan,
     ) -> Result<()> {
@@ -91,6 +94,7 @@ impl ApplicationBootstrap {
             .run_with_registration(|addr| {
                 Box::pin(async move {
                     flare_im_core_service_kit::discovery::register_runtime_service_only(
+                        &consul,
                         &service_name,
                         addr,
                         None,

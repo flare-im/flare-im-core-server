@@ -70,6 +70,7 @@ pub struct ApplicationContext {
 /// * `ApplicationContext` - 构建好的应用上下文
 pub async fn initialize(
     app_config: &flare_im_core_service_kit::config::FlareAppConfig,
+    consul: &flare_im_core_service_kit::discovery::ConsulAgent,
 ) -> Result<ApplicationContext> {
     // 1. 加载在线服务配置
     let online_config = Arc::new(OnlineConfig::load(app_config).map_err(|e| {
@@ -104,7 +105,7 @@ pub async fn initialize(
         handoff_dispatcher,
         binding_revocations,
         revocation_dispatcher,
-    } = push_proxy_channels(&online_config)?;
+    } = push_proxy_channels(&online_config, consul)?;
 
     // 4. 构建领域服务
     let gateway_id = format!("gateway-{}", &uuid::Uuid::new_v4().to_string()[..8]);
@@ -253,7 +254,10 @@ struct PushProxyChannels {
 /// 推送通道：配了 Push Proxy 地址才接。交接上报与绑定吊销共用一个客户端（同一条通道、同一把
 /// 签名器），各有各的队列与派发任务。调用以 Online 自己的 Service 身份签名，所以地址配了而没有
 /// 本 Cell 的签名私钥时拒绝启动，不留一个每次调用都被拒的半配置状态。
-fn push_proxy_channels(online_config: &OnlineConfig) -> Result<PushProxyChannels> {
+fn push_proxy_channels(
+    online_config: &OnlineConfig,
+    consul: &flare_im_core_service_kit::discovery::ConsulAgent,
+) -> Result<PushProxyChannels> {
     let (handoff_queue, handoff_dispatcher, binding_revocations, revocation_dispatcher) =
         match online_config.push_proxy_url.as_deref() {
             Some(url) => {
@@ -265,8 +269,9 @@ fn push_proxy_channels(online_config: &OnlineConfig) -> Result<PushProxyChannels
                             )
                         })?;
                 // 进程级 gRPC 通道解析器：Online 只经这一个客户端按 authority 取通道。
-                let channels =
-                    Arc::new(flare_im_core_service_kit::discovery::GrpcChannelResolver::new());
+                let channels = Arc::new(
+                    flare_im_core_service_kit::discovery::GrpcChannelResolver::new(consul.clone()),
+                );
                 let push_proxy = Arc::new(GrpcPushProxyClient::new(url, signer, channels)?);
                 let (handoff_queue, handoff_dispatcher) =
                     handoff_channel(push_proxy.clone(), HandoffDispatchConfig::default());

@@ -50,6 +50,7 @@ pub struct ApplicationContext {
 /// 我们使用泛型 + 具体类型的方式，在编译期确定实现
 pub async fn initialize(
     app_config: &flare_im_core_service_kit::config::FlareAppConfig,
+    consul: &flare_im_core_service_kit::discovery::ConsulAgent,
 ) -> Result<ApplicationContext> {
     // 1. 加载会话配置
     let conversation_config = Arc::new(ConversationConfig::load(app_config).map_err(|e| {
@@ -89,7 +90,8 @@ pub async fn initialize(
     ));
 
     // 进程级 gRPC 通道解析器：Storage Reader 发现与名册策略服务共用。
-    let channels = Arc::new(flare_im_core_service_kit::discovery::GrpcChannelResolver::new());
+    let channels =
+        Arc::new(flare_im_core_service_kit::discovery::GrpcChannelResolver::new(consul.clone()));
 
     // 6. 创建消息提供者（可选）
     let message_provider: Option<Arc<StorageReaderClient>> =
@@ -226,12 +228,13 @@ async fn build_storage_reader_provider(
         std::env::var("FLARE_CORE_STORAGE_READER_GRPC_ADDR").ok(),
     )?;
     let discover_name = storage_reader_service.clone();
+    let consul = channels.consul().clone();
     let provider = build_message_provider(
         explicit_url,
         storage_reader_service,
         Arc::clone(channels),
         async move || {
-            flare_im_core_service_kit::discovery::create_discover(&discover_name)
+            flare_im_core_service_kit::discovery::create_discover(&consul, &discover_name)
                 .await
                 .map_err(|e| {
                     ErrorBuilder::new(
