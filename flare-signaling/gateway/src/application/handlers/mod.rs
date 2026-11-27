@@ -11,10 +11,12 @@ pub mod connection_handler;
 mod connection_query_handler;
 mod push_handler;
 mod send_handler;
+mod session_refresh_throttle;
 
 pub use auth_handler::AuthHandler;
 pub use push_handler::{PushHandler, PushReport, UserPushReport};
 pub use send_handler::SendHandler;
+pub use session_refresh_throttle::SessionRefreshThrottle;
 
 pub use connection_handler::ConnectionHandler;
 pub use connection_query_handler::ConnectionQueryHandler;

@@ -2,48 +2,37 @@
 //!
 //! 仅保留：disconnect_connection、refresh_session、on_connect，全部委托 application ConnectionHandler。
 
-use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 
 use flare_im_transport::error::Result as CoreResult;
 use flare_im_transport::server::connection::ConnectionRegistryPort;
 use flare_im_transport::server::handle::ServerHandle;
-use tokio::sync::Mutex;
 use tracing::{debug, instrument, warn};
 
-use crate::application::handlers::{ConnectionHandler, SendHandler};
+use crate::application::handlers::{ConnectionHandler, SendHandler, SessionRefreshThrottle};
 use crate::error::server_error_to_core;
-
-/// Minimum interval between presence-refresh RPCs for a single connection.
-/// Presence TTL (signaling-online `online_ttl_seconds`, default 600s) is far larger, so a
-/// short throttle keeps presence alive with wide margin while collapsing the per-frame flood.
-const REFRESH_THROTTLE: Duration = Duration::from_secs(10);
 
 /// 长连接处理器：断开/刷新/连接建立均委托 ConnectionHandler，依赖显式注入。
 #[derive(Clone)]
 pub struct LongConnectionHandler {
     pub connection_handler: Arc<ConnectionHandler>,
     pub send_handler: Arc<SendHandler>,
-    /// Per-connection last presence-refresh time, used to throttle heartbeat refreshes.
-    /// Every inbound frame (ping/pong/message/event) would otherwise spawn a refresh RPC to
-    /// signaling-online; collapsing to at most one per `REFRESH_THROTTLE` removes redundant load.
-    last_refresh: Arc<Mutex<HashMap<String, Instant>>>,
+    /// Throttles heartbeat refreshes to at most one per connection per interval.
+    refresh_throttle: SessionRefreshThrottle,
 }
 
 impl LongConnectionHandler {
     pub fn new(connection_handler: Arc<ConnectionHandler>, send_handler: Arc<SendHandler>) -> Self {
         Self {
+            refresh_throttle: SessionRefreshThrottle::new(Arc::clone(&connection_handler)),
             connection_handler,
             send_handler,
-            last_refresh: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 
     /// 断开连接：组装 DisconnectCommand，委托 ConnectionHandler 做会话清理。
     pub async fn disconnect_connection(&self, connection_id: &str) {
-        // Bound the throttle map: drop the connection's entry on disconnect.
-        self.last_refresh.lock().await.remove(connection_id);
+        self.refresh_throttle.forget(connection_id).await;
         if let Err(err) = self
             .connection_handler
             .handle_disconnect(connection_id)
@@ -64,28 +53,7 @@ impl LongConnectionHandler {
     /// 在后台任务中刷新会话心跳，不阻塞当前调用方；失败仅打日志。
     #[inline]
     pub fn spawn_refresh_session(&self, connection_id: &str) {
-        let handler = self.clone();
-        let cid = connection_id.to_string();
-        tokio::spawn(async move {
-            {
-                let mut last = handler.last_refresh.lock().await;
-                let now = Instant::now();
-                match last.get(&cid) {
-                    Some(&at) if now.duration_since(at) < REFRESH_THROTTLE => {
-                        tracing::trace!(%cid, "skip throttled refresh_session heartbeat");
-                        return;
-                    }
-                    // Record the start time before the RPC so concurrent frames within the
-                    // window also skip (this subsumes the previous in-flight dedup).
-                    _ => {
-                        last.insert(cid.clone(), now);
-                    }
-                }
-            }
-            if let Err(err) = handler.refresh_session(&cid).await {
-                tracing::warn!(?err, %cid, "spawn_refresh_session: failed to refresh session heartbeat");
-            }
-        });
+        self.refresh_throttle.spawn_refresh(connection_id);
     }
 
     /// 连接建立：从上下文组装 ConnectCommand，委托 application ConnectionHandler。

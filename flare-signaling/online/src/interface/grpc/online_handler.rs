@@ -5,7 +5,6 @@
 use std::sync::Arc;
 
 use flare_grpc_proto::signaling::online::*;
-use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Request, Response, Status};
 
@@ -309,38 +308,17 @@ where
             .into());
         }
 
-        let mut receiver = self
+        let stream_rx = self
             .presence_watcher_handler
-            .watch_presence(&claims.tenant_id, &user_ids)
+            .watch_presence_mapped(
+                &claims.tenant_id,
+                &user_ids,
+                100,
+                |event| Ok(PresenceEvent::from(event)),
+                |err| Err(Status::internal(format!("presence watcher failed: {err}"))),
+            )
             .await
             .into_grpc()?;
-
-        let (stream_tx, stream_rx) = mpsc::channel(100);
-
-        tokio::spawn(async move {
-            loop {
-                match receiver.recv().await {
-                    Some(Ok(event)) => {
-                        if stream_tx
-                            .send(Ok(PresenceEvent::from(event)))
-                            .await
-                            .is_err()
-                        {
-                            break;
-                        }
-                    }
-                    Some(Err(err)) => {
-                        let _ = stream_tx
-                            .send(Err(Status::internal(format!(
-                                "presence watcher failed: {err}"
-                            ))))
-                            .await;
-                        break;
-                    }
-                    None => break,
-                }
-            }
-        });
 
         Ok(Response::new(ReceiverStream::new(stream_rx)))
     }
@@ -397,41 +375,24 @@ where
             .into());
         }
 
-        let mut receiver = self
+        let stream_rx = self
             .presence_watcher_handler
-            .watch_presence(&claims.tenant_id, &user_ids)
+            .watch_presence_mapped(
+                &claims.tenant_id,
+                &user_ids,
+                100,
+                |event| {
+                    Ok(UserPresenceEvent {
+                        user_id: event.user_id,
+                        is_online: event.status.online,
+                        device_id: event.status.device_id.unwrap_or_default(),
+                        timestamp: Some(timestamp(event.occurred_at)),
+                    })
+                },
+                |err| Err(Status::internal(format!("presence watcher failed: {err}"))),
+            )
             .await
             .into_grpc()?;
-
-        let (stream_tx, stream_rx) = mpsc::channel(100);
-
-        tokio::spawn(async move {
-            loop {
-                match receiver.recv().await {
-                    Some(Ok(event)) => {
-                        let presence_event = UserPresenceEvent {
-                            user_id: event.user_id,
-                            is_online: event.status.online,
-                            device_id: event.status.device_id.unwrap_or_default(),
-                            timestamp: Some(timestamp(event.occurred_at)),
-                        };
-
-                        if stream_tx.send(Ok(presence_event)).await.is_err() {
-                            break;
-                        }
-                    }
-                    Some(Err(err)) => {
-                        let _ = stream_tx
-                            .send(Err(Status::internal(format!(
-                                "presence watcher failed: {err}"
-                            ))))
-                            .await;
-                        break;
-                    }
-                    None => break,
-                }
-            }
-        });
 
         Ok(Response::new(ReceiverStream::new(stream_rx)))
     }
