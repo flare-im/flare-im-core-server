@@ -3,12 +3,12 @@
 
 pub mod config;
 pub mod metrics;
-pub mod redis_manager;
+pub mod redis_store;
 pub mod service;
 pub mod traits;
 
 use crate::ack::metrics::AckMetrics;
-use crate::ack::redis_manager::RedisAckManager;
+use crate::ack::redis_store::RedisAckStore;
 use crate::ack::service::AckService;
 
 use std::sync::Arc;
@@ -20,18 +20,18 @@ use std::sync::Arc;
 /// - 批量处理
 /// - 监控指标
 pub struct AckModule {
-    /// ACK服务（实现 AckManager trait）
+    /// ACK服务（实现 AckStore trait）
     pub service: Arc<AckService>,
     /// Redis管理器
-    pub redis_manager: Arc<RedisAckManager>,
+    pub redis_store: Arc<RedisAckStore>,
     /// 监控指标（暴露给外部使用）
     pub metrics: Arc<AckMetrics>,
 }
 
 // 重新导出类型，方便外部使用
 pub use config::AckServiceConfig;
-pub use redis_manager::{AckStatus, AckStatusInfo, AckType, ImportanceLevel};
-pub use traits::{AckEvent, AckManager, AckTimeoutEvent};
+pub use redis_store::{AckStatus, AckRecord, AckType, ImportanceLevel};
+pub use traits::{AckEvent, AckStore, AckTimeoutEvent};
 
 impl AckModule {
     /// 创建新的ACK处理模块（精简版）
@@ -47,11 +47,11 @@ impl AckModule {
         let service = Arc::new(AckService::new(ack_config, metrics.clone()).await?);
 
         // 获取Redis管理器引用
-        let redis_manager = service.redis_manager.clone();
+        let redis_store = service.redis_store.clone();
 
         Ok(Self {
             service,
-            redis_manager,
+            redis_store,
             metrics, // 暴露 metrics 供外部使用
         })
     }
@@ -59,7 +59,7 @@ impl AckModule {
     /// 记录ACK状态（简化版，不归档）
     pub async fn record_ack_status(
         &self,
-        ack_info: AckStatusInfo,
+        ack_info: AckRecord,
     ) -> Result<(), Box<dyn std::error::Error>> {
         self.service.record_ack_internal(ack_info).await
     }
@@ -70,7 +70,7 @@ impl AckModule {
         tenant_id: &str,
         message_id: &str,
         user_id: &str,
-    ) -> Result<Option<AckStatusInfo>, Box<dyn std::error::Error>> {
+    ) -> Result<Option<AckRecord>, Box<dyn std::error::Error>> {
         self.service
             .get_ack_status(tenant_id, message_id, user_id)
             .await
@@ -108,10 +108,10 @@ impl AckModule {
     }
 }
 
-impl AckManager for AckModule {
+impl AckStore for AckModule {
     async fn record_ack(&self, event: AckEvent) -> Result<(), Box<dyn std::error::Error>> {
         // 调用 AckService 的 trait 实现
-        AckManager::record_ack(self.service.as_ref(), event).await
+        AckStore::record_ack(self.service.as_ref(), event).await
     }
 
     async fn get_ack_status(
@@ -119,7 +119,7 @@ impl AckManager for AckModule {
         tenant_id: &str,
         message_id: &str,
         user_id: &str,
-    ) -> Result<Option<crate::ack::redis_manager::AckStatusInfo>, Box<dyn std::error::Error>> {
+    ) -> Result<Option<crate::ack::redis_store::AckRecord>, Box<dyn std::error::Error>> {
         self.service
             .get_ack_status(tenant_id, message_id, user_id)
             .await
@@ -129,7 +129,7 @@ impl AckManager for AckModule {
         &self,
         tenant_id: &str,
         acks: Vec<(String, String)>,
-    ) -> Result<Vec<crate::ack::redis_manager::AckStatusInfo>, Box<dyn std::error::Error>> {
+    ) -> Result<Vec<crate::ack::redis_store::AckRecord>, Box<dyn std::error::Error>> {
         self.service.batch_get_ack_status(tenant_id, acks).await
     }
 
@@ -175,14 +175,14 @@ mod tests {
 
         let module = AckModule::new(ack_config).await?;
 
-        let ack_info = crate::ack::redis_manager::AckStatusInfo {
+        let ack_info = crate::ack::redis_store::AckRecord {
             tenant_id: "tenant-a".to_string(),
             message_id: "test_msg_1".to_string(),
             user_id: "user_1".to_string(),
-            ack_type: Some(crate::ack::redis_manager::AckType::TransportAck),
-            status: crate::ack::redis_manager::AckStatus::Received,
+            ack_type: Some(crate::ack::redis_store::AckType::TransportAck),
+            status: crate::ack::redis_store::AckStatus::Received,
             timestamp: 1234567890,
-            importance: crate::ack::redis_manager::ImportanceLevel::Low,
+            importance: crate::ack::redis_store::ImportanceLevel::Low,
         };
 
         // 记录ACK

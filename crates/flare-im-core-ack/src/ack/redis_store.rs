@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 /// ACK状态信息
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct AckStatusInfo {
+pub struct AckRecord {
     pub tenant_id: String,
     /// 消息ID
     pub message_id: String,
@@ -60,14 +60,14 @@ pub enum ImportanceLevel {
 }
 
 /// Redis ACK管理器
-pub struct RedisAckManager {
+pub struct RedisAckStore {
     /// Redis客户端
     pub client: Client,
     /// 默认过期时间（秒）
     default_ttl: u64,
 }
 
-impl RedisAckManager {
+impl RedisAckStore {
     /// 创建新的Redis ACK管理器
     pub fn new(redis_url: &str, default_ttl: u64) -> RedisResult<Self> {
         let client = Client::open(redis_url)?;
@@ -78,7 +78,7 @@ impl RedisAckManager {
     }
 
     /// 存储ACK状态
-    pub async fn store_ack_status(&self, ack_info: &AckStatusInfo) -> RedisResult<()> {
+    pub async fn store_ack_status(&self, ack_info: &AckRecord) -> RedisResult<()> {
         let mut conn = self.client.get_multiplexed_async_connection().await?;
         let key = self.format_key(&ack_info.tenant_id, &ack_info.message_id, &ack_info.user_id)?;
         let value = serde_json::to_string(ack_info).map_err(|e| {
@@ -106,14 +106,14 @@ impl RedisAckManager {
         tenant_id: &str,
         message_id: &str,
         user_id: &str,
-    ) -> RedisResult<Option<AckStatusInfo>> {
+    ) -> RedisResult<Option<AckRecord>> {
         let mut conn = self.client.get_multiplexed_async_connection().await?;
         let key = self.format_key(tenant_id, message_id, user_id)?;
         let value: Option<String> = conn.get(&key).await?;
 
         match value {
             Some(data) => {
-                let ack_info: AckStatusInfo = serde_json::from_str(&data).map_err(|e| {
+                let ack_info: AckRecord = serde_json::from_str(&data).map_err(|e| {
                     RedisError::from((
                         redis::ErrorKind::TypeError,
                         "JSON deserialization error",
@@ -133,7 +133,7 @@ impl RedisAckManager {
     }
 
     /// 批量存储ACK状态
-    pub async fn batch_store_ack_status(&self, ack_infos: &[AckStatusInfo]) -> RedisResult<()> {
+    pub async fn batch_store_ack_status(&self, ack_infos: &[AckRecord]) -> RedisResult<()> {
         let mut conn = self.client.get_multiplexed_async_connection().await?;
         let mut pipe = redis::pipe();
 
@@ -274,7 +274,7 @@ impl RedisAckManager {
         &self,
         keys: &[String],
         batch_size: usize,
-    ) -> RedisResult<Vec<AckStatusInfo>> {
+    ) -> RedisResult<Vec<AckRecord>> {
         let mut conn = self.client.get_multiplexed_async_connection().await?;
         let mut ack_infos = Vec::new();
 
@@ -291,7 +291,7 @@ impl RedisAckManager {
             let values: Vec<Option<String>> = pipe.query_async(&mut conn).await?;
 
             for data in values.into_iter().flatten() {
-                match serde_json::from_str::<AckStatusInfo>(&data) {
+                match serde_json::from_str::<AckRecord>(&data) {
                     Ok(ack_info) => ack_infos.push(ack_info),
                     Err(e) => {
                         tracing::warn!(error = %e, "Failed to deserialize ACK status from Redis");
@@ -350,7 +350,7 @@ mod tests {
 
     #[test]
     fn ack_keys_require_canonical_tenant_and_do_not_collide() {
-        let manager = RedisAckManager::new("redis://127.0.0.1:6379/0", 60).unwrap();
+        let manager = RedisAckStore::new("redis://127.0.0.1:6379/0", 60).unwrap();
         let tenant_a = manager
             .format_key("tenant-a", "same-message", "same-user")
             .unwrap();
@@ -387,9 +387,9 @@ mod tests {
     #[ignore = "requires FLARE_CORE_REDIS_TEST_URL pointing at a disposable Redis"]
     async fn test_ack_status_management() -> RedisResult<()> {
         let redis_url = redis_test_url();
-        let manager = RedisAckManager::new(&redis_url, 3600)?;
+        let manager = RedisAckStore::new(&redis_url, 3600)?;
 
-        let ack_info = AckStatusInfo {
+        let ack_info = AckRecord {
             tenant_id: "tenant-a".to_string(),
             message_id: "test_msg_1".to_string(),
             user_id: "user_1".to_string(),

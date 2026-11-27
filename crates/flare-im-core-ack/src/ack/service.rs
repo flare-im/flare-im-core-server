@@ -3,8 +3,8 @@
 
 use crate::ack::config::AckServiceConfig;
 use crate::ack::metrics::AckMetrics;
-use crate::ack::redis_manager::{AckStatusInfo, ImportanceLevel, RedisAckManager};
-use crate::ack::traits::{AckEvent, AckManager};
+use crate::ack::redis_store::{AckRecord, ImportanceLevel, RedisAckStore};
+use crate::ack::traits::{AckEvent, AckStore};
 
 use dashmap::DashMap;
 use serde::{Deserialize, Serialize};
@@ -18,13 +18,13 @@ use tokio::time::interval;
 /// ACK处理服务
 pub struct AckService {
     /// Redis管理器
-    pub redis_manager: Arc<RedisAckManager>,
+    pub redis_store: Arc<RedisAckStore>,
     /// 内存缓存
-    cache: Arc<DashMap<String, CachedAckInfo>>,
+    cache: Arc<DashMap<String, CachedAck>>,
     /// 批量处理队列
-    batch_queue: Arc<Mutex<VecDeque<AckStatusInfo>>>,
+    batch_queue: Arc<Mutex<VecDeque<AckRecord>>>,
     /// 高优先级队列
-    high_priority_queue: Arc<RwLock<VecDeque<AckStatusInfo>>>,
+    high_priority_queue: Arc<RwLock<VecDeque<AckRecord>>>,
     /// 监控指标
     metrics: Arc<AckMetrics>,
     /// 配置
@@ -33,9 +33,9 @@ pub struct AckService {
 
 /// 缓存的ACK信息
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct CachedAckInfo {
+pub struct CachedAck {
     /// ACK状态信息
-    pub ack_info: AckStatusInfo,
+    pub ack_info: AckRecord,
     /// 缓存时间戳
     pub cached_at: u64,
 }
@@ -46,13 +46,13 @@ impl AckService {
         config: AckServiceConfig,
         metrics: Arc<AckMetrics>,
     ) -> Result<Self, Box<dyn std::error::Error>> {
-        let redis_manager = Arc::new(RedisAckManager::new(&config.redis_url, config.redis_ttl)?);
+        let redis_store = Arc::new(RedisAckStore::new(&config.redis_url, config.redis_ttl)?);
         let cache = Arc::new(DashMap::with_capacity(config.cache_capacity));
         let batch_queue = Arc::new(Mutex::new(VecDeque::new()));
         let high_priority_queue = Arc::new(RwLock::new(VecDeque::new()));
 
         let service = Self {
-            redis_manager,
+            redis_store,
             cache,
             batch_queue,
             high_priority_queue,
@@ -72,7 +72,7 @@ impl AckService {
     /// 启动批处理任务
     async fn start_batch_processor(&self) {
         let batch_queue = self.batch_queue.clone();
-        let redis_manager = self.redis_manager.clone();
+        let redis_store = self.redis_store.clone();
         let batch_size = self.config.batch_size;
         let interval_duration = Duration::from_millis(self.config.batch_interval_ms);
 
@@ -94,7 +94,7 @@ impl AckService {
                 };
 
                 if !acks_to_process.is_empty()
-                    && let Err(e) = redis_manager.batch_store_ack_status(&acks_to_process).await
+                    && let Err(e) = redis_store.batch_store_ack_status(&acks_to_process).await
                 {
                     tracing::error!(error = %e, "Failed to batch store ACKs");
                 }
@@ -105,7 +105,7 @@ impl AckService {
     /// 启动高优先级处理任务
     async fn start_high_priority_processor(&self) {
         let high_priority_queue = self.high_priority_queue.clone();
-        let redis_manager = self.redis_manager.clone();
+        let redis_store = self.redis_store.clone();
         let batch_size = self.config.batch_size;
         let interval_duration = Duration::from_millis(10); // 高优先级任务更快的处理间隔
 
@@ -127,7 +127,7 @@ impl AckService {
                 };
 
                 if !acks_to_process.is_empty()
-                    && let Err(e) = redis_manager.batch_store_ack_status(&acks_to_process).await
+                    && let Err(e) = redis_store.batch_store_ack_status(&acks_to_process).await
                 {
                     tracing::error!(error = %e, "Failed to batch store high priority ACKs");
                 }
@@ -140,7 +140,7 @@ impl AckService {
         let metrics = self.metrics.clone();
         let batch_queue = self.batch_queue.clone();
         let high_priority_queue = self.high_priority_queue.clone();
-        let redis_manager = self.redis_manager.clone();
+        let redis_store = self.redis_store.clone();
         let interval_duration = Duration::from_secs(30);
 
         tokio::spawn(async move {
@@ -164,7 +164,7 @@ impl AckService {
                 metrics.update_high_priority_queue_size(high_priority_queue_size as i64);
 
                 // 获取Redis统计信息并更新相关指标
-                if let Ok(redis_stats) = redis_manager.get_stats().await {
+                if let Ok(redis_stats) = redis_store.get_stats().await {
                     metrics.update_redis_connections(redis_stats.used_memory as i64);
                     metrics.update_memory_usage(redis_stats.used_memory as i64);
                 }
@@ -192,9 +192,9 @@ impl AckService {
     /// 记录ACK状态（内部方法）
     pub async fn record_ack_internal(
         &self,
-        ack_info: AckStatusInfo,
+        ack_info: AckRecord,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        RedisAckManager::validate_tenant(&ack_info.tenant_id)?;
+        RedisAckStore::validate_tenant(&ack_info.tenant_id)?;
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
@@ -222,7 +222,7 @@ impl AckService {
             self.format_cache_key(&ack_info.tenant_id, &ack_info.message_id, &ack_info.user_id);
         self.cache.insert(
             cache_key,
-            CachedAckInfo {
+            CachedAck {
                 ack_info,
                 cached_at: now,
             },
@@ -234,7 +234,7 @@ impl AckService {
     /// 记录ACK状态（公开方法，兼容旧代码）
     pub async fn record_ack(
         &self,
-        ack_info: AckStatusInfo,
+        ack_info: AckRecord,
     ) -> Result<(), Box<dyn std::error::Error>> {
         self.record_ack_internal(ack_info).await
     }
@@ -245,8 +245,8 @@ impl AckService {
         tenant_id: &str,
         message_id: &str,
         user_id: &str,
-    ) -> Result<Option<AckStatusInfo>, Box<dyn std::error::Error>> {
-        RedisAckManager::validate_tenant(tenant_id)?;
+    ) -> Result<Option<AckRecord>, Box<dyn std::error::Error>> {
+        RedisAckStore::validate_tenant(tenant_id)?;
         let cache_key = self.format_cache_key(tenant_id, message_id, user_id);
 
         // 首先检查内存缓存
@@ -256,7 +256,7 @@ impl AckService {
 
         // 如果内存缓存中没有，从Redis获取
         if let Some(ack_info) = self
-            .redis_manager
+            .redis_store
             .get_ack_status(tenant_id, message_id, user_id)
             .await?
         {
@@ -269,7 +269,7 @@ impl AckService {
 
             self.cache.insert(
                 cache_key,
-                CachedAckInfo {
+                CachedAck {
                     ack_info: ack_info.clone(),
                     cached_at: now,
                 },
@@ -288,7 +288,7 @@ impl AckService {
         message_id: &str,
         user_id: &str,
     ) -> Result<bool, Box<dyn std::error::Error>> {
-        RedisAckManager::validate_tenant(tenant_id)?;
+        RedisAckStore::validate_tenant(tenant_id)?;
         let cache_key = self.format_cache_key(tenant_id, message_id, user_id);
 
         // 首先检查内存缓存中是否存在
@@ -298,7 +298,7 @@ impl AckService {
 
         // 如果内存缓存中不存在，检查Redis中是否存在
         Ok(self
-            .redis_manager
+            .redis_store
             .exists_ack(tenant_id, message_id, user_id)
             .await?)
     }
@@ -310,13 +310,13 @@ impl AckService {
         message_id: &str,
         user_id: &str,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        RedisAckManager::validate_tenant(tenant_id)?;
+        RedisAckStore::validate_tenant(tenant_id)?;
         let cache_key = self.format_cache_key(tenant_id, message_id, user_id);
 
         // 从内存缓存中删除
         self.cache.remove(&cache_key);
         // 从Redis中删除
-        self.redis_manager
+        self.redis_store
             .delete_ack_status(tenant_id, message_id, user_id)
             .await?;
 
@@ -333,8 +333,8 @@ impl AckService {
         &self,
         tenant_id: &str,
         acks: Vec<(String, String)>,
-    ) -> Result<Vec<AckStatusInfo>, Box<dyn std::error::Error>> {
-        RedisAckManager::validate_tenant(tenant_id)?;
+    ) -> Result<Vec<AckRecord>, Box<dyn std::error::Error>> {
+        RedisAckStore::validate_tenant(tenant_id)?;
         let mut results = Vec::new();
 
         for (message_id, user_id) in acks {
@@ -351,7 +351,7 @@ impl AckService {
 
     /// 获取服务统计信息
     pub async fn get_stats(&self) -> Result<AckServiceStats, Box<dyn std::error::Error>> {
-        let redis_stats = self.redis_manager.get_stats().await?;
+        let redis_stats = self.redis_store.get_stats().await?;
         let cache_size = self.cache.len();
 
         let batch_queue_size = {
@@ -373,9 +373,9 @@ impl AckService {
     }
 }
 
-impl AckManager for AckService {
+impl AckStore for AckService {
     async fn record_ack(&self, event: AckEvent) -> Result<(), Box<dyn std::error::Error>> {
-        let ack_info = AckStatusInfo {
+        let ack_info = AckRecord {
             tenant_id: event.tenant_id,
             message_id: event.message_id,
             user_id: event.user_id,
@@ -393,7 +393,7 @@ impl AckManager for AckService {
         tenant_id: &str,
         message_id: &str,
         user_id: &str,
-    ) -> Result<Option<AckStatusInfo>, Box<dyn std::error::Error>> {
+    ) -> Result<Option<AckRecord>, Box<dyn std::error::Error>> {
         AckService::get_ack_status(self, tenant_id, message_id, user_id).await
     }
 
@@ -401,7 +401,7 @@ impl AckManager for AckService {
         &self,
         tenant_id: &str,
         acks: Vec<(String, String)>,
-    ) -> Result<Vec<AckStatusInfo>, Box<dyn std::error::Error>> {
+    ) -> Result<Vec<AckRecord>, Box<dyn std::error::Error>> {
         self.batch_get_ack_status_internal(tenant_id, acks).await
     }
 
@@ -428,7 +428,7 @@ impl AckManager for AckService {
 #[derive(Debug, Clone)]
 pub struct AckServiceStats {
     /// Redis统计信息
-    pub redis_stats: crate::ack::redis_manager::RedisStats,
+    pub redis_stats: crate::ack::redis_store::RedisStats,
     /// 缓存大小
     pub cache_size: usize,
     /// 批处理队列大小
@@ -451,25 +451,25 @@ mod tests {
 
         let service = AckService::new(config, metrics).await?;
 
-        let ack_info = AckStatusInfo {
+        let ack_info = AckRecord {
             tenant_id: "tenant-a".to_string(),
             message_id: "test_msg_1".to_string(),
             user_id: "user_1".to_string(),
-            ack_type: Some(crate::ack::redis_manager::AckType::TransportAck),
-            status: crate::ack::redis_manager::AckStatus::Received,
+            ack_type: Some(crate::ack::redis_store::AckType::TransportAck),
+            status: crate::ack::redis_store::AckStatus::Received,
             timestamp: 1234567890,
-            importance: crate::ack::redis_manager::ImportanceLevel::Low,
+            importance: crate::ack::redis_store::ImportanceLevel::Low,
         };
 
         service.record_ack(ack_info).await?;
 
         service
-            .record_ack(AckStatusInfo {
+            .record_ack(AckRecord {
                 tenant_id: "tenant-b".to_string(),
                 message_id: "test_msg_1".to_string(),
                 user_id: "user_1".to_string(),
-                ack_type: Some(crate::ack::redis_manager::AckType::TransportAck),
-                status: crate::ack::redis_manager::AckStatus::Processed,
+                ack_type: Some(crate::ack::redis_store::AckType::TransportAck),
+                status: crate::ack::redis_store::AckStatus::Processed,
                 timestamp: 1234567891,
                 importance: ImportanceLevel::Low,
             })
@@ -484,7 +484,7 @@ mod tests {
         assert_eq!(retrieved.user_id, "user_1");
         assert_eq!(
             retrieved.status,
-            crate::ack::redis_manager::AckStatus::Received
+            crate::ack::redis_store::AckStatus::Received
         );
         assert_eq!(
             service
@@ -492,7 +492,7 @@ mod tests {
                 .await?
                 .unwrap()
                 .status,
-            crate::ack::redis_manager::AckStatus::Processed
+            crate::ack::redis_store::AckStatus::Processed
         );
 
         let exists = service

@@ -1,10 +1,10 @@
 //! ACK 管理统一接口
 //! 提供统一的 ACK 能力，供各业务模块使用
 
-use crate::ack::redis_manager::AckStatusInfo;
+use crate::ack::redis_store::AckRecord;
 
 // 重新导出类型，方便外部使用
-pub use crate::ack::redis_manager::{AckStatus, AckType, ImportanceLevel};
+pub use crate::ack::redis_store::{AckStatus, AckType, ImportanceLevel};
 
 /// ACK 事件
 #[derive(Debug, Clone)]
@@ -32,7 +32,7 @@ pub struct AckTimeoutEvent {
 /// ACK 管理器 Trait
 ///
 /// 提供统一的 ACK 状态管理能力，供各业务模块使用
-pub trait AckManager: Send + Sync {
+pub trait AckStore: Send + Sync {
     /// 记录 ACK 事件
     async fn record_ack(&self, event: AckEvent) -> Result<(), Box<dyn std::error::Error>>;
 
@@ -42,14 +42,14 @@ pub trait AckManager: Send + Sync {
         tenant_id: &str,
         message_id: &str,
         user_id: &str,
-    ) -> Result<Option<AckStatusInfo>, Box<dyn std::error::Error>>;
+    ) -> Result<Option<AckRecord>, Box<dyn std::error::Error>>;
 
     /// 批量查询 ACK 状态
     async fn batch_get_ack_status(
         &self,
         tenant_id: &str,
         acks: Vec<(String, String)>,
-    ) -> Result<Vec<AckStatusInfo>, Box<dyn std::error::Error>>;
+    ) -> Result<Vec<AckRecord>, Box<dyn std::error::Error>>;
 
     /// 检查 ACK 是否存在
     async fn exists_ack(

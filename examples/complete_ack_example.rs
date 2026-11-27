@@ -3,7 +3,7 @@
 
 use flare_im_core_ack::ack::metrics::{AckMetrics, PerformanceConfig};
 use flare_im_core_ack::ack::{
-    AckModule, AckModuleStats, AckServiceConfig, AckStatus, AckStatusInfo, AckType, ImportanceLevel,
+    AckModule, AckModuleStats, AckServiceConfig, AckStatus, AckRecord, AckType, ImportanceLevel,
 };
 use prometheus::Registry;
 use std::sync::Arc;
@@ -140,9 +140,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// Helper to create AckStatusInfo
-fn create_test_ack(msg_id: &str, user_id: &str, importance: ImportanceLevel) -> AckStatusInfo {
-    AckStatusInfo {
+/// Helper to create AckRecord
+fn create_test_ack(msg_id: &str, user_id: &str, importance: ImportanceLevel) -> AckRecord {
+    AckRecord {
         tenant_id: "tenant-a".to_string(),
         message_id: msg_id.to_string(),
         user_id: user_id.to_string(),
