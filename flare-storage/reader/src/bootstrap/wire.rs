@@ -107,9 +107,11 @@ pub async fn initialize(
 
     // 5. 构建 gRPC 处理器。管理检索只认 admin-gateway 转发的 Staff `x-flare-ctx`，用 Cell 公钥集
     //    验签（Staff 钉死 kid=gateway）；没配公钥时这些 RPC 一律 UNAUTHENTICATED（其余 RPC 不受影响）。
-    let staff_verifier = match flare_server_core::SignedContextVerifier::from_env_optional(
+    let cell_verifier = flare_server_core::SignedContextVerifier::from_env_optional(
         flare_im_core_service_kit::env_registry::CORE_ENV,
-    ) {
+    );
+    let head_verifier = cell_verifier.as_ref().ok().cloned().flatten();
+    let staff_verifier = match cell_verifier {
         Ok(Some(_)) => Some(
             flare_im_core_service_kit::staff_context::admin_staff_verifier_from_env(
                 "storage-reader",
@@ -127,8 +129,14 @@ pub async fn initialize(
             )));
         }
     };
-    let grpc_handler: GrpcHandlerType =
-        GrpcHandlerType::new(query_handler.clone(), staff_verifier).await?;
+    // 会话头读（seq floor、同步、业务集成受理时读 max_seq）只认验过签的上下文。
+    let grpc_handler: GrpcHandlerType = GrpcHandlerType::new(query_handler.clone(), staff_verifier)
+        .await?
+        .with_head_readers(
+            head_verifier,
+            flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals::from_env(
+            ),
+        );
     Ok(ApplicationContext {
         handler: grpc_handler,
         audit_delivery,

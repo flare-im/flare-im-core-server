@@ -257,6 +257,8 @@ fn unreachable_store_handler(
     StorageReaderGrpcHandler {
         query_handler: Arc::new(MessageStorageQueryHandler::new(storage)),
         staff_verifier: verifier,
+        head_verifier: None,
+        trusted_integrations: Default::default(),
         roster_policy_endpoint: None,
     }
 }

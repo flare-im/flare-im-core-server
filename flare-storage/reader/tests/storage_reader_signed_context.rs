@@ -15,9 +15,10 @@ use ed25519_dalek::SigningKey;
 use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
 use flare_grpc_proto::storage::storage_reader_service_client::StorageReaderServiceClient;
 use flare_grpc_proto::storage::{
-    ConversationWindowTarget, GetMessageRequest, QueryConversationsMessageWindowsRequest,
-    QueryMessagesBySeqRequest,
+    ConversationWindowTarget, GetConversationMessageHeadRequest, GetMessageRequest,
+    QueryConversationsMessageWindowsRequest, QueryMessagesBySeqRequest,
 };
+use flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals;
 use flare_server_core::auth::kid;
 use flare_server_core::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, SignedContextVerifier,
@@ -78,6 +79,16 @@ fn sign(signer: &SignedContextSigner, actor_type: SignedActorType, actor: &str) 
 
 /// 与 `service/mod.rs` 同一个装配函数，存储是连不上的回环端口。
 async fn serve(layer: SignedFirstContextLayer, admin: Option<SignedContextVerifier>) -> Client {
+    serve_with(layer, admin, None, TrustedIntegrationPrincipals::default()).await
+}
+
+/// [`serve`] plus the conversation-head readers (Cell key set and trusted integrations).
+async fn serve_with(
+    layer: SignedFirstContextLayer,
+    admin: Option<SignedContextVerifier>,
+    head: Option<SignedContextVerifier>,
+    trusted: TrustedIntegrationPrincipals,
+) -> Client {
     let pool = sqlx::postgres::PgPoolOptions::new()
         .acquire_timeout(Duration::from_millis(500))
         .connect_lazy("postgres://reader@127.0.0.1:1/flare")
@@ -90,7 +101,8 @@ async fn serve(layer: SignedFirstContextLayer, admin: Option<SignedContextVerifi
     let handler =
         StorageReaderGrpcHandler::new(Arc::new(MessageStorageQueryHandler::new(storage)), admin)
             .await
-            .unwrap();
+            .unwrap()
+            .with_head_readers(head, trusted);
     let incoming = TcpIncoming::bind("127.0.0.1:0".parse().unwrap()).unwrap();
     let port = incoming.local_addr().unwrap().port();
     tokio::spawn(
@@ -329,4 +341,65 @@ async fn admin_retrieval_keeps_its_staff_context_check() {
         .unwrap_err();
     assert_eq!(status.code(), Code::Unauthenticated, "{status:?}");
     assert_ne!(status.message(), "signed context required");
+}
+
+async fn read_head(client: &mut Client, metadata: &[(&'static str, &str)]) -> tonic::Status {
+    client
+        .get_conversation_message_head(with_metadata(
+            GetConversationMessageHeadRequest {
+                conversation_id: "group:g1".into(),
+            },
+            metadata,
+        ))
+        .await
+        .expect_err("the store is unreachable")
+}
+
+/// 会话头读只认验过签的上下文：Core 自己的 seq floor 读者、部署信任的业务集成服务与签名用户走到
+/// 存储；未签名（即使读接口开关关闭）、签名伪造、不在名单的服务、没有验签器时一律拒绝，到不了存储。
+#[tokio::test]
+async fn conversation_head_reads_need_a_signed_admitted_actor() {
+    let (signer, verifier) = cell_keys(91);
+    let (other_signer, _) = cell_keys(92);
+    let trusted = TrustedIntegrationPrincipals::parse("integration-a");
+    let mut client = serve_with(
+        SignedFirstContextLayer::new(Some(verifier.clone())),
+        None,
+        Some(verifier.clone()),
+        trusted.clone(),
+    )
+    .await;
+    for token in [
+        sign(&signer, SignedActorType::Service, "flare-message-ingest"),
+        sign(&signer, SignedActorType::Service, "flare-orchestrator"),
+        sign(&signer, SignedActorType::Service, "integration-a"),
+        sign(&signer, SignedActorType::User, "alice"),
+    ] {
+        let status = read_head(&mut client, &[("x-flare-ctx", &token)]).await;
+        assert_eq!(status.code(), Code::Unavailable, "{status:?}");
+    }
+
+    let status = read_head(&mut client, &UNSIGNED_VICTIM).await;
+    assert_eq!(status.code(), Code::Unauthenticated, "{status:?}");
+    let forged = sign(&other_signer, SignedActorType::Service, "integration-a");
+    let status = read_head(&mut client, &[("x-flare-ctx", &forged)]).await;
+    assert_eq!(status.code(), Code::Unauthenticated, "{status:?}");
+    for token in [
+        sign(&signer, SignedActorType::Service, "integration-b"),
+        sign(&signer, SignedActorType::Guest, "guest-1"),
+    ] {
+        let status = read_head(&mut client, &[("x-flare-ctx", &token)]).await;
+        assert_eq!(status.code(), Code::PermissionDenied, "{status:?}");
+    }
+
+    let mut unconfigured = serve_with(
+        SignedFirstContextLayer::new(Some(verifier)),
+        None,
+        None,
+        trusted,
+    )
+    .await;
+    let token = sign(&signer, SignedActorType::Service, "integration-a");
+    let status = read_head(&mut unconfigured, &[("x-flare-ctx", &token)]).await;
+    assert_eq!(status.code(), Code::Unauthenticated, "{status:?}");
 }

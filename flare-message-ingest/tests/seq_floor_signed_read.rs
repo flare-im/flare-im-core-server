@@ -43,7 +43,7 @@ fn cell_keys() -> (SignedContextSigner, SignedContextVerifier) {
     )
 }
 
-/// 签名优先、要求签名的 Storage Reader（单机模板的设置）；存储是连不上的回环端口。
+/// 签名优先、要求签名的 Storage Reader（单机模板的设置），会话头读由同一把 Cell 钥验签；存储是连不上的回环端口。
 async fn reader(verifier: SignedContextVerifier) -> Channel {
     let pool = sqlx::postgres::PgPoolOptions::new()
         .acquire_timeout(Duration::from_millis(500))
@@ -57,7 +57,8 @@ async fn reader(verifier: SignedContextVerifier) -> Channel {
     let handler =
         StorageReaderGrpcHandler::new(Arc::new(MessageStorageQueryHandler::new(storage)), None)
             .await
-            .unwrap();
+            .unwrap()
+            .with_head_readers(Some(verifier.clone()), Default::default());
     let layer = SignedFirstContextLayer::new(Some(verifier)).require_signed(true);
     let incoming = TcpIncoming::bind("127.0.0.1:0".parse().unwrap()).unwrap();
     let port = incoming.local_addr().unwrap().port();
