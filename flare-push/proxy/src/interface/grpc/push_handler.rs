@@ -900,7 +900,7 @@ mod identity_boundary_tests {
     #[test]
     fn capability_pushes_need_a_packet_and_one_to_thirty_two_unique_users() {
         let packet = flare_proto::common::CapabilityPacket {
-            capability_id: "flare.call".into(),
+            capability_id: "plugin.call".into(),
             packet_type: "call.snapshot".into(),
             version: "1".into(),
             payload: b"{}".to_vec(),

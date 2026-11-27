@@ -1646,7 +1646,7 @@ mod tests {
             detached(),
         );
         let packet = CapabilityPacket {
-            capability_id: "flare.call".into(),
+            capability_id: "plugin.call".into(),
             packet_type: "call.snapshot".into(),
             version: "1".into(),
             payload: br#"{"callId":"c-1"}"#.to_vec(),
@@ -1703,7 +1703,7 @@ mod tests {
             detached(),
         );
         let packet = CapabilityPacket {
-            capability_id: "flare.call".into(),
+            capability_id: "plugin.call".into(),
             packet_type: "call.snapshot".into(),
             ..Default::default()
         };

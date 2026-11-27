@@ -587,7 +587,7 @@ mod tests {
     fn capability_request_maps_to_an_expiring_capability_envelope() {
         let ctx = Arc::new(Context::with_request_id("req-3").with_tenant_id("tenant-3"));
         let packet = flare_proto::common::CapabilityPacket {
-            capability_id: "flare.call".to_string(),
+            capability_id: "plugin.call".to_string(),
             packet_type: "call.snapshot".to_string(),
             version: "1".to_string(),
             payload: br#"{"callId":"c1"}"#.to_vec(),

@@ -377,7 +377,7 @@ mod tests {
             tonic::Code::Unauthenticated
         );
         let edits: [fn(&mut DeliverRealtimeRequest); 6] = [
-            |r| r.namespace = "flare.call".into(),
+            |r| r.namespace = "flare.example".into(),
             |r| r.namespace = "Relation".into(),
             |r| r.packet_type.clear(),
             |r| r.payload = vec![0; MAX_PAYLOAD_BYTES + 1],

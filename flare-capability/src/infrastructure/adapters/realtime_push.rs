@@ -91,7 +91,7 @@ mod tests {
         let packet = capability_packet(&RealtimePacket {
             tenant_id: "app-a".into(),
             request_id: "req-1".into(),
-            plugin_id: "flare.call".into(),
+            plugin_id: "plugin.call".into(),
             conversation_id: "1-ab".into(),
             user_ids: vec!["u1".into(), "u2".into()],
             packet_type: "call.snapshot".into(),
@@ -99,7 +99,7 @@ mod tests {
             delivery_id: "d-1".into(),
             expires_at_ms: 1_730_000_060_000,
         });
-        assert_eq!(packet.capability_id, "flare.call");
+        assert_eq!(packet.capability_id, "plugin.call");
         assert_eq!(packet.packet_type, "call.snapshot");
         assert_eq!(packet.version, "1");
         assert_eq!(packet.payload, br#"{"callId":"c1"}"#);
@@ -108,7 +108,7 @@ mod tests {
             packet.attributes,
             HashMap::from([
                 ("conversation_id".to_string(), "1-ab".to_string()),
-                ("plugin_id".to_string(), "flare.call".to_string()),
+                ("plugin_id".to_string(), "plugin.call".to_string()),
                 ("delivery_id".to_string(), "d-1".to_string()),
                 ("expires_at_ms".to_string(), "1730000060000".to_string()),
             ])

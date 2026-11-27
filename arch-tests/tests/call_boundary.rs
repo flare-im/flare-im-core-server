@@ -1,4 +1,4 @@
-//! Calls are a managed plugin (`flare.call`): Core keeps only business-neutral primitives
+//! Calls are a managed plugin (`plugin.call`): Core keeps only business-neutral primitives
 //! (realtime delivery to conversation members, the catalog-changed notice) and owns no call
 //! lifecycle, signalling route or media control. This gate keeps call-specific code from
 //! coming back into Core production sources.
@@ -49,7 +49,7 @@ fn core_production_sources_hold_no_call_specific_code() {
 
     assert!(
         violations.is_empty(),
-        "Core must stay call-agnostic; call logic belongs to the flare.call plugin:\n{}",
+        "Core must stay call-agnostic; call logic belongs to the plugin.call plugin:\n{}",
         violations.join("\n")
     );
 }

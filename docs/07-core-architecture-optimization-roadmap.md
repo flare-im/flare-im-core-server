@@ -46,7 +46,7 @@ flowchart LR
 - 客户端长连接统一由 `flare-signaling/gateway` 承载，消息、ACK、sync、custom data、插件实时包在连接内逻辑多路复用。
 - `flare-api-gateway` 是业务系统和三方 HTTP facade，不再作为客户端 WebSocket 入口。
 - `flare-conversation` 不再承担消息发送、seq 分配或通话生命周期，只维护会话元数据、成员、游标、未读和读模型。
-- 通话是托管插件 `flare.call`：呼叫状态机与媒体都在插件侧；Core 只提供业务中立的 `im.realtime.deliver` 与租户目录变更通知。
+- 通话是托管插件 `plugin.call`：呼叫状态机与媒体都在插件侧；Core 只提供业务中立的 `im.realtime.deliver` 与租户目录变更通知。
 - `flare-message-ingest` 是上行消息写入真源，负责校验、Hook、seq、WAL、conversation ensure 和主消息流发布。
 - `flare-storage/writer` 异步消费 MQ，使用 PostgreSQL / TimescaleDB 持久化消息、事件和 ledger。
 - MongoDB 不再出现在 Core 持久化路径中；Redis 不是主存储，只做热状态和短期恢复辅助。

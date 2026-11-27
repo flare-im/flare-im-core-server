@@ -40,7 +40,7 @@ const MAX_INPUT_BYTES: usize = 16 * 1024;
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AdminPluginCallHttpRequest {
-    /// Wire operation of the plugin, for example `flare.poll.list`.
+    /// Wire operation of the plugin, for example `plugin.poll.list`.
     pub operation: String,
     /// Operation input (an object): rows filters and `cursor`, or the entity id of an action.
     #[serde(default)]
@@ -303,28 +303,28 @@ mod tests {
     #[test]
     fn the_capability_body_names_the_path_plugin_and_an_object_input() {
         let body = capability_body(
-            "flare.poll",
+            "plugin.poll",
             "read",
-            request(" flare.poll.list ", None),
+            request(" plugin.poll.list ", None),
             None,
         )
         .unwrap();
         assert_eq!(
             serde_json::from_slice::<Value>(&body).unwrap(),
-            serde_json::json!({"pluginId": "flare.poll", "operation": "flare.poll.list", "input": {}})
+            serde_json::json!({"pluginId": "plugin.poll", "operation": "plugin.poll.list", "input": {}})
         );
         for bad in [
-            capability_body("flare.poll", "read", request("", None), None),
+            capability_body("plugin.poll", "read", request("", None), None),
             capability_body(
-                "flare.poll",
+                "plugin.poll",
                 "read",
                 request("x", Some(serde_json::json!([1]))),
                 None,
             ),
             capability_body(&"p".repeat(117), "read", request("x", None), None),
-            capability_body("flare.poll", "a:b", request("x", None), None),
+            capability_body("plugin.poll", "a:b", request("x", None), None),
             capability_body(
-                "flare.poll",
+                "plugin.poll",
                 "read",
                 request(
                     "x",
@@ -337,10 +337,10 @@ mod tests {
         }
         // A dispatch's key goes on for Capability to derive the command id from.
         let body = capability_body(
-            "flare.poll",
+            "plugin.poll",
             "manage",
             request(
-                "flare.poll.admin.close",
+                "plugin.poll.admin.close",
                 Some(serde_json::json!({"pollId": "p"})),
             ),
             Some("close-7"),
@@ -357,7 +357,7 @@ mod tests {
         let message = r#"{"zh-CN":"x"}"#;
         let answer = |message: Option<&str>| {
             let mut answer = serde_json::json!({
-                "pluginId": "flare.poll", "operation": "flare.poll.admin.close",
+                "pluginId": "plugin.poll", "operation": "plugin.poll.admin.close",
                 "requestId": "r1", "success": false, "data": {"errorCode": "POLL_CLOSED"},
                 "errorCode": "POLL_CLOSED",
             });
