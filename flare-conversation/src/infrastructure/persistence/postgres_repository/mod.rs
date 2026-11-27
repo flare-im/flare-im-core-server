@@ -939,7 +939,7 @@ impl ConversationRepository for PostgresConversationRepository {
                 "serialize session attributes",
             )
         })?)
-        .bind(session.visibility.as_proto())
+        .bind(session.visibility.code())
         .bind(session.lifecycle_state.as_str())
         .bind(&session.channel_id)
         .execute(&mut *tx)
@@ -1045,7 +1045,7 @@ impl ConversationRepository for PostgresConversationRepository {
             .and_then(|v| serde_json::from_value(v).ok())
             .unwrap_or_default();
 
-        let visibility = crate::domain::model::ConversationVisibility::from_proto(visibility_int);
+        let visibility = crate::domain::model::ConversationVisibility::from_code(visibility_int);
 
         let lifecycle_state = match lifecycle_state.as_str() {
             "active" => crate::domain::model::ConversationLifecycleState::Active,
@@ -1165,7 +1165,7 @@ impl ConversationRepository for PostgresConversationRepository {
         .bind(conversation_id)
         .bind(update.display_name.as_deref())
         .bind(attributes)
-        .bind(update.visibility.map(|value| value.as_proto()))
+        .bind(update.visibility.map(|value| value.code()))
         .bind(update.lifecycle_state.map(|value| value.as_str()))
         .execute(&*self.pool)
         .await
@@ -2451,7 +2451,7 @@ impl ConversationRepository for PostgresConversationRepository {
                 query_builder = query_builder.bind(ls.as_str());
             }
             if let Some(ref vis) = filter.visibility {
-                query_builder = query_builder.bind(vis.as_proto());
+                query_builder = query_builder.bind(vis.code());
             }
             if let Some(ref pid) = filter.participant_user_id {
                 query_builder = query_builder.bind(tenant_id); // sp2.tenant_id
@@ -2556,7 +2556,7 @@ impl ConversationRepository for PostgresConversationRepository {
                 count_builder = count_builder.bind(ls.as_str());
             }
             if let Some(ref vis) = filter.visibility {
-                count_builder = count_builder.bind(vis.as_proto());
+                count_builder = count_builder.bind(vis.code());
             }
             if let Some(ref pid) = filter.participant_user_id {
                 count_builder = count_builder.bind(tenant_id); // sp2.tenant_id

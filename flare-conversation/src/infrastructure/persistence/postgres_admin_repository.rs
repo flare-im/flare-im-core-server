@@ -208,7 +208,7 @@ fn conversation_from_row(tenant_id: &str, row: &PgRow) -> Conversation {
         display_name: row.get("display_name"),
         attributes: attributes_map(row.get("attributes")),
         participants: Vec::new(),
-        visibility: ConversationVisibility::from_proto(row.get("visibility")),
+        visibility: ConversationVisibility::from_code(row.get("visibility")),
         lifecycle_state: lifecycle_state(row.get::<String, _>("lifecycle_state").as_str()),
         policy: None,
         created_at,

@@ -124,7 +124,7 @@ impl<A: ConversationAdapters> ConversationManageService for ConversationGrpcHand
                     "external_key and attributes.conversation_id are exclusive",
                 ));
             }
-            let conversation_type = ConversationType::from_proto(req.conversation_type);
+            let conversation_type = ConversationType::from_int(req.conversation_type);
             let conversation_id = external_conversation_id(conversation_type, &req.external_key)
                 .ok_or_else(|| {
                     Status::invalid_argument(
@@ -148,13 +148,13 @@ impl<A: ConversationAdapters> ConversationManageService for ConversationGrpcHand
             .into_iter()
             .map(participant_proto_to_domain)
             .collect();
-        let visibility = ConversationVisibility::from_proto(req.visibility);
+        let visibility = ConversationVisibility::from_code(req.visibility);
         let conv = self
             .command_handler
             .handle_create_conversation(
                 &ctx,
                 CreateConversationCommand {
-                    conversation_type: ConversationType::from_proto(req.conversation_type),
+                    conversation_type: ConversationType::from_int(req.conversation_type),
                     business_type: req.business_type,
                     participants,
                     attributes: req.attributes,
@@ -188,12 +188,12 @@ impl<A: ConversationAdapters> ConversationManageService for ConversationGrpcHand
         let visibility = if req.visibility == 0 {
             None
         } else {
-            Some(ConversationVisibility::from_proto(req.visibility))
+            Some(ConversationVisibility::from_code(req.visibility))
         };
         let lifecycle_state = if req.lifecycle_state == 0 {
             None
         } else {
-            Some(ConversationLifecycleState::from_proto(req.lifecycle_state))
+            Some(ConversationLifecycleState::from_code(req.lifecycle_state))
         };
         let conv = self
             .command_handler
@@ -455,7 +455,7 @@ impl<A: ConversationAdapters> ConversationManageService for ConversationGrpcHand
             Some(ProtoDeviceState::Conflict) => DeviceState::Conflict,
         };
 
-        let resolution = ConflictResolutionPolicy::from_proto(req.resolution);
+        let resolution = ConflictResolutionPolicy::from_code(req.resolution);
         let resolution = if resolution == ConflictResolutionPolicy::Unspecified {
             None
         } else {

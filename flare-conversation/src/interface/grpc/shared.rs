@@ -100,14 +100,14 @@ pub fn proto_device(device: DevicePresence) -> ProtoDevicePresence {
     ProtoDevicePresence {
         device_id: device.device_id,
         device_platform: device.device_platform.unwrap_or_default(),
-        state: device.state.as_proto(),
+        state: device.state.code(),
         last_seen_at,
     }
 }
 
 pub fn proto_policy(policy: ConversationPolicy) -> ProtoConversationPolicy {
     ProtoConversationPolicy {
-        conflict_resolution: policy.conflict_resolution.as_proto(),
+        conflict_resolution: policy.conflict_resolution.code(),
         max_devices: policy.max_devices,
         allow_anonymous: policy.allow_anonymous,
         allow_history_sync: policy.allow_history_sync,
@@ -117,7 +117,7 @@ pub fn proto_policy(policy: ConversationPolicy) -> ProtoConversationPolicy {
 
 pub fn proto_common_policy(policy: ConversationPolicy) -> flare_proto::common::ConversationPolicy {
     flare_proto::common::ConversationPolicy {
-        conflict_resolution: policy.conflict_resolution.as_proto(),
+        conflict_resolution: policy.conflict_resolution.code(),
         max_devices: policy.max_devices,
         allow_anonymous: policy.allow_anonymous,
         allow_history_sync: policy.allow_history_sync,
@@ -181,8 +181,8 @@ pub fn domain_to_conversation_detail(conversation: Conversation) -> ProtoConvers
         announcement,
         announcement_updated_at,
         announcement_updated_by,
-        visibility: conversation.visibility.as_proto(),
-        lifecycle_state: conversation.lifecycle_state.as_proto(),
+        visibility: conversation.visibility.code(),
+        lifecycle_state: conversation.lifecycle_state.code(),
         policy: conversation.policy.map(proto_common_policy),
         presence: None,
         created_at: millis_from_datetime(conversation.created_at),
@@ -209,7 +209,7 @@ pub fn participant_domain_to_proto(p: ConversationParticipant) -> ProtoConversat
 pub fn domain_to_proto_conversation(conversation: Conversation) -> ProtoConversation {
     ProtoConversation {
         conversation_id: conversation.conversation_id,
-        conversation_type: conversation.conversation_type.as_proto(),
+        conversation_type: conversation.conversation_type.as_int(),
         business_type: conversation.business_type,
         channel_id: conversation.channel_id,
         attributes: conversation.attributes,
@@ -227,8 +227,8 @@ pub fn domain_to_proto_conversation(conversation: Conversation) -> ProtoConversa
                 mention_only: p.mention_only,
             })
             .collect(),
-        visibility: conversation.visibility.as_proto(),
-        lifecycle_state: conversation.lifecycle_state.as_proto(),
+        visibility: conversation.visibility.code(),
+        lifecycle_state: conversation.lifecycle_state.code(),
         created_at: Some(timestamp_from_datetime(conversation.created_at).unwrap_or_default()),
         updated_at: Some(timestamp_from_datetime(conversation.updated_at).unwrap_or_default()),
         policy: conversation.policy.map(proto_common_policy),

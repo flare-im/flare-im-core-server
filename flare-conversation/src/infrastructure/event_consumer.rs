@@ -601,7 +601,7 @@ impl ConversationEventHandler {
         self.domain_service
             .create_conversation(
                 &ctx,
-                ConversationType::from_proto(ensure_payload.conversation_type),
+                ConversationType::from_int(ensure_payload.conversation_type),
                 ensure_payload.business_type,
                 participants,
                 attributes,

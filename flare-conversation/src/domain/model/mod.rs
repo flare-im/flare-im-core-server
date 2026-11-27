@@ -15,12 +15,6 @@ pub use read_receipt::{
 };
 
 use flare_proto::common::Message;
-use flare_proto::common::{
-    ConflictResolution as ProtoConflictResolution,
-    ConversationLifecycleState as ProtoConversationLifecycleState,
-    ConversationType as ProtoConversationType,
-    ConversationVisibility as ProtoConversationVisibility, DeviceState as ProtoDeviceState,
-};
 
 /// 会话类型枚举（与 proto ConversationType、数据库 conversation_type INT 对齐）
 ///
@@ -47,36 +41,6 @@ pub enum ConversationType {
 }
 
 impl ConversationType {
-    /// 从 `flare.common.v1.ConversationType`（见 `enums.proto`）整数值转换
-    pub fn from_proto(value: i32) -> Self {
-        match ProtoConversationType::try_from(value).ok() {
-            Some(ProtoConversationType::Single) => Self::Single,
-            Some(ProtoConversationType::Group) => Self::Group,
-            Some(ProtoConversationType::Ai) => Self::Ai,
-            Some(ProtoConversationType::System) => Self::System,
-            Some(ProtoConversationType::Customer) => Self::Customer,
-            Some(ProtoConversationType::Temp) => Self::Temp,
-            Some(ProtoConversationType::Channel) => Self::Channel,
-            Some(ProtoConversationType::Broadcast) => Self::Broadcast,
-            _ => Self::Unspecified,
-        }
-    }
-
-    /// 转换为 `flare.common.v1.ConversationType` 的整数值
-    pub fn as_proto(&self) -> i32 {
-        match self {
-            ConversationType::Unspecified => ProtoConversationType::Unspecified as i32,
-            ConversationType::Single => ProtoConversationType::Single as i32,
-            ConversationType::Group => ProtoConversationType::Group as i32,
-            ConversationType::Ai => ProtoConversationType::Ai as i32,
-            ConversationType::System => ProtoConversationType::System as i32,
-            ConversationType::Customer => ProtoConversationType::Customer as i32,
-            ConversationType::Temp => ProtoConversationType::Temp as i32,
-            ConversationType::Channel => ProtoConversationType::Channel as i32,
-            ConversationType::Broadcast => ProtoConversationType::Broadcast as i32,
-        }
-    }
-
     /// 从持久化/缓存中的字符串解析；只接受当前 canonical wire name。
     pub fn from_db_str(s: &str) -> Self {
         match s.trim().to_ascii_lowercase().as_str() {
@@ -237,6 +201,16 @@ pub enum DeviceState {
 }
 
 impl DeviceState {
+    /// 线上与库里共用的整数编码。
+    pub fn code(&self) -> i32 {
+        match self {
+            Self::Unspecified => 0,
+            Self::Online => 1,
+            Self::Offline => 2,
+            Self::Conflict => 3,
+        }
+    }
+
     pub fn from_persistence_value(state: &str) -> Self {
         match state {
             "online" => DeviceState::Online,
@@ -246,14 +220,6 @@ impl DeviceState {
         }
     }
 
-    pub fn as_proto(&self) -> i32 {
-        match self {
-            DeviceState::Unspecified => ProtoDeviceState::Unspecified as i32,
-            DeviceState::Online => ProtoDeviceState::Online as i32,
-            DeviceState::Offline => ProtoDeviceState::Offline as i32,
-            DeviceState::Conflict => ProtoDeviceState::Conflict as i32,
-        }
-    }
 }
 
 #[derive(Clone, Debug)]
@@ -310,15 +276,25 @@ pub enum ConflictResolutionPolicy {
 }
 
 impl ConflictResolutionPolicy {
-    pub fn as_proto(&self) -> i32 {
+    /// 线上与库里共用的整数编码，未知值归 `Unspecified`。
+    pub fn from_code(value: i32) -> Self {
+        match value {
+            1 => Self::Exclusive,
+            2 => Self::PlatformExclusive,
+            3 => Self::Coexist,
+            4 => Self::ForceLogout,
+            _ => Self::Unspecified,
+        }
+    }
+
+    /// 线上与库里共用的整数编码。
+    pub fn code(&self) -> i32 {
         match self {
-            ConflictResolutionPolicy::Unspecified => ProtoConflictResolution::Unspecified as i32,
-            ConflictResolutionPolicy::Exclusive => ProtoConflictResolution::Exclusive as i32,
-            ConflictResolutionPolicy::PlatformExclusive => {
-                ProtoConflictResolution::PlatformExclusive as i32
-            }
-            ConflictResolutionPolicy::Coexist => ProtoConflictResolution::Coexist as i32,
-            ConflictResolutionPolicy::ForceLogout => ProtoConflictResolution::ForceLogout as i32,
+            Self::Unspecified => 0,
+            Self::Exclusive => 1,
+            Self::PlatformExclusive => 2,
+            Self::Coexist => 3,
+            Self::ForceLogout => 4,
         }
     }
 
@@ -329,16 +305,6 @@ impl ConflictResolutionPolicy {
             ConflictResolutionPolicy::PlatformExclusive => "platform_exclusive",
             ConflictResolutionPolicy::Coexist => "coexist",
             ConflictResolutionPolicy::ForceLogout => "force_logout",
-        }
-    }
-
-    pub fn from_proto(value: i32) -> Self {
-        match ProtoConflictResolution::try_from(value).ok() {
-            Some(ProtoConflictResolution::Exclusive) => Self::Exclusive,
-            Some(ProtoConflictResolution::PlatformExclusive) => Self::PlatformExclusive,
-            Some(ProtoConflictResolution::Coexist) => Self::Coexist,
-            Some(ProtoConflictResolution::ForceLogout) => Self::ForceLogout,
-            _ => Self::Unspecified,
         }
     }
 
@@ -431,21 +397,23 @@ pub enum ConversationVisibility {
 }
 
 impl ConversationVisibility {
-    pub fn from_proto(value: i32) -> Self {
-        match ProtoConversationVisibility::try_from(value).ok() {
-            Some(ProtoConversationVisibility::Private) => Self::Private,
-            Some(ProtoConversationVisibility::Tenant) => Self::Tenant,
-            Some(ProtoConversationVisibility::Public) => Self::Public,
+    /// 线上与库里共用的整数编码，未知值归 `Unspecified`。
+    pub fn from_code(value: i32) -> Self {
+        match value {
+            1 => Self::Private,
+            2 => Self::Tenant,
+            3 => Self::Public,
             _ => Self::Unspecified,
         }
     }
 
-    pub fn as_proto(&self) -> i32 {
+    /// 线上与库里共用的整数编码。
+    pub fn code(&self) -> i32 {
         match self {
-            ConversationVisibility::Unspecified => ProtoConversationVisibility::Unspecified as i32,
-            ConversationVisibility::Private => ProtoConversationVisibility::Private as i32,
-            ConversationVisibility::Tenant => ProtoConversationVisibility::Tenant as i32,
-            ConversationVisibility::Public => ProtoConversationVisibility::Public as i32,
+            Self::Unspecified => 0,
+            Self::Private => 1,
+            Self::Tenant => 2,
+            Self::Public => 3,
         }
     }
 
@@ -469,35 +437,25 @@ pub enum ConversationLifecycleState {
 }
 
 impl ConversationLifecycleState {
-    pub fn from_proto(value: i32) -> Self {
-        match ProtoConversationLifecycleState::try_from(value).ok() {
-            Some(ProtoConversationLifecycleState::ConversationLifecycleActive) => Self::Active,
-            Some(ProtoConversationLifecycleState::ConversationLifecycleSuspended) => {
-                Self::Suspended
-            }
-            Some(ProtoConversationLifecycleState::ConversationLifecycleArchived) => Self::Archived,
-            Some(ProtoConversationLifecycleState::ConversationLifecycleDeleted) => Self::Deleted,
+    /// 线上与库里共用的整数编码，未知值归 `Unspecified`。
+    pub fn from_code(value: i32) -> Self {
+        match value {
+            1 => Self::Active,
+            2 => Self::Suspended,
+            3 => Self::Archived,
+            4 => Self::Deleted,
             _ => Self::Unspecified,
         }
     }
 
-    pub fn as_proto(&self) -> i32 {
+    /// 线上与库里共用的整数编码。
+    pub fn code(&self) -> i32 {
         match self {
-            ConversationLifecycleState::Unspecified => {
-                ProtoConversationLifecycleState::Unspecified as i32
-            }
-            ConversationLifecycleState::Active => {
-                ProtoConversationLifecycleState::ConversationLifecycleActive as i32
-            }
-            ConversationLifecycleState::Suspended => {
-                ProtoConversationLifecycleState::ConversationLifecycleSuspended as i32
-            }
-            ConversationLifecycleState::Archived => {
-                ProtoConversationLifecycleState::ConversationLifecycleArchived as i32
-            }
-            ConversationLifecycleState::Deleted => {
-                ProtoConversationLifecycleState::ConversationLifecycleDeleted as i32
-            }
+            Self::Unspecified => 0,
+            Self::Active => 1,
+            Self::Suspended => 2,
+            Self::Archived => 3,
+            Self::Deleted => 4,
         }
     }
 
