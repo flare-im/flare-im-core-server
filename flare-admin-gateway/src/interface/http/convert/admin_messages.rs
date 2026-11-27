@@ -550,7 +550,7 @@ fn push_bool_filter(filters: &mut Vec<FilterExpression>, field: &str, value: Opt
 fn eq_filter(field: &str, value: impl Into<String>) -> FilterExpression {
     FilterExpression {
         field: field.to_string(),
-        op: FilterOperator::Eq as i32,
+        op: FilterOperator::Eq.into(),
         values: vec![value.into()],
     }
 }

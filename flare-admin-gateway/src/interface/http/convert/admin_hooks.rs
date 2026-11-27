@@ -539,7 +539,7 @@ pub fn hooks_page_http(response: ListHookConfigsResponse, limit: i32) -> AdminHo
         .pagination
         .as_ref()
         .map(|pagination| (pagination.has_more, pagination.total_size))
-        .unwrap_or((false, response.configs.len() as i64));
+        .unwrap_or((false, i64::try_from(response.configs.len()).unwrap_or(i64::MAX)));
     AdminHooksPageHttp {
         hooks: response.configs.into_iter().map(hook_http).collect(),
         limit,
