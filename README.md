@@ -122,6 +122,7 @@ Every change to Core Server keeps to these rules:
 - **Business reaches the core only through generic contracts.** Typed gRPC writes (conversations, participants, system messages, inbox notifications, realtime wake-ups through `RealtimeService` and `im.realtime.deliver`, media), hooks that run synchronously in ingest, roster policy, capability plugins and business resource authorities registered by namespace (`FLARE_CORE_PLUGIN_RESOURCE_AUTHORITIES`), which serve plugin reads Core routes without knowing them. Business systems never read core storage, and the core never reads theirs.
 - **One write path.** Send → Ingest → WAL → main stream → fan-out → storage, projection, push. Hooks and capabilities never take part in seq, archiving or ACK.
 - **Core contract names carry `core`.** Shared crates are named `flare-im-core-*`, so business contracts can use `flare-im-*` without colliding.
+- **Service addresses are generic (contracts §6 H2, D17).** The access-point model Core publishes may carry a per-namespace service address table beside the Core API, WebSocket, QUIC and media addresses. Core stores and delivers it as namespace → address group, with the same endpoint switching, `ipHints` and pinning as its own entries; it never interprets what a namespace serves, and no business service name appears in Core source or wire contracts.
 
 The business server built on these contracts is described in the [Flare IM Server target boundary](https://github.com/flare-im/flare-im-server/blob/dev/docs/TARGET-BOUNDARY.md).
 
