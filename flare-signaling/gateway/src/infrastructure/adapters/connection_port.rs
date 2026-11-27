@@ -1,7 +1,7 @@
 //! [`IConnectionPort`] 基础设施实现（与 `domain/ports/connection_port.rs` 对应）
 //!
 //! - RPC（login/logout/heartbeat/get_online_status）：服务发现连接 Signaling Online。
-//! - 本地连接信息：从 `ConnectionManager` 读取并映射为领域 `ConnectionInfo`。
+//! - 本地连接信息：从 `ConnectionRegistry` 读取并映射为领域 `ConnectionInfo`。
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -21,7 +21,7 @@ use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, set_signed_context_token,
 };
 use flare_im_transport::server::DeviceOwner;
-use flare_im_transport::server::connection::{ConnectionManagerTrait, TraitConnectionInfo};
+use flare_im_transport::server::connection::{ConnectionEntry, ConnectionRegistryPort};
 use tokio::sync::Mutex;
 use tonic::transport::Channel;
 
@@ -35,7 +35,7 @@ use crate::domain::model::ConnectionInfo as DomainConnectionInfo;
 use crate::domain::ports::IConnectionPort;
 
 pub struct ConnectionRepository {
-    connection_manager: Arc<dyn ConnectionManagerTrait>,
+    connection_manager: Arc<dyn ConnectionRegistryPort>,
     service_name: String,
     service_client: Mutex<Option<ServiceClient>>,
     client: Mutex<Option<OnlineServiceClient<Channel>>>,
@@ -89,7 +89,7 @@ impl ConnectionRepository {
     }
 
     pub fn new(
-        connection_manager: Arc<dyn ConnectionManagerTrait>,
+        connection_manager: Arc<dyn ConnectionRegistryPort>,
         default_tenant_id: String,
         signer: SignedContextSigner,
     ) -> Self {
@@ -465,10 +465,10 @@ impl IConnectionPort for ConnectionRepository {
     }
 }
 
-/// 将 flare_core trait 侧 `ConnectionInfo`（[`TraitConnectionInfo`]）转为领域 [`DomainConnectionInfo`]
+/// 将 flare_core trait 侧 `ConnectionInfo`（[`ConnectionEntry`]）转为领域 [`DomainConnectionInfo`]
 pub(crate) fn core_info_to_domain(
     connection_id: String,
-    core_info: &TraitConnectionInfo,
+    core_info: &ConnectionEntry,
     default_tenant_id: &str,
 ) -> DomainConnectionInfo {
     let user_id = core_info.user_id.clone().unwrap_or_default();
@@ -512,7 +512,7 @@ pub(crate) fn core_info_to_domain(
     info.with_metadata(metadata)
 }
 
-/// 客户端在 CONNECT 的 `DeviceInfo.metadata` 里带构建号（`app_build`）与分发渠道（`distribution`），
+/// 客户端在 CONNECT 的 `DeviceDescriptor.metadata` 里带构建号（`app_build`）与分发渠道（`distribution`），
 /// 用于按版本排查连接问题；链路监督者还带上连接代数（`connection_epoch`）与接入清单 serial
 /// （`access_serial`），用于排查切换与清单下发；以及建连时的应用状态（`device_state`，前台或两种后台），
 /// 登记 Online 会话与送达确认跟踪据此起步。只取这几个键并校验格式：其余客户端自报的键不进连接
@@ -602,7 +602,7 @@ mod static_route_tests {
         }
     }
 
-    /// 构建号与分发渠道从 DeviceInfo.metadata 带进连接元数据；格式不对的、其他键、以及会覆盖已有
+    /// 构建号与分发渠道从 DeviceDescriptor.metadata 带进连接元数据；格式不对的、其他键、以及会覆盖已有
     /// 键的都不带。
     #[test]
     fn client_build_and_distribution_enter_connection_metadata() {
@@ -657,7 +657,7 @@ mod static_route_tests {
         assert_eq!(existing.get("app_build").map(String::as_str), Some("7"));
     }
 
-    /// 建连时的应用状态（`active` / `standby` / `deferred`）从 DeviceInfo.metadata 带进连接
+    /// 建连时的应用状态（`active` / `standby` / `deferred`）从 DeviceDescriptor.metadata 带进连接
     /// 元数据；别的取值不带，连接按前台处理。
     #[test]
     fn the_connect_device_state_enters_connection_metadata() {

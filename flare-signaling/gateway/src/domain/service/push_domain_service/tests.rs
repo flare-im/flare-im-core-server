@@ -192,7 +192,7 @@ async fn push_event_envelope_sets_window_and_delivery_contract() {
     assert_eq!(payloads.len(), 1);
     assert_eq!(
         payloads[0].0,
-        flare_im_transport::common::protocol::payload_command::Type::Message as i32
+        flare_im_transport::protocol::payload_command::Type::Message as i32
     );
     let envelope = EventEnvelope::decode(payloads[0].1.as_slice()).expect("decode EventEnvelope");
     assert_eq!(envelope.window_id, "window-1");
@@ -698,7 +698,7 @@ async fn capability_push_writes_one_data_packet() {
     assert_eq!(payloads.len(), 1);
     assert_eq!(
         payloads[0].0,
-        flare_im_transport::common::protocol::payload_command::Type::Data as i32
+        flare_im_transport::protocol::payload_command::Type::Data as i32
     );
     assert_eq!(
         DataPacket::decode(payloads[0].1.as_slice())

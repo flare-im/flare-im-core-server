@@ -10,7 +10,7 @@ use crate::domain::ports::IContextResolver;
 use crate::domain::service::{
     SendAckDomainService, SendDataDomainService, SendEventDomainService, SendMessageDomainService,
 };
-use flare_im_transport::common::error::Result;
+use flare_im_transport::error::Result;
 
 /// 上行处理器：持有四条上行线的领域服务，委托执行。
 pub struct SendHandler {

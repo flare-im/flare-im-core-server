@@ -440,7 +440,7 @@ impl PushDomainService {
         self.deliver_to_conversation(
             tx,
             conversation_id,
-            flare_im_transport::common::protocol::payload_command::Type::Message as i32,
+            flare_im_transport::protocol::payload_command::Type::Message as i32,
             &payload,
             &watch,
         )
@@ -479,7 +479,7 @@ impl PushDomainService {
         self.deliver_to_conversation(
             tx,
             conversation_id,
-            flare_im_transport::common::protocol::payload_command::Type::Message as i32,
+            flare_im_transport::protocol::payload_command::Type::Message as i32,
             &payload,
             &watch,
         )
@@ -633,8 +633,7 @@ impl PushDomainService {
             .iter()
             .map(|c| c.connection_id.clone())
             .collect();
-        let payload_type =
-            flare_im_transport::common::protocol::payload_command::Type::Message as i32;
+        let payload_type = flare_im_transport::protocol::payload_command::Type::Message as i32;
         self.push_port
             .push_payload_to_connections(tx, &connection_ids, payload_type, message_bytes.to_vec())
             .await
@@ -827,7 +826,7 @@ impl PushDomainService {
             user_ids,
             options,
             payload,
-            flare_im_transport::common::protocol::payload_command::Type::Message as i32,
+            flare_im_transport::protocol::payload_command::Type::Message as i32,
             "message",
             Some(watch),
         )
@@ -864,7 +863,7 @@ impl PushDomainService {
             request.user_ids,
             request.options,
             payload,
-            flare_im_transport::common::protocol::payload_command::Type::Message as i32,
+            flare_im_transport::protocol::payload_command::Type::Message as i32,
             "event_envelope",
             Some(watch),
         )
@@ -901,7 +900,7 @@ impl PushDomainService {
             }
             .encode_to_vec(),
         );
-        let payload_type = flare_im_transport::common::protocol::payload_command::Type::Data as i32;
+        let payload_type = flare_im_transport::protocol::payload_command::Type::Data as i32;
         let results = stream::iter(user_ids.iter().cloned())
             .map(|user_id| {
                 let payload = Arc::clone(&payload);
@@ -946,7 +945,7 @@ impl PushDomainService {
         user_id: &str,
         ack_payload: Vec<u8>,
     ) -> Result<()> {
-        let payload_type = flare_im_transport::common::protocol::payload_command::Type::Ack as i32;
+        let payload_type = flare_im_transport::protocol::payload_command::Type::Ack as i32;
         self.push_port
             .push_payload_to_user(tx, user_id, payload_type, ack_payload)
             .await
@@ -966,7 +965,7 @@ impl PushDomainService {
             user_ids,
             options,
             ack_payload,
-            flare_im_transport::common::protocol::payload_command::Type::Ack as i32,
+            flare_im_transport::protocol::payload_command::Type::Ack as i32,
             "ack",
             None,
         )

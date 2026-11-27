@@ -745,7 +745,7 @@ mod tests {
         let core = crate::error::server_error_to_core(error);
         assert_eq!(
             core.code(),
-            Some(flare_im_transport::common::error::ErrorCode::PermissionDenied)
+            Some(flare_im_transport::error::ErrorCode::PermissionDenied)
         );
         assert_eq!(core.reason(), "TENANT_UNAVAILABLE");
     }

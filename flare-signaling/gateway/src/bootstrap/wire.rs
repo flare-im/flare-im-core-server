@@ -24,7 +24,7 @@ use crate::interface::grpc::handler::AccessGatewayHandler;
 use flare_im_core_service_kit::metrics::AccessGatewayMetrics;
 use flare_im_server_runtime::Config;
 use flare_im_server_runtime::error::Result;
-use flare_im_transport::server::connection::{ConnectionManager, ConnectionManagerTrait};
+use flare_im_transport::server::connection::{ConnectionRegistry, ConnectionRegistryPort};
 use tokio::sync::Mutex;
 
 /// gRPC 服务集合
@@ -187,7 +187,7 @@ async fn open_gateway_lease(
     gateway_id: &str,
     region: &Option<String>,
     zone: &Option<String>,
-    connection_manager: &Arc<ConnectionManager>,
+    connection_manager: &Arc<ConnectionRegistry>,
 ) -> Option<Arc<crate::bootstrap::gateway_lease::GatewayLeaseWriter>> {
     match flare_im_core_service_kit::gateway::lease::session_redis_url(app_config) {
         Some(url) => {
@@ -377,7 +377,7 @@ fn log_gateway_placement(gateway_id: &str, region: &Option<String>, zone: &Optio
 /// 4b. 撤销即断：若配了 token_store，订阅 kick 频道，收到撤销的 user_id 就关本地该用户连接。
 fn spawn_kick_revocation(
     access_config: &AccessGatewayConfig,
-    connection_manager: &Arc<ConnectionManager>,
+    connection_manager: &Arc<ConnectionRegistry>,
     gateway_id: &str,
 ) {
     if let Some(redis_url) = access_config.token_store_redis_url.clone() {
@@ -388,7 +388,7 @@ fn spawn_kick_revocation(
         crate::bootstrap::revoke_subscriber::spawn_revoke_subscriber(
             redis_url,
             namespace,
-            connection_manager.clone() as Arc<dyn ConnectionManagerTrait>,
+            connection_manager.clone() as Arc<dyn ConnectionRegistryPort>,
             gateway_id.to_string(),
         );
     }
@@ -397,12 +397,12 @@ fn spawn_kick_revocation(
 fn build_connection_port(
     app_config: &flare_im_core_service_kit::config::FlareAppConfig,
     access_config: &AccessGatewayConfig,
-    connection_manager: &Arc<ConnectionManager>,
+    connection_manager: &Arc<ConnectionRegistry>,
     message_signer: &flare_im_server_runtime::SignedContextSigner,
 ) -> Result<Arc<dyn IConnectionPort>> {
     let connection_port: Arc<dyn IConnectionPort> = Arc::new(
         ConnectionRepository::new(
-            connection_manager.clone() as Arc<dyn ConnectionManagerTrait>,
+            connection_manager.clone() as Arc<dyn ConnectionRegistryPort>,
             access_config.default_tenant_id.clone(),
             message_signer.clone(),
         )
@@ -450,14 +450,14 @@ fn start_delivery_watch(
 /// 已在线、CONNECT 会被拒的连接收到同一个 UPGRADE_REQUIRED 后断开（按通知即时扫 + 周期扫，限速分摊）。
 fn spawn_build_floor_eviction(
     access_config: &AccessGatewayConfig,
-    connection_manager: &Arc<ConnectionManager>,
+    connection_manager: &Arc<ConnectionRegistry>,
     tenant_runtime: &flare_im_core_service_kit::tenant_runtime::TenantRuntimeCache,
     metrics: &Arc<AccessGatewayMetrics>,
     push_port: &Arc<dyn crate::domain::ports::IPushPort>,
 ) {
     let build_floor_evictor = Arc::new(
         crate::bootstrap::build_floor_evictor::BuildFloorEvictor::new(
-            connection_manager.clone() as Arc<dyn ConnectionManagerTrait>,
+            connection_manager.clone() as Arc<dyn ConnectionRegistryPort>,
             tenant_runtime.clone(),
             metrics.clone(),
             crate::bootstrap::build_floor_evictor::EvictionPacing::from_env(),
@@ -475,7 +475,7 @@ fn spawn_build_floor_eviction(
                 .token_store_namespace
                 .clone()
                 .unwrap_or_else(|| "flare".to_string()),
-            connection_manager.clone() as Arc<dyn ConnectionManagerTrait>,
+            connection_manager.clone() as Arc<dyn ConnectionRegistryPort>,
             push_port.clone(),
             crate::bootstrap::notice_subscriber::refresh_rps_per_node_from_env(),
             tenant_runtime
@@ -522,7 +522,7 @@ fn build_grpc_services(
 /// 3–5 步的产物：指标、连接管理器及其上挂的租约 / 上报 / 撤销订阅、连接查询与端口。
 struct ConnectionLayer {
     metrics: Arc<AccessGatewayMetrics>,
-    connection_manager: Arc<ConnectionManager>,
+    connection_manager: Arc<ConnectionRegistry>,
     lease: Option<Arc<crate::bootstrap::gateway_lease::GatewayLeaseWriter>>,
     build_reporter:
         Option<Arc<crate::bootstrap::connection_build_reporter::ConnectionBuildReporter>>,
@@ -545,7 +545,7 @@ async fn build_connection_layer(
     debug!("Prometheus metrics initialized");
 
     // 4. 构建连接管理器
-    let connection_manager = Arc::new(ConnectionManager::new());
+    let connection_manager = Arc::new(ConnectionRegistry::new());
 
     // 4a. 网关租约（见 open_gateway_lease）。
     let lease = open_gateway_lease(app_config, gateway_id, region, zone, &connection_manager).await;
@@ -558,7 +558,7 @@ async fn build_connection_layer(
 
     // 5. 连接查询和端口
     let connection_query: Arc<dyn ConnectionQuery> = Arc::new(ManagerConnectionQuery::new(
-        connection_manager.clone() as Arc<dyn ConnectionManagerTrait>,
+        connection_manager.clone() as Arc<dyn ConnectionRegistryPort>,
         access_config.default_tenant_id.clone(),
     ));
 
@@ -626,7 +626,7 @@ async fn build_authenticated_server(
     access_config: &Arc<AccessGatewayConfig>,
     tenant_runtime: flare_im_core_service_kit::tenant_runtime::TenantRuntimeCache,
     metrics: &Arc<AccessGatewayMetrics>,
-    connection_manager: &Arc<ConnectionManager>,
+    connection_manager: &Arc<ConnectionRegistry>,
     connection_handler: Arc<crate::interface::link::LongConnectionHandler>,
     push_handle_slot: PushHandleSlot,
 ) -> Result<Arc<Mutex<Option<flare_im_transport::server::builder::flare::FlareServer>>>> {
