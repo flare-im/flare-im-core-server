@@ -1,6 +1,5 @@
 //! 消息发送相关命令：`SendMessage`、批量发送、系统消息、临时消息等。
 
-use flare_grpc_proto::message::SendMessageRequest;
 use flare_proto::common::Message;
 
 use crate::domain::model::SendAckDurability;
@@ -28,13 +27,6 @@ pub struct SendMessageOutcome {
     pub message_id: String,
     pub conversation_seq: u64,
     pub durability: SendAckDurability,
-}
-
-/// 批量发送消息命令
-#[derive(Debug, Clone)]
-pub struct BatchSendMessageCommand {
-    /// 批量发送请求
-    pub requests: Vec<SendMessageRequest>,
 }
 
 /// 存储消息命令（payload 为 common.Message，envelope 在 extra）
