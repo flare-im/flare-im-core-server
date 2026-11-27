@@ -108,14 +108,10 @@ pub async fn initialize(
         })?;
     // 事件收件人要读单聊成员：orchestrator 的入口（MQ 与动作 RPC）都没有可转发的签名，
     // 以本服务身份签读请求（会话服务按租户读成员，不要求是成员）。
-    let read_signer = flare_im_core_service_kit::signed_read::service_signer_from_env(
+    // 读接口只收签名的调用：没有 Cell 私钥不启动。
+    let read_signer = flare_im_core_service_kit::signed_read::required_service_signer_from_env(
         flare_im_core_contracts::service_names::ORCHESTRATOR,
     )?;
-    if read_signer.is_none() {
-        tracing::warn!(
-            "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY is missing: conversation member reads go unsigned"
-        );
-    }
     // Message operations (recall, edit, delete, reaction, pin, mark) are authorized against the
     // stored message, read from Storage Reader as this service (see MessageOperationPolicy).
     let storage_reader_name = flare_im_core_contracts::service_names::get_service_name(
@@ -135,11 +131,6 @@ pub async fn initialize(
                 "lazy storage reader channel ({storage_reader_name}) failed: {e}"
             ))
         })?;
-    if read_signer.is_none() {
-        tracing::warn!(
-            "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY is missing: user events are refused (neither their operator's membership nor their message can be read)"
-        );
-    }
     let message_targets: Arc<dyn crate::domain::repository::MessageTargetRepository> = Arc::new(
         crate::infrastructure::external::StorageReaderMessageTargets::new(
             storage_reader_channel.clone(),
@@ -174,10 +165,8 @@ pub async fn initialize(
             flare_server_core::error::FlareError::system(format!("sequence allocator: {}", e))
         })?
         .with_floor_provider(Arc::new(
-            flare_im_core_service_kit::sequence_floor::StorageSeqFloorProvider::from_channel(
+            flare_im_core_service_kit::sequence_floor::StorageSeqFloorProvider::new(
                 storage_reader_channel,
-            )
-            .with_service_signer(
                 read_signer,
                 flare_im_core_contracts::service_names::ORCHESTRATOR,
             ),

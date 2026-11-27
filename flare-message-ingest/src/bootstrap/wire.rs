@@ -111,7 +111,14 @@ async fn initialize_with_config(
                 "lazy conversation channel ({conversation_service_type}) failed: {e}"
             ))
         })?;
-    let conversation_repository = Arc::new(ConversationClient::new(conversation_channel));
+    // 摄入自己的 Service 身份：成员读（WAL 重放、没有入站签名时）与 seq floor 读都以它签名，
+    // 读接口只收签名的调用，所以没有 Cell 私钥不启动。
+    let service_signer =
+        flare_im_core_service_kit::signed_read::required_service_signer_from_env(MESSAGE_INGEST)?;
+    let conversation_repository = Arc::new(
+        ConversationClient::new(conversation_channel)
+            .with_service_read_signer(service_signer.clone(), MESSAGE_INGEST),
+    );
 
     let recipient_repository: Arc<dyn crate::domain::repository::RecipientRepository> = Arc::new(
         RecipientRepositoryImpl::new(conversation_repository.clone()),
@@ -129,15 +136,8 @@ async fn initialize_with_config(
 
     // seq 回退自愈：懒连接 storage-reader，用其权威 max_seq 作 seq 分配 floor 下限。
     // 懒连接失败仅告警并退化为普通 INCR（绝不比现状更差），不阻断摄入服务启动。
-    // floor 是摄入自己按租户与会话做的读：持有 Cell 私钥时以摄入的 Service 身份为消息租户签名，
-    // 不再转发可能属于另一租户的入站签名；私钥存在但无效时启动失败。
-    let floor_signer =
-        flare_im_core_service_kit::signed_read::service_signer_from_env(MESSAGE_INGEST)?;
-    if floor_signer.is_none() {
-        tracing::warn!(
-            "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY is missing: seq floor reads forward the inbound signature or go unsigned"
-        );
-    }
+    // floor 是摄入自己按租户与会话做的读：以摄入的 Service 身份为消息租户签名，不转发可能属于
+    // 另一租户的入站签名。
     let floor_channel =
         flare_im_core_service_kit::discovery::connect_grpc_channel_lazy_from_app_config(
             app_config,
@@ -149,10 +149,11 @@ async fn initialize_with_config(
             flare_server_core::error::FlareError::system(format!("sequence floor reader: {e}"))
         })?;
     let sequence_allocator = sequence_allocator.with_floor_provider(Arc::new(
-        flare_im_core_service_kit::sequence_floor::StorageSeqFloorProvider::from_channel(
+        flare_im_core_service_kit::sequence_floor::StorageSeqFloorProvider::new(
             floor_channel,
-        )
-        .with_service_signer(floor_signer, MESSAGE_INGEST),
+            service_signer,
+            MESSAGE_INGEST,
+        ),
     ));
 
     let message_ingest_service = Arc::new(MessageIngestService::new(

@@ -64,10 +64,10 @@ impl ConversationClient {
     /// 这类读失败：会话读接口只收签名的调用。
     pub fn with_service_read_signer(
         mut self,
-        signer: Option<SignedContextSigner>,
+        signer: SignedContextSigner,
         actor_id: &'static str,
     ) -> Self {
-        self.read_signer = signer.map(|signer| (signer, actor_id));
+        self.read_signer = Some((signer, actor_id));
         self
     }
 
@@ -427,8 +427,12 @@ mod tests {
     }
 
     fn client(signer: Option<SignedContextSigner>) -> ConversationClient {
-        ConversationClient::new(Channel::from_static("http://127.0.0.1:9").connect_lazy())
-            .with_service_read_signer(signer, "flare-orchestrator")
+        let client =
+            ConversationClient::new(Channel::from_static("http://127.0.0.1:9").connect_lazy());
+        match signer {
+            Some(signer) => client.with_service_read_signer(signer, "flare-orchestrator"),
+            None => client,
+        }
     }
 
     fn claims(

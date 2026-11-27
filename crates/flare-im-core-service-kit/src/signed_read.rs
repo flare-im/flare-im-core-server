@@ -57,6 +57,13 @@ pub fn service_signer_from_env(service: &str) -> Result<Option<SignedContextSign
     }
 }
 
+/// [`service_signer_from_env`] for a service whose reads have nothing else to sign them (WAL
+/// replay, broker consumers): a missing key is a startup error.
+pub fn required_service_signer_from_env(service: &str) -> Result<SignedContextSigner> {
+    service_signer_from_env(service)?
+        .ok_or_else(|| config_error(format!("{service} needs {INTERNAL_CTX_PRIVATE_KEY_ENV}")))
+}
+
 /// A `Service` context token for `tenant_id`, for reads a service makes on its
 /// own behalf (member lists for fan-out, notification preferences). It has no
 /// user: services read by tenant and conversation, never as somebody.

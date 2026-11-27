@@ -144,7 +144,12 @@ inherit_env = [
   "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS", "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY",
   "FLARE_CORE_WRITE_PROOF_PRIVATE_KEY", "FLARE_CORE_WRITE_PROOF_PUBLIC_KEY",
 ]
-required_env = ["FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_CORE_MESSAGE_INGEST_HOOKS_CONFIG"]
+# The Cell private key signs ingest's own member and seq floor reads (WAL replay has no inbound
+# signature); the read services accept signed calls only.
+required_env = [
+  "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY",
+  "FLARE_CORE_MESSAGE_INGEST_HOOKS_CONFIG",
+]
 tcp_health = "127.0.0.1:50182"
 [services.environment]
 FLARE_CORE_MESSAGE_INGEST_TENANT_POLICY = "strict"

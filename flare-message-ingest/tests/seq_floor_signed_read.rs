@@ -94,8 +94,8 @@ async fn a_floor_read_for_the_derived_tenant_passes_the_signed_reader_boundary()
     let ctx = inbound_alice(&signer, &verifier);
 
     // 摄入持有 Cell 私钥：以自己的 Service 身份为派生租户签名，读通过边界、到达（连不上的）存储。
-    let provider = StorageSeqFloorProvider::from_channel(channel.clone())
-        .with_service_signer(Some(signer.clone()), "flare-message-ingest");
+    let provider =
+        StorageSeqFloorProvider::new(channel.clone(), signer.clone(), "flare-message-ingest");
     let err = tokio::time::timeout(
         Duration::from_secs(10),
         provider.persisted_max_seq(&ctx, "tenant-b", "conv-floor"),
@@ -112,23 +112,11 @@ async fn a_floor_read_for_the_derived_tenant_passes_the_signed_reader_boundary()
         .expect_err("the store behind the boundary is unreachable");
     assert_eq!(err.code(), Some(ErrorCode::ServiceUnavailable), "{err}");
 
-    // 没有私钥：别的租户的签名不再转发，要求签名的 Reader 拒绝未签名的读（未迁移的部署，序号分配失败）；同租户照旧转发入站签名，通过边界。
-    let event_provider = StorageSeqFloorProvider::from_channel(channel.clone())
-        .with_service_signer(Some(signer.clone()), "flare-orchestrator");
+    // Orchestrator 的 floor 读同样以自己的 Service 身份签名，通过边界。
+    let event_provider =
+        StorageSeqFloorProvider::new(channel.clone(), signer.clone(), "flare-orchestrator");
     let err = event_provider
         .persisted_max_seq(&ctx, "tenant-b", "conv-floor")
-        .await
-        .expect_err("the store behind the boundary is unreachable");
-    assert_eq!(err.code(), Some(ErrorCode::ServiceUnavailable), "{err}");
-
-    let unsigned = StorageSeqFloorProvider::from_channel(channel);
-    let err = unsigned
-        .persisted_max_seq(&ctx, "tenant-b", "conv-floor")
-        .await
-        .expect_err("an unsigned read is refused");
-    assert_eq!(err.code(), Some(ErrorCode::AuthenticationFailed), "{err}");
-    let err = unsigned
-        .persisted_max_seq(&ctx, "tenant-a", "conv-floor")
         .await
         .expect_err("the store behind the boundary is unreachable");
     assert_eq!(err.code(), Some(ErrorCode::ServiceUnavailable), "{err}");

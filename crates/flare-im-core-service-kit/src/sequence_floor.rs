@@ -13,7 +13,6 @@ use flare_im_core_contracts::Ctx;
 use flare_server_core::SignedContextSigner;
 use flare_server_core::context::{ActorContext, ActorType, Context};
 use flare_server_core::error::{FlareError, Result};
-use flare_server_core::grpc::middleware::signed_context::VerifiedContext;
 use tonic::transport::Channel;
 
 use flare_im_core_seq::SeqFloorProvider;
@@ -22,49 +21,35 @@ use flare_im_core_seq::SeqFloorProvider;
 #[derive(Clone)]
 pub struct StorageSeqFloorProvider {
     client: StorageReaderServiceClient<Channel>,
-    /// 摄入自己的 Service 身份（Cell 私钥与 actor id）：floor 是本服务按租户与会话做的读，不是
+    /// 读者自己的 Service 身份（Cell 私钥与 actor id）：floor 是本服务按租户与会话做的读，不是
     /// 哪个用户的读。
-    service_signer: Option<(SignedContextSigner, &'static str)>,
+    signer: SignedContextSigner,
+    actor_id: &'static str,
 }
 
 impl std::fmt::Debug for StorageSeqFloorProvider {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("StorageSeqFloorProvider")
-            .field(
-                "service_signer",
-                &self.service_signer.as_ref().map(|(_, actor)| *actor),
-            )
+            .field("actor_id", &self.actor_id)
             .finish_non_exhaustive()
     }
 }
 
 impl StorageSeqFloorProvider {
-    /// 用已连接（可懒连接）的 storage-reader gRPC channel 构造。
-    pub fn from_channel(channel: Channel) -> Self {
+    /// 用已连接（可懒连接）的 storage-reader gRPC channel 构造；floor 查询以 `actor_id` 的 Service
+    /// 身份为会话租户签名（Cell 私钥）。
+    pub fn new(channel: Channel, signer: SignedContextSigner, actor_id: &'static str) -> Self {
         Self {
             client: StorageReaderServiceClient::new(channel),
-            service_signer: None,
+            signer,
+            actor_id,
         }
     }
 
-    /// floor 查询以 `actor_id` 的 Service 身份为会话租户签名（Cell 私钥）。没有私钥时沿用入站签名
-    /// （见 [`Self::floor_request`]）。
-    pub fn with_service_signer(
-        mut self,
-        signer: Option<SignedContextSigner>,
-        actor_id: &'static str,
-    ) -> Self {
-        self.service_signer = signer.map(|signer| (signer, actor_id));
-        self
-    }
-
-    /// floor 查询的请求身份，按顺序：
-    /// 1. 配了服务签名：以摄入自己的 Service 身份为 `tenant_id`（摄入派生的消息租户）签名，元数据也只
-    ///    写这个服务身份。以前原样转发入站签名，入站签名的租户与派生的租户不同时 Storage Reader 判为
-    ///    元数据与签名冲突（`PERMISSION_DENIED`），自愈失效（`message_ingest_seq_floor_tenant_conflict_total`
-    ///    的来源）；入站没有签名（WAL 重放）时 Reader 也会拒绝；
-    /// 2. 没有私钥、入站验过签且租户相同：元数据 + 原样转发那份签名；
-    /// 3. 没有私钥、入站签名的租户不同或入站没有签名：失败，不发未签名的读（Reader 只收签名的调用）。
+    /// floor 查询的请求身份：以本服务的 Service 身份为 `tenant_id`（派生的消息租户）签名，元数据也只
+    /// 写这个服务身份。入站签名的租户可能与派生的租户不同（转发了 Storage Reader 判为冲突，
+    /// `message_ingest_seq_floor_tenant_conflict_total` 的来源），入站也可能没有签名（WAL 重放），
+    /// 所以从不转发入站签名。
     fn floor_request(
         &self,
         ctx: &Ctx,
@@ -72,38 +57,20 @@ impl StorageSeqFloorProvider {
         conversation_id: String,
     ) -> Result<tonic::Request<GetConversationMessageHeadRequest>> {
         let payload = GetConversationMessageHeadRequest { conversation_id };
-        if let Some((signer, actor_id)) = self.service_signer.as_ref() {
-            let token = crate::signed_read::sign_service_read(
-                signer,
-                actor_id,
-                tenant_id,
-                ctx.request_id(),
-            )?;
-            let mut service_ctx = Context::with_request_id(ctx.request_id())
-                .with_tenant_id(tenant_id)
-                .with_actor(ActorContext::new(*actor_id).with_type(ActorType::Service));
-            if !ctx.trace_id().is_empty() {
-                service_ctx = service_ctx.with_trace_id(ctx.trace_id());
-            }
-            let mut request = flare_server_core::request_with_context(payload, &service_ctx);
-            flare_server_core::set_signed_context_token(&mut request, &token)
-                .map_err(|status| FlareError::system(status.message().to_string()))?;
-            return Ok(request);
+        let token = crate::signed_read::sign_service_read(
+            &self.signer,
+            self.actor_id,
+            tenant_id,
+            ctx.request_id(),
+        )?;
+        let mut service_ctx = Context::with_request_id(ctx.request_id())
+            .with_tenant_id(tenant_id)
+            .with_actor(ActorContext::new(self.actor_id).with_type(ActorType::Service));
+        if !ctx.trace_id().is_empty() {
+            service_ctx = service_ctx.with_trace_id(ctx.trace_id());
         }
-        // 没有服务签名：只有入站验过签、租户相同的读能原样转发那份签名；其余不发未签名的读。
-        let signed_tenant = ctx
-            .get_data::<VerifiedContext>()
-            .and_then(VerifiedContext::claims)
-            .map(|claims| claims.tenant_id.as_str());
-        if signed_tenant != Some(tenant_id) {
-            return Err(flare_server_core::error::ErrorBuilder::new(
-                flare_server_core::error::ErrorCode::AuthenticationFailed,
-                "signed context required: no service signer and no inbound signature for the tenant",
-            )
-            .build_error());
-        }
-        let mut request = flare_server_core::request_with_context(payload, ctx);
-        flare_server_core::forward_signed_context(&mut request, ctx)
+        let mut request = flare_server_core::request_with_context(payload, &service_ctx);
+        flare_server_core::set_signed_context_token(&mut request, &token)
             .map_err(|status| FlareError::system(status.message().to_string()))?;
         Ok(request)
     }
@@ -130,7 +97,9 @@ impl SeqFloorProvider for StorageSeqFloorProvider {
 mod tests {
     use ed25519_dalek::SigningKey;
     use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
-    use flare_server_core::grpc::middleware::signed_context::verify_signed_context_metadata;
+    use flare_server_core::grpc::middleware::signed_context::{
+        VerifiedContext, verify_signed_context_metadata,
+    };
     use flare_server_core::{
         SignedActorType, SignedContextIdentity, SignedContextVerifier, set_signed_context_token,
     };
@@ -152,11 +121,12 @@ mod tests {
         )
     }
 
-    fn provider(signer: Option<SignedContextSigner>) -> StorageSeqFloorProvider {
-        StorageSeqFloorProvider::from_channel(
+    fn provider(signer: SignedContextSigner) -> StorageSeqFloorProvider {
+        StorageSeqFloorProvider::new(
             Channel::from_static("http://127.0.0.1:9").connect_lazy(),
+            signer,
+            "flare-message-ingest",
         )
-        .with_service_signer(signer, "flare-message-ingest")
     }
 
     /// 入站验过签的用户上下文（租户 `tenant`）。
@@ -195,7 +165,7 @@ mod tests {
     async fn the_floor_read_is_signed_as_the_ingest_service_for_the_derived_tenant() {
         let (signer, verifier) = keys();
         let (ctx, inbound_token) = signed_user("tenant-a", &verifier);
-        let request = provider(Some(signer))
+        let request = provider(signer)
             .floor_request(&ctx, "tenant-b", "conv-1".into())
             .unwrap();
 
@@ -222,31 +192,12 @@ mod tests {
         let (signer, _) = keys();
         let replay: Ctx = Arc::new(Context::with_request_id("req-wal").with_tenant_id("tenant-b"));
         for ctx in [same, replay] {
-            let request = provider(Some(signer.clone()))
+            let request = provider(signer.clone())
                 .floor_request(&ctx, "tenant-b", "conv-1".into())
                 .unwrap();
             let signed = claims(&request, &verifier);
             assert_eq!(signed.actor_type, SignedActorType::Service);
             assert_eq!(signed.tenant_id, "tenant-b");
         }
-    }
-
-    /// 没有私钥：同租户的入站签名照旧转发；别的租户的签名不转发，也不发未签名的读。
-    #[tokio::test]
-    async fn without_a_signer_only_a_same_tenant_signature_goes_out() {
-        let (_, verifier) = keys();
-        let (ctx, token) = signed_user("tenant-a", &verifier);
-
-        let same = provider(None)
-            .floor_request(&ctx, "tenant-a", "conv-1".into())
-            .unwrap();
-        assert_eq!(same.metadata().get("x-flare-ctx").unwrap(), token.as_str());
-        assert_eq!(same.metadata().get("x-tenant-id").unwrap(), "tenant-a");
-
-        assert!(
-            provider(None)
-                .floor_request(&ctx, "tenant-b", "conv-1".into())
-                .is_err()
-        );
     }
 }

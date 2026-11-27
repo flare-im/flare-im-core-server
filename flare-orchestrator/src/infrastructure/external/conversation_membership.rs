@@ -38,13 +38,13 @@ const MEMBER_CACHE_CAPACITY: u64 = 200_000;
 
 pub struct ConversationReadMembership {
     channel: Channel,
-    /// The Cell signer (`FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY`); without it every lookup fails, so user
-    /// events are refused (retryable), never allowed unchecked.
-    signer: Option<SignedContextSigner>,
+    /// The Cell signer (`FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY`): every lookup is signed as the
+    /// Orchestrator.
+    signer: SignedContextSigner,
 }
 
 impl ConversationReadMembership {
-    pub fn new(channel: Channel, signer: Option<SignedContextSigner>) -> Self {
+    pub fn new(channel: Channel, signer: SignedContextSigner) -> Self {
         Self { channel, signer }
     }
 }
@@ -68,12 +68,8 @@ impl ConversationMembershipRepository for ConversationReadMembership {
         user_id: &str,
         _read: MembershipRead,
     ) -> Result<bool> {
-        let signer = self
-            .signer
-            .as_ref()
-            .ok_or_else(|| unavailable("the orchestrator has no Cell signing key"))?;
         let token = flare_im_core_service_kit::signed_read::sign_service_read(
-            signer,
+            &self.signer,
             flare_im_core_contracts::service_names::ORCHESTRATOR,
             tenant_id,
             ctx.request_id(),
@@ -615,7 +611,7 @@ mod tests {
         let channel = Channel::from_shared(format!("http://{address}"))
             .unwrap()
             .connect_lazy();
-        let membership = ConversationReadMembership::new(channel, Some(signer));
+        let membership = ConversationReadMembership::new(channel, signer);
         // The caller's own (user) context names nobody in the read.
         let caller: Ctx = Arc::new(
             flare_server_core::Context::with_request_id("req")
@@ -675,16 +671,5 @@ mod tests {
             assert_eq!(actor, flare_im_core_contracts::service_names::ORCHESTRATOR);
             assert_eq!(tenant, "tenant-a");
         }
-    }
-
-    #[tokio::test]
-    async fn without_a_signing_key_the_lookup_is_an_outage() {
-        let channel = Channel::from_static("http://127.0.0.1:9").connect_lazy();
-        let membership = ConversationReadMembership::new(channel, None);
-        let error = membership
-            .is_member(&ctx(), "t", "g", "alice", MembershipRead::Recent)
-            .await
-            .unwrap_err();
-        assert_eq!(error.code(), Some(ErrorCode::ServiceUnavailable));
     }
 }
