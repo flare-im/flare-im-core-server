@@ -1,7 +1,7 @@
 //! 轻量信令（typing / presence / 已读光标）的直转。
 //!
 //! 一份实现，两个入口：上行帧由本节点的 [`SendDataDomainService`] 聚合后调它，其余网关节点经
-//! `AccessGateway.RelayRealtimeControl` 收到同一帧后也调它。两边的语义必须逐字相同——写成两份，
+//! `AccessGatewayService.RelayRealtimeControl` 收到同一帧后也调它。两边的语义必须逐字相同——写成两份，
 //! 迟早会变成两种行为。
 //!
 //! 语义（与消息路径刻意不同）：

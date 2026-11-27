@@ -57,8 +57,8 @@ The Storage Reader's five admin RPCs stay exempt from its signed-first read boun
 
 `flare_im_core_service_kit::control_auth::PlatformAssertionVerifier` holds `FLARE_CORE_PLATFORM_PUBLIC_KEY` and verifies EdDSA, issuer `flare-platform`, audience `flare-core-projection`, `token_use=control`, `exp - iat <= 60s`, and a subject that is exactly `flare-platform-worker` or `flare-platform-control-scheduler`; every other subject is `UNAUTHENTICATED`. `require_platform_assertion` is the RPC gate; the method still checks the kind and the tenant:
 
-- `TenantProjection.UpsertTenant` / `UpsertCredentials` / `UpsertFeatureFlags`: worker only; the token tenant must equal the canonical body tenant (`UpsertFeatureFlags` and `UpsertRoleBundle` stay `UNIMPLEMENTED` after authentication).
-- `TenantProjection.GetVersions`: worker only; one requested tenant must equal the token tenant; several or none require token tenant `*`.
+- `TenantProjectionService.UpsertTenant` / `UpsertCredentials` / `UpsertFeatureFlags`: worker only; the token tenant must equal the canonical body tenant (`UpsertFeatureFlags` and `UpsertRoleBundle` stay `UNIMPLEMENTED` after authentication).
+- `TenantProjectionService.GetVersions`: worker only; one requested tenant must equal the token tenant; several or none require token tenant `*`.
 - `OnlineService.KickTenant`: scheduler only, with the token tenant equal to the request tenant. The scheduler cannot call any other RPC.
 
 Only Capability and Online receive the platform key. `release/supervise-core.toml`, `deploy/docker-compose.stack.yml` and `scripts/start_server.sh` hand it to exactly those two; the supervisor forbids `FLARE_PLATFORM_SIGNING_KEY` and `FLARE_PLATFORM_PRIVATE_KEY` (and the retired console names) in its environment. `flare-supervise`'s `core_manifest_hands_the_platform_public_key_to_the_two_service_verifiers_only` and the service kit's `platform_public_key_reaches_only_the_two_service_verifiers_on_both_launch_paths` pin both lists.

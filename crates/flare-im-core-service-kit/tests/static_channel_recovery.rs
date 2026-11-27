@@ -9,8 +9,10 @@ use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use flare_grpc_proto::capability::hook_plugin_client::HookPluginClient;
-use flare_grpc_proto::capability::hook_plugin_server::{HookPlugin, HookPluginServer};
+use flare_grpc_proto::capability::hook_plugin_service_client::HookPluginServiceClient;
+use flare_grpc_proto::capability::hook_plugin_service_server::{
+    HookPluginService, HookPluginServiceServer,
+};
 use flare_grpc_proto::{GenericRequest, GenericResponse};
 use flare_im_core_service_kit::discovery::{
     StaticChannelPolicy, connect_static_channel_lazy_with, invalidate_static_channel,
@@ -32,7 +34,7 @@ struct FakeHook {
 }
 
 #[tonic::async_trait]
-impl HookPlugin for FakeHook {
+impl HookPluginService for FakeHook {
     async fn call(
         &self,
         request: Request<GenericRequest>,
@@ -60,7 +62,7 @@ impl RunningServer {
         let (stop, stop_rx) = oneshot::channel::<()>();
         let task = tokio::spawn(async move {
             tonic::transport::Server::builder()
-                .add_service(HookPluginServer::new(FakeHook { name }))
+                .add_service(HookPluginServiceServer::new(FakeHook { name }))
                 .serve_with_incoming_shutdown(
                     tonic::transport::server::TcpIncoming::from(listener),
                     async {
@@ -88,7 +90,7 @@ impl RunningServer {
 
 /// 一次调用（带调用方超时）；成功时返回应答方的名字。
 async fn call(channel: &Channel) -> Result<String, String> {
-    let mut client = HookPluginClient::new(channel.clone());
+    let mut client = HookPluginServiceClient::new(channel.clone());
     match tokio::time::timeout(
         CALL_TIMEOUT,
         client.call(GenericRequest {
@@ -294,7 +296,7 @@ async fn transport_failures_drop_the_cached_static_channel_but_server_statuses_d
     };
     let authority = format!("http://{closed}");
     let channel = resolve_grpc_channel(&authority).await.unwrap();
-    let status = HookPluginClient::new(channel)
+    let status = HookPluginServiceClient::new(channel)
         .call(GenericRequest::default())
         .await
         .expect_err("nothing listens on a closed port");

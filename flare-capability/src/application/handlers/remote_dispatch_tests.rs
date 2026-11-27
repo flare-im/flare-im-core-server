@@ -238,13 +238,13 @@ async fn a_lapsed_projection_is_an_outage_not_an_uninstall() {
 async fn an_installed_plugin_needs_no_user_grant_and_the_emergency_switch_still_stops_it() {
     use flare_grpc_proto::capability::{
         GenericResponse,
-        extension_plugin_server::{ExtensionPlugin, ExtensionPluginServer},
+        extension_plugin_service_server::{ExtensionPluginService, ExtensionPluginServiceServer},
     };
     struct Endpoint {
         verifier: PluginCallVerifier,
     }
     #[tonic::async_trait]
-    impl ExtensionPlugin for Endpoint {
+    impl ExtensionPluginService for Endpoint {
         async fn call(
             &self,
             request: Request<GenericRequest>,
@@ -287,7 +287,7 @@ async fn an_installed_plugin_needs_no_user_grant_and_the_emergency_switch_still_
     let (stop, rx) = tokio::sync::oneshot::channel();
     let server = tokio::spawn(
         tonic::transport::Server::builder()
-            .add_service(ExtensionPluginServer::new(Endpoint { verifier }))
+            .add_service(ExtensionPluginServiceServer::new(Endpoint { verifier }))
             .serve_with_incoming_shutdown(
                 tokio_stream::wrappers::TcpListenerStream::new(listener),
                 async {

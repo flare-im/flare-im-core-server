@@ -9,8 +9,8 @@ use flare_capability::{
     interface::grpc::tenant_projection::TenantProjectionGrpcServer,
 };
 use flare_grpc_proto::control::{
-    self, tenant_projection_client::TenantProjectionClient,
-    tenant_projection_server::TenantProjectionServer,
+    self, tenant_projection_service_client::TenantProjectionServiceClient,
+    tenant_projection_service_server::TenantProjectionServiceServer,
 };
 use flare_im_core_service_kit::{
     control_auth::*,
@@ -105,7 +105,7 @@ async fn exercise(pool: &PgPool) -> anyhow::Result<()> {
     ));
     let _server = Server(tokio::spawn(
         tonic::transport::Server::builder()
-            .add_service(TenantProjectionServer::new(service))
+            .add_service(TenantProjectionServiceServer::new(service))
             .serve_with_incoming(incoming),
     ));
     let channel = tonic::transport::Endpoint::from_shared(format!("http://{address}"))?
@@ -113,7 +113,7 @@ async fn exercise(pool: &PgPool) -> anyhow::Result<()> {
         .timeout(Duration::from_secs(3))
         .connect()
         .await?;
-    let mut client = TenantProjectionClient::new(channel);
+    let mut client = TenantProjectionServiceClient::new(channel);
     assert_eq!(
         client
             .upsert_tenant(Request::new(runtime(

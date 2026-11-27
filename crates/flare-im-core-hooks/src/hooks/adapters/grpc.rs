@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use crate::Ctx;
 use async_trait::async_trait;
-use flare_grpc_proto::capability::hook_plugin_client::HookPluginClient;
+use flare_grpc_proto::capability::hook_plugin_service_client::HookPluginServiceClient;
 use flare_grpc_proto::{
     GenericRequest, ProtoHookInvocationContext, ProtoHookMessageDraft, ProtoPreSendHookRequest,
     ProtoPreSendHookResponse,
@@ -22,7 +22,7 @@ use super::super::types::{MessageDraft, PreSendDecision, PreSendHook, pre_send_r
 pub struct GrpcHookFactory;
 
 async fn hook_plugin_call<Mres: Message + Default>(
-    client: &mut HookPluginClient<Channel>,
+    client: &mut HookPluginServiceClient<Channel>,
     ctx: &Ctx,
     operation: &'static str,
     request_type_url: &str,
@@ -103,7 +103,7 @@ pub(in crate::hooks) async fn test_pre_send(
     let channel = hook_plugin_channel(endpoint)
         .await
         .map_err(|_| tonic::Status::unavailable("hook gRPC channel resolve failed"))?;
-    let mut client = HookPluginClient::new(channel);
+    let mut client = HookPluginServiceClient::new(channel);
     let any = prost_types::Any {
         type_url: "type.googleapis.com/flare.capability.v1.PreSendHookRequest".to_string(),
         value: ProtoPreSendHookRequest {
@@ -214,7 +214,7 @@ impl PreSendHook for GrpcPreSendHook {
             Ok(ch) => ch,
             Err(err) => return PreSendDecision::Reject { error: err },
         };
-        let mut client = HookPluginClient::new(channel);
+        let mut client = HookPluginServiceClient::new(channel);
         let request = ProtoPreSendHookRequest {
             context: Some(build_context(ctx, &self.static_metadata)),
             draft: Some(build_draft(draft)),

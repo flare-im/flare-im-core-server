@@ -1,4 +1,4 @@
-//! `flare.control.v1.TenantProjection` gRPC 实现（控制面 → 核的租户投影接收端）。
+//! `flare.control.v1.TenantProjectionService` gRPC 实现（控制面 → 核的租户投影接收端）。
 //!
 //! - `UpsertTenant`：校验 → 按 version 幂等写 `tenants`；旧版本返回 `accepted=false`。
 //! - `GetVersions`：对账；核不消费功能开关投影，`features_version` 恒为 0。
@@ -15,7 +15,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use flare_grpc_proto::control::tenant_projection_server::TenantProjection;
+use flare_grpc_proto::control::tenant_projection_service_server::TenantProjectionService;
 use flare_grpc_proto::control::{
     ClientPolicyUpsert, CredentialsProjectionUpsert, FeatureFlagsProjectionUpsert,
     GetVersionsRequest, ProjectionAck, ProjectionVersions, RoleBundleProjectionUpsert,
@@ -143,7 +143,9 @@ impl<R: TenantProjectionRepository + 'static> Clone for TenantProjectionGrpcServ
 }
 
 #[tonic::async_trait]
-impl<R: TenantProjectionRepository + 'static> TenantProjection for TenantProjectionGrpcServer<R> {
+impl<R: TenantProjectionRepository + 'static> TenantProjectionService
+    for TenantProjectionGrpcServer<R>
+{
     async fn upsert_plugins(
         &self,
         request: Request<flare_grpc_proto::control::PluginsProjectionUpsert>,

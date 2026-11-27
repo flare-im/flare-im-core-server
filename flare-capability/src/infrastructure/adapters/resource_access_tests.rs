@@ -6,7 +6,9 @@ use ed25519_dalek::{
 use flare_grpc_proto::{
     capability::{
         GenericResponse,
-        plugin_resource_backend_server::{PluginResourceBackend, PluginResourceBackendServer},
+        plugin_resource_backend_service_server::{
+            PluginResourceBackendService, PluginResourceBackendServiceServer,
+        },
     },
     conversation::*,
 };
@@ -177,7 +179,7 @@ impl conversation_read_service_server::ConversationReadService for OwnerFixture 
     }
 }
 #[tonic::async_trait]
-impl PluginResourceBackend for OwnerFixture {
+impl PluginResourceBackendService for OwnerFixture {
     async fn call(
         &self,
         request: Request<GenericRequest>,
@@ -257,7 +259,7 @@ async fn harness() -> Harness {
                     owner.clone(),
                 ),
             )
-            .add_service(PluginResourceBackendServer::from_arc(owner.clone()))
+            .add_service(PluginResourceBackendServiceServer::from_arc(owner.clone()))
             .serve_with_incoming_shutdown(
                 tokio_stream::wrappers::TcpListenerStream::new(listener),
                 async {

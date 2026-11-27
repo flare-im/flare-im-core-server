@@ -2,7 +2,7 @@
 use crate::application::handlers::resource_bridge::{BridgeCredential, ResourceBridge};
 use crate::domain::capability::CapabilityError;
 use flare_grpc_proto::capability::{
-    GenericRequest, GenericResponse, plugin_host_bridge_server::PluginHostBridge,
+    GenericRequest, GenericResponse, plugin_host_bridge_service_server::PluginHostBridgeService,
 };
 use flare_im_core_capability_core::plugin::invocation::{
     PLUGIN_CALL_HEADER, PLUGIN_RUNTIME_HEADER,
@@ -41,7 +41,7 @@ pub(crate) fn bridge_status(error: CapabilityError) -> Status {
 
 pub struct PluginHostBridgeGrpc(pub Arc<ResourceBridge>);
 #[tonic::async_trait]
-impl PluginHostBridge for PluginHostBridgeGrpc {
+impl PluginHostBridgeService for PluginHostBridgeGrpc {
     async fn call(
         &self,
         request: Request<GenericRequest>,

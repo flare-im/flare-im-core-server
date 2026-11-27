@@ -272,8 +272,8 @@ mod credential_postgres_tests {
         };
         use flare_grpc_proto::control::{
             CredentialKey, CredentialsProjectionUpsert,
-            tenant_projection_client::TenantProjectionClient,
-            tenant_projection_server::TenantProjectionServer,
+            tenant_projection_service_client::TenantProjectionServiceClient,
+            tenant_projection_service_server::TenantProjectionServiceServer,
         };
         use tonic::{
             Request,
@@ -308,7 +308,7 @@ mod credential_postgres_tests {
         let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
         let task = tokio::spawn(
             Server::builder()
-                .add_service(TenantProjectionServer::new(handler))
+                .add_service(TenantProjectionServiceServer::new(handler))
                 .serve_with_incoming_shutdown(incoming, async {
                     let _ = stop_rx.await;
                 }),
@@ -320,7 +320,7 @@ mod credential_postgres_tests {
             .connect()
             .await
             .unwrap();
-        let mut client = TenantProjectionClient::new(channel);
+        let mut client = TenantProjectionServiceClient::new(channel);
         use flare_im_server_runtime::auth::api_key::{ApiKeyKind, ApiKeyPepper, ApiKeyToken};
         let material = ApiKeyToken::generate(ApiKeyKind::Test).unwrap();
         let pepper =

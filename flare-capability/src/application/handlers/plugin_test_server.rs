@@ -5,7 +5,7 @@
 //! `<code>` or `<code>\n<message>` answers `ok: false` with that `error_code` and `error_message`.
 use flare_grpc_proto::capability::{
     GenericRequest, GenericResponse,
-    extension_plugin_server::{ExtensionPlugin, ExtensionPluginServer},
+    extension_plugin_service_server::{ExtensionPluginService, ExtensionPluginServiceServer},
 };
 use flare_im_core_capability_core::plugin::invocation::PLUGIN_CALL_HEADER;
 use serde_json::Value;
@@ -39,7 +39,7 @@ struct Endpoint {
 }
 
 #[tonic::async_trait]
-impl ExtensionPlugin for Endpoint {
+impl ExtensionPluginService for Endpoint {
     async fn call(
         &self,
         request: Request<GenericRequest>,
@@ -123,7 +123,7 @@ impl PluginServer {
         let (stop, rx) = tokio::sync::oneshot::channel();
         tokio::spawn(
             tonic::transport::Server::builder()
-                .add_service(ExtensionPluginServer::new(Endpoint {
+                .add_service(ExtensionPluginServiceServer::new(Endpoint {
                     calls: calls.clone(),
                     respond,
                 }))

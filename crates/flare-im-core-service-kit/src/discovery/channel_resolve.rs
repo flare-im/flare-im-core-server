@@ -425,7 +425,7 @@ mod static_route_tests {
     struct Echo;
 
     #[tonic::async_trait]
-    impl flare_grpc_proto::capability::hook_plugin_server::HookPlugin for Echo {
+    impl flare_grpc_proto::capability::hook_plugin_service_server::HookPluginService for Echo {
         async fn call(
             &self,
             request: tonic::Request<flare_grpc_proto::capability::GenericRequest>,
@@ -454,8 +454,8 @@ mod static_route_tests {
     #[test]
     fn a_channel_cached_on_a_finished_runtime_is_rebuilt() {
         use flare_grpc_proto::capability::GenericRequest;
-        use flare_grpc_proto::capability::hook_plugin_client::HookPluginClient;
-        use flare_grpc_proto::capability::hook_plugin_server::HookPluginServer;
+        use flare_grpc_proto::capability::hook_plugin_service_client::HookPluginServiceClient;
+        use flare_grpc_proto::capability::hook_plugin_service_server::HookPluginServiceServer;
 
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let authority = format!("http://{}", listener.local_addr().unwrap());
@@ -471,13 +471,13 @@ mod static_route_tests {
             let listener = tokio::net::TcpListener::from_std(listener).unwrap();
             tokio::spawn(
                 tonic::transport::Server::builder()
-                    .add_service(HookPluginServer::new(Echo))
+                    .add_service(HookPluginServiceServer::new(Echo))
                     .serve_with_incoming(tonic::transport::server::TcpIncoming::from(listener)),
             );
             let channel = resolve_grpc_channel(&authority).await.unwrap();
             let answer = tokio::time::timeout(
                 Duration::from_secs(10),
-                HookPluginClient::new(channel).call(GenericRequest {
+                HookPluginServiceClient::new(channel).call(GenericRequest {
                     request_id: "r1".into(),
                     ..Default::default()
                 }),
@@ -496,8 +496,8 @@ mod static_route_tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_dead_channel_is_replaced_after_a_cancelled_call() {
         use flare_grpc_proto::capability::GenericRequest;
-        use flare_grpc_proto::capability::hook_plugin_client::HookPluginClient;
-        use flare_grpc_proto::capability::hook_plugin_server::HookPluginServer;
+        use flare_grpc_proto::capability::hook_plugin_service_client::HookPluginServiceClient;
+        use flare_grpc_proto::capability::hook_plugin_service_server::HookPluginServiceServer;
 
         let dead = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = dead.local_addr().unwrap();
@@ -512,7 +512,7 @@ mod static_route_tests {
         let call = |channel: Channel| async move {
             tokio::time::timeout(
                 Duration::from_millis(500),
-                HookPluginClient::new(channel).call(GenericRequest {
+                HookPluginServiceClient::new(channel).call(GenericRequest {
                     request_id: "r1".into(),
                     ..Default::default()
                 }),
@@ -534,7 +534,7 @@ mod static_route_tests {
         let restarted = tokio::net::TcpListener::bind(address).await.unwrap();
         tokio::spawn(
             tonic::transport::Server::builder()
-                .add_service(HookPluginServer::new(Echo))
+                .add_service(HookPluginServiceServer::new(Echo))
                 .serve_with_incoming(tonic::transport::server::TcpIncoming::from(restarted)),
         );
         let answer = call(resolve_grpc_channel(&authority).await.unwrap())

@@ -10,7 +10,7 @@ pub use flare_im_core_capability_core::{
     CapabilityDispatchRoute, CapabilityPolicyBackend, RecipientResolver,
 };
 
-/// One `ExtensionPlugin.Call` with a signed ticket (user, staff or platform system).
+/// One `ExtensionPluginService.Call` with a signed ticket (user, staff or platform system).
 pub struct PluginCall<'a> {
     pub grpc_authority: &'a str,
     pub plugin_id: &'a str,

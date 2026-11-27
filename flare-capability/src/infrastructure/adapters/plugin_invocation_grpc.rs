@@ -1,4 +1,4 @@
-//! [`PluginInvocationPort`] over gRPC: one `ExtensionPlugin.Call` with the ticket in
+//! [`PluginInvocationPort`] over gRPC: one `ExtensionPluginService.Call` with the ticket in
 //! `x-flare-plugin-call` (and the staff reauthentication proof when present).
 
 use std::collections::HashMap;
@@ -7,7 +7,7 @@ use std::time::Duration;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use flare_grpc_proto::capability::GenericRequest;
-use flare_grpc_proto::capability::extension_plugin_client::ExtensionPluginClient;
+use flare_grpc_proto::capability::extension_plugin_service_client::ExtensionPluginServiceClient;
 use serde_json::Value;
 use tonic::metadata::{Ascii, MetadataValue};
 use tonic::{Code, Request, Status};
@@ -31,7 +31,7 @@ impl PluginInvocationPort for PluginInvocationGrpcAdapter {
                 tracing::warn!(stage = "channel", "plugin invocation transport unavailable");
                 CapabilityError::System(error)
             })?;
-        let mut client = ExtensionPluginClient::new(channel);
+        let mut client = ExtensionPluginServiceClient::new(channel);
 
         let mut metadata = HashMap::new();
         metadata.insert("tenant_id".to_string(), call.tenant_id.to_string());

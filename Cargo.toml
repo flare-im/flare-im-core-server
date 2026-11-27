@@ -161,7 +161,7 @@ flare-im-core-usage = { version = "1.0.3", path = "crates/flare-im-core-usage" }
 
 # Flare Proto
 flare-proto = { version = "2.2.0", path = "../flare-im-protocol-grpc/crates/flare-proto" }
-flare-grpc-proto = { version = "2.3.0", path = "../flare-im-protocol-grpc" }
+flare-grpc-proto = { version = "2.4.0", path = "../flare-im-protocol-grpc" }
 
 # Prometheus 指标收集
 prometheus = "0.14"

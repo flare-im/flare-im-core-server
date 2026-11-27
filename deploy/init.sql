@@ -42,7 +42,7 @@ DROP TABLE IF EXISTS flare_schema_migrations;
 -- ============================================================================
 
 DROP TABLE IF EXISTS tenants CASCADE;
--- 租户投影（真源在控制面；核经 flare.control.v1.TenantProjection 接收，只按 version 幂等写入，业务路径只读）
+-- 租户投影（真源在控制面；核经 flare.control.v1.TenantProjectionService 接收，只按 version 幂等写入，业务路径只读）
 CREATE TABLE tenants (
     tenant_id TEXT PRIMARY KEY,
     name TEXT NOT NULL,

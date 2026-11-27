@@ -3,7 +3,7 @@
 //! fanout retries the record, so successful subscribers can see it again.
 use crate::domain::{capability::CapabilityPolicyBackend, repository::PluginAuthorizationReader};
 use flare_grpc_proto::capability::{
-    GenericRequest, extension_plugin_client::ExtensionPluginClient,
+    GenericRequest, extension_plugin_service_client::ExtensionPluginServiceClient,
 };
 use flare_im_core_capability_core::plugin::{
     event::*,
@@ -200,7 +200,7 @@ impl MessageEventHandler {
             .map_err(|_| ConsumerError::Handler("plugin event lease expired".into()))?;
         tokio::time::timeout(timeout, async {
             let mut client =
-                ExtensionPluginClient::connect(plugin.deployment.grpc_authority.clone())
+                ExtensionPluginServiceClient::connect(plugin.deployment.grpc_authority.clone())
                     .await
                     .map_err(|_| {
                         ConsumerError::Handler("plugin event endpoint unavailable".into())

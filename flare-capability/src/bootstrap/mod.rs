@@ -218,7 +218,7 @@ impl ApplicationBootstrap {
 
                 let tenant_projection_service = tenant_projection.map(|server| {
                     ContextLayer::new().allow_missing().layer(
-                        flare_grpc_proto::control::tenant_projection_server::TenantProjectionServer::new(
+                        flare_grpc_proto::control::tenant_projection_service_server::TenantProjectionServiceServer::new(
                             server,
                         ),
                     )
@@ -226,7 +226,7 @@ impl ApplicationBootstrap {
 
                 let client_build_stats_service = client_build_stats.map(|server| {
                     ContextLayer::new().allow_missing().layer(
-                        flare_grpc_proto::control::client_build_stats_server::ClientBuildStatsServer::new(
+                        flare_grpc_proto::control::client_build_stats_service_server::ClientBuildStatsServiceServer::new(
                             server,
                         ),
                     )
@@ -243,7 +243,7 @@ impl ApplicationBootstrap {
                     .add_optional_service(extension_plugin_unverified)
                     .add_service(capability_service)
                     .add_service(capability_admin_service)
-                    .add_optional_service(plugin_resource_bridge.map(|bridge| flare_grpc_proto::capability::plugin_host_bridge_server::PluginHostBridgeServer::new(bridge)
+                    .add_optional_service(plugin_resource_bridge.map(|bridge| flare_grpc_proto::capability::plugin_host_bridge_service_server::PluginHostBridgeServiceServer::new(bridge)
                         .max_decoding_message_size(16384).max_encoding_message_size(66560)))
                     .add_optional_service(tenant_projection_service)
                     .add_optional_service(client_build_stats_service)

@@ -888,8 +888,8 @@ mod redelivery_tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
 
-    use flare_grpc_proto::access_gateway::access_gateway_server::{
-        AccessGateway, AccessGatewayServer,
+    use flare_grpc_proto::access_gateway::access_gateway_service_server::{
+        AccessGatewayService, AccessGatewayServiceServer,
     };
     use flare_grpc_proto::access_gateway::{
         DeliverToConversationRequest, GetUserConnectionsRequest, GetUserConnectionsResponse,
@@ -1058,7 +1058,7 @@ mod redelivery_tests {
     }
 
     #[tonic::async_trait]
-    impl AccessGateway for FakeGateway {
+    impl AccessGatewayService for FakeGateway {
         async fn push_message(
             &self,
             _request: Request<PushMessageRequest>,
@@ -1126,7 +1126,7 @@ mod redelivery_tests {
         let (stop, stop_rx) = oneshot::channel::<()>();
         tokio::spawn(async move {
             let _ = tonic::transport::Server::builder()
-                .add_service(AccessGatewayServer::new(gateway))
+                .add_service(AccessGatewayServiceServer::new(gateway))
                 .serve_with_incoming_shutdown(
                     tonic::transport::server::TcpIncoming::from(listener),
                     async {

@@ -91,7 +91,7 @@ fn fixture() -> (
     PluginCallClaims,
     Arc<InMemoryCapabilityGrants>,
 ) {
-    let raw=serde_json::to_string(&json!({"manifestVersion":1,"pluginId":"example.resource","version":"0.1.0","apiVersion":"1.0","displayName":"Resource fixture","publisher":{"publisherId":"fixture","displayName":"Fixture"},"runtime":{"kind":"grpc","service":"flare.capability.v1.ExtensionPlugin","protocol":"flare.capability.v1"},"capabilities":[{"id":"example.resource","operations":[{"id":"run","inputSchema":{"type":"object"},"outputSchema":{"type":"object"},"permissionIds":["example.resource.read"],"hostCapabilities":["im.conversation.read"],"timeoutMs":1000,"idempotent":true}]}],"permissions":[{"id":"example.resource.read","description":"Read bound resource","riskLevel":"high","dataScopes":["im.conversation.read"]}],"features":[{"id":"run","label":{"en-US":"Run"},"gates":{"operations":["example.resource.run"]}}],"artifact":{"digest":format!("sha256:{}","a".repeat(64)),"signatureRef":"fixture"}})).unwrap();
+    let raw=serde_json::to_string(&json!({"manifestVersion":1,"pluginId":"example.resource","version":"0.1.0","apiVersion":"1.0","displayName":"Resource fixture","publisher":{"publisherId":"fixture","displayName":"Fixture"},"runtime":{"kind":"grpc","service":"flare.capability.v1.ExtensionPluginService","protocol":"flare.capability.v1"},"capabilities":[{"id":"example.resource","operations":[{"id":"run","inputSchema":{"type":"object"},"outputSchema":{"type":"object"},"permissionIds":["example.resource.read"],"hostCapabilities":["im.conversation.read"],"timeoutMs":1000,"idempotent":true}]}],"permissions":[{"id":"example.resource.read","description":"Read bound resource","riskLevel":"high","dataScopes":["im.conversation.read"]}],"features":[{"id":"run","label":{"en-US":"Run"},"gates":{"operations":["example.resource.run"]}}],"artifact":{"digest":format!("sha256:{}","a".repeat(64)),"signatureRef":"fixture"}})).unwrap();
     let digest = digest_bytes(raw.as_bytes());
     let now = chrono::Utc::now().timestamp_millis();
     let config = configuration_digest(&json!({})).unwrap();
@@ -266,8 +266,8 @@ async fn callback_pages_and_quotas_cannot_be_forged() {
 async fn dedicated_bridge_rpc_rejects_cell_identity_and_duplicate_tickets() {
     use crate::interface::grpc::resource_bridge::PluginHostBridgeGrpc;
     use flare_grpc_proto::capability::{
-        GenericRequest, plugin_host_bridge_client::PluginHostBridgeClient,
-        plugin_host_bridge_server::PluginHostBridgeServer,
+        GenericRequest, plugin_host_bridge_service_client::PluginHostBridgeServiceClient,
+        plugin_host_bridge_service_server::PluginHostBridgeServiceServer,
     };
     let (bridge, _, _, signer, claims, _) = fixture();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -275,7 +275,9 @@ async fn dedicated_bridge_rpc_rejects_cell_identity_and_duplicate_tickets() {
     let (stop, stopped) = tokio::sync::oneshot::channel();
     let server = tokio::spawn(
         tonic::transport::Server::builder()
-            .add_service(PluginHostBridgeServer::new(PluginHostBridgeGrpc(bridge)))
+            .add_service(PluginHostBridgeServiceServer::new(PluginHostBridgeGrpc(
+                bridge,
+            )))
             .serve_with_incoming_shutdown(
                 tokio_stream::wrappers::TcpListenerStream::new(listener),
                 async {
@@ -283,7 +285,9 @@ async fn dedicated_bridge_rpc_rejects_cell_identity_and_duplicate_tickets() {
                 },
             ),
     );
-    let mut client = PluginHostBridgeClient::connect(authority).await.unwrap();
+    let mut client = PluginHostBridgeServiceClient::connect(authority)
+        .await
+        .unwrap();
     let body = GenericRequest {
         operation: "im.conversation.read".into(),
         request_id: "req-1".into(),

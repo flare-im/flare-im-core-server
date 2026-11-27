@@ -14,7 +14,7 @@ Flare IM **capability service**: the **Hook control plane** (configuration, vali
 | Variable | Description |
 |------|------|
 | `FLARE_CORE_PLUGIN_REALTIME_PUSH_URL` | Push Proxy `PushService` (`http(s)://` or `discovery://`) for the host capability `im.realtime.deliver`: a plugin's non-durable packet to the online connections of conversation members (unset: deliveries answer unavailable) |
-| `FLARE_CORE_PLUGIN_RESOURCE_AUTHORITIES` | Business resource authorities by namespace, `<namespace>=<http(s) gRPC authority>` pairs separated by commas (e.g. `im.group=http://group:50061`). A plugin host capability Core does not serve itself (e.g. `im.group.member.read`) is a business resource read: Core checks the grant and the operation that declares it, reads the bound conversation as the member, then calls `PluginResourceBackend.Call` on the authority of the longest namespace holding the id with `{conversationId, conversationType, channelId, params}` and returns its JSON object. A namespace may not hold a Core capability or sit under `flare`; unset, every business resource read is refused |
+| `FLARE_CORE_PLUGIN_RESOURCE_AUTHORITIES` | Business resource authorities by namespace, `<namespace>=<http(s) gRPC authority>` pairs separated by commas (e.g. `im.group=http://group:50061`). A plugin host capability Core does not serve itself (e.g. `im.group.member.read`) is a business resource read: Core checks the grant and the operation that declares it, reads the bound conversation as the member, then calls `PluginResourceBackendService.Call` on the authority of the longest namespace holding the id with `{conversationId, conversationType, channelId, params}` and returns its JSON object. A namespace may not hold a Core capability or sit under `flare`; unset, every business resource read is refused |
 | `FLARE_CORE_CAPABILITY_NOTICE_REDIS_URL` | Redis of the tenant notice channel `{namespace}:notice` (unset: the `token_store` profile, whose namespace also names the channel); after a newer plugin projection is committed Capability publishes `{"tenantId","kind":"plugin.catalog.changed","version"}` there and the gateways tell the tenant's connections |
 
 ### Capability gRPC (`CapabilityService`)
@@ -39,7 +39,7 @@ Release images, the development scripts and the plugin lab build `with-plugin-ho
 
 ### `ExtensionPlugin` identity
 
-The `ExtensionPlugin` router (`flare.capability.v1.ExtensionPlugin/Call`) sits behind the signed-context layer with anonymous admission. The verified `x-flare-ctx` is the only identity: `GenericRequest.metadata`, `x-tenant-id`, `x-user-id` and similar caller metadata are never read.
+The `ExtensionPlugin` router (`flare.capability.v1.ExtensionPluginService/Call`) sits behind the signed-context layer with anonymous admission. The verified `x-flare-ctx` is the only identity: `GenericRequest.metadata`, `x-tenant-id`, `x-user-id` and similar caller metadata are never read.
 
 - `flare.capability.v1.health_check` is the only operation answered without a context; an invalid context is refused with `UNAUTHENTICATED` even there.
 - Every other operation needs a signed `User`, `Service` or `TenantAdmin` context: without one it is `UNAUTHENTICATED`. `Staff`, `System` and `Guest` contexts, and a tenant that is empty, `*` or padded with blanks, are `PERMISSION_DENIED`. Staff reach Core only through Admin Gateway.

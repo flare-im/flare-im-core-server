@@ -20,8 +20,8 @@ use flare_capability::{
 };
 use flare_grpc_proto::control::{
     BuildPolicy, BuildRange, ClientPolicyUpsert, GetVersionsRequest,
-    tenant_projection_client::TenantProjectionClient,
-    tenant_projection_server::TenantProjectionServer,
+    tenant_projection_service_client::TenantProjectionServiceClient,
+    tenant_projection_service_server::TenantProjectionServiceServer,
 };
 use flare_im_core_service_kit::{
     control_auth::{
@@ -53,7 +53,7 @@ impl Drop for Server {
 
 struct Worker {
     signer: flare_im_server_runtime::TokenService,
-    client: TenantProjectionClient<Channel>,
+    client: TenantProjectionServiceClient<Channel>,
 }
 
 impl Worker {
@@ -132,7 +132,7 @@ async fn start(pool: &PgPool) -> anyhow::Result<(Server, Worker)> {
     ));
     let server = Server(tokio::spawn(
         tonic::transport::Server::builder()
-            .add_service(TenantProjectionServer::new(service))
+            .add_service(TenantProjectionServiceServer::new(service))
             .serve_with_incoming(incoming),
     ));
     let channel = tonic::transport::Endpoint::from_shared(format!("http://{address}"))?
@@ -144,7 +144,7 @@ async fn start(pool: &PgPool) -> anyhow::Result<(Server, Worker)> {
         server,
         Worker {
             signer,
-            client: TenantProjectionClient::new(channel),
+            client: TenantProjectionServiceClient::new(channel),
         },
     ))
 }

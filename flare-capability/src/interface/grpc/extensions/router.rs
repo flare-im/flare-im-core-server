@@ -16,8 +16,8 @@
 
 use std::sync::Arc;
 
-use flare_grpc_proto::capability::extension_plugin_server::{
-    ExtensionPlugin, ExtensionPluginServer,
+use flare_grpc_proto::capability::extension_plugin_service_server::{
+    ExtensionPluginService, ExtensionPluginServiceServer,
 };
 use flare_grpc_proto::capability::{GenericRequest, GenericResponse};
 use flare_im_server_runtime::grpc::middleware::signed_context::{
@@ -115,10 +115,10 @@ pub fn extension_plugin_services(
     router: ExtensionPluginRouter,
     verifier: Option<SignedContextVerifier>,
 ) -> (
-    Option<SignedContextService<ExtensionPluginServer<ExtensionPluginRouter>>>,
-    Option<ExtensionPluginServer<ExtensionPluginRouter>>,
+    Option<SignedContextService<ExtensionPluginServiceServer<ExtensionPluginRouter>>>,
+    Option<ExtensionPluginServiceServer<ExtensionPluginRouter>>,
 ) {
-    let server = ExtensionPluginServer::new(router);
+    let server = ExtensionPluginServiceServer::new(router);
     match verifier {
         Some(verifier) => (
             Some(
@@ -133,7 +133,7 @@ pub fn extension_plugin_services(
 }
 
 #[tonic::async_trait]
-impl ExtensionPlugin for ExtensionPluginRouter {
+impl ExtensionPluginService for ExtensionPluginRouter {
     async fn call(
         &self,
         request: Request<GenericRequest>,
@@ -184,7 +184,7 @@ mod tests {
     use crate::domain::capability::ExtensionOperationHandler;
     use crate::interface::grpc::hooks::test_support::{CellKeys, cell_keys, signed_ctx};
     use async_trait::async_trait;
-    use flare_grpc_proto::capability::extension_plugin_client::ExtensionPluginClient;
+    use flare_grpc_proto::capability::extension_plugin_service_client::ExtensionPluginServiceClient;
     use flare_im_server_runtime::{SignedContextIdentity, SignedContextSigner};
     use prost_types::Any;
     use std::collections::HashMap;
@@ -320,9 +320,9 @@ mod tests {
         format!("http://{address}")
     }
 
-    async fn client(endpoint: &str) -> ExtensionPluginClient<Channel> {
+    async fn client(endpoint: &str) -> ExtensionPluginServiceClient<Channel> {
         for _ in 0..50 {
-            if let Ok(client) = ExtensionPluginClient::connect(endpoint.to_string()).await {
+            if let Ok(client) = ExtensionPluginServiceClient::connect(endpoint.to_string()).await {
                 return client;
             }
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;

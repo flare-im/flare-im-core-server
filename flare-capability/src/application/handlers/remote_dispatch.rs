@@ -1,4 +1,4 @@
-//! 远程能力动态分发：按 `capability_id` 选择已注册插件并执行 `ExtensionPlugin.Call`。
+//! 远程能力动态分发：按 `capability_id` 选择已注册插件并执行 `ExtensionPluginService.Call`。
 
 use std::sync::Arc;
 use std::time::Duration;

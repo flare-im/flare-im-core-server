@@ -238,7 +238,7 @@ control plane (or your own admin system) is. The core only holds a **projection*
 enforces three things from it.
 
 **Projection protocol.** The capability service implements
-`flare.control.v1.TenantProjection` (`flare-im-protocol-grpc/proto/control_plane.proto`):
+`flare.control.v1.TenantProjectionService` (`flare-im-protocol-grpc/proto/control_plane.proto`):
 
 | RPC | Core behaviour |
 |---|---|

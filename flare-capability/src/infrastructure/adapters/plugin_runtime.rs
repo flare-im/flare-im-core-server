@@ -3,7 +3,8 @@ use std::time::Duration;
 
 use flare_grpc_proto::capability::{
     GenericRequest, PluginRuntimeInspectRequest, PluginTenantState,
-    extension_plugin_client::ExtensionPluginClient, plugin_runtime_client::PluginRuntimeClient,
+    extension_plugin_service_client::ExtensionPluginServiceClient,
+    plugin_runtime_service_client::PluginRuntimeServiceClient,
 };
 use flare_im_core_capability_core::plugin::data::{DataRequest, OPERATION as DATA_OPERATION};
 use flare_im_core_capability_core::plugin::invocation::PLUGIN_CALL_HEADER;
@@ -64,9 +65,9 @@ async fn channel(
 async fn client(
     deployment: &PluginDeploymentRecord,
     timeout: Duration,
-) -> Result<PluginRuntimeClient<Channel>, RuntimeFailure> {
+) -> Result<PluginRuntimeServiceClient<Channel>, RuntimeFailure> {
     Ok(
-        PluginRuntimeClient::new(channel(deployment, timeout).await?)
+        PluginRuntimeServiceClient::new(channel(deployment, timeout).await?)
             .max_decoding_message_size(MAX_ANSWER_BYTES),
     )
 }
@@ -167,12 +168,13 @@ impl PluginRuntimeGateway for GrpcPluginRuntime {
         credential.set_sensitive(true);
         call.metadata_mut().insert(PLUGIN_CALL_HEADER, credential);
         let exchange = async {
-            let answer = ExtensionPluginClient::new(channel(deployment, DATA_TIMEOUT).await?)
-                .max_decoding_message_size(MAX_ANSWER_BYTES)
-                .call(call)
-                .await
-                .map_err(failure)?
-                .into_inner();
+            let answer =
+                ExtensionPluginServiceClient::new(channel(deployment, DATA_TIMEOUT).await?)
+                    .max_decoding_message_size(MAX_ANSWER_BYTES)
+                    .call(call)
+                    .await
+                    .map_err(failure)?
+                    .into_inner();
             if !answer.ok || answer.request_id != request.job_id {
                 return Err(RuntimeFailure::Refused(bounded_reason(&answer.error_code)));
             }

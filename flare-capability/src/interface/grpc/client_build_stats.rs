@@ -1,4 +1,4 @@
-//! `flare.control.v1.ClientBuildStats` gRPC 实现：平台读一个应用在各接入网关上的（平台，构建）
+//! `flare.control.v1.ClientBuildStatsService` gRPC 实现：平台读一个应用在各接入网关上的（平台，构建）
 //! 在线连接数（版本分布）。
 //!
 //! 鉴权：平台 worker 的控制断言（`FLARE_CORE_PLATFORM_PUBLIC_KEY`，主体 `flare-platform-worker`），
@@ -8,7 +8,7 @@
 
 use std::sync::Arc;
 
-use flare_grpc_proto::control::client_build_stats_server::ClientBuildStats;
+use flare_grpc_proto::control::client_build_stats_service_server::ClientBuildStatsService;
 use flare_grpc_proto::control::{
     ConnectionBuildCount, ConnectionBuilds, GetConnectionBuildsRequest,
 };
@@ -59,7 +59,7 @@ fn response(app_id: String, summary: ConnectionBuildSummary, now_ms: i64) -> Con
 }
 
 #[tonic::async_trait]
-impl ClientBuildStats for ClientBuildStatsGrpcServer {
+impl ClientBuildStatsService for ClientBuildStatsGrpcServer {
     async fn get_connection_builds(
         &self,
         request: Request<GetConnectionBuildsRequest>,

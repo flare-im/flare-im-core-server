@@ -10,7 +10,7 @@
 //!   - [`CapabilityGrpcServer`](crate::interface::grpc::CapabilityGrpcServer) — `CapabilityService`：
 //!     目录/授权/Dispatch、**Register/Deregister/List 插件 endpoint**、**`Administer`**（Hook 治理，
 //!     `flare.extension.v1.hook_config.*`）。
-//!   - [`ExtensionPluginRouter`](crate::interface::grpc::ExtensionPluginRouter) — `ExtensionPlugin.Call`
+//!   - [`ExtensionPluginRouter`](crate::interface::grpc::ExtensionPluginRouter) — `ExtensionPluginService.Call`
 //!     通用路由器：按 `operation` 前缀分发给插件注册的
 //!     [`ExtensionOperationHandler`](crate::domain::capability::ExtensionOperationHandler)；
 //!     核心不认识任何具体后端。

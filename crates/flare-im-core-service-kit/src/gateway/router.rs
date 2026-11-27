@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 
 use flare_im_server_runtime::error::{AnyhowContext, ErrorBuilder, ErrorCode, FlareError, Result};
 
-use flare_grpc_proto::access_gateway::access_gateway_client::AccessGatewayClient;
+use flare_grpc_proto::access_gateway::access_gateway_service_client::AccessGatewayServiceClient;
 use flare_grpc_proto::access_gateway::{
     DeliverToConversationRequest, PushAckRequest, PushAckResponse, PushCapabilityRequest,
     PushCustomRequest, PushEventRequest, PushMessageRequest, PushNotificationRequest,
@@ -137,7 +137,7 @@ pub trait GatewayRouterTrait: Send + Sync {
 
 /// 连接池条目（包含客户端和最后使用时间）
 struct ConnectionPoolEntry {
-    client: AccessGatewayClient<Channel>,
+    client: AccessGatewayServiceClient<Channel>,
     last_used: Instant,
 }
 
@@ -301,7 +301,10 @@ impl GatewayRouter {
     }
 
     /// 获取或创建Access Gateway客户端
-    async fn get_or_create_client(&self, gateway_id: &str) -> Result<AccessGatewayClient<Channel>> {
+    async fn get_or_create_client(
+        &self,
+        gateway_id: &str,
+    ) -> Result<AccessGatewayServiceClient<Channel>> {
         // 先检查连接池
         {
             let mut pool = self.connection_pool.write().await;
@@ -424,7 +427,7 @@ impl GatewayRouter {
             ));
         };
 
-        let client = AccessGatewayClient::new(channel);
+        let client = AccessGatewayServiceClient::new(channel);
 
         // 存入连接池
         {
@@ -1065,8 +1068,8 @@ mod delivery_retry_tests {
     //! 把它送进 DLQ，在线投递就此丢掉。
 
     use super::*;
-    use flare_grpc_proto::access_gateway::access_gateway_server::{
-        AccessGateway, AccessGatewayServer,
+    use flare_grpc_proto::access_gateway::access_gateway_service_server::{
+        AccessGatewayService, AccessGatewayServiceServer,
     };
     use flare_grpc_proto::access_gateway::{GetUserConnectionsRequest, GetUserConnectionsResponse};
     use tokio::sync::oneshot;
@@ -1075,7 +1078,7 @@ mod delivery_retry_tests {
     struct FakeGateway;
 
     #[tonic::async_trait]
-    impl AccessGateway for FakeGateway {
+    impl AccessGatewayService for FakeGateway {
         async fn push_message(
             &self,
             _request: Request<PushMessageRequest>,
@@ -1138,7 +1141,7 @@ mod delivery_retry_tests {
         let (stop, stop_rx) = oneshot::channel::<()>();
         let task = tokio::spawn(async move {
             tonic::transport::Server::builder()
-                .add_service(AccessGatewayServer::new(FakeGateway))
+                .add_service(AccessGatewayServiceServer::new(FakeGateway))
                 .serve_with_incoming_shutdown(
                     tonic::transport::server::TcpIncoming::from(listener),
                     async {

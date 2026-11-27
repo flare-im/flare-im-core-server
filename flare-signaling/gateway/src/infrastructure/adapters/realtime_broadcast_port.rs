@@ -1,6 +1,6 @@
 //! 把一条轻量信令广播给**其余**网关节点（服务发现里除自己以外的实例）。
 //!
-//! 走的是 `AccessGateway.RelayRealtimeControl`，与消息的统一读扩散同一套连接池与服务发现，
+//! 走的是 `AccessGatewayService.RelayRealtimeControl`，与消息的统一读扩散同一套连接池与服务发现，
 //! 但载荷刻意不同：那条路运的是有 seq、会推进水位的 messages/events，这条路运的是不落库、
 //! 不占 seq 的瞬时帧。
 

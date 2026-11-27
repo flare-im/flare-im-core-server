@@ -1,7 +1,7 @@
 //! 本机开发用的控制面：让 `capability_link_preview` 在没有控制面的开源栈上走完整个生命周期。
 //!
 //! 核心的远程插件调用只认控制面下发、平台签名、带租约的插件授权投影
-//! （`TenantProjection.UpsertPlugins`）。
+//! （`TenantProjectionService.UpsertPlugins`）。
 //! 商业部署里这件事由平台做；开源栈没有平台，本样例在本机扮演它：
 //!
 //! - `project`：签发并推送一份插件授权投影（可撤销、可设短租约）。
@@ -28,7 +28,7 @@ use std::collections::{BTreeSet, HashMap};
 use flare_grpc_proto::capability::DispatchCapabilityRequest;
 use flare_grpc_proto::capability::capability_service_client::CapabilityServiceClient;
 use flare_grpc_proto::control::PluginsProjectionUpsert;
-use flare_grpc_proto::control::tenant_projection_client::TenantProjectionClient;
+use flare_grpc_proto::control::tenant_projection_service_client::TenantProjectionServiceClient;
 use flare_im_core_capability_core::plugin::PluginManifest;
 use flare_im_core_capability_core::plugin::authorization::TenantPluginGrant;
 use flare_im_core_capability_core::plugin::runtime::{
@@ -226,7 +226,8 @@ async fn project(options: &Options) -> Result<()> {
     request
         .metadata_mut()
         .insert("authorization", format!("Bearer {assertion}").parse()?);
-    let mut client = TenantProjectionClient::connect(options.get("capability")?.to_owned()).await?;
+    let mut client =
+        TenantProjectionServiceClient::connect(options.get("capability")?.to_owned()).await?;
     match client.upsert_plugins(request).await {
         Ok(ack) => {
             let ack = ack.into_inner();

@@ -11,7 +11,7 @@
   },
   "runtime": {
     "kind": "grpc",
-    "service": "flare.capability.v1.ExtensionPlugin",
+    "service": "flare.capability.v1.ExtensionPluginService",
     "protocol": "flare.capability.v1"
   },
   "capabilities": [

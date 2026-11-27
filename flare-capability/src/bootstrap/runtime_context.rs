@@ -31,7 +31,7 @@ pub struct ApplicationContext {
     pub plugin_routes: Arc<PluginRouteBook>,
     /// 通用 `ExtensionPlugin` 路由器：具体 operation 由插件注册（核心不感知实现）。
     pub extension_router: ExtensionPluginRouter,
-    /// `ExtensionPlugin.Call` 的验签器（Cell 公钥集）；没有时路由器只回答健康检查。
+    /// `ExtensionPluginService.Call` 的验签器（Cell 公钥集）；没有时路由器只回答健康检查。
     pub extension_verifier: Option<flare_im_server_runtime::SignedContextVerifier>,
     /// 能力扩展：Resolver 注册表。
     pub capability_registry: CapabilityExtensionRegistry,
@@ -41,9 +41,9 @@ pub struct ApplicationContext {
     pub capability_grpc: CapabilityGrpcServer,
     /// runtime 配置快照（供插件装配阶段读取配置文件/环境融合后的结果）。
     pub capability_runtime: Arc<CapabilityRuntimeConfig>,
-    /// 控制面租户投影接收端（`flare.control.v1.TenantProjection`）；仅当配置了 PostgreSQL。
+    /// 控制面租户投影接收端（`flare.control.v1.TenantProjectionService`）；仅当配置了 PostgreSQL。
     pub tenant_projection: Option<TenantProjectionGrpcServer<PostgresTenantProjectionRepository>>,
-    /// 平台读在线构建分布（`flare.control.v1.ClientBuildStats`）；没有 token_store Redis 时缺席。
+    /// 平台读在线构建分布（`flare.control.v1.ClientBuildStatsService`）；没有 token_store Redis 时缺席。
     pub client_build_stats: Option<crate::interface::grpc::ClientBuildStatsGrpcServer>,
     /// 业务服务发布租户配置通知（`TenantNoticeService`）；没有通知通道或验签器时 fail closed。
     pub tenant_notice: crate::interface::grpc::TenantNoticeGrpcServer,

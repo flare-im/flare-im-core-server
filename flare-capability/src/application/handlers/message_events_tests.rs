@@ -159,7 +159,9 @@ struct Receiver {
     notify: Arc<tokio::sync::Notify>,
 }
 #[tonic::async_trait]
-impl flare_grpc_proto::capability::extension_plugin_server::ExtensionPlugin for Receiver {
+impl flare_grpc_proto::capability::extension_plugin_service_server::ExtensionPluginService
+    for Receiver
+{
     async fn call(
         &self,
         request: tonic::Request<GenericRequest>,
@@ -277,7 +279,7 @@ async fn delivery_test(jetstream: bool, system_policy: bool, unavailable_binding
     let server = tokio::spawn(
         tonic::transport::Server::builder()
             .add_service(
-                flare_grpc_proto::capability::extension_plugin_server::ExtensionPluginServer::new(
+                flare_grpc_proto::capability::extension_plugin_service_server::ExtensionPluginServiceServer::new(
                     Receiver {
                         verifier,
                         ids: ids.clone(),

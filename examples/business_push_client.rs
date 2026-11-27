@@ -30,7 +30,7 @@
 use std::env;
 
 use flare_grpc_proto::access_gateway::{
-    PushMessageRequest, PushResponse, access_gateway_client::AccessGatewayClient,
+    PushMessageRequest, PushResponse, access_gateway_service_client::AccessGatewayServiceClient,
 };
 use flare_im_server_runtime::TokenService;
 use flare_proto::common::{
@@ -95,7 +95,7 @@ async fn main() -> anyhow::Result<()> {
 
     // 连接到 API Gateway
     info!("📡 连接到 API Gateway: {}", gateway_endpoint);
-    let mut client = match AccessGatewayClient::connect(gateway_endpoint.clone()).await {
+    let mut client = match AccessGatewayServiceClient::connect(gateway_endpoint.clone()).await {
         Ok(client) => {
             info!("✅ 已连接到 API Gateway");
             client

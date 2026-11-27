@@ -35,7 +35,7 @@
 //!
 //! # 写自己的插件时照抄哪几处
 //!
-//! 1. `impl HookPlugin for ...` —— 只有一个 `call`，靠 `operation` 分派。
+//! 1. `impl HookPluginService for ...` —— 只有一个 `call`，靠 `operation` 分派。
 //! 2. `operation` 的取值是 `flare.hook.v1.<hook 名>`，例如 `flare.hook.v1.pre_send`。
 //! 3. 请求/响应都装在 `Any` 里：按 `type_url` 对应的类型解包，回包同理。
 //! 4. **不认识的 operation 要放行**（见 `call` 的兜底分支），否则将来核心新增 hook
@@ -45,7 +45,9 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use flare_grpc_proto::capability::hook_plugin_server::{HookPlugin, HookPluginServer};
+use flare_grpc_proto::capability::hook_plugin_service_server::{
+    HookPluginService, HookPluginServiceServer,
+};
 use flare_grpc_proto::capability::{
     GenericRequest, GenericResponse, PreSendHookRequest, PreSendHookResponse,
 };
@@ -145,7 +147,7 @@ fn allow(draft: Option<flare_grpc_proto::capability::HookMessageDraft>) -> PreSe
 }
 
 #[tonic::async_trait]
-impl HookPlugin for RateLimitPlugin {
+impl HookPluginService for RateLimitPlugin {
     async fn call(
         &self,
         request: Request<GenericRequest>,
@@ -207,7 +209,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     Server::builder()
-        .add_service(HookPluginServer::new(plugin))
+        .add_service(HookPluginServiceServer::new(plugin))
         .serve(addr)
         .await?;
 

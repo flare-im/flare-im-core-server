@@ -667,7 +667,7 @@ impl MessageListener for ChatListener {
                     msg_cmd.payload.len()
                 );
 
-                // Payload: Message=1, Event=2, Ack=3, Data=4（与 flare.core.commands 一致）
+                // Payload: Message=1, Event=2, Ack=3, Data=4（与 flare.core.commands.v1 一致）
                 if msg_cmd.r#type == PayloadType::Ack as i32 {
                     return self.handle_server_ack(msg_cmd).await;
                 }

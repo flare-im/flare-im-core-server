@@ -21,7 +21,7 @@ CREATE EXTENSION IF NOT EXISTS timescaledb;
 -- 1. 租户与支撑层
 -- ============================================================================
 
--- 租户投影（真源在控制面；核经 flare.control.v1.TenantProjection 接收，只按 version 幂等写入，业务路径只读）
+-- 租户投影（真源在控制面；核经 flare.control.v1.TenantProjectionService 接收，只按 version 幂等写入，业务路径只读）
 CREATE TABLE tenants (
     tenant_id TEXT PRIMARY KEY,
     name TEXT NOT NULL,

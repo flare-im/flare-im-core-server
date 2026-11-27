@@ -11,7 +11,7 @@ use crate::application::commands::{
     PushMessageCommand, PushNotificationCommand,
 };
 use crate::application::handlers::{ConnectionQueryHandler, PushHandler};
-use flare_grpc_proto::access_gateway::access_gateway_server::AccessGateway;
+use flare_grpc_proto::access_gateway::access_gateway_service_server::AccessGatewayService;
 use flare_grpc_proto::access_gateway::{
     ConnectionInfo as ProtoConnectionInfo, DeliverToConversationRequest, GetUserConnectionsRequest,
     GetUserConnectionsResponse, PushAckRequest, PushAckResponse, PushCapabilityRequest,
@@ -202,7 +202,7 @@ fn validate_realtime_relay_body(
 }
 
 #[tonic::async_trait]
-impl AccessGateway for AccessGatewayHandler {
+impl AccessGatewayService for AccessGatewayHandler {
     async fn push_message(
         &self,
         request: Request<PushMessageRequest>,

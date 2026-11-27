@@ -1,5 +1,5 @@
 //! 构建分布上报：每 30s 把本网关按（租户，平台，构建）的在线连接数整份写进 Redis，供 capability 的
-//! `ClientBuildStats.GetConnectionBuilds` 汇总（约定见 `flare_im_core_service_kit::gateway::connection_builds`）。
+//! `ClientBuildStatsService.GetConnectionBuilds` 汇总（约定见 `flare_im_core_service_kit::gateway::connection_builds`）。
 //!
 //! 这一轮没有连接的租户删掉上一轮写的哈希并退出网关集合；停机时删掉全部，不等 TTL。
 //!

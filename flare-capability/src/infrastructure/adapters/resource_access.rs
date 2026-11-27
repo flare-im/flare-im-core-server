@@ -3,7 +3,7 @@ use crate::domain::capability::{CapabilityError, Result};
 use crate::domain::repository::resource_access::{ResourceAccessBackend, ResourceActor};
 use crate::infrastructure::capability::plugin_channel::resolve_plugin_channel;
 use flare_grpc_proto::capability::{
-    GenericRequest, plugin_resource_backend_client::PluginResourceBackendClient,
+    GenericRequest, plugin_resource_backend_service_client::PluginResourceBackendServiceClient,
 };
 use flare_grpc_proto::conversation::{
     GetConversationDetailRequest, ListConversationParticipantsRequest,
@@ -401,7 +401,7 @@ impl ResourceAccessBackend for GrpcResourceAccess {
                     params: read.params.clone(),
                 })
                 .map_err(denied)?;
-                let response = PluginResourceBackendClient::new(channel)
+                let response = PluginResourceBackendServiceClient::new(channel)
                     .max_decoding_message_size(MAX_RESOURCE_BYTES)
                     .call(self.request(
                         actor,

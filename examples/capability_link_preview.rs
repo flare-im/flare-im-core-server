@@ -34,14 +34,14 @@
 //! # 写自己的能力插件时，照抄这几步
 //!
 //! 1. 写清单：能力 id 加操作 id 就是调用方用的 `capability_id`（这里 `link.preview` + `v1`）。
-//! 2. 实现 `ExtensionPlugin.Call`：先验 `x-flare-plugin-call` 票据，再按 `operation` 分发；
+//! 2. 实现 `ExtensionPluginService.Call`：先验 `x-flare-plugin-call` 票据，再按 `operation` 分发；
 //!    payload 是 JSON 字符串（`type_url` 为 `...PayloadJson`）。
 //! 3. 返回的 JSON 结构由你定义 —— 核心不解析它，原样交给客户端。
 
 use std::time::Duration;
 
-use flare_grpc_proto::capability::extension_plugin_server::{
-    ExtensionPlugin, ExtensionPluginServer,
+use flare_grpc_proto::capability::extension_plugin_service_server::{
+    ExtensionPluginService, ExtensionPluginServiceServer,
 };
 use flare_grpc_proto::capability::{GenericRequest, GenericResponse};
 use flare_im_core_capability_core::plugin::invocation::{PLUGIN_CALL_HEADER, PluginCallVerifier};
@@ -198,7 +198,7 @@ impl LinkPreviewPlugin {
 }
 
 #[tonic::async_trait]
-impl ExtensionPlugin for LinkPreviewPlugin {
+impl ExtensionPluginService for LinkPreviewPlugin {
     async fn call(
         &self,
         request: Request<GenericRequest>,
@@ -319,7 +319,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // 先起服务再注册：反过来的话，核心可能在服务就绪之前就把请求发过来。
     let serving = tokio::spawn(
         Server::builder()
-            .add_service(ExtensionPluginServer::new(plugin))
+            .add_service(ExtensionPluginServiceServer::new(plugin))
             .serve(addr),
     );
     tokio::time::sleep(Duration::from_millis(200)).await;

@@ -34,7 +34,7 @@ signed service context's (`x-flare-ctx`). The answer is `{accepted, current_vers
 - A publisher emits the notice after its own state commits (IM Server writes it to its outbox in
   the transaction that accepts the feature projection, and the bridge worker publishes it).
 - `flare.access` (version: the access manifest serial) and `flare.release` (version: the
-  application's release generation) come from `TenantProjection.UpsertClientPolicy`. The
+  application's release generation) come from `TenantProjectionService.UpsertClientPolicy`. The
   projection adds them to `tenant_notice_outbox` in its transaction when the watermark moves;
   Capability's relay publishes them within about a second and deletes the row.
 

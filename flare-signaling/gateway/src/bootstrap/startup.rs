@@ -20,7 +20,7 @@ pub async fn start_services(
     gateway_id: String,
     region: Option<String>,
 ) -> Result<()> {
-    use flare_grpc_proto::access_gateway::access_gateway_server::AccessGatewayServer;
+    use flare_grpc_proto::access_gateway::access_gateway_service_server::AccessGatewayServiceServer;
     use flare_im_core_contracts::service_names::ACCESS_GATEWAY;
     use flare_im_server_runtime::middleware::ContextLayer;
     use flare_im_server_runtime_runtime::RuntimeConfig;
@@ -98,7 +98,7 @@ pub async fn start_services(
 
             let service = ContextLayer::new()
                 .allow_missing()
-                .layer(AccessGatewayServer::new((*handler).clone()));
+                .layer(AccessGatewayServiceServer::new((*handler).clone()));
 
             let result = Server::builder()
                 .layer(grpc_metrics)
