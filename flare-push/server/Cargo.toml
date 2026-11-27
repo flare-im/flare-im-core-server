@@ -18,7 +18,7 @@ flare-proto = { workspace = true }
 flare-grpc-proto = { workspace = true }
 flare-im-core-contracts = { workspace = true }
 flare-im-core-service-kit = { workspace = true }
-flare-im-transport = { version = "2.0.0", path = "../../../flare-im-transport" }
+flare-im-transport = { version = "3.0.0", path = "../../../flare-im-transport" }
 tokio = { workspace = true }
 tonic = { workspace = true }
 tracing = { workspace = true }

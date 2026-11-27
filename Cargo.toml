@@ -141,7 +141,7 @@ axum = "0.8"
 etcd-client = "0.17"
 
 # Flare Core
-flare-im-transport = { version = "2.0.0", path = "../flare-im-transport" }
+flare-im-transport = { version = "3.0.0", path = "../flare-im-transport" }
 
 # Flare Server Core (启用 proto feature 以使用错误转换函数)
 flare-im-server-runtime = { version = "1.1.1", path = "../flare-im-server-runtime", features = ["proto", "grpc", "http"] }
