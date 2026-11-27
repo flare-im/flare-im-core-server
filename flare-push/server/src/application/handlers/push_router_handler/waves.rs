@@ -104,7 +104,7 @@ fn wave_placeholder(conversation_id: &str, newest: &WaveMessage) -> Message {
 }
 
 /// 载荷里那条要提示的消息：与 [`alert_facts`] 取的是同一条。
-fn alerting_message(request: &access_gateway::PushEventRequest) -> Option<&Message> {
+fn alerting_message(request: &EventPushRequest) -> Option<&Message> {
     use flare_im_core_contracts::domain::push_policy::event_alert_class;
     request
         .events
@@ -127,12 +127,16 @@ impl PushRouterHandler {
         conversation_id: &str,
         template: OfflineFanoutTemplate<'_>,
     ) {
-        let facts = alert_facts(PushTaskPayloadKind::Event, template.push_payload);
+        let facts = alert_facts(
+            self.codec.as_ref(),
+            PushTaskPayloadKind::Event,
+            template.push_payload,
+        );
         // 不提示的载荷不值得为它枚举接收者。
         if !class_alerts(facts.class) {
             return;
         }
-        let Ok(request) = access_gateway::PushEventRequest::decode(template.push_payload) else {
+        let Ok(request) = self.codec.decode_event(template.push_payload) else {
             return;
         };
         let Some(shown) = alerting_message(&request) else {
@@ -676,7 +680,7 @@ impl PushRouterHandler {
             .into_iter()
             .filter_map(|(user_id, devices)| {
                 let recipient = recipients.get(&user_id)?;
-                let push_payload = wave_payload(emission, &user_id);
+                let push_payload = wave_payload(self.codec.as_ref(), emission, &user_id);
                 Some(GatedRecipient {
                     user_id,
                     devices,
@@ -727,7 +731,7 @@ impl PushRouterHandler {
                 );
                 continue;
             }
-            let push_payload = wave_payload(emission, &user_id);
+            let push_payload = wave_payload(self.codec.as_ref(), emission, &user_id);
             let spec = OfflineTaskSpec {
                 tenant_id: &emission.key.tenant_id,
                 user_id: &user_id,
@@ -767,13 +771,16 @@ impl PushRouterHandler {
 }
 
 /// 一位接收者的离线载荷：只含本人与这一批最新的那条消息。
-fn wave_payload(emission: &WaveEmission<'_>, user_id: &str) -> Vec<u8> {
-    access_gateway::PushMessageRequest {
+fn wave_payload(
+    codec: &dyn PushPayloadCodec,
+    emission: &WaveEmission<'_>,
+    user_id: &str,
+) -> Vec<u8> {
+    codec.encode_message(&MessagePushRequest {
         user_ids: vec![user_id.to_string()],
         messages: vec![emission.message.clone()],
         options: None,
-    }
-    .encode_to_vec()
+    })
 }
 
 #[cfg(test)]

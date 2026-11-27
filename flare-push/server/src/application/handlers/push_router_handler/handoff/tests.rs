@@ -233,6 +233,7 @@ fn router(
         }),
         bindings,
         publisher,
+        Arc::new(GatewayPushPayloadCodec),
     )
 }
 
@@ -248,7 +249,8 @@ fn member(conversation_id: &str) -> (&str, &str, NotifyPreference) {
 }
 
 fn task_message(task: &PushTask) -> Message {
-    let mut request = access_gateway::PushMessageRequest::decode(task.push_payload.as_slice())
+    let mut request = GatewayPushPayloadCodec
+        .decode_message(task.push_payload.as_slice())
         .expect("catch-up payload decodes");
     assert_eq!(request.user_ids, vec!["alice".to_string()]);
     assert_eq!(request.messages.len(), 1);

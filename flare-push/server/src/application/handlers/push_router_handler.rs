@@ -3,7 +3,6 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use flare_grpc_proto::access_gateway;
 use flare_im_core_service_kit::metrics::PushServerMetrics;
 use flare_im_core_service_kit::push_trace::PushTraceRecorder;
 use flare_im_notify_rules::{ConversationKind, Mentioned};
@@ -16,10 +15,13 @@ use tokio::sync::Mutex as AsyncMutex;
 use crate::application::handlers::notify_gate::NotifyGate;
 use crate::application::handlers::notify_wave::NotifyWaves;
 use crate::domain::model::{
-    EventDeliveryMode, OfflineLane, PushEnvelope, PushTargetType, UserReachability,
+    EventDeliveryMode, EventPushRequest, MessagePushRequest, OfflineLane, PushEnvelope,
+    PushTargetType, UserReachability,
 };
 use crate::domain::notify_inputs::conversation_kind;
-use crate::domain::ports::{ConversationOnlineIndexReader, OnlineStatusReader, PushTaskPublisher};
+use crate::domain::ports::{
+    ConversationOnlineIndexReader, OnlineStatusReader, PushPayloadCodec, PushTaskPublisher,
+};
 use crate::domain::repository::{
     BoundDevices, DeviceBindingRepository, MessageLookupRepository, NotifyPolicyRepository,
     NotifyPreference, RecentConversationRepository,
@@ -40,6 +42,8 @@ pub struct PushRouterHandler {
     /// 设备推送绑定。离线任务按设备发，没有绑定就没有可推的设备。
     device_bindings: Arc<dyn DeviceBindingRepository>,
     publisher: Arc<dyn PushTaskPublisher>,
+    /// 任务载荷里的网关请求编解码。
+    codec: Arc<dyn PushPayloadCodec>,
     conversation_ping_coalescer: Option<Arc<ConversationPingCoalescer>>,
     /// 免打扰读取。未接线时不做任何过滤——保持既有行为，而不是把推送全挡掉。
     notify_policy: Option<Arc<dyn NotifyPolicyRepository>>,
@@ -162,12 +166,14 @@ impl PushRouterHandler {
         conversation_online_index: Arc<dyn ConversationOnlineIndexReader>,
         device_bindings: Arc<dyn DeviceBindingRepository>,
         publisher: Arc<dyn PushTaskPublisher>,
+        codec: Arc<dyn PushPayloadCodec>,
     ) -> Self {
         Self {
             online_status,
             conversation_online_index,
             device_bindings,
             publisher,
+            codec,
             conversation_ping_coalescer: None,
             notify_policy: None,
             message_lookup: None,
@@ -388,7 +394,11 @@ impl PushRouterHandler {
         // 已经取到的通知偏好。大群路径枚举成员时顺带拿到了，别再查一遍。
         prefetched_preferences: Option<&HashMap<String, NotifyPreference>>,
     ) -> Result<()> {
-        let facts = alert_facts(template.payload_kind, template.push_payload);
+        let facts = alert_facts(
+            self.codec.as_ref(),
+            template.payload_kind,
+            template.push_payload,
+        );
         // 不提示的载荷只走在线一路。
         let online_only = online_only || !class_alerts(facts.class);
 
@@ -445,7 +455,12 @@ impl PushRouterHandler {
             );
         }
 
-        let tasks = with_online_fanout_tasks(&template, &online_user_ids, offline_tasks)?;
+        let tasks = with_online_fanout_tasks(
+            self.codec.as_ref(),
+            &template,
+            &online_user_ids,
+            offline_tasks,
+        )?;
         self.publish_pending_tasks(ctx, tasks).await
     }
 
@@ -493,7 +508,7 @@ impl PushRouterHandler {
             // 于是所有写入被拒（OOM command not allowed），整个 IM 瘫痪。
             //
             // 收件人就是本人，名单里留别人既无用又是纯开销。
-            let push_payload = rewrite_push_payload_user_ids(
+            let push_payload = self.codec.with_recipients(
                 template.payload_kind,
                 template.push_payload,
                 std::slice::from_ref(user_id),
@@ -648,7 +663,7 @@ impl PushRouterHandler {
     pub async fn handle_message(
         &self,
         ctx: &flare_im_server_runtime::context::Ctx,
-        req: access_gateway::PushMessageRequest,
+        req: MessagePushRequest,
     ) -> Result<()> {
         if req.user_ids.is_empty() {
             return Ok(());
@@ -660,7 +675,7 @@ impl PushRouterHandler {
         let priority = 5;
         let expire_at = None;
 
-        let push_payload = req.encode_to_vec();
+        let push_payload = self.codec.encode_message(&req);
         let metadata = HashMap::new();
         let tenant_id = self.request_tenant_id(ctx)?.to_string();
         let reachability = self.load_reachability(ctx, &req.user_ids).await?;
@@ -688,7 +703,7 @@ impl PushRouterHandler {
     pub async fn handle_event(
         &self,
         ctx: &flare_im_server_runtime::context::Ctx,
-        req: access_gateway::PushEventRequest,
+        req: EventPushRequest,
     ) -> Result<()> {
         // 已读与撤回是对已发出通知的修正，只在闸门接线时做。修正失败只记日志：
         // 它们不影响投递，事件本身照常路由。
@@ -707,7 +722,7 @@ impl PushRouterHandler {
     async fn route_event(
         &self,
         ctx: &flare_im_server_runtime::context::Ctx,
-        req: access_gateway::PushEventRequest,
+        req: EventPushRequest,
     ) -> Result<()> {
         if req.user_ids.is_empty() {
             if let Some((conversation_id, max_conversation_seq)) =
@@ -837,6 +852,7 @@ fn unsupported_push_target<T>(target: &str) -> Result<T> {
 
 /// 在线任务按分片排在离线任务前面。
 fn with_online_fanout_tasks(
+    codec: &dyn PushPayloadCodec,
     template: &PushTaskTemplate<'_>,
     online_user_ids: &[String],
     offline_tasks: Vec<PendingPushTask>,
@@ -854,7 +870,7 @@ fn with_online_fanout_tasks(
     let mut tasks = Vec::with_capacity(offline_tasks.len() + online_chunks);
     for chunk in online_user_ids.chunks(ONLINE_FANOUT_CHUNK) {
         let push_payload =
-            rewrite_push_payload_user_ids(template.payload_kind, template.push_payload, chunk)?;
+            codec.with_recipients(template.payload_kind, template.push_payload, chunk)?;
         // 在线任务不填按设备的字段：它按会话或按用户广播，由网关落到各条连接上。
         let task = PushTask {
             user_id: String::new(),
@@ -880,6 +896,11 @@ fn with_online_fanout_tasks(
     tasks.extend(offline_tasks);
     Ok(tasks)
 }
+
+#[cfg(test)]
+use crate::domain::model::PushOptions;
+#[cfg(test)]
+use crate::infrastructure::GatewayPushPayloadCodec;
 
 #[cfg(test)]
 mod coalescer_gc_tests;

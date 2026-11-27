@@ -2,11 +2,10 @@ use super::*;
 use flare_im_core_contracts::domain::push_task::PushTaskPayloadKind;
 
 fn payload_with_recipients(n: usize) -> Vec<u8> {
-    access_gateway::PushMessageRequest {
+    GatewayPushPayloadCodec.encode_message(&MessagePushRequest {
         user_ids: (0..n).map(|i| format!("user{i:08}")).collect(),
         ..Default::default()
-    }
-    .encode_to_vec()
+    })
 }
 
 /// 离线任务是每人一条，载荷必须只含本人。
@@ -18,14 +17,17 @@ fn payload_with_recipients(n: usize) -> Vec<u8> {
 #[test]
 fn offline_payload_keeps_only_the_target_user() {
     let bulk = payload_with_recipients(100_000);
-    let scoped = rewrite_push_payload_user_ids(
-        PushTaskPayloadKind::Message,
-        &bulk,
-        std::slice::from_ref(&"user00000042".to_string()),
-    )
-    .expect("重写应成功");
+    let scoped = GatewayPushPayloadCodec
+        .with_recipients(
+            PushTaskPayloadKind::Message,
+            &bulk,
+            std::slice::from_ref(&"user00000042".to_string()),
+        )
+        .expect("重写应成功");
 
-    let decoded = access_gateway::PushMessageRequest::decode(scoped.as_slice()).expect("可解码");
+    let decoded = GatewayPushPayloadCodec
+        .decode_message(scoped.as_slice())
+        .expect("可解码");
     assert_eq!(
         decoded.user_ids,
         vec!["user00000042".to_string()],
@@ -43,18 +45,20 @@ fn offline_payload_keeps_only_the_target_user() {
 #[test]
 fn offline_payload_size_is_independent_of_group_size() {
     let target = "user00000001".to_string();
-    let small = rewrite_push_payload_user_ids(
-        PushTaskPayloadKind::Message,
-        &payload_with_recipients(10),
-        std::slice::from_ref(&target),
-    )
-    .expect("重写应成功");
-    let huge = rewrite_push_payload_user_ids(
-        PushTaskPayloadKind::Message,
-        &payload_with_recipients(100_000),
-        std::slice::from_ref(&target),
-    )
-    .expect("重写应成功");
+    let small = GatewayPushPayloadCodec
+        .with_recipients(
+            PushTaskPayloadKind::Message,
+            &payload_with_recipients(10),
+            std::slice::from_ref(&target),
+        )
+        .expect("重写应成功");
+    let huge = GatewayPushPayloadCodec
+        .with_recipients(
+            PushTaskPayloadKind::Message,
+            &payload_with_recipients(100_000),
+            std::slice::from_ref(&target),
+        )
+        .expect("重写应成功");
 
     assert_eq!(
         small.len(),

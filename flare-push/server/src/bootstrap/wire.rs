@@ -142,6 +142,7 @@ pub async fn initialize(
         online_status,
         device_bindings,
         publisher.clone(),
+        Arc::new(crate::infrastructure::GatewayPushPayloadCodec),
     )
     // 同一个实现同时提供通知偏好、成员与订阅者的枚举：读的是同一份参与者数据。
     .with_notify_policy(policy)

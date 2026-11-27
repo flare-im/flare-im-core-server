@@ -13,20 +13,20 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use flare_grpc_proto::access_gateway::PushEventRequest;
 use flare_im_core_contracts::constants::headers::{
     DELIVERY_MODE_PING, HEADER_DELIVERY_MODE, HEADER_INLINE_EVENTS_TRUNCATED,
 };
 use flare_im_server_runtime::mq::consumer::{
     ConsumerError, Message, MessageHandler, MessageResult,
 };
-use flare_proto::common::{EventEnvelopeDeliveryMode, MqEnvelope, MqPayloadKind, mq_envelope};
+use flare_proto::common::{MqEnvelope, MqPayloadKind, mq_envelope};
 use tracing::instrument;
 
 use flare_im_server_runtime::error::FlareError;
 
 use super::acknowledge_after_dlq;
 use crate::application::PushRouterHandler;
+use crate::domain::model::{EventDeliveryMode, EventPushRequest};
 use crate::infrastructure::mq::publisher::PushServerMqPublisher;
 
 fn retry_or_dlq_result(_error: &FlareError) -> Option<MessageResult> {
@@ -163,7 +163,7 @@ impl MessageHandler for PushEventHandler {
         // 4. 从 headers 中重建上下文
         let ctx = &message.context.ctx;
 
-        // 5. 构建 PushEventRequest
+        // 5. 构建 EventPushRequest
         let Some(req) = push_event_request(&envelope, proto_event) else {
             return self.dead_letter(&message, &envelope).await;
         };
@@ -215,7 +215,7 @@ impl MessageHandler for PushEventHandler {
 fn push_event_request(
     envelope: &MqEnvelope,
     proto_event: &flare_proto::common::Event,
-) -> Option<PushEventRequest> {
+) -> Option<EventPushRequest> {
     let is_ping = envelope
         .headers
         .get(HEADER_DELIVERY_MODE)
@@ -242,23 +242,23 @@ fn push_event_request(
         return None;
     }
     Some(if is_ping {
-        PushEventRequest {
+        EventPushRequest {
             user_ids: envelope.recipient_user_ids.clone(),
             events: vec![],
             options: None,
             conversation_id: proto_event.conversation_id.clone(),
             max_conversation_seq: proto_event.conversation_seq,
-            delivery_mode: EventEnvelopeDeliveryMode::Ping as i32,
+            delivery_mode: EventDeliveryMode::Ping,
             inline_events_truncated: true,
         }
     } else {
-        PushEventRequest {
+        EventPushRequest {
             user_ids: envelope.recipient_user_ids.clone(),
             events: vec![proto_event.clone()],
             options: None,
             conversation_id: proto_event.conversation_id.clone(),
             max_conversation_seq: proto_event.conversation_seq,
-            delivery_mode: EventEnvelopeDeliveryMode::PingWithInline as i32,
+            delivery_mode: EventDeliveryMode::PingWithInline,
             inline_events_truncated,
         }
     })

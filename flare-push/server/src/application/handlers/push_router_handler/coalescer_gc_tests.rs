@@ -4,8 +4,8 @@ fn key(cid: &str) -> ConversationPingCoalesceKey {
     ConversationPingCoalesceKey::new("0", cid)
 }
 
-fn ping() -> access_gateway::PushEventRequest {
-    access_gateway::PushEventRequest::default()
+fn ping() -> EventPushRequest {
+    EventPushRequest::default()
 }
 
 /// 条目表只增不减的话，每个出现过的会话都会永久占一条。

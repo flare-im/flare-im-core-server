@@ -150,6 +150,7 @@ fn rig(desktop: bool, prefs: UserPrefs, tenant: TenantNotifyPolicy) -> Rig {
         }),
         Arc::new(IosBindings),
         publisher.clone(),
+        Arc::new(GatewayPushPayloadCodec),
     )
     .with_notify_gate(gate.clone());
     Rig {
@@ -180,7 +181,7 @@ impl Rig {
         self.router
             .handle_event(
                 &tenant_ctx(),
-                access_gateway::PushEventRequest {
+                EventPushRequest {
                     user_ids: vec!["bob".to_string()],
                     conversation_id: "g-1".to_string(),
                     events: vec![event],
@@ -458,7 +459,7 @@ async fn many_conversations_at_once_enter_digest_mode() {
 
 #[test]
 fn event_corrections_collect_reads_and_recalls() {
-    let request = access_gateway::PushEventRequest {
+    let request = EventPushRequest {
         conversation_id: "g-1".to_string(),
         events: vec![
             read_receipt("alice", 3),
@@ -482,5 +483,5 @@ fn event_corrections_collect_reads_and_recalls() {
         corrections.recalls,
         vec![("g-1".to_string(), "m-1".to_string())]
     );
-    assert!(EventCorrections::of(&access_gateway::PushEventRequest::default()).is_empty());
+    assert!(EventCorrections::of(&EventPushRequest::default()).is_empty());
 }

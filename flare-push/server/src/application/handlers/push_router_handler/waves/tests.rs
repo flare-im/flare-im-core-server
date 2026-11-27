@@ -163,6 +163,7 @@ fn rig(group: Group) -> Rig {
         }),
         Arc::new(MockDeviceBindings::default()),
         publisher.clone(),
+        Arc::new(GatewayPushPayloadCodec),
     )
     .with_notify_policy(group.clone())
     .with_notify_gate(gate.clone())
@@ -211,10 +212,10 @@ impl Rig {
         self.router
             .handle_event(
                 &tenant_ctx(),
-                access_gateway::PushEventRequest {
+                EventPushRequest {
                     conversation_id: GROUP.to_string(),
                     max_conversation_seq: seq,
-                    delivery_mode: EventDeliveryMode::PingWithInline.wire(),
+                    delivery_mode: EventDeliveryMode::PingWithInline,
                     events: vec![flare_proto::common::Event {
                         conversation_id: GROUP.to_string(),
                         conversation_seq: seq,

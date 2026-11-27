@@ -14,7 +14,7 @@ impl PushRouterHandler {
     ///
     /// 必须**整批**都是回执才成立：一批里混着真实消息事件时照常走离线推送，
     /// 否则会把该弹的通知一起吞掉。
-    pub(super) fn events_are_read_receipts_only(req: &access_gateway::PushEventRequest) -> bool {
+    pub(super) fn events_are_read_receipts_only(req: &EventPushRequest) -> bool {
         !req.events.is_empty()
             && req
                 .events
@@ -22,20 +22,18 @@ impl PushRouterHandler {
                 .all(|event| EventType::try_from(event.r#type) == Ok(EventType::EventReadReceipt))
     }
 
-    pub(super) fn pure_conversation_ping(
-        req: &access_gateway::PushEventRequest,
-    ) -> Option<(String, u64)> {
+    pub(super) fn pure_conversation_ping(req: &EventPushRequest) -> Option<(String, u64)> {
         if !req.events.is_empty() {
             return None;
         }
         if req.conversation_id.trim().is_empty() || req.max_conversation_seq == 0 {
             return None;
         }
-        (EventDeliveryMode::from_wire(req.delivery_mode) == Some(EventDeliveryMode::Ping))
+        (req.delivery_mode == EventDeliveryMode::Ping)
             .then(|| (req.conversation_id.clone(), req.max_conversation_seq))
     }
 
-    pub(super) fn event_conversation_id(req: &access_gateway::PushEventRequest) -> String {
+    pub(super) fn event_conversation_id(req: &EventPushRequest) -> String {
         if !req.conversation_id.trim().is_empty() {
             return req.conversation_id.clone();
         }
@@ -45,7 +43,7 @@ impl PushRouterHandler {
             .unwrap_or_default()
     }
 
-    pub(super) fn event_message_id(req: &access_gateway::PushEventRequest) -> String {
+    pub(super) fn event_message_id(req: &EventPushRequest) -> String {
         if let Some(event) = req.events.first() {
             return if event.event_id.is_empty() {
                 format!("event-{}", uuid::Uuid::new_v4())
@@ -62,7 +60,7 @@ impl PushRouterHandler {
     pub(super) async fn publish_event_to_user_batch(
         &self,
         ctx: &flare_im_server_runtime::context::Ctx,
-        req: &access_gateway::PushEventRequest,
+        req: &EventPushRequest,
         user_ids: &[String],
         online_only: bool,
     ) -> Result<()> {
@@ -81,7 +79,7 @@ impl PushRouterHandler {
 
         let mut push_req = req.clone();
         push_req.user_ids = user_ids.to_vec();
-        let push_payload = push_req.encode_to_vec();
+        let push_payload = self.codec.encode_event(&push_req);
         let metadata = HashMap::new();
         let tenant_id = self.request_tenant_id(ctx)?.to_string();
         // 设备可达状态必须查：把所有收件人的设备都当成活跃会让 `publish_targeted_tasks`
@@ -124,7 +122,7 @@ impl PushRouterHandler {
     pub(super) async fn publish_event_to_online_index_batch(
         &self,
         ctx: &flare_im_server_runtime::context::Ctx,
-        req: &access_gateway::PushEventRequest,
+        req: &EventPushRequest,
         user_ids: &[String],
     ) -> Result<()> {
         if user_ids.is_empty() {
@@ -142,7 +140,7 @@ impl PushRouterHandler {
 
         let mut push_req = req.clone();
         push_req.user_ids = user_ids.to_vec();
-        let push_payload = push_req.encode_to_vec();
+        let push_payload = self.codec.encode_event(&push_req);
         let metadata = HashMap::new();
         let tenant_id = self.request_tenant_id(ctx)?.to_string();
         // 名单本身来自会话在线索引：全员发在线任务，只推在线，用不到设备可达状态。
@@ -173,7 +171,7 @@ impl PushRouterHandler {
     pub(super) async fn publish_event_broadcast_task(
         &self,
         ctx: &flare_im_server_runtime::context::Ctx,
-        req: access_gateway::PushEventRequest,
+        req: EventPushRequest,
         conversation_id: String,
     ) -> Result<()> {
         let priority = req.options.as_ref().map(|o| o.priority).unwrap_or(5);
@@ -186,7 +184,7 @@ impl PushRouterHandler {
         let tenant_id = self.request_tenant_id(ctx)?.to_string();
 
         // user_ids 在读扩散下不再使用（网关按会话订阅投递）；保持为空避免误导下游。
-        let push_payload = req.encode_to_vec();
+        let push_payload = self.codec.encode_event(&req);
         let message_id_for_offline = message_id.clone();
         let push_payload_for_offline = push_payload.clone();
         let task = PushTask {
@@ -231,7 +229,7 @@ impl PushRouterHandler {
     pub(super) async fn handle_conversation_ping_without_recipients(
         &self,
         ctx: &flare_im_server_runtime::context::Ctx,
-        req: access_gateway::PushEventRequest,
+        req: EventPushRequest,
         conversation_id: String,
     ) -> Result<()> {
         let online_user_ids = self
@@ -266,7 +264,7 @@ impl PushRouterHandler {
     pub(super) async fn handle_coalesced_conversation_ping_without_recipients(
         &self,
         ctx: &flare_im_server_runtime::context::Ctx,
-        req: access_gateway::PushEventRequest,
+        req: EventPushRequest,
         conversation_id: String,
         max_conversation_seq: u64,
     ) -> Result<()> {

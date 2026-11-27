@@ -68,11 +68,15 @@ impl AlertFacts {
 ///
 /// 等级取载荷里各条消息的最高等级；提及、seq、消息标识与发送者取第一条要提示的消息——
 /// 设备上最终展示的也是这一条。
-pub(super) fn alert_facts(payload_kind: PushTaskPayloadKind, push_payload: &[u8]) -> AlertFacts {
+pub(super) fn alert_facts(
+    codec: &dyn PushPayloadCodec,
+    payload_kind: PushTaskPayloadKind,
+    push_payload: &[u8],
+) -> AlertFacts {
     use flare_im_core_contracts::domain::push_policy::{event_alert_class, message_alert_class};
     match payload_kind {
         PushTaskPayloadKind::Message => {
-            let Ok(request) = access_gateway::PushMessageRequest::decode(push_payload) else {
+            let Ok(request) = codec.decode_message(push_payload) else {
                 return AlertFacts::silent();
             };
             let class = request
@@ -90,7 +94,7 @@ pub(super) fn alert_facts(payload_kind: PushTaskPayloadKind, push_payload: &[u8]
             }
         }
         PushTaskPayloadKind::Event => {
-            let Ok(request) = access_gateway::PushEventRequest::decode(push_payload) else {
+            let Ok(request) = codec.decode_event(push_payload) else {
                 return AlertFacts::silent();
             };
             let class = request
@@ -126,9 +130,8 @@ pub(super) fn alert_facts(payload_kind: PushTaskPayloadKind, push_payload: &[u8]
 
 #[cfg(test)]
 pub(super) fn mobile_message_payload_fixture() -> Vec<u8> {
-    access_gateway::PushMessageRequest {
+    crate::infrastructure::GatewayPushPayloadCodec.encode_message(&MessagePushRequest {
         messages: vec![flare_proto::common::Message::default()],
         ..Default::default()
-    }
-    .encode_to_vec()
+    })
 }

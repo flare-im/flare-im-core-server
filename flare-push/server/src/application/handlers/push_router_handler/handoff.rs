@@ -575,12 +575,11 @@ impl PushRouterHandler {
                 &target.conversation_id,
             ),
         };
-        let push_payload = access_gateway::PushMessageRequest {
+        let push_payload = self.codec.encode_message(&MessagePushRequest {
             user_ids: vec![user_id.to_string()],
             messages: vec![message],
             options: None,
-        }
-        .encode_to_vec();
+        });
         let headers = HashMap::new();
         let template = PushTaskTemplate {
             message_id,

@@ -6,6 +6,7 @@ mod notify_gate;
 mod notify_wave;
 mod offline_lane;
 mod push_envelope;
+mod push_request;
 
 pub use device_reachability::{LinkState, UserReachability};
 pub use gate_override::GateOverride;
@@ -22,3 +23,4 @@ pub use notify_wave::{
 };
 pub use offline_lane::OfflineLane;
 pub use push_envelope::{EventDeliveryMode, PushEnvelope, PushEnvelopeContent, PushTargetType};
+pub use push_request::{EventPushRequest, MessagePushRequest, PushOptions};

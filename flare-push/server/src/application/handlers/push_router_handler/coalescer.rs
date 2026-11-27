@@ -44,7 +44,7 @@ pub(super) struct ConversationPingCoalesceState {
 pub(super) struct ConversationPingCoalesceEntry {
     pub(super) last_sent: Instant,
     pub(super) scheduled: bool,
-    pub(super) pending: Option<access_gateway::PushEventRequest>,
+    pub(super) pending: Option<EventPushRequest>,
 }
 
 impl ConversationPingCoalesceEntry {
@@ -73,7 +73,7 @@ impl ConversationPingCoalescer {
     pub(super) async fn observe(
         &self,
         key: ConversationPingCoalesceKey,
-        pending: access_gateway::PushEventRequest,
+        pending: EventPushRequest,
     ) -> ConversationPingCoalesceDecision {
         if self.window.is_zero() {
             return ConversationPingCoalesceDecision::SendNow;
@@ -125,7 +125,7 @@ impl ConversationPingCoalescer {
     pub(super) async fn take_pending(
         &self,
         key: &ConversationPingCoalesceKey,
-    ) -> Option<access_gateway::PushEventRequest> {
+    ) -> Option<EventPushRequest> {
         let mut state = self.state.lock().await;
         let entry = state.entries.get_mut(key)?;
         entry.scheduled = false;
@@ -138,31 +138,31 @@ impl ConversationPingCoalescer {
 }
 
 pub(super) fn pending_conversation_ping_request(
-    req: &access_gateway::PushEventRequest,
+    req: &EventPushRequest,
     conversation_id: &str,
     max_conversation_seq: u64,
-) -> access_gateway::PushEventRequest {
+) -> EventPushRequest {
     let mut pending = req.clone();
     pending.user_ids.clear();
     pending.events.clear();
     pending.conversation_id = conversation_id.to_string();
     pending.max_conversation_seq = max_conversation_seq;
-    pending.delivery_mode = EventDeliveryMode::Ping.wire();
+    pending.delivery_mode = EventDeliveryMode::Ping;
     pending.inline_events_truncated = true;
     pending
 }
 
 pub(super) fn merge_pending_conversation_ping(
-    mut existing: access_gateway::PushEventRequest,
-    incoming: access_gateway::PushEventRequest,
-) -> access_gateway::PushEventRequest {
+    mut existing: EventPushRequest,
+    incoming: EventPushRequest,
+) -> EventPushRequest {
     existing.max_conversation_seq = existing
         .max_conversation_seq
         .max(incoming.max_conversation_seq);
     existing.options = incoming.options.or(existing.options);
     existing.user_ids.clear();
     existing.events.clear();
-    existing.delivery_mode = EventDeliveryMode::Ping.wire();
+    existing.delivery_mode = EventDeliveryMode::Ping;
     existing.inline_events_truncated = true;
     existing
 }

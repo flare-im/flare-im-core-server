@@ -8,8 +8,8 @@ fn event(kind: EventType) -> flare_proto::common::Event {
     }
 }
 
-fn request(events: Vec<flare_proto::common::Event>) -> access_gateway::PushEventRequest {
-    access_gateway::PushEventRequest {
+fn request(events: Vec<flare_proto::common::Event>) -> EventPushRequest {
+    EventPushRequest {
         events,
         user_ids: (0..10).map(|i| format!("user{i:04}")).collect(),
         ..Default::default()

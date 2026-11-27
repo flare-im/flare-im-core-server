@@ -65,7 +65,7 @@ pub(super) struct EventCorrections {
 }
 
 impl EventCorrections {
-    pub(super) fn of(req: &access_gateway::PushEventRequest) -> Self {
+    pub(super) fn of(req: &EventPushRequest) -> Self {
         let mut out = Self::default();
         for item in &req.events {
             let conversation_of = |own: &str| {
@@ -133,18 +133,17 @@ struct BareTask<'a> {
     trace_key: Option<String>,
 }
 
-fn bare_task(task: BareTask<'_>, now_ms: i64) -> PendingPushTask {
+fn bare_task(codec: &dyn PushPayloadCodec, task: BareTask<'_>, now_ms: i64) -> PendingPushTask {
     let collapse_key = if task.collapse {
         conversation_collapse_key(task.tenant_id, task.conversation_id)
     } else {
         String::new()
     };
-    let push_payload = access_gateway::PushMessageRequest {
+    let push_payload = codec.encode_message(&MessagePushRequest {
         user_ids: vec![task.user_id.to_string()],
         messages: Vec::new(),
         options: None,
-    }
-    .encode_to_vec();
+    });
     let envelope = PushTask {
         user_id: task.user_id.to_string(),
         message_id: task.message_id.clone(),
@@ -765,6 +764,7 @@ impl PushRouterHandler {
             return Vec::new();
         };
         vec![bare_task(
+            self.codec.as_ref(),
             BareTask {
                 tenant_id: template.tenant_id,
                 user_id: recipient.user_id.as_str(),
@@ -881,6 +881,7 @@ impl PushRouterHandler {
                 });
             let correction = |disposition, badge: Option<u32>, collapse| {
                 bare_task(
+                    self.codec.as_ref(),
                     BareTask {
                         tenant_id,
                         user_id: reader,
@@ -968,12 +969,11 @@ impl PushRouterHandler {
                 .gate_message(ctx, conversation_id, verdict.shown.seq, &device.user_id)
                 .await
                 .unwrap_or_else(|| placeholder(conversation_id, &verdict.shown));
-            let push_payload = access_gateway::PushMessageRequest {
+            let push_payload = self.codec.encode_message(&MessagePushRequest {
                 user_ids: vec![device.user_id.clone()],
                 messages: vec![message],
                 options: None,
-            }
-            .encode_to_vec();
+            });
             let spec = OfflineTaskSpec {
                 tenant_id,
                 user_id: device.user_id.as_str(),
@@ -1091,12 +1091,11 @@ impl PushRouterHandler {
         } else {
             latest.message_id.clone()
         };
-        let push_payload = access_gateway::PushMessageRequest {
+        let push_payload = self.codec.encode_message(&MessagePushRequest {
             user_ids: vec![device.user_id.clone()],
             messages: vec![message],
             options: None,
-        }
-        .encode_to_vec();
+        });
         let headers = HashMap::new();
         let spec = OfflineTaskSpec {
             tenant_id: &device.tenant_id,
@@ -1200,12 +1199,11 @@ impl PushRouterHandler {
         } else {
             alert.latest.message_id.clone()
         };
-        let push_payload = access_gateway::PushMessageRequest {
+        let push_payload = self.codec.encode_message(&MessagePushRequest {
             user_ids: vec![device.user_id.clone()],
             messages: vec![message],
             options: None,
-        }
-        .encode_to_vec();
+        });
         let headers = HashMap::new();
         let spec = OfflineTaskSpec {
             tenant_id: &device.tenant_id,

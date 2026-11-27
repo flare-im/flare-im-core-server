@@ -13,7 +13,6 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use flare_grpc_proto::access_gateway::PushMessageRequest;
 use flare_im_server_runtime::mq::consumer::{
     ConsumerError, Message, MessageHandler, MessageResult,
 };
@@ -25,6 +24,7 @@ use flare_im_server_runtime::error::FlareError;
 
 use super::acknowledge_after_dlq;
 use crate::application::PushRouterHandler;
+use crate::domain::model::MessagePushRequest;
 use crate::infrastructure::mq::publisher::PushServerMqPublisher;
 
 fn retry_or_dlq_result(_error: &FlareError) -> Option<MessageResult> {
@@ -37,7 +37,7 @@ pub struct DecodedPushMessage {
     /// 信封元数据；其 `payload` 已移入 `request.messages`。
     pub envelope: MqEnvelope,
     /// 交给 `PushRouterHandler` 的推送请求。
-    pub request: PushMessageRequest,
+    pub request: MessagePushRequest,
 }
 
 /// 记录不符合 `TOPIC_PUSH_MESSAGES` 线格式的原因；此类记录进入 DLQ。
@@ -95,7 +95,7 @@ pub fn decode_push_message_record(
             conversation_id: envelope.conversation_id,
         });
     };
-    let request = PushMessageRequest {
+    let request = MessagePushRequest {
         user_ids: envelope.recipient_user_ids.clone(),
         messages: vec![message],
         options: None,

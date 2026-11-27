@@ -1,13 +1,14 @@
-//! 推送路由调外部的端口：在线状态、会话在线索引、任务发布；实现见 `infrastructure::{online, mq}`。
+//! 推送路由调外部的端口：在线状态、会话在线索引、任务发布、网关请求编解码；实现见
+//! `infrastructure::{online, mq, adapters}`。
 
-use flare_im_core_contracts::domain::push_task::PushTask;
+use flare_im_core_contracts::domain::push_task::{PushTask, PushTaskPayloadKind};
 use std::collections::HashMap;
 
 use async_trait::async_trait;
 use flare_im_core_contracts::Ctx;
 use flare_im_server_runtime::error::Result;
 
-use crate::domain::model::{OfflineLane, UserReachability};
+use crate::domain::model::{EventPushRequest, MessagePushRequest, OfflineLane, UserReachability};
 
 #[async_trait]
 pub trait ConversationOnlineIndexReader: Send + Sync {
@@ -39,4 +40,19 @@ pub trait PushTaskPublisher: Send + Sync {
         key: Option<&str>,
         task: PushTask,
     ) -> Result<()>;
+}
+
+/// 推送任务里的网关请求载荷：路由按领域类型读写，按字节交给任务。
+pub trait PushPayloadCodec: Send + Sync {
+    fn encode_message(&self, request: &MessagePushRequest) -> Vec<u8>;
+    fn decode_message(&self, payload: &[u8]) -> Result<MessagePushRequest>;
+    fn encode_event(&self, request: &EventPushRequest) -> Vec<u8>;
+    fn decode_event(&self, payload: &[u8]) -> Result<EventPushRequest>;
+    /// 把一份按 `kind` 解读的载荷的收件人换成 `user_ids`，其余内容不变。
+    fn with_recipients(
+        &self,
+        kind: PushTaskPayloadKind,
+        payload: &[u8],
+        user_ids: &[String],
+    ) -> Result<Vec<u8>>;
 }
