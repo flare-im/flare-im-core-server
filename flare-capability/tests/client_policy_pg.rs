@@ -414,7 +414,7 @@ async fn exercise(pool: &PgPool, redis_url: &str) -> anyhow::Result<()> {
         .find("CREATE TABLE tenant_client_policy (")
         .expect("client policy table");
     let to = SCHEMA[from..]
-        .find("CREATE TABLE core_initial_history (")
+        .find("CREATE TABLE core_initial_schema (")
         .expect("end of client policy tables")
         + from;
     sqlx::raw_sql(&SCHEMA[from..to]).execute(pool).await?;

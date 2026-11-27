@@ -8,15 +8,11 @@ async fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     if args == ["--help"] {
         println!(
-            "flare-core-initialize [upgrade]\nRequires FLARE_CORE_INITIAL_DATABASE_URL and FLARE_CORE_INITIAL_DATABASE. No argument initializes a fresh empty owned v4 database; upgrade accepts only the archived initial v1, v2 or v3 model. Isolated database-owner core_initialize login required; no SQLx adoption/import/backfill."
+            "flare-core-initialize\nRequires FLARE_CORE_INITIAL_DATABASE_URL and FLARE_CORE_INITIAL_DATABASE. Initializes a fresh empty owned database with the single initial model, or verifies one it already initialized. A database with another structure is rebuilt, never upgraded. Isolated database-owner core_initialize login required."
         );
         return Ok(());
     }
-    ensure(
-        args.is_empty() || args == ["upgrade"],
-        "usage: flare-core-initialize [upgrade|--help]",
-    )?;
-    let upgrading = args == ["upgrade"];
+    ensure(args.is_empty(), "usage: flare-core-initialize [--help]")?;
     let url = std::env::var("FLARE_CORE_INITIAL_DATABASE_URL")
         .map_err(|_| FlareError::system("FLARE_CORE_INITIAL_DATABASE_URL is required"))?;
     let expected = std::env::var("FLARE_CORE_INITIAL_DATABASE")
@@ -39,15 +35,11 @@ async fn main() -> Result<()> {
     .await
     .map_err(|_| FlareError::system("Core initializer connection timed out"))?
     .map_err(|_| FlareError::system("Core initializer database unavailable"))?;
-    let result = if upgrading {
-        flare_core_initialize::upgrade(&mut connection).await
-    } else {
-        flare_core_initialize::initialize(&mut connection).await
-    };
+    let result = flare_core_initialize::initialize(&mut connection).await;
     let _ = connection.close().await;
     println!(
         "{}",
-        serde_json::json!({"schema":"flare.core.initialization/v2","operation":if upgrading {"upgrade"} else {"initialize"},"changed":result?})
+        serde_json::json!({"schema":"flare.core.initialization/v2","operation":"initialize","changed":result?})
     );
     Ok(())
 }

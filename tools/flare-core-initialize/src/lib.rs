@@ -3,8 +3,6 @@ use flare_im_server_runtime::error::{FlareError, Result};
 use sha2::{Digest, Sha256};
 use sqlx::{Connection, PgConnection};
 mod model;
-mod upgrade;
-pub use upgrade::upgrade;
 pub const SQL: &str = include_str!("../../../initial/schema.sql");
 pub const SEEDS: &str = include_str!("../../../initial/seeds.sql");
 pub fn digest() -> String {
@@ -53,8 +51,6 @@ async fn initialize_sql(connection: &mut PgConnection, sql: &str) -> Result<bool
         sqlx::raw_sql("SET LOCAL search_path=pg_catalog,public,pg_temp;").execute(&mut *tx).await.map_err(|_|FlareError::system("Core initial catalog schema unavailable"))?;
         sqlx::query("INSERT INTO public.core_initial_schema(version,schema_sha256) VALUES($1,$2)")
             .bind(model::CURRENT_VERSION).bind(digest()).execute(&mut *tx).await.map_err(|_|FlareError::system("Core initial version failed; transaction rolled back"))?;
-        sqlx::query("INSERT INTO public.core_initial_history(to_version,from_version,to_sha256,transition,ddl_sha256) VALUES($1,0,$2,'fresh',$2)")
-            .bind(model::CURRENT_VERSION).bind(digest()).execute(&mut *tx).await.map_err(|_|FlareError::system("Core initial provenance failed; transaction rolled back"))?;
         model::verify_current(&mut tx).await?;
         Ok(true)
     }.await;
@@ -89,7 +85,7 @@ mod tests {
         assert!(SQL.contains("CREATE TABLE online_kick_commands"));
         assert!(SQL.contains("sample_weight integer NOT NULL DEFAULT 1"));
         assert!(SQL.contains("CREATE TABLE IF NOT EXISTS plugin_web_bundles"));
-        assert!(SQL.contains("CHECK(version=4)"));
+        assert!(SQL.contains("CHECK(version=1)"));
         assert_eq!(digest().len(), 64);
     }
     #[tokio::test]

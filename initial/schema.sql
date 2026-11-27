@@ -364,7 +364,7 @@ COMMENT ON COLUMN message_reactions.last_updated IS '最后更新时间';
 COMMENT ON COLUMN message_reactions.created_at IS '首次添加时间';
 CREATE INDEX IF NOT EXISTS idx_message_reactions_tenant_message ON message_reactions(tenant_id, message_id);
 
--- 插件实体共享状态（migrations/0016）：实体绑定与每条插件卡片的最新共享状态。
+-- 插件实体共享状态：实体绑定与每条插件卡片的最新共享状态。
 CREATE TABLE plugin_entity_bindings (
     tenant_id TEXT NOT NULL,
     plugin_id TEXT NOT NULL,
@@ -402,8 +402,8 @@ CREATE TABLE message_plugin_states (
     CONSTRAINT message_plugin_states_version_check CHECK (version > 0),
     CONSTRAINT message_plugin_states_values_check CHECK (octet_length(values_json) <= 8192)
 );
-COMMENT ON TABLE plugin_entity_bindings IS '插件实体绑定（与 migrations/0016 同一结构）：插件卡片落库时由 Storage Writer 按目录投影的 entityPath 登记；Capability 只给已绑定的实体发布共享状态，published_version 以比较并设置单调抬高';
-COMMENT ON TABLE message_plugin_states IS '插件卡片最新共享状态（EVENT_MESSAGE_PLUGIN_STATE，与 migrations/0016 同一结构）：每条消息一行，按版本单调覆盖；读侧挂到 extra.pluginSharedStateJson / pluginSharedStateVersion';
+COMMENT ON TABLE plugin_entity_bindings IS '插件实体绑定：插件卡片落库时由 Storage Writer 按目录投影的 entityPath 登记；Capability 只给已绑定的实体发布共享状态，published_version 以比较并设置单调抬高';
+COMMENT ON TABLE message_plugin_states IS '插件卡片最新共享状态（EVENT_MESSAGE_PLUGIN_STATE）：每条消息一行，按版本单调覆盖；读侧挂到 extra.pluginSharedStateJson / pluginSharedStateVersion';
 
 -- Card recall/post failure recovery is part of the current initial model.
 -- Runtime workers must be able to start on a freshly initialized database.
@@ -1356,23 +1356,8 @@ CREATE TABLE tenant_notice_outbox (
 );
 CREATE INDEX idx_tenant_notice_outbox_due ON tenant_notice_outbox(next_attempt_at);
 
-CREATE TABLE core_initial_history (
-    to_version smallint PRIMARY KEY CHECK (to_version IN (2, 3, 4)),
-    from_version smallint NOT NULL CHECK (from_version IN (0, 1, 2, 3)),
-    from_sha256 text CHECK (from_sha256 ~ '^[0-9a-f]{64}$'),
-    to_sha256 text NOT NULL CHECK (to_sha256 ~ '^[0-9a-f]{64}$'),
-    transition text NOT NULL CHECK (transition IN ('fresh', 'application-media-v2', 'plugin-web-bundles-v3',
-                                                   'conversation-send-idempotency-v4')),
-    ddl_sha256 text NOT NULL CHECK (ddl_sha256 ~ '^[0-9a-f]{64}$'),
-    applied_at timestamptz NOT NULL DEFAULT clock_timestamp(),
-    CHECK ((from_version = 0 AND from_sha256 IS NULL AND transition = 'fresh')
-        OR (from_version = 1 AND to_version = 2 AND from_sha256 IS NOT NULL AND transition = 'application-media-v2')
-        OR (from_version = 2 AND to_version = 3 AND from_sha256 IS NOT NULL AND transition = 'plugin-web-bundles-v3')
-        OR (from_version = 3 AND to_version = 4 AND from_sha256 IS NOT NULL
-            AND transition = 'conversation-send-idempotency-v4'))
-);
 CREATE TABLE core_initial_schema (
- version smallint PRIMARY KEY CHECK(version=4),
+ version smallint PRIMARY KEY CHECK(version=1),
  schema_sha256 text NOT NULL CHECK(schema_sha256 ~ '^[0-9a-f]{64}$'),
  initialized_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
@@ -1381,7 +1366,6 @@ GRANT USAGE ON SCHEMA public TO core_runtime;
 GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO core_runtime;
 GRANT USAGE,SELECT,UPDATE ON ALL SEQUENCES IN SCHEMA public TO core_runtime;
 REVOKE INSERT,UPDATE,DELETE ON core_initial_schema FROM core_runtime;
-REVOKE INSERT,UPDATE,DELETE ON core_initial_history FROM core_runtime;
 
 
 -- The grant/configuration activation boundary is durable. Lease renewals and runtime health
