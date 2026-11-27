@@ -1,0 +1,325 @@
+//! 踢设备、踢租户与身份吊销的鉴权。
+
+use super::*;
+
+pub(super) fn kick_device_req(user: &str, device: &str) -> KickDeviceRequest {
+    KickDeviceRequest {
+        user_id: user.to_string(),
+        device_id: device.to_string(),
+        reason: "admin".to_string(),
+    }
+}
+
+#[tokio::test]
+pub(super) async fn kick_device_accepts_the_staff_kick_permission_within_the_signed_tenant() {
+    let repo = seeded();
+    let online = handler(repo.clone(), true);
+    assert_eq!(
+        online
+            .handle_kick_device(Request::new(kick_device_req("u1", "a1")))
+            .await
+            .unwrap_err()
+            .code(),
+        Code::Unauthenticated
+    );
+    // 平台断言（调度器也好、员工主体也好）不能踢设备。
+    for subject in [SCHEDULER_SUBJECT, "employee-1"] {
+        assert_eq!(
+            online
+                .handle_kick_device(signed(
+                    kick_device_req("u1", "a1"),
+                    subject,
+                    "tenant-a",
+                    "control",
+                    CORE_PROJECTION_AUDIENCE,
+                ))
+                .await
+                .unwrap_err()
+                .code(),
+            Code::Unauthenticated,
+            "{subject}"
+        );
+    }
+    // 只读码不能踢。
+    assert_eq!(
+        online
+            .handle_kick_device(staff(kick_device_req("u1", "a1"), "tenant-a", USERS_READ))
+            .await
+            .unwrap_err()
+            .code(),
+        Code::PermissionDenied
+    );
+
+    // 跨租户：b9 只在 tenant-b，tenant-a 的员工踢不到，会话原样保留。
+    assert!(
+        online
+            .handle_kick_device(staff(kick_device_req("u9", "b9"), "tenant-a", USERS_KICK))
+            .await
+            .is_err()
+    );
+    assert_eq!(repo.devices("tenant-b", "u9"), vec!["b9"]);
+
+    assert!(
+        online
+            .handle_kick_device(staff(kick_device_req("u1", "a1"), "tenant-a", USERS_KICK))
+            .await
+            .unwrap()
+            .into_inner()
+            .success
+    );
+    assert!(repo.devices("tenant-a", "u1").is_empty());
+    assert_eq!(repo.devices("tenant-b", "u1"), vec!["b1", "b2"]);
+}
+
+pub(super) fn kick_tenant_req(tenant: &str) -> KickTenantRequest {
+    KickTenantRequest {
+        tenant_id: tenant.to_string(),
+        reason: "admin".to_string(),
+        expected_tenant_version: None,
+    }
+}
+
+#[tokio::test]
+pub(super) async fn kick_tenant_takes_the_staff_kick_code_or_the_scheduler_assertion() {
+    let repo = seeded();
+    let online = handler(repo.clone(), true);
+    assert_eq!(
+        online
+            .handle_kick_tenant(Request::new(kick_tenant_req("tenant-a")))
+            .await
+            .unwrap_err()
+            .code(),
+        Code::Unauthenticated
+    );
+    // 旧 admin 断言与员工主体的 control 断言都不是身份。
+    for (subject, token_use, aud) in [
+        ("employee-1", "admin", "flare-core-admin"),
+        ("employee-1", "control", CORE_PROJECTION_AUDIENCE),
+        (SCHEDULER_SUBJECT, "admin", "flare-core-admin"),
+    ] {
+        assert_eq!(
+            online
+                .handle_kick_tenant(signed(
+                    kick_tenant_req("tenant-a"),
+                    subject,
+                    "tenant-a",
+                    token_use,
+                    aud,
+                ))
+                .await
+                .unwrap_err()
+                .code(),
+            Code::Unauthenticated,
+            "{subject}/{token_use}/{aud}"
+        );
+    }
+    // 投影 worker 不能踢租户。
+    assert_eq!(
+        online
+            .handle_kick_tenant(signed(
+                kick_tenant_req("tenant-a"),
+                PROJECTION_WORKER_SUBJECT,
+                "tenant-a",
+                "control",
+                CORE_PROJECTION_AUDIENCE,
+            ))
+            .await
+            .unwrap_err()
+            .code(),
+        Code::PermissionDenied
+    );
+    // Staff 分支：踢设备的码不够；签名租户与请求租户不一致也拒绝。
+    assert_eq!(
+        online
+            .handle_kick_tenant(staff(kick_tenant_req("tenant-a"), "tenant-a", USERS_KICK))
+            .await
+            .unwrap_err()
+            .code(),
+        Code::PermissionDenied
+    );
+    assert_eq!(
+        online
+            .handle_kick_tenant(staff(kick_tenant_req("tenant-b"), "tenant-a", TENANT_KICK))
+            .await
+            .unwrap_err()
+            .code(),
+        Code::PermissionDenied
+    );
+    assert_eq!(repo.devices("tenant-b", "u1"), vec!["b1", "b2"]);
+
+    let kicked = online
+        .handle_kick_tenant(staff(kick_tenant_req("tenant-a"), "tenant-a", TENANT_KICK))
+        .await
+        .unwrap()
+        .into_inner()
+        .kicked;
+    assert_eq!(kicked, 1);
+    assert!(repo.devices("tenant-a", "u1").is_empty());
+    assert_eq!(repo.devices("tenant-b", "u9"), vec!["b9"]);
+
+    // Scheduler cannot issue an unconditional kick, even with a valid assertion.
+    let denied = online
+        .handle_kick_tenant(signed(
+            kick_tenant_req("tenant-b"),
+            SCHEDULER_SUBJECT,
+            "tenant-b",
+            "control",
+            CORE_PROJECTION_AUDIENCE,
+        ))
+        .await
+        .unwrap_err();
+    assert_eq!(denied.code(), Code::InvalidArgument);
+    assert_eq!(repo.devices("tenant-b", "u1"), vec!["b1", "b2"]);
+    assert!(
+        repo.kicked
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|(tenant, _)| tenant == "tenant-a" || tenant == "tenant-b")
+    );
+}
+
+#[tokio::test]
+pub(super) async fn identity_revocation_is_owner_only_and_uses_the_verified_tenant() {
+    use flare_grpc_proto::auth_revoke::RevokeIdentitySessionsRequest;
+    let repo = seeded();
+    let verifier = SignedContextVerifier::from_public_key(&pem(GATEWAY_KEY).1).unwrap();
+    let online = handler(repo.clone(), true).with_identity_verifier(Some(verifier));
+    let input = RevokeIdentitySessionsRequest {
+        user_id: "u1".into(),
+        revocation_id: uuid::Uuid::new_v4().to_string(),
+        cutoff_ms: chrono::Utc::now().timestamp_millis(),
+        session_ids: vec![uuid::Uuid::new_v4().to_string()],
+    };
+    assert_eq!(
+        online
+            .handle_revoke_identity_sessions(Request::new(input.clone()))
+            .await
+            .unwrap_err()
+            .code(),
+        Code::Unauthenticated
+    );
+    let call = |kind, actor: &str, roles: Vec<String>, app: &str, input| {
+        let identity =
+            SignedContextIdentity::new(kind, actor, app, "owned-revocation").with_roles(roles);
+        let identity = if kind == SignedActorType::Staff {
+            identity.with_staff_grant(
+                Some("org-a".into()),
+                Some("im:users:reset-password".into()),
+                1,
+            )
+        } else {
+            identity
+        };
+        let token = SignedContextSigner::from_private_key(&pem(GATEWAY_KEY).0)
+            .unwrap()
+            .sign(&identity)
+            .unwrap();
+        with_ctx(input, &token)
+    };
+    for (kind, actor, roles) in [
+        (
+            SignedActorType::Staff,
+            "employee",
+            vec!["identity.revoke".into()],
+        ),
+        (SignedActorType::User, "u1", vec!["identity.revoke".into()]),
+        (
+            SignedActorType::Service,
+            "another-service",
+            vec!["identity.revoke".into()],
+        ),
+        (SignedActorType::Service, INTEGRATION, vec![]),
+    ] {
+        assert!(
+            online
+                .handle_revoke_identity_sessions(call(
+                    kind,
+                    actor,
+                    roles,
+                    "tenant-a",
+                    input.clone()
+                ))
+                .await
+                .is_err()
+        );
+    }
+    assert!(repo.kicked.lock().unwrap().is_empty());
+    let result = online
+        .handle_revoke_identity_sessions(call(
+            SignedActorType::Service,
+            INTEGRATION,
+            vec!["identity.revoke".into()],
+            "tenant-b",
+            input.clone(),
+        ))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(result.kicked, 1);
+    assert_eq!(
+        repo.kicked.lock().unwrap().as_slice(),
+        &[("tenant-b".into(), "u1".into())]
+    );
+    let mut malformed = input;
+    malformed.session_ids.push("untrusted-session".into());
+    assert_eq!(
+        online
+            .handle_revoke_identity_sessions(call(
+                SignedActorType::Service,
+                INTEGRATION,
+                vec!["identity.revoke".into()],
+                "tenant-a",
+                malformed
+            ))
+            .await
+            .unwrap_err()
+            .code(),
+        Code::InvalidArgument
+    );
+    assert_eq!(repo.kicked.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+pub(super) async fn login_rejects_unbound_or_tampered_identity_sid_metadata() {
+    let verifier = SignedContextVerifier::from_public_key(&pem(GATEWAY_KEY).1).unwrap();
+    let online = handler(seeded(), true).with_identity_verifier(Some(verifier));
+    let sid = uuid::Uuid::new_v4().to_string();
+    let different = uuid::Uuid::new_v4().to_string();
+    for (claim, body) in [
+        (None, Some(sid.as_str())),
+        (Some(sid.as_str()), Some(different.as_str())),
+        (Some(sid.as_str()), None),
+    ] {
+        let identity =
+            SignedContextIdentity::new(SignedActorType::User, "u1", "tenant-a", "physical-owned")
+                .with_credential_id("signaling-gateway");
+        let identity = if let Some(sid) = claim {
+            identity.with_session_id(sid)
+        } else {
+            identity
+        };
+        let token = SignedContextSigner::from_private_key(&pem(GATEWAY_KEY).0)
+            .unwrap()
+            .sign(&identity)
+            .unwrap();
+        let mut metadata = HashMap::from([("connection_id".into(), "physical-owned".into())]);
+        if let Some(sid) = body {
+            metadata.insert("identity_session_id".into(), sid.into());
+        }
+        let request = LoginRequest {
+            user_id: "u1".into(),
+            device_id: "owned-device".into(),
+            metadata,
+            ..Default::default()
+        };
+        assert_eq!(
+            online
+                .handle_login(with_ctx(request, &token))
+                .await
+                .unwrap_err()
+                .code(),
+            Code::PermissionDenied
+        );
+    }
+}
