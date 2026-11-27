@@ -267,7 +267,11 @@ mod participant_page_limit_tests {
         // (实测陈旧统计下病态计划 39 分钟钉核)。必须用「LIMIT 阈值+1」有界探测,读至多 阈值+1 行。
         // 生产代码分布在 mod.rs 与 member_queries.rs，自检源码必须拼接两者，
         // 否则搬进 member_queries 的实现会漏检。
-        let source = format!("{}{}", include_str!("mod.rs"), include_str!("member_queries.rs"));
+        let source = format!(
+            "{}{}",
+            include_str!("mod.rs"),
+            include_str!("member_queries.rs")
+        );
         // 运行时拼接 needle,避免本断言的字面量被 include_str! 读进来命中自己。
         let unbounded_count = format!("SELECT COUNT(*)::{} AS member_count", "INT");
         assert!(

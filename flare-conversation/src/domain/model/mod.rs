@@ -219,7 +219,6 @@ impl DeviceState {
             _ => DeviceState::Unspecified,
         }
     }
-
 }
 
 #[derive(Clone, Debug)]
