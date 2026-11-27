@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Flare IM Core 消息链路冒烟（DEP-06 / SEC-07 / S1），两种模式：
 #
-# http（默认）：只走对外入口。经 Edge 调 IM Server 公共 API 注册并登录两个用户、互加
-# 好友（满足 IM 档 PreSend 的好友判定）→ 用 IM Server 登录返回的 IM 令牌经 Edge 调
+# http（默认）：只走对外入口。经 Edge 调 IM Server 公共 API 注册并登录两个用户（只为取
+# IM 令牌；Core 自证不依赖任何业务 API，业务档的发送前置条件由夹具租户自己放开）→ 用 IM 令牌经 Edge 调
 # Core api-gateway 发送单聊消息 → 经 Core 会话列表回读 → 在数据库容器内以只读事务
 # SELECT 核对 messages 与 message_write_ledger 已持久化。
 #
@@ -34,8 +34,9 @@ Usage: smoke_message_flow.sh [--mode http|grpc] [--dry-run] [-h|--help]
                 plan, open no connection.
 
 HTTP mode: message-flow smoke through the public Edge. Registers two
-fresh users in an isolated e2e- tenant via the IM Server public API, makes them
-friends, sends one single-chat message through Core's /api/v1/messages/send
+fresh users in an isolated e2e- tenant via the IM Server public API (only to
+obtain their IM tokens; no other business API is called, so the fixture tenant
+must let the two users message each other), sends one single-chat message through Core's /api/v1/messages/send
 with the IM token returned by IM Server login, reads it back through Core's
 conversation list, and verifies persistence with a read-only SELECT executed
 inside the PostgreSQL container.
@@ -88,8 +89,8 @@ a one-off in-network probe container (flare-im-deploy tests/stack/grpc_smoke_pro
 Required (gRPC mode):
   SMOKE_TENANT_ID              Isolated fixture tenant e2e-<20 lowercase hex>.
   SMOKE_GRPC_INGEST_ENDPOINT   http://HOST:PORT of Message Ingest, e.g. http://core:50182.
-  SMOKE_GRPC_SENDER_ID         Existing users of that tenant who are already
-  SMOKE_GRPC_RECIPIENT_ID      friends (e.g. the two users an HTTP-mode run reports).
+  SMOKE_GRPC_SENDER_ID         Existing users of that tenant who may message each
+  SMOKE_GRPC_RECIPIENT_ID      other (e.g. the two users an HTTP-mode run reports).
   SMOKE_GRPC_SIGNING_KEY_FILE  Mode-600 file holding the Cell internal private key
                                (the value of FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY).
   SMOKE_GRPC_DB_HOST           PostgreSQL host reachable from where this runs.
@@ -333,7 +334,6 @@ SECRET_LIKE = (
     re.compile(r"[A-Za-z0-9+/=_.~-]{32,}"),
 )
 LOGIN_TYPE_EMAIL = 1
-CONTACT_SOURCE_SEARCH = 1
 CONVERSATION_TYPE_SINGLE = 1
 # The HTTP gateway wraps the JSON body as CustomContent("http.json").
 MESSAGE_TYPE_CUSTOM = 19
@@ -472,17 +472,6 @@ def cmd_auth_body(dest, kind, tenant, login_key, password_path, device_id):
     return 0
 
 
-def cmd_friend_request_body(dest, target):
-    write_json(dest, {"target_user_id": target, "message": "flare message-flow smoke",
-                      "source": CONTACT_SOURCE_SEARCH})
-    return 0
-
-
-def cmd_respond_body(dest):
-    write_json(dest, {"accept": True})
-    return 0
-
-
 def cmd_send_body(dest, conversation_id, recipient, client_msg_id, text):
     write_json(dest, {
         "conversation_id": conversation_id,
@@ -572,8 +561,6 @@ COMMANDS = {
     "auth-header": lambda a: cmd_auth_header(*a),
     "password": lambda a: cmd_password(*a),
     "auth-body": lambda a: cmd_auth_body(*a),
-    "friend-request-body": lambda a: cmd_friend_request_body(*a),
-    "respond-body": lambda a: cmd_respond_body(*a),
     "send-body": lambda a: cmd_send_body(*a),
     "cid": lambda a: cmd_cid(*a),
     "conversation-seq": lambda a: cmd_conversation_seq(*a),
@@ -692,35 +679,6 @@ user_a=""
 user_b=""
 register_and_login a
 register_and_login b
-
-# 好友关系：A 发起、B 同意（对方开启免验证时服务端直接返回已通过）。
-py friend-request-body "$work_dir/friend-request.body" "$user_b" || exit 1
-api friend-request POST "$im_base/api/v1/relations/friend-requests" \
-    "$work_dir/account-a.auth" "$work_dir/friend-request.body" || die "friend request failed"
-request_status="$(py scalar "$work_dir/friend-request.json" status)" || exit 1
-if [ "$request_status" != "2" ]; then
-    request_id="$(py scalar "$work_dir/friend-request.json" request_id)" || exit 1
-    py respond-body "$work_dir/friend-accept.body" || exit 1
-    api friend-accept POST "$im_base/api/v1/relations/friend-requests/$request_id/respond" \
-        "$work_dir/account-b.auth" "$work_dir/friend-accept.body" || die "friend request acceptance failed"
-    accepted_status="$(py scalar "$work_dir/friend-accept.json" status)" || exit 1
-    [ "$accepted_status" = "2" ] || die "friend request was not accepted (status=$accepted_status)"
-fi
-
-# PreSend 用同一个 can_send_message 判定；等关系读侧收敛后再发。
-deadline=$(( $(now) + timeout_seconds ))
-while :; do
-    if api friendship GET "$im_base/api/v1/relations/friends/check/$user_b" \
-        "$work_dir/account-a.auth" "" --quiet; then
-        can_send="$(py scalar "$work_dir/friendship.json" can_send_message)" || can_send=""
-        [ "$can_send" = "true" ] && break
-    fi
-    if [ "$(now)" -ge "$deadline" ]; then
-        py check friendship "$last_status" "$work_dir/friendship.json" || true
-        die "friendship did not allow sending within ${timeout_seconds}s"
-    fi
-    sleep 1
-done
 
 conversation_id="$(py cid "$user_a" "$user_b")" || exit 1
 py send-body "$work_dir/send.body" "$conversation_id" "$user_b" "smoke-$run_id" \

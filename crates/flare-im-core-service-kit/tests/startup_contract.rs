@@ -50,7 +50,6 @@ fn smoke_message_flow_script_sends_through_edge_and_checks_durable_storage() {
     for required in [
         "/api/v1/auth/register",
         "/api/v1/auth/login",
-        "/api/v1/relations/friend-requests",
         "/api/v1/messages/send",
         "/api/v1/conversations",
         "tokens.im_connect_token",

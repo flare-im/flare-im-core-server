@@ -65,7 +65,7 @@ fail = os.environ.get("FAKE_FAIL", "")
 im_api = os.environ.get("FAKE_IM_PREFIX", "/im-api") + "/api/v1"
 core = os.environ.get("FAKE_CORE_PREFIX", "/api") + "/api/v1"
 state_path = os.path.join(log_dir, "state.json")
-state = json.load(open(state_path)) if os.path.exists(state_path) else {"passwords": {}, "related": False}
+state = json.load(open(state_path)) if os.path.exists(state_path) else {"passwords": {}}
 
 VALUE = {"-X", "-H", "-o", "-w", "--data-binary", "--cacert", "--connect-to", "--proto",
          "--max-time", "--connect-timeout", "--max-redirs", "--noproxy"}
@@ -143,27 +143,9 @@ elif path == im_api + "/auth/login" and rec["method"] == "POST":
         status, payload = err(401, 401, "INVALID_CREDENTIALS")
     else:
         status, payload = session(uid)
-elif path == im_api + "/relations/friend-requests" and rec["method"] == "POST":
-    if who("access") != users["a"] or body.get("target_user_id") != users["b"]:
-        status, payload = err(401, 401, "UNAUTHORIZED")
-    else:
-        status, payload = ok({"request_id": "fr-1", "status": 1})
-elif path == im_api + "/relations/friend-requests/fr-1/respond" and rec["method"] == "POST":
-    if who("access") != users["b"] or body != {"accept": True}:
-        status, payload = err(401, 401, "UNAUTHORIZED")
-    else:
-        state["related"] = True
-        status, payload = ok({"request_id": "fr-1", "status": 2})
-elif path == im_api + "/relations/friends/check/" + users["b"] and rec["method"] == "GET":
-    if who("access") != users["a"]:
-        status, payload = err(401, 401, "UNAUTHORIZED")
-    else:
-        status, payload = ok({"is_friend": state["related"], "can_send_message": state["related"]})
 elif path == core + "/messages/send" and rec["method"] == "POST":
     if who("im") != users["a"]:
         status, payload = err(401, 401, "UNAUTHORIZED", "IM token required")
-    elif not state["related"]:
-        status, payload = err(200, 1, "PLUGIN_EXAMPLE_DENIED")
     elif fail == "send":
         status, payload = err(500, 500, "MESSAGE_SEND_FAILED")
     else:
@@ -329,7 +311,7 @@ class SmokeMessageFlowTests(unittest.TestCase):
         self.assertIn(("GET", f"{BASE_URL}/api/api/v1/conversations?limit=100"), urls)
         self.assertIn(("POST", f"{BASE_URL}/im-api/api/v1/auth/register"), urls)
         self.assertIn(("POST", f"{BASE_URL}/im-api/api/v1/auth/login"), urls)
-        self.assertIn(("POST", f"{BASE_URL}/im-api/api/v1/relations/friend-requests"), urls)
+        self.assertFalse([url for _, url in urls if "/relations/" in url])
         for rec in run.curl:
             self.assertEqual(rec["opts"].get("--cacert"), str(self.ca_file))
             self.assertEqual(rec["opts"].get("--proto"), "=https")
