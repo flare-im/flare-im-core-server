@@ -69,7 +69,7 @@ services:
   # ===== PostgreSQL + TimescaleDB - 主存储（消息/事件流/会话/媒体/Hook） =====
   # 当前本地开发/压测默认使用 SQL 事务 + TimescaleDB 时序能力承载 IM Core 主存储。
   postgres:
-    image: timescale/timescaledb:latest-pg16
+    image: timescale/timescaledb:2.30.0-pg16
     container_name: flare-postgres
     networks:
       - flare-network

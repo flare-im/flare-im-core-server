@@ -72,7 +72,7 @@ services:
     mem_limit: ${REDIS_MEM_LIMIT:-2560m}
 
   postgres:
-    image: timescale/timescaledb:latest-pg16
+    image: timescale/timescaledb:2.30.0-pg16
     container_name: flare-postgres
     restart: unless-stopped
     logging: *default-logging

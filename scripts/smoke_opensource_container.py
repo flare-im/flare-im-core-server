@@ -27,7 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 LABEL = 'io.flare.opensource-smoke'
 IMAGES = {
     'core': 'localhost/flare/core:w14',
-    'postgres': 'docker.io/timescale/timescaledb:latest-pg16',
+    'postgres': 'docker.io/timescale/timescaledb:2.30.0-pg16',
     'redis': 'docker.io/library/redis:7.2-alpine',
     'nats': 'docker.io/library/nats:2.10-alpine',
     'rustfs': 'docker.io/rustfs/rustfs:latest',
