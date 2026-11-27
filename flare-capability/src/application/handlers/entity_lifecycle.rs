@@ -220,7 +220,7 @@ impl EntityLifecycleWorker {
             user_id: None,
             request_id: &request_id,
             trace_id: "",
-            payload: &input,
+            payload: (&input).into(),
             ticket: &ticket,
             reauthentication_proof: None,
         };

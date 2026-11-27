@@ -2,9 +2,8 @@
 
 use std::time::Duration;
 
-use serde_json::Value;
-
 use super::error::Result;
+use crate::domain::model::JsonDocument;
 
 pub use flare_im_core_capability_core::{
     CapabilityDispatchRoute, CapabilityPolicyBackend, RecipientResolver,
@@ -21,7 +20,7 @@ pub struct PluginCall<'a> {
     pub user_id: Option<&'a str>,
     pub request_id: &'a str,
     pub trace_id: &'a str,
-    pub payload: &'a Value,
+    pub payload: JsonDocument,
     pub ticket: &'a str,
     pub reauthentication_proof: Option<&'a str>,
 }
@@ -30,7 +29,7 @@ pub struct PluginCall<'a> {
 #[derive(Debug, Clone, PartialEq)]
 pub enum PluginReply {
     /// The plugin ran the command (`ok: true`) and answered this payload.
-    Completed(Value),
+    Completed(JsonDocument),
     /// The plugin ran the command and refused it with its own code (`ok: false`); the message is
     /// the plugin's text as written.
     Rejected {

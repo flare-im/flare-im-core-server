@@ -19,7 +19,7 @@ fn call(user_id: Option<&str>) -> PluginCall<'_> {
         user_id,
         request_id: "r1",
         trace_id: "",
-        payload: &Value::Null,
+        payload: Value::Null.into(),
         ticket: "ticket",
         reauthentication_proof: None,
     }
@@ -33,7 +33,7 @@ async fn answer(reply: PluginReply, user_id: Option<&str>) -> CapabilityDispatch
 
 #[tokio::test]
 async fn each_reply_kind_becomes_the_same_dispatch_result() {
-    let ok = answer(PluginReply::Completed(json!({"a": 1})), Some("u1")).await;
+    let ok = answer(PluginReply::Completed(json!({"a": 1}).into()), Some("u1")).await;
     assert!(ok.success);
     assert_eq!(ok.data, json!({"a": 1}));
     assert_eq!(

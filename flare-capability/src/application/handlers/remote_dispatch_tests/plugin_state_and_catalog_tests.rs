@@ -4,7 +4,7 @@ use crate::application::handlers::plugin_card::tests::{MemoryOutbox, ScriptedDel
 use crate::application::handlers::plugin_state::tests::{
     MemoryBindings, RecordingSink, poll_snapshot, publisher,
 };
-use crate::application::handlers::plugin_test_server::PluginServer;
+use crate::infrastructure::adapters::plugin_test_server::PluginServer;
 use flare_im_core_service_kit::plugin_platform::{
     PLUGIN_CARD_UNBOUND, PLUGIN_MESSAGE_RECALLED, PLUGIN_PERMISSION_DENIED,
 };
@@ -64,7 +64,7 @@ async fn harness() -> Harness {
 }
 
 async fn harness_answering(
-    respond: Arc<crate::application::handlers::plugin_test_server::Respond>,
+    respond: Arc<crate::infrastructure::adapters::plugin_test_server::Respond>,
 ) -> Harness {
     let plugin = PluginServer::start(respond).await;
     let reader = Arc::new(Projection(Mutex::new(Some(poll_snapshot(
@@ -490,7 +490,7 @@ fn admin_call<'a>(h: &'a Harness, user_id: Option<&'a str>) -> PluginCall<'a> {
         user_id,
         request_id: "r1",
         trace_id: "",
-        payload: &Value::Null,
+        payload: Value::Null.into(),
         ticket: "ticket",
         reauthentication_proof: None,
     }

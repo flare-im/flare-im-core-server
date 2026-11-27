@@ -365,30 +365,30 @@ impl MediaCommandHandler {
         &self,
         operation: &flare_grpc_proto::media::ImageOperation,
     ) -> Result<crate::domain::model::MediaOperation> {
+        use crate::domain::model::MediaOperationParam as Param;
         use flare_grpc_proto::media::image_operation::Operation::*;
-        use serde_json::Value;
         use std::collections::HashMap;
 
         let mut parameters = HashMap::new();
         let operation_type = match &operation.operation {
             Some(Resize(resize_op)) => {
-                parameters.insert("width".to_string(), Value::Number(resize_op.width.into()));
-                parameters.insert("height".to_string(), Value::Number(resize_op.height.into()));
+                parameters.insert("width".to_string(), Param::Int(resize_op.width.into()));
+                parameters.insert("height".to_string(), Param::Int(resize_op.height.into()));
                 "resize".to_string()
             }
             Some(Compress(compress_op)) => {
                 parameters.insert(
                     "quality".to_string(),
-                    Value::Number(compress_op.quality.into()),
+                    Param::Int(compress_op.quality.into()),
                 );
                 "compress".to_string()
             }
             Some(Thumbnail(thumb_op)) => {
-                parameters.insert("size".to_string(), Value::Number(thumb_op.size.into()));
+                parameters.insert("size".to_string(), Param::Int(thumb_op.size.into()));
                 "thumbnail".to_string()
             }
             Some(Watermark(watermark_op)) => {
-                parameters.insert("text".to_string(), Value::String(watermark_op.text.clone()));
+                parameters.insert("text".to_string(), Param::Text(watermark_op.text.clone()));
                 "watermark".to_string()
             }
             None => {
@@ -412,8 +412,8 @@ impl MediaCommandHandler {
         &self,
         operation: &flare_grpc_proto::media::VideoOperation,
     ) -> Result<crate::domain::model::MediaOperation> {
+        use crate::domain::model::MediaOperationParam as Param;
         use flare_grpc_proto::media::video_operation::Operation::*;
-        use serde_json::Value;
         use std::collections::HashMap;
 
         let mut parameters = HashMap::new();
@@ -421,35 +421,36 @@ impl MediaCommandHandler {
             Some(Transcode(transcode_op)) => {
                 parameters.insert(
                     "format".to_string(),
-                    Value::String(transcode_op.format.clone()),
+                    Param::Text(transcode_op.format.clone()),
                 );
                 parameters.insert(
                     "quality".to_string(),
-                    Value::String(transcode_op.quality.clone()),
+                    Param::Text(transcode_op.quality.clone()),
                 );
                 "transcode".to_string()
             }
             Some(ExtractThumbnail(thumb_op)) => {
                 parameters.insert(
                     "time".to_string(),
-                    Value::Number(
-                        serde_json::Number::from_f64(thumb_op.time)
-                            .unwrap_or(serde_json::Number::from(0)),
-                    ),
+                    Param::Float(if thumb_op.time.is_finite() {
+                        thumb_op.time
+                    } else {
+                        0.0
+                    }),
                 );
                 "extract_thumbnail".to_string()
             }
             Some(Compress(compress_op)) => {
                 parameters.insert(
                     "bitrate".to_string(),
-                    Value::Number(compress_op.bitrate.into()),
+                    Param::Int(compress_op.bitrate.into()),
                 );
                 "compress".to_string()
             }
             Some(SubtitleBurn(subtitle_op)) => {
                 parameters.insert(
                     "subtitle_file_id".to_string(),
-                    Value::String(subtitle_op.subtitle_file_id.clone()),
+                    Param::Text(subtitle_op.subtitle_file_id.clone()),
                 );
                 "subtitle_burn".to_string()
             }

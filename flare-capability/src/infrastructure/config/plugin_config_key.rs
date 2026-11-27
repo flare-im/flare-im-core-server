@@ -12,6 +12,7 @@
 //! key or a value.
 //!
 //! [`PluginManifest::secret_configuration_paths`]: flare_im_core_capability_core::plugin::PluginManifest::secret_configuration_paths
+use crate::domain::model::JsonDocument;
 use aes_gcm::aead::{Aead, OsRng, Payload};
 use aes_gcm::{AeadCore, Aes256Gcm, KeyInit, Nonce};
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -136,16 +137,16 @@ impl PluginConfigCipher {
         if paths.is_empty() {
             return Ok(());
         }
-        let mut configuration = std::mem::take(&mut state.configuration);
-        let mut acknowledged = state.runtime_configuration.take();
+        let mut configuration = state.configuration.value();
+        let mut acknowledged = state.runtime_configuration.take().map(|c| c.value());
         for path in paths {
             self.seal_at(&mut configuration, path, String::new(), state)?;
             if let Some(acknowledged) = &mut acknowledged {
                 self.seal_at(acknowledged, path, String::new(), state)?;
             }
         }
-        state.configuration = configuration;
-        state.runtime_configuration = acknowledged;
+        state.configuration = configuration.into();
+        state.runtime_configuration = acknowledged.map(JsonDocument::from);
         Ok(())
     }
 
@@ -207,16 +208,16 @@ impl PluginConfigCipher {
     /// Replaces every envelope of both configurations with its value. An envelope that does not
     /// open is `Unavailable`: a missing key, or a stored row that was tampered with.
     pub fn open_state(&self, state: &mut AppPluginState) -> RegistryResult<()> {
-        let mut configuration = std::mem::take(&mut state.configuration);
-        let mut acknowledged = state.runtime_configuration.take();
+        let mut configuration = state.configuration.value();
+        let mut acknowledged = state.runtime_configuration.take().map(|c| c.value());
         let opened = self
             .open_at(&mut configuration, String::new(), state)
             .and_then(|()| match &mut acknowledged {
                 Some(value) => self.open_at(value, String::new(), state),
                 None => Ok(()),
             });
-        state.configuration = configuration;
-        state.runtime_configuration = acknowledged;
+        state.configuration = configuration.into();
+        state.runtime_configuration = acknowledged.map(JsonDocument::from);
         opened
     }
 
@@ -311,7 +312,7 @@ mod tests {
             revision: 1,
             enabled: false,
             configured: true,
-            configuration,
+            configuration: configuration.into(),
             secrets_from: None,
         }
         .applied_to(None)
@@ -330,16 +331,16 @@ mod tests {
         let keys = cipher(&key("k1", 1));
         let clear = json!({"apiKey": "s3cret", "limit": 5, "accounts": [{"token": "t", "id": 1}]});
         let mut row = state(clear.clone(), "b1");
-        row.runtime_configuration = Some(clear.clone());
+        row.runtime_configuration = Some(clear.clone().into());
         keys.seal_state(&mut row, &paths()).unwrap();
         let text =
             serde_json::to_string(&(&row.configuration, &row.runtime_configuration)).unwrap();
         assert!(!text.contains("s3cret"));
-        assert_eq!(row.configuration["limit"], json!(5));
-        assert_eq!(row.configuration["accounts"][0]["id"], json!(1));
+        assert_eq!(row.configuration.value()["limit"], json!(5));
+        assert_eq!(row.configuration.value()["accounts"][0]["id"], json!(1));
         keys.open_state(&mut row).unwrap();
-        assert_eq!(row.configuration, clear);
-        assert_eq!(row.runtime_configuration, Some(clear));
+        assert_eq!(row.configuration.value(), clear);
+        assert_eq!(row.runtime_configuration, Some(clear.into()));
     }
 
     #[test]
@@ -347,9 +348,9 @@ mod tests {
         let keys = cipher(&key("k1", 1));
         let mut row = state(json!({"apiKey": "s3cret"}), "b1");
         keys.seal_state(&mut row, &paths()).unwrap();
-        let mut elsewhere = state(row.configuration.clone(), "b2");
+        let mut elsewhere = state(row.configuration.value(), "b2");
         assert!(keys.open_state(&mut elsewhere).is_err());
-        let mut moved = state(json!({"limit": row.configuration["apiKey"]}), "b1");
+        let mut moved = state(json!({"limit": row.configuration.value()["apiKey"]}), "b1");
         assert!(keys.open_state(&mut moved).is_err());
     }
 
@@ -374,7 +375,7 @@ mod tests {
         let rotated = cipher(&format!("{},{}", key("k2", 2), key("k1", 1)));
         rotated.open_state(&mut row).unwrap();
         rotated.seal_state(&mut row, &paths()).unwrap();
-        assert_eq!(row.configuration["apiKey"]["kid"], json!("k2"));
+        assert_eq!(row.configuration.value()["apiKey"]["kid"], json!("k2"));
         assert!(old.open_state(&mut row).is_err());
     }
 

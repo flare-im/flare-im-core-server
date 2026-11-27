@@ -6,6 +6,8 @@
 use flare_im_core_capability_core::plugin::PluginManifest;
 use serde_json::Value;
 
+use crate::domain::model::JsonDocument;
+
 use super::{AppPluginState, RuntimePatch, StateLifecycle};
 
 /// Attempts for one desired revision before the reconciler stops retrying it.
@@ -104,7 +106,7 @@ pub struct TenantDelivery {
     pub grant_id: String,
     pub revision: u64,
     pub manifest_digest: String,
-    pub configuration: Value,
+    pub configuration: JsonDocument,
     pub configuration_digest: String,
     pub enabled: bool,
     pub valid_until_ms: i64,
@@ -202,7 +204,7 @@ impl ReconcileRow {
         &self,
         target: Target,
         deployment_id: &str,
-        effective: &Value,
+        effective: &JsonDocument,
         digest_of: impl Fn(&Value) -> Option<String>,
     ) -> Option<TenantDelivery> {
         let state = &self.state;
@@ -229,7 +231,7 @@ impl ReconcileRow {
             revision: revision as u64,
             manifest_digest: state.manifest_digest.clone(),
             configuration: configuration.clone(),
-            configuration_digest: digest_of(configuration)?,
+            configuration_digest: digest_of(&configuration.value())?,
             enabled,
             // Hosts reject a lease beyond their own now + the maximum, and `now_ms` is the
             // database clock.
@@ -370,7 +372,7 @@ mod tests {
             revision: 3,
             enabled: true,
             configured: true,
-            configuration: json!({"limit": 5}),
+            configuration: json!({"limit": 5}).into(),
             secrets_from: None,
         }
         .applied_to(None)
@@ -383,7 +385,7 @@ mod tests {
         state.runtime_revision = 3;
         state.runtime_enabled = true;
         state.runtime_healthy_until_ms = NOW + 200_000;
-        state.runtime_configuration = Some(json!({"limit": 4}));
+        state.runtime_configuration = Some(json!({"limit": 4}).into());
         change(&mut state);
         ReconcileRow {
             state,
@@ -398,7 +400,7 @@ mod tests {
     }
 
     fn delivery(row: &ReconcileRow, target: Target) -> TenantDelivery {
-        row.delivery(target, "d1", &json!({"limit": 5}), digest)
+        row.delivery(target, "d1", &json!({"limit": 5}).into(), digest)
             .unwrap()
     }
 
@@ -521,7 +523,7 @@ mod tests {
         assert_eq!(waiting.target(), Target::Acknowledged);
         let sent = delivery(&waiting, Target::Acknowledged);
         assert_eq!(sent.revision, 3);
-        assert_eq!(sent.configuration, json!({"limit": 4}));
+        assert_eq!(sent.configuration, json!({"limit": 4}).into());
     }
 
     #[test]
@@ -547,7 +549,10 @@ mod tests {
             .after(Target::Desired, &sent, &Outcome::Acknowledged)
             .apply(&mut state);
         assert_eq!(state.runtime_revision, 4);
-        assert_eq!(state.runtime_configuration, Some(json!({"limit": 5})));
+        assert_eq!(
+            state.runtime_configuration,
+            Some(json!({"limit": 5}).into())
+        );
         assert_eq!(state.runtime_healthy_until_ms, NOW + HEALTH_LEASE_MS);
         assert_eq!(state.runtime_enabled_digest.as_deref(), Some("sha256:d"));
     }

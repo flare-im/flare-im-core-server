@@ -537,7 +537,7 @@ async fn invoke_once(
             user_id: (!user_id.is_empty()).then_some(user_id.as_str()),
             request_id: &request_id,
             trace_id: ctx.trace_id(),
-            payload: req.payload.as_ref().unwrap_or(&Value::Null),
+            payload: req.payload.as_ref().unwrap_or(&Value::Null).into(),
             ticket,
             reauthentication_proof: None,
         },
@@ -598,7 +598,7 @@ pub(crate) fn plugin_answer(call: &PluginCall<'_>, reply: PluginReply) -> Plugin
             call.request_id,
             call.plugin_id,
             call.operation,
-            data,
+            data.value(),
         )),
         PluginReply::Rejected {
             error_code,

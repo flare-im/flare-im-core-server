@@ -307,12 +307,11 @@ mod read_ack_admission_tests {
     };
     use crate::domain::service::EventDomainService;
     use crate::domain::service::event_domain_service::SequenceAllocatorPort;
+    use crate::infrastructure::test_support::{RecordingPushRepository, verified_ctx};
     use flare_im_core_contracts::Ctx;
-    use flare_im_core_message_pipeline::{ConversationType, PushRepository};
+    use flare_im_core_message_pipeline::ConversationType;
     use flare_im_server_runtime::error::{FlareError, Result};
-    use flare_proto::common::{
-        Event, EventType, Message, PushEnvelope, ReadReceiptEvent, event::Payload,
-    };
+    use flare_proto::common::{Event, EventType, Message, ReadReceiptEvent, event::Payload};
     use std::collections::HashMap;
     use std::future::Future;
     use std::pin::Pin;
@@ -320,85 +319,6 @@ mod read_ack_admission_tests {
     use std::sync::{Arc, Mutex};
 
     const SINGLE_CHAT: &str = "1ADW0CVC4ESXQ0046R";
-
-    /// Captures what reaches the MQ boundary; `fail_publish` simulates a fanout outage.
-    #[derive(Default)]
-    struct RecordingPushRepository {
-        published: Mutex<Vec<(Event, Vec<String>)>>,
-        fail_publish: AtomicBool,
-    }
-
-    impl PushRepository for RecordingPushRepository {
-        async fn publish_message(
-            &self,
-            _ctx: &Ctx,
-            _message: Message,
-            _recipient_user_ids: Vec<String>,
-            _conversation_id: String,
-            _large_conversation: bool,
-        ) -> Result<()> {
-            unreachable!("event handling never publishes messages")
-        }
-
-        async fn publish_event(
-            &self,
-            _ctx: &Ctx,
-            event: Event,
-            recipient_user_ids: Vec<String>,
-            _conversation_id: String,
-        ) -> Result<()> {
-            if self.fail_publish.load(Ordering::SeqCst) {
-                return Err(FlareError::system("injected fanout outage"));
-            }
-            self.published
-                .lock()
-                .expect("published lock poisoned")
-                .push((event, recipient_user_ids));
-            Ok(())
-        }
-
-        async fn persistence_only_message(
-            &self,
-            _ctx: &Ctx,
-            _message: Message,
-            _conversation_id: String,
-        ) -> Result<()> {
-            unreachable!("event handling never persists messages")
-        }
-
-        async fn persistence_only_event(
-            &self,
-            _ctx: &Ctx,
-            _event: Event,
-            _conversation_id: String,
-        ) -> Result<()> {
-            unreachable!("durable events go through publish_event")
-        }
-
-        async fn push_only_message(
-            &self,
-            _ctx: &Ctx,
-            _message: Message,
-            _recipient_user_ids: Vec<String>,
-            _conversation_id: String,
-        ) -> Result<()> {
-            unreachable!("event handling never pushes messages")
-        }
-
-        async fn push_only_event(
-            &self,
-            _ctx: &Ctx,
-            _event: Event,
-            _recipient_user_ids: Vec<String>,
-            _conversation_id: String,
-        ) -> Result<()> {
-            unreachable!("durable events go through publish_event")
-        }
-
-        async fn publish_push_envelope(&self, _ctx: &Ctx, _envelope: PushEnvelope) -> Result<()> {
-            unreachable!("event handling never publishes push envelopes")
-        }
-    }
 
     #[derive(Default)]
     struct CountingSequenceAllocator {
@@ -657,15 +577,7 @@ mod read_ack_admission_tests {
                 request_id,
             ))
             .unwrap();
-        let mut carrier = tonic::Request::new(());
-        carrier
-            .metadata_mut()
-            .insert("x-flare-ctx", token.parse().unwrap());
-        flare_im_server_runtime::grpc::middleware::signed_context::verify_signed_context_metadata(
-            carrier.metadata(),
-            &verifier,
-        )
-        .unwrap()
+        verified_ctx(&token, &verifier)
     }
 
     /// Capability publishes plugin shared state with its own signed system context.
@@ -700,15 +612,10 @@ mod read_ack_admission_tests {
                 .with_roles(vec![STATE_PUBLISH_ROLE.into()]),
             )
             .unwrap();
-        let mut carrier = tonic::Request::new(());
-        carrier
-            .metadata_mut()
-            .insert("x-flare-ctx", token.parse().unwrap());
-        flare_im_server_runtime::grpc::middleware::signed_context::verify_signed_context_metadata(
-            carrier.metadata(),
+        verified_ctx(
+            &token,
             &flare_im_server_runtime::SignedContextVerifier::from_key_set(keys),
         )
-        .unwrap()
     }
 
     /// The event route builds from a client `ReadAck`.

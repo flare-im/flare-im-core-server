@@ -119,7 +119,7 @@ fn resolve_one(
     if !acknowledged {
         return None;
     }
-    let configuration = state.runtime_configuration.as_ref()?;
+    let configuration = state.runtime_configuration.as_ref()?.value();
     let deployment = deployments.get(state.deployment_id.as_deref()?)?;
     if deployment.plugin_id != grant.plugin_id
         || deployment.plugin_version != grant.plugin_version
@@ -137,11 +137,11 @@ fn resolve_one(
     if !enabled && !suspended && !has_recovery_surface(manifest) {
         return None;
     }
-    let digest = configuration_digest(configuration).ok()?;
+    let digest = configuration_digest(&configuration).ok()?;
     if state.runtime_configuration_digest.as_deref() != Some(digest.as_str()) {
         return None;
     }
-    let client_configuration = match manifest.client_visible_configuration(configuration) {
+    let client_configuration = match manifest.client_visible_configuration(&configuration) {
         Ok(visible) => visible,
         Err(_) => {
             tracing::warn!(

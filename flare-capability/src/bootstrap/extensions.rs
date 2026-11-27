@@ -3,8 +3,8 @@
 //! The open build adds nothing, and routed plugin service calls (`plugin.service.dispatch`) are
 //! then refused. A deployment that hosts plugin services links a router and passes its factory
 //! here; Core still owns admission and keys, the router only receives them.
-use crate::application::handlers::service_directory::ServiceDirectory;
 use crate::domain::repository::service_dispatch::PluginServiceDispatch;
+use crate::interface::grpc::service_directory::ServiceDirectory;
 use flare_im_core_capability_core::plugin::invocation::{
     PluginCallSigner, PluginCallVerifier, PluginRuntimeVerifier,
 };

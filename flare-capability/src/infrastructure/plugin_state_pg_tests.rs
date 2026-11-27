@@ -6,8 +6,10 @@
 //!
 //! Needs `FLARE_CORE_PLUGIN_STATE_TEST_DATABASE_URL`: a disposable database whose name starts with
 //! `flare_c2_`, initialized with `initial/schema.sql`. Ignored by default (`cargo test -- --ignored`).
-use super::plugin_state::tests::{POLL_MANIFEST, poll_snapshot};
-use super::plugin_state::{PluginStateMetrics, PluginStatePublisher, PublishScope, PublishSource};
+use crate::application::handlers::plugin_state::tests::{POLL_MANIFEST, poll_snapshot};
+use crate::application::handlers::plugin_state::{
+    PluginStateMetrics, PluginStatePublisher, PublishScope, PublishSource,
+};
 use crate::domain::repository::plugin_state::PluginStateEventSink;
 use crate::infrastructure::adapters::plugin_state_events::{
     plugin_state_event, verified_publisher_context,

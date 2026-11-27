@@ -468,13 +468,45 @@ pub struct MediaOperation {
     pub r#type: String,
 
     /// 操作参数
-    pub parameters: std::collections::HashMap<String, serde_json::Value>,
+    pub parameters: std::collections::HashMap<String, MediaOperationParam>,
 
     /// 输出格式
     pub output_format: Option<String>,
 
     /// 质量参数
     pub quality: Option<String>,
+}
+
+/// 媒体处理操作的一个参数值。
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub enum MediaOperationParam {
+    Int(i64),
+    Float(f64),
+    Text(String),
+}
+
+impl MediaOperationParam {
+    pub fn as_i64(&self) -> Option<i64> {
+        match self {
+            Self::Int(v) => Some(*v),
+            _ => None,
+        }
+    }
+
+    pub fn as_f64(&self) -> Option<f64> {
+        match self {
+            Self::Float(v) => Some(*v),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(&self) -> Option<&str> {
+        match self {
+            Self::Text(v) => Some(v),
+            _ => None,
+        }
+    }
 }
 
 /// 媒体处理结果

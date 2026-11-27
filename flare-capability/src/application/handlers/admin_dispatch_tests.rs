@@ -3,18 +3,14 @@ use crate::application::handlers::plugin_state::PluginStatePublisher;
 use crate::application::handlers::plugin_state::tests::{
     MemoryBindings, POLL_MANIFEST, RecordingSink, poll_snapshot, publisher, with_manifest,
 };
-use crate::application::handlers::plugin_test_server::PluginServer;
 use crate::domain::repository::PluginAuthorizationReader;
-use ed25519_dalek::{
-    SigningKey,
-    pkcs8::{EncodePrivateKey, EncodePublicKey},
+use crate::infrastructure::adapters::plugin_test_server::PluginServer;
+use crate::infrastructure::staff_test_support::{
+    staff_context_metadata, with_reauthentication_proof,
 };
 use flare_im_core_capability_core::plugin::PluginManifest;
 use flare_im_core_capability_core::plugin::invocation::{PluginCallSigner, PluginCallVerifier};
 use flare_im_core_capability_core::plugin::runtime::PluginRuntimeSnapshot;
-use flare_im_server_runtime::{
-    SignedActorType, SignedContextIdentity, SignedContextSigner, SignedContextVerifier,
-};
 use serde_json::json;
 use std::sync::Mutex;
 
@@ -230,49 +226,6 @@ fn staff_attempt_scoped(
     .unwrap()
 }
 
-/// The gateway-signed Staff `x-flare-ctx` of one attempt for `app-a`, as admin-gateway forwards
-/// it, and the verifier the admin RPCs check it with (Staff pinned to `kid=gateway`).
-pub(crate) fn staff_context_metadata(
-    staff_id: &str,
-    permission: &str,
-    reason: Option<&str>,
-    request_id: &str,
-    member_organization: Option<&str>,
-    target_organization: Option<&str>,
-) -> (tonic::metadata::MetadataMap, SignedContextVerifier) {
-    let key = SigningKey::from_bytes(&[61; 32]);
-    let signer = SignedContextSigner::from_private_key(
-        key.to_pkcs8_pem(Default::default()).unwrap().as_str(),
-    )
-    .unwrap()
-    .with_kid("gateway")
-    .unwrap();
-    let verifier = SignedContextVerifier::from_public_key(
-        &key.verifying_key()
-            .to_public_key_pem(Default::default())
-            .unwrap(),
-    )
-    .unwrap()
-    .require_staff_kid(["gateway"]);
-    let mut identity =
-        SignedContextIdentity::new(SignedActorType::Staff, staff_id, "app-a", request_id)
-            .with_staff_grant(
-                member_organization.map(str::to_owned),
-                Some(permission.into()),
-                1,
-            );
-    if let Some(target) = target_organization {
-        identity = identity.with_organization_scope(target);
-    }
-    if let Some(reason) = reason {
-        identity = identity.with_reason(reason);
-    }
-    let token = signer.sign(&identity).unwrap();
-    let mut metadata = tonic::metadata::MetadataMap::new();
-    metadata.insert("x-flare-ctx", token.parse().unwrap());
-    (metadata, verifier)
-}
-
 pub(crate) struct Harness {
     pub(crate) routes: Arc<PluginRouteBook>,
     pub(crate) plugin: PluginServer,
@@ -477,7 +430,6 @@ async fn organization_operations_require_signed_scope_matching_the_projected_own
 
 #[tokio::test]
 async fn staff_reauthentication_reaches_only_transport_metadata_and_never_json_input() {
-    use flare_im_core_capability_core::plugin::staff_reauth::STAFF_REAUTH_HEADER;
     let h = harness().await;
     let ordinary = staff(READ);
     dispatch_admin(
@@ -494,12 +446,8 @@ async fn staff_reauthentication_reaches_only_transport_metadata_and_never_json_i
     .await
     .unwrap();
     assert_eq!(h.plugin.calls()[0].reauthentication_proof, None);
-    let mut metadata = tonic::metadata::MetadataMap::new();
     let proof = "header.payload.signature";
-    metadata.insert(STAFF_REAUTH_HEADER, proof.parse().unwrap());
-    let caller = staff(READ)
-        .with_reauthentication_metadata(&metadata)
-        .unwrap();
+    let caller = with_reauthentication_proof(staff(READ), proof);
     dispatch_admin(
         &caller,
         &h.routes,

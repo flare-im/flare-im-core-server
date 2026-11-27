@@ -7,6 +7,7 @@ pub mod extensions;
 pub mod hooks;
 pub mod realtime;
 pub mod resource_bridge;
+pub mod service_directory;
 pub mod shared;
 pub mod tenant_notice;
 pub mod tenant_projection;

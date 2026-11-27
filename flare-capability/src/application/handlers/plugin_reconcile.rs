@@ -23,6 +23,7 @@ use serde_json::Value;
 use tokio::sync::Notify;
 use tokio::time::Instant;
 
+use crate::domain::model::JsonDocument;
 use crate::domain::plugin::reconcile::{HEALTH_LEASE_MS, bounded_reason, check_protocols};
 use crate::domain::plugin::{
     AppPluginState, DeploymentFilter, Outcome, PluginDeploymentRecord, PluginRegistryError,
@@ -274,7 +275,9 @@ impl PluginReconciler {
     async fn reconcile(&self, row: &ReconcileRow, deadline: Instant) -> RegistryResult<bool> {
         let state = &row.state;
         let manifest = self.repository.manifest(&state.manifest_digest).await?;
-        let effective = manifest.effective_configuration(&state.configuration, &state.features);
+        let effective = JsonDocument::from(
+            manifest.effective_configuration(&state.configuration.value(), &state.features),
+        );
         let deployment = self.deployment_of(state).await?;
         let target = row.target();
         let bound = deployment.as_ref().map_or("", |d| d.deployment_id.as_str());
@@ -370,7 +373,8 @@ impl PluginReconciler {
             ));
         }
         let manifest = self.repository.manifest(&state.manifest_digest).await?;
-        let configuration = manifest.effective_configuration(&state.configuration, &state.features);
+        let configuration =
+            manifest.effective_configuration(&state.configuration.value(), &state.features);
         let digest = configuration_digest(&configuration)
             .map_err(|_| PluginRegistryError::Invalid("invalid configuration".into()))?;
         let delivery = disabled_delivery(&state, &deployment, revision, configuration, digest);
@@ -459,7 +463,7 @@ fn disabled_delivery(
         grant_id: state.binding_id.clone(),
         revision: revision as u64,
         manifest_digest: deployment.manifest_digest.clone(),
-        configuration,
+        configuration: configuration.into(),
         configuration_digest,
         enabled: false,
         valid_until_ms: chrono::Utc::now().timestamp_millis() + MIGRATION_LEASE_MS,

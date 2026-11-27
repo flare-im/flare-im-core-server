@@ -1,7 +1,5 @@
 use crate::{
-    application::handlers::{
-        PluginRouteBook, resource_bridge::ResourceBridge, service_directory::ServiceDirectory,
-    },
+    application::handlers::{PluginRouteBook, resource_bridge::ResourceBridge},
     bootstrap::extensions::{ServiceDispatchFactory, ServiceDispatchParts},
     domain::capability::CapabilityPolicyBackend,
     domain::repository::realtime_delivery::RealtimePacketDelivery,
@@ -12,6 +10,7 @@ use crate::{
         },
         persistence::postgres_resource_budget::PostgresResourceBudget,
     },
+    interface::grpc::service_directory::ServiceDirectory,
     interface::grpc::{realtime::RealtimeGrpcServer, resource_bridge::PluginHostBridgeGrpc},
 };
 use flare_im_core_capability_core::plugin::invocation::PluginRuntimeVerifier;

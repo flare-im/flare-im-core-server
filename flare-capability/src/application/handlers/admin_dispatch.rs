@@ -392,7 +392,7 @@ async fn call_admin_plugin(
                 user_id: None,
                 request_id: &staff.request_id,
                 trace_id: &trace_id,
-                payload: &request.input,
+                payload: (&request.input).into(),
                 ticket,
                 reauthentication_proof: staff.reauthentication_proof(),
             },

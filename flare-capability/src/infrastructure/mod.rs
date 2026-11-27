@@ -5,3 +5,7 @@ pub mod capability;
 pub mod config;
 pub mod hook_retention;
 pub mod persistence;
+#[cfg(test)]
+mod plugin_state_pg_tests;
+#[cfg(test)]
+pub(crate) mod staff_test_support;

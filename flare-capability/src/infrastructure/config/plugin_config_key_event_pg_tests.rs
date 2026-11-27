@@ -85,13 +85,13 @@ async fn event_activation_secret_record_delivery_keeps_the_accepted_backlog() {
         revision: 1,
         enabled: true,
         configured: true,
-        configuration: json!({"apiKey":"dummy-acceptance-secret"}),
+        configuration: json!({"apiKey":"dummy-acceptance-secret"}).into(),
         secrets_from: None,
     };
     let now = chrono::Utc::now().timestamp_millis();
     sqlx::query("INSERT INTO plugin_deployments(deployment_id,plugin_id,plugin_version,manifest_digest,artifact_digest,grpc_authority,healthy_until_ms) VALUES('dep','observer','1.0.0',$1,$2,'http://127.0.0.1:1',$3)").bind(&digest).bind(format!("sha256:{}","a".repeat(64))).bind(now+60000).execute(pool.as_ref()).await.unwrap();
     let initial = registry.put_config(&desired, None).await.unwrap();
-    let config_digest = configuration_digest(&desired.configuration).unwrap();
+    let config_digest = configuration_digest(&desired.configuration.value()).unwrap();
     registry
         .record_delivery(
             &initial,

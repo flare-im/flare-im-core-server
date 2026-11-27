@@ -22,13 +22,12 @@ impl PluginEventDeliveryPort for PluginEventGrpcAdapter {
         timeout: Duration,
     ) -> Result<(), PluginEventDeliveryError> {
         tokio::time::timeout(timeout, async {
-            let mut client = ExtensionPluginServiceClient::connect(
-                delivery.grpc_authority.to_string(),
-            )
-            .await
-            .map_err(|_| PluginEventDeliveryError::Unavailable)?
-            .max_encoding_message_size(MAX_EVENT_BYTES + 4096)
-            .max_decoding_message_size(8192);
+            let mut client =
+                ExtensionPluginServiceClient::connect(delivery.grpc_authority.to_string())
+                    .await
+                    .map_err(|_| PluginEventDeliveryError::Unavailable)?
+                    .max_encoding_message_size(MAX_EVENT_BYTES + 4096)
+                    .max_decoding_message_size(8192);
             let mut request = tonic::Request::new(GenericRequest {
                 operation: delivery.operation.to_string(),
                 request_id: delivery.event_id.to_string(),

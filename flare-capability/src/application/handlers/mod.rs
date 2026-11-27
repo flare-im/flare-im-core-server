@@ -22,10 +22,6 @@ pub mod plugin_card;
 pub mod plugin_reconcile;
 mod plugin_route_book;
 pub mod plugin_state;
-#[cfg(test)]
-mod plugin_state_pg_tests;
-#[cfg(test)]
-mod plugin_test_server;
 pub mod resource_bridge;
 #[cfg(test)]
 mod resource_bridge_realtime_tests;
@@ -33,5 +29,4 @@ mod resource_bridge_realtime_tests;
 pub(crate) mod resource_bridge_tests;
 #[cfg(test)]
 mod resource_bridge_write_tests;
-pub mod service_directory;
 pub mod tenant_notice_relay;

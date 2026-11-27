@@ -19,6 +19,8 @@ pub(crate) struct RecordedCall {
     pub operation: String,
     pub ticket: String,
     pub reauthentication_proof: Option<String>,
+    /// Whether the call carried a Core signed context (`x-flare-ctx`) header.
+    pub signed_context_header: bool,
     pub payload: Value,
     pub metadata: std::collections::HashMap<String, String>,
 }
@@ -55,6 +57,7 @@ impl ExtensionPluginService for Endpoint {
             .get(flare_im_core_capability_core::plugin::staff_reauth::STAFF_REAUTH_HEADER)
             .and_then(|v| v.to_str().ok())
             .map(str::to_owned);
+        let signed_context_header = request.metadata().get("x-flare-ctx").is_some();
         let body = request.into_inner();
         let payload: Value = body
             .payload
@@ -65,6 +68,7 @@ impl ExtensionPluginService for Endpoint {
             operation: body.operation.clone(),
             ticket,
             reauthentication_proof,
+            signed_context_header,
             payload: payload.clone(),
             metadata: body.metadata.clone(),
         });

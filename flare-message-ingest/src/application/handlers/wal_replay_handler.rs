@@ -722,14 +722,7 @@ mod tests {
                 .with_roles(vec![SYSTEM_MESSAGE_SCOPE.into()]),
             )
             .unwrap();
-        let mut r = tonic::Request::new(());
-        flare_im_server_runtime::set_signed_context_token(&mut r, &token).unwrap();
-        let ctx =
-            flare_im_server_runtime::grpc::middleware::signed_context::verify_signed_context_metadata(
-                r.metadata(),
-                &verifier,
-            )
-            .unwrap();
+        let ctx = crate::infrastructure::test_support::verified_ctx(&token, &verifier);
         let mut message = pending_text("signed-machine", "tenant-a").message;
         message.server_id = "signed-machine".into();
         message.sender_id = "service-a".into();

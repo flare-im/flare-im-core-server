@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 pub mod client_policy;
 pub mod hook_execution;
+pub mod json_document;
 pub mod tenant_notice;
 pub mod tenant_projection;
 pub mod tenant_runtime;
@@ -22,6 +23,7 @@ pub use hook_execution::{
     HookExecutionFilter, HookExecutionScope, HookExecutionStatistics, HookExecutionTimeRange,
     MAX_QUERY_TIME_MILLIS, StoredHookExecution,
 };
+pub use json_document::JsonDocument;
 pub use tenant_notice::{NoticeDenied, NoticeOutcome, NoticePublishers};
 pub use tenant_projection::{
     TenantProjectionOutcome, TenantProjectionRecord, TenantProjectionValidationError,

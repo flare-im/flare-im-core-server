@@ -5,6 +5,8 @@ pub mod plugin_event_grpc;
 pub mod plugin_invocation_grpc;
 pub mod plugin_runtime;
 pub mod plugin_state_events;
+#[cfg(test)]
+pub(crate) mod plugin_test_server;
 pub mod realtime_push;
 pub mod redis_connection_builds;
 pub mod redis_tenant_notices;

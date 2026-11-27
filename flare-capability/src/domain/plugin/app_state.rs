@@ -8,11 +8,11 @@
 //! of both writers then describe one desired state.
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::domain::model::JsonDocument;
 use flare_im_core_capability_core::plugin::runtime::{
     BindingLifecycle, ProjectedBinding, configuration_digest,
 };
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
 use super::{PluginRegistryError, RegistryResult};
 
@@ -82,7 +82,7 @@ pub struct AppPluginState {
     pub revision: i64,
     pub enabled: bool,
     pub configured: bool,
-    pub configuration: Value,
+    pub configuration: JsonDocument,
     pub deployment_id: Option<String>,
     pub runtime_revision: i64,
     pub runtime_configuration_digest: Option<String>,
@@ -90,7 +90,7 @@ pub struct AppPluginState {
     pub runtime_healthy_until_ms: i64,
     pub runtime_error: Option<String>,
     pub runtime_error_detail: Option<String>,
-    pub runtime_configuration: Option<Value>,
+    pub runtime_configuration: Option<JsonDocument>,
     pub runtime_attempts: i32,
     pub runtime_next_attempt_ms: i64,
     pub runtime_enabled_digest: Option<String>,
@@ -170,7 +170,7 @@ pub struct DesiredAppState {
     pub revision: i64,
     pub enabled: bool,
     pub configured: bool,
-    pub configuration: Value,
+    pub configuration: JsonDocument,
     /// The binding whose stored secrets the configuration's masked values refer to, when it is not
     /// this one: an upgrade carries the configuration to a new binding of the same plugin.
     #[serde(default)]
@@ -185,7 +185,7 @@ impl DesiredAppState {
             ));
         }
         // An object within the configuration bound.
-        configuration_digest(&self.configuration)
+        configuration_digest(&self.configuration.value())
             .map(|_| ())
             .map_err(|_| PluginRegistryError::Invalid("invalid configuration".into()))
     }
@@ -258,7 +258,7 @@ pub struct RuntimePatch {
     pub runtime_healthy_until_ms: Option<i64>,
     pub runtime_error: Option<Option<String>>,
     pub runtime_error_detail: Option<Option<String>>,
-    pub runtime_configuration: Option<Option<Value>>,
+    pub runtime_configuration: Option<Option<JsonDocument>>,
     pub runtime_attempts: Option<i32>,
     pub runtime_next_attempt_ms: Option<i64>,
     pub runtime_enabled_digest: Option<Option<String>>,
@@ -326,7 +326,7 @@ mod tests {
             revision,
             enabled: true,
             configured: true,
-            configuration: json!({"a": 1}),
+            configuration: json!({"a": 1}).into(),
             secrets_from: None,
         }
     }
@@ -391,7 +391,7 @@ mod tests {
         assert!(!state.enabled);
         assert_eq!(state.runtime_attempts, 0);
         assert_eq!(state.runtime_error, None);
-        assert_eq!(state.configuration, json!({"a": 1}));
+        assert_eq!(state.configuration, json!({"a": 1}).into());
     }
 
     #[test]

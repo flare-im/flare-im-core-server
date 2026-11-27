@@ -112,12 +112,17 @@ impl PluginRegistryQueries {
                     manifest
                 }
             };
-            let delivered = manifest.effective_configuration(&state.configuration, &state.features);
+            let delivered =
+                manifest.effective_configuration(&state.configuration.value(), &state.features);
             let configuration_digest = configuration_digest(&delivered).ok();
             let paths = manifest.secret_configuration_paths();
-            mask_secrets(&mut state.configuration, &paths);
+            let mut configuration = state.configuration.value();
+            mask_secrets(&mut configuration, &paths);
+            state.configuration = configuration.into();
             if let Some(acknowledged) = &mut state.runtime_configuration {
-                mask_secrets(acknowledged, &paths);
+                let mut configuration = acknowledged.value();
+                mask_secrets(&mut configuration, &paths);
+                *acknowledged = configuration.into();
             }
             presented.push(PresentedAppState {
                 state,

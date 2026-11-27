@@ -3,6 +3,7 @@
 //! `plugin_registry_revisions`).
 use std::sync::Arc;
 
+use crate::domain::model::JsonDocument;
 use flare_im_core_capability_core::plugin::PluginManifest;
 use flare_im_core_capability_core::plugin::configuration::restore_secrets;
 use flare_im_core_capability_core::plugin::runtime::{
@@ -38,7 +39,7 @@ enum ConfigurationWrite {
 
 fn configuration_write(
     current: &Option<AppPluginState>,
-    next: &serde_json::Value,
+    next: &JsonDocument,
 ) -> ConfigurationWrite {
     if current
         .as_ref()
@@ -108,7 +109,7 @@ pub(super) fn state_row(row: &PgRow) -> Result<AppPluginState, sqlx::Error> {
         revision: row.try_get("revision")?,
         enabled: row.try_get("enabled")?,
         configured: row.try_get("configured")?,
-        configuration: row.try_get("configuration")?,
+        configuration: row.try_get::<serde_json::Value, _>("configuration")?.into(),
         deployment_id: row.try_get("deployment_id")?,
         runtime_revision: row.try_get("runtime_revision")?,
         runtime_configuration_digest: row.try_get("runtime_configuration_digest")?,
@@ -116,7 +117,9 @@ pub(super) fn state_row(row: &PgRow) -> Result<AppPluginState, sqlx::Error> {
         runtime_healthy_until_ms: row.try_get("runtime_healthy_until_ms")?,
         runtime_error: row.try_get("runtime_error")?,
         runtime_error_detail: row.try_get("runtime_error_detail")?,
-        runtime_configuration: row.try_get("runtime_configuration")?,
+        runtime_configuration: row
+            .try_get::<Option<serde_json::Value>, _>("runtime_configuration")?
+            .map(JsonDocument::from),
         runtime_attempts: row.try_get("runtime_attempts")?,
         runtime_next_attempt_ms: row.try_get("runtime_next_attempt_ms")?,
         runtime_enabled_digest: row.try_get("runtime_enabled_digest")?,
@@ -197,7 +200,7 @@ async fn store_state(
     .bind(state.revision)
     .bind(state.enabled)
     .bind(state.configured)
-    .bind(&state.configuration)
+    .bind(state.configuration.value())
     .bind(&state.deployment_id)
     .bind(state.runtime_revision)
     .bind(&state.runtime_configuration_digest)
@@ -205,7 +208,7 @@ async fn store_state(
     .bind(state.runtime_healthy_until_ms)
     .bind(&state.runtime_error)
     .bind(&state.runtime_error_detail)
-    .bind(&state.runtime_configuration)
+    .bind(state.runtime_configuration.as_ref().map(JsonDocument::value))
     .bind(state.runtime_attempts)
     .bind(state.runtime_next_attempt_ms)
     .bind(&state.runtime_enabled_digest)
@@ -529,12 +532,14 @@ impl PostgresPluginRegistry {
         };
         let stored = source.as_ref().or(current.as_ref());
         let mut desired = desired.clone();
+        let mut configuration = desired.configuration.value();
         restore_secrets(
-            &mut desired.configuration,
-            stored.map(|state| &state.configuration),
+            &mut configuration,
+            stored.map(|state| state.configuration.value()).as_ref(),
             &manifest.secret_configuration_paths(),
         )
         .map_err(|_| PluginRegistryError::Invalid("a masked secret has no stored value".into()))?;
+        desired.configuration = configuration.into();
         Ok(desired)
     }
 

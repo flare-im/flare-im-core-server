@@ -13,6 +13,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
+use crate::domain::model::JsonDocument;
 use flare_im_core_capability_core::plugin::PluginManifest;
 use flare_im_core_capability_core::plugin::authorization::TenantPluginGrant;
 use flare_im_core_capability_core::plugin::manifest::PluginKind;
@@ -21,7 +22,6 @@ use flare_im_core_capability_core::plugin::runtime::{
     digest_bytes,
 };
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
 
 use super::{
     AppPluginState, ApprovedGrant, NewPluginVersion, PluginRegistryError, RegistryResult,
@@ -50,12 +50,8 @@ pub struct DevRegistration {
     pub manifest_json: String,
     pub deployment_id: String,
     pub grpc_authority: String,
-    #[serde(default = "empty_configuration")]
-    pub configuration: Value,
-}
-
-fn empty_configuration() -> Value {
-    Value::Object(Map::new())
+    #[serde(default = "JsonDocument::empty_object")]
+    pub configuration: JsonDocument,
 }
 
 /// A registration checked against its manifest.
@@ -65,7 +61,7 @@ pub struct DevRelease {
     pub binding_id: String,
     pub version: NewPluginVersion,
     pub deployment: PluginDeployment,
-    pub configuration: Value,
+    pub configuration: JsonDocument,
 }
 
 impl DevRegistration {
@@ -95,7 +91,8 @@ impl DevRegistration {
         deployment.validate(&manifest, &digest).map_err(|_| {
             invalid("the deployment id, the process address or the runtime kind is invalid")
         })?;
-        configuration_digest(&self.configuration).map_err(|_| invalid("invalid configuration"))?;
+        configuration_digest(&self.configuration.value())
+            .map_err(|_| invalid("invalid configuration"))?;
         Ok(DevRelease {
             app_id: self.app_id,
             binding_id: binding_id(&manifest.plugin_id),
@@ -259,7 +256,7 @@ mod tests {
             manifest_json: "{}".into(),
             deployment_id: deployment_id.into(),
             grpc_authority: "http://127.0.0.1:7900".into(),
-            configuration: empty_configuration(),
+            configuration: JsonDocument::empty_object(),
         }
     }
 
@@ -302,6 +299,6 @@ mod tests {
             r#"{"appId":"201","manifestJson":"{}","deploymentId":"dev-a","grpcAuthority":"http://127.0.0.1:1"}"#,
         )
         .unwrap();
-        assert_eq!(input.configuration, empty_configuration());
+        assert_eq!(input.configuration, JsonDocument::empty_object());
     }
 }

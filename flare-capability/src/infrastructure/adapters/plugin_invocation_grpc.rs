@@ -1,6 +1,7 @@
 //! [`PluginInvocationPort`] over gRPC: one `ExtensionPluginService.Call` with the ticket in
 //! `x-flare-plugin-call` (and the staff reauthentication proof when present).
 
+use crate::domain::model::JsonDocument;
 use std::collections::HashMap;
 use std::time::Duration;
 
@@ -24,7 +25,7 @@ pub struct PluginInvocationGrpcAdapter;
 #[async_trait::async_trait]
 impl PluginInvocationPort for PluginInvocationGrpcAdapter {
     async fn invoke(&self, call: &PluginCall<'_>, timeout: Duration) -> Result<PluginReply> {
-        let payload = build_request_payload(call.payload)?;
+        let payload = build_request_payload(&call.payload);
         let channel = resolve_plugin_channel(call.grpc_authority)
             .await
             .map_err(|error| {
@@ -92,19 +93,17 @@ impl PluginInvocationPort for PluginInvocationGrpcAdapter {
                 error_message: response.error_message,
             });
         }
-        Ok(PluginReply::Completed(decode_response_payload(
-            response.payload,
-        )))
+        Ok(PluginReply::Completed(
+            decode_response_payload(response.payload).into(),
+        ))
     }
 }
 
-fn build_request_payload(payload: &Value) -> Result<prost_types::Any> {
-    let payload_json = serde_json::to_string(payload)
-        .map_err(|e| CapabilityError::System(format!("serialize request payload_json: {e}")))?;
-    Ok(prost_types::Any {
+fn build_request_payload(payload: &JsonDocument) -> prost_types::Any {
+    prost_types::Any {
         type_url: "type.googleapis.com/flare.capability.v1.PayloadJson".to_string(),
-        value: payload_json.into_bytes(),
-    })
+        value: payload.as_str().as_bytes().to_vec(),
+    }
 }
 
 fn decode_response_payload(payload: Option<prost_types::Any>) -> Value {
@@ -194,7 +193,7 @@ mod tests {
             user_id: None,
             request_id: "r1",
             trace_id: "",
-            payload: &Value::Null,
+            payload: Value::Null.into(),
             ticket: "ticket",
             reauthentication_proof: None,
         }

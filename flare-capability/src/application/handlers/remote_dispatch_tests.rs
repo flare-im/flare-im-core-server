@@ -3,17 +3,16 @@ use crate::application::handlers::dispatch_context;
 use crate::application::handlers::plugin_state::tests::{with_features, with_manifest};
 use crate::domain::capability::VerifiedDispatchOrigin;
 use crate::domain::repository::PluginAuthorizationReader;
+use crate::infrastructure::adapters::plugin_test_server::PluginServer;
 use crate::infrastructure::capability::InMemoryCapabilityGrants;
-use flare_grpc_proto::capability::GenericRequest;
 use flare_im_core_capability_core::plugin::{
     PluginManifest,
     authorization::TenantPluginGrant,
-    invocation::{PLUGIN_CALL_HEADER, PluginCallSigner, PluginCallVerifier},
+    invocation::{PluginCallSigner, PluginCallVerifier},
     runtime::*,
 };
 use flare_im_server_runtime::SignedActorType;
 use std::sync::Mutex;
-use tonic::{Request, Status};
 
 #[path = "remote_dispatch_tests/ui_catalog_tests.rs"]
 mod ui_catalog_tests;
@@ -231,68 +230,13 @@ async fn a_lapsed_projection_is_an_outage_not_an_uninstall() {
 
 #[tokio::test]
 async fn an_installed_plugin_needs_no_user_grant_and_the_emergency_switch_still_stops_it() {
-    use flare_grpc_proto::capability::{
-        GenericResponse,
-        extension_plugin_service_server::{ExtensionPluginService, ExtensionPluginServiceServer},
-    };
-    struct Endpoint {
-        verifier: PluginCallVerifier,
-    }
-    #[tonic::async_trait]
-    impl ExtensionPluginService for Endpoint {
-        async fn call(
-            &self,
-            request: Request<GenericRequest>,
-        ) -> std::result::Result<tonic::Response<GenericResponse>, Status> {
-            assert!(request.metadata().get("x-flare-ctx").is_none());
-            let token = request
-                .metadata()
-                .get(PLUGIN_CALL_HEADER)
-                .unwrap()
-                .to_str()
-                .unwrap();
-            let claims = self
-                .verifier
-                .verify(token, chrono::Utc::now().timestamp_millis())
-                .unwrap();
-            assert_eq!(claims.conversation_id.as_deref(), Some("conversation-1"));
-            assert_eq!(
-                (
-                    claims.tenant_id.as_str(),
-                    claims.actor_id.as_str(),
-                    claims.operation.as_str(),
-                    claims.request_id.as_str(),
-                    claims.deployment_id.as_str(),
-                    claims.grant_revision
-                ),
-                ("app-a", "u1", "example.echo.run", "r1", "echo-1", 2)
-            );
-            Ok(tonic::Response::new(GenericResponse {
-                ok: true,
-                request_id: claims.request_id,
-                ..Default::default()
-            }))
-        }
-    }
     let signer = Arc::new(PluginCallSigner::new("call".into(), [29; 32]).unwrap());
     let mut verifier = PluginCallVerifier::default();
     verifier.insert("call".into(), signer.public_key()).unwrap();
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let (stop, rx) = tokio::sync::oneshot::channel();
-    let server = tokio::spawn(
-        tonic::transport::Server::builder()
-            .add_service(ExtensionPluginServiceServer::new(Endpoint { verifier }))
-            .serve_with_incoming_shutdown(
-                tokio_stream::wrappers::TcpListenerStream::new(listener),
-                async {
-                    rx.await.ok();
-                },
-            ),
-    );
-    let reader = Arc::new(Projection(Mutex::new(Some(snapshot(format!(
-        "http://{addr}"
-    ))))));
+    let plugin = PluginServer::start(Arc::new(|_, _| Ok(serde_json::Value::Null))).await;
+    let reader = Arc::new(Projection(Mutex::new(Some(snapshot(
+        plugin.authority.clone(),
+    )))));
     let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter)).with_runtime_authorization(reader, Some(signer)));
     let ctx = identity(SignedActorType::User);
     let policy = policy();
@@ -308,8 +252,23 @@ async fn an_installed_plugin_needs_no_user_grant_and_the_emergency_switch_still_
         plugin_code(&result),
         Some(flare_im_core_service_kit::plugin_platform::PLUGIN_DISABLED)
     );
-    stop.send(()).unwrap();
-    server.await.unwrap().unwrap();
+    let calls = plugin.calls();
+    assert!(!calls[0].signed_context_header);
+    let claims = verifier
+        .verify(&calls[0].ticket, chrono::Utc::now().timestamp_millis())
+        .unwrap();
+    assert_eq!(claims.conversation_id.as_deref(), Some("conversation-1"));
+    assert_eq!(
+        (
+            claims.tenant_id.as_str(),
+            claims.actor_id.as_str(),
+            claims.operation.as_str(),
+            claims.request_id.as_str(),
+            claims.deployment_id.as_str(),
+            claims.grant_revision
+        ),
+        ("app-a", "u1", "example.echo.run", "r1", "echo-1", 2)
+    );
 }
 
 fn identity(actor: SignedActorType) -> Ctx {

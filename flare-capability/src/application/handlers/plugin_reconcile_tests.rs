@@ -76,7 +76,7 @@ fn an_answer_for_another_state_is_not_an_acknowledgement() {
         grant_id: "b1".into(),
         revision: 3,
         manifest_digest: "sha256:m".into(),
-        configuration: serde_json::json!({}),
+        configuration: serde_json::json!({}).into(),
         configuration_digest: "sha256:c".into(),
         enabled: true,
         valid_until_ms: 1,
@@ -107,7 +107,7 @@ fn a_migration_disable_carries_the_approved_set_of_its_revision() {
         revision: 3,
         enabled: true,
         configured: true,
-        configuration: serde_json::json!({}),
+        configuration: serde_json::json!({}).into(),
         secrets_from: None,
     }
     .applied_to(None)
