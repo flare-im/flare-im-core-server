@@ -1,11 +1,6 @@
 //! 出站端口（防腐层）：由 `infrastructure` 实现，对接 Conversation / Storage Reader 等。
 #![allow(async_fn_in_trait)] // 内部端口，由具体类型实现并 `Send`；与仓库 Rust 2024 异步 trait 风格一致。
 
-use flare_grpc_proto::conversation::{
-    ConversationBootstrapRequest, CreateConversationRequest, CreateConversationResponse,
-    GetConversationDetailRequest, ListConversationParticipantsRequest,
-    UpdateConversationUserSettingsRequest, UpdateCursorRequest,
-};
 use flare_im_core_contracts::Ctx;
 use flare_im_server_runtime::error::FlareError;
 use flare_proto::Message;
@@ -17,45 +12,92 @@ use crate::domain::model::{
     SyncCursor,
 };
 
+/// 会话 bootstrap 的取数范围：客户端游标与最近消息由同步编排自己处理，不下推给会话服务。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BootstrapScope {
+    pub device_id: String,
+    /// 只取这之后更新过的会话（毫秒）；0 = 全量。
+    pub updated_after_ms: i64,
+    pub max_conversations: i32,
+}
+
+/// 把某设备在某会话上的同步游标推进到 `sync_seq`。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CursorAdvance {
+    pub conversation_id: String,
+    pub sync_seq: i64,
+    pub device_id: String,
+}
+
+/// 成员分页查询；按会话服务的成员范围取（把会话从自己列表里隐藏的成员仍算成员）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParticipantPageQuery {
+    pub conversation_id: String,
+    /// 不透明游标，原样回传上一页的 `next_cursor`。
+    pub cursor: String,
+    pub limit: i32,
+    pub include_removed: bool,
+}
+
+/// 调用者本人在某会话上的设置补丁：`None` = 不修改。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UserSettingsPatch {
+    pub conversation_id: String,
+    pub is_pinned: Option<bool>,
+    pub is_muted: Option<bool>,
+    pub is_archived: Option<bool>,
+    pub draft: Option<String>,
+    pub base_settings_version: u64,
+    pub clear_history_through_seq: Option<u64>,
+    pub notify_all: Option<bool>,
+}
+
+/// 显式建群：成员已去重并含发起者。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EnsureConversation {
+    pub conversation_id: String,
+    pub conversation_type: i32,
+    pub business_type: String,
+    pub member_ids: Vec<String>,
+    pub channel_id: String,
+}
+
 /// 会话域在同步编排中需要的**原子**能力（经 gRPC：`ConversationReadService` + `ConversationManageService::UpdateCursor`）。
 /// 消息按 seq 拉取、事件流等由 `StorageReadPort` / `ConversationEventReadPort` 承担，不经会话聚合 RPC。
 pub trait ConversationSyncPort: Send + Sync {
     async fn conversation_bootstrap(
         &self,
         ctx: &Ctx,
-        req: ConversationBootstrapRequest,
+        scope: BootstrapScope,
     ) -> Result<ConversationBootstrap, FlareError>;
 
-    async fn update_sync_cursor(
-        &self,
-        ctx: &Ctx,
-        req: UpdateCursorRequest,
-    ) -> Result<(), FlareError>;
+    async fn update_sync_cursor(&self, ctx: &Ctx, advance: CursorAdvance)
+    -> Result<(), FlareError>;
 
     async fn conversation_detail(
         &self,
         ctx: &Ctx,
-        req: GetConversationDetailRequest,
+        conversation_id: &str,
     ) -> Result<Option<ConversationDetailPayload>, FlareError>;
 
     async fn list_conversation_participants(
         &self,
         ctx: &Ctx,
-        req: ListConversationParticipantsRequest,
+        query: ParticipantPageQuery,
     ) -> Result<ParticipantPage, FlareError>;
 
     async fn update_conversation_user_settings(
         &self,
         ctx: &Ctx,
-        req: UpdateConversationUserSettingsRequest,
+        patch: UserSettingsPatch,
     ) -> Result<Option<ConversationUserSettings>, FlareError>;
 
     /// 显式建群：服务端按请求(含 attributes["conversation_id"])创建/确保会话存在(幂等)。
     async fn create_conversation(
         &self,
         ctx: &Ctx,
-        req: CreateConversationRequest,
-    ) -> Result<CreateConversationResponse, FlareError>;
+        conversation: EnsureConversation,
+    ) -> Result<(), FlareError>;
 
     /// 调用者本人的用户级通知设置（会话服务的 `UserNotificationSettingsService`）。
     /// 同步编排不解释通知设置：返回编码好的客户端设置记录（不透明载荷）。

@@ -2,7 +2,9 @@ use super::*;
 use crate::domain::model::{
     ConversationBootstrap, ConversationDetailPayload, ConversationUserSettings,
 };
-use flare_grpc_proto::conversation::UpdateConversationUserSettingsRequest;
+use crate::domain::ports::{
+    BootstrapScope, CursorAdvance, EnsureConversation, ParticipantPageQuery, UserSettingsPatch,
+};
 use flare_im_server_runtime::context::Context;
 use std::sync::Mutex;
 
@@ -79,8 +81,8 @@ struct MockInfra {
     message_head: crate::domain::ports::StorageConversationMessageHead,
     message_queries: Mutex<Vec<MessageQuery>>,
     events_page: crate::domain::ports::QueryEventsPage,
-    updates: Mutex<Vec<UpdateCursorRequest>>,
-    settings_updates: Mutex<Vec<UpdateConversationUserSettingsRequest>>,
+    updates: Mutex<Vec<CursorAdvance>>,
+    settings_updates: Mutex<Vec<UserSettingsPatch>>,
     notification_settings_updates: Mutex<Vec<Vec<u8>>>,
     notification_settings_reads: Mutex<usize>,
     version_changes: Vec<crate::domain::ports::ConversationVersionChange>,
@@ -90,7 +92,7 @@ struct MockInfra {
     detail_queries: Mutex<Vec<(String, String, String)>>,
     head_queries: Mutex<Vec<String>>,
     batch_queries: Mutex<Vec<Vec<(String, i64)>>>,
-    participant_requests: Mutex<Vec<ListConversationParticipantsRequest>>,
+    participant_requests: Mutex<Vec<ParticipantPageQuery>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -106,16 +108,12 @@ impl ConversationSyncPort for MockInfra {
     async fn conversation_bootstrap(
         &self,
         _ctx: &Ctx,
-        _req: ConversationBootstrapRequest,
+        _scope: BootstrapScope,
     ) -> Result<ConversationBootstrap, FlareError> {
         Ok(self.bootstrap.clone())
     }
 
-    async fn update_sync_cursor(
-        &self,
-        _ctx: &Ctx,
-        req: UpdateCursorRequest,
-    ) -> Result<(), FlareError> {
+    async fn update_sync_cursor(&self, _ctx: &Ctx, req: CursorAdvance) -> Result<(), FlareError> {
         self.updates.lock().expect("updates lock").push(req);
         Ok(())
     }
@@ -123,12 +121,12 @@ impl ConversationSyncPort for MockInfra {
     async fn conversation_detail(
         &self,
         ctx: &Ctx,
-        req: flare_grpc_proto::conversation::GetConversationDetailRequest,
+        conversation_id: &str,
     ) -> Result<Option<ConversationDetailPayload>, FlareError> {
         let key = (
             snapshot_tenant(ctx)?,
             ctx.user_id().unwrap_or_default().to_string(),
-            req.conversation_id.clone(),
+            conversation_id.to_string(),
         );
         self.detail_queries
             .lock()
@@ -151,7 +149,7 @@ impl ConversationSyncPort for MockInfra {
             return Ok(None);
         }
         Ok(Some(ConversationDetailPayload {
-            conversation_id: req.conversation_id,
+            conversation_id: conversation_id.to_string(),
             encoded: Vec::new(),
         }))
     }
@@ -159,7 +157,7 @@ impl ConversationSyncPort for MockInfra {
     async fn list_conversation_participants(
         &self,
         _ctx: &Ctx,
-        req: ListConversationParticipantsRequest,
+        req: ParticipantPageQuery,
     ) -> Result<ParticipantPage, FlareError> {
         self.participant_requests.lock().unwrap().push(req.clone());
         Ok(ParticipantPage {
@@ -171,7 +169,7 @@ impl ConversationSyncPort for MockInfra {
     async fn update_conversation_user_settings(
         &self,
         _ctx: &Ctx,
-        req: UpdateConversationUserSettingsRequest,
+        req: UserSettingsPatch,
     ) -> Result<Option<ConversationUserSettings>, FlareError> {
         self.settings_updates
             .lock()
@@ -190,9 +188,9 @@ impl ConversationSyncPort for MockInfra {
     async fn create_conversation(
         &self,
         _ctx: &Ctx,
-        _req: flare_grpc_proto::conversation::CreateConversationRequest,
-    ) -> Result<flare_grpc_proto::conversation::CreateConversationResponse, FlareError> {
-        Ok(flare_grpc_proto::conversation::CreateConversationResponse { conversation: None })
+        _conversation: EnsureConversation,
+    ) -> Result<(), FlareError> {
+        Ok(())
     }
 
     async fn get_user_notification_settings(
@@ -432,10 +430,9 @@ async fn participant_sync_asks_for_the_member_scope() {
         .expect("participants");
     let requests = infra.participant_requests.lock().unwrap().clone();
     assert_eq!(requests.len(), 1);
-    assert_eq!(
-        requests[0].ext.get("members").map(String::as_str),
-        Some("1")
-    );
+    // 成员范围（ext members=1）由适配器固定加上，这里只核对查询本身。
+    assert_eq!(requests[0].conversation_id, "2AGROUP");
+    assert_eq!(requests[0].limit, 50);
 }
 
 #[tokio::test]

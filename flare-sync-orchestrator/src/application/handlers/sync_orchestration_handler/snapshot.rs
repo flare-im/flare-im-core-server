@@ -157,12 +157,8 @@ where
                     self.infra
                         .conversation_bootstrap(
                             ctx,
-                            ConversationBootstrapRequest {
-                                client_cursor_map: Default::default(),
-                                include_recent_messages: false,
-                                recent_message_limit: 0,
+                            BootstrapScope {
                                 device_id: String::new(),
-                                device_platform: String::new(),
                                 updated_after_ms,
                                 max_conversations: SNAPSHOT_BOOTSTRAP_MAX_CONVERSATIONS,
                             },

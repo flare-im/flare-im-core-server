@@ -6,8 +6,7 @@ use flare_grpc_proto::conversation::conversation_manage_service_client::Conversa
 use flare_grpc_proto::conversation::conversation_read_service_client::ConversationReadServiceClient;
 use flare_grpc_proto::conversation::user_notification_settings_service_client::UserNotificationSettingsServiceClient;
 use flare_grpc_proto::conversation::{
-    ConversationBootstrapRequest, CreateConversationRequest, CreateConversationResponse,
-    GetConversationDetailRequest, GetUserNotificationSettingsRequest,
+    ConversationBootstrapRequest, GetConversationDetailRequest, GetUserNotificationSettingsRequest,
     ListConversationParticipantsRequest, UpdateConversationUserSettingsRequest,
     UpdateCursorRequest, UpdateUserNotificationSettingsRequest,
 };
@@ -41,8 +40,9 @@ use crate::domain::model::{
     ConversationUserSettings, Participant, ParticipantPage,
 };
 use crate::domain::ports::{
-    ConversationEventReadPort, ConversationSyncPort, ConversationVersionChange,
-    ConversationVersionIndexPort, QueryEventsPage, StorageConversationMessageHead, StorageReadPort,
+    BootstrapScope, ConversationEventReadPort, ConversationSyncPort, ConversationVersionChange,
+    ConversationVersionIndexPort, CursorAdvance, EnsureConversation, ParticipantPageQuery,
+    QueryEventsPage, StorageConversationMessageHead, StorageReadPort, UserSettingsPatch,
 };
 
 /// 下游请求：调用方元数据，另把入站验过签的 `x-flare-ctx` 原样转发。会话与 Storage Reader 的
@@ -301,8 +301,17 @@ impl ConversationSyncPort for GrpcSyncAdapters {
     async fn conversation_bootstrap(
         &self,
         ctx: &Ctx,
-        req: ConversationBootstrapRequest,
+        scope: BootstrapScope,
     ) -> Result<ConversationBootstrap, FlareError> {
+        let req = ConversationBootstrapRequest {
+            client_cursor_map: Default::default(),
+            include_recent_messages: false,
+            recent_message_limit: 0,
+            device_id: scope.device_id,
+            device_platform: String::new(),
+            updated_after_ms: scope.updated_after_ms,
+            max_conversations: scope.max_conversations,
+        };
         let mut client = self.conversation_read_client().await?;
         let resp = client
             .conversation_bootstrap(request_with_context(req, ctx)?)
@@ -322,8 +331,13 @@ impl ConversationSyncPort for GrpcSyncAdapters {
     async fn update_sync_cursor(
         &self,
         ctx: &Ctx,
-        req: UpdateCursorRequest,
+        advance: CursorAdvance,
     ) -> Result<(), FlareError> {
+        let req = UpdateCursorRequest {
+            conversation_id: advance.conversation_id,
+            sync_seq: advance.sync_seq,
+            device_id: advance.device_id,
+        };
         let mut client = self.conversation_manage_client().await?;
         client
             .update_cursor(request_with_context(req, ctx)?)
@@ -335,8 +349,11 @@ impl ConversationSyncPort for GrpcSyncAdapters {
     async fn conversation_detail(
         &self,
         ctx: &Ctx,
-        req: GetConversationDetailRequest,
+        conversation_id: &str,
     ) -> Result<Option<ConversationDetailPayload>, FlareError> {
+        let req = GetConversationDetailRequest {
+            conversation_id: conversation_id.to_string(),
+        };
         let mut client = self.conversation_read_client().await?;
         let resp = client
             .get_conversation_detail(request_with_context(req, ctx)?)
@@ -352,8 +369,16 @@ impl ConversationSyncPort for GrpcSyncAdapters {
     async fn list_conversation_participants(
         &self,
         ctx: &Ctx,
-        req: ListConversationParticipantsRequest,
+        query: ParticipantPageQuery,
     ) -> Result<ParticipantPage, FlareError> {
+        let req = ListConversationParticipantsRequest {
+            conversation_id: query.conversation_id,
+            cursor: query.cursor,
+            limit: query.limit,
+            include_removed: query.include_removed,
+            // 客户端看到的成员表：把会话从自己列表里隐藏的成员仍是成员（会话服务的成员范围）。
+            ext: [("members".to_string(), "1".to_string())].into(),
+        };
         let mut client = self.conversation_read_client().await?;
         let resp = client
             .list_conversation_participants(request_with_context(req, ctx)?)
@@ -377,8 +402,20 @@ impl ConversationSyncPort for GrpcSyncAdapters {
     async fn update_conversation_user_settings(
         &self,
         ctx: &Ctx,
-        req: UpdateConversationUserSettingsRequest,
+        patch: UserSettingsPatch,
     ) -> Result<Option<ConversationUserSettings>, FlareError> {
+        let req = UpdateConversationUserSettingsRequest {
+            conversation_id: patch.conversation_id,
+            is_pinned: patch.is_pinned,
+            is_muted: patch.is_muted,
+            is_archived: patch.is_archived,
+            draft: patch.draft,
+            base_settings_version: patch.base_settings_version,
+            // 客户端同步协议不带该字段：「只接收@我」由业务侧（群通知设置）投影下来。None = 不修改。
+            is_mention_only: None,
+            clear_history_through_seq: patch.clear_history_through_seq,
+            notify_all: patch.notify_all,
+        };
         let mut client = self.conversation_manage_client().await?;
         let resp = client
             .update_conversation_user_settings(request_with_context(req, ctx)?)
@@ -391,14 +428,22 @@ impl ConversationSyncPort for GrpcSyncAdapters {
     async fn create_conversation(
         &self,
         ctx: &Ctx,
-        req: CreateConversationRequest,
-    ) -> Result<CreateConversationResponse, FlareError> {
+        conversation: EnsureConversation,
+    ) -> Result<(), FlareError> {
+        // 建群约定（attributes 携带 conversation_id 等）唯一实现在 flare-grpc-proto。
+        let req = flare_grpc_proto::ensure_conversation_request(
+            &conversation.conversation_id,
+            conversation.conversation_type,
+            conversation.business_type,
+            conversation.member_ids,
+            conversation.channel_id,
+        );
         let mut client = self.conversation_manage_client().await?;
-        let resp = client
+        client
             .create_conversation(request_with_context(req, ctx)?)
             .await
             .map_err(|e| flare_from_tonic_status(&e))?;
-        Ok(resp.into_inner())
+        Ok(())
     }
 
     async fn get_user_notification_settings(

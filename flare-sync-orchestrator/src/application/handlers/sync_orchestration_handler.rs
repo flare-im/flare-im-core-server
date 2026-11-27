@@ -5,10 +5,6 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
-use flare_grpc_proto::conversation::{
-    ConversationBootstrapRequest, ListConversationParticipantsRequest,
-    UpdateConversationUserSettingsRequest, UpdateCursorRequest,
-};
 use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::tenant::normalize_optional_tenant_id;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError};
@@ -34,8 +30,9 @@ use crate::domain::model::{
     normalize_query_event_types,
 };
 use crate::domain::ports::{
-    BootstrapPageCache, ConversationEventReadPort, ConversationSyncPort,
-    ConversationVersionIndexPort, MemorySyncCursorCache, StorageReadPort, SyncCursorCachePort,
+    BootstrapPageCache, BootstrapScope, ConversationEventReadPort, ConversationSyncPort,
+    ConversationVersionIndexPort, CursorAdvance, EnsureConversation, MemorySyncCursorCache,
+    ParticipantPageQuery, StorageReadPort, SyncCursorCachePort, UserSettingsPatch,
 };
 use crate::domain::service::{
     build_snapshot_cursor, max_seq_from_events, parse_snapshot_cursor, snapshot_global_seq,
@@ -292,12 +289,7 @@ where
         }
         let detail = self
             .infra
-            .conversation_detail(
-                ctx,
-                flare_grpc_proto::conversation::GetConversationDetailRequest {
-                    conversation_id: conversation_id.to_string(),
-                },
-            )
+            .conversation_detail(ctx, conversation_id)
             .await
             .map_err(|error| match error.code() {
                 Some(
@@ -487,14 +479,11 @@ where
             .infra
             .list_conversation_participants(
                 ctx,
-                ListConversationParticipantsRequest {
+                ParticipantPageQuery {
                     conversation_id: req.conversation_id.clone(),
                     cursor: req.cursor,
                     limit: req.limit,
                     include_removed: req.include_removed,
-                    // The member list the client shows: members who hid the conversation from
-                    // their own list are still members (the conversation service's member scope).
-                    ext: [("members".to_string(), "1".to_string())].into(),
                 },
             )
             .await?;
@@ -538,14 +527,13 @@ where
         members.dedup();
 
         let member_count = members.len() as u64;
-        // 建群约定（attributes 携带 conversation_id 等）唯一实现在 flare-grpc-proto。
-        let request = flare_grpc_proto::ensure_conversation_request(
-            &req.conversation_id,
-            req.conversation_type,
-            req.business_type,
-            members,
-            req.channel_id,
-        );
+        let request = EnsureConversation {
+            conversation_id: req.conversation_id.clone(),
+            conversation_type: req.conversation_type,
+            business_type: req.business_type,
+            member_ids: members,
+            channel_id: req.channel_id,
+        };
 
         match self.infra.create_conversation(ctx, request).await {
             Ok(_) => Ok(EnsureConversationResult {
@@ -576,12 +564,7 @@ where
         require_nonempty_conversation_id(&req.conversation_id)?;
         let detail = self
             .infra
-            .conversation_detail(
-                ctx,
-                flare_grpc_proto::conversation::GetConversationDetailRequest {
-                    conversation_id: req.conversation_id,
-                },
-            )
+            .conversation_detail(ctx, &req.conversation_id)
             .await?;
         Ok(detail.map(|detail| detail.encoded))
     }
@@ -716,12 +699,8 @@ where
             .infra
             .conversation_bootstrap(
                 ctx,
-                ConversationBootstrapRequest {
-                    client_cursor_map: Default::default(),
-                    include_recent_messages: false,
-                    recent_message_limit: 0,
+                BootstrapScope {
                     device_id: req.device_id.clone(),
-                    device_platform: String::new(),
                     // 游标回填需要目标会话必在集合内 → 全量、放开截断上限。
                     updated_after_ms: 0,
                     max_conversations: SNAPSHOT_BOOTSTRAP_MAX_CONVERSATIONS,
@@ -865,7 +844,7 @@ where
         self.infra
             .update_sync_cursor(
                 ctx,
-                UpdateCursorRequest {
+                CursorAdvance {
                     conversation_id: cursor.conversation_id.clone(),
                     sync_seq: merged_seq as i64,
                     device_id: cursor.device_id.clone(),
