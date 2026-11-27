@@ -5,7 +5,10 @@ use flare_im_core_contracts::constants::topics::{
     TOPIC_MESSAGE_MAIN_DLQ, TOPIC_MESSAGE_MAIN_RETRY_5S,
 };
 use flare_im_core_contracts::utils::normalize_tenant_id;
-use flare_im_core_service_kit::config::FlareAppConfig;
+use flare_im_core_service_kit::config::{
+    FlareAppConfig, JetStreamClusterConfig, KafkaClusterConfig, MessageOrchestratorServiceConfig,
+    RedisPoolConfig,
+};
 use flare_im_core_service_kit::metrics::MetricsEndpointConfig;
 use flare_im_server_runtime::mq::kafka::{KafkaConsumerConfig, KafkaProducerConfig};
 use flare_im_server_runtime::mq::nats::{
@@ -123,7 +126,20 @@ impl MessageOrchestratorConfig {
                 (None, None, None, None)
             };
 
-        let jetstream_url = env::var("FLARE_CORE_MESSAGE_ORCHESTRATOR_JETSTREAM_URL")
+        let mut config = Self {
+            mq_backend,
+            jetstream_stream_specs,
+            ..Self::default()
+        };
+        config.apply_jetstream_settings(&jetstream_profile);
+        config.apply_kafka_and_topic_settings(&service_config, &kafka_profile);
+        config.apply_redis_and_fanout_settings(&service_config, &redis_profile);
+        config.apply_identity_and_metrics_settings(&service_config);
+        config
+    }
+
+    fn apply_jetstream_settings(&mut self, jetstream_profile: &Option<JetStreamClusterConfig>) {
+        self.jetstream_url = env::var("FLARE_CORE_MESSAGE_ORCHESTRATOR_JETSTREAM_URL")
             .ok()
             .or_else(|| {
                 jetstream_profile
@@ -132,16 +148,17 @@ impl MessageOrchestratorConfig {
             })
             .unwrap_or_else(|| "nats://127.0.0.1:24222".to_string());
 
-        let jetstream_timeout_ms = env::var("FLARE_CORE_MESSAGE_ORCHESTRATOR_JETSTREAM_TIMEOUT_MS")
-            .ok()
-            .and_then(|v| v.parse::<u64>().ok())
-            .or_else(|| {
-                jetstream_profile
-                    .as_ref()
-                    .and_then(|profile| profile.timeout_ms)
-            })
-            .unwrap_or(5000);
-        let jetstream_retries = env::var("FLARE_CORE_MESSAGE_ORCHESTRATOR_JETSTREAM_RETRIES")
+        self.jetstream_timeout_ms =
+            env::var("FLARE_CORE_MESSAGE_ORCHESTRATOR_JETSTREAM_TIMEOUT_MS")
+                .ok()
+                .and_then(|v| v.parse::<u64>().ok())
+                .or_else(|| {
+                    jetstream_profile
+                        .as_ref()
+                        .and_then(|profile| profile.timeout_ms)
+                })
+                .unwrap_or(5000);
+        self.jetstream_retries = env::var("FLARE_CORE_MESSAGE_ORCHESTRATOR_JETSTREAM_RETRIES")
             .ok()
             .and_then(|v| v.parse::<u32>().ok())
             .or_else(|| {
@@ -150,7 +167,7 @@ impl MessageOrchestratorConfig {
                     .and_then(|profile| profile.retries)
             })
             .unwrap_or(8);
-        let jetstream_retry_backoff_ms =
+        self.jetstream_retry_backoff_ms =
             env::var("FLARE_CORE_MESSAGE_ORCHESTRATOR_JETSTREAM_RETRY_BACKOFF_MS")
                 .ok()
                 .and_then(|v| v.parse::<u64>().ok())
@@ -162,35 +179,40 @@ impl MessageOrchestratorConfig {
                 .unwrap_or(25);
 
         // 批量发送配置
-        let jetstream_batch_size = env::var("FLARE_CORE_MESSAGE_ORCHESTRATOR_JETSTREAM_BATCH_SIZE")
-            .ok()
-            .and_then(|v| v.parse::<usize>().ok())
-            .unwrap_or(100); // 默认批量大小：100
+        self.jetstream_batch_size =
+            env::var("FLARE_CORE_MESSAGE_ORCHESTRATOR_JETSTREAM_BATCH_SIZE")
+                .ok()
+                .and_then(|v| v.parse::<usize>().ok())
+                .unwrap_or(100); // 默认批量大小：100
 
-        let jetstream_flush_interval_ms =
+        self.jetstream_flush_interval_ms =
             env::var("FLARE_CORE_MESSAGE_ORCHESTRATOR_JETSTREAM_FLUSH_INTERVAL_MS")
                 .ok()
                 .and_then(|v| v.parse::<u64>().ok())
                 .unwrap_or(50); // 默认刷新间隔：50ms
+    }
 
-        let kafka_brokers = kafka_brokers_from_env_or_profile(
+    fn apply_kafka_and_topic_settings(
+        &mut self,
+        service_config: &Option<MessageOrchestratorServiceConfig>,
+        kafka_profile: &Option<KafkaClusterConfig>,
+    ) {
+        self.kafka_brokers = kafka_brokers_from_env_or_profile(
             "FLARE_CORE_MESSAGE_ORCHESTRATOR_KAFKA_BROKERS",
             kafka_profile.as_ref(),
         );
-        let kafka_brokers = if kafka_brokers.is_empty() {
-            vec!["127.0.0.1:29092".to_string()]
-        } else {
-            kafka_brokers
-        };
-        let kafka_client_id = env::var("FLARE_CORE_MESSAGE_ORCHESTRATOR_KAFKA_CLIENT_ID")
+        if self.kafka_brokers.is_empty() {
+            self.kafka_brokers = vec!["127.0.0.1:29092".to_string()];
+        }
+        self.kafka_client_id = env::var("FLARE_CORE_MESSAGE_ORCHESTRATOR_KAFKA_CLIENT_ID")
             .ok()
             .or_else(|| kafka_profile.as_ref().and_then(|p| p.client_id.clone()))
             .unwrap_or_else(|| "flare-im-message".to_string());
-        let kafka_options = kafka_profile
+        self.kafka_options = kafka_profile
             .as_ref()
             .map(|p| p.options.clone())
             .unwrap_or_default();
-        let message_dlq_topic = env::var("FLARE_CORE_MESSAGE_ORCHESTRATOR_MESSAGE_DLQ_TOPIC")
+        self.message_dlq_topic = env::var("FLARE_CORE_MESSAGE_ORCHESTRATOR_MESSAGE_DLQ_TOPIC")
             .ok()
             .or_else(|| {
                 service_config
@@ -198,7 +220,7 @@ impl MessageOrchestratorConfig {
                     .and_then(|service| service.message_dlq_topic.clone())
             })
             .unwrap_or_else(|| TOPIC_MESSAGE_MAIN_DLQ.to_string());
-        let message_retry_topic = env::var("FLARE_CORE_MESSAGE_ORCHESTRATOR_MESSAGE_RETRY_TOPIC")
+        self.message_retry_topic = env::var("FLARE_CORE_MESSAGE_ORCHESTRATOR_MESSAGE_RETRY_TOPIC")
             .ok()
             .or_else(|| {
                 service_config
@@ -206,7 +228,7 @@ impl MessageOrchestratorConfig {
                     .and_then(|service| service.message_retry_topic.clone())
             })
             .unwrap_or_else(|| TOPIC_MESSAGE_MAIN_RETRY_5S.to_string());
-        let message_retry_delay_ms =
+        self.message_retry_delay_ms =
             env::var("FLARE_CORE_MESSAGE_ORCHESTRATOR_MESSAGE_RETRY_DELAY_MS")
                 .ok()
                 .and_then(|value| value.parse::<u64>().ok())
@@ -216,12 +238,18 @@ impl MessageOrchestratorConfig {
                         .and_then(|service| service.message_retry_delay_ms)
                 })
                 .unwrap_or(5000);
+    }
 
-        let redis_url = env::var("FLARE_CORE_MESSAGE_ORCHESTRATOR_REDIS_URL")
+    fn apply_redis_and_fanout_settings(
+        &mut self,
+        service_config: &Option<MessageOrchestratorServiceConfig>,
+        redis_profile: &Option<RedisPoolConfig>,
+    ) {
+        self.redis_url = env::var("FLARE_CORE_MESSAGE_ORCHESTRATOR_REDIS_URL")
             .ok()
             .or_else(|| redis_profile.as_ref().map(|profile| profile.url.clone()));
 
-        let user_sync_index_max_changes_per_user =
+        self.user_sync_index_max_changes_per_user =
             env::var("FLARE_CORE_MESSAGE_ORCHESTRATOR_USER_SYNC_INDEX_MAX_CHANGES_PER_USER")
                 .ok()
                 .and_then(|value| value.parse::<usize>().ok())
@@ -232,7 +260,7 @@ impl MessageOrchestratorConfig {
                 })
                 .unwrap_or(1000)
                 .max(1);
-        let user_sync_index_ttl_seconds =
+        self.user_sync_index_ttl_seconds =
             env::var("FLARE_CORE_MESSAGE_ORCHESTRATOR_USER_SYNC_INDEX_TTL_SECONDS")
                 .ok()
                 .and_then(|value| value.parse::<u64>().ok())
@@ -242,7 +270,7 @@ impl MessageOrchestratorConfig {
                         .and_then(|service| service.user_sync_index_ttl_seconds)
                 })
                 .unwrap_or(7 * 24 * 60 * 60);
-        let large_conversation_push_threshold =
+        self.large_conversation_push_threshold =
             env::var("FLARE_CORE_MESSAGE_ORCHESTRATOR_LARGE_CONVERSATION_PUSH_THRESHOLD")
                 .ok()
                 .and_then(|value| value.parse::<usize>().ok())
@@ -252,7 +280,7 @@ impl MessageOrchestratorConfig {
                         .and_then(|service| service.large_conversation_push_threshold)
                 })
                 .unwrap_or(500);
-        let inline_message_push_enabled = parse_bool(
+        self.inline_message_push_enabled = parse_bool(
             env::var("FLARE_CORE_MESSAGE_ORCHESTRATOR_INLINE_MESSAGE_PUSH_ENABLED").ok(),
         )
         .or_else(|| {
@@ -261,23 +289,28 @@ impl MessageOrchestratorConfig {
                 .and_then(|service| service.inline_message_push_enabled)
         })
         .unwrap_or(true);
+    }
 
-        let default_tenant_id = env::var("FLARE_CORE_MESSAGE_ORCHESTRATOR_DEFAULT_TENANT_ID")
+    fn apply_identity_and_metrics_settings(
+        &mut self,
+        service_config: &Option<MessageOrchestratorServiceConfig>,
+    ) {
+        self.default_tenant_id = env::var("FLARE_CORE_MESSAGE_ORCHESTRATOR_DEFAULT_TENANT_ID")
             .ok()
             .map(normalize_tenant_id);
 
         // 从配置中获取 conversation_service_type
-        let conversation_service_type = service_config
+        self.conversation_service_type = service_config
             .as_ref()
             .and_then(|service| service.conversation_service_type.clone())
             .or_else(|| env::var("FLARE_CORE_MESSAGE_ORCHESTRATOR_SESSION_SERVICE_TYPE").ok());
 
         // 从环境变量获取 server_id 和 svid
-        let server_id = env::var("FLARE_CORE_MESSAGE_ORCHESTRATOR_SERVER_ID").ok();
+        self.server_id = env::var("FLARE_CORE_MESSAGE_ORCHESTRATOR_SERVER_ID").ok();
 
-        let svid = env::var("FLARE_CORE_MESSAGE_ORCHESTRATOR_SVID")
+        self.svid = env::var("FLARE_CORE_MESSAGE_ORCHESTRATOR_SVID")
             .ok()
-            .or_else(|| Some("svid.im".to_string())); // 默认为 svid.im
+            .or_else(|| Some("svid.im".to_string())); // 默认为 self.svid.im
 
         let metrics_enabled =
             parse_bool(env::var("FLARE_CORE_MESSAGE_ORCHESTRATOR_METRICS_ENABLED").ok())
@@ -312,36 +345,9 @@ impl MessageOrchestratorConfig {
                     .and_then(|service| service.metrics_path.clone())
             })
             .unwrap_or_else(|| "/metrics".to_string());
-        let mut metrics =
+        self.metrics =
             MetricsEndpointConfig::new(metrics_address, metrics_port).with_path(metrics_path);
-        metrics.enabled = metrics_enabled;
-
-        Self {
-            mq_backend,
-            jetstream_url,
-            jetstream_timeout_ms,
-            jetstream_retries,
-            jetstream_retry_backoff_ms,
-            jetstream_stream_specs,
-            jetstream_batch_size,
-            jetstream_flush_interval_ms,
-            kafka_brokers,
-            kafka_client_id,
-            kafka_options,
-            message_dlq_topic,
-            message_retry_topic,
-            message_retry_delay_ms,
-            redis_url,
-            user_sync_index_max_changes_per_user,
-            user_sync_index_ttl_seconds,
-            large_conversation_push_threshold,
-            inline_message_push_enabled,
-            default_tenant_id,
-            conversation_service_type,
-            server_id,
-            svid,
-            metrics,
-        }
+        self.metrics.enabled = metrics_enabled;
     }
 
     /// 从应用配置加载（新方式，推荐）

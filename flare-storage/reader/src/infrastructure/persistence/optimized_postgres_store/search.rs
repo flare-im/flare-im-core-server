@@ -15,41 +15,7 @@ pub(super) async fn search_messages(
     let end_ts = end_time.unwrap_or(Utc::now());
     let limit = limit.clamp(1, 1000);
 
-    let mut query = sqlx::QueryBuilder::new(
-        r#"
-        SELECT
-            tenant_id, server_id, conversation_id, GREATEST(COALESCE((messages.extra->'serverEdit'->>'eventSeq')::bigint, 0), COALESCE((SELECT MAX(h.seq) FROM message_operation_history h WHERE h.tenant_id=messages.tenant_id AND h.conversation_id=messages.conversation_id AND h.message_id=messages.server_id AND h.operation_type='EVENT_MESSAGE_EDIT'), 0)) AS last_edit_seq, client_msg_id, sender_id, sender_name, sender_avatar,
-            channel_id, thread_id, source, seq, timestamp, conversation_type, message_type, content,
-            status, offline_push_info, extra, extensions, created_at, persisted_at, delivered_at,
-            COALESCE((
-                SELECT jsonb_agg(
-                    jsonb_build_object(
-                        'emoji', mr.emoji,
-                        'userIds', mr.user_ids,
-                        'count', mr.count
-                    )
-                    ORDER BY mr.last_updated ASC
-                )
-                FROM message_reactions mr
-                WHERE mr.tenant_id = messages.tenant_id
-                  AND mr.message_id = messages.server_id
-            ), '[]'::jsonb) AS reactions_json,
-            (
-                SELECT jsonb_build_object('version', ps.version, 'valuesJson', ps.values_json, 'entity', ps.entity)
-                FROM message_plugin_states ps
-                WHERE ps.tenant_id = messages.tenant_id AND ps.server_msg_id = messages.server_id
-            ) AS plugin_shared_state,
-            EXISTS (
-                SELECT 1 FROM pinned_messages pm
-                WHERE pm.tenant_id = messages.tenant_id
-                  AND pm.conversation_id = messages.conversation_id
-                  AND pm.message_id = messages.server_id
-                  AND (pm.expire_at IS NULL OR pm.expire_at > CURRENT_TIMESTAMP)
-            ) AS is_pinned
-        FROM messages
-        WHERE tenant_id =
-        "#,
-    );
+    let mut query = sqlx::QueryBuilder::new(SEARCH_MESSAGES_SELECT_SQL);
     query.push_bind(tenant_id);
     query.push(" AND timestamp >= ");
     query.push_bind(start_ts);
@@ -57,102 +23,7 @@ pub(super) async fn search_messages(
     query.push_bind(end_ts);
 
     for filter in filters {
-        let field = filter.field.trim();
-        let value = filter.value.trim();
-        if field.is_empty() || value.is_empty() {
-            continue;
-        }
-        match field {
-            "tenant_id" => {
-                if value != tenant_id {
-                    query.push(" AND 1 = 0");
-                }
-            }
-            "conversation_id" => {
-                query.push(" AND conversation_id = ");
-                query.push_bind(value);
-            }
-            "sender_id" => {
-                query.push(" AND sender_id = ");
-                query.push_bind(value);
-            }
-            "channel_id" => {
-                query.push(" AND channel_id = ");
-                query.push_bind(value);
-            }
-            "client_msg_id" => {
-                query.push(" AND client_msg_id = ");
-                query.push_bind(value);
-            }
-            "server_id" | "message_id" => {
-                query.push(" AND server_id = ");
-                query.push_bind(value);
-            }
-            "message_type" => {
-                if let Ok(v) = value.parse::<i32>() {
-                    query.push(" AND message_type = ");
-                    query.push_bind(v);
-                }
-            }
-            "conversation_type" => {
-                if let Ok(v) = value.parse::<i32>() {
-                    query.push(" AND conversation_type = ");
-                    query.push_bind(v);
-                }
-            }
-            "source" => {
-                if let Ok(v) = value.parse::<i32>() {
-                    query.push(" AND source = ");
-                    query.push_bind(v);
-                }
-            }
-            "status" => {
-                if let Ok(v) = value.parse::<i32>() {
-                    query.push(" AND status = ");
-                    query.push_bind(v);
-                }
-            }
-            "is_recalled" => {
-                let val = matches!(
-                    value.to_ascii_lowercase().as_str(),
-                    "true" | "1" | "yes" | "y"
-                );
-                if val {
-                    query.push(" AND status = ");
-                    query.push_bind(MessageStatus::Recalled as i32);
-                } else {
-                    query.push(" AND status != ");
-                    query.push_bind(MessageStatus::Recalled as i32);
-                }
-            }
-            "seq_after" | "after_seq" | "conversation_seq_after" => {
-                if let Ok(v) = value.parse::<i64>() {
-                    query.push(" AND seq > ");
-                    query.push_bind(v);
-                }
-            }
-            "seq_from" | "seq_ge" | "conversation_seq_from" => {
-                if let Ok(v) = value.parse::<i64>() {
-                    query.push(" AND seq >= ");
-                    query.push_bind(v);
-                }
-            }
-            "seq_before" | "before_seq" | "conversation_seq_before" => {
-                if let Ok(v) = value.parse::<i64>() {
-                    query.push(" AND seq < ");
-                    query.push_bind(v);
-                }
-            }
-            "seq_to" | "seq_le" | "conversation_seq_to" => {
-                if let Ok(v) = value.parse::<i64>() {
-                    query.push(" AND seq <= ");
-                    query.push_bind(v);
-                }
-            }
-            _ => {
-                tracing::trace!(field, "忽略未支持的消息搜索过滤字段");
-            }
-        }
+        push_search_filter(&mut query, tenant_id, filter);
     }
 
     query.push(" ORDER BY timestamp DESC, seq DESC NULLS LAST LIMIT ");
@@ -195,3 +66,142 @@ pub(super) async fn search_messages(
 
     Ok(messages)
 }
+
+/// 把一个搜索过滤条件拼进查询；不支持的字段与解析不了的值忽略。
+fn push_search_filter<'a>(
+    query: &mut sqlx::QueryBuilder<'a, sqlx::Postgres>,
+    tenant_id: &str,
+    filter: &'a FilterExpression,
+) {
+    let field = filter.field.trim();
+    let value = filter.value.trim();
+    if field.is_empty() || value.is_empty() {
+        return;
+    }
+    match field {
+        "tenant_id" => {
+            if value != tenant_id {
+                query.push(" AND 1 = 0");
+            }
+        }
+        "conversation_id" => {
+            query.push(" AND conversation_id = ");
+            query.push_bind(value);
+        }
+        "sender_id" => {
+            query.push(" AND sender_id = ");
+            query.push_bind(value);
+        }
+        "channel_id" => {
+            query.push(" AND channel_id = ");
+            query.push_bind(value);
+        }
+        "client_msg_id" => {
+            query.push(" AND client_msg_id = ");
+            query.push_bind(value);
+        }
+        "server_id" | "message_id" => {
+            query.push(" AND server_id = ");
+            query.push_bind(value);
+        }
+        "message_type" => {
+            if let Ok(v) = value.parse::<i32>() {
+                query.push(" AND message_type = ");
+                query.push_bind(v);
+            }
+        }
+        "conversation_type" => {
+            if let Ok(v) = value.parse::<i32>() {
+                query.push(" AND conversation_type = ");
+                query.push_bind(v);
+            }
+        }
+        "source" => {
+            if let Ok(v) = value.parse::<i32>() {
+                query.push(" AND source = ");
+                query.push_bind(v);
+            }
+        }
+        "status" => {
+            if let Ok(v) = value.parse::<i32>() {
+                query.push(" AND status = ");
+                query.push_bind(v);
+            }
+        }
+        "is_recalled" => {
+            let val = matches!(
+                value.to_ascii_lowercase().as_str(),
+                "true" | "1" | "yes" | "y"
+            );
+            if val {
+                query.push(" AND status = ");
+                query.push_bind(MessageStatus::Recalled as i32);
+            } else {
+                query.push(" AND status != ");
+                query.push_bind(MessageStatus::Recalled as i32);
+            }
+        }
+        "seq_after" | "after_seq" | "conversation_seq_after" => {
+            if let Ok(v) = value.parse::<i64>() {
+                query.push(" AND seq > ");
+                query.push_bind(v);
+            }
+        }
+        "seq_from" | "seq_ge" | "conversation_seq_from" => {
+            if let Ok(v) = value.parse::<i64>() {
+                query.push(" AND seq >= ");
+                query.push_bind(v);
+            }
+        }
+        "seq_before" | "before_seq" | "conversation_seq_before" => {
+            if let Ok(v) = value.parse::<i64>() {
+                query.push(" AND seq < ");
+                query.push_bind(v);
+            }
+        }
+        "seq_to" | "seq_le" | "conversation_seq_to" => {
+            if let Ok(v) = value.parse::<i64>() {
+                query.push(" AND seq <= ");
+                query.push_bind(v);
+            }
+        }
+        _ => {
+            tracing::trace!(field, "忽略未支持的消息搜索过滤字段");
+        }
+    }
+}
+
+/// 消息搜索的投影与租户条件；其余条件由过滤器拼接。
+const SEARCH_MESSAGES_SELECT_SQL: &str = r#"
+        SELECT
+            tenant_id, server_id, conversation_id, GREATEST(COALESCE((messages.extra->'serverEdit'->>'eventSeq')::bigint, 0), COALESCE((SELECT MAX(h.seq) FROM message_operation_history h WHERE h.tenant_id=messages.tenant_id AND h.conversation_id=messages.conversation_id AND h.message_id=messages.server_id AND h.operation_type='EVENT_MESSAGE_EDIT'), 0)) AS last_edit_seq, client_msg_id, sender_id, sender_name, sender_avatar,
+            channel_id, thread_id, source, seq, timestamp, conversation_type, message_type, content,
+            status, offline_push_info, extra, extensions, created_at, persisted_at, delivered_at,
+            COALESCE((
+                SELECT jsonb_agg(
+                    jsonb_build_object(
+                        'emoji', mr.emoji,
+                        'userIds', mr.user_ids,
+                        'count', mr.count
+                    )
+                    ORDER BY mr.last_updated ASC
+                )
+                FROM message_reactions mr
+                WHERE mr.tenant_id = messages.tenant_id
+                  AND mr.message_id = messages.server_id
+            ), '[]'::jsonb) AS reactions_json,
+            (
+                SELECT jsonb_build_object('version', ps.version, 'valuesJson', ps.values_json, 'entity', ps.entity)
+                FROM message_plugin_states ps
+                WHERE ps.tenant_id = messages.tenant_id AND ps.server_msg_id = messages.server_id
+            ) AS plugin_shared_state,
+            EXISTS (
+                SELECT 1 FROM pinned_messages pm
+                WHERE pm.tenant_id = messages.tenant_id
+                  AND pm.conversation_id = messages.conversation_id
+                  AND pm.message_id = messages.server_id
+                  AND (pm.expire_at IS NULL OR pm.expire_at > CURRENT_TIMESTAMP)
+            ) AS is_pinned
+        FROM messages
+        WHERE tenant_id =
+        "#;

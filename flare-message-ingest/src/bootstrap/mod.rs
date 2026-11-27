@@ -1,10 +1,14 @@
 //! 应用启动器 - 负责依赖注入和服务启动
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use flare_im_core_contracts::service_names::MESSAGE_INGEST;
 use flare_im_server_runtime::error::{AnyhowContext, Result};
+use flare_im_server_runtime_lifecycle::ServiceRuntime;
 use tracing::info;
+
+use crate::application::handlers::WalReplayHandler;
 
 pub mod config;
 pub mod wire;
@@ -60,10 +64,6 @@ impl ApplicationBootstrap {
         context: wire::ApplicationContext,
         runtime_plan: flare_im_core_service_kit::ImServiceRuntimePlan,
     ) -> Result<()> {
-        use flare_grpc_proto::message::message_send_service_server::MessageSendServiceServer;
-        use flare_grpc_proto::message::notification_service_server::NotificationServiceServer;
-        use tonic::transport::Server;
-
         let address = runtime_plan.address;
         let service_name = runtime_plan.service_name.clone();
         let grpc_metrics =
@@ -85,39 +85,11 @@ impl ApplicationBootstrap {
             "Starting Message Ingest gRPC service"
         );
 
-        let address_clone = address;
-        let mut service_runtime = runtime_plan.service_runtime().add_spawn_with_shutdown(
-            "message-ingest-grpc",
-            move |shutdown_rx| async move {
-                use flare_im_server_runtime::middleware::ContextLayer;
-
-                let notification_service = ContextLayer::new()
-                    .allow_missing()
-                    .layer(NotificationServiceServer::new(send_grpc.clone()));
-                let send_service = ContextLayer::new()
-                    .allow_missing()
-                    .layer(MessageSendServiceServer::new(send_grpc));
-
-                Server::builder()
-                    .layer(grpc_metrics)
-                    .add_service(send_service)
-                    .add_service(notification_service)
-                    .serve_with_shutdown(address_clone, async {
-                        let _ = shutdown_rx.await;
-                    })
-                    .await
-                    .map_err(|e| -> Box<dyn std::error::Error + Send + Sync> {
-                        tracing::error!(
-                            %address_clone,
-                            error = %e,
-                            "message ingest gRPC listen/serve failed"
-                        );
-                        Box::new(std::io::Error::new(
-                            std::io::ErrorKind::AddrInUse,
-                            format!("gRPC server error on {address_clone}: {e}"),
-                        ))
-                    })
-            },
+        let mut service_runtime = add_grpc_server(
+            runtime_plan.service_runtime(),
+            address,
+            grpc_metrics,
+            send_grpc,
         );
 
         service_runtime = service_runtime
@@ -125,31 +97,7 @@ impl ApplicationBootstrap {
                 usage.run(shutdown_rx)
             });
 
-        if let Some(reloader) = hook_tasks.reloader {
-            service_runtime = service_runtime.add_spawn_with_shutdown(
-                "message-ingest-hook-config",
-                move |shutdown_rx| async move {
-                    reloader.run(shutdown_rx).await;
-                    Ok(())
-                },
-            );
-        }
-        // 执行记录：批量写库，停机时写完缓冲。
-        if let Some(writer) = hook_tasks.writer {
-            service_runtime = service_runtime.add_spawn_with_shutdown(
-                "message-ingest-hook-execution-writer",
-                move |shutdown_rx| async move {
-                    flare_im_core_hooks::hooks::execution::run_writer(
-                        writer.buffer,
-                        writer.sink,
-                        writer.flush_interval,
-                        shutdown_rx,
-                    )
-                    .await;
-                    Ok(())
-                },
-            );
-        }
+        service_runtime = add_hook_tasks(service_runtime, hook_tasks);
 
         if context.config.metrics.enabled {
             let metrics_config = context.config.metrics.clone();
@@ -168,72 +116,15 @@ impl ApplicationBootstrap {
         if wal_replay_enabled && wal_replay_batch_limit > 0 {
             service_runtime = service_runtime.add_spawn_with_shutdown(
                 "message-ingest-wal-replay",
-                move |mut shutdown_rx| async move {
-                    let mut ticker =
-                        tokio::time::interval(Duration::from_millis(wal_replay_interval_ms));
-                    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-
-                    tracing::info!(
-                        interval_ms = wal_replay_interval_ms,
-                        error_backoff_ms = wal_replay_error_backoff_ms,
-                        batch_limit = wal_replay_batch_limit,
-                        claim_lease_ms = wal_replay_claim_lease_ms,
-                        "Starting message ingest WAL replay loop"
-                    );
-
-                    loop {
-                        tokio::select! {
-                            _ = &mut shutdown_rx => {
-                                tracing::info!("Stopping message ingest WAL replay loop");
-                                break;
-                            }
-                            _ = ticker.tick() => {
-                                match wal_replay_handler.replay_once(wal_replay_batch_limit).await {
-                                    Ok(report) => {
-                                        // 只领到隔离条目（每个已记过一次 ERROR）的轮次不再每轮记 INFO。
-                                        if report.scanned > report.quarantined {
-                                            tracing::info!(
-                                                scanned = report.scanned,
-                                                replayed = report.replayed,
-                                                failed = report.failed,
-                                                skipped = report.skipped,
-                                                quarantined = report.quarantined,
-                                                "WAL replay cycle completed"
-                                            );
-                                        } else if report.quarantined > 0 {
-                                            tracing::debug!(
-                                                quarantined = report.quarantined,
-                                                "WAL replay cycle found only quarantined entries"
-                                            );
-                                        } else {
-                                            tracing::trace!("WAL replay cycle completed with no pending messages");
-                                        }
-                                    }
-                                    Err(error) => {
-                                        tracing::error!(
-                                            error = %error,
-                                            backoff_ms = wal_replay_error_backoff_ms,
-                                            "WAL replay cycle failed; backing off"
-                                        );
-
-                                        let backoff = tokio::time::sleep(Duration::from_millis(
-                                            wal_replay_error_backoff_ms,
-                                        ));
-                                        tokio::pin!(backoff);
-                                        tokio::select! {
-                                            _ = &mut shutdown_rx => {
-                                                tracing::info!("Stopping message ingest WAL replay loop");
-                                                break;
-                                            }
-                                            _ = &mut backoff => {}
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    Ok::<(), Box<dyn std::error::Error + Send + Sync>>(())
+                move |shutdown_rx| {
+                    run_wal_replay_loop(
+                        wal_replay_handler,
+                        wal_replay_interval_ms,
+                        wal_replay_error_backoff_ms,
+                        wal_replay_batch_limit,
+                        wal_replay_claim_lease_ms,
+                        shutdown_rx,
+                    )
                 },
             );
         } else {
@@ -244,15 +135,7 @@ impl ApplicationBootstrap {
             );
         }
 
-        let mut metadata: std::collections::HashMap<String, String> =
-            std::collections::HashMap::new();
-
-        if let Some(server_id) = config.server_id.as_ref() {
-            metadata.insert("server_id".to_string(), server_id.to_string());
-        }
-
-        let svid = config.svid.as_deref().unwrap_or("svid.im");
-        metadata.insert("svid".to_string(), svid.to_string());
+        let metadata = registration_metadata(&config);
 
         let metadata_clone = Some(metadata);
 
@@ -275,4 +158,170 @@ impl ApplicationBootstrap {
                 flare_im_server_runtime::error::FlareError::system(format!("runtime error: {}", e))
             })
     }
+}
+
+/// 发送与通知两个 gRPC 服务挂进运行时。
+fn add_grpc_server(
+    service_runtime: ServiceRuntime,
+    address: std::net::SocketAddr,
+    grpc_metrics: flare_im_core_service_kit::metrics::GrpcMetricsLayer,
+    send_grpc: crate::interface::grpc::MessageSendGrpcHandler,
+) -> ServiceRuntime {
+    use flare_grpc_proto::message::message_send_service_server::MessageSendServiceServer;
+    use flare_grpc_proto::message::notification_service_server::NotificationServiceServer;
+    use tonic::transport::Server;
+
+    let address_clone = address;
+    service_runtime.add_spawn_with_shutdown("message-ingest-grpc", move |shutdown_rx| async move {
+        use flare_im_server_runtime::middleware::ContextLayer;
+
+        let notification_service = ContextLayer::new()
+            .allow_missing()
+            .layer(NotificationServiceServer::new(send_grpc.clone()));
+        let send_service = ContextLayer::new()
+            .allow_missing()
+            .layer(MessageSendServiceServer::new(send_grpc));
+
+        Server::builder()
+            .layer(grpc_metrics)
+            .add_service(send_service)
+            .add_service(notification_service)
+            .serve_with_shutdown(address_clone, async {
+                let _ = shutdown_rx.await;
+            })
+            .await
+            .map_err(|e| -> Box<dyn std::error::Error + Send + Sync> {
+                tracing::error!(
+                    %address_clone,
+                    error = %e,
+                    "message ingest gRPC listen/serve failed"
+                );
+                Box::new(std::io::Error::new(
+                    std::io::ErrorKind::AddrInUse,
+                    format!("gRPC server error on {address_clone}: {e}"),
+                ))
+            })
+    })
+}
+
+/// Hook 配置热加载与执行记录写入挂进运行时。
+fn add_hook_tasks(
+    mut service_runtime: ServiceRuntime,
+    hook_tasks: wire::HookBackgroundTasks,
+) -> ServiceRuntime {
+    if let Some(reloader) = hook_tasks.reloader {
+        service_runtime = service_runtime.add_spawn_with_shutdown(
+            "message-ingest-hook-config",
+            move |shutdown_rx| async move {
+                reloader.run(shutdown_rx).await;
+                Ok(())
+            },
+        );
+    }
+    // 执行记录：批量写库，停机时写完缓冲。
+    if let Some(writer) = hook_tasks.writer {
+        service_runtime = service_runtime.add_spawn_with_shutdown(
+            "message-ingest-hook-execution-writer",
+            move |shutdown_rx| async move {
+                flare_im_core_hooks::hooks::execution::run_writer(
+                    writer.buffer,
+                    writer.sink,
+                    writer.flush_interval,
+                    shutdown_rx,
+                )
+                .await;
+                Ok(())
+            },
+        );
+    }
+    service_runtime
+}
+
+async fn run_wal_replay_loop(
+    wal_replay_handler: Arc<WalReplayHandler>,
+    wal_replay_interval_ms: u64,
+    wal_replay_error_backoff_ms: u64,
+    wal_replay_batch_limit: usize,
+    wal_replay_claim_lease_ms: u64,
+    mut shutdown_rx: tokio::sync::oneshot::Receiver<()>,
+) -> std::result::Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let mut ticker = tokio::time::interval(Duration::from_millis(wal_replay_interval_ms));
+    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+
+    tracing::info!(
+        interval_ms = wal_replay_interval_ms,
+        error_backoff_ms = wal_replay_error_backoff_ms,
+        batch_limit = wal_replay_batch_limit,
+        claim_lease_ms = wal_replay_claim_lease_ms,
+        "Starting message ingest WAL replay loop"
+    );
+
+    loop {
+        tokio::select! {
+            _ = &mut shutdown_rx => {
+                tracing::info!("Stopping message ingest WAL replay loop");
+                break;
+            }
+            _ = ticker.tick() => {
+                match wal_replay_handler.replay_once(wal_replay_batch_limit).await {
+                    Ok(report) => {
+                        // 只领到隔离条目（每个已记过一次 ERROR）的轮次不再每轮记 INFO。
+                        if report.scanned > report.quarantined {
+                            tracing::info!(
+                                scanned = report.scanned,
+                                replayed = report.replayed,
+                                failed = report.failed,
+                                skipped = report.skipped,
+                                quarantined = report.quarantined,
+                                "WAL replay cycle completed"
+                            );
+                        } else if report.quarantined > 0 {
+                            tracing::debug!(
+                                quarantined = report.quarantined,
+                                "WAL replay cycle found only quarantined entries"
+                            );
+                        } else {
+                            tracing::trace!("WAL replay cycle completed with no pending messages");
+                        }
+                    }
+                    Err(error) => {
+                        tracing::error!(
+                            error = %error,
+                            backoff_ms = wal_replay_error_backoff_ms,
+                            "WAL replay cycle failed; backing off"
+                        );
+
+                        let backoff = tokio::time::sleep(Duration::from_millis(
+                            wal_replay_error_backoff_ms,
+                        ));
+                        tokio::pin!(backoff);
+                        tokio::select! {
+                            _ = &mut shutdown_rx => {
+                                tracing::info!("Stopping message ingest WAL replay loop");
+                                break;
+                            }
+                            _ = &mut backoff => {}
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(())
+}
+
+/// 服务注册元数据：server_id 与 svid。
+fn registration_metadata(
+    config: &config::MessageIngestConfig,
+) -> std::collections::HashMap<String, String> {
+    let mut metadata: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+
+    if let Some(server_id) = config.server_id.as_ref() {
+        metadata.insert("server_id".to_string(), server_id.to_string());
+    }
+
+    let svid = config.svid.as_deref().unwrap_or("svid.im");
+    metadata.insert("svid".to_string(), svid.to_string());
+    metadata
 }

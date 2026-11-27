@@ -263,39 +263,14 @@ impl OperationStore {
             extra = Value::Object(serde_json::Map::new());
         }
 
-        let next_version_row = sqlx::query_scalar::<_, i32>(
-            r#"
-            SELECT COALESCE(MAX(edit_version), 0) + 1 FROM message_edit_history
-            WHERE tenant_id = $1 AND message_id = $2
-            "#,
-        )
-        .bind(tenant_id)
-        .bind(&real_server_id)
-        .fetch_optional(&mut *tx)
-        .await?;
-        // 版本号完全由本表权威推导：调用方曾传入的 edit_version 恒为 0（发布端无法在
-        // 异步扇出下同步分配），只作下限从无实际作用，已随 proto 死字段一并移除。
-        let final_edit_version = next_version_row.unwrap_or(1).max(1);
+        let final_edit_version = next_edit_version(&mut tx, tenant_id, &real_server_id).await?;
 
-        if let Value::Object(ref mut map) = extra {
-            // Attributes on ingress are strings; only the server can write this typed object.
-            map.insert(
-                "serverEdit".into(),
-                serde_json::json!({"eventSeq": event_seq}),
-            );
-            if let Some(text) = content_text_for_extra {
-                map.insert("contentText".to_string(), Value::String(text.to_string()));
-            }
-            // 与编排/Reader 约定一致：同步下行时 SDK 用 extra 识别「已编辑」（proto 无独立 EDITED 状态位）
-            map.insert(
-                "messageFsmState".to_string(),
-                Value::String("EDITED".to_string()),
-            );
-            map.insert(
-                "currentEditVersion".to_string(),
-                Value::String(final_edit_version.to_string()),
-            );
-        }
+        mark_edited(
+            &mut extra,
+            event_seq,
+            content_text_for_extra,
+            final_edit_version,
+        );
 
         sqlx::query(
             r#"
@@ -730,6 +705,55 @@ fn operation_history_identity(event: &Event) -> (Option<&str>, Option<i64>) {
             Some(event.conversation_id.as_str()),
             Some(event.conversation_seq as i64),
         )
+    }
+}
+
+async fn next_edit_version(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    tenant_id: &str,
+    real_server_id: &str,
+) -> Result<i32> {
+    let next_version_row = sqlx::query_scalar::<_, i32>(
+        r#"
+        SELECT COALESCE(MAX(edit_version), 0) + 1 FROM message_edit_history
+        WHERE tenant_id = $1 AND message_id = $2
+        "#,
+    )
+    .bind(tenant_id)
+    .bind(real_server_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    // 版本号完全由本表权威推导：调用方曾传入的 edit_version 恒为 0（发布端无法在
+    // 异步扇出下同步分配），只作下限从无实际作用，已随 proto 死字段一并移除。
+    let final_edit_version = next_version_row.unwrap_or(1).max(1);
+    Ok(final_edit_version)
+}
+
+/// 写入编辑元数据：同步下行时 SDK 靠 extra 识别「已编辑」。
+fn mark_edited(
+    extra: &mut Value,
+    event_seq: i64,
+    content_text_for_extra: Option<&str>,
+    final_edit_version: i32,
+) {
+    if let Value::Object(map) = extra {
+        // Attributes on ingress are strings; only the server can write this typed object.
+        map.insert(
+            "serverEdit".into(),
+            serde_json::json!({"eventSeq": event_seq}),
+        );
+        if let Some(text) = content_text_for_extra {
+            map.insert("contentText".to_string(), Value::String(text.to_string()));
+        }
+        // 与编排/Reader 约定一致：同步下行时 SDK 用 extra 识别「已编辑」（proto 无独立 EDITED 状态位）
+        map.insert(
+            "messageFsmState".to_string(),
+            Value::String("EDITED".to_string()),
+        );
+        map.insert(
+            "currentEditVersion".to_string(),
+            Value::String(final_edit_version.to_string()),
+        );
     }
 }
 

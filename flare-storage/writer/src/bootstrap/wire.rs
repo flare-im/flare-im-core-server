@@ -218,31 +218,7 @@ pub async fn initialize(
 
     let consumer_cfg = storage_consumer_config(&config);
 
-    let mut dispatcher = TopicDispatcher::new();
-    let message_adapter: Arc<dyn MessageHandler> = message_event_handler;
-    Dispatcher::register(
-        &mut dispatcher,
-        MessageCreatedConsumerFactory::topic().to_string(),
-        message_adapter,
-    )
-    .map_err(|err| {
-        flare_im_server_runtime::error::FlareError::system(format!(
-            "register storage writer consumer {}: {err}",
-            MessageCreatedConsumerFactory::topic()
-        ))
-    })?;
-    let operation_adapter: Arc<dyn MessageHandler> = operation_event_handler;
-    Dispatcher::register(
-        &mut dispatcher,
-        MessageEventsConsumerFactory::topic().to_string(),
-        operation_adapter,
-    )
-    .map_err(|err| {
-        flare_im_server_runtime::error::FlareError::system(format!(
-            "register storage writer consumer {}: {err}",
-            MessageEventsConsumerFactory::topic()
-        ))
-    })?;
+    let dispatcher = build_consumer_dispatcher(message_event_handler, operation_event_handler)?;
 
     Ok(ApplicationContext {
         audit_delivery,
@@ -255,6 +231,37 @@ pub async fn initialize(
         idempotency_ledger: archive_repo,
         metrics,
     })
+}
+
+/// 两条消费流（消息创建、消息事件）按 topic 分发到各自的处理器。
+fn build_consumer_dispatcher(
+    message_event_handler: Arc<dyn MessageHandler>,
+    operation_event_handler: Arc<dyn MessageHandler>,
+) -> Result<TopicDispatcher> {
+    let mut dispatcher = TopicDispatcher::new();
+    Dispatcher::register(
+        &mut dispatcher,
+        MessageCreatedConsumerFactory::topic().to_string(),
+        message_event_handler,
+    )
+    .map_err(|err| {
+        flare_im_server_runtime::error::FlareError::system(format!(
+            "register storage writer consumer {}: {err}",
+            MessageCreatedConsumerFactory::topic()
+        ))
+    })?;
+    Dispatcher::register(
+        &mut dispatcher,
+        MessageEventsConsumerFactory::topic().to_string(),
+        operation_event_handler,
+    )
+    .map_err(|err| {
+        flare_im_server_runtime::error::FlareError::system(format!(
+            "register storage writer consumer {}: {err}",
+            MessageEventsConsumerFactory::topic()
+        ))
+    })?;
+    Ok(dispatcher)
 }
 
 fn build_ack_publisher(

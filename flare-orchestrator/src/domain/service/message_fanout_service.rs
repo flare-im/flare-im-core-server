@@ -146,70 +146,17 @@ impl MessageFanoutService {
         // 分段计时：单条扇出实测约 143ms（在途 36 ÷ 排空 252/s），而 Redis 只占
         // 0.073ms，必须知道时间具体花在哪一段，否则优化只能靠猜。
         // 复用既有的 send_stage 直方图，不新增指标面。
-        let t_persist = std::time::Instant::now();
-        let persist_result = self
-            .push_repository
-            .persistence_only_message(ctx, message.clone(), conversation_id.clone())
-            .await;
-        self.metrics.observe_send_stage(
-            "orch_persist_publish",
-            if persist_result.is_ok() { "ok" } else { "err" },
-            t_persist.elapsed(),
-        );
-        persist_result?;
+        self.publish_to_storage(ctx, &message, &conversation_id)
+            .await?;
         let t_sync = std::time::Instant::now();
-        if let Some(user_sync_index) = &self.user_sync_index {
-            let sync_result = if large_conversation {
-                user_sync_index
-                    .record_conversation_version_bump(
-                        ctx,
-                        &conversation_id,
-                        message.conversation_seq,
-                        message.created_at,
-                    )
-                    .await
-                    .map(|version| {
-                        tracing::trace!(
-                            conversation_id = %conversation_id,
-                            conversation_seq = message.conversation_seq,
-                            conversation_version = version,
-                            "Recorded large conversation sync version"
-                        );
-                    })
-            } else {
-                user_sync_index
-                    .record_conversation_change(
-                        ctx,
-                        &recipient_user_ids,
-                        &conversation_id,
-                        message.conversation_seq,
-                        message.created_at,
-                    )
-                    .await
-            };
-            if let Err(error) = sync_result {
-                tracing::warn!(
-                    error = %error,
-                    conversation_id = %conversation_id,
-                    message_id = %message.server_id,
-                    conversation_seq = message.conversation_seq,
-                    recipient_count,
-                    large_conversation,
-                    "User sync index update deferred; fanout continues"
-                );
-                let source_error = error.to_string();
-                self.enqueue_user_sync_compensation(UserSyncCompensationRequest {
-                    ctx,
-                    recipient_user_ids: &recipient_user_ids,
-                    conversation_id: &conversation_id,
-                    max_conversation_seq: message.conversation_seq,
-                    occurred_at_ms: message.created_at,
-                    large_conversation,
-                    source_error: &source_error,
-                })
-                .await;
-            }
-        }
+        self.record_user_sync(
+            ctx,
+            &message,
+            &recipient_user_ids,
+            &conversation_id,
+            large_conversation,
+        )
+        .await;
         self.metrics
             .observe_send_stage("orch_sync_index", "ok", t_sync.elapsed());
         let t_push = std::time::Instant::now();
@@ -279,6 +226,90 @@ impl MessageFanoutService {
                 t_push.elapsed(),
             );
             r
+        }
+    }
+
+    /// 投递到存储流，并按结果记 `orch_persist_publish` 阶段耗时。
+    async fn publish_to_storage(
+        &self,
+        ctx: &Ctx,
+        message: &Message,
+        conversation_id: &str,
+    ) -> Result<()> {
+        let t_persist = std::time::Instant::now();
+        let persist_result = self
+            .push_repository
+            .persistence_only_message(ctx, message.clone(), conversation_id.to_string())
+            .await;
+        self.metrics.observe_send_stage(
+            "orch_persist_publish",
+            if persist_result.is_ok() { "ok" } else { "err" },
+            t_persist.elapsed(),
+        );
+        persist_result
+    }
+
+    /// 记录用户同步索引；失败不阻断扇出，转入补偿队列。
+    async fn record_user_sync(
+        &self,
+        ctx: &Ctx,
+        message: &Message,
+        recipient_user_ids: &[String],
+        conversation_id: &str,
+        large_conversation: bool,
+    ) {
+        let recipient_count = recipient_user_ids.len();
+        if let Some(user_sync_index) = &self.user_sync_index {
+            let sync_result = if large_conversation {
+                user_sync_index
+                    .record_conversation_version_bump(
+                        ctx,
+                        conversation_id,
+                        message.conversation_seq,
+                        message.created_at,
+                    )
+                    .await
+                    .map(|version| {
+                        tracing::trace!(
+                            conversation_id = %conversation_id,
+                            conversation_seq = message.conversation_seq,
+                            conversation_version = version,
+                            "Recorded large conversation sync version"
+                        );
+                    })
+            } else {
+                user_sync_index
+                    .record_conversation_change(
+                        ctx,
+                        recipient_user_ids,
+                        conversation_id,
+                        message.conversation_seq,
+                        message.created_at,
+                    )
+                    .await
+            };
+            if let Err(error) = sync_result {
+                tracing::warn!(
+                    error = %error,
+                    conversation_id = %conversation_id,
+                    message_id = %message.server_id,
+                    conversation_seq = message.conversation_seq,
+                    recipient_count,
+                    large_conversation,
+                    "User sync index update deferred; fanout continues"
+                );
+                let source_error = error.to_string();
+                self.enqueue_user_sync_compensation(UserSyncCompensationRequest {
+                    ctx,
+                    recipient_user_ids,
+                    conversation_id,
+                    max_conversation_seq: message.conversation_seq,
+                    occurred_at_ms: message.created_at,
+                    large_conversation,
+                    source_error: &source_error,
+                })
+                .await;
+            }
         }
     }
 

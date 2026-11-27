@@ -18,6 +18,113 @@ pub fn notification_persistent(message: &StorageMessage) -> Option<bool> {
     }
 }
 
+/// 按消息内容推断类型标签（扩展里没写 `message_type` 时用）。
+fn content_type_label(message: &StorageMessage) -> Option<String> {
+    if let Some(content) = message.content.as_ref() {
+        match content.content.as_ref() {
+            Some(flare_proto::common::message_content::Content::Text(_)) => {
+                Some("text".to_string())
+            }
+            Some(flare_proto::common::message_content::Content::Image(_)) => {
+                Some("image".to_string())
+            }
+            Some(flare_proto::common::message_content::Content::Video(_)) => {
+                Some("video".to_string())
+            }
+            Some(flare_proto::common::message_content::Content::Audio(_)) => {
+                Some("audio".to_string())
+            }
+            Some(flare_proto::common::message_content::Content::File(_)) => {
+                Some("file".to_string())
+            }
+            Some(flare_proto::common::message_content::Content::Location(_)) => {
+                Some("location".to_string())
+            }
+            Some(flare_proto::common::message_content::Content::Card(_)) => {
+                Some("card".to_string())
+            }
+            Some(flare_proto::common::message_content::Content::Notification(_)) => {
+                Some("notification".to_string())
+            }
+            Some(flare_proto::common::message_content::Content::Custom(custom)) => {
+                if custom.r#type.is_empty() {
+                    Some("custom".to_string())
+                } else {
+                    Some(custom.r#type.clone())
+                }
+            }
+            Some(flare_proto::common::message_content::Content::Forward(_)) => {
+                Some("forward".to_string())
+            }
+            Some(flare_proto::common::message_content::Content::Thread(_)) => {
+                Some("thread".to_string())
+            }
+            Some(flare_proto::common::message_content::Content::LinkCard(_)) => {
+                Some("link_card".to_string())
+            }
+            Some(flare_proto::common::message_content::Content::AppCard(_)) => {
+                Some("app_card".to_string())
+            }
+            Some(flare_proto::common::message_content::Content::RichText(_)) => {
+                Some("rich_text".to_string())
+            }
+            Some(flare_proto::common::message_content::Content::ImageGroup(_)) => {
+                Some("image_group".to_string())
+            }
+            Some(flare_proto::common::message_content::Content::Sticker(_)) => {
+                Some("sticker".to_string())
+            }
+            Some(flare_proto::common::message_content::Content::Emoji(_)) => {
+                Some("emoji".to_string())
+            }
+            Some(flare_proto::common::message_content::Content::Quote(_)) => {
+                Some("quote".to_string())
+            }
+            Some(flare_proto::common::message_content::Content::Placeholder(_)) => {
+                Some("placeholder".to_string())
+            }
+            None => None,
+            _ => Some("custom".to_string()),
+        }
+    } else {
+        None
+    }
+}
+
+fn message_type_from_label(label: &str) -> MessageType {
+    match label {
+        // 基础消息类型（9种）
+        "text" | "text/plain" | "plain_text" => MessageType::Text,
+        "image" => MessageType::Image,
+        "video" => MessageType::Video,
+        "audio" => MessageType::Audio,
+        "file" => MessageType::File,
+        "location" => MessageType::Location,
+        "card" => MessageType::Card,
+        "custom" | "json" | "command" | "event" => MessageType::Custom,
+        "sticker" => MessageType::Sticker,
+        "emoji" => MessageType::Emoji,
+        "system" => MessageType::System,
+        "notification" => MessageType::Notification,
+
+        // 功能消息类型（typing/operation 在 proto 中已移除，用 Unspecified + label 区分）
+        "typing" | "system_event" => MessageType::Unspecified,
+        "recall" | "operation" | "read" => MessageType::Unspecified,
+        "forward" => MessageType::Forward,
+
+        // 通用扩展消息类型
+        "link_card" | "linkcard" => MessageType::LinkCard,
+        "merge_forward" | "mergeforward" => MessageType::Forward,
+        "app_card" | "appcard" => MessageType::AppCard,
+        "rich_text" | "richtext" => MessageType::RichText,
+        "image_group" | "imagegroup" => MessageType::ImageGroup,
+        "quote" => MessageType::Quote,
+        "placeholder" => MessageType::Placeholder,
+
+        _ => MessageType::Unspecified,
+    }
+}
+
 /// 统一的消息类型推断与归一化
 #[derive(Debug, Clone)]
 pub struct MessageProfile {
@@ -29,111 +136,11 @@ pub struct MessageProfile {
 impl MessageProfile {
     pub fn ensure(message: &mut StorageMessage) -> Self {
         let message_type_label = extension_string(message, "message_type")
-            .or_else(|| {
-                if let Some(content) = message.content.as_ref() {
-                    match content.content.as_ref() {
-                        Some(flare_proto::common::message_content::Content::Text(_)) => {
-                            Some("text".to_string())
-                        }
-                        Some(flare_proto::common::message_content::Content::Image(_)) => {
-                            Some("image".to_string())
-                        }
-                        Some(flare_proto::common::message_content::Content::Video(_)) => {
-                            Some("video".to_string())
-                        }
-                        Some(flare_proto::common::message_content::Content::Audio(_)) => {
-                            Some("audio".to_string())
-                        }
-                        Some(flare_proto::common::message_content::Content::File(_)) => {
-                            Some("file".to_string())
-                        }
-                        Some(flare_proto::common::message_content::Content::Location(_)) => {
-                            Some("location".to_string())
-                        }
-                        Some(flare_proto::common::message_content::Content::Card(_)) => {
-                            Some("card".to_string())
-                        }
-                        Some(flare_proto::common::message_content::Content::Notification(_)) => {
-                            Some("notification".to_string())
-                        }
-                        Some(flare_proto::common::message_content::Content::Custom(custom)) => {
-                            if custom.r#type.is_empty() {
-                                Some("custom".to_string())
-                            } else {
-                                Some(custom.r#type.clone())
-                            }
-                        }
-                        Some(flare_proto::common::message_content::Content::Forward(_)) => {
-                            Some("forward".to_string())
-                        }
-                        Some(flare_proto::common::message_content::Content::Thread(_)) => {
-                            Some("thread".to_string())
-                        }
-                        Some(flare_proto::common::message_content::Content::LinkCard(_)) => {
-                            Some("link_card".to_string())
-                        }
-                        Some(flare_proto::common::message_content::Content::AppCard(_)) => {
-                            Some("app_card".to_string())
-                        }
-                        Some(flare_proto::common::message_content::Content::RichText(_)) => {
-                            Some("rich_text".to_string())
-                        }
-                        Some(flare_proto::common::message_content::Content::ImageGroup(_)) => {
-                            Some("image_group".to_string())
-                        }
-                        Some(flare_proto::common::message_content::Content::Sticker(_)) => {
-                            Some("sticker".to_string())
-                        }
-                        Some(flare_proto::common::message_content::Content::Emoji(_)) => {
-                            Some("emoji".to_string())
-                        }
-                        Some(flare_proto::common::message_content::Content::Quote(_)) => {
-                            Some("quote".to_string())
-                        }
-                        Some(flare_proto::common::message_content::Content::Placeholder(_)) => {
-                            Some("placeholder".to_string())
-                        }
-                        None => None,
-                        _ => Some("custom".to_string()),
-                    }
-                } else {
-                    None
-                }
-            })
+            .or_else(|| content_type_label(message))
             .unwrap_or_else(|| "custom".to_string());
 
         // 根据标签推断 MessageType 枚举值（基于新的枚举定义，支持所有22种消息类型）
-        let message_type = match message_type_label.as_str() {
-            // 基础消息类型（9种）
-            "text" | "text/plain" | "plain_text" => MessageType::Text,
-            "image" => MessageType::Image,
-            "video" => MessageType::Video,
-            "audio" => MessageType::Audio,
-            "file" => MessageType::File,
-            "location" => MessageType::Location,
-            "card" => MessageType::Card,
-            "custom" | "json" | "command" | "event" => MessageType::Custom,
-            "sticker" => MessageType::Sticker,
-            "emoji" => MessageType::Emoji,
-            "system" => MessageType::System,
-            "notification" => MessageType::Notification,
-
-            // 功能消息类型（typing/operation 在 proto 中已移除，用 Unspecified + label 区分）
-            "typing" | "system_event" => MessageType::Unspecified,
-            "recall" | "operation" | "read" => MessageType::Unspecified,
-            "forward" => MessageType::Forward,
-
-            // 通用扩展消息类型
-            "link_card" | "linkcard" => MessageType::LinkCard,
-            "merge_forward" | "mergeforward" => MessageType::Forward,
-            "app_card" | "appcard" => MessageType::AppCard,
-            "rich_text" | "richtext" => MessageType::RichText,
-            "image_group" | "imagegroup" => MessageType::ImageGroup,
-            "quote" => MessageType::Quote,
-            "placeholder" => MessageType::Placeholder,
-
-            _ => MessageType::Unspecified,
-        };
+        let message_type = message_type_from_label(&message_type_label);
 
         // 设置 message_type 字段
         message.message_type = message_type as i32;

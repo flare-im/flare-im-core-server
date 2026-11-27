@@ -118,26 +118,7 @@ impl StorageReaderConfig {
                 .unwrap_or(1800); // 30 minutes
 
         // Redis 不可达时一次调用在几秒内失败（读路径随即回落到 PostgreSQL）；取值无效时启动即失败。
-        let redis_limits = RedisConnectionLimits::from_env_values(
-            (
-                "FLARE_CORE_STORAGE_REDIS_CONNECT_TIMEOUT_MS",
-                env::var("FLARE_CORE_STORAGE_REDIS_CONNECT_TIMEOUT_MS")
-                    .ok()
-                    .as_deref(),
-            ),
-            (
-                "FLARE_CORE_STORAGE_REDIS_RESPONSE_TIMEOUT_MS",
-                env::var("FLARE_CORE_STORAGE_REDIS_RESPONSE_TIMEOUT_MS")
-                    .ok()
-                    .as_deref(),
-            ),
-            (
-                "FLARE_CORE_STORAGE_REDIS_CONNECT_RETRIES",
-                env::var("FLARE_CORE_STORAGE_REDIS_CONNECT_RETRIES")
-                    .ok()
-                    .as_deref(),
-            ),
-        )?;
+        let redis_limits = redis_limits_from_env()?;
 
         Ok(Self {
             redis_url,
@@ -154,4 +135,27 @@ impl StorageReaderConfig {
             redis_limits,
         })
     }
+}
+
+fn redis_limits_from_env() -> Result<RedisConnectionLimits> {
+    RedisConnectionLimits::from_env_values(
+        (
+            "FLARE_CORE_STORAGE_REDIS_CONNECT_TIMEOUT_MS",
+            env::var("FLARE_CORE_STORAGE_REDIS_CONNECT_TIMEOUT_MS")
+                .ok()
+                .as_deref(),
+        ),
+        (
+            "FLARE_CORE_STORAGE_REDIS_RESPONSE_TIMEOUT_MS",
+            env::var("FLARE_CORE_STORAGE_REDIS_RESPONSE_TIMEOUT_MS")
+                .ok()
+                .as_deref(),
+        ),
+        (
+            "FLARE_CORE_STORAGE_REDIS_CONNECT_RETRIES",
+            env::var("FLARE_CORE_STORAGE_REDIS_CONNECT_RETRIES")
+                .ok()
+                .as_deref(),
+        ),
+    )
 }

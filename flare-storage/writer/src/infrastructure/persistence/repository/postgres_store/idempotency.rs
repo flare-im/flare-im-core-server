@@ -48,7 +48,7 @@ pub(super) async fn claim_send_idempotency(
     claims: &[LedgerClaim],
 ) -> Result<crate::domain::repository::ArchiveOutcome> {
     use crate::domain::repository::{ArchiveOutcome, LedgerDuplicate};
-    use std::collections::{HashMap, HashSet};
+    use std::collections::HashSet;
 
     let mut outcome = ArchiveOutcome::default();
     if claims.is_empty() {
@@ -104,6 +104,37 @@ pub(super) async fn claim_send_idempotency(
         .iter()
         .filter(|claim| !claimed.contains(&claim.server_id))
         .collect();
+    let occupants = read_ledger_occupants(conn, &unclaimed).await?;
+
+    for claim in unclaimed {
+        let key = (
+            claim.tenant_id.clone(),
+            claim.sender_id.clone(),
+            claim.conversation_id.clone(),
+            claim.client_msg_id.clone(),
+        );
+        // 读不到占用者：认领与读取之间已被保留期清理删掉，按新消息写入。
+        let Some(server_id) = occupants.get(&key) else {
+            continue;
+        };
+        if *server_id == claim.server_id {
+            continue;
+        }
+        outcome.duplicates.push(LedgerDuplicate {
+            server_id: claim.server_id.clone(),
+            original_server_id: server_id.clone(),
+        });
+    }
+    Ok(outcome)
+}
+
+/// 读出没认领到的键的占用者：(租户, 发送者, 会话, client_msg_id) → 占用者的 server_id。
+async fn read_ledger_occupants(
+    conn: &mut sqlx::PgConnection,
+    unclaimed: &[&LedgerClaim],
+) -> Result<std::collections::HashMap<(String, String, String, String), String>> {
+    use std::collections::HashMap;
+
     let occupants: Vec<(String, String, String, String, String)> = sqlx::query_as(
         r#"
         SELECT ledger.tenant_id, ledger.sender_id, ledger.client_msg_id,
@@ -153,27 +184,7 @@ pub(super) async fn claim_send_idempotency(
             },
         )
         .collect();
-
-    for claim in unclaimed {
-        let key = (
-            claim.tenant_id.clone(),
-            claim.sender_id.clone(),
-            claim.conversation_id.clone(),
-            claim.client_msg_id.clone(),
-        );
-        // 读不到占用者：认领与读取之间已被保留期清理删掉，按新消息写入。
-        let Some(server_id) = occupants.get(&key) else {
-            continue;
-        };
-        if *server_id == claim.server_id {
-            continue;
-        }
-        outcome.duplicates.push(LedgerDuplicate {
-            server_id: claim.server_id.clone(),
-            original_server_id: server_id.clone(),
-        });
-    }
-    Ok(outcome)
+    Ok(occupants)
 }
 
 /// 删一批过期账本行：先锁定至多 `$2` 行再按主键删，多个 Writer 实例同时清理时互相跳过已锁的行。

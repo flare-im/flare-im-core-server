@@ -151,47 +151,7 @@ pub(super) async fn query_events(
 
     let mut out = Vec::with_capacity(rows.len());
     for row in rows {
-        let seq: i64 = row.try_get("seq").db_context("row seq")?;
-        let event_type: i32 = row.try_get("event_type").db_context("row event_type")?;
-        let created_at: DateTime<Utc> = row.try_get("created_at").db_context("row created_at")?;
-        let operator_id: String = row
-            .try_get::<Option<String>, _>("operator_id")
-            .db_context("row operator_id")?
-            .unwrap_or_default();
-        let request_id: Option<String> = row.try_get("request_id").ok();
-        let event_seq: Option<i64> = row.try_get("event_seq").ok();
-        let payload: Vec<u8> = row.try_get("payload").unwrap_or_default();
-
-        let proto_ev = match proto_event_from_events_row(
-            conversation_id,
-            seq,
-            event_type,
-            created_at,
-            operator_id,
-            request_id.clone(),
-            event_seq,
-            &payload,
-        ) {
-            Ok(ev) => ev,
-            Err(e) => {
-                tracing::warn!(
-                    error = %e,
-                    conversation_id = %conversation_id,
-                    seq,
-                    "proto_event_from_events_row failed; returning shell Event"
-                );
-                flare_proto::common::Event {
-                    conversation_id: conversation_id.to_string(),
-                    conversation_seq: seq as u64,
-                    r#type: event_type,
-                    created_at: created_at.timestamp_millis(),
-                    event_id: format!("{conversation_id}:{seq}"),
-                    request_id,
-                    ..Default::default()
-                }
-            }
-        };
-        out.push(proto_ev);
+        out.push(proto_event_from_row(&row, conversation_id)?);
     }
     if !viewer_id.is_empty() {
         // The stored edit payload, rather than event_seq, carries its target message ID.
@@ -221,4 +181,52 @@ pub(super) async fn query_events(
         }
     }
     Ok(out.iter().map(event_from_proto).collect())
+}
+
+/// 一行 events 转成 proto 事件；payload 解不开时回一个只带头信息的空壳事件。
+fn proto_event_from_row(
+    row: &sqlx::postgres::PgRow,
+    conversation_id: &str,
+) -> Result<flare_proto::common::Event> {
+    let seq: i64 = row.try_get("seq").db_context("row seq")?;
+    let event_type: i32 = row.try_get("event_type").db_context("row event_type")?;
+    let created_at: DateTime<Utc> = row.try_get("created_at").db_context("row created_at")?;
+    let operator_id: String = row
+        .try_get::<Option<String>, _>("operator_id")
+        .db_context("row operator_id")?
+        .unwrap_or_default();
+    let request_id: Option<String> = row.try_get("request_id").ok();
+    let event_seq: Option<i64> = row.try_get("event_seq").ok();
+    let payload: Vec<u8> = row.try_get("payload").unwrap_or_default();
+
+    let proto_ev = match proto_event_from_events_row(
+        conversation_id,
+        seq,
+        event_type,
+        created_at,
+        operator_id,
+        request_id.clone(),
+        event_seq,
+        &payload,
+    ) {
+        Ok(ev) => ev,
+        Err(e) => {
+            tracing::warn!(
+                error = %e,
+                conversation_id = %conversation_id,
+                seq,
+                "proto_event_from_events_row failed; returning shell Event"
+            );
+            flare_proto::common::Event {
+                conversation_id: conversation_id.to_string(),
+                conversation_seq: seq as u64,
+                r#type: event_type,
+                created_at: created_at.timestamp_millis(),
+                event_id: format!("{conversation_id}:{seq}"),
+                request_id,
+                ..Default::default()
+            }
+        }
+    };
+    Ok(proto_ev)
 }

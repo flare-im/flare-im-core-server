@@ -429,56 +429,11 @@ impl PostgresBaseStorage {
             extra_map.retain(|key, _| key == "__sync_skip");
         }
 
-        let offline_push_proto = offline_push_info.as_ref().and_then(|v| {
-            let o = v.as_object()?;
-            Some(flare_proto::common::OfflinePushInfo {
-                title: o
-                    .get("title")
-                    .and_then(|t| t.as_str())
-                    .unwrap_or("")
-                    .to_string(),
-                body: o
-                    .get("body")
-                    .and_then(|t| t.as_str())
-                    .unwrap_or("")
-                    .to_string(),
-                sound: o
-                    .get("sound")
-                    .and_then(|t| t.as_str())
-                    .unwrap_or("")
-                    .to_string(),
-                badge: o.get("badge").and_then(|b| b.as_bool()).unwrap_or(false),
-                payload: o
-                    .get("payload")
-                    .and_then(|p| p.as_str())
-                    .unwrap_or("")
-                    .to_string(),
-            })
-        });
-
-        let extensions_map: std::collections::HashMap<String, Vec<u8>> = extensions
+        let offline_push_proto = offline_push_info
             .as_ref()
-            .and_then(|v| v.as_object())
-            .map(|o| {
-                o.iter()
-                    // The shared layer travels in extra only, written by Core.
-                    .filter(|(k, _)| {
-                        ![
-                            PLUGIN_SHARED_STATE_JSON_KEY,
-                            PLUGIN_SHARED_STATE_VERSION_KEY,
-                            PLUGIN_SHARED_ENTITY_KEY,
-                        ]
-                        .contains(&k.as_str())
-                    })
-                    .filter_map(|(k, v)| {
-                        let s = v.as_str()?;
-                        base64::Engine::decode(&base64::engine::general_purpose::STANDARD, s)
-                            .ok()
-                            .map(|bytes| (k.clone(), bytes))
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+            .and_then(offline_push_info_from_json);
+
+        let extensions_map = extensions_from_json(extensions.as_ref());
 
         let content = content
             .filter(|bytes| !bytes.is_empty())
@@ -513,6 +468,58 @@ impl PostgresBaseStorage {
             extensions: extensions_map,
         })
     }
+}
+
+fn offline_push_info_from_json(v: &Value) -> Option<flare_proto::common::OfflinePushInfo> {
+    let o = v.as_object()?;
+    Some(flare_proto::common::OfflinePushInfo {
+        title: o
+            .get("title")
+            .and_then(|t| t.as_str())
+            .unwrap_or("")
+            .to_string(),
+        body: o
+            .get("body")
+            .and_then(|t| t.as_str())
+            .unwrap_or("")
+            .to_string(),
+        sound: o
+            .get("sound")
+            .and_then(|t| t.as_str())
+            .unwrap_or("")
+            .to_string(),
+        badge: o.get("badge").and_then(|b| b.as_bool()).unwrap_or(false),
+        payload: o
+            .get("payload")
+            .and_then(|p| p.as_str())
+            .unwrap_or("")
+            .to_string(),
+    })
+}
+
+/// 扩展字段：JSON 对象里的值是 base64；插件共享层只走 extra，不从这里读。
+fn extensions_from_json(v: Option<&Value>) -> std::collections::HashMap<String, Vec<u8>> {
+    v.and_then(|v| v.as_object())
+        .map(|o| {
+            o.iter()
+                // The shared layer travels in extra only, written by Core.
+                .filter(|(k, _)| {
+                    ![
+                        PLUGIN_SHARED_STATE_JSON_KEY,
+                        PLUGIN_SHARED_STATE_VERSION_KEY,
+                        PLUGIN_SHARED_ENTITY_KEY,
+                    ]
+                    .contains(&k.as_str())
+                })
+                .filter_map(|(k, v)| {
+                    let s = v.as_str()?;
+                    base64::Engine::decode(&base64::engine::general_purpose::STANDARD, s)
+                        .ok()
+                        .map(|bytes| (k.clone(), bytes))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 fn legacy_retention_state(

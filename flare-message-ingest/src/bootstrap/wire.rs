@@ -18,7 +18,7 @@ use flare_im_core_hooks::hooks::{
     HookConfig, HookConfigLoader, HookConfigReloader, HookConfigStore, HookDispatcher, HookRegistry,
 };
 use flare_im_core_message_pipeline::{
-    ConversationClient, MqPushRepository, ConversationRecipientRepository,
+    ConversationClient, ConversationRecipientRepository, MqPushRepository,
 };
 use flare_im_core_seq::SequenceAllocator;
 use flare_im_core_service_kit::metrics::MessageOrchestratorMetrics;
@@ -93,32 +93,7 @@ async fn initialize_with_config(
     let mq_producer = build_mq_producer(&config).await?;
     let push_repository = MqPushRepository::from_env(mq_producer.clone())?;
 
-    let conversation_service_type = config
-        .conversation_service_type
-        .as_deref()
-        .unwrap_or(CONVERSATION);
-    let conversation_channel =
-        flare_im_core_service_kit::discovery::connect_grpc_channel_lazy_from_app_config(
-            app_config,
-            CONVERSATION,
-            conversation_service_type,
-            flare_im_core_service_kit::discovery::default_static_grpc_fallback(
-                conversation_service_type,
-            ),
-        )
-        .map_err(|e| {
-            flare_im_server_runtime::error::FlareError::system(format!(
-                "lazy conversation channel ({conversation_service_type}) failed: {e}"
-            ))
-        })?;
-    // 摄入自己的 Service 身份：成员读（WAL 重放、没有入站签名时）与 seq floor 读都以它签名，
-    // 读接口只收签名的调用，所以没有 Cell 私钥不启动。
-    let service_signer =
-        flare_im_core_service_kit::signed_read::required_service_signer_from_env(MESSAGE_INGEST)?;
-    let conversation_repository = Arc::new(
-        ConversationClient::new(conversation_channel)
-            .with_service_read_signer(service_signer.clone(), MESSAGE_INGEST),
-    );
+    let (conversation_repository, service_signer) = build_conversation_client(app_config, &config)?;
 
     let recipient_repository: Arc<dyn crate::domain::repository::RecipientRepository> = Arc::new(
         ConversationRecipientRepository::new(conversation_repository.clone()),
@@ -128,35 +103,8 @@ async fn initialize_with_config(
         RedisWalRepository::new(redis_client.clone(), config.clone()),
     );
 
-    let sequence_allocator = SequenceAllocator::new(redis_client.clone(), 100)
-        .await
-        .map_err(|e| {
-            flare_im_server_runtime::error::FlareError::system(format!("sequence allocator: {}", e))
-        })?;
-
-    // seq 回退自愈：懒连接 storage-reader，用其权威 max_seq 作 seq 分配 floor 下限。
-    // 懒连接失败仅告警并退化为普通 INCR（绝不比现状更差），不阻断摄入服务启动。
-    // floor 是摄入自己按租户与会话做的读：以摄入的 Service 身份为消息租户签名，不转发可能属于
-    // 另一租户的入站签名。
-    let floor_channel =
-        flare_im_core_service_kit::discovery::connect_grpc_channel_lazy_from_app_config(
-            app_config,
-            STORAGE_READER,
-            STORAGE_READER,
-            flare_im_core_service_kit::discovery::default_static_grpc_fallback(STORAGE_READER),
-        )
-        .map_err(|e| {
-            flare_im_server_runtime::error::FlareError::system(format!(
-                "sequence floor reader: {e}"
-            ))
-        })?;
-    let sequence_allocator = sequence_allocator.with_floor_provider(Arc::new(
-        flare_im_core_service_kit::sequence_floor::StorageSeqFloorProvider::new(
-            floor_channel,
-            service_signer,
-            MESSAGE_INGEST,
-        ),
-    ));
+    let sequence_allocator =
+        build_sequence_allocator(app_config, redis_client.clone(), service_signer).await?;
 
     let message_ingest_service = Arc::new(MessageIngestService::new(
         push_repository,
@@ -202,8 +150,150 @@ async fn initialize_with_config(
 
     let ingest_metrics = Arc::new(MessageOrchestratorMetrics::new());
 
-    // 摄入边界幂等(按 client_msg_id 去重重发)。reserve_ttl 须 ≥ 单次发送处理时长(覆盖客户端 ack 超时窗口),
-    // 否则慢首发会被并发重试误判;result_ttl 覆盖合理重试窗口(含离线重连补发)。复用 WAL 的 Redis 连接。
+    let (idempotency_store, idem_result_ttl) = build_idempotency_store(redis_client.clone());
+
+    let message_ingest_handler = MessageIngestHandler::new(
+        message_ingest_service,
+        extension_orchestrator,
+        conversation_ensure_service,
+        ingest_metrics.clone(),
+    )
+    .with_idempotency(idempotency_store);
+    let (mut message_ingest_handler, tenant_runtime) =
+        attach_tenant_admission(message_ingest_handler, &config).await?;
+    message_ingest_handler =
+        attach_idempotency_ledger(message_ingest_handler, &config, idem_result_ttl)?;
+
+    message_ingest_handler = attach_send_limits(message_ingest_handler, &config, &tenant_runtime);
+    let usage = flare_im_core_usage::UsageReporter::from_env("flare-message-ingest").await?;
+    let trusted_integrations =
+        flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals::from_env();
+    let message_ingest_handler = Arc::new(
+        message_ingest_handler
+            .with_usage(usage.recorder())
+            .with_trusted_integrations(trusted_integrations.clone()),
+    );
+
+    let message_send_grpc =
+        build_message_send_grpc(message_ingest_handler, ingest_metrics, trusted_integrations)?;
+
+    tracing::info!(
+        service = MESSAGE_INGEST,
+        "Message ingest dependencies initialized"
+    );
+
+    Ok(ApplicationContext {
+        message_send_grpc,
+        wal_replay_handler,
+        config,
+        usage,
+        hook_tasks,
+    })
+}
+
+/// 发送 gRPC 入口：验签器缺失时只告警，发送接口 fail closed。
+fn build_message_send_grpc(
+    message_ingest_handler: Arc<MessageIngestHandler>,
+    ingest_metrics: Arc<MessageOrchestratorMetrics>,
+    trusted_integrations: flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals,
+) -> Result<MessageSendGrpcHandler> {
+    let message_verifier = send_verifier(
+        std::env::var(INTERNAL_CTX_PUBLIC_KEYS_ENV).ok().as_deref(),
+        std::env::var(INTERNAL_CTX_PUBLIC_KEY_ENV).ok().as_deref(),
+    )?;
+    if message_verifier.is_none() {
+        tracing::warn!(
+            "{INTERNAL_CTX_PUBLIC_KEYS_ENV} and {INTERNAL_CTX_PUBLIC_KEY_ENV} are missing; message send RPCs fail closed"
+        );
+    }
+    let message_send_grpc =
+        MessageSendGrpcHandler::new(message_ingest_handler, ingest_metrics, message_verifier)
+            .with_trusted_integrations(trusted_integrations);
+    Ok(message_send_grpc)
+}
+
+/// 会话读客户端，以摄入自己的 Service 身份签名。
+fn build_conversation_client(
+    app_config: &flare_im_core_service_kit::config::FlareAppConfig,
+    config: &MessageIngestConfig,
+) -> Result<(
+    Arc<ConversationClient>,
+    flare_im_server_runtime::SignedContextSigner,
+)> {
+    let conversation_service_type = config
+        .conversation_service_type
+        .as_deref()
+        .unwrap_or(CONVERSATION);
+    let conversation_channel =
+        flare_im_core_service_kit::discovery::connect_grpc_channel_lazy_from_app_config(
+            app_config,
+            CONVERSATION,
+            conversation_service_type,
+            flare_im_core_service_kit::discovery::default_static_grpc_fallback(
+                conversation_service_type,
+            ),
+        )
+        .map_err(|e| {
+            flare_im_server_runtime::error::FlareError::system(format!(
+                "lazy conversation channel ({conversation_service_type}) failed: {e}"
+            ))
+        })?;
+    // 摄入自己的 Service 身份：成员读（WAL 重放、没有入站签名时）与 seq floor 读都以它签名，
+    // 读接口只收签名的调用，所以没有 Cell 私钥不启动。
+    let service_signer =
+        flare_im_core_service_kit::signed_read::required_service_signer_from_env(MESSAGE_INGEST)?;
+    let conversation_repository = Arc::new(
+        ConversationClient::new(conversation_channel)
+            .with_service_read_signer(service_signer.clone(), MESSAGE_INGEST),
+    );
+    Ok((conversation_repository, service_signer))
+}
+
+async fn build_sequence_allocator(
+    app_config: &flare_im_core_service_kit::config::FlareAppConfig,
+    redis_client: Arc<redis::Client>,
+    service_signer: flare_im_server_runtime::SignedContextSigner,
+) -> Result<SequenceAllocator> {
+    let sequence_allocator = SequenceAllocator::new(redis_client, 100)
+        .await
+        .map_err(|e| {
+            flare_im_server_runtime::error::FlareError::system(format!("sequence allocator: {}", e))
+        })?;
+
+    // seq 回退自愈：懒连接 storage-reader，用其权威 max_seq 作 seq 分配 floor 下限。
+    // 懒连接失败仅告警并退化为普通 INCR（绝不比现状更差），不阻断摄入服务启动。
+    // floor 是摄入自己按租户与会话做的读：以摄入的 Service 身份为消息租户签名，不转发可能属于
+    // 另一租户的入站签名。
+    let floor_channel =
+        flare_im_core_service_kit::discovery::connect_grpc_channel_lazy_from_app_config(
+            app_config,
+            STORAGE_READER,
+            STORAGE_READER,
+            flare_im_core_service_kit::discovery::default_static_grpc_fallback(STORAGE_READER),
+        )
+        .map_err(|e| {
+            flare_im_server_runtime::error::FlareError::system(format!(
+                "sequence floor reader: {e}"
+            ))
+        })?;
+    let sequence_allocator = sequence_allocator.with_floor_provider(Arc::new(
+        flare_im_core_service_kit::sequence_floor::StorageSeqFloorProvider::new(
+            floor_channel,
+            service_signer,
+            MESSAGE_INGEST,
+        ),
+    ));
+    Ok(sequence_allocator)
+}
+
+/// 摄入边界幂等(按 client_msg_id 去重重发)。reserve_ttl 须 ≥ 单次发送处理时长(覆盖客户端 ack 超时窗口),
+/// 否则慢首发会被并发重试误判;result_ttl 覆盖合理重试窗口(含离线重连补发)。复用 WAL 的 Redis 连接。
+fn build_idempotency_store(
+    redis_client: Arc<redis::Client>,
+) -> (
+    Arc<crate::infrastructure::persistence::redis_idempotency::RedisIngestIdempotencyStore>,
+    u64,
+) {
     use crate::infrastructure::persistence::redis_idempotency::{
         DEFAULT_IDEMPOTENCY_RESERVE_TTL_SECS, DEFAULT_IDEMPOTENCY_RESULT_TTL_SECS,
         MIN_IDEMPOTENCY_RESULT_TTL_SECS,
@@ -225,19 +315,21 @@ async fn initialize_with_config(
     }
     let idempotency_store = Arc::new(
         crate::infrastructure::persistence::redis_idempotency::RedisIngestIdempotencyStore::new(
-            redis_client.clone(),
+            redis_client,
             idem_reserve_ttl,
             idem_result_ttl,
         ),
     );
+    (idempotency_store, idem_result_ttl)
+}
 
-    let mut message_ingest_handler = MessageIngestHandler::new(
-        message_ingest_service,
-        extension_orchestrator,
-        conversation_ensure_service,
-        ingest_metrics.clone(),
-    )
-    .with_idempotency(idempotency_store);
+async fn attach_tenant_admission(
+    message_ingest_handler: MessageIngestHandler,
+    config: &MessageIngestConfig,
+) -> Result<(
+    MessageIngestHandler,
+    flare_im_core_service_kit::tenant_runtime::TenantRuntimeCache,
+)> {
     // 租户运行时投影（tenants 表）：发送限流的 tenant 阈值先取投影 quota.core.send_qps。
     let tenant_runtime = match config.tenant_runtime_postgres_url.as_deref() {
         Some(url) => flare_im_core_service_kit::tenant_runtime::TenantRuntimeCache::connect(url, 2)
@@ -267,10 +359,18 @@ async fn initialize_with_config(
         enabled = tenant_runtime.is_enabled(),
         "message-ingest tenant admission initialized"
     );
-    message_ingest_handler = message_ingest_handler
+    let message_ingest_handler = message_ingest_handler
         .with_tenant_runtime(tenant_runtime.clone())
         .with_tenant_policy(tenant_policy);
-    // 发送幂等账本与 tenants 表同在 Core 库，复用同一个连接串；池子懒建，供持久回执确认与过 Redis 窗口的重发共用。
+    Ok((message_ingest_handler, tenant_runtime))
+}
+
+/// 发送幂等账本与 tenants 表同在 Core 库，复用同一个连接串；池子懒建，供持久回执确认与过 Redis 窗口的重发共用。
+fn attach_idempotency_ledger(
+    mut message_ingest_handler: MessageIngestHandler,
+    config: &MessageIngestConfig,
+    idem_result_ttl: u64,
+) -> Result<MessageIngestHandler> {
     match config.tenant_runtime_postgres_url.as_deref() {
         Some(url) => {
             use crate::infrastructure::persistence::postgres_idempotency_ledger::PostgresIdempotencyLedger;
@@ -304,7 +404,14 @@ async fn initialize_with_config(
             "Core database not configured for message-ingest: resends beyond the Redis dedup window are not checked against the idempotency ledger"
         ),
     }
+    Ok(message_ingest_handler)
+}
 
+fn attach_send_limits(
+    mut message_ingest_handler: MessageIngestHandler,
+    config: &MessageIngestConfig,
+    tenant_runtime: &flare_im_core_service_kit::tenant_runtime::TenantRuntimeCache,
+) -> MessageIngestHandler {
     let send_rate_limit_config = SendRateLimitConfig {
         enabled: config.send_rate_limit_enabled,
         tenant_per_second: config.send_rate_limit_tenant_per_second,
@@ -325,40 +432,7 @@ async fn initialize_with_config(
             std::time::Duration::from_millis(config.send_publish_timeout_ms),
         );
     }
-    let usage = flare_im_core_usage::UsageReporter::from_env("flare-message-ingest").await?;
-    let trusted_integrations =
-        flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals::from_env();
-    let message_ingest_handler = Arc::new(
-        message_ingest_handler
-            .with_usage(usage.recorder())
-            .with_trusted_integrations(trusted_integrations.clone()),
-    );
-
-    let message_verifier = send_verifier(
-        std::env::var(INTERNAL_CTX_PUBLIC_KEYS_ENV).ok().as_deref(),
-        std::env::var(INTERNAL_CTX_PUBLIC_KEY_ENV).ok().as_deref(),
-    )?;
-    if message_verifier.is_none() {
-        tracing::warn!(
-            "{INTERNAL_CTX_PUBLIC_KEYS_ENV} and {INTERNAL_CTX_PUBLIC_KEY_ENV} are missing; message send RPCs fail closed"
-        );
-    }
-    let message_send_grpc =
-        MessageSendGrpcHandler::new(message_ingest_handler, ingest_metrics, message_verifier)
-            .with_trusted_integrations(trusted_integrations);
-
-    tracing::info!(
-        service = MESSAGE_INGEST,
-        "Message ingest dependencies initialized"
-    );
-
-    Ok(ApplicationContext {
-        message_send_grpc,
-        wal_replay_handler,
-        config,
-        usage,
-        hook_tasks,
-    })
+    message_ingest_handler
 }
 
 /// 发送接口的验签器：组件公钥集（`FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS`，按 kid）叠在 Cell 单钥

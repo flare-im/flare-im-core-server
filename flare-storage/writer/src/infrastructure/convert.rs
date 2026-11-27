@@ -142,27 +142,7 @@ fn event_payload_from_proto(p: &flare_proto::common::event::Payload) -> Option<E
             time_limit_seconds: r.time_limit_seconds,
             allow_admin_recall: r.allow_admin_recall,
         }),
-        P::Edit(e) => EventPayload::Edit(EditPayload {
-            server_msg_id: e.server_msg_id.clone(),
-            new_content: e
-                .new_content
-                .as_ref()
-                .and_then(|content| {
-                    let mut bytes = Vec::new();
-                    content.encode(&mut bytes).ok()?;
-                    Some(bytes)
-                })
-                .unwrap_or_default(),
-            new_content_text: e
-                .new_content
-                .as_ref()
-                .and_then(|content| match &content.content {
-                    Some(Content::Text(t)) => Some(t.text.clone()),
-                    _ => None,
-                }),
-            reason: e.reason.clone(),
-            show_edited_mark: e.show_edited_mark,
-        }),
+        P::Edit(e) => edit_payload_from_proto(e),
         P::Delete(d) => EventPayload::Delete(DeletePayload {
             server_msg_id: d.server_msg_id.clone(),
             delete_type: d.delete_type,
@@ -208,35 +188,8 @@ fn event_payload_from_proto(p: &flare_proto::common::event::Payload) -> Option<E
             user_id: u.user_id.clone(),
             mark_type: u.mark_type,
         }),
-        P::RetentionScheduled(b) => EventPayload::BurnScheduled(BurnScheduledPayload {
-            tenant_id: String::new(),
-            conversation_id: b.conversation_id.clone(),
-            message_id: b.server_msg_id.clone(),
-            server_id: b.server_msg_id.clone(),
-            seq: None,
-            reader_id: b.reader_id.clone(),
-            burn_at: b
-                .state
-                .as_ref()
-                .and_then(|state| state.expire_at)
-                .unwrap_or_default(),
-            event_time: b.scheduled_at,
-        }),
-        P::RetentionExpired(b) => EventPayload::Burned(BurnedPayload {
-            tenant_id: String::new(),
-            conversation_id: b.conversation_id.clone(),
-            message_id: b.server_msg_id.clone(),
-            server_id: b.server_msg_id.clone(),
-            seq: None,
-            reader_id: b.reader_id.clone(),
-            burn_at: b
-                .state
-                .as_ref()
-                .and_then(|state| state.expire_at)
-                .unwrap_or_default(),
-            burned_at: b.expired_at,
-            event_time: b.expired_at,
-        }),
+        P::RetentionScheduled(b) => burn_scheduled_payload_from_proto(b),
+        P::RetentionExpired(b) => burned_payload_from_proto(b),
         P::RetentionPurged(b) => EventPayload::HardDeleted(HardDeletedPayload {
             tenant_id: String::new(),
             conversation_id: b.conversation_id.clone(),
@@ -256,6 +209,66 @@ fn event_payload_from_proto(p: &flare_proto::common::event::Payload) -> Option<E
             values_json: s.values_json.clone(),
         }),
         _ => return None,
+    })
+}
+
+/// 编辑：新内容按 protobuf 编码存，纯文本另存一份供 extra 使用。
+fn edit_payload_from_proto(e: &common::MessageEditEvent) -> EventPayload {
+    EventPayload::Edit(EditPayload {
+        server_msg_id: e.server_msg_id.clone(),
+        new_content: e
+            .new_content
+            .as_ref()
+            .and_then(|content| {
+                let mut bytes = Vec::new();
+                content.encode(&mut bytes).ok()?;
+                Some(bytes)
+            })
+            .unwrap_or_default(),
+        new_content_text: e
+            .new_content
+            .as_ref()
+            .and_then(|content| match &content.content {
+                Some(Content::Text(t)) => Some(t.text.clone()),
+                _ => None,
+            }),
+        reason: e.reason.clone(),
+        show_edited_mark: e.show_edited_mark,
+    })
+}
+
+fn burn_scheduled_payload_from_proto(b: &common::MessageRetentionScheduledEvent) -> EventPayload {
+    EventPayload::BurnScheduled(BurnScheduledPayload {
+        tenant_id: String::new(),
+        conversation_id: b.conversation_id.clone(),
+        message_id: b.server_msg_id.clone(),
+        server_id: b.server_msg_id.clone(),
+        seq: None,
+        reader_id: b.reader_id.clone(),
+        burn_at: b
+            .state
+            .as_ref()
+            .and_then(|state| state.expire_at)
+            .unwrap_or_default(),
+        event_time: b.scheduled_at,
+    })
+}
+
+fn burned_payload_from_proto(b: &common::MessageRetentionExpiredEvent) -> EventPayload {
+    EventPayload::Burned(BurnedPayload {
+        tenant_id: String::new(),
+        conversation_id: b.conversation_id.clone(),
+        message_id: b.server_msg_id.clone(),
+        server_id: b.server_msg_id.clone(),
+        seq: None,
+        reader_id: b.reader_id.clone(),
+        burn_at: b
+            .state
+            .as_ref()
+            .and_then(|state| state.expire_at)
+            .unwrap_or_default(),
+        burned_at: b.expired_at,
+        event_time: b.expired_at,
     })
 }
 

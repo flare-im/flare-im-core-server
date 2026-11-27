@@ -431,76 +431,16 @@ impl MessageOperationPolicy {
         }
         match event.payload.as_mut() {
             Some(Payload::Recall(recall)) => {
-                let message = self
-                    .target(ctx, tenant_id, &conversation_id, &recall.server_msg_id)
+                self.authorize_recall(ctx, tenant_id, &conversation_id, &operator, recall)
                     .await?;
-                self.sender_within(&operator, &message, RECALL_WINDOW_MS)?;
-                if trusted && recall.reason.trim().is_empty() {
-                    return Err(denied(
-                        reason::REASON_REQUIRED,
-                        "a service recalling a message must say why",
-                    ));
-                }
-                recall.time_limit_seconds = None;
-                recall.allow_admin_recall = None;
             }
             Some(Payload::Edit(edit)) => {
-                if plugin_platform::claims_plugin_card(edit.new_content.as_ref()) {
-                    return Err(denied(
-                        reason::PLUGIN_CARD_NOT_EDITABLE,
-                        "an edit may not produce a plugin card",
-                    ));
-                }
-                if !editable(edit.new_content.as_ref()) {
-                    return Err(denied(
-                        reason::NOT_EDITABLE,
-                        "only text and rich text can be the content of an edit",
-                    ));
-                }
-                let message = self
-                    .target(ctx, tenant_id, &conversation_id, &edit.server_msg_id)
+                self.authorize_edit(ctx, tenant_id, &conversation_id, &operator, edit)
                     .await?;
-                if plugin_platform::message_claims_plugin_card(&message) {
-                    return Err(denied(
-                        reason::PLUGIN_CARD_NOT_EDITABLE,
-                        "a plugin card is never edited",
-                    ));
-                }
-                if !editable(message.content.as_ref())
-                    || message.status == MessageStatus::Recalled as i32
-                    || message.status == MessageStatus::Deleted as i32
-                {
-                    return Err(denied(
-                        reason::NOT_EDITABLE,
-                        "only text and rich text messages can be edited",
-                    ));
-                }
-                self.sender_within(&operator, &message, EDIT_WINDOW_MS)?;
             }
             Some(Payload::Delete(delete)) => {
-                let hard = delete.delete_type == Some(flare_proto::common::DeleteType::Hard as i32);
-                let global = match delete.scope {
-                    Some(scope) => {
-                        scope == flare_proto::common::DeleteScope::ConversationGlobal as i32
-                    }
-                    None => hard,
-                };
-                if hard && !trusted {
-                    return Err(denied(
-                        reason::FORBIDDEN,
-                        "a hard delete is a trusted service operation",
-                    ));
-                }
-                let message = self
-                    .target(ctx, tenant_id, &conversation_id, &delete.server_msg_id)
+                self.authorize_delete(ctx, tenant_id, &conversation_id, &operator, delete)
                     .await?;
-                if global {
-                    self.sender_within(&operator, &message, RECALL_WINDOW_MS)?;
-                } else {
-                    let mut target = delete.target_user_id.clone().unwrap_or_default();
-                    bind_user(&mut target, &operator)?;
-                    delete.target_user_id = Some(target);
-                }
             }
             Some(Payload::Reaction(reaction)) => {
                 bind_user(&mut reaction.user_id, &operator)?;
@@ -539,26 +479,7 @@ impl MessageOperationPolicy {
                     .await?;
             }
             Some(Payload::Custom(custom)) => {
-                if let Operator::User(user) = &operator {
-                    for key in [
-                        "user_id",
-                        "userId",
-                        "operator_id",
-                        "operatorId",
-                        "x-user-id",
-                    ] {
-                        if custom
-                            .attributes
-                            .get(key)
-                            .is_some_and(|named| named != user)
-                        {
-                            return Err(denied(
-                                reason::IDENTITY_MISMATCH,
-                                "the event names another user than its operator",
-                            ));
-                        }
-                    }
-                }
+                check_custom_identity(&operator, custom)?;
             }
             Some(
                 Payload::Message(_)
@@ -578,6 +499,138 @@ impl MessageOperationPolicy {
         }
         Ok(event)
     }
+
+    /// Recall: the sender within the window, or a trusted service with a reason.
+    async fn authorize_recall(
+        &self,
+        ctx: &Ctx,
+        tenant_id: &str,
+        conversation_id: &str,
+        operator: &Operator,
+        recall: &mut flare_proto::common::MessageRecallEvent,
+    ) -> Result<()> {
+        let message = self
+            .target(ctx, tenant_id, conversation_id, &recall.server_msg_id)
+            .await?;
+        self.sender_within(operator, &message, RECALL_WINDOW_MS)?;
+        if matches!(operator, Operator::Trusted(_)) && recall.reason.trim().is_empty() {
+            return Err(denied(
+                reason::REASON_REQUIRED,
+                "a service recalling a message must say why",
+            ));
+        }
+        recall.time_limit_seconds = None;
+        recall.allow_admin_recall = None;
+
+        Ok(())
+    }
+
+    /// Edit: text or rich text only, never a plugin card, by the sender within the window.
+    async fn authorize_edit(
+        &self,
+        ctx: &Ctx,
+        tenant_id: &str,
+        conversation_id: &str,
+        operator: &Operator,
+        edit: &mut flare_proto::common::MessageEditEvent,
+    ) -> Result<()> {
+        if plugin_platform::claims_plugin_card(edit.new_content.as_ref()) {
+            return Err(denied(
+                reason::PLUGIN_CARD_NOT_EDITABLE,
+                "an edit may not produce a plugin card",
+            ));
+        }
+        if !editable(edit.new_content.as_ref()) {
+            return Err(denied(
+                reason::NOT_EDITABLE,
+                "only text and rich text can be the content of an edit",
+            ));
+        }
+        let message = self
+            .target(ctx, tenant_id, conversation_id, &edit.server_msg_id)
+            .await?;
+        if plugin_platform::message_claims_plugin_card(&message) {
+            return Err(denied(
+                reason::PLUGIN_CARD_NOT_EDITABLE,
+                "a plugin card is never edited",
+            ));
+        }
+        if !editable(message.content.as_ref())
+            || message.status == MessageStatus::Recalled as i32
+            || message.status == MessageStatus::Deleted as i32
+        {
+            return Err(denied(
+                reason::NOT_EDITABLE,
+                "only text and rich text messages can be edited",
+            ));
+        }
+        self.sender_within(operator, &message, EDIT_WINDOW_MS)?;
+
+        Ok(())
+    }
+
+    /// Delete: hard and conversation-wide deletes are checked as a recall; a private one binds the operator.
+    async fn authorize_delete(
+        &self,
+        ctx: &Ctx,
+        tenant_id: &str,
+        conversation_id: &str,
+        operator: &Operator,
+        delete: &mut flare_proto::common::MessageDeleteEvent,
+    ) -> Result<()> {
+        let hard = delete.delete_type == Some(flare_proto::common::DeleteType::Hard as i32);
+        let global = match delete.scope {
+            Some(scope) => scope == flare_proto::common::DeleteScope::ConversationGlobal as i32,
+            None => hard,
+        };
+        if hard && !matches!(operator, Operator::Trusted(_)) {
+            return Err(denied(
+                reason::FORBIDDEN,
+                "a hard delete is a trusted service operation",
+            ));
+        }
+        let message = self
+            .target(ctx, tenant_id, conversation_id, &delete.server_msg_id)
+            .await?;
+        if global {
+            self.sender_within(operator, &message, RECALL_WINDOW_MS)?;
+        } else {
+            let mut target = delete.target_user_id.clone().unwrap_or_default();
+            bind_user(&mut target, operator)?;
+            delete.target_user_id = Some(target);
+        }
+
+        Ok(())
+    }
+}
+
+/// A user's custom event may not name another user as its operator.
+fn check_custom_identity(
+    operator: &Operator,
+    custom: &flare_proto::common::CustomEvent,
+) -> Result<()> {
+    if let Operator::User(user) = operator {
+        for key in [
+            "user_id",
+            "userId",
+            "operator_id",
+            "operatorId",
+            "x-user-id",
+        ] {
+            if custom
+                .attributes
+                .get(key)
+                .is_some_and(|named| named != user)
+            {
+                return Err(denied(
+                    reason::IDENTITY_MISMATCH,
+                    "the event names another user than its operator",
+                ));
+            }
+        }
+    }
+
+    Ok(())
 }
 
 #[cfg(test)]

@@ -35,42 +35,16 @@ pub(super) async fn query_messages(
             "Cache hit: retrieved messages from Redis"
         );
 
-        // 转换 proto 类型的消息为领域模型类型
-        let mut domain_messages: Vec<Message> = cached_messages
-            .into_iter()
-            .map(|msg| message_from_proto(&msg))
-            .collect();
-        store
-            .apply_current_pin_state(
-                &tenant_id,
-                conversation_id,
-                user_id_from_ctx(ctx),
-                &mut domain_messages,
-            )
-            .await?;
-
-        tracing::trace!(
-            conversation_id = %conversation_id,
-            cached_count = domain_messages.len(),
-            "Cache hit: retrieved messages from Redis"
-        );
-
-        // 记录缓存命中指标
-        if let Some(ref metrics) = store.metrics {
-            metrics.record_cache_hit("redis");
-        }
-
-        let mut visible = Vec::with_capacity(domain_messages.len());
-        for mut message in domain_messages {
-            // 缓存跨用户共享，成员历史下限只能在这里按视角过滤。
-            if (message.conversation_seq as i64) <= visible_from_seq {
-                continue;
-            }
-            if apply_burn_query_visibility(&mut message, include_burned_placeholder) {
-                visible.push(message);
-            }
-        }
-        return Ok(visible);
+        return visible_cached_messages(
+            store,
+            ctx,
+            &tenant_id,
+            conversation_id,
+            cached_messages,
+            visible_from_seq,
+            include_burned_placeholder,
+        )
+        .await;
     }
 
     // 记录缓存未命中
@@ -80,159 +54,25 @@ pub(super) async fn query_messages(
 
     // init_v2: messages 列为 INT + channel_id, offline_push_info, extensions；visibility_status 为 INT（1=HIDDEN, 2=DELETED）
     let result = if let Some(uid) = user_id {
-        sqlx::query(
-            r#"
-            SELECT
-                m.tenant_id, m.server_id, m.conversation_id, GREATEST(COALESCE((m.extra->'serverEdit'->>'eventSeq')::bigint, 0), COALESCE((SELECT MAX(h.seq) FROM message_operation_history h WHERE h.tenant_id=m.tenant_id AND h.conversation_id=m.conversation_id AND h.message_id=m.server_id AND h.operation_type='EVENT_MESSAGE_EDIT'), 0)) AS last_edit_seq,
-                CASE WHEN EXISTS (
-                    SELECT 1 FROM message_visibility mv
-                    WHERE mv.tenant_id = m.tenant_id AND mv.message_id = m.server_id
-                      AND mv.visibility_status IN (1, 2)
-                      AND (mv.scope = 2 OR (mv.scope = 1 AND mv.user_id = $5))
-                ) THEN '' ELSE m.client_msg_id END AS client_msg_id,
-                CASE WHEN EXISTS (
-                    SELECT 1 FROM message_visibility mv
-                    WHERE mv.tenant_id = m.tenant_id AND mv.message_id = m.server_id
-                      AND mv.visibility_status IN (1, 2)
-                      AND (mv.scope = 2 OR (mv.scope = 1 AND mv.user_id = $5))
-                ) THEN '' ELSE m.sender_id END AS sender_id,
-                CASE WHEN EXISTS (
-                    SELECT 1 FROM message_visibility mv
-                    WHERE mv.tenant_id = m.tenant_id AND mv.message_id = m.server_id
-                      AND mv.visibility_status IN (1, 2)
-                      AND (mv.scope = 2 OR (mv.scope = 1 AND mv.user_id = $5))
-                ) THEN '' ELSE m.sender_name END AS sender_name,
-                CASE WHEN EXISTS (
-                    SELECT 1 FROM message_visibility mv
-                    WHERE mv.tenant_id = m.tenant_id AND mv.message_id = m.server_id
-                      AND mv.visibility_status IN (1, 2)
-                      AND (mv.scope = 2 OR (mv.scope = 1 AND mv.user_id = $5))
-                ) THEN '' ELSE m.sender_avatar END AS sender_avatar,
-                m.channel_id, m.source, m.seq, m.timestamp, m.conversation_type,
-                CASE WHEN EXISTS (
-                    SELECT 1 FROM message_visibility mv
-                    WHERE mv.tenant_id = m.tenant_id AND mv.message_id = m.server_id
-                      AND mv.visibility_status IN (1, 2)
-                      AND (mv.scope = 2 OR (mv.scope = 1 AND mv.user_id = $5))
-                ) THEN 0 ELSE m.message_type END AS message_type,
-                CASE WHEN EXISTS (
-                    SELECT 1 FROM message_visibility mv
-                    WHERE mv.tenant_id = m.tenant_id AND mv.message_id = m.server_id
-                      AND mv.visibility_status IN (1, 2)
-                      AND (mv.scope = 2 OR (mv.scope = 1 AND mv.user_id = $5))
-                ) THEN '\x'::bytea ELSE m.content END AS content,
-                m.status,
-                CASE WHEN EXISTS (
-                    SELECT 1 FROM message_visibility mv
-                    WHERE mv.tenant_id = m.tenant_id AND mv.message_id = m.server_id
-                      AND mv.visibility_status IN (1, 2)
-                      AND (mv.scope = 2 OR (mv.scope = 1 AND mv.user_id = $5))
-                ) THEN NULL ELSE m.offline_push_info END AS offline_push_info,
-                CASE
-                    WHEN EXISTS (
-                        SELECT 1 FROM message_visibility mv
-                        WHERE mv.tenant_id = m.tenant_id AND mv.message_id = m.server_id
-                          AND mv.visibility_status IN (1, 2)
-                          AND (mv.scope = 2 OR (mv.scope = 1 AND mv.user_id = $5))
-                    )
-                    THEN jsonb_build_object('__sync_skip', 'visibility_filtered')
-                    ELSE m.extra
-                END AS extra,
-                CASE WHEN EXISTS (
-                    SELECT 1 FROM message_visibility mv
-                    WHERE mv.tenant_id = m.tenant_id AND mv.message_id = m.server_id
-                      AND mv.visibility_status IN (1, 2)
-                      AND (mv.scope = 2 OR (mv.scope = 1 AND mv.user_id = $5))
-                ) THEN NULL ELSE m.extensions END AS extensions,
-                m.created_at, m.persisted_at, m.delivered_at,
-                COALESCE((
-                    SELECT jsonb_agg(
-                        jsonb_build_object(
-                            'emoji', mr.emoji,
-                            'userIds', mr.user_ids,
-                            'count', mr.count
-                        )
-                    )
-                    FROM message_reactions mr
-                    WHERE mr.tenant_id = m.tenant_id AND mr.message_id = m.server_id
-                ), '[]'::jsonb) AS reactions_json,
-                (
-                    SELECT jsonb_build_object('version', ps.version, 'valuesJson', ps.values_json, 'entity', ps.entity)
-                    FROM message_plugin_states ps
-                    WHERE ps.tenant_id = m.tenant_id AND ps.server_msg_id = m.server_id
-                ) AS plugin_shared_state,
-                EXISTS (
-                    SELECT 1 FROM pinned_messages pm
-                    WHERE pm.tenant_id = m.tenant_id
-                      AND pm.conversation_id = m.conversation_id
-                      AND pm.message_id = m.server_id
-                      AND (pm.expire_at IS NULL OR pm.expire_at > CURRENT_TIMESTAMP)
-                ) AS is_pinned
-	                FROM messages m
-	                WHERE m.tenant_id = $1 AND m.conversation_id = $2 AND m.timestamp >= $3 AND m.timestamp <= $4
-	                  AND m.seq > $7
-	                  AND NOT EXISTS (
-	                      SELECT 1 FROM message_visibility mv
-	                      WHERE mv.tenant_id = m.tenant_id AND mv.message_id = m.server_id
-	                        AND mv.visibility_status IN (1, 2)
-	                        AND (mv.scope = 2 OR (mv.scope = 1 AND mv.user_id = $5))
-	                  )
-	                ORDER BY m.timestamp DESC, m.seq DESC NULLS LAST
-	                LIMIT $6
-	                "#,
-        )
-        .bind(&tenant_id)
-        .bind(conversation_id)
-        .bind(start_ts)
-        .bind(end_ts)
-        .bind(uid)
-        .bind(limit)
-        .bind(visible_from_seq)
-        .fetch_all(&store.base.pool)
-        .await
+        sqlx::query(USER_MESSAGES_BY_TIME_SQL)
+            .bind(&tenant_id)
+            .bind(conversation_id)
+            .bind(start_ts)
+            .bind(end_ts)
+            .bind(uid)
+            .bind(limit)
+            .bind(visible_from_seq)
+            .fetch_all(&store.base.pool)
+            .await
     } else {
-        sqlx::query(
-            r#"
-            SELECT
-                tenant_id, server_id, conversation_id, GREATEST(COALESCE((messages.extra->'serverEdit'->>'eventSeq')::bigint, 0), COALESCE((SELECT MAX(h.seq) FROM message_operation_history h WHERE h.tenant_id=messages.tenant_id AND h.conversation_id=messages.conversation_id AND h.message_id=messages.server_id AND h.operation_type='EVENT_MESSAGE_EDIT'), 0)) AS last_edit_seq, client_msg_id, sender_id, sender_name, sender_avatar,
-                channel_id, thread_id, source, seq, timestamp, conversation_type, message_type, content,
-                status, offline_push_info, extra, extensions, created_at, persisted_at, delivered_at,
-                COALESCE((
-                    SELECT jsonb_agg(
-                        jsonb_build_object(
-                            'emoji', mr.emoji,
-                            'userIds', mr.user_ids,
-                            'count', mr.count
-                        )
-                    )
-                    FROM message_reactions mr
-                    WHERE mr.tenant_id = messages.tenant_id AND mr.message_id = messages.server_id
-                ), '[]'::jsonb) AS reactions_json,
-                (
-                    SELECT jsonb_build_object('version', ps.version, 'valuesJson', ps.values_json, 'entity', ps.entity)
-                    FROM message_plugin_states ps
-                    WHERE ps.tenant_id = messages.tenant_id AND ps.server_msg_id = messages.server_id
-                ) AS plugin_shared_state,
-                EXISTS (
-                    SELECT 1 FROM pinned_messages pm
-                    WHERE pm.tenant_id = messages.tenant_id
-                      AND pm.conversation_id = messages.conversation_id
-                      AND pm.message_id = messages.server_id
-                      AND (pm.expire_at IS NULL OR pm.expire_at > CURRENT_TIMESTAMP)
-                ) AS is_pinned
-	                FROM messages
-	                WHERE tenant_id = $1 AND conversation_id = $2 AND timestamp >= $3 AND timestamp <= $4
-	                ORDER BY timestamp DESC, seq DESC NULLS LAST
-	                LIMIT $5
-	                "#,
-        )
-        .bind(&tenant_id)
-        .bind(conversation_id)
-        .bind(start_ts)
-        .bind(end_ts)
-        .bind(limit)
-        .fetch_all(&store.base.pool)
-        .await
+        sqlx::query(SHARED_MESSAGES_BY_TIME_SQL)
+            .bind(&tenant_id)
+            .bind(conversation_id)
+            .bind(start_ts)
+            .bind(end_ts)
+            .bind(limit)
+            .fetch_all(&store.base.pool)
+            .await
     }
     .db_context("Failed to query messages");
 
@@ -267,31 +107,14 @@ pub(super) async fn query_messages(
     if user_id.is_none()
         && let Some(cache) = &store.cache
     {
-        let cache_clone = std::sync::Arc::clone(cache);
-        let messages_clone = messages.clone();
-        let tenant_id_clone = tenant_id.clone();
-        let conversation_id_clone = conversation_id.to_string();
-        tokio::spawn(async move {
-            // 转换领域模型消息为 proto 类型
-            let proto_messages: Vec<flare_proto::Message> =
-                messages_clone.iter().map(message_to_proto).collect();
-
-            if let Err(e) = cache_clone
-                .cache_session_messages(
-                    &tenant_id_clone,
-                    &conversation_id_clone,
-                    start_ts,
-                    end_ts,
-                    &proto_messages,
-                )
-                .await
-            {
-                tracing::warn!(
-                    error = %e,
-                    "Failed to cache messages to Redis (non-blocking)"
-                );
-            }
-        });
+        spawn_range_cache_backfill(
+            cache,
+            &tenant_id,
+            conversation_id,
+            start_ts,
+            end_ts,
+            &messages,
+        );
     }
 
     Ok(messages)
@@ -337,13 +160,7 @@ pub(super) async fn query_messages_by_seq(
                     )
                     .await?;
 
-                let mut visible = Vec::with_capacity(messages.len());
-                for mut message in messages {
-                    if apply_burn_query_visibility(&mut message, include_burned_placeholder) {
-                        visible.push(message);
-                    }
-                }
-                return Ok(visible);
+                return Ok(retain_burn_visible(messages, include_burned_placeholder));
             }
             Ok(None) => {
                 if let Some(ref metrics) = store.metrics {
@@ -386,40 +203,7 @@ pub(super) async fn query_messages_by_seq(
             .fetch_all(&store.base.pool)
             .await
     } else {
-        let sql = format!(
-            r#"
-            SELECT tenant_id, server_id, conversation_id, GREATEST(COALESCE((messages.extra->'serverEdit'->>'eventSeq')::bigint, 0), COALESCE((SELECT MAX(h.seq) FROM message_operation_history h WHERE h.tenant_id=messages.tenant_id AND h.conversation_id=messages.conversation_id AND h.message_id=messages.server_id AND h.operation_type='EVENT_MESSAGE_EDIT'), 0)) AS last_edit_seq, client_msg_id, sender_id, sender_name, sender_avatar,
-                channel_id, thread_id, source, seq, timestamp, conversation_type, message_type, content,
-                status, offline_push_info, extra, extensions, created_at, persisted_at, delivered_at,
-                COALESCE((
-                    SELECT jsonb_agg(
-                        jsonb_build_object(
-                            'emoji', mr.emoji,
-                            'userIds', mr.user_ids,
-                            'count', mr.count
-                        )
-                    )
-                    FROM message_reactions mr
-                    WHERE mr.tenant_id = messages.tenant_id AND mr.message_id = messages.server_id
-                ), '[]'::jsonb) AS reactions_json,
-                (
-                    SELECT jsonb_build_object('version', ps.version, 'valuesJson', ps.values_json, 'entity', ps.entity)
-                    FROM message_plugin_states ps
-                    WHERE ps.tenant_id = messages.tenant_id AND ps.server_msg_id = messages.server_id
-                ) AS plugin_shared_state,
-                EXISTS (
-                    SELECT 1 FROM pinned_messages pm
-                    WHERE pm.tenant_id = messages.tenant_id
-                      AND pm.conversation_id = messages.conversation_id
-                      AND pm.message_id = messages.server_id
-                      AND (pm.expire_at IS NULL OR pm.expire_at > CURRENT_TIMESTAMP)
-                ) AS is_pinned
-	                FROM messages
-	                WHERE tenant_id = $1 AND conversation_id = $2 AND seq > $3 AND ($4::BIGINT IS NULL OR seq < $4)
-	                ORDER BY seq {seq_order}
-	                LIMIT $5
-	                "#
-        );
+        let sql = shared_messages_by_seq_sql(seq_order);
         sqlx::query(&sql)
             .bind(&tenant_id)
             .bind(conversation_id)
@@ -665,3 +449,271 @@ pub(super) async fn count_messages(
 
     Ok(count)
 }
+
+/// 共享范围缓存命中后的视角处理：回填置顶状态、按成员历史下限与阅后即焚可见性过滤。
+async fn visible_cached_messages(
+    store: &PgMessageStorage,
+    ctx: &Ctx,
+    tenant_id: &str,
+    conversation_id: &str,
+    cached_messages: Vec<flare_proto::Message>,
+    visible_from_seq: i64,
+    include_burned_placeholder: bool,
+) -> Result<Vec<Message>> {
+    // 转换 proto 类型的消息为领域模型类型
+    let mut domain_messages: Vec<Message> = cached_messages
+        .into_iter()
+        .map(|msg| message_from_proto(&msg))
+        .collect();
+    store
+        .apply_current_pin_state(
+            tenant_id,
+            conversation_id,
+            user_id_from_ctx(ctx),
+            &mut domain_messages,
+        )
+        .await?;
+
+    tracing::trace!(
+        conversation_id = %conversation_id,
+        cached_count = domain_messages.len(),
+        "Cache hit: retrieved messages from Redis"
+    );
+
+    // 记录缓存命中指标
+    if let Some(ref metrics) = store.metrics {
+        metrics.record_cache_hit("redis");
+    }
+
+    let mut visible = Vec::with_capacity(domain_messages.len());
+    for mut message in domain_messages {
+        // 缓存跨用户共享，成员历史下限只能在这里按视角过滤。
+        if (message.conversation_seq as i64) <= visible_from_seq {
+            continue;
+        }
+        if apply_burn_query_visibility(&mut message, include_burned_placeholder) {
+            visible.push(message);
+        }
+    }
+    Ok(visible)
+}
+
+fn spawn_range_cache_backfill(
+    cache: &std::sync::Arc<RedisMessageCache>,
+    tenant_id: &str,
+    conversation_id: &str,
+    start_ts: DateTime<Utc>,
+    end_ts: DateTime<Utc>,
+    messages: &[Message],
+) {
+    let cache_clone = std::sync::Arc::clone(cache);
+    let messages_clone = messages.to_vec();
+    let tenant_id_clone = tenant_id.to_string();
+    let conversation_id_clone = conversation_id.to_string();
+    tokio::spawn(async move {
+        // 转换领域模型消息为 proto 类型
+        let proto_messages: Vec<flare_proto::Message> =
+            messages_clone.iter().map(message_to_proto).collect();
+
+        if let Err(e) = cache_clone
+            .cache_session_messages(
+                &tenant_id_clone,
+                &conversation_id_clone,
+                start_ts,
+                end_ts,
+                &proto_messages,
+            )
+            .await
+        {
+            tracing::warn!(
+                error = %e,
+                "Failed to cache messages to Redis (non-blocking)"
+            );
+        }
+    });
+}
+
+/// 按 seq 读会话消息（共享视角）；`seq_order` 是 `ASC` 或 `DESC`。
+fn shared_messages_by_seq_sql(seq_order: &str) -> String {
+    format!(
+        r#"
+            SELECT tenant_id, server_id, conversation_id, GREATEST(COALESCE((messages.extra->'serverEdit'->>'eventSeq')::bigint, 0), COALESCE((SELECT MAX(h.seq) FROM message_operation_history h WHERE h.tenant_id=messages.tenant_id AND h.conversation_id=messages.conversation_id AND h.message_id=messages.server_id AND h.operation_type='EVENT_MESSAGE_EDIT'), 0)) AS last_edit_seq, client_msg_id, sender_id, sender_name, sender_avatar,
+                channel_id, thread_id, source, seq, timestamp, conversation_type, message_type, content,
+                status, offline_push_info, extra, extensions, created_at, persisted_at, delivered_at,
+                COALESCE((
+                    SELECT jsonb_agg(
+                        jsonb_build_object(
+                            'emoji', mr.emoji,
+                            'userIds', mr.user_ids,
+                            'count', mr.count
+                        )
+                    )
+                    FROM message_reactions mr
+                    WHERE mr.tenant_id = messages.tenant_id AND mr.message_id = messages.server_id
+                ), '[]'::jsonb) AS reactions_json,
+                (
+                    SELECT jsonb_build_object('version', ps.version, 'valuesJson', ps.values_json, 'entity', ps.entity)
+                    FROM message_plugin_states ps
+                    WHERE ps.tenant_id = messages.tenant_id AND ps.server_msg_id = messages.server_id
+                ) AS plugin_shared_state,
+                EXISTS (
+                    SELECT 1 FROM pinned_messages pm
+                    WHERE pm.tenant_id = messages.tenant_id
+                      AND pm.conversation_id = messages.conversation_id
+                      AND pm.message_id = messages.server_id
+                      AND (pm.expire_at IS NULL OR pm.expire_at > CURRENT_TIMESTAMP)
+                ) AS is_pinned
+	                FROM messages
+	                WHERE tenant_id = $1 AND conversation_id = $2 AND seq > $3 AND ($4::BIGINT IS NULL OR seq < $4)
+	                ORDER BY seq {seq_order}
+	                LIMIT $5
+	                "#
+    )
+}
+
+/// 按阅后即焚的查询可见性过滤（并改写占位）。
+fn retain_burn_visible(messages: Vec<Message>, include_burned_placeholder: bool) -> Vec<Message> {
+    let mut visible = Vec::with_capacity(messages.len());
+    for mut message in messages {
+        if apply_burn_query_visibility(&mut message, include_burned_placeholder) {
+            visible.push(message);
+        }
+    }
+    visible
+}
+
+/// 按时间窗读一个用户可见的消息：被隐藏或删除的行不返回。
+const USER_MESSAGES_BY_TIME_SQL: &str = r#"
+            SELECT
+                m.tenant_id, m.server_id, m.conversation_id, GREATEST(COALESCE((m.extra->'serverEdit'->>'eventSeq')::bigint, 0), COALESCE((SELECT MAX(h.seq) FROM message_operation_history h WHERE h.tenant_id=m.tenant_id AND h.conversation_id=m.conversation_id AND h.message_id=m.server_id AND h.operation_type='EVENT_MESSAGE_EDIT'), 0)) AS last_edit_seq,
+                CASE WHEN EXISTS (
+                    SELECT 1 FROM message_visibility mv
+                    WHERE mv.tenant_id = m.tenant_id AND mv.message_id = m.server_id
+                      AND mv.visibility_status IN (1, 2)
+                      AND (mv.scope = 2 OR (mv.scope = 1 AND mv.user_id = $5))
+                ) THEN '' ELSE m.client_msg_id END AS client_msg_id,
+                CASE WHEN EXISTS (
+                    SELECT 1 FROM message_visibility mv
+                    WHERE mv.tenant_id = m.tenant_id AND mv.message_id = m.server_id
+                      AND mv.visibility_status IN (1, 2)
+                      AND (mv.scope = 2 OR (mv.scope = 1 AND mv.user_id = $5))
+                ) THEN '' ELSE m.sender_id END AS sender_id,
+                CASE WHEN EXISTS (
+                    SELECT 1 FROM message_visibility mv
+                    WHERE mv.tenant_id = m.tenant_id AND mv.message_id = m.server_id
+                      AND mv.visibility_status IN (1, 2)
+                      AND (mv.scope = 2 OR (mv.scope = 1 AND mv.user_id = $5))
+                ) THEN '' ELSE m.sender_name END AS sender_name,
+                CASE WHEN EXISTS (
+                    SELECT 1 FROM message_visibility mv
+                    WHERE mv.tenant_id = m.tenant_id AND mv.message_id = m.server_id
+                      AND mv.visibility_status IN (1, 2)
+                      AND (mv.scope = 2 OR (mv.scope = 1 AND mv.user_id = $5))
+                ) THEN '' ELSE m.sender_avatar END AS sender_avatar,
+                m.channel_id, m.source, m.seq, m.timestamp, m.conversation_type,
+                CASE WHEN EXISTS (
+                    SELECT 1 FROM message_visibility mv
+                    WHERE mv.tenant_id = m.tenant_id AND mv.message_id = m.server_id
+                      AND mv.visibility_status IN (1, 2)
+                      AND (mv.scope = 2 OR (mv.scope = 1 AND mv.user_id = $5))
+                ) THEN 0 ELSE m.message_type END AS message_type,
+                CASE WHEN EXISTS (
+                    SELECT 1 FROM message_visibility mv
+                    WHERE mv.tenant_id = m.tenant_id AND mv.message_id = m.server_id
+                      AND mv.visibility_status IN (1, 2)
+                      AND (mv.scope = 2 OR (mv.scope = 1 AND mv.user_id = $5))
+                ) THEN '\x'::bytea ELSE m.content END AS content,
+                m.status,
+                CASE WHEN EXISTS (
+                    SELECT 1 FROM message_visibility mv
+                    WHERE mv.tenant_id = m.tenant_id AND mv.message_id = m.server_id
+                      AND mv.visibility_status IN (1, 2)
+                      AND (mv.scope = 2 OR (mv.scope = 1 AND mv.user_id = $5))
+                ) THEN NULL ELSE m.offline_push_info END AS offline_push_info,
+                CASE
+                    WHEN EXISTS (
+                        SELECT 1 FROM message_visibility mv
+                        WHERE mv.tenant_id = m.tenant_id AND mv.message_id = m.server_id
+                          AND mv.visibility_status IN (1, 2)
+                          AND (mv.scope = 2 OR (mv.scope = 1 AND mv.user_id = $5))
+                    )
+                    THEN jsonb_build_object('__sync_skip', 'visibility_filtered')
+                    ELSE m.extra
+                END AS extra,
+                CASE WHEN EXISTS (
+                    SELECT 1 FROM message_visibility mv
+                    WHERE mv.tenant_id = m.tenant_id AND mv.message_id = m.server_id
+                      AND mv.visibility_status IN (1, 2)
+                      AND (mv.scope = 2 OR (mv.scope = 1 AND mv.user_id = $5))
+                ) THEN NULL ELSE m.extensions END AS extensions,
+                m.created_at, m.persisted_at, m.delivered_at,
+                COALESCE((
+                    SELECT jsonb_agg(
+                        jsonb_build_object(
+                            'emoji', mr.emoji,
+                            'userIds', mr.user_ids,
+                            'count', mr.count
+                        )
+                    )
+                    FROM message_reactions mr
+                    WHERE mr.tenant_id = m.tenant_id AND mr.message_id = m.server_id
+                ), '[]'::jsonb) AS reactions_json,
+                (
+                    SELECT jsonb_build_object('version', ps.version, 'valuesJson', ps.values_json, 'entity', ps.entity)
+                    FROM message_plugin_states ps
+                    WHERE ps.tenant_id = m.tenant_id AND ps.server_msg_id = m.server_id
+                ) AS plugin_shared_state,
+                EXISTS (
+                    SELECT 1 FROM pinned_messages pm
+                    WHERE pm.tenant_id = m.tenant_id
+                      AND pm.conversation_id = m.conversation_id
+                      AND pm.message_id = m.server_id
+                      AND (pm.expire_at IS NULL OR pm.expire_at > CURRENT_TIMESTAMP)
+                ) AS is_pinned
+	                FROM messages m
+	                WHERE m.tenant_id = $1 AND m.conversation_id = $2 AND m.timestamp >= $3 AND m.timestamp <= $4
+	                  AND m.seq > $7
+	                  AND NOT EXISTS (
+	                      SELECT 1 FROM message_visibility mv
+	                      WHERE mv.tenant_id = m.tenant_id AND mv.message_id = m.server_id
+	                        AND mv.visibility_status IN (1, 2)
+	                        AND (mv.scope = 2 OR (mv.scope = 1 AND mv.user_id = $5))
+	                  )
+	                ORDER BY m.timestamp DESC, m.seq DESC NULLS LAST
+	                LIMIT $6
+	                "#;
+
+/// 按时间窗读会话消息（共享视角，不按用户过滤）。
+const SHARED_MESSAGES_BY_TIME_SQL: &str = r#"
+            SELECT
+                tenant_id, server_id, conversation_id, GREATEST(COALESCE((messages.extra->'serverEdit'->>'eventSeq')::bigint, 0), COALESCE((SELECT MAX(h.seq) FROM message_operation_history h WHERE h.tenant_id=messages.tenant_id AND h.conversation_id=messages.conversation_id AND h.message_id=messages.server_id AND h.operation_type='EVENT_MESSAGE_EDIT'), 0)) AS last_edit_seq, client_msg_id, sender_id, sender_name, sender_avatar,
+                channel_id, thread_id, source, seq, timestamp, conversation_type, message_type, content,
+                status, offline_push_info, extra, extensions, created_at, persisted_at, delivered_at,
+                COALESCE((
+                    SELECT jsonb_agg(
+                        jsonb_build_object(
+                            'emoji', mr.emoji,
+                            'userIds', mr.user_ids,
+                            'count', mr.count
+                        )
+                    )
+                    FROM message_reactions mr
+                    WHERE mr.tenant_id = messages.tenant_id AND mr.message_id = messages.server_id
+                ), '[]'::jsonb) AS reactions_json,
+                (
+                    SELECT jsonb_build_object('version', ps.version, 'valuesJson', ps.values_json, 'entity', ps.entity)
+                    FROM message_plugin_states ps
+                    WHERE ps.tenant_id = messages.tenant_id AND ps.server_msg_id = messages.server_id
+                ) AS plugin_shared_state,
+                EXISTS (
+                    SELECT 1 FROM pinned_messages pm
+                    WHERE pm.tenant_id = messages.tenant_id
+                      AND pm.conversation_id = messages.conversation_id
+                      AND pm.message_id = messages.server_id
+                      AND (pm.expire_at IS NULL OR pm.expire_at > CURRENT_TIMESTAMP)
+                ) AS is_pinned
+	                FROM messages
+	                WHERE tenant_id = $1 AND conversation_id = $2 AND timestamp >= $3 AND timestamp <= $4
+	                ORDER BY timestamp DESC, seq DESC NULLS LAST
+	                LIMIT $5
+	                "#;
