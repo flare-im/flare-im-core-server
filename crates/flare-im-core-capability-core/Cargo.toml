@@ -17,7 +17,7 @@ prost-types = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tonic = { workspace = true }
-flare-im-plugin-protocol = { version = "0.2.0", path = "../../../flare-im-plugin-sdk/flare-im-plugin-protocol" }
+flare-im-plugin-protocol = { version = "0.3.0", path = "../../../flare-im-plugin-sdk/flare-im-plugin-protocol" }
 
 [lints]
 workspace = true
