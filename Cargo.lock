@@ -1727,6 +1727,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "flare-dev-tenant"
+version = "1.0.3"
+dependencies = [
+ "flare-grpc-proto",
+ "flare-im-core-service-kit",
+ "flare-im-server-runtime",
+ "tokio",
+ "tonic",
+]
+
+[[package]]
 name = "flare-dlq-replay"
 version = "1.0.3"
 dependencies = [
@@ -1993,8 +2004,8 @@ version = "1.1.1"
 dependencies = [
  "flare-im-server-runtime-base",
  "flare-im-server-runtime-infra",
- "flare-im-server-runtime-messaging",
  "flare-im-server-runtime-lifecycle",
+ "flare-im-server-runtime-messaging",
  "flare-im-server-runtime-transport",
 ]
 
@@ -2056,6 +2067,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "flare-im-server-runtime-lifecycle"
+version = "1.1.1"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "chrono",
+ "flare-im-server-runtime-base",
+ "futures",
+ "num_cpus",
+ "serde",
+ "thiserror 2.0.18",
+ "tokio",
+ "tokio-stream",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "flare-im-server-runtime-messaging"
 version = "1.1.1"
 dependencies = [
@@ -2079,24 +2108,6 @@ dependencies = [
  "tokio-stream",
  "tokio-util",
  "tonic",
- "tracing",
- "uuid",
-]
-
-[[package]]
-name = "flare-im-server-runtime-lifecycle"
-version = "1.1.1"
-dependencies = [
- "anyhow",
- "async-trait",
- "chrono",
- "flare-im-server-runtime-base",
- "futures",
- "num_cpus",
- "serde",
- "thiserror 2.0.18",
- "tokio",
- "tokio-stream",
  "tracing",
  "uuid",
 ]
