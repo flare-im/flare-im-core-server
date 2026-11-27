@@ -11,8 +11,8 @@ use std::sync::Arc;
 use flare_grpc_proto::media::{
     DescribeBucketRequest, DescribeBucketResponse, DownloadFileChunk, DownloadFileRequest,
     GenerateUploadUrlRequest, GenerateUploadUrlResponse, GetDirectUploadStatusRequest,
-    GetDirectUploadStatusResponse, GetFileUrlRequest, ListObjectsRequest, ListObjectsResponse,
-    PresignDirectUploadPartsRequest, PresignDirectUploadPartsResponse, PresignedUploadPart,
+    GetFileUrlRequest, ListObjectsRequest, PresignDirectUploadPartsRequest,
+    PresignDirectUploadPartsResponse, PresignedUploadPart,
 };
 use flare_im_server_runtime::context::Context;
 use flare_im_server_runtime::error::{ErrorCode, Result};
@@ -21,6 +21,14 @@ use crate::domain::model::{
     DirectUploadSessionState, MediaFileMetadata, MediaReference, PresignedUrl,
 };
 use crate::domain::service::MediaService;
+
+/// 对象清单的一页：文件与续页游标。
+pub struct ListObjectsPage {
+    pub files: Vec<MediaFileMetadata>,
+    pub cursor: String,
+    pub limit: i32,
+    pub has_more: bool,
+}
 
 /// 媒体查询处理器（查询侧）
 ///
@@ -158,7 +166,7 @@ impl MediaQueryHandler {
         &self,
         ctx: &Context,
         request: ListObjectsRequest,
-    ) -> Result<ListObjectsResponse> {
+    ) -> Result<ListObjectsPage> {
         if !request.filters.is_empty() || !request.sort.is_empty() {
             return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::InvalidParameter,
@@ -182,17 +190,11 @@ impl MediaQueryHandler {
         } else {
             String::new()
         };
-        Ok(ListObjectsResponse {
-            files: files
-                .iter()
-                .map(crate::application::file_info_mapping::to_proto_file_info)
-                .collect(),
-            pagination: Some(flare_grpc_proto::Pagination {
-                cursor,
-                limit,
-                has_more: more,
-                ..Default::default()
-            }),
+        Ok(ListObjectsPage {
+            files,
+            cursor,
+            limit,
+            has_more: more,
         })
     }
 
@@ -217,12 +219,10 @@ impl MediaQueryHandler {
         &self,
         ctx: &Context,
         request: GetDirectUploadStatusRequest,
-    ) -> Result<GetDirectUploadStatusResponse> {
-        let state = self
-            .domain_service
+    ) -> Result<DirectUploadSessionState> {
+        self.domain_service
             .get_direct_upload_status(ctx, &request.upload_id)
-            .await?;
-        Ok(to_direct_upload_status_response(state))
+            .await
     }
 
     pub async fn handle_presign_direct_upload_parts(
@@ -256,51 +256,5 @@ impl MediaQueryHandler {
         file_id: &str,
     ) -> Result<Vec<MediaReference>> {
         self.domain_service.list_references(ctx, file_id).await
-    }
-
-    pub fn to_proto_file_info(
-        &self,
-        metadata: &MediaFileMetadata,
-    ) -> flare_grpc_proto::media::FileInfo {
-        crate::application::file_info_mapping::to_proto_file_info(metadata)
-    }
-}
-
-fn to_direct_upload_status_response(
-    state: DirectUploadSessionState,
-) -> GetDirectUploadStatusResponse {
-    GetDirectUploadStatusResponse {
-        upload_id: state.upload_id,
-        file_id: state.file_id,
-        transport_kind: match state.transport_kind {
-            crate::domain::model::DirectUploadTransportKind::SinglePut => {
-                flare_grpc_proto::media::DirectUploadTransportKind::SinglePut as i32
-            }
-            crate::domain::model::DirectUploadTransportKind::MultipartPut => {
-                flare_grpc_proto::media::DirectUploadTransportKind::MultipartPut as i32
-            }
-        },
-        bucket: state.bucket,
-        object_key: state.object_key,
-        storage_upload_id: state.storage_upload_id.unwrap_or_default(),
-        part_size: state.part_size,
-        total_size: state.total_size,
-        total_parts: state.total_parts,
-        uploaded_parts: state
-            .uploaded_parts
-            .into_iter()
-            .map(|part| flare_grpc_proto::media::UploadedPartInfo {
-                part_number: part.part_number,
-                etag: part.etag,
-                size: part.size,
-                sha256: part.sha256.unwrap_or_default(),
-            })
-            .collect(),
-        expires_at: Some(prost_types::Timestamp {
-            seconds: state.expires_at.timestamp(),
-            nanos: state.expires_at.timestamp_subsec_nanos() as i32,
-        }),
-        success: true,
-        error_message: String::new(),
     }
 }

@@ -1,4 +1,4 @@
-//! 应用层工具函数
+//! 领域模型到 media gRPC 消息的出站转换。
 
 use prost_types::Timestamp;
 
@@ -6,7 +6,9 @@ use crate::domain::model::MediaFileMetadata;
 use crate::domain::model::MediaReference;
 
 /// 将领域模型转换为 protobuf FileInfo
-pub fn to_proto_file_info(metadata: &MediaFileMetadata) -> flare_grpc_proto::media::FileInfo {
+pub(super) fn to_proto_file_info(
+    metadata: &MediaFileMetadata,
+) -> flare_grpc_proto::media::FileInfo {
     let bucket = metadata
         .storage_bucket()
         .map(|s| s.to_string())
@@ -47,7 +49,7 @@ pub fn to_proto_file_info(metadata: &MediaFileMetadata) -> flare_grpc_proto::med
 }
 
 /// 将领域模型转换为 protobuf MediaReferenceInfo
-pub fn to_proto_reference(
+pub(super) fn to_proto_reference(
     reference: &MediaReference,
 ) -> flare_grpc_proto::media::MediaReferenceInfo {
     flare_grpc_proto::media::MediaReferenceInfo {
@@ -62,7 +64,7 @@ pub fn to_proto_reference(
     }
 }
 
-fn to_proto_timestamp(value: chrono::DateTime<chrono::Utc>) -> Timestamp {
+pub(super) fn to_proto_timestamp(value: chrono::DateTime<chrono::Utc>) -> Timestamp {
     Timestamp {
         seconds: value.timestamp(),
         nanos: value.timestamp_subsec_nanos() as i32,

@@ -27,13 +27,12 @@ use flare_im_server_runtime::error::grpc::IntoGrpc;
 use flare_im_server_runtime::{
     SignedContextLayer, SignedContextService, SignedContextVerifier, VerifiedContext,
 };
-use prost_types::Timestamp;
 use tokio_stream::StreamExt;
 use tonic::{Request, Response, Status};
 use tracing::instrument;
 
+use super::file_info_mapping::{to_proto_file_info, to_proto_reference, to_proto_timestamp};
 use crate::application::handlers::{MediaCommandHandler, MediaQueryHandler};
-use crate::application::file_info_mapping::{to_proto_file_info, to_proto_reference};
 use crate::domain::model::MediaReferenceScope;
 
 #[derive(Clone)]
@@ -340,12 +339,12 @@ impl MediaService for MediaGrpcHandler {
     ) -> Result<Response<GetDirectUploadStatusResponse>, Status> {
         let ctx = verified_ctx(&request)?;
         let req = request.into_inner();
-        let response = self
+        let state = self
             .query_handler
             .handle_get_direct_upload_status(&ctx, req)
             .await
             .into_grpc()?;
-        Ok(Response::new(response))
+        Ok(Response::new(to_direct_upload_status_response(state)))
     }
 
     #[instrument(skip(self, request))]
@@ -729,12 +728,20 @@ impl MediaService for MediaGrpcHandler {
         let ctx = verified_ctx(&request)?;
         require_media_admin(&ctx, MEDIAS_READ)?;
         let req = request.into_inner();
-        let response = self
+        let page = self
             .query_handler
             .handle_list_objects(&ctx, req)
             .await
             .into_grpc()?;
-        Ok(Response::new(response))
+        Ok(Response::new(ListObjectsResponse {
+            files: page.files.iter().map(to_proto_file_info).collect(),
+            pagination: Some(flare_grpc_proto::Pagination {
+                cursor: page.cursor,
+                limit: page.limit,
+                has_more: page.has_more,
+                ..Default::default()
+            }),
+        }))
     }
 
     async fn generate_upload_url(
@@ -831,13 +838,6 @@ fn status_invalid_argument(message: impl Into<String>) -> Status {
     Status::invalid_argument(message.into())
 }
 
-fn to_proto_timestamp(value: chrono::DateTime<chrono::Utc>) -> Timestamp {
-    Timestamp {
-        seconds: value.timestamp(),
-        nanos: value.timestamp_subsec_nanos() as i32,
-    }
-}
-
 fn to_initiate_direct_upload_response(
     state: crate::domain::model::DirectUploadSessionState,
 ) -> InitiateDirectUploadResponse {
@@ -858,6 +858,42 @@ fn to_initiate_direct_upload_response(
         part_size: state.part_size,
         total_parts: state.total_parts,
         upload_url: state.upload_url.unwrap_or_default(),
+        expires_at: Some(to_proto_timestamp(state.expires_at)),
+        success: true,
+        error_message: String::new(),
+    }
+}
+
+fn to_direct_upload_status_response(
+    state: crate::domain::model::DirectUploadSessionState,
+) -> GetDirectUploadStatusResponse {
+    GetDirectUploadStatusResponse {
+        upload_id: state.upload_id,
+        file_id: state.file_id,
+        transport_kind: match state.transport_kind {
+            crate::domain::model::DirectUploadTransportKind::SinglePut => {
+                flare_grpc_proto::media::DirectUploadTransportKind::SinglePut as i32
+            }
+            crate::domain::model::DirectUploadTransportKind::MultipartPut => {
+                flare_grpc_proto::media::DirectUploadTransportKind::MultipartPut as i32
+            }
+        },
+        bucket: state.bucket,
+        object_key: state.object_key,
+        storage_upload_id: state.storage_upload_id.unwrap_or_default(),
+        part_size: state.part_size,
+        total_size: state.total_size,
+        total_parts: state.total_parts,
+        uploaded_parts: state
+            .uploaded_parts
+            .into_iter()
+            .map(|part| flare_grpc_proto::media::UploadedPartInfo {
+                part_number: part.part_number,
+                etag: part.etag,
+                size: part.size,
+                sha256: part.sha256.unwrap_or_default(),
+            })
+            .collect(),
         expires_at: Some(to_proto_timestamp(state.expires_at)),
         success: true,
         error_message: String::new(),
