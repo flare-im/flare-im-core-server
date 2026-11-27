@@ -699,15 +699,6 @@ pub struct ConversationServiceConfig {
     /// PostgreSQL 配置（可选，用于会话元数据存储）
     #[serde(default)]
     pub postgres: Option<String>,
-    /// 会话状态前缀
-    #[serde(default)]
-    pub conversation_state_prefix: Option<String>,
-    /// 会话未读前缀
-    #[serde(default)]
-    pub conversation_unread_prefix: Option<String>,
-    /// 用户游标前缀
-    #[serde(default)]
-    pub user_cursor_prefix: Option<String>,
     /// 在线状态前缀
     #[serde(default)]
     pub presence_prefix: Option<String>,

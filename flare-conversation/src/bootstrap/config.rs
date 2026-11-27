@@ -22,9 +22,6 @@ pub struct ConversationConfig {
     pub postgres_acquire_timeout_seconds: u64,
     pub postgres_idle_timeout_seconds: u64,
     pub postgres_max_lifetime_seconds: u64,
-    pub conversation_state_prefix: String,
-    pub conversation_unread_prefix: String,
-    pub user_cursor_prefix: String,
     pub presence_prefix: String,
     pub large_conversation_precise_unread_threshold: i32,
     pub storage_reader_service: Option<String>,
@@ -88,21 +85,6 @@ impl ConversationConfig {
             max_lifetime_seconds: postgres_max_lifetime_seconds,
         } = postgres_settings(app, &service_config);
 
-        let conversation_state_prefix = env::var("FLARE_CORE_CONVERSATION_STATE_PREFIX")
-            .ok()
-            .or_else(|| service_config.conversation_state_prefix.clone())
-            .unwrap_or_else(|| "storage:conversation:state".to_string());
-
-        let conversation_unread_prefix = env::var("FLARE_CORE_CONVERSATION_UNREAD_PREFIX")
-            .ok()
-            .or_else(|| service_config.conversation_unread_prefix.clone())
-            .unwrap_or_else(|| "storage:conversation:unread".to_string());
-
-        let user_cursor_prefix = env::var("FLARE_CORE_CONVERSATION_USER_CURSOR_PREFIX")
-            .ok()
-            .or_else(|| service_config.user_cursor_prefix.clone())
-            .unwrap_or_else(|| "storage:user:cursor".to_string());
-
         let presence_prefix = env::var("FLARE_CORE_CONVERSATION_PRESENCE_PREFIX")
             .ok()
             .or_else(|| service_config.presence_prefix.clone())
@@ -163,9 +145,6 @@ impl ConversationConfig {
             postgres_acquire_timeout_seconds,
             postgres_idle_timeout_seconds,
             postgres_max_lifetime_seconds,
-            conversation_state_prefix,
-            conversation_unread_prefix,
-            user_cursor_prefix,
             presence_prefix,
             large_conversation_precise_unread_threshold,
             storage_reader_service,

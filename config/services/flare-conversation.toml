@@ -19,9 +19,6 @@ consumer_group = "conversation-read-receipt"
 postgres = "conversation"
 
 # Redis Key 前缀配置
-conversation_state_prefix = "storage:conversation:state"
-conversation_unread_prefix = "storage:conversation:unread"
-user_cursor_prefix = "storage:user:cursor"
 presence_prefix = "presence:user"
 large_conversation_precise_unread_threshold = 500
 

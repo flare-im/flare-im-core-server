@@ -120,11 +120,8 @@ pub const REGISTERED_ENV_VARS: &[EnvVarSpec] = &[
     env("FLARE_CORE_CONVERSATION_RECENT_MESSAGE_LIMIT", Conversation, RuntimeTuning),
     env("FLARE_CORE_CONVERSATION_REDIS_URL", Conversation, Redis),
     env("FLARE_CORE_CONVERSATION_SERVICE", Conversation, Discovery),
-    env("FLARE_CORE_CONVERSATION_STATE_PREFIX", Conversation, Redis),
     env("FLARE_CORE_CONVERSATION_STORAGE_READER_SERVICE", Conversation, ServiceEndpoint),
     env("FLARE_CORE_CONVERSATION_STORAGE_READER_SERVICE_URL", Conversation, ServiceEndpoint),
-    env("FLARE_CORE_CONVERSATION_UNREAD_PREFIX", Conversation, Redis),
-    env("FLARE_CORE_CONVERSATION_USER_CURSOR_PREFIX", Conversation, Redis),
     env("FLARE_CORE_CAPABILITY_DATABASE_URL", Capability, Database),
     // Capability's own context key (kid=capability): it signs only the plugin card posts Ingest
     // accepts on the platform card path (see plugin_card); never a legacy Cell key.
