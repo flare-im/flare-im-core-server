@@ -2,6 +2,7 @@
 //!
 //! 提供简洁的依赖构建方法，类似 Go 的 Wire 框架
 
+use flare_im_core_service_kit::discovery::GrpcChannelResolver;
 use std::sync::Arc;
 
 use flare_im_server_runtime::error::AnyhowContext;
@@ -65,7 +66,6 @@ pub async fn initialize(
     runtime_config: &Config,
     port_config: PortConfig,
 ) -> Result<ApplicationContext> {
-    // 1. 加载配置
     let access_config = Arc::new(AccessGatewayConfig::load(app_config)?);
 
     // 2. 获取 gateway_id、region 与 zone。ID 必须稳定：生产缺失拒绝启动，其余环境取主机名 + WS 端口。
@@ -76,7 +76,7 @@ pub async fn initialize(
     log_gateway_placement(&gateway_id, &region, &zone);
 
     // 进程级 gRPC 通道解析器：Online、Conversation、Route、Storage/Sync 与 Push Proxy 的连接池共用。
-    let channels = Arc::new(flare_im_core_service_kit::discovery::GrpcChannelResolver::new());
+    let channels = Arc::new(GrpcChannelResolver::new());
     let ConnectionLayer {
         metrics,
         connection_manager,
@@ -95,19 +95,7 @@ pub async fn initialize(
     )
     .await?;
 
-    let DeliveryLayer {
-        push_handle_slot,
-        delivery_watch,
-        conversation_subscriptions,
-        conversation_read_pool,
-        usage,
-        connection_handler_app,
-        push_port,
-        route_grpc_pool,
-        storage_sync_pool,
-        realtime_relay,
-        realtime_broadcast,
-    } = build_delivery_layer(
+    let delivery = build_delivery_layer(
         app_config,
         &access_config,
         &gateway_id,
@@ -118,40 +106,38 @@ pub async fn initialize(
     )
     .await?;
 
-    // 8.6 租户运行时投影（见 connect_tenant_runtime）。
+    // 8.6 租户运行时投影；8.7 / 8.8 下限抬高即断与租户配置通知（见 spawn_build_floor_eviction）。
     let tenant_runtime = connect_tenant_runtime(&access_config).await?;
-
-    // 8.7 / 8.8 下限抬高即断与租户配置通知（见 spawn_build_floor_eviction）。
     spawn_build_floor_eviction(
         &access_config,
         &connection_manager,
         &tenant_runtime,
         &metrics,
-        &push_port,
+        &delivery.push_port,
     );
 
     // 9. 长连接处理器
     let connection_handler = build_long_connection_handler(
-        connection_handler_app.clone(),
+        delivery.connection_handler_app.clone(),
         connection_port.clone(),
-        route_grpc_pool,
-        storage_sync_pool,
+        delivery.route_grpc_pool,
+        delivery.storage_sync_pool,
         access_config.sync_pull_rate_limit_config(),
         tenant_runtime.clone(),
-        realtime_relay.clone(),
-        realtime_broadcast,
+        delivery.realtime_relay.clone(),
+        delivery.realtime_broadcast,
         message_signer,
-        delivery_watch.clone(),
+        delivery.delivery_watch.clone(),
     );
 
     // 10. 推送领域服务
     let push_domain_service = Arc::new(PushDomainService::new(
-        push_port,
+        delivery.push_port,
         connection_query.clone(),
-        conversation_subscriptions.clone(),
-        conversation_read_pool.clone(),
+        delivery.conversation_subscriptions.clone(),
+        delivery.conversation_read_pool.clone(),
         metrics.clone(),
-        delivery_watch,
+        delivery.delivery_watch,
         Arc::new(crate::infrastructure::adapters::ProtoDownlinkEncoder),
     ));
 
@@ -164,7 +150,7 @@ pub async fn initialize(
         &metrics,
         &connection_manager,
         connection_handler,
-        push_handle_slot,
+        delivery.push_handle_slot,
     )
     .await?;
 
@@ -174,13 +160,13 @@ pub async fn initialize(
         &port_config,
         &push_domain_service,
         &connection_port,
-        realtime_relay,
+        delivery.realtime_relay,
     )?;
 
     tracing::info!("Application context initialized successfully");
     Ok(ApplicationContext {
         metrics_config: access_config.metrics.clone(),
-        usage,
+        usage: delivery.usage,
         long_connection_server,
         grpc_services,
         push_domain_service: push_domain_service.clone(),
