@@ -16,6 +16,7 @@ use flare_im_core_message_pipeline::rpc::ConversationRpcClient;
 use flare_im_server_runtime::context::Context;
 use moka::future::Cache;
 
+use crate::domain::ConversationType;
 use crate::domain::enums::SessionCreationMode;
 use crate::domain::repository::ConversationClient;
 use flare_im_server_runtime::error::{ErrorCode, FlareError, Result};
@@ -156,7 +157,7 @@ impl ConversationEnsureService {
         participants.sort();
         participants.dedup();
 
-        if request.conversation_type == flare_proto::common::ConversationType::Single as i32 {
+        if ConversationType::from_int(request.conversation_type) == ConversationType::Single {
             // 单聊：按参与者对缓存（会话由首消息创建、成员固定）。
             if participants.len() < 2 {
                 return None;
@@ -317,13 +318,13 @@ pub fn build_conversation_ensure_request_from_message(
     let mut participants = vec![message.sender_id.clone()];
 
     // 单聊时，channel_id 是对方 user_id；如果客户端误传成自己，不能创建单人成员会话。
-    if message.conversation_type == flare_proto::common::ConversationType::Single as i32
+    if ConversationType::from_int(message.conversation_type) == ConversationType::Single
         && !message.channel_id.is_empty()
         && message.channel_id != message.sender_id
     {
         participants.push(message.channel_id.clone());
     }
-    if message.conversation_type == flare_proto::common::ConversationType::Group as i32
+    if ConversationType::from_int(message.conversation_type) == ConversationType::Group
         && let Some(member_ids) = message.attributes.get("group_member_ids")
     {
         participants.extend(parse_group_member_ids(member_ids));
@@ -360,8 +361,8 @@ fn parse_group_member_ids(raw: &str) -> Vec<String> {
 
 /// 写入会话表 `channel_id`：单聊须空；群/频道等取消息 `channel_id`
 fn persisted_conversation_channel_id(conversation_type: i32, message_channel_id: &str) -> String {
-    match flare_proto::common::ConversationType::try_from(conversation_type) {
-        Ok(flare_proto::common::ConversationType::Single) => String::new(),
+    match ConversationType::from_int(conversation_type) {
+        ConversationType::Single => String::new(),
         _ => message_channel_id.to_string(),
     }
 }
@@ -414,7 +415,7 @@ mod tests {
     fn group_request() -> ConversationEnsureRequest {
         ConversationEnsureRequest {
             conversation_id: "grp-1".to_string(),
-            conversation_type: flare_proto::common::ConversationType::Group as i32,
+            conversation_type: ConversationType::Group.as_int(),
             business_type: String::new(),
             participants: vec!["u1".to_string(), "u2".to_string()],
             stored_channel_id: "grp-1".to_string(),

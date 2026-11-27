@@ -22,13 +22,12 @@ use flare_im_core_service_kit::tenant_runtime::{
 };
 use flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals;
 use flare_im_core_usage::UsageRecorder;
-use flare_proto::common::{
-    ContentVisibility, MessageRetentionPolicy, RetentionMode, RetentionTrigger, SendAckDurability,
-};
+use flare_im_core_contracts::message::burn_after_read_policy;
 use futures::{StreamExt, stream};
 use tokio::sync::Semaphore;
 use tracing::instrument;
 
+use crate::domain::model::SendAckDurability;
 use crate::application::commands::{
     SendMessageCommand, SendMessageOutcome, SendSystemMessageCommand,
 };
@@ -729,14 +728,7 @@ impl MessageIngestHandler {
                     "burn_after_read_seconds must be positive when burn is enabled"
                 ));
             };
-            message.retention_policy = Some(MessageRetentionPolicy {
-                mode: RetentionMode::AfterRead as i32,
-                trigger: RetentionTrigger::AfterRead as i32,
-                expire_after_seconds: Some(after_read_seconds),
-                expire_at: None,
-                visibility_after_expiration: ContentVisibility::Redacted as i32,
-                attributes: Default::default(),
-            });
+            message.retention_policy = Some(burn_after_read_policy(Some(after_read_seconds), None));
             message.retention_state = None;
         }
 

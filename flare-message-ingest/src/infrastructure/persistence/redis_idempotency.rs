@@ -17,7 +17,7 @@ use crate::domain::repository::ingest_idempotency::{
     IdempotencyBegin, IdempotentRecord, IngestIdempotencyStore,
 };
 use flare_im_server_runtime::error::{FlareError, Result};
-use flare_proto::common::SendAckDurability;
+use crate::domain::model::SendAckDurability;
 
 const PENDING_MARKER: &str = "PENDING";
 
@@ -92,7 +92,7 @@ impl RedisIngestIdempotencyStore {
         let durability = parts
             .next()
             .and_then(|raw| raw.parse::<i32>().ok())
-            .and_then(|raw| SendAckDurability::try_from(raw).ok())
+            .and_then(SendAckDurability::from_code)
             .unwrap_or(SendAckDurability::Persisted);
         let fingerprint = parts.next().unwrap_or_default().to_string();
         if parts.next().is_some() {

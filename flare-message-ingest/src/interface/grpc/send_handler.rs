@@ -529,14 +529,14 @@ fn send_response_from_outcome(outcome: SendMessageOutcome) -> SendMessageRespons
             delivered_at: None,
             read_at: None,
         }),
-        durability: outcome.durability as i32,
+        durability: outcome.durability.code(),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_proto::common::SendAckDurability;
+    use crate::domain::model::SendAckDurability;
 
     /// 测试部署信任的业务集成服务身份。
     const INTEGRATION: &str = "business-integration";
@@ -1236,6 +1236,6 @@ mod tests {
         assert!(response.success);
         assert_eq!(response.server_msg_id, "server-1");
         assert_eq!(response.conversation_seq, 42);
-        assert_eq!(response.durability(), SendAckDurability::BrokerAccepted);
+        assert_eq!(response.durability, SendAckDurability::BrokerAccepted.code());
     }
 }

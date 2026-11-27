@@ -12,7 +12,7 @@
 
 use async_trait::async_trait;
 use flare_im_server_runtime::error::Result;
-use flare_proto::common::SendAckDurability;
+use crate::domain::model::SendAckDurability;
 
 /// 首发成功后记录的幂等结果，用于在重试时重建 ACK。
 #[derive(Debug, Clone, PartialEq, Eq)]

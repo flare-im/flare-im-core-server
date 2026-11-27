@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use flare_im_server_runtime::error::{FlareError, Result};
-use flare_proto::common::SendAckDurability;
+use crate::domain::model::SendAckDurability;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 
@@ -93,7 +93,7 @@ impl IdempotencyLedger for PostgresIdempotencyLedger {
             server_id,
             conversation_seq,
             // 账本行与消息同一事务写入，有行即已落库：读到不认识的值也按已持久化回复。
-            durability: SendAckDurability::try_from(i32::from(durability))
+            durability: SendAckDurability::from_code(i32::from(durability))
                 .unwrap_or(SendAckDurability::Persisted),
         }))
     }

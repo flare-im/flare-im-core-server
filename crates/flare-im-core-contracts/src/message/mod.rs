@@ -8,6 +8,23 @@ mod model;
 pub use convert::{message_from_proto, message_into_proto, message_to_proto};
 pub use model::{Attachment, Message, RetentionTransitionError};
 
+/// 阅后即焚的保留策略：读后到期，过期后正文改为 `Redacted`。`expire_after_seconds` 与 `expire_at`
+/// 至少给一个。
+pub fn burn_after_read_policy(
+    expire_after_seconds: Option<i64>,
+    expire_at: Option<i64>,
+) -> flare_proto::common::MessageRetentionPolicy {
+    use flare_proto::common::{ContentVisibility, RetentionMode, RetentionTrigger};
+    flare_proto::common::MessageRetentionPolicy {
+        mode: RetentionMode::AfterRead.into(),
+        trigger: RetentionTrigger::AfterRead.into(),
+        expire_after_seconds,
+        expire_at,
+        visibility_after_expiration: ContentVisibility::Redacted.into(),
+        attributes: Default::default(),
+    }
+}
+
 /// 保留策略的 `mode` 是否开启了保留：只有明确的 `RETENTION_MODE_NONE` 算关闭，未知值按开启处理。
 pub fn retention_mode_enabled(mode: i32) -> bool {
     use flare_proto::common::RetentionMode;

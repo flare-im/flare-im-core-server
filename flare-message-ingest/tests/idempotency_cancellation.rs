@@ -40,7 +40,8 @@ use flare_message_ingest::domain::service::{
 };
 use flare_message_ingest::infrastructure::persistence::noop_wal::NoopWalRepository;
 use flare_proto::common::message_content::Content;
-use flare_proto::common::{MessageContent, SendAckDurability, TextContent};
+use flare_message_ingest::domain::model::SendAckDurability;
+use flare_proto::common::{MessageContent, TextContent};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 /// 调用方等待一次发送的上限；到点即取消 `handle_send_message`。

@@ -26,7 +26,7 @@ use flare_message_ingest::application::commands::SendMessageCommand;
 use flare_message_ingest::application::extension::{ExtensionOrchestrator, ExtensionRouting};
 use flare_message_ingest::domain::enums::SessionCreationMode;
 use flare_message_ingest::domain::model::{
-    ConversationType, LedgerLookbackPolicy, MessageDefaults,
+    ConversationType, LedgerLookbackPolicy, MessageDefaults, SendAckDurability,
 };
 use flare_message_ingest::domain::repository::{
     IdempotencyBegin, IdempotencyLedger, IdempotentRecord, IngestIdempotencyStore, LedgerRecord,
@@ -39,8 +39,7 @@ use flare_message_ingest::domain::service::{
 use flare_message_ingest::infrastructure::persistence::noop_wal::NoopWalRepository;
 use flare_proto::common::message_content::Content;
 use flare_proto::common::{
-    Message, MessageContent, MessageSource, MessageType, MqEnvelope, SendAckDurability,
-    TextContent, mq_envelope,
+    Message, MessageContent, MessageSource, MessageType, MqEnvelope, TextContent, mq_envelope,
 };
 use prost::Message as _;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};

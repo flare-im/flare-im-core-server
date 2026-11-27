@@ -364,14 +364,7 @@ fn event_payload_to_proto(p: &EventPayload) -> Option<flare_proto::common::event
 }
 
 fn retention_policy_at(expire_at: i64) -> common::MessageRetentionPolicy {
-    common::MessageRetentionPolicy {
-        mode: common::RetentionMode::AfterRead as i32,
-        trigger: common::RetentionTrigger::AfterRead as i32,
-        expire_after_seconds: None,
-        expire_at: Some(expire_at),
-        visibility_after_expiration: common::ContentVisibility::Redacted as i32,
-        attributes: Default::default(),
-    }
+    flare_im_core_contracts::message::burn_after_read_policy(None, Some(expire_at))
 }
 
 fn retention_state_scheduled(
