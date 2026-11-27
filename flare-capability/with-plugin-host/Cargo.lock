@@ -836,7 +836,7 @@ dependencies = [
  "chrono",
  "dashmap",
  "flare-im-server-runtime-base",
- "flare-im-server-runtime-runtime",
+ "flare-im-server-runtime-lifecycle",
  "flare-grpc-proto",
  "flare-im-core-capability-core",
  "flare-im-core-contracts",
@@ -989,7 +989,7 @@ dependencies = [
  "async-trait",
  "chrono",
  "flare-im-server-runtime-base",
- "flare-im-server-runtime-runtime",
+ "flare-im-server-runtime-lifecycle",
  "flare-proto",
  "futures",
  "futures-util",
@@ -1007,7 +1007,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "flare-im-server-runtime-runtime"
+name = "flare-im-server-runtime-lifecycle"
 version = "1.1.1"
 dependencies = [
  "anyhow",
@@ -1036,7 +1036,7 @@ dependencies = [
  "etcd-client",
  "flare-im-server-runtime-base",
  "flare-im-server-runtime-infra",
- "flare-im-server-runtime-runtime",
+ "flare-im-server-runtime-lifecycle",
  "flare-proto",
  "futures",
  "http",
@@ -1156,7 +1156,7 @@ dependencies = [
  "etcd-client",
  "flare-im-transport",
  "flare-im-server-runtime-base",
- "flare-im-server-runtime-runtime",
+ "flare-im-server-runtime-lifecycle",
  "flare-grpc-proto",
  "flare-im-core-contracts",
  "flare-im-core-seq",
@@ -1240,7 +1240,7 @@ dependencies = [
  "flare-im-server-runtime-base",
  "flare-im-server-runtime-infra",
  "flare-im-server-runtime-messaging",
- "flare-im-server-runtime-runtime",
+ "flare-im-server-runtime-lifecycle",
  "flare-im-server-runtime-transport",
 ]
 

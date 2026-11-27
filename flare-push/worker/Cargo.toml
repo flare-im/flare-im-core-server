@@ -13,7 +13,7 @@ path = "src/main.rs"
 
 [dependencies]
 flare-im-server-runtime = { workspace = true, features = ["nats", "kafka"] }
-flare-im-server-runtime-runtime = { workspace = true }
+flare-im-server-runtime-lifecycle = { workspace = true }
 flare-proto = { workspace = true }
 flare-grpc-proto = { workspace = true }
 # 通知文案模板（与客户端引擎共用一份）；提示规则也在这个 crate 里

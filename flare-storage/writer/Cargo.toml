@@ -15,7 +15,7 @@ path = "src/main.rs"
 anyhow = { workspace = true }
 async-trait = { workspace = true }
 flare-im-server-runtime = { workspace = true, features = ["nats", "kafka"] }
-flare-im-server-runtime-runtime = { workspace = true }
+flare-im-server-runtime-lifecycle = { workspace = true }
 flare-proto = { workspace = true }
 flare-grpc-proto = { workspace = true }
 flare-im-core-contracts = { workspace = true }

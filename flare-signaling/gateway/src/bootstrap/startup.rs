@@ -23,7 +23,7 @@ pub async fn start_services(
     use flare_grpc_proto::access_gateway::access_gateway_service_server::AccessGatewayServiceServer;
     use flare_im_core_contracts::service_names::ACCESS_GATEWAY;
     use flare_im_server_runtime::middleware::ContextLayer;
-    use flare_im_server_runtime_runtime::RuntimeConfig;
+    use flare_im_server_runtime_lifecycle::RuntimeConfig;
     use tonic::transport::Server;
 
     // 创建并打印启动信息

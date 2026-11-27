@@ -43,7 +43,7 @@ impl ApplicationBootstrap {
 
     async fn run_with_runtime(
         context: ApplicationContext,
-        mut runtime: flare_im_server_runtime_runtime::ServiceRuntime,
+        mut runtime: flare_im_server_runtime_lifecycle::ServiceRuntime,
     ) -> Result<()> {
         info!(
             "Starting Push Server (push-request -> push-online/push-offline) via ServiceRuntime..."
@@ -90,11 +90,11 @@ impl ApplicationBootstrap {
         // 防打扰闸门的到期循环：补发尾部刷新与推迟到期的提示，随运行时一起停。
         if let Some(due) = context.notify_due {
             runtime = runtime.add_task(Box::new(
-                flare_im_server_runtime_runtime::SpawnTask::with_shutdown(
+                flare_im_server_runtime_lifecycle::SpawnTask::with_shutdown(
                     "push-server-notify-due",
                     move |shutdown| async move {
                         due.run(shutdown).await;
-                        flare_im_server_runtime_runtime::TaskResult::Ok(())
+                        flare_im_server_runtime_lifecycle::TaskResult::Ok(())
                     },
                 ),
             ));

@@ -19,7 +19,7 @@ ed25519-dalek = { version = "2", features = ["pkcs8", "pem"] }
 etcd-client = { workspace = true }
 flare-im-transport = { workspace = true }
 flare-im-server-runtime-base = { workspace = true }
-flare-im-server-runtime-runtime = { workspace = true }
+flare-im-server-runtime-lifecycle = { workspace = true }
 flare-grpc-proto = { workspace = true }
 flare-im-core-seq = { workspace = true }
 flare-im-core-contracts = { version = "1.0.3", path = "../flare-im-core-contracts" }

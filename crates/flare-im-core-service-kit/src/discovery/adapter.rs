@@ -1,20 +1,20 @@
 //! ServiceRegistry 适配器
 //!
 //! 将 `flare_im_server_runtime_transport::discovery::ServiceRegistry` 适配为
-//! `flare_im_server_runtime_runtime::registry::ServiceRegistry` trait 实现
+//! `flare_im_server_runtime_lifecycle::registry::ServiceRegistry` trait 实现
 
 use std::future::Future;
 use std::pin::Pin;
 use std::time::Duration;
 
 use crate::ServiceRegistry as TransportRegistry;
-use flare_im_server_runtime_runtime::error::RegistryError;
-use flare_im_server_runtime_runtime::registry::{ServiceInfo, ServiceRegistry as RegistryTrait};
+use flare_im_server_runtime_lifecycle::error::RegistryError;
+use flare_im_server_runtime_lifecycle::registry::{ServiceInfo, ServiceRegistry as RegistryTrait};
 
 /// ServiceRegistry 适配器
 ///
 /// 将 `flare_im_server_runtime_transport::discovery::ServiceRegistry` 包装为
-/// `flare_im_server_runtime_runtime::registry::ServiceRegistry` trait 实现
+/// `flare_im_server_runtime_lifecycle::registry::ServiceRegistry` trait 实现
 pub struct ServiceRegistryAdapter {
     inner: TransportRegistry,
     service_info: ServiceInfo,

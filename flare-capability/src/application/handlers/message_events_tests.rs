@@ -415,7 +415,7 @@ async fn run_jetstream(
         nats::{NatsMessageFetcher, NatsProducer, default_stream_specs},
         producer::Producer,
     };
-    use flare_im_server_runtime_runtime::task::Task;
+    use flare_im_server_runtime_lifecycle::task::Task;
     struct Broker {
         child: std::process::Child,
         dir: std::path::PathBuf,

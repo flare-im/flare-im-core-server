@@ -6,7 +6,7 @@ use flare_im_core_service_kit::{
     staff_context::admin_staff_verifier_from_env,
 };
 use flare_im_server_runtime::error::{AnyhowContext, Result};
-use flare_im_server_runtime_runtime::ServiceRuntime;
+use flare_im_server_runtime_lifecycle::ServiceRuntime;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
@@ -139,7 +139,7 @@ impl ApplicationBootstrap {
             ServiceRuntime::new(ADMIN_GATEWAY)
                 .with_address(address)
                 .with_health_failure_action(
-                    flare_im_server_runtime_runtime::HealthFailureAction::GracefulShutdown,
+                    flare_im_server_runtime_lifecycle::HealthFailureAction::GracefulShutdown,
                 )
                 .add_spawn_with_shutdown("admin-gateway-http", move |shutdown_rx| async move {
                     let listener = TcpListener::bind(address).await?;

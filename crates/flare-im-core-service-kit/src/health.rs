@@ -8,8 +8,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::Duration;
 
-use flare_im_server_runtime_runtime::error::HealthError;
-use flare_im_server_runtime_runtime::{HealthCheck, ServiceRuntime};
+use flare_im_server_runtime_lifecycle::error::HealthError;
+use flare_im_server_runtime_lifecycle::{HealthCheck, ServiceRuntime};
 
 /// 为运行时附加默认依赖健康检查。
 ///

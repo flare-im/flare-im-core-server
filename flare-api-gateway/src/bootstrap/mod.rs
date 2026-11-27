@@ -14,7 +14,7 @@ use flare_im_server_runtime::{
         build_http_hook_token_validator, build_token_issuer, build_token_validator,
     },
 };
-use flare_im_server_runtime_runtime::ServiceRuntime;
+use flare_im_server_runtime_lifecycle::ServiceRuntime;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
@@ -317,11 +317,11 @@ impl ApplicationBootstrap {
             ServiceRuntime::new(API_GATEWAY)
                 .with_address(address)
                 .with_config(
-                    flare_im_server_runtime_runtime::RuntimeConfig::default()
+                    flare_im_server_runtime_lifecycle::RuntimeConfig::default()
                         .with_shutdown_timeout(SHUTDOWN_TIMEOUT),
                 )
                 .with_health_failure_action(
-                    flare_im_server_runtime_runtime::HealthFailureAction::GracefulShutdown,
+                    flare_im_server_runtime_lifecycle::HealthFailureAction::GracefulShutdown,
                 )
                 .add_spawn_with_shutdown("gateway-http", move |shutdown_rx| async move {
                     let listener = TcpListener::bind(address).await?;

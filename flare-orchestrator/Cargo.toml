@@ -18,7 +18,7 @@ base64 = { workspace = true }
 chrono = { workspace = true }
 flare-im-transport = { workspace = true }
 flare-im-server-runtime = { workspace = true, features = ["proto", "nats", "kafka", "grpc", "discovery"] }
-flare-im-server-runtime-runtime = { workspace = true }
+flare-im-server-runtime-lifecycle = { workspace = true }
 flare-proto = { workspace = true }
 flare-grpc-proto = { workspace = true }
 futures = { workspace = true }

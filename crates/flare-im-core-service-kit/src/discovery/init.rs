@@ -199,14 +199,14 @@ pub async fn register_service_only(
 
 /// 仅注册服务并适配为 runtime 注册器
 ///
-/// 用于 `flare_im_server_runtime_runtime::ServiceRuntime::run_with_registration`，避免各服务重复写
+/// 用于 `flare_im_server_runtime_lifecycle::ServiceRuntime::run_with_registration`，避免各服务重复写
 /// `register_service_only + adapt_registry` 样板代码。
 pub async fn register_runtime_service_only(
     service_type: &str,
     service_address: SocketAddr,
     instance_id: Option<String>,
 ) -> Result<
-    Option<Box<dyn flare_im_server_runtime_runtime::registry::ServiceRegistry>>,
+    Option<Box<dyn flare_im_server_runtime_lifecycle::registry::ServiceRegistry>>,
     Box<dyn std::error::Error + Send + Sync>,
 > {
     let registry = register_service_only(service_type, service_address, instance_id).await?;
@@ -250,7 +250,7 @@ pub async fn register_runtime_service_only_with_metadata(
     instance_id: Option<String>,
     metadata: Option<std::collections::HashMap<String, String>>,
 ) -> Result<
-    Option<Box<dyn flare_im_server_runtime_runtime::registry::ServiceRegistry>>,
+    Option<Box<dyn flare_im_server_runtime_lifecycle::registry::ServiceRegistry>>,
     Box<dyn std::error::Error + Send + Sync>,
 > {
     let registry =

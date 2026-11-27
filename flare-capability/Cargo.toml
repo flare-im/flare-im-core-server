@@ -22,7 +22,7 @@ flare-im-server-runtime-base = { version = "1.0.3", path = "../../flare-im-serve
 flare-proto = { workspace = true }
 flare-grpc-proto = { workspace = true }
 flare-im-server-runtime = { workspace = true, features = ["grpc", "discovery"] }
-flare-im-server-runtime-runtime = { workspace = true }
+flare-im-server-runtime-lifecycle = { workspace = true }
 
 tokio = { workspace = true }
 

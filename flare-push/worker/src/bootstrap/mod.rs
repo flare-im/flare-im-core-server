@@ -46,7 +46,7 @@ impl ApplicationBootstrap {
 
     async fn run_with_runtime(
         context: ApplicationContext,
-        mut runtime: flare_im_server_runtime_runtime::ServiceRuntime,
+        mut runtime: flare_im_server_runtime_lifecycle::ServiceRuntime,
     ) -> Result<()> {
         info!(
             "Starting Push Worker (push-online, push-offline, push-offline-group, push-offline-bulk) via ServiceRuntime..."
