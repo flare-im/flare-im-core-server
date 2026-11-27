@@ -9,9 +9,11 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use flare_grpc_proto::signaling::online::online_service_client::OnlineServiceClient;
 use flare_grpc_proto::signaling::online::{
-    GetOnlineStatusRequest, GetOnlineStatusResponse, HeartbeatRequest, HeartbeatResponse,
-    LoginRequest, LoginResponse, LogoutRequest, LogoutResponse, ReportDeviceStateRequest,
-    ReportDeviceStateResponse,
+    DeviceConflictStrategy, HeartbeatRequest, LoginRequest, LogoutRequest, ReportDeviceStateRequest,
+};
+
+use crate::domain::model::{
+    DeviceConflict, DeviceStateReport, LoginVerdict, OnlineHeartbeat, OnlineLogin, OnlineLogout,
 };
 use flare_im_core_contracts::service_names::{SIGNALING_ONLINE, get_service_name};
 use flare_im_core_contracts::tenant::normalize_tenant_id;
@@ -244,7 +246,8 @@ impl ConnectionRepository {
 
 #[async_trait]
 impl IConnectionPort for ConnectionRepository {
-    async fn login(&self, ctx: &Ctx, request: LoginRequest) -> Result<LoginResponse> {
+    async fn login(&self, ctx: &Ctx, login: OnlineLogin) -> Result<LoginVerdict> {
+        let request = LoginRequest::from(login);
         let origin = ctx
             .get_data::<AuthenticatedConnectionOrigin>()
             .ok_or_else(|| {
@@ -269,34 +272,48 @@ impl IConnectionPort for ConnectionRepository {
         }
         let request = self.signed_request(ctx, request.clone(), &request.user_id)?;
         let mut client = self.ensure_client().await?;
-        client
+        let response = client
             .login(request)
             .await
             .map(|resp| resp.into_inner())
-            .map_err(online_login_error)
+            .map_err(online_login_error)?;
+        Ok(if response.success {
+            LoginVerdict::Registered {
+                conversation_id: response.conversation_id,
+            }
+        } else {
+            LoginVerdict::Refused {
+                reason: response.error_message,
+            }
+        })
     }
 
-    async fn logout(&self, ctx: &Ctx, request: LogoutRequest) -> Result<LogoutResponse> {
+    async fn logout(&self, ctx: &Ctx, logout: OnlineLogout) -> Result<()> {
+        let request = LogoutRequest {
+            user_id: logout.user_id,
+            conversation_id: logout.conversation_id,
+        };
         let request = self.signed_request(ctx, request.clone(), &request.user_id)?;
         let mut client = self.ensure_client().await?;
-        client
-            .logout(request)
-            .await
-            .map(|resp| resp.into_inner())
-            .map_err(|status| {
-                ErrorBuilder::new(ErrorCode::ServiceUnavailable, "signaling logout failed")
-                    .details(status.to_string())
-                    .build_error()
-            })
+        client.logout(request).await.map(|_| ()).map_err(|status| {
+            ErrorBuilder::new(ErrorCode::ServiceUnavailable, "signaling logout failed")
+                .details(status.to_string())
+                .build_error()
+        })
     }
 
-    async fn heartbeat(&self, ctx: &Ctx, request: HeartbeatRequest) -> Result<HeartbeatResponse> {
+    async fn heartbeat(&self, ctx: &Ctx, heartbeat: OnlineHeartbeat) -> Result<()> {
+        let request = HeartbeatRequest {
+            user_id: heartbeat.user_id,
+            conversation_id: heartbeat.conversation_id,
+            current_quality: heartbeat.quality.map(Into::into),
+        };
         let request = self.signed_request(ctx, request.clone(), &request.user_id)?;
         let mut client = self.ensure_client().await?;
         client
             .heartbeat(request)
             .await
-            .map(|resp| resp.into_inner())
+            .map(|_| ())
             .map_err(|status| {
                 ErrorBuilder::new(ErrorCode::ServiceUnavailable, "signaling heartbeat failed")
                     .details(status.to_string())
@@ -304,45 +321,24 @@ impl IConnectionPort for ConnectionRepository {
             })
     }
 
-    async fn report_device_state(
-        &self,
-        ctx: &Ctx,
-        request: ReportDeviceStateRequest,
-    ) -> Result<ReportDeviceStateResponse> {
+    async fn report_device_state(&self, ctx: &Ctx, report: DeviceStateReport) -> Result<bool> {
+        let request = ReportDeviceStateRequest {
+            user_id: report.user_id,
+            conversation_id: report.conversation_id,
+            app_state: report.state.app_state as i32,
+            attention: report.state.attention as i32,
+            badge: report.badge,
+        };
         let request = self.signed_request(ctx, request.clone(), &request.user_id)?;
         let mut client = self.ensure_client().await?;
         client
             .report_device_state(request)
             .await
-            .map(|resp| resp.into_inner())
+            .map(|resp| resp.into_inner().success)
             .map_err(|status| {
                 ErrorBuilder::new(
                     ErrorCode::ServiceUnavailable,
                     "signaling report_device_state failed",
-                )
-                .details(status.to_string())
-                .build_error()
-            })
-    }
-
-    async fn get_online_status(
-        &self,
-        ctx: &Ctx,
-        request: GetOnlineStatusRequest,
-    ) -> Result<GetOnlineStatusResponse> {
-        let user_id = ctx.user_id().ok_or_else(|| {
-            ErrorBuilder::new(ErrorCode::PermissionDenied, "online user required").build_error()
-        })?;
-        let request = self.signed_request(ctx, request, user_id)?;
-        let mut client = self.ensure_client().await?;
-        client
-            .get_online_status(request)
-            .await
-            .map(|resp| resp.into_inner())
-            .map_err(|status| {
-                ErrorBuilder::new(
-                    ErrorCode::ServiceUnavailable,
-                    "signaling get_online_status failed",
                 )
                 .details(status.to_string())
                 .build_error()
@@ -704,6 +700,33 @@ mod static_route_tests {
 #[cfg(test)]
 #[path = "connection_static_endpoint_tests.rs"]
 mod connection_static_endpoint_tests;
+
+/// 建连登录：固定字段（无令牌、普通优先级、无初始质量、不续会话）在这里补齐。
+impl From<OnlineLogin> for LoginRequest {
+    fn from(login: OnlineLogin) -> Self {
+        let conflict = match login.conflict {
+            DeviceConflict::Exclusive => DeviceConflictStrategy::Exclusive,
+            DeviceConflict::PlatformExclusive => DeviceConflictStrategy::PlatformExclusive,
+            DeviceConflict::Coexist => DeviceConflictStrategy::Coexist,
+        };
+        Self {
+            user_id: login.user_id,
+            token: String::new(),
+            device_id: login.device_id,
+            server_id: login.server_id,
+            metadata: login.metadata,
+            device_platform: login.device_platform,
+            app_version: login.app_version,
+            desired_conflict_strategy: i32::from(conflict),
+            device_priority: 2, // Normal 优先级
+            token_version: 0,
+            initial_quality: None,
+            resume_conversation_id: String::new(),
+            app_state: login.device_state.app_state as i32,
+            attention: login.device_state.attention as i32,
+        }
+    }
+}
 
 /// 心跳里上报给 Online 的服务端测量。
 impl From<crate::domain::model::QualitySample> for flare_proto::common::ConnectionQuality {

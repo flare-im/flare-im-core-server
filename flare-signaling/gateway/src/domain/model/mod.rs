@@ -12,6 +12,7 @@ mod event_uplink_outcome;
 mod message;
 mod message_send_outcome;
 mod push_result;
+mod online_session;
 mod quality;
 
 pub use client_ack::{ClientAck, DeliveryAck};
@@ -31,4 +32,7 @@ pub use event_uplink_outcome::EventUplinkOutcome;
 pub use message::MessageWrapper;
 pub use message_send_outcome::MessageSendOutcome;
 pub use push_result::DomainPushResult;
+pub use online_session::{
+    DeviceConflict, DeviceStateReport, LoginVerdict, OnlineHeartbeat, OnlineLogin, OnlineLogout,
+};
 pub use quality::{ConnectionQualityMetrics, QualityLevel, QualitySample};

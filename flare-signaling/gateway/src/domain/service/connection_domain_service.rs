@@ -2,15 +2,15 @@
 //!
 //! 封装连接管理的核心业务逻辑
 
-use flare_grpc_proto::signaling::{
-    DeviceConflictStrategy, HeartbeatRequest, LoginRequest, LogoutRequest, ReportDeviceStateRequest,
-};
 use flare_im_core_contracts::Ctx;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
 use std::sync::Arc;
 use tracing::{info, instrument, warn};
 
-use crate::domain::model::{ConnectionDomainServiceConfig, DeviceLinkState, QualitySample};
+use crate::domain::model::{
+    ConnectionDomainServiceConfig, DeviceConflict, DeviceLinkState, DeviceStateReport,
+    LoginVerdict, OnlineHeartbeat, OnlineLogin, OnlineLogout, QualitySample,
+};
 use crate::domain::ports::IConnectionPort;
 use crate::domain::service::ConnectionQualityService;
 
@@ -64,29 +64,23 @@ impl ConnectionDomainService {
             connection_id,
             connection_metadata,
         );
-        let desired_conflict_strategy = connection_metadata
+        let conflict = connection_metadata
             .map(resolve_desired_conflict_strategy)
-            .unwrap_or(DeviceConflictStrategy::PlatformExclusive as i32);
+            .unwrap_or(DeviceConflict::PlatformExclusive);
         let client = ClientBuildFields::collect(&metadata, connection_metadata);
         // 建连时的设备状态（CONNECT 里的 `device_state`，随设备元数据进连接元数据）：Online 据此
         // 登记这台设备是前台还是后台，没带时是前台。
         let device_state = DeviceLinkState::from_connection_metadata(connection_metadata);
 
-        let login_request = LoginRequest {
+        let login_request = OnlineLogin {
             user_id: user_id.to_string(),
-            token: String::new(),
             device_id: device_id.to_string(),
-            server_id: server_id.clone(),
+            server_id,
             metadata,
             device_platform: device_platform.to_string(),
             app_version: client.app_version.clone(),
-            desired_conflict_strategy,
-            device_priority: 2, // Normal 优先级
-            token_version: 0,
-            initial_quality: None,
-            resume_conversation_id: String::new(),
-            app_state: device_state.app_state as i32,
-            attention: device_state.attention as i32,
+            conflict,
+            device_state,
         };
 
         // 通过连接仓储调用登录，添加超时保护
@@ -109,7 +103,7 @@ impl ConnectionDomainService {
         user_id: &str,
         conversation_id: &str,
     ) -> Result<()> {
-        let logout_request = LogoutRequest {
+        let logout_request = OnlineLogout {
             user_id: user_id.to_string(),
             conversation_id: conversation_id.to_string(),
         };
@@ -147,11 +141,10 @@ impl ConnectionDomainService {
         state: DeviceLinkState,
         badge: u32,
     ) -> Result<()> {
-        let request = ReportDeviceStateRequest {
+        let request = DeviceStateReport {
             user_id: user_id.to_string(),
             conversation_id: conversation_id.to_string(),
-            app_state: state.app_state as i32,
-            attention: state.attention as i32,
+            state,
             badge,
         };
         match tokio::time::timeout(
@@ -160,8 +153,8 @@ impl ConnectionDomainService {
         )
         .await
         {
-            Ok(Ok(response)) if response.success => Ok(()),
-            Ok(Ok(_)) => Err(ErrorBuilder::new(
+            Ok(Ok(true)) => Ok(()),
+            Ok(Ok(false)) => Err(ErrorBuilder::new(
                 ErrorCode::OperationFailed,
                 "online session not found for device state report",
             )
@@ -206,13 +199,12 @@ impl ConnectionDomainService {
                 last_measured_at_ms: last_measured_at,
                 network_type: metrics.network_type,
             }
-            .into()
         });
 
-        let heartbeat_request = HeartbeatRequest {
+        let heartbeat_request = OnlineHeartbeat {
             user_id: user_id.to_string(),
             conversation_id: conversation_id.to_string(),
-            current_quality,
+            quality: current_quality,
         };
 
         // 添加超时保护
@@ -362,39 +354,35 @@ impl ClientBuildFields {
 
 /// 把（带超时的）Online 登录结果映射成会话 ID 或对外错误。
 fn login_outcome(
-    login_result: std::result::Result<
-        Result<flare_grpc_proto::signaling::LoginResponse>,
-        tokio::time::error::Elapsed,
-    >,
+    login_result: std::result::Result<Result<LoginVerdict>, tokio::time::error::Elapsed>,
     user_id: &str,
     client: &ClientBuildFields,
 ) -> Result<String> {
     match login_result {
-        Ok(Ok(response)) => {
-            if response.success {
-                info!(
-                    user_id = %user_id,
-                    conversation_id = %response.conversation_id,
-                    app_version = %client.app_version,
-                    app_build = %client.app_build,
-                    distribution = %client.distribution,
-                    connection_epoch = %client.connection_epoch,
-                    access_serial = %client.access_serial,
-                    "Connection registered successfully"
-                );
-                Ok(response.conversation_id)
-            } else {
-                warn!(
-                    user_id = %user_id,
-                    error = %response.error_message,
-                    "Failed to register connection"
-                );
-                Err(ErrorBuilder::new(
-                    ErrorCode::OperationFailed,
-                    format!("Failed to register connection: {}", response.error_message),
-                )
-                .build_error())
-            }
+        Ok(Ok(LoginVerdict::Registered { conversation_id })) => {
+            info!(
+                user_id = %user_id,
+                conversation_id = %conversation_id,
+                app_version = %client.app_version,
+                app_build = %client.app_build,
+                distribution = %client.distribution,
+                connection_epoch = %client.connection_epoch,
+                access_serial = %client.access_serial,
+                "Connection registered successfully"
+            );
+            Ok(conversation_id)
+        }
+        Ok(Ok(LoginVerdict::Refused { reason })) => {
+            warn!(
+                user_id = %user_id,
+                error = %reason,
+                "Failed to register connection"
+            );
+            Err(ErrorBuilder::new(
+                ErrorCode::OperationFailed,
+                format!("Failed to register connection: {}", reason),
+            )
+            .build_error())
         }
         // Online 明确拒绝（如租户不可用）：原样上抛，flare-im-transport 据此把原因下发给客户端
         Ok(Err(e)) if e.code() == Some(ErrorCode::PermissionDenied) => {
@@ -430,21 +418,21 @@ fn login_outcome(
     }
 }
 
-fn resolve_desired_conflict_strategy(metadata: &std::collections::HashMap<String, String>) -> i32 {
+fn resolve_desired_conflict_strategy(
+    metadata: &std::collections::HashMap<String, String>,
+) -> DeviceConflict {
     let Some(raw) = metadata
         .get("desired_conflict_strategy")
         .or_else(|| metadata.get("device_conflict_strategy"))
     else {
-        return DeviceConflictStrategy::PlatformExclusive as i32;
+        return DeviceConflict::PlatformExclusive;
     };
 
     match raw.trim().to_ascii_lowercase().as_str() {
-        "1" | "exclusive" => DeviceConflictStrategy::Exclusive as i32,
-        "2" | "platform_exclusive" | "platform-exclusive" | "platformexclusive" => {
-            DeviceConflictStrategy::PlatformExclusive as i32
-        }
-        "3" | "coexist" => DeviceConflictStrategy::Coexist as i32,
-        _ => DeviceConflictStrategy::PlatformExclusive as i32,
+        "1" | "exclusive" => DeviceConflict::Exclusive,
+        "3" | "coexist" => DeviceConflict::Coexist,
+        // "2" / "platform_exclusive" 与未知值一样按平台互斥处理。
+        _ => DeviceConflict::PlatformExclusive,
     }
 }
 
@@ -455,18 +443,14 @@ mod tests {
     use crate::domain::model::{AppState, Attention};
     use crate::domain::ports::IConnectionPort;
     use async_trait::async_trait;
-    use flare_grpc_proto::signaling::{
-        GetOnlineStatusRequest, GetOnlineStatusResponse, HeartbeatRequest, HeartbeatResponse,
-        LoginResponse, LogoutRequest, LogoutResponse, ReportDeviceStateResponse,
-    };
     use flare_im_core_contracts::Ctx;
     use std::collections::HashMap;
     use tokio::sync::Mutex;
 
     #[derive(Default)]
     struct CapturingConnectionPort {
-        last_login: Mutex<Option<LoginRequest>>,
-        last_device_state: Mutex<Option<ReportDeviceStateRequest>>,
+        last_login: Mutex<Option<OnlineLogin>>,
+        last_device_state: Mutex<Option<DeviceStateReport>>,
         /// 设了就让 Online 登录按这个错误失败
         login_error: Option<(ErrorCode, &'static str)>,
         /// Online 找不到这条会话（设备状态上报回 `success = false`）
@@ -475,49 +459,31 @@ mod tests {
 
     #[async_trait]
     impl IConnectionPort for CapturingConnectionPort {
-        async fn login(&self, _ctx: &Ctx, request: LoginRequest) -> Result<LoginResponse> {
-            *self.last_login.lock().await = Some(request.clone());
+        async fn login(&self, _ctx: &Ctx, request: OnlineLogin) -> Result<LoginVerdict> {
+            *self.last_login.lock().await = Some(request);
             if let Some((code, reason)) = self.login_error {
                 return Err(ErrorBuilder::new(code, reason).build_error());
             }
-            Ok(LoginResponse {
-                success: true,
+            Ok(LoginVerdict::Registered {
                 conversation_id: "presence-session-1".to_string(),
-                route_server: "gateway-test".to_string(),
-                error_message: String::new(),
-                applied_conflict_strategy: request.desired_conflict_strategy,
             })
         }
 
-        async fn logout(&self, _ctx: &Ctx, _request: LogoutRequest) -> Result<LogoutResponse> {
-            Ok(LogoutResponse::default())
+        async fn logout(&self, _ctx: &Ctx, _request: OnlineLogout) -> Result<()> {
+            Ok(())
         }
 
-        async fn heartbeat(
-            &self,
-            _ctx: &Ctx,
-            _request: HeartbeatRequest,
-        ) -> Result<HeartbeatResponse> {
-            Ok(HeartbeatResponse::default())
+        async fn heartbeat(&self, _ctx: &Ctx, _request: OnlineHeartbeat) -> Result<()> {
+            Ok(())
         }
 
         async fn report_device_state(
             &self,
             _ctx: &Ctx,
-            request: ReportDeviceStateRequest,
-        ) -> Result<ReportDeviceStateResponse> {
+            request: DeviceStateReport,
+        ) -> Result<bool> {
             *self.last_device_state.lock().await = Some(request);
-            Ok(ReportDeviceStateResponse {
-                success: !self.session_gone,
-            })
-        }
-
-        async fn get_online_status(
-            &self,
-            _ctx: &Ctx,
-            _request: GetOnlineStatusRequest,
-        ) -> Result<GetOnlineStatusResponse> {
-            Ok(GetOnlineStatusResponse::default())
+            Ok(!self.session_gone)
         }
 
         async fn list_user_connections(
@@ -566,7 +532,7 @@ mod tests {
 
         assert_eq!(
             resolve_desired_conflict_strategy(&metadata),
-            DeviceConflictStrategy::PlatformExclusive as i32
+            DeviceConflict::PlatformExclusive
         );
     }
 
@@ -580,7 +546,7 @@ mod tests {
 
         assert_eq!(
             resolve_desired_conflict_strategy(&metadata),
-            DeviceConflictStrategy::PlatformExclusive as i32
+            DeviceConflict::PlatformExclusive
         );
     }
 
@@ -618,18 +584,14 @@ mod tests {
             .await
             .clone()
             .expect("login request should be captured");
-        assert_eq!(
-            request.desired_conflict_strategy,
-            DeviceConflictStrategy::PlatformExclusive as i32
-        );
+        assert_eq!(request.conflict, DeviceConflict::PlatformExclusive);
         assert_eq!(
             request.metadata.get("desired_conflict_strategy"),
             Some(&"platform_exclusive".to_string())
         );
         assert_eq!(request.metadata.get("tenant_id"), Some(&"acme".to_string()));
         // 客户端没带设备状态：按前台登记。
-        assert_eq!(request.app_state, AppState::Active as i32);
-        assert_eq!(request.attention, Attention::Unspecified as i32);
+        assert_eq!(request.device_state, DeviceLinkState::FOREGROUND);
     }
 
     /// 建连时的设备状态（连接元数据里那一份）随 Online 登录带上：后台建连的设备一登记就是后台，
@@ -666,8 +628,8 @@ mod tests {
                 .await
                 .clone()
                 .expect("login request should be captured");
-            assert_eq!(request.app_state, app_state as i32, "{connect_state}");
-            assert_eq!(request.attention, attention as i32, "{connect_state}");
+            assert_eq!(request.device_state.app_state, app_state, "{connect_state}");
+            assert_eq!(request.device_state.attention, attention, "{connect_state}");
         }
     }
 
@@ -686,11 +648,10 @@ mod tests {
             .expect("report accepted");
         assert_eq!(
             port.last_device_state.lock().await.clone(),
-            Some(ReportDeviceStateRequest {
+            Some(DeviceStateReport {
                 user_id: "u1".to_string(),
                 conversation_id: "presence-session-1".to_string(),
-                app_state: AppState::Parking as i32,
-                attention: Attention::Idle as i32,
+                state: parking,
                 badge: 7,
             })
         );

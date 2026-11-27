@@ -589,13 +589,11 @@ impl ConnectionHandler {
 mod disconnect_tests {
     use super::*;
     use crate::domain::model::{ConnectionDomainServiceConfig, ConnectionInfo, DeviceLinkState};
+    use crate::domain::model::{
+        DeviceStateReport, LoginVerdict, OnlineHeartbeat, OnlineLogin, OnlineLogout,
+    };
     use crate::domain::service::{ConnectionQualityService, ConversationSubscriptionRegistry};
     use async_trait::async_trait;
-    use flare_grpc_proto::signaling::{
-        GetOnlineStatusRequest, GetOnlineStatusResponse, HeartbeatRequest, HeartbeatResponse,
-        LoginRequest, LoginResponse, LogoutRequest, LogoutResponse, ReportDeviceStateRequest,
-        ReportDeviceStateResponse,
-    };
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
     /// 只数 Online 注销次数的连接端口；其余调用不应在断开清理中出现。
@@ -606,37 +604,25 @@ mod disconnect_tests {
 
     #[async_trait]
     impl IConnectionPort for CountingPort {
-        async fn login(&self, _ctx: &Ctx, _request: LoginRequest) -> Result<LoginResponse> {
+        async fn login(&self, _ctx: &Ctx, _request: OnlineLogin) -> Result<LoginVerdict> {
             unreachable!("disconnect never logs in")
         }
 
-        async fn logout(&self, _ctx: &Ctx, _request: LogoutRequest) -> Result<LogoutResponse> {
+        async fn logout(&self, _ctx: &Ctx, _request: OnlineLogout) -> Result<()> {
             self.logouts.fetch_add(1, Ordering::SeqCst);
-            Ok(LogoutResponse::default())
+            Ok(())
         }
 
-        async fn heartbeat(
-            &self,
-            _ctx: &Ctx,
-            _request: HeartbeatRequest,
-        ) -> Result<HeartbeatResponse> {
+        async fn heartbeat(&self, _ctx: &Ctx, _request: OnlineHeartbeat) -> Result<()> {
             unreachable!("disconnect never sends heartbeats")
         }
 
         async fn report_device_state(
             &self,
             _ctx: &Ctx,
-            _request: ReportDeviceStateRequest,
-        ) -> Result<ReportDeviceStateResponse> {
+            _request: DeviceStateReport,
+        ) -> Result<bool> {
             unreachable!("disconnect never reports device state")
-        }
-
-        async fn get_online_status(
-            &self,
-            _ctx: &Ctx,
-            _request: GetOnlineStatusRequest,
-        ) -> Result<GetOnlineStatusResponse> {
-            unreachable!("disconnect never reads presence")
         }
 
         async fn list_user_connections(
@@ -747,7 +733,7 @@ mod disconnect_tests {
         logins: AtomicUsize,
         logouts: AtomicUsize,
         /// Online 收到的设备状态上报，按到达顺序。
-        device_states: std::sync::Mutex<Vec<ReportDeviceStateRequest>>,
+        device_states: std::sync::Mutex<Vec<DeviceStateReport>>,
         /// 置位后设备状态上报要等测试放行，用来在上报途中再报几次。
         hold_device_states: AtomicBool,
         device_state_entered: tokio::sync::Notify,
@@ -790,51 +776,37 @@ mod disconnect_tests {
 
     #[async_trait]
     impl IConnectionPort for GatedLoginPort {
-        async fn login(&self, _ctx: &Ctx, _request: LoginRequest) -> Result<LoginResponse> {
+        async fn login(&self, _ctx: &Ctx, _request: OnlineLogin) -> Result<LoginVerdict> {
             self.logins.fetch_add(1, Ordering::SeqCst);
             // notify_one 在没有等待者时留一个许可，测试晚一步等待也不会错过。
             self.login_entered.notify_one();
             self.release_login.notified().await;
-            Ok(LoginResponse {
-                success: true,
+            Ok(LoginVerdict::Registered {
                 conversation_id: "presence-1".to_string(),
-                ..Default::default()
             })
         }
 
-        async fn logout(&self, _ctx: &Ctx, request: LogoutRequest) -> Result<LogoutResponse> {
+        async fn logout(&self, _ctx: &Ctx, request: OnlineLogout) -> Result<()> {
             assert_eq!(request.conversation_id, "presence-1");
             self.logouts.fetch_add(1, Ordering::SeqCst);
-            Ok(LogoutResponse::default())
+            Ok(())
         }
 
-        async fn heartbeat(
-            &self,
-            _ctx: &Ctx,
-            _request: HeartbeatRequest,
-        ) -> Result<HeartbeatResponse> {
+        async fn heartbeat(&self, _ctx: &Ctx, _request: OnlineHeartbeat) -> Result<()> {
             unreachable!("registration never sends heartbeats")
         }
 
         async fn report_device_state(
             &self,
             _ctx: &Ctx,
-            request: ReportDeviceStateRequest,
-        ) -> Result<ReportDeviceStateResponse> {
+            request: DeviceStateReport,
+        ) -> Result<bool> {
             self.device_states.lock().unwrap().push(request);
             if self.hold_device_states.load(Ordering::SeqCst) {
                 self.device_state_entered.notify_one();
                 self.release_device_state.notified().await;
             }
-            Ok(ReportDeviceStateResponse { success: true })
-        }
-
-        async fn get_online_status(
-            &self,
-            _ctx: &Ctx,
-            _request: GetOnlineStatusRequest,
-        ) -> Result<GetOnlineStatusResponse> {
-            unreachable!("registration never reads presence")
+            Ok(true)
         }
 
         async fn list_user_connections(
@@ -1118,7 +1090,7 @@ mod disconnect_tests {
             .map(|request| {
                 (
                     request.conversation_id.clone(),
-                    request.app_state,
+                    request.state.app_state as i32,
                     request.badge,
                 )
             })
@@ -1182,7 +1154,7 @@ mod disconnect_tests {
         eventually(|| port.device_states.lock().unwrap().len() == 1).await;
         let forwarded = port.device_states.lock().unwrap()[0].clone();
         assert_eq!(forwarded.conversation_id, "presence-1");
-        assert_eq!(forwarded.app_state, AppState::Parking as i32);
+        assert_eq!(forwarded.state.app_state as i32, AppState::Parking as i32);
         assert_eq!(forwarded.badge, 6);
         // 登记没有把它报来的状态改回 CONNECT 时的前台。
         assert_eq!(
@@ -1220,7 +1192,7 @@ mod disconnect_tests {
         );
         eventually(|| port.device_states.lock().unwrap().len() == 1).await;
         let forwarded = port.device_states.lock().unwrap()[0].clone();
-        assert_eq!(forwarded.app_state, AppState::Deferred as i32);
+        assert_eq!(forwarded.state.app_state as i32, AppState::Deferred as i32);
         assert_eq!(forwarded.badge, 9);
     }
 
