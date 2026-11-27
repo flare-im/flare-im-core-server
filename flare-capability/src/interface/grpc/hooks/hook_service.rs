@@ -69,6 +69,7 @@ impl HookServiceServer {
         Self {
             repository,
             executions: None,
+            // 占位：生产装配随后经 `with_channels` / `with_roster_policy_endpoint` 注入进程共享的解析器。
             channels: Default::default(),
         }
     }

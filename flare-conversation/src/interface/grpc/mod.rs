@@ -75,6 +75,7 @@ where
             query_handler,
             purge_verifier: None,
             roster_policy_endpoint: None,
+            // 占位：生产装配随后经 `with_channels` / `with_roster_policy_endpoint` 注入进程共享的解析器。
             channels: Default::default(),
             trusted_integrations: TrustedIntegrationPrincipals::default(),
             external_roster_business_types: Vec::new(),

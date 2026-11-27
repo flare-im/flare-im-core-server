@@ -28,7 +28,7 @@ use flare_proto::common::UserNotificationSettingsSync;
 use prost::Message as _;
 use redis::aio::ConnectionManager;
 use std::collections::{BTreeMap, HashMap};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 use tokio::sync::Mutex;
 use tonic::transport::Channel;
 use tracing::warn;
@@ -76,6 +76,8 @@ pub struct GrpcSyncAdapters {
     version_index_redis: Option<Arc<redis::Client>>,
     /// 进程级 gRPC 通道解析器（经注册中心发现下游，失败回退静态地址）。
     channels: Arc<flare_im_core_service_kit::discovery::GrpcChannelResolver>,
+    /// 已建好的下游通道，按静态地址或服务名缓存；克隆出来的适配器共用这一份。
+    channel_cache: Arc<Mutex<HashMap<String, Channel>>>,
 }
 
 fn static_sync_endpoint(
@@ -110,12 +112,8 @@ impl GrpcSyncAdapters {
         Self {
             version_index_redis,
             channels,
+            channel_cache: Arc::default(),
         }
-    }
-
-    fn channel_cache() -> &'static Mutex<HashMap<String, Channel>> {
-        static CACHE: OnceLock<Mutex<HashMap<String, Channel>>> = OnceLock::new();
-        CACHE.get_or_init(|| Mutex::new(HashMap::new()))
     }
 
     async fn create_channel(&self, dependency: &str) -> Result<Channel, FlareError> {
@@ -134,7 +132,7 @@ impl GrpcSyncAdapters {
     ) -> Result<Channel, FlareError> {
         let static_endpoint = static_sync_endpoint(app, static_registry_mode, dependency)?;
         let cache_key = static_endpoint.as_deref().unwrap_or(service_name);
-        if let Some(channel) = Self::channel_cache().lock().await.get(cache_key).cloned() {
+        if let Some(channel) = self.channel_cache.lock().await.get(cache_key).cloned() {
             return Ok(channel);
         }
 
@@ -153,7 +151,7 @@ impl GrpcSyncAdapters {
         }
         .map_err(|e| discovery_unavailable(service_name, e))?;
 
-        let mut cache = Self::channel_cache().lock().await;
+        let mut cache = self.channel_cache.lock().await;
         Ok(cache
             .entry(cache_key.to_string())
             .or_insert_with(|| channel.clone())
