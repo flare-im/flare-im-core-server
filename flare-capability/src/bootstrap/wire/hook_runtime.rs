@@ -26,6 +26,7 @@ pub(crate) struct HookGovernanceReady {
 pub(crate) fn build_hook_governance(
     repository: Option<&HookConfigRepository>,
     settings: &HookRetentionConfig,
+    channels: &Arc<flare_im_core_service_kit::discovery::GrpcChannelResolver>,
 ) -> HookGovernanceReady {
     let Some(repository) = repository else {
         tracing::warn!("database_url not set: Hook governance (Administer) unavailable");
@@ -38,6 +39,7 @@ pub(crate) fn build_hook_governance(
         PostgresHookExecutionRepository::new(repository.connection_pool()),
     );
     let governance = HookServiceServer::new(repository.clone())
+        .with_channels(Arc::clone(channels))
         .with_executions(Arc::new(HookQueryHandler::new(Arc::clone(&executions))));
     let retention = settings.enabled.then(|| HookRetentionBackground {
         repository: executions,

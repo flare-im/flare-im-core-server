@@ -10,13 +10,13 @@
 use crate::domain::repository::plugin_card::{
     CardPostError, CardRoute, PluginCardDelivery, PostedCard,
 };
-use crate::infrastructure::capability::plugin_channel::resolve_plugin_channel;
 use flare_grpc_proto::conversation::{
     GetConversationDetailRequest, ListConversationParticipantsRequest,
     conversation_read_service_client::ConversationReadServiceClient,
 };
 use flare_grpc_proto::message::SendMessageRequest;
 use flare_grpc_proto::message::message_send_service_client::MessageSendServiceClient;
+use flare_im_core_service_kit::discovery::GrpcChannelResolver;
 use flare_im_core_service_kit::plugin_platform::{CARD_POST_ROLE, card_post_request_id};
 use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, set_signed_context_token,
@@ -33,6 +33,8 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(2);
 const PARTICIPANT_MEMBERS_SCOPE_EXT_KEY: &str = "members";
 
 pub struct GrpcPluginCardDelivery {
+    /// The process's gRPC channel resolver.
+    pub channels: Arc<GrpcChannelResolver>,
     /// Message Ingest `MessageSendService` (`http(s)://` or `discovery://`).
     pub ingest_authority: String,
     /// Conversation `ConversationReadService`.
@@ -112,7 +114,9 @@ impl PluginCardDelivery for GrpcPluginCardDelivery {
         let kind = conversation_kind(conversation_id).ok_or_else(|| {
             CardPostError::Refused("plugin cards go to single and group chats only".into())
         })?;
-        let channel = resolve_plugin_channel(&self.conversation_authority)
+        let channel = self
+            .channels
+            .resolve(&self.conversation_authority)
             .await
             .map_err(unavailable)?;
         let mut conversations = ConversationReadServiceClient::new(channel);
@@ -209,7 +213,9 @@ impl PluginCardDelivery for GrpcPluginCardDelivery {
                 .with_roles(vec![CARD_POST_ROLE.into()]),
             )
             .map_err(unavailable)?;
-        let channel = resolve_plugin_channel(&self.ingest_authority)
+        let channel = self
+            .channels
+            .resolve(&self.ingest_authority)
             .await
             .map_err(unavailable)?;
         let conversation_id = message.conversation_id.clone();
@@ -331,6 +337,7 @@ mod tests {
                 .unwrap(),
         );
         let delivery = GrpcPluginCardDelivery {
+            channels: Default::default(),
             ingest_authority: "http://127.0.0.1:9".into(),
             conversation_authority: authority,
             post_signer: signer.clone(),

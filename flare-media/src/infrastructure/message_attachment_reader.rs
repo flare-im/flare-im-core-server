@@ -17,14 +17,20 @@ use tonic::transport::Channel;
 
 enum Target {
     Static(Channel),
-    Discovery(String, Box<Mutex<ServiceClient>>),
+    Discovery(
+        String,
+        Box<Mutex<ServiceClient>>,
+        Arc<flare_im_core_service_kit::discovery::GrpcChannelResolver>,
+    ),
 }
 pub struct Reader {
     target: Target,
 }
 
 impl Reader {
-    pub async fn from_environment() -> Result<Arc<Self>> {
+    pub async fn from_environment(
+        channels: Arc<flare_im_core_service_kit::discovery::GrpcChannelResolver>,
+    ) -> Result<Arc<Self>> {
         use flare_im_core_contracts::service_names::{STORAGE_READER, get_service_name};
         let name = get_service_name(STORAGE_READER);
         let explicit = std::env::var("FLARE_CORE_MEDIA_STORAGE_READER_SERVICE_URL")
@@ -49,7 +55,11 @@ impl Reader {
                 )
             })?
         {
-            Target::Discovery(name, Box::new(Mutex::new(ServiceClient::new(discover))))
+            Target::Discovery(
+                name,
+                Box::new(Mutex::new(ServiceClient::new(discover))),
+                channels,
+            )
         } else {
             Target::Static(
                 flare_im_core_service_kit::discovery::connect_static_channel_lazy(
@@ -70,19 +80,17 @@ impl Reader {
     async fn channel(&self) -> Result<Channel> {
         match &self.target {
             Target::Static(channel) => Ok(channel.clone()),
-            Target::Discovery(name, client) => {
+            Target::Discovery(name, client, channels) => {
                 let mut client = client.lock().await;
-                flare_im_core_service_kit::discovery::get_discovered_channel_with_timeout(
-                    name,
-                    &mut client,
-                )
-                .await
-                .map_err(|_| {
-                    flare_im_server_runtime::flare_err!(
-                        ErrorCode::ServiceUnavailable,
-                        "message attachment reader unavailable"
-                    )
-                })
+                channels
+                    .discovered_channel_with_timeout(name, &mut client)
+                    .await
+                    .map_err(|_| {
+                        flare_im_server_runtime::flare_err!(
+                            ErrorCode::ServiceUnavailable,
+                            "message attachment reader unavailable"
+                        )
+                    })
             }
         }
     }

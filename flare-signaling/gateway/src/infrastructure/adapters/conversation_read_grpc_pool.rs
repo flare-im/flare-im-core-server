@@ -2,9 +2,9 @@
 
 use flare_grpc_proto::conversation::conversation_read_service_client::ConversationReadServiceClient;
 use flare_im_core_contracts::service_names::{ACCESS_GATEWAY, CONVERSATION, get_service_name};
-use flare_im_core_service_kit::discovery::{
-    connect_grpc_channel_resilient, connect_static_channel,
-};
+use std::sync::Arc;
+
+use flare_im_core_service_kit::discovery::{GrpcChannelResolver, connect_static_channel};
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
 use tokio::sync::Mutex;
 use tonic::transport::Channel;
@@ -17,22 +17,29 @@ pub struct ConversationReadGrpcPool {
     /// 代已认证连接读会话列表、以网关服务身份读成员时签 `x-flare-ctx`（Cell 私钥）。
     signer: flare_im_server_runtime::SignedContextSigner,
     static_endpoint: Option<String>,
+    /// 进程级 gRPC 通道解析器（经注册中心发现，失败回退静态地址）。
+    channels: Arc<GrpcChannelResolver>,
 }
 
 impl ConversationReadGrpcPool {
-    pub fn new(signer: flare_im_server_runtime::SignedContextSigner) -> Self {
-        Self::new_with_service_name(get_service_name(CONVERSATION), signer)
+    pub fn new(
+        signer: flare_im_server_runtime::SignedContextSigner,
+        channels: Arc<GrpcChannelResolver>,
+    ) -> Self {
+        Self::new_with_service_name(get_service_name(CONVERSATION), signer, channels)
     }
 
     pub(super) fn new_with_service_name(
         service_name: String,
         signer: flare_im_server_runtime::SignedContextSigner,
+        channels: Arc<GrpcChannelResolver>,
     ) -> Self {
         Self {
             service_name,
             client: Mutex::new(None),
             signer,
             static_endpoint: None,
+            channels,
         }
     }
 
@@ -88,7 +95,9 @@ impl ConversationReadGrpcPool {
         let channel = match self.static_endpoint.as_deref() {
             Some(endpoint) => connect_static_channel(endpoint).await,
             None => {
-                connect_grpc_channel_resilient(&self.service_name, DEFAULT_CONVERSATION_URI).await
+                self.channels
+                    .connect_with_fallback(&self.service_name, DEFAULT_CONVERSATION_URI)
+                    .await
             }
         }
         .map_err(|e| {
@@ -227,7 +236,7 @@ mod tests {
     #[test]
     fn fanout_member_reads_are_signed_as_the_gateway_service() {
         let (signer, verifier) = keys();
-        let pool = ConversationReadGrpcPool::new(signer);
+        let pool = ConversationReadGrpcPool::new(signer, Default::default());
         let request = pool.fanout_read_request((), Some("tenant-a")).unwrap();
         let ctx = verify_signed_context_metadata(request.metadata(), &verifier).unwrap();
         let claims = ctx

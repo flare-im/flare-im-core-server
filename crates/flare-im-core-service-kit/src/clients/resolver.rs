@@ -5,9 +5,8 @@ use std::sync::Arc;
 use crate::clients::DownstreamGrpcConfig;
 use crate::config::FlareAppConfig;
 use crate::discovery::{
-    StaticChannelPolicy, connect_grpc_channel_from_app_config_with_policy,
-    invalidate_discovered_service, is_discovery_route_authority, resolve_grpc_channel,
-    resolve_grpc_channel_with_policy,
+    GrpcChannelResolver, StaticChannelPolicy, connect_grpc_channel_from_app_config_with_policy,
+    is_discovery_route_authority,
 };
 use crate::service_names::{
     CONVERSATION, MEDIA, MESSAGE_INGEST, ORCHESTRATOR, PUSH_PROXY, SIGNALING_ONLINE, STORAGE_READER,
@@ -60,11 +59,20 @@ impl DownstreamKind {
 pub struct DownstreamGrpcResolver {
     app_config: Arc<FlareAppConfig>,
     grpc: DownstreamGrpcConfig,
+    channels: Arc<GrpcChannelResolver>,
 }
 
 impl DownstreamGrpcResolver {
-    pub fn new(app_config: Arc<FlareAppConfig>, grpc: DownstreamGrpcConfig) -> Self {
-        Self { app_config, grpc }
+    pub fn new(
+        app_config: Arc<FlareAppConfig>,
+        grpc: DownstreamGrpcConfig,
+        channels: Arc<GrpcChannelResolver>,
+    ) -> Self {
+        Self {
+            app_config,
+            grpc,
+            channels,
+        }
     }
 
     pub async fn connect(&self, kind: DownstreamKind) -> Result<Channel> {
@@ -124,7 +132,7 @@ impl DownstreamGrpcResolver {
                 service = label,
                 route, "resolving downstream gRPC via service discovery"
             );
-            match resolve_grpc_channel(route).await {
+            match self.channels.resolve(route).await {
                 Ok(channel) => {
                     info!(
                         service = label,
@@ -133,7 +141,7 @@ impl DownstreamGrpcResolver {
                     Ok(channel)
                 }
                 Err(discover_err) => {
-                    Self::try_static_fallback(
+                    self.try_static_fallback(
                         label,
                         static_fallback,
                         discover_err,
@@ -147,7 +155,8 @@ impl DownstreamGrpcResolver {
                 service = label,
                 route, "resolving downstream gRPC via static URI override"
             );
-            resolve_grpc_channel_with_policy(route, self.static_channel_policy())
+            self.channels
+                .resolve_with_policy(route, self.static_channel_policy())
                 .await
                 .map_err(|e| flare_im_server_runtime::error::FlareError::system((e).to_string()))
                 .with_context(|| format!("connect static override for {label} at {route}"))
@@ -215,6 +224,7 @@ impl DownstreamGrpcResolver {
     }
 
     async fn try_static_fallback(
+        &self,
         label: &str,
         static_fallback: &str,
         discover_err: String,
@@ -231,18 +241,14 @@ impl DownstreamGrpcResolver {
             error = %discover_err,
             "service discovery failed, falling back to static gRPC URI"
         );
-        resolve_grpc_channel_with_policy(static_fallback, policy)
+        self.channels
+            .resolve_with_policy(static_fallback, policy)
             .await
             .map_err(|e| {
                 flare_im_server_runtime::error::FlareError::system(format!(
                     "discovery failed ({discover_err}); static fallback also failed: {e}"
                 ))
             })
-    }
-
-    /// 连接错误后清除发现缓存，便于下次 RPC 重新选实例（Pod 漂移 / 滚动发布）。
-    pub fn invalidate(kind: DownstreamKind) {
-        invalidate_discovered_service(kind.service_name());
     }
 }
 
@@ -327,8 +333,11 @@ mod static_policy_tests {
     #[tokio::test]
     async fn bare_service_name_fallback_uses_the_configured_connect_bound() {
         let (_listener, _held, address) = stalled_listener().await;
-        let resolver =
-            DownstreamGrpcResolver::new(Arc::new(app_config_without_registry()), downstream(3));
+        let resolver = DownstreamGrpcResolver::new(
+            Arc::new(app_config_without_registry()),
+            downstream(3),
+            Arc::new(GrpcChannelResolver::new()),
+        );
         assert_eq!(
             resolver.static_channel_policy().connect_timeout,
             Duration::from_secs(3)
@@ -368,6 +377,7 @@ mod static_policy_tests {
         let resolver = DownstreamGrpcResolver::new(
             Arc::new(configured("127.0.0.1", server.port)),
             downstream(3),
+            Arc::new(GrpcChannelResolver::new()),
         );
         let channel = resolver
             .connect_route_in_mode(
@@ -388,8 +398,11 @@ mod static_policy_tests {
         use crate::discovery::grpc_connect::tests::{probe, probe_server};
         use std::sync::atomic::Ordering;
         let server = probe_server().await;
-        let resolver =
-            DownstreamGrpcResolver::new(Arc::new(app_config_without_registry()), downstream(3));
+        let resolver = DownstreamGrpcResolver::new(
+            Arc::new(app_config_without_registry()),
+            downstream(3),
+            Arc::new(GrpcChannelResolver::new()),
+        );
         let endpoint = format!("http://127.0.0.1:{}", server.port);
         let channel = resolver
             .connect_route_in_mode(

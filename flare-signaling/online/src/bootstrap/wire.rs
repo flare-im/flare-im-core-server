@@ -264,7 +264,10 @@ fn push_proxy_channels(online_config: &OnlineConfig) -> Result<PushProxyChannels
                                 "FLARE_CORE_SIGNALING_ONLINE_PUSH_PROXY_URL requires the internal context private key: Online calls the push proxy as itself",
                             )
                         })?;
-                let push_proxy = Arc::new(GrpcPushProxyClient::new(url, signer)?);
+                // 进程级 gRPC 通道解析器：Online 只经这一个客户端按 authority 取通道。
+                let channels =
+                    Arc::new(flare_im_core_service_kit::discovery::GrpcChannelResolver::new());
+                let push_proxy = Arc::new(GrpcPushProxyClient::new(url, signer, channels)?);
                 let (handoff_queue, handoff_dispatcher) =
                     handoff_channel(push_proxy.clone(), HandoffDispatchConfig::default());
                 let (revocation_queue, revocation_dispatcher) =

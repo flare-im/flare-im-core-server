@@ -3,6 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use flare_im_core_service_kit::discovery::GrpcChannelResolver;
 use flare_im_server_runtime::error::{FlareError, Result};
 use sqlx::PgPool;
 
@@ -11,6 +12,7 @@ use crate::application::handlers::PluginRouteBook;
 pub(super) fn runtime_authorization(
     routes: PluginRouteBook,
     pool: Option<&Arc<PgPool>>,
+    channels: &Arc<GrpcChannelResolver>,
 ) -> Result<PluginRouteBook> {
     use base64::Engine;
     use flare_im_core_capability_core::plugin::invocation::PluginCallSigner;
@@ -33,7 +35,7 @@ pub(super) fn runtime_authorization(
         }
         Err(_) => return Err(FlareError::system("invalid plugin invocation key encoding")),
     };
-    let publisher = plugin_state_publisher(pool)?;
+    let publisher = plugin_state_publisher(pool, channels)?;
     let cipher =
         Arc::new(crate::infrastructure::config::plugin_config_key::PluginConfigCipher::from_env()?);
     Ok(match pool{Some(pool)=>routes.with_runtime_authorization(Arc::new(crate::infrastructure::persistence::postgres_plugin_authorization::PostgresPluginAuthorization::new(pool.clone()).with_cipher(cipher).with_development(crate::infrastructure::config::plugin_development::plugin_development_enabled())),signer),None=>routes}.with_state_publisher(publisher).with_web_bundles(crate::infrastructure::config::plugin_web_bundles::plugin_web_bundles_enabled()).with_payment_provider(crate::infrastructure::config::plugin_payment_provider::plugin_payment_provider()))
@@ -49,6 +51,7 @@ pub(super) fn runtime_authorization(
 pub(super) async fn card_posting(
     routes: PluginRouteBook,
     pool: Option<&Arc<PgPool>>,
+    channels: &Arc<GrpcChannelResolver>,
 ) -> Result<PluginRouteBook> {
     use crate::application::handlers::plugin_card::PluginCardPoster;
     use crate::domain::repository::entity_lifecycle::EntityLifecycleOutbox;
@@ -65,7 +68,7 @@ pub(super) async fn card_posting(
     let outbox: Arc<dyn EntityLifecycleOutbox> = Arc::new(outbox);
     let bindings: Arc<dyn PluginEntityBindingStore> =
         Arc::new(PostgresPluginEntityBindings { pool: pool.clone() });
-    let delivery = card_delivery()?;
+    let delivery = card_delivery(channels)?;
     if delivery.is_none() {
         tracing::warn!(
             "plugin card posting not configured; cards plugins return are given up (post_failed)"
@@ -142,8 +145,9 @@ fn capability_signer_from(key: &str) -> Result<flare_im_server_runtime::SignedCo
         .map_err(|_| FlareError::system("invalid FLARE_CORE_CAPABILITY_CTX_PRIVATE_KEY"))
 }
 
-fn card_delivery()
--> Result<Option<Arc<dyn crate::domain::repository::plugin_card::PluginCardDelivery>>> {
+fn card_delivery(
+    channels: &Arc<GrpcChannelResolver>,
+) -> Result<Option<Arc<dyn crate::domain::repository::plugin_card::PluginCardDelivery>>> {
     use crate::infrastructure::adapters::plugin_card_ingest::GrpcPluginCardDelivery;
     let ingest = optional_env("FLARE_CORE_PLUGIN_CARD_INGEST_URL")?;
     let key = optional_env("FLARE_CORE_CAPABILITY_CTX_PRIVATE_KEY")?;
@@ -173,6 +177,7 @@ fn card_delivery()
                 FlareError::system("plugin card posting needs FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY")
             })?;
     Ok(Some(Arc::new(GrpcPluginCardDelivery {
+        channels: Arc::clone(channels),
         ingest_authority: ingest,
         conversation_authority: conversation,
         post_signer: Arc::new(post_signer),
@@ -186,6 +191,7 @@ fn card_delivery()
 /// and the bridge write answers unavailable.
 fn plugin_state_publisher(
     pool: Option<&Arc<PgPool>>,
+    channels: &Arc<GrpcChannelResolver>,
 ) -> Result<Option<Arc<crate::application::handlers::plugin_state::PluginStatePublisher>>> {
     use crate::application::handlers::plugin_state::PluginStatePublisher;
     use crate::infrastructure::adapters::plugin_state_events::GrpcPluginStateEvents;
@@ -228,6 +234,7 @@ fn plugin_state_publisher(
     Ok(Some(Arc::new(PluginStatePublisher::new(
         Arc::new(PostgresPluginEntityBindings { pool: pool.clone() }),
         Arc::new(GrpcPluginStateEvents {
+            channels: Arc::clone(channels),
             authority,
             signer: Arc::new(signer),
         }),

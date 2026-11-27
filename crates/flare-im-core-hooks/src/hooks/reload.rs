@@ -298,7 +298,7 @@ mod tests {
         let reloader = HookConfigReloader::new(
             Arc::clone(store) as Arc<dyn HookConfigStore>,
             Arc::clone(&registry),
-            Arc::new(DefaultHookFactory::new().unwrap()),
+            Arc::new(DefaultHookFactory::new(Default::default()).unwrap()),
             false,
         );
         (reloader, registry)
@@ -430,7 +430,7 @@ mod tests {
         let mut reloader = HookConfigReloader::new(
             Arc::clone(&store) as Arc<dyn HookConfigStore>,
             registry,
-            Arc::new(DefaultHookFactory::new().unwrap()),
+            Arc::new(DefaultHookFactory::new(Default::default()).unwrap()),
             true,
         );
         assert!(reloader.load_initial().await.is_err());

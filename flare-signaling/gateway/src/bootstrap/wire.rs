@@ -75,6 +75,8 @@ pub async fn initialize(
 
     log_gateway_placement(&gateway_id, &region, &zone);
 
+    // 进程级 gRPC 通道解析器：Online、Conversation、Route、Storage/Sync 与 Push Proxy 的连接池共用。
+    let channels = Arc::new(flare_im_core_service_kit::discovery::GrpcChannelResolver::new());
     let ConnectionLayer {
         metrics,
         connection_manager,
@@ -83,7 +85,15 @@ pub async fn initialize(
         connection_query,
         message_signer,
         connection_port,
-    } = build_connection_layer(app_config, &access_config, &gateway_id, &region, &zone).await?;
+    } = build_connection_layer(
+        app_config,
+        &access_config,
+        &gateway_id,
+        &region,
+        &zone,
+        &channels,
+    )
+    .await?;
 
     let DeliveryLayer {
         push_handle_slot,
@@ -104,6 +114,7 @@ pub async fn initialize(
         &message_signer,
         &metrics,
         &connection_port,
+        &channels,
     )
     .await?;
 
@@ -400,12 +411,14 @@ fn build_connection_port(
     access_config: &AccessGatewayConfig,
     connection_manager: &Arc<ConnectionRegistry>,
     message_signer: &flare_im_server_runtime::SignedContextSigner,
+    channels: &Arc<flare_im_core_service_kit::discovery::GrpcChannelResolver>,
 ) -> Result<Arc<dyn IConnectionPort>> {
     let connection_port: Arc<dyn IConnectionPort> = Arc::new(
         ConnectionRepository::new(
             connection_manager.clone() as Arc<dyn ConnectionRegistryPort>,
             access_config.default_tenant_id.clone(),
             message_signer.clone(),
+            Arc::clone(channels),
         )
         .with_static_online_endpoint(ConnectionRepository::resolve_online_static_endpoint(
             app_config,
@@ -424,11 +437,14 @@ fn start_delivery_watch(
     message_signer: &flare_im_server_runtime::SignedContextSigner,
     metrics: &Arc<AccessGatewayMetrics>,
     quality_service: Arc<ConnectionQualityService>,
+    channels: &Arc<flare_im_core_service_kit::discovery::GrpcChannelResolver>,
 ) -> (PushHandleSlot, Arc<crate::domain::service::DeliveryWatch>) {
     let push_handle_slot: PushHandleSlot = Arc::new(Mutex::new(None));
     let handoff_reporter: Arc<dyn crate::domain::ports::IDeviceHandoffPort> = Arc::new(
         crate::infrastructure::adapters::PushProxyHandoffReporter::spawn(
-            Arc::new(crate::infrastructure::adapters::PushProxyGrpcPool::new()),
+            Arc::new(crate::infrastructure::adapters::PushProxyGrpcPool::new(
+                Arc::clone(channels),
+            )),
             message_signer.clone(),
             metrics.clone(),
         ),
@@ -538,6 +554,7 @@ async fn build_connection_layer(
     gateway_id: &String,
     region: &Option<String>,
     zone: &Option<String>,
+    channels: &Arc<flare_im_core_service_kit::discovery::GrpcChannelResolver>,
 ) -> Result<ConnectionLayer> {
     use tracing::debug;
 
@@ -573,6 +590,7 @@ async fn build_connection_layer(
         access_config,
         &connection_manager,
         &message_signer,
+        channels,
     )?;
     Ok(ConnectionLayer {
         metrics,
@@ -675,6 +693,7 @@ async fn build_delivery_layer(
     message_signer: &flare_im_server_runtime::SignedContextSigner,
     metrics: &Arc<AccessGatewayMetrics>,
     connection_port: &Arc<dyn IConnectionPort>,
+    channels: &Arc<flare_im_core_service_kit::discovery::GrpcChannelResolver>,
 ) -> Result<DeliveryLayer> {
     // 6. 连接质量（连接领域服务在 build_connection_handler_app 里装配）
     let quality_service = Arc::new(ConnectionQualityService::new());
@@ -686,6 +705,7 @@ async fn build_delivery_layer(
         message_signer,
         metrics,
         quality_service.clone(),
+        channels,
     );
 
     // 会话级在线订阅注册表（统一读扩散地基）：组合根创建、共享单例，注入连接/投递/订阅路径。
@@ -697,8 +717,11 @@ async fn build_delivery_layer(
         app_config.uses_static_registry(),
     )?;
     let conversation_read_pool = Arc::new(
-        crate::infrastructure::adapters::ConversationReadGrpcPool::new(message_signer.clone())
-            .with_static_endpoint(static_read_endpoints.conversation),
+        crate::infrastructure::adapters::ConversationReadGrpcPool::new(
+            message_signer.clone(),
+            Arc::clone(channels),
+        )
+        .with_static_endpoint(static_read_endpoints.conversation),
     );
 
     let usage = flare_im_core_usage::UsageReporter::from_env("flare-signaling-gateway").await?;
@@ -718,12 +741,16 @@ async fn build_delivery_layer(
         Arc::new(PushRepository::new(push_handle_slot.clone()));
 
     // 8. gRPC 连接池
-    let route_grpc_pool =
-        Arc::new(SignalingRouteGrpcPool::new().with_static_endpoint(static_read_endpoints.route));
-    let storage_sync_pool = Arc::new(StorageSyncGrpcPool::new().with_static_endpoints(
-        static_read_endpoints.storage_reader,
-        static_read_endpoints.sync,
-    ));
+    let route_grpc_pool = Arc::new(
+        SignalingRouteGrpcPool::new(Arc::clone(channels))
+            .with_static_endpoint(static_read_endpoints.route),
+    );
+    let storage_sync_pool = Arc::new(
+        StorageSyncGrpcPool::new(Arc::clone(channels)).with_static_endpoints(
+            static_read_endpoints.storage_reader,
+            static_read_endpoints.sync,
+        ),
+    );
 
     // 8.5 轻量信令直转：一份实现，上行路径与对等节点的 RelayRealtimeControl 共用。
     let realtime_relay = Arc::new(crate::domain::service::RealtimeControlRelay::new(

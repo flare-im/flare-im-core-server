@@ -74,6 +74,8 @@ fn unsigned_read(reason: &str) -> FlareError {
 #[derive(Clone)]
 pub struct GrpcSyncAdapters {
     version_index_redis: Option<Arc<redis::Client>>,
+    /// 进程级 gRPC 通道解析器（经注册中心发现下游，失败回退静态地址）。
+    channels: Arc<flare_im_core_service_kit::discovery::GrpcChannelResolver>,
 }
 
 fn static_sync_endpoint(
@@ -100,10 +102,14 @@ fn static_sync_endpoint(
 mod static_endpoint_tests;
 
 impl GrpcSyncAdapters {
-    /// `version_index_redis` 由 bootstrap 按配置构造后注入。
-    pub fn new(version_index_redis: Option<Arc<redis::Client>>) -> Self {
+    /// `version_index_redis` 与 `channels` 由 bootstrap 构造后注入。
+    pub fn new(
+        version_index_redis: Option<Arc<redis::Client>>,
+        channels: Arc<flare_im_core_service_kit::discovery::GrpcChannelResolver>,
+    ) -> Self {
         Self {
             version_index_redis,
+            channels,
         }
     }
 
@@ -112,14 +118,15 @@ impl GrpcSyncAdapters {
         CACHE.get_or_init(|| Mutex::new(HashMap::new()))
     }
 
-    async fn create_channel(dependency: &str) -> Result<Channel, FlareError> {
+    async fn create_channel(&self, dependency: &str) -> Result<Channel, FlareError> {
         let app = flare_im_core_service_kit::config::app_config();
         let service_name = get_service_name(dependency);
-        Self::create_channel_with_config(app, app.uses_static_registry(), dependency, &service_name)
+        self.create_channel_with_config(app, app.uses_static_registry(), dependency, &service_name)
             .await
     }
 
     async fn create_channel_with_config(
+        &self,
         app: &FlareAppConfig,
         static_registry_mode: bool,
         dependency: &str,
@@ -139,11 +146,9 @@ impl GrpcSyncAdapters {
                 let fallback = flare_im_core_service_kit::discovery::default_static_grpc_fallback(
                     service_name,
                 );
-                flare_im_core_service_kit::discovery::connect_grpc_channel_with_fallback(
-                    service_name,
-                    fallback,
-                )
-                .await
+                self.channels
+                    .connect_with_fallback(service_name, fallback)
+                    .await
             }
         }
         .map_err(|e| discovery_unavailable(service_name, e))?;
@@ -155,27 +160,30 @@ impl GrpcSyncAdapters {
             .clone())
     }
 
-    async fn conversation_read_client() -> Result<ConversationReadServiceClient<Channel>, FlareError>
-    {
-        let ch = Self::create_channel(CONVERSATION).await?;
+    async fn conversation_read_client(
+        &self,
+    ) -> Result<ConversationReadServiceClient<Channel>, FlareError> {
+        let ch = self.create_channel(CONVERSATION).await?;
         Ok(ConversationReadServiceClient::new(ch))
     }
 
-    async fn conversation_manage_client()
-    -> Result<ConversationManageServiceClient<Channel>, FlareError> {
-        let ch = Self::create_channel(CONVERSATION).await?;
+    async fn conversation_manage_client(
+        &self,
+    ) -> Result<ConversationManageServiceClient<Channel>, FlareError> {
+        let ch = self.create_channel(CONVERSATION).await?;
         Ok(ConversationManageServiceClient::new(ch))
     }
 
-    async fn user_notification_settings_client()
-    -> Result<UserNotificationSettingsServiceClient<Channel>, FlareError> {
+    async fn user_notification_settings_client(
+        &self,
+    ) -> Result<UserNotificationSettingsServiceClient<Channel>, FlareError> {
         let name = get_service_name(CONVERSATION);
-        let ch = Self::create_channel(&name).await?;
+        let ch = self.create_channel(&name).await?;
         Ok(UserNotificationSettingsServiceClient::new(ch))
     }
 
-    async fn storage_client() -> Result<StorageReaderServiceClient<Channel>, FlareError> {
-        let ch = Self::create_channel(STORAGE_READER).await?;
+    async fn storage_client(&self) -> Result<StorageReaderServiceClient<Channel>, FlareError> {
+        let ch = self.create_channel(STORAGE_READER).await?;
         Ok(StorageReaderServiceClient::new(ch))
     }
 
@@ -297,7 +305,7 @@ impl ConversationSyncPort for GrpcSyncAdapters {
         ctx: &Ctx,
         req: ConversationBootstrapRequest,
     ) -> Result<ConversationBootstrap, FlareError> {
-        let mut client = Self::conversation_read_client().await?;
+        let mut client = self.conversation_read_client().await?;
         let resp = client
             .conversation_bootstrap(request_with_context(req, ctx)?)
             .await
@@ -318,7 +326,7 @@ impl ConversationSyncPort for GrpcSyncAdapters {
         ctx: &Ctx,
         req: UpdateCursorRequest,
     ) -> Result<(), FlareError> {
-        let mut client = Self::conversation_manage_client().await?;
+        let mut client = self.conversation_manage_client().await?;
         client
             .update_cursor(request_with_context(req, ctx)?)
             .await
@@ -331,7 +339,7 @@ impl ConversationSyncPort for GrpcSyncAdapters {
         ctx: &Ctx,
         req: GetConversationDetailRequest,
     ) -> Result<Option<ConversationDetailPayload>, FlareError> {
-        let mut client = Self::conversation_read_client().await?;
+        let mut client = self.conversation_read_client().await?;
         let resp = client
             .get_conversation_detail(request_with_context(req, ctx)?)
             .await
@@ -348,7 +356,7 @@ impl ConversationSyncPort for GrpcSyncAdapters {
         ctx: &Ctx,
         req: ListConversationParticipantsRequest,
     ) -> Result<ParticipantPage, FlareError> {
-        let mut client = Self::conversation_read_client().await?;
+        let mut client = self.conversation_read_client().await?;
         let resp = client
             .list_conversation_participants(request_with_context(req, ctx)?)
             .await
@@ -373,7 +381,7 @@ impl ConversationSyncPort for GrpcSyncAdapters {
         ctx: &Ctx,
         req: UpdateConversationUserSettingsRequest,
     ) -> Result<Option<ConversationUserSettings>, FlareError> {
-        let mut client = Self::conversation_manage_client().await?;
+        let mut client = self.conversation_manage_client().await?;
         let resp = client
             .update_conversation_user_settings(request_with_context(req, ctx)?)
             .await
@@ -387,7 +395,7 @@ impl ConversationSyncPort for GrpcSyncAdapters {
         ctx: &Ctx,
         req: CreateConversationRequest,
     ) -> Result<CreateConversationResponse, FlareError> {
-        let mut client = Self::conversation_manage_client().await?;
+        let mut client = self.conversation_manage_client().await?;
         let resp = client
             .create_conversation(request_with_context(req, ctx)?)
             .await
@@ -399,7 +407,7 @@ impl ConversationSyncPort for GrpcSyncAdapters {
         &self,
         ctx: &Ctx,
     ) -> Result<Option<Vec<u8>>, FlareError> {
-        let mut client = Self::user_notification_settings_client().await?;
+        let mut client = self.user_notification_settings_client().await?;
         let resp = client
             .get_user_notification_settings(request_with_context(
                 GetUserNotificationSettingsRequest {},
@@ -416,7 +424,7 @@ impl ConversationSyncPort for GrpcSyncAdapters {
         ctx: &Ctx,
         patch: Vec<u8>,
     ) -> Result<Option<Vec<u8>>, FlareError> {
-        let mut client = Self::user_notification_settings_client().await?;
+        let mut client = self.user_notification_settings_client().await?;
         let resp = client
             .update_user_notification_settings(request_with_context(
                 user_notification_settings_request(&patch)?,
@@ -459,7 +467,7 @@ impl StorageReadPort for GrpcSyncAdapters {
         limit: i32,
         user_id: &str,
     ) -> Result<(Vec<Message>, i64), FlareError> {
-        let mut client = Self::storage_client().await?;
+        let mut client = self.storage_client().await?;
         let resp = client
             .query_messages_by_seq(request_with_context(
                 QueryMessagesBySeqRequest {
@@ -484,7 +492,7 @@ impl StorageReadPort for GrpcSyncAdapters {
         ctx: &Ctx,
         conversation_id: &str,
     ) -> Result<StorageConversationMessageHead, FlareError> {
-        let mut client = Self::storage_client().await?;
+        let mut client = self.storage_client().await?;
         let resp = client
             .get_conversation_message_head(request_with_context(
                 GetConversationMessageHeadRequest {
@@ -509,7 +517,7 @@ impl StorageReadPort for GrpcSyncAdapters {
         newest_window: bool,
         user_id: &str,
     ) -> Result<Vec<(String, Vec<Message>, i64)>, FlareError> {
-        let mut client = Self::storage_client().await?;
+        let mut client = self.storage_client().await?;
         let resp = client
             .query_conversations_message_windows(request_with_context(
                 QueryConversationsMessageWindowsRequest {
@@ -550,7 +558,7 @@ impl ConversationEventReadPort for GrpcSyncAdapters {
         include_deleted: bool,
     ) -> Result<QueryEventsPage, FlareError> {
         let _ = include_deleted;
-        let mut client = Self::storage_client().await?;
+        let mut client = self.storage_client().await?;
         let resp = client
             .query_conversation_events(request_with_context(
                 QueryConversationEventsRequest {

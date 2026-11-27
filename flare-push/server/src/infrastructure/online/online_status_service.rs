@@ -1,11 +1,10 @@
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use flare_grpc_proto::signaling::online::online_service_client::OnlineServiceClient;
 use flare_grpc_proto::signaling::online::{BatchGetUserPresenceRequest, UserPresence};
 use flare_im_core_contracts::Ctx;
-use flare_im_core_service_kit::discovery::{
-    invalidate_static_channel_on_transport_failure, resolve_grpc_channel,
-};
+use flare_im_core_service_kit::discovery::GrpcChannelResolver;
 use flare_im_server_runtime::SignedActorType;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError, Result};
 use flare_im_server_runtime::grpc::middleware::signed_context::VerifiedContext;
@@ -209,10 +208,15 @@ pub struct OnlineStatusSettings {
 pub struct OnlineStatusService {
     config: OnlineStatusSettings,
     backend: OnlineStatusBackend,
+    /// 进程级 gRPC 通道解析器（`grpc` 后端的静态通道缓存）。
+    channels: Arc<GrpcChannelResolver>,
 }
 
 impl OnlineStatusService {
-    pub async fn new(config: OnlineStatusSettings) -> Result<Self> {
+    pub async fn new(
+        config: OnlineStatusSettings,
+        channels: Arc<GrpcChannelResolver>,
+    ) -> Result<Self> {
         let backend = match config.backend.as_str() {
             "redis" => {
                 let client = redis::Client::open(config.redis_url.clone()).map_err(|err| {
@@ -230,7 +234,7 @@ impl OnlineStatusService {
                 // 惰性建连：signaling-online 暂时不可达时照常启动，查询按请求失败。以前启动时
                 // 立即建连，对端没起来就启动失败，建好的通道也没有探活、永久复用。
                 let endpoint = config.online_service_endpoint.clone();
-                resolve_grpc_channel(&endpoint).await.map_err(|err| {
+                channels.resolve(&endpoint).await.map_err(|err| {
                     FlareError::system(format!("invalid online grpc uri {endpoint}: {err}"))
                 })?;
                 OnlineStatusBackend::Grpc { endpoint }
@@ -244,7 +248,11 @@ impl OnlineStatusService {
                 .build_error());
             }
         };
-        Ok(Self { config, backend })
+        Ok(Self {
+            config,
+            backend,
+            channels,
+        })
     }
 
     /// 这批用户各自的设备可达视图。没有任何会话的用户不出现在结果里。
@@ -309,7 +317,7 @@ impl OnlineStatusService {
                 )
                 .build_error()
             })?;
-        query_online_service(endpoint, token, user_ids).await
+        query_online_service(&self.channels, endpoint, token, user_ids).await
     }
 
     /// 直读 Online 写的会话记录：`session:{tenant}:{user}` 是一张 session id → JSON 的表，
@@ -417,13 +425,14 @@ impl OnlineStatusService {
 /// 用批量在线状态接口而不是 `GetOnlineStatus`：后者每个用户只回一台设备，按它判定又会退回
 /// 「按用户判定在线」。
 async fn query_online_service(
+    channels: &GrpcChannelResolver,
     endpoint: &str,
     token: &str,
     user_ids: &[String],
 ) -> Result<HashMap<String, UserReachability>> {
     let mut out = HashMap::with_capacity(user_ids.len());
     for batch in user_ids.chunks(PRESENCE_BATCH) {
-        let channel = resolve_grpc_channel(endpoint).await.map_err(|err| {
+        let channel = channels.resolve(endpoint).await.map_err(|err| {
             ErrorBuilder::new(ErrorCode::ServiceUnavailable, "online grpc channel")
                 .details(err)
                 .build_error()
@@ -436,7 +445,7 @@ async fn query_online_service(
         let resp = match client.batch_get_user_presence(req).await {
             Ok(resp) => resp.into_inner(),
             Err(status) => {
-                if invalidate_static_channel_on_transport_failure(endpoint, &status) {
+                if channels.invalidate_static_channel_on_transport_failure(endpoint, &status) {
                     tracing::debug!(
                         endpoint,
                         code = ?status.code(),
@@ -738,7 +747,6 @@ mod online_index_scan_tests {
 #[cfg(test)]
 mod online_grpc_channel_tests {
     use super::*;
-    use flare_im_core_service_kit::discovery::is_static_channel_cached;
 
     fn grpc_backend_config(endpoint: &str) -> OnlineStatusSettings {
         OnlineStatusSettings {
@@ -759,18 +767,19 @@ mod online_grpc_channel_tests {
             listener.local_addr().unwrap()
         };
         let endpoint = format!("http://{closed}");
-        OnlineStatusService::new(grpc_backend_config(&endpoint))
+        let channels = Arc::new(GrpcChannelResolver::new());
+        OnlineStatusService::new(grpc_backend_config(&endpoint), Arc::clone(&channels))
             .await
             .unwrap_or_else(|_| panic!("unreachable online service must not fail startup"));
         assert!(
-            is_static_channel_cached(&endpoint),
+            channels.is_static_channel_cached(&endpoint),
             "online grpc backend must use the service-kit static channel"
         );
 
-        let result = query_online_service(&endpoint, "token", &["u1".to_string()]).await;
+        let result = query_online_service(&channels, &endpoint, "token", &["u1".to_string()]).await;
         assert!(result.is_err(), "nothing listens on a closed port");
         assert!(
-            !is_static_channel_cached(&endpoint),
+            !channels.is_static_channel_cached(&endpoint),
             "transport failure must drop the cached static channel"
         );
     }
@@ -778,7 +787,7 @@ mod online_grpc_channel_tests {
     #[tokio::test]
     async fn an_invalid_online_endpoint_is_a_startup_error() {
         assert!(
-            OnlineStatusService::new(grpc_backend_config("http://bad host:1"))
+            OnlineStatusService::new(grpc_backend_config("http://bad host:1"), Default::default())
                 .await
                 .is_err()
         );

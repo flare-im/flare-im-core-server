@@ -40,6 +40,8 @@ pub struct ConversationGrpcHandler<A: ConversationAdapters> {
     /// fail closed，见 [`manage_service::authorize_purge_history`]。
     pub(crate) purge_verifier: Option<SignedContextVerifier>,
     pub(crate) roster_policy_endpoint: Option<String>,
+    /// 进程级 gRPC 通道解析器（连名册策略服务）。
+    pub(crate) channels: Arc<flare_im_core_service_kit::discovery::GrpcChannelResolver>,
     /// 部署信任的业务集成服务身份（`FLARE_CORE_TRUSTED_INTEGRATION_PRINCIPALS`）：只有它们能清除历史。
     pub(crate) trusted_integrations: TrustedIntegrationPrincipals,
     /// 名单由业务系统管理的会话 business_type（`FLARE_CORE_EXTERNAL_ROSTER_BUSINESS_TYPES`）。
@@ -53,6 +55,7 @@ impl<A: ConversationAdapters> Clone for ConversationGrpcHandler<A> {
             query_handler: self.query_handler.clone(),
             purge_verifier: self.purge_verifier.clone(),
             roster_policy_endpoint: self.roster_policy_endpoint.clone(),
+            channels: Arc::clone(&self.channels),
             trusted_integrations: self.trusted_integrations.clone(),
             external_roster_business_types: self.external_roster_business_types.clone(),
         }
@@ -72,6 +75,7 @@ where
             query_handler,
             purge_verifier: None,
             roster_policy_endpoint: None,
+            channels: Default::default(),
             trusted_integrations: TrustedIntegrationPrincipals::default(),
             external_roster_business_types: Vec::new(),
         }
@@ -97,8 +101,14 @@ impl<A: ConversationAdapters> ConversationGrpcHandler<A> {
         self
     }
 
-    pub fn with_roster_policy_endpoint(mut self, endpoint: Option<String>) -> Self {
+    /// 名册策略服务的地址，以及取它通道用的进程级解析器。
+    pub fn with_roster_policy_endpoint(
+        mut self,
+        endpoint: Option<String>,
+        channels: Arc<flare_im_core_service_kit::discovery::GrpcChannelResolver>,
+    ) -> Self {
         self.roster_policy_endpoint = endpoint;
+        self.channels = channels;
         self
     }
 }

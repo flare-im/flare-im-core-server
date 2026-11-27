@@ -59,10 +59,13 @@ impl ApplicationBootstrap {
             "Using downstream grpc endpoints for admin typed facade"
         );
         let request_timeout = Duration::from_secs(settings.grpc.request_timeout_secs);
+        // 进程级 gRPC 通道解析器：固定下游与可选的 Capability 下游共用。
+        let channels = Arc::new(flare_im_core_service_kit::discovery::GrpcChannelResolver::new());
         let clients = Arc::new(
             AdminGrpcClients::connect(
                 Arc::new(app_config.clone()),
                 &settings.grpc,
+                Arc::clone(&channels),
                 Some(request_timeout),
             )
             .await?,
@@ -71,7 +74,7 @@ impl ApplicationBootstrap {
 
         // 租户运行时、能力目录与开关、插件、Hook 治理只经这条可选下游；URL 设为空串即关闭，
         // 对应路由回 503，其余管理接口不受影响。
-        let capability = connect_capability(app_config, &settings).await?;
+        let capability = connect_capability(app_config, &settings, channels).await?;
 
         let observed_verifier = staff_verifier.clone();
         let ops =
@@ -175,6 +178,7 @@ fn listen_address(
 async fn connect_capability(
     app_config: &FlareAppConfig,
     settings: &GatewaySettings,
+    channels: Arc<flare_im_core_service_kit::discovery::GrpcChannelResolver>,
 ) -> Result<Option<AdminCapabilityDownstream>> {
     Ok(
         match capability_downstream_from_env(GatewayEnvScope::Admin)? {
@@ -186,6 +190,7 @@ async fn connect_capability(
                 let resolver = DownstreamGrpcResolver::new(
                     Arc::new(app_config.clone()),
                     settings.grpc.clone(),
+                    channels,
                 );
                 let client = CapabilityAdminClientWrapper::connect(&resolver, &config).await?;
                 Some(AdminCapabilityDownstream { config, client })

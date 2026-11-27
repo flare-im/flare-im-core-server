@@ -133,13 +133,17 @@ pub async fn initialize(
         }
     };
     // 会话头读（seq floor、同步、业务集成受理时读 max_seq）只认验过签的上下文。
-    let grpc_handler: GrpcHandlerType = GrpcHandlerType::new(query_handler.clone(), staff_verifier)
-        .await?
-        .with_head_readers(
-            head_verifier,
-            flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals::from_env(
-            ),
-        );
+    let grpc_handler: GrpcHandlerType = GrpcHandlerType::new(
+        query_handler.clone(),
+        staff_verifier,
+        // 进程级 gRPC 通道解析器。
+        Arc::new(flare_im_core_service_kit::discovery::GrpcChannelResolver::new()),
+    )
+    .await?
+    .with_head_readers(
+        head_verifier,
+        flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals::from_env(),
+    );
     Ok(ApplicationContext {
         handler: grpc_handler,
         audit_delivery,

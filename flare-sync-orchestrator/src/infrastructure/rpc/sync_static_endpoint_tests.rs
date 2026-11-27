@@ -144,10 +144,10 @@ async fn static_sync_channels_reach_typed_dependencies_despite_discovery_aliases
             (CONVERSATION, "alias-conversation"),
             (STORAGE_READER, "alias-storage"),
         ] {
-            let channel =
-                GrpcSyncAdapters::create_channel_with_config(&app, true, dependency, alias)
-                    .await
-                    .expect("configured dependency channel");
+            let channel = GrpcSyncAdapters::new(None, Default::default())
+                .create_channel_with_config(&app, true, dependency, alias)
+                .await
+                .expect("configured dependency channel");
             SyncServiceClient::new(channel)
                 .execute_sync(Sync::default())
                 .await

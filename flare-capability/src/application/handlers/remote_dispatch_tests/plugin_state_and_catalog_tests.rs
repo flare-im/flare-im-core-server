@@ -81,7 +81,7 @@ async fn harness_answering(
     )
     .without_backoff();
     let routes = Arc::new(
-        PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter))
+        PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::default()))
             .with_runtime_authorization(
                 reader.clone(),
                 Some(Arc::new(
@@ -530,7 +530,7 @@ async fn a_rejection_brings_back_the_plugins_message_as_written() {
     ] {
         let h = harness_answering(Arc::new(move |_, _| Err(answer.clone()))).await;
         let result = call_plugin(
-            &crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter,
+            &crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::default(),
             admin_call(&h, None),
             Duration::from_secs(2),
         )
@@ -555,7 +555,7 @@ async fn a_members_rejection_carries_no_plugin_message() {
     .await
     .unwrap();
     let with_user = call_plugin(
-        &crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter,
+        &crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::default(),
         admin_call(&h, Some("u1")),
         Duration::from_secs(2),
     )
@@ -567,7 +567,7 @@ async fn a_members_rejection_carries_no_plugin_message() {
         assert!(result.data.get("errorMessage").is_none());
     }
     let staff = call_plugin(
-        &crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter,
+        &crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::default(),
         admin_call(&h, None),
         Duration::from_secs(2),
     )

@@ -260,6 +260,7 @@ fn unreachable_store_handler(
         head_verifier: None,
         trusted_integrations: Default::default(),
         roster_policy_endpoint: None,
+        channels: Default::default(),
     }
 }
 

@@ -149,7 +149,7 @@ async fn fixture(
         reader.clone(),
         Arc::new(PluginCallSigner::new("call".into(), SIGNING_SEED).unwrap()),
         Arc::new(
-            crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter,
+            crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::default(),
         ),
         Duration::from_secs(2),
     )
@@ -336,7 +336,7 @@ async fn a_post_failed_whose_card_was_stored_after_all_is_skipped() {
         f.reader.clone(),
         Arc::new(PluginCallSigner::new("call".into(), SIGNING_SEED).unwrap()),
         Arc::new(
-            crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter,
+            crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::default(),
         ),
         Duration::from_secs(2),
     );

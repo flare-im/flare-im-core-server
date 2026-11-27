@@ -10,9 +10,9 @@
 use flare_grpc_proto::push::push_service_client::PushServiceClient;
 use flare_grpc_proto::push::{ReportDeviceHandoffRequest, RevokeDeviceBindingsRequest};
 use flare_im_core_contracts::service_names::SIGNALING_ONLINE;
-use flare_im_core_service_kit::discovery::{
-    DISCOVERY_ROUTE_PREFIX, invalidate_static_channel_on_transport_failure, resolve_grpc_channel,
-};
+use std::sync::Arc;
+
+use flare_im_core_service_kit::discovery::{DISCOVERY_ROUTE_PREFIX, GrpcChannelResolver};
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError, Result};
 use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, set_signed_context_token,
@@ -32,12 +32,18 @@ pub struct GrpcPushProxyClient {
     authority: String,
     /// 本 Cell 的签名器（`FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY`）。
     signer: SignedContextSigner,
+    /// 进程级 gRPC 通道解析器（静态通道缓存与 `discovery://` 发现）。
+    channels: Arc<GrpcChannelResolver>,
 }
 
 impl GrpcPushProxyClient {
     /// 通道惰性建立：Push Proxy 暂不可达时 Online 照常启动，调用按次失败。地址写错则在启动时
     /// 报出来，而不是等到第一次要用的时候。
-    pub fn new(authority: &str, signer: SignedContextSigner) -> Result<Self> {
+    pub fn new(
+        authority: &str,
+        signer: SignedContextSigner,
+        channels: Arc<GrpcChannelResolver>,
+    ) -> Result<Self> {
         let authority = authority.trim();
         let addressed = ["http://", "https://", DISCOVERY_ROUTE_PREFIX]
             .into_iter()
@@ -56,6 +62,7 @@ impl GrpcPushProxyClient {
         Ok(Self {
             authority: authority.to_string(),
             signer,
+            channels,
         })
     }
 
@@ -84,14 +91,16 @@ impl GrpcPushProxyClient {
     }
 
     async fn channel(&self) -> Result<Channel> {
-        resolve_grpc_channel(&self.authority)
+        self.channels
+            .resolve(&self.authority)
             .await
             .map_err(|error| unavailable("push proxy channel unavailable", error))
     }
 
     /// 调用失败：传输层出的错就丢弃缓存的通道，下一次调用重建。
     fn call_failed(&self, reason: &str, status: tonic::Status) -> FlareError {
-        invalidate_static_channel_on_transport_failure(&self.authority, &status);
+        self.channels
+            .invalidate_static_channel_on_transport_failure(&self.authority, &status);
         unavailable(reason, status)
     }
 }
@@ -316,7 +325,8 @@ mod tests {
     #[test]
     fn calls_are_signed_as_the_online_service_within_the_tenant() {
         let (signer, verifier) = keys();
-        let client = GrpcPushProxyClient::new("http://127.0.0.1:50091", signer).unwrap();
+        let client =
+            GrpcPushProxyClient::new("http://127.0.0.1:50091", signer, Default::default()).unwrap();
 
         let first = verifier
             .verify(&client.context_token("tenant-a").unwrap())
@@ -349,7 +359,7 @@ mod tests {
             "discovery://flare-push-proxy",
         ] {
             assert!(
-                GrpcPushProxyClient::new(accepted, keys().0).is_ok(),
+                GrpcPushProxyClient::new(accepted, keys().0, Default::default()).is_ok(),
                 "{accepted}"
             );
         }
@@ -361,7 +371,7 @@ mod tests {
             "http://push proxy:50091",
             "nats://push-proxy:4222",
         ] {
-            let error = GrpcPushProxyClient::new(rejected, keys().0)
+            let error = GrpcPushProxyClient::new(rejected, keys().0, Default::default())
                 .err()
                 .unwrap_or_else(|| panic!("{rejected:?} must be rejected"));
             assert_eq!(error.code(), Some(ErrorCode::ConfigurationError));
@@ -371,7 +381,9 @@ mod tests {
     /// Push Proxy 不可达：两个端口的调用都按次失败，不 panic、不挂住。
     #[tokio::test]
     async fn an_unreachable_push_proxy_fails_the_call() {
-        let client = GrpcPushProxyClient::new(&unreachable_authority(), keys().0).unwrap();
+        let client =
+            GrpcPushProxyClient::new(&unreachable_authority(), keys().0, Default::default())
+                .unwrap();
         let limit = std::time::Duration::from_secs(10);
 
         let error = tokio::time::timeout(limit, client.report(&handoff()))

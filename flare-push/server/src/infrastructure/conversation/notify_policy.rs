@@ -71,14 +71,17 @@ fn membership_lookup_ids(user_ids: &[String]) -> Result<Vec<&str>, FlareError> {
 /// 否则单页无法判定是否超限,回退多页 walk。与 conversation 侧 MAX_PARTICIPANT_PAGE_LIMIT 对齐。
 const MAX_SINGLE_FETCH_CAP: usize = 5000;
 
-#[derive(Default)]
 pub struct ConversationNotifyPolicy {
+    channels: Arc<flare_im_core_service_kit::discovery::GrpcChannelResolver>,
     channel: Arc<Mutex<Option<Channel>>>,
 }
 
 impl ConversationNotifyPolicy {
-    pub fn new() -> Self {
-        Self::default()
+    pub fn new(channels: Arc<flare_im_core_service_kit::discovery::GrpcChannelResolver>) -> Self {
+        Self {
+            channels,
+            channel: Arc::default(),
+        }
     }
 
     async fn channel(&self) -> Result<Channel, FlareError> {
@@ -88,16 +91,16 @@ impl ConversationNotifyPolicy {
         }
         let name = get_service_name(CONVERSATION);
         let fallback = flare_im_core_service_kit::discovery::default_static_grpc_fallback(&name);
-        let channel = flare_im_core_service_kit::discovery::connect_grpc_channel_with_fallback(
-            &name, fallback,
-        )
-        .await
-        .map_err(|e| {
-            FlareError::localized(
-                flare_im_server_runtime::error::ErrorCode::ServiceUnavailable,
-                format!("connect {name}: {e}"),
-            )
-        })?;
+        let channel = self
+            .channels
+            .connect_with_fallback(&name, fallback)
+            .await
+            .map_err(|e| {
+                FlareError::localized(
+                    flare_im_server_runtime::error::ErrorCode::ServiceUnavailable,
+                    format!("connect {name}: {e}"),
+                )
+            })?;
         *guard = Some(channel.clone());
         Ok(channel)
     }

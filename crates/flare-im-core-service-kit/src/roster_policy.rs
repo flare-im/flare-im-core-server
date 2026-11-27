@@ -11,7 +11,7 @@ use flare_im_server_runtime::{
 };
 use tonic::{Request, Status};
 
-use crate::discovery::channel_resolve::resolve_grpc_channel;
+use crate::discovery::GrpcChannelResolver;
 
 pub const ENDPOINT_ENV: &str = "FLARE_CORE_CONVERSATION_ROSTER_POLICY_GRPC_URL";
 
@@ -57,6 +57,7 @@ impl RosterVisibility {
 }
 
 pub async fn check_channels(
+    channels: &GrpcChannelResolver,
     endpoint: Option<&str>,
     ctx: &Context,
     channel_ids: &[String],
@@ -71,7 +72,8 @@ pub async fn check_channels(
     let endpoint =
         endpoint.ok_or_else(|| Status::unavailable("conversation roster policy unavailable"))?;
     let fetch = async {
-        let channel = resolve_grpc_channel(endpoint)
+        let channel = channels
+            .resolve(endpoint)
             .await
             .map_err(|_| Status::unavailable("conversation roster policy unavailable"))?;
         let mut client = ConversationRosterPolicyServiceClient::new(channel);

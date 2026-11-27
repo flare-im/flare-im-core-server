@@ -464,7 +464,7 @@ mod tests {
     fn reports_are_signed_as_the_gateway_service_in_the_device_tenant() {
         let (signer, verifier) = keys();
         let sink = PushProxyHandoffSink {
-            pool: Arc::new(PushProxyGrpcPool::new()),
+            pool: Arc::new(PushProxyGrpcPool::new(Default::default())),
             signer,
         };
         let request = sink

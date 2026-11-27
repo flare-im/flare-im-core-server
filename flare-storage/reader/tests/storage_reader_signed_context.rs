@@ -98,11 +98,14 @@ async fn serve_with(
         None,
         None,
     ));
-    let handler =
-        StorageReaderGrpcHandler::new(Arc::new(MessageStorageQueryHandler::new(storage)), admin)
-            .await
-            .unwrap()
-            .with_head_readers(head, trusted);
+    let handler = StorageReaderGrpcHandler::new(
+        Arc::new(MessageStorageQueryHandler::new(storage)),
+        admin,
+        Default::default(),
+    )
+    .await
+    .unwrap()
+    .with_head_readers(head, trusted);
     let incoming = TcpIncoming::bind("127.0.0.1:0".parse().unwrap()).unwrap();
     let port = incoming.local_addr().unwrap().port();
     tokio::spawn(

@@ -268,6 +268,7 @@ async fn harness() -> Harness {
             ),
     );
     let adapter = GrpcResourceAccess {
+        channels: Default::default(),
         conversation_authority: authority.clone(),
         resource_authorities: ResourceAuthorities::parse(&format!("im.group={authority}")).unwrap(),
         signer: Arc::new(signer),

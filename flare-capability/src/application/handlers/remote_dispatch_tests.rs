@@ -132,7 +132,7 @@ fn plugin_code(result: &Result<CapabilityDispatchResult>) -> Option<&str> {
 async fn dispatch_refuses_an_absent_expired_disabled_or_revoked_projection() {
     let ctx = identity(SignedActorType::User);
     let reader = Arc::new(Projection(Mutex::new(None)));
-    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter)).with_runtime_authorization(
+    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::default())).with_runtime_authorization(
         reader.clone(),
         Some(Arc::new(
             PluginCallSigner::new("call".into(), [29; 32]).unwrap(),
@@ -203,7 +203,7 @@ async fn a_lapsed_projection_is_an_outage_not_an_uninstall() {
     catalog.payload = Some(catalog_payload(false));
     for lapsed in [true, false] {
         let routes = Arc::new(
-            PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter)).with_runtime_authorization(Arc::new(Lapsed(lapsed)), None),
+            PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::default())).with_runtime_authorization(Arc::new(Lapsed(lapsed)), None),
         );
         let operation =
             dispatch_remote(&ctx, &command(), &routes, &backend, Duration::from_secs(1)).await;
@@ -237,7 +237,7 @@ async fn an_installed_plugin_needs_no_user_grant_and_the_emergency_switch_still_
     let reader = Arc::new(Projection(Mutex::new(Some(snapshot(
         plugin.authority.clone(),
     )))));
-    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter)).with_runtime_authorization(reader, Some(signer)));
+    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::default())).with_runtime_authorization(reader, Some(signer)));
     let ctx = identity(SignedActorType::User);
     let policy = policy();
     let backend: Arc<dyn CapabilityPolicyBackend> = policy.clone();
@@ -313,7 +313,7 @@ async fn authorization_storage_wait_is_bounded_by_dispatch_deadline() {
     }
     let ctx = identity(SignedActorType::User);
     let routes =
-        Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter)).with_runtime_authorization(Arc::new(Pending), None));
+        Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::default())).with_runtime_authorization(Arc::new(Pending), None));
     let backend: Arc<dyn CapabilityPolicyBackend> = policy();
     assert!(matches!(
         dispatch_remote(

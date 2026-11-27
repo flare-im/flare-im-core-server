@@ -1,7 +1,6 @@
 //! Public IM APIs plus an internal business-layer adapter. Core links no business-layer crate.
 use crate::domain::capability::{CapabilityError, Result};
 use crate::domain::repository::resource_access::{ResourceAccessBackend, ResourceActor};
-use crate::infrastructure::capability::plugin_channel::resolve_plugin_channel;
 use flare_grpc_proto::capability::{
     GenericRequest, plugin_resource_backend_service_client::PluginResourceBackendServiceClient,
 };
@@ -10,6 +9,7 @@ use flare_grpc_proto::conversation::{
     conversation_read_service_client::ConversationReadServiceClient,
 };
 use flare_im_core_capability_core::plugin::resource::*;
+use flare_im_core_service_kit::discovery::GrpcChannelResolver;
 use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, set_signed_context_token,
 };
@@ -41,6 +41,8 @@ const PARTICIPANT_MEMBERS_SCOPE_EXT_KEY: &str = "members";
 const MAX_MEMBERS_CHECK_PAGES: usize = 400;
 
 pub struct GrpcResourceAccess {
+    /// The process's gRPC channel resolver.
+    pub channels: Arc<GrpcChannelResolver>,
     pub conversation_authority: String,
     pub resource_authorities: ResourceAuthorities,
     pub signer: Arc<SignedContextSigner>,
@@ -289,7 +291,9 @@ impl GrpcResourceAccess {
             .resource_authorities
             .route(&read.capability)
             .ok_or_else(|| denied(()))?;
-        let channel = resolve_plugin_channel(authority)
+        let channel = self
+            .channels
+            .resolve(authority)
             .await
             .map_err(dependency_unavailable)?;
         // The plugin's params travel with the conversation as Core read it for the
@@ -339,7 +343,9 @@ impl crate::domain::repository::realtime_delivery::ConversationAudience for Grpc
         request_id: &str,
         limit: usize,
     ) -> Result<Option<Vec<String>>> {
-        let channel = resolve_plugin_channel(&self.conversation_authority)
+        let channel = self
+            .channels
+            .resolve(&self.conversation_authority)
             .await
             .map_err(dependency_unavailable)?;
         let mut im = ConversationReadServiceClient::new(channel)
@@ -398,7 +404,9 @@ impl crate::domain::repository::realtime_delivery::ConversationAudience for Grpc
 #[async_trait::async_trait]
 impl ResourceAccessBackend for GrpcResourceAccess {
     async fn read(&self, actor: &ResourceActor, request: &ResourceRequest) -> Result<Value> {
-        let channel = resolve_plugin_channel(&self.conversation_authority)
+        let channel = self
+            .channels
+            .resolve(&self.conversation_authority)
             .await
             .map_err(dependency_unavailable)?;
         let mut im = ConversationReadServiceClient::new(channel)
@@ -456,7 +464,9 @@ impl ResourceAccessBackend for GrpcResourceAccess {
         request_id: &str,
         user_ids: &[String],
     ) -> Result<std::collections::BTreeSet<String>> {
-        let channel = resolve_plugin_channel(&self.conversation_authority)
+        let channel = self
+            .channels
+            .resolve(&self.conversation_authority)
             .await
             .map_err(dependency_unavailable)?;
         let mut im = ConversationReadServiceClient::new(channel)

@@ -13,7 +13,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::config::FlareAppConfig;
-use crate::discovery::StaticChannelPolicy;
+use crate::discovery::{GrpcChannelResolver, StaticChannelPolicy};
 
 pub use capability_client::{CapabilityAdminClientWrapper, CapabilityDownstreamConfig};
 pub use conversation_client::{
@@ -161,8 +161,12 @@ impl GrpcClients {
     }
 
     /// 通过服务发现（或静态回退）初始化所有下游 gRPC 客户端。
-    pub async fn new(app_config: Arc<FlareAppConfig>, grpc: &DownstreamGrpcConfig) -> Result<Self> {
-        let resolver = DownstreamGrpcResolver::new(Arc::clone(&app_config), grpc.clone());
+    pub async fn new(
+        app_config: Arc<FlareAppConfig>,
+        grpc: &DownstreamGrpcConfig,
+        channels: Arc<GrpcChannelResolver>,
+    ) -> Result<Self> {
+        let resolver = DownstreamGrpcResolver::new(Arc::clone(&app_config), grpc.clone(), channels);
 
         let media_channel = resolver.connect(DownstreamKind::Media).await?;
         let message_ingest_channel = resolver.connect(DownstreamKind::MessageIngest).await?;
@@ -230,9 +234,10 @@ impl AdminGrpcClients {
     pub async fn connect(
         app_config: Arc<FlareAppConfig>,
         grpc: &DownstreamGrpcConfig,
+        channels: Arc<GrpcChannelResolver>,
         request_timeout: Option<Duration>,
     ) -> Result<Self> {
-        let resolver = DownstreamGrpcResolver::new(Arc::clone(&app_config), grpc.clone());
+        let resolver = DownstreamGrpcResolver::new(Arc::clone(&app_config), grpc.clone(), channels);
         let media_channel = resolver.connect(DownstreamKind::Media).await?;
         let conversation_channel = resolver.connect(DownstreamKind::Conversation).await?;
         let online_channel = resolver.connect(DownstreamKind::SignalingOnline).await?;

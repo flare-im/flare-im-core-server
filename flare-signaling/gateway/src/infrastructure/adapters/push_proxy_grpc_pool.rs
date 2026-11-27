@@ -2,7 +2,9 @@
 
 use flare_grpc_proto::push::push_service_client::PushServiceClient;
 use flare_im_core_contracts::service_names::{PUSH_PROXY, get_service_name};
-use flare_im_core_service_kit::discovery::connect_grpc_channel_resilient;
+use std::sync::Arc;
+
+use flare_im_core_service_kit::discovery::GrpcChannelResolver;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
 use tokio::sync::Mutex;
 use tonic::transport::Channel;
@@ -13,13 +15,16 @@ const DEFAULT_PUSH_PROXY_URI: &str = "http://127.0.0.1:50091";
 pub struct PushProxyGrpcPool {
     service_name: String,
     grpc: Mutex<Option<PushServiceClient<Channel>>>,
+    /// 进程级 gRPC 通道解析器（经注册中心发现，失败回退静态地址）。
+    channels: Arc<GrpcChannelResolver>,
 }
 
 impl PushProxyGrpcPool {
-    pub fn new() -> Self {
+    pub fn new(channels: Arc<GrpcChannelResolver>) -> Self {
         Self {
             service_name: get_service_name(PUSH_PROXY),
             grpc: Mutex::new(None),
+            channels,
         }
     }
 
@@ -29,7 +34,9 @@ impl PushProxyGrpcPool {
             return Ok(c.clone());
         }
 
-        let channel = connect_grpc_channel_resilient(&self.service_name, DEFAULT_PUSH_PROXY_URI)
+        let channel = self
+            .channels
+            .connect_with_fallback(&self.service_name, DEFAULT_PUSH_PROXY_URI)
             .await
             .map_err(|e| {
                 ErrorBuilder::new(ErrorCode::ServiceUnavailable, "push proxy unavailable")
@@ -40,11 +47,5 @@ impl PushProxyGrpcPool {
         let client = PushServiceClient::new(channel);
         *guard = Some(client.clone());
         Ok(client)
-    }
-}
-
-impl Default for PushProxyGrpcPool {
-    fn default() -> Self {
-        Self::new()
     }
 }

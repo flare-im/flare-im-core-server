@@ -154,7 +154,10 @@ fn a_mandatory_profile_installs_one_pre_send_for_all_chat_tenants() {
         .unwrap();
     let registry = HookRegistry::new();
     config
-        .install(&registry, &DefaultHookFactory::new().unwrap())
+        .install(
+            &registry,
+            &DefaultHookFactory::new(Default::default()).unwrap(),
+        )
         .unwrap();
     for tenant in ["0", "tenant-a", "tenant-b"] {
         for conversation_type in [

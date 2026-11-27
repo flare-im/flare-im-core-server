@@ -33,14 +33,19 @@ pub(crate) async fn initialize(
     config: CapabilityServiceConfig,
     extensions: crate::bootstrap::extensions::CapabilityExtensions,
 ) -> Result<ApplicationContext> {
+    // 进程级 gRPC 通道解析器：插件调用、资源桥、卡片投递、实时推送与 Hook 测试调用共用。
+    let channels = Arc::new(flare_im_core_service_kit::discovery::GrpcChannelResolver::new());
     let hook_config_repository = database::open_database(&config).await?;
     let runtime_config_file = config.runtime_config_file.clone();
     let retention_settings = HookRetentionConfig::from_sources(runtime_config_file.as_deref());
-    let hook =
-        hook_runtime::build_hook_governance(hook_config_repository.as_ref(), &retention_settings);
+    let hook = hook_runtime::build_hook_governance(
+        hook_config_repository.as_ref(),
+        &retention_settings,
+        &channels,
+    );
 
     let db_pool = hook_config_repository.as_ref().map(|r| r.connection_pool());
-    let plugin_routes = plugin_route_book(db_pool.as_ref()).await?;
+    let plugin_routes = plugin_route_book(db_pool.as_ref(), &channels).await?;
     let (capability_registry, capability_policy, capability_grpc) =
         init_capability_extension_stack(
             runtime_config_file,
@@ -96,9 +101,10 @@ pub(crate) async fn initialize(
         &capability_policy,
         db_pool.as_ref(),
         extensions.service_dispatch.as_ref(),
+        &channels,
     )
     .await?;
-    let realtime = resource_bridge::realtime_service()?;
+    let realtime = resource_bridge::realtime_service(&channels)?;
     let plugin_message_events =
         message_events::tasks(&plugin_routes, Arc::clone(&capability_policy)).await?;
     let audit_delivery = audit_delivery(db_pool).await?;
@@ -129,18 +135,23 @@ pub(crate) async fn initialize(
 /// 插件路由簿：插件调用适配器 + 运行时授权 + 卡片投递。
 async fn plugin_route_book(
     db_pool: Option<&Arc<sqlx::PgPool>>,
+    channels: &Arc<flare_im_core_service_kit::discovery::GrpcChannelResolver>,
 ) -> Result<Arc<crate::application::handlers::PluginRouteBook>> {
     Ok(Arc::new(
         plugin_routes::card_posting(
             plugin_routes::runtime_authorization(
                 crate::application::handlers::PluginRouteBook::new().with_plugin_invocation(
                     Arc::new(
-                        crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter,
+                        crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter {
+                            channels: Arc::clone(channels),
+                        },
                     ),
                 ),
                 db_pool,
+                channels,
             )?,
             db_pool,
+            channels,
         )
         .await?,
     ))

@@ -169,13 +169,18 @@ async fn static_pools_reach_typed_listeners_despite_discovery_aliases() {
     let conversation = ConversationReadGrpcPool::new_with_service_name(
         "alias-conversation".into(),
         crate::infrastructure::connection_context::test_signer(),
+        Default::default(),
     )
     .with_static_endpoint(endpoints.conversation);
-    let route = SignalingRouteGrpcPool::new_with_service_name("alias-route".into())
-        .with_static_endpoint(endpoints.route);
-    let storage_sync =
-        StorageSyncGrpcPool::new_with_service_names("alias-storage".into(), "alias-sync".into())
-            .with_static_endpoints(endpoints.storage_reader, endpoints.sync);
+    let route =
+        SignalingRouteGrpcPool::new_with_service_name("alias-route".into(), Default::default())
+            .with_static_endpoint(endpoints.route);
+    let storage_sync = StorageSyncGrpcPool::new_with_service_names(
+        "alias-storage".into(),
+        "alias-sync".into(),
+        Default::default(),
+    )
+    .with_static_endpoints(endpoints.storage_reader, endpoints.sync);
     tokio::time::timeout(Duration::from_secs(3), async {
         conversation
             .ensure_client()

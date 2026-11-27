@@ -16,6 +16,7 @@ use flare_grpc_proto::capability::{
 };
 use flare_im_core_hooks::hooks::execution::execution_hook_id;
 use flare_im_core_hooks::hooks::{HOOK_POINTS, HookDefinition, StoredHook, test_call};
+use flare_im_core_service_kit::discovery::GrpcChannelResolver;
 use flare_im_server_runtime::auth::core_admin::PLATFORM_SCOPE_TENANT;
 use flare_im_server_runtime::error::Result as FlareResult;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError};
@@ -59,6 +60,8 @@ pub struct HookServiceServer {
     repository: Arc<PostgresHookConfigRepository>,
     /// `hook_executions` 的读侧；没有时统计为 0、执行记录为空。
     executions: Option<Arc<HookQueryHandler>>,
+    /// 测试调用取 gRPC 通道用的进程级解析器（见 [`Self::with_channels`]）。
+    channels: Arc<GrpcChannelResolver>,
 }
 
 impl HookServiceServer {
@@ -66,7 +69,14 @@ impl HookServiceServer {
         Self {
             repository,
             executions: None,
+            channels: Default::default(),
         }
+    }
+
+    /// 测试调用改用进程级的 gRPC 通道解析器（装配时传入）。
+    pub fn with_channels(mut self, channels: Arc<GrpcChannelResolver>) -> Self {
+        self.channels = channels;
+        self
     }
 
     /// 统计与执行记录从 `hook_executions` 读（见 [`HookQueryHandler`]）。
@@ -643,7 +653,13 @@ impl HookServiceServer {
         };
         // Boxed: the gRPC / webhook transport futures inside `test_call` would otherwise be laid out
         // inline in `Administer`'s future and overflow the default query depth.
-        let report = Box::pin(test_call(&definition, TEST_HOOK_TENANT, request_id)).await;
+        let report = Box::pin(test_call(
+            &self.channels,
+            &definition,
+            TEST_HOOK_TENANT,
+            request_id,
+        ))
+        .await;
         Ok(TestHookConfigResponse {
             outcome: report.outcome.as_str().to_string(),
             latency_ms: i64::try_from(report.latency.as_millis()).unwrap_or(i64::MAX),

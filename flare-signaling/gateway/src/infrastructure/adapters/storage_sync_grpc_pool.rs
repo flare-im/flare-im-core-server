@@ -3,9 +3,9 @@
 use flare_grpc_proto::storage::storage_reader_service_client::StorageReaderServiceClient;
 use flare_grpc_proto::sync::sync_service_client::SyncServiceClient;
 use flare_im_core_contracts::service_names::{STORAGE_READER, SYNC_ORCHESTRATOR, get_service_name};
-use flare_im_core_service_kit::discovery::{
-    connect_grpc_channel_resilient, connect_static_channel,
-};
+use std::sync::Arc;
+
+use flare_im_core_service_kit::discovery::{GrpcChannelResolver, connect_static_channel};
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
 use tokio::sync::Mutex;
 use tonic::transport::Channel;
@@ -20,19 +20,23 @@ pub struct StorageSyncGrpcPool {
     sync_grpc: Mutex<Option<SyncServiceClient<Channel>>>,
     static_storage_endpoint: Option<String>,
     static_sync_endpoint: Option<String>,
+    /// 进程级 gRPC 通道解析器（经注册中心发现，失败回退静态地址）。
+    channels: Arc<GrpcChannelResolver>,
 }
 
 impl StorageSyncGrpcPool {
-    pub fn new() -> Self {
+    pub fn new(channels: Arc<GrpcChannelResolver>) -> Self {
         Self::new_with_service_names(
             get_service_name(STORAGE_READER),
             get_service_name(SYNC_ORCHESTRATOR),
+            channels,
         )
     }
 
     pub(super) fn new_with_service_names(
         storage_service_name: String,
         sync_service_name: String,
+        channels: Arc<GrpcChannelResolver>,
     ) -> Self {
         Self {
             storage_service_name,
@@ -41,6 +45,7 @@ impl StorageSyncGrpcPool {
             sync_grpc: Mutex::new(None),
             static_storage_endpoint: None,
             static_sync_endpoint: None,
+            channels,
         }
     }
 
@@ -65,11 +70,9 @@ impl StorageSyncGrpcPool {
         let channel = match self.static_storage_endpoint.as_deref() {
             Some(endpoint) => connect_static_channel(endpoint).await,
             None => {
-                connect_grpc_channel_resilient(
-                    &self.storage_service_name,
-                    DEFAULT_STORAGE_READER_URI,
-                )
-                .await
+                self.channels
+                    .connect_with_fallback(&self.storage_service_name, DEFAULT_STORAGE_READER_URI)
+                    .await
             }
         }
         .map_err(|e| {
@@ -92,11 +95,9 @@ impl StorageSyncGrpcPool {
         let channel = match self.static_sync_endpoint.as_deref() {
             Some(endpoint) => connect_static_channel(endpoint).await,
             None => {
-                connect_grpc_channel_resilient(
-                    &self.sync_service_name,
-                    DEFAULT_SYNC_ORCHESTRATOR_URI,
-                )
-                .await
+                self.channels
+                    .connect_with_fallback(&self.sync_service_name, DEFAULT_SYNC_ORCHESTRATOR_URI)
+                    .await
             }
         }
         .map_err(|e| {
@@ -111,11 +112,5 @@ impl StorageSyncGrpcPool {
         let client = SyncServiceClient::new(channel);
         *guard = Some(client.clone());
         Ok(client)
-    }
-}
-
-impl Default for StorageSyncGrpcPool {
-    fn default() -> Self {
-        Self::new()
     }
 }

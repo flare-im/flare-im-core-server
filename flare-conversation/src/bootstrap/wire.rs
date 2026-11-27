@@ -88,9 +88,12 @@ pub async fn initialize(
         conversation_config.presence_prefix.clone(),
     ));
 
+    // 进程级 gRPC 通道解析器：Storage Reader 发现与名册策略服务共用。
+    let channels = Arc::new(flare_im_core_service_kit::discovery::GrpcChannelResolver::new());
+
     // 6. 创建消息提供者（可选）
     let message_provider: Option<Arc<StorageReaderClient>> =
-        Some(Arc::new(build_storage_reader_provider().await?));
+        Some(Arc::new(build_storage_reader_provider(&channels).await?));
 
     // 7. 构建领域配置
     let domain_config = ConversationDomainConfig::new(conversation_config.recent_message_limit);
@@ -128,7 +131,7 @@ pub async fn initialize(
             flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals::from_env(
             ),
         )
-        .with_roster_policy_endpoint(roster_policy_endpoint)
+        .with_roster_policy_endpoint(roster_policy_endpoint, Arc::clone(&channels))
         .with_external_roster_business_types(
             flare_im_core_service_kit::roster_policy::external_business_types_from_env(),
         );
@@ -213,7 +216,9 @@ fn build_conversation_repo(
 }
 
 /// 消息提供者：固定地址优先，否则走服务发现。
-async fn build_storage_reader_provider() -> Result<StorageReaderClient> {
+async fn build_storage_reader_provider(
+    channels: &Arc<flare_im_core_service_kit::discovery::GrpcChannelResolver>,
+) -> Result<StorageReaderClient> {
     use flare_im_core_contracts::service_names::{STORAGE_READER, get_service_name};
     let storage_reader_service = get_service_name(STORAGE_READER);
     let explicit_url = storage_reader_url(
@@ -221,20 +226,25 @@ async fn build_storage_reader_provider() -> Result<StorageReaderClient> {
         std::env::var("FLARE_CORE_STORAGE_READER_GRPC_ADDR").ok(),
     )?;
     let discover_name = storage_reader_service.clone();
-    let provider = build_message_provider(explicit_url, storage_reader_service, async move || {
-        flare_im_core_service_kit::discovery::create_discover(&discover_name)
-            .await
-            .map_err(|e| {
-                ErrorBuilder::new(
-                    ErrorCode::NetworkError,
-                    format!(
-                        "Failed to create storage reader service discover for {}: {}",
-                        discover_name, e
-                    ),
-                )
-                .build_error()
-            })
-    })
+    let provider = build_message_provider(
+        explicit_url,
+        storage_reader_service,
+        Arc::clone(channels),
+        async move || {
+            flare_im_core_service_kit::discovery::create_discover(&discover_name)
+                .await
+                .map_err(|e| {
+                    ErrorBuilder::new(
+                        ErrorCode::NetworkError,
+                        format!(
+                            "Failed to create storage reader service discover for {}: {}",
+                            discover_name, e
+                        ),
+                    )
+                    .build_error()
+                })
+        },
+    )
     .await?;
     Ok(provider)
 }
@@ -393,6 +403,7 @@ fn explicit_storage_reader_url(raw: Option<String>) -> Result<Option<String>> {
 async fn build_message_provider<D>(
     explicit_url: Option<String>,
     service_name: String,
+    channels: Arc<flare_im_core_service_kit::discovery::GrpcChannelResolver>,
     discover: D,
 ) -> Result<StorageReaderClient>
 where
@@ -406,6 +417,7 @@ where
         Some(discover) => StorageReaderClient::with_service_client(
             service_name,
             flare_im_server_runtime::discovery::ServiceClient::new(discover),
+            channels,
         ),
         None => {
             let url = flare_im_core_service_kit::discovery::default_static_grpc_fallback(
@@ -485,6 +497,7 @@ mod tests {
         let provider = build_message_provider(
             Some("http://127.0.0.1:60083".into()),
             "storage-reader".into(),
+            Default::default(),
             async || -> Result<Option<flare_im_core_service_kit::ServiceDiscover>> {
                 panic!("discovery must not run when the address is explicit")
             },
@@ -504,9 +517,14 @@ mod tests {
     #[tokio::test]
     async fn without_an_address_or_discovery_the_fallback_is_still_reported() {
         let (captured, _guard) = capture();
-        let provider = build_message_provider(None, "storage-reader".into(), async || Ok(None))
-            .await
-            .unwrap();
+        let provider = build_message_provider(
+            None,
+            "storage-reader".into(),
+            Default::default(),
+            async || Ok(None),
+        )
+        .await
+        .unwrap();
         let logs = captured.text();
         assert!(logs.contains(FALLBACK_WARNING), "{logs}");
         // 回退到 Storage Reader 自己的端口，而不是 push-proxy 的 50091。

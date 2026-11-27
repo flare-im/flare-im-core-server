@@ -14,6 +14,7 @@ use crate::{
     interface::grpc::{realtime::RealtimeGrpcServer, resource_bridge::PluginHostBridgeGrpc},
 };
 use flare_im_core_capability_core::plugin::invocation::PluginRuntimeVerifier;
+use flare_im_core_service_kit::discovery::GrpcChannelResolver;
 use flare_im_server_runtime::error::{FlareError, Result};
 use std::{path::Path, sync::Arc, time::Duration};
 use tokio::io::AsyncReadExt;
@@ -80,6 +81,7 @@ pub async fn compose(
     policy: &Arc<dyn CapabilityPolicyBackend>,
     pool: Option<&Arc<sqlx::PgPool>>,
     service_dispatch: Option<&Arc<dyn ServiceDispatchFactory>>,
+    channels: &Arc<GrpcChannelResolver>,
 ) -> Result<Option<PluginHostBridgeGrpc>> {
     let invalid =
         || FlareError::system("invalid or incomplete plugin resource bridge configuration");
@@ -120,7 +122,7 @@ pub async fn compose(
         flare_im_core_service_kit::signed_read::service_signer_from_env("plugin resource bridge")?
             .ok_or_else(invalid)?,
     );
-    let realtime = realtime_push(&service_signer)?;
+    let realtime = realtime_push(&service_signer, channels)?;
     // Plugin deployments' runtime credentials (`x-flare-plugin-runtime`) for the write
     // capability: `[{"key_id","deployment_id","public_key_base64"}]`. Absent: refused.
     let runtime_verifier = runtime_verifier().await?;
@@ -154,6 +156,7 @@ pub async fn compose(
             policy.clone(),
             verifier,
             Arc::new(GrpcResourceAccess {
+                channels: Arc::clone(channels),
                 conversation_authority: conversation,
                 resource_authorities,
                 signer: service_signer,
@@ -171,6 +174,7 @@ pub async fn compose(
 /// unavailable.
 fn realtime_push(
     signer: &Arc<flare_im_server_runtime::SignedContextSigner>,
+    channels: &Arc<GrpcChannelResolver>,
 ) -> Result<Option<Arc<dyn RealtimePacketDelivery>>> {
     let authority = match std::env::var("FLARE_CORE_PLUGIN_REALTIME_PUSH_URL") {
         Ok(value) if !value.trim().is_empty() => value.trim().to_owned(),
@@ -194,6 +198,7 @@ fn realtime_push(
         ));
     }
     Ok(Some(Arc::new(GrpcRealtimePush {
+        channels: Arc::clone(channels),
         authority,
         signer: signer.clone(),
     })))
@@ -201,13 +206,13 @@ fn realtime_push(
 
 /// `RealtimeService`: trusted integration wake-ups on the same push path, members read from
 /// `FLARE_CORE_PLUGIN_RESOURCE_CONVERSATION_URL`. A missing part answers UNAVAILABLE.
-pub fn realtime_service() -> Result<RealtimeGrpcServer> {
+pub fn realtime_service(channels: &Arc<GrpcChannelResolver>) -> Result<RealtimeGrpcServer> {
     let verifier = super::internal_ctx::internal_ctx_verifier_from_env("RealtimeService")?;
     let signer =
         flare_im_core_service_kit::signed_read::service_signer_from_env("realtime wake-up")?
             .map(Arc::new);
     let delivery = match &signer {
-        Some(signer) => realtime_push(signer)?,
+        Some(signer) => realtime_push(signer, channels)?,
         None => None,
     };
     let audience = match (
@@ -218,6 +223,7 @@ pub fn realtime_service() -> Result<RealtimeGrpcServer> {
             if flare_im_core_capability_core::plugin::runtime::valid_grpc_authority(&url) =>
         {
             Some(Arc::new(GrpcResourceAccess {
+                channels: Arc::clone(channels),
                 conversation_authority: url,
                 resource_authorities: ResourceAuthorities::default(),
                 signer: signer.clone(),

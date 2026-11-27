@@ -6,6 +6,8 @@ use std::sync::Arc;
 
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
 
+use crate::discovery::GrpcChannelResolver;
+
 use super::config::{HookDefinition, HookFactory, HookTransportConfig};
 use super::selector::HookSelector;
 use super::types::PreSendHook;
@@ -26,9 +28,9 @@ pub struct DefaultHookFactory {
 }
 
 impl DefaultHookFactory {
-    pub fn new() -> Result<Self> {
+    pub fn new(channels: Arc<GrpcChannelResolver>) -> Result<Self> {
         Ok(Self {
-            grpc: GrpcHookFactory::new(),
+            grpc: GrpcHookFactory::new(channels),
             webhook: WebhookHookFactory::new()?,
             pre_send_locals: HashMap::new(),
         })

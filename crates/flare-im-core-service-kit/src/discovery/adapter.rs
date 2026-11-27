@@ -9,7 +9,9 @@ use std::time::Duration;
 
 use crate::ServiceRegistry as TransportRegistry;
 use flare_im_server_runtime_lifecycle::error::RegistryError;
-use flare_im_server_runtime_lifecycle::registry::{ServiceRegistration, ServiceRegistry as RegistryTrait};
+use flare_im_server_runtime_lifecycle::registry::{
+    ServiceRegistration, ServiceRegistry as RegistryTrait,
+};
 
 /// ServiceRegistry 适配器
 ///

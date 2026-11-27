@@ -21,7 +21,7 @@ pub(super) async fn ui_catalog_uses_local_projection_and_strips_runtime_details(
     projected.plugins[0] =
         with_manifest(&projected.plugins[0], &serde_json::to_string(&raw).unwrap());
     let reader = Arc::new(Projection(Mutex::new(Some(projected.clone()))));
-    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter)).with_runtime_authorization(reader.clone(), None));
+    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::default())).with_runtime_authorization(reader.clone(), None));
     let mut command = command();
     command.capability_id = flare_im_core_capability_core::plugin::ui::UI_CATALOG_OPERATION.into();
     command.payload = Some(catalog_payload(false));
@@ -86,7 +86,7 @@ pub(super) async fn ui_catalog_requires_a_valid_client_ui_descriptor() {
     let reader = Arc::new(Projection(Mutex::new(Some(snapshot(
         "http://127.0.0.1:1".into(),
     )))));
-    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter)).with_runtime_authorization(reader, None));
+    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::default())).with_runtime_authorization(reader, None));
     let backend: Arc<dyn CapabilityPolicyBackend> = policy();
     let mut bad = serde_json::to_value(catalog_descriptor(false)).unwrap();
     bad["appBuild"] = serde_json::json!(-1);
@@ -158,7 +158,7 @@ pub(super) async fn ui_catalog_selects_contribution_variants_per_client_descript
         .with_web_bundles(vec![board_entry()])
         .unwrap();
     let reader = Arc::new(Projection(Mutex::new(Some(projected.clone()))));
-    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter)).with_runtime_authorization(reader.clone(), None));
+    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::default())).with_runtime_authorization(reader.clone(), None));
     let backend: Arc<dyn CapabilityPolicyBackend> = policy();
     let catalog = |routes: Arc<PluginRouteBook>, bundle: bool| {
         let ctx = ctx.clone();
@@ -206,7 +206,7 @@ pub(super) async fn ui_catalog_selects_contribution_variants_per_client_descript
 
     // Web bundles switched off: only declarative variants, whatever the client offers.
     let declarative = Arc::new(
-        PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter))
+        PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::default()))
             .with_runtime_authorization(reader.clone(), None)
             .with_web_bundles(false),
     );
@@ -291,7 +291,7 @@ pub(super) async fn bundle_catalog(
         BundleRuntime, ClientUiDescriptor, UiCatalog, engine_vocabulary,
     };
     let ctx = identity(SignedActorType::User);
-    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter)).with_runtime_authorization(reader, None));
+    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::default())).with_runtime_authorization(reader, None));
     let backend: Arc<dyn CapabilityPolicyBackend> = policy();
     let descriptor = ClientUiDescriptor::new(
         &engine_vocabulary(),
@@ -492,7 +492,7 @@ pub(super) async fn ui_catalog_query_operations_are_only_authorized_signed_queri
             .insert(format!("example.echo.{id}"));
     }
     let reader = Arc::new(Projection(Mutex::new(Some(projected))));
-    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter)).with_runtime_authorization(reader, None));
+    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::default())).with_runtime_authorization(reader, None));
     let backend_config = policy();
     backend_config.set_tenant_capability("app-a", "example.echo.stopped", false);
     let backend: Arc<dyn CapabilityPolicyBackend> = backend_config.clone();
@@ -548,7 +548,7 @@ pub(super) async fn scan_catalog_authorizes_its_resolver_without_an_observe_acti
         .approved_operations
         .insert("example.echo.resolve".into());
     let reader = Arc::new(Projection(Mutex::new(Some(projected))));
-    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter)).with_runtime_authorization(reader, None));
+    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::default())).with_runtime_authorization(reader, None));
     let backend_config = policy();
     let backend: Arc<dyn CapabilityPolicyBackend> = backend_config.clone();
     let mut request = command();
@@ -646,7 +646,7 @@ pub(super) async fn native_catalog_exposes_only_approved_transient_commands() {
             .insert(format!("example.echo.{id}"));
     }
     let reader = Arc::new(Projection(Mutex::new(Some(projected.clone()))));
-    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter)).with_runtime_authorization(reader.clone(), None));
+    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::default())).with_runtime_authorization(reader.clone(), None));
     let backend_config = policy();
     backend_config.set_tenant_capability("app-a", "example.echo.stopped", false);
     let backend: Arc<dyn CapabilityPolicyBackend> = backend_config;
@@ -706,7 +706,7 @@ pub(super) async fn ui_catalog_lists_the_authorized_transient_operations() {
         .approved_operations
         .insert("example.echo.pay".into());
     let reader = Arc::new(Projection(Mutex::new(Some(projected))));
-    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter)).with_runtime_authorization(reader, None));
+    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::default())).with_runtime_authorization(reader, None));
     let backend: Arc<dyn CapabilityPolicyBackend> = policy();
     let mut request = command();
     request.capability_id = flare_im_core_capability_core::plugin::ui::UI_CATALOG_OPERATION.into();
@@ -756,7 +756,7 @@ pub(super) async fn a_closed_feature_drops_the_page_actions_targeting_its_operat
             .insert(operation.into());
     }
     let reader = Arc::new(Projection(Mutex::new(None)));
-    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter)).with_runtime_authorization(reader.clone(), None));
+    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::default())).with_runtime_authorization(reader.clone(), None));
     let mut request = command();
     request.capability_id = flare_im_core_capability_core::plugin::ui::UI_CATALOG_OPERATION.into();
     request.payload = Some(catalog_payload(false));
@@ -823,7 +823,7 @@ pub(super) async fn projection_issued_ahead_of_core_clock_keeps_plugins_in_effec
     request.capability_id = flare_im_core_capability_core::plugin::ui::UI_CATALOG_OPERATION.into();
     request.payload = Some(catalog_payload(false));
     let reader = Arc::new(Projection(Mutex::new(Some(value.clone()))));
-    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter)).with_runtime_authorization(reader, None));
+    let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::default())).with_runtime_authorization(reader, None));
     let catalog = dispatch_remote(&ctx, &request, &routes, &backend, Duration::from_secs(1))
         .await
         .unwrap();
@@ -932,7 +932,7 @@ pub(super) async fn catalog_cross_plugin_pages_require_an_enabled_approved_desti
                 .validate(chrono::Utc::now().timestamp_millis())
                 .unwrap();
             let reader = Arc::new(Projection(Mutex::new(Some(projected))));
-            let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter)).with_runtime_authorization(reader, None));
+            let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::default())).with_runtime_authorization(reader, None));
             let backend = policy();
             if blocked == "switch" {
                 backend.set_tenant_capability("app-a", "example.peer.run", false);

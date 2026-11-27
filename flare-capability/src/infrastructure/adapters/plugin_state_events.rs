@@ -8,9 +8,9 @@
 //! (`kid=capability`, never resolved by a legacy Cell key). Orchestrator accepts shared state from
 //! that context only, never from unsigned `x-actor-type` metadata.
 use crate::domain::repository::plugin_state::PluginStateEventSink;
-use crate::infrastructure::capability::plugin_channel::resolve_plugin_channel;
 use flare_grpc_proto::message::ExecuteEventRequest;
 use flare_grpc_proto::message::message_event_service_client::MessageEventServiceClient;
+use flare_im_core_service_kit::discovery::GrpcChannelResolver;
 use flare_im_core_service_kit::plugin_platform::{STATE_PUBLISH_ROLE, STATE_PUBLISHER_ID};
 use flare_im_server_runtime::error::{FlareError, Result};
 use flare_im_server_runtime::{SignedActorType, SignedContextIdentity, SignedContextSigner};
@@ -24,6 +24,8 @@ pub const PLUGIN_STATE_ACTOR: &str = STATE_PUBLISHER_ID;
 const CALL_TIMEOUT: Duration = Duration::from_secs(5);
 
 pub struct GrpcPluginStateEvents {
+    /// The process's gRPC channel resolver.
+    pub channels: Arc<GrpcChannelResolver>,
     /// `http(s)://` or `discovery://` authority of Orchestrator.
     pub authority: String,
     /// Capability's own context key (`FLARE_CORE_CAPABILITY_CTX_PRIVATE_KEY`, `kid=capability`).
@@ -67,7 +69,9 @@ impl PluginStateEventSink for GrpcPluginStateEvents {
             .signer
             .sign(&publisher_identity(tenant_id))
             .map_err(|_| FlareError::system("plugin state context could not be signed"))?;
-        let channel = resolve_plugin_channel(&self.authority)
+        let channel = self
+            .channels
+            .resolve(&self.authority)
             .await
             .map_err(|error| FlareError::system(format!("orchestrator unavailable: {error}")))?;
         let mut request = tonic::Request::new(ExecuteEventRequest {

@@ -144,6 +144,7 @@ async fn configured_static_online_port_receives_actual_tonic_request() {
         Arc::new(ConnectionRegistry::new()),
         "0".into(),
         crate::infrastructure::connection_context::test_signer(),
+        Default::default(),
     )
     .with_static_online_endpoint(endpoint);
     let mut client = repository

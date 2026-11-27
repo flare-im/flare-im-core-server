@@ -15,8 +15,8 @@ use flare_grpc_proto::capability::hook_plugin_service_server::{
 };
 use flare_grpc_proto::{GenericRequest, GenericResponse};
 use flare_im_core_service_kit::discovery::{
-    StaticChannelPolicy, connect_static_channel_lazy_with, invalidate_static_channel,
-    invalidate_static_channel_on_transport_failure, is_transport_failure, resolve_grpc_channel,
+    GrpcChannelResolver, StaticChannelPolicy, connect_static_channel_lazy_with,
+    is_transport_failure,
 };
 use hyper_util::rt::TokioIo;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -295,7 +295,8 @@ async fn transport_failures_drop_the_cached_static_channel_but_server_statuses_d
         listener.local_addr().unwrap()
     };
     let authority = format!("http://{closed}");
-    let channel = resolve_grpc_channel(&authority).await.unwrap();
+    let resolver = GrpcChannelResolver::new();
+    let channel = resolver.resolve(&authority).await.unwrap();
     let status = HookPluginServiceClient::new(channel)
         .call(GenericRequest::default())
         .await
@@ -304,25 +305,23 @@ async fn transport_failures_drop_the_cached_static_channel_but_server_statuses_d
     assert!(!is_transport_failure(&Status::unavailable(
         "returned by the server"
     )));
-    assert!(!invalidate_static_channel_on_transport_failure(
+    assert!(!resolver.invalidate_static_channel_on_transport_failure(
         &authority,
         &Status::unavailable("returned by the server")
     ));
-    assert!(invalidate_static_channel_on_transport_failure(
-        &authority, &status
-    ));
-    assert!(!invalidate_static_channel_on_transport_failure(
-        "discovery://policy-hook",
-        &status
-    ));
+    assert!(resolver.invalidate_static_channel_on_transport_failure(&authority, &status));
+    assert!(
+        !resolver
+            .invalidate_static_channel_on_transport_failure("discovery://policy-hook", &status)
+    );
 
     // 丢弃之后再解析，得到的是新通道：对端起来后第一次调用就成功。
     let server = RunningServer::start("fresh").await;
     let authority = format!("http://{}", server.addr);
-    let stale = resolve_grpc_channel(&authority).await.unwrap();
+    let stale = resolver.resolve(&authority).await.unwrap();
     assert_eq!(call(&stale).await.as_deref(), Ok("fresh"));
-    invalidate_static_channel(&authority);
-    let fresh = resolve_grpc_channel(&authority).await.unwrap();
+    resolver.invalidate_static_channel(&authority);
+    let fresh = resolver.resolve(&authority).await.unwrap();
     assert_eq!(call(&fresh).await.as_deref(), Ok("fresh"));
     server.stop().await;
 }

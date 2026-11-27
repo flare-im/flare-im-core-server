@@ -54,11 +54,14 @@ async fn reader(verifier: SignedContextVerifier) -> Channel {
         None,
         None,
     ));
-    let handler =
-        StorageReaderGrpcHandler::new(Arc::new(MessageStorageQueryHandler::new(storage)), None)
-            .await
-            .unwrap()
-            .with_head_readers(Some(verifier.clone()), Default::default());
+    let handler = StorageReaderGrpcHandler::new(
+        Arc::new(MessageStorageQueryHandler::new(storage)),
+        None,
+        Default::default(),
+    )
+    .await
+    .unwrap()
+    .with_head_readers(Some(verifier.clone()), Default::default());
     let layer = SignedIdentityLayer::new(verifier);
     let incoming = TcpIncoming::bind("127.0.0.1:0".parse().unwrap()).unwrap();
     let port = incoming.local_addr().unwrap().port();

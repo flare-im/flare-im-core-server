@@ -25,6 +25,7 @@ use crate::infrastructure::convert::{
 };
 use flare_im_core_contracts::seq::extract_seq_from_message;
 use flare_im_core_service_kit::audit_effects::durable::StaffAudit;
+use flare_im_core_service_kit::discovery::GrpcChannelResolver;
 use flare_im_core_service_kit::roster_policy::{
     check_channels, endpoint_from_env, trusted_internal_reader,
 };
@@ -50,6 +51,8 @@ where
     /// 部署信任的业务集成服务身份（`FLARE_CORE_TRUSTED_INTEGRATION_PRINCIPALS`），可读会话头。
     trusted_integrations: TrustedIntegrationPrincipals,
     roster_policy_endpoint: Option<String>,
+    /// 进程级 gRPC 通道解析器（连名册策略服务）。
+    channels: Arc<GrpcChannelResolver>,
 }
 
 impl<M> StorageReaderGrpcHandler<M>
@@ -59,6 +62,7 @@ where
     pub async fn new(
         query_handler: Arc<MessageStorageQueryHandler<M>>,
         staff_verifier: Option<SignedContextVerifier>,
+        channels: Arc<GrpcChannelResolver>,
     ) -> flare_im_server_runtime::error::Result<Self> {
         Ok(Self {
             query_handler,
@@ -66,6 +70,7 @@ where
             head_verifier: None,
             trusted_integrations: TrustedIntegrationPrincipals::default(),
             roster_policy_endpoint: endpoint_from_env(),
+            channels,
         })
     }
 
@@ -168,9 +173,14 @@ where
         channels.sort_unstable();
         channels.dedup();
         channels.retain(|channel| !channel.is_empty());
-        let visibility = check_channels(self.roster_policy_endpoint.as_deref(), ctx, &channels)
-            .await
-            .unwrap_or_default();
+        let visibility = check_channels(
+            &self.channels,
+            self.roster_policy_endpoint.as_deref(),
+            ctx,
+            &channels,
+        )
+        .await
+        .unwrap_or_default();
         for (channel, message) in system_messages {
             protect_group_notice(
                 message,

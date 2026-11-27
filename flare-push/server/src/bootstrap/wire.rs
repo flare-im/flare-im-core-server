@@ -44,6 +44,7 @@ pub struct ApplicationContext {
 async fn build_notify_gate(
     config: &PushServerConfig,
     metrics: Arc<PushServerMetrics>,
+    channels: &Arc<flare_im_core_service_kit::discovery::GrpcChannelResolver>,
 ) -> Result<Option<(Arc<NotifyGate>, Arc<NotifyWaves>)>> {
     let settings = &config.notify;
     if !settings.enabled {
@@ -61,8 +62,9 @@ async fn build_notify_gate(
     );
     let fallback = Arc::new(MemoryGateStore::fallback());
     let policy = Arc::new(settings.policy());
-    let user_settings =
-        CachedUserNotifySettings::new(Arc::new(ConversationUserNotifySettings::new()));
+    let user_settings = CachedUserNotifySettings::new(Arc::new(
+        ConversationUserNotifySettings::new(Arc::clone(channels)),
+    ));
     let mut gate = NotifyGate::new(store.clone(), fallback.clone(), policy.clone())
         .with_settings(Arc::new(user_settings))
         .with_metrics(metrics.clone());
@@ -105,16 +107,23 @@ pub async fn initialize(
     };
 
     let publisher = Arc::new(build_push_publisher(&config).await?);
+    // 进程级 gRPC 通道解析器：在线状态、会话与 Storage Reader 读取共用。
+    let channels = Arc::new(flare_im_core_service_kit::discovery::GrpcChannelResolver::new());
     let online_status = Arc::new(
-        OnlineStatusService::new(OnlineStatusSettings {
-            backend: config.online_status_backend.clone(),
-            redis_url: config.redis_url.clone(),
-            online_service_endpoint: config.online_service_endpoint.clone(),
-            default_tenant_id: config.default_tenant_id.clone(),
-        })
+        OnlineStatusService::new(
+            OnlineStatusSettings {
+                backend: config.online_status_backend.clone(),
+                redis_url: config.redis_url.clone(),
+                online_service_endpoint: config.online_service_endpoint.clone(),
+                default_tenant_id: config.default_tenant_id.clone(),
+            },
+            Arc::clone(&channels),
+        )
         .await?,
     );
-    let policy = Arc::new(crate::infrastructure::ConversationNotifyPolicy::new());
+    let policy = Arc::new(crate::infrastructure::ConversationNotifyPolicy::new(
+        Arc::clone(&channels),
+    ));
     // 设备推送绑定：直读 Proxy 登记的绑定表，前面加一层进程内缓存。
     let device_bindings = Arc::new(CachedDeviceBindings::new(Arc::new(
         RedisDeviceBindingRegistry::connect(
@@ -125,7 +134,7 @@ pub async fn initialize(
         .await?,
     )));
     let metrics = Arc::new(PushServerMetrics::new());
-    let notify = build_notify_gate(&config, metrics.clone()).await?;
+    let notify = build_notify_gate(&config, metrics.clone(), &channels).await?;
     let mut route_handler = PushRouterHandler::new(
         online_status.clone(),
         online_status,
@@ -134,9 +143,11 @@ pub async fn initialize(
     )
     // 同一个实现同时提供通知偏好、成员与订阅者的枚举：读的是同一份参与者数据。
     .with_notify_policy(policy)
-    .with_message_lookup(Arc::new(StorageMessageLookup::new()))
+    .with_message_lookup(Arc::new(StorageMessageLookup::new(Arc::clone(&channels))))
     // 网关失联的交接不带未确认条目，补提示范围向会话服务问。
-    .with_recent_conversations(Arc::new(ConversationRecentUnread::new()))
+    .with_recent_conversations(Arc::new(ConversationRecentUnread::new(Arc::clone(
+        &channels,
+    ))))
     .with_metrics(metrics)
     .with_trace(push_trace_recorder(&config))
     .with_conversation_ping_coalesce_window(Duration::from_millis(

@@ -24,9 +24,7 @@ use flare_im_core_contracts::service_names::{MESSAGE_INGEST, MESSAGE_ORCHESTRATO
 use flare_im_core_contracts::tenant::normalize_tenant_id;
 use flare_im_core_service_kit::ServiceClient;
 use flare_im_core_service_kit::config::ServicesConfig;
-use flare_im_core_service_kit::discovery::{
-    invalidate_static_channel_on_transport_failure, is_transport_failure, resolve_grpc_channel,
-};
+use flare_im_core_service_kit::discovery::{GrpcChannelResolver, is_transport_failure};
 use flare_im_server_runtime::error::Result;
 use flare_im_server_runtime::{SignedActorType, VerifiedContext, set_signed_context_token};
 
@@ -74,8 +72,11 @@ impl BusinessGrpcClients {
 
     /// 静态地址的客户端：通道取自 service-kit 的静态通道（建连上限 2 s、HTTP/2 探活，见
     /// [`flare_im_core_service_kit::discovery::StaticChannelPolicy`]），构造时不连下游。
-    async fn from_static_authority(authority: &str) -> Result<Self> {
-        let channel = resolve_grpc_channel(authority).await.map_err(|e| {
+    async fn from_static_authority(
+        channels: &GrpcChannelResolver,
+        authority: &str,
+    ) -> Result<Self> {
+        let channel = channels.resolve(authority).await.map_err(|e| {
             map_infra_error(
                 std::io::Error::new(std::io::ErrorKind::InvalidInput, e),
                 ErrorCode::NetworkError,
@@ -165,12 +166,15 @@ pub struct MessageForwarder {
     discovery_failures: Arc<RwLock<HashMap<String, CachedDiscoveryFailure>>>,
     /// 发现失败后的冷却时长（避免连续失败时创建大量 discover 任务）
     discovery_failure_cooldown: Duration,
+    /// 进程级 gRPC 通道解析器（静态业务端点的通道缓存）。
+    channels: Arc<GrpcChannelResolver>,
 }
 
 impl MessageForwarder {
     /// 创建新的消息转发服务
-    pub fn new(default_tenant_id: String) -> Self {
+    pub fn new(default_tenant_id: String, channels: Arc<GrpcChannelResolver>) -> Self {
         Self {
+            channels,
             business_clients: Arc::new(RwLock::new(HashMap::new())),
             default_tenant_id,
             max_cache_size: 100,                         // 最多缓存 100 个客户端
@@ -336,7 +340,8 @@ impl MessageForwarder {
             .await
             .remove(&Self::cache_key(svid, endpoint));
         if let Some(authority) = clients.static_authority.as_deref() {
-            invalidate_static_channel_on_transport_failure(authority, status);
+            self.channels
+                .invalidate_static_channel_on_transport_failure(authority, status);
         }
         debug!(
             svid,
@@ -355,16 +360,20 @@ impl MessageForwarder {
     ) -> Result<BusinessGrpcClients> {
         // 特殊处理：如果 SVID 是 svid.im，使用调用方指定的内部 IM 服务名
         if svid == svid::IM {
-            return Self::create_im_clients(endpoint).await;
+            return self.create_im_clients(endpoint).await;
         }
 
         // 其他业务系统：判断 endpoint 是服务名还是 URL
         let channel = if endpoint.starts_with("http://") || endpoint.starts_with("https://") {
             // 直接 URL
-            return BusinessGrpcClients::from_static_authority(endpoint).await;
+            return BusinessGrpcClients::from_static_authority(&self.channels, endpoint).await;
         } else if endpoint.contains(':') && !endpoint.contains('.') {
             // host:port 格式
-            return BusinessGrpcClients::from_static_authority(&format!("http://{endpoint}")).await;
+            return BusinessGrpcClients::from_static_authority(
+                &self.channels,
+                &format!("http://{endpoint}"),
+            )
+            .await;
         } else {
             // 服务名（通过服务发现，支持 SVID 过滤）
             Self::discovered_channel(endpoint, svid).await?
@@ -374,7 +383,7 @@ impl MessageForwarder {
     }
 
     /// svid.im：经服务发现（带 svid 标签过滤）找调用方指定的内部 IM 服务；没有注册中心时走静态端点。
-    async fn create_im_clients(endpoint: &str) -> Result<BusinessGrpcClients> {
+    async fn create_im_clients(&self, endpoint: &str) -> Result<BusinessGrpcClients> {
         use flare_im_core_service_kit::config::app_config;
         use flare_im_core_service_kit::discovery::create_discover_from_registry_config_with_filters;
 
@@ -424,7 +433,8 @@ impl MessageForwarder {
                         ),
                     )
                 })?;
-            return BusinessGrpcClients::from_static_authority(&static_endpoint).await;
+            return BusinessGrpcClients::from_static_authority(&self.channels, &static_endpoint)
+                .await;
         };
 
         let mut service_client = ServiceClient::new(discover);
@@ -1058,7 +1068,6 @@ mod business_channel_tests {
         SendCustomDataRequest, SendCustomDataResponse, SendSystemMessageRequest,
         SendSystemMessageResponse,
     };
-    use flare_im_core_service_kit::discovery::is_static_channel_cached;
     use tokio::net::TcpListener;
     use tokio::sync::oneshot;
     use tonic::{Request, Response, Status};
@@ -1135,7 +1144,7 @@ mod business_channel_tests {
     /// 5 分钟，下游换地址后只能等缓存过期。
     #[tokio::test]
     async fn static_business_clients_are_dropped_after_transport_failure_only() {
-        let forwarder = MessageForwarder::new("0".to_string());
+        let forwarder = MessageForwarder::new("0".to_string(), Default::default());
         let (addr, stop, task) = start_fake_ingest().await;
         let authority = format!("http://{addr}");
         let svid = "svid.test";
@@ -1149,7 +1158,7 @@ mod business_channel_tests {
             Some(authority.as_str())
         );
         assert!(
-            is_static_channel_cached(&authority),
+            forwarder.channels.is_static_channel_cached(&authority),
             "static business endpoint must use the service-kit static channel"
         );
 
@@ -1165,7 +1174,7 @@ mod business_channel_tests {
                 .forget_clients_after_failure(svid, &authority, &clients, &rejected)
                 .await
         );
-        assert!(is_static_channel_cached(&authority));
+        assert!(forwarder.channels.is_static_channel_cached(&authority));
         assert!(
             forwarder
                 .business_clients
@@ -1189,7 +1198,7 @@ mod business_channel_tests {
                 .forget_clients_after_failure(svid, &authority, &clients, &failed)
                 .await
         );
-        assert!(!is_static_channel_cached(&authority));
+        assert!(!forwarder.channels.is_static_channel_cached(&authority));
         assert!(
             !forwarder
                 .business_clients

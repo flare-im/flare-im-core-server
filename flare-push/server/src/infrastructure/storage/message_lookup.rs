@@ -36,14 +36,17 @@ fn is_message_at(message: &Message, seq: u64) -> bool {
     message.conversation_seq == 0 || message.conversation_seq == seq
 }
 
-#[derive(Default)]
 pub struct StorageMessageLookup {
+    channels: Arc<flare_im_core_service_kit::discovery::GrpcChannelResolver>,
     channel: Arc<Mutex<Option<Channel>>>,
 }
 
 impl StorageMessageLookup {
-    pub fn new() -> Self {
-        Self::default()
+    pub fn new(channels: Arc<flare_im_core_service_kit::discovery::GrpcChannelResolver>) -> Self {
+        Self {
+            channels,
+            channel: Arc::default(),
+        }
     }
 
     async fn client(&self) -> Result<StorageReaderServiceClient<Channel>, FlareError> {
@@ -53,11 +56,11 @@ impl StorageMessageLookup {
         }
         let name = get_service_name(STORAGE_READER);
         let fallback = flare_im_core_service_kit::discovery::default_static_grpc_fallback(&name);
-        let channel = flare_im_core_service_kit::discovery::connect_grpc_channel_with_fallback(
-            &name, fallback,
-        )
-        .await
-        .map_err(|e| unavailable(format!("connect {name}: {e}")))?;
+        let channel = self
+            .channels
+            .connect_with_fallback(&name, fallback)
+            .await
+            .map_err(|e| unavailable(format!("connect {name}: {e}")))?;
         *guard = Some(channel.clone());
         Ok(StorageReaderServiceClient::new(channel))
     }

@@ -60,6 +60,7 @@ impl<A: ConversationAdapters> ConversationGrpcHandler<A> {
         }
         let visibility = visibility_or_closed(
             check_channels(
+                &self.channels,
                 self.roster_policy_endpoint.as_deref(),
                 ctx,
                 std::slice::from_ref(&channel_id),
@@ -107,7 +108,13 @@ impl<A: ConversationAdapters> ConversationGrpcHandler<A> {
         // Summaries remain available when the policy provider is unreachable.
         // Only an explicit unmanaged answer permits local roster disclosure.
         let visibility = visibility_or_closed(
-            check_channels(self.roster_policy_endpoint.as_deref(), ctx, &ids).await,
+            check_channels(
+                &self.channels,
+                self.roster_policy_endpoint.as_deref(),
+                ctx,
+                &ids,
+            )
+            .await,
             ids.len(),
         );
         for row in rows.iter_mut().filter(|row| {

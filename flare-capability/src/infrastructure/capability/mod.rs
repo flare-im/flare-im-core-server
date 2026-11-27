@@ -9,7 +9,5 @@ pub mod builtin;
 pub mod dispatch;
 pub mod registration;
 
-pub(crate) mod plugin_channel;
-
 pub use dispatch::{DispatchRateLimiter, RecipientResolverRuntime};
 pub use registration::{CapabilityExtensionRegistry, InMemoryCapabilityGrants, RegistryInner};

@@ -55,7 +55,11 @@ pub async fn initialize(
     // 2. 构建媒体服务
     let usage = flare_im_core_usage::UsageReporter::from_env("flare-media").await?;
     let reader =
-        crate::infrastructure::message_attachment_reader::Reader::from_environment().await?;
+        crate::infrastructure::message_attachment_reader::Reader::from_environment(Arc::new(
+            // 进程级 gRPC 通道解析器。
+            flare_im_core_service_kit::discovery::GrpcChannelResolver::new(),
+        ))
+        .await?;
     let (media_service, audit_pool) = build_media_service(&media_config, usage.recorder(), reader)
         .await
         .context("Failed to build media service")?;

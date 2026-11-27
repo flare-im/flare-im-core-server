@@ -36,7 +36,11 @@ pub async fn initialize(
         .clone()
         .map(normalize_tenant_id)
         .unwrap_or_else(|| "0".to_string());
-    let message_forwarder = Arc::new(MessageForwarder::new(default_tenant_id));
+    // 进程级 gRPC 通道解析器：Route 只经转发器按 authority 取通道。
+    let message_forwarder = Arc::new(MessageForwarder::new(
+        default_tenant_id,
+        Arc::new(flare_im_core_service_kit::discovery::GrpcChannelResolver::new()),
+    ));
 
     let flow_controller = Arc::new(flow_controller(&route_config)?);
     let ack_to_push_proxy = AckToPushProxyForwarder::new(message_forwarder.clone());

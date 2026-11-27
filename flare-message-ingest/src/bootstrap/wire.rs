@@ -560,7 +560,9 @@ async fn build_hook_runtime(
     static_registry_mode: bool,
 ) -> Result<(Arc<HookDispatcher>, HookBackgroundTasks)> {
     let registry = HookRegistry::new();
-    let factory = Arc::new(DefaultHookFactory::new().map_err(|e| {
+    // 进程级通道解析器：本服务只有 gRPC Hook 按 authority 取通道。
+    let channels = Arc::new(flare_im_core_service_kit::discovery::GrpcChannelResolver::new());
+    let factory = Arc::new(DefaultHookFactory::new(channels).map_err(|e| {
         flare_im_server_runtime::error::FlareError::system(format!("hook DefaultHookFactory: {e}"))
     })?);
 

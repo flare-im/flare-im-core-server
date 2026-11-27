@@ -18,15 +18,21 @@ use flare_im_server_runtime::error::grpc::decode_error_detail;
 use crate::domain::capability::{
     CapabilityError, PluginCall, PluginInvocationPort, PluginRefusal, PluginReply, Result,
 };
-use crate::infrastructure::capability::plugin_channel::resolve_plugin_channel;
+use flare_im_core_service_kit::discovery::GrpcChannelResolver;
 
-pub struct PluginInvocationGrpcAdapter;
+/// Invokes plugins over gRPC through the process's channel resolver.
+#[derive(Default)]
+pub struct PluginInvocationGrpcAdapter {
+    pub channels: std::sync::Arc<GrpcChannelResolver>,
+}
 
 #[async_trait::async_trait]
 impl PluginInvocationPort for PluginInvocationGrpcAdapter {
     async fn invoke(&self, call: &PluginCall<'_>, timeout: Duration) -> Result<PluginReply> {
         let payload = build_request_payload(&call.payload);
-        let channel = resolve_plugin_channel(call.grpc_authority)
+        let channel = self
+            .channels
+            .resolve(call.grpc_authority)
             .await
             .map_err(|error| {
                 tracing::warn!(stage = "channel", "plugin invocation transport unavailable");

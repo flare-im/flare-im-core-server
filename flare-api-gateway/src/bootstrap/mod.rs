@@ -153,10 +153,16 @@ async fn connect_downstream(
     // 每次下游调用（含排队等客户端锁）都按 GRPC_REQUEST_TIMEOUT_SECS 限时，超时回可重试的
     // 503/504；以前只有设备推送令牌接口限时，其余下游卡住时请求一直挂着。
     let request_timeout = Duration::from_secs(settings.grpc.request_timeout_secs);
+    // 进程级 gRPC 通道解析器：下游客户端与设备推送令牌接口共用。
+    let channels = Arc::new(flare_im_core_service_kit::discovery::GrpcChannelResolver::new());
     let clients = Arc::new(
-        GrpcClients::new(Arc::new(app_config.clone()), &settings.grpc)
-            .await?
-            .with_request_timeout(request_timeout),
+        GrpcClients::new(
+            Arc::new(app_config.clone()),
+            &settings.grpc,
+            Arc::clone(&channels),
+        )
+        .await?
+        .with_request_timeout(request_timeout),
     );
     info!(
         request_timeout_secs = settings.grpc.request_timeout_secs,
@@ -165,7 +171,7 @@ async fn connect_downstream(
 
     // 设备推送令牌接口直连 Push Proxy 的静态地址（惰性连接，不阻塞启动）。
     let push_proxy_url = push_proxy_url_from_env();
-    let push_tokens = PushTokenClient::connect_lazy(&push_proxy_url, request_timeout)
+    let push_tokens = PushTokenClient::connect_lazy(&push_proxy_url, request_timeout, channels)
         .map_err(flare_im_server_runtime::error::FlareError::system)?;
     info!(push_proxy_url = %push_proxy_url, "device push token endpoint uses static Push Proxy address");
     Ok((clients, push_tokens))

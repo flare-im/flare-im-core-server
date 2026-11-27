@@ -679,6 +679,7 @@ mod disconnect_tests {
             Arc::new(
                 crate::infrastructure::adapters::ConversationReadGrpcPool::new(
                     crate::infrastructure::connection_context::test_signer(),
+                    Default::default(),
                 ),
             ),
             crate::domain::service::delivery_watch::testing::detached(),

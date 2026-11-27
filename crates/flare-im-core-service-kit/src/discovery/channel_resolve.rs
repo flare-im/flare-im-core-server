@@ -9,7 +9,6 @@ use super::ServiceClient;
 use dashmap::DashMap;
 use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::rt::TokioIo;
-use once_cell::sync::Lazy;
 use tokio::net::TcpStream;
 use tokio::sync::Mutex;
 use tonic::codegen::http::Uri;
@@ -46,22 +45,9 @@ pub fn default_static_grpc_fallback(service_name: &str) -> &'static str {
     }
 }
 
-/// 带超时的 `ServiceClient::get_channel`（避免对未注册下游无限等待）。
-pub async fn get_discovered_channel_with_timeout(
-    service_name: &str,
-    client: &mut ServiceClient,
-) -> Result<Channel, String> {
-    discovery_channel_with_timeout(service_name, client).await
-}
-
 /// 发现解析超时（与 capability 插件调用对齐）。
 pub const DISCOVERY_CHANNEL_TIMEOUT: Duration = Duration::from_secs(10);
 
-static DISCOVERY_CLIENT_CACHE: Lazy<DashMap<String, Arc<Mutex<ServiceClient>>>> =
-    Lazy::new(DashMap::new);
-static STATIC_CHANNEL_CACHE: Lazy<DashMap<String, CachedStaticChannel>> = Lazy::new(DashMap::new);
-/// When each route was last dropped by [`forget_route_after_failure`].
-static ROUTE_FORGOTTEN_AT: Lazy<DashMap<String, std::time::Instant>> = Lazy::new(DashMap::new);
 /// 同一路由两次丢弃之间至少隔这么久：故障期间每个调用都失败，不必每次都重建通道或发现客户端。
 pub const ROUTE_FORGET_INTERVAL: Duration = Duration::from_secs(1);
 
@@ -69,7 +55,7 @@ pub const ROUTE_FORGET_INTERVAL: Duration = Duration::from_secs(1);
 ///
 /// tonic 通道的连接由建通道时所在运行时上的 worker 任务驱动。那个运行时关闭后，经这条通道的每次
 /// 调用都在发出前失败（`Service was not ready`，状态不带传输层 source，
-/// [`invalidate_static_channel_on_transport_failure`] 不会丢弃它），缓存却一直把它交出去。标记任务与
+/// [`GrpcChannelResolver::invalidate_static_channel_on_transport_failure`] 不会丢弃它），缓存却一直把它交出去。标记任务与
 /// worker 同在那个运行时上、随它一起被丢弃：查缓存时标记已不在，就在调用方的运行时上为该地址新建
 /// 通道。条目被移除或替换时标记任务随之结束。
 struct CachedStaticChannel {
@@ -221,180 +207,212 @@ pub fn is_transport_failure(status: &tonic::Status) -> bool {
     std::error::Error::source(status).is_some()
 }
 
-fn resolve_static_channel(grpc_authority: &str) -> Result<Channel, String> {
-    if let Some(cached) = STATIC_CHANNEL_CACHE.get(grpc_authority)
-        && cached.usable()
-    {
-        return Ok(cached.channel.clone());
-    }
-    let endpoint = normalize_static_authority(grpc_authority)?;
-    let channel = connect_static_channel_lazy(&endpoint)?;
-    STATIC_CHANNEL_CACHE.insert(
-        grpc_authority.to_string(),
-        CachedStaticChannel::new(channel.clone()),
-    );
-    Ok(channel)
-}
-
-/// 某个静态地址当前是否有缓存的通道（供观测与测试：确认调用方走的是本模块的静态通道，以及
-/// 传输层失败后缓存已被丢弃）。
-pub fn is_static_channel_cached(grpc_authority: &str) -> bool {
-    STATIC_CHANNEL_CACHE.contains_key(grpc_authority)
-}
-
-/// 丢弃某个静态地址的缓存通道：下一次 [`resolve_grpc_channel`] 新建通道，重新解析名字、
-/// 新建连接，不再沿用旧通道的重连状态。`discovery://` 路由不受影响。
-pub fn invalidate_static_channel(grpc_authority: &str) {
-    STATIC_CHANNEL_CACHE.remove(grpc_authority);
-}
-
-/// 调用 `grpc_authority` 失败后调用：失败出在传输层时丢弃该静态通道（见
-/// [`invalidate_static_channel`]）；对端回的业务状态不动缓存。返回是否丢弃了。
-pub fn invalidate_static_channel_on_transport_failure(
-    grpc_authority: &str,
-    status: &tonic::Status,
-) -> bool {
-    if is_discovery_route_authority(grpc_authority) || !is_transport_failure(status) {
-        return false;
-    }
-    invalidate_static_channel(grpc_authority);
-    true
-}
-
-/// 经 `grpc_authority` 的调用没有以对端的回答结束（传输层失败，或调用方自己的超时在它报错前就
-/// 取消了它）后调用：丢弃该路由缓存的静态通道或 `discovery://` 发现客户端，下一次
-/// [`resolve_grpc_channel`] 重新解析、新建连接。
+/// 进程级 gRPC 通道解析器：持有 `discovery://` 发现客户端、静态地址通道与路由丢弃时间三份缓存。
 ///
-/// 对端重启后，发现客户端里连接失败的实例被剔除、同一实例键又不会重新插入，取通道就一直等可用实例；
-/// 调用方（例如 PreSend Hook，1 s）的超时比 [`DISCOVERY_CHANNEL_TIMEOUT`] 短，那里的清理永远轮不到，
-/// 之后每次调用都超时。同一路由每 [`ROUTE_FORGET_INTERVAL`] 至多丢弃一次。返回是否丢弃了。
-pub fn forget_route_after_failure(grpc_authority: &str) -> bool {
-    let now = std::time::Instant::now();
-    let mut due = true;
-    ROUTE_FORGOTTEN_AT
-        .entry(grpc_authority.to_owned())
-        .and_modify(|at| {
-            if now.duration_since(*at) < ROUTE_FORGET_INTERVAL {
-                due = false;
-            } else {
-                *at = now;
+/// 每个服务进程在 bootstrap / wire 里建一个，以 `Arc` 传给所有需要按 authority 取通道的调用方。
+#[derive(Default)]
+pub struct GrpcChannelResolver {
+    discovery_clients: DashMap<String, Arc<Mutex<ServiceClient>>>,
+    static_channels: DashMap<String, CachedStaticChannel>,
+    /// When each route was last dropped by [`Self::forget_route_after_failure`].
+    forgotten_at: DashMap<String, std::time::Instant>,
+}
+
+impl GrpcChannelResolver {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// 按 endpoint / authority 解析 gRPC 通道（静态或 `discovery://`）。
+    pub async fn resolve(&self, grpc_authority: &str) -> Result<Channel, String> {
+        if is_discovery_route_authority(grpc_authority) {
+            let service_name = service_name_from_discovery_route(grpc_authority)
+                .ok_or_else(|| format!("invalid discovery route: {grpc_authority}"))?;
+            return self.resolve_discovery_channel(service_name).await;
+        }
+        self.resolve_static_channel(grpc_authority)
+    }
+
+    /// 同 [`Self::resolve`]，但静态地址按给定 [`StaticChannelPolicy`] 新建懒连接通道，不进
+    /// 缓存：供启动时一次建好、自己持有通道的调用方（网关的下游客户端）按配置的建连上限连接。
+    /// `discovery://` 路由照常走服务发现，建连由发现客户端决定，不受该策略影响。
+    pub async fn resolve_with_policy(
+        &self,
+        grpc_authority: &str,
+        policy: StaticChannelPolicy,
+    ) -> Result<Channel, String> {
+        if is_discovery_route_authority(grpc_authority) {
+            return self.resolve(grpc_authority).await;
+        }
+        let endpoint = normalize_static_authority(grpc_authority)?;
+        connect_static_channel_lazy_with(&endpoint, policy, static_http_connector(policy))
+    }
+
+    /// 按逻辑服务名发现通道（等价于 `resolve(discovery://name)`）。
+    pub async fn resolve_discovered_service(&self, service_name: &str) -> Result<Channel, String> {
+        self.resolve_discovery_channel(service_name).await
+    }
+
+    /// 带超时的 `ServiceClient::get_channel`（避免对未注册下游无限等待）；失败时丢弃该服务缓存的
+    /// 发现客户端。
+    pub async fn discovered_channel_with_timeout(
+        &self,
+        service_name: &str,
+        client: &mut ServiceClient,
+    ) -> Result<Channel, String> {
+        match tokio::time::timeout(DISCOVERY_CHANNEL_TIMEOUT, client.get_channel()).await {
+            Ok(Ok(channel)) => Ok(channel),
+            Ok(Err(e)) => {
+                self.discovery_clients.remove(service_name);
+                Err(format!("discover {service_name}: {e}"))
             }
-        })
-        .or_insert(now);
-    if due {
-        match service_name_from_discovery_route(grpc_authority) {
-            Some(service) => invalidate_discovered_service(service),
-            None => invalidate_static_channel(grpc_authority),
-        }
-    }
-    due
-}
-
-async fn resolve_discovery_channel(service_name: &str) -> Result<Channel, String> {
-    if let Some(client) = DISCOVERY_CLIENT_CACHE.get(service_name) {
-        let mut guard = client.lock().await;
-        return discovery_channel_with_timeout(service_name, &mut guard).await;
-    }
-
-    let discover = create_discover(service_name)
-        .await
-        .map_err(|e| format!("create discover for {service_name}: {e}"))?
-        .ok_or_else(|| format!("service discovery not configured for {service_name}"))?;
-    let client = Arc::new(Mutex::new(ServiceClient::new(discover)));
-    DISCOVERY_CLIENT_CACHE.insert(service_name.to_string(), Arc::clone(&client));
-    let mut guard = client.lock().await;
-    discovery_channel_with_timeout(service_name, &mut guard).await
-}
-
-async fn discovery_channel_with_timeout(
-    service_name: &str,
-    client: &mut ServiceClient,
-) -> Result<Channel, String> {
-    match tokio::time::timeout(DISCOVERY_CHANNEL_TIMEOUT, client.get_channel()).await {
-        Ok(Ok(channel)) => Ok(channel),
-        Ok(Err(e)) => {
-            DISCOVERY_CLIENT_CACHE.remove(service_name);
-            Err(format!("discover {service_name}: {e}"))
-        }
-        Err(_) => {
-            DISCOVERY_CLIENT_CACHE.remove(service_name);
-            Err(format!(
-                "discover {service_name}: timeout after {}s (not registered or unreachable)",
-                DISCOVERY_CHANNEL_TIMEOUT.as_secs()
-            ))
-        }
-    }
-}
-
-/// 同 [`resolve_grpc_channel`]，但静态地址按给定 [`StaticChannelPolicy`] 新建懒连接通道，不进
-/// 共享缓存：供启动时一次建好、自己持有通道的调用方（网关的下游客户端）按配置的建连上限连接。
-/// `discovery://` 路由照常走服务发现，建连由发现客户端决定，不受该策略影响。
-pub async fn resolve_grpc_channel_with_policy(
-    grpc_authority: &str,
-    policy: StaticChannelPolicy,
-) -> Result<Channel, String> {
-    if is_discovery_route_authority(grpc_authority) {
-        return resolve_grpc_channel(grpc_authority).await;
-    }
-    let endpoint = normalize_static_authority(grpc_authority)?;
-    connect_static_channel_lazy_with(&endpoint, policy, static_http_connector(policy))
-}
-
-/// 按 endpoint / authority 解析 gRPC 通道（静态或 `discovery://`）。
-pub async fn resolve_grpc_channel(grpc_authority: &str) -> Result<Channel, String> {
-    if is_discovery_route_authority(grpc_authority) {
-        let service_name = service_name_from_discovery_route(grpc_authority)
-            .ok_or_else(|| format!("invalid discovery route: {grpc_authority}"))?;
-        return resolve_discovery_channel(service_name).await;
-    }
-    resolve_static_channel(grpc_authority)
-}
-
-/// 按逻辑服务名发现通道（等价于 `resolve_grpc_channel(discovery://name)`）。
-pub async fn resolve_discovered_service_channel(service_name: &str) -> Result<Channel, String> {
-    resolve_discovery_channel(service_name).await
-}
-
-/// 清除指定逻辑服务的发现客户端缓存（Pod 漂移 / 滚动发布后下次 RPC 重新选实例）。
-pub fn invalidate_discovered_service(service_name: &str) {
-    DISCOVERY_CLIENT_CACHE.remove(service_name);
-}
-
-/// 有注册中心则发现，否则连接静态 URI（本地开发回退）。
-pub async fn connect_grpc_channel_with_fallback(
-    service_name: &str,
-    static_fallback_uri: &str,
-) -> Result<Channel, String> {
-    if create_discover(service_name)
-        .await
-        .map_err(|e| format!("discover probe {service_name}: {e}"))?
-        .is_some()
-    {
-        match resolve_discovery_channel(service_name).await {
-            Ok(channel) => return Ok(channel),
-            Err(e) => {
-                tracing::warn!(
-                    service_name,
-                    error = %e,
-                    fallback = static_fallback_uri,
-                    "discovery failed, using static fallback"
-                );
+            Err(_) => {
+                self.discovery_clients.remove(service_name);
+                Err(format!(
+                    "discover {service_name}: timeout after {}s (not registered or unreachable)",
+                    DISCOVERY_CHANNEL_TIMEOUT.as_secs()
+                ))
             }
         }
     }
-    tokio::time::timeout(
-        DISCOVERY_CHANNEL_TIMEOUT,
-        connect_static_channel(static_fallback_uri),
-    )
-    .await
-    .map_err(|_| {
-        format!(
-            "timeout connecting to static fallback {} ({}s)",
-            static_fallback_uri,
-            DISCOVERY_CHANNEL_TIMEOUT.as_secs()
+
+    /// 有注册中心则发现，否则连接静态 URI（本地开发回退）。
+    pub async fn connect_with_fallback(
+        &self,
+        service_name: &str,
+        static_fallback_uri: &str,
+    ) -> Result<Channel, String> {
+        if create_discover(service_name)
+            .await
+            .map_err(|e| format!("discover probe {service_name}: {e}"))?
+            .is_some()
+        {
+            match self.resolve_discovery_channel(service_name).await {
+                Ok(channel) => return Ok(channel),
+                Err(e) => {
+                    tracing::warn!(
+                        service_name,
+                        error = %e,
+                        fallback = static_fallback_uri,
+                        "discovery failed, using static fallback"
+                    );
+                }
+            }
+        }
+        tokio::time::timeout(
+            DISCOVERY_CHANNEL_TIMEOUT,
+            connect_static_channel(static_fallback_uri),
         )
-    })?
-    .map_err(|e| format!("static fallback {static_fallback_uri}: {e}"))
+        .await
+        .map_err(|_| {
+            format!(
+                "timeout connecting to static fallback {} ({}s)",
+                static_fallback_uri,
+                DISCOVERY_CHANNEL_TIMEOUT.as_secs()
+            )
+        })?
+        .map_err(|e| format!("static fallback {static_fallback_uri}: {e}"))
+    }
+
+    /// 某个静态地址当前是否有缓存的通道（供观测与测试：确认调用方走的是本解析器的静态通道，以及
+    /// 传输层失败后缓存已被丢弃）。
+    pub fn is_static_channel_cached(&self, grpc_authority: &str) -> bool {
+        self.static_channels.contains_key(grpc_authority)
+    }
+
+    /// 丢弃某个静态地址的缓存通道：下一次 [`Self::resolve`] 新建通道，重新解析名字、
+    /// 新建连接，不再沿用旧通道的重连状态。`discovery://` 路由不受影响。
+    pub fn invalidate_static_channel(&self, grpc_authority: &str) {
+        self.static_channels.remove(grpc_authority);
+    }
+
+    /// 调用 `grpc_authority` 失败后调用：失败出在传输层时丢弃该静态通道（见
+    /// [`Self::invalidate_static_channel`]）；对端回的业务状态不动缓存。返回是否丢弃了。
+    pub fn invalidate_static_channel_on_transport_failure(
+        &self,
+        grpc_authority: &str,
+        status: &tonic::Status,
+    ) -> bool {
+        if is_discovery_route_authority(grpc_authority) || !is_transport_failure(status) {
+            return false;
+        }
+        self.invalidate_static_channel(grpc_authority);
+        true
+    }
+
+    /// 经 `grpc_authority` 的调用没有以对端的回答结束（传输层失败，或调用方自己的超时在它报错前就
+    /// 取消了它）后调用：丢弃该路由缓存的静态通道或 `discovery://` 发现客户端，下一次
+    /// [`Self::resolve`] 重新解析、新建连接。
+    ///
+    /// 对端重启后，发现客户端里连接失败的实例被剔除、同一实例键又不会重新插入，取通道就一直等可用实例；
+    /// 调用方（例如 PreSend Hook，1 s）的超时比 [`DISCOVERY_CHANNEL_TIMEOUT`] 短，那里的清理永远轮不到，
+    /// 之后每次调用都超时。同一路由每 [`ROUTE_FORGET_INTERVAL`] 至多丢弃一次。返回是否丢弃了。
+    pub fn forget_route_after_failure(&self, grpc_authority: &str) -> bool {
+        let now = std::time::Instant::now();
+        let mut due = true;
+        self.forgotten_at
+            .entry(grpc_authority.to_owned())
+            .and_modify(|at| {
+                if now.duration_since(*at) < ROUTE_FORGET_INTERVAL {
+                    due = false;
+                } else {
+                    *at = now;
+                }
+            })
+            .or_insert(now);
+        if due {
+            match service_name_from_discovery_route(grpc_authority) {
+                Some(service) => self.invalidate_discovered_service(service),
+                None => self.invalidate_static_channel(grpc_authority),
+            }
+        }
+        due
+    }
+
+    /// 清除指定逻辑服务的发现客户端缓存（Pod 漂移 / 滚动发布后下次 RPC 重新选实例）。
+    pub fn invalidate_discovered_service(&self, service_name: &str) {
+        self.discovery_clients.remove(service_name);
+    }
+
+    fn resolve_static_channel(&self, grpc_authority: &str) -> Result<Channel, String> {
+        if let Some(cached) = self.static_channels.get(grpc_authority)
+            && cached.usable()
+        {
+            return Ok(cached.channel.clone());
+        }
+        let endpoint = normalize_static_authority(grpc_authority)?;
+        let channel = connect_static_channel_lazy(&endpoint)?;
+        self.static_channels.insert(
+            grpc_authority.to_string(),
+            CachedStaticChannel::new(channel.clone()),
+        );
+        Ok(channel)
+    }
+
+    async fn resolve_discovery_channel(&self, service_name: &str) -> Result<Channel, String> {
+        // 先克隆出 Arc 再加锁：不能持着 DashMap 分片的读守卫去等异步锁。
+        let cached = self
+            .discovery_clients
+            .get(service_name)
+            .map(|client| Arc::clone(&client));
+        if let Some(client) = cached {
+            let mut guard = client.lock().await;
+            return self
+                .discovered_channel_with_timeout(service_name, &mut guard)
+                .await;
+        }
+
+        let discover = create_discover(service_name)
+            .await
+            .map_err(|e| format!("create discover for {service_name}: {e}"))?
+            .ok_or_else(|| format!("service discovery not configured for {service_name}"))?;
+        let client = Arc::new(Mutex::new(ServiceClient::new(discover)));
+        self.discovery_clients
+            .insert(service_name.to_string(), Arc::clone(&client));
+        let mut guard = client.lock().await;
+        self.discovered_channel_with_timeout(service_name, &mut guard)
+            .await
+    }
 }
 
 #[cfg(test)]
@@ -409,14 +427,17 @@ mod static_route_tests {
             connect_timeout: Duration::from_secs(7),
             ..StaticChannelPolicy::DEFAULT
         };
+        let resolver = GrpcChannelResolver::new();
         for authority in ["http://127.0.0.1:59871", "127.0.0.1:59872"] {
-            resolve_grpc_channel_with_policy(authority, policy)
+            resolver
+                .resolve_with_policy(authority, policy)
                 .await
                 .expect("lazy static channel");
-            assert!(!is_static_channel_cached(authority), "{authority}");
+            assert!(!resolver.is_static_channel_cached(authority), "{authority}");
         }
         assert!(
-            resolve_grpc_channel_with_policy("http://bad host", policy)
+            resolver
+                .resolve_with_policy("http://bad host", policy)
                 .await
                 .is_err()
         );
@@ -459,12 +480,14 @@ mod static_route_tests {
 
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let authority = format!("http://{}", listener.local_addr().unwrap());
+        let resolver = GrpcChannelResolver::new();
         runtime().block_on(async {
-            resolve_grpc_channel(&authority)
+            resolver
+                .resolve(&authority)
                 .await
                 .expect("lazy static channel");
         });
-        assert!(is_static_channel_cached(&authority));
+        assert!(resolver.is_static_channel_cached(&authority));
 
         runtime().block_on(async {
             listener.set_nonblocking(true).unwrap();
@@ -474,7 +497,7 @@ mod static_route_tests {
                     .add_service(HookPluginServiceServer::new(Echo))
                     .serve_with_incoming(tonic::transport::server::TcpIncoming::from(listener)),
             );
-            let channel = resolve_grpc_channel(&authority).await.unwrap();
+            let channel = resolver.resolve(&authority).await.unwrap();
             let answer = tokio::time::timeout(
                 Duration::from_secs(10),
                 HookPluginServiceClient::new(channel).call(GenericRequest {
@@ -519,14 +542,15 @@ mod static_route_tests {
             )
             .await
         };
-        let stale = resolve_grpc_channel(&authority).await.unwrap();
+        let resolver = GrpcChannelResolver::new();
+        let stale = resolver.resolve(&authority).await.unwrap();
         assert!(
             !matches!(call(stale).await, Ok(Ok(_))),
             "the dead peer never answers"
         );
-        assert!(forget_route_after_failure(&authority));
-        assert!(!is_static_channel_cached(&authority));
-        assert!(!forget_route_after_failure(&authority), "bounded");
+        assert!(resolver.forget_route_after_failure(&authority));
+        assert!(!resolver.is_static_channel_cached(&authority));
+        assert!(!resolver.forget_route_after_failure(&authority), "bounded");
 
         // The peer restarts on the same address; the old connection stays open and silent.
         acceptor.abort();
@@ -537,7 +561,7 @@ mod static_route_tests {
                 .add_service(HookPluginServiceServer::new(Echo))
                 .serve_with_incoming(tonic::transport::server::TcpIncoming::from(restarted)),
         );
-        let answer = call(resolve_grpc_channel(&authority).await.unwrap())
+        let answer = call(resolver.resolve(&authority).await.unwrap())
             .await
             .expect("the new channel answers in time")
             .expect("the restarted peer answers");

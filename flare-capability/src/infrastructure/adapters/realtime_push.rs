@@ -5,9 +5,9 @@
 use crate::domain::capability::{CapabilityError, Result};
 use crate::domain::repository::realtime_delivery::{RealtimePacket, RealtimePacketDelivery};
 use crate::infrastructure::adapters::resource_access::CAPABILITY_SERVICE_ACTOR;
-use crate::infrastructure::capability::plugin_channel::resolve_plugin_channel;
 use flare_grpc_proto::push::PushCapabilityRequest;
 use flare_grpc_proto::push::push_service_client::PushServiceClient;
+use flare_im_core_service_kit::discovery::GrpcChannelResolver;
 use flare_im_server_runtime::{SignedActorType, SignedContextIdentity, SignedContextSigner};
 use flare_proto::common::CapabilityPacket;
 use std::collections::HashMap;
@@ -20,6 +20,8 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(1);
 pub const REALTIME_PACKET_VERSION: &str = "1";
 
 pub struct GrpcRealtimePush {
+    /// The process's gRPC channel resolver.
+    pub channels: Arc<GrpcChannelResolver>,
     /// `http(s)://` or `discovery://` authority of Push Proxy `PushService`.
     pub authority: String,
     /// The Cell signer (`FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY`).
@@ -64,7 +66,9 @@ impl RealtimePacketDelivery for GrpcRealtimePush {
                 &packet.request_id,
             ))
             .map_err(unavailable)?;
-        let channel = resolve_plugin_channel(&self.authority)
+        let channel = self
+            .channels
+            .resolve(&self.authority)
             .await
             .map_err(unavailable)?;
         let mut request = tonic::Request::new(PushCapabilityRequest {

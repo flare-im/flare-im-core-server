@@ -16,6 +16,7 @@ use flare_grpc_proto::signaling::online::{
 use flare_im_core_contracts::service_names::{SIGNALING_ONLINE, get_service_name};
 use flare_im_core_contracts::tenant::normalize_tenant_id;
 use flare_im_core_service_kit::ServiceClient;
+use flare_im_core_service_kit::discovery::GrpcChannelResolver;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
 use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, set_signed_context_token,
@@ -42,6 +43,8 @@ pub struct ConnectionRepository {
     default_tenant_id: String,
     signer: SignedContextSigner,
     static_online_endpoint: Option<String>,
+    /// 进程级 gRPC 通道解析器（经注册中心发现，失败回退静态地址）。
+    channels: Arc<GrpcChannelResolver>,
 }
 
 fn static_online_fallback<'a>(service_name: &str, endpoint: Option<&'a str>) -> Option<&'a str> {
@@ -92,6 +95,7 @@ impl ConnectionRepository {
         connection_manager: Arc<dyn ConnectionRegistryPort>,
         default_tenant_id: String,
         signer: SignedContextSigner,
+        channels: Arc<GrpcChannelResolver>,
     ) -> Self {
         let service_name = get_service_name(SIGNALING_ONLINE);
         Self {
@@ -102,6 +106,7 @@ impl ConnectionRepository {
             default_tenant_id,
             signer,
             static_online_endpoint: None,
+            channels,
         }
     }
 
@@ -216,19 +221,18 @@ impl ConnectionRepository {
                 "Service client not initialized".to_string(),
             )
         })?;
-        let channel = flare_im_core_service_kit::discovery::get_discovered_channel_with_timeout(
-            &self.service_name,
-            service_client,
-        )
-        .await
-        .map_err(|e| {
-            ErrorBuilder::new(
-                ErrorCode::ServiceUnavailable,
-                "signaling online unavailable",
-            )
-            .details(format!("Failed to get channel: {}", e))
-            .build_error()
-        })?;
+        let channel = self
+            .channels
+            .discovered_channel_with_timeout(&self.service_name, service_client)
+            .await
+            .map_err(|e| {
+                ErrorBuilder::new(
+                    ErrorCode::ServiceUnavailable,
+                    "signaling online unavailable",
+                )
+                .details(format!("Failed to get channel: {}", e))
+                .build_error()
+            })?;
         tracing::trace!(service_name = %self.service_name, "ConnectionRepository: got channel from service discovery");
         let client = OnlineServiceClient::new(channel);
         *guard = Some(client.clone());

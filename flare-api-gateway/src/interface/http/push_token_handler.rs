@@ -5,6 +5,7 @@
 //! 请求体、查询串和请求头都不能指定 `user_id` / `tenant_id`：体与查询串拒收未知字段，
 //! 身份头在鉴权中间件里已被令牌主体覆盖，Push Proxy 侧的签名层也会丢弃它们。
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use axum::{
@@ -21,8 +22,7 @@ use flare_grpc_proto::push::{
     RevokeDevicePushBindingRequest,
 };
 use flare_im_core_service_kit::discovery::{
-    StaticChannelPolicy, invalidate_static_channel_on_transport_failure, resolve_grpc_channel,
-    static_grpc_endpoint,
+    GrpcChannelResolver, StaticChannelPolicy, static_grpc_endpoint,
 };
 use flare_im_server_runtime::{
     AuthenticatedPrincipal, SignedActorType, SignedContextIdentity,
@@ -54,6 +54,8 @@ const MAX_PUSH_TOKEN_LEN: usize = 4096;
 pub(crate) struct PushTokenClient {
     target: PushTokenTarget,
     request_timeout: Option<Duration>,
+    /// 进程级 gRPC 通道解析器（静态地址的通道缓存）。
+    channels: Arc<GrpcChannelResolver>,
 }
 
 #[derive(Clone)]
@@ -82,6 +84,7 @@ impl PushTokenClient {
     pub(crate) fn connect_lazy(
         url: &str,
         request_timeout: Duration,
+        channels: Arc<GrpcChannelResolver>,
     ) -> std::result::Result<Self, String> {
         let url = url.trim();
         if !(url.starts_with("http://") || url.starts_with("https://")) {
@@ -96,6 +99,7 @@ impl PushTokenClient {
         Ok(Self {
             target: PushTokenTarget::Static(url.to_string()),
             request_timeout: Some(request_timeout),
+            channels,
         })
     }
 
@@ -104,12 +108,15 @@ impl PushTokenClient {
         Self {
             target: PushTokenTarget::Channel(channel),
             request_timeout: None,
+            channels: Default::default(),
         }
     }
 
     pub(super) async fn client(&self) -> Result<PushServiceClient<Channel>> {
         match &self.target {
-            PushTokenTarget::Static(url) => resolve_grpc_channel(url)
+            PushTokenTarget::Static(url) => self
+                .channels
+                .resolve(url)
                 .await
                 .map(PushServiceClient::new)
                 .map_err(|_| {
@@ -138,7 +145,9 @@ impl PushTokenClient {
             None => rpc().await,
         };
         if let (Err(status), PushTokenTarget::Static(url)) = (&result, &self.target)
-            && invalidate_static_channel_on_transport_failure(url, status)
+            && self
+                .channels
+                .invalidate_static_channel_on_transport_failure(url, status)
         {
             debug!(code = ?status.code(), "push proxy channel dropped after transport failure");
         }
@@ -721,27 +730,32 @@ mod tests {
     #[test]
     fn invalid_static_address_is_a_startup_error() {
         let timeout = Duration::from_secs(1);
-        assert!(PushTokenClient::connect_lazy("127.0.0.1:50091", timeout).is_err());
-        assert!(PushTokenClient::connect_lazy("", timeout).is_err());
-        assert!(PushTokenClient::connect_lazy("http://bad host:1", timeout).is_err());
+        assert!(
+            PushTokenClient::connect_lazy("127.0.0.1:50091", timeout, Default::default()).is_err()
+        );
+        assert!(PushTokenClient::connect_lazy("", timeout, Default::default()).is_err());
+        assert!(
+            PushTokenClient::connect_lazy("http://bad host:1", timeout, Default::default())
+                .is_err()
+        );
     }
 
     /// 静态地址走 service-kit 的静态通道（建连上限、HTTP/2 探活），传输层失败后丢弃该地址的
     /// 通道；请求超时按 504 报。以前的懒连接通道有建连上限、没有探活，且永久复用。
     #[tokio::test]
     async fn static_push_proxy_uses_the_static_channel_and_drops_it_after_transport_failure() {
-        use flare_im_core_service_kit::discovery::is_static_channel_cached;
-
         // 一个刚关掉的回环端口：连上会被拒绝。
         let closed = {
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             listener.local_addr().unwrap()
         };
         let url = format!("http://{closed}");
-        let client = PushTokenClient::connect_lazy(&url, Duration::from_secs(2)).unwrap();
+        let client =
+            PushTokenClient::connect_lazy(&url, Duration::from_secs(2), Default::default())
+                .unwrap();
         let mut push_proxy = client.client().await.expect("lazy static channel");
         assert!(
-            is_static_channel_cached(&url),
+            client.channels.is_static_channel_cached(&url),
             "push proxy must use the service-kit static channel"
         );
         let request = tonic::Request::new(InspectDevicePushBindingRequest::default());
@@ -750,7 +764,7 @@ mod tests {
             .await
             .expect_err("nothing listens on a closed port");
         assert!(
-            !is_static_channel_cached(&url),
+            !client.channels.is_static_channel_cached(&url),
             "transport failure must drop the cached static channel"
         );
         let response = axum::response::IntoResponse::into_response(push_proxy_error(status));

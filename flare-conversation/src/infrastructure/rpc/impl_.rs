@@ -7,6 +7,7 @@ use crate::domain::repository::MessageProvider;
 use flare_grpc_proto::storage::QueryMessagesRequest;
 use flare_grpc_proto::storage::storage_reader_service_client::StorageReaderServiceClient;
 use flare_im_core_service_kit::ServiceClient;
+use flare_im_core_service_kit::discovery::GrpcChannelResolver;
 use flare_im_server_runtime::context::Context;
 use flare_im_server_runtime::error::{
     ErrorBuilder, ErrorCode, FlareError, Result, map_infra_error,
@@ -41,6 +42,7 @@ enum StorageReaderTarget {
     Discovery {
         service_name: String,
         client: Arc<Mutex<ServiceClient>>,
+        channels: Arc<GrpcChannelResolver>,
     },
 }
 
@@ -81,11 +83,13 @@ impl StorageReaderClient {
     pub fn with_service_client(
         service_name: impl Into<String>,
         service_client: ServiceClient,
+        channels: Arc<GrpcChannelResolver>,
     ) -> Self {
         Self {
             target: StorageReaderTarget::Discovery {
                 service_name: service_name.into(),
                 client: Arc::new(Mutex::new(service_client)),
+                channels,
             },
         }
     }
@@ -119,13 +123,11 @@ impl StorageReaderClient {
             StorageReaderTarget::Discovery {
                 service_name,
                 client,
+                channels,
             } => {
                 let mut client = client.lock().await;
-                let channel =
-                    flare_im_core_service_kit::discovery::get_discovered_channel_with_timeout(
-                        service_name,
-                        &mut client,
-                    )
+                let channel = channels
+                    .discovered_channel_with_timeout(service_name, &mut client)
                     .await
                     .map_err(|e| {
                         map_infra_error(
@@ -192,25 +194,23 @@ impl StorageReaderClient {
 
     /// 取一次扇出用的通道：固定地址复用首个通道，服务发现只在取通道时持锁。
     async fn recent_messages_channel(
-        discovery: Option<(String, Arc<Mutex<ServiceClient>>)>,
+        discovery: Option<(String, Arc<Mutex<ServiceClient>>, Arc<GrpcChannelResolver>)>,
         first_channel: Channel,
     ) -> Result<Channel> {
         let channel = match discovery {
             None => first_channel,
-            Some((service_name, client)) => {
+            Some((service_name, client, channels)) => {
                 let mut client = client.lock().await;
-                flare_im_core_service_kit::discovery::get_discovered_channel_with_timeout(
-                    &service_name,
-                    &mut client,
-                )
-                .await
-                .map_err(|e| {
-                    map_infra_error(
-                        e,
-                        ErrorCode::ServiceUnavailable,
-                        "get channel from service discovery",
-                    )
-                })?
+                channels
+                    .discovered_channel_with_timeout(&service_name, &mut client)
+                    .await
+                    .map_err(|e| {
+                        map_infra_error(
+                            e,
+                            ErrorCode::ServiceUnavailable,
+                            "get channel from service discovery",
+                        )
+                    })?
             }
         };
         Ok(channel)
@@ -310,7 +310,12 @@ impl MessageProvider for StorageReaderClient {
             StorageReaderTarget::Discovery {
                 service_name,
                 client,
-            } => Some((service_name.clone(), Arc::clone(client))),
+                channels,
+            } => Some((
+                service_name.clone(),
+                Arc::clone(client),
+                Arc::clone(channels),
+            )),
         };
         let ctx = ctx.clone();
 

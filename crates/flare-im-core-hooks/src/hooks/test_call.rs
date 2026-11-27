@@ -8,6 +8,7 @@ use flare_im_server_runtime::error::{ErrorCode, FlareError};
 use flare_im_server_runtime_base::context::Context;
 
 use crate::Ctx;
+use crate::discovery::GrpcChannelResolver;
 
 use super::adapters::{DefaultHookFactory, test_grpc_pre_send};
 use super::config::{HookDefinition, HookFactory, HookTransportConfig};
@@ -118,11 +119,12 @@ fn rejection_code(error: &FlareError) -> String {
 }
 
 async fn call_webhook(
+    channels: &Arc<GrpcChannelResolver>,
     definition: &HookDefinition,
     ctx: &Ctx,
     draft: &MessageDraft,
 ) -> (HookTestOutcome, String) {
-    let factory = match DefaultHookFactory::new() {
+    let factory = match DefaultHookFactory::new(Arc::clone(channels)) {
         Ok(factory) => factory,
         Err(_) => return (HookTestOutcome::Failed, "unavailable".to_string()),
     };
@@ -147,6 +149,7 @@ async fn call_webhook(
 }
 
 async fn call_grpc(
+    channels: &GrpcChannelResolver,
     definition: &HookDefinition,
     endpoint: &str,
     metadata: &std::collections::HashMap<String, String>,
@@ -155,7 +158,7 @@ async fn call_grpc(
 ) -> (HookTestOutcome, String) {
     let mut merged = definition.metadata.clone();
     merged.extend(metadata.clone());
-    match test_grpc_pre_send(endpoint, &merged, ctx, draft).await {
+    match test_grpc_pre_send(channels, endpoint, &merged, ctx, draft).await {
         Ok(answer) if !answer.allow => (
             HookTestOutcome::Rejected,
             safe_code(&answer.deny_reason_code),
@@ -190,6 +193,7 @@ async fn call_grpc(
 
 /// 调用目标一次。`tenant` 是样例消息所属的应用，`request_id` 进目标的日志；时限是这条 Hook 的超时。
 pub async fn test_call(
+    channels: &Arc<GrpcChannelResolver>,
     definition: &HookDefinition,
     tenant: &str,
     request_id: &str,
@@ -200,9 +204,11 @@ pub async fn test_call(
     let call = async {
         match &definition.transport {
             HookTransportConfig::Grpc { endpoint, metadata } => {
-                call_grpc(definition, endpoint, metadata, &ctx, &draft).await
+                call_grpc(channels, definition, endpoint, metadata, &ctx, &draft).await
             }
-            HookTransportConfig::Webhook { .. } => call_webhook(definition, &ctx, &draft).await,
+            HookTransportConfig::Webhook { .. } => {
+                call_webhook(channels, definition, &ctx, &draft).await
+            }
             HookTransportConfig::Local { .. } => {
                 (HookTestOutcome::Failed, "unavailable".to_string())
             }
@@ -259,7 +265,13 @@ mod tests {
     #[tokio::test]
     async fn an_allowing_target_reports_allowed() {
         let endpoint = answering(r#"{"allow":true}"#).await;
-        let report = test_call(&webhook(endpoint, 2_000), "acme", "req").await;
+        let report = test_call(
+            &Arc::new(GrpcChannelResolver::new()),
+            &webhook(endpoint, 2_000),
+            "acme",
+            "req",
+        )
+        .await;
         assert_eq!(report.outcome, HookTestOutcome::Allowed);
         assert!(report.code.is_empty());
     }
@@ -268,7 +280,13 @@ mod tests {
     async fn a_policy_rejection_is_not_a_failure() {
         let endpoint =
             answering(r#"{"allow":false,"status":{"code":"BLOCKED_WORD","message":"no"}}"#).await;
-        let report = test_call(&webhook(endpoint, 2_000), "acme", "req").await;
+        let report = test_call(
+            &Arc::new(GrpcChannelResolver::new()),
+            &webhook(endpoint, 2_000),
+            "acme",
+            "req",
+        )
+        .await;
         assert_eq!(report.outcome, HookTestOutcome::Rejected);
         assert_eq!(report.code, "BLOCKED_WORD");
     }
@@ -276,7 +294,13 @@ mod tests {
     #[tokio::test]
     async fn an_unreadable_answer_is_a_bad_response() {
         let endpoint = answering("not json").await;
-        let report = test_call(&webhook(endpoint, 2_000), "acme", "req").await;
+        let report = test_call(
+            &Arc::new(GrpcChannelResolver::new()),
+            &webhook(endpoint, 2_000),
+            "acme",
+            "req",
+        )
+        .await;
         assert_eq!(report.outcome, HookTestOutcome::Failed);
         assert_eq!(report.code, "bad_response");
     }
@@ -285,7 +309,13 @@ mod tests {
     async fn a_silent_target_times_out_within_the_hook_timeout() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let endpoint = format!("http://{}/hook", listener.local_addr().unwrap());
-        let report = test_call(&webhook(endpoint, 50), "acme", "req").await;
+        let report = test_call(
+            &Arc::new(GrpcChannelResolver::new()),
+            &webhook(endpoint, 50),
+            "acme",
+            "req",
+        )
+        .await;
         drop(listener);
         assert_eq!(report.outcome, HookTestOutcome::Failed);
         assert_eq!(report.code, "timeout");

@@ -49,12 +49,12 @@ pub use config::{
 };
 pub use discovery::{
     BackendType, ChannelService, Discover, DiscoveryBackend, DiscoveryConfig, DiscoveryFactory,
-    HealthCheckConfig, InstanceMetadata, LoadBalanceStrategy, NamespaceConfig, Registry, TagFilter,
-    Updater, VersionConfig, build_gateway_router_from_app_config,
+    GrpcChannelResolver, HealthCheckConfig, InstanceMetadata, LoadBalanceStrategy, NamespaceConfig,
+    Registry, TagFilter, Updater, VersionConfig, build_gateway_router_from_app_config,
     connect_grpc_channel_from_app_config, connect_grpc_channel_lazy_from_app_config,
-    default_static_grpc_fallback, get_discovered_channel_with_timeout, init_from_app_config,
-    init_from_config, init_from_registry_config, register_service_from_config,
-    register_service_from_registry_config, register_service_only,
+    default_static_grpc_fallback, init_from_app_config, init_from_config,
+    init_from_registry_config, register_service_from_config, register_service_from_registry_config,
+    register_service_only,
 };
 pub use gateway::{GatewayRouter, GatewayRouterConfig, GatewayRouterTrait};
 pub use gateway_auth::{
