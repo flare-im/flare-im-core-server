@@ -204,7 +204,7 @@ mod tests {
             conversation_id: "conversation-a".to_string(),
             seq: 2,
             r#type: EventType::MessageRecall,
-            created_at: None,
+            created_at_ms: None,
             operator_id: "operator-a".to_string(),
             event_seq: None,
             request_id: None,

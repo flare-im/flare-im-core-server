@@ -33,7 +33,7 @@ pub struct Event {
     pub conversation_id: String,
     pub seq: u64,
     pub r#type: EventType,
-    pub created_at: Option<prost_types::Timestamp>,
+    pub created_at_ms: Option<i64>,
     pub operator_id: String,
     pub event_seq: Option<u64>,
     pub request_id: Option<String>,

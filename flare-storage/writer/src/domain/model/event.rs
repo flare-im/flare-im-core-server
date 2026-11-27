@@ -35,7 +35,7 @@ pub struct Event {
     pub conversation_id: String,
     pub seq: u64,
     pub r#type: EventType,
-    pub created_at: Option<prost_types::Timestamp>,
+    pub created_at_ms: Option<i64>,
     pub operator_id: String,
     pub event_seq: Option<u64>,
     pub request_id: Option<String>,
@@ -96,7 +96,7 @@ pub struct ReadPayload {
     pub read_seq: u64,
     pub user_id: String,
     pub message_ids: Vec<String>,
-    pub read_at: Option<prost_types::Timestamp>,
+    pub read_at_ms: Option<i64>,
     pub burn_after_read: Option<bool>,
 }
 
@@ -113,7 +113,7 @@ pub struct PinPayload {
     pub server_msg_id: String,
     pub pinned_by: String,
     pub reason: Option<String>,
-    pub expire_at: Option<prost_types::Timestamp>,
+    pub expire_at_ms: Option<i64>,
     pub scope: i32,
 }
 

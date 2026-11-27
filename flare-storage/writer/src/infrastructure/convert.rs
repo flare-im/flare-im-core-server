@@ -7,9 +7,7 @@ use crate::domain::model::{
     ReadPayload, RecallPayload, RequestContext, TenantContext, UnmarkPayload, UnpinPayload,
 };
 use flare_im_core_contracts::Ctx;
-use flare_im_core_contracts::utils::{
-    millis_to_timestamp, normalize_optional_tenant_id, normalize_tenant_id, timestamp_to_millis,
-};
+use flare_im_core_contracts::utils::{normalize_optional_tenant_id, normalize_tenant_id};
 use flare_proto::common;
 use flare_proto::common::message_content::Content;
 use prost::Message as ProstMessage;
@@ -26,11 +24,7 @@ pub fn event_from_proto(p: &flare_proto::common::Event) -> Event {
         conversation_id: p.conversation_id.clone(),
         seq: p.conversation_seq,
         r#type,
-        created_at: if p.created_at > 0 {
-            millis_to_timestamp(p.created_at)
-        } else {
-            None
-        },
+        created_at_ms: (p.created_at > 0).then_some(p.created_at),
         operator_id: String::new(), // proto 无此字段，由调用方从 metadata 注入
         event_seq: None,
         request_id: p.request_id.clone(),
@@ -68,11 +62,7 @@ pub fn event_to_proto(e: &Event) -> flare_proto::common::Event {
         conversation_id: e.conversation_id.clone(),
         conversation_seq: e.seq,
         r#type: event_type_to_proto_i32(e.r#type),
-        created_at: e
-            .created_at
-            .as_ref()
-            .and_then(timestamp_to_millis)
-            .unwrap_or_default(),
+        created_at: e.created_at_ms.unwrap_or_default(),
         event_id: format!("{}:{}", e.conversation_id, e.seq),
         request_id: e.request_id.clone(),
         payload,
@@ -156,7 +146,7 @@ fn event_payload_from_proto(p: &flare_proto::common::event::Payload) -> Option<E
             read_seq: r.read_seq,
             user_id: r.user_id.clone(),
             message_ids: r.message_ids.clone(),
-            read_at: r.read_at.and_then(millis_to_timestamp),
+            read_at_ms: r.read_at,
             burn_after_read: None,
         }),
         P::Reaction(r) => EventPayload::Reaction(ReactionPayload {
@@ -169,7 +159,7 @@ fn event_payload_from_proto(p: &flare_proto::common::event::Payload) -> Option<E
             server_msg_id: p.server_msg_id.clone(),
             pinned_by: p.pinned_by.clone(),
             reason: p.reason.clone(),
-            expire_at: p.expire_at.map(timestamp_seconds),
+            expire_at_ms: p.expire_at.map(|seconds| seconds.saturating_mul(1000)),
             scope: p.scope,
         }),
         P::Unpin(u) => EventPayload::Unpin(UnpinPayload {
@@ -300,7 +290,7 @@ fn event_payload_to_proto(p: &EventPayload) -> Option<flare_proto::common::event
             read_seq: r.read_seq,
             user_id: r.user_id.clone(),
             message_ids: r.message_ids.clone(),
-            read_at: r.read_at.as_ref().and_then(timestamp_to_millis),
+            read_at: r.read_at_ms,
         }),
         EventPayload::Reaction(r) => P::Reaction(common::ReactionEvent {
             server_msg_id: r.server_msg_id.clone(),
@@ -312,7 +302,7 @@ fn event_payload_to_proto(p: &EventPayload) -> Option<flare_proto::common::event
             server_msg_id: p.server_msg_id.clone(),
             pinned_by: p.pinned_by.clone(),
             reason: p.reason.clone(),
-            expire_at: p.expire_at.as_ref().map(|ts| ts.seconds),
+            expire_at: p.expire_at_ms.map(|ms| ms.div_euclid(1000)),
             scope: p.scope,
         }),
         EventPayload::Unpin(u) => P::Unpin(common::UnpinEvent {
@@ -428,10 +418,6 @@ fn retention_state_purged(
     }
 }
 
-fn timestamp_seconds(seconds: i64) -> prost_types::Timestamp {
-    prost_types::Timestamp { seconds, nanos: 0 }
-}
-
 /// 从 request_id 构建领域 RequestContext（与 flare_im_server_runtime Context 对齐，无 proto 依赖）
 pub fn request_context_from_request_id(request_id: Option<&str>) -> RequestContext {
     RequestContext {
@@ -537,7 +523,7 @@ mod tests {
             conversation_id: "conv-a".to_string(),
             seq: 9,
             r#type,
-            created_at: None,
+            created_at_ms: None,
             operator_id: String::new(),
             event_seq: None,
             request_id: None,

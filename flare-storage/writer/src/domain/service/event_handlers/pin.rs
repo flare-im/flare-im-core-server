@@ -17,9 +17,8 @@ where
 {
     let message_id = pin.server_msg_id.as_str();
     let expire_at = pin
-        .expire_at
-        .as_ref()
-        .and_then(flare_im_core_contracts::utils::timestamp_to_datetime);
+        .expire_at_ms
+        .and_then(chrono::DateTime::<chrono::Utc>::from_timestamp_millis);
     ctx.repo
         .pin_message(
             ctx.ctx,

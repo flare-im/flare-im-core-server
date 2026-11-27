@@ -150,10 +150,7 @@ fn sample_payload(event_type: EventType) -> Option<EventPayload> {
             read_seq: 41,
             user_id: "u2".to_string(),
             message_ids: vec![server_msg_id],
-            read_at: Some(prost_types::Timestamp {
-                seconds: 1_700_000_000,
-                nanos: 0,
-            }),
+            read_at_ms: Some(1_700_000_000_000),
             burn_after_read: None,
         }),
         EventType::Reaction => EventPayload::Reaction(ReactionPayload {
@@ -166,10 +163,7 @@ fn sample_payload(event_type: EventType) -> Option<EventPayload> {
             server_msg_id,
             pinned_by: "u2".to_string(),
             reason: Some("keep".to_string()),
-            expire_at: Some(prost_types::Timestamp {
-                seconds: 1_700_000_100,
-                nanos: 0,
-            }),
+            expire_at_ms: Some(1_700_000_100_000),
             scope: 1,
         }),
         EventType::Unpin => EventPayload::Unpin(UnpinPayload {
@@ -248,10 +242,7 @@ fn writer_event(event_type: EventType) -> Event {
         conversation_id: "conv-a".to_string(),
         seq: 42,
         r#type: event_type,
-        created_at: Some(prost_types::Timestamp {
-            seconds: 1_700_000_000,
-            nanos: 0,
-        }),
+        created_at_ms: Some(1_700_000_000_000),
         operator_id: "u2".to_string(),
         event_seq: Some(7),
         request_id: Some("req-1".to_string()),

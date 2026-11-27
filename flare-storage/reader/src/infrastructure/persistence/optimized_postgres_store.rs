@@ -75,13 +75,6 @@ fn redact_deleted_edit_events(events: &mut [ProtoEvent], hidden_message_ids: &Ha
     }
 }
 
-fn timestamp_from_datetime(dt: Option<DateTime<Utc>>) -> Option<prost_types::Timestamp> {
-    dt.map(|dt| prost_types::Timestamp {
-        seconds: dt.timestamp(),
-        nanos: dt.timestamp_subsec_nanos() as i32,
-    })
-}
-
 /// `message_operation_history.operation_type` → 领域事件类型。
 ///
 /// Storage Writer 写的是 proto `flare.common.v1.EventType` 的取值名（`EVENT_MESSAGE_RECALL` 等，见
@@ -752,7 +745,7 @@ impl MessageStorage for PgMessageStorage {
                 conversation_id: String::new(),
                 seq: id.max(0) as u64,
                 r#type: event_type_from_operation_type(&operation_type),
-                created_at: timestamp_from_datetime(Some(timestamp)),
+                created_at_ms: Some(timestamp.timestamp_millis()),
                 operator_id,
                 event_seq: None,
                 request_id: None,

@@ -15,8 +15,6 @@ use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
 use flare_im_server_runtime::flare_err;
 use tracing::{instrument, warn};
 
-use flare_im_core_contracts::utils::datetime_to_timestamp;
-
 use crate::domain::events::{AckEvent, AckStatus};
 use crate::domain::model::{Event, EventPayload, EventType, PersistenceResult, PreparedMessage};
 use crate::domain::repository::{
@@ -636,7 +634,7 @@ fn build_event_message(message: &crate::domain::model::Message) -> Result<Event>
         conversation_id: message.conversation_id.clone(),
         seq: message.conversation_seq,
         r#type: EventType::Message,
-        created_at: Some(datetime_to_timestamp(now)),
+        created_at_ms: Some(now.timestamp_millis()),
         operator_id: String::new(),
         event_seq: None,
         request_id: None,

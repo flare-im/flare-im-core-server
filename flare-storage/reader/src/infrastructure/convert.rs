@@ -5,7 +5,6 @@ use crate::domain::model::{
     EditHistoryEntry, Event, EventType, MarkEntry, ReactionItem, ReadListEntry, VisibilityStatus,
 };
 use chrono::{DateTime, Utc};
-use flare_im_core_contracts::utils::{millis_to_timestamp, timestamp_to_millis};
 use flare_proto::common::{EventType as ProtoEventType, MessageContent};
 use prost::Message as ProstMessage;
 
@@ -47,7 +46,7 @@ pub fn event_from_proto(p: &flare_proto::common::Event) -> Event {
         conversation_id: p.conversation_id.clone(),
         seq: p.conversation_seq,
         r#type,
-        created_at: millis_to_timestamp(p.created_at),
+        created_at_ms: (p.created_at > 0).then_some(p.created_at),
         operator_id: String::new(),
         event_seq: None,
         request_id: p.request_id.clone(),
@@ -68,11 +67,7 @@ pub fn event_to_proto_or_default(e: &Event) -> flare_proto::common::Event {
         conversation_id: e.conversation_id.clone(),
         conversation_seq: e.seq,
         r#type: event_type_to_proto_i32(e.r#type),
-        created_at: e
-            .created_at
-            .as_ref()
-            .and_then(timestamp_to_millis)
-            .unwrap_or_default(),
+        created_at: e.created_at_ms.unwrap_or_default(),
         event_id: format!("{}:{}", e.conversation_id, e.seq),
         request_id: e.request_id.clone(),
         ..Default::default()

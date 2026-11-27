@@ -36,7 +36,7 @@ fn event(conversation_id: &str, seq: u64, r#type: EventType, payload: EventPaylo
         conversation_id: conversation_id.to_string(),
         seq,
         r#type,
-        created_at: None,
+        created_at_ms: None,
         operator_id: "u1".to_string(),
         event_seq: None,
         request_id: None,
@@ -67,7 +67,7 @@ fn pin(conversation_id: &str, seq: u64, message_id: &str) -> Event {
             server_msg_id: message_id.to_string(),
             pinned_by: "u1".to_string(),
             reason: None,
-            expire_at: None,
+            expire_at_ms: None,
             scope: 2,
         }),
     )
@@ -83,7 +83,7 @@ fn read(conversation_id: &str, seq: u64, message_ids: &[&str]) -> Event {
             read_seq: seq,
             user_id: "u2".to_string(),
             message_ids: message_ids.iter().map(ToString::to_string).collect(),
-            read_at: None,
+            read_at_ms: None,
             burn_after_read: None,
         }),
     )

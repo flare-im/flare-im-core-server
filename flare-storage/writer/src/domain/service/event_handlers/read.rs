@@ -16,10 +16,9 @@ where
     E: EventStreamRepository + Send + Sync,
 {
     let first_read_at = read
-        .read_at
-        .as_ref()
-        .map(|ts| ts.seconds)
-        .or_else(|| event.created_at.as_ref().map(|ts| ts.seconds))
+        .read_at_ms
+        .or(event.created_at_ms)
+        .map(|ms| ms.div_euclid(1000))
         .unwrap_or_else(|| chrono::Utc::now().timestamp());
     for msg_id in &read.message_ids {
         ctx.repo
@@ -137,7 +136,7 @@ mod tests {
             conversation_id: "conversation-a".to_string(),
             seq: 8,
             r#type: EventType::ReadReceipt,
-            created_at: None,
+            created_at_ms: None,
             operator_id: "reader-a".to_string(),
             event_seq: None,
             request_id: Some("request-a".to_string()),
@@ -162,7 +161,7 @@ mod tests {
             read_seq: 8,
             user_id: "reader-a".to_string(),
             message_ids: vec!["message-a".to_string()],
-            read_at: None,
+            read_at_ms: None,
             burn_after_read: Some(false),
         };
         let event = read_event(read.clone());
@@ -220,7 +219,7 @@ mod tests {
             read_seq: 8,
             user_id: "reader-a".to_string(),
             message_ids: vec!["message-a".to_string()],
-            read_at: None,
+            read_at_ms: None,
             burn_after_read: Some(false),
         };
         let event = read_event(read.clone());

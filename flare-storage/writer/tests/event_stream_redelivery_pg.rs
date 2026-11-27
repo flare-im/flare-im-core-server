@@ -44,7 +44,7 @@ fn event(conversation_id: &str, seq: u64, r#type: EventType, payload: EventPaylo
         conversation_id: conversation_id.to_string(),
         seq,
         r#type,
-        created_at: None,
+        created_at_ms: None,
         operator_id: "u1".to_string(),
         event_seq: None,
         request_id: None,
@@ -75,7 +75,7 @@ fn pin(conversation_id: &str, seq: u64) -> Event {
             server_msg_id: "srv-1".to_string(),
             pinned_by: "u1".to_string(),
             reason: None,
-            expire_at: None,
+            expire_at_ms: None,
             scope: 1,
         }),
     )

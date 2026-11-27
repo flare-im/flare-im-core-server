@@ -145,7 +145,7 @@ mod tests {
             conversation_id: "2-group".into(),
             seq: 7,
             r#type: EventType::PluginState,
-            created_at: None,
+            created_at_ms: None,
             operator_id: String::new(),
             event_seq: None,
             request_id: None,
