@@ -11,7 +11,7 @@ use flare_im_core_capability_core::plugin::runtime::{ManifestCache, PluginProjec
 use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
 use sqlx::{Pool, Postgres};
 
-use crate::domain::model::plugin_card::{EntityRules, PluginCardBindingSource};
+use crate::domain::aggregate::plugin_card::{EntityRules, PluginCardBindingSource};
 
 /// Tenants whose rules are kept; the cache starts over when it is full.
 const MAX_CACHED_TENANTS: usize = 1024;

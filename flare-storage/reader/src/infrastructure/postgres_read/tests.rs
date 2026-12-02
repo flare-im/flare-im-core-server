@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use super::{CONVERSATION_EVENT_HIGH_WATER_SQL, PgMessageStorage};
-use crate::domain::repository::message_storage::MessageStorage;
-use crate::infrastructure::persistence::postgres_base::PostgresBaseStorage;
+use crate::domain::read_repo::MessageStorage;
+use crate::infrastructure::postgres_read::base::PostgresBaseStorage;
 use flare_im_core_contracts::Ctx;
 use flare_im_server_runtime::context::Context;
 use flare_im_server_runtime::error::{ErrorCode, FlareError, Result};
@@ -151,7 +151,7 @@ async fn reads_require_a_context_tenant_instead_of_reading_tenant_zero() {
 #[test]
 fn operation_type_names_written_by_the_writer_map_to_their_event_types() {
     use super::event_type_from_operation_type;
-    use crate::domain::model::EventType;
+    use crate::domain::aggregate::EventType;
 
     let cases = [
         ("EVENT_TYPE_UNSPECIFIED", EventType::Unspecified),

@@ -59,7 +59,7 @@ pub(super) async fn get_sync_cursor(
     tenant_id: &str,
     user_id: &str,
     conversation_id: &str,
-) -> Result<Option<crate::domain::model::SyncCursor>> {
+) -> Result<Option<crate::domain::aggregate::SyncCursor>> {
     let _ = ctx;
     let row = sqlx::query(
         r#"
@@ -75,7 +75,7 @@ pub(super) async fn get_sync_cursor(
     .await
     .db_context("get sync cursor")?;
 
-    Ok(row.map(|row| crate::domain::model::SyncCursor {
+    Ok(row.map(|row| crate::domain::aggregate::SyncCursor {
         user_id: row
             .try_get("user_id")
             .unwrap_or_else(|_| user_id.to_string()),

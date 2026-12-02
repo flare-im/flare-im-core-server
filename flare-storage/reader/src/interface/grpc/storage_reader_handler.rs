@@ -13,12 +13,12 @@ use crate::application::queries::{
     GetMessageQuery, ListMessageTagsQuery, QueryConversationEventsQuery, QueryMessagesBySeqQuery,
     QueryMessagesQuery, SearchMessagesQuery,
 };
-use crate::domain::model::{
+use crate::domain::aggregate::{
     EventType, ExportFilter, MessageExportTaskDraft,
     MessageWriteLedgerEntry as DomainMessageWriteLedgerEntry, MessageWriteLedgerQuery,
 };
-use crate::domain::repository::MessageStorage;
-use crate::infrastructure::convert::{
+use crate::domain::read_repo::MessageStorage;
+use crate::infrastructure::mapping::proto::{
     datetime_to_timestamp, edit_history_entry_to_proto, event_to_proto_or_default,
     event_type_from_proto_i32, filter_expression_from_proto, mark_entry_to_proto,
     message_into_proto, message_to_proto, reaction_item_to_proto, read_list_entry_to_proto,
@@ -792,7 +792,7 @@ where
         let req = request.into_inner();
         let user_id = bound_read_user(&ctx, req.user_id)?;
         let requested_limit = req.limit.max(1);
-        let is_backfill_tail_page = crate::domain::repository::is_backfill_tail_page(
+        let is_backfill_tail_page = crate::domain::read_repo::is_backfill_tail_page(
             req.after_seq,
             (req.before_seq != 0).then_some(req.before_seq),
         );

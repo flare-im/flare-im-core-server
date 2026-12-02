@@ -7,10 +7,10 @@ use sqlx::postgres::PgPoolOptions;
 
 use crate::application::handlers::MessageStorageQueryHandler;
 use crate::bootstrap::config::StorageReaderConfig;
-use crate::domain::repository::MessageStorage;
-use crate::infrastructure::persistence::optimized_postgres_store::PgMessageStorage;
-use crate::infrastructure::persistence::postgres_base::PostgresBaseStorage;
-use crate::infrastructure::persistence::redis_cache::{RedisCacheConfig, RedisMessageCache};
+use crate::domain::read_repo::MessageStorage;
+use crate::infrastructure::adapters::message_cache_redis::{RedisCacheConfig, RedisMessageCache};
+use crate::infrastructure::postgres_read::PgMessageStorage;
+use crate::infrastructure::postgres_read::base::PostgresBaseStorage;
 use crate::interface::grpc::StorageReaderGrpcHandler;
 use flare_im_core_service_kit::redis_connection::SharedRedisConnection;
 

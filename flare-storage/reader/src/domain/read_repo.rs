@@ -11,10 +11,10 @@
 //!   `get_sync_cursor` / `update_sync_cursor`。
 //! - **标签**：`list_all_tags`。
 //!
-//! 典型实现：PostgreSQL（+ 可选 Redis 缓存）见 `infrastructure::persistence::optimized_postgres_store`。
+//! 典型实现：PostgreSQL（+ 可选 Redis 缓存）见 `infrastructure::postgres_read`。
 
-use crate::domain::model::plugin_card::{PLUGIN_CARD_UNBOUND_KEY, PluginCardCarrier};
-use crate::domain::model::{
+use crate::domain::aggregate::plugin_card::{PLUGIN_CARD_UNBOUND_KEY, PluginCardCarrier};
+use crate::domain::aggregate::{
     ConversationMessageHead, EditHistoryEntry, Event, EventType, FilterExpression, MarkEntry,
     Message, MessageExportTaskDraft, MessageUpdate, MessageWriteLedgerEntry,
     MessageWriteLedgerQuery, PinnedMessage, ReactionItem, ReadListEntry, SyncCursor,
@@ -118,7 +118,7 @@ pub trait MessageStorage: Send + Sync {
     }
 
     /// Mark the plugin card copies among `messages`, one page at a time (see
-    /// [`crate::domain::model::plugin_card`]): every message-returning read calls it before
+    /// [`crate::domain::aggregate::plugin_card`]): every message-returning read calls it before
     /// answering. Never fails the read. The default marks nothing (a backend without plugin
     /// entity bindings) but still removes a stored key, which only the server may set.
     async fn mark_plugin_card_copies(

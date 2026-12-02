@@ -9,7 +9,7 @@ use flare_grpc_proto::storage::storage_reader_service_server::StorageReaderServi
 use flare_im_server_runtime::{SignedIdentityLayer, SignedIdentityService};
 use tonic::server::NamedService;
 
-use crate::domain::repository::MessageStorage;
+use crate::domain::read_repo::MessageStorage;
 
 /// 只认 admin-gateway 原样转发的 Staff `x-flare-ctx` 的管理检索（处理器里 `admin_ctx` 用钉死
 /// `kid=gateway` 的验签器验，按 RPC 族复核权限码，租户与操作人只取自签名）。它们不经读接口

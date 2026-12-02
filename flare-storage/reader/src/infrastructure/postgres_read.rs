@@ -13,20 +13,20 @@ use sqlx::Row;
 use tokio::time::Instant;
 use tracing::{instrument, warn};
 
-use crate::domain::model::{
+use crate::domain::aggregate::{
     ConversationMessageHead, Event, EventType, FilterExpression, MarkEntry, Message,
     MessageExportTaskDraft, MessageUpdate, MessageWriteLedgerEntry, MessageWriteLedgerQuery,
     PinnedMessage, ReactionItem, ReadListEntry, VisibilityStatus,
 };
-use crate::domain::repository::message_storage::MessageStorage;
-use crate::infrastructure::convert::{
+use crate::domain::read_repo::MessageStorage;
+use crate::infrastructure::adapters::message_cache_redis::RedisMessageCache;
+use crate::infrastructure::mapping::DbResultExt;
+use crate::infrastructure::mapping::event_stream_row::proto_event_from_events_row;
+use crate::infrastructure::mapping::proto::{
     event_from_proto, event_type_to_proto_i32, message_from_proto, message_to_proto,
 };
-use crate::infrastructure::persistence::DbResultExt;
-use crate::infrastructure::persistence::event_stream_row::proto_event_from_events_row;
-use crate::infrastructure::persistence::plugin_card_bindings::PostgresPluginCardBindings;
-use crate::infrastructure::persistence::postgres_base::PostgresBaseStorage;
-use crate::infrastructure::persistence::redis_cache::RedisMessageCache;
+use crate::infrastructure::postgres_read::base::PostgresBaseStorage;
+use crate::infrastructure::postgres_read::plugin_card_bindings::PostgresPluginCardBindings;
 use flare_im_core_contracts::Ctx;
 use flare_proto::common::event::Payload as ProtoEventPayload;
 use flare_proto::common::{ContentVisibility, Event as ProtoEvent, MessageStatus};
@@ -83,7 +83,7 @@ fn redact_deleted_edit_events(events: &mut [ProtoEvent], hidden_message_ids: &Ha
 /// `OPERATION_TYPE_*` 是 2026-03（`c1a0804`）之前的 Writer 写的串，小写名是更早的写法，存量行仍按原义读。
 pub fn event_type_from_operation_type(operation_type: &str) -> EventType {
     if let Some(proto) = flare_proto::common::EventType::from_str_name(operation_type) {
-        return crate::infrastructure::convert::event_type_from_proto_i32(proto as i32);
+        return crate::infrastructure::mapping::proto::event_type_from_proto_i32(proto as i32);
     }
     match operation_type {
         "OPERATION_TYPE_RECALL" | "recall" => EventType::MessageRecall,
@@ -537,18 +537,18 @@ impl MessageStorage for PgMessageStorage {
     async fn mark_plugin_card_copies(
         &self,
         ctx: &Ctx,
-        messages: &mut [&mut dyn crate::domain::model::plugin_card::PluginCardCarrier],
+        messages: &mut [&mut dyn crate::domain::aggregate::plugin_card::PluginCardCarrier],
     ) {
         let Ok(tenant_id) = tenant_id_from_ctx(ctx) else {
             // No tenant: the read itself was refused before any message was loaded.
             for message in messages.iter_mut() {
                 message
                     .attributes()
-                    .remove(crate::domain::model::plugin_card::PLUGIN_CARD_UNBOUND_KEY);
+                    .remove(crate::domain::aggregate::plugin_card::PLUGIN_CARD_UNBOUND_KEY);
             }
             return;
         };
-        crate::domain::model::plugin_card::mark_plugin_card_copies(
+        crate::domain::aggregate::plugin_card::mark_plugin_card_copies(
             self.plugin_cards.as_ref(),
             tenant_id,
             messages,
@@ -703,7 +703,7 @@ impl MessageStorage for PgMessageStorage {
         &self,
         ctx: &Ctx,
         message_id: &str,
-    ) -> Result<Vec<crate::domain::model::Event>> {
+    ) -> Result<Vec<crate::domain::aggregate::Event>> {
         let tenant_id = tenant_id_from_ctx(ctx)?;
         let rows = sqlx::query(
             r#"
@@ -760,7 +760,7 @@ impl MessageStorage for PgMessageStorage {
         &self,
         ctx: &Ctx,
         message_id: &str,
-    ) -> Result<Vec<crate::domain::model::EditHistoryEntry>> {
+    ) -> Result<Vec<crate::domain::aggregate::EditHistoryEntry>> {
         let tenant_id = tenant_id_from_ctx(ctx)?;
         let rows = sqlx::query(
             r#"
@@ -778,7 +778,7 @@ impl MessageStorage for PgMessageStorage {
 
         rows.into_iter()
             .map(|row| {
-                Ok(crate::domain::model::EditHistoryEntry {
+                Ok(crate::domain::aggregate::EditHistoryEntry {
                     edit_version: row.try_get("edit_version").db_context("edit_version")?,
                     content_bytes: row.try_get("content").db_context("edit content")?,
                     edited_at: row.try_get("edited_at").ok(),
@@ -795,7 +795,7 @@ impl MessageStorage for PgMessageStorage {
         &self,
         ctx: &Ctx,
         message_id: &str,
-    ) -> Result<Vec<crate::domain::model::ReadListEntry>> {
+    ) -> Result<Vec<crate::domain::aggregate::ReadListEntry>> {
         let tenant_id = tenant_id_from_ctx(ctx)?;
         let rows = sqlx::query(
             r#"
@@ -828,7 +828,7 @@ impl MessageStorage for PgMessageStorage {
         ctx: &Ctx,
         message_id: &str,
         user_id: &str,
-    ) -> Result<Option<crate::domain::model::VisibilityStatus>> {
+    ) -> Result<Option<crate::domain::aggregate::VisibilityStatus>> {
         let tenant_id = tenant_id_from_ctx(ctx)?;
         let row = sqlx::query(
             r#"
@@ -863,7 +863,7 @@ impl MessageStorage for PgMessageStorage {
         &self,
         ctx: &Ctx,
         message_id: &str,
-    ) -> Result<Vec<crate::domain::model::ReactionItem>> {
+    ) -> Result<Vec<crate::domain::aggregate::ReactionItem>> {
         let tenant_id = tenant_id_from_ctx(ctx)?;
         let rows = sqlx::query(
             r#"
@@ -991,7 +991,7 @@ impl MessageStorage for PgMessageStorage {
         &self,
         ctx: &Ctx,
         conversation_id: &str,
-    ) -> Result<Vec<crate::domain::model::PinnedMessage>> {
+    ) -> Result<Vec<crate::domain::aggregate::PinnedMessage>> {
         let tenant_id = tenant_id_from_ctx(ctx)?;
         let user_id = user_id_from_ctx(ctx);
         let rows = sqlx::query(
@@ -1103,7 +1103,7 @@ impl MessageStorage for PgMessageStorage {
         tenant_id: &str,
         user_id: &str,
         conversation_id: &str,
-    ) -> Result<Option<crate::domain::model::SyncCursor>> {
+    ) -> Result<Option<crate::domain::aggregate::SyncCursor>> {
         snapshot::get_sync_cursor(self, ctx, tenant_id, user_id, conversation_id).await
     }
 
@@ -1152,7 +1152,17 @@ impl MessageStorage for PgMessageStorage {
     }
 }
 
+pub mod base;
+#[cfg(test)]
+mod conversation_head_pg_tests;
 mod events;
+#[cfg(test)]
+mod export_audit_pg_tests;
+#[cfg(test)]
+mod locate_messages_pg_tests;
+pub mod plugin_card_bindings;
+#[cfg(test)]
+mod plugin_card_marks_pg_tests;
 mod queries;
 mod search;
 mod snapshot;

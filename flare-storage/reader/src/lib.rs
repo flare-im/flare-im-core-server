@@ -11,4 +11,4 @@ pub mod domain;
 pub mod infrastructure;
 pub mod interface;
 
-pub use domain::repository::MessageStorage;
+pub use domain::read_repo::MessageStorage;

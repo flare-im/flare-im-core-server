@@ -7,9 +7,9 @@ use std::sync::Arc;
 
 use sqlx::PgPool;
 
-use super::optimized_postgres_store::PgMessageStorage;
-use super::postgres_base::PostgresBaseStorage;
-use crate::domain::repository::MessageStorage;
+use super::PgMessageStorage;
+use super::base::PostgresBaseStorage;
+use crate::domain::read_repo::MessageStorage;
 
 const ENV_DATABASE_URL: &str = "FLARE_CORE_STORAGE_TEST_DATABASE_URL";
 

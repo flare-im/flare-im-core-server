@@ -1,7 +1,7 @@
 //! Source transaction only: no export worker, object download, or broker delivery.
-use super::optimized_postgres_store::PgMessageStorage;
-use super::postgres_base::PostgresBaseStorage;
-use crate::domain::{model::MessageExportTaskDraft, repository::MessageStorage};
+use super::PgMessageStorage;
+use super::base::PostgresBaseStorage;
+use crate::domain::{aggregate::MessageExportTaskDraft, read_repo::MessageStorage};
 use ed25519_dalek::{
     SigningKey,
     pkcs8::{EncodePrivateKey, EncodePublicKey},

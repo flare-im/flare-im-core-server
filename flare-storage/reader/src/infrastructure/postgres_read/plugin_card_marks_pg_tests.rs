@@ -8,12 +8,12 @@ use flare_proto::common::MessageContent;
 use prost::Message as _;
 use sqlx::PgPool;
 
-use super::optimized_postgres_store::PgMessageStorage;
-use super::postgres_base::PostgresBaseStorage;
+use super::PgMessageStorage;
+use super::base::PostgresBaseStorage;
 use crate::application::handlers::MessageStorageQueryHandler;
 use crate::application::queries::{GetMessageQuery, QueryMessagesBySeqQuery};
-use crate::domain::model::plugin_card::PLUGIN_CARD_UNBOUND_KEY;
-use crate::domain::model::plugin_card::tests::{card, custom, poll_manifest, projection, text};
+use crate::domain::aggregate::plugin_card::PLUGIN_CARD_UNBOUND_KEY;
+use crate::domain::aggregate::plugin_card::tests::{card, custom, poll_manifest, projection, text};
 
 const ENV_DATABASE_URL: &str = "FLARE_CORE_STORAGE_TEST_DATABASE_URL";
 

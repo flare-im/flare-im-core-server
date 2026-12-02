@@ -1,7 +1,7 @@
 //! 领域层模块
 
-pub mod model;
-pub mod repository;
+pub mod aggregate;
+pub mod read_repo;
 
-pub use model::*;
-pub use repository::MessageStorage;
+pub use aggregate::*;
+pub use read_repo::MessageStorage;

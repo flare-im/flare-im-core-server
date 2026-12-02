@@ -14,14 +14,14 @@ use crate::application::queries::{
     GetMessageQuery, ListMessageTagsQuery, QueryConversationEventsQuery,
     QueryMessageOperationsQuery, QueryMessagesBySeqQuery, QueryMessagesQuery, SearchMessagesQuery,
 };
-use crate::domain::model::plugin_card::PluginCardCarrier;
-use crate::domain::model::{
+use crate::domain::aggregate::plugin_card::PluginCardCarrier;
+use crate::domain::aggregate::{
     ConversationMessageHead, Event, MessageWriteLedgerEntry, MessageWriteLedgerQuery,
 };
-use crate::domain::repository::MessageStorage;
+use crate::domain::read_repo::MessageStorage;
 
 /// 存储失败的统一包装：存储层已分类的错误（带错误码：数据库或缓存连不上、超时、解码失败、不支持、
-/// 参数错误、无权限等，见 `infrastructure::persistence::db_error`）原样上报，gRPC 层按错误码回对应
+/// 参数错误、无权限等，见 `infrastructure::mapping::db_error`）原样上报，gRPC 层按错误码回对应
 /// 状态；未分类的系统错误包成 `DatabaseError`。以前只有 `ServiceUnavailable` 原样上报，其余都被
 /// 包成 `DatabaseError`，超时、解码失败与不支持一律成了 INTERNAL。
 fn storage_error(
@@ -505,7 +505,7 @@ where
         ctx: &flare_im_server_runtime::context::Ctx,
         user_id: &str,
         conversation_id: &str,
-    ) -> Result<Option<crate::domain::model::SyncCursor>> {
+    ) -> Result<Option<crate::domain::aggregate::SyncCursor>> {
         let tenant_id = required_tenant_id(ctx)?;
         self.storage
             .get_sync_cursor(ctx, &tenant_id, user_id, conversation_id)
@@ -542,7 +542,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::model::{
+    use crate::domain::aggregate::{
         ConversationMessageHead, EditHistoryEntry, EventType, FilterExpression, MessageUpdate,
         MessageWriteLedgerEntry, MessageWriteLedgerQuery, PinnedMessage, ReactionItem,
         ReadListEntry, SyncCursor, VisibilityStatus,
@@ -833,7 +833,7 @@ mod tests {
     /// （修复前 gRPC 层只能回 INTERNAL）。
     #[tokio::test]
     async fn default_storage_capabilities_are_reported_as_unsupported() {
-        use crate::domain::model::MessageExportTaskDraft;
+        use crate::domain::aggregate::MessageExportTaskDraft;
         let storage = RecordingStorage::default();
         let ctx: flare_im_core_contracts::Ctx =
             Arc::new(Context::with_request_id("req-defaults").with_tenant_id("tenant-a"));
@@ -885,7 +885,7 @@ mod tests {
                     limit: 10,
                     event_type_filter: vec![],
                 },
-                crate::infrastructure::convert::event_to_proto_or_default,
+                crate::infrastructure::mapping::proto::event_to_proto_or_default,
             )
             .await
             .expect("query should succeed");

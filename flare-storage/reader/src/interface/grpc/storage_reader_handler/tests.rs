@@ -199,8 +199,8 @@ fn message_write_ledger_query_rejects_tenant_override() {
 
 // ---- 管理检索的验签与数据库不可用 ----
 
-use crate::infrastructure::persistence::optimized_postgres_store::PgMessageStorage;
-use crate::infrastructure::persistence::postgres_base::PostgresBaseStorage;
+use crate::infrastructure::postgres_read::PgMessageStorage;
+use crate::infrastructure::postgres_read::base::PostgresBaseStorage;
 use ed25519_dalek::SigningKey;
 use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
 use flare_im_core_service_kit::control_auth::{CORE_PROJECTION_AUDIENCE, PLATFORM_ISSUER};

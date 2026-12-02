@@ -15,9 +15,9 @@ use prost::Message as ProstMessage;
 use serde_json::{Value, from_value};
 use sqlx::{Pool, Postgres, Row};
 
-use crate::domain::model::{MessageWriteLedgerEntry, MessageWriteLedgerQuery};
-use crate::infrastructure::persistence::DbResultExt;
-use crate::infrastructure::persistence::redis_cache::RedisMessageCache;
+use crate::domain::aggregate::{MessageWriteLedgerEntry, MessageWriteLedgerQuery};
+use crate::infrastructure::adapters::message_cache_redis::RedisMessageCache;
+use crate::infrastructure::mapping::DbResultExt;
 
 /// Extra keys of a plugin card's shared layer (`message_plugin_states`): the values JSON text, the
 /// version as a decimal string and the entity id. Only Core writes them.

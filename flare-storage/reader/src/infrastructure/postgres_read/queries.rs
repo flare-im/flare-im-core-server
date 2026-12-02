@@ -132,8 +132,7 @@ pub(super) async fn query_messages_by_seq(
 ) -> Result<Vec<Message>> {
     let tenant_id = tenant_id_from_ctx(ctx)?.to_string();
     let limit = limit.clamp(1, 1000);
-    let backfill_tail_page =
-        crate::domain::repository::is_backfill_tail_page(after_seq, before_seq);
+    let backfill_tail_page = crate::domain::read_repo::is_backfill_tail_page(after_seq, before_seq);
 
     if user_id.is_none()
         && let Some(cache) = &store.cache

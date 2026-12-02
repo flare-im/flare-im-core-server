@@ -1,7 +1,7 @@
 //! Proto 与领域模型互转（**仅用于 interface 层**，application/domain/infrastructure 不依赖 proto）
 //! Message 与 proto 互转统一使用 flare_im_core_contracts::message
 
-use crate::domain::model::{
+use crate::domain::aggregate::{
     EditHistoryEntry, Event, EventType, MarkEntry, ReactionItem, ReadListEntry, VisibilityStatus,
 };
 use chrono::{DateTime, Utc};
@@ -223,8 +223,8 @@ pub fn reaction_item_to_common_proto(r: &ReactionItem) -> flare_proto::common::R
 /// Proto FilterExpression -> 领域 FilterExpression
 pub fn filter_expression_from_proto(
     p: &flare_proto::common::FilterExpression,
-) -> crate::domain::model::FilterExpression {
-    crate::domain::model::FilterExpression {
+) -> crate::domain::aggregate::FilterExpression {
+    crate::domain::aggregate::FilterExpression {
         field: p.field.clone(),
         operator: format!(
             "{:?}",

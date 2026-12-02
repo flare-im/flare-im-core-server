@@ -1,5 +1,5 @@
 //! 查询侧 Handler（Reader 仅提供 Query，不提供 Command）
 
-pub mod query_handler;
+pub mod query;
 
-pub use query_handler::{MessageStorageQueryHandler, QueryMessagesResult};
+pub use query::{MessageStorageQueryHandler, QueryMessagesResult};

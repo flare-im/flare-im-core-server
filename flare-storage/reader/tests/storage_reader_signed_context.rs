@@ -25,8 +25,8 @@ use flare_im_server_runtime::{
     SignedIdentityLayer,
 };
 use flare_storage_reader::application::handlers::MessageStorageQueryHandler;
-use flare_storage_reader::infrastructure::persistence::optimized_postgres_store::PgMessageStorage;
-use flare_storage_reader::infrastructure::persistence::postgres_base::PostgresBaseStorage;
+use flare_storage_reader::infrastructure::postgres_read::PgMessageStorage;
+use flare_storage_reader::infrastructure::postgres_read::base::PostgresBaseStorage;
 use flare_storage_reader::interface::grpc::{StorageReaderGrpcHandler, signed_read_service};
 use tonic::Code;
 use tonic::transport::{Channel, server::TcpIncoming};

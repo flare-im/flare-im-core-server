@@ -1,2 +1,3 @@
-pub mod convert;
-pub mod persistence;
+pub mod adapters;
+pub mod mapping;
+pub mod postgres_read;
