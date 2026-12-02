@@ -92,12 +92,8 @@ async fn main() -> anyhow::Result<()> {
         "📤 准备推送消息"
     );
 
-    let message = build_chatroom_message(
-        is_broadcast,
-        &app_id,
-        &business_user_id,
-        &message_content,
-    );
+    let message =
+        build_chatroom_message(is_broadcast, &app_id, &business_user_id, &message_content);
 
     // 构建 PushMessageRequest（直接使用 StorageMessage）
     let push_request = PushMessageRequest {

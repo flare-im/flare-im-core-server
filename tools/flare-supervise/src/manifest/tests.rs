@@ -832,16 +832,10 @@ fn core_manifest_covers_all_existing_binaries_and_scopes_private_keys() {
     // applied after inherited variables, so an inherited lenient value
     // cannot re-admit unknown or unprojected apps.
     for (service_name, policy_env) in [
-        (
-            "signaling-online",
-            "FLARE_CORE_SIGNALING_ONLINE_APP_POLICY",
-        ),
+        ("signaling-online", "FLARE_CORE_SIGNALING_ONLINE_APP_POLICY"),
         ("message-ingest", "FLARE_CORE_MESSAGE_INGEST_APP_POLICY"),
         ("api-gateway", "FLARE_CORE_API_GATEWAY_APP_POLICY"),
-        (
-            "signaling-gateway",
-            "FLARE_CORE_ACCESS_GATEWAY_APP_POLICY",
-        ),
+        ("signaling-gateway", "FLARE_CORE_ACCESS_GATEWAY_APP_POLICY"),
     ] {
         let service = manifest
             .services

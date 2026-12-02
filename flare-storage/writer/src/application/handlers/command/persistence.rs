@@ -216,7 +216,7 @@ where
 mod tests {
     use super::*;
     use crate::application::commands::ProcessStoreMessageCommand;
-    use crate::domain::aggregate::{Event, AppContext};
+    use crate::domain::aggregate::{AppContext, Event};
     use crate::domain::events::AckEvent;
     use crate::domain::{
         AckPublisher, ArchiveStoreRepository, EventStreamRepository, HotCacheRepository,

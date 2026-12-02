@@ -68,8 +68,7 @@ pub(super) async fn search_conversations(
         )
         .await?;
     }
-    PostgresConversationRepository::fill_member_preview(&repo.pool, app_id, &mut summaries)
-        .await?;
+    PostgresConversationRepository::fill_member_preview(&repo.pool, app_id, &mut summaries).await?;
     let total = count_search_results(repo, &query, app_id, user_id, filters).await;
 
     Ok((summaries, total))

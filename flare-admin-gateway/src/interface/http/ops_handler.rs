@@ -12,7 +12,7 @@ use flare_grpc_proto::conversation::{
 };
 use flare_grpc_proto::push::AdminQueryPushTraceRequest;
 use flare_grpc_proto::signaling::online::{
-    AdminGetUserPresenceRequest, AdminListUserDevicesRequest, KickDeviceRequest, KickAppRequest,
+    AdminGetUserPresenceRequest, AdminListUserDevicesRequest, KickAppRequest, KickDeviceRequest,
 };
 use flare_im_core_service_kit::clients::{
     AdminGrpcClients, CapabilityAdminClientWrapper, CapabilityDownstreamConfig,
@@ -30,16 +30,16 @@ use super::admin_contract::{IDEMPOTENCY_KEY_HEADER, audit_reason};
 use super::admin_extract::{AdminJson, AdminPath, AdminQuery};
 use super::audit_target::AuditTarget;
 use crate::interface::http::convert::admin_ops::{
-    AdminCapabilityCatalogHttp, AdminCapabilitySwitchUpdateHttp, AdminConversationDetailHttp,
-    AdminConversationListQuery, AdminConversationPageHttp, AdminDeviceKickHttp,
-    AdminParticipantListQuery, AdminParticipantPageHttp, AdminPluginListQuery, AdminPluginsHttp,
-    AdminPushTraceQuery, AdminPushTracesHttp, AdminAppCapabilitiesHttp,
-    AdminAppCapabilitySwitchHttpRequest, AdminAppKickHttp, AdminAppRuntimeHttp,
-    AdminUserDevicesHttp, AdminUserKickHttp, AdminUserPresenceHttp, DEFAULT_CONVERSATION_PAGE,
-    DEFAULT_PARTICIPANT_PAGE, DEFAULT_PUSH_TRACE_PAGE, MAX_CONVERSATION_PAGE, MAX_PARTICIPANT_PAGE,
-    MAX_PUSH_TRACE_PAGE, capability_catalog_http, conversation_http, conversation_page_http,
-    page_limit, participant_page_http, plugins_http, push_traces_http, app_capabilities_http,
-    app_runtime_http, user_devices_http, user_presence_http,
+    AdminAppCapabilitiesHttp, AdminAppCapabilitySwitchHttpRequest, AdminAppKickHttp,
+    AdminAppRuntimeHttp, AdminCapabilityCatalogHttp, AdminCapabilitySwitchUpdateHttp,
+    AdminConversationDetailHttp, AdminConversationListQuery, AdminConversationPageHttp,
+    AdminDeviceKickHttp, AdminParticipantListQuery, AdminParticipantPageHttp, AdminPluginListQuery,
+    AdminPluginsHttp, AdminPushTraceQuery, AdminPushTracesHttp, AdminUserDevicesHttp,
+    AdminUserKickHttp, AdminUserPresenceHttp, DEFAULT_CONVERSATION_PAGE, DEFAULT_PARTICIPANT_PAGE,
+    DEFAULT_PUSH_TRACE_PAGE, MAX_CONVERSATION_PAGE, MAX_PARTICIPANT_PAGE, MAX_PUSH_TRACE_PAGE,
+    app_capabilities_http, app_runtime_http, capability_catalog_http, conversation_http,
+    conversation_page_http, page_limit, participant_page_http, plugins_http, push_traces_http,
+    user_devices_http, user_presence_http,
 };
 
 /// Admin Gateway 的可选 Capability 下游（应用运行时、能力目录与开关、插件、Hook 治理）。
@@ -826,9 +826,7 @@ pub async fn list_app_capabilities(
         .bounded(client.list_app_capability_switches(staff.token()))
         .await
         .map_err(|err| admin_rpc_error(err, "ADMIN_APP_CAPABILITIES_FAILED"))?;
-    Ok(Json(ApiResponse::success(app_capabilities_http(
-        response,
-    ))))
+    Ok(Json(ApiResponse::success(app_capabilities_http(response))))
 }
 
 #[utoipa::path(
@@ -926,9 +924,7 @@ pub async fn list_plugins(
         ))
         .await
         .map_err(|err| admin_rpc_error(err, "ADMIN_PLUGIN_LIST_FAILED"))?;
-    Ok(Json(ApiResponse::success(plugins_http(
-        app_id, response,
-    ))))
+    Ok(Json(ApiResponse::success(plugins_http(app_id, response))))
 }
 
 #[cfg(test)]

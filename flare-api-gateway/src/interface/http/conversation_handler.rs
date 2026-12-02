@@ -34,9 +34,7 @@ pub(super) fn conversation_reader(
         .app_id
         .as_deref()
         .map(flare_im_core_contracts::app::normalize_app_id)
-        .ok_or_else(|| {
-            GatewayError::bad_request("APP_REQUIRED", "authenticated app required")
-        })?;
+        .ok_or_else(|| GatewayError::bad_request("APP_REQUIRED", "authenticated app required"))?;
     if user_id.is_empty()
         || principal.has_gateway_admin_scope()
         || !flare_im_core_contracts::domain::app::is_valid_app_id(&app_id)
@@ -57,13 +55,8 @@ pub(super) fn conversation_reader(
     let signer = &signer.0;
     let token = signer
         .sign(
-            &SignedContextIdentity::new(
-                SignedActorType::User,
-                user_id,
-                &app_id,
-                ctx.request_id(),
-            )
-            .with_credential_id("api-gateway"),
+            &SignedContextIdentity::new(SignedActorType::User, user_id, &app_id, ctx.request_id())
+                .with_credential_id("api-gateway"),
         )
         .map_err(|_| {
             GatewayError::internal(

@@ -2,13 +2,13 @@
 //! 与 event_bus / topic_envelope.proto 对齐：MQ payload 解析入口统一在此。
 
 use crate::domain::aggregate::{
-    BurnScheduledPayload, BurnedPayload, DeletePayload, EditPayload, Event, EventPayload,
-    EventType, HardDeletedPayload, MarkPayload, PinPayload, PluginStatePayload, ReactionPayload,
-    ReadPayload, RecallPayload, RequestContext, AppContext, UnmarkPayload, UnpinPayload,
+    AppContext, BurnScheduledPayload, BurnedPayload, DeletePayload, EditPayload, Event,
+    EventPayload, EventType, HardDeletedPayload, MarkPayload, PinPayload, PluginStatePayload,
+    ReactionPayload, ReadPayload, RecallPayload, RequestContext, UnmarkPayload, UnpinPayload,
 };
 use flare_im_core_contracts::Ctx;
-use flare_im_core_contracts::app::normalize_optional_app_id;
 use flare_im_core_contracts::app::normalize_app_id;
+use flare_im_core_contracts::app::normalize_optional_app_id;
 use flare_proto::common;
 use flare_proto::common::message_content::Content;
 use prost::Message as ProstMessage;

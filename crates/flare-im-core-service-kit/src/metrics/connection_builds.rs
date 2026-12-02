@@ -81,8 +81,7 @@ impl ConnectionBuildCounts {
         let mut apps: Vec<&String> = self.counts.keys().map(|(app, _)| app).collect();
         apps.sort();
         apps.dedup();
-        apps
-            .into_iter()
+        apps.into_iter()
             .map(|app| (app.clone(), self.app(app)))
             .collect()
     }

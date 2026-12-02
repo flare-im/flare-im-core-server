@@ -6,8 +6,8 @@ use flare_proto::message_content_ext::MessageContentExt;
 use crate::application::commands::{
     AddReactionCommand, DeleteMessageCommand, DeleteScope, DeleteType, EditMessageCommand,
     MarkMessageCommand, MessageOperationCommand, PinMessageCommand, RecallMessageCommand,
-    RemoveReactionCommand, UnmarkMessageCommand, UnpinMessageCommand, normalize_message_pin_scope,
-    operator_id_from_ctx, app_from_ctx,
+    RemoveReactionCommand, UnmarkMessageCommand, UnpinMessageCommand, app_from_ctx,
+    normalize_message_pin_scope, operator_id_from_ctx,
 };
 
 impl RecallMessageCommand {

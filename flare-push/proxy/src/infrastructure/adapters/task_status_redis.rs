@@ -21,12 +21,7 @@ impl RedisStateStore {
         Ok(self.client.get_multiplexed_tokio_connection().await?)
     }
 
-    pub async fn save_task_status(
-        &self,
-        app_id: &str,
-        task_id: &str,
-        status: &str,
-    ) -> Result<()> {
+    pub async fn save_task_status(&self, app_id: &str, task_id: &str, status: &str) -> Result<()> {
         let mut conn = self.conn().await?;
         let key = self.key_task_status(app_id, task_id);
         let _: () = conn.set(key, status).await?;

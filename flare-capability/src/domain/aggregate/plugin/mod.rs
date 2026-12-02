@@ -26,7 +26,7 @@ pub use deployment::{
 pub use development::{
     DevAppFlag, DevBinding, DevRegistered, DevRegistration, DevRelease, with_development,
 };
-pub use reconcile::{Outcome, ReconcileRow, Target, AppDelivery};
+pub use reconcile::{AppDelivery, Outcome, ReconcileRow, Target};
 pub use resolve::{ApprovedWebBundles, Resolution, VersionFlags, resolve};
 pub use version::{
     NewPluginAsset, NewPluginVersion, PluginAssetContent, PluginAssetRef, PluginVersion,

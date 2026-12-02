@@ -13,9 +13,7 @@ use flare_im_server_runtime::auth::credential_verifier::{
 use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
 use sqlx::{PgPool, Row};
 
-use crate::domain::aggregate::{
-    AppProjectionOutcome, AppProjectionRecord, AppRuntimeView,
-};
+use crate::domain::aggregate::{AppProjectionOutcome, AppProjectionRecord, AppRuntimeView};
 use crate::domain::read_repo::AppRuntimeReader;
 use crate::domain::write_repo::AppProjectionRepository;
 
@@ -142,10 +140,7 @@ impl AppProjectionRepository for PostgresAppProjectionRepository {
             .collect())
     }
 
-    async fn upsert_if_newer(
-        &self,
-        record: &AppProjectionRecord,
-    ) -> Result<AppProjectionOutcome> {
+    async fn upsert_if_newer(&self, record: &AppProjectionRecord) -> Result<AppProjectionOutcome> {
         let incoming = i64::try_from(record.version).unwrap_or(i64::MAX);
         let written: Option<i64> = sqlx::query_scalar(
             r#"
@@ -180,14 +175,13 @@ impl AppProjectionRepository for PostgresAppProjectionRepository {
             });
         }
 
-        let current: Option<i64> =
-            sqlx::query_scalar("SELECT version FROM apps WHERE app_id = $1")
-                .bind(&record.app_id)
-                .fetch_optional(&*self.pool)
-                .await
-                .map_err(|e| {
-                    map_infra_error(e, ErrorCode::DatabaseError, "Failed to read app version")
-                })?;
+        let current: Option<i64> = sqlx::query_scalar("SELECT version FROM apps WHERE app_id = $1")
+            .bind(&record.app_id)
+            .fetch_optional(&*self.pool)
+            .await
+            .map_err(|e| {
+                map_infra_error(e, ErrorCode::DatabaseError, "Failed to read app version")
+            })?;
         Ok(AppProjectionOutcome {
             accepted: false,
             current_version: current.and_then(|v| u64::try_from(v).ok()).unwrap_or(0),
@@ -200,12 +194,10 @@ impl AppProjectionRepository for PostgresAppProjectionRepository {
                 .fetch_all(&*self.pool)
                 .await
         } else {
-            sqlx::query(
-                "SELECT app_id, version FROM apps WHERE app_id = ANY($1) ORDER BY app_id",
-            )
-            .bind(app_ids)
-            .fetch_all(&*self.pool)
-            .await
+            sqlx::query("SELECT app_id, version FROM apps WHERE app_id = ANY($1) ORDER BY app_id")
+                .bind(app_ids)
+                .fetch_all(&*self.pool)
+                .await
         }
         .map_err(|e| map_infra_error(e, ErrorCode::DatabaseError, "Failed to list app versions"))?;
 
@@ -235,9 +227,7 @@ impl AppRuntimeReader for PostgresAppProjectionRepository {
         .bind(app_id)
         .fetch_optional(&*self.pool)
         .await
-        .map_err(|e| {
-            map_infra_error(e, ErrorCode::DatabaseError, "Failed to read app runtime")
-        })?;
+        .map_err(|e| map_infra_error(e, ErrorCode::DatabaseError, "Failed to read app runtime"))?;
         let Some(row) = row else {
             return Ok(None);
         };

@@ -164,8 +164,7 @@ fn require_app(ctx: &Ctx) -> Result<&str> {
         || flare_im_core_contracts::app::normalize_app_id(app_id) != app_id
     {
         return Err(
-            ErrorBuilder::new(ErrorCode::PermissionDenied, "non-canonical push app")
-                .build_error(),
+            ErrorBuilder::new(ErrorCode::PermissionDenied, "non-canonical push app").build_error(),
         );
     }
     let claims = ctx

@@ -187,8 +187,7 @@ impl RedisDeviceTokenRegistry {
         {
             return Err(BindingError::Invalid);
         }
-        let key =
-            device_push_token_registry_key(&self.key_prefix, &token.app_id, &token.user_id);
+        let key = device_push_token_registry_key(&self.key_prefix, &token.app_id, &token.user_id);
         let field = device_push_token_registry_field(&token.provider, &token.device_id);
         let value = serde_json::to_string(token).map_err(|_| BindingError::Invalid)?;
         let digest = registration_digest(&value, expected, expires);

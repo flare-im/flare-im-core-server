@@ -150,9 +150,7 @@ where
             .and_then(|marker| marker.claims())
             .cloned()
             .ok_or_else(|| Status::unauthenticated("online identity required"))?;
-        if claims.app_id
-            != flare_im_core_contracts::app::normalize_app_id(&claims.app_id)
-        {
+        if claims.app_id != flare_im_core_contracts::app::normalize_app_id(&claims.app_id) {
             return Err(Status::permission_denied("non-canonical online app"));
         }
         Ok((ctx, claims))

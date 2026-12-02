@@ -569,13 +569,9 @@ async fn admission_reports_why_each_connection_was_evicted() {
         };
 
     assert!(
-        admit(
-            record_on(&app, "pc-1", "pc", "p1", 1),
-            PlatformExclusive,
-            0
-        )
-        .await
-        .is_empty()
+        admit(record_on(&app, "pc-1", "pc", "p1", 1), PlatformExclusive, 0)
+            .await
+            .is_empty()
     );
     assert!(
         admit(
@@ -588,12 +584,7 @@ async fn admission_reports_why_each_connection_was_evicted() {
     );
     // 同平台的另一台设备：旧 PC 是设备冲突，iOS 不受影响。
     assert_eq!(
-        admit(
-            record_on(&app, "pc-2", "pc", "p2", 3),
-            PlatformExclusive,
-            0
-        )
-        .await,
+        admit(record_on(&app, "pc-2", "pc", "p2", 3), PlatformExclusive, 0).await,
         vec![cause("pc-1", "p1", DeviceConflict)]
     );
     // 同一设备重连：接替，不是设备冲突。

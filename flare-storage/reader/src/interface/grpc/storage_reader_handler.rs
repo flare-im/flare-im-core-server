@@ -547,9 +547,7 @@ fn message_write_ledger_query(
         .map(ToOwned::to_owned);
     let request_app_id = optional_trimmed(&req.app_id);
     let app_id = match (context_app_id, request_app_id) {
-        (Some(context_app_id), Some(request_app_id))
-            if context_app_id != request_app_id =>
-        {
+        (Some(context_app_id), Some(request_app_id)) if context_app_id != request_app_id => {
             return Err(Status::permission_denied(
                 "app_id does not match authenticated context",
             ));

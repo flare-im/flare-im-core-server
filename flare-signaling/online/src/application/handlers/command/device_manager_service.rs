@@ -84,10 +84,7 @@ impl<R: ConversationRepository + Send + Sync> DeviceManagerService<R> {
     ) -> Result<Vec<String>> {
         let uid = UserId::new(user_id.to_string())
             .map_err(|e| flare_im_server_runtime::error::FlareError::system((e).to_string()))?;
-        let sessions = self
-            .repository
-            .get_user_connections(app_id, &uid)
-            .await?;
+        let sessions = self.repository.get_user_connections(app_id, &uid).await?;
 
         let mut to_kick = Vec::new();
         for session in sessions {
@@ -190,10 +187,7 @@ impl<R: ConversationRepository + Send + Sync> DeviceManagerService<R> {
     ) -> Result<Vec<ConnectionRecord>> {
         let uid = UserId::new(user_id.to_string())
             .map_err(|e| flare_im_server_runtime::error::FlareError::system((e).to_string()))?;
-        let sessions = self
-            .repository
-            .get_user_connections(app_id, &uid)
-            .await?;
+        let sessions = self.repository.get_user_connections(app_id, &uid).await?;
 
         let result: Vec<ConnectionRecord> = sessions
             .into_iter()
@@ -228,10 +222,7 @@ impl<R: ConversationRepository + Send + Sync> DeviceManagerService<R> {
             .collect();
 
         if result.is_empty() && include_low_priority {
-            let sessions_all = self
-                .repository
-                .get_user_connections(app_id, &uid)
-                .await?;
+            let sessions_all = self.repository.get_user_connections(app_id, &uid).await?;
             let records_all: Vec<ConnectionRecord> = sessions_all
                 .into_iter()
                 .map(|s| ConnectionRecord {

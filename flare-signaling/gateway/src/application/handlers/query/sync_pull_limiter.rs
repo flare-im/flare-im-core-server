@@ -88,20 +88,12 @@ impl SyncPullLimiter {
         if app_sync_pull_qps > 0 {
             (app_sync_pull_qps, app_sync_pull_qps)
         } else {
-            (
-                self.config.app_requests_per_second,
-                self.config.app_burst,
-            )
+            (self.config.app_requests_per_second, self.config.app_burst)
         }
     }
 
     /// `app_sync_pull_qps`：该应用投影里的 `quota.core.sync_pull_qps`；`0` = 用全局配置。
-    pub async fn try_acquire(
-        &self,
-        app_id: &str,
-        user_id: &str,
-        app_sync_pull_qps: u32,
-    ) -> bool {
+    pub async fn try_acquire(&self, app_id: &str, user_id: &str, app_sync_pull_qps: u32) -> bool {
         if !self.config.enabled {
             return true;
         }

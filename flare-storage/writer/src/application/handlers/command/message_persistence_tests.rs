@@ -371,11 +371,7 @@ fn prepare_message_requires_the_command_app_and_pins_app_attributes() {
         let error = service
             .prepare_message(store_command(app, &[("app_id", "app-b")]))
             .expect_err("a message without a command app must not be prepared");
-        assert_eq!(
-            error.code(),
-            Some(ErrorCode::InvalidParameter),
-            "{app:?}"
-        );
+        assert_eq!(error.code(), Some(ErrorCode::InvalidParameter), "{app:?}");
     }
 
     let prepared = service

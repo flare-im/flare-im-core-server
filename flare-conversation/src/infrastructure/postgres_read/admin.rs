@@ -387,10 +387,7 @@ impl ConversationAdminRepository for PostgresConversationAdminRepository {
         };
         let conversation = conversation_from_row(app_id, &row);
         let member_count = self
-            .active_member_counts(
-                app_id,
-                std::slice::from_ref(&conversation.conversation_id),
-            )
+            .active_member_counts(app_id, std::slice::from_ref(&conversation.conversation_id))
             .await?
             .get(&conversation.conversation_id)
             .copied()
@@ -422,8 +419,7 @@ impl ConversationAdminRepository for PostgresConversationAdminRepository {
         let total = match &cursor {
             Some(cursor) => cursor.total,
             None => {
-                admin_count_participants(&self.pool, app_id, conversation_id, active_filter)
-                    .await?
+                admin_count_participants(&self.pool, app_id, conversation_id, active_filter).await?
             }
         };
         // 与 idx_conversation_participants_conv_joined(app_id, conversation_id, joined_at, user_id)

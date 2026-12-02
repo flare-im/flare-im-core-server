@@ -1,5 +1,5 @@
-use flare_im_core_service_kit::config::FlareAppConfig;
 use flare_im_core_service_kit::app_runtime::AppAccessPolicy;
+use flare_im_core_service_kit::config::FlareAppConfig;
 use flare_im_server_runtime::error::Result;
 use std::env;
 
@@ -80,10 +80,9 @@ impl OnlineConfig {
                     app.postgres_profile("app_runtime")
                         .map(|profile| profile.url.clone())
                 });
-        let app_policy =
-            AppAccessPolicy::from_env("FLARE_CORE_SIGNALING_ONLINE_APP_POLICY")
-                .map_err(flare_im_server_runtime::error::FlareError::system)?
-                .unwrap_or_default();
+        let app_policy = AppAccessPolicy::from_env("FLARE_CORE_SIGNALING_ONLINE_APP_POLICY")
+            .map_err(flare_im_server_runtime::error::FlareError::system)?
+            .unwrap_or_default();
         if app_policy == AppAccessPolicy::Strict && app_runtime_postgres_url.is_none() {
             return Err(flare_im_server_runtime::error::FlareError::system(
                 "FLARE_CORE_SIGNALING_ONLINE_APP_POLICY=strict requires app_runtime Postgres",

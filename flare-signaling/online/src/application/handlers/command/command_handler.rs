@@ -328,9 +328,7 @@ mod tests {
                 Arc::new(NoopPresence),
             )),
         );
-        let ctx = Context::root()
-            .with_app_id("app-a")
-            .with_user_id("alice");
+        let ctx = Context::root().with_app_id("app-a").with_user_id("alice");
         let attempt = LoginAttempt {
             user_id: "alice".to_string(),
             device_id: "device-a".to_string(),

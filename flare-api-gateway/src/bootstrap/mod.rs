@@ -1,11 +1,11 @@
 use axum::extract::DefaultBodyLimit;
 use flare_im_core_service_kit::{
+    app_runtime::{AppAccessPolicy, AppRuntimeCache},
     clients::GrpcClients,
     config::{ApiGatewayServiceConfig, FlareAppConfig},
     gateway::{GatewayEnvScope, GatewaySettings, require_secure_token_secret},
     gateway_auth::AppRuntimeGuard,
     service_names::API_GATEWAY,
-    app_runtime::{AppAccessPolicy, AppRuntimeCache},
 };
 use flare_im_server_runtime::error::{AnyhowContext, Result};
 use flare_im_server_runtime::{
@@ -315,10 +315,7 @@ async fn build_app_guard(
         enabled = app_runtime.is_enabled(),
         "API app admission initialized"
     );
-    Ok((
-        AppRuntimeGuard::new(app_runtime, app_policy),
-        app_url,
-    ))
+    Ok((AppRuntimeGuard::new(app_runtime, app_policy), app_url))
 }
 
 fn build_gateway_token_issuer(

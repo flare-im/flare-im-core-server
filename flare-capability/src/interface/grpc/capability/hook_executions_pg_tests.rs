@@ -690,9 +690,7 @@ async fn administer_reads_the_recorded_executions_of_its_own_app() {
     }
 
     // 员工读不到别的应用的 Hook。
-    let status = statistics(&governance, &app_a, &hook_b)
-        .await
-        .unwrap_err();
+    let status = statistics(&governance, &app_a, &hook_b).await.unwrap_err();
     assert_eq!(status.code(), tonic::Code::PermissionDenied, "{status:?}");
 
     // 直接用领域查询核对：A 的行只在 A 名下。

@@ -4,8 +4,8 @@
 //! publishes, so retries and concurrent replicas announce a version once.
 use crate::domain::aggregate::NoticeOutcome;
 use crate::domain::ports::app_notice::AppNotices;
-use flare_im_core_service_kit::redis_connection::{RedisConnectionLimits, SharedRedisConnection};
 use flare_im_core_service_kit::app_notice::AppNotice;
+use flare_im_core_service_kit::redis_connection::{RedisConnectionLimits, SharedRedisConnection};
 use flare_im_server_runtime::error::{FlareError, Result};
 
 /// How long the last published version of a topic is remembered.

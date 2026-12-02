@@ -582,8 +582,7 @@ mod tests {
         let app_a = batch_entry(0, "same-user", "app-a-message");
         let mut app_b = batch_entry(1, "same-user", "app-b-message");
         app_b.envelope.app_id = "app-2".to_string();
-        let (groups, grouped_indices) =
-            OnlinePushHandler::build_message_groups(&[app_a, app_b]);
+        let (groups, grouped_indices) = OnlinePushHandler::build_message_groups(&[app_a, app_b]);
 
         assert_eq!(grouped_indices.len(), 2);
         assert_eq!(groups.len(), 2);

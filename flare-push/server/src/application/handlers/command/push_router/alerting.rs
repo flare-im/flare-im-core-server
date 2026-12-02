@@ -374,11 +374,7 @@ impl PushRouterHandler {
         device: &GateDevice,
     ) -> DeviceProfile {
         let profiles = self
-            .gate_device_profiles(
-                ctx,
-                &device.app_id,
-                std::slice::from_ref(&device.user_id),
-            )
+            .gate_device_profiles(ctx, &device.app_id, std::slice::from_ref(&device.user_id))
             .await;
         profile_of(&profiles, &device.user_id, &device.device_id)
     }
@@ -403,9 +399,7 @@ impl PushRouterHandler {
         app_id: &str,
         user_id: &str,
     ) -> NotificationPreview {
-        let prefs = gate
-            .user_prefs(ctx, app_id, &[user_id.to_string()])
-            .await;
+        let prefs = gate.user_prefs(ctx, app_id, &[user_id.to_string()]).await;
         let user = prefs.get(user_id).copied().unwrap_or_default();
         preview_to_proto(gate.preview(app_id, user.preview))
     }

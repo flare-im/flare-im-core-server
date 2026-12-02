@@ -294,10 +294,7 @@ mod tests {
         members.sort();
         assert_eq!(members, vec!["garbage".to_string(), member.clone()]);
         assert_eq!(
-            repository
-                .session_owner(&app, "u:1", field)
-                .await
-                .unwrap(),
+            repository.session_owner(&app, "u:1", field).await.unwrap(),
             Some(SessionOwner {
                 gateway_id: gateway.clone(),
                 created_at_ms: 1234,

@@ -41,8 +41,7 @@ pub const AUTH_FAILURE_MSG_TOKEN_INVALID: &str = "Token 无效或已过期";
 pub const AUTH_FAILURE_MSG_APP_UNAVAILABLE: &str = "APP_UNAVAILABLE";
 /// 严格模式下读不到应用投影时的暂时性拒连说明：只进服务端日志，客户端收到的是可重试的
 /// `SERVICE_UNAVAILABLE`
-pub const AUTH_FAILURE_MSG_APP_RUNTIME_UNREADABLE: &str =
-    "app runtime projection unavailable";
+pub const AUTH_FAILURE_MSG_APP_RUNTIME_UNREADABLE: &str = "app runtime projection unavailable";
 /// 认证提供方（如 hook）暂时不可用时的暂时性拒连说明：只进服务端日志，客户端收到的是可重试的
 /// `SERVICE_UNAVAILABLE`
 pub const AUTH_FAILURE_MSG_AUTH_PROVIDER_UNAVAILABLE: &str = "auth provider unavailable";

@@ -14,7 +14,7 @@ use super::super::tests::{
 use super::*;
 use crate::application::handlers::command::notify_gate::NotifyGate;
 use crate::application::handlers::command::notify_wave::NotifyWaves;
-use crate::domain::aggregate::{NotifyPolicy, AppNotifyPolicy};
+use crate::domain::aggregate::{AppNotifyPolicy, NotifyPolicy};
 use crate::domain::ports::ParticipantPage;
 use crate::infrastructure::adapters::MemoryGateStore;
 use async_trait::async_trait;

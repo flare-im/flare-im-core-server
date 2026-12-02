@@ -400,12 +400,7 @@ impl PushService for PushServiceHandler {
         let device_id = req.device_id.trim();
         let revoked = self
             .device_tokens
-            .revoke_bindings(
-                &req.app_id,
-                &req.user_id,
-                device_id,
-                req.registered_before,
-            )
+            .revoke_bindings(&req.app_id, &req.user_id, device_id, req.registered_before)
             .await
             .map_err(binding_error)?;
         tracing::info!(
@@ -535,8 +530,7 @@ fn validate_actor_claims(
 ) -> Result<(), Status> {
     if claims.actor_type != expected
         || !flare_im_core_contracts::domain::app::is_valid_app_id(&claims.app_id)
-        || flare_im_core_contracts::app::normalize_app_id(&claims.app_id)
-            != claims.app_id
+        || flare_im_core_contracts::app::normalize_app_id(&claims.app_id) != claims.app_id
     {
         return Err(Status::permission_denied(
             "Push Proxy actor or app not permitted",
@@ -637,9 +631,7 @@ fn validate_binding_revocation(
     signed_app: &str,
 ) -> Result<(), Status> {
     if req.app_id != signed_app {
-        return Err(Status::permission_denied(
-            "binding revocation app mismatch",
-        ));
+        return Err(Status::permission_denied("binding revocation app mismatch"));
     }
     require_non_empty(&req.user_id, "user_id")?;
     // 空的设备 ID 表示这个用户的全部设备；只有空白的设备 ID 说不清是哪一种，拒绝。
@@ -787,10 +779,7 @@ fn validate_capability_request(req: &PushCapabilityRequest) -> Result<(), Status
     Ok(())
 }
 
-fn require_metadata_app(
-    metadata: &HashMap<String, String>,
-    app_id: &str,
-) -> Result<(), Status> {
+fn require_metadata_app(metadata: &HashMap<String, String>, app_id: &str) -> Result<(), Status> {
     for key in ["app_id", "x-app-id"] {
         if metadata.get(key).is_some_and(|value| value != app_id) {
             return Err(Status::permission_denied("push body app mismatch"));

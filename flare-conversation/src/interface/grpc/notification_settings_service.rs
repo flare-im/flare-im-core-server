@@ -130,11 +130,7 @@ mod tests {
             .with_app_id("app-a")
             .with_user_id("alice");
         assert!(require_user_caller(&legacy).is_ok());
-        for other in [
-            ActorType::Service,
-            ActorType::AppAdmin,
-            ActorType::System,
-        ] {
+        for other in [ActorType::Service, ActorType::AppAdmin, ActorType::System] {
             assert_eq!(
                 require_user_caller(&with_actor(other)).unwrap_err().code(),
                 tonic::Code::PermissionDenied

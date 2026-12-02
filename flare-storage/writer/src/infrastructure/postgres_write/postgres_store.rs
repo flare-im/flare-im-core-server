@@ -322,10 +322,7 @@ fn resolve_app_id(
     message_id: &str,
     extra: &serde_json::Map<String, serde_json::Value>,
 ) -> Result<String> {
-    if let Some(app_id) = ctx
-        .app_id()
-        .filter(|app_id| !app_id.trim().is_empty())
-    {
+    if let Some(app_id) = ctx.app_id().filter(|app_id| !app_id.trim().is_empty()) {
         return Ok(normalize_app_id(app_id));
     }
 
@@ -674,10 +671,7 @@ impl ArchiveStoreRepository for PostgresMessageStore {
             .await
     }
 
-    #[instrument(
-        skip(self),
-        fields(app_id, message_id, conversation_id, user_id, pin)
-    )]
+    #[instrument(skip(self), fields(app_id, message_id, conversation_id, user_id, pin))]
     async fn pin_message(
         &self,
         ctx: &Ctx,
@@ -750,12 +744,7 @@ impl ArchiveStoreRepository for PostgresMessageStore {
             ));
         }
         self.operation_store
-            .append_event(
-                app_id,
-                message_id,
-                &proto_event,
-                event.operator_id.as_str(),
-            )
+            .append_event(app_id, message_id, &proto_event, event.operator_id.as_str())
             .await
     }
 

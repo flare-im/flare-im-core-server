@@ -333,8 +333,7 @@ impl PostgresConversationRepository {
 
         // 真实成员数：按会话 COUNT 聚合（索引扫描，不把 O(成员) 行拉回应用层）。预览与人数都按
         // 成员口径：隐藏了会话的人仍在群里，只是本人列表里看不到这个会话。
-        let count_by_cid =
-            count_members_by_conversation(pool, app_id, &need_participants).await?;
+        let count_by_cid = count_members_by_conversation(pool, app_id, &need_participants).await?;
 
         let mut by_cid: HashMap<String, Vec<ConversationParticipant>> = HashMap::new();
         for row in &rows {
@@ -556,8 +555,7 @@ impl ConversationReadRepository for PostgresConversationRepository {
         if user_ids.is_empty() {
             return Ok(Vec::new());
         }
-        self.members_among(app_id, conversation_id, user_ids)
-            .await
+        self.members_among(app_id, conversation_id, user_ids).await
     }
 
     async fn list_recent_unread_conversations(

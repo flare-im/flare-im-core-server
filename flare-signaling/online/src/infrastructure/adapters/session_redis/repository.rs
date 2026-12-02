@@ -483,9 +483,7 @@ impl RedisConversationRepository {
             }
         };
         let marked: redis::RedisResult<i32> = redis::Script::new(MARK_PUSH_DEVICE_SIGNAL_SCRIPT)
-            .key(push_device_signal_key(
-                prefix, app_id, user_id, device_id,
-            ))
+            .key(push_device_signal_key(prefix, app_id, user_id, device_id))
             .arg(value_prefix)
             .arg(PUSH_DEVICE_SIGNAL_TTL_MS)
             .invoke_async(conn)
@@ -696,10 +694,7 @@ impl ConversationRepository for RedisConversationRepository {
     ) -> Result<Option<String>> {
         let mut conn = self.connection().await?;
         let raw: Option<String> = conn
-            .hget(
-                Self::connection_key(app, user.as_str()),
-                session.as_str(),
-            )
+            .hget(Self::connection_key(app, user.as_str()), session.as_str())
             .await
             .map_err(|_| {
                 flare_im_server_runtime::flare_err!(
@@ -1095,8 +1090,7 @@ return 1
 
     async fn unindex_app_session(&self, app_id: &str, member: &str) -> Result<()> {
         let mut conn = self.connection().await?;
-        if let Some((user, device)) = crate::domain::write_repo::parse_app_session_member(member)
-        {
+        if let Some((user, device)) = crate::domain::write_repo::parse_app_session_member(member) {
             let _: usize = redis::Script::new(UNINDEX_IF_ABSENT)
                 .key(Self::connection_key(app_id, user))
                 .key(Self::app_sessions_key(app_id))
@@ -1199,11 +1193,7 @@ impl RedisPresencePublisher {
 }
 
 impl crate::domain::ports::presence::PresencePublisher for RedisPresencePublisher {
-    async fn publish_presence_event(
-        &self,
-        app_id: &str,
-        event: PresenceChangeEvent,
-    ) -> Result<()> {
+    async fn publish_presence_event(&self, app_id: &str, event: PresenceChangeEvent) -> Result<()> {
         let mut conn = self.connection().await?;
         let value = serde_json::json!({
             "online": event.status.online,
@@ -1235,10 +1225,7 @@ impl crate::domain::ports::presence::PresencePublisher for RedisPresencePublishe
             })?;
         if !user_id.trim().is_empty() {
             let _: () = conn
-                .publish(
-                    Self::presence_channel(app_id, &user_id),
-                    value.to_string(),
-                )
+                .publish(Self::presence_channel(app_id, &user_id), value.to_string())
                 .await
                 .map_err(|e| {
                     flare_im_server_runtime::error::FlareError::system(format!(

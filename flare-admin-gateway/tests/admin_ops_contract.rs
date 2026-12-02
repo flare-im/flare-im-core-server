@@ -633,12 +633,7 @@ async fn kick_all_targets_only_the_signed_application() {
     extra.push(("x-app-id", APP));
     let (status, body) = send(
         &h.router,
-        request(
-            "POST",
-            "/api/v1/admin/app/kick-all",
-            Some(&other),
-            &extra,
-        ),
+        request("POST", "/api/v1/admin/app/kick-all", Some(&other), &extra),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");

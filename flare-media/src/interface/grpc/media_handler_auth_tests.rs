@@ -361,11 +361,7 @@ async fn orphan_cleanup_requires_exact_signed_staff_permission_and_stays_in_its_
     );
     for legacy in [SignedActorType::AppAdmin, SignedActorType::System] {
         assert_eq!(
-            cleanup(
-                Some(token(&h.signer, legacy, "app-a", "admin")),
-                "app-a"
-            )
-            .await,
+            cleanup(Some(token(&h.signer, legacy, "app-a", "admin")), "app-a").await,
             Err(Code::PermissionDenied)
         );
     }
@@ -420,11 +416,7 @@ fn handler_without_the_signed_layer_rejects_instead_of_trusting_metadata() {
         Code::Unauthenticated
     );
     // An unverified Context (e.g. from the legacy ContextLayer) is not an identity either.
-    let legacy: Ctx = Arc::new(
-        Context::root()
-            .with_app_id("app-a")
-            .with_user_id("owner"),
-    );
+    let legacy: Ctx = Arc::new(Context::root().with_app_id("app-a").with_user_id("owner"));
     request.extensions_mut().insert(legacy);
     assert_eq!(
         verified_ctx(&request).unwrap_err().code(),

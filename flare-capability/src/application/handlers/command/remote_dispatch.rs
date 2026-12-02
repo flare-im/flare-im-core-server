@@ -222,11 +222,7 @@ async fn invoke_authorized(
             .map(Invoked::Answered);
     }
     let reader = routes.authorization.as_ref().ok_or_else(|| denied(()))?;
-    let Some(snapshot) = reader
-        .plugin_snapshot(&app)
-        .await
-        .map_err(|_| denied(()))?
-    else {
+    let Some(snapshot) = reader.plugin_snapshot(&app).await.map_err(|_| denied(()))? else {
         return Err(no_projection(reader.as_ref(), &app).await);
     };
     let now = chrono::Utc::now().timestamp_millis();
@@ -812,12 +808,7 @@ async fn catalog_snapshot(
         .await
         .map_err(|_| CapabilityError::PolicyDenied("plugin catalog unavailable".into()))?;
     // An empty catalog would read as "nothing installed" on every client.
-    if snapshot.is_none()
-        && reader
-            .plugin_projection_lapsed(app)
-            .await
-            .unwrap_or(true)
-    {
+    if snapshot.is_none() && reader.plugin_projection_lapsed(app).await.unwrap_or(true) {
         return Err(CapabilityError::System(LAPSED_PROJECTION.into()));
     }
     Ok(snapshot)
@@ -917,10 +908,7 @@ async fn user_operations(
             continue;
         }
         if closed.operations.contains(&operation)
-            || policy
-                .ensure_not_suspended(app, &operation)
-                .await
-                .is_err()
+            || policy.ensure_not_suspended(app, &operation).await.is_err()
         {
             stopped = true;
             continue;

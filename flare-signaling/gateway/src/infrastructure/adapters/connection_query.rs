@@ -102,11 +102,10 @@ fn required_app(tx: &Ctx) -> Result<&str> {
         .build_error()
     })?;
     if !flare_im_core_contracts::domain::app::is_valid_app_id(app_id) {
-        return Err(ErrorBuilder::new(
-            ErrorCode::PermissionDenied,
-            "invalid connection query app",
-        )
-        .build_error());
+        return Err(
+            ErrorBuilder::new(ErrorCode::PermissionDenied, "invalid connection query app")
+                .build_error(),
+        );
     }
     Ok(app_id)
 }

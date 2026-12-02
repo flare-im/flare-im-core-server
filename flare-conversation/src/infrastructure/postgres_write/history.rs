@@ -38,7 +38,13 @@ pub(super) async fn clear_history_for_everyone(
     .bind(through_seq)
     .fetch_optional(&mut *tx)
     .await
-    .map_err(|e| map_infra_error(e, ErrorCode::DatabaseError, "advance conversation history cutoff"))?;
+    .map_err(|e| {
+        map_infra_error(
+            e,
+            ErrorCode::DatabaseError,
+            "advance conversation history cutoff",
+        )
+    })?;
     let cutoff = cutoff.ok_or_else(|| {
         ErrorBuilder::new(
             ErrorCode::ServiceUnavailable,
@@ -209,8 +215,9 @@ async fn delete_purged_messages(
         // 没有纪元（或值不合法：客户端可以自带任意 attributes）的回落到时间边界，
         // 没给时间边界就不删。正则先挡住非数字与超出 BIGINT 的值，CASE 保证只有
         // 通过校验的值才会被转成 BIGINT。
-        Some(fence) => sqlx::query_as(
-            r#"
+        Some(fence) => {
+            sqlx::query_as(
+                r#"
             DELETE FROM messages
             WHERE app_id = $1
               AND conversation_id = $2
@@ -221,14 +228,15 @@ async fn delete_purged_messages(
                   END
             RETURNING server_id, seq, COALESCE(extra ->> $3::TEXT, '') ~ '^[0-9]{1,18}$'
             "#,
-        )
-        .bind(app_id)
-        .bind(conversation_id)
-        .bind(&fence.attribute)
-        .bind(fence.before_epoch)
-        .bind(boundary.before)
-        .fetch_all(&mut *tx)
-        .await,
+            )
+            .bind(app_id)
+            .bind(conversation_id)
+            .bind(&fence.attribute)
+            .bind(fence.before_epoch)
+            .bind(boundary.before)
+            .fetch_all(&mut *tx)
+            .await
+        }
     }
     .map_err(|e| {
         map_infra_error(
@@ -275,14 +283,16 @@ async fn delete_purged_events(
     purged: &[(String, i64, bool)],
 ) -> Result<()> {
     match &boundary.epoch_fence {
-        None => sqlx::query(
-            "DELETE FROM events WHERE app_id = $1 AND conversation_id = $2 AND created_at < $3",
-        )
-        .bind(app_id)
-        .bind(conversation_id)
-        .bind(boundary.before)
-        .execute(&mut *tx)
-        .await,
+        None => {
+            sqlx::query(
+                "DELETE FROM events WHERE app_id = $1 AND conversation_id = $2 AND created_at < $3",
+            )
+            .bind(app_id)
+            .bind(conversation_id)
+            .bind(boundary.before)
+            .execute(&mut *tx)
+            .await
+        }
         // 纪元围栏下事件也不看时间（EVENT_MESSAGE 行的 created_at 还是 storage-writer
         // 的时钟）。事件与消息共用会话 seq：被删消息所在 seq 上的事件随消息一起删；
         // 其余非消息事件（已读、撤回、编辑、反应……）只要 seq 小于剩余最早的消息，

@@ -5,9 +5,9 @@
 use std::sync::Arc;
 
 use flare_im_core_contracts::Ctx;
-use flare_im_core_contracts::message::retention_mode_enabled;
-use flare_im_core_contracts::app::normalize_optional_app_id;
 use flare_im_core_contracts::app::normalize_app_id;
+use flare_im_core_contracts::app::normalize_optional_app_id;
+use flare_im_core_contracts::message::retention_mode_enabled;
 use flare_im_core_contracts::timeline::extract_timeline_from_extra;
 use flare_im_core_contracts::timestamp::current_millis;
 use flare_im_core_service_kit::metrics::StorageWriterMetrics;
@@ -99,16 +99,11 @@ where
         let Some(bindings) = &self.plugin_entity_bindings else {
             return;
         };
-        let mut by_app: std::collections::BTreeMap<
-            String,
-            Vec<crate::domain::aggregate::Message>,
-        > = Default::default();
+        let mut by_app: std::collections::BTreeMap<String, Vec<crate::domain::aggregate::Message>> =
+            Default::default();
         for message in messages {
             if let Ok(app_id) = prepared_app_id(message) {
-                by_app
-                    .entry(app_id)
-                    .or_default()
-                    .push(message.clone());
+                by_app.entry(app_id).or_default().push(message.clone());
             }
         }
         for (app_id, messages) in by_app {
@@ -512,8 +507,7 @@ where
             timeline,
             deduplicated,
         };
-        self.publish_ack_and_record(ctx, &app_id, &result)
-            .await?;
+        self.publish_ack_and_record(ctx, &app_id, &result).await?;
 
         match self.cleanup_wal(ctx, &result.message_id).await? {
             Some(true) => {
@@ -620,14 +614,8 @@ fn pin_message_app(message: &mut crate::domain::aggregate::Message, app_id: &str
 
 /// `prepare_message` 固定下来的落库应用；缺失说明消息没有经过它，拒绝而不是写进应用 "0"。
 fn prepared_app_id(message: &crate::domain::aggregate::Message) -> Result<String> {
-    normalize_optional_app_id(message.extra.get("app_id").map(String::as_str)).ok_or_else(
-        || {
-            flare_err!(
-                ErrorCode::InvalidParameter,
-                "prepared message has no app"
-            )
-        },
-    )
+    normalize_optional_app_id(message.extra.get("app_id").map(String::as_str))
+        .ok_or_else(|| flare_err!(ErrorCode::InvalidParameter, "prepared message has no app"))
 }
 
 /// 从已持久化消息构建 EVENT_MESSAGE，供事件流写入（Sync 按 last_seq 拉取）

@@ -30,12 +30,7 @@ pub struct ConnectionInfo {
 }
 
 impl ConnectionInfo {
-    pub fn new(
-        connection_id: String,
-        user_id: String,
-        app_id: String,
-        device_id: String,
-    ) -> Self {
+    pub fn new(connection_id: String, user_id: String, app_id: String, device_id: String) -> Self {
         Self {
             connection_id,
             user_id,

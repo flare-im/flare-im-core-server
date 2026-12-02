@@ -1,7 +1,7 @@
 //! 上传会话：分片目录、合并、直传会话状态、落库与缓存、上传上下文。
 
 use super::*;
-use crate::domain::aggregate::{require_owner, require_app};
+use crate::domain::aggregate::{require_app, require_owner};
 
 impl MediaService {
     pub(super) fn compute_sha256(&self, payload: &[u8]) -> String {

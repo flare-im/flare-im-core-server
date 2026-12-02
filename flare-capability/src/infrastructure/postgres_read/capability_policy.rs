@@ -8,7 +8,7 @@ use flare_im_core_contracts::app::normalize_app_id;
 use flare_im_server_runtime::error::AnyhowContext as _;
 use sqlx::PgPool;
 
-use crate::domain::aggregate::capability::{CapabilityError, Result, AppCapabilitySwitch};
+use crate::domain::aggregate::capability::{AppCapabilitySwitch, CapabilityError, Result};
 use crate::domain::ports::capability::CapabilityPolicyBackend;
 
 /// 基于 PostgreSQL 的 [`CapabilityPolicyBackend`]
@@ -102,11 +102,7 @@ impl PostgresCapabilityPolicy {
     /// Whether an app switch that is off covers `capability_id`: its own, or a `<prefix>.*`
     /// switch whose prefix (with the dot) starts it (see
     /// `CapabilityPolicyBackend::ensure_not_suspended`).
-    async fn app_capability_suspended(
-        &self,
-        app_id: &str,
-        capability_id: &str,
-    ) -> Result<bool> {
+    async fn app_capability_suspended(&self, app_id: &str, capability_id: &str) -> Result<bool> {
         let app_id = normalize_app_id(app_id);
         let row: Option<(i64,)> = sqlx::query_as(
             r#"
@@ -130,21 +126,14 @@ impl PostgresCapabilityPolicy {
 
 #[async_trait]
 impl CapabilityPolicyBackend for PostgresCapabilityPolicy {
-    async fn ensure_app_capability_enabled(
-        &self,
-        app_id: &str,
-        capability_id: &str,
-    ) -> Result<()> {
+    async fn ensure_app_capability_enabled(&self, app_id: &str, capability_id: &str) -> Result<()> {
         let app_id = normalize_app_id(app_id);
         if !self.load_global_enabled().await? {
             return Err(CapabilityError::PolicyDenied(
                 "global capability switch is disabled".into(),
             ));
         }
-        match self
-            .app_capability_switch(&app_id, capability_id)
-            .await?
-        {
+        match self.app_capability_switch(&app_id, capability_id).await? {
             Some(true) => Ok(()),
             Some(false) => Err(CapabilityError::PolicyDenied(format!(
                 "capability {capability_id} is disabled for app {app_id}"
@@ -225,14 +214,12 @@ impl CapabilityPolicyBackend for PostgresCapabilityPolicy {
         .map_err(|e| CapabilityError::System(format!("list_app_switches: {e}")))?;
         Ok(rows
             .into_iter()
-            .map(
-                |(capability_id, enabled, updated_at)| AppCapabilitySwitch {
-                    app_id: app_id.clone(),
-                    capability_id,
-                    enabled,
-                    updated_at: Some(updated_at),
-                },
-            )
+            .map(|(capability_id, enabled, updated_at)| AppCapabilitySwitch {
+                app_id: app_id.clone(),
+                capability_id,
+                enabled,
+                updated_at: Some(updated_at),
+            })
             .collect())
     }
 }

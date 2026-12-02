@@ -54,9 +54,8 @@ async fn a_batch_is_located_in_one_read_by_server_id_within_the_app() {
         None,
         None,
     );
-    let ctx: flare_im_core_contracts::Ctx = Arc::new(
-        flare_im_server_runtime::Context::with_request_id("locate").with_app_id(&app),
-    );
+    let ctx: flare_im_core_contracts::Ctx =
+        Arc::new(flare_im_server_runtime::Context::with_request_id("locate").with_app_id(&app));
     let ids = |ids: &[&str]| ids.iter().map(|id| id.to_string()).collect::<Vec<_>>();
     let mut located = storage
         .locate_messages(

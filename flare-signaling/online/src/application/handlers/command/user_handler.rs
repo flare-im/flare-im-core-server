@@ -31,9 +31,7 @@ impl<R: ConversationRepository + Send + Sync> OnlineUserHandler<R> {
         app_id: &str,
         user_ids: &[String],
     ) -> Result<HashMap<String, UserPresence>> {
-        self.inner
-            .batch_get_user_presence(app_id, user_ids)
-            .await
+        self.inner.batch_get_user_presence(app_id, user_ids).await
     }
 
     pub async fn list_user_devices(

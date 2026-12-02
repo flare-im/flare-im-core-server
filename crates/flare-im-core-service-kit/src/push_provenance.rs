@@ -74,9 +74,7 @@ impl std::fmt::Display for PushProvenanceError {
             }
             Self::WrongKey => f.write_str("push record broker key does not match the signed key"),
             Self::WrongSchema => f.write_str("push record payload schema does not match"),
-            Self::WrongApp => {
-                f.write_str("push record body app does not match the signed app")
-            }
+            Self::WrongApp => f.write_str("push record body app does not match the signed app"),
             Self::NotYetValid => f.write_str("push record is not yet valid"),
             Self::Expired => f.write_str("push record has expired"),
             Self::LifetimeTooLong => f.write_str("push record lifetime exceeds the allowed window"),

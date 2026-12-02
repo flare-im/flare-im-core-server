@@ -16,8 +16,8 @@ use flare_grpc_proto::storage::{
     QueryConversationsMessageWindowsRequest, QueryMessagesBySeqRequest,
 };
 use flare_im_core_contracts::Ctx;
-use flare_im_core_contracts::service_names::{CONVERSATION, STORAGE_READER, get_service_name};
 use flare_im_core_contracts::app::normalize_optional_app_id;
+use flare_im_core_contracts::service_names::{CONVERSATION, STORAGE_READER, get_service_name};
 use flare_im_core_service_kit::config::FlareAppConfig;
 #[cfg(test)]
 use flare_im_core_service_kit::config::ServiceRuntimeConfig;
@@ -647,10 +647,8 @@ impl ConversationVersionIndexPort for GrpcSyncAdapters {
         let app_id = Self::app_id(ctx)?;
         let mut pipe = redis::pipe();
         for (conversation_id, _) in &known {
-            pipe.cmd("HGETALL").arg(Self::conversation_sync_state_key(
-                &app_id,
-                conversation_id,
-            ));
+            pipe.cmd("HGETALL")
+                .arg(Self::conversation_sync_state_key(&app_id, conversation_id));
         }
 
         let states: Vec<HashMap<String, String>> =

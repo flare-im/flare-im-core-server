@@ -254,13 +254,7 @@ impl PluginCardPoster {
             }
             Some(delay) => {
                 lifecycle
-                    .enqueue_unconfirmed(
-                        call.app_id,
-                        plugin_id,
-                        &contribution_id,
-                        &entity,
-                        delay,
-                    )
+                    .enqueue_unconfirmed(call.app_id, plugin_id, &contribution_id, &entity, delay)
                     .await
             }
         };
@@ -426,10 +420,7 @@ impl PluginCardPoster {
             return Ok(());
         };
         let plugin_id = call.manifest.plugin_id.as_str();
-        match lifecycle
-            .post_failed(call.app_id, plugin_id, entity)
-            .await
-        {
+        match lifecycle.post_failed(call.app_id, plugin_id, entity).await {
             Ok(false) => Ok(()),
             Ok(true) => Err(not_posted(
                 "the card of this entity was given up; the plugin rolled it back",
@@ -467,12 +458,7 @@ impl PluginCardPoster {
                 }
             }
             let route = match delivery
-                .route(
-                    call.app_id,
-                    call.user_id,
-                    conversation_id,
-                    call.request_id,
-                )
+                .route(call.app_id, call.user_id, conversation_id, call.request_id)
                 .await
             {
                 Ok(route) => route,

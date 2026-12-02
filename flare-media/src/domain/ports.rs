@@ -212,11 +212,7 @@ pub trait MediaObjectRepository: Send + Sync {
         _file_name: &str,
         _file_category: &str,
     ) -> String {
-        format!(
-            "{}/{}",
-            crate::domain::app_storage_segment(app_id),
-            file_id
-        )
+        format!("{}/{}", crate::domain::app_storage_segment(app_id), file_id)
     }
     fn base_url(&self) -> Option<String>;
     fn cdn_base_url(&self) -> Option<String>;

@@ -7,9 +7,9 @@
 use std::collections::{BTreeMap, HashMap};
 
 use flare_grpc_proto::capability::{
-    CapabilityDescriptor, GetAppRuntimeResponse, ListCapabilitiesResponse,
-    ListRegisteredPluginsResponse, ListAppCapabilitySwitchesResponse, RegisteredPluginInstance,
-    AppCapabilitySwitch,
+    AppCapabilitySwitch, CapabilityDescriptor, GetAppRuntimeResponse,
+    ListAppCapabilitySwitchesResponse, ListCapabilitiesResponse, ListRegisteredPluginsResponse,
+    RegisteredPluginInstance,
 };
 use flare_grpc_proto::control::{AppQuota, AppStatus};
 use flare_grpc_proto::conversation::{
@@ -613,10 +613,7 @@ fn plugin_http(instance: RegisteredPluginInstance) -> AdminPluginHttp {
 }
 
 /// Capability 的插件簿是并发散列表，返回顺序不稳定；这里按 `plugin_id` 排好。
-pub fn plugins_http(
-    app_id: String,
-    response: ListRegisteredPluginsResponse,
-) -> AdminPluginsHttp {
+pub fn plugins_http(app_id: String, response: ListRegisteredPluginsResponse) -> AdminPluginsHttp {
     let mut plugins: Vec<_> = response.instances.into_iter().map(plugin_http).collect();
     plugins.sort_by(|a, b| a.plugin_id.cmp(&b.plugin_id));
     AdminPluginsHttp { app_id, plugins }
@@ -644,10 +641,7 @@ mod tests {
 
     #[test]
     fn enum_labels_never_leak_proto_numbers() {
-        assert_eq!(
-            visibility_label(ConversationVisibility::App as i32),
-            "app"
-        );
+        assert_eq!(visibility_label(ConversationVisibility::App as i32), "app");
         assert_eq!(visibility_label(99), "unspecified");
         assert_eq!(
             lifecycle_label(ConversationLifecycleState::ConversationLifecycleDeleted as i32),
@@ -655,10 +649,7 @@ mod tests {
         );
         assert_eq!(lifecycle_label(-3), "unspecified");
         assert_eq!(device_priority_label(DevicePriority::High as i32), "high");
-        assert_eq!(
-            app_status_label(AppStatus::Suspended as i32),
-            "suspended"
-        );
+        assert_eq!(app_status_label(AppStatus::Suspended as i32), "suspended");
         assert_eq!(app_status_label(0), "unspecified");
     }
 

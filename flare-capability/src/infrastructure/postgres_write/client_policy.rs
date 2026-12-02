@@ -7,9 +7,9 @@ use flare_im_server_runtime::error::{FlareError, Result};
 use sqlx::{PgPool, Postgres, Row, Transaction};
 
 use crate::domain::aggregate::{
-    ClientPolicyNotice, ClientPolicyRecord, ClientPolicyWatermarks, AppProjectionOutcome,
+    AppProjectionOutcome, ClientPolicyNotice, ClientPolicyRecord, ClientPolicyWatermarks,
 };
-use crate::domain::write_repo::app_notice_outbox::{PendingAppNotice, AppNoticeOutbox};
+use crate::domain::write_repo::app_notice_outbox::{AppNoticeOutbox, PendingAppNotice};
 
 fn unavailable(_: impl std::fmt::Debug) -> FlareError {
     FlareError::system("client policy projection storage unavailable")
@@ -188,14 +188,12 @@ impl AppNoticeOutbox for PostgresAppNoticeOutbox {
         .map_err(outbox_unavailable)?;
         Ok(rows
             .into_iter()
-            .map(
-                |(app_id, topic, version, attempts)| PendingAppNotice {
-                    app_id,
-                    topic,
-                    version: unsigned(version),
-                    attempts,
-                },
-            )
+            .map(|(app_id, topic, version, attempts)| PendingAppNotice {
+                app_id,
+                topic,
+                version: unsigned(version),
+                attempts,
+            })
             .collect())
     }
 

@@ -9,13 +9,11 @@ use std::collections::HashMap;
 
 #[macro_use]
 mod wire_enum;
+pub mod app;
 pub mod device_handoff;
 pub mod push_policy;
 pub mod push_task;
-pub mod app;
-pub use app::{
-    AppCoreQuota, AppQuota, AppRuntimeSnapshot, AppStatus, is_valid_app_id,
-};
+pub use app::{AppCoreQuota, AppQuota, AppRuntimeSnapshot, AppStatus, is_valid_app_id};
 
 pub type ConversationId = String;
 pub type UserId = String;

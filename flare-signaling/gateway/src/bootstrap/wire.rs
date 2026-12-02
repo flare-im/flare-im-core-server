@@ -24,9 +24,9 @@ use crate::infrastructure::adapters::{
 };
 use crate::interface::consumer::link::LongConnectionHandler;
 use crate::interface::grpc::handler::AccessGatewayHandler;
+use flare_im_core_service_kit::app_runtime::AppRuntimeCache;
 use flare_im_core_service_kit::discovery::GrpcChannelResolver;
 use flare_im_core_service_kit::metrics::AccessGatewayMetrics;
-use flare_im_core_service_kit::app_runtime::AppRuntimeCache;
 use flare_im_server_runtime::Config;
 use flare_im_server_runtime::auth::{
     AuthProviderConfig, AuthProviderMode, RedisTokenStore, TokenService, TokenValidator,

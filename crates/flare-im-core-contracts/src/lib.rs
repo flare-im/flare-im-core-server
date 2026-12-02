@@ -1,6 +1,7 @@
 //! Business-neutral IM contracts shared by Flare IM services.
 
 pub mod abstractions;
+pub mod app;
 pub mod constants;
 pub mod domain;
 pub mod event;
@@ -12,7 +13,6 @@ pub mod push_trace;
 pub mod request_context;
 pub mod seq;
 pub mod service_names;
-pub mod app;
 pub mod timeline;
 pub mod timestamp;
 pub mod wal;
@@ -39,8 +39,8 @@ pub use message::{
 pub use message_cache::{message_cache_key, message_tail_key};
 pub use request_context::{
     context_from_mq_metadata, context_to_mq_metadata, extract_context_opt,
-    extract_session_id_from_context, require_context, require_request_id_from_context,
-    require_app_id_from_context, require_user_id_from_context,
+    extract_session_id_from_context, require_app_id_from_context, require_context,
+    require_request_id_from_context, require_user_id_from_context,
 };
 pub use service_names::{get_service_name, service_name_env_var, validate_service_name};
 pub use wal::wal_pending_index_key;

@@ -96,14 +96,7 @@ fn at(ms: i64) -> DateTime<Utc> {
     Utc.timestamp_millis_opt(ms).single().unwrap()
 }
 
-async fn seed_message(
-    pool: &PgPool,
-    app: &str,
-    conversation: &str,
-    id: &str,
-    seq: i64,
-    ms: i64,
-) {
+async fn seed_message(pool: &PgPool, app: &str, conversation: &str, id: &str, seq: i64, ms: i64) {
     seed_message_from(pool, app, conversation, id, seq, ms, "alice", 1).await;
 }
 
@@ -296,12 +289,11 @@ async fn clear_for_everyone_advances_only_the_target_conversation_cutoff() {
             .unwrap(),
         3
     );
-    let unread_after_partial: i32 = sqlx::query_scalar(
-        "SELECT unread_count FROM conversation_participants WHERE app_id = 'a'",
-    )
-    .fetch_one(&pool)
-    .await
-    .unwrap();
+    let unread_after_partial: i32 =
+        sqlx::query_scalar("SELECT unread_count FROM conversation_participants WHERE app_id = 'a'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert_eq!(unread_after_partial, 1);
     // Never moves backwards, and never past the persisted high-water mark.
     assert_eq!(

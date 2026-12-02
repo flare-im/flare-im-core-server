@@ -1,6 +1,6 @@
 use super::*;
 use crate::domain::CompletionClaim;
-use crate::domain::aggregate::{require_owner, require_app};
+use crate::domain::aggregate::{require_app, require_owner};
 use chrono::DateTime;
 
 impl MediaService {
@@ -80,12 +80,8 @@ impl MediaService {
         let bucket = object_repo
             .bucket_name()
             .unwrap_or_else(|| "media".to_string());
-        let mut object_key = object_repo.build_object_key_for(
-            app_id,
-            &file_id,
-            &metadata.file_name,
-            &file_category,
-        );
+        let mut object_key =
+            object_repo.build_object_key_for(app_id, &file_id, &metadata.file_name, &file_category);
         if actor_kind == UploadActorKind::User && purpose == MediaPurpose::Avatar {
             object_key = format!(
                 "{}/{object_key}",

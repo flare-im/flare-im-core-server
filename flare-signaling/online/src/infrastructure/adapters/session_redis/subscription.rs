@@ -42,12 +42,7 @@ impl RedisSubscriptionRepository {
 }
 
 impl crate::domain::write_repo::SubscriptionRepository for RedisSubscriptionRepository {
-    async fn add_subscription(
-        &self,
-        app_id: &str,
-        user_id: String,
-        topic: String,
-    ) -> Result<()> {
+    async fn add_subscription(&self, app_id: &str, user_id: String, topic: String) -> Result<()> {
         let mut conn = self.connection().await?;
         let user_key = Self::subscription_key(app_id, &user_id);
         let topic_key = Self::topic_subscribers_key(app_id, &topic);
@@ -90,9 +85,7 @@ impl crate::domain::write_repo::SubscriptionRepository for RedisSubscriptionRepo
             )
         })?;
         let app_id = ctx.app_id().ok_or_else(|| {
-            flare_im_server_runtime::error::FlareError::system(
-                "app_id required for subscription",
-            )
+            flare_im_server_runtime::error::FlareError::system("app_id required for subscription")
         })?;
         let mut conn = self.connection().await?;
         let user_key = Self::subscription_key(app_id, user_id);
@@ -129,9 +122,7 @@ impl crate::domain::write_repo::SubscriptionRepository for RedisSubscriptionRepo
             )
         })?;
         let app_id = ctx.app_id().ok_or_else(|| {
-            flare_im_server_runtime::error::FlareError::system(
-                "app_id required for subscription",
-            )
+            flare_im_server_runtime::error::FlareError::system("app_id required for subscription")
         })?;
         let mut conn = self.connection().await?;
         let user_key = Self::subscription_key(app_id, user_id);

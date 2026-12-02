@@ -155,9 +155,7 @@ async fn send_message_with_id(
         .app_id
         .as_deref()
         .filter(|id| !id.trim().is_empty())
-        .ok_or_else(|| {
-            GatewayError::bad_request("APP_REQUIRED", "authenticated app required")
-        })?;
+        .ok_or_else(|| GatewayError::bad_request("APP_REQUIRED", "authenticated app required"))?;
     if sender_id.is_empty() || principal.has_gateway_admin_scope() {
         return Err(GatewayError::bad_request(
             "USER_REQUIRED",
@@ -168,11 +166,7 @@ async fn send_message_with_id(
     let signed_identity = SignedContextIdentity::new(
         SignedActorType::User,
         &sender_id,
-        if app_id == "default" {
-            "0"
-        } else {
-            app_id
-        },
+        if app_id == "default" { "0" } else { app_id },
         uuid::Uuid::new_v4().to_string(),
     );
     let signed_token = signer.sign(&signed_identity).map_err(|_| {
@@ -347,9 +341,7 @@ fn signed_message_operator(
         .app_id
         .as_deref()
         .map(flare_im_core_contracts::app::normalize_app_id)
-        .ok_or_else(|| {
-            GatewayError::bad_request("APP_REQUIRED", "authenticated app required")
-        })?;
+        .ok_or_else(|| GatewayError::bad_request("APP_REQUIRED", "authenticated app required"))?;
     if user_id.is_empty()
         || principal.has_gateway_admin_scope()
         || !flare_im_core_contracts::domain::app::is_valid_app_id(&app_id)
@@ -370,13 +362,8 @@ fn signed_message_operator(
     }
     let token = signer
         .sign(
-            &SignedContextIdentity::new(
-                SignedActorType::User,
-                user_id,
-                &app_id,
-                ctx.request_id(),
-            )
-            .with_credential_id("api-gateway"),
+            &SignedContextIdentity::new(SignedActorType::User, user_id, &app_id, ctx.request_id())
+                .with_credential_id("api-gateway"),
         )
         .map_err(|_| {
             GatewayError::internal("MESSAGE_SIGNING_FAILED", "internal identity signing failed")

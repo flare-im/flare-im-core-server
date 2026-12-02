@@ -89,16 +89,10 @@ pub(crate) mod tests {
 
     /// 旧的未签名身份元数据键，测试里拼出来，避免在源码里出现字面量。
     pub(crate) fn legacy_identity_keys() -> Vec<String> {
-        [
-            "app-id",
-            "user-id",
-            "actor-id",
-            "actor-type",
-            "actor-roles",
-        ]
-        .iter()
-        .map(|suffix| format!("x-{suffix}"))
-        .collect()
+        ["app-id", "user-id", "actor-id", "actor-type", "actor-roles"]
+            .iter()
+            .map(|suffix| format!("x-{suffix}"))
+            .collect()
     }
 
     #[test]

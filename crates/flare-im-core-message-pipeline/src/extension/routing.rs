@@ -32,10 +32,7 @@ impl ExtensionRouting {
         if self.app_allowlist.is_empty() {
             return true;
         }
-        match ctx
-            .app_id()
-            .filter(|app_id| !app_id.trim().is_empty())
-        {
+        match ctx.app_id().filter(|app_id| !app_id.trim().is_empty()) {
             Some(app_id) => self.app_allowlist.contains(app_id),
             None => true,
         }

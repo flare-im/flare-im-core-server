@@ -10,8 +10,8 @@ use ed25519_dalek::{
 use flare_capability::application::handlers::command::app_notice_relay::AppNoticeRelay;
 use flare_capability::domain::ports::app_notice::AppNotices;
 use flare_capability::infrastructure::adapters::redis_app_notices::RedisAppNotices;
-use flare_capability::infrastructure::postgres_write::client_policy::PostgresAppNoticeOutbox;
 use flare_capability::infrastructure::postgres_write::app_projection::PostgresAppProjectionRepository;
+use flare_capability::infrastructure::postgres_write::client_policy::PostgresAppNoticeOutbox;
 use flare_capability::interface::grpc::app_projection::AppProjectionGrpcServer;
 use flare_grpc_proto::control::{
     BuildPolicy, BuildRange, ClientPolicyUpsert, GetVersionsRequest,
@@ -19,13 +19,11 @@ use flare_grpc_proto::control::{
     app_projection_service_server::AppProjectionServiceServer,
 };
 use flare_im_core_service_kit::{
+    app_notice::AppNotice,
+    app_runtime::{AppRuntimeCache, AppRuntimeCacheOptions, AppRuntimeSource, PgAppRuntimeSource},
     control_auth::{
         CORE_PROJECTION_AUDIENCE, PLATFORM_ISSUER, PROJECTION_WORKER_SUBJECT,
         PlatformAssertionVerifier,
-    },
-    app_notice::AppNotice,
-    app_runtime::{
-        PgAppRuntimeSource, AppRuntimeCache, AppRuntimeCacheOptions, AppRuntimeSource,
     },
 };
 use futures_util::{FutureExt, StreamExt};
@@ -111,9 +109,7 @@ async fn start(pool: &PgPool) -> anyhow::Result<(Server, Worker)> {
         60,
     )?;
     let service = AppProjectionGrpcServer::new(
-        Arc::new(PostgresAppProjectionRepository::new(Arc::new(
-            pool.clone(),
-        ))),
+        Arc::new(PostgresAppProjectionRepository::new(Arc::new(pool.clone()))),
         Some(PlatformAssertionVerifier::from_public_key(&public)?),
     );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
@@ -304,8 +300,7 @@ async fn relay_publishes(pool: &PgPool, redis_url: &str) -> anyhow::Result<()> {
     let client = redis::Client::open(redis_url)?;
     let mut subscriber = client.get_async_pubsub().await?;
     subscriber.subscribe(&channel).await?;
-    let notices: Arc<dyn AppNotices> =
-        Arc::new(RedisAppNotices::new(client, channel.clone()));
+    let notices: Arc<dyn AppNotices> = Arc::new(RedisAppNotices::new(client, channel.clone()));
     let relay = AppNoticeRelay::new(
         Arc::new(PostgresAppNoticeOutbox {
             pool: Arc::new(pool.clone()),

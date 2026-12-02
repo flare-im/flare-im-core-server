@@ -184,11 +184,7 @@ impl UserNotifySettingsRepository for CachedUserNotifySettings {
         let mut out = HashMap::with_capacity(user_ids.len());
         let mut misses = Vec::new();
         for user_id in lookup_ids(user_ids) {
-            match self
-                .cache
-                .get(&(app_id.to_string(), user_id.clone()))
-                .await
-            {
+            match self.cache.get(&(app_id.to_string(), user_id.clone())).await {
                 Some(prefs) => {
                     out.insert(user_id, prefs);
                 }

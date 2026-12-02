@@ -128,9 +128,8 @@ impl RedisUserSyncIndexRepository {
 
     /// 同步索引键的应用：缺应用时报错，不写进、也不读应用 "0" 的键（显式的 "0" 照常）。
     fn app_id(ctx: &Ctx) -> Result<String> {
-        normalize_optional_app_id(ctx.app_id()).ok_or_else(|| {
-            FlareError::system("app required for the user sync index".to_string())
-        })
+        normalize_optional_app_id(ctx.app_id())
+            .ok_or_else(|| FlareError::system("app required for the user sync index".to_string()))
     }
 
     fn version_key(app_id: &str, user_id: &str) -> String {
@@ -377,10 +376,8 @@ impl UserSyncIndexRepository for RedisUserSyncIndexRepository {
         let mut conn = self.get_connection().await?;
         let mut pipe = redis::pipe();
         for (conversation_id, _) in &known {
-            pipe.cmd("HGETALL").arg(Self::conversation_sync_state_key(
-                &app_id,
-                conversation_id,
-            ));
+            pipe.cmd("HGETALL")
+                .arg(Self::conversation_sync_state_key(&app_id, conversation_id));
         }
 
         let states: Vec<HashMap<String, String>> =

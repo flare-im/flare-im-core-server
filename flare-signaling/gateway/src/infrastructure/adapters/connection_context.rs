@@ -15,9 +15,7 @@ pub const METADATA_KEY_DEVICE_ID: &str = "device_id";
 
 /// 从连接信息的 metadata 中提取应用ID
 pub fn extract_app_id_from_metadata(metadata: &HashMap<String, String>) -> Option<String> {
-    metadata
-        .get(METADATA_KEY_APP_ID)
-        .map(normalize_app_id)
+    metadata.get(METADATA_KEY_APP_ID).map(normalize_app_id)
 }
 
 /// 从连接信息的 metadata 中提取用户ID
@@ -197,10 +195,7 @@ mod tests {
         assert_eq!(claims.app_id, "app-a");
         assert_eq!(claims.credential_id.as_deref(), Some("signaling-gateway"));
         assert_eq!(metadata(&request, "x-user-id").as_deref(), Some("alice"));
-        assert_eq!(
-            metadata(&request, "x-app-id").as_deref(),
-            Some("app-a")
-        );
+        assert_eq!(metadata(&request, "x-app-id").as_deref(), Some("app-a"));
         assert_eq!(metadata(&request, "x-actor-id").as_deref(), Some("alice"));
         assert_eq!(metadata(&request, "x-actor-type").as_deref(), Some("1"));
     }

@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use flare_im_core_contracts::domain::app::is_valid_app_id;
 use flare_im_core_service_kit::app_notice::{
-    ALL_APPS, MAX_APP_NOTICE_BYTES, AppNotice, notice_channel, spread_ms, valid_topic,
+    ALL_APPS, AppNotice, MAX_APP_NOTICE_BYTES, notice_channel, spread_ms, valid_topic,
 };
 use flare_im_transport::server::connection::ConnectionRegistryPort;
 use futures::StreamExt;
@@ -113,8 +113,7 @@ fn parse_notice(payload: &str) -> Option<AppNotice> {
     let notice: AppNotice = serde_json::from_str(payload).ok()?;
     let app_ok = notice.app_wide()
         || (is_valid_app_id(&notice.app_id)
-            && flare_im_core_contracts::app::normalize_app_id(&notice.app_id)
-                == notice.app_id);
+            && flare_im_core_contracts::app::normalize_app_id(&notice.app_id) == notice.app_id);
     (app_ok && valid_topic(&notice.topic) && notice.version().is_some()).then_some(notice)
 }
 
@@ -140,10 +139,7 @@ impl NoticeForwarder {
                 continue;
             };
             if info.authenticated && (app_id == ALL_APPS || app == app_id) {
-                targets
-                    .entry(app.clone())
-                    .or_default()
-                    .push(connection_id);
+                targets.entry(app.clone()).or_default().push(connection_id);
             }
         }
         targets
@@ -438,8 +434,7 @@ mod tests {
             (flare_im_core_service_kit::app_notice::ACCESS_TOPIC, 42),
             (flare_im_core_service_kit::app_notice::RELEASE_TOPIC, 3),
         ] {
-            let payload =
-                serde_json::to_string(&AppNotice::new("app-a", topic, version)).unwrap();
+            let payload = serde_json::to_string(&AppNotice::new("app-a", topic, version)).unwrap();
             let notice = parse_notice(&payload).unwrap();
             assert_eq!(forwarder.forward(&notice).await, 1);
             let calls = recorder.0.lock().unwrap().clone();
@@ -460,8 +455,7 @@ mod tests {
         connect(&manager, "b-anonymous", "app-b", false).await;
         let recorder = Arc::new(Recorder::default());
         let forwarder = forwarder(&manager, &recorder);
-        let notice =
-            parse_notice(r#"{"appId":"*","topic":"im.features","version":"3"}"#).unwrap();
+        let notice = parse_notice(r#"{"appId":"*","topic":"im.features","version":"3"}"#).unwrap();
         assert_eq!(forwarder.forward(&notice).await, 2);
         let mut calls = recorder.0.lock().unwrap().clone();
         calls.sort();

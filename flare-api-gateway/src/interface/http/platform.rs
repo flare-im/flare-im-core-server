@@ -14,8 +14,8 @@ use flare_grpc_proto::conversation::{
     conversation_read_service_client::ConversationReadServiceClient,
 };
 use flare_im_core_service_kit::{
-    credential_projection::{PostgresCredentialReader, connect_readonly_credential_pool},
     app_runtime::{AppLookup, AppRuntimeCache},
+    credential_projection::{PostgresCredentialReader, connect_readonly_credential_pool},
 };
 use flare_im_server_runtime::error::FlareError;
 use flare_im_server_runtime::{
@@ -498,12 +498,8 @@ mod tests {
     use super::*;
     use async_trait::async_trait;
     use ed25519_dalek::{SigningKey, pkcs8::EncodePrivateKey};
-    use flare_im_core_contracts::domain::app::{
-        AppQuota, AppRuntimeSnapshot, AppStatus,
-    };
-    use flare_im_core_service_kit::app_runtime::{
-        AppRuntimeCacheOptions, AppRuntimeSource,
-    };
+    use flare_im_core_contracts::domain::app::{AppQuota, AppRuntimeSnapshot, AppStatus};
+    use flare_im_core_service_kit::app_runtime::{AppRuntimeCacheOptions, AppRuntimeSource};
     use flare_im_server_runtime::auth::{
         api_key::{ApiKeyKind, ApiKeyToken},
         credential_snapshot::CredentialKeyRecord,

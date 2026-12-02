@@ -100,12 +100,7 @@ impl MessageIngestService {
         conversation_id = %message.conversation_id,
         message_type = message.message_type,
     ))]
-    pub async fn validate_message(
-        &self,
-        ctx: &Ctx,
-        app_id: &str,
-        message: &Message,
-    ) -> Result<()> {
+    pub async fn validate_message(&self, ctx: &Ctx, app_id: &str, message: &Message) -> Result<()> {
         let validation_context = ValidationContext {
             ctx,
             app_id,

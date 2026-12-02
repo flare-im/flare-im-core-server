@@ -305,11 +305,7 @@ impl DeviceBindingRepository for CachedDeviceBindings {
         let mut out = HashMap::new();
         let mut misses = Vec::new();
         for user_id in user_ids {
-            match self
-                .cache
-                .get(&(app_id.to_string(), user_id.clone()))
-                .await
-            {
+            match self.cache.get(&(app_id.to_string(), user_id.clone())).await {
                 Some(devices) => {
                     if !devices.is_empty() {
                         out.insert(user_id.clone(), devices);
@@ -341,15 +337,9 @@ impl DeviceBindingRepository for CachedDeviceBindings {
         app_id: &str,
         user_id: &str,
     ) -> Result<BoundDevices, FlareError> {
-        let devices = self
-            .inner
-            .bound_devices_fresh(ctx, app_id, user_id)
-            .await?;
+        let devices = self.inner.bound_devices_fresh(ctx, app_id, user_id).await?;
         self.cache
-            .insert(
-                (app_id.to_string(), user_id.to_string()),
-                devices.clone(),
-            )
+            .insert((app_id.to_string(), user_id.to_string()), devices.clone())
             .await;
         Ok(devices)
     }

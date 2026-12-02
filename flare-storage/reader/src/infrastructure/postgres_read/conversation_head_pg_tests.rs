@@ -54,9 +54,8 @@ async fn an_empty_conversation_has_no_head_and_heads_stay_in_the_app() {
             .unwrap()
             .is_none()
     );
-    let other: flare_im_core_contracts::Ctx = Arc::new(
-        flare_im_server_runtime::Context::with_request_id("head").with_app_id(&other_app),
-    );
+    let other: flare_im_core_contracts::Ctx =
+        Arc::new(flare_im_server_runtime::Context::with_request_id("head").with_app_id(&other_app));
     let head = storage
         .get_conversation_message_head(&other, "2-group")
         .await

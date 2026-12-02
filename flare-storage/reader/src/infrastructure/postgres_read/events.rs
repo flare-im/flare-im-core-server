@@ -32,9 +32,7 @@ pub(super) async fn query_message_events(
     let Some(message_row) = message_row else {
         return Ok((Vec::new(), false));
     };
-    let message_app_id: String = message_row
-        .try_get("app_id")
-        .db_context("message app_id")?;
+    let message_app_id: String = message_row.try_get("app_id").db_context("message app_id")?;
     let conversation_id: String = message_row
         .try_get("conversation_id")
         .db_context("message conversation_id")?;

@@ -31,9 +31,7 @@ fn signed_online_user(
         .app_id
         .as_deref()
         .map(flare_im_core_contracts::app::normalize_app_id)
-        .ok_or_else(|| {
-            GatewayError::bad_request("APP_REQUIRED", "authenticated app required")
-        })?;
+        .ok_or_else(|| GatewayError::bad_request("APP_REQUIRED", "authenticated app required"))?;
     if user_id.is_empty()
         || principal.has_gateway_admin_scope()
         || !flare_im_core_contracts::domain::app::is_valid_app_id(&app_id)

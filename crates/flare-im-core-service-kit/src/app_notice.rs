@@ -7,7 +7,7 @@
 //! app, or of every app for `*`, as `DataPacket.app_notice`. Core never interprets a
 //! topic. Best effort: a client that misses one re-reads on reconnect and on returning to the
 //! foreground.
-use flare_proto::common::{DataPacket, AppNotice as AppNoticePacket, data_packet};
+use flare_proto::common::{AppNotice as AppNoticePacket, DataPacket, data_packet};
 use serde::{Deserialize, Serialize};
 
 /// Topic of the app's plugin catalog (Core's own notice).
@@ -131,8 +131,7 @@ mod tests {
         );
         let wide = AppNotice::new(ALL_APPS, "im.features", 7);
         assert!(wide.app_wide());
-        let Some(data_packet::Payload::AppNotice(packet)) =
-            wide.downlink(5_000).unwrap().payload
+        let Some(data_packet::Payload::AppNotice(packet)) = wide.downlink(5_000).unwrap().payload
         else {
             panic!("app notice packet");
         };

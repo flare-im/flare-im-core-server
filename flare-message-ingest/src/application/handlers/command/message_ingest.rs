@@ -17,10 +17,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use flare_im_core_contracts::Ctx;
+use flare_im_core_service_kit::app_runtime::{AppAccessPolicy, AppLookup, AppRuntimeCache};
 use flare_im_core_service_kit::metrics::MessageOrchestratorMetrics;
-use flare_im_core_service_kit::app_runtime::{
-    AppAccessPolicy, AppLookup, AppRuntimeCache,
-};
 use flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals;
 use flare_im_core_usage::UsageRecorder;
 use futures::{StreamExt, stream};
@@ -159,11 +157,7 @@ impl MessageIngestHandler {
     /// 是确定的应用结论。严格策略下投影读不到（数据库抖动等）：仍然拒绝，但只是此刻放不了行，
     /// 答可重试的 `SERVICE_UNAVAILABLE`，API 网关据此回 503 而不是 403，与它自己的应用门一致。
     /// 宽松策略下未投影或读不到都放行。
-    fn app_gate(
-        app_id: &str,
-        lookup: &AppLookup,
-        policy: AppAccessPolicy,
-    ) -> Result<()> {
+    fn app_gate(app_id: &str, lookup: &AppLookup, policy: AppAccessPolicy) -> Result<()> {
         if lookup.admits_connection(policy) {
             return Ok(());
         }
@@ -798,10 +792,7 @@ const MESSAGE_APP_ATTRIBUTES: [&str; 2] = ["app_id", "x-app-id"];
 
 /// attributes 里的应用声明必须与发送上下文的应用一致：Storage Writer 曾按 `app_id`
 /// 选择落库应用，PreSend Hook 又能整体改写 attributes（W11-T）。
-fn ensure_app_attributes_match(
-    message: &flare_proto::common::Message,
-    app_id: &str,
-) -> Result<()> {
+fn ensure_app_attributes_match(message: &flare_proto::common::Message, app_id: &str) -> Result<()> {
     for key in MESSAGE_APP_ATTRIBUTES {
         if message
             .attributes
@@ -1156,8 +1147,7 @@ mod tests {
         };
 
         assert_eq!(
-            MessageIngestHandler::idempotency_key("app-1", Some("device-a"), &message)
-                .as_deref(),
+            MessageIngestHandler::idempotency_key("app-1", Some("device-a"), &message).as_deref(),
             Some("idem:app-1:sender-1:device:device-a:conv-a:client-1")
         );
         assert_ne!(

@@ -108,10 +108,7 @@ mod tests {
             BindingRevocationReason::IdentityRevoked.as_str(),
             "identity_revoked"
         );
-        assert_eq!(
-            BindingRevocationReason::AppKicked.as_str(),
-            "app_kicked"
-        );
+        assert_eq!(BindingRevocationReason::AppKicked.as_str(), "app_kicked");
         assert_eq!(
             BindingRevocationReason::DeviceReplaced.as_str(),
             "device_replaced"

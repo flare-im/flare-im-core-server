@@ -374,8 +374,7 @@ impl WindowState {
         for (app, series) in std::mem::take(&mut self.counters) {
             let mut readings: Vec<_> = series.into_iter().collect();
             readings.sort_unstable_by_key(|(counter, _)| *counter);
-            apps
-                .entry(app)
+            apps.entry(app)
                 .or_default()
                 .meters
                 .extend(readings.into_iter().map(|(counter, value)| MeterReading {
@@ -478,10 +477,7 @@ mod tests {
                 (vec![("category", "temporary")], 1)
             ]
         );
-        assert_eq!(
-            meter(&window["app-b"], "messages.persisted"),
-            [(vec![], 5)]
-        );
+        assert_eq!(meter(&window["app-b"], "messages.persisted"), [(vec![], 5)]);
         assert!(state.take_window(Instant::now()).is_empty());
     }
 
@@ -515,25 +511,13 @@ mod tests {
 
         // 0-30 s: 1, 30-60 s: 2, 60-70 s: 1, 70-80 s: 2, 80-110 s: 3 => 210 s: 3 min, 30 s left.
         let window = state.take_window(at(110));
-        assert_eq!(
-            meter(&window["app-a"], "connections.peak"),
-            [(vec![], 3)]
-        );
-        assert_eq!(
-            meter(&window["app-a"], "connection.minutes"),
-            [(vec![], 3)]
-        );
+        assert_eq!(meter(&window["app-a"], "connections.peak"), [(vec![], 3)]);
+        assert_eq!(meter(&window["app-a"], "connection.minutes"), [(vec![], 3)]);
 
         // 30 s carried plus 3 sessions for 60 s = 210 s => 3 minutes, 30 s carried again.
         let window = state.take_window(at(170));
-        assert_eq!(
-            meter(&window["app-a"], "connections.peak"),
-            [(vec![], 3)]
-        );
-        assert_eq!(
-            meter(&window["app-a"], "connection.minutes"),
-            [(vec![], 3)]
-        );
+        assert_eq!(meter(&window["app-a"], "connections.peak"), [(vec![], 3)]);
+        assert_eq!(meter(&window["app-a"], "connection.minutes"), [(vec![], 3)]);
 
         for _ in 0..3 {
             state.connection_closed("app-a", at(170));
@@ -541,14 +525,8 @@ mod tests {
         // Idle: the 30 s remainder rounds to one minute and the gauge is released. The peak
         // is the 3 sessions open when the window started.
         let window = state.take_window(at(200));
-        assert_eq!(
-            meter(&window["app-a"], "connections.peak"),
-            [(vec![], 3)]
-        );
-        assert_eq!(
-            meter(&window["app-a"], "connection.minutes"),
-            [(vec![], 1)]
-        );
+        assert_eq!(meter(&window["app-a"], "connections.peak"), [(vec![], 3)]);
+        assert_eq!(meter(&window["app-a"], "connection.minutes"), [(vec![], 1)]);
         assert!(state.connections.is_empty());
         assert!(state.take_window(at(260)).is_empty());
         // A close after the gauge was released does nothing.

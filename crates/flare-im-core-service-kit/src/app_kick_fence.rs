@@ -23,11 +23,7 @@ impl AppKickFence {
     }
     /// None means superseded. Missing/behind projections are retryable errors.
     /// One command/zero queue leaves the shared two-connection runtime pool a read slot.
-    pub async fn acquire(
-        &self,
-        app: &str,
-        version: u64,
-    ) -> Result<Option<AppKickLease>, Status> {
+    pub async fn acquire(&self, app: &str, version: u64) -> Result<Option<AppKickLease>, Status> {
         let version = i64::try_from(version)
             .ok()
             .filter(|v| *v > 0)

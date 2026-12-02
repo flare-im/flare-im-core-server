@@ -1,7 +1,7 @@
 //! 管理员只读：应用能力开关与应用运行时投影。应用由接口层从已验证的 Staff 上下文取得。
 
 use crate::domain::aggregate::AppRuntimeView;
-use crate::domain::aggregate::capability::{Result, AppCapabilitySwitch};
+use crate::domain::aggregate::capability::{AppCapabilitySwitch, Result};
 use crate::domain::ports::capability::CapabilityPolicyBackend;
 use crate::domain::read_repo::AppRuntimeReader;
 

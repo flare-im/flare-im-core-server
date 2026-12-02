@@ -55,17 +55,10 @@ impl SyncService {
                 .app_id()
                 .filter(|app_id| !app_id.trim().is_empty())
                 .ok_or_else(|| {
-                    TransportError::localized(
-                        ErrorCode::InvalidParameter,
-                        "app required to sync",
-                    )
+                    TransportError::localized(ErrorCode::InvalidParameter, "app required to sync")
                 })?;
             let user_id = tx.user_id().unwrap_or(connection_id);
-            let app_sync_pull_qps = self
-                .app_runtime
-                .core_quota(app_id)
-                .await
-                .sync_pull_qps;
+            let app_sync_pull_qps = self.app_runtime.core_quota(app_id).await.sync_pull_qps;
             if !limiter
                 .try_acquire(app_id, user_id, app_sync_pull_qps)
                 .await

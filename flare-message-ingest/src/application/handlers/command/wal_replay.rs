@@ -186,10 +186,7 @@ impl WalReplayHandler {
 }
 
 fn replay_ctx(app_id: &str) -> Ctx {
-    Arc::new(
-        Context::with_request_id(format!("wal-replay-{}", Uuid::new_v4()))
-            .with_app_id(app_id),
-    )
+    Arc::new(Context::with_request_id(format!("wal-replay-{}", Uuid::new_v4())).with_app_id(app_id))
 }
 
 fn replay_persistence_mode(

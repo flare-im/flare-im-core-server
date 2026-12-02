@@ -176,8 +176,7 @@ impl SequenceAllocator {
         conversation_id: &str,
         app_id: &str,
     ) -> Result<u64> {
-        self.allocate_count(ctx, conversation_id, app_id, 1)
-            .await
+        self.allocate_count(ctx, conversation_id, app_id, 1).await
     }
 
     /// 分配 seq，并保证结果不低于持久化高水位 `floor`（自愈防回退）。

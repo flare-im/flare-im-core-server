@@ -118,6 +118,7 @@ impl MediaService {
 }
 
 mod admin_upload;
+mod app;
 mod asset_lifecycle;
 mod attachment_read;
 #[cfg(test)]
@@ -131,7 +132,6 @@ mod public_avatar;
 mod reclaim;
 mod references;
 mod storage;
-mod app;
 #[cfg(test)]
 mod tests;
 mod upload_session;

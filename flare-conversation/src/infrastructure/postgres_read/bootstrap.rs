@@ -226,8 +226,7 @@ pub(super) async fn load_bootstrap(
         &mut summaries,
     )
     .await?;
-    PostgresConversationRepository::fill_member_preview(&repo.pool, app_id, &mut summaries)
-        .await?;
+    PostgresConversationRepository::fill_member_preview(&repo.pool, app_id, &mut summaries).await?;
 
     // 按server_cursor_ts降序排序
     summaries.sort_by(|a, b| {

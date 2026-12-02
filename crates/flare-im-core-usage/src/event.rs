@@ -72,11 +72,7 @@ pub(crate) struct Origin<'a> {
 
 /// The events of one app window: part 0 carries the meters and the first batch of active
 /// users, further parts the remaining batches (one day per part).
-pub(crate) fn app_events(
-    origin: &Origin<'_>,
-    app: &str,
-    window: AppWindow,
-) -> Vec<UsageEvent> {
+pub(crate) fn app_events(origin: &Origin<'_>, app: &str, window: AppWindow) -> Vec<UsageEvent> {
     let meters: Vec<MeterEntry> = window
         .meters
         .into_iter()

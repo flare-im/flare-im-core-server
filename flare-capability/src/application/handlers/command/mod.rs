@@ -1,6 +1,7 @@
 //! 命令侧 handler：能力分发、插件调用与卡片、共享状态、运行时收敛、各 outbox 的后台投递。
 
 pub mod admin_dispatch;
+pub mod app_notice_relay;
 pub mod capability_dispatch;
 pub mod entity_lifecycle;
 pub mod extension_operations;
@@ -20,4 +21,3 @@ mod resource_bridge_realtime_tests;
 pub(crate) mod resource_bridge_tests;
 #[cfg(test)]
 mod resource_bridge_write_tests;
-pub mod app_notice_relay;

@@ -1,10 +1,10 @@
 use std::{collections::HashMap, env};
 
+use flare_im_core_contracts::app::normalize_app_id;
 use flare_im_core_contracts::constants::groups::ORCHESTRATOR_MAIN_GROUP_DEFAULT;
 use flare_im_core_contracts::constants::topics::{
     TOPIC_MESSAGE_MAIN_DLQ, TOPIC_MESSAGE_MAIN_RETRY_5S,
 };
-use flare_im_core_contracts::app::normalize_app_id;
 use flare_im_core_service_kit::config::{
     FlareAppConfig, JetStreamClusterConfig, KafkaClusterConfig, MessageOrchestratorServiceConfig,
     RedisPoolConfig,

@@ -754,14 +754,7 @@ mod tests {
         const TIMEOUT: Duration = Duration::from_millis(300);
         let manager = flare_im_transport::server::connection::ConnectionRegistry::new();
         for i in 0..4 {
-            connected(
-                &manager,
-                &format!("stuck-{i}"),
-                "app-a",
-                "u1",
-                Peer::Stuck,
-            )
-            .await;
+            connected(&manager, &format!("stuck-{i}"), "app-a", "u1", Peer::Stuck).await;
         }
         let reader = connected(&manager, "reader", "app-a", "u1", Peer::Reads).await;
 
@@ -865,10 +858,7 @@ mod tests {
         assert_eq!(stuck.await.unwrap(), 1);
         assert!(manager.get_connection("stuck").is_none());
 
-        assert_eq!(
-            dispatcher.dispatch(app_kick("u1")).await.await.unwrap(),
-            1
-        );
+        assert_eq!(dispatcher.dispatch(app_kick("u1")).await.await.unwrap(), 1);
         assert_eq!(
             kicked_message(&reader.lock().unwrap()[0]),
             "APP_UNAVAILABLE"

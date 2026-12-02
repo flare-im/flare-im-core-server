@@ -404,12 +404,7 @@ async fn seeded() -> (Arc<MemoryRepo>, UserService<MemoryRepo>) {
 /// 一条吊销请求针对谁：`(应用, 用户, 设备, 原因)`；设备为 `None` 是全部设备。
 type Target = (String, String, Option<String>, BindingRevocationReason);
 
-fn target(
-    app: &str,
-    user: &str,
-    device: Option<&str>,
-    reason: BindingRevocationReason,
-) -> Target {
+fn target(app: &str, user: &str, device: Option<&str>, reason: BindingRevocationReason) -> Target {
     (
         app.to_string(),
         user.to_string(),
@@ -911,10 +906,7 @@ async fn kick_device_cannot_remove_another_apps_session() {
         )
         .await;
     assert_eq!(result.unwrap_err().code(), Some(ErrorCode::UserNotFound));
-    assert_eq!(
-        repo.members("other"),
-        vec![app_session_member("u9", "d1")]
-    );
+    assert_eq!(repo.members("other"), vec![app_session_member("u9", "d1")]);
 }
 
 #[tokio::test]
@@ -975,10 +967,7 @@ async fn kick_app_removes_every_session_of_that_app_only() {
             .is_empty()
     );
     // 其他应用不受影响。
-    assert_eq!(
-        repo.members("other"),
-        vec![app_session_member("u9", "d1")]
-    );
+    assert_eq!(repo.members("other"), vec![app_session_member("u9", "d1")]);
     assert_eq!(
         repo.get_user_connections("other", &UserId::new("u9".into()).unwrap())
             .await

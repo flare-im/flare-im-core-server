@@ -166,9 +166,7 @@ fn user_binding(principal: &AuthenticatedPrincipal) -> Result<(&str, &str), Http
         .app_id
         .as_deref()
         .filter(|t| flare_im_core_contracts::domain::app::is_valid_app_id(t))
-        .ok_or_else(|| {
-            HttpApiError::bad_request("APP_REQUIRED", "authenticated app required")
-        })?;
+        .ok_or_else(|| HttpApiError::bad_request("APP_REQUIRED", "authenticated app required"))?;
     if principal.user_id.is_empty() || principal.has_gateway_admin_scope() {
         return Err(forbidden());
     }

@@ -22,12 +22,7 @@ where
         .unwrap_or_else(|| chrono::Utc::now().timestamp());
     for msg_id in &read.message_ids {
         ctx.repo
-            .record_message_read(
-                ctx.ctx,
-                ctx.app_id,
-                msg_id.as_str(),
-                read.user_id.as_str(),
-            )
+            .record_message_read(ctx.ctx, ctx.app_id, msg_id.as_str(), read.user_id.as_str())
             .await
             .map_err(|e| {
                 map_infra_error(e, ErrorCode::DatabaseError, "Database operation failed")

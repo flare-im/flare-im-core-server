@@ -64,8 +64,7 @@ impl PostgresMessageStore {
             return Ok(outcome);
         }
 
-        insert_archived_message(&mut tx, message, &proto_msg, &app_id, seq, &extra_value)
-            .await?;
+        insert_archived_message(&mut tx, message, &proto_msg, &app_id, seq, &extra_value).await?;
 
         if let Some(proof) =
             ctx.get_data::<flare_im_core_service_kit::audit_effects::write_proof::VerifiedWrite>()

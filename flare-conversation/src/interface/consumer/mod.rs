@@ -90,9 +90,7 @@ fn message_event_app(
         ),
         (
             "envelope app_id",
-            envelope_headers
-                .get(ENSURE_APP_HEADER)
-                .map(String::as_str),
+            envelope_headers.get(ENSURE_APP_HEADER).map(String::as_str),
         ),
         ("transport x-app-id", transport_app),
     ])
@@ -158,9 +156,7 @@ where
                 };
 
                 let app_id = message_event_app(&envelope_headers, transport_app)?;
-                let ctx = Context::root()
-                    .with_app_id(app_id)
-                    .with_user_id(user_id);
+                let ctx = Context::root().with_app_id(app_id).with_user_id(user_id);
 
                 self.command_handler
                     .mark_as_read(&ctx, conversation_id, read_seq)
@@ -259,9 +255,7 @@ where
             ("payload app_id", Some(ensure_payload.app_id.as_str())),
             (
                 "envelope app_id",
-                envelope_headers
-                    .get(ENSURE_APP_HEADER)
-                    .map(String::as_str),
+                envelope_headers.get(ENSURE_APP_HEADER).map(String::as_str),
             ),
             (
                 "envelope x-app-id",

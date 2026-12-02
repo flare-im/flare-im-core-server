@@ -25,9 +25,9 @@ use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
-use flare_im_core_service_kit::metrics::AccessGatewayMetrics;
 use flare_im_core_service_kit::app_notice::{ACCESS_TOPIC, ALL_APPS, RELEASE_TOPIC};
 use flare_im_core_service_kit::app_runtime::AppRuntimeCache;
+use flare_im_core_service_kit::metrics::AccessGatewayMetrics;
 use flare_im_transport::MessageParser;
 use flare_im_transport::link::upgrade_required_command;
 use flare_im_transport::protocol::{Reliability, frame_with_system_command};
@@ -39,7 +39,7 @@ use tracing::{debug, info, warn};
 use crate::domain::aggregate::client_build_gate::{
     LiveClientBuild, UpgradeRequired, connections_below_floor, reported_build,
 };
-use crate::domain::{METADATA_KEY_APP_BUILD, METADATA_KEY_DISTRIBUTION, METADATA_KEY_APP_ID};
+use crate::domain::{METADATA_KEY_APP_BUILD, METADATA_KEY_APP_ID, METADATA_KEY_DISTRIBUTION};
 
 /// Periodic sweep interval: `FLARE_CORE_BUILD_FLOOR_SWEEP_SECS`.
 pub const DEFAULT_SWEEP_INTERVAL: Duration = Duration::from_secs(60);
@@ -381,11 +381,9 @@ mod tests {
     use super::*;
     use async_trait::async_trait;
     use flare_im_core_contracts::domain::app::{
-        ClientBuildPolicy, AppClientPolicy, AppRuntimeSnapshot,
+        AppClientPolicy, AppRuntimeSnapshot, ClientBuildPolicy,
     };
-    use flare_im_core_service_kit::app_runtime::{
-        AppRuntimeCacheOptions, AppRuntimeSource,
-    };
+    use flare_im_core_service_kit::app_runtime::{AppRuntimeCacheOptions, AppRuntimeSource};
     use flare_im_transport::DevicePlatform;
     use flare_im_transport::device::DeviceDescriptor;
     use std::collections::HashMap;

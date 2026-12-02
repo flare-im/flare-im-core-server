@@ -196,13 +196,7 @@ async fn seed_event(
     .unwrap();
 }
 
-async fn seed_participant(
-    pool: &PgPool,
-    app: &str,
-    conversation: &str,
-    user: &str,
-    unread: i32,
-) {
+async fn seed_participant(pool: &PgPool, app: &str, conversation: &str, user: &str, unread: i32) {
     sqlx::query(
         "INSERT INTO conversation_participants \
          (app_id, conversation_id, user_id, last_read_seq, unread_count, is_deleted, updated_at) \
@@ -525,39 +519,12 @@ async fn epoch_fence_without_time_boundary_never_touches_untagged_messages() {
         None,
     )
     .await;
-    seed_message(
-        &pool,
-        app,
-        mixed,
-        "e1",
-        2,
-        BOUNDARY + 3_600_000,
-        Some("1"),
-    )
-    .await;
+    seed_message(&pool, app, mixed, "e1", 2, BOUNDARY + 3_600_000, Some("1")).await;
     seed_event(&pool, app, mixed, 3, 5, BOUNDARY - 3_600_000).await;
 
-    seed_message(
-        &pool,
-        app,
-        all_old,
-        "e1-a",
-        1,
-        BOUNDARY - 60_000,
-        Some("1"),
-    )
-    .await;
+    seed_message(&pool, app, all_old, "e1-a", 1, BOUNDARY - 60_000, Some("1")).await;
     seed_event(&pool, app, all_old, 2, 5, BOUNDARY - 50_000).await;
-    seed_message(
-        &pool,
-        app,
-        all_old,
-        "e1-b",
-        3,
-        BOUNDARY - 40_000,
-        Some("0"),
-    )
-    .await;
+    seed_message(&pool, app, all_old, "e1-b", 3, BOUNDARY - 40_000, Some("0")).await;
     seed_event(&pool, app, all_old, 4, 3, BOUNDARY + 3_600_000).await;
     seed_event(&pool, app, all_old, 5, 8, BOUNDARY + 7_200_000).await;
 

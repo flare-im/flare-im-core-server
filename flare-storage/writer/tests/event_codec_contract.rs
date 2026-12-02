@@ -114,14 +114,10 @@ fn sample_payload(event_type: EventType) -> Option<EventPayload> {
             conversation_type: 2,
             message_type: 1,
             content: Some(text_content("hello")),
-            extra: [
-                ("app_id", "app-a"),
-                ("business_type", "chat"),
-                ("k", "v"),
-            ]
-            .into_iter()
-            .map(|(k, v)| (k.to_string(), v.to_string()))
-            .collect(),
+            extra: [("app_id", "app-a"), ("business_type", "chat"), ("k", "v")]
+                .into_iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect(),
             ..Default::default()
         })),
         EventType::MessageRecall => EventPayload::Recall(RecallPayload {

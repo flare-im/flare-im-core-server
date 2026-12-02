@@ -413,9 +413,7 @@ mod tests {
         let policy = policy("android", ClientBuildPolicy::default());
         let connections = [live("a", "android", None, 0), live("b", "android", None, 7)];
         assert!(connections_below_floor(&policy, &connections, NOW).is_empty());
-        assert!(
-            connections_below_floor(&AppClientPolicy::default(), &connections, NOW).is_empty()
-        );
+        assert!(connections_below_floor(&AppClientPolicy::default(), &connections, NOW).is_empty());
     }
 
     #[test]

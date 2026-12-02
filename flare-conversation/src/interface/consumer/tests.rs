@@ -11,8 +11,7 @@ use flare_im_server_runtime::error::ErrorCode;
 use super::{
     CONVERSATION_ENSURE_EVENT_NAME, CONVERSATION_ENSURE_EVENT_VERSION,
     CONVERSATION_ENSURE_NAMESPACE, ConversationEnsurePayload, decode_conversation_ensure,
-    decode_message_event, message_event_app, read_seq_for_conversation_cursor,
-    resolve_event_app,
+    decode_message_event, message_event_app, read_seq_for_conversation_cursor, resolve_event_app,
 };
 
 #[test]
@@ -217,10 +216,7 @@ fn event_app_comes_from_the_event_and_is_never_defaulted() {
         message_event_app(&headers("app-a"), Some("app-a")).unwrap(),
         "app-a"
     );
-    assert_eq!(
-        message_event_app(&headers("app-a"), None).unwrap(),
-        "app-a"
-    );
+    assert_eq!(message_event_app(&headers("app-a"), None).unwrap(), "app-a");
     assert_eq!(
         message_event_app(&HashMap::new(), Some("app-b")).unwrap(),
         "app-b"

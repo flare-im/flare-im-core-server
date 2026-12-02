@@ -1,10 +1,8 @@
 //! `flare.control.v1.AppProjectionUpsert` → 应用投影记录（含校验）。
 
 use flare_grpc_proto::control::{AppProjectionUpsert, AppStatus as ProtoStatus};
-use flare_im_core_contracts::domain::app::{
-    AppCoreQuota, AppQuota, AppStatus, is_valid_app_id,
-};
 use flare_im_core_contracts::app::normalize_app_id;
+use flare_im_core_contracts::domain::app::{AppCoreQuota, AppQuota, AppStatus, is_valid_app_id};
 
 use crate::domain::aggregate::{AppProjectionRecord, AppProjectionValidationError};
 
@@ -23,9 +21,7 @@ impl TryFrom<&AppProjectionUpsert> for AppProjectionRecord {
             Ok(ProtoStatus::Suspended) => AppStatus::Suspended,
             Ok(ProtoStatus::Deleting) => AppStatus::Deleting,
             _ => {
-                return Err(AppProjectionValidationError::InvalidStatus(
-                    upsert.status,
-                ));
+                return Err(AppProjectionValidationError::InvalidStatus(upsert.status));
             }
         };
         if upsert.version == 0 {

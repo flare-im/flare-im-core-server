@@ -16,10 +16,9 @@ use flare_grpc_proto::capability::capability_admin_service_client::CapabilityAdm
 use flare_grpc_proto::capability::capability_service_client::CapabilityServiceClient;
 use flare_grpc_proto::capability::{
     GenericRequest, GenericResponse, GetAppRuntimeRequest, GetAppRuntimeResponse,
-    ListCapabilitiesRequest, ListCapabilitiesResponse, ListRegisteredPluginsRequest,
-    ListRegisteredPluginsResponse, ListAppCapabilitySwitchesRequest,
-    ListAppCapabilitySwitchesResponse, SetAppCapabilitySwitchRequest,
-    SetAppCapabilitySwitchResponse,
+    ListAppCapabilitySwitchesRequest, ListAppCapabilitySwitchesResponse, ListCapabilitiesRequest,
+    ListCapabilitiesResponse, ListRegisteredPluginsRequest, ListRegisteredPluginsResponse,
+    SetAppCapabilitySwitchRequest, SetAppCapabilitySwitchResponse,
 };
 
 /// Capability 下游路由（`discovery://flare-capability` 或静态 `http(s)://`）。
@@ -83,16 +82,10 @@ impl CapabilityAdminClientWrapper {
     }
 
     /// 令牌应用在 Capability 本地持有的投影；未投影时 `projected=false`；`core:app:read`。
-    pub async fn get_app_runtime(
-        &mut self,
-        staff_token: &str,
-    ) -> Result<GetAppRuntimeResponse> {
+    pub async fn get_app_runtime(&mut self, staff_token: &str) -> Result<GetAppRuntimeResponse> {
         let response = self
             .admin
-            .get_app_runtime(staff_context_request(
-                GetAppRuntimeRequest {},
-                staff_token,
-            )?)
+            .get_app_runtime(staff_context_request(GetAppRuntimeRequest {}, staff_token)?)
             .await?;
         Ok(response.into_inner())
     }

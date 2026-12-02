@@ -25,9 +25,10 @@ pub async fn require_media_identity(
         .get::<flare_im_server_runtime::AuthenticatedPrincipal>()
         .is_some_and(|principal| {
             !principal.user_id.trim().is_empty()
-                && principal.app_id.as_deref().is_some_and(|app| {
-                    !app.is_empty() && app.trim() == app && app != "*"
-                })
+                && principal
+                    .app_id
+                    .as_deref()
+                    .is_some_and(|app| !app.is_empty() && app.trim() == app && app != "*")
         });
     if !valid {
         return flare_im_core_service_kit::gateway_auth::auth_error_response(

@@ -1,5 +1,5 @@
 use super::*;
-use crate::domain::aggregate::{authenticated_user, require_owner, require_app};
+use crate::domain::aggregate::{authenticated_user, require_app, require_owner};
 
 /// `(bucket, region, storage_class, versioning_enabled, metadata)` returned by `describe_bucket`.
 pub type BucketDescription = (String, String, String, bool, HashMap<String, String>);

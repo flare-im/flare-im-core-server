@@ -5,9 +5,7 @@ use std::sync::Arc;
 
 use flare_im_core_contracts::ConnectionEvent;
 use flare_im_core_contracts::domain::app::is_valid_app_id;
-use flare_im_core_service_kit::app_runtime::{
-    AppAccessPolicy, AppLookup, AppRuntimeCache,
-};
+use flare_im_core_service_kit::app_runtime::{AppAccessPolicy, AppLookup, AppRuntimeCache};
 use flare_im_server_runtime::context::Context;
 use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
 use flare_im_server_runtime::flare_err;
@@ -324,8 +322,7 @@ where
         {
             let mut map = self.sessions.write().await;
             if map.get(conversation_id).is_some_and(|entry| {
-                entry.session.app_id() == app_id
-                    && entry.session.user_id().as_str() == user_id
+                entry.session.app_id() == app_id && entry.session.user_id().as_str() == user_id
             }) {
                 map.remove(conversation_id);
             }
@@ -364,8 +361,7 @@ where
         {
             let mut map = self.sessions.write().await;
             if let Some(session) = map.get_mut(conversation_id).filter(|entry| {
-                entry.session.app_id() == app_id
-                    && entry.session.user_id().as_str() == user_id
+                entry.session.app_id() == app_id && entry.session.user_id().as_str() == user_id
             }) {
                 session
                     .session
@@ -440,8 +436,7 @@ where
         if recorded {
             let mut map = self.sessions.write().await;
             if let Some(entry) = map.get_mut(conversation_id).filter(|entry| {
-                entry.session.app_id() == app_id
-                    && entry.session.user_id().as_str() == user_id
+                entry.session.app_id() == app_id && entry.session.user_id().as_str() == user_id
             }) {
                 entry
                     .session
@@ -667,9 +662,7 @@ mod tests {
     use super::*;
     use crate::domain::write_repo::EvictionCause;
     use flare_im_core_contracts::domain::app::{AppRuntimeSnapshot, AppStatus};
-    use flare_im_core_service_kit::app_runtime::{
-        AppRuntimeCacheOptions, AppRuntimeSource,
-    };
+    use flare_im_core_service_kit::app_runtime::{AppRuntimeCacheOptions, AppRuntimeSource};
 
     struct OneApp(AppStatus);
 
@@ -730,9 +723,7 @@ mod tests {
     }
 
     async fn login_alice(service: &DefaultOnlineStatusService) -> Result<LoginOutcome> {
-        let ctx = Context::root()
-            .with_app_id("app-a")
-            .with_user_id("alice");
+        let ctx = Context::root().with_app_id("app-a").with_user_id("alice");
         service
             .login(
                 &ctx,
@@ -764,11 +755,7 @@ mod tests {
                 Some(ErrorCode::PermissionDenied),
                 "{status:?}"
             );
-            assert_eq!(
-                error.reason(),
-                kick_reason::APP_UNAVAILABLE,
-                "{status:?}"
-            );
+            assert_eq!(error.reason(), kick_reason::APP_UNAVAILABLE, "{status:?}");
         }
     }
 
@@ -930,16 +917,11 @@ mod tests {
             "gateway-test".to_string(),
         )
         .with_app_runtime(
-            AppRuntimeCache::with_source(
-                Arc::new(NoProjection),
-                AppRuntimeCacheOptions::default(),
-            ),
+            AppRuntimeCache::with_source(Arc::new(NoProjection), AppRuntimeCacheOptions::default()),
             AppAccessPolicy::Lenient,
             0,
         );
-        let ctx = Context::root()
-            .with_app_id("app-a")
-            .with_user_id("alice");
+        let ctx = Context::root().with_app_id("app-a").with_user_id("alice");
 
         service
             .login(
@@ -1004,9 +986,7 @@ mod tests {
 
     /// alice 的 `device-a`（PC）以平台互斥策略登录。
     async fn login_device_a(service: &OnlineStatusService<EvictingRepository>) -> LoginOutcome {
-        let ctx = Context::root()
-            .with_app_id("app-a")
-            .with_user_id("alice");
+        let ctx = Context::root().with_app_id("app-a").with_user_id("alice");
         service
             .login(
                 &ctx,
@@ -1083,9 +1063,7 @@ mod tests {
     async fn a_plain_login_and_logout_revoke_nothing() {
         let revocations = Arc::new(RecordedRevocations::default());
         let service = evicting_service(Vec::new(), &revocations);
-        let ctx = Context::root()
-            .with_app_id("app-a")
-            .with_user_id("alice");
+        let ctx = Context::root().with_app_id("app-a").with_user_id("alice");
 
         let login = login_device_a(&service).await;
         service
@@ -1112,11 +1090,7 @@ mod tests {
                 Some(ErrorCode::ServiceUnavailable),
                 "{policy:?}"
             );
-            assert_ne!(
-                error.reason(),
-                kick_reason::APP_UNAVAILABLE,
-                "{policy:?}"
-            );
+            assert_ne!(error.reason(), kick_reason::APP_UNAVAILABLE, "{policy:?}");
         }
     }
 }

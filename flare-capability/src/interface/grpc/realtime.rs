@@ -75,9 +75,7 @@ impl RealtimeGrpcServer {
                 "actor not permitted to deliver realtime packets",
             ));
         }
-        if claims.app_id.trim().is_empty()
-            || claims.app_id != normalize_app_id(&claims.app_id)
-        {
+        if claims.app_id.trim().is_empty() || claims.app_id != normalize_app_id(&claims.app_id) {
             return Err(Status::permission_denied("non-canonical app identity"));
         }
         Ok((claims.app_id.clone(), claims.request_id.clone()))

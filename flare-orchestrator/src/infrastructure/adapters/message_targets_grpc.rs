@@ -44,12 +44,7 @@ fn unavailable(details: &str) -> FlareError {
 
 impl StorageReaderMessageTargets {
     /// `payload` as a request signed as the Orchestrator for `app_id`.
-    fn signed_request<T>(
-        &self,
-        ctx: &Ctx,
-        app_id: &str,
-        payload: T,
-    ) -> Result<tonic::Request<T>> {
+    fn signed_request<T>(&self, ctx: &Ctx, app_id: &str, payload: T) -> Result<tonic::Request<T>> {
         let token = flare_im_core_service_kit::signed_read::sign_service_read(
             &self.signer,
             flare_im_core_contracts::service_names::ORCHESTRATOR,

@@ -242,8 +242,7 @@ impl SendDataDomainService {
             return;
         };
         let Some(app_id) = tx.app_id().filter(|app| {
-            !app.is_empty()
-                && flare_im_core_contracts::app::normalize_app_id(app) == *app
+            !app.is_empty() && flare_im_core_contracts::app::normalize_app_id(app) == *app
         }) else {
             return;
         };

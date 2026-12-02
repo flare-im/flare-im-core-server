@@ -329,9 +329,7 @@ mod tests {
 
         let ctx: Ctx = Arc::new(Context::with_request_id("req").with_app_id("app-a"));
         let mut message = Message::default();
-        message
-            .attributes
-            .insert("x-app-id".into(), "app-b".into());
+        message.attributes.insert("x-app-id".into(), "app-b".into());
         let out = service
             .execute_pre_send(&ctx, message, true)
             .await

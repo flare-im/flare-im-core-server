@@ -448,12 +448,7 @@ impl PostgresHookConfigRepository {
     }
 
     /// 删除Hook配置
-    pub async fn delete(
-        &self,
-        app_id: Option<&str>,
-        hook_type: &str,
-        name: &str,
-    ) -> Result<bool> {
+    pub async fn delete(&self, app_id: Option<&str>, hook_type: &str, name: &str) -> Result<bool> {
         let mut tx = self.pool.begin().await.map_err(write_error)?;
         let id = sqlx::query_scalar::<_, i64>(
             r#"

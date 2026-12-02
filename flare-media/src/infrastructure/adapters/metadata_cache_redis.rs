@@ -208,8 +208,6 @@ mod tests {
         assert_ne!(key("a%3Ab", "file"), key("a:b", "file"));
         assert_ne!(key("default", "file"), key("0", "file"));
         assert!(metadata_cache_key("fixture", &Context::root(), "file").is_err());
-        assert!(
-            metadata_cache_key("fixture", &Context::root().with_app_id("*"), "file").is_err()
-        );
+        assert!(metadata_cache_key("fixture", &Context::root().with_app_id("*"), "file").is_err());
     }
 }

@@ -133,8 +133,7 @@ impl RedisMessageCache {
     pub async fn cache_message(&self, app_id: &str, message: &Message) -> Result<()> {
         let mut conn = self.get_connection().await?;
 
-        let message_key =
-            Self::message_key(app_id, &message.conversation_id, &message.server_id);
+        let message_key = Self::message_key(app_id, &message.conversation_id, &message.server_id);
 
         // 编码消息为 protobuf bytes，然后 base64 编码
         let mut buf = Vec::new();

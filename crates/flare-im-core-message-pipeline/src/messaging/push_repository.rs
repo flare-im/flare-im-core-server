@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use flare_im_core_contracts::Ctx;
+use flare_im_core_contracts::app::normalize_optional_app_id;
 use flare_im_core_contracts::constants::headers::{
     DELIVERY_MODE_PING, DELIVERY_MODE_PING_WITH_INLINE, HEADER_DELIVERY_MODE,
     HEADER_INLINE_EVENTS_TRUNCATED,
@@ -23,7 +24,6 @@ use flare_im_core_contracts::event::{
     mq_envelope_for_main_queue_event_with_headers, mq_envelope_for_main_queue_message_with_headers,
 };
 use flare_im_core_contracts::request_context::context_to_mq_metadata;
-use flare_im_core_contracts::app::normalize_optional_app_id;
 use flare_im_core_contracts::timeline::TimelineMetadata;
 use flare_im_core_contracts::timeline::embed_timeline_in_extra_map;
 use flare_im_core_contracts::timestamp::current_millis;
@@ -84,8 +84,7 @@ impl MqPushRepository {
 
     /// 从 Ctx 构造跨队列 headers，供外层 MQ 与内层 MqEnvelope 同时携带。
     fn build_headers_from_ctx(ctx: &Ctx) -> Result<HashMap<String, String>> {
-        let app_id =
-            normalize_optional_app_id(ctx.app_id()).ok_or_else(Self::missing_app_error)?;
+        let app_id = normalize_optional_app_id(ctx.app_id()).ok_or_else(Self::missing_app_error)?;
         let mut headers = context_to_mq_metadata(ctx);
         headers.insert("x-app-id".to_string(), app_id);
         Ok(headers)
@@ -1200,8 +1199,7 @@ mod tests {
         let envelope = PushEnvelope::decode(sent.payload.as_slice()).expect("envelope");
         assert_eq!(envelope.app_id, "app-e");
 
-        let app_a: Ctx =
-            Arc::new(Context::with_request_id("req-envelope").with_app_id("app-a"));
+        let app_a: Ctx = Arc::new(Context::with_request_id("req-envelope").with_app_id("app-a"));
         let error = repo
             .publish_push_envelope(
                 &app_a,
@@ -1232,8 +1230,7 @@ mod tests {
                 ..PushEnvelope::default()
             }
         }
-        let app_a: Ctx =
-            Arc::new(Context::with_request_id("req-envelope").with_app_id("app-a"));
+        let app_a: Ctx = Arc::new(Context::with_request_id("req-envelope").with_app_id("app-a"));
         let no_app: Ctx = Arc::new(Context::with_request_id("req-envelope"));
 
         let producer = Arc::new(CapturingProducer::default());

@@ -218,9 +218,7 @@ async fn conversation_seq(
 ) -> std::result::Result<Option<i64>, Rejected> {
     let mut cursor = String::new();
     for _ in 0..CONVERSATION_PAGES {
-        let token = signer
-            .sign_user(&expected.app_id, user_id)
-            .map_err(local)?;
+        let token = signer.sign_user(&expected.app_id, user_id).map_err(local)?;
         let request = signed_request(
             ListConversationsRequest {
                 cursor: cursor.clone(),

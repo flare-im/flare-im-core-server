@@ -108,9 +108,7 @@ impl HookServiceServer {
         let row = match (hook_id.parse::<i64>(), by_name) {
             (Ok(id), _) => self.repository.get_by_id(id).await,
             (_, Some((hook_type, name))) => {
-                self.repository
-                    .get_by_name(app_id, hook_type, name)
-                    .await
+                self.repository.get_by_name(app_id, hook_type, name).await
             }
             _ => unreachable!("a hook id is numeric or split above"),
         }

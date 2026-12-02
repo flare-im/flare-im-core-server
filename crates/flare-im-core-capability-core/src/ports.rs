@@ -46,11 +46,8 @@ pub trait CapabilityPolicyBackend: Send + Sync {
     /// No default: a backend that forgot it would leave the emergency stop silently inert. The
     /// lifecycle worker (`entityLifecycle.unbound`) and staff admin calls do not consult it — a
     /// stopped plugin still releases funds and staff can still inspect and repair it.
-    async fn ensure_not_suspended(
-        &self,
-        app_id: &str,
-        capability_id: &str,
-    ) -> CapabilityResult<()>;
+    async fn ensure_not_suspended(&self, app_id: &str, capability_id: &str)
+    -> CapabilityResult<()>;
 
     async fn set_app_capability(
         &self,
@@ -62,10 +59,7 @@ pub trait CapabilityPolicyBackend: Send + Sync {
     /// 应用下已写入的全部能力开关，按 `capability_id` 升序；供管理员只读。
     ///
     /// 默认返回未支持：后端没实现就明确报错，而不是返回空列表冒充「一个都没装」。
-    async fn list_app_switches(
-        &self,
-        _app_id: &str,
-    ) -> CapabilityResult<Vec<AppCapabilitySwitch>> {
+    async fn list_app_switches(&self, _app_id: &str) -> CapabilityResult<Vec<AppCapabilitySwitch>> {
         Err(CapabilityError::NotSupported(
             "this policy backend does not list app capability switches".into(),
         ))

@@ -24,13 +24,13 @@
 
 use std::{collections::HashMap, env};
 
+use flare_im_core_contracts::app::normalize_app_id;
 use flare_im_core_contracts::constants::groups::PUSH_SERVER_CONSUMER_GROUP_DEFAULT;
 use flare_im_core_contracts::constants::topics::{
     TOPIC_PUSH_DLQ, TOPIC_PUSH_ENVELOPE, TOPIC_PUSH_EVENTS, TOPIC_PUSH_MESSAGES,
     TOPIC_PUSH_OFFLINE, TOPIC_PUSH_OFFLINE_BULK, TOPIC_PUSH_OFFLINE_GROUP, TOPIC_PUSH_ONLINE,
 };
 use flare_im_core_contracts::domain::push_binding::PUSH_BINDING_INACTIVE_DAYS_DEFAULT;
-use flare_im_core_contracts::app::normalize_app_id;
 use flare_im_core_service_kit::config::{
     FlareAppConfig, PushServerServiceConfig, ServiceEndpointConfig,
 };
@@ -507,7 +507,7 @@ use flare_im_notify_rules::{Gate, GateConfig};
 use serde::Deserialize;
 
 use crate::domain::aggregate::{
-    DEFAULT_ALL_MENTION_INTERVAL_MS, GateOverride, NotifyPolicy, AppNotifyPolicy,
+    AppNotifyPolicy, DEFAULT_ALL_MENTION_INTERVAL_MS, GateOverride, NotifyPolicy,
 };
 use crate::infrastructure::adapters::gate_keys_redis::{DEFAULT_DUE_SHARDS, DEFAULT_KEY_PREFIX};
 

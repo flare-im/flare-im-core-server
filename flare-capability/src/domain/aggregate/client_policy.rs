@@ -5,8 +5,8 @@
 
 use std::collections::BTreeMap;
 
-use flare_im_core_contracts::domain::app::{ClientBuildPolicy, is_valid_app_id};
 use flare_im_core_contracts::app::normalize_app_id;
+use flare_im_core_contracts::domain::app::{ClientBuildPolicy, is_valid_app_id};
 use flare_im_core_service_kit::app_notice::{ACCESS_TOPIC, RELEASE_TOPIC};
 
 /// 一个应用最多带多少个平台的构建策略。

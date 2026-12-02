@@ -372,19 +372,18 @@ impl OperationStore {
         }
         let mut tx = self.pool.begin().await?;
         // The message lock also serializes first reactions, when no reaction row exists yet.
-        let row = sqlx::query(
-            "SELECT extra FROM messages WHERE app_id=$1 AND server_id=$2 FOR UPDATE",
-        )
-        .bind(app_id)
-        .bind(message_id)
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or_else(|| {
-            flare_im_server_runtime::flare_err!(
-                flare_im_server_runtime::error::ErrorCode::DatabaseError,
-                "reaction target has not been archived"
-            )
-        })?;
+        let row =
+            sqlx::query("SELECT extra FROM messages WHERE app_id=$1 AND server_id=$2 FOR UPDATE")
+                .bind(app_id)
+                .bind(message_id)
+                .fetch_optional(&mut *tx)
+                .await?
+                .ok_or_else(|| {
+                    flare_im_server_runtime::flare_err!(
+                        flare_im_server_runtime::error::ErrorCode::DatabaseError,
+                        "reaction target has not been archived"
+                    )
+                })?;
         let mut extra = row
             .get::<Option<Value>, _>("extra")
             .unwrap_or_else(|| json!({}));

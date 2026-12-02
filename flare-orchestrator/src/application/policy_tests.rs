@@ -982,11 +982,7 @@ async fn a_receipts_messages_must_belong_to_its_conversation() {
     let f = fixture();
     let alice = user("alice");
     f.policy
-        .authorize(
-            &alice,
-            "app-a",
-            receipt(&["m-alice", "m-card", "m-alice"]),
-        )
+        .authorize(&alice, "app-a", receipt(&["m-alice", "m-card", "m-alice"]))
         .await
         .expect("this conversation's messages");
     assert_eq!(f.messages.reads(), 0, "no single-message reads");

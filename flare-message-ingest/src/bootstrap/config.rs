@@ -1,10 +1,10 @@
 use std::{collections::HashMap, env};
 
+use flare_im_core_contracts::app::normalize_app_id;
 use flare_im_core_contracts::constants::groups::MESSAGE_INGEST_MAIN_GROUP_DEFAULT;
 use flare_im_core_contracts::constants::topics::{
     TOPIC_MESSAGE_MAIN_DLQ, TOPIC_MESSAGE_MAIN_RETRY_5S,
 };
-use flare_im_core_contracts::app::normalize_app_id;
 use flare_im_core_service_kit::config::{
     FlareAppConfig, JetStreamClusterConfig, KafkaClusterConfig, MessageIngestServiceConfig,
     RedisPoolConfig,
@@ -465,9 +465,8 @@ impl MessageIngestConfig {
                 .ok()
                 .and_then(|v| v.parse::<u64>().ok())
                 .unwrap_or(1500);
-        self.extension_app_allowlist = parse_csv_strings(
-            env::var("FLARE_CORE_MESSAGE_INGEST_EXTENSION_APP_ALLOWLIST").ok(),
-        );
+        self.extension_app_allowlist =
+            parse_csv_strings(env::var("FLARE_CORE_MESSAGE_INGEST_EXTENSION_APP_ALLOWLIST").ok());
         self.extension_hook_message_type_allowlist = parse_csv_i32(
             env::var("FLARE_CORE_MESSAGE_INGEST_EXTENSION_HOOK_MESSAGE_TYPE_ALLOWLIST").ok(),
         );

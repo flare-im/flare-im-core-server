@@ -46,7 +46,10 @@ impl Drop for Cleanup {
                     .execute(&pool)
                     .await?;
                     sqlx::query("DELETE FROM messages WHERE app_id=$1 AND server_id=ANY($2)")
-                        .bind(APP).bind(&message_ids).execute(&pool).await
+                        .bind(APP)
+                        .bind(&message_ids)
+                        .execute(&pool)
+                        .await
                 })
         });
         if let Ok(Err(err)) = cleanup.join() {

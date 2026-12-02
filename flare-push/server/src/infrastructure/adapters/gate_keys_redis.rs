@@ -232,10 +232,7 @@ pub fn parse_due_member(member: &str) -> Option<(DueKind, GateSlotKey)> {
     }
     Some((
         kind,
-        GateSlotKey::new(
-            GateDevice::new(app_id, user_id, device_id),
-            conversation_id,
-        ),
+        GateSlotKey::new(GateDevice::new(app_id, user_id, device_id), conversation_id),
     ))
 }
 

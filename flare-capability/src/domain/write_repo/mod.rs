@@ -1,9 +1,9 @@
 //! 写仓储端口：应用投影、插件注册表、插件实体绑定、实体生命周期与应用通知 outbox。
 
+pub mod app_notice_outbox;
 pub mod entity_lifecycle;
 pub mod plugin_registry;
 pub mod plugin_state;
-pub mod app_notice_outbox;
 
 /// 应用投影仓储：按 version 幂等写入 `apps` 表，并回答本地持有的版本。
 ///

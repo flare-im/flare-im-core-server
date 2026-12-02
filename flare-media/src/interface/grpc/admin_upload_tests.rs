@@ -33,12 +33,8 @@ impl MediaObjectRepository for Objects {
         Ok(())
     }
     async fn put_object(&self, ctx: &UploadContext<'_>) -> DomainResult<String> {
-        let key = self.build_object_key_for(
-            ctx.app_id,
-            ctx.file_id,
-            ctx.file_name,
-            &ctx.file_category,
-        );
+        let key =
+            self.build_object_key_for(ctx.app_id, ctx.file_id, ctx.file_name, &ctx.file_category);
         self.bytes
             .lock()
             .unwrap()
@@ -203,10 +199,7 @@ async fn staff_image_upload_seals_bytes_and_fences_principals_and_apps() {
     assert_eq!(completed.info.unwrap().owner_kind, 2);
     let metadata = h
         .metadata
-        .load_metadata(
-            &Context::root().with_app_id("app-a"),
-            &session.file_id,
-        )
+        .load_metadata(&Context::root().with_app_id("app-a"), &session.file_id)
         .await
         .unwrap()
         .unwrap();
@@ -326,10 +319,7 @@ async fn invalid_image_never_registers_a_file_and_can_be_aborted() {
     );
     assert!(
         h.metadata
-            .load_metadata(
-                &Context::root().with_app_id("app-a"),
-                &session.file_id
-            )
+            .load_metadata(&Context::root().with_app_id("app-a"), &session.file_id)
             .await
             .unwrap()
             .is_none()
@@ -407,10 +397,7 @@ async fn abort_cannot_delete_a_final_object_while_completion_commits() {
     completion.await.unwrap().unwrap();
     let asset = h
         .metadata
-        .load_metadata(
-            &Context::root().with_app_id("app-a"),
-            &session.file_id,
-        )
+        .load_metadata(&Context::root().with_app_id("app-a"), &session.file_id)
         .await
         .unwrap()
         .unwrap();
@@ -574,10 +561,7 @@ async fn user_avatar_publication_seals_validated_bytes_and_returns_a_stable_url(
     assert!(!complete.url.contains('?'));
     let metadata = h
         .metadata
-        .load_metadata(
-            &Context::root().with_app_id("app-a"),
-            &session.file_id,
-        )
+        .load_metadata(&Context::root().with_app_id("app-a"), &session.file_id)
         .await
         .unwrap()
         .unwrap();

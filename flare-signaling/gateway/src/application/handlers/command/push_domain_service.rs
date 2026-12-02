@@ -302,11 +302,7 @@ impl PushDomainService {
     /// 而它的断开事件已经过去了，再没有任何东西会移除它。于是每跑一个客户端就永久留一个
     /// 幽灵：每条消息都要为它白扇一次，而 push 层对解析不到的连接既不计成功也不计失败，
     /// `subscribers - delivered - failed` 的差额就是这些幽灵，日志上看不出来。
-    async fn live_subscribers(
-        &self,
-        app_id: &str,
-        conversation_id: &str,
-    ) -> (Vec<String>, usize) {
+    async fn live_subscribers(&self, app_id: &str, conversation_id: &str) -> (Vec<String>, usize) {
         let subscribed = self
             .conversation_subscriptions
             .local_subscribers(app_id, conversation_id);

@@ -307,10 +307,6 @@ async fn send_without_a_context_app_is_rejected_not_sent_as_app_zero() {
     .await
     .expect("send finishes")
     .expect_err("fake redis cannot allocate seq");
-    assert!(
-        !err.reason().contains("app required"),
-        "{}",
-        err.reason()
-    );
+    assert!(!err.reason().contains("app required"), "{}", err.reason());
     assert_ne!(err.code(), Some(ErrorCode::PermissionDenied), "{err}");
 }

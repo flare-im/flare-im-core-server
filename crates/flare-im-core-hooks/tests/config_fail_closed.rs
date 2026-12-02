@@ -171,8 +171,7 @@ fn a_mandatory_profile_installs_one_pre_send_for_all_chat_apps() {
             "ai",
             "system",
         ] {
-            let context =
-                Context::with_request_id("mandatory-profile-install").with_app_id(app);
+            let context = Context::with_request_id("mandatory-profile-install").with_app_id(app);
             let ctx: Ctx = Arc::new(set_hook_context_data(
                 context,
                 HookContextFields::new().with_conversation_type(conversation_type),

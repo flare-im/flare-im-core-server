@@ -1,5 +1,5 @@
 use super::*;
-use crate::domain::aggregate::{require_owner, require_app};
+use crate::domain::aggregate::{require_app, require_owner};
 
 impl MediaService {
     #[instrument(skip(self, ctx, init), fields(

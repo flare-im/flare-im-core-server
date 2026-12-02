@@ -420,10 +420,7 @@ async fn bucket_shape_and_request() {
             "metadata"
         ])
     );
-    assert_eq!(
-        body["data"]["metadata"]["app_prefix"],
-        format!("{APP}/")
-    );
+    assert_eq!(body["data"]["metadata"]["app_prefix"], format!("{APP}/"));
     assert_eq!(h.media.calls()[0].request, "bucket=media");
 
     // bucket 缺失是 400 `ADMIN_INVALID_QUERY` 信封，不调用 Media。

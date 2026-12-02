@@ -1,5 +1,8 @@
 //! Runtime service kit for Flare IM server processes.
 
+pub mod app_kick_fence;
+pub mod app_notice;
+pub mod app_runtime;
 pub mod application_tokens;
 pub mod audit_effects;
 pub mod clients;
@@ -23,9 +26,6 @@ pub mod sequence_floor;
 pub mod service_startup;
 pub mod signed_read;
 pub mod staff_context;
-pub mod app_kick_fence;
-pub mod app_notice;
-pub mod app_runtime;
 pub mod tracing;
 pub mod trusted_integration;
 
@@ -36,6 +36,9 @@ pub use flare_im_server_runtime::discovery::{
 };
 pub use flare_im_server_runtime::{Config, EnvPrefix, RegistryConfig, ServerConfig, ServiceConfig};
 
+pub use app_runtime::{
+    AppAccessPolicy, AppLookup, AppRuntimeCache, AppRuntimeCacheOptions, AppRuntimeSource,
+};
 pub use clients::{AdminGrpcClients, GrpcClients};
 pub use config::{
     AccessGatewayServiceConfig, AdminGatewayServiceConfig, ApiGatewayServiceConfig,
@@ -58,18 +61,14 @@ pub use discovery::{
 };
 pub use gateway::{GatewayRouter, GatewayRouterConfig, GatewayRouterTrait};
 pub use gateway_auth::{
-    auth_error_response, authenticate_http_request, build_validation_request,
-    extract_bearer_token, header_value, inject_principal,
+    auth_error_response, authenticate_http_request, build_validation_request, extract_bearer_token,
+    header_value, inject_principal,
 };
 pub use runtime::{
     ImServiceRuntimePlan, background_service_runtime, build_background_service_runtime,
     build_service_runtime_plan, load_app_config_from_env, resolve_config_path,
 };
 pub use service_startup::ServiceStartup;
-pub use app_runtime::{
-    AppAccessPolicy, AppLookup, AppRuntimeCache, AppRuntimeCacheOptions,
-    AppRuntimeSource,
-};
 pub use tracing::{TracingGuard, init_tracing_from_config};
 pub mod platform_send;
 pub mod plugin_platform;

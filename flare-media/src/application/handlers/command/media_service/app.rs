@@ -1,5 +1,5 @@
 use super::*;
-use crate::domain::aggregate::{authenticated_user, require_owner, require_app, staff_actor};
+use crate::domain::aggregate::{authenticated_user, require_app, require_owner, staff_actor};
 
 impl MediaService {
     pub(super) fn authorize_file_write(ctx: &Context, metadata: &MediaFileMetadata) -> Result<()> {

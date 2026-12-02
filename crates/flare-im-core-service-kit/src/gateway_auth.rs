@@ -38,9 +38,7 @@ impl AppRuntimeGuard {
 
     pub async fn admit(&self, app_id: Option<&str>) -> Result<(), AuthError> {
         let app_id = app_id.map(str::trim).filter(|value| !value.is_empty());
-        if app_id == Some("*")
-            || (app_id.is_none() && self.policy == AppAccessPolicy::Strict)
-        {
+        if app_id == Some("*") || (app_id.is_none() && self.policy == AppAccessPolicy::Strict) {
             return Err(AuthError::Forbidden("app binding required".into()));
         }
         let app_id = app_id.unwrap_or("0");
@@ -128,11 +126,7 @@ pub fn inject_principal(
 ) -> Result<(), AuthError> {
     // Incoming identity headers are untrusted, including when a legacy token
     // has no app/device binding. Remove them before inserting verified data.
-    for name in [
-        keys::USER_ID,
-        keys::DEVICE_ID,
-        keys::APP_ID,
-    ] {
+    for name in [keys::USER_ID, keys::DEVICE_ID, keys::APP_ID] {
         request.headers_mut().remove(name);
     }
     insert_required_header(request.headers_mut(), keys::USER_ID, &principal.user_id)?;
@@ -238,9 +232,7 @@ mod tests {
     use super::*;
     use crate::app_runtime::{AppRuntimeCacheOptions, AppRuntimeSource};
     use axum::body::Body;
-    use flare_im_core_contracts::domain::app::{
-        AppQuota, AppRuntimeSnapshot, AppStatus,
-    };
+    use flare_im_core_contracts::domain::app::{AppQuota, AppRuntimeSnapshot, AppStatus};
     use std::collections::HashMap;
 
     struct AppRows(HashMap<String, AppStatus>);

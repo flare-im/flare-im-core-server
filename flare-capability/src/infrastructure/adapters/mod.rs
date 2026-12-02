@@ -11,6 +11,6 @@ pub mod plugin_state_events;
 #[cfg(test)]
 pub(crate) mod plugin_test_server;
 pub mod realtime_push;
-pub mod redis_connection_builds;
 pub mod redis_app_notices;
+pub mod redis_connection_builds;
 pub mod resource_access;

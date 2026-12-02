@@ -753,19 +753,18 @@ impl MediaReferenceStore for PostgresMetadataStore {
         file_id: &str,
     ) -> Result<u64> {
         let app_id = crate::domain::aggregate::require_app(ctx)?;
-        let result =
-            sqlx::query("DELETE FROM media_references WHERE app_id = $1 AND file_id = $2")
-                .bind(app_id)
-                .bind(file_id)
-                .execute(self.pool())
-                .await
-                .map_err(|e| {
-                    map_infra_error(
-                        e,
-                        ErrorCode::DatabaseError,
-                        "failed to delete all media references",
-                    )
-                })?;
+        let result = sqlx::query("DELETE FROM media_references WHERE app_id = $1 AND file_id = $2")
+            .bind(app_id)
+            .bind(file_id)
+            .execute(self.pool())
+            .await
+            .map_err(|e| {
+                map_infra_error(
+                    e,
+                    ErrorCode::DatabaseError,
+                    "failed to delete all media references",
+                )
+            })?;
 
         Ok(result.rows_affected())
     }

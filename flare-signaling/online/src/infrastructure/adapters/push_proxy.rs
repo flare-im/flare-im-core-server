@@ -185,8 +185,7 @@ impl DeviceHandoffReporter for GrpcPushProxyClient {
 
 impl PushBindingRevoker for GrpcPushProxyClient {
     async fn revoke(&self, revocation: &BindingRevocation) -> Result<u32> {
-        let request =
-            self.signed_request(&revocation.app_id, revocation_request(revocation)?)?;
+        let request = self.signed_request(&revocation.app_id, revocation_request(revocation)?)?;
         let channel = self.channel().await?;
         match PushServiceClient::new(channel)
             .revoke_device_bindings(request)

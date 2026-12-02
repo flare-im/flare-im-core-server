@@ -84,9 +84,7 @@ impl MessageCacheInvalidator for RedisMessageCacheInvalidator {
             pipe.cmd("ZREM").arg(&tail_key).arg(chunk).ignore();
             let keys: Vec<String> = chunk
                 .iter()
-                .map(|id| {
-                    flare_im_core_contracts::message_cache_key(app_id, conversation_id, id)
-                })
+                .map(|id| flare_im_core_contracts::message_cache_key(app_id, conversation_id, id))
                 .collect();
             pipe.cmd("DEL").arg(&keys).ignore();
             pipe.query_async::<()>(&mut conn)

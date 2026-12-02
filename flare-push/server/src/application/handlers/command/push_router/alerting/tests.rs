@@ -8,12 +8,12 @@ use flare_im_server_runtime::error::FlareError;
 use flare_proto::common::{ConversationType, Event, MessageRecallEvent, ReadReceiptEvent};
 
 use super::super::tests::{
-    MockConversationOnlineIndexReader, MockPushTaskPublisher, message_request, offline_tasks,
-    app_ctx, text_message,
+    MockConversationOnlineIndexReader, MockPushTaskPublisher, app_ctx, message_request,
+    offline_tasks, text_message,
 };
 use super::*;
 use crate::application::handlers::command::notify_gate::NotifyGate;
-use crate::domain::aggregate::{NotifyPolicy, AppNotifyPolicy};
+use crate::domain::aggregate::{AppNotifyPolicy, NotifyPolicy};
 use crate::domain::ports::{BoundDevices, DeviceBindingRepository, UserNotifySettingsRepository};
 use crate::infrastructure::adapters::MemoryGateStore;
 use async_trait::async_trait;
@@ -133,10 +133,7 @@ fn rig(desktop: bool, prefs: UserPrefs, app: AppNotifyPolicy) -> Rig {
         NotifyGate::new(
             Arc::new(MemoryGateStore::primary()),
             Arc::new(MemoryGateStore::fallback()),
-            Arc::new(NotifyPolicy::new(HashMap::from([(
-                APP.to_string(),
-                app,
-            )]))),
+            Arc::new(NotifyPolicy::new(HashMap::from([(APP.to_string(), app)]))),
         )
         .with_settings(Arc::new(Settings(prefs))),
     );

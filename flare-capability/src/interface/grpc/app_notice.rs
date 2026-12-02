@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use flare_grpc_proto::capability::app_notice_service_server::AppNoticeService;
 use flare_grpc_proto::capability::{PublishAppNoticeRequest, PublishAppNoticeResponse};
-use flare_im_core_contracts::domain::app::is_valid_app_id;
 use flare_im_core_contracts::app::normalize_app_id;
+use flare_im_core_contracts::domain::app::is_valid_app_id;
 use flare_im_core_service_kit::app_notice::ALL_APPS;
 use flare_im_server_runtime::auth::{SignedActorType, SignedContextVerifier};
 use flare_im_server_runtime::grpc::middleware::signed_context::{
@@ -60,8 +60,7 @@ fn signed_service(
         ));
     }
     let app = claims.app_id.trim();
-    let canonical = app == ALL_APPS
-        || (is_valid_app_id(app) && normalize_app_id(app) == app);
+    let canonical = app == ALL_APPS || (is_valid_app_id(app) && normalize_app_id(app) == app);
     if !canonical || app != claims.app_id {
         return Err(Status::permission_denied("non-canonical app identity"));
     }

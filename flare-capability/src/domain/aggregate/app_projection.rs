@@ -33,10 +33,7 @@ impl std::fmt::Display for AppProjectionValidationError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::InvalidAppId(id) => {
-                write!(
-                    f,
-                    "app_id must match ^[0-9A-Za-z_-]{{1,32}}$ (got `{id}`)"
-                )
+                write!(f, "app_id must match ^[0-9A-Za-z_-]{{1,32}}$ (got `{id}`)")
             }
             Self::InvalidStatus(status) => {
                 write!(

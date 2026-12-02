@@ -1,7 +1,4 @@
-async fn exercise_credential_rpc(
-    repo: Arc<PostgresAppProjectionRepository>,
-    pool: &sqlx::PgPool,
-) {
+async fn exercise_credential_rpc(repo: Arc<PostgresAppProjectionRepository>, pool: &sqlx::PgPool) {
     use ed25519_dalek::{
         SigningKey,
         pkcs8::{EncodePrivateKey, EncodePublicKey},
@@ -445,9 +442,7 @@ async fn credential_postgres_atomic_regression() {
         .execute(&pool)
         .await
         .unwrap();
-    let repo = Arc::new(PostgresAppProjectionRepository::new(Arc::new(
-        pool.clone(),
-    )));
+    let repo = Arc::new(PostgresAppProjectionRepository::new(Arc::new(pool.clone())));
     let p = snapshot("app-a", 9, Some("ABCDEFGHIJKL"));
     exercise_credential_rpc(repo.clone(), &pool).await;
     assert!(repo.replace_credentials(&p).await.unwrap().accepted);

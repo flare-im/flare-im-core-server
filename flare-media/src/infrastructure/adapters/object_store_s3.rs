@@ -1022,10 +1022,7 @@ mod app_key_tests {
     async fn get_presign_binds_download_response_overrides_and_keeps_inline_unchanged() {
         use flare_im_core_contracts::media_response::MediaResponseHeaders;
         let store = store();
-        let inline = store
-            .presign_object("app-a/photo.png", 60)
-            .await
-            .unwrap();
+        let inline = store.presign_object("app-a/photo.png", 60).await.unwrap();
         let inline = url::Url::parse(&inline).unwrap();
         assert!(
             !inline

@@ -107,14 +107,7 @@ pub(super) async fn query_messages(
     if user_id.is_none()
         && let Some(cache) = &store.cache
     {
-        spawn_range_cache_backfill(
-            cache,
-            &app_id,
-            conversation_id,
-            start_ts,
-            end_ts,
-            &messages,
-        );
+        spawn_range_cache_backfill(cache, &app_id, conversation_id, start_ts, end_ts, &messages);
     }
 
     Ok(messages)
@@ -386,10 +379,7 @@ pub(super) async fn get_message(
                     // 转换领域模型消息为 proto 类型
                     let proto_msg = message_to_proto(&message_clone);
 
-                    if let Err(e) = cache_clone
-                        .cache_message(&app_id_clone, &proto_msg)
-                        .await
-                    {
+                    if let Err(e) = cache_clone.cache_message(&app_id_clone, &proto_msg).await {
                         tracing::warn!(
                             error = %e,
                             "Failed to cache message to Redis (non-blocking)"

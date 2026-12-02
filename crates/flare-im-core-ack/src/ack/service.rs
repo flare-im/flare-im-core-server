@@ -335,10 +335,7 @@ impl AckService {
         let mut results = Vec::new();
 
         for (message_id, user_id) in acks {
-            if let Some(ack_info) = self
-                .get_ack_status(app_id, &message_id, &user_id)
-                .await?
-            {
+            if let Some(ack_info) = self.get_ack_status(app_id, &message_id, &user_id).await? {
                 results.push(ack_info);
             }
         }
@@ -492,9 +489,7 @@ mod tests {
             crate::ack::redis_store::AckStatus::Processed
         );
 
-        let exists = service
-            .exists_ack("app-a", "test_msg_1", "user_1")
-            .await?;
+        let exists = service.exists_ack("app-a", "test_msg_1", "user_1").await?;
         assert!(exists);
 
         Ok(())

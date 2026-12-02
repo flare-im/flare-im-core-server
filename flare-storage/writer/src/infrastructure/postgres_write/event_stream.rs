@@ -200,11 +200,7 @@ pub struct EventStreamInsertRow {
 
 impl EventStreamInsertRow {
     fn key(&self) -> (String, String, i64) {
-        (
-            self.app_id.clone(),
-            self.conversation_id.clone(),
-            self.seq,
-        )
+        (self.app_id.clone(), self.conversation_id.clone(), self.seq)
     }
 }
 

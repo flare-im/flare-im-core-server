@@ -100,12 +100,7 @@ impl NoticePublishers {
     }
 
     /// `service` 能否为 `app_id`（`*` 为全部应用）发布 `topic`。
-    pub fn authorize(
-        &self,
-        service: &str,
-        app_id: &str,
-        topic: &str,
-    ) -> Result<(), NoticeDenied> {
+    pub fn authorize(&self, service: &str, app_id: &str, topic: &str) -> Result<(), NoticeDenied> {
         if !valid_topic(topic) || topic.starts_with(CORE_TOPIC_PREFIX) {
             return Err(NoticeDenied::InvalidTopic);
         }

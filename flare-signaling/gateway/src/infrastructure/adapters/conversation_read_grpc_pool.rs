@@ -70,12 +70,10 @@ impl ConversationReadGrpcPool {
     ) -> Result<tonic::Request<T>> {
         use flare_im_server_runtime::context::{ActorContext, ActorType, Context};
 
-        let app_id = app_id
-            .filter(|app| !app.is_empty())
-            .ok_or_else(|| {
-                ErrorBuilder::new(ErrorCode::PermissionDenied, "read fan-out needs an app")
-                    .build_error()
-            })?;
+        let app_id = app_id.filter(|app| !app.is_empty()).ok_or_else(|| {
+            ErrorBuilder::new(ErrorCode::PermissionDenied, "read fan-out needs an app")
+                .build_error()
+        })?;
         let actor_id = get_service_name(ACCESS_GATEWAY);
         let ctx = Context::root()
             .with_app_id(app_id)

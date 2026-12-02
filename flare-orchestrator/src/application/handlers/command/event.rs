@@ -114,8 +114,7 @@ where
         // 所有事件统一走通用流程（校验 → 授权 → 分配序列号 → 推送）。
         // 会话标题/头像/删除等读模型变更走直接 gRPC（flare-conversation 同步写读模型），
         // 不经事件路径——避免与直接 API 形成双路径。
-        self.handle_general_event(ctx, &app_id, event, true)
-            .await
+        self.handle_general_event(ctx, &app_id, event, true).await
     }
 
     /// An event an in-process system producer of this service built (the burn worker, the burn
@@ -123,8 +122,7 @@ where
     /// other, without the operator authorization of [`Self::handle_event`]. No RPC reaches it.
     pub async fn handle_system_event(&self, ctx: &Ctx, event: Event) -> Result<()> {
         let app_id = event_app(ctx)?;
-        self.handle_general_event(ctx, &app_id, event, false)
-            .await
+        self.handle_general_event(ctx, &app_id, event, false).await
     }
 
     /// 处理通用事件
@@ -181,11 +179,7 @@ where
         // 2. Admission. A read receipt that does not raise its reader's watermark is a
         // repeat: without this gate each resend became a new seq fanned out to every
         // member (a client loop drove a 4-message chat to seq 6463 at ~40 events/s).
-        let read_claim = match self
-            .event_domain_service
-            .admit_event(app_id, &event)
-            .await
-        {
+        let read_claim = match self.event_domain_service.admit_event(app_id, &event).await {
             EventAdmission::Admit { read_claim } => read_claim,
             EventAdmission::StaleReadReceipt {
                 read_seq,
@@ -1079,7 +1073,7 @@ mod read_ack_admission_tests {
             RecallMessageCommand, RemoveReactionCommand, UnmarkMessageCommand, UnpinMessageCommand,
         };
         use crate::application::commands::{
-            MessageOperationCommand, operator_id_from_ctx, app_from_ctx,
+            MessageOperationCommand, app_from_ctx, operator_id_from_ctx,
         };
         use crate::application::handlers::command::MessageActionHandler;
         use flare_proto::message_content_ext::MessageContentExt;

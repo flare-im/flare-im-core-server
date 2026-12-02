@@ -83,9 +83,7 @@ impl AckModule {
         message_id: &str,
         user_id: &str,
     ) -> Result<bool, Box<dyn std::error::Error>> {
-        self.service
-            .exists_ack(app_id, message_id, user_id)
-            .await
+        self.service.exists_ack(app_id, message_id, user_id).await
     }
 
     /// 删除ACK状态
@@ -95,9 +93,7 @@ impl AckModule {
         message_id: &str,
         user_id: &str,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        self.service
-            .delete_ack(app_id, message_id, user_id)
-            .await
+        self.service.delete_ack(app_id, message_id, user_id).await
     }
 
     /// 获取模块统计信息
@@ -139,9 +135,7 @@ impl AckStore for AckModule {
         message_id: &str,
         user_id: &str,
     ) -> Result<bool, Box<dyn std::error::Error>> {
-        self.service
-            .exists_ack(app_id, message_id, user_id)
-            .await
+        self.service.exists_ack(app_id, message_id, user_id).await
     }
 
     async fn delete_ack(
@@ -150,9 +144,7 @@ impl AckStore for AckModule {
         message_id: &str,
         user_id: &str,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        self.service
-            .delete_ack(app_id, message_id, user_id)
-            .await
+        self.service.delete_ack(app_id, message_id, user_id).await
     }
 }
 
@@ -198,9 +190,7 @@ mod tests {
         assert_eq!(retrieved.user_id, "user_1");
 
         // 检查ACK是否存在
-        let exists = module
-            .exists_ack("app-a", "test_msg_1", "user_1")
-            .await?;
+        let exists = module.exists_ack("app-a", "test_msg_1", "user_1").await?;
         assert!(exists);
 
         Ok(())

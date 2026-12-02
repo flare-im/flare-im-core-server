@@ -116,11 +116,7 @@ impl PushAdminService for PushAdminHandler {
                 .into_iter()
                 .collect(),
             None => store
-                .recent(
-                    &staff.app_id,
-                    &req.user_id,
-                    trace_limit(req.limit) as usize,
-                )
+                .recent(&staff.app_id, &req.user_id, trace_limit(req.limit) as usize)
                 .await
                 .map_err(|error| Status::unavailable(error.to_string()))?,
         };

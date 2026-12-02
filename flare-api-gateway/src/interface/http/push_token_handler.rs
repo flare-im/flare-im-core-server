@@ -313,13 +313,8 @@ fn device_caller(
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
     let signed_context = signer
         .sign(
-            &SignedContextIdentity::new(
-                SignedActorType::User,
-                user_id,
-                app_id.clone(),
-                request_id,
-            )
-            .with_credential_id("api-gateway"),
+            &SignedContextIdentity::new(SignedActorType::User, user_id, app_id.clone(), request_id)
+                .with_credential_id("api-gateway"),
         )
         .map_err(|_| {
             GatewayError::internal("PUSH_SIGNING_FAILED", "internal identity signing failed")

@@ -14,20 +14,20 @@ use flare_im_core_capability_core::plugin::invocation::{
 };
 use flare_im_server_runtime::error::Result;
 
-use crate::application::handlers::command::plugin_route_book::PluginRouteBook;
 use crate::application::handlers::command::app_notice_relay::AppNoticeRelay;
+use crate::application::handlers::command::plugin_route_book::PluginRouteBook;
 use crate::bootstrap::config::CapabilityServiceConfig;
 use crate::bootstrap::config::hook_retention::HookRetentionConfig;
 use crate::domain::ports::capability::CapabilityPolicyBackend;
 use crate::domain::ports::service_dispatch::PluginServiceDispatch;
 use crate::infrastructure::adapters::capability::CapabilityExtensionRegistry;
 use crate::infrastructure::adapters::capability_runtime_config::CapabilityRuntimeConfig;
-use crate::infrastructure::postgres_write::client_policy::PostgresAppNoticeOutbox;
 use crate::infrastructure::postgres_write::app_projection::PostgresAppProjectionRepository;
+use crate::infrastructure::postgres_write::client_policy::PostgresAppNoticeOutbox;
 use crate::interface::grpc::service_directory::ServiceDirectory;
 use crate::interface::grpc::{
-    CapabilityAdminGrpcServer, CapabilityGrpcServer, ExtensionPluginRouter, HookServiceServer,
-    AppProjectionGrpcServer,
+    AppProjectionGrpcServer, CapabilityAdminGrpcServer, CapabilityGrpcServer,
+    ExtensionPluginRouter, HookServiceServer,
 };
 
 pub use capability_extension::init_capability_extension_stack;

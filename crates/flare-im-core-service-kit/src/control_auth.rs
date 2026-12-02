@@ -17,8 +17,8 @@
 
 use std::sync::Arc;
 
-use flare_im_core_contracts::domain::app::is_valid_app_id;
 use flare_im_core_contracts::app::normalize_app_id;
+use flare_im_core_contracts::domain::app::is_valid_app_id;
 use flare_im_server_runtime::TokenService;
 use tonic::{Request, Status};
 
@@ -57,10 +57,7 @@ pub struct VerifiedPlatformActor {
 impl VerifiedPlatformActor {
     /// An app-scoped operation must name exactly the app in the token.
     pub fn require_app(&self, app_id: &str) -> Result<(), Status> {
-        if !is_valid_app_id(app_id)
-            || app_id != normalize_app_id(app_id)
-            || self.app_id != app_id
-        {
+        if !is_valid_app_id(app_id) || app_id != normalize_app_id(app_id) || self.app_id != app_id {
             return Err(Status::permission_denied("control app mismatch"));
         }
         Ok(())
@@ -130,9 +127,7 @@ impl PlatformAssertionVerifier {
         let app_id = claims
             .app_id
             .ok_or_else(|| Status::unauthenticated("control app required"))?;
-        if app_id != "*"
-            && (!is_valid_app_id(&app_id) || normalize_app_id(&app_id) != app_id)
-        {
+        if app_id != "*" && (!is_valid_app_id(&app_id) || normalize_app_id(&app_id) != app_id) {
             return Err(Status::unauthenticated("invalid control app"));
         }
         Ok(VerifiedPlatformActor {
@@ -293,12 +288,7 @@ mod tests {
         // An employee subject is not a platform service: no admin assertion exists any more.
         for subject in ["employee-1", "flare-platform-control-worker", "root"] {
             let employee = signer
-                .generate_with_ed25519(
-                    subject,
-                    Some("app-a"),
-                    "control",
-                    CORE_PROJECTION_AUDIENCE,
-                )
+                .generate_with_ed25519(subject, Some("app-a"), "control", CORE_PROJECTION_AUDIENCE)
                 .unwrap();
             assert_eq!(
                 verifier.verify_token(&employee).unwrap_err().code(),

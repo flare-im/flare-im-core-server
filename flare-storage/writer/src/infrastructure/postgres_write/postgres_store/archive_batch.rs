@@ -377,8 +377,7 @@ async fn insert_write_ledger_rows(
         b.push_bind(MessageWriteStage::ArchivePersisted.as_str());
         b.push("CURRENT_TIMESTAMP");
     });
-    ledger_builder
-        .push(" ON CONFLICT (app_id, server_id) DO NOTHING RETURNING app_id, server_id");
+    ledger_builder.push(" ON CONFLICT (app_id, server_id) DO NOTHING RETURNING app_id, server_id");
 
     ledger_builder.build_query_as().fetch_all(&mut **tx).await
 }

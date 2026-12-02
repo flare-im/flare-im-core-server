@@ -133,9 +133,7 @@ impl Caller {
 
     fn require_platform(&self) -> Result<(), Status> {
         let platform = match self {
-            Self::Staff(staff) => {
-                staff.app_id == PLATFORM_SCOPE_APP && staff.is_platform_staff()
-            }
+            Self::Staff(staff) => staff.app_id == PLATFORM_SCOPE_APP && staff.is_platform_staff(),
             Self::Worker { app, .. } => app == ANY_APP,
         };
         platform

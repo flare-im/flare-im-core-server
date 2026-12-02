@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use chrono::Utc;
-use flare_im_core_contracts::domain::app::is_valid_app_id;
 use flare_im_core_contracts::app::normalize_app_id;
+use flare_im_core_contracts::domain::app::is_valid_app_id;
 use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
 use flare_im_server_runtime::flare_err;
 use tracing::{info, warn};
@@ -292,14 +292,8 @@ impl<R: ConversationRepository + Send + Sync> UserService<R> {
         let user = crate::domain::aggregate::UserId::new(user.to_owned()).map_err(|error| {
             flare_im_server_runtime::error::FlareError::system(error.to_string())
         })?;
-        self.revoke_bindings_of_identity_sessions(
-            app,
-            &user,
-            sessions,
-            cutoff_ms,
-            received_at_ms,
-        )
-        .await?;
+        self.revoke_bindings_of_identity_sessions(app, &user, sessions, cutoff_ms, received_at_ms)
+            .await?;
         self.conversation_repository
             .revoke_identity_sessions(
                 app,

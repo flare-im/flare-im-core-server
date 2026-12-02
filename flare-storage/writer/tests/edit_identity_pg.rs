@@ -67,12 +67,11 @@ CREATE TABLE pinned_messages(app_id TEXT,conversation_id TEXT,message_id TEXT,sc
         .update_message_content("a", "legacy", b"stale", 15, "alice", None, None)
         .await
         .unwrap();
-    let legacy: Vec<u8> = sqlx::query_scalar(
-        "SELECT content FROM messages WHERE app_id='a' AND server_id='legacy'",
-    )
-    .fetch_one(&pool)
-    .await
-    .unwrap();
+    let legacy: Vec<u8> =
+        sqlx::query_scalar("SELECT content FROM messages WHERE app_id='a' AND server_id='legacy'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert_eq!(legacy, b"body");
     // A sender's string attribute cannot impersonate the server-owned nested JSON clock.
     sqlx::query(

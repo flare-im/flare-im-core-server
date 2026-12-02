@@ -234,9 +234,7 @@ mod tests {
     }
 
     fn test_ctx() -> Ctx {
-        Arc::new(
-            Context::with_request_id("req-operation-missing-stream").with_app_id("app-a"),
-        )
+        Arc::new(Context::with_request_id("req-operation-missing-stream").with_app_id("app-a"))
     }
 
     fn recall_event() -> Event {

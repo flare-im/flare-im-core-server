@@ -317,7 +317,16 @@ async fn check_cleanup(pool: Arc<PgPool>, root: PathBuf) {
         .unwrap()
         .unwrap();
     drop(claim);
-    tokio::time::timeout(Duration::from_secs(1), sqlx::query("SELECT file_id FROM media_assets WHERE app_id='app-a' AND file_id='first' FOR UPDATE").fetch_one(&*pool)).await.unwrap().unwrap();
+    tokio::time::timeout(
+        Duration::from_secs(1),
+        sqlx::query(
+            "SELECT file_id FROM media_assets WHERE app_id='app-a' AND file_id='first' FOR UPDATE",
+        )
+        .fetch_one(&*pool),
+    )
+    .await
+    .unwrap()
+    .unwrap();
     assert!(effects(&pool).await.is_empty());
 
     let response = client

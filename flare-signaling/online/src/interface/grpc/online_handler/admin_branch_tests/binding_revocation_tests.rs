@@ -136,18 +136,8 @@ pub(super) async fn kick_rpcs_revoke_the_push_bindings_of_the_kicked_device() {
     assert_eq!(
         revocations.targets(),
         vec![
-            revocation_target(
-                "app-a",
-                "u1",
-                Some("a1"),
-                BindingRevocationReason::Kicked
-            ),
-            revocation_target(
-                "app-b",
-                "u1",
-                Some("b1"),
-                BindingRevocationReason::Kicked
-            ),
+            revocation_target("app-a", "u1", Some("a1"), BindingRevocationReason::Kicked),
+            revocation_target("app-b", "u1", Some("b1"), BindingRevocationReason::Kicked),
         ]
     );
     assert!(

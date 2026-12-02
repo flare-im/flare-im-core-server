@@ -29,7 +29,7 @@ use flare_im_server_runtime::{
 use tonic::transport::Channel;
 use tonic::{Request as GrpcRequest, Response as GrpcResponse, Status, Streaming};
 
-use super::{Gateway, APP, WRITE_HEADERS, clients, is_write};
+use super::{APP, Gateway, WRITE_HEADERS, clients, is_write};
 
 pub const SECRET_MARKER: &str = "id-secret-1";
 

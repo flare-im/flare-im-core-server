@@ -993,8 +993,7 @@ fn push_producer_request<T>(
         || claims.actor_id != "flare-push-worker"
         || ctx.app_id() != Some(claims.app_id.as_str())
         || !flare_im_core_contracts::domain::app::is_valid_app_id(&claims.app_id)
-        || flare_im_core_contracts::app::normalize_app_id(&claims.app_id)
-            != claims.app_id
+        || flare_im_core_contracts::app::normalize_app_id(&claims.app_id) != claims.app_id
     {
         return Err(ErrorBuilder::new(
             ErrorCode::PermissionDenied,

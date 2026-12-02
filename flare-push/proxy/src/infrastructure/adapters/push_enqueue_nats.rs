@@ -735,8 +735,7 @@ mod tests {
     #[test]
     fn push_publication_never_invents_a_default_app() {
         let missing = Arc::new(Context::with_request_id("req-missing"));
-        let noncanonical =
-            Arc::new(Context::with_request_id("req-alias").with_app_id(" default "));
+        let noncanonical = Arc::new(Context::with_request_id("req-alias").with_app_id(" default "));
         for ctx in [&missing, &noncanonical] {
             assert!(required_push_app(ctx).is_err());
             assert!(

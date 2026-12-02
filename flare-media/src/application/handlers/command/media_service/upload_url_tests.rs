@@ -140,11 +140,7 @@ fn without_an_object_store_the_key_is_still_app_scoped() {
 #[test]
 fn caller_keys_foreign_buckets_and_missing_apps_are_rejected() {
     let f = Fixture::with_bucket();
-    for key in [
-        "uploads/test.jpg",
-        "app-b/media/documents/x.txt",
-        "app-a/x",
-    ] {
+    for key in ["uploads/test.jpg", "app-b/media/documents/x.txt", "app-a/x"] {
         let err = f
             .service
             .generate_upload_url(&caller("app-a"), None, Some(key))

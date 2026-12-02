@@ -11,8 +11,8 @@ use flare_grpc_proto::signaling::online::online_service_client::OnlineServiceCli
 use flare_grpc_proto::signaling::online::{
     AdminGetUserPresenceRequest, AdminListUserDevicesRequest, BatchGetUserPresenceRequest,
     BatchGetUserPresenceResponse, GetDeviceRequest, GetDeviceResponse, GetUserPresenceRequest,
-    GetUserPresenceResponse, KickDeviceRequest, KickDeviceResponse, KickAppRequest,
-    KickAppResponse, ListUserDevicesRequest, ListUserDevicesResponse, LogoutRequest,
+    GetUserPresenceResponse, KickAppRequest, KickAppResponse, KickDeviceRequest,
+    KickDeviceResponse, ListUserDevicesRequest, ListUserDevicesResponse, LogoutRequest,
     LogoutResponse, SubscribeUserPresenceRequest,
 };
 

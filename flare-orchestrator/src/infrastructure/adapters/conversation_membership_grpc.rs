@@ -646,13 +646,7 @@ mod tests {
 
         assert!(
             membership
-                .is_member(
-                    &caller,
-                    "app-a",
-                    "2A-g",
-                    "alice",
-                    MembershipRead::Current
-                )
+                .is_member(&caller, "app-a", "2A-g", "alice", MembershipRead::Current)
                 .await
                 .unwrap()
         );
@@ -669,13 +663,7 @@ mod tests {
                 .unwrap()
         );
         let error = membership
-            .is_member(
-                &caller,
-                "app-a",
-                "2A-g",
-                "broken",
-                MembershipRead::Current,
-            )
+            .is_member(&caller, "app-a", "2A-g", "broken", MembershipRead::Current)
             .await
             .unwrap_err();
         assert_eq!(error.code(), Some(ErrorCode::ServiceUnavailable));

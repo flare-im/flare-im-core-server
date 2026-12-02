@@ -2,7 +2,7 @@
 
 use flare_im_server_runtime::error::Result;
 
-use crate::domain::aggregate::{ClientPolicyRecord, AppProjectionOutcome};
+use crate::domain::aggregate::{AppProjectionOutcome, ClientPolicyRecord};
 use crate::domain::write_repo::AppProjectionRepository;
 
 /// 应用一条已校验的客户端策略投影。旧版本来件不报错，只返回 `accepted = false` 与本地版本。

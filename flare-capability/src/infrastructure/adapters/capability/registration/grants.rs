@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use dashmap::DashMap;
 use flare_im_core_contracts::app::normalize_app_id;
 
-use crate::domain::aggregate::capability::{CapabilityError, Result, AppCapabilitySwitch};
+use crate::domain::aggregate::capability::{AppCapabilitySwitch, CapabilityError, Result};
 use crate::domain::ports::capability::CapabilityPolicyBackend;
 
 /// 与旧 `InMemoryCapabilityPolicyChecker` 等价的最小子集
@@ -99,11 +99,7 @@ impl CapabilityPolicyBackend for InMemoryCapabilityGrants {
         self.check_not_suspended(app_id, capability_id)
     }
 
-    async fn ensure_app_capability_enabled(
-        &self,
-        app_id: &str,
-        capability_id: &str,
-    ) -> Result<()> {
+    async fn ensure_app_capability_enabled(&self, app_id: &str, capability_id: &str) -> Result<()> {
         self.check_app_enabled(app_id, capability_id)
     }
 

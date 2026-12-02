@@ -98,8 +98,7 @@ impl RedisDeviceTokenRepository {
         token: &DevicePushToken,
         inactive_before: Option<i64>,
     ) -> Result<(), FlareError> {
-        let key =
-            device_push_token_registry_key(&self.key_prefix, &token.app_id, &token.user_id);
+        let key = device_push_token_registry_key(&self.key_prefix, &token.app_id, &token.user_id);
         let field = device_push_token_registry_field(&token.provider, &token.device_id);
         let mut conn = self.conn.clone();
         let _: i64 = tokio::time::timeout(
@@ -419,11 +418,8 @@ mod tests {
         let mut newer = observed.clone();
         newer.registration_id = "newer".into();
         newer.registered_at_ms = now;
-        let key = device_push_token_registry_key(
-            &repo.key_prefix,
-            &observed.app_id,
-            &observed.user_id,
-        );
+        let key =
+            device_push_token_registry_key(&repo.key_prefix, &observed.app_id, &observed.user_id);
         let field = device_push_token_registry_field(&observed.provider, &observed.device_id);
         let slot = flare_im_core_contracts::domain::push_binding::push_binding_slot(
             &repo.key_prefix,

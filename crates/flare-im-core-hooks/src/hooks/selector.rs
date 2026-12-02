@@ -52,9 +52,7 @@ impl HookSelector {
     pub fn matches(&self, ctx: &Ctx) -> bool {
         use crate::hooks::hook_context_fields::get_hook_context_data;
 
-        let app_id = ctx
-            .app_id()
-            .filter(|app_id| !app_id.trim().is_empty());
+        let app_id = ctx.app_id().filter(|app_id| !app_id.trim().is_empty());
         let hook_data = get_hook_context_data(ctx);
 
         self.apps.matches(app_id)

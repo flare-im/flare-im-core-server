@@ -10,7 +10,7 @@ use flare_im_server_runtime::error::FlareError;
 
 use super::super::tests::{
     MockConversationOnlineIndexReader, MockDeviceBindings, MockOnlineStatusReader,
-    MockPushTaskPublisher, message_request, offline_tasks, app_ctx, text_message,
+    MockPushTaskPublisher, app_ctx, message_request, offline_tasks, text_message,
 };
 use super::*;
 use async_trait::async_trait;
@@ -842,10 +842,7 @@ async fn a_pending_handoff_is_not_held_to_the_gateway_loss_cap() {
         .collect();
 
     router(publisher.clone(), alice_devices())
-        .handle_device_handoff(
-            &app_ctx(),
-            handoff(DeviceHandoffCause::LinkLost, pending),
-        )
+        .handle_device_handoff(&app_ctx(), handoff(DeviceHandoffCause::LinkLost, pending))
         .await
         .expect("handoff");
 
@@ -1047,10 +1044,7 @@ async fn catch_up_alerts_go_through_the_gate_on_the_bulk_lane() {
         vec![item("conv-1", 7, "m-7")],
     ] {
         handler
-            .handle_device_handoff(
-                &app_ctx(),
-                handoff(DeviceHandoffCause::LinkLost, pending),
-            )
+            .handle_device_handoff(&app_ctx(), handoff(DeviceHandoffCause::LinkLost, pending))
             .await
             .expect("handoff");
     }

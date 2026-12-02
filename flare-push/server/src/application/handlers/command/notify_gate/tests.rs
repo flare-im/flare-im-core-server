@@ -11,7 +11,7 @@ use serde_json::{Map, Value, json};
 
 use super::*;
 use crate::domain::aggregate::GateOverride;
-use crate::domain::aggregate::{GateDevice, NotifyPolicy, AppNotifyPolicy};
+use crate::domain::aggregate::{AppNotifyPolicy, GateDevice, NotifyPolicy};
 use crate::infrastructure::adapters::MemoryGateStore;
 
 const APP: &str = "t-vectors";

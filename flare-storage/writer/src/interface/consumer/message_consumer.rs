@@ -146,9 +146,7 @@ impl MessageCreatedHandler {
                 reason = MESSAGE_WITHOUT_APP,
                 "Rejecting stored message without an app header"
             );
-            return Err(ConsumerError::DeadLetter(
-                MESSAGE_WITHOUT_APP.to_string(),
-            ));
+            return Err(ConsumerError::DeadLetter(MESSAGE_WITHOUT_APP.to_string()));
         };
 
         if requires_proof(proto_message) || proof.is_some() {

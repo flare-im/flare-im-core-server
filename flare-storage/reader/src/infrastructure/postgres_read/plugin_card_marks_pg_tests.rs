@@ -210,11 +210,7 @@ async fn reads_mark_the_copies_of_a_bound_card_and_only_them() {
         "DELETE FROM plugin_entity_bindings WHERE app_id = $1",
         "DELETE FROM plugin_authorization_snapshots WHERE app_id = $1",
     ] {
-        sqlx::query(table)
-            .bind(&app)
-            .execute(&pool)
-            .await
-            .unwrap();
+        sqlx::query(table).bind(&app).execute(&pool).await.unwrap();
     }
     pool.close().await;
     if let Err(error) = result {

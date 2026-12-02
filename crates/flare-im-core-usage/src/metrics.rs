@@ -17,11 +17,7 @@ pub(crate) enum RecordDrop {
 }
 
 impl RecordDrop {
-    const ALL: [Self; 3] = [
-        Self::InvalidApp,
-        Self::CounterLimit,
-        Self::ActiveUserLimit,
-    ];
+    const ALL: [Self; 3] = [Self::InvalidApp, Self::CounterLimit, Self::ActiveUserLimit];
 
     pub(crate) const fn as_str(self) -> &'static str {
         match self {

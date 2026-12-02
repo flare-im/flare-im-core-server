@@ -441,9 +441,7 @@ async fn app_user_media_reads_preserve_identity_and_management_boundaries() {
     let f = Fixture::new();
     attachment_fixture(&f).await;
     for denied in [
-        Context::root()
-            .with_app_id("app-a")
-            .with_user_id("bob"),
+        Context::root().with_app_id("app-a").with_user_id("bob"),
         ctx("app-a", "alice").with_user_id("bob"),
         ctx("", "bob"),
         ctx("*", "bob"),
@@ -883,11 +881,7 @@ async fn employee_and_service_principals_never_count_as_the_im_owner() {
             .with_user_id("1001")
             .with_actor(ActorContext::new("1001").with_type(actor_type))
     };
-    for actor_type in [
-        ActorType::AppAdmin,
-        ActorType::Service,
-        ActorType::System,
-    ] {
+    for actor_type in [ActorType::AppAdmin, ActorType::Service, ActorType::System] {
         let as_owner = impostor(actor_type);
         assert_eq!(
             f.service

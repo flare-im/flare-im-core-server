@@ -20,8 +20,8 @@ use tracing::{debug, info};
 
 use crate::domain::aggregate::CustomDataUplink;
 use crate::domain::ports::{DefaultRouteRepository, RouteRepository};
-use flare_im_core_contracts::service_names::{MESSAGE_INGEST, MESSAGE_ORCHESTRATOR};
 use flare_im_core_contracts::app::normalize_app_id;
+use flare_im_core_contracts::service_names::{MESSAGE_INGEST, MESSAGE_ORCHESTRATOR};
 use flare_im_core_service_kit::ServiceClient;
 use flare_im_core_service_kit::config::ServicesConfig;
 use flare_im_core_service_kit::discovery::{GrpcChannelResolver, is_transport_failure};

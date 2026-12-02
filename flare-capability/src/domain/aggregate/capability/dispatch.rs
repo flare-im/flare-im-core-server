@@ -10,9 +10,7 @@ pub const DISPATCH_APP_REQUIRED: &str = "app required to dispatch a capability";
 /// 去掉首尾空白后的应用；缺失或只有空白时为 `None`。调度路径上判断应用与取用应用都按它
 /// （`require_dispatch_app`、分发路由），同一个带空白的取值在授权与选路时是同一个应用。
 pub fn trimmed_dispatch_app(app_id: Option<&str>) -> Option<&str> {
-    app_id
-        .map(str::trim)
-        .filter(|app_id| !app_id.is_empty())
+    app_id.map(str::trim).filter(|app_id| !app_id.is_empty())
 }
 
 /// 调度命令的应用：缺失或空白即 `PolicyDenied`（gRPC `PERMISSION_DENIED`，与同一命令缺 `user_id`

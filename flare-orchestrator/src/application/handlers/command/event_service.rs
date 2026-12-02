@@ -311,12 +311,7 @@ where
         event_id = %event.event_id,
         conversation_id = %event.conversation_id,
     ))]
-    pub async fn allocate_seq(
-        &self,
-        ctx: &Ctx,
-        app_id: &str,
-        mut event: Event,
-    ) -> Result<Event> {
+    pub async fn allocate_seq(&self, ctx: &Ctx, app_id: &str, mut event: Event) -> Result<Event> {
         let session_seq = self
             .sequence_allocator
             .allocate_seq(ctx, &event.conversation_id, app_id)

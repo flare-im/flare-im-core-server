@@ -68,9 +68,7 @@ fn envelope_context(message: &Message, envelope: &MqEnvelope) -> Result<Ctx, Con
             reason = ENVELOPE_WITHOUT_APP,
             "Rejecting main queue envelope without an app header"
         );
-        return Err(ConsumerError::DeadLetter(
-            ENVELOPE_WITHOUT_APP.to_string(),
-        ));
+        return Err(ConsumerError::DeadLetter(ENVELOPE_WITHOUT_APP.to_string()));
     }
     Ok(ctx)
 }

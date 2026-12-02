@@ -135,14 +135,7 @@ pub trait ArchiveStoreRepository: Send + Sync {
         scope: i32,
         visibility_status: &str,
     ) -> Result<()> {
-        let _ = (
-            ctx,
-            app_id,
-            message_id,
-            user_id,
-            scope,
-            visibility_status,
-        );
+        let _ = (ctx, app_id, message_id, user_id, scope, visibility_status);
         Err(unimplemented_archive_method("update_message_visibility"))
     }
 
@@ -168,14 +161,7 @@ pub trait ArchiveStoreRepository: Send + Sync {
         first_read_at: i64,
         burn_at: i64,
     ) -> Result<bool> {
-        let _ = (
-            ctx,
-            app_id,
-            message_id,
-            reader_id,
-            first_read_at,
-            burn_at,
-        );
+        let _ = (ctx, app_id, message_id, reader_id, first_read_at, burn_at);
         Err(unimplemented_archive_method("schedule_message_burn"))
     }
 

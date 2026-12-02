@@ -13,8 +13,7 @@ use flare_grpc_proto::capability::{
     CapabilityDescriptor as ProtoDescriptor, CapabilityDispatchResult as ProtoDispatchResult,
     DispatchCapabilityRequest, DispatchCapabilityResponse, GenericRequest, GenericResponse,
     ListCapabilitiesRequest, ListCapabilitiesResponse, ListRegisteredPluginsRequest,
-    ListRegisteredPluginsResponse, SetAppCapabilitySwitchRequest,
-    SetAppCapabilitySwitchResponse,
+    ListRegisteredPluginsResponse, SetAppCapabilitySwitchRequest, SetAppCapabilitySwitchResponse,
 };
 use flare_im_core_contracts::app::normalize_app_id;
 use flare_im_core_service_kit::audit_effects::durable::StaffAudit;
@@ -285,11 +284,7 @@ impl CapabilityGrpcServer {
     }
 
     /// 按应用与用户的每分钟限流；应用已通过规范写法检查。
-    fn admit_dispatch(
-        &self,
-        normalized_app_id: &str,
-        user_id: Option<&str>,
-    ) -> Result<(), Status> {
+    fn admit_dispatch(&self, normalized_app_id: &str, user_id: Option<&str>) -> Result<(), Status> {
         if let Some(ref lim) = self.rate_limiter {
             // 限流键的应用就是已通过规范写法检查的应用（必然非空），不再有 "_" 占位（W14-D）。
             let u = user_id.unwrap_or("_");
@@ -486,9 +481,7 @@ impl CapabilityService for CapabilityGrpcServer {
         let r = request.into_inner();
         staff.require_app(&r.app_id)?;
         if r.app_id.is_empty() || r.capability_id.is_empty() {
-            return Err(Status::invalid_argument(
-                "app_id, capability_id required",
-            ));
+            return Err(Status::invalid_argument("app_id, capability_id required"));
         }
         self.policy
             .set_app_capability(&r.app_id, &r.capability_id, r.enabled)
@@ -688,10 +681,7 @@ mod dispatch_identity_tests {
     #[test]
     fn dispatch_rejects_app_aliases_that_would_change_signed_identity() {
         assert_eq!(require_canonical_dispatch_app_id("0").unwrap(), "0");
-        assert_eq!(
-            require_canonical_dispatch_app_id("app-a").unwrap(),
-            "app-a"
-        );
+        assert_eq!(require_canonical_dispatch_app_id("app-a").unwrap(), "app-a");
         for alias in ["", "default", " app-a", "app-a "] {
             assert!(require_canonical_dispatch_app_id(alias).is_err());
         }

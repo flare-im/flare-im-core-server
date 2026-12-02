@@ -2,7 +2,7 @@
 use flare_im_core_capability_core::plugin::data::DataRequest;
 use serde_json::Value;
 
-use crate::domain::aggregate::plugin::{PluginDeploymentRecord, AppDelivery};
+use crate::domain::aggregate::plugin::{AppDelivery, PluginDeploymentRecord};
 
 /// What a deployment says about itself. An identity check, not attestation: only the operator's
 /// registration binds an artifact to an address.

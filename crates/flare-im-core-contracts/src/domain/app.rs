@@ -125,11 +125,7 @@ mod tests {
 
     #[test]
     fn status_round_trips_through_column_value() {
-        for status in [
-            AppStatus::Active,
-            AppStatus::Suspended,
-            AppStatus::Deleting,
-        ] {
+        for status in [AppStatus::Active, AppStatus::Suspended, AppStatus::Deleting] {
             assert_eq!(AppStatus::parse(status.as_str()), Some(status));
         }
         assert_eq!(AppStatus::parse("deleted"), None);

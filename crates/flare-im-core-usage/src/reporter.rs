@@ -15,7 +15,7 @@ use flare_im_server_runtime::mq::producer::{Producer, ProducerError};
 use futures::StreamExt;
 use parking_lot::Mutex;
 
-use crate::event::{Origin, OutgoingEvent, now_ms, app_events};
+use crate::event::{Origin, OutgoingEvent, app_events, now_ms};
 use crate::metrics::{EventDrop, metrics};
 use crate::recorder::{Shared, UsageRecorder, WindowState};
 use crate::{NATS_URL_ENV, STREAM, SUBJECT_PREFIX, WINDOW_SECS_ENV};
@@ -609,10 +609,7 @@ mod tests {
         let (subject, id, event) = &sent[0];
         assert_eq!(subject, "flare.usage.v1.app-a");
         assert_eq!(id, &event.message_id());
-        assert_eq!(
-            id,
-            &format!("{}:app-a:1760140800000:0", publisher.instance)
-        );
+        assert_eq!(id, &format!("{}:app-a:1760140800000:0", publisher.instance));
         assert!(publisher.instance.starts_with("usage-test-window-"));
         let meters: Vec<_> = event
             .meters
@@ -646,11 +643,7 @@ mod tests {
             [format!("{:016x}", crate::user_hash("app-b", "user-1"))]
         );
         assert_eq!(
-            counter(
-                "records_dropped",
-                "usage-test-window",
-                Some("invalid_app")
-            ),
+            counter("records_dropped", "usage-test-window", Some("invalid_app")),
             2
         );
         assert_eq!(counter("published", "usage-test-window", None), 2);

@@ -192,10 +192,7 @@ async fn an_unavailable_floor_never_initializes_a_low_counter() {
         .unwrap()
         .with_floor_provider(Arc::new(UnavailableFloor));
     let ctx = Arc::new(Context::root());
-    let error = writer
-        .allocate_seq(&ctx, "conv", "app")
-        .await
-        .unwrap_err();
+    let error = writer.allocate_seq(&ctx, "conv", "app").await.unwrap_err();
     assert_eq!(error.code(), Some(ErrorCode::ServiceUnavailable));
     let mut conn = server
         .client
@@ -212,10 +209,7 @@ async fn an_unavailable_floor_never_initializes_a_low_counter() {
         .allocate_seq_with_floor("conv", "app", 100)
         .await
         .unwrap();
-    assert_eq!(
-        writer.allocate_seq(&ctx, "conv", "app").await.unwrap(),
-        102
-    );
+    assert_eq!(writer.allocate_seq(&ctx, "conv", "app").await.unwrap(), 102);
     assert_eq!(
         writer
             .allocate_seq(&ctx, "conv", "other-app")

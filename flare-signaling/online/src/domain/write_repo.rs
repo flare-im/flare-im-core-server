@@ -129,11 +129,8 @@ pub trait ConversationRepository: Send + Sync {
         app_id: &str,
         user_ids: &[String],
     ) -> Result<HashMap<String, OnlineStatusRecord>>;
-    async fn get_user_connections(
-        &self,
-        app_id: &str,
-        user_id: &UserId,
-    ) -> Result<Vec<Connection>>;
+    async fn get_user_connections(&self, app_id: &str, user_id: &UserId)
+    -> Result<Vec<Connection>>;
     async fn remove_user_connections(
         &self,
         app_id: &str,
@@ -245,8 +242,7 @@ pub fn parse_app_session_member(member: &str) -> Option<(&str, &str)> {
 /// 订阅仓库接口
 pub trait SubscriptionRepository: Send + Sync {
     /// 添加订阅
-    async fn add_subscription(&self, app_id: &str, user_id: String, topic: String)
-    -> Result<()>;
+    async fn add_subscription(&self, app_id: &str, user_id: String, topic: String) -> Result<()>;
     async fn remove_subscription(
         &self,
         ctx: &flare_im_server_runtime::context::Context,

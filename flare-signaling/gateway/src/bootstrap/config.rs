@@ -4,12 +4,12 @@
 
 use crate::application::handlers::{DeliveryWatchConfig, SyncPullRateLimitConfig};
 use flare_im_core_contracts::app::normalize_app_id;
+use flare_im_core_service_kit::app_runtime::AppAccessPolicy;
 use flare_im_core_service_kit::config::{
     AccessGatewayServiceConfig, AuthProviderConfig, FlareAppConfig, RedisPoolConfig,
     TrustedTokenIssuerConfig,
 };
 use flare_im_core_service_kit::gateway::require_secure_token_secret;
-use flare_im_core_service_kit::app_runtime::AppAccessPolicy;
 use flare_im_server_runtime::auth::AuthProviderMode;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError, Result};
 use flare_im_transport::compression::CompressionAlgorithm;
@@ -187,9 +187,9 @@ pub struct AccessGatewayConfig {
     pub route_service: Option<String>, // Route 服务（新增）
     pub message_service: String,
     pub push_service: String,
-    pub default_svid: String,      // 默认 SVID（新增，默认 "svid.im"）
-    pub use_route_service: bool,   // 是否使用 Route 服务（新增，默认 true）
-    pub default_app_id: String, // 默认应用ID（新增，默认 "0"）
+    pub default_svid: String,    // 默认 SVID（新增，默认 "svid.im"）
+    pub use_route_service: bool, // 是否使用 Route 服务（新增，默认 true）
+    pub default_app_id: String,  // 默认应用ID（新增，默认 "0"）
     /// Prometheus 指标端点。网关此前**注册了指标却从不暴露**：
     /// wire.rs 里只打了一句 "Prometheus metrics initialized" 日志，
     /// 没有像 ingest/orchestrator/storage-writer 那样起 serve_prometheus_metrics，

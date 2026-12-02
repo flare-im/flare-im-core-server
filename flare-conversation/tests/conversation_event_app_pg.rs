@@ -240,8 +240,7 @@ fn members(rows: &[(&str, i64, i32)]) -> Vec<(String, i64, i32)> {
 }
 
 fn app_headers(app: Option<&str>) -> HashMap<String, String> {
-    app
-        .map(|app| HashMap::from([("x-app-id".to_string(), app.to_string())]))
+    app.map(|app| HashMap::from([("x-app-id".to_string(), app.to_string())]))
         .unwrap_or_default()
 }
 
@@ -400,10 +399,7 @@ async fn each_app_conversation_follows_only_its_own_events() {
         last_message_seq: Some(5),
         members: members(&[(ALICE, 0, 0), (BOB, 5, 0)]),
     };
-    assert_eq!(
-        state(&pool, APP_B, CID).await,
-        Some(b_after_read.clone())
-    );
+    assert_eq!(state(&pool, APP_B, CID).await, Some(b_after_read.clone()));
     assert_eq!(
         state(&pool, APP_ZERO, CID).await,
         Some(untouched.clone()),
@@ -423,10 +419,7 @@ async fn each_app_conversation_follows_only_its_own_events() {
         state(&pool, APP_ZERO, CID).await,
         Some(zero_after_message.clone())
     );
-    assert_eq!(
-        state(&pool, APP_B, CID).await,
-        Some(b_after_read.clone())
-    );
+    assert_eq!(state(&pool, APP_B, CID).await, Some(b_after_read.clone()));
 
     // 4. 没有任何应用声明：拒绝，两个应用都不写（以前落到应用 0）。
     assert_rejected(
@@ -452,10 +445,7 @@ async fn each_app_conversation_follows_only_its_own_events() {
         state(&pool, APP_ZERO, CID).await,
         Some(zero_after_message.clone())
     );
-    assert_eq!(
-        state(&pool, APP_B, CID).await,
-        Some(b_after_read.clone())
-    );
+    assert_eq!(state(&pool, APP_B, CID).await, Some(b_after_read.clone()));
 
     // 6. 会话确保：载荷声明 B 的只建在 B；什么都没声明的拒绝，不建在应用 0。
     handler
@@ -534,11 +524,7 @@ async fn backfill_raises_last_message_seq_per_app_and_is_idempotent() {
     assert_eq!(seq(APP_ZERO, CID).await, Some(3));
     assert_eq!(seq(APP_B, CID).await, Some(7));
     assert_eq!(seq(APP_B, "PURGED-B").await, Some(9), "never lowered");
-    assert_eq!(
-        seq(APP_B, "EMPTY-B").await,
-        None,
-        "no messages, no value"
-    );
+    assert_eq!(seq(APP_B, "EMPTY-B").await, None, "no messages, no value");
     // 成员行不在回填范围内。
     assert_eq!(
         state(&pool, APP_B, CID).await.unwrap().members,

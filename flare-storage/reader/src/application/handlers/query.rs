@@ -750,8 +750,7 @@ mod tests {
             _limit: i32,
             _event_type_filter: Vec<i32>,
         ) -> AnyhowResult<Vec<Event>> {
-            *self.seen_app_id.lock().expect("app mutex poisoned") =
-                Some(app_id.to_string());
+            *self.seen_app_id.lock().expect("app mutex poisoned") = Some(app_id.to_string());
             Ok(vec![])
         }
 
@@ -891,10 +890,7 @@ mod tests {
             .expect("query should succeed");
 
         assert_eq!(
-            seen_app
-                .lock()
-                .expect("app mutex poisoned")
-                .as_deref(),
+            seen_app.lock().expect("app mutex poisoned").as_deref(),
             Some("app-a")
         );
     }

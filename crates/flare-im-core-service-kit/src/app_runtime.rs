@@ -16,11 +16,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use flare_im_core_contracts::domain::app::{
-    ClientBuildPolicy, AppClientPolicy, AppCoreQuota, AppQuota, AppRuntimeSnapshot,
-    AppStatus,
-};
 use flare_im_core_contracts::app::normalize_app_id;
+use flare_im_core_contracts::domain::app::{
+    AppClientPolicy, AppCoreQuota, AppQuota, AppRuntimeSnapshot, AppStatus, ClientBuildPolicy,
+};
 use moka::future::Cache;
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{PgPool, Row};
@@ -105,10 +104,7 @@ pub trait AppRuntimeSource: Send + Sync + 'static {
     async fn load(&self, app_id: &str) -> Result<Option<AppRuntimeSnapshot>, String>;
 
     /// 应用的客户端策略；没有这一行返回 `None`。
-    async fn load_client_policy(
-        &self,
-        _app_id: &str,
-    ) -> Result<Option<AppClientPolicy>, String> {
+    async fn load_client_policy(&self, _app_id: &str) -> Result<Option<AppClientPolicy>, String> {
         Ok(None)
     }
 }
@@ -127,13 +123,12 @@ impl PgAppRuntimeSource {
 #[async_trait]
 impl AppRuntimeSource for PgAppRuntimeSource {
     async fn load(&self, app_id: &str) -> Result<Option<AppRuntimeSnapshot>, String> {
-        let row = sqlx::query(
-            "SELECT status, quota::text AS quota, version FROM apps WHERE app_id = $1",
-        )
-        .bind(app_id)
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(|e| format!("apps lookup failed: {e}"))?;
+        let row =
+            sqlx::query("SELECT status, quota::text AS quota, version FROM apps WHERE app_id = $1")
+                .bind(app_id)
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(|e| format!("apps lookup failed: {e}"))?;
 
         let Some(row) = row else {
             return Ok(None);
@@ -172,10 +167,7 @@ impl AppRuntimeSource for PgAppRuntimeSource {
         }))
     }
 
-    async fn load_client_policy(
-        &self,
-        app_id: &str,
-    ) -> Result<Option<AppClientPolicy>, String> {
+    async fn load_client_policy(&self, app_id: &str) -> Result<Option<AppClientPolicy>, String> {
         let row = sqlx::query(
             "SELECT version, access_serial, release_generation, build_policies::text AS build_policies \
              FROM app_client_policy WHERE app_id = $1",
@@ -255,10 +247,7 @@ impl AppRuntimeCache {
         )
     }
 
-    pub fn with_source(
-        source: Arc<dyn AppRuntimeSource>,
-        options: AppRuntimeCacheOptions,
-    ) -> Self {
+    pub fn with_source(source: Arc<dyn AppRuntimeSource>, options: AppRuntimeCacheOptions) -> Self {
         Self::with_source_and_fence(source, options, None)
     }
 

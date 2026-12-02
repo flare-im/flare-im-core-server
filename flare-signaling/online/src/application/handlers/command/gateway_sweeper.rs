@@ -386,9 +386,7 @@ where
                 Retired::default()
             }
             Ok(Some(owner)) => {
-                let ctx = Context::root()
-                    .with_app_id(app_id)
-                    .with_user_id(user_id);
+                let ctx = Context::root().with_app_id(app_id).with_user_id(user_id);
                 let command = LogoutCommand {
                     user_id: user_id.to_string(),
                     conversation_id: session_field.to_string(),

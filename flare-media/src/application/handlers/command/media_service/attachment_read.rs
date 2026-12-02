@@ -1,5 +1,5 @@
 use super::*;
-use crate::domain::aggregate::{require_owner, require_app};
+use crate::domain::aggregate::{require_app, require_owner};
 use flare_proto::common::{Message, MessageStatus, message_content::Content};
 
 impl MediaService {

@@ -138,8 +138,7 @@ impl RedisAckStore {
         let mut pipe = redis::pipe();
 
         for ack_info in ack_infos {
-            let key =
-                self.format_key(&ack_info.app_id, &ack_info.message_id, &ack_info.user_id)?;
+            let key = self.format_key(&ack_info.app_id, &ack_info.message_id, &ack_info.user_id)?;
             let value = serde_json::to_string(ack_info).map_err(|e| {
                 RedisError::from((
                     redis::ErrorKind::TypeError,
@@ -413,9 +412,7 @@ mod tests {
         assert_eq!(retrieved.status, AckStatus::Received);
 
         // 检查ACK是否存在
-        let exists = manager
-            .exists_ack("app-a", "test_msg_1", "user_1")
-            .await?;
+        let exists = manager.exists_ack("app-a", "test_msg_1", "user_1").await?;
         assert!(exists);
 
         // 删除ACK状态
@@ -424,9 +421,7 @@ mod tests {
             .await?;
 
         // 确认已删除
-        let exists = manager
-            .exists_ack("app-a", "test_msg_1", "user_1")
-            .await?;
+        let exists = manager.exists_ack("app-a", "test_msg_1", "user_1").await?;
         assert!(!exists);
 
         Ok(())

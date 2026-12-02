@@ -69,9 +69,7 @@ pub(crate) fn authorize_trusted_integration(
             "actor is not a trusted integration principal",
         ));
     }
-    if claims.app_id.trim().is_empty()
-        || claims.app_id != normalize_app_id(&claims.app_id)
-    {
+    if claims.app_id.trim().is_empty() || claims.app_id != normalize_app_id(&claims.app_id) {
         return Err(Status::permission_denied("non-canonical app identity"));
     }
     Ok(ctx)

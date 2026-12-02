@@ -15,8 +15,8 @@ use flare_grpc_proto::signaling::online::{
 use crate::domain::aggregate::{
     DeviceConflict, DeviceStateReport, LoginVerdict, OnlineHeartbeat, OnlineLogin, OnlineLogout,
 };
-use flare_im_core_contracts::service_names::{SIGNALING_ONLINE, get_service_name};
 use flare_im_core_contracts::app::normalize_app_id;
+use flare_im_core_contracts::service_names::{SIGNALING_ONLINE, get_service_name};
 use flare_im_core_service_kit::ServiceClient;
 use flare_im_core_service_kit::discovery::GrpcChannelResolver;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
@@ -34,7 +34,7 @@ use crate::domain::aggregate::AuthenticatedConnectionOrigin;
 use crate::domain::aggregate::ConnectionInfo as DomainConnectionInfo;
 use crate::domain::ports::IConnectionPort;
 use crate::domain::{
-    AUTH_FAILURE_MSG_APP_UNAVAILABLE, METADATA_KEY_DEVICE_STATE, METADATA_KEY_APP_ID,
+    AUTH_FAILURE_MSG_APP_UNAVAILABLE, METADATA_KEY_APP_ID, METADATA_KEY_DEVICE_STATE,
 };
 
 pub struct ConnectionRepository {
@@ -445,11 +445,8 @@ impl IConnectionPort for ConnectionRepository {
                 .build_error());
             }
         };
-        let connection_info = core_info_to_domain(
-            connection_id.to_string(),
-            &core_info,
-            &self.default_app_id,
-        );
+        let connection_info =
+            core_info_to_domain(connection_id.to_string(), &core_info, &self.default_app_id);
         let ctx = super::context_resolver::build_gateway_ctx_from_info(
             &connection_info,
             &self.default_app_id,

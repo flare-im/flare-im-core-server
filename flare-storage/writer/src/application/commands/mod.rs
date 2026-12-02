@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use crate::domain::aggregate::{Message, RequestContext, AppContext};
+use crate::domain::aggregate::{AppContext, Message, RequestContext};
 
 /// 存储消息命令（从 MqEnvelope 解析后进入应用层）
 #[derive(Debug, Clone)]

@@ -108,8 +108,7 @@ impl HotCacheRepository for RedisHotCacheRepository {
         let message = crate::infrastructure::mapping::proto::message_to_proto(message);
         let mut conn = self.get_connection().await?;
 
-        let message_key =
-            Self::message_key(&app_id, &message.conversation_id, &message.server_id);
+        let message_key = Self::message_key(&app_id, &message.conversation_id, &message.server_id);
         let tail_key = Self::tail_key(&app_id, &message.conversation_id);
 
         // 将 Message 编码为 protobuf bytes，然后 base64 编码存储
@@ -437,9 +436,8 @@ mod tests {
     /// ConfigurationError（W14-R (b)，修复前是 InternalError）。
     #[tokio::test]
     async fn hot_cache_writes_classify_redis_replies() {
-        let ctx: Ctx = Arc::new(
-            flare_im_server_runtime::context::Context::default().with_app_id("app-a"),
-        );
+        let ctx: Ctx =
+            Arc::new(flare_im_server_runtime::context::Context::default().with_app_id("app-a"));
         let message = crate::domain::aggregate::Message {
             server_id: "m1".into(),
             conversation_id: "conv-a".into(),
@@ -486,9 +484,8 @@ mod tests {
     /// 60 s 仍未返回；持久写之后同一消费处理内的这一步因此卡住 Writer 消费者。
     #[tokio::test]
     async fn a_hot_cache_write_to_an_unreachable_redis_fails_within_the_bound() {
-        let ctx: Ctx = Arc::new(
-            flare_im_server_runtime::context::Context::default().with_app_id("app-a"),
-        );
+        let ctx: Ctx =
+            Arc::new(flare_im_server_runtime::context::Context::default().with_app_id("app-a"));
         let message = crate::domain::aggregate::Message {
             server_id: "m1".into(),
             conversation_id: "conv-a".into(),
