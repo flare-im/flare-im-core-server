@@ -16,10 +16,10 @@ use std::sync::Arc;
 use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::message::Message;
 use flare_im_server_runtime::context::Context;
-use flare_storage_writer::domain::repository::{
+use flare_storage_writer::domain::{
     ArchiveOutcome, ArchiveStoreRepository, IdempotencyLedgerRetention, LedgerDuplicate,
 };
-use flare_storage_writer::infrastructure::persistence::repository::postgres_store::PostgresMessageStore;
+use flare_storage_writer::infrastructure::postgres_write::postgres_store::PostgresMessageStore;
 use sqlx::PgPool;
 use sqlx::postgres::PgConnectOptions;
 

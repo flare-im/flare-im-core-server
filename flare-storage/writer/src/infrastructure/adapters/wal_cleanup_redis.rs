@@ -6,7 +6,7 @@ use flare_im_core_service_kit::redis_connection::SharedRedisConnection;
 use flare_im_server_runtime::error::Result;
 use tracing::instrument;
 
-use crate::domain::repository::WalCleanupRepository;
+use crate::domain::WalCleanupRepository;
 
 pub struct RedisWalCleanupRepository {
     /// 进程共享的连接（有界建连与应答）：清理在持久写之后、确认之前，不能被 Redis 故障卡住。

@@ -10,7 +10,7 @@ use redis::{AsyncCommands, RedisError, aio::ConnectionManager};
 use std::convert::TryInto;
 use tracing::instrument;
 
-use crate::domain::repository::HotCacheRepository;
+use crate::domain::HotCacheRepository;
 
 /// Redis 失败按是否暂时分类，口径同 Storage Reader 的 Redis 缓存（`redis_error_code`）：超时，以及
 /// 连不上、连接断开、其他 IO 失败、需要重连的错误、Redis 正在加载、集群不可用、主节点下线，都是
@@ -99,9 +99,13 @@ impl RedisHotCacheRepository {
 
 impl HotCacheRepository for RedisHotCacheRepository {
     #[instrument(skip(self, ctx, message), fields(message_id = %message.server_id, conversation_id = %message.conversation_id))]
-    async fn store_hot(&self, ctx: &Ctx, message: &crate::domain::model::Message) -> Result<()> {
+    async fn store_hot(
+        &self,
+        ctx: &Ctx,
+        message: &crate::domain::aggregate::Message,
+    ) -> Result<()> {
         let tenant_id = Self::tenant_id(ctx)?;
-        let message = crate::infrastructure::convert::message_to_proto(message);
+        let message = crate::infrastructure::mapping::proto::message_to_proto(message);
         let mut conn = self.get_connection().await?;
 
         let message_key =
@@ -154,7 +158,7 @@ impl HotCacheRepository for RedisHotCacheRepository {
     async fn store_hot_batch(
         &self,
         ctx: &Ctx,
-        messages: &[crate::domain::model::Message],
+        messages: &[crate::domain::aggregate::Message],
     ) -> Result<()> {
         let tenant_id = Self::tenant_id(ctx)?;
         if messages.is_empty() {
@@ -162,7 +166,7 @@ impl HotCacheRepository for RedisHotCacheRepository {
         }
         let messages: Vec<flare_proto::common::Message> = messages
             .iter()
-            .map(crate::infrastructure::convert::message_to_proto)
+            .map(crate::infrastructure::mapping::proto::message_to_proto)
             .collect();
         let messages: &[flare_proto::common::Message] = &messages;
 
@@ -436,7 +440,7 @@ mod tests {
         let ctx: Ctx = Arc::new(
             flare_im_server_runtime::context::Context::default().with_tenant_id("tenant-a"),
         );
-        let message = crate::domain::model::Message {
+        let message = crate::domain::aggregate::Message {
             server_id: "m1".into(),
             conversation_id: "conv-a".into(),
             ..Default::default()
@@ -485,7 +489,7 @@ mod tests {
         let ctx: Ctx = Arc::new(
             flare_im_server_runtime::context::Context::default().with_tenant_id("tenant-a"),
         );
-        let message = crate::domain::model::Message {
+        let message = crate::domain::aggregate::Message {
             server_id: "m1".into(),
             conversation_id: "conv-a".into(),
             ..Default::default()

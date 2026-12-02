@@ -7,7 +7,7 @@ use std::pin::Pin;
 use flare_im_core_contracts::Ctx;
 use flare_im_server_runtime::error::Result;
 
-use crate::domain::model::Message;
+use crate::domain::aggregate::Message;
 
 pub trait PluginEntityBindingRepository: Send + Sync {
     /// 为 `messages`（同一租户、已落库）里的插件卡片登记绑定，返回登记的条数。不是插件卡片、

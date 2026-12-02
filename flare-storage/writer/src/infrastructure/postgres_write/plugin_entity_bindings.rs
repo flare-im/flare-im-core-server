@@ -25,8 +25,8 @@ use flare_proto::common::message_content::Content;
 use sqlx::{Pool, Postgres};
 use tracing::warn;
 
-use crate::domain::model::Message;
-use crate::domain::repository::PluginEntityBindingRepository;
+use crate::domain::PluginEntityBindingRepository;
+use crate::domain::aggregate::Message;
 
 /// APP_CARD `card_type` of a plugin card.
 pub const PLUGIN_MESSAGE_CARD_TYPE: &str = "flare.plugin.message.v1";

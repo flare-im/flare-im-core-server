@@ -1,7 +1,7 @@
 //! Proto 与领域模型互转（仅用于 interface 与 infrastructure 边界，application/domain 不依赖 proto）
 //! 与 event_bus / topic_envelope.proto 对齐：MQ payload 解析入口统一在此。
 
-use crate::domain::model::{
+use crate::domain::aggregate::{
     BurnScheduledPayload, BurnedPayload, DeletePayload, EditPayload, Event, EventPayload,
     EventType, HardDeletedPayload, MarkPayload, PinPayload, PluginStatePayload, ReactionPayload,
     ReadPayload, RecallPayload, RequestContext, TenantContext, UnmarkPayload, UnpinPayload,

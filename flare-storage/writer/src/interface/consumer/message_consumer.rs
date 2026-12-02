@@ -24,18 +24,15 @@ use tracing::instrument;
 
 use crate::application::commands::ProcessStoreMessageCommand;
 use crate::application::handlers::MessagePersistenceCommandHandler;
-use crate::domain::model::TenantContext;
+use crate::domain::aggregate::TenantContext;
 
 // 类型别名，简化泛型参数
-type HotCacheRepo =
-    crate::infrastructure::persistence::repository::redis_cache::RedisHotCacheRepository;
-type ArchiveRepo =
-    crate::infrastructure::persistence::repository::postgres_store::PostgresMessageStore;
+type HotCacheRepo = crate::infrastructure::adapters::message_cache_redis::RedisHotCacheRepository;
+type ArchiveRepo = crate::infrastructure::postgres_write::postgres_store::PostgresMessageStore;
 type EventStreamRepo =
-    crate::infrastructure::persistence::repository::event_stream::PostgresEventStreamStore;
-type WalCleanupRepo =
-    crate::infrastructure::persistence::repository::redis_wal_cleanup::RedisWalCleanupRepository;
-type AckPub = crate::infrastructure::messaging::ack_publisher::MqAckPublisher;
+    crate::infrastructure::postgres_write::event_stream::PostgresEventStreamStore;
+type WalCleanupRepo = crate::infrastructure::adapters::wal_cleanup_redis::RedisWalCleanupRepository;
+type AckPub = crate::infrastructure::adapters::ack_publisher_mq::MqAckPublisher;
 
 type MessagePersistenceHandler = MessagePersistenceCommandHandler<
     HotCacheRepo,
@@ -164,8 +161,9 @@ impl MessageCreatedHandler {
             ctx = Arc::new(ctx.insert_data(proof));
         }
 
-        let mut command =
-            crate::infrastructure::convert::message_command_from_proto(proto_message.clone());
+        let mut command = crate::infrastructure::mapping::proto::message_command_from_proto(
+            proto_message.clone(),
+        );
         for (key, value) in merged_headers {
             command.metadata.insert(key, value);
         }
@@ -413,13 +411,13 @@ mod tests {
     //! `MqPushRepository` 相同）构造 TOPIC_MESSAGE_CREATED 上的信封，走消费者解码与领域服务的
     //! 准备、落库全程。
     use super::*;
+    use crate::application::handlers::command::MessagePersistenceDomainService;
+    use crate::domain::aggregate::{Event, Message as DomainMessage};
     use crate::domain::events::AckEvent;
-    use crate::domain::model::{Event, Message as DomainMessage};
-    use crate::domain::repository::{
+    use crate::domain::{
         AckPublisher, ArchiveStoreRepository, EventStreamRepository, HotCacheRepository,
         WalCleanupRepository,
     };
-    use crate::domain::service::MessagePersistenceDomainService;
     use flare_im_core_contracts::context_to_mq_metadata;
     use flare_im_core_contracts::event::mq_envelope_for_main_queue_message_with_headers;
     use flare_im_server_runtime::context::Context;
@@ -470,9 +468,9 @@ mod tests {
         async fn match_stored_event(
             &self,
             _ctx: &Ctx,
-            _event: &crate::domain::model::Event,
-        ) -> FlareResult<crate::domain::repository::StoredEventMatch> {
-            Ok(crate::domain::repository::StoredEventMatch::Absent)
+            _event: &crate::domain::aggregate::Event,
+        ) -> FlareResult<crate::domain::StoredEventMatch> {
+            Ok(crate::domain::StoredEventMatch::Absent)
         }
     }
 

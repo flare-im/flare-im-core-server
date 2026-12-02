@@ -1,6 +1,6 @@
 //! 事件流仓储（Port）- 使用领域 Event，不依赖 proto
 
-use crate::domain::model::Event;
+use crate::domain::aggregate::Event;
 use flare_im_core_contracts::Ctx;
 use flare_im_server_runtime::error::Result;
 

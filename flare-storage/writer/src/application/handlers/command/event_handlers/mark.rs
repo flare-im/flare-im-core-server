@@ -1,7 +1,7 @@
 //! 标记事件应用
 
-use crate::domain::model::{Event, MarkPayload};
-use crate::domain::repository::{ArchiveStoreRepository, EventStreamRepository};
+use crate::domain::aggregate::{Event, MarkPayload};
+use crate::domain::{ArchiveStoreRepository, EventStreamRepository};
 use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
 use flare_im_server_runtime::flare_err;
 

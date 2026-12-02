@@ -4,8 +4,8 @@
 //! 侧表只接受已绑定到该插件实体、且在本会话内的消息：编排器入口是内部接口，这一步挡住把状态挂到
 //! 任意消息上的事件。
 
-use crate::domain::model::{Event, PluginStatePayload};
-use crate::domain::repository::{ArchiveStoreRepository, EventStreamRepository, PluginStateWrite};
+use crate::domain::aggregate::{Event, PluginStatePayload};
+use crate::domain::{ArchiveStoreRepository, EventStreamRepository, PluginStateWrite};
 use flare_im_core_capability_core::plugin::state::SharedState;
 use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
 use flare_im_server_runtime::flare_err;
@@ -58,8 +58,8 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::model::{EventPayload, EventType};
-    use crate::domain::repository::StoredEventMatch;
+    use crate::domain::StoredEventMatch;
+    use crate::domain::aggregate::{EventPayload, EventType};
     use flare_im_core_contracts::Ctx;
     use flare_im_server_runtime::context::Context;
     use std::sync::{Arc, Mutex};
@@ -75,7 +75,7 @@ mod tests {
         async fn store_archive(
             &self,
             _ctx: &Ctx,
-            _message: &crate::domain::model::Message,
+            _message: &crate::domain::aggregate::Message,
         ) -> Result<()> {
             Ok(())
         }

@@ -1,6 +1,6 @@
 use super::*;
 use crate::domain::events::AckEvent;
-use crate::domain::repository::{
+use crate::domain::{
     AckPublisher, ArchiveStoreRepository, EventStreamRepository, HotCacheRepository,
     MessageWriteLedgerRepository, MessageWriteStage, WalCleanupRepository,
 };
@@ -86,9 +86,9 @@ impl EventStreamRepository for FailingEventStreamRepository {
     async fn match_stored_event(
         &self,
         _ctx: &Ctx,
-        _event: &crate::domain::model::Event,
-    ) -> AnyhowResult<crate::domain::repository::StoredEventMatch> {
-        Ok(crate::domain::repository::StoredEventMatch::Absent)
+        _event: &crate::domain::aggregate::Event,
+    ) -> AnyhowResult<crate::domain::StoredEventMatch> {
+        Ok(crate::domain::StoredEventMatch::Absent)
     }
 }
 
@@ -110,9 +110,9 @@ impl EventStreamRepository for FailOnceEventStreamRepository {
     async fn match_stored_event(
         &self,
         _ctx: &Ctx,
-        _event: &crate::domain::model::Event,
-    ) -> AnyhowResult<crate::domain::repository::StoredEventMatch> {
-        Ok(crate::domain::repository::StoredEventMatch::Absent)
+        _event: &crate::domain::aggregate::Event,
+    ) -> AnyhowResult<crate::domain::StoredEventMatch> {
+        Ok(crate::domain::StoredEventMatch::Absent)
     }
 }
 
@@ -207,9 +207,9 @@ impl EventStreamRepository for CountingEventStreamRepository {
     async fn match_stored_event(
         &self,
         _ctx: &Ctx,
-        _event: &crate::domain::model::Event,
-    ) -> AnyhowResult<crate::domain::repository::StoredEventMatch> {
-        Ok(crate::domain::repository::StoredEventMatch::Absent)
+        _event: &crate::domain::aggregate::Event,
+    ) -> AnyhowResult<crate::domain::StoredEventMatch> {
+        Ok(crate::domain::StoredEventMatch::Absent)
     }
 }
 
@@ -234,9 +234,9 @@ impl EventStreamRepository for BatchCountingEventStreamRepository {
     async fn match_stored_event(
         &self,
         _ctx: &Ctx,
-        _event: &crate::domain::model::Event,
-    ) -> AnyhowResult<crate::domain::repository::StoredEventMatch> {
-        Ok(crate::domain::repository::StoredEventMatch::Absent)
+        _event: &crate::domain::aggregate::Event,
+    ) -> AnyhowResult<crate::domain::StoredEventMatch> {
+        Ok(crate::domain::StoredEventMatch::Absent)
     }
 }
 
@@ -350,7 +350,7 @@ fn store_command(
         }),
         sync: false,
         context: None,
-        tenant: tenant.map(|tenant_id| crate::domain::model::TenantContext {
+        tenant: tenant.map(|tenant_id| crate::domain::aggregate::TenantContext {
             tenant_id: tenant_id.to_string(),
             user_id: None,
         }),
@@ -526,7 +526,7 @@ async fn persist_message_does_not_fail_when_hot_cache_write_fails_after_durable_
 /// redis 的默认退避，这一步 60 s 仍未返回。
 #[tokio::test]
 async fn an_unreachable_redis_does_not_hold_the_ack_after_the_durable_write() {
-    use crate::infrastructure::persistence::repository::redis_cache::RedisHotCacheRepository;
+    use crate::infrastructure::adapters::message_cache_redis::RedisHotCacheRepository;
     use flare_im_core_service_kit::redis_connection::{
         RedisConnectionLimits, SharedRedisConnection,
     };
@@ -1031,12 +1031,10 @@ impl ArchiveStoreRepository for LedgerArchiveRepository {
         let mut outcome = ArchiveOutcome::default();
         for message in messages {
             if message.server_id == self.duplicate {
-                outcome
-                    .duplicates
-                    .push(crate::domain::repository::LedgerDuplicate {
-                        server_id: message.server_id.clone(),
-                        original_server_id: "message-original".to_string(),
-                    });
+                outcome.duplicates.push(crate::domain::LedgerDuplicate {
+                    server_id: message.server_id.clone(),
+                    original_server_id: "message-original".to_string(),
+                });
             } else {
                 self.store_archive(ctx, message).await?;
             }
@@ -1209,8 +1207,8 @@ impl EventStreamRepository for PausedEventStream {
         &self,
         _ctx: &Ctx,
         _event: &Event,
-    ) -> AnyhowResult<crate::domain::repository::StoredEventMatch> {
-        Ok(crate::domain::repository::StoredEventMatch::Absent)
+    ) -> AnyhowResult<crate::domain::StoredEventMatch> {
+        Ok(crate::domain::StoredEventMatch::Absent)
     }
 }
 

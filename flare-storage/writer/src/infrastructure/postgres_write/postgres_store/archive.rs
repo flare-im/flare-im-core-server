@@ -9,10 +9,10 @@ impl PostgresMessageStore {
         &self,
         ctx: &Ctx,
         message: &Message,
-    ) -> Result<crate::domain::repository::ArchiveOutcome> {
-        use crate::infrastructure::persistence::message_columns::*;
+    ) -> Result<crate::domain::ArchiveOutcome> {
+        use crate::infrastructure::mapping::message_columns::*;
 
-        let proto_msg = convert::message_to_proto(message);
+        let proto_msg = proto::message_to_proto(message);
         let extra_value = build_extra_value(&message.extra)?;
         let seq = i64::try_from(proto_msg.conversation_seq).map_err(|_| {
             flare_im_server_runtime::error::FlareError::system(format!(
@@ -142,7 +142,7 @@ async fn insert_archived_message(
     seq: i64,
     extra_value: &serde_json::Map<String, serde_json::Value>,
 ) -> Result<()> {
-    use crate::infrastructure::persistence::message_columns::*;
+    use crate::infrastructure::mapping::message_columns::*;
 
     let created_at_dt = get_message_timestamp(proto_msg);
     let content_bytes = message_content_bytes(proto_msg.content.as_ref());

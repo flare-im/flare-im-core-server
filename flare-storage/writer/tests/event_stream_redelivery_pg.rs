@@ -11,11 +11,11 @@ use std::sync::Arc;
 use flare_im_core_contracts::Ctx;
 use flare_im_server_runtime::context::Context;
 use flare_proto::common;
-use flare_storage_writer::domain::model::{
+use flare_storage_writer::domain::EventStreamRepository;
+use flare_storage_writer::domain::aggregate::{
     Event, EventPayload, EventType, Message, PinPayload, ReactionPayload,
 };
-use flare_storage_writer::domain::repository::EventStreamRepository;
-use flare_storage_writer::infrastructure::persistence::repository::event_stream::{
+use flare_storage_writer::infrastructure::postgres_write::event_stream::{
     EventStreamInsertRow, PostgresEventStreamStore, event_to_insert_row,
 };
 use sqlx::{PgPool, Row};

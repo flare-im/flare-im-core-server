@@ -12,8 +12,8 @@ use std::sync::Arc;
 
 use flare_im_core_contracts::Ctx;
 use flare_im_server_runtime::context::Context;
-use flare_storage_writer::domain::repository::ArchiveStoreRepository;
-use flare_storage_writer::infrastructure::persistence::repository::postgres_store::PostgresMessageStore;
+use flare_storage_writer::domain::ArchiveStoreRepository;
+use flare_storage_writer::infrastructure::postgres_write::postgres_store::PostgresMessageStore;
 use sqlx::{PgPool, Row};
 
 const ENV_DATABASE_URL: &str = "FLARE_CORE_STORAGE_TEST_DATABASE_URL";

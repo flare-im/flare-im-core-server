@@ -1,6 +1,6 @@
 //! 归档存储仓储（Port）- 使用领域类型，不依赖 proto
 
-use crate::domain::model::{Event, Message, PluginStatePayload};
+use crate::domain::aggregate::{Event, Message, PluginStatePayload};
 use flare_im_core_contracts::Ctx;
 use flare_im_server_runtime::error::{FlareError, Result};
 

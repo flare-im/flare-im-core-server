@@ -1,6 +1,6 @@
 //! Production queue decoder and PG archive owner; controlled queue publication, not broker E2E.
 use super::*;
-use crate::domain::repository::ArchiveStoreRepository;
+use crate::domain::ArchiveStoreRepository;
 use ed25519_dalek::{
     SigningKey,
     pkcs8::{EncodePrivateKey, EncodePublicKey},

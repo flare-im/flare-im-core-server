@@ -1,7 +1,7 @@
 //! 已读回执事件应用
 
-use crate::domain::model::{Event, ReadPayload};
-use crate::domain::repository::{ArchiveStoreRepository, EventStreamRepository};
+use crate::domain::aggregate::{Event, ReadPayload};
+use crate::domain::{ArchiveStoreRepository, EventStreamRepository};
 use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
 
 use super::{EventContext, stream_append_failure};
@@ -65,7 +65,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::model::{EventPayload, EventType};
+    use crate::domain::aggregate::{EventPayload, EventType};
     use flare_im_server_runtime::context::Context;
     use flare_im_server_runtime::error::Result as AnyhowResult;
     use std::sync::Arc;
@@ -76,7 +76,7 @@ mod tests {
         async fn store_archive(
             &self,
             _ctx: &flare_im_core_contracts::Ctx,
-            _message: &crate::domain::model::Message,
+            _message: &crate::domain::aggregate::Message,
         ) -> AnyhowResult<()> {
             Ok(())
         }
@@ -120,9 +120,9 @@ mod tests {
         async fn match_stored_event(
             &self,
             _ctx: &flare_im_core_contracts::Ctx,
-            _event: &crate::domain::model::Event,
-        ) -> AnyhowResult<crate::domain::repository::StoredEventMatch> {
-            Ok(crate::domain::repository::StoredEventMatch::Absent)
+            _event: &crate::domain::aggregate::Event,
+        ) -> AnyhowResult<crate::domain::StoredEventMatch> {
+            Ok(crate::domain::StoredEventMatch::Absent)
         }
     }
 
@@ -198,9 +198,9 @@ mod tests {
             async fn match_stored_event(
                 &self,
                 _ctx: &flare_im_core_contracts::Ctx,
-                _event: &crate::domain::model::Event,
-            ) -> AnyhowResult<crate::domain::repository::StoredEventMatch> {
-                Ok(crate::domain::repository::StoredEventMatch::Absent)
+                _event: &crate::domain::aggregate::Event,
+            ) -> AnyhowResult<crate::domain::StoredEventMatch> {
+                Ok(crate::domain::StoredEventMatch::Absent)
             }
         }
 

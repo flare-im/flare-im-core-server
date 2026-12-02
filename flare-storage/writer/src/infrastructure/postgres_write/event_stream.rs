@@ -7,7 +7,7 @@ use sqlx::{Pool, Postgres, QueryBuilder, Row};
 use std::collections::{HashMap, HashSet};
 use tracing::{debug, instrument, warn};
 
-use crate::domain::repository::{EventStreamRepository, StoredEventMatch};
+use crate::domain::{EventStreamRepository, StoredEventMatch};
 
 fn encode_payload_bytes(payload: &Payload) -> Result<Vec<u8>> {
     let mut buf = Vec::new();
@@ -210,10 +210,10 @@ impl EventStreamInsertRow {
 
 /// 领域事件 → `events` 行；没有会话 ID 的事件不落事件流（`None`）。
 pub fn event_to_insert_row(
-    event: &crate::domain::model::Event,
+    event: &crate::domain::aggregate::Event,
 ) -> Result<Option<EventStreamInsertRow>> {
     let tenant_id = event.tenant_id.clone();
-    let proto_ev = crate::infrastructure::convert::event_to_proto(event);
+    let proto_ev = crate::infrastructure::mapping::proto::event_to_proto(event);
     let conversation_id = proto_ev.conversation_id.clone();
     if conversation_id.is_empty() {
         return Ok(None);
@@ -379,7 +379,7 @@ impl EventStreamRepository for PostgresEventStreamStore {
     async fn append_event_to_stream(
         &self,
         ctx: &Ctx,
-        event: &crate::domain::model::Event,
+        event: &crate::domain::aggregate::Event,
     ) -> Result<()> {
         let _ = ctx; // 上下文用于日志追踪
         let Some(row) = event_to_insert_row(event)? else {
@@ -419,7 +419,7 @@ impl EventStreamRepository for PostgresEventStreamStore {
     async fn append_events_to_stream(
         &self,
         ctx: &Ctx,
-        events: &[crate::domain::model::Event],
+        events: &[crate::domain::aggregate::Event],
     ) -> Result<()> {
         let _ = ctx; // 上下文用于日志追踪
         if events.is_empty() {
@@ -460,7 +460,7 @@ impl EventStreamRepository for PostgresEventStreamStore {
     async fn match_stored_event(
         &self,
         ctx: &Ctx,
-        event: &crate::domain::model::Event,
+        event: &crate::domain::aggregate::Event,
     ) -> Result<StoredEventMatch> {
         let _ = ctx; // 上下文用于日志追踪
         // 不落事件流的事件（没有会话 ID）无从判重，与写入侧一致。
@@ -485,7 +485,7 @@ impl EventStreamRepository for PostgresEventStreamStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::model::{
+    use crate::domain::aggregate::{
         BurnScheduledPayload, Event, EventPayload, EventType, MarkPayload, PinPayload,
         ReactionPayload, RecallPayload, UnmarkPayload, UnpinPayload,
     };
@@ -649,7 +649,7 @@ mod tests {
             }),
         );
         let Some(common::event::Payload::RetentionScheduled(expected)) =
-            crate::infrastructure::convert::event_to_proto(&scheduled).payload
+            crate::infrastructure::mapping::proto::event_to_proto(&scheduled).payload
         else {
             panic!("burn-scheduled payload converts to RetentionScheduled");
         };
@@ -676,7 +676,7 @@ mod tests {
     }
 
     fn text_message(server_id: &str, client_msg_id: &str, text: &str) -> Event {
-        let message = crate::domain::model::Message {
+        let message = crate::domain::aggregate::Message {
             server_id: server_id.to_string(),
             conversation_id: "conv-a".to_string(),
             client_msg_id: client_msg_id.to_string(),

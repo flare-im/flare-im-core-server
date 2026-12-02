@@ -73,7 +73,7 @@ impl PostgresMessageStore {
         &self,
         ctx: &Ctx,
         messages: &[Message],
-    ) -> Result<crate::domain::repository::ArchiveOutcome> {
+    ) -> Result<crate::domain::ArchiveOutcome> {
         let prepared_data = prepare_archive_rows(ctx, messages)?;
         let claims: Vec<LedgerClaim> = prepared_data
             .iter()
@@ -132,8 +132,7 @@ impl PostgresMessageStore {
         prepared_data: &[ArchiveRow],
         claims: &[LedgerClaim],
         attempt: u32,
-    ) -> Result<std::result::Result<crate::domain::repository::ArchiveOutcome, AttemptFailure>>
-    {
+    ) -> Result<std::result::Result<crate::domain::ArchiveOutcome, AttemptFailure>> {
         // 使用事务确保原子性
         let started = std::time::Instant::now();
         let mut tx = match self.pool.begin().await {
@@ -276,12 +275,12 @@ async fn commit_archive_batch(
 
 /// 把一批消息转成待写入的列；seq 必须已由 orchestrator 分配。
 fn prepare_archive_rows(ctx: &Ctx, messages: &[Message]) -> Result<Vec<ArchiveRow>> {
-    use crate::infrastructure::persistence::message_columns::*;
+    use crate::infrastructure::mapping::message_columns::*;
 
     messages
         .iter()
         .map(|message| -> Result<ArchiveRow> {
-            let proto_msg = convert::message_to_proto(message);
+            let proto_msg = proto::message_to_proto(message);
             let created_at_dt = get_message_timestamp(&proto_msg);
             let extra_value = build_extra_value(&message.extra)?;
             let seq = i64::try_from(proto_msg.conversation_seq).map_err(|_| {

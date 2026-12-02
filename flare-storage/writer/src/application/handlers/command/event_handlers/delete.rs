@@ -1,7 +1,7 @@
 //! 删除事件应用（硬删 / 软删可见性）
 
-use crate::domain::model::{DeletePayload, Event};
-use crate::domain::repository::{ArchiveStoreRepository, EventStreamRepository};
+use crate::domain::aggregate::{DeletePayload, Event};
+use crate::domain::{ArchiveStoreRepository, EventStreamRepository};
 use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
 
 use super::{EventContext, append_event_and_stream};

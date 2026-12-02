@@ -12,12 +12,10 @@ use sqlx::{Pool, Postgres, Row};
 use tracing::{instrument, warn};
 
 use super::operation_store;
-use crate::infrastructure::convert;
+use crate::infrastructure::mapping::proto;
 
-use crate::domain::model::{Event, Message};
-use crate::domain::repository::{
-    ArchiveStoreRepository, MessageWriteLedgerRepository, MessageWriteStage,
-};
+use crate::domain::aggregate::{Event, Message};
+use crate::domain::{ArchiveStoreRepository, MessageWriteLedgerRepository, MessageWriteStage};
 
 mod retention;
 use retention::*;
@@ -668,8 +666,8 @@ impl ArchiveStoreRepository for PostgresMessageStore {
         ctx: &Ctx,
         tenant_id: &str,
         conversation_id: &str,
-        state: &crate::domain::model::PluginStatePayload,
-    ) -> Result<crate::domain::repository::PluginStateWrite> {
+        state: &crate::domain::aggregate::PluginStatePayload,
+    ) -> Result<crate::domain::PluginStateWrite> {
         let _ = ctx; // 上下文用于日志追踪
         self.operation_store
             .upsert_message_plugin_state(tenant_id, conversation_id, state)
@@ -745,7 +743,7 @@ impl ArchiveStoreRepository for PostgresMessageStore {
         event: &Event,
     ) -> Result<()> {
         let _ = ctx; // 上下文用于日志追踪
-        let proto_event = convert::event_to_proto(event);
+        let proto_event = proto::event_to_proto(event);
         if tenant_id.is_empty() {
             return Err(flare_im_server_runtime::error::FlareError::system(
                 "tenant_id is required".to_string(),
@@ -788,8 +786,8 @@ impl ArchiveStoreRepository for PostgresMessageStore {
         &self,
         ctx: &Ctx,
         messages: &[Message],
-    ) -> Result<crate::domain::repository::ArchiveOutcome> {
-        let mut outcome = crate::domain::repository::ArchiveOutcome::default();
+    ) -> Result<crate::domain::ArchiveOutcome> {
+        let mut outcome = crate::domain::ArchiveOutcome::default();
         if messages.is_empty() {
             return Ok(outcome);
         }

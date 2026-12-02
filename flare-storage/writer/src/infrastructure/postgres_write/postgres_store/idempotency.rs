@@ -46,8 +46,8 @@ pub(super) const LEDGER_DURABILITY: i16 = flare_proto::common::SendAckDurability
 pub(super) async fn claim_send_idempotency(
     conn: &mut sqlx::PgConnection,
     claims: &[LedgerClaim],
-) -> Result<crate::domain::repository::ArchiveOutcome> {
-    use crate::domain::repository::{ArchiveOutcome, LedgerDuplicate};
+) -> Result<crate::domain::ArchiveOutcome> {
+    use crate::domain::{ArchiveOutcome, LedgerDuplicate};
     use std::collections::HashSet;
 
     let mut outcome = ArchiveOutcome::default();
@@ -205,7 +205,7 @@ DELETE FROM message_idempotency_ledger AS ledger
     AND ledger.client_msg_id = batch.client_msg_id
 "#;
 
-impl crate::domain::repository::IdempotencyLedgerRetention for PostgresMessageStore {
+impl crate::domain::IdempotencyLedgerRetention for PostgresMessageStore {
     async fn delete_created_before(
         &self,
         cutoff: chrono::DateTime<chrono::Utc>,

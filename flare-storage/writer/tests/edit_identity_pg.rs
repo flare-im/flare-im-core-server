@@ -1,12 +1,10 @@
 //! Run against an owned PostgreSQL test instance; all rows live in a temporary schema.
 use flare_im_server_runtime::context::Context;
 use flare_storage_reader::{
-    domain::repository::message_storage::MessageStorage,
-    infrastructure::persistence::{
-        optimized_postgres_store::PgMessageStorage, postgres_base::PostgresBaseStorage,
-    },
+    domain::read_repo::MessageStorage,
+    infrastructure::postgres_read::{PgMessageStorage, base::PostgresBaseStorage},
 };
-use flare_storage_writer::infrastructure::persistence::repository::operation_store::OperationStore;
+use flare_storage_writer::infrastructure::postgres_write::operation_store::OperationStore;
 use sqlx::{PgPool, Row, postgres::PgConnectOptions};
 use std::str::FromStr;
 use std::sync::Arc;

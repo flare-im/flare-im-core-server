@@ -76,7 +76,7 @@ impl ApplicationBootstrap {
         runtime = runtime.add_spawn_with_shutdown(
             "storage-writer-idempotency-ledger-retention",
             move |shutdown_rx| async move {
-                crate::infrastructure::persistence::idempotency_ledger_retention::run_retention(
+                crate::infrastructure::postgres_write::idempotency_ledger_retention::run_retention(
                     ledger,
                     Some(metrics),
                     Default::default(),

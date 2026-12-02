@@ -6,18 +6,20 @@ use std::time::Duration;
 use flare_im_server_runtime::error::{AnyhowContext, Result};
 use tracing::warn;
 
+use crate::application::handlers::command::{
+    EventApplicationService, MessagePersistenceDomainService,
+};
 use crate::application::handlers::{
     MessageOperationCommandHandler, MessagePersistenceCommandHandler,
 };
 use crate::bootstrap::config::StorageWriterConfig;
-use crate::domain::repository::MessageWriteLedgerRepository;
-use crate::domain::service::{EventApplicationService, MessagePersistenceDomainService};
-use crate::infrastructure::messaging::ack_publisher::MqAckPublisher;
-use crate::infrastructure::persistence::repository::event_stream::PostgresEventStreamStore;
-use crate::infrastructure::persistence::repository::postgres_store::PostgresMessageStore;
-use crate::infrastructure::persistence::repository::redis_cache::RedisHotCacheRepository;
-use crate::infrastructure::persistence::repository::redis_wal_cleanup::RedisWalCleanupRepository;
-use crate::interface::messaging::{MessageCreatedConsumerFactory, MessageEventsConsumerFactory};
+use crate::domain::MessageWriteLedgerRepository;
+use crate::infrastructure::adapters::ack_publisher_mq::MqAckPublisher;
+use crate::infrastructure::adapters::message_cache_redis::RedisHotCacheRepository;
+use crate::infrastructure::adapters::wal_cleanup_redis::RedisWalCleanupRepository;
+use crate::infrastructure::postgres_write::event_stream::PostgresEventStreamStore;
+use crate::infrastructure::postgres_write::postgres_store::PostgresMessageStore;
+use crate::interface::consumer::{MessageCreatedConsumerFactory, MessageEventsConsumerFactory};
 
 use flare_im_core_service_kit::metrics::StorageWriterMetrics;
 use flare_im_core_service_kit::redis_connection::SharedRedisConnection;

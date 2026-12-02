@@ -16,9 +16,11 @@ use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
 use flare_im_server_runtime::flare_err;
 use tracing::{instrument, warn};
 
+use crate::domain::aggregate::{
+    Event, EventPayload, EventType, PersistenceResult, PreparedMessage,
+};
 use crate::domain::events::{AckEvent, AckStatus};
-use crate::domain::model::{Event, EventPayload, EventType, PersistenceResult, PreparedMessage};
-use crate::domain::repository::{
+use crate::domain::{
     AckPublisher, ArchiveOutcome, ArchiveStoreRepository, EventStreamRepository,
     HotCacheRepository, MessageWriteLedgerRepository, MessageWriteStage,
     PluginEntityBindingRepository, WalCleanupRepository,
@@ -92,13 +94,15 @@ where
     async fn register_plugin_entity_bindings(
         &self,
         ctx: &Ctx,
-        messages: &[crate::domain::model::Message],
+        messages: &[crate::domain::aggregate::Message],
     ) {
         let Some(bindings) = &self.plugin_entity_bindings else {
             return;
         };
-        let mut by_tenant: std::collections::BTreeMap<String, Vec<crate::domain::model::Message>> =
-            Default::default();
+        let mut by_tenant: std::collections::BTreeMap<
+            String,
+            Vec<crate::domain::aggregate::Message>,
+        > = Default::default();
         for message in messages {
             if let Ok(tenant_id) = prepared_tenant_id(message) {
                 by_tenant
@@ -320,7 +324,7 @@ where
         &self,
         prepared: &[PreparedMessage],
         outcome: &ArchiveOutcome,
-    ) -> Result<Vec<crate::domain::model::Message>> {
+    ) -> Result<Vec<crate::domain::aggregate::Message>> {
         let mut messages = Vec::new();
         let mut seen = std::collections::HashSet::new();
         // shortcut: usage is an in-process counter; durable exactly-once billing needs a ledger consumer.
@@ -370,7 +374,7 @@ where
         if prepared.is_empty() {
             return Ok(outcome);
         }
-        let mut messages: Vec<crate::domain::model::Message> =
+        let mut messages: Vec<crate::domain::aggregate::Message> =
             prepared.iter().map(|p| p.message.clone()).collect();
         let mut seen = std::collections::HashSet::new();
         messages.retain(|message| {
@@ -597,7 +601,7 @@ const MESSAGE_TENANT_ATTRIBUTES: [&str; 2] = ["tenant_id", "x-tenant-id"];
 
 /// 把消息体里的租户字段固定为落库租户（`prepare_message` 已从消息头取得）。归档行的
 /// `extra`、事件流与写入台账都读 `extra["tenant_id"]`，这里保证它们与消息头一致。
-fn pin_message_tenant(message: &mut crate::domain::model::Message, tenant_id: &str) {
+fn pin_message_tenant(message: &mut crate::domain::aggregate::Message, tenant_id: &str) {
     for key in MESSAGE_TENANT_ATTRIBUTES {
         let declared = message.extra.get(key).map(String::as_str);
         if declared.is_some_and(|declared| normalize_tenant_id(declared) != tenant_id) {
@@ -615,7 +619,7 @@ fn pin_message_tenant(message: &mut crate::domain::model::Message, tenant_id: &s
 }
 
 /// `prepare_message` 固定下来的落库租户；缺失说明消息没有经过它，拒绝而不是写进租户 "0"。
-fn prepared_tenant_id(message: &crate::domain::model::Message) -> Result<String> {
+fn prepared_tenant_id(message: &crate::domain::aggregate::Message) -> Result<String> {
     normalize_optional_tenant_id(message.extra.get("tenant_id").map(String::as_str)).ok_or_else(
         || {
             flare_err!(
@@ -627,7 +631,7 @@ fn prepared_tenant_id(message: &crate::domain::model::Message) -> Result<String>
 }
 
 /// 从已持久化消息构建 EVENT_MESSAGE，供事件流写入（Sync 按 last_seq 拉取）
-fn build_event_message(message: &crate::domain::model::Message) -> Result<Event> {
+fn build_event_message(message: &crate::domain::aggregate::Message) -> Result<Event> {
     let tenant_id = prepared_tenant_id(message)?;
     let now = chrono::Utc::now();
     Ok(Event {

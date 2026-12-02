@@ -472,9 +472,9 @@ impl OperationStore {
         &self,
         tenant_id: &str,
         conversation_id: &str,
-        state: &crate::domain::model::PluginStatePayload,
-    ) -> Result<crate::domain::repository::PluginStateWrite> {
-        use crate::domain::repository::PluginStateWrite;
+        state: &crate::domain::aggregate::PluginStatePayload,
+    ) -> Result<crate::domain::PluginStateWrite> {
+        use crate::domain::PluginStateWrite;
         let version = i64::try_from(state.version)
             .ok()
             .filter(|version| *version > 0)

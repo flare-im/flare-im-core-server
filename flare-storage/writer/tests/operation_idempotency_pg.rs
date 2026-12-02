@@ -17,14 +17,14 @@ use flare_im_server_runtime::context::Context;
 use flare_im_server_runtime::error::ErrorCode;
 use flare_storage_writer::application::commands::ProcessEventCommand;
 use flare_storage_writer::application::handlers::MessageOperationCommandHandler;
-use flare_storage_writer::application::handlers::operation_handler::is_operation_conflict;
-use flare_storage_writer::domain::model::{
+use flare_storage_writer::application::handlers::command::EventApplicationService;
+use flare_storage_writer::application::handlers::command::operation::is_operation_conflict;
+use flare_storage_writer::domain::ArchiveStoreRepository;
+use flare_storage_writer::domain::aggregate::{
     Event, EventPayload, EventType, PinPayload, ReactionPayload, ReadPayload,
 };
-use flare_storage_writer::domain::repository::ArchiveStoreRepository;
-use flare_storage_writer::domain::service::EventApplicationService;
-use flare_storage_writer::infrastructure::persistence::repository::event_stream::PostgresEventStreamStore;
-use flare_storage_writer::infrastructure::persistence::repository::postgres_store::PostgresMessageStore;
+use flare_storage_writer::infrastructure::postgres_write::event_stream::PostgresEventStreamStore;
+use flare_storage_writer::infrastructure::postgres_write::postgres_store::PostgresMessageStore;
 use sqlx::PgPool;
 
 const ENV_DATABASE_URL: &str = "FLARE_CORE_STORAGE_TEST_DATABASE_URL";

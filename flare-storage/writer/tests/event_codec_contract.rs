@@ -8,17 +8,17 @@
 //! 这里都会失败。
 
 use flare_proto::common::{self, EventType as ProtoEventType};
-use flare_storage_reader::infrastructure::convert as reader_convert;
-use flare_storage_reader::infrastructure::persistence::event_stream_row::proto_event_from_events_row;
-use flare_storage_reader::infrastructure::persistence::optimized_postgres_store::event_type_from_operation_type;
-use flare_storage_writer::domain::model::{
+use flare_storage_reader::infrastructure::mapping::event_stream_row::proto_event_from_events_row;
+use flare_storage_reader::infrastructure::mapping::proto as reader_convert;
+use flare_storage_reader::infrastructure::postgres_read::event_type_from_operation_type;
+use flare_storage_writer::domain::aggregate::{
     BurnScheduledPayload, BurnedPayload, CustomPayload, DeletePayload, EditPayload, Event,
     EventPayload, EventType, HardDeletedPayload, MarkPayload, Message, PinPayload,
     PluginStatePayload, ReactionPayload, ReadPayload, RecallPayload, UnmarkPayload, UnpinPayload,
 };
-use flare_storage_writer::infrastructure::convert as writer_convert;
-use flare_storage_writer::infrastructure::persistence::repository::event_stream::event_to_insert_row;
-use flare_storage_writer::infrastructure::persistence::repository::operation_store::operation_type_name;
+use flare_storage_writer::infrastructure::mapping::proto as writer_convert;
+use flare_storage_writer::infrastructure::postgres_write::event_stream::event_to_insert_row;
+use flare_storage_writer::infrastructure::postgres_write::operation_store::operation_type_name;
 
 /// Writer 领域 `EventType` 的全部变体。新增变体时 `writer_variant_list_is_exhaustive` 的 match 不再
 /// 编译，提醒把它加进来。

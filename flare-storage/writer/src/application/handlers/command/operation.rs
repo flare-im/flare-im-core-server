@@ -8,10 +8,10 @@ use std::time::Instant;
 use tracing::instrument;
 
 use crate::application::commands::ProcessEventCommand;
-use crate::domain::model::PersistenceResult;
-use crate::domain::repository::{ArchiveStoreRepository, EventStreamRepository};
-use crate::domain::service::EventApplicationService;
-use crate::domain::service::event_handlers;
+use crate::application::handlers::command::EventApplicationService;
+use crate::application::handlers::command::event_handlers;
+use crate::domain::aggregate::PersistenceResult;
+use crate::domain::{ArchiveStoreRepository, EventStreamRepository};
 
 /// 操作事件与事件流中同一位置上的另一个事件冲突（[`EventApplicationService::process_event`] 的
 /// `HttpConflict`）。重试不会改变已有行，不可重试。

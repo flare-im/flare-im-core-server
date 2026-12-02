@@ -1,6 +1,6 @@
 //! 热数据缓存仓储（Port）- 使用领域 Message，不依赖 proto
 
-use crate::domain::model::Message;
+use crate::domain::aggregate::Message;
 use flare_im_core_contracts::Ctx;
 
 pub trait HotCacheRepository: Send + Sync {

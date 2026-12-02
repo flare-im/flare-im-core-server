@@ -1,7 +1,7 @@
 //! 撤回事件应用
 
-use crate::domain::model::{Event, RecallPayload};
-use crate::domain::repository::{ArchiveStoreRepository, EventStreamRepository};
+use crate::domain::aggregate::{Event, RecallPayload};
+use crate::domain::{ArchiveStoreRepository, EventStreamRepository};
 use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
 
 use super::{EventContext, append_event_and_stream};

@@ -23,12 +23,12 @@ use tracing::instrument;
 
 use crate::application::commands::ProcessEventCommand;
 use crate::application::handlers::MessageOperationCommandHandler;
-use crate::application::handlers::operation_handler::is_operation_conflict;
-use crate::infrastructure::convert::{enrich_operation_event_from_ctx, event_from_proto};
+use crate::application::handlers::command::operation::is_operation_conflict;
+use crate::infrastructure::mapping::proto::{enrich_operation_event_from_ctx, event_from_proto};
 
 type MessageOperationHandler = MessageOperationCommandHandler<
-    crate::infrastructure::persistence::repository::postgres_store::PostgresMessageStore,
-    crate::infrastructure::persistence::repository::event_stream::PostgresEventStreamStore,
+    crate::infrastructure::postgres_write::postgres_store::PostgresMessageStore,
+    crate::infrastructure::postgres_write::event_stream::PostgresEventStreamStore,
 >;
 
 /// 操作事件消费者处理器

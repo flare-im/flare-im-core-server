@@ -4,14 +4,14 @@
 
 use std::sync::Arc;
 
-use crate::domain::model::Event;
+use crate::domain::aggregate::Event;
 use flare_im_core_contracts::Ctx;
 use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
 use flare_im_server_runtime::flare_err;
 use tracing::instrument;
 
-use crate::domain::repository::{ArchiveStoreRepository, EventStreamRepository, StoredEventMatch};
-use crate::domain::service::event_handlers::{EventContext, dispatch};
+use crate::application::handlers::command::event_handlers::{EventContext, dispatch};
+use crate::domain::{ArchiveStoreRepository, EventStreamRepository, StoredEventMatch};
 
 /// 领域事件应用服务
 pub struct EventApplicationService<A, E>
@@ -111,7 +111,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::model::{EventPayload, EventType, RecallPayload};
+    use crate::domain::aggregate::{EventPayload, EventType, RecallPayload};
     use flare_im_server_runtime::context::Context;
     use flare_im_server_runtime::error::Result as AnyhowResult;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -122,7 +122,7 @@ mod tests {
         async fn store_archive(
             &self,
             _ctx: &Ctx,
-            _message: &crate::domain::model::Message,
+            _message: &crate::domain::aggregate::Message,
         ) -> AnyhowResult<()> {
             Ok(())
         }
@@ -158,7 +158,7 @@ mod tests {
         async fn store_archive(
             &self,
             _ctx: &Ctx,
-            _message: &crate::domain::model::Message,
+            _message: &crate::domain::aggregate::Message,
         ) -> AnyhowResult<()> {
             Ok(())
         }

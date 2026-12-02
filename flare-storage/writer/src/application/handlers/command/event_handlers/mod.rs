@@ -3,8 +3,8 @@
 use flare_im_core_contracts::Ctx;
 use flare_im_server_runtime::error::{ErrorCode, FlareError, Result, map_infra_error};
 
-use crate::domain::model::{Event, EventPayload};
-use crate::domain::repository::{ArchiveStoreRepository, EventStreamRepository};
+use crate::domain::aggregate::{Event, EventPayload};
+use crate::domain::{ArchiveStoreRepository, EventStreamRepository};
 
 mod burn;
 mod delete;
@@ -129,7 +129,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::model::EventType;
+    use crate::domain::aggregate::EventType;
     use flare_im_server_runtime::context::Context;
     use flare_im_server_runtime::error::Result as AnyhowResult;
     use std::sync::Arc;
@@ -140,7 +140,7 @@ mod tests {
         async fn store_archive(
             &self,
             _ctx: &Ctx,
-            _message: &crate::domain::model::Message,
+            _message: &crate::domain::aggregate::Message,
         ) -> AnyhowResult<()> {
             Ok(())
         }
@@ -168,9 +168,9 @@ mod tests {
         async fn match_stored_event(
             &self,
             _ctx: &Ctx,
-            _event: &crate::domain::model::Event,
-        ) -> AnyhowResult<crate::domain::repository::StoredEventMatch> {
-            Ok(crate::domain::repository::StoredEventMatch::Absent)
+            _event: &crate::domain::aggregate::Event,
+        ) -> AnyhowResult<crate::domain::StoredEventMatch> {
+            Ok(crate::domain::StoredEventMatch::Absent)
         }
     }
 
@@ -188,9 +188,9 @@ mod tests {
         async fn match_stored_event(
             &self,
             _ctx: &Ctx,
-            _event: &crate::domain::model::Event,
-        ) -> AnyhowResult<crate::domain::repository::StoredEventMatch> {
-            Ok(crate::domain::repository::StoredEventMatch::Absent)
+            _event: &crate::domain::aggregate::Event,
+        ) -> AnyhowResult<crate::domain::StoredEventMatch> {
+            Ok(crate::domain::StoredEventMatch::Absent)
         }
     }
 

@@ -11,7 +11,7 @@ use std::time::Duration;
 use flare_im_core_service_kit::metrics::StorageWriterMetrics;
 use tokio::sync::oneshot;
 
-use crate::domain::repository::IdempotencyLedgerRetention;
+use crate::domain::IdempotencyLedgerRetention;
 
 /// 账本保留期：覆盖客户端离线后带同一 `client_msg_id` 重发的时间（客户端发件箱的自动续发上限远小于它）。
 pub const RETENTION: Duration = Duration::from_secs(7 * 24 * 3600);

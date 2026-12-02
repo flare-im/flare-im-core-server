@@ -8,19 +8,19 @@ use std::time::Instant;
 use tracing::instrument;
 
 use crate::application::commands::ProcessStoreMessageCommand;
-use crate::domain::model::PersistenceResult;
-use crate::domain::service::MessagePersistenceDomainService;
+use crate::application::handlers::command::MessagePersistenceDomainService;
+use crate::domain::aggregate::PersistenceResult;
 
 /// 普通消息持久化命令处理器（编排层）
 ///
 /// 使用泛型参数而非 trait objects，符合 Rust 2024 规范
 pub struct MessagePersistenceCommandHandler<H, A, E, W, P>
 where
-    H: crate::domain::repository::HotCacheRepository + Send + Sync,
-    A: crate::domain::repository::ArchiveStoreRepository + Send + Sync,
-    E: crate::domain::repository::EventStreamRepository + Send + Sync,
-    W: crate::domain::repository::WalCleanupRepository + Send + Sync,
-    P: crate::domain::repository::AckPublisher + Send + Sync,
+    H: crate::domain::HotCacheRepository + Send + Sync,
+    A: crate::domain::ArchiveStoreRepository + Send + Sync,
+    E: crate::domain::EventStreamRepository + Send + Sync,
+    W: crate::domain::WalCleanupRepository + Send + Sync,
+    P: crate::domain::AckPublisher + Send + Sync,
 {
     domain_service: Arc<MessagePersistenceDomainService<H, A, E, W, P>>,
     metrics: Arc<StorageWriterMetrics>,
@@ -28,11 +28,11 @@ where
 
 impl<H, A, E, W, P> MessagePersistenceCommandHandler<H, A, E, W, P>
 where
-    H: crate::domain::repository::HotCacheRepository + Send + Sync,
-    A: crate::domain::repository::ArchiveStoreRepository + Send + Sync,
-    E: crate::domain::repository::EventStreamRepository + Send + Sync,
-    W: crate::domain::repository::WalCleanupRepository + Send + Sync,
-    P: crate::domain::repository::AckPublisher + Send + Sync,
+    H: crate::domain::HotCacheRepository + Send + Sync,
+    A: crate::domain::ArchiveStoreRepository + Send + Sync,
+    E: crate::domain::EventStreamRepository + Send + Sync,
+    W: crate::domain::WalCleanupRepository + Send + Sync,
+    P: crate::domain::AckPublisher + Send + Sync,
 {
     pub fn new(
         domain_service: Arc<MessagePersistenceDomainService<H, A, E, W, P>>,
@@ -216,9 +216,9 @@ where
 mod tests {
     use super::*;
     use crate::application::commands::ProcessStoreMessageCommand;
+    use crate::domain::aggregate::{Event, TenantContext};
     use crate::domain::events::AckEvent;
-    use crate::domain::model::{Event, TenantContext};
-    use crate::domain::repository::{
+    use crate::domain::{
         AckPublisher, ArchiveStoreRepository, EventStreamRepository, HotCacheRepository,
         WalCleanupRepository,
     };
@@ -257,9 +257,9 @@ mod tests {
         async fn match_stored_event(
             &self,
             _ctx: &Ctx,
-            _event: &crate::domain::model::Event,
-        ) -> AnyhowResult<crate::domain::repository::StoredEventMatch> {
-            Ok(crate::domain::repository::StoredEventMatch::Absent)
+            _event: &crate::domain::aggregate::Event,
+        ) -> AnyhowResult<crate::domain::StoredEventMatch> {
+            Ok(crate::domain::StoredEventMatch::Absent)
         }
     }
 
@@ -281,9 +281,9 @@ mod tests {
         async fn match_stored_event(
             &self,
             _ctx: &Ctx,
-            _event: &crate::domain::model::Event,
-        ) -> AnyhowResult<crate::domain::repository::StoredEventMatch> {
-            Ok(crate::domain::repository::StoredEventMatch::Absent)
+            _event: &crate::domain::aggregate::Event,
+        ) -> AnyhowResult<crate::domain::StoredEventMatch> {
+            Ok(crate::domain::StoredEventMatch::Absent)
         }
     }
 
