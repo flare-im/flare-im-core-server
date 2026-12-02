@@ -1,5 +1,5 @@
 {
-  "bundleSha256": "6f4daddcae718368f1d4d273d743423a12a281d152496d8fb296d72b82220294",
+  "bundleSha256": "121c0adb9afbdeda70ae23e617c5af033927ad375b97cbb8775ab7ed3364a50f",
   "environment": {
     "postgresMajor": 16,
     "timescaledb": "2.30.0"
@@ -6478,62 +6478,6 @@
         }
       ],
       "kind": "relation_authority",
-      "name": "core_initial_history",
-      "owner": "core_initialize",
-      "schema": "public"
-    },
-    {
-      "acl": [
-        {
-          "grantable": false,
-          "grantee": "core_initialize",
-          "grantor": "core_initialize",
-          "privilege": "DELETE"
-        },
-        {
-          "grantable": false,
-          "grantee": "core_initialize",
-          "grantor": "core_initialize",
-          "privilege": "INSERT"
-        },
-        {
-          "grantable": false,
-          "grantee": "core_initialize",
-          "grantor": "core_initialize",
-          "privilege": "REFERENCES"
-        },
-        {
-          "grantable": false,
-          "grantee": "core_initialize",
-          "grantor": "core_initialize",
-          "privilege": "SELECT"
-        },
-        {
-          "grantable": false,
-          "grantee": "core_initialize",
-          "grantor": "core_initialize",
-          "privilege": "TRIGGER"
-        },
-        {
-          "grantable": false,
-          "grantee": "core_initialize",
-          "grantor": "core_initialize",
-          "privilege": "TRUNCATE"
-        },
-        {
-          "grantable": false,
-          "grantee": "core_initialize",
-          "grantor": "core_initialize",
-          "privilege": "UPDATE"
-        },
-        {
-          "grantable": false,
-          "grantee": "core_runtime",
-          "grantor": "core_initialize",
-          "privilege": "SELECT"
-        }
-      ],
-      "kind": "relation_authority",
       "name": "core_initial_schema",
       "owner": "core_initialize",
       "schema": "public"
@@ -7212,18 +7156,6 @@
       "kind": "type",
       "labels": null,
       "name": "core_audit_outbox",
-      "notNull": false,
-      "owner": "core_initialize",
-      "schema": "public",
-      "type": "c"
-    },
-    {
-      "acl": null,
-      "base": "-",
-      "default": null,
-      "kind": "type",
-      "labels": null,
-      "name": "core_initial_history",
       "notNull": false,
       "owner": "core_initialize",
       "schema": "public",
@@ -8406,17 +8338,6 @@
       "not_null": true,
       "table": "plugin_dev_apps",
       "type": "text"
-    },
-    {
-      "collation": null,
-      "default": "clock_timestamp()",
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "applied_at",
-      "not_null": true,
-      "table": "core_initial_history",
-      "type": "timestamp with time zone"
     },
     {
       "collation": null,
@@ -10784,17 +10705,6 @@
       "type": "double precision"
     },
     {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "ddl_sha256",
-      "not_null": true,
-      "table": "core_initial_history",
-      "type": "text"
-    },
-    {
       "collation": null,
       "default": null,
       "generated": "",
@@ -11750,28 +11660,6 @@
       "not_null": false,
       "table": "messages",
       "type": "bigint"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "from_sha256",
-      "not_null": false,
-      "table": "core_initial_history",
-      "type": "text"
-    },
-    {
-      "collation": null,
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "from_version",
-      "not_null": true,
-      "table": "core_initial_history",
-      "type": "smallint"
     },
     {
       "collation": null,
@@ -15959,28 +15847,6 @@
       "generated": "",
       "identity": "",
       "kind": "column",
-      "name": "to_sha256",
-      "not_null": true,
-      "table": "core_initial_history",
-      "type": "text"
-    },
-    {
-      "collation": null,
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "to_version",
-      "not_null": true,
-      "table": "core_initial_history",
-      "type": "smallint"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
       "name": "topic",
       "not_null": true,
       "table": "tenant_notice_outbox",
@@ -16017,17 +15883,6 @@
       "name": "trace_id",
       "not_null": false,
       "table": "message_export_tasks",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "transition",
-      "not_null": true,
-      "table": "core_initial_history",
       "type": "text"
     },
     {
@@ -16836,86 +16691,6 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "CHECK ((((from_version = 0) AND (from_sha256 IS NULL) AND (transition = 'fresh'::text)) OR ((from_version = 1) AND (to_version = 2) AND (from_sha256 IS NOT NULL) AND (transition = 'application-media-v2'::text)) OR ((from_version = 2) AND (to_version = 3) AND (from_sha256 IS NOT NULL) AND (transition = 'plugin-web-bundles-v3'::text)) OR ((from_version = 3) AND (to_version = 4) AND (from_sha256 IS NOT NULL) AND (transition = 'conversation-send-idempotency-v4'::text))))",
-      "kind": "constraint",
-      "name": "core_initial_history_check",
-      "table": "core_initial_history",
-      "type": "c",
-      "validated": true
-    },
-    {
-      "deferrable": false,
-      "deferred": false,
-      "definition": "CHECK ((ddl_sha256 ~ '^[0-9a-f]{64}$'::text))",
-      "kind": "constraint",
-      "name": "core_initial_history_ddl_sha256_check",
-      "table": "core_initial_history",
-      "type": "c",
-      "validated": true
-    },
-    {
-      "deferrable": false,
-      "deferred": false,
-      "definition": "CHECK ((from_sha256 ~ '^[0-9a-f]{64}$'::text))",
-      "kind": "constraint",
-      "name": "core_initial_history_from_sha256_check",
-      "table": "core_initial_history",
-      "type": "c",
-      "validated": true
-    },
-    {
-      "deferrable": false,
-      "deferred": false,
-      "definition": "CHECK ((from_version = ANY (ARRAY[0, 1, 2, 3])))",
-      "kind": "constraint",
-      "name": "core_initial_history_from_version_check",
-      "table": "core_initial_history",
-      "type": "c",
-      "validated": true
-    },
-    {
-      "deferrable": false,
-      "deferred": false,
-      "definition": "PRIMARY KEY (to_version)",
-      "kind": "constraint",
-      "name": "core_initial_history_pkey",
-      "table": "core_initial_history",
-      "type": "p",
-      "validated": true
-    },
-    {
-      "deferrable": false,
-      "deferred": false,
-      "definition": "CHECK ((to_sha256 ~ '^[0-9a-f]{64}$'::text))",
-      "kind": "constraint",
-      "name": "core_initial_history_to_sha256_check",
-      "table": "core_initial_history",
-      "type": "c",
-      "validated": true
-    },
-    {
-      "deferrable": false,
-      "deferred": false,
-      "definition": "CHECK ((to_version = ANY (ARRAY[2, 3, 4])))",
-      "kind": "constraint",
-      "name": "core_initial_history_to_version_check",
-      "table": "core_initial_history",
-      "type": "c",
-      "validated": true
-    },
-    {
-      "deferrable": false,
-      "deferred": false,
-      "definition": "CHECK ((transition = ANY (ARRAY['fresh'::text, 'application-media-v2'::text, 'plugin-web-bundles-v3'::text, 'conversation-send-idempotency-v4'::text])))",
-      "kind": "constraint",
-      "name": "core_initial_history_transition_check",
-      "table": "core_initial_history",
-      "type": "c",
-      "validated": true
-    },
-    {
-      "deferrable": false,
-      "deferred": false,
       "definition": "PRIMARY KEY (version)",
       "kind": "constraint",
       "name": "core_initial_schema_pkey",
@@ -16936,7 +16711,7 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "CHECK ((version = 4))",
+      "definition": "CHECK ((version = 1))",
       "kind": "constraint",
       "name": "core_initial_schema_version_check",
       "table": "core_initial_schema",
@@ -18797,16 +18572,6 @@
       "ready": true,
       "replica_identity": false,
       "table": "core_audit_outbox",
-      "valid": true
-    },
-    {
-      "clustered": false,
-      "definition": "CREATE UNIQUE INDEX core_initial_history_pkey ON public.core_initial_history USING btree (to_version)",
-      "kind": "index",
-      "name": "core_initial_history_pkey",
-      "ready": true,
-      "replica_identity": false,
-      "table": "core_initial_history",
       "valid": true
     },
     {
@@ -20920,17 +20685,6 @@
     {
       "force_row_security": false,
       "kind": "relation",
-      "name": "core_initial_history",
-      "options": null,
-      "partition": null,
-      "persistence": "p",
-      "replica_identity": "d",
-      "row_security": false,
-      "type": "r"
-    },
-    {
-      "force_row_security": false,
-      "kind": "relation",
       "name": "core_initial_schema",
       "options": null,
       "partition": null,
@@ -21951,20 +21705,11 @@
   ],
   "schema": "flare.core.initial.descriptor/v1",
   "sourceSha256": {
+    "initial/catalog.sql": "cd270e141fe5d1cbf51cde3ac3fcb580de1e60d408372ee2c7e51ccc820cb0fd",
     "initial/database.sql": "8f16ea0bd02305b05a7d18035d555900f5ac3eb097d32b161fbf2f4db9df803d",
     "initial/roles.sql": "00eb565dfb2df61632c2322abbb46566cb946b67fd2fb462aad55f1b8e0675e1",
-    "initial/schema.sql": "4312e1d9259c51f9cc12e0d87fdf3067b1e161f42c051673de418200833d555f",
-    "initial/seeds.sql": "138a2fff772c1c6fe964a07c3c34f28ae780f42cf068c0f21ef5a34d12dce470",
-    "initial/upgrades/0002_application_media.sql": "68ddc40bdb0ebf4b43105fda77ef8e334a033b3c543784b5cfb12411482f3309",
-    "initial/upgrades/0003_plugin_web_bundles.sql": "b92d7a88f7560a448237ab96a21d362c182ba9a1df76274450f412aafe62744b",
-    "initial/upgrades/0004_conversation_send_idempotency.sql": "aa2c848fccfbe55b0f01f84af429f147e2f82e5bfce10514c31bd542e166bbba",
-    "initial/upgrades/catalog.sql": "cd270e141fe5d1cbf51cde3ac3fcb580de1e60d408372ee2c7e51ccc820cb0fd",
-    "initial/versions/v1/schema.sql": "d1c5b0d9fb62a17642fc3d6386e52d6caac7124b6eda50a6271f385e7af97654",
-    "initial/versions/v1/seeds.sql": "138a2fff772c1c6fe964a07c3c34f28ae780f42cf068c0f21ef5a34d12dce470",
-    "initial/versions/v2/schema.sql": "58a7cd06a8bb28242c9f5ec675babcf4fd793984621bfc0a3486970c2969d700",
-    "initial/versions/v2/seeds.sql": "138a2fff772c1c6fe964a07c3c34f28ae780f42cf068c0f21ef5a34d12dce470",
-    "initial/versions/v3/schema.sql": "ad6e8333dd9beb1a98d9900b5d017e835eb397552623ef032ba09d8bbdf47647",
-    "initial/versions/v3/seeds.sql": "138a2fff772c1c6fe964a07c3c34f28ae780f42cf068c0f21ef5a34d12dce470"
+    "initial/schema.sql": "fdedf7d8b2ec747c0a2e0bd837177fb52657609443b5621e86ba4445e58b1684",
+    "initial/seeds.sql": "138a2fff772c1c6fe964a07c3c34f28ae780f42cf068c0f21ef5a34d12dce470"
   },
-  "version": 4
+  "version": 1
 }
