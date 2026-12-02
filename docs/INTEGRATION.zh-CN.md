@@ -153,7 +153,7 @@ client.init(Some("my-app".into()), None).await?;
 let apis = client.login(&user_id, Some(&token), LoginDbKind::Sqlite, |_, _| {}).await?;
 
 // 发一条文本
-let conv = apis.conversation_api.get_one(&peer_id, &ConversationType::Single).await?;
+let conv = apis.conversation_api.get_or_create(&peer_id, &ConversationType::Single).await?;
 let msg = apis.message_build_api.create_text(&conv.conversation_id, "你好", false, &[]).await?;
 apis.message_api.send_no_oss(msg).await?;
 ```
