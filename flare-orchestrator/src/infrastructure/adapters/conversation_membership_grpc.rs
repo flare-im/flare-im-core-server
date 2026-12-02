@@ -24,7 +24,7 @@ use flare_im_server_runtime::SignedContextSigner;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError, Result};
 use tonic::transport::Channel;
 
-use crate::domain::repository::{ConversationMembershipRepository, MembershipRead};
+use crate::domain::ports::{ConversationMembershipRepository, MembershipRead};
 
 /// The conversation service's member lookup key (`flare-conversation`
 /// `PARTICIPANT_MEMBERSHIP_EXT_KEY`).
@@ -362,8 +362,8 @@ mod tests {
     /// stop too. Only a read receipt in between still rides the cached answer.
     #[tokio::test]
     async fn a_removed_member_cannot_edit_recall_or_pin_from_a_cached_answer() {
-        use crate::domain::repository::MessageTargetRepository;
-        use crate::domain::service::message_operation_policy::{MessageOperationPolicy, reason};
+        use crate::application::policy::{MessageOperationPolicy, reason};
+        use crate::domain::ports::MessageTargetRepository;
         use flare_proto::common::event::Payload;
         use flare_proto::common::message_content::Content;
         use flare_proto::common::{Event, EventType, Message, MessageContent, TextContent};

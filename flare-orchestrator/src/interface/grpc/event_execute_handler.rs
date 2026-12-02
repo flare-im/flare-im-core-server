@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use crate::application::handlers::EventHandler;
+use crate::application::handlers::command::EventHandler;
 use flare_grpc_proto::message::ExecuteEventRequest;
 use flare_grpc_proto::message::message_event_service_server::MessageEventService;
 use flare_im_server_runtime::error::grpc::IntoGrpc;

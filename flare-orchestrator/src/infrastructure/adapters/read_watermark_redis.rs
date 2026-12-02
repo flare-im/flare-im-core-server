@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 use redis::aio::ConnectionManager;
 
-use crate::domain::repository::{ReadWatermarkAdvance, ReadWatermarkRepository};
+use crate::domain::ports::{ReadWatermarkAdvance, ReadWatermarkRepository};
 use flare_im_server_runtime::error::{FlareError, Result};
 
 /// Raise the watermark only when the offered position is strictly greater, in one

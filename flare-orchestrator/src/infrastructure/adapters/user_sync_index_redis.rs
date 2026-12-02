@@ -4,7 +4,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use redis::aio::ConnectionManager;
 
-use crate::domain::repository::{ConversationChange, UserSyncIndexRepository};
+use crate::domain::ports::{ConversationChange, UserSyncIndexRepository};
 use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::tenant::normalize_optional_tenant_id;
 use flare_im_server_runtime::error::{FlareError, Result};
@@ -436,7 +436,7 @@ mod tests {
         // 上面两个测试只覆盖纯函数与 chunks() 算术——把 record_conversation_change
         // 里的分片删掉它们照样绿。这里直接对源码断言，守住修复本身：
         // 必须按 chunk 建 pipeline，而不是在全量 user_ids 上建一个。
-        let source = include_str!("redis_user_sync_index.rs");
+        let source = include_str!("user_sync_index_redis.rs");
         let body = source
             .split_once("async fn record_conversation_change")
             .expect("函数存在")

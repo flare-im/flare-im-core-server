@@ -30,16 +30,16 @@ use flare_im_server_runtime::mq::consumer::{
 use flare_im_server_runtime::mq::kafka::KafkaProducer;
 use flare_im_server_runtime::mq::nats::NatsProducer;
 
-use crate::application::handlers::{EventHandler, MessageActionHandler, StorageHandler};
-use crate::bootstrap::config::MessageOrchestratorConfig;
-use crate::domain::service::{
+use crate::application::handlers::command::{
     EventDomainService, MessageFanoutService, UserSyncCompensationWorker,
 };
-use crate::infrastructure::persistence::{
-    RedisReadWatermarkRepository, RedisUserSyncCompensationRepository, RedisUserSyncIndexRepository,
-};
+use crate::application::handlers::command::{EventHandler, MessageActionHandler, StorageHandler};
+use crate::bootstrap::config::MessageOrchestratorConfig;
+use crate::infrastructure::adapters::read_watermark_redis::RedisReadWatermarkRepository;
+use crate::infrastructure::adapters::user_sync_compensation_redis::RedisUserSyncCompensationRepository;
+use crate::infrastructure::adapters::user_sync_index_redis::RedisUserSyncIndexRepository;
+use crate::interface::consumer::storage_consumer::StorageConsumerHandler;
 use crate::interface::grpc::{MessageActionGrpcHandler, MessageEventExecuteGrpcHandler};
-use crate::interface::mq::StorageConsumerHandler;
 
 /// 应用上下文 - 包含所有已初始化的服务
 pub struct ApplicationContext {
@@ -87,18 +87,18 @@ pub async fn initialize(
     // Message operations (recall, edit, delete, reaction, pin, mark) are authorized against the
     // stored message, read from Storage Reader as this service (see MessageOperationPolicy).
     let storage_reader_channel = connect_storage_reader_channel(app_config)?;
-    let message_targets: Arc<dyn crate::domain::repository::MessageTargetRepository> = Arc::new(
-        crate::infrastructure::external::StorageReaderMessageTargets::new(
+    let message_targets: Arc<dyn crate::domain::ports::MessageTargetRepository> = Arc::new(
+        crate::infrastructure::adapters::message_targets_grpc::StorageReaderMessageTargets::new(
             storage_reader_channel.clone(),
             read_signer.clone(),
         ),
     );
     // User events are refused unless their operator is a member of the conversation (not left),
     // looked up for that one user and cached (see MessageOperationPolicy).
-    let conversation_members: Arc<dyn crate::domain::repository::ConversationMembershipRepository> =
+    let conversation_members: Arc<dyn crate::domain::ports::ConversationMembershipRepository> =
         Arc::new(
-            crate::infrastructure::external::CachedConversationMembership::new(Arc::new(
-                crate::infrastructure::external::ConversationReadMembership::new(
+            crate::infrastructure::adapters::conversation_membership_grpc::CachedConversationMembership::new(Arc::new(
+                crate::infrastructure::adapters::conversation_membership_grpc::ConversationReadMembership::new(
                     conversation_channel.clone(),
                     read_signer.clone(),
                 ),
@@ -111,9 +111,10 @@ pub async fn initialize(
         ),
     );
 
-    let recipient_repository: Arc<dyn crate::domain::repository::RecipientRepository> = Arc::new(
-        ConversationRecipientRepository::new(conversation_repository.clone()),
-    );
+    let recipient_repository: Arc<dyn flare_im_core_message_pipeline::RecipientRepository> =
+        Arc::new(ConversationRecipientRepository::new(
+            conversation_repository.clone(),
+        ));
 
     let sequence_allocator =
         build_sequence_allocator(redis_client.clone(), storage_reader_channel, read_signer).await?;
@@ -181,18 +182,18 @@ fn build_user_sync(
     config: &MessageOrchestratorConfig,
     redis_client: Arc<redis::Client>,
 ) -> (
-    Arc<dyn crate::domain::repository::UserSyncIndexRepository>,
-    Arc<dyn crate::domain::repository::UserSyncCompensationRepository>,
+    Arc<dyn crate::domain::ports::UserSyncIndexRepository>,
+    Arc<dyn crate::domain::ports::UserSyncCompensationRepository>,
     Arc<UserSyncCompensationWorker>,
 ) {
-    let user_sync_index_repository: Arc<dyn crate::domain::repository::UserSyncIndexRepository> =
+    let user_sync_index_repository: Arc<dyn crate::domain::ports::UserSyncIndexRepository> =
         Arc::new(RedisUserSyncIndexRepository::new(
             redis_client.clone(),
             config.user_sync_index_max_changes_per_user,
             config.user_sync_index_ttl_seconds,
         ));
     let user_sync_compensation_repository: Arc<
-        dyn crate::domain::repository::UserSyncCompensationRepository,
+        dyn crate::domain::ports::UserSyncCompensationRepository,
     > = Arc::new(RedisUserSyncCompensationRepository::new(
         redis_client.clone(),
     ));
@@ -280,14 +281,14 @@ async fn build_sequence_allocator(
 /// get a seq; see EventDomainService::admit_event.
 async fn build_read_watermark_repository(
     redis_client: &redis::Client,
-) -> Result<Arc<dyn crate::domain::repository::ReadWatermarkRepository>> {
+) -> Result<Arc<dyn crate::domain::ports::ReadWatermarkRepository>> {
     let read_watermark_connection = redis_client.get_connection_manager().await.map_err(|e| {
         flare_im_server_runtime::error::FlareError::system(format!(
             "read watermark redis connection: {}",
             e
         ))
     })?;
-    let read_watermark_repository: Arc<dyn crate::domain::repository::ReadWatermarkRepository> =
+    let read_watermark_repository: Arc<dyn crate::domain::ports::ReadWatermarkRepository> =
         Arc::new(RedisReadWatermarkRepository::new(
             read_watermark_connection,
             RedisReadWatermarkRepository::DEFAULT_TTL_SECONDS,

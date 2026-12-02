@@ -65,7 +65,7 @@ use flare_proto::common::event::Payload;
 use flare_proto::common::message_content::Content;
 use flare_proto::common::{Event, EventType, Message, MessageContent, MessageStatus};
 
-use crate::domain::repository::{
+use crate::domain::ports::{
     ConversationMembershipRepository, MembershipRead, MessageTargetRepository,
 };
 
@@ -634,5 +634,5 @@ fn check_custom_identity(
 }
 
 #[cfg(test)]
-#[path = "message_operation_policy_tests.rs"]
+#[path = "policy_tests.rs"]
 mod tests;

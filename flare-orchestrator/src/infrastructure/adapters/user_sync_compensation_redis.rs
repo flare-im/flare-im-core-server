@@ -4,7 +4,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use async_trait::async_trait;
 use redis::aio::ConnectionManager;
 
-use crate::domain::repository::{UserSyncCompensationRepository, UserSyncCompensationTask};
+use crate::domain::ports::{UserSyncCompensationRepository, UserSyncCompensationTask};
 use flare_im_server_runtime::error::{FlareError, Result};
 
 const PENDING_KEY: &str = "sync:user:compensation:pending";

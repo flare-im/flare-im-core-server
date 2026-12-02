@@ -1,9 +1,9 @@
 //! `MessageFanoutService` against a capturing MQ producer: what reaches the storage and push
 //! topics, decoded from the wire envelopes.
-use crate::domain::repository::{
+use crate::application::handlers::command::MessageFanoutService;
+use crate::domain::ports::{
     UserSyncCompensationRepository, UserSyncCompensationTask, UserSyncIndexRepository,
 };
-use crate::domain::service::MessageFanoutService;
 use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::constants::headers::{
     DELIVERY_MODE_PING, DELIVERY_MODE_PING_WITH_INLINE, HEADER_DELIVERY_MODE,
@@ -142,7 +142,7 @@ impl UserSyncIndexRepository for RecordingUserSyncIndex {
         &self,
         _ctx: &Ctx,
         _known: &[(String, u64)],
-    ) -> FlareResult<Vec<crate::domain::repository::ConversationChange>> {
+    ) -> FlareResult<Vec<crate::domain::ports::ConversationChange>> {
         Ok(Vec::new())
     }
 }
@@ -606,7 +606,7 @@ async fn user_sync_failure_does_not_block_large_conversation_fanout() {
     assert_eq!(compensation_tasks.len(), 1);
     assert_eq!(
         compensation_tasks[0].kind,
-        crate::domain::repository::UserSyncCompensationKind::ConversationVersionBump
+        crate::domain::ports::UserSyncCompensationKind::ConversationVersionBump
     );
     assert_eq!(
         compensation_tasks[0].conversation_id,

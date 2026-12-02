@@ -20,9 +20,9 @@ use flare_im_core_seq::SequenceAllocator;
 use flare_proto::common::Event;
 use tracing::instrument;
 
-use crate::domain::PersistenceMode;
-use crate::domain::service::event_domain_service::SequenceAllocatorPort;
-use crate::domain::service::{EventAdmission, EventDomainService};
+use crate::application::handlers::command::{EventAdmission, EventDomainService};
+use crate::domain::aggregate::PersistenceMode;
+use crate::domain::ports::SequenceAllocatorPort;
 use flare_im_server_runtime::error::Result;
 
 /// 事件处理器（编排层）
@@ -302,14 +302,13 @@ mod tests {
 #[cfg(test)]
 mod read_ack_admission_tests {
     use super::EventHandler;
-    use crate::domain::repository::{
-        ReadWatermarkAdvance, ReadWatermarkRepository, RecipientRepository,
-    };
-    use crate::domain::service::EventDomainService;
-    use crate::domain::service::event_domain_service::SequenceAllocatorPort;
-    use crate::infrastructure::test_support::{RecordingPushRepository, verified_ctx};
+    use crate::application::handlers::command::EventDomainService;
+    use crate::domain::ports::SequenceAllocatorPort;
+    use crate::domain::ports::{ReadWatermarkAdvance, ReadWatermarkRepository};
+    use crate::test_support::{RecordingPushRepository, verified_ctx};
     use flare_im_core_contracts::Ctx;
     use flare_im_core_message_pipeline::ConversationType;
+    use flare_im_core_message_pipeline::RecipientRepository;
     use flare_im_server_runtime::error::{FlareError, Result};
     use flare_proto::common::{Event, EventType, Message, ReadReceiptEvent, event::Payload};
     use std::collections::HashMap;
@@ -446,7 +445,7 @@ mod read_ack_admission_tests {
     struct StoredMessages(HashMap<String, Message>);
 
     #[async_trait::async_trait]
-    impl crate::domain::repository::MessageTargetRepository for StoredMessages {
+    impl crate::domain::ports::MessageTargetRepository for StoredMessages {
         async fn message(
             &self,
             _ctx: &Ctx,
@@ -477,14 +476,14 @@ mod read_ack_admission_tests {
     struct TwoSeats;
 
     #[async_trait::async_trait]
-    impl crate::domain::repository::ConversationMembershipRepository for TwoSeats {
+    impl crate::domain::ports::ConversationMembershipRepository for TwoSeats {
         async fn is_member(
             &self,
             _ctx: &Ctx,
             _tenant_id: &str,
             _conversation_id: &str,
             user_id: &str,
-            _read: crate::domain::repository::MembershipRead,
+            _read: crate::domain::ports::MembershipRead,
         ) -> Result<bool> {
             Ok(matches!(user_id, "reader" | "peer"))
         }
@@ -501,7 +500,7 @@ mod read_ack_admission_tests {
 
         fn with_messages_and_members(
             messages: Vec<Message>,
-            members: Arc<dyn crate::domain::repository::ConversationMembershipRepository>,
+            members: Arc<dyn crate::domain::ports::ConversationMembershipRepository>,
         ) -> Self {
             let push = Arc::new(RecordingPushRepository::default());
             let seq = Arc::new(CountingSequenceAllocator::default());
@@ -927,14 +926,14 @@ mod read_ack_admission_tests {
     struct Rows(Vec<(&'static str, bool, bool)>);
 
     #[async_trait::async_trait]
-    impl crate::domain::repository::ConversationMembershipRepository for Rows {
+    impl crate::domain::ports::ConversationMembershipRepository for Rows {
         async fn is_member(
             &self,
             _ctx: &Ctx,
             _tenant_id: &str,
             _conversation_id: &str,
             user_id: &str,
-            _read: crate::domain::repository::MembershipRead,
+            _read: crate::domain::ports::MembershipRead,
         ) -> Result<bool> {
             Ok(self
                 .0
@@ -1082,7 +1081,7 @@ mod read_ack_admission_tests {
         use crate::application::commands::{
             MessageOperationCommand, operator_id_from_ctx, tenant_from_ctx,
         };
-        use crate::application::handlers::MessageActionHandler;
+        use crate::application::handlers::command::MessageActionHandler;
         use flare_proto::message_content_ext::MessageContentExt;
         let text = |text: &str| flare_proto::common::MessageContent {
             content: Some(flare_proto::common::message_content::Content::Text(

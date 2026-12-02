@@ -4,7 +4,7 @@ use std::time::Duration;
 use flare_im_server_runtime::context::Context;
 use flare_im_server_runtime::error::Result;
 
-use crate::domain::repository::{
+use crate::domain::ports::{
     UserSyncCompensationKind, UserSyncCompensationRepository, UserSyncCompensationTask,
     UserSyncIndexRepository,
 };
@@ -119,7 +119,7 @@ mod tests {
     use flare_im_server_runtime::error::FlareError;
     use std::sync::Mutex;
 
-    use crate::domain::repository::ConversationChange;
+    use crate::domain::ports::ConversationChange;
 
     #[derive(Default)]
     struct MemoryCompensationRepository {

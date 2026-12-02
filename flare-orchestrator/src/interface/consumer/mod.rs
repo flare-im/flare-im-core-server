@@ -1,7 +1,3 @@
-//! MQ 消费者模块
-//!
-//! 处理来自 MQ 的消息
+//! MQ 消费者：主消息流（`flare.im.message.main`）入站。
 
 pub mod storage_consumer;
-
-pub use storage_consumer::StorageConsumerHandler;

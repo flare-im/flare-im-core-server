@@ -15,7 +15,7 @@ use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError, Result
 use flare_proto::common::Message;
 use tonic::transport::Channel;
 
-use crate::domain::repository::MessageTargetRepository;
+use crate::domain::ports::MessageTargetRepository;
 
 /// Bound of one lookup.
 const READ_TIMEOUT: Duration = Duration::from_secs(3);

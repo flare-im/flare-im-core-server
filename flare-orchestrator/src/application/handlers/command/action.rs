@@ -22,13 +22,13 @@ use crate::application::commands::{
     MessageOperationCommand, PinMessageCommand, ReadBurnMessageCommand, RecallMessageCommand,
     RemoveReactionCommand, UnmarkMessageCommand, UnpinMessageCommand,
 };
-use crate::application::handlers::EventHandler;
-use crate::domain::builder::{
+use crate::application::handlers::command::EventHandler;
+use crate::application::handlers::command::{
     EventBuilder, build_burn_scheduled_event, build_delete_event, build_edit_event,
     build_mark_event, build_reaction_event, build_recall_event, build_unmark_event,
 };
-use crate::domain::repository::MessageTargetRepository;
-use crate::domain::service::event_domain_service::SequenceAllocatorPort;
+use crate::domain::ports::MessageTargetRepository;
+use crate::domain::ports::SequenceAllocatorPort;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
 
 /// 消息操作处理器（编排层）

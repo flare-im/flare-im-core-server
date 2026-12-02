@@ -284,15 +284,7 @@ fn signed(kid: Option<&str>, identity: SignedContextIdentity) -> Ctx {
         None => SignedContextVerifier::from_public_key(&public).unwrap(),
     };
     let token = signer.sign(&identity).unwrap();
-    let mut carrier = tonic::Request::new(());
-    carrier
-        .metadata_mut()
-        .insert("x-flare-ctx", token.parse().unwrap());
-    flare_im_server_runtime::grpc::middleware::signed_context::verify_signed_context_metadata(
-        carrier.metadata(),
-        &verifier,
-    )
-    .unwrap()
+    crate::test_support::verified_ctx(&token, &verifier)
 }
 
 fn signed_as(actor_type: SignedActorType, actor: &str) -> Ctx {

@@ -27,29 +27,19 @@ use flare_proto::common::event::Payload as EventPayload;
 use flare_proto::common::{Event, EventType};
 use tracing::instrument;
 
-use crate::domain::PersistenceMode;
-use crate::domain::repository::{
+use crate::application::policy::MessageOperationPolicy;
+use crate::domain::aggregate::PersistenceMode;
+use crate::domain::ports::{
     ConversationMembershipRepository, MessageTargetRepository, ReadWatermarkAdvance,
-    ReadWatermarkRepository, RecipientRepository, UserSyncCompensationRepository,
+    ReadWatermarkRepository, SequenceAllocatorPort, UserSyncCompensationRepository,
     UserSyncCompensationTask, UserSyncIndexRepository,
 };
-use crate::domain::service::message_operation_policy::MessageOperationPolicy;
+use flare_im_core_message_pipeline::RecipientRepository;
 use flare_im_core_message_pipeline::{
     CompositeEventValidationStrategy, EventValidationStrategy, ValidationContext,
 };
 use flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals;
 use flare_im_server_runtime::error::{ErrorCode, Result};
-
-/// 事件领域服务
-pub trait SequenceAllocatorPort: Send + Sync {
-    async fn allocate_seq(&self, ctx: &Ctx, conversation_id: &str, tenant_id: &str) -> Result<u64>;
-}
-
-impl SequenceAllocatorPort for SequenceAllocator {
-    async fn allocate_seq(&self, ctx: &Ctx, conversation_id: &str, tenant_id: &str) -> Result<u64> {
-        SequenceAllocator::allocate_seq(self, ctx, conversation_id, tenant_id).await
-    }
-}
 
 /// Admission decision for an event, taken after validation and before a conversation
 /// seq is allocated.

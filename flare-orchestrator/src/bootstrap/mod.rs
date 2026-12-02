@@ -240,7 +240,7 @@ async fn build_mq_tasks(
 
 async fn run_user_sync_compensation(
     user_sync_compensation_worker: std::sync::Arc<
-        crate::domain::service::UserSyncCompensationWorker,
+        crate::application::handlers::command::UserSyncCompensationWorker,
     >,
     mut shutdown_rx: tokio::sync::oneshot::Receiver<()>,
 ) -> std::result::Result<(), Box<dyn std::error::Error + Send + Sync>> {

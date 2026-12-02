@@ -6,7 +6,7 @@ use flare_im_server_runtime::error::Result;
 use flare_proto::common::Message;
 use tracing::instrument;
 
-use crate::domain::repository::{
+use crate::domain::ports::{
     UserSyncCompensationRepository, UserSyncCompensationTask, UserSyncIndexRepository,
 };
 
@@ -79,7 +79,7 @@ impl MessageFanoutService {
         mut message: Message,
         recipient_user_ids: &[String],
     ) -> Message {
-        use crate::domain::model::ConversationType;
+        use flare_im_core_message_pipeline::ConversationType;
 
         if ConversationType::from_proto(message.conversation_type) != ConversationType::Single {
             return message;

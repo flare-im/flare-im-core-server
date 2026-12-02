@@ -21,8 +21,8 @@ use flare_proto::common::{MqEnvelope, MqPayloadKind, mq_envelope};
 use tracing::instrument;
 
 use crate::application::commands::MainStreamEntry;
-use crate::application::handlers::StorageHandler;
-use crate::domain::service::message_fanout_service::ingestion_ts_from_headers;
+use crate::application::handlers::command::StorageHandler;
+use crate::application::handlers::command::ingestion_ts_from_headers;
 
 /// 解出主流信封里的一条记录。载荷类型不认识返回 `Ok(None)`（跳过），声明的载荷缺失是错误。
 fn main_stream_entry(envelope: MqEnvelope) -> Result<Option<MainStreamEntry>, String> {

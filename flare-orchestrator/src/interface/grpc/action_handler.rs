@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use crate::application::handlers::MessageActionHandler;
+use crate::application::handlers::command::MessageActionHandler;
 use flare_grpc_proto::message::{
     AddReactionRequest as MessageAddReactionRequest,
     AddReactionResponse as MessageAddReactionResponse,

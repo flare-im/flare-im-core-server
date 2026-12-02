@@ -16,7 +16,7 @@ use flare_im_core_contracts::Ctx;
 use tracing::instrument;
 
 use crate::application::commands::MainStreamEntry;
-use crate::domain::service::{EventDomainService, MessageFanoutService};
+use crate::application::handlers::command::{EventDomainService, MessageFanoutService};
 use flare_im_server_runtime::error::Result;
 
 /// 存储处理器（编排层）
