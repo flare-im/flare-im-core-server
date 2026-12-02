@@ -2,7 +2,7 @@ use flare_im_server_runtime::error::Result;
 use std::future::Future;
 use std::pin::Pin;
 
-use crate::domain::model::MessageSubmission;
+use crate::domain::aggregate::MessageSubmission;
 
 #[derive(Debug, Clone)]
 pub struct WalPendingMessage {

@@ -15,8 +15,9 @@ use flare_im_server_runtime::mq::nats::{
     NatsConsumerConfig, NatsProducerConfig, NatsStreamSpec, default_stream_specs,
 };
 
-use crate::domain::enums::SessionCreationMode;
-use crate::domain::model::{ConversationType, MessageDefaults};
+use crate::domain::aggregate::MessageDefaults;
+use crate::domain::aggregate::SessionCreationMode;
+use flare_im_core_message_pipeline::ConversationType;
 
 #[derive(Clone, Debug, Default)]
 pub struct MessageIngestConfig {

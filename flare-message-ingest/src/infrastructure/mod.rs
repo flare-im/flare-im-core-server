@@ -1,5 +1,2 @@
-pub mod external;
-pub mod messaging;
-pub mod persistence;
-#[cfg(test)]
-pub(crate) mod test_support;
+pub mod adapters;
+pub mod postgres_read;

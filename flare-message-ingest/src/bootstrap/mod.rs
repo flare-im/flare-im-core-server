@@ -8,7 +8,7 @@ use flare_im_server_runtime::error::{AnyhowContext, Result};
 use flare_im_server_runtime_lifecycle::ServiceRuntime;
 use tracing::info;
 
-use crate::application::handlers::WalReplayHandler;
+use crate::application::handlers::command::WalReplayHandler;
 
 pub mod config;
 pub mod wire;

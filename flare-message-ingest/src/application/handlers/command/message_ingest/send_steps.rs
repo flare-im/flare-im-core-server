@@ -16,9 +16,9 @@ use super::{
     ensure_tenant_attributes_match, recoverable_publish_failure_outcome,
 };
 use crate::application::commands::{SendMessageCommand, SendMessageOutcome};
-use crate::domain::PersistenceMode;
-use crate::domain::model::SendAckDurability;
-use crate::domain::service::build_conversation_ensure_request_from_message;
+use crate::application::handlers::command::build_conversation_ensure_request_from_message;
+use crate::domain::aggregate::PersistenceMode;
+use crate::domain::aggregate::SendAckDurability;
 
 impl MessageIngestHandler {
     /// 摄入边界幂等：Redis 命中回放首发结果（`Break`），否则返回本次发送的占位（`Continue`）。
@@ -33,7 +33,7 @@ impl MessageIngestHandler {
         if let (Some(store), Some(key)) = (self.idempotency.as_ref(), idem_key) {
             let idempotency_start = Instant::now();
             match store.begin(key).await? {
-                crate::domain::repository::IdempotencyBegin::Replay(record) => {
+                crate::domain::ports::IdempotencyBegin::Replay(record) => {
                     // 同一个 key 下的首发必须是同一种发送：代发卡只回放签名摘要相同的那张卡，
                     // 用户发送（摘要为空）不会回放成代发卡，反之亦然。
                     if record.fingerprint != fingerprint {
@@ -60,7 +60,7 @@ impl MessageIngestHandler {
                         durability: record.durability,
                     }));
                 }
-                crate::domain::repository::IdempotencyBegin::InFlight => {
+                crate::domain::ports::IdempotencyBegin::InFlight => {
                     self.metrics.observe_send_stage(
                         "idempotency",
                         "inflight",
@@ -72,7 +72,7 @@ impl MessageIngestHandler {
                     )
                     .build_error());
                 }
-                crate::domain::repository::IdempotencyBegin::Fresh => {
+                crate::domain::ports::IdempotencyBegin::Fresh => {
                     self.metrics.observe_send_stage(
                         "idempotency",
                         "fresh",
@@ -202,8 +202,8 @@ impl MessageIngestHandler {
     pub(super) async fn publish_after_wal(
         &self,
         ctx: &Ctx,
-        submission: &crate::domain::model::MessageSubmission,
-        profile: &crate::domain::MessageProfile,
+        submission: &crate::domain::aggregate::MessageSubmission,
+        profile: &crate::domain::aggregate::MessageProfile,
         persistence_mode: PersistenceMode,
         durability: SendAckDurability,
     ) -> Result<Option<SendMessageOutcome>> {
@@ -265,14 +265,14 @@ pub(super) fn message_with_burn_policy(
 }
 
 pub(super) fn persistence_mode_for(
-    profile: &crate::domain::MessageProfile,
+    profile: &crate::domain::aggregate::MessageProfile,
     message: &flare_proto::common::Message,
 ) -> PersistenceMode {
     if profile.is_temporary() {
         PersistenceMode::ForcePushOnly
     } else if profile.is_notification() {
         // NotificationContent.persistent=false → 仅在线推送，不走 storage 队列（BusinessEphemeral）
-        match crate::domain::model::notification_persistent(message) {
+        match crate::domain::aggregate::notification_persistent(message) {
             Some(false) => PersistenceMode::ForcePushOnly,
             _ => PersistenceMode::Auto,
         }

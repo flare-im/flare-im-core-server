@@ -5,13 +5,13 @@
 use std::num::NonZeroU32;
 use std::time::{Duration, Instant};
 
-use crate::domain::model::SendAckDurability;
+use crate::domain::aggregate::SendAckDurability;
 use async_trait::async_trait;
 use flare_im_server_runtime::error::{FlareError, Result};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 
-use crate::domain::repository::{IdempotencyLedger, LedgerRecord};
+use crate::domain::read_repo::{IdempotencyLedger, LedgerRecord};
 
 const DEFAULT_MAX_CONNECTIONS: NonZeroU32 = NonZeroU32::MIN.saturating_add(3); // 4
 const ACQUIRE_TIMEOUT: Duration = Duration::from_secs(2);

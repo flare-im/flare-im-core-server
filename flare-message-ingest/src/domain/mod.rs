@@ -1,14 +1,6 @@
-pub mod builder;
-pub mod enums;
-pub mod extension;
-pub mod model;
-pub mod repository;
-pub mod service;
+//! 发送链路的领域模型：消息画像与提交、发送耐久、幂等回查策略，以及仓储与端口 trait。
 
-pub use enums::{MessageCategory, PersistenceMode};
-pub use extension::ExtensionRouting;
-pub use model::ConversationType;
-pub use model::message_kind::MessageProfile;
-pub use model::message_submission::{MessageDefaults, MessageSubmission};
-pub use repository::{ConversationRepository, PushRepository, RecipientRepository, WalRepository};
-pub use service::MessageIngestService;
+pub mod aggregate;
+pub mod ports;
+pub mod read_repo;
+pub mod write_repo;

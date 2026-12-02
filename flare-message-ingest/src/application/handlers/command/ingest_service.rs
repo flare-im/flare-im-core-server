@@ -21,15 +21,14 @@ use flare_im_server_runtime::{flare_err, flare_err_details};
 use flare_proto::common::Message;
 use tracing::instrument;
 
-use crate::domain::model::{MessageDefaults, MessageSubmission};
-use crate::domain::repository::{
-    PushRepository, RecipientRepository, WalRepository, needs_member_lookup,
-};
-use crate::domain::{MessageProfile, PersistenceMode};
+use crate::domain::aggregate::{MessageDefaults, MessageSubmission};
+use crate::domain::aggregate::{MessageProfile, PersistenceMode};
+use crate::domain::write_repo::WalRepository;
 use flare_im_core_message_pipeline::MqPushRepository;
 use flare_im_core_message_pipeline::{
     CompositeMessageValidationStrategy, MessageValidationStrategy, ValidationContext,
 };
+use flare_im_core_message_pipeline::{PushRepository, RecipientRepository, needs_member_lookup};
 use flare_im_server_runtime::error::{ErrorCode, Result};
 
 /// 消息摄入服务。
@@ -315,7 +314,7 @@ impl MessageIngestService {
         ctx: &Ctx,
         message: &Message,
     ) -> Result<Vec<String>> {
-        use crate::domain::model::ConversationType;
+        use flare_im_core_message_pipeline::ConversationType;
         let conversation_type = ConversationType::from_proto(message.conversation_type);
 
         let mut recipients = self
@@ -359,7 +358,7 @@ impl MessageIngestService {
         ctx: &Ctx,
         message: &Message,
     ) -> Result<(Vec<String>, bool)> {
-        use crate::domain::model::ConversationType;
+        use flare_im_core_message_pipeline::ConversationType;
 
         let conversation_type = ConversationType::from_proto(message.conversation_type);
         // 统一读扩散：成员制会话（群/频道/系统/AI/客服/广播）**永不物化收件人** → (vec![], large=true)。
@@ -379,7 +378,7 @@ impl MessageIngestService {
         mut message: Message,
         recipient_user_ids: &[String],
     ) -> Message {
-        use crate::domain::model::ConversationType;
+        use flare_im_core_message_pipeline::ConversationType;
 
         if ConversationType::from_proto(message.conversation_type) != ConversationType::Single {
             return message;
@@ -597,8 +596,8 @@ fn recipient_hints_from_message_attributes(message: &Message) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::{recipient_hints_from_message_attributes, should_write_wal};
-    use crate::domain::PersistenceMode;
-    use crate::domain::model::{MessageProfile, notification_persistent};
+    use crate::domain::aggregate::PersistenceMode;
+    use crate::domain::aggregate::{MessageProfile, notification_persistent};
     use flare_proto::common::message_content::Content;
     use flare_proto::common::{Message, MessageContent, NotificationContent, TextContent};
 

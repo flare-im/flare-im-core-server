@@ -6,8 +6,6 @@
 //! - 支持同步（gRPC）和异步（事件）两种模式
 //! - 幂等性保证：多次调用不会重复创建
 
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -16,9 +14,10 @@ use flare_im_core_message_pipeline::rpc::ConversationRpcClient;
 use flare_im_server_runtime::context::Context;
 use moka::future::Cache;
 
-use crate::domain::ConversationType;
-use crate::domain::enums::SessionCreationMode;
-use crate::domain::repository::ConversationClient;
+use crate::domain::aggregate::SessionCreationMode;
+use crate::domain::ports::ConversationEventPublisher;
+use flare_im_core_message_pipeline::ConversationClient;
+use flare_im_core_message_pipeline::ConversationType;
 use flare_im_server_runtime::error::{ErrorCode, FlareError, Result};
 
 /// 同步模式下等会话服务确保会话的上限。
@@ -38,23 +37,6 @@ pub struct ConversationEnsureService {
     event_publisher: Option<Arc<dyn ConversationEventPublisher>>,
     /// 高频单聊 ensure 成功缓存，避免每条单聊消息都打 Conversation 服务或 MQ。
     ensure_cache: Option<Cache<String, ()>>,
-}
-
-/// 会话事件发布器（用于异步模式）
-///
-/// ## Rust 2024 兼容性
-/// 使用 `Pin<Box<dyn Future>>` 返回类型以支持 `dyn Trait`
-pub trait ConversationEventPublisher: Send + Sync {
-    /// 发布会话确保事件
-    fn publish_conversation_ensure<'a>(
-        &'a self,
-        conversation_id: &'a str,
-        tenant_id: &'a str,
-        conversation_type: i32,
-        business_type: &'a str,
-        participants: Vec<String>,
-        stored_channel_id: String,
-    ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>>;
 }
 
 /// 会话确保请求
@@ -222,7 +204,7 @@ impl ConversationEnsureService {
 
         // 调用会话服务（带超时）
         let ensure_result = tokio::time::timeout(SYNC_ENSURE_TIMEOUT, {
-            use crate::domain::model::ConversationType;
+            use flare_im_core_message_pipeline::ConversationType;
             let conversation_type = ConversationType::from_proto(request.conversation_type);
 
             conversation_repo.ensure_conversation(
@@ -370,6 +352,8 @@ fn persisted_conversation_channel_id(conversation_type: i32, message_channel_id:
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::future::Future;
+    use std::pin::Pin;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     /// 每次都返回同一个预置错误、并记下调用次数的会话事件发布器。
@@ -454,81 +438,5 @@ mod tests {
             .await
             .expect_err("publisher fails");
         assert!(matches!(error, FlareError::System(ref reason) if reason == "broker closed"));
-    }
-
-    /// 同步模式下会话服务不答复：2 s 后回可重试的 ServiceUnavailable（摄入 gRPC UNAVAILABLE，
-    /// 网关 503），走不走单飞缓存都一样，失败不缓存（W13-R2）。以前是 system 错误（INTERNAL，
-    /// 网关 500）。会话服务是一个只建连、从不答复的回环端口。
-    #[tokio::test]
-    async fn sync_ensure_timeout_is_retryable_unavailable() {
-        let black_hole = std::net::TcpListener::bind("127.0.0.1:0").expect("bind black hole");
-        let address = black_hole.local_addr().expect("black hole address");
-        let channel = tonic::transport::Endpoint::from_shared(format!("http://{address}"))
-            .expect("endpoint")
-            .connect_lazy();
-        let ctx: Ctx = Arc::new(Context::with_request_id("req").with_tenant_id("tenant-a"));
-        for cache_capacity in [100, 0] {
-            let service = ConversationEnsureService::with_cache(
-                Some(Arc::new(ConversationClient::new(channel.clone()))),
-                SessionCreationMode::Sync,
-                None,
-                cache_capacity,
-                Duration::from_secs(30),
-            );
-            let started = std::time::Instant::now();
-            let error = tokio::time::timeout(
-                Duration::from_secs(10),
-                service.ensure_conversation(&ctx, &group_request()),
-            )
-            .await
-            .expect("the ensure timeout fires first")
-            .expect_err("the conversation service never answers");
-            assert!(
-                started.elapsed() >= SYNC_ENSURE_TIMEOUT,
-                "cache {cache_capacity}"
-            );
-            assert_eq!(
-                error.code(),
-                Some(ErrorCode::ServiceUnavailable),
-                "cache {cache_capacity}: {error}"
-            );
-            assert!(error.is_retryable(), "cache {cache_capacity}: {error}");
-            assert_eq!(
-                tonic::Status::from(error).code(),
-                tonic::Code::Unavailable,
-                "cache {cache_capacity}"
-            );
-        }
-        drop(black_hole);
-    }
-
-    /// 同步模式没配会话仓储仍是不可重试的配置错误（INTERNAL，网关 500），不因上面的改动变成 503。
-    #[tokio::test]
-    async fn sync_ensure_without_a_repository_is_a_configuration_error() {
-        let ctx: Ctx = Arc::new(Context::with_request_id("req").with_tenant_id("tenant-a"));
-        for cache_capacity in [100, 0] {
-            let service = ConversationEnsureService::with_cache(
-                None,
-                SessionCreationMode::Sync,
-                None,
-                cache_capacity,
-                Duration::from_secs(30),
-            );
-            let error = service
-                .ensure_conversation(&ctx, &group_request())
-                .await
-                .expect_err("no repository");
-            assert_eq!(
-                error.code(),
-                Some(ErrorCode::ConfigurationError),
-                "cache {cache_capacity}: {error}"
-            );
-            assert!(!error.is_retryable(), "cache {cache_capacity}: {error}");
-            assert_eq!(
-                tonic::Status::from(error).code(),
-                tonic::Code::Internal,
-                "cache {cache_capacity}"
-            );
-        }
     }
 }

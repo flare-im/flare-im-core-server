@@ -20,7 +20,11 @@ use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
 use flare_im_core_contracts::Ctx;
 use flare_im_core_hooks::hooks::{HookDispatcher, HookRegistry};
 use flare_im_core_hooks::{HookMetadata, HookSelector, MessageDraft, PreSendDecision, PreSendHook};
+use flare_im_core_message_pipeline::ConversationType;
+use flare_im_core_message_pipeline::HookExecutionService;
 use flare_im_core_message_pipeline::MqPushRepository;
+use flare_im_core_message_pipeline::RecipientRepository;
+use flare_im_core_message_pipeline::{ExtensionOrchestrator, ExtensionRouting};
 use flare_im_core_seq::SequenceAllocator;
 use flare_im_core_service_kit::metrics::MessageOrchestratorMetrics;
 use flare_im_core_service_kit::plugin_platform;
@@ -31,19 +35,17 @@ use flare_im_server_runtime::mq::producer::{Producer, ProducerError, ProducerMes
 use flare_im_server_runtime::{
     Context, SignedActorType, SignedContextIdentity, SignedContextSigner, SignedContextVerifier,
 };
-use flare_message_ingest::application::MessageIngestHandler;
 use flare_message_ingest::application::commands::SendMessageCommand;
-use flare_message_ingest::application::extension::{ExtensionOrchestrator, ExtensionRouting};
-use flare_message_ingest::domain::enums::SessionCreationMode;
-use flare_message_ingest::domain::model::{ConversationType, MessageDefaults};
-use flare_message_ingest::domain::repository::{
-    IdempotencyBegin, IdempotentRecord, IngestIdempotencyStore, RecipientRepository,
+use flare_message_ingest::application::handlers::command::MessageIngestHandler;
+use flare_message_ingest::application::handlers::command::{
+    ConversationEnsureService, MessageIngestService, MessageIngestServiceOptions,
 };
-use flare_message_ingest::domain::service::{
-    ConversationEnsureService, HookExecutionService, MessageIngestService,
-    MessageIngestServiceOptions,
+use flare_message_ingest::domain::aggregate::MessageDefaults;
+use flare_message_ingest::domain::aggregate::SessionCreationMode;
+use flare_message_ingest::domain::ports::{
+    IdempotencyBegin, IdempotentRecord, IngestIdempotencyStore,
 };
-use flare_message_ingest::infrastructure::persistence::noop_wal::NoopWalRepository;
+use flare_message_ingest::infrastructure::adapters::wal_noop::NoopWalRepository;
 use flare_proto::common::message_content::Content;
 use flare_proto::common::{
     AppCardContent, CustomContent, Message, MessageContent, MessageSource, MessageType, MqEnvelope,

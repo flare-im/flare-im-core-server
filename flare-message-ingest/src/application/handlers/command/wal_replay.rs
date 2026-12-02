@@ -10,10 +10,10 @@ use flare_im_server_runtime::error::Result;
 use tracing::instrument;
 use uuid::Uuid;
 
-use crate::domain::PersistenceMode;
-use crate::domain::model::{MessageProfile, MessageSubmission, notification_persistent};
-use crate::domain::repository::WalRepository;
-use crate::domain::service::MessageIngestService;
+use crate::application::handlers::command::MessageIngestService;
+use crate::domain::aggregate::PersistenceMode;
+use crate::domain::aggregate::{MessageProfile, MessageSubmission, notification_persistent};
+use crate::domain::write_repo::WalRepository;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct WalReplayReport {
@@ -211,10 +211,10 @@ fn replay_persistence_mode(
 #[cfg(test)]
 mod tests {
     use super::{WalReplayHandler, WalReplayPublisher, replay_persistence_mode};
-    use crate::domain::PersistenceMode;
-    use crate::domain::model::MessageProfile;
-    use crate::domain::model::MessageSubmission;
-    use crate::domain::repository::{WalPendingMessage, WalRepository};
+    use crate::domain::aggregate::MessageProfile;
+    use crate::domain::aggregate::MessageSubmission;
+    use crate::domain::aggregate::PersistenceMode;
+    use crate::domain::write_repo::{WalPendingMessage, WalRepository};
     use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
     use flare_proto::common::message_content::Content;
     use flare_proto::common::{Message, MessageContent, NotificationContent, TextContent};
@@ -722,7 +722,7 @@ mod tests {
                 .with_roles(vec![SYSTEM_MESSAGE_SCOPE.into()]),
             )
             .unwrap();
-        let ctx = crate::infrastructure::test_support::verified_ctx(&token, &verifier);
+        let ctx = crate::test_support::verified_ctx(&token, &verifier);
         let mut message = pending_text("signed-machine", "tenant-a").message;
         message.server_id = "signed-machine".into();
         message.sender_id = "service-a".into();

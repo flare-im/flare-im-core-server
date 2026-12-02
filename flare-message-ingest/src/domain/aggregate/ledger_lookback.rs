@@ -1,4 +1,4 @@
-//! 何时回查发送幂等账本（[`crate::domain::repository::IdempotencyLedger`]）。
+//! 何时回查发送幂等账本（[`crate::domain::read_repo::IdempotencyLedger`]）。
 //!
 //! 只有 Redis 去重窗口兜不住的重发才值得一次 PG 点查。判据是客户端创建时间 `Message.created_at`：客户端
 //! 组装消息时写入，本地发件箱重发时原样带回；摄入要到幂等判定之后（[`super::MessageSubmission`] 准备阶段）

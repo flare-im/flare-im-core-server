@@ -2,7 +2,7 @@
 
 use flare_proto::common::Message;
 
-use crate::domain::model::SendAckDurability;
+use crate::domain::aggregate::SendAckDurability;
 
 /// 发送消息命令（包含消息类别判断和路由逻辑）
 /// 请求/租户信息通过调用链的 Context 传递，不在此结构体中承载。

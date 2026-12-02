@@ -1,6 +1,6 @@
 use flare_proto::common::{Message as StorageMessage, MessageType};
 
-use crate::domain::MessageCategory;
+use crate::domain::aggregate::MessageCategory;
 
 fn extension_string(message: &StorageMessage, key: &str) -> Option<String> {
     message

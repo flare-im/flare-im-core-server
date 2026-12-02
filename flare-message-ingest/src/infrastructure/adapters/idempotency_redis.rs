@@ -13,10 +13,8 @@ use async_trait::async_trait;
 use redis::aio::ConnectionManager;
 use tokio::sync::OnceCell;
 
-use crate::domain::model::SendAckDurability;
-use crate::domain::repository::ingest_idempotency::{
-    IdempotencyBegin, IdempotentRecord, IngestIdempotencyStore,
-};
+use crate::domain::aggregate::SendAckDurability;
+use crate::domain::ports::{IdempotencyBegin, IdempotentRecord, IngestIdempotencyStore};
 use flare_im_server_runtime::error::{FlareError, Result};
 
 const PENDING_MARKER: &str = "PENDING";

@@ -30,19 +30,19 @@ use flare_im_server_runtime::error::{AnyhowContext, Result};
 use flare_im_server_runtime::mq::kafka::KafkaProducer;
 use flare_im_server_runtime::mq::nats::NatsProducer;
 
-use crate::application::extension::{ExtensionOrchestrator, ExtensionRouting};
-use crate::application::handlers::{
-    MessageIngestHandler, SendRateLimitConfig, SendRateLimiter, WalReplayHandler,
+use crate::application::handlers::command::{
+    ConversationEnsureService, MessageIngestHandler, MessageIngestService,
+    MessageIngestServiceOptions, WalReplayHandler,
 };
+use crate::application::policy::{SendRateLimitConfig, SendRateLimiter};
 use crate::bootstrap::config::MessageIngestConfig;
-use crate::domain::service::{
-    ConversationEnsureService, HookExecutionService, MessageIngestService,
-    MessageIngestServiceOptions,
-};
-use crate::infrastructure::messaging::conversation_ensure_publisher::MqConversationEnsurePublisher;
-use crate::infrastructure::persistence::postgres_hook_store::PostgresHookStore;
-use crate::infrastructure::persistence::redis_wal::{RedisWalRepository, RedisWalSettings};
+use crate::infrastructure::adapters::conversation_ensure_mq::MqConversationEnsurePublisher;
+use crate::infrastructure::adapters::hook_store_postgres::PostgresHookStore;
+use crate::infrastructure::adapters::wal_redis::{RedisWalRepository, RedisWalSettings};
 use crate::interface::grpc::MessageSendGrpcHandler;
+use flare_im_core_message_pipeline::{
+    ExtensionOrchestrator, ExtensionRouting, HookExecutionService, RecipientRepository,
+};
 
 /// 应用上下文 - 包含所有已初始化的服务
 pub struct ApplicationContext {
@@ -102,11 +102,11 @@ async fn initialize_with_config(
 
     let (conversation_repository, service_signer) = build_conversation_client(app_config, &config)?;
 
-    let recipient_repository: Arc<dyn crate::domain::repository::RecipientRepository> = Arc::new(
+    let recipient_repository: Arc<dyn RecipientRepository> = Arc::new(
         ConversationRecipientRepository::new(conversation_repository.clone()),
     );
 
-    let wal_repository: Arc<dyn crate::domain::repository::WalRepository> =
+    let wal_repository: Arc<dyn crate::domain::write_repo::WalRepository> =
         Arc::new(RedisWalRepository::new(
             redis_client.clone(),
             RedisWalSettings {
@@ -304,10 +304,10 @@ async fn build_sequence_allocator(
 fn build_idempotency_store(
     redis_client: Arc<redis::Client>,
 ) -> (
-    Arc<crate::infrastructure::persistence::redis_idempotency::RedisIngestIdempotencyStore>,
+    Arc<crate::infrastructure::adapters::idempotency_redis::RedisIngestIdempotencyStore>,
     u64,
 ) {
-    use crate::infrastructure::persistence::redis_idempotency::{
+    use crate::infrastructure::adapters::idempotency_redis::{
         DEFAULT_IDEMPOTENCY_RESERVE_TTL_SECS, DEFAULT_IDEMPOTENCY_RESULT_TTL_SECS,
         MIN_IDEMPOTENCY_RESULT_TTL_SECS,
     };
@@ -327,7 +327,7 @@ fn build_idempotency_store(
         );
     }
     let idempotency_store = Arc::new(
-        crate::infrastructure::persistence::redis_idempotency::RedisIngestIdempotencyStore::new(
+        crate::infrastructure::adapters::idempotency_redis::RedisIngestIdempotencyStore::new(
             redis_client,
             idem_reserve_ttl,
             idem_result_ttl,
@@ -386,7 +386,7 @@ fn attach_idempotency_ledger(
 ) -> Result<MessageIngestHandler> {
     match config.tenant_runtime_postgres_url.as_deref() {
         Some(url) => {
-            use crate::infrastructure::persistence::postgres_idempotency_ledger::PostgresIdempotencyLedger;
+            use crate::infrastructure::postgres_read::PostgresIdempotencyLedger;
             let ledger = match std::env::var("FLARE_CORE_MESSAGE_INGEST_LEDGER_MAX_CONNECTIONS") {
                 Ok(raw) => {
                     let limit = raw.parse().map_err(|_| {
@@ -408,9 +408,9 @@ fn attach_idempotency_ledger(
             message_ingest_handler = message_ingest_handler.with_idempotency_ledger(
                 Arc::new(ledger),
                 // 与 Redis 存储实际使用的结果 TTL 一致（它把 0 抬成 1 秒）。
-                crate::domain::model::LedgerLookbackPolicy::new(std::time::Duration::from_secs(
-                    idem_result_ttl.max(1),
-                )),
+                crate::domain::aggregate::LedgerLookbackPolicy::new(
+                    std::time::Duration::from_secs(idem_result_ttl.max(1)),
+                ),
             );
         }
         None => tracing::warn!(

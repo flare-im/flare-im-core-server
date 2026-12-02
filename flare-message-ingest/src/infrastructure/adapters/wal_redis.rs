@@ -12,8 +12,8 @@ use redis::aio::ConnectionManager;
 use serde::{Deserialize, Serialize};
 use tokio::sync::OnceCell;
 
-use crate::domain::model::MessageSubmission;
-use crate::domain::repository::{WalPendingMessage, WalRepository};
+use crate::domain::aggregate::MessageSubmission;
+use crate::domain::write_repo::{WalPendingMessage, WalRepository};
 
 const CLAIM_PENDING_SCRIPT: &str = r#"
 local pending_key = KEYS[1]

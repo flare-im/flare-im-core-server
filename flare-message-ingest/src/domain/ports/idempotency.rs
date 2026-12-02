@@ -10,7 +10,7 @@
 //! storage 的 SETNX 去重发生在投递之后，太晚。本仓储在**摄入入口**（分配 seq、投递之前）按 `client_msg_id`
 //! 幂等：重试直接返回首发的 `(server_id, conversation_seq)`，不再分配 seq、不再投递。
 
-use crate::domain::model::SendAckDurability;
+use crate::domain::aggregate::SendAckDurability;
 use async_trait::async_trait;
 use flare_im_server_runtime::error::Result;
 

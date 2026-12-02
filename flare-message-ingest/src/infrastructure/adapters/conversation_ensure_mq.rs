@@ -12,7 +12,7 @@ use prost::Message as _;
 use serde::Serialize;
 use uuid::Uuid;
 
-use crate::domain::service::ConversationEventPublisher;
+use crate::domain::ports::ConversationEventPublisher;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
 
 const CONVERSATION_ENSURE_NAMESPACE: &str = "flare.core";

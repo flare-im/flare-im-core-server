@@ -30,11 +30,11 @@ use tracing::instrument;
 use crate::application::commands::{
     SendMessageCommand, SendMessageOutcome, SendSystemMessageCommand,
 };
-use crate::application::extension::ExtensionOrchestrator;
-use crate::application::handlers::send_rate_limiter::SendRateLimiter;
-use crate::domain::PersistenceMode;
-use crate::domain::model::SendAckDurability;
-use crate::domain::service::{ConversationEnsureService, MessageIngestService};
+use crate::application::handlers::command::{ConversationEnsureService, MessageIngestService};
+use crate::application::policy::SendRateLimiter;
+use crate::domain::aggregate::PersistenceMode;
+use crate::domain::aggregate::SendAckDurability;
+use flare_im_core_message_pipeline::ExtensionOrchestrator;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError, Result};
 use flare_im_server_runtime::grpc::middleware::signed_context::VerifiedContext;
 
@@ -61,11 +61,11 @@ pub struct MessageIngestHandler {
     /// broker 接受后的 WAL 清理可以后台执行；限制并发避免高峰期无界堆积。
     wal_cleanup_permits: Arc<Semaphore>,
     /// 摄入边界幂等存储（可选）：按 client_msg_id 去重重发，闭合丢-ACK 重试导致的重复 echo + seq 空洞。
-    idempotency: Option<Arc<dyn crate::domain::repository::IngestIdempotencyStore>>,
+    idempotency: Option<Arc<dyn crate::domain::ports::IngestIdempotencyStore>>,
     /// 发送幂等账本回查（可选）：Redis 未命中、且策略判定这是一次过窗重发时，读 Writer 落库时写下的结果。
     idempotency_ledger: Option<(
-        Arc<dyn crate::domain::repository::IdempotencyLedger>,
-        crate::domain::model::LedgerLookbackPolicy,
+        Arc<dyn crate::domain::read_repo::IdempotencyLedger>,
+        crate::domain::aggregate::LedgerLookbackPolicy,
     )>,
     /// 发送入口限流（可选）：按 tenant / tenant+sender / tenant+conversation 保护摄入边界。
     send_rate_limiter: Option<Arc<SendRateLimiter>>,
@@ -107,7 +107,7 @@ impl MessageIngestHandler {
     /// 接通摄入幂等存储（按 client_msg_id 去重重发）。未设置则退化为原行为（不去重）。
     pub fn with_idempotency(
         mut self,
-        store: Arc<dyn crate::domain::repository::IngestIdempotencyStore>,
+        store: Arc<dyn crate::domain::ports::IngestIdempotencyStore>,
     ) -> Self {
         self.idempotency = Some(store);
         self
@@ -116,8 +116,8 @@ impl MessageIngestHandler {
     /// 接通发送幂等账本回查。只在 Redis 幂等存储也接通时生效：回查发生在 Redis 未命中之后。
     pub fn with_idempotency_ledger(
         mut self,
-        ledger: Arc<dyn crate::domain::repository::IdempotencyLedger>,
-        policy: crate::domain::model::LedgerLookbackPolicy,
+        ledger: Arc<dyn crate::domain::read_repo::IdempotencyLedger>,
+        policy: crate::domain::aggregate::LedgerLookbackPolicy,
     ) -> Self {
         self.idempotency_ledger = Some((ledger, policy));
         self
@@ -303,7 +303,7 @@ impl MessageIngestHandler {
 
     async fn cleanup_wal_after_broker_accept(
         &self,
-        submission: crate::domain::model::MessageSubmission,
+        submission: crate::domain::aggregate::MessageSubmission,
     ) {
         let permit = self.wal_cleanup_permits.clone().try_acquire_owned();
         let Ok(permit) = permit else {
@@ -333,7 +333,7 @@ impl MessageIngestHandler {
 
     async fn remove_wal_after_broker_accept(
         &self,
-        submission: crate::domain::model::MessageSubmission,
+        submission: crate::domain::aggregate::MessageSubmission,
         cleanup_start: Instant,
     ) {
         remove_wal_after_broker_accept(
@@ -822,7 +822,7 @@ fn ensure_tenant_attributes_match(
 async fn remove_wal_after_broker_accept(
     message_ingest_service: Arc<MessageIngestService>,
     metrics: Arc<MessageOrchestratorMetrics>,
-    submission: crate::domain::model::MessageSubmission,
+    submission: crate::domain::aggregate::MessageSubmission,
     cleanup_start: Instant,
 ) {
     if let Err(error) = message_ingest_service
@@ -874,9 +874,9 @@ fn stage_timeout_error(stage: &'static str, timeout: Duration) -> FlareError {
 /// 否则回滚，重发重新处理，与显式失败相同。丢弃时只能另起任务做 Redis 调用，进程同时退出时
 /// 这次收尾可能来不及，占位就留到 TTL 到期。
 struct IdempotencyReservation {
-    store: Arc<dyn crate::domain::repository::IngestIdempotencyStore>,
+    store: Arc<dyn crate::domain::ports::IngestIdempotencyStore>,
     key: String,
-    /// [`crate::domain::repository::IdempotentRecord::fingerprint`] of this send.
+    /// [`crate::domain::ports::IdempotentRecord::fingerprint`] of this send.
     fingerprint: String,
     state: std::sync::Mutex<ReservationState>,
 }
@@ -885,14 +885,14 @@ enum ReservationState {
     /// 已占位，还没有确定的结果：取消时回滚。
     Reserved,
     /// 结果已确定：取消时提交它。
-    Accepted(crate::domain::repository::IdempotentRecord),
+    Accepted(crate::domain::ports::IdempotentRecord),
     /// 已显式结算完毕。
     Settled,
 }
 
 impl IdempotencyReservation {
     fn new(
-        store: Arc<dyn crate::domain::repository::IngestIdempotencyStore>,
+        store: Arc<dyn crate::domain::ports::IngestIdempotencyStore>,
         key: &str,
         fingerprint: String,
     ) -> Self {
@@ -1026,8 +1026,8 @@ fn after_pre_send(
 fn record_of(
     outcome: &SendMessageOutcome,
     fingerprint: &str,
-) -> crate::domain::repository::IdempotentRecord {
-    crate::domain::repository::IdempotentRecord {
+) -> crate::domain::ports::IdempotentRecord {
+    crate::domain::ports::IdempotentRecord {
         server_id: outcome.message_id.clone(),
         conversation_seq: outcome.conversation_seq,
         durability: outcome.durability,
@@ -1036,7 +1036,7 @@ fn record_of(
 }
 
 fn send_ack_durability(
-    profile: &crate::domain::MessageProfile,
+    profile: &crate::domain::aggregate::MessageProfile,
     persistence_mode: &PersistenceMode,
 ) -> SendAckDurability {
     if persistence_mode.should_push_only(profile.is_temporary()) {
@@ -1047,7 +1047,7 @@ fn send_ack_durability(
 }
 
 /// `messages.accepted` 的类别维度（封闭取值）。
-fn usage_category(profile: &crate::domain::MessageProfile) -> &'static str {
+fn usage_category(profile: &crate::domain::aggregate::MessageProfile) -> &'static str {
     if profile.is_temporary() {
         "temporary"
     } else if profile.is_notification() {
@@ -1060,7 +1060,7 @@ fn usage_category(profile: &crate::domain::MessageProfile) -> &'static str {
 }
 
 fn recoverable_publish_failure_outcome(
-    submission: &crate::domain::model::MessageSubmission,
+    submission: &crate::domain::aggregate::MessageSubmission,
     durability: SendAckDurability,
 ) -> Option<SendMessageOutcome> {
     if durability == SendAckDurability::TransientAccepted {
@@ -1172,7 +1172,7 @@ mod tests {
 
     #[test]
     fn durable_publish_failure_returns_wal_accepted_outcome() {
-        let submission = crate::domain::model::MessageSubmission {
+        let submission = crate::domain::aggregate::MessageSubmission {
             message: flare_proto::common::Message {
                 conversation_id: "conv-1".to_string(),
                 conversation_seq: 42,
@@ -1193,7 +1193,7 @@ mod tests {
 
     #[test]
     fn transient_publish_failure_is_not_recovered_by_wal() {
-        let submission = crate::domain::model::MessageSubmission {
+        let submission = crate::domain::aggregate::MessageSubmission {
             message: flare_proto::common::Message {
                 conversation_id: "conv-1".to_string(),
                 conversation_seq: 7,

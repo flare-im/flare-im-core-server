@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use crate::application::commands::SendMessageOutcome;
-use crate::application::handlers::MessageIngestHandler;
+use crate::application::handlers::command::MessageIngestHandler;
 use flare_grpc_proto::message::message_send_service_server::MessageSendService;
 use flare_grpc_proto::message::{
     BatchSendMessageRequest, BatchSendMessageResponse, FailedMessage, SendAckRequest,
@@ -536,7 +536,7 @@ fn send_response_from_outcome(outcome: SendMessageOutcome) -> SendMessageRespons
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::model::SendAckDurability;
+    use crate::domain::aggregate::SendAckDurability;
 
     /// 测试部署信任的业务集成服务身份。
     const INTEGRATION: &str = "business-integration";
@@ -642,13 +642,13 @@ mod tests {
     /// 以前分别是 `DEADLINE_EXCEEDED` 与 `UNKNOWN`，网关都回 500 `MESSAGE_SEND_FAILED`。
     #[tokio::test]
     async fn required_pre_send_hook_timeouts_answer_unavailable() {
-        use crate::application::extension::{ExtensionOrchestrator, ExtensionRouting};
-        use crate::domain::service::HookExecutionService;
         use flare_im_core_contracts::Ctx;
         use flare_im_core_hooks::hooks::{
             HookDispatcher, HookMetadata, HookRegistry, HookSelector, MessageDraft,
             PreSendDecision, PreSendHook,
         };
+        use flare_im_core_message_pipeline::HookExecutionService;
+        use flare_im_core_message_pipeline::{ExtensionOrchestrator, ExtensionRouting};
         use std::time::Duration;
 
         struct HangingPreSend;

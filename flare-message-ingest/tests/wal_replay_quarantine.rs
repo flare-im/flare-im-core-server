@@ -11,9 +11,9 @@ use std::sync::{Arc, Mutex};
 
 use flare_im_core_contracts::Ctx;
 use flare_im_server_runtime::error::Result;
-use flare_message_ingest::application::handlers::{WalReplayHandler, WalReplayPublisher};
-use flare_message_ingest::domain::repository::{WalPendingMessage, WalRepository};
-use flare_message_ingest::domain::{MessageProfile, MessageSubmission, PersistenceMode};
+use flare_message_ingest::application::handlers::command::{WalReplayHandler, WalReplayPublisher};
+use flare_message_ingest::domain::aggregate::{MessageProfile, MessageSubmission, PersistenceMode};
+use flare_message_ingest::domain::write_repo::{WalPendingMessage, WalRepository};
 use flare_proto::common::message_content::Content;
 use flare_proto::common::{Message, MessageContent, TextContent};
 

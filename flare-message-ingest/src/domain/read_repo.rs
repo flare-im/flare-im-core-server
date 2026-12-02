@@ -1,11 +1,11 @@
 //! 发送幂等账本（PG `message_idempotency_ledger`）的只读端口。
 //!
-//! Redis 去重（[`super::IngestIdempotencyStore`]）只覆盖结果 TTL 这么长的窗口。客户端离线超过这个窗口后
+//! Redis 去重（[`crate::domain::ports::IngestIdempotencyStore`]）只覆盖结果 TTL 这么长的窗口。客户端离线超过这个窗口后
 //! 用同一 `client_msg_id` 重发，或 Redis 丢了去重键，摄入会把它当新消息处理。账本由 Storage Writer 在落库
 //! 的同一事务里写入，按 `(tenant_id, sender_id, conversation_id, client_msg_id)` 唯一，保留 7 天。发送前由
-//! [`crate::domain::model::LedgerLookbackPolicy`] 决定是否回查历史发送。发送后以同一身份核对消息行，确认 Persisted。
+//! [`crate::domain::aggregate::LedgerLookbackPolicy`] 决定是否回查历史发送。发送后以同一身份核对消息行，确认 Persisted。
 
-use crate::domain::model::SendAckDurability;
+use crate::domain::aggregate::SendAckDurability;
 use async_trait::async_trait;
 use flare_im_server_runtime::error::Result;
 
