@@ -108,7 +108,6 @@ impl PresenceWatcher for RedisPresenceWatcher {
         user_ids: &[String],
     ) -> Result<mpsc::Receiver<Result<PresenceChangeEvent>>> {
         let (tx, rx) = mpsc::channel(100);
-        let client = self.client.clone();
         let channel_prefix = format!("{PRESENCE_CHANNEL_PREFIX}:{tenant_id}:");
         let channels: Vec<String> = user_ids
             .iter()
@@ -117,34 +116,24 @@ impl PresenceWatcher for RedisPresenceWatcher {
             .map(|id| Self::presence_channel(tenant_id, id))
             .collect();
 
-        tokio::spawn(async move {
-            if channels.is_empty() {
-                return;
-            }
-            let mut pubsub = match client.get_async_pubsub().await {
-                Ok(pubsub) => pubsub,
-                Err(err) => {
-                    let _ = tx
-                        .send(Err(flare_im_server_runtime::error::FlareError::system(
-                            format!("redis pubsub: {err}"),
-                        )))
-                        .await;
-                    return;
-                }
-            };
-            for channel in &channels {
-                if let Err(err) = pubsub.subscribe(channel).await {
-                    let _ = tx
-                        .send(Err(flare_im_server_runtime::error::FlareError::system(
-                            format!("redis subscribe channel={channel}: {err}"),
-                        )))
-                        .await;
-                    return;
-                }
-            }
+        if channels.is_empty() {
+            return Ok(rx);
+        }
+        let redis_error = |error: redis::RedisError| {
+            flare_im_server_runtime::error::FlareError::system(format!("redis presence: {error}"))
+        };
+        let mut pubsub = self.client.get_async_pubsub().await.map_err(redis_error)?;
+        pubsub.subscribe(channels).await.map_err(redis_error)?;
 
+        tokio::spawn(async move {
             let mut messages = pubsub.on_message();
-            while let Some(msg) = messages.next().await {
+            loop {
+                let msg = tokio::select! {
+                    biased;
+                    _ = tx.closed() => break,
+                    msg = messages.next() => msg,
+                };
+                let Some(msg) = msg else { break };
                 let channel = msg.get_channel_name().to_string();
                 let Some(user_id) = channel.strip_prefix(&channel_prefix) else {
                     continue;
@@ -168,5 +157,64 @@ impl PresenceWatcher for RedisPresenceWatcher {
         });
 
         Ok(rx)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[tokio::test]
+    #[ignore = "requires an isolated Redis at FLARE_PRESENCE_TEST_REDIS_URL"]
+    async fn presence_subscription_is_ready_and_detaches_even_while_idle() {
+        let url = std::env::var("FLARE_PRESENCE_TEST_REDIS_URL").unwrap();
+        let client = Arc::new(redis::Client::open(url).unwrap());
+        let watcher = RedisPresenceWatcher::new(client.clone());
+        let mut events = watcher
+            .watch_presence("app-a", &["peer".into()])
+            .await
+            .unwrap();
+        let mut connection = client.get_multiplexed_async_connection().await.unwrap();
+        let payload = r#"{"online":true,"occurred_at":42}"#;
+        let other_app: u64 = redis::cmd("PUBLISH")
+            .arg("presence:app-b:peer")
+            .arg(payload)
+            .query_async(&mut connection)
+            .await
+            .unwrap();
+        let deliveries: u64 = redis::cmd("PUBLISH")
+            .arg("presence:app-a:peer")
+            .arg(payload)
+            .query_async(&mut connection)
+            .await
+            .unwrap();
+        assert_eq!(other_app, 0);
+        assert_eq!(deliveries, 1);
+        let seen = tokio::time::timeout(Duration::from_secs(1), events.recv())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert_eq!(seen.user_id, "peer");
+        assert!(seen.status.online);
+
+        drop(events);
+        tokio::time::timeout(Duration::from_secs(1), async {
+            loop {
+                let (_, subscribers): (String, u64) = redis::cmd("PUBSUB")
+                    .arg("NUMSUB")
+                    .arg("presence:app-a:peer")
+                    .query_async(&mut connection)
+                    .await
+                    .unwrap();
+                if subscribers == 0 {
+                    break;
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("idle subscription should close without another publish");
     }
 }

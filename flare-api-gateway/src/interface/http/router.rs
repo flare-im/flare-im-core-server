@@ -58,6 +58,7 @@ use flare_im_server_runtime::http::HttpApiError;
         presence_handler::list_user_devices,
         presence_handler::get_device,
         presence_handler::batch_get_user_presence,
+        presence_handler::watch_user_presence,
         presence_handler::kick_device,
         presence_handler::logout_presence,
         push_token_handler::register_push_token,
@@ -133,6 +134,8 @@ use flare_im_server_runtime::http::HttpApiError;
             super::presence_handler::ListUserDevicesHttpResponse,
             super::presence_handler::BatchGetUserPresenceHttpRequest,
             super::presence_handler::BatchGetUserPresenceHttpResponse,
+            super::presence_handler::WatchUserPresenceHttpRequest,
+            super::presence_handler::WatchUserPresenceHttpResponse,
             super::presence_handler::KickDeviceHttpRequest,
             super::presence_handler::KickDeviceHttpResponse,
             super::presence_handler::LogoutPresenceHttpRequest,
@@ -397,6 +400,7 @@ fn presence_routes(clients: &Arc<GrpcClients>) -> Router {
             "/users/batch",
             post(presence_handler::batch_get_user_presence),
         )
+        .route("/users/watch", post(presence_handler::watch_user_presence))
         .route("/devices/{device_id}", get(presence_handler::get_device))
         .route(
             "/devices/{device_id}/kick",

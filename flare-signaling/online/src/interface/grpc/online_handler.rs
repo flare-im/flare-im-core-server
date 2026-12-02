@@ -367,10 +367,14 @@ where
         let req = request.into_inner();
         let user_ids = req.user_ids;
 
-        if user_ids.is_empty() {
+        if !(1..=100).contains(&user_ids.len())
+            || user_ids
+                .iter()
+                .any(|id| id.trim().is_empty() || id.len() > 128)
+        {
             return Err(flare_err!(
                 flare_im_server_runtime::error::ErrorCode::InvalidParameter,
-                "user_ids is empty"
+                "expected 1 to 100 user ids of at most 128 bytes"
             )
             .into());
         }

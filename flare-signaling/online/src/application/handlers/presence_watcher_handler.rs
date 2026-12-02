@@ -49,7 +49,12 @@ impl<PW: PresenceWatcher + Send + Sync> OnlinePresenceWatcherHandler<PW> {
         let (stream_tx, stream_rx) = mpsc::channel(capacity);
         tokio::spawn(async move {
             loop {
-                match receiver.recv().await {
+                let event = tokio::select! {
+                    biased;
+                    _ = stream_tx.closed() => break,
+                    event = receiver.recv() => event,
+                };
+                match event {
                     Some(Ok(event)) => {
                         if stream_tx.send(on_event(event)).await.is_err() {
                             break;
@@ -64,5 +69,39 @@ impl<PW: PresenceWatcher + Send + Sync> OnlinePresenceWatcherHandler<PW> {
             }
         });
         Ok(stream_rx)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct IdleWatcher(tokio::sync::Mutex<Option<mpsc::Receiver<Result<PresenceChangeEvent>>>>);
+
+    impl PresenceWatcher for IdleWatcher {
+        async fn watch_presence(
+            &self,
+            _: &str,
+            _: &[String],
+        ) -> Result<mpsc::Receiver<Result<PresenceChangeEvent>>> {
+            Ok(self.0.lock().await.take().unwrap())
+        }
+    }
+
+    #[tokio::test]
+    async fn closing_the_output_releases_an_idle_source() {
+        let (source, receiver) = mpsc::channel(1);
+        let handler = OnlinePresenceWatcherHandler::new(Arc::new(IdleWatcher(
+            tokio::sync::Mutex::new(Some(receiver)),
+        )));
+        let output = handler
+            .watch_presence_mapped("app", &["peer".into()], 1, |_| (), |_| ())
+            .await
+            .unwrap();
+        assert!(!source.is_closed());
+        drop(output);
+        tokio::time::timeout(std::time::Duration::from_secs(1), source.closed())
+            .await
+            .unwrap();
     }
 }

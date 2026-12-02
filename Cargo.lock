@@ -2489,6 +2489,7 @@ dependencies = [
  "async-trait",
  "chrono",
  "dashmap",
+ "ed25519-dalek",
  "flare-grpc-proto",
  "flare-im-core-contracts",
  "flare-im-core-service-kit",

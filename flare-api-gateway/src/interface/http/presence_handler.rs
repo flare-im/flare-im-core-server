@@ -106,6 +106,20 @@ pub struct BatchGetUserPresenceHttpResponse {
     pub presences: HashMap<String, UserPresenceHttp>,
 }
 
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct WatchUserPresenceHttpRequest {
+    user_ids: Vec<String>,
+    cursor: Option<String>,
+}
+
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct WatchUserPresenceHttpResponse {
+    cursor: Option<String>,
+    presences: HashMap<String, UserPresenceHttp>,
+}
+
 /// 与本文件其它 HTTP DTO 一致使用 camelCase（SDK 发送 `conversationId`）；
 /// `conversation_id` 作为旧写法别名保留。
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
@@ -395,6 +409,75 @@ pub async fn batch_get_user_presence(
     )))
 }
 
+/// Wait for a change to the authenticated application's presence snapshot.
+#[utoipa::path(
+    post,
+    path = "/api/v1/presence/users/watch",
+    tag = "Presence",
+    request_body = WatchUserPresenceHttpRequest,
+    responses(
+        (status = 200, description = "Snapshot or idle timeout", body = ApiResponse<WatchUserPresenceHttpResponse>),
+        (status = 400, description = "Invalid users or cursor"),
+        (status = 503, description = "Online service unavailable"),
+    )
+)]
+pub async fn watch_user_presence(
+    headers: HeaderMap,
+    Extension(clients): Extension<Arc<GrpcClients>>,
+    Extension(principal): Extension<AuthenticatedPrincipal>,
+    Extension(signer): Extension<MessageContextSigner>,
+    Json(req): Json<WatchUserPresenceHttpRequest>,
+) -> Result<Json<ApiResponse<WatchUserPresenceHttpResponse>>> {
+    let token = signed_online_user(&principal, &signer)?;
+    let ctx = Ctx::from_headers(&headers);
+    let ids = validate_watch_request(&req)?;
+    let snapshot = clients
+        .watch_user_presence(&ctx, &token, ids, req.cursor.as_deref())
+        .await
+        .map_err(|error| downstream_failure("WATCH_USER_PRESENCE_FAILED", error))?;
+    let (cursor, presences) = snapshot.map_or_else(
+        || (None, HashMap::new()),
+        |snapshot| {
+            let presences = snapshot
+                .presence
+                .presences
+                .into_iter()
+                .map(|(user_id, presence)| (user_id, user_presence_to_http(presence)))
+                .collect();
+            (Some(snapshot.cursor), presences)
+        },
+    );
+    Ok(Json(ApiResponse::success(WatchUserPresenceHttpResponse {
+        cursor,
+        presences,
+    })))
+}
+
+fn validate_watch_request(req: &WatchUserPresenceHttpRequest) -> Result<Vec<String>> {
+    const MAX_WATCH_USERS: usize = 100;
+    if req.user_ids.len() > MAX_WATCH_USERS {
+        return Err(GatewayError::bad_request(
+            "INVALID_PRESENCE_WATCH",
+            "at most 100 user ids may be watched",
+        ));
+    }
+    let mut ids: Vec<_> = req.user_ids.iter().map(|id| id.trim()).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    if ids.is_empty()
+        || ids.iter().any(|id| id.is_empty() || id.len() > 128)
+        || req.cursor.as_ref().is_some_and(|cursor| {
+            cursor.len() != 64 || !cursor.bytes().all(|byte| byte.is_ascii_hexdigit())
+        })
+    {
+        return Err(GatewayError::bad_request(
+            "INVALID_PRESENCE_WATCH",
+            "expected 1 to 100 user ids and an optional presence cursor",
+        ));
+    }
+    Ok(ids.into_iter().map(str::to_owned).collect())
+}
+
 /// 登出当前 Online 会话（需认证上下文 user_id + conversation_id）
 #[utoipa::path(
     post,
@@ -516,6 +599,20 @@ pub async fn kick_device(
 mod tests {
     use super::*;
     use flare_grpc_proto::signaling::online::{DeviceInfo, UserPresence};
+
+    #[test]
+    fn watch_inputs_are_canonical_and_bounded() {
+        let mut input = WatchUserPresenceHttpRequest {
+            user_ids: vec![" b ".into(), "a".into(), "b".into()],
+            cursor: Some("a".repeat(64)),
+        };
+        assert_eq!(validate_watch_request(&input).unwrap(), ["a", "b"]);
+        input.cursor = Some("unexpected".into());
+        assert!(validate_watch_request(&input).is_err());
+        input.cursor = None;
+        input.user_ids = (0..101).map(|i| i.to_string()).collect();
+        assert!(validate_watch_request(&input).is_err());
+    }
 
     #[test]
     fn user_presence_to_http_maps_online_status() {
