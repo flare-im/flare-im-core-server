@@ -258,7 +258,7 @@ pub async fn dispatch_admin(
             AdminCall::Dispatch => op.mode == OperationMode::Command,
         })
         .ok_or_else(|| denied("operation is not an admin operation of this kind"))?;
-    let scope = admin_scope(staff, declared, snapshot.organization_id.as_deref())?;
+    let scope = admin_scope(staff, declared, snapshot.tenant_id.as_deref())?;
     let audit_target = audit_target(declared, &request.input);
     let permission = required_staff_permission(staff, manifest, declared, &request.operation)?;
     let operation = manifest
@@ -405,35 +405,35 @@ async fn call_admin_plugin(
     .and_then(|answer| answer)
 }
 
-/// The scope the staff ticket carries: an application operation refuses an organization scope,
-/// an organization operation needs the signed scope of the organization owning the application.
+/// The scope the staff ticket carries: an application operation refuses an tenant scope,
+/// an tenant operation needs the signed scope of the tenant owning the application.
 fn admin_scope(
     staff: &VerifiedStaff,
     declared: &flare_im_core_capability_core::plugin::admin::AdminOperation,
-    application_organization: Option<&str>,
+    application_tenant: Option<&str>,
 ) -> Result<flare_im_core_capability_core::plugin::invocation::PluginAdminScope> {
     Ok(match declared.scope {
         flare_im_core_capability_core::plugin::admin::AdminOperationScope::Application => {
-            if staff.organization_scope.is_some() {
-                return Err(denied("application operation refuses organization scope"));
+            if staff.tenant_scope.is_some() {
+                return Err(denied("application operation refuses tenant scope"));
             }
             flare_im_core_capability_core::plugin::invocation::PluginAdminScope::Application
         }
-        flare_im_core_capability_core::plugin::admin::AdminOperationScope::Organization => {
-            let organization = staff
-                .organization_scope
+        flare_im_core_capability_core::plugin::admin::AdminOperationScope::Tenant => {
+            let tenant = staff
+                .tenant_scope
                 .as_deref()
-                .ok_or_else(|| denied("organization operation needs explicit signed scope"))?;
-            if application_organization != Some(organization)
+                .ok_or_else(|| denied("tenant operation needs explicit signed scope"))?;
+            if application_tenant != Some(tenant)
                 || staff
-                    .org_id
+                    .tenant_id
                     .as_deref()
-                    .is_some_and(|member| member != organization)
+                    .is_some_and(|member| member != tenant)
             {
-                return Err(denied("organization scope does not own this application"));
+                return Err(denied("tenant scope does not own this application"));
             }
-            flare_im_core_capability_core::plugin::invocation::PluginAdminScope::Organization {
-                organization_id: organization.into(),
+            flare_im_core_capability_core::plugin::invocation::PluginAdminScope::Tenant {
+                tenant_id: tenant.into(),
             }
         }
     })
@@ -504,7 +504,7 @@ fn staff_claims(
         grant_revision: projected.grant.revision,
         configuration_digest: projected.configuration_digest.clone(),
         staff_id: staff.actor_id.clone(),
-        org_id: staff.org_id.clone(),
+        tenant_id: staff.tenant_id.clone(),
         permission,
         operation: operation.to_owned(),
         request_id: staff.request_id.clone(),

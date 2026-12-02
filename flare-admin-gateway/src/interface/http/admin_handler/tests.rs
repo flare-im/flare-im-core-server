@@ -27,11 +27,11 @@ fn admin_capabilities_expose_api_boundaries_without_admin_console() {
             .any(|endpoint| endpoint.path == "/api/v1/admin/auth/check")
     );
     assert_eq!(
-        capabilities.organization_policy.status,
+        capabilities.tenant_policy.status,
         EnterprisePolicyStatus::ExternalPolicyRequired
     );
     assert_eq!(
-        capabilities.organization_policy.authority,
+        capabilities.tenant_policy.authority,
         EnterprisePolicyAuthority::BusinessAdminIdentityProvider
     );
     assert_eq!(

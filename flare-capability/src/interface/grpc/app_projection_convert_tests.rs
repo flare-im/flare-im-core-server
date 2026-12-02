@@ -1,9 +1,9 @@
 use super::*;
-use flare_grpc_proto::control::{CoreQuota, AppQuota as ProtoQuota};
+use flare_grpc_proto::control::{AppQuota as ProtoQuota, CoreQuota};
 
 fn upsert() -> AppProjectionUpsert {
     AppProjectionUpsert {
-        organization_id: Default::default(),
+        tenant_id: Default::default(),
         app_id: "acme".to_string(),
         name: " Acme ".to_string(),
         status: i32::from(ProtoStatus::Active),

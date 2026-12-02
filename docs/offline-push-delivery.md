@@ -114,7 +114,7 @@ rejects missing/invalid/expired snapshots without stale/static/cross-app fallbac
 has a two-second file-read budget and try-lock admission. Explicitly disabled providers
 intentionally do not send; a registered provider absent from configuration remains an error.
 The file remains private and read-only to Core; any trusted producer can implement this
-contract. There is **no dependency on Platform, staff roles, organizations or its SQL/API**.
+contract. There is **no dependency on Platform, staff roles, tenants or its SQL/API**.
 
 Core's default service Hook profiles likewise remain empty/business-neutral. Product
 deployments must supply their own policy profile explicitly. End-to-end product acceptance

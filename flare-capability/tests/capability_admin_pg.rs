@@ -13,7 +13,7 @@ use flare_capability::domain::write_repo::AppProjectionRepository;
 use flare_capability::infrastructure::postgres_read::capability_policy::PostgresCapabilityPolicy;
 use flare_capability::infrastructure::postgres_write::app_projection::PostgresAppProjectionRepository;
 use flare_grpc_proto::control::AppStatus as ProtoStatus;
-use flare_grpc_proto::control::{CoreQuota, AppProjectionUpsert, AppQuota as ProtoQuota};
+use flare_grpc_proto::control::{AppProjectionUpsert, AppQuota as ProtoQuota, CoreQuota};
 use flare_im_core_contracts::domain::app::AppStatus;
 use sqlx::postgres::PgPoolOptions;
 
@@ -40,16 +40,10 @@ async fn app_runtime_and_switches_read_back_per_app() {
     let projection = PostgresAppProjectionRepository::new(Arc::clone(&pool));
     let policy = PostgresCapabilityPolicy::new(Arc::clone(&pool));
 
-    assert!(
-        projection
-            .app_runtime(&app_a)
-            .await
-            .unwrap()
-            .is_none()
-    );
+    assert!(projection.app_runtime(&app_a).await.unwrap().is_none());
 
     let record = AppProjectionRecord::try_from(&AppProjectionUpsert {
-        organization_id: Default::default(),
+        tenant_id: Default::default(),
         app_id: app_a.clone(),
         name: "App A".to_string(),
         status: ProtoStatus::Suspended as i32,
@@ -80,13 +74,7 @@ async fn app_runtime_and_switches_read_back_per_app() {
     assert_eq!(settings["locale"], "zh-CN");
     assert!(view.projected_at.is_some());
     // 别的应用读不到这一行。
-    assert!(
-        projection
-            .app_runtime(&app_b)
-            .await
-            .unwrap()
-            .is_none()
-    );
+    assert!(projection.app_runtime(&app_b).await.unwrap().is_none());
 
     policy
         .set_app_capability(&app_a, "example.poll", true)
@@ -113,17 +101,8 @@ async fn app_runtime_and_switches_read_back_per_app() {
         ]
     );
     assert!(switches.iter().all(|s| s.updated_at.is_some()));
-    assert_eq!(
-        policy.list_app_switches(&app_b).await.unwrap().len(),
-        1
-    );
-    assert!(
-        policy
-            .list_app_switches(&app())
-            .await
-            .unwrap()
-            .is_empty()
-    );
+    assert_eq!(policy.list_app_switches(&app_b).await.unwrap().len(), 1);
+    assert!(policy.list_app_switches(&app()).await.unwrap().is_empty());
 
     for app in [&app_a, &app_b] {
         sqlx::query("DELETE FROM capability_app_switches WHERE app_id = $1")
@@ -180,10 +159,7 @@ async fn a_plugin_prefix_switch_stops_all_its_operations() {
         "example.poll.a.b",
     ] {
         assert!(
-            policy
-                .ensure_not_suspended(&app_a, stopped)
-                .await
-                .is_err(),
+            policy.ensure_not_suspended(&app_a, stopped).await.is_err(),
             "{stopped}"
         );
     }

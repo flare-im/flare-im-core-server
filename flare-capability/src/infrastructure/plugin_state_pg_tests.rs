@@ -248,7 +248,7 @@ async fn store_projection(pool: &sqlx::PgPool, snapshot: &PluginRuntimeSnapshot)
     .unwrap();
     let projection = PluginProjection {
         app_id: snapshot.app_id.clone(),
-        organization_id: snapshot.organization_id.clone(),
+        tenant_id: snapshot.tenant_id.clone(),
         version: snapshot.version,
         issued_at_ms: snapshot.issued_at_ms,
         valid_until_ms: snapshot.valid_until_ms,
@@ -424,12 +424,7 @@ async fn two_voters_publish_a_third_member_receives_and_offline_sync_converges()
     late.conversation_seq = 4;
     late.event_id = "late".into();
     topics
-        .publish_event(
-            &verified_publisher_context(APP),
-            late,
-            vec![],
-            GROUP.into(),
-        )
+        .publish_event(&verified_publisher_context(APP), late, vec![], GROUP.into())
         .await
         .unwrap();
 

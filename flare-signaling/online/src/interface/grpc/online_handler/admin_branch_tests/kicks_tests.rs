@@ -204,7 +204,7 @@ pub(super) async fn identity_revocation_is_owner_only_and_uses_the_verified_app(
             SignedContextIdentity::new(kind, actor, app, "owned-revocation").with_roles(roles);
         let identity = if kind == SignedActorType::Staff {
             identity.with_staff_grant(
-                Some("org-a".into()),
+                Some("tenant-a".into()),
                 Some("im:users:reset-password".into()),
                 1,
             )
@@ -233,13 +233,7 @@ pub(super) async fn identity_revocation_is_owner_only_and_uses_the_verified_app(
     ] {
         assert!(
             online
-                .handle_revoke_identity_sessions(call(
-                    kind,
-                    actor,
-                    roles,
-                    "app-a",
-                    input.clone()
-                ))
+                .handle_revoke_identity_sessions(call(kind, actor, roles, "app-a", input.clone()))
                 .await
                 .is_err()
         );

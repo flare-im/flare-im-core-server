@@ -50,7 +50,7 @@ fn admin_query(proofs: &[&str]) -> (Request<GenericRequest>, SignedContextVerifi
         READ,
         Some("ticket-42 spam cleanup"),
         "admin-req-1",
-        Some("org-1"),
+        Some("tenant-1"),
         None,
     );
     let body = serde_json::json!({

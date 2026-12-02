@@ -94,7 +94,7 @@ pub struct AppPluginState {
     pub runtime_attempts: i32,
     pub runtime_next_attempt_ms: i64,
     pub runtime_enabled_digest: Option<String>,
-    pub organization_id: String,
+    pub tenant_id: String,
     pub lifecycle: StateLifecycle,
     pub suspended: bool,
     pub owned: bool,
@@ -142,7 +142,7 @@ impl AppPluginState {
         if advanced || self.lifecycle != StateLifecycle::Failed {
             self.lifecycle = binding.lifecycle.into();
         }
-        self.organization_id = binding.organization_id.clone();
+        self.tenant_id = binding.tenant_id.clone();
         self.suspended = binding.suspended;
         self.owned = binding.owned;
         self.offline_hold = binding.hold;
@@ -215,7 +215,7 @@ impl DesiredAppState {
                 runtime_attempts: 0,
                 runtime_next_attempt_ms: 0,
                 runtime_enabled_digest: None,
-                organization_id: String::new(),
+                tenant_id: String::new(),
                 lifecycle: StateLifecycle::Pending,
                 suspended: false,
                 owned: false,
@@ -365,7 +365,7 @@ mod tests {
             plugin_id: "p".into(),
             plugin_version: "1.0.0".into(),
             manifest_digest: "sha256:x".into(),
-            organization_id: "101".into(),
+            tenant_id: "101".into(),
             revision,
             lifecycle: BindingLifecycle::Installed,
             enabled: false,

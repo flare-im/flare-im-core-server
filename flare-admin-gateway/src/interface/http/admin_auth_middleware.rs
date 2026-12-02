@@ -386,9 +386,9 @@ mod tests {
         )
     }
 
-    fn identity(app: &str, permission: &str, org_id: Option<&str>) -> SignedContextIdentity {
+    fn identity(app: &str, permission: &str, tenant_id: Option<&str>) -> SignedContextIdentity {
         SignedContextIdentity::new(SignedActorType::Staff, "employee-1", app, "req-1")
-            .with_staff_grant(org_id.map(str::to_owned), Some(permission.to_owned()), 1)
+            .with_staff_grant(tenant_id.map(str::to_owned), Some(permission.to_owned()), 1)
     }
 
     fn headers_with(token: &str) -> HeaderMap {
@@ -516,10 +516,10 @@ mod tests {
         );
     }
 
-    fn staff_with(permission: &str, org_id: Option<&str>) -> VerifiedStaff {
+    fn staff_with(permission: &str, tenant_id: Option<&str>) -> VerifiedStaff {
         let (gateway, _, verifier) = keys();
         let token = gateway
-            .sign(&identity("app-a", permission, org_id))
+            .sign(&identity("app-a", permission, tenant_id))
             .unwrap();
         verified_staff(&verifier, &headers_with(&token)).unwrap()
     }
@@ -527,7 +527,7 @@ mod tests {
     #[test]
     fn the_route_table_and_the_signed_permission_decide() {
         let headers = HeaderMap::new();
-        let staff = staff_with("core:messages:read", Some("org-1"));
+        let staff = staff_with("core:messages:read", Some("tenant-1"));
         let route =
             authorize_admin_request(&Method::GET, "/messages/m1", &headers, &staff).unwrap();
         assert_eq!(route.permission, "core:messages:read");
@@ -561,7 +561,7 @@ mod tests {
 
     #[test]
     fn write_routes_require_audit_context_and_platform_routes_platform_staff() {
-        let staff = staff_with("core:users:kick", Some("org-1"));
+        let staff = staff_with("core:users:kick", Some("tenant-1"));
         let mut headers = HeaderMap::new();
         assert_eq!(
             status_of(
@@ -598,18 +598,18 @@ mod tests {
         headers.insert(keys::ACTOR_ID, HeaderValue::from_static("attacker"));
         assert!(authorize_admin_request(&Method::POST, "/users/u1/kick", &headers, &staff).is_ok());
 
-        // A platform route: organization staff are refused even with the code.
+        // A platform route: tenant staff are refused even with the code.
         let mut write_headers = HeaderMap::new();
         write_headers.insert(AUDIT_REASON_HEADER, HeaderValue::from_static("ops-audit"));
         write_headers.insert(IDEMPOTENCY_KEY_HEADER, HeaderValue::from_static("idem-1"));
-        let org_staff = staff_with("core:plugins:platform:write", Some("org-1"));
+        let tenant_staff = staff_with("core:plugins:platform:write", Some("tenant-1"));
         assert_eq!(
             status_of(
                 &authorize_admin_request(
                     &Method::POST,
                     "/platform/plugin-registry/versions",
                     &write_headers,
-                    &org_staff
+                    &tenant_staff
                 )
                 .unwrap_err()
             ),

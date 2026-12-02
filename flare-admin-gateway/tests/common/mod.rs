@@ -33,21 +33,21 @@ use flare_grpc_proto::capability::capability_service_server::{
     CapabilityService, CapabilityServiceServer,
 };
 use flare_grpc_proto::capability::{
-    CapabilityDescriptor, CreateHookConfigRequest, CreateHookConfigResponse,
+    AppCapabilitySwitch, CapabilityDescriptor, CreateHookConfigRequest, CreateHookConfigResponse,
     DeleteHookConfigRequest, DeleteHookConfigResponse, DeploymentHook, DispatchCapabilityRequest,
-    DispatchCapabilityResponse, GenericRequest, GenericResponse, GetHookConfigRequest,
-    GetHookConfigResponse, GetHookStatisticsRequest, GetHookStatisticsResponse,
-    GetAppRuntimeRequest, GetAppRuntimeResponse, HookConfig, HookExecution, HookPointEntry,
-    HookProfile, HookStatistics, HookTransport, ListCapabilitiesRequest, ListCapabilitiesResponse,
+    DispatchCapabilityResponse, GenericRequest, GenericResponse, GetAppRuntimeRequest,
+    GetAppRuntimeResponse, GetHookConfigRequest, GetHookConfigResponse, GetHookStatisticsRequest,
+    GetHookStatisticsResponse, HookConfig, HookExecution, HookPointEntry, HookProfile,
+    HookStatistics, HookTransport, ListAppCapabilitySwitchesRequest,
+    ListAppCapabilitySwitchesResponse, ListCapabilitiesRequest, ListCapabilitiesResponse,
     ListHookConfigsRequest, ListHookConfigsResponse, ListHookPointsResponse,
     ListHookProfilesResponse, ListRegisteredPluginsRequest, ListRegisteredPluginsResponse,
-    ListAppCapabilitySwitchesRequest, ListAppCapabilitySwitchesResponse,
     QueryHookExecutionsRequest, QueryHookExecutionsResponse, RegisteredPluginInstance,
-    SetHookStatusRequest, SetHookStatusResponse, SetAppCapabilitySwitchRequest,
-    SetAppCapabilitySwitchResponse, AppCapabilitySwitch, TestHookConfigRequest,
-    TestHookConfigResponse, UpdateHookConfigRequest, UpdateHookConfigResponse,
+    SetAppCapabilitySwitchRequest, SetAppCapabilitySwitchResponse, SetHookStatusRequest,
+    SetHookStatusResponse, TestHookConfigRequest, TestHookConfigResponse, UpdateHookConfigRequest,
+    UpdateHookConfigResponse,
 };
-use flare_grpc_proto::control::{CoreQuota, AppQuota, AppStatus};
+use flare_grpc_proto::control::{AppQuota, AppStatus, CoreQuota};
 use flare_grpc_proto::conversation::conversation_admin_service_server::{
     ConversationAdminService, ConversationAdminServiceServer,
 };
@@ -77,8 +77,9 @@ use flare_im_core_service_kit::staff_context::{
 };
 use flare_im_server_runtime::auth::core_admin;
 use flare_im_server_runtime::auth::core_admin::permission::{
-    CAPABILITIES_READ, CAPABILITIES_WRITE, CONVERSATIONS_READ, HOOKS_PLATFORM_WRITE, HOOKS_READ,
-    HOOKS_WRITE, PLUGINS_READ, PLUGINS_WRITE, APP_KICK, APP_READ, USERS_KICK, USERS_READ,
+    APP_KICK, APP_READ, CAPABILITIES_READ, CAPABILITIES_WRITE, CONVERSATIONS_READ,
+    HOOKS_PLATFORM_WRITE, HOOKS_READ, HOOKS_WRITE, PLUGINS_READ, PLUGINS_WRITE, USERS_KICK,
+    USERS_READ,
 };
 use flare_im_server_runtime::auth::kid;
 use flare_im_server_runtime::{
@@ -709,10 +710,7 @@ impl CapabilityService for Fakes {
         request: GrpcRequest<ListRegisteredPluginsRequest>,
     ) -> Result<GrpcResponse<ListRegisteredPluginsResponse>, Status> {
         let r = request.get_ref().clone();
-        let summary = format!(
-            "app_id={} capability_id={}",
-            r.app_id, r.capability_id
-        );
+        let summary = format!("app_id={} capability_id={}", r.app_id, r.capability_id);
         self.recorder
             .record("ListRegisteredPlugins", &request, summary);
         self.gate_plugins(&request, PLUGINS_READ, &r.app_id)?;
@@ -1085,18 +1083,22 @@ impl Gateway {
 
     fn identity(subject: &str, app: &str, permission: &str) -> SignedContextIdentity {
         SignedContextIdentity::new(SignedActorType::Staff, subject, app, "req-staff-1")
-            .with_staff_grant(Some("org-1".to_string()), Some(permission.to_string()), 3)
+            .with_staff_grant(
+                Some("tenant-1".to_string()),
+                Some(permission.to_string()),
+                3,
+            )
             .with_trace_id("trace-staff-1")
     }
 
-    /// An organization staff context for `app` carrying `permission`.
+    /// An tenant staff context for `app` carrying `permission`.
     pub fn staff_token(&self, subject: &str, app: &str, permission: &str) -> String {
         self.signer
             .sign(&Self::identity(subject, app, permission))
             .unwrap()
     }
 
-    /// A platform staff context (no organization) for `app` carrying `permission`.
+    /// A platform staff context (no tenant) for `app` carrying `permission`.
     pub fn platform_staff_token(&self, subject: &str, app: &str, permission: &str) -> String {
         self.signer
             .sign(
@@ -1136,13 +1138,13 @@ impl Gateway {
             .unwrap()
     }
 
-    /// An organization staff context for `app` with no permission claim at all: it verifies,
+    /// An tenant staff context for `app` with no permission claim at all: it verifies,
     /// but no route's code matches it.
     pub fn staff_token_without_permission(&self, subject: &str, app: &str) -> String {
         self.signer
             .sign(
                 &SignedContextIdentity::new(SignedActorType::Staff, subject, app, "req-staff-1")
-                    .with_staff_grant(Some("org-1".to_string()), None, 3)
+                    .with_staff_grant(Some("tenant-1".to_string()), None, 3)
                     .with_trace_id("trace-staff-1"),
             )
             .unwrap()

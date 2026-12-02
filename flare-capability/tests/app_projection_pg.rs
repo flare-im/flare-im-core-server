@@ -16,9 +16,9 @@ use flare_capability::domain::aggregate::AppProjectionRecord;
 use flare_capability::domain::write_repo::AppProjectionRepository;
 use flare_capability::infrastructure::postgres_write::app_projection::PostgresAppProjectionRepository;
 use flare_grpc_proto::control::AppStatus as ProtoStatus;
-use flare_grpc_proto::control::{CoreQuota, AppProjectionUpsert, AppQuota as ProtoQuota};
+use flare_grpc_proto::control::{AppProjectionUpsert, AppQuota as ProtoQuota, CoreQuota};
 use flare_im_core_contracts::domain::app::AppStatus;
-use flare_im_core_service_kit::app_runtime::{PgAppRuntimeSource, AppRuntimeSource};
+use flare_im_core_service_kit::app_runtime::{AppRuntimeSource, PgAppRuntimeSource};
 use sqlx::postgres::PgPoolOptions;
 
 const ENV_DATABASE_URL: &str = "FLARE_CORE_APP_TEST_DATABASE_URL";
@@ -34,14 +34,9 @@ async fn pool() -> sqlx::PgPool {
         .expect("connect app test database")
 }
 
-fn upsert(
-    app: &str,
-    status: ProtoStatus,
-    version: u64,
-    send_qps: u32,
-) -> AppProjectionRecord {
+fn upsert(app: &str, status: ProtoStatus, version: u64, send_qps: u32) -> AppProjectionRecord {
     AppProjectionRecord::try_from(&AppProjectionUpsert {
-        organization_id: Default::default(),
+        tenant_id: Default::default(),
         app_id: app.to_string(),
         name: format!("app {app}"),
         status: status as i32,

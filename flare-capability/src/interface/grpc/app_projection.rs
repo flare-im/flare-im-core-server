@@ -17,9 +17,9 @@ use std::sync::Arc;
 
 use flare_grpc_proto::control::app_projection_service_server::AppProjectionService;
 use flare_grpc_proto::control::{
-    ClientPolicyUpsert, CredentialsProjectionUpsert, FeatureFlagsProjectionUpsert,
-    GetVersionsRequest, ProjectionAck, ProjectionVersions, RoleBundleProjectionUpsert,
-    AppProjectionUpsert, AppVersions,
+    AppProjectionUpsert, AppVersions, ClientPolicyUpsert, CredentialsProjectionUpsert,
+    FeatureFlagsProjectionUpsert, GetVersionsRequest, ProjectionAck, ProjectionVersions,
+    RoleBundleProjectionUpsert,
 };
 use flare_im_core_contracts::domain::app::{ClientBuildPolicy, ClientBuildRange};
 use flare_im_core_service_kit::control_auth::{
@@ -31,10 +31,10 @@ use flare_im_server_runtime::auth::credential_snapshot::{
 use flare_im_server_runtime::error::grpc::IntoGrpc;
 use tonic::{Request, Response, Status};
 
-use crate::application::commands::{apply_client_policy, apply_app_projection};
+use crate::application::commands::{apply_app_projection, apply_client_policy};
 use crate::application::handlers::command::plugin_reconcile::ReconcileSignal;
 use crate::application::queries::app_projection_versions;
-use crate::domain::aggregate::{ClientPolicyRecord, AppProjectionRecord};
+use crate::domain::aggregate::{AppProjectionRecord, ClientPolicyRecord};
 use crate::domain::ports::app_notice::AppNotices;
 use crate::domain::write_repo::AppProjectionRepository;
 use flare_im_core_service_kit::app_notice::PLUGIN_CATALOG_TOPIC;
@@ -143,9 +143,7 @@ impl<R: AppProjectionRepository + 'static> Clone for AppProjectionGrpcServer<R> 
 }
 
 #[tonic::async_trait]
-impl<R: AppProjectionRepository + 'static> AppProjectionService
-    for AppProjectionGrpcServer<R>
-{
+impl<R: AppProjectionRepository + 'static> AppProjectionService for AppProjectionGrpcServer<R> {
     async fn upsert_plugins(
         &self,
         request: Request<flare_grpc_proto::control::PluginsProjectionUpsert>,
@@ -474,7 +472,7 @@ mod tests {
 
     fn upsert(app: &str, status: ProtoStatus, version: u64) -> AppProjectionUpsert {
         AppProjectionUpsert {
-            organization_id: Default::default(),
+            tenant_id: Default::default(),
             app_id: app.to_string(),
             name: app.to_string(),
             status: status as i32,
@@ -542,7 +540,7 @@ mod tests {
             app_id: "app-a".into(),
             version,
             snapshot_json: serde_json::to_vec(&PluginProjection {
-                organization_id: Some("org-1".into()),
+                tenant_id: Some("tenant-1".into()),
                 app_id: "app-a".into(),
                 version,
                 issued_at_ms: now,
@@ -578,7 +576,7 @@ mod tests {
         let (_, server) = server();
         let now = chrono::Utc::now().timestamp_millis();
         let snapshot = PluginProjection {
-            organization_id: Some("org-1".into()),
+            tenant_id: Some("tenant-1".into()),
             app_id: "app-a".into(),
             version: 17,
             issued_at_ms: now,
@@ -955,12 +953,7 @@ mod tests {
             .unwrap();
 
         let all = server
-            .get_versions(authed(
-                GetVersionsRequest {
-                    app_ids: vec![],
-                },
-                "*",
-            ))
+            .get_versions(authed(GetVersionsRequest { app_ids: vec![] }, "*"))
             .await
             .unwrap()
             .into_inner()

@@ -25,7 +25,7 @@ fn is_invalid_argument(error: &CapabilityError) -> bool {
 fn snapshot(app: &str, version: u64) -> PluginRuntimeSnapshot {
     PluginRuntimeSnapshot {
         app_id: app.into(),
-        organization_id: None,
+        tenant_id: None,
         version,
         issued_at_ms: 0,
         valid_until_ms: 0,

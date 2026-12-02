@@ -70,7 +70,7 @@ fn a_host_refusal_keeps_its_reason_and_an_unknown_outcome_stays_retryable() {
 #[test]
 fn an_answer_for_another_state_is_not_an_acknowledgement() {
     let delivery = AppDelivery {
-        organization_id: "101".into(),
+        tenant_id: "101".into(),
         deployment_id: "d1".into(),
         app_id: "201".into(),
         grant_id: "b1".into(),
@@ -112,7 +112,7 @@ fn a_migration_disable_carries_the_approved_set_of_its_revision() {
     }
     .applied_to(None)
     .unwrap();
-    state.organization_id = "101".into();
+    state.tenant_id = "101".into();
     state.lifecycle = StateLifecycle::Installed;
     state.approved = ApprovedGrant {
         operations: ["poll.vote".to_owned()].into(),

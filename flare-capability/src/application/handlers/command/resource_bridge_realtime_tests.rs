@@ -52,7 +52,7 @@ fn snapshot() -> PluginRuntimeSnapshot {
     let digest = digest_bytes(raw.as_bytes());
     let now = chrono::Utc::now().timestamp_millis();
     PluginRuntimeSnapshot {
-        organization_id: Some("org-1".into()),
+        tenant_id: Some("tenant-1".into()),
         app_id: "app-a".into(),
         version: 3,
         issued_at_ms: now,
@@ -423,7 +423,7 @@ async fn a_staff_ticket_cannot_deliver() {
                 grant_revision,
                 configuration_digest: config,
                 staff_id: "staff-7".into(),
-                org_id: None,
+                tenant_id: None,
                 permission: "plugin:example.poll:manage".into(),
                 operation: "example.poll.end".into(),
                 request_id: "req-1".into(),

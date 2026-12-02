@@ -132,7 +132,7 @@ pub(super) async fn device_listing_also_admits_the_whole_user_kick_code() {
         .unwrap()
         .sign(
             &SignedContextIdentity::new(SignedActorType::Staff, "employee-1", "app-b", "r")
-                .with_staff_grant(Some("org-1".into()), None, 2),
+                .with_staff_grant(Some("tenant-1".into()), None, 2),
         )
         .unwrap();
     assert_eq!(

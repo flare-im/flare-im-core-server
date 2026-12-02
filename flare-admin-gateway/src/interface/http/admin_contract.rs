@@ -86,7 +86,7 @@ pub struct AdminCapabilitiesResponse {
     pub required_scopes: Vec<String>,
     pub required_headers: AdminRequiredHeaders,
     pub endpoints: Vec<AdminEndpointDescriptor>,
-    pub organization_policy: AdminOrganizationPolicyDescriptor,
+    pub tenant_policy: AdminTenantPolicyDescriptor,
     pub data_residency_policy: AdminDataResidencyPolicyDescriptor,
     pub retention_legal_policy: AdminRetentionLegalPolicyDescriptor,
 }
@@ -118,10 +118,10 @@ pub enum EnterprisePolicyStatus {
 }
 
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
-pub struct AdminOrganizationPolicyDescriptor {
+pub struct AdminTenantPolicyDescriptor {
     pub status: EnterprisePolicyStatus,
     pub authority: EnterprisePolicyAuthority,
-    pub required_role_sources: Vec<OrganizationRoleSource>,
+    pub required_role_sources: Vec<TenantRoleSource>,
     pub protected_operations: Vec<EnterpriseProtectedOperation>,
 }
 
@@ -154,7 +154,7 @@ pub enum EnterprisePolicyAuthority {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
-pub enum OrganizationRoleSource {
+pub enum TenantRoleSource {
     OperatorIdentityLifecycle,
     BusinessRolesAndApprovalFlows,
 }
@@ -201,12 +201,12 @@ pub fn build_admin_capabilities() -> AdminCapabilitiesResponse {
         .into_iter()
         .flatten()
         .collect(),
-        organization_policy: AdminOrganizationPolicyDescriptor {
+        tenant_policy: AdminTenantPolicyDescriptor {
             status: EnterprisePolicyStatus::ExternalPolicyRequired,
             authority: EnterprisePolicyAuthority::BusinessAdminIdentityProvider,
             required_role_sources: vec![
-                OrganizationRoleSource::OperatorIdentityLifecycle,
-                OrganizationRoleSource::BusinessRolesAndApprovalFlows,
+                TenantRoleSource::OperatorIdentityLifecycle,
+                TenantRoleSource::BusinessRolesAndApprovalFlows,
             ],
             protected_operations: vec![
                 EnterpriseProtectedOperation::AdminMessageExport,

@@ -86,8 +86,7 @@ fn validate_push_producer_claims(claims: &SignedContextClaims) -> Result<(), Sta
     if claims.actor_type != SignedActorType::Service
         || claims.actor_id != "flare-push-worker"
         || !flare_im_core_contracts::domain::app::is_valid_app_id(&claims.app_id)
-        || flare_im_core_contracts::app::normalize_app_id(&claims.app_id)
-            != claims.app_id
+        || flare_im_core_contracts::app::normalize_app_id(&claims.app_id) != claims.app_id
     {
         return Err(Status::permission_denied(
             "gateway push producer not permitted",
@@ -160,8 +159,7 @@ fn validate_realtime_relay_body(
         || claims.credential_id.as_deref() != Some("signaling-gateway")
         || claims.actor_id.is_empty()
         || !flare_im_core_contracts::domain::app::is_valid_app_id(&claims.app_id)
-        || flare_im_core_contracts::app::normalize_app_id(&claims.app_id)
-            != claims.app_id
+        || flare_im_core_contracts::app::normalize_app_id(&claims.app_id) != claims.app_id
     {
         return Err(Status::permission_denied(
             "gateway relay identity not permitted",
@@ -472,8 +470,7 @@ impl AccessGatewayService for AccessGatewayHandler {
             .and_then(|marker| marker.claims())
             .ok_or_else(|| Status::unauthenticated("signed gateway identity required"))?;
         if !flare_im_core_contracts::domain::app::is_valid_app_id(&claims.app_id)
-            || claims.app_id
-                != flare_im_core_contracts::app::normalize_app_id(&claims.app_id)
+            || claims.app_id != flare_im_core_contracts::app::normalize_app_id(&claims.app_id)
             || (claims.actor_type == SignedActorType::User
                 && claims.actor_id != request.get_ref().user_id)
             || (claims.actor_type != SignedActorType::User
@@ -541,8 +538,8 @@ mod realtime_relay_tests {
             roles: Vec::new(),
             credential_id: Some("signaling-gateway".into()),
             request_id: crate::domain::ports::relay_body_request_id("same", &body("same").packet),
-            org_id: None,
-            organization_scope: None,
+            tenant_id: None,
+            tenant_scope: None,
             permission: None,
             perm_version: None,
             trace_id: None,

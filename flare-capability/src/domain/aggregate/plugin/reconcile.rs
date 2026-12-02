@@ -100,7 +100,7 @@ impl Outcome {
 /// configuration in the clear.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AppDelivery {
-    pub organization_id: String,
+    pub tenant_id: String,
     pub deployment_id: String,
     pub app_id: String,
     pub grant_id: String,
@@ -224,7 +224,7 @@ impl ReconcileRow {
             return None;
         }
         Some(AppDelivery {
-            organization_id: state.organization_id.clone(),
+            tenant_id: state.tenant_id.clone(),
             deployment_id: deployment_id.to_owned(),
             app_id: state.app_id.clone(),
             grant_id: state.binding_id.clone(),
@@ -246,12 +246,7 @@ impl ReconcileRow {
     /// The facts a finished delivery leaves. An app's configuration failure must not poison
     /// others on the deployment: only a successful observation renews a lease, and a failed row
     /// denies its own projection at once.
-    pub fn after(
-        &self,
-        target: Target,
-        delivery: &AppDelivery,
-        outcome: &Outcome,
-    ) -> RuntimePatch {
+    pub fn after(&self, target: Target, delivery: &AppDelivery, outcome: &Outcome) -> RuntimePatch {
         let now = self.now_ms;
         let admitted = self.admitted();
         let healthy = match outcome {
@@ -377,7 +372,7 @@ mod tests {
         }
         .applied_to(None)
         .unwrap();
-        state.organization_id = "101".into();
+        state.tenant_id = "101".into();
         state.lifecycle = StateLifecycle::Installed;
         state.owned = true;
         state.approved = ApprovedGrant::default();

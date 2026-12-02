@@ -36,9 +36,9 @@ pub struct AdminAuthCheckResponse {
     pub app_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub actor_id: Option<String>,
-    /// The organization of the staff member; absent for platform staff.
+    /// The tenant of the staff member; absent for platform staff.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub org_id: Option<String>,
+    pub tenant_id: Option<String>,
     /// The permission code signed for this request (`core:gateway:read` here).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub permission: Option<String>,
@@ -193,7 +193,7 @@ pub async fn admin_auth_check(
         user_id: principal.user_id,
         app_id: staff.app_id().to_string(),
         actor_id: Some(staff.actor_id().to_string()),
-        org_id: staff.staff().org_id.clone(),
+        tenant_id: staff.staff().tenant_id.clone(),
         permission: staff.staff().permission.clone(),
         request_id: ctx.request_id().to_string(),
         trace_id: ctx.trace_id().to_string(),
@@ -589,15 +589,6 @@ async fn storage_reader(
     clients: &AdminGrpcClients,
 ) -> flare_im_core_service_kit::clients::StorageReaderServiceClientWrapper {
     clients.storage_reader.lock().await.clone()
-}
-
-fn header_value(headers: &HeaderMap, name: &str) -> Option<String> {
-    headers
-        .get(name)
-        .and_then(|value| value.to_str().ok())
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(ToOwned::to_owned)
 }
 
 /// 5 个固定下游（Media、Conversation、Online、Storage Reader、Push Proxy），外加启用时的 Capability。

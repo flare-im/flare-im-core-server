@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use flare_im_core_capability_core::plugin::data::DataRequest;
 use flare_im_core_capability_core::plugin::invocation::{
-    PluginCallSigner, PluginDataClaims, PluginAppStateClaims,
+    PluginAppStateClaims, PluginCallSigner, PluginDataClaims,
 };
 use flare_im_core_capability_core::plugin::runtime::configuration_digest;
 use serde_json::Value;
@@ -28,8 +28,8 @@ use crate::domain::aggregate::plugin::reconcile::{
     HEALTH_LEASE_MS, bounded_reason, check_protocols,
 };
 use crate::domain::aggregate::plugin::{
-    AppPluginState, DeploymentFilter, Outcome, PluginDeploymentRecord, PluginRegistryError,
-    ReconcileRow, RegistryResult, RuntimePatch, Target, AppDelivery,
+    AppDelivery, AppPluginState, DeploymentFilter, Outcome, PluginDeploymentRecord,
+    PluginRegistryError, ReconcileRow, RegistryResult, RuntimePatch, Target,
 };
 use crate::domain::ports::plugin_runtime::{
     PluginRuntimeGateway, RuntimeAck, RuntimeFailure, RuntimeInspection,
@@ -227,7 +227,7 @@ impl PluginReconciler {
             .sign_app_state(
                 &PluginAppStateClaims {
                     app_id: delivery.app_id.clone(),
-                    organization_id: delivery.organization_id.clone(),
+                    tenant_id: delivery.tenant_id.clone(),
                     deployment_id: delivery.deployment_id.clone(),
                     manifest_digest: delivery.manifest_digest.clone(),
                     grant_id: delivery.grant_id.clone(),
@@ -459,7 +459,7 @@ fn disabled_delivery(
     configuration_digest: String,
 ) -> AppDelivery {
     AppDelivery {
-        organization_id: state.organization_id.clone(),
+        tenant_id: state.tenant_id.clone(),
         deployment_id: deployment.deployment_id.clone(),
         app_id: state.app_id.clone(),
         grant_id: state.binding_id.clone(),

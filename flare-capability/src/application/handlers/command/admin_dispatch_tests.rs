@@ -197,7 +197,7 @@ fn staff_attempt(
         permission,
         reason,
         request_id,
-        Some("org-1"),
+        Some("tenant-1"),
         None,
     )
 }
@@ -207,16 +207,16 @@ fn staff_attempt_scoped(
     permission: &str,
     reason: Option<&str>,
     request_id: &str,
-    member_organization: Option<&str>,
-    target_organization: Option<&str>,
+    member_tenant: Option<&str>,
+    target_tenant: Option<&str>,
 ) -> VerifiedStaff {
     let (metadata, verifier) = staff_context_metadata(
         staff_id,
         permission,
         reason,
         request_id,
-        member_organization,
-        target_organization,
+        member_tenant,
+        target_tenant,
     );
     flare_im_core_service_kit::staff_context::verify_staff_metadata(
         &metadata, &verifier, permission,
@@ -364,16 +364,16 @@ async fn admin_projection_expiring_during_read_remains_refused() {
 }
 
 #[tokio::test]
-async fn organization_operations_require_signed_scope_matching_the_projected_owner() {
+async fn tenant_operations_require_signed_scope_matching_the_projected_owner() {
     let h = harness().await;
     {
         let mut source = h.reader.0.lock().unwrap();
         let snapshot = source.as_mut().unwrap();
-        snapshot.organization_id = Some("org-1".into());
+        snapshot.tenant_id = Some("tenant-1".into());
         let mut manifest: Value = serde_json::from_str(POLL_MANIFEST).unwrap();
         for op in manifest["admin"]["operations"].as_array_mut().unwrap() {
             if op["permission"] == "read" {
-                op["scope"] = json!("organization");
+                op["scope"] = json!("tenant");
             }
         }
         snapshot.plugins[0] = with_manifest(
@@ -383,8 +383,15 @@ async fn organization_operations_require_signed_scope_matching_the_projected_own
     }
     for caller in [
         staff(READ),
-        staff_attempt_scoped("platform-1", READ, None, "org-req", None, None),
-        staff_attempt_scoped("platform-1", READ, None, "org-req", None, Some("other-org")),
+        staff_attempt_scoped("platform-1", READ, None, "tenant-req", None, None),
+        staff_attempt_scoped(
+            "platform-1",
+            READ,
+            None,
+            "tenant-req",
+            None,
+            Some("other-tenant"),
+        ),
     ] {
         assert!(
             dispatch_admin(
@@ -393,7 +400,7 @@ async fn organization_operations_require_signed_scope_matching_the_projected_own
                 AdminCall::Query,
                 request(
                     "example.poll.list",
-                    json!({"scope":"organization","organizationId":"org-1"})
+                    json!({"scope":"tenant","tenantId":"tenant-1"})
                 ),
                 Duration::from_secs(2),
                 &ALLOW_EVIDENCE
@@ -402,7 +409,14 @@ async fn organization_operations_require_signed_scope_matching_the_projected_own
             .is_err()
         );
     }
-    let caller = staff_attempt_scoped("platform-1", READ, None, "org-req", None, Some("org-1"));
+    let caller = staff_attempt_scoped(
+        "platform-1",
+        READ,
+        None,
+        "tenant-req",
+        None,
+        Some("tenant-1"),
+    );
     assert!(
         dispatch_admin(
             &caller,
@@ -422,8 +436,8 @@ async fn organization_operations_require_signed_scope_matching_the_projected_own
         .verifier
         .verify_staff(&calls[0].ticket, chrono::Utc::now().timestamp_millis())
         .unwrap();
-    assert_eq!(claims.scope.organization_id(), Some("org-1"));
-    assert!(claims.org_id.is_none());
+    assert_eq!(claims.scope.tenant_id(), Some("tenant-1"));
+    assert!(claims.tenant_id.is_none());
 }
 
 #[tokio::test]
@@ -495,7 +509,7 @@ async fn staff_reads_and_acts_through_a_staff_ticket_without_a_conversation() {
         (
             claims.app_id.as_str(),
             claims.staff_id.as_str(),
-            claims.org_id.as_deref(),
+            claims.tenant_id.as_deref(),
             claims.permission.as_str(),
             claims.operation.as_str(),
             claims.request_id.as_str(),
@@ -505,7 +519,7 @@ async fn staff_reads_and_acts_through_a_staff_ticket_without_a_conversation() {
         (
             "app-a",
             "staff-7",
-            Some("org-1"),
+            Some("tenant-1"),
             READ,
             "example.poll.list",
             "admin-req-1",

@@ -235,7 +235,7 @@ fn staff_token(seed: [u8; 32], key_id: &str, app: &str, permission: &str) -> Str
         .unwrap()
         .sign(
             &SignedContextIdentity::new(SignedActorType::Staff, "employee-1", app, "req-staff")
-                .with_staff_grant(Some("org-1".into()), Some(permission.into()), 2)
+                .with_staff_grant(Some("tenant-1".into()), Some(permission.into()), 2)
                 .with_trace_id("trace-staff"),
         )
         .unwrap()

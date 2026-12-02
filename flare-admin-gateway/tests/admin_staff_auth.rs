@@ -1,6 +1,6 @@
 //! 管理边界的身份负向用例（v4 R3-2）：唯一身份是网关 admin 分区按 `kid=gateway` 签的 Staff
 //! `x-flare-ctx`；平台签的 admin 断言（`authorization: Bearer`）、hook 钥签的 Staff 上下文、
-//! 非 Staff 的签名上下文都是 401，权限码不符与组织员工调平台专属路由是 403；单钥部署下只认
+//! 非 Staff 的签名上下文都是 401，权限码不符与租户员工调平台专属路由是 403；单钥部署下只认
 //! `kid=gateway` 的上下文（没有 kid 的上下文按 `legacy` 钥名被拒）。
 mod common;
 
@@ -140,8 +140,8 @@ async fn permission_and_scope_mismatches_are_403_with_typed_reasons() {
         assert_eq!(status, StatusCode::FORBIDDEN, "{method} {path}: {body}");
         assert_eq!(reason(&body), "ADMIN_PERMISSION_DENIED", "{method} {path}");
     }
-    // Organization staff on a platform-only route, with the right code.
-    let org = h
+    // Tenant staff on a platform-only route, with the right code.
+    let tenant = h
         .gateway
         .staff_token(EMPLOYEE, APP, "core:hooks:platform:write");
     let (status, body) = send(
@@ -149,7 +149,7 @@ async fn permission_and_scope_mismatches_are_403_with_typed_reasons() {
         request_with_body(
             "POST",
             "/api/v1/admin/platform/hooks",
-            Some(&org),
+            Some(&tenant),
             WRITE_HEADERS,
             Some(r#"{"name":"dlp","hook_type":"message_pre_send"}"#),
         ),
@@ -229,7 +229,7 @@ async fn auth_check_echoes_the_signed_staff_grant() {
     assert_eq!(data["user_id"], EMPLOYEE);
     assert_eq!(data["actor_id"], EMPLOYEE);
     assert_eq!(data["app_id"], APP);
-    assert_eq!(data["org_id"], "org-1");
+    assert_eq!(data["tenant_id"], "tenant-1");
     assert_eq!(data["permission"], "core:gateway:read");
     assert_eq!(data["request_id"], "req-staff-1");
     assert_eq!(data["trace_id"], "trace-staff-1");

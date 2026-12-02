@@ -10,8 +10,8 @@
 //! verifies only the projection worker and the scheduler (see [`crate::control_auth`]).
 
 use crate::push_delivery::{INTERNAL_CTX_PUBLIC_KEY_ENV, INTERNAL_CTX_PUBLIC_KEYS_ENV};
-use flare_im_core_contracts::domain::app::is_valid_app_id;
 use flare_im_core_contracts::app::normalize_app_id;
+use flare_im_core_contracts::domain::app::is_valid_app_id;
 pub use flare_im_plugin_protocol::staff_reauth::STAFF_REAUTH_HEADER;
 use flare_im_plugin_protocol::staff_reauth::valid_staff_reauth_token;
 use flare_im_server_runtime::SignedContextVerifier;
@@ -95,8 +95,8 @@ pub struct VerifiedStaff {
     /// The application (IM app) being administered: never empty, never `*`.
     pub app_id: String,
     /// `None` for platform staff.
-    pub org_id: Option<String>,
-    pub organization_scope: Option<String>,
+    pub tenant_id: Option<String>,
+    pub tenant_scope: Option<String>,
     /// The route code the admin partition matched; equal to the code the operation required.
     pub permission: Option<String>,
     pub request_id: String,
@@ -111,7 +111,7 @@ impl std::fmt::Debug for VerifiedStaff {
         f.debug_struct("VerifiedStaff")
             .field("actor_id", &self.actor_id)
             .field("app_id", &self.app_id)
-            .field("org_id", &self.org_id)
+            .field("tenant_id", &self.tenant_id)
             .field("permission", &self.permission)
             .field("request_id", &self.request_id)
             .field("trace_id", &self.trace_id)
@@ -159,9 +159,9 @@ impl VerifiedStaff {
         Ok(self)
     }
 
-    /// Whether the caller is platform staff (no organization).
+    /// Whether the caller is platform staff (no tenant).
     pub fn is_platform_staff(&self) -> bool {
-        self.org_id.is_none()
+        self.tenant_id.is_none()
     }
 
     /// An app-scoped request must name exactly the signed application.
@@ -191,8 +191,8 @@ impl VerifiedStaff {
         Ok(Self {
             actor_id: claims.actor_id.clone(),
             app_id: claims.app_id.clone(),
-            org_id: claims.org_id.clone(),
-            organization_scope: claims.organization_scope.clone(),
+            tenant_id: claims.tenant_id.clone(),
+            tenant_scope: claims.tenant_scope.clone(),
             permission: claims.permission.clone(),
             request_id: claims.request_id.clone(),
             trace_id: claims.trace_id.clone(),
@@ -401,7 +401,7 @@ mod tests {
         .unwrap();
         assert_eq!(staff.actor_id, "employee-1");
         assert_eq!(staff.app_id, "app-a");
-        assert_eq!(staff.org_id, None);
+        assert_eq!(staff.tenant_id, None);
         assert_eq!(staff.permission.as_deref(), Some("core:conversations:read"));
         assert_eq!(staff.request_id, "req-1");
         assert_eq!(staff.trace_id.as_deref(), Some("trace-1"));
@@ -411,10 +411,7 @@ mod tests {
         assert_eq!(staff.ctx.user_id(), Some("employee-1"));
         assert_eq!(staff.ctx.trace_id(), "trace-1");
         assert!(staff.require_app("app-a").is_ok());
-        assert_eq!(
-            code(staff.require_app("app-b")),
-            Code::PermissionDenied
-        );
+        assert_eq!(code(staff.require_app("app-b")), Code::PermissionDenied);
         assert!(!format!("{staff:?}").contains(&token));
 
         let any = require_staff_any(
@@ -561,7 +558,7 @@ mod tests {
         let codeless = gateway
             .sign(
                 &SignedContextIdentity::new(SignedActorType::Staff, "employee-1", "app-a", "r")
-                    .with_staff_grant(Some("org-1".into()), None, 3),
+                    .with_staff_grant(Some("tenant-1".into()), None, 3),
             )
             .unwrap();
         assert_eq!(

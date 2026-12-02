@@ -1187,7 +1187,7 @@ CREATE TABLE IF NOT EXISTS plugin_app_states (
  runtime_next_attempt_ms bigint NOT NULL DEFAULT 0,
  runtime_enabled_digest text,
  -- 以下来自投影：reconcile 要的期望状态。配置走 plugin_config.put，其余都走投影，所以停用不需要 Core 在线。
- organization_id varchar(128) NOT NULL DEFAULT '',
+ tenant_id varchar(128) NOT NULL DEFAULT '',
  lifecycle text NOT NULL DEFAULT 'pending' CHECK(lifecycle IN ('pending','installed','uninstalled','revoked','failed')),
  suspended boolean NOT NULL DEFAULT false,
  owned boolean NOT NULL DEFAULT false,

@@ -39,7 +39,7 @@ const DEPLOYMENT_PREFIX: &str = "dev-";
 /// are not cached, so this only has to outlast one dispatch.
 const STANDALONE_LEASE_MS: i64 = 60_000;
 /// The owner a plugin process sees for a development binding.
-const DEVELOPMENT_ORGANIZATION: &str = "development";
+const DEVELOPMENT_TENANT: &str = "development";
 
 /// `plugin_dev.register`.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -162,9 +162,9 @@ pub struct DevBinding {
 
 /// A development binding has no projection, so its desired state is complete from the start and
 /// convergence treats it like any other. It belongs to the developer's application, which has no
-/// organization here.
+/// tenant here.
 pub fn ready_to_converge(state: &mut AppPluginState, manifest: &PluginManifest) {
-    state.organization_id = DEVELOPMENT_ORGANIZATION.to_owned();
+    state.tenant_id = DEVELOPMENT_TENANT.to_owned();
     state.lifecycle = StateLifecycle::Installed;
     state.owned = true;
     state.approved = ApprovedGrant {
@@ -193,7 +193,7 @@ pub fn with_development(
 ) -> PluginProjection {
     let mut projection = base.unwrap_or_else(|| PluginProjection {
         app_id: app.to_owned(),
-        organization_id: None,
+        tenant_id: None,
         version: 0,
         issued_at_ms: now_ms,
         valid_until_ms: now_ms.saturating_add(STANDALONE_LEASE_MS),

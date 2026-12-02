@@ -413,7 +413,7 @@ fn test_staff(
     app: &str,
     request_id: &str,
     permission: &str,
-    org: Option<&str>,
+    tenant: Option<&str>,
 ) -> HookAdministrator {
     use ed25519_dalek::{
         SigningKey,
@@ -438,7 +438,7 @@ fn test_staff(
     let token = signer
         .sign(
             &SignedContextIdentity::new(SignedActorType::Staff, actor, app, request_id)
-                .with_staff_grant(org.map(str::to_owned), Some(permission.into()), 1),
+                .with_staff_grant(tenant.map(str::to_owned), Some(permission.into()), 1),
         )
         .unwrap();
     let mut metadata = tonic::metadata::MetadataMap::new();
@@ -456,8 +456,8 @@ mod tests {
     use super::*;
     use flare_im_server_runtime::require_ctx_from_request;
 
-    fn staff_with(app: &str, permission: &str, org: Option<&str>) -> HookAdministrator {
-        test_staff("employee-7", app, "request-1", permission, org)
+    fn staff_with(app: &str, permission: &str, tenant: Option<&str>) -> HookAdministrator {
+        test_staff("employee-7", app, "request-1", permission, tenant)
     }
 
     #[test]
@@ -522,12 +522,12 @@ mod tests {
             );
         }
 
-        // 平台范围的写码配上应用，或组织员工，都不算平台。
+        // 平台范围的写码配上应用，或租户员工，都不算平台。
         let misplaced = staff_with("acme", HOOKS_PLATFORM_WRITE, None);
         assert!(misplaced.require_scope("", Access::Write).is_err());
         assert!(misplaced.require_scope("acme", Access::Write).is_err());
-        let organization = staff_with(PLATFORM_SCOPE_APP, HOOKS_PLATFORM_WRITE, Some("org-1"));
-        assert!(organization.require_scope("", Access::Read).is_err());
+        let tenant = staff_with(PLATFORM_SCOPE_APP, HOOKS_PLATFORM_WRITE, Some("tenant-1"));
+        assert!(tenant.require_scope("", Access::Read).is_err());
 
         // 叫 platform 的应用用应用写码，写不了平台行。
         let named_platform = staff_with(PLATFORM_SCOPE_APP, HOOKS_WRITE, None);

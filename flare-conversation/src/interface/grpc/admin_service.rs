@@ -185,11 +185,7 @@ mod tests {
             self
         }
 
-        fn admin_conversation(
-            app: &str,
-            conversation: &str,
-            members: usize,
-        ) -> AdminConversation {
+        fn admin_conversation(app: &str, conversation: &str, members: usize) -> AdminConversation {
             AdminConversation {
                 conversation: Conversation {
                     app_id: app.to_string(),
@@ -220,10 +216,7 @@ mod tests {
             _limit: i64,
             _include_deleted: bool,
         ) -> FlareResult<AdminConversationPage> {
-            self.apps_seen
-                .lock()
-                .unwrap()
-                .push(app_id.to_string());
+            self.apps_seen.lock().unwrap().push(app_id.to_string());
             let mut conversations: Vec<_> = self
                 .conversations
                 .iter()
@@ -247,10 +240,7 @@ mod tests {
             app_id: &str,
             conversation_id: &str,
         ) -> FlareResult<Option<AdminConversation>> {
-            self.apps_seen
-                .lock()
-                .unwrap()
-                .push(app_id.to_string());
+            self.apps_seen.lock().unwrap().push(app_id.to_string());
             Ok(self
                 .conversations
                 .get(&(app_id.to_string(), conversation_id.to_string()))
@@ -265,10 +255,7 @@ mod tests {
             _limit: i32,
             _include_removed: bool,
         ) -> FlareResult<Option<ConversationParticipantsPage>> {
-            self.apps_seen
-                .lock()
-                .unwrap()
-                .push(app_id.to_string());
+            self.apps_seen.lock().unwrap().push(app_id.to_string());
             Ok(self
                 .conversations
                 .get(&(app_id.to_string(), conversation_id.to_string()))
@@ -343,7 +330,7 @@ mod tests {
 
     fn staff_identity(app: &str, permission: &str) -> SignedContextIdentity {
         SignedContextIdentity::new(SignedActorType::Staff, "employee-1", app, "req-1")
-            .with_staff_grant(Some("org-1".into()), Some(permission.into()), 2)
+            .with_staff_grant(Some("tenant-1".into()), Some(permission.into()), 2)
     }
 
     fn with_ctx<T>(payload: T, token: &str) -> Request<T> {
@@ -486,13 +473,9 @@ mod tests {
         );
         // 别的路由的权限码，或没有权限码。
         for permission in [Some("core:messages:read"), Some("core:users:read"), None] {
-            let identity = SignedContextIdentity::new(
-                SignedActorType::Staff,
-                "employee-1",
-                "app-a",
-                "req-1",
-            )
-            .with_staff_grant(Some("org-1".into()), permission.map(Into::into), 2);
+            let identity =
+                SignedContextIdentity::new(SignedActorType::Staff, "employee-1", "app-a", "req-1")
+                    .with_staff_grant(Some("tenant-1".into()), permission.map(Into::into), 2);
             let token = signer(GATEWAY_KEY, kid::GATEWAY).sign(&identity).unwrap();
             assert_eq!(
                 code(
@@ -603,9 +586,7 @@ mod tests {
         );
         assert_eq!(
             *repo.apps_seen.lock().unwrap(),
-            vec![
-                "app-a", "app-a", "app-a", "app-a", "app-b", "app-a"
-            ]
+            vec!["app-a", "app-a", "app-a", "app-a", "app-b", "app-a"]
         );
 
         assert_eq!(

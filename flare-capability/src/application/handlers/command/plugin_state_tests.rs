@@ -359,10 +359,7 @@ async fn newer_versions_fan_out_coalesced_same_is_duplicate_older_is_stale() {
     assert_eq!(sink.versions(), vec![1, 3]);
     let events = sink.events.lock().unwrap().clone();
     let (app, conversation, event) = &events[1];
-    assert_eq!(
-        (app.as_str(), conversation.as_str()),
-        ("app-a", "2-group")
-    );
+    assert_eq!((app.as_str(), conversation.as_str()), ("app-a", "2-group"));
     assert_eq!(event.server_msg_id, "m-1");
     assert_eq!(event.plugin_id, "example.poll");
     assert_eq!(event.entity, "poll-1");
@@ -655,7 +652,7 @@ pub(crate) fn poll_snapshot(
     let digest = digest_bytes(raw.as_bytes());
     let now = chrono::Utc::now().timestamp_millis();
     PluginRuntimeSnapshot {
-        organization_id: Some("org-1".into()),
+        tenant_id: Some("tenant-1".into()),
         app_id: "app-a".into(),
         version: 3,
         issued_at_ms: now,

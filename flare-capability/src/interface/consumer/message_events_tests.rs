@@ -265,7 +265,7 @@ async fn delivery_test(jetstream: bool, system_policy: bool, unavailable_binding
     .unwrap();
     let projection = Arc::new(Projection(
         Mutex::new(PluginRuntimeSnapshot {
-            organization_id: None,
+            tenant_id: None,
             app_id: "app".into(),
             version: 1,
             issued_at_ms: now,

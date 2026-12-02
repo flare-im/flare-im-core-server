@@ -341,7 +341,7 @@ mod tests {
         let digest = digest_bytes(raw.as_bytes());
         let parsed = Arc::new(PluginManifest::from_json(raw.as_bytes()).unwrap());
         let projection = PluginProjection {
-            organization_id: Some("org-1".into()),
+            tenant_id: Some("tenant-1".into()),
             app_id: app.into(),
             version: 7,
             issued_at_ms: now,

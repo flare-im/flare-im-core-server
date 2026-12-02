@@ -11,9 +11,9 @@ use flare_grpc_proto::control::{
     app_projection_service_server::AppProjectionServiceServer,
 };
 use flare_im_core_service_kit::{
+    app_runtime::{AppRuntimeSource, PgAppRuntimeSource},
     control_auth::*,
     credential_projection::PostgresCredentialReader,
-    app_runtime::{PgAppRuntimeSource, AppRuntimeSource},
 };
 use flare_im_server_runtime::auth::credential_verifier::LocalCredentialReader;
 use futures_util::FutureExt;
@@ -47,13 +47,9 @@ fn request<T>(
     );
     r
 }
-fn runtime(
-    app: &str,
-    status: control::AppStatus,
-    version: u64,
-) -> control::AppProjectionUpsert {
+fn runtime(app: &str, status: control::AppStatus, version: u64) -> control::AppProjectionUpsert {
     control::AppProjectionUpsert {
-        organization_id: "991".into(),
+        tenant_id: "991".into(),
         app_id: app.into(),
         name: "Owned functional application".into(),
         status: status as i32,
@@ -87,9 +83,7 @@ async fn exercise(pool: &PgPool) -> anyhow::Result<()> {
         60,
     )?;
     let service = AppProjectionGrpcServer::new(
-        Arc::new(PostgresAppProjectionRepository::new(Arc::new(
-            pool.clone(),
-        ))),
+        Arc::new(PostgresAppProjectionRepository::new(Arc::new(pool.clone()))),
         Some(PlatformAssertionVerifier::from_public_key(&public)?),
     );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;

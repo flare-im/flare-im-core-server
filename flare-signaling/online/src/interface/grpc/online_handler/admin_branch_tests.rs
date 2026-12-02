@@ -245,10 +245,7 @@ impl ConversationRepository for AppSessions {
             .flat_map(|((_, user), list)| {
                 list.iter()
                     .map(|c| {
-                        crate::domain::write_repo::app_session_member(
-                            user,
-                            c.device_id().as_str(),
-                        )
+                        crate::domain::write_repo::app_session_member(user, c.device_id().as_str())
                     })
                     .collect::<Vec<_>>()
             })
@@ -414,7 +411,7 @@ fn staff_token(seed: [u8; 32], key_id: &str, app: &str, permission: &str) -> Str
         .unwrap()
         .sign(
             &SignedContextIdentity::new(SignedActorType::Staff, "employee-1", app, "req-1")
-                .with_staff_grant(Some("org-1".into()), Some(permission.into()), 2),
+                .with_staff_grant(Some("tenant-1".into()), Some(permission.into()), 2),
         )
         .unwrap()
 }

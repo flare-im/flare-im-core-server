@@ -8,16 +8,16 @@ use std::sync::Arc;
 
 use flare_grpc_proto::capability::capability_admin_service_server::CapabilityAdminService;
 use flare_grpc_proto::capability::{
-    GetAppRuntimeRequest, GetAppRuntimeResponse, ListAppCapabilitySwitchesRequest,
-    ListAppCapabilitySwitchesResponse, AppCapabilitySwitch as ProtoSwitch,
+    AppCapabilitySwitch as ProtoSwitch, GetAppRuntimeRequest, GetAppRuntimeResponse,
+    ListAppCapabilitySwitchesRequest, ListAppCapabilitySwitchesResponse,
 };
 use flare_grpc_proto::control::{
-    CoreQuota as ProtoCoreQuota, AppQuota as ProtoQuota, AppStatus as ProtoStatus,
+    AppQuota as ProtoQuota, AppStatus as ProtoStatus, CoreQuota as ProtoCoreQuota,
 };
 use flare_im_core_contracts::domain::app::AppStatus;
 use flare_im_core_service_kit::staff_context::{VerifiedStaff, require_staff};
 use flare_im_server_runtime::SignedContextVerifier;
-use flare_im_server_runtime::auth::core_admin::permission::{CAPABILITIES_READ, APP_READ};
+use flare_im_server_runtime::auth::core_admin::permission::{APP_READ, CAPABILITIES_READ};
 use flare_im_server_runtime::error::grpc::IntoGrpc;
 use prost_types::Timestamp;
 use tonic::{Request, Response, Status};
@@ -75,10 +75,7 @@ fn timestamp(at: chrono::DateTime<chrono::Utc>) -> Timestamp {
     }
 }
 
-fn runtime_response(
-    app_id: String,
-    view: Option<AppRuntimeView>,
-) -> GetAppRuntimeResponse {
+fn runtime_response(app_id: String, view: Option<AppRuntimeView>) -> GetAppRuntimeResponse {
     let Some(view) = view else {
         return GetAppRuntimeResponse {
             app_id,
@@ -226,14 +223,12 @@ mod tests {
         policy.set_app_capability("app-a", "ai.summary", false);
         policy.set_app_capability("app-b", "plugin.example", true);
         let mut runtime = MemoryRuntime::default();
-        runtime.0.insert(
-            "app-a".to_string(),
-            view("app-a", AppStatus::Active, 7),
-        );
-        runtime.0.insert(
-            "app-b".to_string(),
-            view("app-b", AppStatus::Suspended, 9),
-        );
+        runtime
+            .0
+            .insert("app-a".to_string(), view("app-a", AppStatus::Active, 7));
+        runtime
+            .0
+            .insert("app-b".to_string(), view("app-b", AppStatus::Suspended, 9));
         let verifier = with_key.then(|| {
             let mut keys = KeySet::empty();
             keys.insert(kid::GATEWAY, &pem(GATEWAY_KEY).1).unwrap();
@@ -250,7 +245,7 @@ mod tests {
             .unwrap()
             .sign(
                 &SignedContextIdentity::new(SignedActorType::Staff, "employee-1", app, "req-1")
-                    .with_staff_grant(Some("org-1".into()), Some(permission.into()), 2),
+                    .with_staff_grant(Some("tenant-1".into()), Some(permission.into()), 2),
             )
             .unwrap()
     }
@@ -287,9 +282,7 @@ mod tests {
         assert_eq!(
             code(
                 capability
-                    .list_app_capability_switches(Request::new(
-                        ListAppCapabilitySwitchesRequest {}
-                    ))
+                    .list_app_capability_switches(Request::new(ListAppCapabilitySwitchesRequest {}))
                     .await
             ),
             Code::Unauthenticated

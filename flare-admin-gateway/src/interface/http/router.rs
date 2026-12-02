@@ -137,11 +137,11 @@ use flare_im_core_service_kit::clients::AdminGrpcClients;
             super::admin_contract::AdminRequiredHeaders,
             super::admin_contract::AdminEndpointDescriptor,
             super::admin_contract::EnterprisePolicyStatus,
-            super::admin_contract::AdminOrganizationPolicyDescriptor,
+            super::admin_contract::AdminTenantPolicyDescriptor,
             super::admin_contract::AdminDataResidencyPolicyDescriptor,
             super::admin_contract::AdminRetentionLegalPolicyDescriptor,
             super::admin_contract::EnterprisePolicyAuthority,
-            super::admin_contract::OrganizationRoleSource,
+            super::admin_contract::TenantRoleSource,
             super::admin_contract::EnterpriseProtectedOperation,
             super::admin_contract::RetentionEnforcementAnchor,
             super::admin_handler::AdminAuthCheckResponse,
@@ -497,10 +497,7 @@ fn ops_admin_routes(router: Router) -> Router {
             "/capabilities/catalog",
             get(ops_handler::list_capability_catalog),
         )
-        .route(
-            "/capabilities/app",
-            get(ops_handler::list_app_capabilities),
-        )
+        .route("/capabilities/app", get(ops_handler::list_app_capabilities))
         .route(
             "/capabilities/app/{capability_id}",
             put(ops_handler::set_app_capability_switch),

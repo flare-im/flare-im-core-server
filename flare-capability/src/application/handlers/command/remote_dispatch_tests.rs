@@ -41,7 +41,7 @@ fn snapshot(authority: String) -> PluginRuntimeSnapshot {
     let digest = digest_bytes(raw.as_bytes());
     let now = chrono::Utc::now().timestamp_millis();
     PluginRuntimeSnapshot {
-        organization_id: Some("org-1".into()),
+        tenant_id: Some("tenant-1".into()),
         app_id: "app-a".into(),
         version: 10,
         issued_at_ms: now,

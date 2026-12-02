@@ -106,7 +106,7 @@ async fn event_activation_secret_record_delivery_keeps_the_accepted_backlog() {
         )
         .await
         .unwrap();
-    sqlx::query("UPDATE plugin_app_states SET approved=$1,features=$2,organization_id='org'").bind(json!({"operations":["observer.run"],"permissions":["observe"],"dataScopes":["messages.body.read","messages.events.read"]})).bind(json!({"run":true})).execute(pool.as_ref()).await.unwrap();
+    sqlx::query("UPDATE plugin_app_states SET approved=$1,features=$2,tenant_id='tenant'").bind(json!({"operations":["observer.run"],"permissions":["observe"],"dataScopes":["messages.body.read","messages.events.read"]})).bind(json!({"run":true})).execute(pool.as_ref()).await.unwrap();
     let seen = registry
         .app_states(&["app".into()], None)
         .await
@@ -146,7 +146,7 @@ async fn event_activation_secret_record_delivery_keeps_the_accepted_backlog() {
     };
     let projection = PluginProjection {
         app_id: "app".into(),
-        organization_id: Some("org".into()),
+        tenant_id: Some("tenant".into()),
         version: 1,
         issued_at_ms: now,
         valid_until_ms: now + 60000,

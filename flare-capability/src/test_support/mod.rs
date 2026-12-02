@@ -16,8 +16,8 @@ pub(crate) fn staff_context_metadata(
     permission: &str,
     reason: Option<&str>,
     request_id: &str,
-    member_organization: Option<&str>,
-    target_organization: Option<&str>,
+    member_tenant: Option<&str>,
+    target_tenant: Option<&str>,
 ) -> (tonic::metadata::MetadataMap, SignedContextVerifier) {
     let key = SigningKey::from_bytes(&[61; 32]);
     let signer = SignedContextSigner::from_private_key(
@@ -35,13 +35,9 @@ pub(crate) fn staff_context_metadata(
     .require_staff_kid(["gateway"]);
     let mut identity =
         SignedContextIdentity::new(SignedActorType::Staff, staff_id, "app-a", request_id)
-            .with_staff_grant(
-                member_organization.map(str::to_owned),
-                Some(permission.into()),
-                1,
-            );
-    if let Some(target) = target_organization {
-        identity = identity.with_organization_scope(target);
+            .with_staff_grant(member_tenant.map(str::to_owned), Some(permission.into()), 1);
+    if let Some(target) = target_tenant {
+        identity = identity.with_tenant_scope(target);
     }
     if let Some(reason) = reason {
         identity = identity.with_reason(reason);

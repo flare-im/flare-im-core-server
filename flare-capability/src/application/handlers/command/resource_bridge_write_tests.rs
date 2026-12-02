@@ -186,7 +186,7 @@ fn staff_claims(f: &Fixture, operation: &str) -> PluginStaffCallClaims {
         grant_revision,
         configuration_digest,
         staff_id: "staff-7".into(),
-        org_id: None,
+        tenant_id: None,
         permission: "plugin:example.poll:manage".into(),
         operation: operation.into(),
         request_id: "req-1".into(),

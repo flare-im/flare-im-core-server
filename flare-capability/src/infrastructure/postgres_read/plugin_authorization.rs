@@ -262,10 +262,7 @@ impl PostgresPluginAuthorization {
     /// the normal path applies. Not cached: a development read is one person's traffic, and the
     /// application may have no projection to key a cache on. A binding that breaks the snapshot,
     /// such as a namespace another plugin of the application holds, must not take the others down.
-    async fn development_snapshot(
-        &self,
-        app: &str,
-    ) -> Result<Option<Arc<PluginRuntimeSnapshot>>> {
+    async fn development_snapshot(&self, app: &str) -> Result<Option<Arc<PluginRuntimeSnapshot>>> {
         let rows: Vec<(String, String, String, String, i64)> = sqlx::query_as(
             "SELECT a.binding_id,a.plugin_id,a.plugin_version,a.manifest_digest,a.revision \
              FROM plugin_app_states a \
@@ -442,7 +439,7 @@ mod tests {
         let repo = PostgresPluginAuthorization::new(pool.clone());
         let now = chrono::Utc::now().timestamp_millis();
         let snapshot = PluginProjection {
-            organization_id: Some("org-1".into()),
+            tenant_id: Some("tenant-1".into()),
             app_id: "201".into(),
             version: 20,
             issued_at_ms: now,

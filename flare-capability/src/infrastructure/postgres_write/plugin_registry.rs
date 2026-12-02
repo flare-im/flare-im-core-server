@@ -24,7 +24,7 @@ use crate::infrastructure::adapters::plugin_config_cipher_aes::PluginConfigCiphe
 
 const VERSION_COLUMNS: &str = "plugin_id,plugin_version,display_name,publisher_id,manifest_digest,kind,published,revoked,suspended,created_at,updated_at";
 const DEPLOYMENT_COLUMNS: &str = "deployment_id,plugin_id,plugin_version,manifest_digest,artifact_digest,grpc_authority,healthy_until_ms,last_error,created_at";
-const STATE_COLUMNS: &str = "app_id,binding_id,plugin_id,plugin_version,manifest_digest,revision,enabled,configured,configuration,deployment_id,runtime_revision,runtime_configuration_digest,runtime_enabled,runtime_healthy_until_ms,runtime_error,runtime_error_detail,runtime_configuration,runtime_attempts,runtime_next_attempt_ms,runtime_enabled_digest,organization_id,lifecycle,suspended,owned,offline_hold,export_until_ms,approved,features,projected_revision,updated_at";
+const STATE_COLUMNS: &str = "app_id,binding_id,plugin_id,plugin_version,manifest_digest,revision,enabled,configured,configuration,deployment_id,runtime_revision,runtime_configuration_digest,runtime_enabled,runtime_healthy_until_ms,runtime_error,runtime_error_detail,runtime_configuration,runtime_attempts,runtime_next_attempt_ms,runtime_enabled_digest,tenant_id,lifecycle,suspended,owned,offline_hold,export_until_ms,approved,features,projected_revision,updated_at";
 const NOW_MS: &str = "(extract(epoch FROM clock_timestamp())*1000)::bigint";
 const WEB_BUNDLE_COLUMNS: &str =
     "plugin_id,plugin_version,bundle_id,sha256,size,approved_at,withdrawn_at,updated_at";
@@ -125,7 +125,7 @@ pub(in crate::infrastructure) fn state_row(row: &PgRow) -> Result<AppPluginState
         runtime_attempts: row.try_get("runtime_attempts")?,
         runtime_next_attempt_ms: row.try_get("runtime_next_attempt_ms")?,
         runtime_enabled_digest: row.try_get("runtime_enabled_digest")?,
-        organization_id: row.try_get("organization_id")?,
+        tenant_id: row.try_get("tenant_id")?,
         lifecycle: StateLifecycle::parse(row.try_get("lifecycle")?)
             .ok_or_else(|| sqlx::Error::Decode("unknown plugin binding lifecycle".into()))?,
         suspended: row.try_get("suspended")?,
@@ -186,7 +186,7 @@ async fn store_state(
          runtime_attempts=EXCLUDED.runtime_attempts,\
          runtime_next_attempt_ms=EXCLUDED.runtime_next_attempt_ms,\
          runtime_enabled_digest=EXCLUDED.runtime_enabled_digest,\
-         organization_id=EXCLUDED.organization_id,lifecycle=EXCLUDED.lifecycle,\
+         tenant_id=EXCLUDED.tenant_id,lifecycle=EXCLUDED.lifecycle,\
          suspended=EXCLUDED.suspended,owned=EXCLUDED.owned,offline_hold=EXCLUDED.offline_hold,\
          export_until_ms=EXCLUDED.export_until_ms,approved=EXCLUDED.approved,\
          features=EXCLUDED.features,projected_revision=EXCLUDED.projected_revision,\
@@ -214,7 +214,7 @@ async fn store_state(
     .bind(state.runtime_attempts)
     .bind(state.runtime_next_attempt_ms)
     .bind(&state.runtime_enabled_digest)
-    .bind(&state.organization_id)
+    .bind(&state.tenant_id)
     .bind(state.lifecycle.as_str())
     .bind(state.suspended)
     .bind(state.owned)
@@ -276,7 +276,7 @@ pub(in crate::infrastructure) async fn apply_projected_bindings(
         sqlx::query(&format!(
             "UPDATE plugin_app_states SET revision=$3,enabled=$4,configured=$5,runtime_error=$6,\
              runtime_error_detail=$7,runtime_attempts=$8,runtime_next_attempt_ms=$9,\
-             organization_id=$10,lifecycle=$11,suspended=$12,owned=$13,offline_hold=$14,\
+             tenant_id=$10,lifecycle=$11,suspended=$12,owned=$13,offline_hold=$14,\
              export_until_ms=$15,approved=$16,features=$17,projected_revision=$18,updated_at={NOW_MS} \
              WHERE app_id=$1 AND binding_id=$2"
         ))
@@ -289,7 +289,7 @@ pub(in crate::infrastructure) async fn apply_projected_bindings(
         .bind(&state.runtime_error_detail)
         .bind(state.runtime_attempts)
         .bind(state.runtime_next_attempt_ms)
-        .bind(&state.organization_id)
+        .bind(&state.tenant_id)
         .bind(state.lifecycle.as_str())
         .bind(state.suspended)
         .bind(state.owned)
@@ -1039,7 +1039,7 @@ impl PluginRegistryRepository for PostgresPluginRegistry {
             "SELECT a.*,v.revoked AS version_revoked,v.suspended AS version_suspended,\
              {NOW_MS} AS now_ms FROM plugin_app_states a \
              JOIN plugin_versions v ON v.manifest_digest=a.manifest_digest \
-             WHERE a.configured AND a.lifecycle<>'failed' AND a.organization_id<>'' \
+             WHERE a.configured AND a.lifecycle<>'failed' AND a.tenant_id<>'' \
              AND ($5 OR NOT v.development) AND ($1::bigint IS NULL OR \
              (a.updated_at,a.app_id,a.binding_id)>($1::bigint,$2::text,$3::text)) \
              ORDER BY a.updated_at,a.app_id,a.binding_id LIMIT $4"

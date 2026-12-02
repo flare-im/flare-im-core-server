@@ -154,7 +154,7 @@ fn snapshot(
     let manifest = PluginManifest::from_json(manifest_json.as_bytes())?;
     let digest = digest_bytes(manifest_json.as_bytes());
     let snapshot = PluginProjection {
-        organization_id: None, // This local Core-only control has no organization directory.
+        tenant_id: None, // This local Core-only control has no tenant directory.
         app_id: app.to_owned(),
         version,
         issued_at_ms: now,

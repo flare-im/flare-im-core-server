@@ -80,7 +80,7 @@ pub fn resolve(
     Resolution {
         snapshot: PluginRuntimeSnapshot {
             app_id: projection.app_id.clone(),
-            organization_id: projection.organization_id.clone(),
+            tenant_id: projection.tenant_id.clone(),
             version: projection.version,
             issued_at_ms: projection.issued_at_ms,
             valid_until_ms: projection.valid_until_ms,

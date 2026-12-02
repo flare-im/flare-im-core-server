@@ -2,7 +2,7 @@
 use std::time::Duration;
 
 use flare_grpc_proto::capability::{
-    GenericRequest, PluginRuntimeInspectRequest, PluginAppState,
+    GenericRequest, PluginAppState, PluginRuntimeInspectRequest,
     extension_plugin_service_client::ExtensionPluginServiceClient,
     plugin_runtime_service_client::PluginRuntimeServiceClient,
 };
@@ -14,7 +14,7 @@ use tonic::transport::{Channel, Endpoint};
 use tonic::{Code, Request, Status};
 
 use crate::domain::aggregate::plugin::reconcile::bounded_reason;
-use crate::domain::aggregate::plugin::{PluginDeploymentRecord, AppDelivery};
+use crate::domain::aggregate::plugin::{AppDelivery, PluginDeploymentRecord};
 use crate::domain::ports::plugin_runtime::{
     PluginRuntimeGateway, RuntimeAck, RuntimeFailure, RuntimeInspection,
 };
@@ -108,7 +108,7 @@ impl PluginRuntimeGateway for GrpcPluginRuntime {
         ticket: &str,
     ) -> Result<RuntimeAck, RuntimeFailure> {
         let mut request = Request::new(PluginAppState {
-            organization_id: delivery.organization_id.clone(),
+            tenant_id: delivery.tenant_id.clone(),
             deployment_id: delivery.deployment_id.clone(),
             app_id: delivery.app_id.clone(),
             grant_id: delivery.grant_id.clone(),

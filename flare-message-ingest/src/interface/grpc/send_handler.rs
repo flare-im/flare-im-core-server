@@ -727,8 +727,8 @@ mod tests {
             roles: Vec::new(),
             credential_id: None,
             request_id: "req-1".into(),
-            org_id: None,
-            organization_scope: None,
+            tenant_id: None,
+            tenant_scope: None,
             permission: None,
             perm_version: None,
             trace_id: None,
@@ -1169,8 +1169,7 @@ mod tests {
     fn cross_app_and_user_attributes_are_not_authority() {
         let user = claims(SignedActorType::User, "alice");
         let mut msg = message("alice", MessageSource::User, MessageType::Text);
-        msg.attributes
-            .insert("x-app-id".into(), "app-b".into());
+        msg.attributes.insert("x-app-id".into(), "app-b".into());
         assert!(authorize_message_claims(&user, &msg, false).is_err());
         msg.attributes.clear();
         msg.attributes.insert("x-user-id".into(), "bob".into());

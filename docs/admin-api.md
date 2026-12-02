@@ -10,7 +10,7 @@ Every `/api/v1/admin/**` request carries exactly one `x-flare-ctx`: the cell-int
 
 - `app_id` is the application being administered: one concrete app (empty and `*` are refused);
 - `permission` is the route's code from `flare_im_server_runtime_infra::auth::core_admin::ROUTES`, the table both ends resolve; the routes and codes are listed below;
-- `org_id` is the staff member's organization, absent for platform staff; the two plugin registration routes are for platform staff only;
+- `tenant_id` is the staff member's tenant, absent for platform staff; the two plugin registration routes are for platform staff only;
 - `actor_id` is the employee, recorded as the operator everywhere downstream; `request_id` and `trace_id` are its correlation ids.
 
 The gateway holds no platform key and reads no `authorization` header: a platform-issued assertion of any shape is not an identity here. It does not read `x-app-id` or `x-actor-id` either; after verification it drops every identity header (`x-user-id`, `x-app-id`, `x-actor-*`, device and session headers, `authorization`) before the handlers run.
@@ -23,7 +23,7 @@ Every downstream call forwards the same context, unchanged, as the only identity
 | Two `x-flare-ctx` headers; a malformed, expired or foreign-signed context; a Staff context signed with a key id other than `gateway`; a verified context that is not Staff (for example a service context) | 401 | `ADMIN_STAFF_CONTEXT_INVALID` |
 | The path is not an admin route, or a path parameter is not an identifier (percent-encoded, longer than 128 bytes, or outside `A-Z a-z 0-9 _ - . :`) | 404 | `NOT_FOUND` |
 | The signed `permission` is not the route's code | 403 | `ADMIN_PERMISSION_DENIED` |
-| Organization staff (`org_id` present) on a platform-only route | 403 | `ADMIN_SCOPE_DENIED` |
+| Tenant staff (`tenant_id` present) on a platform-only route | 403 | `ADMIN_SCOPE_DENIED` |
 | The signed application is empty or `*` | 403 | `ADMIN_IDENTITY_REQUIRED` |
 | Write request without `x-audit-reason` (or with one that is blank once decoded), or without both `idempotency-key` and `x-request-id` | 403 | `FORBIDDEN` |
 | Any request whose `x-audit-reason` is longer than 512 bytes once percent-decoded or 1536 bytes as sent, or whose `x-request-id` or `idempotency-key` is longer than 128 bytes (these headers go into the audit log; they are not truncated) | 400 | `ADMIN_AUDIT_HEADER_TOO_LONG` |
@@ -38,7 +38,7 @@ Requests the gateway cannot parse are refused before any downstream call, with t
 | Query parameter missing where required (`bucket` on the media routes) or of the wrong type (`limit=abc`, `include_deleted=maybe`) | 400 | `ADMIN_INVALID_QUERY` |
 | Path parameter that axum cannot extract after the route table accepted it | 400 | `ADMIN_INVALID_PATH` |
 
-`GET /auth/check` (`core:gateway:read`) echoes what the context signs: `user_id` and `actor_id` (the employee), `app_id`, `org_id`, `permission`, `request_id`, `trace_id`, `scopes`.
+`GET /auth/check` (`core:gateway:read`) echoes what the context signs: `user_id` and `actor_id` (the employee), `app_id`, `tenant_id`, `permission`, `request_id`, `trace_id`, `scopes`.
 
 ## Write operations
 
@@ -290,7 +290,7 @@ Every call is bounded by `FLARE_CORE_ADMIN_GATEWAY_GRPC_REQUEST_TIMEOUT_SECS` (d
 
 ## Contract tests
 
-- `flare-admin-gateway/tests/admin_staff_auth.rs` drives the boundary with contexts signed by the gateway key, by the hook key and by the platform key (as a bearer): platform assertions of the retired admin shape and of the control shape are 401, a hook-signed staff context is 401, a service context and a duplicated context are 401, another route's code and a staff context with no permission claim are 403 `ADMIN_PERMISSION_DENIED`, organization staff on a plugin route is 403 `ADMIN_SCOPE_DENIED`, and on a single-key deployment a `kid=gateway` context passes while a kid-less one is refused. Every harness builds its verifier with the production constructor (`admin_staff_verifier_from_sources`).
+- `flare-admin-gateway/tests/admin_staff_auth.rs` drives the boundary with contexts signed by the gateway key, by the hook key and by the platform key (as a bearer): platform assertions of the retired admin shape and of the control shape are 401, a hook-signed staff context is 401, a service context and a duplicated context are 401, another route's code and a staff context with no permission claim are 403 `ADMIN_PERMISSION_DENIED`, tenant staff on a plugin route is 403 `ADMIN_SCOPE_DENIED`, and on a single-key deployment a `kid=gateway` context passes while a kid-less one is refused. Every harness builds its verifier with the production constructor (`admin_staff_verifier_from_sources`).
 - `flare-admin-gateway/tests/admin_ops_contract.rs` starts stand-in Conversation, Online and Capability services on `127.0.0.1` and drives the router. For every ADM-01 route it checks the missing-context 401, the wrong-code 403 and, for writes, the audit-header 403s. It also checks the exact response fields, what the downstream received, and that only the verified context reaches the downstream. The stand-ins gate like the real services: they verify the forwarded context with the same key set and refuse, with `PERMISSION_DENIED`, a code the real RPC does not admit (and an app other than the signed one), so a code the gateway forwards that a downstream would refuse fails here; `POST /users/{user_id}/kick` is driven end to end through those gates. It also covers the audit reason encoding: a percent-encoded Chinese reason reaches Online decoded, and a malformed, repeated or over-long reason is a 400 on reads and writes.
 - `flare-admin-gateway/tests/admin_capability_contract.rs` does the same for the capability catalog, the app switch, plugin registration (including the platform-only rule) and the eight hook routes, with a stand-in `Administer` that decodes each operation's payload and records it.
 - `flare-admin-gateway/tests/admin_media_contract.rs` does the same for the four media routes against a stand-in Media on `127.0.0.1`: missing-context 401, wrong-code 403, write-header 403s, response fields, the request Media received, the refused `dry_run`, and the typed rejections that never echo Media's text. It verifies the signed context Media received with the Cell public key (`kid=admin-gateway`), checks that Media's real signed-context layer accepts it and refuses a context signed by another Cell key, and that no staff context or forged header reaches Media. The stand-in Media verifies every context itself and, like Media, refuses an actor that is not an app administrator.
