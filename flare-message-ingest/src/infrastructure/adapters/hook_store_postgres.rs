@@ -32,23 +32,23 @@ const CHANGED_SCOPES_SQL: &str =
     "SELECT scope, version FROM hook_config_versions WHERE version > $1";
 
 const LOAD_ALL_SQL: &str = "
-SELECT id, tenant_id, name, description, hook_order, timeout_ms, require_success,
+SELECT id, app_id, name, description, hook_order, timeout_ms, require_success,
        selector_config, transport_config, metadata
   FROM hook_configs
  WHERE hook_type = $1 AND enabled
  ORDER BY hook_order ASC, id ASC";
 
 const LOAD_SCOPES_SQL: &str = "
-SELECT id, tenant_id, name, description, hook_order, timeout_ms, require_success,
+SELECT id, app_id, name, description, hook_order, timeout_ms, require_success,
        selector_config, transport_config, metadata
   FROM hook_configs
  WHERE hook_type = $1 AND enabled
-   AND (tenant_id = ANY($2) OR ($3 AND tenant_id IS NULL))
+   AND (app_id = ANY($2) OR ($3 AND app_id IS NULL))
  ORDER BY hook_order ASC, id ASC";
 
 const INSERT_EXECUTIONS_SQL: &str = "
 INSERT INTO hook_executions (
-    execution_id, hook_id, hook_name, hook_type, tenant_id, message_id, request_id, trace_id,
+    execution_id, hook_id, hook_name, hook_type, app_id, message_id, request_id, trace_id,
     success, latency_ms, error_code, error_message, executed_at, sample_weight)
 SELECT * FROM UNNEST(
     $1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[],
@@ -67,7 +67,7 @@ ON CONFLICT (service) DO UPDATE
 #[derive(FromRow)]
 struct HookRow {
     id: i64,
-    tenant_id: Option<String>,
+    app_id: Option<String>,
     name: String,
     description: Option<String>,
     hook_order: i32,
@@ -82,7 +82,7 @@ impl From<HookRow> for StoredHook {
     fn from(row: HookRow) -> Self {
         Self {
             id: row.id,
-            tenant_id: row.tenant_id,
+            app_id: row.app_id,
             name: row.name,
             description: row.description,
             order: row.hook_order,
@@ -213,7 +213,7 @@ impl HookExecutionSink for PostgresHookStore {
         let mut hook_ids = Vec::with_capacity(records.len());
         let mut hook_names = Vec::with_capacity(records.len());
         let mut hook_types = Vec::with_capacity(records.len());
-        let mut tenant_ids = Vec::with_capacity(records.len());
+        let mut app_ids = Vec::with_capacity(records.len());
         let mut message_ids = Vec::with_capacity(records.len());
         let mut request_ids = Vec::with_capacity(records.len());
         let mut trace_ids = Vec::with_capacity(records.len());
@@ -228,7 +228,7 @@ impl HookExecutionSink for PostgresHookStore {
             hook_ids.push(record.hook_id());
             hook_names.push(record.hook_name.clone());
             hook_types.push(record.hook_type.clone());
-            tenant_ids.push(record.tenant_id.clone());
+            app_ids.push(record.app_id.clone());
             message_ids.push(record.message_id.clone());
             request_ids.push(record.request_id.clone());
             trace_ids.push(record.trace_id.clone());
@@ -244,7 +244,7 @@ impl HookExecutionSink for PostgresHookStore {
             .bind(hook_ids)
             .bind(hook_names)
             .bind(hook_types)
-            .bind(tenant_ids)
+            .bind(app_ids)
             .bind(message_ids)
             .bind(request_ids)
             .bind(trace_ids)
@@ -315,7 +315,7 @@ mod tests {
         assert!(store.changed_scopes(0).await.unwrap().is_empty());
 
         sqlx::raw_sql(
-            r#"INSERT INTO hook_configs(tenant_id, hook_type, name, description, enabled, timeout_ms,
+            r#"INSERT INTO hook_configs(app_id, hook_type, name, description, enabled, timeout_ms,
                    require_success, selector_config, transport_config, metadata, hook_order)
                VALUES
                (NULL,  'pre_send', 'platform-audit', 'audit', TRUE, 800, TRUE,
@@ -335,7 +335,7 @@ mod tests {
         // A second platform row with the same name is refused by the 0024 partial index.
         assert!(
             sqlx::raw_sql(
-                "INSERT INTO hook_configs(tenant_id, hook_type, name) VALUES (NULL, 'pre_send', 'platform-audit')"
+                "INSERT INTO hook_configs(app_id, hook_type, name) VALUES (NULL, 'pre_send', 'platform-audit')"
             )
             .execute(pool)
             .await
@@ -393,7 +393,7 @@ mod tests {
 
         let record = |id: &str, outcome| HookExecutionRecord {
             execution_id: id.into(),
-            tenant_id: "app-a".into(),
+            app_id: "app-a".into(),
             hook_id: "pre_send:a-filter".into(),
             hook_type: PRE_SEND_HOOK_TYPE.into(),
             hook_name: "a-filter".into(),

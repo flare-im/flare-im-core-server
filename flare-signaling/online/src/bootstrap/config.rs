@@ -1,5 +1,5 @@
 use flare_im_core_service_kit::config::FlareAppConfig;
-use flare_im_core_service_kit::tenant_runtime::TenantAccessPolicy;
+use flare_im_core_service_kit::app_runtime::AppAccessPolicy;
 use flare_im_server_runtime::error::Result;
 use std::env;
 
@@ -12,9 +12,9 @@ pub struct OnlineConfig {
     pub kick_redis_url: String,
     /// kick 频道名：`{token_store namespace}:kick`，与 signaling-gateway `revoke_subscriber` 一致。
     pub kick_channel: String,
-    pub tenant_runtime_postgres_url: Option<String>,
-    pub tenant_policy: TenantAccessPolicy,
-    /// Local fallback when a tenant has no projected device quota; zero means
+    pub app_runtime_postgres_url: Option<String>,
+    pub app_policy: AppAccessPolicy,
+    /// Local fallback when an app has no projected device quota; zero means
     /// unlimited. A projected nonzero quota always takes precedence.
     pub max_online_devices_per_user: u32,
     /// Push Proxy `PushService` 的 gRPC 地址（`http(s)://` 或 `discovery://<服务名>`）。配了才把
@@ -55,7 +55,7 @@ impl OnlineConfig {
             .or_else(|| service_config.presence_prefix.clone())
             .unwrap_or_else(|| "presence:user".to_string());
 
-        // KickTenant 踢连接要让网关真的关 socket：复用 api-gateway / signaling-gateway 已有的
+        // KickApp 踢连接要让网关真的关 socket：复用 api-gateway / signaling-gateway 已有的
         // `{namespace}:kick` 频道（token_store profile）。
         let token_store = app.redis_profile("token_store");
         let kick_redis_url = env::var("FLARE_CORE_SIGNALING_ONLINE_KICK_REDIS_URL")
@@ -72,21 +72,21 @@ impl OnlineConfig {
                 format!("{namespace}:kick")
             });
 
-        let tenant_runtime_postgres_url =
-            env::var("FLARE_CORE_SIGNALING_ONLINE_TENANT_RUNTIME_POSTGRES_URL")
+        let app_runtime_postgres_url =
+            env::var("FLARE_CORE_SIGNALING_ONLINE_APP_RUNTIME_POSTGRES_URL")
                 .ok()
                 .filter(|value| !value.trim().is_empty())
                 .or_else(|| {
-                    app.postgres_profile("tenant_runtime")
+                    app.postgres_profile("app_runtime")
                         .map(|profile| profile.url.clone())
                 });
-        let tenant_policy =
-            TenantAccessPolicy::from_env("FLARE_CORE_SIGNALING_ONLINE_TENANT_POLICY")
+        let app_policy =
+            AppAccessPolicy::from_env("FLARE_CORE_SIGNALING_ONLINE_APP_POLICY")
                 .map_err(flare_im_server_runtime::error::FlareError::system)?
                 .unwrap_or_default();
-        if tenant_policy == TenantAccessPolicy::Strict && tenant_runtime_postgres_url.is_none() {
+        if app_policy == AppAccessPolicy::Strict && app_runtime_postgres_url.is_none() {
             return Err(flare_im_server_runtime::error::FlareError::system(
-                "FLARE_CORE_SIGNALING_ONLINE_TENANT_POLICY=strict requires tenant_runtime Postgres",
+                "FLARE_CORE_SIGNALING_ONLINE_APP_POLICY=strict requires app_runtime Postgres",
             ));
         }
         let max_online_devices_per_user = env::var(
@@ -114,8 +114,8 @@ impl OnlineConfig {
             presence_prefix,
             kick_redis_url,
             kick_channel,
-            tenant_runtime_postgres_url,
-            tenant_policy,
+            app_runtime_postgres_url,
+            app_policy,
             max_online_devices_per_user,
             push_proxy_url,
         })

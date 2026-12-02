@@ -89,7 +89,7 @@ impl ApplicationBootstrap {
         }
         let runtime =
             runtime.add_spawn_with_shutdown("media-grpc", move |shutdown_rx| async move {
-                // 只接受 Cell 签名的内部上下文；未签名的网内调用方无法冒用任意租户。
+                // 只接受 Cell 签名的内部上下文；未签名的网内调用方无法冒用任意应用。
                 let media_service =
                     crate::interface::grpc::authenticated_media_service(handler, verifier);
 

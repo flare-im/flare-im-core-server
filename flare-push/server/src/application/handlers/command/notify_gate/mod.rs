@@ -306,8 +306,8 @@ impl NotifyGate {
         }
     }
 
-    fn gate(&self, tenant_id: &str) -> Gate {
-        self.policy.of(tenant_id).gate
+    fn gate(&self, app_id: &str) -> Gate {
+        self.policy.of(app_id).gate
     }
 
     fn store_of(&self, origin: GateStoreOrigin) -> &dyn NotifyGateStore {
@@ -317,9 +317,9 @@ impl NotifyGate {
         }
     }
 
-    /// 接收者实际的预览：用户设置与租户强制隐藏取更严的。
-    pub fn preview(&self, tenant_id: &str, user: PreviewMode) -> PreviewMode {
-        self.policy.preview(tenant_id, user)
+    /// 接收者实际的预览：用户设置与应用强制隐藏取更严的。
+    pub fn preview(&self, app_id: &str, user: PreviewMode) -> PreviewMode {
+        self.policy.preview(app_id, user)
     }
 
     pub fn record_decision(&self, decision: Decision) {
@@ -338,13 +338,13 @@ impl NotifyGate {
     pub async fn user_prefs(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         user_ids: &[String],
     ) -> HashMap<String, UserPrefs> {
         let Some(settings) = self.settings.as_ref() else {
             return HashMap::new();
         };
-        match settings.settings_for(ctx, tenant_id, user_ids).await {
+        match settings.settings_for(ctx, app_id, user_ids).await {
             Ok(prefs) => prefs,
             Err(error) => {
                 tracing::warn!(
@@ -361,7 +361,7 @@ impl NotifyGate {
     pub async fn device_signals(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         devices: &[(String, String)],
     ) -> HashMap<(String, String), DeviceSignals> {
         let Some(signals) = self.signals.as_ref() else {
@@ -370,7 +370,7 @@ impl NotifyGate {
         if devices.is_empty() {
             return HashMap::new();
         }
-        match signals.device_signals(ctx, tenant_id, devices).await {
+        match signals.device_signals(ctx, app_id, devices).await {
             Ok(signals) => signals,
             Err(error) => {
                 tracing::warn!(error = %error, "device signals unavailable");
@@ -435,7 +435,7 @@ impl NotifyGate {
 
     /// 一条（或推迟到期的一批）消息进闸门。
     pub async fn admit(&self, now_ms: i64, request: &AdmitRequest) -> Admission {
-        let gate = self.gate(&request.key.device.tenant_id);
+        let gate = self.gate(&request.key.device.app_id);
         let times = request.times.clamp(1, MAX_BATCH_ADMITS);
         let input = GateInput {
             kind: request.kind,
@@ -497,7 +497,7 @@ impl NotifyGate {
         signals: DeviceSignals,
         with_badge: bool,
     ) -> Option<TailVerdict> {
-        let gate = self.gate(&entry.key.device.tenant_id);
+        let gate = self.gate(&entry.key.device.app_id);
         let plan = |snapshot: GateSnapshot| {
             let mut slot = snapshot.slot;
             let mut device = snapshot.device;
@@ -589,7 +589,7 @@ impl NotifyGate {
                 }
             }
         }
-        let gate = self.gate(&key.device.tenant_id);
+        let gate = self.gate(&key.device.app_id);
         let plan = |snapshot: GateSnapshot| {
             let mut slot = snapshot.slot;
             let mut device = snapshot.device;
@@ -656,7 +656,7 @@ impl NotifyGate {
         if message_id.is_empty() {
             return None;
         }
-        let gate = self.gate(&key.device.tenant_id);
+        let gate = self.gate(&key.device.app_id);
         let expiry_ms = gate.config().slot_idle_expiry_ms;
         let plan = |snapshot: GateSnapshot| {
             let mut slot = snapshot.slot;
@@ -762,14 +762,14 @@ impl NotifyGate {
     /// 最近展示过这条消息的设备（两个存储合并去重）。
     pub async fn shown_devices(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
         message_id: &str,
     ) -> Vec<GateDevice> {
         let mut devices = Vec::new();
         for store in [self.store.as_ref(), self.fallback.as_ref()] {
             match store
-                .shown_devices(tenant_id, conversation_id, message_id)
+                .shown_devices(app_id, conversation_id, message_id)
                 .await
             {
                 Ok(found) => devices.extend(found),

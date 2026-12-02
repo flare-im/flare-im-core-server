@@ -34,7 +34,7 @@ where
     ctx.repo
         .mark_message(
             ctx.ctx,
-            ctx.tenant_id,
+            ctx.app_id,
             message_id,
             ctx.conversation_id,
             mark.user_id.as_str(),

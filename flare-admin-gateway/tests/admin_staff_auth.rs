@@ -36,14 +36,14 @@ async fn platform_assertions_in_authorization_are_not_an_identity() {
     let private = key.to_pkcs8_pem(Default::default()).unwrap();
     let platform = TokenService::from_ed25519_private_key(&private, PLATFORM_ISSUER, 60).unwrap();
     let admin = platform
-        .generate_with_ed25519(EMPLOYEE, Some(TENANT), "admin", "flare-core-admin")
+        .generate_with_ed25519(EMPLOYEE, Some(APP), "admin", "flare-core-admin")
         .unwrap();
     let control = platform
-        .generate_with_ed25519(EMPLOYEE, Some(TENANT), "control", CORE_PROJECTION_AUDIENCE)
+        .generate_with_ed25519(EMPLOYEE, Some(APP), "control", CORE_PROJECTION_AUDIENCE)
         .unwrap();
     for token in [admin, control] {
         for (method, path) in [READ, WRITE] {
-            let mut extra = vec![("x-tenant-id", TENANT), ("x-actor-id", EMPLOYEE)];
+            let mut extra = vec![("x-app-id", APP), ("x-actor-id", EMPLOYEE)];
             if is_write(method, path) {
                 extra.extend(WRITE_HEADERS.iter().copied());
             }
@@ -66,7 +66,7 @@ async fn a_staff_context_signed_by_the_hook_key_is_refused() {
             path.strip_prefix("/api/v1/admin").unwrap(),
         )
         .unwrap();
-        let forged = h.gateway.hook_signed_staff_token(TENANT, route.permission);
+        let forged = h.gateway.hook_signed_staff_token(APP, route.permission);
         let extra = if route.write { WRITE_HEADERS } else { &[] };
         let (status, body) = send(&h.router, request(method, path, Some(&forged), extra)).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED, "{method} {path}: {body}");
@@ -83,7 +83,7 @@ async fn a_staff_context_signed_by_the_hook_key_is_refused() {
 async fn non_staff_duplicate_and_platform_scoped_contexts_are_refused() {
     let h = harness(true).await;
     // A Service context signed by the gateway key verifies, but is not staff.
-    let service = h.gateway.service_token(TENANT);
+    let service = h.gateway.service_token(APP);
     let (status, body) = send(&h.router, request(READ.0, READ.1, Some(&service), &[])).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
     assert_eq!(reason(&body), "ADMIN_STAFF_CONTEXT_INVALID");
@@ -122,14 +122,14 @@ async fn permission_and_scope_mismatches_are_403_with_typed_reasons() {
     let h = harness(true).await;
     // The codes of other routes.
     for permission in ["core:users:read", "core:messages:read"] {
-        let token = h.gateway.staff_token(EMPLOYEE, TENANT, permission);
+        let token = h.gateway.staff_token(EMPLOYEE, APP, permission);
         let (status, body) = send(&h.router, request(READ.0, READ.1, Some(&token), &[])).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{permission}: {body}");
         assert_eq!(reason(&body), "ADMIN_PERMISSION_DENIED", "{permission}");
     }
     // A verified staff context that carries no permission claim at all, on a read and on a
     // write with every audit header: no route's code matches it.
-    let codeless = h.gateway.staff_token_without_permission(EMPLOYEE, TENANT);
+    let codeless = h.gateway.staff_token_without_permission(EMPLOYEE, APP);
     for (method, path) in [READ, WRITE] {
         let extra = if is_write(method, path) {
             WRITE_HEADERS
@@ -143,7 +143,7 @@ async fn permission_and_scope_mismatches_are_403_with_typed_reasons() {
     // Organization staff on a platform-only route, with the right code.
     let org = h
         .gateway
-        .staff_token(EMPLOYEE, TENANT, "core:hooks:platform:write");
+        .staff_token(EMPLOYEE, APP, "core:hooks:platform:write");
     let (status, body) = send(
         &h.router,
         request_with_body(
@@ -187,7 +187,7 @@ async fn a_single_key_deployment_verifies_the_gateway_kid_with_its_only_key() {
         .layer(axum::Extension(Arc::new(AuditEffects::disabled(
             "admin-gateway",
         ))));
-    let identity = SignedContextIdentity::new(SignedActorType::Staff, EMPLOYEE, TENANT, "req-1")
+    let identity = SignedContextIdentity::new(SignedActorType::Staff, EMPLOYEE, APP, "req-1")
         .with_staff_grant(None, Some("core:conversations:read".to_string()), 1);
 
     let with_kid = SignedContextSigner::from_private_key(&private)
@@ -220,7 +220,7 @@ async fn auth_check_echoes_the_signed_staff_grant() {
             "GET",
             "/api/v1/admin/auth/check",
             Some(&token),
-            &[("x-tenant-id", OTHER_TENANT), ("x-actor-id", "attacker")],
+            &[("x-app-id", OTHER_APP), ("x-actor-id", "attacker")],
         ),
     )
     .await;
@@ -228,7 +228,7 @@ async fn auth_check_echoes_the_signed_staff_grant() {
     let data = &body["data"];
     assert_eq!(data["user_id"], EMPLOYEE);
     assert_eq!(data["actor_id"], EMPLOYEE);
-    assert_eq!(data["tenant_id"], TENANT);
+    assert_eq!(data["app_id"], APP);
     assert_eq!(data["org_id"], "org-1");
     assert_eq!(data["permission"], "core:gateway:read");
     assert_eq!(data["request_id"], "req-staff-1");

@@ -41,9 +41,9 @@ Online、Media ACL/对象清单、Writer机器消息与Reader导出登记已接�
 
 ## Media：原始 Staff 与逐资产源效果
 
-正常 Core admin-gateway 媒资管理不再把员工转换为 TenantAdmin，也不再读取用于此路径的 Cell 私钥。`MediaCaller::staff` 只接受带原令牌的已验证 gateway Staff Context，逐跳转发同一断言，不延长期限、不丢失权限或重签。普通终端 User 媒资调用仍按原机制每次签发用户内部断言。
+正常 Core admin-gateway 媒资管理不再把员工转换为 AppAdmin，也不再读取用于此路径的 Cell 私钥。`MediaCaller::staff` 只接受带原令牌的已验证 gateway Staff Context，逐跳转发同一断言，不延长期限、不丢失权限或重签。普通终端 User 媒资调用仍按原机制每次签发用户内部断言。
 
-Media 生产签名层将 Staff 固定到 `kid=gateway`，清理/ACL 要求 `core:medias:write`，清单/桶读取要求 `core:medias:read`；均要求具体应用。有效的 User、System、TenantAdmin、其他路由权限或错误 Staff key id 都不能代用。Staff 也不能因为 actor ID 恰好等于文件 owner 而借普通用户读取/删除私有文件。支持公钥环输入，缺失或非法公钥仍拒绝启动。
+Media 生产签名层将 Staff 固定到 `kid=gateway`，清理/ACL 要求 `core:medias:write`，清单/桶读取要求 `core:medias:read`；均要求具体应用。有效的 User、System、AppAdmin、其他路由权限或错误 Staff key id 都不能代用。Staff 也不能因为 actor ID 恰好等于文件 owner 而借普通用户读取/删除私有文件。支持公钥环输入，缺失或非法公钥仍拒绝启动。
 
 孤儿清理沿用拥有方的逐行锁定、孤儿条件重验和领取事务：元数据 DELETE 后、外部存储调用前，在同一个尚未提交的 PG 事务写 `aggregate=media_asset_metadata/action=reclaim` 的源证据；外部删除成功后提交领取。证据尾失败不删文件；外部删除失败或领取取消则回滚元数据与证据，仍可重试。无元数据/存储配置返回不可用，而不是成功空列表。`dry_run=true` 在 Gateway 和直接 Media RPC 两处都拒绝，绝不执行删除。
 

@@ -43,7 +43,7 @@ struct WalEntrySnapshot {
     write_proof: Option<String>,
     message_id: String,
     #[serde(default)]
-    tenant_id: String,
+    app_id: String,
     encoded: String,
     persisted: bool,
 }
@@ -207,12 +207,12 @@ impl WalRepository for RedisWalRepository {
     fn append<'a>(
         &'a self,
         submission: &'a MessageSubmission,
-        tenant_id: &'a str,
+        app_id: &'a str,
         write_proof: Option<&'a str>,
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>> {
         let _self = self; // 保持对 self 的引用
         let _submission = submission; // 保持对 submission 的引用
-        let _tenant_id = tenant_id; // 保持对 tenant_id 的引用
+        let _app_id = app_id; // 保持对 app_id 的引用
         Box::pin(async move {
             let wal_key = _self.require_wal_key()?;
 
@@ -227,7 +227,7 @@ impl WalRepository for RedisWalRepository {
             let entry = WalEntrySnapshot {
                 write_proof: write_proof.map(str::to_owned),
                 message_id: wal_message_id.clone(),
-                tenant_id: _tenant_id.to_string(),
+                app_id: _app_id.to_string(),
                 encoded: encoded_payload,
                 persisted: false,
             };
@@ -460,7 +460,7 @@ impl WalRepository for RedisWalRepository {
                 pending.push(WalPendingMessage {
                     write_proof: entry.write_proof.clone(),
                     message_id,
-                    tenant_id: entry.tenant_id,
+                    app_id: entry.app_id,
                     message,
                 });
             }
@@ -545,7 +545,7 @@ mod tests {
     #[tokio::test]
     async fn append_fails_closed_when_wal_hash_key_missing() {
         let repo = repository_with_wal_key(None);
-        let result = repo.append(&submission(), "tenant-1", None).await;
+        let result = repo.append(&submission(), "app-1", None).await;
 
         assert!(result.is_err());
         assert!(
@@ -560,7 +560,7 @@ mod tests {
     #[tokio::test]
     async fn append_fails_closed_when_wal_hash_key_blank() {
         let repo = repository_with_wal_key(Some("  ".to_string()));
-        let result = repo.append(&submission(), "tenant-1", None).await;
+        let result = repo.append(&submission(), "app-1", None).await;
 
         assert!(result.is_err());
         assert!(

@@ -55,7 +55,7 @@ impl WebhookHookFactory {
 
 #[derive(Serialize)]
 struct WebhookContextPayload {
-    tenant_id: String,
+    app_id: String,
     conversation_id: Option<String>,
     conversation_type: Option<String>,
     message_type: Option<String>,
@@ -460,18 +460,18 @@ mod signature_tests {
     }
 }
 
-/// The delivery's context. A context without a tenant is refused instead of being sent as
-/// tenant "0": the receiver would act on another tenant's data (W11-T).
+/// The delivery's context. A context without an app is refused instead of being sent as
+/// app "0": the receiver would act on another app's data (W11-T).
 fn webhook_context(ctx: &Ctx) -> Result<WebhookContextPayload> {
     use crate::hooks::hook_context_fields::get_hook_context_data;
 
-    let tenant_id = ctx
-        .tenant_id()
-        .filter(|tenant| !tenant.trim().is_empty())
+    let app_id = ctx
+        .app_id()
+        .filter(|app| !app.trim().is_empty())
         .ok_or_else(|| {
             ErrorBuilder::new(
                 ErrorCode::InvalidParameter,
-                "webhook hook context has no tenant",
+                "webhook hook context has no app",
             )
             .build_error()
         })?
@@ -487,7 +487,7 @@ fn webhook_context(ctx: &Ctx) -> Result<WebhookContextPayload> {
     };
 
     Ok(WebhookContextPayload {
-        tenant_id,
+        app_id,
         conversation_id: hook_data.conversation_id,
         conversation_type: hook_data.conversation_type,
         message_type: hook_data.message_type,
@@ -578,17 +578,17 @@ impl PreSendHook for WebhookPreSendHook {
 }
 
 #[cfg(test)]
-mod tenant_tests {
+mod app_tests {
     use super::*;
     use flare_im_server_runtime::context::Context;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
     use tokio::net::TcpListener;
 
-    /// A delivery is never sent as tenant "0" when the context has no tenant: the hook refuses
-    /// before connecting. With a tenant the same hook does connect.
+    /// A delivery is never sent as app "0" when the context has no app: the hook refuses
+    /// before connecting. With an app the same hook does connect.
     #[tokio::test]
-    async fn a_context_without_a_tenant_is_refused_before_anything_is_sent() {
+    async fn a_context_without_a_app_is_refused_before_anything_is_sent() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let endpoint = format!("http://{}/hook", listener.local_addr().unwrap());
         // Count connections and drop them at once, so a request that is sent fails fast.
@@ -610,7 +610,7 @@ mod tenant_tests {
         );
         let bounded = Duration::from_secs(5);
 
-        for ctx in [Context::root(), Context::root().with_tenant_id(" ")] {
+        for ctx in [Context::root(), Context::root().with_app_id(" ")] {
             let ctx: Ctx = Arc::new(ctx);
             let mut draft = MessageDraft::new(b"hello".to_vec());
             match tokio::time::timeout(bounded, pre_send.handle(&ctx, &mut draft))
@@ -620,18 +620,18 @@ mod tenant_tests {
                 PreSendDecision::Reject { error } => {
                     assert_eq!(error.code(), Some(ErrorCode::InvalidParameter), "{error}")
                 }
-                PreSendDecision::Continue => panic!("pre-send without a tenant was allowed"),
+                PreSendDecision::Continue => panic!("pre-send without an app was allowed"),
             }
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
         assert_eq!(
             connections.load(Ordering::SeqCst),
             0,
-            "a delivery without a tenant reached the endpoint"
+            "a delivery without an app reached the endpoint"
         );
 
-        // With a tenant the hook connects.
-        let ctx: Ctx = Arc::new(Context::root().with_tenant_id("tenant-a"));
+        // With an app the hook connects.
+        let ctx: Ctx = Arc::new(Context::root().with_app_id("app-a"));
         let mut draft = MessageDraft::new(b"hello".to_vec());
         let _ = tokio::time::timeout(bounded, pre_send.handle(&ctx, &mut draft))
             .await

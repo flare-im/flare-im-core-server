@@ -128,7 +128,7 @@ pub struct AdminMessageEventsHttpResponse {
 #[derive(Debug, Clone, Default, Deserialize, Serialize, ToSchema)]
 pub struct AdminMessageWriteLedgerQueryHttpRequest {
     #[serde(default)]
-    pub tenant_id: Option<String>,
+    pub app_id: Option<String>,
     #[serde(default)]
     pub server_id: Option<String>,
     #[serde(default)]
@@ -158,7 +158,7 @@ pub struct AdminMessageWriteLedgerHttpResponse {
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct AdminMessageWriteLedgerEntryHttp {
-    pub tenant_id: String,
+    pub app_id: String,
     pub server_id: String,
     pub conversation_id: String,
     pub seq: i64,
@@ -392,7 +392,7 @@ pub fn build_storage_write_ledger_request(
 
     let limit = query_limit(query.limit);
     Ok(QueryMessageWriteLedgerRequest {
-        tenant_id: trimmed_optional(query.tenant_id.as_deref()).unwrap_or_default(),
+        app_id: trimmed_optional(query.app_id.as_deref()).unwrap_or_default(),
         server_id: trimmed_optional(query.server_id.as_deref()).unwrap_or_default(),
         conversation_id: trimmed_optional(query.conversation_id.as_deref()).unwrap_or_default(),
         write_state: trimmed_optional(query.write_state.as_deref()).unwrap_or_default(),
@@ -655,7 +655,7 @@ impl From<Event> for AdminMessageEventHttp {
 impl From<ProtoMessageWriteLedgerEntry> for AdminMessageWriteLedgerEntryHttp {
     fn from(entry: ProtoMessageWriteLedgerEntry) -> Self {
         Self {
-            tenant_id: entry.tenant_id,
+            app_id: entry.app_id,
             server_id: entry.server_id,
             conversation_id: entry.conversation_id,
             seq: entry.seq,
@@ -890,7 +890,7 @@ mod tests {
         let response = admin_message_write_ledger_response(
             QueryMessageWriteLedgerResponse {
                 entries: vec![MessageWriteLedgerEntry {
-                    tenant_id: "tenant-a".to_string(),
+                    app_id: "app-a".to_string(),
                     server_id: "msg-a".to_string(),
                     conversation_id: "conv-a".to_string(),
                     seq: 7,

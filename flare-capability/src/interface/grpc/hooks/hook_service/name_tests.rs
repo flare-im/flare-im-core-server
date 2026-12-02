@@ -13,7 +13,7 @@ fn governance() -> HookServiceServer {
 fn trusted<T>(payload: T) -> Request<T> {
     let ctx: Ctx = Arc::new(
         Context::with_request_id("req-1")
-            .with_tenant_id("tenant-a")
+            .with_app_id("app-a")
             .with_user_id("employee-1"),
     );
     let mut request = Request::new(payload);
@@ -26,7 +26,7 @@ fn create(name: &str) -> CreateHookConfigRequest {
         name: name.into(),
         hook_type: "pre_send".into(),
         // 平台范围：应用 Hook 在名称校验之前就回 FAILED_PRECONDITION。
-        tenant_id: String::new(),
+        app_id: String::new(),
         order: 900,
         transport: Some(HookTransport {
             r#type: "webhook".into(),

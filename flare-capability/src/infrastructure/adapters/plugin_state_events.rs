@@ -46,12 +46,12 @@ pub fn plugin_state_event(conversation_id: &str, state: PluginStateEvent) -> Eve
     }
 }
 
-/// The signed identity of one publish: the tenant, a fresh request id and the publisher.
-pub fn publisher_identity(tenant_id: &str) -> SignedContextIdentity {
+/// The signed identity of one publish: the app, a fresh request id and the publisher.
+pub fn publisher_identity(app_id: &str) -> SignedContextIdentity {
     SignedContextIdentity::new(
         SignedActorType::System,
         PLUGIN_STATE_ACTOR,
-        tenant_id,
+        app_id,
         format!("plugin-state-{}", uuid::Uuid::new_v4()),
     )
     .with_roles(vec![STATE_PUBLISH_ROLE.into()])
@@ -61,13 +61,13 @@ pub fn publisher_identity(tenant_id: &str) -> SignedContextIdentity {
 impl PluginStateEventSink for GrpcPluginStateEvents {
     async fn publish(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
         event: PluginStateEvent,
     ) -> Result<()> {
         let token = self
             .signer
-            .sign(&publisher_identity(tenant_id))
+            .sign(&publisher_identity(app_id))
             .map_err(|_| FlareError::system("plugin state context could not be signed"))?;
         let channel = self
             .channels
@@ -94,7 +94,7 @@ impl PluginStateEventSink for GrpcPluginStateEvents {
 /// The context Orchestrator builds from a publish signed with a throwaway Capability key: for
 /// tests that drive Orchestrator's event handler in process.
 #[cfg(test)]
-pub(crate) fn verified_publisher_context(tenant_id: &str) -> flare_im_server_runtime::context::Ctx {
+pub(crate) fn verified_publisher_context(app_id: &str) -> flare_im_server_runtime::context::Ctx {
     use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
     use flare_im_core_service_kit::plugin_platform::CARD_POST_KID;
     let key = ed25519_dalek::SigningKey::from_bytes(&[37; 32]);
@@ -111,7 +111,7 @@ pub(crate) fn verified_publisher_context(tenant_id: &str) -> flare_im_server_run
             .unwrap(),
     )
     .unwrap();
-    let token = signer.sign(&publisher_identity(tenant_id)).unwrap();
+    let token = signer.sign(&publisher_identity(app_id)).unwrap();
     let mut carrier = tonic::Request::new(());
     carrier
         .metadata_mut()
@@ -145,7 +145,7 @@ mod tests {
         assert!(!event.event_id.is_empty());
         assert!(matches!(event.payload, Some(Payload::PluginState(ref s)) if s.version == 2));
         let identity = publisher_identity("app-a");
-        assert_eq!(identity.tenant_id, "app-a");
+        assert_eq!(identity.app_id, "app-a");
         assert_eq!(identity.actor_id, PLUGIN_STATE_ACTOR);
         assert_eq!(identity.actor_type, SignedActorType::System);
         assert_eq!(identity.roles, vec![STATE_PUBLISH_ROLE.to_string()]);

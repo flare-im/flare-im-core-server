@@ -393,7 +393,7 @@ mod tests {
     fn conversation_detail_emits_canonical_conversation_type_name() {
         let now = Utc::now();
         let proto = domain_to_conversation_detail(Conversation {
-            tenant_id: "0".to_string(),
+            app_id: "0".to_string(),
             conversation_id: "c1".to_string(),
             conversation_type: ConversationType::Channel,
             business_type: String::new(),

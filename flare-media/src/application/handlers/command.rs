@@ -112,7 +112,7 @@ impl MediaCommandHandler {
 
         // 构建 UploadContext（在命令处理器作用域中，确保生命周期正确）
         let upload_context = UploadContext {
-            tenant_id: crate::domain::aggregate::require_tenant(ctx)?,
+            app_id: crate::domain::aggregate::require_app(ctx)?,
             file_id: &file_id,
             file_name: metadata.file_name.as_str(),
             mime_type: metadata.mime_type.as_str(),

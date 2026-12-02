@@ -44,7 +44,7 @@ struct Args {
     limit: Option<usize>,
     dry_run: bool,
     max_payload_bytes: usize,
-    tenant_id: String,
+    app_id: String,
     nats_url: String,
     nats_timeout_ms: u64,
     nats_retries: u32,
@@ -61,8 +61,8 @@ impl Args {
         let mut limit = None;
         let mut dry_run = false;
         let mut max_payload_bytes = DEFAULT_MAX_PAYLOAD_BYTES;
-        let mut tenant_id =
-            env::var("FLARE_CORE_DLQ_REPLAY_TENANT_ID").unwrap_or_else(|_| "0".to_string());
+        let mut app_id =
+            env::var("FLARE_CORE_DLQ_REPLAY_APP_ID").unwrap_or_else(|_| "0".to_string());
         let mut nats_url = env::var("FLARE_CORE_DLQ_REPLAY_NATS_URL")
             .unwrap_or_else(|_| "nats://127.0.0.1:24222".to_string());
         let mut nats_timeout_ms = env_u64("FLARE_CORE_DLQ_REPLAY_NATS_TIMEOUT_MS").unwrap_or(5000);
@@ -102,8 +102,8 @@ impl Args {
                         "--max-payload-bytes",
                     )?;
                 }
-                "--tenant-id" => {
-                    tenant_id = next_value(&mut args, "--tenant-id")?;
+                "--app-id" => {
+                    app_id = next_value(&mut args, "--app-id")?;
                 }
                 "--nats-url" => {
                     nats_url = next_value(&mut args, "--nats-url")?;
@@ -155,7 +155,7 @@ impl Args {
             limit,
             dry_run,
             max_payload_bytes,
-            tenant_id,
+            app_id,
             nats_url,
             nats_timeout_ms,
             nats_retries,
@@ -332,7 +332,7 @@ async fn main() -> Result<()> {
     let ctx: Ctx = Arc::new(
         Context::with_request_id("dlq-replay")
             .with_trace_id(format!("dlq-replay-{}", Utc::now().timestamp_millis()))
-            .with_tenant_id(args.tenant_id.clone()),
+            .with_app_id(args.app_id.clone()),
     );
     let config = ReplayConfig::from(&args);
     let producer = ReplayProducer::new(args.backend, &config).await?;
@@ -458,7 +458,7 @@ Options:
   --limit <n>
   --dry-run
   --max-payload-bytes <bytes>
-  --tenant-id <tenant>
+  --app-id <app>
   --nats-url <url>
   --kafka-brokers <host:port,...>
 "

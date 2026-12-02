@@ -1,7 +1,7 @@
 //! [`PluginCardBindingSource`] on the Core database: `plugin_entity_bindings` (with its
-//! index on `(tenant_id, server_msg_id)`), `plugin_authorization_snapshots` and the
+//! index on `(app_id, server_msg_id)`), `plugin_authorization_snapshots` and the
 //! registry's `plugin_versions`, read only. A projection names its manifests by digest: each digest
-//! is read and parsed once per process, and the rules are cached per (tenant, projection version),
+//! is read and parsed once per process, and the rules are cached per (app, projection version),
 //! like Storage Writer does for binding.
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
@@ -13,8 +13,8 @@ use sqlx::{Pool, Postgres};
 
 use crate::domain::aggregate::plugin_card::{EntityRules, PluginCardBindingSource};
 
-/// Tenants whose rules are kept; the cache starts over when it is full.
-const MAX_CACHED_TENANTS: usize = 1024;
+/// Apps whose rules are kept; the cache starts over when it is full.
+const MAX_CACHED_APPS: usize = 1024;
 
 pub struct PostgresPluginCardBindings {
     pool: Pool<Postgres>,
@@ -88,7 +88,7 @@ impl PostgresPluginCardBindings {
 impl PluginCardBindingSource for PostgresPluginCardBindings {
     async fn bound_cards(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         server_ids: &[String],
     ) -> Result<HashSet<(String, String)>> {
         if server_ids.is_empty() {
@@ -96,9 +96,9 @@ impl PluginCardBindingSource for PostgresPluginCardBindings {
         }
         let rows: Vec<(String, String)> = sqlx::query_as(
             "SELECT server_msg_id, plugin_id FROM plugin_entity_bindings \
-             WHERE tenant_id = $1 AND server_msg_id = ANY($2)",
+             WHERE app_id = $1 AND server_msg_id = ANY($2)",
         )
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(server_ids)
         .fetch_all(&self.pool)
         .await
@@ -106,11 +106,11 @@ impl PluginCardBindingSource for PostgresPluginCardBindings {
         Ok(rows.into_iter().collect())
     }
 
-    async fn entity_rules(&self, tenant_id: &str, now_ms: i64) -> Result<Option<Arc<EntityRules>>> {
+    async fn entity_rules(&self, app_id: &str, now_ms: i64) -> Result<Option<Arc<EntityRules>>> {
         let version: Option<i64> = sqlx::query_scalar(
             "SELECT version FROM plugin_authorization_snapshots WHERE app_id = $1 AND valid_until_ms > $2",
         )
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(now_ms)
         .fetch_optional(&self.pool)
         .await
@@ -122,7 +122,7 @@ impl PluginCardBindingSource for PostgresPluginCardBindings {
             .rules
             .lock()
             .ok()
-            .and_then(|rules| rules.get(tenant_id).cloned())
+            .and_then(|rules| rules.get(app_id).cloned())
             && cached.version == version as u64
             && cached.valid_until_ms > now_ms
         {
@@ -131,7 +131,7 @@ impl PluginCardBindingSource for PostgresPluginCardBindings {
         let snapshot: Option<serde_json::Value> = sqlx::query_scalar(
             "SELECT snapshot FROM plugin_authorization_snapshots WHERE app_id = $1 AND version = $2",
         )
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(version)
         .fetch_optional(&self.pool)
         .await
@@ -143,7 +143,7 @@ impl PluginCardBindingSource for PostgresPluginCardBindings {
             Ok(projection) if projection.validate(now_ms).is_ok() => projection,
             _ => {
                 tracing::warn!(
-                    tenant_id,
+                    app_id,
                     version,
                     "stored plugin projection is invalid; plugin card copies stay unmarked"
                 );
@@ -157,10 +157,10 @@ impl PluginCardBindingSource for PostgresPluginCardBindings {
             now_ms,
         ));
         if let Ok(mut cache) = self.rules.lock() {
-            if cache.len() >= MAX_CACHED_TENANTS && !cache.contains_key(tenant_id) {
+            if cache.len() >= MAX_CACHED_APPS && !cache.contains_key(app_id) {
                 cache.clear();
             }
-            cache.insert(tenant_id.to_owned(), rules.clone());
+            cache.insert(app_id.to_owned(), rules.clone());
         }
         Ok(Some(rules))
     }

@@ -49,7 +49,7 @@ members = [
     "tools/flare-supervise",
     "tools/flare-smoke-grpc",
     "tools/flare-core-initialize",
-    "tools/flare-dev-tenant",
+    "tools/flare-dev-app",
 ]
 
 # Its own workspace (it links the DevKit plugin host); built with --manifest-path.

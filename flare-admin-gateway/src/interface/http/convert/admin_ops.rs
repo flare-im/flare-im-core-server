@@ -1,17 +1,17 @@
 //! ADM-01 管理员只读视图与踢线命令的 HTTP 契约，以及 proto → HTTP 的映射。
 //!
-//! 租户永远来自已验签的 Staff 上下文：请求 DTO 不带 `tenant_id`，下游（Conversation、
-//! Online、Capability）也只认令牌里的租户。时间字段统一为 Unix 毫秒，枚举统一为小写
+//! 应用永远来自已验签的 Staff 上下文：请求 DTO 不带 `app_id`，下游（Conversation、
+//! Online、Capability）也只认令牌里的应用。时间字段统一为 Unix 毫秒，枚举统一为小写
 //! 蛇形字符串，未知取值落到 `unspecified`，不把 proto 的整数编号暴露给调用方。
 
 use std::collections::{BTreeMap, HashMap};
 
 use flare_grpc_proto::capability::{
-    CapabilityDescriptor, GetTenantRuntimeResponse, ListCapabilitiesResponse,
-    ListRegisteredPluginsResponse, ListTenantCapabilitySwitchesResponse, RegisteredPluginInstance,
-    TenantCapabilitySwitch,
+    CapabilityDescriptor, GetAppRuntimeResponse, ListCapabilitiesResponse,
+    ListRegisteredPluginsResponse, ListAppCapabilitySwitchesResponse, RegisteredPluginInstance,
+    AppCapabilitySwitch,
 };
-use flare_grpc_proto::control::{TenantQuota, TenantStatus};
+use flare_grpc_proto::control::{AppQuota, AppStatus};
 use flare_grpc_proto::conversation::{
     AdminListConversationsResponse, AdminListParticipantsResponse,
 };
@@ -66,7 +66,7 @@ pub struct AdminPushTraceQuery {
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize, ToSchema)]
 pub struct AdminPluginListQuery {
-    /// 只列承接该能力的实例；缺省列出租户下全部实例。
+    /// 只列承接该能力的实例；缺省列出应用下全部实例。
     #[serde(default)]
     pub capability_id: Option<String>,
 }
@@ -79,7 +79,7 @@ pub struct AdminConversationHttp {
     pub display_name: String,
     pub avatar_url: String,
     pub description: String,
-    /// `private` / `tenant` / `public` / `unspecified`
+    /// `private` / `app` / `public` / `unspecified`
     pub visibility: String,
     /// `active` / `suspended` / `archived` / `deleted` / `unspecified`
     pub lifecycle_state: String,
@@ -209,15 +209,15 @@ pub struct AdminDeviceKickHttp {
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
-pub struct AdminTenantKickHttp {
-    /// 令牌租户。
-    pub tenant_id: String,
+pub struct AdminAppKickHttp {
+    /// 令牌应用。
+    pub app_id: String,
     /// 本次踢出的 (user, device) 数。
     pub kicked: u32,
 }
 
 #[derive(Debug, Clone, Default, Serialize, ToSchema)]
-pub struct AdminTenantQuotaHttp {
+pub struct AdminAppQuotaHttp {
     /// 0 = 不限。以下同。
     pub max_users: u32,
     pub max_groups: u32,
@@ -228,15 +228,15 @@ pub struct AdminTenantQuotaHttp {
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
-pub struct AdminTenantRuntimeHttp {
-    /// 令牌租户（规范形式）。
-    pub tenant_id: String,
-    /// Capability 本地是否持有该租户的投影行；`false` 时其余字段均为零值。
+pub struct AdminAppRuntimeHttp {
+    /// 令牌应用（规范形式）。
+    pub app_id: String,
+    /// Capability 本地是否持有该应用的投影行；`false` 时其余字段均为零值。
     pub projected: bool,
     pub name: String,
     /// `active` / `suspended` / `deleting` / `unspecified`
     pub status: String,
-    pub quota: AdminTenantQuotaHttp,
+    pub quota: AdminAppQuotaHttp,
     /// 控制面透传的设置（JSON 对象文本），Core 不解释。
     pub settings_json: String,
     /// 本地持有的投影版本；0 = 预置行，未收到过投影。
@@ -257,8 +257,8 @@ pub struct AdminCapabilitySwitchHttp {
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
-pub struct AdminTenantCapabilitiesHttp {
-    pub tenant_id: String,
+pub struct AdminAppCapabilitiesHttp {
+    pub app_id: String,
     /// 按 `capability_id` 升序。
     pub switches: Vec<AdminCapabilitySwitchHttp>,
 }
@@ -284,13 +284,13 @@ pub struct AdminCapabilityCatalogHttp {
 }
 
 #[derive(Debug, Clone, Deserialize, ToSchema)]
-pub struct AdminTenantCapabilitySwitchHttpRequest {
+pub struct AdminAppCapabilitySwitchHttpRequest {
     pub enabled: bool,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct AdminCapabilitySwitchUpdateHttp {
-    pub tenant_id: String,
+    pub app_id: String,
     pub capability_id: String,
     pub enabled: bool,
     /// Capability 的确认文案。
@@ -313,7 +313,7 @@ pub struct AdminPluginHttp {
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct AdminPluginsHttp {
-    pub tenant_id: String,
+    pub app_id: String,
     /// 按 `plugin_id` 升序。
     pub plugins: Vec<AdminPluginHttp>,
 }
@@ -391,7 +391,7 @@ macro_rules! optional_timestamp_ms {
 pub fn visibility_label(value: i32) -> &'static str {
     match ConversationVisibility::try_from(value) {
         Ok(ConversationVisibility::Private) => "private",
-        Ok(ConversationVisibility::Tenant) => "tenant",
+        Ok(ConversationVisibility::App) => "app",
         Ok(ConversationVisibility::Public) => "public",
         _ => "unspecified",
     }
@@ -417,11 +417,11 @@ pub fn device_priority_label(value: i32) -> &'static str {
     }
 }
 
-pub fn tenant_status_label(value: i32) -> &'static str {
-    match TenantStatus::try_from(value) {
-        Ok(TenantStatus::Active) => "active",
-        Ok(TenantStatus::Suspended) => "suspended",
-        Ok(TenantStatus::Deleting) => "deleting",
+pub fn app_status_label(value: i32) -> &'static str {
+    match AppStatus::try_from(value) {
+        Ok(AppStatus::Active) => "active",
+        Ok(AppStatus::Suspended) => "suspended",
+        Ok(AppStatus::Deleting) => "deleting",
         _ => "unspecified",
     }
 }
@@ -550,10 +550,10 @@ pub fn user_presence_http(
     }
 }
 
-fn quota_http(quota: Option<TenantQuota>) -> AdminTenantQuotaHttp {
+fn quota_http(quota: Option<AppQuota>) -> AdminAppQuotaHttp {
     let quota = quota.unwrap_or_default();
     let core = quota.core.unwrap_or_default();
-    AdminTenantQuotaHttp {
+    AdminAppQuotaHttp {
         max_users: quota.max_users,
         max_groups: quota.max_groups,
         max_group_members: quota.max_group_members,
@@ -563,12 +563,12 @@ fn quota_http(quota: Option<TenantQuota>) -> AdminTenantQuotaHttp {
     }
 }
 
-pub fn tenant_runtime_http(response: GetTenantRuntimeResponse) -> AdminTenantRuntimeHttp {
-    AdminTenantRuntimeHttp {
-        tenant_id: response.tenant_id,
+pub fn app_runtime_http(response: GetAppRuntimeResponse) -> AdminAppRuntimeHttp {
+    AdminAppRuntimeHttp {
+        app_id: response.app_id,
         projected: response.projected,
         name: response.name,
-        status: tenant_status_label(response.status).to_string(),
+        status: app_status_label(response.status).to_string(),
         quota: quota_http(response.quota),
         settings_json: response.settings_json,
         version: response.version,
@@ -577,7 +577,7 @@ pub fn tenant_runtime_http(response: GetTenantRuntimeResponse) -> AdminTenantRun
     }
 }
 
-fn capability_switch_http(switch: TenantCapabilitySwitch) -> AdminCapabilitySwitchHttp {
+fn capability_switch_http(switch: AppCapabilitySwitch) -> AdminCapabilitySwitchHttp {
     AdminCapabilitySwitchHttp {
         capability_id: switch.capability_id,
         enabled: switch.enabled,
@@ -585,11 +585,11 @@ fn capability_switch_http(switch: TenantCapabilitySwitch) -> AdminCapabilitySwit
     }
 }
 
-pub fn tenant_capabilities_http(
-    response: ListTenantCapabilitySwitchesResponse,
-) -> AdminTenantCapabilitiesHttp {
-    AdminTenantCapabilitiesHttp {
-        tenant_id: response.tenant_id,
+pub fn app_capabilities_http(
+    response: ListAppCapabilitySwitchesResponse,
+) -> AdminAppCapabilitiesHttp {
+    AdminAppCapabilitiesHttp {
+        app_id: response.app_id,
         switches: response
             .switches
             .into_iter()
@@ -614,12 +614,12 @@ fn plugin_http(instance: RegisteredPluginInstance) -> AdminPluginHttp {
 
 /// Capability 的插件簿是并发散列表，返回顺序不稳定；这里按 `plugin_id` 排好。
 pub fn plugins_http(
-    tenant_id: String,
+    app_id: String,
     response: ListRegisteredPluginsResponse,
 ) -> AdminPluginsHttp {
     let mut plugins: Vec<_> = response.instances.into_iter().map(plugin_http).collect();
     plugins.sort_by(|a, b| a.plugin_id.cmp(&b.plugin_id));
-    AdminPluginsHttp { tenant_id, plugins }
+    AdminPluginsHttp { app_id, plugins }
 }
 
 #[cfg(test)]
@@ -645,8 +645,8 @@ mod tests {
     #[test]
     fn enum_labels_never_leak_proto_numbers() {
         assert_eq!(
-            visibility_label(ConversationVisibility::Tenant as i32),
-            "tenant"
+            visibility_label(ConversationVisibility::App as i32),
+            "app"
         );
         assert_eq!(visibility_label(99), "unspecified");
         assert_eq!(
@@ -656,10 +656,10 @@ mod tests {
         assert_eq!(lifecycle_label(-3), "unspecified");
         assert_eq!(device_priority_label(DevicePriority::High as i32), "high");
         assert_eq!(
-            tenant_status_label(TenantStatus::Suspended as i32),
+            app_status_label(AppStatus::Suspended as i32),
             "suspended"
         );
-        assert_eq!(tenant_status_label(0), "unspecified");
+        assert_eq!(app_status_label(0), "unspecified");
     }
 
     #[test]
@@ -685,13 +685,13 @@ mod tests {
     }
 
     #[test]
-    fn tenant_runtime_flattens_quota_and_converts_timestamps_to_millis() {
-        let runtime = tenant_runtime_http(GetTenantRuntimeResponse {
-            tenant_id: "tenant-a".into(),
+    fn app_runtime_flattens_quota_and_converts_timestamps_to_millis() {
+        let runtime = app_runtime_http(GetAppRuntimeResponse {
+            app_id: "app-a".into(),
             projected: true,
-            name: "Tenant A".into(),
-            status: TenantStatus::Active as i32,
-            quota: Some(TenantQuota {
+            name: "App A".into(),
+            status: AppStatus::Active as i32,
+            quota: Some(AppQuota {
                 max_users: 10,
                 max_groups: 2,
                 max_group_members: 500,
@@ -713,8 +713,8 @@ mod tests {
         assert_eq!(runtime.projected_at, Some(1_700_000_000_250));
         assert_eq!(runtime.updated_at, None);
 
-        let unprojected = tenant_runtime_http(GetTenantRuntimeResponse {
-            tenant_id: "tenant-b".into(),
+        let unprojected = app_runtime_http(GetAppRuntimeResponse {
+            app_id: "app-b".into(),
             ..Default::default()
         });
         assert!(!unprojected.projected);
@@ -752,7 +752,7 @@ mod tests {
     #[test]
     fn plugins_are_sorted_by_plugin_id() {
         let listed = plugins_http(
-            "tenant-a".into(),
+            "app-a".into(),
             ListRegisteredPluginsResponse {
                 instances: ["p2", "p1", "p3"]
                     .into_iter()

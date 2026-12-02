@@ -3,8 +3,8 @@
 //! 路由、交接、决策、闸门、建任务（push-server）、厂商（push-worker）、到达回执（push-proxy）各写
 //! 自己那一环；修正（已读清除、撤回替换）也记在被修正的那条消息上。记录在推送 Redis 里留 24 小时：
 //!
-//! - `push:trace:{tenant}:{user}:{trace_key}`：LIST，每项一条记录的紧凑 JSON，只留最近 128 条；
-//! - `push:trace:idx:{tenant}:{user}`：ZSET，成员是 `trace_key`，分数是第一条记录的时刻，只留最新
+//! - `push:trace:{app}:{user}:{trace_key}`：LIST，每项一条记录的紧凑 JSON，只留最近 128 条；
+//! - `push:trace:idx:{app}:{user}`：ZSET，成员是 `trace_key`，分数是第一条记录的时刻，只留最新
 //!   200 个。
 //!
 //! 这里只有纯模型：键、记录与编解码。写入（有界队列、后台批量写）在 service-kit 的
@@ -178,14 +178,14 @@ pub fn trace_key(message_id: &str, conversation_id: &str, seq: u64) -> String {
     }
 }
 
-/// 一条消息的记录列表：`push:trace:{tenant}:{user}:{trace_key}`。
-pub fn trace_list_key(tenant_id: &str, user_id: &str, trace_key: &str) -> String {
-    format!("push:trace:{tenant_id}:{user_id}:{trace_key}")
+/// 一条消息的记录列表：`push:trace:{app}:{user}:{trace_key}`。
+pub fn trace_list_key(app_id: &str, user_id: &str, trace_key: &str) -> String {
+    format!("push:trace:{app_id}:{user_id}:{trace_key}")
 }
 
-/// 一个用户的消息索引：`push:trace:idx:{tenant}:{user}`。
-pub fn trace_index_key(tenant_id: &str, user_id: &str) -> String {
-    format!("push:trace:idx:{tenant_id}:{user_id}")
+/// 一个用户的消息索引：`push:trace:idx:{app}:{user}`。
+pub fn trace_index_key(app_id: &str, user_id: &str) -> String {
+    format!("push:trace:idx:{app_id}:{user_id}")
 }
 
 #[cfg(test)]

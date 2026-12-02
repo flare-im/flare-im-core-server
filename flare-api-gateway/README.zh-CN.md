@@ -81,7 +81,7 @@ Admin API 已拆分到独立内网服务 `flare-admin-gateway`；三方 HTTP API
 核心原则：
 
 - 网关只做 HTTP/JSON 到内部 gRPC 的边界适配，不承载消息顺序、好友关系、未读数等领域规则。
-- 网关不签发、不刷新、不存储 token；受保护 API 调用下沉认证 provider 恢复 principal，并向下游透传 `x-trace-id`、`x-request-id`、`x-tenant-id`、`x-user-id`。
+- 网关不签发、不刷新、不存储 token；受保护 API 调用下沉认证 provider 恢复 principal，并向下游透传 `x-trace-id`、`x-request-id`、`x-app-id`、`x-user-id`。
 - 所有 JSON API 统一返回 `flare_im_server_runtime::http::ApiResponse<T>`。
 - 下游 gRPC 错误必须映射为稳定的 HTTP status + `ErrorCode`，不能把内部错误裸露给客户端。
 
@@ -115,7 +115,7 @@ Hook 成功响应：
 {
   "active": true,
   "user_id": "user-1",
-  "tenant_id": "tenant-1",
+  "app_id": "app-1",
   "device_id": "device-1",
   "app_id": "business-console",
   "expires_at": 1780000000,
@@ -135,7 +135,7 @@ Admin 认证检查：
 ```http
 GET /api/v1/admin/auth/check
 Authorization: Bearer <admin_or_service_token>
-x-tenant-id: tenant-1
+x-app-id: app-1
 x-actor-id: admin-1
 x-request-id: request-1
 ```
@@ -145,7 +145,7 @@ Admin API 能力发现：
 ```http
 GET /api/v1/admin/capabilities
 Authorization: Bearer <admin_or_service_token>
-x-tenant-id: tenant-1
+x-app-id: app-1
 x-request-id: request-1
 ```
 
@@ -159,7 +159,7 @@ GET /api/v1/admin/gateway/upstreams
 GET /api/v1/admin/gateway/routes
 GET /api/v1/admin/gateway/config
 Authorization: Bearer <admin_or_service_token>
-x-tenant-id: tenant-1
+x-app-id: app-1
 x-request-id: request-1
 ```
 
@@ -170,7 +170,7 @@ Admin 消息多维查询：
 ```http
 POST /api/v1/admin/messages/query
 Authorization: Bearer <admin_or_service_token>
-x-tenant-id: tenant-1
+x-app-id: app-1
 x-request-id: request-1
 Content-Type: application/json
 
@@ -191,7 +191,7 @@ Admin 消息详情和事件链：
 GET /api/v1/admin/messages/msg-1
 GET /api/v1/admin/messages/msg-1/events?event_types=1,2,8&limit=100
 Authorization: Bearer <admin_or_service_token>
-x-tenant-id: tenant-1
+x-app-id: app-1
 x-request-id: request-1
 ```
 
@@ -202,7 +202,7 @@ Admin 消息导出任务：
 ```http
 POST /api/v1/admin/messages/export
 Authorization: Bearer <admin_or_service_token>
-x-tenant-id: tenant-1
+x-app-id: app-1
 x-actor-id: admin-1
 x-audit-reason: compliance-export
 idempotency-key: export-conv-1-1780000000000
@@ -264,7 +264,7 @@ Content-Type: application/json
 }
 ```
 
-`object_key` 由服务端生成，首段是调用方租户。传入非空 `object_key` 返回 400，`bucket` 与配置的桶不同返回 403。`upload_url` 只是对象位置，不是签名凭证；该接口也不登记元数据。上传请改用直传接口 `/api/v1/medias/uploads/*`。
+`object_key` 由服务端生成，首段是调用方应用。传入非空 `object_key` 返回 400，`bucket` 与配置的桶不同返回 403。`upload_url` 只是对象位置，不是签名凭证；该接口也不登记元数据。上传请改用直传接口 `/api/v1/medias/uploads/*`。
 
 #### 获取文件 URL
 ```http
@@ -334,7 +334,7 @@ Authorization: Bearer <token>
 
 ### 设备推送令牌
 
-用户与租户只取自 IM 令牌。网关按该身份现签 User 内部上下文，再调用 Push Proxy 的 `RegisterDevicePushToken` / `UnregisterDevicePushToken`。请求体和查询串拒收未知字段，调用方无法指定其他用户或租户。绑定了设备的令牌只能管理本设备。`provider` 目前只接受 `getui`。
+用户与应用只取自 IM 令牌。网关按该身份现签 User 内部上下文，再调用 Push Proxy 的 `RegisterDevicePushToken` / `UnregisterDevicePushToken`。请求体和查询串拒收未知字段，调用方无法指定其他用户或应用。绑定了设备的令牌只能管理本设备。`provider` 目前只接受 `getui`。
 
 #### 登记或更新推送令牌
 ```http

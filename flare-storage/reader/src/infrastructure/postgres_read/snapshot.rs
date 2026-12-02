@@ -7,7 +7,7 @@ pub(super) async fn get_conversation_message_head(
     ctx: &Ctx,
     conversation_id: &str,
 ) -> Result<Option<ConversationMessageHead>> {
-    let tenant_id = tenant_id_from_ctx(ctx)?;
+    let app_id = app_id_from_ctx(ctx)?;
     // 消息与事件共用同一会话 seq 计数器，max_seq 必须取两表 GREATEST，
     // 否则事件占据高位时（如已读回执晚于最后一条消息）水位偏低撞号。
     let row = sqlx::query(
@@ -16,7 +16,7 @@ pub(super) async fn get_conversation_message_head(
         FROM (
             SELECT MAX(seq) AS ev_max
             FROM events
-            WHERE tenant_id = $1 AND conversation_id = $2
+            WHERE app_id = $1 AND conversation_id = $2
         ) e
         LEFT JOIN LATERAL (
             -- 按 created_at DESC(= 压缩 hypertable 的 orderby 列)取最新一条:
@@ -27,13 +27,13 @@ pub(super) async fn get_conversation_message_head(
             -- 即便"最新 by 时间"与"最高 seq"因时钟偏斜偶有出入,ev_max 也兜住不会偏低。
             SELECT seq, server_id, timestamp
             FROM messages
-            WHERE tenant_id = $1 AND conversation_id = $2
+            WHERE app_id = $1 AND conversation_id = $2
             ORDER BY created_at DESC NULLS LAST
             LIMIT 1
         ) m ON TRUE
         "#,
     )
-    .bind(tenant_id)
+    .bind(app_id)
     .bind(conversation_id)
     .fetch_one(&store.base.pool)
     .await
@@ -56,7 +56,7 @@ pub(super) async fn get_conversation_message_head(
 pub(super) async fn get_sync_cursor(
     store: &PgMessageStorage,
     ctx: &Ctx,
-    tenant_id: &str,
+    app_id: &str,
     user_id: &str,
     conversation_id: &str,
 ) -> Result<Option<crate::domain::aggregate::SyncCursor>> {
@@ -65,10 +65,10 @@ pub(super) async fn get_sync_cursor(
         r#"
         SELECT user_id, conversation_id, last_synced_seq, last_synced_ts
         FROM user_sync_cursor
-        WHERE tenant_id = $1 AND user_id = $2 AND conversation_id = $3
+        WHERE app_id = $1 AND user_id = $2 AND conversation_id = $3
         "#,
     )
-    .bind(tenant_id)
+    .bind(app_id)
     .bind(user_id)
     .bind(conversation_id)
     .fetch_optional(&store.base.pool)
@@ -91,7 +91,7 @@ pub(super) async fn get_sync_cursor(
 pub(super) async fn get_sync_snapshot(
     store: &PgMessageStorage,
     ctx: &Ctx,
-    tenant_id: &str,
+    app_id: &str,
     _user_id: &str,
     conversation_ids: &[String],
     messages_per_conversation: i32,
@@ -107,13 +107,13 @@ pub(super) async fn get_sync_snapshot(
             r#"
 	                SELECT conversation_id
 	                FROM messages
-	                WHERE tenant_id = $1
+	                WHERE app_id = $1
 	                GROUP BY conversation_id
 	                ORDER BY MAX(seq) DESC
 	                LIMIT $2
 	                "#,
         )
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(limit)
         .fetch_all(&store.base.pool)
         .await
@@ -132,7 +132,7 @@ pub(super) async fn get_sync_snapshot(
         let rows = sqlx::query(
             r#"
             SELECT
-                tenant_id, server_id, conversation_id, GREATEST(COALESCE((messages.extra->'serverEdit'->>'eventSeq')::bigint, 0), COALESCE((SELECT MAX(h.seq) FROM message_operation_history h WHERE h.tenant_id=messages.tenant_id AND h.conversation_id=messages.conversation_id AND h.message_id=messages.server_id AND h.operation_type='EVENT_MESSAGE_EDIT'), 0)) AS last_edit_seq, client_msg_id, sender_id, sender_name, sender_avatar,
+                app_id, server_id, conversation_id, GREATEST(COALESCE((messages.extra->'serverEdit'->>'eventSeq')::bigint, 0), COALESCE((SELECT MAX(h.seq) FROM message_operation_history h WHERE h.app_id=messages.app_id AND h.conversation_id=messages.conversation_id AND h.message_id=messages.server_id AND h.operation_type='EVENT_MESSAGE_EDIT'), 0)) AS last_edit_seq, client_msg_id, sender_id, sender_name, sender_avatar,
                 channel_id, thread_id, source, seq, timestamp, conversation_type, message_type, content,
                 status, offline_push_info, extra, extensions, created_at, persisted_at, delivered_at,
                 COALESCE((
@@ -144,27 +144,27 @@ pub(super) async fn get_sync_snapshot(
                         )
                     )
                     FROM message_reactions mr
-                    WHERE mr.tenant_id = messages.tenant_id AND mr.message_id = messages.server_id
+                    WHERE mr.app_id = messages.app_id AND mr.message_id = messages.server_id
                 ), '[]'::jsonb) AS reactions_json,
                 (
                     SELECT jsonb_build_object('version', ps.version, 'valuesJson', ps.values_json, 'entity', ps.entity)
                     FROM message_plugin_states ps
-                    WHERE ps.tenant_id = messages.tenant_id AND ps.server_msg_id = messages.server_id
+                    WHERE ps.app_id = messages.app_id AND ps.server_msg_id = messages.server_id
                 ) AS plugin_shared_state,
                 EXISTS (
                     SELECT 1 FROM pinned_messages pm
-                    WHERE pm.tenant_id = messages.tenant_id
+                    WHERE pm.app_id = messages.app_id
                       AND pm.conversation_id = messages.conversation_id
                       AND pm.message_id = messages.server_id
                       AND (pm.expire_at IS NULL OR pm.expire_at > CURRENT_TIMESTAMP)
                 ) AS is_pinned
 	                FROM messages
-	                WHERE tenant_id = $1 AND conversation_id = $2
+	                WHERE app_id = $1 AND conversation_id = $2
 	                ORDER BY seq DESC
 	                LIMIT $3
 	                "#,
         )
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(conversation_id)
         .bind(limit)
         .fetch_all(&store.base.pool)
@@ -185,7 +185,7 @@ pub(super) async fn get_sync_snapshot(
         }
         store
             .apply_current_pin_state(
-                tenant_id,
+                app_id,
                 conversation_id,
                 user_id_from_ctx(ctx),
                 &mut messages,
@@ -204,7 +204,7 @@ pub(super) async fn get_sync_snapshot(
 pub(super) async fn update_sync_cursor(
     store: &PgMessageStorage,
     ctx: &Ctx,
-    tenant_id: &str,
+    app_id: &str,
     user_id: &str,
     conversation_id: &str,
     last_synced_seq: i64,
@@ -215,11 +215,11 @@ pub(super) async fn update_sync_cursor(
     sqlx::query(
         r#"
         INSERT INTO user_sync_cursor (
-            tenant_id, user_id, conversation_id, last_synced_seq,
+            app_id, user_id, conversation_id, last_synced_seq,
             last_synced_ts, device_id, updated_at
         )
         VALUES ($1, $2, $3, $4, $5, $6, CURRENT_TIMESTAMP)
-        ON CONFLICT (tenant_id, user_id, conversation_id)
+        ON CONFLICT (app_id, user_id, conversation_id)
         DO UPDATE SET
             last_synced_seq = EXCLUDED.last_synced_seq,
             last_synced_ts = EXCLUDED.last_synced_ts,
@@ -227,7 +227,7 @@ pub(super) async fn update_sync_cursor(
             updated_at = CURRENT_TIMESTAMP
         "#,
     )
-    .bind(tenant_id)
+    .bind(app_id)
     .bind(user_id)
     .bind(conversation_id)
     .bind(last_synced_seq)

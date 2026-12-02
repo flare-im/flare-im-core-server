@@ -119,7 +119,7 @@ fn message_event_type_filter_rejects_unknown_values() {
 
 #[test]
 fn message_export_task_draft_rejects_unbounded_request() {
-    let ctx = Arc::new(Context::with_request_id("req-export").with_tenant_id("tenant-a"));
+    let ctx = Arc::new(Context::with_request_id("req-export").with_app_id("app-a"));
 
     let status = message_export_task_draft(&ctx, ExportMessagesRequest::default())
         .expect_err("bounded export request is required");
@@ -129,7 +129,7 @@ fn message_export_task_draft_rejects_unbounded_request() {
 
 #[test]
 fn message_export_task_draft_uses_stable_request_identity() {
-    let ctx = Arc::new(Context::with_request_id("req-export").with_tenant_id("tenant-a"));
+    let ctx = Arc::new(Context::with_request_id("req-export").with_app_id("app-a"));
     let request = ExportMessagesRequest {
         conversation_id: "conv-a".to_string(),
         time_range: Some(flare_proto::common::TimeRange {
@@ -144,13 +144,13 @@ fn message_export_task_draft_uses_stable_request_identity() {
 
     assert_eq!(first.task_id, second.task_id);
     assert!(first.task_id.starts_with("export_"));
-    assert_eq!(first.tenant_id, "tenant-a");
+    assert_eq!(first.app_id, "app-a");
     assert_eq!(first.conversation_id, "conv-a");
 }
 
 #[test]
 fn message_write_ledger_query_rejects_unbounded_scan() {
-    let ctx = Arc::new(Context::with_request_id("req-ledger").with_tenant_id("tenant-a"));
+    let ctx = Arc::new(Context::with_request_id("req-ledger").with_app_id("app-a"));
 
     let status = message_write_ledger_query(&ctx, QueryMessageWriteLedgerRequest::default())
         .expect_err("bounded query is required");
@@ -159,8 +159,8 @@ fn message_write_ledger_query_rejects_unbounded_scan() {
 }
 
 #[test]
-fn message_write_ledger_query_uses_context_tenant_and_caps_page() {
-    let ctx = Arc::new(Context::with_request_id("req-ledger").with_tenant_id("tenant-a"));
+fn message_write_ledger_query_uses_context_app_and_caps_page() {
+    let ctx = Arc::new(Context::with_request_id("req-ledger").with_app_id("app-a"));
     let request = QueryMessageWriteLedgerRequest {
         conversation_id: " conv-a ".to_string(),
         updated_after: 1_700_000_000,
@@ -176,7 +176,7 @@ fn message_write_ledger_query_uses_context_tenant_and_caps_page() {
 
     let query = message_write_ledger_query(&ctx, request).expect("ledger query");
 
-    assert_eq!(query.tenant_id, "tenant-a");
+    assert_eq!(query.app_id, "app-a");
     assert_eq!(query.conversation_id.as_deref(), Some("conv-a"));
     assert_eq!(query.limit, 500);
     assert_eq!(query.offset, 40);
@@ -184,15 +184,15 @@ fn message_write_ledger_query_uses_context_tenant_and_caps_page() {
 }
 
 #[test]
-fn message_write_ledger_query_rejects_tenant_override() {
-    let ctx = Arc::new(Context::with_request_id("req-ledger").with_tenant_id("tenant-a"));
+fn message_write_ledger_query_rejects_app_override() {
+    let ctx = Arc::new(Context::with_request_id("req-ledger").with_app_id("app-a"));
     let request = QueryMessageWriteLedgerRequest {
-        tenant_id: "tenant-b".to_string(),
+        app_id: "app-b".to_string(),
         server_id: "msg-a".to_string(),
         ..Default::default()
     };
 
-    let status = message_write_ledger_query(&ctx, request).expect_err("tenant mismatch");
+    let status = message_write_ledger_query(&ctx, request).expect_err("app mismatch");
 
     assert_eq!(status.code(), tonic::Code::PermissionDenied);
 }
@@ -228,13 +228,13 @@ fn staff_verifier() -> SignedContextVerifier {
     SignedContextVerifier::from_key_set(keys).require_staff_kid([kid::GATEWAY])
 }
 
-fn staff_token(seed: [u8; 32], key_id: &str, tenant: &str, permission: &str) -> String {
+fn staff_token(seed: [u8; 32], key_id: &str, app: &str, permission: &str) -> String {
     SignedContextSigner::from_private_key(&pem(seed).0)
         .unwrap()
         .with_kid(key_id)
         .unwrap()
         .sign(
-            &SignedContextIdentity::new(SignedActorType::Staff, "employee-1", tenant, "req-staff")
+            &SignedContextIdentity::new(SignedActorType::Staff, "employee-1", app, "req-staff")
                 .with_staff_grant(Some("org-1".into()), Some(permission.into()), 2)
                 .with_trace_id("trace-staff"),
         )
@@ -330,11 +330,11 @@ async fn codes_of(
 
 /// 管理检索只认 admin-gateway 转发的 Staff 上下文：没有上下文、平台断言（旧 admin 受众或
 /// control 受众）、hook 钥签的 Staff 上下文都是 UNAUTHENTICATED，没配 Cell 公钥集时同样拒绝；
-/// 只带 `x-tenant-id` / `x-user-id` 元数据的调用不再能读任何租户。
+/// 只带 `x-app-id` / `x-user-id` 元数据的调用不再能读任何应用。
 #[tokio::test]
 async fn admin_retrieval_requires_the_forwarded_staff_context() {
     let handler = unreachable_store_handler(Some(staff_verifier()));
-    let unsigned = [("x-tenant-id", "tenant-a"), ("x-user-id", "employee-1")];
+    let unsigned = [("x-app-id", "app-a"), ("x-user-id", "employee-1")];
     let platform = flare_im_server_runtime::TokenService::from_ed25519_private_key(
         &pem([49; 32]).0,
         PLATFORM_ISSUER,
@@ -344,7 +344,7 @@ async fn admin_retrieval_requires_the_forwarded_staff_context() {
     let admin = format!(
         "Bearer {}",
         platform
-            .generate_with_ed25519("employee-1", Some("tenant-a"), "admin", "flare-core-admin")
+            .generate_with_ed25519("employee-1", Some("app-a"), "admin", "flare-core-admin")
             .unwrap()
     );
     let control = format!(
@@ -352,13 +352,13 @@ async fn admin_retrieval_requires_the_forwarded_staff_context() {
         platform
             .generate_with_ed25519(
                 "employee-1",
-                Some("tenant-a"),
+                Some("app-a"),
                 "control",
                 CORE_PROJECTION_AUDIENCE
             )
             .unwrap()
     );
-    let forged = staff_token(HOOK_KEY, kid::HOOK, "tenant-a", MESSAGES_READ);
+    let forged = staff_token(HOOK_KEY, kid::HOOK, "app-a", MESSAGES_READ);
     let mut refused: Vec<Vec<(&'static str, &str)>> = vec![unsigned.to_vec()];
     for bearer in [admin.as_str(), control.as_str()] {
         let mut entries = unsigned.to_vec();
@@ -375,7 +375,7 @@ async fn admin_retrieval_requires_the_forwarded_staff_context() {
     }
 
     // 没配 Cell 公钥集：有效上下文也拒绝。
-    let valid = staff_token(GATEWAY_KEY, kid::GATEWAY, "tenant-a", MESSAGES_READ);
+    let valid = staff_token(GATEWAY_KEY, kid::GATEWAY, "app-a", MESSAGES_READ);
     let status = unreachable_store_handler(None)
         .get_message(with_metadata(
             GetMessageRequest {
@@ -400,7 +400,7 @@ async fn only_the_orchestrator_reads_a_message_for_an_operation_check() {
             .with_kid(kid::HOOK)
             .unwrap()
             .sign(&SignedContextIdentity::new(
-                actor_type, actor, "tenant-a", "req-op",
+                actor_type, actor, "app-a", "req-op",
             ))
             .unwrap()
     };
@@ -453,7 +453,7 @@ async fn only_the_orchestrator_locates_messages_and_only_a_bounded_batch() {
             .sign(&SignedContextIdentity::new(
                 actor_type,
                 actor,
-                "tenant-a",
+                "app-a",
                 "req-locate",
             ))
             .unwrap()
@@ -511,7 +511,7 @@ async fn only_the_orchestrator_locates_messages_and_only_a_bounded_batch() {
             token(SignedActorType::System, "flare-orchestrator"),
         )],
         vec![
-            ("x-tenant-id", "tenant-a".to_string()),
+            ("x-app-id", "app-a".to_string()),
             ("x-actor-type", "2".to_string()),
         ],
         Vec::new(),
@@ -533,12 +533,12 @@ async fn only_the_orchestrator_locates_messages_and_only_a_bounded_batch() {
 #[tokio::test]
 async fn admin_retrieval_checks_the_permission_code_per_rpc_family() {
     let handler = unreachable_store_handler(Some(staff_verifier()));
-    let read = staff_token(GATEWAY_KEY, kid::GATEWAY, "tenant-a", MESSAGES_READ);
-    let export = staff_token(GATEWAY_KEY, kid::GATEWAY, "tenant-a", MESSAGES_EXPORT);
+    let read = staff_token(GATEWAY_KEY, kid::GATEWAY, "app-a", MESSAGES_READ);
+    let export = staff_token(GATEWAY_KEY, kid::GATEWAY, "app-a", MESSAGES_EXPORT);
     let other = staff_token(
         GATEWAY_KEY,
         kid::GATEWAY,
-        "tenant-a",
+        "app-a",
         "core:conversations:read",
     );
     let denied = tonic::Code::PermissionDenied;
@@ -557,20 +557,20 @@ async fn admin_retrieval_checks_the_permission_code_per_rpc_family() {
     );
 }
 
-/// 租户只取自签名：台账查询指名别的租户回 PERMISSION_DENIED，`x-tenant-id` 元数据改不了
-/// 签名租户；请求号与追踪号先取签名里的。
+/// 应用只取自签名：台账查询指名别的应用回 PERMISSION_DENIED，`x-app-id` 元数据改不了
+/// 签名应用；请求号与追踪号先取签名里的。
 #[tokio::test]
-async fn the_admin_tenant_comes_from_the_signed_context_only() {
+async fn the_admin_app_comes_from_the_signed_context_only() {
     let handler = unreachable_store_handler(Some(staff_verifier()));
-    let read = staff_token(GATEWAY_KEY, kid::GATEWAY, "tenant-a", MESSAGES_READ);
+    let read = staff_token(GATEWAY_KEY, kid::GATEWAY, "app-a", MESSAGES_READ);
     let status = handler
         .query_message_write_ledger(with_metadata(
             QueryMessageWriteLedgerRequest {
-                tenant_id: "tenant-b".into(),
+                app_id: "app-b".into(),
                 conversation_id: "c1".into(),
                 ..Default::default()
             },
-            &[("x-flare-ctx", read.as_str()), ("x-tenant-id", "tenant-b")],
+            &[("x-flare-ctx", read.as_str()), ("x-app-id", "app-b")],
         ))
         .await
         .unwrap_err();
@@ -585,14 +585,14 @@ async fn the_admin_tenant_comes_from_the_signed_context_only() {
     let metadata = with_metadata(
         (),
         &[
-            ("x-tenant-id", "tenant-b"),
+            ("x-app-id", "app-b"),
             ("x-user-id", "intruder"),
             ("x-request-id", "req-7"),
             ("x-trace-id", "trace-7"),
         ],
     );
     let ctx = admin_context(metadata.metadata(), &staff);
-    assert_eq!(ctx.tenant_id(), Some("tenant-a"));
+    assert_eq!(ctx.app_id(), Some("app-a"));
     assert_eq!(ctx.user_id(), Some("employee-1"));
     // 签名里的请求号与追踪号优先于元数据。
     assert_eq!(ctx.request_id(), "req-staff");
@@ -621,7 +621,7 @@ fn storage_failures_are_classified_and_never_carry_their_text() {
             tonic::Code::Internal,
         ),
         (
-            flare_err!(ErrorCode::InvalidParameter, format!("tenant {RAW}")),
+            flare_err!(ErrorCode::InvalidParameter, format!("app {RAW}")),
             tonic::Code::InvalidArgument,
         ),
         (
@@ -718,7 +718,7 @@ async fn listing_tags_reports_storage_failures_instead_of_an_empty_list() {
 #[tokio::test]
 async fn an_unreachable_database_is_unavailable_not_internal() {
     let handler = unreachable_store_handler(Some(staff_verifier()));
-    let staff = staff_token(GATEWAY_KEY, kid::GATEWAY, "tenant-a", MESSAGES_READ);
+    let staff = staff_token(GATEWAY_KEY, kid::GATEWAY, "app-a", MESSAGES_READ);
     let status = handler
         .get_message(with_metadata(
             GetMessageRequest {
@@ -793,7 +793,7 @@ fn signed_ctx(actor_type: SignedActorType, actor: &str) -> flare_im_server_runti
     .unwrap();
     let token = signer
         .sign(&flare_im_server_runtime::SignedContextIdentity::new(
-            actor_type, actor, "tenant-a", "req-bind",
+            actor_type, actor, "app-a", "req-bind",
         ))
         .unwrap();
     let mut metadata = tonic::metadata::MetadataMap::new();
@@ -805,8 +805,8 @@ fn signed_ctx(actor_type: SignedActorType, actor: &str) -> flare_im_server_runti
 }
 
 /// 签名的 User 只能按自己的可见性下限读：请求体填别人回 PERMISSION_DENIED，留空补成签名
-/// 用户；Service、TenantAdmin 签名与未签名的调用仍按请求体（留空即不加下限）。修复前请求体
-/// 原样生效，同租户的用户可以指名他人。
+/// 用户；Service、AppAdmin 签名与未签名的调用仍按请求体（留空即不加下限）。修复前请求体
+/// 原样生效，同应用的用户可以指名他人。
 #[test]
 fn signed_users_read_only_with_their_own_visibility_floor() {
     let alice = signed_ctx(SignedActorType::User, "alice");
@@ -826,7 +826,7 @@ fn signed_users_read_only_with_their_own_visibility_floor() {
 
     for (actor_type, actor) in [
         (SignedActorType::Service, "flare-sync-orchestrator"),
-        (SignedActorType::TenantAdmin, "admin-1"),
+        (SignedActorType::AppAdmin, "admin-1"),
     ] {
         let ctx = signed_ctx(actor_type, actor);
         assert_eq!(
@@ -839,7 +839,7 @@ fn signed_users_read_only_with_their_own_visibility_floor() {
 
     let unsigned: flare_im_server_runtime::context::Ctx = Arc::new(
         Context::with_request_id("req-legacy")
-            .with_tenant_id("tenant-a")
+            .with_app_id("app-a")
             .with_user_id("alice"),
     );
     assert_eq!(

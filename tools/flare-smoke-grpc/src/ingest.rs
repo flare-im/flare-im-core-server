@@ -18,7 +18,7 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SmokeMessage {
-    pub tenant_id: String,
+    pub app_id: String,
     pub conversation_id: String,
     pub sender_id: String,
     pub recipient_id: String,
@@ -78,7 +78,7 @@ pub async fn send(
             )
         })?;
     let mut client = MessageSendServiceClient::new(channel);
-    let token = signer.sign_user(&message.tenant_id, &message.sender_id)?;
+    let token = signer.sign_user(&message.app_id, &message.sender_id)?;
     let request = signed_request(build_request(message), &token)?;
     let response = client
         .send_message(request)
@@ -128,7 +128,7 @@ mod tests {
     #[test]
     fn request_is_a_user_text_message_to_the_recipient() {
         let message = SmokeMessage {
-            tenant_id: "e2e-0123456789abcdef0123".into(),
+            app_id: "e2e-0123456789abcdef0123".into(),
             conversation_id: "1AS05Q2E4KQHG1W05P".into(),
             sender_id: "10001".into(),
             recipient_id: "10002".into(),

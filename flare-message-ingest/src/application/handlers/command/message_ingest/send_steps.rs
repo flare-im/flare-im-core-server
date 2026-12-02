@@ -6,14 +6,14 @@ use std::time::Instant;
 
 use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::message::burn_after_read_policy;
-use flare_im_core_service_kit::tenant_runtime::TenantLookup;
+use flare_im_core_service_kit::app_runtime::AppLookup;
 use flare_im_server_runtime::auth::SignedActorType;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
 use flare_im_server_runtime::grpc::middleware::signed_context::VerifiedContext;
 
 use super::{
     IdempotencyReservation, MessageIngestHandler, after_pre_send, apply_stage_timeout,
-    ensure_tenant_attributes_match, recoverable_publish_failure_outcome,
+    ensure_app_attributes_match, recoverable_publish_failure_outcome,
 };
 use crate::application::commands::{SendMessageCommand, SendMessageOutcome};
 use crate::application::handlers::command::build_conversation_ensure_request_from_message;
@@ -24,7 +24,7 @@ impl MessageIngestHandler {
     /// 摄入边界幂等：Redis 命中回放首发结果（`Break`），否则返回本次发送的占位（`Continue`）。
     pub(super) async fn begin_idempotent_send(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         message: &flare_proto::common::Message,
         idem_key: Option<&String>,
         fingerprint: String,
@@ -85,7 +85,7 @@ impl MessageIngestHandler {
                     // 持久账本，命中就与 Redis 命中一样回首发结果，并把它回填进 Redis。平台代发卡不回查：
                     // 账本不记签名摘要，没法保证"只回放签名的那张卡"；代发卡的重投本就落在 Redis 窗口内。
                     if fingerprint.is_empty() {
-                        match self.replay_from_ledger(tenant_id, message).await {
+                        match self.replay_from_ledger(app_id, message).await {
                             Ok(None) => {}
                             Ok(Some(outcome)) => {
                                 let result = Ok(outcome);
@@ -108,14 +108,14 @@ impl MessageIngestHandler {
 
     pub(super) fn check_send_rate_limit(
         &self,
-        tenant_id: &str,
-        tenant_lookup: &TenantLookup,
+        app_id: &str,
+        app_lookup: &AppLookup,
         message: &flare_proto::common::Message,
     ) -> Result<()> {
         if let Some(limiter) = self.send_rate_limiter.as_ref() {
             let rate_limit_start = Instant::now();
-            let tenant_send_qps = tenant_lookup.core_quota().send_qps;
-            if let Err(error) = limiter.check(tenant_id, tenant_send_qps, message) {
+            let app_send_qps = app_lookup.core_quota().send_qps;
+            if let Err(error) = limiter.check(app_id, app_send_qps, message) {
                 self.metrics.observe_send_stage(
                     "rate_limit",
                     "rejected",
@@ -133,7 +133,7 @@ impl MessageIngestHandler {
         &self,
         ctx: &Ctx,
         message: flare_proto::common::Message,
-        tenant_id: &str,
+        app_id: &str,
     ) -> Result<flare_proto::common::Message> {
         // 2. 执行 PreSend Hook（经统一扩展编排器）
         // System/notification messages of a trusted business integration service have a
@@ -165,13 +165,13 @@ impl MessageIngestHandler {
             .await?;
         let mut message = after_pre_send(hook_context.message, card_post, &conversation_id)?;
 
-        // PreSend Hook 可以整体改写 attributes：改出别的租户声明即拒绝。落库租户只认消息头，
-        // 但带着别的租户声明的消息不该再往下游走。
-        ensure_tenant_attributes_match(&message, tenant_id)?;
+        // PreSend Hook 可以整体改写 attributes：改出别的应用声明即拒绝。落库应用只认消息头，
+        // 但带着别的应用声明的消息不该再往下游走。
+        ensure_app_attributes_match(&message, app_id)?;
         // The live delivery and the writer's stored envelope carry the same verified scope.
         message
             .attributes
-            .insert("tenant_id".into(), tenant_id.to_string());
+            .insert("app_id".into(), app_id.to_string());
         Ok(message)
     }
 
@@ -180,12 +180,12 @@ impl MessageIngestHandler {
         &self,
         ctx: &Ctx,
         message: &flare_proto::common::Message,
-        tenant_id: &str,
+        app_id: &str,
     ) -> Result<()> {
         if !flare_im_core_contracts::constants::user_inbox::is_user_inbox_conversation_id(
             &message.conversation_id,
         ) {
-            let ensure_request = build_conversation_ensure_request_from_message(message, tenant_id);
+            let ensure_request = build_conversation_ensure_request_from_message(message, app_id);
             self.measure_stage(
                 "conversation_ensure",
                 self.conversation_ensure_service

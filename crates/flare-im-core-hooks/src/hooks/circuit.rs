@@ -5,9 +5,9 @@
 //! 跳过。到期后半开，只放一次探测：探测成功关闭，失败再打开一个窗口；探测
 //! 未结束时其余调用仍短路。Hook 给出结论（放行或拒绝）都算健康。
 //!
-//! 只为最近失败过的 Hook 留状态：成功即删，表的大小随正在失败的 Hook 数而不随租户数增长；另有
+//! 只为最近失败过的 Hook 留状态：成功即删，表的大小随正在失败的 Hook 数而不随应用数增长；另有
 //! 上限 [`MAX_TRACKED_CIRCUITS`]，满了先清掉连续失败已过窗口的条目，仍满时不再追踪新的 Hook
-//! （照常调用，不熔断）。日志里的租户与 Hook 名一律转义。
+//! （照常调用，不熔断）。日志里的应用与 Hook 名一律转义。
 
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard};
@@ -49,7 +49,7 @@ impl Default for HookCircuitPolicy {
 /// 配置的 Hook 是行号，同名重建的 Hook 不继承旧的熔断）。类型与名称只用于日志。
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct HookCircuitKey {
-    pub tenant_id: String,
+    pub app_id: String,
     pub source: HookSource,
     pub hook_id: String,
     pub hook_type: String,
@@ -108,7 +108,7 @@ struct Circuit {
     failed_probes: u32,
 }
 
-/// 全部 (租户, Hook) 的熔断器。
+/// 全部 (应用, Hook) 的熔断器。
 pub struct HookCircuitBreakers {
     policy: HookCircuitPolicy,
     circuits: Mutex<HashMap<HookCircuitKey, Circuit>>,
@@ -197,7 +197,7 @@ impl HookCircuitBreakers {
                     let failed_probes = circuit.failed_probes;
                     circuits.remove(key);
                     tracing::info!(
-                        tenant_id = %LoggableName(&key.tenant_id),
+                        app_id = %LoggableName(&key.app_id),
                         hook_type = %LoggableName(&key.hook_type),
                         hook = %LoggableName(&key.hook_name),
                         failed_probes,
@@ -219,7 +219,7 @@ impl HookCircuitBreakers {
                 // 长时间不可达时每个窗口探一次：只记第 1、2、4、8… 次失败。
                 if circuit.failed_probes.is_power_of_two() {
                     tracing::warn!(
-                        tenant_id = %LoggableName(&key.tenant_id),
+                        app_id = %LoggableName(&key.app_id),
                         hook_type = %LoggableName(&key.hook_type),
                         hook = %LoggableName(&key.hook_name),
                         failed_probes = circuit.failed_probes,
@@ -257,7 +257,7 @@ impl HookCircuitBreakers {
                 circuit.failed_probes = 0;
                 circuit.open_until = Some(now + self.policy.open_for);
                 tracing::warn!(
-                    tenant_id = %LoggableName(&key.tenant_id),
+                    app_id = %LoggableName(&key.app_id),
                     hook_type = %LoggableName(&key.hook_type),
                     hook = %LoggableName(&key.hook_name),
                     failures = self.policy.failure_threshold,
@@ -319,9 +319,9 @@ mod tests {
         }
     }
 
-    fn key(tenant: &str, name: &str) -> HookCircuitKey {
+    fn key(app: &str, name: &str) -> HookCircuitKey {
         HookCircuitKey {
-            tenant_id: tenant.into(),
+            app_id: app.into(),
             source: HookSource::Application,
             hook_id: format!("pre_send:{name}"),
             hook_type: "pre_send".into(),
@@ -462,9 +462,9 @@ mod tests {
         );
     }
 
-    /// 熔断按 (租户, Hook) 隔离：一个租户的 Hook 打开不影响别的租户或别的 Hook。
+    /// 熔断按 (应用, Hook) 隔离：一个应用的 Hook 打开不影响别的应用或别的 Hook。
     #[test]
-    fn circuits_are_per_tenant_and_per_hook() {
+    fn circuits_are_per_app_and_per_hook() {
         let breakers = HookCircuitBreakers::new(policy(1));
         let now = Instant::now();
         fail(&breakers, &key("t1", "dlp"), now);
@@ -524,12 +524,12 @@ mod tests {
         );
     }
 
-    /// 熔断日志里的租户与 Hook 名转义，伪造不了日志行。
+    /// 熔断日志里的应用与 Hook 名转义，伪造不了日志行。
     #[test]
     fn transition_logs_escape_names() {
         let breakers = HookCircuitBreakers::new(policy(1));
         let hook = HookCircuitKey {
-            tenant_id: "t\nWARN forged".into(),
+            app_id: "t\nWARN forged".into(),
             source: HookSource::Application,
             hook_id: "7".into(),
             hook_type: "pre_send".into(),
@@ -545,7 +545,7 @@ mod tests {
         let lines: Vec<&str> = output.lines().collect();
         assert_eq!(lines.len(), 2, "{output}");
         for line in lines {
-            assert!(line.contains("tenant_id=t\\nWARN forged"), "{line}");
+            assert!(line.contains("app_id=t\\nWARN forged"), "{line}");
             assert!(line.contains("hook=dlp\\nERROR forged"), "{line}");
         }
     }

@@ -62,7 +62,7 @@ impl HookDispatcher {
 
     /// 执行 PreSend 调用链：全部放行或跳过时 `Ok`，否则是发给发送方的错误。
     pub async fn pre_send(&self, ctx: &Ctx, draft: &mut MessageDraft) -> Result<()> {
-        let chain = self.registry.chain_for(ctx.tenant_id());
+        let chain = self.registry.chain_for(ctx.app_id());
         if chain.is_empty() {
             return Ok(());
         }
@@ -253,8 +253,8 @@ mod tests {
     use crate::hooks::selector::HookSelector;
     use crate::hooks::types::{HookSource, PreSendHook, pre_send_rejection};
 
-    fn ctx(tenant: &str) -> Ctx {
-        Arc::new(Context::with_request_id("req-chain").with_tenant_id(tenant))
+    fn ctx(app: &str) -> Ctx {
+        Arc::new(Context::with_request_id("req-chain").with_app_id(app))
     }
 
     fn encoded(text: &str) -> Vec<u8> {
@@ -740,7 +740,7 @@ mod tests {
             observer
                 .records()
                 .iter()
-                .all(|record| record.hook_id() == "pre_send:dlp" && record.tenant_id == "t1")
+                .all(|record| record.hook_id() == "pre_send:dlp" && record.app_id == "t1")
         );
 
         assert!(

@@ -20,4 +20,4 @@ mod resource_bridge_realtime_tests;
 pub(crate) mod resource_bridge_tests;
 #[cfg(test)]
 mod resource_bridge_write_tests;
-pub mod tenant_notice_relay;
+pub mod app_notice_relay;

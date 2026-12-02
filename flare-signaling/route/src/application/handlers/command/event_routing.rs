@@ -32,7 +32,7 @@ fn build_route_ctx_from_event(ctx: &Context, svid: &str, event: &Event) -> Route
             Some(event.conversation_id.clone())
         },
         user_id,
-        tenant_id: ctx.tenant_id().map(|s| s.to_string()),
+        app_id: ctx.app_id().map(|s| s.to_string()),
         client_geo: None,
         login_gateway: None,
     }
@@ -42,7 +42,7 @@ fn is_admin_actor(ctx: &Context) -> bool {
     let Some(actor) = ctx.actor() else {
         return false;
     };
-    if matches!(actor.actor_type, ActorType::TenantAdmin | ActorType::System) {
+    if matches!(actor.actor_type, ActorType::AppAdmin | ActorType::System) {
         return true;
     }
     actor

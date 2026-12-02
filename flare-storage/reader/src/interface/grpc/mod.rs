@@ -12,8 +12,8 @@ use tonic::server::NamedService;
 use crate::domain::read_repo::MessageStorage;
 
 /// 只认 admin-gateway 原样转发的 Staff `x-flare-ctx` 的管理检索（处理器里 `admin_ctx` 用钉死
-/// `kid=gateway` 的验签器验，按 RPC 族复核权限码，租户与操作人只取自签名）。它们不经读接口
-/// 身份边界：边界的验签器不钉 kid、也只放行 User/TenantAdmin/Service，Staff 的复核在处理器里。
+/// `kid=gateway` 的验签器验，按 RPC 族复核权限码，应用与操作人只取自签名）。它们不经读接口
+/// 身份边界：边界的验签器不钉 kid、也只放行 User/AppAdmin/Service，Staff 的复核在处理器里。
 pub const ADMIN_TOKEN_METHODS: [&str; 5] = [
     "SearchMessages",
     "GetMessage",
@@ -24,7 +24,7 @@ pub const ADMIN_TOKEN_METHODS: [&str; 5] = [
 
 /// 套上读接口身份边界的 `StorageReaderService`（见 `flare_im_core_service_kit::signed_read`）：
 /// 消息、窗口、标签、编辑历史、已读、标记、反应、会话事件与会话头这些读，带签名的
-/// `x-flare-ctx` 决定租户与身份，与签名不一致的裸 `x-tenant-id`、`x-user-id` 一律拒绝，未签名调用
+/// `x-flare-ctx` 决定应用与身份，与签名不一致的裸 `x-app-id`、`x-user-id` 一律拒绝，未签名调用
 /// 一律拒绝。管理检索（[`ADMIN_TOKEN_METHODS`]）只认转发的
 /// Staff 上下文。
 pub fn signed_read_service<M>(

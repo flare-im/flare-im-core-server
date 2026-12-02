@@ -6,7 +6,7 @@ use serde_json::Value;
 #[derive(Debug, Deserialize)]
 pub struct CapabilityDispatchCommand {
     pub capability_id: String,
-    pub tenant_id: Option<String>,
+    pub app_id: Option<String>,
     pub user_id: Option<String>,
     pub conversation_id: Option<String>,
     pub payload: Option<Value>,

@@ -28,10 +28,10 @@ pub trait HookExecutionObserver: Send + Sync {
     fn record(&self, record: HookExecutionRecord);
 
     /// 熔断状态变化（日志已由熔断器记过）。
-    fn circuit_transition(&self, _tenant_id: &str, _transition: HookCircuitTransition) {}
+    fn circuit_transition(&self, _app_id: &str, _transition: HookCircuitTransition) {}
 
     /// 一次调用因熔断打开被短路。
-    fn circuit_rejected(&self, _tenant_id: &str) {}
+    fn circuit_rejected(&self, _app_id: &str) {}
 }
 
 /// 熔断器与执行记录的组合，挂在 [`crate::hooks::HookDispatcher`] 上。
@@ -68,11 +68,11 @@ impl HookExecutionGuard {
         &self.circuits
     }
 
-    /// 开始一次调用：没有租户的上下文不熔断、不记录（返回 `None`）。
+    /// 开始一次调用：没有应用的上下文不熔断、不记录（返回 `None`）。
     pub fn begin<'a>(&'a self, ctx: &Context, hook: HookIdentity<'_>) -> Option<HookCall<'a>> {
-        let tenant_id = ctx.tenant_id().filter(|tenant| !tenant.is_empty())?;
+        let app_id = ctx.app_id().filter(|app| !app.is_empty())?;
         let key = HookCircuitKey {
-            tenant_id: tenant_id.to_string(),
+            app_id: app_id.to_string(),
             source: hook.source,
             hook_id: hook.hook_id(),
             hook_type: hook.hook_type.to_string(),
@@ -80,7 +80,7 @@ impl HookExecutionGuard {
         };
         let admission = self.circuits.admit(&key);
         if matches!(admission, HookCircuitAdmission::Rejected { .. }) {
-            self.observer.circuit_rejected(&key.tenant_id);
+            self.observer.circuit_rejected(&key.app_id);
         }
         Some(HookCall {
             guard: self,
@@ -102,7 +102,7 @@ impl HookExecutionGuard {
         outcome: HookExecutionOutcome,
         message_id: Option<&str>,
     ) {
-        let Some(tenant_id) = ctx.tenant_id().filter(|tenant| !tenant.is_empty()) else {
+        let Some(app_id) = ctx.app_id().filter(|app| !app.is_empty()) else {
             return;
         };
         let Some(sample_weight) = self.observer.sample(outcome.class()) else {
@@ -110,7 +110,7 @@ impl HookExecutionGuard {
         };
         self.observer.record(HookExecutionRecord {
             execution_id: uuid::Uuid::new_v4().to_string(),
-            tenant_id: tenant_id.to_string(),
+            app_id: app_id.to_string(),
             hook_id: hook.hook_id(),
             hook_type: hook.hook_type.to_string(),
             hook_name: hook.hook_name.to_string(),
@@ -162,7 +162,7 @@ impl HookCall<'_> {
                 if let Some(transition) = self.guard.circuits.settle(&self.key, probe, result) {
                     self.guard
                         .observer
-                        .circuit_transition(&self.key.tenant_id, transition);
+                        .circuit_transition(&self.key.app_id, transition);
                 }
                 self.started.elapsed()
             }
@@ -175,7 +175,7 @@ impl HookCall<'_> {
         let key = std::mem::replace(
             &mut self.key,
             HookCircuitKey {
-                tenant_id: String::new(),
+                app_id: String::new(),
                 source,
                 hook_id: String::new(),
                 hook_type: String::new(),
@@ -184,7 +184,7 @@ impl HookCall<'_> {
         );
         self.guard.observer.record(HookExecutionRecord {
             execution_id: uuid::Uuid::new_v4().to_string(),
-            tenant_id: key.tenant_id,
+            app_id: key.app_id,
             hook_id: key.hook_id,
             hook_type: key.hook_type,
             hook_name: key.hook_name,
@@ -252,15 +252,15 @@ pub(crate) mod test_support {
             self.records.lock().unwrap().push(record);
         }
 
-        fn circuit_transition(&self, tenant_id: &str, transition: HookCircuitTransition) {
+        fn circuit_transition(&self, app_id: &str, transition: HookCircuitTransition) {
             self.transitions
                 .lock()
                 .unwrap()
-                .push((tenant_id.to_string(), transition));
+                .push((app_id.to_string(), transition));
         }
 
-        fn circuit_rejected(&self, tenant_id: &str) {
-            self.rejected.lock().unwrap().push(tenant_id.to_string());
+        fn circuit_rejected(&self, app_id: &str) {
+            self.rejected.lock().unwrap().push(app_id.to_string());
         }
     }
 }
@@ -289,13 +289,13 @@ mod tests {
         config_id: None,
     };
 
-    fn ctx(tenant: &str) -> Context {
+    fn ctx(app: &str) -> Context {
         Context::with_request_id("req-1")
             .with_trace_id("trace-1")
-            .with_tenant_id(tenant)
+            .with_app_id(app)
     }
 
-    /// 一次调用的记录带租户、Hook、消息号、请求号与追踪号，不带下游原文。
+    /// 一次调用的记录带应用、Hook、消息号、请求号与追踪号，不带下游原文。
     #[test]
     fn a_finished_call_hands_over_one_record() {
         let observer = Arc::new(RecordingObserver::recording_everything());
@@ -311,7 +311,7 @@ mod tests {
         let records = observer.records();
         assert_eq!(records.len(), 1);
         let record = &records[0];
-        assert_eq!(record.tenant_id, "t1");
+        assert_eq!(record.app_id, "t1");
         assert_eq!(record.hook_id(), "pre_send:dlp");
         assert_eq!(record.message_id.as_deref(), Some("m1"));
         assert_eq!(record.request_id.as_deref(), Some("req-1"));
@@ -320,15 +320,15 @@ mod tests {
         assert!(!record.outcome.answered());
     }
 
-    /// 没有租户的上下文不熔断也不记录。
+    /// 没有应用的上下文不熔断也不记录。
     #[test]
-    fn calls_without_a_tenant_are_not_guarded() {
+    fn calls_without_a_app_are_not_guarded() {
         let observer = Arc::new(RecordingObserver::recording_everything());
         let guard = guard(1, Arc::clone(&observer));
         assert!(guard.begin(&Context::with_request_id("r"), HOOK).is_none());
         assert!(
             guard
-                .begin(&Context::with_request_id("r").with_tenant_id(""), HOOK)
+                .begin(&Context::with_request_id("r").with_app_id(""), HOOK)
                 .is_none()
         );
     }
@@ -364,7 +364,7 @@ mod tests {
             guard
                 .begin(&ctx("t2"), HOOK)
                 .is_some_and(|c| !c.short_circuited()),
-            "another tenant is not affected"
+            "another app is not affected"
         );
     }
 

@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use flare_im_core_contracts::Ctx;
-use flare_im_core_contracts::tenant::normalize_optional_tenant_id;
+use flare_im_core_contracts::app::normalize_optional_app_id;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
 use flare_im_transport::protocol::{
     PayloadCommand, Reliability, frame_with_payload_command, generate_message_id,
@@ -29,17 +29,17 @@ impl PushRepository {
         Self { server_handle }
     }
 
-    /// 按用户推送的目标：（租户，用户）。flare-im-transport 只投递到该租户下的连接，
-    /// 上下文没有租户时拒绝，不会退到默认租户去投。
+    /// 按用户推送的目标：（应用，用户）。flare-im-transport 只投递到该应用下的连接，
+    /// 上下文没有应用时拒绝，不会退到默认应用去投。
     fn target_user(tx: &Ctx, user_id: &str) -> Result<DeviceOwner> {
-        let tenant_id = normalize_optional_tenant_id(tx.tenant_id()).ok_or_else(|| {
+        let app_id = normalize_optional_app_id(tx.app_id()).ok_or_else(|| {
             ErrorBuilder::new(
                 ErrorCode::PermissionDenied,
-                "tenant required to push to a user",
+                "app required to push to a user",
             )
             .build_error()
         })?;
-        Ok(DeviceOwner::new(Some(tenant_id.as_str()), user_id))
+        Ok(DeviceOwner::new(Some(app_id.as_str()), user_id))
     }
 
     async fn server_handle(&self, details: &'static str) -> Result<Arc<dyn ServerHandle>> {
@@ -232,7 +232,7 @@ mod tests {
     use flare_im_transport::protocol::Frame;
     use std::sync::Mutex as StdMutex;
 
-    /// 记下每次按用户推送的目标（租户，用户）。
+    /// 记下每次按用户推送的目标（应用，用户）。
     #[derive(Default)]
     struct RecordingHandle {
         targets: StdMutex<Vec<DeviceOwner>>,
@@ -279,17 +279,17 @@ mod tests {
         )
     }
 
-    fn ctx(tenant_id: Option<&str>) -> Ctx {
+    fn ctx(app_id: Option<&str>) -> Ctx {
         let root = flare_im_server_runtime::Context::root();
-        Arc::new(match tenant_id {
-            Some(tenant_id) => root.with_tenant_id(tenant_id),
+        Arc::new(match app_id {
+            Some(app_id) => root.with_app_id(app_id),
             None => root,
         })
     }
 
-    /// 按用户推送只投到上下文租户下的同名用户；`default` 与 `0` 是同一个默认租户。
+    /// 按用户推送只投到上下文应用下的同名用户；`default` 与 `0` 是同一个默认应用。
     #[tokio::test]
-    async fn push_to_user_targets_the_context_tenant() {
+    async fn push_to_user_targets_the_context_app() {
         let (repository, handle) = repository();
         repository
             .push_payload_to_user(&ctx(Some("acme")), "u1", PayloadType::Ack as i32, vec![1])
@@ -309,14 +309,14 @@ mod tests {
         );
     }
 
-    /// 上下文没有租户时拒绝推送，不会退到默认租户去投。
+    /// 上下文没有应用时拒绝推送，不会退到默认应用去投。
     #[tokio::test]
-    async fn push_to_user_without_a_tenant_is_rejected() {
+    async fn push_to_user_without_a_app_is_rejected() {
         let (repository, handle) = repository();
         let error = repository
             .push_payload_to_user(&ctx(None), "u1", PayloadType::Ack as i32, vec![1])
             .await
-            .expect_err("no tenant, no push");
+            .expect_err("no app, no push");
         assert_eq!(error.code(), Some(ErrorCode::PermissionDenied));
         assert!(
             repository

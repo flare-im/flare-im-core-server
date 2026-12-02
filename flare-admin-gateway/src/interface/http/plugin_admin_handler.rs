@@ -29,7 +29,7 @@ use utoipa::ToSchema;
 use super::admin_auth_middleware::VerifiedStaffContext;
 use super::admin_extract::{AdminJson, AdminPath};
 use super::audit_target::AuditTarget;
-use super::ops_handler::{AdminCapability, admin_rpc_error, audit_write, verified_tenant};
+use super::ops_handler::{AdminCapability, admin_rpc_error, audit_write, verified_app};
 
 /// Capability `Administer` operations (`flare-capability` `admin_dispatch`).
 const QUERY_OPERATION: &str = "flare.plugin.v1.admin.query";
@@ -50,7 +50,7 @@ pub struct AdminPluginCallHttpRequest {
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct AdminPluginCallHttp {
-    pub tenant_id: String,
+    pub app_id: String,
     pub plugin_id: String,
     pub operation: String,
     pub request_id: String,
@@ -82,9 +82,9 @@ struct CapabilityAnswer {
 }
 
 impl CapabilityAnswer {
-    fn into_http(self, tenant_id: String) -> AdminPluginCallHttp {
+    fn into_http(self, app_id: String) -> AdminPluginCallHttp {
         AdminPluginCallHttp {
-            tenant_id,
+            app_id,
             plugin_id: self.plugin_id,
             operation: self.operation,
             request_id: self.request_id,
@@ -153,7 +153,7 @@ async fn call(
     clients: &AdminGrpcClients,
     capability: &AdminCapability,
     staff: &VerifiedStaffContext,
-    tenant_id: String,
+    app_id: String,
     (plugin_id, permission): (String, String),
     operation: &'static str,
     request: AdminPluginCallHttpRequest,
@@ -176,7 +176,7 @@ async fn call(
                 ErrorBuilder::new(ErrorCode::HttpInternalServerError, failure_reason).build_error(),
             )
         })?;
-    Ok(answer.into_http(tenant_id))
+    Ok(answer.into_http(app_id))
 }
 
 #[utoipa::path(
@@ -208,12 +208,12 @@ pub async fn query_plugin_admin(
     AdminPath(path): AdminPath<(String, String)>,
     AdminJson(request): AdminJson<AdminPluginCallHttpRequest>,
 ) -> Result<Json<ApiResponse<AdminPluginCallHttp>>> {
-    let tenant_id = verified_tenant(&principal)?;
+    let app_id = verified_app(&principal)?;
     let answer = call(
         &clients,
         &capability,
         &staff,
-        tenant_id,
+        app_id,
         path,
         QUERY_OPERATION,
         request,
@@ -259,7 +259,7 @@ pub async fn dispatch_plugin_admin(
     AdminPath(path): AdminPath<(String, String)>,
     AdminJson(request): AdminJson<AdminPluginCallHttpRequest>,
 ) -> Result<Json<ApiResponse<AdminPluginCallHttp>>> {
-    let tenant_id = verified_tenant(&principal)?;
+    let app_id = verified_app(&principal)?;
     audit_write(
         "plugins.admin.dispatch",
         &principal,
@@ -270,7 +270,7 @@ pub async fn dispatch_plugin_admin(
         &clients,
         &capability,
         &staff,
-        tenant_id,
+        app_id,
         path,
         DISPATCH_OPERATION,
         request,

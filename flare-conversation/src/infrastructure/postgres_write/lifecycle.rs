@@ -7,7 +7,7 @@ pub(super) async fn create_conversation(
     ctx: &flare_im_server_runtime::context::Context,
     session: &Conversation,
 ) -> Result<()> {
-    let tenant_id = required_tenant(ctx)?;
+    let app_id = required_app(ctx)?;
     if session.conversation_id.trim().is_empty() {
         return Err(
             ErrorBuilder::new(ErrorCode::InvalidParameter, "conversation_id is required")
@@ -24,14 +24,14 @@ pub(super) async fn create_conversation(
     let result = sqlx::query(
         r#"
         INSERT INTO conversations (
-            tenant_id, conversation_id, conversation_type, business_type, display_name,
+            app_id, conversation_id, conversation_type, business_type, display_name,
             attributes, visibility, lifecycle_state, channel_id, created_at, updated_at
         )
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-        ON CONFLICT (tenant_id, conversation_id) DO NOTHING
+        ON CONFLICT (app_id, conversation_id) DO NOTHING
         "#,
     )
-    .bind(tenant_id)
+    .bind(app_id)
     .bind(&session.conversation_id)
     .bind(session.conversation_type.as_int())
     .bind(&session.business_type)
@@ -62,12 +62,12 @@ pub(super) async fn create_conversation(
         for chunk in session.participants.chunks(PARTICIPANT_INSERT_CHUNK) {
             let mut qb = QueryBuilder::new(
                 "INSERT INTO conversation_participants \
-                 (tenant_id, conversation_id, user_id, roles, muted, pinned, attributes, visible_from_seq, created_at, updated_at) ",
+                 (app_id, conversation_id, user_id, roles, muted, pinned, attributes, visible_from_seq, created_at, updated_at) ",
             );
             qb.push_values(chunk, |mut b, participant| {
                 let attrs = serde_json::to_value(&participant.attributes)
                     .unwrap_or_else(|_| serde_json::json!({}));
-                b.push_bind(tenant_id)
+                b.push_bind(app_id)
                     .push_bind(&session.conversation_id)
                     .push_bind(&participant.user_id)
                     .push_bind(&participant.roles)
@@ -83,7 +83,7 @@ pub(super) async fn create_conversation(
             // 已有成员行（并发的 ensure）只更新成员身份，本人的免打扰、置顶不随请求改写，
             // 与 manage_participants 一致。
             qb.push(
-                " ON CONFLICT (tenant_id, conversation_id, user_id) DO UPDATE SET \
+                " ON CONFLICT (app_id, conversation_id, user_id) DO UPDATE SET \
                  roles = EXCLUDED.roles, \
                  attributes = EXCLUDED.attributes, is_deleted = FALSE, \
                  visible_from_seq = GREATEST(conversation_participants.visible_from_seq, EXCLUDED.visible_from_seq), \
@@ -112,7 +112,7 @@ pub(super) async fn update_conversation(
     conversation_id: &str,
     update: &ConversationUpdate,
 ) -> Result<()> {
-    let tenant_id = required_tenant(ctx)?;
+    let app_id = required_app(ctx)?;
     let attributes = update
         .attributes
         .as_ref()
@@ -130,7 +130,7 @@ pub(super) async fn update_conversation(
         WITH previous AS (
             SELECT lifecycle_state
             FROM conversations
-            WHERE tenant_id = $1 AND conversation_id = $2
+            WHERE app_id = $1 AND conversation_id = $2
             FOR NO KEY UPDATE
         ), updated AS (
             UPDATE conversations c
@@ -140,7 +140,7 @@ pub(super) async fn update_conversation(
                 lifecycle_state = COALESCE($6, c.lifecycle_state),
                 updated_at = GREATEST(clock_timestamp(), c.updated_at + INTERVAL '1 millisecond')
             FROM previous
-            WHERE c.tenant_id = $1 AND c.conversation_id = $2
+            WHERE c.app_id = $1 AND c.conversation_id = $2
             RETURNING (previous.lifecycle_state = 'archived') <> (c.lifecycle_state = 'archived')
                 AS archive_changed
         )
@@ -152,11 +152,11 @@ pub(super) async fn update_conversation(
                                   sp.joined_at + INTERVAL '1 millisecond')
         FROM updated
         WHERE updated.archive_changed
-          AND sp.tenant_id = $1 AND sp.conversation_id = $2
+          AND sp.app_id = $1 AND sp.conversation_id = $2
           AND NOT COALESCE(sp.is_deleted, false)
         "#,
     )
-    .bind(tenant_id)
+    .bind(app_id)
     .bind(conversation_id)
     .bind(update.display_name.as_deref())
     .bind(attributes)
@@ -176,11 +176,11 @@ pub(super) async fn delete_conversation(
     conversation_id: &str,
     hard_delete: bool,
 ) -> Result<()> {
-    let tenant_id = required_tenant(ctx)?;
+    let app_id = required_app(ctx)?;
     if hard_delete {
-        hard_delete_conversation(repo, tenant_id, conversation_id).await?;
+        hard_delete_conversation(repo, app_id, conversation_id).await?;
     } else {
-        soft_delete_conversation(repo, ctx, tenant_id, conversation_id).await?;
+        soft_delete_conversation(repo, ctx, app_id, conversation_id).await?;
     }
 
     debug!(conversation_id = %conversation_id, hard_delete = hard_delete, "Conversation deleted");
@@ -189,7 +189,7 @@ pub(super) async fn delete_conversation(
 
 async fn hard_delete_conversation(
     repo: &PostgresConversationRepository,
-    tenant_id: &str,
+    app_id: &str,
     conversation_id: &str,
 ) -> Result<()> {
     // 物理删除：消息/事件与元数据一并清理，避免同 conversation_id 重建后 sync 拉回旧历史。
@@ -200,13 +200,13 @@ async fn hard_delete_conversation(
         .map_err(|e| map_infra_error(e, ErrorCode::DatabaseError, "begin transaction"))?;
 
     for stmt in [
-        "DELETE FROM pinned_messages WHERE tenant_id = $1 AND conversation_id = $2",
-        "DELETE FROM marked_messages WHERE tenant_id = $1 AND conversation_id = $2",
-        "DELETE FROM events WHERE tenant_id = $1 AND conversation_id = $2",
-        "DELETE FROM messages WHERE tenant_id = $1 AND conversation_id = $2",
+        "DELETE FROM pinned_messages WHERE app_id = $1 AND conversation_id = $2",
+        "DELETE FROM marked_messages WHERE app_id = $1 AND conversation_id = $2",
+        "DELETE FROM events WHERE app_id = $1 AND conversation_id = $2",
+        "DELETE FROM messages WHERE app_id = $1 AND conversation_id = $2",
     ] {
         sqlx::query(stmt)
-            .bind(tenant_id)
+            .bind(app_id)
             .bind(conversation_id)
             .execute(&mut *tx)
             .await
@@ -219,8 +219,8 @@ async fn hard_delete_conversation(
             })?;
     }
 
-    sqlx::query("DELETE FROM conversations WHERE tenant_id = $1 AND conversation_id = $2")
-        .bind(tenant_id)
+    sqlx::query("DELETE FROM conversations WHERE app_id = $1 AND conversation_id = $2")
+        .bind(app_id)
         .bind(conversation_id)
         .execute(&mut *tx)
         .await
@@ -241,7 +241,7 @@ async fn hard_delete_conversation(
 async fn soft_delete_conversation(
     repo: &PostgresConversationRepository,
     ctx: &flare_im_server_runtime::context::Context,
-    tenant_id: &str,
+    app_id: &str,
     conversation_id: &str,
 ) -> Result<()> {
     // 用户侧软删除：只隐藏当前用户的会话视图，并把消息同步游标推进到当前尾部。
@@ -269,11 +269,11 @@ async fn soft_delete_conversation(
                 COALESCE(c.last_message_seq, 0),
                 COALESCE((
                     SELECT MAX(m.seq) FROM messages m
-                    WHERE m.tenant_id = c.tenant_id AND m.conversation_id = c.conversation_id
+                    WHERE m.app_id = c.app_id AND m.conversation_id = c.conversation_id
                 ), 0)
             ) AS max_seq
             FROM conversations c
-            WHERE c.tenant_id = $1 AND c.conversation_id = $2
+            WHERE c.app_id = $1 AND c.conversation_id = $2
         ),
         participant AS (
             UPDATE conversation_participants sp
@@ -284,24 +284,24 @@ async fn soft_delete_conversation(
                 unread_count = 0,
                 last_sync_seq = GREATEST(COALESCE(sp.last_sync_seq, 0), (SELECT max_seq FROM tail)),
                 updated_at = CURRENT_TIMESTAMP
-            WHERE sp.tenant_id = $1
+            WHERE sp.app_id = $1
               AND sp.conversation_id = $2
               AND sp.user_id = $3
             RETURNING (SELECT max_seq FROM tail) AS max_seq
         )
         INSERT INTO user_sync_cursor (
-            tenant_id, user_id, conversation_id, last_synced_seq, last_synced_ts, updated_at
+            app_id, user_id, conversation_id, last_synced_seq, last_synced_ts, updated_at
         )
         SELECT $1, $3, $2, GREATEST(COALESCE(max_seq, 0), 0), (EXTRACT(EPOCH FROM CURRENT_TIMESTAMP) * 1000)::BIGINT, CURRENT_TIMESTAMP
         FROM participant
-        ON CONFLICT (tenant_id, user_id, conversation_id)
+        ON CONFLICT (app_id, user_id, conversation_id)
         DO UPDATE SET
             last_synced_seq = GREATEST(COALESCE(user_sync_cursor.last_synced_seq, 0), EXCLUDED.last_synced_seq),
             last_synced_ts = GREATEST(COALESCE(user_sync_cursor.last_synced_ts, 0), EXCLUDED.last_synced_ts),
             updated_at = CURRENT_TIMESTAMP
         "#,
     )
-    .bind(tenant_id)
+    .bind(app_id)
     .bind(conversation_id)
     .bind(&user_id)
     .execute(&mut *tx)

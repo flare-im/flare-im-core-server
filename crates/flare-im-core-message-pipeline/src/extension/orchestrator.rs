@@ -10,7 +10,7 @@ use flare_im_server_runtime::error::Result;
 
 const EXTENSION_LOG_SCHEMA: &str = "extension.v1";
 
-/// 扩展编排器：按租户与消息类型决定走不走 Hook，并统一记录。时限、失败语义都在 Hook 运行时里。
+/// 扩展编排器：按应用与消息类型决定走不走 Hook，并统一记录。时限、失败语义都在 Hook 运行时里。
 #[derive(Clone)]
 pub struct ExtensionOrchestrator {
     hook_execution_service: Arc<HookExecutionService>,
@@ -98,7 +98,7 @@ impl ExtensionOrchestrator {
             elapsed_ms = started_at.elapsed().as_millis(),
             trace_id = %ctx.trace_id(),
             request_id = %ctx.request_id(),
-            tenant_id = ctx.tenant_id().unwrap_or_default(),
+            app_id = ctx.app_id().unwrap_or_default(),
             message_type = ?message_type,
             event_type = ?event_type,
             "extension execution completed"
@@ -123,7 +123,7 @@ impl ExtensionOrchestrator {
             reason,
             trace_id = %ctx.trace_id(),
             request_id = %ctx.request_id(),
-            tenant_id = ctx.tenant_id().unwrap_or_default(),
+            app_id = ctx.app_id().unwrap_or_default(),
             message_type = ?message_type,
             event_type = ?event_type,
             "extension execution skipped"
@@ -174,7 +174,7 @@ mod tests {
             )),
             ExtensionRouting::default(),
         );
-        let ctx: Ctx = Arc::new(Context::with_request_id("req").with_tenant_id("tenant-a"));
+        let ctx: Ctx = Arc::new(Context::with_request_id("req").with_app_id("app-a"));
 
         let error = match tokio::time::timeout(
             Duration::from_secs(10),

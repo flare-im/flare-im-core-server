@@ -9,7 +9,7 @@
 - Event driven：跨服务写路径通过 MQ 和领域事件衔接，降低同步调用链长度。
 - DDD + CQRS：领域层维护不变量，Command 负责状态变化，Query/Projection 负责读模型。
 - Pluggable capability：SFU/RTC、机器人、审核、风控、外部业务扩展都通过能力合同接入。
-- Production first：默认考虑幂等、租户隔离、顺序、重放、DLQ、trace、metrics 和运维边界。
+- Production first：默认考虑幂等、应用隔离、顺序、重放、DLQ、trace、metrics 和运维边界。
 
 ## 与单仓其他模块的边界
 
@@ -97,7 +97,7 @@ flowchart TB
 
 鉴权统一由 `flare-im-server-runtime::auth::TokenValidator` 负责，网关只做传输适配：
 
-- HTTP 网关使用 shared `gateway_auth` 注入 `user_id`、`tenant_id`、`device_id`、`app_id`。
+- HTTP 网关使用 shared `gateway_auth` 注入 `user_id`、`app_id`、`device_id`、`app_id`。
 - 长连接网关在 AUTH frame 阶段复用同一套 token validator，并把认证主体写入连接 metadata。
 - JWT、本地 Core token、可信 issuer、外部 SSO/Hook 的选择属于 auth provider 配置，不属于每个 gateway 的私有实现。
 
@@ -116,7 +116,7 @@ Send Command -> flare-message-ingest -> WAL -> MQ main -> flare-orchestrator fan
 - `TOPIC_MESSAGE_MAIN` 是持久消息/事件的主入口。
 - 主队列消费者把持久消息拆分到 `TOPIC_MESSAGE_CREATED` 和 `TOPIC_PUSH_EVENTS`；小会话使用 inline `EVENT_MESSAGE`，大群或泄压阀关闭时使用 recipient-less ping。
 - `flare-storage/writer` 消费存储 topic，完成幂等、归档、事件流、热缓存、ledger 和 ACK。
-- `flare-push/server` 消费推送 topic，按在线状态拆分在线投递和离线任务；大群 pure ping 在解析成员前按 `(tenant_id, conversation_id)` 合并水位，只投在线用户，离线靠 user_version/sync 兜底。
+- `flare-push/server` 消费推送 topic，按在线状态拆分在线投递和离线任务；大群 pure ping 在解析成员前按 `(app_id, conversation_id)` 合并水位，只投在线用户，离线靠 user_version/sync 兜底。
 
 ## 读路径
 

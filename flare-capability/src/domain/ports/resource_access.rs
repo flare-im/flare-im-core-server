@@ -1,4 +1,4 @@
-//! Host reads remain behind domain-owned APIs. No plugin can supply a tenant,
+//! Host reads remain behind domain-owned APIs. No plugin can supply an app,
 //! actor, credential or backend URL in a resource request.
 use crate::domain::aggregate::capability::Result;
 use flare_im_core_capability_core::plugin::resource::ResourceRequest;
@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 
 #[derive(Clone)]
 pub struct ResourceActor {
-    pub tenant_id: String,
+    pub app_id: String,
     pub user_id: String,
     pub conversation_id: String,
     pub request_id: String,
@@ -18,11 +18,11 @@ pub trait ResourceAccessBackend: Send + Sync {
     async fn read(&self, actor: &ResourceActor, request: &ResourceRequest) -> Result<Value>;
 
     /// The members (not left; hiding the conversation does not matter) among `user_ids` of
-    /// `conversation_id`, read as Capability itself for `tenant_id` rather than as a user. The
-    /// lookup is scoped to that tenant: a conversation of another tenant has no members.
-    async fn tenant_members(
+    /// `conversation_id`, read as Capability itself for `app_id` rather than as a user. The
+    /// lookup is scoped to that app: a conversation of another app has no members.
+    async fn app_members(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
         request_id: &str,
         user_ids: &[String],
@@ -35,7 +35,7 @@ pub trait ResourceCallBudget: Send + Sync {
     /// body-provided idempotency key. False is a definitive budget rejection.
     async fn reserve(
         &self,
-        tenant: &str,
+        app: &str,
         plugin: &str,
         actor: &str,
         request: &str,

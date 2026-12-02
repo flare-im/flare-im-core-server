@@ -20,7 +20,7 @@ pub trait MessageCacheInvalidator: Send + Sync {
     /// 从会话尾部索引移除这些消息，并删除它们的单条缓存。重复调用幂等。
     async fn invalidate_messages(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
         message_ids: &[String],
     ) -> Result<()>;
@@ -65,7 +65,7 @@ fn cache_error(error: redis::RedisError) -> flare_im_server_runtime::error::Flar
 impl MessageCacheInvalidator for RedisMessageCacheInvalidator {
     async fn invalidate_messages(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
         message_ids: &[String],
     ) -> Result<()> {
@@ -77,7 +77,7 @@ impl MessageCacheInvalidator for RedisMessageCacheInvalidator {
             .get_multiplexed_async_connection()
             .await
             .map_err(cache_error)?;
-        let tail_key = flare_im_core_contracts::message_tail_key(tenant_id, conversation_id);
+        let tail_key = flare_im_core_contracts::message_tail_key(app_id, conversation_id);
         for chunk in message_ids.chunks(INVALIDATE_CHUNK) {
             let mut pipe = redis::pipe();
             pipe.atomic();
@@ -85,7 +85,7 @@ impl MessageCacheInvalidator for RedisMessageCacheInvalidator {
             let keys: Vec<String> = chunk
                 .iter()
                 .map(|id| {
-                    flare_im_core_contracts::message_cache_key(tenant_id, conversation_id, id)
+                    flare_im_core_contracts::message_cache_key(app_id, conversation_id, id)
                 })
                 .collect();
             pipe.cmd("DEL").arg(&keys).ignore();

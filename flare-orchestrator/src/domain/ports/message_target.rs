@@ -8,13 +8,13 @@ use flare_proto::common::Message;
 
 #[async_trait::async_trait]
 pub trait MessageTargetRepository: Send + Sync {
-    /// The message whose server id is `server_msg_id` in `tenant_id`, as stored; `None` when there
+    /// The message whose server id is `server_msg_id` in `app_id`, as stored; `None` when there
     /// is none (yet: the writer stores a message shortly after it is delivered). An error is an
     /// outage and is answered retryable.
     async fn message(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         server_msg_id: &str,
     ) -> Result<Option<Message>>;
 
@@ -25,7 +25,7 @@ pub trait MessageTargetRepository: Send + Sync {
     async fn conversations_of(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         server_msg_ids: &[String],
     ) -> Result<HashMap<String, String>>;
 }

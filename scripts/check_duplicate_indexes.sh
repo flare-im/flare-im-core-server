@@ -3,8 +3,8 @@
 #
 # 为什么会出现：同一个索引在 SQL 里写了两份，用了**不同的名字**，于是 `IF NOT EXISTS`
 # 去重不掉，库里会建出两份完全相同的索引——查询用不上第二份，写入却要维护两遍。
-# 线上实测撞到两处：events(tenant_id,conversation_id,seq) 与
-# flare_moments_visibility_rules(tenant_id,peer_id,rule_kind)。
+# 线上实测撞到两处：events(app_id,conversation_id,seq) 与
+# flare_moments_visibility_rules(app_id,peer_id,rule_kind)。
 #
 # 纯静态检查，只读 SQL 文件，不需要跑起来的数据库。
 set -euo pipefail

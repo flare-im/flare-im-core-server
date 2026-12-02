@@ -262,9 +262,9 @@ impl PushProxyMqPublisher {
 /// 构造 `push_request_topic` 上的一条记录。
 ///
 /// 分区键取会话 ID（与 pipeline 的 push-only 记录一致，同会话推送保持顺序）；记录头与信封头
-/// 相同，消费端据记录头重建租户与追踪上下文。
+/// 相同，消费端据记录头重建应用与追踪上下文。
 fn push_message_record(ctx: &Ctx, req: &PushMessageRequest) -> Result<MqRecord> {
-    let tenant_id = required_push_tenant(ctx)?;
+    let app_id = required_push_app(ctx)?;
     let message = req.message.as_ref().ok_or_else(|| {
         ErrorBuilder::new(ErrorCode::InvalidParameter, "push message payload missing").build_error()
     })?;
@@ -277,7 +277,7 @@ fn push_message_record(ctx: &Ctx, req: &PushMessageRequest) -> Result<MqRecord> 
     };
 
     let mut headers = flare_im_server_runtime::context_mapping::ctx_to_map(ctx);
-    headers.insert(keys::TENANT_ID.to_string(), tenant_id);
+    headers.insert(keys::APP_ID.to_string(), app_id);
     let mut envelope = mq_envelope_for_main_queue_message_with_headers(
         message,
         req.user_ids.clone(),
@@ -313,14 +313,14 @@ fn push_message_record(ctx: &Ctx, req: &PushMessageRequest) -> Result<MqRecord> 
 /// 构造交接 Topic 上的一条记录。
 ///
 /// 分区键取 user_id：同一用户各台设备的交接按到达顺序处理。记录头与其它发布相同（调用方上下文
-/// 加租户），Push Server 据记录头里的租户为记录重新背书；交接体里的租户必须就是这个租户，
-/// 否则消费端会以一个租户的身份去处理另一个租户的设备。
+/// 加应用），Push Server 据记录头里的应用为记录重新背书；交接体里的应用必须就是这个应用，
+/// 否则消费端会以一个应用的身份去处理另一个应用的设备。
 fn device_handoff_record(ctx: &Ctx, handoff: &DeviceHandoff) -> Result<MqRecord> {
-    let tenant_id = required_push_tenant(ctx)?;
-    if handoff.tenant_id != tenant_id {
+    let app_id = required_push_app(ctx)?;
+    if handoff.app_id != app_id {
         return Err(ErrorBuilder::new(
             ErrorCode::PermissionDenied,
-            "device handoff tenant does not match the publication tenant",
+            "device handoff app does not match the publication app",
         )
         .build_error());
     }
@@ -333,7 +333,7 @@ fn device_handoff_record(ctx: &Ctx, handoff: &DeviceHandoff) -> Result<MqRecord>
     }
 
     let mut headers = flare_im_server_runtime::context_mapping::ctx_to_map(ctx);
-    headers.insert(keys::TENANT_ID.to_string(), tenant_id);
+    headers.insert(keys::APP_ID.to_string(), app_id);
     headers.insert(
         "x-produced-at-ms".to_string(),
         current_time_ms().to_string(),
@@ -367,17 +367,17 @@ fn base_envelope(
     options: Option<&GrpcPushOptions>,
     payload: Option<push_envelope::Payload>,
 ) -> Result<PushEnvelope> {
-    let tenant_id = required_push_tenant(ctx)?;
+    let app_id = required_push_app(ctx)?;
     let trace_id = if ctx.trace_id().trim().is_empty() {
         ctx.request_id().to_string()
     } else {
         ctx.trace_id().to_string()
     };
-    let headers = envelope_headers(ctx, &tenant_id, &envelope_id, created_at);
+    let headers = envelope_headers(ctx, &app_id, &envelope_id, created_at);
 
     Ok(PushEnvelope {
         envelope_id,
-        tenant_id,
+        app_id,
         trace_id,
         created_at,
         target_type: PushTargetType::Users as i32,
@@ -390,17 +390,17 @@ fn base_envelope(
     })
 }
 
-fn required_push_tenant(ctx: &Ctx) -> Result<String> {
-    ctx.tenant_id()
-        .filter(|tenant_id| {
-            flare_im_core_contracts::domain::tenant::is_valid_tenant_id(tenant_id)
-                && flare_im_core_contracts::tenant::normalize_tenant_id(tenant_id) == *tenant_id
+fn required_push_app(ctx: &Ctx) -> Result<String> {
+    ctx.app_id()
+        .filter(|app_id| {
+            flare_im_core_contracts::domain::app::is_valid_app_id(app_id)
+                && flare_im_core_contracts::app::normalize_app_id(app_id) == *app_id
         })
         .map(ToString::to_string)
         .ok_or_else(|| {
             ErrorBuilder::new(
                 ErrorCode::PermissionDenied,
-                "canonical tenant_id required for Push publication",
+                "canonical app_id required for Push publication",
             )
             .build_error()
         })
@@ -419,14 +419,14 @@ fn push_options(options: Option<&GrpcPushOptions>) -> Option<PushOptions> {
 
 fn envelope_headers(
     ctx: &Ctx,
-    tenant_id: &str,
+    app_id: &str,
     envelope_id: &str,
     produced_at: i64,
 ) -> HashMap<String, String> {
     let mut headers = flare_im_server_runtime::context_mapping::ctx_to_map(ctx);
     headers
-        .entry(keys::TENANT_ID.to_string())
-        .or_insert_with(|| tenant_id.to_string());
+        .entry(keys::APP_ID.to_string())
+        .or_insert_with(|| app_id.to_string());
     headers
         .entry("x-envelope-id".to_string())
         .or_insert_with(|| envelope_id.to_string());
@@ -516,7 +516,7 @@ mod tests {
         let ctx = Arc::new(
             Context::with_request_id("req-1")
                 .with_trace_id("trace-1")
-                .with_tenant_id("tenant-1"),
+                .with_app_id("app-1"),
         );
         let req = PushNotificationRequest {
             user_ids: vec!["user-1".to_string(), "user-2".to_string()],
@@ -543,7 +543,7 @@ mod tests {
         let envelope =
             PushProxyMqPublisher::notification_envelope_from_request(&ctx, &req).unwrap();
 
-        assert_eq!(envelope.tenant_id, "tenant-1");
+        assert_eq!(envelope.app_id, "app-1");
         assert_eq!(envelope.trace_id, "trace-1");
         assert_eq!(envelope.target_type, PushTargetType::Users as i32);
         assert_eq!(envelope.target_user_ids, req.user_ids);
@@ -575,7 +575,7 @@ mod tests {
 
     #[test]
     fn capability_request_maps_to_an_expiring_capability_envelope() {
-        let ctx = Arc::new(Context::with_request_id("req-3").with_tenant_id("tenant-3"));
+        let ctx = Arc::new(Context::with_request_id("req-3").with_app_id("app-3"));
         let packet = flare_proto::common::CapabilityPacket {
             capability_id: "plugin.call".to_string(),
             packet_type: "call.snapshot".to_string(),
@@ -592,7 +592,7 @@ mod tests {
 
         let envelope = PushProxyMqPublisher::capability_envelope_from_request(&ctx, &req).unwrap();
 
-        assert_eq!(envelope.tenant_id, "tenant-3");
+        assert_eq!(envelope.app_id, "app-3");
         assert_eq!(envelope.payload_kind, PushPayloadKind::Capability as i32);
         assert_eq!(envelope.target_type, PushTargetType::Users as i32);
         assert_eq!(envelope.target_user_ids, vec!["user-1", "user-2"]);
@@ -614,7 +614,7 @@ mod tests {
 
     #[test]
     fn custom_request_maps_to_raw_push_envelope() {
-        let ctx = Arc::new(Context::with_request_id("req-2").with_tenant_id("tenant-2"));
+        let ctx = Arc::new(Context::with_request_id("req-2").with_app_id("app-2"));
         let req = PushCustomRequest {
             user_ids: vec!["user-3".to_string()],
             custom_data: Some(CustomData {
@@ -628,7 +628,7 @@ mod tests {
 
         let envelope = PushProxyMqPublisher::custom_envelope_from_request(&ctx, &req).unwrap();
 
-        assert_eq!(envelope.tenant_id, "tenant-2");
+        assert_eq!(envelope.app_id, "app-2");
         assert_eq!(envelope.trace_id, "req-2");
         assert_eq!(envelope.payload_kind, PushPayloadKind::Custom as i32);
         assert!(envelope.options.is_none());
@@ -675,7 +675,7 @@ mod tests {
         let ctx = Arc::new(
             Context::with_request_id("req-4")
                 .with_trace_id("trace-4")
-                .with_tenant_id("tenant-4"),
+                .with_app_id("app-4"),
         );
         let message = Message {
             server_id: "srv-4".to_string(),
@@ -702,7 +702,7 @@ mod tests {
         assert!(!envelope.envelope_id.is_empty());
         assert_eq!(envelope.headers, record.headers);
         for (name, value) in [
-            (keys::TENANT_ID, "tenant-4"),
+            (keys::APP_ID, "app-4"),
             (keys::TRACE_ID, "trace-4"),
             (keys::REQUEST_ID, "req-4"),
             ("push-only", "true"),
@@ -716,7 +716,7 @@ mod tests {
 
     #[test]
     fn push_message_record_without_conversation_keys_on_first_recipient() {
-        let ctx = Arc::new(Context::with_request_id("req-5").with_tenant_id("tenant-5"));
+        let ctx = Arc::new(Context::with_request_id("req-5").with_app_id("app-5"));
         let req = push_message_request(Some(Message::default()));
 
         assert_eq!(push_message_record(&ctx, &req).unwrap().key, "user-1");
@@ -724,7 +724,7 @@ mod tests {
 
     #[test]
     fn push_message_record_requires_message_and_recipients() {
-        let ctx = Arc::new(Context::with_request_id("req-6").with_tenant_id("tenant-6"));
+        let ctx = Arc::new(Context::with_request_id("req-6").with_app_id("app-6"));
         assert!(push_message_record(&ctx, &push_message_request(None)).is_err());
 
         let mut no_recipients = push_message_request(Some(Message::default()));
@@ -733,12 +733,12 @@ mod tests {
     }
 
     #[test]
-    fn push_publication_never_invents_a_default_tenant() {
+    fn push_publication_never_invents_a_default_app() {
         let missing = Arc::new(Context::with_request_id("req-missing"));
         let noncanonical =
-            Arc::new(Context::with_request_id("req-alias").with_tenant_id(" default "));
+            Arc::new(Context::with_request_id("req-alias").with_app_id(" default "));
         for ctx in [&missing, &noncanonical] {
-            assert!(required_push_tenant(ctx).is_err());
+            assert!(required_push_app(ctx).is_err());
             assert!(
                 push_message_record(ctx, &push_message_request(Some(Message::default()))).is_err()
             );
@@ -755,13 +755,13 @@ mod tests {
                 .is_err()
             );
         }
-        let explicit = Arc::new(Context::with_request_id("req-explicit").with_tenant_id("0"));
-        assert_eq!(required_push_tenant(&explicit).unwrap(), "0");
+        let explicit = Arc::new(Context::with_request_id("req-explicit").with_app_id("0"));
+        assert_eq!(required_push_app(&explicit).unwrap(), "0");
     }
 
-    fn device_handoff(tenant_id: &str) -> DeviceHandoff {
+    fn device_handoff(app_id: &str) -> DeviceHandoff {
         DeviceHandoff {
-            tenant_id: tenant_id.to_string(),
+            app_id: app_id.to_string(),
             user_id: "user-7".to_string(),
             device_id: "phone-7".to_string(),
             connection_id: "conn-7".to_string(),
@@ -777,16 +777,16 @@ mod tests {
         }
     }
 
-    /// 交接记录按用户分区，字节就是 `DeviceHandoff`，记录头带租户：Push Server 靠记录头里的
-    /// 租户为记录背书，缺了它记录会直接进死信。
+    /// 交接记录按用户分区，字节就是 `DeviceHandoff`，记录头带应用：Push Server 靠记录头里的
+    /// 应用为记录背书，缺了它记录会直接进死信。
     #[test]
-    fn device_handoff_record_is_keyed_by_user_and_carries_the_tenant_header() {
+    fn device_handoff_record_is_keyed_by_user_and_carries_the_app_header() {
         let ctx = Arc::new(
             Context::with_request_id("req-7")
                 .with_trace_id("trace-7")
-                .with_tenant_id("tenant-7"),
+                .with_app_id("app-7"),
         );
-        let handoff = device_handoff("tenant-7");
+        let handoff = device_handoff("app-7");
 
         let record = device_handoff_record(&ctx, &handoff).unwrap();
 
@@ -797,7 +797,7 @@ mod tests {
             handoff
         );
         for (name, value) in [
-            (keys::TENANT_ID, "tenant-7"),
+            (keys::APP_ID, "app-7"),
             (keys::TRACE_ID, "trace-7"),
             (keys::REQUEST_ID, "req-7"),
         ] {
@@ -806,17 +806,17 @@ mod tests {
         assert!(record.headers.contains_key("x-produced-at-ms"));
     }
 
-    /// 交接体的租户必须就是发布上下文的租户，用户和设备不能为空。
+    /// 交接体的应用必须就是发布上下文的应用，用户和设备不能为空。
     #[test]
-    fn device_handoff_record_rejects_a_foreign_tenant_and_blank_targets() {
-        let ctx = Arc::new(Context::with_request_id("req-8").with_tenant_id("tenant-7"));
+    fn device_handoff_record_rejects_a_foreign_app_and_blank_targets() {
+        let ctx = Arc::new(Context::with_request_id("req-8").with_app_id("app-7"));
 
-        let foreign = device_handoff_record(&ctx, &device_handoff("tenant-8")).unwrap_err();
+        let foreign = device_handoff_record(&ctx, &device_handoff("app-8")).unwrap_err();
         assert_eq!(foreign.code(), Some(ErrorCode::PermissionDenied));
 
-        let mut no_user = device_handoff("tenant-7");
+        let mut no_user = device_handoff("app-7");
         no_user.user_id = " ".to_string();
-        let mut no_device = device_handoff("tenant-7");
+        let mut no_device = device_handoff("app-7");
         no_device.device_id.clear();
         for handoff in [no_user, no_device] {
             assert_eq!(
@@ -825,7 +825,7 @@ mod tests {
             );
         }
 
-        let no_tenant = Arc::new(Context::with_request_id("req-9"));
-        assert!(device_handoff_record(&no_tenant, &device_handoff("tenant-7")).is_err());
+        let no_app = Arc::new(Context::with_request_id("req-9"));
+        assert!(device_handoff_record(&no_app, &device_handoff("app-7")).is_err());
     }
 }

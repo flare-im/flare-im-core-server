@@ -150,7 +150,7 @@ fn origin_request_id(
         let Some(claims) = claims.filter(|c| {
             c.actor_type == SignedActorType::Service
                 && c.kid == flare_im_server_runtime::auth::kid::GATEWAY
-                && c.tenant_id == app
+                && c.app_id == app
                 && c.actor_id == key.service_account_id
                 && c.credential_id.as_deref() == Some(key.key_id.as_str())
                 && c.roles == [SYSTEM_MESSAGE_SCOPE]
@@ -206,7 +206,7 @@ mod tests {
         );
         for field in [
             "sender_id",
-            "tenant_id",
+            "app_id",
             "message_type",
             "attributes",
             "source",

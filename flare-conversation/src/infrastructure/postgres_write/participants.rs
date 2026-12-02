@@ -5,7 +5,7 @@ use super::*;
 /// 加人：新行插入，已有成员只更新成员身份；`$8 < 0` 解析为当前会话 seq。
 const UPSERT_PARTICIPANT_SQL: &str = r#"
             INSERT INTO conversation_participants (
-                tenant_id, conversation_id, user_id, roles, muted, pinned, attributes, visible_from_seq, created_at, updated_at
+                app_id, conversation_id, user_id, roles, muted, pinned, attributes, visible_from_seq, created_at, updated_at
             )
             VALUES ($1, $2, $3, $4, $5, $6, $7,
                 -- $8 < 0 是「从加入时刻起可见」的哨兵：由核心在写入时解析成当前会话 seq。
@@ -13,13 +13,13 @@ const UPSERT_PARTICIPANT_SQL: &str = r#"
                 --
                 -- 取的是 messages 的实际最大 seq，不是 conversations.last_message_seq——
                 -- 后者当前没有任何写入方维护（恒为 NULL），拿它解析会静默退化成 0（不限）。
-                -- 走 idx_messages_tenant_conv_seq 的索引末端，不是全表扫。
+                -- 走 idx_messages_app_conv_seq 的索引末端，不是全表扫。
                 CASE WHEN $8 < 0 THEN COALESCE(
                     (SELECT MAX(m.seq) FROM messages m
-                      WHERE m.tenant_id = $1 AND m.conversation_id = $2), 0)
+                      WHERE m.app_id = $1 AND m.conversation_id = $2), 0)
                 ELSE $8 END,
                 CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-            ON CONFLICT (tenant_id, conversation_id, user_id)
+            ON CONFLICT (app_id, conversation_id, user_id)
             DO UPDATE SET
                 -- 已有成员只更新成员身份（角色、属性、历史下限、回到列表）。免打扰、置顶、
                 -- 只接收提到我是本人的设置，只经本人的设置接口改；请求里的 muted、pinned
@@ -45,7 +45,7 @@ pub(super) async fn manage_participants(
     to_remove: &[String],
     role_updates: &[(String, Vec<String>)],
 ) -> Result<Vec<ConversationParticipant>> {
-    let tenant_id = required_tenant(ctx)?;
+    let app_id = required_app(ctx)?;
     let mut tx = repo
         .pool
         .begin()
@@ -55,7 +55,7 @@ pub(super) async fn manage_participants(
     // 添加参与者
     for participant in to_add {
         sqlx::query(UPSERT_PARTICIPANT_SQL)
-            .bind(tenant_id)
+            .bind(app_id)
             .bind(conversation_id)
             .bind(&participant.user_id)
             .bind(&participant.roles)
@@ -78,8 +78,8 @@ pub(super) async fn manage_participants(
 
     // 删除参与者
     for user_id in to_remove {
-        sqlx::query("DELETE FROM conversation_participants WHERE tenant_id = $1 AND conversation_id = $2 AND user_id = $3")
-            .bind(tenant_id)
+        sqlx::query("DELETE FROM conversation_participants WHERE app_id = $1 AND conversation_id = $2 AND user_id = $3")
+            .bind(app_id)
             .bind(conversation_id)
             .bind(user_id)
             .execute(&mut *tx)
@@ -93,11 +93,11 @@ pub(super) async fn manage_participants(
             r#"
             UPDATE conversation_participants
             SET roles = $1, updated_at = CURRENT_TIMESTAMP
-            WHERE tenant_id = $2 AND conversation_id = $3 AND user_id = $4
+            WHERE app_id = $2 AND conversation_id = $3 AND user_id = $4
             "#,
         )
         .bind(roles)
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(conversation_id)
         .bind(user_id)
         .execute(&mut *tx)
@@ -122,10 +122,10 @@ pub(super) async fn manage_participants(
                COALESCE(visible_from_seq, 0) AS visible_from_seq,
                COALESCE(mention_only, false) AS mention_only
         FROM conversation_participants
-        WHERE tenant_id = $1 AND conversation_id = $2
+        WHERE app_id = $1 AND conversation_id = $2
         "#,
     )
-    .bind(tenant_id)
+    .bind(app_id)
     .bind(conversation_id)
     .fetch_all(&*repo.pool)
     .await

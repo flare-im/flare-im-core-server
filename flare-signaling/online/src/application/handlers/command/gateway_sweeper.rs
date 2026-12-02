@@ -367,13 +367,13 @@ where
         member: String,
     ) -> Retired {
         let gateway_id = gateway.id.as_str();
-        let Some((tenant_id, user_id, session_field)) = parse_connection_member(&member) else {
+        let Some((app_id, user_id, session_field)) = parse_connection_member(&member) else {
             self.forget(gateway_id, &member).await;
             return Retired::default();
         };
         match self
             .repository
-            .session_owner(tenant_id, user_id, session_field)
+            .session_owner(app_id, user_id, session_field)
             .await
         {
             // 会话已经不在（正常断开与清扫交错、或会话已过期）：只清索引。
@@ -387,7 +387,7 @@ where
             }
             Ok(Some(owner)) => {
                 let ctx = Context::root()
-                    .with_tenant_id(tenant_id)
+                    .with_app_id(app_id)
                     .with_user_id(user_id);
                 let command = LogoutCommand {
                     user_id: user_id.to_string(),
@@ -399,7 +399,7 @@ where
                         handed_off: self.hand_off(
                             gateway,
                             owner_id,
-                            tenant_id,
+                            app_id,
                             user_id,
                             session_field,
                             &owner,
@@ -408,7 +408,7 @@ where
                     Err(error) => {
                         warn!(
                             gateway_id,
-                            tenant_id,
+                            app_id,
                             %error,
                             "failed to remove a connection of a dead gateway; retrying next round"
                         );
@@ -432,7 +432,7 @@ where
         &self,
         gateway: &DeadGateway,
         owner_id: &str,
-        tenant_id: &str,
+        app_id: &str,
         user_id: &str,
         session_field: &str,
         owner: &SessionOwner,
@@ -444,7 +444,7 @@ where
             return false;
         }
         queue.offer(GatewayLostHandoff {
-            tenant_id: tenant_id.to_string(),
+            app_id: app_id.to_string(),
             user_id: user_id.to_string(),
             device_id: owner.device_id.clone(),
             session_id: session_field.to_string(),
@@ -500,22 +500,22 @@ mod tests {
     }
 
     impl MemoryStore {
-        fn add_session(&self, gateway_set: &str, owner: &str, tenant: &str, user: &str) -> String {
-            self.add_session_at(gateway_set, owner, tenant, user, 1)
+        fn add_session(&self, gateway_set: &str, owner: &str, app: &str, user: &str) -> String {
+            self.add_session_at(gateway_set, owner, app, user, 1)
         }
 
         fn add_session_at(
             &self,
             gateway_set: &str,
             owner: &str,
-            tenant: &str,
+            app: &str,
             user: &str,
             created_at_ms: i64,
         ) -> String {
             self.add_session_in_state(
                 gateway_set,
                 owner,
-                tenant,
+                app,
                 user,
                 created_at_ms,
                 DeviceAppState::Active,
@@ -527,14 +527,14 @@ mod tests {
             &self,
             gateway_set: &str,
             owner: &str,
-            tenant: &str,
+            app: &str,
             user: &str,
             created_at_ms: i64,
             app_state: DeviceAppState,
         ) -> String {
             let field = uuid::Uuid::new_v4().to_string();
             self.sessions.lock().unwrap().insert(
-                (tenant.into(), user.into(), field.clone()),
+                (app.into(), user.into(), field.clone()),
                 SessionOwner {
                     gateway_id: owner.into(),
                     created_at_ms,
@@ -547,7 +547,7 @@ mod tests {
                 .unwrap()
                 .entry(gateway_set.into())
                 .or_default()
-                .push(connection_member(tenant, user, &field));
+                .push(connection_member(app, user, &field));
             field
         }
 
@@ -599,7 +599,7 @@ mod tests {
         }
         async fn session_owner(
             &self,
-            tenant_id: &str,
+            app_id: &str,
             user_id: &str,
             session_field: &str,
         ) -> Result<Option<SessionOwner>> {
@@ -607,7 +607,7 @@ mod tests {
                 .sessions
                 .lock()
                 .unwrap()
-                .get(&(tenant_id.into(), user_id.into(), session_field.into()))
+                .get(&(app_id.into(), user_id.into(), session_field.into()))
                 .cloned())
         }
         async fn forget_gateway_connection(&self, gateway_id: &str, member: &str) -> Result<()> {
@@ -644,12 +644,12 @@ mod tests {
         }
         async fn remove_connection(
             &self,
-            tenant_id: &str,
+            app_id: &str,
             conversation_id: &ConnectionId,
             user_id: &UserId,
         ) -> Result<()> {
             self.0.lock().unwrap().remove(&(
-                tenant_id.into(),
+                app_id.into(),
                 user_id.as_str().into(),
                 conversation_id.as_str().into(),
             ));
@@ -657,7 +657,7 @@ mod tests {
         }
         async fn touch_connection(
             &self,
-            _tenant_id: &str,
+            _app_id: &str,
             _conversation_id: &ConnectionId,
             _user_id: &UserId,
         ) -> Result<()> {
@@ -665,7 +665,7 @@ mod tests {
         }
         async fn fetch_statuses(
             &self,
-            tenant_id: &str,
+            app_id: &str,
             user_ids: &[String],
         ) -> Result<HashMap<String, OnlineStatusRecord>> {
             let sessions = self.0.lock().unwrap();
@@ -674,7 +674,7 @@ mod tests {
                 .filter_map(|user| {
                     sessions
                         .iter()
-                        .find(|((tenant, owner, _), _)| tenant == tenant_id && owner == user)
+                        .find(|((app, owner, _), _)| app == app_id && owner == user)
                         .map(|(_, owner)| {
                             (
                                 user.clone(),
@@ -694,14 +694,14 @@ mod tests {
         }
         async fn get_user_connections(
             &self,
-            _tenant_id: &str,
+            _app_id: &str,
             _user_id: &UserId,
         ) -> Result<Vec<Connection>> {
             Ok(Vec::new())
         }
         async fn remove_user_connections(
             &self,
-            _tenant_id: &str,
+            _app_id: &str,
             _user_id: &UserId,
             _device_ids: Option<&[DeviceId]>,
         ) -> Result<()> {
@@ -709,7 +709,7 @@ mod tests {
         }
         async fn get_connection_by_device(
             &self,
-            _tenant_id: &str,
+            _app_id: &str,
             _user_id: &UserId,
             _device_id: &DeviceId,
         ) -> Result<Option<Connection>> {
@@ -718,20 +718,20 @@ mod tests {
         async fn list_user_connections(&self, _ctx: &Context) -> Result<Vec<Connection>> {
             Ok(Vec::new())
         }
-        async fn scan_tenant_sessions(
+        async fn scan_app_sessions(
             &self,
-            _tenant_id: &str,
+            _app_id: &str,
             _cursor: u64,
             _count: usize,
         ) -> Result<(u64, Vec<String>)> {
             Ok((0, Vec::new()))
         }
-        async fn unindex_tenant_session(&self, _tenant_id: &str, _member: &str) -> Result<()> {
+        async fn unindex_app_session(&self, _app_id: &str, _member: &str) -> Result<()> {
             Ok(())
         }
         async fn broadcast_user_kick(
             &self,
-            _tenant_id: &str,
+            _app_id: &str,
             _user_id: &str,
             _device_id: Option<&str>,
             _connection_id: Option<&str>,
@@ -771,24 +771,24 @@ mod tests {
     impl PresencePublisher for RecordedPresence {
         async fn publish_presence_event(
             &self,
-            tenant_id: &str,
+            app_id: &str,
             event: PresenceChangeEvent,
         ) -> Result<()> {
             self.presence
                 .lock()
                 .unwrap()
-                .push((tenant_id.to_string(), event));
+                .push((app_id.to_string(), event));
             Ok(())
         }
         async fn publish_user_presence_event(
             &self,
-            tenant_id: &str,
+            app_id: &str,
             event: UserPresenceChange,
         ) -> Result<()> {
             self.user_presence
                 .lock()
                 .unwrap()
-                .push((tenant_id.to_string(), event));
+                .push((app_id.to_string(), event));
             Ok(())
         }
     }
@@ -834,7 +834,7 @@ mod tests {
         let store = Arc::new(MemoryStore::default());
         let presence = Arc::new(RecordedPresence::default());
         store.known.lock().unwrap().push("gw-1".to_string());
-        store.add_session("gw-1", "gw-1", "tenant-a", "alice");
+        store.add_session("gw-1", "gw-1", "app-a", "alice");
         let sweeper = sweeper_confirming_after(&store, &presence, Duration::from_millis(60));
 
         let report = sweeper.sweep_once().await.unwrap();
@@ -870,10 +870,10 @@ mod tests {
             .unwrap()
             .extend(["gw-dead".to_string(), "gw-live".to_string()]);
         store.leases.lock().unwrap().insert("gw-live".to_string());
-        store.add_session("gw-dead", "gw-dead", "tenant-a", "alice");
-        store.add_session("gw-dead", "gw-dead", "tenant-a", "bob");
+        store.add_session("gw-dead", "gw-dead", "app-a", "alice");
+        store.add_session("gw-dead", "gw-dead", "app-a", "bob");
         // 清扫开始之后才登记（网关带着同一 ID 回来）：不清。
-        store.add_session_at("gw-dead", "gw-dead", "tenant-a", "late", i64::MAX);
+        store.add_session_at("gw-dead", "gw-dead", "app-a", "late", i64::MAX);
         // 索引里的成员已无会话：只清索引。
         store
             .conns
@@ -882,11 +882,11 @@ mod tests {
             .get_mut("gw-dead")
             .unwrap()
             .push(connection_member(
-                "tenant-a",
+                "app-a",
                 "gone",
                 &uuid::Uuid::new_v4().to_string(),
             ));
-        store.add_session("gw-live", "gw-live", "tenant-a", "carol");
+        store.add_session("gw-live", "gw-live", "app-a", "carol");
 
         let report = sweeper(&store, &presence).sweep_once().await.unwrap();
 
@@ -913,8 +913,8 @@ mod tests {
         let events = presence.presence.lock().unwrap();
         let mut offline: Vec<&str> = events
             .iter()
-            .map(|(tenant, event)| {
-                assert_eq!(tenant, "tenant-a");
+            .map(|(app, event)| {
+                assert_eq!(app, "app-a");
                 assert_eq!(event.reason.as_deref(), Some("gateway_lost"));
                 assert!(!event.status.online);
                 event.user_id.as_str()
@@ -932,7 +932,7 @@ mod tests {
         let presence = Arc::new(RecordedPresence::default());
         store.known.lock().unwrap().push("gw-1".to_string());
         store.leases.lock().unwrap().insert("gw-1".to_string());
-        store.add_session("gw-1", "gw-1", "tenant-a", "alice");
+        store.add_session("gw-1", "gw-1", "app-a", "alice");
 
         let report = sweeper(&store, &presence).sweep_once().await.unwrap();
 
@@ -952,7 +952,7 @@ mod tests {
         let orphan = orphan_gateway_id("gw-1", "b00t");
         store.known.lock().unwrap().push(orphan.clone());
         store.leases.lock().unwrap().insert("gw-1".to_string());
-        store.add_session(&orphan, "gw-1", "tenant-a", "alice");
+        store.add_session(&orphan, "gw-1", "app-a", "alice");
 
         let report = sweeper(&store, &presence).sweep_once().await.unwrap();
 
@@ -968,7 +968,7 @@ mod tests {
         let store = Arc::new(MemoryStore::default());
         let presence = Arc::new(RecordedPresence::default());
         store.known.lock().unwrap().push("gw-dead".to_string());
-        store.add_session("gw-dead", "gw-dead", "tenant-a", "alice");
+        store.add_session("gw-dead", "gw-dead", "app-a", "alice");
         let first = sweeper(&store, &presence);
         let second = sweeper(&store, &presence);
 
@@ -1025,18 +1025,18 @@ mod tests {
 
     const LEASE_TTL_MS: i64 = (LEASE_TTL_SECS * 1_000) as i64;
 
-    /// 网关失联时被移除的设备交接给推送通道：带租户、用户、设备、会话与真实网关 ID。提示本来
+    /// 网关失联时被移除的设备交接给推送通道：带应用、用户、设备、会话与真实网关 ID。提示本来
     /// 就归推送通道的设备不用补提示，不交接：已托管的，以及在后台保着链路但不能自己提示的。
     /// 它们的会话照样移除。
     #[tokio::test]
     async fn swept_devices_are_handed_off_unless_push_already_owns_their_alerts() {
         let store = Arc::new(MemoryStore::default());
         store.known.lock().unwrap().push("gw-dead".to_string());
-        let alice = store.add_session("gw-dead", "gw-dead", "tenant-a", "alice");
+        let alice = store.add_session("gw-dead", "gw-dead", "app-a", "alice");
         store.add_session_in_state(
             "gw-dead",
             "gw-dead",
-            "tenant-a",
+            "app-a",
             "bob",
             1,
             DeviceAppState::Parking,
@@ -1044,7 +1044,7 @@ mod tests {
         store.add_session_in_state(
             "gw-dead",
             "gw-dead",
-            "tenant-a",
+            "app-a",
             "dave",
             1,
             DeviceAppState::Deferred,
@@ -1052,7 +1052,7 @@ mod tests {
         let carol = store.add_session_in_state(
             "gw-dead",
             "gw-dead",
-            "tenant-b",
+            "app-b",
             "carol",
             1,
             DeviceAppState::Standby,
@@ -1065,11 +1065,11 @@ mod tests {
         assert_eq!((report.removed, report.handoffs, dropped), (4, 2, 0));
         assert_eq!(store.session_count(), 0);
         assert_eq!(handoffs.len(), 2);
-        for (handoff, tenant, user, session) in [
-            (&handoffs[0], "tenant-a", "alice", &alice),
-            (&handoffs[1], "tenant-b", "carol", &carol),
+        for (handoff, app, user, session) in [
+            (&handoffs[0], "app-a", "alice", &alice),
+            (&handoffs[1], "app-b", "carol", &carol),
         ] {
-            assert_eq!(handoff.tenant_id, tenant);
+            assert_eq!(handoff.app_id, app);
             assert_eq!(handoff.user_id, user);
             assert_eq!(handoff.device_id, format!("{user}-device"));
             assert_eq!(&handoff.session_id, session);
@@ -1088,7 +1088,7 @@ mod tests {
         let presence = Arc::new(RecordedPresence::default());
         store.known.lock().unwrap().push("gw-1".to_string());
         store.leases.lock().unwrap().insert("gw-1".to_string());
-        store.add_session("gw-1", "gw-1", "tenant-a", "alice");
+        store.add_session("gw-1", "gw-1", "app-a", "alice");
         let reporter = Arc::new(RecordedHandoffs::default());
         let (queue, dispatcher) =
             handoff_channel(reporter.clone(), HandoffDispatchConfig::default());
@@ -1102,7 +1102,7 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(60)).await;
         // 网关失联之后才登记的会话不存在；这条在上一轮检查之后、失联之前登记。
         let recent_ms = chrono::Utc::now().timestamp_millis();
-        store.add_session_at("gw-1", "gw-1", "tenant-a", "bob", recent_ms);
+        store.add_session_at("gw-1", "gw-1", "app-a", "bob", recent_ms);
         store.leases.lock().unwrap().clear();
         let report = sweeper.sweep_once().await.unwrap();
         assert_eq!((report.removed, report.handoffs), (2, 2));
@@ -1147,7 +1147,7 @@ mod tests {
         let orphan = orphan_gateway_id("gw-1", "b00t");
         store.known.lock().unwrap().push(orphan.clone());
         store.leases.lock().unwrap().insert("gw-1".to_string());
-        store.add_session(&orphan, "gw-1", "tenant-a", "alice");
+        store.add_session(&orphan, "gw-1", "app-a", "alice");
 
         let (report, handoffs, _) = swept_handoffs(&store, HandoffDispatchConfig::default()).await;
 
@@ -1161,7 +1161,7 @@ mod tests {
         let store = Arc::new(MemoryStore::default());
         store.known.lock().unwrap().push("gw-dead".to_string());
         for user in ["alice", "bob", "carol"] {
-            store.add_session("gw-dead", "gw-dead", "tenant-a", user);
+            store.add_session("gw-dead", "gw-dead", "app-a", user);
         }
 
         let (report, handoffs, dropped) = swept_handoffs(

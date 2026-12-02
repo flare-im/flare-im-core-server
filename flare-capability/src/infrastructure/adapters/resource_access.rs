@@ -124,7 +124,7 @@ impl GrpcResourceAccess {
             &SignedContextIdentity::new(
                 SignedActorType::User,
                 &actor.user_id,
-                &actor.tenant_id,
+                &actor.app_id,
                 &actor.request_id,
             ),
             body,
@@ -338,7 +338,7 @@ impl GrpcResourceAccess {
 impl crate::domain::ports::realtime_delivery::ConversationAudience for GrpcResourceAccess {
     async fn active_members(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
         request_id: &str,
         limit: usize,
@@ -353,7 +353,7 @@ impl crate::domain::ports::realtime_delivery::ConversationAudience for GrpcResou
         let identity = SignedContextIdentity::new(
             SignedActorType::Service,
             CAPABILITY_SERVICE_ACTOR,
-            tenant_id,
+            app_id,
             request_id,
         );
         let mut members = Vec::new();
@@ -442,7 +442,7 @@ impl ResourceAccessBackend for GrpcResourceAccess {
                 let identity = SignedContextIdentity::new(
                     SignedActorType::User,
                     &actor.user_id,
-                    &actor.tenant_id,
+                    &actor.app_id,
                     &actor.request_id,
                 );
                 let members = self
@@ -457,9 +457,9 @@ impl ResourceAccessBackend for GrpcResourceAccess {
         }
     }
 
-    async fn tenant_members(
+    async fn app_members(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
         request_id: &str,
         user_ids: &[String],
@@ -474,7 +474,7 @@ impl ResourceAccessBackend for GrpcResourceAccess {
         let identity = SignedContextIdentity::new(
             SignedActorType::Service,
             CAPABILITY_SERVICE_ACTOR,
-            tenant_id,
+            app_id,
             request_id,
         );
         self.active_members(&mut im, &identity, conversation_id, user_ids)

@@ -1,6 +1,6 @@
 //! Capability 管理员客户端：admin-gateway 专用的可选下游。
 //!
-//! 只有 admin-gateway 需要读租户能力开关、租户运行时投影、能力目录与插件簿，并经
+//! 只有 admin-gateway 需要读应用能力开关、应用运行时投影、能力目录与插件簿，并经
 //! `CapabilityService.Administer` 治理 Hook 配置；api-gateway 启动时不加载这份配置，也不会去
 //! 连 Capability。调用原样转发中间件验证过的 Staff `x-flare-ctx`；插件管理的 JSON 调用还可
 //! 转发私有上下文中的独立二次验证凭据。Capability 按 RPC 族复核签名里的权限码。
@@ -15,11 +15,11 @@ use crate::staff_context::staff_context_request;
 use flare_grpc_proto::capability::capability_admin_service_client::CapabilityAdminServiceClient;
 use flare_grpc_proto::capability::capability_service_client::CapabilityServiceClient;
 use flare_grpc_proto::capability::{
-    GenericRequest, GenericResponse, GetTenantRuntimeRequest, GetTenantRuntimeResponse,
+    GenericRequest, GenericResponse, GetAppRuntimeRequest, GetAppRuntimeResponse,
     ListCapabilitiesRequest, ListCapabilitiesResponse, ListRegisteredPluginsRequest,
-    ListRegisteredPluginsResponse, ListTenantCapabilitySwitchesRequest,
-    ListTenantCapabilitySwitchesResponse, SetTenantCapabilitySwitchRequest,
-    SetTenantCapabilitySwitchResponse,
+    ListRegisteredPluginsResponse, ListAppCapabilitySwitchesRequest,
+    ListAppCapabilitySwitchesResponse, SetAppCapabilitySwitchRequest,
+    SetAppCapabilitySwitchResponse,
 };
 
 /// Capability 下游路由（`discovery://flare-capability` 或静态 `http(s)://`）。
@@ -67,30 +67,30 @@ impl CapabilityAdminClientWrapper {
         Ok(Self::from_channel(channel))
     }
 
-    /// 令牌租户的全部能力开关（按 capability_id 升序）；`core:capabilities:read`。
-    pub async fn list_tenant_capability_switches(
+    /// 令牌应用的全部能力开关（按 capability_id 升序）；`core:capabilities:read`。
+    pub async fn list_app_capability_switches(
         &mut self,
         staff_token: &str,
-    ) -> Result<ListTenantCapabilitySwitchesResponse> {
+    ) -> Result<ListAppCapabilitySwitchesResponse> {
         let response = self
             .admin
-            .list_tenant_capability_switches(staff_context_request(
-                ListTenantCapabilitySwitchesRequest {},
+            .list_app_capability_switches(staff_context_request(
+                ListAppCapabilitySwitchesRequest {},
                 staff_token,
             )?)
             .await?;
         Ok(response.into_inner())
     }
 
-    /// 令牌租户在 Capability 本地持有的投影；未投影时 `projected=false`；`core:tenant:read`。
-    pub async fn get_tenant_runtime(
+    /// 令牌应用在 Capability 本地持有的投影；未投影时 `projected=false`；`core:app:read`。
+    pub async fn get_app_runtime(
         &mut self,
         staff_token: &str,
-    ) -> Result<GetTenantRuntimeResponse> {
+    ) -> Result<GetAppRuntimeResponse> {
         let response = self
             .admin
-            .get_tenant_runtime(staff_context_request(
-                GetTenantRuntimeRequest {},
+            .get_app_runtime(staff_context_request(
+                GetAppRuntimeRequest {},
                 staff_token,
             )?)
             .await?;
@@ -112,35 +112,35 @@ impl CapabilityAdminClientWrapper {
         Ok(response.into_inner())
     }
 
-    /// 设置令牌租户的一个能力开关；`core:capabilities:write`。`tenant_id` 必须是签名里的租户，
+    /// 设置令牌应用的一个能力开关；`core:capabilities:write`。`app_id` 必须是签名里的应用，
     /// Capability 会再核对一次。
-    pub async fn set_tenant_capability_switch(
+    pub async fn set_app_capability_switch(
         &mut self,
         staff_token: &str,
-        request: SetTenantCapabilitySwitchRequest,
-    ) -> Result<SetTenantCapabilitySwitchResponse> {
+        request: SetAppCapabilitySwitchRequest,
+    ) -> Result<SetAppCapabilitySwitchResponse> {
         let response = self
             .service
-            .set_tenant_capability_switch(staff_context_request(request, staff_token)?)
+            .set_app_capability_switch(staff_context_request(request, staff_token)?)
             .await?;
         Ok(response.into_inner())
     }
 
-    /// 令牌租户下已登记的扩展插件实例；`capability_id` 为空表示不过滤；`core:plugins:read`。
+    /// 令牌应用下已登记的扩展插件实例；`capability_id` 为空表示不过滤；`core:plugins:read`。
     ///
-    /// `tenant_id` 必须是已验签 Staff 上下文里的租户：Capability 会再核对一次，不一致即
+    /// `app_id` 必须是已验签 Staff 上下文里的应用：Capability 会再核对一次，不一致即
     /// PERMISSION_DENIED。
     pub async fn list_registered_plugins(
         &mut self,
         staff_token: &str,
-        tenant_id: &str,
+        app_id: &str,
         capability_id: &str,
     ) -> Result<ListRegisteredPluginsResponse> {
         let response = self
             .service
             .list_registered_plugins(staff_context_request(
                 ListRegisteredPluginsRequest {
-                    tenant_id: tenant_id.to_string(),
+                    app_id: app_id.to_string(),
                     capability_id: capability_id.to_string(),
                 },
                 staff_token,

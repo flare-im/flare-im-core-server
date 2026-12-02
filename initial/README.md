@@ -2,7 +2,7 @@
 
 Generic messages, events, conversations, media ACLs, transport credentials, Hook
 execution and durable evidence live here. IM Server directories and product policy
-remain outside Core. No tenant zero or wildcard RTC grant is created.
+remain outside Core. No app zero or wildcard RTC grant is created.
 
 The cluster administrator installs the reviewed TimescaleDB extension in the
 new database and assigns database ownership to the isolated `core_initialize`

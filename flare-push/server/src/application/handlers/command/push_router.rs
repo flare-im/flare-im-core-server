@@ -70,7 +70,7 @@ pub struct PushRouterHandler {
 struct PushTaskTemplate<'a> {
     message_id: &'a str,
     conversation_id: &'a str,
-    tenant_id: &'a str,
+    app_id: &'a str,
     priority: i32,
     expire_at: Option<i64>,
     push_payload: &'a [u8],
@@ -302,7 +302,7 @@ impl PushRouterHandler {
     async fn push_target_devices(
         &self,
         ctx: &flare_im_server_runtime::context::Ctx,
-        tenant_id: &str,
+        app_id: &str,
         user_ids: &[String],
         reachability: &HashMap<String, UserReachability>,
         sender_id: &str,
@@ -319,7 +319,7 @@ impl PushRouterHandler {
         }
         let bound = match self
             .device_bindings
-            .bound_devices(ctx, tenant_id, &recipients)
+            .bound_devices(ctx, app_id, &recipients)
             .await
         {
             Ok(bound) => bound,
@@ -341,7 +341,7 @@ impl PushRouterHandler {
                 let bound_devices = bound.get(&user_id);
                 if let Some(route) = route {
                     self.trace_route(
-                        tenant_id,
+                        app_id,
                         route,
                         &user_id,
                         bound_devices.map_or(&[][..], |devices| &devices[..]),
@@ -413,7 +413,7 @@ impl PushRouterHandler {
         } else {
             self.push_target_devices(
                 ctx,
-                template.tenant_id,
+                template.app_id,
                 user_ids,
                 reachability,
                 &facts.sender_id,
@@ -489,7 +489,7 @@ impl PushRouterHandler {
                     "Skipping offline push"
                 );
                 self.trace_suppressed(
-                    template.tenant_id,
+                    template.app_id,
                     user_id,
                     trace_key,
                     template.conversation_id,
@@ -533,7 +533,7 @@ impl PushRouterHandler {
                 continue;
             }
             let spec = OfflineTaskSpec {
-                tenant_id: template.tenant_id,
+                app_id: template.app_id,
                 user_id: user_id.as_str(),
                 conversation_id: template.conversation_id,
                 message_id: template.message_id,
@@ -640,21 +640,21 @@ impl PushRouterHandler {
         failure.map_or(Ok(()), Err)
     }
 
-    // A broker header is not authenticated, but a missing or noncanonical tenant
+    // A broker header is not authenticated, but a missing or noncanonical app
     // must never silently become the deployment default before provenance exists.
-    fn request_tenant_id<'a>(
+    fn request_app_id<'a>(
         &self,
         ctx: &'a flare_im_server_runtime::context::Ctx,
     ) -> Result<&'a str> {
-        ctx.tenant_id()
-            .filter(|tenant_id| {
-                flare_im_core_contracts::domain::tenant::is_valid_tenant_id(tenant_id)
-                    && flare_im_core_contracts::tenant::normalize_tenant_id(tenant_id) == *tenant_id
+        ctx.app_id()
+            .filter(|app_id| {
+                flare_im_core_contracts::domain::app::is_valid_app_id(app_id)
+                    && flare_im_core_contracts::app::normalize_app_id(app_id) == *app_id
             })
             .ok_or_else(|| {
                 ErrorBuilder::new(
                     ErrorCode::PermissionDenied,
-                    "canonical tenant is required for push task routing",
+                    "canonical app is required for push task routing",
                 )
                 .build_error()
             })
@@ -677,7 +677,7 @@ impl PushRouterHandler {
 
         let push_payload = self.codec.encode_message(&req);
         let metadata = HashMap::new();
-        let tenant_id = self.request_tenant_id(ctx)?.to_string();
+        let app_id = self.request_app_id(ctx)?.to_string();
         let reachability = self.load_reachability(ctx, &req.user_ids).await?;
         self.publish_targeted_tasks(
             ctx,
@@ -686,7 +686,7 @@ impl PushRouterHandler {
             PushTaskTemplate {
                 message_id: &message_id,
                 conversation_id: &conversation_id,
-                tenant_id: &tenant_id,
+                app_id: &app_id,
                 priority,
                 expire_at,
                 push_payload: &push_payload,
@@ -768,11 +768,11 @@ impl PushRouterHandler {
         ctx: &flare_im_server_runtime::context::Ctx,
         envelope: PushEnvelope,
     ) -> Result<()> {
-        let tenant_id = self.request_tenant_id(ctx)?;
-        if envelope.tenant_id != tenant_id {
+        let app_id = self.request_app_id(ctx)?;
+        if envelope.app_id != app_id {
             return Err(ErrorBuilder::new(
                 ErrorCode::PermissionDenied,
-                "push envelope tenant does not match routing context",
+                "push envelope app does not match routing context",
             )
             .build_error());
         }
@@ -796,7 +796,7 @@ impl PushRouterHandler {
         let template = PushTaskTemplate {
             message_id: &content.message_id,
             conversation_id: &conversation_id,
-            tenant_id,
+            app_id,
             priority: envelope.priority,
             expire_at: envelope.expire_at,
             push_payload: &content.gateway_request,
@@ -876,7 +876,7 @@ fn with_online_fanout_tasks(
             user_id: String::new(),
             message_id: template.message_id.to_string(),
             conversation_id: template.conversation_id.to_string(),
-            tenant_id: template.tenant_id.to_string(),
+            app_id: template.app_id.to_string(),
             priority: template.priority,
             expire_at: template.expire_at,
             push_payload,

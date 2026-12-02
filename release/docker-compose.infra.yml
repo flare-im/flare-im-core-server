@@ -51,7 +51,7 @@ services:
     ulimits:
       memlock: -1
     # ⚠️ seq 高水位安全(承接原 volatile-lru + AOF 的意图,方式更优):
-    #   - 混存两类键:带 TTL 的缓存/幂等键、**不带 TTL 的会话 seq 高水位**(seq:<tenant>:<conv>)。
+    #   - 混存两类键:带 TTL 的缓存/幂等键、**不带 TTL 的会话 seq 高水位**(seq:<app>:<conv>)。
     #   - Dragonfly 默认 noeviction(不开 --cache_mode)→ 内存满时写 OOM、**不淘汰任何键**,
     #     无 TTL 的 seq 键**永不被淘汰**(强于 redis volatile-lru;后者仍会淘汰有 TTL 的键)。
     #   - Dragonfly 无 AOF、用快照(--snapshot_cron);seq 另有 allocate_seq_with_floor 从 PG 存储

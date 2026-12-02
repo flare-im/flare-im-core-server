@@ -114,12 +114,12 @@ fn at(seconds: i64) -> DateTime<Utc> {
         .unwrap()
 }
 
-async fn conversation(pool: &PgPool, tenant: &str, id: &str) {
+async fn conversation(pool: &PgPool, app: &str, id: &str) {
     sqlx::query(
-        "INSERT INTO conversations (tenant_id, conversation_id, conversation_type, display_name, \
+        "INSERT INTO conversations (app_id, conversation_id, conversation_type, display_name, \
          lifecycle_state, created_at, updated_at) VALUES ($1, $2, 2, $2, 'active', $3, $3)",
     )
-    .bind(tenant)
+    .bind(app)
     .bind(id)
     .bind(at(0))
     .execute(pool)
@@ -127,13 +127,13 @@ async fn conversation(pool: &PgPool, tenant: &str, id: &str) {
     .unwrap();
 }
 
-async fn member(pool: &PgPool, tenant: &str, user: &str, joined: i64, removed: bool) {
+async fn member(pool: &PgPool, app: &str, user: &str, joined: i64, removed: bool) {
     sqlx::query(
-        "INSERT INTO conversation_participants (tenant_id, conversation_id, user_id, roles, \
+        "INSERT INTO conversation_participants (app_id, conversation_id, user_id, roles, \
          joined_at, nickname, is_deleted, quit_at) VALUES ($1, 'g1', $2, ARRAY['member'], $3, $4, \
          $5, $6)",
     )
-    .bind(tenant)
+    .bind(app)
     .bind(user)
     .bind(at(joined))
     .bind(format!("nick-{user}"))
@@ -144,9 +144,9 @@ async fn member(pool: &PgPool, tenant: &str, user: &str, joined: i64, removed: b
     .unwrap();
 }
 
-fn user(tenant: &str, user: &str) -> Context {
+fn user(app: &str, user: &str) -> Context {
     Context::with_request_id("req-lookup")
-        .with_tenant_id(tenant)
+        .with_app_id(app)
         .with_user_id(user)
 }
 
@@ -199,21 +199,21 @@ async fn lookup_returns_the_active_members_among_the_ids() {
     let url = std::env::var(ENV_DATABASE_URL)
         .unwrap_or_else(|_| panic!("set {ENV_DATABASE_URL} to a disposable PostgreSQL instance"));
     let (admin, pool, schema) = isolated_schema(&url).await;
-    conversation(&pool, "tenant-a", "g1").await;
-    conversation(&pool, "tenant-b", "g1").await;
-    member(&pool, "tenant-a", "carol", 2, false).await;
-    member(&pool, "tenant-a", "alice", 0, false).await;
-    member(&pool, "tenant-a", "bob", 1, false).await;
-    member(&pool, "tenant-a", "dave", 3, true).await;
-    // The same conversation id in another tenant must not leak in.
-    member(&pool, "tenant-b", "erin", 0, false).await;
-    member(&pool, "tenant-b", "alice", 0, false).await;
+    conversation(&pool, "app-a", "g1").await;
+    conversation(&pool, "app-b", "g1").await;
+    member(&pool, "app-a", "carol", 2, false).await;
+    member(&pool, "app-a", "alice", 0, false).await;
+    member(&pool, "app-a", "bob", 1, false).await;
+    member(&pool, "app-a", "dave", 3, true).await;
+    // The same conversation id in another app must not leak in.
+    member(&pool, "app-b", "erin", 0, false).await;
+    member(&pool, "app-b", "alice", 0, false).await;
     let repo = Arc::new(PostgresConversationRepository::new(
         Arc::new(pool.clone()),
         test_settings(),
     ));
 
-    let alice = user("tenant-a", "alice");
+    let alice = user("app-a", "alice");
     let found = repo
         .find_conversation_members(
             &alice,
@@ -225,7 +225,7 @@ async fn lookup_returns_the_active_members_among_the_ids() {
     assert_eq!(
         found.iter().map(|p| p.user_id.as_str()).collect::<Vec<_>>(),
         ["alice", "bob", "carol"],
-        "members only, in joined order; who left, absent and other-tenant ids are left out"
+        "members only, in joined order; who left, absent and other-app ids are left out"
     );
     assert_eq!(found[0].roles, ["member"]);
     assert_eq!(
@@ -241,12 +241,12 @@ async fn lookup_returns_the_active_members_among_the_ids() {
 
     // A removed caller reads nothing; a trusted internal caller needs no membership.
     let error = repo
-        .find_conversation_members(&user("tenant-a", "dave"), "g1", &ids(&["alice"]))
+        .find_conversation_members(&user("app-a", "dave"), "g1", &ids(&["alice"]))
         .await
         .unwrap_err();
     assert_eq!(error.code(), Some(ErrorCode::MessageNotFound));
     let service = Context::with_request_id("req-lookup")
-        .with_tenant_id("tenant-a")
+        .with_app_id("app-a")
         .with_actor(ActorContext::new("svc-capability").with_type(ActorType::Service));
     assert_eq!(
         repo.find_conversation_members(&service, "g1", &ids(&["bob", "dave"]))
@@ -281,7 +281,7 @@ async fn lookup_returns_the_active_members_among_the_ids() {
     assert_eq!(seen, ["alice", "bob", "carol"]);
     assert!(
         repo.list_conversation_participants(
-            &user("tenant-a", "dave"),
+            &user("app-a", "dave"),
             "g1",
             None,
             10,

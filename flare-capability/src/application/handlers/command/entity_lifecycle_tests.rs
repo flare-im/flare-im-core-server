@@ -16,14 +16,14 @@ struct Projection(Mutex<Option<PluginRuntimeSnapshot>>);
 impl PluginAuthorizationReader for Projection {
     async fn plugin_snapshot(
         &self,
-        tenant: &str,
+        app: &str,
     ) -> flare_im_server_runtime::error::Result<Option<Arc<PluginRuntimeSnapshot>>> {
         Ok(self
             .0
             .lock()
             .unwrap()
             .clone()
-            .filter(|s| s.tenant_id == tenant)
+            .filter(|s| s.app_id == app)
             .map(Arc::new))
     }
 }
@@ -50,7 +50,7 @@ fn lifecycle_snapshot(authority: String) -> PluginRuntimeSnapshot {
 fn task(id: i64, reason: &str) -> LifecycleTask {
     LifecycleTask {
         id,
-        tenant_id: "app-a".into(),
+        app_id: "app-a".into(),
         plugin_id: "example.poll".into(),
         contribution_id: "example.poll.card".into(),
         entity: "poll-1".into(),
@@ -193,7 +193,7 @@ async fn a_recall_reaches_the_declared_unbound_operation_with_a_system_ticket() 
     let claims = verifier().verify_system(&call.ticket, now).unwrap();
     assert_eq!(
         (
-            claims.tenant_id.as_str(),
+            claims.app_id.as_str(),
             claims.plugin_id.as_str(),
             claims.operation.as_str(),
             claims.entity.as_str(),
@@ -268,9 +268,9 @@ async fn a_plugin_answer_ends_the_row_and_only_open_outcomes_retry() {
 #[tokio::test]
 async fn a_round_ends_or_reschedules_every_claimed_row() {
     let f = fixture(Arc::new(|_, _| Ok(serde_json::json!({})))).await;
-    let mut other_tenant = task(2, "recalled");
-    other_tenant.tenant_id = "app-b".into();
-    *f.outbox.due.lock().unwrap() = vec![task(1, "recalled"), other_tenant];
+    let mut other_app = task(2, "recalled");
+    other_app.app_id = "app-b".into();
+    *f.outbox.due.lock().unwrap() = vec![task(1, "recalled"), other_app];
     assert_eq!(f.worker.deliver_due().await, 2);
     assert_eq!(
         f.outbox.completed.lock().unwrap().clone(),

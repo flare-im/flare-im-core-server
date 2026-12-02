@@ -117,17 +117,17 @@ impl PluginRouteBook {
         })
     }
 
-    /// The plugins of `tenant_id` that declare `capability_id` (all of them when it is empty), for
+    /// The plugins of `app_id` that declare `capability_id` (all of them when it is empty), for
     /// diagnostics. Dispatch reads the snapshot itself.
     pub async fn instances(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         capability_id: &str,
     ) -> Result<Vec<PluginInstance>> {
         let Some(reader) = &self.authorization else {
             return Ok(Vec::new());
         };
-        let Some(snapshot) = reader.plugin_snapshot(tenant_id).await? else {
+        let Some(snapshot) = reader.plugin_snapshot(app_id).await? else {
             return Ok(Vec::new());
         };
         let mut instances: Vec<PluginInstance> = snapshot
@@ -155,7 +155,7 @@ impl PluginRouteBook {
     }
 }
 
-/// One plugin a tenant has deployed, as the diagnostics listing shows it.
+/// One plugin an app has deployed, as the diagnostics listing shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PluginInstance {
     pub plugin_id: String,

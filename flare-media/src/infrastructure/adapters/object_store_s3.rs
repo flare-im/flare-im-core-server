@@ -249,7 +249,7 @@ impl S3ObjectStore {
         {
             segments.push(crate::domain::PUBLIC_AVATAR_OBJECT_PREFIX.into());
         }
-        segments.push(crate::domain::tenant_storage_segment(context.tenant_id));
+        segments.push(crate::domain::app_storage_segment(context.app_id));
 
         if let Some(prefix) = &self.bucket_root_prefix {
             segments.push(prefix.clone());
@@ -329,14 +329,14 @@ impl S3ObjectStore {
 
     fn build_object_key_from_parts(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         file_id: &str,
         file_name: &str,
         file_category: &str,
     ) -> String {
         let empty = [];
         let context = UploadContext {
-            tenant_id,
+            app_id,
             file_id,
             file_name,
             mime_type: "",
@@ -807,12 +807,12 @@ impl MediaObjectRepository for S3ObjectStore {
 
     fn build_object_key_for(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         file_id: &str,
         file_name: &str,
         file_category: &str,
     ) -> String {
-        self.build_object_key_from_parts(tenant_id, file_id, file_name, file_category)
+        self.build_object_key_from_parts(app_id, file_id, file_name, file_category)
     }
 
     fn base_url(&self) -> Option<String> {
@@ -926,7 +926,7 @@ mod public_endpoint_tests {
 }
 
 #[cfg(test)]
-mod tenant_key_tests {
+mod app_key_tests {
     use super::*;
 
     fn store() -> S3ObjectStore {
@@ -958,10 +958,10 @@ mod tenant_key_tests {
     }
 
     #[tokio::test]
-    async fn stream_and_direct_keys_start_with_an_injective_tenant_prefix() {
+    async fn stream_and_direct_keys_start_with_an_injective_app_prefix() {
         let store = store();
         let context = UploadContext {
-            tenant_id: "tenant-a",
+            app_id: "app-a",
             file_id: "file-id",
             file_name: "photo.png",
             mime_type: "image/png",
@@ -975,19 +975,19 @@ mod tenant_key_tests {
             metadata: std::collections::HashMap::new(),
         };
         let stream_key = store.build_object_key(&context);
-        let direct_key = store.build_object_key_for("tenant-a", "file-id", "photo.png", "image");
+        let direct_key = store.build_object_key_for("app-a", "file-id", "photo.png", "image");
         for key in [stream_key, direct_key] {
-            assert!(key.starts_with("tenant-a/root/uploads/image/"));
+            assert!(key.starts_with("app-a/root/uploads/image/"));
             assert!(key.ends_with("/file-id.png"));
         }
-        let other = store.build_object_key_for("../tenant-b", "file-id", "photo.png", "image");
-        assert!(other.starts_with("%2E%2E%2Ftenant-b/"));
+        let other = store.build_object_key_for("../app-b", "file-id", "photo.png", "image");
+        assert!(other.starts_with("%2E%2E%2Fapp-b/"));
         assert!(!other.contains("../"));
     }
 
-    /// `upload-url` 用的也是这套布局：租户在最前，部署配置的根前缀与上传前缀在其后。
+    /// `upload-url` 用的也是这套布局：应用在最前，部署配置的根前缀与上传前缀在其后。
     #[test]
-    fn upload_url_keys_use_the_tenant_first_layout() {
+    fn upload_url_keys_use_the_app_first_layout() {
         let temporary = std::env::temp_dir().join(format!(
             "flare-media-s3-upload-url-{}",
             uuid::Uuid::new_v4()
@@ -1009,12 +1009,12 @@ mod tenant_key_tests {
             ),
         );
         let ctx = flare_im_server_runtime::context::Context::root()
-            .with_tenant_id("tenant-a")
+            .with_app_id("app-a")
             .with_user_id("owner");
         let generated = service.generate_upload_url(&ctx, None, None);
         std::fs::remove_dir_all(&temporary).expect("remove this test's temporary chunks");
         let (url, key) = generated.unwrap();
-        assert!(key.starts_with("tenant-a/root/uploads/uploads/"), "{key}");
+        assert!(key.starts_with("app-a/root/uploads/uploads/"), "{key}");
         assert_eq!(url, format!("/media/{key}"));
     }
 
@@ -1023,7 +1023,7 @@ mod tenant_key_tests {
         use flare_im_core_contracts::media_response::MediaResponseHeaders;
         let store = store();
         let inline = store
-            .presign_object("tenant-a/photo.png", 60)
+            .presign_object("app-a/photo.png", 60)
             .await
             .unwrap();
         let inline = url::Url::parse(&inline).unwrap();
@@ -1040,7 +1040,7 @@ mod tenant_key_tests {
         .with_download("资料 137.png")
         .unwrap();
         let download = store
-            .presign_object_with_response_headers("tenant-a/photo.png", 60, &headers)
+            .presign_object_with_response_headers("app-a/photo.png", 60, &headers)
             .await
             .unwrap();
         let download = url::Url::parse(&download).unwrap();
@@ -1078,7 +1078,7 @@ mod tenant_key_tests {
     async fn single_put_presign_signs_the_declared_content_length() {
         // 签名是离线计算，不连接任何存储。
         let url = store()
-            .presign_put_object("tenant-a/file.png", "image/png", 1234, 60)
+            .presign_put_object("app-a/file.png", "image/png", 1234, 60)
             .await
             .unwrap();
         let url = url::Url::parse(&url).unwrap();
@@ -1099,7 +1099,7 @@ mod tenant_key_tests {
     async fn multipart_part_presign_signs_the_part_content_length() {
         // 签名是离线计算，不连接任何存储。
         let url = store()
-            .presign_upload_part("tenant-a/file.bin", "storage-upload-id", 3, 5_242_880, 60)
+            .presign_upload_part("app-a/file.bin", "storage-upload-id", 3, 5_242_880, 60)
             .await
             .unwrap();
         let url = url::Url::parse(&url).unwrap();
@@ -1129,16 +1129,16 @@ mod tenant_key_tests {
     async fn stat_of_a_missing_object_is_none_but_other_failures_surface() {
         let (endpoint, seen) = s3_error_endpoint("404 Not Found", "NotFound").await;
         let stat = store_at(&endpoint)
-            .stat_object("tenant-a/file.png")
+            .stat_object("app-a/file.png")
             .await
             .expect("a missing object is not a storage failure");
         assert!(stat.is_none());
         let lines = seen.lock().unwrap().clone();
-        assert_eq!(lines, vec!["HEAD /media/tenant-a/file.png HTTP/1.1"]);
+        assert_eq!(lines, vec!["HEAD /media/app-a/file.png HTTP/1.1"]);
 
         let (endpoint, _) = s3_error_endpoint("403 Forbidden", "AccessDenied").await;
         let err = store_at(&endpoint)
-            .stat_object("tenant-a/file.png")
+            .stat_object("app-a/file.png")
             .await
             .unwrap_err();
         assert_eq!(err.code(), Some(ErrorCode::NetworkError));
@@ -1161,14 +1161,14 @@ mod tenant_key_tests {
         ] {
             let (endpoint, seen) = s3_error_endpoint(status, code).await;
             let err = store_at(&endpoint)
-                .complete_multipart_upload("tenant-a/file.bin", "storage-upload-id", &parts)
+                .complete_multipart_upload("app-a/file.bin", "storage-upload-id", &parts)
                 .await
                 .unwrap_err();
             assert_eq!(err.code(), Some(ErrorCode::InvalidParameter), "{code}");
             let lines = seen.lock().unwrap().clone();
             assert!(
                 lines.len() == 1
-                    && lines[0].starts_with("POST /media/tenant-a/file.bin?")
+                    && lines[0].starts_with("POST /media/app-a/file.bin?")
                     && lines[0].contains("uploadId=storage-upload-id"),
                 "{lines:?}"
             );
@@ -1176,7 +1176,7 @@ mod tenant_key_tests {
 
         let (endpoint, _) = s3_error_endpoint("403 Forbidden", "AccessDenied").await;
         let err = store_at(&endpoint)
-            .complete_multipart_upload("tenant-a/file.bin", "storage-upload-id", &parts)
+            .complete_multipart_upload("app-a/file.bin", "storage-upload-id", &parts)
             .await
             .unwrap_err();
         assert_eq!(err.code(), Some(ErrorCode::NetworkError));
@@ -1194,14 +1194,14 @@ mod tenant_key_tests {
         }];
         let (endpoint, seen) = s3_error_endpoint("404 Not Found", "NoSuchUpload").await;
         let err = store_at(&endpoint)
-            .complete_multipart_upload("tenant-a/file.bin", "storage-upload-id", &parts)
+            .complete_multipart_upload("app-a/file.bin", "storage-upload-id", &parts)
             .await
             .unwrap_err();
         assert_eq!(err.code(), Some(ErrorCode::InvalidParameter), "{err}");
         let lines = seen.lock().unwrap().clone();
         assert!(
             lines.len() == 1
-                && lines[0].starts_with("POST /media/tenant-a/file.bin?")
+                && lines[0].starts_with("POST /media/app-a/file.bin?")
                 && lines[0].contains("uploadId=storage-upload-id"),
             "{lines:?}"
         );
@@ -1278,13 +1278,13 @@ mod tenant_key_tests {
     async fn aborting_a_finished_multipart_upload_is_idempotent_but_other_errors_surface() {
         let (endpoint, seen) = s3_error_endpoint("404 Not Found", "NoSuchUpload").await;
         store_at(&endpoint)
-            .abort_multipart_upload("tenant-a/file.bin", "storage-upload-id")
+            .abort_multipart_upload("app-a/file.bin", "storage-upload-id")
             .await
             .expect("NoSuchUpload means the upload is already gone");
         let lines = seen.lock().unwrap().clone();
         assert_eq!(lines.len(), 1, "{lines:?}");
         assert!(
-            lines[0].starts_with("DELETE /media/tenant-a/file.bin?")
+            lines[0].starts_with("DELETE /media/app-a/file.bin?")
                 && lines[0].contains("uploadId=storage-upload-id"),
             "{lines:?}"
         );
@@ -1292,7 +1292,7 @@ mod tenant_key_tests {
         let (endpoint, _) = s3_error_endpoint("403 Forbidden", "AccessDenied").await;
         assert!(
             store_at(&endpoint)
-                .abort_multipart_upload("tenant-a/file.bin", "storage-upload-id")
+                .abort_multipart_upload("app-a/file.bin", "storage-upload-id")
                 .await
                 .is_err()
         );

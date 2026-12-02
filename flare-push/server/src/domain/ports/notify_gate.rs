@@ -117,7 +117,7 @@ pub trait NotifyGateStore: Send + Sync {
     /// 最近展示过这条消息的设备（可能已经换成别的消息，调用方要再核对槽位）。
     async fn shown_devices(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
         message_id: &str,
     ) -> Result<Vec<GateDevice>, FlareError>;
@@ -137,7 +137,7 @@ pub trait DeviceSignalRepository: Send + Sync {
     async fn device_signals(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         devices: &[(String, String)],
     ) -> Result<HashMap<(String, String), DeviceSignals>, FlareError>;
 }
@@ -150,7 +150,7 @@ pub trait UserNotifySettingsRepository: Send + Sync {
     async fn settings_for(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         user_ids: &[String],
     ) -> Result<HashMap<String, UserPrefs>, FlareError>;
 }

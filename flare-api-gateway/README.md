@@ -81,7 +81,7 @@ The Admin API has been split out into the standalone internal service `flare-adm
 Core principles:
 
 - The gateway only performs boundary adaptation from HTTP/JSON to internal gRPC; it does not carry domain rules such as message ordering, friend relationships, or unread counts.
-- The gateway does not issue, refresh, or store tokens; protected API calls offload to an authentication provider to restore the principal, and propagate `x-trace-id`, `x-request-id`, `x-tenant-id`, and `x-user-id` downstream.
+- The gateway does not issue, refresh, or store tokens; protected API calls offload to an authentication provider to restore the principal, and propagate `x-trace-id`, `x-request-id`, `x-app-id`, and `x-user-id` downstream.
 - All JSON APIs uniformly return `flare_im_server_runtime::http::ApiResponse<T>`.
 - Downstream gRPC errors must be mapped to a stable HTTP status + `ErrorCode`; internal errors must not be exposed to the client.
 
@@ -115,7 +115,7 @@ Hook success response:
 {
   "active": true,
   "user_id": "user-1",
-  "tenant_id": "tenant-1",
+  "app_id": "app-1",
   "device_id": "device-1",
   "app_id": "business-console",
   "expires_at": 1780000000,
@@ -135,7 +135,7 @@ Admin authentication check:
 ```http
 GET /api/v1/admin/auth/check
 Authorization: Bearer <admin_or_service_token>
-x-tenant-id: tenant-1
+x-app-id: app-1
 x-actor-id: admin-1
 x-request-id: request-1
 ```
@@ -145,7 +145,7 @@ Admin API capability discovery:
 ```http
 GET /api/v1/admin/capabilities
 Authorization: Bearer <admin_or_service_token>
-x-tenant-id: tenant-1
+x-app-id: app-1
 x-request-id: request-1
 ```
 
@@ -159,7 +159,7 @@ GET /api/v1/admin/gateway/upstreams
 GET /api/v1/admin/gateway/routes
 GET /api/v1/admin/gateway/config
 Authorization: Bearer <admin_or_service_token>
-x-tenant-id: tenant-1
+x-app-id: app-1
 x-request-id: request-1
 ```
 
@@ -170,7 +170,7 @@ Admin multi-dimensional message query:
 ```http
 POST /api/v1/admin/messages/query
 Authorization: Bearer <admin_or_service_token>
-x-tenant-id: tenant-1
+x-app-id: app-1
 x-request-id: request-1
 Content-Type: application/json
 
@@ -191,7 +191,7 @@ Admin message detail and event chain:
 GET /api/v1/admin/messages/msg-1
 GET /api/v1/admin/messages/msg-1/events?event_types=1,2,8&limit=100
 Authorization: Bearer <admin_or_service_token>
-x-tenant-id: tenant-1
+x-app-id: app-1
 x-request-id: request-1
 ```
 
@@ -202,7 +202,7 @@ Admin message export task:
 ```http
 POST /api/v1/admin/messages/export
 Authorization: Bearer <admin_or_service_token>
-x-tenant-id: tenant-1
+x-app-id: app-1
 x-actor-id: admin-1
 x-audit-reason: compliance-export
 idempotency-key: export-conv-1-1780000000000
@@ -264,7 +264,7 @@ Content-Type: application/json
 }
 ```
 
-The server chooses `object_key`; its first segment is the caller's tenant. A non-empty `object_key` is rejected with 400, and a `bucket` other than the configured one with 403. `upload_url` is only the object's location, not a signed credential, and the route records no metadata. Upload through the direct-upload routes (`/api/v1/medias/uploads/*`) instead.
+The server chooses `object_key`; its first segment is the caller's app. A non-empty `object_key` is rejected with 400, and a `bucket` other than the configured one with 403. `upload_url` is only the object's location, not a signed credential, and the route records no metadata. Upload through the direct-upload routes (`/api/v1/medias/uploads/*`) instead.
 
 #### Get file URL
 ```http
@@ -334,7 +334,7 @@ Authorization: Bearer <token>
 
 ### Device push tokens
 
-The user and tenant come only from the IM token. The gateway signs an internal User context for them and calls Push Proxy `RegisterDevicePushToken` / `UnregisterDevicePushToken`. Request bodies and queries reject unknown fields, so a caller cannot name another user or tenant. A token bound to a device can only manage that device. `provider` accepts `getui`, `fcm` or `apns`. Registration uses a server generation for late-response-safe invalidation. See [offline delivery semantics](../docs/offline-push-delivery.md); vendor acceptance is not device delivery.
+The user and app come only from the IM token. The gateway signs an internal User context for them and calls Push Proxy `RegisterDevicePushToken` / `UnregisterDevicePushToken`. Request bodies and queries reject unknown fields, so a caller cannot name another user or app. A token bound to a device can only manage that device. `provider` accepts `getui`, `fcm` or `apns`. Registration uses a server generation for late-response-safe invalidation. See [offline delivery semantics](../docs/offline-push-delivery.md); vendor acceptance is not device delivery.
 
 #### Register or update a push token
 ```http

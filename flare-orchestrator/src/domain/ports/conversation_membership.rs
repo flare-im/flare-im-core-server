@@ -18,7 +18,7 @@ pub enum MembershipRead {
 
 #[async_trait::async_trait]
 pub trait ConversationMembershipRepository: Send + Sync {
-    /// Whether `user_id` is a member of `conversation_id` in `tenant_id`: a participant who has
+    /// Whether `user_id` is a member of `conversation_id` in `app_id`: a participant who has
     /// not left. A member who hid the conversation (removed it from their list) is still a member:
     /// hiding is how the list shows it, and their read receipts and reactions must still go
     /// through. Implementations look up this one user, never the member list, so the cost does
@@ -26,7 +26,7 @@ pub trait ConversationMembershipRepository: Send + Sync {
     async fn is_member(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
         user_id: &str,
         read: MembershipRead,

@@ -1,11 +1,11 @@
 use super::*;
-use crate::domain::aggregate::{require_owner, require_tenant};
+use crate::domain::aggregate::{require_owner, require_app};
 
 impl MediaService {
     #[instrument(skip(self, ctx, init), fields(
         request_id = %ctx.request_id(),
         trace_id = %ctx.trace_id(),
-        tenant_id = ctx.tenant_id().unwrap_or(""),
+        app_id = ctx.app_id().unwrap_or(""),
     ))]
     pub async fn initiate_multipart_upload(
         &self,
@@ -13,7 +13,7 @@ impl MediaService {
         mut init: MultipartUploadInit,
     ) -> Result<MultipartUploadSession> {
         ctx.ensure_not_cancelled().map_err(map_context_error)?;
-        let tenant_id = require_tenant(ctx)?;
+        let app_id = require_app(ctx)?;
         let owner_id = require_owner(ctx)?;
         let purpose = Self::user_upload_purpose(
             &init.metadata,
@@ -24,7 +24,7 @@ impl MediaService {
             self.public_avatar_policy(&init.mime_type, init.file_size.unwrap_or(0))?;
         }
         init.metadata
-            .insert("tenant_id".to_string(), tenant_id.to_string());
+            .insert("app_id".to_string(), app_id.to_string());
 
         let Some(store) = &self.upload_conversation_store else {
             return Err(flare_im_server_runtime::flare_err!(
@@ -44,7 +44,7 @@ impl MediaService {
 
         let session = UploadSession {
             upload_id: upload_id.clone(),
-            tenant_id: tenant_id.to_string(),
+            app_id: app_id.to_string(),
             file_id: None,
             file_name: init.file_name,
             mime_type: init.mime_type,
@@ -243,7 +243,7 @@ impl MediaService {
             });
 
         let context = UploadContext {
-            tenant_id: require_tenant(ctx)?,
+            app_id: require_app(ctx)?,
             file_id: &file_id,
             file_name: &session.file_name,
             mime_type: &session.mime_type,

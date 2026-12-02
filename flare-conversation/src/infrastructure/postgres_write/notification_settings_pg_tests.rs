@@ -130,12 +130,12 @@ fn at(seconds: i64) -> DateTime<Utc> {
         .unwrap()
 }
 
-async fn conversation(pool: &PgPool, tenant: &str, id: &str) {
+async fn conversation(pool: &PgPool, app: &str, id: &str) {
     sqlx::query(
-        "INSERT INTO conversations (tenant_id, conversation_id, conversation_type, display_name, \
+        "INSERT INTO conversations (app_id, conversation_id, conversation_type, display_name, \
          lifecycle_state, created_at, updated_at) VALUES ($1, $2, 2, $2, 'active', $3, $3)",
     )
-    .bind(tenant)
+    .bind(app)
     .bind(id)
     .bind(at(0))
     .execute(pool)
@@ -153,13 +153,13 @@ struct Member {
     hidden: bool,
 }
 
-async fn member(pool: &PgPool, tenant: &str, conversation_id: &str, user: &str, row: Member) {
+async fn member(pool: &PgPool, app: &str, conversation_id: &str, user: &str, row: Member) {
     sqlx::query(
-        "INSERT INTO conversation_participants (tenant_id, conversation_id, user_id, roles, \
+        "INSERT INTO conversation_participants (app_id, conversation_id, user_id, roles, \
          joined_at, muted, mention_only, notify_all, quit_at, is_deleted) \
          VALUES ($1, $2, $3, ARRAY['member'], $4, $5, $6, $7, $8, $9)",
     )
-    .bind(tenant)
+    .bind(app)
     .bind(conversation_id)
     .bind(user)
     .bind(at(1))
@@ -173,15 +173,15 @@ async fn member(pool: &PgPool, tenant: &str, conversation_id: &str, user: &str, 
     .unwrap();
 }
 
-fn user(tenant: &str, user: &str) -> Context {
+fn user(app: &str, user: &str) -> Context {
     Context::with_request_id("req-notify")
-        .with_tenant_id(tenant)
+        .with_app_id(app)
         .with_user_id(user)
 }
 
-fn service(tenant: &str) -> Context {
+fn service(app: &str) -> Context {
     Context::with_request_id("req-notify")
-        .with_tenant_id(tenant)
+        .with_app_id(app)
         .with_actor(ActorContext::new("flare-push-server").with_type(ActorType::Service))
 }
 
@@ -227,7 +227,7 @@ async fn user_notification_settings_are_versioned_partial_writes() {
         test_settings(),
     ));
     let domain = domain(repo.clone());
-    let alice = user("tenant-a", "alice");
+    let alice = user("app-a", "alice");
 
     // 从没设置过：仓储没有行，领域给默认值。
     assert_eq!(
@@ -315,9 +315,9 @@ async fn user_notification_settings_are_versioned_partial_writes() {
         }
     );
 
-    // 同一用户在别的租户是另一份设置。
+    // 同一用户在别的应用是另一份设置。
     assert_eq!(
-        repo.get_user_notification_settings(&user("tenant-b", "alice"), "alice")
+        repo.get_user_notification_settings(&user("app-b", "alice"), "alice")
             .await
             .unwrap(),
         None
@@ -338,15 +338,15 @@ async fn a_batch_read_answers_every_user_in_order_with_defaults() {
     ));
     let domain = domain(repo.clone());
     repo.update_user_notification_settings(
-        &user("tenant-a", "bob"),
+        &user("app-a", "bob"),
         "bob",
         &patch(None, false, Some(3), None, 0),
     )
     .await
     .unwrap();
-    // 另一个租户的同名用户不能混进来。
+    // 另一个应用的同名用户不能混进来。
     repo.update_user_notification_settings(
-        &user("tenant-b", "carol"),
+        &user("app-b", "carol"),
         "carol",
         &patch(None, false, None, Some(3), 0),
     )
@@ -355,7 +355,7 @@ async fn a_batch_read_answers_every_user_in_order_with_defaults() {
 
     let users = vec!["carol".to_string(), "bob".to_string(), "ghost".to_string()];
     let stored = repo
-        .batch_get_user_notification_settings(&service("tenant-a"), &users)
+        .batch_get_user_notification_settings(&service("app-a"), &users)
         .await
         .unwrap();
     assert_eq!(stored.len(), 1);
@@ -363,7 +363,7 @@ async fn a_batch_read_answers_every_user_in_order_with_defaults() {
 
     let answered = domain
         .queries
-        .batch_get_user_notification_settings(&service("tenant-a"), &users)
+        .batch_get_user_notification_settings(&service("app-a"), &users)
         .await
         .unwrap();
     assert_eq!(
@@ -387,15 +387,15 @@ async fn notify_all_round_trips_through_conversation_settings_into_the_subscribe
     let url = std::env::var(ENV_DATABASE_URL)
         .unwrap_or_else(|_| panic!("set {ENV_DATABASE_URL} to a disposable PostgreSQL instance"));
     let (admin, pool, schema) = isolated_schema(&url).await;
-    conversation(&pool, "tenant-a", "2G1").await;
-    conversation(&pool, "tenant-b", "2G1").await;
-    member(&pool, "tenant-a", "2G1", "alice", Member::default()).await;
+    conversation(&pool, "app-a", "2G1").await;
+    conversation(&pool, "app-b", "2G1").await;
+    member(&pool, "app-a", "2G1", "alice", Member::default()).await;
     let on = Member {
         notify_all: true,
         ..Member::default()
     };
-    member(&pool, "tenant-a", "2G1", "dave", on).await;
-    member(&pool, "tenant-a", "2G1", "carol", on).await;
+    member(&pool, "app-a", "2G1", "dave", on).await;
+    member(&pool, "app-a", "2G1", "carol", on).await;
     // 开了 notify_all 但免打扰、仅 @我、已退出、隐藏了会话的都不列。
     let muted = Member { muted: true, ..on };
     let mention_only = Member {
@@ -410,16 +410,16 @@ async fn notify_all_round_trips_through_conversation_settings_into_the_subscribe
         ("grace", quit),
         ("heidi", hidden),
     ] {
-        member(&pool, "tenant-a", "2G1", name, row).await;
+        member(&pool, "app-a", "2G1", name, row).await;
     }
-    // 别的租户里同一个会话 ID 的订阅者不能混进来。
-    member(&pool, "tenant-b", "2G1", "bob", on).await;
+    // 别的应用里同一个会话 ID 的订阅者不能混进来。
+    member(&pool, "app-b", "2G1", "bob", on).await;
     let repo = Arc::new(PostgresConversationRepository::new(
         Arc::new(pool.clone()),
         test_settings(),
     ));
     let domain = domain(repo.clone());
-    let push = service("tenant-a");
+    let push = service("app-a");
 
     let first = domain
         .queries
@@ -433,7 +433,7 @@ async fn notify_all_round_trips_through_conversation_settings_into_the_subscribe
     // alice 在会话设置里打开 notify_all：返回值带出来，并进入订阅者列表。
     let settings = repo
         .update_user_settings(
-            &user("tenant-a", "alice"),
+            &user("app-a", "alice"),
             &UpdateConversationUserSettingsPatch {
                 conversation_id: "2G1".into(),
                 is_mention_only: None,
@@ -477,7 +477,7 @@ async fn notify_all_round_trips_through_conversation_settings_into_the_subscribe
     // 关掉之后不再是订阅者；其余个人设置没被这次写入改动。
     let settings = repo
         .update_user_settings(
-            &user("tenant-a", "alice"),
+            &user("app-a", "alice"),
             &UpdateConversationUserSettingsPatch {
                 conversation_id: "2G1".into(),
                 is_mention_only: None,

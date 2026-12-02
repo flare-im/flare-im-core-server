@@ -6,7 +6,7 @@ use flare_grpc_proto::push::push_admin_service_client::PushAdminServiceClient;
 use flare_grpc_proto::push::{AdminQueryPushTraceRequest, AdminQueryPushTraceResponse};
 
 /// Push Proxy 的管理员只读客户端。只带 admin-gateway 验过后原样转发的 Staff `x-flare-ctx`
-/// （`staff_token`），租户由 Push Proxy 从令牌里取。
+/// （`staff_token`），应用由 Push Proxy 从令牌里取。
 #[derive(Clone)]
 pub struct PushAdminClientWrapper {
     admin: PushAdminServiceClient<Channel>,

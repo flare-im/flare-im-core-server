@@ -8,7 +8,7 @@
 //! before it is given a conversation seq, so no entry can skip it.
 //!
 //! **Who operates.** The signed context (`x-flare-ctx`, verified by the service's signed identity
-//! layer, which refuses every unsigned call) decides: a `User` (or `TenantAdmin`) acts as that user; a `System` actor and the
+//! layer, which refuses every unsigned call) decides: a `User` (or `AppAdmin`) acts as that user; a `System` actor and the
 //! business integration services the deployment trusts (`FLARE_CORE_TRUSTED_INTEGRATION_PRINCIPALS`,
 //! see [`TrustedIntegrationPrincipals`]) act as trusted services. A context signed
 //! with Capability's own key (`kid=capability`) may only publish plugin shared state. A context
@@ -51,7 +51,7 @@
 //! make every recall wait on an external hook to answer a question Core can answer itself; a
 //! business group-admin recall comes in as a trusted service instead.
 //!
-//! Windows are platform constants until a tenant setting exists: Core has no per-tenant recall or
+//! Windows are platform constants until an app setting exists: Core has no per-app recall or
 //! edit window today.
 use std::sync::Arc;
 
@@ -120,7 +120,7 @@ impl Operator {
             };
         }
         match claims.actor_type {
-            SignedActorType::User | SignedActorType::TenantAdmin if !claims.actor_id.is_empty() => {
+            SignedActorType::User | SignedActorType::AppAdmin if !claims.actor_id.is_empty() => {
                 Self::User(claims.actor_id.clone())
             }
             SignedActorType::System if !claims.actor_id.is_empty() => {
@@ -228,7 +228,7 @@ impl MessageOperationPolicy {
         self
     }
 
-    /// The business integration services trusted to operate on any message of their tenant.
+    /// The business integration services trusted to operate on any message of their app.
     pub fn with_trusted_integrations(mut self, trusted: TrustedIntegrationPrincipals) -> Self {
         self.trusted = trusted;
         self
@@ -244,7 +244,7 @@ impl MessageOperationPolicy {
     async fn target(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
         server_msg_id: &str,
     ) -> Result<Message> {
@@ -259,7 +259,7 @@ impl MessageOperationPolicy {
             .build_error()
         })?;
         let message = targets
-            .message(ctx, tenant_id, server_msg_id)
+            .message(ctx, app_id, server_msg_id)
             .await?
             // Delivered before it is stored: an operation right after sending is retried.
             .ok_or_else(|| {
@@ -286,7 +286,7 @@ impl MessageOperationPolicy {
     async fn require_member(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
         user: &str,
         read: MembershipRead,
@@ -299,7 +299,7 @@ impl MessageOperationPolicy {
             .build_error()
         })?;
         if members
-            .is_member(ctx, tenant_id, conversation_id, user, read)
+            .is_member(ctx, app_id, conversation_id, user, read)
             .await?
         {
             return Ok(());
@@ -316,7 +316,7 @@ impl MessageOperationPolicy {
     async fn receipt_targets(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
         message_ids: &[String],
     ) -> Result<()> {
@@ -341,7 +341,7 @@ impl MessageOperationPolicy {
             )
             .build_error()
         })?;
-        let located = targets.conversations_of(ctx, tenant_id, &distinct).await?;
+        let located = targets.conversations_of(ctx, app_id, &distinct).await?;
         let conversations: Vec<Option<&str>> = distinct
             .iter()
             .map(|id| located.get(id).map(String::as_str))
@@ -393,7 +393,7 @@ impl MessageOperationPolicy {
 
     /// Authorize `event` from `ctx` (see the module docs) and return it normalized: user fields
     /// bound to the operator, client-claimed recall permissions cleared.
-    pub async fn authorize(&self, ctx: &Ctx, tenant_id: &str, mut event: Event) -> Result<Event> {
+    pub async fn authorize(&self, ctx: &Ctx, app_id: &str, mut event: Event) -> Result<Event> {
         let operator = Operator::of(ctx, &self.trusted);
         let event_type = EventType::try_from(event.r#type).unwrap_or(EventType::Unspecified);
         // Shared state has its own gate (only the signed publisher); nothing else may use the
@@ -426,45 +426,45 @@ impl MessageOperationPolicy {
             )
         {
             let read = membership_read(event.payload.as_ref());
-            self.require_member(ctx, tenant_id, &conversation_id, user, read)
+            self.require_member(ctx, app_id, &conversation_id, user, read)
                 .await?;
         }
         match event.payload.as_mut() {
             Some(Payload::Recall(recall)) => {
-                self.authorize_recall(ctx, tenant_id, &conversation_id, &operator, recall)
+                self.authorize_recall(ctx, app_id, &conversation_id, &operator, recall)
                     .await?;
             }
             Some(Payload::Edit(edit)) => {
-                self.authorize_edit(ctx, tenant_id, &conversation_id, &operator, edit)
+                self.authorize_edit(ctx, app_id, &conversation_id, &operator, edit)
                     .await?;
             }
             Some(Payload::Delete(delete)) => {
-                self.authorize_delete(ctx, tenant_id, &conversation_id, &operator, delete)
+                self.authorize_delete(ctx, app_id, &conversation_id, &operator, delete)
                     .await?;
             }
             Some(Payload::Reaction(reaction)) => {
                 bind_user(&mut reaction.user_id, &operator)?;
-                self.target(ctx, tenant_id, &conversation_id, &reaction.server_msg_id)
+                self.target(ctx, app_id, &conversation_id, &reaction.server_msg_id)
                     .await?;
             }
             Some(Payload::Pin(pin)) => {
                 bind_user(&mut pin.pinned_by, &operator)?;
-                self.target(ctx, tenant_id, &conversation_id, &pin.server_msg_id)
+                self.target(ctx, app_id, &conversation_id, &pin.server_msg_id)
                     .await?;
             }
             Some(Payload::Unpin(unpin)) => {
                 bind_user(&mut unpin.unpinned_by, &operator)?;
-                self.target(ctx, tenant_id, &conversation_id, &unpin.server_msg_id)
+                self.target(ctx, app_id, &conversation_id, &unpin.server_msg_id)
                     .await?;
             }
             Some(Payload::Mark(mark)) => {
                 bind_user(&mut mark.user_id, &operator)?;
-                self.target(ctx, tenant_id, &conversation_id, &mark.server_msg_id)
+                self.target(ctx, app_id, &conversation_id, &mark.server_msg_id)
                     .await?;
             }
             Some(Payload::Unmark(unmark)) => {
                 bind_user(&mut unmark.user_id, &operator)?;
-                self.target(ctx, tenant_id, &conversation_id, &unmark.server_msg_id)
+                self.target(ctx, app_id, &conversation_id, &unmark.server_msg_id)
                     .await?;
             }
             Some(Payload::Read(read)) => {
@@ -475,7 +475,7 @@ impl MessageOperationPolicy {
                         "the receipt names another conversation",
                     ));
                 }
-                self.receipt_targets(ctx, tenant_id, &conversation_id, &read.message_ids)
+                self.receipt_targets(ctx, app_id, &conversation_id, &read.message_ids)
                     .await?;
             }
             Some(Payload::Custom(custom)) => {
@@ -504,13 +504,13 @@ impl MessageOperationPolicy {
     async fn authorize_recall(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
         operator: &Operator,
         recall: &mut flare_proto::common::MessageRecallEvent,
     ) -> Result<()> {
         let message = self
-            .target(ctx, tenant_id, conversation_id, &recall.server_msg_id)
+            .target(ctx, app_id, conversation_id, &recall.server_msg_id)
             .await?;
         self.sender_within(operator, &message, RECALL_WINDOW_MS)?;
         if matches!(operator, Operator::Trusted(_)) && recall.reason.trim().is_empty() {
@@ -529,7 +529,7 @@ impl MessageOperationPolicy {
     async fn authorize_edit(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
         operator: &Operator,
         edit: &mut flare_proto::common::MessageEditEvent,
@@ -547,7 +547,7 @@ impl MessageOperationPolicy {
             ));
         }
         let message = self
-            .target(ctx, tenant_id, conversation_id, &edit.server_msg_id)
+            .target(ctx, app_id, conversation_id, &edit.server_msg_id)
             .await?;
         if plugin_platform::message_claims_plugin_card(&message) {
             return Err(denied(
@@ -573,7 +573,7 @@ impl MessageOperationPolicy {
     async fn authorize_delete(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
         operator: &Operator,
         delete: &mut flare_proto::common::MessageDeleteEvent,
@@ -590,7 +590,7 @@ impl MessageOperationPolicy {
             ));
         }
         let message = self
-            .target(ctx, tenant_id, conversation_id, &delete.server_msg_id)
+            .target(ctx, app_id, conversation_id, &delete.server_msg_id)
             .await?;
         if global {
             self.sender_within(operator, &message, RECALL_WINDOW_MS)?;

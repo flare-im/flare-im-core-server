@@ -215,8 +215,8 @@ async fn execute_operation(
 ) -> Result<()> {
     use flare_proto::common::{OperationType, message_operation::OperationData};
     
-    let tenant_id = cmd.tenant.as_ref()
-        .map(|t| t.tenant_id.as_str())
+    let app_id = cmd.app.as_ref()
+        .map(|t| t.app_id.as_str())
         .unwrap_or("0");
     
     match OperationType::try_from(operation.operation_type) {
@@ -234,7 +234,7 @@ async fn execute_operation(
                         .map(|ts| chrono::DateTime::from_timestamp(ts.seconds, ts.nanos as u32))
                         .flatten()
                         .unwrap_or_else(|| chrono::Utc::now()),
-                    tenant_id: tenant_id.to_string(),
+                    app_id: app_id.to_string(),
                     conversation_id: message.conversation_id.clone(),
                 },
                 reason: if recall_data.reason.is_empty() {
@@ -303,7 +303,7 @@ async fn recall_message(
         message: Some(operation_message),
         sync: req.sync.unwrap_or(false),
         context: req.context.clone(),
-        tenant: req.tenant.clone(),
+        app: req.app.clone(),
     };
     
     // 调用 SendMessage（统一处理）

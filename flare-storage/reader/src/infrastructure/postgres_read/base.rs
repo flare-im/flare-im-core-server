@@ -74,7 +74,7 @@ impl PostgresBaseStorage {
         self.require_columns(
             "messages",
             &[
-                "tenant_id",
+                "app_id",
                 "server_id",
                 "conversation_id",
                 "client_msg_id",
@@ -107,7 +107,7 @@ impl PostgresBaseStorage {
         self.require_columns(
             "message_visibility",
             &[
-                "tenant_id",
+                "app_id",
                 "message_id",
                 "user_id",
                 "scope",
@@ -121,7 +121,7 @@ impl PostgresBaseStorage {
         self.require_columns(
             "message_reactions",
             &[
-                "tenant_id",
+                "app_id",
                 "message_id",
                 "emoji",
                 "user_ids",
@@ -135,7 +135,7 @@ impl PostgresBaseStorage {
         self.require_columns(
             "message_plugin_states",
             &[
-                "tenant_id",
+                "app_id",
                 "server_msg_id",
                 "conversation_id",
                 "plugin_id",
@@ -150,7 +150,7 @@ impl PostgresBaseStorage {
         self.require_columns(
             "pinned_messages",
             &[
-                "tenant_id",
+                "app_id",
                 "message_id",
                 "conversation_id",
                 "pinned_by",
@@ -261,7 +261,7 @@ impl PostgresBaseStorage {
         let mut builder = sqlx::QueryBuilder::<Postgres>::new(
             r#"
             SELECT
-                tenant_id,
+                app_id,
                 server_id,
                 conversation_id,
                 seq,
@@ -275,10 +275,10 @@ impl PostgresBaseStorage {
                 created_at,
                 updated_at
             FROM message_write_ledger
-            WHERE tenant_id =
+            WHERE app_id =
             "#,
         );
-        builder.push_bind(&query.tenant_id);
+        builder.push_bind(&query.app_id);
 
         if let Some(server_id) = query.server_id.as_deref() {
             builder.push(" AND server_id = ");
@@ -321,7 +321,7 @@ impl PostgresBaseStorage {
             .take(limit as usize)
             .map(|row| {
                 Ok(MessageWriteLedgerEntry {
-                    tenant_id: row.try_get("tenant_id").db_context("row tenant_id")?,
+                    app_id: row.try_get("app_id").db_context("row app_id")?,
                     server_id: row.try_get("server_id").db_context("row server_id")?,
                     conversation_id: row
                         .try_get("conversation_id")

@@ -34,7 +34,7 @@ pub(crate) fn push_info_payload(title: &str, body: &str) -> Vec<u8> {
 
 pub(crate) fn token(device: &str) -> DevicePushToken {
     DevicePushToken {
-        tenant_id: "t1".into(),
+        app_id: "t1".into(),
         user_id: "u1".into(),
         device_id: device.into(),
         platform: "android".into(),
@@ -51,7 +51,7 @@ pub(crate) fn device_task(device: &str, disposition: PushDisposition) -> PushTas
         user_id: "u1".into(),
         message_id: "m1".into(),
         conversation_id: "c1".into(),
-        tenant_id: "t1".into(),
+        app_id: "t1".into(),
         push_payload: alert_payload(),
         payload_kind: PushTaskPayloadKind::Message,
         device_id: device.into(),
@@ -130,13 +130,13 @@ pub(crate) async fn deliver_governed(
     };
     let ctx = Ctx::default();
     let bindings = tokens
-        .list_device_tokens(&ctx, &task.tenant_id, &task.user_id, &task.device_id)
+        .list_device_tokens(&ctx, &task.app_id, &task.user_id, &task.device_id)
         .await?;
     if bindings.is_empty() {
         return Ok(());
     }
     DevicePush::new(
-        task.tenant_id.clone(),
+        task.app_id.clone(),
         vec![(vendor, adapter)],
         Vec::new(),
         DeliveryRuntime::for_tests(),

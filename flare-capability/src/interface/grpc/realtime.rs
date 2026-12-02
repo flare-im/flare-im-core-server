@@ -2,7 +2,7 @@
 //! online connections of a user list or of a conversation's members.
 //!
 //! Only a Cell-signed `Service` context whose actor is in `FLARE_CORE_TRUSTED_INTEGRATION_PRINCIPALS`
-//! is accepted; the tenant comes from the signature. The packet takes the `im.realtime.deliver`
+//! is accepted; the app comes from the signature. The packet takes the `im.realtime.deliver`
 //! path (Push Proxy `PushCapability`, 32 users per call). Missing verifier, push path or
 //! conversation reader: fail closed (UNAVAILABLE).
 
@@ -12,7 +12,7 @@ use flare_grpc_proto::capability::realtime_service_server::RealtimeService;
 use flare_grpc_proto::capability::{
     DeliverRealtimeRequest, DeliverRealtimeResponse, deliver_realtime_request::Audience,
 };
-use flare_im_core_contracts::tenant::normalize_tenant_id;
+use flare_im_core_contracts::app::normalize_app_id;
 use flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals;
 use flare_im_server_runtime::auth::{SignedActorType, SignedContextVerifier};
 use flare_im_server_runtime::grpc::middleware::signed_context::{
@@ -58,7 +58,7 @@ impl RealtimeGrpcServer {
         }
     }
 
-    /// The signed tenant and request id of a trusted integration principal.
+    /// The signed app and request id of a trusted integration principal.
     fn authorize<T>(&self, request: &Request<T>) -> Result<(String, String), Status> {
         let verifier = self
             .verifier
@@ -75,12 +75,12 @@ impl RealtimeGrpcServer {
                 "actor not permitted to deliver realtime packets",
             ));
         }
-        if claims.tenant_id.trim().is_empty()
-            || claims.tenant_id != normalize_tenant_id(&claims.tenant_id)
+        if claims.app_id.trim().is_empty()
+            || claims.app_id != normalize_app_id(&claims.app_id)
         {
-            return Err(Status::permission_denied("non-canonical tenant identity"));
+            return Err(Status::permission_denied("non-canonical app identity"));
         }
-        Ok((claims.tenant_id.clone(), claims.request_id.clone()))
+        Ok((claims.app_id.clone(), claims.request_id.clone()))
     }
 }
 
@@ -150,7 +150,7 @@ impl RealtimeService for RealtimeGrpcServer {
         &self,
         request: Request<DeliverRealtimeRequest>,
     ) -> Result<Response<DeliverRealtimeResponse>, Status> {
-        let (tenant_id, request_id) = self.authorize(&request)?;
+        let (app_id, request_id) = self.authorize(&request)?;
         let body = request.into_inner();
         validate(&body)?;
         let delivery = self
@@ -164,7 +164,7 @@ impl RealtimeService for RealtimeGrpcServer {
                     Status::unavailable("conversation reader for realtime not configured")
                 })?;
                 let members = audience
-                    .active_members(&tenant_id, &conversation_id, &request_id, MAX_WAKE_RECIPIENTS)
+                    .active_members(&app_id, &conversation_id, &request_id, MAX_WAKE_RECIPIENTS)
                     .await
                     .map_err(status)?
                     .ok_or_else(|| {
@@ -182,7 +182,7 @@ impl RealtimeService for RealtimeGrpcServer {
         for batch in user_ids.chunks(PUSH_BATCH) {
             delivery
                 .deliver(&RealtimePacket {
-                    tenant_id: tenant_id.clone(),
+                    app_id: app_id.clone(),
                     request_id: request_id.clone(),
                     plugin_id: body.namespace.clone(),
                     conversation_id: conversation_id.clone(),
@@ -231,12 +231,12 @@ mod tests {
     impl ConversationAudience for Members {
         async fn active_members(
             &self,
-            tenant_id: &str,
+            app_id: &str,
             conversation_id: &str,
             _: &str,
             limit: usize,
         ) -> crate::domain::aggregate::capability::Result<Option<Vec<String>>> {
-            assert_eq!((tenant_id, conversation_id), ("app-a", "2ACONV"));
+            assert_eq!((app_id, conversation_id), ("app-a", "2ACONV"));
             Ok((self.0 <= limit).then(|| (0..self.0).map(|i| format!("m{i}")).collect()))
         }
     }
@@ -315,7 +315,7 @@ mod tests {
             packets.iter().map(|p| p.user_ids.len()).collect::<Vec<_>>(),
             vec![32, 32, 6]
         );
-        assert!(packets.iter().all(|p| p.tenant_id == "app-a"
+        assert!(packets.iter().all(|p| p.app_id == "app-a"
             && p.plugin_id == "relation"
             && p.conversation_id.is_empty()
             && p.payload_json == b"opaque"

@@ -194,7 +194,7 @@ impl AckService {
         &self,
         ack_info: AckRecord,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        RedisAckStore::validate_tenant(&ack_info.tenant_id)?;
+        RedisAckStore::validate_app(&ack_info.app_id)?;
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
@@ -219,7 +219,7 @@ impl AckService {
 
         // 将ACK信息缓存到内存中
         let cache_key =
-            self.format_cache_key(&ack_info.tenant_id, &ack_info.message_id, &ack_info.user_id);
+            self.format_cache_key(&ack_info.app_id, &ack_info.message_id, &ack_info.user_id);
         self.cache.insert(
             cache_key,
             CachedAck {
@@ -239,12 +239,12 @@ impl AckService {
     /// 获取ACK状态
     pub async fn get_ack_status(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         message_id: &str,
         user_id: &str,
     ) -> Result<Option<AckRecord>, Box<dyn std::error::Error>> {
-        RedisAckStore::validate_tenant(tenant_id)?;
-        let cache_key = self.format_cache_key(tenant_id, message_id, user_id);
+        RedisAckStore::validate_app(app_id)?;
+        let cache_key = self.format_cache_key(app_id, message_id, user_id);
 
         // 首先检查内存缓存
         if let Some(cached) = self.cache.get(&cache_key) {
@@ -254,7 +254,7 @@ impl AckService {
         // 如果内存缓存中没有，从Redis获取
         if let Some(ack_info) = self
             .redis_store
-            .get_ack_status(tenant_id, message_id, user_id)
+            .get_ack_status(app_id, message_id, user_id)
             .await?
         {
             // 将从Redis获取的ACK信息缓存到内存中
@@ -281,12 +281,12 @@ impl AckService {
     /// 检查ACK是否存在
     pub async fn exists_ack(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         message_id: &str,
         user_id: &str,
     ) -> Result<bool, Box<dyn std::error::Error>> {
-        RedisAckStore::validate_tenant(tenant_id)?;
-        let cache_key = self.format_cache_key(tenant_id, message_id, user_id);
+        RedisAckStore::validate_app(app_id)?;
+        let cache_key = self.format_cache_key(app_id, message_id, user_id);
 
         // 首先检查内存缓存中是否存在
         if self.cache.contains_key(&cache_key) {
@@ -296,47 +296,47 @@ impl AckService {
         // 如果内存缓存中不存在，检查Redis中是否存在
         Ok(self
             .redis_store
-            .exists_ack(tenant_id, message_id, user_id)
+            .exists_ack(app_id, message_id, user_id)
             .await?)
     }
 
     /// 删除ACK状态
     pub async fn delete_ack(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         message_id: &str,
         user_id: &str,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        RedisAckStore::validate_tenant(tenant_id)?;
-        let cache_key = self.format_cache_key(tenant_id, message_id, user_id);
+        RedisAckStore::validate_app(app_id)?;
+        let cache_key = self.format_cache_key(app_id, message_id, user_id);
 
         // 从内存缓存中删除
         self.cache.remove(&cache_key);
         // 从Redis中删除
         self.redis_store
-            .delete_ack_status(tenant_id, message_id, user_id)
+            .delete_ack_status(app_id, message_id, user_id)
             .await?;
 
         Ok(())
     }
 
     /// 格式化缓存键
-    fn format_cache_key(&self, tenant_id: &str, message_id: &str, user_id: &str) -> String {
-        format!("{tenant_id}:{}:{message_id}:{user_id}", message_id.len())
+    fn format_cache_key(&self, app_id: &str, message_id: &str, user_id: &str) -> String {
+        format!("{app_id}:{}:{message_id}:{user_id}", message_id.len())
     }
 
     /// 批量查询 ACK 状态
     pub async fn batch_get_ack_status_internal(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         acks: Vec<(String, String)>,
     ) -> Result<Vec<AckRecord>, Box<dyn std::error::Error>> {
-        RedisAckStore::validate_tenant(tenant_id)?;
+        RedisAckStore::validate_app(app_id)?;
         let mut results = Vec::new();
 
         for (message_id, user_id) in acks {
             if let Some(ack_info) = self
-                .get_ack_status(tenant_id, &message_id, &user_id)
+                .get_ack_status(app_id, &message_id, &user_id)
                 .await?
             {
                 results.push(ack_info);
@@ -373,7 +373,7 @@ impl AckService {
 impl AckStore for AckService {
     async fn record_ack(&self, event: AckEvent) -> Result<(), Box<dyn std::error::Error>> {
         let ack_info = AckRecord {
-            tenant_id: event.tenant_id,
+            app_id: event.app_id,
             message_id: event.message_id,
             user_id: event.user_id,
             ack_type: Some(event.ack_type),
@@ -387,37 +387,37 @@ impl AckStore for AckService {
 
     async fn get_ack_status(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         message_id: &str,
         user_id: &str,
     ) -> Result<Option<AckRecord>, Box<dyn std::error::Error>> {
-        AckService::get_ack_status(self, tenant_id, message_id, user_id).await
+        AckService::get_ack_status(self, app_id, message_id, user_id).await
     }
 
     async fn batch_get_ack_status(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         acks: Vec<(String, String)>,
     ) -> Result<Vec<AckRecord>, Box<dyn std::error::Error>> {
-        self.batch_get_ack_status_internal(tenant_id, acks).await
+        self.batch_get_ack_status_internal(app_id, acks).await
     }
 
     async fn exists_ack(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         message_id: &str,
         user_id: &str,
     ) -> Result<bool, Box<dyn std::error::Error>> {
-        self.exists_ack(tenant_id, message_id, user_id).await
+        self.exists_ack(app_id, message_id, user_id).await
     }
 
     async fn delete_ack(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         message_id: &str,
         user_id: &str,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        self.delete_ack(tenant_id, message_id, user_id).await
+        self.delete_ack(app_id, message_id, user_id).await
     }
 }
 
@@ -449,7 +449,7 @@ mod tests {
         let service = AckService::new(config, metrics).await?;
 
         let ack_info = AckRecord {
-            tenant_id: "tenant-a".to_string(),
+            app_id: "app-a".to_string(),
             message_id: "test_msg_1".to_string(),
             user_id: "user_1".to_string(),
             ack_type: Some(crate::ack::redis_store::AckType::TransportAck),
@@ -462,7 +462,7 @@ mod tests {
 
         service
             .record_ack(AckRecord {
-                tenant_id: "tenant-b".to_string(),
+                app_id: "app-b".to_string(),
                 message_id: "test_msg_1".to_string(),
                 user_id: "user_1".to_string(),
                 ack_type: Some(crate::ack::redis_store::AckType::TransportAck),
@@ -473,7 +473,7 @@ mod tests {
             .await?;
 
         let retrieved = service
-            .get_ack_status("tenant-a", "test_msg_1", "user_1")
+            .get_ack_status("app-a", "test_msg_1", "user_1")
             .await?;
         assert!(retrieved.is_some());
         let retrieved = retrieved.unwrap();
@@ -485,7 +485,7 @@ mod tests {
         );
         assert_eq!(
             service
-                .get_ack_status("tenant-b", "test_msg_1", "user_1")
+                .get_ack_status("app-b", "test_msg_1", "user_1")
                 .await?
                 .unwrap()
                 .status,
@@ -493,7 +493,7 @@ mod tests {
         );
 
         let exists = service
-            .exists_ack("tenant-a", "test_msg_1", "user_1")
+            .exists_ack("app-a", "test_msg_1", "user_1")
             .await?;
         assert!(exists);
 

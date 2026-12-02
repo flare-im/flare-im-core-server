@@ -21,13 +21,13 @@ pub trait IConnectionPort: Send + Sync {
     async fn report_device_state(&self, ctx: &Ctx, report: DeviceStateReport) -> Result<bool>;
     async fn list_user_connections(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         user_id: &str,
     ) -> Result<Vec<ConnectionInfo>>;
     async fn get_connection_info(&self, connection_id: &str) -> Result<ConnectionInfo>;
     async fn get_connection_metadata(&self, connection_id: &str)
     -> Result<HashMap<String, String>>;
 
-    /// 从本地连接态构建上行处理用 `Ctx`（租户/用户/设备等）
+    /// 从本地连接态构建上行处理用 `Ctx`（应用/用户/设备等）
     async fn build_ctx(&self, connection_id: &str) -> Result<Ctx>;
 }

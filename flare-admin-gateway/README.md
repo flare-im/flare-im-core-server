@@ -38,11 +38,11 @@ GET  /api/v1/admin/users/{user_id}/presence
 GET  /api/v1/admin/users/{user_id}/push-traces
 POST /api/v1/admin/users/{user_id}/kick
 POST /api/v1/admin/users/{user_id}/devices/{device_id}/kick
-POST /api/v1/admin/tenant/kick-all
-GET  /api/v1/admin/tenant/runtime
+POST /api/v1/admin/app/kick-all
+GET  /api/v1/admin/app/runtime
 GET  /api/v1/admin/capabilities/catalog
-GET  /api/v1/admin/capabilities/tenant
-PUT  /api/v1/admin/capabilities/tenant/{capability_id}
+GET  /api/v1/admin/capabilities/app
+PUT  /api/v1/admin/capabilities/app/{capability_id}
 GET  /api/v1/admin/plugins
 GET  /api/v1/admin/hooks
 POST /api/v1/admin/hooks
@@ -90,7 +90,7 @@ POST /api/v1/admin/medias/cleanup-orphaned-assets
 POST /api/v1/admin/medias/object-acl
 ```
 
-The conversation, session, kick, tenant runtime, capability, plugin, hook and media routes are described in [docs/admin-api.md](../docs/admin-api.md). The route set is the shared Core admin route table `core_admin::ROUTES`; a test keeps this list equal to the OpenAPI document and to that table.
+The conversation, session, kick, app runtime, capability, plugin, hook and media routes are described in [docs/admin-api.md](../docs/admin-api.md). The route set is the shared Core admin route table `core_admin::ROUTES`; a test keeps this list equal to the OpenAPI document and to that table.
 
 Locally it listens on `0.0.0.0:50051` by default, and its configuration file is `config/services/flare-admin-gateway.toml`.
 
@@ -107,12 +107,12 @@ x-flare-ctx: <staff context>
 ```
 
 - the cell-internal signed context (EdDSA, lifetime at most 60 seconds) with `actor_type=staff`, signed with the Cell key registered as `kid=gateway`;
-- `tenant_id` is the application being administered, one concrete tenant (empty and `*` are refused);
+- `app_id` is the application being administered, one concrete app (empty and `*` are refused);
 - `permission` is the route's code from the shared route table `core_admin::ROUTES` (for example `core:users:kick`); `org_id` is absent for platform staff, and the two `plugins/*` writes are for platform staff only.
 
-The gateway verifies the context with the Cell key set (`FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS` layered over `FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY`, Staff pinned to `kid=gateway`), which it requires at startup, resolves the route with the same table the admin partition used, and compares the signed code with the route's. It then drops every identity header from the request. A missing, duplicated, malformed, expired, foreign-signed or hook-signed context is 401; another route's code is 403 `ADMIN_PERMISSION_DENIED`; organization staff on a platform-only route is 403 `ADMIN_SCOPE_DENIED`. `x-tenant-id` and `x-actor-id` are neither required nor read. The gateway does not read `FLARE_CORE_ADMIN_GATEWAY_AUTH_*` (no `core_jwt` or `http_hook`) or `FLARE_CORE_ADMIN_GATEWAY_RATE_LIMIT_*` (it applies no rate limit); if one is set, startup logs a WARN with the variable name and goes on.
+The gateway verifies the context with the Cell key set (`FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS` layered over `FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY`, Staff pinned to `kid=gateway`), which it requires at startup, resolves the route with the same table the admin partition used, and compares the signed code with the route's. It then drops every identity header from the request. A missing, duplicated, malformed, expired, foreign-signed or hook-signed context is 401; another route's code is 403 `ADMIN_PERMISSION_DENIED`; organization staff on a platform-only route is 403 `ADMIN_SCOPE_DENIED`. `x-app-id` and `x-actor-id` are neither required nor read. The gateway does not read `FLARE_CORE_ADMIN_GATEWAY_AUTH_*` (no `core_jwt` or `http_hook`) or `FLARE_CORE_ADMIN_GATEWAY_RATE_LIMIT_*` (it applies no rate limit); if one is set, startup logs a WARN with the variable name and goes on.
 
-Downstream calls carry no caller-supplied identity. The conversation, online, capability, plugin, hook and message routes forward the same context unchanged, and those services verify it again and re-check the code. Media does not accept the staff context: the media routes sign the employee as `tenant_admin` of the application in a Cell internal context under `kid=admin-gateway`, using `FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY`. Without that key they answer 500 `MEDIA_SIGNER_UNAVAILABLE` and never call Media. Every downstream call is bounded by `FLARE_CORE_ADMIN_GATEWAY_GRPC_REQUEST_TIMEOUT_SECS` (default 5 seconds). See [docs/admin-api.md](../docs/admin-api.md) and [SEC02](../docs/SEC02-console-control-auth.md).
+Downstream calls carry no caller-supplied identity. The conversation, online, capability, plugin, hook and message routes forward the same context unchanged, and those services verify it again and re-check the code. Media does not accept the staff context: the media routes sign the employee as `app_admin` of the application in a Cell internal context under `kid=admin-gateway`, using `FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY`. Without that key they answer 500 `MEDIA_SIGNER_UNAVAILABLE` and never call Media. Every downstream call is bounded by `FLARE_CORE_ADMIN_GATEWAY_GRPC_REQUEST_TIMEOUT_SECS` (default 5 seconds). See [docs/admin-api.md](../docs/admin-api.md) and [SEC02](../docs/SEC02-console-control-auth.md).
 
 Admin write operations must also carry:
 

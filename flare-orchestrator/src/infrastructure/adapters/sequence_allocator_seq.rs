@@ -7,7 +7,7 @@ use flare_im_server_runtime::error::Result;
 use crate::domain::ports::SequenceAllocatorPort;
 
 impl SequenceAllocatorPort for SequenceAllocator {
-    async fn allocate_seq(&self, ctx: &Ctx, conversation_id: &str, tenant_id: &str) -> Result<u64> {
-        SequenceAllocator::allocate_seq(self, ctx, conversation_id, tenant_id).await
+    async fn allocate_seq(&self, ctx: &Ctx, conversation_id: &str, app_id: &str) -> Result<u64> {
+        SequenceAllocator::allocate_seq(self, ctx, conversation_id, app_id).await
     }
 }

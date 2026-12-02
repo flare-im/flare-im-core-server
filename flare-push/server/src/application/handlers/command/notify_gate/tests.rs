@@ -11,10 +11,10 @@ use serde_json::{Map, Value, json};
 
 use super::*;
 use crate::domain::aggregate::GateOverride;
-use crate::domain::aggregate::{GateDevice, NotifyPolicy, TenantNotifyPolicy};
+use crate::domain::aggregate::{GateDevice, NotifyPolicy, AppNotifyPolicy};
 use crate::infrastructure::adapters::MemoryGateStore;
 
-const TENANT: &str = "t-vectors";
+const APP: &str = "t-vectors";
 
 fn load_gate_vectors() -> Value {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -53,7 +53,7 @@ fn kind(name: &str) -> ConversationKind {
     }
 }
 
-/// 场景的参数覆盖走服务端的租户覆盖：字段名相同，同一份解析与校验。
+/// 场景的参数覆盖走服务端的应用覆盖：字段名相同，同一份解析与校验。
 fn scenario_gate(config: &Value) -> Gate {
     let config = if config.is_null() {
         json!({})
@@ -61,7 +61,7 @@ fn scenario_gate(config: &Value) -> Gate {
         config.clone()
     };
     let overrides: GateOverride =
-        serde_json::from_value(config).expect("vector config parses as a tenant override");
+        serde_json::from_value(config).expect("vector config parses as an app override");
     Gate::new(
         overrides
             .apply(GateConfig::default())
@@ -105,24 +105,24 @@ struct ServerReplay {
 
 impl ServerReplay {
     fn new(scenario: &Value) -> Self {
-        let mut tenants = HashMap::new();
-        tenants.insert(
-            TENANT.to_string(),
-            TenantNotifyPolicy {
+        let mut apps = HashMap::new();
+        apps.insert(
+            APP.to_string(),
+            AppNotifyPolicy {
                 gate: scenario_gate(&scenario["config"]),
-                ..TenantNotifyPolicy::default()
+                ..AppNotifyPolicy::default()
             },
         );
         let store = Arc::new(MemoryGateStore::primary());
         let gate = NotifyGate::new(
             store.clone(),
             Arc::new(MemoryGateStore::fallback()),
-            Arc::new(NotifyPolicy::new(tenants)),
+            Arc::new(NotifyPolicy::new(apps)),
         );
         Self {
             gate,
             store,
-            device: GateDevice::new(TENANT, "u1", "phone"),
+            device: GateDevice::new(APP, "u1", "phone"),
             active_marker: 0,
             seq: 0,
             log: Vec::new(),
@@ -426,12 +426,12 @@ async fn contention_fails_open() {
         }
         async fn shown_devices(
             &self,
-            tenant_id: &str,
+            app_id: &str,
             conversation_id: &str,
             message_id: &str,
         ) -> Result<Vec<GateDevice>, FlareError> {
             self.0
-                .shown_devices(tenant_id, conversation_id, message_id)
+                .shown_devices(app_id, conversation_id, message_id)
                 .await
         }
         async fn badge(
@@ -518,12 +518,12 @@ async fn concurrent_conversations_of_one_device_do_not_contend() {
         }
         async fn shown_devices(
             &self,
-            tenant_id: &str,
+            app_id: &str,
             conversation_id: &str,
             message_id: &str,
         ) -> Result<Vec<GateDevice>, FlareError> {
             self.inner
-                .shown_devices(tenant_id, conversation_id, message_id)
+                .shown_devices(app_id, conversation_id, message_id)
                 .await
         }
         async fn badge(
@@ -621,7 +621,7 @@ async fn an_unavailable_store_falls_back_to_the_in_process_gate() {
         }
         async fn shown_devices(
             &self,
-            _tenant_id: &str,
+            _app_id: &str,
             _conversation_id: &str,
             _message_id: &str,
         ) -> Result<Vec<GateDevice>, FlareError> {

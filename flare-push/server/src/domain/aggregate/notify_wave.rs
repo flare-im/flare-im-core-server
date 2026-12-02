@@ -65,17 +65,17 @@ pub fn wave_state_ttl_ms(all_mention_interval_ms: i64) -> i64 {
         .saturating_add(WAVE_STATE_TTL_MARGIN_MS)
 }
 
-/// 一个会话的波次所属：租户与会话。
+/// 一个会话的波次所属：应用与会话。
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct WaveKey {
-    pub tenant_id: String,
+    pub app_id: String,
     pub conversation_id: String,
 }
 
 impl WaveKey {
-    pub fn new(tenant_id: impl Into<String>, conversation_id: impl Into<String>) -> Self {
+    pub fn new(app_id: impl Into<String>, conversation_id: impl Into<String>) -> Self {
         Self {
-            tenant_id: tenant_id.into(),
+            app_id: app_id.into(),
             conversation_id: conversation_id.into(),
         }
     }

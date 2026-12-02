@@ -45,11 +45,11 @@ where
         })?;
 
         let conversation_id = event.conversation_id.as_str();
-        let tenant_id = event.tenant_id.as_str();
-        if tenant_id.is_empty() {
+        let app_id = event.app_id.as_str();
+        if app_id.is_empty() {
             return Err(flare_err!(
                 ErrorCode::InvalidParameter,
-                "Event.tenant_id is required"
+                "Event.app_id is required"
             ));
         }
 
@@ -70,7 +70,7 @@ where
             StoredEventMatch::Absent => {}
             StoredEventMatch::Duplicate => {
                 tracing::debug!(
-                    tenant_id = %tenant_id,
+                    app_id = %app_id,
                     conversation_id = %conversation_id,
                     seq = seq,
                     "Event already applied, skipping (idempotent)"
@@ -81,7 +81,7 @@ where
                 existing_event_type,
             } => {
                 tracing::warn!(
-                    tenant_id = %tenant_id,
+                    app_id = %app_id,
                     conversation_id = %conversation_id,
                     seq = seq,
                     existing_type = existing_event_type,
@@ -91,7 +91,7 @@ where
                 return Err(flare_err!(
                     ErrorCode::HttpConflict,
                     format!(
-                        "operation event conflict tenant_id={tenant_id} conversation_id={conversation_id} seq={seq} existing_type={existing_event_type}"
+                        "operation event conflict app_id={app_id} conversation_id={conversation_id} seq={seq} existing_type={existing_event_type}"
                     )
                 ));
             }
@@ -101,7 +101,7 @@ where
             repo: repo.as_ref(),
             stream: Some(stream.as_ref()),
             ctx,
-            tenant_id,
+            app_id,
             conversation_id,
         };
         dispatch(&event_ctx, event).await
@@ -166,7 +166,7 @@ mod tests {
         async fn update_message_fsm_state(
             &self,
             _ctx: &Ctx,
-            _tenant_id: &str,
+            _app_id: &str,
             _message_id: &str,
             _fsm_state: &str,
             _recall_reason: Option<&str>,
@@ -178,7 +178,7 @@ mod tests {
         async fn append_event(
             &self,
             _ctx: &Ctx,
-            _tenant_id: &str,
+            _app_id: &str,
             _message_id: &str,
             _event: &Event,
         ) -> AnyhowResult<()> {
@@ -235,13 +235,13 @@ mod tests {
 
     fn test_ctx() -> Ctx {
         Arc::new(
-            Context::with_request_id("req-operation-missing-stream").with_tenant_id("tenant-a"),
+            Context::with_request_id("req-operation-missing-stream").with_app_id("app-a"),
         )
     }
 
     fn recall_event() -> Event {
         Event {
-            tenant_id: "tenant-a".to_string(),
+            app_id: "app-a".to_string(),
             conversation_id: "conversation-a".to_string(),
             seq: 3,
             r#type: EventType::MessageRecall,

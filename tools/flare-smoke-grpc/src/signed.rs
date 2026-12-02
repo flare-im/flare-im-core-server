@@ -47,11 +47,11 @@ impl ContextSigner {
 
     /// 以终端用户身份签名（与 api-gateway 发送时签的身份相同：actor_type=user）。
     /// 有效期 60 s，每次调用前现签。
-    pub fn sign_user(&self, tenant_id: &str, user_id: &str) -> Result<SignedToken> {
+    pub fn sign_user(&self, app_id: &str, user_id: &str) -> Result<SignedToken> {
         let identity = SignedContextIdentity::new(
             SignedActorType::User,
             user_id,
-            tenant_id,
+            app_id,
             uuid::Uuid::new_v4().to_string(),
         );
         self.0
@@ -90,7 +90,7 @@ pub(crate) mod tests {
     /// 旧的未签名身份元数据键，测试里拼出来，避免在源码里出现字面量。
     pub(crate) fn legacy_identity_keys() -> Vec<String> {
         [
-            "tenant-id",
+            "app-id",
             "user-id",
             "actor-id",
             "actor-type",
@@ -130,7 +130,7 @@ pub(crate) mod tests {
         assert_eq!(claims.actor_type, SignedActorType::User);
         assert_eq!(claims.actor_id, "7312345678901234567");
         assert_eq!(claims.sub, "7312345678901234567");
-        assert_eq!(claims.tenant_id, "e2e-0123456789abcdef0123");
+        assert_eq!(claims.app_id, "e2e-0123456789abcdef0123");
         assert!(claims.roles.is_empty());
         assert!(claims.exp - claims.iat <= 60);
 

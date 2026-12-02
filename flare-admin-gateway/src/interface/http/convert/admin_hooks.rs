@@ -3,7 +3,7 @@
 //!
 //! 一条 Hook = 一个点位（`hook_type`）+ 一个目标，加名称、选择器、`order`、`required` 和超时。
 //! 范围永远来自已验签的 Staff 上下文：`/hooks/**` 是签名里的应用，`/platform/hooks/**` 是平台
-//! （`tenant_id` 为空），调用方给的一律忽略；按 hook_id 的操作由 Capability 先核对该配置的范围。时间
+//! （`app_id` 为空），调用方给的一律忽略；按 hook_id 的操作由 Capability 先核对该配置的范围。时间
 //! 统一为 Unix 毫秒。webhook 的签名密钥只进不出：读回的传输配置不含 `secret`，只说明是否已配置。
 
 use std::collections::HashMap;
@@ -24,8 +24,8 @@ use utoipa::ToSchema;
 pub const DEFAULT_HOOK_PAGE: i32 = 100;
 pub const MAX_HOOK_PAGE: i32 = 1000;
 
-/// 平台范围的 `tenant_id`。
-pub const PLATFORM_TENANT: &str = "";
+/// 平台范围的 `app_id`。
+pub const PLATFORM_APP: &str = "";
 
 /// `Administer` 的 operation 名。
 pub mod operation {
@@ -90,7 +90,7 @@ pub struct AdminHookTransportHttp {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
 pub struct AdminHookSelectorHttp {
     #[serde(default)]
-    pub tenants: Vec<String>,
+    pub apps: Vec<String>,
     #[serde(default)]
     pub conversation_types: Vec<String>,
     #[serde(default)]
@@ -104,7 +104,7 @@ pub struct AdminHookHttp {
     pub name: String,
     pub hook_type: String,
     /// 应用 ID；空为平台 Hook。
-    pub tenant_id: String,
+    pub app_id: String,
     /// 同一来源内的先后，0 到 1000，小的先执行。
     pub order: i32,
     /// 必需：目标不可用时回可重试的 503；否则跳过。
@@ -377,7 +377,7 @@ fn transport_to_http(transport: HookTransport) -> AdminHookTransportHttp {
 
 fn selector_from_http(selector: AdminHookSelectorHttp) -> HookSelector {
     HookSelector {
-        tenants: selector.tenants,
+        apps: selector.apps,
         conversation_types: selector.conversation_types,
         message_types: selector.message_types,
     }
@@ -385,7 +385,7 @@ fn selector_from_http(selector: AdminHookSelectorHttp) -> HookSelector {
 
 fn selector_to_http(selector: HookSelector) -> AdminHookSelectorHttp {
     AdminHookSelectorHttp {
-        tenants: selector.tenants,
+        apps: selector.apps,
         conversation_types: selector.conversation_types,
         message_types: selector.message_types,
     }
@@ -396,7 +396,7 @@ pub fn hook_http(config: HookConfig) -> AdminHookHttp {
         hook_id: config.hook_id,
         name: config.name,
         hook_type: config.hook_type,
-        tenant_id: config.tenant_id,
+        app_id: config.app_id,
         order: config.order,
         required: config.required,
         enabled: config.enabled,
@@ -408,7 +408,7 @@ pub fn hook_http(config: HookConfig) -> AdminHookHttp {
 }
 
 pub fn build_create_request(
-    tenant_id: &str,
+    app_id: &str,
     request: AdminHookCreateHttpRequest,
 ) -> Result<CreateHookConfigRequest, AdminHookArgError> {
     if request.name.trim().is_empty() {
@@ -420,7 +420,7 @@ pub fn build_create_request(
     Ok(CreateHookConfigRequest {
         name: request.name,
         hook_type: request.hook_type,
-        tenant_id: tenant_id.to_string(),
+        app_id: app_id.to_string(),
         order: request.order,
         required: request.required,
         transport: request.transport.map(transport_from_http),
@@ -516,13 +516,13 @@ pub fn profiles_http(response: ListHookProfilesResponse) -> AdminHookProfilesHtt
 }
 
 pub fn build_list_request(
-    tenant_id: &str,
+    app_id: &str,
     query: &AdminHookListQuery,
 ) -> Result<(ListHookConfigsRequest, i32), AdminHookArgError> {
     let limit = hook_page_limit(query.limit)?;
     Ok((
         ListHookConfigsRequest {
-            tenant_id: tenant_id.to_string(),
+            app_id: app_id.to_string(),
             hook_type: query.hook_type.clone().unwrap_or_default(),
             enabled_only: query.enabled_only.unwrap_or(false),
             pagination: Some(Pagination {
@@ -705,8 +705,8 @@ mod tests {
 
     #[test]
     fn create_requests_take_the_scope_from_the_caller_and_validate_names() {
-        let proto = build_create_request(PLATFORM_TENANT, create_body()).unwrap();
-        assert_eq!(proto.tenant_id, "");
+        let proto = build_create_request(PLATFORM_APP, create_body()).unwrap();
+        assert_eq!(proto.app_id, "");
         assert_eq!(proto.order, 10);
         assert!(!proto.required);
         assert_eq!(proto.transport.as_ref().unwrap().secret, "s3cret");
@@ -717,7 +717,7 @@ mod tests {
             ..create_body()
         };
         assert_eq!(
-            build_create_request(PLATFORM_TENANT, unnamed)
+            build_create_request(PLATFORM_APP, unnamed)
                 .unwrap_err()
                 .code,
             "ADMIN_HOOK_NAME_REQUIRED"
@@ -765,7 +765,7 @@ mod tests {
             hook_id: "7".into(),
             name: "dlp".into(),
             hook_type: "pre_send".into(),
-            tenant_id: "".into(),
+            app_id: "".into(),
             order: 10,
             required: true,
             enabled: true,
@@ -809,7 +809,7 @@ mod tests {
             "ADMIN_PAGE_LIMIT_INVALID"
         );
         let (list, limit) = build_list_request(
-            "tenant-a",
+            "app-a",
             &AdminHookListQuery {
                 hook_type: Some("pre_send".into()),
                 enabled_only: Some(true),
@@ -818,7 +818,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(limit, 20);
-        assert_eq!(list.tenant_id, "tenant-a");
+        assert_eq!(list.app_id, "app-a");
         assert!(list.enabled_only);
         assert_eq!(list.pagination.unwrap().limit, 20);
         assert_eq!(

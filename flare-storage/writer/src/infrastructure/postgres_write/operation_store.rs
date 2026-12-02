@@ -122,7 +122,7 @@ impl OperationStore {
     /// init_v2: messages.status 为 INT（MessageStatus 枚举值）
     pub async fn update_message_fsm_state(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         message_id: &str,
         fsm_state: &str,
         _recall_reason: Option<&str>,
@@ -133,28 +133,28 @@ impl OperationStore {
         // 重写了整个压测分块(百万行),几十条并发把磁盘吃掉 24G。
         if message_id.trim().is_empty() {
             tracing::warn!(
-                tenant_id,
+                app_id,
                 fsm_state,
                 "message status update skipped: empty message id"
             );
             return Ok(());
         }
-        // 先按 server_id 走 (tenant_id, server_id) 索引;`OR client_msg_id` 会让计划退化成全表扫,
+        // 先按 server_id 走 (app_id, server_id) 索引;`OR client_msg_id` 会让计划退化成全表扫,
         // 只有 server_id 没命中时才用 client_msg_id 兜底(这条没有可用索引,是慢路径,但此前每次都慢)。
         let by_server = sqlx::query(
             r#"
             UPDATE messages SET status = $1
-            WHERE tenant_id = $2 AND server_id = $3
+            WHERE app_id = $2 AND server_id = $3
             "#,
         )
         .bind(status_int)
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(message_id)
         .execute(&self.pool)
         .await?;
         if by_server.rows_affected() == 0 {
             tracing::warn!(
-                tenant_id,
+                app_id,
                 message_id,
                 fsm_state,
                 "message status update: no row by server_id, falling back to client_msg_id"
@@ -162,11 +162,11 @@ impl OperationStore {
             sqlx::query(
                 r#"
                 UPDATE messages SET status = $1
-                WHERE tenant_id = $2 AND client_msg_id = $3 AND client_msg_id <> ''
+                WHERE app_id = $2 AND client_msg_id = $3 AND client_msg_id <> ''
                 "#,
             )
             .bind(status_int)
-            .bind(tenant_id)
+            .bind(app_id)
             .bind(message_id)
             .execute(&self.pool)
             .await?;
@@ -175,24 +175,24 @@ impl OperationStore {
             // 撤回的插件卡片不再接收共享状态，针对它的插件调用也被拒绝（Capability 读这一列）。
             // 同一条语句给插件写生命周期通知（outbox，initial/schema.sql）：撤回与通知一起提交，
             // Capability 之后至少一次调用插件的 entityLifecycle.unbound（reason recalled），插件取消
-            // 投票、退回红包。走 (tenant_id, server_msg_id) 索引；不是插件卡片的消息命中零行，
+            // 投票、退回红包。走 (app_id, server_msg_id) 索引；不是插件卡片的消息命中零行，
             // 重复的撤回事件不再命中（recalled_at 已写），通知也只有一条。
             sqlx::query(
                 r#"
                 WITH recalled AS (
                     UPDATE plugin_entity_bindings SET recalled_at = CURRENT_TIMESTAMP
-                    WHERE tenant_id = $1 AND server_msg_id = $2 AND recalled_at IS NULL
-                    RETURNING tenant_id, plugin_id, contribution_id, entity, server_msg_id
+                    WHERE app_id = $1 AND server_msg_id = $2 AND recalled_at IS NULL
+                    RETURNING app_id, plugin_id, contribution_id, entity, server_msg_id
                 )
                 INSERT INTO plugin_entity_lifecycle_outbox (
-                    tenant_id, plugin_id, contribution_id, entity, reason, server_msg_id
+                    app_id, plugin_id, contribution_id, entity, reason, server_msg_id
                 )
-                SELECT tenant_id, plugin_id, contribution_id, entity, 'recalled', server_msg_id
+                SELECT app_id, plugin_id, contribution_id, entity, 'recalled', server_msg_id
                 FROM recalled
-                ON CONFLICT (tenant_id, plugin_id, entity, reason) DO NOTHING
+                ON CONFLICT (app_id, plugin_id, entity, reason) DO NOTHING
                 "#,
             )
-            .bind(tenant_id)
+            .bind(app_id)
             .bind(message_id)
             .execute(&self.pool)
             .await?;
@@ -204,7 +204,7 @@ impl OperationStore {
     #[allow(clippy::too_many_arguments)]
     pub async fn update_message_content(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         message_id: &str,
         new_content: &[u8],
         event_seq: u64,
@@ -226,11 +226,11 @@ impl OperationStore {
         let row = sqlx::query(
             r#"
             SELECT extra, server_id, conversation_id FROM messages
-            WHERE tenant_id = $2 AND server_id = $1 FOR UPDATE
+            WHERE app_id = $2 AND server_id = $1 FOR UPDATE
             "#,
         )
         .bind(message_id)
-        .bind(tenant_id)
+        .bind(app_id)
         .fetch_optional(&mut *tx)
         .await?;
 
@@ -242,8 +242,8 @@ impl OperationStore {
                     .and_then(|edit| edit.get("eventSeq"))
                     .and_then(Value::as_i64)
                     .unwrap_or(0);
-                let historical_seq = sqlx::query_scalar::<_, i64>("SELECT COALESCE(MAX(seq), 0) FROM message_operation_history WHERE tenant_id=$1 AND conversation_id=$2 AND message_id=$3 AND operation_type='EVENT_MESSAGE_EDIT'")
-                    .bind(tenant_id).bind(r.get::<String, _>("conversation_id")).bind(message_id).fetch_one(&mut *tx).await?;
+                let historical_seq = sqlx::query_scalar::<_, i64>("SELECT COALESCE(MAX(seq), 0) FROM message_operation_history WHERE app_id=$1 AND conversation_id=$2 AND message_id=$3 AND operation_type='EVENT_MESSAGE_EDIT'")
+                    .bind(app_id).bind(r.get::<String, _>("conversation_id")).bind(message_id).fetch_one(&mut *tx).await?;
                 let last_edit_seq = recorded_seq.max(historical_seq);
                 if event_seq <= last_edit_seq {
                     return Ok(());
@@ -253,8 +253,8 @@ impl OperationStore {
             None => {
                 tx.rollback().await?;
                 return Err(flare_im_server_runtime::error::FlareError::system(format!(
-                    "Message not found: {} (tenant_id: {}).",
-                    message_id, tenant_id
+                    "Message not found: {} (app_id: {}).",
+                    message_id, app_id
                 )));
             }
         };
@@ -263,7 +263,7 @@ impl OperationStore {
             extra = Value::Object(serde_json::Map::new());
         }
 
-        let final_edit_version = next_edit_version(&mut tx, tenant_id, &real_server_id).await?;
+        let final_edit_version = next_edit_version(&mut tx, app_id, &real_server_id).await?;
 
         mark_edited(
             &mut extra,
@@ -275,24 +275,24 @@ impl OperationStore {
         sqlx::query(
             r#"
             UPDATE messages SET content = $1, extra = $2
-            WHERE server_id = $3 AND tenant_id = $4
+            WHERE server_id = $3 AND app_id = $4
             "#,
         )
         .bind(new_content)
         .bind(&extra)
         .bind(&real_server_id)
-        .bind(tenant_id)
+        .bind(app_id)
         .execute(&mut *tx)
         .await?;
 
         sqlx::query(
             r#"
-            INSERT INTO message_edit_history (tenant_id, message_id, edit_version, content, editor_id, reason, show_edited_mark)
+            INSERT INTO message_edit_history (app_id, message_id, edit_version, content, editor_id, reason, show_edited_mark)
             VALUES ($1, $2, $3, $4, $5, $6, $7)
-            ON CONFLICT (tenant_id, message_id, edit_version) DO NOTHING
+            ON CONFLICT (app_id, message_id, edit_version) DO NOTHING
             "#,
         )
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(&real_server_id)
         .bind(final_edit_version)
         .bind(new_content)
@@ -309,7 +309,7 @@ impl OperationStore {
     /// init_v2: message_visibility.visibility_status 为 INT（0=VISIBLE, 1=HIDDEN, 2=DELETED）
     pub async fn update_message_visibility(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         message_id: &str,
         user_id: &str,
         scope: i32,
@@ -318,13 +318,13 @@ impl OperationStore {
         let status_int = visibility_status_to_int(visibility_status);
         sqlx::query(
             r#"
-            INSERT INTO message_visibility (tenant_id, message_id, user_id, scope, visibility_status, changed_at)
+            INSERT INTO message_visibility (app_id, message_id, user_id, scope, visibility_status, changed_at)
             VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP)
-            ON CONFLICT (tenant_id, message_id, user_id, scope)
+            ON CONFLICT (app_id, message_id, user_id, scope)
             DO UPDATE SET visibility_status = EXCLUDED.visibility_status, changed_at = EXCLUDED.changed_at
             "#,
         )
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(message_id)
         .bind(user_id)
         .bind(scope)
@@ -336,18 +336,18 @@ impl OperationStore {
 
     pub async fn record_message_read(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         message_id: &str,
         user_id: &str,
     ) -> Result<()> {
         sqlx::query(
             r#"
-            INSERT INTO message_read_records (tenant_id, message_id, user_id, read_at)
+            INSERT INTO message_read_records (app_id, message_id, user_id, read_at)
             VALUES ($1, $2, $3, CURRENT_TIMESTAMP)
-            ON CONFLICT (tenant_id, message_id, user_id) DO UPDATE SET read_at = EXCLUDED.read_at
+            ON CONFLICT (app_id, message_id, user_id) DO UPDATE SET read_at = EXCLUDED.read_at
             "#,
         )
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(message_id)
         .bind(user_id)
         .execute(&self.pool)
@@ -357,7 +357,7 @@ impl OperationStore {
 
     pub async fn upsert_message_reaction(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         message_id: &str,
         emoji: &str,
         user_id: &str,
@@ -373,9 +373,9 @@ impl OperationStore {
         let mut tx = self.pool.begin().await?;
         // The message lock also serializes first reactions, when no reaction row exists yet.
         let row = sqlx::query(
-            "SELECT extra FROM messages WHERE tenant_id=$1 AND server_id=$2 FOR UPDATE",
+            "SELECT extra FROM messages WHERE app_id=$1 AND server_id=$2 FOR UPDATE",
         )
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(message_id)
         .fetch_optional(&mut *tx)
         .await?
@@ -405,9 +405,9 @@ impl OperationStore {
         // FOR UPDATE：同一表情的两次变更（含同一事件的并发重投）串行，后一次看到前一次的结果，
         // 不会各自从同一个旧值算起、重复减计数。
         let reaction_row = sqlx::query(
-            r#"SELECT user_ids, count FROM message_reactions WHERE tenant_id = $1 AND message_id = $2 AND emoji = $3 FOR UPDATE"#,
+            r#"SELECT user_ids, count FROM message_reactions WHERE app_id = $1 AND message_id = $2 AND emoji = $3 FOR UPDATE"#,
         )
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(message_id)
         .bind(emoji)
         .fetch_optional(&mut *tx)
@@ -421,30 +421,30 @@ impl OperationStore {
                 ReactionChange::Unchanged => {}
                 ReactionChange::Update { user_ids, count } => {
                     sqlx::query(
-                        r#"UPDATE message_reactions SET user_ids = $1, count = $2, last_updated = CURRENT_TIMESTAMP WHERE message_id = $3 AND emoji = $4 AND tenant_id = $5"#,
+                        r#"UPDATE message_reactions SET user_ids = $1, count = $2, last_updated = CURRENT_TIMESTAMP WHERE message_id = $3 AND emoji = $4 AND app_id = $5"#,
                     )
                     .bind(&user_ids)
                     .bind(count)
                     .bind(message_id)
                     .bind(emoji)
-                    .bind(tenant_id)
+                    .bind(app_id)
                     .execute(&mut *tx)
                     .await?;
                 }
                 ReactionChange::Delete => {
-                    sqlx::query(r#"DELETE FROM message_reactions WHERE message_id = $1 AND emoji = $2 AND tenant_id = $3"#)
+                    sqlx::query(r#"DELETE FROM message_reactions WHERE message_id = $1 AND emoji = $2 AND app_id = $3"#)
                         .bind(message_id)
                         .bind(emoji)
-                        .bind(tenant_id)
+                        .bind(app_id)
                         .execute(&mut *tx)
                         .await?;
                 }
             }
         } else if add {
             sqlx::query(
-                r#"INSERT INTO message_reactions (tenant_id, message_id, emoji, user_ids, count, last_updated) VALUES ($1, $2, $3, $4, 1, CURRENT_TIMESTAMP)"#,
+                r#"INSERT INTO message_reactions (app_id, message_id, emoji, user_ids, count, last_updated) VALUES ($1, $2, $3, $4, 1, CURRENT_TIMESTAMP)"#,
             )
-            .bind(tenant_id)
+            .bind(app_id)
             .bind(message_id)
             .bind(emoji)
             .bind(vec![user_id.to_string()])
@@ -456,8 +456,8 @@ impl OperationStore {
             extra = json!({});
         }
         extra["serverReactions"] = Value::Array(states.iter().map(|state| json!({"userId": state.user_id, "emoji": state.emoji, "eventSeq": state.event_seq, "active": state.active})).collect());
-        sqlx::query("UPDATE messages SET extra=$3 WHERE tenant_id=$1 AND server_id=$2")
-            .bind(tenant_id)
+        sqlx::query("UPDATE messages SET extra=$3 WHERE app_id=$1 AND server_id=$2")
+            .bind(app_id)
             .bind(message_id)
             .bind(extra)
             .execute(&mut *tx)
@@ -470,7 +470,7 @@ impl OperationStore {
     /// 这个会话、且未撤回的绑定时写；已有行只被更高版本覆盖（同一实体）。
     pub async fn upsert_message_plugin_state(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
         state: &crate::domain::aggregate::PluginStatePayload,
     ) -> Result<crate::domain::PluginStateWrite> {
@@ -486,16 +486,16 @@ impl OperationStore {
         let applied: Option<i64> = sqlx::query_scalar(
             r#"
             INSERT INTO message_plugin_states (
-                tenant_id, server_msg_id, conversation_id, plugin_id, entity, version, values_json, updated_at
+                app_id, server_msg_id, conversation_id, plugin_id, entity, version, values_json, updated_at
             )
             SELECT $1, $2, $3, $4, $5, $6, $7, CURRENT_TIMESTAMP
             WHERE EXISTS (
                 SELECT 1 FROM plugin_entity_bindings b
-                WHERE b.tenant_id = $1 AND b.plugin_id = $4 AND b.entity = $5
+                WHERE b.app_id = $1 AND b.plugin_id = $4 AND b.entity = $5
                   AND b.server_msg_id = $2 AND b.conversation_id = $3
                   AND b.recalled_at IS NULL
             )
-            ON CONFLICT (tenant_id, server_msg_id) DO UPDATE
+            ON CONFLICT (app_id, server_msg_id) DO UPDATE
             SET version = EXCLUDED.version,
                 values_json = EXCLUDED.values_json,
                 updated_at = EXCLUDED.updated_at
@@ -505,7 +505,7 @@ impl OperationStore {
             RETURNING version
             "#,
         )
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(&state.server_msg_id)
         .bind(conversation_id)
         .bind(&state.plugin_id)
@@ -521,13 +521,13 @@ impl OperationStore {
             r#"
             SELECT EXISTS (
                 SELECT 1 FROM plugin_entity_bindings b
-                WHERE b.tenant_id = $1 AND b.plugin_id = $3 AND b.entity = $4
+                WHERE b.app_id = $1 AND b.plugin_id = $3 AND b.entity = $4
                   AND b.server_msg_id = $2 AND b.conversation_id = $5
                   AND b.recalled_at IS NULL
             )
             "#,
         )
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(&state.server_msg_id)
         .bind(&state.plugin_id)
         .bind(&state.entity)
@@ -544,7 +544,7 @@ impl OperationStore {
     #[allow(clippy::too_many_arguments)]
     pub async fn pin_message(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         message_id: &str,
         conversation_id: &str,
         user_id: &str,
@@ -561,13 +561,13 @@ impl OperationStore {
         if pin {
             sqlx::query(
                 r#"
-                INSERT INTO pinned_messages (tenant_id, message_id, conversation_id, pinned_by, scope, owner_user_id, pinned_at, expire_at, reason)
+                INSERT INTO pinned_messages (app_id, message_id, conversation_id, pinned_by, scope, owner_user_id, pinned_at, expire_at, reason)
                 VALUES ($1, $2, $3, $4, $5, $6, CURRENT_TIMESTAMP, $7, $8)
-                ON CONFLICT (tenant_id, conversation_id, message_id, scope, owner_user_id)
+                ON CONFLICT (app_id, conversation_id, message_id, scope, owner_user_id)
                 DO UPDATE SET pinned_by = EXCLUDED.pinned_by, pinned_at = EXCLUDED.pinned_at, expire_at = EXCLUDED.expire_at, reason = EXCLUDED.reason
                 "#,
             )
-            .bind(tenant_id)
+            .bind(app_id)
             .bind(message_id)
             .bind(conversation_id)
             .bind(user_id)
@@ -578,8 +578,8 @@ impl OperationStore {
             .execute(&self.pool)
             .await?;
         } else {
-            sqlx::query(r#"DELETE FROM pinned_messages WHERE tenant_id = $1 AND message_id = $2 AND conversation_id = $3 AND scope = $4 AND owner_user_id = $5"#)
-                .bind(tenant_id)
+            sqlx::query(r#"DELETE FROM pinned_messages WHERE app_id = $1 AND message_id = $2 AND conversation_id = $3 AND scope = $4 AND owner_user_id = $5"#)
+                .bind(app_id)
                 .bind(message_id)
                 .bind(conversation_id)
                 .bind(scope)
@@ -594,7 +594,7 @@ impl OperationStore {
     #[allow(clippy::too_many_arguments)]
     pub async fn mark_message(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         message_id: &str,
         conversation_id: &str,
         user_id: &str,
@@ -606,13 +606,13 @@ impl OperationStore {
         if add {
             sqlx::query(
                 r#"
-                INSERT INTO marked_messages (tenant_id, message_id, user_id, conversation_id, mark_type, color, marked_at)
+                INSERT INTO marked_messages (app_id, message_id, user_id, conversation_id, mark_type, color, marked_at)
                 VALUES ($1, $2, $3, $4, $5, $6, CURRENT_TIMESTAMP)
-                ON CONFLICT (tenant_id, message_id, user_id, mark_type)
+                ON CONFLICT (app_id, message_id, user_id, mark_type)
                 DO UPDATE SET color = EXCLUDED.color, marked_at = EXCLUDED.marked_at
                 "#,
             )
-            .bind(tenant_id)
+            .bind(app_id)
             .bind(message_id)
             .bind(user_id)
             .bind(conversation_id)
@@ -621,8 +621,8 @@ impl OperationStore {
             .execute(&self.pool)
             .await?;
         } else {
-            sqlx::query(r#"DELETE FROM marked_messages WHERE tenant_id = $1 AND message_id = $2 AND user_id = $3 AND mark_type = $4"#)
-                .bind(tenant_id)
+            sqlx::query(r#"DELETE FROM marked_messages WHERE app_id = $1 AND message_id = $2 AND user_id = $3 AND mark_type = $4"#)
+                .bind(app_id)
                 .bind(message_id)
                 .bind(user_id)
                 .bind(mark_type_int)
@@ -634,13 +634,13 @@ impl OperationStore {
 
     /// 追加事件到操作历史。operator_id 由领域侧从 metadata 注入传入（proto Event 无此字段）。
     ///
-    /// 幂等：一行的自然身份是（租户，会话，seq，消息）——操作事件在事件流里以（租户，会话，seq）为键，
+    /// 幂等：一行的自然身份是（应用，会话，seq，消息）——操作事件在事件流里以（应用，会话，seq）为键，
     /// 已读回执一个事件对应多条消息。各 handler 先记操作历史、再写事件流，写事件流失败后的重投会再走到
     /// 这里，唯一索引 `idx_message_operation_history_event_identity`（initial/schema.sql）让重复的一行不再写入。
     /// 没有会话 ID 的事件不落事件流，也没有身份可判重，两列记 NULL（与迁移前的存量行一样不受约束）。
     pub async fn append_event(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         message_id: &str,
         event: &Event,
         operator_id: &str,
@@ -660,15 +660,15 @@ impl OperationStore {
         let inserted = sqlx::query(
             r#"
             INSERT INTO message_operation_history (
-                tenant_id, message_id, operation_type, operator_id, target_user_id,
+                app_id, message_id, operation_type, operator_id, target_user_id,
                 operation_data, timestamp, metadata, conversation_id, seq
             )
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-            ON CONFLICT (tenant_id, conversation_id, seq, message_id) WHERE seq IS NOT NULL
+            ON CONFLICT (app_id, conversation_id, seq, message_id) WHERE seq IS NOT NULL
             DO NOTHING
             "#,
         )
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(message_id)
         .bind(operation_type_name(event.r#type))
         .bind(operator_id)
@@ -683,7 +683,7 @@ impl OperationStore {
 
         if inserted.rows_affected() == 0 {
             tracing::debug!(
-                tenant_id,
+                app_id,
                 message_id,
                 conversation_id = conversation_id.unwrap_or_default(),
                 seq = seq.unwrap_or_default(),
@@ -710,16 +710,16 @@ fn operation_history_identity(event: &Event) -> (Option<&str>, Option<i64>) {
 
 async fn next_edit_version(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    tenant_id: &str,
+    app_id: &str,
     real_server_id: &str,
 ) -> Result<i32> {
     let next_version_row = sqlx::query_scalar::<_, i32>(
         r#"
         SELECT COALESCE(MAX(edit_version), 0) + 1 FROM message_edit_history
-        WHERE tenant_id = $1 AND message_id = $2
+        WHERE app_id = $1 AND message_id = $2
         "#,
     )
-    .bind(tenant_id)
+    .bind(app_id)
     .bind(real_server_id)
     .fetch_optional(&mut **tx)
     .await?;

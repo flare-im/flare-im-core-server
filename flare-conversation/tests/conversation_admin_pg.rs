@@ -1,4 +1,4 @@
-//! 管理员只读仓储的真库校验：按租户翻页、游标稳定、NULL 时间列、跨租户隔离、成员分页。
+//! 管理员只读仓储的真库校验：按应用翻页、游标稳定、NULL 时间列、跨应用隔离、成员分页。
 //!
 //! 需要 `FLARE_CORE_CONVERSATION_TEST_DATABASE_URL`（任意可建 schema 的 PostgreSQL）。用例标了
 //! `#[ignore]`：默认的 `cargo test` 只记为 ignored，`-- --ignored` 显式运行时变量必须已设置，
@@ -65,9 +65,9 @@ async fn isolated_schema(url: &str) -> (PgPool, PgPool, String) {
     let baseline = initial_schema();
     let ddl = [
         create_table(&baseline, "conversations"),
-        baseline_line(&baseline, "idx_conversations_tenant_updated ON"),
+        baseline_line(&baseline, "idx_conversations_app_updated ON"),
         create_table(&baseline, "conversation_participants"),
-        baseline_line(&baseline, "idx_conversation_participants_tenant_conv ON"),
+        baseline_line(&baseline, "idx_conversation_participants_app_conv ON"),
         baseline_line(&baseline, "idx_conversation_participants_conv_joined ON"),
     ]
     .join("\n");
@@ -92,17 +92,17 @@ fn at(seconds: i64) -> DateTime<Utc> {
 
 async fn conversation(
     pool: &PgPool,
-    tenant: &str,
+    app: &str,
     id: &str,
     updated_at: Option<DateTime<Utc>>,
     state: &str,
 ) {
     sqlx::query(
-        "INSERT INTO conversations (tenant_id, conversation_id, conversation_type, display_name, \
+        "INSERT INTO conversations (app_id, conversation_id, conversation_type, display_name, \
          lifecycle_state, attributes, created_at, updated_at) \
          VALUES ($1, $2, 2, $3, $4, '{\"k\": 1}'::jsonb, $5, $6)",
     )
-    .bind(tenant)
+    .bind(app)
     .bind(id)
     .bind(format!("name-{id}"))
     .bind(state)
@@ -115,17 +115,17 @@ async fn conversation(
 
 async fn member(
     pool: &PgPool,
-    tenant: &str,
+    app: &str,
     conversation: &str,
     user: &str,
     joined_at: Option<DateTime<Utc>>,
     removed: bool,
 ) {
     sqlx::query(
-        "INSERT INTO conversation_participants (tenant_id, conversation_id, user_id, joined_at, \
+        "INSERT INTO conversation_participants (app_id, conversation_id, user_id, joined_at, \
          nickname, is_deleted, quit_at) VALUES ($1, $2, $3, $4, $5, $6, $7)",
     )
-    .bind(tenant)
+    .bind(app)
     .bind(conversation)
     .bind(user)
     .bind(joined_at)
@@ -139,25 +139,25 @@ async fn member(
 
 #[tokio::test]
 #[ignore = "requires FLARE_CORE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
-async fn admin_repository_pages_by_tenant_and_isolates_other_tenants() {
+async fn admin_repository_pages_by_app_and_isolates_other_apps() {
     let url = std::env::var(ENV_DATABASE_URL)
         .unwrap_or_else(|_| panic!("set {ENV_DATABASE_URL} to a disposable PostgreSQL instance"));
     let (admin, pool, schema) = isolated_schema(&url).await;
     let pool_arc = Arc::new(pool.clone());
     let repo = PostgresConversationAdminRepository::new(pool_arc);
 
-    // tenant-a：c1..c5，其中 c2/c3 同一 updated_at（按 id 倒序决胜），c0 的 updated_at 为 NULL，
-    // c9 已删除；tenant-b 有更新的 cb 与同名 c1，都不能出现在 tenant-a 的结果里。
-    conversation(&pool, "tenant-a", "c0", None, "active").await;
-    conversation(&pool, "tenant-a", "c00", None, "active").await;
-    conversation(&pool, "tenant-a", "c1", Some(at(10)), "active").await;
-    conversation(&pool, "tenant-a", "c2", Some(at(20)), "active").await;
-    conversation(&pool, "tenant-a", "c3", Some(at(20)), "archived").await;
-    conversation(&pool, "tenant-a", "c4", Some(at(30)), "active").await;
-    conversation(&pool, "tenant-a", "c5", Some(at(40)), "active").await;
-    conversation(&pool, "tenant-a", "c9", Some(at(50)), "deleted").await;
-    conversation(&pool, "tenant-b", "cb", Some(at(60)), "active").await;
-    conversation(&pool, "tenant-b", "c1", Some(at(70)), "active").await;
+    // app-a：c1..c5，其中 c2/c3 同一 updated_at（按 id 倒序决胜），c0 的 updated_at 为 NULL，
+    // c9 已删除；app-b 有更新的 cb 与同名 c1，都不能出现在 app-a 的结果里。
+    conversation(&pool, "app-a", "c0", None, "active").await;
+    conversation(&pool, "app-a", "c00", None, "active").await;
+    conversation(&pool, "app-a", "c1", Some(at(10)), "active").await;
+    conversation(&pool, "app-a", "c2", Some(at(20)), "active").await;
+    conversation(&pool, "app-a", "c3", Some(at(20)), "archived").await;
+    conversation(&pool, "app-a", "c4", Some(at(30)), "active").await;
+    conversation(&pool, "app-a", "c5", Some(at(40)), "active").await;
+    conversation(&pool, "app-a", "c9", Some(at(50)), "deleted").await;
+    conversation(&pool, "app-b", "cb", Some(at(60)), "active").await;
+    conversation(&pool, "app-b", "c1", Some(at(70)), "active").await;
 
     // 页大小 1 与 2 各翻一遍：页边界分别落在 NULL 行与同刻并列行上。
     for (page_size, expected_pages) in [(2, 4), (1, 7)] {
@@ -166,7 +166,7 @@ async fn admin_repository_pages_by_tenant_and_isolates_other_tenants() {
         let mut pages = 0;
         loop {
             let page = repo
-                .admin_list_conversations("tenant-a", cursor.as_deref(), page_size, false)
+                .admin_list_conversations("app-a", cursor.as_deref(), page_size, false)
                 .await
                 .unwrap();
             pages += 1;
@@ -179,7 +179,7 @@ async fn admin_repository_pages_by_tenant_and_isolates_other_tenants() {
             assert!(
                 page.conversations
                     .iter()
-                    .all(|c| c.conversation.tenant_id == "tenant-a")
+                    .all(|c| c.conversation.app_id == "app-a")
             );
             if !page.has_more {
                 assert!(page.next_cursor.is_none());
@@ -198,15 +198,15 @@ async fn admin_repository_pages_by_tenant_and_isolates_other_tenants() {
     }
 
     let with_deleted = repo
-        .admin_list_conversations("tenant-a", None, 0, true)
+        .admin_list_conversations("app-a", None, 0, true)
         .await
         .unwrap();
     assert_eq!(with_deleted.conversations.len(), 8);
     assert!(!with_deleted.has_more);
 
-    // 跨租户：同名 c1 读到的是本租户那一行；别的租户独有的会话读不到。
+    // 跨应用：同名 c1 读到的是本应用那一行；别的应用独有的会话读不到。
     let c1 = repo
-        .admin_get_conversation("tenant-a", "c1")
+        .admin_get_conversation("app-a", "c1")
         .await
         .unwrap()
         .unwrap();
@@ -217,41 +217,41 @@ async fn admin_repository_pages_by_tenant_and_isolates_other_tenants() {
         Some("1")
     );
     assert!(
-        repo.admin_get_conversation("tenant-a", "cb")
+        repo.admin_get_conversation("app-a", "cb")
             .await
             .unwrap()
             .is_none()
     );
     assert!(
-        repo.admin_list_participants("tenant-a", "cb", None, 10, false)
+        repo.admin_list_participants("app-a", "cb", None, 10, false)
             .await
             .unwrap()
             .is_none()
     );
 
-    // 成员：6 个有效（其中 2 个 joined_at 为 NULL）+ 1 个已退出；tenant-b 同名会话的成员不串过来。
+    // 成员：6 个有效（其中 2 个 joined_at 为 NULL）+ 1 个已退出；app-b 同名会话的成员不串过来。
     for (user, second) in [
         ("u1", Some(1)),
         ("u2", Some(2)),
         ("u3", Some(2)),
         ("u4", Some(3)),
     ] {
-        member(&pool, "tenant-a", "c1", user, second.map(at), false).await;
+        member(&pool, "app-a", "c1", user, second.map(at), false).await;
     }
-    member(&pool, "tenant-a", "c1", "u0", None, false).await;
-    member(&pool, "tenant-a", "c1", "u00", None, false).await;
-    member(&pool, "tenant-a", "c1", "gone", Some(at(4)), true).await;
-    member(&pool, "tenant-b", "c1", "outsider", Some(at(0)), false).await;
+    member(&pool, "app-a", "c1", "u0", None, false).await;
+    member(&pool, "app-a", "c1", "u00", None, false).await;
+    member(&pool, "app-a", "c1", "gone", Some(at(4)), true).await;
+    member(&pool, "app-b", "c1", "outsider", Some(at(0)), false).await;
 
     let count = repo
-        .admin_get_conversation("tenant-a", "c1")
+        .admin_get_conversation("app-a", "c1")
         .await
         .unwrap()
         .unwrap()
         .member_count;
     assert_eq!(count, 6);
     let listed = repo
-        .admin_list_conversations("tenant-a", None, 50, false)
+        .admin_list_conversations("app-a", None, 50, false)
         .await
         .unwrap();
     let listed_c1 = listed
@@ -266,7 +266,7 @@ async fn admin_repository_pages_by_tenant_and_isolates_other_tenants() {
         let mut cursor: Option<String> = None;
         loop {
             let page = repo
-                .admin_list_participants("tenant-a", "c1", cursor.as_deref(), page_size, false)
+                .admin_list_participants("app-a", "c1", cursor.as_deref(), page_size, false)
                 .await
                 .unwrap()
                 .unwrap();
@@ -292,7 +292,7 @@ async fn admin_repository_pages_by_tenant_and_isolates_other_tenants() {
     }
 
     let all = repo
-        .admin_list_participants("tenant-a", "c1", None, 0, true)
+        .admin_list_participants("app-a", "c1", None, 0, true)
         .await
         .unwrap()
         .unwrap();
@@ -301,12 +301,12 @@ async fn admin_repository_pages_by_tenant_and_isolates_other_tenants() {
 
     // 损坏的游标报参数错误，不退回首页。
     let error = repo
-        .admin_list_conversations("tenant-a", Some("c1:not-a-time:c1"), 2, false)
+        .admin_list_conversations("app-a", Some("c1:not-a-time:c1"), 2, false)
         .await
         .unwrap_err();
     assert_eq!(error.code(), Some(ErrorCode::InvalidParameter));
     let error = repo
-        .admin_list_participants("tenant-a", "c1", Some("k:1:2:3:u1"), 2, false)
+        .admin_list_participants("app-a", "c1", Some("k:1:2:3:u1"), 2, false)
         .await
         .unwrap_err();
     assert_eq!(error.code(), Some(ErrorCode::InvalidParameter));

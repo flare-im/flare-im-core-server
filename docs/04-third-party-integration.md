@@ -19,7 +19,7 @@
 
 | 场景 | 推荐协议 | 推荐服务/入口 | 说明 |
 |------|----------|---------------|------|
-| 高频服务端发消息、系统消息、业务事件 | typed gRPC | `MessageSendService` / `MessageEventService` / `MessageActionService` | 可信内网低开销调用，metadata 明确透传租户、用户和 trace。 |
+| 高频服务端发消息、系统消息、业务事件 | typed gRPC | `MessageSendService` / `MessageEventService` / `MessageActionService` | 可信内网低开销调用，metadata 明确透传应用、用户和 trace。 |
 | 好友、群、成员变更同步到 Core | typed gRPC | `ConversationManageService` / `MessageEventService.ExecuteEvent` | 业务系统 Bridge 推荐直接调用 typed gRPC。 |
 | 发信前权限、风控、黑名单、禁言校验 | gRPC Hook | `PreSend` Hook | 主链门禁必须短超时、fail-fast，并通过服务发现或固定 endpoint 管理。 |
 | 发送后审计、BI、送达分析 | MQ consumer | 消息主流事件 | 旁路能力走事件，不进发送路径 |
@@ -34,7 +34,7 @@ HTTP/Gateway 推荐 header：
 
 ```http
 Authorization: Bearer <access_token>
-x-tenant-id: tenant-1
+x-app-id: app-1
 x-request-id: req-or-idempotency-key
 x-trace-id: trace-id
 x-device-id: device-1
@@ -44,8 +44,8 @@ x-app-id: app-1
 规则：
 
 - Gateway 只消费认证 provider 返回的 principal。
-- 请求体中的 `sender_id`、`tenant_id` 不能覆盖认证身份。
-- 下游 gRPC metadata 必须携带 `x-tenant-id`、`x-user-id`、`x-request-id`、`x-trace-id`。
+- 请求体中的 `sender_id`、`app_id` 不能覆盖认证身份。
+- 下游 gRPC metadata 必须携带 `x-app-id`、`x-user-id`、`x-request-id`、`x-trace-id`。
 - Admin 写操作必须携带 `x-actor-id` 和 `x-audit-reason`。
 
 ## 幂等要求
@@ -64,7 +64,7 @@ HTTP 发送（`POST /api/v1/messages/send`）的调用方应在请求体里自�
 - 成功应答的 `data.client_msg_id`。
 - 失败应答（400、403、404、422、500、503）在统一错误体顶层多一个可选字段 `client_msg_id`，其余字段不变。
 
-收到 503 `SERVICE_UNAVAILABLE` 这类可重试的失败后，带这个值退避重试，摄入侧按它去重。重试时请求体仍不带 `client_msg_id`，网关会再生成一个新值，Core 会把它当成另一条消息。在进入发送处理之前就被网关拒绝的请求（未认证 401、网关租户准入的 403、限流 429、请求体不是合法 JSON 的 400）没有到达摄入侧，应答不带该字段，换新值重发也不会重复。
+收到 503 `SERVICE_UNAVAILABLE` 这类可重试的失败后，带这个值退避重试，摄入侧按它去重。重试时请求体仍不带 `client_msg_id`，网关会再生成一个新值，Core 会把它当成另一条消息。在进入发送处理之前就被网关拒绝的请求（未认证 401、网关应用准入的 403、限流 429、请求体不是合法 JSON 的 400）没有到达摄入侧，应答不带该字段，换新值重发也不会重复。
 
 ## HTTP API
 
@@ -93,7 +93,7 @@ HTTP API 是公开 facade，不是生产主链高频调用的首选。业务系�
 ```bash
 curl -X POST "http://127.0.0.1:50050/api/v1/messages/send" \
   -H "Authorization: Bearer $TOKEN" \
-  -H "x-tenant-id: tenant-1" \
+  -H "x-app-id: app-1" \
   -H "x-request-id: req-10001" \
   -H "Content-Type: application/json" \
   -d '{
@@ -148,7 +148,7 @@ HTTP facade 只开放 `EVENT_CUSTOM` 的薄封装，适合低频业务状态变�
 ```bash
 curl -X POST "http://127.0.0.1:50050/api/v1/messages/events/custom" \
   -H "Authorization: Bearer $TOKEN" \
-  -H "x-tenant-id: tenant-1" \
+  -H "x-app-id: app-1" \
   -H "x-request-id: req-10002" \
   -H "Content-Type: application/json" \
   -d '{
@@ -172,7 +172,7 @@ curl -X POST "http://127.0.0.1:50050/api/v1/messages/events/custom" \
 ```bash
 curl "http://127.0.0.1:50050/api/v1/conversations?limit=20" \
   -H "Authorization: Bearer $TOKEN" \
-  -H "x-tenant-id: tenant-1"
+  -H "x-app-id: app-1"
 ```
 
 ### 查询成员
@@ -180,7 +180,7 @@ curl "http://127.0.0.1:50050/api/v1/conversations?limit=20" \
 ```bash
 curl "http://127.0.0.1:50050/api/v1/conversations/participants?conversation_id=group:g1&limit=100" \
   -H "Authorization: Bearer $TOKEN" \
-  -H "x-tenant-id: tenant-1"
+  -H "x-app-id: app-1"
 ```
 
 ### 查询在线状态
@@ -188,7 +188,7 @@ curl "http://127.0.0.1:50050/api/v1/conversations/participants?conversation_id=g
 ```bash
 curl "http://127.0.0.1:50050/api/v1/presence/users/alice" \
   -H "Authorization: Bearer $TOKEN" \
-  -H "x-tenant-id: tenant-1"
+  -H "x-app-id: app-1"
 ```
 
 ## 内部 gRPC
@@ -210,7 +210,7 @@ curl "http://127.0.0.1:50050/api/v1/presence/users/alice" \
 内部 gRPC 要求：
 
 - 使用内网或 mTLS/service token。
-- metadata 透传 `x-tenant-id`、`x-user-id`、`x-request-id`、`x-trace-id`。
+- metadata 透传 `x-app-id`、`x-user-id`、`x-request-id`、`x-trace-id`。
 - 外部三方不建议直接暴露内部 gRPC，优先使用 HTTP API 或专门 gRPC facade。
 - 高频写路径优先使用 typed gRPC，避免 HTTP JSON facade 的额外转换和合同漂移。
 
@@ -252,7 +252,7 @@ timeout_ms = 500
 require_success = true
 
 [pre_send.selector]
-# tenants 省略或为空 = 匹配所有租户；只对部分租户生效时写 tenants = ["tenant-a", "tenant-b"]
+# apps 省略或为空 = 匹配所有应用；只对部分应用生效时写 apps = ["app-a", "app-b"]
 conversation_types = ["single", "group"]
 message_types = ["text", "image", "custom"]
 
@@ -314,7 +314,7 @@ Core 需要业务系统提供：
 
 文件/图片/视频建议流程：
 
-1. 调用 direct upload API（`/api/v1/medias/uploads/*`）获取上传凭证。`/api/v1/medias/upload-url` 只返回调用方租户下的对象位置，不签名、不登记元数据，不能用于上传。
+1. 调用 direct upload API（`/api/v1/medias/uploads/*`）获取上传凭证。`/api/v1/medias/upload-url` 只返回调用方应用下的对象位置，不签名、不登记元数据，不能用于上传。
 2. 客户端或业务服务上传对象。
 3. 调用 create reference 建立业务引用。
 4. 发送 `IMAGE`、`VIDEO`、`FILE` 或 `CUSTOM` 消息，引用 media file id。
@@ -325,7 +325,7 @@ Core 需要业务系统提供：
 - 是否明确接入入口：SDK、HTTP、Admin、内部 gRPC、Hook、Capability。
 - 主链业务 Hook 是否使用 gRPC transport。
 - 高频业务服务到 Core 的调用是否使用 typed gRPC。
-- 是否有可信身份和租户上下文。
+- 是否有可信身份和应用上下文。
 - 是否所有写请求都有稳定 `client_msg_id` 或 idempotency key。
 - 是否区分持久消息和临时通知。
 - 是否把好友/群/权限放在业务系统，而不是 Core。

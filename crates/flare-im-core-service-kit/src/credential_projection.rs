@@ -62,7 +62,7 @@ impl LocalCredentialReader for PostgresCredentialReader {
         };
         let invalid = |_| CredentialReadError::InvalidProjection;
         let app_id: String = row.try_get("app_id").map_err(invalid)?;
-        if app_id != flare_im_core_contracts::tenant::normalize_tenant_id(&app_id) {
+        if app_id != flare_im_core_contracts::app::normalize_app_id(&app_id) {
             return Err(CredentialReadError::InvalidProjection);
         }
         let version: i64 = row.try_get("version").map_err(invalid)?;

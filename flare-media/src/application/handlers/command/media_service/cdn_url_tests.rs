@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 const SIGNED_ORIGIN: &str = "https://edge.test/flare-media";
 
-/// 私有桶：`put_object` 返回租户前缀 key，预签名给出指向对外端点的绝对地址。
+/// 私有桶：`put_object` 返回应用前缀 key，预签名给出指向对外端点的绝对地址。
 struct SignedBucket;
 
 #[async_trait::async_trait]
@@ -15,7 +15,7 @@ impl MediaObjectRepository for SignedBucket {
     async fn put_object(&self, context: &UploadContext<'_>) -> Result<String> {
         Ok(format!(
             "{}/media/documents/{}.txt",
-            context.tenant_id, context.file_id
+            context.app_id, context.file_id
         ))
     }
     async fn delete_object(&self, _object_path: &str) -> Result<()> {
@@ -84,7 +84,7 @@ impl Fixture {
             .store_media_file(
                 ctx,
                 UploadContext {
-                    tenant_id: "tenant-a",
+                    app_id: "app-a",
                     file_id,
                     file_name: "note.txt",
                     mime_type: "text/plain",
@@ -110,7 +110,7 @@ impl Drop for Fixture {
 }
 
 fn owner() -> Context {
-    super::isolation_tests::ctx("tenant-a", "owner")
+    super::isolation_tests::ctx("app-a", "owner")
 }
 
 fn assert_signed(url: &str, key: &str) {
@@ -128,7 +128,7 @@ async fn blank_cdn_base_never_yields_a_relative_cdn_url() {
         let f = Fixture::new(Some(blank));
         let saved = f.upload(&owner(), "blank-cdn").await;
         let key = saved.storage_path().expect("object key").to_string();
-        assert_eq!(key, "tenant-a/media/documents/blank-cdn.txt");
+        assert_eq!(key, "app-a/media/documents/blank-cdn.txt");
         assert_eq!(saved.cdn_url, "", "persisted cdn_url for base {blank:?}");
 
         let presigned = f

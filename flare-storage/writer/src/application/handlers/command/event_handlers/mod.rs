@@ -18,7 +18,7 @@ mod recall;
 mod unmark;
 mod unpin;
 
-/// 事件应用上下文（只读依赖 + 租户/会话标识）
+/// 事件应用上下文（只读依赖 + 应用/会话标识）
 pub struct EventContext<'a, A, E>
 where
     A: ArchiveStoreRepository + Send + Sync,
@@ -27,7 +27,7 @@ where
     pub repo: &'a A,
     pub stream: Option<&'a E>,
     pub ctx: &'a Ctx,
-    pub tenant_id: &'a str,
+    pub app_id: &'a str,
     pub conversation_id: &'a str,
 }
 
@@ -37,7 +37,7 @@ where
 pub(crate) fn stream_append_failure(event: &Event, error: FlareError) -> FlareError {
     if error.code() == Some(ErrorCode::HttpConflict) {
         tracing::warn!(
-            tenant_id = %event.tenant_id,
+            app_id = %event.app_id,
             conversation_id = %event.conversation_id,
             seq = event.seq,
             new_type = ?event.r#type,
@@ -63,7 +63,7 @@ where
     E: EventStreamRepository + Send + Sync,
 {
     ctx.repo
-        .append_event(ctx.ctx, ctx.tenant_id, message_id, event)
+        .append_event(ctx.ctx, ctx.app_id, message_id, event)
         .await
         .map_err(|e| map_infra_error(e, ErrorCode::DatabaseError, "Database operation failed"))?;
     if let Some(stream) = ctx.stream {
@@ -148,7 +148,7 @@ mod tests {
         async fn append_event(
             &self,
             _ctx: &Ctx,
-            _tenant_id: &str,
+            _app_id: &str,
             _message_id: &str,
             _event: &Event,
         ) -> AnyhowResult<()> {
@@ -181,7 +181,7 @@ mod tests {
         async fn append_event_to_stream(&self, _ctx: &Ctx, _event: &Event) -> AnyhowResult<()> {
             Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::HttpConflict,
-                "event stream conflict tenant_id=tenant-a conversation_id=conversation-a seq=2 existing_type=8 new_type=2"
+                "event stream conflict app_id=app-a conversation_id=conversation-a seq=2 existing_type=8 new_type=2"
             ))
         }
 
@@ -195,12 +195,12 @@ mod tests {
     }
 
     fn test_ctx() -> Ctx {
-        Arc::new(Context::with_request_id("req-operation-stream-test").with_tenant_id("tenant-a"))
+        Arc::new(Context::with_request_id("req-operation-stream-test").with_app_id("app-a"))
     }
 
     fn operation_event() -> Event {
         Event {
-            tenant_id: "tenant-a".to_string(),
+            app_id: "app-a".to_string(),
             conversation_id: "conversation-a".to_string(),
             seq: 2,
             r#type: EventType::MessageRecall,
@@ -221,7 +221,7 @@ mod tests {
             repo: &repo,
             stream: Some(&stream),
             ctx: &ctx,
-            tenant_id: "tenant-a",
+            app_id: "app-a",
             conversation_id: "conversation-a",
         };
 
@@ -248,7 +248,7 @@ mod tests {
             repo: &repo,
             stream: Some(&stream),
             ctx: &ctx,
-            tenant_id: "tenant-a",
+            app_id: "app-a",
             conversation_id: "conversation-a",
         };
 

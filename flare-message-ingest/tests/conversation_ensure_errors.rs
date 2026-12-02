@@ -23,7 +23,7 @@ fn group_request() -> ConversationEnsureRequest {
         business_type: String::new(),
         participants: vec!["u1".to_string(), "u2".to_string()],
         stored_channel_id: "grp-1".to_string(),
-        tenant_id: "tenant-a".to_string(),
+        app_id: "app-a".to_string(),
     }
 }
 
@@ -37,7 +37,7 @@ async fn sync_ensure_timeout_is_retryable_unavailable() {
     let channel = tonic::transport::Endpoint::from_shared(format!("http://{address}"))
         .expect("endpoint")
         .connect_lazy();
-    let ctx: Ctx = Arc::new(Context::with_request_id("req").with_tenant_id("tenant-a"));
+    let ctx: Ctx = Arc::new(Context::with_request_id("req").with_app_id("app-a"));
     for cache_capacity in [100, 0] {
         let service = ConversationEnsureService::with_cache(
             Some(Arc::new(ConversationClient::new(channel.clone()))),
@@ -76,7 +76,7 @@ async fn sync_ensure_timeout_is_retryable_unavailable() {
 /// 同步模式没配会话仓储仍是不可重试的配置错误（INTERNAL，网关 500），不因上面的改动变成 503。
 #[tokio::test]
 async fn sync_ensure_without_a_repository_is_a_configuration_error() {
-    let ctx: Ctx = Arc::new(Context::with_request_id("req").with_tenant_id("tenant-a"));
+    let ctx: Ctx = Arc::new(Context::with_request_id("req").with_app_id("app-a"));
     for cache_capacity in [100, 0] {
         let service = ConversationEnsureService::with_cache(
             None,

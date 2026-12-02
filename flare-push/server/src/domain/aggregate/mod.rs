@@ -14,7 +14,7 @@ pub use gate_override::GateOverride;
 pub use notify_gate::{
     BadgeBase, BadgeChange, BadgeValue, DelayedAlert, DeviceProfile, DeviceRecord, DeviceSignals,
     DueClaim, DueEntry, DueKind, GateDevice, GateSlotKey, GateSnapshot, GateStoreOrigin,
-    NotifyPolicy, SlotMessage, SlotRecord, SlotSide, TenantNotifyPolicy, kind_code, kind_of_code,
+    NotifyPolicy, SlotMessage, SlotRecord, SlotSide, AppNotifyPolicy, kind_code, kind_of_code,
     raw_version, tier_code, tier_of_code,
 };
 pub use notify_wave::{

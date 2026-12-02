@@ -1,5 +1,5 @@
 //! [`MessageTargetRepository`] over Storage Reader, read as the Orchestrator itself: a Cell-signed
-//! `Service` context for the event's tenant, which Reader admits for these lookups only
+//! `Service` context for the event's app, which Reader admits for these lookups only
 //! (`MESSAGE_OPERATION_READERS`). One message is `GetMessage`; a batch whose conversations are all
 //! that is needed (a read receipt's messages) is one `StorageMessageLookupService.LocateMessages`.
 //! Nothing the caller sent names the identity of the read.
@@ -43,17 +43,17 @@ fn unavailable(details: &str) -> FlareError {
 }
 
 impl StorageReaderMessageTargets {
-    /// `payload` as a request signed as the Orchestrator for `tenant_id`.
+    /// `payload` as a request signed as the Orchestrator for `app_id`.
     fn signed_request<T>(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         payload: T,
     ) -> Result<tonic::Request<T>> {
         let token = flare_im_core_service_kit::signed_read::sign_service_read(
             &self.signer,
             flare_im_core_contracts::service_names::ORCHESTRATOR,
-            tenant_id,
+            app_id,
             ctx.request_id(),
         )?;
         let mut request = tonic::Request::new(payload);
@@ -69,12 +69,12 @@ impl MessageTargetRepository for StorageReaderMessageTargets {
     async fn message(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         server_msg_id: &str,
     ) -> Result<Option<Message>> {
         let request = self.signed_request(
             ctx,
-            tenant_id,
+            app_id,
             GetMessageRequest {
                 message_id: server_msg_id.to_owned(),
             },
@@ -94,7 +94,7 @@ impl MessageTargetRepository for StorageReaderMessageTargets {
     async fn conversations_of(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         server_msg_ids: &[String],
     ) -> Result<HashMap<String, String>> {
         if server_msg_ids.is_empty() {
@@ -102,7 +102,7 @@ impl MessageTargetRepository for StorageReaderMessageTargets {
         }
         let request = self.signed_request(
             ctx,
-            tenant_id,
+            app_id,
             LocateMessagesRequest {
                 server_msg_ids: server_msg_ids.to_vec(),
             },
@@ -135,7 +135,7 @@ mod tests {
 
     use super::*;
 
-    /// Who asked (actor type, actor, tenant) for which ids.
+    /// Who asked (actor type, actor, app) for which ids.
     type Asked = (
         flare_im_server_runtime::SignedActorType,
         String,
@@ -166,7 +166,7 @@ mod tests {
             self.seen.lock().unwrap().push((
                 claims.actor_type,
                 claims.actor_id,
-                claims.tenant_id,
+                claims.app_id,
                 ids.clone(),
             ));
             if ids.iter().any(|id| id == "broken") {
@@ -192,7 +192,7 @@ mod tests {
     }
 
     /// A receipt's messages are located in one call signed as the Orchestrator for the event's
-    /// tenant; ids not stored are absent; an outage is retryable; nothing is asked for no ids.
+    /// app; ids not stored are absent; an outage is retryable; nothing is asked for no ids.
     #[tokio::test]
     async fn a_batch_is_located_in_one_signed_call() {
         use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
@@ -222,13 +222,13 @@ mod tests {
         let targets = StorageReaderMessageTargets::new(channel, signer);
         let caller: Ctx = Arc::new(
             flare_im_server_runtime::Context::with_request_id("req")
-                .with_tenant_id("tenant-a")
+                .with_app_id("app-a")
                 .with_user_id("mallory"),
         );
         let ids = |ids: &[&str]| ids.iter().map(|id| id.to_string()).collect::<Vec<_>>();
 
         let located = targets
-            .conversations_of(&caller, "tenant-a", &ids(&["m-here", "m-there", "ghost"]))
+            .conversations_of(&caller, "app-a", &ids(&["m-here", "m-there", "ghost"]))
             .await
             .unwrap();
         assert_eq!(
@@ -239,13 +239,13 @@ mod tests {
             ])
         );
         let error = targets
-            .conversations_of(&caller, "tenant-a", &ids(&["broken"]))
+            .conversations_of(&caller, "app-a", &ids(&["broken"]))
             .await
             .unwrap_err();
         assert_eq!(error.code(), Some(ErrorCode::ServiceUnavailable));
         assert!(
             targets
-                .conversations_of(&caller, "tenant-a", &[])
+                .conversations_of(&caller, "app-a", &[])
                 .await
                 .unwrap()
                 .is_empty()
@@ -254,13 +254,13 @@ mod tests {
         let seen = fake.seen.lock().unwrap().clone();
         assert_eq!(seen.len(), 2, "one call per batch, none for no ids");
         assert_eq!(seen[0].3, ids(&["m-here", "m-there", "ghost"]));
-        for (actor_type, actor, tenant, _) in &seen {
+        for (actor_type, actor, app, _) in &seen {
             assert_eq!(
                 *actor_type,
                 flare_im_server_runtime::SignedActorType::Service
             );
             assert_eq!(actor, flare_im_core_contracts::service_names::ORCHESTRATOR);
-            assert_eq!(tenant, "tenant-a");
+            assert_eq!(app, "app-a");
         }
     }
 }

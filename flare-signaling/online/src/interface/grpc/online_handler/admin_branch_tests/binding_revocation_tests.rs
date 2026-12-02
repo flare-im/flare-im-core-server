@@ -5,13 +5,13 @@ use super::kicks_tests::kick_device_req;
 use super::*;
 
 pub(super) fn revocation_target(
-    tenant: &str,
+    app: &str,
     user: &str,
     device: Option<&str>,
     reason: BindingRevocationReason,
 ) -> RevocationTarget {
     (
-        tenant.to_string(),
+        app.to_string(),
         user.to_string(),
         device.map(str::to_string),
         reason,
@@ -23,7 +23,7 @@ pub(super) fn revocation_target(
 pub(super) struct RecordedRevocations(Mutex<Vec<BindingRevocation>>);
 
 impl RecordedRevocations {
-    /// 各条请求针对谁，按 (租户, 用户, 设备) 排序。
+    /// 各条请求针对谁，按 (应用, 用户, 设备) 排序。
     pub(super) fn targets(&self) -> Vec<RevocationTarget> {
         let mut targets: Vec<RevocationTarget> = self
             .0
@@ -32,7 +32,7 @@ impl RecordedRevocations {
             .iter()
             .map(|r| {
                 (
-                    r.tenant_id.clone(),
+                    r.app_id.clone(),
                     r.user_id.clone(),
                     r.device_id.clone(),
                     r.reason,
@@ -62,7 +62,7 @@ impl BindingRevocationSink for RecordedRevocations {
 
 /// 带吊销出口与用户上下文验证的 handler。
 pub(super) fn revoking_handler(
-    repo: Arc<TenantSessions>,
+    repo: Arc<AppSessions>,
     revocations: &Arc<RecordedRevocations>,
 ) -> Handler {
     let verifier = SignedContextVerifier::from_public_key(&pem(GATEWAY_KEY).1).unwrap();
@@ -86,7 +86,7 @@ pub(super) async fn kick_rpcs_revoke_the_push_bindings_of_the_kicked_device() {
     let before_ms = chrono::Utc::now().timestamp_millis();
     assert!(
         online
-            .handle_kick_device(staff(kick_device_req("u1", "a1"), "tenant-a", USERS_KICK))
+            .handle_kick_device(staff(kick_device_req("u1", "a1"), "app-a", USERS_KICK))
             .await
             .unwrap()
             .into_inner()
@@ -96,7 +96,7 @@ pub(super) async fn kick_rpcs_revoke_the_push_bindings_of_the_kicked_device() {
         online
             .handle_self_kick_device(user_ctx(
                 kick_device_req("u1", "b1"),
-                "tenant-b",
+                "app-b",
                 "u1",
                 "physical-b2"
             ))
@@ -106,12 +106,12 @@ pub(super) async fn kick_rpcs_revoke_the_push_bindings_of_the_kicked_device() {
             .success
     );
     let after_ms = chrono::Utc::now().timestamp_millis();
-    // u1 在 tenant-b 的另一台设备自己登出。
+    // u1 在 app-b 的另一台设备自己登出。
     let session = repo
         .sessions
         .lock()
         .unwrap()
-        .get(&("tenant-b".to_string(), "u1".to_string()))
+        .get(&("app-b".to_string(), "u1".to_string()))
         .and_then(|list| list.iter().find(|c| c.device_id().as_str() == "b2"))
         .map(|c| c.id().as_str().to_string())
         .unwrap();
@@ -122,7 +122,7 @@ pub(super) async fn kick_rpcs_revoke_the_push_bindings_of_the_kicked_device() {
                     user_id: "u1".to_string(),
                     conversation_id: session,
                 },
-                "tenant-b",
+                "app-b",
                 "u1",
                 "physical-b2"
             ))
@@ -131,19 +131,19 @@ pub(super) async fn kick_rpcs_revoke_the_push_bindings_of_the_kicked_device() {
             .into_inner()
             .success
     );
-    assert!(repo.devices("tenant-b", "u1").is_empty());
+    assert!(repo.devices("app-b", "u1").is_empty());
 
     assert_eq!(
         revocations.targets(),
         vec![
             revocation_target(
-                "tenant-a",
+                "app-a",
                 "u1",
                 Some("a1"),
                 BindingRevocationReason::Kicked
             ),
             revocation_target(
-                "tenant-b",
+                "app-b",
                 "u1",
                 Some("b1"),
                 BindingRevocationReason::Kicked
@@ -169,7 +169,7 @@ pub(super) async fn kick_rpcs_revoke_the_bindings_of_a_named_device_that_is_not_
         online
             .handle_kick_device(staff(
                 kick_device_req("u1", "parked-a"),
-                "tenant-a",
+                "app-a",
                 USERS_KICK
             ))
             .await
@@ -179,7 +179,7 @@ pub(super) async fn kick_rpcs_revoke_the_bindings_of_a_named_device_that_is_not_
         online
             .handle_self_kick_device(user_ctx(
                 kick_device_req("u1", "parked-b"),
-                "tenant-b",
+                "app-b",
                 "u1",
                 "physical-b2"
             ))
@@ -191,13 +191,13 @@ pub(super) async fn kick_rpcs_revoke_the_bindings_of_a_named_device_that_is_not_
         revocations.targets(),
         vec![
             revocation_target(
-                "tenant-a",
+                "app-a",
                 "u1",
                 Some("parked-a"),
                 BindingRevocationReason::Kicked
             ),
             revocation_target(
-                "tenant-b",
+                "app-b",
                 "u1",
                 Some("parked-b"),
                 BindingRevocationReason::Kicked
@@ -207,19 +207,19 @@ pub(super) async fn kick_rpcs_revoke_the_bindings_of_a_named_device_that_is_not_
 }
 
 /// 身份会话吊销：点名会话时吊销被结束的在线会话所属设备的绑定，没点名时一次吊销该用户在
-/// 签名租户下的全部设备。租户取自已验证的上下文，登记时刻的上限是请求的截止时刻。
+/// 签名应用下的全部设备。应用取自已验证的上下文，登记时刻的上限是请求的截止时刻。
 #[tokio::test]
-pub(super) async fn identity_revocation_rpc_revokes_push_bindings_within_the_signed_tenant() {
+pub(super) async fn identity_revocation_rpc_revokes_push_bindings_within_the_signed_app() {
     use flare_grpc_proto::auth_revoke::RevokeIdentitySessionsRequest;
 
     let revocations = Arc::new(RecordedRevocations::default());
     let online = revoking_handler(seeded(), &revocations);
     let cutoff_ms = chrono::Utc::now().timestamp_millis();
-    let revoke = |tenant: &str, session_ids: Vec<String>| {
+    let revoke = |app: &str, session_ids: Vec<String>| {
         let identity = SignedContextIdentity::new(
             SignedActorType::Service,
             INTEGRATION,
-            tenant,
+            app,
             "owned-revocation",
         )
         .with_roles(vec!["identity.revoke".into()]);
@@ -238,14 +238,14 @@ pub(super) async fn identity_revocation_rpc_revokes_push_bindings_within_the_sig
         )
     };
 
-    // 点名了会话：tenant-b 下 u1 的两条连接都早于截止时刻、没有身份会话 ID，被这次吊销结束。
+    // 点名了会话：app-b 下 u1 的两条连接都早于截止时刻、没有身份会话 ID，被这次吊销结束。
     online
-        .handle_revoke_identity_sessions(revoke("tenant-b", vec![uuid::Uuid::new_v4().to_string()]))
+        .handle_revoke_identity_sessions(revoke("app-b", vec![uuid::Uuid::new_v4().to_string()]))
         .await
         .unwrap();
     let identity_revoked = |device: &str| {
         revocation_target(
-            "tenant-b",
+            "app-b",
             "u1",
             Some(device),
             BindingRevocationReason::IdentityRevoked,
@@ -257,16 +257,16 @@ pub(super) async fn identity_revocation_rpc_revokes_push_bindings_within_the_sig
     );
     assert_eq!(revocations.cutoffs(), vec![cutoff_ms; 2]);
 
-    // 没点名会话：一次吊销全部设备，只在签名租户内。
+    // 没点名会话：一次吊销全部设备，只在签名应用内。
     revocations.0.lock().unwrap().clear();
     online
-        .handle_revoke_identity_sessions(revoke("tenant-a", Vec::new()))
+        .handle_revoke_identity_sessions(revoke("app-a", Vec::new()))
         .await
         .unwrap();
     assert_eq!(
         revocations.targets(),
         vec![revocation_target(
-            "tenant-a",
+            "app-a",
             "u1",
             None,
             BindingRevocationReason::IdentityRevoked

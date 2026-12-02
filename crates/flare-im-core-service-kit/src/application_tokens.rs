@@ -11,13 +11,13 @@
 //!   "audience": "<aud>",
 //!   "token_use": "<optional token_use claim>",
 //!   "applications": {
-//!     "<tenant_id>": { "keys": [ { "kty": "OKP", "crv": "Ed25519", "kid": "<kid>", "x": "<base64url>" } ] }
+//!     "<app_id>": { "keys": [ { "kty": "OKP", "crv": "Ed25519", "kid": "<kid>", "x": "<base64url>" } ] }
 //!   }
 //! }
 //! ```
 //!
 //! A token is accepted when its header is `alg=EdDSA` with a `kid` (no `jku`/`jwk`/`x5u`), its
-//! `tenant_id` names an application whose key set holds that `kid`, the signature verifies, and
+//! `app_id` names an application whose key set holds that `kid`, the signature verifies, and
 //! `iss`, `aud`, `token_use` (when configured), `sub` and `exp` hold. An optional `sid` (a UUID)
 //! becomes the connection's identity session, which `AuthRevocationService` revokes. Tokens this
 //! layer does not know are `InvalidToken`, so a chain falls through to its next layer.
@@ -67,7 +67,7 @@ struct Jwk {
     x: String,
 }
 
-/// The parsed key document: `(tenant_id, kid)` to key.
+/// The parsed key document: `(app_id, kid)` to key.
 struct KeySets {
     issuer: String,
     audience: String,
@@ -85,7 +85,7 @@ impl KeySets {
             ));
         }
         let mut keys = HashMap::new();
-        for (tenant, application) in document.applications {
+        for (app, application) in document.applications {
             for jwk in application.keys {
                 if jwk.kty != "OKP" || jwk.crv != "Ed25519" || jwk.kid.is_empty() {
                     return Err(keys_error(
@@ -99,7 +99,7 @@ impl KeySets {
                     .ok_or_else(|| keys_error("application key x must be 32 base64url bytes"))?;
                 let key =
                     VerifyingKey::from_bytes(&bytes).map_err(|_| keys_error("application key"))?;
-                if keys.insert((tenant.clone(), jwk.kid), key).is_some() {
+                if keys.insert((app.clone(), jwk.kid), key).is_some() {
                     return Err(keys_error("duplicate application key id"));
                 }
             }
@@ -128,14 +128,12 @@ struct Claims {
     iss: String,
     aud: serde_json::Value,
     sub: String,
-    tenant_id: String,
+    app_id: String,
     exp: i64,
     #[serde(default)]
     iat: Option<i64>,
     #[serde(default)]
     device_id: Option<String>,
-    #[serde(default)]
-    app_id: Option<String>,
     #[serde(default)]
     sid: Option<String>,
     #[serde(default)]
@@ -239,7 +237,7 @@ impl ApplicationTokenValidator {
         let keys = self.keys.read().unwrap_or_else(|e| e.into_inner()).clone();
         let key = keys
             .keys
-            .get(&(claims.tenant_id.clone(), kid))
+            .get(&(claims.app_id.clone(), kid))
             .ok_or_else(|| invalid("unknown application key"))?;
         let signature: [u8; 64] = URL_SAFE_NO_PAD
             .decode(signature)
@@ -289,8 +287,7 @@ impl ApplicationTokenValidator {
             .unwrap_or_default();
         Ok(AuthenticatedPrincipal {
             user_id: claims.sub,
-            app_id: Some(claims.app_id.unwrap_or_else(|| claims.tenant_id.clone())),
-            tenant_id: Some(claims.tenant_id),
+            app_id: Some(claims.app_id),
             device_id: claims.device_id.filter(|id| !id.is_empty()),
             expires_at: Some(claims.exp),
             scopes: Vec::new(),
@@ -371,10 +368,10 @@ mod tests {
         )
     }
 
-    fn claims(tenant: &str, exp: i64) -> serde_json::Value {
+    fn claims(app: &str, exp: i64) -> serde_json::Value {
         serde_json::json!({
-            "iss": "identity", "aud": "connect", "sub": "u1", "tenant_id": tenant,
-            "app_id": tenant, "device_id": "d1", "sid": SID, "token_use": "connect",
+            "iss": "identity", "aud": "connect", "sub": "u1", "app_id": app,
+            "device_id": "d1", "sid": SID, "token_use": "connect",
             "iat": 1_000, "exp": exp,
         })
     }
@@ -387,7 +384,7 @@ mod tests {
             .verify(&token(&key, "app-v1", claims("app-a", 2_000)), 1_500)
             .unwrap();
         assert_eq!(principal.user_id, "u1");
-        assert_eq!(principal.tenant_id.as_deref(), Some("app-a"));
+        assert_eq!(principal.app_id.as_deref(), Some("app-a"));
         assert_eq!(principal.device_id.as_deref(), Some("d1"));
         assert_eq!(
             principal
@@ -414,7 +411,7 @@ mod tests {
             Err(AuthError::InvalidToken(why)) => why,
             other => panic!("{:?}", other.map(|p| p.user_id)),
         };
-        // Another application's tenant, an unknown kid, a foreign signature, not a JWS.
+        // Another application, an unknown kid, a foreign signature, not a JWS.
         unknown(&token(&key, "app-v1", claims("app-b", 2_000)));
         unknown(&token(&key, "app-v2", claims("app-a", 2_000)));
         unknown(&token(&other, "app-v1", claims("app-a", 2_000)));

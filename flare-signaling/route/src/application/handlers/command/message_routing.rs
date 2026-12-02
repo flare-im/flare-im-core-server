@@ -31,7 +31,7 @@ fn build_route_ctx_for_flow(ctx: &Context, svid: &str, message: &Message) -> Opt
         } else {
             Some(message.sender_id.clone())
         },
-        tenant_id: ctx.tenant_id().map(|s| s.to_string()),
+        app_id: ctx.app_id().map(|s| s.to_string()),
         client_geo: None,
         login_gateway: None,
     })

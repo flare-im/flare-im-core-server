@@ -68,7 +68,7 @@ async fn every_media_route_rejects_another_routes_permission_code() {
             if route.permission == permission {
                 continue;
             }
-            let token = h.gateway.staff_token(EMPLOYEE, TENANT, permission);
+            let token = h.gateway.staff_token(EMPLOYEE, APP, permission);
             let (status, response) = send(
                 &h.router,
                 media_request(method, &path, Some(&token), extra, body.as_deref()),
@@ -178,8 +178,8 @@ async fn media_write_routes_require_audit_reason_and_idempotency() {
 #[tokio::test]
 async fn media_calls_carry_only_the_original_signed_staff_context() {
     let h = media_harness(None).await;
-    let forged_values = ["victim-user", "system", "forged.context.token", "tenant-z"];
-    for tenant in [TENANT, OTHER_TENANT] {
+    let forged_values = ["victim-user", "system", "forged.context.token", "app-z"];
+    for app in [APP, OTHER_APP] {
         for (method, path, body) in media_routes() {
             h.media.clear();
             let mut extra: Vec<(&str, &str)> = write_extra(method, &path).to_vec();
@@ -189,11 +189,11 @@ async fn media_calls_carry_only_the_original_signed_staff_context() {
                 // 伪造的身份头：签名身份与转发给 Media 的元数据都不能受它们影响。
                 ("x-user-id", "victim-user"),
                 ("x-actor-type", "system"),
-                ("x-tenant-id", "tenant-z"),
-                ("x-device-id", "tenant-z"),
+                ("x-app-id", "app-z"),
+                ("x-device-id", "app-z"),
                 ("authorization", "Bearer forged.context.token"),
             ]);
-            let token = h.gateway.token_for_tenant(method, &path, tenant);
+            let token = h.gateway.token_for_app(method, &path, app);
             let (status, response) = send(
                 &h.router,
                 media_request(method, &path, Some(&token), &extra, body.as_deref()),
@@ -210,7 +210,7 @@ async fn media_calls_carry_only_the_original_signed_staff_context() {
                 .verify(&call.signed_context[0])
                 .unwrap_or_else(|_| panic!("{} context does not verify", call.method));
             assert_eq!(claims.actor_type, SignedActorType::Staff, "{}", call.method);
-            assert_eq!(claims.tenant_id, tenant, "{}", call.method);
+            assert_eq!(claims.app_id, app, "{}", call.method);
             assert_eq!(claims.actor_id, EMPLOYEE, "{}", call.method);
             // The request id is the one the admin partition signed, not a header.
             assert_eq!(claims.request_id, "req-staff-1", "{}", call.method);
@@ -348,7 +348,7 @@ async fn list_objects_shape_and_request() {
     assert_eq!(keys(data), sorted(&["files", "has_more", "next_cursor"]));
     let files = data["files"].as_array().unwrap();
     assert_eq!(files.len(), 2);
-    // 签名 URL、CDN 地址、租户、桶与扩展元数据都不出网关。
+    // 签名 URL、CDN 地址、应用、桶与扩展元数据都不出网关。
     assert_eq!(
         keys(&files[0]),
         sorted(&[
@@ -369,7 +369,7 @@ async fn list_objects_shape_and_request() {
     assert_eq!(files[0]["status"], "active");
     assert_eq!(files[0]["reference_count"], 1);
     assert_eq!(files[0]["sha256"], "ab".repeat(32));
-    assert_eq!(files[0]["object_key"], format!("{TENANT}/2026/f-1.png"));
+    assert_eq!(files[0]["object_key"], format!("{APP}/2026/f-1.png"));
     assert!(!body.to_string().contains("X-Amz-Signature"), "{body}");
     let calls = h.media.calls();
     assert_eq!(calls[0].method, "ListObjects");
@@ -421,8 +421,8 @@ async fn bucket_shape_and_request() {
         ])
     );
     assert_eq!(
-        body["data"]["metadata"]["tenant_prefix"],
-        format!("{TENANT}/")
+        body["data"]["metadata"]["app_prefix"],
+        format!("{APP}/")
     );
     assert_eq!(h.media.calls()[0].request, "bucket=media");
 
@@ -516,7 +516,7 @@ async fn media_rejections_are_typed_and_never_echo_media_text() {
         }
     }
 
-    // 文件不在本租户：404，同样不回显。
+    // 文件不在本应用：404，同样不回显。
     let (status, response) = send(
         &h.router,
         media_admin_request("POST", OBJECT_ACL, &h.gateway, Some(&acl_body("missing"))),

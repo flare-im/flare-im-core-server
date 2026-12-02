@@ -26,7 +26,7 @@ use crate::interface::consumer::link::LongConnectionHandler;
 use crate::interface::grpc::handler::AccessGatewayHandler;
 use flare_im_core_service_kit::discovery::GrpcChannelResolver;
 use flare_im_core_service_kit::metrics::AccessGatewayMetrics;
-use flare_im_core_service_kit::tenant_runtime::TenantRuntimeCache;
+use flare_im_core_service_kit::app_runtime::AppRuntimeCache;
 use flare_im_server_runtime::Config;
 use flare_im_server_runtime::auth::{
     AuthProviderConfig, AuthProviderMode, RedisTokenStore, TokenService, TokenValidator,
@@ -121,12 +121,12 @@ pub async fn initialize(
     )
     .await?;
 
-    // 8.6 租户运行时投影；8.7 / 8.8 下限抬高即断与租户配置通知（见 spawn_build_floor_eviction）。
-    let tenant_runtime = connect_tenant_runtime(&access_config).await?;
+    // 8.6 应用运行时投影；8.7 / 8.8 下限抬高即断与应用配置通知（见 spawn_build_floor_eviction）。
+    let app_runtime = connect_app_runtime(&access_config).await?;
     spawn_build_floor_eviction(
         &access_config,
         &connection_manager,
-        &tenant_runtime,
+        &app_runtime,
         &metrics,
         &delivery.push_port,
     );
@@ -138,7 +138,7 @@ pub async fn initialize(
         delivery.route_grpc_pool,
         delivery.storage_sync_pool,
         access_config.sync_pull_rate_limit_config(),
-        tenant_runtime.clone(),
+        app_runtime.clone(),
         delivery.realtime_relay.clone(),
         delivery.realtime_broadcast,
         message_signer,
@@ -161,7 +161,7 @@ pub async fn initialize(
         runtime_config,
         &port_config,
         &access_config,
-        tenant_runtime,
+        app_runtime,
         &metrics,
         &connection_manager,
         connection_handler,
@@ -328,30 +328,30 @@ async fn build_realtime_broadcast(
     }
 }
 
-/// 8.6 租户运行时投影（tenants 表）：认证闸门 + sync 拉取配额共用一份缓存。
+/// 8.6 应用运行时投影（apps 表）：认证闸门 + sync 拉取配额共用一份缓存。
 /// 没配库就退化为「不校验状态、配额回落全局」；strict 无库已在配置层拒绝启动。
-async fn connect_tenant_runtime(
+async fn connect_app_runtime(
     access_config: &AccessGatewayConfig,
-) -> Result<flare_im_core_service_kit::tenant_runtime::TenantRuntimeCache> {
+) -> Result<flare_im_core_service_kit::app_runtime::AppRuntimeCache> {
     use tracing::info;
-    let tenant_runtime = match access_config.tenant_runtime_postgres_url.as_deref() {
-        Some(url) => flare_im_core_service_kit::tenant_runtime::TenantRuntimeCache::connect(url, 2)
+    let app_runtime = match access_config.app_runtime_postgres_url.as_deref() {
+        Some(url) => flare_im_core_service_kit::app_runtime::AppRuntimeCache::connect(url, 2)
             .await
             .map_err(flare_im_server_runtime::error::FlareError::system)?,
         None => {
             info!(
-                policy = access_config.tenant_policy.as_str(),
-                "tenant runtime database not configured; tenant status is not enforced and quotas fall back to global limits"
+                policy = access_config.app_policy.as_str(),
+                "app runtime database not configured; app status is not enforced and quotas fall back to global limits"
             );
-            flare_im_core_service_kit::tenant_runtime::TenantRuntimeCache::disabled()
+            flare_im_core_service_kit::app_runtime::AppRuntimeCache::disabled()
         }
     };
     info!(
-        enabled = tenant_runtime.is_enabled(),
-        policy = access_config.tenant_policy.as_str(),
-        "tenant runtime cache ready"
+        enabled = app_runtime.is_enabled(),
+        policy = access_config.app_policy.as_str(),
+        "app runtime cache ready"
     );
-    Ok(tenant_runtime)
+    Ok(app_runtime)
 }
 
 /// 读取校验内部调用方身份的公钥；缺失时只关掉 GetUserConnections。
@@ -421,7 +421,7 @@ fn build_connection_port(
     let connection_port: Arc<dyn IConnectionPort> = Arc::new(
         ConnectionRepository::new(
             connection_manager.clone() as Arc<dyn ConnectionRegistryPort>,
-            access_config.default_tenant_id.clone(),
+            access_config.default_app_id.clone(),
             message_signer.clone(),
             Arc::clone(channels),
         )
@@ -476,14 +476,14 @@ fn start_delivery_watch(
 fn spawn_build_floor_eviction(
     access_config: &AccessGatewayConfig,
     connection_manager: &Arc<ConnectionRegistry>,
-    tenant_runtime: &flare_im_core_service_kit::tenant_runtime::TenantRuntimeCache,
+    app_runtime: &flare_im_core_service_kit::app_runtime::AppRuntimeCache,
     metrics: &Arc<AccessGatewayMetrics>,
     push_port: &Arc<dyn crate::domain::ports::IPushPort>,
 ) {
     let build_floor_evictor = Arc::new(
         crate::infrastructure::adapters::build_floor_evictor::BuildFloorEvictor::new(
             connection_manager.clone() as Arc<dyn ConnectionRegistryPort>,
-            tenant_runtime.clone(),
+            app_runtime.clone(),
             metrics.clone(),
             crate::infrastructure::adapters::build_floor_evictor::EvictionPacing::from_env(),
         ),
@@ -492,8 +492,8 @@ fn spawn_build_floor_eviction(
         crate::infrastructure::adapters::build_floor_evictor::sweep_interval_from_env(),
     );
 
-    // 8.8 租户配置通知：与 kick 同一个 token_store Redis，`{namespace}:notice` 上的通知转给本节点该租户（`*` 为全部租户）的连接。
-    // 放在租户运行时缓存之后：`flare.access` / `flare.release` 通知同时触发下限抬高即断。
+    // 8.8 应用配置通知：与 kick 同一个 token_store Redis，`{namespace}:notice` 上的通知转给本节点该应用（`*` 为全部应用）的连接。
+    // 放在应用运行时缓存之后：`flare.access` / `flare.release` 通知同时触发下限抬高即断。
     if let Some(redis_url) = access_config.token_store_redis_url.clone() {
         crate::infrastructure::adapters::notice_subscriber_redis::spawn_notice_subscriber(
             redis_url,
@@ -505,7 +505,7 @@ fn spawn_build_floor_eviction(
             push_port.clone(),
             crate::infrastructure::adapters::notice_subscriber_redis::refresh_rps_per_node_from_env(
             ),
-            tenant_runtime
+            app_runtime
                 .is_enabled()
                 .then(|| build_floor_evictor.clone()),
         );
@@ -587,7 +587,7 @@ async fn build_connection_layer(
     // 5. 连接查询和端口
     let connection_query: Arc<dyn ConnectionQuery> = Arc::new(ManagerConnectionQuery::new(
         connection_manager.clone() as Arc<dyn ConnectionRegistryPort>,
-        access_config.default_tenant_id.clone(),
+        access_config.default_app_id.clone(),
     ));
 
     // Only this token-authenticated ingress may sign User context for Online
@@ -655,7 +655,7 @@ async fn build_authenticated_server(
     runtime_config: &Config,
     port_config: &PortConfig,
     access_config: &Arc<AccessGatewayConfig>,
-    tenant_runtime: flare_im_core_service_kit::tenant_runtime::TenantRuntimeCache,
+    app_runtime: flare_im_core_service_kit::app_runtime::AppRuntimeCache,
     metrics: &Arc<AccessGatewayMetrics>,
     connection_manager: &Arc<ConnectionRegistry>,
     connection_handler: Arc<crate::interface::consumer::link::LongConnectionHandler>,
@@ -663,7 +663,7 @@ async fn build_authenticated_server(
 ) -> Result<Arc<Mutex<Option<flare_im_transport::server::builder::flare::FlareServer>>>> {
     use tracing::{debug, info};
     // 12. 认证器
-    let authenticator = build_authenticator(access_config, tenant_runtime, metrics.clone()).await?;
+    let authenticator = build_authenticator(access_config, app_runtime, metrics.clone()).await?;
 
     // 13. 长连接服务器
     debug!(ws_port = %port_config.ws_port, quic_port = %port_config.quic_port, "Building long connection server");
@@ -791,10 +791,10 @@ async fn build_delivery_layer(
 
 type SharedAuthenticator = Arc<dyn flare_im_transport::server::auth::Authenticator + Send + Sync>;
 
-/// 构建认证器（token 校验 + 租户投影闸门）
+/// 构建认证器（token 校验 + 应用投影闸门）
 pub async fn build_authenticator(
     config: &AccessGatewayConfig,
-    tenant_runtime: TenantRuntimeCache,
+    app_runtime: AppRuntimeCache,
     metrics: Arc<flare_im_core_service_kit::metrics::AccessGatewayMetrics>,
 ) -> flare_im_server_runtime::error::Result<SharedAuthenticator> {
     let core_tokens = match config.auth_provider.mode {
@@ -821,8 +821,8 @@ pub async fn build_authenticator(
     Ok(Arc::new(
         crate::application::handlers::AuthHandler::new(
             token_validator,
-            tenant_runtime,
-            config.tenant_policy,
+            app_runtime,
+            config.app_policy,
         )
         .with_metrics(metrics),
     ))
@@ -899,7 +899,7 @@ pub fn build_long_connection_handler(
     route_pool: Arc<SignalingRouteGrpcPool>,
     storage_sync_pool: Arc<StorageSyncGrpcPool>,
     sync_pull_rate_limit_config: SyncPullRateLimitConfig,
-    tenant_runtime: TenantRuntimeCache,
+    app_runtime: AppRuntimeCache,
     realtime_relay: Arc<crate::application::handlers::RealtimeControlRelay>,
     realtime_broadcast: Arc<dyn crate::domain::ports::IRealtimeBroadcastPort>,
     message_signer: flare_im_server_runtime::SignedContextSigner,
@@ -920,7 +920,7 @@ pub fn build_long_connection_handler(
     let sync_service = Arc::new(
         SyncService::new(sync_port)
             .with_pull_limiter(Arc::new(SyncPullLimiter::new(sync_pull_rate_limit_config)))
-            .with_tenant_runtime(tenant_runtime),
+            .with_app_runtime(app_runtime),
     );
     let send_event_service = Arc::new(SendEventDomainService::new(event_port));
 
@@ -970,7 +970,7 @@ mod tests {
 
     fn core_token(tokens: &TokenService) -> String {
         tokens
-            .generate_token("core-user", Some("device-a"), Some("tenant-a"))
+            .generate_token("core-user", Some("device-a"), Some("app-a"))
             .expect("core token")
     }
 
@@ -1008,7 +1008,7 @@ mod tests {
                 tokio::spawn(async move {
                     read_request(&mut socket).await;
                     counter.fetch_add(1, Ordering::SeqCst);
-                    let body = r#"{"active":true,"userId":"im-user","tenantId":"tenant-a"}"#;
+                    let body = r#"{"active":true,"userId":"im-user","appId":"app-a"}"#;
                     let response = format!(
                         "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                         body.len()
@@ -1065,7 +1065,7 @@ mod tests {
             .await
             .expect("the hook vouches for the business token");
         assert_eq!(principal.user_id, "im-user");
-        assert_eq!(principal.tenant_id.as_deref(), Some("tenant-a"));
+        assert_eq!(principal.app_id.as_deref(), Some("app-a"));
         assert_eq!(calls.load(Ordering::SeqCst), 1);
 
         let principal = validator
@@ -1198,8 +1198,8 @@ pub async fn build_long_connection_server(
 
     // 创建设备管理器（平台互斥策略）
     //
-    // 同平台互斥只在同一（租户，用户）内生效：租户取自 AuthHandler 写进认证结果的已验证租户，
-    // 两个租户里 user_id 相同的用户不会互相顶掉设备。
+    // 同平台互斥只在同一（应用，用户）内生效：应用取自 AuthHandler 写进认证结果的已验证应用，
+    // 两个应用里 user_id 相同的用户不会互相顶掉设备。
     use flare_im_transport::device::DeviceConflictStrategyBuilder;
     use flare_im_transport::server::device::DeviceSessions;
     let device_manager = Arc::new(DeviceSessions::new(

@@ -47,7 +47,7 @@ pub trait MessageWriteLedgerRepository: Send + Sync {
     fn mark_stage<'a>(
         &'a self,
         ctx: &'a Ctx,
-        tenant_id: &'a str,
+        app_id: &'a str,
         message_id: &'a str,
         stage: MessageWriteStage,
         error: Option<&'a str>,

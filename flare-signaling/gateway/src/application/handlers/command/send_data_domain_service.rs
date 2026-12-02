@@ -63,14 +63,14 @@ impl TypingAggregator {
     /// 返回 `Some(aggregate)` 表示应向会话订阅者下发该聚合；`None` 表示窗口内折叠（仅更新集合）。
     fn observe(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
         user_id: &str,
         typing: bool,
     ) -> Option<TypingAggregate> {
         let now = Instant::now();
         let mut guard = self.state.lock().ok()?;
-        let key = (tenant_id.to_string(), conversation_id.to_string());
+        let key = (app_id.to_string(), conversation_id.to_string());
 
         if guard.len() >= TYPING_AGG_MAX_CONVERSATIONS && !guard.contains_key(&key) {
             let ttl = self.ttl;
@@ -241,14 +241,14 @@ impl SendDataDomainService {
         else {
             return;
         };
-        let Some(tenant_id) = tx.tenant_id().filter(|tenant| {
-            !tenant.is_empty()
-                && flare_im_core_contracts::tenant::normalize_tenant_id(tenant) == *tenant
+        let Some(app_id) = tx.app_id().filter(|app| {
+            !app.is_empty()
+                && flare_im_core_contracts::app::normalize_app_id(app) == *app
         }) else {
             return;
         };
         if origin.connection_id() != sender_connection_id
-            || origin.tenant_id() != tenant_id
+            || origin.app_id() != app_id
             || tx.user_id() != Some(origin.user_id())
         {
             return;
@@ -265,7 +265,7 @@ impl SendDataDomainService {
                 // 超大群"N 人正在输入"聚合 + 风暴防护：逐键与人数两维都压成 ≤1 条/窗口/会话。
                 let Some(aggregate) =
                     self.typing_aggregator
-                        .observe(tenant_id, &conversation_id, user_id, *typing)
+                        .observe(app_id, &conversation_id, user_id, *typing)
                 else {
                     return; // 窗口内折叠
                 };
@@ -305,7 +305,7 @@ impl SendDataDomainService {
         else {
             return;
         };
-        if tx.user_id() != Some(origin.user_id()) || tx.tenant_id() != Some(origin.tenant_id()) {
+        if tx.user_id() != Some(origin.user_id()) || tx.app_id() != Some(origin.app_id()) {
             return;
         }
         let inbox = user_inbox_conversation_id(origin.user_id());
@@ -512,16 +512,16 @@ mod tests {
         })
     }
 
-    fn authenticated_ctx(connection_id: &str, user_id: &str, tenant_id: &str) -> Ctx {
+    fn authenticated_ctx(connection_id: &str, user_id: &str, app_id: &str) -> Ctx {
         Arc::new(
             flare_im_server_runtime::Context::root()
-                .with_tenant_id(tenant_id)
+                .with_app_id(app_id)
                 .with_user_id(user_id)
                 .insert_data(
                     crate::domain::aggregate::AuthenticatedConnectionOrigin::new(
                         connection_id.to_string(),
                         user_id.to_string(),
-                        tenant_id.to_string(),
+                        app_id.to_string(),
                     ),
                 ),
         )
@@ -586,7 +586,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn same_conversation_id_in_another_tenant_never_receives_realtime_frames() {
+    async fn same_conversation_id_in_another_app_never_receives_realtime_frames() {
         let registry = Arc::new(ConversationSubscriptionRegistry::new());
         registry.join("t1", "same", "conn-alice");
         registry.join("t2", "same", "conn-bob");
@@ -610,7 +610,7 @@ mod tests {
         let (service, push, broadcast) = service_with(registry);
         let forged: Ctx = Arc::new(
             flare_im_server_runtime::Context::root()
-                .with_tenant_id("t1")
+                .with_app_id("t1")
                 .with_user_id("alice"),
         );
         let cmd = SendDataCommand::new(

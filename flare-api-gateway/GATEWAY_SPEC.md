@@ -5,7 +5,7 @@
 `flare-api-gateway` 是 Core 对 HTTP 客户端、管理后台和业务 BFF 暴露能力的统一入口。它不承载 IM 领域状态，不直接写消息/会话存储，只负责：
 
 - HTTP/JSON 与内部 gRPC 的协议适配。
-- 调用下沉认证 provider 恢复可信身份，完成租户、trace、request 上下文透传。
+- 调用下沉认证 provider 恢复可信身份，完成应用、trace、request 上下文透传。
 - 统一错误映射和返回格式。
 - 请求限流、超时、审计、OpenAPI 文档。
 - 面向管理面和非实时能力暴露 REST API。
@@ -27,7 +27,7 @@
 
 - 在 gateway 内写消息顺序、未读数、好友关系、群权限等业务规则。
 - 在 gateway 中绕过 orchestrator 直接写 storage。
-- 在 HTTP 请求体中信任 `user_id`、`tenant_id` 作为权威身份。
+- 在 HTTP 请求体中信任 `user_id`、`app_id` 作为权威身份。
 - 在 gateway 内实现 token 的签发、刷新、撤销或存储逻辑。网关只暴露 `/api/v1/auth/tokens`、`/api/v1/auth/tokens/refresh` 两条路由并做入站鉴权（app 凭据 / 联调开关 / bearer），生命周期实现在 `flare-im-server-runtime::auth::issuer`（见 docs/AUTH-TOKEN-ISSUANCE.zh-CN.md）。
 
 ## 3. 路由规范
@@ -44,8 +44,8 @@
 | `/api/v1/conversations/participants` | GET | 分页读取会话成员；`muted`、`pinned`、`mention_only` 只在调用者本人那一行有值，其余成员恒为 false | 必须 |
 | `/api/v1/conversations/participants/manage` | POST | 管理会话参与者，供后台/业务 bridge 使用；已有成员只更新角色、属性与历史下限，`muted`、`pinned` 只在新加入的成员上生效 | 管理权限：令牌须带网关管理 scope，终端用户令牌回 403 `PARTICIPANT_MANAGEMENT_DENIED` |
 | `/api/v1/medias/*` | GET/POST/DELETE | 媒体能力 | 除公开下载外必须 |
-| `/api/v1/push/receipts` | POST | 上报本用户一台设备的推送到达回执（≤100 条），转 Push Proxy `ReportPushReceipts`；只进指标与推送决策链 | 必须（租户绑定的终端用户令牌；令牌绑定了设备时只能是这台） |
-| `/api/v1/devices/{device_id}/push-token` | PUT/DELETE | 登记/注销本用户设备的推送令牌，转 Push Proxy | 必须（租户绑定的终端用户令牌） |
+| `/api/v1/push/receipts` | POST | 上报本用户一台设备的推送到达回执（≤100 条），转 Push Proxy `ReportPushReceipts`；只进指标与推送决策链 | 必须（应用绑定的终端用户令牌；令牌绑定了设备时只能是这台） |
+| `/api/v1/devices/{device_id}/push-token` | PUT/DELETE | 登记/注销本用户设备的推送令牌，转 Push Proxy | 必须（应用绑定的终端用户令牌） |
 | `/api/v1/capabilities/*` | GET/POST | 能力管理面，后续补齐 | 管理权限 |
 | `/api/v1/admin/*` | GET/POST/PATCH/DELETE | 管理后台、运维、审计接口 | 管理主体 |
 | `/health` | GET | 存活检查 | 不需要 |
@@ -71,7 +71,7 @@ REST 命名规则：
 | 来源 | 用途 |
 |------|------|
 | `Authorization: Bearer <token>` | 用户身份与权限 |
-| `x-tenant-id` | 租户路由，可由 token 校验覆盖 |
+| `x-app-id` | 应用路由，可由 token 校验覆盖 |
 | `x-request-id` | 幂等与排障；不存在则生成 |
 | `x-trace-id` | 链路追踪；不存在则生成 |
 | `x-device-id` | 设备维度风控与审计 |
@@ -79,7 +79,7 @@ REST 命名规则：
 
 认证要求：
 
-- token 校验通过后，`user_id`、`tenant_id` 以 token claims 为准。
+- token 校验通过后，`user_id`、`app_id` 以 token claims 为准。
 - 请求体中的 `user_id` 只能作为业务参数，不能覆盖认证身份。
 - 管理面 API 必须校验下沉认证 provider 返回的 Admin scope；业务管理员、角色和审批由业务系统自行实现。
 - 服务间调用使用 mTLS 或内网服务 token，不能复用普通用户 JWT。
@@ -98,7 +98,7 @@ REST 命名规则：
 |----------|------|------|
 | `x-trace-id` | 是 | 链路追踪 |
 | `x-request-id` | 是 | 幂等和日志关联 |
-| `x-tenant-id` | 是 | 租户隔离 |
+| `x-app-id` | 是 | 应用隔离 |
 | `x-user-id` | 用户请求必填 | 操作用户 |
 | `x-actor-id` | 管理/代操作建议 | 实际执行主体 |
 | `x-app-id` | 开放平台请求建议 | 应用身份 |
@@ -195,10 +195,10 @@ flowchart TD
 | gRPC connect timeout | 默认 5s |
 | gRPC request timeout | 消息 1-3s，媒体处理按任务化拆分 |
 | 重试 | 只对幂等读和明确幂等写重试 |
-| 限流维度 | tenant、user、IP、route、app_id |
+| 限流维度 | app、user、IP、route、app_id |
 | 大请求体 | 媒体走分片或预签名上传，普通 JSON 限制较小 |
 
-当前实现的限流只有网关进程一级：`FLARE_CORE_API_GATEWAY_RATE_LIMIT_ENABLED`（默认 `true`）、`FLARE_CORE_API_GATEWAY_RATE_LIMIT_RPS`（每秒补充的令牌数，默认 1000）、`FLARE_CORE_API_GATEWAY_RATE_LIMIT_BURST`（令牌桶容量，默认 2000）。拿不到令牌的请求回 `429`，`reason` 为 `RATE_LIMITED`，带 `Retry-After: 1`，不进入鉴权与下游；`/health` 不计入。按 tenant、user 等维度的限流尚未实现。
+当前实现的限流只有网关进程一级：`FLARE_CORE_API_GATEWAY_RATE_LIMIT_ENABLED`（默认 `true`）、`FLARE_CORE_API_GATEWAY_RATE_LIMIT_RPS`（每秒补充的令牌数，默认 1000）、`FLARE_CORE_API_GATEWAY_RATE_LIMIT_BURST`（令牌桶容量，默认 2000）。拿不到令牌的请求回 `429`，`reason` 为 `RATE_LIMITED`，带 `Retry-After: 1`，不进入鉴权与下游；`/health` 不计入。按 app、user 等维度的限流尚未实现。
 
 消息发送接口重试必须依赖 `client_message_id` 或 `x-request-id` 去重，不能盲目重试造成重复消息。
 
@@ -208,7 +208,7 @@ flowchart TD
 
 - `trace_id`
 - `request_id`
-- `tenant_id`
+- `app_id`
 - `user_id`
 - `route`
 - `method`

@@ -4,9 +4,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use flare_im_core_contracts::ConnectionEvent;
-use flare_im_core_contracts::domain::tenant::is_valid_tenant_id;
-use flare_im_core_service_kit::tenant_runtime::{
-    TenantAccessPolicy, TenantLookup, TenantRuntimeCache,
+use flare_im_core_contracts::domain::app::is_valid_app_id;
+use flare_im_core_service_kit::app_runtime::{
+    AppAccessPolicy, AppLookup, AppRuntimeCache,
 };
 use flare_im_server_runtime::context::Context;
 use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
@@ -42,8 +42,8 @@ pub struct OnlineStatusService<CR, P = NoopConnectionEventPublisher> {
     sessions: Arc<RwLock<HashMap<String, InMemoryConnection>>>,
     gateway_id: String,
     connection_event_publisher: Option<Arc<P>>,
-    tenant_runtime: TenantRuntimeCache,
-    tenant_policy: TenantAccessPolicy,
+    app_runtime: AppRuntimeCache,
+    app_policy: AppAccessPolicy,
     max_online_devices_per_user: u32,
     /// 推送绑定吊销的出口；没接推送通道时为空，登录不吊销任何绑定。
     binding_revocations: Option<Arc<dyn BindingRevocationSink>>,
@@ -60,8 +60,8 @@ where
             sessions: Arc::new(RwLock::new(HashMap::new())),
             gateway_id,
             connection_event_publisher: None,
-            tenant_runtime: TenantRuntimeCache::disabled(),
-            tenant_policy: TenantAccessPolicy::Lenient,
+            app_runtime: AppRuntimeCache::disabled(),
+            app_policy: AppAccessPolicy::Lenient,
             max_online_devices_per_user: 0,
             binding_revocations: None,
         }
@@ -83,7 +83,7 @@ where
     /// 的也不吊销：它收到的是 SESSION_REPLACED，可以再连回来，登录仍然有效。
     fn revoke_bindings_of_displaced_devices(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         user_id: &str,
         new_device_id: &str,
         evicted: &[EvictedConnection],
@@ -106,7 +106,7 @@ where
         let displaced_at_ms = chrono::Utc::now().timestamp_millis();
         for device_id in devices {
             sink.submit(BindingRevocation::device(
-                tenant_id,
+                app_id,
                 user_id,
                 device_id,
                 BindingRevocationReason::DeviceReplaced,
@@ -120,14 +120,14 @@ where
         self
     }
 
-    pub fn with_tenant_runtime(
+    pub fn with_app_runtime(
         mut self,
-        tenant_runtime: TenantRuntimeCache,
-        tenant_policy: TenantAccessPolicy,
+        app_runtime: AppRuntimeCache,
+        app_policy: AppAccessPolicy,
         max_online_devices_per_user: u32,
     ) -> Self {
-        self.tenant_runtime = tenant_runtime;
-        self.tenant_policy = tenant_policy;
+        self.app_runtime = app_runtime;
+        self.app_policy = app_policy;
         self.max_online_devices_per_user = max_online_devices_per_user;
         self
     }
@@ -140,7 +140,7 @@ where
     }
 
     pub async fn login(&self, ctx: &Context, attempt: LoginAttempt) -> Result<LoginOutcome> {
-        let tenant_id = required_tenant(ctx)?;
+        let app_id = required_app(ctx)?;
         tracing::trace!(
             trace_id = %ctx.trace_id(),
             user_id = %attempt.user_id,
@@ -154,12 +154,12 @@ where
                 format!("invalid user_id: {}", e)
             )
         })?;
-        let max_devices = self.admitted_device_cap(tenant_id).await?;
+        let max_devices = self.admitted_device_cap(app_id).await?;
         let gateway_id = attempt
             .gateway_id
             .clone()
             .unwrap_or_else(|| self.gateway_id.clone());
-        let session = new_connection(tenant_id, user_vo, &gateway_id, &attempt)?;
+        let session = new_connection(app_id, user_vo, &gateway_id, &attempt)?;
         let conversation_id = session.id().as_str().to_string();
         let user_id = attempt.user_id.as_str();
         let device_id = attempt.device_id.as_str();
@@ -187,9 +187,9 @@ where
                 )
             })?;
         self.remove_memory_evicted(&evicted).await;
-        self.kick_evicted(tenant_id, user_id, &evicted).await;
+        self.kick_evicted(app_id, user_id, &evicted).await;
         // 准入已经提交：被顶下线的设备不论踢线通知有没有送到，绑定都要吊销。
-        self.revoke_bindings_of_displaced_devices(tenant_id, user_id, device_id, &evicted);
+        self.revoke_bindings_of_displaced_devices(app_id, user_id, device_id, &evicted);
 
         self.sessions.write().await.insert(
             conversation_id.clone(),
@@ -211,7 +211,7 @@ where
 
         info!(
             user_id = %user_id,
-            tenant_id = %tenant_id,
+            app_id = %app_id,
             conversation_id = %conversation_id,
             device_id = %device_id,
             gateway_id = %gateway_id,
@@ -225,27 +225,27 @@ where
         })
     }
 
-    /// 租户闸门放行后这位用户可同时在线的设备数：投影里配了就用投影的，否则用本服务的配置。
-    async fn admitted_device_cap(&self, tenant_id: &str) -> Result<u32> {
-        let lookup = self.tenant_runtime.lookup(tenant_id).await;
+    /// 应用闸门放行后这位用户可同时在线的设备数：投影里配了就用投影的，否则用本服务的配置。
+    async fn admitted_device_cap(&self, app_id: &str) -> Result<u32> {
+        let lookup = self.app_runtime.lookup(app_id).await;
         match &lookup {
             // 投影读不到（数据库抖动等）：不论策略都拒绝登记（fail-closed），但这是暂时故障，
-            // 不是租户结论。不能用 `TENANT_UNAVAILABLE`：客户端收到它会终止会话、不再重连；
-            // 这里按服务不可用上报，网关照常按内部错误关连接，客户端随后重连。与 HTTP 租户门
+            // 不是应用结论。不能用 `APP_UNAVAILABLE`：客户端收到它会终止会话、不再重连；
+            // 这里按服务不可用上报，网关照常按内部错误关连接，客户端随后重连。与 HTTP 应用门
             // 回 503 而不是 403 一致。
-            TenantLookup::Unavailable => {
+            AppLookup::Unavailable => {
                 return Err(flare_err!(
                     ErrorCode::ServiceUnavailable,
-                    "tenant runtime projection unavailable"
+                    "app runtime projection unavailable"
                 ));
             }
-            // 已知的停用 / 删除中租户，或严格策略下没有投影的租户：类型化原因，网关据此在
-            // CONNECT_ACK 之后给客户端下发 KICKED `TENANT_UNAVAILABLE`，与建连拒绝、踢线、
+            // 已知的停用 / 删除中应用，或严格策略下没有投影的应用：类型化原因，网关据此在
+            // CONNECT_ACK 之后给客户端下发 KICKED `APP_UNAVAILABLE`，与建连拒绝、踢线、
             // HTTP 拒绝是同一个错误码。
-            _ if !lookup.admits_connection(self.tenant_policy) => {
+            _ if !lookup.admits_connection(self.app_policy) => {
                 return Err(flare_err!(
                     ErrorCode::PermissionDenied,
-                    kick_reason::TENANT_UNAVAILABLE
+                    kick_reason::APP_UNAVAILABLE
                 ));
             }
             _ => {}
@@ -259,7 +259,7 @@ where
     }
 
     /// 通知准入挤掉的旧连接下线。
-    async fn kick_evicted(&self, tenant_id: &str, user_id: &str, evicted: &[EvictedConnection]) {
+    async fn kick_evicted(&self, app_id: &str, user_id: &str, evicted: &[EvictedConnection]) {
         for old in evicted {
             // 原因随挤掉的缘由：冲突策略挤掉的其他设备收到 DEVICE_CONFLICT，结束会话、不再重连。
             // 多网关时新设备所在网关的设备管理器不认识旧设备，旧设备只会收到这一条踢线；若报成
@@ -267,7 +267,7 @@ where
             if let Err(error) = self
                 .repository
                 .broadcast_user_kick(
-                    tenant_id,
+                    app_id,
                     user_id,
                     Some(&old.device_id),
                     Some(&old.connection_id),
@@ -279,13 +279,13 @@ where
                 // would leave the new physical socket registered with no
                 // conversation ID at the gateway. The old session is gone from
                 // authoritative storage and its next heartbeat will fail.
-                warn!(tenant_id, user_id, connection_id = %old.connection_id, %error, "old connection kick publish failed after admission");
+                warn!(app_id, user_id, connection_id = %old.connection_id, %error, "old connection kick publish failed after admission");
             }
         }
     }
 
     pub async fn logout(&self, ctx: &Context, user_id: &str, conversation_id: &str) -> Result<()> {
-        let tenant_id = required_tenant(ctx)?;
+        let app_id = required_app(ctx)?;
         tracing::trace!(
             trace_id = %ctx.trace_id(),
             user_id = %user_id,
@@ -324,14 +324,14 @@ where
         {
             let mut map = self.sessions.write().await;
             if map.get(conversation_id).is_some_and(|entry| {
-                entry.session.tenant_id() == tenant_id
+                entry.session.app_id() == app_id
                     && entry.session.user_id().as_str() == user_id
             }) {
                 map.remove(conversation_id);
             }
         }
         self.repository
-            .remove_connection(tenant_id, &session_vo, &user_vo)
+            .remove_connection(app_id, &session_vo, &user_vo)
             .await
             .map_err(|e| {
                 map_infra_error(e, ErrorCode::DatabaseError, "Failed to remove connection")
@@ -353,7 +353,7 @@ where
         user_id: &str,
         connection_quality: Option<ConnectionQuality>,
     ) -> Result<()> {
-        let tenant_id = required_tenant(ctx)?;
+        let app_id = required_app(ctx)?;
         tracing::trace!(
             trace_id = %ctx.trace_id(),
             user_id = %user_id,
@@ -364,7 +364,7 @@ where
         {
             let mut map = self.sessions.write().await;
             if let Some(session) = map.get_mut(conversation_id).filter(|entry| {
-                entry.session.tenant_id() == tenant_id
+                entry.session.app_id() == app_id
                     && entry.session.user_id().as_str() == user_id
             }) {
                 session
@@ -389,7 +389,7 @@ where
             )
         })?;
         self.repository
-            .touch_connection(tenant_id, &session_vo, &user_vo)
+            .touch_connection(app_id, &session_vo, &user_vo)
             .await
             .map_err(|e| {
                 map_infra_error(e, ErrorCode::DatabaseError, "Failed to touch connection")
@@ -409,7 +409,7 @@ where
         conversation_id: &str,
         update: DeviceStateUpdate,
     ) -> Result<bool> {
-        let tenant_id = required_tenant(ctx)?;
+        let app_id = required_app(ctx)?;
         tracing::trace!(
             trace_id = %ctx.trace_id(),
             user_id = %user_id,
@@ -431,7 +431,7 @@ where
         })?;
         let recorded = self
             .repository
-            .report_device_state(tenant_id, &session_vo, &user_vo, update)
+            .report_device_state(app_id, &session_vo, &user_vo, update)
             .await
             .map_err(|e| {
                 map_infra_error(e, ErrorCode::DatabaseError, "Failed to record device state")
@@ -440,7 +440,7 @@ where
         if recorded {
             let mut map = self.sessions.write().await;
             if let Some(entry) = map.get_mut(conversation_id).filter(|entry| {
-                entry.session.tenant_id() == tenant_id
+                entry.session.app_id() == app_id
                     && entry.session.user_id().as_str() == user_id
             }) {
                 entry
@@ -457,7 +457,7 @@ where
         ctx: &Context,
         user_ids: &[String],
     ) -> Result<HashMap<String, OnlineStatusRecord>> {
-        let tenant_id = required_tenant(ctx)?;
+        let app_id = required_app(ctx)?;
         tracing::trace!(
             trace_id = %ctx.trace_id(),
             user_count = %user_ids.len(),
@@ -466,7 +466,7 @@ where
 
         let statuses = self
             .repository
-            .fetch_statuses(tenant_id, user_ids)
+            .fetch_statuses(app_id, user_ids)
             .await
             .map_err(|e| {
                 map_infra_error(e, ErrorCode::DatabaseError, "Failed to fetch statuses")
@@ -485,17 +485,17 @@ where
     }
 }
 
-fn required_tenant(ctx: &Context) -> Result<&str> {
-    let tenant_id = ctx
-        .tenant_id()
-        .ok_or_else(|| flare_err!(ErrorCode::PermissionDenied, "verified tenant is required"))?;
-    if !is_valid_tenant_id(tenant_id) {
+fn required_app(ctx: &Context) -> Result<&str> {
+    let app_id = ctx
+        .app_id()
+        .ok_or_else(|| flare_err!(ErrorCode::PermissionDenied, "verified app is required"))?;
+    if !is_valid_app_id(app_id) {
         return Err(flare_err!(
             ErrorCode::PermissionDenied,
-            "invalid tenant in context"
+            "invalid app in context"
         ));
     }
-    Ok(tenant_id)
+    Ok(app_id)
 }
 
 /// 登录请求里必须有的：用户、设备与冲突策略。返回这次登录采用的策略。
@@ -522,7 +522,7 @@ fn validate_login(attempt: &LoginAttempt) -> Result<DeviceConflictStrategy> {
 
 /// 这次登录要登记的会话。
 fn new_connection(
-    tenant_id: &str,
+    app_id: &str,
     user_id: UserId,
     gateway_id: &str,
     attempt: &LoginAttempt,
@@ -546,7 +546,7 @@ fn new_connection(
     let params = ConnectionCreateParams {
         user_id,
         device_id,
-        tenant_id: tenant_id.to_owned(),
+        app_id: app_id.to_owned(),
         device_platform: attempt.device_platform.clone(),
         server_id: attempt.server_id.clone(),
         gateway_id: gateway_id.to_owned(),
@@ -581,7 +581,7 @@ impl ConversationRepository for NoopConversationRepository {
     }
     async fn remove_connection(
         &self,
-        _tenant_id: &str,
+        _app_id: &str,
         _conversation_id: &ConnectionId,
         _user_id: &UserId,
     ) -> flare_im_server_runtime::error::Result<()> {
@@ -589,7 +589,7 @@ impl ConversationRepository for NoopConversationRepository {
     }
     async fn touch_connection(
         &self,
-        _tenant_id: &str,
+        _app_id: &str,
         _conversation_id: &ConnectionId,
         _user_id: &UserId,
     ) -> flare_im_server_runtime::error::Result<()> {
@@ -597,21 +597,21 @@ impl ConversationRepository for NoopConversationRepository {
     }
     async fn fetch_statuses(
         &self,
-        _tenant_id: &str,
+        _app_id: &str,
         _user_ids: &[String],
     ) -> flare_im_server_runtime::error::Result<HashMap<String, OnlineStatusRecord>> {
         Ok(HashMap::new())
     }
     async fn get_user_connections(
         &self,
-        _tenant_id: &str,
+        _app_id: &str,
         _user_id: &UserId,
     ) -> flare_im_server_runtime::error::Result<Vec<Connection>> {
         Ok(vec![])
     }
     async fn remove_user_connections(
         &self,
-        _tenant_id: &str,
+        _app_id: &str,
         _user_id: &UserId,
         _device_ids: Option<&[DeviceId]>,
     ) -> flare_im_server_runtime::error::Result<()> {
@@ -619,7 +619,7 @@ impl ConversationRepository for NoopConversationRepository {
     }
     async fn get_connection_by_device(
         &self,
-        _tenant_id: &str,
+        _app_id: &str,
         _user_id: &UserId,
         _device_id: &DeviceId,
     ) -> flare_im_server_runtime::error::Result<Option<Connection>> {
@@ -631,24 +631,24 @@ impl ConversationRepository for NoopConversationRepository {
     ) -> flare_im_server_runtime::error::Result<Vec<Connection>> {
         Ok(vec![])
     }
-    async fn scan_tenant_sessions(
+    async fn scan_app_sessions(
         &self,
-        _tenant_id: &str,
+        _app_id: &str,
         _cursor: u64,
         _count: usize,
     ) -> flare_im_server_runtime::error::Result<(u64, Vec<String>)> {
         Ok((0, vec![]))
     }
-    async fn unindex_tenant_session(
+    async fn unindex_app_session(
         &self,
-        _tenant_id: &str,
+        _app_id: &str,
         _member: &str,
     ) -> flare_im_server_runtime::error::Result<()> {
         Ok(())
     }
     async fn broadcast_user_kick(
         &self,
-        _tenant_id: &str,
+        _app_id: &str,
         _user_id: &str,
         _device_id: Option<&str>,
         _connection_id: Option<&str>,
@@ -666,21 +666,21 @@ pub type DefaultOnlineStatusService =
 mod tests {
     use super::*;
     use crate::domain::write_repo::EvictionCause;
-    use flare_im_core_contracts::domain::tenant::{TenantRuntimeSnapshot, TenantStatus};
-    use flare_im_core_service_kit::tenant_runtime::{
-        TenantRuntimeCacheOptions, TenantRuntimeSource,
+    use flare_im_core_contracts::domain::app::{AppRuntimeSnapshot, AppStatus};
+    use flare_im_core_service_kit::app_runtime::{
+        AppRuntimeCacheOptions, AppRuntimeSource,
     };
 
-    struct OneTenant(TenantStatus);
+    struct OneApp(AppStatus);
 
     #[async_trait::async_trait]
-    impl TenantRuntimeSource for OneTenant {
+    impl AppRuntimeSource for OneApp {
         async fn load(
             &self,
-            tenant_id: &str,
-        ) -> std::result::Result<Option<TenantRuntimeSnapshot>, String> {
-            Ok(Some(TenantRuntimeSnapshot {
-                tenant_id: tenant_id.to_string(),
+            app_id: &str,
+        ) -> std::result::Result<Option<AppRuntimeSnapshot>, String> {
+            Ok(Some(AppRuntimeSnapshot {
+                app_id: app_id.to_string(),
                 status: self.0,
                 quota: Default::default(),
                 version: 1,
@@ -688,15 +688,15 @@ mod tests {
         }
     }
 
-    /// 控制面从没投影过这个租户。
+    /// 控制面从没投影过这个应用。
     struct NoProjection;
 
     #[async_trait::async_trait]
-    impl TenantRuntimeSource for NoProjection {
+    impl AppRuntimeSource for NoProjection {
         async fn load(
             &self,
-            _tenant_id: &str,
-        ) -> std::result::Result<Option<TenantRuntimeSnapshot>, String> {
+            _app_id: &str,
+        ) -> std::result::Result<Option<AppRuntimeSnapshot>, String> {
             Ok(None)
         }
     }
@@ -705,25 +705,25 @@ mod tests {
     struct UnreachableProjection;
 
     #[async_trait::async_trait]
-    impl TenantRuntimeSource for UnreachableProjection {
+    impl AppRuntimeSource for UnreachableProjection {
         async fn load(
             &self,
-            _tenant_id: &str,
-        ) -> std::result::Result<Option<TenantRuntimeSnapshot>, String> {
+            _app_id: &str,
+        ) -> std::result::Result<Option<AppRuntimeSnapshot>, String> {
             Err("connection refused".to_string())
         }
     }
 
     fn service_with(
-        source: impl TenantRuntimeSource,
-        policy: TenantAccessPolicy,
+        source: impl AppRuntimeSource,
+        policy: AppAccessPolicy,
     ) -> DefaultOnlineStatusService {
         DefaultOnlineStatusService::new(
             Arc::new(NoopConversationRepository),
             "gateway-test".to_string(),
         )
-        .with_tenant_runtime(
-            TenantRuntimeCache::with_source(Arc::new(source), TenantRuntimeCacheOptions::default()),
+        .with_app_runtime(
+            AppRuntimeCache::with_source(Arc::new(source), AppRuntimeCacheOptions::default()),
             policy,
             0,
         )
@@ -731,7 +731,7 @@ mod tests {
 
     async fn login_alice(service: &DefaultOnlineStatusService) -> Result<LoginOutcome> {
         let ctx = Context::root()
-            .with_tenant_id("tenant-a")
+            .with_app_id("app-a")
             .with_user_id("alice");
         service
             .login(
@@ -748,16 +748,16 @@ mod tests {
             .await
     }
 
-    /// 停用 / 删除中的租户登记会话被拒，原因是类型化的 `TENANT_UNAVAILABLE`：网关据此在 CONNECT_ACK
+    /// 停用 / 删除中的应用登记会话被拒，原因是类型化的 `APP_UNAVAILABLE`：网关据此在 CONNECT_ACK
     /// 之后给客户端下发同一个原因，而不是无原因关连接。
     #[tokio::test]
-    async fn login_of_an_unavailable_tenant_is_rejected_with_a_typed_reason() {
-        for status in [TenantStatus::Suspended, TenantStatus::Deleting] {
-            let service = service_with(OneTenant(status), TenantAccessPolicy::Lenient);
+    async fn login_of_an_unavailable_app_is_rejected_with_a_typed_reason() {
+        for status in [AppStatus::Suspended, AppStatus::Deleting] {
+            let service = service_with(OneApp(status), AppAccessPolicy::Lenient);
 
             let error = login_alice(&service)
                 .await
-                .expect_err("unavailable tenant must not log in");
+                .expect_err("unavailable app must not log in");
 
             assert_eq!(
                 error.code(),
@@ -766,26 +766,26 @@ mod tests {
             );
             assert_eq!(
                 error.reason(),
-                kick_reason::TENANT_UNAVAILABLE,
+                kick_reason::APP_UNAVAILABLE,
                 "{status:?}"
             );
         }
     }
 
-    /// 没有投影的租户：严格策略按租户不可用拒绝（类型化原因），宽松策略放行。
+    /// 没有投影的应用：严格策略按应用不可用拒绝（类型化原因），宽松策略放行。
     #[tokio::test]
-    async fn an_unprojected_tenant_follows_the_policy() {
-        let strict = service_with(NoProjection, TenantAccessPolicy::Strict);
+    async fn an_unprojected_app_follows_the_policy() {
+        let strict = service_with(NoProjection, AppAccessPolicy::Strict);
         let error = login_alice(&strict)
             .await
-            .expect_err("strict policy rejects an unprojected tenant");
+            .expect_err("strict policy rejects an unprojected app");
         assert_eq!(error.code(), Some(ErrorCode::PermissionDenied));
-        assert_eq!(error.reason(), kick_reason::TENANT_UNAVAILABLE);
+        assert_eq!(error.reason(), kick_reason::APP_UNAVAILABLE);
 
-        let lenient = service_with(NoProjection, TenantAccessPolicy::Lenient);
+        let lenient = service_with(NoProjection, AppAccessPolicy::Lenient);
         login_alice(&lenient)
             .await
-            .expect("lenient policy admits an unprojected tenant");
+            .expect("lenient policy admits an unprojected app");
     }
 
     /// 一次踢线广播：`(device_id, connection_id, reason)`。
@@ -812,83 +812,83 @@ mod tests {
         }
         async fn remove_connection(
             &self,
-            tenant_id: &str,
+            app_id: &str,
             conversation_id: &ConnectionId,
             user_id: &UserId,
         ) -> Result<()> {
             NoopConversationRepository
-                .remove_connection(tenant_id, conversation_id, user_id)
+                .remove_connection(app_id, conversation_id, user_id)
                 .await
         }
         async fn touch_connection(
             &self,
-            tenant_id: &str,
+            app_id: &str,
             conversation_id: &ConnectionId,
             user_id: &UserId,
         ) -> Result<()> {
             NoopConversationRepository
-                .touch_connection(tenant_id, conversation_id, user_id)
+                .touch_connection(app_id, conversation_id, user_id)
                 .await
         }
         async fn fetch_statuses(
             &self,
-            tenant_id: &str,
+            app_id: &str,
             user_ids: &[String],
         ) -> Result<HashMap<String, OnlineStatusRecord>> {
             NoopConversationRepository
-                .fetch_statuses(tenant_id, user_ids)
+                .fetch_statuses(app_id, user_ids)
                 .await
         }
         async fn get_user_connections(
             &self,
-            tenant_id: &str,
+            app_id: &str,
             user_id: &UserId,
         ) -> Result<Vec<Connection>> {
             NoopConversationRepository
-                .get_user_connections(tenant_id, user_id)
+                .get_user_connections(app_id, user_id)
                 .await
         }
         async fn remove_user_connections(
             &self,
-            tenant_id: &str,
+            app_id: &str,
             user_id: &UserId,
             device_ids: Option<&[DeviceId]>,
         ) -> Result<()> {
             NoopConversationRepository
-                .remove_user_connections(tenant_id, user_id, device_ids)
+                .remove_user_connections(app_id, user_id, device_ids)
                 .await
         }
         async fn get_connection_by_device(
             &self,
-            tenant_id: &str,
+            app_id: &str,
             user_id: &UserId,
             device_id: &DeviceId,
         ) -> Result<Option<Connection>> {
             NoopConversationRepository
-                .get_connection_by_device(tenant_id, user_id, device_id)
+                .get_connection_by_device(app_id, user_id, device_id)
                 .await
         }
         async fn list_user_connections(&self, ctx: &Context) -> Result<Vec<Connection>> {
             NoopConversationRepository.list_user_connections(ctx).await
         }
-        async fn scan_tenant_sessions(
+        async fn scan_app_sessions(
             &self,
-            tenant_id: &str,
+            app_id: &str,
             cursor: u64,
             count: usize,
         ) -> Result<(u64, Vec<String>)> {
             NoopConversationRepository
-                .scan_tenant_sessions(tenant_id, cursor, count)
+                .scan_app_sessions(app_id, cursor, count)
                 .await
         }
-        async fn unindex_tenant_session(&self, tenant_id: &str, member: &str) -> Result<()> {
+        async fn unindex_app_session(&self, app_id: &str, member: &str) -> Result<()> {
             NoopConversationRepository
-                .unindex_tenant_session(tenant_id, member)
+                .unindex_app_session(app_id, member)
                 .await
         }
         async fn broadcast_user_kick(
             &self,
-            _tenant_id: &str,
+            _app_id: &str,
             _user_id: &str,
             device_id: Option<&str>,
             connection_id: Option<&str>,
@@ -929,16 +929,16 @@ mod tests {
             Arc::clone(&repository),
             "gateway-test".to_string(),
         )
-        .with_tenant_runtime(
-            TenantRuntimeCache::with_source(
+        .with_app_runtime(
+            AppRuntimeCache::with_source(
                 Arc::new(NoProjection),
-                TenantRuntimeCacheOptions::default(),
+                AppRuntimeCacheOptions::default(),
             ),
-            TenantAccessPolicy::Lenient,
+            AppAccessPolicy::Lenient,
             0,
         );
         let ctx = Context::root()
-            .with_tenant_id("tenant-a")
+            .with_app_id("app-a")
             .with_user_id("alice");
 
         service
@@ -1005,7 +1005,7 @@ mod tests {
     /// alice 的 `device-a`（PC）以平台互斥策略登录。
     async fn login_device_a(service: &OnlineStatusService<EvictingRepository>) -> LoginOutcome {
         let ctx = Context::root()
-            .with_tenant_id("tenant-a")
+            .with_app_id("app-a")
             .with_user_id("alice");
         service
             .login(
@@ -1050,7 +1050,7 @@ mod tests {
         assert_eq!(
             recorded,
             vec![BindingRevocation::device(
-                "tenant-a",
+                "app-a",
                 "alice",
                 "pc-old",
                 BindingRevocationReason::DeviceReplaced,
@@ -1084,7 +1084,7 @@ mod tests {
         let revocations = Arc::new(RecordedRevocations::default());
         let service = evicting_service(Vec::new(), &revocations);
         let ctx = Context::root()
-            .with_tenant_id("tenant-a")
+            .with_app_id("app-a")
             .with_user_id("alice");
 
         let login = login_device_a(&service).await;
@@ -1096,11 +1096,11 @@ mod tests {
         assert!(revocations.0.lock().unwrap().is_empty());
     }
 
-    /// 投影库读不到时仍然拒绝登记（两种策略都是），但报的是暂时故障，不是 `TENANT_UNAVAILABLE`：
+    /// 投影库读不到时仍然拒绝登记（两种策略都是），但报的是暂时故障，不是 `APP_UNAVAILABLE`：
     /// 后者会让客户端终止会话、不再重连，一次数据库抖动就会把这段时间里连进来的客户端全部挂在离线。
     #[tokio::test]
     async fn a_projection_outage_fails_the_login_transiently() {
-        for policy in [TenantAccessPolicy::Lenient, TenantAccessPolicy::Strict] {
+        for policy in [AppAccessPolicy::Lenient, AppAccessPolicy::Strict] {
             let service = service_with(UnreachableProjection, policy);
 
             let error = login_alice(&service)
@@ -1114,7 +1114,7 @@ mod tests {
             );
             assert_ne!(
                 error.reason(),
-                kick_reason::TENANT_UNAVAILABLE,
+                kick_reason::APP_UNAVAILABLE,
                 "{policy:?}"
             );
         }

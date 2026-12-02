@@ -18,8 +18,8 @@ use std::time::{Duration, Instant};
 
 use flare_im_core_contracts::Ctx;
 use flare_im_core_service_kit::metrics::MessageOrchestratorMetrics;
-use flare_im_core_service_kit::tenant_runtime::{
-    TenantAccessPolicy, TenantLookup, TenantRuntimeCache,
+use flare_im_core_service_kit::app_runtime::{
+    AppAccessPolicy, AppLookup, AppRuntimeCache,
 };
 use flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals;
 use flare_im_core_usage::UsageRecorder;
@@ -67,14 +67,14 @@ pub struct MessageIngestHandler {
         Arc<dyn crate::domain::read_repo::IdempotencyLedger>,
         crate::domain::aggregate::LedgerLookbackPolicy,
     )>,
-    /// 发送入口限流（可选）：按 tenant / tenant+sender / tenant+conversation 保护摄入边界。
+    /// 发送入口限流（可选）：按 app / app+sender / app+conversation 保护摄入边界。
     send_rate_limiter: Option<Arc<SendRateLimiter>>,
-    /// 租户投影：`quota.core.send_qps` 优先于全局 tenant 阈值（0 = 回落）。
-    tenant_runtime: TenantRuntimeCache,
-    tenant_policy: TenantAccessPolicy,
+    /// 应用投影：`quota.core.send_qps` 优先于全局 app 阈值（0 = 回落）。
+    app_runtime: AppRuntimeCache,
+    app_policy: AppAccessPolicy,
     /// WAL 后 MQ publish 阶段超时。持久消息超时后返回 WalAccepted，交给 WAL replay 恢复。
     send_publish_timeout: Option<Duration>,
-    /// 用量计数点（`messages.accepted`）：broker 确认接受后按租户与消息类别计一次。
+    /// 用量计数点（`messages.accepted`）：broker 确认接受后按应用与消息类别计一次。
     usage: UsageRecorder,
     /// 部署信任的业务集成服务身份：它们发的系统消息与通知不走用户 PreSend。
     trusted_integrations: TrustedIntegrationPrincipals,
@@ -96,8 +96,8 @@ impl MessageIngestHandler {
             idempotency: None,
             idempotency_ledger: None,
             send_rate_limiter: None,
-            tenant_runtime: TenantRuntimeCache::disabled(),
-            tenant_policy: TenantAccessPolicy::Lenient,
+            app_runtime: AppRuntimeCache::disabled(),
+            app_policy: AppAccessPolicy::Lenient,
             send_publish_timeout: None,
             usage: UsageRecorder::disabled(),
             trusted_integrations: TrustedIntegrationPrincipals::default(),
@@ -123,13 +123,13 @@ impl MessageIngestHandler {
         self
     }
 
-    pub fn with_tenant_runtime(mut self, tenant_runtime: TenantRuntimeCache) -> Self {
-        self.tenant_runtime = tenant_runtime;
+    pub fn with_app_runtime(mut self, app_runtime: AppRuntimeCache) -> Self {
+        self.app_runtime = app_runtime;
         self
     }
 
-    pub fn with_tenant_policy(mut self, tenant_policy: TenantAccessPolicy) -> Self {
-        self.tenant_policy = tenant_policy;
+    pub fn with_app_policy(mut self, app_policy: AppAccessPolicy) -> Self {
+        self.app_policy = app_policy;
         self
     }
 
@@ -155,50 +155,50 @@ impl MessageIngestHandler {
         self
     }
 
-    /// 租户闸门。停用 / 删除中，或严格策略下没有投影：`PERMISSION_DENIED TENANT_UNAVAILABLE`，
-    /// 是确定的租户结论。严格策略下投影读不到（数据库抖动等）：仍然拒绝，但只是此刻放不了行，
-    /// 答可重试的 `SERVICE_UNAVAILABLE`，API 网关据此回 503 而不是 403，与它自己的租户门一致。
+    /// 应用闸门。停用 / 删除中，或严格策略下没有投影：`PERMISSION_DENIED APP_UNAVAILABLE`，
+    /// 是确定的应用结论。严格策略下投影读不到（数据库抖动等）：仍然拒绝，但只是此刻放不了行，
+    /// 答可重试的 `SERVICE_UNAVAILABLE`，API 网关据此回 503 而不是 403，与它自己的应用门一致。
     /// 宽松策略下未投影或读不到都放行。
-    fn tenant_gate(
-        tenant_id: &str,
-        lookup: &TenantLookup,
-        policy: TenantAccessPolicy,
+    fn app_gate(
+        app_id: &str,
+        lookup: &AppLookup,
+        policy: AppAccessPolicy,
     ) -> Result<()> {
         if lookup.admits_connection(policy) {
             return Ok(());
         }
         let reason = match lookup {
-            TenantLookup::Known(snapshot) => snapshot.status.as_str(),
-            TenantLookup::Unknown => "unknown",
-            TenantLookup::Unavailable => "unavailable",
+            AppLookup::Known(snapshot) => snapshot.status.as_str(),
+            AppLookup::Unknown => "unknown",
+            AppLookup::Unavailable => "unavailable",
         };
-        if matches!(lookup, TenantLookup::Unavailable) {
+        if matches!(lookup, AppLookup::Unavailable) {
             tracing::warn!(
-                tenant_id,
+                app_id,
                 reason,
                 policy = policy.as_str(),
-                "message rejected for now: tenant runtime projection unreadable (retryable)"
+                "message rejected for now: app runtime projection unreadable (retryable)"
             );
             return Err(ErrorBuilder::new(
                 ErrorCode::ServiceUnavailable,
-                "tenant runtime projection unavailable",
+                "app runtime projection unavailable",
             )
             .build_error());
         }
         tracing::warn!(
-            tenant_id,
+            app_id,
             reason,
             policy = policy.as_str(),
-            "message rejected: tenant unavailable"
+            "message rejected: app unavailable"
         );
-        Err(ErrorBuilder::new(ErrorCode::PermissionDenied, "TENANT_UNAVAILABLE").build_error())
+        Err(ErrorBuilder::new(ErrorCode::PermissionDenied, "APP_UNAVAILABLE").build_error())
     }
 
     /// 平台代发卡（Capability 的 card post 上下文）的幂等 key，与其他发送分开的命名空间：
-    /// `idem-pcard:{tenant}:{sender}:{conversation}:{client_msg_id}`。用户发送的 key 都以 `idem:`
+    /// `idem-pcard:{app}:{sender}:{conversation}:{client_msg_id}`。用户发送的 key 都以 `idem:`
     /// 开头，任何会话 ID、客户端 ID 都拼不出这个前缀，用户先占同一组 ID 也碰不到代发卡。
     fn card_post_idempotency_key(
-        tenant_id: &str,
+        app_id: &str,
         message: &flare_proto::common::Message,
     ) -> Option<String> {
         let client_msg_id = message.client_msg_id.trim();
@@ -206,7 +206,7 @@ impl MessageIngestHandler {
             return None;
         }
         Some(format!(
-            "idem-pcard:{tenant_id}:{}:{}:{client_msg_id}",
+            "idem-pcard:{app_id}:{}:{}:{client_msg_id}",
             message.sender_id.trim(),
             message.conversation_id.trim()
         ))
@@ -224,13 +224,13 @@ impl MessageIngestHandler {
     }
 
     /// 摄入幂等 key：
-    /// - 有可信设备上下文：`idem:{tenant}:{sender}:device:{device}:{conversation}:{client_msg_id}`。
-    /// - 无设备上下文：`idem:{tenant}:{sender}:{conversation}:{client_msg_id}`。
+    /// - 有可信设备上下文：`idem:{app}:{sender}:device:{device}:{conversation}:{client_msg_id}`。
+    /// - 无设备上下文：`idem:{app}:{sender}:{conversation}:{client_msg_id}`。
     /// - 平台代发卡另用 [`Self::card_post_idempotency_key`]。
     ///
     /// client_msg_id 为空 → 无法去重 → None。
     fn idempotency_key(
-        tenant_id: &str,
+        app_id: &str,
         device_id: Option<&str>,
         message: &flare_proto::common::Message,
     ) -> Option<String> {
@@ -242,11 +242,11 @@ impl MessageIngestHandler {
         let sender_id = message.sender_id.trim();
         if let Some(device_id) = device_id.map(str::trim).filter(|id| !id.is_empty()) {
             return Some(format!(
-                "idem:{tenant_id}:{sender_id}:device:{device_id}:{conversation_id}:{client_msg_id}"
+                "idem:{app_id}:{sender_id}:device:{device_id}:{conversation_id}:{client_msg_id}"
             ));
         }
         Some(format!(
-            "idem:{tenant_id}:{sender_id}:{conversation_id}:{client_msg_id}"
+            "idem:{app_id}:{sender_id}:{conversation_id}:{client_msg_id}"
         ))
     }
 
@@ -429,10 +429,10 @@ impl MessageIngestHandler {
         let Some((ledger, _)) = &self.idempotency_ledger else {
             return;
         };
-        let Some(tenant) = ctx.tenant_id() else {
+        let Some(app) = ctx.app_id() else {
             return;
         };
-        let tenant = flare_im_core_contracts::tenant::normalize_tenant_id(tenant);
+        let app = flare_im_core_contracts::app::normalize_app_id(app);
         let key = if client_id.is_empty() {
             &outcome.message_id
         } else {
@@ -446,7 +446,7 @@ impl MessageIngestHandler {
                     tokio::time::sleep(Duration::from_millis(delay_ms)).await;
                 }
                 if let Some(receipt) = ledger
-                    .find_committed(&tenant, sender, conversation, key)
+                    .find_committed(&app, sender, conversation, key)
                     .await?
                 {
                     return Ok(Some(receipt));
@@ -489,43 +489,43 @@ impl MessageIngestHandler {
         ctx: &Ctx,
         cmd: SendMessageCommand,
     ) -> Result<SendMessageOutcome> {
-        // A revoked tenant must not bypass admission through idempotency replay.
-        // Run the tenant gate before limiter, WAL, hooks and every dedup path.
-        // 租户只来自已验证的上下文；缺失即拒绝，不再按租户 "0" 处理（显式的 "0" 照常）。
-        let tenant_id = ctx
-            .tenant_id()
-            .filter(|tenant_id| !tenant_id.trim().is_empty())
+        // A revoked app must not bypass admission through idempotency replay.
+        // Run the app gate before limiter, WAL, hooks and every dedup path.
+        // 应用只来自已验证的上下文；缺失即拒绝，不再按应用 "0" 处理（显式的 "0" 照常）。
+        let app_id = ctx
+            .app_id()
+            .filter(|app_id| !app_id.trim().is_empty())
             .map(str::to_string)
             .ok_or_else(|| {
                 ErrorBuilder::new(
                     ErrorCode::InvalidParameter,
-                    "tenant required to send a message",
+                    "app required to send a message",
                 )
                 .build_error()
             })?;
-        let tenant_lookup = self.tenant_runtime.lookup(&tenant_id).await;
-        Self::tenant_gate(&tenant_id, &tenant_lookup, self.tenant_policy)?;
+        let app_lookup = self.app_runtime.lookup(&app_id).await;
+        Self::app_gate(&app_id, &app_lookup, self.app_policy)?;
         // 摄入边界幂等：按 client_msg_id 去重重发，闭合"首发成功但 ACK 丢失 → SDK 重试"导致的重复 echo + seq 空洞。
         let device_id = ctx.device_id().filter(|device_id| !device_id.is_empty());
         let fingerprint = Self::card_post_fingerprint(ctx);
         let idem_key = self.idempotency.as_ref().and_then(|_| match &fingerprint {
-            Some(_) => Self::card_post_idempotency_key(&tenant_id, &cmd.message),
-            None => Self::idempotency_key(&tenant_id, device_id, &cmd.message),
+            Some(_) => Self::card_post_idempotency_key(&app_id, &cmd.message),
+            None => Self::idempotency_key(&app_id, device_id, &cmd.message),
         });
         let fingerprint = fingerprint.unwrap_or_default();
 
         let reservation = match self
-            .begin_idempotent_send(&tenant_id, &cmd.message, idem_key.as_ref(), fingerprint)
+            .begin_idempotent_send(&app_id, &cmd.message, idem_key.as_ref(), fingerprint)
             .await?
         {
             ControlFlow::Break(outcome) => return Ok(outcome),
             ControlFlow::Continue(reservation) => reservation,
         };
 
-        self.check_send_rate_limit(&tenant_id, &tenant_lookup, &cmd.message)?;
+        self.check_send_rate_limit(&app_id, &app_lookup, &cmd.message)?;
 
         let result = self
-            .ingest_send_inner(ctx, cmd, &tenant_id, reservation.as_ref())
+            .ingest_send_inner(ctx, cmd, &app_id, reservation.as_ref())
             .await;
 
         if let Some(reservation) = reservation {
@@ -543,7 +543,7 @@ impl MessageIngestHandler {
     ///   重发的代价只是这条旧消息晚一点送达。
     async fn replay_from_ledger(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         message: &flare_proto::common::Message,
     ) -> Result<Option<SendMessageOutcome>> {
         let Some((ledger, policy)) = self.idempotency_ledger.as_ref() else {
@@ -556,12 +556,12 @@ impl MessageIngestHandler {
             return Ok(None);
         };
         let start = Instant::now();
-        // Writer 按归一化后的租户入账（消息头租户经 normalize），这里同样归一。
-        let tenant_id = flare_im_core_contracts::tenant::normalize_tenant_id(tenant_id);
+        // Writer 按归一化后的应用入账（消息头应用经 normalize），这里同样归一。
+        let app_id = flare_im_core_contracts::app::normalize_app_id(app_id);
         let found = tokio::time::timeout(
             LEDGER_LOOKUP_TIMEOUT,
             ledger.find(
-                &tenant_id,
+                &app_id,
                 &message.sender_id,
                 &message.conversation_id,
                 &message.client_msg_id,
@@ -629,21 +629,21 @@ impl MessageIngestHandler {
         &self,
         ctx: &Ctx,
         cmd: SendMessageCommand,
-        tenant_id: &str,
+        app_id: &str,
         reservation: Option<&IdempotencyReservation>,
     ) -> Result<SendMessageOutcome> {
-        let tenant_id = tenant_id.to_string();
+        let app_id = app_id.to_string();
         let message = message_with_burn_policy(cmd)?;
 
         // 1. 校验消息
         self.measure_stage(
             "validate",
             self.message_ingest_service
-                .validate_message(ctx, &tenant_id, &message),
+                .validate_message(ctx, &app_id, &message),
         )
         .await?;
 
-        let message = self.run_pre_send_stage(ctx, message, &tenant_id).await?;
+        let message = self.run_pre_send_stage(ctx, message, &app_id).await?;
 
         // 3. 准备消息提交。此阶段只填充默认值/server_id/timeline，不分配 seq；
         // seq 在 ensure/decorate 成功后再分配，减少失败路径制造会话序列空洞。
@@ -654,7 +654,7 @@ impl MessageIngestHandler {
             )
             .await?;
 
-        self.ensure_conversation_stage(ctx, &submission.message, &tenant_id)
+        self.ensure_conversation_stage(ctx, &submission.message, &app_id)
             .await?;
 
         // 5. 消息装饰
@@ -671,7 +671,7 @@ impl MessageIngestHandler {
             .measure_stage(
                 "allocate_seq",
                 self.message_ingest_service
-                    .allocate_seq_for_submission(ctx, &tenant_id, submission),
+                    .allocate_seq_for_submission(ctx, &app_id, submission),
             )
             .await?;
 
@@ -686,7 +686,7 @@ impl MessageIngestHandler {
                 &submission,
                 &profile,
                 persistence_mode,
-                &tenant_id,
+                &app_id,
             ),
         )
         .await?;
@@ -719,7 +719,7 @@ impl MessageIngestHandler {
         // 只在 broker 确认后计：发布失败回 WalAccepted 的消息由 WAL 重放补发，计在 writer 的
         // `messages.persisted` 里，这里不重复计。
         self.usage
-            .message_accepted(&tenant_id, usage_category(&profile));
+            .message_accepted(&app_id, usage_category(&profile));
 
         // 10. broker 已确认接受后，主队列成为恢复来源，可以清理发送侧 WAL。
         // 清理失败只会增加一次未来重放/去重成本，不能让已被 broker 接受的发送变成失败。
@@ -793,24 +793,24 @@ impl MessageIngestHandler {
     }
 }
 
-/// 消息体 attributes 中声明租户的键（入口的签名校验同样检查这两个键）。
-const MESSAGE_TENANT_ATTRIBUTES: [&str; 2] = ["tenant_id", "x-tenant-id"];
+/// 消息体 attributes 中声明应用的键（入口的签名校验同样检查这两个键）。
+const MESSAGE_APP_ATTRIBUTES: [&str; 2] = ["app_id", "x-app-id"];
 
-/// attributes 里的租户声明必须与发送上下文的租户一致：Storage Writer 曾按 `tenant_id`
-/// 选择落库租户，PreSend Hook 又能整体改写 attributes（W11-T）。
-fn ensure_tenant_attributes_match(
+/// attributes 里的应用声明必须与发送上下文的应用一致：Storage Writer 曾按 `app_id`
+/// 选择落库应用，PreSend Hook 又能整体改写 attributes（W11-T）。
+fn ensure_app_attributes_match(
     message: &flare_proto::common::Message,
-    tenant_id: &str,
+    app_id: &str,
 ) -> Result<()> {
-    for key in MESSAGE_TENANT_ATTRIBUTES {
+    for key in MESSAGE_APP_ATTRIBUTES {
         if message
             .attributes
             .get(key)
-            .is_some_and(|declared| declared != tenant_id)
+            .is_some_and(|declared| declared != app_id)
         {
             return Err(ErrorBuilder::new(
                 ErrorCode::PermissionDenied,
-                "message attributes declare another tenant",
+                "message attributes declare another app",
             )
             .param("attribute", key)
             .build_error());
@@ -984,7 +984,7 @@ impl Drop for IdempotencyReservation {
 }
 
 /// The rules a PreSend hook's draft must still obey. Hooks run after the identity check
-/// and may rewrite the content, the conversation and the attributes (a tenant's own webhook or
+/// and may rewrite the content, the conversation and the attributes (an app's own webhook or
 /// gRPC hook among them), so the entry rules are applied again to the message they return:
 ///
 /// - A platform card post (`card_post`, the message exactly as its signed context authorized it)
@@ -1131,17 +1131,17 @@ mod tests {
         second.conversation_id = "conv-b".to_string();
 
         assert_eq!(
-            MessageIngestHandler::idempotency_key("tenant-1", None, &first).as_deref(),
-            Some("idem:tenant-1:sender-1:conv-a:client-1")
+            MessageIngestHandler::idempotency_key("app-1", None, &first).as_deref(),
+            Some("idem:app-1:sender-1:conv-a:client-1")
         );
         assert_ne!(
-            MessageIngestHandler::idempotency_key("tenant-1", None, &first),
-            MessageIngestHandler::idempotency_key("tenant-1", None, &second)
+            MessageIngestHandler::idempotency_key("app-1", None, &first),
+            MessageIngestHandler::idempotency_key("app-1", None, &second)
         );
 
         first.client_msg_id = " ".to_string();
         assert_eq!(
-            MessageIngestHandler::idempotency_key("tenant-1", None, &first),
+            MessageIngestHandler::idempotency_key("app-1", None, &first),
             None
         );
     }
@@ -1156,17 +1156,17 @@ mod tests {
         };
 
         assert_eq!(
-            MessageIngestHandler::idempotency_key("tenant-1", Some("device-a"), &message)
+            MessageIngestHandler::idempotency_key("app-1", Some("device-a"), &message)
                 .as_deref(),
-            Some("idem:tenant-1:sender-1:device:device-a:conv-a:client-1")
+            Some("idem:app-1:sender-1:device:device-a:conv-a:client-1")
         );
         assert_ne!(
-            MessageIngestHandler::idempotency_key("tenant-1", Some("device-a"), &message),
-            MessageIngestHandler::idempotency_key("tenant-1", Some("device-b"), &message)
+            MessageIngestHandler::idempotency_key("app-1", Some("device-a"), &message),
+            MessageIngestHandler::idempotency_key("app-1", Some("device-b"), &message)
         );
         assert_eq!(
-            MessageIngestHandler::idempotency_key("tenant-1", Some("  "), &message).as_deref(),
-            Some("idem:tenant-1:sender-1:conv-a:client-1")
+            MessageIngestHandler::idempotency_key("app-1", Some("  "), &message).as_deref(),
+            Some("idem:app-1:sender-1:conv-a:client-1")
         );
     }
 
@@ -1209,10 +1209,10 @@ mod tests {
         );
     }
 
-    fn known(status: flare_im_core_contracts::domain::tenant::TenantStatus) -> TenantLookup {
-        TenantLookup::Known(Arc::new(
-            flare_im_core_contracts::domain::tenant::TenantRuntimeSnapshot {
-                tenant_id: "tenant-a".to_string(),
+    fn known(status: flare_im_core_contracts::domain::app::AppStatus) -> AppLookup {
+        AppLookup::Known(Arc::new(
+            flare_im_core_contracts::domain::app::AppRuntimeSnapshot {
+                app_id: "app-a".to_string(),
                 status,
                 quota: Default::default(),
                 version: 1,
@@ -1220,68 +1220,68 @@ mod tests {
         ))
     }
 
-    /// 停用 / 删除中的租户、严格策略下没有投影的租户：确定的租户结论，`TENANT_UNAVAILABLE`。
+    /// 停用 / 删除中的应用、严格策略下没有投影的应用：确定的应用结论，`APP_UNAVAILABLE`。
     #[test]
-    fn tenant_gate_rejects_unavailable_tenants_with_a_typed_reason() {
-        use flare_im_core_contracts::domain::tenant::TenantStatus;
+    fn app_gate_rejects_unavailable_apps_with_a_typed_reason() {
+        use flare_im_core_contracts::domain::app::AppStatus;
         for (lookup, policy) in [
-            (known(TenantStatus::Suspended), TenantAccessPolicy::Lenient),
-            (known(TenantStatus::Suspended), TenantAccessPolicy::Strict),
-            (known(TenantStatus::Deleting), TenantAccessPolicy::Strict),
-            (TenantLookup::Unknown, TenantAccessPolicy::Strict),
+            (known(AppStatus::Suspended), AppAccessPolicy::Lenient),
+            (known(AppStatus::Suspended), AppAccessPolicy::Strict),
+            (known(AppStatus::Deleting), AppAccessPolicy::Strict),
+            (AppLookup::Unknown, AppAccessPolicy::Strict),
         ] {
-            let err = MessageIngestHandler::tenant_gate("tenant-a", &lookup, policy)
-                .expect_err("unavailable tenant must be rejected");
+            let err = MessageIngestHandler::app_gate("app-a", &lookup, policy)
+                .expect_err("unavailable app must be rejected");
             assert_eq!(err.code(), Some(ErrorCode::PermissionDenied), "{policy:?}");
-            assert_eq!(err.reason(), "TENANT_UNAVAILABLE", "{policy:?}");
+            assert_eq!(err.reason(), "APP_UNAVAILABLE", "{policy:?}");
         }
     }
 
-    /// 严格策略下投影读不到：仍然拒绝，但按可重试的服务不可用答，不是 `TENANT_UNAVAILABLE`——
-    /// 后者经 API 网关是确定的 403，客户端会当成租户被停用。
+    /// 严格策略下投影读不到：仍然拒绝，但按可重试的服务不可用答，不是 `APP_UNAVAILABLE`——
+    /// 后者经 API 网关是确定的 403，客户端会当成应用被停用。
     #[test]
-    fn tenant_gate_reports_a_projection_outage_as_retryable() {
-        let err = MessageIngestHandler::tenant_gate(
-            "tenant-a",
-            &TenantLookup::Unavailable,
-            TenantAccessPolicy::Strict,
+    fn app_gate_reports_a_projection_outage_as_retryable() {
+        let err = MessageIngestHandler::app_gate(
+            "app-a",
+            &AppLookup::Unavailable,
+            AppAccessPolicy::Strict,
         )
         .expect_err("strict policy fails closed while the projection is unreadable");
 
         assert_eq!(err.code(), Some(ErrorCode::ServiceUnavailable));
         assert!(
-            !err.reason().contains("TENANT_UNAVAILABLE"),
+            !err.reason().contains("APP_UNAVAILABLE"),
             "{}",
             err.reason()
         );
     }
 
     #[test]
-    fn tenant_attributes_must_match_the_send_tenant() {
+    fn app_attributes_must_match_the_send_app() {
         let mut message = flare_proto::common::Message::default();
-        assert!(ensure_tenant_attributes_match(&message, "tenant-a").is_ok());
-        for key in MESSAGE_TENANT_ATTRIBUTES {
+        assert!(ensure_app_attributes_match(&message, "app-a").is_ok());
+        for key in MESSAGE_APP_ATTRIBUTES {
             message.attributes.clear();
-            message.attributes.insert(key.into(), "tenant-a".into());
-            assert!(ensure_tenant_attributes_match(&message, "tenant-a").is_ok());
-            message.attributes.insert(key.into(), "tenant-b".into());
-            let err = ensure_tenant_attributes_match(&message, "tenant-a").unwrap_err();
+            message.attributes.insert(key.into(), "app-a".into());
+            assert!(ensure_app_attributes_match(&message, "app-a").is_ok());
+            message.attributes.insert(key.into(), "app-b".into());
+            let err = ensure_app_attributes_match(&message, "app-a").unwrap_err();
             assert_eq!(err.code(), Some(ErrorCode::PermissionDenied), "{key}");
         }
         message.attributes.clear();
-        message.attributes.insert("tenant_id".into(), "0".into());
-        assert!(ensure_tenant_attributes_match(&message, "0").is_ok());
+        message.attributes.insert("app_id".into(), "0".into());
+        assert!(ensure_app_attributes_match(&message, "0").is_ok());
     }
 
     #[test]
-    fn tenant_gate_admits_active_and_lenient_cases() {
-        use flare_im_core_contracts::domain::tenant::TenantStatus;
+    fn app_gate_admits_active_and_lenient_cases() {
+        use flare_im_core_contracts::domain::app::AppStatus;
         for (lookup, policy) in [
-            (known(TenantStatus::Active), TenantAccessPolicy::Strict),
-            (TenantLookup::Unknown, TenantAccessPolicy::Lenient),
-            (TenantLookup::Unavailable, TenantAccessPolicy::Lenient),
+            (known(AppStatus::Active), AppAccessPolicy::Strict),
+            (AppLookup::Unknown, AppAccessPolicy::Lenient),
+            (AppLookup::Unavailable, AppAccessPolicy::Lenient),
         ] {
-            MessageIngestHandler::tenant_gate("tenant-a", &lookup, policy)
+            MessageIngestHandler::app_gate("app-a", &lookup, policy)
                 .unwrap_or_else(|err| panic!("{policy:?}: {err}"));
         }
     }

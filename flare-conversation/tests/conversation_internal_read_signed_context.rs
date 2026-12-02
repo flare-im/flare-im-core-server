@@ -122,7 +122,7 @@ fn sign(signer: &SignedContextSigner, actor_type: SignedActorType, actor: &str) 
         .sign(&SignedContextIdentity::new(
             actor_type,
             actor,
-            "tenant-a",
+            "app-a",
             "req-internal-read",
         ))
         .unwrap()
@@ -163,7 +163,7 @@ async fn ask(
 
 /// 冒充内部服务的裸元数据。
 const UNSIGNED_SERVICE: [(&str, &str); 3] = [
-    ("x-tenant-id", "tenant-a"),
+    ("x-app-id", "app-a"),
     ("x-actor-id", "flare-push-server"),
     ("x-actor-type", "2"),
 ];
@@ -185,7 +185,7 @@ async fn an_unsigned_or_forged_caller_is_always_refused() {
 }
 
 /// 签了名但不是服务身份的调用到不了处理器：用户读自己的也不行（那是 ConversationReadService
-/// 的事），租户管理员、匿名身份同样被拒。
+/// 的事），应用管理员、匿名身份同样被拒。
 #[tokio::test]
 async fn a_signed_caller_that_is_not_a_service_is_refused() {
     let (signer, verifier) = keys(91);
@@ -193,7 +193,7 @@ async fn a_signed_caller_that_is_not_a_service_is_refused() {
 
     for (actor_type, actor) in [
         (SignedActorType::User, "alice"),
-        (SignedActorType::TenantAdmin, "admin"),
+        (SignedActorType::AppAdmin, "admin"),
         (SignedActorType::Guest, "anonymous"),
     ] {
         let token = sign(&signer, actor_type, actor);

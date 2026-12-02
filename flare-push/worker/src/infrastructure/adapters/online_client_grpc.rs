@@ -40,17 +40,17 @@ impl OnlineServiceClient {
         ctx.ensure_not_cancelled().map_err(|e| {
             flare_im_server_runtime::error::FlareError::system(format!("Request cancelled: {}", e))
         })?;
-        let tenant_id = ctx
-            .tenant_id()
-            .ok_or_else(|| FlareError::system("push device query requires tenant"))?;
+        let app_id = ctx
+            .app_id()
+            .ok_or_else(|| FlareError::system("push device query requires app"))?;
         let marker = ctx
             .get_data::<VerifiedContext>()
             .ok_or_else(|| FlareError::system("verified push device query identity required"))?;
         let claims = marker
             .claims()
             .ok_or_else(|| FlareError::system("signed push device query identity required"))?;
-        if claims.tenant_id != tenant_id {
-            return Err(FlareError::system("push device query tenant mismatch"));
+        if claims.app_id != app_id {
+            return Err(FlareError::system("push device query app mismatch"));
         }
         let token = marker
             .token()

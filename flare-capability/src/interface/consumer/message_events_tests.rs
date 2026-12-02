@@ -7,7 +7,7 @@ use flare_grpc_proto::capability::GenericRequest;
 use flare_im_core_capability_core::plugin::invocation::{PLUGIN_CALL_HEADER, PluginCallSigner};
 use flare_im_core_capability_core::plugin::{
     PluginManifest,
-    authorization::TenantPluginGrant,
+    authorization::AppPluginGrant,
     invocation::PluginCallVerifier,
     runtime::{PluginDeployment, PluginRuntimeSnapshot, ResolvedPlugin, configuration_digest},
 };
@@ -28,7 +28,7 @@ use std::time::Duration;
 fn message(source: MessageSource) -> Message {
     let ctx = Arc::new(
         Context::with_request_id("send-1")
-            .with_tenant_id("app")
+            .with_app_id("app")
             .with_user_id("member"),
     );
     let headers = flare_im_core_contracts::context_to_mq_metadata(&ctx);
@@ -89,7 +89,7 @@ struct Projection(Mutex<PluginRuntimeSnapshot>, std::sync::atomic::AtomicU8);
 impl PluginAuthorizationReader for Projection {
     async fn event_directory(
         &self,
-        tenant: &str,
+        app: &str,
     ) -> flare_im_server_runtime::error::Result<crate::domain::read_repo::PluginEventDirectory>
     {
         if self.1.load(Ordering::SeqCst) == 3 {
@@ -131,7 +131,7 @@ impl PluginAuthorizationReader for Projection {
             } else {
                 Default::default()
             },
-            routes: self.plugin_snapshot(tenant).await?,
+            routes: self.plugin_snapshot(app).await?,
         })
     }
     async fn event_active_since_ms(
@@ -145,12 +145,12 @@ impl PluginAuthorizationReader for Projection {
     }
     async fn plugin_snapshot(
         &self,
-        tenant: &str,
+        app: &str,
     ) -> flare_im_server_runtime::error::Result<Option<Arc<PluginRuntimeSnapshot>>> {
         if self.1.load(Ordering::SeqCst) == 1 {
             return Ok(None);
         }
-        Ok((tenant == "app").then(|| {
+        Ok((app == "app").then(|| {
             let mut snapshot = self.0.lock().unwrap().clone();
             if self.1.load(Ordering::SeqCst) == 2 {
                 snapshot.plugins.clear();
@@ -188,7 +188,7 @@ impl flare_grpc_proto::capability::extension_plugin_service_server::ExtensionPlu
                 chrono::Utc::now().timestamp_millis(),
             )
             .unwrap();
-        assert_eq!(claims.tenant_id, "app");
+        assert_eq!(claims.app_id, "app");
         assert_eq!(claims.deployment_id, "deployment");
         assert_eq!(claims.event_id, body.request_id);
         self.ids.lock().unwrap().push(claims.event_id);
@@ -233,10 +233,10 @@ async fn delivery_test(jetstream: bool, system_policy: bool, unavailable_binding
       "artifact":{"digest":format!("sha256:{}","a".repeat(64)),"signatureRef":"test"}})).unwrap();
     let digest = digest_bytes(&raw);
     let plugin = ResolvedPlugin::new(
-        TenantPluginGrant {
+        AppPluginGrant {
             grant_id: "grant".into(),
             revision: 1,
-            tenant_id: "app".into(),
+            app_id: "app".into(),
             plugin_id: "observer".into(),
             plugin_version: "1.0.0".into(),
             manifest_digest: digest.clone(),
@@ -266,7 +266,7 @@ async fn delivery_test(jetstream: bool, system_policy: bool, unavailable_binding
     let projection = Arc::new(Projection(
         Mutex::new(PluginRuntimeSnapshot {
             organization_id: None,
-            tenant_id: "app".into(),
+            app_id: "app".into(),
             version: 1,
             issued_at_ms: now,
             valid_until_ms: now + 60000,
@@ -486,7 +486,7 @@ async fn run_jetstream(
     let raw = message(MessageSource::User);
     let ctx = Arc::new(
         Context::with_request_id("stream-message")
-            .with_tenant_id("app")
+            .with_app_id("app")
             .with_user_id("member"),
     );
     producer
@@ -576,7 +576,7 @@ impl CapabilityPolicyBackend for AlwaysSystem {
             ),
         )
     }
-    async fn set_tenant_capability(
+    async fn set_app_capability(
         &self,
         _: &str,
         _: &str,

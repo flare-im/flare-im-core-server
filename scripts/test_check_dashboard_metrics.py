@@ -93,10 +93,10 @@ class DashboardMetricsGateTest(unittest.TestCase):
 
     def test_grouping_label_missing_from_all_metrics_is_rejected(self):
         self.add_panel_query(
-            "histogram_quantile(0.99, sum by (le, tenant_id) "
+            "histogram_quantile(0.99, sum by (le, app_id) "
             "(rate(messages_persisted_duration_seconds_bucket[5m])))"
         )
-        self.assert_rejected(self.run_gate(), "分组标签 tenant_id 不属于表达式引用的任何指标")
+        self.assert_rejected(self.run_gate(), "分组标签 app_id 不属于表达式引用的任何指标")
 
     def test_api_wrapped_dashboard_is_rejected(self):
         path = self.board("release-gates.json")

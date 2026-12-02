@@ -83,7 +83,7 @@ fn storage() -> PgMessageStorage {
     PgMessageStorage::new(PostgresBaseStorage { pool, cache: None }, None, None)
 }
 
-/// 读接口的几种代表：经 `tenant_id_from_ctx` 的、以及以前各自写 `unwrap_or("0")` 的三处。
+/// 读接口的几种代表：经 `app_id_from_ctx` 的、以及以前各自写 `unwrap_or("0")` 的三处。
 async fn reads(storage: &PgMessageStorage, ctx: &Ctx) -> Vec<(&'static str, Result<()>)> {
     vec![
         (
@@ -115,33 +115,33 @@ async fn reads(storage: &PgMessageStorage, ctx: &Ctx) -> Vec<(&'static str, Resu
     ]
 }
 
-fn is_tenant_required(error: &FlareError) -> bool {
-    error.code() == Some(ErrorCode::InvalidParameter) && error.reason().contains("tenant required")
+fn is_app_required(error: &FlareError) -> bool {
+    error.code() == Some(ErrorCode::InvalidParameter) && error.reason().contains("app required")
 }
 
-/// 读路径缺租户（含空白）即 `InvalidParameter`，在发出 SQL 之前返回，不再按租户 "0" 去读
-/// （W12-T）；显式的租户（含 "0"）越过检查去查库，这里得到的是连接错误。
+/// 读路径缺应用（含空白）即 `InvalidParameter`，在发出 SQL 之前返回，不再按应用 "0" 去读
+/// （W12-T）；显式的应用（含 "0"）越过检查去查库，这里得到的是连接错误。
 #[tokio::test]
-async fn reads_require_a_context_tenant_instead_of_reading_tenant_zero() {
+async fn reads_require_a_context_app_instead_of_reading_app_zero() {
     let storage = storage();
     for ctx in [
         Context::with_request_id("req").with_user_id("alice"),
         Context::with_request_id("req")
             .with_user_id("alice")
-            .with_tenant_id("  "),
+            .with_app_id("  "),
     ] {
         let ctx: Ctx = Arc::new(ctx);
         for (read, result) in reads(&storage, &ctx).await {
             let error = result.expect_err(read);
-            assert!(is_tenant_required(&error), "{read}: {error}");
+            assert!(is_app_required(&error), "{read}: {error}");
         }
     }
 
-    for tenant in ["0", "tenant-a"] {
-        let ctx: Ctx = Arc::new(Context::with_request_id("req").with_tenant_id(tenant));
+    for app in ["0", "app-a"] {
+        let ctx: Ctx = Arc::new(Context::with_request_id("req").with_app_id(app));
         for (read, result) in reads(&storage, &ctx).await {
             let error = result.expect_err("no database behind the lazy pool");
-            assert!(!is_tenant_required(&error), "{tenant} {read}: {error}");
+            assert!(!is_app_required(&error), "{app} {read}: {error}");
         }
     }
 }

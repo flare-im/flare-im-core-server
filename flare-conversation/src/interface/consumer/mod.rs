@@ -1,4 +1,4 @@
-//! 会话事件消费入口：解码 MQ 载荷、定租户、交给命令处理器。
+//! 会话事件消费入口：解码 MQ 载荷、定应用、交给命令处理器。
 //!
 //! - ReadReceipt：已读事件、消息本体、撤回与对全会话删除；
 //! - ConversationEnsure：会话确保事件。
@@ -6,14 +6,14 @@
 //! 注意：事件 topic 仅接受 **protobuf MqEnvelope**（`payload_kind=Event`）。拉取、重投与死信在
 //! `infrastructure::adapters::event_feed_mq`。
 //!
-//! 事件属于哪个租户只看生产方写进事件的租户声明（见 [`resolve_event_tenant`]），取不到就拒绝，
-//! 不落到默认租户。
+//! 事件属于哪个应用只看生产方写进事件的应用声明（见 [`resolve_event_app`]），取不到就拒绝，
+//! 不落到默认应用。
 
 use std::collections::HashMap;
 use std::future::Future;
 use std::sync::Arc;
 
-use flare_im_core_contracts::tenant::normalize_tenant_id;
+use flare_im_core_contracts::app::normalize_app_id;
 use flare_im_server_runtime::context::Context;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result, map_infra_error};
 use flare_proto::common::event::Payload;
@@ -32,35 +32,35 @@ const CONVERSATION_ENSURE_NAMESPACE: &str = "flare.core";
 const CONVERSATION_ENSURE_EVENT_NAME: &str = "conversation.ensure";
 const CONVERSATION_ENSURE_EVENT_VERSION: &str = "1";
 
-/// 租户头。消息与事件的生产方（`MqPushRepository` 的 `build_headers_from_ctx`）从发送方已验证的
+/// 应用头。消息与事件的生产方（`MqPushRepository` 的 `build_headers_from_ctx`）从发送方已验证的
 /// 上下文写入，信封头与传输层消息头各一份。
-const TENANT_HEADER: &str = "x-tenant-id";
-/// 会话确保事件的发布方（message-ingest）在信封头里用的租户键。
-const ENSURE_TENANT_HEADER: &str = "tenant_id";
+const APP_HEADER: &str = "x-app-id";
+/// 会话确保事件的发布方（message-ingest）在信封头里用的应用键。
+const ENSURE_APP_HEADER: &str = "app_id";
 
-/// 从一条事件的各处租户声明定出它属于哪个租户。
+/// 从一条事件的各处应用声明定出它属于哪个应用。
 ///
-/// 生产方把发送方已验证上下文里的租户同时写进信封头与传输层消息头（会话确保事件另有载荷字段）。
-/// 这里取其中非空的几处，按 `normalize_tenant_id` 归一后必须一致；一处都没有或彼此不一致时返回
+/// 生产方把发送方已验证上下文里的应用同时写进信封头与传输层消息头（会话确保事件另有载荷字段）。
+/// 这里取其中非空的几处，按 `normalize_app_id` 归一后必须一致；一处都没有或彼此不一致时返回
 /// `MessageFormatError`，消费者据此直接投死信流并记 ERROR（见 `event_feed_mq` 的失败结算），不落到
-/// 默认租户。错误里只写来源，不写租户取值。
+/// 默认应用。错误里只写来源，不写应用取值。
 ///
-/// 以前这里写死 `"0"`（会话确保在载荷缺租户时也落到 `"0"`）：非 0 租户的会话 seq 与持久化未读
-/// 从不推进；单聊会话 ID 只由两名用户 id 推出、不含租户，同一 user_id 对出现在两个租户时，非 0
-/// 租户的事件还会改写租户 0 中同 ID 会话的 seq、未读与已读游标（W9-S3 F1）。
-fn resolve_event_tenant(declared: &[(&'static str, Option<&str>)]) -> Result<String> {
+/// 以前这里写死 `"0"`（会话确保在载荷缺应用时也落到 `"0"`）：非 0 应用的会话 seq 与持久化未读
+/// 从不推进；单聊会话 ID 只由两名用户 id 推出、不含应用，同一 user_id 对出现在两个应用时，非 0
+/// 应用的事件还会改写应用 0 中同 ID 会话的 seq、未读与已读游标（W9-S3 F1）。
+fn resolve_event_app(declared: &[(&'static str, Option<&str>)]) -> Result<String> {
     let mut resolved: Option<(&'static str, String)> = None;
     for &(source, value) in declared {
         let Some(value) = value.map(str::trim).filter(|value| !value.is_empty()) else {
             continue;
         };
-        let tenant = normalize_tenant_id(value);
+        let app = normalize_app_id(value);
         match &resolved {
-            None => resolved = Some((source, tenant)),
-            Some((first, existing)) if *existing != tenant => {
+            None => resolved = Some((source, app)),
+            Some((first, existing)) if *existing != app => {
                 return Err(ErrorBuilder::new(
                     ErrorCode::MessageFormatError,
-                    "conversation event carries conflicting tenants",
+                    "conversation event carries conflicting apps",
                 )
                 .details(format!("{first} and {source} disagree"))
                 .build_error());
@@ -68,37 +68,37 @@ fn resolve_event_tenant(declared: &[(&'static str, Option<&str>)]) -> Result<Str
             Some(_) => {}
         }
     }
-    resolved.map(|(_, tenant)| tenant).ok_or_else(|| {
+    resolved.map(|(_, app)| app).ok_or_else(|| {
         ErrorBuilder::new(
             ErrorCode::MessageFormatError,
-            "conversation event carries no tenant",
+            "conversation event carries no app",
         )
-        .details("no tenant in envelope headers, transport headers or payload")
+        .details("no app in envelope headers, transport headers or payload")
         .build_error()
     })
 }
 
-/// 消息与已读事件的租户：信封头与传输层消息头。
-fn message_event_tenant(
+/// 消息与已读事件的应用：信封头与传输层消息头。
+fn message_event_app(
     envelope_headers: &HashMap<String, String>,
-    transport_tenant: Option<&str>,
+    transport_app: Option<&str>,
 ) -> Result<String> {
-    resolve_event_tenant(&[
+    resolve_event_app(&[
         (
-            "envelope x-tenant-id",
-            envelope_headers.get(TENANT_HEADER).map(String::as_str),
+            "envelope x-app-id",
+            envelope_headers.get(APP_HEADER).map(String::as_str),
         ),
         (
-            "envelope tenant_id",
+            "envelope app_id",
             envelope_headers
-                .get(ENSURE_TENANT_HEADER)
+                .get(ENSURE_APP_HEADER)
                 .map(String::as_str),
         ),
-        ("transport x-tenant-id", transport_tenant),
+        ("transport x-app-id", transport_app),
     ])
 }
 
-/// 会话事件的处理：解码、定租户、交给命令处理器。与 broker 无关，两个消费者共用，真库用例也直接
+/// 会话事件的处理：解码、定应用、交给命令处理器。与 broker 无关，两个消费者共用，真库用例也直接
 /// 驱动它。
 pub struct ConversationEventHandler<CR, PR> {
     command_handler: Arc<ConversationCommandHandler<CR, PR>>,
@@ -116,14 +116,14 @@ where
     }
 
     /// `TOPIC_MESSAGE_EVENTS` 上的已读事件与 `TOPIC_MESSAGE_CREATED` 上的消息本体：推进成员已读
-    /// 游标、会话 `last_message_seq` 与成员未读。`transport_tenant` 是传输层消息头里的租户。
+    /// 游标、会话 `last_message_seq` 与成员未读。`transport_app` 是传输层消息头里的应用。
     ///
-    /// 要写库的事件取不到租户或几处租户不一致时返回 `MessageFormatError`，不写任何租户；不处理的
+    /// 要写库的事件取不到应用或几处应用不一致时返回 `MessageFormatError`，不写任何应用；不处理的
     /// 事件（其他类型、缺会话 ID 或 seq）照旧跳过。
     pub async fn handle_message_event(
         &self,
         raw: &[u8],
-        transport_tenant: Option<&str>,
+        transport_app: Option<&str>,
     ) -> Result<()> {
         let Some(DecodedMessageEvent {
             event,
@@ -157,9 +157,9 @@ where
                     return Ok(());
                 };
 
-                let tenant_id = message_event_tenant(&envelope_headers, transport_tenant)?;
+                let app_id = message_event_app(&envelope_headers, transport_app)?;
                 let ctx = Context::root()
-                    .with_tenant_id(tenant_id)
+                    .with_app_id(app_id)
                     .with_user_id(user_id);
 
                 self.command_handler
@@ -194,8 +194,8 @@ where
                     return Ok(());
                 }
 
-                let tenant_id = message_event_tenant(&envelope_headers, transport_tenant)?;
-                let ctx = Context::root().with_tenant_id(tenant_id);
+                let app_id = message_event_app(&envelope_headers, transport_app)?;
+                let ctx = Context::root().with_app_id(app_id);
                 self.command_handler
                     .apply_message_event(&ctx, conversation_id, sender_id, seq, msg.status)
                     .await?;
@@ -218,8 +218,8 @@ where
                     debug!("Retraction without conversation or message id, skip");
                     return Ok(());
                 }
-                let tenant_id = message_event_tenant(&envelope_headers, transport_tenant)?;
-                let ctx = Context::root().with_tenant_id(tenant_id);
+                let app_id = message_event_app(&envelope_headers, transport_app)?;
+                let ctx = Context::root().with_app_id(app_id);
                 self.command_handler
                     .retract_message_unread(&ctx, conversation_id, server_msg_id)
                     .await?;
@@ -234,12 +234,12 @@ where
         Ok(())
     }
 
-    /// `TOPIC_CONVERSATION_ENSURE` 上的会话确保事件：幂等建会话。租户取载荷字段、信封头与传输层
+    /// `TOPIC_CONVERSATION_ENSURE` 上的会话确保事件：幂等建会话。应用取载荷字段、信封头与传输层
     /// 消息头中一致的那个，取不到或不一致时返回 `MessageFormatError`，不建会话。
     pub async fn handle_conversation_ensure(
         &self,
         raw: &[u8],
-        transport_tenant: Option<&str>,
+        transport_app: Option<&str>,
     ) -> Result<()> {
         let Some(DecodedConversationEnsure {
             conversation_id,
@@ -255,19 +255,19 @@ where
             return Ok(());
         }
 
-        let tenant_id = resolve_event_tenant(&[
-            ("payload tenant_id", Some(ensure_payload.tenant_id.as_str())),
+        let app_id = resolve_event_app(&[
+            ("payload app_id", Some(ensure_payload.app_id.as_str())),
             (
-                "envelope tenant_id",
+                "envelope app_id",
                 envelope_headers
-                    .get(ENSURE_TENANT_HEADER)
+                    .get(ENSURE_APP_HEADER)
                     .map(String::as_str),
             ),
             (
-                "envelope x-tenant-id",
-                envelope_headers.get(TENANT_HEADER).map(String::as_str),
+                "envelope x-app-id",
+                envelope_headers.get(APP_HEADER).map(String::as_str),
             ),
-            ("transport x-tenant-id", transport_tenant),
+            ("transport x-app-id", transport_app),
         ])?;
 
         let participants: Vec<ConversationParticipant> = ensure_payload
@@ -288,7 +288,7 @@ where
         let mut attributes = HashMap::new();
         attributes.insert("conversation_id".to_string(), conversation_id.clone());
 
-        let ctx = Context::root().with_tenant_id(tenant_id);
+        let ctx = Context::root().with_app_id(app_id);
 
         self.command_handler
             .create_conversation(
@@ -336,9 +336,9 @@ where
     /// 消费循环，`shutdown` 完成即退出。
     pub async fn run_until(&self, shutdown: impl Future<Output = ()>) -> Result<()> {
         self.feed
-            .run_until(shutdown, |payload, transport_tenant| async move {
+            .run_until(shutdown, |payload, transport_app| async move {
                 self.handler
-                    .handle_message_event(&payload, transport_tenant.as_deref())
+                    .handle_message_event(&payload, transport_app.as_deref())
                     .await
             })
             .await;
@@ -354,7 +354,7 @@ fn read_seq_for_conversation_cursor(read_seq: u64) -> Option<i64> {
     }
 }
 
-/// 解出的消息或已读事件，连同信封头（租户声明之一，见 [`message_event_tenant`]）。
+/// 解出的消息或已读事件，连同信封头（应用声明之一，见 [`message_event_app`]）。
 struct DecodedMessageEvent {
     event: Event,
     envelope_headers: HashMap<String, String>,
@@ -388,7 +388,7 @@ fn decode_message_event(raw: &[u8]) -> Result<Option<DecodedMessageEvent>> {
     }))
 }
 
-/// 解出的会话确保事件，连同信封头（租户声明之一）。
+/// 解出的会话确保事件，连同信封头（应用声明之一）。
 struct DecodedConversationEnsure {
     conversation_id: String,
     payload: ConversationEnsurePayload,
@@ -477,7 +477,7 @@ fn retracted_message(event: &Event) -> Option<&str> {
 #[derive(serde::Deserialize, serde::Serialize)]
 struct ConversationEnsurePayload {
     #[serde(default)]
-    tenant_id: String,
+    app_id: String,
     conversation_type: i32,
     business_type: String,
     participants: Vec<String>,
@@ -512,9 +512,9 @@ where
     /// 消费循环，`shutdown` 完成即退出。
     pub async fn run_until(&self, shutdown: impl Future<Output = ()>) -> Result<()> {
         self.feed
-            .run_until(shutdown, |payload, transport_tenant| async move {
+            .run_until(shutdown, |payload, transport_app| async move {
                 self.handler
-                    .handle_conversation_ensure(&payload, transport_tenant.as_deref())
+                    .handle_conversation_ensure(&payload, transport_app.as_deref())
                     .await
             })
             .await;

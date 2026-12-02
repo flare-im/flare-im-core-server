@@ -46,7 +46,7 @@ use flare_proto::common::{
 use prost::Message as _;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-const TENANT: &str = "tenant-a";
+const APP: &str = "app-a";
 const GROUP: &str = "2-group-a";
 const SENDER: &str = "alice";
 /// 与生产默认一致的 Redis 结果 TTL。
@@ -109,7 +109,7 @@ impl MemoryLedger {
     fn insert(&self, client_msg_id: &str, record: LedgerRecord) {
         self.rows.lock().unwrap().insert(
             (
-                TENANT.into(),
+                APP.into(),
                 SENDER.into(),
                 record.conversation_id.clone(),
                 client_msg_id.into(),
@@ -127,7 +127,7 @@ impl MemoryLedger {
 impl IdempotencyLedger for MemoryLedger {
     async fn find(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         sender_id: &str,
         conversation_id: &str,
         client_msg_id: &str,
@@ -141,7 +141,7 @@ impl IdempotencyLedger for MemoryLedger {
             .lock()
             .unwrap()
             .get(&(
-                tenant_id.into(),
+                app_id.into(),
                 sender_id.into(),
                 conversation_id.into(),
                 client_msg_id.into(),
@@ -150,7 +150,7 @@ impl IdempotencyLedger for MemoryLedger {
     }
     async fn find_committed(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         sender_id: &str,
         conversation_id: &str,
         client_msg_id: &str,
@@ -163,7 +163,7 @@ impl IdempotencyLedger for MemoryLedger {
             .lock()
             .unwrap()
             .get(&(
-                tenant_id.into(),
+                app_id.into(),
                 sender_id.into(),
                 conversation_id.into(),
                 client_msg_id.into(),
@@ -346,7 +346,7 @@ async fn harness() -> Harness {
             default_business_type: "im".to_string(),
             default_conversation_type: ConversationType::Group,
             default_sender_type: "user".to_string(),
-            default_tenant_id: None,
+            default_app_id: None,
         },
         MessageIngestServiceOptions::new(),
     ));
@@ -382,7 +382,7 @@ async fn harness() -> Harness {
 fn user_ctx() -> Ctx {
     Arc::new(
         Context::with_request_id("req-user")
-            .with_tenant_id(TENANT)
+            .with_app_id(APP)
             .with_user_id(SENDER),
     )
 }
@@ -418,7 +418,7 @@ fn text(client_msg_id: &str, created_at: i64) -> SendMessageCommand {
 }
 
 fn redis_key(client_msg_id: &str) -> String {
-    format!("idem:{TENANT}:{SENDER}:{GROUP}:{client_msg_id}")
+    format!("idem:{APP}:{SENDER}:{GROUP}:{client_msg_id}")
 }
 
 fn original(conversation_id: &str) -> LedgerRecord {

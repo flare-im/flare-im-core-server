@@ -73,7 +73,7 @@ impl ConversationClient {
 
     /// 读会话成员的请求身份，按顺序：
     /// 1. 入站验过签（ingest 收到的发送者或业务集成服务）：元数据 + 原样转发那份签名；
-    /// 2. 配了服务签名：以本服务的 Service 身份签该租户，元数据也只写这个服务身份——服务不是
+    /// 2. 配了服务签名：以本服务的 Service 身份签该应用，元数据也只写这个服务身份——服务不是
     ///    哪个用户，元数据里不能再带发送者，否则会话服务按冲突拒绝；
     /// 3. 都没有：失败，不发未签名的读。
     fn member_read_request<T>(&self, payload: T, ctx: &Context) -> Result<tonic::Request<T>> {
@@ -91,17 +91,17 @@ impl ConversationClient {
         let Some((signer, actor_id)) = self.read_signer.as_ref() else {
             return Err(unsigned_member_read("no service signer is configured"));
         };
-        let Some(tenant_id) = ctx.tenant_id().filter(|tenant| !tenant.trim().is_empty()) else {
-            return Err(unsigned_member_read("the read names no tenant"));
+        let Some(app_id) = ctx.app_id().filter(|app| !app.trim().is_empty()) else {
+            return Err(unsigned_member_read("the read names no app"));
         };
         let token = flare_im_core_service_kit::signed_read::sign_service_read(
             signer,
             actor_id,
-            tenant_id,
+            app_id,
             ctx.request_id(),
         )?;
         let mut service_ctx = Context::with_request_id(ctx.request_id())
-            .with_tenant_id(tenant_id)
+            .with_app_id(app_id)
             .with_actor(ActorContext::new(*actor_id).with_type(ActorType::Service));
         if !ctx.trace_id().is_empty() {
             service_ctx = service_ctx.with_trace_id(ctx.trace_id());
@@ -144,7 +144,7 @@ impl ConversationRpcClient for ConversationClient {
         ctx.ensure_not_cancelled().ok(); // 忽略取消错误，继续处理
 
         debug!(
-            tenant_id = ctx.tenant_id().unwrap_or("none"),
+            app_id = ctx.app_id().unwrap_or("none"),
             "Context for ensure_conversation"
         );
 
@@ -168,14 +168,14 @@ impl ConversationRpcClient for ConversationClient {
             let mut grpc_request = tonic::Request::new(request);
             set_context_metadata(&mut grpc_request, ctx);
 
-            let tenant_id_in_ctx = ctx.tenant_id();
-            let tenant_id_in_metadata = grpc_request
+            let app_id_in_ctx = ctx.app_id();
+            let app_id_in_metadata = grpc_request
                 .metadata()
-                .get("x-tenant-id")
+                .get("x-app-id")
                 .and_then(|v| v.to_str().ok());
             debug!(
-                tenant_id_in_ctx = tenant_id_in_ctx.unwrap_or("none"),
-                tenant_id_in_metadata = tenant_id_in_metadata.unwrap_or("none"),
+                app_id_in_ctx = app_id_in_ctx.unwrap_or("none"),
+                app_id_in_metadata = app_id_in_metadata.unwrap_or("none"),
                 "Context metadata before gRPC call"
             );
 
@@ -455,7 +455,7 @@ mod tests {
             .sign(&SignedContextIdentity::new(
                 SignedActorType::User,
                 "alice",
-                "tenant-a",
+                "app-a",
                 "req-1",
             ))
             .unwrap();
@@ -471,16 +471,16 @@ mod tests {
             token.as_str()
         );
         assert_eq!(request.metadata().get("x-user-id").unwrap(), "alice");
-        assert_eq!(request.metadata().get("x-tenant-id").unwrap(), "tenant-a");
+        assert_eq!(request.metadata().get("x-app-id").unwrap(), "app-a");
     }
 
-    /// 没有可转发的签名（orchestrator 的 MQ 与动作入口）：以本服务身份签该租户，元数据不带
+    /// 没有可转发的签名（orchestrator 的 MQ 与动作入口）：以本服务身份签该应用，元数据不带
     /// 发送者——服务不是用户，带了会被会话服务判为与签名冲突。
     #[tokio::test]
     async fn without_an_inbound_signature_the_service_signs_for_itself() {
         let (signer, verifier) = keys();
         let legacy = Context::with_request_id("req-2")
-            .with_tenant_id("tenant-a")
+            .with_app_id("app-a")
             .with_user_id("alice")
             .with_actor(ActorContext::new("alice").with_type(ActorType::User));
         let request = client(Some(signer))
@@ -489,13 +489,13 @@ mod tests {
         let claims = claims(&request, &verifier);
         assert_eq!(claims.actor_type, SignedActorType::Service);
         assert_eq!(claims.actor_id, "flare-orchestrator");
-        assert_eq!(claims.tenant_id, "tenant-a");
+        assert_eq!(claims.app_id, "app-a");
         assert_eq!(claims.request_id, "req-2");
         let metadata = request.metadata();
         assert!(metadata.get("x-user-id").is_none());
         assert_eq!(metadata.get("x-actor-id").unwrap(), "flare-orchestrator");
         assert_eq!(metadata.get("x-actor-type").unwrap(), "2");
-        assert_eq!(metadata.get("x-tenant-id").unwrap(), "tenant-a");
+        assert_eq!(metadata.get("x-app-id").unwrap(), "app-a");
 
         // 没有私钥：不发未签名的读。
         assert!(client(None).member_read_request((), &legacy).is_err());

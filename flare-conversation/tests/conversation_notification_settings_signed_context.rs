@@ -1,5 +1,5 @@
 //! 「调用者本人的用户级通知设置」的身份边界：经 `signed_notification_settings_service` 起一个真的
-//! gRPC 服务。只放行用户身份：服务、租户管理员签的调用到不了处理器；未签名的调用被拒。
+//! gRPC 服务。只放行用户身份：服务、应用管理员签的调用到不了处理器；未签名的调用被拒。
 //!
 //! 通过边界的写入请求不带任何要改的项：处理器核对完身份后被参数校验拒绝，不碰数据库（只有惰性
 //! 连接池，不连）。
@@ -120,7 +120,7 @@ fn sign(signer: &SignedContextSigner, actor_type: SignedActorType, actor: &str) 
         .sign(&SignedContextIdentity::new(
             actor_type,
             actor,
-            "tenant-a",
+            "app-a",
             "req-notification-settings",
         ))
         .unwrap()
@@ -163,7 +163,7 @@ async fn an_unsigned_caller_is_refused_when_signing_is_required() {
     assert_eq!(status.code(), Code::Unauthenticated, "{status:?}");
 }
 
-/// 用户签名到达处理器（停在参数校验）；服务与租户管理员都没有「本人」，在边界上就被拒。
+/// 用户签名到达处理器（停在参数校验）；服务与应用管理员都没有「本人」，在边界上就被拒。
 #[tokio::test]
 async fn only_a_signed_user_reaches_the_handler() {
     let (signer, verifier) = keys(71);
@@ -175,7 +175,7 @@ async fn only_a_signed_user_reaches_the_handler() {
 
     for (actor_type, actor) in [
         (SignedActorType::Service, "flare-push-server"),
-        (SignedActorType::TenantAdmin, "admin"),
+        (SignedActorType::AppAdmin, "admin"),
     ] {
         let token = sign(&signer, actor_type, actor);
         let status = empty_update(&mut client, Some(&token)).await;

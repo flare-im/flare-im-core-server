@@ -25,9 +25,9 @@ fn dispatch_result_keeps_success_and_failure_shapes_stable() {
 
 #[test]
 fn invocation_context_preserves_business_neutral_extension_fields() {
-    let meta = CapabilityInvokeMeta::new("tenant-1", "req-1");
+    let meta = CapabilityInvokeMeta::new("app-1", "req-1");
 
-    assert_eq!(meta.tenant_id, "tenant-1");
+    assert_eq!(meta.app_id, "app-1");
     assert_eq!(meta.request_id, "req-1");
     assert_eq!(meta.ext, json!({}));
     assert_eq!(

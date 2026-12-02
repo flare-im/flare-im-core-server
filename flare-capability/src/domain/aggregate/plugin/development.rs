@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use crate::domain::aggregate::JsonDocument;
 use flare_im_core_capability_core::plugin::PluginManifest;
-use flare_im_core_capability_core::plugin::authorization::TenantPluginGrant;
+use flare_im_core_capability_core::plugin::authorization::AppPluginGrant;
 use flare_im_core_capability_core::plugin::manifest::PluginKind;
 use flare_im_core_capability_core::plugin::runtime::{
     PluginDeployment, PluginProjection, ProjectedLifecycle, ProjectedPlugin, configuration_digest,
@@ -185,14 +185,14 @@ pub fn ready_to_converge(state: &mut AppPluginState, manifest: &PluginManifest) 
 /// and every feature follows its default: the application is the developer's own. The version moves
 /// with each revision, so a client sees a changed catalog.
 pub fn with_development(
-    tenant: &str,
+    app: &str,
     base: Option<PluginProjection>,
     bindings: &[DevBinding],
     manifests: &HashMap<String, Arc<PluginManifest>>,
     now_ms: i64,
 ) -> PluginProjection {
     let mut projection = base.unwrap_or_else(|| PluginProjection {
-        tenant_id: tenant.to_owned(),
+        app_id: app.to_owned(),
         organization_id: None,
         version: 0,
         issued_at_ms: now_ms,
@@ -209,10 +209,10 @@ pub fn with_development(
             .retain(|plugin| plugin.grant.plugin_id != binding.plugin_id);
         projection.version = projection.version.saturating_add(binding.revision as u64);
         projection.plugins.push(ProjectedPlugin {
-            grant: TenantPluginGrant {
+            grant: AppPluginGrant {
                 grant_id: binding.binding_id.clone(),
                 revision: binding.revision as u64,
-                tenant_id: tenant.to_owned(),
+                app_id: app.to_owned(),
                 plugin_id: binding.plugin_id.clone(),
                 plugin_version: binding.plugin_version.clone(),
                 manifest_digest: binding.manifest_digest.clone(),
@@ -288,7 +288,7 @@ mod tests {
     #[test]
     fn an_empty_application_gets_a_projection_of_its_own() {
         let projection = with_development("201", None, &[], &HashMap::new(), 1_000);
-        assert_eq!(projection.tenant_id, "201");
+        assert_eq!(projection.app_id, "201");
         assert_eq!(projection.valid_until_ms, 61_000);
         assert!(projection.plugins.is_empty());
     }

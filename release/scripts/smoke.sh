@@ -20,8 +20,8 @@ Options:
 
 Required environment (see scripts/smoke_message_flow.sh --help for all):
   SMOKE_BASE_URL       Public Edge origin, e.g. https://im.example.test
-  SMOKE_TENANT_ID      Isolated fixture tenant e2e-<20 lowercase hex>
-  SMOKE_APP_ID         App credential id bound to that tenant
+  SMOKE_APP_ID      Isolated fixture app e2e-<20 lowercase hex>
+  SMOKE_APP_ID         App credential id bound to that app
   SMOKE_APP_SECRET_FILE  Mode-600 file holding the credential secret
   SMOKE_PG_CONTAINER   PostgreSQL container for the read-only check
                        (or SMOKE_SKIP_DB_CHECK=1)

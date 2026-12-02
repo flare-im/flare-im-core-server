@@ -3,7 +3,7 @@
 //! When a vendor throttles an application (HTTP 429, quota exhausted, or the local rate limit
 //! is empty), or throttles one device's binding (APNs 429 is about one device token), and no
 //! other binding of the device can take the task, retrying it would only feed
-//! the storm. The coalescer holds the task instead: per (tenant, user, device) it keeps the
+//! the storm. The coalescer holds the task instead: per (app, user, device) it keeps the
 //! newest task per collapse key, the broker message is acknowledged, and once the vendor is
 //! available again ONE task per device goes back to delivery: a DIGEST ("M new messages in N
 //! chats") when more than one conversation is pending, otherwise the newest task of the one
@@ -81,7 +81,7 @@ pub struct CoalescerFull;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct DeviceKey {
-    tenant_id: String,
+    app_id: String,
     user_id: String,
     device_id: String,
 }
@@ -89,7 +89,7 @@ struct DeviceKey {
 impl DeviceKey {
     fn of(task: &PushTask) -> Self {
         Self {
-            tenant_id: task.tenant_id.clone(),
+            app_id: task.app_id.clone(),
             user_id: task.user_id.clone(),
             device_id: task.device_id.clone(),
         }
@@ -143,7 +143,7 @@ impl HeldTask {
 
 /// Everything held for one device.
 struct HeldDevice {
-    /// The context of the newest held task (tenant-attested, carries the trace id).
+    /// The context of the newest held task (app-attested, carries the trace id).
     ctx: Ctx,
     /// The vendor that throttled most recently.
     vendor: Vendor,
@@ -321,13 +321,13 @@ impl HeldDevice {
             .max_by_key(|held| held.arrival)
             .unwrap_or(newest);
         let collapse_key =
-            device_digest_collapse_key(&device.tenant_id, &device.user_id, &device.device_id);
+            device_digest_collapse_key(&device.app_id, &device.user_id, &device.device_id);
         coalesced(PushTask {
             user_id: device.user_id.clone(),
             message_id: newest.task.message_id.clone(),
             // A digest spans conversations: a tap opens the conversation list.
             conversation_id: String::new(),
-            tenant_id: device.tenant_id.clone(),
+            app_id: device.app_id.clone(),
             priority: alerts
                 .iter()
                 .map(|held| held.task.priority)
@@ -371,7 +371,7 @@ impl HeldDevice {
         let mut hash = Sha256::new();
         for part in [
             "flare.push.coalesced-digest",
-            device.tenant_id.as_str(),
+            device.app_id.as_str(),
             device.user_id.as_str(),
             device.device_id.as_str(),
         ]
@@ -563,7 +563,7 @@ impl DigestCoalescer {
                 });
                 let until = self
                     .governance
-                    .throttled_until(device.vendor, &key.tenant_id, now)
+                    .throttled_until(device.vendor, &key.app_id, now)
                     .max(binding_until)
                     .unwrap_or(now + STILL_THROTTLED_RECHECK);
                 self.restore(key, device, until.max(now + FLUSH_TICK));
@@ -580,7 +580,7 @@ impl DigestCoalescer {
                 vendor_metrics::record_digest_flush("dropped");
                 tracing::warn!(
                     error = %error,
-                    tenant_id = %key.tenant_id,
+                    app_id = %key.app_id,
                     user_id = %key.user_id,
                     device_id = %key.device_id,
                     held = device.slots.len(),
@@ -695,7 +695,7 @@ mod tests {
         count: u32,
     ) -> PushTask {
         PushTask {
-            tenant_id: "t1".into(),
+            app_id: "t1".into(),
             user_id: "u1".into(),
             device_id: "d1".into(),
             conversation_id: conversation.into(),
@@ -723,7 +723,7 @@ mod tests {
     fn held_task(coalescer: &DigestCoalescer) -> Option<PushTask> {
         let held = coalescer.lock();
         let key = DeviceKey {
-            tenant_id: "t1".into(),
+            app_id: "t1".into(),
             user_id: "u1".into(),
             device_id: "d1".into(),
         };
@@ -889,7 +889,7 @@ mod tests {
         assert_eq!(expired.len(), 1);
         assert_eq!(expired[0].conversation_id, "conv-1");
         let key = DeviceKey {
-            tenant_id: "t1".into(),
+            app_id: "t1".into(),
             user_id: "u1".into(),
             device_id: "d1".into(),
         };

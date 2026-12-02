@@ -4,7 +4,7 @@ mod context;
 mod event;
 mod message;
 
-pub use context::{RequestContext, TenantContext};
+pub use context::{RequestContext, AppContext};
 pub use event::{
     BurnScheduledPayload, BurnedPayload, CustomPayload, DeletePayload, EditPayload, Event,
     EventPayload, EventType, HardDeletedPayload, MarkPayload, PinPayload, PluginStatePayload,

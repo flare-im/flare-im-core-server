@@ -27,10 +27,10 @@ use flare_im_server_runtime::context::Ctx;
 /// let allocator = SequenceAllocator::new(redis_client, 100);
 ///
 /// // 单次分配
-/// let seq = allocator.allocate_seq(&ctx, "session-123", "tenant-a").await?;
+/// let seq = allocator.allocate_seq(&ctx, "session-123", "app-a").await?;
 ///
 /// // 显式批量分配（仅用于调用方能立即按顺序提交整批操作的场景）
-/// let seqs = allocator.allocate_batch(&ctx, "session-456", "tenant-b").await?;
+/// let seqs = allocator.allocate_batch(&ctx, "session-456", "app-b").await?;
 /// ```
 ///
 /// # 参考资料
@@ -144,7 +144,7 @@ impl SequenceAllocator {
     ///
     /// # 核心逻辑
     ///
-    /// 1. 构建 Redis key：`seq:{tenant_id}:{conversation_id}`
+    /// 1. 构建 Redis key：`seq:{app_id}:{conversation_id}`
     /// 2. 原子检查计数器并递增；缺失时先读取持久化水位再初始化
     /// 3. 水位读取失败或缺少 provider 时返回错误，不创建低位计数器
     ///
@@ -156,7 +156,7 @@ impl SequenceAllocator {
     /// # 参数
     ///
     /// - `conversation_id`: 会话 ID（如 "1-{hash}" 或 "2-group123"）
-    /// - `tenant_id`: 租户 ID（用于多租户隔离）
+    /// - `app_id`: 应用 ID（用于多应用隔离）
     ///
     /// # 返回
     ///
@@ -167,16 +167,16 @@ impl SequenceAllocator {
     /// # 示例
     ///
     /// ```rust,ignore
-    /// let seq = allocator.allocate_seq(&ctx, "session-123", "tenant-a").await?;
+    /// let seq = allocator.allocate_seq(&ctx, "session-123", "app-a").await?;
     /// println!("Allocated seq: {}", seq); // 输出：Allocated seq: 42
     /// ```
     pub async fn allocate_seq(
         &self,
         ctx: &Ctx,
         conversation_id: &str,
-        tenant_id: &str,
+        app_id: &str,
     ) -> Result<u64> {
-        self.allocate_count(ctx, conversation_id, tenant_id, 1)
+        self.allocate_count(ctx, conversation_id, app_id, 1)
             .await
     }
 
@@ -199,21 +199,21 @@ impl SequenceAllocator {
     pub async fn allocate_seq_with_floor(
         &self,
         conversation_id: &str,
-        tenant_id: &str,
+        app_id: &str,
         floor: u64,
     ) -> Result<u64> {
-        self.allocate_floor_count(conversation_id, tenant_id, floor, 1)
+        self.allocate_floor_count(conversation_id, app_id, floor, 1)
             .await
     }
 
     async fn allocate_floor_count(
         &self,
         conversation_id: &str,
-        tenant_id: &str,
+        app_id: &str,
         floor: u64,
         count: u64,
     ) -> Result<u64> {
-        let key = self.build_redis_key(tenant_id, conversation_id);
+        let key = self.build_redis_key(app_id, conversation_id);
         let mut conn = self.connection_manager.clone();
         let seq: u64 = Self::floor_seq_script()
             .key(&key)
@@ -225,7 +225,7 @@ impl SequenceAllocator {
 
         debug!(
             conversation_id = %conversation_id,
-            tenant_id = %tenant_id,
+            app_id = %app_id,
             floor = floor,
             seq = seq,
             "Allocated floor-guarded session sequence"
@@ -238,10 +238,10 @@ impl SequenceAllocator {
         &self,
         ctx: &Ctx,
         conversation_id: &str,
-        tenant_id: &str,
+        app_id: &str,
         count: u64,
     ) -> Result<u64> {
-        let key = self.build_redis_key(tenant_id, conversation_id);
+        let key = self.build_redis_key(app_id, conversation_id);
         let mut conn = self.connection_manager.clone();
         let seq: Option<u64> = redis::Script::new(ALLOCATE_SEQ_LUA)
             .key(&key)
@@ -262,11 +262,11 @@ impl SequenceAllocator {
         let provider = self.floor_provider.as_ref().ok_or_else(unavailable)?;
         let floor = tokio::time::timeout(
             FLOOR_READ_TIMEOUT,
-            provider.persisted_max_seq(ctx, tenant_id, conversation_id),
+            provider.persisted_max_seq(ctx, app_id, conversation_id),
         )
         .await
         .map_err(|_| unavailable())??;
-        self.allocate_floor_count(conversation_id, tenant_id, floor, count)
+        self.allocate_floor_count(conversation_id, app_id, floor, count)
             .await
     }
 
@@ -296,7 +296,7 @@ impl SequenceAllocator {
     /// # 参数
     ///
     /// - `conversation_id`: 会话 ID
-    /// - `tenant_id`: 租户 ID
+    /// - `app_id`: 应用 ID
     ///
     /// # 返回
     ///
@@ -306,7 +306,7 @@ impl SequenceAllocator {
     /// # 示例
     ///
     /// ```rust,ignore
-    /// let seqs = allocator.allocate_batch(&ctx, "session-456", "tenant-b").await?;
+    /// let seqs = allocator.allocate_batch(&ctx, "session-456", "app-b").await?;
     /// println!("Allocated batch: {:?}", seqs); // [100, 101, ..., 199]
     ///
     /// for seq in seqs {
@@ -318,31 +318,31 @@ impl SequenceAllocator {
         &self,
         ctx: &Ctx,
         conversation_id: &str,
-        tenant_id: &str,
+        app_id: &str,
     ) -> Result<Vec<u64>> {
         let end_seq = self
-            .allocate_count(ctx, conversation_id, tenant_id, self.batch_size)
+            .allocate_count(ctx, conversation_id, app_id, self.batch_size)
             .await?;
         let start_seq = end_seq.saturating_sub(self.batch_size) + 1;
         Ok((start_seq..=end_seq).collect())
     }
 
-    /// 构建 Redis key（格式：seq:{tenant_id}:{conversation_id}）
+    /// 构建 Redis key（格式：seq:{app_id}:{conversation_id}）
     ///
     /// # 设计考虑
     ///
-    /// 1. **租户隔离**：不同租户的 seq 互不影响
+    /// 1. **应用隔离**：不同应用的 seq 互不影响
     /// 2. **会话隔离**：不同会话的 seq 互不影响
     /// 3. **可读性**：key 格式清晰，便于调试
     ///
     /// # 示例
     ///
     /// ```text
-    /// seq:tenant-a:1-{hash}  → 单聊
-    /// seq:tenant-b:group:group123      → 群聊
+    /// seq:app-a:1-{hash}  → 单聊
+    /// seq:app-b:group:group123      → 群聊
     /// ```
-    fn build_redis_key(&self, tenant_id: &str, conversation_id: &str) -> String {
-        format!("seq:{}:{}", tenant_id, conversation_id)
+    fn build_redis_key(&self, app_id: &str, conversation_id: &str) -> String {
+        format!("seq:{}:{}", app_id, conversation_id)
     }
 
     /// 健康检查：测试 Redis 连接是否可用
@@ -427,9 +427,9 @@ mod tests {
             .unwrap();
 
         let conversation_id = "test-session-1";
-        let tenant_id = "test-tenant";
+        let app_id = "test-app";
         allocator
-            .allocate_seq_with_floor(conversation_id, tenant_id, 0)
+            .allocate_seq_with_floor(conversation_id, app_id, 0)
             .await
             .unwrap();
 
@@ -438,7 +438,7 @@ mod tests {
             .allocate_seq(
                 &Arc::new(flare_im_server_runtime::context::Context::root()),
                 conversation_id,
-                tenant_id,
+                app_id,
             )
             .await
             .unwrap();
@@ -446,7 +446,7 @@ mod tests {
             .allocate_seq(
                 &Arc::new(flare_im_server_runtime::context::Context::root()),
                 conversation_id,
-                tenant_id,
+                app_id,
             )
             .await
             .unwrap();
@@ -454,7 +454,7 @@ mod tests {
             .allocate_seq(
                 &Arc::new(flare_im_server_runtime::context::Context::root()),
                 conversation_id,
-                tenant_id,
+                app_id,
             )
             .await
             .unwrap();
@@ -475,9 +475,9 @@ mod tests {
             .unwrap();
 
         let conversation_id = "test-session-2";
-        let tenant_id = "test-tenant";
+        let app_id = "test-app";
         allocator
-            .allocate_seq_with_floor(conversation_id, tenant_id, 0)
+            .allocate_seq_with_floor(conversation_id, app_id, 0)
             .await
             .unwrap();
 
@@ -485,7 +485,7 @@ mod tests {
             .allocate_batch(
                 &Arc::new(flare_im_server_runtime::context::Context::root()),
                 conversation_id,
-                tenant_id,
+                app_id,
             )
             .await
             .unwrap();

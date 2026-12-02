@@ -13,7 +13,7 @@ pub trait ConnectionQuery: Send + Sync {
     /// 查询用户当前在本网关上的连接（含设备/平台等读模型字段）
     async fn query_user_connections(&self, tx: &Ctx, user_id: &str) -> Result<Vec<ConnectionInfo>>;
 
-    /// 与 [`Self::query_user_connections`] 等价读路径；租户必须来自可信请求上下文。
+    /// 与 [`Self::query_user_connections`] 等价读路径；应用必须来自可信请求上下文。
     async fn list_user_connections(&self, tx: &Ctx, user_id: &str) -> Result<Vec<ConnectionInfo>>;
 
     /// 只取连接 id，**不组装读模型**。

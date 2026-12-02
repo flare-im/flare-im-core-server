@@ -50,15 +50,15 @@ impl RealtimeControlRelay {
         if conversation_id.is_empty() {
             return 0;
         }
-        let Some(tenant_id) = tx.tenant_id().filter(|tenant| {
-            flare_im_core_contracts::domain::tenant::is_valid_tenant_id(tenant)
-                && flare_im_core_contracts::tenant::normalize_tenant_id(tenant) == *tenant
+        let Some(app_id) = tx.app_id().filter(|app| {
+            flare_im_core_contracts::domain::app::is_valid_app_id(app)
+                && flare_im_core_contracts::app::normalize_app_id(app) == *app
         }) else {
             return 0;
         };
         let targets: Vec<String> = self
             .conversation_subscriptions
-            .local_subscribers(tenant_id, conversation_id)
+            .local_subscribers(app_id, conversation_id)
             .into_iter()
             .filter(|connection_id| Some(connection_id.as_str()) != exclude_connection_id)
             .collect();

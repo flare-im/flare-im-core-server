@@ -29,7 +29,7 @@ pub const USAGE: &str = "\
 Usage: flare-smoke-grpc [--dry-run] --ingest-endpoint http://HOST:PORT
          [--storage-reader-endpoint http://HOST:60083]
          [--conversation-endpoint http://HOST:50090]
-         --tenant-id e2e-<20 hex> --sender-id ID --recipient-id ID
+         --app-id e2e-<20 hex> --sender-id ID --recipient-id ID
          --signing-key-file PATH
          --db-host HOST [--db-port 5432] [--db-name flare_core] --db-user ROLE
          --db-password-file PATH [--timeout-seconds 60]
@@ -61,7 +61,7 @@ and default or weak passwords are refused.
 --dry-run validates every setting, loads and test-signs with the key, checks
 the password policy and prints the plan without opening any connection.
 
-The sender and recipient must already be allowed to message each other in the fixture tenant
+The sender and recipient must already be allowed to message each other in the fixture app
 (Core's PreSend Hook asks the business system), e.g. the two users an HTTP-mode run of
 smoke_message_flow.sh reports.
 
@@ -83,7 +83,7 @@ pub struct Config {
     pub ingest_endpoint: String,
     pub storage_reader_endpoint: String,
     pub conversation_endpoint: String,
-    pub tenant_id: String,
+    pub app_id: String,
     pub sender_id: String,
     pub recipient_id: String,
     pub signing_key_file: PathBuf,
@@ -165,10 +165,10 @@ pub fn parse(args: &[String], env: impl Fn(&str) -> Option<String>) -> Result<Pa
         read_endpoint("--storage-reader-endpoint", DEFAULT_STORAGE_READER_PORT)?;
     let conversation_endpoint =
         read_endpoint("--conversation-endpoint", DEFAULT_CONVERSATION_PORT)?;
-    let tenant_id = required("--tenant-id")?;
+    let app_id = required("--app-id")?;
     ensure!(
-        is_fixture_tenant(&tenant_id),
-        "--tenant-id must be an isolated fixture tenant e2e-<20 lowercase hex>; the default tenant is never used"
+        is_fixture_app(&app_id),
+        "--app-id must be an isolated fixture app e2e-<20 lowercase hex>; the default app is never used"
     );
     let sender_id = validate_user("--sender-id", required("--sender-id")?)?;
     let recipient_id = validate_user("--recipient-id", required("--recipient-id")?)?;
@@ -209,7 +209,7 @@ pub fn parse(args: &[String], env: impl Fn(&str) -> Option<String>) -> Result<Pa
         ingest_endpoint,
         storage_reader_endpoint,
         conversation_endpoint,
-        tenant_id,
+        app_id,
         sender_id,
         recipient_id,
         signing_key_file,
@@ -222,7 +222,7 @@ const FLAGS: [&str; 13] = [
     "--ingest-endpoint",
     "--storage-reader-endpoint",
     "--conversation-endpoint",
-    "--tenant-id",
+    "--app-id",
     "--sender-id",
     "--recipient-id",
     "--signing-key-file",
@@ -234,7 +234,7 @@ const FLAGS: [&str; 13] = [
     "--timeout-seconds",
 ];
 
-pub fn is_fixture_tenant(value: &str) -> bool {
+pub fn is_fixture_app(value: &str) -> bool {
     value.len() == 24
         && value.starts_with("e2e-")
         && value[4..]
@@ -299,14 +299,14 @@ fn validate_user(what: &str, value: String) -> Result<String> {
 mod tests {
     use super::*;
 
-    const TENANT: &str = "e2e-0123456789abcdef0123";
+    const APP: &str = "e2e-0123456789abcdef0123";
 
     fn base() -> Vec<String> {
         [
             "--ingest-endpoint",
             "http://core:50182",
-            "--tenant-id",
-            TENANT,
+            "--app-id",
+            APP,
             "--sender-id",
             "7312345678901234567",
             "--recipient-id",
@@ -372,20 +372,20 @@ mod tests {
     }
 
     #[test]
-    fn default_or_malformed_tenants_are_refused() {
-        for tenant in [
+    fn default_or_malformed_apps_are_refused() {
+        for app in [
             "0",
             "default",
             "",
             "e2e-old",
             "e2e-0123456789ABCDEF0123",
             "e2e-0123456789abcdef01234",
-            "tenant-0123456789abcdef0123",
+            "app-0123456789abcdef0123",
         ] {
-            let error = config(&with(base(), "--tenant-id", tenant)).unwrap_err();
+            let error = config(&with(base(), "--app-id", app)).unwrap_err();
             assert!(
-                error.to_string().contains("isolated fixture tenant"),
-                "{tenant}: {error}"
+                error.to_string().contains("isolated fixture app"),
+                "{app}: {error}"
             );
         }
     }
@@ -394,7 +394,7 @@ mod tests {
     fn every_required_setting_is_enforced() {
         for flag in [
             "--ingest-endpoint",
-            "--tenant-id",
+            "--app-id",
             "--sender-id",
             "--recipient-id",
             "--signing-key-file",

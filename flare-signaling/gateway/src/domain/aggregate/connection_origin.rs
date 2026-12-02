@@ -5,16 +5,16 @@
 pub(crate) struct AuthenticatedConnectionOrigin {
     connection_id: String,
     user_id: String,
-    tenant_id: String,
+    app_id: String,
     identity_session_id: Option<String>,
 }
 
 impl AuthenticatedConnectionOrigin {
-    pub(crate) fn new(connection_id: String, user_id: String, tenant_id: String) -> Self {
+    pub(crate) fn new(connection_id: String, user_id: String, app_id: String) -> Self {
         Self {
             connection_id,
             user_id,
-            tenant_id,
+            app_id,
             identity_session_id: None,
         }
     }
@@ -35,7 +35,7 @@ impl AuthenticatedConnectionOrigin {
         &self.user_id
     }
 
-    pub(crate) fn tenant_id(&self) -> &str {
-        &self.tenant_id
+    pub(crate) fn app_id(&self) -> &str {
+        &self.app_id
     }
 }

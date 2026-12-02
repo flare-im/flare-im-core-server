@@ -63,15 +63,15 @@ impl GatewayPushExecutor {
         core: &flare_im_server_runtime::context::Context,
         target_user_id: &str,
     ) -> Result<Vec<OnlineDevice>> {
-        let tenant_id = core
-            .tenant_id()
-            .ok_or_else(|| FlareError::system("push device lookup requires tenant"))?;
-        if !flare_im_core_contracts::domain::tenant::is_valid_tenant_id(tenant_id)
-            || flare_im_core_contracts::tenant::normalize_tenant_id(tenant_id) != tenant_id
+        let app_id = core
+            .app_id()
+            .ok_or_else(|| FlareError::system("push device lookup requires app"))?;
+        if !flare_im_core_contracts::domain::app::is_valid_app_id(app_id)
+            || flare_im_core_contracts::app::normalize_app_id(app_id) != app_id
         {
-            return Err(FlareError::system("invalid push device lookup tenant"));
+            return Err(FlareError::system("invalid push device lookup app"));
         }
-        let cache_key = format!("{tenant_id}:{target_user_id}");
+        let cache_key = format!("{app_id}:{target_user_id}");
         let now = Instant::now();
         let cache_ttl = device_route_cache_ttl();
         if cache_ttl.is_zero() {

@@ -5,7 +5,7 @@ use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result, map_infra_
 use super::PostgresConversationRepository;
 use crate::domain::write_repo::NotificationSettingsWriteRepository;
 use crate::domain::{QuietHoursChange, UserNotificationSettings, UserNotificationSettingsPatch};
-use crate::infrastructure::mapping::{SETTINGS_COLUMNS, required_tenant, settings_from_row};
+use crate::infrastructure::mapping::{SETTINGS_COLUMNS, required_app, settings_from_row};
 
 /// 写入时各列的新值：`$3` 为真时整体替换勿扰四列（取消时写 NULL 与默认值），否则保留；预览与
 /// 多端策略为 NULL 时保留。插入与按版本更新共用这一段。
@@ -64,7 +64,7 @@ impl NotificationSettingsWriteRepository for PostgresConversationRepository {
         user_id: &str,
         patch: &UserNotificationSettingsPatch,
     ) -> Result<UserNotificationSettings> {
-        let tenant_id = required_tenant(ctx)?;
+        let app_id = required_app(ctx)?;
         let (replace_quiet, start, end, weekdays, allow_mentions) =
             quiet_columns(patch.quiet_hours)?;
         let preview = patch
@@ -82,14 +82,14 @@ impl NotificationSettingsWriteRepository for PostgresConversationRepository {
             format!(
                 r#"
                 INSERT INTO user_notification_settings AS s (
-                    tenant_id, user_id, quiet_start_minute, quiet_end_minute, quiet_weekdays,
+                    app_id, user_id, quiet_start_minute, quiet_end_minute, quiet_weekdays,
                     quiet_allow_mentions, preview, multi_device, settings_version, updated_at
                 )
                 VALUES (
                     $1, $2, $4::smallint, $5::smallint, $6::smallint, $7::boolean,
                     COALESCE($8::smallint, 0), COALESCE($9::smallint, 0), 1, CURRENT_TIMESTAMP
                 )
-                ON CONFLICT (tenant_id, user_id) DO UPDATE SET {SETTINGS_ASSIGNMENTS}
+                ON CONFLICT (app_id, user_id) DO UPDATE SET {SETTINGS_ASSIGNMENTS}
                 RETURNING {SETTINGS_COLUMNS}
                 "#
             )
@@ -97,13 +97,13 @@ impl NotificationSettingsWriteRepository for PostgresConversationRepository {
             format!(
                 r#"
                 UPDATE user_notification_settings AS s SET {SETTINGS_ASSIGNMENTS}
-                WHERE s.tenant_id = $1 AND s.user_id = $2 AND s.settings_version = $10
+                WHERE s.app_id = $1 AND s.user_id = $2 AND s.settings_version = $10
                 RETURNING {SETTINGS_COLUMNS}
                 "#
             )
         };
         let mut query = sqlx::query(&sql)
-            .bind(tenant_id)
+            .bind(app_id)
             .bind(user_id)
             .bind(replace_quiet)
             .bind(start)

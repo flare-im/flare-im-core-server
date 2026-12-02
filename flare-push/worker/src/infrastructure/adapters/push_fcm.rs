@@ -763,7 +763,7 @@ mod tests {
                     "token": "reg-token-1",
                     "data": {
                         "uid": "u1",
-                        "tenant_id": "t1",
+                        "app_id": "t1",
                         "conversation_id": "c1",
                         "message_id": "m1",
                         // data 只接受字符串：数字写成 JSON number 会被 FCM 以 400 拒绝

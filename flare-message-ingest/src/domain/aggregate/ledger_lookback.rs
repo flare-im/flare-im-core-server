@@ -15,7 +15,7 @@ pub const CLIENT_CLOCK_MARGIN: Duration = Duration::from_secs(5 * 60);
 pub enum LookbackReason {
     /// 客户端创建时间早于 Redis 结果窗口：首发结果可能已从 Redis 过期。
     StaleClientTime,
-    // 扩展点：租户 dataEpoch 在 24 小时内变化过（容灾切换后 Redis 不是同一份）时，不论创建时间都要回查。
+    // 扩展点：应用 dataEpoch 在 24 小时内变化过（容灾切换后 Redis 不是同一份）时，不论创建时间都要回查。
     // dataEpoch 落地后在这里加一个变体，并在 `LedgerLookbackPolicy::reason` 里先判这一支。
 }
 

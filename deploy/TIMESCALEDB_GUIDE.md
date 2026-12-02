@@ -39,7 +39,7 @@ PRIMARY KEY (created_at, server_id)
 消息全局幂等不依赖 Hypertable 唯一约束，而是由普通表 `message_write_ledger` 承载：
 
 ```sql
-PRIMARY KEY (tenant_id, server_id)
+PRIMARY KEY (app_id, server_id)
 ```
 
 这能避免 TimescaleDB 分区唯一索引限制影响消息写入链路，同时让恢复、补偿和管理端诊断都有明确账本。
@@ -50,7 +50,7 @@ PRIMARY KEY (tenant_id, server_id)
 
 `messages` 是消息聚合根，字段与 `common/message.proto` 和存储写入路径对齐，关键字段包括：
 
-- `tenant_id`: 租户隔离键
+- `app_id`: 应用隔离键
 - `server_id`: 服务端消息 ID
 - `conversation_id`: 会话 ID
 - `sender_id`: 发送者
@@ -72,53 +72,53 @@ PRIMARY KEY (tenant_id, server_id)
 当前 `initial/schema.sql` 为写入、同步、管理端查询和媒体生命周期保留了核心索引：
 
 ```sql
-CREATE INDEX IF NOT EXISTS idx_messages_tenant_conv_seq
-    ON messages(tenant_id, conversation_id, seq);
+CREATE INDEX IF NOT EXISTS idx_messages_app_conv_seq
+    ON messages(app_id, conversation_id, seq);
 
 CREATE INDEX IF NOT EXISTS idx_messages_conversation_ts
-    ON messages(tenant_id, conversation_id, timestamp DESC);
+    ON messages(app_id, conversation_id, timestamp DESC);
 
 CREATE INDEX IF NOT EXISTS idx_messages_sender_client
-    ON messages(tenant_id, sender_id, client_msg_id)
+    ON messages(app_id, sender_id, client_msg_id)
     WHERE client_msg_id IS NOT NULL;
 
-CREATE INDEX IF NOT EXISTS idx_messages_tenant_timestamp
-    ON messages(tenant_id, timestamp DESC);
+CREATE INDEX IF NOT EXISTS idx_messages_app_timestamp
+    ON messages(app_id, timestamp DESC);
 
-CREATE INDEX IF NOT EXISTS idx_messages_tenant_sender_timestamp
-    ON messages(tenant_id, sender_id, timestamp DESC);
+CREATE INDEX IF NOT EXISTS idx_messages_app_sender_timestamp
+    ON messages(app_id, sender_id, timestamp DESC);
 
-CREATE INDEX IF NOT EXISTS idx_messages_tenant_message_type_timestamp
-    ON messages(tenant_id, message_type, timestamp DESC);
+CREATE INDEX IF NOT EXISTS idx_messages_app_message_type_timestamp
+    ON messages(app_id, message_type, timestamp DESC);
 
-CREATE INDEX IF NOT EXISTS idx_messages_tenant_status_timestamp
-    ON messages(tenant_id, status, timestamp DESC);
+CREATE INDEX IF NOT EXISTS idx_messages_app_status_timestamp
+    ON messages(app_id, status, timestamp DESC);
 
-CREATE INDEX IF NOT EXISTS idx_messages_tenant_source_timestamp
-    ON messages(tenant_id, source, timestamp DESC);
+CREATE INDEX IF NOT EXISTS idx_messages_app_source_timestamp
+    ON messages(app_id, source, timestamp DESC);
 
-CREATE INDEX IF NOT EXISTS idx_messages_tenant_channel_timestamp
-    ON messages(tenant_id, channel_id, timestamp DESC)
+CREATE INDEX IF NOT EXISTS idx_messages_app_channel_timestamp
+    ON messages(app_id, channel_id, timestamp DESC)
     WHERE channel_id IS NOT NULL;
 ```
 
 索引设计原则：
 
-- IM 同步优先走 `(tenant_id, conversation_id, seq)`。
-- 会话时间线优先走 `(tenant_id, conversation_id, timestamp DESC)`。
-- 管理端多维检索优先走租户 + 筛选维度 + 时间倒序索引。
+- IM 同步优先走 `(app_id, conversation_id, seq)`。
+- 会话时间线优先走 `(app_id, conversation_id, timestamp DESC)`。
+- 管理端多维检索优先走应用 + 筛选维度 + 时间倒序索引。
 - 写入幂等优先走 `message_write_ledger`，不把复杂唯一性压到 Hypertable。
 
 ---
 
 ## Columnstore / 压缩
 
-当前脚本启用 TimescaleDB columnstore，并按租户与会话分段：
+当前脚本启用 TimescaleDB columnstore，并按应用与会话分段：
 
 ```sql
 ALTER TABLE messages SET (
     timescaledb.enable_columnstore = true,
-    timescaledb.segmentby = 'tenant_id, conversation_id',
+    timescaledb.segmentby = 'app_id, conversation_id',
     timescaledb.orderby = 'created_at DESC, server_id'
 );
 ```
@@ -140,7 +140,7 @@ CALL add_columnstore_policy('messages', after => INTERVAL '2 days');
 ```sql
 SELECT *
 FROM messages
-WHERE tenant_id = '0'
+WHERE app_id = '0'
   AND conversation_id = 'conversation_123'
   AND seq > 100
 ORDER BY seq ASC
@@ -152,7 +152,7 @@ LIMIT 100;
 ```sql
 SELECT *
 FROM messages
-WHERE tenant_id = '0'
+WHERE app_id = '0'
   AND timestamp >= NOW() - INTERVAL '7 days'
 ORDER BY timestamp DESC
 LIMIT 100;
@@ -163,7 +163,7 @@ LIMIT 100;
 ```sql
 SELECT *
 FROM messages
-WHERE tenant_id = '0'
+WHERE app_id = '0'
   AND sender_id = 'user_123'
   AND timestamp >= NOW() - INTERVAL '7 days'
 ORDER BY timestamp DESC
@@ -175,7 +175,7 @@ LIMIT 100;
 ```sql
 SELECT *
 FROM message_write_ledger
-WHERE tenant_id = '0'
+WHERE app_id = '0'
   AND failed_at IS NOT NULL
 ORDER BY updated_at DESC
 LIMIT 100;
@@ -227,12 +227,12 @@ WHERE hypertable_name = 'messages'
 
 ## 后续扩展
 
-连续聚合视图目前未在 `initial/schema.sql` 中默认创建。原因是当前核心优先保证消息写入、同步、管理端检索和压缩策略清晰；统计型视图建议在管理分析服务中按真实运营指标追加（Core 首发前不写迁移，结构变化直接改初始模型），例如按租户、会话类型、消息类型、小时级流量聚合。
+连续聚合视图目前未在 `initial/schema.sql` 中默认创建。原因是当前核心优先保证消息写入、同步、管理端检索和压缩策略清晰；统计型视图建议在管理分析服务中按真实运营指标追加（Core 首发前不写迁移，结构变化直接改初始模型），例如按应用、会话类型、消息类型、小时级流量聚合。
 
 如需增加连续聚合，建议单独评估：
 
 - 聚合粒度是否会影响写入性能
-- 是否需要 tenant_id 维度隔离
+- 是否需要 app_id 维度隔离
 - 是否由管理端服务维护，而不是 IM Core 写入链路承担
 - 是否需要与 Prometheus 指标区分职责
 

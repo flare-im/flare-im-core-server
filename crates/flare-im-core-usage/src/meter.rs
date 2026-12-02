@@ -6,12 +6,12 @@
 pub const MESSAGES_ACCEPTED: &str = "messages.accepted";
 /// New (not deduplicated) messages committed by the storage writer.
 pub const MESSAGES_PERSISTED: &str = "messages.persisted";
-/// Highest number of concurrent online sessions of the tenant on this instance in the window.
+/// Highest number of concurrent online sessions of the app on this instance in the window.
 pub const CONNECTIONS_PEAK: &str = "connections.peak";
-/// Connected time of the tenant's online sessions on this instance, in whole minutes.
+/// Connected time of the app's online sessions on this instance, in whole minutes.
 pub const CONNECTION_MINUTES: &str = "connection.minutes";
-/// Distinct users that came online in the UTC day, as hashes of `(tenant, user_id)` carried in
-/// `active_users`; the consumer upserts `(tenant, day, user_hash)`.
+/// Distinct users that came online in the UTC day, as hashes of `(app, user_id)` carried in
+/// `active_users`; the consumer upserts `(app, day, user_hash)`.
 pub const USERS_ACTIVE_DAILY: &str = "users.active_daily";
 /// Offline push deliveries handed to a provider, by `provider` and `result`.
 pub const PUSH_ATTEMPTS: &str = "push.attempts";
@@ -43,7 +43,7 @@ impl PushOutcome {
     }
 }
 
-/// One counter series inside a tenant: meter plus its dimension values.
+/// One counter series inside an app: meter plus its dimension values.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(crate) enum Counter {
     MessagesAccepted {

@@ -48,7 +48,7 @@ pub(super) async fn ui_catalog_uses_local_projection_and_strips_runtime_details(
     // Stopping the plugin's only offered operation leaves nothing to show: the plugin is listed
     // as disabled, so its cards say why they are inert.
     let stopped = policy();
-    stopped.set_tenant_capability("app-a", "example.echo.run", false);
+    stopped.set_app_capability("app-a", "example.echo.run", false);
     let stopped: Arc<dyn CapabilityPolicyBackend> = stopped;
     let result = dispatch_remote(&ctx, &command, &routes, &stopped, Duration::from_secs(1))
         .await
@@ -494,7 +494,7 @@ pub(super) async fn ui_catalog_query_operations_are_only_authorized_signed_queri
     let reader = Arc::new(Projection(Mutex::new(Some(projected))));
     let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::default())).with_runtime_authorization(reader, None));
     let backend_config = policy();
-    backend_config.set_tenant_capability("app-a", "example.echo.stopped", false);
+    backend_config.set_app_capability("app-a", "example.echo.stopped", false);
     let backend: Arc<dyn CapabilityPolicyBackend> = backend_config.clone();
     let mut request = command();
     request.capability_id = flare_im_core_capability_core::plugin::ui::UI_CATALOG_OPERATION.into();
@@ -511,7 +511,7 @@ pub(super) async fn ui_catalog_query_operations_are_only_authorized_signed_queri
     );
     assert!(plugin.query_operations.is_subset(&plugin.operations));
     assert!(plugin.operations.contains("example.echo.run"));
-    backend_config.set_tenant_capability("app-a", "example.echo.allowed", false);
+    backend_config.set_app_capability("app-a", "example.echo.allowed", false);
     let closed = dispatch_remote(&ctx, &request, &routes, &backend, Duration::from_secs(1))
         .await
         .unwrap();
@@ -571,7 +571,7 @@ pub(super) async fn scan_catalog_authorizes_its_resolver_without_an_observe_acti
             .any(|c| c.scan.is_some())
     );
 
-    backend_config.set_tenant_capability("app-a", "example.echo.resolve", false);
+    backend_config.set_app_capability("app-a", "example.echo.resolve", false);
     let closed = dispatch_remote(&ctx, &request, &routes, &backend, Duration::from_secs(1))
         .await
         .unwrap();
@@ -648,7 +648,7 @@ pub(super) async fn native_catalog_exposes_only_approved_transient_commands() {
     let reader = Arc::new(Projection(Mutex::new(Some(projected.clone()))));
     let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::default())).with_runtime_authorization(reader.clone(), None));
     let backend_config = policy();
-    backend_config.set_tenant_capability("app-a", "example.echo.stopped", false);
+    backend_config.set_app_capability("app-a", "example.echo.stopped", false);
     let backend: Arc<dyn CapabilityPolicyBackend> = backend_config;
     let mut request = command();
     request.capability_id = flare_im_core_capability_core::plugin::ui::UI_CATALOG_OPERATION.into();
@@ -935,7 +935,7 @@ pub(super) async fn catalog_cross_plugin_pages_require_an_enabled_approved_desti
             let routes = Arc::new(PluginRouteBook::new().with_plugin_invocation(Arc::new(crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter::default())).with_runtime_authorization(reader, None));
             let backend = policy();
             if blocked == "switch" {
-                backend.set_tenant_capability("app-a", "example.peer.run", false);
+                backend.set_app_capability("app-a", "example.peer.run", false);
             }
             let backend: Arc<dyn CapabilityPolicyBackend> = backend;
             let response =

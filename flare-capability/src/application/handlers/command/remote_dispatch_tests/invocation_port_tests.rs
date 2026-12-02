@@ -15,7 +15,7 @@ fn call(user_id: Option<&str>) -> PluginCall<'_> {
         grpc_authority: "http://127.0.0.1:1",
         plugin_id: "example.poll",
         operation: "example.poll.create",
-        tenant_id: "app-a",
+        app_id: "app-a",
         user_id,
         request_id: "r1",
         trace_id: "",

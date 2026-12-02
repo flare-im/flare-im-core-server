@@ -1,10 +1,10 @@
-//! Hook 执行证据与熔断的指标（在 Ingest 的 `/metrics` 出口）。标签取值固定或经 `tenant_label`（关闭
-//! 租户标签时聚合）；Hook 名不进标签（应用可登记任意名字，会放大时序基数），只进日志与
+//! Hook 执行证据与熔断的指标（在 Ingest 的 `/metrics` 出口）。标签取值固定或经 `app_label`（关闭
+//! 应用标签时聚合）；Hook 名不进标签（应用可登记任意名字，会放大时序基数），只进日志与
 //! `hook_executions`。
 
 use std::sync::Arc;
 
-use flare_im_core_service_kit::metrics::{REGISTRY, tenant_label};
+use flare_im_core_service_kit::metrics::{REGISTRY, app_label};
 use once_cell::sync::Lazy;
 use prometheus::{IntCounter, IntCounterVec, IntGauge, Opts};
 
@@ -43,9 +43,9 @@ pub struct HookExecutionMetrics {
     pub buffered: IntGauge,
     /// 批量写入次数，按结果。
     pub flushes: IntCounterVec,
-    /// 熔断状态变化，按租户与变化。
+    /// 熔断状态变化，按应用与变化。
     pub circuit_transitions: IntCounterVec,
-    /// 因熔断打开被短路的调用，按租户。
+    /// 因熔断打开被短路的调用，按应用。
     pub short_circuits: IntCounterVec,
     /// 当前打开（含半开）的熔断器数。
     pub circuits_open: IntGauge,
@@ -95,22 +95,22 @@ impl HookExecutionMetrics {
             circuit_transitions: IntCounterVec::new(
                 Opts::new(
                     "hook_circuit_transitions_total",
-                    "Per (tenant, hook) circuit breaker transitions",
+                    "Per (app, hook) circuit breaker transitions",
                 ),
-                &["tenant_id", "transition"],
+                &["app_id", "transition"],
             )
             .expect("valid metric"),
             short_circuits: IntCounterVec::new(
                 Opts::new(
                     "hook_circuit_short_circuits_total",
-                    "Hook calls not made because the circuit of the (tenant, hook) was open",
+                    "Hook calls not made because the circuit of the (app, hook) was open",
                 ),
-                &["tenant_id"],
+                &["app_id"],
             )
             .expect("valid metric"),
             circuits_open: IntGauge::new(
                 "hook_circuits_open",
-                "Per (tenant, hook) circuit breakers currently open or half-open",
+                "Per (app, hook) circuit breakers currently open or half-open",
             )
             .expect("valid metric"),
         }
@@ -146,9 +146,9 @@ impl HookExecutionMetrics {
             .get()
     }
 
-    pub fn record_transition(&self, tenant_id: &str, transition: HookCircuitTransition) {
+    pub fn record_transition(&self, app_id: &str, transition: HookCircuitTransition) {
         self.circuit_transitions
-            .with_label_values(&[tenant_label(tenant_id), transition.as_str()])
+            .with_label_values(&[app_label(app_id), transition.as_str()])
             .inc();
         match transition {
             HookCircuitTransition::Opened => self.circuits_open.inc(),
@@ -157,9 +157,9 @@ impl HookExecutionMetrics {
         }
     }
 
-    pub fn record_short_circuit(&self, tenant_id: &str) {
+    pub fn record_short_circuit(&self, app_id: &str) {
         self.short_circuits
-            .with_label_values(&[tenant_label(tenant_id)])
+            .with_label_values(&[app_label(app_id)])
             .inc();
     }
 }

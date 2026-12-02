@@ -28,9 +28,9 @@ enum MediaAuthority {
 }
 
 impl MediaCaller {
-    /// API Gateway 已验证令牌的终端用户；租户与用户只取自令牌主体。
-    pub fn user(ctx: Ctx, signer: SignedContextSigner, tenant_id: &str, user_id: &str) -> Self {
-        Self::new(ctx, signer, SignedActorType::User, tenant_id, user_id)
+    /// API Gateway 已验证令牌的终端用户；应用与用户只取自令牌主体。
+    pub fn user(ctx: Ctx, signer: SignedContextSigner, app_id: &str, user_id: &str) -> Self {
+        Self::new(ctx, signer, SignedActorType::User, app_id, user_id)
     }
 
     /// Requires an already verified Staff gateway assertion. No unsigned actor conversion.
@@ -60,7 +60,7 @@ impl MediaCaller {
         ctx: Ctx,
         signer: SignedContextSigner,
         actor_type: SignedActorType,
-        tenant_id: &str,
+        app_id: &str,
         actor_id: &str,
     ) -> Self {
         let request_id = Some(ctx.request_id())
@@ -72,7 +72,7 @@ impl MediaCaller {
             })
             .map(str::to_owned)
             .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-        let identity = SignedContextIdentity::new(actor_type, actor_id, tenant_id, request_id);
+        let identity = SignedContextIdentity::new(actor_type, actor_id, app_id, request_id);
         Self {
             ctx,
             authority: MediaAuthority::User { signer, identity },
@@ -606,10 +606,10 @@ mod tests {
         // Legacy identity fields in the request Context are never what Media trusts.
         let ctx: Ctx = std::sync::Arc::new(
             Context::with_request_id("req-1")
-                .with_tenant_id("victim-tenant")
+                .with_app_id("victim-app")
                 .with_user_id("victim-user"),
         );
-        let caller = MediaCaller::user(ctx, signer.clone(), "tenant-a", "user-a");
+        let caller = MediaCaller::user(ctx, signer.clone(), "app-a", "user-a");
         let first = caller.request(()).unwrap();
         let second = caller.request(()).unwrap();
         let token = |request: &tonic::Request<()>| {
@@ -624,8 +624,8 @@ mod tests {
         let claims = verifier.verify(&token(&first)).unwrap();
         assert_eq!(claims.actor_type, SignedActorType::User);
         assert_eq!(
-            (claims.tenant_id.as_str(), claims.actor_id.as_str()),
-            ("tenant-a", "user-a")
+            (claims.app_id.as_str(), claims.actor_id.as_str()),
+            ("app-a", "user-a")
         );
         assert_eq!(claims.request_id, "req-1");
         assert_ne!(verifier.verify(&token(&second)).unwrap().jti, claims.jti);
@@ -645,7 +645,7 @@ mod tests {
                 &SignedContextIdentity::new(
                     SignedActorType::Staff,
                     "employee",
-                    "tenant-a",
+                    "app-a",
                     "staff-request",
                 )
                 .with_staff_grant(None, Some("core:medias:write".into()), 7),

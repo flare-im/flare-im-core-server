@@ -7,7 +7,7 @@ use crate::application::commands::{
     AddReactionCommand, DeleteMessageCommand, DeleteScope, DeleteType, EditMessageCommand,
     MarkMessageCommand, MessageOperationCommand, PinMessageCommand, RecallMessageCommand,
     RemoveReactionCommand, UnmarkMessageCommand, UnpinMessageCommand, normalize_message_pin_scope,
-    operator_id_from_ctx, tenant_from_ctx,
+    operator_id_from_ctx, app_from_ctx,
 };
 
 impl RecallMessageCommand {
@@ -23,7 +23,7 @@ impl RecallMessageCommand {
                 message_id: request.message_id.clone(),
                 operator_id,
                 timestamp: chrono::Utc::now(),
-                tenant_id: tenant_from_ctx(ctx)?,
+                app_id: app_from_ctx(ctx)?,
                 conversation_id: request.conversation_id.clone(),
             },
             reason: if request.reason.is_empty() {
@@ -60,7 +60,7 @@ impl EditMessageCommand {
                 message_id: request.message_id.clone(),
                 operator_id,
                 timestamp: chrono::Utc::now(),
-                tenant_id: tenant_from_ctx(ctx)?,
+                app_id: app_from_ctx(ctx)?,
                 // 可选；不写时 MessageActionHandler 按目标消息找会话。
                 conversation_id: request.conversation_id.clone(),
             },
@@ -99,7 +99,7 @@ impl DeleteMessageCommand {
                 message_id: String::new(), // 批量删除不需要特定消息ID
                 operator_id,
                 timestamp: chrono::Utc::now(),
-                tenant_id: tenant_from_ctx(ctx)?,
+                app_id: app_from_ctx(ctx)?,
                 conversation_id: request.conversation_id.clone(),
             },
             delete_type,
@@ -133,7 +133,7 @@ impl AddReactionCommand {
                 message_id: request.message_id.clone(),
                 operator_id,
                 timestamp: chrono::Utc::now(),
-                tenant_id: tenant_from_ctx(ctx)?,
+                app_id: app_from_ctx(ctx)?,
                 conversation_id: String::new(), // 请求不带会话：MessageActionHandler 按目标消息找
             },
             emoji: request.emoji.clone(),
@@ -157,7 +157,7 @@ impl RemoveReactionCommand {
                 message_id: request.message_id.clone(),
                 operator_id,
                 timestamp: chrono::Utc::now(),
-                tenant_id: tenant_from_ctx(ctx)?,
+                app_id: app_from_ctx(ctx)?,
                 conversation_id: String::new(), // 请求不带会话：MessageActionHandler 按目标消息找
             },
             emoji: request.emoji.clone(),
@@ -178,7 +178,7 @@ impl PinMessageCommand {
                 message_id: request.message_id.clone(),
                 operator_id,
                 timestamp: chrono::Utc::now(),
-                tenant_id: tenant_from_ctx(ctx)?,
+                app_id: app_from_ctx(ctx)?,
                 conversation_id: String::new(), // 请求不带会话：MessageActionHandler 按目标消息找
             },
             scope: normalize_message_pin_scope(request.scope),
@@ -210,7 +210,7 @@ impl UnpinMessageCommand {
                 message_id: request.message_id.clone(),
                 operator_id,
                 timestamp: chrono::Utc::now(),
-                tenant_id: tenant_from_ctx(ctx)?,
+                app_id: app_from_ctx(ctx)?,
                 conversation_id: String::new(), // 请求不带会话：MessageActionHandler 按目标消息找
             },
             scope: normalize_message_pin_scope(request.scope),
@@ -234,7 +234,7 @@ impl MarkMessageCommand {
                 message_id: request.message_id.clone(),
                 operator_id,
                 timestamp: chrono::Utc::now(),
-                tenant_id: tenant_from_ctx(ctx)?,
+                app_id: app_from_ctx(ctx)?,
                 conversation_id: String::new(), // 请求不带会话：MessageActionHandler 按目标消息找
             },
             mark_type: request.mark_type,
@@ -258,7 +258,7 @@ impl UnmarkMessageCommand {
                 message_id: request.message_id.clone(),
                 operator_id,
                 timestamp: chrono::Utc::now(),
-                tenant_id: tenant_from_ctx(ctx)?,
+                app_id: app_from_ctx(ctx)?,
                 conversation_id: String::new(), // 请求不带会话：MessageActionHandler 按目标消息找
             },
             mark_type: if request.mark_type < 0 {
@@ -285,92 +285,92 @@ mod tests {
 
     use super::*;
 
-    /// 九种消息操作命令各自从请求与上下文构造后的租户。
-    fn tenants(ctx: &Ctx) -> Vec<(&'static str, Result<String>)> {
+    /// 九种消息操作命令各自从请求与上下文构造后的应用。
+    fn apps(ctx: &Ctx) -> Vec<(&'static str, Result<String>)> {
         vec![
             (
                 "recall",
                 RecallMessageCommand::from_request(&RecallMessageRequest::default(), ctx)
-                    .map(|cmd| cmd.base.tenant_id),
+                    .map(|cmd| cmd.base.app_id),
             ),
             (
                 "edit",
                 EditMessageCommand::from_request(&EditMessageRequest::default(), ctx)
-                    .map(|cmd| cmd.base.tenant_id),
+                    .map(|cmd| cmd.base.app_id),
             ),
             (
                 "delete",
                 DeleteMessageCommand::from_request(&DeleteMessageRequest::default(), ctx)
-                    .map(|cmd| cmd.base.tenant_id),
+                    .map(|cmd| cmd.base.app_id),
             ),
             (
                 "add_reaction",
                 AddReactionCommand::from_request(&AddReactionRequest::default(), ctx)
-                    .map(|cmd| cmd.base.tenant_id),
+                    .map(|cmd| cmd.base.app_id),
             ),
             (
                 "remove_reaction",
                 RemoveReactionCommand::from_request(&RemoveReactionRequest::default(), ctx)
-                    .map(|cmd| cmd.base.tenant_id),
+                    .map(|cmd| cmd.base.app_id),
             ),
             (
                 "pin",
                 PinMessageCommand::from_request(&PinMessageRequest::default(), ctx)
-                    .map(|cmd| cmd.base.tenant_id),
+                    .map(|cmd| cmd.base.app_id),
             ),
             (
                 "unpin",
                 UnpinMessageCommand::from_request(&UnpinMessageRequest::default(), ctx)
-                    .map(|cmd| cmd.base.tenant_id),
+                    .map(|cmd| cmd.base.app_id),
             ),
             (
                 "mark",
                 MarkMessageCommand::from_request(&MarkMessageRequest::default(), ctx)
-                    .map(|cmd| cmd.base.tenant_id),
+                    .map(|cmd| cmd.base.app_id),
             ),
             (
                 "unmark",
                 UnmarkMessageCommand::from_request(&UnmarkMessageRequest::default(), ctx)
-                    .map(|cmd| cmd.base.tenant_id),
+                    .map(|cmd| cmd.base.app_id),
             ),
         ]
     }
 
-    /// 缺租户（含空白）时九种命令都以 `InvalidParameter` 拒绝，不再构造出租户为 "0" 的命令；
-    /// 显式的租户（含 "0"）原样带上（W12-T）。
+    /// 缺应用（含空白）时九种命令都以 `InvalidParameter` 拒绝，不再构造出应用为 "0" 的命令；
+    /// 显式的应用（含 "0"）原样带上（W12-T）。
     #[test]
-    fn message_action_commands_require_a_context_tenant() {
+    fn message_action_commands_require_a_context_app() {
         for ctx in [
             Arc::new(Context::with_request_id("req").with_user_id("alice")),
             Arc::new(
                 Context::with_request_id("req")
                     .with_user_id("alice")
-                    .with_tenant_id("  "),
+                    .with_app_id("  "),
             ),
         ] {
-            for (command, tenant) in tenants(&ctx) {
-                let error = tenant.expect_err(command);
+            for (command, app) in apps(&ctx) {
+                let error = app.expect_err(command);
                 assert_eq!(
                     error.code(),
                     Some(ErrorCode::InvalidParameter),
                     "{command}: {error}"
                 );
                 assert!(
-                    error.reason().contains("tenant required"),
+                    error.reason().contains("app required"),
                     "{command}: {}",
                     error.reason()
                 );
             }
         }
 
-        for expected in ["0", "tenant-a"] {
+        for expected in ["0", "app-a"] {
             let ctx: Ctx = Arc::new(
                 Context::with_request_id("req")
                     .with_user_id("alice")
-                    .with_tenant_id(expected),
+                    .with_app_id(expected),
             );
-            for (command, tenant) in tenants(&ctx) {
-                assert_eq!(tenant.expect(command), expected, "{command}");
+            for (command, app) in apps(&ctx) {
+                assert_eq!(app.expect(command), expected, "{command}");
             }
         }
     }

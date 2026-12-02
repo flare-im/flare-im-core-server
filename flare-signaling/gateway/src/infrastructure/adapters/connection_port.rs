@@ -16,7 +16,7 @@ use crate::domain::aggregate::{
     DeviceConflict, DeviceStateReport, LoginVerdict, OnlineHeartbeat, OnlineLogin, OnlineLogout,
 };
 use flare_im_core_contracts::service_names::{SIGNALING_ONLINE, get_service_name};
-use flare_im_core_contracts::tenant::normalize_tenant_id;
+use flare_im_core_contracts::app::normalize_app_id;
 use flare_im_core_service_kit::ServiceClient;
 use flare_im_core_service_kit::discovery::GrpcChannelResolver;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
@@ -34,7 +34,7 @@ use crate::domain::aggregate::AuthenticatedConnectionOrigin;
 use crate::domain::aggregate::ConnectionInfo as DomainConnectionInfo;
 use crate::domain::ports::IConnectionPort;
 use crate::domain::{
-    AUTH_FAILURE_MSG_TENANT_UNAVAILABLE, METADATA_KEY_DEVICE_STATE, METADATA_KEY_TENANT_ID,
+    AUTH_FAILURE_MSG_APP_UNAVAILABLE, METADATA_KEY_DEVICE_STATE, METADATA_KEY_APP_ID,
 };
 
 pub struct ConnectionRepository {
@@ -42,7 +42,7 @@ pub struct ConnectionRepository {
     service_name: String,
     service_client: Mutex<Option<ServiceClient>>,
     client: Mutex<Option<OnlineServiceClient<Channel>>>,
-    default_tenant_id: String,
+    default_app_id: String,
     signer: SignedContextSigner,
     static_online_endpoint: Option<String>,
     /// 进程级 gRPC 通道解析器（经注册中心发现，失败回退静态地址）。
@@ -95,7 +95,7 @@ impl ConnectionRepository {
 
     pub fn new(
         connection_manager: Arc<dyn ConnectionRegistryPort>,
-        default_tenant_id: String,
+        default_app_id: String,
         signer: SignedContextSigner,
         channels: Arc<GrpcChannelResolver>,
     ) -> Self {
@@ -105,7 +105,7 @@ impl ConnectionRepository {
             service_name,
             service_client: Mutex::new(None),
             client: Mutex::new(None),
-            default_tenant_id,
+            default_app_id,
             signer,
             static_online_endpoint: None,
             channels,
@@ -134,7 +134,7 @@ impl ConnectionRepository {
             })?;
         if origin.user_id() != expected_user_id
             || ctx.user_id() != Some(expected_user_id)
-            || ctx.tenant_id() != Some(origin.tenant_id())
+            || ctx.app_id() != Some(origin.app_id())
         {
             return Err(ErrorBuilder::new(
                 ErrorCode::PermissionDenied,
@@ -146,7 +146,7 @@ impl ConnectionRepository {
         let identity = SignedContextIdentity::new(
             SignedActorType::User,
             origin.user_id(),
-            origin.tenant_id(),
+            origin.app_id(),
             origin.connection_id(),
         )
         .with_credential_id("signaling-gateway");
@@ -347,13 +347,13 @@ impl IConnectionPort for ConnectionRepository {
 
     async fn list_user_connections(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         user_id: &str,
     ) -> Result<Vec<DomainConnectionInfo>> {
-        // flare-im-transport 的用户索引按（租户，用户）建立，这里只拿到本租户的连接；下面仍逐条核对认证状态与租户
+        // flare-im-transport 的用户索引按（应用，用户）建立，这里只拿到本应用的连接；下面仍逐条核对认证状态与应用
         let connection_ids = self
             .connection_manager
-            .get_user_connections(&DeviceOwner::new(Some(tenant_id), user_id))
+            .get_user_connections(&DeviceOwner::new(Some(app_id), user_id))
             .await;
         let mut list = Vec::with_capacity(connection_ids.len());
         for connection_id in connection_ids {
@@ -364,16 +364,16 @@ impl IConnectionPort for ConnectionRepository {
                     || core_info.user_id.as_deref() != Some(user_id)
                     || core_info
                         .metadata
-                        .get(METADATA_KEY_TENANT_ID)
+                        .get(METADATA_KEY_APP_ID)
                         .map(String::as_str)
-                        != Some(tenant_id)
+                        != Some(app_id)
                 {
                     continue;
                 }
                 list.push(core_info_to_domain(
                     connection_id,
                     &core_info,
-                    &self.default_tenant_id,
+                    &self.default_app_id,
                 ));
             }
         }
@@ -393,7 +393,7 @@ impl IConnectionPort for ConnectionRepository {
         Ok(core_info_to_domain(
             connection_id.to_string(),
             &core_info,
-            &self.default_tenant_id,
+            &self.default_app_id,
         ))
     }
 
@@ -423,19 +423,19 @@ impl IConnectionPort for ConnectionRepository {
             })?;
         let user_id = core_info.user_id.as_deref().unwrap_or_default();
         let metadata_user = core_info.metadata.get("user_id").map(String::as_str);
-        let tenant_id = core_info
+        let app_id = core_info
             .metadata
-            .get(METADATA_KEY_TENANT_ID)
+            .get(METADATA_KEY_APP_ID)
             .map(String::as_str);
-        let tenant_id = match tenant_id {
-            Some(tenant)
+        let app_id = match app_id {
+            Some(app)
                 if core_info.authenticated
                     && !user_id.is_empty()
                     && metadata_user == Some(user_id)
-                    && !tenant.is_empty()
-                    && normalize_tenant_id(tenant) == tenant =>
+                    && !app.is_empty()
+                    && normalize_app_id(app) == app =>
             {
-                tenant
+                app
             }
             _ => {
                 return Err(ErrorBuilder::new(
@@ -448,18 +448,18 @@ impl IConnectionPort for ConnectionRepository {
         let connection_info = core_info_to_domain(
             connection_id.to_string(),
             &core_info,
-            &self.default_tenant_id,
+            &self.default_app_id,
         );
         let ctx = super::context_resolver::build_gateway_ctx_from_info(
             &connection_info,
-            &self.default_tenant_id,
+            &self.default_app_id,
         );
         Ok(Arc::new(
             (*ctx).clone().insert_data(
                 crate::domain::aggregate::AuthenticatedConnectionOrigin::new(
                     connection_id.to_owned(),
                     user_id.to_owned(),
-                    tenant_id.to_owned(),
+                    app_id.to_owned(),
                 )
                 .with_identity_session_id(core_info.metadata.get("identity_session_id").cloned()),
             ),
@@ -471,7 +471,7 @@ impl IConnectionPort for ConnectionRepository {
 pub(crate) fn core_info_to_domain(
     connection_id: String,
     core_info: &ConnectionEntry,
-    default_tenant_id: &str,
+    default_app_id: &str,
 ) -> DomainConnectionInfo {
     let user_id = core_info.user_id.clone().unwrap_or_default();
     let device_id = core_info
@@ -502,12 +502,12 @@ pub(crate) fn core_info_to_domain(
         }
         merge_client_build_metadata(&mut metadata, &device_info.metadata);
     }
-    let tenant_id = core_info
+    let app_id = core_info
         .metadata
-        .get(METADATA_KEY_TENANT_ID)
-        .map(normalize_tenant_id)
-        .unwrap_or_else(|| normalize_tenant_id(default_tenant_id));
-    let mut info = DomainConnectionInfo::new(connection_id, user_id, tenant_id, device_id);
+        .get(METADATA_KEY_APP_ID)
+        .map(normalize_app_id)
+        .unwrap_or_else(|| normalize_app_id(default_app_id));
+    let mut info = DomainConnectionInfo::new(connection_id, user_id, app_id, device_id);
     if let Some(p) = platform {
         info = info.with_platform(p);
     }
@@ -518,7 +518,7 @@ pub(crate) fn core_info_to_domain(
 /// 用于按版本排查连接问题；链路监督者还带上连接代数（`connection_epoch`）与接入清单 serial
 /// （`access_serial`），用于排查切换与清单下发；以及建连时的应用状态（`device_state`，前台或两种后台），
 /// 登记 Online 会话与送达确认跟踪据此起步。只取这几个键并校验格式：其余客户端自报的键不进连接
-/// 元数据（里面还有租户等服务端写入的键，不能被客户端覆盖），连接元数据里已有同名键时也不覆盖。
+/// 元数据（里面还有应用等服务端写入的键，不能被客户端覆盖），连接元数据里已有同名键时也不覆盖。
 fn merge_client_build_metadata(
     metadata: &mut HashMap<String, String>,
     device_metadata: &HashMap<String, String>,
@@ -559,16 +559,16 @@ fn is_distribution(value: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
 }
 
-/// Online 登录失败的网关侧错误。租户闸门的拒绝（PERMISSION_DENIED，`TENANT_UNAVAILABLE`）保留为
+/// Online 登录失败的网关侧错误。应用闸门的拒绝（PERMISSION_DENIED，`APP_UNAVAILABLE`）保留为
 /// 类型化的权限拒绝，一路交给 flare-im-transport，由它在 CONNECT_ACK 之后给客户端下发同一个原因；其余失败
 /// 仍按「Online 不可用」处理，状态文本只进 details，不会下发给客户端。
 fn online_login_error(status: tonic::Status) -> flare_im_server_runtime::error::FlareError {
     if status.code() == tonic::Code::PermissionDenied
-        && status.message() == AUTH_FAILURE_MSG_TENANT_UNAVAILABLE
+        && status.message() == AUTH_FAILURE_MSG_APP_UNAVAILABLE
     {
         return ErrorBuilder::new(
             ErrorCode::PermissionDenied,
-            AUTH_FAILURE_MSG_TENANT_UNAVAILABLE,
+            AUTH_FAILURE_MSG_APP_UNAVAILABLE,
         )
         .build_error();
     }
@@ -581,21 +581,21 @@ fn online_login_error(status: tonic::Status) -> flare_im_server_runtime::error::
 mod static_route_tests {
     use super::*;
 
-    /// Online 的租户拒绝保留为 PERMISSION_DENIED `TENANT_UNAVAILABLE`；别的权限拒绝和不可用
+    /// Online 的应用拒绝保留为 PERMISSION_DENIED `APP_UNAVAILABLE`；别的权限拒绝和不可用
     /// 仍是「Online 不可用」，原文只进 details。
     #[test]
-    fn online_tenant_rejection_stays_typed() {
-        let tenant = online_login_error(tonic::Status::permission_denied(
-            AUTH_FAILURE_MSG_TENANT_UNAVAILABLE,
+    fn online_app_rejection_stays_typed() {
+        let app = online_login_error(tonic::Status::permission_denied(
+            AUTH_FAILURE_MSG_APP_UNAVAILABLE,
         ));
-        assert_eq!(tenant.code(), Some(ErrorCode::PermissionDenied));
-        assert_eq!(tenant.reason(), AUTH_FAILURE_MSG_TENANT_UNAVAILABLE);
+        assert_eq!(app.code(), Some(ErrorCode::PermissionDenied));
+        assert_eq!(app.reason(), AUTH_FAILURE_MSG_APP_UNAVAILABLE);
 
         for status in [
-            tonic::Status::permission_denied("online login tenant mismatch"),
+            tonic::Status::permission_denied("online login app mismatch"),
             tonic::Status::unavailable("connection refused"),
-            tonic::Status::internal(AUTH_FAILURE_MSG_TENANT_UNAVAILABLE),
-            // Online 读不到租户投影时的登录失败：暂时故障，客户端应当重连
+            tonic::Status::internal(AUTH_FAILURE_MSG_APP_UNAVAILABLE),
+            // Online 读不到应用投影时的登录失败：暂时故障，客户端应当重连
             tonic::Status::internal("Failed to login"),
         ] {
             let error = online_login_error(status);
@@ -611,13 +611,13 @@ mod static_route_tests {
         let device: HashMap<String, String> = [
             ("app_build", " 20261104 "),
             ("distribution", "testflight"),
-            ("tenant_id", "spoofed"),
+            ("app_id", "spoofed"),
             ("identity_session_id", "spoofed-session"),
         ]
         .into_iter()
         .map(|(k, v)| (k.to_string(), v.to_string()))
         .collect();
-        let mut metadata = HashMap::from([("tenant_id".to_string(), "acme".to_string())]);
+        let mut metadata = HashMap::from([("app_id".to_string(), "acme".to_string())]);
         merge_client_build_metadata(&mut metadata, &device);
         assert_eq!(
             metadata.get("app_build").map(String::as_str),
@@ -627,7 +627,7 @@ mod static_route_tests {
             metadata.get("distribution").map(String::as_str),
             Some("testflight")
         );
-        assert_eq!(metadata.get("tenant_id").map(String::as_str), Some("acme"));
+        assert_eq!(metadata.get("app_id").map(String::as_str), Some("acme"));
         assert!(!metadata.contains_key("identity_session_id"));
 
         let link: HashMap<String, String> = [("connection_epoch", "7"), ("access_serial", "0")]

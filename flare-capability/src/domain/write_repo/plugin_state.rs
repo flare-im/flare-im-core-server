@@ -35,10 +35,10 @@ pub struct ClaimedBinding {
 
 #[async_trait::async_trait]
 pub trait PluginEntityBindingStore: Send + Sync {
-    /// Every binding of `(tenant, plugin, entity)`, recalled ones included.
+    /// Every binding of `(app, plugin, entity)`, recalled ones included.
     async fn bindings(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         plugin_id: &str,
         entity: &str,
     ) -> flare_im_server_runtime::error::Result<Vec<EntityBinding>>;
@@ -48,7 +48,7 @@ pub trait PluginEntityBindingStore: Send + Sync {
     /// bind a card to the entity its own payload names.
     async fn binding_by_message(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         server_msg_id: &str,
     ) -> flare_im_server_runtime::error::Result<Option<MessageBinding>>;
 
@@ -57,7 +57,7 @@ pub trait PluginEntityBindingStore: Send + Sync {
     /// it first) is not returned, so a version reaches each message at most once.
     async fn claim_version(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         plugin_id: &str,
         entity: &str,
         version: u64,
@@ -69,7 +69,7 @@ pub trait PluginEntityBindingStore: Send + Sync {
     #[allow(clippy::too_many_arguments)]
     async fn register(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         plugin_id: &str,
         contribution_id: &str,
         entity: &str,
@@ -80,7 +80,7 @@ pub trait PluginEntityBindingStore: Send + Sync {
     /// Hand a claimed version back after its event could not be sent, when the row still holds it.
     async fn release_version(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         plugin_id: &str,
         entity: &str,
         binding: &ClaimedBinding,
@@ -94,7 +94,7 @@ pub trait PluginEntityBindingStore: Send + Sync {
 pub trait PluginStateEventSink: Send + Sync {
     async fn publish(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
         event: PluginStateEvent,
     ) -> flare_im_server_runtime::error::Result<()>;

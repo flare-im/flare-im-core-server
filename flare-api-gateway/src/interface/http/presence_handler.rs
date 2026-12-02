@@ -27,20 +27,20 @@ fn signed_online_user(
     signer: &MessageContextSigner,
 ) -> Result<String> {
     let user_id = principal.user_id.trim();
-    let tenant_id = principal
-        .tenant_id
+    let app_id = principal
+        .app_id
         .as_deref()
-        .map(flare_im_core_contracts::tenant::normalize_tenant_id)
+        .map(flare_im_core_contracts::app::normalize_app_id)
         .ok_or_else(|| {
-            GatewayError::bad_request("TENANT_REQUIRED", "authenticated tenant required")
+            GatewayError::bad_request("APP_REQUIRED", "authenticated app required")
         })?;
     if user_id.is_empty()
         || principal.has_gateway_admin_scope()
-        || !flare_im_core_contracts::domain::tenant::is_valid_tenant_id(&tenant_id)
+        || !flare_im_core_contracts::domain::app::is_valid_app_id(&app_id)
     {
         return Err(GatewayError::bad_request(
             "USER_REQUIRED",
-            "authenticated user and tenant required",
+            "authenticated user and app required",
         ));
     }
     let signer = &signer.0;
@@ -49,7 +49,7 @@ fn signed_online_user(
             &SignedContextIdentity::new(
                 SignedActorType::User,
                 user_id,
-                tenant_id,
+                app_id,
                 uuid::Uuid::new_v4().to_string(),
             )
             .with_credential_id("api-gateway"),

@@ -1,6 +1,6 @@
 //! 设备推送绑定读取。
 //!
-//! 绑定表由 Push Proxy 登记、Push Worker 投递时读取：每个（租户，用户）一张 Redis hash，
+//! 绑定表由 Push Proxy 登记、Push Worker 投递时读取：每个（应用，用户）一张 Redis hash，
 //! field 是 `provider:device_id`，吊销即删除 field。路由只需要知道哪些设备有绑定，
 //! 从记录里只取登记与最近活跃两个时间，用来跳过长期不活跃的绑定；令牌留在 Worker 那一侧。
 
@@ -27,7 +27,7 @@ const REGISTRY_READ_BATCH: usize = 500;
 /// 绑定在进程内缓存多久。绑定很少变化；旧值的代价见 [`DeviceBindingRepository::bound_devices`]。
 pub const BINDING_CACHE_TTL: Duration = Duration::from_secs(30);
 
-/// 缓存里最多放多少个（租户，用户）。条目很小（几个设备标识），上限只是防止无界增长。
+/// 缓存里最多放多少个（应用，用户）。条目很小（几个设备标识），上限只是防止无界增长。
 const BINDING_CACHE_CAPACITY: u64 = 200_000;
 
 fn unavailable(reason: &str) -> FlareError {
@@ -164,12 +164,12 @@ impl RedisDeviceBindingRegistry {
     /// 按给定顺序读出每个用户有绑定的设备；没有绑定的用户得到空表。
     async fn read(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         user_ids: &[String],
     ) -> Result<Vec<BoundDevices>, FlareError> {
         let now = now_ms();
         Ok(self
-            .read_rows(tenant_id, user_ids)
+            .read_rows(app_id, user_ids)
             .await?
             .iter()
             .map(|rows| bound_devices_from_rows(rows, now, self.inactive_days))
@@ -179,7 +179,7 @@ impl RedisDeviceBindingRegistry {
     /// 按给定顺序读出每个用户的整张绑定表。
     async fn read_rows(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         user_ids: &[String],
     ) -> Result<Vec<HashMap<String, String>>, FlareError> {
         let mut conn = self.conn.clone();
@@ -189,7 +189,7 @@ impl RedisDeviceBindingRegistry {
             for user_id in batch {
                 pipe.hgetall(device_push_token_registry_key(
                     &self.key_prefix,
-                    tenant_id,
+                    app_id,
                     user_id,
                 ));
             }
@@ -212,13 +212,13 @@ impl DeviceBindingRepository for RedisDeviceBindingRegistry {
     async fn bound_devices(
         &self,
         _ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         user_ids: &[String],
     ) -> Result<HashMap<String, BoundDevices>, FlareError> {
         if user_ids.is_empty() {
             return Ok(HashMap::new());
         }
-        let devices = self.read(tenant_id, user_ids).await?;
+        let devices = self.read(app_id, user_ids).await?;
         Ok(user_ids
             .iter()
             .cloned()
@@ -230,24 +230,24 @@ impl DeviceBindingRepository for RedisDeviceBindingRegistry {
     async fn bound_devices_fresh(
         &self,
         _ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         user_id: &str,
     ) -> Result<BoundDevices, FlareError> {
-        let devices = self.read(tenant_id, &[user_id.to_string()]).await?;
+        let devices = self.read(app_id, &[user_id.to_string()]).await?;
         Ok(devices.into_iter().next().unwrap_or_default())
     }
 
     async fn device_profiles(
         &self,
         _ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         user_ids: &[String],
     ) -> Result<HashMap<String, Vec<DeviceProfile>>, FlareError> {
         if user_ids.is_empty() {
             return Ok(HashMap::new());
         }
         let now = now_ms();
-        let rows = self.read_rows(tenant_id, user_ids).await?;
+        let rows = self.read_rows(app_id, user_ids).await?;
         Ok(user_ids
             .iter()
             .cloned()
@@ -299,7 +299,7 @@ impl DeviceBindingRepository for CachedDeviceBindings {
     async fn bound_devices(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         user_ids: &[String],
     ) -> Result<HashMap<String, BoundDevices>, FlareError> {
         let mut out = HashMap::new();
@@ -307,7 +307,7 @@ impl DeviceBindingRepository for CachedDeviceBindings {
         for user_id in user_ids {
             match self
                 .cache
-                .get(&(tenant_id.to_string(), user_id.clone()))
+                .get(&(app_id.to_string(), user_id.clone()))
                 .await
             {
                 Some(devices) => {
@@ -322,11 +322,11 @@ impl DeviceBindingRepository for CachedDeviceBindings {
             return Ok(out);
         }
 
-        let mut read = self.inner.bound_devices(ctx, tenant_id, &misses).await?;
+        let mut read = self.inner.bound_devices(ctx, app_id, &misses).await?;
         for user_id in misses {
             let devices = read.remove(&user_id).unwrap_or_default();
             self.cache
-                .insert((tenant_id.to_string(), user_id.clone()), devices.clone())
+                .insert((app_id.to_string(), user_id.clone()), devices.clone())
                 .await;
             if !devices.is_empty() {
                 out.insert(user_id, devices);
@@ -338,16 +338,16 @@ impl DeviceBindingRepository for CachedDeviceBindings {
     async fn bound_devices_fresh(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         user_id: &str,
     ) -> Result<BoundDevices, FlareError> {
         let devices = self
             .inner
-            .bound_devices_fresh(ctx, tenant_id, user_id)
+            .bound_devices_fresh(ctx, app_id, user_id)
             .await?;
         self.cache
             .insert(
-                (tenant_id.to_string(), user_id.to_string()),
+                (app_id.to_string(), user_id.to_string()),
                 devices.clone(),
             )
             .await;
@@ -357,7 +357,7 @@ impl DeviceBindingRepository for CachedDeviceBindings {
     async fn device_profiles(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         user_ids: &[String],
     ) -> Result<HashMap<String, Vec<DeviceProfile>>, FlareError> {
         let mut out = HashMap::new();
@@ -365,7 +365,7 @@ impl DeviceBindingRepository for CachedDeviceBindings {
         for user_id in user_ids {
             match self
                 .profiles
-                .get(&(tenant_id.to_string(), user_id.clone()))
+                .get(&(app_id.to_string(), user_id.clone()))
                 .await
             {
                 Some(profiles) => {
@@ -380,12 +380,12 @@ impl DeviceBindingRepository for CachedDeviceBindings {
             return Ok(out);
         }
 
-        let mut read = self.inner.device_profiles(ctx, tenant_id, &misses).await?;
+        let mut read = self.inner.device_profiles(ctx, app_id, &misses).await?;
         for user_id in misses {
             let profiles = read.remove(&user_id).unwrap_or_default();
             self.profiles
                 .insert(
-                    (tenant_id.to_string(), user_id.clone()),
+                    (app_id.to_string(), user_id.clone()),
                     Arc::from(profiles.clone()),
                 )
                 .await;
@@ -564,7 +564,7 @@ mod tests {
         async fn bound_devices(
             &self,
             _ctx: &Ctx,
-            _tenant_id: &str,
+            _app_id: &str,
             user_ids: &[String],
         ) -> Result<HashMap<String, BoundDevices>, FlareError> {
             self.batch_reads.lock().unwrap().push(user_ids.to_vec());
@@ -581,7 +581,7 @@ mod tests {
         async fn bound_devices_fresh(
             &self,
             _ctx: &Ctx,
-            _tenant_id: &str,
+            _app_id: &str,
             user_id: &str,
         ) -> Result<BoundDevices, FlareError> {
             *self.fresh_reads.lock().unwrap() += 1;
@@ -631,9 +631,9 @@ mod tests {
         );
     }
 
-    /// 同一个用户标识在两个租户里是两个人，缓存不能串。
+    /// 同一个用户标识在两个应用里是两个人，缓存不能串。
     #[tokio::test]
-    async fn the_cache_is_scoped_by_tenant() {
+    async fn the_cache_is_scoped_by_app() {
         let registry = Arc::new(Registry::default());
         registry.bind("u1", &["phone"]);
         let cached = CachedDeviceBindings::new(registry.clone());

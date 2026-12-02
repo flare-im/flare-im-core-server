@@ -23,7 +23,7 @@ use flare_im_core_contracts::event::{
     mq_envelope_for_main_queue_event_with_headers, mq_envelope_for_main_queue_message_with_headers,
 };
 use flare_im_core_contracts::request_context::context_to_mq_metadata;
-use flare_im_core_contracts::tenant::normalize_optional_tenant_id;
+use flare_im_core_contracts::app::normalize_optional_app_id;
 use flare_im_core_contracts::timeline::TimelineMetadata;
 use flare_im_core_contracts::timeline::embed_timeline_in_extra_map;
 use flare_im_core_contracts::timestamp::current_millis;
@@ -71,23 +71,23 @@ impl MqPushRepository {
         e.into_flare_error()
     }
 
-    /// 上下文没有租户时拒绝发布：下游消费者（Storage Writer、会话、推送等）按消息头的
-    /// `x-tenant-id` 落库或投递，这里以前盖上 "0"，使缺租户的消息与事件被当成租户 0 处理，
-    /// 消费者的死信分支也就永远走不到（W10-A 复审）。显式的租户 "0" 照常发布。
-    fn missing_tenant_error() -> flare_im_server_runtime::error::FlareError {
+    /// 上下文没有应用时拒绝发布：下游消费者（Storage Writer、会话、推送等）按消息头的
+    /// `x-app-id` 落库或投递，这里以前盖上 "0"，使缺应用的消息与事件被当成应用 0 处理，
+    /// 消费者的死信分支也就永远走不到（W10-A 复审）。显式的应用 "0" 照常发布。
+    fn missing_app_error() -> flare_im_server_runtime::error::FlareError {
         ErrorBuilder::new(
             ErrorCode::InvalidParameter,
-            "tenant required to publish to the message queue",
+            "app required to publish to the message queue",
         )
         .build_error()
     }
 
     /// 从 Ctx 构造跨队列 headers，供外层 MQ 与内层 MqEnvelope 同时携带。
     fn build_headers_from_ctx(ctx: &Ctx) -> Result<HashMap<String, String>> {
-        let tenant_id =
-            normalize_optional_tenant_id(ctx.tenant_id()).ok_or_else(Self::missing_tenant_error)?;
+        let app_id =
+            normalize_optional_app_id(ctx.app_id()).ok_or_else(Self::missing_app_error)?;
         let mut headers = context_to_mq_metadata(ctx);
-        headers.insert("x-tenant-id".to_string(), tenant_id);
+        headers.insert("x-app-id".to_string(), app_id);
         Ok(headers)
     }
 
@@ -138,25 +138,25 @@ impl MqPushRepository {
             .or_insert_with(|| mq.seq.to_string());
     }
 
-    /// 推送信封的租户有三个来源：信封自带的 `tenant_id`、信封头里的 `x-tenant-id`、上下文的租户。
+    /// 推送信封的应用有三个来源：信封自带的 `app_id`、信封头里的 `x-app-id`、上下文的应用。
     /// 取其中出现的那个；一处都没有、或出现的几处不一致时拒绝发布（fail closed）。以前信封头的
-    /// `x-tenant-id` 合并进头时直接盖掉了上下文的租户，再只与信封的 `tenant_id` 比较，上下文与
+    /// `x-app-id` 合并进头时直接盖掉了上下文的应用，再只与信封的 `app_id` 比较，上下文与
     /// 信封头不一致时按信封头发布（W11-T 复审）。
     fn envelope_headers(ctx: &Ctx, envelope: &mut PushEnvelope) -> Result<HashMap<String, String>> {
         if envelope.envelope_id.trim().is_empty() {
             envelope.envelope_id = uuid::Uuid::new_v4().to_string();
         }
-        let tenant_id = Self::agreed_tenant([
-            normalize_optional_tenant_id(Some(envelope.tenant_id.as_str())),
-            normalize_optional_tenant_id(envelope.headers.get("x-tenant-id").map(String::as_str)),
-            normalize_optional_tenant_id(ctx.tenant_id()),
+        let app_id = Self::agreed_app([
+            normalize_optional_app_id(Some(envelope.app_id.as_str())),
+            normalize_optional_app_id(envelope.headers.get("x-app-id").map(String::as_str)),
+            normalize_optional_app_id(ctx.app_id()),
         ])?;
         let mut headers = context_to_mq_metadata(ctx);
         for (key, value) in envelope.headers.drain() {
             headers.insert(key, value);
         }
-        envelope.tenant_id = tenant_id.clone();
-        headers.insert("x-tenant-id".to_string(), tenant_id);
+        envelope.app_id = app_id.clone();
+        headers.insert("x-app-id".to_string(), app_id);
         if envelope.trace_id.trim().is_empty()
             && let Some(trace_id) = headers.get("x-trace-id")
         {
@@ -172,18 +172,18 @@ impl MqPushRepository {
         Ok(headers)
     }
 
-    /// 各来源（已归一化，缺的为 `None`）给出的租户必须相同；一个都没有时报缺租户。
-    fn agreed_tenant<const N: usize>(sources: [Option<String>; N]) -> Result<String> {
+    /// 各来源（已归一化，缺的为 `None`）给出的应用必须相同；一个都没有时报缺应用。
+    fn agreed_app<const N: usize>(sources: [Option<String>; N]) -> Result<String> {
         let mut present = sources.into_iter().flatten();
-        let tenant_id = present.next().ok_or_else(Self::missing_tenant_error)?;
-        if present.any(|other| other != tenant_id) {
+        let app_id = present.next().ok_or_else(Self::missing_app_error)?;
+        if present.any(|other| other != app_id) {
             return Err(ErrorBuilder::new(
                 ErrorCode::InvalidParameter,
-                "push envelope tenant differs from its context tenant",
+                "push envelope app differs from its context app",
             )
             .build_error());
         }
-        Ok(tenant_id)
+        Ok(app_id)
     }
 
     fn message_event(message: &Message, include_payload: bool) -> Event {
@@ -347,7 +347,7 @@ impl PushRepository for MqPushRepository {
     ///
     /// Infrastructure 实现层负责：
     /// 1. 构造 MqEnvelope (MQ_PAYLOAD_KIND_MESSAGE)
-    /// 2. 从 Ctx 提取 trace_id/tenant_id 填充 headers
+    /// 2. 从 Ctx 提取 trace_id/app_id 填充 headers
     /// 3. 生成 envelope_id 和 produced_at_ms
     /// 4. 发布到 TOPIC_MESSAGE_MAIN（由 Storage Writer 消费并持久化）
     async fn publish_message(
@@ -405,7 +405,7 @@ impl PushRepository for MqPushRepository {
     ///
     /// Infrastructure 实现层负责：
     /// 1. 构造 MqEnvelope (MQ_PAYLOAD_KIND_EVENT)
-    /// 2. 从 Ctx 提取 trace_id/tenant_id 填充 headers
+    /// 2. 从 Ctx 提取 trace_id/app_id 填充 headers
     /// 3. 生成 envelope_id 和 produced_at_ms
     /// 4. 发布到 TOPIC_MESSAGE_MAIN（由 Storage Writer 消费并持久化）
     async fn publish_event(
@@ -467,7 +467,7 @@ impl PushRepository for MqPushRepository {
     /// Infrastructure 实现层负责：
     /// 1. 构造 MqEnvelope (MQ_PAYLOAD_KIND_MESSAGE)
     /// 2. 设置 envelope.push_only = true（标记为仅推送）
-    /// 3. 从 Ctx 提取 trace_id/tenant_id 填充 headers
+    /// 3. 从 Ctx 提取 trace_id/app_id 填充 headers
     /// 4. 生成 envelope_id 和 produced_at_ms
     /// 5. 发布到 TOPIC_PUSH_MESSAGES（由 Push Service 直接消费并推送，不经过 Storage Writer）
     async fn push_only_message(
@@ -536,7 +536,7 @@ impl PushRepository for MqPushRepository {
     /// Infrastructure 实现层负责：
     /// 1. 构造 MqEnvelope (MQ_PAYLOAD_KIND_EVENT)
     /// 2. 设置 envelope.push_only = true（标记为仅推送）
-    /// 3. 从 Ctx 提取 trace_id/tenant_id 填充 headers
+    /// 3. 从 Ctx 提取 trace_id/app_id 填充 headers
     /// 4. 生成 envelope_id 和 produced_at_ms
     /// 5. 发布到 TOPIC_PUSH_EVENTS（由 Push Service 直接消费并推送，不经过 Storage Writer）
     async fn push_only_event(
@@ -602,7 +602,7 @@ impl PushRepository for MqPushRepository {
     /// Infrastructure 实现层负责：
     /// 1. 构造 MqEnvelope (MQ_PAYLOAD_KIND_MESSAGE)
     /// 2. 设置 envelope.persistence_only = true（标记为仅持久化）
-    /// 3. 从 Ctx 提取 trace_id/tenant_id 填充 headers
+    /// 3. 从 Ctx 提取 trace_id/app_id 填充 headers
     /// 4. 生成 envelope_id 和 produced_at_ms
     /// 5. 发布到 TOPIC_MESSAGE_CREATED（由 Storage Writer 消费并持久化，不推送给用户）
     async fn persistence_only_message(
@@ -670,7 +670,7 @@ impl PushRepository for MqPushRepository {
     /// Infrastructure 实现层负责：
     /// 1. 构造 MqEnvelope (MQ_PAYLOAD_KIND_EVENT)
     /// 2. 设置 envelope.persistence_only = true（标记为仅持久化）
-    /// 3. 从 Ctx 提取 trace_id/tenant_id 填充 headers
+    /// 3. 从 Ctx 提取 trace_id/app_id 填充 headers
     /// 4. 生成 envelope_id 和 produced_at_ms
     /// 5. 发布到 TOPIC_MESSAGE_EVENTS（由 Storage Writer 消费并持久化，不推送给用户）
     async fn persistence_only_event(
@@ -736,7 +736,7 @@ impl PushRepository for MqPushRepository {
     ///
     /// Infrastructure 实现层负责：
     /// 1. 将 PushEnvelope 序列化
-    /// 2. 从 Ctx 提取 trace_id/tenant_id 填充 headers（如果未设置）
+    /// 2. 从 Ctx 提取 trace_id/app_id 填充 headers（如果未设置）
     /// 3. 发布到 TOPIC_PUSH_ENVELOPE（由 Push Server 消费并执行推送）
     async fn publish_push_envelope(&self, ctx: &Ctx, mut envelope: PushEnvelope) -> Result<()> {
         const MAX_MESSAGE_SIZE: usize = 10 * 1024 * 1024;
@@ -839,7 +839,7 @@ mod tests {
         let ctx: Ctx = Arc::new(
             Context::with_request_id("req-message-publish-test")
                 .with_trace_id("trace-message-publish-test")
-                .with_tenant_id("tenant-a")
+                .with_app_id("app-a")
                 .with_user_id("sender-a"),
         );
         let message = Message {
@@ -872,8 +872,8 @@ mod tests {
 
         let outer_headers = captured.headers.expect("outer headers should be set");
         assert_eq!(
-            outer_headers.get("x-tenant-id").map(String::as_str),
-            Some("tenant-a")
+            outer_headers.get("x-app-id").map(String::as_str),
+            Some("app-a")
         );
         assert_eq!(
             outer_headers.get("x-trace-id").map(String::as_str),
@@ -888,8 +888,8 @@ mod tests {
         assert_eq!(envelope.seq, 42);
         assert!(!envelope.large_conversation);
         assert_eq!(
-            envelope.headers.get("x-tenant-id").map(String::as_str),
-            Some("tenant-a")
+            envelope.headers.get("x-app-id").map(String::as_str),
+            Some("app-a")
         );
         assert_eq!(
             envelope.headers.get("timeline"),
@@ -905,7 +905,7 @@ mod tests {
     async fn publish_message_marks_large_conversation_without_materialized_recipients() {
         let producer = Arc::new(CapturingProducer::default());
         let repo = MqPushRepository::new(producer.clone());
-        let ctx: Ctx = Arc::new(Context::default().with_tenant_id("tenant-a"));
+        let ctx: Ctx = Arc::new(Context::default().with_app_id("app-a"));
         let message = Message {
             server_id: "message-large".to_string(),
             conversation_id: "conversation-large".to_string(),
@@ -942,7 +942,7 @@ mod tests {
         let ctx: Ctx = Arc::new(
             Context::with_request_id("req-large-ping")
                 .with_trace_id("trace-large-ping")
-                .with_tenant_id("tenant-a"),
+                .with_app_id("app-a"),
         );
         let message = Message {
             server_id: "message-large".to_string(),
@@ -1025,7 +1025,7 @@ mod tests {
     async fn push_only_message_inline_event_carries_typed_message_payload() {
         let producer = Arc::new(CapturingProducer::default());
         let repo = MqPushRepository::new(producer.clone());
-        let ctx: Ctx = Arc::new(Context::default().with_tenant_id("tenant-a"));
+        let ctx: Ctx = Arc::new(Context::default().with_app_id("app-a"));
         let message = Message {
             server_id: "message-small".to_string(),
             conversation_id: "conversation-small".to_string(),
@@ -1095,10 +1095,10 @@ mod tests {
             .clone()
     }
 
-    /// 上下文没有租户时每条发布路径都拒绝，不再盖上 "0"（W11-T）：下游按消息头的
-    /// `x-tenant-id` 落库与投递，缺租户的消息应停在生产方。
+    /// 上下文没有应用时每条发布路径都拒绝，不再盖上 "0"（W11-T）：下游按消息头的
+    /// `x-app-id` 落库与投递，缺应用的消息应停在生产方。
     #[tokio::test]
-    async fn every_publish_path_refuses_a_context_without_tenant() {
+    async fn every_publish_path_refuses_a_context_without_app() {
         let message = Message {
             server_id: "message-a".to_string(),
             conversation_id: "conversation-a".to_string(),
@@ -1107,8 +1107,8 @@ mod tests {
         };
         let event = MqPushRepository::message_inline_event(&message);
         for ctx in [
-            Arc::new(Context::with_request_id("req-no-tenant")),
-            Arc::new(Context::with_request_id("req-blank-tenant").with_tenant_id(" ")),
+            Arc::new(Context::with_request_id("req-no-app")),
+            Arc::new(Context::with_request_id("req-blank-app").with_app_id(" ")),
         ] {
             let ctx: Ctx = ctx;
             let producer = Arc::new(CapturingProducer::default());
@@ -1135,7 +1135,7 @@ mod tests {
                     .await,
             ];
             for (index, result) in results.into_iter().enumerate() {
-                let error = result.expect_err("published without a tenant");
+                let error = result.expect_err("published without an app");
                 assert_eq!(
                     error.code(),
                     Some(ErrorCode::InvalidParameter),
@@ -1147,10 +1147,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn explicit_tenant_zero_is_published_as_tenant_zero() {
+    async fn explicit_app_zero_is_published_as_app_zero() {
         let producer = Arc::new(CapturingProducer::default());
         let repo = MqPushRepository::new(producer.clone());
-        let ctx: Ctx = Arc::new(Context::with_request_id("req-zero").with_tenant_id("0"));
+        let ctx: Ctx = Arc::new(Context::with_request_id("req-zero").with_app_id("0"));
         let message = Message {
             server_id: "message-zero".to_string(),
             conversation_id: "conversation-zero".to_string(),
@@ -1159,133 +1159,133 @@ mod tests {
         };
         repo.persistence_only_message(&ctx, message, "conversation-zero".to_string())
             .await
-            .expect("explicit tenant 0 publishes");
+            .expect("explicit app 0 publishes");
         let sent = captured(&producer).expect("sent");
         assert_eq!(
             sent.headers
                 .expect("headers")
-                .get("x-tenant-id")
+                .get("x-app-id")
                 .map(String::as_str),
             Some("0")
         );
         let envelope = MqEnvelope::decode(sent.payload.as_slice()).expect("envelope");
         assert_eq!(
-            envelope.headers.get("x-tenant-id").map(String::as_str),
+            envelope.headers.get("x-app-id").map(String::as_str),
             Some("0")
         );
     }
 
     #[tokio::test]
-    async fn push_envelope_tenant_comes_from_the_envelope_or_context_and_must_agree() {
-        let no_tenant: Ctx = Arc::new(Context::with_request_id("req-envelope"));
+    async fn push_envelope_app_comes_from_the_envelope_or_context_and_must_agree() {
+        let no_app: Ctx = Arc::new(Context::with_request_id("req-envelope"));
         let producer = Arc::new(CapturingProducer::default());
         let repo = MqPushRepository::new(producer.clone());
         repo.publish_push_envelope(
-            &no_tenant,
+            &no_app,
             PushEnvelope {
-                tenant_id: "tenant-e".to_string(),
+                app_id: "app-e".to_string(),
                 ..PushEnvelope::default()
             },
         )
         .await
-        .expect("envelope tenant is explicit");
+        .expect("envelope app is explicit");
         let sent = captured(&producer).expect("sent");
         assert_eq!(
             sent.headers
                 .expect("headers")
-                .get("x-tenant-id")
+                .get("x-app-id")
                 .map(String::as_str),
-            Some("tenant-e")
+            Some("app-e")
         );
         let envelope = PushEnvelope::decode(sent.payload.as_slice()).expect("envelope");
-        assert_eq!(envelope.tenant_id, "tenant-e");
+        assert_eq!(envelope.app_id, "app-e");
 
-        let tenant_a: Ctx =
-            Arc::new(Context::with_request_id("req-envelope").with_tenant_id("tenant-a"));
+        let app_a: Ctx =
+            Arc::new(Context::with_request_id("req-envelope").with_app_id("app-a"));
         let error = repo
             .publish_push_envelope(
-                &tenant_a,
+                &app_a,
                 PushEnvelope {
-                    tenant_id: "tenant-e".to_string(),
+                    app_id: "app-e".to_string(),
                     ..PushEnvelope::default()
                 },
             )
             .await
-            .expect_err("conflicting tenants");
+            .expect_err("conflicting apps");
         assert_eq!(error.code(), Some(ErrorCode::InvalidParameter));
 
-        repo.publish_push_envelope(&tenant_a, PushEnvelope::default())
+        repo.publish_push_envelope(&app_a, PushEnvelope::default())
             .await
-            .expect("context tenant fills the envelope");
+            .expect("context app fills the envelope");
         let envelope = PushEnvelope::decode(captured(&producer).expect("sent").payload.as_slice())
             .expect("envelope");
-        assert_eq!(envelope.tenant_id, "tenant-a");
+        assert_eq!(envelope.app_id, "app-a");
     }
 
-    /// 信封头里的 `x-tenant-id` 是第三个租户来源：与上下文或信封的 `tenant_id` 不一致时拒绝发布，
-    /// 不再静默盖掉上下文的租户（W11-T 复审）；一致或只有它时照常发布。
+    /// 信封头里的 `x-app-id` 是第三个应用来源：与上下文或信封的 `app_id` 不一致时拒绝发布，
+    /// 不再静默盖掉上下文的应用（W11-T 复审）；一致或只有它时照常发布。
     #[tokio::test]
-    async fn push_envelope_header_tenant_must_agree_with_the_context_tenant() {
-        fn with_header_tenant(tenant: &str) -> PushEnvelope {
+    async fn push_envelope_header_app_must_agree_with_the_context_app() {
+        fn with_header_app(app: &str) -> PushEnvelope {
             PushEnvelope {
-                headers: HashMap::from([("x-tenant-id".to_string(), tenant.to_string())]),
+                headers: HashMap::from([("x-app-id".to_string(), app.to_string())]),
                 ..PushEnvelope::default()
             }
         }
-        let tenant_a: Ctx =
-            Arc::new(Context::with_request_id("req-envelope").with_tenant_id("tenant-a"));
-        let no_tenant: Ctx = Arc::new(Context::with_request_id("req-envelope"));
+        let app_a: Ctx =
+            Arc::new(Context::with_request_id("req-envelope").with_app_id("app-a"));
+        let no_app: Ctx = Arc::new(Context::with_request_id("req-envelope"));
 
         let producer = Arc::new(CapturingProducer::default());
         let repo = MqPushRepository::new(producer.clone());
         let error = repo
-            .publish_push_envelope(&tenant_a, with_header_tenant("tenant-b"))
+            .publish_push_envelope(&app_a, with_header_app("app-b"))
             .await
-            .expect_err("envelope header names another tenant than the context");
+            .expect_err("envelope header names another app than the context");
         assert_eq!(error.code(), Some(ErrorCode::InvalidParameter));
         assert!(captured(&producer).is_none(), "nothing reached the broker");
 
         let error = repo
             .publish_push_envelope(
-                &no_tenant,
+                &no_app,
                 PushEnvelope {
-                    tenant_id: "tenant-e".to_string(),
-                    ..with_header_tenant("tenant-b")
+                    app_id: "app-e".to_string(),
+                    ..with_header_app("app-b")
                 },
             )
             .await
-            .expect_err("envelope header names another tenant than the envelope");
+            .expect_err("envelope header names another app than the envelope");
         assert_eq!(error.code(), Some(ErrorCode::InvalidParameter));
         assert!(captured(&producer).is_none(), "nothing reached the broker");
 
         for (ctx, envelope) in [
-            (&tenant_a, with_header_tenant("tenant-a")),
-            (&tenant_a, with_header_tenant(" tenant-a ")),
-            (&no_tenant, with_header_tenant("tenant-a")),
+            (&app_a, with_header_app("app-a")),
+            (&app_a, with_header_app(" app-a ")),
+            (&no_app, with_header_app("app-a")),
             (
-                &tenant_a,
+                &app_a,
                 PushEnvelope {
-                    tenant_id: "tenant-a".to_string(),
-                    ..with_header_tenant("tenant-a")
+                    app_id: "app-a".to_string(),
+                    ..with_header_app("app-a")
                 },
             ),
         ] {
             repo.publish_push_envelope(ctx, envelope)
                 .await
-                .expect("all tenant sources agree");
+                .expect("all app sources agree");
             let sent = captured(&producer).expect("sent");
             assert_eq!(
                 sent.headers
                     .expect("headers")
-                    .get("x-tenant-id")
+                    .get("x-app-id")
                     .map(String::as_str),
-                Some("tenant-a")
+                Some("app-a")
             );
             let envelope = PushEnvelope::decode(sent.payload.as_slice()).expect("envelope");
-            assert_eq!(envelope.tenant_id, "tenant-a");
+            assert_eq!(envelope.app_id, "app-a");
             assert_eq!(
-                envelope.headers.get("x-tenant-id").map(String::as_str),
-                Some("tenant-a")
+                envelope.headers.get("x-app-id").map(String::as_str),
+                Some("app-a")
             );
         }
     }

@@ -1,4 +1,4 @@
-//! Tenant-scoped media operations; reachable only through admin_auth_middleware.
+//! App-scoped media operations; reachable only through admin_auth_middleware.
 //!
 //! Media rejections go through the same typed mapping as the other admin routes
 //! ([`admin_rpc_error`]): Media's own error text is never echoed.
@@ -19,7 +19,7 @@ use std::sync::Arc;
 use super::admin_auth_middleware::VerifiedStaffContext;
 use super::admin_extract::{AdminJson, AdminQuery};
 use super::audit_target::AuditTarget;
-use super::ops_handler::{admin_rpc_error, audit_write, verified_tenant};
+use super::ops_handler::{admin_rpc_error, audit_write, verified_app};
 
 /// Media admin RPCs forward the verified Staff assertion unchanged; no private key here.
 pub struct AdminMediaIdentity(pub(super) MediaCaller);
@@ -155,12 +155,12 @@ pub async fn cleanup_orphaned_assets(
             "media cleanup has no dry run; send dry_run=false to run it",
         ));
     }
-    let tenant_id = verified_tenant(&principal)?;
+    let app_id = verified_app(&principal)?;
     audit_write(
         "medias.cleanup_orphaned_assets",
         &principal,
         &headers,
-        &AuditTarget::id(&tenant_id),
+        &AuditTarget::id(&app_id),
     );
     let response = clients
         .bounded(async {
@@ -447,7 +447,7 @@ mod tests {
                 &SignedContextIdentity::new(
                     SignedActorType::Staff,
                     "employee-1",
-                    "tenant-a",
+                    "app-a",
                     "req-media-unit",
                 )
                 .with_staff_grant(None, Some("core:medias:read".to_owned()), 1),
@@ -462,7 +462,7 @@ mod tests {
         Request::get("/api/v1/admin/medias/bucket?bucket=b")
             .header("x-flare-ctx", token)
             // Spoofed identity headers must not shape the signed Media identity.
-            .header("x-tenant-id", "tenant-z")
+            .header("x-app-id", "app-z")
             .header("x-user-id", "victim-user")
             .header("x-actor-type", "system")
             .body(Body::empty())
@@ -483,7 +483,7 @@ mod tests {
             .verify(captured[0].as_deref().expect("signed context header"))
             .unwrap();
         assert_eq!(claims.actor_type, SignedActorType::Staff);
-        assert_eq!(claims.tenant_id, "tenant-a");
+        assert_eq!(claims.app_id, "app-a");
         assert_eq!(claims.actor_id, "employee-1");
         assert_eq!(claims.request_id, "req-media-unit");
         assert_eq!(claims.kid, kid::GATEWAY);

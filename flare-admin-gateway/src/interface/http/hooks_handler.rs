@@ -1,8 +1,8 @@
 //! Hook 治理路由（`/hooks/**`）：经 Capability 的 `CapabilityService.Administer`
 //! （`flare.extension.v1.hook_config.*`）读写 Hook 配置、查看统计与执行记录。
 //!
-//! 只经 `admin_auth_middleware` 可达，租户只取自 Staff 上下文：列表请求的 `tenant_id` 由网关
-//! 填入；按 hook_id 的操作由 Capability 先核对该配置属于签名里的租户。读要求 `core:hooks:read`，
+//! 只经 `admin_auth_middleware` 可达，应用只取自 Staff 上下文：列表请求的 `app_id` 由网关
+//! 填入；按 hook_id 的操作由 Capability 先核对该配置属于签名里的应用。读要求 `core:hooks:read`，
 //! 写要求 `core:hooks:write`，Capability 按 operation 复核。写操作成功后发 `flare.audit.effect.v1`
 //! （聚合 `hook_config`）。应用 Hook 现在建不出来，要等部署能出网（H3）；平台 Hook 见
 //! [`super::platform_hooks_handler`]。
@@ -24,7 +24,7 @@ use std::sync::Arc;
 use super::admin_auth_middleware::VerifiedStaffContext;
 use super::admin_extract::{AdminJson, AdminPath, AdminQuery};
 use super::audit_target::AuditTarget;
-use super::ops_handler::{AdminCapability, admin_rpc_error, audit_write, verified_tenant};
+use super::ops_handler::{AdminCapability, admin_rpc_error, audit_write, verified_app};
 use crate::interface::http::convert::admin_hooks::{
     AdminHookCreateHttpRequest, AdminHookDeleteHttp, AdminHookDetailHttp,
     AdminHookExecutionsPageHttp, AdminHookExecutionsQuery, AdminHookListQuery,
@@ -106,9 +106,9 @@ pub async fn list_hooks(
     Extension(principal): Extension<AuthenticatedPrincipal>,
     AdminQuery(query): AdminQuery<AdminHookListQuery>,
 ) -> Result<Json<ApiResponse<AdminHooksPageHttp>>> {
-    let tenant_id = verified_tenant(&principal)?;
+    let app_id = verified_app(&principal)?;
     let (request, limit) =
-        build_list_request(&tenant_id, &query).map_err(|err| bad_request(err.code, err.message))?;
+        build_list_request(&app_id, &query).map_err(|err| bad_request(err.code, err.message))?;
     let mut client = capability.client().await?;
     let response: ListHookConfigsResponse = administer(
         &clients,

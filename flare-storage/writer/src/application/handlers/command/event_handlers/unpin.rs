@@ -19,7 +19,7 @@ where
     ctx.repo
         .pin_message(
             ctx.ctx,
-            ctx.tenant_id,
+            ctx.app_id,
             message_id,
             ctx.conversation_id,
             unpin.unpinned_by.as_str(),

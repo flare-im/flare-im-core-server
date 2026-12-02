@@ -3,7 +3,7 @@
 
 use chrono::{DateTime, Utc};
 use flare_im_core_contracts::message::{Message, message_to_proto};
-use flare_im_core_contracts::request_context::require_tenant_id_from_context;
+use flare_im_core_contracts::request_context::require_app_id_from_context;
 use flare_im_core_contracts::request_context::require_user_id_from_context;
 use flare_im_core_contracts::seq::extract_seq_from_message;
 use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
@@ -34,8 +34,8 @@ fn storage_error(
     }
 }
 
-fn required_tenant_id(ctx: &flare_im_server_runtime::context::Ctx) -> Result<String> {
-    require_tenant_id_from_context(ctx)
+fn required_app_id(ctx: &flare_im_server_runtime::context::Ctx) -> Result<String> {
+    require_app_id_from_context(ctx)
         .map_err(|msg| flare_im_server_runtime::flare_err!(ErrorCode::InvalidParameter, msg))
 }
 
@@ -345,7 +345,7 @@ where
     }
 
     /// 查询消息写链路账本，供 admin/gRPC 运维面定位卡住或失败的写入。
-    #[instrument(skip(self, ctx, query), fields(tenant_id = %query.tenant_id))]
+    #[instrument(skip(self, ctx, query), fields(app_id = %query.app_id))]
     pub async fn handle_query_message_write_ledger(
         &self,
         ctx: &flare_im_server_runtime::context::Ctx,
@@ -365,13 +365,13 @@ where
         conversation_ids: &[String],
         messages_per_conversation: i32,
     ) -> Result<Vec<(String, Vec<Message>, i64)>> {
-        let tenant_id = required_tenant_id(ctx)?;
+        let app_id = required_app_id(ctx)?;
         let user_id = required_user_id(ctx)?;
         let mut snapshot = self
             .storage
             .get_sync_snapshot(
                 ctx,
-                &tenant_id,
+                &app_id,
                 &user_id,
                 conversation_ids,
                 messages_per_conversation,
@@ -397,11 +397,11 @@ where
         before_seq: i64,
         limit: i32,
     ) -> Result<Vec<Event>> {
-        let tenant_id = required_tenant_id(ctx)?;
+        let app_id = required_app_id(ctx)?;
         self.storage
             .query_events(
                 ctx,
-                &tenant_id,
+                &app_id,
                 conversation_id,
                 after_seq,
                 before_seq,
@@ -432,13 +432,13 @@ where
             limit,
             event_type_filter,
         } = query;
-        let tenant_id = required_tenant_id(ctx)?;
+        let app_id = required_app_id(ctx)?;
         let want = limit.clamp(1, 500);
         let mut rows = self
             .storage
             .query_events(
                 ctx,
-                &tenant_id,
+                &app_id,
                 &conversation_id,
                 after_seq,
                 before_seq,
@@ -491,9 +491,9 @@ where
         ctx: &flare_im_server_runtime::context::Ctx,
         conversation_id: &str,
     ) -> Result<Option<i64>> {
-        let tenant_id = required_tenant_id(ctx)?;
+        let app_id = required_app_id(ctx)?;
         self.storage
-            .get_conversation_max_seq(ctx, &tenant_id, conversation_id)
+            .get_conversation_max_seq(ctx, &app_id, conversation_id)
             .await
             .map_err(|e| storage_error(e, "Failed to get conversation max seq"))
     }
@@ -506,9 +506,9 @@ where
         user_id: &str,
         conversation_id: &str,
     ) -> Result<Option<crate::domain::aggregate::SyncCursor>> {
-        let tenant_id = required_tenant_id(ctx)?;
+        let app_id = required_app_id(ctx)?;
         self.storage
-            .get_sync_cursor(ctx, &tenant_id, user_id, conversation_id)
+            .get_sync_cursor(ctx, &app_id, user_id, conversation_id)
             .await
             .map_err(|e| storage_error(e, "Failed to get sync cursor"))
     }
@@ -523,11 +523,11 @@ where
         last_synced_seq: i64,
         last_synced_ts: i64,
     ) -> Result<()> {
-        let tenant_id = required_tenant_id(ctx)?;
+        let app_id = required_app_id(ctx)?;
         self.storage
             .update_sync_cursor(
                 ctx,
-                &tenant_id,
+                &app_id,
                 user_id,
                 conversation_id,
                 last_synced_seq,
@@ -555,7 +555,7 @@ mod tests {
 
     #[derive(Default)]
     struct RecordingStorage {
-        seen_tenant_id: Arc<Mutex<Option<String>>>,
+        seen_app_id: Arc<Mutex<Option<String>>>,
     }
 
     #[async_trait]
@@ -743,22 +743,22 @@ mod tests {
         async fn query_events(
             &self,
             _ctx: &flare_im_core_contracts::Ctx,
-            tenant_id: &str,
+            app_id: &str,
             _conversation_id: &str,
             _after_seq: i64,
             _before_seq: i64,
             _limit: i32,
             _event_type_filter: Vec<i32>,
         ) -> AnyhowResult<Vec<Event>> {
-            *self.seen_tenant_id.lock().expect("tenant mutex poisoned") =
-                Some(tenant_id.to_string());
+            *self.seen_app_id.lock().expect("app mutex poisoned") =
+                Some(app_id.to_string());
             Ok(vec![])
         }
 
         async fn get_conversation_max_seq(
             &self,
             _ctx: &flare_im_core_contracts::Ctx,
-            _tenant_id: &str,
+            _app_id: &str,
             _conversation_id: &str,
         ) -> AnyhowResult<Option<i64>> {
             unimplemented!()
@@ -775,7 +775,7 @@ mod tests {
         async fn get_sync_cursor(
             &self,
             _ctx: &flare_im_core_contracts::Ctx,
-            _tenant_id: &str,
+            _app_id: &str,
             _user_id: &str,
             _conversation_id: &str,
         ) -> AnyhowResult<Option<SyncCursor>> {
@@ -785,7 +785,7 @@ mod tests {
         async fn get_sync_snapshot(
             &self,
             _ctx: &flare_im_core_contracts::Ctx,
-            _tenant_id: &str,
+            _app_id: &str,
             _user_id: &str,
             _conversation_ids: &[String],
             _messages_per_conversation: i32,
@@ -796,7 +796,7 @@ mod tests {
         async fn update_sync_cursor(
             &self,
             _ctx: &flare_im_core_contracts::Ctx,
-            _tenant_id: &str,
+            _app_id: &str,
             _user_id: &str,
             _conversation_id: &str,
             _last_synced_seq: i64,
@@ -836,7 +836,7 @@ mod tests {
         use crate::domain::aggregate::MessageExportTaskDraft;
         let storage = RecordingStorage::default();
         let ctx: flare_im_core_contracts::Ctx =
-            Arc::new(Context::with_request_id("req-defaults").with_tenant_id("tenant-a"));
+            Arc::new(Context::with_request_id("req-defaults").with_app_id("app-a"));
         let marks = storage.query_message_marks(&ctx, "m1").await.unwrap_err();
         assert_eq!(
             marks.code(),
@@ -848,7 +848,7 @@ mod tests {
                 &ctx,
                 MessageExportTaskDraft {
                     task_id: "t1".into(),
-                    tenant_id: "tenant-a".into(),
+                    app_id: "app-a".into(),
                     conversation_id: "c1".into(),
                     start_time: 0,
                     end_time: 0,
@@ -868,12 +868,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn query_conversation_events_page_passes_context_tenant_to_storage() {
+    async fn query_conversation_events_page_passes_context_app_to_storage() {
         let storage = Arc::new(RecordingStorage::default());
-        let seen_tenant = storage.seen_tenant_id.clone();
+        let seen_app = storage.seen_app_id.clone();
         let handler = MessageStorageQueryHandler::new(storage);
         let ctx: flare_im_core_contracts::Ctx =
-            Arc::new(Context::with_request_id("req-sync-events").with_tenant_id("tenant-a"));
+            Arc::new(Context::with_request_id("req-sync-events").with_app_id("app-a"));
 
         handler
             .query_conversation_events_page(
@@ -891,11 +891,11 @@ mod tests {
             .expect("query should succeed");
 
         assert_eq!(
-            seen_tenant
+            seen_app
                 .lock()
-                .expect("tenant mutex poisoned")
+                .expect("app mutex poisoned")
                 .as_deref(),
-            Some("tenant-a")
+            Some("app-a")
         );
     }
 }

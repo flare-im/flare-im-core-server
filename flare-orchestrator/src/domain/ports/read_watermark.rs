@@ -12,7 +12,7 @@ pub enum ReadWatermarkAdvance {
 }
 
 /// Per-reader high-water mark of accepted read receipts, keyed by
-/// (tenant, conversation, reader). It is the admission gate in front of seq
+/// (app, conversation, reader). It is the admission gate in front of seq
 /// allocation: a read receipt that does not move its reader's watermark must not
 /// become a new durable event.
 ///
@@ -26,7 +26,7 @@ pub enum ReadWatermarkAdvance {
 pub trait ReadWatermarkRepository: Send + Sync {
     async fn advance(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
         user_id: &str,
         read_seq: u64,
@@ -38,7 +38,7 @@ pub trait ReadWatermarkRepository: Send + Sync {
     /// position written meanwhile wins.
     async fn rollback(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
         user_id: &str,
         advanced_to: u64,

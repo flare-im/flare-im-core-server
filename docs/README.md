@@ -10,9 +10,9 @@
 |------|------|------------|
 | 快速开始 | [QUICKSTART.md](QUICKSTART.md)（[中文](QUICKSTART.zh-CN.md)） | 五分钟起服务、手签 token、调通接口并自证，不需要自建用户体系。 |
 | 接入指南 | [INTEGRATION.md](INTEGRATION.md)（[中文](INTEGRATION.zh-CN.md)） | 把 Core 接进自己的业务：用户体系、客户端、部署、E2EE、Hook 扩展点。 |
-| 管理 API | [admin-api.md](admin-api.md) | Admin Gateway 的内网管理接口：Staff 上下文与应用、权限码、写操作审计头与效果事件、会话/在线/踢线/租户运行时/能力/插件/Hook 路由、错误映射与契约测试。 |
+| 管理 API | [admin-api.md](admin-api.md) | Admin Gateway 的内网管理接口：Staff 上下文与应用、权限码、写操作审计头与效果事件、会话/在线/踢线/应用运行时/能力/插件/Hook 路由、错误映射与契约测试。 |
 | 用量事件 | [usage-events.md](usage-events.md) | 进程内窗口预聚合的用量事件 `flare.usage.window.v1`：六个计量点、流与配置、事件形状与幂等键、投递语义与内存上限、平台消费方要求、指标。 |
-| 租户通知 | [tenant-notices.md](tenant-notices.md) | 租户级配置变化时通知该租户在线客户端立即重读：`TenantNotice` 模型、发布者命名空间登记、`TenantNoticeService.Publish`、下行 `DataPacket.tenant_notice` 与分散窗口、SDK 扩展事件。 |
+| 应用通知 | [app-notices.md](app-notices.md) | 应用级配置变化时通知该应用在线客户端立即重读：`AppNotice` 模型、发布者命名空间登记、`AppNoticeService.Publish`、下行 `DataPacket.app_notice` 与分散窗口、SDK 扩展事件。 |
 
 ## 阅读顺序
 
@@ -60,4 +60,4 @@
 - 稳定协议语义必须指向 typed fields、enum、proto 或明确的领域模型。
 - `attributes` 和 `extensions` 只描述业务扩展，不能承载 Core 稳定语义。
 - 所有可靠性承诺要区分持久消息和临时消息。
-- 所有三方接入示例要明确身份来源、租户、幂等键、权限校验位置和 Core 边界。
+- 所有三方接入示例要明确身份来源、应用、幂等键、权限校验位置和 Core 边界。

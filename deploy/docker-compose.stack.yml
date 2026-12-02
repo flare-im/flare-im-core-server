@@ -99,7 +99,7 @@ services:
       FLARE_CORE_API_GATEWAY_TOKEN_SECRET: ${FLARE_TOKEN_SECRET:?set FLARE_TOKEN_SECRET to a strong secret of 32+ bytes}
       FLARE_CORE_API_GATEWAY_AUTH_APP_CREDENTIALS: ${FLARE_CORE_API_GATEWAY_AUTH_APP_CREDENTIALS:-}
       FLARE_CORE_API_GATEWAY_AUTH_DEV_ISSUE: "false"
-      FLARE_CORE_API_GATEWAY_TENANT_POLICY: strict
+      FLARE_CORE_API_GATEWAY_APP_POLICY: strict
       FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY: ${FLARE_CORE_INTERNAL_CTX_SIGNING_KEY:?set the Cell Ed25519 private key for authenticated ingress}
       # 设备推送令牌登记（PUT/DELETE /api/v1/devices/{id}/push-token）直连 Push Proxy。
       # 代码缺省 127.0.0.1:50091 只适用于 single 拓扑（同容器）；这里 push-proxy 在
@@ -116,7 +116,7 @@ services:
       # 指向服务自己——注册成功、健康检查也过，跨服务调用却全部 tcp connect error。
       FLARE_CORE_SERVICE_ADVERTISE_HOST: signaling-gateway
       FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET: ${FLARE_TOKEN_SECRET:?set FLARE_TOKEN_SECRET to a strong secret of 32+ bytes}
-      FLARE_CORE_ACCESS_GATEWAY_TENANT_POLICY: strict
+      FLARE_CORE_ACCESS_GATEWAY_APP_POLICY: strict
       FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY: ${FLARE_CORE_INTERNAL_CTX_SIGNING_KEY:?set the Cell Ed25519 private key for authenticated ingress}
       FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY: ${FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY:?set the Cell Ed25519 public key}
     command: ["flare-signaling-gateway"]
@@ -146,7 +146,7 @@ services:
       # 注册进 Consul 的对外地址。绑的是 0.0.0.0，而登记 127.0.0.1 在容器里
       # 指向服务自己——注册成功、健康检查也过，跨服务调用却全部 tcp connect error。
       FLARE_CORE_SERVICE_ADVERTISE_HOST: signaling-online
-      # 平台公钥只验 KickTenant 的调度器断言；员工经 admin-gateway 转发的 Staff 上下文用 Cell 公钥验。
+      # 平台公钥只验 KickApp 的调度器断言；员工经 admin-gateway 转发的 Staff 上下文用 Cell 公钥验。
       FLARE_CORE_PLATFORM_PUBLIC_KEY: ${FLARE_CORE_PLATFORM_PUBLIC_KEY:?set FLARE_CORE_PLATFORM_PUBLIC_KEY to the platform Ed25519 public key}
       FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY: ${FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY:?set FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY to the Cell Ed25519 public key}
       # 网关失联时被清扫的设备交接给推送、踢线与身份吊销时吊销推送绑定，都经 Push Proxy 上报，
@@ -175,7 +175,7 @@ services:
       FLARE_CORE_SERVICE_ADVERTISE_HOST: message-ingest
       FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY: ${FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY:?set the Cell Ed25519 public key}
       FLARE_CORE_MESSAGE_INGEST_HOOKS_CONFIG: /etc/flare/config/hooks.toml
-      FLARE_CORE_MESSAGE_INGEST_TENANT_POLICY: strict
+      FLARE_CORE_MESSAGE_INGEST_APP_POLICY: strict
     command: ["flare-message-ingest"]
 
   orchestrator:
@@ -265,7 +265,7 @@ services:
       # 指向服务自己——注册成功、健康检查也过，跨服务调用却全部 tcp connect error。
       FLARE_CORE_SERVICE_ADVERTISE_HOST: push-worker
       # Until every broker event has verified provenance, fail before consuming
-      # rather than ACK/DLQ normal tasks with an unauthenticated tenant.
+      # rather than ACK/DLQ normal tasks with an unauthenticated app.
       FLARE_CORE_PUSH_WORKER_EVENT_PROVENANCE_MODE: ${FLARE_CORE_PUSH_WORKER_EVENT_PROVENANCE_MODE:-paused}
       FLARE_CORE_ENV: ${FLARE_CORE_ENV:-development}
       FLARE_CORE_PUSH_WORKER_OFFLINE_DELIVERY_BACKEND: ${FLARE_CORE_PUSH_WORKER_OFFLINE_DELIVERY_BACKEND:-outbox}
@@ -284,11 +284,11 @@ services:
       # 指向服务自己——注册成功、健康检查也过，跨服务调用却全部 tcp connect error。
       FLARE_CORE_SERVICE_ADVERTISE_HOST: capability
       FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY: ${FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY:?set the Cell Ed25519 public key}
-      # 平台公钥只验租户投影的 worker 断言。
+      # 平台公钥只验应用投影的 worker 断言。
       FLARE_CORE_PLATFORM_PUBLIC_KEY: ${FLARE_CORE_PLATFORM_PUBLIC_KEY:?set FLARE_CORE_PLATFORM_PUBLIC_KEY to the platform Ed25519 public key}
-      # 哪些业务服务能发布租户配置通知、各自的 topic 命名空间（`服务=前缀,前缀[,*]`，`*` 允许发给全部租户）。
-      # 空：TenantNoticeService 拒绝所有发布者，插件目录通知不受影响。
-      FLARE_CORE_TENANT_NOTICE_PUBLISHERS: ${FLARE_CORE_TENANT_NOTICE_PUBLISHERS:-}
+      # 哪些业务服务能发布应用配置通知、各自的 topic 命名空间（`服务=前缀,前缀[,*]`，`*` 允许发给全部应用）。
+      # 空：AppNoticeService 拒绝所有发布者，插件目录通知不受影响。
+      FLARE_CORE_APP_NOTICE_PUBLISHERS: ${FLARE_CORE_APP_NOTICE_PUBLISHERS:-}
     command: ["flare-capability"]
 
   media:

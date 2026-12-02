@@ -7,7 +7,7 @@ use crate::infrastructure::adapters::capability::InMemoryCapabilityGrants;
 use crate::infrastructure::adapters::plugin_test_server::PluginServer;
 use flare_im_core_capability_core::plugin::{
     PluginManifest,
-    authorization::TenantPluginGrant,
+    authorization::AppPluginGrant,
     invocation::{PluginCallSigner, PluginCallVerifier},
     runtime::*,
 };
@@ -22,14 +22,14 @@ struct Projection(Mutex<Option<PluginRuntimeSnapshot>>);
 impl PluginAuthorizationReader for Projection {
     async fn plugin_snapshot(
         &self,
-        tenant: &str,
+        app: &str,
     ) -> flare_im_server_runtime::error::Result<Option<Arc<PluginRuntimeSnapshot>>> {
         Ok(self
             .0
             .lock()
             .unwrap()
             .clone()
-            .filter(|s| s.tenant_id == tenant)
+            .filter(|s| s.app_id == app)
             .map(Arc::new))
     }
 }
@@ -42,16 +42,16 @@ fn snapshot(authority: String) -> PluginRuntimeSnapshot {
     let now = chrono::Utc::now().timestamp_millis();
     PluginRuntimeSnapshot {
         organization_id: Some("org-1".into()),
-        tenant_id: "app-a".into(),
+        app_id: "app-a".into(),
         version: 10,
         issued_at_ms: now,
         valid_until_ms: now + 300000,
         plugins: vec![
             ResolvedPlugin::new(
-                TenantPluginGrant {
+                AppPluginGrant {
                     grant_id: "g1".into(),
                     revision: 2,
-                    tenant_id: "app-a".into(),
+                    app_id: "app-a".into(),
                     plugin_id: "example.echo".into(),
                     plugin_version: "1.0.0".into(),
                     manifest_digest: digest.clone(),
@@ -84,7 +84,7 @@ fn snapshot(authority: String) -> PluginRuntimeSnapshot {
 fn command() -> CapabilityDispatchCommand {
     CapabilityDispatchCommand {
         capability_id: "example.echo.run".into(),
-        tenant_id: Some("app-a".into()),
+        app_id: Some("app-a".into()),
         user_id: Some("u1".into()),
         conversation_id: Some("conversation-1".into()),
         payload: None,
@@ -160,7 +160,7 @@ async fn dispatch_refuses_an_absent_expired_disabled_or_revoked_projection() {
             2 => value.plugins[0].grant.enabled = false,
             3 => value.plugins[0].grant.revoked = true,
             4 => value.plugins[0].grant.approved_permissions.clear(),
-            5 => value.tenant_id = "other".into(),
+            5 => value.app_id = "other".into(),
             6 => value.plugins[0].grant.suspended = true,
             7 => {
                 value.plugins[0] =
@@ -185,13 +185,13 @@ async fn a_lapsed_projection_is_an_outage_not_an_uninstall() {
     impl PluginAuthorizationReader for Lapsed {
         async fn plugin_snapshot(
             &self,
-            _tenant: &str,
+            _app: &str,
         ) -> flare_im_server_runtime::error::Result<Option<Arc<PluginRuntimeSnapshot>>> {
             Ok(None)
         }
         async fn plugin_projection_lapsed(
             &self,
-            _tenant: &str,
+            _app: &str,
         ) -> flare_im_server_runtime::error::Result<bool> {
             Ok(self.0)
         }
@@ -245,8 +245,8 @@ async fn an_installed_plugin_needs_no_user_grant_and_the_emergency_switch_still_
         .await
         .unwrap();
     assert!(result.success);
-    // An absent tenant switch is no refusal; a switch turned off is the emergency stop.
-    policy.set_tenant_capability("app-a", "example.echo.run", false);
+    // An absent app switch is no refusal; a switch turned off is the emergency stop.
+    policy.set_app_capability("app-a", "example.echo.run", false);
     let result = dispatch_remote(&ctx, &command(), &routes, &backend, Duration::from_secs(1)).await;
     assert_eq!(
         plugin_code(&result),
@@ -260,7 +260,7 @@ async fn an_installed_plugin_needs_no_user_grant_and_the_emergency_switch_still_
     assert_eq!(claims.conversation_id.as_deref(), Some("conversation-1"));
     assert_eq!(
         (
-            claims.tenant_id.as_str(),
+            claims.app_id.as_str(),
             claims.actor_id.as_str(),
             claims.operation.as_str(),
             claims.request_id.as_str(),

@@ -1,4 +1,4 @@
-//! 管理读接口：转发的员工上下文、权限码与租户范围。
+//! 管理读接口：转发的员工上下文、权限码与应用范围。
 
 use super::*;
 
@@ -29,7 +29,7 @@ pub(super) async fn admin_reads_require_the_forwarded_staff_context() {
         ("admin", "flare-core-admin"),
         ("control", CORE_PROJECTION_AUDIENCE),
     ] {
-        let request = signed(devices_req("u1"), "employee-1", "tenant-a", token_use, aud);
+        let request = signed(devices_req("u1"), "employee-1", "app-a", token_use, aud);
         assert_eq!(
             code(online.handle_admin_list_user_devices(request).await),
             Code::Unauthenticated,
@@ -41,7 +41,7 @@ pub(super) async fn admin_reads_require_the_forwarded_staff_context() {
     assert_eq!(
         code(
             unkeyed
-                .handle_admin_list_user_devices(admin(devices_req("u1"), "tenant-a"))
+                .handle_admin_list_user_devices(admin(devices_req("u1"), "app-a"))
                 .await
         ),
         Code::Unauthenticated
@@ -52,7 +52,7 @@ pub(super) async fn admin_reads_require_the_forwarded_staff_context() {
 pub(super) async fn admin_reads_reject_wrong_kid_permission_and_non_staff_contexts() {
     let online = handler(seeded(), true);
     // hook 钥签的 Staff 上下文：Staff 钉死 gateway。
-    let forged = staff_token(HOOK_KEY, kid::HOOK, "tenant-a", USERS_READ);
+    let forged = staff_token(HOOK_KEY, kid::HOOK, "app-a", USERS_READ);
     assert_eq!(
         online
             .handle_admin_list_user_devices(with_ctx(devices_req("u1"), &forged))
@@ -65,7 +65,7 @@ pub(super) async fn admin_reads_reject_wrong_kid_permission_and_non_staff_contex
     for permission in [USERS_KICK, "core:conversations:read"] {
         assert_eq!(
             online
-                .handle_admin_get_user_presence(staff(presence_req("u1"), "tenant-a", permission))
+                .handle_admin_get_user_presence(staff(presence_req("u1"), "app-a", permission))
                 .await
                 .unwrap_err()
                 .code(),
@@ -73,21 +73,21 @@ pub(super) async fn admin_reads_reject_wrong_kid_permission_and_non_staff_contex
             "{permission}"
         );
     }
-    // 没有应用（平台范围）或通配租户的 Staff 上下文。
-    for tenant in ["", "*"] {
+    // 没有应用（平台范围）或通配应用的 Staff 上下文。
+    for app in ["", "*"] {
         assert_eq!(
             online
-                .handle_admin_get_user_presence(staff(presence_req("u1"), tenant, USERS_READ))
+                .handle_admin_get_user_presence(staff(presence_req("u1"), app, USERS_READ))
                 .await
                 .unwrap_err()
                 .code(),
             Code::PermissionDenied,
-            "{tenant:?}"
+            "{app:?}"
         );
     }
     assert_eq!(
         online
-            .handle_admin_list_user_devices(admin(devices_req(""), "tenant-a"))
+            .handle_admin_list_user_devices(admin(devices_req(""), "app-a"))
             .await
             .unwrap_err()
             .code(),
@@ -100,24 +100,24 @@ pub(super) async fn device_listing_also_admits_the_whole_user_kick_code() {
     // POST /users/{user_id}/kick 带 `core:users:kick`：admin-gateway 用同一个上下文先列设备。
     let online = handler(seeded(), true);
     let listed = online
-        .handle_admin_list_user_devices(staff(devices_req("u1"), "tenant-b", USERS_KICK))
+        .handle_admin_list_user_devices(staff(devices_req("u1"), "app-b", USERS_KICK))
         .await
         .unwrap()
         .into_inner();
     assert_eq!(device_ids(listed), vec!["b1", "b2"]);
-    // 在场状态仍只认只读码；其它码（含租户踢线码）列设备也不行。
+    // 在场状态仍只认只读码；其它码（含应用踢线码）列设备也不行。
     assert_eq!(
         online
-            .handle_admin_get_user_presence(staff(presence_req("u1"), "tenant-b", USERS_KICK))
+            .handle_admin_get_user_presence(staff(presence_req("u1"), "app-b", USERS_KICK))
             .await
             .unwrap_err()
             .code(),
         Code::PermissionDenied
     );
-    for permission in [TENANT_KICK, "core:conversations:read"] {
+    for permission in [APP_KICK, "core:conversations:read"] {
         assert_eq!(
             online
-                .handle_admin_list_user_devices(staff(devices_req("u1"), "tenant-b", permission))
+                .handle_admin_list_user_devices(staff(devices_req("u1"), "app-b", permission))
                 .await
                 .unwrap_err()
                 .code(),
@@ -131,7 +131,7 @@ pub(super) async fn device_listing_also_admits_the_whole_user_kick_code() {
         .with_kid(kid::GATEWAY)
         .unwrap()
         .sign(
-            &SignedContextIdentity::new(SignedActorType::Staff, "employee-1", "tenant-b", "r")
+            &SignedContextIdentity::new(SignedActorType::Staff, "employee-1", "app-b", "r")
                 .with_staff_grant(Some("org-1".into()), None, 2),
         )
         .unwrap();
@@ -146,30 +146,30 @@ pub(super) async fn device_listing_also_admits_the_whole_user_kick_code() {
 }
 
 #[tokio::test]
-pub(super) async fn admin_reads_are_scoped_to_the_token_tenant() {
+pub(super) async fn admin_reads_are_scoped_to_the_token_app() {
     let online = handler(seeded(), true);
     let a = online
-        .handle_admin_list_user_devices(admin(devices_req("u1"), "tenant-a"))
+        .handle_admin_list_user_devices(admin(devices_req("u1"), "app-a"))
         .await
         .unwrap()
         .into_inner();
     assert_eq!(device_ids(a), vec!["a1"]);
     let b = online
-        .handle_admin_list_user_devices(admin(devices_req("u1"), "tenant-b"))
+        .handle_admin_list_user_devices(admin(devices_req("u1"), "app-b"))
         .await
         .unwrap()
         .into_inner();
     assert_eq!(device_ids(b), vec!["b1", "b2"]);
 
-    // 跨租户：u9 只在 tenant-b 在线，tenant-a 的管理员看不到。
+    // 跨应用：u9 只在 app-b 在线，app-a 的管理员看不到。
     let cross = online
-        .handle_admin_list_user_devices(admin(devices_req("u9"), "tenant-a"))
+        .handle_admin_list_user_devices(admin(devices_req("u9"), "app-a"))
         .await
         .unwrap()
         .into_inner();
     assert!(cross.devices.is_empty());
     let presence = online
-        .handle_admin_get_user_presence(admin(presence_req("u9"), "tenant-a"))
+        .handle_admin_get_user_presence(admin(presence_req("u9"), "app-a"))
         .await
         .unwrap()
         .into_inner()
@@ -178,7 +178,7 @@ pub(super) async fn admin_reads_are_scoped_to_the_token_tenant() {
     assert!(!presence.is_online);
     assert!(presence.devices.is_empty());
     let presence = online
-        .handle_admin_get_user_presence(admin(presence_req("u9"), "tenant-b"))
+        .handle_admin_get_user_presence(admin(presence_req("u9"), "app-b"))
         .await
         .unwrap()
         .into_inner()

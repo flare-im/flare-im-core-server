@@ -6,7 +6,7 @@
 //! - 网关每 [`LEASE_RENEW_INTERVAL`] 写一次 `gw:lease:{gateway_id}`（TTL [`LEASE_TTL_SECS`]），
 //!   同时 `SADD gw:known {gateway_id}`；
 //! - Online 的准入 / 断开脚本在增删会话哈希的同一个事务里维护 `gw:conns:{gateway_id}`
-//!   （成员见 [`connection_member`]，能定位回 `session:{tenant}:{user}` 里的那条记录）；
+//!   （成员见 [`connection_member`]，能定位回 `session:{app}:{user}` 里的那条记录）；
 //! - Online 的单例清扫器发现 `gw:known` 中某个网关租约缺失，就按正常断开清掉它的连接；
 //! - 推送路由投递前查租约（本地缓存 [`LEASE_PROBE_CACHE_TTL`]），租约缺失的网关上的设备按离线处理。
 //!
@@ -65,28 +65,28 @@ pub fn base_gateway_id(known_id: &str) -> &str {
         .unwrap_or(known_id)
 }
 
-/// `gw:conns:{gateway_id}` 的成员：`v1:{租户字节长}:{租户}:{用户字节长}:{用户}:{会话字段}`。
+/// `gw:conns:{gateway_id}` 的成员：`v1:{应用字节长}:{应用}:{用户字节长}:{用户}:{会话字段}`。
 /// 用户 ID 可以带 `:`，所以按长度切分；Online 的 Lua 脚本按同一格式拼接（`string.len` 也是字节长）。
-pub fn connection_member(tenant_id: &str, user_id: &str, session_field: &str) -> String {
+pub fn connection_member(app_id: &str, user_id: &str, session_field: &str) -> String {
     format!(
-        "v1:{}:{tenant_id}:{}:{user_id}:{session_field}",
-        tenant_id.len(),
+        "v1:{}:{app_id}:{}:{user_id}:{session_field}",
+        app_id.len(),
         user_id.len()
     )
 }
 
-/// 反解 [`connection_member`]：`(tenant, user, session_field)`。
+/// 反解 [`connection_member`]：`(app, user, session_field)`。
 pub fn parse_connection_member(member: &str) -> Option<(&str, &str, &str)> {
     let rest = member.strip_prefix("v1:")?;
-    let (tenant_len, rest) = rest.split_once(':')?;
-    let tenant_len = tenant_len.parse::<usize>().ok()?;
-    let tenant = rest.get(..tenant_len)?;
-    let rest = rest.get(tenant_len..)?.strip_prefix(':')?;
+    let (app_len, rest) = rest.split_once(':')?;
+    let app_len = app_len.parse::<usize>().ok()?;
+    let app = rest.get(..app_len)?;
+    let rest = rest.get(app_len..)?.strip_prefix(':')?;
     let (user_len, rest) = rest.split_once(':')?;
     let user_len = user_len.parse::<usize>().ok()?;
     let user = rest.get(..user_len)?;
     let field = rest.get(user_len..)?.strip_prefix(':')?;
-    (!tenant.is_empty() && !user.is_empty() && !field.is_empty()).then_some((tenant, user, field))
+    (!app.is_empty() && !user.is_empty() && !field.is_empty()).then_some((app, user, field))
 }
 
 /// 租约的值。`boot` 是网关进程的启动随机串：同一 ID 的租约换了 `boot`，说明前一个进程已经不在

@@ -2,8 +2,8 @@
 //!
 //! 替身会话服务挂与 Core 相同的读接口身份边界（`SignedIdentityLayer`，要求签名），只看边界
 //! 验过的身份。用例经路由、鉴权、签名与真实的 gRPC 连接断言：网关为令牌验出的用户与规范化
-//! 租户签名，元数据与签名一致，客户端自带的身份头带不下去。以前网关只转发未签名的
-//! `x-tenant-id` / `x-user-id`，会话服务要求签名后这两个接口直接失败。
+//! 应用签名，元数据与签名一致，客户端自带的身份头带不下去。以前网关只转发未签名的
+//! `x-app-id` / `x-user-id`，会话服务要求签名后这两个接口直接失败。
 use super::*;
 use crate::interface::http::MessageContextSigner;
 use axum::{
@@ -18,8 +18,8 @@ use flare_grpc_proto::conversation::conversation_read_service_server::{
 use flare_grpc_proto::conversation::*;
 use flare_im_core_service_kit::clients::*;
 use flare_im_core_service_kit::{
-    gateway_auth::TenantRuntimeGuard,
-    tenant_runtime::{TenantAccessPolicy, TenantRuntimeCache},
+    gateway_auth::AppRuntimeGuard,
+    app_runtime::{AppAccessPolicy, AppRuntimeCache},
 };
 use flare_im_server_runtime::grpc::middleware::signed_context::VerifiedContext;
 use flare_im_server_runtime::{
@@ -41,12 +41,12 @@ impl TokenValidator for Validator {
         &self,
         request: TokenValidationRequest,
     ) -> Result<AuthenticatedPrincipal, AuthError> {
-        let (user, tenant) = match request.token.as_str() {
-            "alice-a" => ("alice", "tenant-a"),
-            // 旧令牌的租户写法：签名与元数据都用规范化后的 "0"。
+        let (user, app) = match request.token.as_str() {
+            "alice-a" => ("alice", "app-a"),
+            // 旧令牌的应用写法：签名与元数据都用规范化后的 "0"。
             "carol-default" => ("carol", "default"),
             // 带网关管理权限的后台令牌。
-            "ops-a" => ("ops", "tenant-a"),
+            "ops-a" => ("ops", "app-a"),
             _ => return Err(AuthError::InvalidToken("unknown test token".into())),
         };
         let scopes = if user == "ops" {
@@ -56,7 +56,7 @@ impl TokenValidator for Validator {
         };
         Ok(AuthenticatedPrincipal {
             user_id: user.into(),
-            tenant_id: Some(tenant.into()),
+            app_id: Some(app.into()),
             device_id: None,
             app_id: None,
             expires_at: None,
@@ -66,7 +66,7 @@ impl TokenValidator for Validator {
     }
 }
 
-/// 边界验过的身份：(RPC, actor 类型, actor, 租户, 凭据)。
+/// 边界验过的身份：(RPC, actor 类型, actor, 应用, 凭据)。
 type Seen = Arc<
     StdMutex<
         Vec<(
@@ -94,7 +94,7 @@ impl FakeConversations {
             rpc,
             claims.actor_type,
             claims.actor_id.clone(),
-            claims.tenant_id.clone(),
+            claims.app_id.clone(),
             claims.credential_id.clone(),
         ));
     }
@@ -221,9 +221,9 @@ async fn router(signer: SignedContextSigner, verifier: SignedContextVerifier) ->
         .layer(axum::Extension(
             Arc::new(Validator) as Arc<dyn TokenValidator>
         ))
-        .layer(axum::Extension(TenantRuntimeGuard::new(
-            TenantRuntimeCache::disabled(),
-            TenantAccessPolicy::Lenient,
+        .layer(axum::Extension(AppRuntimeGuard::new(
+            AppRuntimeCache::disabled(),
+            AppAccessPolicy::Lenient,
         )))
         .layer(axum::Extension(MessageContextSigner(signer)));
     (router, seen)
@@ -252,14 +252,14 @@ async fn get(
 }
 
 /// 两个读接口都带网关为令牌用户签的身份，会话服务（要求签名）照常应答；客户端自带的
-/// `x-user-id`、`x-tenant-id`、`x-actor-*` 头不影响身份，也不会被判为与签名冲突。
+/// `x-user-id`、`x-app-id`、`x-actor-*` 头不影响身份，也不会被判为与签名冲突。
 #[tokio::test]
 async fn conversation_reads_carry_the_gateway_signed_user() {
     let (signer, verifier) = cell_keys(51);
     let (router, seen) = router(signer, verifier).await;
     let forged = [
         ("x-user-id", "bob"),
-        ("x-tenant-id", "tenant-b"),
+        ("x-app-id", "app-b"),
         ("x-actor-type", "2"),
         ("x-actor-id", "flare-orchestrator"),
     ];
@@ -285,20 +285,20 @@ async fn conversation_reads_carry_the_gateway_signed_user() {
     let (status, body) = get(&router, "/api/v1/conversations", "carol-default", &[]).await;
     assert_eq!(status, StatusCode::OK, "{body}");
 
-    let user = |rpc, actor: &str, tenant: &str| {
+    let user = |rpc, actor: &str, app: &str| {
         (
             rpc,
             SignedActorType::User,
             actor.to_owned(),
-            tenant.to_owned(),
+            app.to_owned(),
             Some("api-gateway".to_owned()),
         )
     };
     assert_eq!(
         *seen.lock().unwrap(),
         [
-            user("ListConversations", "alice", "tenant-a"),
-            user("ListConversationParticipants", "alice", "tenant-a"),
+            user("ListConversations", "alice", "app-a"),
+            user("ListConversationParticipants", "alice", "app-a"),
             user("ListConversations", "carol", "0"),
         ]
     );

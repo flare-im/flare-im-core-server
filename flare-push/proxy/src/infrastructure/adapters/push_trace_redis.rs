@@ -75,11 +75,11 @@ impl PushTraceStore {
     /// 一条消息的决策链；没有（从没记过或已过期）时为 `None`。
     pub async fn trace(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         user_id: &str,
         trace_key: &str,
     ) -> Result<Option<PushTraceRead>, TraceReadUnavailable> {
-        let key = trace_list_key(tenant_id, user_id, trace_key);
+        let key = trace_list_key(app_id, user_id, trace_key);
         let raw: Vec<String> = tokio::time::timeout(READ_BUDGET, async {
             let mut connection = self.redis.get().await?;
             redis::cmd("LRANGE")
@@ -98,14 +98,14 @@ impl PushTraceStore {
     /// 一个用户最近的 `limit` 条消息的决策链，按开始时间从新到旧；索引里还在、记录已过期的跳过。
     pub async fn recent(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         user_id: &str,
         limit: usize,
     ) -> Result<Vec<PushTraceRead>, TraceReadUnavailable> {
         if limit == 0 {
             return Ok(Vec::new());
         }
-        let index = trace_index_key(tenant_id, user_id);
+        let index = trace_index_key(app_id, user_id);
         let stop = i64::try_from(limit).unwrap_or(i64::MAX).saturating_sub(1);
         let (members, lists) = tokio::time::timeout(READ_BUDGET, async {
             let mut connection = self.redis.get().await?;
@@ -123,7 +123,7 @@ impl PushTraceStore {
             for (trace_key, _) in &members {
                 pipeline
                     .cmd("LRANGE")
-                    .arg(trace_list_key(tenant_id, user_id, trace_key))
+                    .arg(trace_list_key(app_id, user_id, trace_key))
                     .arg(0)
                     .arg(-1);
             }

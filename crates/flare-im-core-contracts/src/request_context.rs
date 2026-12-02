@@ -12,7 +12,7 @@ pub use flare_im_server_runtime::{
 };
 
 // 从 flare_im_server_runtime_base 导入 context 相关函数
-use crate::tenant::normalize_tenant_id;
+use crate::app::normalize_app_id;
 use flare_im_server_runtime_base::context::Ctx;
 
 // 提供便捷函数
@@ -29,11 +29,11 @@ pub fn require_request_id_from_context(ctx: &Ctx) -> Result<String, &'static str
     }
 }
 
-pub fn require_tenant_id_from_context(ctx: &Ctx) -> Result<String, &'static str> {
-    ctx.tenant_id()
+pub fn require_app_id_from_context(ctx: &Ctx) -> Result<String, &'static str> {
+    ctx.app_id()
         .filter(|s: &&str| !s.is_empty())
-        .map(normalize_tenant_id)
-        .ok_or("Tenant ID is required in context")
+        .map(normalize_app_id)
+        .ok_or("App ID is required in context")
 }
 
 pub fn require_user_id_from_context(ctx: &Ctx) -> Result<String, &'static str> {

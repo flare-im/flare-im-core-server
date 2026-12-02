@@ -8,7 +8,7 @@
 //! ```text
 //!   插件进程启动
 //!     └─ 运维把部署地址登记到 Core 的插件注册表，进程自己不登记
-//!   控制面给租户下发插件授权投影（平台签名、带租约，不用重启核心）
+//!   控制面给应用下发插件授权投影（平台签名、带租约，不用重启核心）
 //!     └─ 客户端 dispatch(capability_id) → 核心按投影找到本插件，签一张调用票据转发过来
 //!          └─ 本插件验过票据才执行
 //! ```
@@ -81,7 +81,7 @@ struct LinkPreviewPlugin {
 }
 
 /// 核心每次调用都带一张调用票据（`x-flare-plugin-call`）：核心用自己的密钥签，只对这一次
-/// 调用有效（租户、用户、操作、请求号、部署）。验不过就拒绝，命令不执行——否则任何能连上
+/// 调用有效（应用、用户、操作、请求号、部署）。验不过就拒绝，命令不执行——否则任何能连上
 /// 本插件端口的人都能冒用任意用户调它。
 fn verify_ticket(
     verifier: Option<&PluginCallVerifier>,
@@ -110,8 +110,8 @@ fn verify_ticket(
         && claims.request_id == call.request_id
         && call
             .metadata
-            .get("tenant_id")
-            .is_none_or(|tenant| *tenant == claims.tenant_id)
+            .get("app_id")
+            .is_none_or(|app| *app == claims.app_id)
         && deployment_id.is_none_or(|id| id == claims.deployment_id);
     if !matches {
         return Err(Status::permission_denied(
@@ -420,7 +420,7 @@ mod link_preview_tests {
         let mut verifier = PluginCallVerifier::default();
         verifier.insert("core".into(), core.public_key()).unwrap();
         let claims = PluginCallClaims {
-            tenant_id: "app-a".into(),
+            app_id: "app-a".into(),
             plugin_id: PLUGIN_ID.into(),
             plugin_version: env!("CARGO_PKG_VERSION").into(),
             manifest_digest: format!("sha256:{}", manifest_sha256()),
@@ -440,7 +440,7 @@ mod link_preview_tests {
             let mut request = Request::new(GenericRequest {
                 operation: operation.into(),
                 request_id: request_id.into(),
-                metadata: HashMap::from([("tenant_id".to_string(), "app-a".to_string())]),
+                metadata: HashMap::from([("app_id".to_string(), "app-a".to_string())]),
                 payload: None,
             });
             if let Some(ticket) = ticket {

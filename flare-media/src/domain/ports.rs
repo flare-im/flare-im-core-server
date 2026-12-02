@@ -207,14 +207,14 @@ pub trait MediaObjectRepository: Send + Sync {
     }
     fn build_object_key_for(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         file_id: &str,
         _file_name: &str,
         _file_category: &str,
     ) -> String {
         format!(
             "{}/{}",
-            crate::domain::tenant_storage_segment(tenant_id),
+            crate::domain::app_storage_segment(app_id),
             file_id
         )
     }

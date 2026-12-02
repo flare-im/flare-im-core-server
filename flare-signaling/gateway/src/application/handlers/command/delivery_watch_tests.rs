@@ -101,7 +101,7 @@ async fn an_unconfirmed_alert_is_handed_off_probed_and_the_dead_link_closed() {
     assert_eq!(handoffs.len(), 1);
     let handoff = &handoffs[0];
     assert_eq!(handoff.cause, DeviceHandoffCause::AckTimeout);
-    assert_eq!(handoff.tenant_id, "t1");
+    assert_eq!(handoff.app_id, "t1");
     assert_eq!(handoff.user_id, "u1");
     assert_eq!(handoff.device_id, "dev-u1");
     assert_eq!(handoff.connection_id, "c1");

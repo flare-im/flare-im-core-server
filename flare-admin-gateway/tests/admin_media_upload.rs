@@ -4,7 +4,7 @@ use axum::http::StatusCode;
 use common::{media::*, *};
 
 #[tokio::test]
-async fn upload_policy_and_durable_result_are_tenant_scoped_and_typed() {
+async fn upload_policy_and_durable_result_are_app_scoped_and_typed() {
     let h = media_harness(None).await;
     let (status, body) = send(
         &h.router,
@@ -17,7 +17,7 @@ async fn upload_policy_and_durable_result_are_tenant_scoped_and_typed() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(body["data"]["tenant_id"], TENANT);
+    assert_eq!(body["data"]["app_id"], APP);
     assert_eq!(body["data"]["max_bytes"], 8 * 1024 * 1024);
     let (status, body) = send(&h.router, media_admin_request("POST", "/api/v1/admin/medias/uploads/initiate", &h.gateway, Some(r#"{"purpose":"avatar","file_name":"头像.png","mime_type":"image/png","file_size":2048}"#))).await;
     assert_eq!(status, StatusCode::OK);
@@ -50,7 +50,7 @@ async fn upload_policy_and_durable_result_are_tenant_scoped_and_typed() {
 async fn uploads_reject_untrusted_ownership_before_rpc_and_need_write_permission() {
     let h = media_harness(None).await;
     let path = "/api/v1/admin/medias/uploads/initiate";
-    for extra in ["user_id", "tenant_id", "owner_id", "object_key"] {
+    for extra in ["user_id", "app_id", "owner_id", "object_key"] {
         let body = format!(
             r#"{{"purpose":"avatar","file_name":"a.png","mime_type":"image/png","file_size":1,"{extra}":"victim"}}"#
         );

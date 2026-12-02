@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Flare IM Core 消息链路冒烟（DEP-06 / SEC-07 / S1），两种模式：
 #
-# http（默认）：只走对外入口，只调 Core 自己的接口，不需要起任何业务服务。用绑定到夹具租户的
+# http（默认）：只走对外入口，只调 Core 自己的接口，不需要起任何业务服务。用绑定到夹具应用的
 # 应用凭据经 Edge 调 Core api-gateway 的 `/api/v1/auth/tokens` 给两个一次性用户签发接入令牌 → 用
 # 发送方令牌经 Edge 调 Core api-gateway 发送单聊消息 → 经 Core 会话列表回读 → 在数据库容器内以只读事务
 # SELECT 核对 messages 与 message_write_ledger 已持久化。
@@ -16,7 +16,7 @@
 # tests/stack/grpc_smoke_probe.py）；本脚本在 grpc 模式下只需要 bash、find 与该二进制。
 #
 # 旧的直连 gRPC 模式（向 message-ingest / storage-reader 直发未签名的身份头、默认
-# 租户 0、带默认口令的宿主机数据库 URL）已删除，它的变量一律拒绝。
+# 应用 0、带默认口令的宿主机数据库 URL）已删除，它的变量一律拒绝。
 #
 # 口令与令牌只从文件读取（或在私有临时目录生成一次性口令），不进命令行参数、
 # 不进 shell 变量、不回显；失败时只打印响应的 code/reason/message。
@@ -35,8 +35,8 @@ Usage: smoke_message_flow.sh [--mode http|grpc] [--dry-run] [-h|--help]
 
 HTTP mode: message-flow smoke through the public Edge that calls Core only; no
 business service needs to run. Issues access tokens for two one-off users of an
-isolated e2e- tenant through Core's /api/v1/auth/tokens with an app credential
-bound to that tenant, sends one single-chat message through Core's
+isolated e2e- app through Core's /api/v1/auth/tokens with an app credential
+bound to that app, sends one single-chat message through Core's
 /api/v1/messages/send with the sender's token, reads it back through Core's
 conversation list, and verifies persistence with a read-only SELECT executed
 inside the PostgreSQL container.
@@ -44,11 +44,11 @@ inside the PostgreSQL container.
 Required:
   SMOKE_BASE_URL           Public origin, e.g. https://im.example.test:18443
                            (https only; plain http is accepted for loopback hosts).
-  SMOKE_TENANT_ID          Isolated fixture tenant e2e-<20 lowercase hex>, active in
-                           Core's tenant projection.
-                           The default tenant "0" is never accepted.
+  SMOKE_APP_ID          Isolated fixture app e2e-<20 lowercase hex>, active in
+                           Core's app projection.
+                           The default app "0" is never accepted.
   SMOKE_APP_ID             App credential id configured on Core's api-gateway and
-                           bound to SMOKE_TENANT_ID.
+                           bound to SMOKE_APP_ID.
   SMOKE_APP_SECRET_FILE    File holding that credential's secret (mode 600,
                            8-4096 printable characters).
   SMOKE_PG_CONTAINER       PostgreSQL container used for the read-only check,
@@ -66,7 +66,7 @@ Optional:
   SMOKE_SKIP_DB_CHECK      1 skips the persistence check (reported as skipped).
   SMOKE_TIMEOUT_SECONDS    Per-wait timeout, 1-900 (default: 60).
 
-The two users exist only as token subjects in the isolated tenant; nothing is deleted.
+The two users exist only as token subjects in the isolated app; nothing is deleted.
 
 gRPC mode (--mode grpc): runs flare-smoke-grpc (flare-im-core
 tools/flare-smoke-grpc). It sends one text message through Message Ingest's
@@ -86,9 +86,9 @@ The gRPC ports are only reachable inside the compose network; run this mode in
 a one-off in-network probe container (flare-im-deploy tests/stack/grpc_smoke_probe.py).
 
 Required (gRPC mode):
-  SMOKE_TENANT_ID              Isolated fixture tenant e2e-<20 lowercase hex>.
+  SMOKE_APP_ID              Isolated fixture app e2e-<20 lowercase hex>.
   SMOKE_GRPC_INGEST_ENDPOINT   http://HOST:PORT of Message Ingest, e.g. http://core:50182.
-  SMOKE_GRPC_SENDER_ID         Existing users of that tenant who may message each
+  SMOKE_GRPC_SENDER_ID         Existing users of that app who may message each
   SMOKE_GRPC_RECIPIENT_ID      other (e.g. the two users an HTTP-mode run reports).
   SMOKE_GRPC_SIGNING_KEY_FILE  Mode-600 file holding the Cell internal private key
                                (the value of FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY).
@@ -190,9 +190,9 @@ run_grpc_mode() {
             die "$setting is an HTTP-mode setting; grpc mode sends through Message Ingest and reads back over a read-only database session (see --help)"
         fi
     done
-    local tenant="${SMOKE_TENANT_ID:-}" timeout="${SMOKE_TIMEOUT_SECONDS:-60}"
-    if ! [[ "$tenant" =~ ^e2e-[0-9a-f]{20}$ ]]; then
-        die "SMOKE_TENANT_ID must be an isolated fixture tenant e2e-<20 lowercase hex>; the default tenant is never used"
+    local app="${SMOKE_APP_ID:-}" timeout="${SMOKE_TIMEOUT_SECONDS:-60}"
+    if ! [[ "$app" =~ ^e2e-[0-9a-f]{20}$ ]]; then
+        die "SMOKE_APP_ID must be an isolated fixture app e2e-<20 lowercase hex>; the default app is never used"
     fi
     if ! [[ "$timeout" =~ ^[0-9]{1,3}$ ]] || [ "$timeout" -lt 1 ] || [ "$timeout" -gt 900 ]; then
         die "SMOKE_TIMEOUT_SECONDS must be an integer between 1 and 900"
@@ -213,7 +213,7 @@ run_grpc_mode() {
 
     local -a args=(
         --ingest-endpoint "$SMOKE_GRPC_INGEST_ENDPOINT"
-        --tenant-id "$tenant"
+        --app-id "$app"
         --sender-id "$SMOKE_GRPC_SENDER_ID"
         --recipient-id "$SMOKE_GRPC_RECIPIENT_ID"
         --signing-key-file "$SMOKE_GRPC_SIGNING_KEY_FILE"
@@ -241,7 +241,7 @@ if [ "$mode" = "grpc" ]; then
 fi
 
 base_url="${SMOKE_BASE_URL:-}"
-tenant_id="${SMOKE_TENANT_ID:-}"
+app_id="${SMOKE_APP_ID:-}"
 ca_file="${SMOKE_CA_FILE:-}"
 server_name="${SMOKE_SERVER_NAME:-}"
 host_header_override="${SMOKE_HOST_HEADER:-}"
@@ -256,10 +256,10 @@ skip_db_check="${SMOKE_SKIP_DB_CHECK:-0}"
 timeout_seconds="${SMOKE_TIMEOUT_SECONDS:-60}"
 
 [ -n "$base_url" ] || die "SMOKE_BASE_URL is required (see --help)"
-[[ "$app_id" =~ ^[A-Za-z0-9._:-]{1,128}$ ]] || die "SMOKE_APP_ID is required (an app credential id bound to SMOKE_TENANT_ID)"
+[[ "$app_id" =~ ^[A-Za-z0-9._:-]{1,128}$ ]] || die "SMOKE_APP_ID is required (an app credential id bound to SMOKE_APP_ID)"
 [ -n "$app_secret_file" ] || die "SMOKE_APP_SECRET_FILE is required (see --help)"
-if ! [[ "$tenant_id" =~ ^e2e-[0-9a-f]{20}$ ]]; then
-    die "SMOKE_TENANT_ID must be an isolated fixture tenant e2e-<20 lowercase hex>; the default tenant is never used"
+if ! [[ "$app_id" =~ ^e2e-[0-9a-f]{20}$ ]]; then
+    die "SMOKE_APP_ID must be an isolated fixture app e2e-<20 lowercase hex>; the default app is never used"
 fi
 if ! [[ "$timeout_seconds" =~ ^[0-9]{1,3}$ ]] || [ "$timeout_seconds" -lt 1 ] || [ "$timeout_seconds" -gt 900 ]; then
     die "SMOKE_TIMEOUT_SECONDS must be an integer between 1 and 900"
@@ -450,8 +450,8 @@ def cmd_app_auth(app_id, secret_path, dest):
     return 0
 
 
-def cmd_issue_body(dest, user_id, tenant, device_id):
-    write_json(dest, {"userId": user_id, "tenantId": tenant, "deviceId": device_id})
+def cmd_issue_body(dest, user_id, app, device_id):
+    write_json(dest, {"userId": user_id, "appId": app, "deviceId": device_id})
     return 0
 
 
@@ -631,7 +631,7 @@ run_id="$(py run-id)" || exit 1
 # 两个一次性用户：Core 按应用凭据签发接入令牌，用户 id 以签发应答为准。
 issue_token() {
     local who="$1" issued
-    py issue-body "$work_dir/issue-$who.body" "smoke-${who}-${run_id}" "$tenant_id" \
+    py issue-body "$work_dir/issue-$who.body" "smoke-${who}-${run_id}" "$app_id" \
         "smoke-${run_id}-${who}" || exit 1
     api "issue-$who" POST "$core_base/api/v1/auth/tokens" "$work_dir/app.auth" \
         "$work_dir/issue-$who.body" || die "Core token issuance failed"
@@ -697,14 +697,14 @@ if [ "$skip_db_check" = "0" ]; then
 BEGIN TRANSACTION READ ONLY;
 SELECT
     (SELECT COUNT(*) FROM messages
-      WHERE tenant_id = :'tenant_id'
+      WHERE app_id = :'app_id'
         AND server_id = :'server_id'
         AND conversation_id = :'conversation_id'
         AND sender_id = :'sender_id'
         AND seq = CAST(:'seq' AS BIGINT))
     || '|' ||
     COALESCE((SELECT write_state FROM message_write_ledger
-               WHERE tenant_id = :'tenant_id'
+               WHERE app_id = :'app_id'
                  AND server_id = :'server_id'), '');
 COMMIT;
 SQL
@@ -717,8 +717,8 @@ SQL
             sh -c 'role="$1"; shift
 if [ -z "$role" ]; then role="$POSTGRES_USER"; PGPASSWORD="${POSTGRES_PASSWORD:-}"; export PGPASSWORD; fi
 exec psql -X -q -A -t -v ON_ERROR_STOP=1 -U "$role" -d "$1" \
-    -v tenant_id="$2" -v server_id="$3" -v conversation_id="$4" -v sender_id="$5" -v seq="$6"' \
-            sh "$pg_user" "$pg_database" "$tenant_id" "$server_msg_id" "$conversation_id" \
+    -v app_id="$2" -v server_id="$3" -v conversation_id="$4" -v sender_id="$5" -v seq="$6"' \
+            sh "$pg_user" "$pg_database" "$app_id" "$server_msg_id" "$conversation_id" \
             "$user_a" "$conversation_seq" \
             < "$work_dir/durability.sql"
     }
@@ -759,7 +759,7 @@ echo "origin=$origin"
 if [ -n "$connect_to" ]; then
     echo "connect_to=$connect_to"
 fi
-echo "tenant_id=$tenant_id"
+echo "app_id=$app_id"
 echo "sender_user_id=$user_a"
 echo "recipient_user_id=$user_b"
 echo "conversation_id=$conversation_id"

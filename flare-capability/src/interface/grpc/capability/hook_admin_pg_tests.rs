@@ -2,9 +2,9 @@
 //! 在同一事务里递增范围版本，Ingest 据此热加载；平台 Hook 只能用平台写码写；应用 Hook 建不出来（H3），
 //! 用例里的应用行直接写库；应用不能占用平台和部署 Hook 的名字。
 //!
-//! 需要 `FLARE_CORE_TENANT_TEST_DATABASE_URL`（用 `initial/schema.sql` 初始化的库）。用例标了 `#[ignore]`：
+//! 需要 `FLARE_CORE_APP_TEST_DATABASE_URL`（用 `initial/schema.sql` 初始化的库）。用例标了 `#[ignore]`：
 //! 默认的 `cargo test` 只记为 ignored，`-- --ignored` 显式运行时变量必须已设置，否则直接失败。只写随机
-//! 租户与随机名的行，结束时（含断言失败的 unwind）删除。
+//! 应用与随机名的行，结束时（含断言失败的 unwind）删除。
 
 use std::sync::Arc;
 
@@ -21,7 +21,7 @@ use crate::domain::aggregate::{HookConfigItem, HookSelectorConfig, HookTransport
 use crate::infrastructure::postgres_write::hook_config::PostgresHookConfigRepository;
 use crate::interface::grpc::HookServiceServer;
 
-const ENV_DATABASE_URL: &str = "FLARE_CORE_TENANT_TEST_DATABASE_URL";
+const ENV_DATABASE_URL: &str = "FLARE_CORE_APP_TEST_DATABASE_URL";
 
 fn database_url() -> String {
     std::env::var(ENV_DATABASE_URL).unwrap_or_else(|_| {
@@ -33,17 +33,17 @@ fn suffix() -> String {
     uuid::Uuid::new_v4().simple().to_string()[..12].to_string()
 }
 
-/// 用例结束时（正常结束或断言失败的 unwind）删掉本用例租户的行。`Drop` 里不能 await、测试的运行时里
+/// 用例结束时（正常结束或断言失败的 unwind）删掉本用例应用的行。`Drop` 里不能 await、测试的运行时里
 /// 也不能 `block_on`，所以另起线程，用自己的运行时与单连接删完再返回。
-struct TenantRowCleanup {
+struct AppRowCleanup {
     url: String,
-    tenant: String,
+    app: String,
 }
 
-impl Drop for TenantRowCleanup {
+impl Drop for AppRowCleanup {
     fn drop(&mut self) {
         let url = self.url.clone();
-        let tenant = self.tenant.clone();
+        let app = self.app.clone();
         let outcome = std::thread::spawn(move || -> Result<(), String> {
             let runtime = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
@@ -56,12 +56,12 @@ impl Drop for TenantRowCleanup {
                     .await
                     .map_err(|e| e.to_string())?;
                 for sql in [
-                    "DELETE FROM hook_configs WHERE tenant_id = $1",
+                    "DELETE FROM hook_configs WHERE app_id = $1",
                     "DELETE FROM hook_config_versions WHERE scope = $1",
                     "DELETE FROM hook_deployment_summary WHERE service = $1",
                 ] {
                     sqlx::query(sql)
-                        .bind(&tenant)
+                        .bind(&app)
                         .execute(&pool)
                         .await
                         .map_err(|e| e.to_string())?;
@@ -77,15 +77,15 @@ impl Drop for TenantRowCleanup {
     }
 }
 
-fn cleanup(tenant: &str) -> TenantRowCleanup {
-    TenantRowCleanup {
+fn cleanup(app: &str) -> AppRowCleanup {
+    AppRowCleanup {
         url: database_url(),
-        tenant: tenant.to_string(),
+        app: app.to_string(),
     }
 }
 
-fn employee(tenant: &str) -> HookAdministrator {
-    super::administer::test_employee("employee-hooks", tenant, "request-hooks")
+fn employee(app: &str) -> HookAdministrator {
+    super::administer::test_employee("employee-hooks", app, "request-hooks")
 }
 
 fn platform_employee() -> HookAdministrator {
@@ -95,7 +95,7 @@ fn platform_employee() -> HookAdministrator {
 /// 应用 Hook：Administer 建不出来，直接写行。
 async fn seed(
     repository: &PostgresHookConfigRepository,
-    tenant: &str,
+    app: &str,
     name: &str,
     endpoint: &str,
     secret: Option<&str>,
@@ -116,7 +116,7 @@ async fn seed(
         metadata: Default::default(),
     };
     repository
-        .save(Some(tenant), "pre_send", &item, None)
+        .save(Some(app), "pre_send", &item, None)
         .await
         .unwrap()
         .to_string()
@@ -144,14 +144,14 @@ fn webhook_transport(endpoint: &str, secret: &str) -> HookTransport {
     }
 }
 
-fn create(tenant: &str, name: &str, transport: HookTransport) -> GenericRequest {
+fn create(app: &str, name: &str, transport: HookTransport) -> GenericRequest {
     administer(
         "create",
         "CreateHookConfigRequest",
         CreateHookConfigRequest {
             name: name.into(),
             hook_type: "pre_send".into(),
-            tenant_id: tenant.into(),
+            app_id: app.into(),
             order: 900,
             transport: Some(transport),
             ..Default::default()
@@ -184,12 +184,12 @@ fn get(hook_id: &str) -> GenericRequest {
     )
 }
 
-fn list(tenant: &str) -> GenericRequest {
+fn list(app: &str) -> GenericRequest {
     administer(
         "list",
         "ListHookConfigsRequest",
         ListHookConfigsRequest {
-            tenant_id: tenant.into(),
+            app_id: app.into(),
             ..Default::default()
         }
         .encode_to_vec(),
@@ -222,9 +222,9 @@ fn delete(hook_id: &str) -> GenericRequest {
 async fn call(
     governance: &HookServiceServer,
     request: GenericRequest,
-    tenant: &str,
+    app: &str,
 ) -> GenericResponse {
-    let response = dispatch_hook_administer(governance, request, &employee(tenant))
+    let response = dispatch_hook_administer(governance, request, &employee(app))
         .await
         .unwrap()
         .into_inner();
@@ -266,12 +266,12 @@ async fn repository() -> Arc<PostgresHookConfigRepository> {
 /// create、get、list 都不带密钥；照读回的配置写回（密钥为空）沿用原密钥；传新值即换钥；密钥照常存在
 /// 库里，Ingest 要用它签名。
 #[tokio::test]
-#[ignore = "requires FLARE_CORE_TENANT_TEST_DATABASE_URL pointing at a database initialised with initial/schema.sql"]
+#[ignore = "requires FLARE_CORE_APP_TEST_DATABASE_URL pointing at a database initialised with initial/schema.sql"]
 async fn webhook_signing_secrets_are_write_only() {
     let repository = repository().await;
     let run = suffix();
-    let tenant = format!("tw{run}");
-    let _cleanup = cleanup(&tenant);
+    let app = format!("tw{run}");
+    let _cleanup = cleanup(&app);
     let first_secret = format!("first-{run}");
     let rotated_secret = format!("rotated-{run}");
     let secrets = [first_secret.as_str(), rotated_secret.as_str()];
@@ -280,20 +280,20 @@ async fn webhook_signing_secrets_are_write_only() {
 
     let hook_id = seed(
         &repository,
-        &tenant,
+        &app,
         &format!("hook-{run}"),
         endpoint,
         Some(&first_secret),
     )
     .await;
 
-    let got = call(&governance, get(&hook_id), &tenant).await;
+    let got = call(&governance, get(&hook_id), &app).await;
     let config = GetHookConfigResponse::decode(got.payload.as_ref().unwrap().value.as_slice())
         .unwrap()
         .config
         .unwrap();
     assert_write_only(&got, &config, &secrets);
-    let listed = call(&governance, list(&tenant), &tenant).await;
+    let listed = call(&governance, list(&app), &app).await;
     let configs =
         ListHookConfigsResponse::decode(listed.payload.as_ref().unwrap().value.as_slice())
             .unwrap()
@@ -305,7 +305,7 @@ async fn webhook_signing_secrets_are_write_only() {
     // 照读回的配置写回：沿用原密钥。
     let read_back = config.transport.clone().unwrap();
     assert!(read_back.secret.is_empty());
-    let updated = call(&governance, update_transport(&hook_id, read_back), &tenant).await;
+    let updated = call(&governance, update_transport(&hook_id, read_back), &app).await;
     let config =
         UpdateHookConfigResponse::decode(updated.payload.as_ref().unwrap().value.as_slice())
             .unwrap()
@@ -326,7 +326,7 @@ async fn webhook_signing_secrets_are_write_only() {
     call(
         &governance,
         update_transport(&hook_id, webhook_transport(endpoint, &rotated_secret)),
-        &tenant,
+        &app,
     )
     .await;
     let (_, stored) = repository
@@ -340,9 +340,9 @@ async fn webhook_signing_secrets_are_write_only() {
     ));
 }
 
-async fn scope_version(repository: &PostgresHookConfigRepository, tenant: &str) -> i64 {
+async fn scope_version(repository: &PostgresHookConfigRepository, app: &str) -> i64 {
     sqlx::query_scalar("SELECT version FROM hook_config_versions WHERE scope = $1")
-        .bind(tenant)
+        .bind(app)
         .fetch_one(repository.connection_pool().as_ref())
         .await
         .unwrap()
@@ -350,42 +350,42 @@ async fn scope_version(repository: &PostgresHookConfigRepository, tenant: &str) 
 
 /// 每种写入都让这个应用的版本前进：Ingest 只取版本晚于已加载版本的范围，漏掉的写入永远不生效。
 #[tokio::test]
-#[ignore = "requires FLARE_CORE_TENANT_TEST_DATABASE_URL pointing at a database initialised with initial/schema.sql"]
+#[ignore = "requires FLARE_CORE_APP_TEST_DATABASE_URL pointing at a database initialised with initial/schema.sql"]
 async fn every_write_bumps_the_scope_version() {
     let repository = repository().await;
     let run = suffix();
-    let tenant = format!("tv{run}");
-    let _cleanup = cleanup(&tenant);
+    let app = format!("tv{run}");
+    let _cleanup = cleanup(&app);
     let governance = HookServiceServer::new(Arc::clone(&repository));
     let endpoint = "https://hooks.example.com/v";
 
-    let hook_id = seed(&repository, &tenant, &format!("hook-{run}"), endpoint, None).await;
-    let after_create = scope_version(&repository, &tenant).await;
+    let hook_id = seed(&repository, &app, &format!("hook-{run}"), endpoint, None).await;
+    let after_create = scope_version(&repository, &app).await;
 
     call(
         &governance,
         update_transport(&hook_id, webhook_transport(endpoint, "")),
-        &tenant,
+        &app,
     )
     .await;
-    let after_update = scope_version(&repository, &tenant).await;
+    let after_update = scope_version(&repository, &app).await;
     assert!(after_update > after_create);
 
-    call(&governance, set_status(&hook_id, false), &tenant).await;
-    let after_disable = scope_version(&repository, &tenant).await;
+    call(&governance, set_status(&hook_id, false), &app).await;
+    let after_disable = scope_version(&repository, &app).await;
     assert!(after_disable > after_update);
 
     // 状态没变不算写入。
-    call(&governance, set_status(&hook_id, false), &tenant).await;
-    assert_eq!(scope_version(&repository, &tenant).await, after_disable);
+    call(&governance, set_status(&hook_id, false), &app).await;
+    assert_eq!(scope_version(&repository, &app).await, after_disable);
 
-    call(&governance, delete(&hook_id), &tenant).await;
-    assert!(scope_version(&repository, &tenant).await > after_disable);
+    call(&governance, delete(&hook_id), &app).await;
+    assert!(scope_version(&repository, &app).await > after_disable);
 }
 
 /// 点位只有发送前，保留头不能写，`local` 不是库里的目标；被拒的请求什么也没写。
 #[tokio::test]
-#[ignore = "requires FLARE_CORE_TENANT_TEST_DATABASE_URL pointing at a database initialised with initial/schema.sql"]
+#[ignore = "requires FLARE_CORE_APP_TEST_DATABASE_URL pointing at a database initialised with initial/schema.sql"]
 async fn administer_rejects_removed_hook_types_and_reserved_headers() {
     let repository = repository().await;
     let run = suffix();
@@ -448,15 +448,15 @@ async fn administer_rejects_removed_hook_types_and_reserved_headers() {
     );
 }
 
-/// 平台 Hook：用平台写码建，按请求写 `order` 和 `required`，tenant_id 是 NULL，版本记在空串范围；应用
+/// 平台 Hook：用平台写码建，按请求写 `order` 和 `required`，app_id 是 NULL，版本记在空串范围；应用
 /// 的员工读不到、改不了；列表里各看各的。
 #[tokio::test]
-#[ignore = "requires FLARE_CORE_TENANT_TEST_DATABASE_URL pointing at a database initialised with initial/schema.sql"]
+#[ignore = "requires FLARE_CORE_APP_TEST_DATABASE_URL pointing at a database initialised with initial/schema.sql"]
 async fn platform_hooks_are_written_with_the_platform_code() {
     let repository = repository().await;
     let run = suffix();
-    let tenant = format!("tp{run}");
-    let _cleanup = cleanup(&tenant);
+    let app = format!("tp{run}");
+    let _cleanup = cleanup(&app);
     let governance = HookServiceServer::new(Arc::clone(&repository));
     let secret = format!("platform-secret-{run}");
     let request = administer(
@@ -482,7 +482,7 @@ async fn platform_hooks_are_written_with_the_platform_code() {
             .config
             .unwrap();
     assert_write_only(&created, &config, &[secret.as_str()]);
-    assert!(config.tenant_id.is_empty());
+    assert!(config.app_id.is_empty());
     assert_eq!(config.order, 7);
     assert!(!config.required);
     let hook_id = config.hook_id;
@@ -491,17 +491,17 @@ async fn platform_hooks_are_written_with_the_platform_code() {
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(row.tenant_id, None);
+    assert_eq!(row.app_id, None);
     assert!(!item.require_success);
     assert!(scope_version(&repository, "").await > 0);
 
     for request in [get(&hook_id), set_status(&hook_id, false), delete(&hook_id)] {
-        let status = dispatch_hook_administer(&governance, request, &employee(&tenant))
+        let status = dispatch_hook_administer(&governance, request, &employee(&app))
             .await
             .unwrap_err();
         assert_eq!(status.code(), tonic::Code::PermissionDenied, "{status:?}");
     }
-    let listed = call(&governance, list(&tenant), &tenant).await;
+    let listed = call(&governance, list(&app), &app).await;
     let configs =
         ListHookConfigsResponse::decode(listed.payload.as_ref().unwrap().value.as_slice())
             .unwrap()
@@ -517,21 +517,21 @@ async fn platform_hooks_are_written_with_the_platform_code() {
 
 /// 应用 Hook 要出站校验和出网开关，这些没有之前建不出来，什么也不写。
 #[tokio::test]
-#[ignore = "requires FLARE_CORE_TENANT_TEST_DATABASE_URL pointing at a database initialised with initial/schema.sql"]
+#[ignore = "requires FLARE_CORE_APP_TEST_DATABASE_URL pointing at a database initialised with initial/schema.sql"]
 async fn application_hooks_cannot_be_created_yet() {
     let repository = repository().await;
     let run = suffix();
-    let tenant = format!("ta{run}");
-    let _cleanup = cleanup(&tenant);
+    let app = format!("ta{run}");
+    let _cleanup = cleanup(&app);
     let governance = HookServiceServer::new(Arc::clone(&repository));
     let status = dispatch_hook_administer(
         &governance,
         create(
-            &tenant,
+            &app,
             &format!("hook-{run}"),
             webhook_transport("https://hooks.example.com/a", ""),
         ),
-        &employee(&tenant),
+        &employee(&app),
     )
     .await
     .unwrap_err();
@@ -539,7 +539,7 @@ async fn application_hooks_cannot_be_created_yet() {
     assert!(status.message().contains("application hooks"), "{status:?}");
     assert!(
         repository
-            .query(Some(tenant.as_str()), None, false)
+            .query(Some(app.as_str()), None, false)
             .await
             .unwrap()
             .is_empty()
@@ -548,19 +548,19 @@ async fn application_hooks_cannot_be_created_yet() {
 
 /// 应用不能占用平台行（停用的也算）和部署摘要里的 Hook 的名字。
 #[tokio::test]
-#[ignore = "requires FLARE_CORE_TENANT_TEST_DATABASE_URL pointing at a database initialised with initial/schema.sql"]
+#[ignore = "requires FLARE_CORE_APP_TEST_DATABASE_URL pointing at a database initialised with initial/schema.sql"]
 async fn applications_cannot_take_platform_or_deployment_names() {
     let repository = repository().await;
     let pool = repository.connection_pool();
     let run = suffix();
-    let tenant = format!("tn{run}");
-    let _cleanup = cleanup(&tenant);
+    let app = format!("tn{run}");
+    let _cleanup = cleanup(&app);
     let governance = HookServiceServer::new(Arc::clone(&repository));
     let platform_name = format!("platform-{run}");
     let deployment_name = format!("deployment-{run}");
 
     sqlx::query(
-        "INSERT INTO hook_configs (tenant_id, hook_type, name, enabled, transport_config)
+        "INSERT INTO hook_configs (app_id, hook_type, name, enabled, transport_config)
          VALUES (NULL, 'pre_send', $1, FALSE, '{\"type\":\"webhook\",\"endpoint\":\"https://e\"}')",
     )
     .bind(&platform_name)
@@ -568,7 +568,7 @@ async fn applications_cannot_take_platform_or_deployment_names() {
     .await
     .unwrap();
     sqlx::query("INSERT INTO hook_deployment_summary (service, hooks) VALUES ($1, $2)")
-        .bind(&tenant)
+        .bind(&app)
         .bind(serde_json::json!([{"hook_type": "pre_send", "name": deployment_name}]))
         .execute(pool.as_ref())
         .await
@@ -576,7 +576,7 @@ async fn applications_cannot_take_platform_or_deployment_names() {
 
     let hook_id = seed(
         &repository,
-        &tenant,
+        &app,
         &format!("own-{run}"),
         "https://hooks.example.com/n",
         None,
@@ -593,13 +593,13 @@ async fn applications_cannot_take_platform_or_deployment_names() {
             }
             .encode_to_vec(),
         );
-        let status = dispatch_hook_administer(&governance, request, &employee(&tenant))
+        let status = dispatch_hook_administer(&governance, request, &employee(&app))
             .await
             .unwrap_err();
         assert_eq!(status.code(), tonic::Code::AlreadyExists, "{status:?}");
     }
 
-    sqlx::query("DELETE FROM hook_configs WHERE tenant_id IS NULL AND name = $1")
+    sqlx::query("DELETE FROM hook_configs WHERE app_id IS NULL AND name = $1")
         .bind(&platform_name)
         .execute(pool.as_ref())
         .await

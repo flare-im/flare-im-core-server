@@ -21,7 +21,7 @@ impl ApplicationDelivery {
         envelope: &PushTask,
         registered: Vec<DevicePushToken>,
     ) -> Result<(), FlareError> {
-        let Some(device) = self.applications.get(&envelope.tenant_id) else {
+        let Some(device) = self.applications.get(&envelope.app_id) else {
             // A device whose binding is gone by now needs no vendor at all.
             // A missing credential for an existing registration is an explicit failure.
             if registered.is_empty() {
@@ -45,7 +45,7 @@ impl ApplicationDelivery {
 #[async_trait::async_trait]
 impl OfflinePushExecutor for ApplicationDelivery {
     async fn deliver(&self, ctx: &Ctx, envelope: &PushTask) -> Result<(), FlareError> {
-        if ctx.tenant_id() != Some(envelope.tenant_id.as_str()) {
+        if ctx.app_id() != Some(envelope.app_id.as_str()) {
             return Err(FlareError::localized(
                 ErrorCode::PermissionDenied,
                 "push application context mismatch",
@@ -57,7 +57,7 @@ impl OfflinePushExecutor for ApplicationDelivery {
             .tokens
             .list_device_tokens(
                 ctx,
-                &envelope.tenant_id,
+                &envelope.app_id,
                 &envelope.user_id,
                 &envelope.device_id,
             )
@@ -110,16 +110,16 @@ mod tests {
             tokens: tokens.clone(),
         };
         let mut envelope = PushTask {
-            tenant_id: "app-a".into(),
+            app_id: "app-a".into(),
             device_id: "registered-device".into(),
             ..Default::default()
         };
-        let ctx = Arc::new(Ctx::default().with_tenant_id("app-a"));
+        let ctx = Arc::new(Ctx::default().with_app_id("app-a"));
         deliveries.deliver(&ctx, &envelope).await.unwrap();
-        envelope.tenant_id = "app-b".into();
+        envelope.app_id = "app-b".into();
         assert!(deliveries.deliver(&ctx, &envelope).await.is_err());
-        envelope.tenant_id = "missing".into();
-        let missing = Arc::new(Ctx::default().with_tenant_id("missing"));
+        envelope.app_id = "missing".into();
+        let missing = Arc::new(Ctx::default().with_app_id("missing"));
         // A registered device of an application without credentials is not "handled".
         assert!(deliveries.deliver(&missing, &envelope).await.is_err());
         // Another device's registration is not this task's concern.
@@ -139,9 +139,9 @@ mod tests {
             )]),
             tokens: Arc::new(crate::infrastructure::adapters::push_test_support::Tokens::default()),
         };
-        let ctx = Arc::new(Ctx::default().with_tenant_id("t1"));
+        let ctx = Arc::new(Ctx::default().with_app_id("t1"));
         let envelope = PushTask {
-            tenant_id: "t1".into(),
+            app_id: "t1".into(),
             user_id: "u1".into(),
             device_id: "unbound-device".into(),
             ..Default::default()

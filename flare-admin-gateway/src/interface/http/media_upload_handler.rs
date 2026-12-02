@@ -1,9 +1,9 @@
-//! Staff image uploads. Tenant and actor are taken exclusively from the verified assertion.
+//! Staff image uploads. App and actor are taken exclusively from the verified assertion.
 use super::{
     admin_extract::{AdminJson, AdminQuery},
     audit_target::AuditTarget,
     media_handler::AdminMediaIdentity,
-    ops_handler::{admin_rpc_error, audit_write, verified_tenant},
+    ops_handler::{admin_rpc_error, audit_write, verified_app},
 };
 use axum::{
     Json,
@@ -40,7 +40,7 @@ pub struct AdminUploadPolicyQuery {
 }
 #[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 pub struct AdminUploadPolicy {
-    pub tenant_id: String,
+    pub app_id: String,
     pub purpose: AdminImagePurpose,
     pub max_bytes: u64,
     pub max_pixels: u64,
@@ -63,7 +63,7 @@ pub enum AdminUploadTransport {
 }
 #[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 pub struct AdminImageUploadSession {
-    pub tenant_id: String,
+    pub app_id: String,
     pub upload_id: String,
     pub file_id: String,
     pub transport_kind: AdminUploadTransport,
@@ -76,7 +76,7 @@ pub struct AdminImageUploadSession {
 }
 #[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 pub struct AdminUploadStatus {
-    pub tenant_id: String,
+    pub app_id: String,
     pub upload_id: String,
     pub file_id: String,
     pub transport_kind: AdminUploadTransport,
@@ -129,7 +129,7 @@ pub struct AdminCommittedParts {
 }
 #[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 pub struct AdminUploadedImage {
-    pub tenant_id: String,
+    pub app_id: String,
     pub file_id: String,
     pub purpose: AdminImagePurpose,
     pub mime_type: String,
@@ -137,7 +137,7 @@ pub struct AdminUploadedImage {
 }
 #[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 pub struct AdminMediaAccess {
-    pub tenant_id: String,
+    pub app_id: String,
     pub file_id: String,
     pub url: String,
     pub expires_at_unix_seconds: i64,
@@ -197,7 +197,7 @@ pub async fn upload_policy(
         .await
         .map_err(|e| admin_rpc_error(e, "ADMIN_MEDIA_POLICY_FAILED"))?;
     Ok(Json(ApiResponse::success(AdminUploadPolicy {
-        tenant_id: response.tenant_id,
+        app_id: response.app_id,
         purpose: query.purpose,
         max_bytes: response.max_bytes,
         max_pixels: response.max_pixels,
@@ -224,12 +224,12 @@ pub async fn initiate_upload(
     Extension(clients): Extension<Arc<AdminGrpcClients>>,
     AdminJson(request): AdminJson<AdminImageUploadRequest>,
 ) -> Result<Json<ApiResponse<AdminImageUploadSession>>> {
-    let tenant_id = verified_tenant(&principal)?;
+    let app_id = verified_app(&principal)?;
     audit_write(
         "medias.upload.initiate",
         &principal,
         &headers,
-        &AuditTarget::id(&tenant_id),
+        &AuditTarget::id(&app_id),
     );
     let mime_type = request.mime_type.clone();
     let response = clients
@@ -252,7 +252,7 @@ pub async fn initiate_upload(
         .await
         .map_err(|e| admin_rpc_error(e, "ADMIN_MEDIA_INITIATE_FAILED"))?;
     Ok(Json(ApiResponse::success(AdminImageUploadSession {
-        tenant_id,
+        app_id,
         upload_id: response.upload_id,
         file_id: response.file_id,
         transport_kind: transport(response.transport_kind)?,
@@ -281,7 +281,7 @@ pub async fn upload_status(
     Extension(clients): Extension<Arc<AdminGrpcClients>>,
     Path(upload_id): Path<String>,
 ) -> Result<Json<ApiResponse<AdminUploadStatus>>> {
-    let tenant_id = verified_tenant(&principal)?;
+    let app_id = verified_app(&principal)?;
     let response = clients
         .bounded(async {
             clients
@@ -294,7 +294,7 @@ pub async fn upload_status(
         .await
         .map_err(|e| admin_rpc_error(e, "ADMIN_MEDIA_STATUS_FAILED"))?;
     Ok(Json(ApiResponse::success(AdminUploadStatus {
-        tenant_id,
+        app_id,
         upload_id: response.upload_id,
         file_id: response.file_id,
         transport_kind: transport(response.transport_kind)?,
@@ -444,7 +444,7 @@ pub async fn complete_upload(
     Extension(clients): Extension<Arc<AdminGrpcClients>>,
     AdminJson(request): AdminJson<AdminUploadId>,
 ) -> Result<Json<ApiResponse<AdminUploadedImage>>> {
-    let tenant_id = verified_tenant(&principal)?;
+    let app_id = verified_app(&principal)?;
     audit_write(
         "medias.upload.complete",
         &principal,
@@ -471,7 +471,7 @@ pub async fn complete_upload(
         HttpApiError::bad_request("ADMIN_MEDIA_INFO_MISSING", "uploaded image info missing")
     })?;
     Ok(Json(ApiResponse::success(AdminUploadedImage {
-        tenant_id,
+        app_id,
         file_id: response.file_id,
         purpose: purpose(info.purpose)?,
         mime_type: info.mime_type,
@@ -539,7 +539,7 @@ pub async fn resolve_media(
     Extension(clients): Extension<Arc<AdminGrpcClients>>,
     Path(file_id): Path<String>,
 ) -> Result<Json<ApiResponse<AdminMediaAccess>>> {
-    let tenant_id = verified_tenant(&principal)?;
+    let app_id = verified_app(&principal)?;
     let response = clients
         .bounded(async {
             clients
@@ -559,7 +559,7 @@ pub async fn resolve_media(
         .await
         .map_err(|e| admin_rpc_error(e, "ADMIN_MEDIA_RESOLVE_FAILED"))?;
     Ok(Json(ApiResponse::success(AdminMediaAccess {
-        tenant_id,
+        app_id,
         file_id,
         url: response.url,
         expires_at_unix_seconds: response.expires_at.map(|t| t.seconds).unwrap_or_default(),

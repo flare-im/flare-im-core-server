@@ -410,9 +410,9 @@ pub(super) async fn stored_member(pool: &PgPool, cid: &str, user: &str) -> Store
          COALESCE(pinned, false), mention_only, COALESCE(is_deleted, false), \
          COALESCE(attributes, '{}'::jsonb), settings_version \
          FROM conversation_participants \
-         WHERE tenant_id = $1 AND conversation_id = $2 AND user_id = $3",
+         WHERE app_id = $1 AND conversation_id = $2 AND user_id = $3",
     )
-    .bind(TENANT)
+    .bind(APP)
     .bind(cid)
     .bind(user)
     .fetch_one(pool)
@@ -516,7 +516,7 @@ pub(super) async fn adding_an_existing_member_keeps_their_own_settings() {
     repo.create_conversation(
         &orchestrator(),
         &crate::domain::Conversation {
-            tenant_id: TENANT.into(),
+            app_id: APP.into(),
             conversation_id: group.clone(),
             conversation_type: crate::domain::ConversationType::Group,
             business_type: String::new(),

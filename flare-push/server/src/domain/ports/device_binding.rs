@@ -25,7 +25,7 @@ pub trait DeviceBindingRepository: Send + Sync {
     async fn bound_devices(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         user_ids: &[String],
     ) -> Result<HashMap<String, BoundDevices>, FlareError>;
 
@@ -36,7 +36,7 @@ pub trait DeviceBindingRepository: Send + Sync {
     async fn bound_devices_fresh(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         user_id: &str,
     ) -> Result<BoundDevices, FlareError>;
 
@@ -47,10 +47,10 @@ pub trait DeviceBindingRepository: Send + Sync {
     async fn device_profiles(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         user_ids: &[String],
     ) -> Result<HashMap<String, Vec<DeviceProfile>>, FlareError> {
-        let bound = self.bound_devices(ctx, tenant_id, user_ids).await?;
+        let bound = self.bound_devices(ctx, app_id, user_ids).await?;
         Ok(bound
             .into_iter()
             .map(|(user_id, devices)| {

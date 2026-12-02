@@ -2,18 +2,18 @@
 
 Core Admin Gateway owns the Staff image upload API under `/api/v1/admin/medias`.
 The public Management API maps it under `/admin/v1/apps/{app_id}/medias`.
-All tenant and actor identities come from the verified Staff assertion. The request
+All app and actor identities come from the verified Staff assertion. The request
 never accepts an IM user identity, owner, bucket, storage path or upload origin.
 
 1. `GET /upload-policy?purpose=avatar` (or `image`) returns the authoritative
    `max_bytes`, `max_pixels`, `max_dimension` and `allowed_mime_types`.
 2. `POST /uploads/initiate` accepts `purpose`, `file_name`, `mime_type`, `file_size`.
-   It returns the bound tenant, session/file IDs, transport, part size/count,
+   It returns the bound app, session/file IDs, transport, part size/count,
    presigned storage upload URL, upload headers and session expiry.
 3. PUT the file to that signed URL using only the returned upload headers, with
    browser credentials omitted. Never send Staff Authorization or cookies to storage.
    Multipart sessions use `/uploads/presign-parts` and `/uploads/commit-parts`.
-4. `POST /uploads/complete` with `upload_id` returns durable `file_id`, `tenant_id`,
+4. `POST /uploads/complete` with `upload_id` returns durable `file_id`, `app_id`,
    `purpose`, `mime_type`, `size`. Persist the ID as a media reference.
    `/uploads/abort` cancels a session; `GET /uploads/{upload_id}` queries its state.
 
@@ -27,7 +27,7 @@ The server verifies magic bytes, MIME, dimensions, pixel budget and bounded imag
 decode. For animation, `max_pixels` also bounds cumulative frame canvases before
 decode; each GIF frame is decoded and checked. The browser writes a staging key; only the server writes the validated
 bytes to the final key. Reusing an old PUT URL cannot change a registered image.
-Metadata records `owner_kind=application`, `owner_id=tenant_id` and typed purpose.
+Metadata records `owner_kind=application`, `owner_id=app_id` and typed purpose.
 New image registration and its Staff audit outbox fact commit in one transaction.
 Historical assets remain User-owned; historical sessions retain their User principal.
 
@@ -45,7 +45,7 @@ Validators default to empty (deny all). A deployment may explicitly add its trus
 application service actor, for example `application_media_validators = ["flare-user"]`.
 That actor can call only the narrow `ValidateApplicationMedia` and
 `ResolveApplicationAvatarMedia` RPCs for Active Application-owned images of the
-exact signed tenant and requested purpose. Resolution returns at most 300 seconds
+exact signed app and requested purpose. Resolution returns at most 300 seconds
 of access. It does not authorize general Service reads of private User assets.
 Same-application authenticated IM users can resolve Application-owned avatars
 through existing Media URL APIs (at most 3600 seconds); generic `image` assets

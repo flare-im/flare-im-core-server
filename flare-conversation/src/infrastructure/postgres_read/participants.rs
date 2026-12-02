@@ -13,7 +13,7 @@ pub(super) async fn list_conversation_participants(
     scope: crate::domain::ParticipantScope,
 ) -> Result<ConversationParticipantsPage> {
     use crate::domain::ParticipantScope;
-    let tenant_id = required_tenant(ctx)?;
+    let app_id = required_app(ctx)?;
     let is_internal = is_internal_actor(ctx);
     let conversation_id = conversation_id.trim();
     if conversation_id.is_empty() {
@@ -27,7 +27,7 @@ pub(super) async fn list_conversation_participants(
     let limit = clamp_participant_page_limit(limit);
 
     if !is_internal {
-        repo.ensure_caller_participant(ctx, tenant_id, conversation_id)
+        repo.ensure_caller_participant(ctx, app_id, conversation_id)
             .await?;
     }
 
@@ -51,7 +51,7 @@ pub(super) async fn list_conversation_participants(
         // 内部调用方——它们一律忽略 total/version,只有真实用户态分页才需要。
         None if skip_metadata || is_internal => (0, 0),
         None => {
-            count_participants_and_version(repo, tenant_id, conversation_id, active_filter).await?
+            count_participants_and_version(repo, app_id, conversation_id, active_filter).await?
         }
     };
 
@@ -61,7 +61,7 @@ pub(super) async fn list_conversation_participants(
 
     let mut rows = fetch_participant_rows(
         repo,
-        tenant_id,
+        app_id,
         conversation_id,
         active_filter,
         &page_cursor,
@@ -100,7 +100,7 @@ pub(super) async fn list_conversation_participants(
 /// 成员总数与名单版本（成员行最大 updated_at 毫秒）。
 async fn count_participants_and_version(
     repo: &PostgresConversationRepository,
-    tenant_id: &str,
+    app_id: &str,
     conversation_id: &str,
     active_filter: &str,
 ) -> Result<(i64, i64)> {
@@ -108,13 +108,13 @@ async fn count_participants_and_version(
         r#"
         SELECT COUNT(*)::BIGINT
         FROM conversation_participants
-        WHERE tenant_id = $1
+        WHERE app_id = $1
           AND conversation_id = $2
           {active_filter}
         "#
     );
     let total: i64 = sqlx::query_scalar(&count_sql)
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(conversation_id)
         .fetch_one(&*repo.pool)
         .await
@@ -123,11 +123,11 @@ async fn count_participants_and_version(
     let version_sql = r#"
         SELECT COALESCE(EXTRACT(EPOCH FROM MAX(updated_at)) * 1000, 0)::BIGINT
         FROM conversation_participants
-        WHERE tenant_id = $1
+        WHERE app_id = $1
           AND conversation_id = $2
     "#;
     let participant_version: i64 = sqlx::query_scalar(version_sql)
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(conversation_id)
         .fetch_one(&*repo.pool)
         .await
@@ -137,7 +137,7 @@ async fn count_participants_and_version(
 
 async fn fetch_participant_rows(
     repo: &PostgresConversationRepository,
-    tenant_id: &str,
+    app_id: &str,
     conversation_id: &str,
     active_filter: &str,
     page_cursor: &ParticipantPageCursor,
@@ -152,7 +152,7 @@ async fn fetch_participant_rows(
                 r#"
         SELECT {PARTICIPANT_COLUMNS}
         FROM conversation_participants
-        WHERE tenant_id = $1
+        WHERE app_id = $1
           AND conversation_id = $2
           {active_filter}
           AND (joined_at, user_id) > ($4::timestamptz, $5)
@@ -161,7 +161,7 @@ async fn fetch_participant_rows(
         "#
             );
             sqlx::query(&sql)
-                .bind(tenant_id)
+                .bind(app_id)
                 .bind(conversation_id)
                 .bind(fetch_limit)
                 .bind(*joined_at)
@@ -175,7 +175,7 @@ async fn fetch_participant_rows(
                 r#"
         SELECT {PARTICIPANT_COLUMNS}
         FROM conversation_participants
-        WHERE tenant_id = $1
+        WHERE app_id = $1
           AND conversation_id = $2
           {active_filter}
         ORDER BY joined_at ASC, user_id ASC
@@ -183,7 +183,7 @@ async fn fetch_participant_rows(
         "#
             );
             sqlx::query(&sql)
-                .bind(tenant_id)
+                .bind(app_id)
                 .bind(conversation_id)
                 .bind(fetch_limit)
                 .bind(page_cursor.legacy_offset)

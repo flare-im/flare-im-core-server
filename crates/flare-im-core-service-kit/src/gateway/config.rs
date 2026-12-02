@@ -580,7 +580,7 @@ where
     })
 }
 
-/// Admin Gateway 专用的可选下游 Capability（租户能力开关、租户运行时只读）。
+/// Admin Gateway 专用的可选下游 Capability（应用能力开关、应用运行时只读）。
 ///
 /// 只有 [`GatewayEnvScope::Admin`] 才读取
 /// `FLARE_CORE_ADMIN_GATEWAY_GRPC_CAPABILITY_SERVICE_URL` 与 `..._STATIC_FALLBACK`；

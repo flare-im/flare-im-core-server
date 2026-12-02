@@ -1,6 +1,6 @@
 //! 会话级在线订阅注册表（网关本节点）——统一读扩散的地基。
 //!
-//! `(tenant_id, conversation_id) → 本节点订阅该会话的在线连接集合`。一条会话级 publish 命中本节点时，
+//! `(app_id, conversation_id) → 本节点订阅该会话的在线连接集合`。一条会话级 publish 命中本节点时，
 //! 只需 O(本节点在线成员) 扇出，**与群总人数无关**（10 万群同档）。
 //!
 //! 语义：
@@ -49,11 +49,11 @@ impl ConversationSubscriptionRegistry {
     }
 
     /// 连接订阅会话（幂等）。
-    pub fn join(&self, tenant_id: &str, conversation_id: &str, connection_id: &str) {
-        if !canonical_tenant(tenant_id) || conversation_id.is_empty() || connection_id.is_empty() {
+    pub fn join(&self, app_id: &str, conversation_id: &str, connection_id: &str) {
+        if !canonical_app(app_id) || conversation_id.is_empty() || connection_id.is_empty() {
             return;
         }
-        let key = ConversationKey(tenant_id.to_string(), conversation_id.to_string());
+        let key = ConversationKey(app_id.to_string(), conversation_id.to_string());
         let mut state = write_recovered(&self.state);
         state
             .by_conversation
@@ -68,11 +68,11 @@ impl ConversationSubscriptionRegistry {
     }
 
     /// 连接退订会话（幂等）。集合空则回收键，避免无界增长。
-    pub fn leave(&self, tenant_id: &str, conversation_id: &str, connection_id: &str) {
-        if !canonical_tenant(tenant_id) {
+    pub fn leave(&self, app_id: &str, conversation_id: &str, connection_id: &str) {
+        if !canonical_app(app_id) {
             return;
         }
-        let key = ConversationKey(tenant_id.to_string(), conversation_id.to_string());
+        let key = ConversationKey(app_id.to_string(), conversation_id.to_string());
         let mut state = write_recovered(&self.state);
         if let Some(set) = state.by_conversation.get_mut(&key) {
             set.remove(connection_id);
@@ -123,14 +123,14 @@ impl ConversationSubscriptionRegistry {
     }
 
     /// 本节点订阅该会话的在线连接（读扩散扇出目标）。
-    pub fn local_subscribers(&self, tenant_id: &str, conversation_id: &str) -> Vec<String> {
-        if !canonical_tenant(tenant_id) {
+    pub fn local_subscribers(&self, app_id: &str, conversation_id: &str) -> Vec<String> {
+        if !canonical_app(app_id) {
             return Vec::new();
         }
         read_recovered(&self.state)
             .by_conversation
             .get(&ConversationKey(
-                tenant_id.to_string(),
+                app_id.to_string(),
                 conversation_id.to_string(),
             ))
             .map(|set| set.iter().cloned().collect())
@@ -138,14 +138,14 @@ impl ConversationSubscriptionRegistry {
     }
 
     /// 本节点该会话的在线订阅数（用于"无订阅则跳过扇出"快判）。
-    pub fn local_subscriber_count(&self, tenant_id: &str, conversation_id: &str) -> usize {
-        if !canonical_tenant(tenant_id) {
+    pub fn local_subscriber_count(&self, app_id: &str, conversation_id: &str) -> usize {
+        if !canonical_app(app_id) {
             return 0;
         }
         read_recovered(&self.state)
             .by_conversation
             .get(&ConversationKey(
-                tenant_id.to_string(),
+                app_id.to_string(),
                 conversation_id.to_string(),
             ))
             .map(HashSet::len)
@@ -153,9 +153,9 @@ impl ConversationSubscriptionRegistry {
     }
 }
 
-fn canonical_tenant(tenant_id: &str) -> bool {
-    flare_im_core_contracts::domain::tenant::is_valid_tenant_id(tenant_id)
-        && flare_im_core_contracts::tenant::normalize_tenant_id(tenant_id) == tenant_id
+fn canonical_app(app_id: &str) -> bool {
+    flare_im_core_contracts::domain::app::is_valid_app_id(app_id)
+        && flare_im_core_contracts::app::normalize_app_id(app_id) == app_id
 }
 
 #[cfg(test)]
@@ -206,12 +206,12 @@ mod tests {
         r.join("t1", "c1", "");
         r.join("", "c1", "conn-a");
         r.join("default", "c1", "conn-a");
-        r.join("invalid:tenant", "c1", "conn-a");
+        r.join("invalid:app", "c1", "conn-a");
         assert_eq!(r.local_subscriber_count("t1", "c1"), 0);
     }
 
     #[test]
-    fn same_conversation_id_is_isolated_by_tenant_and_reverse_cleanup() {
+    fn same_conversation_id_is_isolated_by_app_and_reverse_cleanup() {
         let r = ConversationSubscriptionRegistry::new();
         r.join("t1", "same", "conn-a");
         r.join("t2", "same", "conn-b");

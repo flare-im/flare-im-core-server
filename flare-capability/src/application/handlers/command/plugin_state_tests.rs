@@ -20,14 +20,14 @@ impl MemoryBindings {
     /// Bind like [`Self::bind`] through the card of `contribution`.
     pub(crate) fn bind_through(
         &self,
-        tenant: &str,
+        app: &str,
         plugin: &str,
         contribution: &str,
         entity: &str,
         conversation: &str,
         message: &str,
     ) {
-        self.bind(tenant, plugin, entity, conversation, message);
+        self.bind(app, plugin, entity, conversation, message);
         self.contributions
             .lock()
             .unwrap()
@@ -35,7 +35,7 @@ impl MemoryBindings {
     }
     pub(crate) fn bind(
         &self,
-        tenant: &str,
+        app: &str,
         plugin: &str,
         entity: &str,
         conversation: &str,
@@ -44,7 +44,7 @@ impl MemoryBindings {
         self.rows
             .lock()
             .unwrap()
-            .entry((tenant.into(), plugin.into(), entity.into()))
+            .entry((app.into(), plugin.into(), entity.into()))
             .or_default()
             .push(EntityBinding {
                 conversation_id: conversation.into(),
@@ -60,15 +60,15 @@ impl MemoryBindings {
             }
         }
     }
-    fn key(tenant: &str, plugin: &str, entity: &str) -> (String, String, String) {
-        (tenant.into(), plugin.into(), entity.into())
+    fn key(app: &str, plugin: &str, entity: &str) -> (String, String, String) {
+        (app.into(), plugin.into(), entity.into())
     }
 }
 #[async_trait::async_trait]
 impl PluginEntityBindingStore for MemoryBindings {
     async fn bindings(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         plugin_id: &str,
         entity: &str,
     ) -> flare_im_server_runtime::error::Result<Vec<EntityBinding>> {
@@ -81,13 +81,13 @@ impl PluginEntityBindingStore for MemoryBindings {
             .rows
             .lock()
             .unwrap()
-            .get(&Self::key(tenant_id, plugin_id, entity))
+            .get(&Self::key(app_id, plugin_id, entity))
             .cloned()
             .unwrap_or_default())
     }
     async fn binding_by_message(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         server_msg_id: &str,
     ) -> flare_im_server_runtime::error::Result<Option<MessageBinding>> {
         if self.fail.load(std::sync::atomic::Ordering::SeqCst) {
@@ -98,7 +98,7 @@ impl PluginEntityBindingStore for MemoryBindings {
         let rows = self.rows.lock().unwrap();
         let found = rows
             .iter()
-            .filter(|((tenant, _, _), _)| tenant == tenant_id)
+            .filter(|((app, _, _), _)| app == app_id)
             .find_map(|((_, plugin, entity), rows)| {
                 rows.iter()
                     .find(|row| row.server_msg_id == server_msg_id)
@@ -120,13 +120,13 @@ impl PluginEntityBindingStore for MemoryBindings {
     }
     async fn claim_version(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         plugin_id: &str,
         entity: &str,
         version: u64,
     ) -> flare_im_server_runtime::error::Result<Vec<ClaimedBinding>> {
         let mut rows = self.rows.lock().unwrap();
-        let Some(rows) = rows.get_mut(&Self::key(tenant_id, plugin_id, entity)) else {
+        let Some(rows) = rows.get_mut(&Self::key(app_id, plugin_id, entity)) else {
             return Ok(vec![]);
         };
         Ok(rows
@@ -144,7 +144,7 @@ impl PluginEntityBindingStore for MemoryBindings {
     }
     async fn register(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         plugin_id: &str,
         contribution_id: &str,
         entity: &str,
@@ -153,7 +153,7 @@ impl PluginEntityBindingStore for MemoryBindings {
     ) -> flare_im_server_runtime::error::Result<()> {
         let mut rows = self.rows.lock().unwrap();
         let rows = rows
-            .entry(Self::key(tenant_id, plugin_id, entity))
+            .entry(Self::key(app_id, plugin_id, entity))
             .or_default();
         if rows.is_empty() {
             rows.push(EntityBinding {
@@ -171,14 +171,14 @@ impl PluginEntityBindingStore for MemoryBindings {
     }
     async fn release_version(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         plugin_id: &str,
         entity: &str,
         binding: &ClaimedBinding,
         version: u64,
     ) -> flare_im_server_runtime::error::Result<()> {
         let mut rows = self.rows.lock().unwrap();
-        if let Some(rows) = rows.get_mut(&Self::key(tenant_id, plugin_id, entity)) {
+        if let Some(rows) = rows.get_mut(&Self::key(app_id, plugin_id, entity)) {
             for row in rows.iter_mut().filter(|row| {
                 row.server_msg_id == binding.server_msg_id && row.published_version == version
             }) {
@@ -198,7 +198,7 @@ pub(crate) struct RecordingSink {
 impl PluginStateEventSink for RecordingSink {
     async fn publish(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
         event: PluginStateEvent,
     ) -> flare_im_server_runtime::error::Result<()> {
@@ -210,7 +210,7 @@ impl PluginStateEventSink for RecordingSink {
         self.events
             .lock()
             .unwrap()
-            .push((tenant_id.into(), conversation_id.into(), event));
+            .push((app_id.into(), conversation_id.into(), event));
         Ok(())
     }
 }
@@ -255,7 +255,7 @@ async fn settle(by: Duration) {
 #[test]
 fn the_coalescer_flushes_at_once_then_throttles_to_the_window() {
     let key = EntityKey {
-        tenant_id: "app-a".into(),
+        app_id: "app-a".into(),
         plugin_id: "example.poll".into(),
         entity: "poll-1".into(),
     };
@@ -358,9 +358,9 @@ async fn newer_versions_fan_out_coalesced_same_is_duplicate_older_is_stale() {
     settle(Duration::from_secs(2)).await;
     assert_eq!(sink.versions(), vec![1, 3]);
     let events = sink.events.lock().unwrap().clone();
-    let (tenant, conversation, event) = &events[1];
+    let (app, conversation, event) = &events[1];
     assert_eq!(
-        (tenant.as_str(), conversation.as_str()),
+        (app.as_str(), conversation.as_str()),
         ("app-a", "2-group")
     );
     assert_eq!(event.server_msg_id, "m-1");
@@ -405,13 +405,13 @@ async fn unbound_other_conversation_recalled_and_malformed_states_are_refused() 
         .await
     );
     assert_eq!(
-        refusal(PublishScope::Tenant, "example.other", state(1, 1)).await,
+        refusal(PublishScope::App, "example.other", state(1, 1)).await,
         unbound
     );
     let mut unknown = state(1, 1);
     unknown.entity = "poll-2".into();
     assert_eq!(
-        refusal(PublishScope::Tenant, "example.poll", unknown.clone()).await,
+        refusal(PublishScope::App, "example.poll", unknown.clone()).await,
         unbound
     );
     assert_eq!(
@@ -426,15 +426,15 @@ async fn unbound_other_conversation_recalled_and_malformed_states_are_refused() 
     // A malformed state (object value, version 0).
     let mut nested = state(1, 1);
     nested.values.insert("bad".into(), json!({"x": 1}));
-    assert!(refused(PublishScope::Tenant, "example.poll", nested).await);
-    assert!(refused(PublishScope::Tenant, "example.poll", state(0, 1)).await);
-    // The tenant scope (staff, runtime) reaches any bound card.
+    assert!(refused(PublishScope::App, "example.poll", nested).await);
+    assert!(refused(PublishScope::App, "example.poll", state(0, 1)).await);
+    // The app scope (staff, runtime) reaches any bound card.
     assert_eq!(
         publisher
             .submit(
                 "app-a",
                 "example.poll",
-                PublishScope::Tenant,
+                PublishScope::App,
                 state(1, 1),
                 PublishSource::Bridge
             )
@@ -447,7 +447,7 @@ async fn unbound_other_conversation_recalled_and_malformed_states_are_refused() 
     bindings.recall("m-1");
     let recalled = Some(Some(PLUGIN_MESSAGE_RECALLED.to_owned()));
     assert_eq!(
-        refusal(PublishScope::Tenant, "example.poll", state(2, 2)).await,
+        refusal(PublishScope::App, "example.poll", state(2, 2)).await,
         recalled
     );
     assert_eq!(
@@ -470,7 +470,7 @@ async fn unbound_other_conversation_recalled_and_malformed_states_are_refused() 
             .submit(
                 "app-a",
                 "example.poll",
-                PublishScope::Tenant,
+                PublishScope::App,
                 state(3, 3),
                 PublishSource::Bridge
             )
@@ -490,7 +490,7 @@ async fn a_failed_event_hands_its_version_back_for_a_retry() {
         .submit(
             "app-a",
             "example.poll",
-            PublishScope::Tenant,
+            PublishScope::App,
             state(1, 1),
             PublishSource::Bridge,
         )
@@ -512,7 +512,7 @@ async fn a_failed_event_hands_its_version_back_for_a_retry() {
             .submit(
                 "app-a",
                 "example.poll",
-                PublishScope::Tenant,
+                PublishScope::App,
                 state(1, 1),
                 PublishSource::Bridge
             )
@@ -648,7 +648,7 @@ pub(crate) fn with_features(
 pub(crate) fn poll_snapshot(
     authority: String,
 ) -> flare_im_core_capability_core::plugin::runtime::PluginRuntimeSnapshot {
-    use flare_im_core_capability_core::plugin::authorization::TenantPluginGrant;
+    use flare_im_core_capability_core::plugin::authorization::AppPluginGrant;
     use flare_im_core_capability_core::plugin::runtime::*;
     let manifest = PluginManifest::from_json(POLL_MANIFEST.as_bytes()).unwrap();
     let raw = POLL_MANIFEST.to_string();
@@ -656,16 +656,16 @@ pub(crate) fn poll_snapshot(
     let now = chrono::Utc::now().timestamp_millis();
     PluginRuntimeSnapshot {
         organization_id: Some("org-1".into()),
-        tenant_id: "app-a".into(),
+        app_id: "app-a".into(),
         version: 3,
         issued_at_ms: now,
         valid_until_ms: now + 300_000,
         plugins: vec![
             ResolvedPlugin::new(
-                TenantPluginGrant {
+                AppPluginGrant {
                     grant_id: "g-poll".into(),
                     revision: 4,
-                    tenant_id: "app-a".into(),
+                    app_id: "app-a".into(),
                     plugin_id: "example.poll".into(),
                     plugin_version: manifest.version.clone(),
                     manifest_digest: digest.clone(),

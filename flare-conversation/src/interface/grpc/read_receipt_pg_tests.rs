@@ -53,7 +53,7 @@ type Adapters = (
 );
 
 const ENV_DATABASE_URL: &str = "FLARE_CORE_CONVERSATION_TEST_DATABASE_URL";
-const TENANT: &str = "tenant-a";
+const APP: &str = "app-a";
 
 fn test_settings() -> PostgresConversationSettings {
     PostgresConversationSettings {
@@ -142,10 +142,10 @@ async fn drop_schema(admin: PgPool, pool: PgPool, schema: &str) {
 
 async fn conversation(pool: &PgPool, id: &str, kind: i32) {
     sqlx::query(
-        "INSERT INTO conversations (tenant_id, conversation_id, conversation_type, display_name, \
+        "INSERT INTO conversations (app_id, conversation_id, conversation_type, display_name, \
          lifecycle_state) VALUES ($1, $2, $3, $2, 'active')",
     )
-    .bind(TENANT)
+    .bind(APP)
     .bind(id)
     .bind(kind)
     .execute(pool)
@@ -163,11 +163,11 @@ async fn member(
     quit: bool,
 ) {
     sqlx::query(
-        "INSERT INTO conversation_participants (tenant_id, conversation_id, user_id, \
+        "INSERT INTO conversation_participants (app_id, conversation_id, user_id, \
          visible_from_seq, is_deleted, quit_at) VALUES ($1, $2, $3, $4, $5, \
          CASE WHEN $6 THEN CURRENT_TIMESTAMP END)",
     )
-    .bind(TENANT)
+    .bind(APP)
     .bind(cid)
     .bind(user)
     .bind(visible_from_seq)
@@ -181,10 +181,10 @@ async fn member(
 /// `count` members `{prefix}{i}` with no read position, in one statement.
 async fn many_members(pool: &PgPool, cid: &str, prefix: &str, count: i64) {
     sqlx::query(
-        "INSERT INTO conversation_participants (tenant_id, conversation_id, user_id) \
+        "INSERT INTO conversation_participants (app_id, conversation_id, user_id) \
          SELECT $1, $2, $3 || lpad(i::text, 6, '0') FROM generate_series(1, $4) AS i",
     )
-    .bind(TENANT)
+    .bind(APP)
     .bind(cid)
     .bind(prefix)
     .bind(count)
@@ -195,10 +195,10 @@ async fn many_members(pool: &PgPool, cid: &str, prefix: &str, count: i64) {
 
 async fn message(pool: &PgPool, cid: &str, id: &str, seq: i64, sender: &str, status: i32) {
     sqlx::query(
-        "INSERT INTO messages (tenant_id, server_id, conversation_id, sender_id, seq, status) \
+        "INSERT INTO messages (app_id, server_id, conversation_id, sender_id, seq, status) \
          VALUES ($1, $2, $3, $4, $5, $6)",
     )
-    .bind(TENANT)
+    .bind(APP)
     .bind(id)
     .bind(cid)
     .bind(sender)
@@ -211,7 +211,7 @@ async fn message(pool: &PgPool, cid: &str, id: &str, seq: i64, sender: &str, sta
 
 fn user(user: &str) -> Context {
     Context::with_request_id("req-receipts")
-        .with_tenant_id(TENANT)
+        .with_app_id(APP)
         .with_user_id(user)
 }
 
@@ -336,6 +336,6 @@ async fn lookup(
 
 fn orchestrator() -> Context {
     Context::with_request_id("req-membership")
-        .with_tenant_id(TENANT)
+        .with_app_id(APP)
         .with_actor(ActorContext::new("flare-orchestrator").with_type(ActorType::Service))
 }

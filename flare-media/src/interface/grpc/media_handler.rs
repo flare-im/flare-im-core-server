@@ -68,7 +68,7 @@ impl MediaService for MediaGrpcHandler {
             .into_grpc()?;
         Ok(Response::new(
             flare_grpc_proto::media::AdminUploadPolicyResponse {
-                tenant_id: upload_tenant(&ctx)?,
+                app_id: upload_app(&ctx)?,
                 purpose: purpose as i32,
                 max_bytes: policy.max_bytes,
                 max_pixels: policy.max_pixels,
@@ -155,7 +155,7 @@ impl MediaService for MediaGrpcHandler {
         request: Request<tonic::Streaming<UploadFileRequest>>,
     ) -> Result<Response<UploadFileResponse>, Status> {
         let ctx = verified_ctx(&request)?;
-        let tenant_id = upload_tenant(&ctx)?;
+        let app_id = upload_app(&ctx)?;
 
         let mut stream = request.into_inner();
         let first = stream
@@ -169,11 +169,11 @@ impl MediaService for MediaGrpcHandler {
             _ => return Err(status_internal("first upload frame must contain metadata")),
         };
 
-        // 将 tenant_id 添加到 metadata 中（如果未设置）
-        if !upload_metadata.metadata.contains_key("tenant_id") {
+        // 将 app_id 添加到 metadata 中（如果未设置）
+        if !upload_metadata.metadata.contains_key("app_id") {
             upload_metadata
                 .metadata
-                .insert("tenant_id".to_string(), tenant_id);
+                .insert("app_id".to_string(), app_id);
         }
 
         while let Some(chunk) = stream.next().await {
@@ -792,7 +792,7 @@ impl MediaService for MediaGrpcHandler {
 
 /// Media gRPC 服务端组合：只有持 Cell 签名内部上下文（`x-flare-ctx`）的调用方
 /// 能进入 handler；缺失、伪造、过期或重复的令牌在层内直接 UNAUTHENTICATED，
-/// 调用方自带的 `x-tenant-id` / `x-user-id` 等旧 metadata 会被剥离。
+/// 调用方自带的 `x-app-id` / `x-user-id` 等旧 metadata 会被剥离。
 pub fn authenticated_media_service(
     handler: MediaGrpcHandler,
     verifier: SignedContextVerifier,
@@ -828,17 +828,17 @@ fn application_purpose(value: i32) -> Result<crate::domain::MediaPurpose, Status
     }
 }
 
-/// 上传的租户只取签名上下文：缺租户即 `PERMISSION_DENIED`，在读上传流之前拒绝，不再按租户
-/// "0" 写进上传元数据（W12-T）。与媒资仓储的 `require_tenant` 同一判定，显式的 "0" 照常。
-fn upload_tenant(ctx: &Ctx) -> Result<String, Status> {
-    crate::domain::aggregate::require_tenant(ctx)
+/// 上传的应用只取签名上下文：缺应用即 `PERMISSION_DENIED`，在读上传流之前拒绝，不再按应用
+/// "0" 写进上传元数据（W12-T）。与媒资仓储的 `require_app` 同一判定，显式的 "0" 照常。
+fn upload_app(ctx: &Ctx) -> Result<String, Status> {
+    crate::domain::aggregate::require_app(ctx)
         .map(str::to_string)
         .into_grpc()
 }
 
-/// 管理操作只接受具体应用的 Staff 与当前路由权限；有效 User/System/TenantAdmin 也不能代用。
+/// 管理操作只接受具体应用的 Staff 与当前路由权限；有效 User/System/AppAdmin 也不能代用。
 fn require_media_admin(ctx: &Ctx, permission: &str) -> Result<(), Status> {
-    crate::domain::aggregate::require_tenant(ctx).into_grpc()?;
+    crate::domain::aggregate::require_app(ctx).into_grpc()?;
     flare_im_server_runtime::require_staff_permission(ctx, permission).map(|_| ())
 }
 

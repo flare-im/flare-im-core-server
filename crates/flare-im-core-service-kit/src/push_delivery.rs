@@ -109,9 +109,9 @@ pub fn require_push_delivery(
 
 /// Per-record identity of a Push consumer in `broker-isolated` mode.
 ///
-/// The broker admits only this Cell's Core, so the tenant a record carries is
+/// The broker admits only this Cell's Core, so the app a record carries is
 /// Core's own statement. Each record is attested as the consuming Push service
-/// for that tenant with the Cell internal-context key, then verified through the
+/// for that app with the Cell internal-context key, then verified through the
 /// same path as an incoming RPC: downstream checks (Online queries, Gateway
 /// delivery) see an ordinary signed Service context and forward its token.
 #[derive(Clone)]
@@ -176,24 +176,24 @@ impl BrokerRecordIdentity {
         )
     }
 
-    /// Verified context for a record consumed with context `record`, whose tenant
+    /// Verified context for a record consumed with context `record`, whose app
     /// comes from the record headers Core wrote.
     pub fn attest_record(&self, record: &Ctx) -> Result<Ctx> {
         self.attest(
-            record.tenant_id().unwrap_or_default(),
+            record.app_id().unwrap_or_default(),
             record.request_id(),
             record.trace_id(),
         )
     }
 
-    /// Verified context for one broker record of `tenant_id`.
-    pub fn attest(&self, tenant_id: &str, request_id: &str, trace_id: &str) -> Result<Ctx> {
-        if !flare_im_core_contracts::domain::tenant::is_valid_tenant_id(tenant_id)
-            || flare_im_core_contracts::tenant::normalize_tenant_id(tenant_id) != tenant_id
+    /// Verified context for one broker record of `app_id`.
+    pub fn attest(&self, app_id: &str, request_id: &str, trace_id: &str) -> Result<Ctx> {
+        if !flare_im_core_contracts::domain::app::is_valid_app_id(app_id)
+            || flare_im_core_contracts::app::normalize_app_id(app_id) != app_id
         {
             return Err(ErrorBuilder::new(
                 ErrorCode::PermissionDenied,
-                "broker record tenant missing or not canonical",
+                "broker record app missing or not canonical",
             )
             .build_error());
         }
@@ -207,7 +207,7 @@ impl BrokerRecordIdentity {
             .sign(&SignedContextIdentity::new(
                 SignedActorType::Service,
                 self.actor_id,
-                tenant_id,
+                app_id,
                 request_id,
             ))
             .map_err(|_| unavailable("broker record attestation could not be signed".into()))?;
@@ -226,7 +226,7 @@ impl BrokerRecordIdentity {
 
 /// Runs a Push consumer's handler on attested records: each record's context is
 /// replaced by [`BrokerRecordIdentity::attest_record`] before the handler sees it.
-/// A record without a canonical tenant goes to the dead-letter stream.
+/// A record without a canonical app goes to the dead-letter stream.
 pub struct AttestedRecordHandler {
     identity: BrokerRecordIdentity,
     inner: Arc<dyn MessageHandler>,
@@ -402,19 +402,19 @@ mod tests {
         )
         .expect("identity");
         let ctx = identity
-            .attest("tenant-a", "req-1", "trace-1")
+            .attest("app-a", "req-1", "trace-1")
             .expect("attested");
-        assert_eq!(ctx.tenant_id(), Some("tenant-a"));
+        assert_eq!(ctx.app_id(), Some("app-a"));
         assert_eq!(ctx.trace_id(), "trace-1");
         let marker = ctx.get_data::<VerifiedContext>().expect("verified marker");
         let claims = marker.claims().expect("claims");
         assert_eq!(claims.actor_type, SignedActorType::Service);
         assert_eq!(claims.actor_id, "flare-push-worker");
-        assert_eq!(claims.tenant_id, "tenant-a");
+        assert_eq!(claims.app_id, "app-a");
         assert!(marker.token().is_some());
 
-        for tenant in ["", " tenant-a", "Tenant-A "] {
-            assert!(identity.attest(tenant, "req", "").is_err(), "{tenant:?}");
+        for app in ["", " app-a", "App-A "] {
+            assert!(identity.attest(app, "req", "").is_err(), "{app:?}");
         }
     }
 
@@ -442,7 +442,7 @@ mod tests {
         assert!(mismatch.is_err());
     }
 
-    /// Records what the wrapped handler saw: tenant and verified service actor.
+    /// Records what the wrapped handler saw: app and verified service actor.
     #[derive(Default)]
     struct Recording(std::sync::Mutex<Vec<(String, String)>>);
 
@@ -462,7 +462,7 @@ mod tests {
             self.0
                 .lock()
                 .unwrap()
-                .push((ctx.tenant_id().unwrap_or_default().to_string(), actor));
+                .push((ctx.app_id().unwrap_or_default().to_string(), actor));
             Ok(MessageResult::Ack)
         }
 
@@ -471,12 +471,12 @@ mod tests {
         }
     }
 
-    fn record(tenant: Option<&str>) -> Message {
+    fn record(app: Option<&str>) -> Message {
         use flare_im_server_runtime::context::Context;
         use flare_im_server_runtime::mq::consumer::{ContentType, MessageContext};
         let mut ctx = Context::with_request_id("req-1");
-        if let Some(tenant) = tenant {
-            ctx = ctx.with_tenant_id(tenant);
+        if let Some(app) = app {
+            ctx = ctx.with_app_id(app);
         }
         Message::new(
             Vec::new(),
@@ -499,7 +499,7 @@ mod tests {
         let handler = AttestedRecordHandler::new(identity, recording.clone());
 
         assert_eq!(
-            handler.handle(record(Some("tenant-a"))).await.unwrap(),
+            handler.handle(record(Some("app-a"))).await.unwrap(),
             MessageResult::Ack
         );
         assert_eq!(
@@ -508,9 +508,9 @@ mod tests {
         );
         let batch = handler
             .handle_batch(vec![
-                record(Some("tenant-b")),
+                record(Some("app-b")),
                 record(Some(" bad")),
-                record(Some("tenant-c")),
+                record(Some("app-c")),
             ])
             .await
             .unwrap();
@@ -525,8 +525,8 @@ mod tests {
         let seen = recording.0.lock().unwrap().clone();
         assert_eq!(
             seen,
-            ["tenant-a", "tenant-b", "tenant-c"]
-                .map(|tenant| (tenant.to_string(), "flare-push-server".to_string()))
+            ["app-a", "app-b", "app-c"]
+                .map(|app| (app.to_string(), "flare-push-server".to_string()))
                 .to_vec()
         );
     }

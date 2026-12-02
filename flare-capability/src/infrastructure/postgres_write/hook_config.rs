@@ -20,11 +20,11 @@ const DEFAULT_MAX_CONNECTIONS: u32 = 10;
 /// 小版本会被漏掉。Hook 配置写入很少，串行没有代价。
 const HOOK_CONFIG_VERSION_LOCK: i64 = 0x686f_6f6b_5f63_6667;
 
-/// 范围的版本加一：`scope` 为应用，空串为平台（`tenant_id` 为空的行）。在写入事务提交之前调用，锁
+/// 范围的版本加一：`scope` 为应用，空串为平台（`app_id` 为空的行）。在写入事务提交之前调用，锁
 /// 持有到提交。
 async fn bump_config_version(
     tx: &mut Transaction<'_, Postgres>,
-    tenant_id: Option<&str>,
+    app_id: Option<&str>,
 ) -> std::result::Result<(), sqlx::Error> {
     sqlx::query("SELECT pg_advisory_xact_lock($1)")
         .bind(HOOK_CONFIG_VERSION_LOCK)
@@ -39,7 +39,7 @@ async fn bump_config_version(
                changed_at = CURRENT_TIMESTAMP
         "#,
     )
-    .bind(tenant_id.unwrap_or(""))
+    .bind(app_id.unwrap_or(""))
     .execute(&mut **tx)
     .await?;
     Ok(())
@@ -50,7 +50,7 @@ async fn bump_config_version(
 pub struct HookConfigRow {
     pub id: i64,
     pub hook_id: Option<String>,
-    pub tenant_id: Option<String>,
+    pub app_id: Option<String>,
     pub hook_type: String,
     pub name: String,
     pub description: Option<String>,
@@ -161,7 +161,7 @@ impl PostgresHookConfigRepository {
     /// 保存Hook配置
     pub async fn save(
         &self,
-        tenant_id: Option<&str>,
+        app_id: Option<&str>,
         hook_type: &str,
         hook_item: &HookConfigItem,
         created_by: Option<&str>,
@@ -179,16 +179,16 @@ impl PostgresHookConfigRepository {
             )
         };
 
-        // 平台行的 tenant_id 是 NULL，表约束管不到，唯一性在部分索引上。
-        let conflict_target = if tenant_id.is_some() {
-            "(tenant_id, hook_type, name)"
+        // 平台行的 app_id 是 NULL，表约束管不到，唯一性在部分索引上。
+        let conflict_target = if app_id.is_some() {
+            "(app_id, hook_type, name)"
         } else {
-            "(hook_type, name) WHERE tenant_id IS NULL"
+            "(hook_type, name) WHERE app_id IS NULL"
         };
         let statement = format!(
             r#"
             INSERT INTO hook_configs (
-                tenant_id, hook_type, name, description, enabled, hook_order, timeout_ms,
+                app_id, hook_type, name, description, enabled, hook_order, timeout_ms,
                 require_success, selector_config, transport_config, metadata, created_by
             )
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
@@ -209,7 +209,7 @@ impl PostgresHookConfigRepository {
 
         let mut tx = self.pool.begin().await.map_err(write_error)?;
         let row = sqlx::query_as::<_, (i64,)>(&statement)
-            .bind(tenant_id)
+            .bind(app_id)
             .bind(hook_type)
             .bind(&hook_item.name)
             .bind(&hook_item.description)
@@ -227,14 +227,14 @@ impl PostgresHookConfigRepository {
 
         flare_im_core_service_kit::audit_effects::durable::record(
             &mut tx,
-            tenant_id.unwrap_or("platform"),
+            app_id.unwrap_or("platform"),
             "hook_config",
             &row.0.to_string(),
             "configure",
         )
         .await
         .map_err(write_error)?;
-        bump_config_version(&mut tx, tenant_id)
+        bump_config_version(&mut tx, app_id)
             .await
             .map_err(write_error)?;
         tx.commit().await.map_err(write_error)?;
@@ -268,22 +268,22 @@ impl PostgresHookConfigRepository {
         }
     }
 
-    /// 根据租户ID、Hook类型和名称查询Hook配置
+    /// 根据应用ID、Hook类型和名称查询Hook配置
     pub async fn get_by_name(
         &self,
-        tenant_id: Option<&str>,
+        app_id: Option<&str>,
         hook_type: &str,
         name: &str,
     ) -> Result<Option<(HookConfigRow, HookConfigItem)>> {
         let row = sqlx::query_as::<_, HookConfigRow>(
             r#"
             SELECT * FROM hook_configs
-            WHERE (tenant_id IS NULL AND $1::TEXT IS NULL OR tenant_id = $1)
+            WHERE (app_id IS NULL AND $1::TEXT IS NULL OR app_id = $1)
               AND hook_type = $2
               AND name = $3
             "#,
         )
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(hook_type)
         .bind(name)
         .fetch_optional(&*self.pool)
@@ -304,14 +304,14 @@ impl PostgresHookConfigRepository {
         }
     }
 
-    /// 这个类型、这个名字有没有被平台或部署占用：全局行（`tenant_id IS NULL`，停用的也算），或部署
+    /// 这个类型、这个名字有没有被平台或部署占用：全局行（`app_id IS NULL`，停用的也算），或部署
     /// 摘要里的 Hook。
     pub async fn global_name_exists(&self, hook_type: &str, name: &str) -> Result<bool> {
         sqlx::query_scalar::<_, bool>(
             r#"
             SELECT EXISTS (
                 SELECT 1 FROM hook_configs
-                WHERE tenant_id IS NULL
+                WHERE app_id IS NULL
                   AND hook_type = $1
                   AND name = $2
             ) OR EXISTS (
@@ -351,7 +351,7 @@ impl PostgresHookConfigRepository {
         };
 
         let mut tx = self.pool.begin().await.map_err(write_error)?;
-        let tenant = sqlx::query_scalar::<_, Option<String>>(
+        let app = sqlx::query_scalar::<_, Option<String>>(
             r#"
             UPDATE hook_configs
             SET description = $1,
@@ -365,7 +365,7 @@ impl PostgresHookConfigRepository {
                 name = $10,
                 updated_at = CURRENT_TIMESTAMP
             WHERE id = $9
-            RETURNING tenant_id
+            RETURNING app_id
             "#,
         )
         .bind(&hook_item.description)
@@ -382,22 +382,22 @@ impl PostgresHookConfigRepository {
         .await
         .map_err(write_error)?;
 
-        if let Some(tenant) = &tenant {
+        if let Some(app) = &app {
             flare_im_core_service_kit::audit_effects::durable::record(
                 &mut tx,
-                tenant.as_deref().unwrap_or("platform"),
+                app.as_deref().unwrap_or("platform"),
                 "hook_config",
                 &hook_id.to_string(),
                 "update",
             )
             .await
             .map_err(write_error)?;
-            bump_config_version(&mut tx, tenant.as_deref())
+            bump_config_version(&mut tx, app.as_deref())
                 .await
                 .map_err(write_error)?;
         }
         tx.commit().await.map_err(write_error)?;
-        Ok(tenant.is_some())
+        Ok(app.is_some())
     }
 
     /// 更新Hook状态（启用/禁用）
@@ -414,13 +414,13 @@ impl PostgresHookConfigRepository {
             tx.commit().await.map_err(write_error)?;
             return Ok(true);
         }
-        let tenant = sqlx::query_scalar::<_, Option<String>>(
+        let app = sqlx::query_scalar::<_, Option<String>>(
             r#"
             UPDATE hook_configs
             SET enabled = $1,
                 updated_at = CURRENT_TIMESTAMP
             WHERE id = $2 AND enabled IS DISTINCT FROM $1
-            RETURNING tenant_id
+            RETURNING app_id
             "#,
         )
         .bind(enabled)
@@ -429,28 +429,28 @@ impl PostgresHookConfigRepository {
         .await
         .map_err(write_error)?;
 
-        if let Some(tenant) = &tenant {
+        if let Some(app) = &app {
             flare_im_core_service_kit::audit_effects::durable::record(
                 &mut tx,
-                tenant.as_deref().unwrap_or("platform"),
+                app.as_deref().unwrap_or("platform"),
                 "hook_config",
                 &hook_id.to_string(),
                 if enabled { "enable" } else { "disable" },
             )
             .await
             .map_err(write_error)?;
-            bump_config_version(&mut tx, tenant.as_deref())
+            bump_config_version(&mut tx, app.as_deref())
                 .await
                 .map_err(write_error)?;
         }
         tx.commit().await.map_err(write_error)?;
-        Ok(tenant.is_some())
+        Ok(app.is_some())
     }
 
     /// 删除Hook配置
     pub async fn delete(
         &self,
-        tenant_id: Option<&str>,
+        app_id: Option<&str>,
         hook_type: &str,
         name: &str,
     ) -> Result<bool> {
@@ -458,13 +458,13 @@ impl PostgresHookConfigRepository {
         let id = sqlx::query_scalar::<_, i64>(
             r#"
             DELETE FROM hook_configs
-            WHERE (tenant_id IS NULL AND $1::TEXT IS NULL OR tenant_id = $1)
+            WHERE (app_id IS NULL AND $1::TEXT IS NULL OR app_id = $1)
               AND hook_type = $2
               AND name = $3
             RETURNING id
             "#,
         )
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(hook_type)
         .bind(name)
         .fetch_optional(&mut *tx)
@@ -474,14 +474,14 @@ impl PostgresHookConfigRepository {
         if let Some(id) = id {
             flare_im_core_service_kit::audit_effects::durable::record(
                 &mut tx,
-                tenant_id.unwrap_or("platform"),
+                app_id.unwrap_or("platform"),
                 "hook_config",
                 &id.to_string(),
                 "delete",
             )
             .await
             .map_err(write_error)?;
-            bump_config_version(&mut tx, tenant_id)
+            bump_config_version(&mut tx, app_id)
                 .await
                 .map_err(write_error)?;
         }
@@ -492,49 +492,49 @@ impl PostgresHookConfigRepository {
     /// Delete the immutable identity, not a name read before a concurrent rename/recreate.
     pub async fn delete_by_id(&self, hook_id: i64) -> Result<bool> {
         let mut tx = self.pool.begin().await.map_err(write_error)?;
-        let tenant = sqlx::query_scalar::<_, Option<String>>(
-            "DELETE FROM hook_configs WHERE id=$1 RETURNING tenant_id",
+        let app = sqlx::query_scalar::<_, Option<String>>(
+            "DELETE FROM hook_configs WHERE id=$1 RETURNING app_id",
         )
         .bind(hook_id)
         .fetch_optional(&mut *tx)
         .await
         .map_err(write_error)?;
-        if let Some(tenant) = &tenant {
+        if let Some(app) = &app {
             flare_im_core_service_kit::audit_effects::durable::record(
                 &mut tx,
-                tenant.as_deref().unwrap_or("platform"),
+                app.as_deref().unwrap_or("platform"),
                 "hook_config",
                 &hook_id.to_string(),
                 "delete",
             )
             .await
             .map_err(write_error)?;
-            bump_config_version(&mut tx, tenant.as_deref())
+            bump_config_version(&mut tx, app.as_deref())
                 .await
                 .map_err(write_error)?;
         }
         tx.commit().await.map_err(write_error)?;
-        Ok(tenant.is_some())
+        Ok(app.is_some())
     }
 
-    /// 一个范围自己的 Hook：`tenant_id` 为应用，`None` 为平台。应用的列表不含平台行，平台 Hook 的目标
+    /// 一个范围自己的 Hook：`app_id` 为应用，`None` 为平台。应用的列表不含平台行，平台 Hook 的目标
     /// 不给应用看。
     pub async fn query(
         &self,
-        tenant_id: Option<&str>,
+        app_id: Option<&str>,
         hook_type: Option<&str>,
         enabled_only: bool,
     ) -> Result<Vec<HookConfigRow>> {
         sqlx::query_as::<_, HookConfigRow>(
             r#"
             SELECT * FROM hook_configs
-            WHERE tenant_id IS NOT DISTINCT FROM $1
+            WHERE app_id IS NOT DISTINCT FROM $1
               AND ($2::TEXT IS NULL OR hook_type = $2)
               AND (NOT $3 OR enabled)
             ORDER BY hook_type, hook_order ASC, id ASC
             "#,
         )
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(hook_type)
         .bind(enabled_only)
         .fetch_all(&*self.pool)

@@ -9,11 +9,11 @@ pub mod realtime;
 pub mod resource_bridge;
 pub mod service_directory;
 pub mod shared;
-pub mod tenant_notice;
-pub mod tenant_projection;
-mod tenant_projection_convert;
+pub mod app_notice;
+pub mod app_projection;
+mod app_projection_convert;
 #[cfg(test)]
-mod tenant_projection_pg_tests;
+mod app_projection_pg_tests;
 
 pub use capability::{
     CapabilityGrpcServer, CapabilityInvocationMetrics, CapabilityMetricsSnapshot,
@@ -23,5 +23,5 @@ pub use client_build_stats::ClientBuildStatsGrpcServer;
 pub use extensions::ExtensionPluginRouter;
 pub use flare_grpc_proto::capability::capability_service_server::CapabilityServiceServer;
 pub use hooks::HookServiceServer;
-pub use tenant_notice::TenantNoticeGrpcServer;
-pub use tenant_projection::TenantProjectionGrpcServer;
+pub use app_notice::AppNoticeGrpcServer;
+pub use app_projection::AppProjectionGrpcServer;

@@ -14,7 +14,7 @@ use tokio::sync::Mutex;
 use crate::domain::ports::MediaMetadataCache;
 use crate::domain::{
     FileAccessType, MediaAssetStatus, MediaFileMetadata, MediaOwnerKind, MediaPurpose,
-    tenant_storage_segment,
+    app_storage_segment,
 };
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -69,11 +69,11 @@ impl RedisMetadataCache {
 }
 
 fn metadata_cache_key(namespace: &str, ctx: &Context, file_id: &str) -> Result<String> {
-    let tenant_id = crate::domain::aggregate::require_tenant(ctx)?;
+    let app_id = crate::domain::aggregate::require_app(ctx)?;
     Ok(format!(
         "{namespace}:media:metadata:v2:{}:{}",
-        tenant_storage_segment(tenant_id),
-        tenant_storage_segment(file_id)
+        app_storage_segment(app_id),
+        app_storage_segment(file_id)
     ))
 }
 
@@ -200,16 +200,16 @@ impl MediaMetadataCache for RedisMetadataCache {
 mod tests {
     use super::*;
     #[test]
-    fn media_cache_keys_do_not_alias_tenants_or_delimiters() {
-        let key = |tenant, file| {
-            metadata_cache_key("fixture", &Context::root().with_tenant_id(tenant), file).unwrap()
+    fn media_cache_keys_do_not_alias_apps_or_delimiters() {
+        let key = |app, file| {
+            metadata_cache_key("fixture", &Context::root().with_app_id(app), file).unwrap()
         };
         assert_ne!(key("a:b", "file"), key("a", "b:file"));
         assert_ne!(key("a%3Ab", "file"), key("a:b", "file"));
         assert_ne!(key("default", "file"), key("0", "file"));
         assert!(metadata_cache_key("fixture", &Context::root(), "file").is_err());
         assert!(
-            metadata_cache_key("fixture", &Context::root().with_tenant_id("*"), "file").is_err()
+            metadata_cache_key("fixture", &Context::root().with_app_id("*"), "file").is_err()
         );
     }
 }

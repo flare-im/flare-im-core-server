@@ -78,7 +78,7 @@ fn env_usize(key: &str, fallback: usize) -> usize {
 struct SlidingWindow {
     max_per_window: usize,
     window: Duration,
-    /// key = 租户 + 用户；value = 该窗口内的发送时刻
+    /// key = 应用 + 用户；value = 该窗口内的发送时刻
     hits: Mutex<HashMap<String, Vec<Instant>>>,
 }
 
@@ -119,13 +119,13 @@ impl RateLimitPlugin {
         let Some(user) = Some(ctx.operator_user_id).filter(|s| !s.is_empty()) else {
             return Ok(allow(request.draft));
         };
-        let key = format!("{}:{}", ctx.tenant_id, user);
+        let key = format!("{}:{}", ctx.app_id, user);
 
         if self.limiter.allow(&key) {
             return Ok(allow(request.draft));
         }
 
-        tracing::info!(tenant = %ctx.tenant_id, %user, "rate limited");
+        tracing::info!(app = %ctx.app_id, %user, "rate limited");
         Ok(PreSendHookResponse {
             allow: false,
             deny_reason_code: DENY_CODE_RATE_LIMITED.to_string(),
@@ -239,10 +239,10 @@ mod rate_limit_tests {
     }
 
     #[test]
-    fn separates_tenants() {
+    fn separates_apps() {
         let w = SlidingWindow::new(1, Duration::from_secs(60));
         assert!(w.allow("t0:alice"));
-        assert!(w.allow("t1:alice"), "不同租户的同名用户是两个人");
+        assert!(w.allow("t1:alice"), "不同应用的同名用户是两个人");
     }
 
     #[test]

@@ -4,7 +4,7 @@
 //! callsite 兴趣缓存是进程级的：只有一个线程级订阅者（`set_default`）时，tracing-core 认为
 //! “只有一个分发器”，别的线程第一次命中某个 callsite 时按自己线程的默认分发器（无订阅者）
 //! 算出 `never` 并缓存下来，这个线程的订阅者此后就收不到这个 callsite 的事件。放在 lib 单测里，
-//! 并行的其他用例（例如也走 `handle_login` 的租户闸门用例）常常先命中 `handle_login` 的 span，
+//! 并行的其他用例（例如也走 `handle_login` 的应用闸门用例）常常先命中 `handle_login` 的 span，
 //! 日志里就没有它，用例间歇失败。
 
 use std::collections::HashMap;
@@ -94,7 +94,7 @@ async fn login_and_logout_spans_never_log_the_command_or_context() {
         )),
     );
     let ctx = Context::root()
-        .with_tenant_id("tenant-a")
+        .with_app_id("app-a")
         .with_user_id("alice");
     let attempt = LoginAttempt {
         user_id: "alice".to_string(),

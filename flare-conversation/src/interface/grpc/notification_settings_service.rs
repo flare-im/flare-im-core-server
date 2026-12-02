@@ -3,7 +3,7 @@
 //! 客户端经 IM 链路发 `Sync.user_notification_settings` / `Sync.get_user_notification_settings`，
 //! 网关代签用户上下文，同步编排原样转发到这里。边界
 //! （[`super::signed_notification_settings_service`]）只放行用户身份，处理器再核对一次：上下文里
-//! 带了身份就必须是用户；读写的永远是上下文里的用户本人，请求不带 user_id 与 tenant_id。
+//! 带了身份就必须是用户；读写的永远是上下文里的用户本人，请求不带 user_id 与 app_id。
 
 use flare_grpc_proto::conversation::user_notification_settings_service_server::UserNotificationSettingsService;
 use flare_grpc_proto::conversation::{
@@ -117,7 +117,7 @@ mod tests {
 
     fn with_actor(actor_type: ActorType) -> Context {
         Context::with_request_id("req-settings")
-            .with_tenant_id("tenant-a")
+            .with_app_id("app-a")
             .with_user_id("alice")
             .with_actor(ActorContext::new("alice").with_type(actor_type))
     }
@@ -127,12 +127,12 @@ mod tests {
     fn only_the_user_reads_or_writes_their_own_settings() {
         assert!(require_user_caller(&with_actor(ActorType::User)).is_ok());
         let legacy = Context::with_request_id("req-settings")
-            .with_tenant_id("tenant-a")
+            .with_app_id("app-a")
             .with_user_id("alice");
         assert!(require_user_caller(&legacy).is_ok());
         for other in [
             ActorType::Service,
-            ActorType::TenantAdmin,
+            ActorType::AppAdmin,
             ActorType::System,
         ] {
             assert_eq!(

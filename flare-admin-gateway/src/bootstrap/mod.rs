@@ -75,7 +75,7 @@ impl ApplicationBootstrap {
         );
         info!("Admin Gateway gRPC clients initialized");
 
-        // 租户运行时、能力目录与开关、插件、Hook 治理只经这条可选下游；URL 设为空串即关闭，
+        // 应用运行时、能力目录与开关、插件、Hook 治理只经这条可选下游；URL 设为空串即关闭，
         // 对应路由回 503，其余管理接口不受影响。
         let capability = connect_capability(app_config, &settings, channels).await?;
 
@@ -178,7 +178,7 @@ fn listen_address(
     }
 }
 
-/// 租户运行时、能力目录与开关、插件、Hook 治理只经这条可选下游；URL 设为空串即关闭。
+/// 应用运行时、能力目录与开关、插件、Hook 治理只经这条可选下游；URL 设为空串即关闭。
 async fn connect_capability(
     app_config: &FlareAppConfig,
     settings: &GatewaySettings,
@@ -189,7 +189,7 @@ async fn connect_capability(
             Some(config) => {
                 info!(
                     capability_service_url = %config.service_url,
-                    "Using capability downstream for admin tenant runtime, switches, plugins and hooks"
+                    "Using capability downstream for admin app runtime, switches, plugins and hooks"
                 );
                 let resolver = DownstreamGrpcResolver::new(
                     Arc::new(app_config.clone()),

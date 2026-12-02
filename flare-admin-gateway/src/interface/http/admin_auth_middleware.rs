@@ -6,12 +6,12 @@
 //! `ADMIN_STAFF_CONTEXT_INVALID`), the route exists in the shared Core admin route table (404),
 //! the signed permission is the route's code (403 `ADMIN_PERMISSION_DENIED`), a platform-only
 //! route is called by platform staff (403 `ADMIN_SCOPE_DENIED`), the signed application is one
-//! concrete tenant (403 `ADMIN_IDENTITY_REQUIRED`), and a write route carries the audit headers
+//! concrete app (403 `ADMIN_IDENTITY_REQUIRED`), and a write route carries the audit headers
 //! (403). Before the route checks, on reads too, the audit headers must be within their limits
 //! (400 `ADMIN_AUDIT_HEADER_TOO_LONG`) and `x-audit-reason`, when present, must be one header of
 //! percent-encoded UTF-8 (400 `ADMIN_AUDIT_REASON_INVALID`); see
-//! [`audit_reason`](super::admin_contract::audit_reason). The gateway never reads `x-tenant-id`
-//! or `x-actor-id`: tenant and actor come from the signed claims only, and every identity header
+//! [`audit_reason`](super::admin_contract::audit_reason). The gateway never reads `x-app-id`
+//! or `x-actor-id`: app and actor come from the signed claims only, and every identity header
 //! is stripped before the handlers run.
 use axum::{
     extract::Request,
@@ -71,8 +71,8 @@ impl VerifiedStaffContext {
         &self.0
     }
 
-    pub fn tenant_id(&self) -> &str {
-        &self.0.tenant_id
+    pub fn app_id(&self) -> &str {
+        &self.0.app_id
     }
 
     pub fn actor_id(&self) -> &str {
@@ -142,7 +142,7 @@ pub async fn admin_auth_middleware(
     // value so a forged one cannot shape a legacy context either.
     for name in [
         keys::USER_ID,
-        keys::TENANT_ID,
+        keys::APP_ID,
         keys::ACTOR_ID,
         keys::DEVICE_ID,
         keys::SESSION_ID,
@@ -162,9 +162,8 @@ pub async fn admin_auth_middleware(
     }
     request.extensions_mut().insert(AuthenticatedPrincipal {
         user_id: staff.actor_id.clone(),
-        tenant_id: Some(staff.tenant_id.clone()),
+        app_id: Some(staff.app_id.clone()),
         device_id: None,
-        app_id: None,
         expires_at: None,
         scopes: vec!["admin_gateway:admin".into()],
         metadata: Default::default(),
@@ -189,7 +188,7 @@ pub async fn admin_auth_middleware(
 type Rejection = Box<Response>;
 
 /// Exactly one `x-flare-ctx`, verified as a Staff actor by a key id the verifier accepts.
-/// The permission and tenant are checked against the route afterwards.
+/// The permission and app are checked against the route afterwards.
 fn verified_staff(
     verifier: &SignedContextVerifier,
     headers: &HeaderMap,
@@ -387,8 +386,8 @@ mod tests {
         )
     }
 
-    fn identity(tenant: &str, permission: &str, org_id: Option<&str>) -> SignedContextIdentity {
-        SignedContextIdentity::new(SignedActorType::Staff, "employee-1", tenant, "req-1")
+    fn identity(app: &str, permission: &str, org_id: Option<&str>) -> SignedContextIdentity {
+        SignedContextIdentity::new(SignedActorType::Staff, "employee-1", app, "req-1")
             .with_staff_grant(org_id.map(str::to_owned), Some(permission.to_owned()), 1)
     }
 
@@ -431,11 +430,11 @@ mod tests {
     fn the_boundary_admits_only_a_gateway_signed_staff_context() {
         let (gateway, hook, verifier) = keys();
         let token = gateway
-            .sign(&identity("tenant-a", "core:users:read", None))
+            .sign(&identity("app-a", "core:users:read", None))
             .unwrap();
         let staff = verified_staff(&verifier, &headers_with(&token)).unwrap();
         assert_eq!(staff.actor_id, "employee-1");
-        assert_eq!(staff.tenant_id, "tenant-a");
+        assert_eq!(staff.app_id, "app-a");
         assert_eq!(staff.token(), token);
         assert!(!format!("{:?}", VerifiedStaffContext::new(staff)).contains(&token));
 
@@ -452,7 +451,7 @@ mod tests {
             StatusCode::UNAUTHORIZED
         );
         let forged = hook
-            .sign(&identity("tenant-a", "core:users:read", None))
+            .sign(&identity("app-a", "core:users:read", None))
             .unwrap();
         assert_eq!(
             status_of(&verified_staff(&verifier, &headers_with(&forged)).unwrap_err()),
@@ -462,7 +461,7 @@ mod tests {
             .sign(&SignedContextIdentity::new(
                 SignedActorType::Service,
                 "flare-im-bridge",
-                "tenant-a",
+                "app-a",
                 "req-2",
             ))
             .unwrap();
@@ -486,7 +485,7 @@ mod tests {
         use tower::ServiceExt;
         let (gateway, _, verifier) = keys();
         let token = gateway
-            .sign(&identity("tenant-a", "core:users:read", None))
+            .sign(&identity("app-a", "core:users:read", None))
             .unwrap();
         let app = Router::new().route("/users/u1/devices", get(|headers: HeaderMap, Extension(staff): Extension<VerifiedStaffContext>| async move {
             assert!(headers.get(STAFF_REAUTH_HEADER).is_none());
@@ -520,7 +519,7 @@ mod tests {
     fn staff_with(permission: &str, org_id: Option<&str>) -> VerifiedStaff {
         let (gateway, _, verifier) = keys();
         let token = gateway
-            .sign(&identity("tenant-a", permission, org_id))
+            .sign(&identity("app-a", permission, org_id))
             .unwrap();
         verified_staff(&verifier, &headers_with(&token)).unwrap()
     }
@@ -594,8 +593,8 @@ mod tests {
         let route =
             authorize_admin_request(&Method::POST, "/users/u1/kick", &headers, &staff).unwrap();
         assert!(route.write);
-        // A tenant or actor header is neither required nor consulted.
-        headers.insert(keys::TENANT_ID, HeaderValue::from_static("tenant-z"));
+        // An app or actor header is neither required nor consulted.
+        headers.insert(keys::APP_ID, HeaderValue::from_static("app-z"));
         headers.insert(keys::ACTOR_ID, HeaderValue::from_static("attacker"));
         assert!(authorize_admin_request(&Method::POST, "/users/u1/kick", &headers, &staff).is_ok());
 

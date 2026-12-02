@@ -11,8 +11,8 @@ use flare_grpc_proto::signaling::online::online_service_client::OnlineServiceCli
 use flare_grpc_proto::signaling::online::{
     AdminGetUserPresenceRequest, AdminListUserDevicesRequest, BatchGetUserPresenceRequest,
     BatchGetUserPresenceResponse, GetDeviceRequest, GetDeviceResponse, GetUserPresenceRequest,
-    GetUserPresenceResponse, KickDeviceRequest, KickDeviceResponse, KickTenantRequest,
-    KickTenantResponse, ListUserDevicesRequest, ListUserDevicesResponse, LogoutRequest,
+    GetUserPresenceResponse, KickDeviceRequest, KickDeviceResponse, KickAppRequest,
+    KickAppResponse, ListUserDevicesRequest, ListUserDevicesResponse, LogoutRequest,
     LogoutResponse, SubscribeUserPresenceRequest,
 };
 
@@ -45,7 +45,7 @@ impl GrpcClients {
 }
 
 /// Online 客户端。用户态方法带 Cell 签名上下文；管理员方法（`kick_*`、`admin_*`）只带
-/// admin-gateway 验过后原样转发的 Staff `x-flare-ctx`（`staff_token`），租户由 Online 从令牌里取。
+/// admin-gateway 验过后原样转发的 Staff `x-flare-ctx`（`staff_token`），应用由 Online 从令牌里取。
 #[derive(Clone)]
 pub struct OnlineServiceClientWrapper {
     client: OnlineServiceClient<Channel>,
@@ -66,7 +66,7 @@ impl OnlineServiceClientWrapper {
         }
     }
 
-    /// 管理员踢设备：Online 要求 `core:users:kick` 的 Staff 上下文，且设备会话属于令牌租户。
+    /// 管理员踢设备：Online 要求 `core:users:kick` 的 Staff 上下文，且设备会话属于令牌应用。
     pub async fn kick_device(
         &mut self,
         staff_token: &str,
@@ -79,15 +79,15 @@ impl OnlineServiceClientWrapper {
         Ok(response.into_inner())
     }
 
-    /// 管理员踢出整个租户：Online 要求 `core:tenant:kick`，请求里的 `tenant_id` 必须等于令牌租户。
-    pub async fn kick_tenant(
+    /// 管理员踢出整个应用：Online 要求 `core:app:kick`，请求里的 `app_id` 必须等于令牌应用。
+    pub async fn kick_app(
         &mut self,
         staff_token: &str,
-        request: KickTenantRequest,
-    ) -> Result<KickTenantResponse> {
+        request: KickAppRequest,
+    ) -> Result<KickAppResponse> {
         let response = self
             .client
-            .kick_tenant(staff_context_request(request, staff_token)?)
+            .kick_app(staff_context_request(request, staff_token)?)
             .await?;
         Ok(response.into_inner())
     }

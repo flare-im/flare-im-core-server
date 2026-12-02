@@ -121,7 +121,7 @@ impl MediaAssetRow {
 
 #[derive(Debug, FromRow)]
 pub(super) struct MediaReferenceRow {
-    tenant_id: String,
+    app_id: String,
     reference_id: String,
     file_id: String,
     namespace: String,
@@ -150,7 +150,7 @@ impl TryFrom<MediaReferenceRow> for MediaReference {
         };
 
         Ok(MediaReference {
-            tenant_id: row.tenant_id,
+            app_id: row.app_id,
             reference_id: row.reference_id,
             file_id: row.file_id,
             namespace: row.namespace,

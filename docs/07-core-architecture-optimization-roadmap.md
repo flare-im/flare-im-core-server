@@ -46,7 +46,7 @@ flowchart LR
 - 客户端长连接统一由 `flare-signaling/gateway` 承载，消息、ACK、sync、custom data、插件实时包在连接内逻辑多路复用。
 - `flare-api-gateway` 是业务系统和三方 HTTP facade，不再作为客户端 WebSocket 入口。
 - `flare-conversation` 不再承担消息发送、seq 分配或通话生命周期，只维护会话元数据、成员、游标、未读和读模型。
-- 通话是托管插件 `plugin.call`：呼叫状态机与媒体都在插件侧；Core 只提供业务中立的 `im.realtime.deliver` 与租户目录变更通知。
+- 通话是托管插件 `plugin.call`：呼叫状态机与媒体都在插件侧；Core 只提供业务中立的 `im.realtime.deliver` 与应用目录变更通知。
 - `flare-message-ingest` 是上行消息写入真源，负责校验、Hook、seq、WAL、conversation ensure 和主消息流发布。
 - `flare-storage/writer` 异步消费 MQ，使用 PostgreSQL / TimescaleDB 持久化消息、事件和 ledger。
 - MongoDB 不再出现在 Core 持久化路径中；Redis 不是主存储，只做热状态和短期恢复辅助。
@@ -86,7 +86,7 @@ flowchart LR
 
 理由：
 
-- 消息、事件、ledger、审计查询之间有强关系索引需求，PostgreSQL 更适合租户、会话、seq、状态和审计维度。
+- 消息、事件、ledger、审计查询之间有强关系索引需求，PostgreSQL 更适合应用、会话、seq、状态和审计维度。
 - TimescaleDB 能处理按时间分区、压缩和冷热历史消息查询。
 - 删除 MongoDB 可避免同一份消息写两处导致的分布式事务、补偿和排障复杂度。
 
@@ -168,7 +168,7 @@ ACK 语义：
 PostgreSQL / TimescaleDB：
 
 - `messages`：消息归档主表，按 `created_at` hypertable。
-- `events`：durable event stream，以 `tenant_id + conversation_id + seq` 幂等。
+- `events`：durable event stream，以 `app_id + conversation_id + seq` 幂等。
 - `message_write_ledger`：写入阶段诊断和最终幂等。
 - conversation tables：会话、成员、设置、游标等关系元数据。
 
@@ -200,7 +200,7 @@ MQ：
 
 - 给 `AccessGatewayServiceConfig` 增加与 core/admin 一致的 auth provider 配置。
 - 支持 `FLARE_CORE_ACCESS_GATEWAY_AUTH_MODE=core_jwt|http_hook`。
-- 长连接 AUTH frame 构造 `TokenValidationRequest`，携带 connection_id、trace_id、device_id、tenant hint。
+- 长连接 AUTH frame 构造 `TokenValidationRequest`，携带 connection_id、trace_id、device_id、app hint。
 - 对 token device_id 与连接 device_id 做一致性校验；不一致直接认证失败。
 
 ### Phase 2: send path 收敛验证
@@ -235,10 +235,10 @@ MQ：
 ## 5. 扩展性
 
 - MQ 后端保持 JetStream/Kafka 二选一，同一环境不要双跑同一链路。
-- seq allocator 当前可以基于 Redis，未来可按 tenant/conversation shard 拆分。
+- seq allocator 当前可以基于 Redis，未来可按 app/conversation shard 拆分。
 - auth provider 可以从库内 `TokenValidator` 扩展为 sidecar/mesh ext-authz，但 gateway principal contract 不变。
 - capability、RTC/SFU、审核、风控、机器人只通过 Hook/Capability 接入，不成为 Core 必需依赖。
-- TimescaleDB 可按租户规模引入 retention/compression policy 和归档导出 worker。
+- TimescaleDB 可按应用规模引入 retention/compression policy 和归档导出 worker。
 - shared runtime helpers 可按 crate 粒度演进，例如只替换 discovery backend 或 gateway auth provider，不迫使所有服务重编译/重依赖整套 kit。
 
 ## 6. 瓶颈与风险

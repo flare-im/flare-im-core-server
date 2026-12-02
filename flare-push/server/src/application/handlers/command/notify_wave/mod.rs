@@ -106,13 +106,13 @@ impl NotifyWaves {
         }
     }
 
-    /// 这个租户在超过成员上限的群里，两次全员 @所有人 波次之间的最短间隔（毫秒）。
-    pub fn all_mention_interval_ms(&self, tenant_id: &str) -> i64 {
-        self.policy.all_mention_interval_ms(tenant_id)
+    /// 这个应用在超过成员上限的群里，两次全员 @所有人 波次之间的最短间隔（毫秒）。
+    pub fn all_mention_interval_ms(&self, app_id: &str) -> i64 {
+        self.policy.all_mention_interval_ms(app_id)
     }
 
     fn ttl_ms(&self, key: &WaveKey) -> i64 {
-        wave_state_ttl_ms(self.all_mention_interval_ms(&key.tenant_id))
+        wave_state_ttl_ms(self.all_mention_interval_ms(&key.app_id))
     }
 
     /// 在一个存储上做一次读改写：读、算、比较后写，冲突就重来。

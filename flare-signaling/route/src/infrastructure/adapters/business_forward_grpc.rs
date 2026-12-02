@@ -21,7 +21,7 @@ use tracing::{debug, info};
 use crate::domain::aggregate::CustomDataUplink;
 use crate::domain::ports::{DefaultRouteRepository, RouteRepository};
 use flare_im_core_contracts::service_names::{MESSAGE_INGEST, MESSAGE_ORCHESTRATOR};
-use flare_im_core_contracts::tenant::normalize_tenant_id;
+use flare_im_core_contracts::app::normalize_app_id;
 use flare_im_core_service_kit::ServiceClient;
 use flare_im_core_service_kit::config::ServicesConfig;
 use flare_im_core_service_kit::discovery::{GrpcChannelResolver, is_transport_failure};
@@ -95,14 +95,14 @@ enum SendFailureLogLevel {
     /// 可归因于调用方的业务结果（策略拒绝、参数不符、对象不存在），不是故障。
     Info,
     /// 可能是调用方造成，也可能掩盖本侧故障：`UNAUTHENTICATED`、`PERMISSION_DENIED` 可能是
-    /// 内部签名上下文或租户配置出错，限流、重复与越界需要留意。
+    /// 内部签名上下文或应用配置出错，限流、重复与越界需要留意。
     Warn,
     /// 下游或传输故障。
     Error,
 }
 
 /// 只把 `FAILED_PRECONDITION`、`INVALID_ARGUMENT`、`NOT_FOUND` 降为 INFO；签名、权限类
-/// 状态码记 WARN，免得内部签名上下文或租户配置故障被当成业务拒绝埋掉。
+/// 状态码记 WARN，免得内部签名上下文或应用配置故障被当成业务拒绝埋掉。
 fn send_failure_log_level(code: tonic::Code) -> SendFailureLogLevel {
     match code {
         tonic::Code::FailedPrecondition | tonic::Code::InvalidArgument | tonic::Code::NotFound => {
@@ -156,8 +156,8 @@ pub struct MessageForwarder {
     /// 业务系统客户端缓存（key: "{svid}:{endpoint}"，value: CachedClient）
     /// 使用 RwLock 提高并发读性能（读多写少场景）
     business_clients: Arc<RwLock<HashMap<String, CachedClient>>>,
-    /// 默认租户ID
-    default_tenant_id: String,
+    /// 默认应用ID
+    default_app_id: String,
     /// 最大缓存客户端数量
     max_cache_size: usize,
     /// 客户端最大空闲时间（超过此时间未使用会被清理）
@@ -172,11 +172,11 @@ pub struct MessageForwarder {
 
 impl MessageForwarder {
     /// 创建新的消息转发服务
-    pub fn new(default_tenant_id: String, channels: Arc<GrpcChannelResolver>) -> Self {
+    pub fn new(default_app_id: String, channels: Arc<GrpcChannelResolver>) -> Self {
         Self {
             channels,
             business_clients: Arc::new(RwLock::new(HashMap::new())),
-            default_tenant_id,
+            default_app_id,
             max_cache_size: 100,                         // 最多缓存 100 个客户端
             max_idle_duration: Duration::from_secs(300), // 5 分钟空闲后清理
             discovery_failures: Arc::new(RwLock::new(HashMap::new())),
@@ -733,7 +733,7 @@ impl MessageForwarder {
                 endpoint = %target.endpoint,
                 error_code = ?e.code(),
                 error_message = %e.message(),
-                "Business service refused the message (check signing context and tenant configuration if unexpected)"
+                "Business service refused the message (check signing context and app configuration if unexpected)"
             ),
             SendFailureLogLevel::Error => {
                 tracing::error!(
@@ -836,11 +836,11 @@ impl MessageForwarder {
 
         let mut business_clients = self.get_business_clients(&endpoint, resolved_svid).await?;
 
-        let forwarding_ctx = ctx.with_tenant_id(
-            ctx.tenant_id()
-                .filter(|tenant_id| !tenant_id.trim().is_empty())
-                .map(normalize_tenant_id)
-                .unwrap_or_else(|| normalize_tenant_id(&self.default_tenant_id)),
+        let forwarding_ctx = ctx.with_app_id(
+            ctx.app_id()
+                .filter(|app_id| !app_id.trim().is_empty())
+                .map(normalize_app_id)
+                .unwrap_or_else(|| normalize_app_id(&self.default_app_id)),
         );
 
         let exec_req = ExecuteEventRequest {
@@ -952,7 +952,7 @@ fn verified_sender<'a>(ctx: &'a ServerContext, message: &Message) -> Result<&'a 
         .build_error()
     })?;
     if claims.actor_type != SignedActorType::User
-        || ctx.tenant_id() != Some(claims.tenant_id.as_str())
+        || ctx.app_id() != Some(claims.app_id.as_str())
         || message.sender_id != claims.actor_id
         || message.source != MessageSource::User as i32
     {
@@ -1241,7 +1241,7 @@ mod business_channel_tests {
         }
     }
 
-    /// ingest 回的 `UNAUTHENTICATED`、`PERMISSION_DENIED` 可能是内部签名上下文或租户配置
+    /// ingest 回的 `UNAUTHENTICATED`、`PERMISSION_DENIED` 可能是内部签名上下文或应用配置
     /// 故障，不降为 INFO（W8-C 复审：以前与策略拒绝一起记 INFO）。
     #[test]
     fn auth_and_permission_statuses_stay_visible() {

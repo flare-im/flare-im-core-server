@@ -172,7 +172,7 @@ async fn observe(
     expected: &Expectation,
 ) -> std::result::Result<ReadbackObservation, Rejected> {
     let token = signer
-        .sign_user(&expected.tenant_id, &expected.recipient_id)
+        .sign_user(&expected.app_id, &expected.recipient_id)
         .map_err(local)?;
     let request = signed_request(
         QueryMessagesBySeqRequest {
@@ -219,7 +219,7 @@ async fn conversation_seq(
     let mut cursor = String::new();
     for _ in 0..CONVERSATION_PAGES {
         let token = signer
-            .sign_user(&expected.tenant_id, user_id)
+            .sign_user(&expected.app_id, user_id)
             .map_err(local)?;
         let request = signed_request(
             ListConversationsRequest {

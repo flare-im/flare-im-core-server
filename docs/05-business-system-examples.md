@@ -57,7 +57,7 @@ HTTP/OpenAPI 可以作为业务后台、开放平台和低频任务入口；好�
 
 ```json
 {
-  "tenant_id": "tenant-1",
+  "app_id": "app-1",
   "user_id": "alice",
   "display_name": "Alice",
   "avatar_url": "https://cdn.example.com/a.png",
@@ -69,7 +69,7 @@ Core 交互：
 
 1. 用户登录业务系统，业务系统签发 token。
 2. 客户端 SDK 用 token 连接 `flare-signaling/gateway`。
-3. Gateway 从 token/principal 恢复 `x-user-id`、`x-tenant-id`、`x-device-id`。
+3. Gateway 从 token/principal 恢复 `x-user-id`、`x-app-id`、`x-device-id`。
 4. 在线状态写入 `flare-signaling/online`。
 5. 发消息时 Core 使用认证主体作为 sender，不信任客户端自报身份。
 
@@ -91,7 +91,7 @@ Core 交互：
 
 ```json
 {
-  "tenant_id": "tenant-1",
+  "app_id": "app-1",
   "user_id": "alice",
   "friend_id": "bob",
   "state": "accepted",
@@ -146,18 +146,18 @@ PreSend Hook 输入包含 sender、conversation、message。生产环境推荐�
 
 ```rust
 async fn pre_send(ctx: HookContext, draft: MessageDraft) -> HookDecision {
-    let tenant_id = ctx.tenant_id();
+    let app_id = ctx.app_id();
     let sender_id = ctx.user_id();
     let receiver_id = draft.metadata["receiver_id"].clone();
 
-    if user_is_disabled(tenant_id, sender_id).await {
+    if user_is_disabled(app_id, sender_id).await {
         return reject("USER_DISABLED");
     }
-    if is_blocked(tenant_id, sender_id, &receiver_id).await {
+    if is_blocked(app_id, sender_id, &receiver_id).await {
         return reject("BLOCKED");
     }
-    if !are_friends(tenant_id, sender_id, &receiver_id).await
-        && !allow_stranger_message(tenant_id).await
+    if !are_friends(app_id, sender_id, &receiver_id).await
+        && !allow_stranger_message(app_id).await
     {
         return reject("NOT_FRIENDS");
     }
@@ -173,7 +173,7 @@ Core 不保存好友关系，只消费 Hook 的 allow/reject。
 
 ```json
 {
-  "tenant_id": "tenant-1",
+  "app_id": "app-1",
   "group_id": "g100",
   "name": "工程群",
   "owner_id": "alice",
@@ -186,7 +186,7 @@ Core 不保存好友关系，只消费 Hook 的 allow/reject。
 
 ```json
 {
-  "tenant_id": "tenant-1",
+  "app_id": "app-1",
   "group_id": "g100",
   "user_id": "bob",
   "roles": ["member"],

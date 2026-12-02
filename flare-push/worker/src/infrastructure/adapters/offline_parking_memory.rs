@@ -9,7 +9,7 @@ use flare_im_core_contracts::domain::push_task::PushTask;
 #[allow(dead_code)]
 #[derive(Clone)]
 struct ParkedOfflinePush {
-    tenant_id: String,
+    app_id: String,
     user_id: String,
     device_id: String,
     message_id: String,
@@ -40,7 +40,7 @@ impl OfflineParkingLot {
             return false;
         }
         queue.push_back(ParkedOfflinePush {
-            tenant_id: envelope.tenant_id.clone(),
+            app_id: envelope.app_id.clone(),
             user_id: envelope.user_id.clone(),
             device_id: envelope.device_id.clone(),
             message_id: envelope.message_id.clone(),

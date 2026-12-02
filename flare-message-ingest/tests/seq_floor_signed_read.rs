@@ -1,9 +1,9 @@
 //! seq floor 自愈对真实 Storage Reader 签名边界的读（W14-R (e)）。
 //!
-//! 摄入按消息派生会话租户查 floor。以前原样转发入站签名：入站签名的租户（tenant-a）与派生的租户
-//! （tenant-b）不同时，Reader 的 `SignedIdentityLayer` 判为元数据与签名冲突，回
-//! `PERMISSION_DENIED`，自愈失效（`message_ingest_seq_floor_tenant_conflict_total` 的来源）。现在摄入
-//! 以自己的 Service 身份为派生租户签名，读通过边界、到达存储。
+//! 摄入按消息派生会话应用查 floor。以前原样转发入站签名：入站签名的应用（app-a）与派生的应用
+//! （app-b）不同时，Reader 的 `SignedIdentityLayer` 判为元数据与签名冲突，回
+//! `PERMISSION_DENIED`，自愈失效（`message_ingest_seq_floor_app_conflict_total` 的来源）。现在摄入
+//! 以自己的 Service 身份为派生应用签名，读通过边界、到达存储。
 //!
 //! 起一个真的 Storage Reader gRPC 服务（与 `service/mod.rs` 同一个装配函数），数据库是连不上的回环
 //! 端口：通过边界的读在处理器里走到存储，回可重试的 `UNAVAILABLE`；被边界拒绝的是
@@ -75,13 +75,13 @@ async fn reader(verifier: SignedContextVerifier) -> Channel {
         .connect_lazy()
 }
 
-/// 入站验过签的发送者：租户 tenant-a 的用户 alice。
+/// 入站验过签的发送者：应用 app-a 的用户 alice。
 fn inbound_alice(signer: &SignedContextSigner, verifier: &SignedContextVerifier) -> Ctx {
     let token = signer
         .sign(&SignedContextIdentity::new(
             SignedActorType::User,
             "alice",
-            "tenant-a",
+            "app-a",
             "req-floor-e2e",
         ))
         .unwrap();
@@ -91,26 +91,26 @@ fn inbound_alice(signer: &SignedContextSigner, verifier: &SignedContextVerifier)
 }
 
 #[tokio::test]
-async fn a_floor_read_for_the_derived_tenant_passes_the_signed_reader_boundary() {
+async fn a_floor_read_for_the_derived_app_passes_the_signed_reader_boundary() {
     let (signer, verifier) = cell_keys();
     let channel = reader(verifier.clone()).await;
     let ctx = inbound_alice(&signer, &verifier);
 
-    // 摄入持有 Cell 私钥：以自己的 Service 身份为派生租户签名，读通过边界、到达（连不上的）存储。
+    // 摄入持有 Cell 私钥：以自己的 Service 身份为派生应用签名，读通过边界、到达（连不上的）存储。
     let provider =
         StorageSeqFloorProvider::new(channel.clone(), signer.clone(), "flare-message-ingest");
     let err = tokio::time::timeout(
         Duration::from_secs(10),
-        provider.persisted_max_seq(&ctx, "tenant-b", "conv-floor"),
+        provider.persisted_max_seq(&ctx, "app-b", "conv-floor"),
     )
     .await
     .expect("the reader answers")
     .expect_err("the store behind the boundary is unreachable");
     assert_eq!(err.code(), Some(ErrorCode::ServiceUnavailable), "{err}");
 
-    // 同租户照样通过（服务身份，不是 alice）。
+    // 同应用照样通过（服务身份，不是 alice）。
     let err = provider
-        .persisted_max_seq(&ctx, "tenant-a", "conv-floor")
+        .persisted_max_seq(&ctx, "app-a", "conv-floor")
         .await
         .expect_err("the store behind the boundary is unreachable");
     assert_eq!(err.code(), Some(ErrorCode::ServiceUnavailable), "{err}");
@@ -119,7 +119,7 @@ async fn a_floor_read_for_the_derived_tenant_passes_the_signed_reader_boundary()
     let event_provider =
         StorageSeqFloorProvider::new(channel.clone(), signer.clone(), "flare-orchestrator");
     let err = event_provider
-        .persisted_max_seq(&ctx, "tenant-b", "conv-floor")
+        .persisted_max_seq(&ctx, "app-b", "conv-floor")
         .await
         .expect_err("the store behind the boundary is unreachable");
     assert_eq!(err.code(), Some(ErrorCode::ServiceUnavailable), "{err}");

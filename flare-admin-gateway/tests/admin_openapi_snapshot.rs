@@ -297,7 +297,7 @@ async fn downstream_routes_document_every_typed_downstream_failure() {
     let prefixes = [
         "/api/v1/admin/conversations",
         "/api/v1/admin/users/",
-        "/api/v1/admin/tenant/",
+        "/api/v1/admin/app/",
         "/api/v1/admin/capabilities/",
         "/api/v1/admin/plugins",
         "/api/v1/admin/medias/",
@@ -394,7 +394,7 @@ async fn readmes_and_admin_api_guide_list_the_routed_operations() {
     let described_prefixes = [
         "/api/v1/admin/conversations",
         "/api/v1/admin/users/",
-        "/api/v1/admin/tenant/",
+        "/api/v1/admin/app/",
         "/api/v1/admin/capabilities/",
         "/api/v1/admin/plugins",
         "/api/v1/admin/medias/",

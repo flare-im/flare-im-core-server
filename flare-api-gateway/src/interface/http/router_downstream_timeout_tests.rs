@@ -13,8 +13,8 @@ use ed25519_dalek::SigningKey;
 use ed25519_dalek::pkcs8::EncodePrivateKey;
 use flare_im_core_service_kit::clients::*;
 use flare_im_core_service_kit::{
-    gateway_auth::TenantRuntimeGuard,
-    tenant_runtime::{TenantAccessPolicy, TenantRuntimeCache},
+    gateway_auth::AppRuntimeGuard,
+    app_runtime::{AppAccessPolicy, AppRuntimeCache},
 };
 use flare_im_server_runtime::{
     AuthError, AuthenticatedPrincipal, SignedContextSigner, TokenValidationRequest, TokenValidator,
@@ -42,7 +42,7 @@ impl TokenValidator for Validator {
         }
         Ok(AuthenticatedPrincipal {
             user_id: "alice".into(),
-            tenant_id: Some("tenant-a".into()),
+            app_id: Some("app-a".into()),
             device_id: None,
             app_id: None,
             expires_at: None,
@@ -107,9 +107,9 @@ async fn router(request_timeout: Option<Duration>) -> Router {
         .layer(axum::Extension(
             Arc::new(Validator) as Arc<dyn TokenValidator>
         ))
-        .layer(axum::Extension(TenantRuntimeGuard::new(
-            TenantRuntimeCache::disabled(),
-            TenantAccessPolicy::Lenient,
+        .layer(axum::Extension(AppRuntimeGuard::new(
+            AppRuntimeCache::disabled(),
+            AppAccessPolicy::Lenient,
         )))
         .layer(axum::Extension(MessageContextSigner(signer())))
         .layer(public_cors_layer())

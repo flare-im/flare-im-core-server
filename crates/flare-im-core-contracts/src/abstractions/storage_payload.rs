@@ -26,7 +26,7 @@ pub struct StorageMessagePayload {
 }
 
 impl StorageMessagePayload {
-    /// 将 Ctx 编码并合并到 metadata（x-request-id、x-tenant-id 等）。
+    /// 将 Ctx 编码并合并到 metadata（x-request-id、x-app-id 等）。
     pub fn with_context(mut self, ctx: &Ctx) -> Self {
         self.metadata.extend(context_to_mq_metadata(ctx));
         self

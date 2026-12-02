@@ -112,7 +112,7 @@ class HttpGateSafetyTests(unittest.TestCase):
         gate.denied((404, {}, clean), anonymous=False, identifiers=identifiers)
         for body in [b'{"code":404,"reason":"8dffe6e2-336e-4ab9-a668-cba3806937a8"}',
                      b'{"code":403,"reason":"FORBIDDEN","message":"key 1200000000000000333/media/documents/x.txt"}',
-                     b'{"code":404,"reason":"NOT_FOUND","message":"tenant=1200000000000000349"}',
+                     b'{"code":404,"reason":"NOT_FOUND","message":"app=1200000000000000349"}',
                      b'{"code":404,"reason":"NOT_FOUND","error":{"params":{"file":"8dffe6e2-336e-4ab9-a668-cba3806937a8"}}}']:
             with self.subTest(body=body), self.assertRaisesRegex(gate.GateFailure, "echoes an internal identifier"):
                 gate.denied((int(json.loads(body)["code"]), {}, body), anonymous=False, identifiers=identifiers)
@@ -126,17 +126,17 @@ class HttpGateSafetyTests(unittest.TestCase):
             with self.subTest(status=status), self.assertRaises(gate.GateFailure):
                 gate.denied((status, {}, b'{"code":%d,"reason":"X"}' % status), anonymous=False, expected={400})
 
-    def test_tenant_segment_matches_media_key_encoding(self):
-        # flare-media tenant_storage_segment: ASCII alphanumerics, '-' and '_' kept, other bytes %XX.
-        cases = {"1200000000000000333": "1200000000000000333", "tenant-a_1": "tenant-a_1",
-                 "../tenant-b": "%2E%2E%2Ftenant-b", "a b": "a%20b", "\u00e9": "%C3%A9", "t.x": "t%2Ex"}
-        for tenant, segment in cases.items():
-            with self.subTest(tenant=tenant):
-                self.assertEqual(gate.tenant_segment(tenant), segment)
+    def test_app_segment_matches_media_key_encoding(self):
+        # flare-media app_storage_segment: ASCII alphanumerics, '-' and '_' kept, other bytes %XX.
+        cases = {"1200000000000000333": "1200000000000000333", "app-a_1": "app-a_1",
+                 "../app-b": "%2E%2E%2Fapp-b", "a b": "a%20b", "\u00e9": "%C3%A9", "t.x": "t%2Ex"}
+        for app, segment in cases.items():
+            with self.subTest(app=app):
+                self.assertEqual(gate.app_segment(app), segment)
 
     def test_identifier_echo_matches_whole_tokens_only(self):
         self.assertTrue(gate.echoes("x/1200000000000000333/media", "1200000000000000333"))
-        self.assertTrue(gate.echoes("tenant 0 is gone", "0"))
+        self.assertTrue(gate.echoes("app 0 is gone", "0"))
         self.assertFalse(gate.echoes('{"code":404,"ts":1759262164000}', "0"))
         self.assertFalse(gate.echoes("11200000000000000333", "1200000000000000333"))
         self.assertFalse(gate.echoes("anything", ""))
@@ -273,33 +273,33 @@ class FakeMediaService:
         return status, headers or {}, json.dumps(body).encode()
 
     def object_key(self, file_id):
-        # Shares no token with the file id or a tenant id, so only the object
+        # Shares no token with the file id or an app id, so only the object
         # key itself (from file-info) can reveal an echo of it.
         return "t-enc/media/documents/obj-7f3a9c.txt"
 
     def upload_url(self, body):
-        """Fixed Media: a fresh key under the caller's tenant; a caller-chosen key is a typed 400."""
+        """Fixed Media: a fresh key under the caller's app; a caller-chosen key is a typed 400."""
         requested = body.get("object_key") or ""
         if requested and not self.faults.get("upload_url_accepts_key"):
             echo = requested if self.faults.get("upload_url_echo") else ""
             return self.envelope(400, code=400, reason="BAD_REQUEST", message=echo)
-        tenant = self.env["FLARE_MEDIA_E2E_TENANT_A"]
-        key = requested or self.faults.get("upload_url_key", f"{tenant}/uploads/2026/10/01/4d1f0a6e")
+        app = self.env["FLARE_MEDIA_E2E_APP_A"]
+        key = requested or self.faults.get("upload_url_key", f"{app}/uploads/2026/10/01/4d1f0a6e")
         return self.envelope(200, {"upload_url": self.STORAGE + key, "object_key": key})
 
     def refuse(self, token, file_id):
-        """Typed refusals of the fixed gateway: 404 across tenants or when gone, 403 across owners."""
+        """Typed refusals of the fixed gateway: 404 across apps or when gone, 403 across owners."""
         if token == self.env["FLARE_MEDIA_E2E_USER_B"] or file_id not in self.files:
             status, reason = 404, "NOT_FOUND"
         else:
             status, reason = 403, "FORBIDDEN"
         status = self.faults.get("denial_status", status)
         echo = {"file_id": file_id, "object_key": self.object_key(file_id),
-                "tenant": self.env["FLARE_MEDIA_E2E_TENANT_A"]}.get(self.faults.get("echo"), "")
+                "app": self.env["FLARE_MEDIA_E2E_APP_A"]}.get(self.faults.get("echo"), "")
         return self.envelope(status, code=status, reason=reason, message=echo)
 
-    def request(self, url, method="GET", *, token=None, tenant=None, body=None):
-        self.calls.append(SimpleNamespace(url=url, method=method, token=token, tenant=tenant, body=body))
+    def request(self, url, method="GET", *, token=None, app=None, body=None):
+        self.calls.append(SimpleNamespace(url=url, method=method, token=token, app=app, body=body))
         if url.startswith(self.STORAGE):
             key = urllib.parse.urlsplit(url).path[len("/flare-media/"):]
             file_id = key.rsplit("/", 1)[-1]
@@ -308,7 +308,7 @@ class FakeMediaService:
         if url.startswith(self.ADMIN):
             if token != self.env["FLARE_MEDIA_E2E_ADMIN_A"]:
                 return self.envelope(403, code=403)
-            if tenant != self.env["FLARE_MEDIA_E2E_TENANT_A"]:
+            if app != self.env["FLARE_MEDIA_E2E_APP_A"]:
                 return self.envelope(403, code=403)
             return self.envelope(200, {"bucket": "b"})
         self.require_api(url)
@@ -359,8 +359,8 @@ class GateFlowTests(unittest.TestCase):
         "FLARE_MEDIA_E2E_USER_A": "bearer-user-a",
         "FLARE_MEDIA_E2E_OTHER_A": "bearer-other-a",
         "FLARE_MEDIA_E2E_USER_B": "bearer-user-b",
-        "FLARE_MEDIA_E2E_TENANT_A": "1200000000000000333",
-        "FLARE_MEDIA_E2E_TENANT_B": "1200000000000000349",
+        "FLARE_MEDIA_E2E_APP_A": "1200000000000000333",
+        "FLARE_MEDIA_E2E_APP_B": "1200000000000000349",
     }
     EDGE_ARGV = ["--api-url", "https://edge.test:18443/api", "--storage-origin", "https://edge.test:18443/flare-media/"]
 
@@ -376,7 +376,7 @@ class GateFlowTests(unittest.TestCase):
         service, out = self.run_gate(self.EDGE_ARGV)
         self.assertIn("admin: not evaluated", out)
         self.assertIn("public: 4 management routes return 404", out)
-        self.assertIn("upload-url: key starts with the caller's tenant", out)
+        self.assertIn("upload-url: key starts with the caller's app", out)
         issued = [c for c in service.calls if c.url.endswith("/upload-url")]
         self.assertEqual([c.token for c in issued], ["bearer-user-a", "bearer-user-a"])
         self.assertEqual(issued[0].body["object_key"], "")
@@ -390,7 +390,7 @@ class GateFlowTests(unittest.TestCase):
         self.assertEqual(len(storage), 2, "presigned file-url and the /files redirect")
         for call in storage:
             self.assertIsNone(call.token)
-            self.assertIsNone(call.tenant)
+            self.assertIsNone(call.app)
         self.assertEqual(service.files, {}, "the owned fixture must be deleted")
         for secret in ["bearer-", "X-Amz-Signature", "signed.invalid"]:
             self.assertNotIn(secret, out)
@@ -413,7 +413,7 @@ class GateFlowTests(unittest.TestCase):
         faults = {
             "exposed management route": {"exposed": "/objects"},
             "foreign reader": {"leak_to": "bearer-other-a"},
-            "cross-tenant reader": {"leak_to": "bearer-user-b"},
+            "cross-app reader": {"leak_to": "bearer-user-b"},
             "storage bytes differ": {"storage_bytes": b"tampered"},
             "redirect outside storage prefix": {"redirect": "https://edge.test:18443/api/api/v1/medias/objects"},
             "redirect to another host": {"redirect": "https://evil.test:18443/flare-media/t/f-1"},
@@ -423,13 +423,13 @@ class GateFlowTests(unittest.TestCase):
             "anonymous not refused by authentication": {"anonymous_status": 404},
             "denial echoes the file id": {"echo": "file_id"},
             "denial echoes the object key": {"echo": "object_key"},
-            "denial echoes the tenant id": {"echo": "tenant"},
-            # Seen on p0e2e before the fix: object_key "uploads/<uuid>" with no tenant segment.
-            "upload-url key without a tenant segment (pre-fix)": {"upload_url_key": "uploads/4d1f0a6e"},
-            "upload-url key under the other tenant": {"upload_url_key": "1200000000000000349/uploads/4d1f0a6e"},
-            "upload-url key whose first segment only starts with the tenant": {
+            "denial echoes the app id": {"echo": "app"},
+            # Seen on p0e2e before the fix: object_key "uploads/<uuid>" with no app segment.
+            "upload-url key without an app segment (pre-fix)": {"upload_url_key": "uploads/4d1f0a6e"},
+            "upload-url key under the other app": {"upload_url_key": "1200000000000000349/uploads/4d1f0a6e"},
+            "upload-url key whose first segment only starts with the app": {
                 "upload_url_key": "12000000000000003330/uploads/4d1f0a6e"},
-            "upload-url key that is the bare tenant": {"upload_url_key": "1200000000000000333"},
+            "upload-url key that is the bare app": {"upload_url_key": "1200000000000000333"},
             "upload-url honors a caller-chosen key (pre-fix)": {"upload_url_accepts_key": True},
             "upload-url refusal echoes the caller-chosen key": {"upload_url_echo": True},
         }

@@ -9,7 +9,7 @@ use flare_grpc_proto::conversation::{
     UpdateConversationRequest, UpdateConversationResponse, UpdateConversationUserSettingsRequest,
     UpdateConversationUserSettingsResponse, UpdateCursorRequest, UpdatePresenceRequest,
 };
-use flare_im_core_contracts::tenant::normalize_tenant_id;
+use flare_im_core_contracts::app::normalize_app_id;
 use flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals;
 use flare_im_server_runtime::auth::{SignedActorType, SignedContextVerifier};
 use flare_im_server_runtime::context::Ctx;
@@ -47,8 +47,8 @@ use crate::application::handlers::ConversationAdapters;
 ///
 /// 清除历史是破坏性操作，按业务键建会话决定会话 ID，都只有业务集成服务调用：验 `x-flare-ctx`（与 message ingest 同一把
 /// `FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY`），只收部署信任的业务集成服务身份
-/// （`FLARE_CORE_TRUSTED_INTEGRATION_PRINCIPALS`），租户只取签名里的，调用方
-/// 元数据里的 `x-tenant-id`、`x-user-id` 不起作用。没配验证器时 fail closed（UNAVAILABLE）。
+/// （`FLARE_CORE_TRUSTED_INTEGRATION_PRINCIPALS`），应用只取签名里的，调用方
+/// 元数据里的 `x-app-id`、`x-user-id` 不起作用。没配验证器时 fail closed（UNAVAILABLE）。
 /// 以前这个 RPC 与其余会话管理 RPC 一样只看调用方自报的元数据，只靠网络隔离保护。其余 RPC
 /// 仍按元数据（第 ③④ 步）。
 pub(crate) fn authorize_trusted_integration(
@@ -69,16 +69,16 @@ pub(crate) fn authorize_trusted_integration(
             "actor is not a trusted integration principal",
         ));
     }
-    if claims.tenant_id.trim().is_empty()
-        || claims.tenant_id != normalize_tenant_id(&claims.tenant_id)
+    if claims.app_id.trim().is_empty()
+        || claims.app_id != normalize_app_id(&claims.app_id)
     {
-        return Err(Status::permission_denied("non-canonical tenant identity"));
+        return Err(Status::permission_denied("non-canonical app identity"));
     }
     Ok(ctx)
 }
 
 /// The Core conversation id of a business key: the type's own CID derivation of the key, so one
-/// key always names one conversation of the tenant (conversations are keyed by tenant and id), and
+/// key always names one conversation of the app (conversations are keyed by app and id), and
 /// the existing get-or-create path (`attributes["conversation_id"]`, `ON CONFLICT DO NOTHING`)
 /// makes the create idempotent. A group's key is also its `channel_id`, the route roster policy
 /// and group ids already use. Single chats, channels and broadcasts have keys of their own; temp
@@ -603,7 +603,7 @@ mod purge_authorization_tests {
     fn metadata(token: Option<&str>) -> MetadataMap {
         let mut metadata = MetadataMap::new();
         // 调用方自报的元数据不起作用。
-        metadata.insert("x-tenant-id", "tenant-forged".parse().unwrap());
+        metadata.insert("x-app-id", "app-forged".parse().unwrap());
         metadata.insert("x-user-id", "mallory".parse().unwrap());
         if let Some(token) = token {
             metadata.insert("x-flare-ctx", token.parse().unwrap());
@@ -615,26 +615,26 @@ mod purge_authorization_tests {
         signer: &SignedContextSigner,
         actor_type: SignedActorType,
         actor: &str,
-        tenant: &str,
+        app: &str,
     ) -> String {
         signer
             .sign(&SignedContextIdentity::new(
                 actor_type,
                 actor,
-                tenant,
+                app,
                 "req-purge",
             ))
             .unwrap()
     }
 
     #[test]
-    fn the_bridge_service_identity_is_accepted_with_the_signed_tenant() {
+    fn the_bridge_service_identity_is_accepted_with_the_signed_app() {
         let (signer, verifier) = keys(51);
-        let bridge = token(&signer, SignedActorType::Service, INTEGRATION, "tenant-a");
+        let bridge = token(&signer, SignedActorType::Service, INTEGRATION, "app-a");
         let ctx =
             authorize_trusted_integration(&metadata(Some(&bridge)), Some(&verifier), &trusted())
                 .expect("bridge identity");
-        assert_eq!(ctx.tenant_id(), Some("tenant-a"));
+        assert_eq!(ctx.app_id(), Some("app-a"));
         assert_eq!(ctx.user_id(), None);
     }
 
@@ -654,7 +654,7 @@ mod purge_authorization_tests {
             &other_signer,
             SignedActorType::Service,
             INTEGRATION,
-            "tenant-a",
+            "app-a",
         );
         let status =
             authorize_trusted_integration(&metadata(Some(&forged)), Some(&verifier), &trusted())
@@ -670,9 +670,9 @@ mod purge_authorization_tests {
             (SignedActorType::User, INTEGRATION),
             (SignedActorType::Service, "flare-api-gateway"),
             (SignedActorType::System, INTEGRATION),
-            (SignedActorType::TenantAdmin, "admin-1"),
+            (SignedActorType::AppAdmin, "admin-1"),
         ] {
-            let other = token(&signer, actor_type, actor, "tenant-a");
+            let other = token(&signer, actor_type, actor, "app-a");
             let status =
                 authorize_trusted_integration(&metadata(Some(&other)), Some(&verifier), &trusted())
                     .unwrap_err();
@@ -685,7 +685,7 @@ mod purge_authorization_tests {
     }
 
     #[test]
-    fn a_non_canonical_tenant_is_denied() {
+    fn a_non_canonical_app_is_denied() {
         let (signer, verifier) = keys(51);
         let bridge = token(&signer, SignedActorType::Service, INTEGRATION, "default");
         let status =
@@ -698,7 +698,7 @@ mod purge_authorization_tests {
     #[test]
     fn no_service_is_trusted_unless_the_deployment_lists_it() {
         let (signer, verifier) = keys(51);
-        let bridge = token(&signer, SignedActorType::Service, INTEGRATION, "tenant-a");
+        let bridge = token(&signer, SignedActorType::Service, INTEGRATION, "app-a");
         let status = authorize_trusted_integration(
             &metadata(Some(&bridge)),
             Some(&verifier),
@@ -712,7 +712,7 @@ mod purge_authorization_tests {
     #[test]
     fn a_missing_verifier_fails_closed() {
         let (signer, _) = keys(51);
-        let bridge = token(&signer, SignedActorType::Service, INTEGRATION, "tenant-a");
+        let bridge = token(&signer, SignedActorType::Service, INTEGRATION, "app-a");
         let status =
             authorize_trusted_integration(&metadata(Some(&bridge)), None, &trusted()).unwrap_err();
         assert_eq!(status.code(), tonic::Code::Unavailable);

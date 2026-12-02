@@ -41,7 +41,7 @@ pub trait PluginCardDelivery: Send + Sync {
     /// The route of `conversation_id` read as `user_id` (an active member, or the read is refused).
     async fn route(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         user_id: &str,
         conversation_id: &str,
         request_id: &str,
@@ -51,7 +51,7 @@ pub trait PluginCardDelivery: Send + Sync {
     /// Capability's card post context.
     async fn post(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         message: Message,
     ) -> std::result::Result<PostedCard, CardPostError>;
 }

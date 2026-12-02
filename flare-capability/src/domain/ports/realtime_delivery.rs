@@ -7,7 +7,7 @@ use crate::domain::aggregate::capability::Result;
 /// One accepted delivery, after its credential, conversation and recipients were checked.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RealtimePacket {
-    pub tenant_id: String,
+    pub app_id: String,
     /// The bridge request id: the delivery is traced under it.
     pub request_id: String,
     /// The plugin id, or the namespace of an integration wake-up (`CapabilityPacket.capability_id`).
@@ -33,11 +33,11 @@ pub trait RealtimePacketDelivery: Send + Sync {
 /// The active members of a conversation, for a business wake-up addressed to a conversation.
 #[async_trait::async_trait]
 pub trait ConversationAudience: Send + Sync {
-    /// Members who have not left, read as Capability itself in `tenant_id`; `None` when there are
+    /// Members who have not left, read as Capability itself in `app_id`; `None` when there are
     /// more than `limit` (the caller refuses rather than wake part of them).
     async fn active_members(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
         request_id: &str,
         limit: usize,

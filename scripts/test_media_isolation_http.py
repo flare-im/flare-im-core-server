@@ -14,9 +14,9 @@ optional path prefix such as Edge's /flare-media/) authorizes the owner's
 presigned file-url and the /files 307 target; both are fetched without the
 application bearer and must return the uploaded bytes. Foreign callers must be
 refused with a typed status (401 without a bearer, 403/404 with one) whose body
-carries neither data nor the fixture's file id, object key or a tenant id.
+carries neither data nor the fixture's file id, object key or an app id.
 upload-url must hand out a server-chosen object key whose first segment is the
-caller's tenant, and refuse a caller-chosen key with a typed 400 that does not
+caller's app, and refuse a caller-chosen key with a typed 400 that does not
 echo it.
 """
 import argparse
@@ -153,7 +153,7 @@ class Transport:
         self.pins = dict(pins or {})
         self.timeout = timeout
 
-    def request(self, url, method="GET", *, token=None, tenant=None, body=None):
+    def request(self, url, method="GET", *, token=None, app=None, body=None):
         scheme, host, port = origin(url)
         value = urllib.parse.urlsplit(url)
         target = (value.path or "/") + (f"?{value.query}" if value.query else "")
@@ -163,8 +163,8 @@ class Transport:
         headers = {"Accept": "application/json"}
         if token:
             headers["Authorization"] = f"Bearer {token}"
-        if tenant is not None:
-            headers["X-Tenant-ID"] = tenant
+        if app is not None:
+            headers["X-App-ID"] = app
         data = None
         if body is not None:
             headers["Content-Type"] = "application/json"
@@ -208,9 +208,9 @@ def echoes(text, value):
 def denied(response, *, anonymous, identifiers=(), expected=None):
     """A typed refusal: 401 without a bearer, 403/404 for a foreign bearer.
 
-    Media's own text is the caller's file id (cross-tenant not-found) or the
+    Media's own text is the caller's file id (cross-app not-found) or the
     authorization rule (cross-owner), so a denial must not carry the fixture's
-    file id, object key or either tenant id anywhere in its body. `expected`
+    file id, object key or either app id anywhere in its body. `expected`
     overrides the accepted statuses (e.g. {400} for a rejected argument).
     """
     status, headers, payload = response
@@ -228,7 +228,7 @@ def denied(response, *, anonymous, identifiers=(), expected=None):
         raise GateFailure("denied request exposed data")
     text = payload.decode("utf-8", errors="replace")
     if any(echoes(text, value) for value in identifiers):
-        raise GateFailure("denial echoes an internal identifier (file id, object key or tenant id)")
+        raise GateFailure("denial echoes an internal identifier (file id, object key or app id)")
 
 
 def parse_args(argv=None):
@@ -259,48 +259,48 @@ def delete_body(file_id):
 
 
 def fixture_env(environ, with_admin):
-    names = ["USER_A", "USER_B", "OTHER_A", "TENANT_A", "TENANT_B"] + (["ADMIN_A"] if with_admin else [])
+    names = ["USER_A", "USER_B", "OTHER_A", "APP_A", "APP_B"] + (["ADMIN_A"] if with_admin else [])
     env = {name: environ.get(f"FLARE_MEDIA_E2E_{name}", "") for name in names}
-    if not all(env.values()) or env["TENANT_A"] == env["TENANT_B"]:
-        raise GateFailure("requires distinct tenant fixtures and all documented token variables")
+    if not all(env.values()) or env["APP_A"] == env["APP_B"]:
+        raise GateFailure("requires distinct app fixtures and all documented token variables")
     return env
 
 
-def tenant_segment(tenant):
-    """Media's reversible object-key segment for a tenant id (flare-media tenant_storage_segment)."""
+def app_segment(app):
+    """Media's reversible object-key segment for an app id (flare-media app_storage_segment)."""
     return "".join(chr(byte) if chr(byte).isascii() and (chr(byte).isalnum() or chr(byte) in "-_")
-                   else f"%{byte:02X}" for byte in tenant.encode("utf-8"))
+                   else f"%{byte:02X}" for byte in app.encode("utf-8"))
 
 
 def check_upload_url(transport, api, env, out):
-    """upload-url: the key is server-chosen under the caller's tenant; a caller-chosen key is refused."""
+    """upload-url: the key is server-chosen under the caller's app; a caller-chosen key is refused."""
     body = {"bucket": "", "object_key": "", "mime_type": "text/plain", "expected_size": 1, "expires_in": 60}
     issued = successful_data(transport.request(api + "/upload-url", "POST", token=env["USER_A"], body=body))
     key = issued.get("object_key")
     segments = key.split("/") if isinstance(key, str) else []
-    if len(segments) < 2 or segments[0] != tenant_segment(env["TENANT_A"]) or not all(segments[1:]):
-        raise GateFailure("upload-url object key does not start with the caller's tenant")
-    foreign = f"{tenant_segment(env['TENANT_B'])}/media/documents/sec05-{uuid.uuid4().hex}.txt"
+    if len(segments) < 2 or segments[0] != app_segment(env["APP_A"]) or not all(segments[1:]):
+        raise GateFailure("upload-url object key does not start with the caller's app")
+    foreign = f"{app_segment(env['APP_B'])}/media/documents/sec05-{uuid.uuid4().hex}.txt"
     denied(transport.request(api + "/upload-url", "POST", token=env["USER_A"], body=dict(body, object_key=foreign)),
-           anonymous=False, identifiers=[foreign, env["TENANT_B"]], expected={400})
-    print("upload-url: key starts with the caller's tenant; a caller-chosen key under another tenant is "
+           anonymous=False, identifiers=[foreign, env["APP_B"]], expected={400})
+    print("upload-url: key starts with the caller's app; a caller-chosen key under another app is "
           "refused with a typed 400", file=out)
 
 
 def check_admin(transport, admin, env, bucket, out):
     bucket_path = "/bucket?" + urllib.parse.urlencode({"bucket": bucket})
     for method, path in MANAGEMENT_ROUTES:
-        status = transport.request(admin + path, method, token=env["USER_A"], tenant=env["TENANT_A"],
+        status = transport.request(admin + path, method, token=env["USER_A"], app=env["APP_A"],
                                    body={} if method == "POST" else None)[0]
         if status not in {401, 403}:
             raise GateFailure("user token reached an administrative handler")
-    for tenant in [None, "*", env["TENANT_B"]]:
-        status = transport.request(admin + bucket_path, token=env["ADMIN_A"], tenant=tenant)[0]
+    for app in [None, "*", env["APP_B"]]:
+        status = transport.request(admin + bucket_path, token=env["ADMIN_A"], app=app)[0]
         if status != 403:
-            raise GateFailure("admin tenant scope was not rejected")
-    successful_data(transport.request(admin + bucket_path, token=env["ADMIN_A"], tenant=env["TENANT_A"]))
+            raise GateFailure("admin app scope was not rejected")
+    successful_data(transport.request(admin + bucket_path, token=env["ADMIN_A"], app=env["APP_A"]))
     print(f"admin: user token refused on {len(MANAGEMENT_ROUTES)} routes; "
-          "missing/wildcard/foreign tenant scope refused; own-tenant bucket readable", file=out)
+          "missing/wildcard/foreign app scope refused; own-app bucket readable", file=out)
 
 
 def verify_fixture(transport, api, env, file_id, content, allowance, out):
@@ -309,7 +309,7 @@ def verify_fixture(transport, api, env, file_id, content, allowance, out):
     info = successful_data(transport.request(api + info_path, token=env["USER_A"]))
     if info.get("size") != len(content):
         raise GateFailure("owner file info does not describe the uploaded fixture")
-    identifiers = [value for value in (file_id, info.get("object_key"), env["TENANT_A"], env["TENANT_B"])
+    identifiers = [value for value in (file_id, info.get("object_key"), env["APP_A"], env["APP_B"])
                    if isinstance(value, str) and value]
     denials = 0
     for name in DENIED_PRINCIPALS:
@@ -322,7 +322,7 @@ def verify_fixture(transport, api, env, file_id, content, allowance, out):
         denied(transport.request(api + "/file", "DELETE", token=token, body=delete_body(file_id)), **check)
         denials += 4
     print(f"isolation: {denials} requests denied without data or internal identifiers "
-          "(tenant B user, other tenant A user: 403/404; anonymous: 401; x info/download/url/delete)", file=out)
+          "(app B user, other app A user: 403/404; anonymous: 401; x info/download/url/delete)", file=out)
     if allowance is None:
         print("presigned: not evaluated (no --storage-origin)", file=out)
     else:
@@ -354,7 +354,7 @@ def verify_fixture(transport, api, env, file_id, content, allowance, out):
 def run(args, environ, transport, out=None):
     out = out or sys.stdout
     if environ.get("FLARE_MEDIA_E2E_DISPOSABLE") != "1":
-        raise GateFailure("requires FLARE_MEDIA_E2E_DISPOSABLE=1 and disposable tenants/services")
+        raise GateFailure("requires FLARE_MEDIA_E2E_DISPOSABLE=1 and disposable apps/services")
     api_base = service_base(args.api_url, "API")
     admin_base = service_base(args.admin_url, "admin") if args.admin_url else None
     allowance = storage_allowance(args.storage_origin) if args.storage_origin else None
@@ -372,7 +372,7 @@ def run(args, environ, transport, out=None):
         print("admin: not evaluated (no --admin-url)", file=out)
     content = f"SEC05 disposable fixture {uuid.uuid4()}".encode()
     uploaded = successful_data(transport.request(api + "/upload-file", "POST", token=env["USER_A"], body={
-        "metadata": {"file_name": "sec05.txt", "mime_type": "text/plain", "file_size": len(content), "file_type": 0, "upload_id": "", "user_id": "spoofed-owner", "metadata": {"tenant_id": env["TENANT_B"]}},
+        "metadata": {"file_name": "sec05.txt", "mime_type": "text/plain", "file_size": len(content), "file_type": 0, "upload_id": "", "user_id": "spoofed-owner", "metadata": {"app_id": env["APP_B"]}},
         "payload": base64.b64encode(content).decode(),
     }))
     file_id = uploaded.get("file_id")
@@ -380,7 +380,7 @@ def run(args, environ, transport, out=None):
         raise GateFailure("upload failed or returned no file id")
 
     def delete_fixture():
-        # Delete only the exact file created by this invocation; never orphan-clean a tenant.
+        # Delete only the exact file created by this invocation; never orphan-clean an app.
         successful_data(transport.request(api + "/file", "DELETE", token=env["USER_A"], body=delete_body(file_id)))
 
     try:
@@ -393,7 +393,7 @@ def run(args, environ, transport, out=None):
         raise
     delete_fixture()
     scope = "management boundary" if admin_base else "public management boundary (admin not evaluated)"
-    print(f"PASS: {scope}, tenant-scoped upload-url, tenant/owner denials, authenticated upload/download; "
+    print(f"PASS: {scope}, app-scoped upload-url, app/owner denials, authenticated upload/download; "
           "owned fixture deleted", file=out)
 
 

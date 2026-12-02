@@ -28,7 +28,7 @@ pub(super) fn to_proto_file_info(
         cdn_url: metadata.client_cdn_url().to_string(),
         metadata: metadata.metadata.clone(),
         created_at: Some(to_proto_timestamp(metadata.uploaded_at)),
-        tenant: "".to_string(),
+        app: "".to_string(),
         reference_count: metadata.reference_count,
         status: metadata.status.as_str().to_string(),
         sha256: metadata.sha256.clone().unwrap_or_default(),
@@ -105,15 +105,15 @@ mod tests {
     fn file_info_drops_a_bare_key_cdn_url_but_keeps_an_absolute_one() {
         let mut metadata = MediaFileMetadata {
             file_id: "file-123".to_string(),
-            cdn_url: "tenant-a/media/documents/file-123.txt".to_string(),
+            cdn_url: "app-a/media/documents/file-123.txt".to_string(),
             ..Default::default()
         };
         assert_eq!(to_proto_file_info(&metadata).cdn_url, "");
 
-        metadata.cdn_url = "https://cdn.example.com/tenant-a/file-123.txt".to_string();
+        metadata.cdn_url = "https://cdn.example.com/app-a/file-123.txt".to_string();
         assert_eq!(
             to_proto_file_info(&metadata).cdn_url,
-            "https://cdn.example.com/tenant-a/file-123.txt"
+            "https://cdn.example.com/app-a/file-123.txt"
         );
     }
 }

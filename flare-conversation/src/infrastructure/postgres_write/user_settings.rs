@@ -9,7 +9,7 @@ pub(super) async fn update_user_settings(
 ) -> Result<crate::domain::ConversationUserSettings> {
     use crate::domain::ConversationUserSettings;
 
-    let tenant_id = required_tenant(ctx)?;
+    let app_id = required_app(ctx)?;
     let user_id = require_user_id(ctx)?;
 
     let has_patch = patch.is_pinned.is_some()
@@ -30,9 +30,9 @@ pub(super) async fn update_user_settings(
     let row = sqlx::query(
         r#"
         WITH conversation AS (
-            SELECT tenant_id, conversation_id, last_message_seq, lifecycle_state
+            SELECT app_id, conversation_id, last_message_seq, lifecycle_state
             FROM conversations
-            WHERE tenant_id = $1 AND conversation_id = $2
+            WHERE app_id = $1 AND conversation_id = $2
             FOR SHARE
         )
         UPDATE conversation_participants sp
@@ -56,7 +56,7 @@ pub(super) async fn update_user_settings(
                 LEAST($10::bigint, GREATEST(
                     c.last_message_seq,
                     (SELECT m.seq FROM messages m
-                     WHERE m.tenant_id = sp.tenant_id AND m.conversation_id = sp.conversation_id
+                     WHERE m.app_id = sp.app_id AND m.conversation_id = sp.conversation_id
                      ORDER BY m.seq DESC LIMIT 1),
                     0
                 ))
@@ -64,10 +64,10 @@ pub(super) async fn update_user_settings(
             settings_version = sp.settings_version + 1,
             updated_at = CURRENT_TIMESTAMP
         FROM conversation c
-        WHERE sp.tenant_id = $1
+        WHERE sp.app_id = $1
           AND sp.conversation_id = $2
           AND sp.user_id = $3
-          AND c.tenant_id = sp.tenant_id AND c.conversation_id = sp.conversation_id
+          AND c.app_id = sp.app_id AND c.conversation_id = sp.conversation_id
           AND NOT COALESCE(sp.is_deleted, false)
           AND ($10::bigint IS NULL OR (sp.quit_at IS NULL AND c.lifecycle_state != 'deleted'))
           AND ($4 = 0 OR sp.settings_version = $4)
@@ -76,7 +76,7 @@ pub(super) async fn update_user_settings(
                   sp.settings_version, sp.history_cleared_through_seq, sp.notify_all
         "#,
     )
-    .bind(tenant_id)
+    .bind(app_id)
     .bind(&patch.conversation_id)
     .bind(&user_id)
     .bind(patch.base_settings_version as i64)

@@ -14,8 +14,8 @@ redis = "conversation_store"
 online_ttl_seconds = 600
 presence_prefix = "presence:user"
 
-# 租户在线索引 tenant:sessions:{tenant}（SET of "{user}:{device}"）与 session:{user} 同 TTL 续期；
-# KickTenant 按它分页踢出，并向网关的撤销即断频道 `{redis.token_store.namespace}:kick` 发用户 ID
+# 应用在线索引 app:sessions:{app}（SET of "{user}:{device}"）与 session:{user} 同 TTL 续期；
+# KickApp 按它分页踢出，并向网关的撤销即断频道 `{redis.token_store.namespace}:kick` 发用户 ID
 # 让 signaling-gateway 关掉 socket。可用 FLARE_CORE_SIGNALING_ONLINE_KICK_REDIS_URL / FLARE_CORE_SIGNALING_ONLINE_KICK_CHANNEL 覆盖。
 
 # 推送通道（只走环境变量）:

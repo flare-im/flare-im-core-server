@@ -1,10 +1,10 @@
 //! 真库：`hook_executions` 里的执行证据（Ingest 写入，这里用同样的语句造行），`hook_config.get_statistics`
-//! 与 `hook_config.query_executions` 经 Administer 读回，按签名租户与 Hook 限定，计数按采样权重加权；
+//! 与 `hook_config.query_executions` 经 Administer 读回，按签名应用与 Hook 限定，计数按采样权重加权；
 //! 保留期清理分批删最旧的行。
 //!
-//! 需要 `FLARE_CORE_TENANT_TEST_DATABASE_URL`（用 `initial/schema.sql` 初始化的库）。用例标了
+//! 需要 `FLARE_CORE_APP_TEST_DATABASE_URL`（用 `initial/schema.sql` 初始化的库）。用例标了
 //! `#[ignore]`：默认的 `cargo test` 只记为 ignored，`-- --ignored` 显式运行时变量必须已设置，否则直接
-//! 失败。只写随机租户与随机名的行，结束时（含断言失败的 unwind）删除；保留期用例把自己的行写在
+//! 失败。只写随机应用与随机名的行，结束时（含断言失败的 unwind）删除；保留期用例把自己的行写在
 //! 2000 年，截止时间取 2001 年，删不到别人的行。
 
 use std::collections::HashMap;
@@ -33,7 +33,7 @@ use crate::infrastructure::postgres_read::hook_executions::PostgresHookExecution
 use crate::infrastructure::postgres_write::hook_config::PostgresHookConfigRepository;
 use crate::interface::grpc::HookServiceServer;
 
-const ENV_DATABASE_URL: &str = "FLARE_CORE_TENANT_TEST_DATABASE_URL";
+const ENV_DATABASE_URL: &str = "FLARE_CORE_APP_TEST_DATABASE_URL";
 
 fn database_url() -> String {
     std::env::var(ENV_DATABASE_URL).unwrap_or_else(|_| {
@@ -45,17 +45,17 @@ fn run_id() -> String {
     uuid::Uuid::new_v4().simple().to_string()[..12].to_string()
 }
 
-/// 删掉本用例租户的执行记录与本用例名字的 Hook 配置；`Drop` 里不能 await，另起线程与运行时。
+/// 删掉本用例应用的执行记录与本用例名字的 Hook 配置；`Drop` 里不能 await，另起线程与运行时。
 struct RowCleanup {
     url: String,
-    tenants: Vec<String>,
+    apps: Vec<String>,
     name_pattern: Option<String>,
 }
 
 impl Drop for RowCleanup {
     fn drop(&mut self) {
         let url = self.url.clone();
-        let tenants = self.tenants.clone();
+        let apps = self.apps.clone();
         let pattern = self.name_pattern.clone();
         let outcome = std::thread::spawn(move || -> Result<(), String> {
             let runtime = tokio::runtime::Builder::new_current_thread()
@@ -68,8 +68,8 @@ impl Drop for RowCleanup {
                     .connect(&url)
                     .await
                     .map_err(|e| e.to_string())?;
-                sqlx::query("DELETE FROM hook_executions WHERE tenant_id = ANY($1)")
-                    .bind(&tenants)
+                sqlx::query("DELETE FROM hook_executions WHERE app_id = ANY($1)")
+                    .bind(&apps)
                     .execute(&pool)
                     .await
                     .map_err(|e| e.to_string())?;
@@ -102,7 +102,7 @@ async fn pool(url: &str) -> Arc<PgPool> {
 }
 
 fn record(
-    tenant: &str,
+    app: &str,
     name: &str,
     outcome: HookExecutionOutcome,
     latency_ms: u64,
@@ -112,7 +112,7 @@ fn record(
 ) -> HookExecutionRecord {
     HookExecutionRecord {
         execution_id: uuid::Uuid::new_v4().to_string(),
-        tenant_id: tenant.into(),
+        app_id: app.into(),
         hook_id: format!("pre_send:{name}"),
         hook_type: "pre_send".into(),
         hook_name: name.into(),
@@ -132,7 +132,7 @@ async fn insert(pool: &PgPool, records: &[HookExecutionRecord]) -> u64 {
     for record in records {
         written += sqlx::query(
             "INSERT INTO hook_executions (
-                 execution_id, hook_id, hook_name, hook_type, tenant_id, message_id, request_id,
+                 execution_id, hook_id, hook_name, hook_type, app_id, message_id, request_id,
                  trace_id, success, latency_ms, error_code, error_message, executed_at,
                  sample_weight)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
@@ -142,7 +142,7 @@ async fn insert(pool: &PgPool, records: &[HookExecutionRecord]) -> u64 {
         .bind(record.hook_id())
         .bind(&record.hook_name)
         .bind(&record.hook_type)
-        .bind(&record.tenant_id)
+        .bind(&record.app_id)
         .bind(&record.message_id)
         .bind(&record.request_id)
         .bind(&record.trace_id)
@@ -160,27 +160,27 @@ async fn insert(pool: &PgPool, records: &[HookExecutionRecord]) -> u64 {
     written
 }
 
-fn scope(tenant: &str, name: &str) -> HookExecutionScope {
+fn scope(app: &str, name: &str) -> HookExecutionScope {
     HookExecutionScope {
-        tenant_id: Some(tenant.into()),
+        app_id: Some(app.into()),
         hook_type: "pre_send".into(),
         hook_name: name.into(),
         hook_id: format!("pre_send:{name}"),
     }
 }
 
-/// 统计按租户与 Hook 限定、按 `sample_weight` 加权（失败、拒绝、成功、熔断短路
-/// 各自计数，耗时不含熔断短路，p99 加权）；查询从新到旧、按消息号与只看成功过滤；别的租户同名
+/// 统计按应用与 Hook 限定、按 `sample_weight` 加权（失败、拒绝、成功、熔断短路
+/// 各自计数，耗时不含熔断短路，p99 加权）；查询从新到旧、按消息号与只看成功过滤；别的应用同名
 /// Hook 的行不进统计也查不到。
 #[tokio::test]
-#[ignore = "requires FLARE_CORE_TENANT_TEST_DATABASE_URL pointing at a database initialised with initial/schema.sql"]
-async fn the_repository_reads_weighted_tenant_scoped_statistics() {
+#[ignore = "requires FLARE_CORE_APP_TEST_DATABASE_URL pointing at a database initialised with initial/schema.sql"]
+async fn the_repository_reads_weighted_app_scoped_statistics() {
     let url = database_url();
     let run = run_id();
-    let (tenant, other) = (format!("r75a-{run}"), format!("r75a-o-{run}"));
+    let (app, other) = (format!("r75a-{run}"), format!("r75a-o-{run}"));
     let _cleanup = RowCleanup {
         url: url.clone(),
-        tenants: vec![tenant.clone(), other.clone()],
+        apps: vec![app.clone(), other.clone()],
         name_pattern: None,
     };
     let pool = pool(&url).await;
@@ -192,7 +192,7 @@ async fn the_repository_reads_weighted_tenant_scoped_statistics() {
     };
     let records = vec![
         record(
-            &tenant,
+            &app,
             "dlp",
             HookExecutionOutcome::TimedOut,
             100,
@@ -201,7 +201,7 @@ async fn the_repository_reads_weighted_tenant_scoped_statistics() {
             "m1",
         ),
         record(
-            &tenant,
+            &app,
             "dlp",
             HookExecutionOutcome::TimedOut,
             200,
@@ -210,7 +210,7 @@ async fn the_repository_reads_weighted_tenant_scoped_statistics() {
             "m2",
         ),
         record(
-            &tenant,
+            &app,
             "dlp",
             HookExecutionOutcome::TimedOut,
             300,
@@ -219,7 +219,7 @@ async fn the_repository_reads_weighted_tenant_scoped_statistics() {
             "m3",
         ),
         record(
-            &tenant,
+            &app,
             "dlp",
             HookExecutionOutcome::Allowed,
             10,
@@ -228,7 +228,7 @@ async fn the_repository_reads_weighted_tenant_scoped_statistics() {
             "m4",
         ),
         record(
-            &tenant,
+            &app,
             "dlp",
             HookExecutionOutcome::Allowed,
             10,
@@ -236,9 +236,9 @@ async fn the_repository_reads_weighted_tenant_scoped_statistics() {
             at(5),
             "m5",
         ),
-        record(&tenant, "dlp", rejected, 20, 1, at(6), "m6"),
+        record(&app, "dlp", rejected, 20, 1, at(6), "m6"),
         record(
-            &tenant,
+            &app,
             "dlp",
             HookExecutionOutcome::CircuitOpen,
             0,
@@ -247,7 +247,7 @@ async fn the_repository_reads_weighted_tenant_scoped_statistics() {
             "m7",
         ),
         record(
-            &tenant,
+            &app,
             "other-hook",
             HookExecutionOutcome::TimedOut,
             900,
@@ -274,7 +274,7 @@ async fn the_repository_reads_weighted_tenant_scoped_statistics() {
         to: SystemTime::now() + Duration::from_secs(1),
     };
     let stats = repository
-        .statistics(&scope(&tenant, "dlp"), &range)
+        .statistics(&scope(&app, "dlp"), &range)
         .await
         .unwrap();
     assert_eq!(stats.total_executions, 34);
@@ -301,13 +301,13 @@ async fn the_repository_reads_weighted_tenant_scoped_statistics() {
         to: at(3),
     };
     let stats = repository
-        .statistics(&scope(&tenant, "dlp"), &early)
+        .statistics(&scope(&app, "dlp"), &early)
         .await
         .unwrap();
     assert_eq!(stats.total_executions, 2);
 
     let filter = |message_id: Option<&str>, success_only: bool, limit: u32| HookExecutionFilter {
-        scope: scope(&tenant, "dlp"),
+        scope: scope(&app, "dlp"),
         range,
         message_id: message_id.map(str::to_string),
         success_only,
@@ -336,7 +336,7 @@ async fn the_repository_reads_weighted_tenant_scoped_statistics() {
         .unwrap();
     assert_eq!(one.len(), 1);
     assert_eq!(one[0].latency_ms, Some(200));
-    // 别的租户的同名 Hook 不出现。
+    // 别的应用的同名 Hook 不出现。
     assert!(
         repository
             .query(&filter(Some("m9"), false, 100))
@@ -353,14 +353,14 @@ async fn the_repository_reads_weighted_tenant_scoped_statistics() {
 
 /// 保留期清理按执行时间从旧到新分批删，只删早于截止时间的行。
 #[tokio::test]
-#[ignore = "requires FLARE_CORE_TENANT_TEST_DATABASE_URL pointing at a database initialised with initial/schema.sql"]
+#[ignore = "requires FLARE_CORE_APP_TEST_DATABASE_URL pointing at a database initialised with initial/schema.sql"]
 async fn the_retention_sweep_deletes_only_expired_rows_in_batches() {
     let url = database_url();
     let run = run_id();
-    let tenant = format!("r75a-ret-{run}");
+    let app = format!("r75a-ret-{run}");
     let _cleanup = RowCleanup {
         url: url.clone(),
-        tenants: vec![tenant.clone()],
+        apps: vec![app.clone()],
         name_pattern: None,
     };
     let pool = pool(&url).await;
@@ -369,7 +369,7 @@ async fn the_retention_sweep_deletes_only_expired_rows_in_batches() {
     let mut records: Vec<_> = (0..20)
         .map(|i| {
             record(
-                &tenant,
+                &app,
                 "dlp",
                 HookExecutionOutcome::TimedOut,
                 1,
@@ -380,7 +380,7 @@ async fn the_retention_sweep_deletes_only_expired_rows_in_batches() {
         })
         .collect();
     records.push(record(
-        &tenant,
+        &app,
         "dlp",
         HookExecutionOutcome::TimedOut,
         1,
@@ -397,9 +397,9 @@ async fn the_retention_sweep_deletes_only_expired_rows_in_batches() {
         2
     );
     let left: Vec<String> = sqlx::query_scalar(
-        "SELECT message_id FROM hook_executions WHERE tenant_id = $1 ORDER BY executed_at",
+        "SELECT message_id FROM hook_executions WHERE app_id = $1 ORDER BY executed_at",
     )
-    .bind(&tenant)
+    .bind(&app)
     .fetch_all(pool.as_ref())
     .await
     .unwrap();
@@ -421,16 +421,16 @@ async fn the_retention_sweep_deletes_only_expired_rows_in_batches() {
         repository.delete_executed_before(cutoff, 10).await.unwrap(),
         0
     );
-    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM hook_executions WHERE tenant_id = $1")
-        .bind(&tenant)
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM hook_executions WHERE app_id = $1")
+        .bind(&app)
         .fetch_one(pool.as_ref())
         .await
         .unwrap();
     assert_eq!(left, 1);
 }
 
-fn employee(tenant: &str) -> HookAdministrator {
-    super::administer::test_employee("employee-r75a", tenant, "request-r75a")
+fn employee(app: &str) -> HookAdministrator {
+    super::administer::test_employee("employee-r75a", app, "request-r75a")
 }
 
 fn generic(operation: &str, type_name: &str, value: Vec<u8>) -> GenericRequest {
@@ -448,7 +448,7 @@ fn generic(operation: &str, type_name: &str, value: Vec<u8>) -> GenericRequest {
 /// 应用 Hook 经 Administer 建不出来（H3），直接写行。
 async fn seed(
     repository: &PostgresHookConfigRepository,
-    tenant: &str,
+    app: &str,
     name: &str,
     endpoint: &str,
 ) -> String {
@@ -460,7 +460,7 @@ async fn seed(
         timeout_ms: 2000,
         require_success: true,
         selector: HookSelectorConfig {
-            tenants: vec![tenant.into()],
+            apps: vec![app.into()],
             ..Default::default()
         },
         transport: HookTransportConfig::Webhook {
@@ -471,7 +471,7 @@ async fn seed(
         metadata: Default::default(),
     };
     repository
-        .save(Some(tenant), "pre_send", &item, None)
+        .save(Some(app), "pre_send", &item, None)
         .await
         .unwrap()
         .to_string()
@@ -479,7 +479,7 @@ async fn seed(
 
 async fn statistics(
     governance: &HookServiceServer,
-    tenant: &str,
+    app: &str,
     hook_id: &str,
 ) -> Result<HookStatistics, tonic::Status> {
     let request = GetHookStatisticsRequest {
@@ -493,7 +493,7 @@ async fn statistics(
             "GetHookStatisticsRequest",
             request.encode_to_vec(),
         ),
-        &employee(tenant),
+        &employee(app),
     )
     .await?
     .into_inner();
@@ -507,7 +507,7 @@ async fn statistics(
 
 async fn executions(
     governance: &HookServiceServer,
-    tenant: &str,
+    app: &str,
     hook_id: &str,
     message_id: &str,
     success_only: bool,
@@ -533,7 +533,7 @@ async fn executions(
             "QueryHookExecutionsRequest",
             request.encode_to_vec(),
         ),
-        &employee(tenant),
+        &employee(app),
     )
     .await
     .unwrap()
@@ -541,18 +541,18 @@ async fn executions(
     QueryHookExecutionsResponse::decode(response.payload.unwrap().value.as_slice()).unwrap()
 }
 
-/// 两个租户各经 Administer 登记一条同名 PreSend Hook，执行记录写在各自名下；员工经 Administer 读到的
-/// 统计与执行记录只是本租户这条 Hook 的，读别的租户的 Hook 被拒。
+/// 两个应用各经 Administer 登记一条同名 PreSend Hook，执行记录写在各自名下；员工经 Administer 读到的
+/// 统计与执行记录只是本应用这条 Hook 的，读别的应用的 Hook 被拒。
 #[tokio::test]
-#[ignore = "requires FLARE_CORE_TENANT_TEST_DATABASE_URL pointing at a database initialised with initial/schema.sql"]
-async fn administer_reads_the_recorded_executions_of_its_own_tenant() {
+#[ignore = "requires FLARE_CORE_APP_TEST_DATABASE_URL pointing at a database initialised with initial/schema.sql"]
+async fn administer_reads_the_recorded_executions_of_its_own_app() {
     let url = database_url();
     let run = run_id();
-    let (tenant_a, tenant_b) = (format!("r75a-a{run}"), format!("r75a-b{run}"));
+    let (app_a, app_b) = (format!("r75a-a{run}"), format!("r75a-b{run}"));
     let name = format!("r75a-dlp-{run}");
     let _cleanup = RowCleanup {
         url: url.clone(),
-        tenants: vec![tenant_a.clone(), tenant_b.clone()],
+        apps: vec![app_a.clone(), app_b.clone()],
         name_pattern: Some(format!("r75a-%{run}")),
     };
     let config_repository = Arc::new(PostgresHookConfigRepository::new(&url).await.unwrap());
@@ -565,14 +565,14 @@ async fn administer_reads_the_recorded_executions_of_its_own_tenant() {
 
     let hook_a = seed(
         &config_repository,
-        &tenant_a,
+        &app_a,
         &name,
         "https://a.example.com/hook",
     )
     .await;
     let hook_b = seed(
         &config_repository,
-        &tenant_b,
+        &app_b,
         &name,
         "https://b.example.com/hook",
     )
@@ -592,7 +592,7 @@ async fn administer_reads_the_recorded_executions_of_its_own_tenant() {
         &[
             of(
                 record(
-                    &tenant_a,
+                    &app_a,
                     &name,
                     HookExecutionOutcome::Allowed,
                     10,
@@ -603,12 +603,12 @@ async fn administer_reads_the_recorded_executions_of_its_own_tenant() {
                 &hook_a,
             ),
             of(
-                record(&tenant_a, &name, a_failed, 20, 1, now, &format!("{run}-a1")),
+                record(&app_a, &name, a_failed, 20, 1, now, &format!("{run}-a1")),
                 &hook_a,
             ),
             of(
                 record(
-                    &tenant_b,
+                    &app_b,
                     &name,
                     HookExecutionOutcome::TimedOut,
                     30,
@@ -620,7 +620,7 @@ async fn administer_reads_the_recorded_executions_of_its_own_tenant() {
             ),
             of(
                 record(
-                    &tenant_a,
+                    &app_a,
                     &name,
                     HookExecutionOutcome::CircuitOpen,
                     0,
@@ -634,7 +634,7 @@ async fn administer_reads_the_recorded_executions_of_its_own_tenant() {
     )
     .await;
 
-    let stats = statistics(&governance, &tenant_a, &hook_a).await.unwrap();
+    let stats = statistics(&governance, &app_a, &hook_a).await.unwrap();
     assert_eq!(stats.total_executions, 2);
     assert_eq!(stats.success_count, 1);
     assert_eq!(stats.failure_count, 1);
@@ -646,7 +646,7 @@ async fn administer_reads_the_recorded_executions_of_its_own_tenant() {
         stats.error_count_by_code,
         HashMap::from([("SERVICE_UNAVAILABLE".to_string(), 1)])
     );
-    let page = executions(&governance, &tenant_a, &hook_a, "", false, 10).await;
+    let page = executions(&governance, &app_a, &hook_a, "", false, 10).await;
     assert_eq!(page.executions.len(), 2);
 
     // 时间超出 9999 年末（换算时间戳会 panic 的值）：两个读接口都回 INVALID_ARGUMENT。
@@ -678,7 +678,7 @@ async fn administer_reads_the_recorded_executions_of_its_own_tenant() {
         let status = dispatch_hook_administer(
             &governance,
             generic(operation, type_name, payload),
-            &employee(&tenant_a),
+            &employee(&app_a),
         )
         .await
         .unwrap_err();
@@ -689,8 +689,8 @@ async fn administer_reads_the_recorded_executions_of_its_own_tenant() {
         );
     }
 
-    // 员工读不到别的租户的 Hook。
-    let status = statistics(&governance, &tenant_a, &hook_b)
+    // 员工读不到别的应用的 Hook。
+    let status = statistics(&governance, &app_a, &hook_b)
         .await
         .unwrap_err();
     assert_eq!(status.code(), tonic::Code::PermissionDenied, "{status:?}");
@@ -699,7 +699,7 @@ async fn administer_reads_the_recorded_executions_of_its_own_tenant() {
     let rows = HookQueryHandler::new(Arc::clone(&execution_repository))
         .executions(&HookExecutionFilter {
             scope: HookExecutionScope {
-                tenant_id: Some(tenant_b.clone()),
+                app_id: Some(app_b.clone()),
                 hook_type: "pre_send".into(),
                 hook_name: name.clone(),
                 hook_id: hook_b.clone(),

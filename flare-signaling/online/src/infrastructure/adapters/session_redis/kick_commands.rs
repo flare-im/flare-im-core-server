@@ -80,7 +80,7 @@ impl RedisConversationRepository {
     async fn confirm_target(&self, id: &str, t: &Target) -> Result<()> {
         let mut kick = ConnectionManager::new(self.kick_client.as_ref().clone()).await?;
         let receipt_key = format!("{}:receipt:{id}", self.settings.kick_channel);
-        let signal = serde_json::json!({"tenant_id":t.app,"user_id":t.user,"device_id":t.record.device_id,"connection_id":t.record.connection_id,"reason":t.reason,"command_id":id,"target_gateway":t.record.gateway_id});
+        let signal = serde_json::json!({"app_id":t.app,"user_id":t.user,"device_id":t.record.device_id,"connection_id":t.record.connection_id,"reason":t.reason,"command_id":id,"target_gateway":t.record.gateway_id});
         let _: i64 = kick
             .publish(
                 &self.settings.kick_channel,
@@ -94,11 +94,11 @@ impl RedisConversationRepository {
                 let mut conn = self.connection().await?;
                 let _: Option<String> = redis::Script::new(REMOVE_FOR_KICK)
                     .key(Self::connection_key(&t.app, &t.user))
-                    .key(Self::tenant_sessions_key(&t.app))
+                    .key(Self::app_sessions_key(&t.app))
                     .key(gateway_conns_key(&t.record.gateway_id))
                     .arg(&t.record.conversation_id)
                     .arg(&t.app)
-                    .arg(tenant_session_member_prefix(&t.user))
+                    .arg(app_session_member_prefix(&t.user))
                     .arg(&t.record.connection_id)
                     .arg(gateway_member(&t.app, &t.user, &t.record.conversation_id))
                     .invoke_async(&mut conn)

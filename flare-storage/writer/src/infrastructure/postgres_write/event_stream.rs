@@ -45,7 +45,7 @@ fn db_error(operation: &str, err: sqlx::Error) -> FlareError {
     map_infra_error(err, ErrorCode::DatabaseError, operation)
 }
 
-/// 同一 `(tenant_id, conversation_id, seq)` 上已有一行时，它与本次要写的行的关系。
+/// 同一 `(app_id, conversation_id, seq)` 上已有一行时，它与本次要写的行的关系。
 ///
 /// 除 [`ExistingEvent::Conflict`] 外都按重投接受（保留已有行，不覆盖）：
 ///
@@ -140,8 +140,8 @@ fn event_stream_conflict(row: &EventStreamInsertRow, existing_event_type: i32) -
     flare_im_server_runtime::flare_err!(
         ErrorCode::HttpConflict,
         format!(
-            "event stream conflict tenant_id={} conversation_id={} seq={} existing_type={} new_type={}",
-            row.tenant_id, row.conversation_id, row.seq, existing_event_type, row.event_type
+            "event stream conflict app_id={} conversation_id={} seq={} existing_type={} new_type={}",
+            row.app_id, row.conversation_id, row.seq, existing_event_type, row.event_type
         )
     )
 }
@@ -183,7 +183,7 @@ const EVENT_STREAM_BATCH_SIZE: usize = 500;
 /// 是它的逆，两侧的往返由 `tests/event_codec_contract.rs` 钉住。
 #[derive(Debug, Clone)]
 pub struct EventStreamInsertRow {
-    pub tenant_id: String,
+    pub app_id: String,
     pub conversation_id: String,
     pub seq: i64,
     /// proto `flare.common.v1.EventType` 的取值。
@@ -201,7 +201,7 @@ pub struct EventStreamInsertRow {
 impl EventStreamInsertRow {
     fn key(&self) -> (String, String, i64) {
         (
-            self.tenant_id.clone(),
+            self.app_id.clone(),
             self.conversation_id.clone(),
             self.seq,
         )
@@ -212,7 +212,7 @@ impl EventStreamInsertRow {
 pub fn event_to_insert_row(
     event: &crate::domain::aggregate::Event,
 ) -> Result<Option<EventStreamInsertRow>> {
-    let tenant_id = event.tenant_id.clone();
+    let app_id = event.app_id.clone();
     let proto_ev = crate::infrastructure::mapping::proto::event_to_proto(event);
     let conversation_id = proto_ev.conversation_id.clone();
     if conversation_id.is_empty() {
@@ -233,7 +233,7 @@ pub fn event_to_insert_row(
         .unwrap_or_default();
 
     Ok(Some(EventStreamInsertRow {
-        tenant_id,
+        app_id,
         conversation_id,
         seq: proto_ev.conversation_seq as i64,
         event_type: proto_ev.r#type,
@@ -255,7 +255,7 @@ impl PostgresEventStreamStore {
         Self { pool }
     }
 
-    /// 同一 `(tenant_id, conversation_id, seq)` 上已有行的类型号与载荷。
+    /// 同一 `(app_id, conversation_id, seq)` 上已有行的类型号与载荷。
     async fn load_existing_event(
         &self,
         row: &EventStreamInsertRow,
@@ -263,11 +263,11 @@ impl PostgresEventStreamStore {
         let existing = sqlx::query(
             r#"
             SELECT event_type, payload FROM events
-            WHERE tenant_id = $1 AND conversation_id = $2 AND seq = $3
+            WHERE app_id = $1 AND conversation_id = $2 AND seq = $3
             LIMIT 1
             "#,
         )
-        .bind(&row.tenant_id)
+        .bind(&row.app_id)
         .bind(&row.conversation_id)
         .bind(row.seq)
         .fetch_optional(&self.pool)
@@ -299,13 +299,13 @@ impl PostgresEventStreamStore {
         match verdict {
             ExistingEvent::Identical => {}
             ExistingEvent::SameContent => debug!(
-                tenant_id = %row.tenant_id,
+                app_id = %row.app_id,
                 conversation_id = %row.conversation_id,
                 seq = row.seq,
                 "event stream redelivery with re-encoded payload; keeping the existing row"
             ),
             ExistingEvent::LegacyTypeTag | ExistingEvent::SameMessage => warn!(
-                tenant_id = %row.tenant_id,
+                app_id = %row.app_id,
                 conversation_id = %row.conversation_id,
                 seq = row.seq,
                 existing_type = existing_event_type,
@@ -337,13 +337,13 @@ impl PostgresEventStreamStore {
         let mut query: QueryBuilder<Postgres> = QueryBuilder::new(
             r#"
             INSERT INTO events (
-                tenant_id, conversation_id, seq, event_type, created_at, operator_id, request_id, event_seq, payload
+                app_id, conversation_id, seq, event_type, created_at, operator_id, request_id, event_seq, payload
             )
             "#,
         );
 
         query.push_values(rows, |mut b, row| {
-            b.push_bind(&row.tenant_id);
+            b.push_bind(&row.app_id);
             b.push_bind(&row.conversation_id);
             b.push_bind(row.seq);
             b.push_bind(row.event_type);
@@ -354,7 +354,7 @@ impl PostgresEventStreamStore {
             b.push_bind(&row.payload);
         });
         query.push(
-            " ON CONFLICT (tenant_id, conversation_id, seq) DO NOTHING RETURNING tenant_id, conversation_id, seq",
+            " ON CONFLICT (app_id, conversation_id, seq) DO NOTHING RETURNING app_id, conversation_id, seq",
         );
 
         let inserted: Vec<(String, String, i64)> = query
@@ -375,7 +375,7 @@ impl PostgresEventStreamStore {
 }
 
 impl EventStreamRepository for PostgresEventStreamStore {
-    #[instrument(skip(self, event), fields(tenant_id = %event.tenant_id, conversation_id = %event.conversation_id, seq = %event.seq))]
+    #[instrument(skip(self, event), fields(app_id = %event.app_id, conversation_id = %event.conversation_id, seq = %event.seq))]
     async fn append_event_to_stream(
         &self,
         ctx: &Ctx,
@@ -389,13 +389,13 @@ impl EventStreamRepository for PostgresEventStreamStore {
         let insert_result = sqlx::query(
             r#"
             INSERT INTO events (
-                tenant_id, conversation_id, seq, event_type, created_at, operator_id, request_id, event_seq, payload
+                app_id, conversation_id, seq, event_type, created_at, operator_id, request_id, event_seq, payload
             )
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-            ON CONFLICT (tenant_id, conversation_id, seq) DO NOTHING
+            ON CONFLICT (app_id, conversation_id, seq) DO NOTHING
             "#,
         )
-        .bind(&row.tenant_id)
+        .bind(&row.app_id)
         .bind(&row.conversation_id)
         .bind(row.seq)
         .bind(row.event_type)
@@ -443,8 +443,8 @@ impl EventStreamRepository for PostgresEventStreamStore {
                     == ExistingEvent::Conflict
             {
                 return Err(flare_im_server_runtime::error::FlareError::system(format!(
-                    "event stream batch contains conflicting duplicate tenant_id={} conversation_id={} seq={}",
-                    row.tenant_id, row.conversation_id, row.seq
+                    "event stream batch contains conflicting duplicate app_id={} conversation_id={} seq={}",
+                    row.app_id, row.conversation_id, row.seq
                 )));
             }
         }
@@ -456,7 +456,7 @@ impl EventStreamRepository for PostgresEventStreamStore {
         Ok(())
     }
 
-    #[instrument(skip(self, event), fields(tenant_id = %event.tenant_id, conversation_id = %event.conversation_id, seq = %event.seq))]
+    #[instrument(skip(self, event), fields(app_id = %event.app_id, conversation_id = %event.conversation_id, seq = %event.seq))]
     async fn match_stored_event(
         &self,
         ctx: &Ctx,
@@ -493,7 +493,7 @@ mod tests {
 
     fn operation_event(r#type: EventType, payload: EventPayload) -> Event {
         Event {
-            tenant_id: "tenant-a".to_string(),
+            app_id: "app-a".to_string(),
             conversation_id: "conv-a".to_string(),
             seq: 42,
             r#type,
@@ -638,7 +638,7 @@ mod tests {
         let scheduled = operation_event(
             EventType::MessageBurnScheduled,
             EventPayload::BurnScheduled(BurnScheduledPayload {
-                tenant_id: "tenant-a".to_string(),
+                app_id: "app-a".to_string(),
                 conversation_id: "conv-a".to_string(),
                 message_id: "m1".to_string(),
                 server_id: "m1".to_string(),
@@ -692,7 +692,7 @@ mod tests {
                 )),
             }),
             extra: [
-                ("tenant_id", "tenant-a"),
+                ("app_id", "app-a"),
                 ("business_type", "chat"),
                 ("source_app", "web"),
                 ("trace", "t-1"),
@@ -703,7 +703,7 @@ mod tests {
             ..Default::default()
         };
         Event {
-            tenant_id: "tenant-a".to_string(),
+            app_id: "app-a".to_string(),
             conversation_id: "conv-a".to_string(),
             seq: 42,
             r#type: EventType::Message,
@@ -920,7 +920,7 @@ mod tests {
 
         let other_metadata = with_metadata(&|m| {
             m.attributes
-                .insert("x-tenant-id".to_string(), "tenant-a ".to_string());
+                .insert("x-app-id".to_string(), "app-a ".to_string());
             m.sender_name = "Alice".to_string();
         });
         assert_eq!(

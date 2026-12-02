@@ -190,7 +190,7 @@ pub(super) fn disposition_label(disposition: PushDisposition) -> &'static str {
 /// 正常路由与设备交接各产出一次——靠它在落盘前去重，设备上才不会为同一条消息响两声。
 /// 各段之间用 0 字节分隔，("a", "bc") 与 ("ab", "c") 不会撞；处置与 seq 取十进制文本。
 pub(super) fn offline_idempotency_key(
-    tenant_id: &str,
+    app_id: &str,
     user_id: &str,
     device_id: &str,
     collapse_key: &str,
@@ -205,7 +205,7 @@ pub(super) fn offline_idempotency_key(
     let conversation_seq = conversation_seq.to_string();
     let mut hasher = Sha256::new();
     for part in [
-        tenant_id,
+        app_id,
         user_id,
         device_id,
         collapse_key,
@@ -226,7 +226,7 @@ pub(super) fn offline_idempotency_key(
 
 /// 一条离线任务里与目标设备无关的部分：同一个用户的每台设备各发一条，内容相同。
 pub(super) struct OfflineTaskSpec<'a> {
-    pub(super) tenant_id: &'a str,
+    pub(super) app_id: &'a str,
     pub(super) user_id: &'a str,
     pub(super) conversation_id: &'a str,
     /// 任务的消息标识（事件路径上是事件标识）。
@@ -293,7 +293,7 @@ pub(super) fn offline_task_shaped(
     let collapse_key = if spec.conversation_id.trim().is_empty() {
         String::new()
     } else {
-        conversation_collapse_key(spec.tenant_id, spec.conversation_id)
+        conversation_collapse_key(spec.app_id, spec.conversation_id)
     };
     let disposition = shape.disposition;
     let alert_message_id = if spec.alert_message_id.is_empty() {
@@ -307,7 +307,7 @@ pub(super) fn offline_task_shaped(
         // Worker 与回执按它记推送决策链，三者与路由记的是同一条链。
         message_id: alert_message_id.to_string(),
         conversation_id: spec.conversation_id.to_string(),
-        tenant_id: spec.tenant_id.to_string(),
+        app_id: spec.app_id.to_string(),
         priority: spec.priority,
         expire_at: spec
             .expire_at
@@ -318,7 +318,7 @@ pub(super) fn offline_task_shaped(
         payload_kind: spec.payload_kind,
         device_id: device_id.to_string(),
         idempotency_key: offline_idempotency_key(
-            spec.tenant_id,
+            spec.app_id,
             spec.user_id,
             device_id,
             &collapse_key,

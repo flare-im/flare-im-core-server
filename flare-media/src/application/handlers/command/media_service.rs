@@ -131,7 +131,7 @@ mod public_avatar;
 mod reclaim;
 mod references;
 mod storage;
-mod tenant;
+mod app;
 #[cfg(test)]
 mod tests;
 mod upload_session;

@@ -61,29 +61,29 @@ impl ConversationReadGrpcPool {
         )
     }
 
-    /// 以网关服务身份读某租户的会话成员：签 Service 身份，元数据也只写这个服务身份（服务不是
+    /// 以网关服务身份读某应用的会话成员：签 Service 身份，元数据也只写这个服务身份（服务不是
     /// 哪个用户）。
     fn fanout_read_request<T>(
         &self,
         payload: T,
-        tenant_id: Option<&str>,
+        app_id: Option<&str>,
     ) -> Result<tonic::Request<T>> {
         use flare_im_server_runtime::context::{ActorContext, ActorType, Context};
 
-        let tenant_id = tenant_id
-            .filter(|tenant| !tenant.is_empty())
+        let app_id = app_id
+            .filter(|app| !app.is_empty())
             .ok_or_else(|| {
-                ErrorBuilder::new(ErrorCode::PermissionDenied, "read fan-out needs a tenant")
+                ErrorBuilder::new(ErrorCode::PermissionDenied, "read fan-out needs an app")
                     .build_error()
             })?;
         let actor_id = get_service_name(ACCESS_GATEWAY);
         let ctx = Context::root()
-            .with_tenant_id(tenant_id)
+            .with_app_id(app_id)
             .with_actor(ActorContext::new(&actor_id).with_type(ActorType::Service));
         let token = flare_im_core_service_kit::signed_read::sign_service_read(
             &self.signer,
             &actor_id,
-            tenant_id,
+            app_id,
             ctx.request_id(),
         )?;
         let mut request = flare_im_server_runtime::client::request_with_context(payload, &ctx);
@@ -121,7 +121,7 @@ impl ConversationReadGrpcPool {
     ///
     /// 读扩散广播投递无具体用户身份（DeliverToConversation 的 ctx 无 user_id），而会话服务的
     /// 成员列表默认要求"调用者须为成员"。这里以**网关的 Service 身份**签名调用，会话服务对
-    /// Service/System actor 跳过成员鉴权（仅按 tenant + conversation 范围读取），保留 tenant 作用域。
+    /// Service/System actor 跳过成员鉴权（仅按 app + conversation 范围读取），保留 app 作用域。
     pub async fn list_participants(
         &self,
         tx: &flare_im_core_contracts::Ctx,
@@ -141,7 +141,7 @@ impl ConversationReadGrpcPool {
                     include_removed: false,
                     ext: Default::default(),
                 },
-                tx.tenant_id(),
+                tx.app_id(),
             )?;
             let resp = client
                 .list_conversation_participants(req)
@@ -241,7 +241,7 @@ mod tests {
     fn fanout_member_reads_are_signed_as_the_gateway_service() {
         let (signer, verifier) = keys();
         let pool = ConversationReadGrpcPool::new(signer, Default::default());
-        let request = pool.fanout_read_request((), Some("tenant-a")).unwrap();
+        let request = pool.fanout_read_request((), Some("app-a")).unwrap();
         let ctx = verify_signed_context_metadata(request.metadata(), &verifier).unwrap();
         let claims = ctx
             .get_data::<VerifiedContext>()
@@ -249,10 +249,10 @@ mod tests {
             .unwrap();
         assert_eq!(claims.actor_type, SignedActorType::Service);
         assert_eq!(claims.actor_id, get_service_name(ACCESS_GATEWAY));
-        assert_eq!(claims.tenant_id, "tenant-a");
+        assert_eq!(claims.app_id, "app-a");
         let metadata = request.metadata();
         assert!(metadata.get("x-user-id").is_none());
-        assert_eq!(metadata.get("x-tenant-id").unwrap(), "tenant-a");
+        assert_eq!(metadata.get("x-app-id").unwrap(), "app-a");
         assert_eq!(metadata.get("x-actor-type").unwrap(), "2");
         assert_eq!(
             metadata.get("x-actor-id").unwrap().to_str().unwrap(),

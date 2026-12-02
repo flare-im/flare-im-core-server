@@ -24,7 +24,7 @@ where
         ctx.repo
             .record_message_read(
                 ctx.ctx,
-                ctx.tenant_id,
+                ctx.app_id,
                 msg_id.as_str(),
                 read.user_id.as_str(),
             )
@@ -36,7 +36,7 @@ where
             ctx.repo
                 .schedule_message_burn_after_read(
                     ctx.ctx,
-                    ctx.tenant_id,
+                    ctx.app_id,
                     msg_id.as_str(),
                     Some(read.user_id.as_str()),
                     first_read_at,
@@ -47,7 +47,7 @@ where
                 })?;
         }
         ctx.repo
-            .append_event(ctx.ctx, ctx.tenant_id, msg_id.as_str(), event)
+            .append_event(ctx.ctx, ctx.app_id, msg_id.as_str(), event)
             .await
             .map_err(|e| {
                 map_infra_error(e, ErrorCode::DatabaseError, "Database operation failed")
@@ -86,7 +86,7 @@ mod tests {
         async fn record_message_read(
             &self,
             _ctx: &flare_im_core_contracts::Ctx,
-            _tenant_id: &str,
+            _app_id: &str,
             _message_id: &str,
             _user_id: &str,
         ) -> AnyhowResult<()> {
@@ -96,7 +96,7 @@ mod tests {
         async fn append_event(
             &self,
             _ctx: &flare_im_core_contracts::Ctx,
-            _tenant_id: &str,
+            _app_id: &str,
             _message_id: &str,
             _event: &Event,
         ) -> AnyhowResult<()> {
@@ -127,12 +127,12 @@ mod tests {
     }
 
     fn test_ctx() -> flare_im_core_contracts::Ctx {
-        Arc::new(Context::with_request_id("req-read-stream-test").with_tenant_id("tenant-a"))
+        Arc::new(Context::with_request_id("req-read-stream-test").with_app_id("app-a"))
     }
 
     fn read_event(read: ReadPayload) -> Event {
         Event {
-            tenant_id: "tenant-a".to_string(),
+            app_id: "app-a".to_string(),
             conversation_id: "conversation-a".to_string(),
             seq: 8,
             r#type: EventType::ReadReceipt,
@@ -153,7 +153,7 @@ mod tests {
             repo: &repo,
             stream: Some(&stream),
             ctx: &runtime_ctx,
-            tenant_id: "tenant-a",
+            app_id: "app-a",
             conversation_id: "conversation-a",
         };
         let read = ReadPayload {
@@ -191,7 +191,7 @@ mod tests {
             ) -> AnyhowResult<()> {
                 Err(flare_im_server_runtime::flare_err!(
                     ErrorCode::HttpConflict,
-                    "event stream conflict tenant_id=tenant-a conversation_id=conversation-a seq=8 existing_type=8 new_type=10"
+                    "event stream conflict app_id=app-a conversation_id=conversation-a seq=8 existing_type=8 new_type=10"
                 ))
             }
 
@@ -211,7 +211,7 @@ mod tests {
             repo: &repo,
             stream: Some(&stream),
             ctx: &runtime_ctx,
-            tenant_id: "tenant-a",
+            app_id: "app-a",
             conversation_id: "conversation-a",
         };
         let read = ReadPayload {

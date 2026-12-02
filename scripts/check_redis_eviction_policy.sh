@@ -55,7 +55,7 @@ done < <(find "$ROOT/release" "$ROOT/deploy" -name 'docker-compose*.yml' -not -p
 
 if [ "$bad" = 1 ]; then
   echo "" >&2
-  echo "seq 高水位键(seq:<tenant>:<conversation>)没有 TTL,必须免于淘汰。" >&2
+  echo "seq 高水位键(seq:<app>:<conversation>)没有 TTL,必须免于淘汰。" >&2
   echo "Redis 用 volatile-lru;Dragonfly 不要开 --cache_mode(默认 noeviction 即安全)。" >&2
   exit 1
 fi

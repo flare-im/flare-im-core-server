@@ -22,7 +22,7 @@ where
     ctx.repo
         .pin_message(
             ctx.ctx,
-            ctx.tenant_id,
+            ctx.app_id,
             message_id,
             ctx.conversation_id,
             pin.pinned_by.as_str(),

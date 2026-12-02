@@ -8,7 +8,7 @@ pub(super) async fn update_message(
     message_id: &str,
     updates: MessageUpdate,
 ) -> Result<()> {
-    let tenant_id = tenant_id_from_ctx(ctx)?;
+    let app_id = app_id_from_ctx(ctx)?;
     // 使用 QueryBuilder 构建动态 UPDATE 语句
     let mut query = sqlx::QueryBuilder::new("UPDATE messages SET ");
     let mut has_updates = false;
@@ -76,8 +76,8 @@ pub(super) async fn update_message(
     }
 
     // 添加 WHERE 子句
-    query.push(" WHERE tenant_id = ");
-    query.push_bind(tenant_id);
+    query.push(" WHERE app_id = ");
+    query.push_bind(app_id);
     query.push(" AND server_id = ");
     query.push_bind(message_id);
 
@@ -108,7 +108,7 @@ pub(super) async fn batch_update_visibility(
     user_id: &str,
     visibility: VisibilityStatus,
 ) -> Result<usize> {
-    let tenant_id = tenant_id_from_ctx(ctx)?;
+    let app_id = app_id_from_ctx(ctx)?;
     if message_ids.is_empty() {
         return Ok(0);
     }
@@ -117,17 +117,17 @@ pub(super) async fn batch_update_visibility(
 
     let result = sqlx::query(
         r#"
-	            INSERT INTO message_visibility (tenant_id, message_id, user_id, scope, visibility_status, changed_at)
-	            SELECT m.tenant_id, m.server_id, $1, 1, $2, CURRENT_TIMESTAMP
+	            INSERT INTO message_visibility (app_id, message_id, user_id, scope, visibility_status, changed_at)
+	            SELECT m.app_id, m.server_id, $1, 1, $2, CURRENT_TIMESTAMP
 	            FROM messages m
-	            WHERE m.tenant_id = $3 AND m.server_id = ANY($4)
-	            ON CONFLICT (tenant_id, message_id, user_id, scope)
+	            WHERE m.app_id = $3 AND m.server_id = ANY($4)
+	            ON CONFLICT (app_id, message_id, user_id, scope)
 	            DO UPDATE SET visibility_status = EXCLUDED.visibility_status, changed_at = CURRENT_TIMESTAMP
 	            "#,
     )
     .bind(user_id)
     .bind(vis_int)
-    .bind(tenant_id)
+    .bind(app_id)
     .bind(message_ids)
     .execute(&store.base.pool)
     .await
@@ -143,7 +143,7 @@ pub(super) async fn update_message_attributes(
     attributes: HashMap<String, String>,
     tags: Vec<String>,
 ) -> Result<()> {
-    let tenant_id = tenant_id_from_ctx(ctx)?;
+    let app_id = app_id_from_ctx(ctx)?;
     // 更新 extra JSONB 中的 attributes 和 tags
     let mut extra_updates = serde_json::Map::new();
 
@@ -167,11 +167,11 @@ pub(super) async fn update_message_attributes(
     sqlx::query(
         r#"
 	            UPDATE messages SET extra = COALESCE(extra, '{}'::jsonb) || $1::jsonb
-	            WHERE tenant_id = $2 AND server_id = $3
+	            WHERE app_id = $2 AND server_id = $3
 	            "#,
     )
     .bind(serde_json::to_value(&extra_updates)?)
-    .bind(tenant_id)
+    .bind(app_id)
     .bind(message_id)
     .execute(&store.base.pool)
     .await

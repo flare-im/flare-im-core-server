@@ -5,7 +5,7 @@ use crate::domain::read_repo::PluginAuthorizationReader;
 use crate::infrastructure::adapters::capability::InMemoryCapabilityGrants;
 use flare_im_core_capability_core::plugin::{
     PluginManifest,
-    authorization::TenantPluginGrant,
+    authorization::AppPluginGrant,
     invocation::{PluginCallClaims, PluginCallSigner},
     runtime::*,
 };
@@ -25,10 +25,10 @@ pub(crate) struct Projection(Mutex<PluginRuntimeSnapshot>);
 impl PluginAuthorizationReader for Projection {
     async fn plugin_snapshot(
         &self,
-        tenant: &str,
+        app: &str,
     ) -> flare_im_server_runtime::error::Result<Option<Arc<PluginRuntimeSnapshot>>> {
         Ok(Some(self.0.lock().unwrap().clone())
-            .filter(|s| s.tenant_id == tenant)
+            .filter(|s| s.app_id == app)
             .map(Arc::new))
     }
 }
@@ -59,7 +59,7 @@ pub(crate) struct Backend {
 #[async_trait::async_trait]
 impl ResourceAccessBackend for Backend {
     async fn read(&self, actor: &ResourceActor, _: &ResourceRequest) -> Result<Value> {
-        assert_eq!(actor.tenant_id, "201");
+        assert_eq!(actor.app_id, "201");
         assert_eq!(actor.user_id, "u1");
         assert_eq!(actor.conversation_id, "conversation-1");
         self.hits.fetch_add(1, Ordering::SeqCst);
@@ -72,7 +72,7 @@ impl ResourceAccessBackend for Backend {
         }
         Ok(json!({"conversationId":actor.conversation_id}))
     }
-    async fn tenant_members(
+    async fn app_members(
         &self,
         _: &str,
         _: &str,
@@ -96,16 +96,16 @@ pub(crate) fn fixture() -> (
     let config = configuration_digest(&json!({})).unwrap();
     let projection = Arc::new(Projection(Mutex::new(PluginRuntimeSnapshot {
         organization_id: Some("org-1".into()),
-        tenant_id: "201".into(),
+        app_id: "201".into(),
         version: 1,
         issued_at_ms: now,
         valid_until_ms: now + 60000,
         plugins: vec![
             ResolvedPlugin::new(
-                TenantPluginGrant {
+                AppPluginGrant {
                     grant_id: "grant-1".into(),
                     revision: 2,
-                    tenant_id: "201".into(),
+                    app_id: "201".into(),
                     plugin_id: "example.resource".into(),
                     plugin_version: "0.1.0".into(),
                     manifest_digest: digest.clone(),
@@ -150,7 +150,7 @@ pub(crate) fn fixture() -> (
         Arc::new(Budget(AtomicUsize::new(0))),
     ));
     let claims = PluginCallClaims {
-        tenant_id: "201".into(),
+        app_id: "201".into(),
         plugin_id: "example.resource".into(),
         plugin_version: "0.1.0".into(),
         manifest_digest: digest,
@@ -186,13 +186,13 @@ async fn read(
 }
 
 #[tokio::test]
-async fn resource_callback_revalidates_tenant_revision_scope_switch_and_membership() {
+async fn resource_callback_revalidates_app_revision_scope_switch_and_membership() {
     let (bridge, projection, backend, signer, claims, policy) = fixture();
     assert!(read(&bridge, &signer, &claims).await.is_ok());
     for mode in 0..4 {
         let mut bad = claims.clone();
         match mode {
-            0 => bad.tenant_id = "202".into(),
+            0 => bad.app_id = "202".into(),
             1 => bad.grant_revision = 1,
             2 => bad.conversation_id = None,
             _ => bad.configuration_digest = format!("sha256:{}", "b".repeat(64)),
@@ -201,9 +201,9 @@ async fn resource_callback_revalidates_tenant_revision_scope_switch_and_membersh
     }
     assert_eq!(backend.hits.load(Ordering::SeqCst), 1);
     // The emergency switch of the operation stops its callbacks too.
-    policy.set_tenant_capability("201", "example.resource.run", false);
+    policy.set_app_capability("201", "example.resource.run", false);
     assert!(read(&bridge, &signer, &claims).await.is_err());
-    policy.set_tenant_capability("201", "example.resource.run", true);
+    policy.set_app_capability("201", "example.resource.run", true);
     assert!(read(&bridge, &signer, &claims).await.is_ok());
     assert_eq!(backend.hits.load(Ordering::SeqCst), 2);
     projection.0.lock().unwrap().plugins[0]
@@ -238,7 +238,7 @@ async fn callback_pages_and_quotas_cannot_be_forged() {
         .unwrap();
     for payload in [
         br#"{"capability":"im.conversation.read","conversationId":"other"}"#.as_slice(),
-        br#"{"capability":"im.conversation.read","tenantId":"202"}"#.as_slice(),
+        br#"{"capability":"im.conversation.read","appId":"202"}"#.as_slice(),
     ] {
         assert!(
             bridge
@@ -271,14 +271,14 @@ async fn signed_events_read_only_their_actor_membership_as_core_and_recheck_scop
         async fn read(&self, _: &ResourceActor, _: &ResourceRequest) -> Result<Value> {
             panic!("an event must never reach a backend as a user invocation")
         }
-        async fn tenant_members(
+        async fn app_members(
             &self,
-            tenant: &str,
+            app: &str,
             conversation: &str,
             _: &str,
             users: &[String],
         ) -> Result<std::collections::BTreeSet<String>> {
-            assert_eq!((tenant, conversation), ("201", "conversation-1"));
+            assert_eq!((app, conversation), ("201", "conversation-1"));
             assert_eq!(users, ["u1"]);
             self.0.fetch_add(1, Ordering::SeqCst);
             Ok(["u1".into()].into())
@@ -337,7 +337,7 @@ async fn signed_events_read_only_their_actor_membership_as_core_and_recheck_scop
         Arc::new(Budget(AtomicUsize::new(0))),
     );
     let claims = PluginEventClaims {
-        tenant_id: user.tenant_id,
+        app_id: user.app_id,
         plugin_id: user.plugin_id,
         plugin_version: user.plugin_version,
         manifest_digest: projection.0.lock().unwrap().plugins[0]

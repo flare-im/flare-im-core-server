@@ -21,7 +21,7 @@ use flare_im_server_runtime::{
 };
 
 /// 已认证用户读会话的身份（与发送、在线接口的写路径一致）：调用方元数据与 `x-flare-ctx`
-/// 都只取自令牌验出的用户与规范化的租户，请求头里的其他身份字段（如 `x-actor-*`）不带下去；
+/// 都只取自令牌验出的用户与规范化的应用，请求头里的其他身份字段（如 `x-actor-*`）不带下去；
 /// 只沿用请求号与追踪号。会话服务以签名为准，元数据与签名同一身份。网关没配签名私钥时读失败：
 /// 会话读接口只收签名的调用。
 pub(super) fn conversation_reader(
@@ -30,25 +30,25 @@ pub(super) fn conversation_reader(
     signer: &MessageContextSigner,
 ) -> Result<(Ctx, String)> {
     let user_id = principal.user_id.trim();
-    let tenant_id = principal
-        .tenant_id
+    let app_id = principal
+        .app_id
         .as_deref()
-        .map(flare_im_core_contracts::tenant::normalize_tenant_id)
+        .map(flare_im_core_contracts::app::normalize_app_id)
         .ok_or_else(|| {
-            GatewayError::bad_request("TENANT_REQUIRED", "authenticated tenant required")
+            GatewayError::bad_request("APP_REQUIRED", "authenticated app required")
         })?;
     if user_id.is_empty()
         || principal.has_gateway_admin_scope()
-        || !flare_im_core_contracts::domain::tenant::is_valid_tenant_id(&tenant_id)
+        || !flare_im_core_contracts::domain::app::is_valid_app_id(&app_id)
     {
         return Err(GatewayError::bad_request(
             "USER_REQUIRED",
-            "authenticated user and tenant required",
+            "authenticated user and app required",
         ));
     }
     let from_headers = Ctx::from_headers(headers);
     let mut ctx = Context::with_request_id(from_headers.request_id())
-        .with_tenant_id(&tenant_id)
+        .with_app_id(&app_id)
         .with_user_id(user_id)
         .with_actor(ActorContext::new(user_id).with_type(ActorType::User));
     if !from_headers.trace_id().is_empty() {
@@ -60,7 +60,7 @@ pub(super) fn conversation_reader(
             &SignedContextIdentity::new(
                 SignedActorType::User,
                 user_id,
-                &tenant_id,
+                &app_id,
                 ctx.request_id(),
             )
             .with_credential_id("api-gateway"),
@@ -360,7 +360,7 @@ pub async fn manage_participants(
     Json(req): Json<ManageParticipantsHttpRequest>,
 ) -> Result<Json<ApiResponse<ManageParticipantsHttpResponse>>> {
     // 会话服务的成员管理不核对操作者（加人、移人、改角色都照单执行），它是给后台与业务服务
-    // 用的。终端用户令牌在这里就拒绝，否则任何用户都能把自己加进本租户的任意会话。
+    // 用的。终端用户令牌在这里就拒绝，否则任何用户都能把自己加进本应用的任意会话。
     if !principal.has_gateway_admin_scope() {
         return Err(GatewayError(
             flare_im_server_runtime::error::ErrorBuilder::new(

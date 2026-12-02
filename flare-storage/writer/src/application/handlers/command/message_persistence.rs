@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::message::retention_mode_enabled;
-use flare_im_core_contracts::tenant::normalize_optional_tenant_id;
-use flare_im_core_contracts::tenant::normalize_tenant_id;
+use flare_im_core_contracts::app::normalize_optional_app_id;
+use flare_im_core_contracts::app::normalize_app_id;
 use flare_im_core_contracts::timeline::extract_timeline_from_extra;
 use flare_im_core_contracts::timestamp::current_millis;
 use flare_im_core_service_kit::metrics::StorageWriterMetrics;
@@ -46,7 +46,7 @@ where
     ack_publisher: Option<Arc<P>>,
     write_ledger_repo: Option<Arc<dyn MessageWriteLedgerRepository>>,
     metrics: Option<Arc<StorageWriterMetrics>>,
-    /// 用量计数点（`messages.persisted`）：新消息提交后按租户计；去重命中的不计。
+    /// 用量计数点（`messages.persisted`）：新消息提交后按应用计；去重命中的不计。
     usage: UsageRecorder,
     /// 插件卡片的实体绑定登记（归档之后、确认之前）；没有时插件卡片不绑定实体。
     plugin_entity_bindings: Option<Arc<dyn PluginEntityBindingRepository>>,
@@ -99,23 +99,23 @@ where
         let Some(bindings) = &self.plugin_entity_bindings else {
             return;
         };
-        let mut by_tenant: std::collections::BTreeMap<
+        let mut by_app: std::collections::BTreeMap<
             String,
             Vec<crate::domain::aggregate::Message>,
         > = Default::default();
         for message in messages {
-            if let Ok(tenant_id) = prepared_tenant_id(message) {
-                by_tenant
-                    .entry(tenant_id)
+            if let Ok(app_id) = prepared_app_id(message) {
+                by_app
+                    .entry(app_id)
                     .or_default()
                     .push(message.clone());
             }
         }
-        for (tenant_id, messages) in by_tenant {
-            match bindings.register(ctx, &tenant_id, &messages).await {
+        for (app_id, messages) in by_app {
+            match bindings.register(ctx, &app_id, &messages).await {
                 Ok(0) => {}
                 Ok(registered) => {
-                    tracing::debug!(tenant_id = %tenant_id, registered, "plugin entity bindings registered");
+                    tracing::debug!(app_id = %app_id, registered, "plugin entity bindings registered");
                     if let Some(metrics) = &self.metrics {
                         metrics.record_storage_persist("plugin_entity_binding", "ok");
                     }
@@ -126,7 +126,7 @@ where
                     }
                     warn!(
                         error = ?error,
-                        tenant_id = %tenant_id,
+                        app_id = %app_id,
                         batch_size = messages.len(),
                         "plugin entity binding registration failed after durable message write"
                     );
@@ -172,22 +172,22 @@ where
             .message
             .ok_or_else(|| flare_err!(ErrorCode::InvalidParameter, "missing message payload"))?;
 
-        // 落库租户只取命令上的租户（消费者按生产方写的消息头填）；消息体 attributes（即
-        // `extra`）里的租户字段是发送方提交的数据，不作租户来源，也不再兜底成 "0"。
-        let tenant_id = request
-            .tenant
+        // 落库应用只取命令上的应用（消费者按生产方写的消息头填）；消息体 attributes（即
+        // `extra`）里的应用字段是发送方提交的数据，不作应用来源，也不再兜底成 "0"。
+        let app_id = request
+            .app
             .as_ref()
-            .and_then(|tenant| normalize_optional_tenant_id(Some(&tenant.tenant_id)))
+            .and_then(|app| normalize_optional_app_id(Some(&app.app_id)))
             .ok_or_else(|| {
                 flare_err!(
                     ErrorCode::InvalidParameter,
-                    "stored message has no tenant from its envelope headers"
+                    "stored message has no app from its envelope headers"
                 )
             })?;
         if message.conversation_id.is_empty() {
             message.conversation_id = conversation_id.clone();
         }
-        pin_message_tenant(&mut message, &tenant_id);
+        pin_message_app(&mut message, &app_id);
         if message.server_id.is_empty() {
             return Err(flare_err!(
                 ErrorCode::InvalidParameter,
@@ -224,21 +224,21 @@ where
         })
     }
 
-    fn ledger_tenant_id(prepared: &PreparedMessage) -> Result<String> {
-        prepared_tenant_id(&prepared.message)
+    fn ledger_app_id(prepared: &PreparedMessage) -> Result<String> {
+        prepared_app_id(&prepared.message)
     }
 
     async fn record_write_stage_owned(
         repo: Arc<dyn MessageWriteLedgerRepository>,
         metrics: Option<Arc<StorageWriterMetrics>>,
         ctx: Ctx,
-        tenant_id: String,
+        app_id: String,
         message_id: String,
         stage: MessageWriteStage,
         error: Option<String>,
     ) {
         if let Err(err) = repo
-            .mark_stage(&ctx, &tenant_id, &message_id, stage, error.as_deref())
+            .mark_stage(&ctx, &app_id, &message_id, stage, error.as_deref())
             .await
         {
             if let Some(metrics) = &metrics {
@@ -246,7 +246,7 @@ where
             }
             warn!(
                 error = ?err,
-                tenant_id = %tenant_id,
+                app_id = %app_id,
                 message_id = %message_id,
                 stage = %stage.as_str(),
                 "Message write ledger stage update failed"
@@ -259,7 +259,7 @@ where
     async fn record_write_stage(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         message_id: &str,
         stage: MessageWriteStage,
         error: Option<&str>,
@@ -272,7 +272,7 @@ where
             Arc::clone(repo),
             self.metrics.clone(),
             Arc::clone(ctx),
-            tenant_id.to_string(),
+            app_id.to_string(),
             message_id.to_string(),
             stage,
             error.map(ToOwned::to_owned),
@@ -283,11 +283,11 @@ where
     fn record_write_stage_best_effort(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         message_id: &str,
         stage: MessageWriteStage,
     ) {
-        let _ = (ctx, tenant_id, message_id);
+        let _ = (ctx, app_id, message_id);
         if let Some(metrics) = &self.metrics {
             metrics.record_ledger_transition(stage.as_str(), "skipped_hot_path");
         }
@@ -332,12 +332,12 @@ where
             if outcome.is_duplicate(&prepared.message_id) {
                 continue;
             }
-            let tenant_id = Self::ledger_tenant_id(prepared)?;
-            if !seen.insert((tenant_id.clone(), prepared.message_id.clone())) {
+            let app_id = Self::ledger_app_id(prepared)?;
+            if !seen.insert((app_id.clone(), prepared.message_id.clone())) {
                 continue;
             }
             if !outcome.was_archived(&prepared.message_id) {
-                self.usage.messages_persisted(&tenant_id, 1);
+                self.usage.messages_persisted(&app_id, 1);
             }
             messages.push(prepared.message.clone());
         }
@@ -379,7 +379,7 @@ where
         let mut seen = std::collections::HashSet::new();
         messages.retain(|message| {
             seen.insert((
-                message.extra.get("tenant_id").cloned(),
+                message.extra.get("app_id").cloned(),
                 message.server_id.clone(),
             ))
         });
@@ -464,14 +464,14 @@ where
     async fn publish_ack_and_record(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         result: &PersistenceResult,
     ) -> Result<()> {
         match self.publish_ack(ctx, result).await {
             Ok(()) => {
                 self.record_write_stage_best_effort(
                     ctx,
-                    tenant_id,
+                    app_id,
                     &result.message_id,
                     MessageWriteStage::AckPublished,
                 );
@@ -481,7 +481,7 @@ where
                 let error = err.to_string();
                 self.record_write_stage(
                     ctx,
-                    tenant_id,
+                    app_id,
                     &result.message_id,
                     MessageWriteStage::AckPublishFailed,
                     Some(&error),
@@ -498,7 +498,7 @@ where
         ctx: &Ctx,
         prepared: PreparedMessage,
     ) -> Result<PersistenceResult> {
-        let tenant_id = Self::ledger_tenant_id(&prepared)?;
+        let app_id = Self::ledger_app_id(&prepared)?;
         let message_id = prepared.message_id.clone();
         let conversation_id = prepared.conversation_id.clone();
         let timeline = prepared.timeline.clone();
@@ -512,14 +512,14 @@ where
             timeline,
             deduplicated,
         };
-        self.publish_ack_and_record(ctx, &tenant_id, &result)
+        self.publish_ack_and_record(ctx, &app_id, &result)
             .await?;
 
         match self.cleanup_wal(ctx, &result.message_id).await? {
             Some(true) => {
                 self.record_write_stage_best_effort(
                     ctx,
-                    &tenant_id,
+                    &app_id,
                     &result.message_id,
                     MessageWriteStage::WalCleaned,
                 );
@@ -527,7 +527,7 @@ where
             Some(false) => {
                 self.record_write_stage(
                     ctx,
-                    &tenant_id,
+                    &app_id,
                     &result.message_id,
                     MessageWriteStage::WalCleanupFailed,
                     Some("wal cleanup failed"),
@@ -552,13 +552,13 @@ where
         // PostgreSQL 的事务账本是唯一的完成依据；Redis 占位不参与成功判定。
         let messages: Vec<_> = prepared
             .into_iter()
-            .map(|msg| Self::ledger_tenant_id(&msg).map(|tenant| (msg, tenant)))
+            .map(|msg| Self::ledger_app_id(&msg).map(|app| (msg, app)))
             .collect::<Result<_>>()?;
         let outcome = self
             .persist_batch(ctx, messages.iter().map(|(msg, _)| msg.clone()).collect())
             .await?;
         let mut results = Vec::with_capacity(messages.len());
-        for (msg, tenant_id) in &messages {
+        for (msg, app_id) in &messages {
             let result = PersistenceResult {
                 message_id: msg.message_id.clone(),
                 conversation_id: msg.conversation_id.clone(),
@@ -566,15 +566,15 @@ where
                 deduplicated: outcome.is_duplicate(&msg.message_id)
                     || outcome.was_archived(&msg.message_id),
             };
-            self.publish_ack_and_record(ctx, tenant_id, &result).await?;
+            self.publish_ack_and_record(ctx, app_id, &result).await?;
             results.push(result);
         }
-        for (msg, tenant_id) in &messages {
+        for (msg, app_id) in &messages {
             match self.cleanup_wal(ctx, &msg.message_id).await? {
                 Some(true) => {
                     self.record_write_stage_best_effort(
                         ctx,
-                        tenant_id,
+                        app_id,
                         &msg.message_id,
                         MessageWriteStage::WalCleaned,
                     );
@@ -582,7 +582,7 @@ where
                 Some(false) => {
                     self.record_write_stage(
                         ctx,
-                        tenant_id,
+                        app_id,
                         &msg.message_id,
                         MessageWriteStage::WalCleanupFailed,
                         Some("wal cleanup failed"),
@@ -596,35 +596,35 @@ where
     }
 }
 
-/// 消息体 attributes 中声明租户的键：发送方可以提交它们，落库前一律改成命令租户。
-const MESSAGE_TENANT_ATTRIBUTES: [&str; 2] = ["tenant_id", "x-tenant-id"];
+/// 消息体 attributes 中声明应用的键：发送方可以提交它们，落库前一律改成命令应用。
+const MESSAGE_APP_ATTRIBUTES: [&str; 2] = ["app_id", "x-app-id"];
 
-/// 把消息体里的租户字段固定为落库租户（`prepare_message` 已从消息头取得）。归档行的
-/// `extra`、事件流与写入台账都读 `extra["tenant_id"]`，这里保证它们与消息头一致。
-fn pin_message_tenant(message: &mut crate::domain::aggregate::Message, tenant_id: &str) {
-    for key in MESSAGE_TENANT_ATTRIBUTES {
+/// 把消息体里的应用字段固定为落库应用（`prepare_message` 已从消息头取得）。归档行的
+/// `extra`、事件流与写入台账都读 `extra["app_id"]`，这里保证它们与消息头一致。
+fn pin_message_app(message: &mut crate::domain::aggregate::Message, app_id: &str) {
+    for key in MESSAGE_APP_ATTRIBUTES {
         let declared = message.extra.get(key).map(String::as_str);
-        if declared.is_some_and(|declared| normalize_tenant_id(declared) != tenant_id) {
+        if declared.is_some_and(|declared| normalize_app_id(declared) != app_id) {
             warn!(
                 message_id = %message.server_id,
                 attribute = key,
-                tenant_id = %tenant_id,
-                "Message attribute declares another tenant; storing under the envelope tenant"
+                app_id = %app_id,
+                "Message attribute declares another app; storing under the envelope app"
             );
         }
-        if key == "tenant_id" || declared.is_some() {
-            message.extra.insert(key.to_string(), tenant_id.to_string());
+        if key == "app_id" || declared.is_some() {
+            message.extra.insert(key.to_string(), app_id.to_string());
         }
     }
 }
 
-/// `prepare_message` 固定下来的落库租户；缺失说明消息没有经过它，拒绝而不是写进租户 "0"。
-fn prepared_tenant_id(message: &crate::domain::aggregate::Message) -> Result<String> {
-    normalize_optional_tenant_id(message.extra.get("tenant_id").map(String::as_str)).ok_or_else(
+/// `prepare_message` 固定下来的落库应用；缺失说明消息没有经过它，拒绝而不是写进应用 "0"。
+fn prepared_app_id(message: &crate::domain::aggregate::Message) -> Result<String> {
+    normalize_optional_app_id(message.extra.get("app_id").map(String::as_str)).ok_or_else(
         || {
             flare_err!(
                 ErrorCode::InvalidParameter,
-                "prepared message has no tenant"
+                "prepared message has no app"
             )
         },
     )
@@ -632,10 +632,10 @@ fn prepared_tenant_id(message: &crate::domain::aggregate::Message) -> Result<Str
 
 /// 从已持久化消息构建 EVENT_MESSAGE，供事件流写入（Sync 按 last_seq 拉取）
 fn build_event_message(message: &crate::domain::aggregate::Message) -> Result<Event> {
-    let tenant_id = prepared_tenant_id(message)?;
+    let app_id = prepared_app_id(message)?;
     let now = chrono::Utc::now();
     Ok(Event {
-        tenant_id,
+        app_id,
         conversation_id: message.conversation_id.clone(),
         seq: message.conversation_seq,
         r#type: EventType::Message,

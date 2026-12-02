@@ -102,17 +102,17 @@ fn ctx() -> Ctx {
     Arc::new(Context::with_request_id("auth-test"))
 }
 
-fn token(signer: &SignedContextSigner, actor: SignedActorType, tenant: &str, id: &str) -> String {
+fn token(signer: &SignedContextSigner, actor: SignedActorType, app: &str, id: &str) -> String {
     signer
-        .sign(&SignedContextIdentity::new(actor, id, tenant, "auth-test"))
+        .sign(&SignedContextIdentity::new(actor, id, app, "auth-test"))
         .unwrap()
 }
 
 /// Raw request: optional signed token plus caller-chosen legacy identity metadata.
-fn raw<T>(payload: T, signed: Option<&str>, legacy_tenant: &str, legacy_user: &str) -> Request<T> {
+fn raw<T>(payload: T, signed: Option<&str>, legacy_app: &str, legacy_user: &str) -> Request<T> {
     let mut request = Request::new(payload);
     let metadata = request.metadata_mut();
-    metadata.insert("x-tenant-id", legacy_tenant.parse().unwrap());
+    metadata.insert("x-app-id", legacy_app.parse().unwrap());
     metadata.insert("x-user-id", legacy_user.parse().unwrap());
     if let Some(token) = signed {
         set_signed_context_token(&mut request, token).unwrap();
@@ -120,8 +120,8 @@ fn raw<T>(payload: T, signed: Option<&str>, legacy_tenant: &str, legacy_user: &s
     request
 }
 
-async fn upload(h: &Harness, tenant: &str, user: &str) -> String {
-    let caller = MediaCaller::user(ctx(), h.signer.clone(), tenant, user);
+async fn upload(h: &Harness, app: &str, user: &str) -> String {
+    let caller = MediaCaller::user(ctx(), h.signer.clone(), app, user);
     let mut client = MediaServiceClientWrapper::from_channel(h.channel.clone(), None);
     client
         .upload_file(
@@ -145,7 +145,7 @@ async fn upload(h: &Harness, tenant: &str, user: &str) -> String {
         .file_id
 }
 
-/// A private file owned by `owner` in `tenant-a`, written straight to the store.
+/// A private file owned by `owner` in `app-a`, written straight to the store.
 async fn seed_private_file(h: &Harness) -> String {
     let file = MediaFileMetadata {
         owner_id: Some("owner".to_string()),
@@ -153,11 +153,11 @@ async fn seed_private_file(h: &Harness) -> String {
         file_name: "a.txt".to_string(),
         mime_type: "text/plain".to_string(),
         file_size: 5,
-        storage_path: Some("tenant-a/private-file".to_string()),
+        storage_path: Some("app-a/private-file".to_string()),
         ..Default::default()
     };
     h.metadata
-        .save_metadata(&Context::root().with_tenant_id("tenant-a"), &file)
+        .save_metadata(&Context::root().with_app_id("app-a"), &file)
         .await
         .unwrap();
     file.file_id
@@ -180,47 +180,47 @@ async fn unsigned_or_foreign_signed_callers_are_unauthenticated_despite_legacy_m
     let get = || GetFileInfoRequest {
         file_id: file_id.clone(),
     };
-    // Legacy metadata alone used to establish the tenant and owner.
+    // Legacy metadata alone used to establish the app and owner.
     assert_eq!(
-        file_info_code(&h, raw(get(), None, "tenant-a", "owner")).await,
+        file_info_code(&h, raw(get(), None, "app-a", "owner")).await,
         Code::Unauthenticated
     );
     let (rogue, _) = keys(72);
-    let forged = token(&rogue, SignedActorType::User, "tenant-a", "owner");
+    let forged = token(&rogue, SignedActorType::User, "app-a", "owner");
     assert_eq!(
-        file_info_code(&h, raw(get(), Some(&forged), "tenant-a", "owner")).await,
+        file_info_code(&h, raw(get(), Some(&forged), "app-a", "owner")).await,
         Code::Unauthenticated
     );
     assert_eq!(
-        file_info_code(&h, raw(get(), Some("not-a-token"), "tenant-a", "owner")).await,
+        file_info_code(&h, raw(get(), Some("not-a-token"), "app-a", "owner")).await,
         Code::Unauthenticated
     );
-    let genuine = token(&h.signer, SignedActorType::User, "tenant-a", "owner");
+    let genuine = token(&h.signer, SignedActorType::User, "app-a", "owner");
     assert_eq!(
-        file_info_code(&h, raw(get(), Some(&genuine), "tenant-a", "owner")).await,
+        file_info_code(&h, raw(get(), Some(&genuine), "app-a", "owner")).await,
         Code::Ok
     );
 }
 
 #[tokio::test]
-async fn signed_users_read_application_media_but_cannot_cross_tenants_via_metadata() {
+async fn signed_users_read_application_media_but_cannot_cross_apps_via_metadata() {
     let h = serve().await;
     let file_id = seed_private_file(&h).await;
     let get = || GetFileInfoRequest {
         file_id: file_id.clone(),
     };
-    let other_tenant = token(&h.signer, SignedActorType::User, "tenant-b", "owner");
-    let code = file_info_code(&h, raw(get(), Some(&other_tenant), "tenant-a", "owner")).await;
+    let other_app = token(&h.signer, SignedActorType::User, "app-b", "owner");
+    let code = file_info_code(&h, raw(get(), Some(&other_app), "app-a", "owner")).await;
     assert!(
         !matches!(code, Code::Ok | Code::Unauthenticated),
         "{code:?}"
     );
-    let other_user = token(&h.signer, SignedActorType::User, "tenant-a", "intruder");
-    let code = file_info_code(&h, raw(get(), Some(&other_user), "tenant-a", "owner")).await;
+    let other_user = token(&h.signer, SignedActorType::User, "app-a", "intruder");
+    let code = file_info_code(&h, raw(get(), Some(&other_user), "app-a", "owner")).await;
     assert_eq!(code, Code::Ok);
 }
 
-/// 签名层给 TenantAdmin 填了 `user_id = actor_id`（员工 id）。员工 id 与 IM 用户 id 同号时，
+/// 签名层给 AppAdmin 填了 `user_id = actor_id`（员工 id）。员工 id 与 IM 用户 id 同号时，
 /// 修复前员工能以属主身份读、删用户的私有文件。服务与系统主体同样不算属主。
 #[tokio::test]
 async fn employee_service_or_system_ids_never_act_as_the_im_owner() {
@@ -228,7 +228,7 @@ async fn employee_service_or_system_ids_never_act_as_the_im_owner() {
     let file_id = seed_private_file(&h).await;
     for actor in [
         SignedActorType::Staff,
-        SignedActorType::TenantAdmin,
+        SignedActorType::AppAdmin,
         SignedActorType::Service,
         SignedActorType::System,
     ] {
@@ -238,18 +238,18 @@ async fn employee_service_or_system_ids_never_act_as_the_im_owner() {
                 .with_kid("gateway")
                 .unwrap()
                 .sign(
-                    &SignedContextIdentity::new(actor, "owner", "tenant-a", "staff-owner-test")
+                    &SignedContextIdentity::new(actor, "owner", "app-a", "staff-owner-test")
                         .with_staff_grant(None, Some("core:medias:read".into()), 1),
                 )
                 .unwrap()
         } else {
-            token(&h.signer, actor, "tenant-a", "owner")
+            token(&h.signer, actor, "app-a", "owner")
         };
         let get = GetFileInfoRequest {
             file_id: file_id.clone(),
         };
         assert_eq!(
-            file_info_code(&h, raw(get, Some(&impostor), "tenant-a", "owner")).await,
+            file_info_code(&h, raw(get, Some(&impostor), "app-a", "owner")).await,
             Code::PermissionDenied,
             "{actor:?}"
         );
@@ -259,7 +259,7 @@ async fn employee_service_or_system_ids_never_act_as_the_im_owner() {
                 ..Default::default()
             },
             Some(&impostor),
-            "tenant-a",
+            "app-a",
             "owner",
         );
         let code = MediaServiceClient::new(h.channel.clone())
@@ -269,14 +269,14 @@ async fn employee_service_or_system_ids_never_act_as_the_im_owner() {
             .unwrap_or_else(|status| status.code());
         assert_eq!(code, Code::PermissionDenied, "{actor:?}");
     }
-    let owner = token(&h.signer, SignedActorType::User, "tenant-a", "owner");
+    let owner = token(&h.signer, SignedActorType::User, "app-a", "owner");
     assert_eq!(
         file_info_code(
             &h,
             raw(
                 GetFileInfoRequest { file_id },
                 Some(&owner),
-                "tenant-a",
+                "app-a",
                 "owner"
             )
         )
@@ -288,15 +288,15 @@ async fn employee_service_or_system_ids_never_act_as_the_im_owner() {
 #[tokio::test]
 async fn core_client_wrapper_uploads_and_reads_back_as_the_signed_owner() {
     let h = serve().await;
-    let file_id = upload(&h, "tenant-a", "owner").await;
-    let owner = token(&h.signer, SignedActorType::User, "tenant-a", "owner");
+    let file_id = upload(&h, "app-a", "owner").await;
+    let owner = token(&h.signer, SignedActorType::User, "app-a", "owner");
     assert_eq!(
         file_info_code(
             &h,
             raw(
                 GetFileInfoRequest { file_id },
                 Some(&owner),
-                "tenant-b",
+                "app-b",
                 "someone"
             )
         )
@@ -306,30 +306,30 @@ async fn core_client_wrapper_uploads_and_reads_back_as_the_signed_owner() {
 }
 
 #[tokio::test]
-async fn orphan_cleanup_requires_exact_signed_staff_permission_and_stays_in_its_tenant() {
+async fn orphan_cleanup_requires_exact_signed_staff_permission_and_stays_in_its_app() {
     let h = serve().await;
     let orphan = MediaFileMetadata {
         file_id: "orphan".to_string(),
         reference_count: 0,
         status: MediaAssetStatus::Pending,
         grace_expires_at: Some(chrono::Utc::now() - chrono::Duration::seconds(10)),
-        storage_path: Some("tenant-a/orphan".to_string()),
+        storage_path: Some("app-a/orphan".to_string()),
         metadata: HashMap::from([(
             MEDIA_LIFECYCLE_SCOPE_METADATA_KEY.to_string(),
             MESSAGE_MEDIA_LIFECYCLE_SCOPE.to_string(),
         )]),
         ..Default::default()
     };
-    let tenant_a = Context::root().with_tenant_id("tenant-a");
-    h.metadata.save_metadata(&tenant_a, &orphan).await.unwrap();
-    let cleanup = |signed: Option<String>, legacy_tenant: &str| {
+    let app_a = Context::root().with_app_id("app-a");
+    h.metadata.save_metadata(&app_a, &orphan).await.unwrap();
+    let cleanup = |signed: Option<String>, legacy_app: &str| {
         let request = raw(
             CleanupOrphanedAssetsRequest {
                 limit: 10,
                 dry_run: false,
             },
             signed.as_deref(),
-            legacy_tenant,
+            legacy_app,
             "admin",
         );
         let channel = h.channel.clone();
@@ -341,65 +341,65 @@ async fn orphan_cleanup_requires_exact_signed_staff_permission_and_stays_in_its_
                 .map_err(|status| status.code())
         }
     };
-    // Unsigned "any tenant" cleanup — the original SEC-05 gap.
-    assert_eq!(cleanup(None, "tenant-a").await, Err(Code::Unauthenticated));
+    // Unsigned "any app" cleanup — the original SEC-05 gap.
+    assert_eq!(cleanup(None, "app-a").await, Err(Code::Unauthenticated));
     // A validly signed end user is not an administrator.
-    let user = token(&h.signer, SignedActorType::User, "tenant-a", "owner");
+    let user = token(&h.signer, SignedActorType::User, "app-a", "owner");
     assert_eq!(
-        cleanup(Some(user), "tenant-a").await,
+        cleanup(Some(user), "app-a").await,
         Err(Code::PermissionDenied)
     );
-    // An administrator of tenant B cannot reach tenant A through metadata.
-    let admin_b = staff_token(&h.signer, "tenant-b", "core:medias:write");
-    assert_eq!(cleanup(Some(admin_b), "tenant-a").await, Ok(vec![]));
+    // An administrator of app B cannot reach app A through metadata.
+    let admin_b = staff_token(&h.signer, "app-b", "core:medias:write");
+    assert_eq!(cleanup(Some(admin_b), "app-a").await, Ok(vec![]));
     assert!(
         h.metadata
-            .load_metadata(&tenant_a, "orphan")
+            .load_metadata(&app_a, "orphan")
             .await
             .unwrap()
             .is_some()
     );
-    for legacy in [SignedActorType::TenantAdmin, SignedActorType::System] {
+    for legacy in [SignedActorType::AppAdmin, SignedActorType::System] {
         assert_eq!(
             cleanup(
-                Some(token(&h.signer, legacy, "tenant-a", "admin")),
-                "tenant-a"
+                Some(token(&h.signer, legacy, "app-a", "admin")),
+                "app-a"
             )
             .await,
             Err(Code::PermissionDenied)
         );
     }
-    let read_only = staff_token(&h.signer, "tenant-a", "core:medias:read");
+    let read_only = staff_token(&h.signer, "app-a", "core:medias:read");
     assert_eq!(
-        cleanup(Some(read_only), "tenant-a").await,
+        cleanup(Some(read_only), "app-a").await,
         Err(Code::PermissionDenied)
     );
-    let foreign_kid = token(&h.signer, SignedActorType::Staff, "tenant-a", "admin");
+    let foreign_kid = token(&h.signer, SignedActorType::Staff, "app-a", "admin");
     assert_eq!(
-        cleanup(Some(foreign_kid), "tenant-a").await,
+        cleanup(Some(foreign_kid), "app-a").await,
         Err(Code::Unauthenticated)
     );
-    let admin_a = staff_token(&h.signer, "tenant-a", "core:medias:write");
+    let admin_a = staff_token(&h.signer, "app-a", "core:medias:write");
     assert_eq!(
-        cleanup(Some(admin_a), "tenant-b").await,
+        cleanup(Some(admin_a), "app-b").await,
         Ok(vec!["orphan".to_string()])
     );
     assert!(
         h.metadata
-            .load_metadata(&tenant_a, "orphan")
+            .load_metadata(&app_a, "orphan")
             .await
             .unwrap()
             .is_none()
     );
 }
 
-fn staff_token(signer: &SignedContextSigner, tenant: &str, permission: &str) -> String {
+fn staff_token(signer: &SignedContextSigner, app: &str, permission: &str) -> String {
     signer
         .clone()
         .with_kid("gateway")
         .unwrap()
         .sign(
-            &SignedContextIdentity::new(SignedActorType::Staff, "admin", tenant, "staff-test")
+            &SignedContextIdentity::new(SignedActorType::Staff, "admin", app, "staff-test")
                 .with_staff_grant(None, Some(permission.into()), 1),
         )
         .unwrap()
@@ -412,7 +412,7 @@ fn handler_without_the_signed_layer_rejects_instead_of_trusting_metadata() {
             file_id: "x".to_string(),
         },
         None,
-        "tenant-a",
+        "app-a",
         "owner",
     );
     assert_eq!(
@@ -422,7 +422,7 @@ fn handler_without_the_signed_layer_rejects_instead_of_trusting_metadata() {
     // An unverified Context (e.g. from the legacy ContextLayer) is not an identity either.
     let legacy: Ctx = Arc::new(
         Context::root()
-            .with_tenant_id("tenant-a")
+            .with_app_id("app-a")
             .with_user_id("owner"),
     );
     request.extensions_mut().insert(legacy);
@@ -432,34 +432,34 @@ fn handler_without_the_signed_layer_rejects_instead_of_trusting_metadata() {
     );
 }
 
-/// 上传的租户只取签名上下文（W12-T）：缺租户、空白或通配的租户回 `PERMISSION_DENIED`，不再按
-/// 租户 "0" 写进上传元数据；显式的 "0" 照常。签名身份本身要求非空租户，这是入口的第二道防线。
+/// 上传的应用只取签名上下文（W12-T）：缺应用、空白或通配的应用回 `PERMISSION_DENIED`，不再按
+/// 应用 "0" 写进上传元数据；显式的 "0" 照常。签名身份本身要求非空应用，这是入口的第二道防线。
 #[test]
-fn upload_tenant_never_defaults_to_tenant_zero() {
-    let no_tenant: Ctx = Arc::new(Context::with_request_id("req").with_user_id("alice"));
+fn upload_app_never_defaults_to_app_zero() {
+    let no_app: Ctx = Arc::new(Context::with_request_id("req").with_user_id("alice"));
     assert_eq!(
-        upload_tenant(&no_tenant).unwrap_err().code(),
+        upload_app(&no_app).unwrap_err().code(),
         Code::PermissionDenied
     );
-    for tenant in ["", "  ", "*"] {
-        let ctx: Ctx = Arc::new(Context::with_request_id("req").with_tenant_id(tenant));
+    for app in ["", "  ", "*"] {
+        let ctx: Ctx = Arc::new(Context::with_request_id("req").with_app_id(app));
         assert_eq!(
-            upload_tenant(&ctx).unwrap_err().code(),
+            upload_app(&ctx).unwrap_err().code(),
             Code::PermissionDenied,
-            "{tenant:?}"
+            "{app:?}"
         );
     }
-    for tenant in ["0", "tenant-a"] {
-        let ctx: Ctx = Arc::new(Context::with_request_id("req").with_tenant_id(tenant));
-        assert_eq!(upload_tenant(&ctx).unwrap(), tenant);
+    for app in ["0", "app-a"] {
+        let ctx: Ctx = Arc::new(Context::with_request_id("req").with_app_id(app));
+        assert_eq!(upload_app(&ctx).unwrap(), app);
     }
 }
 
 #[tokio::test]
-async fn app_user_file_urls_require_signed_login_and_tenant_but_not_file_ownership() {
+async fn app_user_file_urls_require_signed_login_and_app_but_not_file_ownership() {
     let h = serve().await;
     let file_id = seed_private_file(&h).await;
-    let user = token(&h.signer, SignedActorType::User, "tenant-a", "reader");
+    let user = token(&h.signer, SignedActorType::User, "app-a", "reader");
     for with_reference in [false, true] {
         let request = GetFileUrlRequest {
             file_id: file_id.clone(),
@@ -473,7 +473,7 @@ async fn app_user_file_urls_require_signed_login_and_tenant_but_not_file_ownersh
             ..Default::default()
         };
         let response = MediaServiceClient::new(h.channel.clone())
-            .get_file_url(raw(request, Some(&user), "tenant-b", "wrong-owner"))
+            .get_file_url(raw(request, Some(&user), "app-b", "wrong-owner"))
             .await
             .expect("same-application signed user read")
             .into_inner();
@@ -486,25 +486,25 @@ async fn app_user_file_urls_require_signed_login_and_tenant_but_not_file_ownersh
     let mut client = MediaServiceClient::new(h.channel.clone());
     assert_eq!(
         client
-            .get_file_url(raw(request(), None, "tenant-a", "owner"))
+            .get_file_url(raw(request(), None, "app-a", "owner"))
             .await
             .unwrap_err()
             .code(),
         Code::Unauthenticated
     );
-    let other = token(&h.signer, SignedActorType::User, "tenant-b", "reader");
+    let other = token(&h.signer, SignedActorType::User, "app-b", "reader");
     assert_eq!(
         client
-            .get_file_url(raw(request(), Some(&other), "tenant-a", "owner"))
+            .get_file_url(raw(request(), Some(&other), "app-a", "owner"))
             .await
             .unwrap_err()
             .code(),
         Code::NotFound
     );
-    let staff = staff_token(&h.signer, "tenant-a", "core:medias:read");
+    let staff = staff_token(&h.signer, "app-a", "core:medias:read");
     assert_eq!(
         client
-            .get_file_url(raw(request(), Some(&staff), "tenant-a", "owner"))
+            .get_file_url(raw(request(), Some(&staff), "app-a", "owner"))
             .await
             .unwrap_err()
             .code(),
@@ -523,7 +523,7 @@ async fn app_user_file_urls_require_signed_login_and_tenant_but_not_file_ownersh
         };
         assert_eq!(
             client
-                .get_file_url(raw(guarded, Some(&user), "tenant-a", "reader"))
+                .get_file_url(raw(guarded, Some(&user), "app-a", "reader"))
                 .await
                 .unwrap_err()
                 .code(),

@@ -44,8 +44,8 @@
 
 大群（成员 > 阈值）：
   orchestrator 只 bump 一个会话版本（O(1)，不碰成员）：
-    INCR conv:version:{tenant}:{conversation_id}
-    HSET conv:state:{tenant}:{conversation_id} max_seq … updated_at …
+    INCR conv:version:{app}:{conversation_id}
+    HSET conv:state:{app}:{conversation_id} max_seq … updated_at …
   不再 per-member ZADD。
 
 客户端拉取改为以"我的会话列表"为驱动（O(我的会话数)，非 O(群成员数)）：
@@ -95,7 +95,7 @@ async fn diff_changed_conversations(
 
 **根因**：`online/.../redis/repository.rs:206` `for user_id in user_ids { load_user_records }`，逐个查。push 侧"批量 is_online"在协议层是数组，实现层退化成串行——100k 群过滤一次 = 10万次串行 Redis 读。10 号功能测试 mock 了 OnlineReader，未暴露。
 
-**方案**：`fetch_statuses` 内部改批量。presence 记录是 per-user 多设备（`load_user_records` 读 user→connections），用 **pipeline 一次提交全部 user 的查询**；若 key 结构是 `online:{tenant}:{user}` 的 set/hash，用 pipeline 批 `SMEMBERS`/`HGETALL`。保持 `fetch_statuses(&[String]) -> HashMap` 签名不变，仅换内部实现。
+**方案**：`fetch_statuses` 内部改批量。presence 记录是 per-user 多设备（`load_user_records` 读 user→connections），用 **pipeline 一次提交全部 user 的查询**；若 key 结构是 `online:{app}:{user}` 的 set/hash，用 pipeline 批 `SMEMBERS`/`HGETALL`。保持 `fetch_statuses(&[String]) -> HashMap` 签名不变，仅换内部实现。
 
 **成本**：0.5-1 天（纯实现修复，无接口变更）。**收益**：在线过滤 RTT 从 O(成员) → O(页数)。**这是性价比最高的单点修复，建议第一个做。**
 
@@ -109,12 +109,12 @@ async fn diff_changed_conversations(
 
 ```text
 用户上线（gateway 连接建立 → online 服务）：
-  对该用户所属的大群集合，SADD conv:online:{tenant}:{conv} {user_id}
+  对该用户所属的大群集合，SADD conv:online:{app}:{conv} {user_id}
   （大群成员关系由 conversation 服务提供；只对大群维护，小群不需要）
 用户下线 / 心跳超时：
-  SREM conv:online:{tenant}:{conv} {user_id}
+  SREM conv:online:{app}:{conv} {user_id}
 大群 ping 解析在线成员：
-  SMEMBERS conv:online:{tenant}:{conv}   → O(在线成员)，直接得到在线集
+  SMEMBERS conv:online:{app}:{conv}   → O(在线成员)，直接得到在线集
 ```
 
 push 侧 `handle_conversation_ping_without_recipients` 改为：大群优先查 `conv:online` 倒排（命中即 O(在线)），不再分页扫全员 + 逐页过滤。全员分页仅作为倒排未建立时的回退。

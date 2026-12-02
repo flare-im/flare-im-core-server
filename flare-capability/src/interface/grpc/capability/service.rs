@@ -1,7 +1,7 @@
 //! `flare.capability.v1.CapabilityService` gRPC 实现（生产护栏：超时、限流、Staff 上下文、审计）。
 //!
 //! 管理 RPC 只认 admin-gateway 转发的 Staff `x-flare-ctx`（网关 admin 分区按 `kid=gateway` 签），
-//! 按 RPC 族复核签名里的权限码：目录读 `core:capabilities:read`，租户开关
+//! 按 RPC 族复核签名里的权限码：目录读 `core:capabilities:read`，应用开关
 //! `core:capabilities:write`，插件诊断读 `core:plugins:read`，
 //! Hook 治理 `core:hooks:read` / `core:hooks:write` / `core:hooks:platform:write`。
 
@@ -13,10 +13,10 @@ use flare_grpc_proto::capability::{
     CapabilityDescriptor as ProtoDescriptor, CapabilityDispatchResult as ProtoDispatchResult,
     DispatchCapabilityRequest, DispatchCapabilityResponse, GenericRequest, GenericResponse,
     ListCapabilitiesRequest, ListCapabilitiesResponse, ListRegisteredPluginsRequest,
-    ListRegisteredPluginsResponse, SetTenantCapabilitySwitchRequest,
-    SetTenantCapabilitySwitchResponse,
+    ListRegisteredPluginsResponse, SetAppCapabilitySwitchRequest,
+    SetAppCapabilitySwitchResponse,
 };
-use flare_im_core_contracts::tenant::normalize_tenant_id;
+use flare_im_core_contracts::app::normalize_app_id;
 use flare_im_core_service_kit::audit_effects::durable::StaffAudit;
 use flare_im_core_service_kit::staff_context::{VerifiedStaff, require_staff, require_staff_any};
 use flare_im_server_runtime::SignedContextVerifier;
@@ -59,7 +59,7 @@ pub struct CapabilityInvocationMetrics {
     dispatch_err: AtomicU64,
     dispatch_deadline: AtomicU64,
     dispatch_rate_limited: AtomicU64,
-    policy_tenant_switch: AtomicU64,
+    policy_app_switch: AtomicU64,
 }
 
 impl CapabilityInvocationMetrics {
@@ -69,7 +69,7 @@ impl CapabilityInvocationMetrics {
             dispatch_err: self.dispatch_err.load(Ordering::Relaxed),
             dispatch_deadline: self.dispatch_deadline.load(Ordering::Relaxed),
             dispatch_rate_limited: self.dispatch_rate_limited.load(Ordering::Relaxed),
-            policy_tenant_switch: self.policy_tenant_switch.load(Ordering::Relaxed),
+            policy_app_switch: self.policy_app_switch.load(Ordering::Relaxed),
         }
     }
 }
@@ -80,7 +80,7 @@ pub struct CapabilityMetricsSnapshot {
     pub dispatch_err: u64,
     pub dispatch_deadline: u64,
     pub dispatch_rate_limited: u64,
-    pub policy_tenant_switch: u64,
+    pub policy_app_switch: u64,
 }
 
 /// Capability 控制面 gRPC：能力目录 / 策略 / Dispatch / 插件路由 / Hook 治理（`Administer`）。
@@ -216,7 +216,7 @@ impl CapabilityGrpcServer {
             audit
                 .record_policy_event(
                     "plugin_admin",
-                    &staff.tenant_id,
+                    &staff.app_id,
                     Some(staff.actor_id.as_str()),
                     None,
                     Some(operation.as_str()),
@@ -242,7 +242,7 @@ impl CapabilityGrpcServer {
 
     /// The forwarded Staff context of a plugin admin call: its permission must be one of the
     /// plugin's staff codes (`plugin:<pluginId>:<permission>`); `dispatch_admin` then requires the
-    /// exact code the operation declares, which needs the tenant's manifest. Like every other admin
+    /// exact code the operation declares, which needs the app's manifest. Like every other admin
     /// gate (`verify_staff_metadata`), it carries the one bounded `x-flare-staff-reauth` proof the
     /// admin partition forwarded, for the plugin to check; a malformed or repeated one is
     /// UNAUTHENTICATED.
@@ -284,21 +284,21 @@ impl CapabilityGrpcServer {
         Arc::clone(&self.runtime)
     }
 
-    /// 按租户与用户的每分钟限流；租户已通过规范写法检查。
+    /// 按应用与用户的每分钟限流；应用已通过规范写法检查。
     fn admit_dispatch(
         &self,
-        normalized_tenant_id: &str,
+        normalized_app_id: &str,
         user_id: Option<&str>,
     ) -> Result<(), Status> {
         if let Some(ref lim) = self.rate_limiter {
-            // 限流键的租户就是已通过规范写法检查的租户（必然非空），不再有 "_" 占位（W14-D）。
+            // 限流键的应用就是已通过规范写法检查的应用（必然非空），不再有 "_" 占位（W14-D）。
             let u = user_id.unwrap_or("_");
-            if !lim.check_and_record(normalized_tenant_id, u) {
+            if !lim.check_and_record(normalized_app_id, u) {
                 self.metrics
                     .dispatch_rate_limited
                     .fetch_add(1, Ordering::Relaxed);
                 return Err(Status::resource_exhausted(
-                    "capability dispatch rate limit exceeded for this tenant and user (per minute)",
+                    "capability dispatch rate limit exceeded for this app and user (per minute)",
                 ));
             }
         }
@@ -322,17 +322,17 @@ fn domain_descriptor_to_proto(
     }
 }
 
-fn require_canonical_dispatch_tenant_id(tenant_id: &str) -> Result<String, Status> {
-    let normalized = normalize_tenant_id(tenant_id);
-    if normalized != tenant_id {
-        return Err(Status::invalid_argument("tenant_id must be canonical"));
+fn require_canonical_dispatch_app_id(app_id: &str) -> Result<String, Status> {
+    let normalized = normalize_app_id(app_id);
+    if normalized != app_id {
+        return Err(Status::invalid_argument("app_id must be canonical"));
     }
     Ok(normalized)
 }
 
 fn dispatch_command(
     r: DispatchCapabilityRequest,
-    normalized_tenant_id: String,
+    normalized_app_id: String,
 ) -> Result<CapabilityDispatchCommand, Status> {
     let user_id = (!r.user_id.is_empty()).then_some(r.user_id.as_str());
     let payload = if r.payload_json.trim().is_empty() {
@@ -343,7 +343,7 @@ fn dispatch_command(
     };
     Ok(CapabilityDispatchCommand {
         capability_id: r.capability_id,
-        tenant_id: Some(normalized_tenant_id),
+        app_id: Some(normalized_app_id),
         user_id: user_id.map(str::to_string),
         conversation_id: if r.conversation_id.is_empty() {
             None
@@ -385,9 +385,9 @@ impl CapabilityService for CapabilityGrpcServer {
         let r = request.into_inner();
 
         // Bind the body before policy lookup or plugin routing; normalization or
-        // defaults must not turn a caller-supplied tenant/user into signed identity.
-        require_user_binding(&origin, &r.tenant_id, &r.user_id, &r.request_id)?;
-        let normalized_tenant_id = require_canonical_dispatch_tenant_id(&r.tenant_id)?;
+        // defaults must not turn a caller-supplied app/user into signed identity.
+        require_user_binding(&origin, &r.app_id, &r.user_id, &r.request_id)?;
+        let normalized_app_id = require_canonical_dispatch_app_id(&r.app_id)?;
         let ctx = dispatch_context(origin);
 
         if r.capability_id.is_empty() {
@@ -396,10 +396,10 @@ impl CapabilityService for CapabilityGrpcServer {
         if r.message_id.len() > 256 || r.message_id.chars().any(char::is_control) {
             return Err(Status::invalid_argument("invalid message_id"));
         }
-        // 规范写法检查已拒绝空租户，这里的租户必然非空，日志直接记它，不再有 "0" 兜底（W13-D）。
+        // 规范写法检查已拒绝空应用，这里的应用必然非空，日志直接记它，不再有 "0" 兜底（W13-D）。
         tracing::trace!(
             capability_id = %r.capability_id,
-            tenant_id = %normalized_tenant_id,
+            app_id = %normalized_app_id,
             "capability.dispatch"
         );
 
@@ -418,9 +418,9 @@ impl CapabilityService for CapabilityGrpcServer {
             Some(r.user_id.as_str())
         };
 
-        self.admit_dispatch(&normalized_tenant_id, user_id)?;
+        self.admit_dispatch(&normalized_app_id, user_id)?;
 
-        let cmd = dispatch_command(r, normalized_tenant_id)?;
+        let cmd = dispatch_command(r, normalized_app_id)?;
 
         let dispatch_routes = self.registry.dispatch_routes().await;
         let fut = dispatch_capability_command(
@@ -474,35 +474,35 @@ impl CapabilityService for CapabilityGrpcServer {
         }))
     }
 
-    async fn set_tenant_capability_switch(
+    async fn set_app_capability_switch(
         &self,
-        request: Request<SetTenantCapabilitySwitchRequest>,
-    ) -> Result<Response<SetTenantCapabilitySwitchResponse>, Status> {
+        request: Request<SetAppCapabilitySwitchRequest>,
+    ) -> Result<Response<SetAppCapabilitySwitchResponse>, Status> {
         let staff = self.staff(&request, CAPABILITIES_WRITE)?;
         let trace = staff
             .trace_id
             .clone()
             .or_else(|| trace_id_from_request(&request));
         let r = request.into_inner();
-        staff.require_tenant(&r.tenant_id)?;
-        if r.tenant_id.is_empty() || r.capability_id.is_empty() {
+        staff.require_app(&r.app_id)?;
+        if r.app_id.is_empty() || r.capability_id.is_empty() {
             return Err(Status::invalid_argument(
-                "tenant_id, capability_id required",
+                "app_id, capability_id required",
             ));
         }
         self.policy
-            .set_tenant_capability(&r.tenant_id, &r.capability_id, r.enabled)
+            .set_app_capability(&r.app_id, &r.capability_id, r.enabled)
             .staff_audit(&staff.ctx, "flare-capability")
             .await
             .map_err(capability_error_to_status)?;
 
         self.metrics
-            .policy_tenant_switch
+            .policy_app_switch
             .fetch_add(1, Ordering::Relaxed);
         if let Some(ref a) = self.audit {
             a.record_policy_event(
-                "tenant_switch",
-                &r.tenant_id,
+                "app_switch",
+                &r.app_id,
                 Some(staff.actor_id.as_str()),
                 None,
                 Some(r.capability_id.as_str()),
@@ -512,8 +512,8 @@ impl CapabilityService for CapabilityGrpcServer {
             .await;
         }
 
-        Ok(Response::new(SetTenantCapabilitySwitchResponse {
-            message: "tenant capability switch updated".into(),
+        Ok(Response::new(SetAppCapabilitySwitchResponse {
+            message: "app capability switch updated".into(),
         }))
     }
 
@@ -525,13 +525,13 @@ impl CapabilityService for CapabilityGrpcServer {
     ) -> Result<Response<ListRegisteredPluginsResponse>, Status> {
         let staff = self.staff(&request, PLUGINS_READ)?;
         let r = request.into_inner();
-        staff.require_tenant(&r.tenant_id)?;
-        if r.tenant_id.is_empty() {
-            return Err(Status::invalid_argument("tenant_id required"));
+        staff.require_app(&r.app_id)?;
+        if r.app_id.is_empty() {
+            return Err(Status::invalid_argument("app_id required"));
         }
         let instances = self
             .plugin_routes
-            .instances(r.tenant_id.as_str(), r.capability_id.as_str())
+            .instances(r.app_id.as_str(), r.capability_id.as_str())
             .await
             .map_err(|_| Status::unavailable("plugin authorization is unavailable"))?;
         Ok(Response::new(ListRegisteredPluginsResponse {
@@ -613,7 +613,7 @@ struct StaffEffectEvidence<'a> {
 impl AdminEvidence for StaffEffectEvidence<'_> {
     async fn intent(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         aggregate_id: &str,
         call: AdminCall,
         intent: AdminIntent<'_>,
@@ -631,7 +631,7 @@ impl AdminEvidence for StaffEffectEvidence<'_> {
         });
         audit
             .record_staff_intent(
-                tenant_id,
+                app_id,
                 "plugin_admin",
                 aggregate_id,
                 action,
@@ -646,13 +646,13 @@ impl AdminEvidence for StaffEffectEvidence<'_> {
 
     async fn outcome(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         aggregate_id: &str,
         call: AdminCall,
         outcome: AdminOutcome,
     ) -> std::result::Result<(), String> {
         self.record(
-            tenant_id,
+            app_id,
             aggregate_id,
             admin_evidence_action(call, Some(outcome)),
         )
@@ -663,7 +663,7 @@ impl AdminEvidence for StaffEffectEvidence<'_> {
 impl StaffEffectEvidence<'_> {
     async fn record(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         aggregate_id: &str,
         action: &'static str,
     ) -> std::result::Result<(), String> {
@@ -671,7 +671,7 @@ impl StaffEffectEvidence<'_> {
             .audit
             .ok_or_else(|| "plugin admin audit store is not configured".to_owned())?;
         audit
-            .record_staff_effect(tenant_id, "plugin_admin", aggregate_id, action)
+            .record_staff_effect(app_id, "plugin_admin", aggregate_id, action)
             .await
             .map_err(|error| error.to_string())
     }
@@ -683,17 +683,17 @@ mod plugin_admin_reauth_tests;
 
 #[cfg(test)]
 mod dispatch_identity_tests {
-    use super::require_canonical_dispatch_tenant_id;
+    use super::require_canonical_dispatch_app_id;
 
     #[test]
-    fn dispatch_rejects_tenant_aliases_that_would_change_signed_identity() {
-        assert_eq!(require_canonical_dispatch_tenant_id("0").unwrap(), "0");
+    fn dispatch_rejects_app_aliases_that_would_change_signed_identity() {
+        assert_eq!(require_canonical_dispatch_app_id("0").unwrap(), "0");
         assert_eq!(
-            require_canonical_dispatch_tenant_id("tenant-a").unwrap(),
-            "tenant-a"
+            require_canonical_dispatch_app_id("app-a").unwrap(),
+            "app-a"
         );
-        for alias in ["", "default", " tenant-a", "tenant-a "] {
-            assert!(require_canonical_dispatch_tenant_id(alias).is_err());
+        for alias in ["", "default", " app-a", "app-a "] {
+            assert!(require_canonical_dispatch_app_id(alias).is_err());
         }
     }
 }

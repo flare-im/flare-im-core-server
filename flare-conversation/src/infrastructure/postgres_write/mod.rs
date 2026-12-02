@@ -18,7 +18,7 @@ use crate::domain::{
     HistoryPurgeBoundary,
 };
 use crate::infrastructure::adapters::message_cache_redis::MessageCacheInvalidator;
-use crate::infrastructure::mapping::{UNREAD_EXCLUDED_STATUSES, required_tenant};
+use crate::infrastructure::mapping::{UNREAD_EXCLUDED_STATUSES, required_app};
 
 mod history;
 mod lifecycle;
@@ -73,21 +73,21 @@ impl ConversationWriteRepository for PostgresConversationRepository {
         conversation_id: &str,
         sync_seq: i64,
     ) -> Result<()> {
-        let tenant_id = required_tenant(ctx)?;
+        let app_id = required_app(ctx)?;
         let user_id = require_user_id(ctx)?;
         if conversation_id == "__conversations__" {
             sqlx::query(
                 r#"
-                INSERT INTO user_sync_cursor (tenant_id, user_id, conversation_id, last_synced_seq, last_synced_ts, updated_at)
+                INSERT INTO user_sync_cursor (app_id, user_id, conversation_id, last_synced_seq, last_synced_ts, updated_at)
                 VALUES ($1, $2, $3, 0, $4, CURRENT_TIMESTAMP)
-                ON CONFLICT (tenant_id, user_id, conversation_id)
+                ON CONFLICT (app_id, user_id, conversation_id)
                 DO UPDATE SET
                     last_synced_seq = 0,
                     last_synced_ts = GREATEST(COALESCE(user_sync_cursor.last_synced_ts, 0), EXCLUDED.last_synced_ts),
                     updated_at = CURRENT_TIMESTAMP
                 "#,
             )
-            .bind(tenant_id)
+            .bind(app_id)
             .bind(&user_id)
             .bind(conversation_id)
             .bind(sync_seq)
@@ -98,16 +98,16 @@ impl ConversationWriteRepository for PostgresConversationRepository {
             let synced_at_ms = Utc::now().timestamp_millis();
             sqlx::query(
                 r#"
-                INSERT INTO user_sync_cursor (tenant_id, user_id, conversation_id, last_synced_seq, last_synced_ts, updated_at)
+                INSERT INTO user_sync_cursor (app_id, user_id, conversation_id, last_synced_seq, last_synced_ts, updated_at)
                 VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP)
-                ON CONFLICT (tenant_id, user_id, conversation_id)
+                ON CONFLICT (app_id, user_id, conversation_id)
                 DO UPDATE SET
                     last_synced_seq = GREATEST(COALESCE(user_sync_cursor.last_synced_seq, 0), EXCLUDED.last_synced_seq),
                     last_synced_ts = GREATEST(COALESCE(user_sync_cursor.last_synced_ts, 0), EXCLUDED.last_synced_ts),
                     updated_at = CURRENT_TIMESTAMP
                 "#,
             )
-            .bind(tenant_id)
+            .bind(app_id)
             .bind(&user_id)
             .bind(conversation_id)
             .bind(sync_seq)

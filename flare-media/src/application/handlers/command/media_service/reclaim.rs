@@ -6,7 +6,7 @@
 //! 续期后的会话领不到（合并再久也一样）；领取后才续期的，释放前重读记录时会发现并跳过。过期会话对完成不可见，所以剩下的窗口只有一种：某次完成在会话
 //! 过期前读到它，却在续期之前停顿了 5 分钟以上（宽限期），续期又恰好落在本任务重读之后。
 use super::*;
-use crate::domain::aggregate::validate_tenant;
+use crate::domain::aggregate::validate_app;
 use chrono::DateTime;
 
 /// 会话过期后再等这么久才回收，不和临近过期才发起的完成请求（含大文件分片合并）抢对象。
@@ -151,7 +151,7 @@ impl MediaService {
         object_repo.delete_object(object_key).await
     }
 
-    /// 会话对应的文件是否已登记。核对不了（没有元数据库、会话缺租户或 file_id）时按已登记
+    /// 会话对应的文件是否已登记。核对不了（没有元数据库、会话缺应用或 file_id）时按已登记
     /// 处理：宁可留下对象，也不删掉可能已经属于某个文件的数据。
     async fn upload_persisted(&self, session: &UploadSession) -> Result<bool> {
         let (Some(metadata_store), Some(file_id)) =
@@ -159,10 +159,10 @@ impl MediaService {
         else {
             return Ok(true);
         };
-        if validate_tenant(&session.tenant_id).is_err() {
+        if validate_app(&session.app_id).is_err() {
             return Ok(true);
         }
-        let ctx = Context::root().with_tenant_id(&session.tenant_id);
+        let ctx = Context::root().with_app_id(&session.app_id);
         Ok(metadata_store.load_metadata(&ctx, file_id).await?.is_some())
     }
 

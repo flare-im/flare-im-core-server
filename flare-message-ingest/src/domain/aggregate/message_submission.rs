@@ -1,4 +1,4 @@
-use flare_im_core_contracts::tenant::normalize_tenant_id;
+use flare_im_core_contracts::app::normalize_app_id;
 use flare_im_core_contracts::timeline::TimelineMetadata;
 use flare_im_core_contracts::timestamp::current_millis;
 use flare_im_core_message_pipeline::ConversationType;
@@ -29,7 +29,7 @@ pub struct MessageDefaults {
     pub default_business_type: String,
     pub default_conversation_type: ConversationType,
     pub default_sender_type: String,
-    pub default_tenant_id: Option<String>,
+    pub default_app_id: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -124,7 +124,7 @@ impl MessageSubmission {
             ..TimelineMetadata::default()
         };
 
-        let _ = defaults.default_tenant_id.as_ref().map(normalize_tenant_id);
+        let _ = defaults.default_app_id.as_ref().map(normalize_app_id);
 
         let message_id = request.server_id.clone();
         Ok(Self {
@@ -144,7 +144,7 @@ mod tests {
             default_business_type: "im".to_string(),
             default_conversation_type: ConversationType::Group,
             default_sender_type: "user".to_string(),
-            default_tenant_id: Some("tenant-1".to_string()),
+            default_app_id: Some("app-1".to_string()),
         }
     }
 

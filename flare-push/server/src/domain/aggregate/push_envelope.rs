@@ -42,7 +42,7 @@ pub struct PushEnvelopeContent {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PushEnvelope {
     pub envelope_id: String,
-    pub tenant_id: String,
+    pub app_id: String,
     pub target_type: PushTargetType,
     pub target_user_ids: Vec<String>,
     pub priority: i32,

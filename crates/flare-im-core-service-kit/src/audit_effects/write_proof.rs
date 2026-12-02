@@ -120,7 +120,7 @@ impl ProofSigner {
             return Err("write proof message mismatch");
         }
         let receipt = Receipt {
-            app: claims.tenant_id.clone(),
+            app: claims.app_id.clone(),
             request_id: claims.request_id.clone(),
             actor: claims.actor_id.clone(),
             key: claims.credential_id.clone().ok_or("machine key missing")?,
@@ -238,7 +238,7 @@ pub fn queue_headers(
     if requires_proof(message) {
         if let Some(recovered) = ctx.get_data::<RecoveredWrite>() {
             let r = &recovered.verified.0;
-            if ctx.tenant_id() != Some(r.app.as_str()) || r.digest != digest(message)? {
+            if ctx.app_id() != Some(r.app.as_str()) || r.digest != digest(message)? {
                 return Err("recovered write binding mismatch");
             }
             headers.insert(HEADER.into(), recovered.token.clone());

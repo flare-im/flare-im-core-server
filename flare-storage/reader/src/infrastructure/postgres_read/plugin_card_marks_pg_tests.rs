@@ -1,7 +1,7 @@
 //! The plugin card copy mark on PostgreSQL: bindings and the projection read from the Core
 //! schema (`initial/schema.sql`), through the query handler that every gRPC read
 //! uses. Needs `FLARE_CORE_STORAGE_TEST_DATABASE_URL` naming a disposable `flare_c2_*` database; it
-//! writes and then deletes rows of one random tenant only.
+//! writes and then deletes rows of one random app only.
 use std::sync::Arc;
 
 use flare_proto::common::MessageContent;
@@ -19,7 +19,7 @@ const ENV_DATABASE_URL: &str = "FLARE_CORE_STORAGE_TEST_DATABASE_URL";
 
 async fn insert_message(
     pool: &PgPool,
-    tenant: &str,
+    app: &str,
     conversation: &str,
     seq: i64,
     message: &flare_im_core_contracts::message::Message,
@@ -31,11 +31,11 @@ async fn insert_message(
         .map(MessageContent::encode_to_vec)
         .unwrap_or_default();
     sqlx::query(
-        "INSERT INTO messages (tenant_id, server_id, conversation_id, client_msg_id, sender_id, \
+        "INSERT INTO messages (app_id, server_id, conversation_id, client_msg_id, sender_id, \
          seq, conversation_type, message_type, content, extra) \
          VALUES ($1, $2, $3, $2, 'alice', $4, 2, 1, $5, $6)",
     )
-    .bind(tenant)
+    .bind(app)
     .bind(&message.server_id)
     .bind(conversation)
     .bind(seq)
@@ -56,10 +56,10 @@ async fn reads_mark_the_copies_of_a_bound_card_and_only_them() {
         "refusing a database that is not a disposable flare_c2_* one"
     );
     let pool = PgPool::connect(&url).await.unwrap();
-    let tenant = format!("pcm{}", &uuid::Uuid::new_v4().simple().to_string()[..12]);
-    let conversation = format!("2-{tenant}");
+    let app = format!("pcm{}", &uuid::Uuid::new_v4().simple().to_string()[..12]);
+    let conversation = format!("2-{app}");
     let now = chrono::Utc::now().timestamp_millis();
-    let (projection, _) = projection(&tenant, now, poll_manifest());
+    let (projection, _) = projection(&app, now, poll_manifest());
     sqlx::query(
         "INSERT INTO plugin_versions (plugin_id, plugin_version, manifest_digest, manifest_json, \
          display_name, publisher_id, key_id, signature, kind) \
@@ -76,7 +76,7 @@ async fn reads_mark_the_copies_of_a_bound_card_and_only_them() {
         "INSERT INTO plugin_authorization_snapshots (app_id, version, snapshot, valid_until_ms) \
          VALUES ($1, $2, $3, $4)",
     )
-    .bind(&tenant)
+    .bind(&app)
     .bind(projection.version as i64)
     .bind(serde_json::to_value(&projection).unwrap())
     .bind(projection.valid_until_ms)
@@ -86,7 +86,7 @@ async fn reads_mark_the_copies_of_a_bound_card_and_only_them() {
     let preset = serde_json::json!({ PLUGIN_CARD_UNBOUND_KEY: "true" });
     insert_message(
         &pool,
-        &tenant,
+        &app,
         &conversation,
         1,
         &card("m-bound", "example.poll", "poll-1"),
@@ -95,7 +95,7 @@ async fn reads_mark_the_copies_of_a_bound_card_and_only_them() {
     .await;
     insert_message(
         &pool,
-        &tenant,
+        &app,
         &conversation,
         2,
         &card("m-copy", "example.poll", "poll-1"),
@@ -104,20 +104,20 @@ async fn reads_mark_the_copies_of_a_bound_card_and_only_them() {
     .await;
     insert_message(
         &pool,
-        &tenant,
+        &app,
         &conversation,
         3,
         &custom("m-custom", "flare.plugin.message.v1"),
         serde_json::json!({}),
     )
     .await;
-    insert_message(&pool, &tenant, &conversation, 4, &text("m-text"), preset).await;
+    insert_message(&pool, &app, &conversation, 4, &text("m-text"), preset).await;
     sqlx::query(
         "INSERT INTO plugin_entity_bindings \
-         (tenant_id, plugin_id, entity, server_msg_id, conversation_id, contribution_id) \
+         (app_id, plugin_id, entity, server_msg_id, conversation_id, contribution_id) \
          VALUES ($1, 'example.poll', 'poll-1', 'm-bound', $2, 'example.poll.card')",
     )
-    .bind(&tenant)
+    .bind(&app)
     .bind(&conversation)
     .execute(&pool)
     .await
@@ -134,7 +134,7 @@ async fn reads_mark_the_copies_of_a_bound_card_and_only_them() {
     let handler = MessageStorageQueryHandler::new(Arc::new(storage));
     let ctx: flare_im_core_contracts::Ctx = Arc::new(
         flare_im_server_runtime::Context::with_request_id("pcm-read")
-            .with_tenant_id(&tenant)
+            .with_app_id(&app)
             .with_user_id("alice"),
     );
     let read_conversation = conversation.clone();
@@ -206,12 +206,12 @@ async fn reads_mark_the_copies_of_a_bound_card_and_only_them() {
     };
     let result = tokio::spawn(outcome).await;
     for table in [
-        "DELETE FROM messages WHERE tenant_id = $1",
-        "DELETE FROM plugin_entity_bindings WHERE tenant_id = $1",
+        "DELETE FROM messages WHERE app_id = $1",
+        "DELETE FROM plugin_entity_bindings WHERE app_id = $1",
         "DELETE FROM plugin_authorization_snapshots WHERE app_id = $1",
     ] {
         sqlx::query(table)
-            .bind(&tenant)
+            .bind(&app)
             .execute(&pool)
             .await
             .unwrap();

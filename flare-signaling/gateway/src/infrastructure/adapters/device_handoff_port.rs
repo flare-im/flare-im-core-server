@@ -195,7 +195,7 @@ struct PushProxyHandoffSink {
 }
 
 impl PushProxyHandoffSink {
-    /// 以网关的服务身份签名：交接是网关自己得出的结论，不代表哪个用户；租户取交接里的设备租户。
+    /// 以网关的服务身份签名：交接是网关自己得出的结论，不代表哪个用户；应用取交接里的设备应用。
     /// 身份标识用服务名常量本身：Push Proxy 按常量核对上报方，不随部署改名。
     fn signed_request(
         &self,
@@ -203,12 +203,12 @@ impl PushProxyHandoffSink {
         request_id: &str,
     ) -> std::result::Result<tonic::Request<ReportDeviceHandoffRequest>, SendFailure> {
         let ctx = Context::with_request_id(request_id)
-            .with_tenant_id(handoff.tenant_id.as_str())
+            .with_app_id(handoff.app_id.as_str())
             .with_actor(ActorContext::new(ACCESS_GATEWAY).with_type(ActorType::Service));
         let identity = SignedContextIdentity::new(
             SignedActorType::Service,
             ACCESS_GATEWAY,
-            handoff.tenant_id.as_str(),
+            handoff.app_id.as_str(),
             ctx.request_id(),
         )
         .with_credential_id(GATEWAY_CREDENTIAL);
@@ -283,7 +283,7 @@ mod tests {
 
     fn handoff(connection_id: &str) -> DeviceHandoff {
         DeviceHandoff {
-            tenant_id: "tenant-a".to_string(),
+            app_id: "app-a".to_string(),
             user_id: "u1".to_string(),
             device_id: "d1".to_string(),
             connection_id: connection_id.to_string(),
@@ -459,9 +459,9 @@ mod tests {
         )
     }
 
-    /// 上报以网关的服务身份签名，租户是设备所在的租户；请求体原样带上交接。
+    /// 上报以网关的服务身份签名，应用是设备所在的应用；请求体原样带上交接。
     #[test]
-    fn reports_are_signed_as_the_gateway_service_in_the_device_tenant() {
+    fn reports_are_signed_as_the_gateway_service_in_the_device_app() {
         let (signer, verifier) = keys();
         let sink = PushProxyHandoffSink {
             pool: Arc::new(PushProxyGrpcPool::new(Default::default())),
@@ -478,7 +478,7 @@ mod tests {
             .unwrap();
         assert_eq!(claims.actor_type, SignedActorType::Service);
         assert_eq!(claims.actor_id, ACCESS_GATEWAY);
-        assert_eq!(claims.tenant_id, "tenant-a");
+        assert_eq!(claims.app_id, "app-a");
         assert_eq!(claims.credential_id.as_deref(), Some(GATEWAY_CREDENTIAL));
         assert_eq!(claims.request_id, "req-1");
         assert!(request.metadata().get("x-user-id").is_none());

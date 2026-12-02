@@ -3,7 +3,7 @@
 //!
 //! Two callers. admin-gateway forwards a Staff context signed for `core:plugins:*`, in the same two
 //! scopes as hooks. The platform worker presents its assertion (`authorization: Bearer`), the
-//! credential of the tenant projection: the platform's own routes are signed with platform codes,
+//! credential of the app projection: the platform's own routes are signed with platform codes,
 //! and its background work has no staff member. A platform-scope operation needs the token for `*`;
 //! an application one, that application or `*`. Operations marked machine take only the assertion.
 //!
@@ -19,7 +19,7 @@ use flare_im_core_service_kit::control_auth::{
     PlatformActorKind, PlatformAssertionVerifier, require_platform_assertion,
 };
 use flare_im_core_service_kit::staff_context::{VerifiedStaff, require_staff_any};
-use flare_im_server_runtime::auth::core_admin::PLATFORM_SCOPE_TENANT;
+use flare_im_server_runtime::auth::core_admin::PLATFORM_SCOPE_APP;
 use flare_im_server_runtime::auth::core_admin::permission::{
     PLUGINS_PLATFORM_WRITE, PLUGINS_READ, PLUGINS_WRITE,
 };
@@ -55,15 +55,15 @@ const DEPLOYMENT_LIST: &str = "flare.extension.v1.plugin_deployment.list";
 const CONFIG_PUT: &str = "flare.extension.v1.plugin_config.put";
 const CONFIG_GET: &str = "flare.extension.v1.plugin_config.get";
 const STATUS_GET: &str = "flare.extension.v1.plugin_app_status.get";
-/// A tenant migration's disabled state for one deployment; Core signs and delivers it.
+/// An app migration's disabled state for one deployment; Core signs and delivers it.
 const RUNTIME_APPLY: &str = "flare.extension.v1.plugin_runtime.apply";
-/// One step of a platform data job (export, tenant migration); Core signs and forwards it.
+/// One step of a platform data job (export, app migration); Core signs and forwards it.
 const DATA_CALL: &str = "flare.extension.v1.plugin_data.call";
 const DEV_REGISTER: &str = "flare.extension.v1.plugin_dev.register";
 const DEV_FLAG_APP: &str = "flare.extension.v1.plugin_dev.flag_app";
 
-/// Token tenant of a platform-scope assertion.
-const ANY_TENANT: &str = "*";
+/// Token app of a platform-scope assertion.
+const ANY_APP: &str = "*";
 const DEFAULT_VERSION_PAGE: i64 = 200;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -120,7 +120,7 @@ pub(crate) struct PluginRegistryApi {
 
 enum Caller {
     Staff(VerifiedStaff),
-    Worker { subject: String, tenant: String },
+    Worker { subject: String, app: String },
 }
 
 impl Caller {
@@ -134,9 +134,9 @@ impl Caller {
     fn require_platform(&self) -> Result<(), Status> {
         let platform = match self {
             Self::Staff(staff) => {
-                staff.tenant_id == PLATFORM_SCOPE_TENANT && staff.is_platform_staff()
+                staff.app_id == PLATFORM_SCOPE_APP && staff.is_platform_staff()
             }
-            Self::Worker { tenant, .. } => tenant == ANY_TENANT,
+            Self::Worker { app, .. } => app == ANY_APP,
         };
         platform
             .then_some(())
@@ -145,9 +145,9 @@ impl Caller {
 
     fn require_application(&self, app_id: &str) -> Result<(), Status> {
         match self {
-            Self::Staff(staff) => staff.require_tenant(app_id),
-            Self::Worker { tenant, .. } if tenant == ANY_TENANT || tenant == app_id => Ok(()),
-            Self::Worker { .. } => Err(Status::permission_denied("control tenant mismatch")),
+            Self::Staff(staff) => staff.require_app(app_id),
+            Self::Worker { app, .. } if app == ANY_APP || app == app_id => Ok(()),
+            Self::Worker { .. } => Err(Status::permission_denied("control app mismatch")),
         }
     }
 }
@@ -222,7 +222,7 @@ struct GetAsset {
 struct PutConfig {
     #[serde(flatten)]
     desired: DesiredAppState,
-    /// A tenant moved to this deployment: its facts start over there.
+    /// An app moved to this deployment: its facts start over there.
     #[serde(default)]
     deployment_id: Option<String>,
 }
@@ -287,7 +287,7 @@ impl CapabilityGrpcServer {
             actor.require_kind(PlatformActorKind::ProjectionWorker)?;
             return Ok(Caller::Worker {
                 subject: actor.subject,
-                tenant: actor.tenant_id,
+                app: actor.app_id,
             });
         }
         if spec.machine_only {
@@ -337,7 +337,7 @@ impl CapabilityGrpcServer {
             .payload
             .ok_or_else(|| Status::invalid_argument("payload required"))?
             .value;
-        let (tenant, value) = run(&registry, &caller, &operation, payload).await?;
+        let (app, value) = run(&registry, &caller, &operation, payload).await?;
         if spec.access == Access::Write
             && !spec.machine_only
             && let Some(audit) = &self.audit
@@ -349,7 +349,7 @@ impl CapabilityGrpcServer {
             audit
                 .record_policy_event(
                     "plugin_registry",
-                    &tenant,
+                    &app,
                     Some(stated_actor.as_deref().unwrap_or(caller.actor())),
                     None,
                     Some(operation.as_str()),
@@ -385,7 +385,7 @@ async fn run_version(
     operation: &str,
     payload: Vec<u8>,
 ) -> Result<(String, Value), Status> {
-    let platform = PLATFORM_SCOPE_TENANT.to_owned();
+    let platform = PLATFORM_SCOPE_APP.to_owned();
     let value = |serialized: serde_json::Result<Value>| {
         serialized.map_err(|_| Status::internal("plugin registry answer"))
     };
@@ -468,7 +468,7 @@ async fn run_distribution(
     operation: &str,
     payload: Vec<u8>,
 ) -> Result<(String, Value), Status> {
-    let platform = PLATFORM_SCOPE_TENANT.to_owned();
+    let platform = PLATFORM_SCOPE_APP.to_owned();
     let value = |serialized: serde_json::Result<Value>| {
         serialized.map_err(|_| Status::internal("plugin registry answer"))
     };
@@ -537,7 +537,7 @@ async fn run_application(
     operation: &str,
     payload: Vec<u8>,
 ) -> Result<(String, Value), Status> {
-    let platform = PLATFORM_SCOPE_TENANT.to_owned();
+    let platform = PLATFORM_SCOPE_APP.to_owned();
     let value = |serialized: serde_json::Result<Value>| {
         serialized.map_err(|_| Status::internal("plugin registry answer"))
     };
@@ -545,7 +545,7 @@ async fn run_application(
         CONFIG_PUT => {
             let input: PutConfig = parse(&payload)?;
             caller.require_application(&input.desired.app_id)?;
-            let tenant = input.desired.app_id.clone();
+            let app = input.desired.app_id.clone();
             let row = registry
                 .commands
                 .put_config(
@@ -555,7 +555,7 @@ async fn run_application(
                 .await
                 .map_err(into_status)?;
             let row = registry.queries.present(row).await.map_err(into_status)?;
-            Ok((tenant, value(serde_json::to_value(row))?))
+            Ok((app, value(serde_json::to_value(row))?))
         }
         CONFIG_GET => {
             let input: GetConfig = parse(&payload)?;
@@ -607,7 +607,7 @@ async fn run_application(
         DATA_CALL => {
             let input: DataRequest = parse(&payload)?;
             caller.require_application(&input.app_id)?;
-            let tenant = input.app_id.clone();
+            let app = input.app_id.clone();
             let answer = registry
                 .reconciler
                 .as_ref()
@@ -615,18 +615,18 @@ async fn run_application(
                 .forward_data(&input)
                 .await
                 .map_err(into_status)?;
-            Ok((tenant, answer))
+            Ok((app, answer))
         }
         DEV_REGISTER => {
             let input: DevRegistration = parse(&payload)?;
             caller.require_application(&input.app_id)?;
-            let tenant = input.app_id.clone();
+            let app = input.app_id.clone();
             let registered = registry
                 .commands
                 .register_development(input)
                 .await
                 .map_err(into_status)?;
-            Ok((tenant, value(serde_json::to_value(registered))?))
+            Ok((app, value(serde_json::to_value(registered))?))
         }
         _ => Err(Status::unimplemented("unknown plugin registry operation")),
     }

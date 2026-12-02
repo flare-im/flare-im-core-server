@@ -1,7 +1,7 @@
 //! Hook 治理应用服务：配置 CRUD、点位目录、部署摘要、测试调用、统计、执行记录查询（由
 //! `CapabilityService.Administer` 经 [`super::capability_administer`] 调用）。
 //!
-//! 范围：`tenant_id` 空是平台 Hook。平台范围的 Staff 上下文签的是 [`PLATFORM_SCOPE_TENANT`]，
+//! 范围：`app_id` 空是平台 Hook。平台范围的 Staff 上下文签的是 [`PLATFORM_SCOPE_APP`]，
 //! Administer 已核对过调用方能不能动这个范围。
 
 use flare_grpc_proto::capability::{
@@ -17,7 +17,7 @@ use flare_grpc_proto::capability::{
 use flare_im_core_hooks::hooks::execution::execution_hook_id;
 use flare_im_core_hooks::hooks::{HOOK_POINTS, HookDefinition, StoredHook, test_call};
 use flare_im_core_service_kit::discovery::GrpcChannelResolver;
-use flare_im_server_runtime::auth::core_admin::PLATFORM_SCOPE_TENANT;
+use flare_im_server_runtime::auth::core_admin::PLATFORM_SCOPE_APP;
 use flare_im_server_runtime::error::Result as FlareResult;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError};
 use flare_im_server_runtime::require_ctx_from_request;
@@ -41,17 +41,17 @@ use std::str::FromStr;
 use std::time::{Duration, SystemTime};
 
 /// 调用方的范围：应用 ID，`None` 是平台。
-fn extract_tenant_id<T>(request: &Request<T>) -> Option<String> {
+fn extract_app_id<T>(request: &Request<T>) -> Option<String> {
     require_ctx_from_request(request)
         .ok()?
-        .tenant_id()
-        .filter(|tenant| *tenant != PLATFORM_SCOPE_TENANT)
+        .app_id()
+        .filter(|app| *app != PLATFORM_SCOPE_APP)
         .map(str::to_string)
 }
 
 /// 库里一行的范围：空串和 NULL 都是平台。
-fn row_scope(tenant_id: Option<&str>) -> Option<&str> {
-    tenant_id.filter(|tenant| !tenant.is_empty())
+fn row_scope(app_id: Option<&str>) -> Option<&str> {
+    app_id.filter(|app| !app.is_empty())
 }
 
 /// Hook 治理（写/读模型入口），非独立 gRPC service。写入提交后 Ingest 约一秒内热加载，这里不执行
@@ -90,7 +90,7 @@ impl HookServiceServer {
     /// 平台范围还能按名字查部署 Hook：它们不在 `hook_configs` 里，执行记录按名字归属。
     async fn execution_scope(
         &self,
-        tenant_id: Option<&str>,
+        app_id: Option<&str>,
         hook_id: &str,
     ) -> Result<HookExecutionScope, Status> {
         if hook_id.is_empty() {
@@ -109,7 +109,7 @@ impl HookServiceServer {
             (Ok(id), _) => self.repository.get_by_id(id).await,
             (_, Some((hook_type, name))) => {
                 self.repository
-                    .get_by_name(tenant_id, hook_type, name)
+                    .get_by_name(app_id, hook_type, name)
                     .await
             }
             _ => unreachable!("a hook id is numeric or split above"),
@@ -117,7 +117,7 @@ impl HookServiceServer {
         .map_err(|e| Status::internal(format!("Failed to get hook config: {}", e)))?
         .map(|(row, _)| row);
         let Some(row) = row else {
-            if let (None, Some((hook_type, name))) = (tenant_id, by_name)
+            if let (None, Some((hook_type, name))) = (app_id, by_name)
                 && self
                     .repository
                     .global_name_exists(hook_type, name)
@@ -125,7 +125,7 @@ impl HookServiceServer {
                     .map_err(|e| Status::internal(format!("Failed to check hook name: {}", e)))?
             {
                 return Ok(HookExecutionScope {
-                    tenant_id: None,
+                    app_id: None,
                     hook_type: hook_type.to_string(),
                     hook_name: name.to_string(),
                     hook_id: execution_hook_id(hook_type, name, None),
@@ -133,11 +133,11 @@ impl HookServiceServer {
             }
             return Err(Status::not_found("Hook config not found"));
         };
-        if row_scope(row.tenant_id.as_deref()) != tenant_id {
-            return Err(Status::permission_denied("hook belongs to another tenant"));
+        if row_scope(row.app_id.as_deref()) != app_id {
+            return Err(Status::permission_denied("hook belongs to another app"));
         }
         Ok(HookExecutionScope {
-            tenant_id: tenant_id.map(str::to_string),
+            app_id: app_id.map(str::to_string),
             hook_id: execution_hook_id(&row.hook_type, &row.name, Some(row.id)),
             hook_type: row.hook_type,
             hook_name: row.name,
@@ -170,7 +170,7 @@ impl HookServiceServer {
         let req = request.into_inner();
 
         // 应用 Hook 只能指向公网 HTTPS，要出站校验、出网开关和数量上限。这些没有之前建不出来。
-        if !req.tenant_id.is_empty() {
+        if !req.app_id.is_empty() {
             return Err(Status::failed_precondition(APPLICATION_HOOKS_UNAVAILABLE));
         }
 
@@ -223,8 +223,8 @@ impl HookServiceServer {
         &self,
         request: Request<GetHookConfigRequest>,
     ) -> Result<Response<GetHookConfigResponse>, Status> {
-        // 先提取租户ID（在into_inner()之前）
-        let tenant_id = extract_tenant_id(&request);
+        // 先提取应用ID（在into_inner()之前）
+        let app_id = extract_app_id(&request);
         let req = request.into_inner();
 
         if req.hook_id.is_empty() {
@@ -255,7 +255,7 @@ impl HookServiceServer {
             let name = parts[1];
 
             self.repository
-                .get_by_name(tenant_id.as_deref(), hook_type, name)
+                .get_by_name(app_id.as_deref(), hook_type, name)
                 .await
                 .map_err(|e| Status::internal(format!("Failed to get hook config: {}", e)))?
                 .ok_or_else(|| Status::not_found("Hook config not found"))?
@@ -264,7 +264,7 @@ impl HookServiceServer {
         // 转换为protobuf类型
         let hook_config = hook_config_item_to_protobuf(
             &row.id.to_string(),
-            row.tenant_id.as_deref().unwrap_or(""),
+            row.app_id.as_deref().unwrap_or(""),
             &row.hook_type,
             &hook_item,
         )
@@ -279,8 +279,8 @@ impl HookServiceServer {
         &self,
         request: Request<UpdateHookConfigRequest>,
     ) -> Result<Response<UpdateHookConfigResponse>, Status> {
-        // 先提取租户ID（在into_inner()之前）
-        let tenant_id = extract_tenant_id(&request);
+        // 先提取应用ID（在into_inner()之前）
+        let app_id = extract_app_id(&request);
         let req = request.into_inner();
 
         if req.hook_id.is_empty() {
@@ -314,7 +314,7 @@ impl HookServiceServer {
             let name = parts[1];
 
             self.repository
-                .get_by_name(tenant_id.as_deref(), hook_type, name)
+                .get_by_name(app_id.as_deref(), hook_type, name)
                 .await
                 .map_err(|e| Status::internal(format!("Failed to get hook config: {}", e)))?
                 .ok_or_else(|| Status::not_found("Hook config not found"))?
@@ -342,7 +342,7 @@ impl HookServiceServer {
         validate_hook_item(&hook_item)
             .map_err(|e| Status::invalid_argument(format!("Invalid hook config: {}", e)))?;
         // 平台行自己占着原名：只有改名才查。
-        if row_scope(row.tenant_id.as_deref()).is_some() || hook_item.name != row.name {
+        if row_scope(row.app_id.as_deref()).is_some() || hook_item.name != row.name {
             self.reject_global_name(&row.hook_type, &hook_item.name)
                 .await?;
         }
@@ -361,7 +361,7 @@ impl HookServiceServer {
         // 构建响应
         let hook_config = hook_config_item_to_protobuf(
             &row.id.to_string(),
-            row.tenant_id.as_deref().unwrap_or(""),
+            row.app_id.as_deref().unwrap_or(""),
             &row.hook_type,
             &hook_item,
         )
@@ -377,9 +377,9 @@ impl HookServiceServer {
         request: Request<ListHookConfigsRequest>,
     ) -> Result<Response<ListHookConfigsResponse>, Status> {
         let req = request.into_inner();
-        let tenant_id = row_scope(Some(req.tenant_id.as_str()));
+        let app_id = row_scope(Some(req.app_id.as_str()));
 
-        // 查询Hook配置（支持enabled_only过滤和租户过滤）
+        // 查询Hook配置（支持enabled_only过滤和应用过滤）
         let hook_type_filter = if req.hook_type.is_empty() {
             None
         } else {
@@ -388,7 +388,7 @@ impl HookServiceServer {
 
         let rows = self
             .repository
-            .query(tenant_id, hook_type_filter, req.enabled_only)
+            .query(app_id, hook_type_filter, req.enabled_only)
             .await
             .map_err(|e| Status::internal(format!("Failed to query hook configs: {}", e)))?;
 
@@ -406,7 +406,7 @@ impl HookServiceServer {
                 configs.push(
                     hook_config_item_to_protobuf(
                         &row.id.to_string(),
-                        row.tenant_id.as_deref().unwrap_or(""),
+                        row.app_id.as_deref().unwrap_or(""),
                         &row.hook_type,
                         &hook_item,
                     )
@@ -443,8 +443,8 @@ impl HookServiceServer {
         &self,
         request: Request<DeleteHookConfigRequest>,
     ) -> Result<Response<DeleteHookConfigResponse>, Status> {
-        // 先提取租户ID（在into_inner()之前）
-        let tenant_id = extract_tenant_id(&request);
+        // 先提取应用ID（在into_inner()之前）
+        let app_id = extract_app_id(&request);
         let req = request.into_inner();
 
         if req.hook_id.is_empty() {
@@ -483,7 +483,7 @@ impl HookServiceServer {
 
             // 删除Hook配置
             self.repository
-                .delete(tenant_id.as_deref(), hook_type, name)
+                .delete(app_id.as_deref(), hook_type, name)
                 .await
                 .map_err(|e| Status::internal(format!("Failed to delete hook config: {}", e)))?
         };
@@ -499,8 +499,8 @@ impl HookServiceServer {
         &self,
         request: Request<SetHookStatusRequest>,
     ) -> Result<Response<SetHookStatusResponse>, Status> {
-        // 先提取租户ID（在into_inner()之前）
-        let tenant_id = extract_tenant_id(&request);
+        // 先提取应用ID（在into_inner()之前）
+        let app_id = extract_app_id(&request);
         let req = request.into_inner();
 
         if req.hook_id.is_empty() {
@@ -531,7 +531,7 @@ impl HookServiceServer {
 
             let (row, _) = self
                 .repository
-                .get_by_name(tenant_id.as_deref(), hook_type, name)
+                .get_by_name(app_id.as_deref(), hook_type, name)
                 .await
                 .map_err(|e| Status::internal(format!("Failed to get hook config: {}", e)))?
                 .ok_or_else(|| Status::not_found("Hook config not found"))?;
@@ -635,7 +635,7 @@ impl HookServiceServer {
         // 走和 Ingest 读库一样的解析：能测通的目标，保存后也加载得了。
         let definition = StoredHook {
             id: 0,
-            tenant_id: None,
+            app_id: None,
             name: item.name.clone(),
             description: None,
             order: 0,
@@ -657,7 +657,7 @@ impl HookServiceServer {
         let report = Box::pin(test_call(
             &self.channels,
             &definition,
-            TEST_HOOK_TENANT,
+            TEST_HOOK_APP,
             request_id,
         ))
         .await;
@@ -672,10 +672,10 @@ impl HookServiceServer {
         &self,
         request: Request<GetHookStatisticsRequest>,
     ) -> Result<Response<GetHookStatisticsResponse>, Status> {
-        let tenant_id = extract_tenant_id(&request);
+        let app_id = extract_app_id(&request);
         let req = request.into_inner();
         let scope = self
-            .execution_scope(tenant_id.as_deref(), &req.hook_id)
+            .execution_scope(app_id.as_deref(), &req.hook_id)
             .await?;
         let range = time_range(req.time_range.as_ref(), STATISTICS_DEFAULT_SPAN)?;
 
@@ -696,10 +696,10 @@ impl HookServiceServer {
         &self,
         request: Request<QueryHookExecutionsRequest>,
     ) -> Result<Response<QueryHookExecutionsResponse>, Status> {
-        let tenant_id = extract_tenant_id(&request);
+        let app_id = extract_app_id(&request);
         let req = request.into_inner();
         let scope = self
-            .execution_scope(tenant_id.as_deref(), &req.hook_id)
+            .execution_scope(app_id.as_deref(), &req.hook_id)
             .await?;
         let range = time_range(req.time_range.as_ref(), EXECUTIONS_DEFAULT_SPAN)?;
         let limit = req
@@ -749,7 +749,7 @@ const APPLICATION_HOOKS_UNAVAILABLE: &str = "application hooks are not available
 
 /// 测试调用样例消息的名字与所属应用。
 const TEST_HOOK_NAME: &str = "hook-test";
-const TEST_HOOK_TENANT: &str = "hook-test";
+const TEST_HOOK_APP: &str = "hook-test";
 /// 测试调用的时限上限：要在管理分区的请求预算（5 秒）内答完，慢目标报超时。
 const MAX_TEST_TIMEOUT_MS: u64 = 3_000;
 
@@ -830,7 +830,7 @@ fn protobuf_to_hook_config_item(
 
 fn selector_config(selector: &HookSelector) -> HookSelectorConfig {
     HookSelectorConfig {
-        tenants: selector.tenants.clone(),
+        apps: selector.apps.clone(),
         conversation_types: selector.conversation_types.clone(),
         message_types: selector.message_types.clone(),
     }
@@ -1187,7 +1187,7 @@ fn reject_read_back_mask(
 /// 将内部HookConfigItem类型转换为protobuf类型
 fn hook_config_item_to_protobuf(
     hook_id: &str,
-    tenant_id: &str,
+    app_id: &str,
     hook_type: &str,
     item: &HookConfigItem,
 ) -> FlareResult<HookConfig> {
@@ -1197,7 +1197,7 @@ fn hook_config_item_to_protobuf(
         hook_id: hook_id.to_string(),
         name: item.name.clone(),
         hook_type: hook_type.to_string(),
-        tenant_id: tenant_id.to_string(),
+        app_id: app_id.to_string(),
         order: item.order,
         required: item.require_success,
         enabled: item.enabled,
@@ -1252,7 +1252,7 @@ fn hook_config_item_to_protobuf(
             },
         }),
         selector: Some(HookSelector {
-            tenants: item.selector.tenants.clone(),
+            apps: item.selector.apps.clone(),
             conversation_types: item.selector.conversation_types.clone(),
             message_types: item.selector.message_types.clone(),
         }),
@@ -1312,7 +1312,7 @@ fn deployment_hook(value: &serde_json::Value) -> Option<DeploymentHook> {
         target_type: value.pointer("/target/type")?.as_str()?.to_string(),
         target_endpoint: value.pointer("/target/endpoint")?.as_str()?.to_string(),
         selector: Some(HookSelector {
-            tenants: strings("tenants"),
+            apps: strings("apps"),
             conversation_types: strings("conversation_types"),
             message_types: strings("message_types"),
         }),

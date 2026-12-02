@@ -1,6 +1,6 @@
 use super::*;
 use crate::domain::CompletionClaim;
-use crate::domain::aggregate::{require_owner, require_tenant};
+use crate::domain::aggregate::{require_owner, require_app};
 use chrono::DateTime;
 
 impl MediaService {
@@ -56,7 +56,7 @@ impl MediaService {
         purpose: MediaPurpose,
     ) -> Result<DirectUploadSessionState> {
         ctx.ensure_not_cancelled().map_err(map_context_error)?;
-        let tenant_id = require_tenant(ctx)?;
+        let app_id = require_app(ctx)?;
 
         let Some(store) = &self.upload_conversation_store else {
             return Err(flare_im_server_runtime::flare_err!(
@@ -81,7 +81,7 @@ impl MediaService {
             .bucket_name()
             .unwrap_or_else(|| "media".to_string());
         let mut object_key = object_repo.build_object_key_for(
-            tenant_id,
+            app_id,
             &file_id,
             &metadata.file_name,
             &file_category,
@@ -114,14 +114,14 @@ impl MediaService {
             .await?;
 
         let mut metadata_map = metadata.metadata.clone();
-        metadata_map.insert("tenant_id".to_string(), tenant_id.to_string());
+        metadata_map.insert("app_id".to_string(), app_id.to_string());
         metadata_map
             .entry(FILE_CATEGORY_METADATA_KEY.to_string())
             .or_insert_with(|| file_category.clone());
 
         let session = UploadSession {
             upload_id: Uuid::new_v4().to_string(),
-            tenant_id: tenant_id.to_string(),
+            app_id: app_id.to_string(),
             file_id: Some(file_id.clone()),
             file_name: metadata.file_name.clone(),
             mime_type: metadata.mime_type.clone(),
@@ -698,7 +698,7 @@ impl MediaService {
     ) -> Result<()> {
         if session.actor_kind == UploadActorKind::Staff
             && (metadata.owner_kind != MediaOwnerKind::Application
-                || metadata.owner_id.as_deref() != Some(session.tenant_id.as_str())
+                || metadata.owner_id.as_deref() != Some(session.app_id.as_str())
                 || metadata.purpose != session.purpose)
         {
             return Err(flare_im_server_runtime::flare_err!(

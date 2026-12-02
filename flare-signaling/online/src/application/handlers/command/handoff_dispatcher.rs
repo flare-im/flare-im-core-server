@@ -86,7 +86,7 @@ impl HandoffQueue {
         // 队列满时一台网关的清扫会连续丢弃上万次：计数照常累加，日志按 2 的幂次记。
         if dropped.is_power_of_two() {
             warn!(
-                tenant_id = %handoff.tenant_id,
+                app_id = %handoff.app_id,
                 gateway_id = %handoff.gateway_id,
                 reason,
                 dropped_total = dropped,
@@ -192,7 +192,7 @@ async fn deliver<H: DeviceHandoffReporter>(
     // 推送代理不可用时一台网关的清扫会连续失败上万次：计数照常累加，日志按 2 的幂次记。
     if failed.is_power_of_two() {
         warn!(
-            tenant_id = %handoff.tenant_id,
+            app_id = %handoff.app_id,
             gateway_id = %handoff.gateway_id,
             error = %failure,
             failed_total = failed,
@@ -201,7 +201,7 @@ async fn deliver<H: DeviceHandoffReporter>(
         );
     } else {
         debug!(
-            tenant_id = %handoff.tenant_id,
+            app_id = %handoff.app_id,
             gateway_id = %handoff.gateway_id,
             user_id = %handoff.user_id,
             device_id = %handoff.device_id,
@@ -267,7 +267,7 @@ mod tests {
 
     fn handoff(session: usize) -> GatewayLostHandoff {
         GatewayLostHandoff {
-            tenant_id: "tenant-a".to_string(),
+            app_id: "app-a".to_string(),
             user_id: format!("user-{session}"),
             device_id: "phone".to_string(),
             session_id: format!("session-{session}"),

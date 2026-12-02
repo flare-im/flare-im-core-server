@@ -91,7 +91,7 @@ async fn settle(
         "Test",
         message,
         failure,
-        |_payload, _transport_tenant| async move { outcome() },
+        |_payload, _transport_app| async move { outcome() },
     )
     .await;
     ack.0.lock().unwrap().clone()
@@ -105,11 +105,11 @@ fn undecodable() -> Result<()> {
     Err(ErrorBuilder::new(ErrorCode::DeserializationError, "decode MqEnvelope").build_error())
 }
 
-/// 事件没有可用租户时 `interface::consumer` 的租户解析给出的错误（`MessageFormatError`）。
-fn tenantless() -> Result<()> {
+/// 事件没有可用应用时 `interface::consumer` 的应用解析给出的错误（`MessageFormatError`）。
+fn appless() -> Result<()> {
     Err(ErrorBuilder::new(
         ErrorCode::MessageFormatError,
-        "conversation event carries no tenant",
+        "conversation event carries no app",
     )
     .build_error())
 }
@@ -165,29 +165,29 @@ async fn an_undecodable_event_goes_straight_to_the_dlq() {
     );
 }
 
-/// 没有租户的事件重投也不会有租户：首投就进 DLQ 并写明原因，不按退避重投 12 次，也不落到
-/// 默认租户（W9-S3 F1）。
+/// 没有应用的事件重投也不会有应用：首投就进 DLQ 并写明原因，不按退避重投 12 次，也不落到
+/// 默认应用（W9-S3 F1）。
 #[tokio::test]
-async fn a_tenantless_event_goes_straight_to_the_dlq() {
+async fn a_appless_event_goes_straight_to_the_dlq() {
     let dlq = Arc::new(RecordingDeadLetters::default());
     let failure = settlement(dlq.clone());
-    assert_eq!(settle(0, &failure, tenantless).await, vec![Settled::Term]);
+    assert_eq!(settle(0, &failure, appless).await, vec![Settled::Term]);
     assert_eq!(
         *dlq.published.lock().unwrap(),
         vec![(
             TOPIC_MESSAGE_EVENTS.to_string(),
-            TENANT_REJECTION_REASON.to_string(),
+            APP_REJECTION_REASON.to_string(),
             0
         )]
     );
 }
 
-/// 传输层消息头里的租户（拉取端已解进消息上下文）原样交给处理函数。
+/// 传输层消息头里的应用（拉取端已解进消息上下文）原样交给处理函数。
 #[tokio::test]
-async fn the_transport_tenant_reaches_the_processor() {
+async fn the_transport_app_reaches_the_processor() {
     let ack = Arc::new(RecordingAck::default());
     let context = MessageContext::new(
-        Arc::new(Context::with_request_id("req-tenant").with_tenant_id("tenant-a")),
+        Arc::new(Context::with_request_id("req-app").with_app_id("app-a")),
         TOPIC_MESSAGE_EVENTS.to_string(),
     );
     let message = MqMessage::new(b"payload".to_vec(), ContentType::Protobuf, context)
@@ -198,13 +198,13 @@ async fn the_transport_tenant_reaches_the_processor() {
         "Test",
         message,
         &settlement(Arc::new(RecordingDeadLetters::default())),
-        |_payload, transport_tenant| async move {
-            *record.lock().unwrap() = transport_tenant;
+        |_payload, transport_app| async move {
+            *record.lock().unwrap() = transport_app;
             Ok(())
         },
     )
     .await;
-    assert_eq!(seen.lock().unwrap().as_deref(), Some("tenant-a"));
+    assert_eq!(seen.lock().unwrap().as_deref(), Some("app-a"));
     assert_eq!(*ack.0.lock().unwrap(), vec![Settled::Ack]);
 }
 

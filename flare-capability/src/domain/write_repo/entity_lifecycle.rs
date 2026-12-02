@@ -10,7 +10,7 @@ use std::time::Duration;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LifecycleTask {
     pub id: i64,
-    pub tenant_id: String,
+    pub app_id: String,
     pub plugin_id: String,
     pub contribution_id: String,
     pub entity: String,
@@ -49,12 +49,12 @@ impl LifecycleOutcome {
 
 #[async_trait::async_trait]
 pub trait EntityLifecycleOutbox: Send + Sync {
-    /// Add a notification; the same (tenant, plugin, entity, reason) is added once. A confirmed
+    /// Add a notification; the same (app, plugin, entity, reason) is added once. A confirmed
     /// `post_failed` replaces an unconfirmed one ([`Self::enqueue_unconfirmed`]): it becomes due
     /// at once and counts for [`Self::post_failed`].
     async fn enqueue(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         plugin_id: &str,
         contribution_id: &str,
         entity: &str,
@@ -70,7 +70,7 @@ pub trait EntityLifecycleOutbox: Send + Sync {
     /// replays a stored card). Added once; an existing row of the entity is left as it is.
     async fn enqueue_unconfirmed(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         plugin_id: &str,
         contribution_id: &str,
         entity: &str,
@@ -82,7 +82,7 @@ pub trait EntityLifecycleOutbox: Send + Sync {
     /// rolled back. Unconfirmed rows do not count.
     async fn post_failed(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         plugin_id: &str,
         entity: &str,
     ) -> flare_im_server_runtime::error::Result<bool>;

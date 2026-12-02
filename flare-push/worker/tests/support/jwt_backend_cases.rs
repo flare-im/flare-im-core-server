@@ -122,7 +122,7 @@ fn aws_lc_token(
 }
 
 fn access_claims(exp: u64, iat: u64) -> serde_json::Value {
-    json!({"sub": "u1", "iss": ISSUER, "exp": exp, "iat": iat, "jti": "j1", "device_id": null, "tenant_id": "t1"})
+    json!({"sub": "u1", "iss": ISSUER, "exp": exp, "iat": iat, "jti": "j1", "device_id": null, "app_id": "t1"})
 }
 
 fn hs256(claims: serde_json::Value) -> String {
@@ -152,7 +152,7 @@ fn signed_context() -> String {
         .sign(&SignedContextIdentity::new(
             SignedActorType::Service,
             "flare-orchestrator",
-            "tenant-a",
+            "app-a",
             "request-1",
         ))
         .unwrap()
@@ -180,7 +180,7 @@ fn hs256_access_tokens_are_byte_identical_across_backends() {
     ));
     let claims = service.validate_access_token(&token).unwrap();
     assert_eq!(
-        (claims.sub.as_str(), claims.tenant_id.as_deref()),
+        (claims.sub.as_str(), claims.app_id.as_deref()),
         ("u1", Some("t1"))
     );
 
@@ -233,7 +233,7 @@ fn eddsa_tokens_are_byte_identical_across_backends() {
         Algorithm::EdDSA,
         json!({"typ": "JWT", "alg": "EdDSA"}),
         json!({"sub": "staff-2", "iss": ED_ISSUER, "aud": ED_AUDIENCE, "exp": now + 300, "iat": now, "jti": "j2",
-               "device_id": null, "tenant_id": "t1", "token_use": ED_USE}),
+               "device_id": null, "app_id": "t1", "token_use": ED_USE}),
         &private,
     );
     assert_eq!(
@@ -422,7 +422,7 @@ fn expiry_issue_time_and_nbf_are_decided_as_before() {
             Algorithm::EdDSA,
             json!({"typ": "JWT", "alg": "EdDSA"}),
             json!({"sub": "staff-1", "iss": ED_ISSUER, "aud": ED_AUDIENCE, "exp": exp, "iat": iat, "jti": "j",
-                   "device_id": null, "tenant_id": "t1", "token_use": ED_USE}),
+                   "device_id": null, "app_id": "t1", "token_use": ED_USE}),
             &private,
         )
     };

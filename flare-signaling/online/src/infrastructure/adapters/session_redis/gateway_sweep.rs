@@ -146,14 +146,14 @@ impl GatewaySweepRepository for RedisGatewaySweepRepository {
 
     async fn session_owner(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         user_id: &str,
         session_field: &str,
     ) -> Result<Option<SessionOwner>> {
         let mut connection = self.connection().await?;
         let raw: Option<String> = connection
             .hget(
-                super::RedisConversationRepository::connection_key(tenant_id, user_id),
+                super::RedisConversationRepository::connection_key(app_id, user_id),
                 session_field,
             )
             .await
@@ -228,9 +228,9 @@ mod tests {
         let mut conn = client.get_multiplexed_async_connection().await.unwrap();
         let suffix = uuid::Uuid::new_v4().simple().to_string();
         let gateway = format!("gw-sweep-{suffix}");
-        let tenant = format!("t-{}", &suffix[..12]);
+        let app = format!("t-{}", &suffix[..12]);
         let field = "session-1";
-        let member = connection_member(&tenant, "u:1", field);
+        let member = connection_member(&app, "u:1", field);
 
         // 单例锁：持有者可续期，别人拿不到；释放后别人可拿。
         let _: () = conn.del(SWEEPER_LOCK_KEY).await.unwrap();
@@ -244,9 +244,9 @@ mod tests {
         assert!(repository.hold_sweeper_lock("b", ttl).await.unwrap());
         repository.release_sweeper_lock("b").await.unwrap();
 
-        let session_key = super::super::RedisConversationRepository::connection_key(&tenant, "u:1");
+        let session_key = super::super::RedisConversationRepository::connection_key(&app, "u:1");
         let record = serde_json::json!({
-            "tenant_id": tenant, "conversation_id": field, "gateway_id": gateway,
+            "app_id": app, "conversation_id": field, "gateway_id": gateway,
             "server_id": gateway, "device_id": "d", "device_platform": "ios",
             "connection_id": field, "created_at": 1234, "last_seen": 1,
             "device_priority": 2, "token_version": 0, "app_state": "parking"
@@ -295,7 +295,7 @@ mod tests {
         assert_eq!(members, vec!["garbage".to_string(), member.clone()]);
         assert_eq!(
             repository
-                .session_owner(&tenant, "u:1", field)
+                .session_owner(&app, "u:1", field)
                 .await
                 .unwrap(),
             Some(SessionOwner {
@@ -307,7 +307,7 @@ mod tests {
         );
         assert_eq!(
             repository
-                .session_owner(&tenant, "u:1", "missing")
+                .session_owner(&app, "u:1", "missing")
                 .await
                 .unwrap(),
             None

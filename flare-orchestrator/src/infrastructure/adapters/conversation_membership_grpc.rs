@@ -3,7 +3,7 @@
 //! lookup whose cost does not depend on the group's size (a 100,000-member group costs the same
 //! as a chat). That key answers members who have not left, including those who hid the
 //! conversation. It is read as the Orchestrator itself, a Cell-signed `Service` context for the
-//! event's tenant, which the conversation service admits for member reads without the caller being
+//! event's app, which the conversation service admits for member reads without the caller being
 //! a member. Nothing the client sent names the identity of the read.
 //!
 //! [`CachedConversationMembership`] keeps "member" answers for [`MEMBER_CACHE_TTL`], so a member's
@@ -33,7 +33,7 @@ const PARTICIPANT_MEMBERSHIP_EXT_KEY: &str = "member_ids";
 const READ_TIMEOUT: Duration = Duration::from_secs(3);
 /// How long a "member" answer is reused.
 pub const MEMBER_CACHE_TTL: Duration = Duration::from_secs(30);
-/// How many (tenant, conversation, user) answers are kept.
+/// How many (app, conversation, user) answers are kept.
 const MEMBER_CACHE_CAPACITY: u64 = 200_000;
 
 pub struct ConversationReadMembership {
@@ -63,7 +63,7 @@ impl ConversationMembershipRepository for ConversationReadMembership {
     async fn is_member(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
         user_id: &str,
         _read: MembershipRead,
@@ -71,7 +71,7 @@ impl ConversationMembershipRepository for ConversationReadMembership {
         let token = flare_im_core_service_kit::signed_read::sign_service_read(
             &self.signer,
             flare_im_core_contracts::service_names::ORCHESTRATOR,
-            tenant_id,
+            app_id,
             ctx.request_id(),
         )?;
         let mut request = tonic::Request::new(ListConversationParticipantsRequest {
@@ -135,13 +135,13 @@ impl ConversationMembershipRepository for CachedConversationMembership {
     async fn is_member(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
         user_id: &str,
         read: MembershipRead,
     ) -> Result<bool> {
         let key = (
-            tenant_id.to_owned(),
+            app_id.to_owned(),
             conversation_id.to_owned(),
             user_id.to_owned(),
         );
@@ -150,7 +150,7 @@ impl ConversationMembershipRepository for CachedConversationMembership {
         }
         let member = self
             .inner
-            .is_member(ctx, tenant_id, conversation_id, user_id, read)
+            .is_member(ctx, app_id, conversation_id, user_id, read)
             .await?;
         if member {
             self.members.insert(key, ()).await;
@@ -179,7 +179,7 @@ mod tests {
         async fn is_member(
             &self,
             _ctx: &Ctx,
-            tenant_id: &str,
+            app_id: &str,
             conversation_id: &str,
             user_id: &str,
             _read: MembershipRead,
@@ -189,7 +189,7 @@ mod tests {
                 return Err(unavailable("down"));
             }
             Ok(self.members.lock().unwrap().contains(&(
-                tenant_id.to_owned(),
+                app_id.to_owned(),
                 conversation_id.to_owned(),
                 user_id.to_owned(),
             )))
@@ -197,7 +197,7 @@ mod tests {
     }
 
     fn ctx() -> Ctx {
-        Arc::new(flare_im_server_runtime::Context::with_request_id("req").with_tenant_id("t"))
+        Arc::new(flare_im_server_runtime::Context::with_request_id("req").with_app_id("t"))
     }
 
     #[tokio::test]
@@ -243,7 +243,7 @@ mod tests {
                 .unwrap()
         );
 
-        // Keys are per tenant and conversation.
+        // Keys are per app and conversation.
         assert!(
             !cached
                 .is_member(&ctx(), "t", "other", "alice", MembershipRead::Recent)
@@ -508,7 +508,7 @@ mod tests {
         assert_eq!(error.reason(), reason::NOT_MEMBER);
     }
 
-    /// Who asked (actor type, actor, tenant) and what (`conversation:ids`).
+    /// Who asked (actor type, actor, app) and what (`conversation:ids`).
     type Asked = (
         flare_im_server_runtime::SignedActorType,
         String,
@@ -552,7 +552,7 @@ mod tests {
             self.seen.lock().unwrap().push((
                 claims.actor_type,
                 claims.actor_id,
-                claims.tenant_id,
+                claims.app_id,
                 format!("{}:{}={ids}", req.conversation_id, keys.join(",")),
             ));
             match ids.as_str() {
@@ -604,7 +604,7 @@ mod tests {
     }
 
     /// The lookup goes out as the Orchestrator's signed `Service` identity for the event's
-    /// tenant, names only the operator, and reads the answer: member, not a member, an id the
+    /// app, names only the operator, and reads the answer: member, not a member, an id the
     /// service refuses (nobody), an outage (retryable).
     #[tokio::test]
     async fn the_lookup_is_the_orchestrators_signed_read_of_one_user() {
@@ -640,7 +640,7 @@ mod tests {
         // The caller's own (user) context names nobody in the read.
         let caller: Ctx = Arc::new(
             flare_im_server_runtime::Context::with_request_id("req")
-                .with_tenant_id("tenant-a")
+                .with_app_id("app-a")
                 .with_user_id("mallory"),
         );
 
@@ -648,7 +648,7 @@ mod tests {
             membership
                 .is_member(
                     &caller,
-                    "tenant-a",
+                    "app-a",
                     "2A-g",
                     "alice",
                     MembershipRead::Current
@@ -658,20 +658,20 @@ mod tests {
         );
         assert!(
             !membership
-                .is_member(&caller, "tenant-a", "2A-g", "bob", MembershipRead::Current)
+                .is_member(&caller, "app-a", "2A-g", "bob", MembershipRead::Current)
                 .await
                 .unwrap()
         );
         assert!(
             !membership
-                .is_member(&caller, "tenant-a", "2A-g", "", MembershipRead::Current)
+                .is_member(&caller, "app-a", "2A-g", "", MembershipRead::Current)
                 .await
                 .unwrap()
         );
         let error = membership
             .is_member(
                 &caller,
-                "tenant-a",
+                "app-a",
                 "2A-g",
                 "broken",
                 MembershipRead::Current,
@@ -691,13 +691,13 @@ mod tests {
                 "2A-g:member_ids=broken"
             ]
         );
-        for (actor_type, actor, tenant, _) in &seen {
+        for (actor_type, actor, app, _) in &seen {
             assert_eq!(
                 *actor_type,
                 flare_im_server_runtime::SignedActorType::Service
             );
             assert_eq!(actor, flare_im_core_contracts::service_names::ORCHESTRATOR);
-            assert_eq!(tenant, "tenant-a");
+            assert_eq!(app, "app-a");
         }
     }
 }

@@ -65,9 +65,9 @@ pub(super) async fn unread_of(
 ) -> (i32, i32) {
     let stored: i32 = sqlx::query_scalar(
         "SELECT COALESCE(unread_count, 0) FROM conversation_participants \
-         WHERE tenant_id = $1 AND conversation_id = $2 AND user_id = $3",
+         WHERE app_id = $1 AND conversation_id = $2 AND user_id = $3",
     )
-    .bind(TENANT)
+    .bind(APP)
     .bind(cid)
     .bind(reader)
     .fetch_one(pool)
@@ -104,7 +104,7 @@ pub(super) async fn recalled_and_deleted_messages_leave_the_unread_count() {
         Arc::new(pool.clone()),
         test_settings(),
     ));
-    let system = Context::with_request_id("req-unread").with_tenant_id(TENANT);
+    let system = Context::with_request_id("req-unread").with_app_id(APP);
     for seq in 1..=4 {
         let id = format!("m{seq}");
         message(&pool, &group, &id, seq, "alice", SENT).await;
@@ -116,9 +116,9 @@ pub(super) async fn recalled_and_deleted_messages_leave_the_unread_count() {
     assert_eq!(unread_of(&pool, &repo, &group, "alice").await, (0, 0));
 
     // m2 recalled: Writer has already stored RECALLED.
-    sqlx::query("UPDATE messages SET status = $1 WHERE tenant_id = $2 AND server_id = 'm2'")
+    sqlx::query("UPDATE messages SET status = $1 WHERE app_id = $2 AND server_id = 'm2'")
         .bind(RECALLED)
-        .bind(TENANT)
+        .bind(APP)
         .execute(&pool)
         .await
         .unwrap();
@@ -130,9 +130,9 @@ pub(super) async fn recalled_and_deleted_messages_leave_the_unread_count() {
     let stamp = || async {
         sqlx::query_scalar::<_, chrono::DateTime<chrono::Utc>>(
             "SELECT updated_at FROM conversation_participants \
-             WHERE tenant_id = $1 AND conversation_id = $2 AND user_id = 'carol'",
+             WHERE app_id = $1 AND conversation_id = $2 AND user_id = 'carol'",
         )
-        .bind(TENANT)
+        .bind(APP)
         .bind(&group)
         .fetch_one(&pool)
         .await
@@ -150,9 +150,9 @@ pub(super) async fn recalled_and_deleted_messages_leave_the_unread_count() {
         .await
         .unwrap();
     assert_eq!(unread_of(&pool, &repo, &group, "bob").await.0, 2);
-    sqlx::query("UPDATE messages SET status = $1 WHERE tenant_id = $2 AND server_id = 'm3'")
+    sqlx::query("UPDATE messages SET status = $1 WHERE app_id = $2 AND server_id = 'm3'")
         .bind(DELETED)
-        .bind(TENANT)
+        .bind(APP)
         .execute(&pool)
         .await
         .unwrap();
@@ -196,9 +196,9 @@ pub(super) async fn a_retraction_in_a_large_group_touches_no_member() {
     message(&pool, &group, "m1", 1, "alice", RECALLED).await;
     sqlx::query(
         "UPDATE conversation_participants SET unread_count = 7 \
-         WHERE tenant_id = $1 AND conversation_id = $2",
+         WHERE app_id = $1 AND conversation_id = $2",
     )
-    .bind(TENANT)
+    .bind(APP)
     .bind(&group)
     .execute(&pool)
     .await
@@ -206,15 +206,15 @@ pub(super) async fn a_retraction_in_a_large_group_touches_no_member() {
     let mut config = test_settings();
     config.large_conversation_precise_unread_threshold = 2;
     let repo = PostgresConversationRepository::new(Arc::new(pool.clone()), config);
-    let system = Context::with_request_id("req-unread").with_tenant_id(TENANT);
+    let system = Context::with_request_id("req-unread").with_app_id(APP);
     repo.retract_message_unread(&system, &group, "m1")
         .await
         .unwrap();
     let unread: Vec<i32> = sqlx::query_scalar(
         "SELECT unread_count FROM conversation_participants \
-         WHERE tenant_id = $1 AND conversation_id = $2 ORDER BY user_id",
+         WHERE app_id = $1 AND conversation_id = $2 ORDER BY user_id",
     )
-    .bind(TENANT)
+    .bind(APP)
     .bind(&group)
     .fetch_all(&pool)
     .await

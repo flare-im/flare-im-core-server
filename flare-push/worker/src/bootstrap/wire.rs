@@ -61,7 +61,7 @@ pub async fn initialize(
     mode: PushDeliveryMode,
 ) -> Result<ApplicationContext> {
     let config = Arc::new(PushWorkerConfig::load(app_config)?);
-    // Every consumed record is re-attested as this service for its tenant.
+    // Every consumed record is re-attested as this service for its app.
     let identity = BrokerRecordIdentity::from_env(mode, "flare-push-worker")?;
 
     // 1. 创建 DLQ 发布器
@@ -411,7 +411,7 @@ mod mobile_credentials {
             digest: [u8; 32],
             delivery: Arc<ApplicationDelivery>,
         }
-        /// One bounded cache per worker, not per tenant/user/device. Refresh uses
+        /// One bounded cache per worker, not per app/user/device. Refresh uses
         /// try_lock: no unbounded queue when the private authority fails.
         pub struct LeasedApplications {
             path: PathBuf,
@@ -508,7 +508,7 @@ mod mobile_credentials {
         #[async_trait::async_trait]
         impl OfflinePushExecutor for LeasedApplications {
             async fn deliver(&self, ctx: &Ctx, envelope: &PushTask) -> Result<(), FlareError> {
-                if ctx.tenant_id() != Some(envelope.tenant_id.as_str()) {
+                if ctx.app_id() != Some(envelope.app_id.as_str()) {
                     return Err(FlareError::localized(
                         ErrorCode::PermissionDenied,
                         "push application context mismatch",
@@ -520,7 +520,7 @@ mod mobile_credentials {
                     .tokens
                     .list_device_tokens(
                         ctx,
-                        &envelope.tenant_id,
+                        &envelope.app_id,
                         &envelope.user_id,
                         &envelope.device_id,
                     )
@@ -640,9 +640,9 @@ mod mobile_credentials {
                     60_000,
                     5_000,
                 );
-                let ctx = Arc::new(Ctx::default().with_tenant_id("t1"));
+                let ctx = Arc::new(Ctx::default().with_app_id("t1"));
                 let envelope = PushTask {
-                    tenant_id: "t1".into(),
+                    app_id: "t1".into(),
                     user_id: "u1".into(),
                     device_id: "device-one".into(),
                     ..Default::default()

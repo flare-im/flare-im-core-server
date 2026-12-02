@@ -9,12 +9,12 @@ use flare_proto::common::{
 
 use super::super::tests::{
     MockConversationOnlineIndexReader, MockDeviceBindings, MockOnlineStatusReader,
-    MockPushTaskPublisher, tenant_ctx, text_message,
+    MockPushTaskPublisher, app_ctx, text_message,
 };
 use super::*;
 use crate::application::handlers::command::notify_gate::NotifyGate;
 use crate::application::handlers::command::notify_wave::NotifyWaves;
-use crate::domain::aggregate::{NotifyPolicy, TenantNotifyPolicy};
+use crate::domain::aggregate::{NotifyPolicy, AppNotifyPolicy};
 use crate::domain::ports::ParticipantPage;
 use crate::infrastructure::adapters::MemoryGateStore;
 use async_trait::async_trait;
@@ -134,16 +134,16 @@ fn rig(group: Group) -> Rig {
     let publisher = Arc::new(MockPushTaskPublisher::default());
     let primary = Arc::new(MemoryGateStore::primary());
     let fallback = Arc::new(MemoryGateStore::fallback());
-    let tenant = TenantNotifyPolicy {
+    let app = AppNotifyPolicy {
         gate: Gate::new(GateConfig {
             device_min_loud_gap_ms: 0,
             ..GateConfig::default()
         }),
-        ..TenantNotifyPolicy::default()
+        ..AppNotifyPolicy::default()
     };
     let policy = Arc::new(NotifyPolicy::new(HashMap::from([(
-        "tenant-a".to_string(),
-        tenant,
+        "app-a".to_string(),
+        app,
     )])));
     let gate = Arc::new(NotifyGate::new(
         primary.clone(),
@@ -155,7 +155,7 @@ fn rig(group: Group) -> Rig {
     let router = PushRouterHandler::new(
         Arc::new(MockOnlineStatusReader {
             statuses: HashMap::new(),
-            tenant_id: "tenant-a".to_string(),
+            app_id: "app-a".to_string(),
         }),
         Arc::new(MockConversationOnlineIndexReader {
             user_ids: Vec::new(),
@@ -211,7 +211,7 @@ impl Rig {
         let seq = message.conversation_seq;
         self.router
             .handle_event(
-                &tenant_ctx(),
+                &app_ctx(),
                 EventPushRequest {
                     conversation_id: GROUP.to_string(),
                     max_conversation_seq: seq,
@@ -236,7 +236,7 @@ impl Rig {
         let claimed = claims.len();
         for claim in claims {
             self.router
-                .handle_notify_due(&tenant_ctx(), claim)
+                .handle_notify_due(&app_ctx(), claim)
                 .await
                 .expect("due entry");
         }

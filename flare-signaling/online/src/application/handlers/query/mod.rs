@@ -27,12 +27,12 @@ impl<R: crate::domain::write_repo::ConversationRepository + Send + Sync> OnlineQ
     #[instrument(skip(self), fields(user_count = query.user_ids.len()))]
     pub async fn get_online_status(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         query: GetOnlineStatusQuery,
     ) -> Result<HashMap<String, OnlineStatusRecord>> {
         let statuses = self
             .repository
-            .fetch_statuses(tenant_id, &query.user_ids)
+            .fetch_statuses(app_id, &query.user_ids)
             .await?;
 
         Ok(query

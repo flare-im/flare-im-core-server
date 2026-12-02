@@ -42,7 +42,7 @@ name = "signaling-online"
 command = "/usr/local/bin/flare-signaling-online"
 inherit_env_prefixes = ["FLARE_CORE_SIGNALING_ONLINE_"]
 # The Cell key set verifies user contexts and the Staff context Admin Gateway forwards
-# (kid=gateway); the platform public key verifies only the scheduler's KickTenant assertion.
+# (kid=gateway); the platform public key verifies only the scheduler's KickApp assertion.
 # The Cell private key signs Online's own Service identity on the device handoffs (gateway
 # lost) and push binding revocations (kicks, replaced devices, revoked identity sessions) it
 # reports to FLARE_CORE_SIGNALING_ONLINE_PUSH_PROXY_URL (Push Proxy); with that URL set Online does not
@@ -54,7 +54,7 @@ inherit_env = [
 required_env = ["FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY"]
 tcp_health = "127.0.0.1:50061"
 [services.environment]
-FLARE_CORE_SIGNALING_ONLINE_TENANT_POLICY = "strict"
+FLARE_CORE_SIGNALING_ONLINE_APP_POLICY = "strict"
 # FLARE_CORE_REGISTRY_MODE=static has no discovery: report to this container's Push
 # Proxy. A value the parent sets still wins (an empty one turns the reports off);
 # configured mode has no default, so the deployment names the Push Proxy itself.
@@ -85,14 +85,14 @@ inherit_env_prefixes = ["FLARE_CORE_CAPABILITY_", "FLARE_CORE_PLUGIN_"]
 # card's route before a card post, and the plugin resource bridge's conversation and business resource reads
 # for the invoking user (with FLARE_CORE_PLUGIN_RESOURCE_CONVERSATION_URL set, Capability does not
 # start without it), and the im.realtime.deliver pushes to FLARE_CORE_PLUGIN_REALTIME_PUSH_URL (Push
-# Proxy). FLARE_CORE_CAPABILITY_NOTICE_REDIS_URL (prefix) names the Redis of the tenant notice channel
+# Proxy). FLARE_CORE_CAPABILITY_NOTICE_REDIS_URL (prefix) names the Redis of the app notice channel
 # when the token_store profile is not configured. FLARE_CORE_PLUGIN_PAYMENT_PROVIDER names the transient
 # operation that checks payment credentials (unset: no client can confirm a payment);
 # FLARE_CORE_PLUGIN_WEB_BUNDLES_ENABLED=false turns plugin web bundles off (D-16; the platform has a
 # switch of the same name).
 inherit_env = [
   "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS", "FLARE_CORE_PLATFORM_PUBLIC_KEY",
-  "FLARE_CORE_AUDIT_NATS_URL", "FLARE_CORE_TENANT_NOTICE_PUBLISHERS",
+  "FLARE_CORE_AUDIT_NATS_URL", "FLARE_CORE_APP_NOTICE_PUBLISHERS",
   "FLARE_CORE_PLUGIN_CARD_INGEST_URL", "FLARE_CORE_PLUGIN_STATE_EVENT_URL",
   "FLARE_CORE_PLUGIN_RESOURCE_CONVERSATION_URL", "FLARE_CORE_PLUGIN_RESOURCE_AUTHORITIES",
   "FLARE_CORE_PLUGIN_REALTIME_PUSH_URL",
@@ -137,7 +137,7 @@ command = "/usr/local/bin/flare-message-ingest"
 # FLARE_CORE_HOOK_*: hook execution evidence and circuit breaker settings of the hook runtime.
 inherit_env_prefixes = ["FLARE_CORE_MESSAGE_INGEST_", "FLARE_CORE_INGEST_", "FLARE_CORE_USAGE_", "FLARE_CORE_HOOK_"]
 # The seq floor self-heal reads Storage Reader as ingest's own Service identity for
-# the message tenant; forwarding the inbound token fails whenever its tenant differs.
+# the message app; forwarding the inbound token fails whenever its app differs.
 # Without the private key ingest keeps forwarding (and warns once at startup).
 # Plugin card posts are signed by Capability (kid=capability) and verify only with that
 # key in FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS.
@@ -153,7 +153,7 @@ required_env = [
 ]
 tcp_health = "127.0.0.1:50182"
 [services.environment]
-FLARE_CORE_MESSAGE_INGEST_TENANT_POLICY = "strict"
+FLARE_CORE_MESSAGE_INGEST_APP_POLICY = "strict"
 
 [[services]]
 name = "orchestrator"
@@ -268,7 +268,7 @@ required_env_unless = [
 tcp_health = "127.0.0.1:50050"
 [services.environment]
 FLARE_CORE_API_GATEWAY_AUTH_DEV_ISSUE = "false"
-FLARE_CORE_API_GATEWAY_TENANT_POLICY = "strict"
+FLARE_CORE_API_GATEWAY_APP_POLICY = "strict"
 # FLARE_CORE_REGISTRY_MODE=static has no discovery: name the listeners of this
 # container directly instead of trying discovery and falling back, with a WARN,
 # once per downstream. Values the parent sets still win; configured mode keeps
@@ -300,7 +300,7 @@ required_env_unless = [
 ]
 tcp_health = "127.0.0.1:60051"
 [services.environment]
-FLARE_CORE_ACCESS_GATEWAY_TENANT_POLICY = "strict"
+FLARE_CORE_ACCESS_GATEWAY_APP_POLICY = "strict"
 # PortConfig must see both variables: WS 60051, QUIC 60052, gRPC 60060.
 # Fixed child values override any parent FLARE_CORE_ACCESS_GATEWAY_PORT/FLARE_CORE_ACCESS_GATEWAY_GRPC_PORT and match GatewayRouter.
 FLARE_CORE_ACCESS_GATEWAY_PORT = "60051"

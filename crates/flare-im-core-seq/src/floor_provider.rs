@@ -20,7 +20,7 @@ pub trait SeqFloorProvider: Send + Sync {
     fn persisted_max_seq<'a>(
         &'a self,
         ctx: &'a Ctx,
-        tenant_id: &'a str,
+        app_id: &'a str,
         conversation_id: &'a str,
     ) -> Pin<Box<dyn Future<Output = Result<u64>> + Send + 'a>>;
 }

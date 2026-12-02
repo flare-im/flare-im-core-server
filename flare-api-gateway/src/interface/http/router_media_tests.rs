@@ -7,8 +7,8 @@ use ed25519_dalek::SigningKey;
 use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
 use flare_im_core_service_kit::clients::*;
 use flare_im_core_service_kit::{
-    gateway_auth::TenantRuntimeGuard,
-    tenant_runtime::{TenantAccessPolicy, TenantRuntimeCache},
+    gateway_auth::AppRuntimeGuard,
+    app_runtime::{AppAccessPolicy, AppRuntimeCache},
 };
 use flare_im_server_runtime::{
     AuthError, AuthenticatedPrincipal, TokenValidationRequest, TokenValidator,
@@ -28,16 +28,16 @@ impl TokenValidator for Validator {
         request: TokenValidationRequest,
     ) -> Result<AuthenticatedPrincipal, AuthError> {
         Ok(AuthenticatedPrincipal {
-            // Same tenant, different end user: owns upload sessions the default caller must not see.
+            // Same app, different end user: owns upload sessions the default caller must not see.
             user_id: if request.token == "other-user" {
                 "other".to_string()
             } else {
                 "user".to_string()
             },
-            tenant_id: if request.token == "unbound" {
+            app_id: if request.token == "unbound" {
                 None
             } else {
-                Some("tenant-a".to_string())
+                Some("app-a".to_string())
             },
             device_id: None,
             app_id: None,
@@ -93,9 +93,9 @@ fn router_with(media: Channel, signer: SignedContextSigner) -> Router {
         .layer(axum::Extension(
             Arc::new(Validator) as Arc<dyn TokenValidator>
         ))
-        .layer(axum::Extension(TenantRuntimeGuard::new(
-            TenantRuntimeCache::disabled(),
-            TenantAccessPolicy::Lenient,
+        .layer(axum::Extension(AppRuntimeGuard::new(
+            AppRuntimeCache::disabled(),
+            AppAccessPolicy::Lenient,
         )))
         .layer(axum::Extension(
             crate::interface::http::MessageContextSigner(signer),
@@ -162,9 +162,9 @@ fn file_info_request(token: &str) -> Request<Body> {
         .uri("/api/v1/medias/file-info?file_id=file")
         .header("authorization", format!("Bearer {token}"))
         // Spoofed identity headers must not reach the signed Media identity.
-        .header("x-tenant-id", "victim")
+        .header("x-app-id", "victim")
         .header("x-user-id", "victim-user")
-        .header("x-actor-type", "tenant_admin")
+        .header("x-actor-type", "app_admin")
         .body(Body::empty())
         .unwrap()
 }
@@ -185,7 +185,7 @@ async fn media_rpc_carries_signed_identity_from_token_principal_only() {
         .verify(captured[0].as_deref().expect("signed context header"))
         .unwrap();
     assert_eq!(claims.actor_type, SignedActorType::User);
-    assert_eq!(claims.tenant_id, "tenant-a");
+    assert_eq!(claims.app_id, "app-a");
     assert_eq!(claims.actor_id, "user");
 }
 
@@ -228,7 +228,7 @@ async fn ordinary_user_cannot_reach_any_media_management_route() {
 }
 
 #[tokio::test]
-async fn anonymous_download_and_unbound_token_with_spoofed_tenant_are_denied_before_rpc() {
+async fn anonymous_download_and_unbound_token_with_spoofed_app_are_denied_before_rpc() {
     let router = router();
     let response = router
         .clone()
@@ -246,7 +246,7 @@ async fn anonymous_download_and_unbound_token_with_spoofed_tenant_are_denied_bef
             Request::builder()
                 .uri("/api/v1/medias/files/file")
                 .header("authorization", "Bearer unbound")
-                .header("x-tenant-id", "victim")
+                .header("x-app-id", "victim")
                 .header("x-user-id", "victim-user")
                 .body(Body::empty())
                 .unwrap(),
@@ -335,9 +335,9 @@ enum MediaVerdict {
     LocalFile,
     /// Owner of an object-store file whose persisted cdn_url is a bare object key.
     OwnerWithLegacyCdnKey,
-    /// Media looked the file up under the caller's tenant and found nothing.
-    CrossTenant,
-    /// Same tenant, different owner.
+    /// Media looked the file up under the caller's app and found nothing.
+    CrossApp,
+    /// Same app, different owner.
     CrossOwner,
     /// Upload session of another caller (or none at all): Media says not found, naming the id.
     ForeignUploadSession,
@@ -353,8 +353,8 @@ enum MediaVerdict {
 
 const FILE_ID: &str = "4a8f0c2e-5d1b-4f7e-9c3a-7b6d5e4f3a21";
 const UPLOAD_ID: &str = "9d2c7e41-3b8a-4c6f-a1e5-0f4b2d8c6a93";
-const LEGACY_CDN_KEY: &str = "tenant-a/media/documents/2026/09/30/note.txt";
-const SIGNED_URL: &str = "https://edge.test:18443/flare-media/tenant-a/media/documents/2026/09/30/note.txt?X-Amz-Signature=unit-test";
+const LEGACY_CDN_KEY: &str = "app-a/media/documents/2026/09/30/note.txt";
+const SIGNED_URL: &str = "https://edge.test:18443/flare-media/app-a/media/documents/2026/09/30/note.txt?X-Amz-Signature=unit-test";
 
 /// Stand-in Media endpoint that answers like the real service: domain errors are encoded
 /// exactly as `into_grpc()` does, successes as one length-prefixed protobuf frame.
@@ -392,7 +392,7 @@ impl tower::Service<axum::http::Request<tonic::body::Body>> for ScriptedMedia {
         use flare_im_server_runtime::error::ErrorCode;
         let method = request.uri().path().rsplit('/').next().unwrap_or_default();
         let response = match self.0 {
-            MediaVerdict::CrossTenant => {
+            MediaVerdict::CrossApp => {
                 tonic::Status::from(flare_im_server_runtime::flare_err_details!(
                     ErrorCode::MessageNotFound,
                     "metadata not found",
@@ -581,10 +581,10 @@ async fn file_download_redirect_skips_a_bare_key_cdn_url_for_the_signed_url() {
 }
 
 #[tokio::test]
-async fn cross_tenant_and_cross_owner_denials_are_typed_and_do_not_echo_media_text() {
+async fn cross_app_and_cross_owner_denials_are_typed_and_do_not_echo_media_text() {
     for (verdict, status, reason, leaked) in [
         (
-            MediaVerdict::CrossTenant,
+            MediaVerdict::CrossApp,
             StatusCode::NOT_FOUND,
             "NOT_FOUND",
             FILE_ID,
@@ -746,7 +746,7 @@ async fn upload_class_routes_map_media_rejections_to_typed_statuses_without_echo
             "NOT_FOUND",
         ),
         (
-            MediaVerdict::CrossTenant,
+            MediaVerdict::CrossApp,
             StatusCode::NOT_FOUND,
             "NOT_FOUND",
         ),
@@ -876,11 +876,11 @@ mod real_media {
     const EDGE_MEDIA: &str = "https://edge.test:18443/flare-media";
     const BUCKET: &str = "flare-media";
     const LEGACY_FILE: &str = "legacy-bare-key-file";
-    const LEGACY_KEY: &str = "tenant-a/media/documents/2026/09/30/legacy-bare-key-file.txt";
+    const LEGACY_KEY: &str = "app-a/media/documents/2026/09/30/legacy-bare-key-file.txt";
     const CDN_FILE: &str = "absolute-cdn-file";
-    const CDN_KEY: &str = "tenant-a/media/documents/2026/09/30/absolute-cdn-file.txt";
+    const CDN_KEY: &str = "app-a/media/documents/2026/09/30/absolute-cdn-file.txt";
     const CDN_URL: &str =
-        "https://cdn.example.com/tenant-a/media/documents/2026/09/30/absolute-cdn-file.txt";
+        "https://cdn.example.com/app-a/media/documents/2026/09/30/absolute-cdn-file.txt";
 
     fn signed(key: &str) -> String {
         format!("{EDGE_MEDIA}/{key}?X-Amz-Signature=unit-test")
@@ -933,12 +933,12 @@ mod real_media {
         }
     }
 
-    /// `media_assets` stand-in keyed like the real table: (tenant, file_id).
+    /// `media_assets` stand-in keyed like the real table: (app, file_id).
     #[derive(Default)]
     struct Rows(StdMutex<HashMap<(String, String), MediaFileMetadata>>);
 
-    fn tenant_of(ctx: &Context) -> String {
-        ctx.tenant_id().unwrap_or_default().to_string()
+    fn app_of(ctx: &Context) -> String {
+        ctx.app_id().unwrap_or_default().to_string()
     }
 
     #[async_trait::async_trait]
@@ -951,7 +951,7 @@ mod real_media {
             self.0
                 .lock()
                 .unwrap()
-                .insert((tenant_of(ctx), metadata.file_id.clone()), metadata.clone());
+                .insert((app_of(ctx), metadata.file_id.clone()), metadata.clone());
             Ok(())
         }
         async fn load_metadata(
@@ -963,7 +963,7 @@ mod real_media {
                 .0
                 .lock()
                 .unwrap()
-                .get(&(tenant_of(ctx), file_id.to_string()))
+                .get(&(app_of(ctx), file_id.to_string()))
                 .cloned())
         }
         async fn load_by_hash(
@@ -977,7 +977,7 @@ mod real_media {
             self.0
                 .lock()
                 .unwrap()
-                .remove(&(tenant_of(ctx), file_id.to_string()));
+                .remove(&(app_of(ctx), file_id.to_string()));
             Ok(())
         }
         async fn list_orphaned_assets(
@@ -1097,7 +1097,7 @@ mod real_media {
     /// metadata JSON, `cdn_url`/`url` are whatever the writer stored at the time.
     fn stored_row(file_id: &str, key: &str, stored_cdn_url: &str) -> MediaFileMetadata {
         let metadata = HashMap::from([
-            ("tenant_id".to_string(), "tenant-a".to_string()),
+            ("app_id".to_string(), "app-a".to_string()),
             (STORAGE_BUCKET_METADATA_KEY.to_string(), BUCKET.to_string()),
             (STORAGE_PATH_METADATA_KEY.to_string(), key.to_string()),
         ]);
@@ -1124,7 +1124,7 @@ mod real_media {
             .0
             .lock()
             .unwrap()
-            .insert(("tenant-a".to_string(), row.file_id.clone()), row);
+            .insert(("app-a".to_string(), row.file_id.clone()), row);
     }
 
     async fn json_data(response: axum::response::Response) -> serde_json::Value {
@@ -1204,9 +1204,9 @@ mod real_media {
     }
 
     /// `upload-url` hands out a server-generated key whose first segment is the caller's
-    /// tenant; caller-chosen keys and foreign buckets are typed rejections without echo.
+    /// app; caller-chosen keys and foreign buckets are typed rejections without echo.
     #[tokio::test]
-    async fn upload_url_key_is_tenant_scoped_through_the_real_media_service() {
+    async fn upload_url_key_is_app_scoped_through_the_real_media_service() {
         let h = serve().await;
         let body = |bucket: &str, key: &str| {
             Some(format!(
@@ -1217,13 +1217,13 @@ mod real_media {
             json_data(call(&h.router, "POST", "/api/v1/medias/upload-url", body("", "")).await)
                 .await;
         let key = data["object_key"].as_str().unwrap();
-        assert_eq!(key.split('/').next(), Some("tenant-a"), "{data}");
+        assert_eq!(key.split('/').next(), Some("app-a"), "{data}");
         assert_eq!(data["upload_url"], format!("{EDGE_MEDIA}/{key}"));
 
         for (bucket, key, status, reason) in [
             (
                 "",
-                "tenant-b/media/documents/x.txt",
+                "app-b/media/documents/x.txt",
                 StatusCode::BAD_REQUEST,
                 "BAD_REQUEST",
             ),
@@ -1250,13 +1250,13 @@ mod real_media {
             let envelope: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
             assert_eq!(envelope["reason"], reason, "{context}");
             let text = String::from_utf8_lossy(&bytes);
-            for leaked in ["tenant-b", "media-bucket", "assigned", "outside"] {
+            for leaked in ["app-b", "media-bucket", "assigned", "outside"] {
                 assert!(!text.contains(leaked), "{context}: {envelope}");
             }
         }
     }
 
-    /// A direct-upload session belongs to its creator: another end user of the same tenant
+    /// A direct-upload session belongs to its creator: another end user of the same app
     /// gets 404 on every session route, and the upload id never comes back in the body.
     #[tokio::test]
     async fn foreign_upload_session_is_not_found_on_every_session_route() {

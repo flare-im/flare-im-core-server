@@ -53,7 +53,7 @@ class PushBindingScripts(unittest.TestCase):
         def cmdkey(secret):
             return prefix + ':command:' + ident(secret)
         def register(owner, secret, expected, token='synthetic'):
-            value = json.dumps(dict(tenant_id='owned-app', user_id=owner, device_id='owned-device',
+            value = json.dumps(dict(app_id='owned-app', user_id=owner, device_id='owned-device',
                                    platform='android', provider='getui', token=token,
                                    registration_id=ident(secret), registered_at_ms=0))
             digest = hashlib.sha256((value + '|' + expected + '|' + deadline).encode()).hexdigest()

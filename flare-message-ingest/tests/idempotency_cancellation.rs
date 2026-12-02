@@ -271,12 +271,12 @@ struct Harness {
 }
 
 impl Harness {
-    /// `messages.accepted` counted for tenant-a so far, as (category, value).
+    /// `messages.accepted` counted for app-a so far, as (category, value).
     fn accepted(&self) -> Vec<(&'static str, u64)> {
         self.usage
             .live()
             .into_iter()
-            .filter(|reading| reading.app == "tenant-a" && reading.meter == "messages.accepted")
+            .filter(|reading| reading.app == "app-a" && reading.meter == "messages.accepted")
             .map(|reading| (reading.dims[0].1, reading.value))
             .collect()
     }
@@ -299,7 +299,7 @@ async fn harness() -> Harness {
             default_business_type: "im".to_string(),
             default_conversation_type: ConversationType::Group,
             default_sender_type: "user".to_string(),
-            default_tenant_id: None,
+            default_app_id: None,
         },
         MessageIngestServiceOptions::new(),
     ));
@@ -334,7 +334,7 @@ async fn harness() -> Harness {
 fn ctx() -> Ctx {
     Arc::new(
         Context::with_request_id("req-1")
-            .with_tenant_id("tenant-a")
+            .with_app_id("app-a")
             .with_user_id("alice")
             .with_device_id("device-a"),
     )

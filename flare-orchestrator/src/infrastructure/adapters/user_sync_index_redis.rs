@@ -6,7 +6,7 @@ use redis::aio::ConnectionManager;
 
 use crate::domain::ports::{ConversationChange, UserSyncIndexRepository};
 use flare_im_core_contracts::Ctx;
-use flare_im_core_contracts::tenant::normalize_optional_tenant_id;
+use flare_im_core_contracts::app::normalize_optional_app_id;
 use flare_im_server_runtime::error::{FlareError, Result};
 
 /// 单个 Redis pipeline 里最多塞多少个用户的 EVAL。
@@ -126,31 +126,31 @@ impl RedisUserSyncIndexRepository {
             .map_err(|err| FlareError::system(format!("Redis user sync index connect: {err}")))
     }
 
-    /// 同步索引键的租户：缺租户时报错，不写进、也不读租户 "0" 的键（显式的 "0" 照常）。
-    fn tenant_id(ctx: &Ctx) -> Result<String> {
-        normalize_optional_tenant_id(ctx.tenant_id()).ok_or_else(|| {
-            FlareError::system("tenant required for the user sync index".to_string())
+    /// 同步索引键的应用：缺应用时报错，不写进、也不读应用 "0" 的键（显式的 "0" 照常）。
+    fn app_id(ctx: &Ctx) -> Result<String> {
+        normalize_optional_app_id(ctx.app_id()).ok_or_else(|| {
+            FlareError::system("app required for the user sync index".to_string())
         })
     }
 
-    fn version_key(tenant_id: &str, user_id: &str) -> String {
-        format!("sync:user:{tenant_id}:{user_id}:version")
+    fn version_key(app_id: &str, user_id: &str) -> String {
+        format!("sync:user:{app_id}:{user_id}:version")
     }
 
-    fn changes_key(tenant_id: &str, user_id: &str) -> String {
-        format!("sync:user:{tenant_id}:{user_id}:changes")
+    fn changes_key(app_id: &str, user_id: &str) -> String {
+        format!("sync:user:{app_id}:{user_id}:changes")
     }
 
-    fn conversation_state_key(tenant_id: &str, user_id: &str, conversation_id: &str) -> String {
-        format!("sync:user:{tenant_id}:{user_id}:conversation:{conversation_id}")
+    fn conversation_state_key(app_id: &str, user_id: &str, conversation_id: &str) -> String {
+        format!("sync:user:{app_id}:{user_id}:conversation:{conversation_id}")
     }
 
-    fn conversation_version_key(tenant_id: &str, conversation_id: &str) -> String {
-        format!("sync:conversation:{tenant_id}:{conversation_id}:version")
+    fn conversation_version_key(app_id: &str, conversation_id: &str) -> String {
+        format!("sync:conversation:{app_id}:{conversation_id}:version")
     }
 
-    fn conversation_sync_state_key(tenant_id: &str, conversation_id: &str) -> String {
-        format!("sync:conversation:{tenant_id}:{conversation_id}:state")
+    fn conversation_sync_state_key(app_id: &str, conversation_id: &str) -> String {
+        format!("sync:conversation:{app_id}:{conversation_id}:state")
     }
 
     fn normalized_user_ids(user_ids: &[String]) -> Vec<String> {
@@ -267,7 +267,7 @@ impl UserSyncIndexRepository for RedisUserSyncIndexRepository {
             return Ok(());
         }
 
-        let tenant_id = Self::tenant_id(ctx)?;
+        let app_id = Self::app_id(ctx)?;
         let mut conn = self.get_connection().await?;
         let seq = max_conversation_seq.to_string();
         let occurred_at = occurred_at_ms.to_string();
@@ -287,10 +287,10 @@ impl UserSyncIndexRepository for RedisUserSyncIndexRepository {
                     pipe.cmd("EVALSHA")
                         .arg(&script_sha)
                         .arg(3)
-                        .arg(Self::version_key(&tenant_id, user_id))
-                        .arg(Self::changes_key(&tenant_id, user_id))
+                        .arg(Self::version_key(&app_id, user_id))
+                        .arg(Self::changes_key(&app_id, user_id))
                         .arg(Self::conversation_state_key(
-                            &tenant_id,
+                            &app_id,
                             user_id,
                             conversation_id,
                         ))
@@ -312,13 +312,13 @@ impl UserSyncIndexRepository for RedisUserSyncIndexRepository {
                             .await
                             .map_err(|err| {
                                 FlareError::system(format!(
-                                    "Redis user sync index script load failed tenant_id={tenant_id} conversation_id={conversation_id}: {err}"
+                                    "Redis user sync index script load failed app_id={app_id} conversation_id={conversation_id}: {err}"
                                 ))
                             })?;
                     }
                     Err(err) => {
                         return Err(FlareError::system(format!(
-                            "Redis user sync index batch record failed tenant_id={tenant_id} conversation_id={conversation_id} user_count={} chunk_size={}: {err}",
+                            "Redis user sync index batch record failed app_id={app_id} conversation_id={conversation_id} user_count={} chunk_size={}: {err}",
                             user_ids.len(),
                             chunk.len()
                         )));
@@ -342,12 +342,12 @@ impl UserSyncIndexRepository for RedisUserSyncIndexRepository {
             return Ok(0);
         }
 
-        let tenant_id = Self::tenant_id(ctx)?;
+        let app_id = Self::app_id(ctx)?;
         let mut conn = self.get_connection().await?;
         redis::Script::new(RECORD_CONVERSATION_VERSION_BUMP_SCRIPT)
-            .key(Self::conversation_version_key(&tenant_id, conversation_id))
+            .key(Self::conversation_version_key(&app_id, conversation_id))
             .key(Self::conversation_sync_state_key(
-                &tenant_id,
+                &app_id,
                 conversation_id,
             ))
             .arg(conversation_id)
@@ -358,7 +358,7 @@ impl UserSyncIndexRepository for RedisUserSyncIndexRepository {
             .await
             .map_err(|err| {
                 FlareError::system(format!(
-                    "Redis user sync index conversation version bump failed tenant_id={tenant_id} conversation_id={conversation_id}: {err}"
+                    "Redis user sync index conversation version bump failed app_id={app_id} conversation_id={conversation_id}: {err}"
                 ))
             })
     }
@@ -373,12 +373,12 @@ impl UserSyncIndexRepository for RedisUserSyncIndexRepository {
             return Ok(Vec::new());
         }
 
-        let tenant_id = Self::tenant_id(ctx)?;
+        let app_id = Self::app_id(ctx)?;
         let mut conn = self.get_connection().await?;
         let mut pipe = redis::pipe();
         for (conversation_id, _) in &known {
             pipe.cmd("HGETALL").arg(Self::conversation_sync_state_key(
-                &tenant_id,
+                &app_id,
                 conversation_id,
             ));
         }
@@ -386,7 +386,7 @@ impl UserSyncIndexRepository for RedisUserSyncIndexRepository {
         let states: Vec<HashMap<String, String>> =
             pipe.query_async(&mut conn).await.map_err(|err| {
                 FlareError::system(format!(
-                    "Redis user sync index conversation diff failed tenant_id={tenant_id} conversation_count={}: {err}",
+                    "Redis user sync index conversation diff failed app_id={app_id} conversation_count={}: {err}",
                     known.len()
                 ))
             })?;
@@ -501,44 +501,44 @@ mod tests {
         );
     }
 
-    /// 缺租户的上下文不再读写租户 "0" 的同步索引键（W11-T）；显式租户 "0" 照常。
+    /// 缺应用的上下文不再读写应用 "0" 的同步索引键（W11-T）；显式应用 "0" 照常。
     #[test]
-    fn index_tenant_must_come_from_the_context() {
+    fn index_app_must_come_from_the_context() {
         use flare_im_core_contracts::Ctx;
         use flare_im_server_runtime::Context;
         use std::sync::Arc;
         for missing in [
             Context::with_request_id("req"),
-            Context::with_request_id("req").with_tenant_id(" "),
+            Context::with_request_id("req").with_app_id(" "),
         ] {
             let ctx: Ctx = Arc::new(missing);
-            assert!(RedisUserSyncIndexRepository::tenant_id(&ctx).is_err());
+            assert!(RedisUserSyncIndexRepository::app_id(&ctx).is_err());
         }
-        let zero: Ctx = Arc::new(Context::with_request_id("req").with_tenant_id("0"));
-        assert_eq!(RedisUserSyncIndexRepository::tenant_id(&zero).unwrap(), "0");
+        let zero: Ctx = Arc::new(Context::with_request_id("req").with_app_id("0"));
+        assert_eq!(RedisUserSyncIndexRepository::app_id(&zero).unwrap(), "0");
     }
 
     #[test]
-    fn keys_are_tenant_and_user_scoped() {
+    fn keys_are_app_and_user_scoped() {
         assert_eq!(
-            RedisUserSyncIndexRepository::version_key("tenant-a", "user-a"),
-            "sync:user:tenant-a:user-a:version"
+            RedisUserSyncIndexRepository::version_key("app-a", "user-a"),
+            "sync:user:app-a:user-a:version"
         );
         assert_eq!(
-            RedisUserSyncIndexRepository::changes_key("tenant-a", "user-a"),
-            "sync:user:tenant-a:user-a:changes"
+            RedisUserSyncIndexRepository::changes_key("app-a", "user-a"),
+            "sync:user:app-a:user-a:changes"
         );
         assert_eq!(
-            RedisUserSyncIndexRepository::conversation_state_key("tenant-a", "user-a", "conv-a"),
-            "sync:user:tenant-a:user-a:conversation:conv-a"
+            RedisUserSyncIndexRepository::conversation_state_key("app-a", "user-a", "conv-a"),
+            "sync:user:app-a:user-a:conversation:conv-a"
         );
         assert_eq!(
-            RedisUserSyncIndexRepository::conversation_version_key("tenant-a", "conv-a"),
-            "sync:conversation:tenant-a:conv-a:version"
+            RedisUserSyncIndexRepository::conversation_version_key("app-a", "conv-a"),
+            "sync:conversation:app-a:conv-a:version"
         );
         assert_eq!(
-            RedisUserSyncIndexRepository::conversation_sync_state_key("tenant-a", "conv-a"),
-            "sync:conversation:tenant-a:conv-a:state"
+            RedisUserSyncIndexRepository::conversation_sync_state_key("app-a", "conv-a"),
+            "sync:conversation:app-a:conv-a:state"
         );
     }
 

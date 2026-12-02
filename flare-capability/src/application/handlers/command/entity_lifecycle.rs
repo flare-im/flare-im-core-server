@@ -3,7 +3,7 @@
 //! A row says the card of a plugin entity went away (`recalled`, `post_failed`). The worker claims
 //! due rows with a lease and, for each, calls the operation the card's contribution declares as
 //! `entityLifecycle.unbound` with a platform system ticket ([`PluginSystemCallClaims`]: its own
-//! signing domain, bound to the tenant grant, the operation, the entity and the reason; never a
+//! signing domain, bound to the app grant, the operation, the entity and the reason; never a
 //! user or staff ticket) and the input `{entity, reason, serverMsgId?}`. The request id is stable
 //! per row (`lifecycle-<id>`), so a redelivery is the same command to the plugin.
 //!
@@ -15,14 +15,14 @@
 //! - The contribution declares no `unbound` operation (or the installation did not approve it):
 //!   `skipped`.
 //! - The plugin is not enabled, its projection is unavailable, the bindings cannot be read, the
-//!   plugin host answered `Unavailable` (its projection is not current: no tenant state, another
-//!   grant revision or configuration digest, the tenant stopped, the lease lapsed, a version
+//!   plugin host answered `Unavailable` (its projection is not current: no app state, another
+//!   grant revision or configuration digest, the app stopped, the lease lapsed, a version
 //!   switch, an unknown kid during key rotation; the callback did not run), the call timed out or
 //!   failed in transport: retried with exponential backoff, and `abandoned` after [`RETENTION`].
 //! - The plugin host refused the system ticket itself: `Unauthenticated` (it does not verify under
 //!   the keys the deployment holds, it is malformed or expired, or the header is missing or
 //!   repeated) or `PermissionDenied` (the ticket does not match the call: operation, request id,
-//!   not the declared unbound operation, entity or reason differ from the input, tenant metadata,
+//!   not the declared unbound operation, entity or reason differ from the input, app metadata,
 //!   a user id). The callback never ran and a retry cannot change it: a Core signing defect. The
 //!   row is `abandoned` with an error log, never recorded as `delivered`.
 //!
@@ -137,14 +137,14 @@ impl EntityLifecycleWorker {
             let stored = match &disposition {
                 Disposition::Done(outcome, note) => {
                     if *outcome == LifecycleOutcome::Abandoned {
-                        tracing::error!(tenant_id = %task.tenant_id, plugin_id = %task.plugin_id, entity = %task.entity, reason = %task.reason, attempts = task.attempts, note = ?note, "plugin entity lifecycle notification abandoned");
+                        tracing::error!(app_id = %task.app_id, plugin_id = %task.plugin_id, entity = %task.entity, reason = %task.reason, attempts = task.attempts, note = ?note, "plugin entity lifecycle notification abandoned");
                     }
                     self.outbox
                         .complete(task.id, *outcome, note.as_deref())
                         .await
                 }
                 Disposition::Retry(delay, error) => {
-                    tracing::debug!(tenant_id = %task.tenant_id, plugin_id = %task.plugin_id, entity = %task.entity, attempts = task.attempts, %error, "plugin entity lifecycle notification retried later");
+                    tracing::debug!(app_id = %task.app_id, plugin_id = %task.plugin_id, entity = %task.entity, attempts = task.attempts, %error, "plugin entity lifecycle notification retried later");
                     self.outbox.retry_after(task.id, *delay, error).await
                 }
             };
@@ -164,7 +164,7 @@ impl EntityLifecycleWorker {
                 return retry("plugin entity bindings are not configured");
             };
             match bindings
-                .bindings(&task.tenant_id, &task.plugin_id, &task.entity)
+                .bindings(&task.app_id, &task.plugin_id, &task.entity)
                 .await
             {
                 Ok(rows) if !rows.is_empty() => {
@@ -177,9 +177,9 @@ impl EntityLifecycleWorker {
                 Err(_) => return retry("plugin entity bindings unavailable"),
             }
         }
-        let snapshot = match self.authorization.plugin_snapshot(&task.tenant_id).await {
+        let snapshot = match self.authorization.plugin_snapshot(&task.app_id).await {
             Ok(Some(snapshot)) if snapshot.validate(now).is_ok() => snapshot,
-            Ok(_) => return retry("no valid plugin projection for the tenant"),
+            Ok(_) => return retry("no valid plugin projection for the app"),
             Err(_) => return retry("plugin projection unavailable"),
         };
         let Some(projected) = snapshot.plugins.iter().find(|p| {
@@ -188,7 +188,7 @@ impl EntityLifecycleWorker {
                 && !p.grant.revoked
                 && p.grant.in_effect(now)
         }) else {
-            return retry("plugin not enabled for the tenant");
+            return retry("plugin not enabled for the app");
         };
         let (operation, declared_timeout_ms) = match unbound_operation(projected, task) {
             Ok(found) => found,
@@ -216,7 +216,7 @@ impl EntityLifecycleWorker {
             grpc_authority: &projected.deployment.grpc_authority,
             plugin_id: &projected.grant.plugin_id,
             operation: &operation,
-            tenant_id: &task.tenant_id,
+            app_id: &task.app_id,
             user_id: None,
             request_id: &request_id,
             trace_id: "",
@@ -288,7 +288,7 @@ fn lifecycle_claims(
     timeout: Duration,
 ) -> PluginSystemCallClaims {
     PluginSystemCallClaims {
-        tenant_id: task.tenant_id.clone(),
+        app_id: task.app_id.clone(),
         plugin_id: projected.grant.plugin_id.clone(),
         plugin_version: projected.grant.plugin_version.clone(),
         manifest_digest: projected.grant.manifest_digest.clone(),
@@ -312,7 +312,7 @@ fn answered_disposition(task: &LifecycleTask, answer: PluginAnswer) -> Dispositi
     match answer {
         answer @ PluginAnswer::Refused { code, .. } if answer.is_credential_refusal() => {
             tracing::error!(
-                tenant_id = %task.tenant_id,
+                app_id = %task.app_id,
                 plugin_id = %task.plugin_id,
                 entity = %task.entity,
                 reason = %task.reason,

@@ -19,7 +19,7 @@ where
         .repo
         .schedule_message_burn(
             ctx.ctx,
-            ctx.tenant_id,
+            ctx.app_id,
             burn.message_id.as_str(),
             burn.reader_id.as_deref(),
             burn.event_time,
@@ -32,7 +32,7 @@ where
         append_event_and_stream(ctx, burn.message_id.as_str(), event).await?;
     } else {
         tracing::debug!(
-            tenant_id = %ctx.tenant_id,
+            app_id = %ctx.app_id,
             message_id = %burn.message_id,
             "Burn schedule was already applied; skipping duplicate event append"
         );
@@ -53,7 +53,7 @@ where
         .repo
         .mark_message_burned(
             ctx.ctx,
-            ctx.tenant_id,
+            ctx.app_id,
             burned.message_id.as_str(),
             burned.burned_at,
         )
@@ -64,7 +64,7 @@ where
         append_event_and_stream(ctx, burned.message_id.as_str(), event).await?;
     } else {
         tracing::debug!(
-            tenant_id = %ctx.tenant_id,
+            app_id = %ctx.app_id,
             message_id = %burned.message_id,
             "Burn was already applied; skipping duplicate event append"
         );
@@ -85,7 +85,7 @@ where
         .repo
         .mark_message_hard_deleted(
             ctx.ctx,
-            ctx.tenant_id,
+            ctx.app_id,
             hard_deleted.message_id.as_str(),
             hard_deleted.event_time,
         )
@@ -96,7 +96,7 @@ where
         append_event_and_stream(ctx, hard_deleted.message_id.as_str(), event).await?;
     } else {
         tracing::debug!(
-            tenant_id = %ctx.tenant_id,
+            app_id = %ctx.app_id,
             message_id = %hard_deleted.message_id,
             "Hard delete was already applied; skipping duplicate event append"
         );

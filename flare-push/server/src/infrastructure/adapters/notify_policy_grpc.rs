@@ -319,7 +319,7 @@ impl NotifyPolicyRepository for ConversationNotifyPolicy {
         let mut out = Vec::new();
         let mut page_token = String::new();
         for _ in 0..MAX_SUBSCRIBER_PAGES {
-            // 租户不在请求体里：会话服务只认签名上下文里的租户，且只放行服务身份。
+            // 应用不在请求体里：会话服务只认签名上下文里的应用，且只放行服务身份。
             let response = client
                 .list_notification_subscribers(request_with_context(
                     ListNotificationSubscribersRequest {

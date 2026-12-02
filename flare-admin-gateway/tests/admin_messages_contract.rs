@@ -446,7 +446,7 @@ async fn storage_reader_failures_are_typed_and_never_echoed() {
 }
 
 /// Storage Reader 只认转发的 Staff 上下文：5 条路由都只带这个上下文，外加签名里的请求号与
-/// 追踪号作关联元数据，不带 `authorization`，也不带未签名的租户、用户或操作人元数据。
+/// 追踪号作关联元数据，不带 `authorization`，也不带未签名的应用、用户或操作人元数据。
 #[tokio::test]
 async fn message_routes_forward_only_the_staff_context_and_correlation_ids() {
     let h = messages_harness().await;
@@ -465,7 +465,7 @@ async fn message_routes_forward_only_the_staff_context_and_correlation_ids() {
         assert_eq!(call.signed_context.len(), 1, "route {route}");
         let claims = h.gateway.verifier.verify(&call.signed_context[0]).unwrap();
         assert_eq!(claims.actor_id, EMPLOYEE, "route {route}");
-        assert_eq!(claims.tenant_id, TENANT, "route {route}");
+        assert_eq!(claims.app_id, APP, "route {route}");
         assert_eq!(
             claims.permission.as_deref(),
             Some(expected),

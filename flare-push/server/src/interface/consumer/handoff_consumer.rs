@@ -162,7 +162,7 @@ mod tests {
         assert_eq!(failure_action(&error), FailureAction::Redeliver);
     }
 
-    /// 重投也好不了的失败（租户不符、交接体不合法）进 DLQ，不占着重试预算。
+    /// 重投也好不了的失败（应用不符、交接体不合法）进 DLQ，不占着重试预算。
     #[test]
     fn a_rejected_handoff_goes_to_the_dlq() {
         for code in [ErrorCode::PermissionDenied, ErrorCode::InvalidParameter] {
@@ -178,7 +178,7 @@ mod tests {
     #[test]
     fn records_decode_as_a_bare_device_handoff() {
         let handoff = DeviceHandoff {
-            tenant_id: "t1".into(),
+            app_id: "t1".into(),
             user_id: "u1".into(),
             device_id: "phone".into(),
             ..Default::default()

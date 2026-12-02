@@ -40,7 +40,7 @@ async fn hook_plugin_call<Mres: Message + Default>(
     let token = verified
         .token()
         .ok_or_else(|| tonic::Status::unauthenticated("signed hook token required"))?;
-    if ctx.request_id() != claims.request_id || ctx.tenant_id() != Some(claims.tenant_id.as_str()) {
+    if ctx.request_id() != claims.request_id || ctx.app_id() != Some(claims.app_id.as_str()) {
         return Err(tonic::Status::permission_denied(
             "hook identity context mismatch",
         ));
@@ -294,7 +294,7 @@ fn build_context(
         corridor,
         tags: hook_data.tags.clone(),
         attributes,
-        tenant_id: ctx.tenant_id().unwrap_or("").to_string(),
+        app_id: ctx.app_id().unwrap_or("").to_string(),
         app_id: String::new(),
         operator_user_id,
         request_id: ctx.request_id().to_string(),

@@ -45,7 +45,7 @@ where
     }
 
     /// 处理存储消息命令 - 只处理普通消息，如果是操作消息则返回 None
-    #[instrument(skip(self, ctx, command), fields(tenant_id, message_id))]
+    #[instrument(skip(self, ctx, command), fields(app_id, message_id))]
     pub async fn handle(
         &self,
         ctx: &Ctx,
@@ -55,11 +55,11 @@ where
 
         let message_id_for_error = command.message.as_ref().map(|m| m.server_id.clone());
 
-        // 提取租户ID用于指标
-        let tenant_id = command
-            .tenant
+        // 提取应用ID用于指标
+        let app_id = command
+            .app
             .as_ref()
-            .map(|t| t.tenant_id.as_str())
+            .map(|t| t.app_id.as_str())
             .unwrap_or("unknown")
             .to_string();
 
@@ -115,8 +115,8 @@ where
                 .observe(total_duration.as_secs_f64());
             self.metrics
                 .messages_persisted_total
-                .with_label_values(&[flare_im_core_service_kit::metrics::tenant_label(
-                    tenant_id.as_str(),
+                .with_label_values(&[flare_im_core_service_kit::metrics::app_label(
+                    app_id.as_str(),
                 )])
                 .inc();
             self.metrics.record_storage_persist("message", "success");
@@ -216,7 +216,7 @@ where
 mod tests {
     use super::*;
     use crate::application::commands::ProcessStoreMessageCommand;
-    use crate::domain::aggregate::{Event, TenantContext};
+    use crate::domain::aggregate::{Event, AppContext};
     use crate::domain::events::AckEvent;
     use crate::domain::{
         AckPublisher, ArchiveStoreRepository, EventStreamRepository, HotCacheRepository,
@@ -320,12 +320,12 @@ mod tests {
     >;
 
     fn test_ctx() -> Ctx {
-        Arc::new(Context::with_request_id("req-batch-idempotency-test").with_tenant_id("tenant-a"))
+        Arc::new(Context::with_request_id("req-batch-idempotency-test").with_app_id("app-a"))
     }
 
     fn test_command(message_id: &str) -> ProcessStoreMessageCommand {
         let mut extra = HashMap::new();
-        extra.insert("tenant_id".to_string(), "tenant-a".to_string());
+        extra.insert("app_id".to_string(), "app-a".to_string());
         ProcessStoreMessageCommand {
             conversation_id: "conversation-a".to_string(),
             message: Some(Message {
@@ -339,8 +339,8 @@ mod tests {
             }),
             sync: true,
             context: None,
-            tenant: Some(TenantContext {
-                tenant_id: "tenant-a".to_string(),
+            app: Some(AppContext {
+                app_id: "app-a".to_string(),
                 user_id: Some("sender-a".to_string()),
             }),
             tags: HashMap::new(),

@@ -34,19 +34,19 @@ pub fn raw_version(value: Option<&[u8]>) -> [u8; 8] {
 /// 闸门状态所属的一台设备。
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct GateDevice {
-    pub tenant_id: String,
+    pub app_id: String,
     pub user_id: String,
     pub device_id: String,
 }
 
 impl GateDevice {
     pub fn new(
-        tenant_id: impl Into<String>,
+        app_id: impl Into<String>,
         user_id: impl Into<String>,
         device_id: impl Into<String>,
     ) -> Self {
         Self {
-            tenant_id: tenant_id.into(),
+            app_id: app_id.into(),
             user_id: user_id.into(),
             device_id: device_id.into(),
         }
@@ -268,10 +268,10 @@ impl DueClaim {
         }
     }
 
-    pub fn tenant_id(&self) -> &str {
+    pub fn app_id(&self) -> &str {
         match self {
-            Self::Slot(entry) => &entry.key.device.tenant_id,
-            Self::Wave(wave) => &wave.key.tenant_id,
+            Self::Slot(entry) => &entry.key.device.app_id,
+            Self::Wave(wave) => &wave.key.app_id,
         }
     }
 }
@@ -375,16 +375,16 @@ impl DeviceProfile {
     }
 }
 
-/// 一个租户的提示策略：闸门参数、是否强制隐藏预览、大群 @所有人 的配额间隔。
+/// 一个应用的提示策略：闸门参数、是否强制隐藏预览、大群 @所有人 的配额间隔。
 #[derive(Debug, Clone, Copy)]
-pub struct TenantNotifyPolicy {
+pub struct AppNotifyPolicy {
     pub gate: Gate,
     pub force_hidden_preview: bool,
     /// 超过成员上限的群里，同一个会话两次全员 @所有人 波次之间至少隔多久（毫秒）。
     pub all_mention_interval_ms: i64,
 }
 
-impl Default for TenantNotifyPolicy {
+impl Default for AppNotifyPolicy {
     fn default() -> Self {
         Self {
             gate: Gate::default(),
@@ -394,38 +394,38 @@ impl Default for TenantNotifyPolicy {
     }
 }
 
-/// 全部租户的提示策略。没有单独配置的租户用默认值。
+/// 全部应用的提示策略。没有单独配置的应用用默认值。
 #[derive(Debug, Clone, Default)]
 pub struct NotifyPolicy {
-    default: TenantNotifyPolicy,
-    tenants: HashMap<String, TenantNotifyPolicy>,
+    default: AppNotifyPolicy,
+    apps: HashMap<String, AppNotifyPolicy>,
 }
 
 impl NotifyPolicy {
-    pub fn new(tenants: HashMap<String, TenantNotifyPolicy>) -> Self {
+    pub fn new(apps: HashMap<String, AppNotifyPolicy>) -> Self {
         Self {
-            default: TenantNotifyPolicy::default(),
-            tenants,
+            default: AppNotifyPolicy::default(),
+            apps,
         }
     }
 
-    pub fn of(&self, tenant_id: &str) -> &TenantNotifyPolicy {
-        self.tenants.get(tenant_id).unwrap_or(&self.default)
+    pub fn of(&self, app_id: &str) -> &AppNotifyPolicy {
+        self.apps.get(app_id).unwrap_or(&self.default)
     }
 
-    /// 这个租户的闸门参数。
-    pub fn gate_config(&self, tenant_id: &str) -> GateConfig {
-        *self.of(tenant_id).gate.config()
+    /// 这个应用的闸门参数。
+    pub fn gate_config(&self, app_id: &str) -> GateConfig {
+        *self.of(app_id).gate.config()
     }
 
-    /// 这个租户在超过成员上限的群里，同一个会话两次全员 @所有人 波次之间的最短间隔（毫秒）。
-    pub fn all_mention_interval_ms(&self, tenant_id: &str) -> i64 {
-        self.of(tenant_id).all_mention_interval_ms
+    /// 这个应用在超过成员上限的群里，同一个会话两次全员 @所有人 波次之间的最短间隔（毫秒）。
+    pub fn all_mention_interval_ms(&self, app_id: &str) -> i64 {
+        self.of(app_id).all_mention_interval_ms
     }
 
-    /// 接收者实际的预览：用户设置与租户强制隐藏取更严的一个。
-    pub fn preview(&self, tenant_id: &str, user: PreviewMode) -> PreviewMode {
-        if self.of(tenant_id).force_hidden_preview {
+    /// 接收者实际的预览：用户设置与应用强制隐藏取更严的一个。
+    pub fn preview(&self, app_id: &str, user: PreviewMode) -> PreviewMode {
+        if self.of(app_id).force_hidden_preview {
             user.strictest(PreviewMode::Hidden)
         } else {
             user
@@ -502,16 +502,16 @@ mod tests {
     }
 
     #[test]
-    fn a_tenant_can_force_hidden_previews() {
-        let mut tenants = HashMap::new();
-        tenants.insert(
+    fn a_app_can_force_hidden_previews() {
+        let mut apps = HashMap::new();
+        apps.insert(
             "strict".to_string(),
-            TenantNotifyPolicy {
+            AppNotifyPolicy {
                 force_hidden_preview: true,
-                ..TenantNotifyPolicy::default()
+                ..AppNotifyPolicy::default()
             },
         );
-        let policy = NotifyPolicy::new(tenants);
+        let policy = NotifyPolicy::new(apps);
         assert_eq!(
             policy.preview("strict", PreviewMode::Full),
             PreviewMode::Hidden
@@ -553,7 +553,7 @@ mod tests {
             vec![10, 20, 30, 30]
         );
         assert!(matches!(claims[2], DueClaim::Slot(_)));
-        assert_eq!(claims[1].tenant_id(), "t2");
+        assert_eq!(claims[1].app_id(), "t2");
     }
 
     #[test]

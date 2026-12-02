@@ -6,7 +6,7 @@
 //! signs the internal context with its own key ([`CARD_POST_KID`], which a legacy Cell key never
 //! resolves) as that user (`actor_type = User`, `actor_id` = the ticket's user) with the single
 //! role [`CARD_POST_ROLE`], and sets the request id to [`card_post_request_id`] of the exact post:
-//! tenant, sender, conversation, client message id and card. Ingest recomputes that digest over
+//! app, sender, conversation, client message id and card. Ingest recomputes that digest over
 //! the message it received ([`verify_card_post`]), so the signed context authorizes this card in
 //! this conversation as this sender and nothing else; no field of the message body is trusted.
 //! Every other caller sending a top-level plugin card is refused with
@@ -42,7 +42,7 @@ const CARD_POST_REQUEST_PREFIX: &str = "pcard2-";
 
 /// A user (or any caller but Capability's card post) sent a top-level plugin card.
 pub const PLUGIN_CARD_PLATFORM_ONLY: &str = "PLUGIN_CARD_PLATFORM_ONLY";
-/// The plugin is not installed for the tenant (or was uninstalled or revoked).
+/// The plugin is not installed for the app (or was uninstalled or revoked).
 pub const PLUGIN_NOT_INSTALLED: &str = "PLUGIN_NOT_INSTALLED";
 /// The plugin is installed but disabled, or its projection lapsed.
 pub const PLUGIN_DISABLED: &str = "PLUGIN_DISABLED";
@@ -161,16 +161,16 @@ fn field(hasher: &mut Sha256, value: &[u8]) {
 }
 
 /// The request id binding a card post context to one post: `pcard2-` and the hex SHA-256 over the
-/// length-prefixed tenant, sender, conversation, client message id, conversation type, channel and
+/// length-prefixed app, sender, conversation, client message id, conversation type, channel and
 /// the card's app id, type, payload schema, title, summary and payload. `None` when `message` is
 /// not a top-level plugin card. The conversation type and channel route the message (the channel
 /// of a single chat is its peer), so they are signed with it.
-pub fn card_post_request_id(tenant_id: &str, message: &Message) -> Option<String> {
+pub fn card_post_request_id(app_id: &str, message: &Message) -> Option<String> {
     let card = top_level_plugin_card(message)?;
     let mut hasher = Sha256::new();
     let conversation_type = message.conversation_type.to_string();
     for value in [
-        tenant_id,
+        app_id,
         &message.sender_id,
         &message.conversation_id,
         &message.client_msg_id,
@@ -238,7 +238,7 @@ pub fn verify_card_post(
     {
         return Err("card post sets a field the platform never sets");
     }
-    if card_post_request_id(&claims.tenant_id, message).as_deref() != Some(&claims.request_id) {
+    if card_post_request_id(&claims.app_id, message).as_deref() != Some(&claims.request_id) {
         return Err("card post is not the one the context was signed for");
     }
     Ok(())
@@ -284,7 +284,7 @@ mod tests {
             jti: "j".into(),
             actor_type: SignedActorType::User,
             actor_id: "alice".into(),
-            tenant_id: "app-a".into(),
+            app_id: "app-a".into(),
             roles: vec![CARD_POST_ROLE.into()],
             credential_id: None,
             request_id: card_post_request_id("app-a", message).unwrap(),

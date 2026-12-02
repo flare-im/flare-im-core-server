@@ -63,7 +63,7 @@ pub struct PushTask {
     pub user_id: String,
     pub message_id: String,
     pub conversation_id: String,
-    pub tenant_id: String,
+    pub app_id: String,
     pub priority: i32,
     pub expire_at: Option<i64>,
     /// 已编码的网关请求，按 `payload_kind` 解读。

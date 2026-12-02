@@ -2,7 +2,7 @@
 //!
 //! Labels are small fixed sets (vendor, failure reason, breaker state) plus the app version on
 //! the sent counter, bounded per process (the service kit's `app_version_label`: 64 values, the
-//! rest `other`, the same rule as the proxy's receipts counter); never tenant, user, device or
+//! rest `other`, the same rule as the proxy's receipts counter); never app, user, device or
 //! conversation.
 
 use std::sync::LazyLock;

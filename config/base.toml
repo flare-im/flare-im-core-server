@@ -40,9 +40,9 @@ with_line_number = true
 # format = "json"
 
 [metrics]
-# 是否把真实租户写进指标的 tenant_id 标签。私有化默认开（租户少，便于排障）；
-# 云部署应关闭，标签统一为 "_all"，按租户的数据走用量流与 trace/log。
-tenant_labels = true
+# 是否把真实应用写进指标的 app_id 标签。私有化默认开（应用少，便于排障）；
+# 云部署应关闭，标签统一为 "_all"，按应用的数据走用量流与 trace/log。
+app_labels = true
 
 [mesh]
 enabled = false
@@ -214,8 +214,8 @@ acquire_timeout_seconds = 10
 idle_timeout_seconds = 300
 max_lifetime_seconds = 1800
 
-# 租户运行时投影（tenants 表）：网关 / ingest 每租户每秒最多一次点查，2 个连接足够
-[postgres.tenant_runtime]
+# 应用运行时投影（apps 表）：网关 / ingest 每应用每秒最多一次点查，2 个连接足够
+[postgres.app_runtime]
 url = "${FLARE_CORE_POSTGRES_URL:-postgres://flare:flare123@localhost:25432/flare2}"
 max_connections = 2
 min_connections = 0

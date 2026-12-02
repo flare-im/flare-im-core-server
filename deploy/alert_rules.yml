@@ -4,20 +4,20 @@ groups:
   - name: flare_im_alerts
     interval: 30s
     rules:
-      # 推送成功率告警（接入网关在线投递）。按失败率计算：只有成功、从未失败的租户没有失败序列，
-      # 失败租户缺成功序列时用 `or ... * 0` 补 0，避免 100% 失败反而算不出比值。
+      # 推送成功率告警（接入网关在线投递）。按失败率计算：只有成功、从未失败的应用没有失败序列，
+      # 失败应用缺成功序列时用 `or ... * 0` 补 0，避免 100% 失败反而算不出比值。
       - alert: PushSuccessRateLow
         expr: |
           (
-            sum by (tenant_id) (rate(push_failure_total[5m]))
+            sum by (app_id) (rate(push_failure_total[5m]))
             /
             (
-              sum by (tenant_id) (rate(push_failure_total[5m]))
+              sum by (app_id) (rate(push_failure_total[5m]))
               +
               (
-                sum by (tenant_id) (rate(push_success_total[5m]))
+                sum by (app_id) (rate(push_success_total[5m]))
                 or
-                sum by (tenant_id) (rate(push_failure_total[5m])) * 0
+                sum by (app_id) (rate(push_failure_total[5m])) * 0
               )
             )
           ) > 0.01
@@ -27,13 +27,13 @@ groups:
           component: push
         annotations:
           summary: "推送成功率低于 99%"
-          description: "租户 {{ $labels.tenant_id }} 的在线推送失败率在过去 5 分钟内超过 1%，当前失败率: {{ $value | humanizePercentage }}"
+          description: "应用 {{ $labels.app_id }} 的在线推送失败率在过去 5 分钟内超过 1%，当前失败率: {{ $value | humanizePercentage }}"
 
       # 推送延迟告警
       - alert: PushLatencyHigh
         expr: |
           histogram_quantile(0.99,
-            sum by (le, tenant_id) (rate(access_gateway_push_latency_seconds_bucket[5m]))
+            sum by (le, app_id) (rate(access_gateway_push_latency_seconds_bucket[5m]))
           ) > 0.1
         for: 5m
         labels:
@@ -41,7 +41,7 @@ groups:
           component: push
         annotations:
           summary: "推送延迟 P99 超过 100ms"
-          description: "租户 {{ $labels.tenant_id }} 的推送延迟 P99 在过去 5 分钟内超过 100ms，当前值: {{ $value | humanizeDuration }}"
+          description: "应用 {{ $labels.app_id }} 的推送延迟 P99 在过去 5 分钟内超过 100ms，当前值: {{ $value | humanizeDuration }}"
 
       # 消息发布到 MQ 的失败率（message-ingest 的 mq_publish 阶段）
       - alert: MessageSendFailureRateHigh
@@ -59,7 +59,7 @@ groups:
           summary: "消息发布到 MQ 的失败率超过 1%"
           description: "message-ingest 的 mq_publish 阶段失败率在过去 5 分钟内超过 1%，当前值: {{ $value | humanizePercentage }}"
 
-      # 消息持久化延迟告警（直方图不带租户标签）
+      # 消息持久化延迟告警（直方图不带应用标签）
       - alert: MessagePersistenceLatencyHigh
         expr: |
           histogram_quantile(0.99,

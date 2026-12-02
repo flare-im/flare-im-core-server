@@ -11,7 +11,7 @@ use flare_grpc_proto::message::{
     SendAckResponse, SendCustomDataRequest, SendCustomDataResponse, SendMessageRequest,
     SendMessageResponse, SendSystemMessageRequest, SendSystemMessageResponse,
 };
-use flare_im_core_contracts::tenant::normalize_tenant_id;
+use flare_im_core_contracts::app::normalize_app_id;
 use flare_im_core_hooks::is_pre_send_rejection;
 use flare_im_core_service_kit::metrics::MessageOrchestratorMetrics;
 use flare_im_core_service_kit::plugin_platform;
@@ -88,14 +88,14 @@ fn authorize_message_claims(
     system_only: bool,
     trusted: &TrustedIntegrationPrincipals,
 ) -> Result<(), Status> {
-    if claims.tenant_id != normalize_tenant_id(&claims.tenant_id) {
-        return Err(Status::permission_denied("non-canonical tenant identity"));
+    if claims.app_id != normalize_app_id(&claims.app_id) {
+        return Err(Status::permission_denied("non-canonical app identity"));
     }
-    // `tenant_id` 与 `x-tenant-id` 同样是租户声明：Storage Writer 曾按 `tenant_id` 选择落库租户，
-    // 只拦 `x-tenant-id` 时客户端换个键就能把消息写进别的租户（W11-T）。
+    // `app_id` 与 `x-app-id` 同样是应用声明：Storage Writer 曾按 `app_id` 选择落库应用，
+    // 只拦 `x-app-id` 时客户端换个键就能把消息写进别的应用（W11-T）。
     for (key, expected) in [
-        ("x-tenant-id", claims.tenant_id.as_str()),
-        ("tenant_id", claims.tenant_id.as_str()),
+        ("x-app-id", claims.app_id.as_str()),
+        ("app_id", claims.app_id.as_str()),
         ("x-request-id", claims.request_id.as_str()),
     ] {
         if message
@@ -691,7 +691,7 @@ mod tests {
             );
             let ctx: Ctx = Arc::new(
                 flare_im_server_runtime::context::Context::with_request_id("req")
-                    .with_tenant_id("tenant-a"),
+                    .with_app_id("app-a"),
             );
             let error = match tokio::time::timeout(
                 Duration::from_secs(10),
@@ -723,7 +723,7 @@ mod tests {
             jti: "test".into(),
             actor_type,
             actor_id: actor_id.into(),
-            tenant_id: "tenant-a".into(),
+            app_id: "app-a".into(),
             roles: Vec::new(),
             credential_id: None,
             request_id: "req-1".into(),
@@ -918,7 +918,7 @@ mod tests {
         let mut caller = claims(SignedActorType::User, &msg.sender_id);
         caller.kid = plugin_platform::CARD_POST_KID.into();
         caller.roles = vec![plugin_platform::CARD_POST_ROLE.into()];
-        caller.request_id = plugin_platform::card_post_request_id(&caller.tenant_id, msg).unwrap();
+        caller.request_id = plugin_platform::card_post_request_id(&caller.app_id, msg).unwrap();
         caller
     }
 
@@ -1046,8 +1046,8 @@ mod tests {
                 &flare_im_server_runtime::SignedContextIdentity::new(
                     SignedActorType::User,
                     "alice",
-                    "tenant-a",
-                    plugin_platform::card_post_request_id("tenant-a", &msg).unwrap(),
+                    "app-a",
+                    plugin_platform::card_post_request_id("app-a", &msg).unwrap(),
                 )
                 .with_roles(vec![plugin_platform::CARD_POST_ROLE.into()]),
             )
@@ -1087,8 +1087,8 @@ mod tests {
         let post = flare_im_server_runtime::SignedContextIdentity::new(
             SignedActorType::User,
             "alice",
-            "tenant-a",
-            plugin_platform::card_post_request_id("tenant-a", &msg).unwrap(),
+            "app-a",
+            plugin_platform::card_post_request_id("app-a", &msg).unwrap(),
         )
         .with_roles(vec![plugin_platform::CARD_POST_ROLE.into()]);
         let signed = |private: &str, kid: Option<&str>| {
@@ -1166,21 +1166,21 @@ mod tests {
     }
 
     #[test]
-    fn cross_tenant_and_user_attributes_are_not_authority() {
+    fn cross_app_and_user_attributes_are_not_authority() {
         let user = claims(SignedActorType::User, "alice");
         let mut msg = message("alice", MessageSource::User, MessageType::Text);
         msg.attributes
-            .insert("x-tenant-id".into(), "tenant-b".into());
+            .insert("x-app-id".into(), "app-b".into());
         assert!(authorize_message_claims(&user, &msg, false).is_err());
         msg.attributes.clear();
         msg.attributes.insert("x-user-id".into(), "bob".into());
         assert!(authorize_message_claims(&user, &msg, false).is_err());
     }
 
-    /// Storage Writer 曾优先取消息 attributes 里的 `tenant_id` 作落库租户：这里只拦
-    /// `x-tenant-id` 时，客户端只放 `tenant_id` 就能把消息写进别的租户（W11-T）。
+    /// Storage Writer 曾优先取消息 attributes 里的 `app_id` 作落库应用：这里只拦
+    /// `x-app-id` 时，客户端只放 `app_id` 就能把消息写进别的应用（W11-T）。
     #[test]
-    fn tenant_attribute_of_another_tenant_is_rejected_for_every_sender() {
+    fn app_attribute_of_another_app_is_rejected_for_every_sender() {
         for (sender, source, kind, system_only, actor_type, actor_id) in [
             (
                 "alice",
@@ -1200,15 +1200,15 @@ mod tests {
             ),
         ] {
             let caller = claims(actor_type, actor_id);
-            for key in ["tenant_id", "x-tenant-id"] {
+            for key in ["app_id", "x-app-id"] {
                 let mut msg = message(sender, source, kind);
-                msg.attributes.insert(key.into(), "tenant-b".into());
+                msg.attributes.insert(key.into(), "app-b".into());
                 let status = authorize_message_claims(&caller, &msg, system_only)
-                    .expect_err("a foreign tenant attribute must not pass");
+                    .expect_err("a foreign app attribute must not pass");
                 assert_eq!(status.code(), tonic::Code::PermissionDenied, "{key}");
 
-                // 与签名租户相同的声明照旧放行（含显式租户 0 的私有化部署）。
-                msg.attributes.insert(key.into(), "tenant-a".into());
+                // 与签名应用相同的声明照旧放行（含显式应用 0 的私有化部署）。
+                msg.attributes.insert(key.into(), "app-a".into());
                 assert!(
                     authorize_message_claims(&caller, &msg, system_only).is_ok(),
                     "{key}"
@@ -1216,13 +1216,13 @@ mod tests {
             }
         }
 
-        let mut tenant_zero = claims(SignedActorType::User, "alice");
-        tenant_zero.tenant_id = "0".into();
+        let mut app_zero = claims(SignedActorType::User, "alice");
+        app_zero.app_id = "0".into();
         let mut msg = message("alice", MessageSource::User, MessageType::Text);
-        msg.attributes.insert("tenant_id".into(), "0".into());
-        assert!(authorize_message_claims(&tenant_zero, &msg, false).is_ok());
-        msg.attributes.insert("tenant_id".into(), "tenant-a".into());
-        assert!(authorize_message_claims(&tenant_zero, &msg, false).is_err());
+        msg.attributes.insert("app_id".into(), "0".into());
+        assert!(authorize_message_claims(&app_zero, &msg, false).is_ok());
+        msg.attributes.insert("app_id".into(), "app-a".into());
+        assert!(authorize_message_claims(&app_zero, &msg, false).is_err());
     }
 
     #[test]

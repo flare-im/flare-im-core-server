@@ -76,7 +76,7 @@ pub struct AccessGatewayServiceConfig {
     /// 加密密钥（32字节，hex编码或直接字符串，如果启用加密但未设置则使用默认密钥）
     #[serde(default)]
     pub encryption_key: Option<String>,
-    /// 同步拉取限流开关（tenant + user 双令牌桶）
+    /// 同步拉取限流开关（app + user 双令牌桶）
     #[serde(default)]
     pub sync_pull_rate_limit_enabled: Option<bool>,
     /// 单用户同步拉取令牌补充速率（requests/second）
@@ -85,19 +85,19 @@ pub struct AccessGatewayServiceConfig {
     /// 单用户同步拉取突发容量
     #[serde(default)]
     pub sync_pull_user_burst: Option<u32>,
-    /// 单租户同步拉取令牌补充速率（requests/second）
+    /// 单应用同步拉取令牌补充速率（requests/second）
     #[serde(default)]
-    pub sync_pull_tenant_requests_per_second: Option<u32>,
-    /// 单租户同步拉取突发容量
+    pub sync_pull_app_requests_per_second: Option<u32>,
+    /// 单应用同步拉取突发容量
     #[serde(default)]
-    pub sync_pull_tenant_burst: Option<u32>,
-    /// 租户运行时投影所在的 PostgreSQL profile（`base.toml` 中 `[postgres.*]`，读 `tenants` 表）；
-    /// 可被 `FLARE_CORE_ACCESS_GATEWAY_TENANT_RUNTIME_POSTGRES_URL` 覆盖。不配置则不校验租户状态、配额回落全局。
+    pub sync_pull_app_burst: Option<u32>,
+    /// 应用运行时投影所在的 PostgreSQL profile（`base.toml` 中 `[postgres.*]`，读 `apps` 表）；
+    /// 可被 `FLARE_CORE_ACCESS_GATEWAY_APP_RUNTIME_POSTGRES_URL` 覆盖。不配置则不校验应用状态、配额回落全局。
     #[serde(default)]
     pub postgres: Option<String>,
-    /// 未知租户接入策略：`lenient`（默认，放行）/ `strict`（拒绝）；可被 `FLARE_CORE_ACCESS_GATEWAY_TENANT_POLICY` 覆盖。
+    /// 未知应用接入策略：`lenient`（默认，放行）/ `strict`（拒绝）；可被 `FLARE_CORE_ACCESS_GATEWAY_APP_POLICY` 覆盖。
     #[serde(default)]
-    pub tenant_policy: Option<String>,
+    pub app_policy: Option<String>,
 }
 
 /// API Gateway 服务配置（业务系统和三方 HTTP facade）
@@ -106,12 +106,12 @@ pub struct ApiGatewayServiceConfig {
     /// 运行时配置
     #[serde(flatten)]
     pub runtime: ServiceRuntimeConfig,
-    /// 租户运行时投影库 profile（`tenants` 表）。
+    /// 应用运行时投影库 profile（`apps` 表）。
     #[serde(default)]
     pub postgres: Option<String>,
     /// 未知/不可用投影的接入策略：lenient 或 strict。
     #[serde(default)]
-    pub tenant_policy: Option<String>,
+    pub app_policy: Option<String>,
     /// 信令服务名（通过服务发现获取地址）
     #[serde(default)]
     pub signaling_service: Option<String>,
@@ -261,9 +261,9 @@ pub struct PushServerServiceConfig {
     /// 在线状态查询后端：redis 或 grpc。
     #[serde(default)]
     pub online_status_backend: Option<String>,
-    /// 默认租户 ID
+    /// 默认应用 ID
     #[serde(default)]
-    pub default_tenant_id: Option<String>,
+    pub default_app_id: Option<String>,
     /// Hook 配置
     #[serde(default)]
     pub hook_config: Option<String>,
@@ -447,8 +447,8 @@ pub struct MessageOrchestratorServiceConfig {
     /// WAL 存储
     #[serde(default)]
     pub wal_store: Option<String>,
-    /// 租户运行时投影所在的 PostgreSQL profile（读 `tenants` 表的 quota.core）；
-    /// 可被 `FLARE_CORE_MESSAGE_INGEST_TENANT_RUNTIME_POSTGRES_URL` 覆盖。不配置则配额回落全局限流配置。
+    /// 应用运行时投影所在的 PostgreSQL profile（读 `apps` 表的 quota.core）；
+    /// 可被 `FLARE_CORE_MESSAGE_INGEST_APP_RUNTIME_POSTGRES_URL` 覆盖。不配置则配额回落全局限流配置。
     #[serde(default)]
     pub postgres: Option<String>,
     /// WAL 哈希键
@@ -514,15 +514,15 @@ pub struct MessageOrchestratorServiceConfig {
     /// 发送入口限流开关
     #[serde(default)]
     pub send_rate_limit_enabled: Option<bool>,
-    /// tenant 维度每秒发送上限，0 表示不限制
+    /// app 维度每秒发送上限，0 表示不限制
     #[serde(default)]
-    pub send_rate_limit_tenant_per_second: Option<u32>,
-    /// tenant+sender 维度每秒发送上限，0 表示不限制
+    pub send_rate_limit_app_per_second: Option<u32>,
+    /// app+sender 维度每秒发送上限，0 表示不限制
     #[serde(default)]
-    pub send_rate_limit_tenant_sender_per_second: Option<u32>,
-    /// tenant+conversation 维度每秒发送上限，0 表示不限制
+    pub send_rate_limit_app_sender_per_second: Option<u32>,
+    /// app+conversation 维度每秒发送上限，0 表示不限制
     #[serde(default)]
-    pub send_rate_limit_tenant_conversation_per_second: Option<u32>,
+    pub send_rate_limit_app_conversation_per_second: Option<u32>,
     /// 发送限流 fixed-window 大小（毫秒）
     #[serde(default)]
     pub send_rate_limit_window_ms: Option<u64>,

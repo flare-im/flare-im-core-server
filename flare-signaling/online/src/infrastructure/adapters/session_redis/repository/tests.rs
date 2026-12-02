@@ -1,19 +1,19 @@
 use super::admission_tests::{admit_with, record};
 use super::*;
-use crate::domain::write_repo::parse_tenant_session_member;
+use crate::domain::write_repo::parse_app_session_member;
 
 #[test]
-fn legacy_record_without_tenant_or_physical_connection_is_not_accepted() {
+fn legacy_record_without_app_or_physical_connection_is_not_accepted() {
     let payload = r#"{"conversation_id":"c1","gateway_id":"g","server_id":"s","device_id":"d1","device_platform":"ios","last_seen":1,"device_priority":2,"token_version":0}"#;
     assert!(RedisConversationRepository::parse_record(payload).is_err());
 
-    let with_tenant = r#"{"conversation_id":"c1","gateway_id":"g","server_id":"s","device_id":"d1","device_platform":"ios","last_seen":1,"device_priority":2,"token_version":0,"tenant_id":"acme"}"#;
-    assert!(RedisConversationRepository::parse_record(with_tenant).is_err());
-    let with_tenant = r#"{"conversation_id":"c1","gateway_id":"g","server_id":"s","device_id":"d1","device_platform":"ios","connection_id":"physical-1","created_at":1,"last_seen":1,"device_priority":2,"token_version":0,"tenant_id":"acme"}"#;
+    let with_app = r#"{"conversation_id":"c1","gateway_id":"g","server_id":"s","device_id":"d1","device_platform":"ios","last_seen":1,"device_priority":2,"token_version":0,"app_id":"acme"}"#;
+    assert!(RedisConversationRepository::parse_record(with_app).is_err());
+    let with_app = r#"{"conversation_id":"c1","gateway_id":"g","server_id":"s","device_id":"d1","device_platform":"ios","connection_id":"physical-1","created_at":1,"last_seen":1,"device_priority":2,"token_version":0,"app_id":"acme"}"#;
     assert_eq!(
-        RedisConversationRepository::parse_record(with_tenant)
+        RedisConversationRepository::parse_record(with_app)
             .unwrap()
-            .tenant_id,
+            .app_id,
         "acme"
     );
 }
@@ -25,7 +25,7 @@ fn the_session_record_carries_the_device_state_in_the_shared_format() {
     let mut connection = Connection::create(crate::domain::aggregate::ConnectionCreateParams {
         user_id: UserId::new("u1".to_string()).unwrap(),
         device_id: DeviceId::new("phone".to_string()).unwrap(),
-        tenant_id: "acme".to_string(),
+        app_id: "acme".to_string(),
         device_platform: "ios".to_string(),
         server_id: "s".to_string(),
         gateway_id: "g".to_string(),
@@ -107,7 +107,7 @@ fn the_session_record_carries_the_device_state_in_the_shared_format() {
 /// 没有设备状态字段的记录：前台、注意力未指定、`state_since_ms` 与角标为 0。
 #[test]
 fn a_record_without_device_state_fields_reads_as_active() {
-    let payload = r#"{"conversation_id":"c1","gateway_id":"g","server_id":"s","device_id":"d1","device_platform":"ios","connection_id":"physical-1","created_at":1,"last_seen":1,"device_priority":2,"token_version":0,"tenant_id":"acme"}"#;
+    let payload = r#"{"conversation_id":"c1","gateway_id":"g","server_id":"s","device_id":"d1","device_platform":"ios","connection_id":"physical-1","created_at":1,"last_seen":1,"device_priority":2,"token_version":0,"app_id":"acme"}"#;
     let record = RedisConversationRepository::parse_record(payload).unwrap();
     assert_eq!(record.app_state, DeviceAppState::Active);
     assert_eq!(record.attention, DeviceAttention::Unspecified);
@@ -126,7 +126,7 @@ fn a_record_without_device_state_fields_reads_as_active() {
 }
 
 #[test]
-fn tenant_index_key_and_member_shape() {
+fn app_index_key_and_member_shape() {
     assert_eq!(
         RedisConversationRepository::connection_key("a", "same"),
         "session:a:same"
@@ -140,29 +140,29 @@ fn tenant_index_key_and_member_shape() {
         RedisConversationRepository::connection_key("b", "same")
     );
     assert_eq!(
-        RedisConversationRepository::tenant_sessions_key("acme"),
-        "tenant:sessions:acme"
+        RedisConversationRepository::app_sessions_key("acme"),
+        "app:sessions:acme"
     );
-    assert_eq!(tenant_session_member("u1", "d1"), "v2:2:u1:d1");
+    assert_eq!(app_session_member("u1", "d1"), "v2:2:u1:d1");
     assert_eq!(
-        parse_tenant_session_member("v2:4:u:a::d:1"),
+        parse_app_session_member("v2:4:u:a::d:1"),
         Some(("u:a:", "d:1"))
     );
-    assert_eq!(parse_tenant_session_member("u1:d1"), None);
+    assert_eq!(parse_app_session_member("u1:d1"), None);
 }
 #[tokio::test]
 #[ignore = "requires isolated FLARE_CORE_TEST_REDIS_URL"]
-async fn identity_tombstone_fences_pending_admission_without_rejecting_new_sid_or_other_tenant() {
+async fn identity_tombstone_fences_pending_admission_without_rejecting_new_sid_or_other_app() {
     let client = redis::Client::open(std::env::var("FLARE_CORE_TEST_REDIS_URL").unwrap()).unwrap();
     let mut conn = ConnectionManager::new(client).await.unwrap();
-    let tenant = format!("identity-{}", uuid::Uuid::new_v4().simple());
+    let app = format!("identity-{}", uuid::Uuid::new_v4().simple());
     let other = format!("identity-{}", uuid::Uuid::new_v4().simple());
-    let tombstone = RedisConversationRepository::identity_revocations_key(&tenant, "shared-user");
+    let tombstone = RedisConversationRepository::identity_revocations_key(&app, "shared-user");
     let old_sid = uuid::Uuid::new_v4().to_string();
     let _: () = conn.sadd(&tombstone, &old_sid).await.unwrap();
-    let key = RedisConversationRepository::connection_key(&tenant, "shared-user");
-    let index = RedisConversationRepository::tenant_sessions_key(&tenant);
-    let mut old = record(&tenant, "old-device", "pending-old", 1);
+    let key = RedisConversationRepository::connection_key(&app, "shared-user");
+    let index = RedisConversationRepository::app_sessions_key(&app);
+    let mut old = record(&app, "old-device", "pending-old", 1);
     old.identity_session_id = Some(old_sid.clone());
     let denied: redis::RedisResult<String> = redis::Script::new(ADMIT_CONNECTION_SCRIPT)
         .key(&key)
@@ -174,7 +174,7 @@ async fn identity_tombstone_fences_pending_admission_without_rejecting_new_sid_o
         .arg(60)
         .arg(admission_strategy_code(DeviceConflictStrategy::Coexist))
         .arg(10)
-        .arg(tenant_session_member_prefix("shared-user"))
+        .arg(app_session_member_prefix("shared-user"))
         .arg("shared-user")
         .arg(flare_im_core_service_kit::gateway::lease::CONNS_KEY_PREFIX)
         .invoke_async(&mut conn)
@@ -185,7 +185,7 @@ async fn identity_tombstone_fences_pending_admission_without_rejecting_new_sid_o
         count, 0,
         "revocation must precede all admission/index side effects"
     );
-    let mut new = record(&tenant, "new-device", "new-connection", 2);
+    let mut new = record(&app, "new-device", "new-connection", 2);
     new.identity_session_id = Some(uuid::Uuid::new_v4().to_string());
     assert!(
         admit_with(
@@ -200,7 +200,7 @@ async fn identity_tombstone_fences_pending_admission_without_rejecting_new_sid_o
         .is_empty()
     );
     let other_key = RedisConversationRepository::connection_key(&other, "shared-user");
-    let other_index = RedisConversationRepository::tenant_sessions_key(&other);
+    let other_index = RedisConversationRepository::app_sessions_key(&other);
     let mut independent = record(&other, "old-device", "other-connection", 1);
     independent.identity_session_id = Some(old_sid);
     assert!(

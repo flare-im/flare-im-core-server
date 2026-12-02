@@ -25,7 +25,7 @@ use flare_proto::common::{
     MessageStatus, event, message_content,
 };
 
-const TENANT_UNAVAILABLE: &str = "TENANT_UNAVAILABLE";
+const APP_UNAVAILABLE: &str = "APP_UNAVAILABLE";
 const MESSAGE_REJECTED: &str = "MESSAGE_REJECTED";
 const INVALID_MESSAGE: &str = "INVALID_MESSAGE";
 const NOT_FOUND: &str = "NOT_FOUND";
@@ -55,7 +55,7 @@ pub(crate) struct MessageContextSigner(pub SignedContextSigner);
             headers(("x-client-msg-id" = String, description = "这次实际使用的 client_msg_id"))),
         (status = 400, description = "参数错误，或摄入侧判消息不合法（INVALID_MESSAGE），改了请求再发；顶层 client_msg_id 同响应头",
             headers(("x-client-msg-id" = String, description = "这次实际使用的 client_msg_id"))),
-        (status = 403, description = "租户不可用（TENANT_UNAVAILABLE）或无权发送；顶层 client_msg_id 同响应头",
+        (status = 403, description = "应用不可用（APP_UNAVAILABLE）或无权发送；顶层 client_msg_id 同响应头",
             headers(("x-client-msg-id" = String, description = "这次实际使用的 client_msg_id"))),
         (status = 404, description = "摄入侧找不到发送依赖的对象（NOT_FOUND）；顶层 client_msg_id 同响应头",
             headers(("x-client-msg-id" = String, description = "这次实际使用的 client_msg_id"))),
@@ -151,12 +151,12 @@ async fn send_message_with_id(
     );
 
     let sender_id = principal.user_id.trim().to_string();
-    let tenant_id = principal
-        .tenant_id
+    let app_id = principal
+        .app_id
         .as_deref()
         .filter(|id| !id.trim().is_empty())
         .ok_or_else(|| {
-            GatewayError::bad_request("TENANT_REQUIRED", "authenticated tenant required")
+            GatewayError::bad_request("APP_REQUIRED", "authenticated app required")
         })?;
     if sender_id.is_empty() || principal.has_gateway_admin_scope() {
         return Err(GatewayError::bad_request(
@@ -168,10 +168,10 @@ async fn send_message_with_id(
     let signed_identity = SignedContextIdentity::new(
         SignedActorType::User,
         &sender_id,
-        if tenant_id == "default" {
+        if app_id == "default" {
             "0"
         } else {
-            tenant_id
+            app_id
         },
         uuid::Uuid::new_v4().to_string(),
     );
@@ -268,10 +268,10 @@ fn ingest_detail_reason(status: &tonic::Status) -> Option<String> {
         .filter(|reason| !reason.trim().is_empty())
 }
 
-/// MessageIngest 拒绝映射为 HTTP。摄入侧有自己的租户闸门：租户刚停用时它的缓存可能比本网关先看到，
-/// 答 `PERMISSION_DENIED TENANT_UNAVAILABLE`。那和网关自己的拒绝是同一回事，要回确定的 403，不能当 500。
-/// 摄入侧暂时放不了行（严格策略下租户投影读不到、同一条消息正在处理、摄入不可达、必需的 PreSend
-/// Hook 不可达或超时）答 `SERVICE_UNAVAILABLE`：回 503，调用方退避重试；不能回 403，否则会被当成租户
+/// MessageIngest 拒绝映射为 HTTP。摄入侧有自己的应用闸门：应用刚停用时它的缓存可能比本网关先看到，
+/// 答 `PERMISSION_DENIED APP_UNAVAILABLE`。那和网关自己的拒绝是同一回事，要回确定的 403，不能当 500。
+/// 摄入侧暂时放不了行（严格策略下应用投影读不到、同一条消息正在处理、摄入不可达、必需的 PreSend
+/// Hook 不可达或超时）答 `SERVICE_UNAVAILABLE`：回 503，调用方退避重试；不能回 403，否则会被当成应用
 /// 被停用。摄入侧按时限放弃（`DEADLINE_EXCEEDED`，如阶段超时、旧版摄入的 Hook 超时）同样回 503：
 /// 重试带同一个 `client_msg_id`，摄入侧按它去重。
 /// 其余是 500 `MESSAGE_SEND_FAILED`。内部文本一律不回显：500 只带固定原因，原文只进本网关日志。
@@ -292,8 +292,8 @@ fn send_failure(err: FlareError) -> GatewayError {
                 .build_error(),
         );
     }
-    let error = if err.reason().contains(TENANT_UNAVAILABLE) {
-        ErrorBuilder::new(ErrorCode::HttpForbidden, TENANT_UNAVAILABLE).build_error()
+    let error = if err.reason().contains(APP_UNAVAILABLE) {
+        ErrorBuilder::new(ErrorCode::HttpForbidden, APP_UNAVAILABLE).build_error()
     } else {
         ErrorBuilder::new(ErrorCode::HttpForbidden, "FORBIDDEN")
             .details(err.reason())
@@ -334,7 +334,7 @@ fn is_reason_code(reason: &str) -> bool {
         && chars.all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
 }
 
-/// 消息操作（撤回、自定义事件）的身份：只取令牌验出的用户与规范化的租户，请求头里的身份字段
+/// 消息操作（撤回、自定义事件）的身份：只取令牌验出的用户与规范化的应用，请求头里的身份字段
 /// 一概不用；转发时带网关签的 User 上下文（与 HTTP 发送相同），Orchestrator 以签名为准。
 /// 网关没配签名私钥时拒绝，不退回未签名的元数据。
 fn signed_message_operator(
@@ -343,26 +343,26 @@ fn signed_message_operator(
     signer: &MessageContextSigner,
 ) -> Result<(Ctx, String)> {
     let user_id = principal.user_id.trim();
-    let tenant_id = principal
-        .tenant_id
+    let app_id = principal
+        .app_id
         .as_deref()
-        .map(flare_im_core_contracts::tenant::normalize_tenant_id)
+        .map(flare_im_core_contracts::app::normalize_app_id)
         .ok_or_else(|| {
-            GatewayError::bad_request("TENANT_REQUIRED", "authenticated tenant required")
+            GatewayError::bad_request("APP_REQUIRED", "authenticated app required")
         })?;
     if user_id.is_empty()
         || principal.has_gateway_admin_scope()
-        || !flare_im_core_contracts::domain::tenant::is_valid_tenant_id(&tenant_id)
+        || !flare_im_core_contracts::domain::app::is_valid_app_id(&app_id)
     {
         return Err(GatewayError::bad_request(
             "USER_REQUIRED",
-            "authenticated user and tenant required",
+            "authenticated user and app required",
         ));
     }
     let signer = &signer.0;
     let from_headers = Ctx::from_headers(headers);
     let mut ctx = Context::with_request_id(from_headers.request_id())
-        .with_tenant_id(&tenant_id)
+        .with_app_id(&app_id)
         .with_user_id(user_id)
         .with_actor(ActorContext::new(user_id).with_type(ActorType::User));
     if !from_headers.trace_id().is_empty() {
@@ -373,7 +373,7 @@ fn signed_message_operator(
             &SignedContextIdentity::new(
                 SignedActorType::User,
                 user_id,
-                &tenant_id,
+                &app_id,
                 ctx.request_id(),
             )
             .with_credential_id("api-gateway"),
@@ -562,7 +562,7 @@ mod tests {
     fn custom_event_request_builds_event_service_command() {
         let ctx = Arc::new(
             Context::with_request_id("req-1")
-                .with_tenant_id("tenant-1")
+                .with_app_id("app-1")
                 .with_user_id("alice"),
         );
         let (event_id, request) = build_execute_custom_event_request(
@@ -608,20 +608,20 @@ mod tests {
         }
     }
 
-    /// 摄入侧租户闸门的拒绝经 gRPC 回到网关时的形态（Status → FlareError）。
+    /// 摄入侧应用闸门的拒绝经 gRPC 回到网关时的形态（Status → FlareError）。
     fn ingest_rejection(code: tonic::Code, message: &str) -> FlareError {
         FlareError::from(tonic::Status::new(code, message))
     }
 
     #[test]
-    fn ingest_tenant_rejection_is_a_typed_403_not_a_500() {
+    fn ingest_app_rejection_is_a_typed_403_not_a_500() {
         use axum::response::IntoResponse;
         let ingest = FlareError::from(tonic::Status::from(
-            ErrorBuilder::new(ErrorCode::PermissionDenied, TENANT_UNAVAILABLE).build_error(),
+            ErrorBuilder::new(ErrorCode::PermissionDenied, APP_UNAVAILABLE).build_error(),
         ));
         let err = send_failure(ingest);
         let localized = err.0.as_localized().expect("localized error");
-        assert_eq!(localized.reason, TENANT_UNAVAILABLE);
+        assert_eq!(localized.reason, APP_UNAVAILABLE);
         assert_eq!(localized.details, None);
         assert_eq!(
             err.into_response().status(),
@@ -629,15 +629,15 @@ mod tests {
         );
     }
 
-    /// 摄入侧读不到租户投影（严格策略）是暂时性拒绝：503 `SERVICE_UNAVAILABLE`，不是 403
-    /// `TENANT_UNAVAILABLE`，也不回显内部文本。
+    /// 摄入侧读不到应用投影（严格策略）是暂时性拒绝：503 `SERVICE_UNAVAILABLE`，不是 403
+    /// `APP_UNAVAILABLE`，也不回显内部文本。
     #[test]
-    fn ingest_transient_rejection_is_a_503_not_a_tenant_403() {
+    fn ingest_transient_rejection_is_a_503_not_a_app_403() {
         use axum::response::IntoResponse;
         let ingest = FlareError::from(tonic::Status::from(
             ErrorBuilder::new(
                 ErrorCode::ServiceUnavailable,
-                "tenant runtime projection unavailable",
+                "app runtime projection unavailable",
             )
             .build_error(),
         ));

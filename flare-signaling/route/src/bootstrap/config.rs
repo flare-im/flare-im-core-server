@@ -1,4 +1,4 @@
-use flare_im_core_contracts::tenant::normalize_tenant_id;
+use flare_im_core_contracts::app::normalize_app_id;
 use flare_im_core_service_kit::config::FlareAppConfig;
 use flare_im_server_runtime::error::Result;
 use std::env;
@@ -9,8 +9,8 @@ pub const ROUTE_SERVICES_ENV: &str = "FLARE_CORE_ROUTE_SERVICES";
 #[derive(Debug, Clone)]
 pub struct RouteConfig {
     pub default_services: Vec<(String, String)>,
-    /// 默认租户ID
-    pub default_tenant_id: Option<String>,
+    /// 默认应用ID
+    pub default_app_id: Option<String>,
     /// 分片数（默认 64）
     pub shard_count: usize,
     /// 会话级 QPS 限制（默认 50）
@@ -28,9 +28,9 @@ impl RouteConfig {
     pub fn load(_app: &FlareAppConfig) -> Result<Self> {
         Ok(Self {
             default_services: parse_default_services(env::var(ROUTE_SERVICES_ENV).ok().as_deref()),
-            default_tenant_id: env::var("FLARE_CORE_DEFAULT_TENANT_ID")
+            default_app_id: env::var("FLARE_CORE_DEFAULT_APP_ID")
                 .ok()
-                .map(normalize_tenant_id),
+                .map(normalize_app_id),
             shard_count: env::var("FLARE_CORE_ROUTER_SHARD_COUNT")
                 .ok()
                 .and_then(|v| v.parse().ok())

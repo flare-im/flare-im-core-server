@@ -7,17 +7,17 @@ pub(super) async fn get_conversation(
     ctx: &flare_im_server_runtime::context::Context,
     conversation_id: &str,
 ) -> Result<Option<Conversation>> {
-    let tenant_id = required_tenant(ctx)?;
+    let app_id = required_app(ctx)?;
     let row = sqlx::query(
         r#"
         SELECT conversation_id, conversation_type, business_type, display_name,
                attributes, visibility, lifecycle_state, channel_id,
                created_at, updated_at
         FROM conversations
-        WHERE tenant_id = $1 AND conversation_id = $2
+        WHERE app_id = $1 AND conversation_id = $2
         "#,
     )
-    .bind(tenant_id)
+    .bind(app_id)
     .bind(conversation_id)
     .fetch_optional(&*repo.pool)
     .await
@@ -61,10 +61,10 @@ pub(super) async fn get_conversation(
                COALESCE(visible_from_seq, 0) AS visible_from_seq,
                COALESCE(mention_only, false) AS mention_only
         FROM conversation_participants
-        WHERE tenant_id = $1 AND conversation_id = $2 AND quit_at IS NULL
+        WHERE app_id = $1 AND conversation_id = $2 AND quit_at IS NULL
         "#,
     )
-    .bind(tenant_id)
+    .bind(app_id)
     .bind(&conversation_id)
     .fetch_all(&*repo.pool)
     .await
@@ -93,7 +93,7 @@ pub(super) async fn get_conversation(
     }
 
     Ok(Some(Conversation {
-        tenant_id: tenant_id.to_string(),
+        app_id: app_id.to_string(),
         conversation_id,
         conversation_type,
         business_type,

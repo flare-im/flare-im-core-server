@@ -100,7 +100,7 @@ follow the same worker paths as the other providers.
 }
 ```
 
-Static mode is a **private per-application operational configuration**, not a tenant self-service
+Static mode is a **private per-application operational configuration**, not an app self-service
 credential UI, encrypted Platform credential database or hot-rotation service. Different
 applications may now share a delivery Cell without sharing a project/topic. Operators validate
 bundle/project/environment mappings before supplying a new file and restarting the future runtime;
@@ -148,11 +148,11 @@ or another account's identity. Public ingress rate limiting still applies to rev
 
 Server-initiated revocation is a separate entry to the same authority.
 `PushService.RevokeDeviceBindings` is called by Online when a device is kicked, replaced by
-another device, removed by a tenant kick, or its identity session is revoked; reasons are
-`kicked`, `device_replaced`, `tenant_kicked` and `identity_revoked`, used for the log line only.
+another device, removed by an app kick, or its identity session is revoked; reasons are
+`kicked`, `device_replaced`, `app_kicked` and `identity_revoked`, used for the log line only.
 Push Proxy accepts it from the signed `flare-signaling-online` Service identity alone (not the
-gateway, never a user), and the body tenant must equal the signed tenant. It names a user, an
-optional device (empty means every device of that user in the tenant) and a mandatory
+gateway, never a user), and the body app must equal the signed app. It names a user, an
+optional device (empty means every device of that user in the app) and a mandatory
 `registered_before`: only bindings whose Redis registration time is at or before it are
 revoked, on every provider. Revocation arrives asynchronously, so a binding the device
 registered after logging in again is newer than the revoking event and survives it. Each
@@ -160,7 +160,7 @@ binding is removed by the same script step as the client revocation, atomically 
 the slot keeps its version but owns nothing, the registry row is deleted and the binding id
 becomes a 24-hour tombstone. Read-back therefore reports `revoked`, the same binding id cannot
 be registered again, and a CAS on the kept version can. The response is the number of bindings
-revoked; zero is success and a repeat returns zero. One info line per call records tenant,
+revoked; zero is success and a repeat returns zero. One info line per call records app,
 user, device (or `all`), reason and count, never a token. A revoked device does not get its
 binding back by reconnecting: it has to register a new one.
 
@@ -197,7 +197,7 @@ does not claim server revocation until a later successful reconcile.
 
 Push Server decides per device, not per user, whether the link or the push channel owns the
 alert for a new message. For every recipient it reads two things: the Online session records
-(Redis hash `session:{tenant}:{user}`, one JSON value per connection; with the gRPC Online
+(Redis hash `session:{app}:{user}`, one JSON value per connection; with the gRPC Online
 backend, `BatchGetUserPresence`) and the binding registry that Push Proxy writes.
 
 - A device is live when it has a session whose `app_state` is `active` or `standby`. A record
@@ -231,7 +231,7 @@ offline task. `PUSH_SERVER_CONVERSATION_READ_ENDPOINT` and
 A device whose alerts move from the link to the push channel after frames were already
 written to it is reported with `PushService.ReportDeviceHandoff`. Push Proxy accepts it from
 the signed gateway and Online Service identities only, checks that it belongs to the signed
-tenant, names a user, a device and a cause, and carries at most 128 pending items, then
+app, names a user, a device and a cause, and carries at most 128 pending items, then
 publishes it to `flare.im.push.handoff` keyed by user. Push Server consumes that topic and
 emits catch-up alerts for that one device:
 
@@ -256,7 +256,7 @@ emits catch-up alerts for that one device:
   and disposition, and that key is the broker message id, so a redelivered handoff or a race with
   normal routing is dropped inside the broker's duplicate window instead of ringing twice.
 - A downstream that is temporarily unavailable makes the broker redeliver the whole handoff;
-  a malformed or foreign-tenant handoff, or a read the Conversation service refuses, goes to
+  a malformed or foreign-app handoff, or a read the Conversation service refuses, goes to
   the DLQ. Catch-up never publishes an online task.
 
 Router counters: `push_server_offline_tasks_total{disposition}`,
@@ -284,7 +284,7 @@ Per device, `decide` gets:
 - the conversation preferences already read for mute and mention-only;
 - the user's notification settings (quiet hours, preview, multi-device policy) from
   `ConversationInternalReadService.BatchGetUserNotificationSettings`, one batch per routing pass
-  for the users that have candidate devices, cached in process for 60 seconds per (tenant, user),
+  for the users that have candidate devices, cached in process for 60 seconds per (app, user),
   defaults included; a failed read uses the defaults (no quiet hours, full preview, delay);
 - the device's local minute of week, from the binding's IANA `time_zone` at the current instant
   (daylight saving included); a binding without a zone, or with one that is not recognised, is
@@ -307,7 +307,7 @@ The gate state lives in push Redis: `FLARE_CORE_PUSH_SERVER_GATE_REDIS_URL`, by 
 profile (the binding registry's instance), then `redis://127.0.0.1:6379`. Every key segment that
 holds an id is length-framed (`{bytes}:{value}`), so ids containing colons cannot collide; a
 conversation appears only as the 32-hex digest of its collapse key. `{device}` below is the
-framed tenant, user and device.
+framed app, user and device.
 
 | Key | Value | Expiry |
 |---|---|---|
@@ -315,9 +315,9 @@ framed tenant, user and device.
 | `push:gate:slot:{device}:{conversation}` | Conversation slot: the crate's 58-byte state followed by a JSON tail (conversation id and kind, newest message id/seq/alert class, the message currently shown with the device generation and time it was shown), about 150 bytes | slot idle expiry (30 min by default) + 10 min |
 | `push:gate:delay:{device}:{conversation}` | Delayed alert (hash: conversation, kind, tier, newest message id/seq/alert class, count, created, due) | delay + 10 min |
 | `push:gate:badge:{device}` | Badge ledger (hash: `b` base, `s` sum of contributions, `m` time of the adopted base, `c:{conversation}` per-conversation contribution) | 7 days after the last write |
-| `push:gate:shown:{tenant}:{conversation}:{message digest}` | Set of framed (user, device) that were shown this message | as the slot |
-| `push:gate:wave:{tenant}:{conversation}` | A group conversation's wave (hash: `v` version, `s` state JSON, `m` body of the newest held message, at most 16 KiB) | the longer of the @all interval and the top wave interval, + 10 min |
-| `push:gate:due:{shard}` | Due queue (sorted set, score = due time in ms; member `t:` or `d:` followed by the framed tenant, user, device and conversation, or `w:` followed by the framed tenant and conversation) | none |
+| `push:gate:shown:{app}:{conversation}:{message digest}` | Set of framed (user, device) that were shown this message | as the slot |
+| `push:gate:wave:{app}:{conversation}` | A group conversation's wave (hash: `v` version, `s` state JSON, `m` body of the newest held message, at most 16 KiB) | the longer of the @all interval and the top wave interval, + 10 min |
+| `push:gate:due:{shard}` | Due queue (sorted set, score = due time in ms; member `t:` or `d:` followed by the framed app, user, device and conversation, or `w:` followed by the framed app and conversation) | none |
 
 The slot TTL is longer than the crate's idle expiry, so expiring keys and the crate's lazy expiry
 agree; a value that does not decode is treated as absent, like the crate does.
@@ -339,7 +339,7 @@ absent.
 
 - `loud` and `quiet` emit one task for the device with that disposition and the slot's count
   (`[N条]` on the title). The task's `preview` is the user's preview made stricter by the
-  tenant's forced hidden preview; tasks to an iOS device carry the absolute `badge`.
+  app's forced hidden preview; tasks to an iOS device carry the absolute `badge`.
 - A batch (a delayed alert that is due, a wave) enters the gate as its number of messages at once,
   capped at 1 000: one task at most, showing the newest message with the full count, and the badge
   grows by the batch's count.
@@ -360,7 +360,7 @@ every `due_poll_interval_ms` (default 250 ms) and claims at most `due_batch` (de
 per shard with a script that reads and removes them at once, so an entry is handled by one
 instance. A claimed entry that fails is dropped: the notification shows older content or count
 until the next message or until the app opens. Each entry is handled with a context signed as
-Push Server for the entry's tenant (the Cell private key), because there is no broker record to
+Push Server for the entry's app (the Cell private key), because there is no broker record to
 re-attest.
 
 - **Tail refresh** (`t:`). The router reads the device's signals, loads the slot and the device,
@@ -396,7 +396,7 @@ Only devices that were actually pushed are corrected, so the cost is bounded.
   current generation and is not idle, the shown record is cleared (the slot version still moves),
   the badge contribution drops by one, and a `recall_replace` task with the count minus one is
   emitted, with the message read back for the title when possible.
-- **Back to active.** Online writes `push:dev:active:{tenant}:{user}:{device}` (Redis time in ms,
+- **Back to active.** Online writes `push:dev:active:{app}:{user}:{device}` (Redis time in ms,
   kept 2 days) in its session Redis whenever a device logs in or reports itself `active`. The
   gate reads that marker with the device's other signals and, when it is newer than the marker the
   device state last applied, runs `on_active` first: every slot of the device becomes stale and
@@ -407,7 +407,7 @@ Only devices that were actually pushed are corrected, so the cost is bounded.
 The badge is an absolute value per device, kept only for iOS devices: base plus the
 contributions of at most 500 conversations (contributions of further conversations go into the
 base and cannot be removed by a read). When a device reports a non-active state Online writes
-`push:dev:badge:{tenant}:{user}:{device}` = `{unread total}:{Redis time in ms}` (kept 2 days); the
+`push:dev:badge:{app}:{user}:{device}` = `{unread total}:{Redis time in ms}` (kept 2 days); the
 gate adopts it when it is newer than the base it adopted, dropping all contributions. Every
 admitted or delayed message that counts toward unread (any class but `none`) adds one to its
 conversation, a read removes the conversation, a recall of the shown message removes one. Without
@@ -415,15 +415,15 @@ a base (a device that disconnected without reporting) the count starts from zero
 stale until the app opens: messages read on another device before the base was written stay in
 it, and the client corrects the badge when it runs.
 
-### Tenant overrides
+### App overrides
 
 `[services.push_server.notify]` in `config/services/flare-push-server.toml` holds `enabled`,
-`due_shards`, `due_poll_interval_ms`, `due_batch`, and per tenant
-`[services.push_server.notify.tenants."<tenant>"]` with `force_hidden_preview`,
+`due_shards`, `due_poll_interval_ms`, `due_batch`, and per app
+`[services.push_server.notify.apps."<app>"]` with `force_hidden_preview`,
 `all_mention_interval_ms` (the @all quota of groups above the member cap, default 600 000; zero
 or negative is logged and uses the default) and a `gate` table whose field names are those of
 `GateConfig` (ladders as arrays of milliseconds). An override is validated with
-`GateConfig::validate`; an invalid one is logged and the tenant uses the defaults (its forced
+`GateConfig::validate`; an invalid one is logged and the app uses the defaults (its forced
 preview still applies). The shared typed configuration does not know this table, so Push Server
 reads it from the same files the loader merges (`base.toml`, `shared/*.toml`, `services/*.toml`,
 `overrides/*.toml` under `FLARE_CORE_CONFIG_PATH`, later files winning), without environment
@@ -509,7 +509,7 @@ above, whether or not they subscribed.
   membership; members not reached when that process stops see the message when they open the
   app. Subscribers get the held messages with it; everyone else gets this one message. It is
   allowed once per conversation per
-  `all_mention_interval_ms` (default 10 minutes, per tenant); beyond the quota the message counts
+  `all_mention_interval_ms` (default 10 minutes, per app); beyond the quota the message counts
   as a normal message of the conversation (subscribers only, normal class), and explicitly
   mentioned members are still pushed directly. When the wave state cannot be used, @all above the
   cap is never widened to the whole membership. Who may use @all is a group permission of the
@@ -561,7 +561,7 @@ visible ASCII is a terminal rejection, because it becomes an HTTP header.
 | `alert_class` | Only `urgent` changes delivery (time-sensitive on a `loud` task); always forwarded to the client |
 | `count` | Unread messages the notification stands for; above 1 the title is prefixed `[N条] `, capped at `[99+条] ` |
 | `badge` | Absolute badge; absent leaves the badge alone |
-| `preview` | The recipient's preview (user setting made stricter by the tenant); unspecified means full |
+| `preview` | The recipient's preview (user setting made stricter by the app); unspecified means full |
 | `digest_conversations` | Conversations a `digest` task stands for (its `count` is the messages) |
 | `conversation_seq` | Forwarded so client code can drop an older update |
 | `idempotency_key` | Task identity for acceptance receipts |
@@ -579,7 +579,7 @@ to `aps`, numbers as numbers; FCM `data` and the Getui transmission carry string
 
 | Key | Value |
 |---|---|
-| `uid`, `tenant_id` | Recipient user and tenant; the client drops a push for another account |
+| `uid`, `app_id` | Recipient user and app; the client drops a push for another account |
 | `conversation_id`, `message_id`, `seq` | Newest message represented; `message_id` may be empty for a catch-up without a loaded message |
 | `collapse_id` | The task's `collapse_key` (`c:` + 32 hex), one notification per conversation. Not named `collapse_key`: that is a reserved FCM data key the Android SDK removes from the data an app can read |
 | `thread_id` | The task's `thread_key`, the grouping key |
@@ -793,7 +793,7 @@ the device: the alerting message's server id (a placeholder such as `handoff:{co
 when it could not be read back, the task id for pushes outside a conversation), or
 `conversation#seq` when a receipt names no message. Offline task envelopes carry that id rather
 than the inline event's id, so router, worker and receipt entries land on one trace.
-`push:trace:{tenant}:{user}:{key}` holds the newest 128 entries and `push:trace:idx:{tenant}:{user}`
+`push:trace:{app}:{user}:{key}` holds the newest 128 entries and `push:trace:idx:{app}:{user}`
 the newest 200 keys. Entries hold labels and ids only,
 never message content or tokens. All three processes write through one recorder
 (`flare_im_core_service_kit::push_trace`): a bounded queue drained by a background pipelined writer,
@@ -857,7 +857,7 @@ Earlier 57/2 and the preceding worker results overlap; they are not additional c
 
 Core's independent R7 lane (`8e120ee`, `922ffaa`, `caaec1c`, `c8d8673`, `9629a8d`) was
 adopted rather than rewritten: tracing, explicit Hook-file
-startup failure, sampled execution evidence/per-tenant Hook circuits, unused implementation
+startup failure, sampled execution evidence/per-app Hook circuits, unused implementation
 removal, and six usage producers. Existing durable audit lifecycle tasks were retained in Media
 and Writer. Hook evidence is bounded lossy diagnostic telemetry, not transactional audit;
 `0015_20261016_hook_execution_evidence.sql` is source DDL, not an executed upgrade. The old
@@ -876,7 +876,7 @@ JetStream publisher method passed separately. These counts overlap the earlier f
 also passed during integration; their ignored PG/S3/other methods are not implied to have run.
 The subsequent typed event/display boundary passed Contracts/Push Server/Worker 119 methods
 (2 ignored), followed by affected Worker 54/2 after sound/content projection; these sets also
-overlap. Architectural env/tracing/tenant guards passed 9 and supervisor tests passed 16.
+overlap. Architectural env/tracing/app guards passed 9 and supervisor tests passed 16.
 
 Initial failures were retained as failures: the adopted Hook fixture constructed an obsolete
 administrator, the new transport module/import needed crate visibility, old tests still expected
@@ -884,7 +884,7 @@ administrator, the new transport module/import needed crate visibility, old test
 against the current contract; no production authorization or assertion was weakened to pass.
 
 Computer checks found the old nine-container stack stopped and
-`http://tenant.localhost:5188/login` refused connection. No old containers were started,
+`http://app.localhost:5188/login` refused connection. No old containers were started,
 no user tabs reloaded, and no browser business assertion is counted as passed. Final UI,
 Flutter, real vendor credentials/devices and the new eight-resident system remain R6 work
 after the remaining functionality is complete.

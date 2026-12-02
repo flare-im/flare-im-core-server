@@ -1,7 +1,7 @@
 //! 设备推送令牌、推送到达回执接口与未知路由兜底的契约测试。
 //!
 //! 替身 Push Proxy 挂真实的 `SignedContextLayer`（与 Push Proxy 进程相同的准入层），
-//! 按真实 Push Proxy 的规则校验 User 身份、规范租户与 user_id 归属，并以签名租户为键存令牌；
+//! 按真实 Push Proxy 的规则校验 User 身份、规范应用与 user_id 归属，并以签名应用为键存令牌；
 //! 测试断言到达下游的身份只来自 IM 令牌主体。
 use super::*;
 use crate::interface::http::MessageContextSigner;
@@ -16,8 +16,8 @@ use flare_grpc_proto::push::push_service_server::{PushService, PushServiceServer
 use flare_grpc_proto::push::*;
 use flare_im_core_service_kit::clients::*;
 use flare_im_core_service_kit::{
-    gateway_auth::TenantRuntimeGuard,
-    tenant_runtime::{TenantAccessPolicy, TenantRuntimeCache},
+    gateway_auth::AppRuntimeGuard,
+    app_runtime::{AppAccessPolicy, AppRuntimeCache},
 };
 use flare_im_server_runtime::{
     AuthError, AuthenticatedPrincipal, SignedActorType, SignedContextClaims, SignedContextLayer,
@@ -31,8 +31,8 @@ use tokio::sync::Mutex;
 use tonic::transport::Channel;
 use tower::ServiceExt;
 
-/// 令牌字符串 → 主体。`alice-a` / `alice-b` 是同名用户在两个租户下的令牌；
-/// `alice-default` 带的是非规范写法的默认租户 `default`。
+/// 令牌字符串 → 主体。`alice-a` / `alice-b` 是同名用户在两个应用下的令牌；
+/// `alice-default` 带的是非规范写法的默认应用 `default`。
 struct Validator;
 
 #[async_trait::async_trait]
@@ -41,21 +41,21 @@ impl TokenValidator for Validator {
         &self,
         request: TokenValidationRequest,
     ) -> Result<AuthenticatedPrincipal, AuthError> {
-        let (tenant, device, scopes): (Option<&str>, Option<&str>, Vec<String>) =
+        let (app, device, scopes): (Option<&str>, Option<&str>, Vec<String>) =
             match request.token.as_str() {
-                "alice-a" => (Some("tenant-a"), Some("d1"), vec![]),
-                "alice-b" => (Some("tenant-b"), Some("d1"), vec![]),
+                "alice-a" => (Some("app-a"), Some("d1"), vec![]),
+                "alice-b" => (Some("app-b"), Some("d1"), vec![]),
                 "alice-default" => (Some("default"), Some("d1"), vec![]),
-                "no-device" => (Some("tenant-a"), None, vec![]),
-                "bound-d1" => (Some("tenant-a"), Some("d1"), vec![]),
+                "no-device" => (Some("app-a"), None, vec![]),
+                "bound-d1" => (Some("app-a"), Some("d1"), vec![]),
                 "unbound" => (None, None, vec![]),
-                "blank-tenant" => (Some(""), None, vec![]),
-                "admin-scope" => (Some("tenant-a"), None, vec!["gateway:admin".into()]),
+                "blank-app" => (Some(""), None, vec![]),
+                "admin-scope" => (Some("app-a"), None, vec!["gateway:admin".into()]),
                 _ => return Err(AuthError::InvalidToken("unknown test token".into())),
             };
         Ok(AuthenticatedPrincipal {
             user_id: "alice".into(),
-            tenant_id: tenant.map(str::to_owned),
+            app_id: app.map(str::to_owned),
             device_id: device.map(str::to_owned),
             app_id: None,
             expires_at: None,
@@ -80,14 +80,14 @@ struct Call {
 
 type StoreKey = (String, String, i32, String);
 
-/// 按真实 Push Proxy 的规则工作的替身：只接受 User 签名身份，签名租户必须是规范写法
-/// （`validate_actor_claims`：合法且 `normalize_tenant_id(t) == t`），请求 user_id 必须等于签名用户，
-/// 令牌按（签名租户, 用户, 通道, 设备）存取。`deny_tenant` 模拟下游拒绝某租户。
+/// 按真实 Push Proxy 的规则工作的替身：只接受 User 签名身份，签名应用必须是规范写法
+/// （`validate_actor_claims`：合法且 `normalize_app_id(t) == t`），请求 user_id 必须等于签名用户，
+/// 令牌按（签名应用, 用户, 通道, 设备）存取。`deny_app` 模拟下游拒绝某应用。
 #[derive(Clone, Default)]
 struct FakePushProxy {
     calls: Arc<StdMutex<Vec<Call>>>,
     store: Arc<StdMutex<HashMap<StoreKey, String>>>,
-    deny_tenant: Option<&'static str>,
+    deny_app: Option<&'static str>,
     /// 到达回执：签名身份与原样的请求。
     receipt_reports: Arc<StdMutex<Vec<(SignedContextClaims, ReportPushReceiptsRequest)>>>,
 }
@@ -103,16 +103,16 @@ impl FakePushProxy {
         if claims.actor_type != SignedActorType::User {
             return Err(tonic::Status::permission_denied("user actor required"));
         }
-        if !flare_im_core_contracts::domain::tenant::is_valid_tenant_id(&claims.tenant_id)
-            || flare_im_core_contracts::tenant::normalize_tenant_id(&claims.tenant_id)
-                != claims.tenant_id
+        if !flare_im_core_contracts::domain::app::is_valid_app_id(&claims.app_id)
+            || flare_im_core_contracts::app::normalize_app_id(&claims.app_id)
+                != claims.app_id
         {
             return Err(tonic::Status::permission_denied(
-                "canonical signed tenant_id is required",
+                "canonical signed app_id is required",
             ));
         }
-        if self.deny_tenant == Some(claims.tenant_id.as_str()) {
-            return Err(tonic::Status::permission_denied("tenant not permitted"));
+        if self.deny_app == Some(claims.app_id.as_str()) {
+            return Err(tonic::Status::permission_denied("app not permitted"));
         }
         Ok(claims)
     }
@@ -163,7 +163,7 @@ impl PushService for FakePushProxy {
         }
         self.store.lock().unwrap().insert(
             (
-                claims.tenant_id.clone(),
+                claims.app_id.clone(),
                 req.user_id.clone(),
                 req.provider,
                 req.device_id.clone(),
@@ -261,14 +261,14 @@ impl PushService for FakePushProxy {
         Err(tonic::Status::unimplemented("not used"))
     }
 
-    /// 与真实 Push Proxy 相同的身份规则：User 签名、规范租户、请求的用户与租户等于签名。
+    /// 与真实 Push Proxy 相同的身份规则：User 签名、规范应用、请求的用户与应用等于签名。
     async fn report_push_receipts(
         &self,
         request: tonic::Request<ReportPushReceiptsRequest>,
     ) -> Result<tonic::Response<ReportPushReceiptsResponse>, tonic::Status> {
         let claims = self.admit(&request)?;
         let req = request.into_inner();
-        if req.user_id != claims.actor_id || req.tenant_id != claims.tenant_id {
+        if req.user_id != claims.actor_id || req.app_id != claims.app_id {
             return Err(tonic::Status::permission_denied(
                 "receipt identity mismatch",
             ));
@@ -353,9 +353,9 @@ fn router_with(push: Channel, signer: SignedContextSigner) -> Router {
         .layer(axum::Extension(
             Arc::new(Validator) as Arc<dyn TokenValidator>
         ))
-        .layer(axum::Extension(TenantRuntimeGuard::new(
-            TenantRuntimeCache::disabled(),
-            TenantAccessPolicy::Lenient,
+        .layer(axum::Extension(AppRuntimeGuard::new(
+            AppRuntimeCache::disabled(),
+            AppAccessPolicy::Lenient,
         )))
         .layer(axum::Extension(MessageContextSigner(signer)))
         .layer(axum::Extension(PushTokenClient::from_channel(push)))
@@ -475,7 +475,7 @@ async fn mobile_providers_use_the_same_signed_user_registration_entry() {
         let calls = fake.calls();
         assert_eq!(calls.len(), 1);
         assert_eq!(calls[0].provider, provider as i32);
-        assert_eq!(calls[0].claims.tenant_id, "tenant-a");
+        assert_eq!(calls[0].claims.app_id, "app-a");
         assert_eq!(calls[0].claims.actor_id, "alice");
     }
 }
@@ -547,9 +547,9 @@ async fn register_and_inspect_reach_push_proxy_with_token_identity_only() {
     let mut request = put_request(Some("alice-a"), "d1", registration());
     // 伪造的身份头不能改写签名身份。
     for (name, value) in [
-        ("x-tenant-id", "tenant-b"),
+        ("x-app-id", "app-b"),
         ("x-user-id", "mallory"),
-        ("x-actor-type", "tenant_admin"),
+        ("x-actor-type", "app_admin"),
     ] {
         request.headers_mut().insert(name, value.parse().unwrap());
     }
@@ -565,7 +565,7 @@ async fn register_and_inspect_reach_push_proxy_with_token_identity_only() {
     let call = &calls[0];
     assert_eq!(call.rpc, "register");
     assert_eq!(call.claims.actor_type, SignedActorType::User);
-    assert_eq!(call.claims.tenant_id, "tenant-a");
+    assert_eq!(call.claims.app_id, "app-a");
     assert_eq!(call.claims.actor_id, "alice");
     assert_eq!(call.claims.credential_id.as_deref(), Some("api-gateway"));
     assert_eq!(call.user_id, "alice");
@@ -585,7 +585,7 @@ async fn register_and_inspect_reach_push_proxy_with_token_identity_only() {
     let calls = fake.calls();
     assert_eq!(calls.len(), 2);
     assert_eq!(calls[1].rpc, "inspect");
-    assert_eq!(calls[1].claims.tenant_id, "tenant-a");
+    assert_eq!(calls[1].claims.app_id, "app-a");
     assert_eq!(calls[1].user_id, "alice");
     assert_eq!(calls[1].device_id, "d1");
     assert_eq!(
@@ -621,15 +621,15 @@ async fn missing_or_malformed_bearer_is_401_envelope_before_push_proxy() {
 }
 
 #[tokio::test]
-async fn caller_cannot_name_another_tenant_or_user() {
+async fn caller_cannot_name_another_app_or_user() {
     let fake = FakePushProxy::default();
     let router = signed_router(fake.clone()).await;
 
     // 请求体/查询串里的身份字段一律拒收，而不是静默忽略。
     for extra in [
-        json!({"tenantId": "tenant-b"}),
+        json!({"appId": "app-b"}),
         json!({"userId": "bob"}),
-        json!({"tenant_id": "tenant-b"}),
+        json!({"app_id": "app-b"}),
     ] {
         let mut body = registration();
         body.as_object_mut()
@@ -639,25 +639,25 @@ async fn caller_cannot_name_another_tenant_or_user() {
         assert_denied(&result, StatusCode::BAD_REQUEST, "INVALID_REQUEST_BODY");
     }
     for query in [
-        "provider=getui&tenantId=tenant-b",
+        "provider=getui&appId=app-b",
         "provider=getui&userId=bob",
     ] {
         let result = send(&router, inspect_request(Some("alice-a"), "d1", query)).await;
         assert_denied(&result, StatusCode::BAD_REQUEST, "INVALID_QUERY");
     }
 
-    // 未绑定租户（或绑定为空串）的令牌带伪造租户头：发 RPC 前拒绝，空租户不能被规范化成租户 0。
-    for token in ["unbound", "blank-tenant"] {
+    // 未绑定应用（或绑定为空串）的令牌带伪造应用头：发 RPC 前拒绝，空应用不能被规范化成应用 0。
+    for token in ["unbound", "blank-app"] {
         let mut request = put_request(Some(token), "d1", registration());
         request
             .headers_mut()
-            .insert("x-tenant-id", "tenant-a".parse().unwrap());
+            .insert("x-app-id", "app-a".parse().unwrap());
         let result = send(&router, request).await;
-        assert_denied(&result, StatusCode::FORBIDDEN, "TENANT_REQUIRED");
+        assert_denied(&result, StatusCode::FORBIDDEN, "APP_REQUIRED");
     }
     assert!(fake.calls().is_empty());
 
-    // 同一用户名在租户 B 的令牌只能作用于租户 B：租户 A 的登记不受影响。
+    // 同一用户名在应用 B 的令牌只能作用于应用 B：应用 A 的登记不受影响。
     let (status, _) = send(&router, put_request(Some("alice-a"), "d1", registration())).await;
     assert_eq!(status, StatusCode::OK);
     let (status, _) = send(
@@ -668,11 +668,11 @@ async fn caller_cannot_name_another_tenant_or_user() {
     assert_eq!(status, StatusCode::OK);
     let calls = fake.calls();
     assert_eq!(calls.len(), 2);
-    assert_eq!(calls[1].claims.tenant_id, "tenant-b");
+    assert_eq!(calls[1].claims.app_id, "app-b");
     let store = fake.store.lock().unwrap();
     assert_eq!(store.len(), 1);
     assert!(store.contains_key(&(
-        "tenant-a".to_string(),
+        "app-a".to_string(),
         "alice".to_string(),
         DevicePushProvider::Getui as i32,
         "d1".to_string()
@@ -680,8 +680,8 @@ async fn caller_cannot_name_another_tenant_or_user() {
 }
 
 #[tokio::test]
-async fn default_tenant_alias_is_signed_as_the_canonical_tenant() {
-    // Push Proxy 只认规范租户：令牌里的 `default` 必须以 `0` 签发，否则真实下游回 403。
+async fn default_app_alias_is_signed_as_the_canonical_app() {
+    // Push Proxy 只认规范应用：令牌里的 `default` 必须以 `0` 签发，否则真实下游回 403。
     let fake = FakePushProxy::default();
     let router = signed_router(fake.clone()).await;
     let (status, body) = send(
@@ -699,7 +699,7 @@ async fn default_tenant_alias_is_signed_as_the_canonical_tenant() {
     let calls = fake.calls();
     assert_eq!(calls.len(), 2);
     for call in &calls {
-        assert_eq!(call.claims.tenant_id, "0", "{}", call.rpc);
+        assert_eq!(call.claims.app_id, "0", "{}", call.rpc);
         assert_eq!(call.user_id, "alice");
     }
     assert_eq!(
@@ -710,9 +710,9 @@ async fn default_tenant_alias_is_signed_as_the_canonical_tenant() {
 }
 
 #[tokio::test]
-async fn push_proxy_tenant_denial_is_a_403_envelope() {
+async fn push_proxy_app_denial_is_a_403_envelope() {
     let fake = FakePushProxy {
-        deny_tenant: Some("tenant-b"),
+        deny_app: Some("app-b"),
         ..Default::default()
     };
     let router = signed_router(fake.clone()).await;
@@ -909,7 +909,7 @@ async fn push_receipts_reach_push_proxy_with_token_identity_only() {
             "receipts": [receipt("m-9"), receipt("m-10")],
         }),
     );
-    for (name, value) in [("x-tenant-id", "tenant-b"), ("x-user-id", "mallory")] {
+    for (name, value) in [("x-app-id", "app-b"), ("x-user-id", "mallory")] {
         request.headers_mut().insert(name, value.parse().unwrap());
     }
     let (status, body) = send(&router, request).await;
@@ -920,10 +920,10 @@ async fn push_receipts_reach_push_proxy_with_token_identity_only() {
     assert_eq!(reports.len(), 1);
     let (claims, report) = &reports[0];
     assert_eq!(claims.actor_type, SignedActorType::User);
-    assert_eq!(claims.tenant_id, "tenant-a");
+    assert_eq!(claims.app_id, "app-a");
     assert_eq!(claims.actor_id, "alice");
     assert_eq!(claims.credential_id.as_deref(), Some("api-gateway"));
-    assert_eq!(report.tenant_id, "tenant-a");
+    assert_eq!(report.app_id, "app-a");
     assert_eq!(report.user_id, "alice");
     assert_eq!(report.device_id, "d1");
     assert_eq!(report.app_version, "1.4.0");
@@ -938,7 +938,7 @@ async fn push_receipts_reach_push_proxy_with_token_identity_only() {
     assert_eq!(first.received_at_ms, 1_731_400_000_000);
 }
 
-/// 令牌没绑定设备时也能上报；绑定了别的设备不行。默认租户别名按规范租户签。
+/// 令牌没绑定设备时也能上报；绑定了别的设备不行。默认应用别名按规范应用签。
 #[tokio::test]
 async fn push_receipts_follow_the_device_binding_of_the_token() {
     let fake = FakePushProxy::default();
@@ -958,8 +958,8 @@ async fn push_receipts_follow_the_device_binding_of_the_token() {
     let reports = fake.receipt_reports.lock().unwrap().clone();
     assert_eq!(reports.len(), 2);
     assert_eq!(reports[0].1.device_id, "d7");
-    assert_eq!(reports[1].0.tenant_id, "0");
-    assert_eq!(reports[1].1.tenant_id, "0");
+    assert_eq!(reports[1].0.app_id, "0");
+    assert_eq!(reports[1].1.app_id, "0");
 }
 
 /// 鉴权、请求体与条数在发出 RPC 之前就挡住；形状不对的条目跳过，一条都不剩时不调用下游。
@@ -974,9 +974,9 @@ async fn invalid_push_receipt_reports_never_reach_push_proxy() {
     let admin = send(&router, receipts_request(Some("admin-scope"), one.clone())).await;
     assert_denied(&admin, StatusCode::FORBIDDEN, "USER_REQUIRED");
     let unbound = send(&router, receipts_request(Some("unbound"), one.clone())).await;
-    assert_denied(&unbound, StatusCode::FORBIDDEN, "TENANT_REQUIRED");
+    assert_denied(&unbound, StatusCode::FORBIDDEN, "APP_REQUIRED");
 
-    for extra in [json!({"userId": "bob"}), json!({"tenantId": "tenant-b"})] {
+    for extra in [json!({"userId": "bob"}), json!({"appId": "app-b"})] {
         let mut body = one.clone();
         body.as_object_mut()
             .unwrap()

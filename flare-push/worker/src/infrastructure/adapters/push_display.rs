@@ -288,7 +288,7 @@ pub enum ClientText {
 /// 三家厂商下发给端上代码的同一套键（蛇形命名）：端上代码能运行时据此判断是不是当前账号的
 /// 推送、覆盖同一会话的通知、丢弃过期的更新、点击后直达会话。
 ///
-/// - `uid`、`tenant_id`：接收者，端上据此丢弃发给别的账号的推送。
+/// - `uid`、`app_id`：接收者，端上据此丢弃发给别的账号的推送。
 /// - `conversation_id`、`message_id`、`seq`：所代表的最新一条消息；补提示读不到消息时
 ///   `message_id` 为空。
 /// - `collapse_id`：信封里的合并键（摘要是路由给的设备级摘要键）。不叫 `collapse_key`：那是
@@ -318,7 +318,7 @@ pub fn client_payload(
     let mut payload = Map::new();
     for (key, value) in [
         ("uid", &envelope.user_id),
-        ("tenant_id", &envelope.tenant_id),
+        ("app_id", &envelope.app_id),
         ("conversation_id", &envelope.conversation_id),
         ("message_id", &envelope.message_id),
         ("collapse_id", &envelope.collapse_key),

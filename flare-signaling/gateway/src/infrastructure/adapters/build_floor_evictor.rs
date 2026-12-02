@@ -26,8 +26,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use flare_im_core_service_kit::metrics::AccessGatewayMetrics;
-use flare_im_core_service_kit::tenant_notice::{ACCESS_TOPIC, ALL_TENANTS, RELEASE_TOPIC};
-use flare_im_core_service_kit::tenant_runtime::TenantRuntimeCache;
+use flare_im_core_service_kit::app_notice::{ACCESS_TOPIC, ALL_APPS, RELEASE_TOPIC};
+use flare_im_core_service_kit::app_runtime::AppRuntimeCache;
 use flare_im_transport::MessageParser;
 use flare_im_transport::link::upgrade_required_command;
 use flare_im_transport::protocol::{Reliability, frame_with_system_command};
@@ -39,7 +39,7 @@ use tracing::{debug, info, warn};
 use crate::domain::aggregate::client_build_gate::{
     LiveClientBuild, UpgradeRequired, connections_below_floor, reported_build,
 };
-use crate::domain::{METADATA_KEY_APP_BUILD, METADATA_KEY_DISTRIBUTION, METADATA_KEY_TENANT_ID};
+use crate::domain::{METADATA_KEY_APP_BUILD, METADATA_KEY_DISTRIBUTION, METADATA_KEY_APP_ID};
 
 /// Periodic sweep interval: `FLARE_CORE_BUILD_FLOOR_SWEEP_SECS`.
 pub const DEFAULT_SWEEP_INTERVAL: Duration = Duration::from_secs(60);
@@ -121,16 +121,16 @@ pub fn is_client_policy_topic(topic: &str) -> bool {
     topic == ACCESS_TOPIC || topic == RELEASE_TOPIC
 }
 
-/// The gate input of one live connection: authenticated, with a tenant and CONNECT device info.
+/// The gate input of one live connection: authenticated, with an app and CONNECT device info.
 /// `None` for connections the gate never judged (not authenticated, no device info).
 pub fn live_client_build(info: &ConnectionEntry) -> Option<(String, LiveClientBuild)> {
     if !info.authenticated {
         return None;
     }
-    let tenant_id = info.metadata.get(METADATA_KEY_TENANT_ID)?.clone();
+    let app_id = info.metadata.get(METADATA_KEY_APP_ID)?.clone();
     let device = info.device_info.as_ref()?;
     Some((
-        tenant_id,
+        app_id,
         LiveClientBuild {
             connection_id: info.connection_id.clone(),
             device_platform: device.platform.as_str().to_string(),
@@ -148,7 +148,7 @@ pub fn live_client_build(info: &ConnectionEntry) -> Option<(String, LiveClientBu
 /// Sweeps this node's connections against the current build floors and closes the ones below.
 pub struct BuildFloorEvictor {
     connection_manager: Arc<dyn ConnectionRegistryPort>,
-    tenant_runtime: TenantRuntimeCache,
+    app_runtime: AppRuntimeCache,
     metrics: Arc<AccessGatewayMetrics>,
     pacing: EvictionPacing,
     /// Connections a sweep has scheduled and not yet handled; a later sweep skips them.
@@ -158,26 +158,26 @@ pub struct BuildFloorEvictor {
 impl BuildFloorEvictor {
     pub fn new(
         connection_manager: Arc<dyn ConnectionRegistryPort>,
-        tenant_runtime: TenantRuntimeCache,
+        app_runtime: AppRuntimeCache,
         metrics: Arc<AccessGatewayMetrics>,
         pacing: EvictionPacing,
     ) -> Self {
         Self {
             connection_manager,
-            tenant_runtime,
+            app_runtime,
             metrics,
             pacing,
             scheduled: std::sync::Mutex::new(HashSet::new()),
         }
     }
 
-    /// Start the periodic sweep (no-op without a tenant runtime database or with `interval` unset).
+    /// Start the periodic sweep (no-op without an app runtime database or with `interval` unset).
     pub fn spawn_periodic(self: &Arc<Self>, interval: Option<Duration>) {
         let Some(interval) = interval else {
             info!("build floor sweep disabled");
             return;
         };
-        if !self.tenant_runtime.is_enabled() {
+        if !self.app_runtime.is_enabled() {
             return;
         }
         let evictor = self.clone();
@@ -188,7 +188,7 @@ impl BuildFloorEvictor {
             ticker.tick().await;
             loop {
                 ticker.tick().await;
-                evictor.sweep(ALL_TENANTS).await;
+                evictor.sweep(ALL_APPS).await;
             }
         });
         info!(
@@ -197,34 +197,34 @@ impl BuildFloorEvictor {
         );
     }
 
-    /// A notice of `tenant_id` (`*` = every app) on `topic`: when it is a `client_policy` topic,
+    /// A notice of `app_id` (`*` = every app) on `topic`: when it is a `client_policy` topic,
     /// drop the cached policy and sweep that app's connections in the background.
-    pub fn on_notice(self: &Arc<Self>, tenant_id: &str, topic: &str) {
-        if !is_client_policy_topic(topic) || !self.tenant_runtime.is_enabled() {
+    pub fn on_notice(self: &Arc<Self>, app_id: &str, topic: &str) {
+        if !is_client_policy_topic(topic) || !self.app_runtime.is_enabled() {
             return;
         }
         let evictor = self.clone();
-        let tenant_id = tenant_id.to_string();
+        let app_id = app_id.to_string();
         tokio::spawn(async move {
-            evictor.sweep(&tenant_id).await;
+            evictor.sweep(&app_id).await;
         });
     }
 
-    /// Sweep the connections of `tenant_id` (`*` = every app) on this node: schedule the paced
+    /// Sweep the connections of `app_id` (`*` = every app) on this node: schedule the paced
     /// close of each one CONNECT would now refuse. Returns how many were scheduled.
-    pub async fn sweep(self: &Arc<Self>, tenant_id: &str) -> usize {
-        let by_tenant = self.live_builds(tenant_id).await;
+    pub async fn sweep(self: &Arc<Self>, app_id: &str) -> usize {
+        let by_app = self.live_builds(app_id).await;
         let now = now_ms();
         let mut targets: Vec<(String, LiveClientBuild, UpgradeRequired)> = Vec::new();
-        for (tenant, connections) in by_tenant {
-            if tenant_id != ALL_TENANTS {
-                self.tenant_runtime.invalidate_client_policy(&tenant).await;
+        for (app, connections) in by_app {
+            if app_id != ALL_APPS {
+                self.app_runtime.invalidate_client_policy(&app).await;
             }
-            let Some(policy) = self.tenant_runtime.client_policy(&tenant).await else {
+            let Some(policy) = self.app_runtime.client_policy(&app).await else {
                 continue;
             };
             for (connection, verdict) in connections_below_floor(&policy, &connections, now) {
-                targets.push((tenant.clone(), connection.clone(), verdict));
+                targets.push((app.clone(), connection.clone(), verdict));
             }
         }
         let targets = self.claim(targets);
@@ -234,40 +234,40 @@ impl BuildFloorEvictor {
         let offsets = self.pacing.offsets(targets.len());
         let scheduled = targets.len();
         info!(
-            tenant_id = %tenant_id,
+            app_id = %app_id,
             connections = scheduled,
             spread_ms = offsets.last().map_or(0, |last| last.as_millis() as u64),
             "connections below the raised build floor scheduled for eviction"
         );
-        for ((tenant, connection, _), offset) in targets.into_iter().zip(offsets) {
+        for ((app, connection, _), offset) in targets.into_iter().zip(offsets) {
             let evictor = self.clone();
             tokio::spawn(async move {
                 if !offset.is_zero() {
                     tokio::time::sleep(offset).await;
                 }
-                evictor.evict(&tenant, &connection).await;
+                evictor.evict(&app, &connection).await;
                 evictor.release(&connection.connection_id);
             });
         }
         scheduled
     }
 
-    /// This node's live connections of `tenant_id` (`*` = every app), by tenant.
-    async fn live_builds(&self, tenant_id: &str) -> BTreeMap<String, Vec<LiveClientBuild>> {
-        let mut by_tenant: BTreeMap<String, Vec<LiveClientBuild>> = BTreeMap::new();
+    /// This node's live connections of `app_id` (`*` = every app), by app.
+    async fn live_builds(&self, app_id: &str) -> BTreeMap<String, Vec<LiveClientBuild>> {
+        let mut by_app: BTreeMap<String, Vec<LiveClientBuild>> = BTreeMap::new();
         for connection_id in self.connection_manager.list_connections().await {
             let Some((_, info)) = self.connection_manager.get_connection(&connection_id).await
             else {
                 continue;
             };
-            let Some((tenant, live)) = live_client_build(&info) else {
+            let Some((app, live)) = live_client_build(&info) else {
                 continue;
             };
-            if tenant_id == ALL_TENANTS || tenant == tenant_id {
-                by_tenant.entry(tenant).or_default().push(live);
+            if app_id == ALL_APPS || app == app_id {
+                by_app.entry(app).or_default().push(live);
             }
         }
-        by_tenant
+        by_app
     }
 
     /// Keep the targets no earlier sweep has scheduled, and mark them scheduled.
@@ -294,7 +294,7 @@ impl BuildFloorEvictor {
 
     /// Judge the connection again with the current policy and, when it is still below the floor,
     /// write the refusal and close it. Returns whether it was closed.
-    async fn evict(&self, tenant_id: &str, connection: &LiveClientBuild) -> bool {
+    async fn evict(&self, app_id: &str, connection: &LiveClientBuild) -> bool {
         let Some((handle, info)) = self
             .connection_manager
             .get_connection(&connection.connection_id)
@@ -302,7 +302,7 @@ impl BuildFloorEvictor {
         else {
             return false;
         };
-        let Some(policy) = self.tenant_runtime.client_policy(tenant_id).await else {
+        let Some(policy) = self.app_runtime.client_policy(app_id).await else {
             return false;
         };
         let Some(verdict) = connection.verdict(&policy, now_ms()) else {
@@ -320,7 +320,7 @@ impl BuildFloorEvictor {
                 .record_connection_evicted(verdict.reason.metric_label());
             info!(
                 connection_id = %connection.connection_id,
-                tenant_id = %tenant_id,
+                app_id = %app_id,
                 app_build = connection.app_build,
                 min_build = verdict.min_build,
                 reason = verdict.reason.metric_label(),
@@ -380,11 +380,11 @@ fn now_ms() -> i64 {
 mod tests {
     use super::*;
     use async_trait::async_trait;
-    use flare_im_core_contracts::domain::tenant::{
-        ClientBuildPolicy, TenantClientPolicy, TenantRuntimeSnapshot,
+    use flare_im_core_contracts::domain::app::{
+        ClientBuildPolicy, AppClientPolicy, AppRuntimeSnapshot,
     };
-    use flare_im_core_service_kit::tenant_runtime::{
-        TenantRuntimeCacheOptions, TenantRuntimeSource,
+    use flare_im_core_service_kit::app_runtime::{
+        AppRuntimeCacheOptions, AppRuntimeSource,
     };
     use flare_im_transport::DevicePlatform;
     use flare_im_transport::device::DeviceDescriptor;
@@ -454,7 +454,7 @@ mod tests {
         assert!(is_client_policy_topic(ACCESS_TOPIC));
         assert!(is_client_policy_topic(RELEASE_TOPIC));
         assert!(!is_client_policy_topic(
-            flare_im_core_service_kit::tenant_notice::PLUGIN_CATALOG_TOPIC
+            flare_im_core_service_kit::app_notice::PLUGIN_CATALOG_TOPIC
         ));
         assert!(!is_client_policy_topic("im.features"));
     }
@@ -483,12 +483,12 @@ mod tests {
         }
     }
 
-    /// One connection of `tenant_id`; `build` = `None` leaves `app_build` unreported. Returns what
+    /// One connection of `app_id`; `build` = `None` leaves `app_build` unreported. Returns what
     /// the connection was sent.
     async fn connect(
         manager: &flare_im_transport::server::connection::ConnectionRegistry,
         connection_id: &str,
-        tenant_id: &str,
+        app_id: &str,
         platform: DevicePlatform,
         build: Option<u64>,
         authenticated: bool,
@@ -518,8 +518,8 @@ mod tests {
                 flare_im_transport::EncryptionAlgorithm::None,
                 Some("u1".into()),
                 Some(HashMap::from([(
-                    METADATA_KEY_TENANT_ID.to_string(),
-                    tenant_id.to_string(),
+                    METADATA_KEY_APP_ID.to_string(),
+                    app_id.to_string(),
                 )])),
             )
             .unwrap();
@@ -536,24 +536,24 @@ mod tests {
     }
 
     /// In-memory `client_policy` projection.
-    struct Policies(std::sync::Mutex<HashMap<String, TenantClientPolicy>>);
+    struct Policies(std::sync::Mutex<HashMap<String, AppClientPolicy>>);
 
     #[async_trait]
-    impl TenantRuntimeSource for Policies {
-        async fn load(&self, _: &str) -> Result<Option<TenantRuntimeSnapshot>, String> {
+    impl AppRuntimeSource for Policies {
+        async fn load(&self, _: &str) -> Result<Option<AppRuntimeSnapshot>, String> {
             Ok(None)
         }
         async fn load_client_policy(
             &self,
-            tenant_id: &str,
-        ) -> Result<Option<TenantClientPolicy>, String> {
-            Ok(self.0.lock().unwrap().get(tenant_id).cloned())
+            app_id: &str,
+        ) -> Result<Option<AppClientPolicy>, String> {
+            Ok(self.0.lock().unwrap().get(app_id).cloned())
         }
     }
 
-    fn android_floor(tenant_id: &str, min_build: u64) -> TenantClientPolicy {
-        TenantClientPolicy {
-            tenant_id: tenant_id.to_string(),
+    fn android_floor(app_id: &str, min_build: u64) -> AppClientPolicy {
+        AppClientPolicy {
+            app_id: app_id.to_string(),
             build_policies: std::collections::BTreeMap::from([(
                 "android".to_string(),
                 ClientBuildPolicy {
@@ -561,7 +561,7 @@ mod tests {
                     ..ClientBuildPolicy::default()
                 },
             )]),
-            ..TenantClientPolicy::default()
+            ..AppClientPolicy::default()
         }
     }
 
@@ -637,9 +637,9 @@ mod tests {
             ("app-a".to_string(), android_floor("app-a", 0)),
             ("app-b".to_string(), android_floor("app-b", 0)),
         ]))));
-        let cache = TenantRuntimeCache::with_source(
+        let cache = AppRuntimeCache::with_source(
             policies.clone(),
-            TenantRuntimeCacheOptions {
+            AppRuntimeCacheOptions {
                 refresh_interval: Duration::from_secs(60),
                 capacity: 16,
             },
@@ -713,9 +713,9 @@ mod tests {
             "app-a".to_string(),
             android_floor("app-a", 100),
         )]))));
-        let cache = TenantRuntimeCache::with_source(
+        let cache = AppRuntimeCache::with_source(
             policies.clone(),
-            TenantRuntimeCacheOptions {
+            AppRuntimeCacheOptions {
                 refresh_interval: Duration::from_secs(60),
                 capacity: 16,
             },
@@ -761,7 +761,7 @@ mod tests {
         let evictor = BuildFloorEvictor::new(
             Arc::new(flare_im_transport::server::connection::ConnectionRegistry::new())
                 as Arc<dyn ConnectionRegistryPort>,
-            TenantRuntimeCache::disabled(),
+            AppRuntimeCache::disabled(),
             Arc::new(AccessGatewayMetrics::new()),
             EvictionPacing::default(),
         );

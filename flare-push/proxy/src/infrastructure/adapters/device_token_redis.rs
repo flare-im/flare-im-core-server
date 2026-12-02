@@ -188,7 +188,7 @@ impl RedisDeviceTokenRegistry {
             return Err(BindingError::Invalid);
         }
         let key =
-            device_push_token_registry_key(&self.key_prefix, &token.tenant_id, &token.user_id);
+            device_push_token_registry_key(&self.key_prefix, &token.app_id, &token.user_id);
         let field = device_push_token_registry_field(&token.provider, &token.device_id);
         let value = serde_json::to_string(token).map_err(|_| BindingError::Invalid)?;
         let digest = registration_digest(&value, expected, expires);
@@ -197,7 +197,7 @@ impl RedisDeviceTokenRegistry {
             redis::Script::new(REGISTER)
                 .key(push_binding_slot(
                     &self.key_prefix,
-                    &token.tenant_id,
+                    &token.app_id,
                     &token.provider,
                     &token.device_id,
                 ))
@@ -249,13 +249,13 @@ impl RedisDeviceTokenRegistry {
         }
         Ok(())
     }
-    /// Server-initiated revocation of one user's bindings in a tenant, on every
+    /// Server-initiated revocation of one user's bindings in an app, on every
     /// provider: the named device, or every device when `device_id` is empty.
     /// Only bindings registered at or before `registered_before` (ms) go. Returns
     /// how many were revoked; none is not an error, and a repeat finds none.
     pub async fn revoke_bindings(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         user_id: &str,
         device_id: &str,
         registered_before: i64,
@@ -268,7 +268,7 @@ impl RedisDeviceTokenRegistry {
             revocation_script(REVOKE_BINDINGS)
                 .key(device_push_token_registry_key(
                     &self.key_prefix,
-                    tenant_id,
+                    app_id,
                     user_id,
                 ))
                 .arg(push_binding_command_prefix(&self.key_prefix))
@@ -376,7 +376,7 @@ mod tests {
     #[test]
     fn every_binding_attribute_is_part_of_the_registration_digest() {
         let base = DevicePushToken {
-            tenant_id: "a".into(),
+            app_id: "a".into(),
             user_id: "alice".into(),
             device_id: "device".into(),
             platform: "android".into(),
@@ -424,7 +424,7 @@ mod tests {
         let (_guard, client, registry) = private_registry().await;
         let deadline = chrono::Utc::now().timestamp_millis() + 60_000;
         let make = |owner: &str, secret: &str| DevicePushToken {
-            tenant_id: "a".into(),
+            app_id: "a".into(),
             user_id: owner.into(),
             device_id: "device".into(),
             platform: "ios".into(),
@@ -633,7 +633,7 @@ mod tests {
         let mut conn = client.get_multiplexed_tokio_connection().await.unwrap();
         let deadline = chrono::Utc::now().timestamp_millis() + 60_000;
         let make = |owner: &str, device: &str, provider: &str, secret: char| DevicePushToken {
-            tenant_id: "a".into(),
+            app_id: "a".into(),
             user_id: owner.into(),
             device_id: device.into(),
             platform: "ios".into(),
@@ -683,7 +683,7 @@ mod tests {
         );
         assert_eq!(
             registry
-                .revoke_bindings("other-tenant", "alice", "phone", far_future)
+                .revoke_bindings("other-app", "alice", "phone", far_future)
                 .await
                 .unwrap(),
             0

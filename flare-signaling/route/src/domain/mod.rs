@@ -11,7 +11,7 @@ pub struct RouteContext {
     pub svid: String,
     pub conversation_id: Option<ConversationId>,
     pub user_id: Option<UserId>,
-    pub tenant_id: Option<String>,
+    pub app_id: Option<String>,
     pub client_geo: Option<String>,
     pub login_gateway: Option<String>,
 }

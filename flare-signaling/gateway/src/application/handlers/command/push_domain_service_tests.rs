@@ -29,7 +29,7 @@ fn resolved_conversations_evicts_oldest_when_capacity_exceeded() {
 }
 
 #[test]
-fn resolved_member_snapshots_are_tenant_scoped() {
+fn resolved_member_snapshots_are_app_scoped() {
     let mut set = ResolvedConversations::new(2);
     set.insert("t1".into(), "same".into(), vec!["alice".into()]);
     set.insert("t2".into(), "same".into(), vec!["bob".into()]);
@@ -190,7 +190,7 @@ async fn push_event_envelope_sets_window_and_delivery_contract() {
         detached(),
         encoder.clone(),
     );
-    let ctx: Ctx = Arc::new(flare_im_server_runtime::Context::root().with_tenant_id("t1"));
+    let ctx: Ctx = Arc::new(flare_im_server_runtime::Context::root().with_app_id("t1"));
     let user_ids = vec!["u1".to_string()];
     let event = Event {
         conversation_id: "c1".to_string(),
@@ -235,10 +235,10 @@ async fn push_event_envelope_sets_window_and_delivery_contract() {
     assert!(!batch.inline_events_truncated);
 }
 
-/// 按用户推送时上下文缺租户（含空白）即 `PERMISSION_DENIED`，不查连接、不投递，也不再按
-/// 租户 "0" 记推送指标（W12-T）；以前这里照常投递，指标记在租户 "0" 名下。
+/// 按用户推送时上下文缺应用（含空白）即 `PERMISSION_DENIED`，不查连接、不投递，也不再按
+/// 应用 "0" 记推送指标（W12-T）；以前这里照常投递，指标记在应用 "0" 名下。
 #[tokio::test]
-async fn push_to_users_without_a_context_tenant_is_rejected_not_counted_as_tenant_zero() {
+async fn push_to_users_without_a_context_app_is_rejected_not_counted_as_app_zero() {
     let push_port = Arc::new(CapturingPushPort::default());
     let connection_query = Arc::new(StaticConnectionQuery {
         live: None,
@@ -266,7 +266,7 @@ async fn push_to_users_without_a_context_tenant_is_rejected_not_counted_as_tenan
     let user_ids = vec!["u1".to_string()];
     for ctx in [
         flare_im_server_runtime::Context::root(),
-        flare_im_server_runtime::Context::root().with_tenant_id("  "),
+        flare_im_server_runtime::Context::root().with_app_id("  "),
     ] {
         let ctx: Ctx = Arc::new(ctx);
         let error = service
@@ -288,9 +288,9 @@ async fn push_to_users_without_a_context_tenant_is_rejected_not_counted_as_tenan
                 },
             )
             .await
-            .expect_err("no tenant, no push");
+            .expect_err("no app, no push");
         assert_eq!(error.code(), Some(ErrorCode::PermissionDenied), "{error}");
-        assert!(error.reason().contains("tenant required"), "{error}");
+        assert!(error.reason().contains("app required"), "{error}");
     }
     assert!(
         push_port
@@ -298,7 +298,7 @@ async fn push_to_users_without_a_context_tenant_is_rejected_not_counted_as_tenan
             .lock()
             .expect("payload mutex poisoned")
             .is_empty(),
-        "nothing may be delivered without a tenant"
+        "nothing may be delivered without an app"
     );
 }
 
@@ -402,12 +402,12 @@ struct FakeParticipants {
 
 impl FakeParticipants {
     fn set(&self, conversation_id: &str, members: &[&str]) {
-        self.set_for_tenant("t1", conversation_id, members);
+        self.set_for_app("t1", conversation_id, members);
     }
 
-    fn set_for_tenant(&self, tenant_id: &str, conversation_id: &str, members: &[&str]) {
+    fn set_for_app(&self, app_id: &str, conversation_id: &str, members: &[&str]) {
         self.members.lock().expect("members mutex poisoned").insert(
-            (tenant_id.to_string(), conversation_id.to_string()),
+            (app_id.to_string(), conversation_id.to_string()),
             members.iter().map(|m| m.to_string()).collect(),
         );
     }
@@ -433,7 +433,7 @@ impl ConversationParticipantSource for FakeParticipants {
             .lock()
             .expect("members mutex poisoned")
             .get(&(
-                tx.tenant_id().unwrap_or_default().to_string(),
+                tx.app_id().unwrap_or_default().to_string(),
                 conversation_id.to_string(),
             ))
             .cloned()
@@ -444,7 +444,7 @@ impl ConversationParticipantSource for FakeParticipants {
 /// 每个用户在本节点的连接；`failing` 里的用户查询报错。
 struct LateSubscriptionJoin {
     subscriptions: Arc<crate::application::handlers::ConversationSubscriptionRegistry>,
-    tenant: String,
+    app: String,
     conversation: String,
     connection: String,
 }
@@ -462,14 +462,14 @@ impl UserConnections {
             .iter()
             .map(|(user, connection)| ("t1", *user, *connection))
             .collect();
-        Self::with_tenants(&pairs)
+        Self::with_apps(&pairs)
     }
 
-    fn with_tenants(pairs: &[(&str, &str, &str)]) -> Self {
+    fn with_apps(pairs: &[(&str, &str, &str)]) -> Self {
         let mut by_user = std::collections::HashMap::<(String, String), Vec<String>>::new();
-        for (tenant, user, connection) in pairs {
+        for (app, user, connection) in pairs {
             by_user
-                .entry((tenant.to_string(), user.to_string()))
+                .entry((app.to_string(), user.to_string()))
                 .or_default()
                 .push(connection.to_string());
         }
@@ -503,7 +503,7 @@ impl ConnectionQuery for UserConnections {
         if let Some(join) = self.late_join.lock().expect("late join mutex").take() {
             // A concurrent eager-subscribe joins after the reconciliation baseline.
             join.subscriptions
-                .join(&join.tenant, &join.conversation, &join.connection);
+                .join(&join.app, &join.conversation, &join.connection);
         }
         if self
             .failing
@@ -519,7 +519,7 @@ impl ConnectionQuery for UserConnections {
         Ok(self
             .by_user
             .get(&(
-                tx.tenant_id().unwrap_or_default().to_string(),
+                tx.app_id().unwrap_or_default().to_string(),
                 user_id.to_string(),
             ))
             .cloned()
@@ -605,16 +605,16 @@ impl IPushPort for RecordingPushPort {
     }
 }
 
-/// Connections keyed by `(tenant, user)`, answered for the context's tenant only.
-struct TenantConnections(Vec<ConnectionInfo>);
+/// Connections keyed by `(app, user)`, answered for the context's app only.
+struct AppConnections(Vec<ConnectionInfo>);
 
 #[async_trait]
-impl ConnectionQuery for TenantConnections {
+impl ConnectionQuery for AppConnections {
     async fn query_user_connections(&self, tx: &Ctx, user_id: &str) -> Result<Vec<ConnectionInfo>> {
         Ok(self
             .0
             .iter()
-            .filter(|c| Some(c.tenant_id.as_str()) == tx.tenant_id() && c.user_id == user_id)
+            .filter(|c| Some(c.app_id.as_str()) == tx.app_id() && c.user_id == user_id)
             .cloned()
             .collect())
     }
@@ -628,18 +628,18 @@ impl ConnectionQuery for TenantConnections {
     }
 }
 
-/// The packet reaches every connection of each listed user in the producer's tenant, as one
-/// `DataPacket.capability`; the same user id in another tenant receives nothing, and a user
+/// The packet reaches every connection of each listed user in the producer's app, as one
+/// `DataPacket.capability`; the same user id in another app receives nothing, and a user
 /// with no connection on this node is skipped.
 #[tokio::test]
-async fn capability_push_reaches_the_users_connections_in_its_tenant_only() {
-    let connection = |id: &str, user: &str, tenant: &str| {
-        ConnectionInfo::new(id.into(), user.into(), tenant.into(), format!("dev-{id}"))
+async fn capability_push_reaches_the_users_connections_in_its_app_only() {
+    let connection = |id: &str, user: &str, app: &str| {
+        ConnectionInfo::new(id.into(), user.into(), app.into(), format!("dev-{id}"))
     };
     let push = Arc::new(RecordingPushPort::default());
     let service = PushDomainService::new(
         push.clone(),
-        Arc::new(TenantConnections(vec![
+        Arc::new(AppConnections(vec![
             connection("c1", "u1", "t1"),
             connection("c2", "u1", "t1"),
             connection("x1", "u1", "t2"),
@@ -657,7 +657,7 @@ async fn capability_push_reaches_the_users_connections_in_its_tenant_only() {
         test_encoder(),
     );
     let packet = br#"capability packet"#.to_vec();
-    let ctx: Ctx = Arc::new(flare_im_server_runtime::Context::root().with_tenant_id("t1"));
+    let ctx: Ctx = Arc::new(flare_im_server_runtime::Context::root().with_app_id("t1"));
     let rows = service
         .push_capability_to_users(
             &ctx,
@@ -677,7 +677,7 @@ async fn capability_push_reaches_the_users_connections_in_its_tenant_only() {
     let deliveries = push.deliveries.lock().unwrap().clone();
     assert_eq!(deliveries, vec![vec!["c1".to_string(), "c2".to_string()]]);
 
-    // No tenant: refused before any connection is looked up.
+    // No app: refused before any connection is looked up.
     let bare: Ctx = Arc::new(flare_im_server_runtime::Context::root());
     assert!(
         service
@@ -698,7 +698,7 @@ async fn capability_push_writes_one_data_packet() {
     let push = Arc::new(CapturingPushPort::default());
     let service = PushDomainService::new(
         push.clone(),
-        Arc::new(TenantConnections(vec![ConnectionInfo::new(
+        Arc::new(AppConnections(vec![ConnectionInfo::new(
             "c1".into(),
             "u1".into(),
             "t1".into(),
@@ -716,7 +716,7 @@ async fn capability_push_writes_one_data_packet() {
         test_encoder(),
     );
     let packet = b"capability data packet".to_vec();
-    let ctx: Ctx = Arc::new(flare_im_server_runtime::Context::root().with_tenant_id("t1"));
+    let ctx: Ctx = Arc::new(flare_im_server_runtime::Context::root().with_app_id("t1"));
     service
         .push_capability_to_users(
             &ctx,
@@ -778,7 +778,7 @@ impl MemberHarness {
     }
 
     async fn deliver(&self, conversation_id: &str) -> Vec<String> {
-        self.deliver_for_tenant("t1", conversation_id).await
+        self.deliver_for_app("t1", conversation_id).await
     }
 
     async fn deliver_group_message(&self, conversation_id: &str, system: bool) -> Vec<String> {
@@ -810,7 +810,7 @@ impl MemberHarness {
             }),
             ..Default::default()
         };
-        let ctx = Arc::new(flare_im_server_runtime::Context::root().with_tenant_id("t1"));
+        let ctx = Arc::new(flare_im_server_runtime::Context::root().with_app_id("t1"));
         let before = self.push.deliveries.lock().expect("deliveries mutex").len();
         self.service
             .push_message_to_conversation(&ctx, conversation_id, vec![message])
@@ -823,8 +823,8 @@ impl MemberHarness {
         }
     }
 
-    async fn deliver_for_tenant(&self, tenant_id: &str, conversation_id: &str) -> Vec<String> {
-        let ctx: Ctx = Arc::new(flare_im_server_runtime::Context::root().with_tenant_id(tenant_id));
+    async fn deliver_for_app(&self, app_id: &str, conversation_id: &str) -> Vec<String> {
+        let ctx: Ctx = Arc::new(flare_im_server_runtime::Context::root().with_app_id(app_id));
         let before = self.push.deliveries.lock().expect("mutex").len();
         self.service
             .deliver_to_conversation(&ctx, conversation_id, 1, b"payload", &[])
@@ -838,37 +838,37 @@ impl MemberHarness {
 }
 
 #[tokio::test]
-async fn same_conversation_id_in_two_tenants_never_reuses_members_or_subscribers() {
+async fn same_conversation_id_in_two_apps_never_reuses_members_or_subscribers() {
     let h = MemberHarness::new(
-        UserConnections::with_tenants(&[("t1", "alice", "c-alice"), ("t2", "bob", "c-bob")]),
+        UserConnections::with_apps(&[("t1", "alice", "c-alice"), ("t2", "bob", "c-bob")]),
         std::time::Duration::from_secs(3600),
     );
-    h.participants.set_for_tenant("t1", "same", &["alice"]);
-    h.participants.set_for_tenant("t2", "same", &["bob"]);
-    assert_eq!(h.deliver_for_tenant("t1", "same").await, ["c-alice"]);
-    assert_eq!(h.deliver_for_tenant("t2", "same").await, ["c-bob"]);
+    h.participants.set_for_app("t1", "same", &["alice"]);
+    h.participants.set_for_app("t2", "same", &["bob"]);
+    assert_eq!(h.deliver_for_app("t1", "same").await, ["c-alice"]);
+    assert_eq!(h.deliver_for_app("t2", "same").await, ["c-bob"]);
     assert_eq!(
         h.participants.calls(),
         2,
-        "each tenant resolves its own member list"
+        "each app resolves its own member list"
     );
     assert_eq!(h.subscriptions.local_subscribers("t1", "same"), ["c-alice"]);
     assert_eq!(h.subscriptions.local_subscribers("t2", "same"), ["c-bob"]);
 }
 
 #[tokio::test]
-async fn large_group_authorization_is_never_throttled_or_shared_between_tenants() {
+async fn large_group_authorization_is_never_throttled_or_shared_between_apps() {
     let h = MemberHarness::new(
         UserConnections::default(),
         std::time::Duration::from_secs(3600),
     );
     let members = vec!["member"; LARGE_GROUP_THRESHOLD];
-    h.participants.set_for_tenant("t1", "same", &members);
-    h.participants.set_for_tenant("t2", "same", &members);
-    h.deliver_for_tenant("t1", "same").await;
-    h.deliver_for_tenant("t2", "same").await;
-    h.deliver_for_tenant("t1", "same").await;
-    h.deliver_for_tenant("t2", "same").await;
+    h.participants.set_for_app("t1", "same", &members);
+    h.participants.set_for_app("t2", "same", &members);
+    h.deliver_for_app("t1", "same").await;
+    h.deliver_for_app("t2", "same").await;
+    h.deliver_for_app("t1", "same").await;
+    h.deliver_for_app("t2", "same").await;
     assert_eq!(h.participants.calls(), 4);
 }
 
@@ -933,7 +933,7 @@ async fn a_failed_connection_lookup_never_unsubscribes_anyone() {
         .expect("failing mutex poisoned")
         .insert("owner".to_string());
     let before = h.push.deliveries.lock().expect("deliveries mutex").len();
-    let ctx = Arc::new(flare_im_server_runtime::Context::root().with_tenant_id("t1"));
+    let ctx = Arc::new(flare_im_server_runtime::Context::root().with_app_id("t1"));
     let error = h
         .service
         .deliver_to_conversation(&ctx, "g1", 1, b"must not send", &[])
@@ -1009,7 +1009,7 @@ async fn unavailable_authority_never_falls_back_to_cached_members_or_subscribers
         .failing
         .store(true, std::sync::atomic::Ordering::SeqCst);
     let before = h.push.deliveries.lock().expect("deliveries mutex").len();
-    let ctx = Arc::new(flare_im_server_runtime::Context::root().with_tenant_id("t1"));
+    let ctx = Arc::new(flare_im_server_runtime::Context::root().with_app_id("t1"));
     let error = h
         .service
         .deliver_to_conversation(&ctx, "g1", 1, b"no send", &[])
@@ -1036,7 +1036,7 @@ async fn a_late_eager_subscription_cannot_widen_the_current_delivery() {
     h.participants.set("g1", &["a"]);
     *h.connections.late_join.lock().expect("late join mutex") = Some(LateSubscriptionJoin {
         subscriptions: h.subscriptions.clone(),
-        tenant: "t1".into(),
+        app: "t1".into(),
         conversation: "g1".into(),
         connection: "c-b".into(),
     });
@@ -1109,7 +1109,7 @@ fn alerting_message(conversation_id: &str, seq: u64) -> Message {
 }
 
 fn t1() -> Ctx {
-    Arc::new(flare_im_server_runtime::Context::root().with_tenant_id("t1"))
+    Arc::new(flare_im_server_runtime::Context::root().with_app_id("t1"))
 }
 
 impl MemberHarness {
@@ -1296,7 +1296,7 @@ async fn per_user_pushes_are_watched_and_ack_frames_are_not_gated() {
     let delivery = fixture(Default::default());
     let service = PushDomainService::new(
         push.clone(),
-        Arc::new(TenantConnections(vec![connection("c1"), connection("c2")])),
+        Arc::new(AppConnections(vec![connection("c1"), connection("c2")])),
         Arc::new(crate::application::handlers::ConversationSubscriptionRegistry::new()),
         Arc::new(
             crate::infrastructure::adapters::ConversationReadGrpcPool::new(

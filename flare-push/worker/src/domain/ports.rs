@@ -59,7 +59,7 @@ pub trait DeviceTokenRepository: Send + Sync {
     async fn list_device_tokens(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         user_id: &str,
         device_id: &str,
     ) -> std::result::Result<Vec<DevicePushToken>, FlareError>;

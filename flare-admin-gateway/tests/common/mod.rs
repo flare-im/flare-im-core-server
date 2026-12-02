@@ -9,7 +9,7 @@
 //! 替身也像真实服务一样把关：记下调用后，用网关同一份 Cell 公钥集（Staff 钉死 `kid=gateway`）
 //! 验转发来的上下文，并按真实服务每个 RPC 认的权限码集合复核（例如 Online 的
 //! `AdminListUserDevices` 认 `core:users:read` 与 `core:users:kick`，`AdminGetUserPresence` 只认
-//! `core:users:read`），码不对就 PERMISSION_DENIED；请求里带租户的，租户须等于签名租户。网关
+//! `core:users:read`），码不对就 PERMISSION_DENIED；请求里带应用的，应用须等于签名应用。网关
 //! 转发的码与下游认的码对不上，契约测试就会失败。
 //!
 //! 媒资路由的替身 Media 与夹具在 [`media`]。
@@ -37,17 +37,17 @@ use flare_grpc_proto::capability::{
     DeleteHookConfigRequest, DeleteHookConfigResponse, DeploymentHook, DispatchCapabilityRequest,
     DispatchCapabilityResponse, GenericRequest, GenericResponse, GetHookConfigRequest,
     GetHookConfigResponse, GetHookStatisticsRequest, GetHookStatisticsResponse,
-    GetTenantRuntimeRequest, GetTenantRuntimeResponse, HookConfig, HookExecution, HookPointEntry,
+    GetAppRuntimeRequest, GetAppRuntimeResponse, HookConfig, HookExecution, HookPointEntry,
     HookProfile, HookStatistics, HookTransport, ListCapabilitiesRequest, ListCapabilitiesResponse,
     ListHookConfigsRequest, ListHookConfigsResponse, ListHookPointsResponse,
     ListHookProfilesResponse, ListRegisteredPluginsRequest, ListRegisteredPluginsResponse,
-    ListTenantCapabilitySwitchesRequest, ListTenantCapabilitySwitchesResponse,
+    ListAppCapabilitySwitchesRequest, ListAppCapabilitySwitchesResponse,
     QueryHookExecutionsRequest, QueryHookExecutionsResponse, RegisteredPluginInstance,
-    SetHookStatusRequest, SetHookStatusResponse, SetTenantCapabilitySwitchRequest,
-    SetTenantCapabilitySwitchResponse, TenantCapabilitySwitch, TestHookConfigRequest,
+    SetHookStatusRequest, SetHookStatusResponse, SetAppCapabilitySwitchRequest,
+    SetAppCapabilitySwitchResponse, AppCapabilitySwitch, TestHookConfigRequest,
     TestHookConfigResponse, UpdateHookConfigRequest, UpdateHookConfigResponse,
 };
-use flare_grpc_proto::control::{CoreQuota, TenantQuota, TenantStatus};
+use flare_grpc_proto::control::{CoreQuota, AppQuota, AppStatus};
 use flare_grpc_proto::conversation::conversation_admin_service_server::{
     ConversationAdminService, ConversationAdminServiceServer,
 };
@@ -78,7 +78,7 @@ use flare_im_core_service_kit::staff_context::{
 use flare_im_server_runtime::auth::core_admin;
 use flare_im_server_runtime::auth::core_admin::permission::{
     CAPABILITIES_READ, CAPABILITIES_WRITE, CONVERSATIONS_READ, HOOKS_PLATFORM_WRITE, HOOKS_READ,
-    HOOKS_WRITE, PLUGINS_READ, PLUGINS_WRITE, TENANT_KICK, TENANT_READ, USERS_KICK, USERS_READ,
+    HOOKS_WRITE, PLUGINS_READ, PLUGINS_WRITE, APP_KICK, APP_READ, USERS_KICK, USERS_READ,
 };
 use flare_im_server_runtime::auth::kid;
 use flare_im_server_runtime::{
@@ -94,8 +94,8 @@ use tonic::{Request as GrpcRequest, Response as GrpcResponse, Status};
 use tower::ServiceExt;
 
 pub const EMPLOYEE: &str = "employee-1";
-pub const TENANT: &str = "tenant-a";
-pub const OTHER_TENANT: &str = "tenant-b";
+pub const APP: &str = "app-a";
+pub const OTHER_APP: &str = "app-b";
 
 /// 一次下游调用：方法名、收到的 `x-flare-ctx`、`authorization`、所有 `x-*` 元数据键、请求摘要。
 #[derive(Debug, Clone)]
@@ -165,26 +165,26 @@ impl Fakes {
         require_staff_any(request, &self.verifier, codes)
     }
 
-    /// [`Self::gate`] plus the tenant check of an RPC whose request names a tenant.
-    fn gate_tenant<T>(
+    /// [`Self::gate`] plus the app check of an RPC whose request names an app.
+    fn gate_app<T>(
         &self,
         request: &GrpcRequest<T>,
         codes: &[&str],
-        tenant_id: &str,
+        app_id: &str,
     ) -> Result<VerifiedStaff, Status> {
         let staff = self.gate(request, codes)?;
-        staff.require_tenant(tenant_id)?;
+        staff.require_app(app_id)?;
         Ok(staff)
     }
 
-    /// Capability's plugin route book: the code, platform staff for registration, the tenant.
+    /// Capability's plugin route book: the code, platform staff for registration, the app.
     fn gate_plugins<T>(
         &self,
         request: &GrpcRequest<T>,
         code: &str,
-        tenant_id: &str,
+        app_id: &str,
     ) -> Result<VerifiedStaff, Status> {
-        let staff = self.gate_tenant(request, &[code], tenant_id)?;
+        let staff = self.gate_app(request, &[code], app_id)?;
         if code == PLUGINS_WRITE && !staff.is_platform_staff() {
             return Err(Status::permission_denied(
                 "plugin registration is for platform staff only",
@@ -212,7 +212,7 @@ fn conversation(conversation_id: &str) -> ConversationDetail {
         display_name: "Ops".to_string(),
         avatar_url: "https://cdn.example/ops.png".to_string(),
         description: "operations".to_string(),
-        visibility: ConversationVisibility::Tenant as i32,
+        visibility: ConversationVisibility::App as i32,
         lifecycle_state: ConversationLifecycleState::ConversationLifecycleActive as i32,
         created_at: 1_700_000_000_000,
         updated_at: 1_700_000_100_000,
@@ -226,7 +226,7 @@ fn conversation(conversation_id: &str) -> ConversationDetail {
 fn downstream_failure(key: &str) -> Option<Status> {
     match key {
         "missing" | "d-gone" => Some(Status::not_found("not here: id-secret-1")),
-        "denied" | "d-foreign" => Some(Status::permission_denied("tenant id-secret-1")),
+        "denied" | "d-foreign" => Some(Status::permission_denied("app id-secret-1")),
         "down" | "d-down" => Some(Status::unavailable("backend id-secret-1")),
         "slow" => Some(Status::deadline_exceeded("backend id-secret-1")),
         _ => None,
@@ -337,7 +337,7 @@ fn unimplemented<T>() -> Result<GrpcResponse<T>, Status> {
     Err(Status::unimplemented("not used by admin-gateway"))
 }
 
-/// Push Proxy 的管理员接口：与真实服务一样只认 `core:users:read`，租户取自签名。`u1` 有一条
+/// Push Proxy 的管理员接口：与真实服务一样只认 `core:users:read`，应用取自签名。`u1` 有一条
 /// 消息 `m-9` 的决策链；按别的消息查是空的。
 #[tonic::async_trait]
 impl PushAdminService for Fakes {
@@ -526,15 +526,15 @@ impl OnlineService for Fakes {
         unimplemented()
     }
 
-    async fn kick_tenant(
+    async fn kick_app(
         &self,
-        request: GrpcRequest<KickTenantRequest>,
-    ) -> Result<GrpcResponse<KickTenantResponse>, Status> {
+        request: GrpcRequest<KickAppRequest>,
+    ) -> Result<GrpcResponse<KickAppResponse>, Status> {
         let r = request.get_ref().clone();
-        let summary = format!("tenant_id={} reason={}", r.tenant_id, r.reason);
-        self.recorder.record("KickTenant", &request, summary);
-        self.gate_tenant(&request, &[TENANT_KICK], &r.tenant_id)?;
-        Ok(GrpcResponse::new(KickTenantResponse {
+        let summary = format!("app_id={} reason={}", r.app_id, r.reason);
+        self.recorder.record("KickApp", &request, summary);
+        self.gate_app(&request, &[APP_KICK], &r.app_id)?;
+        Ok(GrpcResponse::new(KickAppResponse {
             kicked: 3,
             superseded: false,
         }))
@@ -550,22 +550,22 @@ impl OnlineService for Fakes {
 
 #[tonic::async_trait]
 impl CapabilityAdminService for Fakes {
-    async fn list_tenant_capability_switches(
+    async fn list_app_capability_switches(
         &self,
-        request: GrpcRequest<ListTenantCapabilitySwitchesRequest>,
-    ) -> Result<GrpcResponse<ListTenantCapabilitySwitchesResponse>, Status> {
+        request: GrpcRequest<ListAppCapabilitySwitchesRequest>,
+    ) -> Result<GrpcResponse<ListAppCapabilitySwitchesResponse>, Status> {
         self.recorder
-            .record("ListTenantCapabilitySwitches", &request, String::new());
+            .record("ListAppCapabilitySwitches", &request, String::new());
         self.gate(&request, &[CAPABILITIES_READ])?;
-        Ok(GrpcResponse::new(ListTenantCapabilitySwitchesResponse {
-            tenant_id: TENANT.to_string(),
+        Ok(GrpcResponse::new(ListAppCapabilitySwitchesResponse {
+            app_id: APP.to_string(),
             switches: vec![
-                TenantCapabilitySwitch {
+                AppCapabilitySwitch {
                     capability_id: "example.poll".to_string(),
                     enabled: true,
                     updated_at: Some(at(1_700_000_000)),
                 },
-                TenantCapabilitySwitch {
+                AppCapabilitySwitch {
                     capability_id: "translate".to_string(),
                     enabled: false,
                     updated_at: None,
@@ -574,19 +574,19 @@ impl CapabilityAdminService for Fakes {
         }))
     }
 
-    async fn get_tenant_runtime(
+    async fn get_app_runtime(
         &self,
-        request: GrpcRequest<GetTenantRuntimeRequest>,
-    ) -> Result<GrpcResponse<GetTenantRuntimeResponse>, Status> {
+        request: GrpcRequest<GetAppRuntimeRequest>,
+    ) -> Result<GrpcResponse<GetAppRuntimeResponse>, Status> {
         self.recorder
-            .record("GetTenantRuntime", &request, String::new());
-        self.gate(&request, &[TENANT_READ])?;
-        Ok(GrpcResponse::new(GetTenantRuntimeResponse {
-            tenant_id: TENANT.to_string(),
+            .record("GetAppRuntime", &request, String::new());
+        self.gate(&request, &[APP_READ])?;
+        Ok(GrpcResponse::new(GetAppRuntimeResponse {
+            app_id: APP.to_string(),
             projected: true,
-            name: "Tenant A".to_string(),
-            status: TenantStatus::Suspended as i32,
-            quota: Some(TenantQuota {
+            name: "App A".to_string(),
+            status: AppStatus::Suspended as i32,
+            quota: Some(AppQuota {
                 max_users: 100,
                 max_groups: 10,
                 max_group_members: 500,
@@ -610,7 +610,7 @@ fn hook_config(hook_id: &str, name: &str, enabled: bool) -> HookConfig {
         hook_id: hook_id.to_string(),
         name: name.to_string(),
         hook_type: "message_pre_send".to_string(),
-        tenant_id: TENANT.to_string(),
+        app_id: APP.to_string(),
         order: 10,
         required: true,
         enabled,
@@ -668,7 +668,7 @@ impl CapabilityService for Fakes {
                     capability_id: id.to_string(),
                     plugin_id: "builtin".to_string(),
                     version: "1.0".to_string(),
-                    scope: "tenant".to_string(),
+                    scope: "app".to_string(),
                     visibility: "public".to_string(),
                     permissions: vec!["call".to_string()],
                     message_types: Vec::new(),
@@ -684,23 +684,23 @@ impl CapabilityService for Fakes {
     ) -> Result<GrpcResponse<DispatchCapabilityResponse>, Status> {
         unimplemented()
     }
-    async fn set_tenant_capability_switch(
+    async fn set_app_capability_switch(
         &self,
-        request: GrpcRequest<SetTenantCapabilitySwitchRequest>,
-    ) -> Result<GrpcResponse<SetTenantCapabilitySwitchResponse>, Status> {
+        request: GrpcRequest<SetAppCapabilitySwitchRequest>,
+    ) -> Result<GrpcResponse<SetAppCapabilitySwitchResponse>, Status> {
         let r = request.get_ref().clone();
         let summary = format!(
-            "tenant_id={} capability_id={} enabled={}",
-            r.tenant_id, r.capability_id, r.enabled
+            "app_id={} capability_id={} enabled={}",
+            r.app_id, r.capability_id, r.enabled
         );
         self.recorder
-            .record("SetTenantCapabilitySwitch", &request, summary);
-        self.gate_tenant(&request, &[CAPABILITIES_WRITE], &r.tenant_id)?;
+            .record("SetAppCapabilitySwitch", &request, summary);
+        self.gate_app(&request, &[CAPABILITIES_WRITE], &r.app_id)?;
         if let Some(status) = downstream_failure(&r.capability_id) {
             return Err(status);
         }
-        Ok(GrpcResponse::new(SetTenantCapabilitySwitchResponse {
-            message: "tenant capability switch updated".to_string(),
+        Ok(GrpcResponse::new(SetAppCapabilitySwitchResponse {
+            message: "app capability switch updated".to_string(),
         }))
     }
 
@@ -710,12 +710,12 @@ impl CapabilityService for Fakes {
     ) -> Result<GrpcResponse<ListRegisteredPluginsResponse>, Status> {
         let r = request.get_ref().clone();
         let summary = format!(
-            "tenant_id={} capability_id={}",
-            r.tenant_id, r.capability_id
+            "app_id={} capability_id={}",
+            r.app_id, r.capability_id
         );
         self.recorder
             .record("ListRegisteredPlugins", &request, summary);
-        self.gate_plugins(&request, PLUGINS_READ, &r.tenant_id)?;
+        self.gate_plugins(&request, PLUGINS_READ, &r.app_id)?;
         let instances = ["plugin-b", "plugin-a"]
             .into_iter()
             .map(|plugin_id| RegisteredPluginInstance {
@@ -736,7 +736,7 @@ impl CapabilityService for Fakes {
     }
 
     /// Hook 治理替身：按 operation 解开载荷，记下摘要，回固定答复；`hook-missing` 回 NOT_FOUND，
-    /// `hook-foreign` 回 PERMISSION_DENIED（真实 Capability 核对配置租户后的答复）。
+    /// `hook-foreign` 回 PERMISSION_DENIED（真实 Capability 核对配置应用后的答复）。
     async fn administer(
         &self,
         request: GrpcRequest<GenericRequest>,
@@ -761,7 +761,7 @@ impl CapabilityService for Fakes {
         }
         let hook_failure = |hook_id: &str| match hook_id {
             "hook-missing" => Some(Status::not_found("hook config not found id-secret-1")),
-            "hook-foreign" => Some(Status::permission_denied("tenant id-secret-1")),
+            "hook-foreign" => Some(Status::permission_denied("app id-secret-1")),
             _ => None,
         };
         let (summary, response) = match outer.operation.as_str() {
@@ -769,8 +769,8 @@ impl CapabilityService for Fakes {
                 let r: ListHookConfigsRequest = decode(&outer)?;
                 (
                     format!(
-                        "list tenant_id={} hook_type={} enabled_only={} limit={}",
-                        r.tenant_id,
+                        "list app_id={} hook_type={} enabled_only={} limit={}",
+                        r.app_id,
                         r.hook_type,
                         r.enabled_only,
                         r.pagination.as_ref().map(|p| p.limit).unwrap_or_default()
@@ -796,8 +796,8 @@ impl CapabilityService for Fakes {
                 let r: CreateHookConfigRequest = decode(&outer)?;
                 (
                     format!(
-                        "create tenant_id={} name={} hook_type={} order={} required={} secret_set={}",
-                        r.tenant_id,
+                        "create app_id={} name={} hook_type={} order={} required={} secret_set={}",
+                        r.app_id,
                         r.name,
                         r.hook_type,
                         r.order,
@@ -1083,24 +1083,24 @@ impl Gateway {
         }
     }
 
-    fn identity(subject: &str, tenant: &str, permission: &str) -> SignedContextIdentity {
-        SignedContextIdentity::new(SignedActorType::Staff, subject, tenant, "req-staff-1")
+    fn identity(subject: &str, app: &str, permission: &str) -> SignedContextIdentity {
+        SignedContextIdentity::new(SignedActorType::Staff, subject, app, "req-staff-1")
             .with_staff_grant(Some("org-1".to_string()), Some(permission.to_string()), 3)
             .with_trace_id("trace-staff-1")
     }
 
-    /// An organization staff context for `tenant` carrying `permission`.
-    pub fn staff_token(&self, subject: &str, tenant: &str, permission: &str) -> String {
+    /// An organization staff context for `app` carrying `permission`.
+    pub fn staff_token(&self, subject: &str, app: &str, permission: &str) -> String {
         self.signer
-            .sign(&Self::identity(subject, tenant, permission))
+            .sign(&Self::identity(subject, app, permission))
             .unwrap()
     }
 
-    /// A platform staff context (no organization) for `tenant` carrying `permission`.
-    pub fn platform_staff_token(&self, subject: &str, tenant: &str, permission: &str) -> String {
+    /// A platform staff context (no organization) for `app` carrying `permission`.
+    pub fn platform_staff_token(&self, subject: &str, app: &str, permission: &str) -> String {
         self.signer
             .sign(
-                &SignedContextIdentity::new(SignedActorType::Staff, subject, tenant, "req-staff-1")
+                &SignedContextIdentity::new(SignedActorType::Staff, subject, app, "req-staff-1")
                     .with_staff_grant(None, Some(permission.to_string()), 3)
                     .with_trace_id("trace-staff-1"),
             )
@@ -1110,10 +1110,10 @@ impl Gateway {
     /// The staff context for one admin route: the route's permission code, as the admin
     /// partition would sign it.
     pub fn token_for(&self, method: &str, path: &str) -> String {
-        self.token_for_tenant(method, path, TENANT)
+        self.token_for_app(method, path, APP)
     }
 
-    pub fn token_for_tenant(&self, method: &str, path: &str, tenant: &str) -> String {
+    pub fn token_for_app(&self, method: &str, path: &str, app: &str) -> String {
         let relative = path
             .strip_prefix("/api/v1/admin")
             .unwrap_or(path)
@@ -1123,25 +1123,25 @@ impl Gateway {
         let (route, permission) = core_admin::resolve_with_permission(method, relative)
             .unwrap_or_else(|| panic!("{method} {relative} is not a Core admin route"));
         if route.platform_only {
-            self.platform_staff_token(EMPLOYEE, tenant, &permission)
+            self.platform_staff_token(EMPLOYEE, app, &permission)
         } else {
-            self.staff_token(EMPLOYEE, tenant, &permission)
+            self.staff_token(EMPLOYEE, app, &permission)
         }
     }
 
     /// A Staff context signed with the hook key: valid signature, wrong component.
-    pub fn hook_signed_staff_token(&self, tenant: &str, permission: &str) -> String {
+    pub fn hook_signed_staff_token(&self, app: &str, permission: &str) -> String {
         self.hook_signer
-            .sign(&Self::identity(EMPLOYEE, tenant, permission))
+            .sign(&Self::identity(EMPLOYEE, app, permission))
             .unwrap()
     }
 
-    /// An organization staff context for `tenant` with no permission claim at all: it verifies,
+    /// An organization staff context for `app` with no permission claim at all: it verifies,
     /// but no route's code matches it.
-    pub fn staff_token_without_permission(&self, subject: &str, tenant: &str) -> String {
+    pub fn staff_token_without_permission(&self, subject: &str, app: &str) -> String {
         self.signer
             .sign(
-                &SignedContextIdentity::new(SignedActorType::Staff, subject, tenant, "req-staff-1")
+                &SignedContextIdentity::new(SignedActorType::Staff, subject, app, "req-staff-1")
                     .with_staff_grant(Some("org-1".to_string()), None, 3)
                     .with_trace_id("trace-staff-1"),
             )
@@ -1149,12 +1149,12 @@ impl Gateway {
     }
 
     /// A non-staff context signed with the gateway key.
-    pub fn service_token(&self, tenant: &str) -> String {
+    pub fn service_token(&self, app: &str) -> String {
         self.signer
             .sign(&SignedContextIdentity::new(
                 SignedActorType::Service,
                 "flare-im-bridge",
-                tenant,
+                app,
                 "req-service-1",
             ))
             .unwrap()
@@ -1238,9 +1238,9 @@ pub const OPS_ROUTES: &[(&str, &str)] = &[
     ("GET", "/api/v1/admin/users/u1/push-traces"),
     ("POST", "/api/v1/admin/users/u1/kick"),
     ("POST", "/api/v1/admin/users/u1/devices/d1/kick"),
-    ("POST", "/api/v1/admin/tenant/kick-all"),
-    ("GET", "/api/v1/admin/tenant/runtime"),
-    ("GET", "/api/v1/admin/capabilities/tenant"),
+    ("POST", "/api/v1/admin/app/kick-all"),
+    ("GET", "/api/v1/admin/app/runtime"),
+    ("GET", "/api/v1/admin/capabilities/app"),
     ("GET", "/api/v1/admin/plugins"),
 ];
 
@@ -1250,7 +1250,7 @@ pub fn capability_routes() -> Vec<(&'static str, &'static str, Option<&'static s
         ("GET", "/api/v1/admin/capabilities/catalog", None),
         (
             "PUT",
-            "/api/v1/admin/capabilities/tenant/example.poll",
+            "/api/v1/admin/capabilities/app/example.poll",
             Some(r#"{"enabled":false}"#),
         ),
         ("GET", "/api/v1/admin/hooks", None),
@@ -1406,7 +1406,7 @@ pub fn sorted(fields: &[&str]) -> Vec<String> {
 pub fn assert_forwarded_only_the_staff_context(
     call: &Call,
     gateway: &Gateway,
-    tenant: &str,
+    app: &str,
     permission: &str,
 ) {
     assert_eq!(call.signed_context.len(), 1, "{}", call.method);
@@ -1416,7 +1416,7 @@ pub fn assert_forwarded_only_the_staff_context(
         .unwrap_or_else(|_| panic!("{} forwarded a context that does not verify", call.method));
     assert_eq!(claims.actor_type, SignedActorType::Staff, "{}", call.method);
     assert_eq!(claims.actor_id, EMPLOYEE, "{}", call.method);
-    assert_eq!(claims.tenant_id, tenant, "{}", call.method);
+    assert_eq!(claims.app_id, app, "{}", call.method);
     assert_eq!(
         claims.permission.as_deref(),
         Some(permission),
@@ -1448,5 +1448,5 @@ pub fn assert_forwarded_for_route(call: &Call, gateway: &Gateway, method: &str, 
         .next()
         .unwrap();
     let (_, permission) = core_admin::resolve_with_permission(method, relative).unwrap();
-    assert_forwarded_only_the_staff_context(call, gateway, TENANT, &permission);
+    assert_forwarded_only_the_staff_context(call, gateway, APP, &permission);
 }

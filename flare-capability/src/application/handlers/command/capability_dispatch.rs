@@ -18,7 +18,7 @@ use std::time::Duration;
 use flare_im_server_runtime_base::context::Ctx;
 
 use crate::domain::aggregate::capability::{
-    CapabilityDispatchCommand, CapabilityDispatchResult, Result, require_dispatch_tenant,
+    CapabilityDispatchCommand, CapabilityDispatchResult, Result, require_dispatch_app,
 };
 use crate::domain::ports::capability::{CapabilityDispatchRoute, CapabilityPolicyBackend};
 
@@ -33,7 +33,7 @@ pub async fn dispatch_capability_command(
     plugin_timeout: Duration,
     req: &CapabilityDispatchCommand,
 ) -> Result<CapabilityDispatchResult> {
-    let tenant = require_dispatch_tenant(req)?;
+    let app = require_dispatch_app(req)?;
     if req.user_id.is_none() {
         return Err(
             crate::domain::aggregate::capability::CapabilityError::PolicyDenied(
@@ -42,12 +42,12 @@ pub async fn dispatch_capability_command(
         );
     }
 
-    // 插件声明不能选择或降低宿主授权策略。内建路由要有打开的租户开关，缺开关即拒；
+    // 插件声明不能选择或降低宿主授权策略。内建路由要有打开的应用开关，缺开关即拒；
     // 远端插件调用按授权快照判定。
     for route in dispatch_routes {
         if route.matches(&req.capability_id) {
             policy
-                .ensure_tenant_capability_enabled(&tenant, &req.capability_id)
+                .ensure_app_capability_enabled(&app, &req.capability_id)
                 .await?;
             tracing::trace!(
                 capability_id = %req.capability_id,
@@ -88,11 +88,11 @@ mod tests {
         async fn ensure_not_suspended(&self, _t: &str, _c: &str) -> Result<()> {
             Ok(())
         }
-        async fn ensure_tenant_capability_enabled(&self, _t: &str, _c: &str) -> Result<()> {
+        async fn ensure_app_capability_enabled(&self, _t: &str, _c: &str) -> Result<()> {
             Ok(())
         }
-        async fn set_tenant_capability(&self, _t: &str, _c: &str, _e: bool) -> Result<()> {
-            unimplemented!("本用例不涉及租户开关")
+        async fn set_app_capability(&self, _t: &str, _c: &str, _e: bool) -> Result<()> {
+            unimplemented!("本用例不涉及应用开关")
         }
     }
 
@@ -129,7 +129,7 @@ mod tests {
     fn cmd(capability_id: &str) -> CapabilityDispatchCommand {
         CapabilityDispatchCommand {
             capability_id: capability_id.to_string(),
-            tenant_id: Some("0".into()),
+            app_id: Some("0".into()),
             user_id: Some("u1".into()),
             conversation_id: None,
             payload: None,
@@ -226,10 +226,10 @@ mod tests {
         assert!(dispatch(&registry, "vendorx.call.video").await.is_err());
     }
 
-    /// 记下被问到的租户、一律放行的策略后端。
+    /// 记下被问到的应用、一律放行的策略后端。
     #[derive(Default)]
     struct RecordingPolicy {
-        tenants: Mutex<Vec<String>>,
+        apps: Mutex<Vec<String>>,
     }
 
     #[async_trait]
@@ -237,28 +237,28 @@ mod tests {
         async fn ensure_not_suspended(&self, _t: &str, _c: &str) -> Result<()> {
             Ok(())
         }
-        async fn ensure_tenant_capability_enabled(&self, tenant: &str, _c: &str) -> Result<()> {
-            self.tenants.lock().unwrap().push(tenant.to_string());
+        async fn ensure_app_capability_enabled(&self, app: &str, _c: &str) -> Result<()> {
+            self.apps.lock().unwrap().push(app.to_string());
             Ok(())
         }
-        async fn set_tenant_capability(&self, _t: &str, _c: &str, _e: bool) -> Result<()> {
-            unimplemented!("本用例不涉及租户开关")
+        async fn set_app_capability(&self, _t: &str, _c: &str, _e: bool) -> Result<()> {
+            unimplemented!("本用例不涉及应用开关")
         }
     }
 
-    /// 缺租户（含空白）的调度在查路由簿、查授权、交给任何路由之前就以 `PolicyDenied` 拒绝，
-    /// 不再按租户 "0" 授权并分发（W13-D）。显式的租户 "0" 照常，上面的用例都用它。
+    /// 缺应用（含空白）的调度在查路由簿、查授权、交给任何路由之前就以 `PolicyDenied` 拒绝，
+    /// 不再按应用 "0" 授权并分发（W13-D）。显式的应用 "0" 照常，上面的用例都用它。
     #[tokio::test]
-    async fn a_dispatch_without_a_tenant_is_denied_not_routed_as_tenant_zero() {
+    async fn a_dispatch_without_a_app_is_denied_not_routed_as_app_zero() {
         let (registry, called) = with_spy("vendorx.", "spy").await;
         let recording = Arc::new(RecordingPolicy::default());
         let policy: Arc<dyn CapabilityPolicyBackend> = recording.clone();
         let routes = Arc::new(PluginRouteBook::new());
         let ctx: Ctx = Arc::new(Context::default());
 
-        for tenant_id in [None, Some(""), Some("  ")] {
+        for app_id in [None, Some(""), Some("  ")] {
             let mut req = cmd("vendorx.thing.do");
-            req.tenant_id = tenant_id.map(str::to_string);
+            req.app_id = app_id.map(str::to_string);
             let error = dispatch_capability_command(
                 &ctx,
                 &registry.dispatch_routes().await,
@@ -268,16 +268,16 @@ mod tests {
                 &req,
             )
             .await
-            .expect_err("a dispatch without a tenant must be denied");
+            .expect_err("a dispatch without an app must be denied");
             assert!(
-                matches!(&error, CapabilityError::PolicyDenied(reason) if reason == crate::domain::aggregate::capability::DISPATCH_TENANT_REQUIRED),
-                "{tenant_id:?}: {error:?}"
+                matches!(&error, CapabilityError::PolicyDenied(reason) if reason == crate::domain::aggregate::capability::DISPATCH_APP_REQUIRED),
+                "{app_id:?}: {error:?}"
             );
         }
-        assert!(!called.load(Ordering::SeqCst), "缺租户的调度不该交给路由");
+        assert!(!called.load(Ordering::SeqCst), "缺应用的调度不该交给路由");
         assert!(
-            recording.tenants.lock().unwrap().is_empty(),
-            "缺租户的调度不该去查授权"
+            recording.apps.lock().unwrap().is_empty(),
+            "缺应用的调度不该去查授权"
         );
     }
 }

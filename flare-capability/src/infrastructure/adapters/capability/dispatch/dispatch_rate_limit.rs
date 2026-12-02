@@ -1,4 +1,4 @@
-//! 按自然分钟桶的 `Dispatch` 限流（租户 + 用户维度，防滥用）。
+//! 按自然分钟桶的 `Dispatch` 限流（应用 + 用户维度，防滥用）。
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -27,12 +27,12 @@ impl DispatchRateLimiter {
     }
 
     /// 超过配额返回 `false`。
-    pub fn check_and_record(&self, tenant_id: &str, user_id: &str) -> bool {
+    pub fn check_and_record(&self, app_id: &str, user_id: &str) -> bool {
         let bucket = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_secs() / 60)
             .unwrap_or(0);
-        let key = format!("{tenant_id}\x1f{user_id}");
+        let key = format!("{app_id}\x1f{user_id}");
         let mut entry = self.state.entry(key).or_insert((bucket, 0));
         if entry.0 != bucket {
             *entry = (bucket, 0);

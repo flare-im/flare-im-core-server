@@ -15,19 +15,19 @@ use flare_im_core_capability_core::plugin::invocation::{
 use flare_im_server_runtime::error::Result;
 
 use crate::application::handlers::command::plugin_route_book::PluginRouteBook;
-use crate::application::handlers::command::tenant_notice_relay::TenantNoticeRelay;
+use crate::application::handlers::command::app_notice_relay::AppNoticeRelay;
 use crate::bootstrap::config::CapabilityServiceConfig;
 use crate::bootstrap::config::hook_retention::HookRetentionConfig;
 use crate::domain::ports::capability::CapabilityPolicyBackend;
 use crate::domain::ports::service_dispatch::PluginServiceDispatch;
 use crate::infrastructure::adapters::capability::CapabilityExtensionRegistry;
 use crate::infrastructure::adapters::capability_runtime_config::CapabilityRuntimeConfig;
-use crate::infrastructure::postgres_write::client_policy::PostgresTenantNoticeOutbox;
-use crate::infrastructure::postgres_write::tenant_projection::PostgresTenantProjectionRepository;
+use crate::infrastructure::postgres_write::client_policy::PostgresAppNoticeOutbox;
+use crate::infrastructure::postgres_write::app_projection::PostgresAppProjectionRepository;
 use crate::interface::grpc::service_directory::ServiceDirectory;
 use crate::interface::grpc::{
     CapabilityAdminGrpcServer, CapabilityGrpcServer, ExtensionPluginRouter, HookServiceServer,
-    TenantProjectionGrpcServer,
+    AppProjectionGrpcServer,
 };
 
 pub use capability_extension::init_capability_extension_stack;
@@ -81,14 +81,14 @@ mod capability_extension {
             runtime_config_file.as_deref(),
         ));
         // 审计随 DB 挂载：没有 DB 就没有审计。这本身是合理的降级（开发期不该被
-        // 强制起一个库），但**不能静默** —— 租户开关一旦无痕，
+        // 强制起一个库），但**不能静默** —— 应用开关一旦无痕，
         // 计费争议就无从对账，而运维往往到出事才发现这个部署根本没在记。
         let audit = db_pool
             .as_ref()
             .map(|p| Arc::new(PostgresCapabilityAuditLog::new(p.clone())));
         if audit.is_none() {
             tracing::warn!(
-                "capability policy audit is DISABLED (no db_pool): tenant_switch will leave no \
+                "capability policy audit is DISABLED (no db_pool): app_switch will leave no \
              trace. Do not run a billed deployment this way."
             );
         }
@@ -1069,22 +1069,22 @@ pub struct ApplicationContext {
     pub extension_verifier: Option<flare_im_server_runtime::SignedContextVerifier>,
     /// 能力扩展：Resolver 注册表。
     pub capability_registry: CapabilityExtensionRegistry,
-    /// 用户授权与租户开关（内存或 PostgreSQL，与 `CapabilityService` 共用）。
+    /// 用户授权与应用开关（内存或 PostgreSQL，与 `CapabilityService` 共用）。
     pub capability_policy: Arc<dyn CapabilityPolicyBackend>,
     /// 能力 gRPC 实现（与主监听地址同端口注册）。
     pub capability_grpc: CapabilityGrpcServer,
     /// runtime 配置快照（供插件装配阶段读取配置文件/环境融合后的结果）。
     pub capability_runtime: Arc<CapabilityRuntimeConfig>,
-    /// 控制面租户投影接收端（`flare.control.v1.TenantProjectionService`）；仅当配置了 PostgreSQL。
-    pub tenant_projection: Option<TenantProjectionGrpcServer<PostgresTenantProjectionRepository>>,
+    /// 控制面应用投影接收端（`flare.control.v1.AppProjectionService`）；仅当配置了 PostgreSQL。
+    pub app_projection: Option<AppProjectionGrpcServer<PostgresAppProjectionRepository>>,
     /// 平台读在线构建分布（`flare.control.v1.ClientBuildStatsService`）；没有 token_store Redis 时缺席。
     pub client_build_stats: Option<crate::interface::grpc::ClientBuildStatsGrpcServer>,
-    /// 业务服务发布租户配置通知（`TenantNoticeService`）；没有通知通道或验签器时 fail closed。
-    pub tenant_notice: crate::interface::grpc::TenantNoticeGrpcServer,
+    /// 业务服务发布应用配置通知（`AppNoticeService`）；没有通知通道或验签器时 fail closed。
+    pub app_notice: crate::interface::grpc::AppNoticeGrpcServer,
     /// Trusted integration wake-ups (`RealtimeService`); a missing part answers UNAVAILABLE.
     pub realtime: crate::interface::grpc::realtime::RealtimeGrpcServer,
-    /// 管理员只读（`CapabilityAdminService`）：租户开关与本地租户投影，只认转发的 Staff 上下文。
-    pub capability_admin: CapabilityAdminGrpcServer<PostgresTenantProjectionRepository>,
+    /// 管理员只读（`CapabilityAdminService`）：应用开关与本地应用投影，只认转发的 Staff 上下文。
+    pub capability_admin: CapabilityAdminGrpcServer<PostgresAppProjectionRepository>,
     /// Hook 执行证据的保留期清理（有库且开启时）；随进程停机结束。
     pub(crate) hook_retention_background: Option<HookRetentionBackground>,
     /// 插件实体生命周期 outbox 的投递任务（有库且配置了插件调用签名器时）；随进程停机结束。
@@ -1093,9 +1093,9 @@ pub struct ApplicationContext {
     /// 插件运行时收敛任务（有库且配置了插件调用签名器时）；随进程停机结束。
     pub(crate) plugin_reconciler:
         Option<Arc<crate::application::handlers::command::plugin_reconcile::PluginReconciler>>,
-    /// 租户通知 outbox 的发布任务（有库且有通知通道时）；随进程停机结束。
-    pub(crate) tenant_notice_relay:
-        Option<crate::application::handlers::command::tenant_notice_relay::TenantNoticeRelay>,
+    /// 应用通知 outbox 的发布任务（有库且有通知通道时）；随进程停机结束。
+    pub(crate) app_notice_relay:
+        Option<crate::application::handlers::command::app_notice_relay::AppNoticeRelay>,
 }
 
 /// 构建完整 [`ApplicationContext`]（数据库 → Hook 治理 → Capability）。
@@ -1132,19 +1132,19 @@ pub(crate) async fn initialize(
     let entity_lifecycle_worker =
         plugin_routes::lifecycle_worker(&plugin_routes, capability_runtime.plugin_call_timeout);
 
-    // 租户投影只在有库时可用：没有库就没有 `tenants` 表可写，控制面推送会得到 Unimplemented 的路由缺席错误。
+    // 应用投影只在有库时可用：没有库就没有 `apps` 表可写，控制面推送会得到 Unimplemented 的路由缺席错误。
     // 投影只认平台 worker 的控制断言（FLARE_CORE_PLATFORM_PUBLIC_KEY）；员工不经这里。
     let platform_verifier = platform_verifier()?;
     let plugin_reconciler = capability_grpc.plugin_reconciler();
-    let tenant_projection_repository = db_pool
+    let app_projection_repository = db_pool
         .as_ref()
-        .map(|pool| Arc::new(PostgresTenantProjectionRepository::new(Arc::clone(pool))));
-    let notices = tenant_notices(&config)?;
-    let tenant_notice_relay = db_pool.clone().zip(notices.clone()).map(|(pool, notices)| {
-        TenantNoticeRelay::new(Arc::new(PostgresTenantNoticeOutbox { pool }), notices)
+        .map(|pool| Arc::new(PostgresAppProjectionRepository::new(Arc::clone(pool))));
+    let notices = app_notices(&config)?;
+    let app_notice_relay = db_pool.clone().zip(notices.clone()).map(|(pool, notices)| {
+        AppNoticeRelay::new(Arc::new(PostgresAppNoticeOutbox { pool }), notices)
     });
-    let tenant_projection = tenant_projection_repository.as_ref().map(|repository| {
-        TenantProjectionGrpcServer::new(Arc::clone(repository), platform_verifier.clone())
+    let app_projection = app_projection_repository.as_ref().map(|repository| {
+        AppProjectionGrpcServer::new(Arc::clone(repository), platform_verifier.clone())
             .with_notices(notices.clone())
             .with_reconcile_signal(plugin_reconciler.as_ref().map(|worker| worker.signal()))
     });
@@ -1152,15 +1152,15 @@ pub(crate) async fn initialize(
     let client_build_stats = connection_build_stats(&config)?.map(|source| {
         crate::interface::grpc::ClientBuildStatsGrpcServer::new(source, platform_verifier.clone())
     });
-    // 管理员只读与投影接收端读同一张 `tenants` 表；开关读同一个策略后端。只认 admin-gateway
+    // 管理员只读与投影接收端读同一张 `apps` 表；开关读同一个策略后端。只认 admin-gateway
     // 转发的 Staff 上下文（Cell 公钥集，Staff 钉死 kid=gateway）。
     let capability_admin = CapabilityAdminGrpcServer::new(
         Arc::clone(&capability_policy),
-        tenant_projection_repository,
+        app_projection_repository,
         internal_ctx::admin_staff_verifier_from_env("Capability admin RPCs")?,
     );
 
-    let tenant_notice = tenant_notice_service(&config, notices.clone())?;
+    let app_notice = app_notice_service(&config, notices.clone())?;
 
     let extension_router = crate::interface::grpc::ExtensionPluginRouter::new(
         capability_registry.extension_operations().await,
@@ -1192,14 +1192,14 @@ pub(crate) async fn initialize(
         capability_policy,
         capability_grpc,
         capability_runtime,
-        tenant_projection,
+        app_projection,
         client_build_stats,
-        tenant_notice,
+        app_notice,
         realtime,
         capability_admin,
         hook_retention_background: hook.retention,
         entity_lifecycle_worker,
-        tenant_notice_relay,
+        app_notice_relay,
         plugin_reconciler,
     })
 }
@@ -1241,24 +1241,24 @@ fn platform_verifier()
             },
         )?;
     if platform_verifier.is_none() {
-        tracing::warn!("platform public key missing; tenant projection RPCs fail closed");
+        tracing::warn!("platform public key missing; app projection RPCs fail closed");
     }
     Ok(platform_verifier)
 }
 
-fn tenant_notice_service(
+fn app_notice_service(
     config: &CapabilityServiceConfig,
-    notices: Option<Arc<dyn crate::domain::ports::tenant_notice::TenantNotices>>,
-) -> Result<crate::interface::grpc::TenantNoticeGrpcServer> {
+    notices: Option<Arc<dyn crate::domain::ports::app_notice::AppNotices>>,
+) -> Result<crate::interface::grpc::AppNoticeGrpcServer> {
     if config.notice_publishers.is_empty() {
         tracing::warn!(
-            "FLARE_CORE_TENANT_NOTICE_PUBLISHERS empty; TenantNoticeService accepts no publisher"
+            "FLARE_CORE_APP_NOTICE_PUBLISHERS empty; AppNoticeService accepts no publisher"
         );
     }
-    Ok(crate::interface::grpc::TenantNoticeGrpcServer::new(
+    Ok(crate::interface::grpc::AppNoticeGrpcServer::new(
         notices,
         config.notice_publishers.clone(),
-        internal_ctx::internal_ctx_verifier_from_env("TenantNoticeService")?,
+        internal_ctx::internal_ctx_verifier_from_env("AppNoticeService")?,
     ))
 }
 
@@ -1303,12 +1303,12 @@ fn connection_build_stats(
     Ok(Some(Arc::new(RedisConnectionBuildStats::new(client))))
 }
 
-/// The tenant notice channel, from the notice Redis URL. Absent: accepted plugin projections are
+/// The app notice channel, from the notice Redis URL. Absent: accepted plugin projections are
 /// not announced and online clients pick them up when they next refresh their catalog.
-fn tenant_notices(
+fn app_notices(
     config: &CapabilityServiceConfig,
-) -> Result<Option<Arc<dyn crate::domain::ports::tenant_notice::TenantNotices>>> {
-    use crate::infrastructure::adapters::redis_tenant_notices::RedisTenantNotices;
+) -> Result<Option<Arc<dyn crate::domain::ports::app_notice::AppNotices>>> {
+    use crate::infrastructure::adapters::redis_app_notices::RedisAppNotices;
     let Some(url) = config.notice_redis_url.as_deref() else {
         tracing::warn!(
             "no notice Redis (token_store profile or FLARE_CORE_CAPABILITY_NOTICE_REDIS_URL); plugin catalog and client policy changes are not announced"
@@ -1316,9 +1316,9 @@ fn tenant_notices(
         return Ok(None);
     };
     let client = redis::Client::open(url).map_err(|_| {
-        flare_im_server_runtime::error::FlareError::system("invalid tenant notice Redis URL")
+        flare_im_server_runtime::error::FlareError::system("invalid app notice Redis URL")
     })?;
-    Ok(Some(Arc::new(RedisTenantNotices::new(
+    Ok(Some(Arc::new(RedisAppNotices::new(
         client,
         config.notice_channel.clone(),
     ))))

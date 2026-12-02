@@ -9,16 +9,16 @@ use flare_proto::common::{ConversationType, Event, MessageRecallEvent, ReadRecei
 
 use super::super::tests::{
     MockConversationOnlineIndexReader, MockPushTaskPublisher, message_request, offline_tasks,
-    tenant_ctx, text_message,
+    app_ctx, text_message,
 };
 use super::*;
 use crate::application::handlers::command::notify_gate::NotifyGate;
-use crate::domain::aggregate::{NotifyPolicy, TenantNotifyPolicy};
+use crate::domain::aggregate::{NotifyPolicy, AppNotifyPolicy};
 use crate::domain::ports::{BoundDevices, DeviceBindingRepository, UserNotifySettingsRepository};
 use crate::infrastructure::adapters::MemoryGateStore;
 use async_trait::async_trait;
 
-const TENANT: &str = "tenant-a";
+const APP: &str = "app-a";
 
 /// alice 只有一台 iPhone（`alice-phone`）有推送绑定。
 struct IosBindings;
@@ -28,7 +28,7 @@ impl DeviceBindingRepository for IosBindings {
     async fn bound_devices(
         &self,
         _ctx: &flare_im_server_runtime::context::Ctx,
-        _tenant_id: &str,
+        _app_id: &str,
         user_ids: &[String],
     ) -> std::result::Result<HashMap<String, BoundDevices>, FlareError> {
         Ok(user_ids
@@ -41,7 +41,7 @@ impl DeviceBindingRepository for IosBindings {
     async fn bound_devices_fresh(
         &self,
         _ctx: &flare_im_server_runtime::context::Ctx,
-        _tenant_id: &str,
+        _app_id: &str,
         user_id: &str,
     ) -> std::result::Result<BoundDevices, FlareError> {
         Ok(if user_id == "alice" {
@@ -54,7 +54,7 @@ impl DeviceBindingRepository for IosBindings {
     async fn device_profiles(
         &self,
         _ctx: &flare_im_server_runtime::context::Ctx,
-        _tenant_id: &str,
+        _app_id: &str,
         user_ids: &[String],
     ) -> std::result::Result<HashMap<String, Vec<DeviceProfile>>, FlareError> {
         Ok(user_ids
@@ -99,8 +99,8 @@ impl OnlineStatusReader for Reach {
             .collect())
     }
 
-    fn default_tenant_id(&self) -> &str {
-        TENANT
+    fn default_app_id(&self) -> &str {
+        APP
     }
 }
 
@@ -111,7 +111,7 @@ impl UserNotifySettingsRepository for Settings {
     async fn settings_for(
         &self,
         _ctx: &flare_im_server_runtime::context::Ctx,
-        _tenant_id: &str,
+        _app_id: &str,
         user_ids: &[String],
     ) -> std::result::Result<HashMap<String, UserPrefs>, FlareError> {
         Ok(user_ids
@@ -127,15 +127,15 @@ struct Rig {
     publisher: Arc<MockPushTaskPublisher>,
 }
 
-fn rig(desktop: bool, prefs: UserPrefs, tenant: TenantNotifyPolicy) -> Rig {
+fn rig(desktop: bool, prefs: UserPrefs, app: AppNotifyPolicy) -> Rig {
     let publisher = Arc::new(MockPushTaskPublisher::default());
     let gate = Arc::new(
         NotifyGate::new(
             Arc::new(MemoryGateStore::primary()),
             Arc::new(MemoryGateStore::fallback()),
             Arc::new(NotifyPolicy::new(HashMap::from([(
-                TENANT.to_string(),
-                tenant,
+                APP.to_string(),
+                app,
             )]))),
         )
         .with_settings(Arc::new(Settings(prefs))),
@@ -168,7 +168,7 @@ impl Rig {
     async fn send(&self, server_id: &str, seq: u64) {
         self.router
             .handle_message(
-                &tenant_ctx(),
+                &app_ctx(),
                 message_request(&["alice"], group_message(server_id, seq)),
             )
             .await
@@ -178,7 +178,7 @@ impl Rig {
     async fn event(&self, event: Event) {
         self.router
             .handle_event(
-                &tenant_ctx(),
+                &app_ctx(),
                 EventPushRequest {
                     user_ids: vec!["bob".to_string()],
                     conversation_id: "g-1".to_string(),
@@ -196,7 +196,7 @@ impl Rig {
         let claimed = entries.len();
         for entry in entries {
             self.router
-                .handle_notify_due(&tenant_ctx(), entry)
+                .handle_notify_due(&app_ctx(), entry)
                 .await
                 .expect("due entry");
         }
@@ -244,7 +244,7 @@ fn disposition(task: &PushTask) -> PushDisposition {
 /// iOS 设备的任务带角标绝对值。
 #[tokio::test]
 async fn a_burst_rings_once_then_ends_with_a_quiet_tail() {
-    let rig = rig(false, UserPrefs::default(), TenantNotifyPolicy::default());
+    let rig = rig(false, UserPrefs::default(), AppNotifyPolicy::default());
     rig.send("m-1", 1).await;
     rig.send("m-2", 2).await;
 
@@ -272,7 +272,7 @@ async fn a_burst_rings_once_then_ends_with_a_quiet_tail() {
 /// 群里的普通提示与尾部刷新走群通道，已读之后的清除走单聊通道。
 #[tokio::test]
 async fn group_alerts_tails_and_corrections_take_their_lanes() {
-    let rig = rig(false, UserPrefs::default(), TenantNotifyPolicy::default());
+    let rig = rig(false, UserPrefs::default(), AppNotifyPolicy::default());
     rig.send("m-1", 1).await;
     rig.send("m-2", 2).await;
     assert_eq!(rig.run_due().await, 1);
@@ -296,7 +296,7 @@ async fn group_alerts_tails_and_corrections_take_their_lanes() {
 /// 用户在电脑上正看着：手机的提示推迟；推迟期间在电脑上读了，就不再推。
 #[tokio::test]
 async fn a_read_on_the_desktop_cancels_the_delayed_phone_alert() {
-    let rig = rig(true, UserPrefs::default(), TenantNotifyPolicy::default());
+    let rig = rig(true, UserPrefs::default(), AppNotifyPolicy::default());
     rig.send("m-1", 1).await;
     assert!(rig.tasks().is_empty(), "别的设备在看，手机先不响");
 
@@ -312,7 +312,7 @@ async fn a_read_on_the_desktop_cancels_the_delayed_phone_alert() {
 /// 推迟期间没人读：到期后照常进闸门，响铃。
 #[tokio::test]
 async fn an_unread_delayed_alert_rings_when_due() {
-    let rig = rig(true, UserPrefs::default(), TenantNotifyPolicy::default());
+    let rig = rig(true, UserPrefs::default(), AppNotifyPolicy::default());
     rig.send("m-1", 1).await;
     rig.send("m-2", 2).await;
     assert!(rig.tasks().is_empty());
@@ -335,7 +335,7 @@ async fn badge_only_policy_sends_just_the_badge() {
         multi_device: MultiDevicePolicy::BadgeOnly,
         ..UserPrefs::default()
     };
-    let rig = rig(true, prefs, TenantNotifyPolicy::default());
+    let rig = rig(true, prefs, AppNotifyPolicy::default());
     rig.send("m-1", 1).await;
     let tasks = rig.tasks();
     assert_eq!(tasks.len(), 1);
@@ -347,7 +347,7 @@ async fn badge_only_policy_sends_just_the_badge() {
 /// 会话在别的设备上被读：确实推过的这台设备收到清除，角标减去这个会话的贡献。
 #[tokio::test]
 async fn a_read_elsewhere_clears_the_notification_and_the_badge() {
-    let rig = rig(false, UserPrefs::default(), TenantNotifyPolicy::default());
+    let rig = rig(false, UserPrefs::default(), AppNotifyPolicy::default());
     rig.send("m-1", 1).await;
     rig.event(read_receipt("alice", 1)).await;
 
@@ -377,7 +377,7 @@ async fn a_read_elsewhere_clears_the_notification_and_the_badge() {
 /// 撤回的正是设备上展示的那条：用撤回文案替换，条数减一；不是展示的那条不修正。
 #[tokio::test]
 async fn recalling_the_shown_message_replaces_the_notification() {
-    let rig = rig(false, UserPrefs::default(), TenantNotifyPolicy::default());
+    let rig = rig(false, UserPrefs::default(), AppNotifyPolicy::default());
     rig.send("m-1", 1).await;
     rig.event(recall("m-0")).await;
     assert_eq!(rig.tasks().len(), 1, "没展示过的消息被撤回不用修正");
@@ -393,7 +393,7 @@ async fn recalling_the_shown_message_replaces_the_notification() {
     assert_eq!(replaced.collapse_key, tasks[0].collapse_key);
 }
 
-/// 预览取用户设置与租户强制隐藏中更严的；勿扰时段里普通消息静默送达。
+/// 预览取用户设置与应用强制隐藏中更严的；勿扰时段里普通消息静默送达。
 #[tokio::test]
 async fn preview_and_quiet_hours_shape_the_task() {
     let prefs = UserPrefs {
@@ -407,9 +407,9 @@ async fn preview_and_quiet_hours_shape_the_task() {
         }),
         ..UserPrefs::default()
     };
-    let strict = TenantNotifyPolicy {
+    let strict = AppNotifyPolicy {
         force_hidden_preview: true,
-        ..TenantNotifyPolicy::default()
+        ..AppNotifyPolicy::default()
     };
     let rig = rig(false, prefs, strict);
     rig.send("m-1", 1).await;
@@ -428,16 +428,16 @@ async fn many_conversations_at_once_enter_digest_mode() {
         device_min_loud_gap_ms: 0,
         ..GateConfig::default()
     };
-    let tenant = TenantNotifyPolicy {
+    let app = AppNotifyPolicy {
         gate: Gate::new(config),
-        ..TenantNotifyPolicy::default()
+        ..AppNotifyPolicy::default()
     };
-    let rig = rig(false, UserPrefs::default(), tenant);
+    let rig = rig(false, UserPrefs::default(), app);
     for index in 0..8u64 {
         let mut message = text_message(&format!("g-{index}"), &format!("m-{index}"), 1, "bob");
         message.conversation_type = ConversationType::Group as i32;
         rig.router
-            .handle_message(&tenant_ctx(), message_request(&["alice"], message))
+            .handle_message(&app_ctx(), message_request(&["alice"], message))
             .await
             .expect("handle_message");
         // 摘要要求距进入摘要模式至少一个间隔（1 毫秒）。
@@ -449,7 +449,7 @@ async fn many_conversations_at_once_enter_digest_mode() {
         .filter(|task| disposition(task) == PushDisposition::Digest)
         .collect();
     assert!(!digest.is_empty(), "摘要通知要响");
-    let digest_key = device_digest_collapse_key(TENANT, "alice", "alice-phone");
+    let digest_key = device_digest_collapse_key(APP, "alice", "alice-phone");
     assert!(digest.iter().all(|task| task.collapse_key == digest_key));
     assert!(digest.iter().all(|task| task.digest_conversations >= 1));
     assert!(digest.iter().all(|task| task.conversation_id.is_empty()));

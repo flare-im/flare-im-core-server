@@ -3,13 +3,13 @@
 //! 端口、网关设置与长连接加密 / 压缩配置的加载和解析。
 
 use crate::application::handlers::{DeliveryWatchConfig, SyncPullRateLimitConfig};
-use flare_im_core_contracts::tenant::normalize_tenant_id;
+use flare_im_core_contracts::app::normalize_app_id;
 use flare_im_core_service_kit::config::{
     AccessGatewayServiceConfig, AuthProviderConfig, FlareAppConfig, RedisPoolConfig,
     TrustedTokenIssuerConfig,
 };
 use flare_im_core_service_kit::gateway::require_secure_token_secret;
-use flare_im_core_service_kit::tenant_runtime::TenantAccessPolicy;
+use flare_im_core_service_kit::app_runtime::AppAccessPolicy;
 use flare_im_server_runtime::auth::AuthProviderMode;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError, Result};
 use flare_im_transport::compression::CompressionAlgorithm;
@@ -189,7 +189,7 @@ pub struct AccessGatewayConfig {
     pub push_service: String,
     pub default_svid: String,      // 默认 SVID（新增，默认 "svid.im"）
     pub use_route_service: bool,   // 是否使用 Route 服务（新增，默认 true）
-    pub default_tenant_id: String, // 默认租户ID（新增，默认 "0"）
+    pub default_app_id: String, // 默认应用ID（新增，默认 "0"）
     /// Prometheus 指标端点。网关此前**注册了指标却从不暴露**：
     /// wire.rs 里只打了一句 "Prometheus metrics initialized" 日志，
     /// 没有像 ingest/orchestrator/storage-writer 那样起 serve_prometheus_metrics，
@@ -245,14 +245,14 @@ pub struct AccessGatewayConfig {
     pub sync_pull_user_requests_per_second: u32,
     /// 单用户同步拉取突发容量
     pub sync_pull_user_burst: u32,
-    /// 单租户同步拉取令牌补充速率（requests/second）
-    pub sync_pull_tenant_requests_per_second: u32,
-    /// 单租户同步拉取突发容量
-    pub sync_pull_tenant_burst: u32,
-    /// 未知租户（本地无投影）接入策略；默认宽松，生产开严格。
-    pub tenant_policy: TenantAccessPolicy,
-    /// 租户运行时投影库（`tenants` 表）；`None` = 不校验租户状态、配额回落全局。
-    pub tenant_runtime_postgres_url: Option<String>,
+    /// 单应用同步拉取令牌补充速率（requests/second）
+    pub sync_pull_app_requests_per_second: u32,
+    /// 单应用同步拉取突发容量
+    pub sync_pull_app_burst: u32,
+    /// 未知应用（本地无投影）接入策略；默认宽松，生产开严格。
+    pub app_policy: AppAccessPolicy,
+    /// 应用运行时投影库（`apps` 表）；`None` = 不校验应用状态、配额回落全局。
+    pub app_runtime_postgres_url: Option<String>,
     /// 前台连接等送达确认的期限（毫秒），默认 3000，可通过
     /// FLARE_CORE_ACCESS_GATEWAY_DELIVERY_ACK_ACTIVE_DEADLINE_MS 覆盖。到期没确认的可提示帧转给推送通道
     pub delivery_ack_active_deadline_ms: u64,
@@ -323,7 +323,7 @@ impl AccessGatewayConfig {
         let limits = connection_limits();
         let sync_pull = sync_pull_section(&service);
 
-        let (tenant_policy, tenant_runtime_postgres_url) = tenant_section(app, &service)?;
+        let (app_policy, app_runtime_postgres_url) = app_section(app, &service)?;
 
         let (
             delivery_ack_active_deadline_ms,
@@ -341,7 +341,7 @@ impl AccessGatewayConfig {
             push_service: upstream.push_service,
             default_svid: upstream.default_svid,
             use_route_service: upstream.use_route_service,
-            default_tenant_id: upstream.default_tenant_id,
+            default_app_id: upstream.default_app_id,
             auth_provider,
             token_secret,
             token_issuer,
@@ -367,10 +367,10 @@ impl AccessGatewayConfig {
             sync_pull_rate_limit_enabled: sync_pull.enabled,
             sync_pull_user_requests_per_second: sync_pull.user_requests_per_second,
             sync_pull_user_burst: sync_pull.user_burst,
-            sync_pull_tenant_requests_per_second: sync_pull.tenant_requests_per_second,
-            sync_pull_tenant_burst: sync_pull.tenant_burst,
-            tenant_policy,
-            tenant_runtime_postgres_url,
+            sync_pull_app_requests_per_second: sync_pull.app_requests_per_second,
+            sync_pull_app_burst: sync_pull.app_burst,
+            app_policy,
+            app_runtime_postgres_url,
             delivery_ack_active_deadline_ms,
             delivery_ack_standby_deadline_ms,
             delivery_probe_timeout_ms,
@@ -384,8 +384,8 @@ impl AccessGatewayConfig {
             enabled: self.sync_pull_rate_limit_enabled,
             user_requests_per_second: self.sync_pull_user_requests_per_second,
             user_burst: self.sync_pull_user_burst,
-            tenant_requests_per_second: self.sync_pull_tenant_requests_per_second,
-            tenant_burst: self.sync_pull_tenant_burst,
+            app_requests_per_second: self.sync_pull_app_requests_per_second,
+            app_burst: self.sync_pull_app_burst,
         }
     }
 
@@ -528,7 +528,7 @@ fn check_auth_hook(mut auth: AuthProviderConfig) -> Result<AuthProviderConfig> {
     Ok(auth)
 }
 
-/// 下游服务名、默认 SVID / 租户与是否走 Route 服务。
+/// 下游服务名、默认 SVID / 应用与是否走 Route 服务。
 struct UpstreamSection {
     signaling_service: String,
     route_service: Option<String>,
@@ -536,7 +536,7 @@ struct UpstreamSection {
     push_service: String,
     default_svid: String,
     use_route_service: bool,
-    default_tenant_id: String,
+    default_app_id: String,
 }
 
 fn upstream_section(service: &AccessGatewayServiceConfig) -> UpstreamSection {
@@ -567,10 +567,10 @@ fn upstream_section(service: &AccessGatewayServiceConfig) -> UpstreamSection {
         .or_else(|| std::env::var("FLARE_CORE_ACCESS_GATEWAY_DEFAULT_SVID").ok())
         .unwrap_or_else(|| "svid.im".to_string());
 
-    // 默认租户ID（新增，默认 "0"）
-    let default_tenant_id = std::env::var("FLARE_CORE_ACCESS_GATEWAY_DEFAULT_TENANT_ID")
+    // 默认应用ID（新增，默认 "0"）
+    let default_app_id = std::env::var("FLARE_CORE_ACCESS_GATEWAY_DEFAULT_APP_ID")
         .ok()
-        .map(normalize_tenant_id)
+        .map(normalize_app_id)
         .unwrap_or_else(|| "0".to_string());
 
     // 是否使用 Route 服务（新增，默认 true）
@@ -591,7 +591,7 @@ fn upstream_section(service: &AccessGatewayServiceConfig) -> UpstreamSection {
         push_service,
         default_svid,
         use_route_service,
-        default_tenant_id,
+        default_app_id,
     }
 }
 
@@ -701,42 +701,42 @@ fn sync_pull_section(service: &AccessGatewayServiceConfig) -> SyncPullRateLimitC
     let sync_pull_user_burst = env_u32("FLARE_CORE_ACCESS_GATEWAY_SYNC_PULL_USER_BURST")
         .or(service.sync_pull_user_burst)
         .unwrap_or(sync_pull_defaults.user_burst);
-    let sync_pull_tenant_requests_per_second =
-        env_u32("FLARE_CORE_ACCESS_GATEWAY_SYNC_PULL_TENANT_REQUESTS_PER_SECOND")
-            .or(service.sync_pull_tenant_requests_per_second)
-            .unwrap_or(sync_pull_defaults.tenant_requests_per_second);
-    let sync_pull_tenant_burst = env_u32("FLARE_CORE_ACCESS_GATEWAY_SYNC_PULL_TENANT_BURST")
-        .or(service.sync_pull_tenant_burst)
-        .unwrap_or(sync_pull_defaults.tenant_burst);
+    let sync_pull_app_requests_per_second =
+        env_u32("FLARE_CORE_ACCESS_GATEWAY_SYNC_PULL_APP_REQUESTS_PER_SECOND")
+            .or(service.sync_pull_app_requests_per_second)
+            .unwrap_or(sync_pull_defaults.app_requests_per_second);
+    let sync_pull_app_burst = env_u32("FLARE_CORE_ACCESS_GATEWAY_SYNC_PULL_APP_BURST")
+        .or(service.sync_pull_app_burst)
+        .unwrap_or(sync_pull_defaults.app_burst);
     SyncPullRateLimitConfig {
         enabled: sync_pull_rate_limit_enabled,
         user_requests_per_second: sync_pull_user_requests_per_second,
         user_burst: sync_pull_user_burst,
-        tenant_requests_per_second: sync_pull_tenant_requests_per_second,
-        tenant_burst: sync_pull_tenant_burst,
+        app_requests_per_second: sync_pull_app_requests_per_second,
+        app_burst: sync_pull_app_burst,
     }
 }
 
-/// 租户投影：策略 env > toml > lenient；库 env > toml profile > 无。
-fn tenant_section(
+/// 应用投影：策略 env > toml > lenient；库 env > toml profile > 无。
+fn app_section(
     app: &FlareAppConfig,
     service: &AccessGatewayServiceConfig,
-) -> Result<(TenantAccessPolicy, Option<String>)> {
-    let tenant_policy = match TenantAccessPolicy::from_env("FLARE_CORE_ACCESS_GATEWAY_TENANT_POLICY")
+) -> Result<(AppAccessPolicy, Option<String>)> {
+    let app_policy = match AppAccessPolicy::from_env("FLARE_CORE_ACCESS_GATEWAY_APP_POLICY")
         .map_err(config_error)?
     {
         Some(policy) => policy,
-        None => match service.tenant_policy.as_deref() {
-            Some(raw) => TenantAccessPolicy::parse(raw).ok_or_else(|| {
+        None => match service.app_policy.as_deref() {
+            Some(raw) => AppAccessPolicy::parse(raw).ok_or_else(|| {
                 config_error(format!(
-                    "services.access_gateway.tenant_policy must be `lenient` or `strict`, got `{raw}`"
+                    "services.access_gateway.app_policy must be `lenient` or `strict`, got `{raw}`"
                 ))
             })?,
-            None => TenantAccessPolicy::default(),
+            None => AppAccessPolicy::default(),
         },
     };
-    let tenant_runtime_postgres_url =
-        std::env::var("FLARE_CORE_ACCESS_GATEWAY_TENANT_RUNTIME_POSTGRES_URL")
+    let app_runtime_postgres_url =
+        std::env::var("FLARE_CORE_ACCESS_GATEWAY_APP_RUNTIME_POSTGRES_URL")
             .ok()
             .and_then(non_empty)
             .or_else(|| {
@@ -746,12 +746,12 @@ fn tenant_section(
                     .and_then(|name| app.postgres_profile(name))
                     .map(|profile| profile.url.clone())
             });
-    if tenant_policy == TenantAccessPolicy::Strict && tenant_runtime_postgres_url.is_none() {
+    if app_policy == AppAccessPolicy::Strict && app_runtime_postgres_url.is_none() {
         return Err(config_error(
-            "tenant_policy=strict requires a tenant runtime database (services.access_gateway.postgres or FLARE_CORE_ACCESS_GATEWAY_TENANT_RUNTIME_POSTGRES_URL)",
+            "app_policy=strict requires an app runtime database (services.access_gateway.postgres or FLARE_CORE_ACCESS_GATEWAY_APP_RUNTIME_POSTGRES_URL)",
         ));
     }
-    Ok((tenant_policy, tenant_runtime_postgres_url))
+    Ok((app_policy, app_runtime_postgres_url))
 }
 
 /// 送达确认期限与探活时限（毫秒）：0 没有意义（等于不等确认），按未配置处理。

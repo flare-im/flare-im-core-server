@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use chrono::Utc;
-use flare_im_core_contracts::domain::tenant::is_valid_tenant_id;
-use flare_im_core_contracts::tenant::normalize_tenant_id;
+use flare_im_core_contracts::domain::app::is_valid_app_id;
+use flare_im_core_contracts::app::normalize_app_id;
 use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
 use flare_im_server_runtime::flare_err;
 use tracing::{info, warn};
@@ -17,16 +17,16 @@ use crate::domain::ports::push_binding::{
     BindingRevocation, BindingRevocationReason, BindingRevocationSink,
 };
 use crate::domain::write_repo::{
-    ConversationRepository, is_kick_pending_confirmation, kick_reason, parse_tenant_session_member,
+    ConversationRepository, is_kick_pending_confirmation, kick_reason, parse_app_session_member,
 };
 
 const ONLINE_SESSION_FRESHNESS_SECONDS: i64 = 90;
-/// `KickTenant` 每页 SSCAN 的成员数。
-const KICK_TENANT_SCAN_PAGE: usize = 256;
+/// `KickApp` 每页 SSCAN 的成员数。
+const KICK_APP_SCAN_PAGE: usize = 256;
 /// 请求未带原因时日志里记的原因。连接端收到的始终是类型化的
-/// [`kick_reason::TENANT_UNAVAILABLE`]，与建连拒绝、HTTP 拒绝同一个错误码，客户端据此判断租户不可用；
+/// [`kick_reason::APP_UNAVAILABLE`]，与建连拒绝、HTTP 拒绝同一个错误码，客户端据此判断应用不可用；
 /// 请求里的原因是运维说明，只进日志。
-const KICK_TENANT_DEFAULT_REASON: &str = "TENANT_UNAVAILABLE";
+const KICK_APP_DEFAULT_REASON: &str = "APP_UNAVAILABLE";
 
 /// 点名踢的一台设备。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -42,8 +42,8 @@ pub struct DeviceKick {
 enum KickScope {
     /// 点名踢一台设备：运维踢，或用户踢自己的设备。
     Device,
-    /// 踢整个租户时按在线索引逐台踢。
-    Tenant,
+    /// 踢整个应用时按在线索引逐台踢。
+    App,
 }
 
 impl KickScope {
@@ -51,7 +51,7 @@ impl KickScope {
     fn wire_reason(self) -> &'static str {
         match self {
             Self::Device => kick_reason::DEVICE_KICKED,
-            Self::Tenant => kick_reason::TENANT_UNAVAILABLE,
+            Self::App => kick_reason::APP_UNAVAILABLE,
         }
     }
 
@@ -59,7 +59,7 @@ impl KickScope {
     fn binding_reason(self) -> BindingRevocationReason {
         match self {
             Self::Device => BindingRevocationReason::Kicked,
-            Self::Tenant => BindingRevocationReason::TenantKicked,
+            Self::App => BindingRevocationReason::AppKicked,
         }
     }
 }
@@ -79,7 +79,7 @@ impl<R: ConversationRepository + Send + Sync> UserService<R> {
         }
     }
 
-    /// 接上推送绑定吊销的出口：踢设备、踢租户、吊销身份会话时，吊销被结束的设备的绑定。
+    /// 接上推送绑定吊销的出口：踢设备、踢应用、吊销身份会话时，吊销被结束的设备的绑定。
     pub fn with_binding_revocations(
         mut self,
         sink: Option<Arc<dyn BindingRevocationSink>>,
@@ -94,7 +94,7 @@ impl<R: ConversationRepository + Send + Sync> UserService<R> {
     /// 都属于被踢掉的那次登录；设备之后重新登录登记的绑定不在范围内，吊销送得再晚也不会清掉它。
     fn revoke_device_bindings(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         user_id: &str,
         device_id: &str,
         reason: BindingRevocationReason,
@@ -102,7 +102,7 @@ impl<R: ConversationRepository + Send + Sync> UserService<R> {
         if let Some(sink) = self.binding_revocations.as_ref() {
             let kicked_at_ms = Utc::now().timestamp_millis();
             sink.submit(BindingRevocation::device(
-                tenant_id,
+                app_id,
                 user_id,
                 device_id,
                 reason,
@@ -118,7 +118,7 @@ impl<R: ConversationRepository + Send + Sync> UserService<R> {
     /// 重试会重复提交，吊销可以重复执行。
     ///
     /// - 请求没有点名会话：这次吊销针对该用户的全部登录，凡是还留着的绑定都失效，一次吊销他在
-    ///   本租户下全部设备的绑定。
+    ///   本应用下全部设备的绑定。
     /// - 请求点名了会话：只吊销被这次吊销结束的在线会话所属的设备。已托管的设备没有在线会话，
     ///   这里对不上它属于哪个身份会话，不会被吊销；要覆盖它，推送绑定得先带上身份会话 ID。
     ///
@@ -126,7 +126,7 @@ impl<R: ConversationRepository + Send + Sync> UserService<R> {
     /// 之后重新登录登记的绑定不受影响。请求没带截止时刻时退到收到请求的时刻 `received_at_ms`。
     async fn revoke_bindings_of_identity_sessions(
         &self,
-        tenant: &str,
+        app: &str,
         user: &UserId,
         sessions: &[String],
         cutoff_ms: i64,
@@ -142,7 +142,7 @@ impl<R: ConversationRepository + Send + Sync> UserService<R> {
         };
         if sessions.is_empty() {
             sink.submit(BindingRevocation::all_devices(
-                tenant,
+                app,
                 user.as_str(),
                 BindingRevocationReason::IdentityRevoked,
                 registered_before_ms,
@@ -151,7 +151,7 @@ impl<R: ConversationRepository + Send + Sync> UserService<R> {
         }
         let live = self
             .conversation_repository
-            .get_user_connections(tenant, user)
+            .get_user_connections(app, user)
             .await?;
         let mut devices: Vec<&str> = live
             .iter()
@@ -163,7 +163,7 @@ impl<R: ConversationRepository + Send + Sync> UserService<R> {
         devices.dedup();
         for device_id in devices {
             sink.submit(BindingRevocation::device(
-                tenant,
+                app,
                 user.as_str(),
                 device_id,
                 BindingRevocationReason::IdentityRevoked,
@@ -174,7 +174,7 @@ impl<R: ConversationRepository + Send + Sync> UserService<R> {
     }
 
     /// 查询用户在线状态
-    pub async fn get_user_presence(&self, tenant_id: &str, user_id: &str) -> Result<UserPresence> {
+    pub async fn get_user_presence(&self, app_id: &str, user_id: &str) -> Result<UserPresence> {
         // 获取用户的所有会话
         let user_id_vo = UserId::new(user_id.to_string()).map_err(|e| {
             flare_err!(
@@ -184,7 +184,7 @@ impl<R: ConversationRepository + Send + Sync> UserService<R> {
         })?;
         let sessions = self
             .conversation_repository
-            .get_user_connections(tenant_id, &user_id_vo)
+            .get_user_connections(app_id, &user_id_vo)
             .await
             .map_err(|e| {
                 map_infra_error(
@@ -222,7 +222,7 @@ impl<R: ConversationRepository + Send + Sync> UserService<R> {
     /// 批量查询在线状态
     pub async fn batch_get_user_presence(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         user_ids: &[String],
     ) -> Result<std::collections::HashMap<String, UserPresence>> {
         if user_ids.is_empty() {
@@ -239,7 +239,7 @@ impl<R: ConversationRepository + Send + Sync> UserService<R> {
         let mut presences = std::collections::HashMap::new();
 
         for user_id in user_ids {
-            match self.get_user_presence(tenant_id, user_id).await {
+            match self.get_user_presence(app_id, user_id).await {
                 Ok(presence) => {
                     presences.insert(user_id.clone(), presence);
                 }
@@ -254,14 +254,14 @@ impl<R: ConversationRepository + Send + Sync> UserService<R> {
 
     pub async fn list_user_devices(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         user_id: String,
     ) -> Result<Vec<Connection>> {
         let user_id_vo = crate::domain::aggregate::UserId::new(user_id)
             .map_err(|e| flare_im_server_runtime::error::FlareError::system((e).to_string()))?;
         let sessions = self
             .conversation_repository
-            .get_user_connections(tenant_id, &user_id_vo)
+            .get_user_connections(app_id, &user_id_vo)
             .await?;
         let now = Utc::now();
         let sessions = sessions
@@ -280,7 +280,7 @@ impl<R: ConversationRepository + Send + Sync> UserService<R> {
     #[allow(clippy::too_many_arguments)]
     pub async fn revoke_identity_sessions(
         &self,
-        tenant: &str,
+        app: &str,
         user: &str,
         sessions: &[String],
         cutoff_ms: i64,
@@ -293,7 +293,7 @@ impl<R: ConversationRepository + Send + Sync> UserService<R> {
             flare_im_server_runtime::error::FlareError::system(error.to_string())
         })?;
         self.revoke_bindings_of_identity_sessions(
-            tenant,
+            app,
             &user,
             sessions,
             cutoff_ms,
@@ -302,7 +302,7 @@ impl<R: ConversationRepository + Send + Sync> UserService<R> {
         .await?;
         self.conversation_repository
             .revoke_identity_sessions(
-                tenant,
+                app,
                 &user,
                 sessions,
                 cutoff_ms,
@@ -317,8 +317,8 @@ impl<R: ConversationRepository + Send + Sync> UserService<R> {
     /// 里的原因只进日志。被踢设备的推送绑定一并吊销，设备当时不在线也一样。
     ///
     /// 返回 `false`：同设备的新连接在移除之前接替了它，设备仍然在线，没有被踢。
-    pub async fn kick_device(&self, target: &DeviceKick, expected_tenant_id: &str) -> Result<bool> {
-        self.kick_device_because(target, expected_tenant_id, KickScope::Device)
+    pub async fn kick_device(&self, target: &DeviceKick, expected_app_id: &str) -> Result<bool> {
+        self.kick_device_because(target, expected_app_id, KickScope::Device)
             .await
     }
 
@@ -326,7 +326,7 @@ impl<R: ConversationRepository + Send + Sync> UserService<R> {
     async fn kick_device_because(
         &self,
         target: &DeviceKick,
-        expected_tenant_id: &str,
+        expected_app_id: &str,
         scope: KickScope,
     ) -> Result<bool> {
         let wire_reason = scope.wire_reason();
@@ -341,20 +341,20 @@ impl<R: ConversationRepository + Send + Sync> UserService<R> {
             .map_err(|e| flare_im_server_runtime::error::FlareError::system((e).to_string()))?;
         let session = self
             .conversation_repository
-            .get_connection_by_device(expected_tenant_id, &user_vo, &device_vo)
+            .get_connection_by_device(expected_app_id, &user_vo, &device_vo)
             .await?;
 
         if let Some(session) = session {
-            if session.tenant_id() != expected_tenant_id {
+            if session.app_id() != expected_app_id {
                 return Err(flare_err!(
                     ErrorCode::PermissionDenied,
-                    "device tenant does not match control identity"
+                    "device app does not match control identity"
                 ));
             }
             // 删除会话
             let physical = match self
                 .conversation_repository
-                .remove_connection_for_kick(expected_tenant_id, session.id(), &user_vo, wire_reason)
+                .remove_connection_for_kick(expected_app_id, session.id(), &user_vo, wire_reason)
                 .await
             {
                 Ok(physical) => physical,
@@ -363,7 +363,7 @@ impl<R: ConversationRepository + Send + Sync> UserService<R> {
                     // 这里，绑定现在就吊销。其余失败会话还在，绑定不动。
                     if is_kick_pending_confirmation(&error) {
                         self.revoke_device_bindings(
-                            expected_tenant_id,
+                            expected_app_id,
                             user_id,
                             device_id,
                             binding_reason,
@@ -377,7 +377,7 @@ impl<R: ConversationRepository + Send + Sync> UserService<R> {
                 return Ok(false);
             };
             // 被踢的设备可能根本收不到踢线通知（不在线、连接半死），不会自己吊销绑定。
-            self.revoke_device_bindings(expected_tenant_id, user_id, device_id, binding_reason);
+            self.revoke_device_bindings(expected_app_id, user_id, device_id, binding_reason);
 
             info!(
                 user_id = %user_id,
@@ -392,27 +392,27 @@ impl<R: ConversationRepository + Send + Sync> UserService<R> {
         } else {
             // 点名踢的设备没有在线会话（已托管、已断开）：它收不到踢线，推送却还在往它的绑定上发，
             // 这正是踢它要止住的。绑定照样吊销，调用方拿到的仍是「设备不存在」。
-            // 踢租户时走到这里的是只剩索引的陈旧成员，不是谁点名要踢的设备，不吊销。
+            // 踢应用时走到这里的是只剩索引的陈旧成员，不是谁点名要踢的设备，不吊销。
             if scope == KickScope::Device {
-                self.revoke_device_bindings(expected_tenant_id, user_id, device_id, binding_reason);
+                self.revoke_device_bindings(expected_app_id, user_id, device_id, binding_reason);
             }
             Err(flare_err!(ErrorCode::UserNotFound, "device not found"))
         }
     }
 
-    /// 踢出整个租户：按 `tenant:sessions:{tenant}` 索引分页 SSCAN，每个成员复用 `kick_device`；
+    /// 踢出整个应用：按 `app:sessions:{app}` 索引分页 SSCAN，每个成员复用 `kick_device`；
     /// 陈旧索引以条件删除清理；只通知旧物理连接，绝不广播踢整个用户。返回踢下线的设备数。
-    pub async fn kick_tenant(&self, tenant_id: &str, reason: &str) -> Result<u32> {
-        let requested_tenant_id = tenant_id;
-        let tenant_id = normalize_tenant_id(requested_tenant_id);
-        if !is_valid_tenant_id(&tenant_id) {
+    pub async fn kick_app(&self, app_id: &str, reason: &str) -> Result<u32> {
+        let requested_app_id = app_id;
+        let app_id = normalize_app_id(requested_app_id);
+        if !is_valid_app_id(&app_id) {
             return Err(flare_err!(
                 ErrorCode::InvalidParameter,
-                format!("invalid tenant_id: {}", requested_tenant_id)
+                format!("invalid app_id: {}", requested_app_id)
             ));
         }
         let reason = match reason.trim() {
-            "" => KICK_TENANT_DEFAULT_REASON,
+            "" => KICK_APP_DEFAULT_REASON,
             reason => reason,
         };
 
@@ -423,13 +423,13 @@ impl<R: ConversationRepository + Send + Sync> UserService<R> {
         loop {
             let (next, members) = self
                 .conversation_repository
-                .scan_tenant_sessions(&tenant_id, cursor, KICK_TENANT_SCAN_PAGE)
+                .scan_app_sessions(&app_id, cursor, KICK_APP_SCAN_PAGE)
                 .await?;
             for member in members {
-                let Some((user_id, device_id)) = parse_tenant_session_member(&member) else {
-                    warn!(tenant_id = %tenant_id, member = %member, "malformed tenant session member; dropping");
+                let Some((user_id, device_id)) = parse_app_session_member(&member) else {
+                    warn!(app_id = %app_id, member = %member, "malformed app session member; dropping");
                     self.conversation_repository
-                        .unindex_tenant_session(&tenant_id, &member)
+                        .unindex_app_session(&app_id, &member)
                         .await?;
                     continue;
                 };
@@ -440,8 +440,8 @@ impl<R: ConversationRepository + Send + Sync> UserService<R> {
                             device_id: device_id.to_string(),
                             reason: reason.to_string(),
                         },
-                        &tenant_id,
-                        KickScope::Tenant,
+                        &app_id,
+                        KickScope::App,
                     )
                     .await
                 {
@@ -453,12 +453,12 @@ impl<R: ConversationRepository + Send + Sync> UserService<R> {
                         // 会话已经过期 / 被别处删掉，只剩索引成员。
                         stale = stale.saturating_add(1);
                         self.conversation_repository
-                            .unindex_tenant_session(&tenant_id, &member)
+                            .unindex_app_session(&app_id, &member)
                             .await?;
                     }
                     Err(error) => {
                         failed = failed.saturating_add(1);
-                        warn!(tenant_id = %tenant_id, member = %member, %error, "kick device failed; continuing");
+                        warn!(app_id = %app_id, member = %member, %error, "kick device failed; continuing");
                     }
                 }
             }
@@ -469,17 +469,17 @@ impl<R: ConversationRepository + Send + Sync> UserService<R> {
         }
 
         info!(
-            tenant_id = %tenant_id,
+            app_id = %app_id,
             reason = %loggable_reason(reason),
             kicked,
             stale,
             failed,
-            "tenant kicked"
+            "app kicked"
         );
         if failed > 0 {
             return Err(flare_err!(
                 ErrorCode::ServiceUnavailable,
-                "tenant kick incomplete"
+                "app kick incomplete"
             ));
         }
         Ok(kicked)
@@ -487,7 +487,7 @@ impl<R: ConversationRepository + Send + Sync> UserService<R> {
 
     pub async fn get_device(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         user_id: &str,
         device_id: &str,
     ) -> Result<Connection> {
@@ -497,7 +497,7 @@ impl<R: ConversationRepository + Send + Sync> UserService<R> {
             .map_err(|e| flare_im_server_runtime::error::FlareError::system((e).to_string()))?;
         let session = self
             .conversation_repository
-            .get_connection_by_device(tenant_id, &user_id_vo, &device_vo)
+            .get_connection_by_device(app_id, &user_id_vo, &device_vo)
             .await?;
 
         session.ok_or_else(|| flare_err!(ErrorCode::InvalidParameter, "device not found"))

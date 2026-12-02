@@ -17,7 +17,7 @@ use flare_grpc_proto::storage::{
 };
 use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::service_names::{CONVERSATION, STORAGE_READER, get_service_name};
-use flare_im_core_contracts::tenant::normalize_optional_tenant_id;
+use flare_im_core_contracts::app::normalize_optional_app_id;
 use flare_im_core_service_kit::config::FlareAppConfig;
 #[cfg(test)]
 use flare_im_core_service_kit::config::ServiceRuntimeConfig;
@@ -199,19 +199,19 @@ impl GrpcSyncAdapters {
             })
     }
 
-    /// 会话版本索引键的租户：缺租户时报错，不读租户 "0" 的键（显式的 "0" 照常）。
-    fn tenant_id(ctx: &Ctx) -> Result<String, FlareError> {
-        normalize_optional_tenant_id(ctx.tenant_id()).ok_or_else(|| {
+    /// 会话版本索引键的应用：缺应用时报错，不读应用 "0" 的键（显式的 "0" 照常）。
+    fn app_id(ctx: &Ctx) -> Result<String, FlareError> {
+        normalize_optional_app_id(ctx.app_id()).ok_or_else(|| {
             ErrorBuilder::new(
                 ErrorCode::InvalidParameter,
-                "tenant required for the conversation version index",
+                "app required for the conversation version index",
             )
             .build_error()
         })
     }
 
-    fn conversation_sync_state_key(tenant_id: &str, conversation_id: &str) -> String {
-        format!("sync:conversation:{tenant_id}:{conversation_id}:state")
+    fn conversation_sync_state_key(app_id: &str, conversation_id: &str) -> String {
+        format!("sync:conversation:{app_id}:{conversation_id}:state")
     }
 
     fn normalized_known_conversation_versions(known: &[(String, u64)]) -> Vec<(String, u64)> {
@@ -644,11 +644,11 @@ impl ConversationVersionIndexPort for GrpcSyncAdapters {
             return Ok(Vec::new());
         };
 
-        let tenant_id = Self::tenant_id(ctx)?;
+        let app_id = Self::app_id(ctx)?;
         let mut pipe = redis::pipe();
         for (conversation_id, _) in &known {
             pipe.cmd("HGETALL").arg(Self::conversation_sync_state_key(
-                &tenant_id,
+                &app_id,
                 conversation_id,
             ));
         }
@@ -656,7 +656,7 @@ impl ConversationVersionIndexPort for GrpcSyncAdapters {
         let states: Vec<HashMap<String, String>> =
             pipe.query_async(&mut conn).await.map_err(|err| {
                 FlareError::system(format!(
-                    "Redis conversation version index diff failed tenant_id={tenant_id} conversation_count={}: {err}",
+                    "Redis conversation version index diff failed app_id={app_id} conversation_count={}: {err}",
                     known.len()
                 ))
             })?;
@@ -680,18 +680,18 @@ mod tests {
     use flare_im_server_runtime::Context;
     use std::sync::Arc;
 
-    /// 缺租户的读不再落到租户 "0" 的会话版本键（W11-T）；显式租户 "0" 照常。
+    /// 缺应用的读不再落到应用 "0" 的会话版本键（W11-T）；显式应用 "0" 照常。
     #[test]
-    fn version_index_tenant_must_come_from_the_context() {
+    fn version_index_app_must_come_from_the_context() {
         for missing in [
             Context::with_request_id("req"),
-            Context::with_request_id("req").with_tenant_id(" "),
+            Context::with_request_id("req").with_app_id(" "),
         ] {
             let ctx: Ctx = Arc::new(missing);
-            assert!(GrpcSyncAdapters::tenant_id(&ctx).is_err());
+            assert!(GrpcSyncAdapters::app_id(&ctx).is_err());
         }
-        let zero: Ctx = Arc::new(Context::with_request_id("req").with_tenant_id("0"));
-        assert_eq!(GrpcSyncAdapters::tenant_id(&zero).unwrap(), "0");
+        let zero: Ctx = Arc::new(Context::with_request_id("req").with_app_id("0"));
+        assert_eq!(GrpcSyncAdapters::app_id(&zero).unwrap(), "0");
     }
 
     /// 客户端的通知设置补丁原样翻成会话服务的部分更新；坏载荷报参数错误。

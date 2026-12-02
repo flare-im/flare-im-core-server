@@ -28,7 +28,7 @@ impl MessageWriteLedgerRepository for RecordingWriteLedgerRepository {
     fn mark_stage<'a>(
         &'a self,
         _ctx: &'a Ctx,
-        _tenant_id: &'a str,
+        _app_id: &'a str,
         message_id: &'a str,
         stage: MessageWriteStage,
         error: Option<&'a str>,
@@ -306,12 +306,12 @@ fn service_with_failing_event_stream() -> TestPersistenceService {
 }
 
 fn test_ctx() -> Ctx {
-    Arc::new(Context::with_request_id("req-event-stream-test").with_tenant_id("tenant-a"))
+    Arc::new(Context::with_request_id("req-event-stream-test").with_app_id("app-a"))
 }
 
 fn prepared_message(message_id: &str, seq: u64) -> PreparedMessage {
     let mut extra = std::collections::HashMap::new();
-    extra.insert("tenant_id".to_string(), "tenant-a".to_string());
+    extra.insert("app_id".to_string(), "app-a".to_string());
     PreparedMessage {
         conversation_id: "conversation-a".to_string(),
         message_id: message_id.to_string(),
@@ -332,7 +332,7 @@ fn prepared_message(message_id: &str, seq: u64) -> PreparedMessage {
 }
 
 fn store_command(
-    tenant: Option<&str>,
+    app: Option<&str>,
     attributes: &[(&str, &str)],
 ) -> crate::application::commands::ProcessStoreMessageCommand {
     let extra = attributes
@@ -350,57 +350,57 @@ fn store_command(
         }),
         sync: false,
         context: None,
-        tenant: tenant.map(|tenant_id| crate::domain::aggregate::TenantContext {
-            tenant_id: tenant_id.to_string(),
+        app: app.map(|app_id| crate::domain::aggregate::AppContext {
+            app_id: app_id.to_string(),
             user_id: None,
         }),
         tags: Default::default(),
-        // 消费者把消息体 attributes 与消息头一起并进 metadata；这里不该再从中取租户。
-        metadata: [("tenant_id".to_string(), "tenant-b".to_string())]
+        // 消费者把消息体 attributes 与消息头一起并进 metadata；这里不该再从中取应用。
+        metadata: [("app_id".to_string(), "app-b".to_string())]
             .into_iter()
             .collect(),
     }
 }
 
-/// 落库租户只取命令租户（消息头），缺失即拒绝，不再兜底成 "0"；消息体里声明的
-/// 租户字段被改成命令租户，事件流与写入台账随之一致（W11-T）。
+/// 落库应用只取命令应用（消息头），缺失即拒绝，不再兜底成 "0"；消息体里声明的
+/// 应用字段被改成命令应用，事件流与写入台账随之一致（W11-T）。
 #[test]
-fn prepare_message_requires_the_command_tenant_and_pins_tenant_attributes() {
+fn prepare_message_requires_the_command_app_and_pins_app_attributes() {
     let service = service_with_failing_event_stream();
-    for tenant in [None, Some(""), Some("  ")] {
+    for app in [None, Some(""), Some("  ")] {
         let error = service
-            .prepare_message(store_command(tenant, &[("tenant_id", "tenant-b")]))
-            .expect_err("a message without a command tenant must not be prepared");
+            .prepare_message(store_command(app, &[("app_id", "app-b")]))
+            .expect_err("a message without a command app must not be prepared");
         assert_eq!(
             error.code(),
             Some(ErrorCode::InvalidParameter),
-            "{tenant:?}"
+            "{app:?}"
         );
     }
 
     let prepared = service
         .prepare_message(store_command(
-            Some("tenant-a"),
-            &[("tenant_id", "tenant-b"), ("x-tenant-id", "tenant-c")],
+            Some("app-a"),
+            &[("app_id", "app-b"), ("x-app-id", "app-c")],
         ))
         .expect("prepares");
-    assert_eq!(prepared.message.extra["tenant_id"], "tenant-a");
-    assert_eq!(prepared.message.extra["x-tenant-id"], "tenant-a");
+    assert_eq!(prepared.message.extra["app_id"], "app-a");
+    assert_eq!(prepared.message.extra["x-app-id"], "app-a");
     let event = build_event_message(&prepared.message).expect("event");
-    assert_eq!(event.tenant_id, "tenant-a");
+    assert_eq!(event.app_id, "app-a");
     assert_eq!(
-        TestPersistenceService::ledger_tenant_id(&prepared).expect("ledger"),
-        "tenant-a"
+        TestPersistenceService::ledger_app_id(&prepared).expect("ledger"),
+        "app-a"
     );
 
     let zero = service
         .prepare_message(store_command(Some("0"), &[]))
-        .expect("explicit tenant 0");
-    assert_eq!(zero.message.extra["tenant_id"], "0");
-    assert!(!zero.message.extra.contains_key("x-tenant-id"));
+        .expect("explicit app 0");
+    assert_eq!(zero.message.extra["app_id"], "0");
+    assert!(!zero.message.extra.contains_key("x-app-id"));
 
     let mut unprepared = prepared.message.clone();
-    unprepared.extra.remove("tenant_id");
+    unprepared.extra.remove("app_id");
     assert!(build_event_message(&unprepared).is_err());
 }
 
@@ -734,7 +734,7 @@ async fn ensure_consistency_retries_event_stream_after_archive_commit() {
         .await
         .expect_err("first attempt should fail at durable event stream append");
     // Archive commit is durable even when the subsequent event stream write fails.
-    assert_eq!(persisted(), [("tenant-a".to_string(), 1)]);
+    assert_eq!(persisted(), [("app-a".to_string(), 1)]);
 
     let retry = service
         .ensure_consistency(&ctx, prepared_message("message-a", 1))
@@ -750,7 +750,7 @@ async fn ensure_consistency_retries_event_stream_after_archive_commit() {
         2,
         "retry must re-enter durable event stream path"
     );
-    assert_eq!(persisted(), [("tenant-a".to_string(), 1)]);
+    assert_eq!(persisted(), [("app-a".to_string(), 1)]);
 }
 
 /// 批量路径：整批落库后第二条 ACK 失败，第三条已经归档，重投时由账本确认。用量仍按
@@ -808,7 +808,7 @@ async fn ensure_batch_consistency_counts_every_persisted_message_when_an_ack_fai
     assert_eq!(batch_calls.load(Ordering::SeqCst), 1);
     assert_eq!(event_count.load(Ordering::SeqCst), 3);
     assert_eq!(ack_attempts.load(Ordering::SeqCst), 2);
-    assert_eq!(persisted(), [("tenant-a".to_string(), 3)]);
+    assert_eq!(persisted(), [("app-a".to_string(), 3)]);
 
     let redelivered = service
         .ensure_batch_consistency(&ctx, batch())
@@ -820,7 +820,7 @@ async fn ensure_batch_consistency_counts_every_persisted_message_when_an_ack_fai
         2,
         "retry re-enters the idempotent event stream"
     );
-    assert_eq!(persisted(), [("tenant-a".to_string(), 3)]);
+    assert_eq!(persisted(), [("app-a".to_string(), 3)]);
 }
 
 #[tokio::test]
@@ -1158,7 +1158,7 @@ async fn a_ledger_duplicate_in_a_batch_is_skipped_without_failing_the_others() {
     assert_eq!(fixture.duplicate_acks.load(Ordering::SeqCst), 1);
     assert_eq!(
         persisted_usage(&fixture.service),
-        [("tenant-a".to_string(), 2)]
+        [("app-a".to_string(), 2)]
     );
     assert_eq!(duplicates_skipped(&fixture.metrics) - before, 1);
 }

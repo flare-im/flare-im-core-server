@@ -24,18 +24,18 @@ Clients never touch a signing secret. `sdk.generate_core_token` is removed from 
 Per `GATEWAY_SPEC.md` the gateway owns no token lifecycle: issue/refresh/revoke are implemented by
 `TokenIssuer` in server-core; the gateway does inbound auth, validation and rate limiting.
 
-- `POST /api/v1/auth/tokens` body `{userId, tenantId?, deviceId?, ttlSecs?}`. Callers: a business backend
-  with `x-app-id` + `x-app-secret` (`FLARE_CORE_API_GATEWAY_AUTH_APP_CREDENTIALS="app:tenant:secret,..."`), or, for
+- `POST /api/v1/auth/tokens` body `{userId, appId?, deviceId?, ttlSecs?}`. Callers: a business backend
+  with `x-app-id` + `x-app-secret` (`FLARE_CORE_API_GATEWAY_AUTH_APP_CREDENTIALS="app_id:secret,..."`), or, for
   local development only, a gateway started with `FLARE_CORE_API_GATEWAY_AUTH_DEV_ISSUE=true` (default false,
   loud startup warning; with `FLARE_CORE_ENV=production` the gateway refuses to start).
-  Response `{token, expiresAt, userId, tenantId?, deviceId?}`.
-  The credential owns `tenantId`: omission uses its configured tenant; a mismatched or empty value
-  returns 403 even with dev issuance enabled. Duplicate app IDs, empty tenants and old two-field
-  credentials are rejected at startup. Secrets must contain at least 16 bytes.
+  Response `{token, expiresAt, userId, appId?, deviceId?}`.
+  The credential owns `appId`: omission uses its configured app; a mismatched or empty value
+  returns 403 even with dev issuance enabled. Duplicate app IDs, empty app IDs and entries that are not
+  `app_id:secret` are rejected at startup. Secrets must contain at least 16 bytes.
 - `POST /api/v1/auth/tokens/refresh` with `Authorization: Bearer <current token>`. Signature and issuer must
   verify; `exp` may be past by at most `AUTH_REFRESH_GRACE_SECS` (default 7 days); with a token store the old
-  `jti` must not be revoked and is revoked after rotation. The new token keeps `sub/tenant_id/device_id`.
-  Neither a request-body tenant nor an `x-tenant-id` header changes the refresh token's signed tenant.
+  `jti` must not be revoked and is revoked after rotation. The new token keeps `sub/app_id/device_id`.
+  Neither a request-body app nor an `x-app-id` header changes the refresh token's signed app.
 - In `http_hook` auth mode both calls are forwarded to `AUTH_HOOK_ISSUE_URL` with the hook secret header;
   without that URL the endpoints answer `501 TOKEN_ISSUE_DELEGATED`.
 
@@ -69,7 +69,7 @@ via `build_token_validator(&auth, token_service, trusted_issuers)`.
 | **Hybrid (core-local + third-party fallback)** | `AUTH_MODE=core_jwt` + `AUTH_HOOK_URL` | `ChainedTokenValidator`: local first (core JWT + trusted issuers, zero network for tokens it recognizes), falling back to the hook only for tokens it cannot validate locally (third-party opaque tokens). One deployment validates its own tokens AND third-party tokens. |
 
 **Validation hook contract**: `POST {AUTH_HOOK_URL}` with header `{AUTH_HOOK_SECRET_HEADER}` →
-`{ "active", "userId", "tenantId?", "deviceId?", "appId?", "expiresAt?", "scopes", "metadata" }`.
+`{ "active", "userId", "appId?", "deviceId?", "appId?", "expiresAt?", "scopes", "metadata" }`.
 `active=false`/401/403 → reject; 5xx/timeout → `ProviderUnavailable` (retryable, never a permanent reject).
 
 **Refresh tokens**: `core_jwt` issues a short access token + a long refresh token (`token_use=refresh`,

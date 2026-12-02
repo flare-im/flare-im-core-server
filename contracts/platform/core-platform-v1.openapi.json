@@ -219,7 +219,7 @@
                   "INVALID_REQUEST",
                   "API_KEY_UNAUTHENTICATED",
                   "API_KEY_FORBIDDEN",
-                  "TENANT_INACTIVE",
+                  "APP_INACTIVE",
                   "NOT_FOUND",
                   "METHOD_NOT_ALLOWED",
                   "PLATFORM_RATE_LIMITED",

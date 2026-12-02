@@ -16,5 +16,5 @@ pub trait PushEnqueuePort: Send + Sync {
 /// 推送任务粗粒度状态读取端口。
 #[async_trait::async_trait]
 pub trait PushTaskStatusPort: Send + Sync {
-    async fn get_task_status(&self, tenant_id: &str, task_id: &str) -> Result<Option<String>>;
+    async fn get_task_status(&self, app_id: &str, task_id: &str) -> Result<Option<String>>;
 }

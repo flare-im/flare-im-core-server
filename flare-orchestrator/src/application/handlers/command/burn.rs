@@ -3,7 +3,7 @@
 use crate::application::commands::BurnDueMessagesCommand;
 use crate::application::handlers::command::build_burned_event;
 use flare_im_core_contracts::Ctx;
-use flare_im_core_contracts::tenant::normalize_optional_tenant_id;
+use flare_im_core_contracts::app::normalize_optional_app_id;
 use flare_im_server_runtime::error::Result;
 use flare_proto::common::Event;
 use std::sync::Arc;
@@ -13,7 +13,7 @@ use super::EventHandler;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BurnDueMessage {
-    pub tenant_id: String,
+    pub app_id: String,
     pub conversation_id: String,
     pub message_id: String,
     pub reader_id: Option<String>,
@@ -24,7 +24,7 @@ pub trait BurnDueMessageRepository: Send + Sync {
     async fn scan_due_burn_messages(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         now: i64,
         limit: i64,
     ) -> Result<Vec<BurnDueMessage>>;
@@ -72,13 +72,13 @@ where
     ) -> Result<BurnWorkerBatchResult> {
         let limit = cmd.limit.clamp(1, 1000);
         info!(
-            tenant_id = %cmd.tenant_id,
+            app_id = %cmd.app_id,
             now = cmd.now,
             limit,
             "burn worker batch started"
         );
         debug!(
-            tenant_id = %cmd.tenant_id,
+            app_id = %cmd.app_id,
             burn_status = "BurnPending",
             burn_at_lte = cmd.now,
             limit,
@@ -87,7 +87,7 @@ where
 
         let due_messages = self
             .repo
-            .scan_due_burn_messages(ctx, &cmd.tenant_id, cmd.now, limit)
+            .scan_due_burn_messages(ctx, &cmd.app_id, cmd.now, limit)
             .await
             .map_err(|err| {
                 error!(error = ?err, "burn worker scan failed");
@@ -101,21 +101,21 @@ where
         };
 
         for due in due_messages {
-            // 焚毁事件本身不带租户，下游（seq 分配、落库、推送）只按上下文的租户处理，所以每条
-            // 都在该行自己的租户下发布，不沿用批次上下文的租户（定时任务的根上下文没有租户，
-            // 也可能与行的租户不同）。行里没有租户就不发布，计为失败，不借批次的租户兜底。
-            let Some(tenant_id) = normalize_optional_tenant_id(Some(due.tenant_id.as_str())) else {
+            // 焚毁事件本身不带应用，下游（seq 分配、落库、推送）只按上下文的应用处理，所以每条
+            // 都在该行自己的应用下发布，不沿用批次上下文的应用（定时任务的根上下文没有应用，
+            // 也可能与行的应用不同）。行里没有应用就不发布，计为失败，不借批次的应用兜底。
+            let Some(app_id) = normalize_optional_app_id(Some(due.app_id.as_str())) else {
                 result.failed += 1;
                 warn!(
                     conversation_id = %due.conversation_id,
                     message_id = %due.message_id,
-                    "burn worker item has no tenant; not published"
+                    "burn worker item has no app; not published"
                 );
                 continue;
             };
-            let item_ctx: Ctx = Arc::new(ctx.with_tenant_id(&tenant_id));
+            let item_ctx: Ctx = Arc::new(ctx.with_app_id(&app_id));
             let event = build_burned_event(
-                &tenant_id,
+                &app_id,
                 &due.conversation_id,
                 &due.message_id,
                 due.reader_id.as_deref(),
@@ -128,7 +128,7 @@ where
                     result.failed += 1;
                     warn!(
                         error = ?err,
-                        tenant_id = %due.tenant_id,
+                        app_id = %due.app_id,
                         conversation_id = %due.conversation_id,
                         message_id = %due.message_id,
                         "burn worker item failed"
@@ -138,7 +138,7 @@ where
         }
 
         info!(
-            tenant_id = %cmd.tenant_id,
+            app_id = %cmd.app_id,
             scanned = result.scanned,
             succeeded = result.succeeded,
             failed = result.failed,
@@ -160,27 +160,27 @@ mod tests {
         async fn scan_due_burn_messages(
             &self,
             _ctx: &Ctx,
-            tenant_id: &str,
+            app_id: &str,
             _now: i64,
             _limit: i64,
         ) -> Result<Vec<BurnDueMessage>> {
             Ok(vec![
                 BurnDueMessage {
-                    tenant_id: tenant_id.to_string(),
+                    app_id: app_id.to_string(),
                     conversation_id: "c1".to_string(),
                     message_id: "m1".to_string(),
                     reader_id: Some("u1".to_string()),
                     burn_at: 10,
                 },
                 BurnDueMessage {
-                    tenant_id: tenant_id.to_string(),
+                    app_id: app_id.to_string(),
                     conversation_id: "c1".to_string(),
                     message_id: "fail".to_string(),
                     reader_id: Some("u1".to_string()),
                     burn_at: 11,
                 },
                 BurnDueMessage {
-                    tenant_id: tenant_id.to_string(),
+                    app_id: app_id.to_string(),
                     conversation_id: "c1".to_string(),
                     message_id: "m2".to_string(),
                     reader_id: Some("u1".to_string()),
@@ -227,7 +227,7 @@ mod tests {
             .run_due_batch(
                 &ctx,
                 BurnDueMessagesCommand {
-                    tenant_id: "t1".to_string(),
+                    app_id: "t1".to_string(),
                     now: 20,
                     limit: 100,
                 },
@@ -240,14 +240,14 @@ mod tests {
         assert_eq!(result.failed, 1);
     }
 
-    /// 扫出来的每一行按自己的 `tenant_id` 发布：事件本身不带租户，下游只看上下文的租户。
+    /// 扫出来的每一行按自己的 `app_id` 发布：事件本身不带应用，下游只看上下文的应用。
     struct RowsRepo(Vec<BurnDueMessage>);
 
     impl BurnDueMessageRepository for RowsRepo {
         async fn scan_due_burn_messages(
             &self,
             _ctx: &Ctx,
-            _tenant_id: &str,
+            _app_id: &str,
             _now: i64,
             _limit: i64,
         ) -> Result<Vec<BurnDueMessage>> {
@@ -255,13 +255,13 @@ mod tests {
         }
     }
 
-    /// 记下每次发布时上下文里的租户与请求号。
+    /// 记下每次发布时上下文里的应用与请求号。
     #[derive(Default)]
-    struct TenantSink {
+    struct AppSink {
         seen: Mutex<Vec<(String, Option<String>, String)>>,
     }
 
-    impl BurnEventSink for TenantSink {
+    impl BurnEventSink for AppSink {
         async fn publish_burn_event(&self, ctx: &Ctx, event: Event) -> Result<()> {
             let message_id = match event.payload.as_ref() {
                 Some(flare_proto::common::event::Payload::RetentionExpired(b)) => {
@@ -271,16 +271,16 @@ mod tests {
             };
             self.seen.lock().unwrap().push((
                 message_id,
-                ctx.tenant_id().map(str::to_string),
+                ctx.app_id().map(str::to_string),
                 ctx.request_id().to_string(),
             ));
             Ok(())
         }
     }
 
-    fn due(tenant_id: &str, message_id: &str) -> BurnDueMessage {
+    fn due(app_id: &str, message_id: &str) -> BurnDueMessage {
         BurnDueMessage {
-            tenant_id: tenant_id.to_string(),
+            app_id: app_id.to_string(),
             conversation_id: "c1".to_string(),
             message_id: message_id.to_string(),
             reader_id: Some("u1".to_string()),
@@ -288,16 +288,16 @@ mod tests {
         }
     }
 
-    /// 批次上下文可能不带租户（定时任务的根上下文），也可能是别的租户：每条事件都要在该行
-    /// 自己的租户下发布；以前直接用批次上下文，事件落到上下文的租户或因缺租户被拒。
-    /// 行里没有租户时不发布、计为失败，不借批次上下文的租户。
+    /// 批次上下文可能不带应用（定时任务的根上下文），也可能是别的应用：每条事件都要在该行
+    /// 自己的应用下发布；以前直接用批次上下文，事件落到上下文的应用或因缺应用被拒。
+    /// 行里没有应用时不发布、计为失败，不借批次上下文的应用。
     #[tokio::test]
-    async fn each_item_is_published_under_its_own_tenant() {
-        let sink = Arc::new(TenantSink::default());
+    async fn each_item_is_published_under_its_own_app() {
+        let sink = Arc::new(AppSink::default());
         let worker = MessageBurnWorker::new(
             Arc::new(RowsRepo(vec![
-                due("tenant-a", "m-a"),
-                due("tenant-b", "m-b"),
+                due("app-a", "m-a"),
+                due("app-b", "m-b"),
                 due(" ", "m-blank"),
                 due("0", "m-zero"),
             ])),
@@ -306,7 +306,7 @@ mod tests {
 
         for ctx in [
             Arc::new(Context::with_request_id("burn-req")),
-            Arc::new(Context::with_request_id("burn-req").with_tenant_id("tenant-other")),
+            Arc::new(Context::with_request_id("burn-req").with_app_id("app-other")),
         ] {
             sink.seen.lock().unwrap().clear();
             let ctx: Ctx = ctx;
@@ -314,7 +314,7 @@ mod tests {
                 .run_due_batch(
                     &ctx,
                     BurnDueMessagesCommand {
-                        tenant_id: "tenant-a".to_string(),
+                        app_id: "app-a".to_string(),
                         now: 20,
                         limit: 100,
                     },
@@ -331,12 +331,12 @@ mod tests {
                 vec![
                     (
                         "m-a".to_string(),
-                        Some("tenant-a".to_string()),
+                        Some("app-a".to_string()),
                         "burn-req".to_string()
                     ),
                     (
                         "m-b".to_string(),
-                        Some("tenant-b".to_string()),
+                        Some("app-b".to_string()),
                         "burn-req".to_string()
                     ),
                     (

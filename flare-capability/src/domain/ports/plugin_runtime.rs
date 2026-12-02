@@ -2,7 +2,7 @@
 use flare_im_core_capability_core::plugin::data::DataRequest;
 use serde_json::Value;
 
-use crate::domain::aggregate::plugin::{PluginDeploymentRecord, TenantDelivery};
+use crate::domain::aggregate::plugin::{PluginDeploymentRecord, AppDelivery};
 
 /// What a deployment says about itself. An identity check, not attestation: only the operator's
 /// registration binds an artifact to an address.
@@ -50,11 +50,11 @@ pub trait PluginRuntimeGateway: Send + Sync {
         deployment: &PluginDeploymentRecord,
     ) -> Result<RuntimeInspection, RuntimeFailure>;
 
-    /// Delivers one tenant state under Core's ticket for it.
+    /// Delivers one app state under Core's ticket for it.
     async fn apply(
         &self,
         deployment: &PluginDeploymentRecord,
-        delivery: &TenantDelivery,
+        delivery: &AppDelivery,
         ticket: &str,
     ) -> Result<RuntimeAck, RuntimeFailure>;
 

@@ -4,7 +4,6 @@ use flare_im_server_runtime::grpc::middleware::signed_context::SIGNED_CONTEXT_HE
 use flare_im_server_runtime_base::context::keys;
 use serde::Serialize;
 
-pub const APP_ID_HEADER: &str = "x-app-id";
 pub const AUDIT_REASON_HEADER: &str = "x-audit-reason";
 pub const IDEMPOTENCY_KEY_HEADER: &str = "idempotency-key";
 /// `x-audit-reason` 的长度上限（字节，按解码后的 UTF-8 计）。
@@ -130,7 +129,7 @@ pub struct AdminOrganizationPolicyDescriptor {
 pub struct AdminDataResidencyPolicyDescriptor {
     pub status: EnterprisePolicyStatus,
     pub authority: EnterprisePolicyAuthority,
-    pub tenant_routing_key: String,
+    pub app_routing_key: String,
     pub protected_operations: Vec<EnterpriseProtectedOperation>,
 }
 
@@ -149,7 +148,7 @@ pub struct AdminRetentionLegalPolicyDescriptor {
 #[serde(rename_all = "snake_case")]
 pub enum EnterprisePolicyAuthority {
     BusinessAdminIdentityProvider,
-    TenantRegionPolicyProvider,
+    AppRegionPolicyProvider,
     EnterpriseRetentionPolicyProvider,
 }
 
@@ -165,7 +164,7 @@ pub enum OrganizationRoleSource {
 pub enum EnterpriseProtectedOperation {
     AdminMessageExport,
     CapabilityPolicyMutation,
-    TenantPolicyMutation,
+    AppPolicyMutation,
     MessageStorageQuery,
     MessageExport,
     MediaObjectAccess,
@@ -197,7 +196,7 @@ pub fn build_admin_capabilities() -> AdminCapabilitiesResponse {
         },
         endpoints: [
             gateway_media_message_endpoints(),
-            tenant_plugin_hook_endpoints(),
+            app_plugin_hook_endpoints(),
         ]
         .into_iter()
         .flatten()
@@ -212,13 +211,13 @@ pub fn build_admin_capabilities() -> AdminCapabilitiesResponse {
             protected_operations: vec![
                 EnterpriseProtectedOperation::AdminMessageExport,
                 EnterpriseProtectedOperation::CapabilityPolicyMutation,
-                EnterpriseProtectedOperation::TenantPolicyMutation,
+                EnterpriseProtectedOperation::AppPolicyMutation,
             ],
         },
         data_residency_policy: AdminDataResidencyPolicyDescriptor {
             status: EnterprisePolicyStatus::ExternalPolicyRequired,
-            authority: EnterprisePolicyAuthority::TenantRegionPolicyProvider,
-            tenant_routing_key: keys::TENANT_ID.to_string(),
+            authority: EnterprisePolicyAuthority::AppRegionPolicyProvider,
+            app_routing_key: keys::APP_ID.to_string(),
             protected_operations: vec![
                 EnterpriseProtectedOperation::MessageStorageQuery,
                 EnterpriseProtectedOperation::MessageExport,
@@ -354,9 +353,9 @@ fn gateway_media_message_endpoints() -> Vec<AdminEndpointDescriptor> {
     ]
 }
 
-fn tenant_plugin_hook_endpoints() -> Vec<AdminEndpointDescriptor> {
+fn app_plugin_hook_endpoints() -> Vec<AdminEndpointDescriptor> {
     vec![
-        // ADM-01：租户只取自 Staff 上下文，下游（Conversation / Online / Capability）按签名再验一次。
+        // ADM-01：应用只取自 Staff 上下文，下游（Conversation / Online / Capability）按签名再验一次。
         admin_endpoint("/api/v1/admin/conversations"),
         admin_endpoint("/api/v1/admin/conversations/{conversation_id}"),
         admin_endpoint("/api/v1/admin/conversations/{conversation_id}/participants"),
@@ -368,11 +367,11 @@ fn tenant_plugin_hook_endpoints() -> Vec<AdminEndpointDescriptor> {
             "POST",
             "/api/v1/admin/users/{user_id}/devices/{device_id}/kick",
         ),
-        admin_write_endpoint("POST", "/api/v1/admin/tenant/kick-all"),
-        admin_endpoint("/api/v1/admin/tenant/runtime"),
+        admin_write_endpoint("POST", "/api/v1/admin/app/kick-all"),
+        admin_endpoint("/api/v1/admin/app/runtime"),
         admin_endpoint("/api/v1/admin/capabilities/catalog"),
-        admin_endpoint("/api/v1/admin/capabilities/tenant"),
-        admin_write_endpoint("PUT", "/api/v1/admin/capabilities/tenant/{capability_id}"),
+        admin_endpoint("/api/v1/admin/capabilities/app"),
+        admin_write_endpoint("PUT", "/api/v1/admin/capabilities/app/{capability_id}"),
         admin_endpoint("/api/v1/admin/plugins"),
         admin_endpoint("/api/v1/admin/hooks"),
         admin_write_endpoint("POST", "/api/v1/admin/hooks"),

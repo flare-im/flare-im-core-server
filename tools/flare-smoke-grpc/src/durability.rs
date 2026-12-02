@@ -30,22 +30,22 @@ pub const END_TRANSACTION: &str = "ROLLBACK";
 pub const SESSION_READ_ONLY: &str = "SELECT current_setting('default_transaction_read_only')";
 pub const TRANSACTION_READ_ONLY: &str = "SELECT current_setting('transaction_read_only')";
 pub const MESSAGE_ROWS: &str = "SELECT COUNT(*)::BIGINT FROM messages \
-     WHERE tenant_id = $1 AND server_id = $2 AND conversation_id = $3 \
+     WHERE app_id = $1 AND server_id = $2 AND conversation_id = $3 \
        AND sender_id = $4 AND seq = $5";
 pub const LEDGER_STATE: &str = "SELECT write_state FROM message_write_ledger \
-     WHERE tenant_id = $1 AND server_id = $2";
+     WHERE app_id = $1 AND server_id = $2";
 /// 收发双方各自在会话列表里看到的会话 seq，与 Core 会话列表同口径
 /// （flare-conversation `postgres_repository.rs` 的用户会话查询）：会话未删除、成员未删除，
 /// seq 取 `GREATEST(conversations.last_message_seq, 该成员可见范围内 messages 的最大 seq)`。
-/// 不能只看 `conversations.last_message_seq`：它由会话服务的消息事件消费者按事件声明的租户
+/// 不能只看 `conversations.last_message_seq`：它由会话服务的消息事件消费者按事件声明的应用
 /// 异步推进，刚写入的消息可能还没反映进去，Core 自己的会话列表也同样以消息尾补齐。
 pub const CONVERSATION_ROWS: &str = "SELECT p.user_id, GREATEST(COALESCE(c.last_message_seq, 0), \
        COALESCE((SELECT MAX(m.seq) FROM messages m \
-                  WHERE m.tenant_id = p.tenant_id AND m.conversation_id = p.conversation_id \
+                  WHERE m.app_id = p.app_id AND m.conversation_id = p.conversation_id \
                     AND m.seq > COALESCE(p.visible_from_seq, 0)), 0))::BIGINT \
      FROM conversation_participants p \
-     JOIN conversations c ON c.tenant_id = p.tenant_id AND c.conversation_id = p.conversation_id \
-     WHERE p.tenant_id = $1 AND p.conversation_id = $2 AND p.user_id IN ($3, $4) \
+     JOIN conversations c ON c.app_id = p.app_id AND c.conversation_id = p.conversation_id \
+     WHERE p.app_id = $1 AND p.conversation_id = $2 AND p.user_id IN ($3, $4) \
        AND NOT COALESCE(p.is_deleted, FALSE) \
        AND c.lifecycle_state != 'deleted'";
 
@@ -63,7 +63,7 @@ pub const STATEMENTS: [&str; 7] = [
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Expectation {
-    pub tenant_id: String,
+    pub app_id: String,
     pub server_msg_id: String,
     pub conversation_id: String,
     pub sender_id: String,
@@ -207,7 +207,7 @@ impl PgReader {
             fail!("transaction_read_only={read_only}");
         }
         let messages_row_count: i64 = sqlx::query_scalar(MESSAGE_ROWS)
-            .bind(&expected.tenant_id)
+            .bind(&expected.app_id)
             .bind(&expected.server_msg_id)
             .bind(&expected.conversation_id)
             .bind(&expected.sender_id)
@@ -215,12 +215,12 @@ impl PgReader {
             .fetch_one(&mut self.conn)
             .await?;
         let ledger_write_state: Option<String> = sqlx::query_scalar(LEDGER_STATE)
-            .bind(&expected.tenant_id)
+            .bind(&expected.app_id)
             .bind(&expected.server_msg_id)
             .fetch_optional(&mut self.conn)
             .await?;
         let rows = sqlx::query(CONVERSATION_ROWS)
-            .bind(&expected.tenant_id)
+            .bind(&expected.app_id)
             .bind(&expected.conversation_id)
             .bind(&expected.sender_id)
             .bind(&expected.recipient_id)
@@ -274,7 +274,7 @@ mod tests {
 
     fn expectation() -> Expectation {
         Expectation {
-            tenant_id: "e2e-0123456789abcdef0123".into(),
+            app_id: "e2e-0123456789abcdef0123".into(),
             server_msg_id: "srv-1".into(),
             conversation_id: "1AS05Q2E4KQHG1W05P".into(),
             sender_id: "10001".into(),

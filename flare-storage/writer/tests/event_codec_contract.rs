@@ -115,7 +115,7 @@ fn sample_payload(event_type: EventType) -> Option<EventPayload> {
             message_type: 1,
             content: Some(text_content("hello")),
             extra: [
-                ("tenant_id", "tenant-a"),
+                ("app_id", "app-a"),
                 ("business_type", "chat"),
                 ("k", "v"),
             ]
@@ -183,7 +183,7 @@ fn sample_payload(event_type: EventType) -> Option<EventPayload> {
             mark_type: 2,
         }),
         EventType::MessageBurnScheduled => EventPayload::BurnScheduled(BurnScheduledPayload {
-            tenant_id: "tenant-a".to_string(),
+            app_id: "app-a".to_string(),
             conversation_id: "conv-a".to_string(),
             message_id: server_msg_id.clone(),
             server_id: server_msg_id,
@@ -193,7 +193,7 @@ fn sample_payload(event_type: EventType) -> Option<EventPayload> {
             event_time: 1_700_000_190_000,
         }),
         EventType::MessageBurned => EventPayload::Burned(BurnedPayload {
-            tenant_id: "tenant-a".to_string(),
+            app_id: "app-a".to_string(),
             conversation_id: "conv-a".to_string(),
             message_id: server_msg_id.clone(),
             server_id: server_msg_id,
@@ -204,7 +204,7 @@ fn sample_payload(event_type: EventType) -> Option<EventPayload> {
             event_time: 1_700_000_201_000,
         }),
         EventType::MessageHardDeleted => EventPayload::HardDeleted(HardDeletedPayload {
-            tenant_id: "tenant-a".to_string(),
+            app_id: "app-a".to_string(),
             conversation_id: "conv-a".to_string(),
             message_id: server_msg_id.clone(),
             server_id: server_msg_id,
@@ -238,7 +238,7 @@ fn sample_payload(event_type: EventType) -> Option<EventPayload> {
 
 fn writer_event(event_type: EventType) -> Event {
     Event {
-        tenant_id: "tenant-a".to_string(),
+        app_id: "app-a".to_string(),
         conversation_id: "conv-a".to_string(),
         seq: 42,
         r#type: event_type,

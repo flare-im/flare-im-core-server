@@ -21,7 +21,7 @@ push_dlq_topic = "flare.im.push.dlq"
 # 10 万人大群高频消息：recipient-less ping 在解析成员前按会话合并水位，0 表示关闭。
 event_ping_coalesce_window_ms = 200
 
-default_tenant_id = "0"
+default_app_id = "0"
 # 设备推送绑定（只走环境变量）:
 #   FLARE_CORE_PUSH_SERVER_DEVICE_TOKEN_REDIS_URL  默认取 [redis.push] profile 或 redis://127.0.0.1:6379。路由按设备读绑定登记表，
 #                                       必须与 FLARE_CORE_PUSH_PROXY_DEVICE_TOKEN_REDIS_URL、FLARE_CORE_PUSH_WORKER_DEVICE_TOKEN_REDIS_URL
@@ -49,14 +49,14 @@ due_batch = 256
 # 限频枚举；成员数超过 FLARE_CORE_PUSH_SERVER_OFFLINE_FANOUT_MEMBER_CAP（缺省 1000）的群只枚举开启了「全部消息通知」的
 # 订阅者；被点名的成员不等波次，直接按人推送。状态与闸门在同一个推送 Redis，到期条目由同一个到期循环领取。
 #
-# 按租户覆盖（键是租户 ID）。force_hidden_preview 让该租户的推送一律用通用文案；all_mention_interval_ms 是
+# 按应用覆盖（键是应用 ID）。force_hidden_preview 让该应用的推送一律用通用文案；all_mention_interval_ms 是
 # 超过成员上限的群里同一个会话两次全员 @所有人 之间的最短间隔（缺省 600000，超出的按普通消息处理）；
 # gate 覆盖闸门参数，字段名与 GateConfig 相同、阶梯写毫秒数组，加载时经 GateConfig::validate 校验，
-# 不合法的租户退回缺省参数。
-# [services.push_server.notify.tenants."tenant-a"]
+# 不合法的应用退回缺省参数。
+# [services.push_server.notify.apps."app-a"]
 # force_hidden_preview = true
 # all_mention_interval_ms = 1800000
-# [services.push_server.notify.tenants."tenant-a".gate]
+# [services.push_server.notify.apps."app-a".gate]
 # loud_ladder_group = [60000, 300000, 900000]
 # vendor_cap = 20
 

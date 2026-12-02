@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use flare_im_core_contracts::abstractions::storage_payload::{EXTRA_KEY_SYNC, EXTRA_KEY_TAGS};
-use flare_im_core_contracts::tenant::normalize_optional_tenant_id;
-use flare_im_core_contracts::tenant::normalize_tenant_id;
+use flare_im_core_contracts::app::normalize_optional_app_id;
+use flare_im_core_contracts::app::normalize_app_id;
 use flare_im_core_hooks::hooks::MessageDraft;
 use flare_im_core_hooks::hooks::hook_context_fields::{HookContextFields, set_hook_context_data};
 use flare_im_server_runtime::context::{Context, Ctx};
@@ -65,8 +65,8 @@ pub fn build_hook_context_from_ctx(ctx: &Ctx, request: &Message) -> Ctx {
             .filter(|id| !id.is_empty())
     {
         let mut new_ctx = Context::with_request_id(request_id.clone());
-        if let Some(tenant_id) = ctx.tenant_id() {
-            new_ctx = new_ctx.with_tenant_id(normalize_tenant_id(tenant_id));
+        if let Some(app_id) = ctx.app_id() {
+            new_ctx = new_ctx.with_app_id(normalize_app_id(app_id));
         }
         if let Some(user_id) = ctx.user_id() {
             new_ctx = new_ctx.with_user_id(user_id);
@@ -130,15 +130,15 @@ pub fn build_hook_context_from_ctx(ctx: &Ctx, request: &Message) -> Ctx {
 
 /// 从 Message.attributes 还原 Ctx（MQ 编解码）
 ///
-/// attributes 没带租户时只补显式配置的默认租户；没有就不设租户，由 [`merge_context`] 取发送
-/// 上下文的租户。以前这里盖上 "0"，合并时又只在缺租户时才取原上下文，未验证上下文的
-/// Hook 上下文因此一律成了租户 0（W11-T）。
-pub fn build_hook_context(request: &Message, default_tenant: Option<&String>) -> Ctx {
+/// attributes 没带应用时只补显式配置的默认应用；没有就不设应用，由 [`merge_context`] 取发送
+/// 上下文的应用。以前这里盖上 "0"，合并时又只在缺应用时才取原上下文，未验证上下文的
+/// Hook 上下文因此一律成了应用 0（W11-T）。
+pub fn build_hook_context(request: &Message, default_app: Option<&String>) -> Ctx {
     let mut ctx = context_from_nats_headers(&request.attributes);
-    if normalize_optional_tenant_id(ctx.tenant_id()).is_none()
-        && let Some(tenant_id) = normalize_optional_tenant_id(default_tenant.map(String::as_str))
+    if normalize_optional_app_id(ctx.app_id()).is_none()
+        && let Some(app_id) = normalize_optional_app_id(default_app.map(String::as_str))
     {
-        ctx = Arc::new((*ctx).clone().with_tenant_id(tenant_id));
+        ctx = Arc::new((*ctx).clone().with_app_id(app_id));
     }
     let mut hook_data = HookContextFields::new();
     hook_data.conversation_id = non_empty(request.conversation_id.clone());
@@ -152,11 +152,11 @@ pub fn build_hook_context(request: &Message, default_tenant: Option<&String>) ->
             hook_data.tags.insert(k.clone(), v.clone());
         }
     }
-    if let Some(tenant_id_val) = request.attributes.get("x-tenant-id") {
+    if let Some(app_id_val) = request.attributes.get("x-app-id") {
         hook_data
             .attributes
-            .entry("tenant_id".into())
-            .or_insert(normalize_tenant_id(tenant_id_val));
+            .entry("app_id".into())
+            .or_insert(normalize_app_id(app_id_val));
     }
 
     if request.content.is_some() {
@@ -243,11 +243,11 @@ pub fn build_draft_from_request(request: &Message) -> Result<MessageDraft> {
     let sync = request.attributes.get(EXTRA_KEY_SYNC).map(|s| s.as_str()) == Some("true");
     draft.extra("sync", json!(sync));
     draft.extra("request_context", request_context(request));
-    if let Some(tenant_id) = request.attributes.get("x-tenant-id") {
+    if let Some(app_id) = request.attributes.get("x-app-id") {
         draft.extra(
-            "tenant_context",
+            "app_context",
             json!({
-                "tenant_id": tenant_id,
+                "app_id": app_id,
                 "business_type": request.attributes.get("business_type").unwrap_or(&"".to_string()),
                 "environment": request.attributes.get("environment").unwrap_or(&"".to_string()),
                 "attributes": { "labels": {}, "custom_attributes": request.attributes.clone() },
@@ -439,9 +439,9 @@ pub fn merge_context(original: &Ctx, updated: Ctx) -> Ctx {
         }
     }
 
-    // 租户以发送上下文为准：消息 attributes 还原出的租户只在发送上下文没有租户时才用。
-    if let Some(tenant_id) = normalize_optional_tenant_id(original.tenant_id()) {
-        merged_ctx = merged_ctx.with_tenant_id(tenant_id);
+    // 应用以发送上下文为准：消息 attributes 还原出的应用只在发送上下文没有应用时才用。
+    if let Some(app_id) = normalize_optional_app_id(original.app_id()) {
+        merged_ctx = merged_ctx.with_app_id(app_id);
     }
 
     // 合并 HookContextFields

@@ -25,8 +25,8 @@ pub trait OnlineStatusReader: Send + Sync {
         ctx: &Ctx,
         user_ids: &[String],
     ) -> Result<HashMap<String, UserReachability>>;
-    /// Retained for existing adapters; never used as a routing tenant fallback.
-    fn default_tenant_id(&self) -> &str;
+    /// Retained for existing adapters; never used as a routing app fallback.
+    fn default_app_id(&self) -> &str;
 }
 
 #[async_trait]

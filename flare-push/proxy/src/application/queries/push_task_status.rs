@@ -18,13 +18,13 @@ impl PushTaskStatusQuery {
     }
 
     pub async fn get_task_status(&self, ctx: &Ctx, task_id: &str) -> Result<Option<String>> {
-        let tenant_id = ctx.tenant_id().ok_or_else(|| {
+        let app_id = ctx.app_id().ok_or_else(|| {
             flare_im_server_runtime::error::ErrorBuilder::new(
                 flare_im_server_runtime::error::ErrorCode::PermissionDenied,
-                "verified tenant required for push task status",
+                "verified app required for push task status",
             )
             .build_error()
         })?;
-        self.store.get_task_status(tenant_id, task_id).await
+        self.store.get_task_status(app_id, task_id).await
     }
 }

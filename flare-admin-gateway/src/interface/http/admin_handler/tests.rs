@@ -35,8 +35,8 @@ fn admin_capabilities_expose_api_boundaries_without_admin_console() {
         EnterprisePolicyAuthority::BusinessAdminIdentityProvider
     );
     assert_eq!(
-        capabilities.data_residency_policy.tenant_routing_key,
-        keys::TENANT_ID
+        capabilities.data_residency_policy.app_routing_key,
+        keys::APP_ID
     );
     assert!(
         capabilities

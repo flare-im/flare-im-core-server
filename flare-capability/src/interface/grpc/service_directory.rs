@@ -1,8 +1,8 @@
 //! Core's admission for routed plugin service calls (`plugin.service.dispatch`).
 //!
 //! A service router asks three questions before it forwards a call to the providing plugin: what
-//! the tenant's local projection says is installed and granted, whether the operation is switched
-//! off for the tenant, and whether the shared per-request budget still has room. The answers come
+//! the app's local projection says is installed and granted, whether the operation is switched
+//! off for the app, and whether the shared per-request budget still has room. The answers come
 //! only from Core's own state, never from the caller.
 use crate::domain::ports::capability::CapabilityPolicyBackend;
 use crate::domain::ports::resource_access::ResourceCallBudget;
@@ -32,19 +32,19 @@ impl ServiceDirectory {
         }
     }
 
-    /// The tenant's current local projection; a tenant without one has nothing installed.
-    pub async fn snapshot(&self, tenant: &str) -> Result<Arc<PluginRuntimeSnapshot>, Status> {
+    /// The app's current local projection; an app without one has nothing installed.
+    pub async fn snapshot(&self, app: &str) -> Result<Arc<PluginRuntimeSnapshot>, Status> {
         self.authorization
-            .plugin_snapshot(tenant)
+            .plugin_snapshot(app)
             .await
             .map_err(|_| Status::unavailable("service authorization unavailable"))?
             .ok_or_else(|| Status::permission_denied("service application not installed"))
     }
 
-    /// Refuses an operation the tenant has switched off.
-    pub async fn check_policy(&self, tenant: &str, operation: &str) -> Result<(), Status> {
+    /// Refuses an operation the app has switched off.
+    pub async fn check_policy(&self, app: &str, operation: &str) -> Result<(), Status> {
         self.policy
-            .ensure_not_suspended(tenant, operation)
+            .ensure_not_suspended(app, operation)
             .await
             .map_err(|_| Status::permission_denied("service stopped"))
     }
@@ -63,7 +63,7 @@ impl ServiceDirectory {
         if self
             .budget
             .reserve(
-                &claims.tenant_id,
+                &claims.app_id,
                 &claims.source.plugin_id,
                 actor,
                 origin_request,

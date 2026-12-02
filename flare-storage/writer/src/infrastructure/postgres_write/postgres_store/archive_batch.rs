@@ -295,7 +295,7 @@ fn prepare_archive_rows(ctx: &Ctx, messages: &[Message]) -> Result<Vec<ArchiveRo
                     seq, proto_msg.server_id
                 )));
             }
-            let tenant_id = resolve_tenant_id(ctx, &proto_msg.server_id, &extra_value)?;
+            let app_id = resolve_app_id(ctx, &proto_msg.server_id, &extra_value)?;
             let (
                 burn_enabled,
                 burn_after_read_seconds,
@@ -306,7 +306,7 @@ fn prepare_archive_rows(ctx: &Ctx, messages: &[Message]) -> Result<Vec<ArchiveRo
             ) = legacy_retention_columns(message);
 
             Ok((
-                tenant_id,
+                app_id,
                 proto_msg.server_id.clone(),
                 proto_msg.conversation_id.clone(),
                 if proto_msg.client_msg_id.is_empty() {
@@ -364,13 +364,13 @@ async fn insert_write_ledger_rows(
     let mut ledger_builder: QueryBuilder<Postgres> = QueryBuilder::new(
         r#"
         INSERT INTO message_write_ledger (
-            tenant_id, server_id, conversation_id, seq, write_state, archive_persisted_at
+            app_id, server_id, conversation_id, seq, write_state, archive_persisted_at
         )
         "#,
     );
     ledger_builder.push_values(candidates, |mut b, row| {
         let row = *row;
-        b.push_bind(&row.0); // tenant_id
+        b.push_bind(&row.0); // app_id
         b.push_bind(&row.1); // server_id
         b.push_bind(&row.2); // conversation_id
         b.push_bind(row.10); // seq
@@ -378,7 +378,7 @@ async fn insert_write_ledger_rows(
         b.push("CURRENT_TIMESTAMP");
     });
     ledger_builder
-        .push(" ON CONFLICT (tenant_id, server_id) DO NOTHING RETURNING tenant_id, server_id");
+        .push(" ON CONFLICT (app_id, server_id) DO NOTHING RETURNING app_id, server_id");
 
     ledger_builder.build_query_as().fetch_all(&mut **tx).await
 }
@@ -390,7 +390,7 @@ async fn insert_message_rows(
     let mut query_builder: QueryBuilder<Postgres> = QueryBuilder::new(
         r#"
         INSERT INTO messages (
-            tenant_id, server_id, conversation_id, client_msg_id, sender_id, sender_name, sender_avatar,
+            app_id, server_id, conversation_id, client_msg_id, sender_id, sender_name, sender_avatar,
             channel_id, thread_id, source, seq, timestamp, conversation_type, message_type, content,
             status, burn_enabled, burn_after_read_seconds, burn_status, first_read_at, burn_at,
             burned_at, offline_push_info, extra, extensions, created_at
@@ -400,7 +400,7 @@ async fn insert_message_rows(
 
     query_builder.push_values(rows_to_insert, |mut b, row| {
         let row = *row;
-        b.push_bind(&row.0); // tenant_id
+        b.push_bind(&row.0); // app_id
         b.push_bind(&row.1); // server_id
         b.push_bind(&row.2); // conversation_id
         b.push_bind(&row.3); // client_msg_id
@@ -428,7 +428,7 @@ async fn insert_message_rows(
         b.push_bind(row.25); // created_at
     });
 
-    query_builder.push(" ON CONFLICT (tenant_id, server_id, created_at) DO NOTHING");
+    query_builder.push(" ON CONFLICT (app_id, server_id, created_at) DO NOTHING");
 
     query_builder.build().execute(&mut **tx).await
 }

@@ -665,7 +665,7 @@ fn a_missing_disposition_or_unusable_collapse_key_is_terminal() {
 fn client_payload_carries_the_shared_keys_in_either_shape() {
     let mut task = PushTask {
         user_id: "u1".into(),
-        tenant_id: "t1".into(),
+        app_id: "t1".into(),
         conversation_id: "c1".into(),
         message_id: "m1".into(),
         collapse_key: "c:abc".into(),
@@ -686,7 +686,7 @@ fn client_payload_carries_the_shared_keys_in_either_shape() {
         )),
         serde_json::json!({
             "uid": "u1",
-            "tenant_id": "t1",
+            "app_id": "t1",
             "conversation_id": "c1",
             "message_id": "m1",
             "seq": 42,

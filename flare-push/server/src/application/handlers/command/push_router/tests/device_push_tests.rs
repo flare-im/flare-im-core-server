@@ -24,7 +24,7 @@ async fn a_live_desktop_does_not_suppress_the_push_to_a_parked_phone() {
 
     handler
         .handle_message(
-            &tenant_ctx(),
+            &app_ctx(),
             message_request(&["alice"], text_message("conv-1", "m-1", 1, "bob")),
         )
         .await
@@ -72,7 +72,7 @@ async fn a_deferred_phone_gets_the_online_task_and_its_own_offline_task() {
 
     handler
         .handle_message(
-            &tenant_ctx(),
+            &app_ctx(),
             message_request(&["alice"], text_message("conv-1", "m-1", 1, "bob")),
         )
         .await
@@ -114,7 +114,7 @@ async fn an_active_or_standby_phone_is_not_pushed() {
 
         handler
             .handle_message(
-                &tenant_ctx(),
+                &app_ctx(),
                 message_request(&["alice"], text_message("conv-1", "m-1", 1, "bob")),
             )
             .await
@@ -141,7 +141,7 @@ async fn only_the_inactive_devices_of_a_user_are_pushed() {
 
     handler
         .handle_message(
-            &tenant_ctx(),
+            &app_ctx(),
             message_request(&["alice"], text_message("conv-1", "m-1", 1, "bob")),
         )
         .await
@@ -162,7 +162,7 @@ async fn a_user_without_push_bindings_gets_no_offline_task() {
 
     handler
         .handle_message(
-            &tenant_ctx(),
+            &app_ctx(),
             message_request(&["alice"], text_message("conv-1", "m-1", 1, "bob")),
         )
         .await
@@ -184,7 +184,7 @@ async fn every_inactive_bound_device_gets_its_own_task() {
 
     handler
         .handle_message(
-            &tenant_ctx(),
+            &app_ctx(),
             message_request(&["carol"], text_message("conv-1", "m-1", 1, "bob")),
         )
         .await
@@ -234,11 +234,11 @@ async fn mute_narrows_the_push_target_but_never_the_online_task() {
 
         match route {
             "message" => handler
-                .handle_message(&tenant_ctx(), message_request(&["alice"], message))
+                .handle_message(&app_ctx(), message_request(&["alice"], message))
                 .await
                 .expect("handle_message"),
             _ => handler
-                .handle_event(&tenant_ctx(), message_event_request(&["alice"], message))
+                .handle_event(&app_ctx(), message_event_request(&["alice"], message))
                 .await
                 .expect("handle_event"),
         }
@@ -267,7 +267,7 @@ async fn offline_tasks_carry_the_per_device_fields() {
     let before = now_millis();
     handler
         .handle_message(
-            &tenant_ctx(),
+            &app_ctx(),
             message_request(&["alice", "bob"], text_message("conv-1", "m-7", 7, "bob")),
         )
         .await
@@ -277,8 +277,8 @@ async fn offline_tasks_carry_the_per_device_fields() {
     let tasks = offline_tasks(&publisher);
     assert_eq!(tasks.len(), 1);
     let task = &tasks[0];
-    let collapse_key = conversation_collapse_key("tenant-a", "conv-1");
-    assert_eq!(task.tenant_id, "tenant-a");
+    let collapse_key = conversation_collapse_key("app-a", "conv-1");
+    assert_eq!(task.app_id, "app-a");
     assert_eq!(task.user_id, "alice");
     assert_eq!(task.device_id, "alice-phone");
     assert_eq!(task.message_id, "m-7");
@@ -293,7 +293,7 @@ async fn offline_tasks_carry_the_per_device_fields() {
     assert_eq!(
         task.idempotency_key,
         offline_idempotency_key(
-            "tenant-a",
+            "app-a",
             "alice",
             "alice-phone",
             &collapse_key,
@@ -332,7 +332,7 @@ async fn an_upstream_expiry_is_kept() {
     });
 
     handler
-        .handle_event(&tenant_ctx(), request)
+        .handle_event(&app_ctx(), request)
         .await
         .expect("handle_event");
 
@@ -357,11 +357,11 @@ async fn the_idempotency_key_is_the_same_on_every_route() {
         let message = text_message("conv-1", "m-7", 7, "bob");
         match route {
             "message" => handler
-                .handle_message(&tenant_ctx(), message_request(&["alice"], message))
+                .handle_message(&app_ctx(), message_request(&["alice"], message))
                 .await
                 .expect("handle_message"),
             _ => handler
-                .handle_event(&tenant_ctx(), message_event_request(&["alice"], message))
+                .handle_event(&app_ctx(), message_event_request(&["alice"], message))
                 .await
                 .expect("handle_event"),
         }
@@ -374,8 +374,8 @@ async fn the_idempotency_key_is_the_same_on_every_route() {
 
 #[test]
 fn idempotency_keys_are_stable_hex_digests_of_every_part() {
-    let key = |tenant: &str, user: &str, device: &str, disposition, seq, message: &str| {
-        offline_idempotency_key(tenant, user, device, "c:key", disposition, seq, message)
+    let key = |app: &str, user: &str, device: &str, disposition, seq, message: &str| {
+        offline_idempotency_key(app, user, device, "c:key", disposition, seq, message)
     };
     let base = key("t", "u", "d", PushDisposition::Loud, 7, "m");
     assert_eq!(base.len(), 64);
@@ -428,7 +428,7 @@ async fn a_named_recipient_is_alerted_as_a_mention() {
 
     handler
         .handle_event(
-            &tenant_ctx(),
+            &app_ctx(),
             message_event_request(&["alice", "dave"], message),
         )
         .await
@@ -473,7 +473,7 @@ async fn an_unparsed_mention_does_not_raise_the_alert_class() {
     });
 
     handler
-        .handle_event(&tenant_ctx(), message_event_request(&["alice"], message))
+        .handle_event(&app_ctx(), message_event_request(&["alice"], message))
         .await
         .expect("handle_event");
 
@@ -504,7 +504,7 @@ async fn a_silent_notice_is_delivered_quietly() {
 
     let before = now_millis();
     handler
-        .handle_message(&tenant_ctx(), message_request(&["alice"], message))
+        .handle_message(&app_ctx(), message_request(&["alice"], message))
         .await
         .expect("handle_message");
     let after = now_millis();
@@ -573,7 +573,7 @@ async fn emitted_offline_tasks_are_counted_by_disposition() {
 
     handler
         .handle_message(
-            &tenant_ctx(),
+            &app_ctx(),
             message_request(&["alice", "bob"], text_message("conv-1", "m-1", 1, "carol")),
         )
         .await
@@ -587,7 +587,7 @@ async fn emitted_offline_tasks_are_counted_by_disposition() {
         })),
     });
     handler
-        .handle_message(&tenant_ctx(), message_request(&["alice"], notice))
+        .handle_message(&app_ctx(), message_request(&["alice"], notice))
         .await
         .expect("handle_message");
 
@@ -605,7 +605,7 @@ async fn emitted_offline_tasks_are_counted_by_disposition() {
     )
     .with_metrics(unpublished.clone())
     .handle_message(
-        &tenant_ctx(),
+        &app_ctx(),
         message_request(&["bob"], text_message("conv-1", "m-3", 3, "carol")),
     )
     .await
@@ -633,7 +633,7 @@ async fn the_sender_is_not_pushed_their_own_message() {
 
     handler
         .handle_message(
-            &tenant_ctx(),
+            &app_ctx(),
             message_request(&["alice", "bob"], text_message("conv-1", "m-1", 1, "alice")),
         )
         .await
@@ -664,7 +664,7 @@ async fn an_unavailable_binding_registry_never_blocks_the_online_task() {
 
     handler
         .handle_message(
-            &tenant_ctx(),
+            &app_ctx(),
             message_request(&["alice", "bob"], text_message("conv-1", "m-1", 1, "carol")),
         )
         .await
@@ -694,7 +694,7 @@ async fn a_failed_reachability_lookup_fails_the_record_before_anything_is_publis
 
     let error = handler
         .handle_message(
-            &tenant_ctx(),
+            &app_ctx(),
             message_request(&["alice"], text_message("conv-1", "m-1", 1, "bob")),
         )
         .await
@@ -723,7 +723,7 @@ async fn online_only_events_read_neither_reachability_nor_bindings() {
     };
 
     handler
-        .handle_event(&tenant_ctx(), receipt)
+        .handle_event(&app_ctx(), receipt)
         .await
         .expect("handle_event");
 
@@ -766,7 +766,7 @@ async fn the_conversation_broadcast_pushes_the_parked_phone_of_a_connected_membe
     // 读扩散：收件人为空，只带会话。carol 是发送者。
     handler
         .handle_event(
-            &tenant_ctx(),
+            &app_ctx(),
             message_event_request(&[], text_message("conv-big", "m-3", 3, "carol")),
         )
         .await
@@ -795,7 +795,7 @@ async fn a_conversationless_push_is_not_collapsed() {
     let gateway_request = fixtures::notification_request(&["alice"]);
     let envelope = PushEnvelope {
         envelope_id: "env-9".into(),
-        tenant_id: "tenant-a".into(),
+        app_id: "app-a".into(),
         target_type: PushTargetType::Users,
         target_user_ids: vec!["alice".into()],
         priority: 5,
@@ -808,7 +808,7 @@ async fn a_conversationless_push_is_not_collapsed() {
     };
 
     handler
-        .handle_push_envelope(&tenant_ctx(), envelope)
+        .handle_push_envelope(&app_ctx(), envelope)
         .await
         .expect("handle_push_envelope");
 

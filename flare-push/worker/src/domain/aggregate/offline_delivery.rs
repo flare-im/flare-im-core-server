@@ -34,7 +34,7 @@ mod tests {
 
     fn task(device_id: &str, disposition: PushDisposition) -> PushTask {
         PushTask {
-            tenant_id: "t1".into(),
+            app_id: "t1".into(),
             user_id: "u1".into(),
             device_id: device_id.into(),
             disposition,

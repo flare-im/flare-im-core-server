@@ -38,12 +38,12 @@ where
         // 续拉页（cursor 非空）在 TTL 内复用同一份 bootstrap 快照：
         // 消灭"每页全量 bootstrap"的 DB 放大，并让同一分页序列看到一致数据集。
         // 第 1 页（cursor 为空）恒新鲜并回填缓存。缓存按"超集规则"服务（见 BootstrapPageCache）。
-        let tenant_id = snapshot_tenant(ctx)?;
+        let app_id = snapshot_app(ctx)?;
         let is_continuation_page = !req.snapshot_cursor.trim().is_empty();
         let (conv_resp, from_page_cache) = self
             .snapshot_bootstrap_source(
                 ctx,
-                &tenant_id,
+                &app_id,
                 user_id,
                 updated_after_ms,
                 is_continuation_page,
@@ -138,14 +138,14 @@ where
     async fn snapshot_bootstrap_source(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         user_id: &str,
         updated_after_ms: i64,
         is_continuation_page: bool,
     ) -> Result<(Arc<ConversationBootstrap>, bool), FlareError> {
         let cached = if is_continuation_page {
             self.bootstrap_page_cache
-                .get(tenant_id, user_id, updated_after_ms)
+                .get(app_id, user_id, updated_after_ms)
         } else {
             None
         };
@@ -166,7 +166,7 @@ where
                         .await?,
                 );
                 self.bootstrap_page_cache
-                    .put(tenant_id, user_id, updated_after_ms, resp.clone());
+                    .put(app_id, user_id, updated_after_ms, resp.clone());
                 resp
             }
         };

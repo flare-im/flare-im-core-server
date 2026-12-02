@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use flare_im_core_contracts::tenant::normalize_tenant_id;
+use flare_im_core_contracts::app::normalize_app_id;
 use flare_im_server_runtime::SignedContextVerifier;
 use flare_im_server_runtime::error::{AnyhowContext, FlareError, Result};
 
@@ -34,14 +34,14 @@ pub async fn initialize(
             .with_context(|| "Failed to load route service configuration")?,
     );
 
-    let default_tenant_id = route_config
-        .default_tenant_id
+    let default_app_id = route_config
+        .default_app_id
         .clone()
-        .map(normalize_tenant_id)
+        .map(normalize_app_id)
         .unwrap_or_else(|| "0".to_string());
     // 进程级 gRPC 通道解析器：Route 只经转发器按 authority 取通道。
     let message_forwarder = Arc::new(MessageForwarder::new(
-        default_tenant_id,
+        default_app_id,
         Arc::new(flare_im_core_service_kit::discovery::GrpcChannelResolver::new(consul.clone())),
     ));
 
@@ -112,7 +112,7 @@ mod tests {
     fn config(enabled: bool, redis_url: Option<&str>) -> RouteConfig {
         RouteConfig {
             default_services: Vec::new(),
-            default_tenant_id: None,
+            default_app_id: None,
             shard_count: 64,
             session_qps_limit: 1,
             group_fanout_max: 2000,
@@ -126,7 +126,7 @@ mod tests {
             svid: "svid.im".into(),
             conversation_id: Some("c1".into()),
             user_id: None,
-            tenant_id: None,
+            app_id: None,
             client_geo: None,
             login_gateway: None,
         }

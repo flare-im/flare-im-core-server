@@ -3,8 +3,8 @@
 //! 请求体里的 `user_id`（或 `user_ids`、`conversation_id`）说的是读谁的数据，不是谁在读，所以
 //! 调用者只能是服务：边界
 //! （[`super::signed_internal_read_service`]）一律要求签名并且只放行服务身份，处理器再按上下文里
-//! 的身份核对一次——它被挂到别的边界后面时也不会向用户敞开。租户只取上下文（来自签名），
-//! 请求不带租户。
+//! 的身份核对一次——它被挂到别的边界后面时也不会向用户敞开。应用只取上下文（来自签名），
+//! 请求不带应用。
 
 use flare_grpc_proto::conversation::conversation_internal_read_service_server::ConversationInternalReadService;
 use flare_grpc_proto::conversation::{
@@ -148,7 +148,7 @@ mod tests {
 
     fn actor(actor_type: ActorType) -> Context {
         Context::with_request_id("req-internal-read")
-            .with_tenant_id("tenant-a")
+            .with_app_id("app-a")
             .with_actor(ActorContext::new("caller").with_type(actor_type))
     }
 
@@ -156,14 +156,14 @@ mod tests {
     #[test]
     fn only_a_service_actor_may_read_on_behalf_of_a_user() {
         assert!(require_service_caller(&actor(ActorType::Service)).is_ok());
-        for other in [ActorType::User, ActorType::TenantAdmin, ActorType::System] {
+        for other in [ActorType::User, ActorType::AppAdmin, ActorType::System] {
             assert_eq!(
                 require_service_caller(&actor(other)).unwrap_err().code(),
                 tonic::Code::PermissionDenied
             );
         }
         let anonymous = Context::with_request_id("req-internal-read")
-            .with_tenant_id("tenant-a")
+            .with_app_id("app-a")
             .with_user_id("alice");
         assert_eq!(
             require_service_caller(&anonymous).unwrap_err().code(),

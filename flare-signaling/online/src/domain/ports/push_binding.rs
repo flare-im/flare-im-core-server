@@ -16,8 +16,8 @@ pub enum BindingRevocationReason {
     Kicked,
     /// 这台设备的身份会话被吊销（改密、重置密码）。
     IdentityRevoked,
-    /// 整个租户被踢下线。
-    TenantKicked,
+    /// 整个应用被踢下线。
+    AppKicked,
     /// 同一用户的另一台设备登录，冲突策略把这台设备顶下线。
     DeviceReplaced,
 }
@@ -27,18 +27,18 @@ impl BindingRevocationReason {
         match self {
             Self::Kicked => "kicked",
             Self::IdentityRevoked => "identity_revoked",
-            Self::TenantKicked => "tenant_kicked",
+            Self::AppKicked => "app_kicked",
             Self::DeviceReplaced => "device_replaced",
         }
     }
 }
 
-/// 一次吊销请求：某用户在某租户下的一台设备，或全部设备。
+/// 一次吊销请求：某用户在某应用下的一台设备，或全部设备。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BindingRevocation {
-    pub tenant_id: String,
+    pub app_id: String,
     pub user_id: String,
-    /// 目标设备；`None` 表示该用户在本租户下的全部设备。
+    /// 目标设备；`None` 表示该用户在本应用下的全部设备。
     pub device_id: Option<String>,
     pub reason: BindingRevocationReason,
     /// 只吊销登记时间不晚于它的绑定（Unix 毫秒）：触发吊销的那件事发生的时刻。
@@ -52,14 +52,14 @@ pub struct BindingRevocation {
 impl BindingRevocation {
     /// 吊销一台设备在 `registered_before_ms` 及之前登记的绑定。
     pub fn device(
-        tenant_id: &str,
+        app_id: &str,
         user_id: &str,
         device_id: &str,
         reason: BindingRevocationReason,
         registered_before_ms: i64,
     ) -> Self {
         Self {
-            tenant_id: tenant_id.to_string(),
+            app_id: app_id.to_string(),
             user_id: user_id.to_string(),
             device_id: Some(device_id.to_string()),
             reason,
@@ -67,15 +67,15 @@ impl BindingRevocation {
         }
     }
 
-    /// 吊销该用户在本租户下全部设备在 `registered_before_ms` 及之前登记的绑定。
+    /// 吊销该用户在本应用下全部设备在 `registered_before_ms` 及之前登记的绑定。
     pub fn all_devices(
-        tenant_id: &str,
+        app_id: &str,
         user_id: &str,
         reason: BindingRevocationReason,
         registered_before_ms: i64,
     ) -> Self {
         Self {
-            tenant_id: tenant_id.to_string(),
+            app_id: app_id.to_string(),
             user_id: user_id.to_string(),
             device_id: None,
             reason,
@@ -109,8 +109,8 @@ mod tests {
             "identity_revoked"
         );
         assert_eq!(
-            BindingRevocationReason::TenantKicked.as_str(),
-            "tenant_kicked"
+            BindingRevocationReason::AppKicked.as_str(),
+            "app_kicked"
         );
         assert_eq!(
             BindingRevocationReason::DeviceReplaced.as_str(),
@@ -121,7 +121,7 @@ mod tests {
     #[test]
     fn a_revocation_names_one_device_or_all_of_them_up_to_a_cutoff() {
         let one = BindingRevocation::device(
-            "tenant-a",
+            "app-a",
             "alice",
             "phone",
             BindingRevocationReason::Kicked,
@@ -130,7 +130,7 @@ mod tests {
         assert_eq!(one.device_id.as_deref(), Some("phone"));
         assert_eq!(one.registered_before_ms, 1_700_000_000_000);
         let all = BindingRevocation::all_devices(
-            "tenant-a",
+            "app-a",
             "alice",
             BindingRevocationReason::IdentityRevoked,
             1_700_000_000_001,
@@ -138,8 +138,8 @@ mod tests {
         assert_eq!(all.device_id, None);
         assert_eq!(all.registered_before_ms, 1_700_000_000_001);
         assert_eq!(
-            (all.tenant_id.as_str(), all.user_id.as_str()),
-            ("tenant-a", "alice")
+            (all.app_id.as_str(), all.user_id.as_str()),
+            ("app-a", "alice")
         );
     }
 }

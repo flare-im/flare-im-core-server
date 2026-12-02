@@ -1,8 +1,8 @@
 use async_trait::async_trait;
-use flare_im_core_contracts::tenant::normalize_optional_tenant_id;
-use flare_im_core_contracts::tenant::normalize_tenant_id;
-use flare_im_core_service_kit::tenant_runtime::{
-    TenantAccessPolicy, TenantLookup, TenantRuntimeCache,
+use flare_im_core_contracts::app::normalize_optional_app_id;
+use flare_im_core_contracts::app::normalize_app_id;
+use flare_im_core_service_kit::app_runtime::{
+    AppAccessPolicy, AppLookup, AppRuntimeCache,
 };
 use flare_im_server_runtime::auth::{
     AuthError, AuthenticatedPrincipal, TokenValidationRequest, TokenValidator,
@@ -18,9 +18,9 @@ use crate::domain::aggregate::client_build_gate::{
     UpgradeRequired, gate_platform, reported_build, upgrade_verdict,
 };
 use crate::domain::{
-    AUTH_FAILURE_MSG_AUTH_PROVIDER_UNAVAILABLE, AUTH_FAILURE_MSG_TENANT_RUNTIME_UNREADABLE,
-    AUTH_FAILURE_MSG_TENANT_UNAVAILABLE, AUTH_FAILURE_MSG_TOKEN_INVALID, DEFAULT_TENANT_ID,
-    ENV_DEFAULT_TENANT_ID, METADATA_KEY_APP_BUILD, METADATA_KEY_DEVICE_ID,
+    AUTH_FAILURE_MSG_AUTH_PROVIDER_UNAVAILABLE, AUTH_FAILURE_MSG_APP_RUNTIME_UNREADABLE,
+    AUTH_FAILURE_MSG_APP_UNAVAILABLE, AUTH_FAILURE_MSG_TOKEN_INVALID, DEFAULT_APP_ID,
+    ENV_DEFAULT_APP_ID, METADATA_KEY_APP_BUILD, METADATA_KEY_DEVICE_ID,
     METADATA_KEY_DISTRIBUTION, METADATA_KEY_USER_ID,
 };
 
@@ -34,52 +34,52 @@ enum TokenVerdict {
     ProviderUnavailable,
 }
 
-/// 租户闸门的判定。
+/// 应用闸门的判定。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum TenantAdmission {
+enum AppAdmission {
     Admitted,
-    /// 确定的租户结论：停用 / 删除中，或严格策略下没有投影。客户端收到 `TENANT_UNAVAILABLE`，
+    /// 确定的应用结论：停用 / 删除中，或严格策略下没有投影。客户端收到 `APP_UNAVAILABLE`，
     /// 会终止会话、不再重连。
     Rejected,
-    /// 严格策略下投影读不到（数据库抖动等）：不是租户结论，只是此刻放不了行。按可重试拒绝，
+    /// 严格策略下投影读不到（数据库抖动等）：不是应用结论，只是此刻放不了行。按可重试拒绝，
     /// 客户端收到 `SERVICE_UNAVAILABLE` 后退避重连。
     Unreadable,
 }
 
 pub struct AuthHandler {
     token_validator: Arc<dyn TokenValidator>,
-    default_tenant_id: String,
-    /// 租户投影：token 合法后再看租户能不能接入。
-    tenant_runtime: TenantRuntimeCache,
-    tenant_policy: TenantAccessPolicy,
+    default_app_id: String,
+    /// 应用投影：token 合法后再看应用能不能接入。
+    app_runtime: AppRuntimeCache,
+    app_policy: AppAccessPolicy,
     metrics: Option<Arc<flare_im_core_service_kit::metrics::AccessGatewayMetrics>>,
 }
 
 impl AuthHandler {
     pub fn new(
         token_validator: Arc<dyn TokenValidator>,
-        tenant_runtime: TenantRuntimeCache,
-        tenant_policy: TenantAccessPolicy,
+        app_runtime: AppRuntimeCache,
+        app_policy: AppAccessPolicy,
     ) -> Self {
-        Self::with_default_tenant_id(
+        Self::with_default_app_id(
             token_validator,
-            default_tenant_id(),
-            tenant_runtime,
-            tenant_policy,
+            default_app_id(),
+            app_runtime,
+            app_policy,
         )
     }
 
-    pub fn with_default_tenant_id(
+    pub fn with_default_app_id(
         token_validator: Arc<dyn TokenValidator>,
-        default_tenant_id: impl Into<String>,
-        tenant_runtime: TenantRuntimeCache,
-        tenant_policy: TenantAccessPolicy,
+        default_app_id: impl Into<String>,
+        app_runtime: AppRuntimeCache,
+        app_policy: AppAccessPolicy,
     ) -> Self {
         Self {
             token_validator,
-            default_tenant_id: default_tenant_id.into(),
-            tenant_runtime,
-            tenant_policy,
+            default_app_id: default_app_id.into(),
+            app_runtime,
+            app_policy,
             metrics: None,
         }
     }
@@ -97,15 +97,15 @@ impl AuthHandler {
     /// 这条连接的 CONNECT_ACK 要报的接入清单 serial：应用投影的最新值，读不到是 0。
     async fn latest_access_serial(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         device_info: Option<&DeviceDescriptor>,
     ) -> u64 {
-        let latest = self.tenant_runtime.access_serial(tenant_id).await;
+        let latest = self.app_runtime.access_serial(app_id).await;
         if let Some(metrics) = &self.metrics {
             let reported = device_info
                 .and_then(|device| device.metadata.get(metadata_keys::ACCESS_SERIAL))
                 .and_then(|serial| serial.trim().parse().ok());
-            metrics.record_connect_access_serial(tenant_id, reported, latest);
+            metrics.record_connect_access_serial(app_id, reported, latest);
         }
         latest
     }
@@ -121,7 +121,7 @@ impl AuthHandler {
     /// （鸿蒙等）或应用没有策略时放行；没报构建号按 0 判。
     async fn upgrade_gate(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         device_info: Option<&DeviceDescriptor>,
         connection_id: &str,
     ) -> Option<UpgradeRequired> {
@@ -131,7 +131,7 @@ impl AuthHandler {
             .get(METADATA_KEY_DISTRIBUTION)
             .map(String::as_str);
         let platform = gate_platform(device.platform.as_str(), distribution)?;
-        let policy = self.tenant_runtime.client_policy(tenant_id).await?;
+        let policy = self.app_runtime.client_policy(app_id).await?;
         let build = reported_build(
             device
                 .metadata
@@ -141,7 +141,7 @@ impl AuthHandler {
         let verdict = upgrade_verdict(&policy, platform, build, now_ms())?;
         info!(
             connection_id = %connection_id,
-            tenant_id = %tenant_id,
+            app_id = %app_id,
             platform,
             app_build = build,
             min_build = verdict.min_build,
@@ -151,33 +151,33 @@ impl AuthHandler {
         Some(verdict)
     }
 
-    /// 租户闸门：`suspended` / `deleting` 一律拒；未投影或投影库不可用按策略（宽松放行、严格拒绝）。
-    /// 严格策略下投影库不可用的拒绝是暂时性的，与租户确实不可用分开报。
-    async fn tenant_admission(&self, tenant_id: &str, connection_id: &str) -> TenantAdmission {
-        let lookup = self.tenant_runtime.lookup(tenant_id).await;
-        if lookup.admits_connection(self.tenant_policy) {
-            return TenantAdmission::Admitted;
+    /// 应用闸门：`suspended` / `deleting` 一律拒；未投影或投影库不可用按策略（宽松放行、严格拒绝）。
+    /// 严格策略下投影库不可用的拒绝是暂时性的，与应用确实不可用分开报。
+    async fn app_admission(&self, app_id: &str, connection_id: &str) -> AppAdmission {
+        let lookup = self.app_runtime.lookup(app_id).await;
+        if lookup.admits_connection(self.app_policy) {
+            return AppAdmission::Admitted;
         }
-        let (tenant_state, admission) = match &lookup {
-            TenantLookup::Known(snapshot) => (snapshot.status.as_str(), TenantAdmission::Rejected),
-            TenantLookup::Unknown => ("unknown", TenantAdmission::Rejected),
-            TenantLookup::Unavailable => ("unavailable", TenantAdmission::Unreadable),
+        let (app_state, admission) = match &lookup {
+            AppLookup::Known(snapshot) => (snapshot.status.as_str(), AppAdmission::Rejected),
+            AppLookup::Unknown => ("unknown", AppAdmission::Rejected),
+            AppLookup::Unavailable => ("unavailable", AppAdmission::Unreadable),
         };
-        if admission == TenantAdmission::Unreadable {
+        if admission == AppAdmission::Unreadable {
             warn!(
                 connection_id = %connection_id,
-                tenant_id = %tenant_id,
-                tenant_state,
-                policy = self.tenant_policy.as_str(),
-                "connection rejected for now: tenant runtime projection unreadable (retryable)"
+                app_id = %app_id,
+                app_state,
+                policy = self.app_policy.as_str(),
+                "connection rejected for now: app runtime projection unreadable (retryable)"
             );
         } else {
             warn!(
                 connection_id = %connection_id,
-                tenant_id = %tenant_id,
-                tenant_state,
-                policy = self.tenant_policy.as_str(),
-                "connection rejected: tenant unavailable"
+                app_id = %app_id,
+                app_state,
+                policy = self.app_policy.as_str(),
+                "connection rejected: app unavailable"
             );
         }
         admission
@@ -220,12 +220,12 @@ impl AuthHandler {
             .collect()
     }
 
-    /// 连接的租户：令牌里的租户，没有就用网关的默认租户；两者都按 `normalize_tenant_id` 归一，
-    /// `default` 与 `0` 是同一个默认租户。这个值会写进连接元数据，flare-im-transport 按它给设备冲突、
-    /// 按用户投递分桶，网关的连接查询也按它精确比对，所以必须与租户闸门、Online 用的写法一致。
-    fn resolve_tenant_id(&self, principal: &AuthenticatedPrincipal) -> String {
-        normalize_optional_tenant_id(principal.tenant_id.as_deref())
-            .unwrap_or_else(|| normalize_tenant_id(&self.default_tenant_id))
+    /// 连接的应用：令牌里的应用，没有就用网关的默认应用；两者都按 `normalize_app_id` 归一，
+    /// `default` 与 `0` 是同一个默认应用。这个值会写进连接元数据，flare-im-transport 按它给设备冲突、
+    /// 按用户投递分桶，网关的连接查询也按它精确比对，所以必须与应用闸门、Online 用的写法一致。
+    fn resolve_app_id(&self, principal: &AuthenticatedPrincipal) -> String {
+        normalize_optional_app_id(principal.app_id.as_deref())
+            .unwrap_or_else(|| normalize_app_id(&self.default_app_id))
     }
 
     fn resolve_bound_device_id(
@@ -298,20 +298,20 @@ impl Authenticator for AuthHandler {
         match self.verify_token(token, connection_id).await {
             TokenVerdict::Valid(principal) => {
                 let user_id = principal.user_id.clone();
-                let tenant_id = self.resolve_tenant_id(&principal);
-                match self.tenant_admission(&tenant_id, connection_id).await {
-                    TenantAdmission::Admitted => {}
-                    TenantAdmission::Rejected => {
-                        self.record_rejection("tenant_unavailable");
+                let app_id = self.resolve_app_id(&principal);
+                match self.app_admission(&app_id, connection_id).await {
+                    AppAdmission::Admitted => {}
+                    AppAdmission::Rejected => {
+                        self.record_rejection("app_unavailable");
                         return Ok(AuthResult::failure(
-                            AUTH_FAILURE_MSG_TENANT_UNAVAILABLE.to_string(),
+                            AUTH_FAILURE_MSG_APP_UNAVAILABLE.to_string(),
                         ));
                     }
                     // flare-im-transport 以 SERVICE_UNAVAILABLE 拒绝 CONNECT；说明文本不下发给客户端
-                    TenantAdmission::Unreadable => {
-                        self.record_rejection("tenant_unreadable");
+                    AppAdmission::Unreadable => {
+                        self.record_rejection("app_unreadable");
                         return Ok(AuthResult::retryable_failure(
-                            AUTH_FAILURE_MSG_TENANT_RUNTIME_UNREADABLE.to_string(),
+                            AUTH_FAILURE_MSG_APP_RUNTIME_UNREADABLE.to_string(),
                         ));
                     }
                 }
@@ -323,10 +323,10 @@ impl Authenticator for AuthHandler {
                             return Ok(AuthResult::failure(reason));
                         }
                     };
-                // 版本门禁在租户准入之后：停用的租户先按租户不可用拒，不提示升级。
+                // 版本门禁在应用准入之后：停用的应用先按应用不可用拒，不提示升级。
                 // flare-im-transport 以 UPGRADE_REQUIRED 拒绝 CONNECT，客户端进入强制更新、不重连。
                 if let Some(upgrade) = self
-                    .upgrade_gate(&tenant_id, device_info, connection_id)
+                    .upgrade_gate(&app_id, device_info, connection_id)
                     .await
                 {
                     self.record_rejection(upgrade.reason.metric_label());
@@ -335,7 +335,7 @@ impl Authenticator for AuthHandler {
                     return Ok(AuthResult::upgrade_required(upgrade.min_build, None));
                 }
 
-                // 构建用户元数据（包含 tenant_id、device_id 等信息）
+                // 构建用户元数据（包含 app_id、device_id 等信息）
                 let mut user_metadata = std::collections::HashMap::new();
                 user_metadata.insert(METADATA_KEY_USER_ID.to_string(), user_id.clone());
 
@@ -363,13 +363,13 @@ impl Authenticator for AuthHandler {
                     };
                     user_metadata.insert("identity_session_id".into(), sid.clone());
                 }
-                let access_serial = self.latest_access_serial(&tenant_id, device_info).await;
-                debug!( connection_id = %connection_id,user_id = %user_id,tenant_id = %tenant_id,"Token 验证成功，租户ID已设置");
-                // 关键：已验证的租户总是存在（令牌没带就用默认租户）。flare-im-transport 用它给设备冲突
-                // 按（租户，用户）分桶，并写进连接元数据；两个租户里 user_id 相同的用户不会互踢。
+                let access_serial = self.latest_access_serial(&app_id, device_info).await;
+                debug!( connection_id = %connection_id,user_id = %user_id,app_id = %app_id,"Token 验证成功，应用ID已设置");
+                // 关键：已验证的应用总是存在（令牌没带就用默认应用）。flare-im-transport 用它给设备冲突
+                // 按（应用，用户）分桶，并写进连接元数据；两个应用里 user_id 相同的用户不会互踢。
                 Ok(
                     AuthResult::success_with_metadata(Some(user_id), user_metadata)
-                        .with_tenant_id(tenant_id)
+                        .with_app_id(app_id)
                         .with_access_serial(access_serial),
                 )
             }
@@ -403,23 +403,23 @@ fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
-fn default_tenant_id() -> String {
-    std::env::var(ENV_DEFAULT_TENANT_ID)
+fn default_app_id() -> String {
+    std::env::var(ENV_DEFAULT_APP_ID)
         .ok()
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| DEFAULT_TENANT_ID.to_string())
+        .unwrap_or_else(|| DEFAULT_APP_ID.to_string())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::METADATA_KEY_TENANT_ID;
-    use flare_im_core_contracts::domain::tenant::{
-        TenantClientPolicy, TenantRuntimeSnapshot, TenantStatus,
+    use crate::domain::METADATA_KEY_APP_ID;
+    use flare_im_core_contracts::domain::app::{
+        AppClientPolicy, AppRuntimeSnapshot, AppStatus,
     };
-    use flare_im_core_service_kit::tenant_runtime::{
-        TenantRuntimeCacheOptions, TenantRuntimeSource,
+    use flare_im_core_service_kit::app_runtime::{
+        AppRuntimeCacheOptions, AppRuntimeSource,
     };
     use flare_im_server_runtime::auth::{AuthError, AuthenticatedPrincipal};
     use flare_im_transport::DevicePlatform;
@@ -429,19 +429,19 @@ mod tests {
         principal: Option<AuthenticatedPrincipal>,
     }
 
-    /// 内存租户投影：`None` = 未投影。
-    struct StaticTenants(Mutex<HashMap<String, TenantStatus>>);
+    /// 内存应用投影：`None` = 未投影。
+    struct StaticApps(Mutex<HashMap<String, AppStatus>>);
 
     #[async_trait]
-    impl TenantRuntimeSource for StaticTenants {
-        async fn load(&self, tenant_id: &str) -> Result<Option<TenantRuntimeSnapshot>, String> {
+    impl AppRuntimeSource for StaticApps {
+        async fn load(&self, app_id: &str) -> Result<Option<AppRuntimeSnapshot>, String> {
             Ok(self
                 .0
                 .lock()
                 .unwrap()
-                .get(tenant_id)
-                .map(|status| TenantRuntimeSnapshot {
-                    tenant_id: tenant_id.to_string(),
+                .get(app_id)
+                .map(|status| AppRuntimeSnapshot {
+                    app_id: app_id.to_string(),
                     status: *status,
                     quota: Default::default(),
                     version: 1,
@@ -450,40 +450,40 @@ mod tests {
     }
 
     /// 投影库读不到（如 PG 抖动）。
-    struct UnreachableTenants;
+    struct UnreachableApps;
 
     #[async_trait]
-    impl TenantRuntimeSource for UnreachableTenants {
-        async fn load(&self, _tenant_id: &str) -> Result<Option<TenantRuntimeSnapshot>, String> {
+    impl AppRuntimeSource for UnreachableApps {
+        async fn load(&self, _app_id: &str) -> Result<Option<AppRuntimeSnapshot>, String> {
             Err("connection refused".to_string())
         }
     }
 
-    fn unreachable_tenants() -> TenantRuntimeCache {
-        TenantRuntimeCache::with_source(
-            Arc::new(UnreachableTenants),
-            TenantRuntimeCacheOptions::default(),
+    fn unreachable_apps() -> AppRuntimeCache {
+        AppRuntimeCache::with_source(
+            Arc::new(UnreachableApps),
+            AppRuntimeCacheOptions::default(),
         )
     }
 
-    fn tenants(rows: &[(&str, TenantStatus)]) -> TenantRuntimeCache {
-        TenantRuntimeCache::with_source(
-            Arc::new(StaticTenants(Mutex::new(
+    fn apps(rows: &[(&str, AppStatus)]) -> AppRuntimeCache {
+        AppRuntimeCache::with_source(
+            Arc::new(StaticApps(Mutex::new(
                 rows.iter().map(|(id, s)| (id.to_string(), *s)).collect(),
             ))),
-            TenantRuntimeCacheOptions::default(),
+            AppRuntimeCacheOptions::default(),
         )
     }
 
     fn handler(
         principal: Option<AuthenticatedPrincipal>,
-        tenant_runtime: TenantRuntimeCache,
-        policy: TenantAccessPolicy,
+        app_runtime: AppRuntimeCache,
+        policy: AppAccessPolicy,
     ) -> AuthHandler {
-        AuthHandler::with_default_tenant_id(
+        AuthHandler::with_default_app_id(
             Arc::new(StaticTokenValidator { principal }),
-            "tenant-default",
-            tenant_runtime,
+            "app-default",
+            app_runtime,
             policy,
         )
     }
@@ -503,7 +503,7 @@ mod tests {
     fn principal(device_id: Option<&str>) -> AuthenticatedPrincipal {
         AuthenticatedPrincipal {
             user_id: "user-a".to_string(),
-            tenant_id: Some("tenant-a".to_string()),
+            app_id: Some("app-a".to_string()),
             device_id: device_id.map(ToOwned::to_owned),
             app_id: None,
             expires_at: None,
@@ -519,8 +519,8 @@ mod tests {
     async fn authenticate_injects_principal_context() {
         let handler = handler(
             Some(principal(Some("device-a"))),
-            TenantRuntimeCache::disabled(),
-            TenantAccessPolicy::Lenient,
+            AppRuntimeCache::disabled(),
+            AppAccessPolicy::Lenient,
         );
         let device = DeviceDescriptor::new("device-a".to_string(), DevicePlatform::Web);
 
@@ -531,16 +531,16 @@ mod tests {
 
         assert!(result.authenticated);
         assert_eq!(result.user_id.as_deref(), Some("user-a"));
-        // flare-im-transport 按这个租户给设备冲突分桶
-        assert_eq!(result.tenant_id(), Some("tenant-a"));
+        // flare-im-transport 按这个应用给设备冲突分桶
+        assert_eq!(result.app_id(), Some("app-a"));
         let metadata = result.user_metadata.expect("metadata");
         assert_eq!(
             metadata.get(METADATA_KEY_USER_ID).map(String::as_str),
             Some("user-a")
         );
         assert_eq!(
-            metadata.get(METADATA_KEY_TENANT_ID).map(String::as_str),
-            Some("tenant-a")
+            metadata.get(METADATA_KEY_APP_ID).map(String::as_str),
+            Some("app-a")
         );
         assert_eq!(
             metadata.get(METADATA_KEY_DEVICE_ID).map(String::as_str),
@@ -552,8 +552,8 @@ mod tests {
     async fn authenticate_rejects_device_binding_mismatch() {
         let handler = handler(
             Some(principal(Some("device-a"))),
-            TenantRuntimeCache::disabled(),
-            TenantAccessPolicy::Lenient,
+            AppRuntimeCache::disabled(),
+            AppAccessPolicy::Lenient,
         );
         let device = DeviceDescriptor::new("device-b".to_string(), DevicePlatform::Web);
 
@@ -570,13 +570,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn authenticate_uses_default_tenant_when_principal_has_none() {
+    async fn authenticate_uses_default_app_when_principal_has_none() {
         let mut principal = principal(None);
-        principal.tenant_id = None;
+        principal.app_id = None;
         let handler = handler(
             Some(principal),
-            TenantRuntimeCache::disabled(),
-            TenantAccessPolicy::Lenient,
+            AppRuntimeCache::disabled(),
+            AppAccessPolicy::Lenient,
         );
 
         let result = handler
@@ -585,34 +585,34 @@ mod tests {
             .expect("auth result");
 
         assert!(result.authenticated);
-        assert_eq!(result.tenant_id(), Some("tenant-default"));
+        assert_eq!(result.app_id(), Some("app-default"));
         let metadata = result.user_metadata.expect("metadata");
         assert_eq!(
-            metadata.get(METADATA_KEY_TENANT_ID).map(String::as_str),
-            Some("tenant-default")
+            metadata.get(METADATA_KEY_APP_ID).map(String::as_str),
+            Some("app-default")
         );
     }
 
-    /// `default` 与 `0` 是同一个默认租户：令牌里的租户与网关默认租户都按 normalize_tenant_id 归一，
-    /// 否则同一个默认租户的用户会因为写法不同落进两个桶，设备冲突与按用户投递都对不上。
+    /// `default` 与 `0` 是同一个默认应用：令牌里的应用与网关默认应用都按 normalize_app_id 归一，
+    /// 否则同一个默认应用的用户会因为写法不同落进两个桶，设备冲突与按用户投递都对不上。
     #[tokio::test]
-    async fn authenticate_normalizes_the_default_tenant_alias() {
-        for (principal_tenant, gateway_default, expected) in [
-            (Some("default"), "tenant-default", "0"),
-            (Some(" default "), "tenant-default", "0"),
-            (Some(" tenant-a "), "tenant-default", "tenant-a"),
+    async fn authenticate_normalizes_the_default_app_alias() {
+        for (principal_app, gateway_default, expected) in [
+            (Some("default"), "app-default", "0"),
+            (Some(" default "), "app-default", "0"),
+            (Some(" app-a "), "app-default", "app-a"),
             (None, "default", "0"),
             (Some("  "), "default", "0"),
         ] {
             let mut principal = principal(None);
-            principal.tenant_id = principal_tenant.map(ToOwned::to_owned);
-            let handler = AuthHandler::with_default_tenant_id(
+            principal.app_id = principal_app.map(ToOwned::to_owned);
+            let handler = AuthHandler::with_default_app_id(
                 Arc::new(StaticTokenValidator {
                     principal: Some(principal),
                 }),
                 gateway_default,
-                TenantRuntimeCache::disabled(),
-                TenantAccessPolicy::Lenient,
+                AppRuntimeCache::disabled(),
+                AppAccessPolicy::Lenient,
             );
 
             let result = handler
@@ -620,27 +620,27 @@ mod tests {
                 .await
                 .expect("auth result");
 
-            assert!(result.authenticated, "{principal_tenant:?}");
-            assert_eq!(result.tenant_id(), Some(expected), "{principal_tenant:?}");
+            assert!(result.authenticated, "{principal_app:?}");
+            assert_eq!(result.app_id(), Some(expected), "{principal_app:?}");
             assert_eq!(
                 result
                     .user_metadata
                     .as_ref()
-                    .and_then(|metadata| metadata.get(METADATA_KEY_TENANT_ID))
+                    .and_then(|metadata| metadata.get(METADATA_KEY_APP_ID))
                     .map(String::as_str),
                 Some(expected),
-                "{principal_tenant:?}"
+                "{principal_app:?}"
             );
         }
     }
 
     #[tokio::test]
-    async fn suspended_and_deleting_tenants_are_rejected_regardless_of_policy() {
-        for status in [TenantStatus::Suspended, TenantStatus::Deleting] {
-            for policy in [TenantAccessPolicy::Lenient, TenantAccessPolicy::Strict] {
+    async fn suspended_and_deleting_apps_are_rejected_regardless_of_policy() {
+        for status in [AppStatus::Suspended, AppStatus::Deleting] {
+            for policy in [AppAccessPolicy::Lenient, AppAccessPolicy::Strict] {
                 let handler = handler(
                     Some(principal(Some("device-a"))),
-                    tenants(&[("tenant-a", status)]),
+                    apps(&[("app-a", status)]),
                     policy,
                 );
                 let result = handler
@@ -651,21 +651,21 @@ mod tests {
                 assert!(!result.retryable, "{status:?}/{policy:?}");
                 assert_eq!(
                     result.error_message.as_deref(),
-                    Some(AUTH_FAILURE_MSG_TENANT_UNAVAILABLE)
+                    Some(AUTH_FAILURE_MSG_APP_UNAVAILABLE)
                 );
             }
         }
     }
 
-    /// 严格策略下投影库读不到：仍然拒绝（fail-closed），但这是暂时性拒绝，不是 `TENANT_UNAVAILABLE`。
-    /// 客户端收到 `TENANT_UNAVAILABLE` 会终止会话、不再重连，一次数据库抖动就会让这段时间里
+    /// 严格策略下投影库读不到：仍然拒绝（fail-closed），但这是暂时性拒绝，不是 `APP_UNAVAILABLE`。
+    /// 客户端收到 `APP_UNAVAILABLE` 会终止会话、不再重连，一次数据库抖动就会让这段时间里
     /// 连进来的客户端一直离线；暂时性拒绝经 flare-im-transport 变成 `SERVICE_UNAVAILABLE`，客户端退避重连。
     #[tokio::test]
     async fn projection_outage_under_strict_is_a_retryable_rejection() {
         let handler = handler(
             Some(principal(Some("device-a"))),
-            unreachable_tenants(),
-            TenantAccessPolicy::Strict,
+            unreachable_apps(),
+            AppAccessPolicy::Strict,
         );
         let result = handler
             .authenticate("token", "conn-a", None, None)
@@ -676,11 +676,11 @@ mod tests {
         assert!(result.retryable, "a projection outage is not a verdict");
         assert_ne!(
             result.error_message.as_deref(),
-            Some(AUTH_FAILURE_MSG_TENANT_UNAVAILABLE)
+            Some(AUTH_FAILURE_MSG_APP_UNAVAILABLE)
         );
         assert_eq!(
             result.error_message.as_deref(),
-            Some(AUTH_FAILURE_MSG_TENANT_RUNTIME_UNREADABLE)
+            Some(AUTH_FAILURE_MSG_APP_RUNTIME_UNREADABLE)
         );
     }
 
@@ -689,8 +689,8 @@ mod tests {
     async fn projection_outage_under_lenient_admits() {
         let handler = handler(
             Some(principal(Some("device-a"))),
-            unreachable_tenants(),
-            TenantAccessPolicy::Lenient,
+            unreachable_apps(),
+            AppAccessPolicy::Lenient,
         );
         let result = handler
             .authenticate("token", "conn-a", None, None)
@@ -698,15 +698,15 @@ mod tests {
             .expect("auth result");
 
         assert!(result.authenticated);
-        assert_eq!(result.tenant_id(), Some("tenant-a"));
+        assert_eq!(result.app_id(), Some("app-a"));
     }
 
     #[tokio::test]
-    async fn active_tenant_is_admitted_under_strict() {
+    async fn active_app_is_admitted_under_strict() {
         let handler = handler(
             Some(principal(Some("device-a"))),
-            tenants(&[("tenant-a", TenantStatus::Active)]),
-            TenantAccessPolicy::Strict,
+            apps(&[("app-a", AppStatus::Active)]),
+            AppAccessPolicy::Strict,
         );
         let result = handler
             .authenticate("token", "conn-a", None, None)
@@ -716,11 +716,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn unknown_tenant_follows_policy() {
+    async fn unknown_app_follows_policy() {
         let lenient = handler(
             Some(principal(Some("device-a"))),
-            tenants(&[]),
-            TenantAccessPolicy::Lenient,
+            apps(&[]),
+            AppAccessPolicy::Lenient,
         );
         assert!(
             lenient
@@ -732,8 +732,8 @@ mod tests {
 
         let strict = handler(
             Some(principal(Some("device-a"))),
-            tenants(&[]),
-            TenantAccessPolicy::Strict,
+            apps(&[]),
+            AppAccessPolicy::Strict,
         );
         let result = strict
             .authenticate("token", "conn-a", None, None)
@@ -743,13 +743,13 @@ mod tests {
         assert!(!result.retryable, "no projection under strict is a verdict");
         assert_eq!(
             result.error_message.as_deref(),
-            Some(AUTH_FAILURE_MSG_TENANT_UNAVAILABLE)
+            Some(AUTH_FAILURE_MSG_APP_UNAVAILABLE)
         );
     }
 
     #[tokio::test]
-    async fn invalid_token_is_still_reported_as_token_error_not_tenant() {
-        let handler = handler(None, tenants(&[]), TenantAccessPolicy::Strict);
+    async fn invalid_token_is_still_reported_as_token_error_not_app() {
+        let handler = handler(None, apps(&[]), AppAccessPolicy::Strict);
         let result = handler
             .authenticate("token", "conn-a", None, None)
             .await
@@ -765,17 +765,17 @@ mod tests {
     struct ProjectedSerials(HashMap<String, u64>);
 
     #[async_trait]
-    impl TenantRuntimeSource for ProjectedSerials {
-        async fn load(&self, _tenant_id: &str) -> Result<Option<TenantRuntimeSnapshot>, String> {
+    impl AppRuntimeSource for ProjectedSerials {
+        async fn load(&self, _app_id: &str) -> Result<Option<AppRuntimeSnapshot>, String> {
             Ok(None)
         }
 
         async fn load_client_policy(
             &self,
-            tenant_id: &str,
-        ) -> Result<Option<TenantClientPolicy>, String> {
-            Ok(self.0.get(tenant_id).map(|serial| TenantClientPolicy {
-                tenant_id: tenant_id.to_string(),
+            app_id: &str,
+        ) -> Result<Option<AppClientPolicy>, String> {
+            Ok(self.0.get(app_id).map(|serial| AppClientPolicy {
+                app_id: app_id.to_string(),
                 version: 1,
                 access_serial: *serial,
                 ..Default::default()
@@ -783,12 +783,12 @@ mod tests {
         }
     }
 
-    fn projected(rows: &[(&str, u64)]) -> TenantRuntimeCache {
-        TenantRuntimeCache::with_source(
+    fn projected(rows: &[(&str, u64)]) -> AppRuntimeCache {
+        AppRuntimeCache::with_source(
             Arc::new(ProjectedSerials(
                 rows.iter().map(|(id, s)| (id.to_string(), *s)).collect(),
             )),
-            TenantRuntimeCacheOptions::default(),
+            AppRuntimeCacheOptions::default(),
         )
     }
 
@@ -808,8 +808,8 @@ mod tests {
         let device = device_reporting(None);
         let result = handler(
             Some(principal(None)),
-            projected(&[("tenant-a", 42), ("tenant-b", 7)]),
-            TenantAccessPolicy::Lenient,
+            projected(&[("app-a", 42), ("app-b", 7)]),
+            AppAccessPolicy::Lenient,
         )
         .authenticate("token", "conn-a", Some(&device), None)
         .await
@@ -818,8 +818,8 @@ mod tests {
 
         let result = handler(
             Some(principal(None)),
-            projected(&[("tenant-b", 7)]),
-            TenantAccessPolicy::Lenient,
+            projected(&[("app-b", 7)]),
+            AppAccessPolicy::Lenient,
         )
         .authenticate("token", "conn-a", Some(&device), None)
         .await
@@ -841,8 +841,8 @@ mod tests {
 
         let authenticator = handler(
             Some(principal(None)),
-            projected(&[("tenant-a", 42)]),
-            TenantAccessPolicy::Lenient,
+            projected(&[("app-a", 42)]),
+            AppAccessPolicy::Lenient,
         );
         let config = ServerConfig {
             auth_enabled: true,
@@ -878,8 +878,8 @@ mod tests {
         let metrics = Arc::new(flare_im_core_service_kit::metrics::AccessGatewayMetrics::new());
         let handler = handler(
             Some(principal(None)),
-            projected(&[("tenant-a", 42)]),
-            TenantAccessPolicy::Lenient,
+            projected(&[("app-a", 42)]),
+            AppAccessPolicy::Lenient,
         )
         .with_metrics(metrics.clone());
         for (reported, state) in [
@@ -889,7 +889,7 @@ mod tests {
             (None, "unreported"),
             (Some("not-a-number"), "unreported"),
         ] {
-            let label = flare_im_core_service_kit::metrics::tenant_label("tenant-a");
+            let label = flare_im_core_service_kit::metrics::app_label("app-a");
             let counter = metrics
                 .connect_access_serial_total
                 .with_label_values(&[label, state]);
@@ -903,22 +903,22 @@ mod tests {
         }
     }
 
-    /// 应用 tenant-a 在 android 上要求最低构建 200，并封禁 300–301。
+    /// 应用 app-a 在 android 上要求最低构建 200，并封禁 300–301。
     struct BuildPolicies;
 
     #[async_trait]
-    impl TenantRuntimeSource for BuildPolicies {
-        async fn load(&self, _tenant_id: &str) -> Result<Option<TenantRuntimeSnapshot>, String> {
+    impl AppRuntimeSource for BuildPolicies {
+        async fn load(&self, _app_id: &str) -> Result<Option<AppRuntimeSnapshot>, String> {
             Ok(None)
         }
 
         async fn load_client_policy(
             &self,
-            tenant_id: &str,
-        ) -> Result<Option<TenantClientPolicy>, String> {
-            use flare_im_core_contracts::domain::tenant::{ClientBuildPolicy, ClientBuildRange};
-            Ok((tenant_id == "tenant-a").then(|| TenantClientPolicy {
-                tenant_id: tenant_id.to_string(),
+            app_id: &str,
+        ) -> Result<Option<AppClientPolicy>, String> {
+            use flare_im_core_contracts::domain::app::{ClientBuildPolicy, ClientBuildRange};
+            Ok((app_id == "app-a").then(|| AppClientPolicy {
+                app_id: app_id.to_string(),
                 version: 1,
                 build_policies: std::collections::BTreeMap::from([(
                     "android".to_string(),
@@ -950,11 +950,11 @@ mod tests {
         let metrics = Arc::new(flare_im_core_service_kit::metrics::AccessGatewayMetrics::new());
         let handler = handler(
             Some(principal(None)),
-            TenantRuntimeCache::with_source(
+            AppRuntimeCache::with_source(
                 Arc::new(BuildPolicies),
-                TenantRuntimeCacheOptions::default(),
+                AppRuntimeCacheOptions::default(),
             ),
-            TenantAccessPolicy::Lenient,
+            AppAccessPolicy::Lenient,
         )
         .with_metrics(metrics.clone());
         let rejected = |reason: &str| {
@@ -1033,7 +1033,7 @@ mod tests {
 
         // 别的应用没有策略：同样的旧构建放行
         let mut other = principal(None);
-        other.tenant_id = Some("tenant-b".to_string());
+        other.app_id = Some("app-b".to_string());
         let result = handler_with(other)
             .authenticate(
                 "token",
@@ -1049,11 +1049,11 @@ mod tests {
     fn handler_with(principal: AuthenticatedPrincipal) -> AuthHandler {
         handler(
             Some(principal),
-            TenantRuntimeCache::with_source(
+            AppRuntimeCache::with_source(
                 Arc::new(BuildPolicies),
-                TenantRuntimeCacheOptions::default(),
+                AppRuntimeCacheOptions::default(),
             ),
-            TenantAccessPolicy::Lenient,
+            AppAccessPolicy::Lenient,
         )
     }
 
@@ -1071,11 +1071,11 @@ mod tests {
     }
 
     fn failing_handler(error: fn() -> AuthError) -> AuthHandler {
-        AuthHandler::with_default_tenant_id(
+        AuthHandler::with_default_app_id(
             Arc::new(FailingTokenValidator(error)),
-            "tenant-default",
-            TenantRuntimeCache::disabled(),
-            TenantAccessPolicy::Lenient,
+            "app-default",
+            AppRuntimeCache::disabled(),
+            AppAccessPolicy::Lenient,
         )
     }
 
@@ -1136,8 +1136,8 @@ mod tests {
         );
         let result = handler(
             Some(authenticated),
-            TenantRuntimeCache::disabled(),
-            TenantAccessPolicy::Lenient,
+            AppRuntimeCache::disabled(),
+            AppAccessPolicy::Lenient,
         )
         .authenticate("token", "connection", Some(&device), None)
         .await
@@ -1149,8 +1149,8 @@ mod tests {
         );
         let result = handler(
             Some(principal(Some("device-a"))),
-            TenantRuntimeCache::disabled(),
-            TenantAccessPolicy::Lenient,
+            AppRuntimeCache::disabled(),
+            AppAccessPolicy::Lenient,
         )
         .authenticate("token", "connection", Some(&device), None)
         .await
@@ -1168,8 +1168,8 @@ mod tests {
         assert!(
             !handler(
                 Some(malformed),
-                TenantRuntimeCache::disabled(),
-                TenantAccessPolicy::Lenient
+                AppRuntimeCache::disabled(),
+                AppAccessPolicy::Lenient
             )
             .authenticate("token", "connection", Some(&device), None)
             .await

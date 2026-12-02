@@ -1,31 +1,31 @@
-//! 管理员只读数据源的真库校验：租户运行时投影读回与租户能力开关列表。
+//! 管理员只读数据源的真库校验：应用运行时投影读回与应用能力开关列表。
 //!
-//! 需要 `FLARE_CORE_TENANT_TEST_DATABASE_URL`（已建 `tenants` 与 `capability_tenant_switches` 的库，
+//! 需要 `FLARE_CORE_APP_TEST_DATABASE_URL`（已建 `apps` 与 `capability_app_switches` 的库，
 //! 例如用 `initial/schema.sql` 初始化）。用例标了 `#[ignore]`：默认的 `cargo test` 只记为 ignored，
-//! `-- --ignored` 显式运行时变量必须已设置，否则直接失败。用例只写随机租户，结束时删除。
+//! `-- --ignored` 显式运行时变量必须已设置，否则直接失败。用例只写随机应用，结束时删除。
 
 use std::sync::Arc;
 
-use flare_capability::domain::aggregate::TenantProjectionRecord;
+use flare_capability::domain::aggregate::AppProjectionRecord;
 use flare_capability::domain::ports::capability::CapabilityPolicyBackend;
-use flare_capability::domain::read_repo::TenantRuntimeReader;
-use flare_capability::domain::write_repo::TenantProjectionRepository;
+use flare_capability::domain::read_repo::AppRuntimeReader;
+use flare_capability::domain::write_repo::AppProjectionRepository;
 use flare_capability::infrastructure::postgres_read::capability_policy::PostgresCapabilityPolicy;
-use flare_capability::infrastructure::postgres_write::tenant_projection::PostgresTenantProjectionRepository;
-use flare_grpc_proto::control::TenantStatus as ProtoStatus;
-use flare_grpc_proto::control::{CoreQuota, TenantProjectionUpsert, TenantQuota as ProtoQuota};
-use flare_im_core_contracts::domain::tenant::TenantStatus;
+use flare_capability::infrastructure::postgres_write::app_projection::PostgresAppProjectionRepository;
+use flare_grpc_proto::control::AppStatus as ProtoStatus;
+use flare_grpc_proto::control::{CoreQuota, AppProjectionUpsert, AppQuota as ProtoQuota};
+use flare_im_core_contracts::domain::app::AppStatus;
 use sqlx::postgres::PgPoolOptions;
 
-const ENV_DATABASE_URL: &str = "FLARE_CORE_TENANT_TEST_DATABASE_URL";
+const ENV_DATABASE_URL: &str = "FLARE_CORE_APP_TEST_DATABASE_URL";
 
-fn tenant() -> String {
+fn app() -> String {
     format!("t{}", &uuid::Uuid::new_v4().simple().to_string()[..12])
 }
 
 #[tokio::test]
-#[ignore = "requires FLARE_CORE_TENANT_TEST_DATABASE_URL pointing at a database initialised with initial/schema.sql"]
-async fn tenant_runtime_and_switches_read_back_per_tenant() {
+#[ignore = "requires FLARE_CORE_APP_TEST_DATABASE_URL pointing at a database initialised with initial/schema.sql"]
+async fn app_runtime_and_switches_read_back_per_app() {
     let url = std::env::var(ENV_DATABASE_URL).unwrap_or_else(|_| {
         panic!("set {ENV_DATABASE_URL} to a database initialised with initial/schema.sql")
     });
@@ -34,24 +34,24 @@ async fn tenant_runtime_and_switches_read_back_per_tenant() {
             .max_connections(2)
             .connect(&url)
             .await
-            .expect("connect tenant test database"),
+            .expect("connect app test database"),
     );
-    let (tenant_a, tenant_b) = (tenant(), tenant());
-    let projection = PostgresTenantProjectionRepository::new(Arc::clone(&pool));
+    let (app_a, app_b) = (app(), app());
+    let projection = PostgresAppProjectionRepository::new(Arc::clone(&pool));
     let policy = PostgresCapabilityPolicy::new(Arc::clone(&pool));
 
     assert!(
         projection
-            .tenant_runtime(&tenant_a)
+            .app_runtime(&app_a)
             .await
             .unwrap()
             .is_none()
     );
 
-    let record = TenantProjectionRecord::try_from(&TenantProjectionUpsert {
+    let record = AppProjectionRecord::try_from(&AppProjectionUpsert {
         organization_id: Default::default(),
-        im_tenant_id: tenant_a.clone(),
-        name: "Tenant A".to_string(),
+        app_id: app_a.clone(),
+        name: "App A".to_string(),
         status: ProtoStatus::Suspended as i32,
         quota: Some(ProtoQuota {
             max_users: 10,
@@ -69,80 +69,80 @@ async fn tenant_runtime_and_switches_read_back_per_tenant() {
     .unwrap();
     assert!(projection.upsert_if_newer(&record).await.unwrap().accepted);
 
-    let view = projection.tenant_runtime(&tenant_a).await.unwrap().unwrap();
-    assert_eq!(view.tenant_id, tenant_a);
-    assert_eq!(view.name, "Tenant A");
-    assert_eq!(view.status, TenantStatus::Suspended);
+    let view = projection.app_runtime(&app_a).await.unwrap().unwrap();
+    assert_eq!(view.app_id, app_a);
+    assert_eq!(view.name, "App A");
+    assert_eq!(view.status, AppStatus::Suspended);
     assert_eq!(view.version, 5);
     assert_eq!(view.quota.core.send_qps, 7);
     assert_eq!(view.quota.core.max_online_devices_per_user, 2);
     let settings: serde_json::Value = serde_json::from_str(&view.settings_json).unwrap();
     assert_eq!(settings["locale"], "zh-CN");
     assert!(view.projected_at.is_some());
-    // 别的租户读不到这一行。
+    // 别的应用读不到这一行。
     assert!(
         projection
-            .tenant_runtime(&tenant_b)
+            .app_runtime(&app_b)
             .await
             .unwrap()
             .is_none()
     );
 
     policy
-        .set_tenant_capability(&tenant_a, "example.poll", true)
+        .set_app_capability(&app_a, "example.poll", true)
         .await
         .unwrap();
     policy
-        .set_tenant_capability(&tenant_a, "ai.summary", false)
+        .set_app_capability(&app_a, "ai.summary", false)
         .await
         .unwrap();
     policy
-        .set_tenant_capability(&tenant_b, "plugin.example", true)
+        .set_app_capability(&app_b, "plugin.example", true)
         .await
         .unwrap();
-    let switches = policy.list_tenant_switches(&tenant_a).await.unwrap();
+    let switches = policy.list_app_switches(&app_a).await.unwrap();
     let rows: Vec<_> = switches
         .iter()
-        .map(|s| (s.tenant_id.as_str(), s.capability_id.as_str(), s.enabled))
+        .map(|s| (s.app_id.as_str(), s.capability_id.as_str(), s.enabled))
         .collect();
     assert_eq!(
         rows,
         vec![
-            (tenant_a.as_str(), "ai.summary", false),
-            (tenant_a.as_str(), "example.poll", true)
+            (app_a.as_str(), "ai.summary", false),
+            (app_a.as_str(), "example.poll", true)
         ]
     );
     assert!(switches.iter().all(|s| s.updated_at.is_some()));
     assert_eq!(
-        policy.list_tenant_switches(&tenant_b).await.unwrap().len(),
+        policy.list_app_switches(&app_b).await.unwrap().len(),
         1
     );
     assert!(
         policy
-            .list_tenant_switches(&tenant())
+            .list_app_switches(&app())
             .await
             .unwrap()
             .is_empty()
     );
 
-    for tenant in [&tenant_a, &tenant_b] {
-        sqlx::query("DELETE FROM capability_tenant_switches WHERE tenant_id = $1")
-            .bind(tenant)
+    for app in [&app_a, &app_b] {
+        sqlx::query("DELETE FROM capability_app_switches WHERE app_id = $1")
+            .bind(app)
             .execute(&*pool)
             .await
             .unwrap();
-        sqlx::query("DELETE FROM tenants WHERE tenant_id = $1")
-            .bind(tenant)
+        sqlx::query("DELETE FROM apps WHERE app_id = $1")
+            .bind(app)
             .execute(&*pool)
             .await
             .unwrap();
     }
 }
 
-/// On PostgreSQL: one `<pluginId>.*` tenant switch that is off stops every operation of
+/// On PostgreSQL: one `<pluginId>.*` app switch that is off stops every operation of
 /// the plugin and nothing else; an operation switch that is on does not lift it.
 #[tokio::test]
-#[ignore = "requires FLARE_CORE_TENANT_TEST_DATABASE_URL pointing at a database initialised with initial/schema.sql"]
+#[ignore = "requires FLARE_CORE_APP_TEST_DATABASE_URL pointing at a database initialised with initial/schema.sql"]
 async fn a_plugin_prefix_switch_stops_all_its_operations() {
     let url = std::env::var(ENV_DATABASE_URL).unwrap_or_else(|_| {
         panic!("set {ENV_DATABASE_URL} to a database initialised with initial/schema.sql")
@@ -152,26 +152,26 @@ async fn a_plugin_prefix_switch_stops_all_its_operations() {
             .max_connections(2)
             .connect(&url)
             .await
-            .expect("connect tenant test database"),
+            .expect("connect app test database"),
     );
-    let (tenant_a, tenant_b) = (tenant(), tenant());
+    let (app_a, app_b) = (app(), app());
     let policy = PostgresCapabilityPolicy::new(Arc::clone(&pool));
     assert!(
         policy
-            .ensure_not_suspended(&tenant_a, "example.poll.vote")
+            .ensure_not_suspended(&app_a, "example.poll.vote")
             .await
             .is_ok()
     );
     policy
-        .set_tenant_capability(&tenant_a, "example.poll.*", false)
+        .set_app_capability(&app_a, "example.poll.*", false)
         .await
         .unwrap();
     policy
-        .set_tenant_capability(&tenant_a, "example.poll.vote", true)
+        .set_app_capability(&app_a, "example.poll.vote", true)
         .await
         .unwrap();
     policy
-        .set_tenant_capability(&tenant_b, ".*", false)
+        .set_app_capability(&app_b, ".*", false)
         .await
         .unwrap();
     for stopped in [
@@ -181,7 +181,7 @@ async fn a_plugin_prefix_switch_stops_all_its_operations() {
     ] {
         assert!(
             policy
-                .ensure_not_suspended(&tenant_a, stopped)
+                .ensure_not_suspended(&app_a, stopped)
                 .await
                 .is_err(),
             "{stopped}"
@@ -193,30 +193,30 @@ async fn a_plugin_prefix_switch_stops_all_its_operations() {
         "example.other.vote",
     ] {
         assert!(
-            policy.ensure_not_suspended(&tenant_a, open).await.is_ok(),
+            policy.ensure_not_suspended(&app_a, open).await.is_ok(),
             "{open}"
         );
     }
     assert!(
         policy
-            .ensure_not_suspended(&tenant_b, "example.poll.vote")
+            .ensure_not_suspended(&app_b, "example.poll.vote")
             .await
             .is_ok(),
-        "another tenant, and `.*` is no prefix switch"
+        "another app, and `.*` is no prefix switch"
     );
     policy
-        .set_tenant_capability(&tenant_a, "example.poll.*", true)
+        .set_app_capability(&app_a, "example.poll.*", true)
         .await
         .unwrap();
     assert!(
         policy
-            .ensure_not_suspended(&tenant_a, "example.poll.create")
+            .ensure_not_suspended(&app_a, "example.poll.create")
             .await
             .is_ok()
     );
-    for tenant in [&tenant_a, &tenant_b] {
-        sqlx::query("DELETE FROM capability_tenant_switches WHERE tenant_id = $1")
-            .bind(tenant)
+    for app in [&app_a, &app_b] {
+        sqlx::query("DELETE FROM capability_app_switches WHERE app_id = $1")
+            .bind(app)
             .execute(&*pool)
             .await
             .unwrap();

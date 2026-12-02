@@ -10,7 +10,7 @@ use flare_im_server_runtime::error::FlareError;
 
 use super::super::tests::{
     MockConversationOnlineIndexReader, MockDeviceBindings, MockOnlineStatusReader,
-    MockPushTaskPublisher, message_request, offline_tasks, tenant_ctx, text_message,
+    MockPushTaskPublisher, message_request, offline_tasks, app_ctx, text_message,
 };
 use super::*;
 use async_trait::async_trait;
@@ -34,7 +34,7 @@ fn target(conversation_id: &str, seq: u64, message_id: &str) -> HandoffTarget {
 /// alice 的手机（`alice-phone`）的一次交接。
 fn handoff(cause: DeviceHandoffCause, pending: Vec<DeviceHandoffItem>) -> DeviceHandoff {
     DeviceHandoff {
-        tenant_id: "tenant-a".to_string(),
+        app_id: "app-a".to_string(),
         user_id: "alice".to_string(),
         device_id: "alice-phone".to_string(),
         connection_id: "conn-1".to_string(),
@@ -225,7 +225,7 @@ fn router(
     PushRouterHandler::new(
         Arc::new(MockOnlineStatusReader {
             statuses: HashMap::new(),
-            tenant_id: "tenant-a".to_string(),
+            app_id: "app-a".to_string(),
         }),
         Arc::new(MockConversationOnlineIndexReader {
             user_ids: Vec::new(),
@@ -341,7 +341,7 @@ async fn a_handoff_alerts_exactly_the_handed_off_device() {
 
     handler
         .handle_device_handoff(
-            &tenant_ctx(),
+            &app_ctx(),
             handoff(
                 DeviceHandoffCause::AckTimeout,
                 vec![
@@ -372,11 +372,11 @@ async fn a_handoff_alerts_exactly_the_handed_off_device() {
 
     // 最近写出的会话在前：conv-1（最后一条是 seq 6），然后 conv-2。
     let first = &tasks[0];
-    let collapse_key = conversation_collapse_key("tenant-a", "conv-1");
+    let collapse_key = conversation_collapse_key("app-a", "conv-1");
     assert_eq!(first.conversation_id, "conv-1");
     assert_eq!(first.message_id, "m-6");
     assert_eq!(first.conversation_seq, 6);
-    assert_eq!(first.tenant_id, "tenant-a");
+    assert_eq!(first.app_id, "app-a");
     assert_eq!(first.user_id, "alice");
     assert_eq!(first.collapse_key, collapse_key);
     assert_eq!(first.thread_key, collapse_key);
@@ -389,7 +389,7 @@ async fn a_handoff_alerts_exactly_the_handed_off_device() {
     assert_eq!(
         first.idempotency_key,
         offline_idempotency_key(
-            "tenant-a",
+            "app-a",
             "alice",
             "alice-phone",
             &collapse_key,
@@ -421,7 +421,7 @@ async fn catch_up_and_normal_routing_share_one_idempotency_key() {
 
     let routed = Arc::new(MockPushTaskPublisher::default());
     router(routed.clone(), alice_devices())
-        .handle_message(&tenant_ctx(), message_request(&["alice"], message.clone()))
+        .handle_message(&app_ctx(), message_request(&["alice"], message.clone()))
         .await
         .expect("handle_message");
     let routed_key = offline_tasks(&routed)
@@ -437,7 +437,7 @@ async fn catch_up_and_normal_routing_share_one_idempotency_key() {
             ..Default::default()
         }))
         .handle_device_handoff(
-            &tenant_ctx(),
+            &app_ctx(),
             handoff(DeviceHandoffCause::LinkLost, vec![item("conv-1", 6, "m-6")]),
         )
         .await
@@ -456,7 +456,7 @@ async fn a_redelivered_handoff_produces_the_same_keys() {
     for _ in 0..2 {
         handler
             .handle_device_handoff(
-                &tenant_ctx(),
+                &app_ctx(),
                 handoff(DeviceHandoffCause::Parked, vec![item("conv-1", 6, "m-6")]),
             )
             .await
@@ -480,7 +480,7 @@ async fn a_device_without_a_binding_is_not_alerted() {
 
     handler
         .handle_device_handoff(
-            &tenant_ctx(),
+            &app_ctx(),
             handoff(DeviceHandoffCause::LinkLost, vec![item("conv-1", 6, "m-6")]),
         )
         .await
@@ -513,7 +513,7 @@ async fn muted_and_left_conversations_are_skipped() {
 
     handler
         .handle_device_handoff(
-            &tenant_ctx(),
+            &app_ctx(),
             handoff(
                 DeviceHandoffCause::AckTimeout,
                 vec![
@@ -548,7 +548,7 @@ async fn a_failed_preference_lookup_still_alerts() {
 
     handler
         .handle_device_handoff(
-            &tenant_ctx(),
+            &app_ctx(),
             handoff(
                 DeviceHandoffCause::AckTimeout,
                 vec![item("conv-1", 6, "m-6")],
@@ -593,7 +593,7 @@ async fn mention_only_follows_the_loaded_message() {
 
     handler
         .handle_device_handoff(
-            &tenant_ctx(),
+            &app_ctx(),
             handoff(
                 DeviceHandoffCause::AckTimeout,
                 vec![item("conv-plain", 1, "m-1"), item("conv-named", 2, "m-2")],
@@ -626,7 +626,7 @@ async fn own_and_non_alerting_messages_are_not_caught_up() {
 
     handler
         .handle_device_handoff(
-            &tenant_ctx(),
+            &app_ctx(),
             handoff(
                 DeviceHandoffCause::LinkLost,
                 vec![item("conv-own", 1, "m-1"), item("conv-sync", 2, "m-2")],
@@ -658,7 +658,7 @@ async fn an_unloadable_message_still_alerts_with_a_generic_payload() {
 
         handler
             .handle_device_handoff(
-                &tenant_ctx(),
+                &app_ctx(),
                 handoff(
                     DeviceHandoffCause::AckTimeout,
                     vec![item("conv-1", 6, "m-6"), item("conv-2", 0, "")],
@@ -695,7 +695,7 @@ async fn a_gateway_loss_without_a_conversation_reader_alerts_nothing() {
     let handler = router(publisher.clone(), alice_devices());
 
     handler
-        .handle_device_handoff(&tenant_ctx(), gateway_loss(1_000))
+        .handle_device_handoff(&app_ctx(), gateway_loss(1_000))
         .await
         .expect("handoff");
 
@@ -712,7 +712,7 @@ async fn a_gateway_loss_without_a_window_start_alerts_nothing() {
             router(publisher.clone(), alice_devices()).with_recent_conversations(recent.clone());
 
         handler
-            .handle_device_handoff(&tenant_ctx(), gateway_loss(since))
+            .handle_device_handoff(&app_ctx(), gateway_loss(since))
             .await
             .expect("handoff");
 
@@ -742,7 +742,7 @@ async fn a_gateway_loss_alerts_conversations_with_new_unread_messages() {
         .with_message_lookup(messages.clone());
 
     handler
-        .handle_device_handoff(&tenant_ctx(), gateway_loss(1_000))
+        .handle_device_handoff(&app_ctx(), gateway_loss(1_000))
         .await
         .expect("handoff");
 
@@ -810,7 +810,7 @@ async fn a_gateway_loss_alerts_at_most_five_conversations() {
         .with_recent_conversations(recent);
 
     handler
-        .handle_device_handoff(&tenant_ctx(), gateway_loss(1_000))
+        .handle_device_handoff(&app_ctx(), gateway_loss(1_000))
         .await
         .expect("handoff");
 
@@ -843,7 +843,7 @@ async fn a_pending_handoff_is_not_held_to_the_gateway_loss_cap() {
 
     router(publisher.clone(), alice_devices())
         .handle_device_handoff(
-            &tenant_ctx(),
+            &app_ctx(),
             handoff(DeviceHandoffCause::LinkLost, pending),
         )
         .await
@@ -868,7 +868,7 @@ async fn a_failed_gateway_loss_read_keeps_the_readers_retryability() {
         );
 
         let error = handler
-            .handle_device_handoff(&tenant_ctx(), gateway_loss(1_000))
+            .handle_device_handoff(&app_ctx(), gateway_loss(1_000))
             .await
             .expect_err("conversation read failed");
 
@@ -892,7 +892,7 @@ async fn handoffs_and_catch_up_alerts_are_counted() {
     router(Arc::new(MockPushTaskPublisher::default()), alice_devices())
         .with_metrics(metrics.clone())
         .handle_device_handoff(
-            &tenant_ctx(),
+            &app_ctx(),
             handoff(
                 DeviceHandoffCause::AckTimeout,
                 vec![item("conv-1", 6, "m-6"), item("conv-2", 3, "m-3")],
@@ -920,7 +920,7 @@ async fn handoffs_and_catch_up_alerts_are_counted() {
         }),
     )
     .with_metrics(metrics.clone())
-    .handle_device_handoff(&tenant_ctx(), gateway_loss(1_000))
+    .handle_device_handoff(&app_ctx(), gateway_loss(1_000))
     .await
     .expect_err("binding outage");
 
@@ -946,7 +946,7 @@ fn every_cause_has_its_own_label() {
     );
 }
 
-/// 租户不符、缺用户或设备、原因未指定的交接是不可重试的错误，由消费者送进 DLQ。
+/// 应用不符、缺用户或设备、原因未指定的交接是不可重试的错误，由消费者送进 DLQ。
 #[tokio::test]
 async fn malformed_and_foreign_handoffs_are_rejected_for_good() {
     let publisher = Arc::new(MockPushTaskPublisher::default());
@@ -954,7 +954,7 @@ async fn malformed_and_foreign_handoffs_are_rejected_for_good() {
     let pending = || vec![item("conv-1", 6, "m-6")];
 
     let mut foreign = handoff(DeviceHandoffCause::AckTimeout, pending());
-    foreign.tenant_id = "tenant-b".to_string();
+    foreign.app_id = "app-b".to_string();
     let mut no_user = handoff(DeviceHandoffCause::AckTimeout, pending());
     no_user.user_id = " ".to_string();
     let mut no_device = handoff(DeviceHandoffCause::AckTimeout, pending());
@@ -968,7 +968,7 @@ async fn malformed_and_foreign_handoffs_are_rejected_for_good() {
         (unspecified, ErrorCode::InvalidParameter),
     ] {
         let error = handler
-            .handle_device_handoff(&tenant_ctx(), rejected)
+            .handle_device_handoff(&app_ctx(), rejected)
             .await
             .expect_err("rejected handoff");
         assert_eq!(error.code(), Some(code));
@@ -991,7 +991,7 @@ async fn downstream_outages_are_retryable() {
     );
     let error = registry_down
         .handle_device_handoff(
-            &tenant_ctx(),
+            &app_ctx(),
             handoff(DeviceHandoffCause::AckTimeout, pending()),
         )
         .await
@@ -1007,7 +1007,7 @@ async fn downstream_outages_are_retryable() {
     );
     let error = broker_down
         .handle_device_handoff(
-            &tenant_ctx(),
+            &app_ctx(),
             handoff(DeviceHandoffCause::AckTimeout, pending()),
         )
         .await
@@ -1048,7 +1048,7 @@ async fn catch_up_alerts_go_through_the_gate_on_the_bulk_lane() {
     ] {
         handler
             .handle_device_handoff(
-                &tenant_ctx(),
+                &app_ctx(),
                 handoff(DeviceHandoffCause::LinkLost, pending),
             )
             .await

@@ -20,14 +20,14 @@ where
     // 空 id 传下去曾让状态更新命中全部历史行。直接 ack,别让 MQ 重投。
     if message_id.trim().is_empty() {
         tracing::warn!(
-            tenant_id = ctx.tenant_id,
+            app_id = ctx.app_id,
             "recall without server_msg_id ignored"
         );
         return Ok(());
     }
     let reason = (!recall.reason.is_empty()).then_some(recall.reason.as_str());
     ctx.repo
-        .update_message_fsm_state(ctx.ctx, ctx.tenant_id, message_id, "RECALLED", reason)
+        .update_message_fsm_state(ctx.ctx, ctx.app_id, message_id, "RECALLED", reason)
         .await
         .map_err(|e| map_infra_error(e, ErrorCode::DatabaseError, "Database operation failed"))?;
     append_event_and_stream(ctx, message_id, event).await

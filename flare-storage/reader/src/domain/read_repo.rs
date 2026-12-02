@@ -247,7 +247,7 @@ pub trait MessageStorage: Send + Sync {
     async fn query_events(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
         after_seq: i64,
         before_seq: i64,
@@ -259,7 +259,7 @@ pub trait MessageStorage: Send + Sync {
     async fn get_conversation_max_seq(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
     ) -> Result<Option<i64>>;
 
@@ -275,7 +275,7 @@ pub trait MessageStorage: Send + Sync {
     async fn get_sync_cursor(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         user_id: &str,
         conversation_id: &str,
     ) -> Result<Option<SyncCursor>>;
@@ -284,7 +284,7 @@ pub trait MessageStorage: Send + Sync {
     async fn get_sync_snapshot(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         user_id: &str,
         conversation_ids: &[String],
         messages_per_conversation: i32,
@@ -294,7 +294,7 @@ pub trait MessageStorage: Send + Sync {
     async fn update_sync_cursor(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         user_id: &str,
         conversation_id: &str,
         last_synced_seq: i64,

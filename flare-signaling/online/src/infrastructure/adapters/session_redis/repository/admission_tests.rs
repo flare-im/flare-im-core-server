@@ -6,11 +6,11 @@ use crate::domain::write_repo::EvictionCause;
 async fn a_delayed_kick_never_removes_or_targets_the_replacement_connection() {
     let client = redis::Client::open(std::env::var("FLARE_CORE_TEST_REDIS_URL").unwrap()).unwrap();
     let mut conn = ConnectionManager::new(client).await.unwrap();
-    let tenant = format!("kick-{}", uuid::Uuid::new_v4().simple());
-    let key = RedisConversationRepository::connection_key(&tenant, "same");
-    let index = RedisConversationRepository::tenant_sessions_key(&tenant);
-    let old = record(&tenant, "device", "old", 1);
-    let new = record(&tenant, "device", "new", 2);
+    let app = format!("kick-{}", uuid::Uuid::new_v4().simple());
+    let key = RedisConversationRepository::connection_key(&app, "same");
+    let index = RedisConversationRepository::app_sessions_key(&app);
+    let old = record(&app, "device", "old", 1);
+    let new = record(&app, "device", "new", 2);
     let _: () = redis::pipe()
         .hset(
             &key,
@@ -26,7 +26,7 @@ async fn a_delayed_kick_never_removes_or_targets_the_replacement_connection() {
         .ignore()
         .sadd(
             &index,
-            crate::domain::write_repo::tenant_session_member("same", "device"),
+            crate::domain::write_repo::app_session_member("same", "device"),
         )
         .ignore()
         .query_async(&mut conn)
@@ -36,8 +36,8 @@ async fn a_delayed_kick_never_removes_or_targets_the_replacement_connection() {
         .key(&key)
         .key(&index)
         .arg(&old.conversation_id)
-        .arg(&tenant)
-        .arg(tenant_session_member_prefix("same"))
+        .arg(&app)
+        .arg(app_session_member_prefix("same"))
         .invoke_async(&mut conn)
         .await
         .unwrap();
@@ -47,7 +47,7 @@ async fn a_delayed_kick_never_removes_or_targets_the_replacement_connection() {
     let indexed: bool = conn
         .sismember(
             &index,
-            crate::domain::write_repo::tenant_session_member("same", "device"),
+            crate::domain::write_repo::app_session_member("same", "device"),
         )
         .await
         .unwrap();
@@ -56,8 +56,8 @@ async fn a_delayed_kick_never_removes_or_targets_the_replacement_connection() {
         .key(&key)
         .key(&index)
         .arg(&old.conversation_id)
-        .arg(&tenant)
-        .arg(tenant_session_member_prefix("same"))
+        .arg(&app)
+        .arg(app_session_member_prefix("same"))
         .invoke_async(&mut conn)
         .await
         .unwrap();
@@ -65,9 +65,9 @@ async fn a_delayed_kick_never_removes_or_targets_the_replacement_connection() {
     let removed: usize = redis::Script::new(UNINDEX_IF_ABSENT)
         .key(&key)
         .key(&index)
-        .arg(&tenant)
+        .arg(&app)
         .arg("device")
-        .arg(crate::domain::write_repo::tenant_session_member(
+        .arg(crate::domain::write_repo::app_session_member(
             "same", "device",
         ))
         .invoke_async(&mut conn)
@@ -82,7 +82,7 @@ async fn a_delayed_kick_never_removes_or_targets_the_replacement_connection() {
         .key(&index)
         .arg(&new.conversation_id)
         .arg("other")
-        .arg(tenant_session_member_prefix("same"))
+        .arg(app_session_member_prefix("same"))
         .invoke_async(&mut conn)
         .await;
     assert!(wrong.is_err());
@@ -91,7 +91,7 @@ async fn a_delayed_kick_never_removes_or_targets_the_replacement_connection() {
         .ignore()
         .del(&index)
         .ignore()
-        .del(gateway_conns_key(&test_gateway(&tenant)))
+        .del(gateway_conns_key(&test_gateway(&app)))
         .ignore()
         .query_async(&mut conn)
         .await
@@ -99,20 +99,20 @@ async fn a_delayed_kick_never_removes_or_targets_the_replacement_connection() {
 }
 
 pub(super) fn record(
-    tenant: &str,
+    app: &str,
     device: &str,
     physical: &str,
     created_at: i64,
 ) -> RedisConnectionRecord {
-    record_on(tenant, device, "ios", physical, created_at)
+    record_on(app, device, "ios", physical, created_at)
 }
 
-fn test_gateway(tenant: &str) -> String {
-    format!("{tenant}-gw")
+fn test_gateway(app: &str) -> String {
+    format!("{app}-gw")
 }
 
 fn record_on(
-    tenant: &str,
+    app: &str,
     device: &str,
     platform: &str,
     physical: &str,
@@ -120,8 +120,8 @@ fn record_on(
 ) -> RedisConnectionRecord {
     RedisConnectionRecord {
         conversation_id: format!("session-{physical}"),
-        // 每个租户一台网关：用例并发跑也不会共用同一个 gw:conns 集合。
-        gateway_id: test_gateway(tenant),
+        // 每个应用一台网关：用例并发跑也不会共用同一个 gw:conns 集合。
+        gateway_id: test_gateway(app),
         server_id: "test-server".into(),
         device_id: device.into(),
         device_platform: platform.into(),
@@ -130,7 +130,7 @@ fn record_on(
         last_seen: created_at,
         device_priority: 2,
         token_version: 0,
-        tenant_id: tenant.into(),
+        app_id: app.into(),
         identity_session_id: None,
         app_state: DeviceAppState::Active,
         attention: DeviceAttention::Unspecified,
@@ -161,7 +161,7 @@ pub(super) async fn admit_with(
         .key(index)
         .key(gateway_conns_key(&item.gateway_id))
         .key(RedisConversationRepository::identity_revocations_key(
-            &item.tenant_id,
+            &item.app_id,
             "shared-user",
         ))
         .arg(&item.conversation_id)
@@ -169,7 +169,7 @@ pub(super) async fn admit_with(
         .arg(60)
         .arg(admission_strategy_code(strategy))
         .arg(max_devices)
-        .arg(tenant_session_member_prefix("shared-user"))
+        .arg(app_session_member_prefix("shared-user"))
         .arg("shared-user")
         .arg(flare_im_core_service_kit::gateway::lease::CONNS_KEY_PREFIX)
         .invoke_async(conn)
@@ -190,11 +190,11 @@ fn test_repository(url: &str) -> RedisConversationRepository {
     )
 }
 
-fn connection_on(tenant: &str, user: &str, device: &str, gateway: &str) -> Connection {
+fn connection_on(app: &str, user: &str, device: &str, gateway: &str) -> Connection {
     Connection::create(crate::domain::aggregate::ConnectionCreateParams {
         user_id: UserId::new(user.to_string()).unwrap(),
         device_id: DeviceId::new(device.to_string()).unwrap(),
-        tenant_id: tenant.to_string(),
+        app_id: app.to_string(),
         device_platform: "ios".to_string(),
         server_id: gateway.to_string(),
         gateway_id: gateway.to_string(),
@@ -231,19 +231,19 @@ async fn a_device_state_report_rewrites_only_the_device_state_of_that_session() 
     let mut conn = ConnectionManager::new(redis::Client::open(url.as_str()).unwrap())
         .await
         .unwrap();
-    let tenant = format!(
+    let app = format!(
         "dstate-{}",
         &uuid::Uuid::new_v4().simple().to_string()[..12]
     );
-    let gateway = format!("{tenant}-gw");
-    let key = RedisConversationRepository::connection_key(&tenant, "u:1");
+    let gateway = format!("{app}-gw");
+    let key = RedisConversationRepository::connection_key(&app, "u:1");
     let update = |app_state, attention, badge| DeviceStateUpdate {
         app_state,
         attention,
         badge,
     };
 
-    let session = connection_on(&tenant, "u:1", "phone", &gateway);
+    let session = connection_on(&app, "u:1", "phone", &gateway);
     let field = session.id().as_str();
     repository
         .admit_connection(&session, "phys-1", DeviceConflictStrategy::Coexist, 0)
@@ -263,7 +263,7 @@ async fn a_device_state_report_rewrites_only_the_device_state_of_that_session() 
     assert!(
         repository
             .report_device_state(
-                &tenant,
+                &app,
                 session.id(),
                 session.user_id(),
                 update(Active, Attentive, 4)
@@ -283,7 +283,7 @@ async fn a_device_state_report_rewrites_only_the_device_state_of_that_session() 
     assert!(
         repository
             .report_device_state(
-                &tenant,
+                &app,
                 session.id(),
                 session.user_id(),
                 update(Parking, Idle, 6)
@@ -315,7 +315,7 @@ async fn a_device_state_report_rewrites_only_the_device_state_of_that_session() 
 
     // 心跳重写整条记录，设备状态还在；聚合读回的也是它。
     repository
-        .touch_connection(&tenant, session.id(), session.user_id())
+        .touch_connection(&app, session.id(), session.user_id())
         .await
         .unwrap();
     let touched = stored(&mut conn, &key, field).await;
@@ -329,7 +329,7 @@ async fn a_device_state_report_rewrites_only_the_device_state_of_that_session() 
         (Parking, Idle, 6, parked.state_since_ms)
     );
     let restored = repository
-        .get_user_connections(&tenant, session.user_id())
+        .get_user_connections(&app, session.user_id())
         .await
         .unwrap();
     assert_eq!(restored.len(), 1);
@@ -347,7 +347,7 @@ async fn a_device_state_report_rewrites_only_the_device_state_of_that_session() 
     assert!(
         repository
             .report_device_state(
-                &tenant,
+                &app,
                 session.id(),
                 session.user_id(),
                 update(Deferred, Unspecified, 7)
@@ -366,7 +366,7 @@ async fn a_device_state_report_rewrites_only_the_device_state_of_that_session() 
     );
     assert!((before..=after).contains(&deferred.state_since_ms));
     repository
-        .touch_connection(&tenant, session.id(), session.user_id())
+        .touch_connection(&app, session.id(), session.user_id())
         .await
         .unwrap();
     let touched = stored(&mut conn, &key, field).await;
@@ -380,7 +380,7 @@ async fn a_device_state_report_rewrites_only_the_device_state_of_that_session() 
     assert!(
         !repository
             .report_device_state(
-                &tenant,
+                &app,
                 &missing,
                 session.user_id(),
                 update(Active, Unspecified, 0)
@@ -396,7 +396,7 @@ async fn a_device_state_report_rewrites_only_the_device_state_of_that_session() 
     );
 
     // 同设备重连接替：旧会话已不在，新记录是新连接自己的初始状态。
-    let replacement = connection_on(&tenant, "u:1", "phone", &gateway);
+    let replacement = connection_on(&app, "u:1", "phone", &gateway);
     let evicted = repository
         .admit_connection(&replacement, "phys-2", DeviceConflictStrategy::Coexist, 0)
         .await
@@ -405,7 +405,7 @@ async fn a_device_state_report_rewrites_only_the_device_state_of_that_session() 
     assert!(
         !repository
             .report_device_state(
-                &tenant,
+                &app,
                 session.id(),
                 session.user_id(),
                 update(Active, Attentive, 1)
@@ -416,9 +416,9 @@ async fn a_device_state_report_rewrites_only_the_device_state_of_that_session() 
     let fresh = stored(&mut conn, &key, replacement.id().as_str()).await;
     assert_eq!((fresh.app_state, fresh.badge), (Active, 0));
 
-    // 记录的租户与签名租户不符：拒绝，不改记录。
+    // 记录的应用与签名应用不符：拒绝，不改记录。
     let foreign_field = ConnectionId::new();
-    let foreign = record("other-tenant", "tablet", "phys-x", 1);
+    let foreign = record("other-app", "tablet", "phys-x", 1);
     let _: () = conn
         .hset(
             &key,
@@ -430,7 +430,7 @@ async fn a_device_state_report_rewrites_only_the_device_state_of_that_session() 
     assert!(
         repository
             .report_device_state(
-                &tenant,
+                &app,
                 &foreign_field,
                 session.user_id(),
                 update(Parking, Idle, 2)
@@ -448,7 +448,7 @@ async fn a_device_state_report_rewrites_only_the_device_state_of_that_session() 
     let _: () = redis::pipe()
         .del(&key)
         .ignore()
-        .del(RedisConversationRepository::tenant_sessions_key(&tenant))
+        .del(RedisConversationRepository::app_sessions_key(&app))
         .ignore()
         .del(gateway_conns_key(&gateway))
         .ignore()
@@ -468,11 +468,11 @@ async fn admission_and_removal_maintain_the_gateway_connection_index() {
     let mut conn = ConnectionManager::new(redis::Client::open(url.as_str()).unwrap())
         .await
         .unwrap();
-    let tenant = format!("gwidx-{}", &uuid::Uuid::new_v4().simple().to_string()[..12]);
-    let gw_a = format!("{tenant}-gw-a");
-    let gw_b = format!("{tenant}-gw-b");
+    let app = format!("gwidx-{}", &uuid::Uuid::new_v4().simple().to_string()[..12]);
+    let gw_a = format!("{app}-gw-a");
+    let gw_b = format!("{app}-gw-b");
 
-    let first = connection_on(&tenant, "u:1", "phone", &gw_a);
+    let first = connection_on(&app, "u:1", "phone", &gw_a);
     assert!(
         repository
             .admit_connection(&first, "phys-1", DeviceConflictStrategy::Coexist, 0)
@@ -480,7 +480,7 @@ async fn admission_and_removal_maintain_the_gateway_connection_index() {
             .unwrap()
             .is_empty()
     );
-    let first_member = gateway_member(&tenant, "u:1", first.id().as_str());
+    let first_member = gateway_member(&app, "u:1", first.id().as_str());
     assert!(
         conn.sismember::<_, _, bool>(gateway_conns_key(&gw_a), &first_member)
             .await
@@ -488,7 +488,7 @@ async fn admission_and_removal_maintain_the_gateway_connection_index() {
     );
 
     // 同一设备从另一台网关重连：挤掉 gw-a 上的旧会话，旧成员移出 gw-a，新成员进 gw-b。
-    let second = connection_on(&tenant, "u:1", "phone", &gw_b);
+    let second = connection_on(&app, "u:1", "phone", &gw_b);
     let evicted = repository
         .admit_connection(&second, "phys-2", DeviceConflictStrategy::Coexist, 0)
         .await
@@ -501,7 +501,7 @@ async fn admission_and_removal_maintain_the_gateway_connection_index() {
             .await
             .unwrap()
     );
-    let second_member = gateway_member(&tenant, "u:1", second.id().as_str());
+    let second_member = gateway_member(&app, "u:1", second.id().as_str());
     assert!(
         conn.sismember::<_, _, bool>(gateway_conns_key(&gw_b), &second_member)
             .await
@@ -510,7 +510,7 @@ async fn admission_and_removal_maintain_the_gateway_connection_index() {
 
     // 正常断开：成员随会话一起移出。
     repository
-        .remove_connection(&tenant, second.id(), second.user_id())
+        .remove_connection(&app, second.id(), second.user_id())
         .await
         .unwrap();
     assert!(
@@ -521,9 +521,9 @@ async fn admission_and_removal_maintain_the_gateway_connection_index() {
     );
 
     let _: () = redis::pipe()
-        .del(RedisConversationRepository::connection_key(&tenant, "u:1"))
+        .del(RedisConversationRepository::connection_key(&app, "u:1"))
         .ignore()
-        .del(RedisConversationRepository::tenant_sessions_key(&tenant))
+        .del(RedisConversationRepository::app_sessions_key(&app))
         .ignore()
         .del(gateway_conns_key(&gw_a))
         .ignore()
@@ -560,9 +560,9 @@ async fn admission_reports_why_each_connection_was_evicted() {
     let url = std::env::var("FLARE_CORE_TEST_REDIS_URL").expect("FLARE_CORE_TEST_REDIS_URL");
     let client = redis::Client::open(url).unwrap();
     let mut conn = ConnectionManager::new(client).await.unwrap();
-    let tenant = format!("w9k1-{}", &uuid::Uuid::new_v4().simple().to_string()[..20]);
-    let key = RedisConversationRepository::connection_key(&tenant, "shared-user");
-    let index = RedisConversationRepository::tenant_sessions_key(&tenant);
+    let app = format!("w9k1-{}", &uuid::Uuid::new_v4().simple().to_string()[..20]);
+    let key = RedisConversationRepository::connection_key(&app, "shared-user");
+    let index = RedisConversationRepository::app_sessions_key(&app);
     let mut admit =
         async |item: RedisConnectionRecord, strategy: DeviceConflictStrategy, cap: u32| {
             causes(admit_with(&mut conn, &key, &index, &item, strategy, cap).await)
@@ -570,7 +570,7 @@ async fn admission_reports_why_each_connection_was_evicted() {
 
     assert!(
         admit(
-            record_on(&tenant, "pc-1", "pc", "p1", 1),
+            record_on(&app, "pc-1", "pc", "p1", 1),
             PlatformExclusive,
             0
         )
@@ -579,7 +579,7 @@ async fn admission_reports_why_each_connection_was_evicted() {
     );
     assert!(
         admit(
-            record_on(&tenant, "ios-1", "ios", "i1", 2),
+            record_on(&app, "ios-1", "ios", "i1", 2),
             PlatformExclusive,
             0
         )
@@ -589,7 +589,7 @@ async fn admission_reports_why_each_connection_was_evicted() {
     // 同平台的另一台设备：旧 PC 是设备冲突，iOS 不受影响。
     assert_eq!(
         admit(
-            record_on(&tenant, "pc-2", "pc", "p2", 3),
+            record_on(&app, "pc-2", "pc", "p2", 3),
             PlatformExclusive,
             0
         )
@@ -599,7 +599,7 @@ async fn admission_reports_why_each_connection_was_evicted() {
     // 同一设备重连：接替，不是设备冲突。
     assert_eq!(
         admit(
-            record_on(&tenant, "pc-2", "pc", "p2b", 4),
+            record_on(&app, "pc-2", "pc", "p2b", 4),
             PlatformExclusive,
             0
         )
@@ -608,7 +608,7 @@ async fn admission_reports_why_each_connection_was_evicted() {
     );
     // 互斥：其他设备一律是设备冲突，同设备仍是接替。
     assert_eq!(
-        admit(record_on(&tenant, "pc-2", "pc", "p2c", 5), Exclusive, 0).await,
+        admit(record_on(&app, "pc-2", "pc", "p2c", 5), Exclusive, 0).await,
         vec![
             cause("ios-1", "i1", DeviceConflict),
             cause("pc-2", "p2b", Replaced),
@@ -616,18 +616,18 @@ async fn admission_reports_why_each_connection_was_evicted() {
     );
     // 共存 + 上限 2：第三台设备挤掉最早的一台，是超出上限，不是设备冲突。
     assert!(
-        admit(record_on(&tenant, "web-1", "web", "w1", 6), Coexist, 2)
+        admit(record_on(&app, "web-1", "web", "w1", 6), Coexist, 2)
             .await
             .is_empty()
     );
     assert_eq!(
-        admit(record_on(&tenant, "ios-2", "ios", "i2", 7), Coexist, 2).await,
+        admit(record_on(&app, "ios-2", "ios", "i2", 7), Coexist, 2).await,
         vec![cause("pc-2", "p2c", DeviceCap)]
     );
     // 平台互斥 + 上限：同平台的旧设备是设备冲突，腾出名额后不再按上限挤别的设备。
     assert_eq!(
         admit(
-            record_on(&tenant, "web-2", "web", "w2", 8),
+            record_on(&app, "web-2", "web", "w2", 8),
             PlatformExclusive,
             2
         )
@@ -640,7 +640,7 @@ async fn admission_reports_why_each_connection_was_evicted() {
         .ignore()
         .del(&index)
         .ignore()
-        .del(gateway_conns_key(&test_gateway(&tenant)))
+        .del(gateway_conns_key(&test_gateway(&app)))
         .ignore()
         .query_async(&mut conn)
         .await
@@ -650,24 +650,24 @@ async fn admission_reports_why_each_connection_was_evicted() {
 /// Run with `FLARE_CORE_TEST_REDIS_URL` pointing at an isolated Redis instance.
 #[tokio::test]
 #[ignore = "requires FLARE_CORE_TEST_REDIS_URL"]
-async fn admission_is_atomic_tenant_scoped_and_kicks_only_old_physical_connection() {
+async fn admission_is_atomic_app_scoped_and_kicks_only_old_physical_connection() {
     let url = std::env::var("FLARE_CORE_TEST_REDIS_URL").expect("FLARE_CORE_TEST_REDIS_URL");
     let client = redis::Client::open(url).unwrap();
     let mut first = ConnectionManager::new(client.clone()).await.unwrap();
     let mut second = ConnectionManager::new(client).await.unwrap();
-    let tenant = format!("sec07-{}", &uuid::Uuid::new_v4().simple().to_string()[..20]);
+    let app = format!("sec07-{}", &uuid::Uuid::new_v4().simple().to_string()[..20]);
     let other = format!("sec07-{}", &uuid::Uuid::new_v4().simple().to_string()[..20]);
-    let key = RedisConversationRepository::connection_key(&tenant, "shared-user");
-    let index = RedisConversationRepository::tenant_sessions_key(&tenant);
+    let key = RedisConversationRepository::connection_key(&app, "shared-user");
+    let index = RedisConversationRepository::app_sessions_key(&app);
     let other_key = RedisConversationRepository::connection_key(&other, "shared-user");
-    let other_index = RedisConversationRepository::tenant_sessions_key(&other);
+    let other_index = RedisConversationRepository::app_sessions_key(&other);
 
     assert!(
-        admit(&mut first, &key, &index, &record(&tenant, "d1", "old", 1))
+        admit(&mut first, &key, &index, &record(&app, "d1", "old", 1))
             .await
             .is_empty()
     );
-    let evicted = admit(&mut first, &key, &index, &record(&tenant, "d1", "new", 2)).await;
+    let evicted = admit(&mut first, &key, &index, &record(&app, "d1", "new", 2)).await;
     assert_eq!(evicted.len(), 1);
     assert_eq!(evicted[0].connection_id, "old");
     let records: HashMap<String, String> = first.hgetall(&key).await.unwrap();
@@ -680,8 +680,8 @@ async fn admission_is_atomic_tenant_scoped_and_kicks_only_old_physical_connectio
             .contains("\"connection_id\":\"new\"")
     );
 
-    let left_record = record(&tenant, "d2", "left", 3);
-    let right_record = record(&tenant, "d3", "right", 3);
+    let left_record = record(&app, "d2", "left", 3);
+    let right_record = record(&app, "d3", "right", 3);
     let (left, right) = tokio::join!(
         admit(&mut first, &key, &index, &left_record),
         admit(&mut second, &key, &index, &right_record)
@@ -709,7 +709,7 @@ async fn admission_is_atomic_tenant_scoped_and_kicks_only_old_physical_connectio
     assert_eq!(
         other_records.len(),
         1,
-        "same user ID in another tenant is independent"
+        "same user ID in another app is independent"
     );
 
     let _: () = redis::pipe()
@@ -721,7 +721,7 @@ async fn admission_is_atomic_tenant_scoped_and_kicks_only_old_physical_connectio
         .ignore()
         .del(&other_index)
         .ignore()
-        .del(gateway_conns_key(&test_gateway(&tenant)))
+        .del(gateway_conns_key(&test_gateway(&app)))
         .ignore()
         .del(gateway_conns_key(&test_gateway(&other)))
         .ignore()

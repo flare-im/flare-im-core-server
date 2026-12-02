@@ -15,7 +15,7 @@ use flare_grpc_proto::conversation::{
 };
 use flare_im_core_service_kit::{
     credential_projection::{PostgresCredentialReader, connect_readonly_credential_pool},
-    tenant_runtime::{TenantLookup, TenantRuntimeCache},
+    app_runtime::{AppLookup, AppRuntimeCache},
 };
 use flare_im_server_runtime::error::FlareError;
 use flare_im_server_runtime::{
@@ -120,7 +120,7 @@ impl PlatformConfig {
             verifier: CachedApiKeyVerifier::new(Arc::new(PostgresCredentialReader::new(
                 pool.clone(),
             ))),
-            gate: TenantRuntimeCache::from_pool(pool),
+            gate: AppRuntimeCache::from_pool(pool),
             pepper: self.pepper,
             proxies: self.proxies,
             conversation: channel(conversation_url)?,
@@ -169,7 +169,7 @@ fn channel(url: &str) -> ConfigResult<Channel> {
 struct PlatformState {
     origin_verifier: Option<flare_im_server_runtime::SignedContextVerifier>,
     verifier: CachedApiKeyVerifier,
-    gate: TenantRuntimeCache,
+    gate: AppRuntimeCache,
     pepper: ApiKeyPepper,
     proxies: TrustedProxyChain,
     conversation: Channel,
@@ -287,7 +287,7 @@ fn identifier(value: &str, app: bool) -> bool {
                 || matches!(b, b'_' | b'-')
                 || (!app && matches!(b, b'.' | b':' | b'@'))
         })
-        && (!app || value == flare_im_core_contracts::tenant::normalize_tenant_id(value))
+        && (!app || value == flare_im_core_contracts::app::normalize_app_id(value))
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -365,9 +365,9 @@ async fn authorize(
         )));
     }
     match timeout(Duration::from_millis(250), state.gate.lookup(&key.app_id)).await {
-        Ok(TenantLookup::Known(snapshot)) if snapshot.status.admits_connections() => Ok(key),
-        Ok(TenantLookup::Known(_) | TenantLookup::Unknown) => {
-            Err(Box::new(failure(StatusCode::FORBIDDEN, "TENANT_INACTIVE")))
+        Ok(AppLookup::Known(snapshot)) if snapshot.status.admits_connections() => Ok(key),
+        Ok(AppLookup::Known(_) | AppLookup::Unknown) => {
+            Err(Box::new(failure(StatusCode::FORBIDDEN, "APP_INACTIVE")))
         }
         _ => Err(Box::new(unavailable())),
     }
@@ -498,11 +498,11 @@ mod tests {
     use super::*;
     use async_trait::async_trait;
     use ed25519_dalek::{SigningKey, pkcs8::EncodePrivateKey};
-    use flare_im_core_contracts::domain::tenant::{
-        TenantQuota, TenantRuntimeSnapshot, TenantStatus,
+    use flare_im_core_contracts::domain::app::{
+        AppQuota, AppRuntimeSnapshot, AppStatus,
     };
-    use flare_im_core_service_kit::tenant_runtime::{
-        TenantRuntimeCacheOptions, TenantRuntimeSource,
+    use flare_im_core_service_kit::app_runtime::{
+        AppRuntimeCacheOptions, AppRuntimeSource,
     };
     use flare_im_server_runtime::auth::{
         api_key::{ApiKeyKind, ApiKeyToken},
@@ -530,26 +530,26 @@ mod tests {
         }
     }
     struct Runtime {
-        status: Option<TenantStatus>,
+        status: Option<AppStatus>,
         fail: bool,
     }
     #[async_trait]
-    impl TenantRuntimeSource for Runtime {
-        async fn load(&self, app: &str) -> Result<Option<TenantRuntimeSnapshot>, String> {
+    impl AppRuntimeSource for Runtime {
+        async fn load(&self, app: &str) -> Result<Option<AppRuntimeSnapshot>, String> {
             if self.fail {
                 return Err("private database detail".into());
             }
-            Ok(self.status.map(|status| TenantRuntimeSnapshot {
-                tenant_id: app.into(),
+            Ok(self.status.map(|status| AppRuntimeSnapshot {
+                app_id: app.into(),
                 status,
-                quota: TenantQuota::default(),
+                quota: AppQuota::default(),
                 version: 1,
             }))
         }
     }
     fn state(
         scope: &str,
-        status: Option<TenantStatus>,
+        status: Option<AppStatus>,
         db_fail: bool,
         gate_fail: bool,
     ) -> (Arc<PlatformState>, String, Arc<Reader>) {
@@ -579,12 +579,12 @@ mod tests {
         let state = Arc::new(PlatformState {
             origin_verifier: None,
             verifier: CachedApiKeyVerifier::new(reader.clone()),
-            gate: TenantRuntimeCache::with_source(
+            gate: AppRuntimeCache::with_source(
                 Arc::new(Runtime {
                     status,
                     fail: gate_fail,
                 }),
-                TenantRuntimeCacheOptions::default(),
+                AppRuntimeCacheOptions::default(),
             ),
             pepper,
             proxies: TrustedProxyChain::default(),
@@ -645,7 +645,7 @@ mod tests {
         );
     }
     #[test]
-    fn strict_inputs_do_not_reenter_legacy_offset_or_default_tenant() {
+    fn strict_inputs_do_not_reenter_legacy_offset_or_default_app() {
         for app in ["", "default", " app-a", "app:a", "app/a"] {
             assert!(!identifier(app, true));
         }
@@ -688,12 +688,12 @@ mod tests {
         ] {
             assert!(channel(bad).is_err());
         }
-        let (state, _, reader) = state(SCOPE, Some(TenantStatus::Active), false, false);
+        let (state, _, reader) = state(SCOPE, Some(AppStatus::Active), false, false);
         let app = router(state);
         for token in [None, Some("user.jwt.token"), Some("staff.jwt.token")] {
             let mut req = request(PATH, token);
             req.headers_mut()
-                .insert("x-tenant-id", "app-a".parse().unwrap());
+                .insert("x-app-id", "app-a".parse().unwrap());
             req.headers_mut()
                 .insert("x-user-id", "superAdmin".parse().unwrap());
             check(
@@ -719,7 +719,7 @@ mod tests {
         for (scope, status, db_fail, gate_fail, status_code, code) in [
             (
                 "platform.users.read",
-                Some(TenantStatus::Active),
+                Some(AppStatus::Active),
                 false,
                 false,
                 StatusCode::FORBIDDEN,
@@ -731,27 +731,27 @@ mod tests {
                 false,
                 false,
                 StatusCode::FORBIDDEN,
-                "TENANT_INACTIVE",
+                "APP_INACTIVE",
             ),
             (
                 SCOPE,
-                Some(TenantStatus::Suspended),
+                Some(AppStatus::Suspended),
                 false,
                 false,
                 StatusCode::FORBIDDEN,
-                "TENANT_INACTIVE",
+                "APP_INACTIVE",
             ),
             (
                 SCOPE,
-                Some(TenantStatus::Deleting),
+                Some(AppStatus::Deleting),
                 false,
                 false,
                 StatusCode::FORBIDDEN,
-                "TENANT_INACTIVE",
+                "APP_INACTIVE",
             ),
             (
                 SCOPE,
-                Some(TenantStatus::Active),
+                Some(AppStatus::Active),
                 true,
                 false,
                 StatusCode::SERVICE_UNAVAILABLE,
@@ -759,7 +759,7 @@ mod tests {
             ),
             (
                 SCOPE,
-                Some(TenantStatus::Active),
+                Some(AppStatus::Active),
                 false,
                 true,
                 StatusCode::SERVICE_UNAVAILABLE,
@@ -777,7 +777,7 @@ mod tests {
             )
             .await;
         }
-        let (state, token, _) = state(SCOPE, Some(TenantStatus::Active), false, false);
+        let (state, token, _) = state(SCOPE, Some(AppStatus::Active), false, false);
         check(
             router(state.clone())
                 .oneshot(request(&PATH.replace("app-a", "app-b"), Some(&token)))
@@ -804,7 +804,7 @@ mod tests {
     }
     #[tokio::test]
     async fn malformed_request_extraction_never_leaks_or_reads_projection() {
-        let (state, _, reader) = state(SCOPE, Some(TenantStatus::Active), false, false);
+        let (state, _, reader) = state(SCOPE, Some(AppStatus::Active), false, false);
         let app = router(state);
         for path in [
             format!("{PATH}?limit=0"),
@@ -860,7 +860,7 @@ mod tests {
     }
     #[tokio::test]
     async fn independent_budget_overload_rate_and_downstream_failure_are_bounded() {
-        let (state, token, _) = state(SCOPE, Some(TenantStatus::Active), false, false);
+        let (state, token, _) = state(SCOPE, Some(AppStatus::Active), false, false);
         let app = Router::new()
             .route("/client-health", get(|| async { StatusCode::OK }))
             .merge(router(state.clone()));
@@ -914,7 +914,7 @@ mod tests {
     }
     #[tokio::test]
     async fn stalled_body_timeout_releases_the_partition_permit() {
-        let (state, _, _) = state(SCOPE, Some(TenantStatus::Active), false, false);
+        let (state, _, _) = state(SCOPE, Some(AppStatus::Active), false, false);
         let mut req = request(PATH, None);
         *req.body_mut() = Body::from_stream(futures::stream::pending::<
             Result<axum::body::Bytes, std::io::Error>,

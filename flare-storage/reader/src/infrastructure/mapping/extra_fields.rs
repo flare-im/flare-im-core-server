@@ -15,49 +15,9 @@ fn timestamp_json_to_millis(value: Option<&Value>) -> Option<i64> {
         .or_else(|| value.and_then(|v| v.as_i64()))
 }
 
-/// 从 extra 解析出的租户信息（与 metadata 解耦，仅读模型使用）
-#[derive(Debug, Clone, Default)]
-pub struct TenantLabels {
-    pub tenant_id: String,
-    pub business_type: String,
-    pub environment: String,
-    pub organization_id: String,
-    pub labels: HashMap<String, String>,
-    pub attributes: HashMap<String, String>,
-}
-
 /// 从 extra JSONB 中提取 seq
 pub fn extract_seq_from_extra(extra: &serde_json::Map<String, Value>) -> Option<i64> {
     extra.get("seq").and_then(|v| v.as_i64())
-}
-
-/// 从 extra JSONB 中解析租户信息
-pub fn parse_tenant_from_extra(extra_map: &HashMap<String, String>) -> Option<TenantLabels> {
-    extra_map.get("tenant_id").map(|tenant_id| {
-        let mut labels = HashMap::new();
-        if let Some(labels_str) = extra_map.get("labels")
-            && let Ok(labels_obj) = serde_json::from_str::<HashMap<String, String>>(labels_str)
-        {
-            labels = labels_obj;
-        }
-        let mut tenant_attributes = HashMap::new();
-        if let Some(attrs_str) = extra_map.get("tenant_attributes")
-            && let Ok(attrs_obj) = serde_json::from_str::<HashMap<String, String>>(attrs_str)
-        {
-            tenant_attributes = attrs_obj;
-        }
-        TenantLabels {
-            tenant_id: tenant_id.clone(),
-            business_type: extra_map.get("business_type").cloned().unwrap_or_default(),
-            environment: extra_map.get("environment").cloned().unwrap_or_default(),
-            organization_id: extra_map
-                .get("organization_id")
-                .cloned()
-                .unwrap_or_default(),
-            labels,
-            attributes: tenant_attributes,
-        }
-    })
 }
 
 /// 从 extra JSONB 中解析消息源
@@ -86,7 +46,7 @@ pub fn parse_attributes_from_extra(extra_map: &HashMap<String, String>) -> HashM
     for (k, v) in extra_map {
         if !matches!(
             k.as_str(),
-            "tenant_id"
+            "app_id"
                 | "business_id"
                 | "receiver_id"
                 | "conversation_type"

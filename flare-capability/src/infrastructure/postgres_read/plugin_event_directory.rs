@@ -53,19 +53,19 @@ fn add_subscriptions(
     }
 }
 impl PostgresPluginAuthorization {
-    pub(super) async fn read_event_directory(&self, tenant: &str) -> Result<PluginEventDirectory> {
+    pub(super) async fn read_event_directory(&self, app: &str) -> Result<PluginEventDirectory> {
         let mut subscriptions = BTreeSet::new();
         let mut unavailable_grants = BTreeSet::new();
-        self.projected_subscriptions(tenant, &mut subscriptions, &mut unavailable_grants)
+        self.projected_subscriptions(app, &mut subscriptions, &mut unavailable_grants)
             .await?;
         if self.development {
-            self.development_subscriptions(tenant, &mut subscriptions, &mut unavailable_grants)
+            self.development_subscriptions(app, &mut subscriptions, &mut unavailable_grants)
                 .await?;
         }
         let routes = if subscriptions.is_empty() {
             None
         } else {
-            self.plugin_snapshot(tenant).await?
+            self.plugin_snapshot(app).await?
         };
         Ok(PluginEventDirectory {
             subscriptions,
@@ -76,7 +76,7 @@ impl PostgresPluginAuthorization {
 
     async fn projected_subscriptions(
         &self,
-        tenant: &str,
+        app: &str,
         subscriptions: &mut BTreeSet<(String, String)>,
         unavailable_grants: &mut BTreeSet<String>,
     ) -> Result<()> {
@@ -86,7 +86,7 @@ impl PostgresPluginAuthorization {
         let stored: Option<serde_json::Value> = sqlx::query_scalar(
             "SELECT snapshot FROM plugin_authorization_snapshots WHERE app_id=$1",
         )
-        .bind(tenant)
+        .bind(app)
         .fetch_optional(self.pool.as_ref())
         .await
         .map_err(unavailable)?;
@@ -94,8 +94,8 @@ impl PostgresPluginAuthorization {
             return Ok(());
         };
         let projection: PluginProjection = serde_json::from_value(stored).map_err(unavailable)?;
-        if projection.tenant_id != tenant {
-            return Err(unavailable("event directory tenant mismatch"));
+        if projection.app_id != app {
+            return Err(unavailable("event directory app mismatch"));
         }
         let digests = projection
             .plugins
@@ -141,7 +141,7 @@ impl PostgresPluginAuthorization {
 
     async fn development_subscriptions(
         &self,
-        tenant: &str,
+        app: &str,
         subscriptions: &mut BTreeSet<(String, String)>,
         unavailable_grants: &mut BTreeSet<String>,
     ) -> Result<()> {
@@ -156,7 +156,7 @@ impl PostgresPluginAuthorization {
              AND (v.manifest_digest IS NULL OR (v.development AND NOT v.revoked AND NOT v.suspended)) \
              AND a.enabled AND NOT a.suspended AND a.lifecycle NOT IN ('uninstalled','revoked')",
         )
-        .bind(tenant)
+        .bind(app)
         .fetch_all(self.pool.as_ref())
         .await
         .map_err(unavailable)?;

@@ -24,7 +24,7 @@ use crate::infrastructure::adapters::session_redis::{
     RedisPresenceWatcher, RedisSubscriptionRepository,
 };
 use crate::interface::grpc::OnlineHandler;
-use flare_im_core_service_kit::tenant_runtime::TenantRuntimeCache;
+use flare_im_core_service_kit::app_runtime::AppRuntimeCache;
 use flare_im_server_runtime::SignedContextVerifier;
 use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
 
@@ -112,22 +112,22 @@ pub async fn initialize(
 
     // 4. 构建领域服务
     let gateway_id = format!("gateway-{}", &uuid::Uuid::new_v4().to_string()[..8]);
-    let tenant_runtime = match online_config.tenant_runtime_postgres_url.as_deref() {
-        Some(url) => TenantRuntimeCache::connect(url, 2).await.map_err(|error| {
+    let app_runtime = match online_config.app_runtime_postgres_url.as_deref() {
+        Some(url) => AppRuntimeCache::connect(url, 2).await.map_err(|error| {
             flare_im_server_runtime::error::FlareError::system(format!(
-                "Online tenant runtime connection failed: {error}"
+                "Online app runtime connection failed: {error}"
             ))
         })?,
-        None => TenantRuntimeCache::disabled(),
+        None => AppRuntimeCache::disabled(),
     };
     let online_domain_service = Arc::new(
         OnlineStatusService::<RedisConversationRepository, NoopConnectionEventPublisher>::new(
             conversation_repository.clone(),
             gateway_id,
         )
-        .with_tenant_runtime(
-            tenant_runtime.clone(),
-            online_config.tenant_policy,
+        .with_app_runtime(
+            app_runtime.clone(),
+            online_config.app_policy,
             online_config.max_online_devices_per_user,
         )
         .with_binding_revocations(binding_revocations.clone()),
@@ -175,7 +175,7 @@ pub async fn initialize(
         presence_watcher_handler,
     )
     .with_control_verifier(control_verifier)
-    .with_tenant_kick_fence(tenant_runtime.kick_fence())
+    .with_app_kick_fence(app_runtime.kick_fence())
     .with_identity_verifier(identity_verifier)
     .with_staff_verifier(staff_verifier)
     .with_trusted_integrations(
@@ -225,9 +225,9 @@ async fn build_conversation_repository(
     Ok((conversation_repository, command_delivery))
 }
 
-/// 3. 命令侧库：配了租户运行时库才开（懒连接，小池）。
+/// 3. 命令侧库：配了应用运行时库才开（懒连接，小池）。
 fn open_command_pool(online_config: &OnlineConfig) -> Result<Option<Arc<sqlx::PgPool>>> {
-    let pool = if let Some(url) = online_config.tenant_runtime_postgres_url.as_deref() {
+    let pool = if let Some(url) = online_config.app_runtime_postgres_url.as_deref() {
         Some(Arc::new(
             sqlx::postgres::PgPoolOptions::new()
                 .max_connections(2)
@@ -304,7 +304,7 @@ fn push_proxy_channels(
     })
 }
 
-/// 平台公钥只验 KickTenant 的调度器断言；员工经 admin-gateway 转发的 Staff 上下文用 Cell 公钥集验。
+/// 平台公钥只验 KickApp 的调度器断言；员工经 admin-gateway 转发的 Staff 上下文用 Cell 公钥集验。
 fn load_rpc_verifiers() -> Result<(
     Option<flare_im_core_service_kit::control_auth::PlatformAssertionVerifier>,
     Option<SignedContextVerifier>,
@@ -319,7 +319,7 @@ fn load_rpc_verifiers() -> Result<(
             },
         )?;
     if control_verifier.is_none() {
-        tracing::warn!("platform public key missing; the scheduler KickTenant branch fails closed");
+        tracing::warn!("platform public key missing; the scheduler KickApp branch fails closed");
     }
     let identity_verifier = match SignedContextVerifier::from_env_optional(
         flare_im_core_service_kit::env_registry::CORE_ENV,
@@ -445,11 +445,11 @@ impl OnlineService for WiredOnlineHandler {
         self.handle_self_kick_device(request).await
     }
 
-    async fn kick_tenant(
+    async fn kick_app(
         &self,
-        request: Request<KickTenantRequest>,
-    ) -> std::result::Result<Response<KickTenantResponse>, Status> {
-        self.handle_kick_tenant(request).await
+        request: Request<KickAppRequest>,
+    ) -> std::result::Result<Response<KickAppResponse>, Status> {
+        self.handle_kick_app(request).await
     }
 
     async fn get_device(

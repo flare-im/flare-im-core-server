@@ -106,7 +106,7 @@ async fn epoch_fence_arguments_are_validated_before_touching_storage() {
         Arc::new(pool),
         test_config().postgres_settings(),
     ));
-    let ctx = Context::with_request_id("purge-epoch-args").with_tenant_id("tenant-a");
+    let ctx = Context::with_request_id("purge-epoch-args").with_app_id("app-a");
     let too_long = "k".repeat(129);
     let cases: [(i64, &str, i64, &str); 7] = [
         (BOUNDARY, EPOCH, -1, "negative epoch"),
@@ -134,7 +134,7 @@ fn at(ms: i64) -> DateTime<Utc> {
 /// 并给它加置顶与标记。
 async fn seed_message(
     pool: &PgPool,
-    tenant: &str,
+    app: &str,
     conversation: &str,
     id: &str,
     seq: i64,
@@ -143,15 +143,15 @@ async fn seed_message(
 ) {
     // 与 storage-writer 一致：attributes 以字符串值落在 extra。
     let mut extra = serde_json::Map::new();
-    extra.insert("tenant_id".into(), tenant.into());
+    extra.insert("app_id".into(), app.into());
     if let Some(value) = epoch {
         extra.insert(EPOCH.into(), value.into());
     }
     sqlx::query(
-        "INSERT INTO messages (tenant_id, server_id, conversation_id, sender_id, seq, created_at, extra) \
+        "INSERT INTO messages (app_id, server_id, conversation_id, sender_id, seq, created_at, extra) \
          VALUES ($1, $2, $3, 'alice', $4, $5, $6::TEXT::JSONB)",
     )
-    .bind(tenant)
+    .bind(app)
     .bind(id)
     .bind(conversation)
     .bind(seq)
@@ -160,12 +160,12 @@ async fn seed_message(
     .execute(pool)
     .await
     .unwrap();
-    seed_event(pool, tenant, conversation, seq, 1, ms).await;
+    seed_event(pool, app, conversation, seq, 1, ms).await;
     for table in ["pinned_messages", "marked_messages"] {
         sqlx::query(&format!(
-            "INSERT INTO {table} (tenant_id, message_id, conversation_id) VALUES ($1, $2, $3)"
+            "INSERT INTO {table} (app_id, message_id, conversation_id) VALUES ($1, $2, $3)"
         ))
-        .bind(tenant)
+        .bind(app)
         .bind(id)
         .bind(conversation)
         .execute(pool)
@@ -176,17 +176,17 @@ async fn seed_message(
 
 async fn seed_event(
     pool: &PgPool,
-    tenant: &str,
+    app: &str,
     conversation: &str,
     seq: i64,
     event_type: i32,
     ms: i64,
 ) {
     sqlx::query(
-        "INSERT INTO events (tenant_id, conversation_id, seq, event_type, created_at) \
+        "INSERT INTO events (app_id, conversation_id, seq, event_type, created_at) \
          VALUES ($1, $2, $3, $4, $5)",
     )
-    .bind(tenant)
+    .bind(app)
     .bind(conversation)
     .bind(seq)
     .bind(event_type)
@@ -198,17 +198,17 @@ async fn seed_event(
 
 async fn seed_participant(
     pool: &PgPool,
-    tenant: &str,
+    app: &str,
     conversation: &str,
     user: &str,
     unread: i32,
 ) {
     sqlx::query(
         "INSERT INTO conversation_participants \
-         (tenant_id, conversation_id, user_id, last_read_seq, unread_count, is_deleted, updated_at) \
+         (app_id, conversation_id, user_id, last_read_seq, unread_count, is_deleted, updated_at) \
          VALUES ($1, $2, $3, 0, $4, FALSE, TIMESTAMPTZ '2026-01-01 00:00:00+00')",
     )
-    .bind(tenant)
+    .bind(app)
     .bind(conversation)
     .bind(user)
     .bind(unread)
@@ -221,36 +221,36 @@ async fn ids(
     pool: &PgPool,
     table: &str,
     column: &str,
-    tenant: &str,
+    app: &str,
     conversation: &str,
 ) -> Vec<String> {
     sqlx::query_scalar(&format!(
-        "SELECT {column} FROM {table} WHERE tenant_id = $1 AND conversation_id = $2 ORDER BY 1"
+        "SELECT {column} FROM {table} WHERE app_id = $1 AND conversation_id = $2 ORDER BY 1"
     ))
-    .bind(tenant)
+    .bind(app)
     .bind(conversation)
     .fetch_all(pool)
     .await
     .unwrap()
 }
 
-async fn event_seqs(pool: &PgPool, tenant: &str, conversation: &str) -> Vec<i64> {
+async fn event_seqs(pool: &PgPool, app: &str, conversation: &str) -> Vec<i64> {
     sqlx::query_scalar(
-        "SELECT seq FROM events WHERE tenant_id = $1 AND conversation_id = $2 ORDER BY seq",
+        "SELECT seq FROM events WHERE app_id = $1 AND conversation_id = $2 ORDER BY seq",
     )
-    .bind(tenant)
+    .bind(app)
     .bind(conversation)
     .fetch_all(pool)
     .await
     .unwrap()
 }
 
-async fn unread(pool: &PgPool, tenant: &str, conversation: &str) -> Vec<(String, i32)> {
+async fn unread(pool: &PgPool, app: &str, conversation: &str) -> Vec<(String, i32)> {
     sqlx::query_as(
         "SELECT user_id, unread_count FROM conversation_participants \
-         WHERE tenant_id = $1 AND conversation_id = $2 ORDER BY user_id",
+         WHERE app_id = $1 AND conversation_id = $2 ORDER BY user_id",
     )
-    .bind(tenant)
+    .bind(app)
     .bind(conversation)
     .fetch_all(pool)
     .await
@@ -283,32 +283,32 @@ async fn isolated_schema(url: &str) -> (PgPool, PgPool, String) {
     sqlx::raw_sql(
         r#"
         CREATE TABLE conversation_participants (
-            tenant_id TEXT NOT NULL, conversation_id TEXT NOT NULL, user_id TEXT NOT NULL,
+            app_id TEXT NOT NULL, conversation_id TEXT NOT NULL, user_id TEXT NOT NULL,
             last_read_seq BIGINT DEFAULT 0, last_sync_seq BIGINT DEFAULT 0, unread_count INT DEFAULT 0,
             is_deleted BOOLEAN DEFAULT FALSE, visible_from_seq BIGINT NOT NULL DEFAULT 0,
             updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
-            PRIMARY KEY (tenant_id, conversation_id, user_id)
+            PRIMARY KEY (app_id, conversation_id, user_id)
         );
         CREATE TABLE messages (
-            tenant_id TEXT NOT NULL, server_id TEXT NOT NULL, conversation_id TEXT NOT NULL,
+            app_id TEXT NOT NULL, server_id TEXT NOT NULL, conversation_id TEXT NOT NULL,
             sender_id TEXT NOT NULL, seq BIGINT NOT NULL,
             created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
             status INT NOT NULL DEFAULT 1,
             extra JSONB DEFAULT '{}'::jsonb,
             PRIMARY KEY (created_at, server_id)
         );
-        CREATE INDEX idx_messages_tenant_conv_seq ON messages(tenant_id, conversation_id, seq);
+        CREATE INDEX idx_messages_app_conv_seq ON messages(app_id, conversation_id, seq);
         CREATE TABLE events (
-            tenant_id TEXT NOT NULL, conversation_id TEXT NOT NULL, seq BIGINT NOT NULL,
+            app_id TEXT NOT NULL, conversation_id TEXT NOT NULL, seq BIGINT NOT NULL,
             event_type INT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-            PRIMARY KEY (tenant_id, conversation_id, seq)
+            PRIMARY KEY (app_id, conversation_id, seq)
         );
         CREATE TABLE pinned_messages (
-            id BIGSERIAL PRIMARY KEY, tenant_id TEXT NOT NULL, message_id TEXT NOT NULL,
+            id BIGSERIAL PRIMARY KEY, app_id TEXT NOT NULL, message_id TEXT NOT NULL,
             conversation_id TEXT NOT NULL
         );
         CREATE TABLE marked_messages (
-            id BIGSERIAL PRIMARY KEY, tenant_id TEXT NOT NULL, message_id TEXT NOT NULL,
+            id BIGSERIAL PRIMARY KEY, app_id TEXT NOT NULL, message_id TEXT NOT NULL,
             conversation_id TEXT NOT NULL
         );
         "#,
@@ -337,7 +337,7 @@ struct RecordingInvalidator {
 impl MessageCacheInvalidator for RecordingInvalidator {
     async fn invalidate_messages(
         &self,
-        _tenant_id: &str,
+        _app_id: &str,
         _conversation_id: &str,
         message_ids: &[String],
     ) -> flare_im_server_runtime::error::Result<()> {
@@ -361,14 +361,14 @@ async fn epoch_fence_purges_by_epoch_regardless_of_either_clock() {
     let url = std::env::var(ENV_DATABASE_URL)
         .unwrap_or_else(|_| panic!("set {ENV_DATABASE_URL} to a disposable PostgreSQL instance"));
     let (admin, pool, schema) = isolated_schema(&url).await;
-    let (tenant, other_tenant) = ("tenant-a", "tenant-b");
+    let (app, other_app) = ("app-a", "app-b");
     let (conversation, other_conversation) = ("single-ab", "single-ac");
 
-    // 主键是 (created_at, server_id)：别的会话/租户的同名消息加前缀区分。
+    // 主键是 (created_at, server_id)：别的会话/应用的同名消息加前缀区分。
     for (t, c, prefix) in [
-        (tenant, conversation, ""),
-        (tenant, other_conversation, "other-"),
-        (other_tenant, conversation, "foreign-"),
+        (app, conversation, ""),
+        (app, other_conversation, "other-"),
+        (other_app, conversation, "foreign-"),
     ] {
         let id = |name: &str| format!("{prefix}{name}");
         seed_message(&pool, t, c, &id("e1-old"), 1, BOUNDARY - 60_000, Some("1")).await;
@@ -420,8 +420,8 @@ async fn epoch_fence_purges_by_epoch_regardless_of_either_clock() {
         .await;
         seed_event(&pool, t, c, 12, 5, BOUNDARY - 3_000).await; // 已读，新消息之后
     }
-    seed_participant(&pool, tenant, conversation, "alice", 0).await;
-    seed_participant(&pool, tenant, conversation, "bob", 8).await;
+    seed_participant(&pool, app, conversation, "alice", 0).await;
+    seed_participant(&pool, app, conversation, "bob", 8).await;
 
     let cache = Arc::new(RecordingInvalidator::default());
     let domain = domain_over(
@@ -431,7 +431,7 @@ async fn epoch_fence_purges_by_epoch_regardless_of_either_clock() {
         )
         .with_message_cache_invalidator(cache.clone()),
     );
-    let ctx = Context::with_request_id("purge-epoch-contract").with_tenant_id(tenant);
+    let ctx = Context::with_request_id("purge-epoch-contract").with_app_id(app);
 
     let first = domain
         .purge_history(&ctx, conversation, BOUNDARY, EPOCH, 2)
@@ -445,23 +445,23 @@ async fn epoch_fence_purges_by_epoch_regardless_of_either_clock() {
         }
     );
     assert_eq!(
-        ids(&pool, "messages", "server_id", tenant, conversation).await,
+        ids(&pool, "messages", "server_id", app, conversation).await,
         vec!["e2-slow-clock", "e3", "untagged-new"],
     );
     assert_eq!(
-        event_seqs(&pool, tenant, conversation).await,
+        event_seqs(&pool, app, conversation).await,
         vec![7, 8, 9, 10, 12],
         "message events of purged seqs and non-message events before the first survivor go"
     );
     for table in ["pinned_messages", "marked_messages"] {
         assert_eq!(
-            ids(&pool, table, "message_id", tenant, conversation).await,
+            ids(&pool, table, "message_id", app, conversation).await,
             vec!["e2-slow-clock", "e3", "untagged-new"],
             "{table}"
         );
     }
     assert_eq!(
-        unread(&pool, tenant, conversation).await,
+        unread(&pool, app, conversation).await,
         vec![("alice".to_string(), 0), ("bob".to_string(), 3)],
         "unread recomputed from the surviving messages"
     );
@@ -480,8 +480,8 @@ async fn epoch_fence_purges_by_epoch_regardless_of_either_clock() {
         "the purged IDs are invalidated before and after commit"
     );
 
-    // 别的会话、别的租户一条不动。
-    for (t, c) in [(tenant, other_conversation), (other_tenant, conversation)] {
+    // 别的会话、别的应用一条不动。
+    for (t, c) in [(app, other_conversation), (other_app, conversation)] {
         assert_eq!(
             ids(&pool, "messages", "server_id", t, c).await.len(),
             8,
@@ -497,7 +497,7 @@ async fn epoch_fence_purges_by_epoch_regardless_of_either_clock() {
         .unwrap();
     assert_eq!(replay, ConversationHistoryPurge::default());
     assert_eq!(
-        event_seqs(&pool, tenant, conversation).await,
+        event_seqs(&pool, app, conversation).await,
         vec![7, 8, 9, 10, 12],
     );
 
@@ -512,12 +512,12 @@ async fn epoch_fence_without_time_boundary_never_touches_untagged_messages() {
     let url = std::env::var(ENV_DATABASE_URL)
         .unwrap_or_else(|_| panic!("set {ENV_DATABASE_URL} to a disposable PostgreSQL instance"));
     let (admin, pool, schema) = isolated_schema(&url).await;
-    let tenant = "tenant-a";
+    let app = "app-a";
     let (mixed, all_old) = ("single-ab", "single-ac");
 
     seed_message(
         &pool,
-        tenant,
+        app,
         mixed,
         "untagged-ancient",
         1,
@@ -527,7 +527,7 @@ async fn epoch_fence_without_time_boundary_never_touches_untagged_messages() {
     .await;
     seed_message(
         &pool,
-        tenant,
+        app,
         mixed,
         "e1",
         2,
@@ -535,11 +535,11 @@ async fn epoch_fence_without_time_boundary_never_touches_untagged_messages() {
         Some("1"),
     )
     .await;
-    seed_event(&pool, tenant, mixed, 3, 5, BOUNDARY - 3_600_000).await;
+    seed_event(&pool, app, mixed, 3, 5, BOUNDARY - 3_600_000).await;
 
     seed_message(
         &pool,
-        tenant,
+        app,
         all_old,
         "e1-a",
         1,
@@ -547,10 +547,10 @@ async fn epoch_fence_without_time_boundary_never_touches_untagged_messages() {
         Some("1"),
     )
     .await;
-    seed_event(&pool, tenant, all_old, 2, 5, BOUNDARY - 50_000).await;
+    seed_event(&pool, app, all_old, 2, 5, BOUNDARY - 50_000).await;
     seed_message(
         &pool,
-        tenant,
+        app,
         all_old,
         "e1-b",
         3,
@@ -558,14 +558,14 @@ async fn epoch_fence_without_time_boundary_never_touches_untagged_messages() {
         Some("0"),
     )
     .await;
-    seed_event(&pool, tenant, all_old, 4, 3, BOUNDARY + 3_600_000).await;
-    seed_event(&pool, tenant, all_old, 5, 8, BOUNDARY + 7_200_000).await;
+    seed_event(&pool, app, all_old, 4, 3, BOUNDARY + 3_600_000).await;
+    seed_event(&pool, app, all_old, 5, 8, BOUNDARY + 7_200_000).await;
 
     let domain = domain_over(PostgresConversationRepository::new(
         Arc::new(pool.clone()),
         test_config().postgres_settings(),
     ));
-    let ctx = Context::with_request_id("purge-epoch-no-time").with_tenant_id(tenant);
+    let ctx = Context::with_request_id("purge-epoch-no-time").with_app_id(app);
 
     let mixed_purge = domain
         .purge_history(&ctx, mixed, 0, EPOCH, 2)
@@ -579,11 +579,11 @@ async fn epoch_fence_without_time_boundary_never_touches_untagged_messages() {
         }
     );
     assert_eq!(
-        ids(&pool, "messages", "server_id", tenant, mixed).await,
+        ids(&pool, "messages", "server_id", app, mixed).await,
         vec!["untagged-ancient"]
     );
     // seq 3 的已读在剩余最早消息（seq 1）之后，留下；seq 2 是被删消息的 EVENT_MESSAGE。
-    assert_eq!(event_seqs(&pool, tenant, mixed).await, vec![1, 3]);
+    assert_eq!(event_seqs(&pool, app, mixed).await, vec![1, 3]);
 
     let all_old_purge = domain
         .purge_history(&ctx, all_old, 0, EPOCH, 2)
@@ -597,12 +597,12 @@ async fn epoch_fence_without_time_boundary_never_touches_untagged_messages() {
         }
     );
     assert!(
-        ids(&pool, "messages", "server_id", tenant, all_old)
+        ids(&pool, "messages", "server_id", app, all_old)
             .await
             .is_empty()
     );
     assert!(
-        event_seqs(&pool, tenant, all_old).await.is_empty(),
+        event_seqs(&pool, app, all_old).await.is_empty(),
         "with no surviving message every event belongs to the old history"
     );
 
@@ -620,13 +620,13 @@ async fn epoch_one_repair_purge_keeps_the_current_relationship() {
     let url = std::env::var(ENV_DATABASE_URL)
         .unwrap_or_else(|_| panic!("set {ENV_DATABASE_URL} to a disposable PostgreSQL instance"));
     let (admin, pool, schema) = isolated_schema(&url).await;
-    let tenant = "tenant-a";
+    let app = "app-a";
     let conversation = "single-readded";
 
     // 上一段关系（计数器之前）：没有纪元，盖在边界之前很久。
     seed_message(
         &pool,
-        tenant,
+        app,
         conversation,
         "old-untagged",
         1,
@@ -634,11 +634,11 @@ async fn epoch_one_repair_purge_keeps_the_current_relationship() {
         None,
     )
     .await;
-    seed_event(&pool, tenant, conversation, 2, 5, BOUNDARY - 80_000_000).await; // 旧历史上的已读
+    seed_event(&pool, app, conversation, 2, 5, BOUNDARY - 80_000_000).await; // 旧历史上的已读
     // 不经 Hook 的消息带着客户端自带的 0：小于 1，按纪元删。
     seed_message(
         &pool,
-        tenant,
+        app,
         conversation,
         "client-zero",
         3,
@@ -649,7 +649,7 @@ async fn epoch_one_repair_purge_keeps_the_current_relationship() {
     // 本段关系（纪元 1）：一条被慢时钟盖在边界之前，照留。
     seed_message(
         &pool,
-        tenant,
+        app,
         conversation,
         "e1-slow-clock",
         4,
@@ -660,7 +660,7 @@ async fn epoch_one_repair_purge_keeps_the_current_relationship() {
     // 本段关系里纪元打标上线之前发的消息：没有纪元，但在边界之后，留下。
     seed_message(
         &pool,
-        tenant,
+        app,
         conversation,
         "new-untagged",
         5,
@@ -670,7 +670,7 @@ async fn epoch_one_repair_purge_keeps_the_current_relationship() {
     .await;
     seed_message(
         &pool,
-        tenant,
+        app,
         conversation,
         "e1",
         6,
@@ -678,13 +678,13 @@ async fn epoch_one_repair_purge_keeps_the_current_relationship() {
         Some("1"),
     )
     .await;
-    seed_event(&pool, tenant, conversation, 7, 8, BOUNDARY + 130_000).await; // 反应，在留下的消息之后
+    seed_event(&pool, app, conversation, 7, 8, BOUNDARY + 130_000).await; // 反应，在留下的消息之后
 
     let domain = domain_over(PostgresConversationRepository::new(
         Arc::new(pool.clone()),
         test_config().postgres_settings(),
     ));
-    let ctx = Context::with_request_id("purge-epoch-one-repair").with_tenant_id(tenant);
+    let ctx = Context::with_request_id("purge-epoch-one-repair").with_app_id(app);
 
     let repaired = domain
         .purge_history(&ctx, conversation, BOUNDARY, EPOCH, 1)
@@ -698,11 +698,11 @@ async fn epoch_one_repair_purge_keeps_the_current_relationship() {
         }
     );
     assert_eq!(
-        ids(&pool, "messages", "server_id", tenant, conversation).await,
+        ids(&pool, "messages", "server_id", app, conversation).await,
         vec!["e1", "e1-slow-clock", "new-untagged"],
     );
     assert_eq!(
-        event_seqs(&pool, tenant, conversation).await,
+        event_seqs(&pool, app, conversation).await,
         vec![4, 5, 6, 7],
         "events of the purged seqs and the read receipt before the first survivor go"
     );

@@ -325,7 +325,7 @@ impl NotifyGateStore for MemoryGateStore {
         }
         if let Some(message_id) = &commit.shown_message_id {
             let index = (
-                key.device.tenant_id.clone(),
+                key.device.app_id.clone(),
                 key.conversation_id.clone(),
                 message_id.clone(),
             );
@@ -464,14 +464,14 @@ impl NotifyGateStore for MemoryGateStore {
 
     async fn shown_devices(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
         message_id: &str,
     ) -> Result<Vec<GateDevice>, FlareError> {
         let now = Instant::now();
         let state = self.lock();
         let index = (
-            tenant_id.to_string(),
+            app_id.to_string(),
             conversation_id.to_string(),
             message_id.to_string(),
         );

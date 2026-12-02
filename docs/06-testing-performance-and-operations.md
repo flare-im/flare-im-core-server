@@ -37,11 +37,11 @@ cd flare-im-core
 
 ```bash
 SMOKE_BASE_URL=https://im.example.test SMOKE_CA_FILE=/path/to/edge-ca.pem \
-SMOKE_TENANT_ID=e2e-0123456789abcdef0123 SMOKE_PG_CONTAINER=<postgres 容器名> \
+SMOKE_APP_ID=e2e-0123456789abcdef0123 SMOKE_PG_CONTAINER=<postgres 容器名> \
 ./scripts/smoke_message_flow.sh
 ```
 
-该烟测只走对外入口：经 Edge 用 IM Server 公共 API 在隔离 `e2e-` 租户建立两名互为好友的新用户，用 IM Server 登录返回的 IM 令牌调用 `/api/v1/messages/send` 发送、经 `/api/v1/conversations` 回读，再在数据库容器内以只读事务核对 `messages` 与 `message_write_ledger` 至少收敛到 `archive_persisted`。直连 gRPC 的旧模式已删除（Ingest 只接受 Cell 内签名的身份上下文）；参数见 `--help`。
+该烟测只走对外入口：经 Edge 用 IM Server 公共 API 在隔离 `e2e-` 应用建立两名互为好友的新用户，用 IM Server 登录返回的 IM 令牌调用 `/api/v1/messages/send` 发送、经 `/api/v1/conversations` 回读，再在数据库容器内以只读事务核对 `messages` 与 `message_write_ledger` 至少收敛到 `archive_persisted`。直连 gRPC 的旧模式已删除（Ingest 只接受 Cell 内签名的身份上下文）；参数见 `--help`。
 
 接入业务系统 Hook：
 
@@ -81,7 +81,7 @@ SMOKE_TENANT_ID=e2e-0123456789abcdef0123 SMOKE_PG_CONTAINER=<postgres 容器名>
 |----------|------|------|
 | 单元测试 | 领域规则和 handler 小边界 | message profile、durability、WAL replay、gateway DTO。 |
 | 集成测试 | 跨服务交互 | message flow、storage consistency、push delivery。 |
-| 并发测试 | 多租户、多会话、高并发 | `tests/integration/concurrent_scenarios/*`。 |
+| 并发测试 | 多应用、多会话、高并发 | `tests/integration/concurrent_scenarios/*`。 |
 | 错误场景 | 超时、网络、服务不可用、数据格式错误 | `tests/integration/error_scenarios/*`。 |
 | 压力测试 | 高负载、长跑、资源限制 | `tests/integration/stress/*`。 |
 | 性能测试 | 批处理、并发推送、消息发送 | `tests/performance/*`、`examples/perf_message_send.rs`。 |
@@ -109,7 +109,7 @@ python3 scripts/test_smoke_message_flow.py
 
 | 变量 | 需要的环境 | 用例 |
 |------|------------|------|
-| `FLARE_CORE_TENANT_TEST_DATABASE_URL` | 已用 `flare-core-initialize`（`initial/schema.sql`，如 `make dev-reset`）初始化的库（含 TimescaleDB） | `flare-capability` 的 `tenant_projection_pg`、`capability_admin_pg` |
+| `FLARE_CORE_APP_TEST_DATABASE_URL` | 已用 `flare-core-initialize`（`initial/schema.sql`，如 `make dev-reset`）初始化的库（含 TimescaleDB） | `flare-capability` 的 `app_projection_pg`、`capability_admin_pg` |
 | `FLARE_CORE_CONVERSATION_TEST_DATABASE_URL` | 任意可建 schema 的一次性 PostgreSQL | `flare-conversation` 的 `conversation_admin_pg`、`conversation_history_purge_pg`（2 条） |
 | `FLARE_CORE_CONVERSATION_TEST_REDIS_URL` | 一次性 Redis | `conversation_history_purge_pg` 的读侧缓存失效用例 |
 | `FLARE_CORE_MEDIA_TEST_DATABASE_URL` | 一次性 PostgreSQL | `flare-media` lib 的 5 条 |
@@ -150,13 +150,13 @@ cargo test -p flare-media --lib -- --ignored
 
 ## 消息收发读链路烟测
 
-Edge + Core + IM Server 全栈起来、并用 `flare-im-server/scripts/prepare_e2e_fixture.py` 建好隔离租户后执行（参数见 `./scripts/smoke_message_flow.sh --help`）。该脚本验证的是单条消息收发读链路，不是容量压测。它覆盖：
+Edge + Core + IM Server 全栈起来、并用 `flare-im-server/scripts/prepare_e2e_fixture.py` 建好隔离应用后执行（参数见 `./scripts/smoke_message_flow.sh --help`）。该脚本验证的是单条消息收发读链路，不是容量压测。它覆盖：
 
 - 经 Edge 的 IM Server 注册、登录、加好友（满足 IM 档 PreSend 的好友判定）。
 - 用 IM Server 登录返回的 IM 令牌经 Edge 调 Core `/api/v1/messages/send`，返回成功及正的会话序号。
 - 收发双方经 Core `/api/v1/conversations` 回读到该会话且 `max_seq` 不低于发送序号。
 - 数据库容器内只读 SELECT：`messages` 落库，`message_write_ledger.write_state` 至少达到 `archive_persisted`。
-- 任何模式都不发送未签名的身份头，不接受默认租户 `0`；`scripts/test_smoke_message_flow.py` 以桩程序自检这些约束。
+- 任何模式都不发送未签名的身份头，不接受默认应用 `0`；`scripts/test_smoke_message_flow.py` 以桩程序自检这些约束。
 - `--mode grpc`（DEP-06）：经 `tools/flare-smoke-grpc` 直连 Message Ingest 发送，`x-flare-ctx` 由 Cell 内部签名私钥在进程内签名；回读与落库确认走只读数据库会话（Core 读接口只认未签名身份，不调用）；私钥与口令只从 600 文件读取，默认/弱口令拒绝。须在 compose 内网的一次性探针容器里运行，见 `scripts/README.md` 与 flare-im-deploy `tests/stack/grpc_smoke_probe.py`。
 
 ## 消息发送压测入口状态
@@ -171,7 +171,7 @@ Edge + Core + IM Server 全栈起来、并用 `flare-im-server/scripts/prepare_e
 | `PERF_TOTAL` | `1000` | 发送总量。 |
 | `PERF_CONCURRENCY` | `32` | 并发数。 |
 | `PERF_PAIRS` | `64` | 用户对数量。 |
-| `PERF_TENANT_ID` | `0` | 租户。 |
+| `PERF_APP_ID` | `0` | 应用。 |
 | `PERF_PAYLOAD_BYTES` | `64` | 文本 payload 大小。 |
 | `PERF_METRICS_ENABLED` | `true` | 是否读取 Prometheus metrics。 |
 | `PERF_STORAGE_WAIT_TIMEOUT_MS` | `10000` | 等待 storage metrics 收敛时间。 |
@@ -303,8 +303,8 @@ GROUP BY write_state;
 低基数要求：
 
 - metrics label 不要使用 user_id、device_id、conversation_id、message_id。
-- `tenant_id` 标签受 `config/base.toml` 的 `[metrics] tenant_labels` 控制：私有化默认开；云部署关闭，
-  关闭后该标签统一为 `_all`，按租户的数据走用量流与 trace/log。
+- `app_id` 标签受 `config/base.toml` 的 `[metrics] app_labels` 控制：私有化默认开；云部署关闭，
+  关闭后该标签统一为 `_all`，按应用的数据走用量流与 trace/log。
 - trace/log 可以带 request_id、trace_id、message_id。
 
 ### 指标出口、日志与 trace
@@ -379,7 +379,7 @@ exporter，目前不在面板和告警里。
 1. 查 `message_write_ledger` 是否存在该 `server_msg_id`。
 2. 没有 ledger：查 `TOPIC_MESSAGE_MAIN` lag、WAL pending、orchestrator main consumer 日志。
 3. 有 ledger 但 failed：查 storage writer、DB、event stream、DLQ。
-4. storage persisted：查 storage reader 查询条件、tenant、conversation_id、seq。
+4. storage persisted：查 storage reader 查询条件、app、conversation_id、seq。
 5. 客户端未看到：查 sync cursor 和 push backlog。
 
 ### 消息重复
@@ -424,18 +424,18 @@ exporter，目前不在面板和告警里。
 
 重放已读回执死信中的消息本体：
 
-1. 每条只重放一次。进死信的消息（载荷解不开、没有可用租户，或约 135 s 的重投用完）最后一次处理没有计入未读，
+1. 每条只重放一次。进死信的消息（载荷解不开、没有可用应用，或约 135 s 的重投用完）最后一次处理没有计入未读，
    重放一次正好补上；同一份导出重放两次，或重放已经被别人重放成功的记录，就会重复累加。
 2. 重放过的记录带 `x-flare-dlq-replayed=true`；再次进死信时先确认上次重放确实失败，再决定是否重放。
 3. 多加的未读不会自行回落，直到该成员把会话读到最新一条（`mark_as_read` 到会话最大 seq 时未读归零）；在此之前
    会话列表的未读数多 1。超过上述阈值的大群不物化未读，不受影响。
 
-为什么没有加幂等键：消息事件唯一可用的键是（租户，会话，seq）。用会话 `last_message_seq` 作守卫（seq 不大于它就不再
+为什么没有加幂等键：消息事件唯一可用的键是（应用，会话，seq）。用会话 `last_message_seq` 作守卫（seq 不大于它就不再
 计未读）会在重投乱序时漏计——失败的消息经退避重投时，同会话后面的消息往往已经处理完，这正是重试与死信的路径。
-正确的去重要按（租户，会话，seq）记下已计入未读的消息（新表或新列、迁移与清理），发送热路径上每条消息多一次写，
+正确的去重要按（应用，会话，seq）记下已计入未读的消息（新表或新列、迁移与清理），发送热路径上每条消息多一次写，
 不是低成本改动，目前只按上面的规则人工控制重放。
 
-Storage Writer 的事件流（`events` 表）以（租户，会话，seq）为键。操作事件在应用前先与同一位置上的已有行按下面的口径比较：
+Storage Writer 的事件流（`events` 表）以（应用，会话，seq）为键。操作事件在应用前先与同一位置上的已有行按下面的口径比较：
 是同一个事件就整条跳过，是另一个事件就不应用、报冲突；只有两次投递同时处理时才会在写入时遇到已有行。消息事件不查，每次都写。
 遇到已有行时，以下情况按重复接受并保留已有行：
 类型号与载荷都相同；载荷解码后相同（同一事件每次编码时 map 字段的条目顺序可能不同）；已有行是修复前的 Writer 以领域枚举
@@ -448,7 +448,7 @@ Storage Writer 的事件流（`events` 表）以（租户，会话，seq）为�
 被静默跳过，只有 trace 日志）。这类死信重放也还是冲突，先查该会话的 seq 分配。
 
 操作历史（`message_operation_history`）在写事件流之前追加，写事件流失败后的重投会再走一遍。Core 迁移 0009 起每行记操作事件的
-会话与 seq（`conversation_id`、`seq` 两列），（租户，会话，seq，消息）上有部分唯一索引
+会话与 seq（`conversation_id`、`seq` 两列），（应用，会话，seq，消息）上有部分唯一索引
 `idx_message_operation_history_event_identity`，Writer 以 `ON CONFLICT DO NOTHING` 写入，重投不再多记。0009 须先于新的
 Storage Writer 执行：新 Writer 写这两列，缺列时操作事件写入失败并重投。迁移前写入的行两列为 NULL、不受该索引约束，其中重投
 多记的行原样保留（迁移不删数据）。同一事件的重复行 `operation_data` 相同（它是整个事件的编码，含会话 seq），`timestamp`
@@ -456,17 +456,17 @@ Storage Writer 执行：新 Writer 写这两列，缺列时操作事件写入失
 
 ```sql
 -- 查：迁移 0009 之前写入、同一条消息上内容相同的多行
-SELECT tenant_id, message_id, operation_type, count(*) AS rows, min(id) AS keep_id
+SELECT app_id, message_id, operation_type, count(*) AS rows, min(id) AS keep_id
 FROM message_operation_history
 WHERE seq IS NULL
-GROUP BY tenant_id, message_id, operation_type, operation_data
+GROUP BY app_id, message_id, operation_type, operation_data
 HAVING count(*) > 1;
 
 -- 删：每组只留 id 最小的一行
 DELETE FROM message_operation_history h
 USING (
     SELECT id, row_number() OVER (
-        PARTITION BY tenant_id, message_id, operation_type, operation_data ORDER BY id
+        PARTITION BY app_id, message_id, operation_type, operation_data ORDER BY id
     ) AS n
     FROM message_operation_history
     WHERE seq IS NULL

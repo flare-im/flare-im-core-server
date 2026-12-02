@@ -14,7 +14,7 @@ impl WalRepository for NoopWalRepository {
     fn append<'a>(
         &'a self,
         _submission: &'a MessageSubmission,
-        _tenant_id: &'a str,
+        _app_id: &'a str,
         _write_proof: Option<&'a str>,
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>> {
         Box::pin(async move {

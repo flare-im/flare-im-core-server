@@ -1,6 +1,6 @@
 //! Push Server 配置（以设计文档为准）
 //!
-//! 防打扰闸门的配置：`[services.push_server.notify]` 与按租户的覆盖。
+//! 防打扰闸门的配置：`[services.push_server.notify]` 与按应用的覆盖。
 //!
 //! ```toml
 //! [services.push_server.notify]
@@ -9,11 +9,11 @@
 //! due_poll_interval_ms = 250
 //! due_batch = 256
 //!
-//! [services.push_server.notify.tenants."tenant-a"]
+//! [services.push_server.notify.apps."app-a"]
 //! force_hidden_preview = true
 //! all_mention_interval_ms = 1800000
 //!
-//! [services.push_server.notify.tenants."tenant-a".gate]
+//! [services.push_server.notify.apps."app-a".gate]
 //! loud_ladder_group = [60000, 300000, 900000]
 //! vendor_cap = 20
 //! ```
@@ -30,7 +30,7 @@ use flare_im_core_contracts::constants::topics::{
     TOPIC_PUSH_OFFLINE, TOPIC_PUSH_OFFLINE_BULK, TOPIC_PUSH_OFFLINE_GROUP, TOPIC_PUSH_ONLINE,
 };
 use flare_im_core_contracts::domain::push_binding::PUSH_BINDING_INACTIVE_DAYS_DEFAULT;
-use flare_im_core_contracts::tenant::normalize_tenant_id;
+use flare_im_core_contracts::app::normalize_app_id;
 use flare_im_core_service_kit::config::{
     FlareAppConfig, PushServerServiceConfig, ServiceEndpointConfig,
 };
@@ -80,10 +80,10 @@ pub struct PushServerConfig {
     /// 大群 pure ping 在解析成员前按会话合并的窗口（毫秒），0 表示关闭。
     pub event_ping_coalesce_window_ms: u64,
 
-    /// 默认 tenant（用于填充 Envelope）
-    pub default_tenant_id: String,
+    /// 默认 app（用于填充 Envelope）
+    pub default_app_id: String,
 
-    /// 防打扰闸门：状态所在的推送 Redis、到期队列与租户覆盖。
+    /// 防打扰闸门：状态所在的推送 Redis、到期队列与应用覆盖。
     pub notify: NotifyGateSettings,
 
     /// 推送决策链（`[services.push_server.trace]`），写在闸门所在的同一个推送 Redis。
@@ -154,10 +154,10 @@ impl PushServerConfig {
                 .or(service.event_ping_coalesce_window_ms)
                 .unwrap_or(200);
 
-        let default_tenant_id = env::var("FLARE_CORE_PUSH_SERVER_DEFAULT_TENANT_ID")
+        let default_app_id = env::var("FLARE_CORE_PUSH_SERVER_DEFAULT_APP_ID")
             .ok()
-            .or_else(|| service.default_tenant_id.clone())
-            .map(normalize_tenant_id)
+            .or_else(|| service.default_app_id.clone())
+            .map(normalize_app_id)
             .unwrap_or_else(|| "0".to_string());
 
         // 闸门状态与设备绑定表默认在同一个推送 Redis（`[redis.push]`），可以单独指到别处。
@@ -201,7 +201,7 @@ impl PushServerConfig {
             binding_inactive_days,
             online_service_endpoint,
             event_ping_coalesce_window_ms,
-            default_tenant_id,
+            default_app_id,
             notify,
             trace,
         }
@@ -491,7 +491,7 @@ mod test_support {
                 binding_inactive_days: PUSH_BINDING_INACTIVE_DAYS_DEFAULT,
                 online_service_endpoint: String::new(),
                 event_ping_coalesce_window_ms: 0,
-                default_tenant_id: "0".into(),
+                default_app_id: "0".into(),
                 notify: NotifyGateSettings::default(),
                 trace: PushTraceConfig::default(),
             }
@@ -507,14 +507,14 @@ use flare_im_notify_rules::{Gate, GateConfig};
 use serde::Deserialize;
 
 use crate::domain::aggregate::{
-    DEFAULT_ALL_MENTION_INTERVAL_MS, GateOverride, NotifyPolicy, TenantNotifyPolicy,
+    DEFAULT_ALL_MENTION_INTERVAL_MS, GateOverride, NotifyPolicy, AppNotifyPolicy,
 };
 use crate::infrastructure::adapters::gate_keys_redis::{DEFAULT_DUE_SHARDS, DEFAULT_KEY_PREFIX};
 
-/// 一个租户的覆盖。
+/// 一个应用的覆盖。
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TenantNotifyOverride {
+pub struct AppNotifyOverride {
     /// 强制隐藏预览：不论用户怎么设置，推送一律用通用文案。
     #[serde(default)]
     pub force_hidden_preview: bool,
@@ -540,7 +540,7 @@ struct NotifySection {
     #[serde(default)]
     due_batch: Option<usize>,
     #[serde(default)]
-    tenants: HashMap<String, TenantNotifyOverride>,
+    apps: HashMap<String, AppNotifyOverride>,
 }
 
 /// 防打扰闸门的设置。
@@ -557,7 +557,7 @@ pub struct NotifyGateSettings {
     pub due_poll_interval_ms: u64,
     /// 每个分片每次最多领取多少条。
     pub due_batch: usize,
-    pub tenants: HashMap<String, TenantNotifyOverride>,
+    pub apps: HashMap<String, AppNotifyOverride>,
 }
 
 impl Default for NotifyGateSettings {
@@ -569,7 +569,7 @@ impl Default for NotifyGateSettings {
             due_shards: DEFAULT_DUE_SHARDS,
             due_poll_interval_ms: 250,
             due_batch: 256,
-            tenants: HashMap::new(),
+            apps: HashMap::new(),
         }
     }
 }
@@ -608,50 +608,50 @@ impl NotifyGateSettings {
                 .due_batch
                 .filter(|n| *n > 0)
                 .unwrap_or(defaults.due_batch),
-            tenants: section.tenants,
+            apps: section.apps,
         }
     }
 
-    /// 各租户的提示策略。覆盖不合法的租户告警后用缺省参数，强制隐藏预览照样生效。
+    /// 各应用的提示策略。覆盖不合法的应用告警后用缺省参数，强制隐藏预览照样生效。
     pub fn policy(&self) -> NotifyPolicy {
-        let tenants = self
-            .tenants
+        let apps = self
+            .apps
             .iter()
-            .map(|(tenant_id, tenant)| {
-                let gate = match tenant.gate.apply(GateConfig::default()) {
+            .map(|(app_id, app)| {
+                let gate = match app.gate.apply(GateConfig::default()) {
                     Ok(config) => Gate::new(config),
                     Err(error) => {
                         tracing::error!(
-                            tenant_id = %tenant_id,
+                            app_id = %app_id,
                             error = %error,
-                            "invalid gate override; the tenant uses the default gate"
+                            "invalid gate override; the app uses the default gate"
                         );
                         Gate::default()
                     }
                 };
-                let all_mention_interval_ms = match tenant.all_mention_interval_ms {
+                let all_mention_interval_ms = match app.all_mention_interval_ms {
                     None => DEFAULT_ALL_MENTION_INTERVAL_MS,
                     Some(interval_ms) if interval_ms > 0 => interval_ms,
                     Some(interval_ms) => {
                         tracing::error!(
-                            tenant_id = %tenant_id,
+                            app_id = %app_id,
                             interval_ms,
-                            "invalid all_mention_interval_ms; the tenant uses the default"
+                            "invalid all_mention_interval_ms; the app uses the default"
                         );
                         DEFAULT_ALL_MENTION_INTERVAL_MS
                     }
                 };
                 (
-                    tenant_id.clone(),
-                    TenantNotifyPolicy {
+                    app_id.clone(),
+                    AppNotifyPolicy {
                         gate,
-                        force_hidden_preview: tenant.force_hidden_preview,
+                        force_hidden_preview: app.force_hidden_preview,
                         all_mention_interval_ms,
                     },
                 )
             })
             .collect();
-        NotifyPolicy::new(tenants)
+        NotifyPolicy::new(apps)
     }
 }
 
@@ -762,23 +762,23 @@ mod tests {
     }
 
     #[test]
-    fn the_section_is_read_from_toml_with_tenant_overrides() {
+    fn the_section_is_read_from_toml_with_app_overrides() {
         let value: toml::Value = toml::from_str(
             r#"
             [services.push_server.notify]
             due_shards = 4
 
-            [services.push_server.notify.tenants."t-strict"]
+            [services.push_server.notify.apps."t-strict"]
             force_hidden_preview = true
             all_mention_interval_ms = 1800000
 
-            [services.push_server.notify.tenants."t-strict".gate]
+            [services.push_server.notify.apps."t-strict".gate]
             vendor_cap = 10
 
-            [services.push_server.notify.tenants."t-broken"]
+            [services.push_server.notify.apps."t-broken"]
             all_mention_interval_ms = 0
 
-            [services.push_server.notify.tenants."t-broken".gate]
+            [services.push_server.notify.apps."t-broken".gate]
             vendor_cap = 0
             "#,
         )

@@ -14,7 +14,7 @@
 use std::sync::Arc;
 
 use flare_im_core_contracts::Ctx;
-use flare_im_core_contracts::tenant::normalize_optional_tenant_id;
+use flare_im_core_contracts::app::normalize_optional_app_id;
 use flare_im_core_message_pipeline::{MqPushRepository, PushRepository};
 use flare_im_core_seq::SequenceAllocator;
 use flare_proto::common::Event;
@@ -68,12 +68,12 @@ fn parse_event_slow_log_ms(raw: Option<&str>) -> u64 {
     }
 }
 
-/// 事件的租户只来自上下文；缺失即拒绝，不再按租户 "0" 分配 seq 与发布（显式的 "0" 照常）。
-fn event_tenant(ctx: &Ctx) -> Result<String> {
-    normalize_optional_tenant_id(ctx.tenant_id()).ok_or_else(|| {
+/// 事件的应用只来自上下文；缺失即拒绝，不再按应用 "0" 分配 seq 与发布（显式的 "0" 照常）。
+fn event_app(ctx: &Ctx) -> Result<String> {
+    normalize_optional_app_id(ctx.app_id()).ok_or_else(|| {
         flare_im_server_runtime::flare_err!(
             flare_im_server_runtime::error::ErrorCode::InvalidParameter,
-            "tenant required to handle a message event"
+            "app required to handle a message event"
         )
     })
 }
@@ -110,11 +110,11 @@ where
         conversation_id = %event.conversation_id,
     ))]
     pub async fn handle_event(&self, ctx: &Ctx, event: Event) -> Result<()> {
-        let tenant_id = event_tenant(ctx)?;
+        let app_id = event_app(ctx)?;
         // 所有事件统一走通用流程（校验 → 授权 → 分配序列号 → 推送）。
         // 会话标题/头像/删除等读模型变更走直接 gRPC（flare-conversation 同步写读模型），
         // 不经事件路径——避免与直接 API 形成双路径。
-        self.handle_general_event(ctx, &tenant_id, event, true)
+        self.handle_general_event(ctx, &app_id, event, true)
             .await
     }
 
@@ -122,8 +122,8 @@ where
     /// command after its caller checked the message): validated, sequenced and fanned out like any
     /// other, without the operator authorization of [`Self::handle_event`]. No RPC reaches it.
     pub async fn handle_system_event(&self, ctx: &Ctx, event: Event) -> Result<()> {
-        let tenant_id = event_tenant(ctx)?;
-        self.handle_general_event(ctx, &tenant_id, event, false)
+        let app_id = event_app(ctx)?;
+        self.handle_general_event(ctx, &app_id, event, false)
             .await
     }
 
@@ -137,7 +137,7 @@ where
     ///
     /// # 参数
     /// - `ctx`: 上下文
-    /// - `tenant_id`: 租户 ID
+    /// - `app_id`: 应用 ID
     /// - `event`: 事件
     ///
     /// # 返回
@@ -152,7 +152,7 @@ where
     async fn handle_general_event(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         event: Event,
         authorize: bool,
     ) -> Result<()> {
@@ -164,14 +164,14 @@ where
 
         // 1. 校验事件
         self.event_domain_service
-            .validate_event(ctx, tenant_id, &event)
+            .validate_event(ctx, app_id, &event)
             .await?;
         // 1b. Authorize the operation against its operator and, for message operations, the
         // stored message, so nobody edits or recalls another member's message: every entry
         // reaches this point.
         let event = if authorize {
             self.event_domain_service
-                .authorize_operation(ctx, tenant_id, event)
+                .authorize_operation(ctx, app_id, event)
                 .await?
         } else {
             event
@@ -183,7 +183,7 @@ where
         // member (a client loop drove a 4-message chat to seq 6463 at ~40 events/s).
         let read_claim = match self
             .event_domain_service
-            .admit_event(tenant_id, &event)
+            .admit_event(app_id, &event)
             .await
         {
             EventAdmission::Admit { read_claim } => read_claim,
@@ -204,12 +204,12 @@ where
         // 3-4. Allocate and fan out. On failure hand the watermark back so the client's
         // retry of the same position is admitted.
         let (event_with_seq, allocate_ms, push_ms) =
-            match self.allocate_and_push(ctx, tenant_id, event).await {
+            match self.allocate_and_push(ctx, app_id, event).await {
                 Ok(done) => done,
                 Err(error) => {
                     if let Some(claim) = read_claim {
                         self.event_domain_service
-                            .release_read_claim(tenant_id, claim)
+                            .release_read_claim(app_id, claim)
                             .await;
                     }
                     return Err(error);
@@ -236,13 +236,13 @@ where
     async fn allocate_and_push(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         event: Event,
     ) -> Result<(Event, u64, u64)> {
         let allocate_started = std::time::Instant::now();
         let event_with_seq = self
             .event_domain_service
-            .allocate_seq(ctx, tenant_id, event)
+            .allocate_seq(ctx, app_id, event)
             .await?;
         let allocate_ms = allocate_started.elapsed().as_millis() as u64;
 
@@ -258,29 +258,29 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::{event_tenant, parse_event_slow_log_ms};
+    use super::{event_app, parse_event_slow_log_ms};
     use flare_im_core_contracts::Ctx;
     use flare_im_server_runtime::Context;
     use std::sync::Arc;
 
-    /// ExecuteEvent 与内部事件入口在上下文缺租户时拒绝，不按租户 "0" 处理（W11-T）。
+    /// ExecuteEvent 与内部事件入口在上下文缺应用时拒绝，不按应用 "0" 处理（W11-T）。
     #[test]
-    fn events_require_a_context_tenant() {
+    fn events_require_a_context_app() {
         for missing in [
             Context::with_request_id("req"),
-            Context::with_request_id("req").with_tenant_id(""),
-            Context::with_request_id("req").with_tenant_id("  "),
+            Context::with_request_id("req").with_app_id(""),
+            Context::with_request_id("req").with_app_id("  "),
         ] {
             let ctx: Ctx = Arc::new(missing);
-            let error = event_tenant(&ctx).expect_err("no tenant");
+            let error = event_app(&ctx).expect_err("no app");
             assert_eq!(
                 error.code(),
                 Some(flare_im_server_runtime::error::ErrorCode::InvalidParameter)
             );
         }
-        for tenant in ["tenant-a", "0"] {
-            let ctx: Ctx = Arc::new(Context::with_request_id("req").with_tenant_id(tenant));
-            assert_eq!(event_tenant(&ctx).expect("tenant"), tenant);
+        for app in ["app-a", "0"] {
+            let ctx: Ctx = Arc::new(Context::with_request_id("req").with_app_id(app));
+            assert_eq!(event_app(&ctx).expect("app"), app);
         }
     }
 
@@ -329,7 +329,7 @@ mod read_ack_admission_tests {
             &self,
             _ctx: &Ctx,
             _conversation_id: &str,
-            _tenant_id: &str,
+            _app_id: &str,
         ) -> Result<u64> {
             Ok(self.allocated.fetch_add(1, Ordering::SeqCst) + 1)
         }
@@ -377,7 +377,7 @@ mod read_ack_admission_tests {
     }
 
     /// Same contract as `RedisReadWatermarkRepository`: strict compare-and-raise per
-    /// (tenant, conversation, reader), fenced rollback.
+    /// (app, conversation, reader), fenced rollback.
     #[derive(Default)]
     struct InMemoryReadWatermark {
         positions: Mutex<HashMap<(String, String, String), u64>>,
@@ -388,7 +388,7 @@ mod read_ack_admission_tests {
     impl ReadWatermarkRepository for InMemoryReadWatermark {
         async fn advance(
             &self,
-            tenant_id: &str,
+            app_id: &str,
             conversation_id: &str,
             user_id: &str,
             read_seq: u64,
@@ -399,7 +399,7 @@ mod read_ack_admission_tests {
             let mut positions = self.positions.lock().expect("positions lock poisoned");
             let current = positions
                 .entry((
-                    tenant_id.to_string(),
+                    app_id.to_string(),
                     conversation_id.to_string(),
                     user_id.to_string(),
                 ))
@@ -413,7 +413,7 @@ mod read_ack_admission_tests {
 
         async fn rollback(
             &self,
-            tenant_id: &str,
+            app_id: &str,
             conversation_id: &str,
             user_id: &str,
             advanced_to: u64,
@@ -421,7 +421,7 @@ mod read_ack_admission_tests {
         ) -> Result<()> {
             let mut positions = self.positions.lock().expect("positions lock poisoned");
             let key = (
-                tenant_id.to_string(),
+                app_id.to_string(),
                 conversation_id.to_string(),
                 user_id.to_string(),
             );
@@ -449,7 +449,7 @@ mod read_ack_admission_tests {
         async fn message(
             &self,
             _ctx: &Ctx,
-            _tenant_id: &str,
+            _app_id: &str,
             server_msg_id: &str,
         ) -> Result<Option<Message>> {
             Ok(self.0.get(server_msg_id).cloned())
@@ -458,7 +458,7 @@ mod read_ack_admission_tests {
         async fn conversations_of(
             &self,
             _ctx: &Ctx,
-            _tenant_id: &str,
+            _app_id: &str,
             server_msg_ids: &[String],
         ) -> Result<HashMap<String, String>> {
             Ok(server_msg_ids
@@ -480,7 +480,7 @@ mod read_ack_admission_tests {
         async fn is_member(
             &self,
             _ctx: &Ctx,
-            _tenant_id: &str,
+            _app_id: &str,
             _conversation_id: &str,
             user_id: &str,
             _read: crate::domain::ports::MembershipRead,
@@ -572,7 +572,7 @@ mod read_ack_admission_tests {
             .sign(&flare_im_server_runtime::SignedContextIdentity::new(
                 flare_im_server_runtime::SignedActorType::User,
                 user,
-                "tenant-a",
+                "app-a",
                 request_id,
             ))
             .unwrap();
@@ -605,7 +605,7 @@ mod read_ack_admission_tests {
                 &flare_im_server_runtime::SignedContextIdentity::new(
                     flare_im_server_runtime::SignedActorType::System,
                     STATE_PUBLISHER_ID,
-                    "tenant-a",
+                    "app-a",
                     request_id,
                 )
                 .with_roles(vec![STATE_PUBLISH_ROLE.into()]),
@@ -930,7 +930,7 @@ mod read_ack_admission_tests {
         async fn is_member(
             &self,
             _ctx: &Ctx,
-            _tenant_id: &str,
+            _app_id: &str,
             _conversation_id: &str,
             user_id: &str,
             _read: crate::domain::ports::MembershipRead,
@@ -1079,7 +1079,7 @@ mod read_ack_admission_tests {
             RecallMessageCommand, RemoveReactionCommand, UnmarkMessageCommand, UnpinMessageCommand,
         };
         use crate::application::commands::{
-            MessageOperationCommand, operator_id_from_ctx, tenant_from_ctx,
+            MessageOperationCommand, operator_id_from_ctx, app_from_ctx,
         };
         use crate::application::handlers::command::MessageActionHandler;
         use flare_proto::message_content_ext::MessageContentExt;
@@ -1109,7 +1109,7 @@ mod read_ack_admission_tests {
             message_id: message_id.into(),
             operator_id: operator_id_from_ctx(&ctx),
             timestamp: chrono::Utc::now(),
-            tenant_id: tenant_from_ctx(&ctx).unwrap(),
+            app_id: app_from_ctx(&ctx).unwrap(),
             conversation_id: conversation_id.into(),
         };
         let edit = |message_id: &str, body: &str, conversation_id: &str| EditMessageCommand {

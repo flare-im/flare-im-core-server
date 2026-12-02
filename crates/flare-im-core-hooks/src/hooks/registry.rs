@@ -46,7 +46,7 @@ type Plans = Vec<Arc<PreSendPlan>>;
 /// 数据库来源的一个范围。
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum HookScope {
-    /// `tenant_id` 为空的行。
+    /// `app_id` 为空的行。
     Platform,
     /// 一个应用自己的行。
     Application(String),
@@ -183,19 +183,19 @@ impl HookRegistry {
         });
     }
 
-    /// 一个应用的完整调用链：一次读取加一次查表。缺租户时只有共享链。
-    pub fn chain_for(&self, tenant_id: Option<&str>) -> HookChain {
+    /// 一个应用的完整调用链：一次读取加一次查表。缺应用时只有共享链。
+    pub fn chain_for(&self, app_id: Option<&str>) -> HookChain {
         let chains = self.chains.load();
-        tenant_id
-            .filter(|tenant| !tenant.trim().is_empty())
-            .and_then(|tenant| chains.merged.get(tenant))
+        app_id
+            .filter(|app| !app.trim().is_empty())
+            .and_then(|app| chains.merged.get(app))
             .unwrap_or(&chains.shared)
             .clone()
     }
 
     /// 这个上下文实际会执行哪些 Hook，按执行顺序。
     pub fn plan_pre_send(&self, ctx: &Ctx) -> Vec<Arc<PreSendPlan>> {
-        self.chain_for(ctx.tenant_id())
+        self.chain_for(ctx.app_id())
             .iter()
             .filter(|plan| plan.selector.matches(ctx))
             .cloned()

@@ -1,23 +1,23 @@
 //! 连接上下文提取模块
 //!
-//! 从连接信息中提取上下文（租户ID、用户ID等）并设置到 Context，与 flare_im_server_runtime::context 对齐。
+//! 从连接信息中提取上下文（应用ID、用户ID等）并设置到 Context，与 flare_im_server_runtime::context 对齐。
 
 use crate::domain::aggregate::AuthenticatedConnectionOrigin;
-use flare_im_core_contracts::tenant::normalize_tenant_id;
+use flare_im_core_contracts::app::normalize_app_id;
 use flare_im_server_runtime::context::{ActorContext, ActorType, Context};
 use std::collections::HashMap;
 use uuid::Uuid;
 
 /// 连接上下文键（用于存储在 ConnectionInfo.metadata 中）
-pub const METADATA_KEY_TENANT_ID: &str = crate::domain::METADATA_KEY_TENANT_ID;
+pub const METADATA_KEY_APP_ID: &str = crate::domain::METADATA_KEY_APP_ID;
 pub const METADATA_KEY_USER_ID: &str = "user_id";
 pub const METADATA_KEY_DEVICE_ID: &str = "device_id";
 
-/// 从连接信息的 metadata 中提取租户ID
-pub fn extract_tenant_id_from_metadata(metadata: &HashMap<String, String>) -> Option<String> {
+/// 从连接信息的 metadata 中提取应用ID
+pub fn extract_app_id_from_metadata(metadata: &HashMap<String, String>) -> Option<String> {
     metadata
-        .get(METADATA_KEY_TENANT_ID)
-        .map(normalize_tenant_id)
+        .get(METADATA_KEY_APP_ID)
+        .map(normalize_app_id)
 }
 
 /// 从连接信息的 metadata 中提取用户ID
@@ -34,16 +34,16 @@ pub fn extract_device_id_from_metadata(metadata: &HashMap<String, String>) -> Op
 pub fn build_context_from_connection(
     connection_metadata: Option<&HashMap<String, String>>,
     user_id: Option<&str>,
-    default_tenant_id: &str,
+    default_app_id: &str,
 ) -> Context {
     let request_id = Uuid::new_v4().to_string();
     let trace_id = Uuid::new_v4().to_string();
     let mut ctx = Context::with_request_id(request_id).with_trace_id(trace_id);
-    let tenant_id = connection_metadata
-        .and_then(|m| m.get(METADATA_KEY_TENANT_ID).cloned())
-        .map(normalize_tenant_id)
-        .unwrap_or_else(|| normalize_tenant_id(default_tenant_id));
-    ctx = ctx.with_tenant_id(tenant_id);
+    let app_id = connection_metadata
+        .and_then(|m| m.get(METADATA_KEY_APP_ID).cloned())
+        .map(normalize_app_id)
+        .unwrap_or_else(|| normalize_app_id(default_app_id));
+    ctx = ctx.with_app_id(app_id);
     let uid = user_id
         .map(str::to_string)
         .or_else(|| connection_metadata.and_then(|m| m.get(METADATA_KEY_USER_ID).cloned()));
@@ -62,9 +62,9 @@ pub fn build_context_from_connection(
 
 /// 网关代已认证连接发出上游 RPC 时的请求身份。
 ///
-/// 只认连接认证时记下的来源（[`AuthenticatedConnectionOrigin`]），上下文里的用户或租户与它
-/// 对不上就拒绝。元数据只写这个用户与租户（另带请求号、追踪号与设备），另附网关为它签的
-/// `x-flare-ctx`。下游以签名为准，元数据与签名使用同一用户和租户。
+/// 只认连接认证时记下的来源（[`AuthenticatedConnectionOrigin`]），上下文里的用户或应用与它
+/// 对不上就拒绝。元数据只写这个用户与应用（另带请求号、追踪号与设备），另附网关为它签的
+/// `x-flare-ctx`。下游以签名为准，元数据与签名使用同一用户和应用。
 pub(crate) fn signed_connection_request<T>(
     payload: T,
     tx: &Context,
@@ -77,11 +77,11 @@ pub(crate) fn signed_connection_request<T>(
     let origin = tx
         .get_data::<AuthenticatedConnectionOrigin>()
         .ok_or_else(|| denied("authenticated connection required"))?;
-    if tx.user_id() != Some(origin.user_id()) || tx.tenant_id() != Some(origin.tenant_id()) {
+    if tx.user_id() != Some(origin.user_id()) || tx.app_id() != Some(origin.app_id()) {
         return Err(denied("connection identity mismatch"));
     }
     let mut ctx = Context::with_request_id(tx.request_id())
-        .with_tenant_id(origin.tenant_id())
+        .with_app_id(origin.app_id())
         .with_user_id(origin.user_id())
         .with_actor(ActorContext::new(origin.user_id()).with_type(ActorType::User));
     if !tx.trace_id().is_empty() {
@@ -94,7 +94,7 @@ pub(crate) fn signed_connection_request<T>(
     let identity = flare_im_server_runtime::SignedContextIdentity::new(
         flare_im_server_runtime::SignedActorType::User,
         origin.user_id(),
-        origin.tenant_id(),
+        origin.app_id(),
         tx.request_id(),
     )
     .with_credential_id("signaling-gateway");
@@ -161,16 +161,16 @@ mod tests {
         )
     }
 
-    fn connection_ctx(user: &str, tenant: &str) -> Context {
+    fn connection_ctx(user: &str, app: &str) -> Context {
         Context::with_request_id("req-1")
-            .with_tenant_id(tenant)
+            .with_app_id(app)
             .with_user_id(user)
             .with_device_id("phone")
             .with_actor(ActorContext::new(user).with_type(ActorType::User))
             .insert_data(AuthenticatedConnectionOrigin::new(
                 "conn-1".into(),
                 "alice".into(),
-                "tenant-a".into(),
+                "app-a".into(),
             ))
     }
 
@@ -181,12 +181,12 @@ mod tests {
             .map(|value| value.to_str().unwrap().to_owned())
     }
 
-    /// 签的是连接认证时记下的用户与租户；元数据只写同一身份，下游读接口不会判为冲突。
+    /// 签的是连接认证时记下的用户与应用；元数据只写同一身份，下游读接口不会判为冲突。
     #[test]
     fn requests_are_signed_for_the_authenticated_connection() {
         let (signer, verifier) = keys();
         let request =
-            signed_connection_request((), &connection_ctx("alice", "tenant-a"), &signer).unwrap();
+            signed_connection_request((), &connection_ctx("alice", "app-a"), &signer).unwrap();
         let ctx = verify_signed_context_metadata(request.metadata(), &verifier).unwrap();
         let claims = ctx
             .get_data::<VerifiedContext>()
@@ -194,12 +194,12 @@ mod tests {
             .unwrap();
         assert_eq!(claims.actor_type, SignedActorType::User);
         assert_eq!(claims.actor_id, "alice");
-        assert_eq!(claims.tenant_id, "tenant-a");
+        assert_eq!(claims.app_id, "app-a");
         assert_eq!(claims.credential_id.as_deref(), Some("signaling-gateway"));
         assert_eq!(metadata(&request, "x-user-id").as_deref(), Some("alice"));
         assert_eq!(
-            metadata(&request, "x-tenant-id").as_deref(),
-            Some("tenant-a")
+            metadata(&request, "x-app-id").as_deref(),
+            Some("app-a")
         );
         assert_eq!(metadata(&request, "x-actor-id").as_deref(), Some("alice"));
         assert_eq!(metadata(&request, "x-actor-type").as_deref(), Some("1"));
@@ -210,12 +210,12 @@ mod tests {
     fn a_context_without_matching_connection_origin_is_refused() {
         let (signer, _) = keys();
         let no_origin = Context::with_request_id("req-1")
-            .with_tenant_id("tenant-a")
+            .with_app_id("app-a")
             .with_user_id("alice");
         for ctx in [
             no_origin,
-            connection_ctx("bob", "tenant-a"),
-            connection_ctx("alice", "tenant-b"),
+            connection_ctx("bob", "app-a"),
+            connection_ctx("alice", "app-b"),
         ] {
             let error = signed_connection_request((), &Arc::new(ctx), &signer).unwrap_err();
             assert_eq!(error.code(), Some(ErrorCode::PermissionDenied));
@@ -225,8 +225,8 @@ mod tests {
     fn authenticated_sid_is_bound_into_the_signed_connection_context() {
         let (signer, verifier) = keys();
         let sid = uuid::Uuid::new_v4().to_string();
-        let ctx = connection_ctx("alice", "tenant-a").insert_data(
-            AuthenticatedConnectionOrigin::new("conn-1".into(), "alice".into(), "tenant-a".into())
+        let ctx = connection_ctx("alice", "app-a").insert_data(
+            AuthenticatedConnectionOrigin::new("conn-1".into(), "alice".into(), "app-a".into())
                 .with_identity_session_id(Some(sid.clone())),
         );
         let request = signed_connection_request((), &Arc::new(ctx), &signer).unwrap();

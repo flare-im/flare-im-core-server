@@ -22,9 +22,9 @@ fn is_invalid_argument(error: &CapabilityError) -> bool {
     matches!(error, CapabilityError::Flare(error) if error.code() == Some(ErrorCode::InvalidParameter))
 }
 
-fn snapshot(tenant: &str, version: u64) -> PluginRuntimeSnapshot {
+fn snapshot(app: &str, version: u64) -> PluginRuntimeSnapshot {
     PluginRuntimeSnapshot {
-        tenant_id: tenant.into(),
+        app_id: app.into(),
         organization_id: None,
         version,
         issued_at_ms: 0,
@@ -85,7 +85,7 @@ fn web_bundles_switched_off_drop_the_bundle_runtime() {
 }
 
 #[test]
-fn the_selection_cache_is_keyed_by_tenant_version_and_descriptor_and_bounded() {
+fn the_selection_cache_is_keyed_by_app_version_and_descriptor_and_bounded() {
     let selection = CatalogSelection::new(true, 2);
     let with = descriptor(true);
     let without = descriptor(false);
@@ -108,27 +108,27 @@ fn the_selection_cache_is_keyed_by_tenant_version_and_descriptor_and_bounded() {
         !Arc::ptr_eq(&other, &recomputed),
         "evicted entry is recomputed"
     );
-    // Tenants never share an entry.
-    let tenant_b = selection.selection("app-b", &snapshot("app-b", 1), &with, &with.hash());
-    assert!(!Arc::ptr_eq(&first, &tenant_b));
+    // Apps never share an entry.
+    let app_b = selection.selection("app-b", &snapshot("app-b", 1), &with, &with.hash());
+    assert!(!Arc::ptr_eq(&first, &app_b));
     assert_eq!(selection.cached(), 2);
 }
 
 #[test]
-fn one_tenant_cycling_builds_evicts_only_its_own_selections() {
-    let selection = CatalogSelection::new(true, SELECTION_CACHE_PER_TENANT * 4);
+fn one_app_cycling_builds_evicts_only_its_own_selections() {
+    let selection = CatalogSelection::new(true, SELECTION_CACHE_PER_APP * 4);
     let steady = descriptor(false);
     let kept = selection.selection("app-b", &snapshot("app-b", 1), &steady, &steady.hash());
-    for build in 0..(SELECTION_CACHE_PER_TENANT as u64 * 3) {
+    for build in 0..(SELECTION_CACHE_PER_APP as u64 * 3) {
         let mut cycled = descriptor(false);
         cycled.app_build = build + 2;
         let _ = selection.selection("app-a", &snapshot("app-a", 1), &cycled, &cycled.hash());
     }
-    assert_eq!(selection.cached(), SELECTION_CACHE_PER_TENANT + 1);
+    assert_eq!(selection.cached(), SELECTION_CACHE_PER_APP + 1);
     let again = selection.selection("app-b", &snapshot("app-b", 1), &steady, &steady.hash());
     assert!(
         Arc::ptr_eq(&kept, &again),
-        "another tenant's selection survives"
+        "another app's selection survives"
     );
 }
 

@@ -310,7 +310,7 @@ mod tests {
             svid: "svid.im".into(),
             conversation_id: Some("c1".into()),
             user_id: None,
-            tenant_id: None,
+            app_id: None,
             client_geo: None,
             login_gateway: None,
         }

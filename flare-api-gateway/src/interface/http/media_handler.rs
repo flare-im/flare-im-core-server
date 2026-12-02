@@ -25,14 +25,14 @@ pub async fn require_media_identity(
         .get::<flare_im_server_runtime::AuthenticatedPrincipal>()
         .is_some_and(|principal| {
             !principal.user_id.trim().is_empty()
-                && principal.tenant_id.as_deref().is_some_and(|tenant| {
-                    !tenant.is_empty() && tenant.trim() == tenant && tenant != "*"
+                && principal.app_id.as_deref().is_some_and(|app| {
+                    !app.is_empty() && app.trim() == app && app != "*"
                 })
         });
     if !valid {
         return flare_im_core_service_kit::gateway_auth::auth_error_response(
             flare_im_server_runtime::AuthError::Forbidden(
-                "media requires a tenant-bound user identity".to_string(),
+                "media requires an app-bound user identity".to_string(),
             ),
             "api-gateway",
         );

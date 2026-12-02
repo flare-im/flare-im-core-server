@@ -369,7 +369,7 @@ impl NotifyGateStore for RedisGateStore {
         let shown_key = match commit.shown_message_id.as_deref() {
             Some(message_id) => {
                 self.keys
-                    .shown(&key.device.tenant_id, &key.conversation_id, message_id)
+                    .shown(&key.device.app_id, &key.conversation_id, message_id)
             }
             // 没有要记的展示时这个键不会被碰到，只是脚本要求每个键都声明。
             None => self.keys.slot(key),
@@ -417,7 +417,7 @@ impl NotifyGateStore for RedisGateStore {
         let (base_count, base_at) = badge_base_args(badge);
         invocation
             .arg(badge_op(badge))
-            .arg(badge_field(&key.device.tenant_id, &key.conversation_id))
+            .arg(badge_field(&key.device.app_id, &key.conversation_id))
             .arg(BADGE_CONVERSATION_CAP)
             .arg(base_count)
             .arg(base_at)
@@ -460,7 +460,7 @@ impl NotifyGateStore for RedisGateStore {
             .arg(alert.latest.alert_class)
             .arg(alert.created_ms)
             .arg(badge_op(badge.as_ref()))
-            .arg(badge_field(&key.device.tenant_id, &key.conversation_id))
+            .arg(badge_field(&key.device.app_id, &key.conversation_id))
             .arg(BADGE_CONVERSATION_CAP)
             .arg(base_count)
             .arg(base_at)
@@ -548,19 +548,19 @@ impl NotifyGateStore for RedisGateStore {
 
     async fn shown_devices(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
         message_id: &str,
     ) -> Result<Vec<GateDevice>, FlareError> {
         let mut conn = self.conn.clone();
         let mut cmd = redis::cmd("SMEMBERS");
-        cmd.arg(self.keys.shown(tenant_id, conversation_id, message_id));
+        cmd.arg(self.keys.shown(app_id, conversation_id, message_id));
         let members: Vec<String> = self
             .run("shown devices", cmd.query_async(&mut conn))
             .await?;
         Ok(members
             .iter()
-            .filter_map(|member| parse_shown_member(tenant_id, member))
+            .filter_map(|member| parse_shown_member(app_id, member))
             .collect())
     }
 
@@ -575,7 +575,7 @@ impl NotifyGateStore for RedisGateStore {
         invocation
             .key(self.keys.badge(device))
             .arg(badge_op(Some(&badge)))
-            .arg(badge_field(&device.tenant_id, conversation_id))
+            .arg(badge_field(&device.app_id, conversation_id))
             .arg(BADGE_CONVERSATION_CAP)
             .arg(base_count)
             .arg(base_at)

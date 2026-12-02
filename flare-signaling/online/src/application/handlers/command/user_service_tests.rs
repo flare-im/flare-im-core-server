@@ -5,7 +5,7 @@ use crate::domain::aggregate::{
     ConnectionId, DeviceAppState, DeviceAttention, DeviceId, DevicePriority, DeviceStateUpdate,
     TokenVersion,
 };
-use crate::domain::write_repo::tenant_session_member;
+use crate::domain::write_repo::app_session_member;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Mutex;
 
@@ -41,33 +41,33 @@ enum KickBehaviour {
 }
 
 impl MemoryRepo {
-    fn index_add(&self, tenant: &str, member: &str) {
+    fn index_add(&self, app: &str, member: &str) {
         let inserted = self
             .index
             .lock()
             .unwrap()
-            .entry(tenant.to_string())
+            .entry(app.to_string())
             .or_default()
             .insert(member.to_string());
         if inserted {
             self.index_log
                 .lock()
                 .unwrap()
-                .entry(tenant.to_string())
+                .entry(app.to_string())
                 .or_default()
                 .push(member.to_string());
         }
     }
 
-    fn seed_stale(&self, tenant: &str, member: &str) {
-        self.index_add(tenant, member);
+    fn seed_stale(&self, app: &str, member: &str) {
+        self.index_add(app, member);
     }
 
-    fn members(&self, tenant: &str) -> Vec<String> {
+    fn members(&self, app: &str) -> Vec<String> {
         self.index
             .lock()
             .unwrap()
-            .get(tenant)
+            .get(app)
             .map(|set| set.iter().cloned().collect())
             .unwrap_or_default()
     }
@@ -80,14 +80,14 @@ impl ConversationRepository for MemoryRepo {
             .unwrap()
             .entry(format!(
                 "{}:{}",
-                connection.tenant_id(),
+                connection.app_id(),
                 connection.user_id().as_str()
             ))
             .or_default()
             .push(connection.clone());
         self.index_add(
-            connection.tenant_id(),
-            &tenant_session_member(
+            connection.app_id(),
+            &app_session_member(
                 connection.user_id().as_str(),
                 connection.device_id().as_str(),
             ),
@@ -108,14 +108,14 @@ impl ConversationRepository for MemoryRepo {
 
     async fn remove_connection(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &ConnectionId,
         user_id: &UserId,
     ) -> Result<()> {
         let removed = {
             let mut sessions = self.sessions.lock().unwrap();
             let list = sessions
-                .entry(format!("{}:{}", tenant_id, user_id.as_str()))
+                .entry(format!("{}:{}", app_id, user_id.as_str()))
                 .or_default();
             let pos = list.iter().position(|c| c.id() == conversation_id);
             pos.map(|i| list.remove(i))
@@ -124,9 +124,9 @@ impl ConversationRepository for MemoryRepo {
             self.index
                 .lock()
                 .unwrap()
-                .entry(removed.tenant_id().to_string())
+                .entry(removed.app_id().to_string())
                 .or_default()
-                .remove(&tenant_session_member(
+                .remove(&app_session_member(
                     user_id.as_str(),
                     removed.device_id().as_str(),
                 ));
@@ -140,13 +140,13 @@ impl ConversationRepository for MemoryRepo {
 
     async fn remove_connection_for_kick(
         &self,
-        tenant: &str,
+        app: &str,
         id: &ConnectionId,
         user: &UserId,
         reason: &str,
     ) -> Result<Option<String>> {
         let session = self
-            .get_user_connections(tenant, user)
+            .get_user_connections(app, user)
             .await?
             .into_iter()
             .find(|s| s.id() == id);
@@ -171,20 +171,20 @@ impl ConversationRepository for MemoryRepo {
             }
         }
         self.broadcast_user_kick(
-            tenant,
+            app,
             user.as_str(),
             Some(session.device_id().as_str()),
             Some(&format!("physical-{}", id.as_str())),
             reason,
         )
         .await?;
-        self.remove_connection(tenant, id, user).await?;
+        self.remove_connection(app, id, user).await?;
         Ok(Some(format!("physical-{}", id.as_str())))
     }
 
     async fn revoke_identity_sessions(
         &self,
-        tenant: &str,
+        app: &str,
         user: &UserId,
         session_ids: &[String],
         cutoff_ms: i64,
@@ -200,7 +200,7 @@ impl ConversationRepository for MemoryRepo {
         }
         let mut sessions = self.sessions.lock().unwrap();
         let list = sessions
-            .entry(format!("{}:{}", tenant, user.as_str()))
+            .entry(format!("{}:{}", app, user.as_str()))
             .or_default();
         let before = list.len();
         list.retain(|c| !c.ended_by_identity_revocation(session_ids, cutoff_ms));
@@ -209,7 +209,7 @@ impl ConversationRepository for MemoryRepo {
 
     async fn fetch_statuses(
         &self,
-        _tenant_id: &str,
+        _app_id: &str,
         _user_ids: &[String],
     ) -> Result<HashMap<String, OnlineStatusRecord>> {
         Ok(HashMap::new())
@@ -217,35 +217,35 @@ impl ConversationRepository for MemoryRepo {
 
     async fn get_user_connections(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         user_id: &UserId,
     ) -> Result<Vec<Connection>> {
         Ok(self
             .sessions
             .lock()
             .unwrap()
-            .get(&format!("{}:{}", tenant_id, user_id.as_str()))
+            .get(&format!("{}:{}", app_id, user_id.as_str()))
             .cloned()
             .unwrap_or_default())
     }
 
     async fn remove_user_connections(
         &self,
-        _tenant_id: &str,
+        _app_id: &str,
         _user_id: &UserId,
         _device_ids: Option<&[DeviceId]>,
     ) -> Result<()> {
-        unreachable!("not used by kick_tenant")
+        unreachable!("not used by kick_app")
     }
 
     async fn get_connection_by_device(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         user_id: &UserId,
         device_id: &DeviceId,
     ) -> Result<Option<Connection>> {
         Ok(self
-            .get_user_connections(tenant_id, user_id)
+            .get_user_connections(app_id, user_id)
             .await?
             .into_iter()
             .find(|c| c.device_id() == device_id))
@@ -255,12 +255,12 @@ impl ConversationRepository for MemoryRepo {
         &self,
         _ctx: &flare_im_server_runtime::context::Context,
     ) -> Result<Vec<Connection>> {
-        unreachable!("not used by kick_tenant")
+        unreachable!("not used by kick_app")
     }
 
-    async fn scan_tenant_sessions(
+    async fn scan_app_sessions(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         cursor: u64,
         count: usize,
     ) -> Result<(u64, Vec<String>)> {
@@ -270,14 +270,14 @@ impl ConversationRepository for MemoryRepo {
             .index_log
             .lock()
             .unwrap()
-            .get(tenant_id)
+            .get(app_id)
             .cloned()
             .unwrap_or_default();
         let present = self
             .index
             .lock()
             .unwrap()
-            .get(tenant_id)
+            .get(app_id)
             .cloned()
             .unwrap_or_default();
         let start = (cursor as usize).min(log.len());
@@ -291,11 +291,11 @@ impl ConversationRepository for MemoryRepo {
         Ok((next, page))
     }
 
-    async fn unindex_tenant_session(&self, tenant_id: &str, member: &str) -> Result<()> {
+    async fn unindex_app_session(&self, app_id: &str, member: &str) -> Result<()> {
         self.index
             .lock()
             .unwrap()
-            .entry(tenant_id.to_string())
+            .entry(app_id.to_string())
             .or_default()
             .remove(member);
         Ok(())
@@ -303,14 +303,14 @@ impl ConversationRepository for MemoryRepo {
 
     async fn broadcast_user_kick(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         user_id: &str,
         device_id: Option<&str>,
         _connection_id: Option<&str>,
         reason: &str,
     ) -> Result<()> {
         self.kicks.lock().unwrap().push((
-            tenant_id.to_owned(),
+            app_id.to_owned(),
             user_id.to_owned(),
             device_id.map(str::to_owned),
         ));
@@ -319,11 +319,11 @@ impl ConversationRepository for MemoryRepo {
     }
 }
 
-fn connection(tenant: &str, user: &str, device: &str) -> Connection {
+fn connection(app: &str, user: &str, device: &str) -> Connection {
     Connection::create(ConnectionCreateParams {
         user_id: UserId::new(user.to_string()).unwrap(),
         device_id: DeviceId::new(device.to_string()).unwrap(),
-        tenant_id: tenant.to_string(),
+        app_id: app.to_string(),
         device_platform: "ios".to_string(),
         server_id: "s".to_string(),
         gateway_id: "g".to_string(),
@@ -401,17 +401,17 @@ async fn seeded() -> (Arc<MemoryRepo>, UserService<MemoryRepo>) {
     (repo, service)
 }
 
-/// 一条吊销请求针对谁：`(租户, 用户, 设备, 原因)`；设备为 `None` 是全部设备。
+/// 一条吊销请求针对谁：`(应用, 用户, 设备, 原因)`；设备为 `None` 是全部设备。
 type Target = (String, String, Option<String>, BindingRevocationReason);
 
 fn target(
-    tenant: &str,
+    app: &str,
     user: &str,
     device: Option<&str>,
     reason: BindingRevocationReason,
 ) -> Target {
     (
-        tenant.to_string(),
+        app.to_string(),
         user.to_string(),
         device.map(str::to_string),
         reason,
@@ -423,7 +423,7 @@ fn target(
 struct RecordedRevocations(Mutex<Vec<BindingRevocation>>);
 
 impl RecordedRevocations {
-    /// 各条请求针对谁，按 (用户, 设备) 排序：踢租户按索引顺序走，顺序不定。
+    /// 各条请求针对谁，按 (用户, 设备) 排序：踢应用按索引顺序走，顺序不定。
     fn targets(&self) -> Vec<Target> {
         let mut targets: Vec<Target> = self
             .0
@@ -432,7 +432,7 @@ impl RecordedRevocations {
             .iter()
             .map(|r| {
                 (
-                    r.tenant_id.clone(),
+                    r.app_id.clone(),
                     r.user_id.clone(),
                     r.device_id.clone(),
                     r.reason,
@@ -486,7 +486,7 @@ fn kick(user: &str, device: &str) -> DeviceKick {
 }
 
 /// 踢设备（运维踢或用户踢自己的设备走的是同一个入口）：被踢设备的推送绑定吊销，别的设备、
-/// 别的租户不动。只吊销踢线那一刻之前登记的绑定。
+/// 别的应用不动。只吊销踢线那一刻之前登记的绑定。
 #[tokio::test]
 async fn a_kicked_device_loses_its_push_bindings() {
     let (_repo, service, revocations) = seeded_with_revocations().await;
@@ -591,36 +591,36 @@ async fn a_kick_awaiting_gateway_confirmation_still_revokes_the_bindings() {
     );
 }
 
-/// 踢整个租户：每条被移除的会话所属设备各吊销一次，原因是租户被踢；只剩索引的陈旧成员（没有
-/// 在线会话，也不是谁点名要踢的设备）与别的租户不吊销。
+/// 踢整个应用：每条被移除的会话所属设备各吊销一次，原因是应用被踢；只剩索引的陈旧成员（没有
+/// 在线会话，也不是谁点名要踢的设备）与别的应用不吊销。
 #[tokio::test]
-async fn kicking_a_tenant_revokes_the_bindings_of_each_removed_device() {
+async fn kicking_a_app_revokes_the_bindings_of_each_removed_device() {
     let (repo, service, revocations) = seeded_with_revocations().await;
-    repo.seed_stale("acme", &tenant_session_member("ghost", "d1"));
+    repo.seed_stale("acme", &app_session_member("ghost", "d1"));
 
-    let response = service.kick_tenant("acme", "suspended").await.unwrap();
+    let response = service.kick_app("acme", "suspended").await.unwrap();
 
     assert_eq!(response, 3);
-    let tenant_kicked = |user: &str, device: &str| {
+    let app_kicked = |user: &str, device: &str| {
         target(
             "acme",
             user,
             Some(device),
-            BindingRevocationReason::TenantKicked,
+            BindingRevocationReason::AppKicked,
         )
     };
     assert_eq!(
         revocations.targets(),
         vec![
-            tenant_kicked("u1", "d1"),
-            tenant_kicked("u1", "d2"),
-            tenant_kicked("u2", "d1"),
+            app_kicked("u1", "d1"),
+            app_kicked("u1", "d2"),
+            app_kicked("u2", "d1"),
         ]
     );
 }
 
-fn bound(tenant: &str, user: &str, device: &str, identity_session: &str) -> Connection {
-    connection(tenant, user, device).with_identity_session_id(Some(identity_session.into()))
+fn bound(app: &str, user: &str, device: &str, identity_session: &str) -> Connection {
+    connection(app, user, device).with_identity_session_id(Some(identity_session.into()))
 }
 
 /// 身份吊销点名了会话：只吊销被这次吊销结束的在线会话所属的设备（一台设备挂几条连接也只报
@@ -677,7 +677,7 @@ async fn an_identity_revocation_with_named_sessions_revokes_the_devices_it_ends(
     assert_eq!(remaining[0].device_id().as_str(), "desk");
 }
 
-/// 身份吊销没有点名会话：一次吊销该用户在本租户下全部设备的绑定，不逐台列。
+/// 身份吊销没有点名会话：一次吊销该用户在本应用下全部设备的绑定，不逐台列。
 #[tokio::test]
 async fn an_identity_revocation_without_named_sessions_revokes_every_device() {
     let (_repo, service, revocations) = seeded_with_revocations().await;
@@ -773,7 +773,7 @@ async fn an_identity_revocation_revokes_bindings_even_while_retirement_is_pendin
     assert_eq!(revocations.cutoffs(), vec![cutoff_ms]);
 }
 
-/// 没接推送通道：踢线、踢租户、身份吊销照旧，身份吊销也不多读一次会话。
+/// 没接推送通道：踢线、踢应用、身份吊销照旧，身份吊销也不多读一次会话。
 #[tokio::test]
 async fn without_a_revocation_sink_nothing_changes() {
     let (repo, service) = seeded().await;
@@ -836,7 +836,7 @@ impl std::io::Write for LogBuffer {
 }
 
 /// admin-gateway 转来的原因是解码后的文本，可以含 `\n`、`\r`。用 tracing-subscriber 的文本
-/// 格式（`fmt`）记一次踢设备、一次踢租户：每个事件仍只占一行，原因以转义形式出现。
+/// 格式（`fmt`）记一次踢设备、一次踢应用：每个事件仍只占一行，原因以转义形式出现。
 #[tokio::test]
 async fn a_kick_reason_with_line_breaks_cannot_add_a_log_line() {
     let logs = LogBuffer::default();
@@ -848,7 +848,7 @@ async fn a_kick_reason_with_line_breaks_cannot_add_a_log_line() {
         .with_max_level(tracing::Level::INFO)
         .finish();
     // 进程里只登记了一个调度器时，tracing 按触发线程自己的默认调度器缓存 callsite 兴趣：别的
-    // 测试线程先触发 "tenant kicked" 就会把它缓存成 never，这里便收不到。多登记一个空调度器，
+    // 测试线程先触发 "app kicked" 就会把它缓存成 never，这里便收不到。多登记一个空调度器，
     // 兴趣改按全部调度器计算，再整体重算一次。
     let _second = tracing::Dispatch::new(tracing_subscriber::registry());
     let guard = tracing::subscriber::set_default(subscriber);
@@ -867,13 +867,13 @@ async fn a_kick_reason_with_line_breaks_cannot_add_a_log_line() {
         )
         .await
         .unwrap();
-    service.kick_tenant("acme", &forged).await.unwrap();
+    service.kick_app("acme", &forged).await.unwrap();
     drop(guard);
 
     let output = String::from_utf8(logs.0.lock().unwrap().clone()).unwrap();
     assert!(!output.contains('\r'), "{output}");
     let lines: Vec<&str> = output.lines().collect();
-    // kick_device 一行；kick_tenant 踢剩下的两台设备各一行，再加汇总一行。
+    // kick_device 一行；kick_app 踢剩下的两台设备各一行，再加汇总一行。
     assert_eq!(lines.len(), 4, "{output}");
     assert_eq!(
         lines.iter().filter(|l| l.contains("device kicked")).count(),
@@ -881,7 +881,7 @@ async fn a_kick_reason_with_line_breaks_cannot_add_a_log_line() {
         "{output}"
     );
     assert_eq!(
-        lines.iter().filter(|l| l.contains("tenant kicked")).count(),
+        lines.iter().filter(|l| l.contains("app kicked")).count(),
         1,
         "{output}"
     );
@@ -893,12 +893,12 @@ async fn a_kick_reason_with_line_breaks_cannot_add_a_log_line() {
             .lock()
             .unwrap()
             .iter()
-            .all(|r| r == kick_reason::DEVICE_KICKED || r == kick_reason::TENANT_UNAVAILABLE)
+            .all(|r| r == kick_reason::DEVICE_KICKED || r == kick_reason::APP_UNAVAILABLE)
     );
 }
 
 #[tokio::test]
-async fn kick_device_cannot_remove_another_tenants_session() {
+async fn kick_device_cannot_remove_another_apps_session() {
     let (repo, service) = seeded().await;
     let result = service
         .kick_device(
@@ -913,12 +913,12 @@ async fn kick_device_cannot_remove_another_tenants_session() {
     assert_eq!(result.unwrap_err().code(), Some(ErrorCode::UserNotFound));
     assert_eq!(
         repo.members("other"),
-        vec![tenant_session_member("u9", "d1")]
+        vec![app_session_member("u9", "d1")]
     );
 }
 
 #[tokio::test]
-async fn same_user_and_device_are_isolated_between_tenants() {
+async fn same_user_and_device_are_isolated_between_apps() {
     let repo = Arc::new(MemoryRepo::default());
     repo.save_connection(&connection("acme", "same", "d1"))
         .await
@@ -956,15 +956,15 @@ async fn same_user_and_device_are_isolated_between_tenants() {
             .lock()
             .unwrap()
             .iter()
-            .all(|(tenant, _, _)| tenant == "acme")
+            .all(|(app, _, _)| app == "acme")
     );
 }
 
 #[tokio::test]
-async fn kick_tenant_removes_every_session_of_that_tenant_only() {
+async fn kick_app_removes_every_session_of_that_app_only() {
     let (repo, service) = seeded().await;
 
-    let response = service.kick_tenant("acme", "suspended").await.unwrap();
+    let response = service.kick_app("acme", "suspended").await.unwrap();
 
     assert_eq!(response, 3);
     assert!(repo.members("acme").is_empty(), "index emptied");
@@ -974,10 +974,10 @@ async fn kick_tenant_removes_every_session_of_that_tenant_only() {
             .unwrap()
             .is_empty()
     );
-    // 其他租户不受影响。
+    // 其他应用不受影响。
     assert_eq!(
         repo.members("other"),
-        vec![tenant_session_member("u9", "d1")]
+        vec![app_session_member("u9", "d1")]
     );
     assert_eq!(
         repo.get_user_connections("other", &UserId::new("u9".into()).unwrap())
@@ -990,24 +990,24 @@ async fn kick_tenant_removes_every_session_of_that_tenant_only() {
     let reasons = repo.kick_reasons.lock().unwrap().clone();
     assert!(!reasons.is_empty());
     assert!(
-        reasons.iter().all(|r| r == kick_reason::TENANT_UNAVAILABLE),
+        reasons.iter().all(|r| r == kick_reason::APP_UNAVAILABLE),
         "{reasons:?}"
     );
     // Only device/physical-session kicks: never a user-wide reconnect-unsafe fallback.
     let mut kicks = repo.kicks.lock().unwrap().clone();
     kicks.sort();
-    assert!(kicks.iter().all(|(tenant, _, _)| tenant == "acme"));
+    assert!(kicks.iter().all(|(app, _, _)| app == "acme"));
     assert_eq!(kicks.len(), 3);
     assert!(kicks.iter().all(|(_, _, device)| device.is_some()));
 }
 
 #[tokio::test]
-async fn kick_tenant_drops_stale_index_members_without_counting_them() {
+async fn kick_app_drops_stale_index_members_without_counting_them() {
     let (repo, service) = seeded().await;
     repo.seed_stale("acme", "ghost:d1");
     repo.seed_stale("acme", "malformed");
 
-    let response = service.kick_tenant("acme", "").await.unwrap();
+    let response = service.kick_app("acme", "").await.unwrap();
 
     assert_eq!(response, 3);
     assert!(repo.members("acme").is_empty());
@@ -1022,16 +1022,16 @@ async fn kick_tenant_drops_stale_index_members_without_counting_them() {
 }
 
 #[tokio::test]
-async fn kick_tenant_pages_through_the_index() {
+async fn kick_app_pages_through_the_index() {
     let repo = Arc::new(MemoryRepo::default());
-    for i in 0..(KICK_TENANT_SCAN_PAGE * 2 + 5) {
+    for i in 0..(KICK_APP_SCAN_PAGE * 2 + 5) {
         repo.save_connection(&connection("big", &format!("u{i}"), "d"))
             .await
             .unwrap();
     }
     let service = UserService::new(repo.clone());
-    let response = service.kick_tenant("big", "").await.unwrap();
-    assert_eq!(response as usize, KICK_TENANT_SCAN_PAGE * 2 + 5);
+    let response = service.kick_app("big", "").await.unwrap();
+    assert_eq!(response as usize, KICK_APP_SCAN_PAGE * 2 + 5);
     assert!(
         repo.page_size_seen.lock().unwrap().len() >= 3,
         "at least three SSCAN pages"
@@ -1040,15 +1040,15 @@ async fn kick_tenant_pages_through_the_index() {
 }
 
 #[tokio::test]
-async fn kick_tenant_normalizes_and_validates_tenant_id() {
+async fn kick_app_normalizes_and_validates_app_id() {
     let (repo, service) = seeded().await;
     repo.save_connection(&connection("0", "u0", "d0"))
         .await
         .unwrap();
 
-    let response = service.kick_tenant("default", "").await.unwrap();
+    let response = service.kick_app("default", "").await.unwrap();
     assert_eq!(response, 1);
 
-    let err = service.kick_tenant("*", "").await.unwrap_err();
+    let err = service.kick_app("*", "").await.unwrap_err();
     assert_eq!(err.code(), Some(ErrorCode::InvalidParameter));
 }

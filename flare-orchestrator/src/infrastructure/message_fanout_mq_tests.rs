@@ -193,7 +193,7 @@ async fn persistent_message_fanout_writes_storage_before_push() {
     let ctx: Ctx = Arc::new(
         Context::with_request_id("req-mainline-contract")
             .with_trace_id("trace-mainline-contract")
-            .with_tenant_id("tenant-a")
+            .with_app_id("app-a")
             .with_user_id("sender-a"),
     );
     let message = Message {
@@ -239,8 +239,8 @@ async fn persistent_message_fanout_writes_storage_before_push() {
     assert_eq!(storage.key.as_deref(), Some("conversation-a"));
     let storage_headers = storage.headers.as_ref().expect("storage headers");
     assert_eq!(
-        storage_headers.get("x-tenant-id").map(String::as_str),
-        Some("tenant-a")
+        storage_headers.get("x-app-id").map(String::as_str),
+        Some("app-a")
     );
     assert_eq!(
         storage_headers.get("x-trace-id").map(String::as_str),
@@ -319,7 +319,7 @@ async fn large_conversation_fanout_uses_inline_event() {
     let ctx: Ctx = Arc::new(
         Context::with_request_id("req-large-conversation-ping")
             .with_trace_id("trace-large-conversation-ping")
-            .with_tenant_id("tenant-a")
+            .with_app_id("app-a")
             .with_user_id("sender-a"),
     );
     let message = Message {
@@ -429,7 +429,7 @@ async fn large_conversation_inline_event_drops_materialized_recipients() {
     let ctx: Ctx = Arc::new(
         Context::with_request_id("req-large-inline-recipients")
             .with_trace_id("trace-large-inline-recipients")
-            .with_tenant_id("tenant-a")
+            .with_app_id("app-a")
             .with_user_id("sender-a"),
     );
     let message = Message {
@@ -495,7 +495,7 @@ async fn inline_push_kill_switch_uses_notify_pull_ping_for_small_conversation() 
     let ctx: Ctx = Arc::new(
         Context::with_request_id("req-inline-kill-switch")
             .with_trace_id("trace-inline-kill-switch")
-            .with_tenant_id("tenant-a")
+            .with_app_id("app-a")
             .with_user_id("sender-a"),
     );
     let message = Message {
@@ -566,7 +566,7 @@ async fn user_sync_failure_does_not_block_large_conversation_fanout() {
     let ctx: Ctx = Arc::new(
         Context::with_request_id("req-user-sync-failure")
             .with_trace_id("trace-user-sync-failure")
-            .with_tenant_id("tenant-a")
+            .with_app_id("app-a")
             .with_user_id("sender-a"),
     );
     let message = Message {

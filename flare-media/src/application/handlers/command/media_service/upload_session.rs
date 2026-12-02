@@ -1,7 +1,7 @@
 //! 上传会话：分片目录、合并、直传会话状态、落库与缓存、上传上下文。
 
 use super::*;
-use crate::domain::aggregate::{require_owner, require_tenant};
+use crate::domain::aggregate::{require_owner, require_app};
 
 impl MediaService {
     pub(super) fn compute_sha256(&self, payload: &[u8]) -> String {
@@ -133,7 +133,7 @@ impl MediaService {
                 infer_file_category(Some(session.file_type.as_str()), &session.mime_type)
             });
         let mut scope_context = UploadContext {
-            tenant_id: require_tenant(ctx)?,
+            app_id: require_app(ctx)?,
             file_id,
             file_name: &session.file_name,
             mime_type: &session.mime_type,
@@ -160,7 +160,7 @@ impl MediaService {
 
         let mut metadata = MediaFileMetadata {
             owner_id: Some(if session.actor_kind == UploadActorKind::Staff {
-                require_tenant(ctx)?.to_owned()
+                require_app(ctx)?.to_owned()
             } else {
                 require_owner(ctx)?.to_owned()
             }),
@@ -199,7 +199,7 @@ impl MediaService {
 
         self.save_and_cache(ctx, &metadata).await?;
         self.usage
-            .media_stored(require_tenant(ctx)?, usage_bytes(file_size));
+            .media_stored(require_app(ctx)?, usage_bytes(file_size));
 
         if let (Some(scope), Some(_)) = (
             self.extract_reference_scope(&scope_context),

@@ -252,7 +252,7 @@ pub struct ObjectStoreConfig {
     /// 是否优先使用预签名 URL
     #[serde(default)]
     pub use_presign: Option<bool>,
-    /// 桶内统一的根路径前缀（支持多租户或业务隔离）
+    /// 桶内统一的根路径前缀（支持多应用或业务隔离）
     #[serde(default)]
     pub bucket_root_prefix: Option<String>,
     /// 是否强制使用 path-style 访问（默认非 AWS 端点自动启用）
@@ -307,7 +307,7 @@ pub struct ServiceMetricsSection {
 /// 进程级指标策略：`[metrics]`。
 #[derive(Debug, Clone, Deserialize, Default)]
 pub struct MetricsPolicyConfig {
-    /// 是否把真实租户写进 `tenant_id` 标签（设计 §13.2）：私有化默认开，云部署关闭。
+    /// 是否把真实应用写进 `app_id` 标签（设计 §13.2）：私有化默认开，云部署关闭。
     #[serde(default)]
-    pub tenant_labels: Option<bool>,
+    pub app_labels: Option<bool>,
 }

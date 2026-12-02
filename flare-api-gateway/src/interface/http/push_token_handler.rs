@@ -1,8 +1,8 @@
 //! Conditional push binding and an independently authenticated revoke-only capability.
 //!
-//! 用户与租户只取自已验证的 IM 令牌主体；网关按该身份现签一枚 User 内部上下文，
+//! 用户与应用只取自已验证的 IM 令牌主体；网关按该身份现签一枚 User 内部上下文，
 //! User binding/inspection and Service capability revocation are separate boundaries.
-//! 请求体、查询串和请求头都不能指定 `user_id` / `tenant_id`：体与查询串拒收未知字段，
+//! 请求体、查询串和请求头都不能指定 `user_id` / `app_id`：体与查询串拒收未知字段，
 //! 身份头在鉴权中间件里已被令牌主体覆盖，Push Proxy 侧的签名层也会丢弃它们。
 
 use std::sync::Arc;
@@ -218,11 +218,11 @@ pub struct PushBindingView {
     pub state: String,
 }
 
-/// 已验证的调用方：用户、规范化租户与现签的内部上下文令牌。
+/// 已验证的调用方：用户、规范化应用与现签的内部上下文令牌。
 pub(super) struct PushTokenCaller {
     pub(super) ctx: Ctx,
     pub(super) user_id: String,
-    pub(super) tenant_id: String,
+    pub(super) app_id: String,
     signed_context: String,
 }
 
@@ -268,15 +268,15 @@ fn device_caller(
     bound_device_required: bool,
 ) -> Result<PushTokenCaller> {
     let signer = &signer.0;
-    // 先要求令牌自带非空租户，再做 default→0 规范化：空租户不能被规范化成租户 0。
-    let tenant_id = principal
-        .tenant_id
+    // 先要求令牌自带非空应用，再做 default→0 规范化：空应用不能被规范化成应用 0。
+    let app_id = principal
+        .app_id
         .as_deref()
         .map(str::trim)
-        .filter(|tenant| !tenant.is_empty())
-        .map(flare_im_core_contracts::tenant::normalize_tenant_id)
-        .filter(|tenant| flare_im_core_contracts::domain::tenant::is_valid_tenant_id(tenant))
-        .ok_or_else(|| forbidden("TENANT_REQUIRED", "a tenant-bound user token is required"))?;
+        .filter(|app| !app.is_empty())
+        .map(flare_im_core_contracts::app::normalize_app_id)
+        .filter(|app| flare_im_core_contracts::domain::app::is_valid_app_id(app))
+        .ok_or_else(|| forbidden("APP_REQUIRED", "an app-bound user token is required"))?;
     let user_id = principal.user_id.trim();
     if user_id.is_empty() || principal.has_gateway_admin_scope() {
         return Err(forbidden(
@@ -316,7 +316,7 @@ fn device_caller(
             &SignedContextIdentity::new(
                 SignedActorType::User,
                 user_id,
-                tenant_id.clone(),
+                app_id.clone(),
                 request_id,
             )
             .with_credential_id("api-gateway"),
@@ -327,7 +327,7 @@ fn device_caller(
     Ok(PushTokenCaller {
         ctx,
         user_id: user_id.to_string(),
-        tenant_id,
+        app_id,
         signed_context,
     })
 }
@@ -434,7 +434,7 @@ fn push_proxy_error(status: tonic::Status) -> GatewayError {
         (status = 200, description = "成功", body = ApiResponse<PushTokenHttpResponse>),
         (status = 400, description = "参数错误或包含未知字段"),
         (status = 401, description = "缺少或无效的 IM 令牌"),
-        (status = 403, description = "令牌未绑定租户、是管理员令牌或绑定了其他设备"),
+        (status = 403, description = "令牌未绑定应用、是管理员令牌或绑定了其他设备"),
         (status = 503, description = "Push Proxy 不可用"),
     )
 )]
@@ -509,7 +509,7 @@ pub async fn register_push_token(
         (status = 200, description = "成功", body = ApiResponse<PushBindingView>),
         (status = 400, description = "参数错误或包含未知参数"),
         (status = 401, description = "缺少或无效的 IM 令牌"),
-        (status = 403, description = "令牌未绑定租户、是管理员令牌或绑定了其他设备"),
+        (status = 403, description = "令牌未绑定应用、是管理员令牌或绑定了其他设备"),
         (status = 503, description = "Push Proxy 不可用"),
     )
 )]
@@ -586,7 +586,7 @@ pub async fn revoke_push_token(
     let caller = PushTokenCaller {
         ctx: Ctx::default(),
         user_id: String::new(),
-        tenant_id: String::new(),
+        app_id: String::new(),
         signed_context: signed,
     };
     let req = caller.request(RevokeDevicePushBindingRequest {

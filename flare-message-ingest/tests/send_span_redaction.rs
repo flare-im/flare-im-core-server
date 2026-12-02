@@ -184,7 +184,7 @@ async fn handler() -> MessageIngestHandler {
             default_business_type: "im".to_string(),
             default_conversation_type: ConversationType::Group,
             default_sender_type: "user".to_string(),
-            default_tenant_id: None,
+            default_app_id: None,
         },
         MessageIngestServiceOptions::new(),
     ));
@@ -257,7 +257,7 @@ async fn send_path_spans_never_log_the_message_body_or_context() {
     let ctx: Ctx = Arc::new(
         Context::with_request_id("req-1")
             .with_trace_id("trace-1")
-            .with_tenant_id("tenant-a")
+            .with_app_id("app-a")
             .with_user_id("alice")
             .with_device_id("device-a"),
     );

@@ -349,7 +349,7 @@ mod tests {
     fn session(upload_id: &str, expires_at: DateTime<Utc>) -> UploadSession {
         UploadSession {
             upload_id: upload_id.to_string(),
-            tenant_id: "tenant-a".to_string(),
+            app_id: "app-a".to_string(),
             file_id: Some(format!("file-{upload_id}")),
             file_name: "a.txt".to_string(),
             mime_type: "text/plain".to_string(),

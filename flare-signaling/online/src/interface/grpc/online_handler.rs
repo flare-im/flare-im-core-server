@@ -12,7 +12,7 @@ use flare_im_core_service_kit::control_auth::{
     PlatformActorKind, PlatformAssertionVerifier, require_platform_assertion,
 };
 use flare_im_core_service_kit::staff_context::{VerifiedStaff, require_staff, require_staff_any};
-use flare_im_server_runtime::auth::core_admin::permission::{TENANT_KICK, USERS_KICK, USERS_READ};
+use flare_im_server_runtime::auth::core_admin::permission::{APP_KICK, USERS_KICK, USERS_READ};
 use flare_im_server_runtime::auth::{SignedActorType, SignedContextClaims, SignedContextVerifier};
 use flare_im_server_runtime::context::Ctx;
 use flare_im_server_runtime::error::grpc::IntoGrpc;
@@ -49,13 +49,13 @@ where
     query_handler: Arc<OnlineQueryHandler<CR>>,
     user_handler: Arc<OnlineUserHandler<CR>>,
     presence_watcher_handler: Arc<OnlinePresenceWatcherHandler<PW>>,
-    /// 平台公钥（`FLARE_CORE_PLATFORM_PUBLIC_KEY`）：只验 `KickTenant` 的调度器断言。
+    /// 平台公钥（`FLARE_CORE_PLATFORM_PUBLIC_KEY`）：只验 `KickApp` 的调度器断言。
     control_verifier: Option<PlatformAssertionVerifier>,
     /// Cell 公钥集：用户态 RPC 的签名上下文。
     identity_verifier: Option<SignedContextVerifier>,
     /// Cell 公钥集，Staff 钉死 `kid=gateway`：admin-gateway 转发的员工上下文。
     staff_verifier: Option<SignedContextVerifier>,
-    tenant_kick_fence: Option<flare_im_core_service_kit::tenant_kick_fence::TenantKickFence>,
+    app_kick_fence: Option<flare_im_core_service_kit::app_kick_fence::AppKickFence>,
     /// 部署信任的业务集成服务身份：只有它们能吊销身份会话。
     trusted_integrations: TrustedIntegrationPrincipals,
 }
@@ -76,7 +76,7 @@ where
             control_verifier: self.control_verifier.clone(),
             identity_verifier: self.identity_verifier.clone(),
             staff_verifier: self.staff_verifier.clone(),
-            tenant_kick_fence: self.tenant_kick_fence.clone(),
+            app_kick_fence: self.app_kick_fence.clone(),
             trusted_integrations: self.trusted_integrations.clone(),
         }
     }
@@ -103,7 +103,7 @@ where
             control_verifier: None,
             identity_verifier: None,
             staff_verifier: None,
-            tenant_kick_fence: None,
+            app_kick_fence: None,
             trusted_integrations: TrustedIntegrationPrincipals::default(),
         }
     }
@@ -113,11 +113,11 @@ where
         self
     }
 
-    pub fn with_tenant_kick_fence(
+    pub fn with_app_kick_fence(
         mut self,
-        fence: Option<flare_im_core_service_kit::tenant_kick_fence::TenantKickFence>,
+        fence: Option<flare_im_core_service_kit::app_kick_fence::AppKickFence>,
     ) -> Self {
-        self.tenant_kick_fence = fence;
+        self.app_kick_fence = fence;
         self
     }
 
@@ -150,10 +150,10 @@ where
             .and_then(|marker| marker.claims())
             .cloned()
             .ok_or_else(|| Status::unauthenticated("online identity required"))?;
-        if claims.tenant_id
-            != flare_im_core_contracts::tenant::normalize_tenant_id(&claims.tenant_id)
+        if claims.app_id
+            != flare_im_core_contracts::app::normalize_app_id(&claims.app_id)
         {
-            return Err(Status::permission_denied("non-canonical online tenant"));
+            return Err(Status::permission_denied("non-canonical online app"));
         }
         Ok((ctx, claims))
     }
@@ -212,15 +212,15 @@ where
         if request
             .get_ref()
             .metadata
-            .get("tenant_id")
-            .is_some_and(|tenant| tenant != &claims.tenant_id)
+            .get("app_id")
+            .is_some_and(|app| app != &claims.app_id)
             || request
                 .get_ref()
                 .metadata
-                .get("x-tenant-id")
-                .is_some_and(|tenant| tenant != &claims.tenant_id)
+                .get("x-app-id")
+                .is_some_and(|app| app != &claims.app_id)
         {
-            return Err(Status::permission_denied("online login tenant mismatch"));
+            return Err(Status::permission_denied("online login app mismatch"));
         }
         let command = LoginCommand::from(request.into_inner());
         let outcome = self
@@ -259,8 +259,8 @@ where
         Ok(Response::new(HeartbeatResponse { success: true }))
     }
 
-    /// 设备状态上报：与心跳同一个调用方（网关替这位用户签的上下文）、同一个租户边界，
-    /// 租户取自签名。
+    /// 设备状态上报：与心跳同一个调用方（网关替这位用户签的上下文）、同一个应用边界，
+    /// 应用取自签名。
     pub async fn handle_report_device_state(
         &self,
         request: Request<ReportDeviceStateRequest>,
@@ -285,7 +285,7 @@ where
         let query = GetOnlineStatusQuery::from(request.into_inner());
         let statuses = self
             .query_handler
-            .get_online_status(&claims.tenant_id, query)
+            .get_online_status(&claims.app_id, query)
             .await
             .into_grpc()?;
         Ok(Response::new(online_statuses(statuses)))
@@ -311,7 +311,7 @@ where
         let stream_rx = self
             .presence_watcher_handler
             .watch_presence_mapped(
-                &claims.tenant_id,
+                &claims.app_id,
                 &user_ids,
                 100,
                 |event| Ok(PresenceEvent::from(event)),
@@ -331,7 +331,7 @@ where
         Self::require_query_actor(&claims)?;
         let presence = self
             .user_handler
-            .get_user_presence(&claims.tenant_id, &request.into_inner().user_id)
+            .get_user_presence(&claims.app_id, &request.into_inner().user_id)
             .await
             .into_grpc()?;
         Ok(Response::new(GetUserPresenceResponse {
@@ -347,7 +347,7 @@ where
         Self::require_query_actor(&claims)?;
         let presences = self
             .user_handler
-            .batch_get_user_presence(&claims.tenant_id, &request.into_inner().user_ids)
+            .batch_get_user_presence(&claims.app_id, &request.into_inner().user_ids)
             .await
             .into_grpc()?;
         Ok(Response::new(BatchGetUserPresenceResponse {
@@ -382,7 +382,7 @@ where
         let stream_rx = self
             .presence_watcher_handler
             .watch_presence_mapped(
-                &claims.tenant_id,
+                &claims.app_id,
                 &user_ids,
                 100,
                 |event| {
@@ -415,7 +415,7 @@ where
         }
         let sessions = self
             .user_handler
-            .list_user_devices(&claims.tenant_id, request.into_inner().user_id)
+            .list_user_devices(&claims.app_id, request.into_inner().user_id)
             .await
             .into_grpc()?;
         Ok(Response::new(ListUserDevicesResponse {
@@ -424,7 +424,7 @@ where
     }
 
     /// 管理员分支：只认 admin-gateway 原样转发的 Staff `x-flare-ctx`（网关 admin 分区签，
-    /// `kid=gateway`），按 RPC 族复核签名里的权限码；租户取自签名。
+    /// `kid=gateway`），按 RPC 族复核签名里的权限码；应用取自签名。
     fn staff<T>(&self, request: &Request<T>, permission: &str) -> Result<VerifiedStaff, Status> {
         let verifier = self
             .staff_verifier
@@ -458,10 +458,10 @@ where
         let staff = self.staff_any(&request, &[USERS_READ, USERS_KICK])?;
         let user_id = request.into_inner().user_id;
         Self::require_admin_user_id(&user_id)?;
-        tracing::info!(actor_id = %staff.actor_id, tenant_id = %staff.tenant_id, request_id = %staff.request_id, "admin list_user_devices");
+        tracing::info!(actor_id = %staff.actor_id, app_id = %staff.app_id, request_id = %staff.request_id, "admin list_user_devices");
         let sessions = self
             .user_handler
-            .list_user_devices(&staff.tenant_id, user_id)
+            .list_user_devices(&staff.app_id, user_id)
             .await
             .into_grpc()?;
         Ok(Response::new(ListUserDevicesResponse {
@@ -476,10 +476,10 @@ where
         let staff = self.staff(&request, USERS_READ)?;
         let user_id = request.into_inner().user_id;
         Self::require_admin_user_id(&user_id)?;
-        tracing::info!(actor_id = %staff.actor_id, tenant_id = %staff.tenant_id, request_id = %staff.request_id, "admin get_user_presence");
+        tracing::info!(actor_id = %staff.actor_id, app_id = %staff.app_id, request_id = %staff.request_id, "admin get_user_presence");
         let presence = self
             .user_handler
-            .get_user_presence(&staff.tenant_id, &user_id)
+            .get_user_presence(&staff.app_id, &user_id)
             .await
             .into_grpc()?;
         Ok(Response::new(GetUserPresenceResponse {
@@ -491,12 +491,12 @@ where
         &self,
         request: Request<KickDeviceRequest>,
     ) -> Result<Response<KickDeviceResponse>, Status> {
-        // admin-gateway 转发的 Staff 上下文（`core:users:kick`）；租户取自签名，会话须属于它。
+        // admin-gateway 转发的 Staff 上下文（`core:users:kick`）；应用取自签名，会话须属于它。
         let staff = self.staff(&request, USERS_KICK)?;
-        tracing::info!(actor_id = %staff.actor_id, tenant_id = %staff.tenant_id, request_id = %staff.request_id, "staff kick_device authorized");
+        tracing::info!(actor_id = %staff.actor_id, app_id = %staff.app_id, request_id = %staff.request_id, "staff kick_device authorized");
         let success = self
             .user_handler
-            .kick_device(DeviceKick::from(request.into_inner()), &staff.tenant_id)
+            .kick_device(DeviceKick::from(request.into_inner()), &staff.app_id)
             .staff_audit(&staff.ctx, "signaling-online")
             .await
             .into_grpc()?;
@@ -511,46 +511,46 @@ where
         Self::require_user(&claims, &request.get_ref().user_id)?;
         let success = self
             .user_handler
-            .kick_device(DeviceKick::from(request.into_inner()), &claims.tenant_id)
+            .kick_device(DeviceKick::from(request.into_inner()), &claims.app_id)
             .await
             .into_grpc()?;
         Ok(Response::new(KickDeviceResponse { success }))
     }
 
-    pub async fn handle_kick_tenant(
+    pub async fn handle_kick_app(
         &self,
-        request: Request<KickTenantRequest>,
-    ) -> Result<Response<KickTenantResponse>, Status> {
-        // 两条分支：admin-gateway 转发的 Staff 上下文（`core:tenant:kick`，签名租户须等于请求
-        // 租户），或平台调度器的控制断言（`FLARE_CORE_PLATFORM_PUBLIC_KEY`，租户须等于请求租户）。
+        request: Request<KickAppRequest>,
+    ) -> Result<Response<KickAppResponse>, Status> {
+        // 两条分支：admin-gateway 转发的 Staff 上下文（`core:app:kick`，签名应用须等于请求
+        // 应用），或平台调度器的控制断言（`FLARE_CORE_PLATFORM_PUBLIC_KEY`，应用须等于请求应用）。
         // 带 `x-flare-ctx` 的调用走 Staff 分支，否则走调度器分支；两边各自 fail closed。
-        let tenant_id = request.get_ref().tenant_id.clone();
+        let app_id = request.get_ref().app_id.clone();
         let mut audit_ctx = None;
         if request.metadata().contains_key("x-flare-ctx") {
-            let staff = self.staff(&request, TENANT_KICK)?;
-            staff.require_tenant(&tenant_id)?;
+            let staff = self.staff(&request, APP_KICK)?;
+            staff.require_app(&app_id)?;
             audit_ctx = Some(staff.ctx.clone());
-            tracing::info!(actor_id = %staff.actor_id, tenant_id = %staff.tenant_id, request_id = %staff.request_id, "staff kick_tenant authorized");
+            tracing::info!(actor_id = %staff.actor_id, app_id = %staff.app_id, request_id = %staff.request_id, "staff kick_app authorized");
         } else {
             let actor = require_platform_assertion(&request, self.control_verifier.as_ref())?;
             actor.require_kind(PlatformActorKind::Scheduler)?;
-            actor.require_tenant(&tenant_id)?;
-            if request.get_ref().expected_tenant_version.is_none() {
+            actor.require_app(&app_id)?;
+            if request.get_ref().expected_app_version.is_none() {
                 return Err(Status::invalid_argument(
-                    "scheduler kick requires tenant version",
+                    "scheduler kick requires app version",
                 ));
             }
-            tracing::info!(actor_id = %actor.subject, tenant_id = %actor.tenant_id, "scheduler kick_tenant authorized");
+            tracing::info!(actor_id = %actor.subject, app_id = %actor.app_id, "scheduler kick_app authorized");
         }
-        let lease = if let Some(version) = request.get_ref().expected_tenant_version {
+        let lease = if let Some(version) = request.get_ref().expected_app_version {
             let fence = self
-                .tenant_kick_fence
+                .app_kick_fence
                 .as_ref()
-                .ok_or_else(|| Status::failed_precondition("tenant fence not configured"))?;
-            match fence.acquire(&tenant_id, version).await? {
+                .ok_or_else(|| Status::failed_precondition("app fence not configured"))?;
+            match fence.acquire(&app_id, version).await? {
                 Some(lease) => Some(lease),
                 None => {
-                    return Ok(Response::new(KickTenantResponse {
+                    return Ok(Response::new(KickAppResponse {
                         kicked: 0,
                         superseded: true,
                     }));
@@ -561,19 +561,19 @@ where
         };
         let reason = request.into_inner().reason;
         let kicked = tokio::time::timeout(std::time::Duration::from_secs(10), async {
-            let work = self.user_handler.kick_tenant(&tenant_id, &reason);
+            let work = self.user_handler.kick_app(&app_id, &reason);
             match audit_ctx {
                 Some(ctx) => work.staff_audit(&ctx, "signaling-online").await,
                 None => work.await,
             }
         })
         .await
-        .map_err(|_| Status::deadline_exceeded("tenant kick deadline"))?
+        .map_err(|_| Status::deadline_exceeded("app kick deadline"))?
         .into_grpc()?;
         if let Some(lease) = lease {
             lease.finish().await?;
         }
-        Ok(Response::new(KickTenantResponse {
+        Ok(Response::new(KickAppResponse {
             kicked,
             superseded: false,
         }))
@@ -617,7 +617,7 @@ where
         let kicked = self
             .user_handler
             .revoke_identity_sessions(
-                &claims.tenant_id,
+                &claims.app_id,
                 &input.user_id,
                 &input.session_ids,
                 input.cutoff_ms,
@@ -641,7 +641,7 @@ where
         let request = request.into_inner();
         let session = self
             .user_handler
-            .get_device(&claims.tenant_id, &request.user_id, &request.device_id)
+            .get_device(&claims.app_id, &request.user_id, &request.device_id)
             .await
             .into_grpc()?;
         Ok(Response::new(GetDeviceResponse {

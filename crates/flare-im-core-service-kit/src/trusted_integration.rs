@@ -3,7 +3,7 @@
 //! A business system that runs on top of Core reaches it through one or more integration
 //! services, each signing its calls as a `Service` actor (`x-flare-ctx`). Core names none of them:
 //! the deployment lists them in `FLARE_CORE_TRUSTED_INTEGRATION_PRINCIPALS` (comma separated, default
-//! empty). A listed principal may operate on any message of its tenant (recall, edit, delete for a
+//! empty). A listed principal may operate on any message of its app (recall, edit, delete for a
 //! user), purge a conversation's history, revoke a user's identity sessions, send as the
 //! platform, create conversations by external key, notify user inboxes and send realtime
 //! wake-ups. Empty: no service has that authority; `System` actors keep theirs.

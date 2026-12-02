@@ -115,9 +115,9 @@ impl<A: ConversationAdapters> ConversationGrpcHandler<A> {
 }
 
 /// 套上读接口身份边界的 `ConversationReadService`（见 `flare_im_core_service_kit::signed_read`）：
-/// 带签名的 `x-flare-ctx` 决定租户与身份——网关代签的用户、租户管理员，或白名单内的服务（Core 服务、
-/// 部署信任的业务集成服务、只读成员名单的开放平台 API key，见 `service_readers`；服务按租户与会话读
-/// 成员，不要求是成员）；与签名不一致的裸 `x-tenant-id`、`x-user-id` 一律拒绝。
+/// 带签名的 `x-flare-ctx` 决定应用与身份——网关代签的用户、应用管理员，或白名单内的服务（Core 服务、
+/// 部署信任的业务集成服务、只读成员名单的开放平台 API key，见 `service_readers`；服务按应用与会话读
+/// 成员，不要求是成员）；与签名不一致的裸 `x-app-id`、`x-user-id` 一律拒绝。
 /// 未签名调用一律被拒。
 pub fn signed_read_service<A: ConversationAdapters>(
     handler: ConversationGrpcHandler<A>,

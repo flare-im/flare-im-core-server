@@ -1,4 +1,4 @@
-//! Production gRPC receiver -> real isolated PG -> tenant notice relay -> real Redis channel, and
+//! Production gRPC receiver -> real isolated PG -> app notice relay -> real Redis channel, and
 //! the runtime cache gateways read. No full Core startup.
 //!
 //! `FLARE_CORE_CLIENT_POLICY_PG_ADMIN_URL` names a throwaway loopback server; each run creates and drops
@@ -7,25 +7,25 @@ use ed25519_dalek::{
     SigningKey,
     pkcs8::{EncodePrivateKey, EncodePublicKey},
 };
-use flare_capability::application::handlers::command::tenant_notice_relay::TenantNoticeRelay;
-use flare_capability::domain::ports::tenant_notice::TenantNotices;
-use flare_capability::infrastructure::adapters::redis_tenant_notices::RedisTenantNotices;
-use flare_capability::infrastructure::postgres_write::client_policy::PostgresTenantNoticeOutbox;
-use flare_capability::infrastructure::postgres_write::tenant_projection::PostgresTenantProjectionRepository;
-use flare_capability::interface::grpc::tenant_projection::TenantProjectionGrpcServer;
+use flare_capability::application::handlers::command::app_notice_relay::AppNoticeRelay;
+use flare_capability::domain::ports::app_notice::AppNotices;
+use flare_capability::infrastructure::adapters::redis_app_notices::RedisAppNotices;
+use flare_capability::infrastructure::postgres_write::client_policy::PostgresAppNoticeOutbox;
+use flare_capability::infrastructure::postgres_write::app_projection::PostgresAppProjectionRepository;
+use flare_capability::interface::grpc::app_projection::AppProjectionGrpcServer;
 use flare_grpc_proto::control::{
     BuildPolicy, BuildRange, ClientPolicyUpsert, GetVersionsRequest,
-    tenant_projection_service_client::TenantProjectionServiceClient,
-    tenant_projection_service_server::TenantProjectionServiceServer,
+    app_projection_service_client::AppProjectionServiceClient,
+    app_projection_service_server::AppProjectionServiceServer,
 };
 use flare_im_core_service_kit::{
     control_auth::{
         CORE_PROJECTION_AUDIENCE, PLATFORM_ISSUER, PROJECTION_WORKER_SUBJECT,
         PlatformAssertionVerifier,
     },
-    tenant_notice::TenantNotice,
-    tenant_runtime::{
-        PgTenantRuntimeSource, TenantRuntimeCache, TenantRuntimeCacheOptions, TenantRuntimeSource,
+    app_notice::AppNotice,
+    app_runtime::{
+        PgAppRuntimeSource, AppRuntimeCache, AppRuntimeCacheOptions, AppRuntimeSource,
     },
 };
 use futures_util::{FutureExt, StreamExt};
@@ -48,7 +48,7 @@ impl Drop for Server {
 
 struct Worker {
     signer: flare_im_server_runtime::TokenService,
-    client: TenantProjectionServiceClient<Channel>,
+    client: AppProjectionServiceClient<Channel>,
 }
 
 impl Worker {
@@ -110,8 +110,8 @@ async fn start(pool: &PgPool) -> anyhow::Result<(Server, Worker)> {
         PLATFORM_ISSUER,
         60,
     )?;
-    let service = TenantProjectionGrpcServer::new(
-        Arc::new(PostgresTenantProjectionRepository::new(Arc::new(
+    let service = AppProjectionGrpcServer::new(
+        Arc::new(PostgresAppProjectionRepository::new(Arc::new(
             pool.clone(),
         ))),
         Some(PlatformAssertionVerifier::from_public_key(&public)?),
@@ -127,7 +127,7 @@ async fn start(pool: &PgPool) -> anyhow::Result<(Server, Worker)> {
     ));
     let server = Server(tokio::spawn(
         tonic::transport::Server::builder()
-            .add_service(TenantProjectionServiceServer::new(service))
+            .add_service(AppProjectionServiceServer::new(service))
             .serve_with_incoming(incoming),
     ));
     let channel = tonic::transport::Endpoint::from_shared(format!("http://{address}"))?
@@ -139,14 +139,14 @@ async fn start(pool: &PgPool) -> anyhow::Result<(Server, Worker)> {
         server,
         Worker {
             signer,
-            client: TenantProjectionServiceClient::new(channel),
+            client: AppProjectionServiceClient::new(channel),
         },
     ))
 }
 
 async fn outbox(pool: &PgPool) -> anyhow::Result<Vec<(String, i64)>> {
     Ok(sqlx::query_as(
-        "SELECT topic, version FROM tenant_notice_outbox WHERE tenant_id = $1 ORDER BY topic",
+        "SELECT topic, version FROM app_notice_outbox WHERE app_id = $1 ORDER BY topic",
     )
     .bind(APP)
     .fetch_all(pool)
@@ -157,7 +157,7 @@ async fn stored(pool: &PgPool) -> anyhow::Result<(i64, i64, i64, i64)> {
     let row = sqlx::query(
         "SELECT version, access_serial, release_generation, \
          (build_policies->'android'->>'min_build')::bigint AS min_build \
-         FROM tenant_client_policy WHERE tenant_id = $1",
+         FROM app_client_policy WHERE app_id = $1",
     )
     .bind(APP)
     .fetch_one(pool)
@@ -185,7 +185,7 @@ async fn idempotence(pool: &PgPool, worker: &Worker) -> anyhow::Result<()> {
     assert_eq!(stored(pool).await?, (5, 40, 2, 120));
     assert_eq!(outbox(pool).await?.len(), 2);
 
-    sqlx::query("DELETE FROM tenant_notice_outbox")
+    sqlx::query("DELETE FROM app_notice_outbox")
         .execute(pool)
         .await?;
 
@@ -212,7 +212,7 @@ async fn idempotence(pool: &PgPool, worker: &Worker) -> anyhow::Result<()> {
         .clone()
         .get_versions(worker.signed(
             GetVersionsRequest {
-                im_tenant_ids: vec![APP.into()],
+                app_ids: vec![APP.into()],
             },
             APP,
         ))
@@ -226,11 +226,11 @@ async fn idempotence(pool: &PgPool, worker: &Worker) -> anyhow::Result<()> {
 /// The projection and its notice commit together: no outbox, no projection.
 async fn atomicity(pool: &PgPool, worker: &Worker) -> anyhow::Result<()> {
     let before = stored(pool).await?;
-    sqlx::query("ALTER TABLE tenant_notice_outbox RENAME TO tenant_notice_outbox_gone")
+    sqlx::query("ALTER TABLE app_notice_outbox RENAME TO app_notice_outbox_gone")
         .execute(pool)
         .await?;
     let failed = worker.upsert(policy(10, 50, 2, 122)).await;
-    sqlx::query("ALTER TABLE tenant_notice_outbox_gone RENAME TO tenant_notice_outbox")
+    sqlx::query("ALTER TABLE app_notice_outbox_gone RENAME TO app_notice_outbox")
         .execute(pool)
         .await?;
     assert_ne!(failed.unwrap_err().code(), Code::Ok);
@@ -257,8 +257,8 @@ async fn racing_first_projections(pool: &PgPool, worker: &Worker) -> anyhow::Res
     assert_eq!(results.iter().filter(|r| r.is_err()).count(), 0);
     let row = sqlx::query(
         "SELECT p.version, p.access_serial, o.version AS notice \
-         FROM tenant_client_policy p JOIN tenant_notice_outbox o USING (tenant_id) \
-         WHERE tenant_id = $1 AND o.topic = 'flare.access'",
+         FROM app_client_policy p JOIN app_notice_outbox o USING (app_id) \
+         WHERE app_id = $1 AND o.topic = 'flare.access'",
     )
     .bind(APP_B)
     .fetch_one(pool)
@@ -272,16 +272,16 @@ async fn racing_first_projections(pool: &PgPool, worker: &Worker) -> anyhow::Res
 /// A channel that cannot be reached keeps the row and records why.
 async fn relay_survives_a_channel_outage(pool: &PgPool) -> anyhow::Result<()> {
     let closed = redis::Client::open("redis://127.0.0.1:1/")?;
-    let relay = TenantNoticeRelay::new(
-        Arc::new(PostgresTenantNoticeOutbox {
+    let relay = AppNoticeRelay::new(
+        Arc::new(PostgresAppNoticeOutbox {
             pool: Arc::new(pool.clone()),
         }),
-        Arc::new(RedisTenantNotices::new(closed, "owned:notice".into())) as Arc<dyn TenantNotices>,
+        Arc::new(RedisAppNotices::new(closed, "owned:notice".into())) as Arc<dyn AppNotices>,
     );
     assert_eq!(relay.publish_due().await, 2);
     let rows: Vec<(i32, Option<String>, bool)> = sqlx::query_as(
         "SELECT attempts, last_error, next_attempt_at > CURRENT_TIMESTAMP \
-         FROM tenant_notice_outbox ORDER BY tenant_id",
+         FROM app_notice_outbox ORDER BY app_id",
     )
     .fetch_all(pool)
     .await?;
@@ -292,7 +292,7 @@ async fn relay_survives_a_channel_outage(pool: &PgPool) -> anyhow::Result<()> {
         assert!(later);
     }
     assert_eq!(relay.publish_due().await, 0, "not due again yet");
-    sqlx::query("UPDATE tenant_notice_outbox SET next_attempt_at = CURRENT_TIMESTAMP")
+    sqlx::query("UPDATE app_notice_outbox SET next_attempt_at = CURRENT_TIMESTAMP")
         .execute(pool)
         .await?;
     Ok(())
@@ -304,17 +304,17 @@ async fn relay_publishes(pool: &PgPool, redis_url: &str) -> anyhow::Result<()> {
     let client = redis::Client::open(redis_url)?;
     let mut subscriber = client.get_async_pubsub().await?;
     subscriber.subscribe(&channel).await?;
-    let notices: Arc<dyn TenantNotices> =
-        Arc::new(RedisTenantNotices::new(client, channel.clone()));
-    let relay = TenantNoticeRelay::new(
-        Arc::new(PostgresTenantNoticeOutbox {
+    let notices: Arc<dyn AppNotices> =
+        Arc::new(RedisAppNotices::new(client, channel.clone()));
+    let relay = AppNoticeRelay::new(
+        Arc::new(PostgresAppNoticeOutbox {
             pool: Arc::new(pool.clone()),
         }),
         notices,
     );
     let mut stream = subscriber.on_message();
     assert_eq!(relay.publish_due().await, 2);
-    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM tenant_notice_outbox")
+    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM app_notice_outbox")
         .fetch_one(pool)
         .await?;
     assert_eq!(count, 0);
@@ -324,8 +324,8 @@ async fn relay_publishes(pool: &PgPool, redis_url: &str) -> anyhow::Result<()> {
         let message = tokio::time::timeout(Duration::from_secs(3), stream.next())
             .await?
             .expect("a notice");
-        let notice: TenantNotice = serde_json::from_str(&message.get_payload::<String>()?)?;
-        received.push((notice.tenant_id, notice.topic, notice.version));
+        let notice: AppNotice = serde_json::from_str(&message.get_payload::<String>()?)?;
+        received.push((notice.app_id, notice.topic, notice.version));
     }
     received.sort();
     assert_eq!(
@@ -354,9 +354,9 @@ async fn relay_publishes(pool: &PgPool, redis_url: &str) -> anyhow::Result<()> {
 
 /// What a gateway reads: the projected row through the cache, within a refresh interval.
 async fn gateways_read_the_projection(pool: &PgPool, worker: &Worker) -> anyhow::Result<()> {
-    let cache = TenantRuntimeCache::with_source(
-        Arc::new(PgTenantRuntimeSource::new(pool.clone())),
-        TenantRuntimeCacheOptions {
+    let cache = AppRuntimeCache::with_source(
+        Arc::new(PgAppRuntimeSource::new(pool.clone())),
+        AppRuntimeCacheOptions {
             refresh_interval: Duration::from_millis(100),
             capacity: 16,
         },
@@ -377,7 +377,7 @@ async fn gateways_read_the_projection(pool: &PgPool, worker: &Worker) -> anyhow:
     tokio::time::sleep(Duration::from_millis(150)).await;
     assert_eq!(cache.access_serial(APP).await, 51);
 
-    let source = PgTenantRuntimeSource::new(pool.clone());
+    let source = PgAppRuntimeSource::new(pool.clone());
     assert!(
         source
             .load_client_policy("never-projected")
@@ -392,7 +392,7 @@ async fn exercise(pool: &PgPool, redis_url: &str) -> anyhow::Result<()> {
     // GetVersions reads these read models too. Only their CREATE blocks from the initial model:
     // never its seed or Timescale sections.
     for name in [
-        "tenants",
+        "apps",
         "credential_projection_versions",
         "plugin_authorization_snapshots",
     ] {
@@ -403,9 +403,9 @@ async fn exercise(pool: &PgPool, redis_url: &str) -> anyhow::Result<()> {
         let end = SCHEMA[start..].find("\n);").expect("complete table block") + start + 3;
         sqlx::raw_sql(&SCHEMA[start..end]).execute(pool).await?;
     }
-    // tenant_client_policy and tenant_notice_outbox, as the initial model defines them.
+    // app_client_policy and app_notice_outbox, as the initial model defines them.
     let from = SCHEMA
-        .find("CREATE TABLE tenant_client_policy (")
+        .find("CREATE TABLE app_client_policy (")
         .expect("client policy table");
     let to = SCHEMA[from..]
         .find("CREATE TABLE core_initial_schema (")

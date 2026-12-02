@@ -18,7 +18,7 @@ fn poll_policy() -> Arc<InMemoryCapabilityGrants> {
 fn poll_command(operation: &str, input: Value) -> CapabilityDispatchCommand {
     CapabilityDispatchCommand {
         capability_id: operation.into(),
-        tenant_id: Some("app-a".into()),
+        app_id: Some("app-a".into()),
         user_id: Some("u1".into()),
         conversation_id: Some("2-group".into()),
         payload: Some(input),
@@ -140,10 +140,10 @@ async fn a_call_result_shared_state_reaches_the_bound_card_of_its_conversation()
     assert_eq!(result.data["sharedState"]["version"], 2);
     until(|| !h.sink.versions().is_empty()).await;
     assert_eq!(h.sink.versions(), vec![2]);
-    let (tenant, conversation, event) = h.sink.events.lock().unwrap()[0].clone();
+    let (app, conversation, event) = h.sink.events.lock().unwrap()[0].clone();
     assert_eq!(
         (
-            tenant.as_str(),
+            app.as_str(),
             conversation.as_str(),
             event.server_msg_id.as_str()
         ),
@@ -486,7 +486,7 @@ fn admin_call<'a>(h: &'a Harness, user_id: Option<&'a str>) -> PluginCall<'a> {
         grpc_authority: &h.plugin.authority,
         plugin_id: "example.poll",
         operation: "example.poll.create",
-        tenant_id: "app-a",
+        app_id: "app-a",
         user_id,
         request_id: "r1",
         trace_id: "",

@@ -1,5 +1,5 @@
 //! 会话读接口的身份边界（W10-D）：经 `signed_read_service` 起一个真的 gRPC 服务，带签名的
-//! `x-flare-ctx` 决定租户与身份，与签名不一致的裸 `x-tenant-id`、`x-user-id` 被拒；未签名调用被拒。
+//! `x-flare-ctx` 决定应用与身份，与签名不一致的裸 `x-app-id`、`x-user-id` 被拒；未签名调用被拒。
 //! 已读回执读接口同样要求签名。
 //!
 //! 以前读接口只看调用方自报的元数据：内网里任何能连到端口的进程带上别人的 `x-user-id` 就能读。
@@ -121,7 +121,7 @@ fn sign(signer: &SignedContextSigner, actor_type: SignedActorType, actor: &str) 
         .sign(&SignedContextIdentity::new(
             actor_type,
             actor,
-            "tenant-a",
+            "app-a",
             "req-read-signed",
         ))
         .unwrap()
@@ -159,7 +159,7 @@ async fn detail(
         .expect_err("the request has no conversation id")
 }
 
-const UNSIGNED_VICTIM: [(&str, &str); 2] = [("x-tenant-id", "tenant-a"), ("x-user-id", "alice")];
+const UNSIGNED_VICTIM: [(&str, &str); 2] = [("x-app-id", "app-a"), ("x-user-id", "alice")];
 
 /// 要求签名时：只带元数据（冒充 alice）的调用、别的密钥签的、匿名身份都被拒，到不了处理器。
 #[tokio::test]
@@ -181,7 +181,7 @@ async fn unsigned_and_forged_reads_are_refused() {
     assert_eq!(status.code(), Code::PermissionDenied, "{status:?}");
 }
 
-/// 签名与元数据不一致（签的是 mallory，元数据说是 alice 或别的租户）一律拒绝。
+/// 签名与元数据不一致（签的是 mallory，元数据说是 alice 或别的应用）一律拒绝。
 #[tokio::test]
 async fn bare_identity_that_disagrees_with_the_signature_is_refused() {
     let (signer, verifier) = keys(81);
@@ -189,7 +189,7 @@ async fn bare_identity_that_disagrees_with_the_signature_is_refused() {
     let mallory = sign(&signer, SignedActorType::User, "mallory");
     for (name, value) in [
         ("x-user-id", "alice"),
-        ("x-tenant-id", "tenant-b"),
+        ("x-app-id", "app-b"),
         ("x-actor-type", "2"),
     ] {
         let status = detail(&mut client, &[("x-flare-ctx", &mallory), (name, value)]).await;
@@ -213,7 +213,7 @@ async fn a_valid_signature_reaches_the_handler_with_the_signed_identity() {
         vec![("x-flare-ctx", alice.as_str())],
         vec![
             ("x-flare-ctx", alice.as_str()),
-            ("x-tenant-id", "tenant-a"),
+            ("x-app-id", "app-a"),
             ("x-user-id", "alice"),
         ],
     ] {

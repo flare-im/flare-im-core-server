@@ -4,7 +4,7 @@ use flare_im_core_contracts::constants::groups::MESSAGE_INGEST_MAIN_GROUP_DEFAUL
 use flare_im_core_contracts::constants::topics::{
     TOPIC_MESSAGE_MAIN_DLQ, TOPIC_MESSAGE_MAIN_RETRY_5S,
 };
-use flare_im_core_contracts::tenant::normalize_tenant_id;
+use flare_im_core_contracts::app::normalize_app_id;
 use flare_im_core_service_kit::config::{
     FlareAppConfig, JetStreamClusterConfig, KafkaClusterConfig, MessageIngestServiceConfig,
     RedisPoolConfig,
@@ -44,7 +44,7 @@ pub struct MessageIngestConfig {
     pub wal_replay_error_backoff_ms: u64,
     pub wal_replay_batch_limit: usize,
     pub wal_replay_claim_lease_ms: u64,
-    pub default_tenant_id: Option<String>,
+    pub default_app_id: Option<String>,
     pub default_business_type: String,
     pub default_conversation_type: i32,
     pub default_sender_type: String,
@@ -65,28 +65,28 @@ pub struct MessageIngestConfig {
     pub svid: Option<String>,
     /// 一次发送的 PreSend Hook 总时限（毫秒）：每一步取单条超时和总时限剩余的较小值。
     pub extension_pre_send_timeout_ms: u64,
-    /// 扩展执行租户白名单（逗号分隔，空表示全量）。
-    pub extension_tenant_allowlist: Vec<String>,
+    /// 扩展执行应用白名单（逗号分隔，空表示全量）。
+    pub extension_app_allowlist: Vec<String>,
     /// Hook 扩展允许的消息类型（逗号分隔 i32，空表示全量）。
     pub extension_hook_message_type_allowlist: Vec<i32>,
     /// Prometheus 指标出口配置。
     pub metrics: MetricsEndpointConfig,
     /// 发送入口限流开关。
     pub send_rate_limit_enabled: bool,
-    /// tenant 维度每秒发送上限，0 表示不限制。
-    pub send_rate_limit_tenant_per_second: u32,
-    /// tenant+sender 维度每秒发送上限，0 表示不限制。
-    pub send_rate_limit_tenant_sender_per_second: u32,
-    /// tenant+conversation 维度每秒发送上限，0 表示不限制。
-    pub send_rate_limit_tenant_conversation_per_second: u32,
+    /// app 维度每秒发送上限，0 表示不限制。
+    pub send_rate_limit_app_per_second: u32,
+    /// app+sender 维度每秒发送上限，0 表示不限制。
+    pub send_rate_limit_app_sender_per_second: u32,
+    /// app+conversation 维度每秒发送上限，0 表示不限制。
+    pub send_rate_limit_app_conversation_per_second: u32,
     /// 发送限流 fixed-window 大小（毫秒）。
     pub send_rate_limit_window_ms: u64,
     /// 发送限流本地保留 key 上限。
     pub send_rate_limit_max_tracked_keys: usize,
     /// WAL 后 MQ publish 阶段超时（毫秒），0 表示不启用额外阶段超时。
     pub send_publish_timeout_ms: u64,
-    /// 租户运行时投影库（`tenants` 表，读 `quota.core.send_qps`）；`None` = 配额回落全局限流配置。
-    pub tenant_runtime_postgres_url: Option<String>,
+    /// 应用运行时投影库（`apps` 表，读 `quota.core.send_qps`）；`None` = 配额回落全局限流配置。
+    pub app_runtime_postgres_url: Option<String>,
 }
 
 fn stream_specs_from_app(app: Option<&FlareAppConfig>) -> Vec<NatsStreamSpec> {
@@ -379,9 +379,9 @@ impl MessageIngestConfig {
     }
 
     fn apply_conversation_settings(&mut self, service_config: &Option<MessageIngestServiceConfig>) {
-        self.default_tenant_id = env::var("FLARE_CORE_MESSAGE_INGEST_DEFAULT_TENANT_ID")
+        self.default_app_id = env::var("FLARE_CORE_MESSAGE_INGEST_DEFAULT_APP_ID")
             .ok()
-            .map(normalize_tenant_id);
+            .map(normalize_app_id);
 
         self.default_business_type = env::var("FLARE_CORE_MESSAGE_INGEST_DEFAULT_BUSINESS_TYPE")
             .ok()
@@ -465,8 +465,8 @@ impl MessageIngestConfig {
                 .ok()
                 .and_then(|v| v.parse::<u64>().ok())
                 .unwrap_or(1500);
-        self.extension_tenant_allowlist = parse_csv_strings(
-            env::var("FLARE_CORE_MESSAGE_INGEST_EXTENSION_TENANT_ALLOWLIST").ok(),
+        self.extension_app_allowlist = parse_csv_strings(
+            env::var("FLARE_CORE_MESSAGE_INGEST_EXTENSION_APP_ALLOWLIST").ok(),
         );
         self.extension_hook_message_type_allowlist = parse_csv_i32(
             env::var("FLARE_CORE_MESSAGE_INGEST_EXTENSION_HOOK_MESSAGE_TYPE_ALLOWLIST").ok(),
@@ -523,34 +523,34 @@ impl MessageIngestConfig {
                         .and_then(|service| service.send_rate_limit_enabled)
                 })
                 .unwrap_or(false);
-        self.send_rate_limit_tenant_per_second =
-            env::var("FLARE_CORE_MESSAGE_INGEST_SEND_RATE_LIMIT_TENANT_PER_SECOND")
+        self.send_rate_limit_app_per_second =
+            env::var("FLARE_CORE_MESSAGE_INGEST_SEND_RATE_LIMIT_APP_PER_SECOND")
                 .ok()
                 .and_then(|value| value.parse::<u32>().ok())
                 .or_else(|| {
                     service_config
                         .as_ref()
-                        .and_then(|service| service.send_rate_limit_tenant_per_second)
+                        .and_then(|service| service.send_rate_limit_app_per_second)
                 })
                 .unwrap_or(0);
-        self.send_rate_limit_tenant_sender_per_second =
-            env::var("FLARE_CORE_MESSAGE_INGEST_SEND_RATE_LIMIT_TENANT_SENDER_PER_SECOND")
+        self.send_rate_limit_app_sender_per_second =
+            env::var("FLARE_CORE_MESSAGE_INGEST_SEND_RATE_LIMIT_APP_SENDER_PER_SECOND")
                 .ok()
                 .and_then(|value| value.parse::<u32>().ok())
                 .or_else(|| {
                     service_config
                         .as_ref()
-                        .and_then(|service| service.send_rate_limit_tenant_sender_per_second)
+                        .and_then(|service| service.send_rate_limit_app_sender_per_second)
                 })
                 .unwrap_or(0);
-        self.send_rate_limit_tenant_conversation_per_second =
-            env::var("FLARE_CORE_MESSAGE_INGEST_SEND_RATE_LIMIT_TENANT_CONVERSATION_PER_SECOND")
+        self.send_rate_limit_app_conversation_per_second =
+            env::var("FLARE_CORE_MESSAGE_INGEST_SEND_RATE_LIMIT_APP_CONVERSATION_PER_SECOND")
                 .ok()
                 .and_then(|value| value.parse::<u32>().ok())
                 .or_else(|| {
                     service_config
                         .as_ref()
-                        .and_then(|service| service.send_rate_limit_tenant_conversation_per_second)
+                        .and_then(|service| service.send_rate_limit_app_conversation_per_second)
                 })
                 .unwrap_or(0);
         self.send_rate_limit_window_ms =
@@ -583,8 +583,8 @@ impl MessageIngestConfig {
                         .and_then(|service| service.send_publish_timeout_ms)
                 })
                 .unwrap_or(5000);
-        self.tenant_runtime_postgres_url =
-            env::var("FLARE_CORE_MESSAGE_INGEST_TENANT_RUNTIME_POSTGRES_URL")
+        self.app_runtime_postgres_url =
+            env::var("FLARE_CORE_MESSAGE_INGEST_APP_RUNTIME_POSTGRES_URL")
                 .ok()
                 .filter(|value| !value.trim().is_empty())
                 .or_else(|| {
@@ -609,7 +609,7 @@ impl MessageIngestConfig {
             default_business_type: self.default_business_type.clone(),
             default_conversation_type,
             default_sender_type: self.default_sender_type.clone(),
-            default_tenant_id: self.default_tenant_id.clone(),
+            default_app_id: self.default_app_id.clone(),
         }
     }
 }

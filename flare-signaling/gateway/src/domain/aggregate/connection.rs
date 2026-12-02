@@ -93,8 +93,8 @@ pub struct Connection {
     pub connection_id: String,
     /// 用户ID
     pub user_id: String,
-    /// 租户ID
-    pub tenant_id: String,
+    /// 应用ID
+    pub app_id: String,
     /// 设备信息
     pub device_info: DeviceDescriptor,
     /// 连接状态
@@ -121,13 +121,13 @@ impl Connection {
     /// # 参数
     /// - `connection_id`: 连接唯一标识符
     /// - `user_id`: 用户ID
-    /// - `tenant_id`: 租户ID
+    /// - `app_id`: 应用ID
     /// - `device_info`: 设备信息
     /// - `protocol`: 传输协议(如 "websocket", "quic")
     pub fn new(
         connection_id: String,
         user_id: String,
-        tenant_id: String,
+        app_id: String,
         device_info: DeviceDescriptor,
         protocol: String,
     ) -> Self {
@@ -135,7 +135,7 @@ impl Connection {
         Self {
             connection_id,
             user_id,
-            tenant_id,
+            app_id,
             device_info,
             state: ConnectionState::Connecting,
             metadata: HashMap::new(),
@@ -302,7 +302,7 @@ mod tests {
         let connection = Connection::new(
             "conn123".to_string(),
             "user123".to_string(),
-            "tenant123".to_string(),
+            "app123".to_string(),
             device_info,
             "websocket".to_string(),
         );
@@ -319,7 +319,7 @@ mod tests {
         let mut connection = Connection::new(
             "conn123".to_string(),
             "user123".to_string(),
-            "tenant123".to_string(),
+            "app123".to_string(),
             device_info,
             "websocket".to_string(),
         );
@@ -336,7 +336,7 @@ mod tests {
         let mut connection = Connection::new(
             "conn123".to_string(),
             "user123".to_string(),
-            "tenant123".to_string(),
+            "app123".to_string(),
             device_info,
             "websocket".to_string(),
         );
@@ -356,7 +356,7 @@ mod tests {
         let mut connection = Connection::new(
             "conn123".to_string(),
             "user123".to_string(),
-            "tenant123".to_string(),
+            "app123".to_string(),
             device_info,
             "websocket".to_string(),
         );
@@ -373,7 +373,7 @@ mod tests {
         let mut connection = Connection::new(
             "conn123".to_string(),
             "user123".to_string(),
-            "tenant123".to_string(),
+            "app123".to_string(),
             device_info,
             "websocket".to_string(),
         );
@@ -390,7 +390,7 @@ mod tests {
         let mut connection = Connection::new(
             "conn123".to_string(),
             "user123".to_string(),
-            "tenant123".to_string(),
+            "app123".to_string(),
             device_info,
             "websocket".to_string(),
         );
@@ -409,7 +409,7 @@ mod tests {
         let mut connection = Connection::new(
             "conn123".to_string(),
             "user123".to_string(),
-            "tenant123".to_string(),
+            "app123".to_string(),
             device_info,
             "websocket".to_string(),
         );
@@ -430,7 +430,7 @@ mod tests {
         let mut connection = Connection::new(
             "conn123".to_string(),
             "user123".to_string(),
-            "tenant123".to_string(),
+            "app123".to_string(),
             device_info,
             "websocket".to_string(),
         );
@@ -450,7 +450,7 @@ mod tests {
         let mut connection = Connection::new(
             "conn123".to_string(),
             "user123".to_string(),
-            "tenant123".to_string(),
+            "app123".to_string(),
             device_info,
             "websocket".to_string(),
         );
@@ -470,7 +470,7 @@ mod tests {
         let mut connection = Connection::new(
             "conn123".to_string(),
             "user123".to_string(),
-            "tenant123".to_string(),
+            "app123".to_string(),
             device_info,
             "websocket".to_string(),
         );
@@ -489,7 +489,7 @@ mod tests {
         let mut connection = Connection::new(
             "conn123".to_string(),
             "user123".to_string(),
-            "tenant123".to_string(),
+            "app123".to_string(),
             device_info,
             "websocket".to_string(),
         );
@@ -508,7 +508,7 @@ mod tests {
         let connection = Connection::new(
             "conn123".to_string(),
             "user123".to_string(),
-            "tenant123".to_string(),
+            "app123".to_string(),
             device_info,
             "websocket".to_string(),
         );

@@ -266,5 +266,5 @@ impl Drop for Fixture {
 }
 
 fn owner() -> Context {
-    ctx("tenant-a", "owner")
+    ctx("app-a", "owner")
 }

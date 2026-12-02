@@ -1,18 +1,18 @@
-//! 按（租户，平台，构建）统计的在线连接数。
+//! 按（应用，平台，构建）统计的在线连接数。
 //!
 //! 计数本身是精确的：每个构建都记，连接断开就减，减到 0 删掉。对外（Prometheus 序列与查询）
-//! 每个（租户，平台）只给构建号最大的 [`MAX_REPORTED_BUILDS`] 个，其余合并成一个 `other`
+//! 每个（应用，平台）只给构建号最大的 [`MAX_REPORTED_BUILDS`] 个，其余合并成一个 `other`
 //! 桶，总数不变，`app_build` 标签的基数有上限（设计 §9.3、§12）。
 
 use std::collections::{BTreeMap, HashMap};
 
-/// 每个（租户，平台）单独列出的构建数；更旧的构建合并进 `other`。
+/// 每个（应用，平台）单独列出的构建数；更旧的构建合并进 `other`。
 pub const MAX_REPORTED_BUILDS: usize = 20;
 
 /// `app_build` 标签里合并桶的取值。
 pub const OTHER_BUILDS_LABEL: &str = "other";
 
-/// 一个（租户，平台）的构建分布：构建号从大到小，最多 [`MAX_REPORTED_BUILDS`] 个，
+/// 一个（应用，平台）的构建分布：构建号从大到小，最多 [`MAX_REPORTED_BUILDS`] 个，
 /// 外加更旧构建的合计。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BuildDistribution {
@@ -23,7 +23,7 @@ pub struct BuildDistribution {
 }
 
 impl BuildDistribution {
-    /// 这个（租户，平台）的在线连接总数。
+    /// 这个（应用，平台）的在线连接总数。
     pub fn total(&self) -> u64 {
         self.builds
             .iter()
@@ -40,26 +40,26 @@ pub struct PlatformBuildDistribution {
     pub distribution: BuildDistribution,
 }
 
-/// 按（租户，平台）分组的精确构建计数。
+/// 按（应用，平台）分组的精确构建计数。
 #[derive(Debug, Default)]
 pub struct ConnectionBuildCounts {
     counts: HashMap<(String, String), BTreeMap<u64, u64>>,
 }
 
 impl ConnectionBuildCounts {
-    /// 一条连接上线，返回这个（租户，平台）更新后的分布。
-    pub fn opened(&mut self, tenant_id: &str, platform: &str, build: u64) -> BuildDistribution {
+    /// 一条连接上线，返回这个（应用，平台）更新后的分布。
+    pub fn opened(&mut self, app_id: &str, platform: &str, build: u64) -> BuildDistribution {
         let builds = self
             .counts
-            .entry((tenant_id.to_string(), platform.to_string()))
+            .entry((app_id.to_string(), platform.to_string()))
             .or_default();
         *builds.entry(build).or_default() += 1;
         distribution(builds)
     }
 
-    /// 一条连接下线，返回这个（租户，平台）更新后的分布。没有记过的连接不减（计数不会变负）。
-    pub fn closed(&mut self, tenant_id: &str, platform: &str, build: u64) -> BuildDistribution {
-        let key = (tenant_id.to_string(), platform.to_string());
+    /// 一条连接下线，返回这个（应用，平台）更新后的分布。没有记过的连接不减（计数不会变负）。
+    pub fn closed(&mut self, app_id: &str, platform: &str, build: u64) -> BuildDistribution {
+        let key = (app_id.to_string(), platform.to_string());
         let Some(builds) = self.counts.get_mut(&key) else {
             return BuildDistribution::default();
         };
@@ -76,23 +76,23 @@ impl ConnectionBuildCounts {
         snapshot
     }
 
-    /// 有在线连接的全部租户各平台的构建分布，租户与平台都按名字排序。
+    /// 有在线连接的全部应用各平台的构建分布，应用与平台都按名字排序。
     pub fn snapshot(&self) -> Vec<(String, Vec<PlatformBuildDistribution>)> {
-        let mut tenants: Vec<&String> = self.counts.keys().map(|(tenant, _)| tenant).collect();
-        tenants.sort();
-        tenants.dedup();
-        tenants
+        let mut apps: Vec<&String> = self.counts.keys().map(|(app, _)| app).collect();
+        apps.sort();
+        apps.dedup();
+        apps
             .into_iter()
-            .map(|tenant| (tenant.clone(), self.tenant(tenant)))
+            .map(|app| (app.clone(), self.app(app)))
             .collect()
     }
 
-    /// 一个租户各平台的构建分布，平台按名字排序。
-    pub fn tenant(&self, tenant_id: &str) -> Vec<PlatformBuildDistribution> {
+    /// 一个应用各平台的构建分布，平台按名字排序。
+    pub fn app(&self, app_id: &str) -> Vec<PlatformBuildDistribution> {
         let mut platforms: Vec<_> = self
             .counts
             .iter()
-            .filter(|((tenant, _), _)| tenant == tenant_id)
+            .filter(|((app, _), _)| app == app_id)
             .map(|((_, platform), builds)| PlatformBuildDistribution {
                 platform: platform.clone(),
                 distribution: distribution(builds),
@@ -137,7 +137,7 @@ mod tests {
         counts.closed("t1", "android", 200);
         let snapshot = counts.closed("t1", "android", 200);
         assert_eq!(snapshot, BuildDistribution::default());
-        assert!(counts.tenant("t1").is_empty());
+        assert!(counts.app("t1").is_empty());
 
         // 没记过的连接下线不会让计数变负
         assert_eq!(counts.closed("t1", "ios", 1), BuildDistribution::default());
@@ -160,7 +160,7 @@ mod tests {
     }
 
     #[test]
-    fn the_snapshot_lists_every_tenant_once() {
+    fn the_snapshot_lists_every_app_once() {
         let mut counts = ConnectionBuildCounts::default();
         counts.opened("t2", "web", 1);
         counts.opened("t1", "web", 1);
@@ -169,21 +169,21 @@ mod tests {
         assert_eq!(
             snapshot
                 .iter()
-                .map(|(tenant, platforms)| (tenant.as_str(), platforms.len()))
+                .map(|(app, platforms)| (app.as_str(), platforms.len()))
                 .collect::<Vec<_>>(),
             vec![("t1", 2), ("t2", 1)]
         );
     }
 
     #[test]
-    fn tenants_and_platforms_are_kept_apart() {
+    fn apps_and_platforms_are_kept_apart() {
         let mut counts = ConnectionBuildCounts::default();
         counts.opened("t1", "web", 5);
         counts.opened("t1", "android", 7);
         counts.opened("t2", "web", 9);
-        let tenant = counts.tenant("t1");
+        let app = counts.app("t1");
         assert_eq!(
-            tenant,
+            app,
             vec![
                 PlatformBuildDistribution {
                     platform: "android".to_string(),

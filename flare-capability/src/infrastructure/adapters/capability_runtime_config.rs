@@ -12,7 +12,7 @@ pub struct CapabilityRuntimeConfig {
     pub max_payload_json_bytes: usize,
     /// 单次 `Dispatch` 端到端超时。
     pub dispatch_timeout: Duration,
-    /// 每 `(tenant_id, user_id)` 每分钟最多 `Dispatch` 次数；`None` 表示不限制。
+    /// 每 `(app_id, user_id)` 每分钟最多 `Dispatch` 次数；`None` 表示不限制。
     pub dispatch_max_per_minute: Option<u32>,
     /// 插件远程调用超时。
     pub plugin_call_timeout: Duration,

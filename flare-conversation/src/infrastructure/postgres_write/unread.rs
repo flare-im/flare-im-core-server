@@ -8,13 +8,13 @@ pub(super) async fn retract_message_unread(
     conversation_id: &str,
     server_msg_id: &str,
 ) -> Result<()> {
-    let tenant_id = required_tenant(ctx)?;
+    let app_id = required_app(ctx)?;
     if conversation_id.trim().is_empty() || server_msg_id.trim().is_empty() {
         return Ok(());
     }
     // 大群不物化未读（见 apply_message_event），没有可减的。
     if repo
-        .above_precise_unread_threshold(tenant_id, conversation_id)
+        .above_precise_unread_threshold(app_id, conversation_id)
         .await?
     {
         return Ok(());
@@ -27,7 +27,7 @@ pub(super) async fn retract_message_unread(
         WITH target AS (
             SELECT seq, sender_id
             FROM messages
-            WHERE tenant_id = $1 AND conversation_id = $2 AND server_id = $3
+            WHERE app_id = $1 AND conversation_id = $2 AND server_id = $3
             LIMIT 1
         ),
         recount AS (
@@ -39,7 +39,7 @@ pub(super) async fn retract_message_unread(
                            FROM (
                                SELECT 1
                                FROM messages m
-                               WHERE m.tenant_id = sp.tenant_id
+                               WHERE m.app_id = sp.app_id
                                  AND m.conversation_id = sp.conversation_id
                                  AND m.seq > GREATEST(
                                      COALESCE(sp.last_read_seq, 0),
@@ -56,10 +56,10 @@ pub(super) async fn retract_message_unread(
                        )
                    ) AS next_unread
             FROM conversation_participants sp
-            JOIN conversations c ON c.tenant_id = sp.tenant_id
+            JOIN conversations c ON c.app_id = sp.app_id
                 AND c.conversation_id = sp.conversation_id
             CROSS JOIN target
-            WHERE sp.tenant_id = $1
+            WHERE sp.app_id = $1
               AND sp.conversation_id = $2
               AND NOT COALESCE(sp.is_deleted, false)
               AND COALESCE(sp.unread_count, 0) > 0
@@ -71,13 +71,13 @@ pub(super) async fn retract_message_unread(
         SET unread_count = recount.next_unread,
             updated_at = CURRENT_TIMESTAMP
         FROM recount
-        WHERE sp.tenant_id = $1
+        WHERE sp.app_id = $1
           AND sp.conversation_id = $2
           AND sp.user_id = recount.user_id
           AND recount.next_unread < COALESCE(sp.unread_count, 0)
         "#,
     )
-    .bind(tenant_id)
+    .bind(app_id)
     .bind(conversation_id)
     .bind(server_msg_id)
     .bind(UNREAD_EXCLUDED_STATUSES.as_slice())
@@ -113,17 +113,17 @@ const MARK_AS_READ_SQL: &str = r#"
                 ) AS max_seq
             FROM conversation_participants sp
             LEFT JOIN conversations c
-                ON c.tenant_id = sp.tenant_id
+                ON c.app_id = sp.app_id
                AND c.conversation_id = sp.conversation_id
             LEFT JOIN LATERAL (
                 SELECT m.seq AS max_seq
                 FROM messages m
-                WHERE m.tenant_id = sp.tenant_id
+                WHERE m.app_id = sp.app_id
                   AND m.conversation_id = sp.conversation_id
                 ORDER BY m.seq DESC
                 LIMIT 1
             ) mx ON TRUE
-            WHERE sp.tenant_id = $2
+            WHERE sp.app_id = $2
               AND sp.conversation_id = $3
               AND sp.user_id = $4
         ),
@@ -152,7 +152,7 @@ const MARK_AS_READ_SQL: &str = r#"
                     target.prev_unread_count - COALESCE((
                         SELECT COUNT(1)::INT
                         FROM messages m
-                        WHERE m.tenant_id = $2
+                        WHERE m.app_id = $2
                           AND m.conversation_id = $3
                           AND m.seq > GREATEST(target.prev_read_seq, target.list_floor_seq)
                           AND m.seq <= target.next_read_seq
@@ -164,7 +164,7 @@ const MARK_AS_READ_SQL: &str = r#"
             END,
             updated_at = CURRENT_TIMESTAMP
         FROM target
-        WHERE sp.tenant_id = $2
+        WHERE sp.app_id = $2
           AND sp.conversation_id = $3
           AND sp.user_id = $4
         RETURNING
@@ -181,12 +181,12 @@ pub(super) async fn mark_as_read(
     conversation_id: &str,
     seq: i64,
 ) -> Result<()> {
-    let tenant_id = required_tenant(ctx)?;
+    let app_id = required_app(ctx)?;
     let user_id = require_user_id(ctx)?;
     // 更新 conversation_participants 的 last_read_seq 和 unread_count（init_v2 列名）
     let updated = sqlx::query(MARK_AS_READ_SQL)
         .bind(seq)
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(conversation_id)
         .bind(&user_id)
         .bind(UNREAD_EXCLUDED_STATUSES.as_slice())
@@ -231,7 +231,7 @@ pub(super) async fn apply_message_event(
     seq: i64,
     status: i32,
 ) -> Result<()> {
-    let tenant_id = required_tenant(ctx)?;
+    let app_id = required_app(ctx)?;
 
     // 步骤 1：推进会话 last_message_seq(PK 定位,O(1)),始终执行。
     // 未读是派生量,不与 seq 推进强绑事务;seq 推进是消息顺序的关键,单独保证。
@@ -240,11 +240,11 @@ pub(super) async fn apply_message_event(
         UPDATE conversations
         SET last_message_seq = GREATEST(COALESCE(last_message_seq, 0), $1),
             updated_at = CURRENT_TIMESTAMP
-        WHERE tenant_id = $2 AND conversation_id = $3
+        WHERE app_id = $2 AND conversation_id = $3
         "#,
     )
     .bind(seq)
-    .bind(tenant_id)
+    .bind(app_id)
     .bind(conversation_id)
     .execute(&*repo.pool)
     .await
@@ -259,7 +259,7 @@ pub(super) async fn apply_message_event(
     // 步骤 2：大群短路判定(见 above_precise_unread_threshold):发送热路径不物化
     // per-member 未读,交由读时计算(见 get_unread_count / 客户端会话列表)。
     if repo
-        .above_precise_unread_threshold(tenant_id, conversation_id)
+        .above_precise_unread_threshold(app_id, conversation_id)
         .await?
     {
         return Ok(());
@@ -286,15 +286,15 @@ pub(super) async fn apply_message_event(
             END,
             updated_at = CURRENT_TIMESTAMP
         FROM conversations c
-        WHERE sp.tenant_id = $2
+        WHERE sp.app_id = $2
           AND sp.conversation_id = $3
-          AND c.tenant_id = sp.tenant_id
+          AND c.app_id = sp.app_id
           AND c.conversation_id = sp.conversation_id
           AND NOT COALESCE(sp.is_deleted, false)
         "#,
     )
     .bind(seq)
-    .bind(tenant_id)
+    .bind(app_id)
     .bind(conversation_id)
     .bind(sender_id)
     .bind(status)
@@ -319,7 +319,7 @@ impl PostgresConversationRepository {
     /// 每个成员的未读。阈值为 0 时不分大小群。
     async fn above_precise_unread_threshold(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
     ) -> Result<bool> {
         let precise_unread_threshold = self.settings.large_conversation_precise_unread_threshold;
@@ -332,14 +332,14 @@ impl PostgresConversationRepository {
             FROM (
                 SELECT 1
                 FROM conversation_participants
-                WHERE tenant_id = $1
+                WHERE app_id = $1
                   AND conversation_id = $2
                   AND NOT COALESCE(is_deleted, false)
                 LIMIT $3
             ) capped
             "#,
         )
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(conversation_id)
         .bind(i64::from(precise_unread_threshold) + 1)
         .fetch_one(&*self.pool)

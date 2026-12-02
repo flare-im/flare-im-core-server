@@ -1,4 +1,4 @@
-//! The `flare.usage.window.v1` event: what one instance counted for one tenant in one window.
+//! The `flare.usage.window.v1` event: what one instance counted for one app in one window.
 
 use std::collections::BTreeMap;
 
@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::SUBJECT_PREFIX;
-use crate::recorder::TenantWindow;
+use crate::recorder::AppWindow;
 
 /// Event name in the `event` field; the stream also carries `flare.usage.snapshot.v1`.
 pub const WINDOW_EVENT: &str = "flare.usage.window.v1";
@@ -24,7 +24,7 @@ pub struct UsageEvent {
     pub producer: String,
     /// Process run of the producer; unique per start.
     pub instance: String,
-    /// IM tenant (application) id.
+    /// IM app (application) id.
     pub app: String,
     /// Window start, Unix milliseconds, aligned to `window_secs`.
     pub window_start_ms: i64,
@@ -70,12 +70,12 @@ pub(crate) struct Origin<'a> {
     pub(crate) window_secs: u64,
 }
 
-/// The events of one tenant window: part 0 carries the meters and the first batch of active
+/// The events of one app window: part 0 carries the meters and the first batch of active
 /// users, further parts the remaining batches (one day per part).
-pub(crate) fn tenant_events(
+pub(crate) fn app_events(
     origin: &Origin<'_>,
     app: &str,
-    window: TenantWindow,
+    window: AppWindow,
 ) -> Vec<UsageEvent> {
     let meters: Vec<MeterEntry> = window
         .meters
@@ -159,12 +159,12 @@ impl UsageEvent {
     }
 }
 
-/// Stable 64-bit hash of a user within a tenant: the first eight bytes of
-/// `SHA-256(tenant || 0x1f || user_id)`. The same user hashes alike on every instance, so the
+/// Stable 64-bit hash of a user within an app: the first eight bytes of
+/// `SHA-256(app || 0x1f || user_id)`. The same user hashes alike on every instance, so the
 /// consumer can count distinct users without receiving user ids.
-pub fn user_hash(tenant: &str, user_id: &str) -> u64 {
+pub fn user_hash(app: &str, user_id: &str) -> u64 {
     let mut hasher = Sha256::new();
-    hasher.update(tenant.as_bytes());
+    hasher.update(app.as_bytes());
     hasher.update([0x1f]);
     hasher.update(user_id.as_bytes());
     let digest = hasher.finalize();
@@ -207,7 +207,7 @@ mod tests {
 
     #[test]
     fn the_window_event_has_the_documented_shape() {
-        let window = TenantWindow {
+        let window = AppWindow {
             meters: vec![MeterReading {
                 meter: "messages.accepted",
                 dims: vec![("category", "normal")],
@@ -215,7 +215,7 @@ mod tests {
             }],
             active_users: BTreeMap::from([(20251011, vec![0xab, user_hash("acme", "u1")])]),
         };
-        let events = tenant_events(&origin(), "acme", window);
+        let events = app_events(&origin(), "acme", window);
         assert_eq!(events.len(), 1);
         let json: serde_json::Value = serde_json::to_value(&events[0]).unwrap();
         let mut keys: Vec<_> = json.as_object().unwrap().keys().cloned().collect();
@@ -254,11 +254,11 @@ mod tests {
     #[test]
     fn large_active_user_batches_continue_in_numbered_parts_per_day() {
         let hashes: Vec<u64> = (0..(MAX_USER_HASHES_PER_EVENT as u64 + 1)).collect();
-        let window = TenantWindow {
+        let window = AppWindow {
             meters: Vec::new(),
             active_users: BTreeMap::from([(20251010, vec![1]), (20251011, hashes)]),
         };
-        let events = tenant_events(&origin(), "acme", window);
+        let events = app_events(&origin(), "acme", window);
         let parts: Vec<_> = events
             .iter()
             .map(|event| {
@@ -279,7 +279,7 @@ mod tests {
     }
 
     #[test]
-    fn user_hashes_are_stable_and_scoped_by_tenant() {
+    fn user_hashes_are_stable_and_scoped_by_app() {
         assert_eq!(user_hash("acme", "u1"), user_hash("acme", "u1"));
         assert_ne!(user_hash("acme", "u1"), user_hash("beta", "u1"));
         // The separator keeps ("ab", "c") and ("a", "bc") apart.

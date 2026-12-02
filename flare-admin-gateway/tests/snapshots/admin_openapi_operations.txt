@@ -3,7 +3,7 @@ DELETE /api/v1/admin/platform/hooks/{hook_id}
 GET /api/v1/admin/auth/check
 GET /api/v1/admin/capabilities
 GET /api/v1/admin/capabilities/catalog
-GET /api/v1/admin/capabilities/tenant
+GET /api/v1/admin/capabilities/app
 GET /api/v1/admin/conversations
 GET /api/v1/admin/conversations/{conversation_id}
 GET /api/v1/admin/conversations/{conversation_id}/participants
@@ -34,7 +34,7 @@ GET /api/v1/admin/platform/plugin-registry/versions/{plugin_id}/{version}
 GET /api/v1/admin/plugin-registry/bindings/{binding_id}/config
 GET /api/v1/admin/plugin-registry/status
 GET /api/v1/admin/plugins
-GET /api/v1/admin/tenant/runtime
+GET /api/v1/admin/app/runtime
 GET /api/v1/admin/users/{user_id}/devices
 GET /api/v1/admin/users/{user_id}/presence
 GET /api/v1/admin/users/{user_id}/push-traces
@@ -56,10 +56,10 @@ POST /api/v1/admin/platform/plugin-registry/versions
 POST /api/v1/admin/plugin-admin/{plugin_id}/{permission}/dispatch
 POST /api/v1/admin/plugin-admin/{plugin_id}/{permission}/query
 POST /api/v1/admin/plugin-registry/dev
-POST /api/v1/admin/tenant/kick-all
+POST /api/v1/admin/app/kick-all
 POST /api/v1/admin/users/{user_id}/devices/{device_id}/kick
 POST /api/v1/admin/users/{user_id}/kick
-PUT /api/v1/admin/capabilities/tenant/{capability_id}
+PUT /api/v1/admin/capabilities/app/{capability_id}
 PUT /api/v1/admin/hooks/{hook_id}
 PUT /api/v1/admin/hooks/{hook_id}/status
 PUT /api/v1/admin/platform/hooks/{hook_id}

@@ -4,11 +4,11 @@
 use crate::domain::aggregate::{
     BurnScheduledPayload, BurnedPayload, DeletePayload, EditPayload, Event, EventPayload,
     EventType, HardDeletedPayload, MarkPayload, PinPayload, PluginStatePayload, ReactionPayload,
-    ReadPayload, RecallPayload, RequestContext, TenantContext, UnmarkPayload, UnpinPayload,
+    ReadPayload, RecallPayload, RequestContext, AppContext, UnmarkPayload, UnpinPayload,
 };
 use flare_im_core_contracts::Ctx;
-use flare_im_core_contracts::tenant::normalize_optional_tenant_id;
-use flare_im_core_contracts::tenant::normalize_tenant_id;
+use flare_im_core_contracts::app::normalize_optional_app_id;
+use flare_im_core_contracts::app::normalize_app_id;
 use flare_proto::common;
 use flare_proto::common::message_content::Content;
 use prost::Message as ProstMessage;
@@ -16,12 +16,12 @@ use prost::Message as ProstMessage;
 /// 统一从 flare-im-core 重导出，供本 crate 其他处使用
 pub use flare_im_core_contracts::message::{message_from_proto, message_to_proto};
 
-/// 从 proto Event 转为领域 Event（common::Event 无 tenant_id/operator_id，由 metadata 注入，此处填空）
+/// 从 proto Event 转为领域 Event（common::Event 无 app_id/operator_id，由 metadata 注入，此处填空）
 pub fn event_from_proto(p: &flare_proto::common::Event) -> Event {
     let r#type = event_type_from_i32(p.r#type);
     let payload = p.payload.as_ref().and_then(event_payload_from_proto);
     Event {
-        tenant_id: String::new(),
+        app_id: String::new(),
         conversation_id: p.conversation_id.clone(),
         seq: p.conversation_seq,
         r#type,
@@ -33,17 +33,17 @@ pub fn event_from_proto(p: &flare_proto::common::Event) -> Event {
     }
 }
 
-/// 操作事件的消息头里没有租户：拒绝落库，由消费者投死信（不再按租户 `"0"` 写）。
-pub const OPERATION_EVENT_WITHOUT_TENANT: &str = "operation event without a tenant header";
+/// 操作事件的消息头里没有应用：拒绝落库，由消费者投死信（不再按应用 `"0"` 写）。
+pub const OPERATION_EVENT_WITHOUT_APP: &str = "operation event without an app header";
 
-/// 为 JetStream 消费到的操作事件补全 `tenant_id` / `operator_id`（common::Event 无此字段）。
+/// 为 JetStream 消费到的操作事件补全 `app_id` / `operator_id`（common::Event 无此字段）。
 ///
-/// 租户只取生产方按已验证上下文写的消息头（`ctx`）；取不到返回
-/// [`OPERATION_EVENT_WITHOUT_TENANT`]。显式的租户 `"0"` 照常处理。
+/// 应用只取生产方按已验证上下文写的消息头（`ctx`）；取不到返回
+/// [`OPERATION_EVENT_WITHOUT_APP`]。显式的应用 `"0"` 照常处理。
 pub fn enrich_operation_event_from_ctx(event: &mut Event, ctx: &Ctx) -> Result<(), &'static str> {
-    if event.tenant_id.trim().is_empty() {
-        event.tenant_id =
-            normalize_optional_tenant_id(ctx.tenant_id()).ok_or(OPERATION_EVENT_WITHOUT_TENANT)?;
+    if event.app_id.trim().is_empty() {
+        event.app_id =
+            normalize_optional_app_id(ctx.app_id()).ok_or(OPERATION_EVENT_WITHOUT_APP)?;
     }
     if event.operator_id.is_empty() {
         event.operator_id = ctx
@@ -56,7 +56,7 @@ pub fn enrich_operation_event_from_ctx(event: &mut Event, ctx: &Ctx) -> Result<(
     Ok(())
 }
 
-/// 从领域 Event 转为 proto Event（用于持久化；common::Event 无 tenant_id/operator_id，operator 由 metadata 注入）
+/// 从领域 Event 转为 proto Event（用于持久化；common::Event 无 app_id/operator_id，operator 由 metadata 注入）
 pub fn event_to_proto(e: &Event) -> flare_proto::common::Event {
     let payload = e.payload.as_ref().and_then(event_payload_to_proto);
     flare_proto::common::Event {
@@ -182,7 +182,7 @@ fn event_payload_from_proto(p: &flare_proto::common::event::Payload) -> Option<E
         P::RetentionScheduled(b) => burn_scheduled_payload_from_proto(b),
         P::RetentionExpired(b) => burned_payload_from_proto(b),
         P::RetentionPurged(b) => EventPayload::HardDeleted(HardDeletedPayload {
-            tenant_id: String::new(),
+            app_id: String::new(),
             conversation_id: b.conversation_id.clone(),
             message_id: b.server_msg_id.clone(),
             server_id: b.server_msg_id.clone(),
@@ -230,7 +230,7 @@ fn edit_payload_from_proto(e: &common::MessageEditEvent) -> EventPayload {
 
 fn burn_scheduled_payload_from_proto(b: &common::MessageRetentionScheduledEvent) -> EventPayload {
     EventPayload::BurnScheduled(BurnScheduledPayload {
-        tenant_id: String::new(),
+        app_id: String::new(),
         conversation_id: b.conversation_id.clone(),
         message_id: b.server_msg_id.clone(),
         server_id: b.server_msg_id.clone(),
@@ -247,7 +247,7 @@ fn burn_scheduled_payload_from_proto(b: &common::MessageRetentionScheduledEvent)
 
 fn burned_payload_from_proto(b: &common::MessageRetentionExpiredEvent) -> EventPayload {
     EventPayload::Burned(BurnedPayload {
-        tenant_id: String::new(),
+        app_id: String::new(),
         conversation_id: b.conversation_id.clone(),
         message_id: b.server_msg_id.clone(),
         server_id: b.server_msg_id.clone(),
@@ -428,18 +428,18 @@ pub fn request_context_from_request_id(request_id: Option<&str>) -> RequestConte
     }
 }
 
-/// 从 tenant_id 构建领域 TenantContext（与 flare_im_server_runtime Context 对齐，无 proto 依赖）
-pub fn tenant_context_from_tenant_id(tenant_id: Option<&str>) -> TenantContext {
-    TenantContext {
-        tenant_id: tenant_id.map(normalize_tenant_id).unwrap_or_default(),
+/// 从 app_id 构建领域 AppContext（与 flare_im_server_runtime Context 对齐，无 proto 依赖）
+pub fn app_context_from_app_id(app_id: Option<&str>) -> AppContext {
+    AppContext {
+        app_id: app_id.map(normalize_app_id).unwrap_or_default(),
         user_id: None,
     }
 }
 
 /// 从 common.Message 构建应用层命令（envelope 在 extra：__sync、__tags、metadata）
 ///
-/// 不从消息体确定租户：`attributes` 是发送方提交、PreSend Hook 可整体改写的数据，其中的
-/// `tenant_id`/`x-tenant-id` 不是租户来源。`tenant` 留空，由消费者按消息头填（见
+/// 不从消息体确定应用：`attributes` 是发送方提交、PreSend Hook 可整体改写的数据，其中的
+/// `app_id`/`x-app-id` 不是应用来源。`app` 留空，由消费者按消息头填（见
 /// `MessageCreatedHandler`）。
 pub fn message_command_from_proto(
     msg: flare_proto::common::Message,
@@ -455,7 +455,7 @@ pub fn message_command_from_proto(
         message,
         sync: payload.sync,
         context: None,
-        tenant: None,
+        app: None,
         tags: payload.tags,
         metadata: payload.metadata,
     }
@@ -476,51 +476,51 @@ mod tests {
         })
     }
 
-    /// 操作事件的租户只取消息头；缺失时拒绝，不再记作租户 "0"（W11-T）。
+    /// 操作事件的应用只取消息头；缺失时拒绝，不再记作应用 "0"（W11-T）。
     #[test]
-    fn operation_event_tenant_comes_from_the_header_context_only() {
+    fn operation_event_app_comes_from_the_header_context_only() {
         let mut event = operation_event();
-        let ctx: Ctx = Arc::new(Context::with_request_id("req").with_tenant_id("tenant-a"));
-        enrich_operation_event_from_ctx(&mut event, &ctx).expect("tenant present");
-        assert_eq!(event.tenant_id, "tenant-a");
+        let ctx: Ctx = Arc::new(Context::with_request_id("req").with_app_id("app-a"));
+        enrich_operation_event_from_ctx(&mut event, &ctx).expect("app present");
+        assert_eq!(event.app_id, "app-a");
 
         let mut zero = operation_event();
-        let ctx: Ctx = Arc::new(Context::with_request_id("req").with_tenant_id("0"));
-        enrich_operation_event_from_ctx(&mut zero, &ctx).expect("explicit tenant 0");
-        assert_eq!(zero.tenant_id, "0");
+        let ctx: Ctx = Arc::new(Context::with_request_id("req").with_app_id("0"));
+        enrich_operation_event_from_ctx(&mut zero, &ctx).expect("explicit app 0");
+        assert_eq!(zero.app_id, "0");
 
         for ctx in [
             Arc::new(Context::with_request_id("req")),
-            Arc::new(Context::with_request_id("req").with_tenant_id(" ")),
+            Arc::new(Context::with_request_id("req").with_app_id(" ")),
         ] {
             let mut event = operation_event();
             assert_eq!(
                 enrich_operation_event_from_ctx(&mut event, &ctx),
-                Err(OPERATION_EVENT_WITHOUT_TENANT)
+                Err(OPERATION_EVENT_WITHOUT_APP)
             );
-            assert!(event.tenant_id.is_empty());
+            assert!(event.app_id.is_empty());
         }
     }
 
     #[test]
-    fn message_attributes_never_set_the_command_tenant() {
+    fn message_attributes_never_set_the_command_app() {
         let msg = flare_proto::common::Message {
             server_id: "msg-a".to_string(),
             conversation_id: "conv-a".to_string(),
             attributes: [
-                ("tenant_id".to_string(), "tenant-b".to_string()),
-                ("x-tenant-id".to_string(), "tenant-c".to_string()),
+                ("app_id".to_string(), "app-b".to_string()),
+                ("x-app-id".to_string(), "app-c".to_string()),
             ]
             .into_iter()
             .collect(),
             ..Default::default()
         };
-        assert!(message_command_from_proto(msg).tenant.is_none());
+        assert!(message_command_from_proto(msg).app.is_none());
     }
 
     fn typed_event(r#type: EventType) -> Event {
         Event {
-            tenant_id: "tenant-a".to_string(),
+            app_id: "app-a".to_string(),
             conversation_id: "conv-a".to_string(),
             seq: 9,
             r#type,

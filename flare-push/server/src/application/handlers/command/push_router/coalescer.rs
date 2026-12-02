@@ -4,14 +4,14 @@ use super::*;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(super) struct ConversationPingCoalesceKey {
-    pub(super) tenant_id: String,
+    pub(super) app_id: String,
     pub(super) conversation_id: String,
 }
 
 impl ConversationPingCoalesceKey {
-    pub(super) fn new(tenant_id: impl Into<String>, conversation_id: impl Into<String>) -> Self {
+    pub(super) fn new(app_id: impl Into<String>, conversation_id: impl Into<String>) -> Self {
         Self {
-            tenant_id: tenant_id.into(),
+            app_id: app_id.into(),
             conversation_id: conversation_id.into(),
         }
     }

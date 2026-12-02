@@ -582,7 +582,7 @@ mod tests {
         // 自定义字段必须与 aps 平级，嵌进 aps 里客户端读不到；数字保持数字。
         let mut expected = json!({
             "uid": "u1",
-            "tenant_id": "t1",
+            "app_id": "t1",
             "conversation_id": "c1",
             "message_id": "m1",
             "seq": 42,

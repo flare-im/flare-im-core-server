@@ -180,7 +180,7 @@ async fn check(pool: Arc<PgPool>, root: PathBuf) {
     assert_eq!(result.file_id, session.file_id);
     assert!(result.url.is_empty() && result.cdn_url.is_empty());
     let asset = store
-        .load_metadata(&Context::root().with_tenant_id("app-a"), &session.file_id)
+        .load_metadata(&Context::root().with_app_id("app-a"), &session.file_id)
         .await
         .unwrap()
         .unwrap();

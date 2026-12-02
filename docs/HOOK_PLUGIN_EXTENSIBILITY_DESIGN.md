@@ -21,7 +21,7 @@ Two configuration sources feed the chain, which runs application, platform, then
 
 Runtime controls:
 
-- tenant allowlist
+- app allowlist
 - message type allowlist
 - total pre-send budget, shared by the steps of the chain
 - per-hook timeout, required flag and selector

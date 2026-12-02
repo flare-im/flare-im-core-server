@@ -125,7 +125,7 @@ async fn sensitive_reads_and_writes_are_audited_other_reads_are_not() {
         assert_eq!(field(event, "access"), "read", "{path}");
         assert_eq!(field(event, "route"), route, "{path}");
         assert_eq!(field(event, "actor_id"), EMPLOYEE, "{path}");
-        assert_eq!(field(event, "tenant_id"), TENANT, "{path}");
+        assert_eq!(field(event, "app_id"), APP, "{path}");
         assert_eq!(field(event, "target"), target, "{path}");
         assert_eq!(field(event, "request_id"), "req-read-1", "{path}");
         assert_eq!(field(event, "audit_reason"), "ticket-9", "{path}");
@@ -147,9 +147,9 @@ async fn sensitive_reads_and_writes_are_audited_other_reads_are_not() {
     for path in [
         "/api/v1/admin/conversations",
         "/api/v1/admin/conversations/c1",
-        "/api/v1/admin/tenant/runtime",
+        "/api/v1/admin/app/runtime",
         "/api/v1/admin/capabilities/catalog",
-        "/api/v1/admin/capabilities/tenant",
+        "/api/v1/admin/capabilities/app",
         "/api/v1/admin/plugins",
         "/api/v1/admin/hooks",
         "/api/v1/admin/hooks/7",
@@ -240,9 +240,9 @@ async fn sensitive_reads_and_writes_are_audited_other_reads_are_not() {
     let capability_writes = [
         (
             "PUT",
-            "/api/v1/admin/capabilities/tenant/example.poll",
+            "/api/v1/admin/capabilities/app/example.poll",
             Some(r#"{"enabled":false}"#),
-            "capabilities.tenant_switch",
+            "capabilities.app_switch",
             "example.poll",
         ),
         (
@@ -281,7 +281,7 @@ async fn sensitive_reads_and_writes_are_audited_other_reads_are_not() {
         assert_eq!(field(&events[0], "route"), route, "{path}");
         assert_eq!(field(&events[0], "target"), target, "{path}");
         assert_eq!(field(&events[0], "actor_id"), EMPLOYEE, "{path}");
-        assert_eq!(field(&events[0], "tenant_id"), TENANT, "{path}");
+        assert_eq!(field(&events[0], "app_id"), APP, "{path}");
     }
 
     // 媒资写同样记一条；媒资读不记。被网关拒绝的写（dry_run）不记。
@@ -291,7 +291,7 @@ async fn sensitive_reads_and_writes_are_audited_other_reads_are_not() {
             CLEANUP,
             cleanup_body(10),
             "medias.cleanup_orphaned_assets",
-            TENANT,
+            APP,
         ),
         (OBJECT_ACL, acl_body("f-1"), "medias.object_acl", "f-1"),
     ];
@@ -307,7 +307,7 @@ async fn sensitive_reads_and_writes_are_audited_other_reads_are_not() {
         assert_eq!(field(&events[0], "access"), "write", "{path}");
         assert_eq!(field(&events[0], "route"), route, "{path}");
         assert_eq!(field(&events[0], "actor_id"), EMPLOYEE, "{path}");
-        assert_eq!(field(&events[0], "tenant_id"), TENANT, "{path}");
+        assert_eq!(field(&events[0], "app_id"), APP, "{path}");
         assert_eq!(field(&events[0], "target"), target, "{path}");
     }
     for path in [

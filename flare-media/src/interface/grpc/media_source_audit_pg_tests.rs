@@ -78,7 +78,7 @@ fn request(app: &str, permission: &str, dry_run: bool) -> Request<CleanupOrphane
     flare_im_server_runtime::set_signed_context_token(&mut request, &token).unwrap();
     request
         .metadata_mut()
-        .insert("x-tenant-id", "spoofed-other-app".parse().unwrap());
+        .insert("x-app-id", "spoofed-other-app".parse().unwrap());
     request
         .metadata_mut()
         .insert("x-user-id", "spoofed-owner".parse().unwrap());
@@ -172,7 +172,7 @@ async fn seed(
         .unwrap();
     store
         .save_metadata(
-            &Context::root().with_tenant_id(app),
+            &Context::root().with_app_id(app),
             &MediaFileMetadata {
                 owner_id: Some("user".into()),
                 file_id: id.into(),
@@ -207,7 +207,7 @@ async fn effects(pool: &PgPool) -> Vec<Value> {
 }
 async fn present(store: &PostgresMetadataStore, app: &str, id: &str) -> bool {
     store
-        .load_metadata(&Context::root().with_tenant_id(app), id)
+        .load_metadata(&Context::root().with_app_id(app), id)
         .await
         .unwrap()
         .is_some()
@@ -317,7 +317,7 @@ async fn check_cleanup(pool: Arc<PgPool>, root: PathBuf) {
         .unwrap()
         .unwrap();
     drop(claim);
-    tokio::time::timeout(Duration::from_secs(1), sqlx::query("SELECT file_id FROM media_assets WHERE tenant_id='app-a' AND file_id='first' FOR UPDATE").fetch_one(&*pool)).await.unwrap().unwrap();
+    tokio::time::timeout(Duration::from_secs(1), sqlx::query("SELECT file_id FROM media_assets WHERE app_id='app-a' AND file_id='first' FOR UPDATE").fetch_one(&*pool)).await.unwrap().unwrap();
     assert!(effects(&pool).await.is_empty());
 
     let response = client
@@ -437,7 +437,7 @@ async fn application_media_ownership_and_source_audit_commit_atomically() {
         assert_eq!(saved.owner_kind, MediaOwnerKind::Application);
         assert_eq!(saved.owner_id.as_deref(), Some("app-a"));
         assert_eq!(saved.purpose, MediaPurpose::Avatar);
-        assert!(store.load_metadata(&Context::root().with_tenant_id("app-b"), &asset.file_id).await.unwrap().is_none());
+        assert!(store.load_metadata(&Context::root().with_app_id("app-b"), &asset.file_id).await.unwrap().is_none());
         assert_eq!(effects(&pool).await.len(), 1);
         // A failed audit tail rolls back the metadata INSERT in the same transaction.
         sqlx::query("ALTER TABLE core_audit_outbox ADD CONSTRAINT reject_image_audit CHECK (false) NOT VALID").execute(&*pool).await.unwrap();

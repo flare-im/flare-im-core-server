@@ -1,6 +1,6 @@
 use super::*;
 use crate::domain::AdminImageUploadPolicy;
-use crate::domain::aggregate::{require_tenant, staff_actor};
+use crate::domain::aggregate::{require_app, staff_actor};
 use flare_im_server_runtime::{SignedActorType, VerifiedContext};
 
 impl MediaService {
@@ -9,7 +9,7 @@ impl MediaService {
         ctx: &Context,
         purpose: MediaPurpose,
     ) -> Result<AdminImageUploadPolicy> {
-        require_tenant(ctx)?;
+        require_app(ctx)?;
         staff_actor(
             ctx,
             flare_im_server_runtime::auth::core_admin::permission::MEDIAS_WRITE,
@@ -87,13 +87,13 @@ impl MediaService {
     }
 
     fn require_application_validator(&self, ctx: &Context) -> Result<()> {
-        let tenant = require_tenant(ctx)?;
+        let app = require_app(ctx)?;
         let valid = ctx
             .get_data::<VerifiedContext>()
             .and_then(VerifiedContext::claims)
             .is_some_and(|claims| {
                 claims.actor_type == SignedActorType::Service
-                    && claims.tenant_id == tenant
+                    && claims.app_id == app
                     && self
                         .config
                         .application_media_validators
@@ -124,7 +124,7 @@ impl MediaService {
         }
         let metadata = self.load_scoped_metadata(ctx, file_id).await?;
         if metadata.owner_kind != MediaOwnerKind::Application
-            || metadata.owner_id.as_deref() != ctx.tenant_id()
+            || metadata.owner_id.as_deref() != ctx.app_id()
             || metadata.purpose != purpose
             || metadata.status != MediaAssetStatus::Active
         {

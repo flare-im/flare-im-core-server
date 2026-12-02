@@ -2,8 +2,8 @@
 //! [`DeviceHandoffReporter`] → `ReportDeviceHandoff`（网关失联交接），
 //! [`PushBindingRevoker`] → `RevokeDeviceBindings`（服务端有意结束会话时吊销推送绑定）。
 //!
-//! 每次调用带一枚本 Cell 现签的 Service 上下文：主体是 Online 自己，租户是这次调用所属的租户。
-//! Push Proxy 对这两个 RPC 只收内部工作负载的已验证身份，并把调用限定在签名租户内。
+//! 每次调用带一枚本 Cell 现签的 Service 上下文：主体是 Online 自己，应用是这次调用所属的应用。
+//! Push Proxy 对这两个 RPC 只收内部工作负载的已验证身份，并把调用限定在签名应用内。
 //! 静态地址的通道取自 service-kit 的通道缓存（建连有上限、HTTP/2 探活），两个端口共用；调用遇到
 //! 传输层失败时丢弃，下一次调用重新解析、新建连接。
 
@@ -66,14 +66,14 @@ impl GrpcPushProxyClient {
         })
     }
 
-    /// Online 自己的 Service 上下文，限定在这次调用所属的租户。
-    fn context_token(&self, tenant_id: &str) -> Result<String> {
+    /// Online 自己的 Service 上下文，限定在这次调用所属的应用。
+    fn context_token(&self, app_id: &str) -> Result<String> {
         self.signer
             .sign(
                 &SignedContextIdentity::new(
                     SignedActorType::Service,
                     SIGNALING_ONLINE,
-                    tenant_id,
+                    app_id,
                     uuid::Uuid::new_v4().to_string(),
                 )
                 .with_credential_id(PUSH_PROXY_CREDENTIAL_ID),
@@ -82,8 +82,8 @@ impl GrpcPushProxyClient {
     }
 
     /// 带签名上下文的请求。
-    fn signed_request<T>(&self, tenant_id: &str, payload: T) -> Result<tonic::Request<T>> {
-        let token = self.context_token(tenant_id)?;
+    fn signed_request<T>(&self, app_id: &str, payload: T) -> Result<tonic::Request<T>> {
+        let token = self.context_token(app_id)?;
         let mut request = tonic::Request::new(payload);
         set_signed_context_token(&mut request, &token)
             .map_err(|status| unavailable("push proxy context could not be attached", status))?;
@@ -109,7 +109,7 @@ impl GrpcPushProxyClient {
 /// `connection_id` 是被清扫的会话 ID。
 fn device_handoff(handoff: &GatewayLostHandoff) -> DeviceHandoff {
     DeviceHandoff {
-        tenant_id: handoff.tenant_id.clone(),
+        app_id: handoff.app_id.clone(),
         user_id: handoff.user_id.clone(),
         device_id: handoff.device_id.clone(),
         connection_id: handoff.session_id.clone(),
@@ -145,7 +145,7 @@ fn revocation_request(revocation: &BindingRevocation) -> Result<RevokeDeviceBind
         None => String::new(),
     };
     Ok(RevokeDeviceBindingsRequest {
-        tenant_id: revocation.tenant_id.clone(),
+        app_id: revocation.app_id.clone(),
         user_id: revocation.user_id.clone(),
         device_id,
         reason: revocation.reason.as_str().to_string(),
@@ -162,7 +162,7 @@ fn unavailable(reason: &str, error: impl std::fmt::Display) -> FlareError {
 impl DeviceHandoffReporter for GrpcPushProxyClient {
     async fn report(&self, handoff: &GatewayLostHandoff) -> Result<()> {
         let request = self.signed_request(
-            &handoff.tenant_id,
+            &handoff.app_id,
             ReportDeviceHandoffRequest {
                 handoff: Some(device_handoff(handoff)),
             },
@@ -186,7 +186,7 @@ impl DeviceHandoffReporter for GrpcPushProxyClient {
 impl PushBindingRevoker for GrpcPushProxyClient {
     async fn revoke(&self, revocation: &BindingRevocation) -> Result<u32> {
         let request =
-            self.signed_request(&revocation.tenant_id, revocation_request(revocation)?)?;
+            self.signed_request(&revocation.app_id, revocation_request(revocation)?)?;
         let channel = self.channel().await?;
         match PushServiceClient::new(channel)
             .revoke_device_bindings(request)
@@ -223,7 +223,7 @@ mod tests {
 
     fn handoff() -> GatewayLostHandoff {
         GatewayLostHandoff {
-            tenant_id: "tenant-a".to_string(),
+            app_id: "app-a".to_string(),
             user_id: "alice".to_string(),
             device_id: "phone".to_string(),
             session_id: "7c0a3f0e-5b1d-4a55-9c57-2f1f6f3f8a10".to_string(),
@@ -243,7 +243,7 @@ mod tests {
     #[test]
     fn a_gateway_lost_handoff_maps_onto_the_wire_record() {
         let wire = device_handoff(&handoff());
-        assert_eq!(wire.tenant_id, "tenant-a");
+        assert_eq!(wire.app_id, "app-a");
         assert_eq!(wire.user_id, "alice");
         assert_eq!(wire.device_id, "phone");
         assert_eq!(wire.connection_id, "7c0a3f0e-5b1d-4a55-9c57-2f1f6f3f8a10");
@@ -262,21 +262,21 @@ mod tests {
     #[test]
     fn a_binding_revocation_maps_onto_the_wire_request() {
         let one = revocation_request(&BindingRevocation::device(
-            "tenant-a",
+            "app-a",
             "alice",
             "phone",
             BindingRevocationReason::DeviceReplaced,
             DECIDED_AT_MS,
         ))
         .unwrap();
-        assert_eq!(one.tenant_id, "tenant-a");
+        assert_eq!(one.app_id, "app-a");
         assert_eq!(one.user_id, "alice");
         assert_eq!(one.device_id, "phone");
         assert_eq!(one.reason, "device_replaced");
         assert_eq!(one.registered_before, DECIDED_AT_MS);
 
         let all = revocation_request(&BindingRevocation::all_devices(
-            "tenant-a",
+            "app-a",
             "alice",
             BindingRevocationReason::IdentityRevoked,
             DECIDED_AT_MS + 1,
@@ -292,7 +292,7 @@ mod tests {
     fn a_device_revocation_without_a_device_id_is_never_widened_to_all_devices() {
         for device_id in ["", "  "] {
             let error = revocation_request(&BindingRevocation::device(
-                "tenant-a",
+                "app-a",
                 "alice",
                 device_id,
                 BindingRevocationReason::Kicked,
@@ -309,7 +309,7 @@ mod tests {
     fn a_revocation_without_the_event_time_is_not_sent() {
         for registered_before_ms in [0, -1] {
             let error = revocation_request(&BindingRevocation::device(
-                "tenant-a",
+                "app-a",
                 "alice",
                 "phone",
                 BindingRevocationReason::Kicked,
@@ -321,31 +321,31 @@ mod tests {
         }
     }
 
-    /// 调用带的是 Online 自己的 Service 身份，租户取自这次调用；每次现签，请求 ID 各不相同。
+    /// 调用带的是 Online 自己的 Service 身份，应用取自这次调用；每次现签，请求 ID 各不相同。
     #[test]
-    fn calls_are_signed_as_the_online_service_within_the_tenant() {
+    fn calls_are_signed_as_the_online_service_within_the_app() {
         let (signer, verifier) = keys();
         let client =
             GrpcPushProxyClient::new("http://127.0.0.1:50091", signer, Default::default()).unwrap();
 
         let first = verifier
-            .verify(&client.context_token("tenant-a").unwrap())
+            .verify(&client.context_token("app-a").unwrap())
             .unwrap();
         assert_eq!(first.actor_type, SignedActorType::Service);
         assert_eq!(first.actor_id, SIGNALING_ONLINE);
         assert_eq!(first.actor_id, "flare-signaling-online");
-        assert_eq!(first.tenant_id, "tenant-a");
+        assert_eq!(first.app_id, "app-a");
         assert_eq!(
             first.credential_id.as_deref(),
             Some(PUSH_PROXY_CREDENTIAL_ID)
         );
 
         let second = verifier
-            .verify(&client.context_token("tenant-b").unwrap())
+            .verify(&client.context_token("app-b").unwrap())
             .unwrap();
-        assert_eq!(second.tenant_id, "tenant-b");
+        assert_eq!(second.app_id, "app-b");
         assert_ne!(first.request_id, second.request_id);
-        // 租户为空签不出上下文：不会带着无租户的身份去调用。
+        // 应用为空签不出上下文：不会带着无应用的身份去调用。
         assert!(client.context_token("").is_err());
     }
 
@@ -393,7 +393,7 @@ mod tests {
         assert_eq!(error.code(), Some(ErrorCode::ServiceUnavailable));
 
         let revocation = BindingRevocation::device(
-            "tenant-a",
+            "app-a",
             "alice",
             "phone",
             BindingRevocationReason::Kicked,

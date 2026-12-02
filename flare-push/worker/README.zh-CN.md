@@ -33,7 +33,7 @@ FLARE_CORE_PUSH_WORKER_OFFLINE_PROVIDERS=apns,getui,fcm  # 只用于 mobile：�
 
 ## 配置
 
-厂商凭据按应用配置，放在格式为 `flare.mobile-push-applications/v2` 的凭据文档里（每个应用一条，按任务的租户查找），
+厂商凭据按应用配置，放在格式为 `flare.mobile-push-applications/v2` 的凭据文档里（每个应用一条，按任务的应用查找），
 来源二选一：
 
 | 来源 | 变量 | 说明 |
@@ -189,7 +189,7 @@ APNs 的 429 说的是某一个设备令牌，只有这条绑定等待、被攒�
 同一会话的通知共用一个 `collapse_key`（`apns-collapse-id`、个推的 `notify_id`，Android 的 FCM 则由端上平台模块按载荷里的
 `collapse_id` 覆盖自己的通知），刷屏的会话在通知栏始终只有一条。发给 Android 的 FCM 是纯数据消息，不带
 `android.collapse_key`：可折叠消息受 FCM 每台设备突发 20 条、每 3 分钟补 1 条的限制。三家下发给端上代码的
-键相同（蛇形）：`uid`、`tenant_id`、`conversation_id`、`message_id`、`seq`、`collapse_id`、`thread_id`、
+键相同（蛇形）：`uid`、`app_id`、`conversation_id`、`message_id`、`seq`、`collapse_id`、`thread_id`、
 `disposition`、`alert_class`、`count`、`badge`（知道时）、`title`/`body`（FCM 数据与个推透传）、`sound`，
 以及 `sender_id`、`sender_name`（正文里原样出现的发送者名字，没有时为空）与 `kind`（`direct`、`group`、`notice`），
 供端上换成本地显示名。发给声明了 `serviceExtension` 的绑定的 APNs 提示（`loud`、`digest`、`recall_replace`）

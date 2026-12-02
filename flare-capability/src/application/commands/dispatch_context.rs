@@ -14,7 +14,7 @@ pub(crate) fn dispatch_context(origin: VerifiedDispatchOrigin) -> Ctx {
     }
     Arc::new(
         Context::with_request_id(origin.request_id())
-            .with_tenant_id(origin.tenant_id())
+            .with_app_id(origin.app_id())
             .with_user_id(origin.actor_id())
             .with_actor(actor)
             .insert_data(origin),

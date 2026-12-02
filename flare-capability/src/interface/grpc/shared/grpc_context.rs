@@ -2,7 +2,7 @@
 //!
 //! 管理面鉴权不在这里：员工经 admin-gateway 转发的 Staff `x-flare-ctx` 由各 RPC 用
 //! `flare_im_core_service_kit::staff_context::require_staff` 按权限码复核（见 `capability/service.rs`
-//! 与 `capability_admin.rs`）；平台断言只剩租户投影的 worker（`tenant_projection.rs`）。
+//! 与 `capability_admin.rs`）；平台断言只剩应用投影的 worker（`app_projection.rs`）。
 
 use std::sync::Arc;
 

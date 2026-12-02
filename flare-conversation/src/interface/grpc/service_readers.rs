@@ -10,7 +10,7 @@
 //!   and only for the participant roster. Its actor id is the API key's service account, so it
 //!   cannot be listed in advance.
 //!
-//! Users and tenant administrators are not services and pass through to the handler's own checks.
+//! Users and app administrators are not services and pass through to the handler's own checks.
 
 use flare_im_core_contracts::service_names::is_core_service;
 use flare_im_core_service_kit::platform_send::{PLATFORM_API_KID, is_platform_conversation_reader};

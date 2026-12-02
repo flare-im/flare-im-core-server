@@ -31,7 +31,7 @@ pub enum EventType {
 /// 写侧领域事件
 #[derive(Debug, Clone)]
 pub struct Event {
-    pub tenant_id: String,
+    pub app_id: String,
     pub conversation_id: String,
     pub seq: u64,
     pub r#type: EventType,
@@ -141,7 +141,7 @@ pub struct UnmarkPayload {
 
 #[derive(Debug, Clone)]
 pub struct BurnScheduledPayload {
-    pub tenant_id: String,
+    pub app_id: String,
     pub conversation_id: String,
     pub message_id: String,
     pub server_id: String,
@@ -153,7 +153,7 @@ pub struct BurnScheduledPayload {
 
 #[derive(Debug, Clone)]
 pub struct BurnedPayload {
-    pub tenant_id: String,
+    pub app_id: String,
     pub conversation_id: String,
     pub message_id: String,
     pub server_id: String,
@@ -166,7 +166,7 @@ pub struct BurnedPayload {
 
 #[derive(Debug, Clone)]
 pub struct HardDeletedPayload {
-    pub tenant_id: String,
+    pub app_id: String,
     pub conversation_id: String,
     pub message_id: String,
     pub server_id: String,

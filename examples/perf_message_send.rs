@@ -9,7 +9,7 @@
 //! - `PERF_TOTAL`, default `1000`
 //! - `PERF_CONCURRENCY`, default `32`
 //! - `PERF_PAIRS`, default `64`
-//! - `PERF_TENANT_ID`, default `0`
+//! - `PERF_APP_ID`, default `0`
 //! - `PERF_PAYLOAD_BYTES`, default `64`
 //! - `PERF_METRICS_ENABLED`, default `true`
 //! - `PERF_METRICS_SETTLE_MS`, default `500`
@@ -43,7 +43,7 @@ struct Config {
     total: usize,
     concurrency: usize,
     pairs: usize,
-    tenant_id: String,
+    app_id: String,
     payload_bytes: usize,
     metrics_enabled: bool,
     metrics_settle_ms: u64,
@@ -194,7 +194,7 @@ impl Config {
             total: env_usize("PERF_TOTAL", 1000),
             concurrency: env_usize("PERF_CONCURRENCY", 32),
             pairs: env_usize("PERF_PAIRS", 64),
-            tenant_id: env_string("PERF_TENANT_ID", "0"),
+            app_id: env_string("PERF_APP_ID", "0"),
             payload_bytes: env_usize("PERF_PAYLOAD_BYTES", 64),
             metrics_enabled: env_bool("PERF_METRICS_ENABLED", true),
             metrics_settle_ms: env_u64("PERF_METRICS_SETTLE_MS", 500),
@@ -252,7 +252,7 @@ async fn send_one(
     };
 
     let ctx = Context::with_request_id(request_id)
-        .with_tenant_id(&config.tenant_id)
+        .with_app_id(&config.app_id)
         .with_user_id(&sender_id);
     let request = flare_im_server_runtime::request_with_context(
         SendMessageRequest {
@@ -469,10 +469,10 @@ fn print_metrics_delta(
             format!("storage_writer_histogram{{name=\"{}\"}}", key.name)
         });
         print_counter_delta(before, after, "messages_persisted_total", |key| {
-            let tenant = label_value(&key.labels, "tenant_id").unwrap_or("unknown");
+            let app = label_value(&key.labels, "app_id").unwrap_or("unknown");
             format!(
-                "storage_writer_counter{{name=\"{}\",tenant_id=\"{}\"}}",
-                key.name, tenant
+                "storage_writer_counter{{name=\"{}\",app_id=\"{}\"}}",
+                key.name, app
             )
         });
     }

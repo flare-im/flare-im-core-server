@@ -1,8 +1,8 @@
 //! PushAdminService gRPC：管理员按用户查推送决策链（Console → admin-gateway → Push Proxy）。
 //!
 //! 与 Online 的管理员只读入口同一种校验：只认 admin-gateway 原样转发的 Staff `x-flare-ctx`
-//! （网关 admin 分区签，`kid=gateway`），签名里的权限码必须是 `core:users:read`；租户只取自签名，
-//! 请求体不带租户。
+//! （网关 admin 分区签，`kid=gateway`），签名里的权限码必须是 `core:users:read`；应用只取自签名，
+//! 请求体不带应用。
 
 use std::sync::Arc;
 
@@ -107,17 +107,17 @@ impl PushAdminService for PushAdminHandler {
             .store
             .as_ref()
             .ok_or_else(|| Status::unavailable("push trace store unavailable"))?;
-        tracing::info!(actor_id = %staff.actor_id, tenant_id = %staff.tenant_id, request_id = %staff.request_id, "admin query_push_trace");
+        tracing::info!(actor_id = %staff.actor_id, app_id = %staff.app_id, request_id = %staff.request_id, "admin query_push_trace");
         let reads = match trace_key {
             Some(trace_key) => store
-                .trace(&staff.tenant_id, &req.user_id, &trace_key)
+                .trace(&staff.app_id, &req.user_id, &trace_key)
                 .await
                 .map_err(|error| Status::unavailable(error.to_string()))?
                 .into_iter()
                 .collect(),
             None => store
                 .recent(
-                    &staff.tenant_id,
+                    &staff.app_id,
                     &req.user_id,
                     trace_limit(req.limit) as usize,
                 )

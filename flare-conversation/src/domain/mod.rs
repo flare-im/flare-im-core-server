@@ -331,7 +331,7 @@ pub struct ConversationPolicy {
 
 #[derive(Clone, Debug)]
 pub struct Conversation {
-    pub tenant_id: String,
+    pub app_id: String,
     pub conversation_id: String,
     pub conversation_type: ConversationType,
     pub business_type: String,
@@ -392,7 +392,7 @@ pub fn keep_personal_settings_of(
 pub enum ConversationVisibility {
     Unspecified,
     Private,
-    Tenant,
+    App,
     Public,
 }
 
@@ -401,7 +401,7 @@ impl ConversationVisibility {
     pub fn from_code(value: i32) -> Self {
         match value {
             1 => Self::Private,
-            2 => Self::Tenant,
+            2 => Self::App,
             3 => Self::Public,
             _ => Self::Unspecified,
         }
@@ -412,7 +412,7 @@ impl ConversationVisibility {
         match self {
             Self::Unspecified => 0,
             Self::Private => 1,
-            Self::Tenant => 2,
+            Self::App => 2,
             Self::Public => 3,
         }
     }
@@ -421,7 +421,7 @@ impl ConversationVisibility {
         match self {
             ConversationVisibility::Unspecified => "unspecified",
             ConversationVisibility::Private => "private",
-            ConversationVisibility::Tenant => "tenant",
+            ConversationVisibility::App => "app",
             ConversationVisibility::Public => "public",
         }
     }
@@ -551,7 +551,7 @@ impl Default for ConversationDomainConfig {
     }
 }
 
-/// 管理员只读视图：一条会话（`participants` 恒为空）与它当前的有效成员数。租户由接口层从已验证的
+/// 管理员只读视图：一条会话（`participants` 恒为空）与它当前的有效成员数。应用由接口层从已验证的
 /// Staff 上下文取得，读取不要求调用者是会话成员。
 #[derive(Clone, Debug)]
 pub struct AdminConversation {

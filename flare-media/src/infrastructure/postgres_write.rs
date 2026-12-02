@@ -127,20 +127,20 @@ impl MediaMetadataStore for PostgresMetadataStore {
         file_id: &str,
         users: &[String],
     ) -> Result<()> {
-        let app = crate::domain::aggregate::require_tenant(ctx)?;
+        let app = crate::domain::aggregate::require_app(ctx)?;
         let work = async {
             let mut tx = self.pool.begin().await?;
             sqlx::query("SET LOCAL lock_timeout='2s'").execute(&mut *tx).await?;
             sqlx::query("SET LOCAL statement_timeout='3s'").execute(&mut *tx).await?;
-            let exists: Option<String> = sqlx::query_scalar("SELECT file_id FROM media_assets WHERE tenant_id=$1 AND file_id=$2 FOR UPDATE")
+            let exists: Option<String> = sqlx::query_scalar("SELECT file_id FROM media_assets WHERE app_id=$1 AND file_id=$2 FOR UPDATE")
                 .bind(app).bind(file_id).fetch_optional(&mut *tx).await?;
             if exists.is_none() { return Ok::<_,sqlx::Error>(false); }
-            let existing: Vec<String> = sqlx::query_scalar("SELECT user_id FROM media_read_grants WHERE tenant_id=$1 AND file_id=$2 ORDER BY user_id")
+            let existing: Vec<String> = sqlx::query_scalar("SELECT user_id FROM media_read_grants WHERE app_id=$1 AND file_id=$2 ORDER BY user_id")
                 .bind(app).bind(file_id).fetch_all(&mut *tx).await?;
             if existing != users {
-                sqlx::query("DELETE FROM media_read_grants WHERE tenant_id=$1 AND file_id=$2").bind(app).bind(file_id).execute(&mut *tx).await?;
+                sqlx::query("DELETE FROM media_read_grants WHERE app_id=$1 AND file_id=$2").bind(app).bind(file_id).execute(&mut *tx).await?;
                 for user in users {
-                    sqlx::query("INSERT INTO media_read_grants(tenant_id,file_id,user_id) VALUES($1,$2,$3)")
+                    sqlx::query("INSERT INTO media_read_grants(app_id,file_id,user_id) VALUES($1,$2,$3)")
                         .bind(app).bind(file_id).bind(user).execute(&mut *tx).await?;
                 }
                 flare_im_core_service_kit::audit_effects::durable::record(&mut tx,app,"media_read_grants",file_id,"replace").await?;
@@ -162,8 +162,8 @@ impl MediaMetadataStore for PostgresMetadataStore {
         file_id: &str,
         user: &str,
     ) -> Result<bool> {
-        let app = crate::domain::aggregate::require_tenant(ctx)?;
-        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM media_read_grants WHERE tenant_id=$1 AND file_id=$2 AND user_id=$3)")
+        let app = crate::domain::aggregate::require_app(ctx)?;
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM media_read_grants WHERE app_id=$1 AND file_id=$2 AND user_id=$3)")
             .bind(app).bind(file_id).bind(user).fetch_one(self.pool()).await.map_err(|_|FlareError::system("media grants unavailable"))
     }
     async fn list_registered(
@@ -173,9 +173,9 @@ impl MediaMetadataStore for PostgresMetadataStore {
         after: &str,
         limit: u32,
     ) -> Result<Vec<MediaFileMetadata>> {
-        let app = crate::domain::aggregate::require_tenant(ctx)?;
+        let app = crate::domain::aggregate::require_app(ctx)?;
         let sql = format!(
-            "SELECT {MEDIA_ASSET_COLUMNS} FROM media_assets WHERE tenant_id=$1 AND file_id>$2 AND starts_with(metadata->>'storage_path',$3) ORDER BY file_id LIMIT $4"
+            "SELECT {MEDIA_ASSET_COLUMNS} FROM media_assets WHERE app_id=$1 AND file_id>$2 AND starts_with(metadata->>'storage_path',$3) ORDER BY file_id LIMIT $4"
         );
         sqlx::query_as::<_, MediaAssetRow>(&sql)
             .bind(app)
@@ -196,7 +196,7 @@ impl MediaMetadataStore for PostgresMetadataStore {
     ) -> Result<()> {
         let metadata_json = Self::metadata_to_json(&metadata.metadata)?;
 
-        let tenant_id = crate::domain::aggregate::require_tenant(ctx)?;
+        let app_id = crate::domain::aggregate::require_app(ctx)?;
         let mut tx = self.pool().begin().await.map_err(|err| {
             map_infra_error(
                 err,
@@ -207,7 +207,7 @@ impl MediaMetadataStore for PostgresMetadataStore {
         sqlx::query(
             r#"
             INSERT INTO media_assets (
-                tenant_id,
+                app_id,
                 file_id,
                 file_name,
                 mime_type,
@@ -227,7 +227,7 @@ impl MediaMetadataStore for PostgresMetadataStore {
                 purpose
             )
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
-            ON CONFLICT (tenant_id, file_id) DO UPDATE SET
+            ON CONFLICT (app_id, file_id) DO UPDATE SET
                 file_name = EXCLUDED.file_name,
                 mime_type = EXCLUDED.mime_type,
                 file_size = EXCLUDED.file_size,
@@ -243,7 +243,7 @@ impl MediaMetadataStore for PostgresMetadataStore {
                 access_type = EXCLUDED.access_type
             "#,
         )
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(&metadata.file_id)
         .bind(&metadata.file_name)
         .bind(&metadata.mime_type)
@@ -272,7 +272,7 @@ impl MediaMetadataStore for PostgresMetadataStore {
         })?;
         flare_im_core_service_kit::audit_effects::durable::record(
             &mut tx,
-            tenant_id,
+            app_id,
             "media_assets",
             &metadata.file_id,
             "save",
@@ -300,7 +300,7 @@ impl MediaMetadataStore for PostgresMetadataStore {
         ctx: &flare_im_server_runtime::context::Context,
         file_id: &str,
     ) -> Result<Option<MediaFileMetadata>> {
-        let tenant_id = crate::domain::aggregate::require_tenant(ctx)?;
+        let app_id = crate::domain::aggregate::require_app(ctx)?;
         let row = sqlx::query_as::<_, MediaAssetRow>(
             r#"
             SELECT
@@ -322,10 +322,10 @@ impl MediaMetadataStore for PostgresMetadataStore {
                 grace_expires_at,
                 access_type
             FROM media_assets
-            WHERE tenant_id = $1 AND file_id = $2
+            WHERE app_id = $1 AND file_id = $2
             "#,
         )
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(file_id)
         .fetch_optional(self.pool())
         .await
@@ -344,7 +344,7 @@ impl MediaMetadataStore for PostgresMetadataStore {
         ctx: &flare_im_server_runtime::context::Context,
         sha256: &str,
     ) -> Result<Option<MediaFileMetadata>> {
-        let tenant_id = crate::domain::aggregate::require_tenant(ctx)?;
+        let app_id = crate::domain::aggregate::require_app(ctx)?;
         let row = sqlx::query_as::<_, MediaAssetRow>(
             r#"
             SELECT
@@ -366,7 +366,7 @@ impl MediaMetadataStore for PostgresMetadataStore {
                 grace_expires_at,
                 access_type
             FROM media_assets
-            WHERE tenant_id = $1
+            WHERE app_id = $1
               AND sha256 = $2
               AND status <> 'soft_deleted'
             ORDER BY
@@ -375,7 +375,7 @@ impl MediaMetadataStore for PostgresMetadataStore {
             LIMIT 1
             "#,
         )
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(sha256)
         .fetch_optional(self.pool())
         .await
@@ -398,9 +398,9 @@ impl MediaMetadataStore for PostgresMetadataStore {
         ctx: &flare_im_server_runtime::context::Context,
         file_id: &str,
     ) -> Result<()> {
-        let tenant_id = crate::domain::aggregate::require_tenant(ctx)?;
-        sqlx::query("DELETE FROM media_references WHERE tenant_id = $1 AND file_id = $2")
-            .bind(tenant_id)
+        let app_id = crate::domain::aggregate::require_app(ctx)?;
+        sqlx::query("DELETE FROM media_references WHERE app_id = $1 AND file_id = $2")
+            .bind(app_id)
             .bind(file_id)
             .execute(self.pool())
             .await
@@ -412,8 +412,8 @@ impl MediaMetadataStore for PostgresMetadataStore {
                 )
             })?;
 
-        sqlx::query("DELETE FROM media_assets WHERE tenant_id = $1 AND file_id = $2")
-            .bind(tenant_id)
+        sqlx::query("DELETE FROM media_assets WHERE app_id = $1 AND file_id = $2")
+            .bind(app_id)
             .bind(file_id)
             .execute(self.pool())
             .await
@@ -430,7 +430,7 @@ impl MediaMetadataStore for PostgresMetadataStore {
         before: DateTime<Utc>,
         limit: u32,
     ) -> Result<Vec<MediaFileMetadata>> {
-        let tenant_id = crate::domain::aggregate::require_tenant(ctx)?;
+        let app_id = crate::domain::aggregate::require_app(ctx)?;
         let rows = sqlx::query_as::<_, MediaAssetRow>(
             r#"
             SELECT
@@ -452,7 +452,7 @@ impl MediaMetadataStore for PostgresMetadataStore {
                 grace_expires_at,
                 access_type
             FROM media_assets
-            WHERE tenant_id = $1
+            WHERE app_id = $1
               AND reference_count = 0
               AND status = 'pending'
               AND grace_expires_at IS NOT NULL
@@ -470,7 +470,7 @@ impl MediaMetadataStore for PostgresMetadataStore {
             LIMIT $3
             "#,
         )
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(before)
         .bind(i64::from(limit))
         .fetch_all(self.pool())
@@ -492,7 +492,7 @@ impl MediaMetadataStore for PostgresMetadataStore {
         file_id: &str,
         before: DateTime<Utc>,
     ) -> Result<Option<Box<dyn OrphanAssetClaim>>> {
-        let tenant_id = crate::domain::aggregate::require_tenant(ctx)?;
+        let app_id = crate::domain::aggregate::require_app(ctx)?;
         let db_error = |e: sqlx::Error, action: &'static str| {
             map_infra_error(e, ErrorCode::DatabaseError, action)
         };
@@ -505,14 +505,14 @@ impl MediaMetadataStore for PostgresMetadataStore {
         // 外键检查也会加），这里会等它提交；之后开始的插入则等本次认领结束。
         let row = sqlx::query_as::<_, MediaAssetRow>(&format!(
             "SELECT {MEDIA_ASSET_COLUMNS} FROM media_assets
-             WHERE tenant_id = $1 AND file_id = $2
+             WHERE app_id = $1 AND file_id = $2
                AND reference_count = 0
                AND status = 'pending'
                AND grace_expires_at IS NOT NULL
                AND grace_expires_at <= $3
              FOR UPDATE"
         ))
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(file_id)
         .bind(before)
         .fetch_optional(&mut *tx)
@@ -527,13 +527,13 @@ impl MediaMetadataStore for PostgresMetadataStore {
         // READ COMMITTED 下这条语句的快照取于拿锁之后：拿锁前已提交的引用都可见，会取消认领。
         let deleted = sqlx::query(
             "DELETE FROM media_assets a
-             WHERE a.tenant_id = $1 AND a.file_id = $2
+             WHERE a.app_id = $1 AND a.file_id = $2
                AND NOT EXISTS (
                    SELECT 1 FROM media_references r
-                   WHERE r.tenant_id = a.tenant_id AND r.file_id = a.file_id
+                   WHERE r.app_id = a.app_id AND r.file_id = a.file_id
                )",
         )
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(file_id)
         .execute(&mut *tx)
         .await
@@ -549,7 +549,7 @@ impl MediaMetadataStore for PostgresMetadataStore {
         // uncommitted until claim.commit(); a failed audit tail prevents external deletion.
         flare_im_core_service_kit::audit_effects::durable::record(
             &mut tx,
-            tenant_id,
+            app_id,
             "media_asset_metadata",
             file_id,
             "reclaim",
@@ -569,19 +569,19 @@ impl MediaMetadataStore for PostgresMetadataStore {
         status: MediaAssetStatus,
         grace_expires_at: Option<DateTime<Utc>>,
     ) -> Result<()> {
-        let tenant_id = crate::domain::aggregate::require_tenant(ctx)?;
+        let app_id = crate::domain::aggregate::require_app(ctx)?;
         sqlx::query(
             r#"
             UPDATE media_assets
             SET status = $2,
                 grace_expires_at = $3
-            WHERE tenant_id = $4 AND file_id = $1
+            WHERE app_id = $4 AND file_id = $1
             "#,
         )
         .bind(file_id)
         .bind(MediaAssetRow::status_to_str(status))
         .bind(grace_expires_at)
-        .bind(tenant_id)
+        .bind(app_id)
         .execute(self.pool())
         .await
         .map_err(|e| {
@@ -601,11 +601,11 @@ impl MediaMetadataStore for PostgresMetadataStore {
 impl MediaReferenceStore for PostgresMetadataStore {
     async fn create_reference(&self, reference: &MediaReference) -> Result<bool> {
         let metadata_json = Self::metadata_to_json(&reference.metadata)?;
-        let tenant_id = crate::domain::aggregate::validate_tenant(&reference.tenant_id)?;
-        if tenant_id.is_empty() {
+        let app_id = crate::domain::aggregate::validate_app(&reference.app_id)?;
+        if app_id.is_empty() {
             return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::InvalidParameter,
-                "tenant_id is required for media reference"
+                "app_id is required for media reference"
             ));
         }
 
@@ -619,9 +619,9 @@ impl MediaReferenceStore for PostgresMetadataStore {
         // 在本事务内钉住资产行：持有 FOR UPDATE 的孤儿认领会让这里等待并随后看到删除；
         // 被钉住的资产无法被认领。
         let asset_present: Option<i32> = sqlx::query_scalar(
-            "SELECT 1 FROM media_assets WHERE tenant_id = $1 AND file_id = $2 FOR KEY SHARE",
+            "SELECT 1 FROM media_assets WHERE app_id = $1 AND file_id = $2 FOR KEY SHARE",
         )
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(&reference.file_id)
         .fetch_optional(&mut *tx)
         .await
@@ -650,7 +650,7 @@ impl MediaReferenceStore for PostgresMetadataStore {
         let result = sqlx::query(
             r#"
             INSERT INTO media_references (
-                tenant_id,
+                app_id,
                 reference_id,
                 file_id,
                 namespace,
@@ -661,10 +661,10 @@ impl MediaReferenceStore for PostgresMetadataStore {
                 expires_at
             )
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-            ON CONFLICT (tenant_id, reference_id) DO NOTHING
+            ON CONFLICT (app_id, reference_id) DO NOTHING
             "#,
         )
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(&reference.reference_id)
         .bind(&reference.file_id)
         .bind(&reference.namespace)
@@ -698,10 +698,10 @@ impl MediaReferenceStore for PostgresMetadataStore {
         ctx: &flare_im_server_runtime::context::Context,
         reference_id: &str,
     ) -> Result<bool> {
-        let tenant_id = crate::domain::aggregate::require_tenant(ctx)?;
+        let app_id = crate::domain::aggregate::require_app(ctx)?;
         let result =
-            sqlx::query("DELETE FROM media_references WHERE tenant_id = $1 AND reference_id = $2")
-                .bind(tenant_id)
+            sqlx::query("DELETE FROM media_references WHERE app_id = $1 AND reference_id = $2")
+                .bind(app_id)
                 .bind(reference_id)
                 .execute(self.pool())
                 .await
@@ -721,10 +721,10 @@ impl MediaReferenceStore for PostgresMetadataStore {
         ctx: &flare_im_server_runtime::context::Context,
         file_id: &str,
     ) -> Result<Option<String>> {
-        let tenant_id = crate::domain::aggregate::require_tenant(ctx)?;
+        let app_id = crate::domain::aggregate::require_app(ctx)?;
         let row =
-            sqlx::query("DELETE FROM media_references WHERE tenant_id = $1 AND file_id = $2 RETURNING reference_id")
-                .bind(tenant_id)
+            sqlx::query("DELETE FROM media_references WHERE app_id = $1 AND file_id = $2 RETURNING reference_id")
+                .bind(app_id)
                 .bind(file_id)
                 .fetch_optional(self.pool())
                 .await
@@ -752,10 +752,10 @@ impl MediaReferenceStore for PostgresMetadataStore {
         ctx: &flare_im_server_runtime::context::Context,
         file_id: &str,
     ) -> Result<u64> {
-        let tenant_id = crate::domain::aggregate::require_tenant(ctx)?;
+        let app_id = crate::domain::aggregate::require_app(ctx)?;
         let result =
-            sqlx::query("DELETE FROM media_references WHERE tenant_id = $1 AND file_id = $2")
-                .bind(tenant_id)
+            sqlx::query("DELETE FROM media_references WHERE app_id = $1 AND file_id = $2")
+                .bind(app_id)
                 .bind(file_id)
                 .execute(self.pool())
                 .await
@@ -775,11 +775,11 @@ impl MediaReferenceStore for PostgresMetadataStore {
         ctx: &flare_im_server_runtime::context::Context,
         file_id: &str,
     ) -> Result<Vec<MediaReference>> {
-        let tenant_id = crate::domain::aggregate::require_tenant(ctx)?;
+        let app_id = crate::domain::aggregate::require_app(ctx)?;
         let rows = sqlx::query_as::<_, MediaReferenceRow>(
             r#"
             SELECT
-                tenant_id,
+                app_id,
                 reference_id,
                 file_id,
                 namespace,
@@ -789,11 +789,11 @@ impl MediaReferenceStore for PostgresMetadataStore {
                 created_at,
                 expires_at
             FROM media_references
-            WHERE tenant_id = $1 AND file_id = $2
+            WHERE app_id = $1 AND file_id = $2
             ORDER BY created_at ASC
             "#,
         )
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(file_id)
         .fetch_all(self.pool())
         .await
@@ -813,11 +813,11 @@ impl MediaReferenceStore for PostgresMetadataStore {
         ctx: &flare_im_server_runtime::context::Context,
         file_id: &str,
     ) -> Result<u64> {
-        let tenant_id = crate::domain::aggregate::require_tenant(ctx)?;
+        let app_id = crate::domain::aggregate::require_app(ctx)?;
         let row = sqlx::query(
-            "SELECT COUNT(*) as count FROM media_references WHERE tenant_id = $1 AND file_id = $2",
+            "SELECT COUNT(*) as count FROM media_references WHERE app_id = $1 AND file_id = $2",
         )
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(file_id)
         .fetch_one(self.pool())
         .await
@@ -843,12 +843,12 @@ impl MediaReferenceStore for PostgresMetadataStore {
         owner_id: &str,
         business_tag: Option<&str>,
     ) -> Result<bool> {
-        let tenant_id = crate::domain::aggregate::require_tenant(ctx)?;
+        let app_id = crate::domain::aggregate::require_app(ctx)?;
         let count: i64 = if let Some(tag) = business_tag {
             sqlx::query_scalar(
-                "SELECT COUNT(*) FROM media_references WHERE tenant_id = $1 AND file_id = $2 AND namespace = $3 AND owner_id = $4 AND business_tag = $5"
+                "SELECT COUNT(*) FROM media_references WHERE app_id = $1 AND file_id = $2 AND namespace = $3 AND owner_id = $4 AND business_tag = $5"
             )
-            .bind(tenant_id)
+            .bind(app_id)
             .bind(file_id)
             .bind(namespace)
             .bind(owner_id)
@@ -860,9 +860,9 @@ impl MediaReferenceStore for PostgresMetadataStore {
             })?
         } else {
             sqlx::query_scalar(
-                "SELECT COUNT(*) FROM media_references WHERE tenant_id = $1 AND file_id = $2 AND namespace = $3 AND owner_id = $4 AND business_tag IS NULL"
+                "SELECT COUNT(*) FROM media_references WHERE app_id = $1 AND file_id = $2 AND namespace = $3 AND owner_id = $4 AND business_tag IS NULL"
             )
-            .bind(tenant_id)
+            .bind(app_id)
             .bind(file_id)
             .bind(namespace)
             .bind(owner_id)

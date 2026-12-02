@@ -6,7 +6,7 @@ Core API Gateway新增独立Platform分区，不改消息/会话数据模型与c
 未知会话返回空页，偏好/attributes/内部total/version不输出。limit默认50、1–100；
 仅keyset游标，拒绝历史数字OFFSET、畸形/超过512字节游标、未知/重复参数和请求体。
 
-本库主库只读credential pool → 本地有界Key verifier → 独立strict active tenant
+本库主库只读credential pool → 本地有界Key verifier → 独立strict active app
 cache → Cell签名的真实Service Account/Key/request → 既有ConversationReadService。
 不使用User或员工控制令牌、不填伪造user_id、不访问Control，不依赖IM Server运行时。
 Core提供的两个操作（`POST …/system-messages`、`GET …/participants`）的HTTP契约真源是本仓
@@ -15,7 +15,7 @@ Core提供的两个操作（`POST …/system-messages`、`GET …/participants`�
 
 默认 `FLARE_CORE_PLATFORM_API_ENABLED=false` 不注册路由；开启需独立
 `FLARE_CORE_API_KEY_PEPPER`、`FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY`、本库主库
-`FLARE_CORE_API_GATEWAY_TENANT_RUNTIME_POSTGRES_URL`及0010凭据表，缺失启动拒绝。
+`FLARE_CORE_API_GATEWAY_APP_RUNTIME_POSTGRES_URL`及0010凭据表，缺失启动拒绝。
 `FLARE_CORE_API_GATEWAY_GRPC_CONVERSATION_SERVICE_URL` 是直接私网HTTP(S) authority；
 不支持userinfo/path/query或借用client discovery缓存。Conversation的读接口一律要求签名，
 须配对应Cell公钥。
@@ -37,7 +37,7 @@ Platform的只读PG4连接/250ms获取、独立Channel（32并发、32缓冲、2
 0010；不是完整Core/Timescale迁移验收。Projection与业务数据是明确SQL夹具。
 
 最终两轮32条契约响应通过，末轮额外实际client路由对API Key为401、Conversation
-停机时Gateway health为200；真业务Service分页/并列排序/成员过滤/两租户同会话ID/
+停机时Gateway health为200；真业务Service分页/并列排序/成员过滤/两应用同会话ID/
 参数负测/未知不建号/暂停/本地撤销及重启/停机恢复/可信链/关闭桥404/缺表拒绝/
 秘密扫描通过。Gateway91个lib测试与相关严格Clippy通过。独立真PG凭据驱动还验
 11条签名RPC、64并发、撤销缓存；新增连接池断言4连接全只读/写入25006/第五拒绝/

@@ -329,13 +329,13 @@ async fn harness(rewrite: Rewrite) -> Harness {
             default_business_type: "im".to_string(),
             default_conversation_type: ConversationType::Group,
             default_sender_type: "user".to_string(),
-            default_tenant_id: None,
+            default_app_id: None,
         },
         MessageIngestServiceOptions::new(),
     ));
     let registry = HookRegistry::new();
     registry.register_pre_send(
-        HookMetadata::default().with_name("tenant-webhook"),
+        HookMetadata::default().with_name("app-webhook"),
         HookSelector::default(),
         Arc::new(RewritingHook(rewrite)),
     );
@@ -368,7 +368,7 @@ async fn harness(rewrite: Rewrite) -> Harness {
 fn user_ctx() -> Ctx {
     Arc::new(
         Context::with_request_id("req-user")
-            .with_tenant_id("tenant-a")
+            .with_app_id("app-a")
             .with_user_id("alice"),
     )
 }
@@ -394,8 +394,8 @@ fn card_post_ctx(card: &Message) -> Ctx {
             &SignedContextIdentity::new(
                 SignedActorType::User,
                 &card.sender_id,
-                "tenant-a",
-                plugin_platform::card_post_request_id("tenant-a", card).unwrap(),
+                "app-a",
+                plugin_platform::card_post_request_id("app-a", card).unwrap(),
             )
             .with_roles(vec![plugin_platform::CARD_POST_ROLE.into()]),
         )
@@ -559,11 +559,11 @@ async fn a_user_send_never_replays_as_the_platform_card() {
     let keys: Vec<String> = h.store.slots.lock().unwrap().keys().cloned().collect();
     assert!(
         keys.iter()
-            .any(|k| k.starts_with("idem-pcard:tenant-a:alice:")),
+            .any(|k| k.starts_with("idem-pcard:app-a:alice:")),
         "{keys:?}"
     );
     assert!(
-        keys.iter().any(|k| k.starts_with("idem:tenant-a:alice:")),
+        keys.iter().any(|k| k.starts_with("idem:app-a:alice:")),
         "{keys:?}"
     );
 }

@@ -95,7 +95,7 @@ cdn_base_url = "http://localhost:50092/files"
 
 - `presign_url_ttl_seconds`：预签名 URL 默认有效期（秒），未显式传参时用于 `GetFileUrl` 与上传返回的 URL。
 - `use_presign`：布尔开关；为 `true` 时返回预签名 URL，`false` 时直接拼接直链/CDN 地址，由对象存储本身控制权限。
-- `bucket_root_prefix`：桶内的统一根路径前缀（支持多租户、环境隔离），可配置为 `tenant-a/media` 这类多层路径。
+- `bucket_root_prefix`：桶内的统一根路径前缀（支持多应用、环境隔离），可配置为 `app-a/media` 这类多层路径。
 - `force_path_style`：控制 SDK 是否使用 path-style 访问（非 AWS 端点通常需要开启）。
 
 对象实际存储路径遵循：`{bucket_root_prefix?}/{file_type}/{yyyy}/{mm}/{dd}/{file_id}[.ext]`。`file_type` 会根据上传元数据或 MIME 自动归类为 `images` / `videos` / `audio` / `documents` / `others`，便于分级治理与生命周期策略编排。
@@ -109,7 +109,7 @@ flare-media/src/
 ├── main.rs                  # 只调 bootstrap::run()
 ├── domain/
 │   ├── mod.rs               # 实体、值对象、常量
-│   ├── aggregate.rs         # 租户与属主身份判定（无 IO）
+│   ├── aggregate.rs         # 应用与属主身份判定（无 IO）
 │   ├── write_repo.rs        # 媒资元数据与引用写仓储
 │   └── ports.rs             # 对象存储、缓存、本地存储、上传会话、消息附件读取、转码端口
 ├── application/
@@ -145,7 +145,7 @@ flare-media/src/
 以下示例展示业务后台 / 客户端从文件上传到最终删除的完整流程：
 
 1. **准备上下文**
-   - 客户端侧准备 `RequestContext`、`TenantContext`、`user_id`、自定义 `metadata`（业务标签等）。
+   - 客户端侧准备 `RequestContext`、`AppContext`、`user_id`、自定义 `metadata`（业务标签等）。
 2. **上传文件**
    - 小文件（如图片）：直接调用 `UploadFile`（流式 RPC）传输整文件，获取 `file_id`、`url`、`cdn_url`。
    - 大文件（如视频）：

@@ -5,14 +5,14 @@ use flare_im_server_runtime::http::HttpApiError as GatewayError;
 
 /// Media 的失败按类别回固定 reason，响应体里不带 Media 的原始文案。
 ///
-/// - 越权 → 403 `FORBIDDEN`；不存在（含他人或别的租户的上传会话）→ 404 `NOT_FOUND`；
+/// - 越权 → 403 `FORBIDDEN`；不存在（含他人或别的应用的上传会话）→ 404 `NOT_FOUND`；
 ///   参数不合法 → 400 `BAD_REQUEST`。
 /// - Media 不可用（gRPC `UNAVAILABLE`，含连不上 Media、Media 报存储不可用）→ 503
 ///   `MEDIA_UNAVAILABLE`；超时（`DEADLINE_EXCEEDED`）→ 504 `MEDIA_TIMEOUT`。调用方可以稍后重试，
 ///   不要当成请求本身有错。
 /// - 其余（内部故障、签名上下文被拒等）仍是 500，reason 固定为 `MEDIA_REQUEST_FAILED`。
 ///
-/// Media 的文案会带内部标识：NotFound 的是调用方传入的 file_id（跨租户查不到时也是它），
+/// Media 的文案会带内部标识：NotFound 的是调用方传入的 file_id（跨应用查不到时也是它），
 /// 上传会话错误带 upload_id，存储错误带对象 key，越权文案描述内部授权规则。这些只进日志。
 pub(crate) fn media_rpc_error(err: FlareError) -> GatewayError {
     let (code, reason) = match err.code() {

@@ -1,9 +1,9 @@
-//! 闸门参数的租户覆盖：在规则缺省值上叠加，再经规则自己的校验。
+//! 闸门参数的应用覆盖：在规则缺省值上叠加，再经规则自己的校验。
 
 use flare_im_notify_rules::{GateConfig, Ladder};
 use serde::Deserialize;
 
-/// 闸门参数的租户覆盖。字段名与规则的 `GateConfig` 相同，阶梯写成毫秒数组；没写的字段用缺省值。
+/// 闸门参数的应用覆盖。字段名与规则的 `GateConfig` 相同，阶梯写成毫秒数组；没写的字段用缺省值。
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GateOverride {

@@ -109,10 +109,10 @@ impl PushService for PushServiceHandler {
         request: Request<PushMessageRequest>,
     ) -> Result<Response<PushMessageResponse>, Status> {
         let ctx = require_verified_actor(&request, SignedActorType::Service)?;
-        let tenant_id = require_tenant_id(&ctx)?;
-        require_metadata_tenant(&request.get_ref().metadata, &tenant_id)?;
+        let app_id = require_app_id(&ctx)?;
+        require_metadata_app(&request.get_ref().metadata, &app_id)?;
         if let Some(options) = request.get_ref().options.as_ref() {
-            require_metadata_tenant(&options.metadata, &tenant_id)?;
+            require_metadata_app(&options.metadata, &app_id)?;
         }
         self.require_delivery_ready()?;
         let req = request.into_inner();
@@ -134,7 +134,7 @@ impl PushService for PushServiceHandler {
             .map_err(|e| Status::internal(e.to_string()))?;
         let task_id = uuid::Uuid::new_v4().to_string();
         self.store
-            .save_task_status(&tenant_id, &task_id, "pending")
+            .save_task_status(&app_id, &task_id, "pending")
             .await
             .map_err(|e| Status::internal(e.to_string()))?;
         Ok(Response::new(PushMessageResponse {
@@ -152,13 +152,13 @@ impl PushService for PushServiceHandler {
         request: Request<PushNotificationRequest>,
     ) -> Result<Response<PushNotificationResponse>, Status> {
         let ctx = require_verified_actor(&request, SignedActorType::Service)?;
-        let tenant_id = require_tenant_id(&ctx)?;
-        require_metadata_tenant(&request.get_ref().metadata, &tenant_id)?;
+        let app_id = require_app_id(&ctx)?;
+        require_metadata_app(&request.get_ref().metadata, &app_id)?;
         if let Some(options) = request.get_ref().options.as_ref() {
-            require_metadata_tenant(&options.metadata, &tenant_id)?;
+            require_metadata_app(&options.metadata, &app_id)?;
         }
         if let Some(notification) = request.get_ref().notification.as_ref() {
-            require_metadata_tenant(&notification.metadata, &tenant_id)?;
+            require_metadata_app(&notification.metadata, &app_id)?;
         }
         self.require_delivery_ready()?;
         let req = request.into_inner();
@@ -179,7 +179,7 @@ impl PushService for PushServiceHandler {
             .map_err(|e| Status::internal(e.to_string()))?;
         let task_id = uuid::Uuid::new_v4().to_string();
         self.store
-            .save_task_status(&tenant_id, &task_id, "pending")
+            .save_task_status(&app_id, &task_id, "pending")
             .await
             .map_err(|e| Status::internal(e.to_string()))?;
         Ok(Response::new(PushNotificationResponse {
@@ -196,13 +196,13 @@ impl PushService for PushServiceHandler {
         request: Request<PushCustomRequest>,
     ) -> Result<Response<PushCustomResponse>, Status> {
         let ctx = require_verified_actor(&request, SignedActorType::Service)?;
-        let tenant_id = require_tenant_id(&ctx)?;
-        require_metadata_tenant(&request.get_ref().metadata, &tenant_id)?;
+        let app_id = require_app_id(&ctx)?;
+        require_metadata_app(&request.get_ref().metadata, &app_id)?;
         if let Some(options) = request.get_ref().options.as_ref() {
-            require_metadata_tenant(&options.metadata, &tenant_id)?;
+            require_metadata_app(&options.metadata, &app_id)?;
         }
         if let Some(custom_data) = request.get_ref().custom_data.as_ref() {
-            require_metadata_tenant(&custom_data.attributes, &tenant_id)?;
+            require_metadata_app(&custom_data.attributes, &app_id)?;
         }
         self.require_delivery_ready()?;
         let req = request.into_inner();
@@ -224,7 +224,7 @@ impl PushService for PushServiceHandler {
             .map_err(|e| Status::internal(e.to_string()))?;
         let task_id = uuid::Uuid::new_v4().to_string();
         self.store
-            .save_task_status(&tenant_id, &task_id, "pending")
+            .save_task_status(&app_id, &task_id, "pending")
             .await
             .map_err(|e| Status::internal(e.to_string()))?;
         Ok(Response::new(PushCustomResponse {
@@ -244,7 +244,7 @@ impl PushService for PushServiceHandler {
         request: Request<PushCapabilityRequest>,
     ) -> Result<Response<PushCapabilityResponse>, Status> {
         let ctx = require_verified_actor(&request, SignedActorType::Service)?;
-        require_tenant_id(&ctx)?;
+        require_app_id(&ctx)?;
         validate_capability_request(request.get_ref())?;
         self.require_delivery_ready()?;
         let req = request.into_inner();
@@ -273,9 +273,9 @@ impl PushService for PushServiceHandler {
         require_non_empty(&req.token, "token")?;
         validate_device_registration(&provider, &req.device_id, &req.platform, &req.token)?;
         let attributes = binding_attributes(&provider, &req)?;
-        let tenant_id = require_tenant_id(&ctx)?;
+        let app_id = require_app_id(&ctx)?;
         let token = DevicePushToken {
-            tenant_id,
+            app_id,
             // 归属校验按去掉首尾空白后的用户比较，登记也必须存同一个值：
             // 带空白存进去的绑定，路由、投递和吊销按规范化的用户都查不到。
             user_id: req.user_id.trim().to_string(),
@@ -313,11 +313,11 @@ impl PushService for PushServiceHandler {
         validate_registration_owner(&ctx, &req.user_id)?;
         let provider = provider_string(req.provider)?;
         require_non_empty(&req.device_id, "device_id")?;
-        let tenant_id = require_tenant_id(&ctx)?;
+        let app_id = require_app_id(&ctx)?;
         let row = self
             .device_tokens
             .inspect(
-                &tenant_id,
+                &app_id,
                 &req.user_id,
                 &provider,
                 req.device_id.trim(),
@@ -363,12 +363,12 @@ impl PushService for PushServiceHandler {
         request: Request<ReportDeviceHandoffRequest>,
     ) -> Result<Response<ReportDeviceHandoffResponse>, Status> {
         let ctx = require_verified_actor(&request, SignedActorType::Service)?;
-        let signed_tenant = require_handoff_reporter(&ctx)?;
+        let signed_app = require_handoff_reporter(&ctx)?;
         let handoff = request
             .into_inner()
             .handoff
             .ok_or_else(|| Status::invalid_argument("device handoff required"))?;
-        validate_device_handoff(&handoff, Some(signed_tenant.as_str()))?;
+        validate_device_handoff(&handoff, Some(signed_app.as_str()))?;
         let handoff =
             flare_im_core_contracts::domain::device_handoff::DeviceHandoff::try_from(handoff)
                 .map_err(|e| Status::invalid_argument(e.to_string()))?;
@@ -382,7 +382,7 @@ impl PushService for PushServiceHandler {
         }))
     }
 
-    /// 服务端吊销推送绑定：设备被踢下线、被另一台设备顶替、被租户踢出，或它的身份会话被吊销之后，
+    /// 服务端吊销推送绑定：设备被踢下线、被另一台设备顶替、被应用踢出，或它的身份会话被吊销之后，
     /// 这台设备不该再收到任何推送。不在任何用户路径上，只有 Online 的已验证服务身份可以调用：
     /// 请求体点名了用户与设备，谁都能调就等于谁都能让别人的设备收不到推送。
     ///
@@ -393,15 +393,15 @@ impl PushService for PushServiceHandler {
         request: Request<RevokeDeviceBindingsRequest>,
     ) -> Result<Response<RevokeDeviceBindingsResponse>, Status> {
         let ctx = require_verified_actor(&request, SignedActorType::Service)?;
-        let signed_tenant = require_binding_revoker(&ctx)?;
+        let signed_app = require_binding_revoker(&ctx)?;
         let req = request.into_inner();
-        validate_binding_revocation(&req, &signed_tenant)?;
+        validate_binding_revocation(&req, &signed_app)?;
         // 登记时设备 ID 去掉了首尾空白，这里用同样的写法去比。
         let device_id = req.device_id.trim();
         let revoked = self
             .device_tokens
             .revoke_bindings(
-                &req.tenant_id,
+                &req.app_id,
                 &req.user_id,
                 device_id,
                 req.registered_before,
@@ -409,7 +409,7 @@ impl PushService for PushServiceHandler {
             .await
             .map_err(binding_error)?;
         tracing::info!(
-            tenant_id = %req.tenant_id,
+            app_id = %req.app_id,
             user_id = %req.user_id,
             device_id = %revoked_device_label(device_id),
             reason = %req.reason,
@@ -419,7 +419,7 @@ impl PushService for PushServiceHandler {
         Ok(Response::new(RevokeDeviceBindingsResponse { revoked }))
     }
 
-    /// 到达回执：只接受网关代签的用户身份，租户与用户必须等于签名。一条一条校验，认不出的跳过，
+    /// 到达回执：只接受网关代签的用户身份，应用与用户必须等于签名。一条一条校验，认不出的跳过，
     /// 不让整批失败；记下的每条进决策链（`receipt`）与 `flare_push_receipts_total`。
     /// 回执是尽力而为的观测数据，不入队、不影响投递，所以不看 broker 的来源校验是否就绪。
     #[instrument(skip(self, request))]
@@ -428,12 +428,12 @@ impl PushService for PushServiceHandler {
         request: Request<ReportPushReceiptsRequest>,
     ) -> Result<Response<ReportPushReceiptsResponse>, Status> {
         let ctx = require_verified_actor(&request, SignedActorType::User)?;
-        let tenant_id = require_tenant_id(&ctx)?;
+        let app_id = require_app_id(&ctx)?;
         let req = request.into_inner();
         validate_registration_owner(&ctx, &req.user_id)?;
-        if !req.tenant_id.trim().is_empty() && req.tenant_id.trim() != tenant_id {
+        if !req.app_id.trim().is_empty() && req.app_id.trim() != app_id {
             return Err(Status::permission_denied(
-                "receipt tenant must match the signed tenant",
+                "receipt app must match the signed app",
             ));
         }
         let device_id = receipt_device_id(&req.device_id)?;
@@ -462,7 +462,7 @@ impl PushService for PushServiceHandler {
             if !receipt.disposition.is_empty() {
                 entry = entry.with("disposition", receipt.disposition);
             }
-            self.trace.record(&tenant_id, user_id, &key, entry);
+            self.trace.record(&app_id, user_id, &key, entry);
             if let Some(metrics) = &self.metrics {
                 metrics.record_receipt(receipt.provider, app_version, receipt.path);
             }
@@ -506,14 +506,14 @@ fn binding_error(error: crate::infrastructure::adapters::BindingError) -> Status
 /// The downstream Push Server/Worker consumers are intentionally paused until
 /// signed MQ ingress and both delivery stages have been verified. Do not
 /// acknowledge new tasks as "pending" when no consumer can deliver them.
-fn require_tenant_id(ctx: &flare_im_server_runtime::context::Ctx) -> Result<String, Status> {
-    ctx.tenant_id()
-        .filter(|tenant_id| {
-            flare_im_core_contracts::domain::tenant::is_valid_tenant_id(tenant_id)
-                && flare_im_core_contracts::tenant::normalize_tenant_id(tenant_id) == *tenant_id
+fn require_app_id(ctx: &flare_im_server_runtime::context::Ctx) -> Result<String, Status> {
+    ctx.app_id()
+        .filter(|app_id| {
+            flare_im_core_contracts::domain::app::is_valid_app_id(app_id)
+                && flare_im_core_contracts::app::normalize_app_id(app_id) == *app_id
         })
         .map(ToString::to_string)
-        .ok_or_else(|| Status::permission_denied("canonical signed tenant_id is required"))
+        .ok_or_else(|| Status::permission_denied("canonical signed app_id is required"))
 }
 
 fn require_verified_actor<T>(
@@ -534,12 +534,12 @@ fn validate_actor_claims(
     expected: SignedActorType,
 ) -> Result<(), Status> {
     if claims.actor_type != expected
-        || !flare_im_core_contracts::domain::tenant::is_valid_tenant_id(&claims.tenant_id)
-        || flare_im_core_contracts::tenant::normalize_tenant_id(&claims.tenant_id)
-            != claims.tenant_id
+        || !flare_im_core_contracts::domain::app::is_valid_app_id(&claims.app_id)
+        || flare_im_core_contracts::app::normalize_app_id(&claims.app_id)
+            != claims.app_id
     {
         return Err(Status::permission_denied(
-            "Push Proxy actor or tenant not permitted",
+            "Push Proxy actor or app not permitted",
         ));
     }
     Ok(())
@@ -552,14 +552,14 @@ const HANDOFF_REPORTERS: [&str; 2] = [ACCESS_GATEWAY, SIGNALING_ONLINE];
 /// 再多就不是一条连接攒得出来的量了。
 const MAX_HANDOFF_PENDING: usize = 128;
 
-/// 调用方必须是 [`HANDOFF_REPORTERS`] 之一的已验证服务身份；返回它签名里的租户。
+/// 调用方必须是 [`HANDOFF_REPORTERS`] 之一的已验证服务身份；返回它签名里的应用。
 fn require_handoff_reporter(ctx: &Ctx) -> Result<String, Status> {
     let claims = ctx
         .get_data::<VerifiedContext>()
         .and_then(|marker| marker.claims())
         .ok_or_else(|| Status::permission_denied("device handoff reporter identity required"))?;
     validate_handoff_reporter(claims)?;
-    Ok(claims.tenant_id.clone())
+    Ok(claims.app_id.clone())
 }
 
 fn validate_handoff_reporter(claims: &SignedContextClaims) -> Result<(), Status> {
@@ -573,22 +573,22 @@ fn validate_handoff_reporter(claims: &SignedContextClaims) -> Result<(), Status>
     Ok(())
 }
 
-/// 交接体校验。`signed_tenant` 是调用方已验证上下文里的租户：上下文带租户时交接必须属于它，
-/// 一个租户的工作负载身份不能替另一个租户的设备上报。
+/// 交接体校验。`signed_app` 是调用方已验证上下文里的应用：上下文带应用时交接必须属于它，
+/// 一个应用的工作负载身份不能替另一个应用的设备上报。
 fn validate_device_handoff(
     handoff: &DeviceHandoff,
-    signed_tenant: Option<&str>,
+    signed_app: Option<&str>,
 ) -> Result<(), Status> {
-    if handoff.tenant_id.trim().is_empty()
+    if handoff.app_id.trim().is_empty()
         || handoff.user_id.trim().is_empty()
         || handoff.device_id.trim().is_empty()
     {
         return Err(Status::invalid_argument(
-            "device handoff requires tenant, user and device",
+            "device handoff requires app, user and device",
         ));
     }
-    if signed_tenant.is_some_and(|tenant| tenant != handoff.tenant_id) {
-        return Err(Status::permission_denied("device handoff tenant mismatch"));
+    if signed_app.is_some_and(|app| app != handoff.app_id) {
+        return Err(Status::permission_denied("device handoff app mismatch"));
     }
     if handoff.pending.len() > MAX_HANDOFF_PENDING {
         return Err(Status::invalid_argument(
@@ -604,15 +604,15 @@ fn validate_device_handoff(
 }
 
 /// 服务端吊销绑定的原因，只用于诊断。四种情形各一个：被踢下线、身份会话被吊销、
-/// 被租户踢出、被另一台设备顶替。
+/// 被应用踢出、被另一台设备顶替。
 const BINDING_REVOCATION_REASONS: [&str; 4] = [
     "kicked",
     "identity_revoked",
-    "tenant_kicked",
+    "app_kicked",
     "device_replaced",
 ];
 
-/// 调用方必须是 Online 的已验证服务身份；返回它签名里的租户。接入网关不在其中：
+/// 调用方必须是 Online 的已验证服务身份；返回它签名里的应用。接入网关不在其中：
 /// 决定一台设备该不该再收推送的是会话与身份的状态，那是 Online 的事。
 fn require_binding_revoker(ctx: &Ctx) -> Result<String, Status> {
     let claims = ctx
@@ -620,7 +620,7 @@ fn require_binding_revoker(ctx: &Ctx) -> Result<String, Status> {
         .and_then(|marker| marker.claims())
         .ok_or_else(|| Status::permission_denied("binding revoker identity required"))?;
     validate_binding_revoker(claims)?;
-    Ok(claims.tenant_id.clone())
+    Ok(claims.app_id.clone())
 }
 
 fn validate_binding_revoker(claims: &SignedContextClaims) -> Result<(), Status> {
@@ -630,15 +630,15 @@ fn validate_binding_revoker(claims: &SignedContextClaims) -> Result<(), Status> 
     Ok(())
 }
 
-/// 吊销请求体校验。`signed_tenant` 是调用方已验证上下文里的租户：请求必须属于它，
-/// 一个租户的工作负载身份不能吊销另一个租户的绑定。
+/// 吊销请求体校验。`signed_app` 是调用方已验证上下文里的应用：请求必须属于它，
+/// 一个应用的工作负载身份不能吊销另一个应用的绑定。
 fn validate_binding_revocation(
     req: &RevokeDeviceBindingsRequest,
-    signed_tenant: &str,
+    signed_app: &str,
 ) -> Result<(), Status> {
-    if req.tenant_id != signed_tenant {
+    if req.app_id != signed_app {
         return Err(Status::permission_denied(
-            "binding revocation tenant mismatch",
+            "binding revocation app mismatch",
         ));
     }
     require_non_empty(&req.user_id, "user_id")?;
@@ -787,13 +787,13 @@ fn validate_capability_request(req: &PushCapabilityRequest) -> Result<(), Status
     Ok(())
 }
 
-fn require_metadata_tenant(
+fn require_metadata_app(
     metadata: &HashMap<String, String>,
-    tenant_id: &str,
+    app_id: &str,
 ) -> Result<(), Status> {
-    for key in ["tenant_id", "x-tenant-id"] {
-        if metadata.get(key).is_some_and(|value| value != tenant_id) {
-            return Err(Status::permission_denied("push body tenant mismatch"));
+    for key in ["app_id", "x-app-id"] {
+        if metadata.get(key).is_some_and(|value| value != app_id) {
+            return Err(Status::permission_denied("push body app mismatch"));
         }
     }
     Ok(())

@@ -14,7 +14,7 @@ use crate::domain::{
     Conversation, ConversationBootstrapResult, ConversationFilter, ConversationParticipant,
     ConversationParticipantsPage, ConversationSort, ConversationSummary, ConversationType,
 };
-use crate::infrastructure::mapping::{UNREAD_EXCLUDED_STATUSES, required_tenant};
+use crate::infrastructure::mapping::{UNREAD_EXCLUDED_STATUSES, required_app};
 use crate::infrastructure::postgres_write::PostgresConversationRepository;
 
 pub mod admin;
@@ -203,9 +203,9 @@ impl ConversationRosterOwnerRepository for PostgresConversationRepository {
         provider_configured: bool,
     ) -> Result<Option<(String, bool)>> {
         sqlx::query_as(
-            "SELECT channel_id, business_type = ANY($3) FROM conversations WHERE tenant_id = $1 AND conversation_id = $2 AND (business_type = ANY($3) OR $4)",
+            "SELECT channel_id, business_type = ANY($3) FROM conversations WHERE app_id = $1 AND conversation_id = $2 AND (business_type = ANY($3) OR $4)",
         )
-        .bind(required_tenant(ctx)?)
+        .bind(required_app(ctx)?)
         .bind(conversation_id)
         .bind(external_business_types)
         .bind(provider_configured)
@@ -219,7 +219,7 @@ impl PostgresConversationRepository {
     /// 单聊库中 `channel_id` 为空：按当前用户从 participants 解析对端，仅写入内存摘要（不下发进 DB 列）。
     async fn fill_single_chat_channel_ids(
         pool: &PgPool,
-        tenant_id: &str,
+        app_id: &str,
         current_user_id: &str,
         summaries: &mut [ConversationSummary],
     ) -> Result<()> {
@@ -246,12 +246,12 @@ impl PostgresConversationRepository {
             r#"
             SELECT cp.conversation_id::text AS conversation_id, cp.user_id::text AS user_id
             FROM conversation_participants cp
-            WHERE cp.tenant_id = $1
+            WHERE cp.app_id = $1
               AND cp.conversation_id = ANY($2)
               AND cp.user_id <> $3
             "#,
         )
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(&need_peer)
         .bind(current_user_id)
         .fetch_all(pool)
@@ -278,7 +278,7 @@ impl PostgresConversationRepository {
     /// 解析对端来渲染标题和头像。曾经把单聊排除在外，桌面端单聊标题因此恒显示「会话」。
     async fn fill_member_preview(
         pool: &PgPool,
-        tenant_id: &str,
+        app_id: &str,
         summaries: &mut [ConversationSummary],
     ) -> Result<()> {
         let need_participants: Vec<String> = summaries
@@ -310,7 +310,7 @@ impl PostgresConversationRepository {
             CROSS JOIN LATERAL (
                 SELECT cp.*
                 FROM conversation_participants cp
-                WHERE cp.tenant_id = $1
+                WHERE cp.app_id = $1
                   AND cp.conversation_id = c.conversation_id
                   AND cp.quit_at IS NULL
                 ORDER BY cp.joined_at ASC, cp.user_id ASC
@@ -318,7 +318,7 @@ impl PostgresConversationRepository {
             ) p
             "#,
         )
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(&need_participants)
         .bind(MEMBER_PREVIEW_LIMIT)
         .fetch_all(pool)
@@ -334,7 +334,7 @@ impl PostgresConversationRepository {
         // 真实成员数：按会话 COUNT 聚合（索引扫描，不把 O(成员) 行拉回应用层）。预览与人数都按
         // 成员口径：隐藏了会话的人仍在群里，只是本人列表里看不到这个会话。
         let count_by_cid =
-            count_members_by_conversation(pool, tenant_id, &need_participants).await?;
+            count_members_by_conversation(pool, app_id, &need_participants).await?;
 
         let mut by_cid: HashMap<String, Vec<ConversationParticipant>> = HashMap::new();
         for row in &rows {
@@ -371,20 +371,20 @@ impl PostgresConversationRepository {
 /// 每个会话的在册成员数（未退出）。
 async fn count_members_by_conversation(
     pool: &PgPool,
-    tenant_id: &str,
+    app_id: &str,
     need_participants: &[String],
 ) -> Result<HashMap<String, i64>> {
     let count_rows = sqlx::query(
         r#"
         SELECT cp.conversation_id::text AS conversation_id, COUNT(*)::bigint AS member_count
         FROM conversation_participants cp
-        WHERE cp.tenant_id = $1
+        WHERE cp.app_id = $1
           AND cp.conversation_id = ANY($2)
           AND cp.quit_at IS NULL
         GROUP BY cp.conversation_id
         "#,
     )
-    .bind(tenant_id)
+    .bind(app_id)
     .bind(need_participants)
     .fetch_all(pool)
     .await
@@ -434,7 +434,7 @@ fn preview_participant_from_row(row: &sqlx::postgres::PgRow) -> (String, Convers
 }
 
 /// 受信内部调用（Service/System actor，如网关读扩散成员订阅 bootstrap）：成员读跳过"调用者须为成员"
-/// 的鉴权，仅按 tenant + conversation 范围读取；用户态调用仍要求 user_id 且必须是会话成员。
+/// 的鉴权，仅按 app + conversation 范围读取；用户态调用仍要求 user_id 且必须是会话成员。
 fn is_internal_actor(ctx: &flare_im_server_runtime::context::Context) -> bool {
     ctx.actor()
         .map(|actor| {
@@ -540,7 +540,7 @@ impl ConversationReadRepository for PostgresConversationRepository {
         conversation_id: &str,
         user_ids: &[String],
     ) -> Result<Vec<ConversationParticipant>> {
-        let tenant_id = required_tenant(ctx)?;
+        let app_id = required_app(ctx)?;
         let conversation_id = conversation_id.trim();
         if conversation_id.is_empty() {
             return Err(flare_im_server_runtime::error::ErrorBuilder::new(
@@ -550,13 +550,13 @@ impl ConversationReadRepository for PostgresConversationRepository {
             .build_error());
         }
         if !is_internal_actor(ctx) {
-            self.ensure_caller_participant(ctx, tenant_id, conversation_id)
+            self.ensure_caller_participant(ctx, app_id, conversation_id)
                 .await?;
         }
         if user_ids.is_empty() {
             return Ok(Vec::new());
         }
-        self.members_among(tenant_id, conversation_id, user_ids)
+        self.members_among(app_id, conversation_id, user_ids)
             .await
     }
 
@@ -576,8 +576,8 @@ impl ConversationReadRepository for PostgresConversationRepository {
         conversation_id: &str,
         limit: usize,
     ) -> Result<Vec<crate::domain::MemberReadPosition>> {
-        let tenant_id = required_tenant(ctx)?;
-        // 主键 (tenant_id, conversation_id, user_id) 顺序扫描，读到 limit 行即停：十万人群只读
+        let app_id = required_app(ctx)?;
+        // 主键 (app_id, conversation_id, user_id) 顺序扫描，读到 limit 行即停：十万人群只读
         // limit 行，不做 COUNT(*)。隐藏了会话的成员照样是成员，也照样能看到消息。
         let rows = sqlx::query(
             r#"
@@ -585,14 +585,14 @@ impl ConversationReadRepository for PostgresConversationRepository {
                    COALESCE(last_read_seq, 0) AS last_read_seq,
                    COALESCE(visible_from_seq, 0) AS visible_from_seq
             FROM conversation_participants
-            WHERE tenant_id = $1
+            WHERE app_id = $1
               AND conversation_id = $2
               AND quit_at IS NULL
             ORDER BY user_id ASC
             LIMIT $3
             "#,
         )
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(conversation_id)
         .bind(i64::try_from(limit).unwrap_or(i64::MAX))
         .fetch_all(&*self.pool)
@@ -614,21 +614,21 @@ impl ConversationReadRepository for PostgresConversationRepository {
         conversation_id: &str,
         server_msg_ids: &[String],
     ) -> Result<Vec<crate::domain::ReceiptMessage>> {
-        let tenant_id = required_tenant(ctx)?;
+        let app_id = required_app(ctx)?;
         if server_msg_ids.is_empty() {
             return Ok(Vec::new());
         }
-        // idx_messages_tenant_server_id 上的 ANY 查找：O(ids)。
+        // idx_messages_app_server_id 上的 ANY 查找：O(ids)。
         let rows = sqlx::query(
             r#"
             SELECT server_id, seq, sender_id, status
             FROM messages
-            WHERE tenant_id = $1
+            WHERE app_id = $1
               AND server_id = ANY($2)
               AND conversation_id = $3
             "#,
         )
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(server_msg_ids)
         .bind(conversation_id)
         .fetch_all(&*self.pool)

@@ -38,7 +38,7 @@ pub fn event_from_proto(p: &flare_proto::common::Event) -> Event {
     let r#type = event_type_from_proto_i32(p.r#type);
     let payload_bytes = p.encode_to_vec();
     Event {
-        tenant_id: String::new(),
+        app_id: String::new(),
         conversation_id: p.conversation_id.clone(),
         seq: p.conversation_seq,
         r#type,

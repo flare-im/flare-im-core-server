@@ -46,7 +46,7 @@ pub struct ConversationEnsureRequest {
     pub business_type: String,
     pub participants: Vec<String>,
     pub stored_channel_id: String,
-    pub tenant_id: String,
+    pub app_id: String,
 }
 
 impl ConversationEnsureService {
@@ -146,7 +146,7 @@ impl ConversationEnsureService {
             }
             return Some(format!(
                 "{}|{}|{}|{}",
-                request.tenant_id,
+                request.app_id,
                 request.conversation_id,
                 request.business_type,
                 participants.join(",")
@@ -160,7 +160,7 @@ impl ConversationEnsureService {
         // 显式成员操作而非每消息携带,TTL 兜底其最终一致。
         Some(format!(
             "grp|{}|{}|{}",
-            request.tenant_id, request.conversation_id, request.business_type
+            request.app_id, request.conversation_id, request.business_type
         ))
     }
 
@@ -184,8 +184,8 @@ impl ConversationEnsureService {
 
         // 构建上下文
         let mut ensure_ctx = (**ctx).clone();
-        if ensure_ctx.tenant_id().is_none() {
-            ensure_ctx = ensure_ctx.with_tenant_id(request.tenant_id.clone());
+        if ensure_ctx.app_id().is_none() {
+            ensure_ctx = ensure_ctx.with_app_id(request.app_id.clone());
         }
         if ensure_ctx.request_id().is_empty() {
             use uuid::Uuid;
@@ -195,10 +195,10 @@ impl ConversationEnsureService {
             if !trace_id.is_empty() {
                 ensure_ctx = ensure_ctx.with_trace_id(trace_id);
             }
-            if let Some(t) = ctx.tenant_id() {
-                ensure_ctx = ensure_ctx.with_tenant_id(t);
+            if let Some(t) = ctx.app_id() {
+                ensure_ctx = ensure_ctx.with_app_id(t);
             } else {
-                ensure_ctx = ensure_ctx.with_tenant_id(request.tenant_id.clone());
+                ensure_ctx = ensure_ctx.with_app_id(request.app_id.clone());
             }
         }
 
@@ -268,7 +268,7 @@ impl ConversationEnsureService {
         if let Err(e) = publisher
             .publish_conversation_ensure(
                 &request.conversation_id,
-                &request.tenant_id,
+                &request.app_id,
                 request.conversation_type,
                 &request.business_type,
                 request.participants.clone(),
@@ -295,7 +295,7 @@ impl ConversationEnsureService {
 /// 辅助函数：从消息构建会话确保请求
 pub fn build_conversation_ensure_request_from_message(
     message: &flare_proto::common::Message,
-    tenant_id: &str,
+    app_id: &str,
 ) -> ConversationEnsureRequest {
     let mut participants = vec![message.sender_id.clone()];
 
@@ -329,7 +329,7 @@ pub fn build_conversation_ensure_request_from_message(
         business_type,
         participants,
         stored_channel_id,
-        tenant_id: tenant_id.to_string(),
+        app_id: app_id.to_string(),
     }
 }
 
@@ -366,7 +366,7 @@ mod tests {
         fn publish_conversation_ensure<'a>(
             &'a self,
             _conversation_id: &'a str,
-            _tenant_id: &'a str,
+            _app_id: &'a str,
             _conversation_type: i32,
             _business_type: &'a str,
             _participants: Vec<String>,
@@ -403,7 +403,7 @@ mod tests {
             business_type: String::new(),
             participants: vec!["u1".to_string(), "u2".to_string()],
             stored_channel_id: "grp-1".to_string(),
-            tenant_id: "tenant-a".to_string(),
+            app_id: "app-a".to_string(),
         }
     }
 
@@ -411,7 +411,7 @@ mod tests {
     /// 网关只能回 500。与不走缓存的路径结果一致；失败不缓存，下一次照常重试。
     #[tokio::test]
     async fn cached_ensure_failures_keep_their_error_code() {
-        let ctx: Ctx = Arc::new(Context::with_request_id("req").with_tenant_id("tenant-a"));
+        let ctx: Ctx = Arc::new(Context::with_request_id("req").with_app_id("app-a"));
         for code in [
             ErrorCode::ServiceUnavailable,
             ErrorCode::PermissionDenied,

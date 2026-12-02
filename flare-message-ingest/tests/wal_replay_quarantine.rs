@@ -1,4 +1,4 @@
-//! 没记租户、也没配置默认租户的 WAL 条目被隔离（W13-R2）：每个条目在本进程只记一次 ERROR。
+//! 没记应用、也没配置默认应用的 WAL 条目被隔离（W13-R2）：每个条目在本进程只记一次 ERROR。
 //! 条目不删，每个领取租约到期都会被再领一次；修复前每轮都记 ERROR。
 //!
 //! 本文件是独立的测试二进制，且必须只有这一个测试：它断言日志输出，而 tracing 的 callsite
@@ -28,7 +28,7 @@ impl WalRepository for FixedWal {
     fn append<'a>(
         &'a self,
         _submission: &'a MessageSubmission,
-        _tenant_id: &'a str,
+        _app_id: &'a str,
         _write_proof: Option<&'a str>,
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>> {
         Box::pin(async { Ok(()) })
@@ -63,7 +63,7 @@ impl WalRepository for FixedWal {
 
 #[derive(Default)]
 struct RecordingPublisher {
-    tenants: Mutex<Vec<String>>,
+    apps: Mutex<Vec<String>>,
 }
 
 impl WalReplayPublisher for RecordingPublisher {
@@ -74,10 +74,10 @@ impl WalReplayPublisher for RecordingPublisher {
         _profile: &'a MessageProfile,
         _persistence_mode: PersistenceMode,
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>> {
-        self.tenants
+        self.apps
             .lock()
-            .expect("tenants poisoned")
-            .push(ctx.tenant_id().unwrap_or_default().to_string());
+            .expect("apps poisoned")
+            .push(ctx.app_id().unwrap_or_default().to_string());
         Box::pin(async { Ok(()) })
     }
 }
@@ -108,11 +108,11 @@ impl CapturedLogs {
     }
 }
 
-fn pending(message_id: &str, tenant_id: &str) -> WalPendingMessage {
+fn pending(message_id: &str, app_id: &str) -> WalPendingMessage {
     WalPendingMessage {
         write_proof: None,
         message_id: message_id.to_string(),
-        tenant_id: tenant_id.to_string(),
+        app_id: app_id.to_string(),
         message: Message {
             server_id: message_id.to_string(),
             conversation_id: "conv-1".to_string(),
@@ -130,7 +130,7 @@ fn pending(message_id: &str, tenant_id: &str) -> WalPendingMessage {
 }
 
 #[tokio::test]
-async fn tenantless_wal_entries_are_reported_once_per_entry() {
+async fn appless_wal_entries_are_reported_once_per_entry() {
     let logs = CapturedLogs::default();
     let writer = logs.clone();
     let subscriber = tracing_subscriber::fmt()
@@ -144,7 +144,7 @@ async fn tenantless_wal_entries_are_reported_once_per_entry() {
         entries: vec![
             pending("msg-orphan-1", ""),
             pending("msg-orphan-2", "  "),
-            pending("msg-ok", "tenant-a"),
+            pending("msg-ok", "app-a"),
         ],
         removed: Mutex::new(Vec::new()),
     });
@@ -164,11 +164,11 @@ async fn tenantless_wal_entries_are_reported_once_per_entry() {
     assert_eq!(
         *wal.removed.lock().expect("removed poisoned"),
         vec!["msg-ok"; 3],
-        "only the entry with a tenant is removed"
+        "only the entry with an app is removed"
     );
     assert_eq!(
-        *publisher.tenants.lock().expect("tenants poisoned"),
-        vec!["tenant-a"; 3],
-        "nothing published as tenant 0"
+        *publisher.apps.lock().expect("apps poisoned"),
+        vec!["app-a"; 3],
+        "nothing published as app 0"
     );
 }

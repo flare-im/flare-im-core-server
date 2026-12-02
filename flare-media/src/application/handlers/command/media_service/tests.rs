@@ -25,7 +25,7 @@ fn default_user_upload_is_external_and_not_reference_managed() {
     let service = service();
     let payload = [];
     let context = UploadContext {
-        tenant_id: "tenant-a",
+        app_id: "app-a",
         file_id: "file-1",
         file_name: "avatar.png",
         mime_type: "image/png",
@@ -59,7 +59,7 @@ fn message_lifecycle_metadata_extracts_reference_scope() {
         MESSAGE_MEDIA_LIFECYCLE_SCOPE.to_string(),
     );
     let context = UploadContext {
-        tenant_id: "tenant-a",
+        app_id: "app-a",
         file_id: "file-1",
         file_name: "message.png",
         mime_type: "image/png",
@@ -82,14 +82,14 @@ fn message_lifecycle_metadata_extracts_reference_scope() {
         Some(MESSAGE_MEDIA_LIFECYCLE_SCOPE)
     );
 
-    let ref_id = MediaService::deterministic_reference_id("tenant-a", "file-1", &scope);
+    let ref_id = MediaService::deterministic_reference_id("app-a", "file-1", &scope);
     assert_eq!(
         ref_id,
-        MediaService::deterministic_reference_id("tenant-a", "file-1", &scope)
+        MediaService::deterministic_reference_id("app-a", "file-1", &scope)
     );
     assert_ne!(
         ref_id,
-        MediaService::deterministic_reference_id("tenant-b", "file-1", &scope)
+        MediaService::deterministic_reference_id("app-b", "file-1", &scope)
     );
 }
 

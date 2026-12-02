@@ -26,7 +26,7 @@ pub struct HookConfig {
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(default, deny_unknown_fields)]
 pub struct HookSelectorConfig {
-    pub tenants: Vec<String>,
+    pub apps: Vec<String>,
     pub conversation_types: Vec<String>,
     pub message_types: Vec<String>,
 }
@@ -116,10 +116,10 @@ impl Default for HookDefinition {
 impl HookDefinition {
     pub fn selector(&self) -> HookSelector {
         HookSelector {
-            tenants: if self.selector.tenants.is_empty() {
+            apps: if self.selector.apps.is_empty() {
                 MatchRule::Any
             } else {
-                MatchRule::of(self.selector.tenants.clone())
+                MatchRule::of(self.selector.apps.clone())
             },
             conversation_types: if self.selector.conversation_types.is_empty() {
                 MatchRule::Any
@@ -238,7 +238,7 @@ impl HookDefinition {
             timeout_ms: self.timeout_ms,
             target,
             selector: DeploymentSelectorSummary {
-                tenants: self.selector.tenants.clone(),
+                apps: self.selector.apps.clone(),
                 conversation_types: self.selector.conversation_types.clone(),
                 message_types: self.selector.message_types.clone(),
             },
@@ -280,7 +280,7 @@ pub struct HookTargetSummary {
 /// 选择器（空表示全部）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct DeploymentSelectorSummary {
-    pub tenants: Vec<String>,
+    pub apps: Vec<String>,
     pub conversation_types: Vec<String>,
     pub message_types: Vec<String>,
 }
@@ -483,7 +483,7 @@ mod selector_config_tests {
     }
 
     #[test]
-    fn omitted_or_empty_tenants_selects_every_tenant() {
+    fn omitted_or_empty_apps_selects_every_app() {
         let cfg = parse(
             r#"
 [[pre_send]]
@@ -497,7 +497,7 @@ target = "noop"
 [[pre_send]]
 name = "b"
 [pre_send.selector]
-tenants = []
+apps = []
 [pre_send.transport]
 type = "local"
 target = "noop"
@@ -505,35 +505,35 @@ target = "noop"
         );
         for def in &cfg.pre_send {
             assert!(
-                matches!(def.selector().tenants, MatchRule::Any),
+                matches!(def.selector().apps, MatchRule::Any),
                 "{}",
                 def.name
             );
-            assert!(def.selector().tenants.matches(Some("0")));
-            assert!(def.selector().tenants.matches(Some("acme")));
+            assert!(def.selector().apps.matches(Some("0")));
+            assert!(def.selector().apps.matches(Some("acme")));
         }
     }
 
     #[test]
-    fn listed_tenants_become_exact_match() {
+    fn listed_apps_become_exact_match() {
         let cfg = parse(
             r#"
 [[pre_send]]
 name = "a"
 [pre_send.selector]
-tenants = ["0"]
+apps = ["0"]
 [pre_send.transport]
 type = "local"
 target = "noop"
 "#,
         );
-        let tenants = cfg.pre_send[0].selector().tenants;
-        assert!(tenants.matches(Some("0")));
-        assert!(!tenants.matches(Some("acme")));
+        let apps = cfg.pre_send[0].selector().apps;
+        assert!(apps.matches(Some("0")));
+        assert!(!apps.matches(Some("acme")));
     }
 
     #[test]
-    fn a_mandatory_hook_config_without_tenants_matches_every_tenant() {
+    fn a_mandatory_hook_config_without_apps_matches_every_app() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures/mandatory_pre_send.toml");
         let content = std::fs::read_to_string(&root).expect("mandatory_pre_send.toml fixture");
@@ -541,8 +541,8 @@ target = "noop"
         assert!(!cfg.pre_send.is_empty());
         for def in &cfg.pre_send {
             assert!(
-                def.selector().tenants.matches(Some("acme")),
-                "{} must not be pinned to tenant \"0\"",
+                def.selector().apps.matches(Some("acme")),
+                "{} must not be pinned to app \"0\"",
                 def.name
             );
         }

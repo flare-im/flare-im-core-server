@@ -97,12 +97,12 @@ def main():
         def sql(statement):
             return checked(['psql', *address, '-X', '-qAt', '-d', db, '-v', 'ON_ERROR_STOP=1', '-f', '-'], input=statement.encode()).decode().strip()
         schema = (ROOT / 'initial/schema.sql').read_text()
-        for table in ('tenants', 'conversations', 'conversation_participants'):
+        for table in ('apps', 'conversations', 'conversation_participants'):
             statements = re.findall(rf'^CREATE TABLE {table} \(\n.*?^\);', schema, flags=re.M | re.S)
             if len(statements) != 1:
                 raise RuntimeError('initial schema fixture shape changed')
             sql(statements[0])
-        sql('CREATE INDEX ON conversation_participants(tenant_id,conversation_id,joined_at,user_id);')
+        sql('CREATE INDEX ON conversation_participants(app_id,conversation_id,joined_at,user_id);')
         credentials = re.findall(r'^CREATE TABLE IF NOT EXISTS credential_projection_versions \(\n.*?^CREATE INDEX IF NOT EXISTS credential_keys_app_idx [^\n]*$', schema, flags=re.M | re.S)
         if len(credentials) != 1:
             raise RuntimeError('initial schema credential shape changed')
@@ -112,9 +112,9 @@ def main():
         credential = quote(user, safe='') + (':' + quote(password, safe='') if password else '')
         url = f'postgresql://{credential}@localhost:{pg_port}/{db}?host={quote(host, safe="")}'
         sql("""
-          INSERT INTO tenants(tenant_id,name,status,version) VALUES('app-a','native-a','active',1),('app-b','native-b','active',1);
-          INSERT INTO conversations(tenant_id,conversation_id) VALUES('app-a','same-conversation'),('app-b','same-conversation');
-          INSERT INTO conversation_participants(tenant_id,conversation_id,user_id,roles,joined_at,attributes,muted,pinned)
+          INSERT INTO apps(app_id,name,status,version) VALUES('app-a','native-a','active',1),('app-b','native-b','active',1);
+          INSERT INTO conversations(app_id,conversation_id) VALUES('app-a','same-conversation'),('app-b','same-conversation');
+          INSERT INTO conversation_participants(app_id,conversation_id,user_id,roles,joined_at,attributes,muted,pinned)
             VALUES('app-a','same-conversation','a1',ARRAY['owner'],'2026-01-01','{"private":"hidden"}',true,true),
                   ('app-a','same-conversation','a2',ARRAY['member'],'2026-01-01','{}',false,false),
                   ('app-a','same-conversation','a3',ARRAY['admin'],'2026-01-02','{}',false,false),
@@ -181,7 +181,7 @@ port = {conversation_port}
                        FLARE_CORE_CONVERSATION_LISTEN=f'127.0.0.1:{conversation_port}',
                        FLARE_CORE_API_GATEWAY_TOKEN_SECRET=secrets.token_urlsafe(48), FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY=private,
                        FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY=public,
-                       FLARE_CORE_API_GATEWAY_TENANT_RUNTIME_POSTGRES_URL=url, FLARE_CORE_API_GATEWAY_TENANT_POLICY='strict',
+                       FLARE_CORE_API_GATEWAY_APP_RUNTIME_POSTGRES_URL=url, FLARE_CORE_API_GATEWAY_APP_POLICY='strict',
                        FLARE_CORE_API_GATEWAY_GRPC_CONVERSATION_SERVICE_URL=f'http://127.0.0.1:{conversation_port}',
                        FLARE_CORE_PLATFORM_API_ENABLED='true', FLARE_CORE_API_KEY_PEPPER=b64(pepper),
                        FLARE_SNOWFLAKE_WORKER_ID='29', FLARE_SNOWFLAKE_DATACENTER_ID='29', RUST_LOG='info')
@@ -203,7 +203,7 @@ port = {conversation_port}
                 wait_for(lambda: listening(gateway_port), 'Gateway ready', processes)
             except RuntimeError:
                 raw = (cwd / 'flare-api-gateway.log').read_text(errors='replace')
-                markers = ('fallback', 'Connecting to gRPC', 'gRPC clients initialized', 'API tenant admission initialized', 'Gateway HTTP service is listening')
+                markers = ('fallback', 'Connecting to gRPC', 'gRPC clients initialized', 'API app admission initialized', 'Gateway HTTP service is listening')
                 print('Owned Gateway startup diagnostics: ' + ', '.join(f'{marker}={marker in raw}' for marker in markers))
                 listen_lines = [line for line in raw.splitlines() if 'HTTP listen address resolved' in line or 'Gateway HTTP service is listening' in line]
                 print('Owned Gateway listen addresses: ' + ','.join(re.findall(r'(?:127\.0\.0\.1|0\.0\.0\.0):[0-9]+', '\n'.join(listen_lines))))
@@ -249,7 +249,7 @@ port = {conversation_port}
             client_probe(token)
             call(path, status=401, code='API_KEY_UNAUTHENTICATED')
             for jwt in ('user.jwt.token', 'staff.jwt.token'):
-                call(path, jwt, 401, 'API_KEY_UNAUTHENTICATED', headers={'x-user-id':'a1','x-tenant-id':'app-a'})
+                call(path, jwt, 401, 'API_KEY_UNAUTHENTICATED', headers={'x-user-id':'a1','x-app-id':'app-a'})
             first = call(path + '?limit=1', token)
             second = call(path + '?limit=1&cursor=' + quote(first['next_cursor'], safe=''), token)
             third = call(path + '?limit=1&cursor=' + quote(second['next_cursor'], safe=''), token)
@@ -258,7 +258,7 @@ port = {conversation_port}
                 raise RuntimeError('real keyset ordering/tie/filter failed')
             call(path.replace('app-a','app-b'), token, 403, 'API_KEY_FORBIDDEN')
             if call(path.replace('app-a','app-b'), other)['participants'][0]['user_id'] != 'b1':
-                raise RuntimeError('same-ID tenant isolation failed')
+                raise RuntimeError('same-ID app isolation failed')
             for value in (wrong_scope, wrong_ip):
                 call(path, value, 403, 'API_KEY_FORBIDDEN')
             for value in (expired, disabled_sa):
@@ -270,10 +270,10 @@ port = {conversation_port}
                 call(path+'?'+query, token, 400, 'INVALID_REQUEST')
             call(path, token, 400, 'INVALID_REQUEST', body='private')
             call(path, token, 405, 'METHOD_NOT_ALLOWED', method='POST')
-            sql("UPDATE tenants SET status='suspended' WHERE tenant_id='app-a';")
+            sql("UPDATE apps SET status='suspended' WHERE app_id='app-a';")
             time.sleep(1.1)
-            call(path, token, 403, 'TENANT_INACTIVE')
-            sql("UPDATE tenants SET status='active' WHERE tenant_id='app-a';")
+            call(path, token, 403, 'APP_INACTIVE')
+            sql("UPDATE apps SET status='active' WHERE app_id='app-a';")
             time.sleep(1.1)
             sql("BEGIN; DELETE FROM credential_keys WHERE app_id='app-a'; UPDATE credential_projection_versions SET version=2 WHERE app_id='app-a'; COMMIT;")
             time.sleep(1.1)

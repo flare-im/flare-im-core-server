@@ -56,9 +56,9 @@ impl MessageEventHandler {
         snapshot
             .validate(now)
             .map_err(|_| ConsumerError::Handler("plugin event projection stale".into()))?;
-        if snapshot.tenant_id != event.app {
+        if snapshot.app_id != event.app {
             return Err(ConsumerError::DeadLetter(
-                "plugin event tenant mismatch".into(),
+                "plugin event app mismatch".into(),
             ));
         }
         let mut pending = futures_util::stream::FuturesUnordered::new();
@@ -204,7 +204,7 @@ fn event_claims(
     lease: i64,
 ) -> PluginEventClaims {
     PluginEventClaims {
-        tenant_id: event.app.clone(),
+        app_id: event.app.clone(),
         plugin_id: plugin.grant.plugin_id.clone(),
         plugin_version: plugin.grant.plugin_version.clone(),
         manifest_digest: plugin.grant.manifest_digest.clone(),

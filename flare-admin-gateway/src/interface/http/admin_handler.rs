@@ -6,7 +6,7 @@ use flare_im_server_runtime::{
 use serde::Serialize;
 
 use super::admin_auth_middleware::VerifiedStaffContext;
-use super::admin_contract::{APP_ID_HEADER, AdminCapabilitiesResponse, build_admin_capabilities};
+use super::admin_contract::{AdminCapabilitiesResponse, build_admin_capabilities};
 use super::admin_extract::{AdminJson, AdminPath, AdminQuery};
 use super::audit_target::AuditTarget;
 use super::ops_handler::{AdminCapability, admin_rpc_error, audit_write};
@@ -33,9 +33,7 @@ pub struct AdminAuthCheckResponse {
     /// The employee id (the signed actor).
     pub user_id: String,
     /// The application the context administers.
-    pub tenant_id: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub app_id: Option<String>,
+    pub app_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub actor_id: Option<String>,
     /// The organization of the staff member; absent for platform staff.
@@ -187,15 +185,13 @@ pub struct AdminTracingConfigSnapshot {
     ),
 )]
 pub async fn admin_auth_check(
-    headers: HeaderMap,
     Extension(principal): Extension<AuthenticatedPrincipal>,
     Extension(staff): Extension<VerifiedStaffContext>,
 ) -> Json<ApiResponse<AdminAuthCheckResponse>> {
     let ctx = staff.ctx();
     let response = AdminAuthCheckResponse {
         user_id: principal.user_id,
-        tenant_id: staff.tenant_id().to_string(),
-        app_id: header_value(&headers, APP_ID_HEADER).or(principal.app_id),
+        app_id: staff.app_id().to_string(),
         actor_id: Some(staff.actor_id().to_string()),
         org_id: staff.staff().org_id.clone(),
         permission: staff.staff().permission.clone(),
@@ -302,7 +298,7 @@ pub async fn admin_gateway_config(
         (status = 200, description = "Admin message query result", body = ApiResponse<AdminMessageQueryHttpResponse>),
         (status = 400, description = "No indexed filter and no time range (ADMIN_MESSAGE_QUERY_FILTER_REQUIRED), or the storage reader refused an argument (BAD_REQUEST)"),
         (status = 401, description = "Token is missing or invalid"),
-        (status = 403, description = "Admin scope or admin context is missing (FORBIDDEN), or the storage reader refused the tenant scope (FORBIDDEN)"),
+        (status = 403, description = "Admin scope or admin context is missing (FORBIDDEN), or the storage reader refused the app scope (FORBIDDEN)"),
         (status = 500, description = "Storage reader failed (ADMIN_MESSAGE_QUERY_FAILED); its error text is not returned"),
         (status = 502, description = "Storage reader refused the gateway as unauthenticated, a deployment error (ADMIN_UPSTREAM_REJECTED_ASSERTION)"),
         (status = 503, description = "Storage reader is unavailable (ADMIN_UPSTREAM_UNAVAILABLE)"),
@@ -350,8 +346,8 @@ pub async fn admin_query_messages(
         (status = 200, description = "Admin message detail", body = ApiResponse<AdminMessageDetailHttpResponse>),
         (status = 400, description = "Message id is blank (ADMIN_MESSAGE_ID_REQUIRED), or the storage reader refused it (BAD_REQUEST)"),
         (status = 401, description = "Token is missing or invalid"),
-        (status = 403, description = "Admin scope or admin context is missing (FORBIDDEN), or the storage reader refused the tenant scope (FORBIDDEN)"),
-        (status = 404, description = "Message is not found in the token tenant (NOT_FOUND)"),
+        (status = 403, description = "Admin scope or admin context is missing (FORBIDDEN), or the storage reader refused the app scope (FORBIDDEN)"),
+        (status = 404, description = "Message is not found in the token app (NOT_FOUND)"),
         (status = 500, description = "Storage reader failed (ADMIN_MESSAGE_DETAIL_FAILED); its error text is not returned"),
         (status = 502, description = "Storage reader refused the gateway as unauthenticated, a deployment error (ADMIN_UPSTREAM_REJECTED_ASSERTION)"),
         (status = 503, description = "Storage reader is unavailable (ADMIN_UPSTREAM_UNAVAILABLE)"),
@@ -458,7 +454,7 @@ pub async fn admin_get_message(
         (status = 200, description = "Admin message event chain", body = ApiResponse<AdminMessageEventsHttpResponse>),
         (status = 400, description = "Message id is blank (ADMIN_MESSAGE_ID_REQUIRED), an event_types item is not a positive integer (ADMIN_MESSAGE_EVENT_TYPE_INVALID), or the storage reader refused an argument (BAD_REQUEST)"),
         (status = 401, description = "Token is missing or invalid"),
-        (status = 403, description = "Admin scope or admin context is missing (FORBIDDEN), or the storage reader refused the tenant scope (FORBIDDEN)"),
+        (status = 403, description = "Admin scope or admin context is missing (FORBIDDEN), or the storage reader refused the app scope (FORBIDDEN)"),
         (status = 500, description = "Storage reader failed (ADMIN_MESSAGE_EVENTS_FAILED); its error text is not returned"),
         (status = 502, description = "Storage reader refused the gateway as unauthenticated, a deployment error (ADMIN_UPSTREAM_REJECTED_ASSERTION)"),
         (status = 503, description = "Storage reader is unavailable (ADMIN_UPSTREAM_UNAVAILABLE)"),
@@ -504,7 +500,7 @@ pub async fn admin_query_message_events(
         (status = 200, description = "Admin message write ledger query result", body = ApiResponse<AdminMessageWriteLedgerHttpResponse>),
         (status = 400, description = "No filter and no updated time range (ADMIN_MESSAGE_WRITE_LEDGER_FILTER_REQUIRED), updated_before earlier than updated_after (ADMIN_MESSAGE_WRITE_LEDGER_TIME_RANGE_INVALID), or the storage reader refused an argument (BAD_REQUEST)"),
         (status = 401, description = "Token is missing or invalid"),
-        (status = 403, description = "Admin scope or admin context is missing (FORBIDDEN), or the storage reader refused the tenant scope (FORBIDDEN)"),
+        (status = 403, description = "Admin scope or admin context is missing (FORBIDDEN), or the storage reader refused the app scope (FORBIDDEN)"),
         (status = 500, description = "Storage reader failed (ADMIN_MESSAGE_WRITE_LEDGER_QUERY_FAILED); its error text is not returned"),
         (status = 502, description = "Storage reader refused the gateway as unauthenticated, a deployment error (ADMIN_UPSTREAM_REJECTED_ASSERTION)"),
         (status = 503, description = "Storage reader is unavailable (ADMIN_UPSTREAM_UNAVAILABLE)"),
@@ -548,7 +544,7 @@ pub async fn admin_query_message_write_ledger(
         (status = 200, description = "Admin message export task accepted", body = ApiResponse<AdminMessageExportHttpResponse>),
         (status = 400, description = "Blank conversation_id (ADMIN_MESSAGE_EXPORT_CONVERSATION_REQUIRED), start_time or end_time missing (ADMIN_MESSAGE_EXPORT_TIME_RANGE_REQUIRED), end_time not after start_time (ADMIN_MESSAGE_EXPORT_TIME_RANGE_INVALID), or the storage reader refused an argument (BAD_REQUEST)"),
         (status = 401, description = "Token is missing or invalid"),
-        (status = 403, description = "Admin scope or admin context is missing (FORBIDDEN), or the storage reader refused the tenant scope (FORBIDDEN)"),
+        (status = 403, description = "Admin scope or admin context is missing (FORBIDDEN), or the storage reader refused the app scope (FORBIDDEN)"),
         (status = 500, description = "Storage reader failed (ADMIN_MESSAGE_EXPORT_FAILED); its error text is not returned"),
         (status = 502, description = "Storage reader refused the gateway as unauthenticated, a deployment error (ADMIN_UPSTREAM_REJECTED_ASSERTION)"),
         (status = 503, description = "Storage reader is unavailable (ADMIN_UPSTREAM_UNAVAILABLE)"),
@@ -587,7 +583,7 @@ pub async fn admin_export_messages(
 }
 
 /// Storage Reader 客户端的一份克隆：只在取克隆时占锁，调用期间不占，一次慢检索不会让其他
-/// 管理检索排队等它。下游只认转发的 Staff 上下文（Storage Reader 按签名租户检索），不带未签名
+/// 管理检索排队等它。下游只认转发的 Staff 上下文（Storage Reader 按签名应用检索），不带未签名
 /// 的身份元数据。
 async fn storage_reader(
     clients: &AdminGrpcClients,
@@ -694,7 +690,7 @@ fn build_gateway_routes() -> AdminGatewayRoutesResponse {
             gateway_message_routes(),
             media_upload_routes(),
             media_object_member_routes(),
-            tenant_plugin_routes(),
+            app_plugin_routes(),
             plugin_registry_hook_routes(),
             platform_hook_routes(),
         ]
@@ -997,18 +993,18 @@ fn media_object_member_routes() -> Vec<AdminGatewayRoute> {
     ]
 }
 
-fn tenant_plugin_routes() -> Vec<AdminGatewayRoute> {
+fn app_plugin_routes() -> Vec<AdminGatewayRoute> {
     vec![
         ops_route(
             "POST",
-            "/api/v1/admin/tenant/kick-all",
+            "/api/v1/admin/app/kick-all",
             "admin-session",
             "signaling-online",
         ),
         ops_route(
             "GET",
-            "/api/v1/admin/tenant/runtime",
-            "admin-tenant",
+            "/api/v1/admin/app/runtime",
+            "admin-app",
             "capability",
         ),
         ops_route(
@@ -1019,13 +1015,13 @@ fn tenant_plugin_routes() -> Vec<AdminGatewayRoute> {
         ),
         ops_route(
             "GET",
-            "/api/v1/admin/capabilities/tenant",
+            "/api/v1/admin/capabilities/app",
             "admin-capability",
             "capability",
         ),
         ops_route(
             "PUT",
-            "/api/v1/admin/capabilities/tenant/{capability_id}",
+            "/api/v1/admin/capabilities/app/{capability_id}",
             "admin-capability",
             "capability",
         ),

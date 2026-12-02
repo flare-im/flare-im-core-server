@@ -59,7 +59,7 @@ pub trait ConversationRepository: Send + Sync {
     ) -> Result<Vec<EvictedConnection>>;
     async fn remove_connection(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &ConnectionId,
         user_id: &UserId,
     ) -> Result<()>;
@@ -71,7 +71,7 @@ pub trait ConversationRepository: Send + Sync {
     /// [`KICK_PENDING_CONFIRMATION`] (see [`is_kick_pending_confirmation`]).
     async fn remove_connection_for_kick(
         &self,
-        _tenant: &str,
+        _app: &str,
         _session: &ConnectionId,
         _user: &UserId,
         _reason: &str,
@@ -86,7 +86,7 @@ pub trait ConversationRepository: Send + Sync {
     #[allow(clippy::too_many_arguments)]
     async fn revoke_identity_sessions(
         &self,
-        _tenant: &str,
+        _app: &str,
         _user: &UserId,
         _session_ids: &[String],
         _cutoff_ms: i64,
@@ -102,7 +102,7 @@ pub trait ConversationRepository: Send + Sync {
 
     async fn touch_connection(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &ConnectionId,
         user_id: &UserId,
     ) -> Result<()>;
@@ -113,7 +113,7 @@ pub trait ConversationRepository: Send + Sync {
     /// 不支持的适配器按不可用处理。
     async fn report_device_state(
         &self,
-        _tenant_id: &str,
+        _app_id: &str,
         _conversation_id: &ConnectionId,
         _user_id: &UserId,
         _update: DeviceStateUpdate,
@@ -126,23 +126,23 @@ pub trait ConversationRepository: Send + Sync {
 
     async fn fetch_statuses(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         user_ids: &[String],
     ) -> Result<HashMap<String, OnlineStatusRecord>>;
     async fn get_user_connections(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         user_id: &UserId,
     ) -> Result<Vec<Connection>>;
     async fn remove_user_connections(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         user_id: &UserId,
         device_ids: Option<&[DeviceId]>,
     ) -> Result<()>;
     async fn get_connection_by_device(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         user_id: &UserId,
         device_id: &DeviceId,
     ) -> Result<Option<Connection>>;
@@ -152,23 +152,23 @@ pub trait ConversationRepository: Send + Sync {
         ctx: &flare_im_server_runtime::context::Context,
     ) -> Result<Vec<Connection>>;
 
-    /// 分页读取租户在线索引 `tenant:sessions:{tenant}`（v2 长度编码成员）。
+    /// 分页读取应用在线索引 `app:sessions:{app}`（v2 长度编码成员）。
     /// 返回 `(next_cursor, members)`；`next_cursor == 0` 表示扫完。
-    async fn scan_tenant_sessions(
+    async fn scan_app_sessions(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         cursor: u64,
         count: usize,
     ) -> Result<(u64, Vec<String>)>;
 
-    /// 从租户在线索引移除一个成员（会话已不存在的陈旧项）。
-    async fn unindex_tenant_session(&self, tenant_id: &str, member: &str) -> Result<()>;
+    /// 从应用在线索引移除一个成员（会话已不存在的陈旧项）。
+    async fn unindex_app_session(&self, app_id: &str, member: &str) -> Result<()>;
 
     /// 通知各网关关闭该用户的全部长连接（撤销即断的 kick 频道）。`reason` 是网关关连接前
     /// 下发给客户端的类型化原因（KICKED 帧），见 [`kick_reason`]。
     async fn broadcast_user_kick(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         user_id: &str,
         device_id: Option<&str>,
         connection_id: Option<&str>,
@@ -176,7 +176,7 @@ pub trait ConversationRepository: Send + Sync {
     ) -> Result<()>;
 }
 
-/// 网关连接索引里一条会话当前的归属（读自 `session:{tenant}:{user}` 的那个字段），连同清扫器把
+/// 网关连接索引里一条会话当前的归属（读自 `session:{app}:{user}` 的那个字段），连同清扫器把
 /// 它交接给推送通道时要用的设备与应用状态。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionOwner {
@@ -211,7 +211,7 @@ pub trait GatewaySweepRepository: Send + Sync {
     /// 成员指向的会话现在归谁；会话已不存在返回 `None`。
     async fn session_owner(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         user_id: &str,
         session_field: &str,
     ) -> Result<Option<SessionOwner>>;
@@ -222,18 +222,18 @@ pub trait GatewaySweepRepository: Send + Sync {
     async fn retire_gateway(&self, gateway_id: &str) -> Result<bool>;
 }
 
-/// `tenant:sessions:{tenant}` 的 v2 成员编码：`v2:{user-byte-length}:{user}:{device}`。
+/// `app:sessions:{app}` 的 v2 成员编码：`v2:{user-byte-length}:{user}:{device}`。
 /// User/device IDs may contain `:`, so splitting on the first delimiter is unsafe.
-pub fn tenant_session_member_prefix(user_id: &str) -> String {
+pub fn app_session_member_prefix(user_id: &str) -> String {
     format!("v2:{}:{user_id}:", user_id.len())
 }
 
-pub fn tenant_session_member(user_id: &str, device_id: &str) -> String {
-    format!("{}{device_id}", tenant_session_member_prefix(user_id))
+pub fn app_session_member(user_id: &str, device_id: &str) -> String {
+    format!("{}{device_id}", app_session_member_prefix(user_id))
 }
 
 /// 反解 v2 成员；不双读旧的歧义格式。
-pub fn parse_tenant_session_member(member: &str) -> Option<(&str, &str)> {
+pub fn parse_app_session_member(member: &str) -> Option<(&str, &str)> {
     let rest = member.strip_prefix("v2:")?;
     let (length, rest) = rest.split_once(':')?;
     let user_len = length.parse::<usize>().ok()?;
@@ -245,7 +245,7 @@ pub fn parse_tenant_session_member(member: &str) -> Option<(&str, &str)> {
 /// 订阅仓库接口
 pub trait SubscriptionRepository: Send + Sync {
     /// 添加订阅
-    async fn add_subscription(&self, tenant_id: &str, user_id: String, topic: String)
+    async fn add_subscription(&self, app_id: &str, user_id: String, topic: String)
     -> Result<()>;
     async fn remove_subscription(
         &self,
@@ -257,7 +257,7 @@ pub trait SubscriptionRepository: Send + Sync {
         ctx: &flare_im_server_runtime::context::Context,
     ) -> Result<Vec<(String, HashMap<String, String>)>>;
     /// 获取主题的所有订阅者
-    async fn get_topic_subscribers(&self, tenant_id: &str, topic: &str) -> Result<Vec<String>>;
+    async fn get_topic_subscribers(&self, app_id: &str, topic: &str) -> Result<Vec<String>>;
 }
 
 /// 踢线已经持久登记、目标网关还没确认关闭连接时，[`ConversationRepository::remove_connection_for_kick`]
@@ -273,8 +273,8 @@ pub fn is_kick_pending_confirmation(error: &flare_im_server_runtime::error::Flar
 
 /// 踢线时下发给客户端的类型化原因（KICKED 帧的 message）。
 pub mod kick_reason {
-    /// 租户停用 / 删除中：与建连拒绝、HTTP 拒绝用同一个错误码。
-    pub const TENANT_UNAVAILABLE: &str = "TENANT_UNAVAILABLE";
+    /// 应用停用 / 删除中：与建连拒绝、HTTP 拒绝用同一个错误码。
+    pub const APP_UNAVAILABLE: &str = "APP_UNAVAILABLE";
     /// 运维按设备踢下线。
     pub const DEVICE_KICKED: &str = "DEVICE_KICKED";
     /// 同一用户的另一台设备登录，冲突策略（互斥，或平台互斥下的同平台）把这台设备挤下线

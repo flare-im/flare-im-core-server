@@ -28,7 +28,7 @@ pub trait StaffAudit: Future + Sized {
             .filter(|claims| claims.actor_type == SignedActorType::Staff)
             .map(|claims| Attribution {
                 request_id: claims.request_id.clone(),
-                app: claims.tenant_id.clone(),
+                app: claims.app_id.clone(),
                 actor: claims.actor_id.clone(),
                 permission: claims.permission.clone(),
                 source,

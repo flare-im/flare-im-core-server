@@ -9,7 +9,7 @@ use flare_im_server_runtime::error::Result;
 /// 一台设备因所在网关失联而交接给推送通道。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GatewayLostHandoff {
-    pub tenant_id: String,
+    pub app_id: String,
     pub user_id: String,
     pub device_id: String,
     /// 被清扫的会话 ID（登录时返回给网关的那个）。

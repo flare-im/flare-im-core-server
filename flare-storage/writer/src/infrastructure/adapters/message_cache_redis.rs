@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use flare_im_core_contracts::Ctx;
-use flare_im_core_contracts::tenant::normalize_optional_tenant_id;
+use flare_im_core_contracts::app::normalize_optional_app_id;
 use flare_im_core_service_kit::redis_connection::{SharedRedisConnection, redis_error_code};
 use flare_im_server_runtime::error::{ErrorCode, FlareError, Result, map_infra_error};
 use prost::Message as _;
@@ -78,22 +78,22 @@ impl RedisHotCacheRepository {
             .redis_context("Redis hot cache connection failed")
     }
 
-    /// 热缓存键的租户：缺租户时报错（调用方把投影失败记为告警），不写进租户 "0" 的键。
-    fn tenant_id(ctx: &Ctx) -> Result<String> {
-        normalize_optional_tenant_id(ctx.tenant_id()).ok_or_else(|| {
+    /// 热缓存键的应用：缺应用时报错（调用方把投影失败记为告警），不写进应用 "0" 的键。
+    fn app_id(ctx: &Ctx) -> Result<String> {
+        normalize_optional_app_id(ctx.app_id()).ok_or_else(|| {
             flare_im_server_runtime::flare_err!(
                 flare_im_server_runtime::error::ErrorCode::InvalidParameter,
-                "tenant required for hot cache key"
+                "app required for hot cache key"
             )
         })
     }
 
-    fn message_key(tenant_id: &str, conversation_id: &str, message_id: &str) -> String {
-        flare_im_core_contracts::message_cache_key(tenant_id, conversation_id, message_id)
+    fn message_key(app_id: &str, conversation_id: &str, message_id: &str) -> String {
+        flare_im_core_contracts::message_cache_key(app_id, conversation_id, message_id)
     }
 
-    fn tail_key(tenant_id: &str, conversation_id: &str) -> String {
-        flare_im_core_contracts::message_tail_key(tenant_id, conversation_id)
+    fn tail_key(app_id: &str, conversation_id: &str) -> String {
+        flare_im_core_contracts::message_tail_key(app_id, conversation_id)
     }
 }
 
@@ -104,13 +104,13 @@ impl HotCacheRepository for RedisHotCacheRepository {
         ctx: &Ctx,
         message: &crate::domain::aggregate::Message,
     ) -> Result<()> {
-        let tenant_id = Self::tenant_id(ctx)?;
+        let app_id = Self::app_id(ctx)?;
         let message = crate::infrastructure::mapping::proto::message_to_proto(message);
         let mut conn = self.get_connection().await?;
 
         let message_key =
-            Self::message_key(&tenant_id, &message.conversation_id, &message.server_id);
-        let tail_key = Self::tail_key(&tenant_id, &message.conversation_id);
+            Self::message_key(&app_id, &message.conversation_id, &message.server_id);
+        let tail_key = Self::tail_key(&app_id, &message.conversation_id);
 
         // 将 Message 编码为 protobuf bytes，然后 base64 编码存储
         let encoded = encode_cached_message(&message);
@@ -160,7 +160,7 @@ impl HotCacheRepository for RedisHotCacheRepository {
         ctx: &Ctx,
         messages: &[crate::domain::aggregate::Message],
     ) -> Result<()> {
-        let tenant_id = Self::tenant_id(ctx)?;
+        let app_id = Self::app_id(ctx)?;
         if messages.is_empty() {
             return Ok(());
         }
@@ -190,7 +190,7 @@ impl HotCacheRepository for RedisHotCacheRepository {
         // 准备所有命令
         for message in messages {
             let message_key =
-                Self::message_key(&tenant_id, &message.conversation_id, &message.server_id);
+                Self::message_key(&app_id, &message.conversation_id, &message.server_id);
 
             // 编码消息
             let encoded = encode_cached_message(message);
@@ -218,7 +218,7 @@ impl HotCacheRepository for RedisHotCacheRepository {
 
         // 批量更新索引（按会话分组，使用 Pipeline）
         for (conversation_id, items) in tail_indices {
-            let tail_key = Self::tail_key(&tenant_id, &conversation_id);
+            let tail_key = Self::tail_key(&app_id, &conversation_id);
 
             // 构建 ZADD Pipeline（支持多成员）
             let mut zadd_pipe = redis::pipe();
@@ -268,31 +268,31 @@ mod tests {
     use flare_im_core_service_kit::redis_connection::RedisConnectionLimits;
 
     #[test]
-    fn hot_cache_keys_are_tenant_scoped() {
+    fn hot_cache_keys_are_app_scoped() {
         assert_eq!(
-            RedisHotCacheRepository::message_key("tenant-a", "conv-a", "msg-a"),
-            "cache:msg:tenant-a:conv-a:msg-a"
+            RedisHotCacheRepository::message_key("app-a", "conv-a", "msg-a"),
+            "cache:msg:app-a:conv-a:msg-a"
         );
         assert_eq!(
-            RedisHotCacheRepository::tail_key("tenant-a", "conv-a"),
-            "cache:tail:tenant-a:conv-a"
+            RedisHotCacheRepository::tail_key("app-a", "conv-a"),
+            "cache:tail:app-a:conv-a"
         );
     }
 
-    /// 缺租户的上下文不写进租户 "0" 的缓存键（W11-T）；显式租户 "0" 照常。
+    /// 缺应用的上下文不写进应用 "0" 的缓存键（W11-T）；显式应用 "0" 照常。
     #[test]
-    fn hot_cache_tenant_must_come_from_the_context() {
+    fn hot_cache_app_must_come_from_the_context() {
         let missing: Ctx =
             std::sync::Arc::new(flare_im_server_runtime::context::Context::default());
-        assert!(RedisHotCacheRepository::tenant_id(&missing).is_err());
+        assert!(RedisHotCacheRepository::app_id(&missing).is_err());
         let blank: Ctx = std::sync::Arc::new(
-            flare_im_server_runtime::context::Context::default().with_tenant_id(" "),
+            flare_im_server_runtime::context::Context::default().with_app_id(" "),
         );
-        assert!(RedisHotCacheRepository::tenant_id(&blank).is_err());
+        assert!(RedisHotCacheRepository::app_id(&blank).is_err());
         let zero: Ctx = std::sync::Arc::new(
-            flare_im_server_runtime::context::Context::default().with_tenant_id("0"),
+            flare_im_server_runtime::context::Context::default().with_app_id("0"),
         );
-        assert_eq!(RedisHotCacheRepository::tenant_id(&zero).unwrap(), "0");
+        assert_eq!(RedisHotCacheRepository::app_id(&zero).unwrap(), "0");
     }
 
     /// Redis 失败按是否暂时分类（W13-R2，口径同 Storage Reader 的 W10-E）：超时与连不上、连接断开、
@@ -438,7 +438,7 @@ mod tests {
     #[tokio::test]
     async fn hot_cache_writes_classify_redis_replies() {
         let ctx: Ctx = Arc::new(
-            flare_im_server_runtime::context::Context::default().with_tenant_id("tenant-a"),
+            flare_im_server_runtime::context::Context::default().with_app_id("app-a"),
         );
         let message = crate::domain::aggregate::Message {
             server_id: "m1".into(),
@@ -487,7 +487,7 @@ mod tests {
     #[tokio::test]
     async fn a_hot_cache_write_to_an_unreachable_redis_fails_within_the_bound() {
         let ctx: Ctx = Arc::new(
-            flare_im_server_runtime::context::Context::default().with_tenant_id("tenant-a"),
+            flare_im_server_runtime::context::Context::default().with_app_id("app-a"),
         );
         let message = crate::domain::aggregate::Message {
             server_id: "m1".into(),

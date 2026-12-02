@@ -20,7 +20,7 @@ where
     ctx.repo
         .update_message_content(
             ctx.ctx,
-            ctx.tenant_id,
+            ctx.app_id,
             message_id,
             &edit.new_content,
             event.seq,

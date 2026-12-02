@@ -69,11 +69,11 @@ async fn main() -> anyhow::Result<()> {
 
     // 生成 JWT Token（业务系统应该使用自己的密钥）
     let token_secret = env::var("TOKEN_SECRET").unwrap_or_else(|_| "insecure-secret".to_string());
-    let tenant_id = env::var("TENANT_ID").unwrap_or_else(|_| "0".to_string());
+    let app_id = env::var("APP_ID").unwrap_or_else(|_| "0".to_string());
     let business_user_id =
         env::var("BUSINESS_USER_ID").unwrap_or_else(|_| "business-system".to_string());
 
-    let token = business_token(&token_secret, &business_user_id, &tenant_id);
+    let token = business_token(&token_secret, &business_user_id, &app_id);
 
     if token.is_empty() {
         error!("❌ Token 为空，无法连接 API Gateway");
@@ -94,7 +94,7 @@ async fn main() -> anyhow::Result<()> {
 
     let message = build_chatroom_message(
         is_broadcast,
-        &tenant_id,
+        &app_id,
         &business_user_id,
         &message_content,
     );
@@ -190,7 +190,7 @@ async fn connect_gateway(
 
 fn build_chatroom_message(
     is_broadcast: bool,
-    tenant_id: &str,
+    app_id: &str,
     business_user_id: &str,
     message_content: &str,
 ) -> Message {
@@ -209,7 +209,7 @@ fn build_chatroom_message(
     extra.insert("business_type".to_string(), "chatroom".to_string());
     extra.insert("source".to_string(), "system".to_string());
     extra.insert("conversation_type".to_string(), "group".to_string());
-    extra.insert("tenant_id".to_string(), tenant_id.to_string());
+    extra.insert("app_id".to_string(), app_id.to_string());
 
     Message {
         server_id: format!("msg-{}", Uuid::new_v4()),
@@ -261,12 +261,12 @@ fn print_push_response(push_response: &PushResponse, elapsed: std::time::Duratio
 }
 
 /// 环境变量 TOKEN 优先，否则用业务密钥自签一个测试令牌。
-fn business_token(token_secret: &str, business_user_id: &str, tenant_id: &str) -> String {
+fn business_token(token_secret: &str, business_user_id: &str, app_id: &str) -> String {
     let token_service =
         TokenService::new(token_secret.to_string(), "flare-im-core".to_string(), 3600);
 
     env::var("TOKEN").unwrap_or_else(|_| {
-        match token_service.generate_token(business_user_id, None, Some(tenant_id)) {
+        match token_service.generate_token(business_user_id, None, Some(app_id)) {
             Ok(t) => {
                 info!("🔑 自动生成测试 JWT Token");
                 t

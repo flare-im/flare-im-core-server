@@ -1,8 +1,8 @@
 //! Storage Reader 读接口的身份边界（W10-D）：经 `signed_read_service` 起一个真的 gRPC 服务。
-//! 消息、会话头等读以 `x-flare-ctx` 的签名为准，与签名不一致的裸 `x-tenant-id`、`x-user-id`
+//! 消息、会话头等读以 `x-flare-ctx` 的签名为准，与签名不一致的裸 `x-app-id`、`x-user-id`
 //! 被拒；边界要求签名时未签名调用被拒。管理检索不经这道边界，只认转发的 Staff 上下文。
 //!
-//! 以前这些读只看调用方自报的元数据：内网里任何能连到端口的进程带上任意租户与用户就能读消息。
+//! 以前这些读只看调用方自报的元数据：内网里任何能连到端口的进程带上任意应用与用户就能读消息。
 //! 管理检索（admin-gateway 转发的 Staff 上下文）由处理器自己验，见 `admin_retrieval_*`。
 //!
 //! 数据库是连不上的回环端口：通过边界的读在处理器里走到存储，回可重试的 UNAVAILABLE；
@@ -71,7 +71,7 @@ fn sign(signer: &SignedContextSigner, actor_type: SignedActorType, actor: &str) 
         .sign(&SignedContextIdentity::new(
             actor_type,
             actor,
-            "tenant-a",
+            "app-a",
             "req-reader-signed",
         ))
         .unwrap()
@@ -142,7 +142,7 @@ async fn read_messages(client: &mut Client, metadata: &[(&'static str, &str)]) -
         .expect_err("the store is unreachable")
 }
 
-const UNSIGNED_VICTIM: [(&str, &str); 2] = [("x-tenant-id", "tenant-a"), ("x-user-id", "alice")];
+const UNSIGNED_VICTIM: [(&str, &str); 2] = [("x-app-id", "app-a"), ("x-user-id", "alice")];
 
 /// 带可见性下限的两种读：按 seq 读与批量窗口，请求体的 `user_id` 取 `user_id`。
 #[derive(Debug, Clone, Copy)]
@@ -208,7 +208,7 @@ async fn unsigned_reads_are_refused() {
     assert_eq!(status.code(), Code::Unauthenticated, "{status:?}");
 
     let mallory = sign(&signer, SignedActorType::User, "mallory");
-    for (name, value) in [("x-user-id", "alice"), ("x-tenant-id", "tenant-b")] {
+    for (name, value) in [("x-user-id", "alice"), ("x-app-id", "app-b")] {
         let status = read_messages(&mut client, &[("x-flare-ctx", &mallory), (name, value)]).await;
         assert_eq!(status.code(), Code::PermissionDenied, "{name}: {status:?}");
     }
@@ -234,7 +234,7 @@ async fn valid_signatures_reach_the_store() {
 /// 按 seq 读与批量窗口的 `user_id` 是可见性下限（W13-R2）：签名的 User 指名他人时回
 /// PERMISSION_DENIED、到不了存储；指名自己、留空（按签名用户补上）与 Service 签名指名任意用户都走到
 /// 存储；未签名的调用被拒。修复前 mallory
-/// 带自己的签名、请求体写 alice，就能按 alice 的下限读同租户的会话。
+/// 带自己的签名、请求体写 alice，就能按 alice 的下限读同应用的会话。
 #[tokio::test]
 async fn signed_users_cannot_read_with_another_users_visibility_floor() {
     let (signer, verifier) = cell_keys(91);
@@ -274,7 +274,7 @@ async fn signed_users_cannot_read_with_another_users_visibility_floor() {
             .call(
                 &mut client,
                 "alice",
-                &[("x-tenant-id", "tenant-a"), ("x-user-id", "mallory")],
+                &[("x-app-id", "app-a"), ("x-user-id", "mallory")],
             )
             .await;
         assert_eq!(
@@ -295,7 +295,7 @@ async fn admin_retrieval_keeps_its_staff_context_check() {
     let mut client = serve(SignedIdentityLayer::new(verifier), Some(staff_verifier)).await;
     let staff = gateway_signer
         .sign(
-            &SignedContextIdentity::new(SignedActorType::Staff, "employee-1", "tenant-a", "req-1")
+            &SignedContextIdentity::new(SignedActorType::Staff, "employee-1", "app-a", "req-1")
                 .with_staff_grant(None, Some("core:messages:read".into()), 1),
         )
         .unwrap();
@@ -315,7 +315,7 @@ async fn admin_retrieval_keeps_its_staff_context_check() {
     assert_eq!(status.code(), Code::Unavailable, "{status:?}");
 
     let status = client
-        .get_message(get(vec![("x-tenant-id", "tenant-a".into())]))
+        .get_message(get(vec![("x-app-id", "app-a".into())]))
         .await
         .unwrap_err();
     assert_eq!(status.code(), Code::Unauthenticated, "{status:?}");

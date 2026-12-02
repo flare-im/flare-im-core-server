@@ -101,7 +101,7 @@ pub trait ConversationWriteRepository: Send + Sync {
     ) -> Result<()>;
 }
 
-/// 用户级通知设置的写入。租户一律只取上下文；用户由调用方给出（用户态调用是调用者本人，服务态
+/// 用户级通知设置的写入。应用一律只取上下文；用户由调用方给出（用户态调用是调用者本人，服务态
 /// 调用是请求里的用户，身份在接口层核对）。
 #[async_trait::async_trait]
 pub trait NotificationSettingsWriteRepository: Send + Sync {

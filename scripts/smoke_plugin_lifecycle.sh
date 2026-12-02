@@ -6,7 +6,7 @@
 # Dispatch 转发任意一处坏掉，都不会有任何信号——单测覆盖不到跨进程的这条链路，而它正是
 # 能力插件对外的全部承诺。
 #
-# 核心的远程插件调用只认控制面下发、平台签名、带租约的插件授权投影（TenantProjection.
+# 核心的远程插件调用只认控制面下发、平台签名、带租约的插件授权投影（AppProjection.
 # UpsertPlugins）；每次调用核心都签一张调用票据，
 # 插件验过才执行。开源栈没有控制面，本脚本用 examples/capability_dev_control 在本机扮演它：
 # --prepare 现生成一把平台密钥与一把调用票据密钥，Core 启动时只信任这把平台公钥
@@ -20,7 +20,7 @@
 #
 # 只需要带库运行的 capability 服务（默认 :50110）。调用方身份用 start_server.sh 的 Cell 私钥
 # 签（FLARE_INTERNAL_CTX_KEY_DIR，缺省 logs/.dev-internal-context），与网关、插件宿主签的相同。
-# 每次运行用一个新租户，不受上一次留下的投影影响。
+# 每次运行用一个新应用，不受上一次留下的投影影响。
 #
 # 退出码 0 = 全部通过；缺前提即失败，不跳过。
 set -uo pipefail
@@ -129,18 +129,18 @@ if [ ! -x "$PLUGIN_BIN" ] || [ ! -x "$CONTROL_BIN" ]; then
     abort "样例构建失败"
 fi
 
-TENANT="plugin-smoke-$(openssl rand -hex 6)"
+APP="plugin-smoke-$(openssl rand -hex 6)"
 CAPABILITY_URL="http://$CAPABILITY_ADDR"
 mkdir -p "$LOG_DIR"
 
 control() { "$CONTROL_BIN" "$@" 2>&1; }
 project() {
   local key="$1"; shift
-  control project --capability "$CAPABILITY_URL" --platform-key "$key" --tenant "$TENANT" \
+  control project --capability "$CAPABILITY_URL" --platform-key "$key" --app "$APP" \
     --manifest "$MANIFEST" --deployment-id "$DEPLOYMENT_ID" --authority "http://$PLUGIN_ADDR" "$@"
 }
 dispatch() {
-  control dispatch --capability "$CAPABILITY_URL" --cell-key "$CELL_KEY" --tenant "$TENANT" \
+  control dispatch --capability "$CAPABILITY_URL" --cell-key "$CELL_KEY" --app "$APP" \
     --user "$USER_ID" --operation "$CAPABILITY_ID" --payload '{"url":"https://example.com"}'
 }
 # 投影缺席、撤销与租约到期，核心都按平台错误码拒绝，命令不到插件。
@@ -151,7 +151,7 @@ dispatched_by_plugin() {
   echo "$1" | grep -q "^dispatched success=true plugin_id=$PLUGIN_ID "
 }
 
-echo -e "${YELLOW}能力插件生命周期冒烟（$TOTAL 步，租户 $TENANT）${NC}"
+echo -e "${YELLOW}能力插件生命周期冒烟（$TOTAL 步，应用 $APP）${NC}"
 
 # ---- 1. 起插件，部署由运维登记，进程自己不登记 ------------------------------------
 

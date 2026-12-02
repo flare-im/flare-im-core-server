@@ -298,7 +298,7 @@ fn event_identity_layer() -> Result<flare_im_server_runtime::SignedIdentityLayer
     Ok(
         flare_im_server_runtime::SignedIdentityLayer::new(verifier).allow_actor_types([
             SignedActorType::User,
-            SignedActorType::TenantAdmin,
+            SignedActorType::AppAdmin,
             SignedActorType::Service,
             SignedActorType::System,
         ]),

@@ -1,13 +1,13 @@
 //! 客户端策略投影（控制面 → 核）的领域记录与校验。
 //!
 //! `access_serial` 与 `release_generation` 是只进不退的水位：客户端只前进，内容回滚在控制面表现为
-//! 更大的 serial。水位前进才产生租户通知，`build_policies` 单独变化不通知。
+//! 更大的 serial。水位前进才产生应用通知，`build_policies` 单独变化不通知。
 
 use std::collections::BTreeMap;
 
-use flare_im_core_contracts::domain::tenant::{ClientBuildPolicy, is_valid_tenant_id};
-use flare_im_core_contracts::tenant::normalize_tenant_id;
-use flare_im_core_service_kit::tenant_notice::{ACCESS_TOPIC, RELEASE_TOPIC};
+use flare_im_core_contracts::domain::app::{ClientBuildPolicy, is_valid_app_id};
+use flare_im_core_contracts::app::normalize_app_id;
+use flare_im_core_service_kit::app_notice::{ACCESS_TOPIC, RELEASE_TOPIC};
 
 /// 一个应用最多带多少个平台的构建策略。
 pub const MAX_BUILD_POLICY_PLATFORMS: usize = 32;
@@ -19,7 +19,7 @@ pub const MAX_PLATFORM_KEY_BYTES: usize = 32;
 /// 一条待写入的客户端策略投影。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClientPolicyRecord {
-    pub tenant_id: String,
+    pub app_id: String,
     pub version: u64,
     pub access_serial: u64,
     pub release_generation: u64,
@@ -34,7 +34,7 @@ pub struct ClientPolicyWatermarks {
     pub release_generation: u64,
 }
 
-/// 投影提交后要发出的租户通知。
+/// 投影提交后要发出的应用通知。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ClientPolicyNotice {
     pub topic: &'static str,
@@ -42,10 +42,10 @@ pub struct ClientPolicyNotice {
 }
 
 /// 校验失败原因（映射为 gRPC `InvalidArgument`）。手写 `Display` 的原因见
-/// [`super::tenant_projection::TenantProjectionValidationError`]。
+/// [`super::app_projection::AppProjectionValidationError`]。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ClientPolicyValidationError {
-    InvalidTenantId,
+    InvalidAppId,
     ZeroVersion,
     ValueOutOfRange(&'static str),
     TooManyPlatforms,
@@ -58,7 +58,7 @@ pub enum ClientPolicyValidationError {
 impl std::fmt::Display for ClientPolicyValidationError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::InvalidTenantId => f.write_str("app_id must be a canonical tenant id"),
+            Self::InvalidAppId => f.write_str("app_id must be a canonical app id"),
             Self::ZeroVersion => f.write_str("version must be >= 1"),
             Self::ValueOutOfRange(field) => write!(f, "{field} is out of range"),
             Self::TooManyPlatforms => write!(
@@ -98,14 +98,14 @@ fn fits_bigint(value: u64, field: &'static str) -> Result<(), ClientPolicyValida
 impl ClientPolicyRecord {
     /// 校验一条来件；`app_id` 必须已是规范写法，不做别名归一。
     pub fn new(
-        tenant_id: String,
+        app_id: String,
         version: u64,
         access_serial: u64,
         release_generation: u64,
         build_policies: BTreeMap<String, ClientBuildPolicy>,
     ) -> Result<Self, ClientPolicyValidationError> {
-        if !is_valid_tenant_id(&tenant_id) || normalize_tenant_id(&tenant_id) != tenant_id {
-            return Err(ClientPolicyValidationError::InvalidTenantId);
+        if !is_valid_app_id(&app_id) || normalize_app_id(&app_id) != app_id {
+            return Err(ClientPolicyValidationError::InvalidAppId);
         }
         if version == 0 {
             return Err(ClientPolicyValidationError::ZeroVersion);
@@ -131,7 +131,7 @@ impl ClientPolicyRecord {
             }
         }
         Ok(Self {
-            tenant_id,
+            app_id,
             version,
             access_serial,
             release_generation,
@@ -167,7 +167,7 @@ impl ClientPolicyRecord {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_im_core_contracts::domain::tenant::ClientBuildRange;
+    use flare_im_core_contracts::domain::app::ClientBuildRange;
 
     fn record(version: u64, access_serial: u64, release_generation: u64) -> ClientPolicyRecord {
         ClientPolicyRecord::new(
@@ -225,16 +225,16 @@ mod tests {
 
     #[test]
     fn identity_and_counters_are_validated() {
-        let build = |tenant: &str, version, serial, generation| {
-            ClientPolicyRecord::new(tenant.into(), version, serial, generation, BTreeMap::new())
+        let build = |app: &str, version, serial, generation| {
+            ClientPolicyRecord::new(app.into(), version, serial, generation, BTreeMap::new())
         };
         assert_eq!(
             build("default", 1, 1, 1),
-            Err(ClientPolicyValidationError::InvalidTenantId)
+            Err(ClientPolicyValidationError::InvalidAppId)
         );
         assert_eq!(
             build("*", 1, 1, 1),
-            Err(ClientPolicyValidationError::InvalidTenantId)
+            Err(ClientPolicyValidationError::InvalidAppId)
         );
         assert_eq!(
             build("app-a", 0, 1, 1),

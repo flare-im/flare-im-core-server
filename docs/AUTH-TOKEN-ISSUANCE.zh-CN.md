@@ -28,15 +28,15 @@
 ### 3.1 签发 `POST /api/v1/auth/tokens`
 
 ```json
-{ "userId": "flare", "tenantId": "0", "deviceId": "ios-abc", "ttlSecs": 3600 }
+{ "userId": "flare", "appId": "0", "deviceId": "ios-abc", "ttlSecs": 3600 }
 ```
 
 谁能调：
 
-1. **业务后端（生产）**：带 `x-app-id` + `x-app-secret`，与网关配置的 app 凭据匹配（`FLARE_CORE_API_GATEWAY_AUTH_APP_CREDENTIALS="app1:tenant1:secret1,app2:tenant2:secret2"`）。
+1. **业务后端（生产）**：带 `x-app-id` + `x-app-secret`，与网关配置的 app 凭据匹配（`FLARE_CORE_API_GATEWAY_AUTH_APP_CREDENTIALS="app1:secret1,app2:secret2"`）。
    这是服务端到服务端调用，客户端永远不持有 app secret。
-   tenantId 缺省时使用凭据绑定租户；不一致（包括空值）返回 403，即使联调开关开启也不能越权。
-   secret 至少 16 字节；空租户、重复 app_id、旧双字段格式均拒绝启动。密钥不得与 token 签名密钥复用。
+   appId 缺省时使用凭据绑定应用；不一致（包括空值）返回 403，即使联调开关开启也不能越权。
+   secret 至少 16 字节；空 app_id、重复 app_id 均拒绝启动。密钥不得与 token 签名密钥复用。
 2. **开发/示例（联调）**：`FLARE_CORE_API_GATEWAY_AUTH_DEV_ISSUE=true` 时允许不带凭据直接按 userId 签发。
    默认关闭；开启时启动日志 WARN 醒目提示，且受网关限流。`FLARE_CORE_ENV=production` 时开启，网关拒绝启动。
    示例 App 的「只输用户 ID 登录」走这条。
@@ -44,7 +44,7 @@
 响应：
 
 ```json
-{ "token": "eyJ…", "expiresAt": 1788452076, "userId": "flare", "tenantId": "0" }
+{ "token": "eyJ…", "expiresAt": 1788452076, "userId": "flare", "appId": "0" }
 ```
 
 ### 3.2 刷新 `POST /api/v1/auth/tokens/refresh`
@@ -53,8 +53,8 @@
 
 - token 签名与 issuer 必须合法；`exp` 允许已过期但不超过 `refresh_grace_secs`（默认 7 天）；
 - 若配置了 `TokenStore`（Redis），旧 `jti` 必须未被撤销，签发新 token 后撤销旧 `jti`（轮换）；
-- 新 token 继承 `sub / tenant_id / device_id`，`exp = now + ttl`。
-- 刷新不接受请求体或 `x-tenant-id` 覆盖租户，租户来自已验签的刷新凭证。
+- 新 token 继承 `sub / app_id / device_id`，`exp = now + ttl`。
+- 刷新不接受请求体或 `x-app-id` 覆盖应用，应用来自已验签的刷新凭证。
 
 ### 3.3 `http_hook` 模式
 
@@ -101,7 +101,7 @@
 
 - 请求 `POST {AUTH_HOOK_URL}`，头带 `{AUTH_HOOK_SECRET_HEADER}: {AUTH_HOOK_SECRET}`：
   `{ "token", "traceId", "requestId", "path", "method" }`
-- 响应（200）：`{ "active": true, "userId", "tenantId?", "deviceId?", "appId?", "expiresAt?", "scopes": [], "metadata": {} }`；
+- 响应（200）：`{ "active": true, "userId", "appId?", "deviceId?", "appId?", "expiresAt?", "scopes": [], "metadata": {} }`；
   `active=false` 或 401/403 → 拒绝；5xx/超时 → `ProviderUnavailable`（**可重试**，不把可能合法的三方 token 永久拒掉）。
 - 超时 `AUTH_HOOK_TIMEOUT_MS`（默认 800ms）。在长连接鉴权热路径上，本地层零开销，只有三方 opaque token 才触发这一跳。
 

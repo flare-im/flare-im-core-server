@@ -18,7 +18,7 @@ use utoipa::{IntoParams, ToSchema};
 use super::admin_auth_middleware::VerifiedStaffContext;
 use super::admin_extract::{AdminJson, AdminPath, AdminQuery};
 use super::audit_target::AuditTarget;
-use super::ops_handler::{AdminCapability, admin_rpc_error, audit_write, verified_tenant};
+use super::ops_handler::{AdminCapability, admin_rpc_error, audit_write, verified_app};
 
 const VERSION_LIST: &str = "flare.extension.v1.plugin_version.list";
 const VERSION_GET: &str = "flare.extension.v1.plugin_version.get";
@@ -342,7 +342,7 @@ pub async fn app_status(
     Extension(staff): Extension<VerifiedStaffContext>,
     Extension(principal): Extension<AuthenticatedPrincipal>,
 ) -> Result<Json<ApiResponse<AdminPluginRegistryHttp>>> {
-    let payload = body(json!({"appId": verified_tenant(&principal)?}))?;
+    let payload = body(json!({"appId": verified_app(&principal)?}))?;
     call(&clients, &capability, &staff, STATUS_GET, payload).await
 }
 
@@ -365,7 +365,7 @@ pub async fn get_config(
     AdminPath(binding_id): AdminPath<String>,
 ) -> Result<Json<ApiResponse<AdminPluginRegistryHttp>>> {
     let payload = body(json!({
-        "appId": verified_tenant(&principal)?,
+        "appId": verified_app(&principal)?,
         "bindingId": binding_id,
     }))?;
     call(&clients, &capability, &staff, CONFIG_GET, payload).await
@@ -395,7 +395,7 @@ pub async fn put_config(
     AdminPath(binding_id): AdminPath<String>,
     AdminJson(request): AdminJson<AdminPluginConfigHttpRequest>,
 ) -> Result<Json<ApiResponse<AdminPluginRegistryHttp>>> {
-    let app_id = verified_tenant(&principal)?;
+    let app_id = verified_app(&principal)?;
     audit_write(
         "plugins.registry.config.put",
         &principal,

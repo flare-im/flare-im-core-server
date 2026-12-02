@@ -15,7 +15,7 @@ use flare_grpc_proto::capability::{capability_service_server::CapabilityService,
 use flare_im_core_service_kit::audit_effects::durable::{EvidencePublisher, StaffAudit, drain_one};
 use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, SignedContextVerifier,
-    auth::core_admin::{PLATFORM_SCOPE_TENANT, permission::HOOKS_PLATFORM_WRITE},
+    auth::core_admin::{PLATFORM_SCOPE_APP, permission::HOOKS_PLATFORM_WRITE},
     context::{Context, Ctx},
 };
 use prost::Message;
@@ -192,7 +192,7 @@ async fn facts(pool: &PgPool) -> Vec<String> {
     let mut rows = vec![];
     for table in [
         "hook_configs",
-        "capability_tenant_switches",
+        "capability_app_switches",
         "core_audit_outbox",
     ] {
         rows.push(sqlx::query_scalar(&format!("SELECT COALESCE(jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text),'[]'::jsonb)::text FROM {table} t")).fetch_one(pool).await.unwrap());
@@ -227,7 +227,7 @@ async fn normal_staff_rpc_writes_commit_source_evidence_and_tail_failures_roll_b
     database(|pool, url| async move {
         let server = server(pool.clone(), &url).await;
         let created = server
-            .administer(request(create("first"), PLATFORM_SCOPE_TENANT, HOOKS_PLATFORM_WRITE))
+            .administer(request(create("first"), PLATFORM_SCOPE_APP, HOOKS_PLATFORM_WRITE))
             .await
             .unwrap()
             .into_inner();
@@ -239,7 +239,7 @@ async fn normal_staff_rpc_writes_commit_source_evidence_and_tail_failures_roll_b
             .hook_id;
         atomic_failure(
             &pool,
-            server.administer(request(create("rejected"), PLATFORM_SCOPE_TENANT, HOOKS_PLATFORM_WRITE)),
+            server.administer(request(create("rejected"), PLATFORM_SCOPE_APP, HOOKS_PLATFORM_WRITE)),
         )
         .await;
         let update = || {
@@ -252,7 +252,7 @@ async fn normal_staff_rpc_writes_commit_source_evidence_and_tail_failures_roll_b
                         ..Default::default()
                     },
                 ),
-                PLATFORM_SCOPE_TENANT,
+                PLATFORM_SCOPE_APP,
                 HOOKS_PLATFORM_WRITE,
             )
         };
@@ -273,7 +273,7 @@ async fn normal_staff_rpc_writes_commit_source_evidence_and_tail_failures_roll_b
                         enabled: false,
                     },
                 ),
-                PLATFORM_SCOPE_TENANT,
+                PLATFORM_SCOPE_APP,
                 HOOKS_PLATFORM_WRITE,
             )
         };
@@ -310,7 +310,7 @@ async fn normal_staff_rpc_writes_commit_source_evidence_and_tail_failures_roll_b
                         hook_id: id.clone(),
                     },
                 ),
-                PLATFORM_SCOPE_TENANT,
+                PLATFORM_SCOPE_APP,
                 HOOKS_PLATFORM_WRITE,
             )
         };
@@ -319,8 +319,8 @@ async fn normal_staff_rpc_writes_commit_source_evidence_and_tail_failures_roll_b
 
         let switch = || {
             request(
-                SetTenantCapabilitySwitchRequest {
-                    tenant_id: "app-a".into(),
+                SetAppCapabilitySwitchRequest {
+                    app_id: "app-a".into(),
                     capability_id: "example.poll".into(),
                     enabled: true,
                 },
@@ -328,8 +328,8 @@ async fn normal_staff_rpc_writes_commit_source_evidence_and_tail_failures_roll_b
                 "core:capabilities:write",
             )
         };
-        atomic_failure(&pool, server.set_tenant_capability_switch(switch())).await;
-        server.set_tenant_capability_switch(switch()).await.unwrap();
+        atomic_failure(&pool, server.set_app_capability_switch(switch())).await;
+        server.set_app_capability_switch(switch()).await.unwrap();
 
         let rows = effects(&pool).await;
         assert_eq!(rows.len(), 5);
@@ -340,7 +340,7 @@ async fn normal_staff_rpc_writes_commit_source_evidence_and_tail_failures_roll_b
             assert_eq!(row["source"], "flare-capability");
             assert_eq!(row["outcome"], "committed");
             let (scope, permission) = match row["aggregate"].as_str().unwrap() {
-                "hook_config" => (PLATFORM_SCOPE_TENANT, HOOKS_PLATFORM_WRITE),
+                "hook_config" => (PLATFORM_SCOPE_APP, HOOKS_PLATFORM_WRITE),
                 "capability_switch" => ("app-a", "core:capabilities:write"),
                 _ => panic!("unexpected owner aggregate"),
             };
@@ -361,10 +361,10 @@ async fn normal_staff_rpc_writes_commit_source_evidence_and_tail_failures_roll_b
         // Capability only writes configuration; Message Ingest loads it (and rejects a bad row
         // there). A row the runtime cannot read is still a committed fact with its evidence.
         // Deliberately corrupt this private fixture's selector inside the source insert.
-        sqlx::raw_sql("CREATE FUNCTION broken_selector() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.selector_config = '{\"tenants\":5}'::jsonb; RETURN NEW; END $$; CREATE TRIGGER broken_selector BEFORE INSERT ON hook_configs FOR EACH ROW EXECUTE FUNCTION broken_selector()")
+        sqlx::raw_sql("CREATE FUNCTION broken_selector() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.selector_config = '{\"apps\":5}'::jsonb; RETURN NEW; END $$; CREATE TRIGGER broken_selector BEFORE INSERT ON hook_configs FOR EACH ROW EXECUTE FUNCTION broken_selector()")
             .execute(&*pool).await.unwrap();
-        server.administer(request(create("reload-error"), PLATFORM_SCOPE_TENANT, HOOKS_PLATFORM_WRITE)).await.unwrap();
-        let committed: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM hook_configs WHERE tenant_id IS NULL AND name='reload-error')").fetch_one(&*pool).await.unwrap();
+        server.administer(request(create("reload-error"), PLATFORM_SCOPE_APP, HOOKS_PLATFORM_WRITE)).await.unwrap();
+        let committed: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM hook_configs WHERE app_id IS NULL AND name='reload-error')").fetch_one(&*pool).await.unwrap();
         assert!(committed);
         assert_eq!(effects(&pool).await.len(), 6, "the five writes above and this one");
     })
@@ -410,7 +410,7 @@ async fn source_scope_and_queue_survive_failure_cancellation_and_retry_without_i
         let forged: Ctx = Arc::new(
             Context::with_request_id("forged")
                 .with_user_id("employee")
-                .with_tenant_id("app-a"),
+                .with_app_id("app-a"),
         );
         let enqueue = |pool: Arc<PgPool>, app: &'static str| async move {
             let mut tx = pool.begin().await.unwrap();

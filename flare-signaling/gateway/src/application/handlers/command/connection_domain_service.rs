@@ -53,14 +53,14 @@ impl ConnectionDomainService {
         connection_metadata: Option<&std::collections::HashMap<String, String>>,
     ) -> Result<String> {
         let user_id = user_id.trim();
-        let tenant_id = verified_tenant_id(ctx, user_id)?;
+        let app_id = verified_app_id(ctx, user_id)?;
         let (device_id, device_platform) =
             validate_device_fields(user_id, device_id, device_platform)?;
         let server_id = self.config.gateway_id.clone();
 
         let metadata = login_metadata(
             &self.config.gateway_id,
-            tenant_id,
+            app_id,
             connection_id,
             connection_metadata,
         );
@@ -249,10 +249,10 @@ impl ConnectionDomainService {
     }
 }
 
-/// 连接元数据里的身份必须与已验证的上下文一致，返回该身份的租户。
-fn verified_tenant_id(ctx: &Ctx, user_id: &str) -> Result<String> {
-    let tenant_id = match ctx.tenant_id() {
-        Some(tenant_id) if ctx.user_id() == Some(user_id) => tenant_id.to_string(),
+/// 连接元数据里的身份必须与已验证的上下文一致，返回该身份的应用。
+fn verified_app_id(ctx: &Ctx, user_id: &str) -> Result<String> {
+    let app_id = match ctx.app_id() {
+        Some(app_id) if ctx.user_id() == Some(user_id) => app_id.to_string(),
         _ => {
             return Err(ErrorBuilder::new(
                 ErrorCode::PermissionDenied,
@@ -261,7 +261,7 @@ fn verified_tenant_id(ctx: &Ctx, user_id: &str) -> Result<String> {
             .build_error());
         }
     };
-    Ok(tenant_id)
+    Ok(app_id)
 }
 
 /// 校验 user_id / device_id / device_platform 均已给出，返回去空白后的设备 ID 与平台。
@@ -291,16 +291,16 @@ fn validate_device_fields<'a>(
     Ok((device_id, device_platform))
 }
 
-/// 构建 metadata，包含 gateway_id、租户、连接 ID 与已认证的设备元数据。
+/// 构建 metadata，包含 gateway_id、应用、连接 ID 与已认证的设备元数据。
 fn login_metadata(
     gateway_id: &str,
-    tenant_id: String,
+    app_id: String,
     connection_id: Option<&str>,
     connection_metadata: Option<&std::collections::HashMap<String, String>>,
 ) -> std::collections::HashMap<String, String> {
     let mut metadata = std::collections::HashMap::new();
     metadata.insert("gateway_id".to_string(), gateway_id.to_string());
-    metadata.insert("tenant_id".to_string(), tenant_id);
+    metadata.insert("app_id".to_string(), app_id);
     if let Some(connection_id) = connection_id {
         metadata.insert("connection_id".to_string(), connection_id.to_string());
     }
@@ -384,7 +384,7 @@ fn login_outcome(
             )
             .build_error())
         }
-        // Online 明确拒绝（如租户不可用）：原样上抛，flare-im-transport 据此把原因下发给客户端
+        // Online 明确拒绝（如应用不可用）：原样上抛，flare-im-transport 据此把原因下发给客户端
         Ok(Err(e)) if e.code() == Some(ErrorCode::PermissionDenied) => {
             warn!(
                 user_id = %user_id,
@@ -488,7 +488,7 @@ mod tests {
 
         async fn list_user_connections(
             &self,
-            _tenant_id: &str,
+            _app_id: &str,
             _user_id: &str,
         ) -> Result<Vec<ConnectionInfo>> {
             Ok(Vec::new())
@@ -559,10 +559,10 @@ mod tests {
             "desired_conflict_strategy".to_string(),
             "platform_exclusive".to_string(),
         );
-        metadata.insert("tenant_id".to_string(), "forged".to_string());
+        metadata.insert("app_id".to_string(), "forged".to_string());
         let ctx = std::sync::Arc::new(
             flare_im_server_runtime::Context::root()
-                .with_tenant_id("acme")
+                .with_app_id("acme")
                 .with_user_id("u1"),
         );
 
@@ -589,7 +589,7 @@ mod tests {
             request.metadata.get("desired_conflict_strategy"),
             Some(&"platform_exclusive".to_string())
         );
-        assert_eq!(request.metadata.get("tenant_id"), Some(&"acme".to_string()));
+        assert_eq!(request.metadata.get("app_id"), Some(&"acme".to_string()));
         // 客户端没带设备状态：按前台登记。
         assert_eq!(request.device_state, DeviceLinkState::FOREGROUND);
     }
@@ -670,18 +670,18 @@ mod tests {
     fn acme_user() -> Ctx {
         std::sync::Arc::new(
             flare_im_server_runtime::Context::root()
-                .with_tenant_id("acme")
+                .with_app_id("acme")
                 .with_user_id("u1"),
         )
     }
 
-    /// Online 拒绝登记会话（租户不可用）时原样上抛权限拒绝和原因，不再折叠成
+    /// Online 拒绝登记会话（应用不可用）时原样上抛权限拒绝和原因，不再折叠成
     /// `InternalError "Signaling login failed"`；换到 flare-im-transport 的错误后原因仍在，
-    /// flare-im-transport 据此在 CONNECT_ACK 之后下发 KICKED `TENANT_UNAVAILABLE`。
+    /// flare-im-transport 据此在 CONNECT_ACK 之后下发 KICKED `APP_UNAVAILABLE`。
     #[tokio::test]
-    async fn online_tenant_rejection_reaches_flare_core_with_its_reason() {
+    async fn online_app_rejection_reaches_flare_core_with_its_reason() {
         let port = std::sync::Arc::new(CapturingConnectionPort {
-            login_error: Some((ErrorCode::PermissionDenied, "TENANT_UNAVAILABLE")),
+            login_error: Some((ErrorCode::PermissionDenied, "APP_UNAVAILABLE")),
             ..Default::default()
         });
         let service = service_with_port(port);
@@ -692,13 +692,13 @@ mod tests {
             .expect_err("Online rejected the session");
 
         assert_eq!(error.code(), Some(ErrorCode::PermissionDenied));
-        assert_eq!(error.reason(), "TENANT_UNAVAILABLE");
+        assert_eq!(error.reason(), "APP_UNAVAILABLE");
         let core = crate::error::server_error_to_core(error);
         assert_eq!(
             core.code(),
             Some(flare_im_transport::error::ErrorCode::PermissionDenied)
         );
-        assert_eq!(core.reason(), "TENANT_UNAVAILABLE");
+        assert_eq!(core.reason(), "APP_UNAVAILABLE");
     }
 
     /// Online 不可用仍是内部错误，底层错误文本不会成为下发给客户端的原因。

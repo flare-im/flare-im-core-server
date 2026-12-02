@@ -10,18 +10,18 @@ pub(super) async fn search_conversations(
     limit: usize,
     offset: usize,
 ) -> Result<(Vec<ConversationSummary>, usize)> {
-    let tenant_id = required_tenant(ctx)?;
+    let app_id = required_app(ctx)?;
     let user_id = ctx.user_id();
     let query = build_search_sql(user_id.is_some(), filters, sort);
 
     // 执行查询（使用query而不是query_as，因为动态SQL构建）
     let mut query_builder = sqlx::query(&query);
 
-    // 首先绑定 tenant_id（必需）
-    query_builder = query_builder.bind(tenant_id);
+    // 首先绑定 app_id（必需）
+    query_builder = query_builder.bind(app_id);
 
     if let Some(uid) = user_id {
-        query_builder = query_builder.bind(tenant_id); // sp.tenant_id
+        query_builder = query_builder.bind(app_id); // sp.app_id
         query_builder = query_builder.bind(uid); // sp.user_id
     }
 
@@ -40,7 +40,7 @@ pub(super) async fn search_conversations(
             query_builder = query_builder.bind(vis.code());
         }
         if let Some(ref pid) = filter.participant_user_id {
-            query_builder = query_builder.bind(tenant_id); // sp2.tenant_id
+            query_builder = query_builder.bind(app_id); // sp2.app_id
             query_builder = query_builder.bind(pid); // sp2.user_id
         }
     }
@@ -62,15 +62,15 @@ pub(super) async fn search_conversations(
     if let Some(uid) = user_id {
         PostgresConversationRepository::fill_single_chat_channel_ids(
             &repo.pool,
-            tenant_id,
+            app_id,
             uid,
             &mut summaries,
         )
         .await?;
     }
-    PostgresConversationRepository::fill_member_preview(&repo.pool, tenant_id, &mut summaries)
+    PostgresConversationRepository::fill_member_preview(&repo.pool, app_id, &mut summaries)
         .await?;
-    let total = count_search_results(repo, &query, tenant_id, user_id, filters).await;
+    let total = count_search_results(repo, &query, app_id, user_id, filters).await;
 
     Ok((summaries, total))
 }
@@ -86,19 +86,19 @@ fn build_search_sql(
 
     // 如果指定了user_id，需要JOIN conversation_participants表
     if has_user {
-        query.push_str("INNER JOIN conversation_participants sp ON s.tenant_id = sp.tenant_id AND s.conversation_id = sp.conversation_id\n");
+        query.push_str("INNER JOIN conversation_participants sp ON s.app_id = sp.app_id AND s.conversation_id = sp.conversation_id\n");
     }
 
     // 构建WHERE子句
     let mut conditions = Vec::new();
     let mut bind_index = 1;
 
-    // 添加 tenant_id 过滤（必需）
-    conditions.push(format!("s.tenant_id = ${}", bind_index));
+    // 添加 app_id 过滤（必需）
+    conditions.push(format!("s.app_id = ${}", bind_index));
     bind_index += 1;
 
     if has_user {
-        conditions.push(format!("sp.tenant_id = ${}", bind_index));
+        conditions.push(format!("sp.app_id = ${}", bind_index));
         bind_index += 1;
         conditions.push(format!("sp.user_id = ${}", bind_index));
         bind_index += 1;
@@ -126,10 +126,10 @@ fn build_search_sql(
         if filter.participant_user_id.is_some() {
             if !query.contains("conversation_participants") {
                 query.push_str(
-                    "INNER JOIN conversation_participants sp2 ON s.tenant_id = sp2.tenant_id AND s.conversation_id = sp2.conversation_id\n",
+                    "INNER JOIN conversation_participants sp2 ON s.app_id = sp2.app_id AND s.conversation_id = sp2.conversation_id\n",
                 );
             }
-            conditions.push(format!("sp2.tenant_id = ${}", bind_index));
+            conditions.push(format!("sp2.app_id = ${}", bind_index));
             bind_index += 1;
             conditions.push(format!("sp2.user_id = ${}", bind_index));
             bind_index += 1;
@@ -270,7 +270,7 @@ fn search_summary_from_row(row: &sqlx::postgres::PgRow) -> ConversationSummary {
 async fn count_search_results(
     repo: &PostgresConversationRepository,
     query: &str,
-    tenant_id: &str,
+    app_id: &str,
     user_id: Option<&str>,
     filters: &[ConversationFilter],
 ) -> usize {
@@ -286,10 +286,10 @@ async fn count_search_results(
     let count_query = count_query.split("LIMIT").next().unwrap_or(&count_query);
     let mut count_builder = sqlx::query_scalar::<_, i64>(count_query);
 
-    count_builder = count_builder.bind(tenant_id);
+    count_builder = count_builder.bind(app_id);
 
     if let Some(uid) = user_id {
-        count_builder = count_builder.bind(tenant_id); // sp.tenant_id
+        count_builder = count_builder.bind(app_id); // sp.app_id
         count_builder = count_builder.bind(uid);
     }
 
@@ -308,7 +308,7 @@ async fn count_search_results(
             count_builder = count_builder.bind(vis.code());
         }
         if let Some(ref pid) = filter.participant_user_id {
-            count_builder = count_builder.bind(tenant_id); // sp2.tenant_id
+            count_builder = count_builder.bind(app_id); // sp2.app_id
             count_builder = count_builder.bind(pid);
         }
     }

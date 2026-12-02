@@ -139,7 +139,7 @@ pub(crate) fn resolve_channel_route(
 /// 参与者时用它。
 pub(crate) fn generate_conversation_id(
     caller_user_id: Option<&str>,
-    tenant_id: &str,
+    app_id: &str,
     conversation_type: ConversationType,
     participants: &[ConversationParticipant],
     attributes: &HashMap<String, String>,
@@ -183,11 +183,11 @@ pub(crate) fn generate_conversation_id(
             generate_ai_conversation_id(user_id, ai_scope)
         }
         ConversationType::System => {
-            // 系统会话：system_id 从 attributes 或使用 tenant_id
+            // 系统会话：system_id 从 attributes 或使用 app_id
             let system_id = attributes
                 .get("system_id")
                 .cloned()
-                .unwrap_or_else(|| tenant_id.to_string());
+                .unwrap_or_else(|| app_id.to_string());
             let scope = attributes.get("scope").cloned();
             generate_system_conversation_id(&system_id, scope)
         }

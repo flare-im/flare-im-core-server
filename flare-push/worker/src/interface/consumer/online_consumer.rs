@@ -50,7 +50,7 @@ struct BatchEntry {
 
 #[derive(Hash, Eq, PartialEq)]
 struct MessageBatchKey {
-    tenant_id: String,
+    app_id: String,
     user_ids: Vec<String>,
     options: Vec<u8>,
 }
@@ -94,10 +94,10 @@ impl OnlinePushHandler {
                 continue;
             }
             // The first entry's context is used for the whole group at dispatch.
-            // Never combine same-user tasks from different tenants, even when
+            // Never combine same-user tasks from different apps, even when
             // their request options and target IDs are otherwise identical.
-            let tenant_id = entry.envelope.tenant_id.as_str();
-            if tenant_id.is_empty() || tenant_id.trim() != tenant_id {
+            let app_id = entry.envelope.app_id.as_str();
+            if app_id.is_empty() || app_id.trim() != app_id {
                 continue;
             }
             let Ok(mut request) = Self::decode_push_message_request(&entry.envelope) else {
@@ -121,7 +121,7 @@ impl OnlinePushHandler {
             request.user_ids = user_ids.clone();
             request.messages = messages;
             let key = MessageBatchKey {
-                tenant_id: tenant_id.to_string(),
+                app_id: app_id.to_string(),
                 user_ids,
                 options,
             };
@@ -321,7 +321,7 @@ impl MessageHandler for OnlinePushHandler {
 
         tracing::trace!(
             user_id = %envelope.user_id,
-            tenant_id = %envelope.tenant_id,
+            app_id = %envelope.app_id,
             message_id = %envelope.message_id,
             conversation_id = %envelope.conversation_id,
             payload_kind = ?envelope.payload_kind,
@@ -485,7 +485,7 @@ mod tests {
             user_id: user_id.to_string(),
             message_id: server_id.to_string(),
             conversation_id: "conv-1".to_string(),
-            tenant_id: "tenant-1".to_string(),
+            app_id: "app-1".to_string(),
             priority: 5,
             push_payload: request.encode_to_vec(),
             payload_kind: PushTaskPayloadKind::Message,
@@ -515,7 +515,7 @@ mod tests {
             user_id: user_id.to_string(),
             message_id: ack_id.to_string(),
             conversation_id: "conv-1".to_string(),
-            tenant_id: "tenant-1".to_string(),
+            app_id: "app-1".to_string(),
             priority: 5,
             push_payload: request.encode_to_vec(),
             payload_kind: PushTaskPayloadKind::Ack,
@@ -578,33 +578,33 @@ mod tests {
     }
 
     #[test]
-    fn build_message_groups_never_merges_same_user_across_tenants() {
-        let tenant_a = batch_entry(0, "same-user", "tenant-a-message");
-        let mut tenant_b = batch_entry(1, "same-user", "tenant-b-message");
-        tenant_b.envelope.tenant_id = "tenant-2".to_string();
+    fn build_message_groups_never_merges_same_user_across_apps() {
+        let app_a = batch_entry(0, "same-user", "app-a-message");
+        let mut app_b = batch_entry(1, "same-user", "app-b-message");
+        app_b.envelope.app_id = "app-2".to_string();
         let (groups, grouped_indices) =
-            OnlinePushHandler::build_message_groups(&[tenant_a, tenant_b]);
+            OnlinePushHandler::build_message_groups(&[app_a, app_b]);
 
         assert_eq!(grouped_indices.len(), 2);
         assert_eq!(groups.len(), 2);
         let mut grouped_messages = groups
             .into_iter()
-            .map(|(key, group)| (key.tenant_id, group.request.messages[0].server_id.clone()))
+            .map(|(key, group)| (key.app_id, group.request.messages[0].server_id.clone()))
             .collect::<Vec<_>>();
         grouped_messages.sort();
         assert_eq!(
             grouped_messages,
             vec![
-                ("tenant-1".to_string(), "tenant-a-message".to_string()),
-                ("tenant-2".to_string(), "tenant-b-message".to_string()),
+                ("app-1".to_string(), "app-a-message".to_string()),
+                ("app-2".to_string(), "app-b-message".to_string()),
             ]
         );
     }
 
     #[test]
-    fn build_message_groups_does_not_group_missing_tenant() {
+    fn build_message_groups_does_not_group_missing_app() {
         let mut missing = batch_entry(0, "same-user", "message");
-        missing.envelope.tenant_id.clear();
+        missing.envelope.app_id.clear();
         let (groups, grouped_indices) = OnlinePushHandler::build_message_groups(&[missing]);
         assert!(groups.is_empty());
         assert!(grouped_indices.is_empty());
@@ -873,7 +873,7 @@ mod redelivery_tests {
         PUSH_DELIVERY_MAX_RETRIES, push_consumer_config, push_delivery_retry_backoff,
     };
 
-    const TENANT: &str = "tenant-1";
+    const APP: &str = "app-1";
 
     #[derive(Default)]
     struct BrokerState {
@@ -1177,7 +1177,7 @@ mod redelivery_tests {
 
         let mut template = batch_entry(0, "bob", "m1").message;
         template.context.topic = topic;
-        template.context.ctx = Arc::new(template.context.ctx.with_tenant_id(TENANT));
+        template.context.ctx = Arc::new(template.context.ctx.with_app_id(APP));
 
         let broker = Arc::new(SimBroker::default());
         broker.state().pending.push((Duration::ZERO, 0));

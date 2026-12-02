@@ -10,7 +10,7 @@
 //! 2. writes the plugin's name (`displayName`, at most 64 bytes) into the envelope;
 //! 3. reads the route of the ticket's conversation as the ticket's user and builds the APP_CARD
 //!    `flare.plugin.message.v1` with the user as sender and a client message id derived from
-//!    (tenant, plugin, user, conversation, `commandId` or the request id), so a replayed call posts
+//!    (app, plugin, user, conversation, `commandId` or the request id), so a replayed call posts
 //!    the same message and Ingest deduplicates it;
 //! 4. sends it through Ingest with Capability's card post context, retrying availability failures
 //!    a bounded number of times with the same client message id;
@@ -67,7 +67,7 @@ const POST_BACKOFF: [Duration; 2] = [Duration::from_millis(200), Duration::from_
 
 /// The call a result came from: the signed identity and the plugin it reached.
 pub struct CardPostCall<'a> {
-    pub tenant_id: &'a str,
+    pub app_id: &'a str,
     pub user_id: &'a str,
     /// The ticket's conversation (the dispatch's), where the card goes.
     pub conversation_id: Option<&'a str>,
@@ -86,10 +86,10 @@ pub struct PluginCardPoster {
 }
 
 /// The client message id of the card a call posts: `pcard-` and 32 hex digits of SHA-256 over the
-/// tenant, plugin, user, conversation and the call's command key (`command:<commandId>` when the
+/// app, plugin, user, conversation and the call's command key (`command:<commandId>` when the
 /// input names a valid one, otherwise `request:<requestId>`, the plugin's own idempotency key).
 pub fn card_client_msg_id(
-    tenant_id: &str,
+    app_id: &str,
     plugin_id: &str,
     user_id: &str,
     conversation_id: &str,
@@ -112,7 +112,7 @@ pub fn card_client_msg_id(
         );
     let mut hasher = Sha256::new();
     for part in [
-        tenant_id,
+        app_id,
         plugin_id,
         user_id,
         conversation_id,
@@ -225,25 +225,25 @@ impl PluginCardPoster {
         };
         let plugin_id = call.manifest.plugin_id.as_str();
         let Some(lifecycle) = &self.lifecycle else {
-            tracing::error!(tenant_id = call.tenant_id, plugin_id, %entity, "plugin card not posted and no lifecycle outbox: the plugin is not told");
+            tracing::error!(app_id = call.app_id, plugin_id, %entity, "plugin card not posted and no lifecycle outbox: the plugin is not told");
             return;
         };
         // An entity with a card is never rolled back (the worker checks again before delivery,
         // so a failed read here is not a reason to skip the row).
         if let Some(bindings) = &self.bindings
             && bindings
-                .bindings(call.tenant_id, plugin_id, &entity)
+                .bindings(call.app_id, plugin_id, &entity)
                 .await
                 .is_ok_and(|rows| !rows.is_empty())
         {
-            tracing::warn!(tenant_id = call.tenant_id, plugin_id, %entity, "entity already has a card; post_failed not queued");
+            tracing::warn!(app_id = call.app_id, plugin_id, %entity, "entity already has a card; post_failed not queued");
             return;
         }
         let stored = match verify_after {
             None => {
                 lifecycle
                     .enqueue(
-                        call.tenant_id,
+                        call.app_id,
                         plugin_id,
                         &contribution_id,
                         &entity,
@@ -255,7 +255,7 @@ impl PluginCardPoster {
             Some(delay) => {
                 lifecycle
                     .enqueue_unconfirmed(
-                        call.tenant_id,
+                        call.app_id,
                         plugin_id,
                         &contribution_id,
                         &entity,
@@ -265,7 +265,7 @@ impl PluginCardPoster {
             }
         };
         if let Err(error) = stored {
-            tracing::error!(%error, tenant_id = call.tenant_id, plugin_id, %entity, "plugin card not posted and the post_failed notification was not stored");
+            tracing::error!(%error, app_id = call.app_id, plugin_id, %entity, "plugin card not posted and the post_failed notification was not stored");
         }
     }
 
@@ -282,7 +282,7 @@ impl PluginCardPoster {
             return Ok(None);
         };
         let rows = bindings
-            .bindings(call.tenant_id, &call.manifest.plugin_id, entity)
+            .bindings(call.app_id, &call.manifest.plugin_id, entity)
             .await
             .map_err(|_| outcome_unknown("plugin entity bindings unavailable; retry"))?;
         if rows.is_empty() {
@@ -305,7 +305,7 @@ impl PluginCardPoster {
         let plugin_id = call.manifest.plugin_id.as_str();
         let Some((mut envelope, entity)) = checked_envelope(call.manifest, &raw) else {
             tracing::warn!(
-                tenant_id = call.tenant_id,
+                app_id = call.app_id,
                 plugin_id,
                 "plugin returned an invalid data.message; no card posted"
             );
@@ -338,7 +338,7 @@ impl PluginCardPoster {
         }
         let Some(delivery) = &self.delivery else {
             tracing::error!(
-                tenant_id = call.tenant_id,
+                app_id = call.app_id,
                 plugin_id,
                 "plugin card posting is not configured (FLARE_CORE_PLUGIN_CARD_INGEST_URL, FLARE_CORE_CAPABILITY_CTX_PRIVATE_KEY)"
             );
@@ -346,7 +346,7 @@ impl PluginCardPoster {
             return Err(not_posted("plugin card posting is not configured"));
         };
         let client_msg_id = card_client_msg_id(
-            call.tenant_id,
+            call.app_id,
             plugin_id,
             call.user_id,
             conversation_id,
@@ -373,7 +373,7 @@ impl PluginCardPoster {
         if let (Some(bindings), Some((contribution_id, entity))) = (&self.bindings, &entity)
             && let Err(error) = bindings
                 .register(
-                    call.tenant_id,
+                    call.app_id,
                     plugin_id,
                     contribution_id,
                     entity,
@@ -382,7 +382,7 @@ impl PluginCardPoster {
                 )
                 .await
         {
-            tracing::warn!(%error, tenant_id = call.tenant_id, plugin_id, %entity, "posted plugin card not bound yet; Storage Writer binds it when it stores the card");
+            tracing::warn!(%error, app_id = call.app_id, plugin_id, %entity, "posted plugin card not bound yet; Storage Writer binds it when it stores the card");
         }
         if let Some(object) = data.as_object_mut() {
             object.insert(
@@ -402,7 +402,7 @@ impl PluginCardPoster {
                 // The client message id the bound card was posted with when the original call
                 // carried the same command.
                 let client_msg_id = card_client_msg_id(
-                    call.tenant_id,
+                    call.app_id,
                     &call.manifest.plugin_id,
                     call.user_id,
                     &bound_conversation,
@@ -427,7 +427,7 @@ impl PluginCardPoster {
         };
         let plugin_id = call.manifest.plugin_id.as_str();
         match lifecycle
-            .post_failed(call.tenant_id, plugin_id, entity)
+            .post_failed(call.app_id, plugin_id, entity)
             .await
         {
             Ok(false) => Ok(()),
@@ -436,7 +436,7 @@ impl PluginCardPoster {
             )),
             Err(error) => {
                 // Posting unchecked could put a card on an entity the plugin rolled back.
-                tracing::warn!(%error, tenant_id = call.tenant_id, plugin_id, %entity, "lifecycle outbox unavailable; no card posted");
+                tracing::warn!(%error, app_id = call.app_id, plugin_id, %entity, "lifecycle outbox unavailable; no card posted");
                 Err(outcome_unknown(
                     "plugin entity lifecycle outbox unavailable; retry",
                 ))
@@ -468,7 +468,7 @@ impl PluginCardPoster {
             }
             let route = match delivery
                 .route(
-                    call.tenant_id,
+                    call.app_id,
                     call.user_id,
                     conversation_id,
                     call.request_id,
@@ -485,10 +485,10 @@ impl PluginCardPoster {
                 }
             };
             let message = card_message(call, conversation_id, client_msg_id, payload, route);
-            match delivery.post(call.tenant_id, message).await {
+            match delivery.post(call.app_id, message).await {
                 Ok(card) => return Ok(card),
                 Err(error) => {
-                    tracing::warn!(tenant_id = call.tenant_id, plugin_id, attempt, %error, "plugin card post failed");
+                    tracing::warn!(app_id = call.app_id, plugin_id, attempt, %error, "plugin card post failed");
                     last = error;
                     if matches!(last, CardPostError::Refused(_)) {
                         break;
@@ -514,14 +514,14 @@ impl PluginCardPoster {
         if sent_unanswered {
             // A send reached Ingest without a definite answer, so the card may be stored (a
             // later refusal of the route does not undo it): roll nothing back now.
-            tracing::warn!(tenant_id = call.tenant_id, plugin_id, conversation_id, error = %last, "plugin card post outcome unknown; post_failed queued unconfirmed");
+            tracing::warn!(app_id = call.app_id, plugin_id, conversation_id, error = %last, "plugin card post outcome unknown; post_failed queued unconfirmed");
             self.queue_post_failed(call, entity, Some(POST_VERIFY_DELAY))
                 .await;
             return outcome_unknown(format!(
                 "the card post outcome is unknown ({last}); retry with the same command"
             ));
         }
-        tracing::warn!(tenant_id = call.tenant_id, plugin_id, conversation_id, error = %last, "plugin card not posted; the plugin is told post_failed");
+        tracing::warn!(app_id = call.app_id, plugin_id, conversation_id, error = %last, "plugin card not posted; the plugin is told post_failed");
         self.give_up(call, entity).await;
         not_posted(match last {
             CardPostError::Refused(reason) => format!("the card was refused: {reason}"),

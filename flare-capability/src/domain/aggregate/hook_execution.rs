@@ -4,13 +4,13 @@
 use std::collections::HashMap;
 use std::time::{Duration, SystemTime};
 
-/// 一条 Hook：统计与查询都限定在这里。`tenant_id` 空是平台或部署 Hook，它们跑在所有应用的消息上，
+/// 一条 Hook：统计与查询都限定在这里。`app_id` 空是平台或部署 Hook，它们跑在所有应用的消息上，
 /// 不按应用限定；名字在这两个来源和应用之间不重复（应用不能占用）。`hook_id` 是执行记录里的 Hook
 /// 身份（Ingest 的 `execution_hook_id`）：配置的 Hook 是行号，删掉后同名重建的 Hook 不继承旧记录；
 /// 部署 Hook 是 `hook_type:name`。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HookExecutionScope {
-    pub tenant_id: Option<String>,
+    pub app_id: Option<String>,
     pub hook_type: String,
     pub hook_name: String,
     pub hook_id: String,
@@ -90,7 +90,7 @@ pub struct StoredHookExecution {
     pub sample_weight: u32,
 }
 
-/// 一个租户的一条 Hook 在一段时间里的执行统计；计数都按 `sample_weight` 加权（估计值）。
+/// 一个应用的一条 Hook 在一段时间里的执行统计；计数都按 `sample_weight` 加权（估计值）。
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct HookExecutionStatistics {
     pub total_executions: i64,

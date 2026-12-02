@@ -10,7 +10,7 @@ pub const DISPATCH_IDENTITY_MISMATCH: &str = "dispatch identity does not match s
 #[derive(Debug, Clone)]
 pub struct VerifiedDispatchOrigin {
     user_actor: bool,
-    tenant_id: String,
+    app_id: String,
     actor_id: String,
     request_id: String,
     roles: Vec<String>,
@@ -21,14 +21,14 @@ impl VerifiedDispatchOrigin {
     /// bound to a user dispatch.
     pub(crate) fn new(
         user_actor: bool,
-        tenant_id: String,
+        app_id: String,
         actor_id: String,
         request_id: String,
         roles: Vec<String>,
     ) -> Self {
         Self {
             user_actor,
-            tenant_id,
+            app_id,
             actor_id,
             request_id,
             roles,
@@ -38,12 +38,12 @@ impl VerifiedDispatchOrigin {
     /// The dispatch must name exactly the verified user, application and request.
     pub fn require_user_binding(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         user_id: &str,
         request_id: &str,
     ) -> Result<()> {
         if !self.user_actor
-            || tenant_id != self.tenant_id
+            || app_id != self.app_id
             || user_id != self.actor_id
             || request_id != self.request_id
         {
@@ -54,8 +54,8 @@ impl VerifiedDispatchOrigin {
         Ok(())
     }
 
-    pub fn tenant_id(&self) -> &str {
-        &self.tenant_id
+    pub fn app_id(&self) -> &str {
+        &self.app_id
     }
 
     pub fn actor_id(&self) -> &str {
@@ -80,19 +80,19 @@ mod tests {
     }
 
     #[test]
-    fn only_the_exact_verified_user_tenant_and_request_bind() {
+    fn only_the_exact_verified_user_app_and_request_bind() {
         assert!(
             origin(true)
                 .require_user_binding("app-a", "u1", "r1")
                 .is_ok()
         );
-        for (tenant, user, request) in [
+        for (app, user, request) in [
             ("other", "u1", "r1"),
             ("app-a", "other", "r1"),
             ("app-a", "u1", "other"),
         ] {
             let error = origin(true)
-                .require_user_binding(tenant, user, request)
+                .require_user_binding(app, user, request)
                 .unwrap_err();
             assert!(
                 matches!(&error, CapabilityError::PolicyDenied(m) if m == DISPATCH_IDENTITY_MISMATCH)

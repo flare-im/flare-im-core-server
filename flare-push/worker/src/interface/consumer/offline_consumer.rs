@@ -38,7 +38,7 @@ use crate::infrastructure::adapters::offline_parking_memory::OfflineParkingLot;
 #[cfg(test)]
 const DEFAULT_OFFLINE_PARKING_CAPACITY: usize = 4096;
 
-/// 用量计数点（`push.attempts`）：包住不经厂商的离线推送后端（开发用的 outbox），每次投递按租户、
+/// 用量计数点（`push.attempts`）：包住不经厂商的离线推送后端（开发用的 outbox），每次投递按应用、
 /// 通道与结果计一次。结果的划分与 [`OfflinePushHandler`] 一致：可重试的失败会重投，其余失败进死信。
 /// 厂商通道不经这里：绑定选择对每次厂商尝试按厂商计一次（`binding_delivery`）。
 pub struct UsageCountedExecutor {
@@ -82,7 +82,7 @@ impl OfflinePushExecutor for UsageCountedExecutor {
             Err(_) => PushOutcome::Failed,
         };
         self.usage
-            .push_attempt(&envelope.tenant_id, self.provider, outcome);
+            .push_attempt(&envelope.app_id, self.provider, outcome);
         result
     }
 }
@@ -192,7 +192,7 @@ impl OfflinePushHandler {
     ) -> Result<MessageResult, ConsumerError> {
         tracing::warn!(
             user_id = %envelope.user_id,
-            tenant_id = %envelope.tenant_id,
+            app_id = %envelope.app_id,
             message_id = %envelope.message_id,
             conversation_id = %envelope.conversation_id,
             "offline push delivery backend is not configured; parking or DLQ then acking"
@@ -247,7 +247,7 @@ impl MessageHandler for OfflinePushHandler {
             trace_id = %ctx.trace_id(),
             user_id = %envelope.user_id,
             device_id = %envelope.device_id,
-            tenant_id = %envelope.tenant_id,
+            app_id = %envelope.app_id,
             message_id = %envelope.message_id,
             conversation_id = %envelope.conversation_id,
             disposition = envelope.disposition.wire(),
@@ -273,7 +273,7 @@ impl MessageHandler for OfflinePushHandler {
             tracing::error!(
                 error = %error,
                 user_id = %envelope.user_id,
-                tenant_id = %envelope.tenant_id,
+                app_id = %envelope.app_id,
                 message_id = %envelope.message_id,
                 conversation_id = %envelope.conversation_id,
                 "offline push task is malformed; sending to DLQ"
@@ -385,7 +385,7 @@ mod tests {
             user_id: "user-1".to_string(),
             message_id: "msg-1".to_string(),
             conversation_id: "conv-1".to_string(),
-            tenant_id: "tenant-a".to_string(),
+            app_id: "app-a".to_string(),
             priority: 5,
             payload_kind: PushTaskPayloadKind::Message,
             device_id: "device-1".to_string(),
@@ -397,7 +397,7 @@ mod tests {
     fn message_of(envelope: &PushTask) -> Message {
         let ctx = Arc::new(
             Context::root()
-                .with_tenant_id("tenant-a")
+                .with_app_id("app-a")
                 .with_user_id("user-1")
                 .with_trace_id("trace-offline-test"),
         );
@@ -447,7 +447,7 @@ mod tests {
         }
     }
 
-    /// 每次投递按租户、通道与结果计一次 `push.attempts`；结果与 handler 的重投/死信划分一致。
+    /// 每次投递按应用、通道与结果计一次 `push.attempts`；结果与 handler 的重投/死信划分一致。
     #[tokio::test]
     async fn every_delivery_attempt_is_counted_by_provider_and_result() {
         use flare_im_server_runtime::error::ErrorCode;
@@ -489,7 +489,7 @@ mod tests {
             .map(|reading| {
                 assert_eq!(
                     (reading.app.as_str(), reading.meter),
-                    ("tenant-a", "push.attempts")
+                    ("app-a", "push.attempts")
                 );
                 (reading.dims[0].1, reading.dims[1].1, reading.value)
             })

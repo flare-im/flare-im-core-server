@@ -170,7 +170,7 @@ async fn check_commands(pool: Arc<PgPool>, client: Arc<redis::Client>, url: Stri
     let repo = RedisConversationRepository::new(client.clone(), config.clone())
         .with_command_pool(pool.clone());
     let mut record = RedisConnectionRecord {
-        tenant_id: "app-a".into(),
+        app_id: "app-a".into(),
         conversation_id: "11111111-1111-4111-8111-111111111111".into(),
         gateway_id: "gateway-a".into(),
         server_id: "server-a".into(),
@@ -383,7 +383,7 @@ async fn check_identity_commands(pool: Arc<PgPool>, client: Arc<redis::Client>, 
     let old_sid = uuid::Uuid::new_v4().to_string();
     let new_sid = uuid::Uuid::new_v4().to_string();
     let make = |physical: &str, created_at, sid: Option<String>| RedisConnectionRecord {
-        tenant_id: "app-a".into(),
+        app_id: "app-a".into(),
         conversation_id: uuid::Uuid::new_v4().to_string(),
         gateway_id: "identity-gateway".into(),
         server_id: "identity-server".into(),
@@ -417,8 +417,8 @@ async fn check_identity_commands(pool: Arc<PgPool>, client: Arc<redis::Client>, 
             .unwrap();
     }
     let mut other = old.clone();
-    other.tenant_id = "app-b".into();
-    other.connection_id = "other-tenant".into();
+    other.app_id = "app-b".into();
+    other.connection_id = "other-app".into();
     let _: () = redis
         .hset(
             RedisConversationRepository::connection_key("app-b", "identity-user"),
@@ -465,8 +465,8 @@ async fn check_identity_commands(pool: Arc<PgPool>, client: Arc<redis::Client>, 
                 msg=stream.next()=>{
                     let value:Value=serde_json::from_str(&msg.unwrap().get_payload::<String>().unwrap()).unwrap();
                     let physical=value["connection_id"].as_str().unwrap();
-                    assert!(matches!(physical,"physical-old"|"legacy-old"),"new/other tenant sessions must never be targeted");
-                    assert_eq!(value["tenant_id"],"app-a");assert_eq!(value["reason"],"TOKEN_REVOKED");
+                    assert!(matches!(physical,"physical-old"|"legacy-old"),"new/other app sessions must never be targeted");
+                    assert_eq!(value["app_id"],"app-a");assert_eq!(value["reason"],"TOKEN_REVOKED");
                     let mut redis=receiver_client.get_multiplexed_async_connection().await.unwrap();
                     let _:()=redis.set_ex(format!("owned:identity-kick:receipt:{}",value["command_id"].as_str().unwrap()),physical,60).await.unwrap();
                 }

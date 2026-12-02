@@ -49,10 +49,10 @@ TOKEN=$(cargo run -q --example mint_token -- alice)
 echo "$TOKEN"
 ```
 
-指定租户或有效期：
+指定应用或有效期：
 
 ```bash
-cargo run -q --example mint_token -- alice --tenant 0 --ttl 86400
+cargo run -q --example mint_token -- alice --app 0 --ttl 86400
 ```
 
 签发者默认是 `flare-im-core`，与网关配置（`config/services/flare-api-gateway.toml`
@@ -137,7 +137,7 @@ NEGOTIATION_HOST=localhost:60051 \
 
 | 现象 | 原因 |
 |---|---|
-| 接口返回 401 | token 与服务端密钥不一致；或签发者不是 `flare-im-core`；或租户不匹配（默认 `"0"`） |
+| 接口返回 401 | token 与服务端密钥不一致；或签发者不是 `flare-im-core`；或应用不匹配（默认 `"0"`） |
 | 启动脚本报 `✗ Consul 未运行 (端口 28500)` | 见下方「放置一周后再启动」 |
 | 服务起不来 | 依赖没起齐，先跑 `check_services.sh` 看缺哪个 |
 | token 立刻失效 | 检查机器时钟；验签带 60 秒时钟偏移宽限，漂移过大会失败 |

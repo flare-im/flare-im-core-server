@@ -112,14 +112,14 @@ async fn isolated_schema(url: &str) -> (PgPool, PgPool, String) {
     sqlx::raw_sql(
         r#"
         CREATE TABLE conversation_participants (
-            tenant_id TEXT NOT NULL, conversation_id TEXT NOT NULL, user_id TEXT NOT NULL,
+            app_id TEXT NOT NULL, conversation_id TEXT NOT NULL, user_id TEXT NOT NULL,
             last_read_seq BIGINT DEFAULT 0, last_sync_seq BIGINT DEFAULT 0, unread_count INT DEFAULT 0,
             is_deleted BOOLEAN DEFAULT FALSE, visible_from_seq BIGINT NOT NULL DEFAULT 0,
             updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
-            PRIMARY KEY (tenant_id, conversation_id, user_id)
+            PRIMARY KEY (app_id, conversation_id, user_id)
         );
         CREATE TABLE messages (
-            tenant_id TEXT NOT NULL, server_id TEXT NOT NULL, conversation_id TEXT NOT NULL,
+            app_id TEXT NOT NULL, server_id TEXT NOT NULL, conversation_id TEXT NOT NULL,
             sender_id TEXT NOT NULL, seq BIGINT NOT NULL,
             created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
             status INT NOT NULL DEFAULT 1,
@@ -127,16 +127,16 @@ async fn isolated_schema(url: &str) -> (PgPool, PgPool, String) {
             PRIMARY KEY (created_at, server_id)
         );
         CREATE TABLE events (
-            tenant_id TEXT NOT NULL, conversation_id TEXT NOT NULL, seq BIGINT NOT NULL,
+            app_id TEXT NOT NULL, conversation_id TEXT NOT NULL, seq BIGINT NOT NULL,
             event_type INT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-            PRIMARY KEY (tenant_id, conversation_id, seq)
+            PRIMARY KEY (app_id, conversation_id, seq)
         );
         CREATE TABLE pinned_messages (
-            id BIGSERIAL PRIMARY KEY, tenant_id TEXT NOT NULL, message_id TEXT NOT NULL,
+            id BIGSERIAL PRIMARY KEY, app_id TEXT NOT NULL, message_id TEXT NOT NULL,
             conversation_id TEXT NOT NULL
         );
         CREATE TABLE marked_messages (
-            id BIGSERIAL PRIMARY KEY, tenant_id TEXT NOT NULL, message_id TEXT NOT NULL,
+            id BIGSERIAL PRIMARY KEY, app_id TEXT NOT NULL, message_id TEXT NOT NULL,
             conversation_id TEXT NOT NULL
         );
         "#,
@@ -153,8 +153,8 @@ async fn seed_message(pool: &PgPool, id: &str, seq: i64, ms: i64, epoch: Option<
         extra.insert(EPOCH.into(), value.into());
     }
     sqlx::query(
-        "INSERT INTO messages (tenant_id, server_id, conversation_id, sender_id, seq, created_at, extra) \
-         VALUES ('tenant-a', $1, 'single-ab', 'alice', $2, $3, $4::TEXT::JSONB)",
+        "INSERT INTO messages (app_id, server_id, conversation_id, sender_id, seq, created_at, extra) \
+         VALUES ('app-a', $1, 'single-ab', 'alice', $2, $3, $4::TEXT::JSONB)",
     )
     .bind(id)
     .bind(seq)
@@ -187,7 +187,7 @@ async fn purge_summary_reports_epoch_and_time_fallback_counts_at_info() {
         )),
         presence,
     );
-    let ctx = Context::with_request_id("purge-log").with_tenant_id("tenant-a");
+    let ctx = Context::with_request_id("purge-log").with_app_id("app-a");
 
     let logs = CapturedLogs::default();
     let subscriber = tracing_subscriber::fmt()
@@ -217,7 +217,7 @@ async fn purge_summary_reports_epoch_and_time_fallback_counts_at_info() {
         .unwrap_or_else(|| panic!("purge summary must be logged at info level, got: {output}"));
     for field in [
         " INFO ",
-        "tenant_id=tenant-a",
+        "app_id=app-a",
         "conversation_id=single-ab",
         "purged_messages=2",
         "max_purged_seq=2",

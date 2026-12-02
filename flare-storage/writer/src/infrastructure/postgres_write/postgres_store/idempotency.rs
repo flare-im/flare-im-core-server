@@ -4,7 +4,7 @@ use super::*;
 
 /// 发送幂等账本里一条消息要认领的键与它的结果。
 pub(super) struct LedgerClaim {
-    pub(super) tenant_id: String,
+    pub(super) app_id: String,
     pub(super) sender_id: String,
     pub(super) client_msg_id: String,
     pub(super) conversation_id: String,
@@ -15,7 +15,7 @@ pub(super) struct LedgerClaim {
 impl LedgerClaim {
     /// 没有 `client_msg_id` 的消息无从按发送去重，不入账。
     pub(super) fn of(
-        tenant_id: &str,
+        app_id: &str,
         sender_id: &str,
         client_msg_id: Option<&str>,
         conversation_id: &str,
@@ -24,7 +24,7 @@ impl LedgerClaim {
     ) -> Option<Self> {
         let client_msg_id = client_msg_id.filter(|id| !id.trim().is_empty())?;
         Some(Self {
-            tenant_id: tenant_id.to_string(),
+            app_id: app_id.to_string(),
             sender_id: sender_id.to_string(),
             client_msg_id: client_msg_id.to_string(),
             conversation_id: conversation_id.to_string(),
@@ -57,7 +57,7 @@ pub(super) async fn claim_send_idempotency(
     let column = |pick: fn(&LedgerClaim) -> &String| -> Vec<String> {
         claims.iter().map(|claim| pick(claim).clone()).collect()
     };
-    let tenant_ids = column(|claim| &claim.tenant_id);
+    let app_ids = column(|claim| &claim.app_id);
     let sender_ids = column(|claim| &claim.sender_id);
     let client_msg_ids = column(|claim| &claim.client_msg_id);
     let seqs: Vec<i64> = claims.iter().map(|claim| claim.seq).collect();
@@ -65,22 +65,22 @@ pub(super) async fn claim_send_idempotency(
     let claimed: Vec<(String,)> = sqlx::query_as(
         r#"
         INSERT INTO message_idempotency_ledger (
-            tenant_id, sender_id, client_msg_id, conversation_id, server_id,
+            app_id, sender_id, client_msg_id, conversation_id, server_id,
             conversation_seq, durability, created_at
         )
-        SELECT tenant_id, sender_id, client_msg_id, conversation_id, server_id,
+        SELECT app_id, sender_id, client_msg_id, conversation_id, server_id,
                conversation_seq, $7, CURRENT_TIMESTAMP
           FROM UNNEST($1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::bigint[])
                WITH ORDINALITY AS claim(
-                   tenant_id, sender_id, client_msg_id, conversation_id, server_id,
+                   app_id, sender_id, client_msg_id, conversation_id, server_id,
                    conversation_seq, position
                )
          ORDER BY position
-        ON CONFLICT (tenant_id, sender_id, conversation_id, client_msg_id) DO NOTHING
+        ON CONFLICT (app_id, sender_id, conversation_id, client_msg_id) DO NOTHING
         RETURNING server_id
         "#,
     )
-    .bind(&tenant_ids)
+    .bind(&app_ids)
     .bind(&sender_ids)
     .bind(&client_msg_ids)
     .bind(column(|claim| &claim.conversation_id))
@@ -108,7 +108,7 @@ pub(super) async fn claim_send_idempotency(
 
     for claim in unclaimed {
         let key = (
-            claim.tenant_id.clone(),
+            claim.app_id.clone(),
             claim.sender_id.clone(),
             claim.conversation_id.clone(),
             claim.client_msg_id.clone(),
@@ -128,7 +128,7 @@ pub(super) async fn claim_send_idempotency(
     Ok(outcome)
 }
 
-/// 读出没认领到的键的占用者：(租户, 发送者, 会话, client_msg_id) → 占用者的 server_id。
+/// 读出没认领到的键的占用者：(应用, 发送者, 会话, client_msg_id) → 占用者的 server_id。
 async fn read_ledger_occupants(
     conn: &mut sqlx::PgConnection,
     unclaimed: &[&LedgerClaim],
@@ -137,11 +137,11 @@ async fn read_ledger_occupants(
 
     let occupants: Vec<(String, String, String, String, String)> = sqlx::query_as(
         r#"
-        SELECT ledger.tenant_id, ledger.sender_id, ledger.client_msg_id,
+        SELECT ledger.app_id, ledger.sender_id, ledger.client_msg_id,
                ledger.conversation_id, ledger.server_id
           FROM message_idempotency_ledger AS ledger
-          JOIN UNNEST($1::text[], $2::text[], $3::text[], $4::text[]) AS claim(tenant_id, sender_id, client_msg_id, conversation_id)
-            ON ledger.tenant_id = claim.tenant_id
+          JOIN UNNEST($1::text[], $2::text[], $3::text[], $4::text[]) AS claim(app_id, sender_id, client_msg_id, conversation_id)
+            ON ledger.app_id = claim.app_id
            AND ledger.sender_id = claim.sender_id
            AND ledger.client_msg_id = claim.client_msg_id
            AND ledger.conversation_id = claim.conversation_id
@@ -150,7 +150,7 @@ async fn read_ledger_occupants(
     .bind(
         unclaimed
             .iter()
-            .map(|claim| claim.tenant_id.clone())
+            .map(|claim| claim.app_id.clone())
             .collect::<Vec<_>>(),
     )
     .bind(
@@ -176,9 +176,9 @@ async fn read_ledger_occupants(
     let occupants: HashMap<(String, String, String, String), String> = occupants
         .into_iter()
         .map(
-            |(tenant_id, sender_id, client_msg_id, conversation_id, server_id)| {
+            |(app_id, sender_id, client_msg_id, conversation_id, server_id)| {
                 (
-                    (tenant_id, sender_id, conversation_id, client_msg_id),
+                    (app_id, sender_id, conversation_id, client_msg_id),
                     server_id,
                 )
             },
@@ -190,7 +190,7 @@ async fn read_ledger_occupants(
 /// 删一批过期账本行：先锁定至多 `$2` 行再按主键删，多个 Writer 实例同时清理时互相跳过已锁的行。
 pub(super) const DELETE_EXPIRED_LEDGER_SQL: &str = r#"
 WITH batch AS MATERIALIZED (
-    SELECT tenant_id, sender_id, conversation_id, client_msg_id
+    SELECT app_id, sender_id, conversation_id, client_msg_id
       FROM message_idempotency_ledger
      WHERE created_at < $1
      ORDER BY created_at
@@ -199,7 +199,7 @@ WITH batch AS MATERIALIZED (
 )
 DELETE FROM message_idempotency_ledger AS ledger
  USING batch
- WHERE ledger.tenant_id = batch.tenant_id
+ WHERE ledger.app_id = batch.app_id
    AND ledger.sender_id = batch.sender_id
    AND ledger.conversation_id = batch.conversation_id
     AND ledger.client_msg_id = batch.client_msg_id

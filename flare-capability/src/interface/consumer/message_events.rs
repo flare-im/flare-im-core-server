@@ -10,7 +10,7 @@ use flare_proto::common::{
     mq_envelope,
 };
 
-/// Only original member text messages. Tenant and actor come from ingest's MQ context;
+/// Only original member text messages. App and actor come from ingest's MQ context;
 /// neither message attributes nor plugin JSON can establish them.
 pub fn decode_message_event(
     message: &Message,
@@ -36,9 +36,9 @@ pub fn decode_message_event(
     }
     let context = flare_im_core_contracts::context_from_mq_metadata(&headers);
     let app = context
-        .tenant_id()
+        .app_id()
         .filter(|id| !id.is_empty() && *id != "*")
-        .ok_or_else(|| ConsumerError::DeadLetter("message event tenant missing".into()))?;
+        .ok_or_else(|| ConsumerError::DeadLetter("message event app missing".into()))?;
     if context.user_id() != Some(raw.sender_id.as_str())
         || envelope.conversation_id != raw.conversation_id
     {

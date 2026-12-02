@@ -44,7 +44,7 @@ impl flare_grpc_proto::message::message_send_service_server::MessageSendService 
             .get_data::<flare_im_server_runtime::VerifiedContext>()
             .and_then(|v| v.claims())
             .unwrap();
-        assert_eq!(claims.tenant_id, "app-a");
+        assert_eq!(claims.app_id, "app-a");
         assert_eq!(claims.actor_id, "sa-native");
         assert!(flare_im_core_service_kit::platform_send::is_platform_system_sender(claims));
         self.1.lock().unwrap().push(claims.request_id.clone());
@@ -88,7 +88,7 @@ async fn system_write_uses_api_key_machine_context_and_preserves_retry_identity(
     );
     let (mut sender, token, _) = state(
         flare_im_core_service_kit::platform_send::SYSTEM_MESSAGE_SCOPE,
-        Some(TenantStatus::Active),
+        Some(AppStatus::Active),
         false,
         false,
     );
@@ -148,7 +148,7 @@ async fn system_write_uses_api_key_machine_context_and_preserves_retry_identity(
             assert_eq!(r.system_message_type, "platform.maintenance");
         }
     }
-    let (denied, wrong, _) = state(SCOPE, Some(TenantStatus::Active), false, false);
+    let (denied, wrong, _) = state(SCOPE, Some(AppStatus::Active), false, false);
     for observed in seen_ids.lock().unwrap().iter() {
         assert!(uuid::Uuid::parse_str(observed).is_ok());
         assert_ne!(observed, &id);

@@ -27,8 +27,8 @@ use super::identity::MediaIdentity;
         (status = 200, description = "成功"),
         (status = 400, description = "参数错误：请求不合法，或 Media 拒绝参数（reason=BAD_REQUEST）"),
         (status = 401, description = "缺少或无效的访问令牌"),
-        (status = 403, description = "不是绑定租户的终端用户令牌（reason=MEDIA_IDENTITY_REQUIRED）、租户不可用，或 Media 拒绝越权（reason=FORBIDDEN）"),
-        (status = 404, description = "文件不存在，或属于其他租户（reason=NOT_FOUND，不回显标识）"),
+        (status = 403, description = "不是绑定应用的终端用户令牌（reason=MEDIA_IDENTITY_REQUIRED）、应用不可用，或 Media 拒绝越权（reason=FORBIDDEN）"),
+        (status = 404, description = "文件不存在，或属于其他应用（reason=NOT_FOUND，不回显标识）"),
         (status = 500, description = "内部错误（reason=MEDIA_REQUEST_FAILED，不回显 Media 文案）"),
         (status = 503, description = "Media 不可用，可稍后重试（reason=MEDIA_UNAVAILABLE）"),
         (status = 504, description = "Media 超时，可稍后重试（reason=MEDIA_TIMEOUT）"),
@@ -66,8 +66,8 @@ pub async fn get_file_url(
         (status = 200, description = "成功"),
         (status = 400, description = "参数错误：请求不合法，或 Media 拒绝参数（reason=BAD_REQUEST）"),
         (status = 401, description = "缺少或无效的访问令牌"),
-        (status = 403, description = "不是绑定租户的终端用户令牌（reason=MEDIA_IDENTITY_REQUIRED）、租户不可用，或 Media 拒绝越权（reason=FORBIDDEN）"),
-        (status = 404, description = "文件不存在，或属于其他租户（reason=NOT_FOUND，不回显标识）"),
+        (status = 403, description = "不是绑定应用的终端用户令牌（reason=MEDIA_IDENTITY_REQUIRED）、应用不可用，或 Media 拒绝越权（reason=FORBIDDEN）"),
+        (status = 404, description = "文件不存在，或属于其他应用（reason=NOT_FOUND，不回显标识）"),
         (status = 500, description = "内部错误（reason=MEDIA_REQUEST_FAILED，不回显 Media 文案）"),
         (status = 503, description = "Media 不可用，可稍后重试（reason=MEDIA_UNAVAILABLE）"),
         (status = 504, description = "Media 超时，可稍后重试（reason=MEDIA_TIMEOUT）"),
@@ -286,8 +286,8 @@ fn apply_file_headers(
         (status = 200, description = "成功"),
         (status = 400, description = "参数错误：请求不合法，或 Media 拒绝参数（reason=BAD_REQUEST）"),
         (status = 401, description = "缺少或无效的访问令牌"),
-        (status = 403, description = "不是绑定租户的终端用户令牌（reason=MEDIA_IDENTITY_REQUIRED）、租户不可用，或 Media 拒绝越权（reason=FORBIDDEN）"),
-        (status = 404, description = "文件不存在，或属于其他租户（reason=NOT_FOUND，不回显标识）"),
+        (status = 403, description = "不是绑定应用的终端用户令牌（reason=MEDIA_IDENTITY_REQUIRED）、应用不可用，或 Media 拒绝越权（reason=FORBIDDEN）"),
+        (status = 404, description = "文件不存在，或属于其他应用（reason=NOT_FOUND，不回显标识）"),
         (status = 500, description = "内部错误（reason=MEDIA_REQUEST_FAILED，不回显 Media 文案）"),
         (status = 503, description = "Media 不可用，可稍后重试（reason=MEDIA_UNAVAILABLE）"),
         (status = 504, description = "Media 超时，可稍后重试（reason=MEDIA_TIMEOUT）"),
@@ -337,15 +337,15 @@ mod tests {
     use super::*;
 
     const SIGNED: &str =
-        "https://edge.test:18443/flare-media/tenant-a/media/x.txt?X-Amz-Signature=unit-test";
+        "https://edge.test:18443/flare-media/app-a/media/x.txt?X-Amz-Signature=unit-test";
 
     #[test]
     fn bare_key_cdn_url_falls_back_to_the_signed_url() {
         for legacy in [
-            "tenant-a/media/documents/2026/09/30/x.txt",
-            "/tenant-a/media/x.txt",
-            "//tenant-a/media/x.txt",
-            "https:tenant-a/media/x.txt",
+            "app-a/media/documents/2026/09/30/x.txt",
+            "/app-a/media/x.txt",
+            "//app-a/media/x.txt",
+            "https:app-a/media/x.txt",
             " https://cdn.example.com/x.txt",
             "",
         ] {
@@ -355,13 +355,13 @@ mod tests {
 
     #[test]
     fn absolute_cdn_url_still_wins() {
-        let cdn = "https://cdn.example.com/tenant-a/media/x.txt";
+        let cdn = "https://cdn.example.com/app-a/media/x.txt";
         assert_eq!(redirect_target(cdn, SIGNED), Some(cdn));
     }
 
     #[test]
     fn no_absolute_candidate_means_no_redirect() {
-        assert_eq!(redirect_target("tenant-a/x.txt", "tenant-a/x.txt"), None);
+        assert_eq!(redirect_target("app-a/x.txt", "app-a/x.txt"), None);
         assert_eq!(redirect_target("", ""), None);
         assert_eq!(redirect_target("", "ftp://files.example.com/x"), None);
     }

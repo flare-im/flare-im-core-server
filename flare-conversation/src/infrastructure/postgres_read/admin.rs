@@ -1,11 +1,11 @@
-//! 管理员只读仓储（PostgreSQL）：按租户分页列会话、读详情、分页读成员。
+//! 管理员只读仓储（PostgreSQL）：按应用分页列会话、读详情、分页读成员。
 //!
-//! 租户由调用方显式传入（接口层取自已验证的 Staff 上下文），这里不读调用上下文，也不做
+//! 应用由调用方显式传入（接口层取自已验证的 Staff 上下文），这里不读调用上下文，也不做
 //! 「调用者须为成员」的校验。与会话仓储共用同一个连接池。
 //!
 //! 两个游标都是不透明文本，只由本模块编码/解码：
 //! - 会话：`c1:{updated_at 微秒|n}:{conversation_id}`，按 `updated_at DESC NULLS FIRST,
-//!   conversation_id DESC` 翻页，与 `idx_conversations_tenant_updated` 同序；
+//!   conversation_id DESC` 翻页，与 `idx_conversations_app_updated` 同序；
 //! - 成员：`p1:{joined_at 微秒|n}:{total}:{user_id}`，按 `joined_at ASC NULLS LAST, user_id ASC`
 //!   翻页，与 `idx_conversation_participants_conv_joined` 同序；成员总数只在首页计算，随游标带走。
 //!
@@ -195,12 +195,12 @@ const CONVERSATION_COLUMNS: &str = r#"
     conversation_id, conversation_type, business_type, display_name, attributes,
     visibility, lifecycle_state, channel_id, created_at, updated_at"#;
 
-fn conversation_from_row(tenant_id: &str, row: &PgRow) -> Conversation {
+fn conversation_from_row(app_id: &str, row: &PgRow) -> Conversation {
     let created_at: Option<DateTime<Utc>> = row.get("created_at");
     let updated_at: Option<DateTime<Utc>> = row.get("updated_at");
     let created_at = created_at.unwrap_or(DateTime::<Utc>::UNIX_EPOCH);
     Conversation {
-        tenant_id: tenant_id.to_string(),
+        app_id: app_id.to_string(),
         conversation_id: row.get("conversation_id"),
         conversation_type: ConversationType::from_int(row.get("conversation_type")),
         business_type: row.get("business_type"),
@@ -228,7 +228,7 @@ impl PostgresConversationAdminRepository {
     /// 当前有效成员数（未删除、未退出），按会话聚合。
     async fn active_member_counts(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         conversation_ids: &[String],
     ) -> Result<HashMap<String, i64>> {
         if conversation_ids.is_empty() {
@@ -238,14 +238,14 @@ impl PostgresConversationAdminRepository {
             r#"
             SELECT conversation_id, COUNT(*)::BIGINT AS member_count
             FROM conversation_participants
-            WHERE tenant_id = $1
+            WHERE app_id = $1
               AND conversation_id = ANY($2)
               AND NOT COALESCE(is_deleted, false)
               AND quit_at IS NULL
             GROUP BY conversation_id
             "#,
         )
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(conversation_ids)
         .fetch_all(&*self.pool)
         .await
@@ -256,14 +256,14 @@ impl PostgresConversationAdminRepository {
             .collect())
     }
 
-    async fn conversation_exists(&self, tenant_id: &str, conversation_id: &str) -> Result<bool> {
+    async fn conversation_exists(&self, app_id: &str, conversation_id: &str) -> Result<bool> {
         let exists: Option<i64> = sqlx::query_scalar(
             r#"
             SELECT 1::BIGINT FROM conversations
-            WHERE tenant_id = $1 AND conversation_id = $2
+            WHERE app_id = $1 AND conversation_id = $2
             "#,
         )
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(conversation_id)
         .fetch_optional(&*self.pool)
         .await
@@ -276,14 +276,14 @@ impl PostgresConversationAdminRepository {
 impl ConversationAdminRepository for PostgresConversationAdminRepository {
     async fn admin_list_conversations(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         cursor: Option<&str>,
         limit: i64,
         include_deleted: bool,
     ) -> Result<AdminConversationPage> {
         let cursor = AdminConversationCursor::decode(cursor)?;
         let limit = clamp_admin_conversation_limit(limit);
-        // 与 idx_conversations_tenant_updated(tenant_id, updated_at DESC) 同序（DESC 默认 NULLS FIRST），
+        // 与 idx_conversations_app_updated(app_id, updated_at DESC) 同序（DESC 默认 NULLS FIRST），
         // 所以 NULL 行排在最前：非 NULL 游标之后不会再有 NULL 行，NULL 游标之后先读完剩余 NULL 行。
         // 每个分支只绑定自己引用的参数：PostgreSQL 不接受多绑或跳号的参数。
         let keyset = match &cursor {
@@ -300,7 +300,7 @@ impl ConversationAdminRepository for PostgresConversationAdminRepository {
             r#"
             SELECT {CONVERSATION_COLUMNS}
             FROM conversations
-            WHERE tenant_id = $1
+            WHERE app_id = $1
               AND ($2 OR lifecycle_state <> 'deleted')
               {keyset}
             ORDER BY updated_at DESC NULLS FIRST, conversation_id DESC
@@ -308,7 +308,7 @@ impl ConversationAdminRepository for PostgresConversationAdminRepository {
             "#
         );
         let query = sqlx::query(&sql)
-            .bind(tenant_id)
+            .bind(app_id)
             .bind(include_deleted)
             .bind(limit + 1);
         let query = match cursor {
@@ -341,13 +341,13 @@ impl ConversationAdminRepository for PostgresConversationAdminRepository {
         };
         let conversations: Vec<Conversation> = rows
             .iter()
-            .map(|row| conversation_from_row(tenant_id, row))
+            .map(|row| conversation_from_row(app_id, row))
             .collect();
         let ids: Vec<String> = conversations
             .iter()
             .map(|c| c.conversation_id.clone())
             .collect();
-        let counts = self.active_member_counts(tenant_id, &ids).await?;
+        let counts = self.active_member_counts(app_id, &ids).await?;
         Ok(AdminConversationPage {
             conversations: conversations
                 .into_iter()
@@ -366,18 +366,18 @@ impl ConversationAdminRepository for PostgresConversationAdminRepository {
 
     async fn admin_get_conversation(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
     ) -> Result<Option<AdminConversation>> {
         let sql = format!(
             r#"
             SELECT {CONVERSATION_COLUMNS}
             FROM conversations
-            WHERE tenant_id = $1 AND conversation_id = $2
+            WHERE app_id = $1 AND conversation_id = $2
             "#
         );
         let row = sqlx::query(&sql)
-            .bind(tenant_id)
+            .bind(app_id)
             .bind(conversation_id)
             .fetch_optional(&*self.pool)
             .await
@@ -385,10 +385,10 @@ impl ConversationAdminRepository for PostgresConversationAdminRepository {
         let Some(row) = row else {
             return Ok(None);
         };
-        let conversation = conversation_from_row(tenant_id, &row);
+        let conversation = conversation_from_row(app_id, &row);
         let member_count = self
             .active_member_counts(
-                tenant_id,
+                app_id,
                 std::slice::from_ref(&conversation.conversation_id),
             )
             .await?
@@ -403,14 +403,14 @@ impl ConversationAdminRepository for PostgresConversationAdminRepository {
 
     async fn admin_list_participants(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
         cursor: Option<&str>,
         limit: i32,
         include_removed: bool,
     ) -> Result<Option<ConversationParticipantsPage>> {
         let cursor = AdminParticipantCursor::decode(cursor)?;
-        if !self.conversation_exists(tenant_id, conversation_id).await? {
+        if !self.conversation_exists(app_id, conversation_id).await? {
             return Ok(None);
         }
         let limit = clamp_admin_participant_limit(limit);
@@ -422,11 +422,11 @@ impl ConversationAdminRepository for PostgresConversationAdminRepository {
         let total = match &cursor {
             Some(cursor) => cursor.total,
             None => {
-                admin_count_participants(&self.pool, tenant_id, conversation_id, active_filter)
+                admin_count_participants(&self.pool, app_id, conversation_id, active_filter)
                     .await?
             }
         };
-        // 与 idx_conversation_participants_conv_joined(tenant_id, conversation_id, joined_at, user_id)
+        // 与 idx_conversation_participants_conv_joined(app_id, conversation_id, joined_at, user_id)
         // 同序（ASC 默认 NULLS LAST）：NULL 行排在最后。每个分支只绑定自己引用的参数。
         let keyset = match &cursor {
             None => "",
@@ -449,7 +449,7 @@ impl ConversationAdminRepository for PostgresConversationAdminRepository {
                    COALESCE(visible_from_seq, 0) AS visible_from_seq,
                    COALESCE(mention_only, false) AS mention_only
             FROM conversation_participants
-            WHERE tenant_id = $1 AND conversation_id = $2
+            WHERE app_id = $1 AND conversation_id = $2
               {active_filter}
               {keyset}
             ORDER BY joined_at ASC NULLS LAST, user_id ASC
@@ -457,7 +457,7 @@ impl ConversationAdminRepository for PostgresConversationAdminRepository {
             "#
         );
         let query = sqlx::query(&sql)
-            .bind(tenant_id)
+            .bind(app_id)
             .bind(conversation_id)
             .bind(i64::from(limit) + 1);
         let query = match cursor {
@@ -507,7 +507,7 @@ impl ConversationAdminRepository for PostgresConversationAdminRepository {
 /// 管理端成员总数（`active_filter` 为空时含已退出）。
 async fn admin_count_participants(
     pool: &PgPool,
-    tenant_id: &str,
+    app_id: &str,
     conversation_id: &str,
     active_filter: &str,
 ) -> Result<i64> {
@@ -515,12 +515,12 @@ async fn admin_count_participants(
         r#"
         SELECT COUNT(*)::BIGINT
         FROM conversation_participants
-        WHERE tenant_id = $1 AND conversation_id = $2
+        WHERE app_id = $1 AND conversation_id = $2
           {active_filter}
         "#
     );
     sqlx::query_scalar::<_, i64>(&sql)
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(conversation_id)
         .fetch_one(pool)
         .await

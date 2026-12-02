@@ -7,9 +7,9 @@
 //! Exactly one kind of assertion reaches Core gRPC services on this boundary: the control
 //! assertion the platform sends directly (`token_use=control`), and only for the two platform
 //! service subjects: the projection worker ([`PROJECTION_WORKER_SUBJECT`], Capability
-//! `TenantProjection`) and the scheduler ([`SCHEDULER_SUBJECT`], Online `KickTenant`). Its
+//! `AppProjection`) and the scheduler ([`SCHEDULER_SUBJECT`], Online `KickApp`). Its
 //! audience names what it may do: [`CORE_PROJECTION_AUDIENCE`] writes projections and kicks
-//! tenants; [`CORE_BUILD_STATS_AUDIENCE`] only reads the per-build connection counts
+//! apps; [`CORE_BUILD_STATS_AUDIENCE`] only reads the per-build connection counts
 //! (`ClientBuildStats`). Neither audience is accepted where the other is expected, so a read
 //! credential cannot write a projection and a projection credential cannot read the stats. Employees never reach Core with a platform
 //! assertion: they come as a Staff `x-flare-ctx` signed by the gateway admin partition (see
@@ -17,8 +17,8 @@
 
 use std::sync::Arc;
 
-use flare_im_core_contracts::domain::tenant::is_valid_tenant_id;
-use flare_im_core_contracts::tenant::normalize_tenant_id;
+use flare_im_core_contracts::domain::app::is_valid_app_id;
+use flare_im_core_contracts::app::normalize_app_id;
 use flare_im_server_runtime::TokenService;
 use tonic::{Request, Status};
 
@@ -50,18 +50,18 @@ pub enum PlatformActorKind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VerifiedPlatformActor {
     pub subject: String,
-    pub tenant_id: String,
+    pub app_id: String,
     pub kind: PlatformActorKind,
 }
 
 impl VerifiedPlatformActor {
-    /// A tenant-scoped operation must name exactly the tenant in the token.
-    pub fn require_tenant(&self, tenant_id: &str) -> Result<(), Status> {
-        if !is_valid_tenant_id(tenant_id)
-            || tenant_id != normalize_tenant_id(tenant_id)
-            || self.tenant_id != tenant_id
+    /// An app-scoped operation must name exactly the app in the token.
+    pub fn require_app(&self, app_id: &str) -> Result<(), Status> {
+        if !is_valid_app_id(app_id)
+            || app_id != normalize_app_id(app_id)
+            || self.app_id != app_id
         {
-            return Err(Status::permission_denied("control tenant mismatch"));
+            return Err(Status::permission_denied("control app mismatch"));
         }
         Ok(())
     }
@@ -127,17 +127,17 @@ impl PlatformAssertionVerifier {
             SCHEDULER_SUBJECT => PlatformActorKind::Scheduler,
             _ => return Err(Status::unauthenticated("control subject not permitted")),
         };
-        let tenant_id = claims
-            .tenant_id
-            .ok_or_else(|| Status::unauthenticated("control tenant required"))?;
-        if tenant_id != "*"
-            && (!is_valid_tenant_id(&tenant_id) || normalize_tenant_id(&tenant_id) != tenant_id)
+        let app_id = claims
+            .app_id
+            .ok_or_else(|| Status::unauthenticated("control app required"))?;
+        if app_id != "*"
+            && (!is_valid_app_id(&app_id) || normalize_app_id(&app_id) != app_id)
         {
-            return Err(Status::unauthenticated("invalid control tenant"));
+            return Err(Status::unauthenticated("invalid control app"));
         }
         Ok(VerifiedPlatformActor {
             subject: claims.sub,
-            tenant_id,
+            app_id,
             kind,
         })
     }
@@ -179,7 +179,7 @@ pub fn bearer_token(value: &str) -> Option<&str> {
 }
 
 /// The RPC gate of a platform-service operation: the caller still checks the subject kind and
-/// the tenant per method.
+/// the app per method.
 pub fn require_platform_assertion<T>(
     request: &Request<T>,
     verifier: Option<&PlatformAssertionVerifier>,
@@ -243,10 +243,10 @@ mod tests {
     }
 
     #[test]
-    fn tenant_and_actor_policy_is_exact() {
+    fn app_and_actor_policy_is_exact() {
         let worker = VerifiedPlatformActor {
             subject: PROJECTION_WORKER_SUBJECT.into(),
-            tenant_id: "tenant-a".into(),
+            app_id: "app-a".into(),
             kind: PlatformActorKind::ProjectionWorker,
         };
         assert!(
@@ -254,9 +254,9 @@ mod tests {
                 .require_kind(PlatformActorKind::ProjectionWorker)
                 .is_ok()
         );
-        assert!(worker.require_tenant("tenant-a").is_ok());
-        for tenant in ["tenant-b", "default", "*", " tenant-a"] {
-            assert!(worker.require_tenant(tenant).is_err());
+        assert!(worker.require_app("app-a").is_ok());
+        for app in ["app-b", "default", "*", " app-a"] {
+            assert!(worker.require_app(app).is_err());
         }
         assert!(worker.require_kind(PlatformActorKind::Scheduler).is_err());
     }
@@ -267,14 +267,14 @@ mod tests {
         let valid = signer
             .generate_with_ed25519(
                 PROJECTION_WORKER_SUBJECT,
-                Some("tenant-a"),
+                Some("app-a"),
                 "control",
                 CORE_PROJECTION_AUDIENCE,
             )
             .unwrap();
         let actor = verifier.verify_token(&valid).unwrap();
         assert_eq!(actor.subject, PROJECTION_WORKER_SUBJECT);
-        assert_eq!(actor.tenant_id, "tenant-a");
+        assert_eq!(actor.app_id, "app-a");
         assert_eq!(actor.kind, PlatformActorKind::ProjectionWorker);
         assert!(verifier.verify_token(&format!("{valid}x")).is_err());
 
@@ -288,14 +288,14 @@ mod tests {
             .unwrap();
         let actor = verifier.verify_token(&scheduler).unwrap();
         assert_eq!(actor.kind, PlatformActorKind::Scheduler);
-        assert!(actor.require_tenant("tenant-a").is_err());
+        assert!(actor.require_app("app-a").is_err());
 
         // An employee subject is not a platform service: no admin assertion exists any more.
         for subject in ["employee-1", "flare-platform-control-worker", "root"] {
             let employee = signer
                 .generate_with_ed25519(
                     subject,
-                    Some("tenant-a"),
+                    Some("app-a"),
                     "control",
                     CORE_PROJECTION_AUDIENCE,
                 )
@@ -317,7 +317,7 @@ mod tests {
             let token = signer
                 .generate_with_ed25519(
                     PROJECTION_WORKER_SUBJECT,
-                    Some("tenant-a"),
+                    Some("app-a"),
                     token_use,
                     audience,
                 )
@@ -330,7 +330,7 @@ mod tests {
         }
 
         let hmac = TokenService::new("test-only-secret", PLATFORM_ISSUER, 60)
-            .generate_token(PROJECTION_WORKER_SUBJECT, None, Some("tenant-a"))
+            .generate_token(PROJECTION_WORKER_SUBJECT, None, Some("app-a"))
             .unwrap();
         assert!(verifier.verify_token(&hmac).is_err());
         assert!(
@@ -338,7 +338,7 @@ mod tests {
                 .0
                 .generate_with_ed25519(
                     PROJECTION_WORKER_SUBJECT,
-                    Some("tenant-a"),
+                    Some("app-a"),
                     "control",
                     CORE_PROJECTION_AUDIENCE
                 )
@@ -349,7 +349,7 @@ mod tests {
         let too_long = long_signer
             .generate_with_ed25519(
                 PROJECTION_WORKER_SUBJECT,
-                Some("tenant-a"),
+                Some("app-a"),
                 "control",
                 CORE_PROJECTION_AUDIENCE,
             )
@@ -364,7 +364,7 @@ mod tests {
             signer
                 .generate_with_ed25519(
                     PROJECTION_WORKER_SUBJECT,
-                    Some("tenant-a"),
+                    Some("app-a"),
                     "control",
                     audience,
                 )
@@ -434,7 +434,7 @@ mod tests {
         let valid = signer
             .generate_with_ed25519(
                 SCHEDULER_SUBJECT,
-                Some("tenant-a"),
+                Some("app-a"),
                 "control",
                 CORE_PROJECTION_AUDIENCE,
             )
@@ -455,7 +455,7 @@ mod tests {
         let token = signer
             .generate_with_ed25519(
                 PROJECTION_WORKER_SUBJECT,
-                Some("tenant-a"),
+                Some("app-a"),
                 "control",
                 CORE_PROJECTION_AUDIENCE,
             )
@@ -477,7 +477,7 @@ mod tests {
         let worker = legacy
             .generate_with_ed25519(
                 PROJECTION_WORKER_SUBJECT,
-                Some("tenant-a"),
+                Some("app-a"),
                 "control",
                 CORE_PROJECTION_AUDIENCE,
             )
@@ -486,7 +486,7 @@ mod tests {
         let old_audience = signer
             .generate_with_ed25519(
                 PROJECTION_WORKER_SUBJECT,
-                Some("tenant-a"),
+                Some("app-a"),
                 "control",
                 "flare-core-control",
             )

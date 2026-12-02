@@ -40,7 +40,7 @@ use super::*;
 use crate::durability::Observation;
 use crate::signed::tests::{key_pair, legacy_identity_keys};
 
-const TENANT: &str = "e2e-0123456789abcdef0123";
+const APP: &str = "e2e-0123456789abcdef0123";
 const SENDER: &str = "7312345678901234567";
 const RECIPIENT: &str = "7312345678901234568";
 const PASSWORD: &str = "Qx7mV2pL9sKd4RtN8wYb3HjF";
@@ -52,7 +52,7 @@ struct Seen {
     metadata_keys: Vec<String>,
     signed_contexts: usize,
     actor: String,
-    tenant: String,
+    app: String,
 }
 
 struct FakeIngest {
@@ -105,7 +105,7 @@ impl MessageSendService for FakeIngest {
         let mut seen = self.seen.lock().unwrap();
         seen.accepted += 1;
         seen.actor = claims.actor_id;
-        seen.tenant = claims.tenant_id;
+        seen.app = claims.app_id;
         Ok(Response::new(SendMessageResponse {
             success: true,
             server_msg_id: "srv-smoke-grpc-1".into(),
@@ -151,7 +151,7 @@ struct SignedRead {
     rpc: &'static str,
     actor_type: SignedActorType,
     actor: String,
-    tenant: String,
+    app: String,
 }
 
 #[derive(Default)]
@@ -188,7 +188,7 @@ impl FakeReads {
             rpc,
             actor_type: claims.actor_type,
             actor: claims.actor_id.clone(),
-            tenant: claims.tenant_id.clone(),
+            app: claims.app_id.clone(),
         });
         Ok(())
     }
@@ -448,8 +448,8 @@ impl Fixture {
             endpoint,
             "--conversation-endpoint",
             endpoint,
-            "--tenant-id",
-            TENANT,
+            "--app-id",
+            APP,
             "--sender-id",
             SENDER,
             "--recipient-id",
@@ -504,7 +504,7 @@ struct FakeReader {
 
 impl DurabilityReader for FakeReader {
     async fn observe(&mut self, expected: &Expectation) -> Result<Observation> {
-        assert_eq!(expected.tenant_id, TENANT);
+        assert_eq!(expected.app_id, APP);
         assert_eq!(expected.server_msg_id, "srv-smoke-grpc-1");
         assert_eq!(expected.seq, 7);
         self.calls += 1;
@@ -596,7 +596,7 @@ async fn signed_send_is_accepted_and_read_back() {
             rpc,
             actor_type: SignedActorType::User,
             actor: actor.to_owned(),
-            tenant: TENANT.to_owned(),
+            app: APP.to_owned(),
         };
         assert_eq!(
             reads_seen.reads,
@@ -628,7 +628,7 @@ async fn signed_send_is_accepted_and_read_back() {
     assert_eq!(seen.accepted, 1);
     assert_eq!(seen.signed_contexts, 1);
     assert_eq!(seen.actor, SENDER);
-    assert_eq!(seen.tenant, TENANT);
+    assert_eq!(seen.app, APP);
     for key in legacy_identity_keys()
         .iter()
         .chain([&"authorization".to_owned()])
@@ -863,7 +863,7 @@ async fn refusals_happen_before_any_connection() {
             replace("--db-password-file", default_password.to_str().unwrap()),
             "known default",
         ),
-        (replace("--tenant-id", "0"), "isolated fixture tenant"),
+        (replace("--app-id", "0"), "isolated fixture app"),
         (without_key, "--signing-key-file is required"),
     ];
     for (args, message) in cases {
@@ -960,7 +960,7 @@ fn sources_never_build_unsigned_identity_metadata() {
 /// 真实 PostgreSQL（带 Core 迁移）上的端到端：假 Ingest 验签 + 只读会话回读。
 /// 需要一次性的库：FLARE_CORE_SMOKE_GRPC_LIVE_PG_PORT（127.0.0.1 上，库 flare_core）与
 /// FLARE_CORE_SMOKE_GRPC_LIVE_PG_PASSWORD_FILE（角色 flare_core_app 的 600 口令文件）。
-/// 测试会写入一组夹具行（随机 e2e 租户），只用于一次性库。
+/// 测试会写入一组夹具行（随机 e2e 应用），只用于一次性库。
 #[tokio::test]
 #[ignore = "needs a throwaway PostgreSQL with Core migrations"]
 async fn live_postgres_read_back_is_read_only() {
@@ -975,7 +975,7 @@ async fn live_postgres_read_back_is_read_only() {
     );
     let password =
         secret_file::read_db_password(&password_file, "flare_core_app", "flare_core").unwrap();
-    let tenant = format!("e2e-{}", &uuid::Uuid::new_v4().simple().to_string()[..20]);
+    let app = format!("e2e-{}", &uuid::Uuid::new_v4().simple().to_string()[..20]);
     let conversation = cid::single_chat_conversation_id(SENDER, RECIPIENT);
 
     // 夹具：一个可写的普通会话写入发送后应有的行。
@@ -997,29 +997,29 @@ async fn live_postgres_read_back_is_read_only() {
         .unwrap();
     for (sql, binds) in [
         (
-            "INSERT INTO conversations (tenant_id, conversation_id, conversation_type, last_message_seq) \
+            "INSERT INTO conversations (app_id, conversation_id, conversation_type, last_message_seq) \
              VALUES ($1, $2, 1, 7)",
-            vec![tenant.clone(), conversation.clone()],
+            vec![app.clone(), conversation.clone()],
         ),
         (
-            "INSERT INTO conversation_participants (tenant_id, conversation_id, user_id) \
+            "INSERT INTO conversation_participants (app_id, conversation_id, user_id) \
              VALUES ($1, $2, $3), ($1, $2, $4)",
             vec![
-                tenant.clone(),
+                app.clone(),
                 conversation.clone(),
                 SENDER.into(),
                 RECIPIENT.into(),
             ],
         ),
         (
-            "INSERT INTO messages (tenant_id, server_id, conversation_id, sender_id, seq) \
+            "INSERT INTO messages (app_id, server_id, conversation_id, sender_id, seq) \
              VALUES ($1, 'srv-smoke-grpc-1', $2, $3, 7)",
-            vec![tenant.clone(), conversation.clone(), SENDER.into()],
+            vec![app.clone(), conversation.clone(), SENDER.into()],
         ),
         (
-            "INSERT INTO message_write_ledger (tenant_id, server_id, conversation_id, seq, write_state) \
+            "INSERT INTO message_write_ledger (app_id, server_id, conversation_id, seq, write_state) \
              VALUES ($1, 'srv-smoke-grpc-1', $2, 7, 'archive_persisted')",
-            vec![tenant.clone(), conversation.clone()],
+            vec![app.clone(), conversation.clone()],
         ),
     ] {
         let mut query = sqlx::query(sql);
@@ -1032,15 +1032,15 @@ async fn live_postgres_read_back_is_read_only() {
 
     // 只读会话：写入被数据库拒绝。
     let mut reader = PgReader::connect(&target, &password).await.unwrap();
-    let denied = sqlx::query("UPDATE conversations SET last_message_seq = 0 WHERE tenant_id = $1")
-        .bind(&tenant)
+    let denied = sqlx::query("UPDATE conversations SET last_message_seq = 0 WHERE app_id = $1")
+        .bind(&app)
         .execute(reader.connection())
         .await
         .unwrap_err()
         .to_string();
     assert!(denied.contains("read-only transaction"), "{denied}");
     let expected = Expectation {
-        tenant_id: tenant.clone(),
+        app_id: app.clone(),
         server_msg_id: "srv-smoke-grpc-1".into(),
         conversation_id: conversation.clone(),
         sender_id: SENDER.into(),
@@ -1055,8 +1055,8 @@ async fn live_postgres_read_back_is_read_only() {
     let fixture = Fixture::new();
     let (endpoint, seen) = start_ingest(&fixture.public_key).await;
     let mut args = fixture.args(&endpoint, port);
-    let tenant_position = args.iter().position(|arg| arg == "--tenant-id").unwrap();
-    args[tenant_position + 1] = tenant.clone();
+    let app_position = args.iter().position(|arg| arg == "--app-id").unwrap();
+    args[app_position + 1] = app.clone();
     let password_position = args
         .iter()
         .position(|arg| arg == "--db-password-file")
@@ -1081,7 +1081,7 @@ async fn live_postgres_read_back_is_read_only() {
 }
 
 /// 会话回读与 Core 会话列表同口径（`durability::CONVERSATION_ROWS`）：
-/// 非 0 租户的 `conversations.last_message_seq` 在栈上恒为 NULL（会话服务只为租户 0 推进），
+/// 非 0 应用的 `conversations.last_message_seq` 在栈上恒为 NULL（会话服务只为应用 0 推进），
 /// 回读要靠成员可见范围内的消息尾；可见下限之前的消息、已删除的会话不算。
 /// 需要的一次性库同 `live_postgres_read_back_is_read_only`。
 #[tokio::test]
@@ -1120,26 +1120,26 @@ async fn live_postgres_conversation_seq_follows_the_conversation_list() {
         ("deleted", 0, None, None),
     ];
     for (lifecycle, recipient_visible_from, sender_seq, recipient_seq) in cases {
-        let tenant = format!("e2e-{}", &uuid::Uuid::new_v4().simple().to_string()[..20]);
+        let app = format!("e2e-{}", &uuid::Uuid::new_v4().simple().to_string()[..20]);
         let mut seed = sqlx::postgres::PgConnection::connect_with(&writable)
             .await
             .unwrap();
         // 栈上发送后的真实形态：会话行的 last_message_seq 为 NULL，消息行与写账本已落库。
         sqlx::query(
-            "INSERT INTO conversations (tenant_id, conversation_id, conversation_type, lifecycle_state) \
+            "INSERT INTO conversations (app_id, conversation_id, conversation_type, lifecycle_state) \
              VALUES ($1, $2, 1, $3)",
         )
-        .bind(&tenant)
+        .bind(&app)
         .bind(&conversation)
         .bind(lifecycle)
         .execute(&mut seed)
         .await
         .unwrap();
         sqlx::query(
-            "INSERT INTO conversation_participants (tenant_id, conversation_id, user_id, visible_from_seq) \
+            "INSERT INTO conversation_participants (app_id, conversation_id, user_id, visible_from_seq) \
              VALUES ($1, $2, $3, 0), ($1, $2, $4, $5)",
         )
-        .bind(&tenant)
+        .bind(&app)
         .bind(&conversation)
         .bind(SENDER)
         .bind(RECIPIENT)
@@ -1148,20 +1148,20 @@ async fn live_postgres_conversation_seq_follows_the_conversation_list() {
         .await
         .unwrap();
         sqlx::query(
-            "INSERT INTO messages (tenant_id, server_id, conversation_id, sender_id, seq) \
+            "INSERT INTO messages (app_id, server_id, conversation_id, sender_id, seq) \
              VALUES ($1, 'srv-smoke-grpc-tail', $2, $3, 7)",
         )
-        .bind(&tenant)
+        .bind(&app)
         .bind(&conversation)
         .bind(SENDER)
         .execute(&mut seed)
         .await
         .unwrap();
         sqlx::query(
-            "INSERT INTO message_write_ledger (tenant_id, server_id, conversation_id, seq, write_state) \
+            "INSERT INTO message_write_ledger (app_id, server_id, conversation_id, seq, write_state) \
              VALUES ($1, 'srv-smoke-grpc-tail', $2, 7, 'archive_persisted')",
         )
-        .bind(&tenant)
+        .bind(&app)
         .bind(&conversation)
         .execute(&mut seed)
         .await
@@ -1169,7 +1169,7 @@ async fn live_postgres_conversation_seq_follows_the_conversation_list() {
         seed.close().await.unwrap();
 
         let expected = Expectation {
-            tenant_id: tenant.clone(),
+            app_id: app.clone(),
             server_msg_id: "srv-smoke-grpc-tail".into(),
             conversation_id: conversation.clone(),
             sender_id: SENDER.into(),

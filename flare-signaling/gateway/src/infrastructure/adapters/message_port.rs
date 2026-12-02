@@ -45,7 +45,7 @@ impl IMessageCommandPort for RouterMessageCommandPort {
             .sign(&SignedContextIdentity::new(
                 SignedActorType::User,
                 origin.user_id(),
-                origin.tenant_id(),
+                origin.app_id(),
                 tx.request_id(),
             ))
             .map_err(|_| {
@@ -116,7 +116,7 @@ fn verified_origin<'a>(
             .build_error()
         })?;
     if tx.user_id() != Some(origin.user_id())
-        || tx.tenant_id() != Some(origin.tenant_id())
+        || tx.app_id() != Some(origin.app_id())
         || message.sender_id != origin.user_id()
         || message.source != MessageSource::User as i32
     {

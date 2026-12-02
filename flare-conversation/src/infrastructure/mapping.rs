@@ -1,4 +1,4 @@
-//! 读写共用的行与上下文映射：存储租户、不计未读的消息状态、通知设置行。
+//! 读写共用的行与上下文映射：存储应用、不计未读的消息状态、通知设置行。
 
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
 use sqlx::Row;
@@ -15,16 +15,16 @@ pub(crate) const UNREAD_EXCLUDED_STATUSES: [i32; 2] = [
     flare_proto::common::MessageStatus::Deleted as i32,
 ];
 
-/// 本仓储读写所用的租户：只取上下文。读接口经签名优先层（签名必带租户），会话管理接口按调用方
-/// 元数据，事件消费者按事件声明的租户建上下文；缺失时报错，不再按租户 "0" 读写——单聊会话 ID
-/// 不含租户，落到 "0" 会读写租户 0 的同 ID 会话（W11-T）。显式的租户 "0" 照常。
-pub(crate) fn required_tenant(ctx: &flare_im_server_runtime::context::Context) -> Result<&str> {
-    ctx.tenant_id()
-        .filter(|tenant_id| !tenant_id.trim().is_empty())
+/// 本仓储读写所用的应用：只取上下文。读接口经签名优先层（签名必带应用），会话管理接口按调用方
+/// 元数据，事件消费者按事件声明的应用建上下文；缺失时报错，不再按应用 "0" 读写——单聊会话 ID
+/// 不含应用，落到 "0" 会读写应用 0 的同 ID 会话（W11-T）。显式的应用 "0" 照常。
+pub(crate) fn required_app(ctx: &flare_im_server_runtime::context::Context) -> Result<&str> {
+    ctx.app_id()
+        .filter(|app_id| !app_id.trim().is_empty())
         .ok_or_else(|| {
             ErrorBuilder::new(
                 ErrorCode::InvalidParameter,
-                "tenant required for conversation storage",
+                "app required for conversation storage",
             )
             .build_error()
         })

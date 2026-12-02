@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use flare_im_core_capability_core::plugin::data::DataRequest;
 use flare_im_core_capability_core::plugin::invocation::{
-    PluginCallSigner, PluginDataClaims, PluginTenantStateClaims,
+    PluginCallSigner, PluginDataClaims, PluginAppStateClaims,
 };
 use flare_im_core_capability_core::plugin::runtime::configuration_digest;
 use serde_json::Value;
@@ -29,7 +29,7 @@ use crate::domain::aggregate::plugin::reconcile::{
 };
 use crate::domain::aggregate::plugin::{
     AppPluginState, DeploymentFilter, Outcome, PluginDeploymentRecord, PluginRegistryError,
-    ReconcileRow, RegistryResult, RuntimePatch, Target, TenantDelivery,
+    ReconcileRow, RegistryResult, RuntimePatch, Target, AppDelivery,
 };
 use crate::domain::ports::plugin_runtime::{
     PluginRuntimeGateway, RuntimeAck, RuntimeFailure, RuntimeInspection,
@@ -97,7 +97,7 @@ fn failed(failure: RuntimeFailure) -> Outcome {
 }
 
 /// An answer for another state than the one sent: the outcome is unknown.
-fn matches_delivery(ack: &RuntimeAck, delivery: &TenantDelivery) -> bool {
+fn matches_delivery(ack: &RuntimeAck, delivery: &AppDelivery) -> bool {
     ack.revision == delivery.revision
         && ack.configuration_digest == delivery.configuration_digest
         && ack.enabled == delivery.enabled
@@ -221,12 +221,12 @@ impl PluginReconciler {
         Ok(rows.into_iter().next())
     }
 
-    fn ticket(&self, delivery: &TenantDelivery) -> Result<String, RuntimeFailure> {
+    fn ticket(&self, delivery: &AppDelivery) -> Result<String, RuntimeFailure> {
         let now = chrono::Utc::now().timestamp_millis();
         self.signer
-            .sign_tenant_state(
-                &PluginTenantStateClaims {
-                    tenant_id: delivery.app_id.clone(),
+            .sign_app_state(
+                &PluginAppStateClaims {
+                    app_id: delivery.app_id.clone(),
                     organization_id: delivery.organization_id.clone(),
                     deployment_id: delivery.deployment_id.clone(),
                     manifest_digest: delivery.manifest_digest.clone(),
@@ -247,7 +247,7 @@ impl PluginReconciler {
     async fn deliver(
         &self,
         deployment: &PluginDeploymentRecord,
-        delivery: &TenantDelivery,
+        delivery: &AppDelivery,
         manifest_digest: &str,
     ) -> Outcome {
         let inspection = match admitted(self.runtime.inspect(deployment).await, deployment) {
@@ -309,7 +309,7 @@ impl PluginReconciler {
         &self,
         row: &ReconcileRow,
         target: Target,
-        delivery: &TenantDelivery,
+        delivery: &AppDelivery,
         outcome: &Outcome,
     ) -> RegistryResult<()> {
         // Only a successful observation renews a lease, and only for a binding that may serve.
@@ -342,7 +342,7 @@ impl PluginReconciler {
         Ok(())
     }
 
-    /// A tenant migration's disabled state for one deployment, at the revision the migration holds
+    /// An app migration's disabled state for one deployment, at the revision the migration holds
     /// there. The acknowledgement is the migration's business: no fact changes here.
     pub async fn deliver_disabled(
         &self,
@@ -429,7 +429,7 @@ impl PluginReconciler {
             .signer
             .sign_data(
                 &PluginDataClaims {
-                    tenant_id: request.app_id.clone(),
+                    app_id: request.app_id.clone(),
                     deployment_id: request.deployment_id.clone(),
                     manifest_digest: request.manifest_digest.clone(),
                     grant_id: request.grant_id.clone(),
@@ -457,8 +457,8 @@ fn disabled_delivery(
     revision: i64,
     configuration: Value,
     configuration_digest: String,
-) -> TenantDelivery {
-    TenantDelivery {
+) -> AppDelivery {
+    AppDelivery {
         organization_id: state.organization_id.clone(),
         deployment_id: deployment.deployment_id.clone(),
         app_id: state.app_id.clone(),

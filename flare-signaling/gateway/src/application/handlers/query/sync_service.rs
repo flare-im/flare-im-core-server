@@ -9,15 +9,15 @@ use crate::application::handlers::query::SyncPullLimiter;
 use crate::domain::aggregate::{SyncForwarded, SyncRequest};
 use crate::domain::ports::ISyncPort;
 use flare_im_core_contracts::Ctx;
-use flare_im_core_service_kit::tenant_runtime::TenantRuntimeCache;
+use flare_im_core_service_kit::app_runtime::AppRuntimeCache;
 use flare_im_transport::ErrorCode;
 use flare_im_transport::error::{Result, TransportError};
 
 pub struct SyncService {
     port: Arc<dyn ISyncPort>,
     pull_limiter: Option<Arc<SyncPullLimiter>>,
-    /// 租户投影：`quota.core.sync_pull_qps` 优先于全局 tenant 阈值（0 = 回落）。
-    tenant_runtime: TenantRuntimeCache,
+    /// 应用投影：`quota.core.sync_pull_qps` 优先于全局 app 阈值（0 = 回落）。
+    app_runtime: AppRuntimeCache,
 }
 
 impl SyncService {
@@ -25,7 +25,7 @@ impl SyncService {
         Self {
             port,
             pull_limiter: None,
-            tenant_runtime: TenantRuntimeCache::disabled(),
+            app_runtime: AppRuntimeCache::disabled(),
         }
     }
 
@@ -34,8 +34,8 @@ impl SyncService {
         self
     }
 
-    pub fn with_tenant_runtime(mut self, tenant_runtime: TenantRuntimeCache) -> Self {
-        self.tenant_runtime = tenant_runtime;
+    pub fn with_app_runtime(mut self, app_runtime: AppRuntimeCache) -> Self {
+        self.app_runtime = app_runtime;
         self
     }
 
@@ -49,25 +49,25 @@ impl SyncService {
         if sync.kind.is_pull()
             && let Some(limiter) = &self.pull_limiter
         {
-            // 拉取限流按连接上下文的租户计配额（认证时已绑定）。缺租户即拒绝，不再记在租户 "0"
-            // 的配额上（W12-T）；下游 sync-orchestrator 同样拒绝缺租户的同步。
-            let tenant_id = tx
-                .tenant_id()
-                .filter(|tenant_id| !tenant_id.trim().is_empty())
+            // 拉取限流按连接上下文的应用计配额（认证时已绑定）。缺应用即拒绝，不再记在应用 "0"
+            // 的配额上（W12-T）；下游 sync-orchestrator 同样拒绝缺应用的同步。
+            let app_id = tx
+                .app_id()
+                .filter(|app_id| !app_id.trim().is_empty())
                 .ok_or_else(|| {
                     TransportError::localized(
                         ErrorCode::InvalidParameter,
-                        "tenant required to sync",
+                        "app required to sync",
                     )
                 })?;
             let user_id = tx.user_id().unwrap_or(connection_id);
-            let tenant_sync_pull_qps = self
-                .tenant_runtime
-                .core_quota(tenant_id)
+            let app_sync_pull_qps = self
+                .app_runtime
+                .core_quota(app_id)
                 .await
                 .sync_pull_qps;
             if !limiter
-                .try_acquire(tenant_id, user_id, tenant_sync_pull_qps)
+                .try_acquire(app_id, user_id, app_sync_pull_qps)
                 .await
             {
                 return Err(TransportError::localized(
@@ -139,7 +139,7 @@ mod tests {
     fn context() -> Ctx {
         Arc::new(
             flare_im_server_runtime::Context::root()
-                .with_tenant_id("t1")
+                .with_app_id("t1")
                 .with_user_id("u1")
                 .with_device_id("d1"),
         )
@@ -175,8 +175,8 @@ mod tests {
                 enabled: true,
                 user_requests_per_second: 1,
                 user_burst: 1,
-                tenant_requests_per_second: 100,
-                tenant_burst: 100,
+                app_requests_per_second: 100,
+                app_burst: 100,
             }),
         ));
         let sync = sync(SyncKind::SingleConversation);
@@ -194,10 +194,10 @@ mod tests {
         assert_eq!(port.calls.load(Ordering::Relaxed), 1);
     }
 
-    /// 拉取同步在上下文缺租户（含空白）时拒绝，不转发、也不占租户 "0" 的配额（W12-T）。
-    /// 以前按租户 "0" 计限流后照常转发。
+    /// 拉取同步在上下文缺应用（含空白）时拒绝，不转发、也不占应用 "0" 的配额（W12-T）。
+    /// 以前按应用 "0" 计限流后照常转发。
     #[tokio::test]
-    async fn pull_sync_without_a_context_tenant_is_rejected_not_counted_as_tenant_zero() {
+    async fn pull_sync_without_a_context_app_is_rejected_not_counted_as_app_zero() {
         let port = Arc::new(CountingSyncPort::default());
         let sync_port: Arc<dyn ISyncPort> = port.clone();
         let service = SyncService::new(sync_port).with_pull_limiter(Arc::new(
@@ -205,8 +205,8 @@ mod tests {
                 enabled: true,
                 user_requests_per_second: 100,
                 user_burst: 100,
-                tenant_requests_per_second: 100,
-                tenant_burst: 100,
+                app_requests_per_second: 100,
+                app_burst: 100,
             }),
         ));
         let sync = sync(SyncKind::SingleConversation);
@@ -214,21 +214,21 @@ mod tests {
             flare_im_server_runtime::Context::root().with_user_id("u1"),
             flare_im_server_runtime::Context::root()
                 .with_user_id("u1")
-                .with_tenant_id("  "),
+                .with_app_id("  "),
         ] {
             let ctx: Ctx = Arc::new(ctx);
             let error = service
                 .execute(&ctx, "conn-1", sync.clone())
                 .await
-                .expect_err("no tenant, no pull");
-            assert!(error.to_string().contains("tenant required"), "{error}");
+                .expect_err("no app, no pull");
+            assert!(error.to_string().contains("app required"), "{error}");
         }
         assert_eq!(port.calls.load(Ordering::Relaxed), 0);
 
         service
             .execute(&context(), "conn-1", sync)
             .await
-            .expect("a pull with a tenant passes");
+            .expect("a pull with an app passes");
         assert_eq!(port.calls.load(Ordering::Relaxed), 1);
     }
 
@@ -241,8 +241,8 @@ mod tests {
                 enabled: true,
                 user_requests_per_second: 1,
                 user_burst: 1,
-                tenant_requests_per_second: 1,
-                tenant_burst: 1,
+                app_requests_per_second: 1,
+                app_burst: 1,
             }),
         ));
         let sync = sync(SyncKind::EventStreamAck);

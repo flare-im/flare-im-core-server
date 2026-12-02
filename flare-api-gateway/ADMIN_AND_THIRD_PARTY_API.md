@@ -52,7 +52,7 @@ Gateway 可以做边界级认证，但不能拥有 token 生命周期，不能�
 
 ```http
 Authorization: Bearer <access_token>
-x-tenant-id: tenant-1
+x-app-id: app-1
 x-request-id: idem-or-request-id
 x-trace-id: trace-id
 x-app-id: app-1
@@ -61,9 +61,9 @@ x-app-id: app-1
 处理规则：
 
 1. Gateway 调用下沉认证 provider 校验 token；业务无关 principal、scope 和 validator 合同位于 `flare-im-server-runtime::auth`。
-2. provider 返回标准 principal：`user_id`、`tenant_id`、`device_id`、`app_id`、`scopes`、`expires_at`。
+2. provider 返回标准 principal：`user_id`、`app_id`、`device_id`、`app_id`、`scopes`、`expires_at`。
 3. Gateway 将 principal 映射为内部上下文 header，不信任请求体里的 `user_id` 作为身份。
-4. 下游服务继续做租户、成员、capability、hook 和领域权限校验。
+4. 下游服务继续做应用、成员、capability、hook 和领域权限校验。
 
 Admin API 需要 provider 返回以下任一 scope：
 
@@ -82,7 +82,7 @@ Admin API 必须使用管理员或服务主体，不复用普通用户权限。
 
 ```http
 Authorization: Bearer <admin_or_service_token>
-x-tenant-id: tenant-1
+x-app-id: app-1
 x-actor-id: admin-1
 x-request-id: request-id
 x-audit-reason: investigate-message-complaint
@@ -93,7 +93,7 @@ x-audit-reason: investigate-message-complaint
 ```http
 GET /api/v1/admin/auth/check
 Authorization: Bearer <admin_or_service_token>
-x-tenant-id: tenant-1
+x-app-id: app-1
 x-actor-id: admin-1
 x-request-id: request-id
 ```
@@ -103,7 +103,7 @@ Admin API 能力发现：
 ```http
 GET /api/v1/admin/capabilities
 Authorization: Bearer <admin_or_service_token>
-x-tenant-id: tenant-1
+x-app-id: app-1
 x-request-id: request-id
 ```
 
@@ -117,7 +117,7 @@ GET /api/v1/admin/gateway/upstreams
 GET /api/v1/admin/gateway/routes
 GET /api/v1/admin/gateway/config
 Authorization: Bearer <admin_or_service_token>
-x-tenant-id: tenant-1
+x-app-id: app-1
 x-request-id: request-id
 ```
 
@@ -144,7 +144,7 @@ Gateway 访问下游 gRPC 时必须透传：
 |----------|------|
 | `x-trace-id` | 链路追踪 |
 | `x-request-id` | 幂等和排障 |
-| `x-tenant-id` | 租户隔离 |
+| `x-app-id` | 应用隔离 |
 | `x-user-id` | 用户请求的认证主体 |
 | `x-actor-id` | Admin 或代操作主体 |
 | `x-app-id` | 开放平台应用 |
@@ -222,14 +222,14 @@ Gateway 访问下游 gRPC 时必须透传：
 查询架构：
 
 1. 业务后台只调用 Admin Gateway HTTP Admin API。
-2. Admin Gateway 从 Admin token 和 `x-tenant-id` 建立上下文，不接受请求体覆盖 tenant。
+2. Admin Gateway 从 Admin token 和 `x-app-id` 建立上下文，不接受请求体覆盖 app。
 3. `application::admin_messages` 将 typed HTTP 字段转换为 storage-reader 支持的过滤表达式。
 4. Admin Gateway 调用 `StorageReaderService.SearchMessages`、`GetMessage`、`QueryMessageEvents` 或 `ExportMessages`，storage-reader 基于读模型和索引执行查询。
 5. Admin Gateway 返回消息摘要、稳定索引字段、attributes、extension keys 和事件摘要，不直接展开二进制扩展内容。
 
 性能保护：
 
-- 至少需要一个索引过滤条件或时间范围，避免全租户扫描。
+- 至少需要一个索引过滤条件或时间范围，避免全应用扫描。
 - `limit` 最大 500。
 - 详情接口不存在时返回 `404`，事件链接口按 message_id 查询并限制分页。
 - 导出必须指定 `conversation_id` 和时间范围；HTTP 只创建异步导出任务，Storage Reader 持久化 pending 任务到 `message_export_tasks`，不在请求内同步生成大文件。
@@ -282,7 +282,7 @@ Gateway 访问下游 gRPC 时必须透传：
 | API | 方法 | 用途 | 下游 |
 |-----|------|------|------|
 | `/capabilities` | GET | 能力列表 | `CapabilityService.ListCapabilities` |
-| `/capabilities/tenants/{tenant_id}/switch` | PATCH | 租户能力开关 | `CapabilityService.SetTenantCapabilitySwitch` |
+| `/capabilities/apps/{app_id}/switch` | PATCH | 应用能力开关 | `CapabilityService.SetAppCapabilitySwitch` |
 | `/plugins` | GET | 插件列表 | `CapabilityService.ListRegisteredPlugins` |
 | `/hooks` | GET/POST/PATCH/DELETE | Hook 配置管理 | `CapabilityService.Administer` |
 
@@ -342,7 +342,7 @@ Facade 规则：
 ```bash
 grpcurl \
   -H 'authorization: Bearer <service-token>' \
-  -H 'x-tenant-id: tenant-1' \
+  -H 'x-app-id: app-1' \
   -H 'x-user-id: user-1' \
   -H 'x-actor-id: admin-1' \
   -H 'x-request-id: request-1' \
@@ -367,7 +367,7 @@ grpcurl \
 
 Admin 审计事件至少包含：
 
-- `tenant_id`
+- `app_id`
 - `actor_id`
 - `target_user_id` 或 `target_resource`
 - `operation`

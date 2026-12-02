@@ -12,9 +12,9 @@ mod wire_enum;
 pub mod device_handoff;
 pub mod push_policy;
 pub mod push_task;
-pub mod tenant;
-pub use tenant::{
-    TenantCoreQuota, TenantQuota, TenantRuntimeSnapshot, TenantStatus, is_valid_tenant_id,
+pub mod app;
+pub use app::{
+    AppCoreQuota, AppQuota, AppRuntimeSnapshot, AppStatus, is_valid_app_id,
 };
 
 pub type ConversationId = String;
@@ -29,7 +29,7 @@ pub type GatewayId = String;
 
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DevicePushToken {
-    pub tenant_id: String,
+    pub app_id: String,
     pub user_id: String,
     pub device_id: String,
     pub platform: String,
@@ -76,7 +76,7 @@ impl DevicePushToken {
             && self.provider.trim().eq_ignore_ascii_case(provider)
             && !self.device_id.trim().is_empty()
             && !self.user_id.trim().is_empty()
-            && !self.tenant_id.trim().is_empty()
+            && !self.app_id.trim().is_empty()
             && !self.registration_id.is_empty()
             && self.registered_at_ms > 0
     }
@@ -87,11 +87,11 @@ impl DevicePushToken {
     }
 }
 
-pub fn device_push_token_registry_key(prefix: &str, tenant_id: &str, user_id: &str) -> String {
+pub fn device_push_token_registry_key(prefix: &str, app_id: &str, user_id: &str) -> String {
     format!(
         "{}:tokens:{}",
         prefix.trim_end_matches(':'),
-        push_binding::binding_hash(&[tenant_id, user_id])
+        push_binding::binding_hash(&[app_id, user_id])
     )
 }
 
@@ -116,7 +116,7 @@ pub struct ConnectionEvent {
 pub struct EventMeta {
     pub request_id: Option<String>,
     pub trace_id: Option<String>,
-    pub tenant_id: Option<String>,
+    pub app_id: Option<String>,
     pub operator_id: Option<String>,
     pub occurred_at_ms: Option<i64>,
 }

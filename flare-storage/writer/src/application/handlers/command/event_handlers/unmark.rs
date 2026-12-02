@@ -32,7 +32,7 @@ where
         ctx.repo
             .mark_message(
                 ctx.ctx,
-                ctx.tenant_id,
+                ctx.app_id,
                 message_id,
                 ctx.conversation_id,
                 unmark.user_id.as_str(),
@@ -52,7 +52,7 @@ where
                 .repo
                 .mark_message(
                     ctx.ctx,
-                    ctx.tenant_id,
+                    ctx.app_id,
                     message_id,
                     ctx.conversation_id,
                     unmark.user_id.as_str(),
@@ -63,7 +63,7 @@ where
                 .await
             {
                 tracing::warn!(
-                    tenant_id = %ctx.tenant_id, %message_id, mark_type = %mt,
+                    app_id = %ctx.app_id, %message_id, mark_type = %mt,
                     user_id = %unmark.user_id, error = %err,
                     "取消标记失败：该类型的标记仍会显示在客户端"
                 );

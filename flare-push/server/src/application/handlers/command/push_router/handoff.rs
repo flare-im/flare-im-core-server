@@ -175,11 +175,11 @@ impl PushRouterHandler {
         ctx: &flare_im_server_runtime::context::Ctx,
         handoff: DeviceHandoff,
     ) -> Result<()> {
-        let tenant_id = self.request_tenant_id(ctx)?;
-        if handoff.tenant_id != tenant_id {
+        let app_id = self.request_app_id(ctx)?;
+        if handoff.app_id != app_id {
             return Err(ErrorBuilder::new(
                 ErrorCode::PermissionDenied,
-                "device handoff tenant does not match routing context",
+                "device handoff app does not match routing context",
             )
             .build_error());
         }
@@ -201,7 +201,7 @@ impl PushRouterHandler {
         // 设备回来后靠同步补齐。直读绑定而不用缓存，见 `bound_devices_fresh`。
         let bound = self
             .device_bindings
-            .bound_devices_fresh(ctx, tenant_id, user_id)
+            .bound_devices_fresh(ctx, app_id, user_id)
             .await
             .map_err(|e| {
                 if let Some(metrics) = &self.metrics {
@@ -229,7 +229,7 @@ impl PushRouterHandler {
                         target.seq,
                     );
                     self.trace_handoff(
-                        tenant_id,
+                        app_id,
                         user_id,
                         device_id,
                         &key,
@@ -237,7 +237,7 @@ impl PushRouterHandler {
                         &handoff_trace,
                     );
                     self.trace_entry(
-                        tenant_id,
+                        app_id,
                         user_id,
                         &key,
                         &target.conversation_id,
@@ -265,7 +265,7 @@ impl PushRouterHandler {
                 break;
             }
             if self
-                .catch_up_conversation(ctx, tenant_id, user_id, device_id, target, &handoff_trace)
+                .catch_up_conversation(ctx, app_id, user_id, device_id, target, &handoff_trace)
                 .await?
             {
                 alerted += 1;
@@ -339,7 +339,7 @@ impl PushRouterHandler {
     /// 交接在一条消息的决策链上：一条 `handoff`（原因、条目数），一条 `route`（设备状态与来由）。
     fn trace_handoff(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         user_id: &str,
         device_id: &str,
         trace_key: &str,
@@ -350,7 +350,7 @@ impl PushRouterHandler {
             return;
         }
         self.trace_entry(
-            tenant_id,
+            app_id,
             user_id,
             trace_key,
             conversation_id,
@@ -362,7 +362,7 @@ impl PushRouterHandler {
             ],
         );
         self.trace_entry(
-            tenant_id,
+            app_id,
             user_id,
             trace_key,
             conversation_id,
@@ -377,7 +377,7 @@ impl PushRouterHandler {
     async fn catch_up_conversation(
         &self,
         ctx: &flare_im_server_runtime::context::Ctx,
-        tenant_id: &str,
+        app_id: &str,
         user_id: &str,
         device_id: &str,
         target: &HandoffTarget,
@@ -399,7 +399,7 @@ impl PushRouterHandler {
         let preference = preferences.preference_of(user_id);
         // 免打扰不看消息内容，先判掉，省一次读消息。
         if preference.muted {
-            self.trace_muted_catch_up(tenant_id, user_id, device_id, target, handoff, preference);
+            self.trace_muted_catch_up(app_id, user_id, device_id, target, handoff, preference);
             return Ok(false);
         }
 
@@ -415,7 +415,7 @@ impl PushRouterHandler {
         );
         let handoff_key = trace_key(&message_id, &target.conversation_id, target.seq);
         self.trace_handoff(
-            tenant_id,
+            app_id,
             user_id,
             device_id,
             &handoff_key,
@@ -424,7 +424,7 @@ impl PushRouterHandler {
         );
         if let Some(message) = loaded.as_ref()
             && self.loaded_message_stays_silent(
-                tenant_id,
+                app_id,
                 user_id,
                 device_id,
                 target,
@@ -445,7 +445,7 @@ impl PushRouterHandler {
                 "Skipping catch-up alert"
             );
             self.trace_suppressed(
-                tenant_id,
+                app_id,
                 user_id,
                 &handoff_key,
                 &target.conversation_id,
@@ -458,7 +458,7 @@ impl PushRouterHandler {
 
         self.publish_catch_up(
             ctx,
-            tenant_id,
+            app_id,
             user_id,
             device_id,
             target,
@@ -474,7 +474,7 @@ impl PushRouterHandler {
     /// 免打扰挡掉的补提示也记进决策链。
     fn trace_muted_catch_up(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         user_id: &str,
         device_id: &str,
         target: &HandoffTarget,
@@ -488,7 +488,7 @@ impl PushRouterHandler {
                 target.seq,
             );
             self.trace_handoff(
-                tenant_id,
+                app_id,
                 user_id,
                 device_id,
                 &key,
@@ -496,7 +496,7 @@ impl PushRouterHandler {
                 handoff,
             );
             self.trace_suppressed(
-                tenant_id,
+                app_id,
                 user_id,
                 &key,
                 &target.conversation_id,
@@ -510,7 +510,7 @@ impl PushRouterHandler {
     /// 读到的消息是本人发的，或本身不提示：这个会话不补提示。
     fn loaded_message_stays_silent(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         user_id: &str,
         device_id: &str,
         target: &HandoffTarget,
@@ -520,7 +520,7 @@ impl PushRouterHandler {
         // 自己从别的设备发出的消息也会写到这条连接上，但不该让自己的手机响。
         if message.sender_id == user_id {
             self.trace_entry(
-                tenant_id,
+                app_id,
                 user_id,
                 handoff_key,
                 &target.conversation_id,
@@ -548,7 +548,7 @@ impl PushRouterHandler {
     async fn publish_catch_up(
         &self,
         ctx: &flare_im_server_runtime::context::Ctx,
-        tenant_id: &str,
+        app_id: &str,
         user_id: &str,
         device_id: &str,
         target: &HandoffTarget,
@@ -584,7 +584,7 @@ impl PushRouterHandler {
         let template = PushTaskTemplate {
             message_id,
             conversation_id: &target.conversation_id,
-            tenant_id,
+            app_id,
             priority: CATCH_UP_PRIORITY,
             expire_at: None,
             push_payload: &push_payload,
@@ -658,7 +658,7 @@ impl PushRouterHandler {
                 .await;
         }
         let spec = OfflineTaskSpec {
-            tenant_id: template.tenant_id,
+            app_id: template.app_id,
             user_id: recipient.user_id.as_str(),
             conversation_id: template.conversation_id,
             message_id: template.message_id,

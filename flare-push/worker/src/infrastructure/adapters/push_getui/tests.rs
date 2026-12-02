@@ -15,7 +15,7 @@ const COLLAPSE_KEY: &str = "c:0123456789abcdef0123456789abcdef";
 /// A loud task for the device `token()` is bound to, carrying `push_payload`.
 fn task(push_payload: Vec<u8>) -> PushTask {
     PushTask {
-        tenant_id: "tenant-a".to_string(),
+        app_id: "app-a".to_string(),
         user_id: "user-1".to_string(),
         message_id: "msg-1".to_string(),
         conversation_id: "conv-1".to_string(),
@@ -174,7 +174,7 @@ fn the_ttl_stays_within_getui_bounds() {
 
 fn token() -> DevicePushToken {
     DevicePushToken {
-        tenant_id: "tenant-a".to_string(),
+        app_id: "app-a".to_string(),
         user_id: "user-1".to_string(),
         device_id: "ios-1".to_string(),
         platform: "ios".to_string(),
@@ -214,7 +214,7 @@ impl DeviceTokenRepository for FakeTokenRepository {
     async fn list_device_tokens(
         &self,
         _ctx: &Ctx,
-        _tenant_id: &str,
+        _app_id: &str,
         _user_id: &str,
         device_id: &str,
     ) -> Result<Vec<DevicePushToken>, FlareError> {
@@ -334,7 +334,7 @@ fn loud_request_carries_the_client_keys_and_the_override_identifiers() {
         Value::Object(request.payload.clone()),
         json!({
             "uid": "user-1",
-            "tenant_id": "tenant-a",
+            "app_id": "app-a",
             "conversation_id": "conv-1",
             "message_id": "msg-1",
             "seq": "42",
@@ -514,13 +514,13 @@ async fn a_getui_binding_without_an_app_bundle_is_terminal() {
         async fn list_device_tokens(
             &self,
             ctx: &Ctx,
-            tenant_id: &str,
+            app_id: &str,
             user_id: &str,
             device_id: &str,
         ) -> Result<Vec<DevicePushToken>, FlareError> {
             let mut rows = self
                 .0
-                .list_device_tokens(ctx, tenant_id, user_id, device_id)
+                .list_device_tokens(ctx, app_id, user_id, device_id)
                 .await?;
             for row in &mut rows {
                 row.app_bundle.clear();
@@ -1314,13 +1314,13 @@ async fn delivery_renders_in_the_language_of_the_binding() {
         async fn list_device_tokens(
             &self,
             ctx: &Ctx,
-            tenant_id: &str,
+            app_id: &str,
             user_id: &str,
             device_id: &str,
         ) -> Result<Vec<DevicePushToken>, FlareError> {
             let mut rows = self
                 .0
-                .list_device_tokens(ctx, tenant_id, user_id, device_id)
+                .list_device_tokens(ctx, app_id, user_id, device_id)
                 .await?;
             for row in &mut rows {
                 row.locale = "en-US".to_string();

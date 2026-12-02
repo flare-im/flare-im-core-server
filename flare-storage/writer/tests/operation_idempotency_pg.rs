@@ -1,8 +1,8 @@
 //! 操作事件判重与操作历史幂等的真库用例（W13-R1）。
 //!
-//! - 应用前判重：同一 `(tenant_id, conversation_id, seq)` 上已有同一个事件（重投）时跳过；已有的是另一个
+//! - 应用前判重：同一 `(app_id, conversation_id, seq)` 上已有同一个事件（重投）时跳过；已有的是另一个
 //!   事件时不应用、报不可重试的冲突（`HttpConflict`）。修复前只按键查、不比内容，另一个事件被静默吞掉。
-//! - 操作历史：各 handler 先记操作历史、再写事件流；写事件流失败后的重投再记一次时，按（租户，会话，seq，
+//! - 操作历史：各 handler 先记操作历史、再写事件流；写事件流失败后的重投再记一次时，按（应用，会话，seq，
 //!   消息）只留一行（initial/schema.sql 里的唯一索引）。修复前每次重投多记一行。
 //!
 //! 需要 `FLARE_CORE_STORAGE_TEST_DATABASE_URL`，指向已按 `initial/schema.sql`
@@ -28,11 +28,11 @@ use flare_storage_writer::infrastructure::postgres_write::postgres_store::Postgr
 use sqlx::PgPool;
 
 const ENV_DATABASE_URL: &str = "FLARE_CORE_STORAGE_TEST_DATABASE_URL";
-const TENANT: &str = "tenant-w13r1";
+const APP: &str = "app-w13r1";
 
 fn event(conversation_id: &str, seq: u64, r#type: EventType, payload: EventPayload) -> Event {
     Event {
-        tenant_id: TENANT.to_string(),
+        app_id: APP.to_string(),
         conversation_id: conversation_id.to_string(),
         seq,
         r#type,
@@ -101,8 +101,8 @@ async fn count(pool: &PgPool, sql: &str, binds: &[&str]) -> i64 {
 async fn history_rows(pool: &PgPool, message_id: &str) -> i64 {
     count(
         pool,
-        "SELECT count(*) FROM message_operation_history WHERE tenant_id = $1 AND message_id = $2",
-        &[TENANT, message_id],
+        "SELECT count(*) FROM message_operation_history WHERE app_id = $1 AND message_id = $2",
+        &[APP, message_id],
     )
     .await
 }
@@ -111,9 +111,9 @@ async fn history_rows(pool: &PgPool, message_id: &str) -> i64 {
 async fn identified_rows(pool: &PgPool, conversation_id: &str, seq: i64, message_id: &str) -> i64 {
     sqlx::query_scalar(
         "SELECT count(*) FROM message_operation_history \
-         WHERE tenant_id = $1 AND conversation_id = $2 AND seq = $3 AND message_id = $4",
+         WHERE app_id = $1 AND conversation_id = $2 AND seq = $3 AND message_id = $4",
     )
-    .bind(TENANT)
+    .bind(APP)
     .bind(conversation_id)
     .bind(seq)
     .bind(message_id)
@@ -124,9 +124,9 @@ async fn identified_rows(pool: &PgPool, conversation_id: &str, seq: i64, message
 
 async fn stored_event_type(pool: &PgPool, conversation_id: &str, seq: i64) -> Option<i32> {
     sqlx::query_scalar(
-        "SELECT event_type FROM events WHERE tenant_id = $1 AND conversation_id = $2 AND seq = $3",
+        "SELECT event_type FROM events WHERE app_id = $1 AND conversation_id = $2 AND seq = $3",
     )
-    .bind(TENANT)
+    .bind(APP)
     .bind(conversation_id)
     .bind(seq)
     .fetch_optional(pool)
@@ -159,7 +159,7 @@ async fn operation_events_are_deduplicated_by_content_and_history_rows_by_identi
     ));
     let handler =
         MessageOperationCommandHandler::new(service.clone(), Arc::new(StorageWriterMetrics::new()));
-    let ctx: Ctx = Arc::new(Context::with_request_id("w13r1").with_tenant_id(TENANT));
+    let ctx: Ctx = Arc::new(Context::with_request_id("w13r1").with_app_id(APP));
     let run = uuid::Uuid::new_v4();
     let conv = format!("conv-w13r1-{run}");
     let [m1, m2, m3, m4] = [1, 2, 3, 4].map(|n| format!("srv-w13r1-{run}-{n}"));
@@ -203,8 +203,8 @@ async fn operation_events_are_deduplicated_by_content_and_history_rows_by_identi
     assert_eq!(
         count(
             &pool,
-            "SELECT count(*) FROM pinned_messages WHERE tenant_id = $1 AND message_id = $2",
-            &[TENANT, &m1],
+            "SELECT count(*) FROM pinned_messages WHERE app_id = $1 AND message_id = $2",
+            &[APP, &m1],
         )
         .await,
         0
@@ -213,7 +213,7 @@ async fn operation_events_are_deduplicated_by_content_and_history_rows_by_identi
     // 4. 上一次投递记了操作历史、写事件流失败（事件流里没有这一行），重投时操作历史不再多记。
     let retried = reaction(&conv, 2, &m2, "heart");
     archive
-        .append_event(&ctx, TENANT, &m2, &retried)
+        .append_event(&ctx, APP, &m2, &retried)
         .await
         .expect("history row of the failed attempt");
     service
@@ -227,7 +227,7 @@ async fn operation_events_are_deduplicated_by_content_and_history_rows_by_identi
     let receipt = read(&conv, 3, &[&m3, &m4]);
     for message_id in [&m3, &m4] {
         archive
-            .append_event(&ctx, TENANT, message_id, &receipt)
+            .append_event(&ctx, APP, message_id, &receipt)
             .await
             .expect("history rows of the failed attempt");
     }
@@ -249,23 +249,23 @@ async fn operation_events_are_deduplicated_by_content_and_history_rows_by_identi
     }
 
     for sql in [
-        "DELETE FROM events WHERE tenant_id = $1 AND conversation_id = $2",
-        "DELETE FROM message_operation_history WHERE tenant_id = $1 AND conversation_id = $2",
+        "DELETE FROM events WHERE app_id = $1 AND conversation_id = $2",
+        "DELETE FROM message_operation_history WHERE app_id = $1 AND conversation_id = $2",
     ] {
         sqlx::query(sql)
-            .bind(TENANT)
+            .bind(APP)
             .bind(&conv)
             .execute(&pool)
             .await
             .expect("clean up");
     }
     for sql in [
-        "DELETE FROM message_reactions WHERE tenant_id = $1 AND message_id = ANY($2)",
-        "DELETE FROM message_read_records WHERE tenant_id = $1 AND message_id = ANY($2)",
-        "DELETE FROM message_operation_history WHERE tenant_id = $1 AND message_id = ANY($2)",
+        "DELETE FROM message_reactions WHERE app_id = $1 AND message_id = ANY($2)",
+        "DELETE FROM message_read_records WHERE app_id = $1 AND message_id = ANY($2)",
+        "DELETE FROM message_operation_history WHERE app_id = $1 AND message_id = ANY($2)",
     ] {
         sqlx::query(sql)
-            .bind(TENANT)
+            .bind(APP)
             .bind(vec![m1.clone(), m2.clone(), m3.clone(), m4.clone()])
             .execute(&pool)
             .await

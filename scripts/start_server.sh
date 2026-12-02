@@ -139,7 +139,7 @@ generate_local_token_secret() {
 
 ensure_local_gateway_token_secrets() {
     # Optional FLARE_CORE_API_GATEWAY_AUTH_APP_CREDENTIALS is passed only to API Gateway:
-    # app_id:tenant_id:secret (comma-separated). Do not reuse the signing secret.
+    # app_id:app_id:secret (comma-separated). Do not reuse the signing secret.
     # Gateway config rejects the old app_id:secret format at startup.
     if [ -n "${FLARE_CORE_API_GATEWAY_TOKEN_SECRET:-}" ] && [ -n "${FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET:-}" ]; then
         return 0
@@ -224,7 +224,7 @@ load_internal_context_keys() {
 
 # The platform owns its EdDSA private key. Core receives only the public key, and
 # only the two services that verify platform service assertions need it:
-# signaling-online (scheduler KickTenant) and capability (projection worker).
+# signaling-online (scheduler KickApp) and capability (projection worker).
 # Employees reach Core as a Staff x-flare-ctx signed by the IM Server gateway admin
 # partition, verified with the Cell public key every admin verifier already holds.
 load_platform_public_key() {

@@ -56,7 +56,7 @@ fn rollback_script() -> &'static redis::Script {
 }
 
 /// Redis-backed [`ReadWatermarkRepository`]: one string key per
-/// (tenant, conversation, reader).
+/// (app, conversation, reader).
 ///
 /// The key only has to outlive a burst of repeated acks. When it expires the next ack
 /// is admitted once and re-arms it, so the TTL bounds memory without weakening the
@@ -76,8 +76,8 @@ impl RedisReadWatermarkRepository {
         }
     }
 
-    fn watermark_key(tenant_id: &str, conversation_id: &str, user_id: &str) -> String {
-        format!("read:watermark:{tenant_id}:{conversation_id}:{user_id}")
+    fn watermark_key(app_id: &str, conversation_id: &str, user_id: &str) -> String {
+        format!("read:watermark:{app_id}:{conversation_id}:{user_id}")
     }
 }
 
@@ -85,14 +85,14 @@ impl RedisReadWatermarkRepository {
 impl ReadWatermarkRepository for RedisReadWatermarkRepository {
     async fn advance(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
         user_id: &str,
         read_seq: u64,
     ) -> Result<ReadWatermarkAdvance> {
         let mut connection = self.connection.clone();
         let (advanced, previous): (u8, u64) = advance_script()
-            .key(Self::watermark_key(tenant_id, conversation_id, user_id))
+            .key(Self::watermark_key(app_id, conversation_id, user_id))
             .arg(read_seq)
             .arg(self.ttl_seconds)
             .invoke_async(&mut connection)
@@ -107,7 +107,7 @@ impl ReadWatermarkRepository for RedisReadWatermarkRepository {
 
     async fn rollback(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
         user_id: &str,
         advanced_to: u64,
@@ -115,7 +115,7 @@ impl ReadWatermarkRepository for RedisReadWatermarkRepository {
     ) -> Result<()> {
         let mut connection = self.connection.clone();
         let _: u8 = rollback_script()
-            .key(Self::watermark_key(tenant_id, conversation_id, user_id))
+            .key(Self::watermark_key(app_id, conversation_id, user_id))
             .arg(advanced_to)
             .arg(previous)
             .arg(self.ttl_seconds)
@@ -143,7 +143,7 @@ mod tests {
     }
 
     #[test]
-    fn keys_are_scoped_per_tenant_conversation_and_reader() {
+    fn keys_are_scoped_per_app_conversation_and_reader() {
         let key = RedisReadWatermarkRepository::watermark_key;
         assert_eq!(key("t1", "c1", "u1"), "read:watermark:t1:c1:u1");
         assert_ne!(key("t1", "c1", "u1"), key("t1", "c1", "u2"));
@@ -156,54 +156,54 @@ mod tests {
             eprintln!("FLARE_CORE_TEST_REDIS_URL not set; skipping live Redis watermark test");
             return;
         };
-        let tenant = format!("test-{}", uuid::Uuid::new_v4());
+        let app = format!("test-{}", uuid::Uuid::new_v4());
 
         assert_eq!(
-            repo.advance(&tenant, "c1", "reader", 3420).await.unwrap(),
+            repo.advance(&app, "c1", "reader", 3420).await.unwrap(),
             ReadWatermarkAdvance::Advanced { previous: 0 }
         );
         for _ in 0..3 {
             assert_eq!(
-                repo.advance(&tenant, "c1", "reader", 3420).await.unwrap(),
+                repo.advance(&app, "c1", "reader", 3420).await.unwrap(),
                 ReadWatermarkAdvance::NotAdvanced { current: 3420 }
             );
         }
         assert_eq!(
-            repo.advance(&tenant, "c1", "reader", 3000).await.unwrap(),
+            repo.advance(&app, "c1", "reader", 3000).await.unwrap(),
             ReadWatermarkAdvance::NotAdvanced { current: 3420 }
         );
         assert_eq!(
-            repo.advance(&tenant, "c1", "peer", 3420).await.unwrap(),
+            repo.advance(&app, "c1", "peer", 3420).await.unwrap(),
             ReadWatermarkAdvance::Advanced { previous: 0 }
         );
         assert_eq!(
-            repo.advance(&tenant, "c1", "reader", 3421).await.unwrap(),
+            repo.advance(&app, "c1", "reader", 3421).await.unwrap(),
             ReadWatermarkAdvance::Advanced { previous: 3420 }
         );
 
         // Rolling back a claim restores the previous position, so a retry is admitted.
-        repo.rollback(&tenant, "c1", "reader", 3421, 3420)
+        repo.rollback(&app, "c1", "reader", 3421, 3420)
             .await
             .unwrap();
         assert_eq!(
-            repo.advance(&tenant, "c1", "reader", 3421).await.unwrap(),
+            repo.advance(&app, "c1", "reader", 3421).await.unwrap(),
             ReadWatermarkAdvance::Advanced { previous: 3420 }
         );
 
         // A stale claim never rewinds a newer position.
-        repo.advance(&tenant, "c1", "reader", 3500).await.unwrap();
-        repo.rollback(&tenant, "c1", "reader", 3421, 3420)
+        repo.advance(&app, "c1", "reader", 3500).await.unwrap();
+        repo.rollback(&app, "c1", "reader", 3421, 3420)
             .await
             .unwrap();
         assert_eq!(
-            repo.advance(&tenant, "c1", "reader", 3500).await.unwrap(),
+            repo.advance(&app, "c1", "reader", 3500).await.unwrap(),
             ReadWatermarkAdvance::NotAdvanced { current: 3500 }
         );
 
         // Rolling back the first claim of a reader removes the key.
-        repo.rollback(&tenant, "c1", "peer", 3420, 0).await.unwrap();
+        repo.rollback(&app, "c1", "peer", 3420, 0).await.unwrap();
         assert_eq!(
-            repo.advance(&tenant, "c1", "peer", 3420).await.unwrap(),
+            repo.advance(&app, "c1", "peer", 3420).await.unwrap(),
             ReadWatermarkAdvance::Advanced { previous: 0 }
         );
     }

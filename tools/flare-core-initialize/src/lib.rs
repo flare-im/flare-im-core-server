@@ -74,9 +74,9 @@ async fn initialize_sql(connection: &mut PgConnection, sql: &str) -> Result<bool
 mod tests {
     use super::*;
     #[test]
-    fn target_is_generic_and_has_no_implicit_tenant_or_grant() {
-        assert!(!SQL.contains("INSERT INTO tenants"));
-        assert!(!SQL.contains("INSERT INTO capability_tenant_switches"));
+    fn target_is_generic_and_has_no_implicit_app_or_grant() {
+        assert!(!SQL.contains("INSERT INTO apps"));
+        assert!(!SQL.contains("INSERT INTO capability_app_switches"));
         assert!(!SQL.contains("platform_iam"));
         assert!(!SQL.contains("flare_users"));
         assert!(!SQL.contains("_sqlx_migrations"));
@@ -135,9 +135,9 @@ mod tests {
             .await
             .unwrap();
         for table in [
-            "tenants",
+            "apps",
             "messages",
-            "capability_tenant_switches",
+            "capability_app_switches",
             "core_audit_outbox",
             "online_kick_commands",
             "plugin_entity_lifecycle_outbox",
@@ -152,8 +152,8 @@ mod tests {
         }
         assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM timescaledb_information.hypertables WHERE hypertable_name='messages'").fetch_one(&mut runtime).await.unwrap(),1);
         // Actual hypertable chunk creation/DML privileges; NOT a message/ACK,
-        // tenant authorization or durability proof through the communication API.
-        sqlx::query("INSERT INTO public.messages(tenant_id,server_id,client_msg_id,conversation_id,sender_id,seq) VALUES('fixture','schema-only-message','schema-only-client','schema-only-conversation','schema-only-user',1)")
+        // app authorization or durability proof through the communication API.
+        sqlx::query("INSERT INTO public.messages(app_id,server_id,client_msg_id,conversation_id,sender_id,seq) VALUES('fixture','schema-only-message','schema-only-client','schema-only-conversation','schema-only-user',1)")
             .execute(&mut runtime).await.unwrap();
         assert_eq!(
             sqlx::query_scalar::<_, i64>("SELECT count(*) FROM public.messages")

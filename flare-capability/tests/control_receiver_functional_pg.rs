@@ -4,16 +4,16 @@ use ed25519_dalek::{
     SigningKey,
     pkcs8::{EncodePrivateKey, EncodePublicKey},
 };
-use flare_capability::infrastructure::postgres_write::tenant_projection::PostgresTenantProjectionRepository;
-use flare_capability::interface::grpc::tenant_projection::TenantProjectionGrpcServer;
+use flare_capability::infrastructure::postgres_write::app_projection::PostgresAppProjectionRepository;
+use flare_capability::interface::grpc::app_projection::AppProjectionGrpcServer;
 use flare_grpc_proto::control::{
-    self, tenant_projection_service_client::TenantProjectionServiceClient,
-    tenant_projection_service_server::TenantProjectionServiceServer,
+    self, app_projection_service_client::AppProjectionServiceClient,
+    app_projection_service_server::AppProjectionServiceServer,
 };
 use flare_im_core_service_kit::{
     control_auth::*,
     credential_projection::PostgresCredentialReader,
-    tenant_runtime::{PgTenantRuntimeSource, TenantRuntimeSource},
+    app_runtime::{PgAppRuntimeSource, AppRuntimeSource},
 };
 use flare_im_server_runtime::auth::credential_verifier::LocalCredentialReader;
 use futures_util::FutureExt;
@@ -49,12 +49,12 @@ fn request<T>(
 }
 fn runtime(
     app: &str,
-    status: control::TenantStatus,
+    status: control::AppStatus,
     version: u64,
-) -> control::TenantProjectionUpsert {
-    control::TenantProjectionUpsert {
+) -> control::AppProjectionUpsert {
+    control::AppProjectionUpsert {
         organization_id: "991".into(),
-        im_tenant_id: app.into(),
+        app_id: app.into(),
         name: "Owned functional application".into(),
         status: status as i32,
         quota: None,
@@ -68,10 +68,10 @@ async fn exercise(pool: &PgPool) -> anyhow::Result<()> {
     // versions). Never execute its seed/Timescale sections.
     let ddl = include_str!("../../initial/schema.sql");
     for head in [
-        "CREATE TABLE tenants (",
+        "CREATE TABLE apps (",
         "CREATE TABLE IF NOT EXISTS credential_projection_versions (",
         "CREATE TABLE IF NOT EXISTS credential_keys (",
-        "CREATE TABLE tenant_client_policy (",
+        "CREATE TABLE app_client_policy (",
         "CREATE TABLE IF NOT EXISTS plugin_authorization_snapshots (",
     ] {
         let start = ddl.find(head).expect("own canonical projection table");
@@ -86,8 +86,8 @@ async fn exercise(pool: &PgPool) -> anyhow::Result<()> {
         PLATFORM_ISSUER,
         60,
     )?;
-    let service = TenantProjectionGrpcServer::new(
-        Arc::new(PostgresTenantProjectionRepository::new(Arc::new(
+    let service = AppProjectionGrpcServer::new(
+        Arc::new(PostgresAppProjectionRepository::new(Arc::new(
             pool.clone(),
         ))),
         Some(PlatformAssertionVerifier::from_public_key(&public)?),
@@ -103,7 +103,7 @@ async fn exercise(pool: &PgPool) -> anyhow::Result<()> {
     ));
     let _server = Server(tokio::spawn(
         tonic::transport::Server::builder()
-            .add_service(TenantProjectionServiceServer::new(service))
+            .add_service(AppProjectionServiceServer::new(service))
             .serve_with_incoming(incoming),
     ));
     let channel = tonic::transport::Endpoint::from_shared(format!("http://{address}"))?
@@ -111,12 +111,12 @@ async fn exercise(pool: &PgPool) -> anyhow::Result<()> {
         .timeout(Duration::from_secs(3))
         .connect()
         .await?;
-    let mut client = TenantProjectionServiceClient::new(channel);
+    let mut client = AppProjectionServiceClient::new(channel);
     assert_eq!(
         client
-            .upsert_tenant(Request::new(runtime(
+            .upsert_app(Request::new(runtime(
                 "owned-a",
-                control::TenantStatus::Active,
+                control::AppStatus::Active,
                 1
             )))
             .await
@@ -126,9 +126,9 @@ async fn exercise(pool: &PgPool) -> anyhow::Result<()> {
     );
     assert_eq!(
         client
-            .upsert_tenant(request(
+            .upsert_app(request(
                 &signer,
-                runtime("owned-a", control::TenantStatus::Active, 1),
+                runtime("owned-a", control::AppStatus::Active, 1),
                 "owned-b",
                 PROJECTION_WORKER_SUBJECT
             ))
@@ -139,9 +139,9 @@ async fn exercise(pool: &PgPool) -> anyhow::Result<()> {
     );
     assert_eq!(
         client
-            .upsert_tenant(request(
+            .upsert_app(request(
                 &signer,
-                runtime("owned-a", control::TenantStatus::Active, 1),
+                runtime("owned-a", control::AppStatus::Active, 1),
                 "owned-a",
                 SCHEDULER_SUBJECT
             ))
@@ -150,7 +150,7 @@ async fn exercise(pool: &PgPool) -> anyhow::Result<()> {
             .code(),
         Code::PermissionDenied
     );
-    let source = PgTenantRuntimeSource::new(pool.clone());
+    let source = PgAppRuntimeSource::new(pool.clone());
     assert!(
         source
             .load("owned-a")
@@ -159,9 +159,9 @@ async fn exercise(pool: &PgPool) -> anyhow::Result<()> {
             .is_none()
     );
     let first = client
-        .upsert_tenant(request(
+        .upsert_app(request(
             &signer,
-            runtime("owned-a", control::TenantStatus::Active, 5),
+            runtime("owned-a", control::AppStatus::Active, 5),
             "owned-a",
             PROJECTION_WORKER_SUBJECT,
         ))
@@ -179,17 +179,17 @@ async fn exercise(pool: &PgPool) -> anyhow::Result<()> {
             .admits_connections()
     );
     client
-        .upsert_tenant(request(
+        .upsert_app(request(
             &signer,
-            runtime("owned-b", control::TenantStatus::Active, 7),
+            runtime("owned-b", control::AppStatus::Active, 7),
             "owned-b",
             PROJECTION_WORKER_SUBJECT,
         ))
         .await?;
     let suspended = client
-        .upsert_tenant(request(
+        .upsert_app(request(
             &signer,
-            runtime("owned-a", control::TenantStatus::Suspended, 6),
+            runtime("owned-a", control::AppStatus::Suspended, 6),
             "owned-a",
             PROJECTION_WORKER_SUBJECT,
         ))
@@ -206,9 +206,9 @@ async fn exercise(pool: &PgPool) -> anyhow::Result<()> {
             .admits_connections()
     );
     let late = client
-        .upsert_tenant(request(
+        .upsert_app(request(
             &signer,
-            runtime("owned-a", control::TenantStatus::Active, 5),
+            runtime("owned-a", control::AppStatus::Active, 5),
             "owned-a",
             PROJECTION_WORKER_SUBJECT,
         ))
@@ -229,7 +229,7 @@ async fn exercise(pool: &PgPool) -> anyhow::Result<()> {
         .get_versions(request(
             &signer,
             control::GetVersionsRequest {
-                im_tenant_ids: vec!["owned-a".into(), "owned-b".into()],
+                app_ids: vec!["owned-a".into(), "owned-b".into()],
             },
             "*",
             PROJECTION_WORKER_SUBJECT,
@@ -237,8 +237,8 @@ async fn exercise(pool: &PgPool) -> anyhow::Result<()> {
         .await?
         .into_inner()
         .versions;
-    assert_eq!(versions["owned-a"].tenant_version, 6);
-    assert_eq!(versions["owned-b"].tenant_version, 7);
+    assert_eq!(versions["owned-a"].app_version, 6);
+    assert_eq!(versions["owned-b"].app_version, 7);
     // Real receiver and credential reader, including app-scoped empty revocation
     // watermarks. Hash-only fixture records; never issue or print a user secret.
     let snapshot = |app: &str, version, key_id: &str| control::CredentialsProjectionUpsert {

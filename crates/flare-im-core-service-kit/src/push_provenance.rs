@@ -2,13 +2,13 @@
 //!
 //! This module does not authenticate an ingress request or authorize an IM
 //! operation. Only call `PushRecordSigner::sign` after the producer has already
-//! established the caller's identity, tenant, and right to publish the exact
+//! established the caller's identity, app, and right to publish the exact
 //! payload. In particular, an MQ header or an unverified envelope is never
 //! sufficient evidence to sign a derived record.
 //!
 //! Verification authenticates the record and binds it to the broker's *actual*
 //! topic and key. It deliberately does not decode the inner payload. Consumers
-//! must then compare its tenant and targets to the verified record before any
+//! must then compare its app and targets to the verified record before any
 //! side effect, and durably deduplicate `PushReplayKey`. A valid signature can
 //! otherwise be replayed repeatedly until expiry.
 //! V1 only accepts dedicated topics ending in `.v1`; this prevents accidental
@@ -43,7 +43,7 @@ pub enum PushProvenanceError {
     WrongTopic,
     WrongKey,
     WrongSchema,
-    WrongTenant,
+    WrongApp,
     NotYetValid,
     Expired,
     LifetimeTooLong,
@@ -74,8 +74,8 @@ impl std::fmt::Display for PushProvenanceError {
             }
             Self::WrongKey => f.write_str("push record broker key does not match the signed key"),
             Self::WrongSchema => f.write_str("push record payload schema does not match"),
-            Self::WrongTenant => {
-                f.write_str("push record body tenant does not match the signed tenant")
+            Self::WrongApp => {
+                f.write_str("push record body app does not match the signed app")
             }
             Self::NotYetValid => f.write_str("push record is not yet valid"),
             Self::Expired => f.write_str("push record has expired"),
@@ -126,7 +126,7 @@ impl PushKeyWindow {
 pub struct PushRecordInput<'a> {
     pub logical_topic: &'a str,
     pub logical_key: &'a str,
-    pub tenant_id: &'a str,
+    pub app_id: &'a str,
     pub event_id: &'a str,
     pub payload_schema: &'a str,
     pub source_event_id: Option<&'a str>,
@@ -208,7 +208,7 @@ impl PushRecordSigner {
             version: VERSION,
             logical_topic: input.logical_topic.to_string(),
             logical_key: input.logical_key.to_string(),
-            tenant_id: input.tenant_id.to_string(),
+            app_id: input.app_id.to_string(),
             producer_id: self.producer_id.clone(),
             key_id: self.key_id.clone(),
             event_id: input.event_id.to_string(),
@@ -390,8 +390,8 @@ pub struct VerifiedPushRecord {
 }
 
 impl VerifiedPushRecord {
-    pub fn tenant_id(&self) -> &str {
-        &self.record.tenant_id
+    pub fn app_id(&self) -> &str {
+        &self.record.app_id
     }
 
     pub fn producer_id(&self) -> &str {
@@ -416,19 +416,19 @@ impl VerifiedPushRecord {
         &self.record.payload_sha256
     }
 
-    pub fn require_body_tenant(&self, body_tenant_id: &str) -> PushProvenanceResult<()> {
-        if self.record.tenant_id == body_tenant_id {
+    pub fn require_body_app(&self, body_app_id: &str) -> PushProvenanceResult<()> {
+        if self.record.app_id == body_app_id {
             Ok(())
         } else {
-            Err(PushProvenanceError::WrongTenant)
+            Err(PushProvenanceError::WrongApp)
         }
     }
 
-    /// Caller must use a durable, tenant-scoped store before external effects.
+    /// Caller must use a durable, app-scoped store before external effects.
     /// Signature verification alone does not provide at-most-once delivery.
     pub fn replay_key(&self) -> PushReplayKey {
         PushReplayKey {
-            tenant_id: self.record.tenant_id.clone(),
+            app_id: self.record.app_id.clone(),
             logical_topic: self.record.logical_topic.clone(),
             logical_key: self.record.logical_key.clone(),
             producer_id: self.record.producer_id.clone(),
@@ -439,7 +439,7 @@ impl VerifiedPushRecord {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct PushReplayKey {
-    pub tenant_id: String,
+    pub app_id: String,
     pub logical_topic: String,
     pub logical_key: String,
     pub producer_id: String,
@@ -486,9 +486,9 @@ fn validate_record_fields(record: &SignedPushRecordV1) -> PushProvenanceResult<(
         return Err(PushProvenanceError::InvalidField("logical_topic"));
     }
     valid_identifier(&record.logical_key, "logical_key", 512)?;
-    valid_identifier(&record.tenant_id, "tenant_id", 256)?;
-    if record.tenant_id == "*" {
-        return Err(PushProvenanceError::InvalidField("tenant_id"));
+    valid_identifier(&record.app_id, "app_id", 256)?;
+    if record.app_id == "*" {
+        return Err(PushProvenanceError::InvalidField("app_id"));
     }
     valid_identifier(&record.producer_id, "producer_id", 256)?;
     valid_identifier(&record.key_id, "key_id", 128)?;
@@ -522,7 +522,7 @@ fn signing_frame(record: &SignedPushRecordV1) -> Vec<u8> {
     for value in [
         record.logical_topic.as_bytes(),
         record.logical_key.as_bytes(),
-        record.tenant_id.as_bytes(),
+        record.app_id.as_bytes(),
         record.producer_id.as_bytes(),
         record.key_id.as_bytes(),
         record.event_id.as_bytes(),
@@ -592,7 +592,7 @@ mod tests {
         PushRecordInput {
             logical_topic: TOPIC,
             logical_key: "conversation-1",
-            tenant_id: "tenant-a",
+            app_id: "app-a",
             event_id: "event-1",
             payload_schema: SCHEMA,
             source_event_id: Some("source-event-1"),
@@ -615,18 +615,18 @@ mod tests {
     }
 
     #[test]
-    fn authentic_record_binds_payload_and_tenant_but_needs_durable_replay_store() {
+    fn authentic_record_binds_payload_and_app_but_needs_durable_replay_store() {
         let verifier = verifier();
         let bytes = signed();
         let first = verify_at(&verifier, &bytes, NOW).unwrap();
         let retry = verify_at(&verifier, &bytes, NOW + 1).unwrap();
         assert_eq!(first.payload(), b"original bytes");
-        assert_eq!(first.tenant_id(), "tenant-a");
+        assert_eq!(first.app_id(), "app-a");
         assert_eq!(first.source_event_id(), Some("source-event-1"));
         assert_eq!(first.replay_key(), retry.replay_key());
         assert_eq!(
-            first.require_body_tenant("tenant-b"),
-            Err(PushProvenanceError::WrongTenant)
+            first.require_body_app("app-b"),
+            Err(PushProvenanceError::WrongApp)
         );
     }
 
@@ -669,9 +669,9 @@ mod tests {
         let verifier = verifier();
         let original = SignedPushRecordV1::decode(signed().as_slice()).unwrap();
         let mut variants = Vec::new();
-        let mut tenant = original.clone();
-        tenant.tenant_id = "tenant-b".into();
-        variants.push(tenant);
+        let mut app = original.clone();
+        app.app_id = "app-b".into();
+        variants.push(app);
         let mut producer = original.clone();
         producer.producer_id = "push-proxy".into();
         variants.push(producer);
@@ -697,7 +697,7 @@ mod tests {
         let verifier = verifier();
         let original = SignedPushRecordV1::decode(signed().as_slice()).unwrap();
         for field in [
-            "tenant_id",
+            "app_id",
             "producer_id",
             "key_id",
             "event_id",
@@ -706,7 +706,7 @@ mod tests {
         ] {
             let mut record = original.clone();
             match field {
-                "tenant_id" => record.tenant_id.clear(),
+                "app_id" => record.app_id.clear(),
                 "producer_id" => record.producer_id.clear(),
                 "key_id" => record.key_id.clear(),
                 "event_id" => record.event_id.clear(),

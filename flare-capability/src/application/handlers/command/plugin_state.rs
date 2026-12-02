@@ -67,8 +67,8 @@ impl PublishSource {
 pub enum PublishScope<'a> {
     /// A user call: a bound card must be in this conversation.
     Conversation(&'a str),
-    /// A staff call or the plugin runtime: tenant-wide, any bound card of the plugin.
-    Tenant,
+    /// A staff call or the plugin runtime: app-wide, any bound card of the plugin.
+    App,
 }
 
 /// `capability_plugin_state_total{source, result}`: submits by outcome (`published`, `duplicate`,
@@ -112,7 +112,7 @@ impl Default for PluginStateMetrics {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct EntityKey {
-    pub tenant_id: String,
+    pub app_id: String,
     pub plugin_id: String,
     pub entity: String,
 }
@@ -240,7 +240,7 @@ impl PluginStatePublisher {
     /// card of the plugin `PLUGIN_CARD_UNBOUND` (platform refusals the plugin reads as final).
     pub async fn submit(
         self: &Arc<Self>,
-        tenant_id: &str,
+        app_id: &str,
         plugin_id: &str,
         scope: PublishScope<'_>,
         state: SharedState,
@@ -252,13 +252,13 @@ impl PluginStatePublisher {
         }
         let bindings = match self
             .bindings
-            .bindings(tenant_id, plugin_id, &state.entity)
+            .bindings(app_id, plugin_id, &state.entity)
             .await
         {
             Ok(bindings) => bindings,
             Err(error) => {
                 self.metrics.record(source, "unavailable");
-                tracing::warn!(%error, tenant_id, plugin_id, entity = %state.entity, "plugin entity bindings unavailable");
+                tracing::warn!(%error, app_id, plugin_id, entity = %state.entity, "plugin entity bindings unavailable");
                 return Err(CapabilityError::System(
                     "plugin entity bindings unavailable".into(),
                 ));
@@ -269,7 +269,7 @@ impl PluginStatePublisher {
             PublishScope::Conversation(conversation) => {
                 live.iter().any(|b| b.conversation_id == conversation)
             }
-            PublishScope::Tenant => !live.is_empty(),
+            PublishScope::App => !live.is_empty(),
         };
         if !in_scope {
             self.metrics.record(source, "unbound");
@@ -282,7 +282,7 @@ impl PluginStatePublisher {
             });
         }
         let key = EntityKey {
-            tenant_id: tenant_id.to_owned(),
+            app_id: app_id.to_owned(),
             plugin_id: plugin_id.to_owned(),
             entity: state.entity.clone(),
         };
@@ -329,19 +329,19 @@ impl PluginStatePublisher {
         };
         let claimed = match self
             .bindings
-            .claim_version(&key.tenant_id, &key.plugin_id, &key.entity, state.version)
+            .claim_version(&key.app_id, &key.plugin_id, &key.entity, state.version)
             .await
         {
             Ok(claimed) => claimed,
             Err(error) => {
                 self.metrics.record(source, "claim_failed");
-                tracing::warn!(%error, tenant_id = %key.tenant_id, plugin_id = %key.plugin_id, entity = %key.entity, version = state.version, "plugin state version claim failed; not fanned out");
+                tracing::warn!(%error, app_id = %key.app_id, plugin_id = %key.plugin_id, entity = %key.entity, version = state.version, "plugin state version claim failed; not fanned out");
                 return;
             }
         };
         if claimed.is_empty() {
             self.metrics.record(source, "superseded");
-            tracing::debug!(tenant_id = %key.tenant_id, plugin_id = %key.plugin_id, entity = %key.entity, version = state.version, "plugin state already published at this or a newer version");
+            tracing::debug!(app_id = %key.app_id, plugin_id = %key.plugin_id, entity = %key.entity, version = state.version, "plugin state already published at this or a newer version");
             return;
         }
         let values_json = state.values_json();
@@ -355,17 +355,17 @@ impl PluginStatePublisher {
             };
             match self
                 .sink
-                .publish(&key.tenant_id, &binding.conversation_id, event)
+                .publish(&key.app_id, &binding.conversation_id, event)
                 .await
             {
                 Ok(()) => self.metrics.record(source, "fanned_out"),
                 Err(error) => {
                     self.metrics.record(source, "event_failed");
-                    tracing::error!(%error, tenant_id = %key.tenant_id, conversation_id = %binding.conversation_id, message_id = %binding.server_msg_id, plugin_id = %key.plugin_id, entity = %key.entity, version = state.version, "plugin state event not sent; version handed back for a retry");
+                    tracing::error!(%error, app_id = %key.app_id, conversation_id = %binding.conversation_id, message_id = %binding.server_msg_id, plugin_id = %key.plugin_id, entity = %key.entity, version = state.version, "plugin state event not sent; version handed back for a retry");
                     if let Err(error) = self
                         .bindings
                         .release_version(
-                            &key.tenant_id,
+                            &key.app_id,
                             &key.plugin_id,
                             &key.entity,
                             &binding,

@@ -1,18 +1,18 @@
-//! ADM-01 管理员接口：会话与成员、在线设备与状态、踢线、租户运行时、能力目录与开关、插件。
+//! ADM-01 管理员接口：会话与成员、在线设备与状态、踢线、应用运行时、能力目录与开关、插件。
 //!
 //! 只经 `admin_auth_middleware` 可达。下游调用只带中间件刚验过的 Staff `x-flare-ctx` 原样转发
-//! （[`VerifiedStaffContext`]），不带任何未签名的身份头；租户只取自签名。写操作的审计原因与
+//! （[`VerifiedStaffContext`]），不带任何未签名的身份头；应用只取自签名。写操作的审计原因与
 //! 幂等键已由中间件强制，这里记审计日志并在成功后发 `flare.audit.effect.v1`；会话成员、用户
 //! 设备、在线状态、推送决策链四条敏感读也记一条审计日志。每次下游调用都受
 //! `FLARE_CORE_ADMIN_GATEWAY_GRPC_REQUEST_TIMEOUT_SECS` 限时。
 use axum::{Json, extract::Extension, http::HeaderMap};
-use flare_grpc_proto::capability::SetTenantCapabilitySwitchRequest;
+use flare_grpc_proto::capability::SetAppCapabilitySwitchRequest;
 use flare_grpc_proto::conversation::{
     AdminGetConversationRequest, AdminListConversationsRequest, AdminListParticipantsRequest,
 };
 use flare_grpc_proto::push::AdminQueryPushTraceRequest;
 use flare_grpc_proto::signaling::online::{
-    AdminGetUserPresenceRequest, AdminListUserDevicesRequest, KickDeviceRequest, KickTenantRequest,
+    AdminGetUserPresenceRequest, AdminListUserDevicesRequest, KickDeviceRequest, KickAppRequest,
 };
 use flare_im_core_service_kit::clients::{
     AdminGrpcClients, CapabilityAdminClientWrapper, CapabilityDownstreamConfig,
@@ -33,16 +33,16 @@ use crate::interface::http::convert::admin_ops::{
     AdminCapabilityCatalogHttp, AdminCapabilitySwitchUpdateHttp, AdminConversationDetailHttp,
     AdminConversationListQuery, AdminConversationPageHttp, AdminDeviceKickHttp,
     AdminParticipantListQuery, AdminParticipantPageHttp, AdminPluginListQuery, AdminPluginsHttp,
-    AdminPushTraceQuery, AdminPushTracesHttp, AdminTenantCapabilitiesHttp,
-    AdminTenantCapabilitySwitchHttpRequest, AdminTenantKickHttp, AdminTenantRuntimeHttp,
+    AdminPushTraceQuery, AdminPushTracesHttp, AdminAppCapabilitiesHttp,
+    AdminAppCapabilitySwitchHttpRequest, AdminAppKickHttp, AdminAppRuntimeHttp,
     AdminUserDevicesHttp, AdminUserKickHttp, AdminUserPresenceHttp, DEFAULT_CONVERSATION_PAGE,
     DEFAULT_PARTICIPANT_PAGE, DEFAULT_PUSH_TRACE_PAGE, MAX_CONVERSATION_PAGE, MAX_PARTICIPANT_PAGE,
     MAX_PUSH_TRACE_PAGE, capability_catalog_http, conversation_http, conversation_page_http,
-    page_limit, participant_page_http, plugins_http, push_traces_http, tenant_capabilities_http,
-    tenant_runtime_http, user_devices_http, user_presence_http,
+    page_limit, participant_page_http, plugins_http, push_traces_http, app_capabilities_http,
+    app_runtime_http, user_devices_http, user_presence_http,
 };
 
-/// Admin Gateway 的可选 Capability 下游（租户运行时、能力目录与开关、插件、Hook 治理）。
+/// Admin Gateway 的可选 Capability 下游（应用运行时、能力目录与开关、插件、Hook 治理）。
 ///
 /// `FLARE_CORE_ADMIN_GATEWAY_GRPC_CAPABILITY_SERVICE_URL` 设为空串时为 `None`，经它的路由回 503，
 /// 其余路由不受影响。
@@ -143,12 +143,12 @@ fn bad_request(code: &'static str, message: String) -> HttpApiError {
     HttpApiError::bad_request(code, message)
 }
 
-/// 中间件放进扩展的已验证租户；缺失即未经中间件，按 403 拒绝。
-pub(super) fn verified_tenant(principal: &AuthenticatedPrincipal) -> Result<String> {
+/// 中间件放进扩展的已验证应用；缺失即未经中间件，按 403 拒绝。
+pub(super) fn verified_app(principal: &AuthenticatedPrincipal) -> Result<String> {
     principal
-        .tenant_id
+        .app_id
         .clone()
-        .filter(|tenant| !tenant.is_empty() && tenant != "*")
+        .filter(|app| !app.is_empty() && app != "*")
         .ok_or_else(|| {
             HttpApiError(
                 ErrorBuilder::new(ErrorCode::HttpForbidden, "ADMIN_IDENTITY_REQUIRED")
@@ -191,7 +191,7 @@ fn loggable(reason: &str) -> std::borrow::Cow<'_, str> {
         .into()
 }
 
-/// 写操作审计：谁、哪个租户、哪条入口、原因、请求号/幂等键。中间件已保证原因与请求号存在。
+/// 写操作审计：谁、哪个应用、哪条入口、原因、请求号/幂等键。中间件已保证原因与请求号存在。
 /// `target` 只收已转义的 [`AuditTarget`]，规则见该模块。返回解码后的原因，供下游（Online 的
 /// 踢线原因）使用。
 ///
@@ -208,7 +208,7 @@ pub(super) fn audit_write(
         access = "write",
         route,
         actor_id = %principal.user_id,
-        tenant_id = %principal.tenant_id.as_deref().unwrap_or_default(),
+        app_id = %principal.app_id.as_deref().unwrap_or_default(),
         target = target.as_str(),
         audit_reason = %loggable(&reason),
         request_id = %header(headers, keys::REQUEST_ID),
@@ -235,7 +235,7 @@ fn audit_sensitive_read(
         access = "read",
         route,
         actor_id = %principal.user_id,
-        tenant_id = %principal.tenant_id.as_deref().unwrap_or_default(),
+        app_id = %principal.app_id.as_deref().unwrap_or_default(),
         target = target.as_str(),
         audit_reason = %loggable(&decoded_reason(headers)),
         request_id = %header(headers, keys::REQUEST_ID),
@@ -690,7 +690,7 @@ pub async fn kick_device(
 
 #[utoipa::path(
     post,
-    path = "/api/v1/admin/tenant/kick-all",
+    path = "/api/v1/admin/app/kick-all",
     tag = "Admin",
     params(
         ("x-audit-reason" = String, Header, description = "Operator reason as percent-encoded UTF-8 (encodeURIComponent; plain ASCII may be sent as is), at most 512 bytes decoded and 1536 bytes as sent; recorded decoded in the audit log and passed to Online"),
@@ -698,77 +698,77 @@ pub async fn kick_device(
         ("x-request-id" = Option<String>, Header, description = "Required unless idempotency-key is present"),
     ),
     responses(
-        (status = 200, description = "Snapshotted physical connections of the staff application were confirmed absent by their gateway registries; this does not acknowledge client receipt of KICKED", body = ApiResponse<AdminTenantKickHttp>),
+        (status = 200, description = "Snapshotted physical connections of the staff application were confirmed absent by their gateway registries; this does not acknowledge client receipt of KICKED", body = ApiResponse<AdminAppKickHttp>),
         (status = 400, description = "Online refused the request (BAD_REQUEST)"),
         (status = 401, description = "Staff context is missing or invalid"),
-        (status = 403, description = "Signed permission is not core:tenant:kick (ADMIN_PERMISSION_DENIED), audit reason / idempotency header missing (FORBIDDEN), or Online refused the application (FORBIDDEN)"),
-        (status = 500, description = "Online service failed (ADMIN_TENANT_KICK_FAILED); its error text is not returned"),
+        (status = 403, description = "Signed permission is not core:app:kick (ADMIN_PERMISSION_DENIED), audit reason / idempotency header missing (FORBIDDEN), or Online refused the application (FORBIDDEN)"),
+        (status = 500, description = "Online service failed (ADMIN_APP_KICK_FAILED); its error text is not returned"),
         (status = 502, description = "Online service refused the forwarded staff context as unauthenticated, a deployment error (ADMIN_UPSTREAM_REJECTED_ASSERTION)"),
         (status = 503, description = "Online service is unavailable (ADMIN_UPSTREAM_UNAVAILABLE)"),
         (status = 504, description = "Online service did not answer in time (ADMIN_UPSTREAM_TIMEOUT)"),
     ),
 )]
-pub async fn kick_tenant(
+pub async fn kick_app(
     headers: HeaderMap,
     Extension(clients): Extension<Arc<AdminGrpcClients>>,
     Extension(staff): Extension<VerifiedStaffContext>,
     Extension(principal): Extension<AuthenticatedPrincipal>,
-) -> Result<Json<ApiResponse<AdminTenantKickHttp>>> {
-    let tenant_id = verified_tenant(&principal)?;
+) -> Result<Json<ApiResponse<AdminAppKickHttp>>> {
+    let app_id = verified_app(&principal)?;
     let reason = audit_write(
-        "tenant.kick_all",
+        "app.kick_all",
         &principal,
         &headers,
-        &AuditTarget::id(&tenant_id),
+        &AuditTarget::id(&app_id),
     );
     let response = clients
         .bounded(async {
             let mut online = clients.online.lock().await.clone();
             online
-                .kick_tenant(
+                .kick_app(
                     staff.token(),
-                    KickTenantRequest {
-                        tenant_id: tenant_id.clone(),
+                    KickAppRequest {
+                        app_id: app_id.clone(),
                         reason,
-                        expected_tenant_version: None,
+                        expected_app_version: None,
                     },
                 )
                 .await
         })
         .await
-        .map_err(|err| admin_rpc_error(err, "ADMIN_TENANT_KICK_FAILED"))?;
-    Ok(Json(ApiResponse::success(AdminTenantKickHttp {
-        tenant_id,
+        .map_err(|err| admin_rpc_error(err, "ADMIN_APP_KICK_FAILED"))?;
+    Ok(Json(ApiResponse::success(AdminAppKickHttp {
+        app_id,
         kicked: response.kicked,
     })))
 }
 
 #[utoipa::path(
     get,
-    path = "/api/v1/admin/tenant/runtime",
+    path = "/api/v1/admin/app/runtime",
     tag = "Admin",
     responses(
-        (status = 200, description = "Tenant projection held by Capability (status, quota, settings, version)", body = ApiResponse<AdminTenantRuntimeHttp>),
+        (status = 200, description = "App projection held by Capability (status, quota, settings, version)", body = ApiResponse<AdminAppRuntimeHttp>),
         (status = 400, description = "Capability refused the request (BAD_REQUEST)"),
         (status = 401, description = "Staff context is missing or invalid"),
-        (status = 403, description = "Signed permission is not core:tenant:read (ADMIN_PERMISSION_DENIED), or Capability refused the application (FORBIDDEN)"),
-        (status = 500, description = "Capability downstream failed (ADMIN_TENANT_RUNTIME_FAILED); its error text is not returned"),
+        (status = 403, description = "Signed permission is not core:app:read (ADMIN_PERMISSION_DENIED), or Capability refused the application (FORBIDDEN)"),
+        (status = 500, description = "Capability downstream failed (ADMIN_APP_RUNTIME_FAILED); its error text is not returned"),
         (status = 502, description = "Capability downstream refused the forwarded staff context as unauthenticated, a deployment error (ADMIN_UPSTREAM_REJECTED_ASSERTION)"),
         (status = 503, description = "Capability downstream is disabled (ADMIN_CAPABILITY_DISABLED) or unavailable (ADMIN_UPSTREAM_UNAVAILABLE)"),
         (status = 504, description = "Capability downstream did not answer in time (ADMIN_UPSTREAM_TIMEOUT)"),
     ),
 )]
-pub async fn get_tenant_runtime(
+pub async fn get_app_runtime(
     Extension(clients): Extension<Arc<AdminGrpcClients>>,
     Extension(capability): Extension<AdminCapability>,
     Extension(staff): Extension<VerifiedStaffContext>,
-) -> Result<Json<ApiResponse<AdminTenantRuntimeHttp>>> {
+) -> Result<Json<ApiResponse<AdminAppRuntimeHttp>>> {
     let mut client = capability.client().await?;
     let response = clients
-        .bounded(client.get_tenant_runtime(staff.token()))
+        .bounded(client.get_app_runtime(staff.token()))
         .await
-        .map_err(|err| admin_rpc_error(err, "ADMIN_TENANT_RUNTIME_FAILED"))?;
-    Ok(Json(ApiResponse::success(tenant_runtime_http(response))))
+        .map_err(|err| admin_rpc_error(err, "ADMIN_APP_RUNTIME_FAILED"))?;
+    Ok(Json(ApiResponse::success(app_runtime_http(response))))
 }
 
 #[utoipa::path(
@@ -803,39 +803,39 @@ pub async fn list_capability_catalog(
 
 #[utoipa::path(
     get,
-    path = "/api/v1/admin/capabilities/tenant",
+    path = "/api/v1/admin/capabilities/app",
     tag = "Admin",
     responses(
-        (status = 200, description = "Capability switches set for the staff application", body = ApiResponse<AdminTenantCapabilitiesHttp>),
+        (status = 200, description = "Capability switches set for the staff application", body = ApiResponse<AdminAppCapabilitiesHttp>),
         (status = 400, description = "Capability refused the request (BAD_REQUEST)"),
         (status = 401, description = "Staff context is missing or invalid"),
         (status = 403, description = "Signed permission is not core:capabilities:read (ADMIN_PERMISSION_DENIED), or Capability refused the application (FORBIDDEN)"),
-        (status = 500, description = "Capability downstream failed (ADMIN_TENANT_CAPABILITIES_FAILED); its error text is not returned"),
+        (status = 500, description = "Capability downstream failed (ADMIN_APP_CAPABILITIES_FAILED); its error text is not returned"),
         (status = 502, description = "Capability downstream refused the forwarded staff context as unauthenticated, a deployment error (ADMIN_UPSTREAM_REJECTED_ASSERTION)"),
         (status = 503, description = "Capability downstream is disabled (ADMIN_CAPABILITY_DISABLED) or unavailable (ADMIN_UPSTREAM_UNAVAILABLE)"),
         (status = 504, description = "Capability downstream did not answer in time (ADMIN_UPSTREAM_TIMEOUT)"),
     ),
 )]
-pub async fn list_tenant_capabilities(
+pub async fn list_app_capabilities(
     Extension(clients): Extension<Arc<AdminGrpcClients>>,
     Extension(capability): Extension<AdminCapability>,
     Extension(staff): Extension<VerifiedStaffContext>,
-) -> Result<Json<ApiResponse<AdminTenantCapabilitiesHttp>>> {
+) -> Result<Json<ApiResponse<AdminAppCapabilitiesHttp>>> {
     let mut client = capability.client().await?;
     let response = clients
-        .bounded(client.list_tenant_capability_switches(staff.token()))
+        .bounded(client.list_app_capability_switches(staff.token()))
         .await
-        .map_err(|err| admin_rpc_error(err, "ADMIN_TENANT_CAPABILITIES_FAILED"))?;
-    Ok(Json(ApiResponse::success(tenant_capabilities_http(
+        .map_err(|err| admin_rpc_error(err, "ADMIN_APP_CAPABILITIES_FAILED"))?;
+    Ok(Json(ApiResponse::success(app_capabilities_http(
         response,
     ))))
 }
 
 #[utoipa::path(
     put,
-    path = "/api/v1/admin/capabilities/tenant/{capability_id}",
+    path = "/api/v1/admin/capabilities/app/{capability_id}",
     tag = "Admin",
-    request_body = AdminTenantCapabilitySwitchHttpRequest,
+    request_body = AdminAppCapabilitySwitchHttpRequest,
     params(
         ("capability_id" = String, Path, description = "Capability id, for example ai.summary"),
         ("x-audit-reason" = String, Header, description = "Operator reason as percent-encoded UTF-8 (encodeURIComponent; plain ASCII may be sent as is), at most 512 bytes decoded and 1536 bytes as sent; recorded decoded in the audit log"),
@@ -855,28 +855,28 @@ pub async fn list_tenant_capabilities(
 )]
 // Every argument is an axum extractor; the handler has no state of its own.
 #[allow(clippy::too_many_arguments)]
-pub async fn set_tenant_capability_switch(
+pub async fn set_app_capability_switch(
     headers: HeaderMap,
     Extension(clients): Extension<Arc<AdminGrpcClients>>,
     Extension(capability): Extension<AdminCapability>,
     Extension(staff): Extension<VerifiedStaffContext>,
     Extension(principal): Extension<AuthenticatedPrincipal>,
     AdminPath(capability_id): AdminPath<String>,
-    AdminJson(request): AdminJson<AdminTenantCapabilitySwitchHttpRequest>,
+    AdminJson(request): AdminJson<AdminAppCapabilitySwitchHttpRequest>,
 ) -> Result<Json<ApiResponse<AdminCapabilitySwitchUpdateHttp>>> {
-    let tenant_id = verified_tenant(&principal)?;
+    let app_id = verified_app(&principal)?;
     audit_write(
-        "capabilities.tenant_switch",
+        "capabilities.app_switch",
         &principal,
         &headers,
         &AuditTarget::id(&capability_id),
     );
     let mut client = capability.client().await?;
     let response = clients
-        .bounded(client.set_tenant_capability_switch(
+        .bounded(client.set_app_capability_switch(
             staff.token(),
-            SetTenantCapabilitySwitchRequest {
-                tenant_id: tenant_id.clone(),
+            SetAppCapabilitySwitchRequest {
+                app_id: app_id.clone(),
                 capability_id: capability_id.clone(),
                 enabled: request.enabled,
             },
@@ -885,7 +885,7 @@ pub async fn set_tenant_capability_switch(
         .map_err(|err| admin_rpc_error(err, "ADMIN_CAPABILITY_SWITCH_FAILED"))?;
     Ok(Json(ApiResponse::success(
         AdminCapabilitySwitchUpdateHttp {
-            tenant_id,
+            app_id,
             capability_id,
             enabled: request.enabled,
             message: response.message,
@@ -916,18 +916,18 @@ pub async fn list_plugins(
     Extension(principal): Extension<AuthenticatedPrincipal>,
     AdminQuery(query): AdminQuery<AdminPluginListQuery>,
 ) -> Result<Json<ApiResponse<AdminPluginsHttp>>> {
-    let tenant_id = verified_tenant(&principal)?;
+    let app_id = verified_app(&principal)?;
     let mut client = capability.client().await?;
     let response = clients
         .bounded(client.list_registered_plugins(
             staff.token(),
-            &tenant_id,
+            &app_id,
             query.capability_id.as_deref().unwrap_or_default(),
         ))
         .await
         .map_err(|err| admin_rpc_error(err, "ADMIN_PLUGIN_LIST_FAILED"))?;
     Ok(Json(ApiResponse::success(plugins_http(
-        tenant_id, response,
+        app_id, response,
     ))))
 }
 

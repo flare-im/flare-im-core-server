@@ -42,7 +42,7 @@ fn capability_pushes_need_a_packet_and_one_to_thirty_two_unique_users() {
     }
 }
 
-fn claims(actor_type: SignedActorType, tenant_id: &str) -> SignedContextClaims {
+fn claims(actor_type: SignedActorType, app_id: &str) -> SignedContextClaims {
     SignedContextClaims {
         sub: "producer".into(),
         iss: "flare-cell".into(),
@@ -53,7 +53,7 @@ fn claims(actor_type: SignedActorType, tenant_id: &str) -> SignedContextClaims {
         jti: "test".into(),
         actor_type,
         actor_id: "producer".into(),
-        tenant_id: tenant_id.into(),
+        app_id: app_id.into(),
         roles: Vec::new(),
         credential_id: None,
         request_id: "req-1".into(),
@@ -89,11 +89,11 @@ fn service_push_and_user_device_roles_are_separate() {
 }
 
 #[test]
-fn canonical_tenant_and_body_metadata_must_match_signed_claims() {
-    for tenant in ["", "default", " t1", "t1:other", "*"] {
+fn canonical_app_and_body_metadata_must_match_signed_claims() {
+    for app in ["", "default", " t1", "t1:other", "*"] {
         assert_eq!(
             validate_actor_claims(
-                &claims(SignedActorType::Service, tenant),
+                &claims(SignedActorType::Service, app),
                 SignedActorType::Service
             )
             .unwrap_err()
@@ -101,13 +101,13 @@ fn canonical_tenant_and_body_metadata_must_match_signed_claims() {
             tonic::Code::PermissionDenied
         );
     }
-    let forged = HashMap::from([("tenant_id".into(), "t2".into())]);
+    let forged = HashMap::from([("app_id".into(), "t2".into())]);
     assert_eq!(
-        require_metadata_tenant(&forged, "t1").unwrap_err().code(),
+        require_metadata_app(&forged, "t1").unwrap_err().code(),
         tonic::Code::PermissionDenied
     );
-    let matching = HashMap::from([("x-tenant-id".into(), "t1".into())]);
-    assert!(require_metadata_tenant(&matching, "t1").is_ok());
+    let matching = HashMap::from([("x-app-id".into(), "t1".into())]);
+    assert!(require_metadata_app(&matching, "t1").is_ok());
 }
 
 #[test]
@@ -115,7 +115,7 @@ fn bare_legacy_metadata_cannot_authenticate_push_proxy() {
     let mut request = Request::new(PushMessageRequest::default());
     request
         .metadata_mut()
-        .insert("x-tenant-id", "t1".parse().unwrap());
+        .insert("x-app-id", "t1".parse().unwrap());
     request
         .metadata_mut()
         .insert("x-actor-type", "2".parse().unwrap());
@@ -171,7 +171,7 @@ fn only_the_gateway_and_online_services_may_report_a_device_handoff() {
 
 fn handoff() -> DeviceHandoff {
     DeviceHandoff {
-        tenant_id: "t1".into(),
+        app_id: "t1".into(),
         user_id: "u1".into(),
         device_id: "d1".into(),
         connection_id: "c1".into(),
@@ -207,7 +207,7 @@ fn a_device_handoff_needs_its_targets_a_cause_and_a_bounded_pending_list() {
 
     for invalid in [
         DeviceHandoff {
-            tenant_id: String::new(),
+            app_id: String::new(),
             ..handoff()
         },
         DeviceHandoff {
@@ -240,9 +240,9 @@ fn a_device_handoff_needs_its_targets_a_cause_and_a_bounded_pending_list() {
     }
 }
 
-/// 上下文带租户时交接必须属于它；不带时只做交接体自身的校验。
+/// 上下文带应用时交接必须属于它；不带时只做交接体自身的校验。
 #[test]
-fn a_device_handoff_must_belong_to_the_signed_tenant() {
+fn a_device_handoff_must_belong_to_the_signed_app() {
     assert_eq!(
         validate_device_handoff(&handoff(), Some("t2"))
             .unwrap_err()
@@ -287,7 +287,7 @@ fn only_the_online_service_may_revoke_device_bindings() {
 
 fn revocation() -> RevokeDeviceBindingsRequest {
     RevokeDeviceBindingsRequest {
-        tenant_id: "t1".into(),
+        app_id: "t1".into(),
         user_id: "u1".into(),
         device_id: "d1".into(),
         reason: "kicked".into(),
@@ -358,27 +358,27 @@ fn a_binding_revocation_names_a_user_a_known_reason_and_a_time_bound() {
     }
 }
 
-/// 请求体里的租户必须就是签名里的租户：别的租户、没写租户都拒绝，而且先于其余校验。
+/// 请求体里的应用必须就是签名里的应用：别的应用、没写应用都拒绝，而且先于其余校验。
 #[test]
-fn a_binding_revocation_must_belong_to_the_signed_tenant() {
+fn a_binding_revocation_must_belong_to_the_signed_app() {
     assert_eq!(
         validate_binding_revocation(&revocation(), "t2")
             .unwrap_err()
             .code(),
         tonic::Code::PermissionDenied
     );
-    let no_tenant = RevokeDeviceBindingsRequest {
-        tenant_id: String::new(),
+    let no_app = RevokeDeviceBindingsRequest {
+        app_id: String::new(),
         ..revocation()
     };
     assert_eq!(
-        validate_binding_revocation(&no_tenant, "t1")
+        validate_binding_revocation(&no_app, "t1")
             .unwrap_err()
             .code(),
         tonic::Code::PermissionDenied
     );
     let foreign_and_malformed = RevokeDeviceBindingsRequest {
-        tenant_id: "t2".into(),
+        app_id: "t2".into(),
         reason: "logout".into(),
         ..revocation()
     };

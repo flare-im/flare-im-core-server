@@ -140,7 +140,7 @@ pub fn execution_hook_id(hook_type: &str, hook_name: &str, config_id: Option<i64
 #[derive(Debug, Clone, PartialEq)]
 pub struct HookExecutionRecord {
     pub execution_id: String,
-    pub tenant_id: String,
+    pub app_id: String,
     /// 见 [`execution_hook_id`]。
     pub hook_id: String,
     pub hook_type: String,

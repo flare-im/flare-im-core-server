@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use flare_im_core_contracts::tenant::normalize_optional_tenant_id;
+use flare_im_core_contracts::app::normalize_optional_app_id;
 use flare_im_core_contracts::{Ctx, context_from_mq_metadata};
 use flare_im_server_runtime::mq::consumer::{
     ConsumerError, Message, MessageHandler, MessageResult,
@@ -24,7 +24,7 @@ use tracing::instrument;
 
 use crate::application::commands::ProcessStoreMessageCommand;
 use crate::application::handlers::MessagePersistenceCommandHandler;
-use crate::domain::aggregate::TenantContext;
+use crate::domain::aggregate::AppContext;
 
 // 类型别名，简化泛型参数
 type HotCacheRepo = crate::infrastructure::adapters::message_cache_redis::RedisHotCacheRepository;
@@ -53,15 +53,15 @@ pub struct MessageCreatedHandler {
 
 struct DecodedStoreMessage {
     ctx: Ctx,
-    /// 落库租户：生产方按已验证上下文写进消息头的 `x-tenant-id`，与 `command.tenant` 一致。
-    tenant_id: String,
+    /// 落库应用：生产方按已验证上下文写进消息头的 `x-app-id`，与 `command.app` 一致。
+    app_id: String,
     command: ProcessStoreMessageCommand,
     envelope_id: String,
     conversation_id: String,
 }
 
-/// 消息头里没有租户的消息不落库，首投即进死信（不按租户 `"0"` 写）。
-const MESSAGE_WITHOUT_TENANT: &str = "stored message without a tenant header";
+/// 消息头里没有应用的消息不落库，首投即进死信（不按应用 `"0"` 写）。
+const MESSAGE_WITHOUT_APP: &str = "stored message without an app header";
 
 impl MessageCreatedHandler {
     /// 创建新的消息创建消费者处理器
@@ -137,17 +137,17 @@ impl MessageCreatedHandler {
         let proof = merged_headers.remove(HEADER);
         let mut ctx = context_from_mq_metadata(&merged_headers);
 
-        // 租户只认消息头：生产方（ingest、orchestrator）按已验证的上下文写 `x-tenant-id`。
-        // 消息体 attributes 里的租户字段由发送方或 PreSend Hook 提供，不作数。
-        let Some(tenant_id) = normalize_optional_tenant_id(ctx.tenant_id()) else {
+        // 应用只认消息头：生产方（ingest、orchestrator）按已验证的上下文写 `x-app-id`。
+        // 消息体 attributes 里的应用字段由发送方或 PreSend Hook 提供，不作数。
+        let Some(app_id) = normalize_optional_app_id(ctx.app_id()) else {
             tracing::error!(
                 envelope_id = %envelope.envelope_id,
                 conversation_id = %envelope.conversation_id,
-                reason = MESSAGE_WITHOUT_TENANT,
-                "Rejecting stored message without a tenant header"
+                reason = MESSAGE_WITHOUT_APP,
+                "Rejecting stored message without an app header"
             );
             return Err(ConsumerError::DeadLetter(
-                MESSAGE_WITHOUT_TENANT.to_string(),
+                MESSAGE_WITHOUT_APP.to_string(),
             ));
         };
 
@@ -156,7 +156,7 @@ impl MessageCreatedHandler {
                 ConsumerError::DeadLetter("machine write proof unavailable".into())
             })?;
             let proof = verifier
-                .verify(token, &tenant_id, proto_message)
+                .verify(token, &app_id, proto_message)
                 .map_err(|_| ConsumerError::DeadLetter("machine write proof rejected".into()))?;
             ctx = Arc::new(ctx.insert_data(proof));
         }
@@ -167,14 +167,14 @@ impl MessageCreatedHandler {
         for (key, value) in merged_headers {
             command.metadata.insert(key, value);
         }
-        command.tenant = Some(TenantContext {
-            tenant_id: tenant_id.clone(),
+        command.app = Some(AppContext {
+            app_id: app_id.clone(),
             user_id: ctx.user_id().map(ToString::to_string),
         });
 
         Ok(Some(DecodedStoreMessage {
             ctx,
-            tenant_id,
+            app_id,
             command,
             envelope_id: envelope.envelope_id,
             conversation_id: envelope.conversation_id,
@@ -186,9 +186,9 @@ impl MessageCreatedHandler {
             .ctx
             .get_data::<flare_im_core_service_kit::audit_effects::write_proof::VerifiedWrite>(
         ) {
-            return (decoded.tenant_id.clone(), Some(proof.group_key().into()));
+            return (decoded.app_id.clone(), Some(proof.group_key().into()));
         }
-        (decoded.tenant_id.clone(), None)
+        (decoded.app_id.clone(), None)
     }
 }
 
@@ -280,7 +280,7 @@ impl MessageHandler for MessageCreatedHandler {
         let mut decoded_count = 0usize;
 
         for (index, message) in messages.iter().enumerate() {
-            // 解不开或缺租户的消息逐条进死信，不连累同批其余消息。
+            // 解不开或缺应用的消息逐条进死信，不连累同批其余消息。
             let decoded = match Self::decode_store_message(message, self.write_verifier.as_ref()) {
                 Ok(Some(decoded)) => decoded,
                 Ok(None) => {
@@ -314,7 +314,7 @@ impl MessageHandler for MessageCreatedHandler {
             entry.1.push(decoded.command);
         }
 
-        for ((tenant_id, _), (ctx, commands)) in groups {
+        for ((app_id, _), (ctx, commands)) in groups {
             let batch_size = commands.len();
             self.persistence_handler
                 .handle_batch(&ctx, commands)
@@ -322,7 +322,7 @@ impl MessageHandler for MessageCreatedHandler {
                 .map_err(|e| {
                     tracing::error!(
                         error = %e,
-                        tenant_id = %tenant_id,
+                        app_id = %app_id,
                         batch_size,
                         "Failed to process message persistence batch"
                     );
@@ -403,10 +403,10 @@ mod machine_commit_tests;
 
 #[cfg(test)]
 mod tests {
-    //! 落库租户只取生产方按已验证上下文写的消息头（W11-T）。
+    //! 落库应用只取生产方按已验证上下文写的消息头（W11-T）。
     //!
     //! 消息体 `attributes` 是发送方提交、PreSend Hook 可整体改写的数据：Message Ingest 以前只
-    //! 校验其中的 `x-tenant-id`，Writer 却优先取 `x-tenant-id`/`tenant_id` 作落库租户，事件流、
+    //! 校验其中的 `x-app-id`，Writer 却优先取 `x-app-id`/`app_id` 作落库应用，事件流、
     //! 写入台账与批量分组都会跟着它走。这里按生产方的头部编码（`context_to_mq_metadata`，与
     //! `MqPushRepository` 相同）构造 TOPIC_MESSAGE_CREATED 上的信封，走消费者解码与领域服务的
     //! 准备、落库全程。
@@ -448,8 +448,8 @@ mod tests {
     impl ArchiveStoreRepository for Recorder {
         async fn store_archive(&self, ctx: &Ctx, message: &DomainMessage) -> FlareResult<()> {
             self.0.lock().expect("recorder").archive.push((
-                ctx.tenant_id().map(ToString::to_string),
-                message.extra.get("tenant_id").cloned(),
+                ctx.app_id().map(ToString::to_string),
+                message.extra.get("app_id").cloned(),
             ));
             Ok(())
         }
@@ -461,7 +461,7 @@ mod tests {
                 .lock()
                 .expect("recorder")
                 .events
-                .push(event.tenant_id.clone());
+                .push(event.app_id.clone());
             Ok(())
         }
 
@@ -506,12 +506,12 @@ mod tests {
         )
     }
 
-    /// TOPIC_MESSAGE_CREATED 上的一条消息：头部按 `header_tenant` 的上下文编码（`None` 即生产方
-    /// 上下文没有租户），消息体带发送方提交的 `attributes`。
-    fn created_message(header_tenant: Option<&str>, attributes: &[(&str, &str)]) -> Message {
+    /// TOPIC_MESSAGE_CREATED 上的一条消息：头部按 `header_app` 的上下文编码（`None` 即生产方
+    /// 上下文没有应用），消息体带发送方提交的 `attributes`。
+    fn created_message(header_app: Option<&str>, attributes: &[(&str, &str)]) -> Message {
         let mut sender = Context::with_request_id("req-w11t").with_user_id("alice");
-        if let Some(tenant_id) = header_tenant {
-            sender = sender.with_tenant_id(tenant_id);
+        if let Some(app_id) = header_app {
+            sender = sender.with_app_id(app_id);
         }
         let headers = context_to_mq_metadata(&Arc::new(sender));
         let message = flare_proto::common::Message {
@@ -539,7 +539,7 @@ mod tests {
         Message::new(envelope.encode_to_vec(), ContentType::Protobuf, context)
     }
 
-    async fn stored_tenants(message: &Message) -> (Recorder, String) {
+    async fn stored_apps(message: &Message) -> (Recorder, String) {
         let decoded = MessageCreatedHandler::decode_store_message(message, None)
             .expect("decodes")
             .expect("is a message");
@@ -556,40 +556,40 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn attribute_tenant_id_does_not_choose_the_storage_tenant() {
-        let message = created_message(Some("tenant-a"), &[("tenant_id", "tenant-b")]);
-        let (recorder, group) = stored_tenants(&message).await;
+    async fn attribute_app_id_does_not_choose_the_storage_app() {
+        let message = created_message(Some("app-a"), &[("app_id", "app-b")]);
+        let (recorder, group) = stored_apps(&message).await;
 
         assert_eq!(
             recorder.events(),
-            vec!["tenant-a".to_string()],
-            "event stream row (what Sync reads) carries the header tenant"
+            vec!["app-a".to_string()],
+            "event stream row (what Sync reads) carries the header app"
         );
         assert_eq!(
             recorder.archive(),
-            vec![(Some("tenant-a".to_string()), Some("tenant-a".to_string()))],
-            "archive row and its stored attributes carry the header tenant"
+            vec![(Some("app-a".to_string()), Some("app-a".to_string()))],
+            "archive row and its stored attributes carry the header app"
         );
-        assert_eq!(group, "tenant-a", "batch group follows the signed header");
+        assert_eq!(group, "app-a", "batch group follows the signed header");
     }
 
     #[tokio::test]
-    async fn attribute_x_tenant_id_does_not_choose_the_storage_tenant() {
-        let message = created_message(Some("tenant-a"), &[("x-tenant-id", "tenant-b")]);
-        let (recorder, group) = stored_tenants(&message).await;
+    async fn attribute_x_app_id_does_not_choose_the_storage_app() {
+        let message = created_message(Some("app-a"), &[("x-app-id", "app-b")]);
+        let (recorder, group) = stored_apps(&message).await;
 
-        assert_eq!(recorder.events(), vec!["tenant-a".to_string()]);
+        assert_eq!(recorder.events(), vec!["app-a".to_string()]);
         assert_eq!(
             recorder.archive(),
-            vec![(Some("tenant-a".to_string()), Some("tenant-a".to_string()))]
+            vec![(Some("app-a".to_string()), Some("app-a".to_string()))]
         );
-        assert_eq!(group, "tenant-a");
+        assert_eq!(group, "app-a");
     }
 
     #[tokio::test]
-    async fn explicit_tenant_zero_is_still_a_normal_tenant() {
+    async fn explicit_app_zero_is_still_a_normal_app() {
         let message = created_message(Some("0"), &[]);
-        let (recorder, group) = stored_tenants(&message).await;
+        let (recorder, group) = stored_apps(&message).await;
 
         assert_eq!(group, "0");
         assert_eq!(recorder.events(), vec!["0".to_string()]);
@@ -600,12 +600,12 @@ mod tests {
     }
 
     #[test]
-    fn message_without_header_tenant_is_dead_lettered_not_stored_as_zero() {
-        for attributes in [vec![], vec![("tenant_id", "tenant-b")]] {
+    fn message_without_header_app_is_dead_lettered_not_stored_as_zero() {
+        for attributes in [vec![], vec![("app_id", "app-b")]] {
             let message = created_message(None, &attributes);
             let error = match MessageCreatedHandler::decode_store_message(&message, None) {
                 Err(error) => error,
-                Ok(_) => panic!("a message without a header tenant was accepted ({attributes:?})"),
+                Ok(_) => panic!("a message without a header app was accepted ({attributes:?})"),
             };
             assert!(
                 matches!(error, ConsumerError::DeadLetter(_)),
@@ -633,11 +633,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn batch_dead_letters_the_message_without_tenant_instead_of_failing_the_batch() {
+    async fn batch_dead_letters_the_message_without_app_instead_of_failing_the_batch() {
         let handler = MessageCreatedHandler::new(persistence_handler_without_backends());
         let results = handler
             .handle_batch(vec![
-                created_message(None, &[("tenant_id", "tenant-b")]),
+                created_message(None, &[("app_id", "app-b")]),
                 created_message(None, &[]),
             ])
             .await

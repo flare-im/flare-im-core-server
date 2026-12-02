@@ -67,8 +67,8 @@ EventEnvelope {
 |------|--------|------|
 | inline 阈值 | 成员数 ≤ 500 | 单聊/小群内联 payload；大群只发 ping |
 | ping 防抖窗口 | 200ms / conversation | 连发自动合并为一次 ping |
-| 拉取限流 | 租户/用户级令牌桶 | 防登录风暴 × 拉取风暴叠加 |
-| inline 总开关 | 全局/租户级，配置热生效 | **过载泄压阀**：关闭 = 全量纯 notify+pull |
+| 拉取限流 | 应用/用户级令牌桶 | 防登录风暴 × 拉取风暴叠加 |
+| inline 总开关 | 全局/应用级，配置热生效 | **过载泄压阀**：关闭 = 全量纯 notify+pull |
 
 边界：typing / presence / 通话信令（`data.proto`，EPHEMERAL 层）**保持纯推**，读扩散只覆盖 durable 会话事件。
 
@@ -124,10 +124,10 @@ flowchart TB
 
 | # | 事项 | 要点 |
 |---|------|------|
-| 2.1 | ingest 分流：成员数 > N 不物化收件人列表，发会话活跃 ping | N 租户级可配，初始 500 |
+| 2.1 | ingest 分流：成员数 > N 不物化收件人列表，发会话活跃 ping | N 应用级可配，初始 500 |
 | 2.2 | push 链路 ping 通道：只对在线成员发 ping；离线零成本走 user_version 兜底 | 下行 O(成员数) → O(在线成员数) |
 | 2.3 | 大群未读模糊化（"99+"）+ @提及/回复精确索引 | 砍大群 per-user 未读维护 |
-| 2.4 | 灰度：按租户 → 按会话规模放量；共存期靠 seq 幂等去重 | 回退 = 关分流开关 |
+| 2.4 | 灰度：按应用 → 按会话规模放量；共存期靠 seq 幂等去重 | 回退 = 关分流开关 |
 | 2.5 | 【并行 W3】DLQ 重放 CLI（复用 ledger 幂等）+ depth 告警 + 演练 | 0 丢失运维闭环 |
 
 **出口判据**：10 万人大群单消息成本实测 O(在线成员) ping；连发 100 条在 Push Server 解析成员前合并水位，客户端拉取收敛；DLQ 演练通过。
@@ -136,7 +136,7 @@ flowchart TB
 
 - 大群持久消息实时推送已切到 `EVENT_MESSAGE` pure ping：`flare-orchestrator` 对超过阈值的会话发布 recipient-less `TOPIC_PUSH_EVENTS`，不再在 push 信封中携带物化收件人列表。
 - `flare-push/server` 对 recipient-less pure ping 通过 `ConversationReadService.ListConversationParticipants` 分页解析成员，批量过滤在线状态，只对在线用户发布 ping task；离线用户依靠 `user_version` + sync 兜底。
-- `flare-push/server` 增加 `event_ping_coalesce_window_ms`，在成员分页前按 `(tenant_id, conversation_id)` 合并大群高频 ping，窗口内保留最高 `max_conversation_seq` 并发送 trailing ping，避免 10 万人大群连发消息按消息数重复扫描成员。
+- `flare-push/server` 增加 `event_ping_coalesce_window_ms`，在成员分页前按 `(app_id, conversation_id)` 合并大群高频 ping，窗口内保留最高 `max_conversation_seq` 并发送 trailing ping，避免 10 万人大群连发消息按消息数重复扫描成员。
 - Conversation 未读写扩散增加 `large_conversation_precise_unread_threshold`，成员数超过阈值时不再逐 participant 增量维护精确 `unread_count`，避免大群消息写放大；@提及精确索引尚未在服务端建模，仍是后续独立索引任务。
 - 新增 `flare-dlq-replay` 运维 CLI，可 dry-run 或通过 Kafka/NATS producer 将 JSONL 导出的 DLQ protobuf payload 原样重投，并附加 replay headers。
 
@@ -146,7 +146,7 @@ flowchart TB
 |---|------|------|
 | 3.1 | 单聊/小群迁入统一原语，开 inline payload | 延迟不回退 |
 | 3.2 | 删除旧 per-user payload 推送路径，投递层收敛单链路 | 契约锁"大群信封不得携带收件人列表" |
-| 3.3 | 过载泄压阀：全局/租户级关 inline → 纯 notify+pull，配置热生效 | 大促/故障一键降级 |
+| 3.3 | 过载泄压阀：全局/应用级关 inline → 纯 notify+pull，配置热生效 | 大促/故障一键降级 |
 | 3.4 | Hook 旁路化：PreSend 短超时 fail-fast，审核类移 PostSend 异步 + 撤回补偿 | 在单链路上做，改动面最小 |
 | 3.5 | 混沌验证 0 丢失形式化定义（§0） | 杀单组件逐项校验 |
 
@@ -165,7 +165,7 @@ flowchart TB
 | 4.1 | presence 下沉：push 直读 Redis presence，去 gRPC 问询；online 按 user hash 分片设计 | 33w op/s 心跳承接 |
 | 4.2 | route 内嵌 gateway（库化），上行 -1 跳 | route 无独立状态 |
 | 4.3 | PG 演进：writer 批量 insert 调优 + Timescale retention/compression 上线 + 分库设计稿（conversation_id hash） | ledger 幂等键天然支持 |
-| 4.4 | 离线推送厂商通道：FCM 先行（outbox 消费者），per-tenant 凭据进 tenants 表 | 闭环 outbox |
+| 4.4 | 离线推送厂商通道：FCM 先行（outbox 消费者），per-app 凭据进 apps 表 | 闭环 outbox |
 | 4.5 | 部署 profile 化：flare-im-all 聚合 bin（dev 单进程 / standard 三组分 / full 全拆） | `RuntimeShutdownSignals` 已就位 |
 | 4.6 | 治理收尾：service-kit 拆分、env 注册表、must-be-used 断言、panic_boundary 扩圈（下一个 ingest）、proto 删废弃信封 | 还旧债 |
 
@@ -203,7 +203,7 @@ flowchart TB
 
 | 风险 | 缓解 |
 |------|------|
-| 双路径共存期重复投递 | seq 幂等去重已有；灰度按租户隔离爆炸半径 |
+| 双路径共存期重复投递 | seq 幂等去重已有；灰度按应用隔离爆炸半径 |
 | 拉取风暴打穿 reader | 热缓存为 Phase 1 硬前提 + 令牌桶；泄压阀反向兜底 |
 | user_version INCR 新热点 | user 维度天然分片；必要时同样号段化 |
 | SDK 升级节奏滞后 | 原语向后兼容：老客户端继续收全量推，服务端按客户端能力位协商 |

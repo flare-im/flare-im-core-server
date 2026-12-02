@@ -4,7 +4,7 @@ use flare_im_core_contracts::constants::groups::ORCHESTRATOR_MAIN_GROUP_DEFAULT;
 use flare_im_core_contracts::constants::topics::{
     TOPIC_MESSAGE_MAIN_DLQ, TOPIC_MESSAGE_MAIN_RETRY_5S,
 };
-use flare_im_core_contracts::tenant::normalize_tenant_id;
+use flare_im_core_contracts::app::normalize_app_id;
 use flare_im_core_service_kit::config::{
     FlareAppConfig, JetStreamClusterConfig, KafkaClusterConfig, MessageOrchestratorServiceConfig,
     RedisPoolConfig,
@@ -37,7 +37,7 @@ pub struct MessageOrchestratorConfig {
     pub user_sync_index_ttl_seconds: u64,
     pub large_conversation_push_threshold: usize,
     pub inline_message_push_enabled: bool,
-    pub default_tenant_id: Option<String>,
+    pub default_app_id: Option<String>,
     pub conversation_service_type: Option<String>,
     /// 服务器 ID（用于服务注册，标识服务实例）
     pub server_id: Option<String>,
@@ -295,9 +295,9 @@ impl MessageOrchestratorConfig {
         &mut self,
         service_config: &Option<MessageOrchestratorServiceConfig>,
     ) {
-        self.default_tenant_id = env::var("FLARE_CORE_MESSAGE_ORCHESTRATOR_DEFAULT_TENANT_ID")
+        self.default_app_id = env::var("FLARE_CORE_MESSAGE_ORCHESTRATOR_DEFAULT_APP_ID")
             .ok()
-            .map(normalize_tenant_id);
+            .map(normalize_app_id);
 
         // 从配置中获取 conversation_service_type
         self.conversation_service_type = service_config

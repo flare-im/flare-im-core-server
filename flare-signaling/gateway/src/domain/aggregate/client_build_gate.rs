@@ -3,7 +3,7 @@
 //! 策略来自应用的 `client_policy` 投影，按发布清单平台段（`web`、`android`、`ios`、`tauri`、
 //! `electron`）取；没报构建号的连接按 0 判（预发布期不留宽容窗口）。
 
-use flare_im_core_contracts::domain::tenant::TenantClientPolicy;
+use flare_im_core_contracts::domain::app::AppClientPolicy;
 use flare_proto::client_platform::{normalize_device_platform, release_platform};
 
 /// 为什么要求升级。
@@ -39,7 +39,7 @@ pub struct UpgradeRequired {
 /// - 封禁区间是闭区间。命中时要求的构建号取「已生效的最低构建号」与「命中区间之后的第一个构建」
 ///   中较大的那个，客户端照着它升级就不会再落回封禁区间。
 pub fn upgrade_verdict(
-    policy: &TenantClientPolicy,
+    policy: &AppClientPolicy,
     platform: &str,
     build: u64,
     now_ms: i64,
@@ -105,7 +105,7 @@ pub struct LiveClientBuild {
 
 impl LiveClientBuild {
     /// 按当前策略判这条连接：与 CONNECT 门禁同一套规则（平台映射、构建号缺省、生效时间）。
-    pub fn verdict(&self, policy: &TenantClientPolicy, now_ms: i64) -> Option<UpgradeRequired> {
+    pub fn verdict(&self, policy: &AppClientPolicy, now_ms: i64) -> Option<UpgradeRequired> {
         let platform = gate_platform(&self.device_platform, self.distribution.as_deref())?;
         upgrade_verdict(policy, platform, self.app_build, now_ms)
     }
@@ -114,7 +114,7 @@ impl LiveClientBuild {
 /// 下限抬高后必须断开的在线连接：在 CONNECT 时会被拒的那些，带上各自要升级到的构建号。
 /// 顺序与输入一致。
 pub fn connections_below_floor<'a>(
-    policy: &TenantClientPolicy,
+    policy: &AppClientPolicy,
     connections: impl IntoIterator<Item = &'a LiveClientBuild>,
     now_ms: i64,
 ) -> Vec<(&'a LiveClientBuild, UpgradeRequired)> {
@@ -139,16 +139,16 @@ pub fn reported_build(value: Option<&str>) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_im_core_contracts::domain::tenant::{ClientBuildPolicy, ClientBuildRange};
+    use flare_im_core_contracts::domain::app::{ClientBuildPolicy, ClientBuildRange};
     use std::collections::BTreeMap;
 
     const NOW: i64 = 1_800_000_000_000;
 
-    fn policy(platform: &str, build_policy: ClientBuildPolicy) -> TenantClientPolicy {
-        TenantClientPolicy {
-            tenant_id: "t1".to_string(),
+    fn policy(platform: &str, build_policy: ClientBuildPolicy) -> AppClientPolicy {
+        AppClientPolicy {
+            app_id: "t1".to_string(),
             build_policies: BTreeMap::from([(platform.to_string(), build_policy)]),
-            ..TenantClientPolicy::default()
+            ..AppClientPolicy::default()
         }
     }
 
@@ -302,7 +302,7 @@ mod tests {
             },
         );
         assert_eq!(upgrade_verdict(&policy, "web", 600, NOW), blocked(602));
-        let policy = TenantClientPolicy {
+        let policy = AppClientPolicy {
             build_policies: BTreeMap::from([(
                 "web".to_string(),
                 ClientBuildPolicy {
@@ -311,7 +311,7 @@ mod tests {
                     blocked: vec![ClientBuildRange { from: 0, to: 10 }],
                 },
             )]),
-            ..TenantClientPolicy::default()
+            ..AppClientPolicy::default()
         };
         // 0 低于最低构建号，按最低构建号报
         assert_eq!(upgrade_verdict(&policy, "web", 0, NOW), below(900));
@@ -346,8 +346,8 @@ mod tests {
 
     #[test]
     fn a_raised_floor_selects_exactly_the_connections_connect_would_refuse() {
-        let policy = TenantClientPolicy {
-            tenant_id: "t1".to_string(),
+        let policy = AppClientPolicy {
+            app_id: "t1".to_string(),
             build_policies: BTreeMap::from([
                 (
                     "android".to_string(),
@@ -373,7 +373,7 @@ mod tests {
                     },
                 ),
             ]),
-            ..TenantClientPolicy::default()
+            ..AppClientPolicy::default()
         };
         let connections = [
             live("old-android", "android", None, 199),
@@ -414,7 +414,7 @@ mod tests {
         let connections = [live("a", "android", None, 0), live("b", "android", None, 7)];
         assert!(connections_below_floor(&policy, &connections, NOW).is_empty());
         assert!(
-            connections_below_floor(&TenantClientPolicy::default(), &connections, NOW).is_empty()
+            connections_below_floor(&AppClientPolicy::default(), &connections, NOW).is_empty()
         );
     }
 

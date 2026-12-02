@@ -164,7 +164,7 @@ impl DeliveryItem {
 /// 交接上报里标识设备的字段，登记连接时取自已认证的连接信息。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WatchedDevice {
-    pub tenant_id: String,
+    pub app_id: String,
     pub user_id: String,
     pub device_id: String,
 }
@@ -722,7 +722,7 @@ impl DeliveryWatch {
             pending.drain(..pending.len() - RING_CAPACITY);
         }
         DeviceHandoff {
-            tenant_id: connection.device.tenant_id.clone(),
+            app_id: connection.device.app_id.clone(),
             user_id: connection.device.user_id.clone(),
             device_id: connection.device.device_id.clone(),
             connection_id: connection.id.to_string(),
@@ -891,7 +891,7 @@ pub(crate) mod testing {
 
     pub(crate) fn device(user_id: &str) -> WatchedDevice {
         WatchedDevice {
-            tenant_id: "t1".to_string(),
+            app_id: "t1".to_string(),
             user_id: user_id.to_string(),
             device_id: format!("dev-{user_id}"),
         }

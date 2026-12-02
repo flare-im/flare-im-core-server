@@ -633,7 +633,7 @@ impl BindingDelivery for GetuiOfflinePushExecutor {
         // in that package. Without it no request can be built, and no retry helps.
         if token.app_bundle.is_empty() {
             tracing::warn!(
-                tenant_id = %envelope.tenant_id,
+                app_id = %envelope.app_id,
                 user_id = %envelope.user_id,
                 device_id = %token.device_id,
                 "getui binding has no app bundle"
@@ -675,7 +675,7 @@ impl BindingDelivery for GetuiOfflinePushExecutor {
             }
             Ok(GetuiPushOutcome::InvalidTarget) => {
                 tracing::warn!(
-                    tenant_id = %envelope.tenant_id,
+                    app_id = %envelope.app_id,
                     user_id = %envelope.user_id,
                     device_id = %token.device_id,
                     provider = %token.provider,
@@ -700,7 +700,7 @@ impl BindingDelivery for GetuiOfflinePushExecutor {
             Err(error) => {
                 tracing::warn!(
                     error = %error,
-                    tenant_id = %envelope.tenant_id,
+                    app_id = %envelope.app_id,
                     user_id = %envelope.user_id,
                     device_id = %token.device_id,
                     "getui terminal delivery failure for device"
@@ -1150,7 +1150,7 @@ pub(crate) fn message_has_e2ee_placeholder(message: &flare_proto::common::Messag
 
 fn getui_request_id(envelope: &PushTask, token: &DevicePushToken) -> String {
     let mut hasher = Sha256::new();
-    hasher.update(envelope.tenant_id.as_bytes());
+    hasher.update(envelope.app_id.as_bytes());
     hasher.update([0]);
     hasher.update(envelope.user_id.as_bytes());
     hasher.update([0]);

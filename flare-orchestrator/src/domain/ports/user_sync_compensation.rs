@@ -3,7 +3,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
 use flare_im_core_contracts::Ctx;
-use flare_im_core_contracts::tenant::normalize_optional_tenant_id;
+use flare_im_core_contracts::app::normalize_optional_app_id;
 use flare_im_server_runtime::error::Result;
 use serde::{Deserialize, Serialize};
 
@@ -17,7 +17,7 @@ pub enum UserSyncCompensationKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UserSyncCompensationTask {
     pub task_id: String,
-    pub tenant_id: String,
+    pub app_id: String,
     pub kind: UserSyncCompensationKind,
     pub user_ids: Vec<String>,
     pub conversation_id: String,
@@ -53,7 +53,7 @@ impl UserSyncCompensationTask {
             return None;
         }
         Some(Self::new(
-            tenant_id(ctx, conversation_id)?,
+            app_id(ctx, conversation_id)?,
             UserSyncCompensationKind::EagerUserChanges,
             user_ids,
             conversation_id.to_string(),
@@ -75,7 +75,7 @@ impl UserSyncCompensationTask {
             return None;
         }
         Some(Self::new(
-            tenant_id(ctx, conversation_id)?,
+            app_id(ctx, conversation_id)?,
             UserSyncCompensationKind::ConversationVersionBump,
             Vec::new(),
             conversation_id.to_string(),
@@ -86,7 +86,7 @@ impl UserSyncCompensationTask {
     }
 
     fn new(
-        tenant_id: String,
+        app_id: String,
         kind: UserSyncCompensationKind,
         user_ids: Vec<String>,
         conversation_id: String,
@@ -98,10 +98,10 @@ impl UserSyncCompensationTask {
             UserSyncCompensationKind::EagerUserChanges => "eager",
             UserSyncCompensationKind::ConversationVersionBump => "conversation_version",
         };
-        let task_id = format!("{tenant_id}:{kind_label}:{conversation_id}:{max_conversation_seq}");
+        let task_id = format!("{app_id}:{kind_label}:{conversation_id}:{max_conversation_seq}");
         Self {
             task_id,
-            tenant_id,
+            app_id,
             kind,
             user_ids,
             conversation_id,
@@ -130,16 +130,16 @@ pub trait UserSyncCompensationRepository: Send + Sync {
     ) -> Result<()>;
 }
 
-/// 补偿任务的租户：缺租户时不建任务（记 ERROR），不再落到租户 "0"（显式的 "0" 照常）。
-fn tenant_id(ctx: &Ctx, conversation_id: &str) -> Option<String> {
-    let tenant_id = normalize_optional_tenant_id(ctx.tenant_id());
-    if tenant_id.is_none() {
+/// 补偿任务的应用：缺应用时不建任务（记 ERROR），不再落到应用 "0"（显式的 "0" 照常）。
+fn app_id(ctx: &Ctx, conversation_id: &str) -> Option<String> {
+    let app_id = normalize_optional_app_id(ctx.app_id());
+    if app_id.is_none() {
         tracing::error!(
             conversation_id = %conversation_id,
-            "user_sync compensation skipped: the context has no tenant"
+            "user_sync compensation skipped: the context has no app"
         );
     }
-    tenant_id
+    app_id
 }
 
 fn normalized_user_ids(user_ids: &[String]) -> Vec<String> {
@@ -159,13 +159,13 @@ mod tests {
     use flare_im_server_runtime::Context;
     use std::sync::Arc;
 
-    /// 缺租户的上下文不建补偿任务，不再落到租户 "0"（W11-T）；显式租户 "0" 照常。
+    /// 缺应用的上下文不建补偿任务，不再落到应用 "0"（W11-T）；显式应用 "0" 照常。
     #[test]
-    fn compensation_tasks_require_a_context_tenant() {
+    fn compensation_tasks_require_a_context_app() {
         let users = vec!["user-a".to_string()];
         for missing in [
             Context::with_request_id("req"),
-            Context::with_request_id("req").with_tenant_id(""),
+            Context::with_request_id("req").with_app_id(""),
         ] {
             let ctx: Ctx = Arc::new(missing);
             assert!(
@@ -177,16 +177,16 @@ mod tests {
                     .is_none()
             );
         }
-        for tenant in ["tenant-a", "0"] {
-            let ctx: Ctx = Arc::new(Context::with_request_id("req").with_tenant_id(tenant));
+        for app in ["app-a", "0"] {
+            let ctx: Ctx = Arc::new(Context::with_request_id("req").with_app_id(app));
             let eager =
                 UserSyncCompensationTask::eager_user_changes(&ctx, &users, "conv-a", 1, 1, 1)
                     .expect("task");
-            assert_eq!(eager.tenant_id, tenant);
+            assert_eq!(eager.app_id, app);
             let bump = UserSyncCompensationTask::conversation_version_bump(&ctx, "conv-a", 1, 1, 1)
                 .expect("task");
-            assert_eq!(bump.tenant_id, tenant);
-            assert!(bump.task_id.starts_with(&format!("{tenant}:")));
+            assert_eq!(bump.app_id, app);
+            assert!(bump.task_id.starts_with(&format!("{app}:")));
         }
     }
 }

@@ -95,7 +95,7 @@ The object-storage profile in `config/base.toml` has been unified to an S3-compa
 
 - `presign_url_ttl_seconds`: the default validity period (seconds) for presigned URLs, used for `GetFileUrl` and the URLs returned on upload when no explicit parameter is passed.
 - `use_presign`: a boolean switch; when `true`, a presigned URL is returned; when `false`, a direct/CDN address is concatenated directly, with access controlled by the object storage itself.
-- `bucket_root_prefix`: the unified root path prefix within the bucket (supports multi-tenancy and environment isolation), which can be configured as a multi-level path such as `tenant-a/media`.
+- `bucket_root_prefix`: the unified root path prefix within the bucket (supports multi-tenancy and environment isolation), which can be configured as a multi-level path such as `app-a/media`.
 - `force_path_style`: controls whether the SDK uses path-style access (non-AWS endpoints typically need this enabled).
 
 The actual object storage path follows: `{bucket_root_prefix?}/{file_type}/{yyyy}/{mm}/{dd}/{file_id}[.ext]`. `file_type` is automatically classified as `images` / `videos` / `audio` / `documents` / `others` based on the upload metadata or MIME, to facilitate tiered governance and lifecycle-policy orchestration.
@@ -109,7 +109,7 @@ flare-media/src/
 ├── main.rs                  # Calls bootstrap::run() only
 ├── domain/
 │   ├── mod.rs               # Entities, value objects, constants
-│   ├── aggregate.rs         # Tenant and owner identity rules (no IO)
+│   ├── aggregate.rs         # App and owner identity rules (no IO)
 │   ├── write_repo.rs        # Metadata and reference write repositories
 │   └── ports.rs             # Object store, cache, local store, upload session, attachment reader, transcoding
 ├── application/
@@ -145,7 +145,7 @@ flare-media/src/
 The following example shows the complete flow of a business back office / client from file upload to final deletion:
 
 1. **Prepare the context**
-   - On the client side, prepare `RequestContext`, `TenantContext`, `user_id`, and custom `metadata` (business tags, etc.).
+   - On the client side, prepare `RequestContext`, `AppContext`, `user_id`, and custom `metadata` (business tags, etc.).
 2. **Upload the file**
    - Small files (e.g. images): directly call `UploadFile` (streaming RPC) to transfer the whole file, obtaining `file_id`, `url`, and `cdn_url`.
    - Large files (e.g. videos):

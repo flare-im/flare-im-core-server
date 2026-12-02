@@ -21,7 +21,7 @@
 环境(默认对齐 config/base.toml 的本地 dev)
     PG_DSN   默认 host=localhost port=25432 dbname=flare2 user=flare password=flare123
     REDIS_HOST/REDIS_PORT/REDIS_SEQ_DB  默认 localhost / 26379 / 4
-    TENANT   默认 "0"
+    APP   默认 "0"
 仅依赖标准库(内置极简 RESP 客户端 + psql 子进程)，无需 pip。
 """
 import argparse
@@ -97,7 +97,7 @@ def main():
     ap.add_argument("--report", action="store_true", help="等价于不带 --apply")
     args = ap.parse_args()
 
-    tenant = os.environ.get("TENANT", "0")
+    app = os.environ.get("APP", "0")
     redis = Redis(
         os.environ.get("REDIS_HOST", "localhost"),
         int(os.environ.get("REDIS_PORT", "26379")),
@@ -129,7 +129,7 @@ def main():
     fixed = scanned = below = 0
     for conv, pg_max in rows:
         scanned += 1
-        key = f"seq:{tenant}:{conv}"
+        key = f"seq:{app}:{conv}"
         cur = redis.get_int(key)
         if cur < pg_max:
             below += 1

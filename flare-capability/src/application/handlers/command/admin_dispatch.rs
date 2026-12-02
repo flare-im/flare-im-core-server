@@ -1,4 +1,4 @@
-//! `dispatch_admin`: a tenant staff member invokes an admin operation of a plugin from the console
+//! `dispatch_admin`: an app staff member invokes an admin operation of a plugin from the console
 //! (console → gateway admin partition → admin-gateway → `CapabilityService.Administer`).
 //!
 //! The Staff context is verified upstream for one concrete application with a permission code of
@@ -12,7 +12,7 @@
 //! Core writes the intent evidence (with the reason and the audited target), signs a staff ticket
 //! ([`PluginCallSigner::sign_staff`], with the reason) and calls the plugin like a user call,
 //! without a conversation. A successful action may return `data.sharedState`; it is published
-//! tenant-wide (staff closing a poll ends it on every card).
+//! app-wide (staff closing a poll ends it on every card).
 //!
 //! An action the console sent with an `Idempotency-Key` carries the command id of the staff
 //! member's intent in its input (`commandId`, [`staff_command_id`]): every attempt of one console
@@ -155,7 +155,7 @@ pub struct AdminIntent<'a> {
 pub trait AdminEvidence: Send + Sync {
     async fn intent(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         aggregate_id: &str,
         call: AdminCall,
         intent: AdminIntent<'_>,
@@ -163,7 +163,7 @@ pub trait AdminEvidence: Send + Sync {
 
     async fn outcome(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         aggregate_id: &str,
         call: AdminCall,
         outcome: AdminOutcome,
@@ -229,8 +229,8 @@ pub async fn dispatch_admin(
             "staff permission is not a permission of this plugin",
         ));
     }
-    let tenant = staff.tenant_id.as_str();
-    let snapshot = admin_snapshot(routes, tenant).await?;
+    let app = staff.app_id.as_str();
+    let snapshot = admin_snapshot(routes, app).await?;
     // Reading may deliver a renewed grant, or take long enough for the old one
     // to expire. Authorize against the time after that asynchronous boundary.
     let now = chrono::Utc::now().timestamp_millis();
@@ -291,10 +291,10 @@ pub async fn dispatch_admin(
         audit_target: audit_target.as_deref(),
     };
     evidence
-        .intent(tenant, &aggregate_id, call, intent)
+        .intent(app, &aggregate_id, call, intent)
         .await
         .map_err(|error| {
-            tracing::error!(%error, tenant_id = tenant, %aggregate_id, "plugin admin intent evidence not recorded; the plugin is not called");
+            tracing::error!(%error, app_id = app, %aggregate_id, "plugin admin intent evidence not recorded; the plugin is not called");
             CapabilityError::System("plugin admin audit unavailable".into())
         })?;
     let answer = call_admin_plugin(invocation, staff, projected, &request, &ticket, timeout).await;
@@ -303,8 +303,8 @@ pub async fn dispatch_admin(
         Ok(_) => AdminOutcome::Refused,
         Err(_) => AdminOutcome::Unknown,
     };
-    if let Err(error) = evidence.outcome(tenant, &aggregate_id, call, outcome).await {
-        tracing::error!(%error, tenant_id = tenant, %aggregate_id, ?outcome, "plugin admin outcome evidence not recorded");
+    if let Err(error) = evidence.outcome(app, &aggregate_id, call, outcome).await {
+        tracing::error!(%error, app_id = app, %aggregate_id, ?outcome, "plugin admin outcome evidence not recorded");
     }
     let result = answer?;
     if result.success
@@ -313,20 +313,20 @@ pub async fn dispatch_admin(
             .host_capabilities
             .contains(&HostCapability::EntityStatePublish)
     {
-        publish_admin_result(routes, tenant, &projected.grant.plugin_id, &result.data);
+        publish_admin_result(routes, app, &projected.grant.plugin_id, &result.data);
     }
     Ok(admin_result(result, audit_target))
 }
 
 async fn admin_snapshot(
     routes: &PluginRouteBook,
-    tenant: &str,
+    app: &str,
 ) -> Result<Arc<flare_im_core_capability_core::plugin::runtime::PluginRuntimeSnapshot>> {
     routes
         .authorization
         .as_ref()
         .ok_or_else(|| denied("plugin authorization unavailable"))?
-        .plugin_snapshot(tenant)
+        .plugin_snapshot(app)
         .await
         .map_err(|_| denied("plugin authorization unavailable"))?
         .ok_or_else(|| denied("no plugin projection for this application"))
@@ -379,7 +379,7 @@ async fn call_admin_plugin(
     ticket: &str,
     timeout: Duration,
 ) -> Result<crate::domain::aggregate::capability::CapabilityDispatchResult> {
-    let tenant = staff.tenant_id.as_str();
+    let app = staff.app_id.as_str();
     let trace_id = staff.trace_id.clone().unwrap_or_default();
     tokio::time::timeout(
         timeout,
@@ -389,7 +389,7 @@ async fn call_admin_plugin(
                 grpc_authority: &projected.deployment.grpc_authority,
                 plugin_id: &projected.grant.plugin_id,
                 operation: &request.operation,
-                tenant_id: tenant,
+                app_id: app,
                 user_id: None,
                 request_id: &staff.request_id,
                 trace_id: &trace_id,
@@ -464,7 +464,7 @@ fn authorize_admin(
 ) -> Result<()> {
     projected
         .authorize(&PluginInvocation {
-            tenant_id: staff.tenant_id.as_str(),
+            app_id: staff.app_id.as_str(),
             actor_id: &staff.actor_id,
             operation: operation_id,
             actor_permissions: &operation.permission_ids.iter().cloned().collect(),
@@ -495,7 +495,7 @@ fn staff_claims(
 ) -> PluginStaffCallClaims {
     PluginStaffCallClaims {
         scope,
-        tenant_id: staff.tenant_id.clone(),
+        app_id: staff.app_id.clone(),
         plugin_id: projected.grant.plugin_id.clone(),
         plugin_version: projected.grant.plugin_version.clone(),
         manifest_digest: projected.grant.manifest_digest.clone(),
@@ -538,13 +538,13 @@ fn admin_result(
     }
 }
 
-fn publish_admin_result(routes: &PluginRouteBook, tenant: &str, plugin_id: &str, data: &Value) {
+fn publish_admin_result(routes: &PluginRouteBook, app: &str, plugin_id: &str, data: &Value) {
     let state = match SharedState::from_result(data) {
         Ok(Some(state)) => state,
         Ok(None) => return,
         Err(_) => {
             tracing::warn!(
-                tenant,
+                app,
                 plugin_id,
                 "plugin admin result has a malformed sharedState; not published"
             );
@@ -553,25 +553,25 @@ fn publish_admin_result(routes: &PluginRouteBook, tenant: &str, plugin_id: &str,
     };
     let Some(publisher) = routes.state_publisher.clone() else {
         tracing::debug!(
-            tenant,
+            app,
             plugin_id,
             "plugin shared state publishing is not configured"
         );
         return;
     };
-    let (tenant, plugin_id) = (tenant.to_owned(), plugin_id.to_owned());
+    let (app, plugin_id) = (app.to_owned(), plugin_id.to_owned());
     tokio::spawn(async move {
         if let Err(error) = publisher
             .submit(
-                &tenant,
+                &app,
                 &plugin_id,
-                PublishScope::Tenant,
+                PublishScope::App,
                 state,
                 PublishSource::Invocation,
             )
             .await
         {
-            tracing::warn!(%error, %tenant, %plugin_id, "plugin admin result sharedState not published");
+            tracing::warn!(%error, %app, %plugin_id, "plugin admin result sharedState not published");
         }
     });
 }

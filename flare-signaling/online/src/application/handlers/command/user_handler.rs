@@ -22,32 +22,32 @@ impl<R: ConversationRepository + Send + Sync> OnlineUserHandler<R> {
         Self { inner }
     }
 
-    pub async fn get_user_presence(&self, tenant_id: &str, user_id: &str) -> Result<UserPresence> {
-        self.inner.get_user_presence(tenant_id, user_id).await
+    pub async fn get_user_presence(&self, app_id: &str, user_id: &str) -> Result<UserPresence> {
+        self.inner.get_user_presence(app_id, user_id).await
     }
 
     pub async fn batch_get_user_presence(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         user_ids: &[String],
     ) -> Result<HashMap<String, UserPresence>> {
         self.inner
-            .batch_get_user_presence(tenant_id, user_ids)
+            .batch_get_user_presence(app_id, user_ids)
             .await
     }
 
     pub async fn list_user_devices(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         user_id: String,
     ) -> Result<Vec<Connection>> {
-        self.inner.list_user_devices(tenant_id, user_id).await
+        self.inner.list_user_devices(app_id, user_id).await
     }
 
     #[allow(clippy::too_many_arguments)]
     pub async fn revoke_identity_sessions(
         &self,
-        tenant: &str,
+        app: &str,
         user: &str,
         sessions: &[String],
         cutoff_ms: i64,
@@ -57,7 +57,7 @@ impl<R: ConversationRepository + Send + Sync> OnlineUserHandler<R> {
     ) -> Result<u32> {
         self.inner
             .revoke_identity_sessions(
-                tenant,
+                app,
                 user,
                 sessions,
                 cutoff_ms,
@@ -68,20 +68,20 @@ impl<R: ConversationRepository + Send + Sync> OnlineUserHandler<R> {
             .await
     }
 
-    pub async fn kick_device(&self, target: DeviceKick, expected_tenant_id: &str) -> Result<bool> {
-        self.inner.kick_device(&target, expected_tenant_id).await
+    pub async fn kick_device(&self, target: DeviceKick, expected_app_id: &str) -> Result<bool> {
+        self.inner.kick_device(&target, expected_app_id).await
     }
 
-    pub async fn kick_tenant(&self, tenant_id: &str, reason: &str) -> Result<u32> {
-        self.inner.kick_tenant(tenant_id, reason).await
+    pub async fn kick_app(&self, app_id: &str, reason: &str) -> Result<u32> {
+        self.inner.kick_app(app_id, reason).await
     }
 
     pub async fn get_device(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         user_id: &str,
         device_id: &str,
     ) -> Result<Connection> {
-        self.inner.get_device(tenant_id, user_id, device_id).await
+        self.inner.get_device(app_id, user_id, device_id).await
     }
 }

@@ -17,7 +17,7 @@ use flare_storage_writer::infrastructure::postgres_write::postgres_store::Postgr
 use sqlx::{PgPool, Row};
 
 const ENV_DATABASE_URL: &str = "FLARE_CORE_STORAGE_TEST_DATABASE_URL";
-const TENANT: &str = "tenant-w14r";
+const APP: &str = "app-w14r";
 const EMOJI: &str = "thumbsup";
 
 /// 结束时删掉本次运行的行，断言失败（panic）时也删：在单独的线程与运行时里另开连接（测试的运行时
@@ -39,18 +39,18 @@ impl Drop for Cleanup {
                 .block_on(async move {
                     let pool = PgPool::connect(&url).await?;
                     sqlx::query(
-                        "DELETE FROM message_reactions WHERE tenant_id = $1 AND message_id = ANY($2)",
+                        "DELETE FROM message_reactions WHERE app_id = $1 AND message_id = ANY($2)",
                     )
-                    .bind(TENANT)
+                    .bind(APP)
                     .bind(&message_ids)
                     .execute(&pool)
                     .await?;
-                    sqlx::query("DELETE FROM messages WHERE tenant_id=$1 AND server_id=ANY($2)")
-                        .bind(TENANT).bind(&message_ids).execute(&pool).await
+                    sqlx::query("DELETE FROM messages WHERE app_id=$1 AND server_id=ANY($2)")
+                        .bind(APP).bind(&message_ids).execute(&pool).await
                 })
         });
         if let Ok(Err(err)) = cleanup.join() {
-            eprintln!("cleanup of {TENANT} reaction rows failed: {err}");
+            eprintln!("cleanup of {APP} reaction rows failed: {err}");
         }
     }
 }
@@ -58,9 +58,9 @@ impl Drop for Cleanup {
 /// 该消息该表情的（用户列表，计数）；没有这一行时为 `None`。
 async fn reaction_row(pool: &PgPool, message_id: &str) -> Option<(Vec<String>, i32)> {
     sqlx::query(
-        "SELECT user_ids, count FROM message_reactions WHERE tenant_id = $1 AND message_id = $2 AND emoji = $3",
+        "SELECT user_ids, count FROM message_reactions WHERE app_id = $1 AND message_id = $2 AND emoji = $3",
     )
-    .bind(TENANT)
+    .bind(APP)
     .bind(message_id)
     .bind(EMOJI)
     .fetch_optional(pool)
@@ -80,7 +80,7 @@ async fn removing_a_reaction_is_idempotent_and_never_takes_away_another_users_re
         .unwrap_or_else(|_| panic!("set {ENV_DATABASE_URL} to an initialised Core database"));
     let pool = PgPool::connect(&url).await.expect("connect");
     let store = Arc::new(PostgresMessageStore::from_pool(pool.clone()));
-    let ctx: Ctx = Arc::new(Context::with_request_id("w14r").with_tenant_id(TENANT));
+    let ctx: Ctx = Arc::new(Context::with_request_id("w14r").with_app_id(APP));
     let run = uuid::Uuid::new_v4();
     let [m1, m2] = [1, 2].map(|n| format!("srv-w14r-{run}-{n}"));
     let _cleanup = Cleanup {
@@ -88,8 +88,8 @@ async fn removing_a_reaction_is_idempotent_and_never_takes_away_another_users_re
         message_ids: vec![m1.clone(), m2.clone()],
     };
     for id in [&m1, &m2] {
-        sqlx::query("INSERT INTO messages(tenant_id,server_id,conversation_id,client_msg_id,sender_id,source,seq,timestamp,conversation_type,message_type,status) VALUES($1,$2,'reaction-test',$2,'author',1,1,now(),2,1,2)")
-            .bind(TENANT).bind(id).execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO messages(app_id,server_id,conversation_id,client_msg_id,sender_id,source,seq,timestamp,conversation_type,message_type,status) VALUES($1,$2,'reaction-test',$2,'author',1,1,now(),2,1,2)")
+            .bind(APP).bind(id).execute(&pool).await.unwrap();
     }
     let sequence = std::sync::atomic::AtomicU64::new(1);
     let react = |message_id: String, user_id: &'static str, add: bool| {
@@ -98,7 +98,7 @@ async fn removing_a_reaction_is_idempotent_and_never_takes_away_another_users_re
         let seq = sequence.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         async move {
             store
-                .upsert_message_reaction(&ctx, TENANT, &message_id, EMOJI, user_id, add, seq)
+                .upsert_message_reaction(&ctx, APP, &message_id, EMOJI, user_id, add, seq)
                 .await
                 .expect("reaction applied");
         }

@@ -60,8 +60,8 @@ pub struct HookTestReport {
     pub code: String,
 }
 
-fn sample_context(tenant: &str, request_id: &str) -> Ctx {
-    let ctx = Context::with_request_id(request_id).with_tenant_id(tenant);
+fn sample_context(app: &str, request_id: &str) -> Ctx {
+    let ctx = Context::with_request_id(request_id).with_app_id(app);
     let data = HookContextFields::new()
         .with_conversation_id(SAMPLE_CONVERSATION_ID)
         .with_conversation_type("single")
@@ -191,14 +191,14 @@ async fn call_grpc(
     }
 }
 
-/// 调用目标一次。`tenant` 是样例消息所属的应用，`request_id` 进目标的日志；时限是这条 Hook 的超时。
+/// 调用目标一次。`app` 是样例消息所属的应用，`request_id` 进目标的日志；时限是这条 Hook 的超时。
 pub async fn test_call(
     channels: &Arc<GrpcChannelResolver>,
     definition: &HookDefinition,
-    tenant: &str,
+    app: &str,
     request_id: &str,
 ) -> HookTestReport {
-    let ctx = sample_context(tenant, request_id);
+    let ctx = sample_context(app, request_id);
     let draft = sample_draft();
     let started = Instant::now();
     let call = async {

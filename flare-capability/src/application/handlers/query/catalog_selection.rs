@@ -3,7 +3,7 @@
 //! A client sends what it can render (`{"descriptor": ClientUiDescriptor}`); every contribution
 //! of every plugin goes out as the first variant that client satisfies, or as an upgrade
 //! placeholder ([`UiContribution::select_with_bundles`]). Clients of the same build send the same
-//! descriptor, so the selection of a projection is cached by `(tenant, projection version,
+//! descriptor, so the selection of a projection is cached by `(app, projection version,
 //! descriptor hash, web bundle fingerprint)`. The fingerprint covers the web bundles the snapshot
 //! serves: a withdrawal in the registry changes it without a new projection version.
 //! The cache holds the selection only: authorization, emergency switches, closed features and
@@ -24,11 +24,11 @@ use serde_json::Value;
 
 use crate::domain::aggregate::capability::{CapabilityError, Result};
 
-/// Selections kept: one per tenant, projection version and descriptor; the least recently used
+/// Selections kept: one per app, projection version and descriptor; the least recently used
 /// goes first.
 pub const SELECTION_CACHE_CAPACITY: usize = 1024;
-/// Selections kept for one tenant: its clients' distinct builds and kits, with room to spare.
-pub const SELECTION_CACHE_PER_TENANT: usize = 64;
+/// Selections kept for one app: its clients' distinct builds and kits, with room to spare.
+pub const SELECTION_CACHE_PER_APP: usize = 64;
 /// Distinct `descriptor_hash` label values; later descriptors count under `other`.
 const MAX_DESCRIPTOR_LABELS: usize = 256;
 /// Hex digits of the descriptor hash used as its label.
@@ -170,17 +170,17 @@ impl CatalogSelection {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    /// The selection of `snapshot` (the projection of `tenant`) for the descriptor hashing to
+    /// The selection of `snapshot` (the projection of `app`) for the descriptor hashing to
     /// `hash`: cached, or computed outside the lock and cached.
     pub(crate) fn selection(
         &self,
-        tenant: &str,
+        app: &str,
         snapshot: &PluginRuntimeSnapshot,
         descriptor: &ClientUiDescriptor,
         hash: &str,
     ) -> Arc<SnapshotSelection> {
         let key: CacheKey = (
-            tenant.to_owned(),
+            app.to_owned(),
             snapshot.version,
             hash.to_owned(),
             web_bundle_fingerprint(snapshot),
@@ -218,15 +218,15 @@ impl CatalogSelection {
         cache.tick += 1;
         let tick = cache.tick;
         if !cache.entries.contains_key(&key) {
-            // A tenant whose clients cycle descriptors (every `appBuild` is a new key) evicts
+            // An app whose clients cycle descriptors (every `appBuild` is a new key) evicts
             // its own selections first, never more than its share of everyone else's.
-            let tenant_entries = cache.entries.keys().filter(|k| k.0 == key.0).count();
-            let tenant_full = tenant_entries >= SELECTION_CACHE_PER_TENANT.min(self.capacity);
-            if tenant_full || cache.entries.len() >= self.capacity {
+            let app_entries = cache.entries.keys().filter(|k| k.0 == key.0).count();
+            let app_full = app_entries >= SELECTION_CACHE_PER_APP.min(self.capacity);
+            if app_full || cache.entries.len() >= self.capacity {
                 let oldest = cache
                     .entries
                     .iter()
-                    .filter(|(k, _)| !tenant_full || k.0 == key.0)
+                    .filter(|(k, _)| !app_full || k.0 == key.0)
                     .min_by_key(|(_, entry)| entry.used)
                     .map(|(key, _)| key.clone());
                 if let Some(oldest) = oldest {

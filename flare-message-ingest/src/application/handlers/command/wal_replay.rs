@@ -3,7 +3,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use flare_im_core_contracts::Ctx;
-use flare_im_core_contracts::tenant::normalize_optional_tenant_id;
+use flare_im_core_contracts::app::normalize_optional_app_id;
 use flare_im_core_contracts::timeline::TimelineMetadata;
 use flare_im_server_runtime::Context;
 use flare_im_server_runtime::error::Result;
@@ -21,7 +21,7 @@ pub struct WalReplayReport {
     pub replayed: usize,
     pub failed: usize,
     pub skipped: usize,
-    /// 没记租户、也没配置默认租户而被隔离的条目：不重放、不删除，不算失败（见
+    /// 没记应用、也没配置默认应用而被隔离的条目：不重放、不删除，不算失败（见
     /// [`WalReplayHandler::replay_once`]）。
     pub quarantined: usize,
 }
@@ -33,9 +33,9 @@ pub struct WalReplayHandler {
     write_verifier: Option<flare_im_core_service_kit::audit_effects::write_proof::ProofVerifier>,
     wal_repository: Arc<dyn WalRepository>,
     publisher: Arc<dyn WalReplayPublisher>,
-    /// 显式配置的部署级默认租户（`FLARE_CORE_MESSAGE_INGEST_DEFAULT_TENANT_ID`），只给没记租户的旧 WAL
-    /// 条目用；没配置时这类条目不重放，不再按租户 "0" 发布。
-    default_tenant_id: Option<String>,
+    /// 显式配置的部署级默认应用（`FLARE_CORE_MESSAGE_INGEST_DEFAULT_APP_ID`），只给没记应用的旧 WAL
+    /// 条目用；没配置时这类条目不重放，不再按应用 "0" 发布。
+    default_app_id: Option<String>,
     /// 本进程已报告过的隔离条目（消息 id）。条目每个领取租约到期都会被再领一次，只有第一次记
     /// ERROR，之后只计数。
     quarantine_reported: moka::future::Cache<String, ()>,
@@ -67,13 +67,13 @@ impl WalReplayHandler {
     pub fn new(
         wal_repository: Arc<dyn WalRepository>,
         publisher: Arc<dyn WalReplayPublisher>,
-        default_tenant_id: Option<String>,
+        default_app_id: Option<String>,
     ) -> Self {
         Self {
             write_verifier: None,
             wal_repository,
             publisher,
-            default_tenant_id: normalize_optional_tenant_id(default_tenant_id.as_deref()),
+            default_app_id: normalize_optional_app_id(default_app_id.as_deref()),
             quarantine_reported: moka::future::Cache::new(QUARANTINE_REPORTED_CAPACITY),
         }
     }
@@ -88,8 +88,8 @@ impl WalReplayHandler {
 
     /// 重放一批待恢复的 WAL 条目。
     ///
-    /// 没记租户、也没配置默认租户的条目被隔离：不重放（不按租户 "0" 发布）、不删除（留给运维
-    /// 配置默认租户或人工处理，配置后重启即按默认租户重放），计入 `quarantined` 而不是 `failed`。
+    /// 没记应用、也没配置默认应用的条目被隔离：不重放（不按应用 "0" 发布）、不删除（留给运维
+    /// 配置默认应用或人工处理，配置后重启即按默认应用重放），计入 `quarantined` 而不是 `failed`。
     /// 每个条目在本进程只记一次 ERROR（只含消息 id）；以前它每个领取租约都被再领一次、每次记
     /// ERROR 并计为失败。
     #[instrument(skip(self), fields(limit))]
@@ -114,8 +114,8 @@ impl WalReplayHandler {
                 continue;
             }
 
-            let Some(tenant_id) = normalize_optional_tenant_id(Some(&pending.tenant_id))
-                .or_else(|| self.default_tenant_id.clone())
+            let Some(app_id) = normalize_optional_app_id(Some(&pending.app_id))
+                .or_else(|| self.default_app_id.clone())
             else {
                 report.quarantined += 1;
                 let first_report = self
@@ -127,19 +127,19 @@ impl WalReplayHandler {
                 if first_report {
                     tracing::error!(
                         message_id = %pending.message_id,
-                        "WAL entry has no tenant and no default tenant is configured; \
-                         quarantining it (kept unpublished instead of replaying it as tenant 0, \
+                        "WAL entry has no app and no default app is configured; \
+                         quarantining it (kept unpublished instead of replaying it as app 0, \
                          reported once)"
                     );
                 } else {
                     tracing::debug!(
                         message_id = %pending.message_id,
-                        "WAL entry without a tenant is still quarantined"
+                        "WAL entry without an app is still quarantined"
                     );
                 }
                 continue;
             };
-            let mut ctx = replay_ctx(&tenant_id);
+            let mut ctx = replay_ctx(&app_id);
             if flare_im_core_service_kit::audit_effects::write_proof::requires_proof(&message)
                 || pending.write_proof.is_some()
             {
@@ -147,7 +147,7 @@ impl WalReplayHandler {
                     .write_verifier
                     .as_ref()
                     .zip(pending.write_proof.as_deref())
-                    .and_then(|(v, p)| v.recover(p, &tenant_id, &message).ok());
+                    .and_then(|(v, p)| v.recover(p, &app_id, &message).ok());
                 let Some(recovered) = recovered else {
                     report.failed += 1;
                     continue;
@@ -173,7 +173,7 @@ impl WalReplayHandler {
                     report.failed += 1;
                     tracing::warn!(
                         message_id = %pending.message_id,
-                        tenant_id = %tenant_id,
+                        app_id = %app_id,
                         error = %error,
                         "Failed to replay WAL message; keeping entry for later retry"
                     );
@@ -185,10 +185,10 @@ impl WalReplayHandler {
     }
 }
 
-fn replay_ctx(tenant_id: &str) -> Ctx {
+fn replay_ctx(app_id: &str) -> Ctx {
     Arc::new(
         Context::with_request_id(format!("wal-replay-{}", Uuid::new_v4()))
-            .with_tenant_id(tenant_id),
+            .with_app_id(app_id),
     )
 }
 
@@ -261,7 +261,7 @@ mod tests {
         fn append<'a>(
             &'a self,
             submission: &'a MessageSubmission,
-            tenant_id: &'a str,
+            app_id: &'a str,
             write_proof: Option<&'a str>,
         ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>> {
             Box::pin(async move {
@@ -271,7 +271,7 @@ mod tests {
                     WalPendingMessage {
                         write_proof: write_proof.map(str::to_owned),
                         message_id,
-                        tenant_id: tenant_id.to_string(),
+                        app_id: app_id.to_string(),
                         message: submission.message.clone(),
                     },
                 );
@@ -334,7 +334,7 @@ mod tests {
 
     #[derive(Clone, Debug, PartialEq, Eq)]
     struct CapturedReplay {
-        tenant_id: String,
+        app_id: String,
         message_id: String,
         server_id: String,
         persistence_mode: PersistenceMode,
@@ -375,7 +375,7 @@ mod tests {
                     .lock()
                     .expect("fake publisher poisoned")
                     .push(CapturedReplay {
-                        tenant_id: ctx.tenant_id().unwrap_or("0").to_string(),
+                        app_id: ctx.app_id().unwrap_or("0").to_string(),
                         message_id: submission.message_id.clone(),
                         server_id: submission.message.server_id.clone(),
                         persistence_mode,
@@ -414,11 +414,11 @@ mod tests {
         (profile, message)
     }
 
-    fn pending_text(message_id: &str, tenant_id: &str) -> WalPendingMessage {
+    fn pending_text(message_id: &str, app_id: &str) -> WalPendingMessage {
         WalPendingMessage {
             write_proof: None,
             message_id: message_id.to_string(),
-            tenant_id: tenant_id.to_string(),
+            app_id: app_id.to_string(),
             message: Message {
                 server_id: String::new(),
                 conversation_id: "conv-1".to_string(),
@@ -440,7 +440,7 @@ mod tests {
         WalPendingMessage {
             write_proof: None,
             message_id: message_id.to_string(),
-            tenant_id: "tenant-a".to_string(),
+            app_id: "app-a".to_string(),
             message: Message {
                 server_id: message_id.to_string(),
                 conversation_id: "conv-1".to_string(),
@@ -486,7 +486,7 @@ mod tests {
 
     #[tokio::test]
     async fn replay_success_removes_wal_entry_and_backfills_server_id() {
-        let wal = MemoryWalRepository::with_entries(vec![pending_text("msg-1", "tenant-a")]);
+        let wal = MemoryWalRepository::with_entries(vec![pending_text("msg-1", "app-a")]);
         let publisher = FakeReplayPublisher::new(false);
         let handler = WalReplayHandler::new(wal.clone(), publisher.clone(), Some("0".to_string()));
 
@@ -507,7 +507,7 @@ mod tests {
         assert_eq!(
             publisher.captured(),
             vec![CapturedReplay {
-                tenant_id: "tenant-a".to_string(),
+                app_id: "app-a".to_string(),
                 message_id: "msg-1".to_string(),
                 server_id: "msg-1".to_string(),
                 persistence_mode: PersistenceMode::Auto,
@@ -515,10 +515,10 @@ mod tests {
         );
     }
 
-    /// 没记租户的 WAL 条目：没配置默认租户时隔离——不重放、不删，不再按租户 "0" 发布（W11-T），
-    /// 计入 `quarantined` 而不是 `failed`（W13-R2）；显式配置的默认租户（含 "0"）照常使用。
+    /// 没记应用的 WAL 条目：没配置默认应用时隔离——不重放、不删，不再按应用 "0" 发布（W11-T），
+    /// 计入 `quarantined` 而不是 `failed`（W13-R2）；显式配置的默认应用（含 "0"）照常使用。
     #[tokio::test]
-    async fn replay_without_tenant_uses_only_an_explicit_default() {
+    async fn replay_without_app_uses_only_an_explicit_default() {
         for blank in ["", "  "] {
             let wal = MemoryWalRepository::with_entries(vec![pending_text("msg-1", blank)]);
             let publisher = FakeReplayPublisher::new(false);
@@ -539,11 +539,11 @@ mod tests {
             assert!(wal.contains("msg-1"), "entry stays for an operator");
             assert!(
                 publisher.captured().is_empty(),
-                "nothing published as tenant 0"
+                "nothing published as app 0"
             );
         }
 
-        for default in ["tenant-d", "0"] {
+        for default in ["app-d", "0"] {
             let wal = MemoryWalRepository::with_entries(vec![pending_text("msg-1", "")]);
             let publisher = FakeReplayPublisher::new(false);
             let handler =
@@ -552,15 +552,15 @@ mod tests {
             let report = handler.replay_once(10).await.unwrap();
 
             assert_eq!(report.replayed, 1);
-            assert_eq!(publisher.captured()[0].tenant_id, default);
+            assert_eq!(publisher.captured()[0].app_id, default);
         }
     }
 
-    /// 隔离的无租户条目每个领取租约都会被再领一次：每轮只计入 `quarantined`、不算失败，条目留在
-    /// WAL、不发布，同批有租户的条目照常重放（W13-R2）。修复前每轮计为失败（ERROR 只记一次见
+    /// 隔离的无应用条目每个领取租约都会被再领一次：每轮只计入 `quarantined`、不算失败，条目留在
+    /// WAL、不发布，同批有应用的条目照常重放（W13-R2）。修复前每轮计为失败（ERROR 只记一次见
     /// `tests/wal_replay_quarantine.rs`，日志断言须独占一个测试二进制）。
     #[tokio::test]
-    async fn tenantless_entries_are_quarantined_every_round_without_failing() {
+    async fn appless_entries_are_quarantined_every_round_without_failing() {
         let wal = MemoryWalRepository::with_entries(vec![
             pending_text("msg-orphan-1", ""),
             pending_text("msg-orphan-2", " "),
@@ -572,11 +572,11 @@ mod tests {
             if round == 2 {
                 wal.append(
                     &MessageSubmission {
-                        message: pending_text("msg-ok", "tenant-a").message,
+                        message: pending_text("msg-ok", "app-a").message,
                         message_id: "msg-ok".to_string(),
                         timeline: Default::default(),
                     },
-                    "tenant-a",
+                    "app-a",
                     None,
                 )
                 .await
@@ -600,16 +600,16 @@ mod tests {
             publisher
                 .captured()
                 .iter()
-                .map(|replay| replay.tenant_id.as_str())
+                .map(|replay| replay.app_id.as_str())
                 .collect::<Vec<_>>(),
-            vec!["tenant-a"],
-            "nothing published as tenant 0"
+            vec!["app-a"],
+            "nothing published as app 0"
         );
     }
 
     #[tokio::test]
     async fn replay_failure_keeps_wal_entry_for_later_retry() {
-        let wal = MemoryWalRepository::with_entries(vec![pending_text("msg-1", "tenant-a")]);
+        let wal = MemoryWalRepository::with_entries(vec![pending_text("msg-1", "app-a")]);
         let publisher = FakeReplayPublisher::new(true);
         let handler = WalReplayHandler::new(wal.clone(), publisher.clone(), Some("0".to_string()));
 
@@ -655,7 +655,7 @@ mod tests {
 
     #[tokio::test]
     async fn replay_limit_zero_does_not_claim_or_publish() {
-        let wal = MemoryWalRepository::with_entries(vec![pending_text("msg-1", "tenant-a")]);
+        let wal = MemoryWalRepository::with_entries(vec![pending_text("msg-1", "app-a")]);
         let publisher = FakeReplayPublisher::new(false);
         let handler = WalReplayHandler::new(wal.clone(), publisher.clone(), None);
 
@@ -715,7 +715,7 @@ mod tests {
                 &SignedContextIdentity::new(
                     SignedActorType::Service,
                     "service-a",
-                    "tenant-a",
+                    "app-a",
                     "original-request",
                 )
                 .with_credential_id("AAAAAAAAAAAA")
@@ -723,7 +723,7 @@ mod tests {
             )
             .unwrap();
         let ctx = crate::test_support::verified_ctx(&token, &verifier);
-        let mut message = pending_text("signed-machine", "tenant-a").message;
+        let mut message = pending_text("signed-machine", "app-a").message;
         message.server_id = "signed-machine".into();
         message.sender_id = "service-a".into();
         message.content = Some(MessageContent {
@@ -740,14 +740,14 @@ mod tests {
             .unwrap();
         let valid = WalPendingMessage {
             message_id: message.server_id.clone(),
-            tenant_id: "tenant-a".into(),
+            app_id: "app-a".into(),
             message: message.clone(),
             write_proof: Some(proof.clone()),
         };
         message.server_id = "missing-proof".into();
         let invalid = WalPendingMessage {
             message_id: message.server_id.clone(),
-            tenant_id: "tenant-a".into(),
+            app_id: "app-a".into(),
             message,
             write_proof: None,
         };

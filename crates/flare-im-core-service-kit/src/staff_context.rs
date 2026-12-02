@@ -1,7 +1,7 @@
 //! Staff identity on the Core admin surface (v4 R3-2).
 //!
 //! Employees reach Core only through the business gateway admin partition, which signs a Staff
-//! `x-flare-ctx` with the Cell key registered as `kid=gateway`: `tenant_id` is the application
+//! `x-flare-ctx` with the Cell key registered as `kid=gateway`: `app_id` is the application
 //! being administered and `permission` is the route code from
 //! [`flare_im_server_runtime::auth::core_admin::ROUTES`]. Core admin-gateway and the downstream admin
 //! RPCs (Conversation, Online, Capability, Storage Reader) verify that one token with the Cell
@@ -10,8 +10,8 @@
 //! verifies only the projection worker and the scheduler (see [`crate::control_auth`]).
 
 use crate::push_delivery::{INTERNAL_CTX_PUBLIC_KEY_ENV, INTERNAL_CTX_PUBLIC_KEYS_ENV};
-use flare_im_core_contracts::domain::tenant::is_valid_tenant_id;
-use flare_im_core_contracts::tenant::normalize_tenant_id;
+use flare_im_core_contracts::domain::app::is_valid_app_id;
+use flare_im_core_contracts::app::normalize_app_id;
 pub use flare_im_plugin_protocol::staff_reauth::STAFF_REAUTH_HEADER;
 use flare_im_plugin_protocol::staff_reauth::valid_staff_reauth_token;
 use flare_im_server_runtime::SignedContextVerifier;
@@ -92,8 +92,8 @@ impl std::fmt::Debug for StaffReauthenticationProof {
 #[derive(Clone)]
 pub struct VerifiedStaff {
     pub actor_id: String,
-    /// The application (IM tenant) being administered: never empty, never `*`.
-    pub tenant_id: String,
+    /// The application (IM app) being administered: never empty, never `*`.
+    pub app_id: String,
     /// `None` for platform staff.
     pub org_id: Option<String>,
     pub organization_scope: Option<String>,
@@ -110,7 +110,7 @@ impl std::fmt::Debug for VerifiedStaff {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("VerifiedStaff")
             .field("actor_id", &self.actor_id)
-            .field("tenant_id", &self.tenant_id)
+            .field("app_id", &self.app_id)
             .field("org_id", &self.org_id)
             .field("permission", &self.permission)
             .field("request_id", &self.request_id)
@@ -164,10 +164,10 @@ impl VerifiedStaff {
         self.org_id.is_none()
     }
 
-    /// A tenant-scoped request must name exactly the signed application.
-    pub fn require_tenant(&self, tenant_id: &str) -> std::result::Result<(), Status> {
-        if tenant_id != self.tenant_id {
-            return Err(Status::permission_denied("staff tenant mismatch"));
+    /// An app-scoped request must name exactly the signed application.
+    pub fn require_app(&self, app_id: &str) -> std::result::Result<(), Status> {
+        if app_id != self.app_id {
+            return Err(Status::permission_denied("staff app mismatch"));
         }
         Ok(())
     }
@@ -179,10 +179,10 @@ impl VerifiedStaff {
         claims: &SignedContextClaims,
         ctx: Ctx,
     ) -> std::result::Result<Self, Status> {
-        if claims.tenant_id.is_empty()
-            || claims.tenant_id == "*"
-            || !is_valid_tenant_id(&claims.tenant_id)
-            || normalize_tenant_id(&claims.tenant_id) != claims.tenant_id
+        if claims.app_id.is_empty()
+            || claims.app_id == "*"
+            || !is_valid_app_id(&claims.app_id)
+            || normalize_app_id(&claims.app_id) != claims.app_id
         {
             return Err(Status::permission_denied(
                 "staff context must name one concrete application",
@@ -190,7 +190,7 @@ impl VerifiedStaff {
         }
         Ok(Self {
             actor_id: claims.actor_id.clone(),
-            tenant_id: claims.tenant_id.clone(),
+            app_id: claims.app_id.clone(),
             org_id: claims.org_id.clone(),
             organization_scope: claims.organization_scope.clone(),
             permission: claims.permission.clone(),
@@ -308,7 +308,7 @@ pub fn staff_reauthenticated_request<T>(payload: T, staff: &VerifiedStaff) -> Re
 }
 
 /// [`staff_context_request`] plus the request and trace ids of `ctx` as `x-request-id` and
-/// `x-trace-id`. They are correlation only: the receiver takes tenant and actor from the token.
+/// `x-trace-id`. They are correlation only: the receiver takes app and actor from the token.
 pub fn staff_traced_request<T>(payload: T, token: &str, ctx: &Ctx) -> Result<Request<T>> {
     let mut request = staff_context_request(payload, token)?;
     for (key, value) in [
@@ -369,8 +369,8 @@ mod tests {
         )
     }
 
-    fn staff(tenant: &str, permission: &str) -> SignedContextIdentity {
-        SignedContextIdentity::new(SignedActorType::Staff, "employee-1", tenant, "req-1")
+    fn staff(app: &str, permission: &str) -> SignedContextIdentity {
+        SignedContextIdentity::new(SignedActorType::Staff, "employee-1", app, "req-1")
             .with_staff_grant(None, Some(permission.to_owned()), 3)
             .with_trace_id("trace-1")
     }
@@ -391,7 +391,7 @@ mod tests {
     fn a_gateway_signed_staff_context_with_the_route_code_passes() {
         let (gateway, _, verifier) = keyed();
         let token = gateway
-            .sign(&staff("tenant-a", "core:conversations:read"))
+            .sign(&staff("app-a", "core:conversations:read"))
             .unwrap();
         let staff = require_staff(
             &with_token((), &token),
@@ -400,19 +400,19 @@ mod tests {
         )
         .unwrap();
         assert_eq!(staff.actor_id, "employee-1");
-        assert_eq!(staff.tenant_id, "tenant-a");
+        assert_eq!(staff.app_id, "app-a");
         assert_eq!(staff.org_id, None);
         assert_eq!(staff.permission.as_deref(), Some("core:conversations:read"));
         assert_eq!(staff.request_id, "req-1");
         assert_eq!(staff.trace_id.as_deref(), Some("trace-1"));
         assert_eq!(staff.token(), token);
         assert!(staff.is_platform_staff());
-        assert_eq!(staff.ctx.tenant_id(), Some("tenant-a"));
+        assert_eq!(staff.ctx.app_id(), Some("app-a"));
         assert_eq!(staff.ctx.user_id(), Some("employee-1"));
         assert_eq!(staff.ctx.trace_id(), "trace-1");
-        assert!(staff.require_tenant("tenant-a").is_ok());
+        assert!(staff.require_app("app-a").is_ok());
         assert_eq!(
-            code(staff.require_tenant("tenant-b")),
+            code(staff.require_app("app-b")),
             Code::PermissionDenied
         );
         assert!(!format!("{staff:?}").contains(&token));
@@ -429,7 +429,7 @@ mod tests {
     #[test]
     fn staff_reauthentication_is_bounded_private_and_forwarded_separately() {
         let (gateway, _, verifier) = keyed();
-        let token = gateway.sign(&staff("tenant-a", "core:users:read")).unwrap();
+        let token = gateway.sign(&staff("app-a", "core:users:read")).unwrap();
         let proof = "header.payload.signature";
         let mut request = with_token((), &token);
         request
@@ -461,7 +461,7 @@ mod tests {
     #[test]
     fn staff_reauthentication_rejects_ambiguous_or_unbounded_metadata() {
         let (gateway, _, verifier) = keyed();
-        let token = gateway.sign(&staff("tenant-a", "core:users:read")).unwrap();
+        let token = gateway.sign(&staff("app-a", "core:users:read")).unwrap();
         for proof in [
             "".to_owned(),
             "not-a-jwt".into(),
@@ -513,7 +513,7 @@ mod tests {
             )),
             Code::Unauthenticated
         );
-        let token = gateway.sign(&staff("tenant-a", "core:users:read")).unwrap();
+        let token = gateway.sign(&staff("app-a", "core:users:read")).unwrap();
         let mut duplicated = with_token((), &token);
         duplicated
             .metadata_mut()
@@ -523,7 +523,7 @@ mod tests {
             Code::Unauthenticated
         );
         // A Staff context signed by the hook key: the verifier pins Staff to the gateway.
-        let forged = hook.sign(&staff("tenant-a", "core:users:read")).unwrap();
+        let forged = hook.sign(&staff("app-a", "core:users:read")).unwrap();
         assert_eq!(
             code(require_staff(
                 &with_token((), &forged),
@@ -537,7 +537,7 @@ mod tests {
             .sign(&SignedContextIdentity::new(
                 SignedActorType::Service,
                 "flare-im-bridge",
-                "tenant-a",
+                "app-a",
                 "req-2",
             ))
             .unwrap();
@@ -560,7 +560,7 @@ mod tests {
         );
         let codeless = gateway
             .sign(
-                &SignedContextIdentity::new(SignedActorType::Staff, "employee-1", "tenant-a", "r")
+                &SignedContextIdentity::new(SignedActorType::Staff, "employee-1", "app-a", "r")
                     .with_staff_grant(Some("org-1".into()), None, 3),
             )
             .unwrap();
@@ -584,13 +584,13 @@ mod tests {
             code(require_staff_any(
                 &with_token((), &token),
                 &verifier,
-                &["core:users:kick", "core:tenant:kick"]
+                &["core:users:kick", "core:app:kick"]
             )),
             Code::PermissionDenied
         );
-        // Platform-scoped (no application) and wildcard tenants do not reach Core.
-        for tenant in ["", "*"] {
-            let scoped = gateway.sign(&staff(tenant, "core:users:read")).unwrap();
+        // Platform-scoped (no application) and wildcard apps do not reach Core.
+        for app in ["", "*"] {
+            let scoped = gateway.sign(&staff(app, "core:users:read")).unwrap();
             assert_eq!(
                 code(require_staff(
                     &with_token((), &scoped),
@@ -598,7 +598,7 @@ mod tests {
                     "core:users:read"
                 )),
                 Code::PermissionDenied,
-                "{tenant:?}"
+                "{app:?}"
             );
         }
     }
@@ -619,12 +619,12 @@ mod tests {
             .sign(&SignedContextIdentity::new(
                 SignedActorType::User,
                 "u1",
-                "tenant-a",
+                "app-a",
                 "req-1",
             ))
             .unwrap();
         assert_eq!(verifier.verify(&kid_less).unwrap().kid, LEGACY_KID);
-        let token = signer.sign(&staff("tenant-a", "core:users:read")).unwrap();
+        let token = signer.sign(&staff("app-a", "core:users:read")).unwrap();
         assert!(verifier.verify(&token).is_err());
         assert_eq!(
             code(require_staff(
@@ -638,17 +638,17 @@ mod tests {
             .unwrap()
             .with_kid(kid::GATEWAY)
             .unwrap();
-        let token = gateway.sign(&staff("tenant-a", "core:users:read")).unwrap();
+        let token = gateway.sign(&staff("app-a", "core:users:read")).unwrap();
         let staff = require_staff(&with_token((), &token), &verifier, "core:users:read").unwrap();
         assert_eq!(verifier.verify(&token).unwrap().kid, kid::GATEWAY);
-        assert_eq!(staff.tenant_id, "tenant-a");
+        assert_eq!(staff.app_id, "app-a");
     }
 
     #[test]
     fn forwarded_requests_carry_only_the_token_and_correlation_ids() {
         let request = staff_context_request((), "a.b.c").unwrap();
         assert_eq!(request.metadata().get("x-flare-ctx").unwrap(), "a.b.c");
-        for key in ["authorization", "x-tenant-id", "x-user-id", "x-actor-id"] {
+        for key in ["authorization", "x-app-id", "x-user-id", "x-actor-id"] {
             assert!(request.metadata().get(key).is_none(), "{key}");
         }
         for token in ["", "a.b c", "a.b.c\n", "a.b.\u{7f}c", "token"] {
@@ -661,13 +661,13 @@ mod tests {
         let ctx = std::sync::Arc::new(
             flare_im_server_runtime::context::Context::with_request_id("req-1")
                 .with_trace_id("trace-1")
-                .with_tenant_id("tenant-a")
+                .with_app_id("app-a")
                 .with_user_id("employee-1"),
         );
         let traced = staff_traced_request((), "a.b.c", &ctx).unwrap();
         assert_eq!(traced.metadata().get("x-request-id").unwrap(), "req-1");
         assert_eq!(traced.metadata().get("x-trace-id").unwrap(), "trace-1");
-        for key in ["authorization", "x-tenant-id", "x-user-id"] {
+        for key in ["authorization", "x-app-id", "x-user-id"] {
             assert!(traced.metadata().get(key).is_none(), "{key}");
         }
     }
@@ -710,11 +710,11 @@ mod tests {
         };
 
         let token = signer(&gateway_private, Some(kid::GATEWAY))
-            .sign(&staff("tenant-a", "core:users:read"))
+            .sign(&staff("app-a", "core:users:read"))
             .unwrap();
         let verified =
             require_staff(&with_token((), &token), &verifier, "core:users:read").unwrap();
-        assert_eq!(verified.tenant_id, "tenant-a");
+        assert_eq!(verified.app_id, "app-a");
         // Valid signatures under the hook and admin-gateway kids (the latter is the context
         // admin-gateway signs for Media), and a kid-less one under the legacy key.
         for (private, key_id) in [
@@ -723,7 +723,7 @@ mod tests {
             (&legacy_private, None),
         ] {
             let forged = signer(private, key_id)
-                .sign(&staff("tenant-a", "core:users:read"))
+                .sign(&staff("app-a", "core:users:read"))
                 .unwrap();
             assert!(verifier.verify(&forged).is_err(), "{key_id:?}");
             assert_eq!(read(&forged), Code::Unauthenticated, "{key_id:?}");
@@ -733,7 +733,7 @@ mod tests {
             .sign(&SignedContextIdentity::new(
                 SignedActorType::Service,
                 "flare-hook-engine",
-                "tenant-a",
+                "app-a",
                 "req-3",
             ))
             .unwrap();
@@ -748,11 +748,11 @@ mod tests {
             admin_staff_verifier_from_sources("test", Some("  "), Some(public.as_str())).unwrap();
         assert!(verifier.key_set().is_single_key());
         let token = signer(&private, Some(kid::GATEWAY))
-            .sign(&staff("tenant-a", "core:users:read"))
+            .sign(&staff("app-a", "core:users:read"))
             .unwrap();
         assert!(require_staff(&with_token((), &token), &verifier, "core:users:read").is_ok());
         let kid_less = signer(&private, None)
-            .sign(&staff("tenant-a", "core:users:read"))
+            .sign(&staff("app-a", "core:users:read"))
             .unwrap();
         assert_eq!(
             code(require_staff(

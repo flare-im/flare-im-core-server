@@ -16,8 +16,8 @@ use tokio::time::MissedTickBehavior;
 
 use crate::application::{NotifyGate, PushRouterHandler};
 
-/// 为到期条目所属的租户签一份服务身份上下文：领取出的条目不是消息记录，没有上游的上下文可以
-/// 重新背书，读会话服务与消息时要以推送服务自己的身份、限定在这个租户内。
+/// 为到期条目所属的应用签一份服务身份上下文：领取出的条目不是消息记录，没有上游的上下文可以
+/// 重新背书，读会话服务与消息时要以推送服务自己的身份、限定在这个应用内。
 pub type DueContextFactory = Arc<dyn Fn(&str) -> Result<Ctx, FlareError> + Send + Sync>;
 
 /// 一轮里同时处理多少条。
@@ -70,20 +70,20 @@ impl NotifyDueLoop {
         }
         stream::iter(entries)
             .for_each_concurrent(DUE_CONCURRENCY, |entry| async move {
-                let tenant_id = entry.tenant_id().to_string();
-                let ctx = match (self.contexts)(&tenant_id) {
+                let app_id = entry.app_id().to_string();
+                let ctx = match (self.contexts)(&app_id) {
                     Ok(ctx) => ctx,
                     Err(error) => {
                         tracing::warn!(
                             error = %error,
-                            tenant_id = %tenant_id,
-                            "due entry dropped: no service context for its tenant"
+                            app_id = %app_id,
+                            "due entry dropped: no service context for its app"
                         );
                         return;
                     }
                 };
                 if let Err(error) = self.router.handle_notify_due(&ctx, entry).await {
-                    tracing::warn!(error = %error, tenant_id = %tenant_id, "due entry not delivered");
+                    tracing::warn!(error = %error, app_id = %app_id, "due entry not delivered");
                 }
             })
             .await;

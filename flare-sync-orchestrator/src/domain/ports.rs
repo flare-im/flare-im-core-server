@@ -361,14 +361,14 @@ impl BootstrapPageCache {
     /// 只返回"边界 ≤ 请求边界"的条目（超集规则）。
     pub fn get(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         user_id: &str,
         requested_updated_after_ms: i64,
     ) -> Option<std::sync::Arc<ConversationBootstrap>> {
         if self.ttl.is_zero() {
             return None;
         }
-        let key = (tenant_id.to_string(), user_id.to_string());
+        let key = (app_id.to_string(), user_id.to_string());
         let guard = self.lock_read();
         let entry = guard.get(&key)?;
         (entry.stored_at.elapsed() < self.ttl
@@ -378,7 +378,7 @@ impl BootstrapPageCache {
 
     pub fn put(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         user_id: &str,
         updated_after_ms: i64,
         resp: std::sync::Arc<ConversationBootstrap>,
@@ -386,7 +386,7 @@ impl BootstrapPageCache {
         if self.ttl.is_zero() {
             return;
         }
-        let key = (tenant_id.to_string(), user_id.to_string());
+        let key = (app_id.to_string(), user_id.to_string());
         let mut guard = self.lock_write();
         if guard.len() >= BOOTSTRAP_PAGE_CACHE_CAPACITY {
             // 先清过期；仍满则整体清空——微缓存是提示，宁可 miss 不可无界。

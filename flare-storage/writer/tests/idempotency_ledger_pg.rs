@@ -1,5 +1,5 @@
 //! 发送幂等账本的真库用例：`PostgresMessageStore` 在写消息的同一事务里认领
-//! `(tenant_id, sender_id, conversation_id, client_msg_id)`，以及按保留期分批删除。
+//! `(app_id, sender_id, conversation_id, client_msg_id)`，以及按保留期分批删除。
 //!
 //! - 单条路径：同一会话里带同一 client_msg_id 的第二条消息判为重复，不写消息行、不写写入台账；首条的重投
 //!   不算重复；同一发送者在另一会话复用 client_msg_id 照常写入；
@@ -24,7 +24,7 @@ use sqlx::PgPool;
 use sqlx::postgres::PgConnectOptions;
 
 const ENV_ADMIN_URL: &str = "FLARE_CORE_FUNCTIONAL_PG_ADMIN_URL";
-const TENANT: &str = "tenant-ledger";
+const APP: &str = "app-ledger";
 
 #[tokio::test]
 #[ignore = "requires explicit owned-test FLARE_CORE_FUNCTIONAL_PG_ADMIN_URL"]
@@ -74,7 +74,7 @@ async fn create_schema(pool: &PgPool) {
     let start = schema
         .find("CREATE TABLE message_idempotency_ledger (")
         .unwrap();
-    let end = schema.find("CREATE TABLE tenant_client_policy (").unwrap();
+    let end = schema.find("CREATE TABLE app_client_policy (").unwrap();
     sqlx::raw_sql(&schema[start..end])
         .execute(pool)
         .await
@@ -82,7 +82,7 @@ async fn create_schema(pool: &PgPool) {
 }
 
 fn ctx() -> Ctx {
-    Arc::new(Context::with_request_id("req-ledger").with_tenant_id(TENANT))
+    Arc::new(Context::with_request_id("req-ledger").with_app_id(APP))
 }
 
 fn message(server_id: &str, conversation_id: &str, client_msg_id: &str, seq: u64) -> Message {
@@ -92,7 +92,7 @@ fn message(server_id: &str, conversation_id: &str, client_msg_id: &str, seq: u64
         client_msg_id: client_msg_id.to_string(),
         sender_id: "alice".to_string(),
         conversation_seq: seq,
-        extra: [("tenant_id".to_string(), TENANT.to_string())]
+        extra: [("app_id".to_string(), APP.to_string())]
             .into_iter()
             .collect(),
         ..Message::default()
@@ -108,9 +108,9 @@ fn duplicate(server_id: &str, original_server_id: &str) -> LedgerDuplicate {
 
 async fn stored(pool: &PgPool, table: &str, server_id: &str) -> bool {
     sqlx::query_scalar::<_, i64>(&format!(
-        "SELECT count(*) FROM {table} WHERE tenant_id = $1 AND server_id = $2"
+        "SELECT count(*) FROM {table} WHERE app_id = $1 AND server_id = $2"
     ))
-    .bind(TENANT)
+    .bind(APP)
     .bind(server_id)
     .fetch_one(pool)
     .await
@@ -121,9 +121,9 @@ async fn stored(pool: &PgPool, table: &str, server_id: &str) -> bool {
 async fn ledger_owner(pool: &PgPool, conversation_id: &str, client_msg_id: &str) -> Option<String> {
     sqlx::query_scalar(
         "SELECT server_id FROM message_idempotency_ledger \
-         WHERE tenant_id = $1 AND sender_id = 'alice' AND conversation_id = $2 AND client_msg_id = $3",
+         WHERE app_id = $1 AND sender_id = 'alice' AND conversation_id = $2 AND client_msg_id = $3",
     )
-    .bind(TENANT)
+    .bind(APP)
     .bind(conversation_id)
     .bind(client_msg_id)
     .fetch_optional(pool)
@@ -154,18 +154,18 @@ async fn check(pool: PgPool) {
     assert!(stored(&pool, "messages", "srv-1").await);
     let archived: bool = sqlx::query_scalar(
         "SELECT write_state = 'archive_persisted' AND archive_persisted_at = created_at
-         FROM message_write_ledger WHERE tenant_id = $1 AND server_id = 'srv-1'",
+         FROM message_write_ledger WHERE app_id = $1 AND server_id = 'srv-1'",
     )
-    .bind(TENANT)
+    .bind(APP)
     .fetch_one(&pool)
     .await
     .unwrap();
     assert!(archived);
     sqlx::query(
         "UPDATE message_write_ledger SET write_state = 'ack_published'
-         WHERE tenant_id = $1 AND server_id = 'srv-1'",
+         WHERE app_id = $1 AND server_id = 'srv-1'",
     )
-    .bind(TENANT)
+    .bind(APP)
     .execute(&pool)
     .await
     .unwrap();
@@ -191,9 +191,9 @@ async fn check(pool: PgPool) {
     assert!(redelivered.duplicates.is_empty());
     assert_eq!(redelivered.already_archived, ["srv-1"]);
     let stage: String = sqlx::query_scalar(
-        "SELECT write_state FROM message_write_ledger WHERE tenant_id = $1 AND server_id = 'srv-1'",
+        "SELECT write_state FROM message_write_ledger WHERE app_id = $1 AND server_id = 'srv-1'",
     )
-    .bind(TENANT)
+    .bind(APP)
     .fetch_one(&pool)
     .await
     .unwrap();
@@ -263,10 +263,10 @@ async fn check(pool: PgPool) {
     );
     assert!(!stored(&pool, "messages", "cross-retry").await);
     let archived: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM message_write_ledger WHERE tenant_id = $1 AND server_id LIKE 'cross-%'
+        "SELECT count(*) FROM message_write_ledger WHERE app_id = $1 AND server_id LIKE 'cross-%'
          AND write_state = 'archive_persisted' AND archive_persisted_at = created_at",
     )
-    .bind(TENANT)
+    .bind(APP)
     .fetch_one(&pool)
     .await
     .unwrap();
@@ -327,11 +327,11 @@ async fn check(pool: PgPool) {
     // 保留期：入账 8 天前的行过期，删除至多 limit 行，新行保留。
     sqlx::query(
         "INSERT INTO message_idempotency_ledger \
-         (tenant_id, sender_id, client_msg_id, conversation_id, server_id, conversation_seq, durability, created_at) \
+         (app_id, sender_id, client_msg_id, conversation_id, server_id, conversation_seq, durability, created_at) \
          SELECT $1, 'old-sender', 'cli-old', 'conv-old-' || n, 'srv-old-' || n, n, 4, now() - interval '8 days' \
          FROM generate_series(1, 3) AS n",
     )
-    .bind(TENANT)
+    .bind(APP)
     .execute(&pool)
     .await
     .expect("expired rows");

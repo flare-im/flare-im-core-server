@@ -1,4 +1,4 @@
-//! 踢设备、踢租户与身份吊销的鉴权。
+//! 踢设备、踢应用与身份吊销的鉴权。
 
 use super::*;
 
@@ -11,7 +11,7 @@ pub(super) fn kick_device_req(user: &str, device: &str) -> KickDeviceRequest {
 }
 
 #[tokio::test]
-pub(super) async fn kick_device_accepts_the_staff_kick_permission_within_the_signed_tenant() {
+pub(super) async fn kick_device_accepts_the_staff_kick_permission_within_the_signed_app() {
     let repo = seeded();
     let online = handler(repo.clone(), true);
     assert_eq!(
@@ -29,7 +29,7 @@ pub(super) async fn kick_device_accepts_the_staff_kick_permission_within_the_sig
                 .handle_kick_device(signed(
                     kick_device_req("u1", "a1"),
                     subject,
-                    "tenant-a",
+                    "app-a",
                     "control",
                     CORE_PROJECTION_AUDIENCE,
                 ))
@@ -43,49 +43,49 @@ pub(super) async fn kick_device_accepts_the_staff_kick_permission_within_the_sig
     // 只读码不能踢。
     assert_eq!(
         online
-            .handle_kick_device(staff(kick_device_req("u1", "a1"), "tenant-a", USERS_READ))
+            .handle_kick_device(staff(kick_device_req("u1", "a1"), "app-a", USERS_READ))
             .await
             .unwrap_err()
             .code(),
         Code::PermissionDenied
     );
 
-    // 跨租户：b9 只在 tenant-b，tenant-a 的员工踢不到，会话原样保留。
+    // 跨应用：b9 只在 app-b，app-a 的员工踢不到，会话原样保留。
     assert!(
         online
-            .handle_kick_device(staff(kick_device_req("u9", "b9"), "tenant-a", USERS_KICK))
+            .handle_kick_device(staff(kick_device_req("u9", "b9"), "app-a", USERS_KICK))
             .await
             .is_err()
     );
-    assert_eq!(repo.devices("tenant-b", "u9"), vec!["b9"]);
+    assert_eq!(repo.devices("app-b", "u9"), vec!["b9"]);
 
     assert!(
         online
-            .handle_kick_device(staff(kick_device_req("u1", "a1"), "tenant-a", USERS_KICK))
+            .handle_kick_device(staff(kick_device_req("u1", "a1"), "app-a", USERS_KICK))
             .await
             .unwrap()
             .into_inner()
             .success
     );
-    assert!(repo.devices("tenant-a", "u1").is_empty());
-    assert_eq!(repo.devices("tenant-b", "u1"), vec!["b1", "b2"]);
+    assert!(repo.devices("app-a", "u1").is_empty());
+    assert_eq!(repo.devices("app-b", "u1"), vec!["b1", "b2"]);
 }
 
-pub(super) fn kick_tenant_req(tenant: &str) -> KickTenantRequest {
-    KickTenantRequest {
-        tenant_id: tenant.to_string(),
+pub(super) fn kick_app_req(app: &str) -> KickAppRequest {
+    KickAppRequest {
+        app_id: app.to_string(),
         reason: "admin".to_string(),
-        expected_tenant_version: None,
+        expected_app_version: None,
     }
 }
 
 #[tokio::test]
-pub(super) async fn kick_tenant_takes_the_staff_kick_code_or_the_scheduler_assertion() {
+pub(super) async fn kick_app_takes_the_staff_kick_code_or_the_scheduler_assertion() {
     let repo = seeded();
     let online = handler(repo.clone(), true);
     assert_eq!(
         online
-            .handle_kick_tenant(Request::new(kick_tenant_req("tenant-a")))
+            .handle_kick_app(Request::new(kick_app_req("app-a")))
             .await
             .unwrap_err()
             .code(),
@@ -99,10 +99,10 @@ pub(super) async fn kick_tenant_takes_the_staff_kick_code_or_the_scheduler_asser
     ] {
         assert_eq!(
             online
-                .handle_kick_tenant(signed(
-                    kick_tenant_req("tenant-a"),
+                .handle_kick_app(signed(
+                    kick_app_req("app-a"),
                     subject,
-                    "tenant-a",
+                    "app-a",
                     token_use,
                     aud,
                 ))
@@ -113,13 +113,13 @@ pub(super) async fn kick_tenant_takes_the_staff_kick_code_or_the_scheduler_asser
             "{subject}/{token_use}/{aud}"
         );
     }
-    // 投影 worker 不能踢租户。
+    // 投影 worker 不能踢应用。
     assert_eq!(
         online
-            .handle_kick_tenant(signed(
-                kick_tenant_req("tenant-a"),
+            .handle_kick_app(signed(
+                kick_app_req("app-a"),
                 PROJECTION_WORKER_SUBJECT,
-                "tenant-a",
+                "app-a",
                 "control",
                 CORE_PROJECTION_AUDIENCE,
             ))
@@ -128,10 +128,10 @@ pub(super) async fn kick_tenant_takes_the_staff_kick_code_or_the_scheduler_asser
             .code(),
         Code::PermissionDenied
     );
-    // Staff 分支：踢设备的码不够；签名租户与请求租户不一致也拒绝。
+    // Staff 分支：踢设备的码不够；签名应用与请求应用不一致也拒绝。
     assert_eq!(
         online
-            .handle_kick_tenant(staff(kick_tenant_req("tenant-a"), "tenant-a", USERS_KICK))
+            .handle_kick_app(staff(kick_app_req("app-a"), "app-a", USERS_KICK))
             .await
             .unwrap_err()
             .code(),
@@ -139,48 +139,48 @@ pub(super) async fn kick_tenant_takes_the_staff_kick_code_or_the_scheduler_asser
     );
     assert_eq!(
         online
-            .handle_kick_tenant(staff(kick_tenant_req("tenant-b"), "tenant-a", TENANT_KICK))
+            .handle_kick_app(staff(kick_app_req("app-b"), "app-a", APP_KICK))
             .await
             .unwrap_err()
             .code(),
         Code::PermissionDenied
     );
-    assert_eq!(repo.devices("tenant-b", "u1"), vec!["b1", "b2"]);
+    assert_eq!(repo.devices("app-b", "u1"), vec!["b1", "b2"]);
 
     let kicked = online
-        .handle_kick_tenant(staff(kick_tenant_req("tenant-a"), "tenant-a", TENANT_KICK))
+        .handle_kick_app(staff(kick_app_req("app-a"), "app-a", APP_KICK))
         .await
         .unwrap()
         .into_inner()
         .kicked;
     assert_eq!(kicked, 1);
-    assert!(repo.devices("tenant-a", "u1").is_empty());
-    assert_eq!(repo.devices("tenant-b", "u9"), vec!["b9"]);
+    assert!(repo.devices("app-a", "u1").is_empty());
+    assert_eq!(repo.devices("app-b", "u9"), vec!["b9"]);
 
     // Scheduler cannot issue an unconditional kick, even with a valid assertion.
     let denied = online
-        .handle_kick_tenant(signed(
-            kick_tenant_req("tenant-b"),
+        .handle_kick_app(signed(
+            kick_app_req("app-b"),
             SCHEDULER_SUBJECT,
-            "tenant-b",
+            "app-b",
             "control",
             CORE_PROJECTION_AUDIENCE,
         ))
         .await
         .unwrap_err();
     assert_eq!(denied.code(), Code::InvalidArgument);
-    assert_eq!(repo.devices("tenant-b", "u1"), vec!["b1", "b2"]);
+    assert_eq!(repo.devices("app-b", "u1"), vec!["b1", "b2"]);
     assert!(
         repo.kicked
             .lock()
             .unwrap()
             .iter()
-            .all(|(tenant, _)| tenant == "tenant-a" || tenant == "tenant-b")
+            .all(|(app, _)| app == "app-a" || app == "app-b")
     );
 }
 
 #[tokio::test]
-pub(super) async fn identity_revocation_is_owner_only_and_uses_the_verified_tenant() {
+pub(super) async fn identity_revocation_is_owner_only_and_uses_the_verified_app() {
     use flare_grpc_proto::auth_revoke::RevokeIdentitySessionsRequest;
     let repo = seeded();
     let verifier = SignedContextVerifier::from_public_key(&pem(GATEWAY_KEY).1).unwrap();
@@ -237,7 +237,7 @@ pub(super) async fn identity_revocation_is_owner_only_and_uses_the_verified_tena
                     kind,
                     actor,
                     roles,
-                    "tenant-a",
+                    "app-a",
                     input.clone()
                 ))
                 .await
@@ -250,7 +250,7 @@ pub(super) async fn identity_revocation_is_owner_only_and_uses_the_verified_tena
             SignedActorType::Service,
             INTEGRATION,
             vec!["identity.revoke".into()],
-            "tenant-b",
+            "app-b",
             input.clone(),
         ))
         .await
@@ -259,7 +259,7 @@ pub(super) async fn identity_revocation_is_owner_only_and_uses_the_verified_tena
     assert_eq!(result.kicked, 1);
     assert_eq!(
         repo.kicked.lock().unwrap().as_slice(),
-        &[("tenant-b".into(), "u1".into())]
+        &[("app-b".into(), "u1".into())]
     );
     let mut malformed = input;
     malformed.session_ids.push("untrusted-session".into());
@@ -269,7 +269,7 @@ pub(super) async fn identity_revocation_is_owner_only_and_uses_the_verified_tena
                 SignedActorType::Service,
                 INTEGRATION,
                 vec!["identity.revoke".into()],
-                "tenant-a",
+                "app-a",
                 malformed
             ))
             .await
@@ -292,7 +292,7 @@ pub(super) async fn login_rejects_unbound_or_tampered_identity_sid_metadata() {
         (Some(sid.as_str()), None),
     ] {
         let identity =
-            SignedContextIdentity::new(SignedActorType::User, "u1", "tenant-a", "physical-owned")
+            SignedContextIdentity::new(SignedActorType::User, "u1", "app-a", "physical-owned")
                 .with_credential_id("signaling-gateway");
         let identity = if let Some(sid) = claim {
             identity.with_session_id(sid)

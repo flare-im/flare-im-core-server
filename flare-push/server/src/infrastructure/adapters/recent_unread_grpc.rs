@@ -96,7 +96,7 @@ impl RecentConversationRepository for ConversationRecentUnread {
         limit: usize,
     ) -> Result<Vec<RecentConversation>, FlareError> {
         let mut client = self.client().await?;
-        // 租户不在请求体里：会话服务只认签名上下文里的租户。
+        // 应用不在请求体里：会话服务只认签名上下文里的应用。
         let request = request_with_context(
             ListRecentUnreadConversationsRequest {
                 user_id: user_id.to_string(),

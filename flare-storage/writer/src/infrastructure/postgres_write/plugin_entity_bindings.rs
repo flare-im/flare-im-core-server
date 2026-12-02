@@ -1,13 +1,13 @@
 //! 插件实体绑定（`plugin_entity_bindings`）：插件卡片落库后按插件目录投影登记。
 //!
 //! 卡片是 APP_CARD `flare.plugin.message.v1`，`app_id` 是插件 ID，载荷是 [`PluginMessage`] 信封。
-//! 只有租户内已启用（未撤销、在有效期内）的插件、其 message-content 贡献声明了 `entityPath`、且载荷
-//! 在该路径上有合法实体 ID 时才登记，`(租户, 插件, 实体) → (会话, 服务端消息 ID)`。插件之后为这个实体
+//! 只有应用内已启用（未撤销、在有效期内）的插件、其 message-content 贡献声明了 `entityPath`、且载荷
+//! 在该路径上有合法实体 ID 时才登记，`(应用, 插件, 实体) → (会话, 服务端消息 ID)`。插件之后为这个实体
 //! 发布的共享状态只投到这里登记过的消息。
 //!
 //! 投影是控制面推给 Capability 的 `plugin_authorization_snapshots`（同一个 Core 库），这里只读。投影
 //! 只按摘要指向 manifest，正文在注册表 `plugin_versions`：每个摘要在进程内只读取、解析一次。规则按
-//! (租户, 投影版本) 缓存；每批插件卡片只多一次按主键读版本号，版本变了才重读整份投影。不是插件卡片的
+//! (应用, 投影版本) 缓存；每批插件卡片只多一次按主键读版本号，版本变了才重读整份投影。不是插件卡片的
 //! 消息不碰数据库。
 
 use std::collections::HashMap;
@@ -30,8 +30,8 @@ use crate::domain::aggregate::Message;
 
 /// APP_CARD `card_type` of a plugin card.
 pub const PLUGIN_MESSAGE_CARD_TYPE: &str = "flare.plugin.message.v1";
-/// Tenants whose rules are kept; the cache starts over when it is full.
-const MAX_CACHED_TENANTS: usize = 1024;
+/// Apps whose rules are kept; the cache starts over when it is full.
+const MAX_CACHED_APPS: usize = 1024;
 
 /// One binding a stored card asks for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -192,12 +192,12 @@ impl PostgresPluginEntityBindings {
         Ok(found)
     }
 
-    /// The rules of the tenant's current, unexpired projection; `None` without one.
-    async fn rules(&self, tenant_id: &str, now_ms: i64) -> Result<Option<Arc<EntityRules>>> {
+    /// The rules of the app's current, unexpired projection; `None` without one.
+    async fn rules(&self, app_id: &str, now_ms: i64) -> Result<Option<Arc<EntityRules>>> {
         let version: Option<i64> = sqlx::query_scalar(
             "SELECT version FROM plugin_authorization_snapshots WHERE app_id = $1 AND valid_until_ms > $2",
         )
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(now_ms)
         .fetch_optional(&self.pool)
         .await
@@ -209,7 +209,7 @@ impl PostgresPluginEntityBindings {
             .rules
             .lock()
             .ok()
-            .and_then(|rules| rules.get(tenant_id).cloned())
+            .and_then(|rules| rules.get(app_id).cloned())
             && cached.version == version as u64
             && cached.valid_until_ms > now_ms
         {
@@ -218,7 +218,7 @@ impl PostgresPluginEntityBindings {
         let snapshot: Option<serde_json::Value> = sqlx::query_scalar(
             "SELECT snapshot FROM plugin_authorization_snapshots WHERE app_id = $1 AND version = $2",
         )
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(version)
         .fetch_optional(&self.pool)
         .await
@@ -230,7 +230,7 @@ impl PostgresPluginEntityBindings {
             Ok(projection) if projection.validate(now_ms).is_ok() => projection,
             _ => {
                 warn!(
-                    tenant_id,
+                    app_id,
                     version, "stored plugin projection is invalid; plugin cards stay unbound"
                 );
                 return Ok(None);
@@ -243,10 +243,10 @@ impl PostgresPluginEntityBindings {
             now_ms,
         ));
         if let Ok(mut cache) = self.rules.lock() {
-            if cache.len() >= MAX_CACHED_TENANTS && !cache.contains_key(tenant_id) {
+            if cache.len() >= MAX_CACHED_APPS && !cache.contains_key(app_id) {
                 cache.clear();
             }
-            cache.insert(tenant_id.to_owned(), rules.clone());
+            cache.insert(app_id.to_owned(), rules.clone());
         }
         Ok(Some(rules))
     }
@@ -254,23 +254,23 @@ impl PostgresPluginEntityBindings {
     /// One binding per entity for now: a card is bound only when its entity has no binding yet. A
     /// copy of a card posted elsewhere (forwarded or forged) therefore never receives the entity's
     /// state, and a redelivered card finds its own row. The table keeps one-to-many for later.
-    async fn insert(&self, tenant_id: &str, bindings: &[EntityBinding]) -> Result<usize> {
+    async fn insert(&self, app_id: &str, bindings: &[EntityBinding]) -> Result<usize> {
         let mut inserted = 0;
         for binding in bindings {
             let done = sqlx::query(
                 r#"
                 INSERT INTO plugin_entity_bindings (
-                    tenant_id, plugin_id, entity, server_msg_id, conversation_id, contribution_id
+                    app_id, plugin_id, entity, server_msg_id, conversation_id, contribution_id
                 )
                 SELECT $1, $2, $3, $4, $5, $6
                 WHERE NOT EXISTS (
                     SELECT 1 FROM plugin_entity_bindings
-                    WHERE tenant_id = $1 AND plugin_id = $2 AND entity = $3
+                    WHERE app_id = $1 AND plugin_id = $2 AND entity = $3
                 )
                 ON CONFLICT DO NOTHING
                 "#,
             )
-            .bind(tenant_id)
+            .bind(app_id)
             .bind(&binding.plugin_id)
             .bind(&binding.entity)
             .bind(&binding.server_msg_id)
@@ -289,7 +289,7 @@ impl PluginEntityBindingRepository for PostgresPluginEntityBindings {
     fn register<'a>(
         &'a self,
         _ctx: &'a Ctx,
-        tenant_id: &'a str,
+        app_id: &'a str,
         messages: &'a [Message],
     ) -> Pin<Box<dyn Future<Output = Result<usize>> + Send + 'a>> {
         Box::pin(async move {
@@ -301,7 +301,7 @@ impl PluginEntityBindingRepository for PostgresPluginEntityBindings {
                 return Ok(0);
             }
             let now_ms = chrono::Utc::now().timestamp_millis();
-            let Some(rules) = self.rules(tenant_id, now_ms).await? else {
+            let Some(rules) = self.rules(app_id, now_ms).await? else {
                 return Ok(0);
             };
             let bindings: Vec<EntityBinding> = cards
@@ -311,7 +311,7 @@ impl PluginEntityBindingRepository for PostgresPluginEntityBindings {
             if bindings.is_empty() {
                 return Ok(0);
             }
-            self.insert(tenant_id, &bindings).await
+            self.insert(app_id, &bindings).await
         })
     }
 }
@@ -319,7 +319,7 @@ impl PluginEntityBindingRepository for PostgresPluginEntityBindings {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_im_core_capability_core::plugin::authorization::TenantPluginGrant;
+    use flare_im_core_capability_core::plugin::authorization::AppPluginGrant;
     use flare_im_core_capability_core::plugin::runtime::{
         ProjectedLifecycle, ProjectedPlugin, digest_bytes,
     };
@@ -333,7 +333,7 @@ mod tests {
 
     /// A projection of the poll, and the manifests its digests name.
     pub(crate) fn poll_projection(
-        tenant: &str,
+        app: &str,
         now: i64,
     ) -> (PluginProjection, HashMap<String, Arc<PluginManifest>>) {
         let manifest: serde_json::Value = serde_json::from_str(POLL_MANIFEST).unwrap();
@@ -342,15 +342,15 @@ mod tests {
         let parsed = Arc::new(PluginManifest::from_json(raw.as_bytes()).unwrap());
         let projection = PluginProjection {
             organization_id: Some("org-1".into()),
-            tenant_id: tenant.into(),
+            app_id: app.into(),
             version: 7,
             issued_at_ms: now,
             valid_until_ms: now + 300_000,
             plugins: vec![ProjectedPlugin {
-                grant: TenantPluginGrant {
+                grant: AppPluginGrant {
                     grant_id: "g-poll".into(),
                     revision: 1,
-                    tenant_id: tenant.into(),
+                    app_id: app.into(),
                     plugin_id: "example.poll".into(),
                     plugin_version: "0.2.0".into(),
                     manifest_digest: digest.clone(),

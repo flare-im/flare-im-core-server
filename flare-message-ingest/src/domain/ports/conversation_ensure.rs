@@ -14,7 +14,7 @@ pub trait ConversationEventPublisher: Send + Sync {
     fn publish_conversation_ensure<'a>(
         &'a self,
         conversation_id: &'a str,
-        tenant_id: &'a str,
+        app_id: &'a str,
         conversation_type: i32,
         business_type: &'a str,
         participants: Vec<String>,

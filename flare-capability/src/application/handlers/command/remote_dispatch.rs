@@ -9,7 +9,7 @@ use serde_json::Value;
 use crate::application::handlers::command::plugin_route_book::PluginRouteBook;
 use crate::domain::aggregate::capability::{
     CapabilityDispatchCommand, CapabilityDispatchResult, CapabilityError, Result,
-    VerifiedDispatchOrigin, require_dispatch_tenant,
+    VerifiedDispatchOrigin, require_dispatch_app,
 };
 use crate::domain::ports::capability::{
     CapabilityPolicyBackend, PluginCall, PluginInvocationPort, PluginRefusal, PluginReply,
@@ -56,7 +56,7 @@ enum Invoked {
 
 struct InvokedCall {
     result: CapabilityDispatchResult,
-    tenant: String,
+    app: String,
     /// The snapshot the call was authorized against, and the plugin's place in it.
     snapshot: Arc<flare_im_core_capability_core::plugin::runtime::PluginRuntimeSnapshot>,
     plugin: usize,
@@ -67,14 +67,14 @@ fn plugin_denied(code: &str, message: &str) -> CapabilityError {
     CapabilityError::plugin(code, message)
 }
 
-/// No projection serves `tenant`. Either nothing is installed, or the control plane stopped
+/// No projection serves `app`. Either nothing is installed, or the control plane stopped
 /// renewing the projection for a while (the platform stalled or restarted): the plugins are
 /// still installed, so that is a temporary outage the client may retry, never "not installed".
 async fn no_projection(
     reader: &dyn crate::domain::read_repo::PluginAuthorizationReader,
-    tenant: &str,
+    app: &str,
 ) -> CapabilityError {
-    match reader.plugin_projection_lapsed(tenant).await {
+    match reader.plugin_projection_lapsed(app).await {
         Ok(false) => plugin_denied(
             flare_im_core_service_kit::plugin_platform::PLUGIN_NOT_INSTALLED,
             "no plugin is installed for this application",
@@ -110,15 +110,15 @@ pub(crate) fn restricted_operations(
 }
 
 /// Where in `snapshot.plugins` the plugin is that a user may invoke `operation` of (plugin platform
-/// v2 §2): the plugin is enabled for the tenant (in the projection, not revoked, inside its lease),
+/// v2 §2): the plugin is enabled for the app (in the projection, not revoked, inside its lease),
 /// the operation is one of its user operations (neither an admin nor a lifecycle operation) and
 /// approved by the installation, no emergency switch stops it, and no feature the application
-/// closed or left unpublished gates it. The caller is the tenant's authenticated user (the verified dispatch origin). Every user of the tenant holds the
+/// closed or left unpublished gates it. The caller is the app's authenticated user (the verified dispatch origin). Every user of the app holds the
 /// permissions the installation approved: who may do what inside the plugin (members, roles) is
 /// the plugin's own rule, checked through the resource bridge. No per-user grant is read.
 async fn authorize_user_operation(
     snapshot: &flare_im_core_capability_core::plugin::runtime::PluginRuntimeSnapshot,
-    tenant: &str,
+    app: &str,
     user: &str,
     operation: &str,
     policy: &Arc<dyn CapabilityPolicyBackend>,
@@ -156,7 +156,7 @@ async fn authorize_user_operation(
         ));
     }
     policy
-        .ensure_not_suspended(tenant, operation)
+        .ensure_not_suspended(app, operation)
         .await
         .map_err(|error| match error {
             CapabilityError::PolicyDenied(_) => {
@@ -166,7 +166,7 @@ async fn authorize_user_operation(
         })?;
     projected
         .authorize(&PluginInvocation {
-            tenant_id: tenant,
+            app_id: app,
             actor_id: user,
             operation,
             actor_permissions: &projected.grant.approved_permissions,
@@ -195,7 +195,7 @@ async fn invoke_authorized(
     policy: &Arc<dyn CapabilityPolicyBackend>,
     timeout: Duration,
 ) -> Result<Invoked> {
-    let tenant = require_dispatch_tenant(req)?;
+    let app = require_dispatch_app(req)?;
     let user = req
         .user_id
         .as_deref()
@@ -210,24 +210,24 @@ async fn invoke_authorized(
         |_| CapabilityError::PolicyDenied("plugin authorization is unavailable or denied".into());
     ctx.get_data::<VerifiedDispatchOrigin>()
         .ok_or_else(|| denied(()))?
-        .require_user_binding(&tenant, user, request_id)
+        .require_user_binding(&app, user, request_id)
         .map_err(|_| denied(()))?;
     if req.capability_id == flare_im_core_capability_core::plugin::ui::UI_CATALOG_OPERATION {
         let descriptor = crate::application::handlers::query::catalog_selection::read_descriptor(
             req.payload.as_ref(),
             routes.catalog_selection.web_bundles(),
         )?;
-        return client_ui_catalog(&tenant, request_id, routes, policy, &descriptor)
+        return client_ui_catalog(&app, request_id, routes, policy, &descriptor)
             .await
             .map(Invoked::Answered);
     }
     let reader = routes.authorization.as_ref().ok_or_else(|| denied(()))?;
     let Some(snapshot) = reader
-        .plugin_snapshot(&tenant)
+        .plugin_snapshot(&app)
         .await
         .map_err(|_| denied(()))?
     else {
-        return Err(no_projection(reader.as_ref(), &tenant).await);
+        return Err(no_projection(reader.as_ref(), &app).await);
     };
     let now = chrono::Utc::now().timestamp_millis();
     snapshot.validate(now).map_err(|_| {
@@ -237,7 +237,7 @@ async fn invoke_authorized(
         )
     })?;
     let plugin =
-        authorize_user_operation(&snapshot, &tenant, user, &req.capability_id, policy, now).await?;
+        authorize_user_operation(&snapshot, &app, user, &req.capability_id, policy, now).await?;
     let projected = &snapshot.plugins[plugin];
     let manifest = projected.manifest();
     let operation = manifest
@@ -245,9 +245,9 @@ async fn invoke_authorized(
         .ok_or_else(|| denied(()))?;
     let timeout = timeout.min(Duration::from_millis(u64::from(operation.timeout_ms)));
     let input = req.payload.as_ref().unwrap_or(&Value::Null);
-    card_binding_guard(routes, &tenant, manifest, req, input).await?;
+    card_binding_guard(routes, &app, manifest, req, input).await?;
     let claims = PluginCallClaims {
-        tenant_id: tenant.clone(),
+        app_id: app.clone(),
         plugin_id: projected.grant.plugin_id.clone(),
         plugin_version: projected.grant.plugin_version.clone(),
         manifest_digest: projected.grant.manifest_digest.clone(),
@@ -292,7 +292,7 @@ async fn invoke_authorized(
         .contains(&HostCapability::EntityStatePublish);
     Ok(Invoked::Plugin(Box::new(InvokedCall {
         result,
-        tenant,
+        app,
         snapshot,
         plugin,
         declares_publish,
@@ -308,7 +308,7 @@ async fn complete_call(
 ) -> Result<CapabilityDispatchResult> {
     let InvokedCall {
         mut result,
-        tenant,
+        app,
         snapshot,
         plugin,
         declares_publish,
@@ -334,7 +334,7 @@ async fn complete_call(
         result.data = poster
             .post_result(
                 super::plugin_card::CardPostCall {
-                    tenant_id: &tenant,
+                    app_id: &app,
                     user_id: req.user_id.as_deref().unwrap_or_default(),
                     conversation_id: req.conversation_id.as_deref(),
                     request_id: req.request_id.as_deref().unwrap_or_default(),
@@ -347,7 +347,7 @@ async fn complete_call(
     }
     publish_call_result(
         routes,
-        &tenant,
+        &app,
         &manifest.plugin_id,
         req.conversation_id.as_deref(),
         declares_publish,
@@ -374,7 +374,7 @@ async fn complete_call(
 /// without bindings it refuses.
 async fn card_binding_guard(
     routes: &PluginRouteBook,
-    tenant: &str,
+    app: &str,
     manifest: &flare_im_core_capability_core::plugin::PluginManifest,
     req: &CapabilityDispatchCommand,
     input: &Value,
@@ -399,7 +399,7 @@ async fn card_binding_guard(
         return Err(unbound());
     };
     let binding = store
-        .binding_by_message(tenant, message_id)
+        .binding_by_message(app, message_id)
         .await
         .map_err(|_| CapabilityError::System("plugin entity bindings unavailable".into()))?
         .filter(|binding| binding.plugin_id == manifest.plugin_id)
@@ -435,7 +435,7 @@ async fn card_binding_guard(
 /// changes the call result; problems are logged and counted.
 fn publish_call_result(
     routes: &PluginRouteBook,
-    tenant: &str,
+    app: &str,
     plugin_id: &str,
     conversation_id: Option<&str>,
     declares_publish: bool,
@@ -453,7 +453,7 @@ fn publish_call_result(
                     .record(PublishSource::Invocation, "invalid");
             }
             tracing::warn!(
-                tenant,
+                app,
                 plugin_id,
                 "plugin returned a malformed sharedState; not published"
             );
@@ -461,30 +461,30 @@ fn publish_call_result(
         }
     };
     let Some(publisher) = routes.state_publisher.clone() else {
-        tracing::debug!(tenant, plugin_id, entity = %state.entity, "plugin shared state publishing is not configured");
+        tracing::debug!(app, plugin_id, entity = %state.entity, "plugin shared state publishing is not configured");
         return;
     };
     if !declares_publish {
         publisher
             .metrics()
             .record(PublishSource::Invocation, "undeclared");
-        tracing::warn!(tenant, plugin_id, entity = %state.entity, "operation does not declare im.plugin.entity_state.publish; sharedState not published");
+        tracing::warn!(app, plugin_id, entity = %state.entity, "operation does not declare im.plugin.entity_state.publish; sharedState not published");
         return;
     }
     let Some(conversation_id) = conversation_id.map(str::to_owned) else {
         publisher
             .metrics()
             .record(PublishSource::Invocation, "unbound");
-        tracing::debug!(tenant, plugin_id, entity = %state.entity, "call without a conversation; sharedState not published");
+        tracing::debug!(app, plugin_id, entity = %state.entity, "call without a conversation; sharedState not published");
         return;
     };
-    let (tenant, plugin_id) = (tenant.to_owned(), plugin_id.to_owned());
+    let (app, plugin_id) = (app.to_owned(), plugin_id.to_owned());
     tokio::spawn(async move {
         let entity = state.entity.clone();
         let version = state.version;
         if let Err(error) = publisher
             .submit(
-                &tenant,
+                &app,
                 &plugin_id,
                 PublishScope::Conversation(&conversation_id),
                 state,
@@ -492,7 +492,7 @@ fn publish_call_result(
             )
             .await
         {
-            tracing::warn!(%error, %tenant, %plugin_id, %conversation_id, %entity, version, "call result sharedState not published");
+            tracing::warn!(%error, %app, %plugin_id, %conversation_id, %entity, version, "call result sharedState not published");
         }
     });
 }
@@ -516,7 +516,7 @@ async fn invoke_once(
     timeout: Duration,
     ticket: &str,
 ) -> Result<CapabilityDispatchResult> {
-    let tenant_id = require_dispatch_tenant(req)?;
+    let app_id = require_dispatch_app(req)?;
     let user_id = req.user_id.clone().unwrap_or_default();
     let request_id = req
         .request_id
@@ -527,7 +527,7 @@ async fn invoke_once(
         .get_data::<VerifiedDispatchOrigin>()
         .ok_or_else(|| CapabilityError::PolicyDenied("verified dispatch origin required".into()))?;
     origin
-        .require_user_binding(&tenant_id, &user_id, &request_id)
+        .require_user_binding(&app_id, &user_id, &request_id)
         .map_err(|_| CapabilityError::PolicyDenied("dispatch identity mismatch".into()))?;
     call_plugin(
         invocation,
@@ -535,7 +535,7 @@ async fn invoke_once(
             grpc_authority: endpoint.grpc_authority,
             plugin_id: endpoint.plugin_id,
             operation: &req.capability_id,
-            tenant_id: &tenant_id,
+            app_id: &app_id,
             user_id: (!user_id.is_empty()).then_some(user_id.as_str()),
             request_id: &request_id,
             trace_id: ctx.trace_id(),
@@ -684,11 +684,11 @@ fn schema_has_command_identity(value: &Value) -> bool {
 
 /// Leased data from the local control projection; never from the marketplace.
 ///
-/// Every authenticated user of the tenant sees the same catalog: each enabled plugin with the user
+/// Every authenticated user of the app sees the same catalog: each enabled plugin with the user
 /// operations its installation approved (admin and lifecycle operations never reach clients) that
 /// no emergency switch stops and no closed feature gates, and the client contributions those
 /// operations keep, less the contributions a closed feature names. Plugins the
-/// tenant has but the viewer cannot use are listed in `unavailable` with the reason (disabled,
+/// app has but the viewer cannot use are listed in `unavailable` with the reason (disabled,
 /// not installed after a revocation, nothing offered), so a card of one
 /// says why it is inert. One plugin's problem never fails the catalog.
 ///
@@ -696,7 +696,7 @@ fn schema_has_command_identity(value: &Value) -> bool {
 /// an upgrade placeholder ([`crate::application::handlers::query::catalog_selection`]); the selection is cached per projection
 /// version and descriptor, the checks above run on every request.
 async fn client_ui_catalog(
-    tenant: &str,
+    app: &str,
     request_id: &str,
     routes: &PluginRouteBook,
     policy: &Arc<dyn CapabilityPolicyBackend>,
@@ -710,9 +710,9 @@ async fn client_ui_catalog(
     let descriptor_hash = descriptor.hash();
     metrics.record_descriptor(&descriptor_hash);
     let now = chrono::Utc::now().timestamp_millis();
-    let snapshot = catalog_snapshot(tenant, routes).await?;
+    let snapshot = catalog_snapshot(app, routes).await?;
     let mut result = UiCatalog {
-        tenant_id: tenant.into(),
+        app_id: app.into(),
         version: 0,
         valid_until_ms: now + 30000,
         plugins: vec![],
@@ -743,7 +743,7 @@ async fn client_ui_catalog(
         let selection =
             routes
                 .catalog_selection
-                .selection(tenant, &snapshot, descriptor, &descriptor_hash);
+                .selection(app, &snapshot, descriptor, &descriptor_hash);
         for projected in &snapshot.plugins {
             let grant = &projected.grant;
             if grant.revoked {
@@ -754,7 +754,7 @@ async fn client_ui_catalog(
                 note(&grant.plugin_id, UiUnavailableReason::Disabled);
                 continue;
             }
-            match catalog_plugin(tenant, policy, descriptor, projected, &selection).await {
+            match catalog_plugin(app, policy, descriptor, projected, &selection).await {
                 CatalogPluginEntry::Listed {
                     plugin,
                     transients,
@@ -798,23 +798,23 @@ async fn client_ui_catalog(
     ))
 }
 
-/// The tenant's plugin projection for the catalog, or `None` when routing has no authorization
-/// reader or the tenant has no projection.
+/// The app's plugin projection for the catalog, or `None` when routing has no authorization
+/// reader or the app has no projection.
 async fn catalog_snapshot(
-    tenant: &str,
+    app: &str,
     routes: &PluginRouteBook,
 ) -> Result<Option<Arc<flare_im_core_capability_core::plugin::runtime::PluginRuntimeSnapshot>>> {
     let Some(reader) = &routes.authorization else {
         return Ok(None);
     };
     let snapshot = reader
-        .plugin_snapshot(tenant)
+        .plugin_snapshot(app)
         .await
         .map_err(|_| CapabilityError::PolicyDenied("plugin catalog unavailable".into()))?;
     // An empty catalog would read as "nothing installed" on every client.
     if snapshot.is_none()
         && reader
-            .plugin_projection_lapsed(tenant)
+            .plugin_projection_lapsed(app)
             .await
             .unwrap_or(true)
     {
@@ -837,7 +837,7 @@ enum CatalogPluginEntry {
 }
 
 async fn catalog_plugin(
-    tenant: &str,
+    app: &str,
     policy: &Arc<dyn CapabilityPolicyBackend>,
     descriptor: &flare_im_core_capability_core::plugin::ui::ClientUiDescriptor,
     projected: &flare_im_core_capability_core::plugin::runtime::ResolvedPlugin,
@@ -847,7 +847,7 @@ async fn catalog_plugin(
     use flare_im_core_capability_core::plugin::ui::{ClientPlugin, UiUnavailableReason};
     let grant = &projected.grant;
     let manifest = projected.manifest();
-    let (operations, permissions, stopped) = user_operations(tenant, policy, projected).await;
+    let (operations, permissions, stopped) = user_operations(app, policy, projected).await;
     let query_operations =
         operations_where(manifest, &operations, |op| op.mode == OperationMode::Query);
     let transients = operations_where(manifest, &operations, |op| {
@@ -890,7 +890,7 @@ async fn catalog_plugin(
 /// emergency switch. Also the permissions those operations hold, and whether anything was
 /// stopped (a closed contribution counts).
 async fn user_operations(
-    tenant: &str,
+    app: &str,
     policy: &Arc<dyn CapabilityPolicyBackend>,
     projected: &flare_im_core_capability_core::plugin::runtime::ResolvedPlugin,
 ) -> (
@@ -918,7 +918,7 @@ async fn user_operations(
         }
         if closed.operations.contains(&operation)
             || policy
-                .ensure_not_suspended(tenant, &operation)
+                .ensure_not_suspended(app, &operation)
                 .await
                 .is_err()
         {

@@ -30,10 +30,10 @@ port = 50051
 # FLARE_CORE_ADMIN_GATEWAY_GRPC_PUSH_PROXY_SERVICE_URL（推送决策链 /users/{user_id}/push-traces；api-gateway 不读，
 #   它拨 Push Proxy 用自己的 FLARE_CORE_API_GATEWAY_GRPC_PUSH_PROXY_URL）
 # FLARE_CORE_ADMIN_GATEWAY_GRPC_CAPABILITY_SERVICE_URL（仅 Admin Gateway 的可选下游；设为空串即不连接，
-#   此时 /tenant/runtime、/capabilities/{catalog,tenant}、/plugins/**、/hooks/** 回 503
+#   此时 /app/runtime、/capabilities/{catalog,app}、/plugins/**、/hooks/** 回 503
 #   ADMIN_CAPABILITY_DISABLED）
 # 以及各自 FLARE_CORE_ADMIN_GATEWAY_*_STATIC_FALLBACK。
-# 管理接口（会话与成员、在线设备、踢线、租户运行时、能力目录与开关、插件、Hook 治理）只依赖
+# 管理接口（会话与成员、在线设备、踢线、应用运行时、能力目录与开关、插件、Hook 治理）只依赖
 # 其中的 CONVERSATION、ONLINE、CAPABILITY 三个下游，路由表见 docs/admin-api.md。
 # 显式 static 注册模式（FLARE_CORE_REGISTRY_MODE=static，单容器 Core）不做服务发现：
 # release/supervise-core.toml 把这 6 个 *_SERVICE_URL 直接设成同一 Core 容器内的固定地址；

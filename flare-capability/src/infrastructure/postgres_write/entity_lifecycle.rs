@@ -29,7 +29,7 @@ impl PostgresEntityLifecycleOutbox {
     /// Fails when the table or its `unconfirmed` column is absent (database not initialised from initial/schema.sql).
     pub async fn check_schema(&self) -> Result<()> {
         sqlx::query(
-            "SELECT id, tenant_id, plugin_id, contribution_id, entity, reason, server_msg_id, status, \
+            "SELECT id, app_id, plugin_id, contribution_id, entity, reason, server_msg_id, status, \
              attempts, next_attempt_at, last_error, created_at, unconfirmed \
              FROM plugin_entity_lifecycle_outbox LIMIT 0",
         )
@@ -44,7 +44,7 @@ impl PostgresEntityLifecycleOutbox {
 impl EntityLifecycleOutbox for PostgresEntityLifecycleOutbox {
     async fn enqueue(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         plugin_id: &str,
         contribution_id: &str,
         entity: &str,
@@ -54,15 +54,15 @@ impl EntityLifecycleOutbox for PostgresEntityLifecycleOutbox {
         // A confirmed row replaces a pending unconfirmed one of the same entity: due at once.
         sqlx::query(
             "INSERT INTO plugin_entity_lifecycle_outbox AS o \
-             (tenant_id, plugin_id, contribution_id, entity, reason, server_msg_id) \
+             (app_id, plugin_id, contribution_id, entity, reason, server_msg_id) \
              VALUES ($1, $2, $3, $4, $5, $6) \
-             ON CONFLICT (tenant_id, plugin_id, entity, reason) DO UPDATE \
+             ON CONFLICT (app_id, plugin_id, entity, reason) DO UPDATE \
              SET unconfirmed = FALSE, \
                  next_attempt_at = LEAST(o.next_attempt_at, CURRENT_TIMESTAMP), \
                  updated_at = CURRENT_TIMESTAMP \
              WHERE o.unconfirmed AND o.status = 'pending'",
         )
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(plugin_id)
         .bind(contribution_id)
         .bind(entity)
@@ -76,7 +76,7 @@ impl EntityLifecycleOutbox for PostgresEntityLifecycleOutbox {
 
     async fn enqueue_unconfirmed(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         plugin_id: &str,
         contribution_id: &str,
         entity: &str,
@@ -84,12 +84,12 @@ impl EntityLifecycleOutbox for PostgresEntityLifecycleOutbox {
     ) -> Result<()> {
         sqlx::query(
             "INSERT INTO plugin_entity_lifecycle_outbox \
-             (tenant_id, plugin_id, contribution_id, entity, reason, unconfirmed, next_attempt_at) \
+             (app_id, plugin_id, contribution_id, entity, reason, unconfirmed, next_attempt_at) \
              VALUES ($1, $2, $3, $4, 'post_failed', TRUE, \
                      CURRENT_TIMESTAMP + ($5::bigint * INTERVAL '1 millisecond')) \
-             ON CONFLICT (tenant_id, plugin_id, entity, reason) DO NOTHING",
+             ON CONFLICT (app_id, plugin_id, entity, reason) DO NOTHING",
         )
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(plugin_id)
         .bind(contribution_id)
         .bind(entity)
@@ -100,14 +100,14 @@ impl EntityLifecycleOutbox for PostgresEntityLifecycleOutbox {
         Ok(())
     }
 
-    async fn post_failed(&self, tenant_id: &str, plugin_id: &str, entity: &str) -> Result<bool> {
+    async fn post_failed(&self, app_id: &str, plugin_id: &str, entity: &str) -> Result<bool> {
         // An unconfirmed row counts once the worker ended it (delivered after it found no card).
         let found: Option<i64> = sqlx::query_scalar(
             "SELECT id FROM plugin_entity_lifecycle_outbox \
-             WHERE tenant_id = $1 AND plugin_id = $2 AND entity = $3 AND reason = 'post_failed' \
+             WHERE app_id = $1 AND plugin_id = $2 AND entity = $3 AND reason = 'post_failed' \
                AND (NOT unconfirmed OR status <> 'pending')",
         )
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(plugin_id)
         .bind(entity)
         .fetch_optional(self.pool.as_ref())
@@ -145,7 +145,7 @@ impl EntityLifecycleOutbox for PostgresEntityLifecycleOutbox {
                 FOR UPDATE SKIP LOCKED
             ) due
             WHERE o.id = due.id
-            RETURNING o.id, o.tenant_id, o.plugin_id, o.contribution_id, o.entity, o.reason,
+            RETURNING o.id, o.app_id, o.plugin_id, o.contribution_id, o.entity, o.reason,
                       o.server_msg_id, o.attempts, o.unconfirmed,
                       (EXTRACT(EPOCH FROM o.created_at) * 1000)::bigint
             "#,
@@ -160,7 +160,7 @@ impl EntityLifecycleOutbox for PostgresEntityLifecycleOutbox {
             .map(
                 |(
                     id,
-                    tenant_id,
+                    app_id,
                     plugin_id,
                     contribution_id,
                     entity,
@@ -171,7 +171,7 @@ impl EntityLifecycleOutbox for PostgresEntityLifecycleOutbox {
                     created_at_ms,
                 )| LifecycleTask {
                     id,
-                    tenant_id,
+                    app_id,
                     plugin_id,
                     contribution_id,
                     entity,

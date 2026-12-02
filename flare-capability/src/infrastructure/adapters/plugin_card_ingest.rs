@@ -79,7 +79,7 @@ fn unavailable(error: impl std::fmt::Display) -> CardPostError {
 impl GrpcPluginCardDelivery {
     fn read<T>(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         user_id: &str,
         request_id: &str,
         body: T,
@@ -89,7 +89,7 @@ impl GrpcPluginCardDelivery {
             .sign(&SignedContextIdentity::new(
                 SignedActorType::User,
                 user_id,
-                tenant_id,
+                app_id,
                 request_id,
             ))
             .map_err(unavailable)?;
@@ -104,7 +104,7 @@ impl GrpcPluginCardDelivery {
 impl PluginCardDelivery for GrpcPluginCardDelivery {
     async fn route(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         user_id: &str,
         conversation_id: &str,
         request_id: &str,
@@ -120,7 +120,7 @@ impl PluginCardDelivery for GrpcPluginCardDelivery {
         let mut conversations = ConversationReadServiceClient::new(channel);
         let detail = conversations
             .get_conversation_detail(self.read(
-                tenant_id,
+                app_id,
                 user_id,
                 request_id,
                 GetConversationDetailRequest {
@@ -147,7 +147,7 @@ impl PluginCardDelivery for GrpcPluginCardDelivery {
                 let page = conversations
                     .list_conversation_participants(
                         self.read(
-                            tenant_id,
+                            app_id,
                             user_id,
                             request_id,
                             ListConversationParticipantsRequest {
@@ -196,8 +196,8 @@ impl PluginCardDelivery for GrpcPluginCardDelivery {
         })
     }
 
-    async fn post(&self, tenant_id: &str, message: Message) -> Result<PostedCard, CardPostError> {
-        let request_id = card_post_request_id(tenant_id, &message)
+    async fn post(&self, app_id: &str, message: Message) -> Result<PostedCard, CardPostError> {
+        let request_id = card_post_request_id(app_id, &message)
             .ok_or_else(|| CardPostError::Refused("not a plugin card".into()))?;
         let token = self
             .post_signer
@@ -205,7 +205,7 @@ impl PluginCardDelivery for GrpcPluginCardDelivery {
                 &SignedContextIdentity::new(
                     SignedActorType::User,
                     &message.sender_id,
-                    tenant_id,
+                    app_id,
                     &request_id,
                 )
                 .with_roles(vec![CARD_POST_ROLE.into()]),
@@ -342,7 +342,7 @@ mod tests {
             read_signer: signer,
         };
         let route = delivery
-            .route("tenant-a", "alice", "1ADW0CVC4ESXQ0046R", "request-1")
+            .route("app-a", "alice", "1ADW0CVC4ESXQ0046R", "request-1")
             .await
             .expect("routed to the peer");
         assert_eq!(route.channel_id, "bob");

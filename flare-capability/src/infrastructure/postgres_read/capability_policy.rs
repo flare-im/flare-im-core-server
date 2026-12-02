@@ -4,11 +4,11 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use flare_im_core_contracts::tenant::normalize_tenant_id;
+use flare_im_core_contracts::app::normalize_app_id;
 use flare_im_server_runtime::error::AnyhowContext as _;
 use sqlx::PgPool;
 
-use crate::domain::aggregate::capability::{CapabilityError, Result, TenantCapabilitySwitch};
+use crate::domain::aggregate::capability::{CapabilityError, Result, AppCapabilitySwitch};
 use crate::domain::ports::capability::CapabilityPolicyBackend;
 
 /// 基于 PostgreSQL 的 [`CapabilityPolicyBackend`]
@@ -74,24 +74,24 @@ impl PostgresCapabilityPolicy {
         Ok(row.map(|r| r.0).unwrap_or(true))
     }
 
-    /// 取租户开关的**原值**：`None` = 从未安装，`Some(false)` = 装过但停用。
+    /// 取应用开关的**原值**：`None` = 从未安装，`Some(false)` = 装过但停用。
     ///
-    /// 与 `tenant_capability_disabled` 的区别正是这两者的区分 —— 后者把
-    /// 「没装」和「装了没停用」都当成「不禁止」，那是旧语义。租户模型必须
+    /// 与 `app_capability_disabled` 的区别正是这两者的区分 —— 后者把
+    /// 「没装」和「装了没停用」都当成「不禁止」，那是旧语义。应用模型必须
     /// 分得清，否则「安装」这个动作没有意义。
-    async fn tenant_capability_switch(
+    async fn app_capability_switch(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         capability_id: &str,
     ) -> Result<Option<bool>> {
-        let tenant_id = normalize_tenant_id(tenant_id);
+        let app_id = normalize_app_id(app_id);
         let row: Option<(bool,)> = sqlx::query_as(
             r#"
-            SELECT enabled FROM public.capability_tenant_switches
-            WHERE tenant_id = $1 AND capability_id = $2
+            SELECT enabled FROM public.capability_app_switches
+            WHERE app_id = $1 AND capability_id = $2
             "#,
         )
-        .bind(&tenant_id)
+        .bind(&app_id)
         .bind(capability_id)
         .fetch_optional(self.pool.as_ref())
         .await
@@ -99,19 +99,19 @@ impl PostgresCapabilityPolicy {
         Ok(row.map(|(enabled,)| enabled))
     }
 
-    /// Whether a tenant switch that is off covers `capability_id`: its own, or a `<prefix>.*`
+    /// Whether an app switch that is off covers `capability_id`: its own, or a `<prefix>.*`
     /// switch whose prefix (with the dot) starts it (see
     /// `CapabilityPolicyBackend::ensure_not_suspended`).
-    async fn tenant_capability_suspended(
+    async fn app_capability_suspended(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         capability_id: &str,
     ) -> Result<bool> {
-        let tenant_id = normalize_tenant_id(tenant_id);
+        let app_id = normalize_app_id(app_id);
         let row: Option<(i64,)> = sqlx::query_as(
             r#"
-            SELECT 1::bigint FROM public.capability_tenant_switches
-            WHERE tenant_id = $1 AND enabled = FALSE
+            SELECT 1::bigint FROM public.capability_app_switches
+            WHERE app_id = $1 AND enabled = FALSE
               AND (capability_id = $2
                    OR (right(capability_id, 2) = '.*'
                        AND char_length(capability_id) > 2
@@ -119,78 +119,78 @@ impl PostgresCapabilityPolicy {
             LIMIT 1
             "#,
         )
-        .bind(&tenant_id)
+        .bind(&app_id)
         .bind(capability_id)
         .fetch_optional(self.pool.as_ref())
         .await
-        .map_err(|e| CapabilityError::System(format!("capability tenant switch: {e}")))?;
+        .map_err(|e| CapabilityError::System(format!("capability app switch: {e}")))?;
         Ok(row.is_some())
     }
 }
 
 #[async_trait]
 impl CapabilityPolicyBackend for PostgresCapabilityPolicy {
-    async fn ensure_tenant_capability_enabled(
+    async fn ensure_app_capability_enabled(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         capability_id: &str,
     ) -> Result<()> {
-        let tenant_id = normalize_tenant_id(tenant_id);
+        let app_id = normalize_app_id(app_id);
         if !self.load_global_enabled().await? {
             return Err(CapabilityError::PolicyDenied(
                 "global capability switch is disabled".into(),
             ));
         }
         match self
-            .tenant_capability_switch(&tenant_id, capability_id)
+            .app_capability_switch(&app_id, capability_id)
             .await?
         {
             Some(true) => Ok(()),
             Some(false) => Err(CapabilityError::PolicyDenied(format!(
-                "capability {capability_id} is disabled for tenant {tenant_id}"
+                "capability {capability_id} is disabled for app {app_id}"
             ))),
             None => Err(CapabilityError::PolicyDenied(format!(
-                "capability {capability_id} is not installed for tenant {tenant_id}"
+                "capability {capability_id} is not installed for app {app_id}"
             ))),
         }
     }
 
-    async fn ensure_not_suspended(&self, tenant_id: &str, capability_id: &str) -> Result<()> {
-        let tenant_id = normalize_tenant_id(tenant_id);
+    async fn ensure_not_suspended(&self, app_id: &str, capability_id: &str) -> Result<()> {
+        let app_id = normalize_app_id(app_id);
         if !self.load_global_enabled().await? {
             return Err(CapabilityError::PolicyDenied(
                 "global capability switch is disabled".into(),
             ));
         }
         if self
-            .tenant_capability_suspended(&tenant_id, capability_id)
+            .app_capability_suspended(&app_id, capability_id)
             .await?
         {
             return Err(CapabilityError::PolicyDenied(format!(
-                "capability {capability_id} disabled for tenant {tenant_id}"
+                "capability {capability_id} disabled for app {app_id}"
             )));
         }
         Ok(())
     }
 
-    async fn set_tenant_capability(
+    async fn set_app_capability(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         capability_id: &str,
         enabled: bool,
     ) -> Result<()> {
-        let tenant_id = normalize_tenant_id(tenant_id);
+        let app_id = normalize_app_id(app_id);
         let mut tx = self.pool.begin().await.map_err(write_error)?;
         sqlx::query(
             r#"
-            INSERT INTO public.capability_tenant_switches (tenant_id, capability_id, enabled, updated_at)
+            INSERT INTO public.capability_app_switches (app_id, capability_id, enabled, updated_at)
             VALUES ($1, $2, $3, NOW())
-            ON CONFLICT (tenant_id, capability_id) DO UPDATE SET
+            ON CONFLICT (app_id, capability_id) DO UPDATE SET
                 enabled = EXCLUDED.enabled,
                 updated_at = NOW()
             "#,
         )
-        .bind(&tenant_id)
+        .bind(&app_id)
         .bind(capability_id)
         .bind(enabled)
         .execute(&mut *tx)
@@ -198,7 +198,7 @@ impl CapabilityPolicyBackend for PostgresCapabilityPolicy {
         .map_err(write_error)?;
         flare_im_core_service_kit::audit_effects::durable::record(
             &mut tx,
-            &tenant_id,
+            &app_id,
             "capability_switch",
             capability_id,
             if enabled { "enable" } else { "disable" },
@@ -209,25 +209,25 @@ impl CapabilityPolicyBackend for PostgresCapabilityPolicy {
         Ok(())
     }
 
-    async fn list_tenant_switches(&self, tenant_id: &str) -> Result<Vec<TenantCapabilitySwitch>> {
-        let tenant_id = normalize_tenant_id(tenant_id);
+    async fn list_app_switches(&self, app_id: &str) -> Result<Vec<AppCapabilitySwitch>> {
+        let app_id = normalize_app_id(app_id);
         let rows: Vec<(String, bool, DateTime<Utc>)> = sqlx::query_as(
             r#"
             SELECT capability_id, enabled, updated_at
-            FROM public.capability_tenant_switches
-            WHERE tenant_id = $1
+            FROM public.capability_app_switches
+            WHERE app_id = $1
             ORDER BY capability_id
             "#,
         )
-        .bind(&tenant_id)
+        .bind(&app_id)
         .fetch_all(self.pool.as_ref())
         .await
-        .map_err(|e| CapabilityError::System(format!("list_tenant_switches: {e}")))?;
+        .map_err(|e| CapabilityError::System(format!("list_app_switches: {e}")))?;
         Ok(rows
             .into_iter()
             .map(
-                |(capability_id, enabled, updated_at)| TenantCapabilitySwitch {
-                    tenant_id: tenant_id.clone(),
+                |(capability_id, enabled, updated_at)| AppCapabilitySwitch {
+                    app_id: app_id.clone(),
                     capability_id,
                     enabled,
                     updated_at: Some(updated_at),

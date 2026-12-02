@@ -16,11 +16,11 @@ use std::sync::Mutex;
 use std::time::Duration;
 use tokio::sync::Notify;
 
-const TENANT: &str = "race-tenant";
+const APP: &str = "race-app";
 const OWNER: &str = "race-owner";
 
 fn ctx() -> Context {
-    crate::application::handlers::command::media_service::isolation_tests::ctx(TENANT, OWNER)
+    crate::application::handlers::command::media_service::isolation_tests::ctx(APP, OWNER)
 }
 
 fn scope() -> MediaReferenceScope {
@@ -210,7 +210,7 @@ impl RaceDb {
     }
 
     async fn seed(&self, objects: &Objects, file_id: &str) {
-        let storage_path = format!("{TENANT}/{file_id}");
+        let storage_path = format!("{APP}/{file_id}");
         self.store
             .save_metadata(
                 &ctx(),
@@ -245,17 +245,17 @@ impl RaceDb {
     /// (metadata row present, reference rows) for one asset.
     async fn state(&self, file_id: &str) -> (bool, i64) {
         let asset: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM media_assets WHERE tenant_id = $1 AND file_id = $2",
+            "SELECT COUNT(*) FROM media_assets WHERE app_id = $1 AND file_id = $2",
         )
-        .bind(TENANT)
+        .bind(APP)
         .bind(file_id)
         .fetch_one(self.store.pool())
         .await
         .unwrap();
         let references: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM media_references WHERE tenant_id = $1 AND file_id = $2",
+            "SELECT COUNT(*) FROM media_references WHERE app_id = $1 AND file_id = $2",
         )
-        .bind(TENANT)
+        .bind(APP)
         .bind(file_id)
         .fetch_one(self.store.pool())
         .await
@@ -320,7 +320,7 @@ async fn assert_consistent(
         .keys
         .lock()
         .unwrap()
-        .contains(&format!("{TENANT}/{file_id}"));
+        .contains(&format!("{APP}/{file_id}"));
     if referenced {
         assert!(
             asset && references == 1 && object && reported_cleaned == 0,
@@ -425,7 +425,7 @@ async fn storage_failure_releases_the_claim_for_a_later_retry() {
         *objects.fail_delete.lock().unwrap() = true;
         assert!(service.cleanup_orphaned_assets(&ctx(), 10).await.is_err());
         assert_eq!(db.state("retry").await, (true, 0));
-        assert!(objects.keys.lock().unwrap().contains("race-tenant/retry"));
+        assert!(objects.keys.lock().unwrap().contains("race-app/retry"));
 
         *objects.fail_delete.lock().unwrap() = false;
         assert_eq!(

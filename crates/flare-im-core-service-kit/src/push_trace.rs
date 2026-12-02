@@ -252,14 +252,14 @@ impl PushTraceRecorder {
         self.inner.is_some()
     }
 
-    /// 记下一条。不阻塞、不失败：关掉时什么都不做，队列满了这一条丢掉并计数。租户、用户或键为空
+    /// 记下一条。不阻塞、不失败：关掉时什么都不做，队列满了这一条丢掉并计数。应用、用户或键为空
     /// 的记录无处可放，直接丢掉（不计数：那是调用方的缺陷，不是容量问题）。
-    pub fn record(&self, tenant_id: &str, user_id: &str, trace_key: &str, entry: PushTraceEntry) {
+    pub fn record(&self, app_id: &str, user_id: &str, trace_key: &str, entry: PushTraceEntry) {
         let Some(inner) = self.inner.as_ref() else {
             return;
         };
-        let (tenant_id, user_id, trace_key) = (tenant_id.trim(), user_id.trim(), trace_key.trim());
-        if tenant_id.is_empty() || user_id.is_empty() || trace_key.is_empty() {
+        let (app_id, user_id, trace_key) = (app_id.trim(), user_id.trim(), trace_key.trim());
+        if app_id.is_empty() || user_id.is_empty() || trace_key.is_empty() {
             return;
         }
         let json = entry.encode();
@@ -267,8 +267,8 @@ impl PushTraceRecorder {
             return;
         }
         let item = TraceItem {
-            list_key: trace_list_key(tenant_id, user_id, trace_key),
-            index_key: trace_index_key(tenant_id, user_id),
+            list_key: trace_list_key(app_id, user_id, trace_key),
+            index_key: trace_index_key(app_id, user_id),
             trace_key: trace_key.to_string(),
             at_ms: entry.at_ms,
             json,

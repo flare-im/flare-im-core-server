@@ -1,5 +1,5 @@
 //! Hook **Query** 编排：执行统计与执行记录经领域读端口 [`HookExecutionRepository`] 读
-//! `hook_executions`（按租户与 Hook 限定，计数按采样权重加权）。
+//! `hook_executions`（按应用与 Hook 限定，计数按采样权重加权）。
 
 use std::sync::Arc;
 
@@ -21,7 +21,7 @@ impl HookQueryHandler {
         Self { repository }
     }
 
-    /// 一个租户的一条 Hook 在一段时间里的执行统计。
+    /// 一个应用的一条 Hook 在一段时间里的执行统计。
     pub async fn statistics(
         &self,
         scope: &HookExecutionScope,
@@ -30,7 +30,7 @@ impl HookQueryHandler {
         self.repository.statistics(scope, range).await
     }
 
-    /// 一个租户的一条 Hook 的执行记录，从新到旧。
+    /// 一个应用的一条 Hook 的执行记录，从新到旧。
     pub async fn executions(
         &self,
         filter: &HookExecutionFilter,

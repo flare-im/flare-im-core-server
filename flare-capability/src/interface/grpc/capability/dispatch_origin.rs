@@ -27,7 +27,7 @@ pub(crate) fn verify_dispatch_origin(
         .map_err(|_| Status::unauthenticated("invalid signed dispatch context"))?;
     Ok(VerifiedDispatchOrigin::new(
         claims.actor_type == SignedActorType::User,
-        claims.tenant_id,
+        claims.app_id,
         claims.actor_id,
         claims.request_id,
         claims.roles,
@@ -38,12 +38,12 @@ pub(crate) fn verify_dispatch_origin(
 /// otherwise.
 pub(crate) fn require_user_binding(
     origin: &VerifiedDispatchOrigin,
-    tenant_id: &str,
+    app_id: &str,
     user_id: &str,
     request_id: &str,
 ) -> Result<(), Status> {
     origin
-        .require_user_binding(tenant_id, user_id, request_id)
+        .require_user_binding(app_id, user_id, request_id)
         .map_err(|_| Status::permission_denied(DISPATCH_IDENTITY_MISMATCH))
 }
 
@@ -124,7 +124,7 @@ mod tests {
             claims["iat"] = serde_json::json!(1_000);
             claims["exp"] = serde_json::json!(1_060);
         });
-        let tampered = edited(&good, false, |claims| claims["tenant_id"] = "app-b".into());
+        let tampered = edited(&good, false, |claims| claims["app_id"] = "app-b".into());
         let audience = token(
             &signer(54)
                 .with_scope("other-audience", "other-use")
@@ -160,16 +160,16 @@ mod tests {
     }
 
     #[test]
-    fn a_verified_origin_binds_only_its_own_user_tenant_and_request() {
+    fn a_verified_origin_binds_only_its_own_user_app_and_request() {
         let good = token(&signer(54), SignedActorType::User);
         let origin = verify_dispatch_origin(&metadata(&[&good]), &verifier(54)).unwrap();
         assert!(require_user_binding(&origin, "app-a", "u1", "r1").is_ok());
-        for (tenant, user, request) in [
+        for (app, user, request) in [
             ("other", "u1", "r1"),
             ("app-a", "other", "r1"),
             ("app-a", "u1", "other"),
         ] {
-            let status = require_user_binding(&origin, tenant, user, request).unwrap_err();
+            let status = require_user_binding(&origin, app, user, request).unwrap_err();
             assert_eq!(status.code(), tonic::Code::PermissionDenied);
             assert_eq!(status.message(), DISPATCH_IDENTITY_MISMATCH);
         }
@@ -185,7 +185,7 @@ mod tests {
         let ctx =
             dispatch_context(verify_dispatch_origin(&metadata(&[&good]), &verifier(54)).unwrap());
         assert_eq!(ctx.request_id(), "r1");
-        assert_eq!(ctx.tenant_id(), Some("app-a"));
+        assert_eq!(ctx.app_id(), Some("app-a"));
         assert_eq!(ctx.user_id(), Some("u1"));
         assert!(ctx.get_data::<VerifiedDispatchOrigin>().is_some());
     }

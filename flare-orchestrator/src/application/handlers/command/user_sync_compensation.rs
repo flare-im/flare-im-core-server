@@ -49,7 +49,7 @@ impl UserSyncCompensationWorker {
     }
 
     async fn replay_task(&self, task: UserSyncCompensationTask) {
-        let ctx = Arc::new(Context::root().with_tenant_id(task.tenant_id.clone()));
+        let ctx = Arc::new(Context::root().with_app_id(task.app_id.clone()));
         let result = match task.kind {
             UserSyncCompensationKind::EagerUserChanges => {
                 self.user_sync_index
@@ -222,7 +222,7 @@ mod tests {
     }
 
     fn ctx() -> Ctx {
-        Arc::new(Context::root().with_tenant_id("0"))
+        Arc::new(Context::root().with_app_id("0"))
     }
 
     #[tokio::test]

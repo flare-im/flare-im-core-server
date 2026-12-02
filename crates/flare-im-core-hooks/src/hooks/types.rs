@@ -15,9 +15,9 @@ use serde_json::Value as JsonValue;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum HookSource {
-    /// `hook_configs`，`tenant_id` 为应用。
+    /// `hook_configs`，`app_id` 为应用。
     Application,
-    /// `hook_configs`，`tenant_id` 为空。
+    /// `hook_configs`，`app_id` 为空。
     Platform,
     /// 部署文件。
     Deployment,

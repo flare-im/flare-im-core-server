@@ -39,7 +39,7 @@ impl MatchRule {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct HookSelector {
     #[serde(default)]
-    pub tenants: MatchRule,
+    pub apps: MatchRule,
     #[serde(default)]
     pub conversation_types: MatchRule,
     #[serde(default)]
@@ -47,17 +47,17 @@ pub struct HookSelector {
 }
 
 impl HookSelector {
-    /// 上下文缺租户时只有不限租户（`Any`）的 Hook 被选中：按租户列出的 Hook（含只列 "0" 的）
-    /// 不再把缺租户当成租户 "0" 执行（W12-T）。发送路径在执行 Hook 之前已拒绝缺租户的消息。
+    /// 上下文缺应用时只有不限应用（`Any`）的 Hook 被选中：按应用列出的 Hook（含只列 "0" 的）
+    /// 不再把缺应用当成应用 "0" 执行（W12-T）。发送路径在执行 Hook 之前已拒绝缺应用的消息。
     pub fn matches(&self, ctx: &Ctx) -> bool {
         use crate::hooks::hook_context_fields::get_hook_context_data;
 
-        let tenant_id = ctx
-            .tenant_id()
-            .filter(|tenant_id| !tenant_id.trim().is_empty());
+        let app_id = ctx
+            .app_id()
+            .filter(|app_id| !app_id.trim().is_empty());
         let hook_data = get_hook_context_data(ctx);
 
-        self.tenants.matches(tenant_id)
+        self.apps.matches(app_id)
             && self
                 .conversation_types
                 .matches(hook_data.and_then(|d| d.conversation_type.as_deref()))
@@ -75,19 +75,19 @@ mod tests {
     use crate::Ctx;
     use flare_im_server_runtime::context::Context;
 
-    fn ctx(tenant: Option<&str>) -> Ctx {
+    fn ctx(app: Option<&str>) -> Ctx {
         let ctx = Context::with_request_id("selector-test");
-        Arc::new(match tenant {
-            Some(tenant) => ctx.with_tenant_id(tenant),
+        Arc::new(match app {
+            Some(app) => ctx.with_app_id(app),
             None => ctx,
         })
     }
 
-    /// 缺租户不按租户 "0" 匹配：只列 "0" 的 Hook 不被选中，不限租户的照常；显式的 "0" 照常匹配。
+    /// 缺应用不按应用 "0" 匹配：只列 "0" 的 Hook 不被选中，不限应用的照常；显式的 "0" 照常匹配。
     #[test]
-    fn a_missing_tenant_is_not_selected_as_tenant_zero() {
+    fn a_missing_app_is_not_selected_as_app_zero() {
         let zero_only = HookSelector {
-            tenants: MatchRule::of(["0"]),
+            apps: MatchRule::of(["0"]),
             ..HookSelector::default()
         };
         assert!(zero_only.matches(&ctx(Some("0"))));

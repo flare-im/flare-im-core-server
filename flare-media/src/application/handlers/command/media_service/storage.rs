@@ -1,10 +1,10 @@
 use super::*;
-use crate::domain::aggregate::{authenticated_user, require_owner, require_tenant};
+use crate::domain::aggregate::{authenticated_user, require_owner, require_app};
 
 /// `(bucket, region, storage_class, versioning_enabled, metadata)` returned by `describe_bucket`.
 pub type BucketDescription = (String, String, String, bool, HashMap<String, String>);
 
-/// `generate_upload_url` 生成的 key 在租户段之后使用的分类段，与正式上传的媒资分类分开。
+/// `generate_upload_url` 生成的 key 在应用段之后使用的分类段，与正式上传的媒资分类分开。
 const UPLOAD_URL_KEY_CATEGORY: &str = "uploads";
 
 impl MediaService {
@@ -22,15 +22,15 @@ impl MediaService {
         mut context: UploadContext<'_>,
     ) -> Result<MediaFileMetadata> {
         ctx.ensure_not_cancelled().map_err(map_context_error)?;
-        let tenant_id = require_tenant(ctx)?;
+        let app_id = require_app(ctx)?;
         let owner_id = require_owner(ctx)?;
-        if context.tenant_id != tenant_id || context.user_id != owner_id {
+        if context.app_id != app_id || context.user_id != owner_id {
             return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::PermissionDenied,
                 "upload identity does not match authenticated context"
             ));
         }
-        let (purpose, message_managed) = self.prepare_user_upload(&mut context, tenant_id).await?;
+        let (purpose, message_managed) = self.prepare_user_upload(&mut context, app_id).await?;
 
         let sha256 = self.compute_sha256(context.payload);
         tracing::trace!(
@@ -114,7 +114,7 @@ impl MediaService {
 
         tracing::trace!(file_id = context.file_id, "文件元数据已保存");
         self.usage
-            .media_stored(tenant_id, usage_bytes(metadata.file_size));
+            .media_stored(app_id, usage_bytes(metadata.file_size));
 
         if let (Some(scope), Some(_)) = (scope, self.reference_store.as_ref()) {
             tracing::trace!(file_id = context.file_id, "为新文件创建引用");
@@ -127,12 +127,12 @@ impl MediaService {
         Ok(metadata)
     }
 
-    /// Resolves the upload purpose and stamps tenant, category and lifecycle metadata.
+    /// Resolves the upload purpose and stamps app, category and lifecycle metadata.
     /// Returns `(purpose, message_managed)`.
     async fn prepare_user_upload(
         &self,
         context: &mut UploadContext<'_>,
-        tenant_id: &str,
+        app_id: &str,
     ) -> Result<(MediaPurpose, bool)> {
         let purpose =
             Self::user_upload_purpose(&context.metadata, context.namespace, context.business_tag)?;
@@ -140,7 +140,7 @@ impl MediaService {
             .await?;
         context
             .metadata
-            .insert("tenant_id".to_string(), tenant_id.to_string());
+            .insert("app_id".to_string(), app_id.to_string());
         context.metadata.remove(STORAGE_BUCKET_METADATA_KEY);
         context.metadata.remove(STORAGE_PATH_METADATA_KEY);
 
@@ -419,9 +419,9 @@ impl MediaService {
             let _ = repo.delete_object(target).await;
         }
         // 对象删除失败也照样删元数据（见下），文件从此不再计入存量，用量与之一致。
-        if let Ok(tenant) = require_tenant(ctx) {
+        if let Ok(app) = require_app(ctx) {
             self.usage
-                .media_removed(tenant, usage_bytes(metadata.file_size));
+                .media_removed(app, usage_bytes(metadata.file_size));
         }
 
         if let Some(local) = &self.local_store {
@@ -465,14 +465,14 @@ impl MediaService {
         Ok(metadata)
     }
 
-    /// Internal tenant-scoped load. Every caller must independently authorize
+    /// Internal app-scoped load. Every caller must independently authorize
     /// before returning metadata or generating an object URL.
     pub(super) async fn load_scoped_metadata(
         &self,
         ctx: &Context,
         file_id: &str,
     ) -> Result<MediaFileMetadata> {
-        require_tenant(ctx)?;
+        require_app(ctx)?;
         if let Some(cache) = &self.metadata_cache
             && let Some(metadata) = cache.get_cached_metadata(ctx, file_id).await?
         {
@@ -515,9 +515,9 @@ impl MediaService {
         })?;
 
         let bytes = local.read(target).await?;
-        if let Ok(tenant) = require_tenant(ctx) {
+        if let Ok(app) = require_app(ctx) {
             self.usage
-                .media_egress(tenant, u64::try_from(bytes.len()).unwrap_or(u64::MAX));
+                .media_egress(app, u64::try_from(bytes.len()).unwrap_or(u64::MAX));
         }
         Ok(bytes)
     }
@@ -546,10 +546,10 @@ impl MediaService {
         expires_in: i64,
     ) -> Result<PresignedUrl> {
         ctx.ensure_not_cancelled().map_err(map_context_error)?;
-        let tenant = require_tenant(ctx)?;
+        let app = require_app(ctx)?;
         if metadata.owner_kind == MediaOwnerKind::Application {
             return self
-                .presign_application_asset(ctx, tenant, metadata, expires_in)
+                .presign_application_asset(ctx, app, metadata, expires_in)
                 .await;
         }
         let expires_in = if expires_in > 0 {
@@ -583,7 +583,7 @@ impl MediaService {
         // 在那里按实际字节计，这里再计就重复了。
         if stored_in_object_store {
             self.usage
-                .media_egress(tenant, usage_bytes(metadata.file_size));
+                .media_egress(app, usage_bytes(metadata.file_size));
         }
 
         Ok(PresignedUrl {
@@ -596,7 +596,7 @@ impl MediaService {
     async fn presign_application_asset(
         &self,
         ctx: &Context,
-        tenant: &str,
+        app: &str,
         metadata: &MediaFileMetadata,
         expires_in: i64,
     ) -> Result<PresignedUrl> {
@@ -631,7 +631,7 @@ impl MediaService {
             ));
         }
         self.usage
-            .media_egress(tenant, usage_bytes(metadata.file_size));
+            .media_egress(app, usage_bytes(metadata.file_size));
         Ok(PresignedUrl {
             url,
             cdn_url: String::new(),
@@ -764,11 +764,11 @@ impl MediaService {
         (url, final_cdn_url)
     }
 
-    /// `POST /api/v1/medias/upload-url`：给出调用方租户下的一个对象位置。
+    /// `POST /api/v1/medias/upload-url`：给出调用方应用下的一个对象位置。
     ///
     /// 这个接口不建上传会话、不落元数据，按它写入的对象永远拿不到 file_id；SDK 与客户端的
     /// 真实上传都走 direct upload（`/uploads/*`，带会话、签名与完成校验）。所以这里只保证
-    /// 位置属于调用方租户：key 由服务端生成且首段是租户，调用方指定的 key 或别的桶一律拒绝。
+    /// 位置属于调用方应用：key 由服务端生成且首段是应用，调用方指定的 key 或别的桶一律拒绝。
     /// 地址刻意不签名：签了就多出一个不登记、不计量、没人回收的写入口。
     pub fn generate_upload_url(
         &self,
@@ -776,7 +776,7 @@ impl MediaService {
         bucket: Option<&str>,
         object_key: Option<&str>,
     ) -> Result<(String, String)> {
-        let tenant_id = require_tenant(ctx)?;
+        let app_id = require_app(ctx)?;
         if object_key.is_some_and(|key| !key.trim().is_empty()) {
             return Err(flare_im_server_runtime::flare_err!(
                 ErrorCode::InvalidParameter,
@@ -801,11 +801,11 @@ impl MediaService {
         let object_name = Uuid::new_v4().to_string();
         let resolved_key = match self.object_repo.as_ref() {
             Some(repo) => {
-                repo.build_object_key_for(tenant_id, &object_name, "", UPLOAD_URL_KEY_CATEGORY)
+                repo.build_object_key_for(app_id, &object_name, "", UPLOAD_URL_KEY_CATEGORY)
             }
             None => format!(
                 "{}/{UPLOAD_URL_KEY_CATEGORY}/{object_name}",
-                crate::domain::tenant_storage_segment(tenant_id)
+                crate::domain::app_storage_segment(app_id)
             ),
         };
 
@@ -830,7 +830,7 @@ impl MediaService {
         after: &str,
         limit: u32,
     ) -> Result<(Vec<MediaFileMetadata>, bool)> {
-        let app = require_tenant(ctx)?;
+        let app = require_app(ctx)?;
         self.describe_bucket(ctx, Some(bucket))?;
         if prefix.len() > 1024
             || after.len() > 256
@@ -853,7 +853,7 @@ impl MediaService {
                 "media index unavailable"
             )
         })?;
-        let full_prefix = format!("{}/{}", crate::domain::tenant_storage_segment(app), prefix);
+        let full_prefix = format!("{}/{}", crate::domain::app_storage_segment(app), prefix);
         let mut rows = store
             .list_registered(ctx, &full_prefix, after, limit + 1)
             .await?;
@@ -868,7 +868,7 @@ impl MediaService {
         file_id: &str,
         mut users: Vec<String>,
     ) -> Result<()> {
-        require_tenant(ctx)?;
+        require_app(ctx)?;
         if file_id.is_empty()
             || file_id.len() > 256
             || users.len() > 128
@@ -906,7 +906,7 @@ impl MediaService {
         ctx: &Context,
         bucket: Option<&str>,
     ) -> Result<BucketDescription> {
-        let tenant_id = require_tenant(ctx)?;
+        let app_id = require_app(ctx)?;
         let resolved_bucket = self
             .object_repo
             .as_ref()
@@ -932,8 +932,8 @@ impl MediaService {
         let mut metadata = HashMap::new();
         metadata.insert("provider".to_string(), storage_class.clone());
         metadata.insert(
-            "tenant_prefix".to_string(),
-            format!("{}/", crate::domain::tenant_storage_segment(tenant_id)),
+            "app_prefix".to_string(),
+            format!("{}/", crate::domain::app_storage_segment(app_id)),
         );
         if let Some(base_url) = self.object_repo.as_ref().and_then(|repo| repo.base_url()) {
             metadata.insert("base_url".to_string(), base_url);

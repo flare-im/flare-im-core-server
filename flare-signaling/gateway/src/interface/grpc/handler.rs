@@ -65,7 +65,7 @@ impl AccessGatewayHandler {
     }
 
     /// Push RPCs originate from a broker consumer, never an end-user token or
-    /// an arbitrary tenant header. The worker may forward a verified event
+    /// an arbitrary app header. The worker may forward a verified event
     /// context, but cannot manufacture one from an unsigned MQ envelope.
     fn require_push_producer<T>(&self, request: &Request<T>) -> Result<Ctx, Status> {
         let verifier = self
@@ -85,9 +85,9 @@ impl AccessGatewayHandler {
 fn validate_push_producer_claims(claims: &SignedContextClaims) -> Result<(), Status> {
     if claims.actor_type != SignedActorType::Service
         || claims.actor_id != "flare-push-worker"
-        || !flare_im_core_contracts::domain::tenant::is_valid_tenant_id(&claims.tenant_id)
-        || flare_im_core_contracts::tenant::normalize_tenant_id(&claims.tenant_id)
-            != claims.tenant_id
+        || !flare_im_core_contracts::domain::app::is_valid_app_id(&claims.app_id)
+        || flare_im_core_contracts::app::normalize_app_id(&claims.app_id)
+            != claims.app_id
     {
         return Err(Status::permission_denied(
             "gateway push producer not permitted",
@@ -159,9 +159,9 @@ fn validate_realtime_relay_body(
     if claims.actor_type != SignedActorType::User
         || claims.credential_id.as_deref() != Some("signaling-gateway")
         || claims.actor_id.is_empty()
-        || !flare_im_core_contracts::domain::tenant::is_valid_tenant_id(&claims.tenant_id)
-        || flare_im_core_contracts::tenant::normalize_tenant_id(&claims.tenant_id)
-            != claims.tenant_id
+        || !flare_im_core_contracts::domain::app::is_valid_app_id(&claims.app_id)
+        || flare_im_core_contracts::app::normalize_app_id(&claims.app_id)
+            != claims.app_id
     {
         return Err(Status::permission_denied(
             "gateway relay identity not permitted",
@@ -471,9 +471,9 @@ impl AccessGatewayService for AccessGatewayHandler {
             .get_data::<VerifiedContext>()
             .and_then(|marker| marker.claims())
             .ok_or_else(|| Status::unauthenticated("signed gateway identity required"))?;
-        if !flare_im_core_contracts::domain::tenant::is_valid_tenant_id(&claims.tenant_id)
-            || claims.tenant_id
-                != flare_im_core_contracts::tenant::normalize_tenant_id(&claims.tenant_id)
+        if !flare_im_core_contracts::domain::app::is_valid_app_id(&claims.app_id)
+            || claims.app_id
+                != flare_im_core_contracts::app::normalize_app_id(&claims.app_id)
             || (claims.actor_type == SignedActorType::User
                 && claims.actor_id != request.get_ref().user_id)
             || (claims.actor_type != SignedActorType::User
@@ -484,13 +484,13 @@ impl AccessGatewayService for AccessGatewayHandler {
                 "gateway user connection query not permitted",
             ));
         }
-        let tenant_id = claims.tenant_id.clone();
+        let app_id = claims.app_id.clone();
         let req = request.into_inner();
         debug!("GetUserConnections request: user_id={}", req.user_id);
         let rows = self
             .connection_query_handler
             .query_user_connections(
-                &tenant_id,
+                &app_id,
                 UserConnectionsQuery::new(req.user_id, req.platforms, req.limit),
             )
             .await
@@ -537,7 +537,7 @@ mod realtime_relay_tests {
             jti: "test".into(),
             actor_type: SignedActorType::User,
             actor_id: "alice".into(),
-            tenant_id: "t1".into(),
+            app_id: "t1".into(),
             roles: Vec::new(),
             credential_id: Some("signaling-gateway".into()),
             request_id: crate::domain::ports::relay_body_request_id("same", &body("same").packet),
@@ -588,7 +588,7 @@ mod realtime_relay_tests {
             tonic::Code::PermissionDenied
         );
         identity.credential_id = Some("signaling-gateway".into());
-        identity.tenant_id = "default".into();
+        identity.app_id = "default".into();
         assert_eq!(
             validate_realtime_relay_body(&identity, &body("same"))
                 .unwrap_err()
@@ -624,7 +624,7 @@ mod realtime_relay_tests {
     }
 
     #[test]
-    fn push_producer_claims_reject_user_wrong_service_and_noncanonical_tenant() {
+    fn push_producer_claims_reject_user_wrong_service_and_noncanonical_app() {
         let mut identity = claims();
         assert_eq!(
             validate_push_producer_claims(&identity).unwrap_err().code(),
@@ -632,7 +632,7 @@ mod realtime_relay_tests {
         );
         identity.actor_type = SignedActorType::Service;
         identity.actor_id = "flare-push-worker".into();
-        identity.tenant_id = "t1".into();
+        identity.app_id = "t1".into();
         assert!(validate_push_producer_claims(&identity).is_ok());
         identity.actor_id = "untrusted-worker".into();
         assert_eq!(
@@ -640,7 +640,7 @@ mod realtime_relay_tests {
             tonic::Code::PermissionDenied
         );
         identity.actor_id = "flare-push-worker".into();
-        identity.tenant_id = "default".into();
+        identity.app_id = "default".into();
         assert_eq!(
             validate_push_producer_claims(&identity).unwrap_err().code(),
             tonic::Code::PermissionDenied

@@ -66,16 +66,16 @@ impl ResolvedConversations {
     }
 
     #[cfg(test)]
-    fn get(&self, tenant_id: &str, conversation_id: &str) -> Option<std::sync::Arc<Vec<String>>> {
+    fn get(&self, app_id: &str, conversation_id: &str) -> Option<std::sync::Arc<Vec<String>>> {
         self.participants
-            .get(&(tenant_id.to_string(), conversation_id.to_string()))
+            .get(&(app_id.to_string(), conversation_id.to_string()))
             .map(|(participants, _)| participants.clone())
     }
 
     /// 仍在有效期内的名单；过期或没有则 `None`（调用方重新解析）。有效期按名单大小取。
     fn get_fresh(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
         now: std::time::Instant,
         ttl: std::time::Duration,
@@ -83,7 +83,7 @@ impl ResolvedConversations {
     ) -> Option<std::sync::Arc<Vec<String>>> {
         let (participants, resolved_at) = self
             .participants
-            .get(&(tenant_id.to_string(), conversation_id.to_string()))?;
+            .get(&(app_id.to_string(), conversation_id.to_string()))?;
         let ttl = if participants.len() >= LARGE_GROUP_THRESHOLD {
             large_group_ttl
         } else {
@@ -92,8 +92,8 @@ impl ResolvedConversations {
         (now.saturating_duration_since(*resolved_at) < ttl).then(|| participants.clone())
     }
 
-    fn insert(&mut self, tenant_id: String, conversation_id: String, participants: Vec<String>) {
-        let key = (tenant_id, conversation_id);
+    fn insert(&mut self, app_id: String, conversation_id: String, participants: Vec<String>) {
+        let key = (app_id, conversation_id);
         if !self.participants.contains_key(&key) {
             self.order.push_back(key.clone());
             while self.order.len() > self.capacity {
@@ -195,7 +195,7 @@ impl PushDomainService {
     async fn ensure_conversation_members_subscribed(
         &self,
         tx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
     ) -> Result<Option<std::collections::HashSet<String>>> {
         // 用户收件箱不是真实会话、没有成员行：订阅在连接建立时就做了，查成员必然 NOT_FOUND。
@@ -210,7 +210,7 @@ impl PushDomainService {
             .await?;
         let cached = self.resolved_conversations.read().ok().and_then(|cache| {
             cache.get_fresh(
-                tenant_id,
+                app_id,
                 conversation_id,
                 std::time::Instant::now(),
                 self.participants_ttl,
@@ -223,7 +223,7 @@ impl PushDomainService {
                 let participants = std::sync::Arc::new(current);
                 if let Ok(mut cache) = self.resolved_conversations.write() {
                     cache.insert(
-                        tenant_id.to_string(),
+                        app_id.to_string(),
                         conversation_id.to_string(),
                         participants.as_ref().clone(),
                     );
@@ -245,7 +245,7 @@ impl PushDomainService {
         // 对账基线取在查询之前：查询期间才建立的连接（eager 订阅刚 join）不在基线里，不会被误摘。
         let subscribed_before: std::collections::HashSet<String> = self
             .conversation_subscriptions
-            .local_subscribers(tenant_id, conversation_id)
+            .local_subscribers(app_id, conversation_id)
             .into_iter()
             .collect();
         let mut member_connections = std::collections::HashSet::new();
@@ -262,14 +262,14 @@ impl PushDomainService {
         }
         for connection_id in &member_connections {
             self.conversation_subscriptions
-                .join(tenant_id, conversation_id, connection_id);
+                .join(app_id, conversation_id, connection_id);
         }
         // 订阅里不属于任何在册成员的连接：这个人已经被移出 / 退出了，不能再实时收到这个会话。
         // 权威空名单同样摘除。任何查询失败早已返回，不允许带旧名单继续推送。
         let mut left_total = 0usize;
         for connection_id in subscribed_before.difference(&member_connections) {
             self.conversation_subscriptions
-                .leave(tenant_id, conversation_id, connection_id);
+                .leave(app_id, conversation_id, connection_id);
             left_total += 1;
         }
         // 这条日志是排查「消息发出去了但某人收不到」的第一落点：
@@ -304,12 +304,12 @@ impl PushDomainService {
     /// `subscribers - delivered - failed` 的差额就是这些幽灵，日志上看不出来。
     async fn live_subscribers(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
     ) -> (Vec<String>, usize) {
         let subscribed = self
             .conversation_subscriptions
-            .local_subscribers(tenant_id, conversation_id);
+            .local_subscribers(app_id, conversation_id);
         let mut live = Vec::with_capacity(subscribed.len());
         let mut pruned = 0usize;
         for connection_id in subscribed {
@@ -321,7 +321,7 @@ impl PushDomainService {
                 live.push(connection_id);
             } else {
                 self.conversation_subscriptions
-                    .leave(tenant_id, conversation_id, &connection_id);
+                    .leave(app_id, conversation_id, &connection_id);
                 pruned += 1;
             }
         }
@@ -351,23 +351,23 @@ impl PushDomainService {
         payload: &[u8],
         watch: &[DeliveryItem],
     ) -> Result<(i32, i32)> {
-        let tenant_id = tx
-            .tenant_id()
-            .filter(|tenant| {
-                flare_im_core_contracts::domain::tenant::is_valid_tenant_id(tenant)
-                    && flare_im_core_contracts::tenant::normalize_tenant_id(tenant) == *tenant
+        let app_id = tx
+            .app_id()
+            .filter(|app| {
+                flare_im_core_contracts::domain::app::is_valid_app_id(app)
+                    && flare_im_core_contracts::app::normalize_app_id(app) == *app
             })
             .ok_or_else(|| {
                 ErrorBuilder::new(
                     ErrorCode::PermissionDenied,
-                    "canonical tenant required for conversation delivery",
+                    "canonical app required for conversation delivery",
                 )
                 .build_error()
             })?;
         let authorized = self
-            .ensure_conversation_members_subscribed(tx, tenant_id, conversation_id)
+            .ensure_conversation_members_subscribed(tx, app_id, conversation_id)
             .await?;
-        let (mut connection_ids, pruned) = self.live_subscribers(tenant_id, conversation_id).await;
+        let (mut connection_ids, pruned) = self.live_subscribers(app_id, conversation_id).await;
         if let Some(authorized) = authorized {
             // A late eager-subscribe may join after reconciliation. It cannot widen this send's
             // authority: only this lookup's authorized connections may receive the payload.
@@ -381,7 +381,7 @@ impl PushDomainService {
                 conversation_id = %conversation_id,
                 "push: 本节点无该会话的在线订阅者，跳过投递"
             );
-            self.metrics.record_push_result(tenant_id, 0, 0);
+            self.metrics.record_push_result(app_id, 0, 0);
             return Ok((0, 0));
         }
         // 写出之前先登记待确认的内容：托管中的连接被摘出（可提示的内容直接交接给推送通道），
@@ -392,7 +392,7 @@ impl PushDomainService {
                 conversation_id = %conversation_id,
                 "push: 本节点订阅该会话的连接都已托管给推送通道，跳过写出"
             );
-            self.metrics.record_push_result(tenant_id, 0, 0);
+            self.metrics.record_push_result(app_id, 0, 0);
             return Ok((0, 0));
         }
         // 埋点必须在**这里**：统一读扩散上线后，实时投递走的是会话级订阅广播，
@@ -404,9 +404,9 @@ impl PushDomainService {
             .push_payload_to_connections(tx, &connection_ids, payload_type, payload.to_vec())
             .await;
         if let Ok((ok, fail)) = &result {
-            self.metrics.record_push_result(tenant_id, *ok, *fail);
+            self.metrics.record_push_result(app_id, *ok, *fail);
             self.metrics
-                .observe_push_latency(tenant_id, started.elapsed().as_secs_f64());
+                .observe_push_latency(app_id, started.elapsed().as_secs_f64());
             tracing::info!(
                 conversation_id = %conversation_id,
                 subscribers = connection_ids.len(),
@@ -683,16 +683,16 @@ impl PushDomainService {
         watch: Option<Arc<Vec<DeliveryItem>>>,
     ) -> Result<(String, i32, i32, i32)> {
         let started = std::time::Instant::now();
-        // 连接上下文的租户在认证时已绑定；缺租户即拒绝，不按租户 "0" 查连接、记指标（W12-T）。
+        // 连接上下文的应用在认证时已绑定；缺应用即拒绝，不按应用 "0" 查连接、记指标（W12-T）。
         // 与推送端口的 `target_user` 同一判定，在查连接之前就拒绝。
-        let tenant_id = tx
-            .tenant_id()
-            .filter(|tenant_id| !tenant_id.trim().is_empty())
+        let app_id = tx
+            .app_id()
+            .filter(|app_id| !app_id.trim().is_empty())
             .map(str::to_string)
             .ok_or_else(|| {
                 ErrorBuilder::new(
                     ErrorCode::PermissionDenied,
-                    "tenant required to push to a user",
+                    "app required to push to a user",
                 )
                 .build_error()
             })?;
@@ -722,9 +722,9 @@ impl PushDomainService {
             .push_port
             .push_payload_to_connections(tx, &connection_ids, payload_type, payload.to_vec())
             .await?;
-        self.metrics.record_push_result(&tenant_id, ok, fail);
+        self.metrics.record_push_result(&app_id, ok, fail);
         self.metrics
-            .observe_push_latency(&tenant_id, started.elapsed().as_secs_f64());
+            .observe_push_latency(&app_id, started.elapsed().as_secs_f64());
         info!(
             user_id = %user_id,
             pushed = ok,
@@ -837,7 +837,7 @@ impl PushDomainService {
     }
 
     /// A plugin realtime packet as `DataPacket.capability` to every connection of each user on
-    /// this node, in the context's tenant. A user without a connection here is skipped quietly:
+    /// this node, in the context's app. A user without a connection here is skipped quietly:
     /// the packet is broadcast to every node and most hold none of the recipients.
     ///
     /// Returns `(user_id, delivered_connection_count, failed_connection_count)` per user.
@@ -851,14 +851,14 @@ impl PushDomainService {
         packet: Vec<u8>,
         options: &ConnectionFilter,
     ) -> Result<Vec<(String, i32, i32)>> {
-        let tenant_id = tx
-            .tenant_id()
-            .filter(|tenant_id| !tenant_id.trim().is_empty())
+        let app_id = tx
+            .app_id()
+            .filter(|app_id| !app_id.trim().is_empty())
             .map(str::to_string)
             .ok_or_else(|| {
                 ErrorBuilder::new(
                     ErrorCode::PermissionDenied,
-                    "tenant required to push to a user",
+                    "app required to push to a user",
                 )
                 .build_error()
             })?;
@@ -895,7 +895,7 @@ impl PushDomainService {
             .iter()
             .fold((0, 0), |(ok, fail), (_, o, f)| (ok + o, fail + f));
         if ok + fail > 0 {
-            self.metrics.record_push_result(&tenant_id, ok, fail);
+            self.metrics.record_push_result(&app_id, ok, fail);
         }
         Ok(rows)
     }

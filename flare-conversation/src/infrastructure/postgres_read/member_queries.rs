@@ -16,7 +16,7 @@ impl PostgresConversationRepository {
     pub(super) async fn ensure_caller_participant(
         &self,
         ctx: &flare_im_server_runtime::context::Context,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
     ) -> Result<()> {
         let user_id = require_user_id(ctx)?;
@@ -24,14 +24,14 @@ impl PostgresConversationRepository {
             r#"
             SELECT 1::BIGINT
             FROM conversation_participants
-            WHERE tenant_id = $1
+            WHERE app_id = $1
               AND conversation_id = $2
               AND user_id = $3
               AND quit_at IS NULL
             LIMIT 1
             "#,
         )
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(conversation_id)
         .bind(&user_id)
         .fetch_optional(&*self.pool)
@@ -54,7 +54,7 @@ impl PostgresConversationRepository {
     /// `user_ids` 中仍是成员（未退出；隐藏了会话的也算）的参与者，主键上的 ANY 查找：O(ids)。
     pub(super) async fn members_among(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
         user_ids: &[String],
     ) -> Result<Vec<ConversationParticipant>> {
@@ -62,7 +62,7 @@ impl PostgresConversationRepository {
             r#"
             SELECT {PARTICIPANT_COLUMNS}
             FROM conversation_participants
-            WHERE tenant_id = $1
+            WHERE app_id = $1
               AND conversation_id = $2
               AND user_id = ANY($3)
               AND quit_at IS NULL
@@ -70,7 +70,7 @@ impl PostgresConversationRepository {
             "#
         );
         let rows = sqlx::query(&sql)
-            .bind(tenant_id)
+            .bind(app_id)
             .bind(conversation_id)
             .bind(user_ids)
             .fetch_all(&*self.pool)

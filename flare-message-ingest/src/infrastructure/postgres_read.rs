@@ -47,7 +47,7 @@ impl PostgresIdempotencyLedger {
 impl IdempotencyLedger for PostgresIdempotencyLedger {
     async fn find(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         sender_id: &str,
         conversation_id: &str,
         client_msg_id: &str,
@@ -62,13 +62,13 @@ impl IdempotencyLedger for PostgresIdempotencyLedger {
             r#"
             SELECT conversation_id, server_id, conversation_seq, durability
               FROM message_idempotency_ledger
-             WHERE tenant_id = $1
+             WHERE app_id = $1
                AND sender_id = $2
                AND conversation_id = $3
                 AND client_msg_id = $4
             "#,
         )
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(sender_id)
         .bind(conversation_id)
         .bind(client_msg_id)
@@ -100,7 +100,7 @@ impl IdempotencyLedger for PostgresIdempotencyLedger {
 
     async fn find_committed(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         sender_id: &str,
         conversation_id: &str,
         client_msg_id: &str,
@@ -114,13 +114,13 @@ impl IdempotencyLedger for PostgresIdempotencyLedger {
         let acquired = Instant::now();
         let row = sqlx::query_as::<_, (String, i64)>(
             r#"SELECT m.server_id, m.seq FROM message_idempotency_ledger l
-               JOIN messages m ON m.tenant_id = l.tenant_id AND m.server_id = l.server_id
+               JOIN messages m ON m.app_id = l.app_id AND m.server_id = l.server_id
                  AND m.conversation_id = l.conversation_id AND m.seq = l.conversation_seq
                  AND m.sender_id = l.sender_id AND m.client_msg_id = l.client_msg_id
-               WHERE l.tenant_id = $1 AND l.sender_id = $2
+               WHERE l.app_id = $1 AND l.sender_id = $2
                  AND l.conversation_id = $3 AND l.client_msg_id = $4 AND m.seq > 0"#,
         )
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(sender_id)
         .bind(conversation_id)
         .bind(client_msg_id)

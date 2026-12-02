@@ -1,7 +1,7 @@
 # MIG-05 凭证投影接收前置
 
-`TenantProjectionService.UpsertCredentials` 仅接受已由平台公钥（`FLARE_CORE_PLATFORM_PUBLIC_KEY`）验证的 ProjectionWorker，
-`token_use=control`、Core audience、签名租户与 app_id 必须精确匹配。员工、用户令牌、
+`AppProjectionService.UpsertCredentials` 仅接受已由平台公钥（`FLARE_CORE_PLATFORM_PUBLIC_KEY`）验证的 ProjectionWorker，
+`token_use=control`、Core audience、签名应用与 app_id 必须精确匹配。员工、用户令牌、
 错误 audience、通配 Worker、跨 app、无签名/伪造身份头都不能写入。
 
 共享 `CredentialSnapshot` 验证规范身份、非零且适合 BIGINT 的版本、最多1024把 Key、
@@ -11,9 +11,9 @@
 0010 仅增加本库的 `credential_projection_versions` 与 `credential_keys`；与 IM Server
 库的 `flare_credential_*` 不混名。CAS 锁定应用版本行，在同一事务整份替换 Key。
 空快照保留版本，旧/同版本不能恢复旧 Key。全局 key_id 冲突整笔回滚，不转移其他
-应用的 Key。投影可先于租户到达，不创建或激活租户；未来 Platform 请求仍必须
-检查已有运行租户、功能与资源策略。`GetVersions.credentials_version` 包括空快照
-和只有凭证、尚无租户的应用，便于完整对账。
+应用的 Key。投影可先于应用到达，不创建或激活应用；未来 Platform 请求仍必须
+检查已有运行应用、功能与资源策略。`GetVersions.credentials_version` 包括空快照
+和只有凭证、尚无应用投影的应用，便于完整对账。
 
 本地门禁：`make test-credential-projection` 创建随机独占 PostgreSQL 库，只应用0010，
 执行实际接收器的回环 tonic gRPC 与实际仓储，再删除夹具。十一条真实 RPC 覆盖认证/
@@ -36,7 +36,7 @@ scope/伪造头/无效新快照不改状态；仓储覆盖版本乱序、空撤�
 真实gRPC夹具使用随机生成Key在该adapter/verifier正向授权，错app拒绝；三种坏JSON
 及default别名绑定拒绝。随后空撤销、等TTL、新Verifier、旧版本重放都不能复活Key。
 缓存1s界限只覆盖本地投影提交后的缓存窗口，不覆盖Control投递延迟；此处仍无
-HTTP Platform路由，不能称为CRED-02或九容器验收。接入时仍须独立运行租户门禁。
+HTTP Platform路由，不能称为CRED-02或九容器验收。接入时仍须独立运行应用门禁。
 
 ## Gateway 读取 adapter 的基础层归属
 

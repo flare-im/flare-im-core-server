@@ -116,7 +116,7 @@ impl ConnectionHandler {
         // 更新活跃连接数(从基础层获取)
         let list = self
             .connection_port
-            .list_user_connections(&connection_info.tenant_id, &user_id)
+            .list_user_connections(&connection_info.app_id, &user_id)
             .await?;
         let active_count = list.len() as i64;
         self.metrics.connections_active.set(active_count);
@@ -132,7 +132,7 @@ impl ConnectionHandler {
         Ok(conversation_id)
     }
 
-    /// 取连接信息与认证上下文，并确认两者的用户与租户一致。
+    /// 取连接信息与认证上下文，并确认两者的用户与应用一致。
     async fn verified_connection(&self, connection_id: &str) -> Result<(ConnectionInfo, Ctx)> {
         let connection_info = self
             .connection_port
@@ -140,7 +140,7 @@ impl ConnectionHandler {
             .await?;
         let authenticated_ctx = self.connection_port.build_ctx(connection_id).await?;
         if authenticated_ctx.user_id() != Some(connection_info.user_id.as_str())
-            || authenticated_ctx.tenant_id() != Some(connection_info.tenant_id.as_str())
+            || authenticated_ctx.app_id() != Some(connection_info.app_id.as_str())
         {
             return Err(flare_im_server_runtime::error::ErrorBuilder::new(
                 flare_im_server_runtime::error::ErrorCode::PermissionDenied,
@@ -169,7 +169,7 @@ impl ConnectionHandler {
                 connection_id.to_string(),
                 OnlineSession {
                     user_id: user_id.clone(),
-                    tenant_id: connection_info.tenant_id.clone(),
+                    app_id: connection_info.app_id.clone(),
                     conversation_id: conversation_id.to_string(),
                     authenticated_ctx: authenticated_ctx.clone(),
                     build,
@@ -178,24 +178,24 @@ impl ConnectionHandler {
             // 并发的第二次登记会覆盖同一连接的会话：被覆盖的那条不会再被断开处理取出，
             // 在这里与它登记时的 `connection_opened` 配对，连接数不会只增不减。
             if let Some(replaced) = replaced {
-                self.usage.connection_closed(&replaced.tenant_id);
+                self.usage.connection_closed(&replaced.app_id);
                 self.metrics.connection_build_closed(
-                    &replaced.tenant_id,
+                    &replaced.app_id,
                     replaced.build.0,
                     replaced.build.1,
                 );
             }
-            self.usage.connection_opened(&connection_info.tenant_id);
+            self.usage.connection_opened(&connection_info.app_id);
             self.metrics
-                .connection_build_opened(&connection_info.tenant_id, build.0, build.1);
-            self.usage.user_active(&connection_info.tenant_id, user_id);
+                .connection_build_opened(&connection_info.app_id, build.0, build.1);
+            self.usage.user_active(&connection_info.app_id, user_id);
             // 送达确认跟踪与会话同时开始：之后写给这条连接的可提示帧都要等客户端确认。
             // 初始状态是 CONNECT 里带的那份，没带就是前台；登录途中已有设备状态上报到达时
             // 跟踪已经建好，这里只补设备标识，保留它报来的状态。
             self.delivery_watch.register(
                 connection_id,
                 WatchedDevice {
-                    tenant_id: connection_info.tenant_id.clone(),
+                    app_id: connection_info.app_id.clone(),
                     user_id: user_id.clone(),
                     device_id: connection_info.device_id.clone(),
                 },

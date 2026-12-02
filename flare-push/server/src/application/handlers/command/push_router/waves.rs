@@ -7,7 +7,7 @@
 //!   核对确实是成员。
 //! - 成员不超过上限的群枚举全体成员；超过上限的只枚举开启了「全部消息通知」的订阅者。
 //! - @所有人：成员不超过上限时当场枚举、人人按点名提示；超过上限时是一次分页流式的全员波次，
-//!   每个会话每 10 分钟（租户可调）至多一次，超出配额按普通消息处理。
+//!   每个会话每 10 分钟（应用可调）至多一次，超出配额按普通消息处理。
 //! - 接收者（成员与偏好，或订阅者）按会话在进程内缓存 15 秒，一个波次只查一次。
 //! - 通道：成员不超过上限的普通波次走群通道，大群波次与 @所有人 走批量通道，点名走单聊通道。
 //!
@@ -142,17 +142,17 @@ impl PushRouterHandler {
         let Some(shown) = alerting_message(&request) else {
             return;
         };
-        let tenant_id = match self.request_tenant_id(ctx) {
-            Ok(tenant_id) => tenant_id.to_string(),
+        let app_id = match self.request_app_id(ctx) {
+            Ok(app_id) => app_id.to_string(),
             Err(error) => {
-                tracing::warn!(error = %error, "Skipping group offline push: tenant required");
+                tracing::warn!(error = %error, "Skipping group offline push: app required");
                 return;
             }
         };
         if self.notify_policy.is_none() {
             return;
         }
-        let key = WaveKey::new(tenant_id, conversation_id);
+        let key = WaveKey::new(app_id, conversation_id);
         // 存下来到期展示的正文：补上事件给出的 seq 与会话，读回时不必再查。
         let mut message = shown.clone();
         if message.conversation_seq == 0 {
@@ -249,7 +249,7 @@ impl PushRouterHandler {
                         .notify_waves
                         .as_ref()
                         .map_or(DEFAULT_ALL_MENTION_INTERVAL_MS, |waves| {
-                            waves.all_mention_interval_ms(&key.tenant_id)
+                            waves.all_mention_interval_ms(&key.app_id)
                         }),
                 },
             },
@@ -332,7 +332,7 @@ impl PushRouterHandler {
                 PushTaskTemplate {
                     message_id: template.message_id,
                     conversation_id: &key.conversation_id,
-                    tenant_id: &key.tenant_id,
+                    app_id: &key.app_id,
                     priority: template.priority,
                     expire_at: template.expire_at,
                     push_payload: template.push_payload,
@@ -582,7 +582,7 @@ impl PushRouterHandler {
         let candidates = self
             .push_target_devices(
                 ctx,
-                &emission.key.tenant_id,
+                &emission.key.app_id,
                 &user_ids,
                 &reachability,
                 "",
@@ -660,7 +660,7 @@ impl PushRouterHandler {
         let template = PushTaskTemplate {
             message_id,
             conversation_id: &emission.key.conversation_id,
-            tenant_id: &emission.key.tenant_id,
+            app_id: &emission.key.app_id,
             priority: emission.priority,
             expire_at: emission.expire_at,
             push_payload: &[],
@@ -721,7 +721,7 @@ impl PushRouterHandler {
                 .is_some()
             {
                 self.trace_suppressed(
-                    &emission.key.tenant_id,
+                    &emission.key.app_id,
                     &user_id,
                     trace_key,
                     &emission.key.conversation_id,
@@ -733,7 +733,7 @@ impl PushRouterHandler {
             }
             let push_payload = wave_payload(self.codec.as_ref(), emission, &user_id);
             let spec = OfflineTaskSpec {
-                tenant_id: &emission.key.tenant_id,
+                app_id: &emission.key.app_id,
                 user_id: &user_id,
                 conversation_id: &emission.key.conversation_id,
                 message_id,

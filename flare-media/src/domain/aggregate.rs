@@ -1,4 +1,4 @@
-//! 媒资的无 IO 规则：租户与属主身份判定。
+//! 媒资的无 IO 规则：应用与属主身份判定。
 
 use flare_im_server_runtime::context::{ActorType, Context};
 use flare_im_server_runtime::error::{ErrorCode, Result};
@@ -22,28 +22,28 @@ pub(crate) fn staff_actor(ctx: &Context, permission: &str) -> Result<String> {
     Ok(actor.actor_id.to_string())
 }
 
-pub(crate) fn require_tenant(ctx: &Context) -> Result<&str> {
-    let tenant = ctx.tenant_id().ok_or_else(|| {
+pub(crate) fn require_app(ctx: &Context) -> Result<&str> {
+    let app = ctx.app_id().ok_or_else(|| {
         flare_im_server_runtime::flare_err!(
             ErrorCode::PermissionDenied,
-            "media tenant context is required"
+            "media app context is required"
         )
     })?;
-    validate_tenant(tenant)
+    validate_app(app)
 }
 
-pub(crate) fn validate_tenant(tenant: &str) -> Result<&str> {
-    if tenant.is_empty() || tenant.trim() != tenant || tenant == "*" {
+pub(crate) fn validate_app(app: &str) -> Result<&str> {
+    if app.is_empty() || app.trim() != app || app == "*" {
         return Err(flare_im_server_runtime::flare_err!(
             ErrorCode::PermissionDenied,
-            "a concrete media tenant is required"
+            "a concrete media app is required"
         ));
     }
-    Ok(tenant)
+    Ok(app)
 }
 
 /// 可以当作媒资属主的身份：签名上下文里 `actor_type=User` 的 IM 用户，且 `user_id` 就是签名的
-/// `actor_id`。签名层也给 TenantAdmin 填 `user_id`（员工 id），员工、服务与系统主体的数字 id
+/// `actor_id`。签名层也给 AppAdmin 填 `user_id`（员工 id），员工、服务与系统主体的数字 id
 /// 和 IM 用户号段可能重叠，所以只看 `user_id` 会让员工凭同号冒充用户属主。
 pub(crate) fn authenticated_user(ctx: &Context) -> Option<&str> {
     let actor = ctx

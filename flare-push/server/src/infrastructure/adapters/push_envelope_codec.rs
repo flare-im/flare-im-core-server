@@ -26,7 +26,7 @@ impl From<flare_proto::PushEnvelope> for PushEnvelope {
         });
         PushEnvelope {
             envelope_id: envelope.envelope_id,
-            tenant_id: envelope.tenant_id,
+            app_id: envelope.app_id,
             // 不认识的目标按未指定处理，路由会拒绝。
             target_type: PushTargetType::from_wire(envelope.target_type).unwrap_or_default(),
             target_user_ids: envelope.target_user_ids,
@@ -234,7 +234,7 @@ mod tests {
         };
         let envelope = PushEnvelope::from(flare_proto::PushEnvelope {
             envelope_id: "env-1".into(),
-            tenant_id: "t1".into(),
+            app_id: "t1".into(),
             target_type: flare_proto::PushTargetType::Users as i32,
             target_user_ids: vec!["u1".into(), "u2".into()],
             payload_kind: flare_proto::PushPayloadKind::Capability as i32,

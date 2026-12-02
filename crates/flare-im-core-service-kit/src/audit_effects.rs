@@ -39,7 +39,7 @@ pub struct EffectEvent<'a> {
     pub event: &'static str,
     pub request_id: &'a str,
     pub at_ms: i64,
-    /// The application (tenant) the effect happened in.
+    /// The application (app) the effect happened in.
     pub scope: &'a str,
     /// The service that produced the effect.
     pub source: &'static str,
@@ -151,10 +151,10 @@ impl AuditEffects {
         if claims.actor_type != SignedActorType::Staff {
             return;
         }
-        let scope = if claims.tenant_id.is_empty() {
+        let scope = if claims.app_id.is_empty() {
             "platform"
         } else {
-            claims.tenant_id.as_str()
+            claims.app_id.as_str()
         };
         let event = EffectEvent {
             event: EFFECT_EVENT,
@@ -214,7 +214,7 @@ mod tests {
             event: EFFECT_EVENT,
             request_id: "req-1",
             at_ms: 1,
-            scope: "tenant-a",
+            scope: "app-a",
             source: "admin-gateway",
             actor_id: "employee-1",
             actor_type: "staff",

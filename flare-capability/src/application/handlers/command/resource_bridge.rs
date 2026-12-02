@@ -8,7 +8,7 @@
 //!   (`x-flare-plugin-call`), or the plugin runtime credential (`x-flare-plugin-runtime`) bound to
 //!   the exact request bytes. The plugin writes only its own entities (see [`super::plugin_state`]).
 //! - `im.realtime.deliver`: a user call ticket, for the conversation it is bound to, or the
-//!   runtime credential, for any conversation of its tenant. Only members of the conversation
+//!   runtime credential, for any conversation of its app. Only members of the conversation
 //!   receive the packet; the others are listed as skipped.
 //! - `plugin.service.dispatch`: the runtime credential only; the request goes to the plugin
 //!   service router ([`PluginServiceDispatch`]), which authorizes it against the local projection
@@ -195,11 +195,11 @@ impl ResourceBridge {
         }
         let conversation = claims.conversation_id.as_ref().ok_or_else(denied)?;
         self.policy
-            .ensure_not_suspended(&claims.tenant_id, &claims.operation)
+            .ensure_not_suspended(&claims.app_id, &claims.operation)
             .await?;
         let snapshot = self
             .authorization
-            .plugin_snapshot(&claims.tenant_id)
+            .plugin_snapshot(&claims.app_id)
             .await
             .map_err(|_| denied())?
             .ok_or_else(denied)?;
@@ -221,7 +221,7 @@ impl ResourceBridge {
         }
         projected
             .authorize(&PluginInvocation {
-                tenant_id: &claims.tenant_id,
+                app_id: &claims.app_id,
                 actor_id: &claims.actor_id,
                 operation: &claims.operation,
                 actor_permissions: &projected.grant.approved_permissions,
@@ -232,7 +232,7 @@ impl ResourceBridge {
         if !self
             .budget
             .reserve(
-                &claims.tenant_id,
+                &claims.app_id,
                 &claims.plugin_id,
                 &claims.actor_id,
                 &claims.request_id,
@@ -246,7 +246,7 @@ impl ResourceBridge {
             .backend
             .read(
                 &ResourceActor {
-                    tenant_id: claims.tenant_id.clone(),
+                    app_id: claims.app_id.clone(),
                     user_id: claims.actor_id.clone(),
                     conversation_id: conversation.clone(),
                     request_id: claims.request_id.clone(),
@@ -271,11 +271,11 @@ impl ResourceBridge {
         projected: &ResolvedPlugin,
     ) -> Result<()> {
         self.policy
-            .ensure_not_suspended(&claims.tenant_id, &claims.operation)
+            .ensure_not_suspended(&claims.app_id, &claims.operation)
             .await?;
         let fresh = self
             .authorization
-            .plugin_snapshot(&claims.tenant_id)
+            .plugin_snapshot(&claims.app_id)
             .await
             .map_err(|_| denied())?
             .ok_or_else(denied)?;
@@ -295,7 +295,7 @@ impl ResourceBridge {
         }
         current
             .authorize(&PluginInvocation {
-                tenant_id: &claims.tenant_id,
+                app_id: &claims.app_id,
                 actor_id: &claims.actor_id,
                 operation: &claims.operation,
                 actor_permissions: &current.grant.approved_permissions,
@@ -333,9 +333,9 @@ impl ResourceBridge {
             return Err(denied());
         }
         self.policy
-            .ensure_not_suspended(&claims.tenant_id, &claims.operation)
+            .ensure_not_suspended(&claims.app_id, &claims.operation)
             .await?;
-        let snapshot = self.snapshot(&claims.tenant_id, now).await?;
+        let snapshot = self.snapshot(&claims.app_id, now).await?;
         let projected = snapshot
             .plugins
             .iter()
@@ -372,7 +372,7 @@ impl ResourceBridge {
         if !self
             .budget
             .reserve(
-                &claims.tenant_id,
+                &claims.app_id,
                 &claims.plugin_id,
                 &claims.actor_id,
                 &claims.event_id,
@@ -384,15 +384,15 @@ impl ResourceBridge {
         }
         let members = self
             .backend
-            .tenant_members(
-                &claims.tenant_id,
+            .app_members(
+                &claims.app_id,
                 &claims.conversation_id,
                 &claims.event_id,
                 &user_ids,
             )
             .await?;
         let fresh_now = chrono::Utc::now().timestamp_millis();
-        let fresh = self.snapshot(&claims.tenant_id, fresh_now).await?;
+        let fresh = self.snapshot(&claims.app_id, fresh_now).await?;
         let current = fresh
             .plugins
             .iter()
@@ -414,7 +414,7 @@ impl ResourceBridge {
             )
             .map_err(|_| denied())?;
         self.policy
-            .ensure_not_suspended(&claims.tenant_id, &claims.operation)
+            .ensure_not_suspended(&claims.app_id, &claims.operation)
             .await?;
         serde_json::to_value(MembersCheckView::partition(&user_ids, |id| {
             members.contains(id)
@@ -422,15 +422,15 @@ impl ResourceBridge {
         .map_err(|_| denied())
     }
 
-    async fn snapshot(&self, tenant: &str, now: i64) -> Result<Arc<PluginRuntimeSnapshot>> {
+    async fn snapshot(&self, app: &str, now: i64) -> Result<Arc<PluginRuntimeSnapshot>> {
         let snapshot = self
             .authorization
-            .plugin_snapshot(tenant)
+            .plugin_snapshot(app)
             .await
             .map_err(|_| denied())?
             .ok_or_else(denied)?;
         snapshot.validate(now).map_err(|_| denied())?;
-        if snapshot.tenant_id != tenant {
+        if snapshot.app_id != app {
             return Err(denied());
         }
         Ok(snapshot)
@@ -501,12 +501,12 @@ impl ResourceBridge {
         self.reserve(&writer, request_id).await?;
         let scope = match writer.conversation_id.as_deref() {
             Some(conversation) => PublishScope::Conversation(conversation),
-            None => PublishScope::Tenant,
+            None => PublishScope::App,
         };
         let (entity, version) = (state.entity.clone(), state.version);
         let outcome = publisher
             .submit(
-                &writer.tenant_id,
+                &writer.app_id,
                 &writer.plugin_id,
                 scope,
                 state,
@@ -522,7 +522,7 @@ impl ResourceBridge {
     }
 
     /// `im.realtime.deliver`: a user ticket delivers into its own conversation only, the runtime
-    /// credential into any conversation of its tenant; members receive it, the rest are skipped.
+    /// credential into any conversation of its app; members receive it, the rest are skipped.
     async fn deliver(
         &self,
         writer: Writer,
@@ -548,7 +548,7 @@ impl ResourceBridge {
                     .backend
                     .read(
                         &ResourceActor {
-                            tenant_id: writer.tenant_id.clone(),
+                            app_id: writer.app_id.clone(),
                             user_id: user_id.clone(),
                             conversation_id: delivery.conversation_id.clone(),
                             request_id: request_id.to_owned(),
@@ -566,8 +566,8 @@ impl ResourceBridge {
             }
             None => {
                 self.backend
-                    .tenant_members(
-                        &writer.tenant_id,
+                    .app_members(
+                        &writer.app_id,
                         &delivery.conversation_id,
                         request_id,
                         &delivery.user_ids,
@@ -588,7 +588,7 @@ impl ResourceBridge {
         if !recipients.is_empty() {
             realtime
                 .deliver(&RealtimePacket {
-                    tenant_id: writer.tenant_id,
+                    app_id: writer.app_id,
                     request_id: request_id.to_owned(),
                     plugin_id: writer.plugin_id,
                     conversation_id: delivery.conversation_id,
@@ -607,7 +607,7 @@ impl ResourceBridge {
         if !self
             .budget
             .reserve(
-                &writer.tenant_id,
+                &writer.app_id,
                 &writer.plugin_id,
                 &writer.actor,
                 request_id,
@@ -632,9 +632,9 @@ impl ResourceBridge {
         }
         let conversation = claims.conversation_id.clone().ok_or_else(denied)?;
         self.policy
-            .ensure_not_suspended(&claims.tenant_id, &claims.operation)
+            .ensure_not_suspended(&claims.app_id, &claims.operation)
             .await?;
-        let snapshot = self.snapshot(&claims.tenant_id, now).await?;
+        let snapshot = self.snapshot(&claims.app_id, now).await?;
         let projected = grant_of(&snapshot, &claims.grant_id)?;
         if super::remote_dispatch::restricted_operations(projected.manifest())
             .contains(&claims.operation)
@@ -656,13 +656,13 @@ impl ResourceBridge {
         authorize_writing_operation(
             projected,
             capability,
-            &claims.tenant_id,
+            &claims.app_id,
             &claims.actor_id,
             &claims.operation,
             now,
         )?;
         Ok(Writer {
-            tenant_id: claims.tenant_id,
+            app_id: claims.app_id,
             plugin_id: claims.plugin_id,
             actor: claims.actor_id.clone(),
             user_id: Some(claims.actor_id),
@@ -681,7 +681,7 @@ impl ResourceBridge {
         if request_id != claims.request_id {
             return Err(denied());
         }
-        let snapshot = self.snapshot(&claims.tenant_id, now).await?;
+        let snapshot = self.snapshot(&claims.app_id, now).await?;
         let projected = grant_of(&snapshot, &claims.grant_id)?;
         require_identity(
             projected,
@@ -702,13 +702,13 @@ impl ResourceBridge {
         authorize_writing_operation(
             projected,
             capability,
-            &claims.tenant_id,
+            &claims.app_id,
             &claims.staff_id,
             &claims.operation,
             now,
         )?;
         Ok(Writer {
-            tenant_id: claims.tenant_id,
+            app_id: claims.app_id,
             plugin_id: claims.plugin_id,
             actor: format!("staff:{}", claims.staff_id),
             user_id: None,
@@ -727,7 +727,7 @@ impl ResourceBridge {
         if request_id != claims.request_id || claims.capability.id() != operation {
             return Err(denied());
         }
-        let snapshot = self.snapshot(&claims.tenant_id, now).await?;
+        let snapshot = self.snapshot(&claims.app_id, now).await?;
         let projected = grant_of(&snapshot, &claims.grant_id)?;
         // Runtime and Core projection leases are renewed independently. A
         // valid deployment credential is usable only within their intersection;
@@ -760,7 +760,7 @@ impl ResourceBridge {
                     && authorize_writing_operation(
                         projected,
                         claims.capability.clone(),
-                        &claims.tenant_id,
+                        &claims.app_id,
                         &claims.deployment_id,
                         &wire,
                         now,
@@ -771,7 +771,7 @@ impl ResourceBridge {
             return Err(denied());
         }
         Ok(Writer {
-            tenant_id: claims.tenant_id,
+            app_id: claims.app_id,
             plugin_id: claims.plugin_id,
             actor: format!("runtime:{}", claims.deployment_id),
             user_id: None,
@@ -783,7 +783,7 @@ impl ResourceBridge {
 
 /// Who a write runs for, after its credential and grant were checked.
 struct Writer {
-    tenant_id: String,
+    app_id: String,
     plugin_id: String,
     /// Budget key of the writer: the user, `staff:<id>` or `runtime:<deployment>`.
     actor: String,
@@ -801,7 +801,7 @@ fn claims_match_projection(
     snapshot: &PluginRuntimeSnapshot,
     projected: &ResolvedPlugin,
 ) -> bool {
-    claims.tenant_id == snapshot.tenant_id
+    claims.app_id == snapshot.app_id
         && claims.plugin_id == projected.grant.plugin_id
         && claims.plugin_version == projected.grant.plugin_version
         && claims.manifest_digest == projected.grant.manifest_digest
@@ -854,7 +854,7 @@ fn write_capability(operation: &str) -> Option<HostCapability> {
 fn authorize_writing_operation(
     projected: &ResolvedPlugin,
     capability: HostCapability,
-    tenant_id: &str,
+    app_id: &str,
     actor_id: &str,
     operation: &str,
     now: i64,
@@ -866,7 +866,7 @@ fn authorize_writing_operation(
     }
     projected
         .authorize(&PluginInvocation {
-            tenant_id,
+            app_id,
             actor_id,
             operation,
             actor_permissions: &projected.grant.approved_permissions,

@@ -228,7 +228,7 @@ sequenceDiagram
 持久会话消息的实时下行统一走 `flare.im.push.events`：小会话/单聊使用
 `EVENT_MESSAGE + PING_WITH_INLINE` 作为延迟优化，大群或 inline 泄压阀关闭时使用
 recipient-less `PING`，由 Push Server 分页解析成员并只对在线用户发送 ping。
-10 万人大群的高频消息在 Push Server 解析成员前按 `(tenant_id, conversation_id)` 合并水位：
+10 万人大群的高频消息在 Push Server 解析成员前按 `(app_id, conversation_id)` 合并水位：
 首个 ping 立即触达，窗口内后续 ping 只保留最高 `max_conversation_seq` 并发送 trailing ping，
 客户端按水位拉取补齐，避免每条消息都扫描 10 万成员。
 `flare.im.push.messages` 仅保留给非持久或直接 push-only 消息入口。

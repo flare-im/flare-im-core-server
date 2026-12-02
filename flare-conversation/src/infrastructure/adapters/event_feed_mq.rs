@@ -180,13 +180,13 @@ async fn dead_letter_publisher(
 ///
 /// - 成功：ack；这是一次重投（`retry_count > 0`）时记一行 INFO，说明此前失败的事件已经生效。
 /// - 失败：按 [`consumer_retry_config`] 的退避延迟 NAK，由 broker 重投；重试耗尽，或重投也不会好
-///   （载荷解不开、事件没有可用的租户，见 [`permanent_rejection`]）时投死信流再 term。死信投递
+///   （载荷解不开、事件没有可用的应用，见 [`permanent_rejection`]）时投死信流再 term。死信投递
 ///   失败时按退避再 NAK，不丢消息。
 ///
 /// 以前失败时立即 nack：下游（Postgres、Redis）重启期间 16 次重投在同一瞬间用完，JetStream 随即
 /// 停投，事件既没有生效也不在 DLQ 里。
 ///
-/// `process` 收到载荷与传输层消息头里的租户（NATS 与 Kafka 的拉取端都已把 `x-tenant-id` 解进
+/// `process` 收到载荷与传输层消息头里的应用（NATS 与 Kafka 的拉取端都已把 `x-app-id` 解进
 /// 消息上下文）。
 ///
 /// Kafka 后端的确认句柄不支持重投（`nack` 不提交也不重投，后面的偏移一提交就跳过它），这里只记
@@ -200,8 +200,8 @@ async fn settle_message<Fut>(
     Fut: Future<Output = Result<()>>,
 {
     let retry_count = message.context.retry_count;
-    let transport_tenant = message.context.ctx.tenant_id().map(str::to_string);
-    let outcome = process(message.payload.clone(), transport_tenant).await;
+    let transport_app = message.context.ctx.app_id().map(str::to_string);
+    let outcome = process(message.payload.clone(), transport_app).await;
     let Some(ack) = message.ack_handle.clone() else {
         if let Err(e) = outcome {
             error!(error = %e, "Process {kind} event failed");
@@ -268,14 +268,14 @@ async fn settle_message<Fut>(
     }
 }
 
-/// 事件没有可用租户时进死信的原因（租户由 `interface::consumer` 从事件的租户声明定出）。
-const TENANT_REJECTION_REASON: &str = "conversation event without a single declared tenant";
+/// 事件没有可用应用时进死信的原因（应用由 `interface::consumer` 从事件的应用声明定出）。
+const APP_REJECTION_REASON: &str = "conversation event without a single declared app";
 
 /// 重投也不会好的失败：首投就进死信流，返回写进死信的原因；其余失败返回 `None`，按退避重投。
 fn permanent_rejection(error: &FlareError) -> Option<&'static str> {
     match error.code() {
         Some(ErrorCode::DeserializationError) => Some("undecodable conversation event"),
-        Some(ErrorCode::MessageFormatError) => Some(TENANT_REJECTION_REASON),
+        Some(ErrorCode::MessageFormatError) => Some(APP_REJECTION_REASON),
         _ => None,
     }
 }
@@ -610,7 +610,7 @@ impl MqEventFeed {
         })
     }
 
-    /// 消费循环：每条消息的载荷与传输层租户交给 `process`，按结果结算；`shutdown` 完成即退出
+    /// 消费循环：每条消息的载荷与传输层应用交给 `process`，按结果结算；`shutdown` 完成即退出
     /// （见 [`consume_until`]、[`settle_message`]）。
     pub async fn run_until<F, Fut>(&self, shutdown: impl Future<Output = ()>, process: F)
     where

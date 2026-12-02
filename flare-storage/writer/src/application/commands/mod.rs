@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use crate::domain::aggregate::{Message, RequestContext, TenantContext};
+use crate::domain::aggregate::{Message, RequestContext, AppContext};
 
 /// 存储消息命令（从 MqEnvelope 解析后进入应用层）
 #[derive(Debug, Clone)]
@@ -11,7 +11,7 @@ pub struct ProcessStoreMessageCommand {
     pub message: Option<Message>,
     pub sync: bool,
     pub context: Option<RequestContext>,
-    pub tenant: Option<TenantContext>,
+    pub app: Option<AppContext>,
     pub tags: HashMap<String, String>,
     pub metadata: HashMap<String, String>,
 }

@@ -53,10 +53,10 @@ TOKEN=$(cargo run -q --example mint_token -- alice)
 echo "$TOKEN"
 ```
 
-With an explicit tenant or TTL:
+With an explicit app or TTL:
 
 ```bash
-cargo run -q --example mint_token -- alice --tenant 0 --ttl 86400
+cargo run -q --example mint_token -- alice --app 0 --ttl 86400
 ```
 
 The issuer defaults to `flare-im-core`, matching `token_issuer` in
@@ -149,7 +149,7 @@ before it is stored. Content moderation and send permissions belong at this laye
 
 | Symptom | Cause |
 |---|---|
-| API returns 401 | Token secret differs from the server's; or the issuer isn't `flare-im-core`; or the tenant doesn't match (default `"0"`) |
+| API returns 401 | Token secret differs from the server's; or the issuer isn't `flare-im-core`; or the app doesn't match (default `"0"`) |
 | Connection reports "negotiation timeout" | Almost always **token validation failure**, not a network problem — check the gateway log for `Token validation failed` |
 | A service won't start | `./scripts/check_services.sh` points at whichever dependency isn't ready |
 

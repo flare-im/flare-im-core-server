@@ -59,14 +59,14 @@ pub fn alert_class_needs_delivery_watch(class: AlertClass) -> bool {
 /// 同一会话的通知在设备上互相覆盖所用的合并键，也用作分组键。
 ///
 /// 厂商对长度有上限（APNs 的 `apns-collapse-id` 最多 64 字节），会话 ID 又可能含不宜出现在
-/// 头部里的字符，所以取租户与会话的 SHA-256 前 16 字节的十六进制，固定 34 字节。
+/// 头部里的字符，所以取应用与会话的 SHA-256 前 16 字节的十六进制，固定 34 字节。
 /// 客户端核心用同一算法给本地通知取标识，链路与推送两条路径的通知才能互相覆盖。
-pub fn conversation_collapse_key(tenant_id: &str, conversation_id: &str) -> String {
+pub fn conversation_collapse_key(app_id: &str, conversation_id: &str) -> String {
     use sha2::{Digest, Sha256};
     use std::fmt::Write as _;
 
     let mut hasher = Sha256::new();
-    hasher.update(tenant_id.as_bytes());
+    hasher.update(app_id.as_bytes());
     hasher.update([0u8]);
     hasher.update(conversation_id.as_bytes());
     let digest = hasher.finalize();
@@ -80,14 +80,14 @@ pub fn conversation_collapse_key(tenant_id: &str, conversation_id: &str) -> Stri
 
 /// 一台设备上摘要通知（「N 个会话有 M 条新消息」）的合并键，也用作分组键。
 ///
-/// 摘要跨会话，一台设备只有一条：取租户、用户与设备的 SHA-256 前 16 字节的十六进制，前缀 `d:`，
+/// 摘要跨会话，一台设备只有一条：取应用、用户与设备的 SHA-256 前 16 字节的十六进制，前缀 `d:`，
 /// 固定 34 字节，与会话合并键（`c:`）同样的长度与字符集，永远不会与任何会话的键相同。
-pub fn device_digest_collapse_key(tenant_id: &str, user_id: &str, device_id: &str) -> String {
+pub fn device_digest_collapse_key(app_id: &str, user_id: &str, device_id: &str) -> String {
     use sha2::{Digest, Sha256};
     use std::fmt::Write as _;
 
     let mut hasher = Sha256::new();
-    hasher.update(tenant_id.as_bytes());
+    hasher.update(app_id.as_bytes());
     hasher.update([0u8]);
     hasher.update(user_id.as_bytes());
     hasher.update([0u8]);
@@ -186,7 +186,7 @@ mod tests {
     }
 
     #[test]
-    fn collapse_key_is_stable_short_and_tenant_scoped() {
+    fn collapse_key_is_stable_short_and_app_scoped() {
         let key = conversation_collapse_key("0", "conv-1");
         assert_eq!(key.len(), 34);
         assert!(key.starts_with("c:"));

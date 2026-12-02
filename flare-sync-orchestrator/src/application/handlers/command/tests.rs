@@ -6,19 +6,19 @@ use crate::domain::{ConversationBootstrap, ConversationDetailPayload, Conversati
 use flare_im_server_runtime::context::Context;
 use std::sync::Mutex;
 
-/// 快照分页缓存不再把缺租户的请求记到租户 "0" 名下（W11-T）；显式租户 "0" 照常。
+/// 快照分页缓存不再把缺应用的请求记到应用 "0" 名下（W11-T）；显式应用 "0" 照常。
 #[test]
-fn snapshot_requires_a_context_tenant() {
+fn snapshot_requires_a_context_app() {
     for missing in [
         Context::with_request_id("req"),
-        Context::with_request_id("req").with_tenant_id(""),
+        Context::with_request_id("req").with_app_id(""),
     ] {
         let ctx: Ctx = Arc::new(missing);
-        let error = snapshot_tenant(&ctx).expect_err("no tenant");
+        let error = snapshot_app(&ctx).expect_err("no app");
         assert_eq!(error.code(), Some(ErrorCode::InvalidParameter));
     }
-    let zero: Ctx = Arc::new(Context::with_request_id("req").with_tenant_id("0"));
-    assert_eq!(snapshot_tenant(&zero).unwrap(), "0");
+    let zero: Ctx = Arc::new(Context::with_request_id("req").with_app_id("0"));
+    assert_eq!(snapshot_app(&zero).unwrap(), "0");
 }
 
 /// channel_id 必须以会话自身为准，不能被单条消息污染。
@@ -122,7 +122,7 @@ impl ConversationSyncPort for MockInfra {
         conversation_id: &str,
     ) -> Result<Option<ConversationDetailPayload>, FlareError> {
         let key = (
-            snapshot_tenant(ctx)?,
+            snapshot_app(ctx)?,
             ctx.user_id().unwrap_or_default().to_string(),
             conversation_id.to_string(),
         );
@@ -345,7 +345,7 @@ impl ConversationVersionIndexPort for MockInfra {
 fn ctx() -> Ctx {
     Arc::new(
         Context::root()
-            .with_tenant_id("0")
+            .with_app_id("0")
             .with_user_id("22")
             .with_trace_id("test-trace"),
     )
@@ -434,7 +434,7 @@ async fn participant_sync_asks_for_the_member_scope() {
 }
 
 #[tokio::test]
-async fn sync_read_authorization_binds_tenant_and_authenticated_user() {
+async fn sync_read_authorization_binds_app_and_authenticated_user() {
     let infra = Arc::new(MockInfra {
         read_access: Some(HashSet::from([(
             "0".into(),
@@ -445,7 +445,7 @@ async fn sync_read_authorization_binds_tenant_and_authenticated_user() {
     });
     let handler =
         SyncOrchestrationHandler::new(infra.clone(), Arc::new(MemorySyncCursorCache::new()));
-    let foreign: Ctx = Arc::new(Context::root().with_tenant_id("other").with_user_id("22"));
+    let foreign: Ctx = Arc::new(Context::root().with_app_id("other").with_user_id("22"));
     let error = handler
         .single_conversation_sync(
             &foreign,
@@ -456,7 +456,7 @@ async fn sync_read_authorization_binds_tenant_and_authenticated_user() {
             },
         )
         .await
-        .expect_err("same user/ID in another tenant is not authorized");
+        .expect_err("same user/ID in another app is not authorized");
     assert_eq!(error.code(), Some(ErrorCode::PermissionDenied));
     assert_eq!(
         infra.detail_queries.lock().unwrap().as_slice(),
@@ -479,11 +479,11 @@ async fn sync_read_authorization_binds_tenant_and_authenticated_user() {
         1,
         "spoof must fail before dependency"
     );
-    let missing_tenant: Ctx = Arc::new(Context::root().with_user_id("22"));
+    let missing_app: Ctx = Arc::new(Context::root().with_user_id("22"));
     assert!(
         handler
             .single_conversation_sync(
-                &missing_tenant,
+                &missing_app,
                 "22",
                 SingleConversationQuery {
                     conversation_id: "protected".into(),

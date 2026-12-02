@@ -101,7 +101,7 @@ pub async fn initialize(
     mode: PushDeliveryMode,
 ) -> Result<ApplicationContext> {
     let config = Arc::new(PushServerConfig::load(app_config));
-    // Every consumed record is re-attested as this service for its tenant.
+    // Every consumed record is re-attested as this service for its app.
     let identity = BrokerRecordIdentity::from_env(mode, "flare-push-server")?;
     let attested = |handler: Arc<dyn MessageHandler>| -> Arc<dyn MessageHandler> {
         Arc::new(AttestedRecordHandler::new(identity.clone(), handler))
@@ -117,7 +117,7 @@ pub async fn initialize(
                 backend: config.online_status_backend.clone(),
                 redis_url: config.redis_url.clone(),
                 online_service_endpoint: config.online_service_endpoint.clone(),
-                default_tenant_id: config.default_tenant_id.clone(),
+                default_app_id: config.default_app_id.clone(),
             },
             Arc::clone(&channels),
         )
@@ -162,13 +162,13 @@ pub async fn initialize(
             .with_notify_waves(waves.clone());
     }
     let route_handler = Arc::new(route_handler);
-    // 到期条目不是消息记录，没有上游上下文可以背书：按条目的租户现签一份本服务的身份。
+    // 到期条目不是消息记录，没有上游上下文可以背书：按条目的应用现签一份本服务的身份。
     let notify_due = notify.map(|(gate, _)| {
         let identity = identity.clone();
         NotifyDueLoop::new(
             route_handler.clone(),
             gate,
-            Arc::new(move |tenant_id: &str| identity.attest(tenant_id, "", "")),
+            Arc::new(move |app_id: &str| identity.attest(app_id, "", "")),
             Duration::from_millis(config.notify.due_poll_interval_ms),
             config.notify.due_batch,
         )

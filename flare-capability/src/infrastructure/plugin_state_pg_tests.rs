@@ -42,7 +42,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-const TENANT: &str = "app-a";
+const APP: &str = "app-a";
 const GROUP: &str = "2C2PLUGINSTATETEST01";
 const CARD: &str = "c2-poll-card-1";
 const MEMBERS: [&str; 3] = ["alice", "bob", "carol"];
@@ -83,7 +83,7 @@ impl PushRepository for Topics {
             &mut stored,
             ctx,
         )
-        .expect("tenant header");
+        .expect("app header");
         self.writer.process_event(ctx, &stored).await
     }
     async fn persistence_only_message(&self, _: &Ctx, _: Message, _: String) -> Result<()> {
@@ -160,13 +160,13 @@ struct InProcessOrchestrator(EventHandler<Topics, Seq>);
 impl PluginStateEventSink for InProcessOrchestrator {
     async fn publish(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
         event: PluginStateEvent,
     ) -> Result<()> {
         self.0
             .handle_event(
-                &verified_publisher_context(tenant_id),
+                &verified_publisher_context(app_id),
                 plugin_state_event(conversation_id, event),
             )
             .await
@@ -174,7 +174,7 @@ impl PluginStateEventSink for InProcessOrchestrator {
 }
 
 fn ctx() -> Ctx {
-    Arc::new(flare_im_server_runtime::Context::with_request_id("pg-test").with_tenant_id(TENANT))
+    Arc::new(flare_im_server_runtime::Context::with_request_id("pg-test").with_app_id(APP))
 }
 
 fn vote(version: u64, counts: [u64; 2], voters: u64) -> SharedState {
@@ -214,7 +214,7 @@ fn card() -> StoredMessage {
         }),
         status: 2,
         extra: [
-            ("tenant_id".to_string(), TENANT.to_string()),
+            ("app_id".to_string(), APP.to_string()),
             // A sender's attempt to preset the shared layer never reaches readers.
             ("pluginSharedStateVersion".to_string(), "999".to_string()),
         ]
@@ -228,7 +228,7 @@ fn card() -> StoredMessage {
     }
 }
 
-/// Both tests reset and use the same tenant: they run one at a time.
+/// Both tests reset and use the same app: they run one at a time.
 static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// The control plane's part: `snapshot`'s manifest in the registry and its wire form stored.
@@ -247,7 +247,7 @@ async fn store_projection(pool: &sqlx::PgPool, snapshot: &PluginRuntimeSnapshot)
     .await
     .unwrap();
     let projection = PluginProjection {
-        tenant_id: snapshot.tenant_id.clone(),
+        app_id: snapshot.app_id.clone(),
         organization_id: snapshot.organization_id.clone(),
         version: snapshot.version,
         issued_at_ms: snapshot.issued_at_ms,
@@ -262,7 +262,7 @@ async fn store_projection(pool: &sqlx::PgPool, snapshot: &PluginRuntimeSnapshot)
         bindings: Vec::new(),
     };
     sqlx::query("INSERT INTO plugin_authorization_snapshots(app_id, version, snapshot, valid_until_ms) VALUES ($1, $2, $3, $4)")
-        .bind(TENANT)
+        .bind(APP)
         .bind(projection.version as i64)
         .bind(serde_json::to_value(&projection).unwrap())
         .bind(projection.valid_until_ms)
@@ -273,16 +273,16 @@ async fn store_projection(pool: &sqlx::PgPool, snapshot: &PluginRuntimeSnapshot)
 
 async fn reset(pool: &sqlx::PgPool) {
     for table in [
-        "DELETE FROM plugin_entity_lifecycle_outbox WHERE tenant_id = $1",
-        "DELETE FROM message_plugin_states WHERE tenant_id = $1",
-        "DELETE FROM plugin_entity_bindings WHERE tenant_id = $1",
-        "DELETE FROM events WHERE tenant_id = $1",
-        "DELETE FROM message_operation_history WHERE tenant_id = $1",
-        "DELETE FROM message_write_ledger WHERE tenant_id = $1",
-        "DELETE FROM messages WHERE tenant_id = $1",
+        "DELETE FROM plugin_entity_lifecycle_outbox WHERE app_id = $1",
+        "DELETE FROM message_plugin_states WHERE app_id = $1",
+        "DELETE FROM plugin_entity_bindings WHERE app_id = $1",
+        "DELETE FROM events WHERE app_id = $1",
+        "DELETE FROM message_operation_history WHERE app_id = $1",
+        "DELETE FROM message_write_ledger WHERE app_id = $1",
+        "DELETE FROM messages WHERE app_id = $1",
         "DELETE FROM plugin_authorization_snapshots WHERE app_id = $1",
     ] {
-        sqlx::query(table).bind(TENANT).execute(pool).await.unwrap();
+        sqlx::query(table).bind(APP).execute(pool).await.unwrap();
     }
 }
 
@@ -309,7 +309,7 @@ async fn two_voters_publish_a_third_member_receives_and_offline_sync_converges()
     assert!(name.starts_with("flare_c2_"), "refusing database {name}");
     reset(&pool).await;
 
-    // The tenant enabled the example poll (control plane projection).
+    // The app enabled the example poll (control plane projection).
     let snapshot = poll_snapshot("http://127.0.0.1:1".into());
     store_projection(&pool, &snapshot).await;
 
@@ -319,7 +319,7 @@ async fn two_voters_publish_a_third_member_receives_and_offline_sync_converges()
     assert_eq!(
         messages
             .plugin_entity_bindings()
-            .register(&ctx(), TENANT, &[card()])
+            .register(&ctx(), APP, &[card()])
             .await
             .unwrap(),
         1
@@ -352,7 +352,7 @@ async fn two_voters_publish_a_third_member_receives_and_offline_sync_converges()
         async move {
             publisher
                 .submit(
-                    TENANT,
+                    APP,
                     "example.poll",
                     in_group,
                     state,
@@ -425,7 +425,7 @@ async fn two_voters_publish_a_third_member_receives_and_offline_sync_converges()
     late.event_id = "late".into();
     topics
         .publish_event(
-            &verified_publisher_context(TENANT),
+            &verified_publisher_context(APP),
             late,
             vec![],
             GROUP.into(),
@@ -460,7 +460,7 @@ async fn two_voters_publish_a_third_member_receives_and_offline_sync_converges()
     let events = reader
         .query_events(
             &ctx(),
-            TENANT,
+            APP,
             GROUP,
             1,
             i64::MAX,
@@ -489,9 +489,9 @@ async fn two_voters_publish_a_third_member_receives_and_offline_sync_converges()
         "every seq is in the stream; clients keep the highest"
     );
     let side: (i64, String) = sqlx::query_as(
-        "SELECT version, values_json FROM message_plugin_states WHERE tenant_id = $1 AND server_msg_id = $2",
+        "SELECT version, values_json FROM message_plugin_states WHERE app_id = $1 AND server_msg_id = $2",
     )
-    .bind(TENANT)
+    .bind(APP)
     .bind(CARD)
     .fetch_one(&pool)
     .await
@@ -500,13 +500,13 @@ async fn two_voters_publish_a_third_member_receives_and_offline_sync_converges()
 
     // The card is recalled: no more state, and the writer's binding flag says so.
     messages
-        .update_message_fsm_state(&ctx(), TENANT, CARD, "RECALLED", None)
+        .update_message_fsm_state(&ctx(), APP, CARD, "RECALLED", None)
         .await
         .unwrap();
     assert!(
         publisher
             .submit(
-                TENANT,
+                APP,
                 "example.poll",
                 in_group,
                 vote(4, [2, 1], 3),
@@ -517,14 +517,14 @@ async fn two_voters_publish_a_third_member_receives_and_offline_sync_converges()
     );
     // The recall committed the plugin's lifecycle notification with it, once.
     messages
-        .update_message_fsm_state(&ctx(), TENANT, CARD, "RECALLED", None)
+        .update_message_fsm_state(&ctx(), APP, CARD, "RECALLED", None)
         .await
         .unwrap();
     let notices: Vec<(String, String, String, Option<String>, String)> = sqlx::query_as(
         "SELECT plugin_id, contribution_id, entity, server_msg_id, reason \
-         FROM plugin_entity_lifecycle_outbox WHERE tenant_id = $1",
+         FROM plugin_entity_lifecycle_outbox WHERE app_id = $1",
     )
-    .bind(TENANT)
+    .bind(APP)
     .fetch_all(&pool)
     .await
     .unwrap();
@@ -566,7 +566,7 @@ async fn the_lifecycle_outbox_and_platform_bindings_hold_on_postgres() {
     for _ in 0..2 {
         outbox
             .enqueue(
-                TENANT,
+                APP,
                 "example.poll",
                 "example.poll.card",
                 "poll-7",
@@ -578,13 +578,13 @@ async fn the_lifecycle_outbox_and_platform_bindings_hold_on_postgres() {
     }
     assert!(
         outbox
-            .post_failed(TENANT, "example.poll", "poll-7")
+            .post_failed(APP, "example.poll", "poll-7")
             .await
             .unwrap()
     );
     assert!(
         !outbox
-            .post_failed(TENANT, "example.poll", "poll-8")
+            .post_failed(APP, "example.poll", "poll-8")
             .await
             .unwrap()
     );
@@ -592,7 +592,7 @@ async fn the_lifecycle_outbox_and_platform_bindings_hold_on_postgres() {
     assert!(
         outbox
             .enqueue(
-                TENANT,
+                APP,
                 "example.poll",
                 "example.poll.card",
                 "poll-7",
@@ -605,7 +605,7 @@ async fn the_lifecycle_outbox_and_platform_bindings_hold_on_postgres() {
     let ours = |tasks: Vec<crate::domain::write_repo::entity_lifecycle::LifecycleTask>| {
         tasks
             .into_iter()
-            .filter(|t| t.tenant_id == TENANT)
+            .filter(|t| t.app_id == APP)
             .collect::<Vec<_>>()
     };
     let claimed = ours(
@@ -672,7 +672,7 @@ async fn the_lifecycle_outbox_and_platform_bindings_hold_on_postgres() {
     let bindings = PostgresPluginEntityBindings { pool: pool.clone() };
     bindings
         .register(
-            TENANT,
+            APP,
             "example.poll",
             "example.poll.card",
             "poll-1",
@@ -683,7 +683,7 @@ async fn the_lifecycle_outbox_and_platform_bindings_hold_on_postgres() {
         .unwrap();
     bindings
         .register(
-            TENANT,
+            APP,
             "example.poll",
             "example.poll.card",
             "poll-1",
@@ -699,13 +699,13 @@ async fn the_lifecycle_outbox_and_platform_bindings_hold_on_postgres() {
     assert_eq!(
         messages
             .plugin_entity_bindings()
-            .register(&ctx(), TENANT, &[card()])
+            .register(&ctx(), APP, &[card()])
             .await
             .unwrap(),
         0
     );
     let bound = bindings
-        .bindings(TENANT, "example.poll", "poll-1")
+        .bindings(APP, "example.poll", "poll-1")
         .await
         .unwrap();
     assert_eq!(bound.len(), 1);
@@ -719,7 +719,7 @@ async fn the_lifecycle_outbox_and_platform_bindings_hold_on_postgres() {
     // The card is found by its message (card action checks), with its contribution; a message
     // that is no bound card is not.
     let by_message = bindings
-        .binding_by_message(TENANT, CARD)
+        .binding_by_message(APP, CARD)
         .await
         .unwrap()
         .expect("bound card");
@@ -735,7 +735,7 @@ async fn the_lifecycle_outbox_and_platform_bindings_hold_on_postgres() {
     );
     assert!(
         bindings
-            .binding_by_message(TENANT, "forged")
+            .binding_by_message(APP, "forged")
             .await
             .unwrap()
             .is_none()
@@ -753,7 +753,7 @@ async fn the_lifecycle_outbox_and_platform_bindings_hold_on_postgres() {
     // never unconfirmed.
     outbox
         .enqueue_unconfirmed(
-            TENANT,
+            APP,
             "example.poll",
             "example.poll.card",
             "poll-9",
@@ -763,7 +763,7 @@ async fn the_lifecycle_outbox_and_platform_bindings_hold_on_postgres() {
         .unwrap();
     assert!(
         !outbox
-            .post_failed(TENANT, "example.poll", "poll-9")
+            .post_failed(APP, "example.poll", "poll-9")
             .await
             .unwrap()
     );
@@ -780,7 +780,7 @@ async fn the_lifecycle_outbox_and_platform_bindings_hold_on_postgres() {
     // A second unknown outcome changes nothing.
     outbox
         .enqueue_unconfirmed(
-            TENANT,
+            APP,
             "example.poll",
             "example.poll.card",
             "poll-9",
@@ -799,7 +799,7 @@ async fn the_lifecycle_outbox_and_platform_bindings_hold_on_postgres() {
     );
     outbox
         .enqueue(
-            TENANT,
+            APP,
             "example.poll",
             "example.poll.card",
             "poll-9",
@@ -810,7 +810,7 @@ async fn the_lifecycle_outbox_and_platform_bindings_hold_on_postgres() {
         .unwrap();
     assert!(
         outbox
-            .post_failed(TENANT, "example.poll", "poll-9")
+            .post_failed(APP, "example.poll", "poll-9")
             .await
             .unwrap()
     );
@@ -828,7 +828,7 @@ async fn the_lifecycle_outbox_and_platform_bindings_hold_on_postgres() {
     // An unconfirmed row that the worker ended counts as given up.
     outbox
         .enqueue_unconfirmed(
-            TENANT,
+            APP,
             "example.poll",
             "example.poll.card",
             "poll-10",
@@ -846,7 +846,7 @@ async fn the_lifecycle_outbox_and_platform_bindings_hold_on_postgres() {
     assert!(due[0].unconfirmed);
     assert!(
         !outbox
-            .post_failed(TENANT, "example.poll", "poll-10")
+            .post_failed(APP, "example.poll", "poll-10")
             .await
             .unwrap()
     );
@@ -856,17 +856,17 @@ async fn the_lifecycle_outbox_and_platform_bindings_hold_on_postgres() {
         .unwrap();
     assert!(
         outbox
-            .post_failed(TENANT, "example.poll", "poll-10")
+            .post_failed(APP, "example.poll", "poll-10")
             .await
             .unwrap()
     );
     assert!(
         sqlx::query(
             "INSERT INTO plugin_entity_lifecycle_outbox \
-             (tenant_id, plugin_id, contribution_id, entity, reason, unconfirmed) \
+             (app_id, plugin_id, contribution_id, entity, reason, unconfirmed) \
              VALUES ($1, 'example.poll', 'example.poll.card', 'poll-11', 'recalled', TRUE)"
         )
-        .bind(TENANT)
+        .bind(APP)
         .execute(pool.as_ref())
         .await
         .is_err(),

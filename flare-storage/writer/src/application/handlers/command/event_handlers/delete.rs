@@ -27,7 +27,7 @@ where
     // 同 recall:没有 server_msg_id 的删除没有可删的行,空 id 传下去曾命中全部历史行。
     if message_id.trim().is_empty() {
         tracing::warn!(
-            tenant_id = ctx.tenant_id,
+            app_id = ctx.app_id,
             "delete without server_msg_id ignored"
         );
         return Ok(());
@@ -35,7 +35,7 @@ where
     match delete.delete_type.unwrap_or(0) {
         DELETE_TYPE_HARD => {
             ctx.repo
-                .update_message_fsm_state(ctx.ctx, ctx.tenant_id, message_id, "DELETED_HARD", None)
+                .update_message_fsm_state(ctx.ctx, ctx.app_id, message_id, "DELETED_HARD", None)
                 .await
                 .map_err(|e| {
                     map_infra_error(e, ErrorCode::DatabaseError, "Database operation failed")
@@ -55,7 +55,7 @@ where
             ctx.repo
                 .update_message_visibility(
                     ctx.ctx,
-                    ctx.tenant_id,
+                    ctx.app_id,
                     message_id,
                     visibility_user_id,
                     scope,

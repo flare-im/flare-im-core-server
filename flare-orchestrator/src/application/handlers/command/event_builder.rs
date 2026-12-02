@@ -221,7 +221,7 @@ pub fn build_read_receipt_event(conversation_id: &str, user_id: &str, read_seq: 
 }
 
 pub fn build_burn_scheduled_event(
-    _tenant_id: &str,
+    _app_id: &str,
     conversation_id: &str,
     message_id: &str,
     reader_id: Option<&str>,
@@ -256,7 +256,7 @@ pub fn build_burn_scheduled_event(
 }
 
 pub fn build_burned_event(
-    _tenant_id: &str,
+    _app_id: &str,
     conversation_id: &str,
     message_id: &str,
     reader_id: Option<&str>,
@@ -290,7 +290,7 @@ pub fn build_burned_event(
 }
 
 pub fn build_hard_deleted_event(
-    _tenant_id: &str,
+    _app_id: &str,
     conversation_id: &str,
     message_id: &str,
     reader_id: Option<&str>,

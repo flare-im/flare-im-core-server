@@ -1,5 +1,5 @@
 use super::*;
-use crate::domain::aggregate::require_tenant;
+use crate::domain::aggregate::require_app;
 
 impl MediaService {
     pub async fn add_reference(
@@ -9,7 +9,7 @@ impl MediaService {
         scope: MediaReferenceScope,
         metadata: HashMap<String, String>,
     ) -> Result<MediaFileMetadata> {
-        let tenant_id = require_tenant(ctx)?;
+        let app_id = require_app(ctx)?;
         let mut file_metadata = self.get_metadata(ctx, file_id).await?;
         Self::authorize_file_write(ctx, &file_metadata)?;
 
@@ -28,8 +28,8 @@ impl MediaService {
             }
 
             let reference = MediaReference {
-                tenant_id: tenant_id.to_string(),
-                reference_id: Self::deterministic_reference_id(tenant_id, file_id, &scope),
+                app_id: app_id.to_string(),
+                reference_id: Self::deterministic_reference_id(app_id, file_id, &scope),
                 file_id: file_id.to_string(),
                 namespace: scope.namespace.clone(),
                 owner_id: scope.owner_id.clone(),
@@ -69,7 +69,7 @@ impl MediaService {
         file_id: &str,
         reference_id: Option<&str>,
     ) -> Result<MediaFileMetadata> {
-        require_tenant(ctx)?;
+        require_app(ctx)?;
         let mut file_metadata = self.get_metadata(ctx, file_id).await?;
         Self::authorize_file_write(ctx, &file_metadata)?;
 
@@ -117,7 +117,7 @@ impl MediaService {
     ))]
     pub async fn cleanup_orphaned_assets(&self, ctx: &Context, limit: u32) -> Result<Vec<String>> {
         ctx.ensure_not_cancelled().map_err(map_context_error)?;
-        let tenant = require_tenant(ctx)?;
+        let app = require_app(ctx)?;
         let limit = if limit == 0 { 100 } else { limit.min(1000) };
 
         let Some(store) = &self.metadata_store else {
@@ -180,7 +180,7 @@ impl MediaService {
                 local.delete(&storage_path).await?;
             }
             claim.commit().await?;
-            self.usage.media_removed(tenant, removed_bytes);
+            self.usage.media_removed(app, removed_bytes);
             if let Some(cache) = &self.metadata_cache {
                 cache.invalidate(ctx, &file_id).await?;
             }

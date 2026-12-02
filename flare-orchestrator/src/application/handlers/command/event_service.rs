@@ -141,7 +141,7 @@ where
         self.rebuild_operation_policy()
     }
 
-    /// The business integration services trusted to operate on any message of their tenant.
+    /// The business integration services trusted to operate on any message of their app.
     pub fn with_trusted_integrations(mut self, trusted: TrustedIntegrationPrincipals) -> Self {
         self.trusted_integrations = trusted;
         self.rebuild_operation_policy()
@@ -157,10 +157,10 @@ where
     pub async fn authorize_operation(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         event: Event,
     ) -> Result<Event> {
-        self.operation_policy.authorize(ctx, tenant_id, event).await
+        self.operation_policy.authorize(ctx, app_id, event).await
     }
 
     pub fn with_user_sync_index(
@@ -190,7 +190,7 @@ where
     ///
     /// # 参数
     /// - `ctx`: 上下文
-    /// - `tenant_id`: 租户 ID
+    /// - `app_id`: 应用 ID
     /// - `event`: 事件
     ///
     /// # 返回
@@ -200,10 +200,10 @@ where
         event_id = %event.event_id,
         conversation_id = %event.conversation_id,
     ))]
-    pub async fn validate_event(&self, ctx: &Ctx, tenant_id: &str, event: &Event) -> Result<()> {
+    pub async fn validate_event(&self, ctx: &Ctx, app_id: &str, event: &Event) -> Result<()> {
         let validation_context = ValidationContext {
             ctx,
-            tenant_id,
+            app_id,
             conversation_id: &event.conversation_id,
         };
 
@@ -237,7 +237,7 @@ where
     /// to every member. The watermark is keyed per reader, so one member's position
     /// never suppresses another member's receipt. A watermark failure admits the event:
     /// losing the dedupe for a moment is cheaper than losing a real read position.
-    pub async fn admit_event(&self, tenant_id: &str, event: &Event) -> EventAdmission {
+    pub async fn admit_event(&self, app_id: &str, event: &Event) -> EventAdmission {
         let (Some(read_watermark), Some((user_id, read_seq))) =
             (&self.read_watermark, cursor_read_receipt(event))
         else {
@@ -245,7 +245,7 @@ where
         };
 
         match read_watermark
-            .advance(tenant_id, &event.conversation_id, user_id, read_seq)
+            .advance(app_id, &event.conversation_id, user_id, read_seq)
             .await
         {
             Ok(ReadWatermarkAdvance::Advanced { previous }) => EventAdmission::Admit {
@@ -274,13 +274,13 @@ where
 
     /// Hand back a watermark raise whose event was never sequenced or fanned out, so
     /// the client's retry of the same position is admitted.
-    pub async fn release_read_claim(&self, tenant_id: &str, claim: ReadWatermarkClaim) {
+    pub async fn release_read_claim(&self, app_id: &str, claim: ReadWatermarkClaim) {
         let Some(read_watermark) = &self.read_watermark else {
             return;
         };
         if let Err(error) = read_watermark
             .rollback(
-                tenant_id,
+                app_id,
                 &claim.conversation_id,
                 &claim.user_id,
                 claim.read_seq,
@@ -301,7 +301,7 @@ where
     ///
     /// # 参数
     /// - `ctx`: 上下文
-    /// - `tenant_id`: 租户 ID
+    /// - `app_id`: 应用 ID
     /// - `event`: 事件
     ///
     /// # 返回
@@ -314,12 +314,12 @@ where
     pub async fn allocate_seq(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         mut event: Event,
     ) -> Result<Event> {
         let session_seq = self
             .sequence_allocator
-            .allocate_seq(ctx, &event.conversation_id, tenant_id)
+            .allocate_seq(ctx, &event.conversation_id, app_id)
             .await?;
 
         tracing::trace!(

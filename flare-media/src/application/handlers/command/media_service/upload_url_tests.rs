@@ -1,12 +1,12 @@
-//! `upload-url` 只给出调用方租户下、由服务端生成的对象位置（SEC-05）。
-//! 修复前它原样采用调用方的 key（缺省时是 `uploads/<uuid>`），首段不是租户。
+//! `upload-url` 只给出调用方应用下、由服务端生成的对象位置（SEC-05）。
+//! 修复前它原样采用调用方的 key（缺省时是 `uploads/<uuid>`），首段不是应用。
 use super::*;
 use crate::domain::ports::MediaObjectRepository;
 use std::sync::Arc;
 
 const ORIGIN: &str = "https://edge.test/flare-media";
 
-/// 只提供位置信息的对象存储，key 布局沿用 trait 默认的 `{tenant}/{name}`。
+/// 只提供位置信息的对象存储，key 布局沿用 trait 默认的 `{app}/{name}`。
 /// 写入与签名都不该被调用：upload-url 不碰存储。
 struct LocationOnlyBucket;
 
@@ -76,17 +76,17 @@ impl Drop for Fixture {
     }
 }
 
-fn caller(tenant: &str) -> Context {
-    Context::root().with_tenant_id(tenant).with_user_id("owner")
+fn caller(app: &str) -> Context {
+    Context::root().with_app_id(app).with_user_id("owner")
 }
 
 fn first_segment(key: &str) -> &str {
     key.split('/').next().unwrap_or_default()
 }
 
-/// 安全套件的对照请求（空 bucket、空 key）拿到的 key 首段是调用方租户，且每次都是新位置。
+/// 安全套件的对照请求（空 bucket、空 key）拿到的 key 首段是调用方应用，且每次都是新位置。
 #[test]
-fn server_generated_key_starts_with_the_caller_tenant() {
+fn server_generated_key_starts_with_the_caller_app() {
     let f = Fixture::with_bucket();
     let (url, key) = f
         .service
@@ -106,62 +106,62 @@ fn server_generated_key_starts_with_the_caller_tenant() {
     // 与配置桶同名的 bucket 不算越界。
     let (_, same_bucket) = f
         .service
-        .generate_upload_url(&caller("tenant-b"), Some("flare-media"), Some("  "))
+        .generate_upload_url(&caller("app-b"), Some("flare-media"), Some("  "))
         .unwrap();
-    assert_eq!(first_segment(&same_bucket), "tenant-b", "{same_bucket}");
+    assert_eq!(first_segment(&same_bucket), "app-b", "{same_bucket}");
 }
 
-/// 租户段做的是可逆编码，带斜杠或 `..` 的租户 id 也只占首段，爬不到别的租户下面。
+/// 应用段做的是可逆编码，带斜杠或 `..` 的应用 id 也只占首段，爬不到别的应用下面。
 #[test]
-fn tenant_segment_is_encoded_and_never_splits() {
+fn app_segment_is_encoded_and_never_splits() {
     for fixture in [Fixture::with_bucket(), Fixture::new(None)] {
         let (_, key) = fixture
             .service
-            .generate_upload_url(&caller("../tenant-b"), None, None)
+            .generate_upload_url(&caller("../app-b"), None, None)
             .unwrap();
-        assert_eq!(first_segment(&key), "%2E%2E%2Ftenant-b", "{key}");
+        assert_eq!(first_segment(&key), "%2E%2E%2Fapp-b", "{key}");
         assert!(!key.contains("../"), "{key}");
     }
 }
 
-/// 没有对象存储时同样按租户分段，退回的相对地址也落在租户下。
+/// 没有对象存储时同样按应用分段，退回的相对地址也落在应用下。
 #[test]
-fn without_an_object_store_the_key_is_still_tenant_scoped() {
+fn without_an_object_store_the_key_is_still_app_scoped() {
     let f = Fixture::new(None);
     let (url, key) = f
         .service
-        .generate_upload_url(&caller("tenant-a"), None, None)
+        .generate_upload_url(&caller("app-a"), None, None)
         .unwrap();
-    assert!(key.starts_with("tenant-a/uploads/"), "{key}");
+    assert!(key.starts_with("app-a/uploads/"), "{key}");
     assert_eq!(url, format!("/media/{key}"));
 }
 
-/// 调用方点名的 key（含别的租户前缀）、别的桶、缺租户上下文都在生成地址之前被拒。
+/// 调用方点名的 key（含别的应用前缀）、别的桶、缺应用上下文都在生成地址之前被拒。
 #[test]
-fn caller_keys_foreign_buckets_and_missing_tenants_are_rejected() {
+fn caller_keys_foreign_buckets_and_missing_apps_are_rejected() {
     let f = Fixture::with_bucket();
     for key in [
         "uploads/test.jpg",
-        "tenant-b/media/documents/x.txt",
-        "tenant-a/x",
+        "app-b/media/documents/x.txt",
+        "app-a/x",
     ] {
         let err = f
             .service
-            .generate_upload_url(&caller("tenant-a"), None, Some(key))
+            .generate_upload_url(&caller("app-a"), None, Some(key))
             .unwrap_err();
         assert_eq!(err.code(), Some(ErrorCode::InvalidParameter), "{key}");
     }
 
     let err = f
         .service
-        .generate_upload_url(&caller("tenant-a"), Some("media-bucket"), None)
+        .generate_upload_url(&caller("app-a"), Some("media-bucket"), None)
         .unwrap_err();
     assert_eq!(err.code(), Some(ErrorCode::PermissionDenied));
 
     for ctx in [
         Context::root().with_user_id("owner"),
         caller("*"),
-        caller(" tenant-a"),
+        caller(" app-a"),
     ] {
         let err = f.service.generate_upload_url(&ctx, None, None).unwrap_err();
         assert_eq!(err.code(), Some(ErrorCode::PermissionDenied));

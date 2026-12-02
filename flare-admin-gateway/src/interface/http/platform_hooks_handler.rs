@@ -1,5 +1,5 @@
 //! 平台 Hook（`/platform/hooks/**`，业务网关 admin 分区的 `/admin/v1/hooks/**`）：经 Capability 的
-//! `CapabilityService.Administer` 读写 `tenant_id` 为空的配置，读部署摘要和点位目录，调用一次目标做
+//! `CapabilityService.Administer` 读写 `app_id` 为空的配置，读部署摘要和点位目录，调用一次目标做
 //! 测试。
 //!
 //! 全部只给平台员工。读要求 `core:hooks:read`，写要求 `core:hooks:platform:write`；Capability 再核对
@@ -27,7 +27,7 @@ use crate::interface::http::convert::admin_hooks::{
     AdminHookExecutionsPageHttp, AdminHookExecutionsQuery, AdminHookListQuery, AdminHookPointsHttp,
     AdminHookProfilesHttp, AdminHookStatisticsHttp, AdminHookStatisticsQuery, AdminHookStatusHttp,
     AdminHookStatusHttpRequest, AdminHookTestHttp, AdminHookTestHttpRequest,
-    AdminHookUpdateHttpRequest, AdminHooksPageHttp, PLATFORM_TENANT, build_create_request,
+    AdminHookUpdateHttpRequest, AdminHooksPageHttp, PLATFORM_APP, build_create_request,
     build_list_request, build_test_request, hook_http, hooks_page_http, operation, points_http,
     profiles_http, test_http,
 };
@@ -57,7 +57,7 @@ pub async fn list_platform_hooks(
     Extension(staff): Extension<VerifiedStaffContext>,
     AdminQuery(query): AdminQuery<AdminHookListQuery>,
 ) -> Result<Json<ApiResponse<AdminHooksPageHttp>>> {
-    let (request, limit) = build_list_request(PLATFORM_TENANT, &query)
+    let (request, limit) = build_list_request(PLATFORM_APP, &query)
         .map_err(|err| bad_request(err.code, err.message))?;
     let mut client = capability.client().await?;
     let response: ListHookConfigsResponse = administer(
@@ -101,7 +101,7 @@ pub async fn create_platform_hook(
     Extension(principal): Extension<AuthenticatedPrincipal>,
     AdminJson(request): AdminJson<AdminHookCreateHttpRequest>,
 ) -> Result<Json<ApiResponse<AdminHookDetailHttp>>> {
-    let proto = build_create_request(PLATFORM_TENANT, request)
+    let proto = build_create_request(PLATFORM_APP, request)
         .map_err(|err| bad_request(err.code, err.message))?;
     audit_write(
         "hooks.create",

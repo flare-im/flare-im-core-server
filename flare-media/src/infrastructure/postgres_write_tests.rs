@@ -4,7 +4,7 @@ use flare_im_server_runtime::context::Context;
 
 #[tokio::test]
 #[ignore = "requires FLARE_CORE_MEDIA_TEST_DATABASE_URL pointing at disposable PostgreSQL"]
-async fn postgres_media_owner_and_tenant_cleanup() {
+async fn postgres_media_owner_and_app_cleanup() {
     let url = std::env::var("FLARE_CORE_MEDIA_TEST_DATABASE_URL")
         .expect("set FLARE_CORE_MEDIA_TEST_DATABASE_URL to a disposable PostgreSQL instance");
     // One connection keeps all repository operations in this session's pg_temp schema.
@@ -54,8 +54,8 @@ async fn postgres_media_owner_and_tenant_cleanup() {
     let store = PostgresMetadataStore {
         pool: Arc::new(pool),
     };
-    let a = Context::root().with_tenant_id("a").with_user_id("owner-a");
-    let b = Context::root().with_tenant_id("b").with_user_id("owner-b");
+    let a = Context::root().with_app_id("a").with_user_id("owner-a");
+    let b = Context::root().with_app_id("b").with_user_id("owner-b");
     for (ctx, id) in [(&a, "same-id"), (&a, "second"), (&b, "same-id")] {
         store
             .save_metadata(
@@ -69,7 +69,7 @@ async fn postgres_media_owner_and_tenant_cleanup() {
                     status: MediaAssetStatus::Pending,
                     grace_expires_at: Some(Utc::now() - chrono::Duration::seconds(10)),
                     metadata: HashMap::from([
-                        ("tenant_id".to_string(), "spoofed".to_string()),
+                        ("app_id".to_string(), "spoofed".to_string()),
                         ("media_lifecycle_scope".to_string(), "message".to_string()),
                     ]),
                     ..Default::default()

@@ -59,7 +59,7 @@ Typed TOML owns stable service behavior: ports, profile references, subjects, WA
 Environment variables are reserved for secrets and per-process operational tuning:
 
 - `FLARE_CORE_API_GATEWAY_TOKEN_SECRET`, `FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET` for end-user access tokens; `FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY(S)` for the Cell-signed context (including the staff context the IM Server gateway admin partition signs for Admin Gateway); `FLARE_CORE_PLATFORM_PUBLIC_KEY` for the platform's worker and scheduler assertions (Capability and Online only)
-- `FLARE_CORE_API_GATEWAY_TENANT_POLICY`, `FLARE_CORE_MESSAGE_INGEST_TENANT_POLICY` and the corresponding `*_TENANT_RUNTIME_POSTGRES_URL` overrides for data-plane tenant admission
+- `FLARE_CORE_API_GATEWAY_APP_POLICY`, `FLARE_CORE_MESSAGE_INGEST_APP_POLICY` and the corresponding `*_APP_RUNTIME_POSTGRES_URL` overrides for data-plane app admission
 - `FLARE_CORE_API_GATEWAY_GRPC_*`, `FLARE_CORE_ADMIN_GATEWAY_GRPC_*` for downstream HTTP gateway routes and static fallbacks
 - `ACCESS_GATEWAY_*` for long-connection stability limits, delivery acknowledgement deadlines and auth-hook overrides
 - `PUSH_WORKER_OFFLINE_*` for the offline delivery backend and outbox stream wiring; `PUSH_PROXY_DEVICE_TOKEN_*`, `PUSH_SERVER_DEVICE_TOKEN_*` and `PUSH_WORKER_DEVICE_TOKEN_*` must name one device binding registry

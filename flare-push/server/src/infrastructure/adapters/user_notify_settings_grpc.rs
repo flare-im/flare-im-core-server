@@ -31,7 +31,7 @@ const SETTINGS_BATCH: usize = 500;
 /// 设置在进程内缓存多久。
 pub const SETTINGS_CACHE_TTL: Duration = Duration::from_secs(60);
 
-/// 缓存里最多放多少个（租户，用户）。
+/// 缓存里最多放多少个（应用，用户）。
 const SETTINGS_CACHE_CAPACITY: u64 = 200_000;
 
 fn unavailable(reason: impl Into<String>) -> FlareError {
@@ -84,7 +84,7 @@ impl UserNotifySettingsRepository for ConversationUserNotifySettings {
     async fn settings_for(
         &self,
         ctx: &Ctx,
-        _tenant_id: &str,
+        _app_id: &str,
         user_ids: &[String],
     ) -> Result<HashMap<String, UserPrefs>, FlareError> {
         let ids = lookup_ids(user_ids);
@@ -94,7 +94,7 @@ impl UserNotifySettingsRepository for ConversationUserNotifySettings {
         let mut client = self.client().await?;
         let mut out = HashMap::with_capacity(ids.len());
         for batch in ids.chunks(SETTINGS_BATCH) {
-            // 租户不在请求体里：会话服务只认签名上下文里的租户。
+            // 应用不在请求体里：会话服务只认签名上下文里的应用。
             let request = request_with_context(
                 BatchGetUserNotificationSettingsRequest {
                     user_ids: batch.to_vec(),
@@ -178,7 +178,7 @@ impl UserNotifySettingsRepository for CachedUserNotifySettings {
     async fn settings_for(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         user_ids: &[String],
     ) -> Result<HashMap<String, UserPrefs>, FlareError> {
         let mut out = HashMap::with_capacity(user_ids.len());
@@ -186,7 +186,7 @@ impl UserNotifySettingsRepository for CachedUserNotifySettings {
         for user_id in lookup_ids(user_ids) {
             match self
                 .cache
-                .get(&(tenant_id.to_string(), user_id.clone()))
+                .get(&(app_id.to_string(), user_id.clone()))
                 .await
             {
                 Some(prefs) => {
@@ -198,11 +198,11 @@ impl UserNotifySettingsRepository for CachedUserNotifySettings {
         if misses.is_empty() {
             return Ok(out);
         }
-        let read = self.inner.settings_for(ctx, tenant_id, &misses).await?;
+        let read = self.inner.settings_for(ctx, app_id, &misses).await?;
         for user_id in misses {
             let prefs = read.get(&user_id).copied().unwrap_or_default();
             self.cache
-                .insert((tenant_id.to_string(), user_id.clone()), prefs)
+                .insert((app_id.to_string(), user_id.clone()), prefs)
                 .await;
             out.insert(user_id, prefs);
         }
@@ -228,7 +228,7 @@ mod tests {
         async fn settings_for(
             &self,
             _ctx: &Ctx,
-            _tenant_id: &str,
+            _app_id: &str,
             user_ids: &[String],
         ) -> Result<HashMap<String, UserPrefs>, FlareError> {
             self.reads.lock().unwrap().push(user_ids.to_vec());

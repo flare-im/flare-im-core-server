@@ -22,16 +22,16 @@ metrics_enabled = true
 metrics_address = "0.0.0.0"
 metrics_port = 19180
 metrics_path = "/metrics"
-# Core 库（base.toml [postgres.tenant_runtime]）：hook_configs 在这里热加载，读不到时服务不就绪；
-# 执行记录批量写 hook_executions。tenant 维度阈值先取投影 quota.core.send_qps
-# （0 = 回落下面的全局值）；可用 FLARE_CORE_MESSAGE_INGEST_TENANT_RUNTIME_POSTGRES_URL 覆盖，不配置则只用全局值。
-# 已知 suspended/deleting 租户无论策略均拒绝发送；生产设 FLARE_CORE_MESSAGE_INGEST_TENANT_POLICY=strict，
+# Core 库（base.toml [postgres.app_runtime]）：hook_configs 在这里热加载，读不到时服务不就绪；
+# 执行记录批量写 hook_executions。app 维度阈值先取投影 quota.core.send_qps
+# （0 = 回落下面的全局值）；可用 FLARE_CORE_MESSAGE_INGEST_APP_RUNTIME_POSTGRES_URL 覆盖，不配置则只用全局值。
+# 已知 suspended/deleting 应用无论策略均拒绝发送；生产设 FLARE_CORE_MESSAGE_INGEST_APP_POLICY=strict，
 # 未投影/回源失败亦拒绝。Core-only 联调默认 lenient。
-postgres = "tenant_runtime"
+postgres = "app_runtime"
 send_rate_limit_enabled = true
-send_rate_limit_tenant_per_second = 50000
-send_rate_limit_tenant_sender_per_second = 1000
-send_rate_limit_tenant_conversation_per_second = 20000
+send_rate_limit_app_per_second = 50000
+send_rate_limit_app_sender_per_second = 1000
+send_rate_limit_app_conversation_per_second = 20000
 send_rate_limit_window_ms = 1000
 send_rate_limit_max_tracked_keys = 200000
 send_publish_timeout_ms = 5000

@@ -88,7 +88,7 @@ where
             .build_error()
         })?;
         let located = targets
-            .conversations_of(ctx, &base.tenant_id, &[message_id.to_string()])
+            .conversations_of(ctx, &base.app_id, &[message_id.to_string()])
             .await?;
         base.conversation_id = located
             .get(message_id)
@@ -223,7 +223,7 @@ where
         let read_at = cmd.read_at.timestamp();
         let burn_at = read_at.saturating_add(cmd.burn_after_read_seconds);
         let event = build_burn_scheduled_event(
-            &cmd.tenant_id,
+            &cmd.app_id,
             &cmd.conversation_id,
             &cmd.message_id,
             Some(&cmd.reader_id),

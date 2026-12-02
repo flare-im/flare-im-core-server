@@ -5,7 +5,7 @@ use std::sync::Arc;
 use serde_json::Value;
 use sqlx::PgPool;
 
-/// 写入 `capability_audit_log`（Grant / Revoke / SetTenantSwitch）。
+/// 写入 `capability_audit_log`（Grant / Revoke / SetAppSwitch）。
 #[derive(Debug, Clone)]
 pub struct PostgresCapabilityAuditLog {
     pool: Arc<PgPool>,
@@ -58,7 +58,7 @@ impl PostgresCapabilityAuditLog {
         sqlx::query(
             r#"
             INSERT INTO public.capability_audit_log (
-                action, tenant_id, actor_id, target_user_id, capability_id, detail, trace_id
+                action, app_id, actor_id, target_user_id, capability_id, detail, trace_id
             )
             VALUES ('plugin_admin_intent', $1, $2, NULL, $3, $4, $5)
             "#,
@@ -77,7 +77,7 @@ impl PostgresCapabilityAuditLog {
     pub async fn record_policy_event(
         &self,
         action: &str,
-        tenant_id: &str,
+        app_id: &str,
         actor_id: Option<&str>,
         target_user_id: Option<&str>,
         capability_id: Option<&str>,
@@ -87,13 +87,13 @@ impl PostgresCapabilityAuditLog {
         let res = sqlx::query(
             r#"
             INSERT INTO public.capability_audit_log (
-                action, tenant_id, actor_id, target_user_id, capability_id, detail, trace_id
+                action, app_id, actor_id, target_user_id, capability_id, detail, trace_id
             )
             VALUES ($1, $2, $3, $4, $5, $6, $7)
             "#,
         )
         .bind(action)
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(actor_id)
         .bind(target_user_id)
         .bind(capability_id)

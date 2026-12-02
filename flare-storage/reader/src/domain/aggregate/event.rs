@@ -29,7 +29,7 @@ pub enum EventType {
 /// 读侧领域事件（用于 query_events / query_message_events）
 #[derive(Debug, Clone)]
 pub struct Event {
-    pub tenant_id: String,
+    pub app_id: String,
     pub conversation_id: String,
     pub seq: u64,
     pub r#type: EventType,

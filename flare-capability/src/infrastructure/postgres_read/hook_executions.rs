@@ -1,6 +1,6 @@
 //! `hook_executions`：Hook 执行证据的读与保留期（写入在 Ingest）。
 //!
-//! 统计与查询都限定租户与 Hook（走 `idx_hook_executions_tenant_hook_executed`，再按 `hook_id` 只留
+//! 统计与查询都限定应用与 Hook（走 `idx_hook_executions_app_hook_executed`，再按 `hook_id` 只留
 //! 这一条 Hook 的行：同名删掉重建的 Hook 号不同），计数按 `sample_weight` 加权；保留期清理按执行时间
 //! 从旧到新分批删（走 `idx_hook_executions_executed_at`），每批先物化再删，多实例同时清理时互相
 //! 跳过已锁的行。
@@ -25,7 +25,7 @@ const STATISTICS_SQL: &str = "
 WITH scoped AS (
     SELECT success, latency_ms, error_code, sample_weight::int8 AS w
       FROM hook_executions
-     WHERE ($1::TEXT IS NULL OR tenant_id = $1) AND hook_type = $2 AND hook_name = $3
+     WHERE ($1::TEXT IS NULL OR app_id = $1) AND hook_type = $2 AND hook_name = $3
        AND hook_id = $7 AND executed_at >= $4 AND executed_at < $5
 ), called AS (
     SELECT latency_ms,
@@ -46,7 +46,7 @@ SELECT
 const ERROR_CODES_SQL: &str = "
 SELECT error_code, sum(sample_weight)::int8 AS count
   FROM hook_executions
- WHERE ($1::TEXT IS NULL OR tenant_id = $1) AND hook_type = $2 AND hook_name = $3
+ WHERE ($1::TEXT IS NULL OR app_id = $1) AND hook_type = $2 AND hook_name = $3
    AND hook_id = $6 AND executed_at >= $4 AND executed_at < $5
    AND NOT success AND error_code IS NOT NULL
  GROUP BY error_code";
@@ -70,7 +70,7 @@ const QUERY_SQL: &str = "
 SELECT execution_id, message_id, success, latency_ms, error_code, error_message, executed_at,
        sample_weight
   FROM hook_executions
- WHERE ($1::TEXT IS NULL OR tenant_id = $1) AND hook_type = $2 AND hook_name = $3
+ WHERE ($1::TEXT IS NULL OR app_id = $1) AND hook_type = $2 AND hook_name = $3
    AND hook_id = $9 AND executed_at >= $4 AND executed_at < $5
    AND ($6::text IS NULL OR message_id = $6)
    AND (NOT $7 OR success)
@@ -142,7 +142,7 @@ impl HookExecutionRepository for PostgresHookExecutionRepository {
         range: &HookExecutionTimeRange,
     ) -> Result<HookExecutionStatistics> {
         let row = sqlx::query(STATISTICS_SQL)
-            .bind(&scope.tenant_id)
+            .bind(&scope.app_id)
             .bind(&scope.hook_type)
             .bind(&scope.hook_name)
             .bind(utc(range.from)?)
@@ -153,7 +153,7 @@ impl HookExecutionRepository for PostgresHookExecutionRepository {
             .await
             .map_err(|e| storage_error("statistics", e))?;
         let codes = sqlx::query(ERROR_CODES_SQL)
-            .bind(&scope.tenant_id)
+            .bind(&scope.app_id)
             .bind(&scope.hook_type)
             .bind(&scope.hook_name)
             .bind(utc(range.from)?)
@@ -194,7 +194,7 @@ impl HookExecutionRepository for PostgresHookExecutionRepository {
 
     async fn query(&self, filter: &HookExecutionFilter) -> Result<Vec<StoredHookExecution>> {
         let rows = sqlx::query(QUERY_SQL)
-            .bind(&filter.scope.tenant_id)
+            .bind(&filter.scope.app_id)
             .bind(&filter.scope.hook_type)
             .bind(&filter.scope.hook_name)
             .bind(utc(filter.range.from)?)
@@ -280,7 +280,7 @@ mod tests {
             .unwrap();
         let repository = PostgresHookExecutionRepository::new(Arc::new(pool));
         let scope = HookExecutionScope {
-            tenant_id: Some("t1".into()),
+            app_id: Some("t1".into()),
             hook_type: "pre_send".into(),
             hook_name: "dlp".into(),
             hook_id: "7".into(),

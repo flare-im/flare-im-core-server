@@ -47,8 +47,8 @@ async fn every_ops_route_rejects_another_routes_permission_code() {
     for (method, path) in OPS_ROUTES {
         let extra = write_extra(method, path);
         // 另一条路由的权限码，以及没有权限码的 Staff 上下文。
-        let other = h.gateway.staff_token(EMPLOYEE, TENANT, "core:gateway:read");
-        let codeless = h.gateway.staff_token_without_permission(EMPLOYEE, TENANT);
+        let other = h.gateway.staff_token(EMPLOYEE, APP, "core:gateway:read");
+        let codeless = h.gateway.staff_token_without_permission(EMPLOYEE, APP);
         for token in [other, codeless] {
             let (status, body) = send(&h.router, request(method, path, Some(&token), extra)).await;
             assert_eq!(status, StatusCode::FORBIDDEN, "{method} {path}");
@@ -85,7 +85,7 @@ async fn write_routes_require_audit_reason_and_idempotency() {
     }
     assert!(h.recorder.calls().is_empty(), "{:?}", h.recorder.calls());
 
-    // idempotency-key 与 x-request-id 任一即可；x-actor-id / x-tenant-id 不再需要，带了也不看。
+    // idempotency-key 与 x-request-id 任一即可；x-actor-id / x-app-id 不再需要，带了也不看。
     for (method, path) in &writes {
         let token = h.gateway.token_for(method, path);
         let mut with_request_id: Vec<_> = WRITE_HEADERS
@@ -95,7 +95,7 @@ async fn write_routes_require_audit_reason_and_idempotency() {
             .collect();
         with_request_id.push(("x-request-id", "req-7"));
         with_request_id.push(("x-actor-id", "someone-else"));
-        with_request_id.push(("x-tenant-id", OTHER_TENANT));
+        with_request_id.push(("x-app-id", OTHER_APP));
         let (status, body) = send(
             &h.router,
             request(method, path, Some(&token), &with_request_id),
@@ -128,7 +128,7 @@ async fn forged_identity_headers_never_reach_downstream() {
         let mut extra: Vec<(&str, &str)> = write_extra(method, path).to_vec();
         extra.extend([
             ("x-user-id", "victim-user"),
-            ("x-tenant-id", OTHER_TENANT),
+            ("x-app-id", OTHER_APP),
             ("x-actor-id", "attacker"),
             ("x-actor-type", "system"),
             ("authorization", "Bearer forged.platform.assertion"),
@@ -183,7 +183,7 @@ async fn list_conversations_shape_and_paging() {
             "attributes",
         ])
     );
-    assert_eq!(conversation["visibility"], "tenant");
+    assert_eq!(conversation["visibility"], "app");
     assert_eq!(conversation["lifecycle_state"], "active");
     assert_eq!(conversation["updated_at"], 1_700_000_100_000_i64);
     let calls = h.recorder.calls();
@@ -492,7 +492,7 @@ async fn kick_user_kicks_every_listed_device() {
         assert_forwarded_for_route(call, &h.gateway, "POST", "/api/v1/admin/users/u1/kick");
     }
 
-    // 某台设备的会话属于别的租户：整个请求 403，不吞掉。
+    // 某台设备的会话属于别的应用：整个请求 403，不吞掉。
     let (status, body) = send(
         &h.router,
         admin_request("POST", "/api/v1/admin/users/u-foreign/kick", &h.gateway),
@@ -533,7 +533,7 @@ async fn whole_user_kick_passes_the_downstream_code_gates() {
     );
     for call in &calls {
         assert_eq!(call.signed_context, vec![token.clone()], "{}", call.method);
-        assert_forwarded_only_the_staff_context(call, &h.gateway, TENANT, "core:users:kick");
+        assert_forwarded_only_the_staff_context(call, &h.gateway, APP, "core:users:kick");
     }
 
     // The stand-in Online gates like the real one: the kick context does not read presence,
@@ -557,7 +557,7 @@ async fn whole_user_kick_passes_the_downstream_code_gates() {
         Some(flare_im_server_runtime::error::ErrorCode::PermissionDenied),
         "{presence}"
     );
-    let read = h.gateway.staff_token(EMPLOYEE, TENANT, "core:users:read");
+    let read = h.gateway.staff_token(EMPLOYEE, APP, "core:users:read");
     let kick = online
         .kick_device(
             &read,
@@ -608,60 +608,60 @@ async fn kick_all_targets_only_the_signed_application() {
     let h = harness(true).await;
     let (status, body) = send(
         &h.router,
-        admin_request("POST", "/api/v1/admin/tenant/kick-all", &h.gateway),
+        admin_request("POST", "/api/v1/admin/app/kick-all", &h.gateway),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let data = &body["data"];
-    assert_eq!(keys(data), sorted(&["tenant_id", "kicked"]));
-    assert_eq!(data["tenant_id"], TENANT);
+    assert_eq!(keys(data), sorted(&["app_id", "kicked"]));
+    assert_eq!(data["app_id"], APP);
     assert_eq!(data["kicked"], 3);
     let calls = h.recorder.calls();
-    assert_eq!(calls[0].method, "KickTenant");
+    assert_eq!(calls[0].method, "KickApp");
     assert_eq!(
         calls[0].request,
-        format!("tenant_id={TENANT} reason=incident-42 containment")
+        format!("app_id={APP} reason=incident-42 containment")
     );
 
-    // 另一应用的员工只能踢自己的应用：租户只取自签名。
+    // 另一应用的员工只能踢自己的应用：应用只取自签名。
     h.recorder.clear();
     let other = h
         .gateway
-        .token_for_tenant("POST", "/api/v1/admin/tenant/kick-all", OTHER_TENANT);
+        .token_for_app("POST", "/api/v1/admin/app/kick-all", OTHER_APP);
     let mut extra = WRITE_HEADERS.to_vec();
     extra.push(("x-request-id", "req-b"));
-    extra.push(("x-tenant-id", TENANT));
+    extra.push(("x-app-id", APP));
     let (status, body) = send(
         &h.router,
         request(
             "POST",
-            "/api/v1/admin/tenant/kick-all",
+            "/api/v1/admin/app/kick-all",
             Some(&other),
             &extra,
         ),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["data"]["tenant_id"], OTHER_TENANT);
+    assert_eq!(body["data"]["app_id"], OTHER_APP);
     assert_eq!(
         h.recorder.calls()[0].request,
-        format!("tenant_id={OTHER_TENANT} reason=incident-42 containment")
+        format!("app_id={OTHER_APP} reason=incident-42 containment")
     );
     assert_eq!(h.recorder.calls()[0].signed_context, vec![other.clone()]);
     assert_forwarded_only_the_staff_context(
         &h.recorder.calls()[0],
         &h.gateway,
-        OTHER_TENANT,
-        "core:tenant:kick",
+        OTHER_APP,
+        "core:app:kick",
     );
 }
 
 #[tokio::test]
-async fn tenant_runtime_shape() {
+async fn app_runtime_shape() {
     let h = harness(true).await;
     let (status, body) = send(
         &h.router,
-        admin_request("GET", "/api/v1/admin/tenant/runtime", &h.gateway),
+        admin_request("GET", "/api/v1/admin/app/runtime", &h.gateway),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -669,7 +669,7 @@ async fn tenant_runtime_shape() {
     assert_eq!(
         keys(data),
         sorted(&[
-            "tenant_id",
+            "app_id",
             "projected",
             "name",
             "status",
@@ -696,27 +696,27 @@ async fn tenant_runtime_shape() {
     );
     assert_eq!(data["quota"]["max_online_devices_per_user"], 3);
     assert_eq!(data["projected_at"], 1_700_000_000_000_i64);
-    assert_eq!(h.recorder.calls()[0].method, "GetTenantRuntime");
+    assert_eq!(h.recorder.calls()[0].method, "GetAppRuntime");
 }
 
 #[tokio::test]
-async fn tenant_capabilities_shape() {
+async fn app_capabilities_shape() {
     let h = harness(true).await;
     let (status, body) = send(
         &h.router,
-        admin_request("GET", "/api/v1/admin/capabilities/tenant", &h.gateway),
+        admin_request("GET", "/api/v1/admin/capabilities/app", &h.gateway),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let data = &body["data"];
-    assert_eq!(keys(data), sorted(&["tenant_id", "switches"]));
+    assert_eq!(keys(data), sorted(&["app_id", "switches"]));
     assert_eq!(
         keys(&data["switches"][0]),
         sorted(&["capability_id", "enabled", "updated_at"])
     );
     assert_eq!(data["switches"][1]["enabled"], false);
     assert_eq!(data["switches"][1]["updated_at"], serde_json::Value::Null);
-    assert_eq!(h.recorder.calls()[0].method, "ListTenantCapabilitySwitches");
+    assert_eq!(h.recorder.calls()[0].method, "ListAppCapabilitySwitches");
 }
 
 #[tokio::test]
@@ -733,8 +733,8 @@ async fn plugins_shape_and_filter() {
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let data = &body["data"];
-    assert_eq!(keys(data), sorted(&["tenant_id", "plugins"]));
-    assert_eq!(data["tenant_id"], TENANT);
+    assert_eq!(keys(data), sorted(&["app_id", "plugins"]));
+    assert_eq!(data["app_id"], APP);
     let ids: Vec<_> = data["plugins"]
         .as_array()
         .unwrap()
@@ -756,12 +756,12 @@ async fn plugins_shape_and_filter() {
             "labels",
         ])
     );
-    // 请求里的租户取自签名，不取自任何头或查询参数。
+    // 请求里的应用取自签名，不取自任何头或查询参数。
     let call = &h.recorder.calls()[0];
     assert_eq!(call.method, "ListRegisteredPlugins");
     assert_eq!(
         call.request,
-        format!("tenant_id={TENANT} capability_id=example.poll")
+        format!("app_id={APP} capability_id=example.poll")
     );
     assert_forwarded_for_route(call, &h.gateway, "GET", "/api/v1/admin/plugins");
 }
@@ -770,8 +770,8 @@ async fn plugins_shape_and_filter() {
 async fn capability_routes_answer_503_when_the_downstream_is_disabled() {
     let h = harness(false).await;
     for path in [
-        "/api/v1/admin/tenant/runtime",
-        "/api/v1/admin/capabilities/tenant",
+        "/api/v1/admin/app/runtime",
+        "/api/v1/admin/capabilities/app",
         "/api/v1/admin/capabilities/catalog",
         "/api/v1/admin/plugins",
         "/api/v1/admin/hooks",

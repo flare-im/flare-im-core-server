@@ -29,7 +29,7 @@ impl<SR: SubscriptionRepository + Send + Sync, PP: PresencePublisher + Send + Sy
     }
 
     /// 订阅用户在线状态变化
-    pub async fn subscribe_user_presence(&self, tenant_id: &str, user_id: String) -> Result<()> {
+    pub async fn subscribe_user_presence(&self, app_id: &str, user_id: String) -> Result<()> {
         // 检查用户是否存在
         if user_id.is_empty() {
             return Err(
@@ -40,7 +40,7 @@ impl<SR: SubscriptionRepository + Send + Sync, PP: PresencePublisher + Send + Sy
 
         // 记录订阅
         self.subscription_repo
-            .add_subscription(tenant_id, user_id.clone(), "presence".to_string())
+            .add_subscription(app_id, user_id.clone(), "presence".to_string())
             .await?;
 
         info!(user_id = %user_id, "Subscribed to user presence events");
@@ -48,7 +48,7 @@ impl<SR: SubscriptionRepository + Send + Sync, PP: PresencePublisher + Send + Sy
     }
 
     /// 订阅在线状态流
-    pub async fn watch_presence(&self, tenant_id: &str, user_ids: &[String]) -> Result<()> {
+    pub async fn watch_presence(&self, app_id: &str, user_ids: &[String]) -> Result<()> {
         if user_ids.is_empty() {
             return Err(
                 ErrorBuilder::new(ErrorCode::InvalidParameter, "user_ids cannot be empty")
@@ -59,7 +59,7 @@ impl<SR: SubscriptionRepository + Send + Sync, PP: PresencePublisher + Send + Sy
         // 为每个用户添加订阅
         for user_id in user_ids {
             self.subscription_repo
-                .add_subscription(tenant_id, user_id.clone(), "presence".to_string())
+                .add_subscription(app_id, user_id.clone(), "presence".to_string())
                 .await?;
         }
 
@@ -70,11 +70,11 @@ impl<SR: SubscriptionRepository + Send + Sync, PP: PresencePublisher + Send + Sy
     /// 发布在线状态事件
     pub async fn publish_presence_event(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         event: PresenceChangeEvent,
     ) -> Result<()> {
         self.presence_publisher
-            .publish_presence_event(tenant_id, event)
+            .publish_presence_event(app_id, event)
             .await?;
         Ok(())
     }
@@ -82,11 +82,11 @@ impl<SR: SubscriptionRepository + Send + Sync, PP: PresencePublisher + Send + Sy
     /// 发布用户状态事件
     pub async fn publish_user_presence_event(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         event: UserPresenceChange,
     ) -> Result<()> {
         self.presence_publisher
-            .publish_user_presence_event(tenant_id, event)
+            .publish_user_presence_event(app_id, event)
             .await?;
         Ok(())
     }

@@ -73,7 +73,7 @@ pub trait ArchiveStoreRepository: Send + Sync {
     /// 归档一批消息并报告发送幂等账本的结论。持久化服务的单条与批量路径都走这里。
     ///
     /// 默认实现没有账本：逐条写入、不报告重复。`PostgresMessageStore` 在写消息的同一事务里认领
-    /// `(tenant_id, sender_id, conversation_id, client_msg_id)`，判为重复的消息不写入，其余照常写入。
+    /// `(app_id, sender_id, conversation_id, client_msg_id)`，判为重复的消息不写入，其余照常写入。
     async fn archive_messages(&self, ctx: &Ctx, messages: &[Message]) -> Result<ArchiveOutcome> {
         self.store_archive_batch(ctx, messages).await?;
         Ok(ArchiveOutcome::default())
@@ -91,12 +91,12 @@ pub trait ArchiveStoreRepository: Send + Sync {
     async fn update_message_fsm_state(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         message_id: &str,
         fsm_state: &str,
         recall_reason: Option<&str>,
     ) -> Result<()> {
-        let _ = (ctx, tenant_id, message_id, fsm_state, recall_reason);
+        let _ = (ctx, app_id, message_id, fsm_state, recall_reason);
         Err(unimplemented_archive_method("update_message_fsm_state"))
     }
 
@@ -104,7 +104,7 @@ pub trait ArchiveStoreRepository: Send + Sync {
     async fn update_message_content(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         message_id: &str,
         new_content: &[u8],
         event_seq: u64,
@@ -114,7 +114,7 @@ pub trait ArchiveStoreRepository: Send + Sync {
     ) -> Result<()> {
         let _ = (
             ctx,
-            tenant_id,
+            app_id,
             message_id,
             new_content,
             event_seq,
@@ -129,7 +129,7 @@ pub trait ArchiveStoreRepository: Send + Sync {
     async fn update_message_visibility(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         message_id: &str,
         user_id: &str,
         scope: i32,
@@ -137,7 +137,7 @@ pub trait ArchiveStoreRepository: Send + Sync {
     ) -> Result<()> {
         let _ = (
             ctx,
-            tenant_id,
+            app_id,
             message_id,
             user_id,
             scope,
@@ -150,11 +150,11 @@ pub trait ArchiveStoreRepository: Send + Sync {
     async fn record_message_read(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         message_id: &str,
         user_id: &str,
     ) -> Result<()> {
-        let _ = (ctx, tenant_id, message_id, user_id);
+        let _ = (ctx, app_id, message_id, user_id);
         Err(unimplemented_archive_method("record_message_read"))
     }
 
@@ -162,7 +162,7 @@ pub trait ArchiveStoreRepository: Send + Sync {
     async fn schedule_message_burn(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         message_id: &str,
         reader_id: Option<&str>,
         first_read_at: i64,
@@ -170,7 +170,7 @@ pub trait ArchiveStoreRepository: Send + Sync {
     ) -> Result<bool> {
         let _ = (
             ctx,
-            tenant_id,
+            app_id,
             message_id,
             reader_id,
             first_read_at,
@@ -183,12 +183,12 @@ pub trait ArchiveStoreRepository: Send + Sync {
     async fn schedule_message_burn_after_read(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         message_id: &str,
         reader_id: Option<&str>,
         first_read_at: i64,
     ) -> Result<Option<i64>> {
-        let _ = (ctx, tenant_id, message_id, reader_id, first_read_at);
+        let _ = (ctx, app_id, message_id, reader_id, first_read_at);
         Err(unimplemented_archive_method(
             "schedule_message_burn_after_read",
         ))
@@ -198,11 +198,11 @@ pub trait ArchiveStoreRepository: Send + Sync {
     async fn mark_message_burned(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         message_id: &str,
         burned_at: i64,
     ) -> Result<bool> {
-        let _ = (ctx, tenant_id, message_id, burned_at);
+        let _ = (ctx, app_id, message_id, burned_at);
         Err(unimplemented_archive_method("mark_message_burned"))
     }
 
@@ -210,11 +210,11 @@ pub trait ArchiveStoreRepository: Send + Sync {
     async fn mark_message_hard_deleted(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         message_id: &str,
         hard_deleted_at: i64,
     ) -> Result<bool> {
-        let _ = (ctx, tenant_id, message_id, hard_deleted_at);
+        let _ = (ctx, app_id, message_id, hard_deleted_at);
         Err(unimplemented_archive_method("mark_message_hard_deleted"))
     }
 
@@ -222,14 +222,14 @@ pub trait ArchiveStoreRepository: Send + Sync {
     async fn upsert_message_reaction(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         message_id: &str,
         emoji: &str,
         user_id: &str,
         add: bool,
         event_seq: u64,
     ) -> Result<()> {
-        let _ = (ctx, tenant_id, message_id, emoji, user_id, add, event_seq);
+        let _ = (ctx, app_id, message_id, emoji, user_id, add, event_seq);
         Err(unimplemented_archive_method("upsert_message_reaction"))
     }
 
@@ -238,11 +238,11 @@ pub trait ArchiveStoreRepository: Send + Sync {
     async fn upsert_message_plugin_state(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
         state: &PluginStatePayload,
     ) -> Result<PluginStateWrite> {
-        let _ = (ctx, tenant_id, conversation_id, state);
+        let _ = (ctx, app_id, conversation_id, state);
         Err(unimplemented_archive_method("upsert_message_plugin_state"))
     }
 
@@ -250,7 +250,7 @@ pub trait ArchiveStoreRepository: Send + Sync {
     async fn pin_message(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         message_id: &str,
         conversation_id: &str,
         user_id: &str,
@@ -261,7 +261,7 @@ pub trait ArchiveStoreRepository: Send + Sync {
     ) -> Result<()> {
         let _ = (
             ctx,
-            tenant_id,
+            app_id,
             message_id,
             conversation_id,
             user_id,
@@ -277,7 +277,7 @@ pub trait ArchiveStoreRepository: Send + Sync {
     async fn mark_message(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         message_id: &str,
         conversation_id: &str,
         user_id: &str,
@@ -287,7 +287,7 @@ pub trait ArchiveStoreRepository: Send + Sync {
     ) -> Result<()> {
         let _ = (
             ctx,
-            tenant_id,
+            app_id,
             message_id,
             conversation_id,
             user_id,
@@ -302,15 +302,15 @@ pub trait ArchiveStoreRepository: Send + Sync {
     async fn append_event(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         message_id: &str,
         event: &Event,
     ) -> Result<()> {
-        let _ = (ctx, tenant_id, message_id, event);
+        let _ = (ctx, app_id, message_id, event);
         Err(unimplemented_archive_method("append_event"))
     }
 
-    /// 获取消息（用于权限验证与 tenant_id 解析，写模型内部查询）
+    /// 获取消息（用于权限验证与 app_id 解析，写模型内部查询）
     async fn get_message(&self, ctx: &Ctx, message_id: &str) -> Result<Option<Message>> {
         let _ = (ctx, message_id);
         Err(unimplemented_archive_method("get_message"))

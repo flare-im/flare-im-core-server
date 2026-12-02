@@ -63,7 +63,7 @@ subject tolerates a repeat before replaying it:
   An extra unread stays until the member reads the conversation to its latest
   message.
 
-No idempotency key guards the unread increment: the only key, (tenant,
+No idempotency key guards the unread increment: the only key, (app,
 conversation, seq), would need a per-message record of what was counted, and
 using `last_message_seq` as the guard would drop increments of messages that
 were redelivered after later ones. See "重放死信（DLQ）" in
@@ -72,7 +72,7 @@ which also lists the consumers that have no DLQ on the Kafka backend.
 
 ## Environment
 
-- `FLARE_CORE_DLQ_REPLAY_TENANT_ID`
+- `FLARE_CORE_DLQ_REPLAY_APP_ID`
 - `FLARE_CORE_DLQ_REPLAY_LOG`
 - `FLARE_CORE_DLQ_REPLAY_NATS_URL`
 - `FLARE_CORE_DLQ_REPLAY_NATS_TIMEOUT_MS`

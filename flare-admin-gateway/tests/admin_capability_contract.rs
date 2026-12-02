@@ -1,6 +1,6 @@
-//! R3-2 新增的 Capability 路由契约：能力目录、租户能力开关、插件登记与注销、Hook 治理。
+//! R3-2 新增的 Capability 路由契约：能力目录、应用能力开关、插件登记与注销、Hook 治理。
 //! 每条路由的缺上下文 401、权限码不符 403、写操作审计头 403，平台专属路由的组织员工 403，
-//! 以及经回环替身验证的成功响应形状与下游请求（租户只取自签名）。
+//! 以及经回环替身验证的成功响应形状与下游请求（应用只取自签名）。
 mod common;
 
 use axum::http::StatusCode;
@@ -29,7 +29,7 @@ async fn every_capability_route_requires_the_signed_route_permission() {
             StatusCode::UNAUTHORIZED,
             "{method} {path}: {answer}"
         );
-        let other = h.gateway.staff_token(EMPLOYEE, TENANT, "core:gateway:read");
+        let other = h.gateway.staff_token(EMPLOYEE, APP, "core:gateway:read");
         let (status, answer) = send(
             &h.router,
             request_with_body(method, path, Some(&other), extra, body),
@@ -105,13 +105,13 @@ async fn capability_catalog_shape() {
 }
 
 #[tokio::test]
-async fn tenant_capability_switch_targets_the_signed_application() {
+async fn app_capability_switch_targets_the_signed_application() {
     let h = harness(true).await;
     let (status, body) = send(
         &h.router,
         admin_request_with_body(
             "PUT",
-            "/api/v1/admin/capabilities/tenant/example.poll",
+            "/api/v1/admin/capabilities/app/example.poll",
             &h.gateway,
             Some(r#"{"enabled":false}"#),
         ),
@@ -121,30 +121,30 @@ async fn tenant_capability_switch_targets_the_signed_application() {
     let data = &body["data"];
     assert_eq!(
         keys(data),
-        sorted(&["tenant_id", "capability_id", "enabled", "message"])
+        sorted(&["app_id", "capability_id", "enabled", "message"])
     );
-    assert_eq!(data["tenant_id"], TENANT);
+    assert_eq!(data["app_id"], APP);
     assert_eq!(data["capability_id"], "example.poll");
     assert_eq!(data["enabled"], false);
     let call = &h.recorder.calls()[0];
-    assert_eq!(call.method, "SetTenantCapabilitySwitch");
+    assert_eq!(call.method, "SetAppCapabilitySwitch");
     assert_eq!(
         call.request,
-        format!("tenant_id={TENANT} capability_id=example.poll enabled=false")
+        format!("app_id={APP} capability_id=example.poll enabled=false")
     );
 
-    // 另一应用的员工：租户只取自签名。
+    // 另一应用的员工：应用只取自签名。
     h.recorder.clear();
-    let other = h.gateway.token_for_tenant(
+    let other = h.gateway.token_for_app(
         "PUT",
-        "/api/v1/admin/capabilities/tenant/example.poll",
-        OTHER_TENANT,
+        "/api/v1/admin/capabilities/app/example.poll",
+        OTHER_APP,
     );
     let (status, _) = send(
         &h.router,
         request_with_body(
             "PUT",
-            "/api/v1/admin/capabilities/tenant/example.poll",
+            "/api/v1/admin/capabilities/app/example.poll",
             Some(&other),
             WRITE_HEADERS,
             Some(r#"{"enabled":true}"#),
@@ -154,7 +154,7 @@ async fn tenant_capability_switch_targets_the_signed_application() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         h.recorder.calls()[0].request,
-        format!("tenant_id={OTHER_TENANT} capability_id=example.poll enabled=true")
+        format!("app_id={OTHER_APP} capability_id=example.poll enabled=true")
     );
 
     // 下游拒绝与请求体错误。
@@ -162,7 +162,7 @@ async fn tenant_capability_switch_targets_the_signed_application() {
         ("denied", StatusCode::FORBIDDEN),
         ("down", StatusCode::SERVICE_UNAVAILABLE),
     ] {
-        let path = format!("/api/v1/admin/capabilities/tenant/{capability}");
+        let path = format!("/api/v1/admin/capabilities/app/{capability}");
         let (status, body) = send(
             &h.router,
             admin_request_with_body("PUT", &path, &h.gateway, Some(r#"{"enabled":true}"#)),
@@ -175,7 +175,7 @@ async fn tenant_capability_switch_targets_the_signed_application() {
         &h.router,
         admin_request_with_body(
             "PUT",
-            "/api/v1/admin/capabilities/tenant/example.poll",
+            "/api/v1/admin/capabilities/app/example.poll",
             &h.gateway,
             Some(r#"{"enabled":"leak-marker-77"}"#),
         ),
@@ -190,7 +190,7 @@ const HOOK_FIELDS: &[&str] = &[
     "hook_id",
     "name",
     "hook_type",
-    "tenant_id",
+    "app_id",
     "order",
     "required",
     "enabled",
@@ -230,7 +230,7 @@ async fn hook_list_create_get_update_shapes_and_requests() {
     assert_eq!(call.method, "Administer");
     assert_eq!(
         call.request,
-        format!("list tenant_id={TENANT} hook_type=message_pre_send enabled_only=true limit=20")
+        format!("list app_id={APP} hook_type=message_pre_send enabled_only=true limit=20")
     );
 
     // 应用 Hook 建不出来：给明确的错误，不到 Capability。
@@ -249,7 +249,7 @@ async fn hook_list_create_get_update_shapes_and_requests() {
     assert_eq!(reason(&body), "ADMIN_HOOK_APPLICATION_UNAVAILABLE");
     assert!(h.recorder.calls().is_empty());
 
-    // 创建平台 Hook：范围来自路由，请求体里的 tenant_id 忽略；密钥只进不出。
+    // 创建平台 Hook：范围来自路由，请求体里的 app_id 忽略；密钥只进不出。
     h.recorder.clear();
     let (status, body) = send(
         &h.router,
@@ -258,7 +258,7 @@ async fn hook_list_create_get_update_shapes_and_requests() {
             "/api/v1/admin/platform/hooks",
             &h.gateway,
             Some(
-                r#"{"name":"dlp","hook_type":"pre_send","tenant_id":"tenant-z","order":10,"required":false,"transport":{"type":"webhook","endpoint":"https://hooks.example/dlp","secret":"s3cret"}}"#,
+                r#"{"name":"dlp","hook_type":"pre_send","app_id":"app-z","order":10,"required":false,"transport":{"type":"webhook","endpoint":"https://hooks.example/dlp","secret":"s3cret"}}"#,
             ),
         ),
     )
@@ -270,7 +270,7 @@ async fn hook_list_create_get_update_shapes_and_requests() {
     assert!(!body.to_string().contains("s3cret"), "{body}");
     assert_eq!(
         h.recorder.calls()[0].request,
-        "create tenant_id= name=dlp hook_type=pre_send order=10 required=false secret_set=true"
+        "create app_id= name=dlp hook_type=pre_send order=10 required=false secret_set=true"
     );
     for (invalid, expected_reason) in [
         (
@@ -344,7 +344,7 @@ async fn platform_hook_catalog_profiles_and_test_call() {
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(
         h.recorder.calls()[0].request,
-        "list tenant_id= hook_type= enabled_only=false limit=20"
+        "list app_id= hook_type= enabled_only=false limit=20"
     );
 
     let (status, body) = send(

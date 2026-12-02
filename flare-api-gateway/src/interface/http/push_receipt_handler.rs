@@ -1,6 +1,6 @@
 //! 推送到达回执：设备收到推送后（iOS 通知扩展或应用进程）把一批回执报上来，网关转给 Push Proxy。
 //!
-//! 与推送令牌接口同一套身份规则：用户与租户只取自已验证的 IM 令牌，网关按该身份现签一枚 User
+//! 与推送令牌接口同一套身份规则：用户与应用只取自已验证的 IM 令牌，网关按该身份现签一枚 User
 //! 内部上下文；令牌绑定了设备时只能替这台设备上报。请求体拒收未知字段，身份字段写不进来。
 //! 回执只进指标与推送决策链：形状不对的条目跳过，不让整批失败；取值（通道、来路、版本）由
 //! Push Proxy 校验，网关与 Proxy 不维护两份规则。
@@ -121,7 +121,7 @@ fn receipt_proxy_error(status: tonic::Status) -> GatewayError {
         (status = 200, description = "成功；accepted 是记下的条数，形状不对或取值认不出的条目跳过", body = ApiResponse<ReportPushReceiptsHttpResponse>),
         (status = 400, description = "请求体不合法、包含未知字段、设备 ID 无效或超过 100 条"),
         (status = 401, description = "缺少或无效的 IM 令牌"),
-        (status = 403, description = "令牌未绑定租户、是管理员令牌或绑定了其他设备"),
+        (status = 403, description = "令牌未绑定应用、是管理员令牌或绑定了其他设备"),
         (status = 503, description = "Push Proxy 不可用"),
     )
 )]
@@ -157,7 +157,7 @@ pub async fn report_push_receipts(
         "ReportPushReceipts"
     );
     let request = caller.request(ReportPushReceiptsRequest {
-        tenant_id: caller.tenant_id.clone(),
+        app_id: caller.app_id.clone(),
         user_id: caller.user_id.clone(),
         device_id,
         app_version: body

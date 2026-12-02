@@ -3,9 +3,9 @@ use flare_im_core_service_kit::{
     clients::GrpcClients,
     config::{ApiGatewayServiceConfig, FlareAppConfig},
     gateway::{GatewayEnvScope, GatewaySettings, require_secure_token_secret},
-    gateway_auth::TenantRuntimeGuard,
+    gateway_auth::AppRuntimeGuard,
     service_names::API_GATEWAY,
-    tenant_runtime::{TenantAccessPolicy, TenantRuntimeCache},
+    app_runtime::{AppAccessPolicy, AppRuntimeCache},
 };
 use flare_im_server_runtime::error::{AnyhowContext, Result};
 use flare_im_server_runtime::{
@@ -76,11 +76,11 @@ impl ApplicationBootstrap {
             None
         };
         let auth_validator = build_auth_validator(&settings, &gateway_config, &token_service)?;
-        let (tenant_guard, tenant_url) = build_tenant_guard(app_config, &gateway_config).await?;
+        let (app_guard, app_url) = build_app_guard(app_config, &gateway_config).await?;
         let token_issuer = build_gateway_token_issuer(&settings, &token_service)?;
         let message_signer = load_message_signer()?;
         let platform_router =
-            build_platform_router(platform, tenant_url.as_deref(), &settings).await?;
+            build_platform_router(platform, app_url.as_deref(), &settings).await?;
 
         // 用量预聚合（`api.calls`）：记录器以 Extension 交给鉴权中间件，flush 循环挂进运行时。
         let usage = flare_im_core_usage::UsageReporter::from_env("flare-api-gateway").await?;
@@ -102,7 +102,7 @@ impl ApplicationBootstrap {
             // FLARE_CORE_API_GATEWAY_SERVER_MAX_BODY_SIZE，缺省 16 MiB（与以前写死的值相同）。
             .layer(DefaultBodyLimit::max(settings.server.max_body_size))
             .layer(axum::Extension(settings.clone()))
-            .layer(axum::Extension(tenant_guard))
+            .layer(axum::Extension(app_guard))
             .layer(axum::Extension(auth_validator))
             .layer(axum::Extension(token_issuer))
             .layer(axum::Extension(token_service))
@@ -115,7 +115,7 @@ impl ApplicationBootstrap {
                     .layer(public_cors_layer()),
             );
 
-        // Merge only after all client layers: Platform never accepts client JWT/tenant policy.
+        // Merge only after all client layers: Platform never accepts client JWT/app policy.
         let app = match platform_router {
             Some(platform) => app.merge(platform),
             None => app,
@@ -271,25 +271,25 @@ fn build_auth_validator(
     Ok(auth_validator)
 }
 
-/// 租户准入：策略与租户运行时投影库；同时交回投影库地址给 Platform 复用。
-async fn build_tenant_guard(
+/// 应用准入：策略与应用运行时投影库；同时交回投影库地址给 Platform 复用。
+async fn build_app_guard(
     app_config: &'static FlareAppConfig,
     gateway_config: &ApiGatewayServiceConfig,
-) -> Result<(TenantRuntimeGuard, Option<String>)> {
-    let tenant_policy = std::env::var("FLARE_CORE_API_GATEWAY_TENANT_POLICY")
+) -> Result<(AppRuntimeGuard, Option<String>)> {
+    let app_policy = std::env::var("FLARE_CORE_API_GATEWAY_APP_POLICY")
         .ok()
         .filter(|value| !value.trim().is_empty())
-        .or_else(|| gateway_config.tenant_policy.clone())
+        .or_else(|| gateway_config.app_policy.clone())
         .map(|value| {
-            TenantAccessPolicy::parse(&value).ok_or_else(|| {
+            AppAccessPolicy::parse(&value).ok_or_else(|| {
                 flare_im_server_runtime::error::FlareError::system(
-                    "FLARE_CORE_API_GATEWAY_TENANT_POLICY must be lenient or strict",
+                    "FLARE_CORE_API_GATEWAY_APP_POLICY must be lenient or strict",
                 )
             })
         })
         .transpose()?
         .unwrap_or_default();
-    let tenant_url = std::env::var("FLARE_CORE_API_GATEWAY_TENANT_RUNTIME_POSTGRES_URL")
+    let app_url = std::env::var("FLARE_CORE_API_GATEWAY_APP_RUNTIME_POSTGRES_URL")
         .ok()
         .filter(|value| !value.trim().is_empty())
         .or_else(|| {
@@ -299,25 +299,25 @@ async fn build_tenant_guard(
                 .and_then(|name| app_config.postgres_profile(name))
                 .map(|profile| profile.url.clone())
         });
-    let tenant_runtime = match tenant_url.as_deref() {
-        Some(url) => TenantRuntimeCache::connect(url, 2)
+    let app_runtime = match app_url.as_deref() {
+        Some(url) => AppRuntimeCache::connect(url, 2)
             .await
             .map_err(flare_im_server_runtime::error::FlareError::system)?,
-        None if tenant_policy == TenantAccessPolicy::Strict => {
+        None if app_policy == AppAccessPolicy::Strict => {
             return Err(flare_im_server_runtime::error::FlareError::system(
-                "strict API tenant policy requires a tenant runtime projection database",
+                "strict API app policy requires an app runtime projection database",
             ));
         }
-        None => TenantRuntimeCache::disabled(),
+        None => AppRuntimeCache::disabled(),
     };
     info!(
-        policy = tenant_policy.as_str(),
-        enabled = tenant_runtime.is_enabled(),
-        "API tenant admission initialized"
+        policy = app_policy.as_str(),
+        enabled = app_runtime.is_enabled(),
+        "API app admission initialized"
     );
     Ok((
-        TenantRuntimeGuard::new(tenant_runtime, tenant_policy),
-        tenant_url,
+        AppRuntimeGuard::new(app_runtime, app_policy),
+        app_url,
     ))
 }
 
@@ -374,14 +374,14 @@ fn load_message_signer() -> Result<SignedContextSigner> {
 
 async fn build_platform_router(
     platform: Option<crate::interface::http::platform::PlatformConfig>,
-    tenant_url: Option<&str>,
+    app_url: Option<&str>,
     settings: &GatewaySettings,
 ) -> Result<Option<axum::Router>> {
     Ok(match platform {
         Some(config) => Some(
             config
                 .router(
-                    tenant_url.ok_or_else(|| {
+                    app_url.ok_or_else(|| {
                         flare_im_server_runtime::error::FlareError::system(
                             "Platform requires a local primary database",
                         )
@@ -407,7 +407,7 @@ fn build_runtime(
     usage: flare_im_core_usage::UsageReporter,
     gateway_config: &ApiGatewayServiceConfig,
 ) -> Result<ServiceRuntime> {
-    // 就绪探针：上面的下游客户端、令牌与租户投影都已装配好，监听建立后即就绪；
+    // 就绪探针：上面的下游客户端、令牌与应用投影都已装配好，监听建立后即就绪；
     // `FLARE_CORE_<API_GATEWAY>_HEALTH_TARGETS` 声明的依赖不可达时不就绪。
     let readiness = Arc::new(flare_im_core_service_kit::health::Readiness::from_env(
         API_GATEWAY,
@@ -460,7 +460,7 @@ fn build_runtime(
 }
 
 /// 生产环境拒绝联调签发：开着它，任何能访问网关的人都可以不带凭据、按任意 userId 和
-/// tenantId 拿到令牌。只打一条告警不够，必须在监听之前拒绝启动。
+/// appId 拿到令牌。只打一条告警不够，必须在监听之前拒绝启动。
 fn ensure_dev_issue_allowed(environment: Option<&str>, dev_issue: bool) -> Result<()> {
     let production =
         environment.is_some_and(|value| value.trim().eq_ignore_ascii_case("production"));

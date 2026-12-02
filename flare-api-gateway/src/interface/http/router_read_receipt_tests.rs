@@ -15,8 +15,8 @@ use flare_grpc_proto::conversation::message_read_receipt_service_server::{
 use flare_grpc_proto::conversation::*;
 use flare_im_core_service_kit::clients::*;
 use flare_im_core_service_kit::{
-    gateway_auth::TenantRuntimeGuard,
-    tenant_runtime::{TenantAccessPolicy, TenantRuntimeCache},
+    gateway_auth::AppRuntimeGuard,
+    app_runtime::{AppAccessPolicy, AppRuntimeCache},
 };
 use flare_im_server_runtime::grpc::middleware::signed_context::VerifiedContext;
 use flare_im_server_runtime::{
@@ -42,7 +42,7 @@ impl TokenValidator for Validator {
         }
         Ok(AuthenticatedPrincipal {
             user_id: "alice".into(),
-            tenant_id: Some("tenant-a".into()),
+            app_id: Some("app-a".into()),
             device_id: None,
             app_id: None,
             expires_at: None,
@@ -52,7 +52,7 @@ impl TokenValidator for Validator {
     }
 }
 
-/// What the boundary verified and what the request asked: (actor, tenant, request).
+/// What the boundary verified and what the request asked: (actor, app, request).
 type Seen = Arc<StdMutex<Vec<(String, String, String)>>>;
 
 #[derive(Clone)]
@@ -70,7 +70,7 @@ impl FakeReceipts {
         self.0
             .lock()
             .unwrap()
-            .push((claims.actor_id.clone(), claims.tenant_id.clone(), asked));
+            .push((claims.actor_id.clone(), claims.app_id.clone(), asked));
     }
 }
 
@@ -201,9 +201,9 @@ async fn router() -> (Router, Seen) {
         .layer(axum::Extension(
             Arc::new(Validator) as Arc<dyn TokenValidator>
         ))
-        .layer(axum::Extension(TenantRuntimeGuard::new(
-            TenantRuntimeCache::disabled(),
-            TenantAccessPolicy::Lenient,
+        .layer(axum::Extension(AppRuntimeGuard::new(
+            AppRuntimeCache::disabled(),
+            AppAccessPolicy::Lenient,
         )))
         .layer(axum::Extension(MessageContextSigner(signer)));
     (router, seen)
@@ -261,8 +261,8 @@ async fn read_summaries_carry_the_signed_user_and_map_the_answer() {
 
     let seen = seen.lock().unwrap().clone();
     assert_eq!(seen.len(), 2);
-    for (actor, tenant, request) in &seen {
-        assert_eq!((actor.as_str(), tenant.as_str()), ("alice", "tenant-a"));
+    for (actor, app, request) in &seen {
+        assert_eq!((actor.as_str(), app.as_str()), ("alice", "app-a"));
         assert!(request.starts_with("ids=[\"m1\""), "{request}");
     }
 }

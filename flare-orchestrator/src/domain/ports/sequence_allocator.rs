@@ -4,5 +4,5 @@ use flare_im_core_contracts::Ctx;
 use flare_im_server_runtime::error::Result;
 
 pub trait SequenceAllocatorPort: Send + Sync {
-    async fn allocate_seq(&self, ctx: &Ctx, conversation_id: &str, tenant_id: &str) -> Result<u64>;
+    async fn allocate_seq(&self, ctx: &Ctx, conversation_id: &str, app_id: &str) -> Result<u64>;
 }

@@ -122,14 +122,14 @@ impl IRealtimeBroadcastPort for GatewayRealtimeBroadcast {
             tracing::warn!("realtime broadcast denied: authenticated connection origin missing");
             return;
         };
-        if tx.tenant_id() != Some(origin.tenant_id()) || tx.user_id() != Some(origin.user_id()) {
+        if tx.app_id() != Some(origin.app_id()) || tx.user_id() != Some(origin.user_id()) {
             tracing::warn!("realtime broadcast denied: connection identity mismatch");
             return;
         }
         let identity = SignedContextIdentity::new(
             SignedActorType::User,
             origin.user_id(),
-            origin.tenant_id(),
+            origin.app_id(),
             crate::domain::ports::relay_body_request_id(conversation_id, &packet),
         )
         .with_credential_id("signaling-gateway");

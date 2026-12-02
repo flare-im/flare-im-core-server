@@ -17,12 +17,12 @@
 CREATE EXTENSION IF NOT EXISTS timescaledb;
 
 -- ============================================================================
--- 1. 租户与支撑层
+-- 1. 应用与支撑层
 -- ============================================================================
 
--- 租户投影（真源在控制面；核经 flare.control.v1.TenantProjectionService 接收，只按 version 幂等写入，业务路径只读）
-CREATE TABLE tenants (
-    tenant_id TEXT PRIMARY KEY,
+-- 应用投影（真源在控制面；核经 flare.control.v1.AppProjectionService 接收，只按 version 幂等写入，业务路径只读）
+CREATE TABLE apps (
+    app_id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
     description TEXT,
     status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended', 'deleting')),
@@ -33,18 +33,18 @@ CREATE TABLE tenants (
     created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
 );
-COMMENT ON TABLE tenants IS '租户投影表（真源在控制面，核只按 version 幂等写入）';
-COMMENT ON COLUMN tenants.tenant_id IS '明确应用通信命名空间；仅接受权威投影，无默认活跃命名空间';
-COMMENT ON COLUMN tenants.name IS '租户名称';
-COMMENT ON COLUMN tenants.description IS '租户描述';
-COMMENT ON COLUMN tenants.status IS '状态：active / suspended / deleting（suspended 与 deleting 都拒绝新连接）';
-COMMENT ON COLUMN tenants.config IS '控制面透传的 settings_json（品牌 / locale 等，核不解释）';
-COMMENT ON COLUMN tenants.quota IS '上层配额快照；Core仅解释通信预算core命名空间，其余业务字段透传';
-COMMENT ON COLUMN tenants.version IS '控制面全局单调版本；收到的 version 不大于本值即丢弃';
-COMMENT ON COLUMN tenants.projected_at IS '最近一次接受投影的时间';
-COMMENT ON COLUMN tenants.created_at IS '创建时间';
-COMMENT ON COLUMN tenants.updated_at IS '更新时间';
-CREATE INDEX IF NOT EXISTS idx_tenants_status ON tenants(status);
+COMMENT ON TABLE apps IS '应用投影表（真源在控制面，核只按 version 幂等写入）';
+COMMENT ON COLUMN apps.app_id IS '明确应用通信命名空间；仅接受权威投影，无默认活跃命名空间';
+COMMENT ON COLUMN apps.name IS '应用名称';
+COMMENT ON COLUMN apps.description IS '应用描述';
+COMMENT ON COLUMN apps.status IS '状态：active / suspended / deleting（suspended 与 deleting 都拒绝新连接）';
+COMMENT ON COLUMN apps.config IS '控制面透传的 settings_json（品牌 / locale 等，核不解释）';
+COMMENT ON COLUMN apps.quota IS '上层配额快照；Core仅解释通信预算core命名空间，其余业务字段透传';
+COMMENT ON COLUMN apps.version IS '控制面全局单调版本；收到的 version 不大于本值即丢弃';
+COMMENT ON COLUMN apps.projected_at IS '最近一次接受投影的时间';
+COMMENT ON COLUMN apps.created_at IS '创建时间';
+COMMENT ON COLUMN apps.updated_at IS '更新时间';
+CREATE INDEX IF NOT EXISTS idx_apps_status ON apps(status);
 
 CREATE TABLE alert_rules (
     rule_id TEXT PRIMARY KEY,
@@ -99,7 +99,7 @@ CREATE INDEX IF NOT EXISTS idx_alert_history_triggered_at ON alert_history(trigg
 -- FSM: MESSAGE_STATUS_CREATED → SENT → DELIVERED → READ | RECALLED | DELETED_SOFT | DELETED_HARD
 
 CREATE TABLE messages (
-    tenant_id TEXT NOT NULL,
+    app_id TEXT NOT NULL,
     server_id TEXT NOT NULL,
     conversation_id TEXT NOT NULL,
     client_msg_id TEXT,
@@ -130,7 +130,7 @@ CREATE TABLE messages (
     PRIMARY KEY (created_at, server_id)
 );
 COMMENT ON TABLE messages IS 'Message 聚合根（common/message.proto）；一会话一流，seq 主序';
-COMMENT ON COLUMN messages.tenant_id IS '租户 ID（多租户隔离，非 proto 字段）';
+COMMENT ON COLUMN messages.app_id IS '应用 ID（多应用隔离，非 proto 字段）';
 COMMENT ON COLUMN messages.server_id IS '服务端消息 ID（全局唯一）';
 COMMENT ON COLUMN messages.conversation_id IS '会话 ID';
 COMMENT ON COLUMN messages.client_msg_id IS '客户端消息 ID（去重/幂等）';
@@ -159,26 +159,26 @@ COMMENT ON COLUMN messages.created_at IS '入库时间（Hypertable 分区键）
 COMMENT ON COLUMN messages.persisted_at IS '持久化完成时间（MessageTimeline.persisted_at）';
 COMMENT ON COLUMN messages.delivered_at IS '投递时间（MessageTimeline.delivered_at）';
 -- TimescaleDB: 唯一索引必须包含分区列 created_at
-CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_tenant_server_id ON messages(tenant_id, server_id, created_at);
-CREATE INDEX IF NOT EXISTS idx_messages_tenant_conv_seq ON messages(tenant_id, conversation_id, seq);
-CREATE INDEX IF NOT EXISTS idx_messages_conversation_ts ON messages(tenant_id, conversation_id, timestamp DESC);
-CREATE INDEX IF NOT EXISTS idx_messages_sender_client ON messages(tenant_id, sender_id, client_msg_id) WHERE client_msg_id IS NOT NULL;
-CREATE INDEX IF NOT EXISTS idx_messages_burn_due ON messages(tenant_id, burn_status, burn_at) WHERE burn_status = 3 AND burn_at IS NOT NULL;
-CREATE INDEX IF NOT EXISTS idx_messages_tenant_timestamp ON messages(tenant_id, timestamp DESC);
-CREATE INDEX IF NOT EXISTS idx_messages_tenant_sender_timestamp ON messages(tenant_id, sender_id, timestamp DESC);
-CREATE INDEX IF NOT EXISTS idx_messages_tenant_message_type_timestamp ON messages(tenant_id, message_type, timestamp DESC);
-CREATE INDEX IF NOT EXISTS idx_messages_tenant_status_timestamp ON messages(tenant_id, status, timestamp DESC);
-CREATE INDEX IF NOT EXISTS idx_messages_tenant_source_timestamp ON messages(tenant_id, source, timestamp DESC);
-CREATE INDEX IF NOT EXISTS idx_messages_tenant_channel_timestamp ON messages(tenant_id, channel_id, timestamp DESC) WHERE channel_id IS NOT NULL;
-CREATE INDEX IF NOT EXISTS idx_messages_tenant_thread_seq ON messages(tenant_id, thread_id, seq) WHERE thread_id IS NOT NULL;
-CREATE INDEX IF NOT EXISTS idx_messages_tenant_persisted_at ON messages(tenant_id, persisted_at DESC) WHERE persisted_at IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_app_server_id ON messages(app_id, server_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_messages_app_conv_seq ON messages(app_id, conversation_id, seq);
+CREATE INDEX IF NOT EXISTS idx_messages_conversation_ts ON messages(app_id, conversation_id, timestamp DESC);
+CREATE INDEX IF NOT EXISTS idx_messages_sender_client ON messages(app_id, sender_id, client_msg_id) WHERE client_msg_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_messages_burn_due ON messages(app_id, burn_status, burn_at) WHERE burn_status = 3 AND burn_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_messages_app_timestamp ON messages(app_id, timestamp DESC);
+CREATE INDEX IF NOT EXISTS idx_messages_app_sender_timestamp ON messages(app_id, sender_id, timestamp DESC);
+CREATE INDEX IF NOT EXISTS idx_messages_app_message_type_timestamp ON messages(app_id, message_type, timestamp DESC);
+CREATE INDEX IF NOT EXISTS idx_messages_app_status_timestamp ON messages(app_id, status, timestamp DESC);
+CREATE INDEX IF NOT EXISTS idx_messages_app_source_timestamp ON messages(app_id, source, timestamp DESC);
+CREATE INDEX IF NOT EXISTS idx_messages_app_channel_timestamp ON messages(app_id, channel_id, timestamp DESC) WHERE channel_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_messages_app_thread_seq ON messages(app_id, thread_id, seq) WHERE thread_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_messages_app_persisted_at ON messages(app_id, persisted_at DESC) WHERE persisted_at IS NOT NULL;
 
 SELECT create_hypertable('messages', 'created_at', chunk_time_interval => INTERVAL '1 day', if_not_exists => TRUE);
 
 -- 非 hypertable 的 durable write ledger：Timescale 唯一索引必须包含分区列，
 -- 因此消息 ID 的最终幂等屏障放在普通表中。
 CREATE TABLE message_write_ledger (
-    tenant_id TEXT NOT NULL,
+    app_id TEXT NOT NULL,
     server_id TEXT NOT NULL,
     conversation_id TEXT NOT NULL,
     seq BIGINT NOT NULL,
@@ -191,23 +191,23 @@ CREATE TABLE message_write_ledger (
     last_error TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (tenant_id, server_id)
+    PRIMARY KEY (app_id, server_id)
 );
 COMMENT ON TABLE message_write_ledger IS '消息写入幂等账本：保障 server_id 级 durable 去重';
-COMMENT ON COLUMN message_write_ledger.tenant_id IS '租户 ID';
+COMMENT ON COLUMN message_write_ledger.app_id IS '应用 ID';
 COMMENT ON COLUMN message_write_ledger.server_id IS '服务端消息 ID';
 COMMENT ON COLUMN message_write_ledger.conversation_id IS '会话 ID';
 COMMENT ON COLUMN message_write_ledger.seq IS '会话内序列号';
 COMMENT ON COLUMN message_write_ledger.write_state IS '写入状态：broker_accepted/archive_persisted/storage_persisted/wal_cleaned/ack_published/*_failed';
 COMMENT ON COLUMN message_write_ledger.last_error IS '最后一次写链路错误，用于恢复和管理端诊断';
 CREATE INDEX IF NOT EXISTS idx_message_write_ledger_conversation_seq
-    ON message_write_ledger(tenant_id, conversation_id, seq);
-CREATE INDEX IF NOT EXISTS idx_message_write_ledger_tenant_updated
-    ON message_write_ledger(tenant_id, updated_at DESC);
-CREATE INDEX IF NOT EXISTS idx_message_write_ledger_tenant_state_updated
-    ON message_write_ledger(tenant_id, write_state, updated_at DESC);
+    ON message_write_ledger(app_id, conversation_id, seq);
+CREATE INDEX IF NOT EXISTS idx_message_write_ledger_app_updated
+    ON message_write_ledger(app_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_message_write_ledger_app_state_updated
+    ON message_write_ledger(app_id, write_state, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_message_write_ledger_failed_updated
-    ON message_write_ledger(tenant_id, updated_at DESC)
+    ON message_write_ledger(app_id, updated_at DESC)
     WHERE failed_at IS NOT NULL;
 
 -- ============================================================================
@@ -215,7 +215,7 @@ CREATE INDEX IF NOT EXISTS idx_message_write_ledger_failed_updated
 -- ============================================================================
 
 CREATE TABLE events (
-    tenant_id TEXT NOT NULL,
+    app_id TEXT NOT NULL,
     conversation_id TEXT NOT NULL,
     seq BIGINT NOT NULL,
     event_type INT NOT NULL,  -- EventType: EVENT_MESSAGE=1, EVENT_MESSAGE_RECALL=2, ...
@@ -224,10 +224,10 @@ CREATE TABLE events (
     request_id TEXT,
     event_seq BIGINT,
     payload BYTEA,
-    PRIMARY KEY (tenant_id, conversation_id, seq)
+    PRIMARY KEY (app_id, conversation_id, seq)
 );
 COMMENT ON TABLE events IS '领域事件流（common/event.proto）；Sync 读本表返回 EventEnvelope';
-COMMENT ON COLUMN events.tenant_id IS '租户 ID';
+COMMENT ON COLUMN events.app_id IS '应用 ID';
 COMMENT ON COLUMN events.conversation_id IS '会话 ID';
 COMMENT ON COLUMN events.seq IS '会话内事件序列号（主序）';
 COMMENT ON COLUMN events.event_type IS '事件类型：1=EVENT_MESSAGE 2=RECALL 3=EDIT 4=DELETE 5=READ_RECEIPT … 见 EventType';
@@ -236,18 +236,18 @@ COMMENT ON COLUMN events.operator_id IS '操作者 user_id';
 COMMENT ON COLUMN events.request_id IS '上行请求 ID（与 OperationResponse 关联）';
 COMMENT ON COLUMN events.event_seq IS '关联消息 seq（如反应/置顶针对的 message）';
 COMMENT ON COLUMN events.payload IS 'Event.payload oneof 序列化（按 event_type 解析为 Message/MessageRecallEvent/...）';
--- 这里曾经再建一个 idx_events_stream(tenant_id, conversation_id, seq)，
+-- 这里曾经再建一个 idx_events_stream(app_id, conversation_id, seq)，
 -- 与上面的 PRIMARY KEY 定义完全相同：同一份索引被维护两遍，白白翻倍写入成本
 -- （events 是本库写入最频繁的表，线上 58 万行里 99.8% 是已读回执）。
--- 主键索引已经覆盖全部按 (租户, 会话, seq) 的查询，实测高水位查询与增量同步
+-- 主键索引已经覆盖全部按 (应用, 会话, seq) 的查询，实测高水位查询与增量同步
 -- 都走 idx_events_stream/主键的 Index Only Scan，删掉冗余的那个不影响任何查询。
-CREATE INDEX IF NOT EXISTS idx_events_tenant_conversation_event_seq_type
-    ON events(tenant_id, conversation_id, event_seq, event_type, seq)
+CREATE INDEX IF NOT EXISTS idx_events_app_conversation_event_seq_type
+    ON events(app_id, conversation_id, event_seq, event_type, seq)
     WHERE event_seq IS NOT NULL;
-CREATE INDEX IF NOT EXISTS idx_events_created_at ON events(tenant_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_events_created_at ON events(app_id, created_at DESC);
 
 CREATE TABLE message_export_tasks (
-    tenant_id TEXT NOT NULL,
+    app_id TEXT NOT NULL,
     task_id TEXT NOT NULL,
     conversation_id TEXT NOT NULL,
     start_time TIMESTAMPTZ NOT NULL,
@@ -263,13 +263,13 @@ CREATE TABLE message_export_tasks (
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     completed_at TIMESTAMPTZ,
-    PRIMARY KEY (tenant_id, task_id)
+    PRIMARY KEY (app_id, task_id)
 );
 COMMENT ON TABLE message_export_tasks IS 'Admin 消息导出任务；HTTP/gRPC 只登记任务，后续 worker 生成对象文件';
 CREATE INDEX IF NOT EXISTS idx_message_export_tasks_status_created
-    ON message_export_tasks(tenant_id, status, created_at);
+    ON message_export_tasks(app_id, status, created_at);
 CREATE INDEX IF NOT EXISTS idx_message_export_tasks_conversation_time
-    ON message_export_tasks(tenant_id, conversation_id, start_time, end_time);
+    ON message_export_tasks(app_id, conversation_id, start_time, end_time);
 
 -- ============================================================================
 -- 4. Message 旁路表（common/models.proto, MessageReadRecord）
@@ -277,7 +277,7 @@ CREATE INDEX IF NOT EXISTS idx_message_export_tasks_conversation_time
 
 CREATE TABLE message_edit_history (
     id BIGSERIAL PRIMARY KEY,
-    tenant_id TEXT NOT NULL,
+    app_id TEXT NOT NULL,
     message_id TEXT NOT NULL,
     edit_version INT NOT NULL,
     content BYTEA NOT NULL,
@@ -285,11 +285,11 @@ CREATE TABLE message_edit_history (
     edited_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     reason TEXT,
     show_edited_mark BOOLEAN DEFAULT TRUE,
-    UNIQUE(tenant_id, message_id, edit_version)
+    UNIQUE(app_id, message_id, edit_version)
 );
 COMMENT ON TABLE message_edit_history IS '编辑历史（EditHistory）；QueryMessageEditHistory';
 COMMENT ON COLUMN message_edit_history.id IS '自增主键';
-COMMENT ON COLUMN message_edit_history.tenant_id IS '租户 ID';
+COMMENT ON COLUMN message_edit_history.app_id IS '应用 ID';
 COMMENT ON COLUMN message_edit_history.message_id IS '消息 server_id';
 COMMENT ON COLUMN message_edit_history.edit_version IS '编辑版本号（从 1 递增）';
 COMMENT ON COLUMN message_edit_history.content IS '该版本内容（protobuf 编码）';
@@ -297,29 +297,29 @@ COMMENT ON COLUMN message_edit_history.editor_id IS '编辑者 user_id';
 COMMENT ON COLUMN message_edit_history.edited_at IS '编辑时间';
 COMMENT ON COLUMN message_edit_history.reason IS '编辑原因（可选）';
 COMMENT ON COLUMN message_edit_history.show_edited_mark IS '是否展示「已编辑」';
-CREATE INDEX IF NOT EXISTS idx_message_edit_history_tenant_message ON message_edit_history(tenant_id, message_id);
+CREATE INDEX IF NOT EXISTS idx_message_edit_history_app_message ON message_edit_history(app_id, message_id);
 
 CREATE TABLE message_read_records (
     id BIGSERIAL PRIMARY KEY,
-    tenant_id TEXT NOT NULL,
+    app_id TEXT NOT NULL,
     message_id TEXT NOT NULL,
     user_id TEXT NOT NULL,
     read_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     burned_at TIMESTAMPTZ,
-    UNIQUE(tenant_id, message_id, user_id)
+    UNIQUE(app_id, message_id, user_id)
 );
 COMMENT ON TABLE message_read_records IS '已读记录（MessageReadRecord）；QueryMessageReadList';
 COMMENT ON COLUMN message_read_records.id IS '自增主键';
-COMMENT ON COLUMN message_read_records.tenant_id IS '租户 ID';
+COMMENT ON COLUMN message_read_records.app_id IS '应用 ID';
 COMMENT ON COLUMN message_read_records.message_id IS '消息 server_id';
 COMMENT ON COLUMN message_read_records.user_id IS '已读用户 ID';
 COMMENT ON COLUMN message_read_records.read_at IS '已读时间';
 COMMENT ON COLUMN message_read_records.burned_at IS '阅后即焚已烧毁时间（可选）';
-CREATE INDEX IF NOT EXISTS idx_message_read_records_tenant_message ON message_read_records(tenant_id, message_id);
+CREATE INDEX IF NOT EXISTS idx_message_read_records_app_message ON message_read_records(app_id, message_id);
 
 CREATE TABLE message_visibility (
     id BIGSERIAL PRIMARY KEY,
-    tenant_id TEXT NOT NULL,
+    app_id TEXT NOT NULL,
     message_id TEXT NOT NULL,
     user_id TEXT NOT NULL DEFAULT '',
     scope INT NOT NULL DEFAULT 1,           -- DeleteScope: USER_PRIVATE=1, CONVERSATION_GLOBAL=2
@@ -329,44 +329,44 @@ CREATE TABLE message_visibility (
         (scope = 1 AND user_id <> '')
         OR (scope = 2 AND user_id = '')
     ),
-    UNIQUE(tenant_id, message_id, user_id, scope)
+    UNIQUE(app_id, message_id, user_id, scope)
 );
 COMMENT ON TABLE message_visibility IS '用户维度消息可见性（storage.proto VisibilityStatus）';
 COMMENT ON COLUMN message_visibility.id IS '自增主键';
-COMMENT ON COLUMN message_visibility.tenant_id IS '租户 ID';
+COMMENT ON COLUMN message_visibility.app_id IS '应用 ID';
 COMMENT ON COLUMN message_visibility.message_id IS '消息 server_id';
 COMMENT ON COLUMN message_visibility.user_id IS '用户 ID（scope=2 时为空串）';
 COMMENT ON COLUMN message_visibility.scope IS '删除作用域：1=仅自己 2=所有人';
 COMMENT ON COLUMN message_visibility.visibility_status IS '可见性：0=VISIBLE 1=HIDDEN 2=DELETED';
 COMMENT ON COLUMN message_visibility.changed_at IS '状态变更时间';
-CREATE INDEX IF NOT EXISTS idx_message_visibility_tenant_user ON message_visibility(tenant_id, user_id);
-CREATE INDEX IF NOT EXISTS idx_message_visibility_tenant_message_scope ON message_visibility(tenant_id, message_id, scope);
+CREATE INDEX IF NOT EXISTS idx_message_visibility_app_user ON message_visibility(app_id, user_id);
+CREATE INDEX IF NOT EXISTS idx_message_visibility_app_message_scope ON message_visibility(app_id, message_id, scope);
 
 CREATE TABLE message_reactions (
     id BIGSERIAL PRIMARY KEY,
-    tenant_id TEXT NOT NULL,
+    app_id TEXT NOT NULL,
     message_id TEXT NOT NULL,
     emoji TEXT NOT NULL,
     user_ids TEXT[] NOT NULL DEFAULT '{}',
     count INT NOT NULL DEFAULT 0,
     last_updated TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(tenant_id, message_id, emoji)
+    UNIQUE(app_id, message_id, emoji)
 );
 COMMENT ON TABLE message_reactions IS '反应（Reaction）；QueryMessageReactions';
 COMMENT ON COLUMN message_reactions.id IS '自增主键';
-COMMENT ON COLUMN message_reactions.tenant_id IS '租户 ID';
+COMMENT ON COLUMN message_reactions.app_id IS '应用 ID';
 COMMENT ON COLUMN message_reactions.message_id IS '消息 server_id';
 COMMENT ON COLUMN message_reactions.emoji IS '表情标识（如 👍）';
 COMMENT ON COLUMN message_reactions.user_ids IS '点了该表情的用户 ID 列表';
 COMMENT ON COLUMN message_reactions.count IS '该表情被点击次数';
 COMMENT ON COLUMN message_reactions.last_updated IS '最后更新时间';
 COMMENT ON COLUMN message_reactions.created_at IS '首次添加时间';
-CREATE INDEX IF NOT EXISTS idx_message_reactions_tenant_message ON message_reactions(tenant_id, message_id);
+CREATE INDEX IF NOT EXISTS idx_message_reactions_app_message ON message_reactions(app_id, message_id);
 
 -- 插件实体共享状态：实体绑定与每条插件卡片的最新共享状态。
 CREATE TABLE plugin_entity_bindings (
-    tenant_id TEXT NOT NULL,
+    app_id TEXT NOT NULL,
     plugin_id TEXT NOT NULL,
     entity TEXT NOT NULL,
     server_msg_id TEXT NOT NULL,
@@ -375,9 +375,9 @@ CREATE TABLE plugin_entity_bindings (
     published_version BIGINT NOT NULL DEFAULT 0,
     recalled_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT plugin_entity_bindings_pkey PRIMARY KEY (tenant_id, plugin_id, entity, server_msg_id),
-    CONSTRAINT plugin_entity_bindings_tenant_check
-        CHECK (char_length(tenant_id) BETWEEN 1 AND 256 AND tenant_id <> '*'),
+    CONSTRAINT plugin_entity_bindings_pkey PRIMARY KEY (app_id, plugin_id, entity, server_msg_id),
+    CONSTRAINT plugin_entity_bindings_app_check
+        CHECK (char_length(app_id) BETWEEN 1 AND 256 AND app_id <> '*'),
     CONSTRAINT plugin_entity_bindings_plugin_check
         CHECK (char_length(plugin_id) BETWEEN 1 AND 128 AND char_length(contribution_id) BETWEEN 1 AND 160),
     CONSTRAINT plugin_entity_bindings_entity_check
@@ -388,9 +388,9 @@ CREATE TABLE plugin_entity_bindings (
         CHECK (published_version >= 0)
 );
 CREATE INDEX idx_plugin_entity_bindings_message
-    ON plugin_entity_bindings(tenant_id, server_msg_id);
+    ON plugin_entity_bindings(app_id, server_msg_id);
 CREATE TABLE message_plugin_states (
-    tenant_id TEXT NOT NULL,
+    app_id TEXT NOT NULL,
     server_msg_id TEXT NOT NULL,
     conversation_id TEXT NOT NULL,
     plugin_id TEXT NOT NULL,
@@ -398,7 +398,7 @@ CREATE TABLE message_plugin_states (
     version BIGINT NOT NULL,
     values_json TEXT NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT message_plugin_states_pkey PRIMARY KEY (tenant_id, server_msg_id),
+    CONSTRAINT message_plugin_states_pkey PRIMARY KEY (app_id, server_msg_id),
     CONSTRAINT message_plugin_states_version_check CHECK (version > 0),
     CONSTRAINT message_plugin_states_values_check CHECK (octet_length(values_json) <= 8192)
 );
@@ -409,7 +409,7 @@ COMMENT ON TABLE message_plugin_states IS '插件卡片最新共享状态（EVEN
 -- Runtime workers must be able to start on a freshly initialized database.
 CREATE TABLE plugin_entity_lifecycle_outbox (
     id BIGSERIAL PRIMARY KEY,
-    tenant_id TEXT NOT NULL,
+    app_id TEXT NOT NULL,
     plugin_id TEXT NOT NULL,
     contribution_id TEXT NOT NULL,
     entity TEXT NOT NULL,
@@ -424,9 +424,9 @@ CREATE TABLE plugin_entity_lifecycle_outbox (
     unconfirmed BOOLEAN NOT NULL DEFAULT FALSE
         CONSTRAINT plugin_entity_lifecycle_outbox_unconfirmed_check
         CHECK (NOT unconfirmed OR reason = 'post_failed'),
-    CONSTRAINT plugin_entity_lifecycle_outbox_entity_key UNIQUE (tenant_id, plugin_id, entity, reason),
-    CONSTRAINT plugin_entity_lifecycle_outbox_tenant_check
-        CHECK (char_length(tenant_id) BETWEEN 1 AND 256 AND tenant_id <> '*'),
+    CONSTRAINT plugin_entity_lifecycle_outbox_entity_key UNIQUE (app_id, plugin_id, entity, reason),
+    CONSTRAINT plugin_entity_lifecycle_outbox_app_check
+        CHECK (char_length(app_id) BETWEEN 1 AND 256 AND app_id <> '*'),
     CONSTRAINT plugin_entity_lifecycle_outbox_plugin_check
         CHECK (char_length(plugin_id) BETWEEN 1 AND 128 AND char_length(contribution_id) BETWEEN 1 AND 160),
     CONSTRAINT plugin_entity_lifecycle_outbox_entity_check
@@ -443,7 +443,7 @@ CREATE INDEX idx_plugin_entity_lifecycle_outbox_due
 
 CREATE TABLE pinned_messages (
     id BIGSERIAL PRIMARY KEY,
-    tenant_id TEXT NOT NULL,
+    app_id TEXT NOT NULL,
     message_id TEXT NOT NULL,
     conversation_id TEXT NOT NULL,
     pinned_by TEXT NOT NULL,
@@ -452,11 +452,11 @@ CREATE TABLE pinned_messages (
     pinned_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     expire_at TIMESTAMPTZ,
     reason TEXT,
-    UNIQUE(tenant_id, conversation_id, message_id, scope, owner_user_id)
+    UNIQUE(app_id, conversation_id, message_id, scope, owner_user_id)
 );
 COMMENT ON TABLE pinned_messages IS '置顶消息（PinnedMessageInfo）；PinEvent/UnpinEvent';
 COMMENT ON COLUMN pinned_messages.id IS '自增主键';
-COMMENT ON COLUMN pinned_messages.tenant_id IS '租户 ID';
+COMMENT ON COLUMN pinned_messages.app_id IS '应用 ID';
 COMMENT ON COLUMN pinned_messages.message_id IS '被置顶消息的 server_id';
 COMMENT ON COLUMN pinned_messages.conversation_id IS '会话 ID';
 COMMENT ON COLUMN pinned_messages.pinned_by IS '置顶操作者 user_id';
@@ -465,33 +465,33 @@ COMMENT ON COLUMN pinned_messages.owner_user_id IS '私有置顶归属用户；�
 COMMENT ON COLUMN pinned_messages.pinned_at IS '置顶时间';
 COMMENT ON COLUMN pinned_messages.expire_at IS '置顶过期时间（空=长期）';
 COMMENT ON COLUMN pinned_messages.reason IS '置顶说明';
-CREATE INDEX IF NOT EXISTS idx_pinned_messages_tenant_conversation ON pinned_messages(tenant_id, conversation_id, scope, owner_user_id);
+CREATE INDEX IF NOT EXISTS idx_pinned_messages_app_conversation ON pinned_messages(app_id, conversation_id, scope, owner_user_id);
 
 CREATE TABLE marked_messages (
     id BIGSERIAL PRIMARY KEY,
-    tenant_id TEXT NOT NULL,
+    app_id TEXT NOT NULL,
     message_id TEXT NOT NULL,
     user_id TEXT NOT NULL,
     conversation_id TEXT NOT NULL,
     mark_type INT NOT NULL,  -- MarkType: IMPORTANT=1, TODO=2, DONE=3, CUSTOM=4
     color TEXT,
     marked_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(tenant_id, message_id, user_id, mark_type)
+    UNIQUE(app_id, message_id, user_id, mark_type)
 );
 COMMENT ON TABLE marked_messages IS '消息标记（MarkedMessageInfo）；MarkEvent/UnmarkEvent';
 COMMENT ON COLUMN marked_messages.id IS '自增主键';
-COMMENT ON COLUMN marked_messages.tenant_id IS '租户 ID';
+COMMENT ON COLUMN marked_messages.app_id IS '应用 ID';
 COMMENT ON COLUMN marked_messages.message_id IS '被标记消息的 server_id';
 COMMENT ON COLUMN marked_messages.user_id IS '标记归属用户';
 COMMENT ON COLUMN marked_messages.conversation_id IS '会话 ID';
 COMMENT ON COLUMN marked_messages.mark_type IS '标记类型：1=IMPORTANT 2=TODO 3=DONE 4=CUSTOM';
 COMMENT ON COLUMN marked_messages.color IS '自定义颜色（如 #FF0000）';
 COMMENT ON COLUMN marked_messages.marked_at IS '标记时间';
-CREATE INDEX IF NOT EXISTS idx_marked_messages_tenant_user ON marked_messages(tenant_id, user_id);
+CREATE INDEX IF NOT EXISTS idx_marked_messages_app_user ON marked_messages(app_id, user_id);
 
 CREATE TABLE message_operation_history (
     id BIGSERIAL PRIMARY KEY,
-    tenant_id TEXT NOT NULL,
+    app_id TEXT NOT NULL,
     conversation_id TEXT,
     seq BIGINT,
     message_id TEXT NOT NULL,
@@ -504,7 +504,7 @@ CREATE TABLE message_operation_history (
 );
 COMMENT ON TABLE message_operation_history IS '操作历史（Event 序列化/索引）；QueryMessageEvents 等';
 COMMENT ON COLUMN message_operation_history.id IS '自增主键';
-COMMENT ON COLUMN message_operation_history.tenant_id IS '租户 ID';
+COMMENT ON COLUMN message_operation_history.app_id IS '应用 ID';
 COMMENT ON COLUMN message_operation_history.message_id IS '消息 server_id';
 COMMENT ON COLUMN message_operation_history.operation_type IS '操作类型（与 EventType 对应）';
 COMMENT ON COLUMN message_operation_history.operator_id IS '操作者 user_id';
@@ -512,16 +512,16 @@ COMMENT ON COLUMN message_operation_history.target_user_id IS '目标用户 ID�
 COMMENT ON COLUMN message_operation_history.operation_data IS '操作数据（如 event_base64 或 JSON）';
 COMMENT ON COLUMN message_operation_history.timestamp IS '操作时间';
 COMMENT ON COLUMN message_operation_history.metadata IS '扩展元数据';
-CREATE INDEX IF NOT EXISTS idx_message_operation_history_tenant_message ON message_operation_history(tenant_id, message_id);
+CREATE INDEX IF NOT EXISTS idx_message_operation_history_app_message ON message_operation_history(app_id, message_id);
 CREATE UNIQUE INDEX idx_message_operation_history_event_identity
- ON message_operation_history(tenant_id,conversation_id,seq,message_id) WHERE seq IS NOT NULL;
+ ON message_operation_history(app_id,conversation_id,seq,message_id) WHERE seq IS NOT NULL;
 
 -- ============================================================================
 -- 5. 话题/子线程（common/models.proto ThreadInfo）
 -- ============================================================================
 
 CREATE TABLE threads (
-    tenant_id TEXT NOT NULL,
+    app_id TEXT NOT NULL,
     id TEXT NOT NULL,
     conversation_id TEXT NOT NULL,
     root_message_id TEXT NOT NULL,
@@ -538,10 +538,10 @@ CREATE TABLE threads (
     extra JSONB NOT NULL DEFAULT '{}'::jsonb,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (tenant_id, id)
+    PRIMARY KEY (app_id, id)
 );
 COMMENT ON TABLE threads IS '话题/子线程（ThreadInfo）；与 PostgresThreadRepository 当前查询列对齐';
-COMMENT ON COLUMN threads.tenant_id IS '租户 ID（主键的一部分）';
+COMMENT ON COLUMN threads.app_id IS '应用 ID（主键的一部分）';
 COMMENT ON COLUMN threads.id IS '话题 ID，通常等于 root_message_id';
 COMMENT ON COLUMN threads.conversation_id IS '所属会话 ID';
 COMMENT ON COLUMN threads.root_message_id IS '根消息 server_id（话题入口）';
@@ -558,7 +558,7 @@ COMMENT ON COLUMN threads.is_archived IS '是否归档';
 COMMENT ON COLUMN threads.extra IS '扩展属性';
 COMMENT ON COLUMN threads.created_at IS '创建时间';
 COMMENT ON COLUMN threads.updated_at IS '更新时间';
-CREATE INDEX IF NOT EXISTS idx_threads_conversation_id ON threads(tenant_id, conversation_id);
+CREATE INDEX IF NOT EXISTS idx_threads_conversation_id ON threads(app_id, conversation_id);
 CREATE INDEX IF NOT EXISTS idx_threads_root_message_id ON threads(root_message_id);
 CREATE INDEX IF NOT EXISTS idx_threads_creator_id ON threads(creator_id);
 CREATE INDEX IF NOT EXISTS idx_threads_last_reply_at ON threads(last_reply_at DESC);
@@ -566,7 +566,7 @@ CREATE INDEX IF NOT EXISTS idx_threads_is_pinned ON threads(is_pinned) WHERE is_
 CREATE INDEX IF NOT EXISTS idx_threads_is_archived ON threads(is_archived) WHERE is_archived = FALSE;
 
 CREATE TABLE thread_participants (
-    tenant_id TEXT NOT NULL,
+    app_id TEXT NOT NULL,
     thread_id TEXT NOT NULL,
     user_id TEXT NOT NULL,
     first_participated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -574,10 +574,10 @@ CREATE TABLE thread_participants (
     reply_count INT NOT NULL DEFAULT 0,
     is_muted BOOLEAN NOT NULL DEFAULT FALSE,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (tenant_id, thread_id, user_id)
+    PRIMARY KEY (app_id, thread_id, user_id)
 );
 COMMENT ON TABLE thread_participants IS '话题参与者表；用于话题通知、参与者数与静音状态';
-COMMENT ON COLUMN thread_participants.tenant_id IS '租户 ID（主键的一部分）';
+COMMENT ON COLUMN thread_participants.app_id IS '应用 ID（主键的一部分）';
 COMMENT ON COLUMN thread_participants.thread_id IS '话题 ID';
 COMMENT ON COLUMN thread_participants.user_id IS '用户 ID';
 COMMENT ON COLUMN thread_participants.first_participated_at IS '首次参与时间';
@@ -585,7 +585,7 @@ COMMENT ON COLUMN thread_participants.last_participated_at IS '最后参与时�
 COMMENT ON COLUMN thread_participants.reply_count IS '该用户在此话题的回复数';
 COMMENT ON COLUMN thread_participants.is_muted IS '是否静音';
 COMMENT ON COLUMN thread_participants.updated_at IS '更新时间';
-CREATE INDEX IF NOT EXISTS idx_thread_participants_user_id ON thread_participants(tenant_id, user_id);
+CREATE INDEX IF NOT EXISTS idx_thread_participants_user_id ON thread_participants(app_id, user_id);
 CREATE INDEX IF NOT EXISTS idx_thread_participants_last_participated_at ON thread_participants(last_participated_at DESC);
 
 -- ============================================================================
@@ -594,7 +594,7 @@ CREATE INDEX IF NOT EXISTS idx_thread_participants_last_participated_at ON threa
 
 
 CREATE TABLE conversations (
-    tenant_id TEXT NOT NULL,
+    app_id TEXT NOT NULL,
     conversation_id TEXT NOT NULL,
     conversation_type INT NOT NULL DEFAULT 0,  -- ConversationType: SINGLE=1, GROUP=2, AI=3, SYSTEM=4, CUSTOMER=5, TEMP=6（与 CID 前缀一致）
     business_type TEXT NOT NULL DEFAULT '',
@@ -604,7 +604,7 @@ CREATE TABLE conversations (
     announcement TEXT,
     announcement_updated_at TIMESTAMPTZ,
     announcement_updated_by TEXT,
-    visibility INT NOT NULL DEFAULT 0,  -- ConversationVisibility: PRIVATE=1, TENANT=2, PUBLIC=3
+    visibility INT NOT NULL DEFAULT 0,  -- ConversationVisibility: PRIVATE=1, APP=2, PUBLIC=3
     lifecycle_state TEXT NOT NULL DEFAULT 'active',  -- ConversationLifecycleState
     policy JSONB DEFAULT '{}'::jsonb,  -- ConversationPolicy
     attributes JSONB DEFAULT '{}'::jsonb,
@@ -614,10 +614,10 @@ CREATE TABLE conversations (
     history_cleared_through_seq BIGINT NOT NULL DEFAULT 0,
     member_count INT DEFAULT 0,
     channel_id TEXT NOT NULL DEFAULT '',
-    PRIMARY KEY (tenant_id, conversation_id)
+    PRIMARY KEY (app_id, conversation_id)
 );
 COMMENT ON TABLE conversations IS '会话元数据（ConversationDetail）';
-COMMENT ON COLUMN conversations.tenant_id IS '租户 ID';
+COMMENT ON COLUMN conversations.app_id IS '应用 ID';
 COMMENT ON COLUMN conversations.conversation_id IS '会话 ID（主键）';
 COMMENT ON COLUMN conversations.conversation_type IS '会话类型：0=UNSPECIFIED 1=SINGLE 2=GROUP 3=AI 4=SYSTEM 5=CUSTOMER 6=TEMP（与 CID 前缀一致）';
 COMMENT ON COLUMN conversations.business_type IS '业务类型';
@@ -627,7 +627,7 @@ COMMENT ON COLUMN conversations.description IS '会话描述';
 COMMENT ON COLUMN conversations.announcement IS '会话公告';
 COMMENT ON COLUMN conversations.announcement_updated_at IS '公告更新时间';
 COMMENT ON COLUMN conversations.announcement_updated_by IS '公告更新人 user_id';
-COMMENT ON COLUMN conversations.visibility IS '可见性：0=UNSPECIFIED 1=PRIVATE 2=TENANT 3=PUBLIC';
+COMMENT ON COLUMN conversations.visibility IS '可见性：0=UNSPECIFIED 1=PRIVATE 2=APP 3=PUBLIC';
 COMMENT ON COLUMN conversations.lifecycle_state IS '生命周期：active / suspended / archived / deleted';
 COMMENT ON COLUMN conversations.policy IS 'ConversationPolicy（conflict_resolution, max_devices, allow_*）';
 COMMENT ON COLUMN conversations.attributes IS '会话属性（JSON）';
@@ -637,10 +637,10 @@ COMMENT ON COLUMN conversations.last_message_seq IS '最后一条消息的 seq�
 COMMENT ON COLUMN conversations.history_cleared_through_seq IS '全员历史清除的序列截止；只展示高于此值的消息';
 COMMENT ON COLUMN conversations.member_count IS '⚠️ 未维护，恒为默认值 0——没有任何写入路径会更新它。服务端所有读路径都实时 COUNT(*) conversation_participants 算成员数，不读这一列。别把它当权威数据。';
 COMMENT ON COLUMN conversations.channel_id IS '路由频道：单聊库中为空（读模型组装对端 user_id）；群/频道等为消息 channel_id（如群业务 ID）';
-CREATE INDEX IF NOT EXISTS idx_conversations_tenant_updated ON conversations(tenant_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_conversations_app_updated ON conversations(app_id, updated_at DESC);
 
 CREATE TABLE conversation_participants (
-    tenant_id TEXT NOT NULL,
+    app_id TEXT NOT NULL,
     conversation_id TEXT NOT NULL,
     user_id TEXT NOT NULL,
     roles TEXT[] DEFAULT '{}',
@@ -664,11 +664,11 @@ CREATE TABLE conversation_participants (
     notify_all BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (tenant_id, conversation_id, user_id),
-    FOREIGN KEY (tenant_id, conversation_id) REFERENCES conversations(tenant_id, conversation_id) ON DELETE CASCADE
+    PRIMARY KEY (app_id, conversation_id, user_id),
+    FOREIGN KEY (app_id, conversation_id) REFERENCES conversations(app_id, conversation_id) ON DELETE CASCADE
 );
 COMMENT ON TABLE conversation_participants IS '参与者（ConversationParticipant）+ 读模型未读/游标（ConversationLight/Summary）';
-COMMENT ON COLUMN conversation_participants.tenant_id IS '租户 ID';
+COMMENT ON COLUMN conversation_participants.app_id IS '应用 ID';
 COMMENT ON COLUMN conversation_participants.conversation_id IS '会话 ID';
 COMMENT ON COLUMN conversation_participants.user_id IS '用户 ID';
 COMMENT ON COLUMN conversation_participants.roles IS '角色列表（owner, admin, member 等）';
@@ -689,16 +689,16 @@ COMMENT ON COLUMN conversation_participants.visible_from_seq IS '该成员可见
 COMMENT ON COLUMN conversation_participants.history_cleared_through_seq IS '个人历史清除的序列截止；只展示高于此值的消息';
 COMMENT ON COLUMN conversation_participants.created_at IS '创建时间';
 COMMENT ON COLUMN conversation_participants.updated_at IS '更新时间';
-CREATE INDEX IF NOT EXISTS idx_conversation_participants_tenant_user ON conversation_participants(tenant_id, user_id, updated_at DESC);
-CREATE INDEX IF NOT EXISTS idx_conversation_participants_tenant_conv ON conversation_participants(tenant_id, conversation_id);
+CREATE INDEX IF NOT EXISTS idx_conversation_participants_app_user ON conversation_participants(app_id, user_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_conversation_participants_app_conv ON conversation_participants(app_id, conversation_id);
 -- 成员预览 LATERAL 与成员分页 keyset 游标都按 (joined_at, user_id) 排序取数；
 -- 没有这个索引就会退化成对全会话成员做 top-N heapsort（十万人群实测 106ms/会话）。
-CREATE INDEX IF NOT EXISTS idx_conversation_participants_conv_joined ON conversation_participants(tenant_id, conversation_id, joined_at, user_id);
+CREATE INDEX IF NOT EXISTS idx_conversation_participants_conv_joined ON conversation_participants(app_id, conversation_id, joined_at, user_id);
 -- 推送按会话枚举「全部消息通知」的订阅者：部分索引只收 notify_all 为真的行，开启的人很少。
-CREATE INDEX IF NOT EXISTS idx_conversation_participants_notify_all ON conversation_participants(tenant_id, conversation_id, user_id) WHERE notify_all;
+CREATE INDEX IF NOT EXISTS idx_conversation_participants_notify_all ON conversation_participants(app_id, conversation_id, user_id) WHERE notify_all;
 
 CREATE TABLE user_notification_settings (
-    tenant_id TEXT NOT NULL,
+    app_id TEXT NOT NULL,
     user_id TEXT NOT NULL,
     quiet_start_minute SMALLINT,
     quiet_end_minute SMALLINT,
@@ -708,7 +708,7 @@ CREATE TABLE user_notification_settings (
     multi_device SMALLINT NOT NULL DEFAULT 0,
     settings_version BIGINT NOT NULL DEFAULT 0,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (tenant_id, user_id),
+    PRIMARY KEY (app_id, user_id),
     CONSTRAINT user_notification_settings_quiet_pair
         CHECK ((quiet_start_minute IS NULL) = (quiet_end_minute IS NULL)),
     CONSTRAINT user_notification_settings_quiet_range
@@ -736,7 +736,7 @@ COMMENT ON COLUMN user_notification_settings.settings_version IS '设置版本�
 -- ============================================================================
 
 CREATE TABLE user_sync_cursor (
-    tenant_id TEXT NOT NULL,
+    app_id TEXT NOT NULL,
     user_id TEXT NOT NULL,
     conversation_id TEXT NOT NULL,
     last_synced_seq BIGINT NOT NULL DEFAULT 0,
@@ -745,10 +745,10 @@ CREATE TABLE user_sync_cursor (
     version INT DEFAULT 1,
     created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (tenant_id, user_id, conversation_id)
+    PRIMARY KEY (app_id, user_id, conversation_id)
 );
 COMMENT ON TABLE user_sync_cursor IS '按会话 Sync 游标（last_seq）';
-COMMENT ON COLUMN user_sync_cursor.tenant_id IS '租户 ID';
+COMMENT ON COLUMN user_sync_cursor.app_id IS '应用 ID';
 COMMENT ON COLUMN user_sync_cursor.user_id IS '用户 ID';
 COMMENT ON COLUMN user_sync_cursor.conversation_id IS '会话 ID';
 COMMENT ON COLUMN user_sync_cursor.last_synced_seq IS '最后同步的 seq';
@@ -757,7 +757,7 @@ COMMENT ON COLUMN user_sync_cursor.device_id IS '设备 ID（可选，设备级�
 COMMENT ON COLUMN user_sync_cursor.version IS '版本号（乐观锁）';
 COMMENT ON COLUMN user_sync_cursor.created_at IS '创建时间';
 COMMENT ON COLUMN user_sync_cursor.updated_at IS '更新时间';
-CREATE INDEX IF NOT EXISTS idx_user_sync_cursor_tenant_user ON user_sync_cursor(tenant_id, user_id);
+CREATE INDEX IF NOT EXISTS idx_user_sync_cursor_app_user ON user_sync_cursor(app_id, user_id);
 
 -- ============================================================================
 -- 8. 媒体资产（common/metadata.proto MediaAttachment 等）
@@ -765,7 +765,7 @@ CREATE INDEX IF NOT EXISTS idx_user_sync_cursor_tenant_user ON user_sync_cursor(
 
 
 CREATE TABLE media_assets (
-    tenant_id TEXT NOT NULL,
+    app_id TEXT NOT NULL,
     file_id TEXT NOT NULL,
     owner_id TEXT,
     owner_kind TEXT NOT NULL DEFAULT 'user' CHECK (owner_kind IN ('user', 'application')),
@@ -783,15 +783,15 @@ CREATE TABLE media_assets (
     status TEXT NOT NULL DEFAULT 'active',
     grace_expires_at TIMESTAMPTZ,
     access_type TEXT NOT NULL DEFAULT 'private',
-    PRIMARY KEY (tenant_id, file_id)
+    PRIMARY KEY (app_id, file_id)
 );
 ALTER TABLE media_assets ADD CONSTRAINT media_assets_application_owner
-    CHECK (owner_kind <> 'application' OR (owner_id IS NOT NULL AND owner_id = tenant_id));
+    CHECK (owner_kind <> 'application' OR (owner_id IS NOT NULL AND owner_id = app_id));
 COMMENT ON COLUMN media_assets.owner_kind IS 'Authenticated User owner or explicitly application-owned managed asset';
 COMMENT ON COLUMN media_assets.purpose IS 'Authoritative media purpose, never read from client metadata';
 COMMENT ON TABLE media_assets IS '媒体资产元数据';
-COMMENT ON COLUMN media_assets.tenant_id IS '租户 ID';
-COMMENT ON COLUMN media_assets.file_id IS '文件唯一标识（租户内唯一）';
+COMMENT ON COLUMN media_assets.app_id IS '应用 ID';
+COMMENT ON COLUMN media_assets.file_id IS '文件唯一标识（应用内唯一）';
 COMMENT ON COLUMN media_assets.file_name IS '文件名';
 COMMENT ON COLUMN media_assets.mime_type IS 'MIME 类型';
 COMMENT ON COLUMN media_assets.file_size IS '文件大小（字节）';
@@ -805,8 +805,8 @@ COMMENT ON COLUMN media_assets.reference_count IS '引用计数';
 COMMENT ON COLUMN media_assets.status IS '状态（active 等）';
 COMMENT ON COLUMN media_assets.grace_expires_at IS '宽限过期时间';
 COMMENT ON COLUMN media_assets.access_type IS '访问类型（private/public）';
-CREATE INDEX IF NOT EXISTS idx_media_assets_tenant_uploaded ON media_assets(tenant_id, uploaded_at DESC);
-CREATE INDEX idx_media_assets_tenant_orphan_due ON media_assets(tenant_id,grace_expires_at,file_id)
+CREATE INDEX IF NOT EXISTS idx_media_assets_app_uploaded ON media_assets(app_id, uploaded_at DESC);
+CREATE INDEX idx_media_assets_app_orphan_due ON media_assets(app_id,grace_expires_at,file_id)
  WHERE reference_count=0 AND status='pending' AND grace_expires_at IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_media_assets_sha256_active
     ON media_assets(sha256, uploaded_at DESC)
@@ -828,7 +828,7 @@ CREATE INDEX IF NOT EXISTS idx_media_assets_message_orphan_due
       );
 
 CREATE TABLE media_references (
-    tenant_id TEXT NOT NULL,
+    app_id TEXT NOT NULL,
     reference_id TEXT NOT NULL,
     file_id TEXT NOT NULL,
     namespace TEXT NOT NULL,
@@ -837,12 +837,12 @@ CREATE TABLE media_references (
     metadata JSONB,
     created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
     expires_at TIMESTAMPTZ,
-    PRIMARY KEY (tenant_id, reference_id),
-    FOREIGN KEY (tenant_id, file_id) REFERENCES media_assets(tenant_id, file_id) ON DELETE CASCADE
+    PRIMARY KEY (app_id, reference_id),
+    FOREIGN KEY (app_id, file_id) REFERENCES media_assets(app_id, file_id) ON DELETE CASCADE
 );
 COMMENT ON TABLE media_references IS '媒体引用表';
-COMMENT ON COLUMN media_references.tenant_id IS '租户 ID';
-COMMENT ON COLUMN media_references.reference_id IS '引用 ID（租户内唯一）';
+COMMENT ON COLUMN media_references.app_id IS '应用 ID';
+COMMENT ON COLUMN media_references.reference_id IS '引用 ID（应用内唯一）';
 COMMENT ON COLUMN media_references.file_id IS '关联文件 file_id';
 COMMENT ON COLUMN media_references.namespace IS '命名空间';
 COMMENT ON COLUMN media_references.owner_id IS '拥有者 ID';
@@ -850,16 +850,16 @@ COMMENT ON COLUMN media_references.business_tag IS '业务标签';
 COMMENT ON COLUMN media_references.metadata IS '扩展元数据（JSON）';
 COMMENT ON COLUMN media_references.created_at IS '创建时间';
 COMMENT ON COLUMN media_references.expires_at IS '过期时间';
-CREATE INDEX IF NOT EXISTS idx_media_references_tenant_file ON media_references(tenant_id, file_id);
-CREATE INDEX IF NOT EXISTS idx_media_references_tenant_scope_lookup
-    ON media_references(tenant_id, file_id, namespace, owner_id, business_tag);
+CREATE INDEX IF NOT EXISTS idx_media_references_app_file ON media_references(app_id, file_id);
+CREATE INDEX IF NOT EXISTS idx_media_references_app_scope_lookup
+    ON media_references(app_id, file_id, namespace, owner_id, business_tag);
 
 -- ============================================================================
 -- 9. ACK 审计归档
 -- ============================================================================
 
 CREATE TABLE ack_archive_records (
-    tenant_id TEXT NOT NULL,
+    app_id TEXT NOT NULL,
     id BIGSERIAL NOT NULL,
     message_id TEXT NOT NULL,
     user_id TEXT NOT NULL,
@@ -869,10 +869,10 @@ CREATE TABLE ack_archive_records (
     importance_level SMALLINT NOT NULL DEFAULT 1 CHECK (importance_level BETWEEN 1 AND 3),
     metadata JSONB,
     archived_at BIGINT NOT NULL DEFAULT (EXTRACT(EPOCH FROM NOW())::BIGINT),
-    PRIMARY KEY (tenant_id, id)
+    PRIMARY KEY (app_id, id)
 );
 COMMENT ON TABLE ack_archive_records IS 'ACK 归档记录表，用于审计和分析 ACK 日志';
-COMMENT ON COLUMN ack_archive_records.tenant_id IS '租户 ID（主键的一部分）';
+COMMENT ON COLUMN ack_archive_records.app_id IS '应用 ID（主键的一部分）';
 COMMENT ON COLUMN ack_archive_records.message_id IS '消息 ID';
 COMMENT ON COLUMN ack_archive_records.user_id IS '用户 ID';
 COMMENT ON COLUMN ack_archive_records.ack_type IS 'ACK 类型';
@@ -881,11 +881,11 @@ COMMENT ON COLUMN ack_archive_records.timestamp IS 'ACK 时间戳';
 COMMENT ON COLUMN ack_archive_records.importance_level IS '重要性等级：1=低 2=中 3=高';
 COMMENT ON COLUMN ack_archive_records.metadata IS '扩展元数据';
 COMMENT ON COLUMN ack_archive_records.archived_at IS '归档时间戳';
-CREATE INDEX IF NOT EXISTS idx_ack_archive_message_id ON ack_archive_records(tenant_id, message_id);
-CREATE INDEX IF NOT EXISTS idx_ack_archive_user_id ON ack_archive_records(tenant_id, user_id);
+CREATE INDEX IF NOT EXISTS idx_ack_archive_message_id ON ack_archive_records(app_id, message_id);
+CREATE INDEX IF NOT EXISTS idx_ack_archive_user_id ON ack_archive_records(app_id, user_id);
 CREATE INDEX IF NOT EXISTS idx_ack_archive_timestamp_desc ON ack_archive_records(timestamp DESC);
 CREATE INDEX IF NOT EXISTS idx_ack_archive_importance_level ON ack_archive_records(importance_level);
-CREATE INDEX IF NOT EXISTS idx_ack_archive_message_user_type ON ack_archive_records(tenant_id, message_id, user_id, ack_type);
+CREATE INDEX IF NOT EXISTS idx_ack_archive_message_user_type ON ack_archive_records(app_id, message_id, user_id, ack_type);
 
 -- ============================================================================
 -- 10. Hook 引擎 + Capability 策略（flare-capability）
@@ -898,7 +898,7 @@ CREATE INDEX IF NOT EXISTS idx_ack_archive_message_user_type ON ack_archive_reco
 CREATE TABLE hook_configs (
     id BIGSERIAL PRIMARY KEY,
     hook_id TEXT UNIQUE,
-    tenant_id TEXT,
+    app_id TEXT,
     hook_type TEXT NOT NULL,
     name TEXT NOT NULL,
     description TEXT,
@@ -912,12 +912,12 @@ CREATE TABLE hook_configs (
     created_by TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(tenant_id, hook_type, name)
+    UNIQUE(app_id, hook_type, name)
 );
 COMMENT ON TABLE hook_configs IS 'Hook 配置表（Capability 写入，Message Ingest 热加载）';
 COMMENT ON COLUMN hook_configs.id IS '自增主键';
 COMMENT ON COLUMN hook_configs.hook_id IS '可选外部稳定 ID（UUID 等），与 id 二选一使用';
-COMMENT ON COLUMN hook_configs.tenant_id IS '租户 ID（空=全局）';
+COMMENT ON COLUMN hook_configs.app_id IS '应用 ID（空=全局）';
 COMMENT ON COLUMN hook_configs.hook_type IS 'Hook 类型（pre_send）';
 COMMENT ON COLUMN hook_configs.name IS 'Hook 名称';
 COMMENT ON COLUMN hook_configs.description IS '描述';
@@ -931,8 +931,8 @@ COMMENT ON COLUMN hook_configs.metadata IS '元数据（JSON）';
 COMMENT ON COLUMN hook_configs.created_by IS '创建者';
 COMMENT ON COLUMN hook_configs.created_at IS '创建时间';
 COMMENT ON COLUMN hook_configs.updated_at IS '更新时间';
-CREATE INDEX IF NOT EXISTS idx_hook_configs_tenant_type ON hook_configs(tenant_id, hook_type, enabled);
-CREATE UNIQUE INDEX IF NOT EXISTS uq_hook_configs_platform_name ON hook_configs(hook_type, name) WHERE tenant_id IS NULL;
+CREATE INDEX IF NOT EXISTS idx_hook_configs_app_type ON hook_configs(app_id, hook_type, enabled);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_hook_configs_platform_name ON hook_configs(hook_type, name) WHERE app_id IS NULL;
 
 CREATE TABLE hook_config_versions (
     scope TEXT PRIMARY KEY,
@@ -958,7 +958,7 @@ CREATE TABLE hook_executions (
     hook_id TEXT NOT NULL,
     hook_name TEXT NOT NULL,
     hook_type TEXT NOT NULL,
-    tenant_id TEXT NOT NULL,
+    app_id TEXT NOT NULL,
     message_id TEXT,
     request_id TEXT,
     trace_id TEXT,
@@ -975,7 +975,7 @@ COMMENT ON COLUMN hook_executions.execution_id IS '执行 ID（主键）';
 COMMENT ON COLUMN hook_executions.hook_id IS '关联 hook_configs.id 或 hook_id 文本';
 COMMENT ON COLUMN hook_executions.hook_name IS 'Hook 名称';
 COMMENT ON COLUMN hook_executions.hook_type IS 'Hook 类型';
-COMMENT ON COLUMN hook_executions.tenant_id IS '租户 ID';
+COMMENT ON COLUMN hook_executions.app_id IS '应用 ID';
 COMMENT ON COLUMN hook_executions.message_id IS '关联消息 ID（可选）';
 COMMENT ON COLUMN hook_executions.request_id IS '上游请求 ID（可选）';
 COMMENT ON COLUMN hook_executions.trace_id IS '追踪 ID（可选）';
@@ -984,8 +984,8 @@ COMMENT ON COLUMN hook_executions.latency_ms IS '耗时（毫秒）';
 COMMENT ON COLUMN hook_executions.error_code IS '错误码（失败时）';
 COMMENT ON COLUMN hook_executions.error_message IS '错误信息（失败时）';
 COMMENT ON COLUMN hook_executions.executed_at IS '执行时间';
-CREATE INDEX IF NOT EXISTS idx_hook_executions_tenant_executed ON hook_executions(tenant_id, executed_at DESC);
-CREATE INDEX idx_hook_executions_tenant_hook_executed ON hook_executions(tenant_id,hook_type,hook_name,executed_at DESC);
+CREATE INDEX IF NOT EXISTS idx_hook_executions_app_executed ON hook_executions(app_id, executed_at DESC);
+CREATE INDEX idx_hook_executions_app_hook_executed ON hook_executions(app_id,hook_type,hook_name,executed_at DESC);
 CREATE INDEX idx_hook_executions_executed_at ON hook_executions(executed_at);
 
 -- 全局总开关（单行）；无行时服务端按「启用」处理
@@ -997,23 +997,23 @@ CREATE TABLE capability_service_settings (
 COMMENT ON TABLE capability_service_settings IS '能力服务全局开关（与 InMemoryCapabilityGrants.global_enabled 对应）';
 
 
--- 租户维度关闭某能力；无行表示不额外禁用（与内存策略一致）
-CREATE TABLE capability_tenant_switches (
-    tenant_id TEXT NOT NULL,
+-- 应用维度关闭某能力；无行表示不额外禁用（与内存策略一致）
+CREATE TABLE capability_app_switches (
+    app_id TEXT NOT NULL,
     capability_id TEXT NOT NULL,
     enabled BOOLEAN NOT NULL DEFAULT TRUE,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (tenant_id, capability_id)
+    PRIMARY KEY (app_id, capability_id)
 );
-COMMENT ON TABLE capability_tenant_switches IS '租户级能力开关（显式 false 时拒绝 Dispatch）';
-CREATE INDEX IF NOT EXISTS idx_capability_tenant_switches_tenant ON capability_tenant_switches(tenant_id);
+COMMENT ON TABLE capability_app_switches IS '应用级能力开关（显式 false 时拒绝 Dispatch）';
+CREATE INDEX IF NOT EXISTS idx_capability_app_switches_app ON capability_app_switches(app_id);
 
--- 策略变更审计（SetTenantSwitch；Dispatch 高频路径默认不落库）
+-- 策略变更审计（SetAppSwitch；Dispatch 高频路径默认不落库）
 CREATE TABLE capability_audit_log (
     id BIGSERIAL PRIMARY KEY,
     occurred_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     action TEXT NOT NULL,
-    tenant_id TEXT NOT NULL,
+    app_id TEXT NOT NULL,
     actor_id TEXT,
     target_user_id TEXT,
     capability_id TEXT,
@@ -1021,10 +1021,10 @@ CREATE TABLE capability_audit_log (
     trace_id TEXT
 );
 COMMENT ON TABLE capability_audit_log IS '能力策略变更审计（合规/排障）；由 flare-capability 写入';
-COMMENT ON COLUMN capability_audit_log.action IS 'grant | revoke | tenant_switch 等';
+COMMENT ON COLUMN capability_audit_log.action IS 'grant | revoke | app_switch 等';
 COMMENT ON COLUMN capability_audit_log.actor_id IS '操作者（metadata x-actor-id / x-user-id）';
 COMMENT ON COLUMN capability_audit_log.detail IS '扩展字段 JSON';
-CREATE INDEX IF NOT EXISTS idx_capability_audit_tenant_time ON capability_audit_log(tenant_id, occurred_at DESC);
+CREATE INDEX IF NOT EXISTS idx_capability_audit_app_time ON capability_audit_log(app_id, occurred_at DESC);
 CREATE INDEX IF NOT EXISTS idx_capability_audit_action_time ON capability_audit_log(action, occurred_at DESC);
 
 
@@ -1035,7 +1035,7 @@ CREATE INDEX IF NOT EXISTS idx_capability_audit_action_time ON capability_audit_
 
 ALTER TABLE messages SET (
     timescaledb.enable_columnstore = true,
-    timescaledb.segmentby = 'tenant_id, conversation_id',
+    timescaledb.segmentby = 'app_id, conversation_id',
     timescaledb.orderby = 'created_at DESC, server_id'
 );
 
@@ -1068,8 +1068,8 @@ CREATE TRIGGER trigger_user_sync_cursor_updated_at
 CREATE TRIGGER trigger_hook_configs_updated_at
     BEFORE UPDATE ON hook_configs FOR EACH ROW EXECUTE PROCEDURE set_updated_at();
 
-CREATE TRIGGER trigger_capability_tenant_switches_updated_at
-    BEFORE UPDATE ON capability_tenant_switches FOR EACH ROW EXECUTE PROCEDURE set_updated_at();
+CREATE TRIGGER trigger_capability_app_switches_updated_at
+    BEFORE UPDATE ON capability_app_switches FOR EACH ROW EXECUTE PROCEDURE set_updated_at();
 
 CREATE TRIGGER trigger_capability_service_settings_updated_at
     BEFORE UPDATE ON capability_service_settings FOR EACH ROW EXECUTE PROCEDURE set_updated_at();
@@ -1083,8 +1083,8 @@ CREATE TRIGGER trigger_thread_participants_updated_at
 
 -- Current generic communication components (single initial version).
 -- Data-plane projection only. Control owns lifecycle; no token/secret/pepper.
--- No tenant FK: credentials can arrive before a tenant snapshot. Business APIs
--- must independently require the existing active tenant gate before execution.
+-- No app FK: credentials can arrive before an app snapshot. Business APIs
+-- must independently require the existing active app gate before execution.
 CREATE TABLE IF NOT EXISTS credential_projection_versions (
     app_id VARCHAR(32) PRIMARY KEY CHECK (app_id ~ '^[A-Za-z0-9_-]{1,32}$'),
     version BIGINT NOT NULL CHECK (version > 0),
@@ -1104,7 +1104,7 @@ CREATE TABLE IF NOT EXISTS plugin_authorization_snapshots (
  version bigint NOT NULL CHECK(version>0),
  snapshot jsonb NOT NULL CHECK(jsonb_typeof(snapshot)='object' AND octet_length(snapshot::text)<=4194304),
  valid_until_ms bigint NOT NULL CHECK(valid_until_ms>0),
- CHECK(snapshot->>'tenantId'=app_id),
+ CHECK(snapshot->>'appId'=app_id),
  CHECK((snapshot->>'version')::bigint=version),
  CHECK((snapshot->>'validUntilMs')::bigint=valid_until_ms)
 );
@@ -1238,15 +1238,15 @@ CREATE TABLE IF NOT EXISTS plugin_registry_revisions (
 
 -- Shared, leased callback quota; no message, config, credential or payload storage.
 CREATE TABLE capability_plugin_resource_calls (
-    tenant_id text NOT NULL CHECK(tenant_id ~ '^[0-9A-Za-z_-]{1,32}$'),
+    app_id text NOT NULL CHECK(app_id ~ '^[0-9A-Za-z_-]{1,32}$'),
     plugin_id text NOT NULL CHECK(char_length(plugin_id) BETWEEN 1 AND 128),
     actor_id text NOT NULL CHECK(char_length(actor_id) BETWEEN 1 AND 192),
     request_id text NOT NULL CHECK(char_length(request_id) BETWEEN 1 AND 192),
     calls integer NOT NULL CHECK(calls BETWEEN 1 AND 8),
     expires_at_ms bigint NOT NULL CHECK(expires_at_ms>0),
-    PRIMARY KEY(tenant_id,plugin_id,actor_id,request_id)
+    PRIMARY KEY(app_id,plugin_id,actor_id,request_id)
 );
-CREATE INDEX capability_plugin_resource_calls_expiry ON capability_plugin_resource_calls(tenant_id,expires_at_ms);
+CREATE INDEX capability_plugin_resource_calls_expiry ON capability_plugin_resource_calls(app_id,expires_at_ms);
 CREATE INDEX capability_plugin_resource_calls_global_expiry ON capability_plugin_resource_calls(expires_at_ms);
 
 -- Final-development initialization input; applied with the owning Core business schema.
@@ -1263,11 +1263,11 @@ CREATE INDEX core_audit_outbox_delivered ON core_audit_outbox(delivered_at) WHER
 
 -- Final initialization input. Application read grants, never bucket/IAM ACLs.
 CREATE TABLE media_read_grants (
-    tenant_id TEXT NOT NULL,
+    app_id TEXT NOT NULL,
     file_id TEXT NOT NULL,
     user_id TEXT NOT NULL CHECK (length(user_id) BETWEEN 1 AND 256),
-    PRIMARY KEY (tenant_id,file_id,user_id),
-    FOREIGN KEY (tenant_id,file_id) REFERENCES media_assets(tenant_id,file_id) ON DELETE CASCADE
+    PRIMARY KEY (app_id,file_id,user_id),
+    FOREIGN KEY (app_id,file_id) REFERENCES media_assets(app_id,file_id) ON DELETE CASCADE
 );
 
 -- Durable physical-target command journal. Redis session indexes remain projections.
@@ -1285,13 +1285,13 @@ CREATE TABLE online_kick_commands (
 );
 CREATE INDEX online_kick_due ON online_kick_commands(next_at) WHERE completed_at IS NULL;
 
--- Send idempotency ledger: (tenant_id, sender_id, conversation_id, client_msg_id) is unique beyond the Redis dedup
+-- Send idempotency ledger: (app_id, sender_id, conversation_id, client_msg_id) is unique beyond the Redis dedup
 -- window. Storage Writer claims it in the message's own transaction; Ingest reads it only for a resend
 -- whose client creation time is older than that window. Not a hypertable (its unique constraints must
--- contain the time column); hash partitions on (tenant_id, sender_id) keep the key globally unique.
+-- contain the time column); hash partitions on (app_id, sender_id) keep the key globally unique.
 -- Kept 7 days, deleted in bounded batches by created_at. Placed before the runtime grants below.
 CREATE TABLE message_idempotency_ledger (
- tenant_id TEXT NOT NULL,
+ app_id TEXT NOT NULL,
  sender_id TEXT NOT NULL,
  client_msg_id TEXT NOT NULL,
  conversation_id TEXT NOT NULL,
@@ -1299,8 +1299,8 @@ CREATE TABLE message_idempotency_ledger (
  conversation_seq BIGINT NOT NULL,
  durability SMALLINT NOT NULL,
  created_at TIMESTAMPTZ NOT NULL,
- PRIMARY KEY (tenant_id, sender_id, conversation_id, client_msg_id)
-) PARTITION BY HASH (tenant_id, sender_id);
+ PRIMARY KEY (app_id, sender_id, conversation_id, client_msg_id)
+) PARTITION BY HASH (app_id, sender_id);
 CREATE TABLE message_idempotency_ledger_p00 PARTITION OF message_idempotency_ledger FOR VALUES WITH (MODULUS 32, REMAINDER 0);
 CREATE TABLE message_idempotency_ledger_p01 PARTITION OF message_idempotency_ledger FOR VALUES WITH (MODULUS 32, REMAINDER 1);
 CREATE TABLE message_idempotency_ledger_p02 PARTITION OF message_idempotency_ledger FOR VALUES WITH (MODULUS 32, REMAINDER 2);
@@ -1335,8 +1335,8 @@ CREATE TABLE message_idempotency_ledger_p30 PARTITION OF message_idempotency_led
 CREATE TABLE message_idempotency_ledger_p31 PARTITION OF message_idempotency_ledger FOR VALUES WITH (MODULUS 32, REMAINDER 31);
 CREATE INDEX idx_message_idempotency_ledger_created_at ON message_idempotency_ledger(created_at);
 
-CREATE TABLE tenant_client_policy (
-    tenant_id TEXT PRIMARY KEY CHECK (tenant_id ~ '^[0-9A-Za-z_-]{1,32}$'),
+CREATE TABLE app_client_policy (
+    app_id TEXT PRIMARY KEY CHECK (app_id ~ '^[0-9A-Za-z_-]{1,32}$'),
     version BIGINT NOT NULL CHECK (version > 0),
     access_serial BIGINT NOT NULL CHECK (access_serial >= 0),
     release_generation BIGINT NOT NULL CHECK (release_generation >= 0),
@@ -1344,17 +1344,17 @@ CREATE TABLE tenant_client_policy (
         CHECK (jsonb_typeof(build_policies) = 'object' AND octet_length(build_policies::text) <= 262144),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-CREATE TABLE tenant_notice_outbox (
-    tenant_id TEXT NOT NULL CHECK (tenant_id ~ '^[0-9A-Za-z_-]{1,32}$'),
+CREATE TABLE app_notice_outbox (
+    app_id TEXT NOT NULL CHECK (app_id ~ '^[0-9A-Za-z_-]{1,32}$'),
     topic TEXT NOT NULL CHECK (topic IN ('flare.access', 'flare.release')),
     version BIGINT NOT NULL CHECK (version > 0),
     attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
     next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     last_error TEXT CHECK (last_error IS NULL OR char_length(last_error) <= 512),
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (tenant_id, topic)
+    PRIMARY KEY (app_id, topic)
 );
-CREATE INDEX idx_tenant_notice_outbox_due ON tenant_notice_outbox(next_attempt_at);
+CREATE INDEX idx_app_notice_outbox_due ON app_notice_outbox(next_attempt_at);
 
 CREATE TABLE core_initial_schema (
  version smallint PRIMARY KEY CHECK(version=1),

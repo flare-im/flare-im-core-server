@@ -108,7 +108,7 @@ async fn check(pool: PgPool) {
     let ctx = staff();
     let draft = MessageExportTaskDraft {
         task_id: "export-a".into(),
-        tenant_id: "app-a".into(),
+        app_id: "app-a".into(),
         conversation_id: "group:a".into(),
         start_time: 1,
         end_time: 1000,
@@ -145,6 +145,6 @@ async fn check(pool: PgPool) {
     assert_eq!(payloads[0]["actor_id"], "employee");
     assert_eq!(payloads[0]["action"], "enqueue");
     let mut other = draft;
-    other.tenant_id = "app-b".into();
+    other.app_id = "app-b".into();
     assert!(save(other).await.is_err());
 }

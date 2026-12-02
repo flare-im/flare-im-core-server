@@ -9,11 +9,11 @@
 //! | `{prefix}:slot:{设备}:{会话摘要}` | 会话槽位：规则的 58 字节 + JSON 尾巴 | 槽位空闲过期 + 10 分钟 |
 //! | `{prefix}:delay:{设备}:{会话摘要}` | 推迟的提示（hash） | 推迟时长 + 10 分钟 |
 //! | `{prefix}:badge:{设备}` | 角标表（hash：`b` 基线、`s` 贡献之和、`m` 采用的基线时刻、`c:{会话摘要}` 各会话贡献） | 7 天 |
-//! | `{prefix}:shown:{租户}:{会话摘要}:{消息摘要}` | 展示过这条消息的设备（set，成员是分帧的用户与设备） | 同槽位 |
-//! | `{prefix}:wave:{租户}:{会话摘要}` | 会话波次（hash：`v` 版本，`s` 状态 JSON，`m` 最新一条消息的正文） | @所有人 配额间隔与最长波次间隔中较长的 + 10 分钟 |
+//! | `{prefix}:shown:{应用}:{会话摘要}:{消息摘要}` | 展示过这条消息的设备（set，成员是分帧的用户与设备） | 同槽位 |
+//! | `{prefix}:wave:{应用}:{会话摘要}` | 会话波次（hash：`v` 版本，`s` 状态 JSON，`m` 最新一条消息的正文） | @所有人 配额间隔与最长波次间隔中较长的 + 10 分钟 |
 //! | `{prefix}:due:{分片}` | 到期队列（zset，分数是到期毫秒，成员见 [`due_member`] 与 [`wave_due_member`]） | 不过期 |
 //!
-//! 「设备」一段是分帧的租户、用户、设备标识；「租户」一段是分帧的租户标识。
+//! 「设备」一段是分帧的应用、用户、设备标识；「应用」一段是分帧的应用标识。
 
 use std::fmt::Write as _;
 
@@ -43,21 +43,21 @@ fn take_frame<'a>(input: &mut &'a str) -> Option<&'a str> {
     Some(value)
 }
 
-/// 会话一段：分帧的租户与会话。
+/// 会话一段：分帧的应用与会话。
 fn wave_scope(key: &WaveKey) -> String {
-    let mut out = String::with_capacity(key.tenant_id.len() + key.conversation_id.len() + 8);
-    frame(&mut out, &key.tenant_id);
+    let mut out = String::with_capacity(key.app_id.len() + key.conversation_id.len() + 8);
+    frame(&mut out, &key.app_id);
     out.push(':');
     frame(&mut out, &key.conversation_id);
     out
 }
 
-/// 设备一段：分帧的租户、用户、设备。
+/// 设备一段：分帧的应用、用户、设备。
 fn device_scope(device: &GateDevice) -> String {
     let mut out = String::with_capacity(
-        device.tenant_id.len() + device.user_id.len() + device.device_id.len() + 12,
+        device.app_id.len() + device.user_id.len() + device.device_id.len() + 12,
     );
-    frame(&mut out, &device.tenant_id);
+    frame(&mut out, &device.app_id);
     out.push(':');
     frame(&mut out, &device.user_id);
     out.push(':');
@@ -66,8 +66,8 @@ fn device_scope(device: &GateDevice) -> String {
 }
 
 /// 会话摘要：会话合并键去掉 `c:` 的 32 个十六进制字符。
-pub fn conversation_hash(tenant_id: &str, conversation_id: &str) -> String {
-    conversation_collapse_key(tenant_id, conversation_id)[2..].to_string()
+pub fn conversation_hash(app_id: &str, conversation_id: &str) -> String {
+    conversation_collapse_key(app_id, conversation_id)[2..].to_string()
 }
 
 /// 消息摘要：SHA-256 前 8 字节的十六进制。撞车只会让撤回时多核对一个槽位。
@@ -121,7 +121,7 @@ impl GateKeys {
             "{}:slot:{}:{}",
             self.prefix,
             device_scope(&key.device),
-            conversation_hash(&key.device.tenant_id, &key.conversation_id)
+            conversation_hash(&key.device.app_id, &key.conversation_id)
         )
     }
 
@@ -130,7 +130,7 @@ impl GateKeys {
             "{}:delay:{}:{}",
             self.prefix,
             device_scope(&key.device),
-            conversation_hash(&key.device.tenant_id, &key.conversation_id)
+            conversation_hash(&key.device.app_id, &key.conversation_id)
         )
     }
 
@@ -138,26 +138,26 @@ impl GateKeys {
         format!("{}:badge:{}", self.prefix, device_scope(device))
     }
 
-    pub fn shown(&self, tenant_id: &str, conversation_id: &str, message_id: &str) -> String {
-        let mut tenant = String::new();
-        frame(&mut tenant, tenant_id);
+    pub fn shown(&self, app_id: &str, conversation_id: &str, message_id: &str) -> String {
+        let mut app = String::new();
+        frame(&mut app, app_id);
         format!(
             "{}:shown:{}:{}:{}",
             self.prefix,
-            tenant,
-            conversation_hash(tenant_id, conversation_id),
+            app,
+            conversation_hash(app_id, conversation_id),
             message_hash(message_id)
         )
     }
 
     pub fn wave(&self, key: &WaveKey) -> String {
-        let mut tenant = String::new();
-        frame(&mut tenant, &key.tenant_id);
+        let mut app = String::new();
+        frame(&mut app, &key.app_id);
         format!(
             "{}:wave:{}:{}",
             self.prefix,
-            tenant,
-            conversation_hash(&key.tenant_id, &key.conversation_id)
+            app,
+            conversation_hash(&key.app_id, &key.conversation_id)
         )
     }
 
@@ -182,11 +182,11 @@ impl GateKeys {
 }
 
 /// 角标表里一个会话的贡献字段。
-pub fn badge_field(tenant_id: &str, conversation_id: &str) -> String {
-    format!("c:{}", conversation_hash(tenant_id, conversation_id))
+pub fn badge_field(app_id: &str, conversation_id: &str) -> String {
+    format!("c:{}", conversation_hash(app_id, conversation_id))
 }
 
-/// 展示索引的成员：分帧的用户与设备（租户在键里）。
+/// 展示索引的成员：分帧的用户与设备（应用在键里）。
 pub fn shown_member(device: &GateDevice) -> String {
     let mut out = String::new();
     frame(&mut out, &device.user_id);
@@ -195,15 +195,15 @@ pub fn shown_member(device: &GateDevice) -> String {
     out
 }
 
-pub fn parse_shown_member(tenant_id: &str, member: &str) -> Option<GateDevice> {
+pub fn parse_shown_member(app_id: &str, member: &str) -> Option<GateDevice> {
     let mut rest = member;
     let user_id = take_frame(&mut rest)?;
     let device_id = take_frame(&mut rest)?;
     rest.is_empty()
-        .then(|| GateDevice::new(tenant_id, user_id, device_id))
+        .then(|| GateDevice::new(app_id, user_id, device_id))
 }
 
-/// 到期队列的成员：`t:`（尾部刷新）或 `d:`（推迟的提示），接分帧的租户、用户、设备、会话。
+/// 到期队列的成员：`t:`（尾部刷新）或 `d:`（推迟的提示），接分帧的应用、用户、设备、会话。
 /// 同一个（种类，槽位）只有一个成员，重复登记只改分数。
 pub fn due_member(kind: DueKind, key: &GateSlotKey) -> String {
     let mut out = String::from(match kind {
@@ -223,7 +223,7 @@ pub fn parse_due_member(member: &str) -> Option<(DueKind, GateSlotKey)> {
         "d" => DueKind::Delay,
         _ => return None,
     };
-    let tenant_id = take_frame(&mut rest)?;
+    let app_id = take_frame(&mut rest)?;
     let user_id = take_frame(&mut rest)?;
     let device_id = take_frame(&mut rest)?;
     let conversation_id = take_frame(&mut rest)?;
@@ -233,13 +233,13 @@ pub fn parse_due_member(member: &str) -> Option<(DueKind, GateSlotKey)> {
     Some((
         kind,
         GateSlotKey::new(
-            GateDevice::new(tenant_id, user_id, device_id),
+            GateDevice::new(app_id, user_id, device_id),
             conversation_id,
         ),
     ))
 }
 
-/// 到期队列里会话波次的成员：`w:` 接分帧的租户与会话。同一个会话只有一个成员，重复登记只改分数。
+/// 到期队列里会话波次的成员：`w:` 接分帧的应用与会话。同一个会话只有一个成员，重复登记只改分数。
 pub fn wave_due_member(key: &WaveKey) -> String {
     let mut out = String::from("w:");
     out.push_str(&wave_scope(key));
@@ -248,18 +248,18 @@ pub fn wave_due_member(key: &WaveKey) -> String {
 
 pub fn parse_wave_due_member(member: &str) -> Option<WaveKey> {
     let mut rest = member.strip_prefix("w:")?;
-    let tenant_id = take_frame(&mut rest)?;
+    let app_id = take_frame(&mut rest)?;
     let conversation_id = take_frame(&mut rest)?;
     rest.is_empty()
-        .then(|| WaveKey::new(tenant_id, conversation_id))
+        .then(|| WaveKey::new(app_id, conversation_id))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn key(tenant: &str, user: &str, device: &str, conversation: &str) -> GateSlotKey {
-        GateSlotKey::new(GateDevice::new(tenant, user, device), conversation)
+    fn key(app: &str, user: &str, device: &str, conversation: &str) -> GateSlotKey {
+        GateSlotKey::new(GateDevice::new(app, user, device), conversation)
     }
 
     #[test]

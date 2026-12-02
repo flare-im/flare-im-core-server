@@ -16,8 +16,8 @@ use crate::domain::aggregate::{
 };
 use crate::domain::ports::presence::{PresenceChangeEvent, UserPresenceChange};
 use crate::domain::write_repo::{
-    ConversationRepository, EvictedConnection, KICK_PENDING_CONFIRMATION, tenant_session_member,
-    tenant_session_member_prefix,
+    ConversationRepository, EvictedConnection, KICK_PENDING_CONFIRMATION, app_session_member,
+    app_session_member_prefix,
 };
 use flare_im_server_runtime::context::Context as SrvContext;
 
@@ -31,10 +31,10 @@ fn admission_strategy_code(strategy: DeviceConflictStrategy) -> i32 {
         DeviceConflictStrategy::Coexist => 3,
     }
 }
-/// 租户在线索引：`tenant:sessions:{tenant}` = SET of v2 长度编码成员，TTL 与 `session:{tenant}:{user}` 同步续期。
-const TENANT_SESSIONS_KEY_PREFIX: &str = "tenant:sessions";
+/// 应用在线索引：`app:sessions:{app}` = SET of v2 长度编码成员，TTL 与 `session:{app}:{user}` 同步续期。
+const APP_SESSIONS_KEY_PREFIX: &str = "app:sessions";
 
-// Both the user hash and the tenant device index are changed by one Redis
+// Both the user hash and the app device index are changed by one Redis
 // script. A competing login cannot observe a partial eviction/admission or
 // let two devices exceed the cap. The script returns only old physical
 // connection IDs, each with why it was evicted (`replaced`: same device ID,
@@ -48,12 +48,12 @@ const TENANT_SESSIONS_KEY_PREFIX: &str = "tenant:sessions";
 // 集合，KEYS[4..] 是调用方预先声明的其他网关集合；要挤掉的记录落在未声明的网关上时，脚本在任何
 // 写入之前返回 `{"retry_with":[...]}`，调用方带上这些键重试。
 //
-// KEYS: 1 会话哈希，2 租户索引，3.. 网关连接集合
-// ARGV: 1 会话字段，2 记录，3 TTL，4 冲突策略，5 设备上限，6 租户索引成员前缀，7 用户 ID，
+// KEYS: 1 会话哈希，2 应用索引，3.. 网关连接集合
+// ARGV: 1 会话字段，2 记录，3 TTL，4 冲突策略，5 设备上限，6 应用索引成员前缀，7 用户 ID，
 //       8 网关连接集合键前缀
 const ADMIT_CONNECTION_SCRIPT: &str = r#"
-local function gateway_member(tenant, field)
-  return 'v1:' .. string.len(tenant) .. ':' .. tenant .. ':' .. string.len(ARGV[7]) .. ':' .. ARGV[7] .. ':' .. field
+local function gateway_member(app, field)
+  return 'v1:' .. string.len(app) .. ':' .. app .. ':' .. string.len(ARGV[7]) .. ':' .. ARGV[7] .. ':' .. field
 end
 local new = cjson.decode(ARGV[2])
 if type(new.identity_session_id) == 'string' and new.identity_session_id ~= ''
@@ -65,10 +65,10 @@ local records = {}
 local devices = {}
 for i = 1, #current, 2 do
   local ok, rec = pcall(cjson.decode, current[i + 1])
-  if not ok or type(rec) ~= 'table' or rec.tenant_id ~= new.tenant_id
+  if not ok or type(rec) ~= 'table' or rec.app_id ~= new.app_id
       or type(rec.connection_id) ~= 'string' or rec.connection_id == ''
       or type(rec.device_id) ~= 'string' or rec.device_id == '' then
-    return redis.error_reply('invalid existing tenant session')
+    return redis.error_reply('invalid existing app session')
   end
   if rec.connection_id == new.connection_id then
     return redis.error_reply('physical connection already admitted')
@@ -135,7 +135,7 @@ for _, item in ipairs(records) do
   local rec = item.value
   if removed_devices[rec.device_id] then
     redis.call('HDEL', KEYS[1], item.field)
-    redis.call('SREM', ARGV[8] .. tostring(rec.gateway_id or ''), gateway_member(rec.tenant_id, item.field))
+    redis.call('SREM', ARGV[8] .. tostring(rec.gateway_id or ''), gateway_member(rec.app_id, item.field))
     table.insert(evicted, { conversation_id = rec.conversation_id, device_id = rec.device_id, connection_id = rec.connection_id, cause = removed_devices[rec.device_id] })
   end
 end
@@ -146,7 +146,7 @@ redis.call('HSET', KEYS[1], ARGV[1], ARGV[2])
 redis.call('EXPIRE', KEYS[1], ARGV[3])
 redis.call('SADD', KEYS[2], ARGV[6] .. new.device_id)
 redis.call('EXPIRE', KEYS[2], ARGV[3])
-redis.call('SADD', KEYS[3], gateway_member(new.tenant_id, ARGV[1]))
+redis.call('SADD', KEYS[3], gateway_member(new.app_id, ARGV[1]))
 if #evicted == 0 then return '[]' end
 return cjson.encode(evicted)
 "#;
@@ -163,7 +163,7 @@ struct RedisConnectionRecord {
     last_seen: i64,
     device_priority: i32,
     token_version: i64,
-    tenant_id: String,
+    app_id: String,
     #[serde(default)]
     identity_session_id: Option<String>,
     /// 设备应用状态：`active` / `standby` / `parking` / `deferred`，缺失即 `active`。推送路由直接
@@ -189,12 +189,12 @@ struct RedisConnectionRecord {
 // 记下时返回这条会话的设备标识（调用方据此写推送闸门的设备信号），会话已不存在时返回空。
 //
 // KEYS: 1 会话哈希
-// ARGV: 1 会话字段，2 租户，3 应用状态，4 注意力，5 角标
+// ARGV: 1 会话字段，2 应用，3 应用状态，4 注意力，5 角标
 const REPORT_DEVICE_STATE_SCRIPT: &str = r#"
 local raw = redis.call('HGET', KEYS[1], ARGV[1])
 if not raw then return false end
 local rec = cjson.decode(raw)
-if rec.tenant_id ~= ARGV[2] then return redis.error_reply('session tenant mismatch') end
+if rec.app_id ~= ARGV[2] then return redis.error_reply('session app mismatch') end
 if (rec.app_state or 'active') ~= ARGV[3] then
   local time = redis.call('TIME')
   rec.state_since_ms = tonumber(time[1]) * 1000 + math.floor(tonumber(time[2]) / 1000)
@@ -209,9 +209,9 @@ return tostring(rec.device_id)
 // 推送闸门读的两种设备信号，写在会话记录所在的 Redis 里，Push Server 按同样的键读（见
 // `flare-push/server` 的 `RedisDeviceSignals`），键名与取值格式是两边共用的存储格式：
 //
-// - `push:dev:active:{tenant}:{user}:{device}`：设备最近一次以前台状态登录或上报的时刻（毫秒）。
+// - `push:dev:active:{app}:{user}:{device}`：设备最近一次以前台状态登录或上报的时刻（毫秒）。
 //   闸门在下一次碰到这台设备时发现它比自己记下的新，就把这台设备的通知槽位整体作废、退出摘要模式。
-// - `push:dev:badge:{tenant}:{user}:{device}`：`{未读总数}:{时刻}`，设备最近一次上报非前台状态时
+// - `push:dev:badge:{app}:{user}:{device}`：`{未读总数}:{时刻}`，设备最近一次上报非前台状态时
 //   带的角标基线。闸门发现它比自己采用的新，就以它为基线重新累加。
 //
 // 时刻取 Redis 的时钟，与会话记录的 `state_since_ms` 同一个基准。
@@ -237,8 +237,8 @@ enum PushDeviceSignal {
     BadgeBase(u32),
 }
 
-fn push_device_signal_key(prefix: &str, tenant_id: &str, user_id: &str, device_id: &str) -> String {
-    format!("{prefix}:{tenant_id}:{user_id}:{device_id}")
+fn push_device_signal_key(prefix: &str, app_id: &str, user_id: &str, device_id: &str) -> String {
+    format!("{prefix}:{app_id}:{user_id}:{device_id}")
 }
 
 #[derive(Clone)]
@@ -258,7 +258,7 @@ const REMOVE_FOR_KICK: &str = r#"
 local raw = redis.call('HGET', KEYS[1], ARGV[1])
 if not raw then return false end
 local rec = cjson.decode(raw)
-if rec.tenant_id ~= ARGV[2] or type(rec.connection_id) ~= 'string' or rec.connection_id == '' then
+if rec.app_id ~= ARGV[2] or type(rec.connection_id) ~= 'string' or rec.connection_id == '' then
   return redis.error_reply('invalid kick session')
 end
 if ARGV[4] and rec.connection_id ~= ARGV[4] then return false end
@@ -290,15 +290,15 @@ fn gateway_conns_key(gateway_id: &str) -> String {
     flare_im_core_service_kit::gateway::lease::conns_key(gateway_id)
 }
 
-/// 会话在网关连接集合里的成员：能定位回 `session:{tenant}:{user}` 里的那个字段。
-fn gateway_member(tenant_id: &str, user_id: &str, session_field: &str) -> String {
-    flare_im_core_service_kit::gateway::lease::connection_member(tenant_id, user_id, session_field)
+/// 会话在网关连接集合里的成员：能定位回 `session:{app}:{user}` 里的那个字段。
+fn gateway_member(app_id: &str, user_id: &str, session_field: &str) -> String {
+    flare_im_core_service_kit::gateway::lease::connection_member(app_id, user_id, session_field)
 }
 
 const UNINDEX_IF_ABSENT: &str = r#"
 for _, raw in ipairs(redis.call('HVALS', KEYS[1])) do
   local rec = cjson.decode(raw)
-  if rec.tenant_id == ARGV[1] and rec.device_id == ARGV[2] then return 0 end
+  if rec.app_id == ARGV[1] and rec.device_id == ARGV[2] then return 0 end
 end
 return redis.call('SREM', KEYS[2], ARGV[3])
 "#;
@@ -313,7 +313,7 @@ impl RedisConversationRepository {
                 Err(error) => {
                     tracing::warn!(
                         %error,
-                        "invalid kick redis url; KickTenant will publish on the session redis instead"
+                        "invalid kick redis url; KickApp will publish on the session redis instead"
                     );
                     client.clone()
                 }
@@ -327,23 +327,23 @@ impl RedisConversationRepository {
         }
     }
 
-    pub(crate) fn connection_key(tenant_id: &str, user_id: &str) -> String {
-        format!("{}:{}:{}", CONNECTION_KEY_PREFIX, tenant_id, user_id)
+    pub(crate) fn connection_key(app_id: &str, user_id: &str) -> String {
+        format!("{}:{}:{}", CONNECTION_KEY_PREFIX, app_id, user_id)
     }
 
-    fn identity_revocations_key(tenant: &str, user: &str) -> String {
-        // Length framing avoids tenant/user delimiter aliasing.
+    fn identity_revocations_key(app: &str, user: &str) -> String {
+        // Length framing avoids app/user delimiter aliasing.
         format!(
             "identity:revoked:{}:{}:{}:{}",
-            tenant.len(),
-            tenant,
+            app.len(),
+            app,
             user.len(),
             user
         )
     }
 
-    fn tenant_sessions_key(tenant_id: &str) -> String {
-        format!("{}:{}", TENANT_SESSIONS_KEY_PREFIX, tenant_id)
+    fn app_sessions_key(app_id: &str) -> String {
+        format!("{}:{}", APP_SESSIONS_KEY_PREFIX, app_id)
     }
 
     fn ttl(&self) -> i64 {
@@ -362,8 +362,8 @@ impl RedisConversationRepository {
         });
         if !still_online {
             pipe.srem(
-                Self::tenant_sessions_key(&removed.tenant_id),
-                tenant_session_member(user_id, &removed.device_id),
+                Self::app_sessions_key(&removed.app_id),
+                app_session_member(user_id, &removed.device_id),
             )
             .ignore();
         }
@@ -386,7 +386,7 @@ impl RedisConversationRepository {
 
     fn record_from_connection(session: &Connection) -> RedisConnectionRecord {
         RedisConnectionRecord {
-            tenant_id: session.tenant_id().to_string(),
+            app_id: session.app_id().to_string(),
             identity_session_id: session.identity_session_id().map(str::to_owned),
             conversation_id: session.id().as_str().to_string(),
             gateway_id: session.gateway_id().to_string(),
@@ -448,7 +448,7 @@ impl RedisConversationRepository {
             conversation_id,
             user_id.clone(),
             device_id,
-            record.tenant_id,
+            record.app_id,
             record.device_platform,
             record.server_id,
             record.gateway_id,
@@ -471,7 +471,7 @@ impl RedisConversationRepository {
     /// 设备回过前台、或者角标基线变了，所以只记日志。
     async fn mark_push_device_signal(
         conn: &mut ConnectionManager,
-        tenant_id: &str,
+        app_id: &str,
         user_id: &str,
         device_id: &str,
         signal: PushDeviceSignal,
@@ -484,7 +484,7 @@ impl RedisConversationRepository {
         };
         let marked: redis::RedisResult<i32> = redis::Script::new(MARK_PUSH_DEVICE_SIGNAL_SCRIPT)
             .key(push_device_signal_key(
-                prefix, tenant_id, user_id, device_id,
+                prefix, app_id, user_id, device_id,
             ))
             .arg(value_prefix)
             .arg(PUSH_DEVICE_SIGNAL_TTL_MS)
@@ -493,7 +493,7 @@ impl RedisConversationRepository {
         if let Err(error) = marked {
             tracing::warn!(
                 %error,
-                tenant_id,
+                app_id,
                 user_id,
                 device_id,
                 "push device signal not recorded"
@@ -504,17 +504,17 @@ impl RedisConversationRepository {
     async fn load_user_records(
         &self,
         conn: &mut ConnectionManager,
-        tenant_id: &str,
+        app_id: &str,
         user_id: &str,
     ) -> Result<Vec<RedisConnectionRecord>> {
-        let key = Self::connection_key(tenant_id, user_id);
+        let key = Self::connection_key(app_id, user_id);
         let values: HashMap<String, String> = conn.hgetall(&key).await.map_err(|e| {
             flare_im_server_runtime::error::FlareError::system(format!("operation failed: {}", e))
         })?;
         let records = Self::records_from_values(values)?;
-        if records.iter().any(|record| record.tenant_id != tenant_id) {
+        if records.iter().any(|record| record.app_id != app_id) {
             return Err(flare_im_server_runtime::error::FlareError::system(
-                "session tenant mismatch",
+                "session app mismatch",
             ));
         }
         Ok(records)
@@ -524,7 +524,7 @@ impl RedisConversationRepository {
 impl ConversationRepository for RedisConversationRepository {
     async fn save_connection(&self, session: &Connection) -> Result<()> {
         let mut conn = self.connection().await?;
-        let key = Self::connection_key(session.tenant_id(), session.user_id().as_str());
+        let key = Self::connection_key(session.app_id(), session.user_id().as_str());
         let record = Self::record_from_connection(session);
         let value = serde_json::to_string(&record).map_err(|e| {
             flare_im_server_runtime::error::FlareError::system(format!(
@@ -532,9 +532,9 @@ impl ConversationRepository for RedisConversationRepository {
                 e
             ))
         })?;
-        let tenant_key = Self::tenant_sessions_key(&record.tenant_id);
+        let app_key = Self::app_sessions_key(&record.app_id);
         let ttl = self.ttl();
-        // 会话哈希与租户索引同一管道写入、同一 TTL：索引永远不比会话活得久。
+        // 会话哈希与应用索引同一管道写入、同一 TTL：索引永远不比会话活得久。
         let _: () = redis::pipe()
             .atomic()
             .hset(&key, session.id().as_str(), value)
@@ -542,16 +542,16 @@ impl ConversationRepository for RedisConversationRepository {
             .expire(&key, ttl)
             .ignore()
             .sadd(
-                &tenant_key,
-                tenant_session_member(session.user_id().as_str(), &record.device_id),
+                &app_key,
+                app_session_member(session.user_id().as_str(), &record.device_id),
             )
             .ignore()
-            .expire(&tenant_key, ttl)
+            .expire(&app_key, ttl)
             .ignore()
             .sadd(
                 gateway_conns_key(&record.gateway_id),
                 gateway_member(
-                    &record.tenant_id,
+                    &record.app_id,
                     session.user_id().as_str(),
                     session.id().as_str(),
                 ),
@@ -596,13 +596,13 @@ impl ConversationRepository for RedisConversationRepository {
             let mut invocation = script.prepare_invoke();
             invocation
                 .key(Self::connection_key(
-                    session.tenant_id(),
+                    session.app_id(),
                     session.user_id().as_str(),
                 ))
-                .key(Self::tenant_sessions_key(session.tenant_id()))
+                .key(Self::app_sessions_key(session.app_id()))
                 .key(gateway_conns_key(&record.gateway_id))
                 .key(Self::identity_revocations_key(
-                    session.tenant_id(),
+                    session.app_id(),
                     session.user_id().as_str(),
                 ));
             for gateway in &other_gateways {
@@ -614,7 +614,7 @@ impl ConversationRepository for RedisConversationRepository {
                 .arg(self.ttl())
                 .arg(admission_strategy_code(strategy))
                 .arg(max_devices)
-                .arg(tenant_session_member_prefix(session.user_id().as_str()))
+                .arg(app_session_member_prefix(session.user_id().as_str()))
                 .arg(session.user_id().as_str())
                 .arg(flare_im_core_service_kit::gateway::lease::CONNS_KEY_PREFIX);
             let encoded: String = invocation.invoke_async(&mut conn).await.map_err(|e| {
@@ -632,7 +632,7 @@ impl ConversationRepository for RedisConversationRepository {
                     if session.app_state() == DeviceAppState::Active {
                         Self::mark_push_device_signal(
                             &mut conn,
-                            session.tenant_id(),
+                            session.app_id(),
                             session.user_id().as_str(),
                             session.device_id().as_str(),
                             PushDeviceSignal::Active,
@@ -657,14 +657,14 @@ impl ConversationRepository for RedisConversationRepository {
 
     async fn remove_connection(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &ConnectionId,
         user_id: &UserId,
     ) -> Result<()> {
         let mut conn = self.connection().await?;
-        let key = Self::connection_key(tenant_id, user_id.as_str());
+        let key = Self::connection_key(app_id, user_id.as_str());
         let records = self
-            .load_user_records(&mut conn, tenant_id, user_id.as_str())
+            .load_user_records(&mut conn, app_id, user_id.as_str())
             .await?;
         let mut pipe = redis::pipe();
         pipe.atomic().hdel(&key, conversation_id.as_str()).ignore();
@@ -676,7 +676,7 @@ impl ConversationRepository for RedisConversationRepository {
             // 与会话哈希同一事务移出网关连接集合
             pipe.srem(
                 gateway_conns_key(&removed.gateway_id),
-                gateway_member(tenant_id, user_id.as_str(), conversation_id.as_str()),
+                gateway_member(app_id, user_id.as_str(), conversation_id.as_str()),
             )
             .ignore();
         }
@@ -689,7 +689,7 @@ impl ConversationRepository for RedisConversationRepository {
 
     async fn remove_connection_for_kick(
         &self,
-        tenant: &str,
+        app: &str,
         session: &ConnectionId,
         user: &UserId,
         reason: &str,
@@ -697,7 +697,7 @@ impl ConversationRepository for RedisConversationRepository {
         let mut conn = self.connection().await?;
         let raw: Option<String> = conn
             .hget(
-                Self::connection_key(tenant, user.as_str()),
+                Self::connection_key(app, user.as_str()),
                 session.as_str(),
             )
             .await
@@ -711,14 +711,14 @@ impl ConversationRepository for RedisConversationRepository {
             return Ok(None);
         };
         let record = Self::parse_record(&raw)?;
-        if record.tenant_id != tenant || record.connection_id.is_empty() {
+        if record.app_id != app || record.connection_id.is_empty() {
             return Err(flare_im_server_runtime::flare_err!(
                 flare_im_server_runtime::error::ErrorCode::PermissionDenied,
                 "kick session mismatch"
             ));
         }
         if let Some(evidence) = flare_im_core_service_kit::audit_effects::durable::pending_evidence(
-            tenant,
+            app,
             "online_connection",
             &record.connection_id,
             "retire",
@@ -727,7 +727,7 @@ impl ConversationRepository for RedisConversationRepository {
             flare_im_server_runtime::error::FlareError::system("kick attribution rejected")
         })? {
             let id = self
-                .prepare_command(tenant, user.as_str(), &record, reason, &evidence)
+                .prepare_command(app, user.as_str(), &record, reason, &evidence)
                 .await?;
             if self.advance_command(&id).await? {
                 return Ok(Some(record.connection_id));
@@ -740,7 +740,7 @@ impl ConversationRepository for RedisConversationRepository {
         // Failed publication leaves the exact session available for retry. The
         // signal only names this physical socket; a later same-device login is safe.
         self.broadcast_user_kick(
-            tenant,
+            app,
             user.as_str(),
             Some(&record.device_id),
             Some(&record.connection_id),
@@ -748,14 +748,14 @@ impl ConversationRepository for RedisConversationRepository {
         )
         .await?;
         redis::Script::new(REMOVE_FOR_KICK)
-            .key(Self::connection_key(tenant, user.as_str()))
-            .key(Self::tenant_sessions_key(tenant))
+            .key(Self::connection_key(app, user.as_str()))
+            .key(Self::app_sessions_key(app))
             .key(gateway_conns_key(&record.gateway_id))
             .arg(session.as_str())
-            .arg(tenant)
-            .arg(tenant_session_member_prefix(user.as_str()))
+            .arg(app)
+            .arg(app_session_member_prefix(user.as_str()))
             .arg(&record.connection_id)
-            .arg(gateway_member(tenant, user.as_str(), session.as_str()))
+            .arg(gateway_member(app, user.as_str(), session.as_str()))
             .invoke_async(&mut conn)
             .await
             .map_err(|_| {
@@ -768,7 +768,7 @@ impl ConversationRepository for RedisConversationRepository {
 
     async fn revoke_identity_sessions(
         &self,
-        tenant: &str,
+        app: &str,
         user: &UserId,
         session_ids: &[String],
         cutoff_ms: i64,
@@ -783,12 +783,12 @@ impl ConversationRepository for RedisConversationRepository {
             let _: () = redis::pipe()
                 .atomic()
                 .sadd(
-                    Self::identity_revocations_key(tenant, user.as_str()),
+                    Self::identity_revocations_key(app, user.as_str()),
                     session_ids,
                 )
                 .ignore()
                 .expire(
-                    Self::identity_revocations_key(tenant, user.as_str()),
+                    Self::identity_revocations_key(app, user.as_str()),
                     2_592_000,
                 )
                 .ignore()
@@ -801,7 +801,7 @@ impl ConversationRepository for RedisConversationRepository {
                 })?;
         }
         let records = self
-            .load_user_records(&mut conn, tenant, user.as_str())
+            .load_user_records(&mut conn, app, user.as_str())
             .await?;
         let mut kicked = 0u32;
         for record in records {
@@ -821,13 +821,13 @@ impl ConversationRepository for RedisConversationRepository {
                 let evidence = serde_json::json!({
                     "event":flare_im_core_service_kit::audit_effects::EFFECT_EVENT,
                     "request_id":request_id,"at_ms":chrono::Utc::now().timestamp_millis(),
-                    "scope":tenant,"source":"signaling-online","actor_id":actor_id,
+                    "scope":app,"source":"signaling-online","actor_id":actor_id,
                     "actor_type":"service","credential_id":format!("internal-key:{signing_key_id}"),"permission":null,"aggregate":"online_connection",
                     "aggregate_id":record.connection_id,"action":"retire","outcome":"committed",
                 })
                 .to_string();
                 let command = self
-                    .prepare_command(tenant, user.as_str(), &record, "TOKEN_REVOKED", &evidence)
+                    .prepare_command(app, user.as_str(), &record, "TOKEN_REVOKED", &evidence)
                     .await?;
                 if !self.advance_command(&command).await? {
                     return Err(flare_im_server_runtime::flare_err!(
@@ -843,7 +843,7 @@ impl ConversationRepository for RedisConversationRepository {
 
     async fn touch_connection(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &ConnectionId,
         user_id: &UserId,
     ) -> Result<()> {
@@ -855,7 +855,7 @@ impl ConversationRepository for RedisConversationRepository {
 local raw = redis.call('HGET',KEYS[1],ARGV[1])
 if not raw then return 0 end
 local rec = cjson.decode(raw)
-if rec.tenant_id ~= ARGV[2] then return redis.error_reply('session tenant mismatch') end
+if rec.app_id ~= ARGV[2] then return redis.error_reply('session app mismatch') end
 if type(rec.identity_session_id) == 'string' and rec.identity_session_id ~= ''
     and redis.call('SISMEMBER',KEYS[3],rec.identity_session_id) == 1 then
   return redis.error_reply('TOKEN_REVOKED')
@@ -867,11 +867,11 @@ redis.call('EXPIRE',KEYS[2],ARGV[4])
 return 1
 "#,
         )
-        .key(Self::connection_key(tenant_id, user_id.as_str()))
-        .key(Self::tenant_sessions_key(tenant_id))
-        .key(Self::identity_revocations_key(tenant_id, user_id.as_str()))
+        .key(Self::connection_key(app_id, user_id.as_str()))
+        .key(Self::app_sessions_key(app_id))
+        .key(Self::identity_revocations_key(app_id, user_id.as_str()))
         .arg(conversation_id.as_str())
-        .arg(tenant_id)
+        .arg(app_id)
         .arg(Utc::now().timestamp())
         .arg(self.ttl())
         .invoke_async(&mut conn)
@@ -891,16 +891,16 @@ return 1
 
     async fn report_device_state(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &ConnectionId,
         user_id: &UserId,
         update: DeviceStateUpdate,
     ) -> Result<bool> {
         let mut conn = self.connection().await?;
         let device_id: Option<String> = redis::Script::new(REPORT_DEVICE_STATE_SCRIPT)
-            .key(Self::connection_key(tenant_id, user_id.as_str()))
+            .key(Self::connection_key(app_id, user_id.as_str()))
             .arg(conversation_id.as_str())
-            .arg(tenant_id)
+            .arg(app_id)
             .arg(update.app_state.as_str())
             .arg(update.attention.as_str())
             .arg(update.badge)
@@ -919,14 +919,14 @@ return 1
         } else {
             PushDeviceSignal::BadgeBase(update.badge)
         };
-        Self::mark_push_device_signal(&mut conn, tenant_id, user_id.as_str(), &device_id, signal)
+        Self::mark_push_device_signal(&mut conn, app_id, user_id.as_str(), &device_id, signal)
             .await;
         Ok(true)
     }
 
     async fn fetch_statuses(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         user_ids: &[String],
     ) -> Result<HashMap<String, OnlineStatusRecord>> {
         if user_ids.is_empty() {
@@ -937,7 +937,7 @@ return 1
         let mut pipe = redis::pipe();
         for user_id in user_ids {
             pipe.cmd("HGETALL")
-                .arg(Self::connection_key(tenant_id, user_id));
+                .arg(Self::connection_key(app_id, user_id));
         }
 
         let records_by_user: Vec<HashMap<String, String>> =
@@ -951,9 +951,9 @@ return 1
         let mut result = HashMap::new();
         for (user_id, values) in user_ids.iter().zip(records_by_user) {
             let records = Self::records_from_values(values)?;
-            if records.iter().any(|record| record.tenant_id != tenant_id) {
+            if records.iter().any(|record| record.app_id != app_id) {
                 return Err(flare_im_server_runtime::error::FlareError::system(
-                    "session tenant mismatch",
+                    "session app mismatch",
                 ));
             }
             if let Some(latest) = records.into_iter().max_by_key(|record| record.last_seen) {
@@ -978,28 +978,28 @@ return 1
 
     async fn get_user_connections(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         user_id: &UserId,
     ) -> Result<Vec<Connection>> {
         let mut conn = self.connection().await?;
-        self.load_user_records(&mut conn, tenant_id, user_id.as_str())
+        self.load_user_records(&mut conn, app_id, user_id.as_str())
             .await?
             .into_iter()
-            .filter(|record| record.tenant_id == tenant_id)
+            .filter(|record| record.app_id == app_id)
             .map(|record| Self::connection_from_record(user_id, record))
             .collect()
     }
 
     async fn remove_user_connections(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         user_id: &UserId,
         device_ids: Option<&[DeviceId]>,
     ) -> Result<()> {
         let mut conn = self.connection().await?;
-        let key = Self::connection_key(tenant_id, user_id.as_str());
+        let key = Self::connection_key(app_id, user_id.as_str());
         let records = self
-            .load_user_records(&mut conn, tenant_id, user_id.as_str())
+            .load_user_records(&mut conn, app_id, user_id.as_str())
             .await?;
         let mut pipe = redis::pipe();
         pipe.atomic();
@@ -1011,13 +1011,13 @@ return 1
             {
                 pipe.hdel(&key, &record.conversation_id).ignore();
                 pipe.srem(
-                    Self::tenant_sessions_key(&record.tenant_id),
-                    tenant_session_member(user_id.as_str(), &record.device_id),
+                    Self::app_sessions_key(&record.app_id),
+                    app_session_member(user_id.as_str(), &record.device_id),
                 )
                 .ignore();
                 pipe.srem(
                     gateway_conns_key(&record.gateway_id),
-                    gateway_member(tenant_id, user_id.as_str(), &record.conversation_id),
+                    gateway_member(app_id, user_id.as_str(), &record.conversation_id),
                 )
                 .ignore();
             }
@@ -1025,13 +1025,13 @@ return 1
             pipe.del(&key).ignore();
             for record in &records {
                 pipe.srem(
-                    Self::tenant_sessions_key(&record.tenant_id),
-                    tenant_session_member(user_id.as_str(), &record.device_id),
+                    Self::app_sessions_key(&record.app_id),
+                    app_session_member(user_id.as_str(), &record.device_id),
                 )
                 .ignore();
                 pipe.srem(
                     gateway_conns_key(&record.gateway_id),
-                    gateway_member(tenant_id, user_id.as_str(), &record.conversation_id),
+                    gateway_member(app_id, user_id.as_str(), &record.conversation_id),
                 )
                 .ignore();
             }
@@ -1046,19 +1046,19 @@ return 1
 
     async fn get_connection_by_device(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         user_id: &UserId,
         device_id: &DeviceId,
     ) -> Result<Option<Connection>> {
-        let sessions = self.get_user_connections(tenant_id, user_id).await?;
+        let sessions = self.get_user_connections(app_id, user_id).await?;
         Ok(sessions
             .into_iter()
             .find(|s| s.device_id().as_str() == device_id.as_str()))
     }
 
     async fn list_user_connections(&self, ctx: &SrvContext) -> Result<Vec<Connection>> {
-        let tenant_id = ctx.tenant_id().ok_or_else(|| {
-            flare_im_server_runtime::error::FlareError::system("tenant_id is required in context")
+        let app_id = ctx.app_id().ok_or_else(|| {
+            flare_im_server_runtime::error::FlareError::system("app_id is required in context")
         })?;
         let user_id = ctx.user_id().ok_or_else(|| {
             flare_im_server_runtime::error::FlareError::system(
@@ -1067,18 +1067,18 @@ return 1
         })?;
         let user_id_vo = UserId::new(user_id.to_string())
             .map_err(|e| flare_im_server_runtime::error::FlareError::system((e).to_string()))?;
-        self.get_user_connections(tenant_id, &user_id_vo).await
+        self.get_user_connections(app_id, &user_id_vo).await
     }
 
-    async fn scan_tenant_sessions(
+    async fn scan_app_sessions(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         cursor: u64,
         count: usize,
     ) -> Result<(u64, Vec<String>)> {
         let mut conn = self.connection().await?;
         let (next, members): (u64, Vec<String>) = redis::cmd("SSCAN")
-            .arg(Self::tenant_sessions_key(tenant_id))
+            .arg(Self::app_sessions_key(app_id))
             .arg(cursor)
             .arg("COUNT")
             .arg(count.max(1))
@@ -1093,14 +1093,14 @@ return 1
         Ok((next, members))
     }
 
-    async fn unindex_tenant_session(&self, tenant_id: &str, member: &str) -> Result<()> {
+    async fn unindex_app_session(&self, app_id: &str, member: &str) -> Result<()> {
         let mut conn = self.connection().await?;
-        if let Some((user, device)) = crate::domain::write_repo::parse_tenant_session_member(member)
+        if let Some((user, device)) = crate::domain::write_repo::parse_app_session_member(member)
         {
             let _: usize = redis::Script::new(UNINDEX_IF_ABSENT)
-                .key(Self::connection_key(tenant_id, user))
-                .key(Self::tenant_sessions_key(tenant_id))
-                .arg(tenant_id)
+                .key(Self::connection_key(app_id, user))
+                .key(Self::app_sessions_key(app_id))
+                .arg(app_id)
                 .arg(device)
                 .arg(member)
                 .invoke_async(&mut conn)
@@ -1114,7 +1114,7 @@ return 1
             return Ok(());
         }
         let _: usize = conn
-            .srem(Self::tenant_sessions_key(tenant_id), member)
+            .srem(Self::app_sessions_key(app_id), member)
             .await
             .map_err(|e| {
                 flare_im_server_runtime::error::FlareError::system(format!(
@@ -1127,7 +1127,7 @@ return 1
 
     async fn broadcast_user_kick(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         user_id: &str,
         device_id: Option<&str>,
         connection_id: Option<&str>,
@@ -1142,7 +1142,7 @@ return 1
                 ))
             })?;
         let signal = KickSignal {
-            tenant_id: tenant_id.to_owned(),
+            app_id: app_id.to_owned(),
             user_id: user_id.to_owned(),
             device_id: device_id.map(str::to_owned),
             connection_id: connection_id.map(str::to_owned),
@@ -1193,15 +1193,15 @@ impl RedisPresencePublisher {
             })
     }
 
-    fn presence_channel(tenant_id: &str, user_id: &str) -> String {
-        format!("presence:{}:{}", tenant_id, user_id)
+    fn presence_channel(app_id: &str, user_id: &str) -> String {
+        format!("presence:{}:{}", app_id, user_id)
     }
 }
 
 impl crate::domain::ports::presence::PresencePublisher for RedisPresencePublisher {
     async fn publish_presence_event(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         event: PresenceChangeEvent,
     ) -> Result<()> {
         let mut conn = self.connection().await?;
@@ -1225,7 +1225,7 @@ impl crate::domain::ports::presence::PresencePublisher for RedisPresencePublishe
             &flare_grpc_proto::signaling::online::PresenceEvent::from(event),
         );
         let _: () = conn
-            .publish(format!("presence_events:{tenant_id}"), payload)
+            .publish(format!("presence_events:{app_id}"), payload)
             .await
             .map_err(|e| {
                 flare_im_server_runtime::error::FlareError::system(format!(
@@ -1236,7 +1236,7 @@ impl crate::domain::ports::presence::PresencePublisher for RedisPresencePublishe
         if !user_id.trim().is_empty() {
             let _: () = conn
                 .publish(
-                    Self::presence_channel(tenant_id, &user_id),
+                    Self::presence_channel(app_id, &user_id),
                     value.to_string(),
                 )
                 .await
@@ -1252,7 +1252,7 @@ impl crate::domain::ports::presence::PresencePublisher for RedisPresencePublishe
 
     async fn publish_user_presence_event(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         event: UserPresenceChange,
     ) -> Result<()> {
         let mut conn = self.connection().await?;
@@ -1260,7 +1260,7 @@ impl crate::domain::ports::presence::PresencePublisher for RedisPresencePublishe
             &flare_grpc_proto::signaling::online::UserPresenceEvent::from(event),
         );
         let _: () = conn
-            .publish(format!("user_presence_events:{tenant_id}"), payload)
+            .publish(format!("user_presence_events:{app_id}"), payload)
             .await
             .map_err(|e| {
                 flare_im_server_runtime::error::FlareError::system(format!(

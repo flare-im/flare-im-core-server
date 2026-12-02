@@ -174,7 +174,7 @@ impl DevicePush {
         ticket.finish(breaker_signal(&outcome));
         runtime
             .usage
-            .push_attempt(&task.tenant_id, vendor.as_str(), usage_outcome(&outcome));
+            .push_attempt(&task.app_id, vendor.as_str(), usage_outcome(&outcome));
         if reached_vendor(&outcome) {
             vendor_metrics::record_latency(vendor, latency);
         }
@@ -418,7 +418,7 @@ impl DeviceBindingsDelivery for DevicePush {
                 Ok(()) => Ok(()),
                 Err(_) => {
                     tracing::warn!(
-                        tenant_id = %task.tenant_id,
+                        app_id = %task.app_id,
                         device_id = %task.device_id,
                         vendor = vendor.as_str(),
                         "throttled push not held: the hold is full; redelivering"
@@ -537,7 +537,7 @@ mod tests {
 
     fn binding(provider: &str) -> DevicePushToken {
         DevicePushToken {
-            tenant_id: "t1".into(),
+            app_id: "t1".into(),
             user_id: "u1".into(),
             device_id: "d1".into(),
             platform: if provider == "apns" { "ios" } else { "android" }.into(),
@@ -552,7 +552,7 @@ mod tests {
 
     fn task() -> PushTask {
         PushTask {
-            tenant_id: "t1".into(),
+            app_id: "t1".into(),
             user_id: "u1".into(),
             device_id: "d1".into(),
             conversation_id: "conv-1".into(),

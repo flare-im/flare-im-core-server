@@ -15,7 +15,7 @@ use chrono::{DateTime, Utc};
 pub struct ConnectionInfo {
     pub connection_id: String,
     pub user_id: String,
-    pub tenant_id: String,
+    pub app_id: String,
     pub device_id: String,
     /// 设备平台（ios/android/web/pc），用于推送策略与多端区分
     pub platform: Option<String>,
@@ -33,13 +33,13 @@ impl ConnectionInfo {
     pub fn new(
         connection_id: String,
         user_id: String,
-        tenant_id: String,
+        app_id: String,
         device_id: String,
     ) -> Self {
         Self {
             connection_id,
             user_id,
-            tenant_id,
+            app_id,
             device_id,
             platform: None,
             metadata: None,

@@ -68,7 +68,7 @@ impl OwnerFixture {
             .unwrap();
         assert_eq!(claims.actor_type, SignedActorType::User);
         assert_eq!(claims.actor_id, "u1");
-        assert_eq!(claims.tenant_id, "201");
+        assert_eq!(claims.app_id, "201");
         assert_eq!(claims.request_id, "request-1");
         assert!(claims.roles.is_empty());
     }
@@ -274,7 +274,7 @@ async fn harness() -> Harness {
         signer: Arc::new(signer),
     };
     let actor = ResourceActor {
-        tenant_id: "201".into(),
+        app_id: "201".into(),
         user_id: "u1".into(),
         conversation_id: "conversation-1".into(),
         request_id: "request-1".into(),

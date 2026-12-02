@@ -58,10 +58,10 @@ impl MessageTargetRepository for Messages {
     async fn message(
         &self,
         _ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         server_msg_id: &str,
     ) -> Result<Option<Message>> {
-        assert_eq!(tenant_id, "tenant-a");
+        assert_eq!(app_id, "app-a");
         *self.reads.lock().unwrap() += 1;
         Ok(self.stored.lock().unwrap().get(server_msg_id).cloned())
     }
@@ -69,10 +69,10 @@ impl MessageTargetRepository for Messages {
     async fn conversations_of(
         &self,
         _ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         server_msg_ids: &[String],
     ) -> Result<HashMap<String, String>> {
-        assert_eq!(tenant_id, "tenant-a");
+        assert_eq!(app_id, "app-a");
         self.batches.lock().unwrap().push(server_msg_ids.to_vec());
         let stored = self.stored.lock().unwrap();
         Ok(server_msg_ids
@@ -118,7 +118,7 @@ impl ConversationMembershipRepository for Members {
     async fn is_member(
         &self,
         _ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
         user_id: &str,
         read: MembershipRead,
@@ -126,7 +126,7 @@ impl ConversationMembershipRepository for Members {
         self.asked
             .lock()
             .unwrap()
-            .push((tenant_id.into(), conversation_id.into(), user_id.into()));
+            .push((app_id.into(), conversation_id.into(), user_id.into()));
         self.reads.lock().unwrap().push(read);
         if *self.down.lock().unwrap() {
             return Err(ErrorBuilder::new(ErrorCode::ServiceUnavailable, "down").build_error());
@@ -259,7 +259,7 @@ fn user(user: &str) -> Ctx {
 fn unsigned_system() -> Ctx {
     Arc::new(
         Context::with_request_id("req")
-            .with_tenant_id("tenant-a")
+            .with_app_id("app-a")
             .with_actor(ActorContext::new("flare-scheduler").with_type(ActorType::System)),
     )
 }
@@ -290,7 +290,7 @@ fn signed(kid: Option<&str>, identity: SignedContextIdentity) -> Ctx {
 fn signed_as(actor_type: SignedActorType, actor: &str) -> Ctx {
     signed(
         None,
-        SignedContextIdentity::new(actor_type, actor, "tenant-a", "req"),
+        SignedContextIdentity::new(actor_type, actor, "app-a", "req"),
     )
 }
 
@@ -334,7 +334,7 @@ fn reason_of(error: &FlareError) -> String {
 
 async fn refused(policy: &MessageOperationPolicy, ctx: &Ctx, event: Event) -> FlareError {
     policy
-        .authorize(ctx, "tenant-a", event)
+        .authorize(ctx, "app-a", event)
         .await
         .expect_err("refused")
 }
@@ -355,7 +355,7 @@ async fn only_the_sender_recalls_within_the_window_and_client_limits_grant_nothi
     // The sender inside the window: accepted, the client's grants cleared.
     let accepted = f
         .policy
-        .authorize(&user("alice"), "tenant-a", recall("m-alice", ""))
+        .authorize(&user("alice"), "app-a", recall("m-alice", ""))
         .await
         .expect("own recall");
     let Some(Payload::Recall(recall_event)) = accepted.payload else {
@@ -365,7 +365,7 @@ async fn only_the_sender_recalls_within_the_window_and_client_limits_grant_nothi
     assert_eq!(recall_event.allow_admin_recall, None);
     // The sender may recall their own plugin card (the plugin is told and refunds or cancels).
     f.policy
-        .authorize(&user("alice"), "tenant-a", recall("m-card", ""))
+        .authorize(&user("alice"), "app-a", recall("m-card", ""))
         .await
         .expect("own card");
 }
@@ -379,7 +379,7 @@ async fn trusted_services_recall_with_a_reason_and_unsigned_system_metadata_is_n
     ] {
         // Any member's message, past the sender window, with a reason.
         f.policy
-            .authorize(&ctx, "tenant-a", recall("m-old", "group admin removed it"))
+            .authorize(&ctx, "app-a", recall("m-old", "group admin removed it"))
             .await
             .expect("trusted recall");
         let error = refused(&f.policy, &ctx, recall("m-old", " ")).await;
@@ -405,7 +405,7 @@ async fn capability_contexts_never_operate_on_messages() {
     // A card post token replayed at the Orchestrator, and the shared state publisher.
     let card_post = signed(
         Some(plugin_platform::CARD_POST_KID),
-        SignedContextIdentity::new(SignedActorType::User, "alice", "tenant-a", "req")
+        SignedContextIdentity::new(SignedActorType::User, "alice", "app-a", "req")
             .with_roles(vec![plugin_platform::CARD_POST_ROLE.into()]),
     );
     let publisher = signed(
@@ -413,7 +413,7 @@ async fn capability_contexts_never_operate_on_messages() {
         SignedContextIdentity::new(
             SignedActorType::System,
             plugin_platform::STATE_PUBLISHER_ID,
-            "tenant-a",
+            "app-a",
             "req",
         )
         .with_roles(vec![plugin_platform::STATE_PUBLISH_ROLE.into()]),
@@ -426,7 +426,7 @@ async fn capability_contexts_never_operate_on_messages() {
     }
     // The same recall from the sender passes.
     f.policy
-        .authorize(&user("alice"), "tenant-a", recall("m-alice", ""))
+        .authorize(&user("alice"), "app-a", recall("m-alice", ""))
         .await
         .expect("sender");
 }
@@ -436,7 +436,7 @@ async fn edits_are_the_senders_on_text_only_and_never_touch_a_plugin_card() {
     let f = fixture();
     let alice = user("alice");
     f.policy
-        .authorize(&alice, "tenant-a", edit("m-alice", text("fixed")))
+        .authorize(&alice, "app-a", edit("m-alice", text("fixed")))
         .await
         .expect("own text edit");
     let error = refused(&f.policy, &user("mallory"), edit("m-alice", text("x"))).await;
@@ -513,7 +513,7 @@ async fn deletes_follow_their_scope() {
     f.policy
         .authorize(
             &signed_as(SignedActorType::System, "flare-retention"),
-            "tenant-a",
+            "app-a",
             delete("m-alice", DeleteType::Hard, None, None),
         )
         .await
@@ -530,13 +530,13 @@ async fn deletes_follow_their_scope() {
     let error = refused(&f.policy, &user("mallory"), global()).await;
     assert_eq!(reason_of(&error), reason::NOT_SENDER);
     f.policy
-        .authorize(&user("alice"), "tenant-a", global())
+        .authorize(&user("alice"), "app-a", global())
         .await
         .expect("sender global delete");
     f.policy
         .authorize(
             &signed_as(SignedActorType::Service, INTEGRATION),
-            "tenant-a",
+            "app-a",
             global(),
         )
         .await
@@ -560,7 +560,7 @@ async fn deletes_follow_their_scope() {
         .policy
         .authorize(
             &user("mallory"),
-            "tenant-a",
+            "app-a",
             delete(
                 "m-alice",
                 DeleteType::Soft,
@@ -646,7 +646,7 @@ async fn user_fields_name_the_operator_and_messages_their_conversation() {
         let error = refused(&f.policy, &mallory, named.clone()).await;
         assert_eq!(reason_of(&error), reason::IDENTITY_MISMATCH, "{event_type}");
         f.policy
-            .authorize(&user("alice"), "tenant-a", named)
+            .authorize(&user("alice"), "app-a", named)
             .await
             .unwrap_or_else(|e| panic!("{event_type}: {e}"));
     }
@@ -655,7 +655,7 @@ async fn user_fields_name_the_operator_and_messages_their_conversation() {
         .policy
         .authorize(
             &mallory,
-            "tenant-a",
+            "app-a",
             event(
                 Payload::Reaction(ReactionEvent {
                     server_msg_id: "m-alice".into(),
@@ -737,7 +737,7 @@ async fn conversation_retention_and_message_events_are_trusted_services_only() {
         f.policy
             .authorize(
                 &signed_as(SignedActorType::System, "flare-scheduler"),
-                "tenant-a",
+                "app-a",
                 candidate,
             )
             .await
@@ -763,7 +763,7 @@ async fn an_unreadable_or_unstored_target_is_retryable_never_allowed() {
     f.policy
         .authorize(
             &user("alice"),
-            "tenant-a",
+            "app-a",
             event(
                 Payload::Read(ReadReceiptEvent {
                     conversation_id: GROUP.into(),
@@ -879,7 +879,7 @@ async fn only_members_operate_and_only_the_operator_is_looked_up() {
     assert!(
         asked
             .iter()
-            .all(|key| *key == ("tenant-a".into(), GROUP.into(), "eve".into()))
+            .all(|key| *key == ("app-a".into(), GROUP.into(), "eve".into()))
     );
     // A signed user context outside the conversation is refused the same way.
     let error = refused(
@@ -893,7 +893,7 @@ async fn only_members_operate_and_only_the_operator_is_looked_up() {
     for accepted in member_events() {
         let event_type = accepted.r#type;
         f.policy
-            .authorize(&user("alice"), "tenant-a", accepted)
+            .authorize(&user("alice"), "app-a", accepted)
             .await
             .unwrap_or_else(|e| panic!("{event_type}: {e}"));
     }
@@ -904,7 +904,7 @@ async fn only_members_operate_and_only_the_operator_is_looked_up() {
         signed_as(SignedActorType::Service, INTEGRATION),
     ] {
         f.policy
-            .authorize(&ctx, "tenant-a", recall("m-alice", "moderation"))
+            .authorize(&ctx, "app-a", recall("m-alice", "moderation"))
             .await
             .expect("trusted recall");
     }
@@ -932,7 +932,7 @@ async fn only_receipts_and_reactions_take_a_recent_membership_answer() {
             MembershipRead::Current
         };
         f.policy
-            .authorize(&user("alice"), "tenant-a", accepted)
+            .authorize(&user("alice"), "app-a", accepted)
             .await
             .unwrap_or_else(|e| panic!("{event_type}: {e}"));
         assert_eq!(f.members.reads().last(), Some(&expected), "{event_type}");
@@ -984,7 +984,7 @@ async fn a_receipts_messages_must_belong_to_its_conversation() {
     f.policy
         .authorize(
             &alice,
-            "tenant-a",
+            "app-a",
             receipt(&["m-alice", "m-card", "m-alice"]),
         )
         .await
@@ -1005,7 +1005,7 @@ async fn a_receipts_messages_must_belong_to_its_conversation() {
     }
     let page_ids: Vec<&str> = page.iter().map(String::as_str).collect();
     f.policy
-        .authorize(&alice, "tenant-a", receipt(&page_ids))
+        .authorize(&alice, "app-a", receipt(&page_ids))
         .await
         .expect("a full page");
     assert_eq!(f.messages.batches().len(), 2);

@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use flare_im_core_service_kit::tenant_runtime::{TenantAccessPolicy, TenantRuntimeCache};
+use flare_im_core_service_kit::app_runtime::{AppAccessPolicy, AppRuntimeCache};
 use flare_im_server_runtime::auth::{
     AuthError, AuthenticatedPrincipal, TokenValidationRequest, TokenValidator,
 };
@@ -75,7 +75,7 @@ async fn authenticate_never_logs_the_token_or_connect_metadata() {
 
     let principal = AuthenticatedPrincipal {
         user_id: "user-a".to_string(),
-        tenant_id: Some("tenant-a".to_string()),
+        app_id: Some("app-a".to_string()),
         device_id: Some("device-a".to_string()),
         app_id: None,
         expires_at: None,
@@ -88,11 +88,11 @@ async fn authenticate_never_logs_the_token_or_connect_metadata() {
         device.metadata.insert("token".to_string(), token.clone());
         let metadata = HashMap::from([("token".to_string(), token.clone().into_bytes())]);
         for principal in [None, Some(principal.clone())] {
-            let handler = AuthHandler::with_default_tenant_id(
+            let handler = AuthHandler::with_default_app_id(
                 Arc::new(StaticTokenValidator(principal)),
-                "tenant-default",
-                TenantRuntimeCache::disabled(),
-                TenantAccessPolicy::Lenient,
+                "app-default",
+                AppRuntimeCache::disabled(),
+                AppAccessPolicy::Lenient,
             );
             let _ = handler
                 .authenticate(token, "conn-a", Some(&device), Some(&metadata))

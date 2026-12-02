@@ -1,5 +1,5 @@
 //! Browser/native capability ingress. Only the verified bearer principal is
-//! signed downstream; the JSON body cannot choose a tenant or actor.
+//! signed downstream; the JSON body cannot choose an app or actor.
 use super::MessageContextSigner;
 use axum::{Json, extract::Extension};
 use flare_grpc_proto::capability::{
@@ -40,7 +40,7 @@ pub struct DispatchRequest {
     pub capability_id: String,
     pub request_id: String,
     /// Optimistic client scope assertion, compared with the verified bearer.
-    pub expected_tenant_id: String,
+    pub expected_app_id: String,
     pub expected_user_id: String,
     #[serde(default)]
     pub conversation_id: Option<String>,
@@ -68,8 +68,8 @@ pub async fn dispatch(
     Extension(signer): Extension<MessageContextSigner>,
     Json(input): Json<DispatchRequest>,
 ) -> Result<Json<ApiResponse<DispatchResponse>>, HttpApiError> {
-    let (tenant, user) = user_binding(&principal)?;
-    if input.expected_tenant_id != tenant || input.expected_user_id != user {
+    let (app, user) = user_binding(&principal)?;
+    if input.expected_app_id != app || input.expected_user_id != user {
         return Err(forbidden());
     }
     if input.request_id.is_empty()
@@ -111,12 +111,12 @@ pub async fn dispatch(
         .sign(&SignedContextIdentity::new(
             SignedActorType::User,
             user,
-            tenant,
+            app,
             &input.request_id,
         ))
         .map_err(|_| HttpApiError::internal("CAPABILITY_UNAVAILABLE", "identity signing failed"))?;
     let mut request = tonic::Request::new(DispatchCapabilityRequest {
-        tenant_id: tenant.into(),
+        app_id: app.into(),
         user_id: user.into(),
         capability_id: input.capability_id,
         request_id: input.request_id,
@@ -162,17 +162,17 @@ pub async fn dispatch(
     })))
 }
 fn user_binding(principal: &AuthenticatedPrincipal) -> Result<(&str, &str), HttpApiError> {
-    let tenant = principal
-        .tenant_id
+    let app = principal
+        .app_id
         .as_deref()
-        .filter(|t| flare_im_core_contracts::domain::tenant::is_valid_tenant_id(t))
+        .filter(|t| flare_im_core_contracts::domain::app::is_valid_app_id(t))
         .ok_or_else(|| {
-            HttpApiError::bad_request("TENANT_REQUIRED", "authenticated tenant required")
+            HttpApiError::bad_request("APP_REQUIRED", "authenticated app required")
         })?;
     if principal.user_id.is_empty() || principal.has_gateway_admin_scope() {
         return Err(forbidden());
     }
-    Ok((tenant, &principal.user_id))
+    Ok((app, &principal.user_id))
 }
 fn http_error(code: ErrorCode, reason: &str, details: &str) -> HttpApiError {
     let builder = flare_im_server_runtime::error::ErrorBuilder::new(code, reason);
@@ -348,7 +348,7 @@ mod tests {
 
     #[test]
     fn message_id_is_optional_and_bounded() {
-        let mut value = serde_json::json!({"capabilityId":"example.poll.vote","requestId":"one","expectedTenantId":"201","expectedUserId":"u1","messageId":"m-1","payload":{}});
+        let mut value = serde_json::json!({"capabilityId":"example.poll.vote","requestId":"one","expectedAppId":"201","expectedUserId":"u1","messageId":"m-1","payload":{}});
         let parsed: DispatchRequest = serde_json::from_value(value.clone()).unwrap();
         assert_eq!(parsed.message_id.as_deref(), Some("m-1"));
         value.as_object_mut().unwrap().remove("messageId");
@@ -356,9 +356,9 @@ mod tests {
         assert!(parsed.message_id.is_none());
     }
     #[test]
-    fn body_cannot_supply_actor_or_tenant() {
-        for key in ["tenantId", "userId", "tenant_id", "user_id", "x-flare-ctx"] {
-            let mut value = serde_json::json!({"capabilityId":"plugin.example.create","requestId":"one","expectedTenantId":"201","expectedUserId":"u1","payload":{}});
+    fn body_cannot_supply_actor_or_app() {
+        for key in ["appId", "userId", "app_id", "user_id", "x-flare-ctx"] {
+            let mut value = serde_json::json!({"capabilityId":"plugin.example.create","requestId":"one","expectedAppId":"201","expectedUserId":"u1","payload":{}});
             value[key] = Value::String("forged".into());
             assert!(serde_json::from_value::<DispatchRequest>(value).is_err());
         }

@@ -24,7 +24,7 @@ use crate::application::handlers::PushRouterHandler;
 /// ## 设计
 /// - 实现 `MessageHandler` trait，由 MQ Consumer 调用
 /// - 持有 `PushRouterHandler` 引用，负责实际推送逻辑
-/// - 支持上下文传播（从 headers 提取 trace_id/tenant_id）
+/// - 支持上下文传播（从 headers 提取 trace_id/app_id）
 pub struct PushHandler {
     route_handler: Arc<PushRouterHandler>,
 }
@@ -184,7 +184,7 @@ mod tests {
     fn test_parse_envelope() {
         let envelope = PushEnvelope {
             envelope_id: "test-123".to_string(),
-            tenant_id: "tenant-1".to_string(),
+            app_id: "app-1".to_string(),
             trace_id: "trace-123".to_string(),
             created_at: 1234567890,
             target_type: PushTargetType::Users as i32,
@@ -206,6 +206,6 @@ mod tests {
         let parsed = PushHandler::parse_envelope(&payload).unwrap();
 
         assert_eq!(parsed.envelope_id, "test-123");
-        assert_eq!(parsed.tenant_id, "tenant-1");
+        assert_eq!(parsed.app_id, "app-1");
     }
 }

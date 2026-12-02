@@ -1,4 +1,4 @@
-//! 事件流重投的真库用例（W12-R）：同一 `(tenant_id, conversation_id, seq)` 已有一行时，
+//! 事件流重投的真库用例（W12-R）：同一 `(app_id, conversation_id, seq)` 已有一行时，
 //! `PostgresEventStreamStore` 对修复前类型号的重投、换了 map 顺序的重投按重复接受并保留已有行，
 //! 对同一位置上的另一个事件仍报冲突。单条与批量两条写入路径都覆盖。
 //!
@@ -21,11 +21,11 @@ use flare_storage_writer::infrastructure::postgres_write::event_stream::{
 use sqlx::{PgPool, Row};
 
 const ENV_DATABASE_URL: &str = "FLARE_CORE_STORAGE_TEST_DATABASE_URL";
-const TENANT: &str = "tenant-w12r";
+const APP: &str = "app-w12r";
 
 const EVENTS_DDL: &str = r#"
 CREATE TABLE IF NOT EXISTS events (
-    tenant_id TEXT NOT NULL,
+    app_id TEXT NOT NULL,
     conversation_id TEXT NOT NULL,
     seq BIGINT NOT NULL,
     event_type INT NOT NULL,
@@ -34,13 +34,13 @@ CREATE TABLE IF NOT EXISTS events (
     request_id TEXT,
     event_seq BIGINT,
     payload BYTEA,
-    PRIMARY KEY (tenant_id, conversation_id, seq)
+    PRIMARY KEY (app_id, conversation_id, seq)
 )
 "#;
 
 fn event(conversation_id: &str, seq: u64, r#type: EventType, payload: EventPayload) -> Event {
     Event {
-        tenant_id: TENANT.to_string(),
+        app_id: APP.to_string(),
         conversation_id: conversation_id.to_string(),
         seq,
         r#type,
@@ -101,7 +101,7 @@ fn message(conversation_id: &str, seq: u64) -> Event {
                     },
                 )),
             }),
-            extra: [("tenant_id", TENANT), ("business_type", "chat"), ("k", "v")]
+            extra: [("app_id", APP), ("business_type", "chat"), ("k", "v")]
                 .into_iter()
                 .map(|(k, v)| (k.to_string(), v.to_string()))
                 .collect(),
@@ -152,9 +152,9 @@ async fn insert_raw(
     payload: &[u8],
 ) {
     sqlx::query(
-        "INSERT INTO events (tenant_id, conversation_id, seq, event_type, payload) VALUES ($1, $2, $3, $4, $5)",
+        "INSERT INTO events (app_id, conversation_id, seq, event_type, payload) VALUES ($1, $2, $3, $4, $5)",
     )
-    .bind(TENANT)
+    .bind(APP)
     .bind(conversation_id)
     .bind(seq)
     .bind(event_type)
@@ -166,9 +166,9 @@ async fn insert_raw(
 
 async fn stored(pool: &PgPool, conversation_id: &str, seq: i64) -> Option<(i32, Vec<u8>)> {
     sqlx::query(
-        "SELECT event_type, payload FROM events WHERE tenant_id = $1 AND conversation_id = $2 AND seq = $3",
+        "SELECT event_type, payload FROM events WHERE app_id = $1 AND conversation_id = $2 AND seq = $3",
     )
-    .bind(TENANT)
+    .bind(APP)
     .bind(conversation_id)
     .bind(seq)
     .fetch_optional(pool)
@@ -193,7 +193,7 @@ async fn redeliveries_are_duplicates_and_other_events_at_the_same_seq_conflict()
         .await
         .expect("events table");
     let store = PostgresEventStreamStore::new(pool.clone());
-    let ctx: Ctx = Arc::new(Context::with_request_id("w12r").with_tenant_id(TENANT));
+    let ctx: Ctx = Arc::new(Context::with_request_id("w12r").with_app_id(APP));
     let conv = format!("conv-w12r-{}", uuid::Uuid::new_v4());
 
     // 1. 修复前的 Writer 以领域判别值 11 落的反应行；升级后同一事件重投（类型号 8）按重复接受，
@@ -251,8 +251,8 @@ async fn redeliveries_are_duplicates_and_other_events_at_the_same_seq_conflict()
         .await
         .expect_err("batch with a conflicting event fails");
 
-    sqlx::query("DELETE FROM events WHERE tenant_id = $1 AND conversation_id = $2")
-        .bind(TENANT)
+    sqlx::query("DELETE FROM events WHERE app_id = $1 AND conversation_id = $2")
+        .bind(APP)
         .bind(&conv)
         .execute(&pool)
         .await

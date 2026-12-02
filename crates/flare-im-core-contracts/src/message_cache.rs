@@ -5,13 +5,13 @@
 //! 会在改格式时悄悄错开——失效打不中，读侧就继续返回已经删掉的消息——所以集中在这里。
 
 /// 单条消息缓存（base64 编码的 protobuf `Message`）。
-pub fn message_cache_key(tenant_id: &str, conversation_id: &str, message_id: &str) -> String {
-    format!("cache:msg:{tenant_id}:{conversation_id}:{message_id}")
+pub fn message_cache_key(app_id: &str, conversation_id: &str, message_id: &str) -> String {
+    format!("cache:msg:{app_id}:{conversation_id}:{message_id}")
 }
 
 /// 会话尾部索引：ZSET，member = 消息 server_id，score = 会话 seq。
-pub fn message_tail_key(tenant_id: &str, conversation_id: &str) -> String {
-    format!("cache:tail:{tenant_id}:{conversation_id}")
+pub fn message_tail_key(app_id: &str, conversation_id: &str) -> String {
+    format!("cache:tail:{app_id}:{conversation_id}")
 }
 
 #[cfg(test)]
@@ -19,14 +19,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn keys_are_tenant_and_conversation_scoped() {
+    fn keys_are_app_and_conversation_scoped() {
         assert_eq!(
-            message_cache_key("tenant-a", "conv-a", "msg-a"),
-            "cache:msg:tenant-a:conv-a:msg-a"
+            message_cache_key("app-a", "conv-a", "msg-a"),
+            "cache:msg:app-a:conv-a:msg-a"
         );
         assert_eq!(
-            message_tail_key("tenant-a", "conv-a"),
-            "cache:tail:tenant-a:conv-a"
+            message_tail_key("app-a", "conv-a"),
+            "cache:tail:app-a:conv-a"
         );
     }
 }

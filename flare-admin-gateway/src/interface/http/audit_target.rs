@@ -20,7 +20,7 @@ pub(super) const MAX_SEGMENT_BYTES: usize = 256;
 pub(super) struct AuditTarget(String);
 
 impl AuditTarget {
-    /// 单个标识：会话、用户、租户或文件。
+    /// 单个标识：会话、用户、应用或文件。
     pub(super) fn id(raw: &str) -> Self {
         let mut escaped = String::new();
         push_segment(&mut escaped, raw);
@@ -89,7 +89,7 @@ mod tests {
         for id in [
             "u1",
             "1200000000000000638",
-            "tenant-a",
+            "app-a",
             "f-1",
             "c_1.v2~x",
             "6f9619ff-8b86-d011-b42d-00cf4fc964ff",
@@ -101,11 +101,11 @@ mod tests {
 
     #[test]
     fn newline_and_control_characters_cannot_start_a_new_log_line() {
-        let forged = "u1\nINFO admin_audit access=write route=tenant.kick_all";
+        let forged = "u1\nINFO admin_audit access=write route=app.kick_all";
         let target = AuditTarget::id(forged);
         assert_eq!(
             target.as_str(),
-            "u1%0AINFO%20admin_audit%20access%3Dwrite%20route%3Dtenant.kick_all"
+            "u1%0AINFO%20admin_audit%20access%3Dwrite%20route%3Dapp.kick_all"
         );
         assert_eq!(AuditTarget::id("a\r\nb").as_str(), "a%0D%0Ab");
         assert_eq!(

@@ -14,16 +14,16 @@ use crate::domain::aggregate::ConnectionInfo as DomainConnectionInfo;
 use crate::domain::ports::{IConnectionPort, IContextResolver};
 use crate::error::server_error_to_core;
 
-/// 从已解析的网关连接信息构建上行用 [`Ctx`]（租户 / 用户 / 设备来自 metadata）
+/// 从已解析的网关连接信息构建上行用 [`Ctx`]（应用 / 用户 / 设备来自 metadata）
 pub fn build_gateway_ctx_from_info(
     connection_info: &DomainConnectionInfo,
-    default_tenant_id: &str,
+    default_app_id: &str,
 ) -> Ctx {
     Arc::new(
         crate::infrastructure::adapters::connection_context::build_context_from_connection(
             connection_info.metadata.as_ref(),
             Some(connection_info.user_id.as_str()),
-            default_tenant_id,
+            default_app_id,
         ),
     )
 }

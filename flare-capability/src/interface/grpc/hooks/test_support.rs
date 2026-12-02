@@ -32,11 +32,11 @@ pub(crate) fn cell_keys(seed: u8) -> CellKeys {
 }
 
 /// 验过签的调用方上下文（带原始令牌）。
-pub(crate) fn signed_ctx(keys: &CellKeys, actor: SignedActorType, id: &str, tenant: &str) -> Ctx {
+pub(crate) fn signed_ctx(keys: &CellKeys, actor: SignedActorType, id: &str, app: &str) -> Ctx {
     let request_id = format!("req-{}", uuid::Uuid::new_v4().simple());
     let token = keys
         .signer
-        .sign(&SignedContextIdentity::new(actor, id, tenant, &request_id))
+        .sign(&SignedContextIdentity::new(actor, id, app, &request_id))
         .unwrap();
     let mut metadata = tonic::metadata::MetadataMap::new();
     metadata.insert("x-flare-ctx", token.parse().unwrap());

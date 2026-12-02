@@ -43,7 +43,7 @@ pub(super) struct RouteTrace<'a> {
 /// 一条离线任务发出后要记下的：哪台设备、属于哪条消息、合并键与角标。处置与通道在任务上。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct TaskTrace {
-    pub(super) tenant_id: String,
+    pub(super) app_id: String,
     pub(super) device_id: String,
     pub(super) conversation_id: String,
     pub(super) trace_key: String,
@@ -55,7 +55,7 @@ impl TaskTrace {
     /// 由要发出的信封得出。`conversation_id` 取消息所在的会话：摘要的信封不带会话。
     pub(super) fn of(envelope: &PushTask, conversation_id: &str, trace_key: &str) -> Self {
         Self {
-            tenant_id: envelope.tenant_id.clone(),
+            app_id: envelope.app_id.clone(),
             device_id: envelope.device_id.clone(),
             conversation_id: conversation_id.to_string(),
             trace_key: trace_key.to_string(),
@@ -153,7 +153,7 @@ impl PushRouterHandler {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn trace_entry(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         user_id: &str,
         trace_key: &str,
         conversation_id: &str,
@@ -169,7 +169,7 @@ impl PushRouterHandler {
         for (key, value) in fields {
             entry = entry.with(*key, *value);
         }
-        self.trace.record(tenant_id, user_id, trace_key, entry);
+        self.trace.record(app_id, user_id, trace_key, entry);
     }
 
     /// 路由：这位接收者的每台设备当时的状态，以及它的提示归谁。
@@ -181,7 +181,7 @@ impl PushRouterHandler {
     ///   `unknown`。
     pub(super) fn trace_route(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         route: &RouteTrace<'_>,
         user_id: &str,
         bound: &[String],
@@ -198,7 +198,7 @@ impl PushRouterHandler {
         }
         let trace = |device_id: &str, state: &str, path: &str| {
             self.trace_entry(
-                tenant_id,
+                app_id,
                 user_id,
                 route.trace_key,
                 route.conversation_id,
@@ -245,7 +245,7 @@ impl PushRouterHandler {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn trace_decision(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         user_id: &str,
         trace_key: &str,
         conversation_id: &str,
@@ -270,7 +270,7 @@ impl PushRouterHandler {
             fields.push(("delay_ms", delay_ms.as_str()));
         }
         self.trace_entry(
-            tenant_id,
+            app_id,
             user_id,
             trace_key,
             conversation_id,
@@ -284,7 +284,7 @@ impl PushRouterHandler {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn trace_suppressed(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         user_id: &str,
         trace_key: &str,
         conversation_id: &str,
@@ -302,7 +302,7 @@ impl PushRouterHandler {
         };
         for device_id in devices {
             self.trace_entry(
-                tenant_id,
+                app_id,
                 user_id,
                 trace_key,
                 conversation_id,
@@ -320,7 +320,7 @@ impl PushRouterHandler {
     /// 闸门：结论、条数，推迟到期时刻（吞并时）。
     pub(super) fn trace_admission(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         user_id: &str,
         trace_key: &str,
         conversation_id: &str,
@@ -343,7 +343,7 @@ impl PushRouterHandler {
             fields.push(("due_ms", due_ms.as_str()));
         }
         self.trace_entry(
-            tenant_id,
+            app_id,
             user_id,
             trace_key,
             conversation_id,
@@ -377,7 +377,7 @@ impl PushRouterHandler {
             fields.push(("badge", badge.as_str()));
         }
         self.trace_entry(
-            &task.tenant_id,
+            &task.app_id,
             user_id,
             &task.trace_key,
             &task.conversation_id,
@@ -518,7 +518,7 @@ mod tests {
         let template = |message_id: &'static str| PushTaskTemplate {
             message_id,
             conversation_id: "c-1",
-            tenant_id: "t-1",
+            app_id: "t-1",
             priority: 5,
             expire_at: None,
             push_payload: &[],

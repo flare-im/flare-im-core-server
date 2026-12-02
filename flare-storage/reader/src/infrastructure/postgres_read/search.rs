@@ -10,20 +10,20 @@ pub(super) async fn search_messages(
     end_time: Option<DateTime<Utc>>,
     limit: i32,
 ) -> Result<Vec<Message>> {
-    let tenant_id = tenant_id_from_ctx(ctx)?;
+    let app_id = app_id_from_ctx(ctx)?;
     let start_ts = start_time.unwrap_or_else(|| Utc::now() - chrono::Duration::days(7));
     let end_ts = end_time.unwrap_or(Utc::now());
     let limit = limit.clamp(1, 1000);
 
     let mut query = sqlx::QueryBuilder::new(SEARCH_MESSAGES_SELECT_SQL);
-    query.push_bind(tenant_id);
+    query.push_bind(app_id);
     query.push(" AND timestamp >= ");
     query.push_bind(start_ts);
     query.push(" AND timestamp <= ");
     query.push_bind(end_ts);
 
     for filter in filters {
-        push_search_filter(&mut query, tenant_id, filter);
+        push_search_filter(&mut query, app_id, filter);
     }
 
     query.push(" ORDER BY timestamp DESC, seq DESC NULLS LAST LIMIT ");
@@ -53,7 +53,7 @@ pub(super) async fn search_messages(
             .collect();
         store
             .apply_current_pin_state(
-                tenant_id,
+                app_id,
                 &conversation_id,
                 user_id_from_ctx(ctx),
                 &mut subset,
@@ -70,7 +70,7 @@ pub(super) async fn search_messages(
 /// 把一个搜索过滤条件拼进查询；不支持的字段与解析不了的值忽略。
 fn push_search_filter<'a>(
     query: &mut sqlx::QueryBuilder<'a, sqlx::Postgres>,
-    tenant_id: &str,
+    app_id: &str,
     filter: &'a FilterExpression,
 ) {
     let field = filter.field.trim();
@@ -79,8 +79,8 @@ fn push_search_filter<'a>(
         return;
     }
     match field {
-        "tenant_id" => {
-            if value != tenant_id {
+        "app_id" => {
+            if value != app_id {
                 query.push(" AND 1 = 0");
             }
         }
@@ -171,10 +171,10 @@ fn push_search_filter<'a>(
     }
 }
 
-/// 消息搜索的投影与租户条件；其余条件由过滤器拼接。
+/// 消息搜索的投影与应用条件；其余条件由过滤器拼接。
 const SEARCH_MESSAGES_SELECT_SQL: &str = r#"
         SELECT
-            tenant_id, server_id, conversation_id, GREATEST(COALESCE((messages.extra->'serverEdit'->>'eventSeq')::bigint, 0), COALESCE((SELECT MAX(h.seq) FROM message_operation_history h WHERE h.tenant_id=messages.tenant_id AND h.conversation_id=messages.conversation_id AND h.message_id=messages.server_id AND h.operation_type='EVENT_MESSAGE_EDIT'), 0)) AS last_edit_seq, client_msg_id, sender_id, sender_name, sender_avatar,
+            app_id, server_id, conversation_id, GREATEST(COALESCE((messages.extra->'serverEdit'->>'eventSeq')::bigint, 0), COALESCE((SELECT MAX(h.seq) FROM message_operation_history h WHERE h.app_id=messages.app_id AND h.conversation_id=messages.conversation_id AND h.message_id=messages.server_id AND h.operation_type='EVENT_MESSAGE_EDIT'), 0)) AS last_edit_seq, client_msg_id, sender_id, sender_name, sender_avatar,
             channel_id, thread_id, source, seq, timestamp, conversation_type, message_type, content,
             status, offline_push_info, extra, extensions, created_at, persisted_at, delivered_at,
             COALESCE((
@@ -187,21 +187,21 @@ const SEARCH_MESSAGES_SELECT_SQL: &str = r#"
                     ORDER BY mr.last_updated ASC
                 )
                 FROM message_reactions mr
-                WHERE mr.tenant_id = messages.tenant_id
+                WHERE mr.app_id = messages.app_id
                   AND mr.message_id = messages.server_id
             ), '[]'::jsonb) AS reactions_json,
             (
                 SELECT jsonb_build_object('version', ps.version, 'valuesJson', ps.values_json, 'entity', ps.entity)
                 FROM message_plugin_states ps
-                WHERE ps.tenant_id = messages.tenant_id AND ps.server_msg_id = messages.server_id
+                WHERE ps.app_id = messages.app_id AND ps.server_msg_id = messages.server_id
             ) AS plugin_shared_state,
             EXISTS (
                 SELECT 1 FROM pinned_messages pm
-                WHERE pm.tenant_id = messages.tenant_id
+                WHERE pm.app_id = messages.app_id
                   AND pm.conversation_id = messages.conversation_id
                   AND pm.message_id = messages.server_id
                   AND (pm.expire_at IS NULL OR pm.expire_at > CURRENT_TIMESTAMP)
             ) AS is_pinned
         FROM messages
-        WHERE tenant_id =
+        WHERE app_id =
         "#;

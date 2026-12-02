@@ -1727,7 +1727,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "flare-dev-tenant"
+name = "flare-dev-app"
 version = "1.0.3"
 dependencies = [
  "flare-grpc-proto",

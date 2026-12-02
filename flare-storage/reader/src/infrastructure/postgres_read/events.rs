@@ -10,20 +10,20 @@ pub(super) async fn query_message_events(
     limit: i32,
     offset: i64,
 ) -> Result<(Vec<Event>, bool)> {
-    let tenant_id = tenant_id_from_ctx(ctx)?;
+    let app_id = app_id_from_ctx(ctx)?;
     let limit = limit.clamp(1, 500);
     let offset = offset.max(0);
 
     let message_row = sqlx::query(
         r#"
-        SELECT tenant_id, conversation_id, seq
+        SELECT app_id, conversation_id, seq
         FROM messages
-        WHERE tenant_id = $1
+        WHERE app_id = $1
           AND (server_id = $2 OR client_msg_id = $2)
         LIMIT 1
         "#,
     )
-    .bind(tenant_id)
+    .bind(app_id)
     .bind(message_id)
     .fetch_optional(&store.base.pool)
     .await
@@ -32,9 +32,9 @@ pub(super) async fn query_message_events(
     let Some(message_row) = message_row else {
         return Ok((Vec::new(), false));
     };
-    let message_tenant_id: String = message_row
-        .try_get("tenant_id")
-        .db_context("message tenant_id")?;
+    let message_app_id: String = message_row
+        .try_get("app_id")
+        .db_context("message app_id")?;
     let conversation_id: String = message_row
         .try_get("conversation_id")
         .db_context("message conversation_id")?;
@@ -54,9 +54,9 @@ pub(super) async fn query_message_events(
     }
 
     let mut b = sqlx::QueryBuilder::new(
-        "SELECT seq, event_type, created_at, operator_id, request_id, event_seq, payload FROM events WHERE tenant_id = ",
+        "SELECT seq, event_type, created_at, operator_id, request_id, event_seq, payload FROM events WHERE app_id = ",
     );
-    b.push_bind(&message_tenant_id);
+    b.push_bind(&message_app_id);
     b.push(" AND conversation_id = ");
     b.push_bind(&conversation_id);
     b.push(" AND (seq = ");
@@ -92,7 +92,7 @@ pub(super) async fn query_message_events(
 pub(super) async fn query_events(
     store: &PgMessageStorage,
     ctx: &Ctx,
-    tenant_id: &str,
+    app_id: &str,
     conversation_id: &str,
     after_seq: i64,
     before_seq: i64,
@@ -102,9 +102,9 @@ pub(super) async fn query_events(
     let limit = limit.clamp(1, 500);
 
     let mut b = sqlx::QueryBuilder::new(
-        "SELECT seq, event_type, created_at, operator_id, request_id, event_seq, payload FROM events WHERE tenant_id = ",
+        "SELECT seq, event_type, created_at, operator_id, request_id, event_seq, payload FROM events WHERE app_id = ",
     );
-    b.push_bind(tenant_id);
+    b.push_bind(app_id);
     b.push(" AND conversation_id = ");
     b.push_bind(conversation_id);
     b.push(" AND seq > ");
@@ -116,8 +116,8 @@ pub(super) async fn query_events(
     // 与消息查询一致地失败关闭：查不到参与者行 = 此刻不在这个会话里，一条都不给。
     let viewer_id = user_id_from_ctx(ctx);
     if !viewer_id.is_empty() {
-        b.push(" AND seq > COALESCE((SELECT GREATEST(cp.visible_from_seq, cp.history_cleared_through_seq, c.history_cleared_through_seq) FROM conversation_participants cp JOIN conversations c USING (tenant_id, conversation_id) WHERE cp.tenant_id = ");
-        b.push_bind(tenant_id);
+        b.push(" AND seq > COALESCE((SELECT GREATEST(cp.visible_from_seq, cp.history_cleared_through_seq, c.history_cleared_through_seq) FROM conversation_participants cp JOIN conversations c USING (app_id, conversation_id) WHERE cp.app_id = ");
+        b.push_bind(app_id);
         b.push(" AND cp.conversation_id = ");
         b.push_bind(conversation_id);
         b.push(" AND cp.user_id = ");
@@ -129,7 +129,7 @@ pub(super) async fn query_events(
         // requests message events must not bypass a conversation-wide delete.
         b.push(" AND (event_type <> ");
         b.push_bind(flare_proto::common::EventType::EventMessage as i32);
-        b.push(" OR NOT EXISTS (SELECT 1 FROM messages m JOIN message_visibility mv ON mv.tenant_id = m.tenant_id AND mv.message_id = m.server_id WHERE m.tenant_id = events.tenant_id AND m.conversation_id = events.conversation_id AND m.seq = events.seq AND mv.scope = 2 AND mv.visibility_status IN (1, 2)))");
+        b.push(" OR NOT EXISTS (SELECT 1 FROM messages m JOIN message_visibility mv ON mv.app_id = m.app_id AND mv.message_id = m.server_id WHERE m.app_id = events.app_id AND m.conversation_id = events.conversation_id AND m.seq = events.seq AND mv.scope = 2 AND mv.visibility_status IN (1, 2)))");
     }
     if before_seq > 0 {
         b.push(" AND seq < ");
@@ -166,11 +166,11 @@ pub(super) async fn query_events(
             let hidden_message_ids = sqlx::query_scalar::<_, String>(
                 r#"
                 SELECT message_id FROM message_visibility
-                WHERE tenant_id = $1 AND message_id = ANY($2)
+                WHERE app_id = $1 AND message_id = ANY($2)
                   AND scope = 2 AND visibility_status IN (1, 2)
                 "#,
             )
-            .bind(tenant_id)
+            .bind(app_id)
             .bind(edit_targets)
             .fetch_all(&store.base.pool)
             .await

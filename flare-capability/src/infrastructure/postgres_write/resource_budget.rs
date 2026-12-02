@@ -5,7 +5,7 @@ use std::sync::Arc;
 pub struct PostgresResourceBudget(pub Arc<sqlx::PgPool>);
 impl PostgresResourceBudget {
     pub async fn check_schema(&self) -> Result<()> {
-        sqlx::query("SELECT tenant_id,plugin_id,actor_id,request_id,calls,expires_at_ms FROM capability_plugin_resource_calls LIMIT 0")
+        sqlx::query("SELECT app_id,plugin_id,actor_id,request_id,calls,expires_at_ms FROM capability_plugin_resource_calls LIMIT 0")
             .execute(self.0.as_ref()).await
             .map(|_|()).map_err(|_|CapabilityError::System("resource budget schema unavailable".into()))
     }
@@ -14,7 +14,7 @@ impl PostgresResourceBudget {
 impl ResourceCallBudget for PostgresResourceBudget {
     async fn reserve(
         &self,
-        tenant: &str,
+        app: &str,
         plugin: &str,
         actor: &str,
         request: &str,
@@ -30,10 +30,10 @@ impl ResourceCallBudget for PostgresResourceBudget {
             .execute(&mut *tx)
             .await
             .map_err(unavailable)?;
-        // Serialize admission per tenant, not the whole platform. The bounded
+        // Serialize admission per app, not the whole platform. The bounded
         // leased ledger is shared by every Capability instance.
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,715))")
-            .bind(tenant)
+            .bind(app)
             .execute(&mut *tx)
             .await
             .map_err(unavailable)?;
@@ -46,19 +46,19 @@ impl ResourceCallBudget for PostgresResourceBudget {
             return Ok(false);
         }
         sqlx::query(
-            "DELETE FROM capability_plugin_resource_calls WHERE tenant_id=$1 AND expires_at_ms<=$2",
+            "DELETE FROM capability_plugin_resource_calls WHERE app_id=$1 AND expires_at_ms<=$2",
         )
-        .bind(tenant)
+        .bind(app)
         .bind(now)
         .execute(&mut *tx)
         .await
         .map_err(unavailable)?;
-        // Also reclaim idle tenants' expired leases. Skip rows another replica
+        // Also reclaim idle apps' expired leases. Skip rows another replica
         // owns, and bound work per admission instead of a growing startup sweep.
         sqlx::query("DELETE FROM capability_plugin_resource_calls WHERE ctid IN (SELECT ctid FROM capability_plugin_resource_calls WHERE expires_at_ms<=$1 ORDER BY expires_at_ms LIMIT 128 FOR UPDATE SKIP LOCKED)")
             .bind(now).execute(&mut *tx).await.map_err(unavailable)?;
-        let result=sqlx::query("INSERT INTO capability_plugin_resource_calls(tenant_id,plugin_id,actor_id,request_id,calls,expires_at_ms) SELECT $1,$2,$3,$4,1,$5 WHERE (SELECT count(*) FROM capability_plugin_resource_calls WHERE tenant_id=$1)<1024 OR EXISTS(SELECT 1 FROM capability_plugin_resource_calls WHERE tenant_id=$1 AND plugin_id=$2 AND actor_id=$3 AND request_id=$4) ON CONFLICT(tenant_id,plugin_id,actor_id,request_id) DO UPDATE SET calls=capability_plugin_resource_calls.calls+1 WHERE capability_plugin_resource_calls.calls<8")
-            .bind(tenant).bind(plugin).bind(actor).bind(request).bind(expires).execute(&mut *tx).await.map_err(unavailable)?;
+        let result=sqlx::query("INSERT INTO capability_plugin_resource_calls(app_id,plugin_id,actor_id,request_id,calls,expires_at_ms) SELECT $1,$2,$3,$4,1,$5 WHERE (SELECT count(*) FROM capability_plugin_resource_calls WHERE app_id=$1)<1024 OR EXISTS(SELECT 1 FROM capability_plugin_resource_calls WHERE app_id=$1 AND plugin_id=$2 AND actor_id=$3 AND request_id=$4) ON CONFLICT(app_id,plugin_id,actor_id,request_id) DO UPDATE SET calls=capability_plugin_resource_calls.calls+1 WHERE capability_plugin_resource_calls.calls<8")
+            .bind(app).bind(plugin).bind(actor).bind(request).bind(expires).execute(&mut *tx).await.map_err(unavailable)?;
         tx.commit().await.map_err(unavailable)?;
         Ok(result.rows_affected() == 1)
     }
@@ -129,7 +129,7 @@ pub(crate) mod tests {
                 .unwrap()
         );
         sqlx::query(
-            "UPDATE capability_plugin_resource_calls SET expires_at_ms=1 WHERE tenant_id='201'",
+            "UPDATE capability_plugin_resource_calls SET expires_at_ms=1 WHERE app_id='201'",
         )
         .execute(pool.as_ref())
         .await

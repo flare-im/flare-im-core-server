@@ -15,7 +15,7 @@ timeout_ms = 200
 require_success = true
 
 [pre_send.selector]
-tenants = ["0"]
+apps = ["0"]
 conversation_types = ["single_chat"]
 message_types = ["text"]
 
@@ -34,7 +34,7 @@ timeout_ms = 100
 require_success = false
 
 [pre_send.selector]
-tenants = ["0"]
+apps = ["0"]
 
 [pre_send.transport]
 type = "webhook"

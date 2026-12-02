@@ -78,7 +78,7 @@ async fn the_store_enforces_signed_lengths_and_reports_missing_objects_and_parts
         .unwrap();
 
     // 单次 PUT：长度不符被拒，按声明长度写入后 HEAD 报出该长度。
-    let single = store.build_object_key_for("tenant-live", "single", "a.txt", "file");
+    let single = store.build_object_key_for("app-live", "single", "a.txt", "file");
     assert!(store.stat_object(&single).await.unwrap().is_none());
     let url = store
         .presign_put_object(&single, "text/plain", 3, 60)
@@ -90,7 +90,7 @@ async fn the_store_enforces_signed_lengths_and_reports_missing_objects_and_parts
     assert_eq!(stat.size, Some(3));
 
     // 分片：每片签入自己的长度，长了短了都被拒。
-    let merged = store.build_object_key_for("tenant-live", "merged", "b.bin", "file");
+    let merged = store.build_object_key_for("app-live", "merged", "b.bin", "file");
     let upload_id = store
         .create_multipart_upload(&merged, "application/octet-stream")
         .await
@@ -120,7 +120,7 @@ async fn the_store_enforces_signed_lengths_and_reports_missing_objects_and_parts
 
     // 分片已提交、一片都没上传就完成：RustFS 回 NoSuchKey（不是 InvalidPart），同样是
     // 参数错误；随后中止这个上传。
-    let untouched = store.build_object_key_for("tenant-live", "untouched", "u.bin", "file");
+    let untouched = store.build_object_key_for("app-live", "untouched", "u.bin", "file");
     let untouched_id = store
         .create_multipart_upload(&untouched, "application/octet-stream")
         .await
@@ -163,7 +163,7 @@ async fn the_store_enforces_signed_lengths_and_reports_missing_objects_and_parts
 
     // 零字节：签了长度 0 的地址只接受空体，HEAD 报 0。长度在签名里，空体也必须带
     // `Content-Length: 0`：reqwest 等客户端对空体不发这个头，存储按签名不符拒绝（403）。
-    let empty = store.build_object_key_for("tenant-live", "empty", "e.txt", "file");
+    let empty = store.build_object_key_for("app-live", "empty", "e.txt", "file");
     let url = store
         .presign_put_object(&empty, "text/plain", 0, 60)
         .await

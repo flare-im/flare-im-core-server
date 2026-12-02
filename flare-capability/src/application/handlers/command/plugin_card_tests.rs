@@ -4,7 +4,7 @@ use crate::domain::ports::plugin_card::{CardRoute, PostedCard};
 use crate::domain::write_repo::entity_lifecycle::{LifecycleOutcome, LifecycleTask};
 use std::sync::Mutex;
 
-/// One outbox row: (tenant, plugin, contribution, entity, reason, server message).
+/// One outbox row: (app, plugin, contribution, entity, reason, server message).
 pub(crate) type OutboxRow = (String, String, String, String, String, Option<String>);
 
 /// Outbox rows in memory: confirmed rows, and unconfirmed `post_failed` rows with their delay.
@@ -18,7 +18,7 @@ pub(crate) struct MemoryOutbox {
 impl EntityLifecycleOutbox for MemoryOutbox {
     async fn enqueue(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         plugin_id: &str,
         contribution_id: &str,
         entity: &str,
@@ -28,14 +28,14 @@ impl EntityLifecycleOutbox for MemoryOutbox {
         let mut rows = self.rows.lock().unwrap();
         // A confirmed row replaces an unconfirmed one of the entity.
         self.unconfirmed.lock().unwrap().retain(|(r, _)| {
-            !(r.0 == tenant_id && r.1 == plugin_id && r.3 == entity && r.4 == reason)
+            !(r.0 == app_id && r.1 == plugin_id && r.3 == entity && r.4 == reason)
         });
         if !rows
             .iter()
-            .any(|r| r.0 == tenant_id && r.1 == plugin_id && r.3 == entity && r.4 == reason)
+            .any(|r| r.0 == app_id && r.1 == plugin_id && r.3 == entity && r.4 == reason)
         {
             rows.push((
-                tenant_id.into(),
+                app_id.into(),
                 plugin_id.into(),
                 contribution_id.into(),
                 entity.into(),
@@ -47,21 +47,21 @@ impl EntityLifecycleOutbox for MemoryOutbox {
     }
     async fn enqueue_unconfirmed(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         plugin_id: &str,
         contribution_id: &str,
         entity: &str,
         verify_after: Duration,
     ) -> flare_im_server_runtime::error::Result<()> {
         let same = |r: &OutboxRow| {
-            r.0 == tenant_id && r.1 == plugin_id && r.3 == entity && r.4 == "post_failed"
+            r.0 == app_id && r.1 == plugin_id && r.3 == entity && r.4 == "post_failed"
         };
         let mut unconfirmed = self.unconfirmed.lock().unwrap();
         if !self.rows.lock().unwrap().iter().any(same) && !unconfirmed.iter().any(|(r, _)| same(r))
         {
             unconfirmed.push((
                 (
-                    tenant_id.into(),
+                    app_id.into(),
                     plugin_id.into(),
                     contribution_id.into(),
                     entity.into(),
@@ -75,7 +75,7 @@ impl EntityLifecycleOutbox for MemoryOutbox {
     }
     async fn post_failed(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         plugin_id: &str,
         entity: &str,
     ) -> flare_im_server_runtime::error::Result<bool> {
@@ -89,7 +89,7 @@ impl EntityLifecycleOutbox for MemoryOutbox {
             .lock()
             .unwrap()
             .iter()
-            .any(|r| r.0 == tenant_id && r.1 == plugin_id && r.3 == entity && r.4 == "post_failed"))
+            .any(|r| r.0 == app_id && r.1 == plugin_id && r.3 == entity && r.4 == "post_failed"))
     }
     async fn claim_due(
         &self,
@@ -146,7 +146,7 @@ impl ScriptedDelivery {
 impl PluginCardDelivery for ScriptedDelivery {
     async fn route(
         &self,
-        _tenant_id: &str,
+        _app_id: &str,
         _user_id: &str,
         _conversation_id: &str,
         _request_id: &str,
@@ -155,10 +155,10 @@ impl PluginCardDelivery for ScriptedDelivery {
     }
     async fn post(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         message: Message,
     ) -> std::result::Result<PostedCard, CardPostError> {
-        self.posts.lock().unwrap().push((tenant_id.into(), message));
+        self.posts.lock().unwrap().push((app_id.into(), message));
         let mut answers = self.answers.lock().unwrap();
         if answers.len() > 1 {
             answers.remove(0)
@@ -213,7 +213,7 @@ async fn post(fixture: &Fixture, input: &Value, data: Value) -> Result<Value> {
         .poster
         .post_result(
             CardPostCall {
-                tenant_id: "app-a",
+                app_id: "app-a",
                 user_id: "u1",
                 conversation_id: Some("2-group-a"),
                 request_id: "r1",
@@ -248,8 +248,8 @@ async fn the_platform_posts_the_card_as_the_ticket_user_and_answers_posted() {
         json!({"conversationId": "2-group-a", "serverMsgId": "m-1", "clientMsgId": client_msg_id})
     );
     let posts = f.delivery.posts.lock().unwrap();
-    let (tenant, message) = &posts[0];
-    assert_eq!(tenant, "app-a");
+    let (app, message) = &posts[0];
+    assert_eq!(app, "app-a");
     assert_eq!(
         (
             message.sender_id.as_str(),
@@ -496,7 +496,7 @@ async fn without_posting_configured_every_card_is_given_up() {
     let result = poster
         .post_result(
             CardPostCall {
-                tenant_id: "app-a",
+                app_id: "app-a",
                 user_id: "u1",
                 conversation_id: Some("2-group-a"),
                 request_id: "r1",
@@ -589,7 +589,7 @@ async fn an_entity_with_a_card_is_never_posted_again_nor_rolled_back() {
             .poster
             .post_result(
                 CardPostCall {
-                    tenant_id: "app-a",
+                    app_id: "app-a",
                     user_id: "u1",
                     conversation_id: conversation,
                     request_id: "r2",

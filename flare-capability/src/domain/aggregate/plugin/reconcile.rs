@@ -99,7 +99,7 @@ impl Outcome {
 /// The state one delivery carries, before it is signed. `configuration` is the effective
 /// configuration in the clear.
 #[derive(Debug, Clone, PartialEq)]
-pub struct TenantDelivery {
+pub struct AppDelivery {
     pub organization_id: String,
     pub deployment_id: String,
     pub app_id: String,
@@ -206,7 +206,7 @@ impl ReconcileRow {
         deployment_id: &str,
         effective: &JsonDocument,
         digest_of: impl Fn(&Value) -> Option<String>,
-    ) -> Option<TenantDelivery> {
+    ) -> Option<AppDelivery> {
         let state = &self.state;
         let enabled = self.enabled();
         let (revision, configuration, enabled) = match target {
@@ -223,7 +223,7 @@ impl ReconcileRow {
         if revision <= 0 {
             return None;
         }
-        Some(TenantDelivery {
+        Some(AppDelivery {
             organization_id: state.organization_id.clone(),
             deployment_id: deployment_id.to_owned(),
             app_id: state.app_id.clone(),
@@ -243,13 +243,13 @@ impl ReconcileRow {
         })
     }
 
-    /// The facts a finished delivery leaves. A tenant's configuration failure must not poison
+    /// The facts a finished delivery leaves. An app's configuration failure must not poison
     /// others on the deployment: only a successful observation renews a lease, and a failed row
     /// denies its own projection at once.
     pub fn after(
         &self,
         target: Target,
-        delivery: &TenantDelivery,
+        delivery: &AppDelivery,
         outcome: &Outcome,
     ) -> RuntimePatch {
         let now = self.now_ms;
@@ -399,7 +399,7 @@ mod tests {
         Some("sha256:d".into())
     }
 
-    fn delivery(row: &ReconcileRow, target: Target) -> TenantDelivery {
+    fn delivery(row: &ReconcileRow, target: Target) -> AppDelivery {
         row.delivery(target, "d1", &json!({"limit": 5}).into(), digest)
             .unwrap()
     }

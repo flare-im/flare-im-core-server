@@ -11,8 +11,8 @@ use flare_im_server_runtime::error::ErrorCode;
 use super::{
     CONVERSATION_ENSURE_EVENT_NAME, CONVERSATION_ENSURE_EVENT_VERSION,
     CONVERSATION_ENSURE_NAMESPACE, ConversationEnsurePayload, decode_conversation_ensure,
-    decode_message_event, message_event_tenant, read_seq_for_conversation_cursor,
-    resolve_event_tenant,
+    decode_message_event, message_event_app, read_seq_for_conversation_cursor,
+    resolve_event_app,
 };
 
 #[test]
@@ -131,7 +131,7 @@ fn decode_message_event_accepts_mq_envelope_event() {
     assert_eq!(decoded.event.r#type, EventType::EventReadReceipt as i32);
 }
 
-/// 信封头随事件一起交出：它是租户声明之一（W9-S3 F1）。
+/// 信封头随事件一起交出：它是应用声明之一（W9-S3 F1）。
 #[test]
 fn decode_message_event_keeps_envelope_headers() {
     let message = Message {
@@ -142,7 +142,7 @@ fn decode_message_event_keeps_envelope_headers() {
     };
     let mq = MqEnvelope {
         payload_kind: MqPayloadKind::Message as i32,
-        headers: HashMap::from([("x-tenant-id".to_string(), "tenant-a".to_string())]),
+        headers: HashMap::from([("x-app-id".to_string(), "app-a".to_string())]),
         payload: Some(mq_envelope::Payload::Message(message)),
         ..Default::default()
     };
@@ -152,8 +152,8 @@ fn decode_message_event_keeps_envelope_headers() {
         .expect("message event");
 
     assert_eq!(
-        message_event_tenant(&decoded.envelope_headers, None).expect("tenant"),
-        "tenant-a"
+        message_event_app(&decoded.envelope_headers, None).expect("app"),
+        "app-a"
     );
 }
 
@@ -169,7 +169,7 @@ fn decode_message_event_does_not_accept_direct_event_payload() {
 #[test]
 fn decode_conversation_ensure_accepts_custom_event_envelope() {
     let payload = ConversationEnsurePayload {
-        tenant_id: "tenant-a".to_string(),
+        app_id: "app-a".to_string(),
         conversation_type: 2,
         business_type: "team".to_string(),
         participants: vec!["u1".to_string(), "u2".to_string()],
@@ -199,59 +199,59 @@ fn decode_conversation_ensure_accepts_custom_event_envelope() {
     let decoded = &ensure.payload;
 
     assert_eq!(ensure.conversation_id, "conv-ensure");
-    assert_eq!(decoded.tenant_id, "tenant-a");
+    assert_eq!(decoded.app_id, "app-a");
     assert_eq!(decoded.conversation_type, 2);
     assert_eq!(decoded.business_type, "team");
     assert_eq!(decoded.participants, vec!["u1", "u2"]);
     assert_eq!(decoded.channel_id, "channel-1");
 }
 
-/// 事件属于哪个租户只看事件自己的声明：取得到的几处必须一致，一处都没有就拒绝，绝不落到
-/// 默认租户 `"0"`（W9-S3 F1：以前两条路径都写死 `"0"`）。
+/// 事件属于哪个应用只看事件自己的声明：取得到的几处必须一致，一处都没有就拒绝，绝不落到
+/// 默认应用 `"0"`（W9-S3 F1：以前两条路径都写死 `"0"`）。
 #[test]
-fn event_tenant_comes_from_the_event_and_is_never_defaulted() {
-    let headers = |tenant: &str| HashMap::from([("x-tenant-id".to_string(), tenant.to_string())]);
+fn event_app_comes_from_the_event_and_is_never_defaulted() {
+    let headers = |app: &str| HashMap::from([("x-app-id".to_string(), app.to_string())]);
 
     // 信封头与传输层消息头一致；只有一处时取那一处。
     assert_eq!(
-        message_event_tenant(&headers("tenant-a"), Some("tenant-a")).unwrap(),
-        "tenant-a"
+        message_event_app(&headers("app-a"), Some("app-a")).unwrap(),
+        "app-a"
     );
     assert_eq!(
-        message_event_tenant(&headers("tenant-a"), None).unwrap(),
-        "tenant-a"
+        message_event_app(&headers("app-a"), None).unwrap(),
+        "app-a"
     );
     assert_eq!(
-        message_event_tenant(&HashMap::new(), Some("tenant-b")).unwrap(),
-        "tenant-b"
+        message_event_app(&HashMap::new(), Some("app-b")).unwrap(),
+        "app-b"
     );
-    // 租户 0 是正常租户：显式声明时照常处理；`default` 按全仓口径归一为 0。
-    assert_eq!(message_event_tenant(&headers("0"), Some("0")).unwrap(), "0");
+    // 应用 0 是正常应用：显式声明时照常处理；`default` 按全仓口径归一为 0。
+    assert_eq!(message_event_app(&headers("0"), Some("0")).unwrap(), "0");
     assert_eq!(
-        message_event_tenant(&headers("default"), Some("0")).unwrap(),
+        message_event_app(&headers("default"), Some("0")).unwrap(),
         "0"
     );
 
     // 一处都没有（空白也算没有）：拒绝。
     for transport in [None, Some(""), Some("  ")] {
-        let error = message_event_tenant(&HashMap::new(), transport).unwrap_err();
+        let error = message_event_app(&HashMap::new(), transport).unwrap_err();
         assert_eq!(error.code(), Some(ErrorCode::MessageFormatError));
     }
     // 彼此不一致：拒绝，不挑其中一个。
-    let error = message_event_tenant(&headers("tenant-a"), Some("0")).unwrap_err();
+    let error = message_event_app(&headers("app-a"), Some("0")).unwrap_err();
     assert_eq!(error.code(), Some(ErrorCode::MessageFormatError));
-    assert!(!error.to_string().contains("tenant-a"), "{error}");
+    assert!(!error.to_string().contains("app-a"), "{error}");
 
     // 会话确保：载荷字段与信封头不一致也拒绝。
-    let error = resolve_event_tenant(&[
-        ("payload tenant_id", Some("tenant-a")),
-        ("envelope tenant_id", Some("tenant-b")),
+    let error = resolve_event_app(&[
+        ("payload app_id", Some("app-a")),
+        ("envelope app_id", Some("app-b")),
     ])
     .unwrap_err();
     assert_eq!(error.code(), Some(ErrorCode::MessageFormatError));
     assert_eq!(
-        resolve_event_tenant(&[("payload tenant_id", Some(" tenant-a "))]).unwrap(),
-        "tenant-a"
+        resolve_event_app(&[("payload app_id", Some(" app-a "))]).unwrap(),
+        "app-a"
     );
 }
 

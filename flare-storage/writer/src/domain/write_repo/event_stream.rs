@@ -4,7 +4,7 @@ use crate::domain::aggregate::Event;
 use flare_im_core_contracts::Ctx;
 use flare_im_server_runtime::error::Result;
 
-/// 事件流中与待应用事件同一位置 `(tenant_id, conversation_id, seq)` 上已有的事件与它的关系。
+/// 事件流中与待应用事件同一位置 `(app_id, conversation_id, seq)` 上已有的事件与它的关系。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StoredEventMatch {
     /// 该位置还没有事件（或该事件不落事件流，例如没有会话 ID）。
@@ -29,7 +29,7 @@ pub trait EventStreamRepository: Send + Sync {
         Ok(())
     }
 
-    /// 操作事件应用前的判重：同一 `(tenant_id, conversation_id, seq)` 上已有事件时按内容比较，
+    /// 操作事件应用前的判重：同一 `(app_id, conversation_id, seq)` 上已有事件时按内容比较，
     /// 同一个事件的重投为 [`StoredEventMatch::Duplicate`]，另一个事件为 [`StoredEventMatch::Conflict`]。
     /// 比较口径与写入时遇到已有行相同（`append_event_to_stream`）。
     async fn match_stored_event(&self, ctx: &Ctx, event: &Event) -> Result<StoredEventMatch>;

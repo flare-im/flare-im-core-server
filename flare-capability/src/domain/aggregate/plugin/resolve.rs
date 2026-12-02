@@ -79,7 +79,7 @@ pub fn resolve(
     retain_satisfied(&mut plugins);
     Resolution {
         snapshot: PluginRuntimeSnapshot {
-            tenant_id: projection.tenant_id.clone(),
+            app_id: projection.app_id.clone(),
             organization_id: projection.organization_id.clone(),
             version: projection.version,
             issued_at_ms: projection.issued_at_ms,
@@ -145,7 +145,7 @@ fn resolve_one(
         Ok(visible) => visible,
         Err(_) => {
             tracing::warn!(
-                app = %grant.tenant_id,
+                app = %grant.app_id,
                 plugin = %grant.plugin_id,
                 "plugin client configuration is not projectable"
             );
@@ -175,7 +175,7 @@ fn resolve_one(
         let served = super::served_web_bundles(manifest, &projected.web_bundles, web_bundles);
         if served.len() < projected.web_bundles.len() {
             tracing::warn!(
-                app = %grant.tenant_id,
+                app = %grant.app_id,
                 plugin = %grant.plugin_id,
                 projected = projected.web_bundles.len(),
                 served = served.len(),
@@ -193,7 +193,7 @@ fn resolve_one(
         )),
         Err(error) => {
             tracing::warn!(
-                app = %grant.tenant_id,
+                app = %grant.app_id,
                 plugin = %grant.plugin_id,
                 %error,
                 "projected plugin does not match the registry"

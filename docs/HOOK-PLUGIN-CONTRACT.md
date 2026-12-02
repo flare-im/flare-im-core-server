@@ -77,7 +77,7 @@ validation, an egress switch and quotas. Platform hooks are not affected.
 Applications cannot switch off or replace a platform or deployment hook. Their names are reserved
 within the hook type: Administer rejects an application `hook_config.create` or `update` using one
 with `ALREADY_EXISTS` (a disabled platform row reserves its name too). A non-empty
-`selector.tenants` further limits a hook to the listed tenants.
+`selector.apps` further limits a hook to the listed apps.
 
 ## 5. Failure semantics
 
@@ -136,7 +136,7 @@ Ingest writes a summary of what it installed to `hook_deployment_summary`, witho
 or metadata values, for read-only display.
 
 **`hook_configs`.** The Capability service writes rows through `CapabilityService/Administer`
-(`hook_config.*`). A row with a tenant belongs to that application; a row without one is a platform
+(`hook_config.*`). A row with an app belongs to that application; a row without one is a platform
 hook. Each write bumps the row's scope in `hook_config_versions` in the same transaction. Message
 Ingest polls about once a second, fetches the rows of the scopes that changed and swaps them in
 behind an atomic pointer, so a send costs one load and one lookup per application. While the
@@ -155,7 +155,7 @@ The signing secret is never sent. The old `x-flare-signature` plaintext header a
 headers cannot use any of these names or Content-Type (compared case-insensitively). A hook
 with such a header is rejected when the deployment file is loaded or written through
 Administer (`INVALID_ARGUMENT`), not on every delivery. Unsigned endpoints remain possible
-only when no secret was configured. A delivery whose context has no tenant is not sent.
+only when no secret was configured. A delivery whose context has no app is not sent.
 
 A secret registered through Administer is write-only: `hook_config.create`, `get`,
 `list` and `update` return an empty `transport.secret`, and
@@ -224,10 +224,10 @@ Rust receivers can call `flare_im_core_hooks::hooks::adapters::verify_webhook_si
 Timestamp validation limits replay lifetime; receivers should additionally deduplicate
 side effects by message/event identity. TLS remains required outside local tests.
 
-`HookInvocationContext` carries tenant, user and trace identity. Flare calls you
+`HookInvocationContext` carries app, user and trace identity. Flare calls you
 out of process, so nothing restores this for you — read it from the request.
 
-`HookInvocationContext` carries tenant, user and trace identity. Flare calls you
+`HookInvocationContext` carries app, user and trace identity. Flare calls you
 out of process, so nothing restores this for you — read it from the request.
 
 ### gRPC hook caller identity
@@ -237,7 +237,7 @@ A gRPC hook call carries the `x-flare-ctx` token Message Ingest received and set
 `FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY`. Message Ingest does not call a gRPC hook without a signed context,
 and `pre_send` runs only for a signed user: system and platform senders skip it. A plugin should
 answer `UNAUTHENTICATED` to a missing or unverifiable token and `PERMISSION_DENIED` when a
-`HookInvocationContext` names another tenant or user than the signed one.
+`HookInvocationContext` names another app or user than the signed one.
 
 Do not trust the draft's author field as an identity assertion; use the context.
 

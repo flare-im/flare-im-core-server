@@ -1,10 +1,10 @@
 //! Usage pre-aggregation (v3.1 C11, v4 R7-5).
 //!
-//! Core services count usage in process, per `(tenant, meter, dimensions)` and per wall-clock
+//! Core services count usage in process, per `(app, meter, dimensions)` and per wall-clock
 //! window (60 seconds by default), and publish one compact `flare.usage.window.v1` event per
-//! `(instance, tenant, window)` to `flare.usage.v1.<tenant>` on the JetStream stream
+//! `(instance, app, window)` to `flare.usage.v1.<app>` on the JetStream stream
 //! [`STREAM`]. No message adds a broker write of its own: the cost is one event per instance,
-//! tenant and window. Core-window metering consumption/aggregation is still pending; the
+//! app and window. Core-window metering consumption/aggregation is still pending; the
 //! current Platform consumer handles only business usage snapshots. Do not treat this as billing.
 //!
 //! Counting points (one per service):
@@ -19,7 +19,7 @@
 //! | api-gateway, authenticated request | `api.calls` by `route_group` |
 //!
 //! This is bounded best-effort telemetry, with at-least-once retries while retained. Every event carries the message id
-//! `{instance}:{tenant}:{window_start_ms}:{part}`; JetStream drops a retried publish inside the
+//! `{instance}:{app}:{window_start_ms}:{part}`; JetStream drops a retried publish inside the
 //! stream's duplicate window and the consumer upserts by the same key after it. The instance is
 //! unique per process run, so a restart inside a window never reuses a key. An event that fails
 //! to publish stays in a bounded backlog and is retried on the next window; the backlog, the
@@ -49,7 +49,7 @@ pub use reporter::{UsageLimits, UsageReporter};
 
 /// JetStream stream shared with the business usage snapshots (`flare.usage.snapshot.v1`).
 pub const STREAM: &str = "flare_usage";
-/// Subject family; each event goes to `flare.usage.v1.<tenant>`.
+/// Subject family; each event goes to `flare.usage.v1.<app>`.
 pub const SUBJECT_PREFIX: &str = "flare.usage.v1";
 /// NATS endpoint of the usage stream; unset disables the reporter.
 pub const NATS_URL_ENV: &str = "FLARE_CORE_USAGE_NATS_URL";

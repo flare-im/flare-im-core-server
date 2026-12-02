@@ -16,7 +16,7 @@ use tracing::{info, instrument, warn};
 
 use flare_im_core_service_kit::gateway::GatewaySettings;
 use flare_im_core_service_kit::gateway_auth::{
-    TenantRuntimeGuard, auth_error_response, extract_bearer_token,
+    AppRuntimeGuard, auth_error_response, extract_bearer_token,
 };
 use flare_im_server_runtime::TokenService;
 use flare_im_server_runtime::auth::{
@@ -37,7 +37,7 @@ pub struct TokenIssuerHandle(pub Option<Arc<dyn TokenIssuer>>);
 pub struct IssueTokenHttpRequest {
     pub user_id: String,
     #[serde(default)]
-    pub tenant_id: Option<String>,
+    pub app_id: Option<String>,
     #[serde(default)]
     pub device_id: Option<String>,
     /// 请求的有效期（秒）；超过网关 TTL 时按网关 TTL。
@@ -52,7 +52,7 @@ pub struct IssuedTokenHttp {
     pub expires_at: u64,
     pub user_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub tenant_id: Option<String>,
+    pub app_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub device_id: Option<String>,
     /// 长效刷新令牌：接入令牌过期后凭它换新（发到 `/tokens/refresh` 的 Bearer 头），无需重登。
@@ -68,7 +68,7 @@ impl From<IssuedToken> for IssuedTokenHttp {
             token: value.token,
             expires_at: value.expires_at,
             user_id: value.user_id,
-            tenant_id: value.tenant_id,
+            app_id: value.app_id,
             device_id: value.device_id,
             refresh_token: value.refresh_token,
             refresh_expires_at: value.refresh_expires_at,
@@ -88,7 +88,7 @@ impl From<IssuedToken> for IssuedTokenHttp {
     responses(
         (status = 200, description = "签发成功", body = ApiResponse<IssuedTokenHttp>),
         (status = 401, description = "缺少或错误的 app 凭据，且未开联调签发"),
-        (status = 403, description = "凭据无效或请求租户与凭据绑定租户不一致"),
+        (status = 403, description = "凭据无效或请求应用与凭据绑定应用不一致"),
         (status = 501, description = "签发已委托给业务认证系统（http_hook 未配 issue URL）"),
     )
 )]
@@ -96,32 +96,32 @@ impl From<IssuedToken> for IssuedTokenHttp {
 pub async fn issue_token(
     Extension(settings): Extension<GatewaySettings>,
     Extension(issuer): Extension<TokenIssuerHandle>,
-    Extension(tenant_guard): Extension<TenantRuntimeGuard>,
+    Extension(app_guard): Extension<AppRuntimeGuard>,
     headers: HeaderMap,
     Json(request): Json<IssueTokenHttpRequest>,
 ) -> Response {
     let Some(issuer) = issuer.0 else {
         return delegated_response();
     };
-    let bound_tenant = match authorize_issue(&settings, &headers) {
-        Ok(tenant) => tenant,
+    let bound_app = match authorize_issue(&settings, &headers) {
+        Ok(app) => app,
         Err(err) => return auth_error_response(err, GATEWAY_NAME),
     };
-    let tenant_id = match bound_tenant {
-        Some(tenant) => {
+    let app_id = match bound_app {
+        Some(app) => {
             if request
-                .tenant_id
+                .app_id
                 .as_ref()
-                .is_some_and(|requested| requested != &tenant)
+                .is_some_and(|requested| requested != &app)
             {
                 return auth_error_response(
-                    AuthError::Forbidden("tenantId does not match app credential".into()),
+                    AuthError::Forbidden("appId does not match app credential".into()),
                     GATEWAY_NAME,
                 );
             }
-            Some(tenant)
+            Some(app)
         }
-        None => request.tenant_id,
+        None => request.app_id,
     };
     if request.user_id.trim().is_empty() {
         return auth_error_response(
@@ -129,23 +129,23 @@ pub async fn issue_token(
             GATEWAY_NAME,
         );
     }
-    if let Err(err) = tenant_guard.admit(tenant_id.as_deref()).await {
+    if let Err(err) = app_guard.admit(app_id.as_deref()).await {
         return auth_error_response(err, GATEWAY_NAME);
     }
     match issuer
         .issue(TokenIssueRequest {
             user_id: request.user_id,
-            tenant_id,
+            app_id,
             device_id: request.device_id,
             ttl_secs: request.ttl_secs,
         })
         .await
     {
         Ok(issued) => {
-            if let Err(err) = tenant_guard.admit(issued.tenant_id.as_deref()).await {
+            if let Err(err) = app_guard.admit(issued.app_id.as_deref()).await {
                 return auth_error_response(err, GATEWAY_NAME);
             }
-            info!(user_id = %issued.user_id, tenant_id = ?issued.tenant_id, "access token issued");
+            info!(user_id = %issued.user_id, app_id = ?issued.app_id, "access token issued");
             Json(ApiResponse::success(IssuedTokenHttp::from(issued))).into_response()
         }
         Err(err) => auth_error_response(err, GATEWAY_NAME),
@@ -168,7 +168,7 @@ pub async fn refresh_token(
     Extension(settings): Extension<GatewaySettings>,
     Extension(issuer): Extension<TokenIssuerHandle>,
     Extension(token_service): Extension<Option<Arc<TokenService>>>,
-    Extension(tenant_guard): Extension<TenantRuntimeGuard>,
+    Extension(app_guard): Extension<AppRuntimeGuard>,
     headers: HeaderMap,
 ) -> Response {
     let Some(issuer) = issuer.0 else {
@@ -178,9 +178,9 @@ pub async fn refresh_token(
         Ok(token) => token,
         Err(err) => return auth_error_response(err, GATEWAY_NAME),
     };
-    // Check the signed tenant before issuer.refresh rotates a long-lived token.
+    // Check the signed app before issuer.refresh rotates a long-lived token.
     // The external http_hook issuer owns its own token format; validate its
-    // returned tenant as well, before exposing the refreshed token to callers.
+    // returned app as well, before exposing the refreshed token to callers.
     if settings.auth.mode == AuthProviderMode::CoreJwt {
         let Some(token_service) = token_service.as_ref() else {
             return delegated_response();
@@ -191,13 +191,13 @@ pub async fn refresh_token(
                 return auth_error_response(AuthError::InvalidToken(err.to_string()), GATEWAY_NAME);
             }
         };
-        if let Err(err) = tenant_guard.admit(claims.tenant_id.as_deref()).await {
+        if let Err(err) = app_guard.admit(claims.app_id.as_deref()).await {
             return auth_error_response(err, GATEWAY_NAME);
         }
     }
     match issuer.refresh(&current).await {
         Ok(issued) => {
-            if let Err(err) = tenant_guard.admit(issued.tenant_id.as_deref()).await {
+            if let Err(err) = app_guard.admit(issued.app_id.as_deref()).await {
                 return auth_error_response(err, GATEWAY_NAME);
             }
             info!(user_id = %issued.user_id, "access token refreshed");
@@ -243,8 +243,8 @@ pub async fn revoke_user(
         return delegated_response();
     };
     // 特权操作：只认 app 凭据，不接受 dev-issue 联调开关。
-    let tenant_id = match authorize_admin(&settings, &headers) {
-        Ok(tenant_id) => tenant_id,
+    let app_id = match authorize_admin(&settings, &headers) {
+        Ok(app_id) => app_id,
         Err(err) => return auth_error_response(err, GATEWAY_NAME),
     };
     let user_id = request.user_id.trim();
@@ -268,7 +268,7 @@ pub async fn revoke_user(
     }
     // 撤销窗口覆盖到刷新令牌有效期，确保被撤销的令牌在其可能存活的全程都被拒。
     let ttl = token_service.refresh_ttl();
-    if let Err(err) = token_service.revoke_user(&tenant_id, user_id, ttl) {
+    if let Err(err) = token_service.revoke_user(&app_id, user_id, ttl) {
         warn!(%err, "revoke_user failed");
         return auth_error_response(
             AuthError::ProviderUnavailable(err.to_string()),
@@ -277,7 +277,7 @@ pub async fn revoke_user(
     }
     // 广播踢人信号（best-effort：失败不影响撤销本身，只是活连接要等自然超时/重连被拒）。
     if let Err(err) = token_service.publish_kick(&KickSignal {
-        tenant_id: tenant_id.clone(),
+        app_id: app_id.clone(),
         user_id: user_id.to_owned(),
         device_id: None,
         connection_id: None,
@@ -285,7 +285,7 @@ pub async fn revoke_user(
     }) {
         warn!(%err, "publish_kick failed; revocation still applied");
     }
-    info!(user_id, tenant_id, "user revoked and kick signal broadcast");
+    info!(user_id, app_id, "user revoked and kick signal broadcast");
     Json(ApiResponse::success(serde_json::json!({
         "revoked": true,
         "userId": user_id,
@@ -307,12 +307,12 @@ pub(crate) fn authorize_issue(
                     && constant_time_eq(cred.secret.as_bytes(), app_secret.as_bytes())
             });
             if let Some(credential) = matched {
-                if credential.tenant_id.trim().is_empty() {
+                if credential.app_id.trim().is_empty() {
                     return Err(AuthError::Forbidden(
-                        "app credential has no tenant binding".into(),
+                        "app credential has no app binding".into(),
                     ));
                 }
-                Ok(Some(credential.tenant_id.clone()))
+                Ok(Some(credential.app_id.clone()))
             } else {
                 warn!(app_id = %app_id, "token issue rejected: unknown app credential");
                 Err(AuthError::Forbidden("unknown app credential".into()))
@@ -341,16 +341,16 @@ pub(crate) fn authorize_admin(
                     && constant_time_eq(cred.secret.as_bytes(), app_secret.as_bytes())
             });
             if let Some(credential) = matched {
-                let tenant_id = credential.tenant_id.trim();
-                if tenant_id.is_empty()
-                    || !flare_im_core_contracts::domain::tenant::is_valid_tenant_id(tenant_id)
-                    || flare_im_core_contracts::tenant::normalize_tenant_id(tenant_id) != tenant_id
+                let app_id = credential.app_id.trim();
+                if app_id.is_empty()
+                    || !flare_im_core_contracts::domain::app::is_valid_app_id(app_id)
+                    || flare_im_core_contracts::app::normalize_app_id(app_id) != app_id
                 {
                     return Err(AuthError::Forbidden(
-                        "app credential tenant is invalid".into(),
+                        "app credential app is invalid".into(),
                     ));
                 }
-                Ok(tenant_id.to_owned())
+                Ok(app_id.to_owned())
             } else {
                 warn!(app_id = %app_id, "admin op rejected: unknown app credential");
                 Err(AuthError::Forbidden("unknown app credential".into()))
@@ -411,12 +411,12 @@ mod tests {
         assert_eq!(response.status(), StatusCode::NOT_IMPLEMENTED);
     }
     use axum::{Router, body::Body, http::Request, routing::post};
-    use flare_im_core_contracts::domain::tenant::{
-        TenantQuota, TenantRuntimeSnapshot, TenantStatus,
+    use flare_im_core_contracts::domain::app::{
+        AppQuota, AppRuntimeSnapshot, AppStatus,
     };
     use flare_im_core_service_kit::gateway::GatewayEnvScope;
-    use flare_im_core_service_kit::tenant_runtime::{
-        TenantAccessPolicy, TenantRuntimeCache, TenantRuntimeCacheOptions, TenantRuntimeSource,
+    use flare_im_core_service_kit::app_runtime::{
+        AppAccessPolicy, AppRuntimeCache, AppRuntimeCacheOptions, AppRuntimeSource,
     };
     use flare_im_server_runtime::auth::{CoreJwtTokenIssuer, TokenService};
     use std::collections::HashMap;
@@ -429,7 +429,7 @@ mod tests {
         let mut env: HashMap<String, String> = HashMap::new();
         env.insert(
             "FLARE_CORE_API_GATEWAY_AUTH_APP_CREDENTIALS".into(),
-            format!("console:0:{APP_SECRET}"),
+            format!("console:{APP_SECRET}"),
         );
         for (k, v) in extra {
             env.insert((*k).to_string(), (*v).to_string());
@@ -445,14 +445,14 @@ mod tests {
         app_with_guard(
             settings,
             issuer,
-            TenantRuntimeGuard::new(TenantRuntimeCache::disabled(), TenantAccessPolicy::Lenient),
+            AppRuntimeGuard::new(AppRuntimeCache::disabled(), AppAccessPolicy::Lenient),
         )
     }
 
     fn app_with_guard(
         settings: GatewaySettings,
         issuer: Option<Arc<dyn TokenIssuer>>,
-        tenant_guard: TenantRuntimeGuard,
+        app_guard: AppRuntimeGuard,
     ) -> Router {
         Router::new()
             .route("/tokens", post(issue_token))
@@ -460,30 +460,30 @@ mod tests {
             .layer(Extension(settings))
             .layer(Extension(TokenIssuerHandle(issuer)))
             .layer(Extension(Some(service())))
-            .layer(Extension(tenant_guard))
+            .layer(Extension(app_guard))
     }
 
-    struct SuspendedTenant;
+    struct SuspendedApp;
 
     #[async_trait::async_trait]
-    impl TenantRuntimeSource for SuspendedTenant {
-        async fn load(&self, tenant_id: &str) -> Result<Option<TenantRuntimeSnapshot>, String> {
-            Ok((tenant_id == "0").then(|| TenantRuntimeSnapshot {
-                tenant_id: tenant_id.to_string(),
-                status: TenantStatus::Suspended,
-                quota: TenantQuota::default(),
+    impl AppRuntimeSource for SuspendedApp {
+        async fn load(&self, app_id: &str) -> Result<Option<AppRuntimeSnapshot>, String> {
+            Ok((app_id == "0").then(|| AppRuntimeSnapshot {
+                app_id: app_id.to_string(),
+                status: AppStatus::Suspended,
+                quota: AppQuota::default(),
                 version: 1,
             }))
         }
     }
 
-    fn suspended_guard() -> TenantRuntimeGuard {
-        TenantRuntimeGuard::new(
-            TenantRuntimeCache::with_source(
-                Arc::new(SuspendedTenant),
-                TenantRuntimeCacheOptions::default(),
+    fn suspended_guard() -> AppRuntimeGuard {
+        AppRuntimeGuard::new(
+            AppRuntimeCache::with_source(
+                Arc::new(SuspendedApp),
+                AppRuntimeCacheOptions::default(),
             ),
-            TenantAccessPolicy::Strict,
+            AppAccessPolicy::Strict,
         )
     }
 
@@ -514,7 +514,7 @@ mod tests {
         }
         builder
             .body(Body::from(
-                r#"{"userId":"flare","tenantId":"0","deviceId":"ios-1"}"#,
+                r#"{"userId":"flare","appId":"0","deviceId":"ios-1"}"#,
             ))
             .unwrap()
     }
@@ -539,7 +539,7 @@ mod tests {
             .validate_token(token)
             .expect("网关自己的校验器必须认这枚 token");
         assert_eq!(claims.sub, "flare");
-        assert_eq!(claims.tenant_id.as_deref(), Some("0"));
+        assert_eq!(claims.app_id.as_deref(), Some("0"));
         assert_eq!(claims.device_id.as_deref(), Some("ios-1"));
         assert_eq!(json["data"]["userId"], "flare");
     }
@@ -574,13 +574,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn credentials_bind_issuance_and_refresh_to_the_configured_tenant() {
+    async fn credentials_bind_issuance_and_refresh_to_the_configured_app() {
         for dev in ["false", "true"] {
             let cfg = settings(&[("FLARE_CORE_API_GATEWAY_AUTH_DEV_ISSUE", dev)]);
-            for tenant in [Some("other"), Some(""), None, Some("0")] {
+            for app in [Some("other"), Some(""), None, Some("0")] {
                 let mut body = serde_json::json!({"userId": "same-user"});
-                if let Some(tenant) = tenant {
-                    body["tenantId"] = tenant.into();
+                if let Some(app) = app {
+                    body["appId"] = app.into();
                 }
                 let request = Request::builder()
                     .method("POST")
@@ -591,7 +591,7 @@ mod tests {
                     .body(Body::from(body.to_string()))
                     .unwrap();
                 let (status, json) = call(app(cfg.clone(), core_issuer()), request).await;
-                if tenant.is_some_and(|t| t != "0") {
+                if app.is_some_and(|t| t != "0") {
                     assert_eq!(status, StatusCode::FORBIDDEN, "{json}");
                     assert!(json["data"]["token"].is_null());
                     continue;
@@ -600,29 +600,29 @@ mod tests {
                 let claims = service()
                     .validate_token(json["data"]["token"].as_str().unwrap())
                     .unwrap();
-                assert_eq!(claims.tenant_id.as_deref(), Some("0"));
+                assert_eq!(claims.app_id.as_deref(), Some("0"));
                 let refresh = json["data"]["refreshToken"].as_str().unwrap();
                 let request = Request::builder()
                     .method("POST")
                     .uri("/tokens/refresh")
                     .header("authorization", format!("Bearer {refresh}"))
                     .header("content-type", "application/json")
-                    .header("x-tenant-id", "other")
-                    .body(Body::from(r#"{"tenantId":"other"}"#))
+                    .header("x-app-id", "other")
+                    .body(Body::from(r#"{"appId":"other"}"#))
                     .unwrap();
                 let (status, json) = call(app(cfg.clone(), core_issuer()), request).await;
                 assert_eq!(status, StatusCode::OK, "{json}");
-                assert_eq!(json["data"]["tenantId"], "0");
+                assert_eq!(json["data"]["appId"], "0");
                 let claims = service()
                     .validate_token(json["data"]["token"].as_str().unwrap())
                     .unwrap();
-                assert_eq!(claims.tenant_id.as_deref(), Some("0"));
+                assert_eq!(claims.app_id.as_deref(), Some("0"));
             }
         }
     }
 
     #[tokio::test]
-    async fn suspended_tenant_cannot_issue_or_refresh_access_tokens() {
+    async fn suspended_app_cannot_issue_or_refresh_access_tokens() {
         let guard = suspended_guard();
         let (status, _) = call(
             app_with_guard(settings(&[]), core_issuer(), guard.clone()),
@@ -660,7 +660,7 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{json}");
         assert_ne!(json["data"]["token"].as_str().unwrap(), token);
         assert_eq!(json["data"]["userId"], "flare");
-        assert_eq!(json["data"]["tenantId"], "0");
+        assert_eq!(json["data"]["appId"], "0");
 
         let req = Request::builder()
             .method("POST")

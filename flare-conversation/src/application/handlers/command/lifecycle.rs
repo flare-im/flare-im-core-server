@@ -46,15 +46,15 @@ where
         visibility: ConversationVisibility,
         stored_channel_id: String,
     ) -> Result<Conversation> {
-        // 新会话的租户只取上下文：缺租户即拒绝，不再按租户 "0" 建会话、生成系统会话 ID（W12-T）。
-        // 仓储写入同样要求上下文租户，这里在读写仓储之前就拒绝。显式的租户 "0" 照常。
-        let tenant_id = ctx
-            .tenant_id()
-            .filter(|tenant_id| !tenant_id.trim().is_empty())
+        // 新会话的应用只取上下文：缺应用即拒绝，不再按应用 "0" 建会话、生成系统会话 ID（W12-T）。
+        // 仓储写入同样要求上下文应用，这里在读写仓储之前就拒绝。显式的应用 "0" 照常。
+        let app_id = ctx
+            .app_id()
+            .filter(|app_id| !app_id.trim().is_empty())
             .ok_or_else(|| {
                 ErrorBuilder::new(
                     ErrorCode::InvalidParameter,
-                    "tenant required to create a conversation",
+                    "app required to create a conversation",
                 )
                 .build_error()
             })?;
@@ -98,7 +98,7 @@ where
                     "Creating new session with provided conversation_id from attributes"
                 );
                 let session = Conversation {
-                    tenant_id: tenant_id.to_string(),
+                    app_id: app_id.to_string(),
                     conversation_id: requested_conversation_id.clone(),
                     conversation_type,
                     business_type,
@@ -123,7 +123,7 @@ where
             // 没有指定 conversation_id，根据会话类型生成
             let conversation_id = generate_conversation_id(
                 ctx.user_id(),
-                tenant_id,
+                app_id,
                 conversation_type,
                 &participants,
                 &attributes,
@@ -131,7 +131,7 @@ where
             )?;
 
             let session = Conversation {
-                tenant_id: tenant_id.to_string(),
+                app_id: app_id.to_string(),
                 conversation_id: conversation_id.clone(),
                 conversation_type,
                 business_type,

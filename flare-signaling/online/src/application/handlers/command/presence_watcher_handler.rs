@@ -21,11 +21,11 @@ impl<PW: PresenceWatcher + Send + Sync> OnlinePresenceWatcherHandler<PW> {
 
     pub async fn watch_presence(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         user_ids: &[String],
     ) -> Result<mpsc::Receiver<flare_im_server_runtime::error::Result<PresenceChangeEvent>>> {
         self.inner
-            .watch_presence(tenant_id, user_ids)
+            .watch_presence(app_id, user_ids)
             .await
             .map_err(|e| map_infra_error(e, ErrorCode::InternalError, "Failed to watch presence"))
     }
@@ -34,7 +34,7 @@ impl<PW: PresenceWatcher + Send + Sync> OnlinePresenceWatcherHandler<PW> {
     /// `on_error`（入参为错误文本）的结果作为最后一条送出；接收方关闭或监听结束即停止。
     pub async fn watch_presence_mapped<O, E, F>(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         user_ids: &[String],
         capacity: usize,
         on_event: E,
@@ -45,7 +45,7 @@ impl<PW: PresenceWatcher + Send + Sync> OnlinePresenceWatcherHandler<PW> {
         E: Fn(PresenceChangeEvent) -> O + Send + 'static,
         F: FnOnce(String) -> O + Send + 'static,
     {
-        let mut receiver = self.watch_presence(tenant_id, user_ids).await?;
+        let mut receiver = self.watch_presence(app_id, user_ids).await?;
         let (stream_tx, stream_rx) = mpsc::channel(capacity);
         tokio::spawn(async move {
             loop {

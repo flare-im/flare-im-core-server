@@ -12,7 +12,7 @@
 
 use std::sync::Arc;
 
-use flare_im_core_contracts::tenant::normalize_optional_tenant_id;
+use flare_im_core_contracts::app::normalize_optional_app_id;
 use flare_im_core_contracts::{Ctx, context_from_mq_metadata};
 use flare_im_server_runtime::mq::consumer::{
     ConsumerError, Message, MessageHandler, MessageResult,
@@ -50,26 +50,26 @@ fn main_stream_entry(envelope: MqEnvelope) -> Result<Option<MainStreamEntry>, St
     Ok(None)
 }
 
-/// 主队列信封的消息头里没有租户：不扇出，首投即进死信（不再按租户 "0" 继续）。
-const ENVELOPE_WITHOUT_TENANT: &str = "main queue envelope without a tenant header";
+/// 主队列信封的消息头里没有应用：不扇出，首投即进死信（不再按应用 "0" 继续）。
+const ENVELOPE_WITHOUT_APP: &str = "main queue envelope without an app header";
 
-/// 从外层 MQ headers + 内层 MqEnvelope headers 重建上下文。租户只认生产方（ingest）按已验证
-/// 上下文写的 `x-tenant-id`；缺失时返回不可重试的 [`ConsumerError::DeadLetter`]。
+/// 从外层 MQ headers + 内层 MqEnvelope headers 重建上下文。应用只认生产方（ingest）按已验证
+/// 上下文写的 `x-app-id`；缺失时返回不可重试的 [`ConsumerError::DeadLetter`]。
 fn envelope_context(message: &Message, envelope: &MqEnvelope) -> Result<Ctx, ConsumerError> {
     let mut merged_headers = message.context.headers.clone();
     for (key, value) in &envelope.headers {
         merged_headers.insert(key.clone(), value.clone());
     }
     let ctx = context_from_mq_metadata(&merged_headers);
-    if normalize_optional_tenant_id(ctx.tenant_id()).is_none() {
+    if normalize_optional_app_id(ctx.app_id()).is_none() {
         tracing::error!(
             envelope_id = %envelope.envelope_id,
             conversation_id = %envelope.conversation_id,
-            reason = ENVELOPE_WITHOUT_TENANT,
-            "Rejecting main queue envelope without a tenant header"
+            reason = ENVELOPE_WITHOUT_APP,
+            "Rejecting main queue envelope without an app header"
         );
         return Err(ConsumerError::DeadLetter(
-            ENVELOPE_WITHOUT_TENANT.to_string(),
+            ENVELOPE_WITHOUT_APP.to_string(),
         ));
     }
     Ok(ctx)
@@ -130,7 +130,7 @@ impl MessageHandler for StorageConsumerHandler {
             "Processing MqEnvelope from TOPIC_MESSAGE_MAIN"
         );
 
-        // 2. 从外层 MQ headers + 内层 MqEnvelope headers 中重建上下文；没有租户首投即进死信。
+        // 2. 从外层 MQ headers + 内层 MqEnvelope headers 中重建上下文；没有应用首投即进死信。
         let ctx = envelope_context(&message, &envelope)?;
 
         // 3. 解出记录交给 StorageHandler；载荷类型不认识的跳过
@@ -191,10 +191,10 @@ mod tests {
     use flare_im_server_runtime::Context;
     use flare_im_server_runtime::mq::consumer::{ContentType, MessageContext};
 
-    fn main_queue_message(header_tenant: Option<&str>) -> (Message, MqEnvelope) {
+    fn main_queue_message(header_app: Option<&str>) -> (Message, MqEnvelope) {
         let mut sender = Context::with_request_id("req-main");
-        if let Some(tenant_id) = header_tenant {
-            sender = sender.with_tenant_id(tenant_id);
+        if let Some(app_id) = header_app {
+            sender = sender.with_app_id(app_id);
         }
         let headers = context_to_mq_metadata(&std::sync::Arc::new(sender));
         let envelope = MqEnvelope {
@@ -214,18 +214,18 @@ mod tests {
         )
     }
 
-    /// 主队列信封缺租户时直接进死信，不再以租户 "0" 继续扇出到存储与推送（W11-T）。
+    /// 主队列信封缺应用时直接进死信，不再以应用 "0" 继续扇出到存储与推送（W11-T）。
     #[test]
-    fn envelope_without_tenant_is_dead_lettered() {
+    fn envelope_without_app_is_dead_lettered() {
         let (message, envelope) = main_queue_message(None);
-        let error = envelope_context(&message, &envelope).expect_err("no tenant");
+        let error = envelope_context(&message, &envelope).expect_err("no app");
         assert!(matches!(error, ConsumerError::DeadLetter(_)), "{error:?}");
         assert!(!error.is_retryable());
 
-        for tenant in ["tenant-a", "0"] {
-            let (message, envelope) = main_queue_message(Some(tenant));
-            let ctx = envelope_context(&message, &envelope).expect("tenant header");
-            assert_eq!(ctx.tenant_id(), Some(tenant));
+        for app in ["app-a", "0"] {
+            let (message, envelope) = main_queue_message(Some(app));
+            let ctx = envelope_context(&message, &envelope).expect("app header");
+            assert_eq!(ctx.app_id(), Some(app));
         }
     }
 }

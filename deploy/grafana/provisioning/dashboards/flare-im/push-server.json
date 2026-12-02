@@ -59,13 +59,13 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (tenant_id) (rate(push_success_total[$__rate_interval]))",
-          "legendFormat": "成功 {{tenant_id}}"
+          "expr": "sum by (app_id) (rate(push_success_total[$__rate_interval]))",
+          "legendFormat": "成功 {{app_id}}"
         },
         {
           "refId": "B",
-          "expr": "sum by (failure_reason, tenant_id) (rate(push_failure_total[$__rate_interval]))",
-          "legendFormat": "失败 {{failure_reason}} {{tenant_id}}"
+          "expr": "sum by (failure_reason, app_id) (rate(push_failure_total[$__rate_interval]))",
+          "legendFormat": "失败 {{failure_reason}} {{app_id}}"
         }
       ],
       "description": "接入网关把消息投到在线连接的结果。"

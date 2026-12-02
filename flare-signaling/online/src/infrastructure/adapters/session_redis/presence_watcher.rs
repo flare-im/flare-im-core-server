@@ -20,8 +20,8 @@ impl RedisPresenceWatcher {
         Self { client }
     }
 
-    fn presence_channel(tenant_id: &str, user_id: &str) -> String {
-        format!("{}:{}:{}", PRESENCE_CHANNEL_PREFIX, tenant_id, user_id)
+    fn presence_channel(app_id: &str, user_id: &str) -> String {
+        format!("{}:{}:{}", PRESENCE_CHANNEL_PREFIX, app_id, user_id)
     }
 
     fn parse_presence_event(user_id: &str, payload: &str) -> Result<PresenceChangeEvent> {
@@ -104,16 +104,16 @@ impl RedisPresenceWatcher {
 impl PresenceWatcher for RedisPresenceWatcher {
     async fn watch_presence(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         user_ids: &[String],
     ) -> Result<mpsc::Receiver<Result<PresenceChangeEvent>>> {
         let (tx, rx) = mpsc::channel(100);
-        let channel_prefix = format!("{PRESENCE_CHANNEL_PREFIX}:{tenant_id}:");
+        let channel_prefix = format!("{PRESENCE_CHANNEL_PREFIX}:{app_id}:");
         let channels: Vec<String> = user_ids
             .iter()
             .map(|id| id.trim())
             .filter(|id| !id.is_empty())
-            .map(|id| Self::presence_channel(tenant_id, id))
+            .map(|id| Self::presence_channel(app_id, id))
             .collect();
 
         if channels.is_empty() {

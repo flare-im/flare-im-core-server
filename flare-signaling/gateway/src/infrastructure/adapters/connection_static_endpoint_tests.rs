@@ -69,10 +69,10 @@ impl OnlineService for LoopbackOnline {
     ) -> std::result::Result<Response<KickDeviceResponse>, Status> {
         Err(Status::unimplemented("not used by endpoint regression"))
     }
-    async fn kick_tenant(
+    async fn kick_app(
         &self,
-        _: Request<KickTenantRequest>,
-    ) -> std::result::Result<Response<KickTenantResponse>, Status> {
+        _: Request<KickAppRequest>,
+    ) -> std::result::Result<Response<KickAppResponse>, Status> {
         Err(Status::unimplemented("not used by endpoint regression"))
     }
     async fn get_device(

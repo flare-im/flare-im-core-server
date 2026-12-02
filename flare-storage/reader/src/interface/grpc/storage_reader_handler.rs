@@ -85,10 +85,10 @@ where
         self
     }
 
-    /// `GetConversationMessageHead` 的上下文：必须带验过签的 `x-flare-ctx`，租户只取签名里的。
+    /// `GetConversationMessageHead` 的上下文：必须带验过签的 `x-flare-ctx`，应用只取签名里的。
     /// 放行签名的用户（同步编排代用户读）、Core 自己的服务读者（[`SERVICE_READERS`]）
     /// 和部署信任的业务集成服务；其余身份、未签名或验签失败一律拒绝，调用方自报的
-    /// `x-tenant-id` 不起作用。
+    /// `x-app-id` 不起作用。
     fn head_read_ctx<T>(
         &self,
         request: &Request<T>,
@@ -106,8 +106,8 @@ where
             .get_data::<VerifiedContext>()
             .and_then(VerifiedContext::claims)
             .ok_or_else(|| Status::unauthenticated("signed context required"))?;
-        if claims.tenant_id.trim().is_empty() {
-            return Err(Status::permission_denied("signed context names no tenant"));
+        if claims.app_id.trim().is_empty() {
+            return Err(Status::permission_denied("signed context names no app"));
         }
         let admitted = match claims.actor_type {
             SignedActorType::User => true,
@@ -192,8 +192,8 @@ where
 
     /// 管理检索（search、get、事件链、写入台账要求 `core:messages:read`，导出要求
     /// `core:messages:export`，只供 admin-gateway）的上下文：验过 admin-gateway 原样转发的 Staff
-    /// `x-flare-ctx` 后，租户与操作人只取自签名，与其他 Core 服务的 admin 读一致。未签名的
-    /// `x-tenant-id`、`x-user-id` 等元数据一概不认。
+    /// `x-flare-ctx` 后，应用与操作人只取自签名，与其他 Core 服务的 admin 读一致。未签名的
+    /// `x-app-id`、`x-user-id` 等元数据一概不认。
     fn admin_ctx<T>(
         &self,
         request: &Request<T>,
@@ -209,7 +209,7 @@ where
 
     /// `GetMessage` for a message operation check: the Orchestrator reads the target of a
     /// recall, edit or delete as itself (a Cell-signed `Service` actor named
-    /// [`MESSAGE_OPERATION_READERS`]) before it sequences the event. The tenant is the signed one;
+    /// [`MESSAGE_OPERATION_READERS`]) before it sequences the event. The app is the signed one;
     /// nothing else in the request names an identity. `None` when the call carries no such
     /// context (the Staff path then decides).
     fn message_operation_ctx<T>(
@@ -237,7 +237,7 @@ where
             .is_some_and(|claims| {
                 claims.actor_type == SignedActorType::Service
                     && MESSAGE_OPERATION_READERS.contains(&claims.actor_id.as_str())
-                    && !claims.tenant_id.trim().is_empty()
+                    && !claims.app_id.trim().is_empty()
             });
         Ok(admitted.then_some(ctx))
     }
@@ -365,7 +365,7 @@ pub const SERVICE_READERS: [&str; 3] = [
 /// 请求号与追踪号的长度上限：更长的值不用（请求号另生成），只为关联日志，不是身份。
 const MAX_CORRELATION_ID_BYTES: usize = 128;
 
-/// 由已验证的 Staff 上下文建上下文：租户与操作人来自签名；请求号与追踪号先取签名里的，再取
+/// 由已验证的 Staff 上下文建上下文：应用与操作人来自签名；请求号与追踪号先取签名里的，再取
 /// 元数据（导出任务按请求号去重，都没有时新生成一个）。
 fn admin_context(
     metadata: &tonic::metadata::MetadataMap,
@@ -384,7 +384,7 @@ fn admin_context(
         .or_else(|| correlation(keys::REQUEST_ID))
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
     let ctx = flare_im_server_runtime::context::Context::with_request_id(request_id)
-        .with_tenant_id(&staff.tenant_id)
+        .with_app_id(&staff.app_id)
         .with_user_id(&staff.actor_id);
     Arc::new(
         match staff
@@ -400,8 +400,8 @@ fn admin_context(
 
 /// 按 seq 读与批量窗口里请求体的 `user_id` 是可见性下限（入群前的、为自己删除的消息不返回），
 /// 不是谁在读。调用方是验过签的 User 时它只能是签名用户本人：填了别人回 PERMISSION_DENIED（以前
-/// 同租户内可以指名他人、按别人的下限读），留空按签名用户补上（留空等于不加下限）。Service、
-/// TenantAdmin 签名的调用（替用户读的服务）与读接口边界放行的未签名调用仍按请求体。
+/// 同应用内可以指名他人、按别人的下限读），留空按签名用户补上（留空等于不加下限）。Service、
+/// AppAdmin 签名的调用（替用户读的服务）与读接口边界放行的未签名调用仍按请求体。
 fn bound_read_user(
     ctx: &flare_im_server_runtime::context::Ctx,
     requested: String,
@@ -459,7 +459,7 @@ fn storage_failure(err: &flare_im_server_runtime::error::FlareError, read: Stora
             Status::not_found("not found in message storage")
         }
         Some(ErrorCode::PermissionDenied) => {
-            Status::permission_denied("message storage refused the tenant scope")
+            Status::permission_denied("message storage refused the app scope")
         }
         Some(ErrorCode::OperationNotSupported) => {
             Status::unimplemented("not supported by this message storage backend")
@@ -540,23 +540,23 @@ fn message_write_ledger_query(
     ctx: &flare_im_core_contracts::Ctx,
     req: QueryMessageWriteLedgerRequest,
 ) -> Result<MessageWriteLedgerQuery, Status> {
-    let context_tenant_id = ctx
-        .tenant_id()
+    let context_app_id = ctx
+        .app_id()
         .map(str::trim)
-        .filter(|tenant_id| !tenant_id.is_empty())
+        .filter(|app_id| !app_id.is_empty())
         .map(ToOwned::to_owned);
-    let request_tenant_id = optional_trimmed(&req.tenant_id);
-    let tenant_id = match (context_tenant_id, request_tenant_id) {
-        (Some(context_tenant_id), Some(request_tenant_id))
-            if context_tenant_id != request_tenant_id =>
+    let request_app_id = optional_trimmed(&req.app_id);
+    let app_id = match (context_app_id, request_app_id) {
+        (Some(context_app_id), Some(request_app_id))
+            if context_app_id != request_app_id =>
         {
             return Err(Status::permission_denied(
-                "tenant_id does not match authenticated context",
+                "app_id does not match authenticated context",
             ));
         }
-        (Some(context_tenant_id), _) => context_tenant_id,
-        (None, Some(request_tenant_id)) => request_tenant_id,
-        (None, None) => return Err(Status::invalid_argument("tenant_id is required")),
+        (Some(context_app_id), _) => context_app_id,
+        (None, Some(request_app_id)) => request_app_id,
+        (None, None) => return Err(Status::invalid_argument("app_id is required")),
     };
 
     let server_id = optional_trimmed(&req.server_id);
@@ -585,7 +585,7 @@ fn message_write_ledger_query(
     }
 
     Ok(MessageWriteLedgerQuery {
-        tenant_id,
+        app_id,
         server_id,
         conversation_id,
         write_state,
@@ -614,7 +614,7 @@ fn message_write_ledger_entry_to_proto(
     entry: DomainMessageWriteLedgerEntry,
 ) -> flare_grpc_proto::storage::MessageWriteLedgerEntry {
     flare_grpc_proto::storage::MessageWriteLedgerEntry {
-        tenant_id: entry.tenant_id,
+        app_id: entry.app_id,
         server_id: entry.server_id,
         conversation_id: entry.conversation_id,
         seq: entry.seq,
@@ -634,11 +634,11 @@ fn message_export_task_draft(
     ctx: &flare_im_core_contracts::Ctx,
     req: ExportMessagesRequest,
 ) -> Result<MessageExportTaskDraft, Status> {
-    let tenant_id = ctx
-        .tenant_id()
+    let app_id = ctx
+        .app_id()
         .map(str::trim)
-        .filter(|tenant_id| !tenant_id.is_empty())
-        .ok_or_else(|| Status::invalid_argument("tenant_id is required"))?
+        .filter(|app_id| !app_id.is_empty())
+        .ok_or_else(|| Status::invalid_argument("app_id is required"))?
         .to_string();
     let conversation_id = req.conversation_id.trim();
     if conversation_id.is_empty() {
@@ -671,7 +671,7 @@ fn message_export_task_draft(
     let request_id = ctx.request_id().to_string();
     let trace_id = ctx.trace_id().to_string();
     let task_id = stable_export_task_id(
-        &tenant_id,
+        &app_id,
         conversation_id,
         start_time,
         end_time,
@@ -681,7 +681,7 @@ fn message_export_task_draft(
 
     Ok(MessageExportTaskDraft {
         task_id,
-        tenant_id,
+        app_id,
         conversation_id: conversation_id.to_string(),
         start_time,
         end_time,
@@ -693,7 +693,7 @@ fn message_export_task_draft(
 }
 
 fn stable_export_task_id(
-    tenant_id: &str,
+    app_id: &str,
     conversation_id: &str,
     start_time: i64,
     end_time: i64,
@@ -701,7 +701,7 @@ fn stable_export_task_id(
     request_id: &str,
 ) -> String {
     let mut hasher = Sha256::new();
-    hasher.update(tenant_id.as_bytes());
+    hasher.update(app_id.as_bytes());
     hasher.update(b"\0");
     hasher.update(conversation_id.as_bytes());
     hasher.update(b"\0");
@@ -1148,7 +1148,7 @@ where
                 }))
             }
             Err(err) => {
-                error!(error = ?err, tenant_id = %query.tenant_id, "query_message_write_ledger failed");
+                error!(error = ?err, app_id = %query.app_id, "query_message_write_ledger failed");
                 Err(storage_failure(&err, StorageRead::Listing))
             }
         }

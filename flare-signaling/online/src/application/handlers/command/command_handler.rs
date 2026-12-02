@@ -172,7 +172,7 @@ where
         status: OnlineStatusRecord,
         reason: &str,
     ) {
-        let Some(tenant_id) = ctx.tenant_id() else {
+        let Some(app_id) = ctx.app_id() else {
             return;
         };
         let occurred_at = chrono::Utc::now();
@@ -191,14 +191,14 @@ where
         };
         if let Err(err) = self
             .subscription_domain_service
-            .publish_presence_event(tenant_id, presence)
+            .publish_presence_event(app_id, presence)
             .await
         {
             warn!(%err, user_id = %user_id, reason, "publish presence event failed");
         }
         if let Err(err) = self
             .subscription_domain_service
-            .publish_user_presence_event(tenant_id, user_presence)
+            .publish_user_presence_event(app_id, user_presence)
             .await
         {
             warn!(%err, user_id = %user_id, reason, "publish user presence event failed");
@@ -206,13 +206,13 @@ where
     }
 }
 
-/// 登录失败的对外错误。租户闸门的拒绝（`PermissionDenied` + `TENANT_UNAVAILABLE`）是确定的业务
-/// 结论，原样交给网关，网关据此告诉客户端租户不可用；其余错误仍按内部错误上报，明细放进 details。
+/// 登录失败的对外错误。应用闸门的拒绝（`PermissionDenied` + `APP_UNAVAILABLE`）是确定的业务
+/// 结论，原样交给网关，网关据此告诉客户端应用不可用；其余错误仍按内部错误上报，明细放进 details。
 fn login_error(
     error: flare_im_server_runtime::error::FlareError,
 ) -> flare_im_server_runtime::error::FlareError {
     if error.code() == Some(ErrorCode::PermissionDenied)
-        && error.reason() == kick_reason::TENANT_UNAVAILABLE
+        && error.reason() == kick_reason::APP_UNAVAILABLE
     {
         return error;
     }
@@ -259,21 +259,21 @@ mod tests {
         }
     }
 
-    /// 租户闸门的拒绝原样交给网关（PERMISSION_DENIED，reason `TENANT_UNAVAILABLE`）；
+    /// 应用闸门的拒绝原样交给网关（PERMISSION_DENIED，reason `APP_UNAVAILABLE`）；
     /// 其余登录失败仍折叠成内部错误，不把领域错误码带出去。
     #[test]
-    fn only_the_tenant_rejection_keeps_its_code_and_reason() {
-        let tenant = login_error(flare_im_server_runtime::flare_err!(
+    fn only_the_app_rejection_keeps_its_code_and_reason() {
+        let app = login_error(flare_im_server_runtime::flare_err!(
             ErrorCode::PermissionDenied,
-            kick_reason::TENANT_UNAVAILABLE
+            kick_reason::APP_UNAVAILABLE
         ));
-        assert_eq!(tenant.code(), Some(ErrorCode::PermissionDenied));
-        assert_eq!(tenant.reason(), kick_reason::TENANT_UNAVAILABLE);
+        assert_eq!(app.code(), Some(ErrorCode::PermissionDenied));
+        assert_eq!(app.reason(), kick_reason::APP_UNAVAILABLE);
 
         for other in [
             flare_im_server_runtime::flare_err!(
                 ErrorCode::PermissionDenied,
-                "verified tenant is required"
+                "verified app is required"
             ),
             flare_im_server_runtime::flare_err!(
                 ErrorCode::InvalidParameter,
@@ -286,24 +286,24 @@ mod tests {
         }
     }
 
-    /// 投影库读不到（如 PG 抖动）时登记失败，但交给网关的不是租户拒绝：错误码既不是
-    /// PERMISSION_DENIED 也不带 `TENANT_UNAVAILABLE`，网关按「Online 不可用」处理，客户端照常重连，
-    /// 而不是收到终止会话的 KICKED `TENANT_UNAVAILABLE`。
+    /// 投影库读不到（如 PG 抖动）时登记失败，但交给网关的不是应用拒绝：错误码既不是
+    /// PERMISSION_DENIED 也不带 `APP_UNAVAILABLE`，网关按「Online 不可用」处理，客户端照常重连，
+    /// 而不是收到终止会话的 KICKED `APP_UNAVAILABLE`。
     #[tokio::test]
     async fn a_projection_outage_reaches_the_gateway_as_a_transient_failure() {
-        use flare_im_core_contracts::domain::tenant::TenantRuntimeSnapshot;
-        use flare_im_core_service_kit::tenant_runtime::{
-            TenantAccessPolicy, TenantRuntimeCache, TenantRuntimeCacheOptions, TenantRuntimeSource,
+        use flare_im_core_contracts::domain::app::AppRuntimeSnapshot;
+        use flare_im_core_service_kit::app_runtime::{
+            AppAccessPolicy, AppRuntimeCache, AppRuntimeCacheOptions, AppRuntimeSource,
         };
 
         struct UnreachableProjection;
 
         #[async_trait::async_trait]
-        impl TenantRuntimeSource for UnreachableProjection {
+        impl AppRuntimeSource for UnreachableProjection {
             async fn load(
                 &self,
-                _tenant_id: &str,
-            ) -> std::result::Result<Option<TenantRuntimeSnapshot>, String> {
+                _app_id: &str,
+            ) -> std::result::Result<Option<AppRuntimeSnapshot>, String> {
                 Err("connection refused".to_string())
             }
         }
@@ -314,12 +314,12 @@ mod tests {
                     Arc::new(NoopConversationRepository),
                     "gateway-test".to_string(),
                 )
-                .with_tenant_runtime(
-                    TenantRuntimeCache::with_source(
+                .with_app_runtime(
+                    AppRuntimeCache::with_source(
                         Arc::new(UnreachableProjection),
-                        TenantRuntimeCacheOptions::default(),
+                        AppRuntimeCacheOptions::default(),
                     ),
-                    TenantAccessPolicy::Lenient,
+                    AppAccessPolicy::Lenient,
                     0,
                 ),
             ),
@@ -329,7 +329,7 @@ mod tests {
             )),
         );
         let ctx = Context::root()
-            .with_tenant_id("tenant-a")
+            .with_app_id("app-a")
             .with_user_id("alice");
         let attempt = LoginAttempt {
             user_id: "alice".to_string(),
@@ -346,6 +346,6 @@ mod tests {
             .expect_err("login must fail closed while the projection is unreachable");
 
         assert_ne!(error.code(), Some(ErrorCode::PermissionDenied), "{error:?}");
-        assert_ne!(error.reason(), kick_reason::TENANT_UNAVAILABLE, "{error:?}");
+        assert_ne!(error.reason(), kick_reason::APP_UNAVAILABLE, "{error:?}");
     }
 }

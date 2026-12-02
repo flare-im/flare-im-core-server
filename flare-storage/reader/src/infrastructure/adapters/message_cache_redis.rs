@@ -108,33 +108,33 @@ impl RedisMessageCache {
             .redis_context("Failed to connect to Redis")
     }
 
-    fn message_key(tenant_id: &str, conversation_id: &str, message_id: &str) -> String {
-        flare_im_core_contracts::message_cache_key(tenant_id, conversation_id, message_id)
+    fn message_key(app_id: &str, conversation_id: &str, message_id: &str) -> String {
+        flare_im_core_contracts::message_cache_key(app_id, conversation_id, message_id)
     }
 
     fn session_query_key(
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
         start_time: DateTime<Utc>,
         end_time: DateTime<Utc>,
     ) -> String {
         format!(
-            "cache:session:{tenant_id}:{conversation_id}:query:{}:{}",
+            "cache:session:{app_id}:{conversation_id}:query:{}:{}",
             start_time.timestamp(),
             end_time.timestamp()
         )
     }
 
-    fn tail_key(tenant_id: &str, conversation_id: &str) -> String {
-        flare_im_core_contracts::message_tail_key(tenant_id, conversation_id)
+    fn tail_key(app_id: &str, conversation_id: &str) -> String {
+        flare_im_core_contracts::message_tail_key(app_id, conversation_id)
     }
 
     /// 缓存单条消息
-    pub async fn cache_message(&self, tenant_id: &str, message: &Message) -> Result<()> {
+    pub async fn cache_message(&self, app_id: &str, message: &Message) -> Result<()> {
         let mut conn = self.get_connection().await?;
 
         let message_key =
-            Self::message_key(tenant_id, &message.conversation_id, &message.server_id);
+            Self::message_key(app_id, &message.conversation_id, &message.server_id);
 
         // 编码消息为 protobuf bytes，然后 base64 编码
         let mut buf = Vec::new();
@@ -158,7 +158,7 @@ impl RedisMessageCache {
     }
 
     /// 批量缓存消息
-    pub async fn cache_messages_batch(&self, tenant_id: &str, messages: &[Message]) -> Result<()> {
+    pub async fn cache_messages_batch(&self, app_id: &str, messages: &[Message]) -> Result<()> {
         if messages.is_empty() {
             return Ok(());
         }
@@ -177,7 +177,7 @@ impl RedisMessageCache {
 
         for message in messages {
             let message_key =
-                Self::message_key(tenant_id, &message.conversation_id, &message.server_id);
+                Self::message_key(app_id, &message.conversation_id, &message.server_id);
 
             let mut buf = Vec::new();
             message.encode(&mut buf)?;
@@ -206,13 +206,13 @@ impl RedisMessageCache {
     /// 从缓存获取消息
     pub async fn get_message(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
         message_id: &str,
     ) -> Result<Option<Message>> {
         let mut conn = self.get_connection().await?;
 
-        let message_key = Self::message_key(tenant_id, conversation_id, message_id);
+        let message_key = Self::message_key(app_id, conversation_id, message_id);
 
         let encoded: Option<String> = conn
             .get(&message_key)
@@ -225,7 +225,7 @@ impl RedisMessageCache {
     /// 批量从缓存获取消息
     pub async fn get_messages_batch(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
         message_ids: &[String],
     ) -> Result<HashMap<String, Message>> {
@@ -238,7 +238,7 @@ impl RedisMessageCache {
         // 构建所有 key
         let keys: Vec<String> = message_ids
             .iter()
-            .map(|id| Self::message_key(tenant_id, conversation_id, id))
+            .map(|id| Self::message_key(app_id, conversation_id, id))
             .collect();
 
         // 使用 MGET 批量获取
@@ -263,14 +263,14 @@ impl RedisMessageCache {
     /// 从会话尾部热缓存按 seq 范围读取消息。
     pub async fn get_tail_messages_by_seq(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
         after_seq: i64,
         before_seq: Option<i64>,
         limit: i32,
     ) -> Result<Option<Vec<Message>>> {
         let limit = limit.clamp(1, 1000);
-        let tail_key = Self::tail_key(tenant_id, conversation_id);
+        let tail_key = Self::tail_key(app_id, conversation_id);
         let min = format!("({after_seq}");
         let max = before_seq
             .map(|seq| format!("({seq}"))
@@ -308,7 +308,7 @@ impl RedisMessageCache {
         }
 
         let cached_messages = self
-            .get_messages_batch(tenant_id, conversation_id, &message_ids)
+            .get_messages_batch(app_id, conversation_id, &message_ids)
             .await?;
         if cached_messages.len() != message_ids.len() {
             return Ok(None);
@@ -328,7 +328,7 @@ impl RedisMessageCache {
     /// 缓存会话消息列表（按时间范围）
     pub async fn cache_session_messages(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
         start_time: DateTime<Utc>,
         end_time: DateTime<Utc>,
@@ -339,10 +339,10 @@ impl RedisMessageCache {
         }
 
         // 缓存消息本身
-        self.cache_messages_batch(tenant_id, messages).await?;
+        self.cache_messages_batch(app_id, messages).await?;
 
         // 缓存查询结果索引（使用 Sorted Set，按 timestamp 排序）
-        let index_key = Self::session_query_key(tenant_id, conversation_id, start_time, end_time);
+        let index_key = Self::session_query_key(app_id, conversation_id, start_time, end_time);
 
         let mut conn = self.get_connection().await?;
 
@@ -376,13 +376,13 @@ impl RedisMessageCache {
     /// 从缓存获取会话消息列表
     pub async fn get_session_messages(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
         start_time: DateTime<Utc>,
         end_time: DateTime<Utc>,
         limit: i32,
     ) -> Result<Option<Vec<Message>>> {
-        let index_key = Self::session_query_key(tenant_id, conversation_id, start_time, end_time);
+        let index_key = Self::session_query_key(app_id, conversation_id, start_time, end_time);
 
         let mut conn = self.get_connection().await?;
 
@@ -398,7 +398,7 @@ impl RedisMessageCache {
 
         // 批量获取消息
         let cached_messages = self
-            .get_messages_batch(tenant_id, conversation_id, &message_ids)
+            .get_messages_batch(app_id, conversation_id, &message_ids)
             .await?;
 
         // 按 message_ids 顺序返回
@@ -415,13 +415,13 @@ impl RedisMessageCache {
     /// 清除消息缓存
     pub async fn invalidate_message(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
         message_id: &str,
     ) -> Result<()> {
         let mut conn = self.get_connection().await?;
 
-        let message_key = Self::message_key(tenant_id, conversation_id, message_id);
+        let message_key = Self::message_key(app_id, conversation_id, message_id);
         let _: () = conn
             .del(&message_key)
             .await
@@ -431,12 +431,12 @@ impl RedisMessageCache {
     }
 
     /// 清除会话缓存
-    pub async fn invalidate_session(&self, tenant_id: &str, conversation_id: &str) -> Result<()> {
+    pub async fn invalidate_session(&self, app_id: &str, conversation_id: &str) -> Result<()> {
         let mut conn = self.get_connection().await?;
 
         // 使用 KEYS 命令查找所有相关的 key（注意：KEYS 在生产环境可能阻塞，但用于缓存失效场景可接受）
         // 更好的方案是维护一个会话 key 的 SET，但为了简化实现，这里使用 KEYS
-        let pattern = format!("cache:session:{tenant_id}:{conversation_id}:*");
+        let pattern = format!("cache:session:{app_id}:{conversation_id}:*");
         let keys: Vec<String> = conn
             .keys(&pattern)
             .await
@@ -455,7 +455,7 @@ impl RedisMessageCache {
         }
 
         // 同时清除消息缓存（使用消息 key 模式）
-        let msg_pattern = format!("cache:msg:{tenant_id}:{conversation_id}:*");
+        let msg_pattern = format!("cache:msg:{app_id}:{conversation_id}:*");
         let msg_keys: Vec<String> = conn
             .keys(&msg_pattern)
             .await
@@ -565,7 +565,7 @@ mod tests {
         );
         let err = tokio::time::timeout(
             limits.connect_budget() + std::time::Duration::from_secs(2),
-            cache.get_tail_messages_by_seq("tenant-a", "conv-a", 0, None, 10),
+            cache.get_tail_messages_by_seq("app-a", "conv-a", 0, None, 10),
         )
         .await
         .expect("the cache read must fail within the bound")
@@ -574,10 +574,10 @@ mod tests {
     }
 
     #[test]
-    fn tail_key_is_tenant_scoped() {
+    fn tail_key_is_app_scoped() {
         assert_eq!(
-            RedisMessageCache::tail_key("tenant-a", "conv-a"),
-            "cache:tail:tenant-a:conv-a"
+            RedisMessageCache::tail_key("app-a", "conv-a"),
+            "cache:tail:app-a:conv-a"
         );
     }
 }

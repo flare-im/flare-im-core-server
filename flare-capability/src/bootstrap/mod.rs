@@ -166,10 +166,10 @@ impl ApplicationBootstrap {
                 },
             );
         }
-        // 租户通知 outbox：至少一次发到通知通道，多副本并发时通道按版本去重。
-        if let Some(relay) = context.tenant_notice_relay.take() {
+        // 应用通知 outbox：至少一次发到通知通道，多副本并发时通道按版本去重。
+        if let Some(relay) = context.app_notice_relay.take() {
             runtime = runtime.add_spawn_with_shutdown(
-                "flare-capability-tenant-notice-relay",
+                "flare-capability-app-notice-relay",
                 move |shutdown| async move {
                     relay
                         .run(async {
@@ -211,9 +211,9 @@ impl ApplicationBootstrap {
         let extension_router = context.extension_router;
         let extension_verifier = context.extension_verifier;
         let plugin_resource_bridge = context.plugin_resource_bridge;
-        let tenant_projection = context.tenant_projection;
+        let app_projection = context.app_projection;
         let client_build_stats = context.client_build_stats;
-        let tenant_notice = context.tenant_notice;
+        let app_notice = context.app_notice;
         let realtime = context.realtime;
         let capability_admin = context.capability_admin;
         use flare_im_server_runtime::middleware::ContextLayer;
@@ -242,9 +242,9 @@ impl ApplicationBootstrap {
             ),
         );
 
-        let tenant_projection_service = tenant_projection.map(|server| {
+        let app_projection_service = app_projection.map(|server| {
             ContextLayer::new().allow_missing().layer(
-                flare_grpc_proto::control::tenant_projection_service_server::TenantProjectionServiceServer::new(
+                flare_grpc_proto::control::app_projection_service_server::AppProjectionServiceServer::new(
                     server,
                 ),
             )
@@ -259,7 +259,7 @@ impl ApplicationBootstrap {
         });
 
         info!(
-            tenant_projection = tenant_projection_service.is_some(),
+            app_projection = app_projection_service.is_some(),
             client_build_stats = client_build_stats_service.is_some(),
             "ExtensionPlugin (router) + CapabilityService registered"
         );
@@ -271,11 +271,11 @@ impl ApplicationBootstrap {
             .add_service(capability_admin_service)
             .add_optional_service(plugin_resource_bridge.map(|bridge| flare_grpc_proto::capability::plugin_host_bridge_service_server::PluginHostBridgeServiceServer::new(bridge)
                 .max_decoding_message_size(16384).max_encoding_message_size(66560)))
-            .add_optional_service(tenant_projection_service)
+            .add_optional_service(app_projection_service)
             .add_optional_service(client_build_stats_service)
             .add_service(
-                flare_grpc_proto::capability::tenant_notice_service_server::TenantNoticeServiceServer::new(
-                    tenant_notice,
+                flare_grpc_proto::capability::app_notice_service_server::AppNoticeServiceServer::new(
+                    app_notice,
                 ),
             )
             .add_service(
@@ -379,7 +379,7 @@ fn capability_config_from_env(
                 "config/services/flare-capability.toml",
             ))
         });
-    // The tenant notice channel lives next to the gateway kick channel `{namespace}:kick`.
+    // The app notice channel lives next to the gateway kick channel `{namespace}:kick`.
     let token_store = app_config.redis_profile("token_store");
     let notice_redis_url = std::env::var("FLARE_CORE_CAPABILITY_NOTICE_REDIS_URL")
         .ok()
@@ -387,14 +387,14 @@ fn capability_config_from_env(
         .filter(|value| !value.is_empty())
         .or_else(|| token_store.map(|profile| profile.url.clone()));
     let notice_publishers = crate::domain::aggregate::NoticePublishers::parse(
-        &std::env::var("FLARE_CORE_TENANT_NOTICE_PUBLISHERS").unwrap_or_default(),
+        &std::env::var("FLARE_CORE_APP_NOTICE_PUBLISHERS").unwrap_or_default(),
     )
     .map_err(|detail| {
         flare_im_server_runtime::error::FlareError::system(format!(
-            "invalid FLARE_CORE_TENANT_NOTICE_PUBLISHERS: {detail}"
+            "invalid FLARE_CORE_APP_NOTICE_PUBLISHERS: {detail}"
         ))
     })?;
-    let notice_channel = flare_im_core_service_kit::tenant_notice::notice_channel(
+    let notice_channel = flare_im_core_service_kit::app_notice::notice_channel(
         token_store
             .and_then(|profile| profile.namespace.as_deref())
             .unwrap_or("flare"),

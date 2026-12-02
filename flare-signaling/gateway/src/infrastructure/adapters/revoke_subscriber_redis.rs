@@ -1,4 +1,4 @@
-//! 撤销即断：订阅 redis kick 频道，按已认证 `(tenant,user,device?)` 关闭本节点连接。
+//! 撤销即断：订阅 redis kick 频道，按已认证 `(app,user,device?)` 关闭本节点连接。
 //!
 //! 频道 = `{namespace}:kick`，与 api-gateway 的 `RedisTokenStore::kick_channel` 一致。
 //! api-gateway `/api/v1/auth/revoke` 撤销用户令牌后 publish user_id 到该频道；
@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
-use flare_im_core_contracts::domain::tenant::is_valid_tenant_id;
+use flare_im_core_contracts::domain::app::is_valid_app_id;
 use flare_im_server_runtime::auth::KickSignal;
 use flare_im_transport::MessageParser;
 use flare_im_transport::protocol::{Reliability, builder, frame_with_system_command};
@@ -81,8 +81,8 @@ async fn run_subscriber(
                 continue;
             }
         };
-        if !is_valid_tenant_id(&signal.tenant_id) || signal.user_id.trim().is_empty() {
-            warn!("invalid tenant-scoped kick payload rejected");
+        if !is_valid_app_id(&signal.app_id) || signal.user_id.trim().is_empty() {
+            warn!("invalid app-scoped kick payload rejected");
             continue;
         }
         // 不等这个信号踢完：它的连接再慢，也不耽误后面的信号
@@ -221,7 +221,7 @@ impl Kicker {
     ) -> usize {
         let closed = self.close_matching(connection_manager, signal).await;
         if closed > 0 {
-            info!(tenant_id = %signal.tenant_id, user_id = %signal.user_id, reason = kick_reason(signal), closed, "revoked user: force-closed live connections on this node");
+            info!(app_id = %signal.app_id, user_id = %signal.user_id, reason = kick_reason(signal), closed, "revoked user: force-closed live connections on this node");
         }
         closed
     }
@@ -233,10 +233,10 @@ impl Kicker {
         signal: &KickSignal,
     ) -> usize {
         let reason = kick_reason(signal);
-        // 只取信号所属租户的连接；kick_matches 仍逐条核对租户、用户与设备
+        // 只取信号所属应用的连接；kick_matches 仍逐条核对应用、用户与设备
         let conn_ids = connection_manager
             .get_user_connections(&DeviceOwner::new(
-                Some(signal.tenant_id.as_str()),
+                Some(signal.app_id.as_str()),
                 signal.user_id.as_str(),
             ))
             .await;
@@ -250,7 +250,7 @@ impl Kicker {
                 &cid,
                 info.authenticated,
                 info.user_id.as_deref(),
-                info.metadata.get("tenant_id").map(String::as_str),
+                info.metadata.get("app_id").map(String::as_str),
                 info.device_info
                     .as_ref()
                     .map(|device| device.device_id.as_str()),
@@ -346,7 +346,7 @@ fn kick_matches(
     connection_id: &str,
     authenticated: bool,
     user_id: Option<&str>,
-    tenant_id: Option<&str>,
+    app_id: Option<&str>,
     device_id: Option<&str>,
 ) -> bool {
     authenticated
@@ -355,7 +355,7 @@ fn kick_matches(
             .as_deref()
             .is_none_or(|target| target == connection_id)
         && user_id == Some(signal.user_id.as_str())
-        && tenant_id == Some(signal.tenant_id.as_str())
+        && app_id == Some(signal.app_id.as_str())
         && signal
             .device_id
             .as_deref()
@@ -422,8 +422,8 @@ mod tests {
         .await
         .unwrap();
         let manager = Arc::new(flare_im_transport::server::connection::ConnectionRegistry::new());
-        let sent = authenticated(&manager, "physical-old", "tenant-a").await;
-        let new = authenticated(&manager, "physical-new", "tenant-a").await;
+        let sent = authenticated(&manager, "physical-old", "app-a").await;
+        let new = authenticated(&manager, "physical-new", "app-a").await;
         let dispatcher = KickDispatcher::new(manager.clone(), 2, Duration::from_millis(50));
         let task = Task(tokio::spawn(async move {
             let _ = run_subscriber(&url, "owned:kick", &dispatcher, "gateway-a").await;
@@ -446,7 +446,7 @@ mod tests {
         .unwrap();
         let id = uuid::Uuid::new_v4().to_string();
         let wrong = uuid::Uuid::new_v4().to_string();
-        let mut signal = tenant_kick("u1");
+        let mut signal = app_kick("u1");
         signal.connection_id = Some("physical-old".into());
         let mut payload = serde_json::to_value(&signal).unwrap();
         payload["command_id"] = wrong.clone().into();
@@ -488,9 +488,9 @@ mod tests {
     }
 
     #[test]
-    fn kick_never_crosses_tenant_or_device() {
+    fn kick_never_crosses_app_or_device() {
         let signal = KickSignal {
-            tenant_id: "a".into(),
+            app_id: "a".into(),
             user_id: "same".into(),
             device_id: Some("d1".into()),
             connection_id: None,
@@ -602,15 +602,15 @@ mod tests {
     async fn authenticated(
         manager: &flare_im_transport::server::connection::ConnectionRegistry,
         connection_id: &str,
-        tenant_id: &str,
+        app_id: &str,
     ) -> Arc<std::sync::Mutex<Vec<Vec<u8>>>> {
-        connected(manager, connection_id, tenant_id, "u1", Peer::Reads).await
+        connected(manager, connection_id, app_id, "u1", Peer::Reads).await
     }
 
     async fn connected(
         manager: &flare_im_transport::server::connection::ConnectionRegistry,
         connection_id: &str,
-        tenant_id: &str,
+        app_id: &str,
         user_id: &str,
         peer: Peer,
     ) -> Arc<std::sync::Mutex<Vec<Vec<u8>>>> {
@@ -635,7 +635,7 @@ mod tests {
                 flare_im_transport::CompressionAlgorithm::None,
                 flare_im_transport::EncryptionAlgorithm::None,
                 Some(user_id.into()),
-                Some(HashMap::from([("tenant_id".into(), tenant_id.into())])),
+                Some(HashMap::from([("app_id".into(), app_id.into())])),
             )
             .unwrap();
         ConnectionRegistryPort::set_connection_authenticated(
@@ -648,13 +648,13 @@ mod tests {
         sent
     }
 
-    fn tenant_kick(user_id: &str) -> KickSignal {
+    fn app_kick(user_id: &str) -> KickSignal {
         KickSignal {
-            tenant_id: "tenant-a".into(),
+            app_id: "app-a".into(),
             user_id: user_id.into(),
             device_id: None,
             connection_id: None,
-            reason: Some("TENANT_UNAVAILABLE".into()),
+            reason: Some("APP_UNAVAILABLE".into()),
         }
     }
 
@@ -678,18 +678,18 @@ mod tests {
         system.message
     }
 
-    /// 被踢的连接在关闭前收到带原因的 KICKED；别的租户的同名用户不受影响。
+    /// 被踢的连接在关闭前收到带原因的 KICKED；别的应用的同名用户不受影响。
     #[tokio::test]
     async fn kicked_connections_learn_the_reason_before_the_close() {
         let manager = flare_im_transport::server::connection::ConnectionRegistry::new();
-        let kicked = authenticated(&manager, "c-a", "tenant-a").await;
-        let spared = authenticated(&manager, "c-b", "tenant-b").await;
+        let kicked = authenticated(&manager, "c-a", "app-a").await;
+        let spared = authenticated(&manager, "c-b", "app-b").await;
         let signal = KickSignal {
-            tenant_id: "tenant-a".into(),
+            app_id: "app-a".into(),
             user_id: "u1".into(),
             device_id: None,
             connection_id: None,
-            reason: Some("TENANT_UNAVAILABLE".into()),
+            reason: Some("APP_UNAVAILABLE".into()),
         };
 
         let kicker = Kicker::new(KICKED_SEND_TIMEOUT);
@@ -697,7 +697,7 @@ mod tests {
 
         let frames = kicked.lock().unwrap().clone();
         assert_eq!(frames.len(), 1);
-        assert_eq!(kicked_message(&frames[0]), "TENANT_UNAVAILABLE");
+        assert_eq!(kicked_message(&frames[0]), "APP_UNAVAILABLE");
         assert!(
             manager.get_connection("c-a").is_none(),
             "kicked connection removed"
@@ -707,7 +707,7 @@ mod tests {
 
         // 旧发布方的信号不带原因：照样关，原因是通用的 KICKED。
         let legacy = KickSignal {
-            tenant_id: "tenant-b".into(),
+            app_id: "app-b".into(),
             reason: None,
             ..signal
         };
@@ -724,10 +724,10 @@ mod tests {
     #[tokio::test]
     async fn device_conflict_kicks_reach_the_old_device_as_session_ending() {
         let manager = flare_im_transport::server::connection::ConnectionRegistry::new();
-        let old_device = authenticated(&manager, "old-pc", "tenant-a").await;
-        let new_device = authenticated(&manager, "new-pc", "tenant-a").await;
+        let old_device = authenticated(&manager, "old-pc", "app-a").await;
+        let new_device = authenticated(&manager, "new-pc", "app-a").await;
         let signal = KickSignal {
-            tenant_id: "tenant-a".into(),
+            app_id: "app-a".into(),
             user_id: "u1".into(),
             device_id: None,
             connection_id: Some("old-pc".into()),
@@ -757,17 +757,17 @@ mod tests {
             connected(
                 &manager,
                 &format!("stuck-{i}"),
-                "tenant-a",
+                "app-a",
                 "u1",
                 Peer::Stuck,
             )
             .await;
         }
-        let reader = connected(&manager, "reader", "tenant-a", "u1", Peer::Reads).await;
+        let reader = connected(&manager, "reader", "app-a", "u1", Peer::Reads).await;
 
         let started = std::time::Instant::now();
         let closed = Kicker::new(TIMEOUT)
-            .close_matching(&manager, &tenant_kick("u1"))
+            .close_matching(&manager, &app_kick("u1"))
             .await;
         let elapsed = started.elapsed();
 
@@ -776,7 +776,7 @@ mod tests {
         assert!(elapsed < TIMEOUT * 3, "{elapsed:?}");
         assert_eq!(
             kicked_message(&reader.lock().unwrap()[0]),
-            "TENANT_UNAVAILABLE"
+            "APP_UNAVAILABLE"
         );
         for i in 0..4 {
             assert!(manager.get_connection(&format!("stuck-{i}")).is_none());
@@ -789,13 +789,13 @@ mod tests {
     async fn a_stuck_signal_does_not_hold_back_the_next_one() {
         const TIMEOUT: Duration = Duration::from_secs(2);
         let manager = Arc::new(flare_im_transport::server::connection::ConnectionRegistry::new());
-        connected(&manager, "stuck", "tenant-a", "slow-user", Peer::Stuck).await;
-        let reader = connected(&manager, "reader", "tenant-a", "u1", Peer::Reads).await;
+        connected(&manager, "stuck", "app-a", "slow-user", Peer::Stuck).await;
+        let reader = connected(&manager, "reader", "app-a", "u1", Peer::Reads).await;
         let dispatcher = KickDispatcher::new(manager.clone(), 8, TIMEOUT);
 
         let started = std::time::Instant::now();
-        let stuck = dispatcher.dispatch(tenant_kick("slow-user")).await;
-        let next = dispatcher.dispatch(tenant_kick("u1")).await;
+        let stuck = dispatcher.dispatch(app_kick("slow-user")).await;
+        let next = dispatcher.dispatch(app_kick("u1")).await;
         assert_eq!(next.await.unwrap(), 1);
         let elapsed = started.elapsed();
 
@@ -803,29 +803,29 @@ mod tests {
         assert!(!stuck.is_finished(), "the stuck kick is still waiting");
         assert_eq!(
             kicked_message(&reader.lock().unwrap()[0]),
-            "TENANT_UNAVAILABLE"
+            "APP_UNAVAILABLE"
         );
         assert!(manager.get_connection("reader").is_none());
         assert_eq!(stuck.await.unwrap(), 1, "the stuck peer is still closed");
         assert!(manager.get_connection("stuck").is_none());
     }
 
-    /// 并发到达的重复信号（如设备踢与租户踢同时命中）不会让同一条连接收到两次 KICKED。
+    /// 并发到达的重复信号（如设备踢与应用踢同时命中）不会让同一条连接收到两次 KICKED。
     #[tokio::test]
     async fn one_connection_is_kicked_once_by_concurrent_signals() {
         let manager = Arc::new(flare_im_transport::server::connection::ConnectionRegistry::new());
         let slow = connected(
             &manager,
             "slow",
-            "tenant-a",
+            "app-a",
             "u1",
             Peer::Slow(Duration::from_millis(200)),
         )
         .await;
         let dispatcher = KickDispatcher::new(manager.clone(), 8, KICKED_SEND_TIMEOUT);
 
-        let first = dispatcher.dispatch(tenant_kick("u1")).await;
-        let second = dispatcher.dispatch(tenant_kick("u1")).await;
+        let first = dispatcher.dispatch(app_kick("u1")).await;
+        let second = dispatcher.dispatch(app_kick("u1")).await;
         let closed = first.await.unwrap() + second.await.unwrap();
 
         assert_eq!(closed, 1);
@@ -837,12 +837,12 @@ mod tests {
     #[tokio::test]
     async fn dispatch_waits_for_a_free_slot() {
         let manager = Arc::new(flare_im_transport::server::connection::ConnectionRegistry::new());
-        connected(&manager, "stuck", "tenant-a", "slow-user", Peer::Stuck).await;
+        connected(&manager, "stuck", "app-a", "slow-user", Peer::Stuck).await;
         let dispatcher = KickDispatcher::new(manager.clone(), 1, Duration::from_millis(300));
 
-        let stuck = dispatcher.dispatch(tenant_kick("slow-user")).await;
+        let stuck = dispatcher.dispatch(app_kick("slow-user")).await;
         let started = std::time::Instant::now();
-        let next = dispatcher.dispatch(tenant_kick("nobody")).await;
+        let next = dispatcher.dispatch(app_kick("nobody")).await;
         assert!(started.elapsed() >= Duration::from_millis(200));
         assert!(stuck.is_finished());
         assert_eq!(next.await.unwrap(), 0);
@@ -854,24 +854,24 @@ mod tests {
     async fn a_closed_limiter_still_kicks_one_signal_at_a_time() {
         const TIMEOUT: Duration = Duration::from_millis(300);
         let manager = Arc::new(flare_im_transport::server::connection::ConnectionRegistry::new());
-        connected(&manager, "stuck", "tenant-a", "slow-user", Peer::Stuck).await;
-        let reader = connected(&manager, "reader", "tenant-a", "u1", Peer::Reads).await;
+        connected(&manager, "stuck", "app-a", "slow-user", Peer::Stuck).await;
+        let reader = connected(&manager, "reader", "app-a", "u1", Peer::Reads).await;
         let dispatcher = KickDispatcher::new(manager.clone(), 8, TIMEOUT);
         dispatcher.permits.close();
 
         let started = std::time::Instant::now();
-        let stuck = dispatcher.dispatch(tenant_kick("slow-user")).await;
+        let stuck = dispatcher.dispatch(app_kick("slow-user")).await;
         assert!(started.elapsed() >= TIMEOUT, "ran inline before returning");
         assert_eq!(stuck.await.unwrap(), 1);
         assert!(manager.get_connection("stuck").is_none());
 
         assert_eq!(
-            dispatcher.dispatch(tenant_kick("u1")).await.await.unwrap(),
+            dispatcher.dispatch(app_kick("u1")).await.await.unwrap(),
             1
         );
         assert_eq!(
             kicked_message(&reader.lock().unwrap()[0]),
-            "TENANT_UNAVAILABLE"
+            "APP_UNAVAILABLE"
         );
         assert!(manager.get_connection("reader").is_none());
     }

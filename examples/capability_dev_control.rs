@@ -1,7 +1,7 @@
 //! 本机开发用的控制面：让 `capability_link_preview` 在没有控制面的开源栈上走完整个生命周期。
 //!
 //! 核心的远程插件调用只认控制面下发、平台签名、带租约的插件授权投影
-//! （`TenantProjectionService.UpsertPlugins`）。
+//! （`AppProjectionService.UpsertPlugins`）。
 //! 商业部署里这件事由平台做；开源栈没有平台，本样例在本机扮演它：
 //!
 //! - `project`：签发并推送一份插件授权投影（可撤销、可设短租约）。
@@ -15,9 +15,9 @@
 //! 不回显。只用于开发与冒烟，见 `scripts/smoke_plugin_lifecycle.sh`。
 //!
 //! ```text
-//! capability_dev_control project  --capability URL --platform-key FILE --tenant T --version N
+//! capability_dev_control project  --capability URL --platform-key FILE --app T --version N
 //!                                 --manifest FILE [--lease-secs S] [--revoked]
-//! capability_dev_control dispatch --capability URL --cell-key FILE --tenant T --user U
+//! capability_dev_control dispatch --capability URL --cell-key FILE --app T --user U
 //!                                 --operation OP --payload JSON
 //! ```
 //!
@@ -28,9 +28,9 @@ use std::collections::{BTreeSet, HashMap};
 use flare_grpc_proto::capability::DispatchCapabilityRequest;
 use flare_grpc_proto::capability::capability_service_client::CapabilityServiceClient;
 use flare_grpc_proto::control::PluginsProjectionUpsert;
-use flare_grpc_proto::control::tenant_projection_service_client::TenantProjectionServiceClient;
+use flare_grpc_proto::control::app_projection_service_client::AppProjectionServiceClient;
 use flare_im_core_capability_core::plugin::PluginManifest;
-use flare_im_core_capability_core::plugin::authorization::TenantPluginGrant;
+use flare_im_core_capability_core::plugin::authorization::AppPluginGrant;
 use flare_im_core_capability_core::plugin::runtime::{
     MAX_PROJECTION_LEASE_MS, PluginProjection, ProjectedLifecycle, ProjectedPlugin, digest_bytes,
 };
@@ -132,7 +132,7 @@ fn print_refusal(status: &tonic::Status) {
 
 /// 投影里这一个插件的部署与授权条件。
 struct Projection<'a> {
-    tenant: &'a str,
+    app: &'a str,
     version: u64,
     lease_ms: i64,
     revoked: bool,
@@ -146,7 +146,7 @@ fn snapshot(
     now: i64,
 ) -> Result<PluginProjection> {
     let Projection {
-        tenant,
+        app,
         version,
         lease_ms,
         revoked,
@@ -155,15 +155,15 @@ fn snapshot(
     let digest = digest_bytes(manifest_json.as_bytes());
     let snapshot = PluginProjection {
         organization_id: None, // This local Core-only control has no organization directory.
-        tenant_id: tenant.to_owned(),
+        app_id: app.to_owned(),
         version,
         issued_at_ms: now,
         valid_until_ms: now + lease_ms,
         plugins: vec![ProjectedPlugin {
-            grant: TenantPluginGrant {
+            grant: AppPluginGrant {
                 grant_id: format!("dev-{}", manifest.plugin_id),
                 revision: version,
-                tenant_id: tenant.to_owned(),
+                app_id: app.to_owned(),
                 plugin_id: manifest.plugin_id.clone(),
                 plugin_version: manifest.version.clone(),
                 manifest_digest: digest,
@@ -193,7 +193,7 @@ fn snapshot(
 }
 
 async fn project(options: &Options) -> Result<()> {
-    let tenant = options.get("tenant")?;
+    let app = options.get("app")?;
     let version: u64 = options.get("version")?.parse()?;
     let lease_ms = match options.0.get("lease-secs") {
         Some(_) => options.get("lease-secs")?.parse::<i64>()? * 1000,
@@ -204,7 +204,7 @@ async fn project(options: &Options) -> Result<()> {
         .map_err(|e| format!("reading {manifest_path}: {e}"))?;
     let snapshot = snapshot(
         &Projection {
-            tenant,
+            app,
             version,
             lease_ms,
             revoked: options.flag("revoked"),
@@ -214,12 +214,12 @@ async fn project(options: &Options) -> Result<()> {
     )?;
     let assertion = platform_signer(options.get("platform-key")?)?.generate_with_ed25519(
         PROJECTION_WORKER,
-        Some(tenant),
+        Some(app),
         CONTROL_USE,
         PROJECTION_AUDIENCE,
     )?;
     let mut request = Request::new(PluginsProjectionUpsert {
-        app_id: tenant.to_owned(),
+        app_id: app.to_owned(),
         version,
         snapshot_json: serde_json::to_vec(&snapshot)?,
     });
@@ -227,7 +227,7 @@ async fn project(options: &Options) -> Result<()> {
         .metadata_mut()
         .insert("authorization", format!("Bearer {assertion}").parse()?);
     let mut client =
-        TenantProjectionServiceClient::connect(options.get("capability")?.to_owned()).await?;
+        AppProjectionServiceClient::connect(options.get("capability")?.to_owned()).await?;
     match client.upsert_plugins(request).await {
         Ok(ack) => {
             let ack = ack.into_inner();
@@ -244,20 +244,20 @@ async fn project(options: &Options) -> Result<()> {
 // ---- dispatch / list -----------------------------------------------------------
 
 /// 以终端用户身份调用：与网关验过用户令牌后签的 `x-flare-ctx` 相同（actor_type=user），
-/// 上下文的租户、用户、请求号与请求体一致。
+/// 上下文的应用、用户、请求号与请求体一致。
 async fn dispatch(options: &Options) -> Result<()> {
-    let tenant = options.get("tenant")?;
+    let app = options.get("app")?;
     let user = options.get("user")?;
     let request_id = request_id();
     let context = cell_signer(options.get("cell-key")?)?.sign(&SignedContextIdentity::new(
         SignedActorType::User,
         user,
-        tenant,
+        app,
         &request_id,
     ))?;
     let mut request = Request::new(DispatchCapabilityRequest {
         capability_id: options.get("operation")?.to_owned(),
-        tenant_id: tenant.to_owned(),
+        app_id: app.to_owned(),
         user_id: user.to_owned(),
         payload_json: options.get("payload")?.to_owned(),
         request_id,
@@ -290,7 +290,7 @@ mod tests {
 
     fn projection(version: u64, lease_ms: i64, revoked: bool) -> Projection<'static> {
         Projection {
-            tenant: "app-a",
+            app: "app-a",
             version,
             lease_ms,
             revoked,
@@ -329,12 +329,12 @@ mod tests {
     #[test]
     fn options_take_values_and_flags() {
         let options = Options::parse(
-            ["--tenant", "app-a", "--revoked", "--version", "2"]
+            ["--app", "app-a", "--revoked", "--version", "2"]
                 .into_iter()
                 .map(String::from),
         )
         .unwrap();
-        assert_eq!(options.get("tenant").unwrap(), "app-a");
+        assert_eq!(options.get("app").unwrap(), "app-a");
         assert_eq!(options.get("version").unwrap(), "2");
         assert!(options.flag("revoked"));
         assert!(options.get("revoked").is_err());

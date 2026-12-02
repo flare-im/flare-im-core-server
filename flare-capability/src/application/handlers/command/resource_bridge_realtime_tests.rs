@@ -44,7 +44,7 @@ fn realtime_manifest() -> String {
 }
 
 fn snapshot() -> PluginRuntimeSnapshot {
-    use flare_im_core_capability_core::plugin::authorization::TenantPluginGrant;
+    use flare_im_core_capability_core::plugin::authorization::AppPluginGrant;
     use flare_im_core_capability_core::plugin::manifest::PluginManifest;
     use flare_im_core_capability_core::plugin::runtime::*;
     let raw = realtime_manifest();
@@ -53,16 +53,16 @@ fn snapshot() -> PluginRuntimeSnapshot {
     let now = chrono::Utc::now().timestamp_millis();
     PluginRuntimeSnapshot {
         organization_id: Some("org-1".into()),
-        tenant_id: "app-a".into(),
+        app_id: "app-a".into(),
         version: 3,
         issued_at_ms: now,
         valid_until_ms: now + 300_000,
         plugins: vec![
             ResolvedPlugin::new(
-                TenantPluginGrant {
+                AppPluginGrant {
                     grant_id: "g-poll".into(),
                     revision: 4,
-                    tenant_id: "app-a".into(),
+                    app_id: "app-a".into(),
                     plugin_id: "example.poll".into(),
                     plugin_version: manifest.version.clone(),
                     manifest_digest: digest.clone(),
@@ -106,10 +106,10 @@ struct Projection(Mutex<PluginRuntimeSnapshot>);
 impl PluginAuthorizationReader for Projection {
     async fn plugin_snapshot(
         &self,
-        tenant: &str,
+        app: &str,
     ) -> flare_im_server_runtime::error::Result<Option<Arc<PluginRuntimeSnapshot>>> {
         Ok(Some(self.0.lock().unwrap().clone())
-            .filter(|s| s.tenant_id == tenant)
+            .filter(|s| s.app_id == app)
             .map(Arc::new))
     }
 }
@@ -122,18 +122,18 @@ impl ResourceCallBudget for Budget {
     }
 }
 
-/// Conversation `2-group` of tenant `app-a` has members `u1`, `u2` and `u3`; every lookup is
+/// Conversation `2-group` of app `app-a` has members `u1`, `u2` and `u3`; every lookup is
 /// recorded with the identity it ran as.
 #[derive(Default)]
 struct Members {
     /// `(user, conversation)` of the reads made as the ticket's user.
     user_reads: Mutex<Vec<(String, String)>>,
-    /// `(tenant, conversation)` of the reads made as Capability for a tenant.
-    tenant_reads: Mutex<Vec<(String, String)>>,
+    /// `(app, conversation)` of the reads made as Capability for an app.
+    app_reads: Mutex<Vec<(String, String)>>,
 }
 impl Members {
-    fn of(tenant: &str, conversation: &str) -> BTreeSet<String> {
-        if tenant == "app-a" && conversation == "2-group" {
+    fn of(app: &str, conversation: &str) -> BTreeSet<String> {
+        if app == "app-a" && conversation == "2-group" {
             ["u1", "u2", "u3"].map(String::from).into()
         } else {
             BTreeSet::new()
@@ -150,7 +150,7 @@ impl ResourceAccessBackend for Members {
             .lock()
             .unwrap()
             .push((actor.user_id.clone(), actor.conversation_id.clone()));
-        let members = Self::of(&actor.tenant_id, &actor.conversation_id);
+        let members = Self::of(&actor.app_id, &actor.conversation_id);
         if !members.contains(&actor.user_id) {
             return Err(CapabilityError::PolicyDenied("not a member".into()));
         }
@@ -161,18 +161,18 @@ impl ResourceAccessBackend for Members {
             .unwrap(),
         )
     }
-    async fn tenant_members(
+    async fn app_members(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
         _: &str,
         user_ids: &[String],
     ) -> Result<BTreeSet<String>> {
-        self.tenant_reads
+        self.app_reads
             .lock()
             .unwrap()
-            .push((tenant_id.into(), conversation_id.into()));
-        let members = Self::of(tenant_id, conversation_id);
+            .push((app_id.into(), conversation_id.into()));
+        let members = Self::of(app_id, conversation_id);
         Ok(user_ids
             .iter()
             .filter(|id| members.contains(*id))
@@ -281,7 +281,7 @@ fn user_ticket(f: &Fixture, operation: &str, conversation: &str) -> String {
     f.call_signer
         .sign(
             &PluginCallClaims {
-                tenant_id: "app-a".into(),
+                app_id: "app-a".into(),
                 plugin_id: "example.poll".into(),
                 plugin_version,
                 manifest_digest,
@@ -306,7 +306,7 @@ fn runtime_token(f: &Fixture, bytes: &[u8], capability: HostCapability) -> Strin
     f.runtime_signer
         .sign(
             &PluginRuntimeClaims {
-                tenant_id: "app-a".into(),
+                app_id: "app-a".into(),
                 plugin_id: "example.poll".into(),
                 plugin_version,
                 manifest_digest,
@@ -347,7 +347,7 @@ async fn a_user_ticket_delivers_to_members_of_its_conversation_and_skips_the_res
     let packets = f.deliveries.taken();
     assert_eq!(packets.len(), 1);
     let packet = &packets[0];
-    assert_eq!(packet.tenant_id, "app-a");
+    assert_eq!(packet.app_id, "app-a");
     assert_eq!(packet.plugin_id, "example.poll");
     assert_eq!(packet.conversation_id, "2-group");
     assert_eq!(packet.user_ids, vec!["u2", "u3"]);
@@ -363,7 +363,7 @@ async fn a_user_ticket_delivers_to_members_of_its_conversation_and_skips_the_res
         *f.members.user_reads.lock().unwrap(),
         vec![("u1".to_string(), "2-group".to_string())]
     );
-    assert!(f.members.tenant_reads.lock().unwrap().is_empty());
+    assert!(f.members.app_reads.lock().unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -414,7 +414,7 @@ async fn a_staff_ticket_cannot_deliver() {
         .sign_staff(
             &PluginStaffCallClaims {
                 scope: Default::default(),
-                tenant_id: "app-a".into(),
+                app_id: "app-a".into(),
                 plugin_id: "example.poll".into(),
                 plugin_version,
                 manifest_digest,
@@ -444,7 +444,7 @@ async fn a_staff_ticket_cannot_deliver() {
 }
 
 #[tokio::test]
-async fn the_runtime_credential_delivers_into_any_conversation_of_its_tenant() {
+async fn the_runtime_credential_delivers_into_any_conversation_of_its_app() {
     let f = fixture_with(true);
     let bytes = body("2-group", &["u1", "u3", "u7"]);
     let runtime = runtime_token(&f, &bytes, HostCapability::RealtimeDeliver);
@@ -461,9 +461,9 @@ async fn the_runtime_credential_delivers_into_any_conversation_of_its_tenant() {
     assert_eq!(view["delivered"], 2);
     assert_eq!(view["skipped"], json!(["u7"]));
     assert_eq!(f.deliveries.taken()[0].user_ids, vec!["u1", "u3"]);
-    // Read as Capability for the credential's tenant, not as a user.
+    // Read as Capability for the credential's app, not as a user.
     assert_eq!(
-        *f.members.tenant_reads.lock().unwrap(),
+        *f.members.app_reads.lock().unwrap(),
         vec![("app-a".to_string(), "2-group".to_string())]
     );
     assert!(f.members.user_reads.lock().unwrap().is_empty());

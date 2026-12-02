@@ -61,11 +61,11 @@ use flare_im_core_service_kit::clients::AdminGrpcClients;
         ops_handler::list_user_push_traces,
         ops_handler::kick_user,
         ops_handler::kick_device,
-        ops_handler::kick_tenant,
-        ops_handler::get_tenant_runtime,
+        ops_handler::kick_app,
+        ops_handler::get_app_runtime,
         ops_handler::list_capability_catalog,
-        ops_handler::list_tenant_capabilities,
-        ops_handler::set_tenant_capability_switch,
+        ops_handler::list_app_capabilities,
+        ops_handler::set_app_capability_switch,
         ops_handler::list_plugins,
         hooks_handler::list_hooks,
         hooks_handler::create_hook,
@@ -185,14 +185,14 @@ use flare_im_core_service_kit::clients::AdminGrpcClients;
             crate::interface::http::convert::admin_ops::AdminPushTracesHttp,
             crate::interface::http::convert::admin_ops::AdminUserKickHttp,
             crate::interface::http::convert::admin_ops::AdminDeviceKickHttp,
-            crate::interface::http::convert::admin_ops::AdminTenantKickHttp,
-            crate::interface::http::convert::admin_ops::AdminTenantQuotaHttp,
-            crate::interface::http::convert::admin_ops::AdminTenantRuntimeHttp,
+            crate::interface::http::convert::admin_ops::AdminAppKickHttp,
+            crate::interface::http::convert::admin_ops::AdminAppQuotaHttp,
+            crate::interface::http::convert::admin_ops::AdminAppRuntimeHttp,
             crate::interface::http::convert::admin_ops::AdminCapabilitySwitchHttp,
-            crate::interface::http::convert::admin_ops::AdminTenantCapabilitiesHttp,
+            crate::interface::http::convert::admin_ops::AdminAppCapabilitiesHttp,
             crate::interface::http::convert::admin_ops::AdminCapabilityDescriptorHttp,
             crate::interface::http::convert::admin_ops::AdminCapabilityCatalogHttp,
-            crate::interface::http::convert::admin_ops::AdminTenantCapabilitySwitchHttpRequest,
+            crate::interface::http::convert::admin_ops::AdminAppCapabilitySwitchHttpRequest,
             crate::interface::http::convert::admin_ops::AdminCapabilitySwitchUpdateHttp,
             crate::interface::http::convert::admin_ops::AdminPluginHttp,
             crate::interface::http::convert::admin_ops::AdminPluginsHttp,
@@ -377,7 +377,7 @@ fn api_docs_router() -> Router {
         )
 }
 
-/// `capability` 为 `None` 时（下游被显式关闭），租户运行时、能力目录与开关、插件、Hook 治理
+/// `capability` 为 `None` 时（下游被显式关闭），应用运行时、能力目录与开关、插件、Hook 治理
 /// 的路由回 503。Staff 验签器与审计观察由调用方以 `Extension` 挂在外层；不持员工签名私钥。
 pub fn create_admin_router(
     clients: Arc<AdminGrpcClients>,
@@ -436,7 +436,7 @@ fn media_admin_routes(router: Router) -> Router {
         )
 }
 
-/// Gateway, message, conversation, user, tenant and capability routes.
+/// Gateway, message, conversation, user, app and capability routes.
 fn ops_admin_routes(router: Router) -> Router {
     router
         .route("/auth/check", get(admin_handler::admin_auth_check))
@@ -491,19 +491,19 @@ fn ops_admin_routes(router: Router) -> Router {
             "/users/{user_id}/devices/{device_id}/kick",
             post(ops_handler::kick_device),
         )
-        .route("/tenant/kick-all", post(ops_handler::kick_tenant))
-        .route("/tenant/runtime", get(ops_handler::get_tenant_runtime))
+        .route("/app/kick-all", post(ops_handler::kick_app))
+        .route("/app/runtime", get(ops_handler::get_app_runtime))
         .route(
             "/capabilities/catalog",
             get(ops_handler::list_capability_catalog),
         )
         .route(
-            "/capabilities/tenant",
-            get(ops_handler::list_tenant_capabilities),
+            "/capabilities/app",
+            get(ops_handler::list_app_capabilities),
         )
         .route(
-            "/capabilities/tenant/{capability_id}",
-            put(ops_handler::set_tenant_capability_switch),
+            "/capabilities/app/{capability_id}",
+            put(ops_handler::set_app_capability_switch),
         )
         .route("/plugins", get(ops_handler::list_plugins))
 }

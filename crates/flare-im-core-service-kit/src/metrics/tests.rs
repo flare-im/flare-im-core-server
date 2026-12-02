@@ -208,7 +208,7 @@ fn enabled_metrics_section_without_port_or_with_bad_address_fails() {
 fn exported_build_series_drop_builds_that_fall_out_of_the_list() {
     let gauge = IntGaugeVec::new(
         Opts::new("test_connections_by_build", "test"),
-        &["tenant_id", "platform", "app_build"],
+        &["app_id", "platform", "app_build"],
     )
     .unwrap();
     let mut exported = HashMap::new();
@@ -253,13 +253,13 @@ fn exported_build_series_drop_builds_that_fall_out_of_the_list() {
 }
 
 #[test]
-fn connection_builds_are_queryable_by_tenant() {
+fn connection_builds_are_queryable_by_app() {
     let metrics = AccessGatewayMetrics::new();
-    metrics.connection_build_opened("tenant-q", "ios", 300);
-    metrics.connection_build_opened("tenant-q", "ios", 300);
-    metrics.connection_build_opened("tenant-q", "tauri", 12);
-    metrics.connection_build_closed("tenant-q", "ios", 300);
-    let distribution = metrics.connection_build_distribution("tenant-q");
+    metrics.connection_build_opened("app-q", "ios", 300);
+    metrics.connection_build_opened("app-q", "ios", 300);
+    metrics.connection_build_opened("app-q", "tauri", 12);
+    metrics.connection_build_closed("app-q", "ios", 300);
+    let distribution = metrics.connection_build_distribution("app-q");
     assert_eq!(distribution.len(), 2);
     assert_eq!(distribution[0].platform, "ios");
     assert_eq!(distribution[0].distribution.builds, vec![(300, 1)]);
@@ -333,11 +333,11 @@ fn device_handoff_metrics_count_by_cause_and_track_the_immediate_handoff_gauge()
 }
 
 #[test]
-fn tenant_label_switch_aggregates_tenants() {
-    set_tenant_labels(false);
-    assert_eq!(tenant_label("tenant-a"), AGGREGATED_TENANT_LABEL);
-    set_tenant_labels(true);
-    assert_eq!(tenant_label("tenant-a"), "tenant-a");
+fn app_label_switch_aggregates_apps() {
+    set_app_labels(false);
+    assert_eq!(app_label("app-a"), AGGREGATED_APP_LABEL);
+    set_app_labels(true);
+    assert_eq!(app_label("app-a"), "app-a");
 }
 
 #[tokio::test]

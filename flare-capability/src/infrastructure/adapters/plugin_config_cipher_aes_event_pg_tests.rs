@@ -141,21 +141,21 @@ async fn event_activation_secret_record_delivery_keeps_the_accepted_backlog() {
     use crate::domain::read_repo::PluginAuthorizationReader;
     use crate::infrastructure::postgres_read::plugin_authorization::PostgresPluginAuthorization;
     use flare_im_core_capability_core::plugin::{
-        authorization::TenantPluginGrant,
+        authorization::AppPluginGrant,
         runtime::{PluginProjection, ProjectedLifecycle, ProjectedPlugin},
     };
     let projection = PluginProjection {
-        tenant_id: "app".into(),
+        app_id: "app".into(),
         organization_id: Some("org".into()),
         version: 1,
         issued_at_ms: now,
         valid_until_ms: now + 60000,
         bindings: vec![],
         plugins: vec![ProjectedPlugin {
-            grant: TenantPluginGrant {
+            grant: AppPluginGrant {
                 grant_id: "grant".into(),
                 revision: 1,
-                tenant_id: "app".into(),
+                app_id: "app".into(),
                 plugin_id: "observer".into(),
                 plugin_version: "1.0.0".into(),
                 manifest_digest: digest,

@@ -7,16 +7,16 @@ The stub curl is a tiny fake of Core's Edge routes: token issuance needs the app
 credential, and every other Core call carries a token Core issued.
 
 Main guarantees asserted:
-  * the HTTP mode never sends identity headers (x-tenant-id, x-user-id,
+  * the HTTP mode never sends identity headers (x-app-id, x-user-id,
     x-flare-ctx, x-actor-*) and no gRPC client or host psql is ever invoked;
   * tokens and the app secret never appear in any child's argv or in the output;
   * only Core routes are called (no business API);
-  * the default tenant and malformed tenants are refused before any request;
+  * the default app and malformed apps are refused before any request;
   * the persistence check is a read-only SELECT executed inside the container;
   * --mode grpc only execs flare-smoke-grpc, handing it non-secret values and
     the paths of two private (600) files; it refuses missing or open key and
     password files, HTTP-mode settings, the legacy unsigned settings and the
-    default tenant before the client starts, and needs neither python3 nor curl.
+    default app before the client starts, and needs neither python3 nor curl.
 
 When a built flare-smoke-grpc is available ($FLARE_SMOKE_GRPC_BIN, or
 target/debug/flare-smoke-grpc of this workspace), the gRPC-mode dry run is
@@ -40,12 +40,12 @@ import unittest
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parent / "smoke_message_flow.sh"
-TENANT = "e2e-" + "0123456789abcdef0123"
+APP = "e2e-" + "0123456789abcdef0123"
 APP_ID = "smoke-app"
 APP_SECRET = "Smoke-Fixture-App-Secret-0"
 BASE_URL = "https://edge.smoke.test:18443"
 PG_CONTAINER = "flare-p0e2e-postgres-1"
-FORBIDDEN_HEADER = re.compile(r"^\s*x-(tenant-id|user-id|flare-ctx|actor-[a-z-]+)\s*:", re.I)
+FORBIDDEN_HEADER = re.compile(r"^\s*x-(app-id|user-id|flare-ctx|actor-[a-z-]+)\s*:", re.I)
 CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 
 USERS = {"a": "10001", "b": "10002"}
@@ -130,13 +130,13 @@ if path == core + "/auth/tokens" and rec["method"] == "POST":
     uid = users["a"] if body.get("userId", "").startswith("smoke-a-") else users["b"]
     if header("x-app-id") != os.environ["FAKE_APP_ID"] or header("x-app-secret") != os.environ["FAKE_APP_SECRET"]:
         status, payload = err(403, 403, "FORBIDDEN", "unknown app credential")
-    elif body.get("tenantId") != os.environ["FAKE_TENANT"]:
-        status, payload = err(403, 403, "FORBIDDEN", "tenantId does not match app credential")
+    elif body.get("appId") != os.environ["FAKE_APP"]:
+        status, payload = err(403, 403, "FORBIDDEN", "appId does not match app credential")
     elif fail == "issue":
         status, payload = err(401, 401, "INVALID_CREDENTIALS", "rejected " + tokens["im:" + uid])
     else:
         status, payload = ok({"token": tokens["im:" + uid], "expiresAt": 1900000000, "userId": uid,
-                              "tenantId": body["tenantId"], "refreshToken": "refresh-secret-value-a"})
+                              "appId": body["appId"], "refreshToken": "refresh-secret-value-a"})
 elif path == core + "/messages/send" and rec["method"] == "POST":
     if who("im") != users["a"]:
         status, payload = err(401, 401, "UNAUTHORIZED", "IM token required")
@@ -248,13 +248,13 @@ class SmokeMessageFlowTests(unittest.TestCase):
             "LC_ALL": "C",
             "SMOKE_BASE_URL": BASE_URL,
             "SMOKE_CA_FILE": str(self.ca_file),
-            "SMOKE_TENANT_ID": TENANT,
+            "SMOKE_APP_ID": APP,
             "SMOKE_APP_ID": APP_ID,
             "SMOKE_APP_SECRET_FILE": str(self.secret_file),
             "SMOKE_PG_CONTAINER": PG_CONTAINER,
             "SMOKE_TIMEOUT_SECONDS": "2",
             "FAKE_LOG_DIR": str(log_dir),
-            "FAKE_TENANT": TENANT,
+            "FAKE_APP": APP,
             "FAKE_APP_ID": APP_ID,
             "FAKE_APP_SECRET": APP_SECRET,
             "FAKE_USERS": json.dumps(USERS),
@@ -277,7 +277,7 @@ class SmokeMessageFlowTests(unittest.TestCase):
             for header in rec["headers"]:
                 self.assertIsNone(FORBIDDEN_HEADER.match(header), f"unsigned identity header sent: {header}")
             if rec["body"]:
-                self.assertNotRegex(rec["body"], r"(?i)x-(tenant-id|user-id|flare-ctx)")
+                self.assertNotRegex(rec["body"], r"(?i)x-(app-id|user-id|flare-ctx)")
 
     def assert_no_secret_leak(self, run):
         exposed = [run.output]
@@ -301,7 +301,7 @@ class SmokeMessageFlowTests(unittest.TestCase):
         self.assertEqual(report["readback_sender_max_seq"], "7")
         self.assertEqual(report["messages_row_count"], "1")
         self.assertEqual(report["ledger_write_state"], "ack_published")
-        self.assertEqual(report["tenant_id"], TENANT)
+        self.assertEqual(report["app_id"], APP)
 
         urls = [(rec["method"], rec["url"]) for rec in run.curl]
         self.assertIn(("POST", f"{BASE_URL}/api/api/v1/messages/send"), urls)
@@ -325,7 +325,7 @@ class SmokeMessageFlowTests(unittest.TestCase):
             if rec["url"].endswith("/auth/tokens"):
                 self.assertFalse(any(h.lower().startswith("authorization:") for h in rec["headers"]))
                 self.assertIn(f"x-app-id: {APP_ID}", rec["headers"])
-                self.assertEqual(json.loads(rec["body"])["tenantId"], TENANT)
+                self.assertEqual(json.loads(rec["body"])["appId"], APP)
             else:
                 self.assertFalse(any(h.lower().startswith("x-app-") for h in rec["headers"]), rec["url"])
         self.assert_no_unsigned_identity(run)
@@ -342,7 +342,7 @@ class SmokeMessageFlowTests(unittest.TestCase):
         self.assertIn("PGOPTIONS=-c default_transaction_read_only=on", argv)
         self.assertIn(PG_CONTAINER, argv)
         self.assertIn("flare_core", argv)
-        self.assertIn(TENANT, argv)
+        self.assertIn(APP, argv)
         statements = [s.strip() for s in call["stdin"].split(";") if s.strip()]
         self.assertEqual(statements[0], "BEGIN TRANSACTION READ ONLY")
         self.assertEqual(statements[-1], "COMMIT")
@@ -412,7 +412,7 @@ class SmokeMessageFlowTests(unittest.TestCase):
         text = re.sub(r"(?s)cat <<'USAGE'\n.*?\nUSAGE\n", "", SCRIPT.read_text())
         code = "\n".join(line for line in text.splitlines()
                          if not line.lstrip().startswith("#"))
-        self.assertNotRegex(code, r"(?i)x-(tenant-id|user-id|flare-ctx|actor-)")
+        self.assertNotRegex(code, r"(?i)x-(app-id|user-id|flare-ctx|actor-)")
         self.assertNotRegex(code, r"\bgrpcurl\b")
         self.assertNotIn("-plaintext", code)
         self.assertNotRegex(code, r"(?m)^\s*\"?\$psql_bin")
@@ -426,14 +426,14 @@ class SmokeMessageFlowTests(unittest.TestCase):
         self.assertEqual(run.containers, [])
         self.assertEqual(run.forbidden, [])
 
-    def test_default_or_malformed_tenant_is_refused(self):
-        for tenant in ("0", "default", "", "e2e-old", "e2e-0123456789ABCDEF0123", "e2e-';select 1;--",
-                       "tenant-0123456789abcdef0123"):
-            with self.subTest(tenant=tenant):
-                run = self.run_smoke({"SMOKE_TENANT_ID": tenant})
-                self.assert_refused_before_network(run, "SMOKE_TENANT_ID must be an isolated fixture tenant")
-        run = self.run_smoke(drop=("SMOKE_TENANT_ID",))
-        self.assert_refused_before_network(run, "SMOKE_TENANT_ID must be an isolated fixture tenant")
+    def test_default_or_malformed_app_is_refused(self):
+        for app in ("0", "default", "", "e2e-old", "e2e-0123456789ABCDEF0123", "e2e-';select 1;--",
+                       "app-0123456789abcdef0123"):
+            with self.subTest(app=app):
+                run = self.run_smoke({"SMOKE_APP_ID": app})
+                self.assert_refused_before_network(run, "SMOKE_APP_ID must be an isolated fixture app")
+        run = self.run_smoke(drop=("SMOKE_APP_ID",))
+        self.assert_refused_before_network(run, "SMOKE_APP_ID must be an isolated fixture app")
 
     def test_unsafe_origins_are_refused(self):
         cases = {
@@ -586,7 +586,7 @@ class GrpcHarness(unittest.TestCase):
             "HOME": str(self.tmp),
             "TMPDIR": str(self.tmp),
             "LC_ALL": "C",
-            "SMOKE_TENANT_ID": TENANT,
+            "SMOKE_APP_ID": APP,
             "SMOKE_GRPC_INGEST_ENDPOINT": "http://core:50182",
             "SMOKE_GRPC_SENDER_ID": GRPC_SENDER,
             "SMOKE_GRPC_RECIPIENT_ID": GRPC_RECIPIENT,
@@ -634,7 +634,7 @@ class GrpcModeTests(GrpcHarness):
         options = dict(zip(argv[::2], argv[1::2]))
         self.assertEqual(options, {
             "--ingest-endpoint": "http://core:50182",
-            "--tenant-id": TENANT,
+            "--app-id": APP,
             "--sender-id": GRPC_SENDER,
             "--recipient-id": GRPC_RECIPIENT,
             "--signing-key-file": str(self.key_file),
@@ -695,15 +695,15 @@ class GrpcModeTests(GrpcHarness):
         self.assert_refused(self.run_grpc({"SMOKE_GRPC_SIGNING_KEY_FILE": str(self.tmp)}),
                             "not a readable regular file")
 
-    def test_required_settings_and_tenant_are_enforced(self):
+    def test_required_settings_and_app_are_enforced(self):
         for name in ("SMOKE_GRPC_INGEST_ENDPOINT", "SMOKE_GRPC_SENDER_ID", "SMOKE_GRPC_RECIPIENT_ID",
                      "SMOKE_GRPC_DB_HOST", "SMOKE_GRPC_DB_USER"):
             with self.subTest(name=name):
                 self.assert_refused(self.run_grpc(drop=(name,)), f"{name} is required")
-        for tenant in ("0", "default", "", "e2e-0123456789ABCDEF0123"):
-            with self.subTest(tenant=tenant):
-                self.assert_refused(self.run_grpc({"SMOKE_TENANT_ID": tenant}),
-                                    "isolated fixture tenant")
+        for app in ("0", "default", "", "e2e-0123456789ABCDEF0123"):
+            with self.subTest(app=app):
+                self.assert_refused(self.run_grpc({"SMOKE_APP_ID": app}),
+                                    "isolated fixture app")
         self.assert_refused(self.run_grpc({"SMOKE_TIMEOUT_SECONDS": "901"}), "between 1 and 900")
         self.assert_refused(self.run_grpc({"SMOKE_GRPC_CLIENT": str(self.tmp / "absent")}),
                             "not an executable file")

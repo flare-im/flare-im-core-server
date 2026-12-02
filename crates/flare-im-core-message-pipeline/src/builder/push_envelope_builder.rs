@@ -14,7 +14,7 @@
 //!
 //! let envelope = PushEnvelopeBuilder::ack()
 //!     .envelope_id("env-123")
-//!     .tenant_id("tenant-1")
+//!     .app_id("app-1")
 //!     .trace_id("trace-123")
 //!     .target_users(vec!["user-1".to_string(), "user-2".to_string()])
 //!     .ack_payload(AckPayload {
@@ -38,7 +38,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 /// 推送信封构建器
 pub struct PushEnvelopeBuilder {
     envelope_id: Option<String>,
-    tenant_id: Option<String>,
+    app_id: Option<String>,
     trace_id: Option<String>,
     created_at_ms: Option<i64>,
     target_type: PushTargetType,
@@ -58,7 +58,7 @@ impl PushEnvelopeBuilder {
     fn with_kind(payload_kind: PushPayloadKind) -> Self {
         Self {
             envelope_id: None,
-            tenant_id: None,
+            app_id: None,
             trace_id: None,
             created_at_ms: None,
             target_type: PushTargetType::Unspecified,
@@ -106,9 +106,9 @@ impl PushEnvelopeBuilder {
         self
     }
 
-    /// 设置租户 ID
-    pub fn tenant_id(mut self, id: impl Into<String>) -> Self {
-        self.tenant_id = Some(id.into());
+    /// 设置应用 ID
+    pub fn app_id(mut self, id: impl Into<String>) -> Self {
+        self.app_id = Some(id.into());
         self
     }
 
@@ -243,7 +243,7 @@ impl PushEnvelopeBuilder {
         use PushEnvelopeBuildError as E;
 
         let envelope_id = self.envelope_id.ok_or(E::MissingField("envelope_id"))?;
-        let tenant_id = self.tenant_id.ok_or(E::MissingField("tenant_id"))?;
+        let app_id = self.app_id.ok_or(E::MissingField("app_id"))?;
         let created_at_ms = self.created_at_ms.unwrap_or_else(current_time_ms);
 
         // 构建 payload oneof
@@ -270,7 +270,7 @@ impl PushEnvelopeBuilder {
 
         Ok(PushEnvelope {
             envelope_id,
-            tenant_id,
+            app_id,
             trace_id: self.trace_id.unwrap_or_default(),
             created_at: created_at_ms,
             target_type: self.target_type as i32,
@@ -286,7 +286,7 @@ impl PushEnvelopeBuilder {
     /// 构建推送信封。
     ///
     /// # Panics
-    /// 缺少 envelope_id / tenant_id / 对应 payload，或未指定 kind 时 panic。
+    /// 缺少 envelope_id / app_id / 对应 payload，或未指定 kind 时 panic。
     /// 不确定字段是否齐全时用 [`Self::try_build`]。
     pub fn build(self) -> PushEnvelope {
         match self.try_build() {
@@ -333,14 +333,14 @@ fn current_time_ms() -> i64 {
 /// 快速构建 ACK 推送信封
 pub fn build_ack_push(
     envelope_id: impl Into<String>,
-    tenant_id: impl Into<String>,
+    app_id: impl Into<String>,
     trace_id: impl Into<String>,
     target_user_ids: Vec<String>,
     ack: AckPayload,
 ) -> PushEnvelope {
     PushEnvelopeBuilder::ack()
         .envelope_id(envelope_id)
-        .tenant_id(tenant_id)
+        .app_id(app_id)
         .trace_id(trace_id)
         .target_users(target_user_ids)
         .ack_payload(ack)
@@ -350,14 +350,14 @@ pub fn build_ack_push(
 /// 快速构建通知推送信封
 pub fn build_notification_push(
     envelope_id: impl Into<String>,
-    tenant_id: impl Into<String>,
+    app_id: impl Into<String>,
     trace_id: impl Into<String>,
     target_user_ids: Vec<String>,
     notification: NotificationPayload,
 ) -> PushEnvelope {
     PushEnvelopeBuilder::notification()
         .envelope_id(envelope_id)
-        .tenant_id(tenant_id)
+        .app_id(app_id)
         .trace_id(trace_id)
         .target_users(target_user_ids)
         .notification_payload(notification)
@@ -367,14 +367,14 @@ pub fn build_notification_push(
 /// 快速构建自定义数据推送信封
 pub fn build_custom_push(
     envelope_id: impl Into<String>,
-    tenant_id: impl Into<String>,
+    app_id: impl Into<String>,
     trace_id: impl Into<String>,
     target_user_ids: Vec<String>,
     custom: CustomPayload,
 ) -> PushEnvelope {
     PushEnvelopeBuilder::custom()
         .envelope_id(envelope_id)
-        .tenant_id(tenant_id)
+        .app_id(app_id)
         .trace_id(trace_id)
         .target_users(target_user_ids)
         .custom_payload(custom)
@@ -384,7 +384,7 @@ pub fn build_custom_push(
 /// 快速构建系统消息推送信封
 pub fn build_system_push(
     envelope_id: impl Into<String>,
-    tenant_id: impl Into<String>,
+    app_id: impl Into<String>,
     trace_id: impl Into<String>,
     target_type: PushTargetType,
     target_user_ids: Vec<String>,
@@ -392,7 +392,7 @@ pub fn build_system_push(
 ) -> PushEnvelope {
     let mut builder = PushEnvelopeBuilder::system()
         .envelope_id(envelope_id)
-        .tenant_id(tenant_id)
+        .app_id(app_id)
         .trace_id(trace_id)
         .system_payload(system);
 
@@ -414,7 +414,7 @@ mod tests {
     fn test_build_ack_push() {
         let envelope = PushEnvelopeBuilder::ack()
             .envelope_id("env-123")
-            .tenant_id("tenant-1")
+            .app_id("app-1")
             .trace_id("trace-123")
             .target_users(vec!["user-1".to_string()])
             .ack_payload(AckPayload {
@@ -428,7 +428,7 @@ mod tests {
             .build();
 
         assert_eq!(envelope.envelope_id, "env-123");
-        assert_eq!(envelope.tenant_id, "tenant-1");
+        assert_eq!(envelope.app_id, "app-1");
         assert_eq!(envelope.trace_id, "trace-123");
         assert_eq!(envelope.target_user_ids, vec!["user-1"]);
         assert_eq!(envelope.payload_kind, PushPayloadKind::Ack as i32);
@@ -438,7 +438,7 @@ mod tests {
     fn test_build_notification_push() {
         let envelope = PushEnvelopeBuilder::notification()
             .envelope_id("env-456")
-            .tenant_id("tenant-1")
+            .app_id("app-1")
             .target_all()
             .notification_payload(NotificationPayload {
                 notification_id: "notif-123".to_string(),
@@ -466,7 +466,7 @@ mod try_build_tests {
     fn missing_required_field_is_an_error_not_a_panic() {
         // 少一个必填字段就 panic，等于把调用方的编程错误升级成服务中断。
         let err = PushEnvelopeBuilder::ack()
-            .tenant_id("t1")
+            .app_id("t1")
             .ack_payload(AckPayload::default())
             .try_build()
             .expect_err("缺 envelope_id 应当返回错误");
@@ -477,7 +477,7 @@ mod try_build_tests {
     fn kind_without_matching_payload_is_reported() {
         let err = PushEnvelopeBuilder::notification()
             .envelope_id("e1")
-            .tenant_id("t1")
+            .app_id("t1")
             .try_build()
             .expect_err("声明了 kind 却没给 payload，应当返回错误");
         assert_eq!(err, PushEnvelopeBuildError::MissingPayload("Notification"));
@@ -489,11 +489,11 @@ mod try_build_tests {
     fn complete_builder_still_produces_the_same_envelope() {
         let envelope = PushEnvelopeBuilder::ack()
             .envelope_id("e1")
-            .tenant_id("t1")
+            .app_id("t1")
             .ack_payload(AckPayload::default())
             .try_build()
             .expect("字段齐全时不该失败");
         assert_eq!(envelope.envelope_id, "e1");
-        assert_eq!(envelope.tenant_id, "t1");
+        assert_eq!(envelope.app_id, "t1");
     }
 }

@@ -213,12 +213,12 @@ impl HookExecutionObserver for HookExecutionBuffer {
         }
     }
 
-    fn circuit_transition(&self, tenant_id: &str, transition: HookCircuitTransition) {
-        self.metrics.record_transition(tenant_id, transition);
+    fn circuit_transition(&self, app_id: &str, transition: HookCircuitTransition) {
+        self.metrics.record_transition(app_id, transition);
     }
 
-    fn circuit_rejected(&self, tenant_id: &str) {
-        self.metrics.record_short_circuit(tenant_id);
+    fn circuit_rejected(&self, app_id: &str) {
+        self.metrics.record_short_circuit(app_id);
     }
 }
 
@@ -240,12 +240,12 @@ impl HookExecutionObserver for MetricsOnlyHookExecutions {
 
     fn record(&self, _record: HookExecutionRecord) {}
 
-    fn circuit_transition(&self, tenant_id: &str, transition: HookCircuitTransition) {
-        self.metrics.record_transition(tenant_id, transition);
+    fn circuit_transition(&self, app_id: &str, transition: HookCircuitTransition) {
+        self.metrics.record_transition(app_id, transition);
     }
 
-    fn circuit_rejected(&self, tenant_id: &str) {
-        self.metrics.record_short_circuit(tenant_id);
+    fn circuit_rejected(&self, app_id: &str) {
+        self.metrics.record_short_circuit(app_id);
     }
 }
 
@@ -256,14 +256,14 @@ pub(crate) mod test_records {
     use crate::hooks::execution::record::{HookExecutionOutcome, HookExecutionRecord};
 
     pub(crate) fn record(
-        tenant: &str,
+        app: &str,
         name: &str,
         outcome: HookExecutionOutcome,
         executed_at: SystemTime,
     ) -> HookExecutionRecord {
         HookExecutionRecord {
             execution_id: uuid::Uuid::new_v4().to_string(),
-            tenant_id: tenant.into(),
+            app_id: app.into(),
             hook_id: format!("pre_send:{name}"),
             hook_type: "pre_send".into(),
             hook_name: name.into(),
@@ -468,7 +468,7 @@ mod tests {
         );
     }
 
-    /// 熔断事件进指标：打开加一、关闭减一；短路按租户计。
+    /// 熔断事件进指标：打开加一、关闭减一；短路按应用计。
     #[test]
     fn circuit_events_feed_the_metrics() {
         let buffer = buffer(10, 5, 1);

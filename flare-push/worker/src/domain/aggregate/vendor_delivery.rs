@@ -159,7 +159,7 @@ impl FailureReason {
 
     /// Only answers about the vendor's own health move its breaker. A refused credential or a
     /// rejected payload belongs to one application or one task: counting it would let one
-    /// tenant's broken credential cut every tenant off the vendor.
+    /// app's broken credential cut every app off the vendor.
     pub const fn counts_against_vendor(self) -> bool {
         matches!(self, Self::Server | Self::Transport)
     }
@@ -327,7 +327,7 @@ mod tests {
 
     fn binding(provider: &str, device: &str) -> DevicePushToken {
         DevicePushToken {
-            tenant_id: "t1".into(),
+            app_id: "t1".into(),
             user_id: "u1".into(),
             device_id: device.into(),
             platform: "android".into(),

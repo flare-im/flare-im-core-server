@@ -12,7 +12,7 @@
 use std::sync::Arc;
 
 use flare_im_core_contracts::Ctx;
-use flare_im_core_contracts::tenant::normalize_optional_tenant_id;
+use flare_im_core_contracts::app::normalize_optional_app_id;
 use flare_im_core_hooks::hooks::HookDispatcher;
 use flare_im_server_runtime::error::AnyhowContext;
 use flare_im_server_runtime::error::ErrorCode;
@@ -38,15 +38,15 @@ pub struct HookExecutionContext {
 pub struct HookExecutionService {
     /// Hook 分发器
     hooks: Arc<HookDispatcher>,
-    /// 默认租户 ID
-    default_tenant_id: Option<String>,
+    /// 默认应用 ID
+    default_app_id: Option<String>,
 }
 
 impl HookExecutionService {
-    pub fn new(hooks: Arc<HookDispatcher>, default_tenant_id: Option<String>) -> Self {
+    pub fn new(hooks: Arc<HookDispatcher>, default_app_id: Option<String>) -> Self {
         Self {
             hooks,
-            default_tenant_id,
+            default_app_id,
         }
     }
 
@@ -72,15 +72,15 @@ impl HookExecutionService {
         mut message: Message,
         execute_pre_send: bool,
     ) -> Result<HookExecutionContext> {
-        // Hook 上下文的租户取发送上下文，其次是显式配置的默认租户；都没有就拒绝，
-        // 不再让 Hook 与之后的发布按租户 "0" 处理（W11-T）。
-        if normalize_optional_tenant_id(ctx.tenant_id())
-            .or_else(|| normalize_optional_tenant_id(self.default_tenant_id.as_deref()))
+        // Hook 上下文的应用取发送上下文，其次是显式配置的默认应用；都没有就拒绝，
+        // 不再让 Hook 与之后的发布按应用 "0" 处理（W11-T）。
+        if normalize_optional_app_id(ctx.app_id())
+            .or_else(|| normalize_optional_app_id(self.default_app_id.as_deref()))
             .is_none()
         {
             return Err(flare_err!(
                 ErrorCode::InvalidParameter,
-                "tenant required to run message hooks"
+                "app required to run message hooks"
             ));
         }
 
@@ -107,7 +107,7 @@ impl HookExecutionService {
         }
 
         // 构建更新后的上下文
-        let updated_context = build_hook_context(&message, self.default_tenant_id.as_ref());
+        let updated_context = build_hook_context(&message, self.default_app_id.as_ref());
         let hook_context = merge_context(&original_context, updated_context);
 
         Ok(HookExecutionContext {
@@ -149,7 +149,7 @@ mod tests {
             Arc::new(PolicyDenial),
         );
         let service = HookExecutionService::new(Arc::new(HookDispatcher::new(registry)), None);
-        let ctx: Ctx = Arc::new(Context::with_request_id("req").with_tenant_id("tenant-a"));
+        let ctx: Ctx = Arc::new(Context::with_request_id("req").with_app_id("app-a"));
         let error = match service
             .execute_pre_send(&ctx, Message::default(), true)
             .await
@@ -196,7 +196,7 @@ mod tests {
             Arc::new(MarkedPolicyDenial),
         );
         let service = HookExecutionService::new(Arc::new(HookDispatcher::new(registry)), None);
-        let ctx: Ctx = Arc::new(Context::with_request_id("req").with_tenant_id("tenant-a"));
+        let ctx: Ctx = Arc::new(Context::with_request_id("req").with_app_id("app-a"));
         let error = match service
             .execute_pre_send(&ctx, Message::default(), true)
             .await
@@ -235,7 +235,7 @@ mod tests {
             Arc::new(StampEpoch),
         );
         let service = HookExecutionService::new(Arc::new(HookDispatcher::new(registry)), None);
-        let ctx: Ctx = Arc::new(Context::with_request_id("req").with_tenant_id("tenant-a"));
+        let ctx: Ctx = Arc::new(Context::with_request_id("req").with_app_id("app-a"));
         let mut message = Message::default();
         message
             .attributes
@@ -272,7 +272,7 @@ mod tests {
             Arc::new(StampEpoch),
         );
         let service = HookExecutionService::new(Arc::new(HookDispatcher::new(registry)), None);
-        let ctx: Ctx = Arc::new(Context::with_request_id("req").with_tenant_id("tenant-a"));
+        let ctx: Ctx = Arc::new(Context::with_request_id("req").with_app_id("app-a"));
         let mut message = Message::default();
         message
             .attributes
@@ -290,52 +290,52 @@ mod tests {
         );
     }
 
-    /// 缺租户的发送上下文不再被当成租户 "0" 跑 Hook（W11-T）；显式配置的默认租户可用。
+    /// 缺应用的发送上下文不再被当成应用 "0" 跑 Hook（W11-T）；显式配置的默认应用可用。
     #[tokio::test]
-    async fn hooks_refuse_a_context_without_tenant_unless_a_default_is_configured() {
+    async fn hooks_refuse_a_context_without_app_unless_a_default_is_configured() {
         let dispatcher = || Arc::new(HookDispatcher::new(HookRegistry::new()));
-        let no_tenant: Ctx = Arc::new(Context::with_request_id("req"));
+        let no_app: Ctx = Arc::new(Context::with_request_id("req"));
 
         let error = match HookExecutionService::new(dispatcher(), None)
-            .execute_pre_send(&no_tenant, Message::default(), true)
+            .execute_pre_send(&no_app, Message::default(), true)
             .await
         {
-            Ok(_) => panic!("hooks ran without a tenant"),
+            Ok(_) => panic!("hooks ran without an app"),
             Err(error) => error,
         };
         assert_eq!(error.code(), Some(ErrorCode::InvalidParameter));
 
-        let out = HookExecutionService::new(dispatcher(), Some("tenant-d".to_string()))
-            .execute_pre_send(&no_tenant, Message::default(), true)
+        let out = HookExecutionService::new(dispatcher(), Some("app-d".to_string()))
+            .execute_pre_send(&no_app, Message::default(), true)
             .await
-            .expect("configured default tenant");
-        assert_eq!(out.hook_context.tenant_id(), Some("tenant-d"));
+            .expect("configured default app");
+        assert_eq!(out.hook_context.app_id(), Some("app-d"));
     }
 
-    /// Hook 上下文的租户是发送上下文的租户，未验证的上下文也一样；以前 attributes 不带租户时
-    /// 盖上 "0" 并在合并时顶掉发送上下文的租户。
+    /// Hook 上下文的应用是发送上下文的应用，未验证的上下文也一样；以前 attributes 不带应用时
+    /// 盖上 "0" 并在合并时顶掉发送上下文的应用。
     #[tokio::test]
-    async fn hook_context_keeps_the_sender_tenant() {
+    async fn hook_context_keeps_the_sender_app() {
         let service =
             HookExecutionService::new(Arc::new(HookDispatcher::new(HookRegistry::new())), None);
-        for tenant in ["tenant-a", "0"] {
-            let ctx: Ctx = Arc::new(Context::with_request_id("req").with_tenant_id(tenant));
+        for app in ["app-a", "0"] {
+            let ctx: Ctx = Arc::new(Context::with_request_id("req").with_app_id(app));
             let out = service
                 .execute_pre_send(&ctx, Message::default(), true)
                 .await
-                .expect("tenant present");
-            assert_eq!(out.hook_context.tenant_id(), Some(tenant));
+                .expect("app present");
+            assert_eq!(out.hook_context.app_id(), Some(app));
         }
 
-        let ctx: Ctx = Arc::new(Context::with_request_id("req").with_tenant_id("tenant-a"));
+        let ctx: Ctx = Arc::new(Context::with_request_id("req").with_app_id("app-a"));
         let mut message = Message::default();
         message
             .attributes
-            .insert("x-tenant-id".into(), "tenant-b".into());
+            .insert("x-app-id".into(), "app-b".into());
         let out = service
             .execute_pre_send(&ctx, message, true)
             .await
-            .expect("tenant present");
-        assert_eq!(out.hook_context.tenant_id(), Some("tenant-a"));
+            .expect("app present");
+        assert_eq!(out.hook_context.app_id(), Some("app-a"));
     }
 }

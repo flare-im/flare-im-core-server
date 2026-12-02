@@ -732,7 +732,7 @@ pub fn load_config(path: Option<&str>) -> &'static FlareAppConfig {
         }
         apply_mq_env_overrides(&mut cfg);
         cfg.ensure_defaults();
-        crate::metrics::set_tenant_labels(cfg.metrics.tenant_labels.unwrap_or(true));
+        crate::metrics::set_app_labels(cfg.metrics.app_labels.unwrap_or(true));
         match env::var("FLARE_CORE_REGISTRY_MODE") {
             Ok(mode) => apply_registry_mode_override(&mut cfg, Some(&mode))
                 .expect("invalid FLARE_CORE_REGISTRY_MODE"),

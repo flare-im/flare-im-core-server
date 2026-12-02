@@ -17,7 +17,7 @@ impl TryFrom<wire::DeviceHandoff> for DeviceHandoff {
                     h.cause
                 ))
             })?,
-            tenant_id: h.tenant_id,
+            app_id: h.app_id,
             user_id: h.user_id,
             device_id: h.device_id,
             connection_id: h.connection_id,
@@ -40,7 +40,7 @@ impl TryFrom<wire::DeviceHandoff> for DeviceHandoff {
 impl From<DeviceHandoff> for wire::DeviceHandoff {
     fn from(h: DeviceHandoff) -> Self {
         Self {
-            tenant_id: h.tenant_id,
+            app_id: h.app_id,
             user_id: h.user_id,
             device_id: h.device_id,
             connection_id: h.connection_id,

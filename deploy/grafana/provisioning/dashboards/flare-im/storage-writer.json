@@ -67,7 +67,7 @@
     {
       "id": 2,
       "type": "timeseries",
-      "title": "消息落库速率（按租户）",
+      "title": "消息落库速率（按应用）",
       "gridPos": {
         "h": 8,
         "w": 12,
@@ -100,8 +100,8 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (tenant_id) (rate(messages_persisted_total[$__rate_interval]))",
-          "legendFormat": "{{tenant_id}}"
+          "expr": "sum by (app_id) (rate(messages_persisted_total[$__rate_interval]))",
+          "legendFormat": "{{app_id}}"
         }
       ]
     },

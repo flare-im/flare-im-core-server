@@ -98,20 +98,20 @@ fn at(ms: i64) -> DateTime<Utc> {
 
 async fn seed_message(
     pool: &PgPool,
-    tenant: &str,
+    app: &str,
     conversation: &str,
     id: &str,
     seq: i64,
     ms: i64,
 ) {
-    seed_message_from(pool, tenant, conversation, id, seq, ms, "alice", 1).await;
+    seed_message_from(pool, app, conversation, id, seq, ms, "alice", 1).await;
 }
 
 /// 带发送者与状态的消息（状态 6/7/8 = 撤回/硬删/软删，不计未读）。
 #[allow(clippy::too_many_arguments)]
 async fn seed_message_from(
     pool: &PgPool,
-    tenant: &str,
+    app: &str,
     conversation: &str,
     id: &str,
     seq: i64,
@@ -120,10 +120,10 @@ async fn seed_message_from(
     status: i32,
 ) {
     sqlx::query(
-        "INSERT INTO messages (tenant_id, server_id, conversation_id, sender_id, seq, created_at, status) \
+        "INSERT INTO messages (app_id, server_id, conversation_id, sender_id, seq, created_at, status) \
          VALUES ($1, $2, $3, $4, $5, $6, $7)",
     )
-    .bind(tenant)
+    .bind(app)
     .bind(id)
     .bind(conversation)
     .bind(sender)
@@ -134,10 +134,10 @@ async fn seed_message_from(
     .await
     .unwrap();
     sqlx::query(
-        "INSERT INTO events (tenant_id, conversation_id, seq, event_type, created_at) \
+        "INSERT INTO events (app_id, conversation_id, seq, event_type, created_at) \
          VALUES ($1, $2, $3, 1, $4)",
     )
-    .bind(tenant)
+    .bind(app)
     .bind(conversation)
     .bind(seq)
     .bind(at(ms))
@@ -146,9 +146,9 @@ async fn seed_message_from(
     .unwrap();
     for table in ["pinned_messages", "marked_messages"] {
         sqlx::query(&format!(
-            "INSERT INTO {table} (tenant_id, message_id, conversation_id) VALUES ($1, $2, $3)"
+            "INSERT INTO {table} (app_id, message_id, conversation_id) VALUES ($1, $2, $3)"
         ))
-        .bind(tenant)
+        .bind(app)
         .bind(id)
         .bind(conversation)
         .execute(pool)
@@ -161,13 +161,13 @@ async fn ids(
     pool: &PgPool,
     table: &str,
     column: &str,
-    tenant: &str,
+    app: &str,
     conversation: &str,
 ) -> Vec<String> {
     sqlx::query_scalar(&format!(
-        "SELECT {column}::TEXT FROM {table} WHERE tenant_id = $1 AND conversation_id = $2 ORDER BY 1"
+        "SELECT {column}::TEXT FROM {table} WHERE app_id = $1 AND conversation_id = $2 ORDER BY 1"
     ))
-    .bind(tenant)
+    .bind(app)
     .bind(conversation)
     .fetch_all(pool)
     .await
@@ -201,35 +201,35 @@ async fn isolated_schema(url: &str) -> (PgPool, PgPool, String) {
     sqlx::raw_sql(
         r#"
         CREATE TABLE conversations (
-            tenant_id TEXT NOT NULL, conversation_id TEXT NOT NULL,
+            app_id TEXT NOT NULL, conversation_id TEXT NOT NULL,
             attributes JSONB DEFAULT '{}'::jsonb,
-            PRIMARY KEY (tenant_id, conversation_id)
+            PRIMARY KEY (app_id, conversation_id)
         );
         CREATE TABLE conversation_participants (
-            tenant_id TEXT NOT NULL, conversation_id TEXT NOT NULL, user_id TEXT NOT NULL,
+            app_id TEXT NOT NULL, conversation_id TEXT NOT NULL, user_id TEXT NOT NULL,
             last_read_seq BIGINT DEFAULT 0, last_sync_seq BIGINT DEFAULT 0, unread_count INT DEFAULT 0,
             is_deleted BOOLEAN DEFAULT FALSE, visible_from_seq BIGINT NOT NULL DEFAULT 0,
             updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
-            PRIMARY KEY (tenant_id, conversation_id, user_id)
+            PRIMARY KEY (app_id, conversation_id, user_id)
         );
         CREATE TABLE messages (
-            tenant_id TEXT NOT NULL, server_id TEXT NOT NULL, conversation_id TEXT NOT NULL,
+            app_id TEXT NOT NULL, server_id TEXT NOT NULL, conversation_id TEXT NOT NULL,
             sender_id TEXT NOT NULL, seq BIGINT NOT NULL,
             created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
             status INT NOT NULL DEFAULT 1,
             PRIMARY KEY (created_at, server_id)
         );
         CREATE TABLE events (
-            tenant_id TEXT NOT NULL, conversation_id TEXT NOT NULL, seq BIGINT NOT NULL,
+            app_id TEXT NOT NULL, conversation_id TEXT NOT NULL, seq BIGINT NOT NULL,
             event_type INT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-            PRIMARY KEY (tenant_id, conversation_id, seq)
+            PRIMARY KEY (app_id, conversation_id, seq)
         );
         CREATE TABLE pinned_messages (
-            id BIGSERIAL PRIMARY KEY, tenant_id TEXT NOT NULL, message_id TEXT NOT NULL,
+            id BIGSERIAL PRIMARY KEY, app_id TEXT NOT NULL, message_id TEXT NOT NULL,
             conversation_id TEXT NOT NULL
         );
         CREATE TABLE marked_messages (
-            id BIGSERIAL PRIMARY KEY, tenant_id TEXT NOT NULL, message_id TEXT NOT NULL,
+            id BIGSERIAL PRIMARY KEY, app_id TEXT NOT NULL, message_id TEXT NOT NULL,
             conversation_id TEXT NOT NULL
         );
         "#,
@@ -271,8 +271,8 @@ async fn clear_for_everyone_advances_only_the_target_conversation_cutoff() {
         ALTER TABLE conversations ADD COLUMN history_cleared_through_seq BIGINT NOT NULL DEFAULT 0;
         ALTER TABLE conversation_participants
             ADD COLUMN history_cleared_through_seq BIGINT NOT NULL DEFAULT 0;
-        INSERT INTO conversations (tenant_id, conversation_id) VALUES ('a', 'group'), ('b', 'group');
-        INSERT INTO conversation_participants (tenant_id, conversation_id, user_id, unread_count)
+        INSERT INTO conversations (app_id, conversation_id) VALUES ('a', 'group'), ('b', 'group');
+        INSERT INTO conversation_participants (app_id, conversation_id, user_id, unread_count)
         VALUES ('a', 'group', 'bob', 2), ('b', 'group', 'bob', 1);
         "#,
     )
@@ -281,12 +281,12 @@ async fn clear_for_everyone_advances_only_the_target_conversation_cutoff() {
     .unwrap();
     seed_message(&pool, "a", "group", "first", 3, 10).await;
     seed_message(&pool, "a", "group", "second", 6, 20).await;
-    seed_message(&pool, "b", "group", "other-tenant", 12, 30).await;
+    seed_message(&pool, "b", "group", "other-app", 12, 30).await;
     let domain = domain_over(PostgresConversationRepository::new(
         Arc::new(pool.clone()),
         test_config().postgres_settings(),
     ));
-    let ctx = Context::root().with_tenant_id("a");
+    let ctx = Context::root().with_app_id("a");
 
     // Clears only through the caller's seq: seq 6 arrived after the caller decided and stays.
     assert_eq!(
@@ -297,7 +297,7 @@ async fn clear_for_everyone_advances_only_the_target_conversation_cutoff() {
         3
     );
     let unread_after_partial: i32 = sqlx::query_scalar(
-        "SELECT unread_count FROM conversation_participants WHERE tenant_id = 'a'",
+        "SELECT unread_count FROM conversation_participants WHERE app_id = 'a'",
     )
     .fetch_one(&pool)
     .await
@@ -327,14 +327,14 @@ async fn clear_for_everyone_advances_only_the_target_conversation_cutoff() {
     seed_message(&pool, "a", "group", "after-clear", 7, 40).await;
 
     let floors: Vec<(String, i64)> = sqlx::query_as(
-        "SELECT tenant_id, history_cleared_through_seq FROM conversations ORDER BY tenant_id",
+        "SELECT app_id, history_cleared_through_seq FROM conversations ORDER BY app_id",
     )
     .fetch_all(&pool)
     .await
     .unwrap();
     assert_eq!(floors, vec![("a".into(), 6), ("b".into(), 0)]);
     let unread: Vec<(String, i32)> = sqlx::query_as(
-        "SELECT tenant_id, unread_count FROM conversation_participants ORDER BY tenant_id",
+        "SELECT app_id, unread_count FROM conversation_participants ORDER BY app_id",
     )
     .fetch_all(&pool)
     .await
@@ -356,26 +356,26 @@ async fn purge_deletes_only_history_before_the_boundary() {
     let (admin, pool, schema) = isolated_schema(&url).await;
 
     const BOUNDARY: i64 = 1_790_000_000_000;
-    let (tenant, other_tenant) = ("tenant-a", "tenant-b");
+    let (app, other_app) = ("app-a", "app-b");
     let (conversation, other_conversation) = ("single-ab", "single-ac");
     sqlx::query(
-        "INSERT INTO conversations (tenant_id, conversation_id, attributes) \
+        "INSERT INTO conversations (app_id, conversation_id, attributes) \
          VALUES ($1, $2, '{\"plugin.example.epoch\": \"1\"}')",
     )
-    .bind(tenant)
+    .bind(app)
     .bind(conversation)
     .execute(&pool)
     .await
     .unwrap();
-    seed_message(&pool, tenant, conversation, "old-1", 1, BOUNDARY - 60_000).await;
-    seed_message(&pool, tenant, conversation, "old-2", 2, BOUNDARY - 1).await;
+    seed_message(&pool, app, conversation, "old-1", 1, BOUNDARY - 60_000).await;
+    seed_message(&pool, app, conversation, "old-2", 2, BOUNDARY - 1).await;
     // 边界本身与之后：接受之后、清理之前已经写入的消息。
-    seed_message(&pool, tenant, conversation, "new-3", 3, BOUNDARY).await;
-    seed_message(&pool, tenant, conversation, "new-4", 4, BOUNDARY + 50).await;
-    // 同租户别的会话、别的租户同一会话 ID：都不能被波及。
+    seed_message(&pool, app, conversation, "new-3", 3, BOUNDARY).await;
+    seed_message(&pool, app, conversation, "new-4", 4, BOUNDARY + 50).await;
+    // 同应用别的会话、别的应用同一会话 ID：都不能被波及。
     seed_message(
         &pool,
-        tenant,
+        app,
         other_conversation,
         "other-1",
         1,
@@ -384,7 +384,7 @@ async fn purge_deletes_only_history_before_the_boundary() {
     .await;
     seed_message(
         &pool,
-        other_tenant,
+        other_app,
         conversation,
         "foreign-1",
         1,
@@ -396,7 +396,7 @@ async fn purge_deletes_only_history_before_the_boundary() {
         Arc::new(pool.clone()),
         test_config().postgres_settings(),
     ));
-    let ctx = Context::with_request_id("purge-contract").with_tenant_id(tenant);
+    let ctx = Context::with_request_id("purge-contract").with_app_id(app);
 
     for missing in [0, -1] {
         let error = domain
@@ -406,7 +406,7 @@ async fn purge_deletes_only_history_before_the_boundary() {
         assert_eq!(error.code(), Some(ErrorCode::InvalidParameter));
     }
     assert_eq!(
-        ids(&pool, "messages", "server_id", tenant, conversation)
+        ids(&pool, "messages", "server_id", app, conversation)
             .await
             .len(),
         4,
@@ -425,39 +425,39 @@ async fn purge_deletes_only_history_before_the_boundary() {
         }
     );
     assert_eq!(
-        ids(&pool, "messages", "server_id", tenant, conversation).await,
+        ids(&pool, "messages", "server_id", app, conversation).await,
         vec!["new-3", "new-4"]
     );
     assert_eq!(
-        ids(&pool, "events", "seq", tenant, conversation).await,
+        ids(&pool, "events", "seq", app, conversation).await,
         vec!["3", "4"]
     );
     for table in ["pinned_messages", "marked_messages"] {
         assert_eq!(
-            ids(&pool, table, "message_id", tenant, conversation).await,
+            ids(&pool, table, "message_id", app, conversation).await,
             vec!["new-3", "new-4"],
             "{table}"
         );
     }
     let kept_conversation: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM conversations WHERE tenant_id = $1 AND conversation_id = $2",
+        "SELECT count(*) FROM conversations WHERE app_id = $1 AND conversation_id = $2",
     )
-    .bind(tenant)
+    .bind(app)
     .bind(conversation)
     .fetch_one(&pool)
     .await
     .unwrap();
     assert_eq!(kept_conversation, 1, "purge must keep the conversation row");
     assert_eq!(
-        ids(&pool, "messages", "server_id", tenant, other_conversation).await,
+        ids(&pool, "messages", "server_id", app, other_conversation).await,
         vec!["other-1"]
     );
     assert_eq!(
-        ids(&pool, "messages", "server_id", other_tenant, conversation).await,
+        ids(&pool, "messages", "server_id", other_app, conversation).await,
         vec!["foreign-1"]
     );
     assert_eq!(
-        ids(&pool, "events", "seq", other_tenant, conversation).await,
+        ids(&pool, "events", "seq", other_app, conversation).await,
         vec!["1"]
     );
 
@@ -468,7 +468,7 @@ async fn purge_deletes_only_history_before_the_boundary() {
         .unwrap();
     assert_eq!(replay, ConversationHistoryPurge::default());
     assert_eq!(
-        ids(&pool, "messages", "server_id", tenant, conversation).await,
+        ids(&pool, "messages", "server_id", app, conversation).await,
         vec!["new-3", "new-4"]
     );
 
@@ -486,7 +486,7 @@ struct RecordingInvalidator {
 impl MessageCacheInvalidator for RecordingInvalidator {
     async fn invalidate_messages(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
         message_ids: &[String],
     ) -> flare_im_server_runtime::error::Result<()> {
@@ -495,7 +495,7 @@ impl MessageCacheInvalidator for RecordingInvalidator {
         self.calls
             .lock()
             .unwrap()
-            .push((tenant_id.into(), conversation_id.into(), sorted));
+            .push((app_id.into(), conversation_id.into(), sorted));
         if self.fail.load(Ordering::SeqCst) {
             return Err(flare_im_server_runtime::error::ErrorBuilder::new(
                 ErrorCode::NetworkError,
@@ -509,7 +509,7 @@ impl MessageCacheInvalidator for RecordingInvalidator {
 
 async fn seed_participant(
     pool: &PgPool,
-    tenant: &str,
+    app: &str,
     conversation: &str,
     user: &str,
     last_read_seq: i64,
@@ -518,10 +518,10 @@ async fn seed_participant(
 ) {
     sqlx::query(
         "INSERT INTO conversation_participants \
-         (tenant_id, conversation_id, user_id, last_read_seq, unread_count, is_deleted, updated_at) \
+         (app_id, conversation_id, user_id, last_read_seq, unread_count, is_deleted, updated_at) \
          VALUES ($1, $2, $3, $4, $5, $6, TIMESTAMPTZ '2026-01-01 00:00:00+00')",
     )
-    .bind(tenant)
+    .bind(app)
     .bind(conversation)
     .bind(user)
     .bind(last_read_seq)
@@ -532,12 +532,12 @@ async fn seed_participant(
     .unwrap();
 }
 
-async fn unread(pool: &PgPool, tenant: &str, conversation: &str) -> Vec<(String, i32)> {
+async fn unread(pool: &PgPool, app: &str, conversation: &str) -> Vec<(String, i32)> {
     sqlx::query_as(
         "SELECT user_id, unread_count FROM conversation_participants \
-         WHERE tenant_id = $1 AND conversation_id = $2 ORDER BY user_id",
+         WHERE app_id = $1 AND conversation_id = $2 ORDER BY user_id",
     )
-    .bind(tenant)
+    .bind(app)
     .bind(conversation)
     .fetch_all(pool)
     .await
@@ -553,7 +553,7 @@ async fn purge_recomputes_unread_and_invalidates_reader_cache() {
         .unwrap_or_else(|_| panic!("set {ENV_DATABASE_URL} to a disposable PostgreSQL instance"));
     let (admin, pool, schema) = isolated_schema(&url).await;
     const BOUNDARY: i64 = 1_790_000_000_000;
-    let tenant = "tenant-a";
+    let app = "app-a";
     let (conversation, other_conversation) = ("single-ab", "single-ac");
     // 旧关系：alice 两条、bob 一条；新关系：alice 三条，其中一条已撤回（proto
     // MessageStatus::Recalled，库里存 5）。
@@ -567,16 +567,16 @@ async fn purge_recomputes_unread_and_invalidates_reader_cache() {
         ("new-6", 6, 30, "alice", 1),
     ] {
         let ms = BOUNDARY + offset_ms;
-        seed_message_from(&pool, tenant, conversation, id, seq, ms, sender, status).await;
+        seed_message_from(&pool, app, conversation, id, seq, ms, sender, status).await;
     }
     // bob 读到 seq 1，物化未读 3（old-2、new-4、new-6）；alice 未读 1（bob 的 old-3）。
-    seed_participant(&pool, tenant, conversation, "alice", 0, 1, false).await;
-    seed_participant(&pool, tenant, conversation, "bob", 1, 3, false).await;
+    seed_participant(&pool, app, conversation, "alice", 0, 1, false).await;
+    seed_participant(&pool, app, conversation, "bob", 1, 3, false).await;
     // 大群口径不物化未读（0）：重算只会让未读变少，不能凭空加出来。
-    seed_participant(&pool, tenant, conversation, "carol", 0, 0, false).await;
+    seed_participant(&pool, app, conversation, "carol", 0, 0, false).await;
     // 已退出的成员不动。
-    seed_participant(&pool, tenant, conversation, "dave", 0, 5, true).await;
-    seed_participant(&pool, tenant, other_conversation, "bob", 0, 7, false).await;
+    seed_participant(&pool, app, conversation, "dave", 0, 5, true).await;
+    seed_participant(&pool, app, other_conversation, "bob", 0, 7, false).await;
 
     let cache = Arc::new(RecordingInvalidator::default());
     let domain = domain_over(
@@ -586,14 +586,14 @@ async fn purge_recomputes_unread_and_invalidates_reader_cache() {
         )
         .with_message_cache_invalidator(cache.clone()),
     );
-    let ctx = Context::with_request_id("purge-unread").with_tenant_id(tenant);
+    let ctx = Context::with_request_id("purge-unread").with_app_id(app);
     let purged_ids = vec![
         "old-1".to_string(),
         "old-2".to_string(),
         "old-3".to_string(),
     ];
     let expected_call = (
-        tenant.to_string(),
+        app.to_string(),
         conversation.to_string(),
         purged_ids.clone(),
     );
@@ -611,13 +611,13 @@ async fn purge_recomputes_unread_and_invalidates_reader_cache() {
         .await
         .expect_err("a cache outage must abort the purge so the retry still knows the IDs");
     assert_eq!(
-        ids(&pool, "messages", "server_id", tenant, conversation)
+        ids(&pool, "messages", "server_id", app, conversation)
             .await
             .len(),
         6,
         "rolled back"
     );
-    assert_eq!(unread(&pool, tenant, conversation).await, before);
+    assert_eq!(unread(&pool, app, conversation).await, before);
     assert_eq!(*cache.calls.lock().unwrap(), vec![expected_call.clone()]);
 
     // 重试：删掉同一组消息，提交前、提交后各失效一次，未读按剩余消息重算。
@@ -639,7 +639,7 @@ async fn purge_recomputes_unread_and_invalidates_reader_cache() {
         vec![expected_call.clone(), expected_call]
     );
     assert_eq!(
-        unread(&pool, tenant, conversation).await,
+        unread(&pool, app, conversation).await,
         vec![
             ("alice".to_string(), 0),
             ("bob".to_string(), 2),
@@ -649,10 +649,10 @@ async fn purge_recomputes_unread_and_invalidates_reader_cache() {
         "unread must count only surviving, visible, non-recalled messages from others"
     );
     let refreshed: Vec<String> = sqlx::query_scalar(
-        "SELECT user_id FROM conversation_participants WHERE tenant_id = $1 \
+        "SELECT user_id FROM conversation_participants WHERE app_id = $1 \
          AND conversation_id = $2 AND updated_at > TIMESTAMPTZ '2026-01-01 00:00:00+00' ORDER BY 1",
     )
-    .bind(tenant)
+    .bind(app)
     .bind(conversation)
     .fetch_all(&pool)
     .await
@@ -663,7 +663,7 @@ async fn purge_recomputes_unread_and_invalidates_reader_cache() {
         "incremental conversation sync must pick up the new unread counts"
     );
     assert_eq!(
-        unread(&pool, tenant, other_conversation).await,
+        unread(&pool, app, other_conversation).await,
         vec![("bob".to_string(), 7)]
     );
 
@@ -676,14 +676,14 @@ async fn purge_recomputes_unread_and_invalidates_reader_cache() {
     assert_eq!(replay, ConversationHistoryPurge::default());
     assert!(cache.calls.lock().unwrap().is_empty());
     assert_eq!(
-        unread(&pool, tenant, conversation).await[1],
+        unread(&pool, app, conversation).await[1],
         ("bob".to_string(), 2)
     );
 
     drop_schema(admin, pool, &schema).await;
 }
 
-/// 真 Redis：失效只摘掉被删消息的尾部索引与单条缓存，同会话其余消息、别的租户原样保留。
+/// 真 Redis：失效只摘掉被删消息的尾部索引与单条缓存，同会话其余消息、别的应用原样保留。
 #[tokio::test]
 #[ignore = "requires FLARE_CORE_CONVERSATION_TEST_REDIS_URL pointing at a disposable Redis"]
 async fn redis_invalidator_removes_only_purged_messages_from_reader_cache() {
@@ -692,14 +692,14 @@ async fn redis_invalidator_removes_only_purged_messages_from_reader_cache() {
     let client = Arc::new(redis::Client::open(url).unwrap());
     let mut conn = client.get_multiplexed_async_connection().await.unwrap();
     let run = uuid::Uuid::new_v4().simple().to_string();
-    let (tenant, other_tenant) = (format!("t-{run}"), format!("u-{run}"));
+    let (app, other_app) = (format!("t-{run}"), format!("u-{run}"));
     let conversation = "single-ab";
-    let seed = |tenant: String| {
+    let seed = |app: String| {
         let mut pipe = redis::pipe();
         for (seq, id) in ["m1", "m2", "m3", "m4"].iter().enumerate() {
             pipe.cmd("ZADD")
                 .arg(flare_im_core_contracts::message_tail_key(
-                    &tenant,
+                    &app,
                     conversation,
                 ))
                 .arg(seq as i64 + 1)
@@ -707,7 +707,7 @@ async fn redis_invalidator_removes_only_purged_messages_from_reader_cache() {
                 .ignore();
             pipe.cmd("SET")
                 .arg(flare_im_core_contracts::message_cache_key(
-                    &tenant,
+                    &app,
                     conversation,
                     id,
                 ))
@@ -716,11 +716,11 @@ async fn redis_invalidator_removes_only_purged_messages_from_reader_cache() {
         }
         pipe
     };
-    seed(tenant.clone())
+    seed(app.clone())
         .query_async::<()>(&mut conn)
         .await
         .unwrap();
-    seed(other_tenant.clone())
+    seed(other_app.clone())
         .query_async::<()>(&mut conn)
         .await
         .unwrap();
@@ -730,14 +730,14 @@ async fn redis_invalidator_removes_only_purged_messages_from_reader_cache() {
     for _ in 0..2 {
         // 第二次模拟提交后的再次失效：幂等。
         invalidator
-            .invalidate_messages(&tenant, conversation, &purged)
+            .invalidate_messages(&app, conversation, &purged)
             .await
             .unwrap();
     }
 
-    let tail = |tenant: &str| flare_im_core_contracts::message_tail_key(tenant, conversation);
+    let tail = |app: &str| flare_im_core_contracts::message_tail_key(app, conversation);
     let remaining: Vec<String> = redis::cmd("ZRANGE")
-        .arg(tail(&tenant))
+        .arg(tail(&app))
         .arg(0)
         .arg(-1)
         .query_async(&mut conn)
@@ -747,7 +747,7 @@ async fn redis_invalidator_removes_only_purged_messages_from_reader_cache() {
     for (id, expected) in [("m1", 0), ("m2", 0), ("m3", 1), ("m4", 1)] {
         let exists: i64 = redis::cmd("EXISTS")
             .arg(flare_im_core_contracts::message_cache_key(
-                &tenant,
+                &app,
                 conversation,
                 id,
             ))
@@ -757,14 +757,14 @@ async fn redis_invalidator_removes_only_purged_messages_from_reader_cache() {
         assert_eq!(exists, expected, "{id}");
     }
     let untouched: i64 = redis::cmd("ZCARD")
-        .arg(tail(&other_tenant))
+        .arg(tail(&other_app))
         .query_async(&mut conn)
         .await
         .unwrap();
-    assert_eq!(untouched, 4, "another tenant's cache must not be touched");
+    assert_eq!(untouched, 4, "another app's cache must not be touched");
 
-    let mut cleanup: Vec<String> = vec![tail(&tenant), tail(&other_tenant)];
-    for owner in [&tenant, &other_tenant] {
+    let mut cleanup: Vec<String> = vec![tail(&app), tail(&other_app)];
+    for owner in [&app, &other_app] {
         for id in ["m1", "m2", "m3", "m4"] {
             cleanup.push(flare_im_core_contracts::message_cache_key(
                 owner,

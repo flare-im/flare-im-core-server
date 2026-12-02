@@ -61,19 +61,19 @@ impl UsageRecorder {
     }
 
     /// The broker accepted a message at ingest.
-    pub fn message_accepted(&self, tenant: &str, category: &'static str) {
-        self.count(tenant, Counter::MessagesAccepted { category }, 1);
+    pub fn message_accepted(&self, app: &str, category: &'static str) {
+        self.count(app, Counter::MessagesAccepted { category }, 1);
     }
 
-    /// The storage writer committed `count` new messages of the tenant.
-    pub fn messages_persisted(&self, tenant: &str, count: u64) {
-        self.count(tenant, Counter::MessagesPersisted, count);
+    /// The storage writer committed `count` new messages of the app.
+    pub fn messages_persisted(&self, app: &str, count: u64) {
+        self.count(app, Counter::MessagesPersisted, count);
     }
 
     /// One offline push delivery attempt finished with `outcome`.
-    pub fn push_attempt(&self, tenant: &str, provider: &'static str, outcome: PushOutcome) {
+    pub fn push_attempt(&self, app: &str, provider: &'static str, outcome: PushOutcome) {
         self.count(
-            tenant,
+            app,
             Counter::PushAttempts {
                 provider,
                 result: outcome.as_str(),
@@ -83,56 +83,56 @@ impl UsageRecorder {
     }
 
     /// An upload completed and stored `bytes` new object bytes.
-    pub fn media_stored(&self, tenant: &str, bytes: u64) {
-        self.count(tenant, Counter::MediaBytesStored { op: "added" }, bytes);
+    pub fn media_stored(&self, app: &str, bytes: u64) {
+        self.count(app, Counter::MediaBytesStored { op: "added" }, bytes);
     }
 
     /// An object of `bytes` was deleted from storage.
-    pub fn media_removed(&self, tenant: &str, bytes: u64) {
-        self.count(tenant, Counter::MediaBytesStored { op: "removed" }, bytes);
+    pub fn media_removed(&self, app: &str, bytes: u64) {
+        self.count(app, Counter::MediaBytesStored { op: "removed" }, bytes);
     }
 
     /// A download of `bytes` was signed or served.
-    pub fn media_egress(&self, tenant: &str, bytes: u64) {
-        self.count(tenant, Counter::MediaBytesEgress, bytes);
+    pub fn media_egress(&self, app: &str, bytes: u64) {
+        self.count(app, Counter::MediaBytesEgress, bytes);
     }
 
     /// An authenticated public API request of `route_group`.
-    pub fn api_call(&self, tenant: &str, route_group: &'static str) {
-        self.count(tenant, Counter::ApiCalls { route_group }, 1);
+    pub fn api_call(&self, app: &str, route_group: &'static str) {
+        self.count(app, Counter::ApiCalls { route_group }, 1);
     }
 
-    /// An online session of the tenant registered on this instance. Pair every call with
+    /// An online session of the app registered on this instance. Pair every call with
     /// exactly one [`Self::connection_closed`].
-    pub fn connection_opened(&self, tenant: &str) {
-        self.with_valid_tenant(tenant, |_, state| {
-            state.connection_opened(tenant, Instant::now());
+    pub fn connection_opened(&self, app: &str) {
+        self.with_valid_app(app, |_, state| {
+            state.connection_opened(app, Instant::now());
         });
     }
 
     /// An online session registered with [`Self::connection_opened`] closed.
-    pub fn connection_closed(&self, tenant: &str) {
-        self.with_valid_tenant(tenant, |_, state| {
-            state.connection_closed(tenant, Instant::now());
+    pub fn connection_closed(&self, app: &str) {
+        self.with_valid_app(app, |_, state| {
+            state.connection_closed(app, Instant::now());
         });
     }
 
-    /// The user came online; counted once per tenant, user and UTC day on this instance.
-    pub fn user_active(&self, tenant: &str, user_id: &str) {
+    /// The user came online; counted once per app, user and UTC day on this instance.
+    pub fn user_active(&self, app: &str, user_id: &str) {
         if user_id.is_empty() {
             return;
         }
         let day = day_of_ms(now_ms());
-        let hash = user_hash(tenant, user_id);
-        self.with_valid_tenant(tenant, |shared, state| {
-            if !state.user_active(tenant, day, hash, &shared.limits) {
+        let hash = user_hash(app, user_id);
+        self.with_valid_app(app, |shared, state| {
+            if !state.user_active(app, day, hash, &shared.limits) {
                 record_drop(shared.producer, RecordDrop::ActiveUserLimit);
             }
         });
     }
 
-    /// The window in progress, without closing it: counters so far and each tenant's
-    /// connection peak so far, sorted by tenant. This is the reading behind a live usage view
+    /// The window in progress, without closing it: counters so far and each app's
+    /// connection peak so far, sorted by app. This is the reading behind a live usage view
     /// (`GET /usage/live` in the design); a disabled recorder has none.
     pub fn live(&self) -> Vec<LiveReading> {
         match &self.inner {
@@ -141,23 +141,23 @@ impl UsageRecorder {
         }
     }
 
-    fn count(&self, tenant: &str, counter: Counter, value: u64) {
+    fn count(&self, app: &str, counter: Counter, value: u64) {
         if value == 0 {
             return;
         }
-        self.with_valid_tenant(tenant, |shared, state| {
-            if !state.add(tenant, counter, value, &shared.limits) {
+        self.with_valid_app(app, |shared, state| {
+            if !state.add(app, counter, value, &shared.limits) {
                 record_drop(shared.producer, RecordDrop::CounterLimit);
             }
         });
     }
 
-    fn with_valid_tenant(&self, tenant: &str, f: impl FnOnce(&Shared, &mut WindowState)) {
+    fn with_valid_app(&self, app: &str, f: impl FnOnce(&Shared, &mut WindowState)) {
         let Some(shared) = &self.inner else {
             return;
         };
-        if !flare_im_core_contracts::domain::tenant::is_valid_tenant_id(tenant) {
-            record_drop(shared.producer, RecordDrop::InvalidTenant);
+        if !flare_im_core_contracts::domain::app::is_valid_app_id(app) {
+            record_drop(shared.producer, RecordDrop::InvalidApp);
             return;
         }
         let mut state = shared.state.lock();
@@ -181,7 +181,7 @@ pub struct LiveReading {
     pub value: u64,
 }
 
-/// One meter reading of a tenant in a window.
+/// One meter reading of an app in a window.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct MeterReading {
     pub(crate) meter: &'static str,
@@ -189,15 +189,15 @@ pub(crate) struct MeterReading {
     pub(crate) value: u64,
 }
 
-/// What a tenant used in one window.
+/// What an app used in one window.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
-pub(crate) struct TenantWindow {
+pub(crate) struct AppWindow {
     pub(crate) meters: Vec<MeterReading>,
     /// Active-user hashes by UTC day (`yyyymmdd`).
     pub(crate) active_users: BTreeMap<u32, Vec<u64>>,
 }
 
-impl TenantWindow {
+impl AppWindow {
     fn is_empty(&self) -> bool {
         self.meters.is_empty() && self.active_users.is_empty()
     }
@@ -209,7 +209,7 @@ pub(crate) struct WindowState {
     counter_series: usize,
     connections: HashMap<String, ConnectionGauge>,
     active: HashMap<String, ActiveUsers>,
-    /// Hashes held in the per-day `seen` sets of all tenants.
+    /// Hashes held in the per-day `seen` sets of all apps.
     active_seen: usize,
     /// Hashes waiting for the next event.
     active_pending: usize,
@@ -246,12 +246,12 @@ impl WindowState {
     /// Adds to a counter; `false` when a new series would exceed the limit.
     pub(crate) fn add(
         &mut self,
-        tenant: &str,
+        app: &str,
         counter: Counter,
         value: u64,
         limits: &UsageLimits,
     ) -> bool {
-        if let Some(series) = self.counters.get_mut(tenant) {
+        if let Some(series) = self.counters.get_mut(app) {
             if let Some(total) = series.get_mut(&counter) {
                 *total = total.saturating_add(value);
                 return true;
@@ -267,16 +267,16 @@ impl WindowState {
             return false;
         }
         self.counters
-            .insert(tenant.to_owned(), HashMap::from([(counter, value)]));
+            .insert(app.to_owned(), HashMap::from([(counter, value)]));
         self.counter_series += 1;
         true
     }
 
-    pub(crate) fn connection_opened(&mut self, tenant: &str, now: Instant) {
+    pub(crate) fn connection_opened(&mut self, app: &str, now: Instant) {
         // Once per session, so the key allocation does not matter here.
         let gauge = self
             .connections
-            .entry(tenant.to_owned())
+            .entry(app.to_owned())
             .or_insert(ConnectionGauge {
                 current: 0,
                 peak: 0,
@@ -288,9 +288,9 @@ impl WindowState {
         gauge.peak = gauge.peak.max(gauge.current);
     }
 
-    pub(crate) fn connection_closed(&mut self, tenant: &str, now: Instant) {
+    pub(crate) fn connection_closed(&mut self, app: &str, now: Instant) {
         // A close without an open (the gauge was already settled at zero) has nothing to undo.
-        if let Some(gauge) = self.connections.get_mut(tenant) {
+        if let Some(gauge) = self.connections.get_mut(app) {
             gauge.advance(now);
             gauge.current = gauge.current.saturating_sub(1);
         }
@@ -300,12 +300,12 @@ impl WindowState {
     /// hashes are at their limit.
     pub(crate) fn user_active(
         &mut self,
-        tenant: &str,
+        app: &str,
         day: u32,
         hash: u64,
         limits: &UsageLimits,
     ) -> bool {
-        let users = self.active.entry(tenant.to_owned()).or_default();
+        let users = self.active.entry(app.to_owned()).or_default();
         if day > users.day {
             self.active_seen -= users.seen.len();
             users.seen.clear();
@@ -322,7 +322,7 @@ impl WindowState {
         users.pending.entry(day).or_default().push(hash);
         self.active_pending += 1;
         // Past the tracking limit a user may be reported again later; the consumer upserts by
-        // `(tenant, day, user_hash)`, so a repeat costs bytes, not correctness.
+        // `(app, day, user_hash)`, so a repeat costs bytes, not correctness.
         if tracked && self.active_seen < limits.max_tracked_active_users && users.seen.insert(hash)
         {
             self.active_seen += 1;
@@ -367,15 +367,15 @@ impl WindowState {
 
     /// Takes everything the window counted. Connection gauges keep their current value; the
     /// peak restarts from it.
-    pub(crate) fn take_window(&mut self, now: Instant) -> BTreeMap<String, TenantWindow> {
-        let mut tenants: BTreeMap<String, TenantWindow> = BTreeMap::new();
+    pub(crate) fn take_window(&mut self, now: Instant) -> BTreeMap<String, AppWindow> {
+        let mut apps: BTreeMap<String, AppWindow> = BTreeMap::new();
 
         self.counter_series = 0;
-        for (tenant, series) in std::mem::take(&mut self.counters) {
+        for (app, series) in std::mem::take(&mut self.counters) {
             let mut readings: Vec<_> = series.into_iter().collect();
             readings.sort_unstable_by_key(|(counter, _)| *counter);
-            tenants
-                .entry(tenant)
+            apps
+                .entry(app)
                 .or_default()
                 .meters
                 .extend(readings.into_iter().map(|(counter, value)| MeterReading {
@@ -385,17 +385,17 @@ impl WindowState {
                 }));
         }
 
-        self.connections.retain(|tenant, gauge| {
+        self.connections.retain(|app, gauge| {
             gauge.advance(now);
             let idle = gauge.current == 0;
             let minutes = if idle {
-                // Settle the remainder (rounded) so an idle tenant leaves no state behind.
+                // Settle the remainder (rounded) so an idle app leaves no state behind.
                 (gauge.connected_ms + MINUTE_MS / 2) / MINUTE_MS
             } else {
                 gauge.connected_ms / MINUTE_MS
             };
             gauge.connected_ms -= (minutes * MINUTE_MS).min(gauge.connected_ms);
-            let window = tenants.entry(tenant.clone()).or_default();
+            let window = apps.entry(app.clone()).or_default();
             if gauge.peak > 0 {
                 window.meters.push(MeterReading {
                     meter: CONNECTIONS_PEAK,
@@ -417,12 +417,12 @@ impl WindowState {
         self.active_pending = 0;
         let today = day_of_ms(now_ms());
         let mut seen_released = 0;
-        self.active.retain(|tenant, users| {
+        self.active.retain(|app, users| {
             if !users.pending.is_empty() {
-                tenants.entry(tenant.clone()).or_default().active_users =
+                apps.entry(app.clone()).or_default().active_users =
                     std::mem::take(&mut users.pending);
             }
-            // A tenant whose day is over keeps nothing: its next user starts a new day.
+            // An app whose day is over keeps nothing: its next user starts a new day.
             let keep = users.day >= today;
             if !keep {
                 seen_released += users.seen.len();
@@ -431,8 +431,8 @@ impl WindowState {
         });
         self.active_seen -= seen_released;
 
-        tenants.retain(|_, window| !window.is_empty());
-        tenants
+        apps.retain(|_, window| !window.is_empty());
+        apps
     }
 }
 
@@ -451,7 +451,7 @@ mod tests {
         }
     }
 
-    fn meter(window: &TenantWindow, name: &str) -> Vec<(Vec<(&'static str, &'static str)>, u64)> {
+    fn meter(window: &AppWindow, name: &str) -> Vec<(Vec<(&'static str, &'static str)>, u64)> {
         window
             .meters
             .iter()
@@ -461,25 +461,25 @@ mod tests {
     }
 
     #[test]
-    fn counters_aggregate_per_tenant_and_dimension_and_reset_per_window() {
+    fn counters_aggregate_per_app_and_dimension_and_reset_per_window() {
         let limits = limits();
         let mut state = WindowState::default();
         let accepted = |category| Counter::MessagesAccepted { category };
-        assert!(state.add("tenant-a", accepted("normal"), 1, &limits));
-        assert!(state.add("tenant-a", accepted("normal"), 2, &limits));
-        assert!(state.add("tenant-a", accepted("temporary"), 1, &limits));
-        assert!(state.add("tenant-b", Counter::MessagesPersisted, 5, &limits));
+        assert!(state.add("app-a", accepted("normal"), 1, &limits));
+        assert!(state.add("app-a", accepted("normal"), 2, &limits));
+        assert!(state.add("app-a", accepted("temporary"), 1, &limits));
+        assert!(state.add("app-b", Counter::MessagesPersisted, 5, &limits));
 
         let window = state.take_window(Instant::now());
         assert_eq!(
-            meter(&window["tenant-a"], "messages.accepted"),
+            meter(&window["app-a"], "messages.accepted"),
             [
                 (vec![("category", "normal")], 3),
                 (vec![("category", "temporary")], 1)
             ]
         );
         assert_eq!(
-            meter(&window["tenant-b"], "messages.persisted"),
+            meter(&window["app-b"], "messages.persisted"),
             [(vec![], 5)]
         );
         assert!(state.take_window(Instant::now()).is_empty());
@@ -489,8 +489,8 @@ mod tests {
     fn new_series_beyond_the_limit_are_refused_but_existing_ones_still_count() {
         let limits = limits();
         let mut state = WindowState::default();
-        for tenant in ["t1", "t2", "t3", "t4"] {
-            assert!(state.add(tenant, Counter::MessagesPersisted, 1, &limits));
+        for app in ["t1", "t2", "t3", "t4"] {
+            assert!(state.add(app, Counter::MessagesPersisted, 1, &limits));
         }
         assert!(!state.add("t5", Counter::MessagesPersisted, 1, &limits));
         assert!(!state.add("t1", Counter::MediaBytesEgress, 1, &limits));
@@ -507,52 +507,52 @@ mod tests {
         let mut state = WindowState::default();
         let t0 = Instant::now();
         let at = |secs| t0 + Duration::from_secs(secs);
-        state.connection_opened("tenant-a", at(0));
-        state.connection_opened("tenant-a", at(30));
-        state.connection_closed("tenant-a", at(60));
-        state.connection_opened("tenant-a", at(70));
-        state.connection_opened("tenant-a", at(80));
+        state.connection_opened("app-a", at(0));
+        state.connection_opened("app-a", at(30));
+        state.connection_closed("app-a", at(60));
+        state.connection_opened("app-a", at(70));
+        state.connection_opened("app-a", at(80));
 
         // 0-30 s: 1, 30-60 s: 2, 60-70 s: 1, 70-80 s: 2, 80-110 s: 3 => 210 s: 3 min, 30 s left.
         let window = state.take_window(at(110));
         assert_eq!(
-            meter(&window["tenant-a"], "connections.peak"),
+            meter(&window["app-a"], "connections.peak"),
             [(vec![], 3)]
         );
         assert_eq!(
-            meter(&window["tenant-a"], "connection.minutes"),
+            meter(&window["app-a"], "connection.minutes"),
             [(vec![], 3)]
         );
 
         // 30 s carried plus 3 sessions for 60 s = 210 s => 3 minutes, 30 s carried again.
         let window = state.take_window(at(170));
         assert_eq!(
-            meter(&window["tenant-a"], "connections.peak"),
+            meter(&window["app-a"], "connections.peak"),
             [(vec![], 3)]
         );
         assert_eq!(
-            meter(&window["tenant-a"], "connection.minutes"),
+            meter(&window["app-a"], "connection.minutes"),
             [(vec![], 3)]
         );
 
         for _ in 0..3 {
-            state.connection_closed("tenant-a", at(170));
+            state.connection_closed("app-a", at(170));
         }
         // Idle: the 30 s remainder rounds to one minute and the gauge is released. The peak
         // is the 3 sessions open when the window started.
         let window = state.take_window(at(200));
         assert_eq!(
-            meter(&window["tenant-a"], "connections.peak"),
+            meter(&window["app-a"], "connections.peak"),
             [(vec![], 3)]
         );
         assert_eq!(
-            meter(&window["tenant-a"], "connection.minutes"),
+            meter(&window["app-a"], "connection.minutes"),
             [(vec![], 1)]
         );
         assert!(state.connections.is_empty());
         assert!(state.take_window(at(260)).is_empty());
         // A close after the gauge was released does nothing.
-        state.connection_closed("tenant-a", at(261));
+        state.connection_closed("app-a", at(261));
         assert!(state.connections.is_empty());
     }
 
@@ -561,23 +561,23 @@ mod tests {
         let limits = limits();
         let mut state = WindowState::default();
         let day = day_of_ms(now_ms());
-        assert!(state.user_active("tenant-a", day, 1, &limits));
-        assert!(state.user_active("tenant-a", day, 1, &limits));
-        assert!(state.user_active("tenant-a", day, 2, &limits));
+        assert!(state.user_active("app-a", day, 1, &limits));
+        assert!(state.user_active("app-a", day, 1, &limits));
+        assert!(state.user_active("app-a", day, 2, &limits));
         // Third distinct user: pending has room, the seen set does not.
-        assert!(state.user_active("tenant-a", day, 3, &limits));
+        assert!(state.user_active("app-a", day, 3, &limits));
         // Pending is full now.
-        assert!(!state.user_active("tenant-b", day, 4, &limits));
+        assert!(!state.user_active("app-b", day, 4, &limits));
 
         let window = state.take_window(Instant::now());
-        assert_eq!(window["tenant-a"].active_users[&day], [1, 2, 3]);
-        assert!(!window.contains_key("tenant-b"));
+        assert_eq!(window["app-a"].active_users[&day], [1, 2, 3]);
+        assert!(!window.contains_key("app-b"));
 
         // Seen users stay silent; the untracked one is reported again (the consumer upserts).
-        assert!(state.user_active("tenant-a", day, 1, &limits));
-        assert!(state.user_active("tenant-a", day, 3, &limits));
+        assert!(state.user_active("app-a", day, 1, &limits));
+        assert!(state.user_active("app-a", day, 3, &limits));
         let window = state.take_window(Instant::now());
-        assert_eq!(window["tenant-a"].active_users[&day], [3]);
+        assert_eq!(window["app-a"].active_users[&day], [3]);
     }
 
     #[test]
@@ -585,17 +585,17 @@ mod tests {
         let limits = limits();
         let mut state = WindowState::default();
         let today = day_of_ms(now_ms());
-        assert!(state.user_active("tenant-a", 20000101, 1, &limits));
-        assert!(state.user_active("tenant-a", today, 1, &limits));
+        assert!(state.user_active("app-a", 20000101, 1, &limits));
+        assert!(state.user_active("app-a", today, 1, &limits));
         let window = state.take_window(Instant::now());
-        assert_eq!(window["tenant-a"].active_users[&20000101], [1]);
-        assert_eq!(window["tenant-a"].active_users[&today], [1]);
+        assert_eq!(window["app-a"].active_users[&20000101], [1]);
+        assert_eq!(window["app-a"].active_users[&today], [1]);
         assert_eq!(state.active_seen, 1);
 
-        assert!(state.user_active("tenant-b", 20000101, 9, &limits));
+        assert!(state.user_active("app-b", 20000101, 9, &limits));
         let _ = state.take_window(Instant::now());
-        // tenant-b's day is over: released with its seen set.
-        assert!(!state.active.contains_key("tenant-b"));
+        // app-b's day is over: released with its seen set.
+        assert!(!state.active.contains_key("app-b"));
         assert_eq!(state.active_seen, 1);
     }
 
@@ -634,9 +634,9 @@ mod tests {
     #[test]
     fn a_disabled_recorder_ignores_everything() {
         let recorder = UsageRecorder::disabled();
-        recorder.message_accepted("tenant-a", "normal");
-        recorder.connection_opened("tenant-a");
-        recorder.user_active("tenant-a", "user-1");
+        recorder.message_accepted("app-a", "normal");
+        recorder.connection_opened("app-a");
+        recorder.user_active("app-a", "user-1");
         assert!(!recorder.is_enabled());
         assert!(recorder.live().is_empty());
     }

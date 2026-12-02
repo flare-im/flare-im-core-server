@@ -71,7 +71,7 @@ pub trait ConversationReadRepository: Send + Sync {
     /// 仍有未读的那些，按最后一条消息的时间从新到旧，至多 `limit` 个。「最后一条消息」是他看得到
     /// 的、未撤回也未删除的最新一条；未读数口径与会话摘要（`load_bootstrap`）相同。
     ///
-    /// 按用户读、不取调用上下文里的用户：调用方是 Cell 内服务，接口层已核对身份。租户仍只取上下文。
+    /// 按用户读、不取调用上下文里的用户：调用方是 Cell 内服务，接口层已核对身份。应用仍只取上下文。
     async fn list_recent_unread_conversations(
         &self,
         ctx: &flare_im_server_runtime::context::Context,
@@ -115,7 +115,7 @@ pub trait ConversationReadRepository: Send + Sync {
     ) -> Result<i32>;
 }
 
-/// 用户级通知设置与会话通知订阅者的读取。租户一律只取上下文；用户由调用方给出（用户态调用是
+/// 用户级通知设置与会话通知订阅者的读取。应用一律只取上下文；用户由调用方给出（用户态调用是
 /// 调用者本人，服务态调用是请求里的用户，身份在接口层核对）。
 #[async_trait::async_trait]
 pub trait NotificationSettingsReadRepository: Send + Sync {
@@ -144,8 +144,8 @@ pub trait NotificationSettingsReadRepository: Send + Sync {
     ) -> Result<Vec<String>>;
 }
 
-/// 管理员只读仓储：每个方法显式接收租户（来自已验证的 Staff 上下文），不读调用上下文，
-/// 也不做成员资格校验。会话不属于该租户时与不存在同样处理（`None`）。
+/// 管理员只读仓储：每个方法显式接收应用（来自已验证的 Staff 上下文），不读调用上下文，
+/// 也不做成员资格校验。会话不属于该应用时与不存在同样处理（`None`）。
 ///
 /// 用 `async_trait`：gRPC 处理器对实现泛型持有并跨线程执行，future 必须是 `Send`。
 #[async_trait::async_trait]
@@ -153,7 +153,7 @@ pub trait ConversationAdminRepository: Send + Sync {
     /// 按 `(updated_at, conversation_id)` 倒序分页；`cursor` 为上一页返回的不透明游标。
     async fn admin_list_conversations(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         cursor: Option<&str>,
         limit: i64,
         include_deleted: bool,
@@ -161,14 +161,14 @@ pub trait ConversationAdminRepository: Send + Sync {
 
     async fn admin_get_conversation(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
     ) -> Result<Option<crate::domain::AdminConversation>>;
 
-    /// 会话不属于该租户时返回 `None`。
+    /// 会话不属于该应用时返回 `None`。
     async fn admin_list_participants(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
         cursor: Option<&str>,
         limit: i32,

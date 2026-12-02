@@ -111,7 +111,7 @@ fn unknown_policy_fields_are_rejected_at_every_level() {
     for content in [
         "[[pre_sned]]\nname='typo'",
         "[[pre_send]]\nrequire_sucess=true",
-        "[[pre_send]]\n[pre_send.selector]\ntenant=['tenant-a']",
+        "[[pre_send]]\n[pre_send.selector]\napp=['app-a']",
         "[[pre_send]]\n[pre_send.transport]\ntype='grpc'\nendpoint='http://localhost'\nmetdata={}",
     ] {
         let path = profiles.write(content);
@@ -147,7 +147,7 @@ fn all_shipped_hook_profiles_follow_the_strict_contract() {
 }
 
 #[test]
-fn a_mandatory_profile_installs_one_pre_send_for_all_chat_tenants() {
+fn a_mandatory_profile_installs_one_pre_send_for_all_chat_apps() {
     let config = HookConfigLoader::new()
         .add_candidate(mandatory_fixture())
         .load()
@@ -159,7 +159,7 @@ fn a_mandatory_profile_installs_one_pre_send_for_all_chat_tenants() {
             &DefaultHookFactory::new(Default::default()).unwrap(),
         )
         .unwrap();
-    for tenant in ["0", "tenant-a", "tenant-b"] {
+    for app in ["0", "app-a", "app-b"] {
         for conversation_type in [
             "single",
             "single_chat",
@@ -172,13 +172,13 @@ fn a_mandatory_profile_installs_one_pre_send_for_all_chat_tenants() {
             "system",
         ] {
             let context =
-                Context::with_request_id("mandatory-profile-install").with_tenant_id(tenant);
+                Context::with_request_id("mandatory-profile-install").with_app_id(app);
             let ctx: Ctx = Arc::new(set_hook_context_data(
                 context,
                 HookContextFields::new().with_conversation_type(conversation_type),
             ));
             let plans = registry.plan_pre_send(&ctx);
-            assert_eq!(plans.len(), 1, "{tenant}/{conversation_type}");
+            assert_eq!(plans.len(), 1, "{app}/{conversation_type}");
             assert_eq!(plans[0].metadata().name.as_ref(), "policy-pre-send");
             assert!(plans[0].metadata().require_success);
         }

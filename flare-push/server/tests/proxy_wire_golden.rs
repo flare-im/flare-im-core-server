@@ -97,7 +97,7 @@ fn golden_ctx() -> Ctx {
     Arc::new(
         Context::with_request_id("req-golden")
             .with_trace_id("trace-golden")
-            .with_tenant_id("tenant-golden"),
+            .with_app_id("app-golden"),
     )
 }
 
@@ -178,7 +178,7 @@ async fn proxy_push_message_bytes_decode_in_push_server() {
     assert_eq!(envelope.headers, record.headers);
     let produced_at = envelope.produced_at.to_string();
     for (name, value) in [
-        ("x-tenant-id", "tenant-golden"),
+        ("x-app-id", "app-golden"),
         ("x-trace-id", "trace-golden"),
         ("x-request-id", "req-golden"),
         ("push-only", "true"),
@@ -194,9 +194,9 @@ async fn proxy_push_message_bytes_decode_in_push_server() {
         );
     }
 
-    // 消费端从记录头重建上下文，Push Server 以该租户为记录签发服务身份。
+    // 消费端从记录头重建上下文，Push Server 以该应用为记录签发服务身份。
     let consumer_ctx = mq_headers_to_ctx(&record.headers);
-    assert_eq!(consumer_ctx.tenant_id(), Some("tenant-golden"));
+    assert_eq!(consumer_ctx.app_id(), Some("app-golden"));
     assert_eq!(consumer_ctx.trace_id(), "trace-golden");
     assert_eq!(consumer_ctx.request_id(), "req-golden");
 }
@@ -219,13 +219,13 @@ async fn legacy_event_bus_encoding_is_rejected_by_push_server() {
 }
 
 /// 设备交接：Proxy 写出的字节就是 Server 交接消费端解码的 `DeviceHandoff`，分区键是用户，
-/// 记录头里的租户就是交接的租户（Server 以它为记录背书）。
+/// 记录头里的应用就是交接的应用（Server 以它为记录背书）。
 #[tokio::test]
 async fn proxy_device_handoff_bytes_decode_in_push_server() {
     let producer = Arc::new(RecordingProducer::default());
     let publisher = PushProxyMqPublisher::with_producer(proxy_topics(), producer.clone());
     let handoff = DeviceHandoff {
-        tenant_id: "tenant-golden".to_string(),
+        app_id: "app-golden".to_string(),
         user_id: "user-a".to_string(),
         device_id: "phone-a".to_string(),
         connection_id: "conn-golden".to_string(),
@@ -265,18 +265,18 @@ async fn proxy_device_handoff_bytes_decode_in_push_server() {
     );
 
     let consumer_ctx = mq_headers_to_ctx(&record.headers);
-    assert_eq!(consumer_ctx.tenant_id(), Some("tenant-golden"));
+    assert_eq!(consumer_ctx.app_id(), Some("app-golden"));
     assert_eq!(consumer_ctx.trace_id(), "trace-golden");
     assert_eq!(consumer_ctx.request_id(), "req-golden");
 }
 
-/// 交接的租户与发布上下文的租户不一致时 Proxy 不发布：消费端会以记录头里的租户处理它。
+/// 交接的应用与发布上下文的应用不一致时 Proxy 不发布：消费端会以记录头里的应用处理它。
 #[tokio::test]
-async fn proxy_refuses_to_publish_a_handoff_for_another_tenant() {
+async fn proxy_refuses_to_publish_a_handoff_for_another_app() {
     let producer = Arc::new(RecordingProducer::default());
     let publisher = PushProxyMqPublisher::with_producer(proxy_topics(), producer.clone());
     let handoff = DeviceHandoff {
-        tenant_id: "tenant-other".to_string(),
+        app_id: "app-other".to_string(),
         user_id: "user-a".to_string(),
         device_id: "phone-a".to_string(),
         cause: DeviceHandoffCause::LinkLost as i32,

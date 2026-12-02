@@ -22,13 +22,13 @@ pub trait PresencePublisher: Send + Sync {
     /// 发布在线状态事件
     async fn publish_presence_event(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         event: PresenceChangeEvent,
     ) -> Result<()>;
     /// 发布用户状态事件
     async fn publish_user_presence_event(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         event: UserPresenceChange,
     ) -> Result<()>;
 }
@@ -38,7 +38,7 @@ pub trait PresenceWatcher: Send + Sync {
     /// 监听用户在线状态变化
     async fn watch_presence(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         user_ids: &[String],
     ) -> Result<
         tokio::sync::mpsc::Receiver<flare_im_server_runtime::error::Result<PresenceChangeEvent>>,

@@ -1,7 +1,7 @@
 //! Signed identity for Core read RPCs: the conversation read service, Storage Reader and the Sync
 //! orchestrator.
 //!
-//! Every read carries a Cell-signed `x-flare-ctx` ([`SignedIdentityLayer`]): the signed tenant
+//! Every read carries a Cell-signed `x-flare-ctx` ([`SignedIdentityLayer`]): the signed app
 //! and actor decide, bare identity metadata that disagrees with them is refused, and unsigned calls
 //! are refused. A service without the Cell public key does not start. Callers that have no inbound
 //! signature to forward sign as their own `Service` actor ([`sign_service_read`]).
@@ -61,13 +61,13 @@ pub fn required_service_signer_from_env(service: &str) -> Result<SignedContextSi
         .ok_or_else(|| config_error(format!("{service} needs {INTERNAL_CTX_PRIVATE_KEY_ENV}")))
 }
 
-/// A `Service` context token for `tenant_id`, for reads a service makes on its
+/// A `Service` context token for `app_id`, for reads a service makes on its
 /// own behalf (member lists for fan-out, notification preferences). It has no
-/// user: services read by tenant and conversation, never as somebody.
+/// user: services read by app and conversation, never as somebody.
 pub fn sign_service_read(
     signer: &SignedContextSigner,
     actor_id: &str,
-    tenant_id: &str,
+    app_id: &str,
     request_id: &str,
 ) -> Result<String> {
     let request_id = if request_id.trim().is_empty() {
@@ -79,7 +79,7 @@ pub fn sign_service_read(
         .sign(&SignedContextIdentity::new(
             SignedActorType::Service,
             actor_id,
-            tenant_id,
+            app_id,
             request_id,
         ))
         .map_err(|_| {

@@ -22,7 +22,7 @@ use flare_capability::interface::grpc::service_directory::ServiceDirectory;
 use flare_capability_with_plugin_host::PluginHostServiceRouter;
 use flare_im_server_runtime::error::{FlareError, Result};
 
-/// `None`: nothing installed for the tenant. `Some(())`: the projection store is down.
+/// `None`: nothing installed for the app. `Some(())`: the projection store is down.
 struct Projection(Option<()>);
 #[async_trait::async_trait]
 impl PluginAuthorizationReader for Projection {
@@ -59,7 +59,7 @@ fn router(projection: Projection) -> (Arc<dyn PluginServiceDispatch>, String) {
     let token = runtime
         .sign(
             &PluginRuntimeClaims {
-                tenant_id: "app-a".into(),
+                app_id: "app-a".into(),
                 plugin_id: "plugin.example".into(),
                 plugin_version: "0.7.5".into(),
                 manifest_digest: digest_bytes(b"red packet manifest"),
@@ -89,7 +89,7 @@ fn router(projection: Projection) -> (Arc<dyn PluginServiceDispatch>, String) {
 }
 
 #[tokio::test]
-async fn a_tenant_without_a_projection_is_refused() {
+async fn a_app_without_a_projection_is_refused() {
     let (router, token) = router(Projection(None));
     assert_eq!(
         router.dispatch(&token, "req-1", REQUEST).await.unwrap_err(),

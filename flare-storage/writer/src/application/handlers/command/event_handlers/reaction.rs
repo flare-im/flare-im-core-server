@@ -23,7 +23,7 @@ where
     ctx.repo
         .upsert_message_reaction(
             ctx.ctx,
-            ctx.tenant_id,
+            ctx.app_id,
             message_id,
             reaction.emoji.as_str(),
             reaction.user_id.as_str(),

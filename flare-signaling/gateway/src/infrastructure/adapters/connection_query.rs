@@ -17,14 +17,14 @@ use crate::domain::ports::ConnectionQuery;
 /// 从连接管理器查询用户连接列表
 pub struct ManagerConnectionQuery {
     manager: Arc<dyn ConnectionRegistryPort>,
-    default_tenant_id: String,
+    default_app_id: String,
 }
 
 impl ManagerConnectionQuery {
-    pub fn new(manager: Arc<dyn ConnectionRegistryPort>, default_tenant_id: String) -> Self {
+    pub fn new(manager: Arc<dyn ConnectionRegistryPort>, default_app_id: String) -> Self {
         Self {
             manager,
-            default_tenant_id,
+            default_app_id,
         }
     }
 }
@@ -36,21 +36,21 @@ impl ConnectionQuery for ManagerConnectionQuery {
         tx: &Ctx,
         user_id: &str,
     ) -> Result<Vec<DomainConnectionInfo>> {
-        let tenant_id = required_tenant(tx)?;
+        let app_id = required_app(tx)?;
         let connection_ids = self
             .manager
-            .get_user_connections(&DeviceOwner::new(Some(tenant_id), user_id))
+            .get_user_connections(&DeviceOwner::new(Some(app_id), user_id))
             .await;
         let mut list = Vec::with_capacity(connection_ids.len());
         for connection_id in connection_ids {
             if let Some((_, core_info)) = self.manager.get_connection(&connection_id).await {
-                if !matches_tenant_connection(&core_info, tenant_id, user_id) {
+                if !matches_app_connection(&core_info, app_id, user_id) {
                     continue;
                 }
                 list.push(core_info_to_domain(
                     connection_id,
                     &core_info,
-                    &self.default_tenant_id,
+                    &self.default_app_id,
                 ));
             }
         }
@@ -71,15 +71,15 @@ impl ConnectionQuery for ManagerConnectionQuery {
     /// 而默认路径会为每个连接再做一次 `get_connection().await` 去拼
     /// 设备/平台字段——订阅路径拿到后直接丢掉。
     async fn list_user_connection_ids(&self, tx: &Ctx, user_id: &str) -> Result<Vec<String>> {
-        let tenant_id = required_tenant(tx)?;
+        let app_id = required_app(tx)?;
         let mut scoped = Vec::new();
         for connection_id in self
             .manager
-            .get_user_connections(&DeviceOwner::new(Some(tenant_id), user_id))
+            .get_user_connections(&DeviceOwner::new(Some(app_id), user_id))
             .await
         {
             if let Some((_, info)) = self.manager.get_connection(&connection_id).await
-                && matches_tenant_connection(&info, tenant_id, user_id)
+                && matches_app_connection(&info, app_id, user_id)
             {
                 scoped.push(connection_id);
             }
@@ -93,30 +93,30 @@ impl ConnectionQuery for ManagerConnectionQuery {
     }
 }
 
-fn required_tenant(tx: &Ctx) -> Result<&str> {
-    let tenant_id = tx.tenant_id().ok_or_else(|| {
+fn required_app(tx: &Ctx) -> Result<&str> {
+    let app_id = tx.app_id().ok_or_else(|| {
         ErrorBuilder::new(
             ErrorCode::PermissionDenied,
-            "tenant required for connection query",
+            "app required for connection query",
         )
         .build_error()
     })?;
-    if !flare_im_core_contracts::domain::tenant::is_valid_tenant_id(tenant_id) {
+    if !flare_im_core_contracts::domain::app::is_valid_app_id(app_id) {
         return Err(ErrorBuilder::new(
             ErrorCode::PermissionDenied,
-            "invalid connection query tenant",
+            "invalid connection query app",
         )
         .build_error());
     }
-    Ok(tenant_id)
+    Ok(app_id)
 }
 
-fn matches_tenant_connection(
+fn matches_app_connection(
     info: &flare_im_transport::server::connection::ConnectionEntry,
-    tenant_id: &str,
+    app_id: &str,
     user_id: &str,
 ) -> bool {
     info.authenticated
         && info.user_id.as_deref() == Some(user_id)
-        && info.metadata.get("tenant_id").map(String::as_str) == Some(tenant_id)
+        && info.metadata.get("app_id").map(String::as_str) == Some(app_id)
 }

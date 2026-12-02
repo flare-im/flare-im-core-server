@@ -1,5 +1,5 @@
 use super::*;
-use flare_im_core_capability_core::plugin::authorization::TenantPluginGrant;
+use flare_im_core_capability_core::plugin::authorization::AppPluginGrant;
 use flare_im_core_capability_core::plugin::runtime::{
     ProjectedLifecycle, ProjectedPlugin, digest_bytes,
 };
@@ -16,7 +16,7 @@ const POLL_MANIFEST: &str = include_str!(concat!(
 
 /// A projection of the poll, and the manifests its digests name.
 pub(crate) fn projection(
-    tenant: &str,
+    app: &str,
     now: i64,
     manifest: serde_json::Value,
 ) -> (PluginProjection, HashMap<String, Arc<PluginManifest>>) {
@@ -25,15 +25,15 @@ pub(crate) fn projection(
     let parsed = Arc::new(PluginManifest::from_json(raw.as_bytes()).unwrap());
     let projection = PluginProjection {
         organization_id: Some("org-1".into()),
-        tenant_id: tenant.into(),
+        app_id: app.into(),
         version: 7,
         issued_at_ms: now,
         valid_until_ms: now + 300_000,
         plugins: vec![ProjectedPlugin {
-            grant: TenantPluginGrant {
+            grant: AppPluginGrant {
                 grant_id: "g-poll".into(),
                 revision: 1,
-                tenant_id: tenant.into(),
+                app_id: app.into(),
                 plugin_id: "example.poll".into(),
                 plugin_version: "0.2.0".into(),
                 manifest_digest: digest.clone(),
@@ -162,7 +162,7 @@ impl Source {
 impl PluginCardBindingSource for Source {
     async fn bound_cards(
         &self,
-        _tenant_id: &str,
+        _app_id: &str,
         server_ids: &[String],
     ) -> Result<HashSet<(String, String)>> {
         self.lookups.fetch_add(1, Ordering::SeqCst);
@@ -175,7 +175,7 @@ impl PluginCardBindingSource for Source {
 
     async fn entity_rules(
         &self,
-        _tenant_id: &str,
+        _app_id: &str,
         _now_ms: i64,
     ) -> Result<Option<Arc<EntityRules>>> {
         self.rule_reads.fetch_add(1, Ordering::SeqCst);

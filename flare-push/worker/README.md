@@ -36,7 +36,7 @@ FLARE_CORE_PUSH_WORKER_OFFLINE_PROVIDERS=apns,getui,fcm  # mobile only: the vend
 
 ## Configuration
 
-Vendor credentials are per application, in a credentials document of schema `flare.mobile-push-applications/v2` (one entry per application, looked up by the task's tenant), from exactly one source:
+Vendor credentials are per application, in a credentials document of schema `flare.mobile-push-applications/v2` (one entry per application, looked up by the task's app), from exactly one source:
 
 | Source | Variable | Notes |
 |---|---|---|
@@ -155,7 +155,7 @@ The router decides what each task does on the device; the vendor adapters only t
 | `badge_only` | Updates the badge only; no banner, no sound |
 | `clear` | Android (FCM): a data message the app acts on. APNs: a badge update when a badge is given, otherwise acknowledged without a vendor call |
 
-Notifications of one conversation share a `collapse_key` (`apns-collapse-id`, Getui `notify_id`, and on Android FCM the payload's `collapse_id`, by which the platform module replaces its own notification), so a busy conversation stays a single notification. FCM to Android is a data-only message without `android.collapse_key`: a collapsible message counts against FCM's per-device burst of 20 with one refill every 3 minutes. Every vendor carries the same snake_case keys for client code: `uid`, `tenant_id`, `conversation_id`, `message_id`, `seq`, `collapse_id`, `thread_id`, `disposition`, `alert_class`, `count`, `badge` (when known), `title`/`body` (FCM data and Getui transmission), `sound`, and `sender_id`, `sender_name` (the sender name exactly as it appears in the body, empty when it does not) and `kind` (`direct`, `group`, `notice`) so client code can substitute local display names. APNs alerts (`loud`, `digest`, `recall_replace`) to a binding that declares `serviceExtension` carry `mutable-content: 1`. The key is `collapse_id` because `collapse_key` is a reserved FCM data key. Expired tasks are acknowledged without delivery. A binding inactive for 60 days (`FLARE_CORE_PUSH_WORKER_BINDING_INACTIVE_DAYS`) is skipped and removed.
+Notifications of one conversation share a `collapse_key` (`apns-collapse-id`, Getui `notify_id`, and on Android FCM the payload's `collapse_id`, by which the platform module replaces its own notification), so a busy conversation stays a single notification. FCM to Android is a data-only message without `android.collapse_key`: a collapsible message counts against FCM's per-device burst of 20 with one refill every 3 minutes. Every vendor carries the same snake_case keys for client code: `uid`, `app_id`, `conversation_id`, `message_id`, `seq`, `collapse_id`, `thread_id`, `disposition`, `alert_class`, `count`, `badge` (when known), `title`/`body` (FCM data and Getui transmission), `sound`, and `sender_id`, `sender_name` (the sender name exactly as it appears in the body, empty when it does not) and `kind` (`direct`, `group`, `notice`) so client code can substitute local display names. APNs alerts (`loud`, `digest`, `recall_replace`) to a binding that declares `serviceExtension` carry `mutable-content: 1`. The key is `collapse_id` because `collapse_key` is a reserved FCM data key. Expired tasks are acknowledged without delivery. A binding inactive for 60 days (`FLARE_CORE_PUSH_WORKER_BINDING_INACTIVE_DAYS`) is skipped and removed.
 
 ## Notification text
 

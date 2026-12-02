@@ -50,10 +50,10 @@ pub use http::{HttpMetricsLayer, HttpMetricsService, UNMATCHED_ROUTE};
 /// 全局指标注册表
 pub static REGISTRY: Lazy<Registry> = Lazy::new(Registry::new);
 
-/// 关闭租户标签时 `tenant_id` 标签的统一取值。
-pub const AGGREGATED_TENANT_LABEL: &str = "_all";
+/// 关闭应用标签时 `app_id` 标签的统一取值。
+pub const AGGREGATED_APP_LABEL: &str = "_all";
 
-static TENANT_LABELS: AtomicBool = AtomicBool::new(true);
+static APP_LABELS: AtomicBool = AtomicBool::new(true);
 
 /// 建计数器族并登记到全局注册表（重复登记忽略）。
 fn registered_counter_vec(name: &str, help: &str, labels: &[&str]) -> IntCounterVec {
@@ -79,23 +79,23 @@ fn registered_counter(name: &str, help: &str) -> IntCounter {
     metric
 }
 
-/// 设置 `[metrics] tenant_labels`。配置加载时调用一次；关闭后按租户的数据改走用量流与
-/// trace/log，指标只保留聚合序列，避免云上租户数把时序基数放大（设计 §13.2）。
-pub fn set_tenant_labels(enabled: bool) {
-    TENANT_LABELS.store(enabled, Ordering::Relaxed);
+/// 设置 `[metrics] app_labels`。配置加载时调用一次；关闭后按应用的数据改走用量流与
+/// trace/log，指标只保留聚合序列，避免云上应用数把时序基数放大（设计 §13.2）。
+pub fn set_app_labels(enabled: bool) {
+    APP_LABELS.store(enabled, Ordering::Relaxed);
 }
 
-pub fn tenant_labels_enabled() -> bool {
-    TENANT_LABELS.load(Ordering::Relaxed)
+pub fn app_labels_enabled() -> bool {
+    APP_LABELS.load(Ordering::Relaxed)
 }
 
-/// 指标 `tenant_id` 标签取值：开关打开时是真实租户，关闭时统一为 [`AGGREGATED_TENANT_LABEL`]。
-/// 所有带 `tenant_id` 标签的写入都必须经过这里。
-pub fn tenant_label(tenant_id: &str) -> &str {
-    if tenant_labels_enabled() {
-        tenant_id
+/// 指标 `app_id` 标签取值：开关打开时是真实应用，关闭时统一为 [`AGGREGATED_APP_LABEL`]。
+/// 所有带 `app_id` 标签的写入都必须经过这里。
+pub fn app_label(app_id: &str) -> &str {
+    if app_labels_enabled() {
+        app_id
     } else {
-        AGGREGATED_TENANT_LABEL
+        AGGREGATED_APP_LABEL
     }
 }
 
@@ -126,7 +126,7 @@ impl StorageWriterMetrics {
                 "messages_persisted_total",
                 "Total number of messages persisted",
             ),
-            &["tenant_id"],
+            &["app_id"],
         )
         .expect("Failed to create messages_persisted_total metric");
 
@@ -319,7 +319,7 @@ impl Default for PushProxyMetrics {
 
 /// Push Server 路由指标。
 ///
-/// 标签都是固定的小集合（处置、交接原因），不按租户、用户、设备或会话打标签。
+/// 标签都是固定的小集合（处置、交接原因），不按应用、用户、设备或会话打标签。
 pub struct PushServerMetrics {
     /// 发出的离线任务数，按处置（`loud`、`quiet` 等）。一台设备一条任务。
     pub offline_tasks_total: IntCounterVec,
@@ -612,7 +612,7 @@ impl Default for OnlineSweeperMetrics {
 
 /// Message Orchestrator send-path 指标。
 ///
-/// Label 保持低基数：只使用固定 stage/outcome/durability，避免按租户、会话或消息 ID 打标签。
+/// Label 保持低基数：只使用固定 stage/outcome/durability，避免按应用、会话或消息 ID 打标签。
 pub struct MessageOrchestratorMetrics {
     /// Send path 分段耗时。
     pub send_stage_duration_seconds: HistogramVec,
@@ -660,7 +660,7 @@ impl MessageOrchestratorMetrics {
             .buckets(vec![
                 0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0,
             ]),
-            // 低基数：只区分投递方式与规模档，不按租户/会话打标签
+            // 低基数：只区分投递方式与规模档，不按应用/会话打标签
             &["mode", "size_bucket"],
         )
         .expect("Failed to create message_orchestrator_fanout_latency_seconds metric");
@@ -731,27 +731,27 @@ impl Default for MessageOrchestratorMetrics {
 }
 
 /// Message Ingest 首触 seq floor 自愈被 Storage Reader 以「元数据与签名冲突」拒绝的次数：floor 查询
-/// 按会话租户派生子上下文、原样转发入站签名，签名租户与会话租户不同就会这样，存储恢复也不会好。
-/// 不带标签，租户与会话只进 WARN 日志。
-static INGEST_SEQ_FLOOR_TENANT_CONFLICTS: Lazy<IntCounter> = Lazy::new(|| {
+/// 按会话应用派生子上下文、原样转发入站签名，签名应用与会话应用不同就会这样，存储恢复也不会好。
+/// 不带标签，应用与会话只进 WARN 日志。
+static INGEST_SEQ_FLOOR_APP_CONFLICTS: Lazy<IntCounter> = Lazy::new(|| {
     let counter = IntCounter::new(
-        "message_ingest_seq_floor_tenant_conflict_total",
-        "Seq floor self-heal lookups refused because the conversation tenant differs from the signed tenant",
+        "message_ingest_seq_floor_app_conflict_total",
+        "Seq floor self-heal lookups refused because the conversation app differs from the signed app",
     )
-    .expect("message_ingest_seq_floor_tenant_conflict_total metric definition is static");
+    .expect("message_ingest_seq_floor_app_conflict_total metric definition is static");
     let _ = REGISTRY.register(Box::new(counter.clone()));
     counter
 });
 
-/// 记一次 seq floor 自愈的租户冲突（指标 `message_ingest_seq_floor_tenant_conflict_total`）。
-pub fn record_ingest_seq_floor_tenant_conflict() {
-    INGEST_SEQ_FLOOR_TENANT_CONFLICTS.inc();
+/// 记一次 seq floor 自愈的应用冲突（指标 `message_ingest_seq_floor_app_conflict_total`）。
+pub fn record_ingest_seq_floor_app_conflict() {
+    INGEST_SEQ_FLOOR_APP_CONFLICTS.inc();
 }
 
-/// 本进程累计的 seq floor 自愈租户冲突次数；首次调用即注册指标，摄入服务启动时调一次，
+/// 本进程累计的 seq floor 自愈应用冲突次数；首次调用即注册指标，摄入服务启动时调一次，
 /// 没有冲突时 `/metrics` 里也有这条 0。
-pub fn ingest_seq_floor_tenant_conflicts() -> u64 {
-    INGEST_SEQ_FLOOR_TENANT_CONFLICTS.get()
+pub fn ingest_seq_floor_app_conflicts() -> u64 {
+    INGEST_SEQ_FLOOR_APP_CONFLICTS.get()
 }
 
 /// Access Gateway 指标
@@ -777,7 +777,7 @@ pub struct AccessGatewayMetrics {
     pub connect_access_serial_total: IntCounterVec,
     /// 被拒的 CONNECT，按原因分桶（含版本门禁）
     pub handshake_rejected_total: IntCounterVec,
-    /// 在线连接数，按（租户，平台，构建）分桶；每个（租户，平台）只列最新的
+    /// 在线连接数，按（应用，平台，构建）分桶；每个（应用，平台）只列最新的
     /// [`MAX_REPORTED_BUILDS`] 个构建，其余记在 `app_build="other"` 下
     pub connections_by_build: IntGaugeVec,
     /// 已在线、之后被抬高的下限（最低构建号或封禁区间）判为必须升级而断开的连接，按原因分桶
@@ -799,11 +799,11 @@ pub struct AccessGatewayMetrics {
 /// 构建分布的计数与已导出的序列。
 #[derive(Default)]
 struct BuildState {
-    /// 按真实租户计，供查询接口读
-    by_tenant: ConnectionBuildCounts,
-    /// 关闭租户标签时按聚合标签计，供导出
+    /// 按真实应用计，供查询接口读
+    by_app: ConnectionBuildCounts,
+    /// 关闭应用标签时按聚合标签计，供导出
     by_label: ConnectionBuildCounts,
-    /// 每个（租户标签，平台）上次导出的 `app_build` 标签值，下次导出时删掉不再列出的
+    /// 每个（应用标签，平台）上次导出的 `app_build` 标签值，下次导出时删掉不再列出的
     exported: HashMap<(String, String), Vec<String>>,
 }
 
@@ -814,17 +814,17 @@ impl AccessGatewayMetrics {
         let messages_pushed_total = registered_counter_vec(
             "messages_pushed_total",
             "Total number of messages pushed",
-            &["tenant_id"],
+            &["app_id"],
         );
         let push_success_total = registered_counter_vec(
             "push_success_total",
             "Total number of successful pushes",
-            &["tenant_id"],
+            &["app_id"],
         );
         let push_failure_total = registered_counter_vec(
             "push_failure_total",
             "Total number of failed pushes",
-            &["failure_reason", "tenant_id"],
+            &["failure_reason", "app_id"],
         );
         let connection_disconnected_total = registered_counter(
             "connection_disconnected_total",
@@ -833,7 +833,7 @@ impl AccessGatewayMetrics {
         let client_ack_received_total = registered_counter_vec(
             "client_ack_received_total",
             "Total number of client ACKs received",
-            &["tenant_id"],
+            &["app_id"],
         );
         let push_latency_seconds = HistogramVec::new(
             HistogramOpts::new(
@@ -841,7 +841,7 @@ impl AccessGatewayMetrics {
                 "Push latency in seconds",
             )
             .buckets(vec![0.001, 0.005, 0.01, 0.05, 0.1, 0.5]),
-            &["tenant_id"],
+            &["app_id"],
         )
         .expect("Failed to create push_latency_seconds metric");
         let online_cache_hit_total = registered_counter(
@@ -855,7 +855,7 @@ impl AccessGatewayMetrics {
         let connect_access_serial_total = registered_counter_vec(
             "connect_access_serial_total",
             "Authenticated CONNECTs by the client access serial against the projected one",
-            &["tenant_id", "state"],
+            &["app_id", "state"],
         );
         let _ = REGISTRY.register(Box::new(push_latency_seconds.clone()));
         let handshake_rejected_total = registered_counter_vec(
@@ -866,9 +866,9 @@ impl AccessGatewayMetrics {
         let connections_by_build = IntGaugeVec::new(
             Opts::new(
                 "connections_by_build",
-                "Online connections by tenant, release platform and app build (newest builds only)",
+                "Online connections by app, release platform and app build (newest builds only)",
             ),
-            &["tenant_id", "platform", "app_build"],
+            &["app_id", "platform", "app_build"],
         )
         .expect("Failed to create connections_by_build metric");
         let connections_evicted_total = registered_counter_vec(
@@ -973,48 +973,48 @@ impl AccessGatewayMetrics {
         self.connections_immediate_handoff.dec();
     }
 
-    /// 一条连接上线：计入（租户，平台，构建）。`platform` 是发布清单平台段，`build` 没报时为 0。
-    pub fn connection_build_opened(&self, tenant_id: &str, platform: &str, build: u64) {
-        self.update_builds(tenant_id, platform, build, true);
+    /// 一条连接上线：计入（应用，平台，构建）。`platform` 是发布清单平台段，`build` 没报时为 0。
+    pub fn connection_build_opened(&self, app_id: &str, platform: &str, build: u64) {
+        self.update_builds(app_id, platform, build, true);
     }
 
     /// 一条连接下线：与 [`Self::connection_build_opened`] 成对，参数相同。
-    pub fn connection_build_closed(&self, tenant_id: &str, platform: &str, build: u64) {
-        self.update_builds(tenant_id, platform, build, false);
+    pub fn connection_build_closed(&self, app_id: &str, platform: &str, build: u64) {
+        self.update_builds(app_id, platform, build, false);
     }
 
-    /// 本网关上一个租户各平台的在线构建分布（只含本实例的连接）。
-    pub fn connection_build_distribution(&self, tenant_id: &str) -> Vec<PlatformBuildDistribution> {
+    /// 本网关上一个应用各平台的在线构建分布（只含本实例的连接）。
+    pub fn connection_build_distribution(&self, app_id: &str) -> Vec<PlatformBuildDistribution> {
         self.builds
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .by_tenant
-            .tenant(tenant_id)
+            .by_app
+            .app(app_id)
     }
 
-    /// 本网关全部租户的在线构建分布，供周期上报 Redis（见 `gateway::connection_builds`）。
+    /// 本网关全部应用的在线构建分布，供周期上报 Redis（见 `gateway::connection_builds`）。
     pub fn connection_build_snapshot(&self) -> Vec<(String, Vec<PlatformBuildDistribution>)> {
         self.builds
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .by_tenant
+            .by_app
             .snapshot()
     }
 
-    fn update_builds(&self, tenant_id: &str, platform: &str, build: u64, opened: bool) {
+    fn update_builds(&self, app_id: &str, platform: &str, build: u64, opened: bool) {
         let mut guard = self.builds.lock().unwrap_or_else(PoisonError::into_inner);
         let state = &mut *guard;
-        let apply = |counts: &mut ConnectionBuildCounts, tenant: &str| {
+        let apply = |counts: &mut ConnectionBuildCounts, app: &str| {
             if opened {
-                counts.opened(tenant, platform, build)
+                counts.opened(app, platform, build)
             } else {
-                counts.closed(tenant, platform, build)
+                counts.closed(app, platform, build)
             }
         };
-        let by_tenant = apply(&mut state.by_tenant, tenant_id);
-        let label = tenant_label(tenant_id);
-        let exported = if label == tenant_id {
-            by_tenant
+        let by_app = apply(&mut state.by_app, app_id);
+        let label = app_label(app_id);
+        let exported = if label == app_id {
+            by_app
         } else {
             apply(&mut state.by_label, label)
         };
@@ -1032,7 +1032,7 @@ impl AccessGatewayMetrics {
     /// 采用率 = `current` / (`current` + `behind` + `ahead`)。
     pub fn record_connect_access_serial(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         reported: Option<u64>,
         projected: u64,
     ) {
@@ -1043,7 +1043,7 @@ impl AccessGatewayMetrics {
             Some(_) => "ahead",
         };
         self.connect_access_serial_total
-            .with_label_values(&[tenant_label(tenant_id), state])
+            .with_label_values(&[app_label(app_id), state])
             .inc();
     }
 
@@ -1052,30 +1052,30 @@ impl AccessGatewayMetrics {
     /// 这几个指标以前**只有声明、没有任何写入路径**：注册进了 Prometheus，
     /// 于是 /metrics 里永远是 0。运维在故障时看到 push_success_total 0
     /// 会直接断定「推送全挂」，而实际推送好好的——比没有这个指标更糟。
-    pub fn record_push_result(&self, tenant_id: &str, ok: i32, fail: i32) {
-        let tenant = tenant_label(tenant_id);
+    pub fn record_push_result(&self, app_id: &str, ok: i32, fail: i32) {
+        let app = app_label(app_id);
         if ok > 0 {
             self.push_success_total
-                .with_label_values(&[tenant])
+                .with_label_values(&[app])
                 .inc_by(ok as u64);
             self.messages_pushed_total
-                .with_label_values(&[tenant])
+                .with_label_values(&[app])
                 .inc_by(ok as u64);
         }
         if fail > 0 {
             self.push_failure_total
-                .with_label_values(&["delivery_failed", tenant])
+                .with_label_values(&["delivery_failed", app])
                 .inc_by(fail as u64);
         }
     }
 
     /// 记录一次推送投递耗时（秒）。
-    pub fn observe_push_latency(&self, tenant_id: &str, seconds: f64) {
+    pub fn observe_push_latency(&self, app_id: &str, seconds: f64) {
         if seconds < 0.0 {
             return;
         }
         self.push_latency_seconds
-            .with_label_values(&[tenant_label(tenant_id)])
+            .with_label_values(&[app_label(app_id)])
             .observe(seconds);
     }
 
@@ -1089,18 +1089,18 @@ impl AccessGatewayMetrics {
     }
 
     /// 记录收到的客户端 ACK。
-    pub fn record_client_ack(&self, tenant_id: &str) {
+    pub fn record_client_ack(&self, app_id: &str) {
         self.client_ack_received_total
-            .with_label_values(&[tenant_label(tenant_id)])
+            .with_label_values(&[app_label(app_id)])
             .inc();
     }
 }
 
-/// 把一个（租户标签，平台）的分布写进 `connections_by_build`，并删掉上次导出、这次不再列出的序列。
+/// 把一个（应用标签，平台）的分布写进 `connections_by_build`，并删掉上次导出、这次不再列出的序列。
 fn export_builds(
     gauge: &IntGaugeVec,
     exported: &mut HashMap<(String, String), Vec<String>>,
-    tenant: &str,
+    app: &str,
     platform: &str,
     distribution: &BuildDistribution,
 ) {
@@ -1112,20 +1112,20 @@ fn export_builds(
     if distribution.other > 0 {
         labels.push(OTHER_BUILDS_LABEL.to_string());
     }
-    let key = (tenant.to_string(), platform.to_string());
+    let key = (app.to_string(), platform.to_string());
     if let Some(previous) = exported.get(&key) {
         for stale in previous.iter().filter(|label| !labels.contains(label)) {
-            let _ = gauge.remove_label_values(&[tenant, platform, stale.as_str()]);
+            let _ = gauge.remove_label_values(&[app, platform, stale.as_str()]);
         }
     }
     for (build, connections) in &distribution.builds {
         gauge
-            .with_label_values(&[tenant, platform, build.to_string().as_str()])
+            .with_label_values(&[app, platform, build.to_string().as_str()])
             .set(i64::try_from(*connections).unwrap_or(i64::MAX));
     }
     if distribution.other > 0 {
         gauge
-            .with_label_values(&[tenant, platform, OTHER_BUILDS_LABEL])
+            .with_label_values(&[app, platform, OTHER_BUILDS_LABEL])
             .set(i64::try_from(distribution.other).unwrap_or(i64::MAX));
     }
     if labels.is_empty() {

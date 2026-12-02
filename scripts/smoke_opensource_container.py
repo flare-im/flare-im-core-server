@@ -299,9 +299,9 @@ def execute(stack, sdk, token):
                             "COALESCE(bool_and(message_type=20 AND octet_length(content)>0 AND "
                             "position(convert_to('见面地点改到中山路 42 号','UTF8') IN content)=0 AND "
                             "position('见面地点改到中山路 42 号' IN COALESCE(extra::text,'')||COALESCE(extensions::text,''))=0),false),"
-                            "'sender_count',(SELECT count(DISTINCT sender_id) FROM messages WHERE tenant_id='0' AND "
+                            "'sender_count',(SELECT count(DISTINCT sender_id) FROM messages WHERE app_id='0' AND "
                             "sender_id IN ('message_ops','event_observer','full_event_ops','e2ee_alice'))) "
-                            "FROM messages WHERE tenant_id='0' AND sender_id='e2ee_alice';")
+                            "FROM messages WHERE app_id='0' AND sender_id='e2ee_alice';")
         stored = json.loads(result.stdout)
         stack.db_countercheck = stored
         if stored['e2ee_rows'] > 0 and stored['ciphertext_only'] and stored['sender_count'] == 4:

@@ -42,7 +42,7 @@ impl PluginInvocationPort for PluginInvocationGrpcAdapter {
         let mut client = ExtensionPluginServiceClient::new(channel);
 
         let mut metadata = HashMap::new();
-        metadata.insert("tenant_id".to_string(), call.tenant_id.to_string());
+        metadata.insert("app_id".to_string(), call.app_id.to_string());
         if let Some(user_id) = call.user_id {
             metadata.insert("user_id".to_string(), user_id.to_string());
         }
@@ -196,7 +196,7 @@ mod tests {
             grpc_authority: "http://127.0.0.1:1",
             plugin_id: "example.poll",
             operation: "example.poll.create",
-            tenant_id: "app-a",
+            app_id: "app-a",
             user_id: None,
             request_id: "r1",
             trace_id: "",

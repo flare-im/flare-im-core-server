@@ -9,7 +9,7 @@ const SECRET: &str = "w12w-never-read-back";
 fn webhook_configs_are_read_back_without_the_signing_secret() {
     for (secret, configured) in [(Some(SECRET), "true"), (None, "false")] {
         let item = signed_webhook_hook("wh", "http://127.0.0.1:9/hook", secret);
-        let config = hook_config_item_to_protobuf("7", "tenant-a", "pre_send", &item).unwrap();
+        let config = hook_config_item_to_protobuf("7", "app-a", "pre_send", &item).unwrap();
         let transport = config.transport.as_ref().unwrap();
         assert_eq!(transport.r#type, "webhook");
         assert!(transport.secret.is_empty());
@@ -33,7 +33,7 @@ const HEADER_VALUE: &str = "Bearer w13h-header-never-read-back";
 const METADATA_VALUE: &str = "w13h-metadata-never-read-back";
 
 /// 读回的 Webhook 自定义头与 gRPC metadata 只有键名与固定掩码（修复前原样返回取值，
-/// 例如租户登记的 `Authorization: Bearer …`、`x-api-key`）。
+/// 例如应用登记的 `Authorization: Bearer …`、`x-api-key`）。
 #[test]
 fn header_and_metadata_values_are_read_back_as_names_with_a_mask() {
     let mut webhook = signed_webhook_hook("wh", "http://127.0.0.1:9/hook", Some(SECRET));
@@ -50,7 +50,7 @@ fn header_and_metadata_values_are_read_back_as_names_with_a_mask() {
         metadata: HashMap::from([("x-api-key".into(), METADATA_VALUE.into())]),
     };
 
-    let config = hook_config_item_to_protobuf("7", "tenant-a", "pre_send", &webhook).unwrap();
+    let config = hook_config_item_to_protobuf("7", "app-a", "pre_send", &webhook).unwrap();
     let transport = config.transport.as_ref().unwrap();
     assert_eq!(
         transport.headers,
@@ -61,7 +61,7 @@ fn header_and_metadata_values_are_read_back_as_names_with_a_mask() {
     );
     let encoded = config.encode_to_vec();
 
-    let config = hook_config_item_to_protobuf("8", "tenant-a", "pre_send", &grpc).unwrap();
+    let config = hook_config_item_to_protobuf("8", "app-a", "pre_send", &grpc).unwrap();
     let transport = config.transport.as_ref().unwrap();
     assert_eq!(
         transport.metadata,
@@ -124,7 +124,7 @@ fn create_request(transport: HookTransport) -> CreateHookConfigRequest {
     CreateHookConfigRequest {
         name: "wh".into(),
         hook_type: "pre_send".into(),
-        tenant_id: "tenant-a".into(),
+        app_id: "app-a".into(),
         order: 900,
         transport: Some(transport),
         ..Default::default()

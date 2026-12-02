@@ -5,8 +5,8 @@
 //! 交到这里；范围只取自签名，按 hook_id 的操作先核对该配置的范围。进程内的治理服务收到的上下文只由
 //! 验过的声明重建，不看 `GenericRequest.metadata` 或载荷。
 //!
-//! 两个范围：应用（`tenant_id` 为应用，签名里是同一个应用）和平台（`tenant_id` 空，签名里是
-//! [`PLATFORM_SCOPE_TENANT`] 且是平台员工）。写平台必须是 `core:hooks:platform:write`，写应用必须是
+//! 两个范围：应用（`app_id` 为应用，签名里是同一个应用）和平台（`app_id` 空，签名里是
+//! [`PLATFORM_SCOPE_APP`] 且是平台员工）。写平台必须是 `core:hooks:platform:write`，写应用必须是
 //! `core:hooks:write`，一个码开不了另一个范围。
 
 use flare_grpc_proto::capability::{
@@ -17,7 +17,7 @@ use flare_grpc_proto::capability::{
 };
 use flare_im_core_service_kit::audit_effects::durable::StaffAudit;
 use flare_im_core_service_kit::staff_context::VerifiedStaff;
-use flare_im_server_runtime::auth::core_admin::PLATFORM_SCOPE_TENANT;
+use flare_im_server_runtime::auth::core_admin::PLATFORM_SCOPE_APP;
 use flare_im_server_runtime::auth::core_admin::permission::{HOOKS_PLATFORM_WRITE, HOOKS_WRITE};
 use prost::Message;
 use tonic::{Request, Status};
@@ -66,13 +66,13 @@ impl HookAdministrator {
         }
     }
 
-    /// 租户范围的操作必须指名签名里的租户。
-    pub fn require_tenant(&self, tenant_id: &str) -> Result<(), Status> {
-        self.staff.require_tenant(tenant_id)
+    /// 应用范围的操作必须指名签名里的应用。
+    pub fn require_app(&self, app_id: &str) -> Result<(), Status> {
+        self.staff.require_app(app_id)
     }
 
     fn platform_scope(&self) -> bool {
-        self.staff.tenant_id == PLATFORM_SCOPE_TENANT && self.staff.is_platform_staff()
+        self.staff.app_id == PLATFORM_SCOPE_APP && self.staff.is_platform_staff()
     }
 
     fn signed_write_code(&self, code: &str) -> Result<(), Status> {
@@ -96,12 +96,12 @@ impl HookAdministrator {
         }
     }
 
-    /// 范围是 `tenant_id`：空是平台，否则是这个应用。
-    fn require_scope(&self, tenant_id: &str, access: Access) -> Result<(), Status> {
-        if tenant_id.is_empty() {
+    /// 范围是 `app_id`：空是平台，否则是这个应用。
+    fn require_scope(&self, app_id: &str, access: Access) -> Result<(), Status> {
+        if app_id.is_empty() {
             return self.require_platform(access);
         }
-        self.require_tenant(tenant_id)?;
+        self.require_app(app_id)?;
         match access {
             Access::Read => Ok(()),
             Access::Write => self.signed_write_code(HOOKS_WRITE),
@@ -175,7 +175,7 @@ async fn dispatch_hook_config(
     if operation == "flare.extension.v1.hook_config.create" {
         let inner = CreateHookConfigRequest::decode(payload.value.as_slice())
             .map_err(|e| Status::invalid_argument(format!("decode request: {e}")))?;
-        actor.require_scope(&inner.tenant_id, Access::Write)?;
+        actor.require_scope(&inner.app_id, Access::Write)?;
         let rsp = governance
             .grpc_create_hook_config(trusted_request(inner, actor, request_id))
             .await?
@@ -220,7 +220,7 @@ async fn dispatch_hook_config(
     if operation == "flare.extension.v1.hook_config.list" {
         let inner = ListHookConfigsRequest::decode(payload.value.as_slice())
             .map_err(|e| Status::invalid_argument(format!("decode request: {e}")))?;
-        actor.require_scope(&inner.tenant_id, Access::Read)?;
+        actor.require_scope(&inner.app_id, Access::Read)?;
         let rsp = governance
             .grpc_list_hook_configs(trusted_request(inner, actor, request_id))
             .await?
@@ -372,7 +372,7 @@ async fn require_hook_scope(
 ) -> Result<(), Status> {
     if hook_id.trim().is_empty() {
         return Err(Status::invalid_argument(
-            "hook_id required for tenant-scoped operation",
+            "hook_id required for app-scoped operation",
         ));
     }
     let config = governance
@@ -387,12 +387,12 @@ async fn require_hook_scope(
         .into_inner()
         .config
         .ok_or_else(|| Status::not_found("hook config not found"))?;
-    actor.require_scope(&config.tenant_id, access)
+    actor.require_scope(&config.app_id, access)
 }
 
 #[cfg(test)]
-pub(super) fn test_employee(actor: &str, tenant: &str, request_id: &str) -> HookAdministrator {
-    test_staff(actor, tenant, request_id, HOOKS_WRITE, None)
+pub(super) fn test_employee(actor: &str, app: &str, request_id: &str) -> HookAdministrator {
+    test_staff(actor, app, request_id, HOOKS_WRITE, None)
 }
 
 /// 平台员工，签平台范围和平台写码。
@@ -400,7 +400,7 @@ pub(super) fn test_employee(actor: &str, tenant: &str, request_id: &str) -> Hook
 pub(super) fn test_platform_employee(actor: &str, request_id: &str) -> HookAdministrator {
     test_staff(
         actor,
-        PLATFORM_SCOPE_TENANT,
+        PLATFORM_SCOPE_APP,
         request_id,
         HOOKS_PLATFORM_WRITE,
         None,
@@ -410,7 +410,7 @@ pub(super) fn test_platform_employee(actor: &str, request_id: &str) -> HookAdmin
 #[cfg(test)]
 fn test_staff(
     actor: &str,
-    tenant: &str,
+    app: &str,
     request_id: &str,
     permission: &str,
     org: Option<&str>,
@@ -437,7 +437,7 @@ fn test_staff(
         .require_staff_kid(["gateway"]);
     let token = signer
         .sign(
-            &SignedContextIdentity::new(SignedActorType::Staff, actor, tenant, request_id)
+            &SignedContextIdentity::new(SignedActorType::Staff, actor, app, request_id)
                 .with_staff_grant(org.map(str::to_owned), Some(permission.into()), 1),
         )
         .unwrap();
@@ -456,17 +456,17 @@ mod tests {
     use super::*;
     use flare_im_server_runtime::require_ctx_from_request;
 
-    fn staff_with(tenant: &str, permission: &str, org: Option<&str>) -> HookAdministrator {
-        test_staff("employee-7", tenant, "request-1", permission, org)
+    fn staff_with(app: &str, permission: &str, org: Option<&str>) -> HookAdministrator {
+        test_staff("employee-7", app, "request-1", permission, org)
     }
 
     #[test]
     fn inner_hook_request_uses_verified_staff_identity_only() {
-        let actor = test_employee("employee-7", "tenant-a", "request-1");
+        let actor = test_employee("employee-7", "app-a", "request-1");
         let request = trusted_request((), &actor, "forged-payload-request");
         let ctx = require_ctx_from_request(&request).unwrap();
         assert_eq!(ctx.user_id(), Some("employee-7"));
-        assert_eq!(ctx.tenant_id(), Some("tenant-a"));
+        assert_eq!(ctx.app_id(), Some("app-a"));
         assert_eq!(ctx.request_id(), "request-1");
         assert_eq!(ctx.actor().unwrap().actor_id(), "employee-7");
         assert_eq!(
@@ -477,9 +477,9 @@ mod tests {
             ctx.get_data::<flare_im_server_runtime::VerifiedContext>()
                 .is_some()
         );
-        assert!(actor.require_tenant("tenant-a").is_ok());
+        assert!(actor.require_app("app-a").is_ok());
         assert_eq!(
-            actor.require_tenant("tenant-b").unwrap_err().code(),
+            actor.require_app("app-b").unwrap_err().code(),
             tonic::Code::PermissionDenied
         );
     }
@@ -499,10 +499,10 @@ mod tests {
         );
     }
 
-    /// 平台范围要平台员工、平台租户；写还要平台写码。应用的写码开不了平台，平台的写码开不了应用。
+    /// 平台范围要平台员工、平台应用；写还要平台写码。应用的写码开不了平台，平台的写码开不了应用。
     #[test]
     fn each_write_code_opens_only_its_own_scope() {
-        let platform = staff_with(PLATFORM_SCOPE_TENANT, HOOKS_PLATFORM_WRITE, None);
+        let platform = staff_with(PLATFORM_SCOPE_APP, HOOKS_PLATFORM_WRITE, None);
         assert!(platform.require_scope("", Access::Write).is_ok());
         assert!(platform.require_scope("", Access::Read).is_ok());
         assert_eq!(
@@ -522,19 +522,19 @@ mod tests {
             );
         }
 
-        // 平台范围的写码配上应用租户，或组织员工，都不算平台。
+        // 平台范围的写码配上应用，或组织员工，都不算平台。
         let misplaced = staff_with("acme", HOOKS_PLATFORM_WRITE, None);
         assert!(misplaced.require_scope("", Access::Write).is_err());
         assert!(misplaced.require_scope("acme", Access::Write).is_err());
-        let organization = staff_with(PLATFORM_SCOPE_TENANT, HOOKS_PLATFORM_WRITE, Some("org-1"));
+        let organization = staff_with(PLATFORM_SCOPE_APP, HOOKS_PLATFORM_WRITE, Some("org-1"));
         assert!(organization.require_scope("", Access::Read).is_err());
 
         // 叫 platform 的应用用应用写码，写不了平台行。
-        let named_platform = staff_with(PLATFORM_SCOPE_TENANT, HOOKS_WRITE, None);
+        let named_platform = staff_with(PLATFORM_SCOPE_APP, HOOKS_WRITE, None);
         assert!(named_platform.require_scope("", Access::Write).is_err());
         assert!(
             named_platform
-                .require_scope(PLATFORM_SCOPE_TENANT, Access::Write)
+                .require_scope(PLATFORM_SCOPE_APP, Access::Write)
                 .is_ok()
         );
     }

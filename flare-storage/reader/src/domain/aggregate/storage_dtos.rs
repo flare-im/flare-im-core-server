@@ -80,7 +80,7 @@ pub struct ExportFilter {
 #[derive(Debug, Clone)]
 pub struct MessageExportTaskDraft {
     pub task_id: String,
-    pub tenant_id: String,
+    pub app_id: String,
     pub conversation_id: String,
     pub start_time: i64,
     pub end_time: i64,
@@ -93,7 +93,7 @@ pub struct MessageExportTaskDraft {
 /// 消息写链路账本过滤条件（Admin/运维查询）。
 #[derive(Debug, Clone)]
 pub struct MessageWriteLedgerQuery {
-    pub tenant_id: String,
+    pub app_id: String,
     pub server_id: Option<String>,
     pub conversation_id: Option<String>,
     pub write_state: Option<String>,
@@ -107,7 +107,7 @@ pub struct MessageWriteLedgerQuery {
 /// 消息写链路账本单条记录。
 #[derive(Debug, Clone)]
 pub struct MessageWriteLedgerEntry {
-    pub tenant_id: String,
+    pub app_id: String,
     pub server_id: String,
     pub conversation_id: String,
     pub seq: i64,

@@ -27,7 +27,7 @@ pub struct DeviceHandoffItem {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DeviceHandoff {
-    pub tenant_id: String,
+    pub app_id: String,
     pub user_id: String,
     pub device_id: String,
     pub connection_id: String,

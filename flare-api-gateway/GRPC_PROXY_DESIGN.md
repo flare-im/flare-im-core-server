@@ -5,7 +5,7 @@
 `flare-api-gateway` 的代理层要成为 API Gateway 与内部 gRPC 服务之间的稳定边界。它不是简单转发器，而是统一处理：
 
 - Rust 类型安全的 HTTP DTO 到 gRPC Request 转换。
-- `Ctx`、认证身份、租户、trace、request_id 透传。
+- `Ctx`、认证身份、应用、trace、request_id 透传。
 - 下游服务发现、channel 生命周期、超时、错误映射。
 - HTTP REST、管理面 API、机器人/后台 API 的统一出口。
 - 后续可选的 gRPC facade / BFF orchestration 能力。
@@ -40,7 +40,7 @@ flowchart TD
 
 当前已落地的基础：
 
-- `Ctx` 读取并透传 `x-trace-id`、`x-request-id`、`x-tenant-id`、`x-user-id`。
+- `Ctx` 读取并透传 `x-trace-id`、`x-request-id`、`x-app-id`、`x-user-id`。
 - `GrpcClients` 聚合 `MediaService`、`MessageSendService`、`MessageActionService`、`ConversationReadService`、`ConversationManageService`。
 - Message HTTP API 通过 typed gRPC client 代理到 Orchestrator。
 - Conversation HTTP API 已接入列表、参与者分页和参与者变更代理。
@@ -92,7 +92,7 @@ Facade 规则：
 
 - 使用公开 proto 包名，例如 `flare.api_gateway.v1`。
 - 只暴露可长期承诺的字段和错误，不直接透出所有内部 proto。
-- metadata 与 HTTP header 保持同名语义：`x-tenant-id`、`x-user-id`、`x-actor-id`、`x-request-id`、`x-trace-id`。
+- metadata 与 HTTP header 保持同名语义：`x-app-id`、`x-user-id`、`x-actor-id`、`x-request-id`、`x-trace-id`。
 - Admin facade 必须有 service token/mTLS、allowlist、审计和限流。
 - 不允许通过 facade 绕过 orchestrator、storage writer 或 capability 校验。
 
@@ -132,7 +132,7 @@ tonic client clone 成本低，可在每个请求 clone client，减少 mutex �
 | `Authorization` | 用户或服务身份 |
 | `x-trace-id` | 客户端或网关生成 |
 | `x-request-id` | 幂等键；不存在则网关生成 |
-| `x-tenant-id` | 租户 |
+| `x-app-id` | 应用 |
 | `x-user-id` | 认证中间件注入 |
 | `x-device-id` | 设备 |
 | `x-app-id` | 开放平台应用 |
@@ -145,7 +145,7 @@ tonic client clone 成本低，可在每个请求 clone client，减少 mutex �
 |----------|------|
 | `x-trace-id` | 全链路追踪 |
 | `x-request-id` | 幂等和日志关联 |
-| `x-tenant-id` | 多租户隔离 |
+| `x-app-id` | 多应用隔离 |
 | `x-user-id` | 操作用户 |
 | `x-actor-id` | 管理或代操作主体 |
 | `x-audit-reason` | 审计原因 |

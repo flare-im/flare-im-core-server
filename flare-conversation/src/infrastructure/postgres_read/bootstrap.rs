@@ -19,7 +19,7 @@ const LOAD_USER_CURSORS_SQL: &str = r#"
                 )
             END AS sync_cursor
         FROM user_sync_cursor
-        WHERE tenant_id = $1 AND user_id = $2
+        WHERE app_id = $1 AND user_id = $2
         "#;
 
 /// 用户参与的会话行，带最后一条消息、对端已读与封顶未读。
@@ -76,13 +76,13 @@ const LOAD_USER_CONVERSATIONS_SQL: &str = r#"
             message_tail.last_message_at AS last_message_at,
             message_tail.last_content AS last_content
         FROM conversations s
-        INNER JOIN conversation_participants sp ON s.tenant_id = sp.tenant_id AND s.conversation_id = sp.conversation_id
+        INNER JOIN conversation_participants sp ON s.app_id = sp.app_id AND s.conversation_id = sp.conversation_id
         LEFT JOIN LATERAL (
             -- 对端的真实已读位置：对端隐藏了会话也照算（隐藏只影响对端自己的列表），
             -- 只排除已退出的。
             SELECT MAX(COALESCE(sp2.last_read_seq, 0)) AS max_peer_read_seq
             FROM conversation_participants sp2
-            WHERE sp2.tenant_id = s.tenant_id
+            WHERE sp2.app_id = s.app_id
               AND sp2.conversation_id = s.conversation_id
               AND sp2.user_id <> $2
               AND sp2.quit_at IS NULL
@@ -94,14 +94,14 @@ const LOAD_USER_CONVERSATIONS_SQL: &str = r#"
                    m.server_id AS last_message_id, m.sender_id AS last_sender_id,
                    m.message_type AS last_message_type, m.content AS last_content
             FROM messages m
-            WHERE m.tenant_id = s.tenant_id
+            WHERE m.app_id = s.app_id
               AND m.conversation_id = s.conversation_id
               -- 预览也要守住历史下限：否则会话列表里照样显示一条入群前消息的内容，
               -- 时间线挡住了、摘要却漏出去，等于没挡。
               AND m.seq > GREATEST(sp.visible_from_seq, sp.history_cleared_through_seq, s.history_cleared_through_seq)
               AND NOT EXISTS (
                   SELECT 1 FROM message_visibility mv
-                  WHERE mv.tenant_id = m.tenant_id AND mv.message_id = m.server_id
+                  WHERE mv.app_id = m.app_id AND mv.message_id = m.server_id
                     AND mv.scope = 2 AND mv.visibility_status IN (1, 2)
               )
             ORDER BY m.seq DESC
@@ -120,7 +120,7 @@ const LOAD_USER_CONVERSATIONS_SQL: &str = r#"
             FROM (
                 SELECT 1
                 FROM messages m
-                WHERE m.tenant_id = s.tenant_id
+                WHERE m.app_id = s.app_id
                   AND m.conversation_id = s.conversation_id
                   -- 看不到的消息不该计入未读，否则新成员一进群就顶着一堆读不到的红点；
                   -- 隐藏会话时已清掉的那段（last_sync_seq 之前）也不再算。
@@ -135,14 +135,14 @@ const LOAD_USER_CONVERSATIONS_SQL: &str = r#"
                   AND NOT (COALESCE(m.status, 1) = ANY($5))
                   AND NOT EXISTS (
                       SELECT 1 FROM message_visibility mv
-                      WHERE mv.tenant_id = m.tenant_id AND mv.message_id = m.server_id
+                      WHERE mv.app_id = m.app_id AND mv.message_id = m.server_id
                         AND mv.scope = 2 AND mv.visibility_status IN (1, 2)
                   )
                 LIMIT $4
             ) capped
         ) unread_tail ON TRUE
-        WHERE s.tenant_id = $1
-          AND sp.tenant_id = $1
+        WHERE s.app_id = $1
+          AND sp.app_id = $1
           AND sp.user_id = $2
           AND s.lifecycle_state != 'deleted'
           AND NOT COALESCE(sp.is_deleted, false)
@@ -155,7 +155,7 @@ const LOAD_USER_CONVERSATIONS_SQL: &str = r#"
               OR sp.updated_at > $3
               OR EXISTS (
                   SELECT 1 FROM messages mx
-                  WHERE mx.tenant_id = s.tenant_id
+                  WHERE mx.app_id = s.app_id
                     AND mx.conversation_id = s.conversation_id
                     AND mx.timestamp > $3
               )
@@ -169,7 +169,7 @@ pub(super) async fn load_bootstrap(
     client_cursor: &HashMap<String, i64>,
     updated_after_ms: i64,
 ) -> Result<ConversationBootstrapResult> {
-    let tenant_id = required_tenant(ctx)?;
+    let app_id = required_app(ctx)?;
     let user_id = require_user_id(ctx)?;
     // 增量过滤边界（None=全量）。EXISTS 探针走 idx_messages_conversation_ts，
     // 使热启/重连列表同步的存储成本从 O(全账号会话×LATERAL) 降到 O(变化)。
@@ -179,7 +179,7 @@ pub(super) async fn load_bootstrap(
     // 1. 从 user_sync_cursor 表加载按会话消息 seq 游标。
     // last_synced_ts 只服务于 __conversations__ 这种列表时间游标，不能参与单会话消息游标。
     let cursor_rows = sqlx::query(LOAD_USER_CURSORS_SQL)
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(&user_id)
         .fetch_all(&*repo.pool)
         .await
@@ -201,7 +201,7 @@ pub(super) async fn load_bootstrap(
 
     // 2. 从conversations和conversation_participants表查询用户参与的会话（包含未读数信息）
     let session_rows = sqlx::query(LOAD_USER_CONVERSATIONS_SQL)
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(&user_id)
         .bind(updated_after)
         .bind(MAX_RECOMPUTED_UNREAD)
@@ -221,12 +221,12 @@ pub(super) async fn load_bootstrap(
 
     PostgresConversationRepository::fill_single_chat_channel_ids(
         &repo.pool,
-        tenant_id,
+        app_id,
         &user_id,
         &mut summaries,
     )
     .await?;
-    PostgresConversationRepository::fill_member_preview(&repo.pool, tenant_id, &mut summaries)
+    PostgresConversationRepository::fill_member_preview(&repo.pool, app_id, &mut summaries)
         .await?;
 
     // 按server_cursor_ts降序排序

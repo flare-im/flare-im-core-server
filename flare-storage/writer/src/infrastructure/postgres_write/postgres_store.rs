@@ -1,6 +1,6 @@
 use base64::Engine;
 use flare_im_core_contracts::Ctx;
-use flare_im_core_contracts::tenant::normalize_tenant_id;
+use flare_im_core_contracts::app::normalize_app_id;
 use flare_im_server_runtime::error::Result;
 use flare_proto::common::{
     ContentVisibility, MessageContent, MessageRetentionLifecycle, MessageRetentionPolicy,
@@ -35,7 +35,7 @@ const LEGACY_BURN_STATUS_HARD_DELETED: i32 = 5;
 #[derive(sqlx::FromRow)]
 #[allow(dead_code)]
 struct MessageRow {
-    tenant_id: String,
+    app_id: String,
     server_id: String,
     conversation_id: String,
     client_msg_id: Option<String>,
@@ -73,7 +73,7 @@ pub struct PostgresMessageStore {
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct DueBurnMessageRow {
-    pub tenant_id: String,
+    pub app_id: String,
     pub conversation_id: String,
     pub message_id: String,
     pub burn_at: i64,
@@ -101,7 +101,7 @@ impl MessageWriteLedgerRepository for PostgresMessageStore {
     fn mark_stage<'a>(
         &'a self,
         ctx: &'a Ctx,
-        tenant_id: &'a str,
+        app_id: &'a str,
         message_id: &'a str,
         stage: MessageWriteStage,
         error: Option<&'a str>,
@@ -120,13 +120,13 @@ impl MessageWriteLedgerRepository for PostgresMessageStore {
                         ELSE CURRENT_TIMESTAMP
                     END,
                     updated_at = CURRENT_TIMESTAMP
-                WHERE tenant_id = $1
+                WHERE app_id = $1
                   AND server_id = $2
                 "#
             );
 
             let result = sqlx::query(&sql)
-                .bind(tenant_id)
+                .bind(app_id)
                 .bind(message_id)
                 .bind(stage.as_str())
                 .bind(error)
@@ -135,7 +135,7 @@ impl MessageWriteLedgerRepository for PostgresMessageStore {
 
             if result.rows_affected() == 0 {
                 tracing::trace!(
-                    tenant_id = %tenant_id,
+                    app_id = %app_id,
                     message_id = %message_id,
                     stage = %stage.as_str(),
                     "Message write ledger stage skipped because row was not found"
@@ -155,16 +155,16 @@ impl PostgresMessageStore {
 
     pub async fn scan_due_burn_messages(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         now: i64,
         limit: i64,
     ) -> Result<Vec<DueBurnMessageRow>> {
         let limit = limit.clamp(1, 1000);
         let rows = sqlx::query_as::<_, DueBurnMessageRow>(
             r#"
-            SELECT tenant_id, conversation_id, server_id AS message_id, burn_at
+            SELECT app_id, conversation_id, server_id AS message_id, burn_at
             FROM messages
-            WHERE tenant_id = $1
+            WHERE app_id = $1
               AND burn_status = $2
               AND burn_at IS NOT NULL
               AND burn_at <= $3
@@ -172,7 +172,7 @@ impl PostgresMessageStore {
             LIMIT $4
             "#,
         )
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(LEGACY_BURN_STATUS_BURN_PENDING)
         .bind(now)
         .bind(limit)
@@ -187,7 +187,7 @@ impl PostgresMessageStore {
 
         let row = sqlx::query_as::<_, MessageRow>(
             r#"
-            SELECT tenant_id, server_id, conversation_id, GREATEST(COALESCE((messages.extra->'serverEdit'->>'eventSeq')::bigint, 0), COALESCE((SELECT MAX(h.seq) FROM message_operation_history h WHERE h.tenant_id=messages.tenant_id AND h.conversation_id=messages.conversation_id AND h.message_id=messages.server_id AND h.operation_type='EVENT_MESSAGE_EDIT'), 0)) AS last_edit_seq, client_msg_id, sender_id, sender_name, sender_avatar,
+            SELECT app_id, server_id, conversation_id, GREATEST(COALESCE((messages.extra->'serverEdit'->>'eventSeq')::bigint, 0), COALESCE((SELECT MAX(h.seq) FROM message_operation_history h WHERE h.app_id=messages.app_id AND h.conversation_id=messages.conversation_id AND h.message_id=messages.server_id AND h.operation_type='EVENT_MESSAGE_EDIT'), 0)) AS last_edit_seq, client_msg_id, sender_id, sender_name, sender_avatar,
                 channel_id, thread_id, source, seq, timestamp, conversation_type, message_type, content,
                 status, burn_enabled, burn_after_read_seconds, burn_status, first_read_at, burn_at,
                 burned_at, offline_push_info, extra, extensions, created_at, persisted_at, delivered_at
@@ -231,7 +231,7 @@ impl PostgresMessageStore {
             .iter()
             .map(|(k, v)| (k.clone(), v.as_str().unwrap_or("").to_string()))
             .collect();
-        extra.insert("tenant_id".to_string(), row.tenant_id.clone());
+        extra.insert("app_id".to_string(), row.app_id.clone());
 
         let reaction_states =
             flare_im_core_contracts::message::reaction_states_from_extra(&extra_value);
@@ -317,26 +317,26 @@ fn extensions_from_json(
         .unwrap_or_default()
 }
 
-fn resolve_tenant_id(
+fn resolve_app_id(
     ctx: &Ctx,
     message_id: &str,
     extra: &serde_json::Map<String, serde_json::Value>,
 ) -> Result<String> {
-    if let Some(tenant_id) = ctx
-        .tenant_id()
-        .filter(|tenant_id| !tenant_id.trim().is_empty())
+    if let Some(app_id) = ctx
+        .app_id()
+        .filter(|app_id| !app_id.trim().is_empty())
     {
-        return Ok(normalize_tenant_id(tenant_id));
+        return Ok(normalize_app_id(app_id));
     }
 
     extra
-        .get("tenant_id")
+        .get("app_id")
         .and_then(|value| value.as_str())
-        .filter(|tenant_id| !tenant_id.trim().is_empty())
-        .map(normalize_tenant_id)
+        .filter(|app_id| !app_id.trim().is_empty())
+        .map(normalize_app_id)
         .ok_or_else(|| {
             flare_im_server_runtime::error::FlareError::system(format!(
-                "tenant_id is required for message {}",
+                "app_id is required for message {}",
                 message_id
             ))
         })
@@ -347,26 +347,26 @@ impl ArchiveStoreRepository for PostgresMessageStore {
         self.archive_one(ctx, message).await.map(|_| ())
     }
 
-    #[instrument(skip(self), fields(tenant_id, message_id, fsm_state))]
+    #[instrument(skip(self), fields(app_id, message_id, fsm_state))]
     async fn update_message_fsm_state(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         message_id: &str,
         fsm_state: &str,
         recall_reason: Option<&str>,
     ) -> Result<()> {
         let _ = ctx; // 上下文用于日志追踪
         self.operation_store
-            .update_message_fsm_state(tenant_id, message_id, fsm_state, recall_reason)
+            .update_message_fsm_state(app_id, message_id, fsm_state, recall_reason)
             .await
     }
 
-    #[instrument(skip(self), fields(tenant_id, message_id, editor_id))]
+    #[instrument(skip(self), fields(app_id, message_id, editor_id))]
     async fn update_message_content(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         message_id: &str,
         new_content: &[u8],
         event_seq: u64,
@@ -377,7 +377,7 @@ impl ArchiveStoreRepository for PostgresMessageStore {
         let _ = ctx; // 上下文用于日志追踪
         self.operation_store
             .update_message_content(
-                tenant_id,
+                app_id,
                 message_id,
                 new_content,
                 event_seq,
@@ -388,11 +388,11 @@ impl ArchiveStoreRepository for PostgresMessageStore {
             .await
     }
 
-    #[instrument(skip(self), fields(tenant_id, message_id, user_id, visibility_status))]
+    #[instrument(skip(self), fields(app_id, message_id, user_id, visibility_status))]
     async fn update_message_visibility(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         message_id: &str,
         user_id: &str,
         scope: i32,
@@ -400,29 +400,29 @@ impl ArchiveStoreRepository for PostgresMessageStore {
     ) -> Result<()> {
         let _ = ctx; // 上下文用于日志追踪
         self.operation_store
-            .update_message_visibility(tenant_id, message_id, user_id, scope, visibility_status)
+            .update_message_visibility(app_id, message_id, user_id, scope, visibility_status)
             .await
     }
 
-    #[instrument(skip(self), fields(tenant_id, message_id, user_id))]
+    #[instrument(skip(self), fields(app_id, message_id, user_id))]
     async fn record_message_read(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         message_id: &str,
         user_id: &str,
     ) -> Result<()> {
         let _ = ctx; // 上下文用于日志追踪
         self.operation_store
-            .record_message_read(tenant_id, message_id, user_id)
+            .record_message_read(app_id, message_id, user_id)
             .await
     }
 
-    #[instrument(skip(self), fields(tenant_id, message_id, reader_id = ?reader_id, burn_at))]
+    #[instrument(skip(self), fields(app_id, message_id, reader_id = ?reader_id, burn_at))]
     async fn schedule_message_burn(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         message_id: &str,
         reader_id: Option<&str>,
         first_read_at: i64,
@@ -435,14 +435,14 @@ impl ArchiveStoreRepository for PostgresMessageStore {
             SET first_read_at = COALESCE(first_read_at, $3),
                 burn_at = COALESCE(burn_at, $4),
                 burn_status = $5
-            WHERE tenant_id = $1
+            WHERE app_id = $1
               AND server_id = $2
               AND burn_enabled = TRUE
               AND burn_status IN ($6, $7)
               AND burned_at IS NULL
             "#,
         )
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(message_id)
         .bind(first_read_at)
         .bind(burn_at)
@@ -461,13 +461,13 @@ impl ArchiveStoreRepository for PostgresMessageStore {
                 // 不焚，且没有任何线索。失败可见，语义不变。
                 if let Err(err) = sqlx::query(
                     r#"
-                    INSERT INTO message_read_records (tenant_id, message_id, user_id, read_at)
+                    INSERT INTO message_read_records (app_id, message_id, user_id, read_at)
                     VALUES ($1, $2, $3, $4)
-                    ON CONFLICT (tenant_id, message_id, user_id)
+                    ON CONFLICT (app_id, message_id, user_id)
                     DO UPDATE SET read_at = LEAST(message_read_records.read_at, EXCLUDED.read_at)
                     "#,
                 )
-                .bind(tenant_id)
+                .bind(app_id)
                 .bind(message_id)
                 .bind(reader_id)
                 .bind(read_at)
@@ -475,7 +475,7 @@ impl ArchiveStoreRepository for PostgresMessageStore {
                 .await
                 {
                     warn!(
-                        %tenant_id, %message_id, %reader_id, error = %err,
+                        %app_id, %message_id, %reader_id, error = %err,
                         "写 message_read_records 失败：已读标记已生效，但读记录缺失，\
                          阅后即焚的到期判定会因此看不到这次阅读"
                     );
@@ -487,11 +487,11 @@ impl ArchiveStoreRepository for PostgresMessageStore {
         }
     }
 
-    #[instrument(skip(self), fields(tenant_id, message_id, reader_id = ?reader_id))]
+    #[instrument(skip(self), fields(app_id, message_id, reader_id = ?reader_id))]
     async fn schedule_message_burn_after_read(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         message_id: &str,
         reader_id: Option<&str>,
         first_read_at: i64,
@@ -506,7 +506,7 @@ impl ArchiveStoreRepository for PostgresMessageStore {
                     $3 + GREATEST(COALESCE(burn_after_read_seconds, 0), 1)
                 ),
                 burn_status = $4
-            WHERE tenant_id = $1
+            WHERE app_id = $1
               AND server_id = $2
               AND burn_enabled = TRUE
               AND COALESCE(burn_after_read_seconds, 0) > 0
@@ -515,7 +515,7 @@ impl ArchiveStoreRepository for PostgresMessageStore {
             RETURNING burn_at
             "#,
         )
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(message_id)
         .bind(first_read_at)
         .bind(LEGACY_BURN_STATUS_BURN_PENDING)
@@ -533,13 +533,13 @@ impl ArchiveStoreRepository for PostgresMessageStore {
                 chrono::DateTime::from_timestamp(first_read_at, 0).unwrap_or_else(chrono::Utc::now);
             let _ = sqlx::query(
                 r#"
-                INSERT INTO message_read_records (tenant_id, message_id, user_id, read_at)
+                INSERT INTO message_read_records (app_id, message_id, user_id, read_at)
                 VALUES ($1, $2, $3, $4)
-                ON CONFLICT (tenant_id, message_id, user_id)
+                ON CONFLICT (app_id, message_id, user_id)
                 DO UPDATE SET read_at = LEAST(message_read_records.read_at, EXCLUDED.read_at)
                 "#,
             )
-            .bind(tenant_id)
+            .bind(app_id)
             .bind(message_id)
             .bind(reader_id)
             .bind(read_at)
@@ -549,11 +549,11 @@ impl ArchiveStoreRepository for PostgresMessageStore {
         Ok(Some(burn_at))
     }
 
-    #[instrument(skip(self), fields(tenant_id, message_id, burned_at))]
+    #[instrument(skip(self), fields(app_id, message_id, burned_at))]
     async fn mark_message_burned(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         message_id: &str,
         burned_at: i64,
     ) -> Result<bool> {
@@ -566,13 +566,13 @@ impl ArchiveStoreRepository for PostgresMessageStore {
                 content = '\x'::bytea,
                 offline_push_info = NULL,
                 extensions = '{}'::jsonb
-            WHERE tenant_id = $1
+            WHERE app_id = $1
               AND server_id = $2
               AND burn_enabled = TRUE
               AND burn_status = $5
             "#,
         )
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(message_id)
         .bind(LEGACY_BURN_STATUS_BURNED)
         .bind(burned_at)
@@ -590,17 +590,17 @@ impl ArchiveStoreRepository for PostgresMessageStore {
                 r#"
                 UPDATE message_read_records
                 SET burned_at = COALESCE(burned_at, $3)
-                WHERE tenant_id = $1 AND message_id = $2
+                WHERE app_id = $1 AND message_id = $2
                 "#,
             )
-            .bind(tenant_id)
+            .bind(app_id)
             .bind(message_id)
             .bind(burned_at_dt)
             .execute(&self.pool)
             .await
             {
                 warn!(
-                    %tenant_id, %message_id, error = %err,
+                    %app_id, %message_id, error = %err,
                     "回填 message_read_records.burned_at 失败：消息已焚毁，读记录仍显示未焚"
                 );
             }
@@ -610,11 +610,11 @@ impl ArchiveStoreRepository for PostgresMessageStore {
         }
     }
 
-    #[instrument(skip(self), fields(tenant_id, message_id, hard_deleted_at))]
+    #[instrument(skip(self), fields(app_id, message_id, hard_deleted_at))]
     async fn mark_message_hard_deleted(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         message_id: &str,
         hard_deleted_at: i64,
     ) -> Result<bool> {
@@ -626,13 +626,13 @@ impl ArchiveStoreRepository for PostgresMessageStore {
                 content = '\x'::bytea,
                 offline_push_info = NULL,
                 extensions = '{}'::jsonb
-            WHERE tenant_id = $1
+            WHERE app_id = $1
               AND server_id = $2
               AND burn_enabled = TRUE
               AND burn_status IN ($4, $5)
             "#,
         )
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(message_id)
         .bind(LEGACY_BURN_STATUS_HARD_DELETED)
         .bind(LEGACY_BURN_STATUS_BURNED)
@@ -643,11 +643,11 @@ impl ArchiveStoreRepository for PostgresMessageStore {
         Ok(result.rows_affected() > 0)
     }
 
-    #[instrument(skip(self), fields(tenant_id, message_id, emoji, user_id))]
+    #[instrument(skip(self), fields(app_id, message_id, emoji, user_id))]
     async fn upsert_message_reaction(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         message_id: &str,
         emoji: &str,
         user_id: &str,
@@ -656,32 +656,32 @@ impl ArchiveStoreRepository for PostgresMessageStore {
     ) -> Result<()> {
         let _ = ctx; // 上下文用于日志追踪
         self.operation_store
-            .upsert_message_reaction(tenant_id, message_id, emoji, user_id, add, event_seq)
+            .upsert_message_reaction(app_id, message_id, emoji, user_id, add, event_seq)
             .await
     }
 
-    #[instrument(skip(self, state), fields(tenant_id, conversation_id, message_id = %state.server_msg_id, version = state.version))]
+    #[instrument(skip(self, state), fields(app_id, conversation_id, message_id = %state.server_msg_id, version = state.version))]
     async fn upsert_message_plugin_state(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
         state: &crate::domain::aggregate::PluginStatePayload,
     ) -> Result<crate::domain::PluginStateWrite> {
         let _ = ctx; // 上下文用于日志追踪
         self.operation_store
-            .upsert_message_plugin_state(tenant_id, conversation_id, state)
+            .upsert_message_plugin_state(app_id, conversation_id, state)
             .await
     }
 
     #[instrument(
         skip(self),
-        fields(tenant_id, message_id, conversation_id, user_id, pin)
+        fields(app_id, message_id, conversation_id, user_id, pin)
     )]
     async fn pin_message(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         message_id: &str,
         conversation_id: &str,
         user_id: &str,
@@ -693,7 +693,7 @@ impl ArchiveStoreRepository for PostgresMessageStore {
         let _ = ctx; // 上下文用于日志追踪
         self.operation_store
             .pin_message(
-                tenant_id,
+                app_id,
                 message_id,
                 conversation_id,
                 user_id,
@@ -707,12 +707,12 @@ impl ArchiveStoreRepository for PostgresMessageStore {
 
     #[instrument(
         skip(self),
-        fields(tenant_id, message_id, conversation_id, user_id, mark_type)
+        fields(app_id, message_id, conversation_id, user_id, mark_type)
     )]
     async fn mark_message(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         message_id: &str,
         conversation_id: &str,
         user_id: &str,
@@ -723,7 +723,7 @@ impl ArchiveStoreRepository for PostgresMessageStore {
         let _ = ctx; // 上下文用于日志追踪
         self.operation_store
             .mark_message(
-                tenant_id,
+                app_id,
                 message_id,
                 conversation_id,
                 user_id,
@@ -734,24 +734,24 @@ impl ArchiveStoreRepository for PostgresMessageStore {
             .await
     }
 
-    #[instrument(skip(self, event), fields(tenant_id, message_id, operator_id = %event.operator_id))]
+    #[instrument(skip(self, event), fields(app_id, message_id, operator_id = %event.operator_id))]
     async fn append_event(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         message_id: &str,
         event: &Event,
     ) -> Result<()> {
         let _ = ctx; // 上下文用于日志追踪
         let proto_event = proto::event_to_proto(event);
-        if tenant_id.is_empty() {
+        if app_id.is_empty() {
             return Err(flare_im_server_runtime::error::FlareError::system(
-                "tenant_id is required".to_string(),
+                "app_id is required".to_string(),
             ));
         }
         self.operation_store
             .append_event(
-                tenant_id,
+                app_id,
                 message_id,
                 &proto_event,
                 event.operator_id.as_str(),

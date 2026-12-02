@@ -278,10 +278,10 @@ mod tests {
         json!({"type": "webhook", "endpoint": "http://127.0.0.1:9/hook"})
     }
 
-    fn row(id: i64, tenant: Option<&str>, name: &str, transport: Value) -> StoredHook {
+    fn row(id: i64, app: Option<&str>, name: &str, transport: Value) -> StoredHook {
         StoredHook {
             id,
-            tenant_id: tenant.map(str::to_string),
+            app_id: app.map(str::to_string),
             name: name.into(),
             description: None,
             order: 0,
@@ -304,8 +304,8 @@ mod tests {
         (reloader, registry)
     }
 
-    fn names(registry: &HookRegistry, tenant: &str) -> Vec<String> {
-        let ctx: Ctx = Arc::new(Context::with_request_id("req").with_tenant_id(tenant));
+    fn names(registry: &HookRegistry, app: &str) -> Vec<String> {
+        let ctx: Ctx = Arc::new(Context::with_request_id("req").with_app_id(app));
         registry
             .plan_pre_send(&ctx)
             .iter()

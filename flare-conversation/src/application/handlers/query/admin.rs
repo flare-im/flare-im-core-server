@@ -1,4 +1,4 @@
-//! 管理员只读查询（CQRS 读侧）：租户由接口层从已验证的 Staff 上下文取得，这里只做参数规整。
+//! 管理员只读查询（CQRS 读侧）：应用由接口层从已验证的 Staff 上下文取得，这里只做参数规整。
 
 use std::sync::Arc;
 
@@ -26,7 +26,7 @@ fn required_conversation_id(conversation_id: &str) -> Result<&str> {
 }
 
 fn not_found() -> flare_im_server_runtime::error::FlareError {
-    // 会话不存在与不属于令牌租户同一个回答，不泄露别的租户里有没有这个 ID。
+    // 会话不存在与不属于令牌应用同一个回答，不泄露别的应用里有没有这个 ID。
     ErrorBuilder::new(ErrorCode::MessageNotFound, "conversation not found").build_error()
 }
 
@@ -37,31 +37,31 @@ impl<R: ConversationAdminRepository> ConversationAdminQueryHandler<R> {
 
     pub async fn list_conversations(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         cursor: Option<&str>,
         limit: i32,
         include_deleted: bool,
     ) -> Result<AdminConversationPage> {
         self.repository
-            .admin_list_conversations(tenant_id, cursor, i64::from(limit), include_deleted)
+            .admin_list_conversations(app_id, cursor, i64::from(limit), include_deleted)
             .await
     }
 
     pub async fn get_conversation(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
     ) -> Result<AdminConversation> {
         let conversation_id = required_conversation_id(conversation_id)?;
         self.repository
-            .admin_get_conversation(tenant_id, conversation_id)
+            .admin_get_conversation(app_id, conversation_id)
             .await?
             .ok_or_else(not_found)
     }
 
     pub async fn list_participants(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
         cursor: Option<&str>,
         limit: i32,
@@ -70,7 +70,7 @@ impl<R: ConversationAdminRepository> ConversationAdminQueryHandler<R> {
         let conversation_id = required_conversation_id(conversation_id)?;
         let mut page = self
             .repository
-            .admin_list_participants(tenant_id, conversation_id, cursor, limit, include_removed)
+            .admin_list_participants(app_id, conversation_id, cursor, limit, include_removed)
             .await?
             .ok_or_else(not_found)?;
         // 员工视图与用户态成员名单同一条规则：免打扰、置顶、只接收提到我是成员本人的列表

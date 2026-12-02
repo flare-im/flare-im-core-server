@@ -9,9 +9,9 @@
 //! # 身份
 //!
 //! 进程把路由器挂在 `SignedContextLayer::allow_anonymous()` 后面（[`extension_plugin_services`]）：
-//! 层验过的 `x-flare-ctx` 是唯一身份，`GenericRequest.metadata` 与 `x-tenant-id` 等元数据一概不读。
+//! 层验过的 `x-flare-ctx` 是唯一身份，`GenericRequest.metadata` 与 `x-app-id` 等元数据一概不读。
 //! 匿名准入（没有 `x-flare-ctx`）只能调 [`HEALTH_CHECK_OPERATION`]；其余 operation 要求签名的
-//! `User`、`Service` 或 `TenantAdmin`，且租户是一个具体租户（非空、非 `*`）。`Staff` 不在本面：
+//! `User`、`Service` 或 `AppAdmin`，且应用是一个具体应用（非空、非 `*`）。`Staff` 不在本面：
 //! 员工只经 admin-gateway。没有配置 Cell 公钥集时不挂层，路由器只回答健康检查。
 
 use std::sync::Arc;
@@ -44,9 +44,9 @@ impl ExtensionPluginRouter {
     }
 }
 
-/// 非健康检查的 operation 的准入：层验过的签名上下文，原样交给 handler（租户、用户、actor、
+/// 非健康检查的 operation 的准入：层验过的签名上下文，原样交给 handler（应用、用户、actor、
 /// 请求号与追踪号都来自签名）。没有上下文、匿名准入、或上下文不是验签得来的：UNAUTHENTICATED；
-/// actor 不是 User / Service / TenantAdmin，或租户为空、`*`、带首尾空白：PERMISSION_DENIED。
+/// actor 不是 User / Service / AppAdmin，或应用为空、`*`、带首尾空白：PERMISSION_DENIED。
 pub(crate) fn admitted_context(verified: Option<&Ctx>) -> Result<Ctx, Status> {
     let ctx = verified.ok_or_else(|| Status::unauthenticated("signed context required"))?;
     let claims = ctx
@@ -55,16 +55,16 @@ pub(crate) fn admitted_context(verified: Option<&Ctx>) -> Result<Ctx, Status> {
         .ok_or_else(|| Status::unauthenticated("signed context required"))?;
     if !matches!(
         claims.actor_type,
-        SignedActorType::User | SignedActorType::Service | SignedActorType::TenantAdmin
+        SignedActorType::User | SignedActorType::Service | SignedActorType::AppAdmin
     ) {
         return Err(Status::permission_denied(
             "this actor type cannot call ExtensionPlugin",
         ));
     }
-    let tenant = claims.tenant_id.as_str();
-    if tenant.is_empty() || tenant == "*" || tenant.trim() != tenant {
+    let app = claims.app_id.as_str();
+    if app.is_empty() || app == "*" || app.trim() != app {
         return Err(Status::permission_denied(
-            "a concrete tenant is required in the signed context",
+            "a concrete app is required in the signed context",
         ));
     }
     Ok(Arc::clone(ctx))
@@ -163,7 +163,7 @@ mod tests {
     use tonic::Code;
     use tonic::transport::Channel;
 
-    /// The context one call received: tenant, user, actor and request id.
+    /// The context one call received: app, user, actor and request id.
     type SeenCall = (Option<String>, Option<String>, String, String);
 
     /// Records the context each call received.
@@ -203,7 +203,7 @@ mod tests {
             _payload: Option<Any>,
         ) -> Result<Any, Status> {
             self.seen.0.lock().unwrap().push((
-                ctx.tenant_id().map(str::to_owned),
+                ctx.app_id().map(str::to_owned),
                 ctx.user_id().map(str::to_owned),
                 ctx.actor()
                     .map(|actor| actor.actor_id().to_owned())
@@ -230,7 +230,7 @@ mod tests {
         let mut request = Request::new(generic(operation));
         request
             .extensions_mut()
-            .insert(signed_ctx(keys, SignedActorType::User, "u1", "tenant-a"));
+            .insert(signed_ctx(keys, SignedActorType::User, "u1", "app-a"));
         request
     }
 
@@ -303,8 +303,8 @@ mod tests {
         panic!("router endpoint {endpoint} never came up");
     }
 
-    fn token(signer: &SignedContextSigner, actor: SignedActorType, tenant: &str) -> String {
-        let identity = SignedContextIdentity::new(actor, "actor-1", tenant, "req-signed");
+    fn token(signer: &SignedContextSigner, actor: SignedActorType, app: &str) -> String {
+        let identity = SignedContextIdentity::new(actor, "actor-1", app, "req-signed");
         let identity = if actor == SignedActorType::Staff {
             identity.with_staff_grant(None, Some("core:plugins:read".into()), 1)
         } else {
@@ -318,14 +318,14 @@ mod tests {
     fn forged(operation: &str, ctx: Option<&str>) -> Request<GenericRequest> {
         let mut body = generic(operation);
         body.metadata = HashMap::from([
-            ("x-tenant-id".to_string(), "tenant-a".to_string()),
+            ("x-app-id".to_string(), "app-a".to_string()),
             ("x-user-id".to_string(), "victim".to_string()),
-            ("tenant_id".to_string(), "tenant-a".to_string()),
+            ("app_id".to_string(), "app-a".to_string()),
         ]);
         let mut request = Request::new(body);
         request
             .metadata_mut()
-            .insert("x-tenant-id", "tenant-a".parse().unwrap());
+            .insert("x-app-id", "app-a".parse().unwrap());
         request
             .metadata_mut()
             .insert("x-user-id", "victim".parse().unwrap());
@@ -355,7 +355,7 @@ mod tests {
         assert!(health.ok);
         assert_eq!(health.request_id, "req-body");
 
-        // Anonymous, with only metadata naming a tenant and a user: UNAUTHENTICATED.
+        // Anonymous, with only metadata naming an app and a user: UNAUTHENTICATED.
         let status = client
             .call(forged("flare.media.v1.list_plugin_routes", None))
             .await
@@ -383,9 +383,9 @@ mod tests {
         for actor in [
             SignedActorType::User,
             SignedActorType::Service,
-            SignedActorType::TenantAdmin,
+            SignedActorType::AppAdmin,
         ] {
-            let ctx = token(&keys.signer, actor, "tenant-b");
+            let ctx = token(&keys.signer, actor, "app-b");
             client
                 .call(forged("flare.media.v1.get_room_summary", Some(&ctx)))
                 .await
@@ -393,9 +393,9 @@ mod tests {
         }
         let seen = seen.0.lock().unwrap().clone();
         assert_eq!(seen.len(), 3);
-        for (tenant, user, actor, request_id) in &seen {
-            // The forged x-tenant-id / x-user-id and body metadata named tenant-a and "victim".
-            assert_eq!(tenant.as_deref(), Some("tenant-b"));
+        for (app, user, actor, request_id) in &seen {
+            // The forged x-app-id / x-user-id and body metadata named app-a and "victim".
+            assert_eq!(app.as_deref(), Some("app-b"));
             assert_ne!(user.as_deref(), Some("victim"));
             assert_eq!(actor, "actor-1");
             assert_eq!(request_id, "req-signed");
@@ -405,7 +405,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn staff_system_guest_and_non_concrete_tenants_are_refused() {
+    async fn staff_system_guest_and_non_concrete_apps_are_refused() {
         let keys = cell_keys(75);
         let operations = ExtensionOperationRegistry::new();
         let handler = Arc::new(MockHandler::new("media", &["flare.media.v1."]));
@@ -414,19 +414,19 @@ mod tests {
         let router = ExtensionPluginRouter::new(operations);
         let mut client = client(&serve(router, Some(keys.verifier.clone())).await).await;
 
-        for (actor, tenant) in [
-            (SignedActorType::Staff, "tenant-a"),
-            (SignedActorType::System, "tenant-a"),
-            (SignedActorType::Guest, "tenant-a"),
+        for (actor, app) in [
+            (SignedActorType::Staff, "app-a"),
+            (SignedActorType::System, "app-a"),
+            (SignedActorType::Guest, "app-a"),
             (SignedActorType::Service, "*"),
-            (SignedActorType::TenantAdmin, "*"),
+            (SignedActorType::AppAdmin, "*"),
         ] {
-            let ctx = token(&keys.signer, actor, tenant);
+            let ctx = token(&keys.signer, actor, app);
             let status = client
                 .call(forged("flare.media.v1.list_plugin_routes", Some(&ctx)))
                 .await
                 .unwrap_err();
-            assert_eq!(status.code(), Code::PermissionDenied, "{actor:?} {tenant}");
+            assert_eq!(status.code(), Code::PermissionDenied, "{actor:?} {app}");
         }
         assert!(seen.0.lock().unwrap().is_empty());
     }
@@ -450,7 +450,7 @@ mod tests {
                 .ok
         );
         // Even a validly signed context is not admitted: nothing verifies it.
-        let ctx = token(&keys.signer, SignedActorType::User, "tenant-a");
+        let ctx = token(&keys.signer, SignedActorType::User, "app-a");
         for request in [
             forged("flare.media.v1.list_plugin_routes", None),
             forged("flare.media.v1.list_plugin_routes", Some(&ctx)),

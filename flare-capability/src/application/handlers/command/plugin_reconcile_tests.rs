@@ -69,7 +69,7 @@ fn a_host_refusal_keeps_its_reason_and_an_unknown_outcome_stays_retryable() {
 
 #[test]
 fn an_answer_for_another_state_is_not_an_acknowledgement() {
-    let delivery = TenantDelivery {
+    let delivery = AppDelivery {
         organization_id: "101".into(),
         deployment_id: "d1".into(),
         app_id: "201".into(),

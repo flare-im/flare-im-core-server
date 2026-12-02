@@ -99,7 +99,7 @@ impl RedisDeviceTokenRepository {
         inactive_before: Option<i64>,
     ) -> Result<(), FlareError> {
         let key =
-            device_push_token_registry_key(&self.key_prefix, &token.tenant_id, &token.user_id);
+            device_push_token_registry_key(&self.key_prefix, &token.app_id, &token.user_id);
         let field = device_push_token_registry_field(&token.provider, &token.device_id);
         let mut conn = self.conn.clone();
         let _: i64 = tokio::time::timeout(
@@ -109,7 +109,7 @@ impl RedisDeviceTokenRepository {
                 .key(
                     flare_im_core_contracts::domain::push_binding::push_binding_slot(
                         &self.key_prefix,
-                        &token.tenant_id,
+                        &token.app_id,
                         &token.provider,
                         &token.device_id,
                     ),
@@ -154,7 +154,7 @@ impl RedisDeviceTokenRepository {
 fn receipt_digest(token: &DevicePushToken, task: &PushTask) -> String {
     let mut hash = Sha256::new();
     for value in [
-        &token.tenant_id,
+        &token.app_id,
         &token.user_id,
         &token.provider,
         &token.device_id,
@@ -178,7 +178,7 @@ fn receipt_digest(token: &DevicePushToken, task: &PushTask) -> String {
 
 fn hash_task_content(hash: &mut Sha256, task: &PushTask) {
     for value in [
-        &task.tenant_id,
+        &task.app_id,
         &task.user_id,
         &task.message_id,
         &task.conversation_id,
@@ -217,12 +217,12 @@ impl DeviceTokenRepository for RedisDeviceTokenRepository {
     async fn is_current(&self, token: &DevicePushToken) -> Result<bool, FlareError> {
         let mut conn = self.conn.clone();
         tokio::time::timeout(IO_BUDGET,redis::Script::new("local raw=redis.call('GET',KEYS[1]);if not raw then return 0 end local row=cjson.decode(raw);return row.registry and row.binding_id==ARGV[1] and row.user_id==ARGV[2] and 1 or 0")
-            .key(flare_im_core_contracts::domain::push_binding::push_binding_slot(&self.key_prefix,&token.tenant_id,&token.provider,&token.device_id)).arg(&token.registration_id).arg(&token.user_id).invoke_async::<bool>(&mut conn)).await.map_err(|_|unavailable())?.map_err(|_|unavailable())
+            .key(flare_im_core_contracts::domain::push_binding::push_binding_slot(&self.key_prefix,&token.app_id,&token.provider,&token.device_id)).arg(&token.registration_id).arg(&token.user_id).invoke_async::<bool>(&mut conn)).await.map_err(|_|unavailable())?.map_err(|_|unavailable())
     }
     async fn list_device_tokens(
         &self,
         _ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         user_id: &str,
         device_id: &str,
     ) -> Result<Vec<DevicePushToken>, FlareError> {
@@ -234,7 +234,7 @@ impl DeviceTokenRepository for RedisDeviceTokenRepository {
                 "device registry lookup requires a device",
             ));
         }
-        let key = device_push_token_registry_key(&self.key_prefix, tenant_id, user_id);
+        let key = device_push_token_registry_key(&self.key_prefix, app_id, user_id);
         let fields: Vec<String> = DEVICE_PROVIDERS
             .iter()
             .map(|provider| device_push_token_registry_field(provider, device_id))
@@ -254,7 +254,7 @@ impl DeviceTokenRepository for RedisDeviceTokenRepository {
         let mut tokens = Vec::with_capacity(values.len());
         for value in values {
             let token = decode_device_token_record(&value)?;
-            if token.tenant_id != tenant_id
+            if token.app_id != app_id
                 || token.user_id != user_id
                 || token.device_id.trim() != device_id
             {
@@ -267,7 +267,7 @@ impl DeviceTokenRepository for RedisDeviceTokenRepository {
                 if let Err(error) = self.remove_observed(&token, Some(cutoff)).await {
                     tracing::warn!(
                         error = %error,
-                        tenant_id = %token.tenant_id,
+                        app_id = %token.app_id,
                         user_id = %token.user_id,
                         device_id = %token.device_id,
                         provider = %token.provider,
@@ -275,7 +275,7 @@ impl DeviceTokenRepository for RedisDeviceTokenRepository {
                     );
                 } else {
                     tracing::info!(
-                        tenant_id = %token.tenant_id,
+                        app_id = %token.app_id,
                         user_id = %token.user_id,
                         device_id = %token.device_id,
                         provider = %token.provider,
@@ -421,13 +421,13 @@ mod tests {
         newer.registered_at_ms = now;
         let key = device_push_token_registry_key(
             &repo.key_prefix,
-            &observed.tenant_id,
+            &observed.app_id,
             &observed.user_id,
         );
         let field = device_push_token_registry_field(&observed.provider, &observed.device_id);
         let slot = flare_im_core_contracts::domain::push_binding::push_binding_slot(
             &repo.key_prefix,
-            &newer.tenant_id,
+            &newer.app_id,
             &newer.provider,
             &newer.device_id,
         );
@@ -481,7 +481,7 @@ mod tests {
             .unwrap_err();
         assert!(!no_device.is_retryable());
         let mut task = PushTask {
-            tenant_id: "t1".into(),
+            app_id: "t1".into(),
             user_id: "u1".into(),
             message_id: "m1".into(),
             ..Default::default()
@@ -579,7 +579,7 @@ mod tests {
     fn a_stable_idempotency_key_is_the_receipt_identity() {
         let binding = token("device-a");
         let task = PushTask {
-            tenant_id: "t1".into(),
+            app_id: "t1".into(),
             user_id: "u1".into(),
             device_id: "device-a".into(),
             message_id: "m1".into(),
@@ -618,7 +618,7 @@ mod tests {
     fn without_a_key_the_task_content_is_the_receipt_identity() {
         let binding = token("device-a");
         let loud = PushTask {
-            tenant_id: "t1".into(),
+            app_id: "t1".into(),
             user_id: "u1".into(),
             device_id: "device-a".into(),
             message_id: "m1".into(),
@@ -652,7 +652,7 @@ mod tests {
     }
     #[test]
     fn strict_registration_and_safe_errors() {
-        let record = r#"{"tenant_id":"t","user_id":"u","device_id":"d","platform":"ios","provider":"apns","token":"PRIVATE","registration_id":"r1","registered_at_ms":1}"#;
+        let record = r#"{"app_id":"t","user_id":"u","device_id":"d","platform":"ios","provider":"apns","token":"PRIVATE","registration_id":"r1","registered_at_ms":1}"#;
         let token = decode_device_token_record(record).expect("registration");
         assert!(token.usable_for_provider("apns"));
         assert!(!format!("{token:?}").contains("PRIVATE"));

@@ -27,12 +27,12 @@ cargo test -p flare-im-arch-tests
 
 - 小会话 persistent push 走 `EVENT_MESSAGE + PING_WITH_INLINE`，携带完整 `Message` inline payload。
 - 大群 persistent push 走 recipient-less `EVENT_MESSAGE + PING`，push topic 不携带物化收件人列表。
-- Push Server 在解析成员前按 `(tenant_id, conversation_id)` 合并 recipient-less ping，窗口内只保留最高 `max_conversation_seq`。
+- Push Server 在解析成员前按 `(app_id, conversation_id)` 合并 recipient-less ping，窗口内只保留最高 `max_conversation_seq`。
 - `FLARE_CORE_MESSAGE_ORCHESTRATOR_INLINE_MESSAGE_PUSH_ENABLED=false` 时所有 persistent realtime push 退化为 pure ping。
 - Push Server 对 recipient-less ping 通过 ConversationReadService 分页解析成员，并只对在线用户发任务。
 - Push Server 可直读 Redis `session:{user_id}` 做在线过滤，gRPC online status 为显式 fallback。
 - Access Gateway sync pull limiter 不影响 ACK / cursor update。
-- Push Worker ping debounce 对 tenant/user/conversation 合并重复 ping。
+- Push Worker ping debounce 对 app/user/conversation 合并重复 ping。
 - Conversation 大群 unread 写扩散被成员数阈值保护。
 - `flare-dlq-replay` 支持 dry-run、Kafka/NATS producer、payload size guard 和 replay headers。
 
@@ -56,7 +56,7 @@ cargo test --workspace --all-features
 | 单聊乒乓 | P99 broker accepted ACK <= 50ms，端到端 inline 命中 <=150ms |
 | 10 万人大群单消息 | push topic payload 不随成员数线性膨胀；下行 ping task 仅针对在线成员 |
 | 10 万人大群连发 100 条 | `event_ping_coalesce_window_ms=200` 下 Push Server 成员分页扫描次数不随消息数线性增长，trailing ping 携带最高 conversation seq，reader 热缓存命中率 >95% |
-| 登录风暴 | 10 万设备冷同步不打穿 reader，tenant/user pull limiter 生效 |
+| 登录风暴 | 10 万设备冷同步不打穿 reader，app/user pull limiter 生效 |
 | inline 泄压 | 关闭 `FLARE_CORE_MESSAGE_ORCHESTRATOR_INLINE_MESSAGE_PUSH_ENABLED` 后吞吐平稳，客户端通过 sync 收敛 |
 | Redis online backend | `online_status_backend=redis` 与 `grpc` fallback 在相同数据下结果一致 |
 

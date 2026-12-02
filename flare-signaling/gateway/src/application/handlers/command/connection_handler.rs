@@ -25,7 +25,7 @@ mod connect;
 #[derive(Clone)]
 struct OnlineSession {
     user_id: String,
-    tenant_id: String,
+    app_id: String,
     conversation_id: String,
     authenticated_ctx: Ctx,
     /// 计入构建分布时的（平台，构建），下线时按同一对减回去
@@ -176,11 +176,11 @@ impl ConnectionHandler {
                 return;
             }
         };
-        let Some(tenant_id) = ctx.tenant_id().filter(|tenant| {
-            flare_im_core_contracts::domain::tenant::is_valid_tenant_id(tenant)
-                && flare_im_core_contracts::tenant::normalize_tenant_id(tenant) == *tenant
+        let Some(app_id) = ctx.app_id().filter(|app| {
+            flare_im_core_contracts::domain::app::is_valid_app_id(app)
+                && flare_im_core_contracts::app::normalize_app_id(app) == *app
         }) else {
-            warn!(%user_id, %connection_id, "eager subscribe: canonical tenant missing");
+            warn!(%user_id, %connection_id, "eager subscribe: canonical app missing");
             return;
         };
         if let Err(error) = conversation_read.ready().await {
@@ -192,7 +192,7 @@ impl ConnectionHandler {
         // 不在这里显式订阅，这类通知就没有订阅者、被静默丢弃——表现为通知毫无动静，
         // 只能靠客户端下次主动拉列表才发现。
         conversation_subscriptions.join(
-            tenant_id,
+            app_id,
             &flare_im_core_contracts::constants::user_inbox::user_inbox_conversation_id(&user_id),
             &connection_id,
         );
@@ -210,7 +210,7 @@ impl ConnectionHandler {
             {
                 Ok(page) => {
                     for conversation_id in &page.conversation_ids {
-                        conversation_subscriptions.join(tenant_id, conversation_id, &connection_id);
+                        conversation_subscriptions.join(app_id, conversation_id, &connection_id);
                     }
                     total += page.conversation_ids.len();
                     if page.conversation_ids.is_empty()
@@ -309,7 +309,7 @@ impl ConnectionHandler {
 
     /// 已通过认证的连接背后的设备；连接不存在、没通过认证时为 `None`。
     async fn authenticated_device(&self, connection_id: &str) -> Option<WatchedDevice> {
-        // `build_ctx` 只对已认证、租户与用户齐全的连接成功。
+        // `build_ctx` 只对已认证、应用与用户齐全的连接成功。
         self.connection_port.build_ctx(connection_id).await.ok()?;
         let info = self
             .connection_port
@@ -317,7 +317,7 @@ impl ConnectionHandler {
             .await
             .ok()?;
         Some(WatchedDevice {
-            tenant_id: info.tenant_id,
+            app_id: info.app_id,
             user_id: info.user_id,
             device_id: info.device_id,
         })
@@ -391,7 +391,7 @@ impl ConnectionHandler {
         });
     }
 
-    /// 为长连接请求构建请求级 `Ctx`（租户/用户/trace 等），供领域层与下游 RPC 透传。
+    /// 为长连接请求构建请求级 `Ctx`（应用/用户/trace 等），供领域层与下游 RPC 透传。
     pub async fn build_request_ctx(&self, connection_id: &str) -> Result<Ctx> {
         self.connection_port.build_ctx(connection_id).await
     }
@@ -416,9 +416,9 @@ impl ConnectionHandler {
         // 统一读扩散地基：断线先清扫该连接的全部会话订阅（幂等，O(该连接订阅的会话数)）。
         self.conversation_subscriptions
             .remove_connection(connection_id);
-        // 没有 Online 会话是预期路径，不是错误：连接在注册会话之前就被拒（租户停用、鉴权失败，
+        // 没有 Online 会话是预期路径，不是错误：连接在注册会话之前就被拒（应用停用、鉴权失败，
         // 底层仍会回调断开），或同一连接先 `on_error` 再 `on_disconnect`、第二次清理时会话已被
-        // 第一次取走。以前这里报 InvalidParameter，调用方每次记一条 WARN，租户停用演练期间成百
+        // 第一次取走。以前这里报 InvalidParameter，调用方每次记一条 WARN，应用停用演练期间成百
         // 上千行（W10-S2 593、W12-S2 292）。
         //
         // 注册正在途中（`register_connection` 还没返回）时同样找不到会话：在 `connecting` 里留下
@@ -449,18 +449,18 @@ impl ConnectionHandler {
             return Ok(());
         };
         let user_id = session.user_id;
-        let tenant_id = session.tenant_id;
+        let app_id = session.app_id;
         let conversation_id = session.conversation_id;
         let authenticated_ctx = session.authenticated_ctx;
         // 与登记时的 `connection_opened` 成对：会话只会从 `online_sessions` 取出一次。
-        self.usage.connection_closed(&tenant_id);
+        self.usage.connection_closed(&app_id);
         self.metrics
-            .connection_build_closed(&tenant_id, session.build.0, session.build.1);
+            .connection_build_closed(&app_id, session.build.0, session.build.1);
 
         // 底层连接可能已先被移除，断开清理必须以 Online 会话缓存为准。
         let user_connections = self
             .connection_port
-            .list_user_connections(&tenant_id, &user_id)
+            .list_user_connections(&app_id, &user_id)
             .await
             .unwrap_or_default();
         let active_count_after_disconnect = user_connections
@@ -635,7 +635,7 @@ mod disconnect_tests {
 
         async fn list_user_connections(
             &self,
-            _tenant_id: &str,
+            _app_id: &str,
             _user_id: &str,
         ) -> Result<Vec<ConnectionInfo>> {
             Ok(Vec::new())
@@ -681,7 +681,7 @@ mod disconnect_tests {
         )
     }
 
-    /// 连接在注册 Online 会话之前就被拒（租户停用、鉴权失败），或同一连接先报错再断开时，
+    /// 连接在注册 Online 会话之前就被拒（应用停用、鉴权失败），或同一连接先报错再断开时，
     /// 断开清理找不到会话：这是预期路径，不报错（调用方据此不再记 WARN），也不去注销 Online。
     #[tokio::test]
     async fn disconnecting_a_connection_without_an_online_session_is_a_quiet_no_op() {
@@ -704,11 +704,11 @@ mod disconnect_tests {
             "conn-1".to_string(),
             OnlineSession {
                 user_id: "u1".to_string(),
-                tenant_id: "tenant-a".to_string(),
+                app_id: "app-a".to_string(),
                 conversation_id: "presence-1".to_string(),
                 authenticated_ctx: Arc::new(
                     flare_im_server_runtime::Context::with_request_id("req")
-                        .with_tenant_id("tenant-a")
+                        .with_app_id("app-a")
                         .with_user_id("u1"),
                 ),
                 build: ("android", 7),
@@ -718,7 +718,7 @@ mod disconnect_tests {
         // 登记时计入的构建分布（这里直接按会话里的那一对计入）
         handler
             .metrics
-            .connection_build_opened("tenant-a", "android", 7);
+            .connection_build_opened("app-a", "android", 7);
 
         handler.handle_disconnect("conn-1").await.expect("first");
         handler.handle_disconnect("conn-1").await.expect("second");
@@ -727,7 +727,7 @@ mod disconnect_tests {
         assert!(
             handler
                 .metrics
-                .connection_build_distribution("tenant-a")
+                .connection_build_distribution("app-a")
                 .is_empty()
         );
     }
@@ -775,7 +775,7 @@ mod disconnect_tests {
             let mut info = ConnectionInfo::new(
                 connection_id.to_string(),
                 "u1".to_string(),
-                "tenant-a".to_string(),
+                "app-a".to_string(),
                 "d1".to_string(),
             );
             info.platform = Some("web".to_string());
@@ -820,7 +820,7 @@ mod disconnect_tests {
 
         async fn list_user_connections(
             &self,
-            _tenant_id: &str,
+            _app_id: &str,
             _user_id: &str,
         ) -> Result<Vec<ConnectionInfo>> {
             Ok(Vec::new())
@@ -841,7 +841,7 @@ mod disconnect_tests {
             self.connection_info(connection_id)?;
             Ok(Arc::new(
                 flare_im_server_runtime::Context::with_request_id("req")
-                    .with_tenant_id("tenant-a")
+                    .with_app_id("app-a")
                     .with_user_id("u1"),
             ))
         }
@@ -932,7 +932,7 @@ mod disconnect_tests {
             .into_iter()
             .map(|reading| (reading.app, reading.meter, reading.value))
             .collect();
-        assert_eq!(live, [("tenant-a".to_string(), "connections.peak", 1)]);
+        assert_eq!(live, [("app-a".to_string(), "connections.peak", 1)]);
         assert!(handler.online_sessions.read().await.contains_key("conn-1"));
         assert!(handler.connecting.lock().await.is_empty());
         assert_eq!(port.logouts.load(Ordering::SeqCst), 0);
@@ -953,7 +953,7 @@ mod disconnect_tests {
             .into_iter()
             .map(|reading| (reading.app, reading.meter, reading.value))
             .collect();
-        assert_eq!(live, [("tenant-a".to_string(), "connections.peak", 1)]);
+        assert_eq!(live, [("app-a".to_string(), "connections.peak", 1)]);
     }
 
     /// 同一连接的会话被并发登记覆盖时，被覆盖的那条按断开计，连接数不累积。
@@ -973,11 +973,11 @@ mod disconnect_tests {
             "conn-1".to_string(),
             OnlineSession {
                 user_id: "u1".to_string(),
-                tenant_id: "tenant-a".to_string(),
+                app_id: "app-a".to_string(),
                 conversation_id: "presence-1".to_string(),
                 authenticated_ctx: Arc::new(
                     flare_im_server_runtime::Context::with_request_id("req")
-                        .with_tenant_id("tenant-a")
+                        .with_app_id("app-a")
                         .with_user_id("u1"),
                 ),
                 build: ("android", 7),
@@ -998,7 +998,7 @@ mod disconnect_tests {
             .into_iter()
             .map(|reading| (reading.app, reading.meter, reading.value))
             .collect();
-        assert_eq!(live, [("tenant-a".to_string(), "connections.peak", 1)]);
+        assert_eq!(live, [("app-a".to_string(), "connections.peak", 1)]);
     }
 
     /// 送达确认跟踪与 Online 会话同时开始、同时结束：登记完成之前没有，断开之后没有，

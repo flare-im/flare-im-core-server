@@ -250,7 +250,7 @@ pub(in crate::infrastructure) async fn apply_projected_bindings(
     let rows = sqlx::query(&format!(
         "SELECT {STATE_COLUMNS} FROM plugin_app_states WHERE app_id=$1 FOR UPDATE"
     ))
-    .bind(&projection.tenant_id)
+    .bind(&projection.app_id)
     .fetch_all(&mut **tx)
     .await
     .map_err(unavailable)?;
@@ -263,7 +263,7 @@ pub(in crate::infrastructure) async fn apply_projected_bindings(
     for binding in &projection.bindings {
         let Some(state) = states.get_mut(&binding.binding_id) else {
             tracing::warn!(
-                app = %projection.tenant_id,
+                app = %projection.app_id,
                 binding = %binding.binding_id,
                 "projected binding has no plugin_app_states row"
             );
@@ -303,7 +303,7 @@ pub(in crate::infrastructure) async fn apply_projected_bindings(
         .map_err(unavailable)?;
     }
     if changed {
-        raise_revision(tx, &projection.tenant_id).await?;
+        raise_revision(tx, &projection.app_id).await?;
     }
     Ok(())
 }

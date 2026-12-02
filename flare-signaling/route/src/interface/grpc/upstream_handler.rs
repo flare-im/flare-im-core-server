@@ -265,7 +265,7 @@ mod tests {
             .insert("x-user-id", "legacy-user".parse().unwrap());
         request
             .metadata_mut()
-            .insert("x-tenant-id", "legacy-tenant".parse().unwrap());
+            .insert("x-app-id", "legacy-app".parse().unwrap());
         assert_eq!(
             signed_user_context(request.metadata(), &verifier)
                 .err()
@@ -285,7 +285,7 @@ mod tests {
         set_signed_context_token(&mut request, &token).unwrap();
         let verified = signed_user_context(request.metadata(), &verifier).unwrap();
         assert_eq!(verified.user_id(), Some("reader"));
-        assert_eq!(verified.tenant_id(), Some("app"));
+        assert_eq!(verified.app_id(), Some("app"));
         let identity = verified.get_data::<VerifiedContext>().unwrap();
         assert_eq!(identity.token(), Some(token.as_str()));
 

@@ -13,8 +13,8 @@ impl RedisStateStore {
         Ok(Self { client, key_prefix })
     }
 
-    fn key_task_status(&self, tenant_id: &str, task_id: &str) -> String {
-        task_status_key(&self.key_prefix, tenant_id, task_id)
+    fn key_task_status(&self, app_id: &str, task_id: &str) -> String {
+        task_status_key(&self.key_prefix, app_id, task_id)
     }
 
     async fn conn(&self) -> Result<redis::aio::MultiplexedConnection> {
@@ -23,32 +23,32 @@ impl RedisStateStore {
 
     pub async fn save_task_status(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         task_id: &str,
         status: &str,
     ) -> Result<()> {
         let mut conn = self.conn().await?;
-        let key = self.key_task_status(tenant_id, task_id);
+        let key = self.key_task_status(app_id, task_id);
         let _: () = conn.set(key, status).await?;
         Ok(())
     }
 
-    pub async fn get_task_status(&self, tenant_id: &str, task_id: &str) -> Result<Option<String>> {
+    pub async fn get_task_status(&self, app_id: &str, task_id: &str) -> Result<Option<String>> {
         let mut conn = self.conn().await?;
-        let key = self.key_task_status(tenant_id, task_id);
+        let key = self.key_task_status(app_id, task_id);
         let status: Option<String> = conn.get(key).await?;
         Ok(status)
     }
 }
 
-fn task_status_key(prefix: &str, tenant_id: &str, task_id: &str) -> String {
-    format!("{prefix}:task:v2:{tenant_id}:{task_id}")
+fn task_status_key(prefix: &str, app_id: &str, task_id: &str) -> String {
+    format!("{prefix}:task:v2:{app_id}:{task_id}")
 }
 
 #[async_trait::async_trait]
 impl crate::domain::ports::PushTaskStatusPort for RedisStateStore {
-    async fn get_task_status(&self, tenant_id: &str, task_id: &str) -> Result<Option<String>> {
-        RedisStateStore::get_task_status(self, tenant_id, task_id).await
+    async fn get_task_status(&self, app_id: &str, task_id: &str) -> Result<Option<String>> {
+        RedisStateStore::get_task_status(self, app_id, task_id).await
     }
 }
 
@@ -57,7 +57,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn identical_task_ids_in_two_tenants_have_distinct_status_keys() {
+    fn identical_task_ids_in_two_apps_have_distinct_status_keys() {
         assert_ne!(
             task_status_key("push", "t1", "same-task"),
             task_status_key("push", "t2", "same-task")

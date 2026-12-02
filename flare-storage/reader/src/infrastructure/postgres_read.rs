@@ -42,15 +42,15 @@ impl PerformanceMetrics {
     pub fn record_query(&self, _query_type: &str, _duration_ms: u64) {}
 }
 
-/// 读路径的租户只取上下文（签名读由签名上下文带来）。缺租户即 `InvalidParameter`，在发出 SQL
-/// 之前返回，不再按租户 "0" 去读租户 0 的数据（W12-T）；显式的 "0" 照常。
-fn tenant_id_from_ctx(ctx: &Ctx) -> Result<&str> {
-    ctx.tenant_id()
-        .filter(|tenant_id| !tenant_id.trim().is_empty())
+/// 读路径的应用只取上下文（签名读由签名上下文带来）。缺应用即 `InvalidParameter`，在发出 SQL
+/// 之前返回，不再按应用 "0" 去读应用 0 的数据（W12-T）；显式的 "0" 照常。
+fn app_id_from_ctx(ctx: &Ctx) -> Result<&str> {
+    ctx.app_id()
+        .filter(|app_id| !app_id.trim().is_empty())
         .ok_or_else(|| {
             flare_im_server_runtime::flare_err!(
                 flare_im_server_runtime::error::ErrorCode::InvalidParameter,
-                "tenant required to read messages"
+                "app required to read messages"
             )
         })
 }
@@ -58,7 +58,7 @@ fn tenant_id_from_ctx(ctx: &Ctx) -> Result<&str> {
 const MESSAGE_PIN_SCOPE_CONVERSATION: i32 = 0;
 const MESSAGE_PIN_SCOPE_SELF: i32 = 1;
 const CONVERSATION_EVENT_HIGH_WATER_SQL: &str =
-    "SELECT MAX(seq) FROM events WHERE tenant_id = $1 AND conversation_id = $2";
+    "SELECT MAX(seq) FROM events WHERE app_id = $1 AND conversation_id = $2";
 
 fn user_id_from_ctx(ctx: &Ctx) -> &str {
     ctx.user_id().unwrap_or("")
@@ -178,13 +178,13 @@ impl PgMessageStorage {
 
     async fn apply_current_pin_state(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
         user_id: &str,
         messages: &mut [Message],
     ) -> Result<()> {
         self.apply_pin_flags(
-            tenant_id,
+            app_id,
             user_id,
             &[conversation_id.to_string()],
             messages.iter_mut().collect(),
@@ -195,13 +195,13 @@ impl PgMessageStorage {
     /// [`Self::apply_current_pin_state`] 的批量版：一次查询覆盖多个会话的窗口消息。
     async fn apply_current_pin_state_multi(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         user_id: &str,
         conversation_ids: &[String],
         grouped: &mut HashMap<String, Vec<Message>>,
     ) -> Result<()> {
         self.apply_pin_flags(
-            tenant_id,
+            app_id,
             user_id,
             conversation_ids,
             grouped.values_mut().flatten().collect(),
@@ -212,7 +212,7 @@ impl PgMessageStorage {
     /// pin 可见性规则（scope/owner/expire）唯一实现：单会话与批量窗口共用，防谓词漂移。
     async fn apply_pin_flags(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         user_id: &str,
         conversation_ids: &[String],
         messages: Vec<&mut Message>,
@@ -232,14 +232,14 @@ impl PgMessageStorage {
             r#"
             SELECT message_id
             FROM pinned_messages
-            WHERE tenant_id = $1
+            WHERE app_id = $1
               AND conversation_id = ANY($2)
               AND message_id = ANY($3)
               AND (scope = $4 OR (scope = $5 AND owner_user_id = $6))
               AND (expire_at IS NULL OR expire_at > CURRENT_TIMESTAMP)
             "#,
         )
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(conversation_ids)
         .bind(&message_ids)
         .bind(MESSAGE_PIN_SCOPE_CONVERSATION)
@@ -272,7 +272,7 @@ impl PgMessageStorage {
     /// 基于 seq 的查询是同步热路径，那边用内联子查询避免这次额外往返。
     async fn participant_visible_from_seq(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
         user_id: &str,
     ) -> i64 {
@@ -281,10 +281,10 @@ impl PgMessageStorage {
         }
         sqlx::query_scalar::<_, i64>(
             "SELECT GREATEST(cp.visible_from_seq, cp.history_cleared_through_seq, c.history_cleared_through_seq) \
-             FROM conversation_participants cp JOIN conversations c USING (tenant_id, conversation_id) \
-             WHERE cp.tenant_id = $1 AND cp.conversation_id = $2 AND cp.user_id = $3",
+             FROM conversation_participants cp JOIN conversations c USING (app_id, conversation_id) \
+             WHERE cp.app_id = $1 AND cp.conversation_id = $2 AND cp.user_id = $3",
         )
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(conversation_id)
         .bind(user_id)
         .fetch_optional(&self.base.pool)
@@ -306,55 +306,55 @@ impl PgMessageStorage {
 
 /// 消息行投影（m 别名 + 可见性遮蔽 + reactions/pins），`{uid}` 为可见性视角参数占位。
 /// 单会话（$5）与批量窗口（$3）共享一份，防止三处漂移。
-const MESSAGE_ROW_PROJECTION_WITH_VISIBILITY: &str = r#"                    m.tenant_id, m.server_id, m.conversation_id, GREATEST(COALESCE((m.extra->'serverEdit'->>'eventSeq')::bigint, 0), COALESCE((SELECT MAX(h.seq) FROM message_operation_history h WHERE h.tenant_id=m.tenant_id AND h.conversation_id=m.conversation_id AND h.message_id=m.server_id AND h.operation_type='EVENT_MESSAGE_EDIT'), 0)) AS last_edit_seq,
+const MESSAGE_ROW_PROJECTION_WITH_VISIBILITY: &str = r#"                    m.app_id, m.server_id, m.conversation_id, GREATEST(COALESCE((m.extra->'serverEdit'->>'eventSeq')::bigint, 0), COALESCE((SELECT MAX(h.seq) FROM message_operation_history h WHERE h.app_id=m.app_id AND h.conversation_id=m.conversation_id AND h.message_id=m.server_id AND h.operation_type='EVENT_MESSAGE_EDIT'), 0)) AS last_edit_seq,
                     CASE WHEN EXISTS (
                         SELECT 1 FROM message_visibility mv
-                        WHERE mv.tenant_id = m.tenant_id AND mv.message_id = m.server_id
+                        WHERE mv.app_id = m.app_id AND mv.message_id = m.server_id
                           AND mv.visibility_status IN (1, 2)
                           AND (mv.scope = 2 OR (mv.scope = 1 AND mv.user_id = {uid}))
                     ) THEN '' ELSE m.client_msg_id END AS client_msg_id,
                     CASE WHEN EXISTS (
                         SELECT 1 FROM message_visibility mv
-                        WHERE mv.tenant_id = m.tenant_id AND mv.message_id = m.server_id
+                        WHERE mv.app_id = m.app_id AND mv.message_id = m.server_id
                           AND mv.visibility_status IN (1, 2)
                           AND (mv.scope = 2 OR (mv.scope = 1 AND mv.user_id = {uid}))
                     ) THEN '' ELSE m.sender_id END AS sender_id,
                     CASE WHEN EXISTS (
                         SELECT 1 FROM message_visibility mv
-                        WHERE mv.tenant_id = m.tenant_id AND mv.message_id = m.server_id
+                        WHERE mv.app_id = m.app_id AND mv.message_id = m.server_id
                           AND mv.visibility_status IN (1, 2)
                           AND (mv.scope = 2 OR (mv.scope = 1 AND mv.user_id = {uid}))
                     ) THEN '' ELSE m.sender_name END AS sender_name,
                     CASE WHEN EXISTS (
                         SELECT 1 FROM message_visibility mv
-                        WHERE mv.tenant_id = m.tenant_id AND mv.message_id = m.server_id
+                        WHERE mv.app_id = m.app_id AND mv.message_id = m.server_id
                           AND mv.visibility_status IN (1, 2)
                           AND (mv.scope = 2 OR (mv.scope = 1 AND mv.user_id = {uid}))
                     ) THEN '' ELSE m.sender_avatar END AS sender_avatar,
                     m.channel_id, m.source, m.seq, m.timestamp, m.conversation_type,
                     CASE WHEN EXISTS (
                         SELECT 1 FROM message_visibility mv
-                        WHERE mv.tenant_id = m.tenant_id AND mv.message_id = m.server_id
+                        WHERE mv.app_id = m.app_id AND mv.message_id = m.server_id
                           AND mv.visibility_status IN (1, 2)
                           AND (mv.scope = 2 OR (mv.scope = 1 AND mv.user_id = {uid}))
                     ) THEN 0 ELSE m.message_type END AS message_type,
                     CASE WHEN EXISTS (
                         SELECT 1 FROM message_visibility mv
-                        WHERE mv.tenant_id = m.tenant_id AND mv.message_id = m.server_id
+                        WHERE mv.app_id = m.app_id AND mv.message_id = m.server_id
                           AND mv.visibility_status IN (1, 2)
                           AND (mv.scope = 2 OR (mv.scope = 1 AND mv.user_id = {uid}))
                     ) THEN '\x'::bytea ELSE m.content END AS content,
                     m.status,
                     CASE WHEN EXISTS (
                         SELECT 1 FROM message_visibility mv
-                        WHERE mv.tenant_id = m.tenant_id AND mv.message_id = m.server_id
+                        WHERE mv.app_id = m.app_id AND mv.message_id = m.server_id
                           AND mv.visibility_status IN (1, 2)
                           AND (mv.scope = 2 OR (mv.scope = 1 AND mv.user_id = {uid}))
                     ) THEN NULL ELSE m.offline_push_info END AS offline_push_info,
                     CASE
                         WHEN EXISTS (
                             SELECT 1 FROM message_visibility mv
-                            WHERE mv.tenant_id = m.tenant_id AND mv.message_id = m.server_id
+                            WHERE mv.app_id = m.app_id AND mv.message_id = m.server_id
                               AND mv.visibility_status IN (1, 2)
                               AND (mv.scope = 2 OR (mv.scope = 1 AND mv.user_id = {uid}))
                         )
@@ -363,7 +363,7 @@ const MESSAGE_ROW_PROJECTION_WITH_VISIBILITY: &str = r#"                    m.te
                     END AS extra,
                     CASE WHEN EXISTS (
                         SELECT 1 FROM message_visibility mv
-                        WHERE mv.tenant_id = m.tenant_id AND mv.message_id = m.server_id
+                        WHERE mv.app_id = m.app_id AND mv.message_id = m.server_id
                           AND mv.visibility_status IN (1, 2)
                           AND (mv.scope = 2 OR (mv.scope = 1 AND mv.user_id = {uid}))
                     ) THEN NULL ELSE m.extensions END AS extensions,
@@ -377,16 +377,16 @@ const MESSAGE_ROW_PROJECTION_WITH_VISIBILITY: &str = r#"                    m.te
                             )
                         )
                         FROM message_reactions mr
-                        WHERE mr.tenant_id = m.tenant_id AND mr.message_id = m.server_id
+                        WHERE mr.app_id = m.app_id AND mr.message_id = m.server_id
                     ), '[]'::jsonb) AS reactions_json,
                     (
                         SELECT jsonb_build_object('version', ps.version, 'valuesJson', ps.values_json, 'entity', ps.entity)
                         FROM message_plugin_states ps
-                        WHERE ps.tenant_id = m.tenant_id AND ps.server_msg_id = m.server_id
+                        WHERE ps.app_id = m.app_id AND ps.server_msg_id = m.server_id
                     ) AS plugin_shared_state,
                     EXISTS (
                         SELECT 1 FROM pinned_messages pm
-                        WHERE pm.tenant_id = m.tenant_id
+                        WHERE pm.app_id = m.app_id
                           AND pm.conversation_id = m.conversation_id
                           AND pm.message_id = m.server_id
                           AND (pm.expire_at IS NULL OR pm.expire_at > CURRENT_TIMESTAMP)
@@ -410,13 +410,13 @@ fn message_row_projection(uid_param: &str) -> String {
 ///   实测这个窗口有几十秒。按用户视角读历史本就该以「在场」为前提。
 ///
 /// 写成内联标量子查询而不是先查后传，是为了不给同步热路径加一次数据库往返：
-/// 命中的是主键 `(tenant_id, conversation_id, user_id)`，规划器走索引单行取值。
-fn visible_from_seq_sql(tenant_param: &str, conversation_expr: &str, uid_param: &str) -> String {
+/// 命中的是主键 `(app_id, conversation_id, user_id)`，规划器走索引单行取值。
+fn visible_from_seq_sql(app_param: &str, conversation_expr: &str, uid_param: &str) -> String {
     format!(
         "CASE WHEN {uid_param} = '' THEN 0 ELSE COALESCE(( \
            SELECT GREATEST(cp.visible_from_seq, cp.history_cleared_through_seq, c.history_cleared_through_seq) \
-           FROM conversation_participants cp JOIN conversations c USING (tenant_id, conversation_id) \
-           WHERE cp.tenant_id = {tenant_param} AND cp.conversation_id = {conversation_expr} \
+           FROM conversation_participants cp JOIN conversations c USING (app_id, conversation_id) \
+           WHERE cp.app_id = {app_param} AND cp.conversation_id = {conversation_expr} \
              AND cp.user_id = {uid_param}), {blocked}) END",
         blocked = i64::MAX,
     )
@@ -509,7 +509,7 @@ impl MessageStorage for PgMessageStorage {
     }
 
     /// 批量窗口：单条 SQL（unnest + LATERAL）取 N 个会话的消息窗口。
-    /// 每会话经 `(tenant_id, conversation_id, seq)` 索引只读 limit 行，
+    /// 每会话经 `(app_id, conversation_id, seq)` 索引只读 limit 行，
     /// 昂贵投影只对返回行求值；投影与单会话查询共享
     /// [`MESSAGE_ROW_PROJECTION_WITH_VISIBILITY`]，可见性语义一致。
     #[instrument(skip(self, targets), fields(conversations = targets.len(), limit = per_conversation_limit, newest_window))]
@@ -539,8 +539,8 @@ impl MessageStorage for PgMessageStorage {
         ctx: &Ctx,
         messages: &mut [&mut dyn crate::domain::aggregate::plugin_card::PluginCardCarrier],
     ) {
-        let Ok(tenant_id) = tenant_id_from_ctx(ctx) else {
-            // No tenant: the read itself was refused before any message was loaded.
+        let Ok(app_id) = app_id_from_ctx(ctx) else {
+            // No app: the read itself was refused before any message was loaded.
             for message in messages.iter_mut() {
                 message
                     .attributes()
@@ -550,7 +550,7 @@ impl MessageStorage for PgMessageStorage {
         };
         crate::domain::aggregate::plugin_card::mark_plugin_card_copies(
             self.plugin_cards.as_ref(),
-            tenant_id,
+            app_id,
             messages,
             Utc::now().timestamp_millis(),
         )
@@ -563,16 +563,16 @@ impl MessageStorage for PgMessageStorage {
         ctx: &Ctx,
         server_msg_ids: &[String],
     ) -> Result<Vec<(String, String)>> {
-        let tenant_id = tenant_id_from_ctx(ctx)?;
+        let app_id = app_id_from_ctx(ctx)?;
         if server_msg_ids.is_empty() {
             return Ok(Vec::new());
         }
-        // idx_messages_tenant_server_id 上的一次 ANY 查找：O(ids)，只取两列。
+        // idx_messages_app_server_id 上的一次 ANY 查找：O(ids)，只取两列。
         let rows: Vec<(String, String)> = sqlx::query_as(
             "SELECT server_id, conversation_id FROM messages \
-             WHERE tenant_id = $1 AND server_id = ANY($2)",
+             WHERE app_id = $1 AND server_id = ANY($2)",
         )
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(server_msg_ids)
         .fetch_all(&self.base.pool)
         .await
@@ -591,17 +591,17 @@ impl MessageStorage for PgMessageStorage {
         ctx: &Ctx,
         message_id: &str,
     ) -> Result<Option<DateTime<Utc>>> {
-        let tenant_id = tenant_id_from_ctx(ctx)?;
+        let app_id = app_id_from_ctx(ctx)?;
         // 直接查询消息的时间戳，避免加载完整的消息内容
         let row = sqlx::query(
             r#"
 	            SELECT timestamp
 	            FROM messages
-	            WHERE tenant_id = $1 AND server_id = $2
+	            WHERE app_id = $1 AND server_id = $2
 	            LIMIT 1
 	            "#,
         )
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(message_id)
         .fetch_optional(&self.base.pool)
         .await
@@ -674,16 +674,16 @@ impl MessageStorage for PgMessageStorage {
 
     #[instrument(skip(self))]
     async fn list_all_tags(&self, ctx: &Ctx) -> Result<Vec<String>> {
-        let tenant_id = tenant_id_from_ctx(ctx)?;
+        let app_id = app_id_from_ctx(ctx)?;
         // 从 extra JSONB 中提取所有 tags
         let rows = sqlx::query(
             r#"
 	            SELECT DISTINCT jsonb_array_elements_text(extra->'tags') as tag
 	            FROM messages
-	            WHERE tenant_id = $1 AND extra->'tags' IS NOT NULL
+	            WHERE app_id = $1 AND extra->'tags' IS NOT NULL
 	            "#,
         )
-        .bind(tenant_id)
+        .bind(app_id)
         .fetch_all(&self.base.pool)
         .await
         .db_context("Failed to list tags")?;
@@ -704,17 +704,17 @@ impl MessageStorage for PgMessageStorage {
         ctx: &Ctx,
         message_id: &str,
     ) -> Result<Vec<crate::domain::aggregate::Event>> {
-        let tenant_id = tenant_id_from_ctx(ctx)?;
+        let app_id = app_id_from_ctx(ctx)?;
         let rows = sqlx::query(
             r#"
-            SELECT id, tenant_id, operation_type, operator_id, target_user_id,
+            SELECT id, app_id, operation_type, operator_id, target_user_id,
                    operation_data, timestamp, metadata
             FROM message_operation_history
-            WHERE tenant_id = $1 AND message_id = $2
+            WHERE app_id = $1 AND message_id = $2
             ORDER BY timestamp ASC, id ASC
             "#,
         )
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(message_id)
         .fetch_all(&self.base.pool)
         .await
@@ -723,7 +723,7 @@ impl MessageStorage for PgMessageStorage {
         let mut out = Vec::with_capacity(rows.len());
         for row in rows {
             let id: i64 = row.try_get("id").db_context("operation id")?;
-            let tenant_id: String = row.try_get("tenant_id").db_context("operation tenant_id")?;
+            let app_id: String = row.try_get("app_id").db_context("operation app_id")?;
             let operation_type: String =
                 row.try_get("operation_type").db_context("operation type")?;
             let operator_id: String = row
@@ -741,7 +741,7 @@ impl MessageStorage for PgMessageStorage {
                 "metadata": metadata,
             });
             out.push(Event {
-                tenant_id,
+                app_id,
                 conversation_id: String::new(),
                 seq: id.max(0) as u64,
                 r#type: event_type_from_operation_type(&operation_type),
@@ -761,16 +761,16 @@ impl MessageStorage for PgMessageStorage {
         ctx: &Ctx,
         message_id: &str,
     ) -> Result<Vec<crate::domain::aggregate::EditHistoryEntry>> {
-        let tenant_id = tenant_id_from_ctx(ctx)?;
+        let app_id = app_id_from_ctx(ctx)?;
         let rows = sqlx::query(
             r#"
             SELECT edit_version, content, editor_id, edited_at, reason, show_edited_mark
             FROM message_edit_history
-            WHERE tenant_id = $1 AND message_id = $2
+            WHERE app_id = $1 AND message_id = $2
             ORDER BY edit_version ASC
             "#,
         )
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(message_id)
         .fetch_all(&self.base.pool)
         .await
@@ -796,16 +796,16 @@ impl MessageStorage for PgMessageStorage {
         ctx: &Ctx,
         message_id: &str,
     ) -> Result<Vec<crate::domain::aggregate::ReadListEntry>> {
-        let tenant_id = tenant_id_from_ctx(ctx)?;
+        let app_id = app_id_from_ctx(ctx)?;
         let rows = sqlx::query(
             r#"
             SELECT user_id, read_at, burned_at
             FROM message_read_records
-            WHERE tenant_id = $1 AND message_id = $2
+            WHERE app_id = $1 AND message_id = $2
             ORDER BY read_at ASC
             "#,
         )
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(message_id)
         .fetch_all(&self.base.pool)
         .await
@@ -829,19 +829,19 @@ impl MessageStorage for PgMessageStorage {
         message_id: &str,
         user_id: &str,
     ) -> Result<Option<crate::domain::aggregate::VisibilityStatus>> {
-        let tenant_id = tenant_id_from_ctx(ctx)?;
+        let app_id = app_id_from_ctx(ctx)?;
         let row = sqlx::query(
             r#"
             SELECT visibility_status
             FROM message_visibility
-            WHERE tenant_id = $1
+            WHERE app_id = $1
               AND message_id = $2
               AND (scope = 2 OR (scope = 1 AND user_id = $3))
             ORDER BY scope DESC, changed_at DESC
             LIMIT 1
             "#,
         )
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(message_id)
         .bind(user_id)
         .fetch_optional(&self.base.pool)
@@ -864,16 +864,16 @@ impl MessageStorage for PgMessageStorage {
         ctx: &Ctx,
         message_id: &str,
     ) -> Result<Vec<crate::domain::aggregate::ReactionItem>> {
-        let tenant_id = tenant_id_from_ctx(ctx)?;
+        let app_id = app_id_from_ctx(ctx)?;
         let rows = sqlx::query(
             r#"
             SELECT emoji, user_ids, count, last_updated
             FROM message_reactions
-            WHERE tenant_id = $1 AND message_id = $2
+            WHERE app_id = $1 AND message_id = $2
             ORDER BY last_updated DESC
             "#,
         )
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(message_id)
         .fetch_all(&self.base.pool)
         .await
@@ -897,16 +897,16 @@ impl MessageStorage for PgMessageStorage {
 
     #[instrument(skip(self), fields(message_id))]
     async fn query_message_marks(&self, ctx: &Ctx, message_id: &str) -> Result<Vec<MarkEntry>> {
-        let tenant_id = tenant_id_from_ctx(ctx)?;
+        let app_id = app_id_from_ctx(ctx)?;
         let rows = sqlx::query(
             r#"
             SELECT user_id, mark_type, color, marked_at
             FROM marked_messages
-            WHERE tenant_id = $1 AND message_id = $2
+            WHERE app_id = $1 AND message_id = $2
             ORDER BY marked_at DESC
             "#,
         )
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(message_id)
         .fetch_all(&self.base.pool)
         .await
@@ -930,7 +930,7 @@ impl MessageStorage for PgMessageStorage {
         ctx: &Ctx,
         draft: MessageExportTaskDraft,
     ) -> Result<String> {
-        if tenant_id_from_ctx(ctx)? != draft.tenant_id {
+        if app_id_from_ctx(ctx)? != draft.app_id {
             return Err(flare_im_server_runtime::error::FlareError::system(
                 "export application mismatch",
             ));
@@ -942,15 +942,15 @@ impl MessageStorage for PgMessageStorage {
         let inserted = sqlx::query(
             r#"
             INSERT INTO message_export_tasks (
-                tenant_id, task_id, conversation_id, start_time, end_time, filters,
+                app_id, task_id, conversation_id, start_time, end_time, filters,
                 requested_by, request_id, trace_id, status, created_at, updated_at
             )
             VALUES ($1, $2, $3, to_timestamp($4::double precision / 1000.0), to_timestamp($5::double precision / 1000.0), $6,
                     $7, $8, $9, 'pending', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-            ON CONFLICT (tenant_id, task_id) DO NOTHING
+            ON CONFLICT (app_id, task_id) DO NOTHING
             "#,
         )
-        .bind(&draft.tenant_id)
+        .bind(&draft.app_id)
         .bind(&draft.task_id)
         .bind(&draft.conversation_id)
         .bind(draft.start_time)
@@ -962,7 +962,7 @@ impl MessageStorage for PgMessageStorage {
         .execute(&mut *tx)
         .await?;
         if inserted.rows_affected() > 0 {
-            flare_im_core_service_kit::audit_effects::durable::record(&mut tx, &draft.tenant_id, "message_export", &draft.task_id, "enqueue").await?;
+            flare_im_core_service_kit::audit_effects::durable::record(&mut tx, &draft.app_id, "message_export", &draft.task_id, "enqueue").await?;
         }
         tx.commit().await?;
         Ok::<_, sqlx::Error>(())
@@ -976,7 +976,7 @@ impl MessageStorage for PgMessageStorage {
         Ok(draft.task_id)
     }
 
-    #[instrument(skip(self, ctx, query), fields(tenant_id = %query.tenant_id))]
+    #[instrument(skip(self, ctx, query), fields(app_id = %query.app_id))]
     async fn query_message_write_ledger(
         &self,
         ctx: &Ctx,
@@ -992,20 +992,20 @@ impl MessageStorage for PgMessageStorage {
         ctx: &Ctx,
         conversation_id: &str,
     ) -> Result<Vec<crate::domain::aggregate::PinnedMessage>> {
-        let tenant_id = tenant_id_from_ctx(ctx)?;
+        let app_id = app_id_from_ctx(ctx)?;
         let user_id = user_id_from_ctx(ctx);
         let rows = sqlx::query(
             r#"
             SELECT message_id, pinned_by, scope, owner_user_id, pinned_at, expire_at, reason
             FROM pinned_messages
-            WHERE tenant_id = $1
+            WHERE app_id = $1
               AND conversation_id = $2
               AND (scope = $3 OR (scope = $4 AND owner_user_id = $5))
               AND (expire_at IS NULL OR expire_at > CURRENT_TIMESTAMP)
             ORDER BY pinned_at DESC
             "#,
         )
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(conversation_id)
         .bind(MESSAGE_PIN_SCOPE_CONVERSATION)
         .bind(MESSAGE_PIN_SCOPE_SELF)
@@ -1045,12 +1045,12 @@ impl MessageStorage for PgMessageStorage {
 
     #[instrument(
         skip(self, event_type_filter),
-        fields(tenant_id, conversation_id, after_seq, before_seq, limit)
+        fields(app_id, conversation_id, after_seq, before_seq, limit)
     )]
     async fn query_events(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
         after_seq: i64,
         before_seq: i64,
@@ -1060,7 +1060,7 @@ impl MessageStorage for PgMessageStorage {
         events::query_events(
             self,
             ctx,
-            tenant_id,
+            app_id,
             conversation_id,
             after_seq,
             before_seq,
@@ -1070,16 +1070,16 @@ impl MessageStorage for PgMessageStorage {
         .await
     }
 
-    #[instrument(skip(self), fields(tenant_id, conversation_id))]
+    #[instrument(skip(self), fields(app_id, conversation_id))]
     async fn get_conversation_max_seq(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
     ) -> Result<Option<i64>> {
         let _ = ctx;
         let row = sqlx::query_scalar::<_, Option<i64>>(CONVERSATION_EVENT_HIGH_WATER_SQL)
-            .bind(tenant_id)
+            .bind(app_id)
             .bind(conversation_id)
             .fetch_one(&self.base.pool)
             .await
@@ -1096,22 +1096,22 @@ impl MessageStorage for PgMessageStorage {
         snapshot::get_conversation_message_head(self, ctx, conversation_id).await
     }
 
-    #[instrument(skip(self), fields(tenant_id, user_id, conversation_id))]
+    #[instrument(skip(self), fields(app_id, user_id, conversation_id))]
     async fn get_sync_cursor(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         user_id: &str,
         conversation_id: &str,
     ) -> Result<Option<crate::domain::aggregate::SyncCursor>> {
-        snapshot::get_sync_cursor(self, ctx, tenant_id, user_id, conversation_id).await
+        snapshot::get_sync_cursor(self, ctx, app_id, user_id, conversation_id).await
     }
 
-    #[instrument(skip(self), fields(tenant_id, user_id))]
+    #[instrument(skip(self), fields(app_id, user_id))]
     async fn get_sync_snapshot(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         _user_id: &str,
         conversation_ids: &[String],
         messages_per_conversation: i32,
@@ -1119,7 +1119,7 @@ impl MessageStorage for PgMessageStorage {
         snapshot::get_sync_snapshot(
             self,
             ctx,
-            tenant_id,
+            app_id,
             _user_id,
             conversation_ids,
             messages_per_conversation,
@@ -1127,11 +1127,11 @@ impl MessageStorage for PgMessageStorage {
         .await
     }
 
-    #[instrument(skip(self), fields(tenant_id, user_id, conversation_id))]
+    #[instrument(skip(self), fields(app_id, user_id, conversation_id))]
     async fn update_sync_cursor(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         user_id: &str,
         conversation_id: &str,
         last_synced_seq: i64,
@@ -1141,7 +1141,7 @@ impl MessageStorage for PgMessageStorage {
         snapshot::update_sync_cursor(
             self,
             ctx,
-            tenant_id,
+            app_id,
             user_id,
             conversation_id,
             last_synced_seq,

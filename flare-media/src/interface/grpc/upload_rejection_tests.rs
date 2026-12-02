@@ -79,14 +79,14 @@ impl Drop for Fixture {
     }
 }
 
-fn ctx(tenant: &str, user: &str) -> Context {
-    isolation_tests::ctx(tenant, user)
+fn ctx(app: &str, user: &str) -> Context {
+    isolation_tests::ctx(app, user)
 }
 
 #[tokio::test]
 async fn oversized_and_empty_chunks_are_invalid_arguments() {
     let f = Fixture::new();
-    let owner = ctx("tenant-a", "owner");
+    let owner = ctx("app-a", "owner");
     let upload_id = f.session(&owner).await;
     // 修复前超限分片是 MessageTooLarge，没有对应的 gRPC 码，往返后成了 Unknown。
     assert_eq!(
@@ -102,8 +102,8 @@ async fn oversized_and_empty_chunks_are_invalid_arguments() {
 #[tokio::test]
 async fn sessions_of_other_callers_are_not_found() {
     let f = Fixture::new();
-    let upload_id = f.session(&ctx("tenant-a", "owner")).await;
-    for stranger in [ctx("tenant-a", "other"), ctx("tenant-b", "owner")] {
+    let upload_id = f.session(&ctx("app-a", "owner")).await;
+    for stranger in [ctx("app-a", "other"), ctx("app-b", "owner")] {
         assert_eq!(
             f.chunk(&stranger, &upload_id, 1).await,
             tonic::Code::NotFound
@@ -111,7 +111,7 @@ async fn sessions_of_other_callers_are_not_found() {
     }
     let missing = Uuid::new_v4().to_string();
     assert_eq!(
-        f.chunk(&ctx("tenant-a", "owner"), &missing, 1).await,
+        f.chunk(&ctx("app-a", "owner"), &missing, 1).await,
         tonic::Code::NotFound
     );
 }

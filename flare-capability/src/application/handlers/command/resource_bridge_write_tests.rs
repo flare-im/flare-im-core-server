@@ -23,10 +23,10 @@ struct Projection(Mutex<PluginRuntimeSnapshot>);
 impl PluginAuthorizationReader for Projection {
     async fn plugin_snapshot(
         &self,
-        tenant: &str,
+        app: &str,
     ) -> flare_im_server_runtime::error::Result<Option<Arc<PluginRuntimeSnapshot>>> {
         Ok(Some(self.0.lock().unwrap().clone())
-            .filter(|s| s.tenant_id == tenant)
+            .filter(|s| s.app_id == app)
             .map(Arc::new))
     }
 }
@@ -43,7 +43,7 @@ impl ResourceAccessBackend for NoReads {
     async fn read(&self, _: &ResourceActor, _: &ResourceRequest) -> Result<Value> {
         Err(CapabilityError::PolicyDenied("no reads here".into()))
     }
-    async fn tenant_members(
+    async fn app_members(
         &self,
         _: &str,
         _: &str,
@@ -149,7 +149,7 @@ fn user_claims(f: &Fixture, operation: &str, conversation: Option<&str>) -> Plug
         configuration_digest,
     ) = grant_identity(&f.projection);
     PluginCallClaims {
-        tenant_id: "app-a".into(),
+        app_id: "app-a".into(),
         plugin_id: "example.poll".into(),
         plugin_version,
         manifest_digest,
@@ -177,7 +177,7 @@ fn staff_claims(f: &Fixture, operation: &str) -> PluginStaffCallClaims {
     ) = grant_identity(&f.projection);
     PluginStaffCallClaims {
         scope: Default::default(),
-        tenant_id: "app-a".into(),
+        app_id: "app-a".into(),
         plugin_id: "example.poll".into(),
         plugin_version,
         manifest_digest,
@@ -202,7 +202,7 @@ fn runtime_token(f: &Fixture, bytes: &[u8], deployment: Option<&str>) -> String 
     f.runtime_signer
         .sign(
             &PluginRuntimeClaims {
-                tenant_id: "app-a".into(),
+                app_id: "app-a".into(),
                 plugin_id: "example.poll".into(),
                 plugin_version,
                 manifest_digest,
@@ -333,7 +333,7 @@ async fn runtime_publish_intersects_independently_renewed_projection_lease() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn staff_and_runtime_credentials_write_tenant_wide_for_their_plugin_only() {
+async fn staff_and_runtime_credentials_write_app_wide_for_their_plugin_only() {
     let f = fixture();
     let staff = f
         .call_signer

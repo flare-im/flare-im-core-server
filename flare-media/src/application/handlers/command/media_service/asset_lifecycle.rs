@@ -1,7 +1,7 @@
 //! 媒体资产：文件分类、访问地址、生命周期范围与引用。
 
 use super::*;
-use crate::domain::aggregate::require_tenant;
+use crate::domain::aggregate::require_app;
 
 impl MediaService {
     pub(super) fn ensure_file_category(context: &mut UploadContext<'_>) -> String {
@@ -179,12 +179,12 @@ impl MediaService {
     }
 
     pub(super) fn deterministic_reference_id(
-        tenant_id: &str,
+        app_id: &str,
         file_id: &str,
         scope: &MediaReferenceScope,
     ) -> String {
         let mut hasher = Sha256::new();
-        hasher.update(tenant_id.as_bytes());
+        hasher.update(app_id.as_bytes());
         hasher.update(b"\0");
         hasher.update(file_id.as_bytes());
         hasher.update(b"\0");
@@ -270,9 +270,9 @@ impl MediaService {
         };
 
         let reference = MediaReference {
-            tenant_id: require_tenant(ctx)?.to_string(),
+            app_id: require_app(ctx)?.to_string(),
             reference_id: Self::deterministic_reference_id(
-                require_tenant(ctx)?,
+                require_app(ctx)?,
                 &metadata.file_id,
                 scope,
             ),

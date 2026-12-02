@@ -7,7 +7,7 @@ use sqlx::Row;
 use super::PostgresConversationRepository;
 use crate::domain::UserNotificationSettings;
 use crate::domain::read_repo::NotificationSettingsReadRepository;
-use crate::infrastructure::mapping::{SETTINGS_COLUMNS, required_tenant, settings_from_row};
+use crate::infrastructure::mapping::{SETTINGS_COLUMNS, required_app, settings_from_row};
 
 #[async_trait::async_trait]
 impl NotificationSettingsReadRepository for PostgresConversationRepository {
@@ -16,12 +16,12 @@ impl NotificationSettingsReadRepository for PostgresConversationRepository {
         ctx: &flare_im_server_runtime::context::Context,
         user_id: &str,
     ) -> Result<Option<UserNotificationSettings>> {
-        let tenant_id = required_tenant(ctx)?;
+        let app_id = required_app(ctx)?;
         let row = sqlx::query(&format!(
             "SELECT {SETTINGS_COLUMNS} FROM user_notification_settings \
-             WHERE tenant_id = $1 AND user_id = $2"
+             WHERE app_id = $1 AND user_id = $2"
         ))
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(user_id)
         .fetch_optional(&*self.pool)
         .await
@@ -40,15 +40,15 @@ impl NotificationSettingsReadRepository for PostgresConversationRepository {
         ctx: &flare_im_server_runtime::context::Context,
         user_ids: &[String],
     ) -> Result<Vec<(String, UserNotificationSettings)>> {
-        let tenant_id = required_tenant(ctx)?;
+        let app_id = required_app(ctx)?;
         if user_ids.is_empty() {
             return Ok(Vec::new());
         }
         let rows = sqlx::query(&format!(
             "SELECT user_id, {SETTINGS_COLUMNS} FROM user_notification_settings \
-             WHERE tenant_id = $1 AND user_id = ANY($2)"
+             WHERE app_id = $1 AND user_id = ANY($2)"
         ))
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(user_ids)
         .fetch_all(&*self.pool)
         .await
@@ -72,7 +72,7 @@ impl NotificationSettingsReadRepository for PostgresConversationRepository {
         after_user_id: Option<&str>,
         limit: usize,
     ) -> Result<Vec<String>> {
-        let tenant_id = required_tenant(ctx)?;
+        let app_id = required_app(ctx)?;
         if limit == 0 {
             return Ok(Vec::new());
         }
@@ -82,7 +82,7 @@ impl NotificationSettingsReadRepository for PostgresConversationRepository {
             r#"
             SELECT user_id::text
             FROM conversation_participants
-            WHERE tenant_id = $1
+            WHERE app_id = $1
               AND conversation_id = $2
               AND notify_all
               AND user_id > $3
@@ -94,7 +94,7 @@ impl NotificationSettingsReadRepository for PostgresConversationRepository {
             LIMIT $4
             "#,
         )
-        .bind(tenant_id)
+        .bind(app_id)
         .bind(conversation_id)
         .bind(after_user_id.unwrap_or(""))
         .bind(i64::try_from(limit).unwrap_or(i64::MAX))

@@ -93,7 +93,7 @@ fn message(id: &str) -> flare_proto::common::Message {
 }
 fn queued(message: &flare_proto::common::Message, token: &str) -> Message {
     let headers = std::collections::HashMap::from([
-        ("x-tenant-id".into(), "app-a".into()),
+        ("x-app-id".into(), "app-a".into()),
         (HEADER.into(), token.into()),
     ]);
     let envelope = flare_im_core_contracts::event::mq_envelope_for_main_queue_message_with_headers(
@@ -177,7 +177,7 @@ async fn machine_archive_and_source_evidence_commit_once_or_roll_back_together()
         std::panic::resume_unwind(error.into_panic());
     }
 }
-/// The archive's send receipt (`ON CONFLICT (tenant_id, sender_id, conversation_id,
+/// The archive's send receipt (`ON CONFLICT (app_id, sender_id, conversation_id,
 /// client_msg_id)`) needs the ledger key the Core initializer creates: a database it built
 /// takes a reused client id in another conversation and absorbs a replay.
 #[tokio::test]
@@ -256,7 +256,7 @@ async fn check_archive(pool: PgPool) {
         ),
         (
             "CREATE TABLE message_idempotency_ledger (",
-            "CREATE TABLE tenant_client_policy (",
+            "CREATE TABLE app_client_policy (",
         ),
     ] {
         let from = schema.find(start).unwrap();

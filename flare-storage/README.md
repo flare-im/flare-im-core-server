@@ -43,8 +43,8 @@ Failure handling:
 
 - Retryable errors go into `FLARE_CORE_STORAGE_MESSAGE_RETRY_TOPIC`.
 - Errors that exceed the retry budget or are unrecoverable go into `FLARE_CORE_STORAGE_MESSAGE_DLQ_TOPIC`.
-- A redelivered event is checked against the existing `events` row at the same `(tenant_id, conversation_id, seq)`: the same event (identical, re-encoded with a different map entry order, stored with the type number of the pre-fix writer, or the same message differing only in metadata) is accepted as a duplicate and the existing row is kept; a different event is a conflict and goes through retry to the DLQ.
-- `message_write_ledger` records stages such as archive/event/ack, to facilitate troubleshooting by `tenant_id + server_id`.
+- A redelivered event is checked against the existing `events` row at the same `(app_id, conversation_id, seq)`: the same event (identical, re-encoded with a different map entry order, stored with the type number of the pre-fix writer, or the same message differing only in metadata) is accepted as a duplicate and the existing row is kept; a different event is a conflict and goes through retry to the DLQ.
+- `message_write_ledger` records stages such as archive/event/ack, to facilitate troubleshooting by `app_id + server_id`.
 
 ## Reader
 
@@ -99,10 +99,10 @@ Current core conventions:
 
 - `messages` is the message aggregate root, built as a TimescaleDB hypertable by `created_at`.
 - `timestamp` is the business message time, used for the timeline, filtering, and display; it is not used as the partition key.
-- `events` is a durable event stream, with event idempotency guaranteed by `tenant_id + conversation_id + seq`.
-- `message_write_ledger` is a regular table, responsible for the final idempotency of `tenant_id + server_id` and diagnosing write-path status.
-- Sync queries preferentially use `(tenant_id, conversation_id, seq)`.
-- Management-side retrieval preferentially uses a composite index of tenant + dimension + `timestamp DESC`.
+- `events` is a durable event stream, with event idempotency guaranteed by `app_id + conversation_id + seq`.
+- `message_write_ledger` is a regular table, responsible for the final idempotency of `app_id + server_id` and diagnosing write-path status.
+- Sync queries preferentially use `(app_id, conversation_id, seq)`.
+- Management-side retrieval preferentially uses a composite index of app + dimension + `timestamp DESC`.
 
 For the complete fields, indexes, compression policies, and triggers, see `initial/schema.sql` and `deploy/TIMESCALEDB_GUIDE.md`.
 

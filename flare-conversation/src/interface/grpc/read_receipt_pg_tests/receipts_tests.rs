@@ -285,10 +285,10 @@ pub(super) async fn the_member_limit_bounds_every_read_and_the_cost_stays_flat()
         // Half of the members have read up to the middle of the page.
         sqlx::query(
             "UPDATE conversation_participants SET last_read_seq = $3 \
-             WHERE tenant_id = $1 AND conversation_id = $2 AND user_id <> 'alice' \
+             WHERE app_id = $1 AND conversation_id = $2 AND user_id <> 'alice' \
                AND right(user_id, 1) IN ('0', '2', '4', '6', '8')",
         )
-        .bind(TENANT)
+        .bind(APP)
         .bind(&cid)
         .bind(batch / 2)
         .execute(&pool)

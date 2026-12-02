@@ -372,7 +372,7 @@ fn core_manifest_hands_the_platform_public_key_to_the_two_service_verifiers_only
         toml::from_str(include_str!("../../../../release/supervise-core.toml")).unwrap();
     // Children start from an empty environment and only receive what
     // `env_allowed` admits. The platform key verifies only the projection
-    // worker (Capability) and the scheduler (Online KickTenant); employees
+    // worker (Capability) and the scheduler (Online KickApp); employees
     // reach Core as a Staff x-flare-ctx verified with the Cell key set, so
     // Conversation, Storage Reader and Admin Gateway never see the platform key.
     let key_users: Vec<_> = manifest
@@ -660,7 +660,7 @@ fn core_manifest_covers_all_existing_binaries_and_scopes_private_keys() {
         .map(|service| service.name.as_str())
         .collect();
     // Push Server/Worker attest broker records (broker-isolated); Push Proxy only verifies.
-    // Admin Gateway signs the Control-verified tenant admin for Media. The orchestrator
+    // Admin Gateway signs the Control-verified app admin for Media. The orchestrator
     // signs its own Service identity for conversation member reads, message ingest for
     // its seq floor reads of Storage Reader, Capability for a card's route and the plugin
     // resource bridge's reads, Online for the device handoffs and push binding
@@ -828,19 +828,19 @@ fn core_manifest_covers_all_existing_binaries_and_scopes_private_keys() {
             .iter()
             .any(|name| name == "FLARE_CONSOLE_SIGNING_KEY")
     );
-    // Every data-plane tenant gate is pinned to strict. `environment` is
+    // Every data-plane app gate is pinned to strict. `environment` is
     // applied after inherited variables, so an inherited lenient value
-    // cannot re-admit unknown or unprojected tenants.
+    // cannot re-admit unknown or unprojected apps.
     for (service_name, policy_env) in [
         (
             "signaling-online",
-            "FLARE_CORE_SIGNALING_ONLINE_TENANT_POLICY",
+            "FLARE_CORE_SIGNALING_ONLINE_APP_POLICY",
         ),
-        ("message-ingest", "FLARE_CORE_MESSAGE_INGEST_TENANT_POLICY"),
-        ("api-gateway", "FLARE_CORE_API_GATEWAY_TENANT_POLICY"),
+        ("message-ingest", "FLARE_CORE_MESSAGE_INGEST_APP_POLICY"),
+        ("api-gateway", "FLARE_CORE_API_GATEWAY_APP_POLICY"),
         (
             "signaling-gateway",
-            "FLARE_CORE_ACCESS_GATEWAY_TENANT_POLICY",
+            "FLARE_CORE_ACCESS_GATEWAY_APP_POLICY",
         ),
     ] {
         let service = manifest

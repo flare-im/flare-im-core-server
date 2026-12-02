@@ -1,8 +1,8 @@
-//! `PluginRuntime` over gRPC: `Inspect` needs no credential, `ApplyTenant` carries Core's ticket.
+//! `PluginRuntime` over gRPC: `Inspect` needs no credential, `ApplyApp` carries Core's ticket.
 use std::time::Duration;
 
 use flare_grpc_proto::capability::{
-    GenericRequest, PluginRuntimeInspectRequest, PluginTenantState,
+    GenericRequest, PluginRuntimeInspectRequest, PluginAppState,
     extension_plugin_service_client::ExtensionPluginServiceClient,
     plugin_runtime_service_client::PluginRuntimeServiceClient,
 };
@@ -14,7 +14,7 @@ use tonic::transport::{Channel, Endpoint};
 use tonic::{Code, Request, Status};
 
 use crate::domain::aggregate::plugin::reconcile::bounded_reason;
-use crate::domain::aggregate::plugin::{PluginDeploymentRecord, TenantDelivery};
+use crate::domain::aggregate::plugin::{PluginDeploymentRecord, AppDelivery};
 use crate::domain::ports::plugin_runtime::{
     PluginRuntimeGateway, RuntimeAck, RuntimeFailure, RuntimeInspection,
 };
@@ -104,10 +104,10 @@ impl PluginRuntimeGateway for GrpcPluginRuntime {
     async fn apply(
         &self,
         deployment: &PluginDeploymentRecord,
-        delivery: &TenantDelivery,
+        delivery: &AppDelivery,
         ticket: &str,
     ) -> Result<RuntimeAck, RuntimeFailure> {
-        let mut request = Request::new(PluginTenantState {
+        let mut request = Request::new(PluginAppState {
             organization_id: delivery.organization_id.clone(),
             deployment_id: delivery.deployment_id.clone(),
             app_id: delivery.app_id.clone(),
@@ -133,7 +133,7 @@ impl PluginRuntimeGateway for GrpcPluginRuntime {
         let call = async {
             let answer = client(deployment, APPLY_TIMEOUT)
                 .await?
-                .apply_tenant(request)
+                .apply_app(request)
                 .await
                 .map_err(failure)?
                 .into_inner();

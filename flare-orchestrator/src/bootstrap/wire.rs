@@ -79,7 +79,7 @@ pub async fn initialize(
 
     let conversation_channel = connect_conversation_channel(app_config, &config)?;
     // 事件收件人要读单聊成员：orchestrator 的入口（MQ 与动作 RPC）都没有可转发的签名，
-    // 以本服务身份签读请求（会话服务按租户读成员，不要求是成员）。
+    // 以本服务身份签读请求（会话服务按应用读成员，不要求是成员）。
     // 读接口只收签名的调用：没有 Cell 私钥不启动。
     let read_signer = flare_im_core_service_kit::signed_read::required_service_signer_from_env(
         flare_im_core_contracts::service_names::ORCHESTRATOR,

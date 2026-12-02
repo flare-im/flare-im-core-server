@@ -89,26 +89,26 @@ impl MessageIngestService {
     ///
     /// # 参数
     /// - `ctx`: 上下文
-    /// - `tenant_id`: 租户 ID
+    /// - `app_id`: 应用 ID
     /// - `message`: 消息
     ///
     /// # 返回
     /// - `Ok(())`: 校验通过
     /// - `Err`: 校验失败
     #[instrument(skip_all, fields(
-        tenant_id = %tenant_id,
+        app_id = %app_id,
         conversation_id = %message.conversation_id,
         message_type = message.message_type,
     ))]
     pub async fn validate_message(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         message: &Message,
     ) -> Result<()> {
         let validation_context = ValidationContext {
             ctx,
-            tenant_id,
+            app_id,
             conversation_id: &message.conversation_id,
         };
 
@@ -158,20 +158,20 @@ impl MessageIngestService {
 
     /// 为已准备好的提交分配会话序列号。
     #[instrument(skip_all, fields(
-        tenant_id = %tenant_id,
+        app_id = %app_id,
         conversation_id = %submission.message.conversation_id,
         message_id = %submission.message_id,
     ))]
     pub async fn allocate_seq_for_submission(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         mut submission: MessageSubmission,
     ) -> Result<(MessageSubmission, MessageProfile)> {
         // 消息和操作事件共用原子恢复的序号分配器。
         let session_seq = self
             .sequence_allocator
-            .allocate_seq(ctx, &submission.message.conversation_id, tenant_id)
+            .allocate_seq(ctx, &submission.message.conversation_id, app_id)
             .await?;
 
         tracing::trace!(
@@ -194,18 +194,18 @@ impl MessageIngestService {
     /// 保留给已有测试和直接调用方；发送主链应在会话 ensure / decorate 成功后再调用
     /// [`Self::allocate_seq_for_submission`]，减少失败路径消耗会话序列号。
     #[instrument(skip_all, fields(
-        tenant_id = %tenant_id,
+        app_id = %app_id,
         conversation_id = %message.conversation_id,
         message_type = message.message_type,
     ))]
     pub async fn prepare_and_allocate_seq(
         &self,
         ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         message: Message,
     ) -> Result<(MessageSubmission, MessageProfile)> {
         let submission = self.prepare_submission(message).await?;
-        self.allocate_seq_for_submission(ctx, tenant_id, submission)
+        self.allocate_seq_for_submission(ctx, app_id, submission)
             .await
     }
 
@@ -219,7 +219,7 @@ impl MessageIngestService {
     /// - `Ok(())`: 成功
     /// - `Err`: 错误
     #[instrument(skip_all, fields(
-        tenant_id = %tenant_id,
+        app_id = %app_id,
         conversation_id = %submission.message.conversation_id,
         message_id = %submission.message_id,
     ))]
@@ -229,7 +229,7 @@ impl MessageIngestService {
         submission: &MessageSubmission,
         profile: &MessageProfile,
         persistence_mode: PersistenceMode,
-        tenant_id: &str,
+        app_id: &str,
     ) -> Result<()> {
         if should_write_wal(profile, persistence_mode) {
             let proof = self
@@ -245,7 +245,7 @@ impl MessageIngestService {
                 ));
             }
             self.wal_repository
-                .append(submission, tenant_id, proof.as_deref())
+                .append(submission, app_id, proof.as_deref())
                 .await
                 .map_err(|e| {
                     flare_err!(

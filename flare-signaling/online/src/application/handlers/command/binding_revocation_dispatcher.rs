@@ -26,7 +26,7 @@ use crate::domain::ports::push_binding::{
 /// 派发的上限与重试节奏。
 #[derive(Debug, Clone)]
 pub struct RevocationDispatchConfig {
-    /// 队列容量。踢整个租户时请求成批进来；推送代理长时间不可达时队列会满，之后的请求丢弃并计数。
+    /// 队列容量。踢整个应用时请求成批进来；推送代理长时间不可达时队列会满，之后的请求丢弃并计数。
     pub queue_capacity: usize,
     /// 同时在途的调用数。
     pub concurrency: usize,
@@ -125,11 +125,11 @@ impl BindingRevocationSink for RevocationQueue {
             Err(TrySendError::Closed(revocation)) => (revocation, "dispatcher stopped"),
         };
         let dropped = self.stats.dropped.fetch_add(1, Ordering::Relaxed) + 1;
-        // 队列只会在成批踢线（踢整个租户）撞上推送代理不可达时写满，那时会连续丢弃上万条：计数
+        // 队列只会在成批踢线（踢整个应用）撞上推送代理不可达时写满，那时会连续丢弃上万条：计数
         // 照常累加，日志按 2 的幂次记。
         if dropped.is_power_of_two() {
             error!(
-                tenant_id = %revocation.tenant_id,
+                app_id = %revocation.app_id,
                 reason = revocation.reason.as_str(),
                 cause,
                 dropped_total = dropped,
@@ -243,7 +243,7 @@ async fn settle<R: PushBindingRevoker>(
             Ok(Ok(revoked)) => {
                 stats.revoked.fetch_add(1, Ordering::Relaxed);
                 debug!(
-                    tenant_id = %revocation.tenant_id,
+                    app_id = %revocation.app_id,
                     user_id = %revocation.user_id,
                     device_id = revocation.device_id.as_deref().unwrap_or("*"),
                     reason = revocation.reason.as_str(),
@@ -261,7 +261,7 @@ async fn settle<R: PushBindingRevoker>(
         };
         stats.retried.fetch_add(1, Ordering::Relaxed);
         warn!(
-            tenant_id = %revocation.tenant_id,
+            app_id = %revocation.app_id,
             user_id = %revocation.user_id,
             device_id = revocation.device_id.as_deref().unwrap_or("*"),
             reason = revocation.reason.as_str(),
@@ -275,7 +275,7 @@ async fn settle<R: PushBindingRevoker>(
     }
     let failed = stats.failed.fetch_add(1, Ordering::Relaxed) + 1;
     error!(
-        tenant_id = %revocation.tenant_id,
+        app_id = %revocation.app_id,
         user_id = %revocation.user_id,
         device_id = revocation.device_id.as_deref().unwrap_or("*"),
         reason = revocation.reason.as_str(),
@@ -362,7 +362,7 @@ mod tests {
 
     fn kicked(device: usize) -> BindingRevocation {
         BindingRevocation::device(
-            "tenant-a",
+            "app-a",
             "alice",
             &format!("device-{device}"),
             BindingRevocationReason::Kicked,

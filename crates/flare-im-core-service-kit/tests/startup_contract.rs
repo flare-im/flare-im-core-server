@@ -73,13 +73,13 @@ fn smoke_message_flow_script_sends_through_edge_and_checks_durable_storage() {
     // Message Ingest only accepts identities signed inside the Cell; the smoke
     // must never fall back to a direct gRPC call with unsigned identity headers.
     let lowered = smoke.to_ascii_lowercase();
-    for forbidden in ["x-tenant-id:", "x-user-id:", "x-flare-ctx:"] {
+    for forbidden in ["x-app-id:", "x-user-id:", "x-flare-ctx:"] {
         assert!(
             !lowered.contains(forbidden),
             "smoke_message_flow.sh must not send the {forbidden:?} header"
         );
     }
-    for forbidden in ["grpcurl ", "\"$grpcurl", "SMOKE_TENANT_ID:-0"] {
+    for forbidden in ["grpcurl ", "\"$grpcurl", "SMOKE_APP_ID:-0"] {
         assert!(
             !smoke.contains(forbidden),
             "smoke_message_flow.sh must not contain {forbidden:?}"
@@ -132,7 +132,7 @@ fn start_server_platform_key_services(start_server: &str) -> Vec<String> {
 #[test]
 fn platform_public_key_reaches_only_the_two_service_verifiers_on_both_launch_paths() {
     // SEC-02 (v4 R3): the platform key verifies only the projection worker (Capability
-    // TenantProjection) and the scheduler (Online KickTenant). Employees reach Core as a
+    // AppProjection) and the scheduler (Online KickApp). Employees reach Core as a
     // Staff x-flare-ctx signed by the gateway admin partition, verified with the Cell key
     // set every admin verifier already holds, so no other service may receive the platform
     // key; the supervise manifest has its own test in flare-supervise.

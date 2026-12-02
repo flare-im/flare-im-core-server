@@ -14,7 +14,7 @@ pub struct PluginCall<'a> {
     pub grpc_authority: &'a str,
     pub plugin_id: &'a str,
     pub operation: &'a str,
-    pub tenant_id: &'a str,
+    pub app_id: &'a str,
     /// The invoking user (metadata only; the ticket is the identity). `None` for staff and
     /// system calls.
     pub user_id: Option<&'a str>,

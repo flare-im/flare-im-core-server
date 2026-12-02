@@ -536,7 +536,7 @@ impl GatewayRouter {
         request: DeliverToConversationRequest,
     ) -> Result<()> {
         // Reject unscoped work before opening a channel. Gateway conversation
-        // subscriptions are tenant-scoped; a fresh bare Request loses that scope.
+        // subscriptions are app-scoped; a fresh bare Request loses that scope.
         let request = push_producer_request(ctx, request)?;
         let gateway_ids: Vec<String> = match self.service_discover {
             Some(ref sd) => sd
@@ -582,7 +582,7 @@ impl GatewayRouter {
 
 impl GatewayRouter {
     /// A plugin realtime packet to **every** gateway node; each writes it to the listed users' own
-    /// connections in the producer's tenant, or does nothing. Recipients are few (at most 32), so
+    /// connections in the producer's app, or does nothing. Recipients are few (at most 32), so
     /// no per-user Online lookup sits on the latency path, and a connection the Online index has
     /// not seen yet still gets the packet. Best effort: a failed node is logged and skipped (at
     /// most once, never retried).
@@ -904,11 +904,11 @@ fn users_offline_error(user_ids: Vec<String>) -> FlareError {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn conversation_delivery_rejects_unsigned_tenant_metadata() {
+    fn conversation_delivery_rejects_unsigned_app_metadata() {
         use super::*;
         use flare_im_server_runtime::context::Context;
-        for tenant in ["tenant-a", "tenant-b"] {
-            let ctx = Arc::new(Context::with_request_id("delivery-request").with_tenant_id(tenant));
+        for app in ["app-a", "app-b"] {
+            let ctx = Arc::new(Context::with_request_id("delivery-request").with_app_id(app));
             assert!(
                 push_producer_request(
                     &ctx,
@@ -918,7 +918,7 @@ mod tests {
                     },
                 )
                 .is_err(),
-                "raw tenant metadata must not become a gateway push identity"
+                "raw app metadata must not become a gateway push identity"
             );
         }
         assert!(
@@ -930,7 +930,7 @@ mod tests {
         );
         assert!(
             push_producer_request(
-                &Arc::new(Context::root().with_tenant_id("")),
+                &Arc::new(Context::root().with_app_id("")),
                 PushCapabilityRequest::default()
             )
             .is_err()
@@ -967,7 +967,7 @@ mod tests {
 }
 
 /// `request` carrying the verified push producer token of `ctx` (`flare-push-worker`, the
-/// context's own tenant): the gateway admits Push RPCs only under that identity.
+/// context's own app): the gateway admits Push RPCs only under that identity.
 fn push_producer_request<T>(
     ctx: &flare_im_server_runtime::context::Ctx,
     request: T,
@@ -991,10 +991,10 @@ fn push_producer_request<T>(
     })?;
     if claims.actor_type != SignedActorType::Service
         || claims.actor_id != "flare-push-worker"
-        || ctx.tenant_id() != Some(claims.tenant_id.as_str())
-        || !flare_im_core_contracts::domain::tenant::is_valid_tenant_id(&claims.tenant_id)
-        || flare_im_core_contracts::tenant::normalize_tenant_id(&claims.tenant_id)
-            != claims.tenant_id
+        || ctx.app_id() != Some(claims.app_id.as_str())
+        || !flare_im_core_contracts::domain::app::is_valid_app_id(&claims.app_id)
+        || flare_im_core_contracts::app::normalize_app_id(&claims.app_id)
+            != claims.app_id
     {
         return Err(ErrorBuilder::new(
             ErrorCode::PermissionDenied,

@@ -4,7 +4,7 @@
 //! exact bytes. Resolved snapshots are cached by application and checked with one light query for
 //! the projection version and the registry revision, so a new projection, a revocation or a runtime
 //! fact takes effect on the next read while an unchanged application parses nothing.
-use crate::domain::aggregate::TenantProjectionOutcome;
+use crate::domain::aggregate::AppProjectionOutcome;
 use crate::domain::aggregate::plugin::{
     AppPluginState, ApprovedWebBundles, DevBinding, PluginDeploymentRecord, VersionFlags, resolve,
     with_development,
@@ -63,7 +63,7 @@ impl PostgresPluginAuthorization {
         self.development = enabled;
         self
     }
-    pub async fn replace(&self, projection: &PluginProjection) -> Result<TenantProjectionOutcome> {
+    pub async fn replace(&self, projection: &PluginProjection) -> Result<AppProjectionOutcome> {
         let now: i64 =
             sqlx::query_scalar("SELECT (extract(epoch FROM clock_timestamp())*1000)::bigint")
                 .fetch_one(self.pool.as_ref())
@@ -78,14 +78,14 @@ impl PostgresPluginAuthorization {
             .await
             .map_err(unavailable)?;
         let version:Option<i64>=sqlx::query_scalar("INSERT INTO plugin_authorization_snapshots(app_id,version,snapshot,valid_until_ms) VALUES($1,$2,$3,$4) ON CONFLICT(app_id) DO UPDATE SET version=EXCLUDED.version,snapshot=EXCLUDED.snapshot,valid_until_ms=EXCLUDED.valid_until_ms WHERE plugin_authorization_snapshots.version<EXCLUDED.version RETURNING version")
-            .bind(&snapshot.tenant_id).bind(snapshot.version as i64).bind(&json).bind(snapshot.valid_until_ms).fetch_optional(&mut *tx).await.map_err(unavailable)?;
+            .bind(&snapshot.app_id).bind(snapshot.version as i64).bind(&json).bind(snapshot.valid_until_ms).fetch_optional(&mut *tx).await.map_err(unavailable)?;
         let accepted = version.is_some();
         let current = match version {
             Some(v) => v,
             None => sqlx::query_scalar(
                 "SELECT version FROM plugin_authorization_snapshots WHERE app_id=$1",
             )
-            .bind(&snapshot.tenant_id)
+            .bind(&snapshot.app_id)
             .fetch_one(&mut *tx)
             .await
             .map_err(unavailable)?,
@@ -94,7 +94,7 @@ impl PostgresPluginAuthorization {
             let same: bool = sqlx::query_scalar(
                 "SELECT snapshot=$2 FROM plugin_authorization_snapshots WHERE app_id=$1",
             )
-            .bind(&snapshot.tenant_id)
+            .bind(&snapshot.app_id)
             .bind(json)
             .fetch_one(&mut *tx)
             .await
@@ -112,7 +112,7 @@ impl PostgresPluginAuthorization {
                 .map_err(unavailable)?;
         }
         tx.commit().await.map_err(unavailable)?;
-        Ok(TenantProjectionOutcome {
+        Ok(AppProjectionOutcome {
             accepted,
             current_version: current as u64,
         })
@@ -198,7 +198,7 @@ impl PostgresPluginAuthorization {
 
     async fn resolve(
         &self,
-        tenant: &str,
+        app: &str,
         projection: &PluginProjection,
         now: i64,
         development: bool,
@@ -210,7 +210,7 @@ impl PostgresPluginAuthorization {
             .collect();
         let (manifests, versions) = self.releases(&digests, development).await?;
         let rows = sqlx::query("SELECT * FROM plugin_app_states WHERE app_id=$1")
-            .bind(tenant)
+            .bind(app)
             .fetch_all(self.pool.as_ref())
             .await
             .map_err(unavailable)?;
@@ -220,7 +220,7 @@ impl PostgresPluginAuthorization {
             // Without its state this plugin is refused; the others are not touched.
             if self.cipher.open_state(&mut state).is_err() {
                 tracing::error!(
-                    tenant,
+                    app,
                     binding = %state.binding_id,
                     "plugin configuration does not open with the configured keys"
                 );
@@ -253,7 +253,7 @@ impl PostgresPluginAuthorization {
             now,
         );
         for digest in &resolution.unknown_digests {
-            tracing::warn!(tenant, %digest, "projected plugin is not in the registry; refused");
+            tracing::warn!(app, %digest, "projected plugin is not in the registry; refused");
         }
         Ok(resolution)
     }
@@ -264,7 +264,7 @@ impl PostgresPluginAuthorization {
     /// such as a namespace another plugin of the application holds, must not take the others down.
     async fn development_snapshot(
         &self,
-        tenant: &str,
+        app: &str,
     ) -> Result<Option<Arc<PluginRuntimeSnapshot>>> {
         let rows: Vec<(String, String, String, String, i64)> = sqlx::query_as(
             "SELECT a.binding_id,a.plugin_id,a.plugin_version,a.manifest_digest,a.revision \
@@ -273,7 +273,7 @@ impl PostgresPluginAuthorization {
              JOIN plugin_versions v ON v.manifest_digest=a.manifest_digest \
              WHERE a.app_id=$1 AND v.development ORDER BY a.binding_id",
         )
-        .bind(tenant)
+        .bind(app)
         .fetch_all(self.pool.as_ref())
         .await
         .map_err(unavailable)?;
@@ -296,7 +296,7 @@ impl PostgresPluginAuthorization {
             "SELECT (extract(epoch FROM clock_timestamp())*1000)::bigint,\
              (SELECT snapshot FROM plugin_authorization_snapshots WHERE app_id=$1)",
         )
-        .bind(tenant)
+        .bind(app)
         .fetch_one(self.pool.as_ref())
         .await
         .map_err(unavailable)?;
@@ -308,12 +308,12 @@ impl PostgresPluginAuthorization {
             .map(|binding| binding.manifest_digest.clone())
             .collect();
         let (manifests, _) = self.releases(&digests, true).await?;
-        let projection = with_development(tenant, base, &bindings, &manifests, now);
-        let resolution = self.resolve(tenant, &projection, now, true).await?;
+        let projection = with_development(app, base, &bindings, &manifests, now);
+        let resolution = self.resolve(app, &projection, now, true).await?;
         match resolution.snapshot.validate(now) {
             Ok(()) => Ok(Some(Arc::new(resolution.snapshot))),
             Err(error) => {
-                tracing::warn!(tenant, %error, "development bindings do not fit this application");
+                tracing::warn!(app, %error, "development bindings do not fit this application");
                 Ok(None)
             }
         }
@@ -323,24 +323,24 @@ impl PostgresPluginAuthorization {
 impl PluginAuthorizationReader for PostgresPluginAuthorization {
     async fn event_directory(
         &self,
-        tenant: &str,
+        app: &str,
     ) -> Result<crate::domain::read_repo::PluginEventDirectory> {
-        self.read_event_directory(tenant).await
+        self.read_event_directory(app).await
     }
     async fn event_active_since_ms(
         &self,
-        tenant: &str,
+        app: &str,
         grant: &str,
         revision: u64,
         configuration_digest: &str,
     ) -> Result<Option<i64>> {
         sqlx::query_scalar("SELECT event_active_since_ms FROM plugin_app_states WHERE app_id=$1 AND binding_id=$2 AND runtime_revision=$3 AND runtime_configuration_digest=$4")
-            .bind(tenant).bind(grant).bind(i64::try_from(revision).map_err(unavailable)?).bind(configuration_digest)
+            .bind(app).bind(grant).bind(i64::try_from(revision).map_err(unavailable)?).bind(configuration_digest)
             .fetch_optional(self.pool.as_ref()).await.map_err(unavailable)
     }
-    async fn plugin_snapshot(&self, tenant: &str) -> Result<Option<Arc<PluginRuntimeSnapshot>>> {
+    async fn plugin_snapshot(&self, app: &str) -> Result<Option<Arc<PluginRuntimeSnapshot>>> {
         if self.development
-            && let Some(snapshot) = self.development_snapshot(tenant).await?
+            && let Some(snapshot) = self.development_snapshot(app).await?
         {
             return Ok(Some(snapshot));
         }
@@ -351,16 +351,16 @@ impl PluginAuthorizationReader for PostgresPluginAuthorization {
              FROM plugin_authorization_snapshots s \
              WHERE s.app_id=$1 AND s.valid_until_ms>(extract(epoch FROM clock_timestamp())*1000)::bigint",
         )
-        .bind(tenant)
+        .bind(app)
         .bind(GLOBAL_SCOPE)
         .fetch_optional(self.pool.as_ref())
         .await
         .map_err(unavailable)?;
         let Some((version, now, registry_revision)) = probe else {
-            self.resolved.remove(tenant);
+            self.resolved.remove(app);
             return Ok(None);
         };
-        if let Some(cached) = self.resolved.get(tenant)
+        if let Some(cached) = self.resolved.get(app)
             && cached.version == version
             && cached.registry_revision == registry_revision
             && now < cached.fresh_until_ms
@@ -370,7 +370,7 @@ impl PluginAuthorizationReader for PostgresPluginAuthorization {
         let value: Option<serde_json::Value> = sqlx::query_scalar(
             "SELECT snapshot FROM plugin_authorization_snapshots WHERE app_id=$1",
         )
-        .bind(tenant)
+        .bind(app)
         .fetch_optional(self.pool.as_ref())
         .await
         .map_err(unavailable)?;
@@ -379,11 +379,11 @@ impl PluginAuthorizationReader for PostgresPluginAuthorization {
         };
         let projection: PluginProjection = serde_json::from_value(value).map_err(unavailable)?;
         projection.validate(now).map_err(unavailable)?;
-        let resolution = self.resolve(tenant, &projection, now, false).await?;
+        let resolution = self.resolve(app, &projection, now, false).await?;
         resolution.snapshot.validate(now).map_err(unavailable)?;
         let snapshot = Arc::new(resolution.snapshot);
         self.resolved.insert(
-            tenant.to_owned(),
+            app.to_owned(),
             Arc::new(CachedSnapshot {
                 // The stored row may be newer than the probe; the next probe then re-resolves.
                 version,
@@ -394,12 +394,12 @@ impl PluginAuthorizationReader for PostgresPluginAuthorization {
         );
         Ok(Some(snapshot))
     }
-    async fn plugin_projection_lapsed(&self, tenant: &str) -> Result<bool> {
+    async fn plugin_projection_lapsed(&self, app: &str) -> Result<bool> {
         sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM plugin_authorization_snapshots \
              WHERE app_id=$1 AND valid_until_ms<=(extract(epoch FROM clock_timestamp())*1000)::bigint)",
         )
-        .bind(tenant)
+        .bind(app)
         .fetch_one(self.pool.as_ref())
         .await
         .map_err(unavailable)
@@ -443,7 +443,7 @@ mod tests {
         let now = chrono::Utc::now().timestamp_millis();
         let snapshot = PluginProjection {
             organization_id: Some("org-1".into()),
-            tenant_id: "201".into(),
+            app_id: "201".into(),
             version: 20,
             issued_at_ms: now,
             valid_until_ms: now + 60000,

@@ -29,7 +29,7 @@ use flare_im_server_runtime::{
 use tonic::transport::Channel;
 use tonic::{Request as GrpcRequest, Response as GrpcResponse, Status, Streaming};
 
-use super::{Gateway, TENANT, WRITE_HEADERS, clients, is_write};
+use super::{Gateway, APP, WRITE_HEADERS, clients, is_write};
 
 pub const SECRET_MARKER: &str = "id-secret-1";
 
@@ -123,8 +123,8 @@ fn file(file_id: &str) -> FileInfo {
         file_name: format!("{file_id}.png"),
         mime_type: "image/png".to_string(),
         size: 2048,
-        url: format!("https://s3.internal/{TENANT}/{file_id}?X-Amz-Signature=sig"),
-        cdn_url: format!("https://cdn.internal/{TENANT}/{file_id}"),
+        url: format!("https://s3.internal/{APP}/{file_id}?X-Amz-Signature=sig"),
+        cdn_url: format!("https://cdn.internal/{APP}/{file_id}"),
         created_at: Some((UNIX_EPOCH + Duration::from_secs(1_700_000_000)).into()),
         metadata,
         reference_count: 1,
@@ -133,8 +133,8 @@ fn file(file_id: &str) -> FileInfo {
         md5: "cd".repeat(16),
         grace_expires_at: None,
         bucket: "media".to_string(),
-        object_key: format!("{TENANT}/2026/{file_id}.png"),
-        tenant: TENANT.to_string(),
+        object_key: format!("{APP}/2026/{file_id}.png"),
+        app: APP.to_string(),
         owner_kind: 1,
         purpose: 0,
     }
@@ -143,7 +143,7 @@ fn file(file_id: &str) -> FileInfo {
 #[derive(Clone)]
 pub struct MediaFake {
     pub recorder: MediaRecorder,
-    /// Verifies the original gateway assertion, not a re-signed tenant administrator.
+    /// Verifies the original gateway assertion, not a re-signed app administrator.
     cell: SignedContextVerifier,
 }
 
@@ -155,7 +155,7 @@ impl MediaFake {
             .get_data::<VerifiedContext>()
             .and_then(VerifiedContext::claims)
             .ok_or_else(|| Status::unauthenticated("signed context required"))?;
-        if claims.tenant_id.is_empty() {
+        if claims.app_id.is_empty() {
             return Err(Status::permission_denied("media application required"));
         }
         flare_im_server_runtime::require_staff_permission(&ctx, permission).map(|_| ())
@@ -175,7 +175,7 @@ impl MediaService for MediaFake {
         );
         self.gate(&request, "core:medias:write")?;
         Ok(GrpcResponse::new(AdminUploadPolicyResponse {
-            tenant_id: TENANT.into(),
+            app_id: APP.into(),
             purpose: request.get_ref().purpose,
             max_bytes: 8 * 1024 * 1024,
             max_pixels: 16_777_216,
@@ -291,7 +291,7 @@ impl MediaService for MediaFake {
             return Err(status);
         }
         let mut metadata = std::collections::HashMap::new();
-        metadata.insert("tenant_prefix".to_string(), format!("{TENANT}/"));
+        metadata.insert("app_prefix".to_string(), format!("{APP}/"));
         Ok(GrpcResponse::new(DescribeBucketResponse {
             bucket,
             region: "local".to_string(),
@@ -603,21 +603,21 @@ pub fn media_request(
     super::request_with_body(method, path, token, extra, body)
 }
 
-/// 管理员请求：按路由签对应权限码的 Staff 上下文（`TENANT`），写路由自动带齐审计头。
+/// 管理员请求：按路由签对应权限码的 Staff 上下文（`APP`），写路由自动带齐审计头。
 pub fn media_admin_request(
     method: &str,
     path: &str,
     gateway: &Gateway,
     body: Option<&str>,
 ) -> Request<Body> {
-    media_admin_request_for_tenant(method, path, gateway, TENANT, body)
+    media_admin_request_for_app(method, path, gateway, APP, body)
 }
 
-pub fn media_admin_request_for_tenant(
+pub fn media_admin_request_for_app(
     method: &str,
     path: &str,
     gateway: &Gateway,
-    tenant: &str,
+    app: &str,
     body: Option<&str>,
 ) -> Request<Body> {
     let extra = if is_write(method, path) {
@@ -625,6 +625,6 @@ pub fn media_admin_request_for_tenant(
     } else {
         &[]
     };
-    let token = gateway.token_for_tenant(method, path, tenant);
+    let token = gateway.token_for_app(method, path, app);
     media_request(method, path, Some(&token), extra, body)
 }

@@ -61,7 +61,7 @@ struct Prepared {
 impl Prepared {
     fn load(config: &Config) -> Result<Self> {
         let signer = ContextSigner::load(&config.signing_key_file)?;
-        signer.sign_user(&config.tenant_id, &config.sender_id)?;
+        signer.sign_user(&config.app_id, &config.sender_id)?;
         let password = secret_file::read_db_password(
             &config.db.password_file,
             &config.db.user,
@@ -73,7 +73,7 @@ impl Prepared {
             signer,
             password,
             message: SmokeMessage {
-                tenant_id: config.tenant_id.clone(),
+                app_id: config.app_id.clone(),
                 conversation_id: cid::single_chat_conversation_id(
                     &config.sender_id,
                     &config.recipient_id,
@@ -148,7 +148,7 @@ async fn smoke<R: DurabilityReader>(
     )
     .await?;
     let expected = Expectation {
-        tenant_id: config.tenant_id.clone(),
+        app_id: config.app_id.clone(),
         server_msg_id: sent.server_msg_id.clone(),
         conversation_id: prepared.message.conversation_id.clone(),
         sender_id: config.sender_id.clone(),
@@ -177,7 +177,7 @@ async fn smoke<R: DurabilityReader>(
         format!("storage_read_rpc={STORAGE_READ_RPC}"),
         format!("conversation_endpoint={}", config.conversation_endpoint),
         format!("conversation_read_rpc={CONVERSATION_READ_RPC}"),
-        format!("tenant_id={}", config.tenant_id),
+        format!("app_id={}", config.app_id),
         format!("sender_user_id={}", config.sender_id),
         format!("recipient_user_id={}", config.recipient_id),
         format!("conversation_id={}", expected.conversation_id),
@@ -242,7 +242,7 @@ fn write_plan(out: &mut impl Write, config: &Config, prepared: &Prepared) -> std
         format!("conversation_endpoint={}", config.conversation_endpoint),
         format!("conversation_read_rpc={CONVERSATION_READ_RPC}"),
         "signing_key=loaded;test_signature=ok".to_owned(),
-        format!("tenant_id={}", config.tenant_id),
+        format!("app_id={}", config.app_id),
         format!("sender_user_id={}", config.sender_id),
         format!("recipient_user_id={}", config.recipient_id),
         format!("conversation_id={}", prepared.message.conversation_id),

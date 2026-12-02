@@ -361,7 +361,7 @@ fn the_scanner_actually_catches_a_violation() {
 
 /// 每一个**策略变更** RPC 都必须留痕。
 ///
-/// 今天 grant / revoke / tenant_switch 三处都记了 —— 我第一次核对时曾误判成
+/// 今天 grant / revoke / app_switch 三处都记了 —— 我第一次核对时曾误判成
 /// 「只有吊销留痕」，因为按函数名向后取了固定行数的窗口，而审计调用落在窗口外。
 /// 这条测试的价值正在于此：把「有没有留痕」变成机器判定，而不是靠人用 grep
 /// 取一段窗口来目测。
@@ -375,7 +375,7 @@ fn every_policy_mutation_records_an_audit_event() {
     let source = strip_comments(&fs::read_to_string(&service).expect("读取 service.rs"));
 
     // 策略变更 RPC：改变了「谁能用什么」的持久状态。
-    const MUTATIONS: &[&str] = &["async fn set_tenant_capability_switch"];
+    const MUTATIONS: &[&str] = &["async fn set_app_capability_switch"];
 
     let mut missing = Vec::new();
     for m in MUTATIONS {

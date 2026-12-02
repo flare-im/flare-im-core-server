@@ -152,19 +152,19 @@ enum OnlineStatusBackend {
     Redis(ConnectionManager),
 }
 
-fn require_tenant(ctx: &Ctx) -> Result<&str> {
-    let tenant_id = ctx.tenant_id().ok_or_else(|| {
+fn require_app(ctx: &Ctx) -> Result<&str> {
+    let app_id = ctx.app_id().ok_or_else(|| {
         ErrorBuilder::new(
             ErrorCode::PermissionDenied,
-            "push online query requires tenant",
+            "push online query requires app",
         )
         .build_error()
     })?;
-    if !flare_im_core_contracts::domain::tenant::is_valid_tenant_id(tenant_id)
-        || flare_im_core_contracts::tenant::normalize_tenant_id(tenant_id) != tenant_id
+    if !flare_im_core_contracts::domain::app::is_valid_app_id(app_id)
+        || flare_im_core_contracts::app::normalize_app_id(app_id) != app_id
     {
         return Err(
-            ErrorBuilder::new(ErrorCode::PermissionDenied, "non-canonical push tenant")
+            ErrorBuilder::new(ErrorCode::PermissionDenied, "non-canonical push app")
                 .build_error(),
         );
     }
@@ -178,7 +178,7 @@ fn require_tenant(ctx: &Ctx) -> Result<&str> {
             )
             .build_error()
         })?;
-    if claims.tenant_id != tenant_id
+    if claims.app_id != app_id
         || !(claims.actor_type == SignedActorType::User
             || (claims.actor_type == SignedActorType::Service
                 && matches!(
@@ -188,11 +188,11 @@ fn require_tenant(ctx: &Ctx) -> Result<&str> {
     {
         return Err(ErrorBuilder::new(
             ErrorCode::PermissionDenied,
-            "Push online actor or tenant mismatch",
+            "Push online actor or app mismatch",
         )
         .build_error());
     }
-    Ok(tenant_id)
+    Ok(app_id)
 }
 
 /// 在线状态查询用到的配置项（由 bootstrap 从推送服务配置取出）。
@@ -202,7 +202,7 @@ pub struct OnlineStatusSettings {
     pub backend: String,
     pub redis_url: String,
     pub online_service_endpoint: String,
-    pub default_tenant_id: String,
+    pub default_app_id: String,
 }
 
 pub struct OnlineStatusService {
@@ -267,14 +267,14 @@ impl OnlineStatusService {
         if user_ids.is_empty() {
             return Ok(HashMap::new());
         }
-        let tenant_id = require_tenant(ctx)?;
+        let app_id = require_app(ctx)?;
 
         match &self.backend {
             OnlineStatusBackend::Grpc { endpoint } => {
                 self.grpc_device_reachability(ctx, endpoint, user_ids).await
             }
             OnlineStatusBackend::Redis(manager) => {
-                self.redis_device_reachability(manager, tenant_id, user_ids)
+                self.redis_device_reachability(manager, app_id, user_ids)
                     .await
             }
         }
@@ -320,12 +320,12 @@ impl OnlineStatusService {
         query_online_service(&self.channels, endpoint, token, user_ids).await
     }
 
-    /// 直读 Online 写的会话记录：`session:{tenant}:{user}` 是一张 session id → JSON 的表，
+    /// 直读 Online 写的会话记录：`session:{app}:{user}` 是一张 session id → JSON 的表，
     /// 一个用户通常只有几条。只取值（HVALS），不关心 session id。
     async fn redis_device_reachability(
         &self,
         manager: &ConnectionManager,
-        tenant_id: &str,
+        app_id: &str,
         user_ids: &[String],
     ) -> Result<HashMap<String, UserReachability>> {
         let mut conn = manager.clone();
@@ -333,7 +333,7 @@ impl OnlineStatusService {
         for batch in user_ids.chunks(SESSION_READ_BATCH) {
             let mut pipe = redis::pipe();
             for user_id in batch {
-                pipe.hvals(format!("session:{tenant_id}:{user_id}"));
+                pipe.hvals(format!("session:{app_id}:{user_id}"));
             }
             let records: Vec<Vec<Vec<u8>>> = pipe.query_async(&mut conn).await.map_err(|err| {
                 FlareError::system(format!("query redis session records batch: {err}"))
@@ -362,8 +362,8 @@ impl OnlineStatusService {
         ctx: &Ctx,
         conversation_id: &str,
     ) -> Result<Vec<String>> {
-        let tenant_id = require_tenant(ctx)?;
-        let key = format!("conv:online:{tenant_id}:{conversation_id}");
+        let app_id = require_app(ctx)?;
+        let key = format!("conv:online:{app_id}:{conversation_id}");
         let mut conn = manager.clone();
 
         // 用 SSCAN 游标分批，不用 SMEMBERS。
@@ -414,8 +414,8 @@ impl OnlineStatusService {
         Ok(user_ids)
     }
 
-    pub fn default_tenant_id(&self) -> &str {
-        &self.config.default_tenant_id
+    pub fn default_app_id(&self) -> &str {
+        &self.config.default_app_id
     }
 }
 
@@ -474,8 +474,8 @@ impl crate::domain::ports::OnlineStatusReader for OnlineStatusService {
     ) -> Result<HashMap<String, UserReachability>> {
         OnlineStatusService::device_reachability(self, ctx, user_ids).await
     }
-    fn default_tenant_id(&self) -> &str {
-        OnlineStatusService::default_tenant_id(self)
+    fn default_app_id(&self) -> &str {
+        OnlineStatusService::default_app_id(self)
     }
 }
 

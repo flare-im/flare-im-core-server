@@ -43,8 +43,8 @@ flare-message-ingest
 
 - 可重试错误进入 `FLARE_CORE_STORAGE_MESSAGE_RETRY_TOPIC`。
 - 超过重试预算或不可恢复错误进入 `FLARE_CORE_STORAGE_MESSAGE_DLQ_TOPIC`。
-- 重投按同一 `(tenant_id, conversation_id, seq)` 上已有的 `events` 行判重：同一事件（完全相同、map 条目顺序不同的重新编码、修复前 Writer 落的旧类型号，或只差元数据的同一条消息）按重复接受并保留已有行；另一个事件按冲突处理，经重试进 DLQ。
-- `message_write_ledger` 记录 archive/event/ack 等阶段，便于按 `tenant_id + server_id` 排障。
+- 重投按同一 `(app_id, conversation_id, seq)` 上已有的 `events` 行判重：同一事件（完全相同、map 条目顺序不同的重新编码、修复前 Writer 落的旧类型号，或只差元数据的同一条消息）按重复接受并保留已有行；另一个事件按冲突处理，经重试进 DLQ。
+- `message_write_ledger` 记录 archive/event/ack 等阶段，便于按 `app_id + server_id` 排障。
 
 ## Reader
 
@@ -99,10 +99,10 @@ Reader 常用环境变量：
 
 - `messages` 是消息聚合根，按 `created_at` 建 TimescaleDB hypertable。
 - `timestamp` 是业务消息时间，用于时间线、筛选和展示，不作为分区键。
-- `events` 是 durable event stream，按 `tenant_id + conversation_id + seq` 保证事件幂等。
-- `message_write_ledger` 是普通表，负责 `tenant_id + server_id` 的最终幂等和写链路状态诊断。
-- 同步查询优先使用 `(tenant_id, conversation_id, seq)`。
-- 管理端检索优先使用租户 + 维度 + `timestamp DESC` 组合索引。
+- `events` 是 durable event stream，按 `app_id + conversation_id + seq` 保证事件幂等。
+- `message_write_ledger` 是普通表，负责 `app_id + server_id` 的最终幂等和写链路状态诊断。
+- 同步查询优先使用 `(app_id, conversation_id, seq)`。
+- 管理端检索优先使用应用 + 维度 + `timestamp DESC` 组合索引。
 
 完整字段、索引、压缩策略和触发器见 `initial/schema.sql` 与 `deploy/TIMESCALEDB_GUIDE.md`。
 

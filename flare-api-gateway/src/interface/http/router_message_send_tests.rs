@@ -18,8 +18,8 @@ use flare_grpc_proto::message::message_send_service_server::{
 use flare_grpc_proto::message::*;
 use flare_im_core_service_kit::clients::*;
 use flare_im_core_service_kit::{
-    gateway_auth::TenantRuntimeGuard,
-    tenant_runtime::{TenantAccessPolicy, TenantRuntimeCache},
+    gateway_auth::AppRuntimeGuard,
+    app_runtime::{AppAccessPolicy, AppRuntimeCache},
 };
 use flare_im_server_runtime::{
     AuthError, AuthenticatedPrincipal, SignedContextLayer, SignedContextSigner,
@@ -44,7 +44,7 @@ impl TokenValidator for Validator {
         }
         Ok(AuthenticatedPrincipal {
             user_id: "alice".into(),
-            tenant_id: Some("tenant-a".into()),
+            app_id: Some("app-a".into()),
             device_id: None,
             app_id: None,
             expires_at: None,
@@ -91,8 +91,8 @@ impl MessageSendService for FakeIngest {
         let conversation_id = request.conversation_id;
         match conversation_id.as_str() {
             "group:policy" => Err(ingest_policy_rejection()),
-            "group:tenant-off" => Err(tonic::Status::from(
-                ErrorBuilder::new(ErrorCode::PermissionDenied, "TENANT_UNAVAILABLE").build_error(),
+            "group:app-off" => Err(tonic::Status::from(
+                ErrorBuilder::new(ErrorCode::PermissionDenied, "APP_UNAVAILABLE").build_error(),
             )),
             "group:busy" => Err(tonic::Status::from(
                 ErrorBuilder::new(ErrorCode::ServiceUnavailable, "pre-send hook failed")
@@ -232,9 +232,9 @@ async fn router_with(fake: FakeIngest) -> Router {
         .layer(axum::Extension(
             Arc::new(Validator) as Arc<dyn TokenValidator>
         ))
-        .layer(axum::Extension(TenantRuntimeGuard::new(
-            TenantRuntimeCache::disabled(),
-            TenantAccessPolicy::Lenient,
+        .layer(axum::Extension(AppRuntimeGuard::new(
+            AppRuntimeCache::disabled(),
+            AppAccessPolicy::Lenient,
         )))
         .layer(axum::Extension(MessageContextSigner(signer)))
 }
@@ -294,14 +294,14 @@ async fn pre_send_policy_rejection_is_a_422_not_a_500() {
     assert_eq!(body["message"], json!("pre-send hook rejected"), "{body}");
 }
 
-/// 其余失败的映射不变：租户停用 403、暂时不可用 503（不回显内部文本）、内部错误 500；成功 200。
+/// 其余失败的映射不变：应用停用 403、暂时不可用 503（不回显内部文本）、内部错误 500；成功 200。
 #[tokio::test]
 async fn other_ingest_outcomes_keep_their_http_mapping() {
     let router = router().await;
 
-    let (status, body) = send_to(&router, "group:tenant-off").await;
+    let (status, body) = send_to(&router, "group:app-off").await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
-    assert_eq!(body["reason"], json!("TENANT_UNAVAILABLE"), "{body}");
+    assert_eq!(body["reason"], json!("APP_UNAVAILABLE"), "{body}");
 
     let (status, body) = send_to(&router, "group:busy").await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
@@ -407,7 +407,7 @@ async fn caller_client_msg_id_is_echoed_on_every_outcome() {
         ("group:policy", StatusCode::UNPROCESSABLE_ENTITY),
         ("group:invalid", StatusCode::BAD_REQUEST),
         ("group:missing", StatusCode::NOT_FOUND),
-        ("group:tenant-off", StatusCode::FORBIDDEN),
+        ("group:app-off", StatusCode::FORBIDDEN),
     ] {
         let (status, header, body) =
             send_with_id(&router, conversation_id, Some("biz-10001")).await;

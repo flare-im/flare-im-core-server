@@ -81,7 +81,7 @@ impl PushRouterHandler {
         push_req.user_ids = user_ids.to_vec();
         let push_payload = self.codec.encode_event(&push_req);
         let metadata = HashMap::new();
-        let tenant_id = self.request_tenant_id(ctx)?.to_string();
+        let app_id = self.request_app_id(ctx)?.to_string();
         // 设备可达状态必须查：把所有收件人的设备都当成活跃会让 `publish_targeted_tasks`
         // 一个离线任务都建不出来——群消息走的正是这条内联事件路径，于是不在线的群成员
         // 收不到任何推送通知，只能等下次自己打开 app 拉。
@@ -104,7 +104,7 @@ impl PushRouterHandler {
             PushTaskTemplate {
                 message_id: &message_id,
                 conversation_id: &conversation_id,
-                tenant_id: &tenant_id,
+                app_id: &app_id,
                 priority,
                 expire_at,
                 push_payload: &push_payload,
@@ -142,7 +142,7 @@ impl PushRouterHandler {
         push_req.user_ids = user_ids.to_vec();
         let push_payload = self.codec.encode_event(&push_req);
         let metadata = HashMap::new();
-        let tenant_id = self.request_tenant_id(ctx)?.to_string();
+        let app_id = self.request_app_id(ctx)?.to_string();
         // 名单本身来自会话在线索引：全员发在线任务，只推在线，用不到设备可达状态。
         self.publish_targeted_tasks_inner(
             ctx,
@@ -151,7 +151,7 @@ impl PushRouterHandler {
             PushTaskTemplate {
                 message_id: &message_id,
                 conversation_id: &conversation_id,
-                tenant_id: &tenant_id,
+                app_id: &app_id,
                 priority,
                 expire_at,
                 push_payload: &push_payload,
@@ -181,7 +181,7 @@ impl PushRouterHandler {
             .map(|o| o.expire_at_ms)
             .filter(|expire_at| *expire_at > 0);
         let message_id = Self::event_message_id(&req);
-        let tenant_id = self.request_tenant_id(ctx)?.to_string();
+        let app_id = self.request_app_id(ctx)?.to_string();
 
         // user_ids 在读扩散下不再使用（网关按会话订阅投递）；保持为空避免误导下游。
         let push_payload = self.codec.encode_event(&req);
@@ -191,7 +191,7 @@ impl PushRouterHandler {
             user_id: String::new(),
             message_id,
             conversation_id: conversation_id.clone(),
-            tenant_id,
+            app_id,
             priority,
             expire_at,
             push_payload,
@@ -274,8 +274,8 @@ impl PushRouterHandler {
                 .await;
         };
 
-        let tenant_id = self.request_tenant_id(ctx)?.to_string();
-        let key = ConversationPingCoalesceKey::new(tenant_id, conversation_id.clone());
+        let app_id = self.request_app_id(ctx)?.to_string();
+        let key = ConversationPingCoalesceKey::new(app_id, conversation_id.clone());
         let pending =
             pending_conversation_ping_request(&req, &conversation_id, max_conversation_seq);
 
@@ -316,7 +316,7 @@ impl PushRouterHandler {
                 PushRouterHandler::pure_conversation_ping(&pending)
             else {
                 tracing::warn!(
-                    tenant_id = %key.tenant_id,
+                    app_id = %key.app_id,
                     conversation_id = %key.conversation_id,
                     "Coalesced conversation ping lost pure-ping contract"
                 );
@@ -328,7 +328,7 @@ impl PushRouterHandler {
                 .await
             {
                 tracing::warn!(
-                    tenant_id = %key.tenant_id,
+                    app_id = %key.app_id,
                     conversation_id = %conversation_id,
                     max_conversation_seq,
                     error = %error,

@@ -43,7 +43,7 @@ pub fn event_type_str_from_proto_event(event: &flare_proto::common::Event) -> Op
 pub fn conversation_update_envelope(
     user_id: impl Into<String>,
     conversation_id: impl Into<String>,
-    tenant_id: impl Into<String>,
+    app_id: impl Into<String>,
     update_type: impl Into<String>,
     max_seq: u64,
     last_read_seq: u64,
@@ -54,7 +54,7 @@ pub fn conversation_update_envelope(
     flare_proto::common::ConversationUpdateEnvelope {
         user_id: user_id.into(),
         conversation_id: conversation_id.into(),
-        tenant_id: tenant_id.into(),
+        app_id: app_id.into(),
         update_type: update_type.into(),
         max_seq,
         last_read_seq,

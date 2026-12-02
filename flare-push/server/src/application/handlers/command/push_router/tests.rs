@@ -31,7 +31,7 @@ fn reachability_of(statuses: &HashMap<String, bool>) -> HashMap<String, UserReac
 
 pub(super) struct MockOnlineStatusReader {
     pub(super) statuses: HashMap<String, bool>,
-    pub(super) tenant_id: String,
+    pub(super) app_id: String,
 }
 
 #[async_trait]
@@ -46,8 +46,8 @@ impl OnlineStatusReader for MockOnlineStatusReader {
         Ok(reachability)
     }
 
-    fn default_tenant_id(&self) -> &str {
-        &self.tenant_id
+    fn default_app_id(&self) -> &str {
+        &self.app_id
     }
 }
 
@@ -105,8 +105,8 @@ impl OnlineStatusReader for DeviceReachability {
             .collect())
     }
 
-    fn default_tenant_id(&self) -> &str {
-        "tenant-a"
+    fn default_app_id(&self) -> &str {
+        "app-a"
     }
 }
 
@@ -159,7 +159,7 @@ impl DeviceBindingRepository for MockDeviceBindings {
     async fn bound_devices(
         &self,
         _ctx: &flare_im_server_runtime::context::Ctx,
-        _tenant_id: &str,
+        _app_id: &str,
         user_ids: &[String],
     ) -> Result<HashMap<String, BoundDevices>> {
         self.batch_reads.fetch_add(1, Ordering::SeqCst);
@@ -176,7 +176,7 @@ impl DeviceBindingRepository for MockDeviceBindings {
     async fn bound_devices_fresh(
         &self,
         _ctx: &flare_im_server_runtime::context::Ctx,
-        _tenant_id: &str,
+        _app_id: &str,
         user_id: &str,
     ) -> Result<BoundDevices> {
         self.fresh_reads.fetch_add(1, Ordering::SeqCst);
@@ -203,11 +203,11 @@ fn test_router(
 }
 
 #[test]
-fn missing_or_noncanonical_tenant_cannot_be_replaced_by_deployment_default() {
+fn missing_or_noncanonical_app_cannot_be_replaced_by_deployment_default() {
     let handler = test_router(
         Arc::new(MockOnlineStatusReader {
             statuses: HashMap::new(),
-            tenant_id: "0".into(),
+            app_id: "0".into(),
         }),
         Arc::new(MockConversationOnlineIndexReader {
             user_ids: Vec::new(),
@@ -215,27 +215,27 @@ fn missing_or_noncanonical_tenant_cannot_be_replaced_by_deployment_default() {
         }),
         Arc::new(MockPushTaskPublisher::default()),
     );
-    for tenant in [None, Some("default"), Some(" t1"), Some("t1:other")] {
+    for app in [None, Some("default"), Some(" t1"), Some("t1:other")] {
         let mut ctx = Context::root();
-        if let Some(tenant) = tenant {
-            ctx = ctx.with_tenant_id(tenant);
+        if let Some(app) = app {
+            ctx = ctx.with_app_id(app);
         }
         let ctx = Arc::new(ctx);
         assert_eq!(
-            handler.request_tenant_id(&ctx).unwrap_err().code(),
+            handler.request_app_id(&ctx).unwrap_err().code(),
             Some(ErrorCode::PermissionDenied)
         );
     }
-    let scoped = Arc::new(Context::root().with_tenant_id("t1"));
-    assert_eq!(handler.request_tenant_id(&scoped).unwrap(), "t1");
+    let scoped = Arc::new(Context::root().with_app_id("t1"));
+    assert_eq!(handler.request_app_id(&scoped).unwrap(), "t1");
 }
 
 #[tokio::test]
-async fn push_envelope_tenant_must_equal_routing_context() {
+async fn push_envelope_app_must_equal_routing_context() {
     let handler = test_router(
         Arc::new(MockOnlineStatusReader {
             statuses: HashMap::new(),
-            tenant_id: "0".into(),
+            app_id: "0".into(),
         }),
         Arc::new(MockConversationOnlineIndexReader {
             user_ids: Vec::new(),
@@ -243,9 +243,9 @@ async fn push_envelope_tenant_must_equal_routing_context() {
         }),
         Arc::new(MockPushTaskPublisher::default()),
     );
-    let ctx = Arc::new(Context::root().with_tenant_id("t1"));
+    let ctx = Arc::new(Context::root().with_app_id("t1"));
     let envelope = PushEnvelope {
-        tenant_id: "t2".into(),
+        app_id: "t2".into(),
         ..Default::default()
     };
     assert_eq!(
@@ -266,7 +266,7 @@ async fn capability_envelopes_make_online_tasks_only() {
     let handler = test_router(
         Arc::new(MockOnlineStatusReader {
             statuses: HashMap::from([("u1".to_string(), true), ("u2".to_string(), false)]),
-            tenant_id: "0".into(),
+            app_id: "0".into(),
         }),
         Arc::new(MockConversationOnlineIndexReader {
             user_ids: Vec::new(),
@@ -277,7 +277,7 @@ async fn capability_envelopes_make_online_tasks_only() {
     let gateway_request = fixtures::capability_request(&["u1", "u2"], 9, 1_730_000_060_000);
     let envelope = PushEnvelope {
         envelope_id: "env-1".into(),
-        tenant_id: "t1".into(),
+        app_id: "t1".into(),
         target_type: PushTargetType::Users,
         target_user_ids: vec!["u1".into(), "u2".into()],
         priority: 9,
@@ -289,14 +289,14 @@ async fn capability_envelopes_make_online_tasks_only() {
         }),
         ..Default::default()
     };
-    let ctx = Arc::new(Context::root().with_tenant_id("t1"));
+    let ctx = Arc::new(Context::root().with_app_id("t1"));
     handler.handle_push_envelope(&ctx, envelope).await.unwrap();
 
     assert!(publisher.offline.lock().unwrap().is_empty());
     let online = publisher.online.lock().unwrap();
     assert_eq!(online.len(), 1);
     let task = &online[0].1;
-    assert_eq!(task.tenant_id, "t1");
+    assert_eq!(task.app_id, "t1");
     assert_eq!(task.message_id, "d-1");
     assert_eq!(task.payload_kind, PushTaskPayloadKind::Capability);
     // 收件人没变，重写后的载荷与原载荷逐字节相同。
@@ -476,7 +476,7 @@ async fn run_targeted_push(muted: Vec<String>, fail: bool) -> (Vec<String>, usiz
             ("user-online".to_string(), true),
             ("user-offline".to_string(), false),
         ]),
-        tenant_id: "tenant-a".to_string(),
+        app_id: "app-a".to_string(),
     });
     let index = Arc::new(MockConversationOnlineIndexReader {
         user_ids: vec![],
@@ -495,7 +495,7 @@ async fn run_targeted_push(muted: Vec<String>, fail: bool) -> (Vec<String>, usiz
         }),
     );
 
-    let ctx = Arc::new(Context::root().with_tenant_id("tenant-a"));
+    let ctx = Arc::new(Context::root().with_app_id("app-a"));
     let user_ids = vec!["user-online".to_string(), "user-offline".to_string()];
     let statuses = HashMap::from([
         ("user-online".to_string(), true),
@@ -510,7 +510,7 @@ async fn run_targeted_push(muted: Vec<String>, fail: bool) -> (Vec<String>, usiz
             PushTaskTemplate {
                 message_id: "m-1",
                 conversation_id: "conversation-1",
-                tenant_id: "tenant-a",
+                app_id: "app-a",
                 priority: 5,
                 expire_at: None,
                 push_payload: &mobile_message_payload_fixture(),
@@ -544,7 +544,7 @@ async fn run_conversation_broadcast(
         Arc::new(MockOnlineStatusReader {
             // group-online 在线，group-offline 离线
             statuses: HashMap::from([("group-online".to_string(), true)]),
-            tenant_id: "tenant-a".to_string(),
+            app_id: "app-a".to_string(),
         }),
         Arc::new(MockConversationOnlineIndexReader {
             user_ids: Vec::new(),
@@ -584,7 +584,7 @@ async fn run_conversation_broadcast(
         options: None,
     };
 
-    let ctx = Arc::new(Context::root().with_tenant_id("tenant-a"));
+    let ctx = Arc::new(Context::root().with_app_id("app-a"));
     handler.handle_event(&ctx, req).await.expect("handle_event");
     let offline = publisher
         .offline
@@ -599,13 +599,13 @@ async fn run_conversation_broadcast(
 
 /// 大群此前只发在线广播，离线成员一条推送都收不到。
 #[tokio::test]
-async fn all_push_routes_preserve_request_tenant_instead_of_deployment_default() {
+async fn all_push_routes_preserve_request_app_instead_of_deployment_default() {
     for route in ["message", "targeted_event", "online_index", "broadcast"] {
         let publisher = Arc::new(MockPushTaskPublisher::default());
         let handler = test_router(
             Arc::new(MockOnlineStatusReader {
                 statuses: HashMap::new(),
-                tenant_id: "0".to_string(),
+                app_id: "0".to_string(),
             }),
             Arc::new(MockConversationOnlineIndexReader {
                 user_ids: vec!["same-user".to_string()],
@@ -624,8 +624,8 @@ async fn all_push_routes_preserve_request_tenant_instead_of_deployment_default()
             fail: false,
             calls: Arc::new(AtomicUsize::new(0)),
         }));
-        for tenant in ["tenant-a", "tenant-b"] {
-            let ctx = Arc::new(Context::root().with_tenant_id(tenant));
+        for app in ["app-a", "app-b"] {
+            let ctx = Arc::new(Context::root().with_app_id(app));
             let request = EventPushRequest {
                 conversation_id: "conversation-large".to_string(),
                 events: vec![flare_proto::common::Event {
@@ -666,10 +666,10 @@ async fn all_push_routes_preserve_request_tenant_instead_of_deployment_default()
             assert!(!online.is_empty() || !offline.is_empty(), "{route}");
             if route == "broadcast" {
                 assert_eq!(online.len(), 1);
-                assert_eq!(offline.len(), 1, "offline fanout retains tenant too");
+                assert_eq!(offline.len(), 1, "offline fanout retains app too");
             }
             for (_, task) in online.into_iter().chain(offline) {
-                assert_eq!(task.tenant_id, tenant, "{route}");
+                assert_eq!(task.app_id, app, "{route}");
             }
         }
     }
@@ -730,7 +730,7 @@ async fn run_mention_only_push(
     let handler = test_router(
         Arc::new(MockOnlineStatusReader {
             statuses: HashMap::from([("user-offline".to_string(), false)]),
-            tenant_id: "tenant-a".to_string(),
+            app_id: "app-a".to_string(),
         }),
         Arc::new(MockConversationOnlineIndexReader {
             user_ids: Vec::new(),
@@ -773,7 +773,7 @@ async fn run_mention_only_push(
         options: None,
     };
 
-    let ctx = Arc::new(Context::root().with_tenant_id("tenant-a"));
+    let ctx = Arc::new(Context::root().with_app_id("app-a"));
     handler.handle_event(&ctx, req).await.expect("handle_event");
     publisher
         .offline
@@ -795,7 +795,7 @@ async fn notify_preferences_are_fetched_once_per_push() {
     let handler = test_router(
         Arc::new(MockOnlineStatusReader {
             statuses: HashMap::from([("user-offline".to_string(), false)]),
-            tenant_id: "tenant-a".to_string(),
+            app_id: "app-a".to_string(),
         }),
         Arc::new(MockConversationOnlineIndexReader {
             user_ids: Vec::new(),
@@ -812,7 +812,7 @@ async fn notify_preferences_are_fetched_once_per_push() {
         calls: calls.clone(),
     }));
 
-    let ctx = Arc::new(Context::root().with_tenant_id("tenant-a"));
+    let ctx = Arc::new(Context::root().with_app_id("app-a"));
     let headers = HashMap::new();
     handler
         .publish_targeted_tasks(
@@ -822,7 +822,7 @@ async fn notify_preferences_are_fetched_once_per_push() {
             PushTaskTemplate {
                 message_id: "m-1",
                 conversation_id: "conversation-1",
-                tenant_id: "tenant-a",
+                app_id: "app-a",
                 priority: 5,
                 expire_at: None,
                 push_payload: &mobile_message_payload_fixture(),
@@ -894,7 +894,7 @@ async fn inline_event_creates_offline_tasks_for_offline_recipients() {
                 ("user-online".to_string(), true),
                 ("user-offline".to_string(), false),
             ]),
-            tenant_id: "tenant-a".to_string(),
+            app_id: "app-a".to_string(),
         }),
         Arc::new(MockConversationOnlineIndexReader {
             user_ids: Vec::new(),
@@ -903,7 +903,7 @@ async fn inline_event_creates_offline_tasks_for_offline_recipients() {
         publisher.clone(),
     );
 
-    let ctx = Arc::new(Context::root().with_tenant_id("tenant-a"));
+    let ctx = Arc::new(Context::root().with_app_id("app-a"));
     let req = EventPushRequest {
         user_ids: vec!["user-online".to_string(), "user-offline".to_string()],
         events: vec![flare_proto::common::Event {
@@ -970,7 +970,7 @@ async fn sync_only_notice_ignores_mobile_mute_and_stale_online_index_without_off
     let handler = test_router(
         Arc::new(MockOnlineStatusReader {
             statuses: HashMap::from([("recipient".into(), false)]),
-            tenant_id: "tenant-a".into(),
+            app_id: "app-a".into(),
         }),
         Arc::new(MockConversationOnlineIndexReader {
             user_ids: vec![],
@@ -1001,7 +1001,7 @@ async fn sync_only_notice_ignores_mobile_mute_and_stale_online_index_without_off
         ..Default::default()
     };
     handler
-        .handle_event(&Arc::new(Context::root().with_tenant_id("tenant-a")), req)
+        .handle_event(&Arc::new(Context::root().with_app_id("app-a")), req)
         .await
         .unwrap();
     assert_eq!(
@@ -1035,7 +1035,7 @@ async fn online_only_push_never_queries_mute_settings() {
     // online_only 压根不会产生离线任务，不该为此多打一次查询。
     let online = Arc::new(MockOnlineStatusReader {
         statuses: HashMap::from([("user-offline".to_string(), false)]),
-        tenant_id: "tenant-a".to_string(),
+        app_id: "app-a".to_string(),
     });
     let index = Arc::new(MockConversationOnlineIndexReader {
         user_ids: vec![],
@@ -1061,7 +1061,7 @@ async fn online_only_push_never_queries_mute_settings() {
             PushTaskTemplate {
                 message_id: "m-1",
                 conversation_id: "conversation-1",
-                tenant_id: "tenant-a",
+                app_id: "app-a",
                 priority: 5,
                 expire_at: None,
                 push_payload: &mobile_message_payload_fixture(),
@@ -1079,7 +1079,7 @@ async fn online_only_push_never_queries_mute_settings() {
 async fn recipientless_conversation_ping_uses_online_index() {
     let online = Arc::new(MockOnlineStatusReader {
         statuses: HashMap::new(),
-        tenant_id: "tenant-a".to_string(),
+        app_id: "app-a".to_string(),
     });
     let publisher = Arc::new(MockPushTaskPublisher::default());
     let online_index = Arc::new(MockConversationOnlineIndexReader {
@@ -1090,7 +1090,7 @@ async fn recipientless_conversation_ping_uses_online_index() {
     let ctx: flare_im_server_runtime::context::Ctx = Arc::new(
         Context::with_request_id("req-recipientless-ping")
             .with_trace_id("trace-recipientless-ping")
-            .with_tenant_id("tenant-a"),
+            .with_app_id("app-a"),
     );
 
     handler
@@ -1131,7 +1131,7 @@ async fn recipientless_conversation_ping_uses_online_index() {
 
     for (_key, task) in online_tasks {
         assert_eq!(task.conversation_id, "conversation-large");
-        assert_eq!(task.tenant_id, "tenant-a");
+        assert_eq!(task.app_id, "app-a");
         let push = GatewayPushPayloadCodec
             .decode_event(task.push_payload.as_slice())
             .expect("push event request should decode");
@@ -1152,7 +1152,7 @@ async fn recipientless_conversation_ping_coalesces_high_volume_watermarks_before
 {
     let online = Arc::new(MockOnlineStatusReader {
         statuses: HashMap::new(),
-        tenant_id: "tenant-a".to_string(),
+        app_id: "app-a".to_string(),
     });
     let publisher = Arc::new(MockPushTaskPublisher::default());
     let calls = Arc::new(AtomicUsize::new(0));
@@ -1173,7 +1173,7 @@ async fn recipientless_conversation_ping_coalesces_high_volume_watermarks_before
     let ctx: flare_im_server_runtime::context::Ctx = Arc::new(
         Context::with_request_id("req-coalesced-ping")
             .with_trace_id("trace-coalesced-ping")
-            .with_tenant_id("tenant-a"),
+            .with_app_id("app-a"),
     );
 
     handler
@@ -1244,7 +1244,7 @@ async fn recipientless_conversation_ping_coalesces_high_volume_watermarks_before
         "second ping should only update pending watermark inside coalesce window"
     );
 
-    let key = ConversationPingCoalesceKey::new("tenant-a", "conversation-large");
+    let key = ConversationPingCoalesceKey::new("app-a", "conversation-large");
     let pending = handler
         .conversation_ping_coalescer
         .as_ref()
@@ -1268,7 +1268,7 @@ async fn unsupported_push_envelope_targets_fail_fast_without_publishing_tasks() 
     ] {
         let online = Arc::new(MockOnlineStatusReader {
             statuses: HashMap::new(),
-            tenant_id: "tenant-a".to_string(),
+            app_id: "app-a".to_string(),
         });
         let publisher = Arc::new(MockPushTaskPublisher::default());
         let handler = test_router(
@@ -1282,7 +1282,7 @@ async fn unsupported_push_envelope_targets_fail_fast_without_publishing_tasks() 
         let ctx: flare_im_server_runtime::context::Ctx = Arc::new(
             Context::with_request_id("req-unsupported-push-target")
                 .with_trace_id("trace-unsupported-push-target")
-                .with_tenant_id("tenant-a"),
+                .with_app_id("app-a"),
         );
 
         let err = handler
@@ -1290,7 +1290,7 @@ async fn unsupported_push_envelope_targets_fail_fast_without_publishing_tasks() 
                 &ctx,
                 PushEnvelope {
                     envelope_id: format!("envelope-{target_type:?}"),
-                    tenant_id: "tenant-a".to_string(),
+                    app_id: "app-a".to_string(),
                     target_type,
                     ..Default::default()
                 },
@@ -1320,8 +1320,8 @@ async fn unsupported_push_envelope_targets_fail_fast_without_publishing_tasks() 
 
 // ---- 按设备判定在线、按设备发离线任务 ----
 
-pub(super) fn tenant_ctx() -> flare_im_server_runtime::context::Ctx {
-    Arc::new(Context::root().with_tenant_id("tenant-a"))
+pub(super) fn app_ctx() -> flare_im_server_runtime::context::Ctx {
+    Arc::new(Context::root().with_app_id("app-a"))
 }
 
 /// 给定逐设备可达视图与绑定的路由器。

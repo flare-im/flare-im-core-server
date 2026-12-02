@@ -8,7 +8,7 @@ use crate::domain::aggregate::MessageSubmission;
 pub struct WalPendingMessage {
     pub write_proof: Option<String>,
     pub message_id: String,
-    pub tenant_id: String,
+    pub app_id: String,
     pub message: flare_proto::common::Message,
 }
 
@@ -17,7 +17,7 @@ pub trait WalRepository: Send + Sync {
     fn append<'a>(
         &'a self,
         submission: &'a MessageSubmission,
-        tenant_id: &'a str,
+        app_id: &'a str,
         write_proof: Option<&'a str>,
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>>;
 

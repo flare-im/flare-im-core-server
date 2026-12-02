@@ -1,6 +1,6 @@
 //! 群聊消息的已读摘要与已读名单（发送者查看「N 人未读 / 全部已读」与 ReadReceiptSheet）。
 //!
-//! 身份与读会话接口相同（`conversation_reader`）：只取令牌验出的用户与规范化租户，网关代签
+//! 身份与读会话接口相同（`conversation_reader`）：只取令牌验出的用户与规范化应用，网关代签
 //! User 签名上下文转给会话服务的 `MessageReadReceiptService`。会话服务按成员的已读水位计数，
 //! 只回答调用者本人发送的消息；不是群聊或成员（未退出；隐藏了会话的也算）超过上限（500）时
 //! `available=false`。

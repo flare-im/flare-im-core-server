@@ -118,7 +118,7 @@ impl EventCorrections {
 
 /// 不走 [`offline_task_shaped`] 的任务（清除、只更新角标）：没有消息内容。
 struct BareTask<'a> {
-    tenant_id: &'a str,
+    app_id: &'a str,
     user_id: &'a str,
     device_id: &'a str,
     conversation_id: &'a str,
@@ -135,7 +135,7 @@ struct BareTask<'a> {
 
 fn bare_task(codec: &dyn PushPayloadCodec, task: BareTask<'_>, now_ms: i64) -> PendingPushTask {
     let collapse_key = if task.collapse {
-        conversation_collapse_key(task.tenant_id, task.conversation_id)
+        conversation_collapse_key(task.app_id, task.conversation_id)
     } else {
         String::new()
     };
@@ -148,7 +148,7 @@ fn bare_task(codec: &dyn PushPayloadCodec, task: BareTask<'_>, now_ms: i64) -> P
         user_id: task.user_id.to_string(),
         message_id: task.message_id.clone(),
         conversation_id: task.conversation_id.to_string(),
-        tenant_id: task.tenant_id.to_string(),
+        app_id: task.app_id.to_string(),
         priority: GATED_TASK_PRIORITY,
         expire_at: Some(now_ms + default_task_ttl_ms(task.disposition)),
         push_payload,
@@ -156,7 +156,7 @@ fn bare_task(codec: &dyn PushPayloadCodec, task: BareTask<'_>, now_ms: i64) -> P
         payload_kind: PushTaskPayloadKind::Message,
         device_id: task.device_id.to_string(),
         idempotency_key: offline_idempotency_key(
-            task.tenant_id,
+            task.app_id,
             task.user_id,
             task.device_id,
             &collapse_key,
@@ -217,7 +217,7 @@ fn digest_task(
     badge: Option<u32>,
     trace_key: &str,
 ) -> PendingPushTask {
-    let collapse_key = device_digest_collapse_key(spec.tenant_id, spec.user_id, device_id);
+    let collapse_key = device_digest_collapse_key(spec.app_id, spec.user_id, device_id);
     let alert_message_id = if spec.alert_message_id.is_empty() {
         spec.message_id
     } else {
@@ -228,7 +228,7 @@ fn digest_task(
         message_id: alert_message_id.to_string(),
         // 摘要跨会话，点开回到会话列表。
         conversation_id: String::new(),
-        tenant_id: spec.tenant_id.to_string(),
+        app_id: spec.app_id.to_string(),
         priority: spec.priority,
         expire_at: spec
             .expire_at
@@ -239,7 +239,7 @@ fn digest_task(
         payload_kind: spec.payload_kind,
         device_id: device_id.to_string(),
         idempotency_key: offline_idempotency_key(
-            spec.tenant_id,
+            spec.app_id,
             spec.user_id,
             device_id,
             &collapse_key,
@@ -349,12 +349,12 @@ impl PushRouterHandler {
     async fn gate_device_profiles(
         &self,
         ctx: &flare_im_server_runtime::context::Ctx,
-        tenant_id: &str,
+        app_id: &str,
         user_ids: &[String],
     ) -> HashMap<String, Vec<DeviceProfile>> {
         match self
             .device_bindings
-            .device_profiles(ctx, tenant_id, user_ids)
+            .device_profiles(ctx, app_id, user_ids)
             .await
         {
             Ok(profiles) => profiles,
@@ -376,7 +376,7 @@ impl PushRouterHandler {
         let profiles = self
             .gate_device_profiles(
                 ctx,
-                &device.tenant_id,
+                &device.app_id,
                 std::slice::from_ref(&device.user_id),
             )
             .await;
@@ -390,7 +390,7 @@ impl PushRouterHandler {
         device: &GateDevice,
     ) -> DeviceSignals {
         let pair = (device.user_id.clone(), device.device_id.clone());
-        gate.device_signals(ctx, &device.tenant_id, std::slice::from_ref(&pair))
+        gate.device_signals(ctx, &device.app_id, std::slice::from_ref(&pair))
             .await
             .remove(&pair)
             .unwrap_or_default()
@@ -400,14 +400,14 @@ impl PushRouterHandler {
         &self,
         ctx: &flare_im_server_runtime::context::Ctx,
         gate: &NotifyGate,
-        tenant_id: &str,
+        app_id: &str,
         user_id: &str,
     ) -> NotificationPreview {
         let prefs = gate
-            .user_prefs(ctx, tenant_id, &[user_id.to_string()])
+            .user_prefs(ctx, app_id, &[user_id.to_string()])
             .await;
         let user = prefs.get(user_id).copied().unwrap_or_default();
-        preview_to_proto(gate.preview(tenant_id, user.preview))
+        preview_to_proto(gate.preview(app_id, user.preview))
     }
 
     /// 读回要展示的那条消息。读不到（没接线、已撤回、读取失败）是 `None`，调用方用占位继续。
@@ -484,14 +484,14 @@ impl PushRouterHandler {
         let Some(gate) = self.notify_gate.as_ref() else {
             return Vec::new();
         };
-        let tenant_id = template.tenant_id;
+        let app_id = template.app_id;
         let user_ids: Vec<String> = recipients
             .iter()
             .map(|recipient| recipient.user_id.clone())
             .collect();
         // 一次路由各读一回：用户设置（带缓存）、设备登记（带缓存）、设备信号。
-        let prefs = gate.user_prefs(ctx, tenant_id, &user_ids).await;
-        let profiles = self.gate_device_profiles(ctx, tenant_id, &user_ids).await;
+        let prefs = gate.user_prefs(ctx, app_id, &user_ids).await;
+        let profiles = self.gate_device_profiles(ctx, app_id, &user_ids).await;
         let pairs: Vec<(String, String)> = recipients
             .iter()
             .flat_map(|recipient| {
@@ -501,7 +501,7 @@ impl PushRouterHandler {
                     .map(move |device_id| (recipient.user_id.clone(), device_id.clone()))
             })
             .collect();
-        let signals = gate.device_signals(ctx, tenant_id, &pairs).await;
+        let signals = gate.device_signals(ctx, app_id, &pairs).await;
 
         let jobs: Vec<(&GatedRecipient, &String)> = recipients
             .iter()
@@ -565,7 +565,7 @@ impl PushRouterHandler {
             signals,
             other_device_attentive,
         } = device;
-        let tenant_id = template.tenant_id;
+        let app_id = template.app_id;
         let (decision, trace_key) = self.decide_device(
             gate,
             template,
@@ -578,7 +578,7 @@ impl PushRouterHandler {
         );
 
         let spec = gated_task_spec(template, facts, recipient);
-        let preview = preview_to_proto(gate.preview(tenant_id, user.preview));
+        let preview = preview_to_proto(gate.preview(app_id, user.preview));
         let device_id = profile.device_id.as_str();
 
         if template.conversation_id.trim().is_empty() {
@@ -588,7 +588,7 @@ impl PushRouterHandler {
         }
 
         let key = GateSlotKey::new(
-            GateDevice::new(tenant_id, recipient.user_id.as_str(), device_id),
+            GateDevice::new(app_id, recipient.user_id.as_str(), device_id),
             template.conversation_id,
         );
         let message = SlotMessage {
@@ -684,7 +684,7 @@ impl PushRouterHandler {
     ) -> Vec<PendingPushTask> {
         let admission = gate.admit(now_ms, request).await;
         self.trace_admission(
-            spec.tenant_id,
+            spec.app_id,
             spec.user_id,
             trace_key,
             spec.conversation_id,
@@ -709,7 +709,7 @@ impl PushRouterHandler {
         other_device_attentive: bool,
         now_ms: i64,
     ) -> (Decision, String) {
-        let tenant_id = template.tenant_id;
+        let app_id = template.app_id;
         let input = DecideInput {
             class: rules_alert_class(recipient.alert_class),
             mentioned: recipient.mentioned,
@@ -726,7 +726,7 @@ impl PushRouterHandler {
         gate.record_decision(decision);
         let trace_key = alert_trace_key(template, facts);
         self.trace_decision(
-            tenant_id,
+            app_id,
             &recipient.user_id,
             &trace_key,
             template.conversation_id,
@@ -766,7 +766,7 @@ impl PushRouterHandler {
         vec![bare_task(
             self.codec.as_ref(),
             BareTask {
-                tenant_id: template.tenant_id,
+                app_id: template.app_id,
                 user_id: recipient.user_id.as_str(),
                 device_id: profile.device_id.as_str(),
                 conversation_id: template.conversation_id,
@@ -791,7 +791,7 @@ impl PushRouterHandler {
         let Some(gate) = self.notify_gate.as_ref() else {
             return;
         };
-        let Ok(tenant_id) = self.request_tenant_id(ctx) else {
+        let Ok(app_id) = self.request_app_id(ctx) else {
             return;
         };
         let now_ms = now_millis();
@@ -800,7 +800,7 @@ impl PushRouterHandler {
                 .read_corrections(
                     ctx,
                     gate,
-                    tenant_id,
+                    app_id,
                     conversation_id,
                     reader,
                     *read_seq,
@@ -811,7 +811,7 @@ impl PushRouterHandler {
         }
         for (conversation_id, message_id) in &corrections.recalls {
             let tasks = self
-                .recall_corrections(ctx, gate, tenant_id, conversation_id, message_id, now_ms)
+                .recall_corrections(ctx, gate, app_id, conversation_id, message_id, now_ms)
                 .await;
             self.publish_corrections(ctx, tasks).await;
         }
@@ -835,14 +835,14 @@ impl PushRouterHandler {
         &self,
         ctx: &flare_im_server_runtime::context::Ctx,
         gate: &NotifyGate,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
         reader: &str,
         read_seq: u64,
         now_ms: i64,
     ) -> Vec<PendingPushTask> {
         let profiles = self
-            .gate_device_profiles(ctx, tenant_id, &[reader.to_string()])
+            .gate_device_profiles(ctx, app_id, &[reader.to_string()])
             .await;
         let devices = profiles.get(reader).cloned().unwrap_or_default();
         if devices.is_empty() {
@@ -852,11 +852,11 @@ impl PushRouterHandler {
             .iter()
             .map(|profile| (reader.to_string(), profile.device_id.clone()))
             .collect();
-        let signals = gate.device_signals(ctx, tenant_id, &pairs).await;
+        let signals = gate.device_signals(ctx, app_id, &pairs).await;
         let mut tasks = Vec::new();
         for profile in &devices {
             let key = GateSlotKey::new(
-                GateDevice::new(tenant_id, reader, profile.device_id.as_str()),
+                GateDevice::new(app_id, reader, profile.device_id.as_str()),
                 conversation_id,
             );
             let device_signals = signals
@@ -883,7 +883,7 @@ impl PushRouterHandler {
                 bare_task(
                     self.codec.as_ref(),
                     BareTask {
-                        tenant_id,
+                        app_id,
                         user_id: reader,
                         device_id: profile.device_id.as_str(),
                         conversation_id,
@@ -902,7 +902,7 @@ impl PushRouterHandler {
             let trace_correction = |kind: &str| {
                 if let Some(key) = shown_key.as_deref() {
                     self.trace_entry(
-                        tenant_id,
+                        app_id,
                         reader,
                         key,
                         conversation_id,
@@ -938,13 +938,13 @@ impl PushRouterHandler {
         &self,
         ctx: &flare_im_server_runtime::context::Ctx,
         gate: &NotifyGate,
-        tenant_id: &str,
+        app_id: &str,
         conversation_id: &str,
         message_id: &str,
         now_ms: i64,
     ) -> Vec<PendingPushTask> {
         let devices = gate
-            .shown_devices(tenant_id, conversation_id, message_id)
+            .shown_devices(app_id, conversation_id, message_id)
             .await;
         if devices.is_empty() {
             return Vec::new();
@@ -955,8 +955,8 @@ impl PushRouterHandler {
             .collect::<BTreeSet<_>>()
             .into_iter()
             .collect();
-        let profiles = self.gate_device_profiles(ctx, tenant_id, &users).await;
-        let prefs = gate.user_prefs(ctx, tenant_id, &users).await;
+        let profiles = self.gate_device_profiles(ctx, app_id, &users).await;
+        let prefs = gate.user_prefs(ctx, app_id, &users).await;
         let headers = HashMap::new();
         let mut tasks = Vec::new();
         for device in devices {
@@ -975,7 +975,7 @@ impl PushRouterHandler {
                 options: None,
             });
             let spec = OfflineTaskSpec {
-                tenant_id,
+                app_id,
                 user_id: device.user_id.as_str(),
                 conversation_id,
                 message_id,
@@ -989,7 +989,7 @@ impl PushRouterHandler {
                 conversation_seq: verdict.shown.seq,
             };
             let user: UserPrefs = prefs.get(&device.user_id).copied().unwrap_or_default();
-            let preview = preview_to_proto(gate.preview(tenant_id, user.preview));
+            let preview = preview_to_proto(gate.preview(app_id, user.preview));
             let recalled_key = trace_key(message_id, conversation_id, verdict.shown.seq);
             tasks.push(pending(
                 &spec,
@@ -1006,7 +1006,7 @@ impl PushRouterHandler {
             ));
             gate.record_correction("recall_replace");
             self.trace_entry(
-                tenant_id,
+                app_id,
                 &device.user_id,
                 &recalled_key,
                 conversation_id,
@@ -1020,18 +1020,18 @@ impl PushRouterHandler {
 
     /// 到期循环领出的一项：尾部刷新、推迟到期的提示，或群会话的波次。
     ///
-    /// `ctx` 是这一项所属租户的服务身份上下文。下游暂时不可用时报错，这一项就此丢掉：
+    /// `ctx` 是这一项所属应用的服务身份上下文。下游暂时不可用时报错，这一项就此丢掉：
     /// 闸门与波次是软状态，通知暂时显示旧的内容或计数、或这一批没有提示，打开应用时同步纠正。
     pub async fn handle_notify_due(
         &self,
         ctx: &flare_im_server_runtime::context::Ctx,
         claim: DueClaim,
     ) -> Result<()> {
-        let tenant_id = self.request_tenant_id(ctx)?;
-        if tenant_id != claim.tenant_id() {
+        let app_id = self.request_app_id(ctx)?;
+        if app_id != claim.app_id() {
             return Err(ErrorBuilder::new(
                 ErrorCode::PermissionDenied,
-                "due entry tenant does not match routing context",
+                "due entry app does not match routing context",
             )
             .build_error());
         }
@@ -1098,7 +1098,7 @@ impl PushRouterHandler {
         });
         let headers = HashMap::new();
         let spec = OfflineTaskSpec {
-            tenant_id: &device.tenant_id,
+            app_id: &device.app_id,
             user_id: &device.user_id,
             conversation_id,
             message_id: &message_id,
@@ -1112,13 +1112,13 @@ impl PushRouterHandler {
             conversation_seq: latest.seq,
         };
         let preview = self
-            .gate_preview(ctx, gate, &device.tenant_id, &device.user_id)
+            .gate_preview(ctx, gate, &device.app_id, &device.user_id)
             .await;
         // 尾部刷新记在它展示的最新一条消息的决策链上：吞并的那几条到这里才更新到设备上。
         let tail_key = trace_key(&message_id, conversation_id, latest.seq);
         let tail_count = count.to_string();
         self.trace_entry(
-            &device.tenant_id,
+            &device.app_id,
             &device.user_id,
             &tail_key,
             conversation_id,
@@ -1206,7 +1206,7 @@ impl PushRouterHandler {
         });
         let headers = HashMap::new();
         let spec = OfflineTaskSpec {
-            tenant_id: &device.tenant_id,
+            app_id: &device.app_id,
             user_id: &device.user_id,
             conversation_id,
             message_id: &message_id,
@@ -1220,12 +1220,12 @@ impl PushRouterHandler {
             conversation_seq: alert.latest.seq,
         };
         let preview = self
-            .gate_preview(ctx, gate, &device.tenant_id, &device.user_id)
+            .gate_preview(ctx, gate, &device.app_id, &device.user_id)
             .await;
         // 推迟到期的这一批记在其中最新一条的决策链上（推迟时的决策也记在那里）。
         let delayed_key = trace_key(&message_id, conversation_id, alert.latest.seq);
         self.trace_admission(
-            &device.tenant_id,
+            &device.app_id,
             &device.user_id,
             &delayed_key,
             conversation_id,
@@ -1305,7 +1305,7 @@ fn gated_task_spec<'a>(
     recipient: &'a GatedRecipient,
 ) -> OfflineTaskSpec<'a> {
     OfflineTaskSpec {
-        tenant_id: template.tenant_id,
+        app_id: template.app_id,
         user_id: recipient.user_id.as_str(),
         conversation_id: template.conversation_id,
         message_id: template.message_id,

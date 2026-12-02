@@ -132,7 +132,7 @@ async fn initialize_with_config(
         WalReplayHandler::new(
             wal_repository,
             message_ingest_service.clone(),
-            config.default_tenant_id.clone(),
+            config.default_app_id.clone(),
         )
         .with_write_verifier(
             flare_im_core_service_kit::audit_effects::write_proof::ProofVerifier::from_env()
@@ -142,7 +142,7 @@ async fn initialize_with_config(
 
     let hook_execution_service = Arc::new(HookExecutionService::new(
         hook_dispatcher,
-        config.default_tenant_id.clone(),
+        config.default_app_id.clone(),
     ));
 
     let conversation_ensure_service = Arc::new(ConversationEnsureService::with_cache(
@@ -156,7 +156,7 @@ async fn initialize_with_config(
     let extension_orchestrator = Arc::new(ExtensionOrchestrator::new(
         hook_execution_service,
         ExtensionRouting::new(
-            config.extension_tenant_allowlist.clone(),
+            config.extension_app_allowlist.clone(),
             config.extension_hook_message_type_allowlist.clone(),
         ),
     ));
@@ -172,12 +172,12 @@ async fn initialize_with_config(
         ingest_metrics.clone(),
     )
     .with_idempotency(idempotency_store);
-    let (mut message_ingest_handler, tenant_runtime) =
-        attach_tenant_admission(message_ingest_handler, &config).await?;
+    let (mut message_ingest_handler, app_runtime) =
+        attach_app_admission(message_ingest_handler, &config).await?;
     message_ingest_handler =
         attach_idempotency_ledger(message_ingest_handler, &config, idem_result_ttl)?;
 
-    message_ingest_handler = attach_send_limits(message_ingest_handler, &config, &tenant_runtime);
+    message_ingest_handler = attach_send_limits(message_ingest_handler, &config, &app_runtime);
     let usage = flare_im_core_usage::UsageReporter::from_env("flare-message-ingest").await?;
     let trusted_integrations =
         flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals::from_env();
@@ -275,8 +275,8 @@ async fn build_sequence_allocator(
 
     // seq 回退自愈：懒连接 storage-reader，用其权威 max_seq 作 seq 分配 floor 下限。
     // 懒连接失败仅告警并退化为普通 INCR（绝不比现状更差），不阻断摄入服务启动。
-    // floor 是摄入自己按租户与会话做的读：以摄入的 Service 身份为消息租户签名，不转发可能属于
-    // 另一租户的入站签名。
+    // floor 是摄入自己按应用与会话做的读：以摄入的 Service 身份为消息应用签名，不转发可能属于
+    // 另一应用的入站签名。
     let floor_channel =
         flare_im_core_service_kit::discovery::connect_grpc_channel_lazy_from_app_config(
             app_config,
@@ -336,55 +336,55 @@ fn build_idempotency_store(
     (idempotency_store, idem_result_ttl)
 }
 
-async fn attach_tenant_admission(
+async fn attach_app_admission(
     message_ingest_handler: MessageIngestHandler,
     config: &MessageIngestConfig,
 ) -> Result<(
     MessageIngestHandler,
-    flare_im_core_service_kit::tenant_runtime::TenantRuntimeCache,
+    flare_im_core_service_kit::app_runtime::AppRuntimeCache,
 )> {
-    // 租户运行时投影（tenants 表）：发送限流的 tenant 阈值先取投影 quota.core.send_qps。
-    let tenant_runtime = match config.tenant_runtime_postgres_url.as_deref() {
-        Some(url) => flare_im_core_service_kit::tenant_runtime::TenantRuntimeCache::connect(url, 2)
+    // 应用运行时投影（apps 表）：发送限流的 app 阈值先取投影 quota.core.send_qps。
+    let app_runtime = match config.app_runtime_postgres_url.as_deref() {
+        Some(url) => flare_im_core_service_kit::app_runtime::AppRuntimeCache::connect(url, 2)
             .await
             .map_err(flare_im_server_runtime::error::FlareError::system)?,
         None => {
             tracing::info!(
-                "tenant runtime database not configured; send quotas fall back to global rate limits"
+                "app runtime database not configured; send quotas fall back to global rate limits"
             );
-            flare_im_core_service_kit::tenant_runtime::TenantRuntimeCache::disabled()
+            flare_im_core_service_kit::app_runtime::AppRuntimeCache::disabled()
         }
     };
-    let tenant_policy = flare_im_core_service_kit::tenant_runtime::TenantAccessPolicy::from_env(
-        "FLARE_CORE_MESSAGE_INGEST_TENANT_POLICY",
+    let app_policy = flare_im_core_service_kit::app_runtime::AppAccessPolicy::from_env(
+        "FLARE_CORE_MESSAGE_INGEST_APP_POLICY",
     )
     .map_err(flare_im_server_runtime::error::FlareError::system)?
     .unwrap_or_default();
-    if tenant_policy == flare_im_core_service_kit::tenant_runtime::TenantAccessPolicy::Strict
-        && !tenant_runtime.is_enabled()
+    if app_policy == flare_im_core_service_kit::app_runtime::AppAccessPolicy::Strict
+        && !app_runtime.is_enabled()
     {
         return Err(flare_im_server_runtime::error::FlareError::system(
-            "strict message-ingest tenant policy requires tenant runtime projection database",
+            "strict message-ingest app policy requires app runtime projection database",
         ));
     }
     tracing::info!(
-        policy = tenant_policy.as_str(),
-        enabled = tenant_runtime.is_enabled(),
-        "message-ingest tenant admission initialized"
+        policy = app_policy.as_str(),
+        enabled = app_runtime.is_enabled(),
+        "message-ingest app admission initialized"
     );
     let message_ingest_handler = message_ingest_handler
-        .with_tenant_runtime(tenant_runtime.clone())
-        .with_tenant_policy(tenant_policy);
-    Ok((message_ingest_handler, tenant_runtime))
+        .with_app_runtime(app_runtime.clone())
+        .with_app_policy(app_policy);
+    Ok((message_ingest_handler, app_runtime))
 }
 
-/// 发送幂等账本与 tenants 表同在 Core 库，复用同一个连接串；池子懒建，供持久回执确认与过 Redis 窗口的重发共用。
+/// 发送幂等账本与 apps 表同在 Core 库，复用同一个连接串；池子懒建，供持久回执确认与过 Redis 窗口的重发共用。
 fn attach_idempotency_ledger(
     mut message_ingest_handler: MessageIngestHandler,
     config: &MessageIngestConfig,
     idem_result_ttl: u64,
 ) -> Result<MessageIngestHandler> {
-    match config.tenant_runtime_postgres_url.as_deref() {
+    match config.app_runtime_postgres_url.as_deref() {
         Some(url) => {
             use crate::infrastructure::postgres_read::PostgresIdempotencyLedger;
             let ledger = match std::env::var("FLARE_CORE_MESSAGE_INGEST_LEDGER_MAX_CONNECTIONS") {
@@ -423,19 +423,19 @@ fn attach_idempotency_ledger(
 fn attach_send_limits(
     mut message_ingest_handler: MessageIngestHandler,
     config: &MessageIngestConfig,
-    tenant_runtime: &flare_im_core_service_kit::tenant_runtime::TenantRuntimeCache,
+    app_runtime: &flare_im_core_service_kit::app_runtime::AppRuntimeCache,
 ) -> MessageIngestHandler {
     let send_rate_limit_config = SendRateLimitConfig {
         enabled: config.send_rate_limit_enabled,
-        tenant_per_second: config.send_rate_limit_tenant_per_second,
-        tenant_sender_per_second: config.send_rate_limit_tenant_sender_per_second,
-        tenant_conversation_per_second: config.send_rate_limit_tenant_conversation_per_second,
+        app_per_second: config.send_rate_limit_app_per_second,
+        app_sender_per_second: config.send_rate_limit_app_sender_per_second,
+        app_conversation_per_second: config.send_rate_limit_app_conversation_per_second,
         window_ms: config.send_rate_limit_window_ms,
         max_tracked_keys: config.send_rate_limit_max_tracked_keys,
     };
-    // 全局阈值全 0 但投影可用时限流器仍要在：租户配额可能随时投影进来。
+    // 全局阈值全 0 但投影可用时限流器仍要在：应用配额可能随时投影进来。
     if send_rate_limit_config.is_effective()
-        || (send_rate_limit_config.enabled && tenant_runtime.is_enabled())
+        || (send_rate_limit_config.enabled && app_runtime.is_enabled())
     {
         message_ingest_handler = message_ingest_handler
             .with_send_rate_limiter(Arc::new(SendRateLimiter::new(send_rate_limit_config)));
@@ -593,7 +593,7 @@ async fn build_hook_runtime(
     let mut observer: Arc<dyn HookExecutionObserver> =
         Arc::new(MetricsOnlyHookExecutions::new(Arc::clone(&metrics)));
 
-    match ingest_cfg.tenant_runtime_postgres_url.as_deref() {
+    match ingest_cfg.app_runtime_postgres_url.as_deref() {
         Some(url) => {
             let store = Arc::new(PostgresHookStore::connect_lazy(url)?);
             let mut reloader = HookConfigReloader::new(

@@ -3,7 +3,7 @@
 //!
 //! 鉴权：平台 worker 的控制断言（`FLARE_CORE_PLATFORM_PUBLIC_KEY`，主体 `flare-platform-worker`），
 //! audience 是只读的 `flare-core-build-stats`（`CORE_BUILD_STATS_AUDIENCE`），与写投影的
-//! `flare-core-projection` 互不通用。令牌只能针对一个应用：租户必须正是请求的 `app_id`，平台级 `*`
+//! `flare-core-projection` 互不通用。令牌只能针对一个应用：应用必须正是请求的 `app_id`，平台级 `*`
 //! 拒绝。数据来自网关每 30s 写进 token_store Redis 的快照，最多滞后一个上报周期。
 
 use std::sync::Arc;
@@ -71,17 +71,17 @@ impl ClientBuildStatsService for ClientBuildStatsGrpcServer {
         )?;
         actor.require_kind(PlatformActorKind::ProjectionWorker)?;
         let app_id = request.into_inner().app_id;
-        if !flare_im_core_contracts::domain::tenant::is_valid_tenant_id(&app_id)
-            || app_id != flare_im_core_contracts::tenant::normalize_tenant_id(&app_id)
+        if !flare_im_core_contracts::domain::app::is_valid_app_id(&app_id)
+            || app_id != flare_im_core_contracts::app::normalize_app_id(&app_id)
         {
             return Err(Status::invalid_argument("app_id must be canonical"));
         }
         // 一张令牌只读一个应用：平台级 `*` 在这里不算数。
-        actor.require_tenant(&app_id)?;
+        actor.require_app(&app_id)?;
         let now_ms = now_ms();
         let summary = self
             .source
-            .tenant_builds(&app_id, now_ms)
+            .app_builds(&app_id, now_ms)
             .await
             .map_err(|_| Status::unavailable("connection build distribution unavailable"))?;
         Ok(Response::new(response(app_id, summary, now_ms)))
@@ -103,7 +103,7 @@ mod tests {
     use flare_im_core_service_kit::gateway::connection_builds::ConnectionBuildRow;
     use std::sync::Mutex;
 
-    /// 记下被问的租户，回答固定的汇总。
+    /// 记下被问的应用，回答固定的汇总。
     #[derive(Default)]
     struct FixedSource {
         asked: Mutex<Vec<String>>,
@@ -111,12 +111,12 @@ mod tests {
 
     #[async_trait::async_trait]
     impl ConnectionBuildSource for FixedSource {
-        async fn tenant_builds(
+        async fn app_builds(
             &self,
-            tenant_id: &str,
+            app_id: &str,
             _now_ms: i64,
         ) -> flare_im_server_runtime::error::Result<ConnectionBuildSummary> {
-            self.asked.lock().unwrap().push(tenant_id.to_string());
+            self.asked.lock().unwrap().push(app_id.to_string());
             Ok(ConnectionBuildSummary {
                 rows: vec![
                     ConnectionBuildRow {
@@ -149,16 +149,16 @@ mod tests {
         )
     }
 
-    fn signed<T>(payload: T, tenant_id: &str, subject: &str) -> Request<T> {
+    fn signed<T>(payload: T, app_id: &str, subject: &str) -> Request<T> {
         signed_for(
             payload,
-            tenant_id,
+            app_id,
             subject,
             flare_im_core_service_kit::control_auth::CORE_BUILD_STATS_AUDIENCE,
         )
     }
 
-    fn signed_for<T>(payload: T, tenant_id: &str, subject: &str, audience: &str) -> Request<T> {
+    fn signed_for<T>(payload: T, app_id: &str, subject: &str, audience: &str) -> Request<T> {
         let key = SigningKey::from_bytes(&[71; 32]);
         let private = key.to_pkcs8_pem(Default::default()).unwrap();
         let signer = flare_im_server_runtime::TokenService::from_ed25519_private_key(
@@ -168,7 +168,7 @@ mod tests {
         )
         .unwrap();
         let token = signer
-            .generate_with_ed25519(subject, Some(tenant_id), "control", audience)
+            .generate_with_ed25519(subject, Some(app_id), "control", audience)
             .unwrap();
         let mut request = Request::new(payload);
         request
@@ -239,7 +239,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn other_tenants_unsigned_calls_and_bad_ids_are_refused() {
+    async fn other_apps_unsigned_calls_and_bad_ids_are_refused() {
         let (source, server) = server();
         let status = server
             .get_connection_builds(signed(ask("t2"), "t1", WORKER))

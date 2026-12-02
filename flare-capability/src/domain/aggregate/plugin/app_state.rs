@@ -266,7 +266,7 @@ pub struct RuntimePatch {
 }
 
 impl RuntimePatch {
-    /// A tenant moved to `deployment_id`: nothing the old one acknowledged holds there.
+    /// An app moved to `deployment_id`: nothing the old one acknowledged holds there.
     pub fn rebound(deployment_id: String) -> Self {
         Self {
             deployment_id: Some(Some(deployment_id)),

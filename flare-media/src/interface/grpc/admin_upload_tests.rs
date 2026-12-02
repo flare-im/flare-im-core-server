@@ -34,7 +34,7 @@ impl MediaObjectRepository for Objects {
     }
     async fn put_object(&self, ctx: &UploadContext<'_>) -> DomainResult<String> {
         let key = self.build_object_key_for(
-            ctx.tenant_id,
+            ctx.app_id,
             ctx.file_id,
             ctx.file_name,
             &ctx.file_category,
@@ -100,13 +100,13 @@ fn image() -> Vec<u8> {
         .unwrap();
     bytes.into_inner()
 }
-fn staff(h: &Harness, tenant: &str, actor: &str, permission: &str) -> String {
+fn staff(h: &Harness, app: &str, actor: &str, permission: &str) -> String {
     h.signer
         .clone()
         .with_kid("gateway")
         .unwrap()
         .sign(
-            &SignedContextIdentity::new(SignedActorType::Staff, actor, tenant, "image-upload")
+            &SignedContextIdentity::new(SignedActorType::Staff, actor, app, "image-upload")
                 .with_staff_grant(None, Some(permission.into()), 1),
         )
         .unwrap()
@@ -121,17 +121,17 @@ fn init(bytes: &[u8]) -> flare_grpc_proto::media::AdminInitiateDirectUploadReque
 }
 
 #[tokio::test]
-async fn staff_image_upload_seals_bytes_and_fences_principals_and_tenants() {
+async fn staff_image_upload_seals_bytes_and_fences_principals_and_apps() {
     let objects = Arc::new(Objects::default());
     let h = serve_with(Some(objects.clone()), vec!["validator".into()]).await;
     let mut client = MediaServiceClient::new(h.channel.clone());
-    let write = staff(&h, "tenant-a", "owner", "core:medias:write");
-    let read = staff(&h, "tenant-a", "another-staff", "core:medias:read");
-    let user = token(&h.signer, SignedActorType::User, "tenant-a", "owner");
+    let write = staff(&h, "app-a", "owner", "core:medias:write");
+    let read = staff(&h, "app-a", "another-staff", "core:medias:read");
+    let user = token(&h.signer, SignedActorType::User, "app-a", "owner");
     let bytes = image();
     assert_eq!(
         client
-            .admin_initiate_direct_upload(raw(init(&bytes), Some(&user), "tenant-a", "owner"))
+            .admin_initiate_direct_upload(raw(init(&bytes), Some(&user), "app-a", "owner"))
             .await
             .unwrap_err()
             .code(),
@@ -139,7 +139,7 @@ async fn staff_image_upload_seals_bytes_and_fences_principals_and_tenants() {
     );
     assert_eq!(
         client
-            .admin_initiate_direct_upload(raw(init(&bytes), Some(&read), "tenant-a", "owner"))
+            .admin_initiate_direct_upload(raw(init(&bytes), Some(&read), "app-a", "owner"))
             .await
             .unwrap_err()
             .code(),
@@ -155,7 +155,7 @@ async fn staff_image_upload_seals_bytes_and_fences_principals_and_tenants() {
         .await
         .unwrap()
         .into_inner();
-    assert_eq!(policy.tenant_id, "tenant-a");
+    assert_eq!(policy.app_id, "app-a");
     assert_eq!(policy.max_bytes, 8 * 1024 * 1024);
     let session = client
         .admin_initiate_direct_upload(raw(init(&bytes), Some(&write), "spoofed", "spoofed"))
@@ -165,8 +165,8 @@ async fn staff_image_upload_seals_bytes_and_fences_principals_and_tenants() {
     assert!(session.object_key.starts_with("staging/"));
     for denied in [
         user.clone(),
-        staff(&h, "tenant-a", "another-staff", "core:medias:write"),
-        staff(&h, "tenant-b", "owner", "core:medias:write"),
+        staff(&h, "app-a", "another-staff", "core:medias:write"),
+        staff(&h, "app-b", "owner", "core:medias:write"),
     ] {
         assert!(
             client
@@ -175,7 +175,7 @@ async fn staff_image_upload_seals_bytes_and_fences_principals_and_tenants() {
                         upload_id: session.upload_id.clone()
                     },
                     Some(&denied),
-                    "tenant-a",
+                    "app-a",
                     "owner"
                 ))
                 .await
@@ -204,14 +204,14 @@ async fn staff_image_upload_seals_bytes_and_fences_principals_and_tenants() {
     let metadata = h
         .metadata
         .load_metadata(
-            &Context::root().with_tenant_id("tenant-a"),
+            &Context::root().with_app_id("app-a"),
             &session.file_id,
         )
         .await
         .unwrap()
         .unwrap();
     assert_eq!(metadata.owner_kind, MediaOwnerKind::Application);
-    assert_eq!(metadata.owner_id.as_deref(), Some("tenant-a"));
+    assert_eq!(metadata.owner_id.as_deref(), Some("app-a"));
     assert_eq!(metadata.purpose, MediaPurpose::Avatar);
     let final_key = metadata.storage_path.as_ref().unwrap();
     assert_ne!(final_key, &session.object_key);
@@ -232,7 +232,7 @@ async fn staff_image_upload_seals_bytes_and_fences_principals_and_tenants() {
                 ..Default::default()
             },
             Some(&user),
-            "tenant-a",
+            "app-a",
             "owner",
         ))
         .await
@@ -248,7 +248,7 @@ async fn staff_image_upload_seals_bytes_and_fences_principals_and_tenants() {
                     ..Default::default()
                 },
                 Some(&read),
-                "tenant-a",
+                "app-a",
                 "owner"
             ))
             .await
@@ -257,7 +257,7 @@ async fn staff_image_upload_seals_bytes_and_fences_principals_and_tenants() {
             .url
             .contains("ttl=300")
     );
-    let foreign = token(&h.signer, SignedActorType::User, "tenant-b", "owner");
+    let foreign = token(&h.signer, SignedActorType::User, "app-b", "owner");
     assert_eq!(
         client
             .get_file_url(raw(
@@ -266,7 +266,7 @@ async fn staff_image_upload_seals_bytes_and_fences_principals_and_tenants() {
                     ..Default::default()
                 },
                 Some(&foreign),
-                "tenant-a",
+                "app-a",
                 "owner"
             ))
             .await
@@ -283,7 +283,7 @@ async fn staff_image_upload_seals_bytes_and_fences_principals_and_tenants() {
                     ..Default::default()
                 },
                 Some(&user),
-                "tenant-a",
+                "app-a",
                 "owner"
             ))
             .await
@@ -297,10 +297,10 @@ async fn invalid_image_never_registers_a_file_and_can_be_aborted() {
     let objects = Arc::new(Objects::default());
     let h = serve_with(Some(objects.clone()), Vec::new()).await;
     let mut client = MediaServiceClient::new(h.channel.clone());
-    let write = staff(&h, "tenant-a", "owner", "core:medias:write");
+    let write = staff(&h, "app-a", "owner", "core:medias:write");
     let bytes = b"not png despite declared content type";
     let session = client
-        .admin_initiate_direct_upload(raw(init(bytes), Some(&write), "tenant-a", "owner"))
+        .admin_initiate_direct_upload(raw(init(bytes), Some(&write), "app-a", "owner"))
         .await
         .unwrap()
         .into_inner();
@@ -316,7 +316,7 @@ async fn invalid_image_never_registers_a_file_and_can_be_aborted() {
                     upload_id: session.upload_id.clone()
                 },
                 Some(&write),
-                "tenant-a",
+                "app-a",
                 "owner"
             ))
             .await
@@ -327,7 +327,7 @@ async fn invalid_image_never_registers_a_file_and_can_be_aborted() {
     assert!(
         h.metadata
             .load_metadata(
-                &Context::root().with_tenant_id("tenant-a"),
+                &Context::root().with_app_id("app-a"),
                 &session.file_id
             )
             .await
@@ -340,7 +340,7 @@ async fn invalid_image_never_registers_a_file_and_can_be_aborted() {
                 upload_id: session.upload_id,
             },
             Some(&write),
-            "tenant-a",
+            "app-a",
             "owner",
         ))
         .await
@@ -363,10 +363,10 @@ async fn abort_cannot_delete_a_final_object_while_completion_commits() {
     });
     let h = serve_with(Some(objects.clone()), Vec::new()).await;
     let mut client = MediaServiceClient::new(h.channel.clone());
-    let write = staff(&h, "tenant-a", "owner", "core:medias:write");
+    let write = staff(&h, "app-a", "owner", "core:medias:write");
     let bytes = image();
     let session = client
-        .admin_initiate_direct_upload(raw(init(&bytes), Some(&write), "tenant-a", "owner"))
+        .admin_initiate_direct_upload(raw(init(&bytes), Some(&write), "app-a", "owner"))
         .await
         .unwrap()
         .into_inner();
@@ -381,7 +381,7 @@ async fn abort_cannot_delete_a_final_object_while_completion_commits() {
             upload_id: session.upload_id.clone(),
         },
         Some(&write),
-        "tenant-a",
+        "app-a",
         "owner",
     );
     let completion = tokio::spawn(async move { completing.complete_direct_upload(request).await });
@@ -395,7 +395,7 @@ async fn abort_cannot_delete_a_final_object_while_completion_commits() {
                     upload_id: session.upload_id
                 },
                 Some(&write),
-                "tenant-a",
+                "app-a",
                 "owner"
             ))
             .await
@@ -408,7 +408,7 @@ async fn abort_cannot_delete_a_final_object_while_completion_commits() {
     let asset = h
         .metadata
         .load_metadata(
-            &Context::root().with_tenant_id("tenant-a"),
+            &Context::root().with_app_id("app-a"),
             &session.file_id,
         )
         .await
@@ -424,25 +424,25 @@ async fn abort_cannot_delete_a_final_object_while_completion_commits() {
 }
 
 #[tokio::test]
-async fn application_validator_is_explicit_narrow_and_tenant_bound() {
+async fn application_validator_is_explicit_narrow_and_app_bound() {
     let objects = Arc::new(Objects::default());
     let h = serve_with(Some(objects), vec!["validator".into()]).await;
-    let app = Context::root().with_tenant_id("tenant-a");
+    let app = Context::root().with_app_id("app-a");
     let mut metadata = MediaFileMetadata {
         file_id: "avatar".into(),
         owner_kind: MediaOwnerKind::Application,
-        owner_id: Some("tenant-a".into()),
+        owner_id: Some("app-a".into()),
         purpose: MediaPurpose::Avatar,
         status: MediaAssetStatus::Active,
         mime_type: "image/png".into(),
         file_size: 10,
         storage_bucket: Some("images".into()),
-        storage_path: Some("tenant-a/avatar".into()),
+        storage_path: Some("app-a/avatar".into()),
         ..Default::default()
     };
     h.metadata.save_metadata(&app, &metadata).await.unwrap();
     let mut client = MediaServiceClient::new(h.channel.clone());
-    let allowed = token(&h.signer, SignedActorType::Service, "tenant-a", "validator");
+    let allowed = token(&h.signer, SignedActorType::Service, "app-a", "validator");
     let request = || flare_grpc_proto::media::ValidateApplicationMediaRequest {
         file_id: "avatar".into(),
         purpose: 1,
@@ -477,7 +477,7 @@ async fn application_validator_is_explicit_narrow_and_tenant_bound() {
                     file_id: "avatar".into()
                 },
                 Some(&allowed),
-                "tenant-a",
+                "app-a",
                 "validator"
             ))
             .await
@@ -485,14 +485,14 @@ async fn application_validator_is_explicit_narrow_and_tenant_bound() {
             .code(),
         Code::PermissionDenied
     );
-    for (tenant, actor, code) in [
-        ("tenant-a", "unconfigured", Code::PermissionDenied),
-        ("tenant-b", "validator", Code::NotFound),
+    for (app, actor, code) in [
+        ("app-a", "unconfigured", Code::PermissionDenied),
+        ("app-b", "validator", Code::NotFound),
     ] {
-        let denied = token(&h.signer, SignedActorType::Service, tenant, actor);
+        let denied = token(&h.signer, SignedActorType::Service, app, actor);
         assert_eq!(
             client
-                .validate_application_media(raw(request(), Some(&denied), "tenant-a", "validator"))
+                .validate_application_media(raw(request(), Some(&denied), "app-a", "validator"))
                 .await
                 .unwrap_err()
                 .code(),
@@ -504,7 +504,7 @@ async fn application_validator_is_explicit_narrow_and_tenant_bound() {
     h.metadata.save_metadata(&app, &metadata).await.unwrap();
     assert_eq!(
         client
-            .validate_application_media(raw(request(), Some(&allowed), "tenant-a", "validator"))
+            .validate_application_media(raw(request(), Some(&allowed), "app-a", "validator"))
             .await
             .unwrap_err()
             .code(),
@@ -514,12 +514,12 @@ async fn application_validator_is_explicit_narrow_and_tenant_bound() {
     let denied = token(
         &empty.signer,
         SignedActorType::Service,
-        "tenant-a",
+        "app-a",
         "validator",
     );
     assert_eq!(
         MediaServiceClient::new(empty.channel.clone())
-            .validate_application_media(raw(request(), Some(&denied), "tenant-a", "validator"))
+            .validate_application_media(raw(request(), Some(&denied), "app-a", "validator"))
             .await
             .unwrap_err()
             .code(),
@@ -532,8 +532,8 @@ async fn user_avatar_publication_seals_validated_bytes_and_returns_a_stable_url(
     let objects = Arc::new(Objects::default());
     let h = serve_with(Some(objects.clone()), Vec::new()).await;
     let mut client = MediaServiceClient::new(h.channel.clone());
-    let owner = token(&h.signer, SignedActorType::User, "tenant-a", "owner");
-    let stranger = token(&h.signer, SignedActorType::User, "tenant-a", "stranger");
+    let owner = token(&h.signer, SignedActorType::User, "app-a", "owner");
+    let stranger = token(&h.signer, SignedActorType::User, "app-a", "stranger");
     let bytes = image();
     let request = InitiateDirectUploadRequest {
         metadata: Some(UploadFileMetadata {
@@ -564,7 +564,7 @@ async fn user_avatar_publication_seals_validated_bytes_and_returns_a_stable_url(
                 upload_id: session.upload_id.clone(),
             },
             Some(&owner),
-            "tenant-a",
+            "app-a",
             "owner",
         ))
         .await
@@ -575,7 +575,7 @@ async fn user_avatar_publication_seals_validated_bytes_and_returns_a_stable_url(
     let metadata = h
         .metadata
         .load_metadata(
-            &Context::root().with_tenant_id("tenant-a"),
+            &Context::root().with_app_id("app-a"),
             &session.file_id,
         )
         .await
@@ -613,7 +613,7 @@ async fn user_avatar_publication_seals_validated_bytes_and_returns_a_stable_url(
                         ..Default::default()
                     },
                     Some(&stranger),
-                    "tenant-a",
+                    "app-a",
                     "stranger",
                 ))
                 .await
@@ -628,7 +628,7 @@ async fn user_avatar_publication_seals_validated_bytes_and_returns_a_stable_url(
     invalid.metadata.as_mut().unwrap().namespace = "im.message".into();
     assert_eq!(
         client
-            .initiate_direct_upload(raw(invalid, Some(&owner), "tenant-a", "owner"))
+            .initiate_direct_upload(raw(invalid, Some(&owner), "app-a", "owner"))
             .await
             .unwrap_err()
             .code(),
@@ -649,7 +649,7 @@ async fn user_avatar_publication_seals_validated_bytes_and_returns_a_stable_url(
                 ..Default::default()
             },
             Some(&owner),
-            "tenant-a",
+            "app-a",
             "owner",
         ))
         .await
@@ -667,7 +667,7 @@ async fn user_avatar_publication_seals_validated_bytes_and_returns_a_stable_url(
                     upload_id: fresh.upload_id
                 },
                 Some(&owner),
-                "tenant-a",
+                "app-a",
                 "owner"
             ))
             .await
@@ -675,7 +675,7 @@ async fn user_avatar_publication_seals_validated_bytes_and_returns_a_stable_url(
     );
     assert!(
         h.metadata
-            .load_metadata(&Context::root().with_tenant_id("tenant-a"), &fresh.file_id)
+            .load_metadata(&Context::root().with_app_id("app-a"), &fresh.file_id)
             .await
             .unwrap()
             .is_none()

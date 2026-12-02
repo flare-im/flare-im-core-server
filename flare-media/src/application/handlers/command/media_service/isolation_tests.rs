@@ -1,7 +1,7 @@
 //! Deterministic domain regression: real upload/read/session/cleanup orchestration,
 //! in-memory ports. PostgreSQL/S3 and HTTP end-to-end gates remain separate.
 use super::*;
-use crate::domain::aggregate::require_tenant;
+use crate::domain::aggregate::require_app;
 use crate::domain::ports::{MediaLocalStore, UploadSessionStore};
 use crate::domain::write_repo::{MediaMetadataStore, OrphanAssetClaim};
 use std::sync::{Arc, Mutex};
@@ -43,7 +43,7 @@ impl Drop for MemoryClaim {
 impl MediaMetadataStore for Metadata {
     async fn save_metadata(&self, ctx: &Context, value: &MediaFileMetadata) -> Result<()> {
         self.0.lock().unwrap().insert(
-            (require_tenant(ctx)?.to_string(), value.file_id.clone()),
+            (require_app(ctx)?.to_string(), value.file_id.clone()),
             value.clone(),
         );
         Ok(())
@@ -53,24 +53,24 @@ impl MediaMetadataStore for Metadata {
             .0
             .lock()
             .unwrap()
-            .get(&(require_tenant(ctx)?.to_string(), id.to_string()))
+            .get(&(require_app(ctx)?.to_string(), id.to_string()))
             .cloned())
     }
     async fn load_by_hash(&self, ctx: &Context, hash: &str) -> Result<Option<MediaFileMetadata>> {
-        let tenant = require_tenant(ctx)?;
+        let app = require_app(ctx)?;
         Ok(self
             .0
             .lock()
             .unwrap()
             .iter()
-            .find(|((owner, _), value)| owner == tenant && value.sha256.as_deref() == Some(hash))
+            .find(|((owner, _), value)| owner == app && value.sha256.as_deref() == Some(hash))
             .map(|(_, value)| value.clone()))
     }
     async fn delete_metadata(&self, ctx: &Context, id: &str) -> Result<()> {
         self.0
             .lock()
             .unwrap()
-            .remove(&(require_tenant(ctx)?.to_string(), id.to_string()));
+            .remove(&(require_app(ctx)?.to_string(), id.to_string()));
         Ok(())
     }
     async fn list_orphaned_assets(
@@ -79,14 +79,14 @@ impl MediaMetadataStore for Metadata {
         before: chrono::DateTime<Utc>,
         limit: u32,
     ) -> Result<Vec<MediaFileMetadata>> {
-        let tenant = require_tenant(ctx)?;
+        let app = require_app(ctx)?;
         Ok(self
             .0
             .lock()
             .unwrap()
             .iter()
             .filter(|((owner, _), value)| {
-                owner == tenant
+                owner == app
                     && value.reference_count == 0
                     && value.status == MediaAssetStatus::Pending
                     && value.grace_expires_at.is_some_and(|at| at <= before)
@@ -101,7 +101,7 @@ impl MediaMetadataStore for Metadata {
         id: &str,
         before: chrono::DateTime<Utc>,
     ) -> Result<Option<Box<dyn OrphanAssetClaim>>> {
-        let key = (require_tenant(ctx)?.to_string(), id.to_string());
+        let key = (require_app(ctx)?.to_string(), id.to_string());
         let mut map = self.0.lock().unwrap();
         let orphan = map.get(&key).is_some_and(|value| {
             value.reference_count == 0
@@ -129,7 +129,7 @@ impl MediaMetadataStore for Metadata {
             .0
             .lock()
             .unwrap()
-            .get_mut(&(require_tenant(ctx)?.to_string(), id.to_string()))
+            .get_mut(&(require_app(ctx)?.to_string(), id.to_string()))
         {
             value.status = status;
             value.grace_expires_at = grace;
@@ -146,7 +146,7 @@ impl MediaLocalStore for Files {
     async fn write(&self, context: &UploadContext<'_>) -> Result<String> {
         let key = format!(
             "{}/{}",
-            crate::domain::tenant_storage_segment(context.tenant_id),
+            crate::domain::app_storage_segment(context.app_id),
             context.file_id
         );
         self.0
@@ -252,9 +252,9 @@ impl Drop for Fixture {
 }
 
 /// 网关签给终端用户的身份：签名层同时填 `user_id` 与 `actor_type=User` 的 actor。
-pub(crate) fn ctx(tenant: &str, user: &str) -> Context {
+pub(crate) fn ctx(app: &str, user: &str) -> Context {
     Context::root()
-        .with_tenant_id(tenant)
+        .with_app_id(app)
         .with_user_id(user)
         .with_actor(flare_im_server_runtime::context::ActorContext::new(user))
 }
@@ -270,7 +270,7 @@ struct AttachmentObjects {
 #[async_trait::async_trait]
 impl crate::domain::ports::MediaObjectRepository for AttachmentObjects {
     async fn put_object(&self, context: &UploadContext<'_>) -> Result<String> {
-        Ok(format!("{}/{}", context.tenant_id, context.file_id))
+        Ok(format!("{}/{}", context.app_id, context.file_id))
     }
     async fn delete_object(&self, _: &str) -> Result<()> {
         Ok(())
@@ -314,7 +314,7 @@ impl crate::domain::ports::MessageAttachmentReader for VisibleAttachmentReader {
         assert_eq!(conversation, "chat-attachment");
         assert_eq!(sequence, 7);
         Ok(
-            if context.tenant_id() == Some("tenant-a") && context.user_id() == Some("bob") {
+            if context.app_id() == Some("app-a") && context.user_id() == Some("bob") {
                 self.message.clone()
             } else {
                 None
@@ -327,9 +327,9 @@ async fn attachment_fixture(f: &Fixture) {
     let payload = b"private attachment";
     f.service
         .store_media_file(
-            &ctx("tenant-a", "alice"),
+            &ctx("app-a", "alice"),
             UploadContext {
-                tenant_id: "tenant-a",
+                app_id: "app-a",
                 file_id: "attachment-file",
                 file_name: "attachment.txt",
                 mime_type: "text/plain",
@@ -370,7 +370,7 @@ async fn app_user_media_reads_do_not_require_owner_grants_or_a_message_reader() 
     let mut f = Fixture::new();
     f.service.object_repo = Some(Arc::new(AttachmentObjects { fail: false }));
     attachment_fixture(&f).await;
-    let bob = ctx("tenant-a", "bob");
+    let bob = ctx("app-a", "bob");
     assert!(
         f.service
             .get_readable_metadata(&bob, "attachment-file")
@@ -404,11 +404,11 @@ async fn app_user_media_reads_do_not_require_owner_grants_or_a_message_reader() 
     );
     assert!(
         f.service
-            .get_readable_metadata(&ctx("tenant-a", "carol"), "attachment-file")
+            .get_readable_metadata(&ctx("app-a", "carol"), "attachment-file")
             .await
             .is_ok()
     );
-    for denied in [ctx("tenant-b", "bob"), Context::root()] {
+    for denied in [ctx("app-b", "bob"), Context::root()] {
         assert!(
             f.service
                 .get_readable_metadata(&denied, "attachment-file")
@@ -442,9 +442,9 @@ async fn app_user_media_reads_preserve_identity_and_management_boundaries() {
     attachment_fixture(&f).await;
     for denied in [
         Context::root()
-            .with_tenant_id("tenant-a")
+            .with_app_id("app-a")
             .with_user_id("bob"),
-        ctx("tenant-a", "alice").with_user_id("bob"),
+        ctx("app-a", "alice").with_user_id("bob"),
         ctx("", "bob"),
         ctx("*", "bob"),
     ] {
@@ -455,7 +455,7 @@ async fn app_user_media_reads_preserve_identity_and_management_boundaries() {
                 .is_err()
         );
     }
-    let bob = ctx("tenant-a", "bob");
+    let bob = ctx("app-a", "bob");
     // Presentation reads do not grant source-processing, reference management,
     // or owner mutation access.
     assert!(
@@ -506,14 +506,14 @@ async fn app_user_media_reads_preserve_identity_and_management_boundaries() {
 }
 
 #[tokio::test]
-async fn upload_and_management_enforce_owner_presentation_reads_enforce_tenant() {
+async fn upload_and_management_enforce_owner_presentation_reads_enforce_app() {
     let f = Fixture::new();
-    let a = ctx("tenant-a", "same-user");
-    let b = ctx("tenant-b", "same-user");
-    let other = ctx("tenant-a", "other-user");
-    let data = b"tenant-owned bytes";
+    let a = ctx("app-a", "same-user");
+    let b = ctx("app-b", "same-user");
+    let other = ctx("app-a", "other-user");
+    let data = b"app-owned bytes";
     let input = UploadContext {
-        tenant_id: "tenant-a",
+        app_id: "app-a",
         file_id: "file",
         file_name: "file.txt",
         mime_type: "text/plain",
@@ -525,10 +525,10 @@ async fn upload_and_management_enforce_owner_presentation_reads_enforce_tenant()
         namespace: None,
         business_tag: None,
         metadata: HashMap::from([
-            ("tenant_id".to_string(), "tenant-b".to_string()),
+            ("app_id".to_string(), "app-b".to_string()),
             (
                 STORAGE_PATH_METADATA_KEY.to_string(),
-                "tenant-b/stolen".to_string(),
+                "app-b/stolen".to_string(),
             ),
             (
                 STORAGE_BUCKET_METADATA_KEY.to_string(),
@@ -539,10 +539,10 @@ async fn upload_and_management_enforce_owner_presentation_reads_enforce_tenant()
     let saved = f.service.store_media_file(&a, input).await.unwrap();
     assert_eq!(saved.owner_id.as_deref(), Some("same-user"));
     assert_eq!(
-        saved.metadata.get("tenant_id").map(String::as_str),
-        Some("tenant-a")
+        saved.metadata.get("app_id").map(String::as_str),
+        Some("app-a")
     );
-    assert_eq!(saved.storage_path(), Some("tenant-a/file"));
+    assert_eq!(saved.storage_path(), Some("app-a/file"));
     assert!(saved.storage_bucket().is_none());
     assert_eq!(
         f.service.download_local_file(&a, "file").await.unwrap(),
@@ -612,14 +612,14 @@ async fn upload_and_management_enforce_owner_presentation_reads_enforce_tenant()
 }
 
 /// 用量：新对象登记计 `media.bytes_stored`（added），本地读出计 `media.bytes_egress`，删除计
-/// removed；本地文件的下载签名不计出口（字节随后经本地读出计），跨租户被拒的读不计。
+/// removed；本地文件的下载签名不计出口（字节随后经本地读出计），跨应用被拒的读不计。
 #[tokio::test]
-async fn usage_follows_the_stored_served_signed_and_removed_bytes_of_the_tenant() {
+async fn usage_follows_the_stored_served_signed_and_removed_bytes_of_the_app() {
     let f = Fixture::new();
-    let a = ctx("tenant-a", "owner");
+    let a = ctx("app-a", "owner");
     let data = b"0123456789";
     let input = UploadContext {
-        tenant_id: "tenant-a",
+        app_id: "app-a",
         file_id: "file",
         file_name: "file.txt",
         mime_type: "text/plain",
@@ -640,7 +640,7 @@ async fn usage_follows_the_stored_served_signed_and_removed_bytes_of_the_tenant(
         .unwrap();
     assert!(
         f.service
-            .download_local_file(&ctx("tenant-b", "owner"), "file")
+            .download_local_file(&ctx("app-b", "owner"), "file")
             .await
             .is_err()
     );
@@ -652,13 +652,13 @@ async fn usage_follows_the_stored_served_signed_and_removed_bytes_of_the_tenant(
         .into_iter()
         .map(|reading| (reading.app, reading.meter, reading.dims, reading.value))
         .collect();
-    let tenant = || "tenant-a".to_string();
+    let app = || "app-a".to_string();
     assert_eq!(
         readings,
         [
-            (tenant(), "media.bytes_stored", vec![("op", "added")], 10),
-            (tenant(), "media.bytes_stored", vec![("op", "removed")], 10),
-            (tenant(), "media.bytes_egress", vec![], 10),
+            (app(), "media.bytes_stored", vec![("op", "added")], 10),
+            (app(), "media.bytes_stored", vec![("op", "removed")], 10),
+            (app(), "media.bytes_egress", vec![], 10),
         ]
     );
 }
@@ -689,15 +689,15 @@ async fn cleanup_without_metadata_or_storage_is_unavailable_not_an_empty_success
 }
 
 #[tokio::test]
-async fn cleanup_only_deletes_selected_tenant_and_honors_limit() {
+async fn cleanup_only_deletes_selected_app_and_honors_limit() {
     let f = Fixture::new();
-    for (tenant, id) in [("a", "same-file"), ("a", "second-file"), ("b", "same-file")] {
+    for (app, id) in [("a", "same-file"), ("a", "second-file"), ("b", "same-file")] {
         let asset = MediaFileMetadata {
             file_id: id.to_string(),
             reference_count: 0,
             status: MediaAssetStatus::Pending,
             grace_expires_at: Some(Utc::now() - Duration::seconds(10)),
-            storage_path: Some(format!("{tenant}/{id}")),
+            storage_path: Some(format!("{app}/{id}")),
             metadata: HashMap::from([(
                 MEDIA_LIFECYCLE_SCOPE_METADATA_KEY.to_string(),
                 MESSAGE_MEDIA_LIFECYCLE_SCOPE.to_string(),
@@ -705,14 +705,14 @@ async fn cleanup_only_deletes_selected_tenant_and_honors_limit() {
             ..Default::default()
         };
         f.metadata
-            .save_metadata(&ctx(tenant, "admin"), &asset)
+            .save_metadata(&ctx(app, "admin"), &asset)
             .await
             .unwrap();
         f.files
             .0
             .lock()
             .unwrap()
-            .insert(format!("{tenant}/{id}"), vec![1]);
+            .insert(format!("{app}/{id}"), vec![1]);
     }
     assert_eq!(
         f.service
@@ -747,7 +747,7 @@ async fn cleanup_only_deletes_selected_tenant_and_honors_limit() {
 }
 
 #[tokio::test]
-async fn multipart_requires_session_tenant_and_owner_before_io_or_abort() {
+async fn multipart_requires_session_app_and_owner_before_io_or_abort() {
     let f = Fixture::new();
     let a = ctx("a", "owner");
     let initial = f
@@ -771,7 +771,7 @@ async fn multipart_requires_session_tenant_and_owner_before_io_or_abort() {
         .unwrap();
     let id = &initial.upload_id;
     let mut session = f.sessions.get_session(id).await.unwrap().unwrap();
-    assert_eq!(session.tenant_id, "a");
+    assert_eq!(session.app_id, "a");
     assert_eq!(session.actor_id, "owner");
     for wrong in [ctx("b", "owner"), ctx("a", "other")] {
         assert!(f.service.abort_multipart_upload(&wrong, id).await.is_err());
@@ -795,12 +795,12 @@ async fn multipart_requires_session_tenant_and_owner_before_io_or_abort() {
                 .is_err()
         );
     }
-    session.tenant_id.clear();
+    session.app_id.clear();
     f.sessions.upsert_session(&session).await.unwrap();
     assert!(f.service.abort_multipart_upload(&a, id).await.is_err());
     assert!(f.sessions.get_session(id).await.unwrap().is_some());
     // Direct upload uses the same stored ownership guard before status/abort.
-    session.tenant_id = "a".to_string();
+    session.app_id = "a".to_string();
     session.transport_kind = Some(DirectUploadTransportKind::SinglePut);
     f.sessions.upsert_session(&session).await.unwrap();
     assert!(
@@ -825,21 +825,21 @@ async fn multipart_requires_session_tenant_and_owner_before_io_or_abort() {
     assert!(f.service.session_dir("/tmp").is_err());
 }
 
-/// 签名层给 TenantAdmin 也填 `user_id`（员工 id）。员工、服务、系统主体的数字 id 与 IM 用户
+/// 签名层给 AppAdmin 也填 `user_id`（员工 id）。员工、服务、系统主体的数字 id 与 IM 用户
 /// 号段可能相同，凭同号不能成为用户媒资的属主：读不到私有文件、删不了文件、碰不到上传会话、
-/// 也不能以该用户名义上传。公开文件仍按租户可读。
+/// 也不能以该用户名义上传。公开文件仍按应用可读。
 #[tokio::test]
 async fn employee_and_service_principals_never_count_as_the_im_owner() {
     use flare_im_server_runtime::context::{ActorContext, ActorType};
     let f = Fixture::new();
-    let owner = ctx("tenant-a", "1001");
+    let owner = ctx("app-a", "1001");
     let data = b"owner bytes";
     let saved = f
         .service
         .store_media_file(
             &owner,
             UploadContext {
-                tenant_id: "tenant-a",
+                app_id: "app-a",
                 file_id: "private-file",
                 file_name: "file.txt",
                 mime_type: "text/plain",
@@ -876,15 +876,15 @@ async fn employee_and_service_principals_never_count_as_the_im_owner() {
         .await
         .unwrap();
 
-    // 同租户、同数字 id，但签名主体不是 IM 用户。
+    // 同应用、同数字 id，但签名主体不是 IM 用户。
     let impostor = |actor_type: ActorType| {
         Context::root()
-            .with_tenant_id("tenant-a")
+            .with_app_id("app-a")
             .with_user_id("1001")
             .with_actor(ActorContext::new("1001").with_type(actor_type))
     };
     for actor_type in [
-        ActorType::TenantAdmin,
+        ActorType::AppAdmin,
         ActorType::Service,
         ActorType::System,
     ] {
@@ -940,7 +940,7 @@ async fn employee_and_service_principals_never_count_as_the_im_owner() {
                 .store_media_file(
                     &as_owner,
                     UploadContext {
-                        tenant_id: "tenant-a",
+                        app_id: "app-a",
                         file_id: "forged",
                         file_name: "file.txt",
                         mime_type: "text/plain",
@@ -963,7 +963,7 @@ async fn employee_and_service_principals_never_count_as_the_im_owner() {
     }
     // A User actor whose signed id differs from the context user is not the owner either.
     let mismatched = Context::root()
-        .with_tenant_id("tenant-a")
+        .with_app_id("app-a")
         .with_user_id("1001")
         .with_actor(ActorContext::new("2002"));
     assert!(
@@ -981,7 +981,7 @@ async fn employee_and_service_principals_never_count_as_the_im_owner() {
             .unwrap()
             .is_some()
     );
-    // Public files stay readable by any principal of the tenant, including administrators.
+    // Public files stay readable by any principal of the app, including administrators.
     let mut public = f
         .service
         .get_metadata(&owner, "private-file")
@@ -991,17 +991,17 @@ async fn employee_and_service_principals_never_count_as_the_im_owner() {
     f.metadata.save_metadata(&owner, &public).await.unwrap();
     assert!(
         f.service
-            .get_metadata(&impostor(ActorType::TenantAdmin), "private-file")
+            .get_metadata(&impostor(ActorType::AppAdmin), "private-file")
             .await
             .is_ok()
     );
 }
 
 #[test]
-fn tenant_key_encoding_is_injective_and_cannot_escape_its_segment() {
-    use crate::domain::tenant_storage_segment as encode;
+fn app_key_encoding_is_injective_and_cannot_escape_its_segment() {
+    use crate::domain::app_storage_segment as encode;
     assert_eq!(encode("123"), "123");
-    assert_eq!(encode("tenant-A"), "tenant-A");
+    assert_eq!(encode("app-A"), "app-A");
     assert_eq!(encode("../other"), "%2E%2E%2Fother");
     assert_ne!(encode("a/b"), encode("a%2Fb"));
     assert_ne!(encode("A"), encode("a"));
@@ -1013,7 +1013,7 @@ struct DownloadObjects {
 #[async_trait::async_trait]
 impl crate::domain::ports::MediaObjectRepository for DownloadObjects {
     async fn put_object(&self, context: &UploadContext<'_>) -> Result<String> {
-        Ok(format!("{}/{}", context.tenant_id, context.file_id))
+        Ok(format!("{}/{}", context.app_id, context.file_id))
     }
     async fn delete_object(&self, _: &str) -> Result<()> {
         Ok(())
@@ -1053,7 +1053,7 @@ async fn download_options_preserve_application_authority_ttl_usage_and_inline_be
     });
     f.service.object_repo = Some(objects.clone());
     attachment_fixture(&f).await;
-    let reader = ctx("tenant-a", "bob");
+    let reader = ctx("app-a", "bob");
     let inline = f
         .service
         .create_file_url_with_options(
@@ -1101,7 +1101,7 @@ async fn download_options_preserve_application_authority_ttl_usage_and_inline_be
         .find(|reading| reading.meter == "media.bytes_egress")
         .unwrap();
     assert_eq!(egress.value, 2 * b"private attachment".len() as u64);
-    for denied in [ctx("tenant-b", "bob"), Context::root()] {
+    for denied in [ctx("app-b", "bob"), Context::root()] {
         assert!(
             f.service
                 .create_file_url_with_options(
@@ -1135,7 +1135,7 @@ async fn local_download_options_keep_the_existing_authenticated_url_and_filename
     use flare_im_core_contracts::media_response::MediaResponseHeaders;
     let f = Fixture::new();
     attachment_fixture(&f).await;
-    let reader = ctx("tenant-a", "bob");
+    let reader = ctx("app-a", "bob");
     let inline = f
         .service
         .create_file_url_with_options(

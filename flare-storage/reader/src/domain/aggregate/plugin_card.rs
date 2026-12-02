@@ -9,14 +9,14 @@
 //!   the platform only ever posts APP_CARD, so such a card is never bound;
 //! - it is a top-level APP_CARD `flare.plugin.message.v1` with a valid envelope of its `app_id`,
 //!   no binding names it, and its contribution declares an entity it carries (the same rule
-//!   Storage Writer binds by: an enabled, unrevoked, leased grant of the tenant's projection, a
+//!   Storage Writer binds by: an enabled, unrevoked, leased grant of the app's projection, a
 //!   message-content contribution with `entityPath`, and a valid entity at that path; see the
 //!   writer's `plugin_entity_bindings`). A card naming no entity is not a copy of anything: its
 //!   actions are not gated by a binding, and marking it would make it read-only for nothing.
 //!
 //! The key is server-owned: any stored value (a sender could have preset it before Ingest stripped
 //! it) is removed first. Cost per page: nothing for a page without APP_CARD plugin cards; otherwise
-//! one indexed lookup of the bindings naming those messages, and the tenant's projection rules
+//! one indexed lookup of the bindings naming those messages, and the app's projection rules
 //! (cached per version) only when one of them has no binding.
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -150,18 +150,18 @@ impl EntityRules {
     }
 }
 
-/// Where the mark reads bindings and the tenant's projection rules.
+/// Where the mark reads bindings and the app's projection rules.
 #[async_trait::async_trait]
 pub trait PluginCardBindingSource: Send + Sync {
     /// `(server_msg_id, plugin_id)` of the bindings naming any of `server_ids`.
     async fn bound_cards(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         server_ids: &[String],
     ) -> Result<HashSet<(String, String)>>;
 
-    /// The rules of the tenant's current, unexpired projection; `None` without one.
-    async fn entity_rules(&self, tenant_id: &str, now_ms: i64) -> Result<Option<Arc<EntityRules>>>;
+    /// The rules of the app's current, unexpired projection; `None` without one.
+    async fn entity_rules(&self, app_id: &str, now_ms: i64) -> Result<Option<Arc<EntityRules>>>;
 }
 
 /// Mark the copies among `messages` (see the module docs). Returns how many were marked. A lookup
@@ -169,7 +169,7 @@ pub trait PluginCardBindingSource: Send + Sync {
 /// guard is the authority, and a read must not fail over it.
 pub async fn mark_plugin_card_copies<S: PluginCardBindingSource + ?Sized>(
     source: &S,
-    tenant_id: &str,
+    app_id: &str,
     messages: &mut [&mut dyn PluginCardCarrier],
     now_ms: i64,
 ) -> usize {
@@ -195,10 +195,10 @@ pub async fn mark_plugin_card_copies<S: PluginCardBindingSource + ?Sized>(
         .iter()
         .map(|(index, _)| messages[*index].server_id().to_owned())
         .collect();
-    let bound = match source.bound_cards(tenant_id, &ids).await {
+    let bound = match source.bound_cards(app_id, &ids).await {
         Ok(bound) => bound,
         Err(error) => {
-            tracing::warn!(%error, tenant_id, "plugin card bindings unreadable; copies stay unmarked");
+            tracing::warn!(%error, app_id, "plugin card bindings unreadable; copies stay unmarked");
             return marked;
         }
     };
@@ -214,11 +214,11 @@ pub async fn mark_plugin_card_copies<S: PluginCardBindingSource + ?Sized>(
     if unbound.is_empty() {
         return marked;
     }
-    let rules = match source.entity_rules(tenant_id, now_ms).await {
+    let rules = match source.entity_rules(app_id, now_ms).await {
         Ok(Some(rules)) => rules,
         Ok(None) => return marked,
         Err(error) => {
-            tracing::warn!(%error, tenant_id, "plugin projection unreadable; copies stay unmarked");
+            tracing::warn!(%error, app_id, "plugin projection unreadable; copies stay unmarked");
             return marked;
         }
     };

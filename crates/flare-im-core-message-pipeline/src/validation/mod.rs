@@ -20,7 +20,7 @@ use flare_im_server_runtime::error::Result;
 /// 校验上下文
 pub struct ValidationContext<'a> {
     pub ctx: &'a Ctx,
-    pub tenant_id: &'a str,
+    pub app_id: &'a str,
     pub conversation_id: &'a str,
 }
 
@@ -508,7 +508,7 @@ mod plugin_state_tests {
     async fn check_as(ctx: &Ctx, event: &Event) -> bool {
         let context = ValidationContext {
             ctx,
-            tenant_id: "app-a",
+            app_id: "app-a",
             conversation_id: "2-group",
         };
         CompositeEventValidationStrategy::default_composite()
@@ -573,7 +573,7 @@ mod plugin_state_tests {
             ActorType::User,
             ActorType::Guest,
             ActorType::Service,
-            ActorType::TenantAdmin,
+            ActorType::AppAdmin,
             ActorType::Staff,
             ActorType::Unspecified,
         ] {

@@ -2,7 +2,7 @@
 //!
 //! 成功时 `RouteEventResponse.response_data` 可为空（业务仅通过 gRPC OK 表达）；不再解码 `OperationResponse`。
 //!
-//! 已认证连接的事件带网关为该连接用户签的 `x-flare-ctx`（与发消息同一把 Cell 键、同一个用户与租户）：
+//! 已认证连接的事件带网关为该连接用户签的 `x-flare-ctx`（与发消息同一把 Cell 键、同一个用户与应用）：
 //! Route 验签后原样转发给 Orchestrator，操作者由签名决定，而不是由元数据决定。网关没配签名私钥时只带
 //! 元数据（与此前相同）。
 
@@ -46,7 +46,7 @@ fn event_token(tx: &Ctx, signer: &SignedContextSigner) -> Result<String> {
             )
             .build_error()
         })?;
-    if tx.user_id() != Some(origin.user_id()) || tx.tenant_id() != Some(origin.tenant_id()) {
+    if tx.user_id() != Some(origin.user_id()) || tx.app_id() != Some(origin.app_id()) {
         return Err(ErrorBuilder::new(
             ServerErrorCode::PermissionDenied,
             "connection identity mismatch",
@@ -57,7 +57,7 @@ fn event_token(tx: &Ctx, signer: &SignedContextSigner) -> Result<String> {
         .sign(&SignedContextIdentity::new(
             SignedActorType::User,
             origin.user_id(),
-            origin.tenant_id(),
+            origin.app_id(),
             tx.request_id(),
         ))
         .map_err(|_| {
@@ -121,13 +121,13 @@ mod tests {
     fn connection(user: &str) -> Ctx {
         Arc::new(
             Context::with_request_id("req-1")
-                .with_tenant_id("tenant-a")
+                .with_app_id("app-a")
                 .with_user_id(user)
                 .with_actor(ActorContext::new(user).with_type(ActorType::User))
                 .insert_data(AuthenticatedConnectionOrigin::new(
                     "conn-1".into(),
                     "alice".into(),
-                    "tenant-a".into(),
+                    "app-a".into(),
                 )),
         )
     }
@@ -158,11 +158,11 @@ mod tests {
             .unwrap();
         assert_eq!(claims.actor_type, SignedActorType::User);
         assert_eq!(claims.actor_id, "alice");
-        assert_eq!(claims.tenant_id, "tenant-a");
+        assert_eq!(claims.app_id, "app-a");
         // A context that disagrees with the connection is refused, not signed.
         assert!(event_token(&connection("bob"), &signer).is_err());
         // Without an authenticated connection the event is refused.
-        let bare: Ctx = Arc::new(Context::with_request_id("req-1").with_tenant_id("tenant-a"));
+        let bare: Ctx = Arc::new(Context::with_request_id("req-1").with_app_id("app-a"));
         assert!(event_token(&bare, &signer).is_err());
     }
 }

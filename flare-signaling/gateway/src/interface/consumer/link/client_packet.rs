@@ -43,9 +43,9 @@ impl TryFrom<DataPacket> for ClientPacket {
             Some(DataPayload::SyncResponse(_)) => {
                 Err(format_error("uplink DataPacket must not use sync_response"))
             }
-            // Tenant notices only travel downlink, from Core's notice channel.
-            Some(DataPayload::TenantNotice(_)) => {
-                Err(format_error("uplink DataPacket must not use tenant_notice"))
+            // App notices only travel downlink, from Core's notice channel.
+            Some(DataPayload::AppNotice(_)) => {
+                Err(format_error("uplink DataPacket must not use app_notice"))
             }
             None => Err(format_error("DataPacket.payload is required")),
         }

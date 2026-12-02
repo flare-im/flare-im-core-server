@@ -73,11 +73,11 @@ struct Directory(Arc<ServiceDirectory>);
 
 #[tonic::async_trait]
 impl flare_im_plugin_host::service::ServiceDirectory for Directory {
-    async fn snapshot(&self, tenant: &str) -> Result<Arc<PluginRuntimeSnapshot>, Status> {
-        self.0.snapshot(tenant).await
+    async fn snapshot(&self, app: &str) -> Result<Arc<PluginRuntimeSnapshot>, Status> {
+        self.0.snapshot(app).await
     }
-    async fn check_policy(&self, tenant: &str, operation: &str) -> Result<(), Status> {
-        self.0.check_policy(tenant, operation).await
+    async fn check_policy(&self, app: &str, operation: &str) -> Result<(), Status> {
+        self.0.check_policy(app, operation).await
     }
     async fn reserve_service(
         &self,

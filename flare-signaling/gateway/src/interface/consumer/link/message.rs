@@ -235,13 +235,13 @@ impl LongConnectionHandler {
                 .connection_handler
                 .build_request_ctx(connection_id)
                 .await
-            && let Some(tenant_id) = ctx.tenant_id().filter(|tenant| {
-                flare_im_core_contracts::domain::tenant::is_valid_tenant_id(tenant)
-                    && flare_im_core_contracts::tenant::normalize_tenant_id(tenant) == *tenant
+            && let Some(app_id) = ctx.app_id().filter(|app| {
+                flare_im_core_contracts::domain::app::is_valid_app_id(app)
+                    && flare_im_core_contracts::app::normalize_app_id(app) == *app
             })
         {
             self.connection_handler.conversation_subscriptions().join(
-                tenant_id,
+                app_id,
                 conversation_id,
                 connection_id,
             );

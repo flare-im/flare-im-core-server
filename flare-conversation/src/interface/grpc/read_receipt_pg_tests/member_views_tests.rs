@@ -149,9 +149,9 @@ pub(super) async fn row_state(pool: &PgPool, cid: &str, user: &str) -> (i64, i64
         "SELECT COALESCE(last_read_seq, 0), COALESCE(last_sync_seq, 0), \
          COALESCE(unread_count, 0), COALESCE(is_deleted, false) \
          FROM conversation_participants \
-         WHERE tenant_id = $1 AND conversation_id = $2 AND user_id = $3",
+         WHERE app_id = $1 AND conversation_id = $2 AND user_id = $3",
     )
-    .bind(TENANT)
+    .bind(APP)
     .bind(cid)
     .bind(user)
     .fetch_one(pool)
@@ -167,7 +167,7 @@ pub(super) async fn send(
     id: &str,
     seq: i64,
 ) {
-    let system = Context::with_request_id("req-send").with_tenant_id(TENANT);
+    let system = Context::with_request_id("req-send").with_app_id(APP);
     message(pool, cid, id, seq, "alice", SENT).await;
     repo.apply_message_event(&system, cid, "alice", seq, SENT)
         .await
@@ -234,7 +234,7 @@ pub(super) async fn hiding_a_conversation_is_not_reading_it() {
 
     // The chat comes back to Bob's list: what he cleared does not count as unread again, and his
     // own list shows it as read up to where he cleared it.
-    let system = Context::with_request_id("req-readd").with_tenant_id(TENANT);
+    let system = Context::with_request_id("req-readd").with_app_id(APP);
     repo.manage_participants(
         &system,
         &single,
@@ -273,9 +273,9 @@ pub(super) async fn hiding_a_conversation_is_not_reading_it() {
         send(&pool, &repo, &single, &format!("s{seq}"), seq).await;
     }
     assert_eq!(unread_of(&pool, &repo, &single, "bob").await, (3, 3));
-    sqlx::query("UPDATE messages SET status = $1 WHERE tenant_id = $2 AND server_id = 's6'")
+    sqlx::query("UPDATE messages SET status = $1 WHERE app_id = $2 AND server_id = 's6'")
         .bind(RECALLED)
-        .bind(TENANT)
+        .bind(APP)
         .execute(&pool)
         .await
         .unwrap();

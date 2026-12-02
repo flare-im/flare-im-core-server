@@ -72,7 +72,7 @@ The JWT you issue needs these claims:
 | `sub` | User ID (Flare uses it as the message sender) | yes |
 | `iss` | Issuer; must match the gateway config | yes |
 | `exp` | Expiry | yes |
-| `tenant_id` | Tenant; use `"0"` if single-tenant | yes |
+| `app_id` | App; use `"0"` if single-app | yes |
 | `device_id` | Device identifier, for multi-device | no |
 
 **That's all.** You do not need to sync user profiles into Flare — display names and
@@ -103,7 +103,7 @@ You return (note the field is `active`, not `valid`):
 {
   "active": true,
   "user_id": "u_123",
-  "tenant_id": "0",
+  "app_id": "0",
   "device_id": "optional",
   "expires_at": 1785999999,
   "scopes": [],
@@ -118,7 +118,7 @@ for keeping validation entirely on your side.
 ### Route C: your identity service signs with per-application Ed25519 keys, Flare verifies locally
 
 Best for a business system with its own identity service and one key set per application
-(tenant). This is the default for business deployments: no call leaves Core when a user
+(app). This is the default for business deployments: no call leaves Core when a user
 connects. Hand Core each application's public keys, inline or as a file it re-reads every few
 seconds (rotation needs no restart), on the signaling gateway and the API gateway:
 
@@ -133,15 +133,15 @@ export FLARE_CORE_APPLICATION_TOKEN_KEYS_FILE=/run/flare/application-token-keys.
   "audience": "<the aud of connect tokens>",
   "token_use": "<optional: required value of the token_use claim>",
   "applications": {
-    "<tenant_id>": { "keys": [ { "kty": "OKP", "crv": "Ed25519", "kid": "<kid>", "x": "<base64url public key>" } ] }
+    "<app_id>": { "keys": [ { "kty": "OKP", "crv": "Ed25519", "kid": "<kid>", "x": "<base64url public key>" } ] }
   }
 }
 ```
 
 A token is accepted when its header is `alg: EdDSA` with a `kid` (no `jku`, `jwk`, `x5u`,
-`crit`), its `tenant_id` claim names an application whose key set holds that `kid`, the
+`crit`), its `app_id` claim names an application whose key set holds that `kid`, the
 signature verifies, and `iss`, `aud`, `token_use` (when configured), `sub` and `exp` hold.
-Claims Core reads: `sub` (user), `tenant_id`, `exp`, optional `iat`, `device_id`, `app_id` and
+Claims Core reads: `sub` (user), `app_id`, `exp`, optional `iat`, `device_id`, `app_id` and
 `sid`. A `sid` (UUID) binds the connection to an identity session that
 `AuthRevocationService.RevokeIdentitySessions` revokes: Core kicks its connections and refuses
 that session at admission afterwards, so revocation needs no callback either. Tokens these keys
@@ -230,75 +230,75 @@ docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.nats.yml up
 Services are stateless — scale horizontally by adding replicas; session routing goes
 through Consul discovery.
 
-### Tenants
+### Apps
 
-Every identity, conversation and message carries a `tenant_id` (default `"0"`; `""` and
-`"default"` normalize to it). The core is **not** the source of truth for tenants — a
+Every identity, conversation and message carries a `app_id` (default `"0"`; `""` and
+`"default"` normalize to it). The core is **not** the source of truth for apps — a
 control plane (or your own admin system) is. The core only holds a **projection** and
 enforces three things from it.
 
 **Projection protocol.** The capability service implements
-`flare.control.v1.TenantProjectionService` (`flare-im-protocol-grpc/proto/control_plane.proto`):
+`flare.control.v1.AppProjectionService` (`flare-im-protocol-grpc/proto/control_plane.proto`):
 
 | RPC | Core behaviour |
 |---|---|
-| `UpsertTenant(TenantProjectionUpsert)` | Writes the `tenants` row **only if `version` is greater than the stored one**; returns `ProjectionAck{accepted, current_version}`. Same or older versions are ignored, not errors. `im_tenant_id` must match `^[0-9A-Za-z_-]{1,32}$`; `version` must be `>= 1`. |
-| `GetVersions(GetVersionsRequest)` | Reconciliation: the `tenant_version` the core holds per tenant (`features_version` is always `0`). |
-| `UpsertFeatureFlags` | `UNIMPLEMENTED` — the core has capability switches (`CapabilityService.SetTenantCapabilitySwitch`), not product feature flags. |
+| `UpsertApp(AppProjectionUpsert)` | Writes the `apps` row **only if `version` is greater than the stored one**; returns `ProjectionAck{accepted, current_version}`. Same or older versions are ignored, not errors. `app_id` must match `^[0-9A-Za-z_-]{1,32}$`; `version` must be `>= 1`. |
+| `GetVersions(GetVersionsRequest)` | Reconciliation: the `app_version` the core holds per app (`features_version` is always `0`). |
+| `UpsertFeatureFlags` | `UNIMPLEMENTED` — the core has capability switches (`CapabilityService.SetAppCapabilitySwitch`), not product feature flags. |
 
-The initial model (`initial/seeds.sql`) seeds no tenant: every tenant, including a
-single-tenant deployment's, becomes usable only after its projection is pushed.
+The initial model (`initial/seeds.sql`) seeds no app: every app, including a
+single-app deployment's, becomes usable only after its projection is pushed.
 
 **Admission policy.** The signaling gateway checks the projection *after* the token is
 valid:
 
-- `suspended` / `deleting` → the connection is rejected with `TENANT_UNAVAILABLE`, whatever
+- `suspended` / `deleting` → the connection is rejected with `APP_UNAVAILABLE`, whatever
   the policy: before closing, the gateway sends an `ERROR` system frame (pre-negotiation
-  JSON, like `CONNECT_ACK`) whose message is `TENANT_UNAVAILABLE`.
+  JSON, like `CONNECT_ACK`) whose message is `APP_UNAVAILABLE`.
 - Right after a suspension the gateway's cached status can still be `active` while the
   Online service already refuses to register the session. The client then gets
   `CONNECT_ACK` followed by a `KICKED` system frame (negotiated encoding) whose message and
-  metadata `reason` are `TENANT_UNAVAILABLE`, and the connection is closed. Treat it like
+  metadata `reason` are `APP_UNAVAILABLE`, and the connection is closed. Treat it like
   the pre-ACK rejection: do not reconnect in a loop.
-- No projection for the tenant (or the projection database is unreachable) →
-  `FLARE_CORE_ACCESS_GATEWAY_TENANT_POLICY` (or `services.access_gateway.tenant_policy`) decides:
+- No projection for the app (or the projection database is unreachable) →
+  `FLARE_CORE_ACCESS_GATEWAY_APP_POLICY` (or `services.access_gateway.app_policy`) decides:
   `lenient` (default) admits, `strict` rejects. Use `strict` in production and `lenient`
-  for single-tenant / development setups. `strict` refuses to start without a projection
+  for single-app / development setups. `strict` refuses to start without a projection
   database.
-- Under `strict`, an unreachable projection database is not a verdict on the tenant: the
+- Under `strict`, an unreachable projection database is not a verdict on the app: the
   rejection is transient. The `ERROR` frame before the close carries `SERVICE_UNAVAILABLE`
-  as both the message and the metadata `code`, never `TENANT_UNAVAILABLE`. Reconnect with
+  as both the message and the metadata `code`, never `APP_UNAVAILABLE`. Reconnect with
   backoff. Message sends rejected by message-ingest for the same reason fail with
   `SERVICE_UNAVAILABLE` (HTTP 503 from the API gateway) and can be retried.
 - If the Online service cannot read the projection while registering the session (for
   example during a brief database outage), it refuses the session under either policy, but
   as a transient failure: the `KICKED` frame after `CONNECT_ACK` carries
-  `SERVICE_UNAVAILABLE`, never `TENANT_UNAVAILABLE`. Reconnect with backoff as after any
+  `SERVICE_UNAVAILABLE`, never `APP_UNAVAILABLE`. Reconnect with backoff as after any
   other disconnect.
 - The projection database is `services.access_gateway.postgres` (profile
-  `[postgres.tenant_runtime]` in `config/base.toml`) or
-  `FLARE_CORE_ACCESS_GATEWAY_TENANT_RUNTIME_POSTGRES_URL`. Without it the gateway does not enforce
-  tenant status at all.
+  `[postgres.app_runtime]` in `config/base.toml`) or
+  `FLARE_CORE_ACCESS_GATEWAY_APP_RUNTIME_POSTGRES_URL`. Without it the gateway does not enforce
+  app status at all.
 
 Gateways, ingest and sync read the projection through a process-local cache: at most one
-database read per tenant per second, bounded to 1024 tenants; unknown tenants and failed
+database read per app per second, bounded to 1024 apps; unknown apps and failed
 reads are cached for the same interval.
 
-**Quota keys.** `TenantQuota.core` is the only part of the quota the core enforces; `0`
-means "not limited by the tenant, fall back to the global config":
+**Quota keys.** `AppQuota.core` is the only part of the quota the core enforces; `0`
+means "not limited by the app, fall back to the global config":
 
 | Key | Enforced by | Falls back to |
 |---|---|---|
-| `core.send_qps` | message-ingest `SendRateLimiter` (tenant scope) | `services.message_ingest.send_rate_limit_tenant_per_second` |
-| `core.sync_pull_qps` | signaling-gateway `SyncPullLimiter` (tenant scope) | `services.access_gateway.sync_pull_tenant_requests_per_second` |
+| `core.send_qps` | message-ingest `SendRateLimiter` (app scope) | `services.message_ingest.send_rate_limit_app_per_second` |
+| `core.sync_pull_qps` | signaling-gateway `SyncPullLimiter` (app scope) | `services.access_gateway.sync_pull_app_requests_per_second` |
 | `core.max_online_devices_per_user` | stored in the projection; not enforced by the core yet | — |
 
 `max_users`, `max_groups` and `max_group_members` are stored verbatim for the business
 layer and are not enforced by the core.
 
-**Suspending a tenant.** Push the projection with `status = SUSPENDED` (new connections
-are refused from the next cache refresh), then call `OnlineService.KickTenant{tenant_id,
-reason}`: the online service pages through `tenant:sessions:{tenant}` in Redis, removes
+**Suspending an app.** Push the projection with `status = SUSPENDED` (new connections
+are refused from the next cache refresh), then call `OnlineService.KickApp{app_id,
+reason}`: the online service pages through `app:sessions:{app}` in Redis, removes
 every session and publishes each user id on the gateways' revoke channel
 (`{redis.token_store.namespace}:kick`) so open sockets are closed. The response carries
 the number of `(user, device)` pairs kicked.
@@ -341,18 +341,18 @@ business service, event or conversation type. The deployment states the business
 
 | Setting | What it grants |
 |---|---|
-| `FLARE_CORE_TRUSTED_INTEGRATION_PRINCIPALS` | Comma-separated signed `Service` actors trusted to operate on any message of their tenant for a user (recall, edit, delete), purge a conversation's history, revoke a user's identity sessions, send system messages and notifications without the user PreSend, create conversations by `external_key`, notify user inboxes and send realtime wake-ups (table below). Empty (default): none. |
+| `FLARE_CORE_TRUSTED_INTEGRATION_PRINCIPALS` | Comma-separated signed `Service` actors trusted to operate on any message of their app for a user (recall, edit, delete), purge a conversation's history, revoke a user's identity sessions, send system messages and notifications without the user PreSend, create conversations by `external_key`, notify user inboxes and send realtime wake-ups (table below). Empty (default): none. |
 | `FLARE_CORE_EXTERNAL_ROSTER_BUSINESS_TYPES` | Comma-separated conversation `business_type`s whose rosters the business system manages; their identity views are disclosed only as `FLARE_CORE_CONVERSATION_ROSTER_POLICY_GRPC_URL` allows. Empty (default): none. |
 | `FLARE_CORE_MESSAGE_INGEST_HOOKS_CONFIG` | Path of the business system's own Hook registration file. Core ships only the empty `hooks.core.toml`. |
 | `FLARE_CORE_APPLICATION_TOKEN_KEYS` / `FLARE_CORE_APPLICATION_TOKEN_KEYS_FILE` | Per-application Ed25519 public keys that verify end-user tokens locally (Route C in section 1). Unset: not used. |
 
 Every entry point below takes a Cell-signed `Service` context (`x-flare-ctx`) whose actor is
-listed in `FLARE_CORE_TRUSTED_INTEGRATION_PRINCIPALS`; the tenant comes from the signature only,
+listed in `FLARE_CORE_TRUSTED_INTEGRATION_PRINCIPALS`; the app comes from the signature only,
 never from the body or caller metadata.
 
 | Need | Call | Rules |
 |---|---|---|
-| Create or get a conversation by business key | `flare.conversation.v1.ConversationManageService.CreateConversation` with `external_key` | GROUP, SYSTEM or CUSTOMER only; at most 128 printable bytes. One key, one conversation of the tenant: the first call creates it, later calls return it and add any missing participants. The id is the type's CID derivation of the key (a group's is `generate_group_conversation_id(key)` and its `channel_id` is the key). Not combinable with `attributes["conversation_id"]`. Without `external_key` the call keeps its old rules. |
+| Create or get a conversation by business key | `flare.conversation.v1.ConversationManageService.CreateConversation` with `external_key` | GROUP, SYSTEM or CUSTOMER only; at most 128 printable bytes. One key, one conversation of the app: the first call creates it, later calls return it and add any missing participants. The id is the type's CID derivation of the key (a group's is `generate_group_conversation_id(key)` and its `channel_id` is the key). Not combinable with `attributes["conversation_id"]`. Without `external_key` the call keeps its old rules. |
 | Notice to users who have no conversation | `flare.message.v1.NotificationService.SendNotification` (Message Ingest) | 1..=1000 `user_ids`; one Notification per recipient to `inbox:<user_id>`, sent by `sender_id` (default: the signed actor). Delivered online and to offline push by `show_badge` / `play_sound`; it takes no conversation seq, never enters the conversation list and is not kept for sync (`persistent` and `show_in_list` are forced off). `idempotency_key` folds a retry into the first message per inbox. The answer lists each recipient's `message_id` or error. |
 | Stored fact in a conversation | `flare.message.v1.MessageSendService.SendSystemMessage` | `message.source = SYSTEM`, `message_type = SYSTEM`, a non-empty `sender_id`; no user PreSend. |
 | Realtime wake-up | `flare.capability.v1.RealtimeService.Deliver` (Capability) | `users` (1..=1000 unique ids) or `conversation_id` (its active members, at most 1000; more is `FAILED_PRECONDITION`). `namespace` and `packet_type` are lowercase `[a-z][a-z0-9._-]*`, at most 64 bytes, `flare.` is reserved; `payload` is opaque, at most 6 KiB; `ttl_ms` 1..=120000. Clients receive `DataPacket.capability` with `capability_id = namespace`, `correlation_id` and `attributes["delivery_id"]` the returned `delivery_id`, and `attributes["conversation_id"]` for a conversation audience. Online only, never stored, at most once. Capability needs `FLARE_CORE_PLUGIN_REALTIME_PUSH_URL`, `FLARE_CORE_PLUGIN_RESOURCE_CONVERSATION_URL` and the Cell keys; without them the call answers `UNAVAILABLE`. |

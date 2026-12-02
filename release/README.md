@@ -328,13 +328,13 @@ postgres 容器只建空库，不建表，也不再每次启动跑补丁。首�
 ./scripts/smoke.sh
 ```
 
-`smoke.sh` 调用 `smoke_message_flow.sh`，只走对外 Edge 与 Core 自己的接口：用绑定隔离 `e2e-` 租户的应用凭据经 Core 签发两个一次性用户的接入令牌，再经 Core HTTP API 发送一条单聊消息，并验证：
+`smoke.sh` 调用 `smoke_message_flow.sh`，只走对外 Edge 与 Core 自己的接口：用绑定隔离 `e2e-` 应用的应用凭据经 Core 签发两个一次性用户的接入令牌，再经 Core HTTP API 发送一条单聊消息，并验证：
 
 - `/api/v1/messages/send` 返回成功及正的会话序号
 - 收发双方经 `/api/v1/conversations` 回读到该会话
 - PostgreSQL `messages` 有持久化记录，`message_write_ledger.write_state` 至少达到 `archive_persisted`（数据库容器内只读 SELECT）
 
-因此只需要 Edge 与 Core，不需要任何业务服务；api-gateway 要配好绑定该租户的应用凭据。所需变量见 `.env.example` 与 `./scripts/smoke_message_flow.sh --help`。
+因此只需要 Edge 与 Core，不需要任何业务服务；api-gateway 要配好绑定该应用的应用凭据。所需变量见 `.env.example` 与 `./scripts/smoke_message_flow.sh --help`。
 
 也可以启动后自动跑 smoke：
 

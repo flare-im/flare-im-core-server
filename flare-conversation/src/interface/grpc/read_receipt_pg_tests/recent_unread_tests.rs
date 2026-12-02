@@ -12,11 +12,11 @@ pub(super) async fn message_at(
     at_ms: i64,
 ) {
     sqlx::query(
-        "INSERT INTO messages (tenant_id, server_id, conversation_id, sender_id, seq, status, \
+        "INSERT INTO messages (app_id, server_id, conversation_id, sender_id, seq, status, \
          timestamp, created_at) VALUES ($1, $2, $3, $4, $5, 1, to_timestamp($6::double precision / 1000), \
          to_timestamp($6::double precision / 1000))",
     )
-    .bind(TENANT)
+    .bind(APP)
     .bind(id)
     .bind(cid)
     .bind(sender)
@@ -49,7 +49,7 @@ pub(super) async fn recent_unread(
 }
 
 /// 服务身份按用户读「有新未读消息的会话」：只回答在席的会话，最后一条未撤回消息须晚于 since、
-/// 不是本人发的，且本人仍有未读；从新到旧，条数封顶；租户取自上下文。
+/// 不是本人发的，且本人仍有未读；从新到旧，条数封顶；应用取自上下文。
 #[tokio::test]
 #[ignore = "requires FLARE_CORE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
 pub(super) async fn recent_unread_conversations_follow_the_conversation_list_unread() {
@@ -127,18 +127,18 @@ pub(super) async fn recent_unread_conversations_follow_the_conversation_list_unr
     .execute(&pool)
     .await
     .unwrap();
-    // 另一个租户里同一个用户标识、同一个会话标识，不能串进来。
+    // 另一个应用里同一个用户标识、同一个会话标识，不能串进来。
     sqlx::query(
-        "INSERT INTO conversations (tenant_id, conversation_id, conversation_type, display_name, \
-         lifecycle_state) VALUES ('tenant-b', $1, 2, $1, 'active')",
+        "INSERT INTO conversations (app_id, conversation_id, conversation_type, display_name, \
+         lifecycle_state) VALUES ('app-b', $1, 2, $1, 'active')",
     )
     .bind(&fresh)
     .execute(&pool)
     .await
     .unwrap();
     sqlx::query(
-        "INSERT INTO conversation_participants (tenant_id, conversation_id, user_id) \
-         VALUES ('tenant-b', $1, 'alice')",
+        "INSERT INTO conversation_participants (app_id, conversation_id, user_id) \
+         VALUES ('app-b', $1, 'alice')",
     )
     .bind(&fresh)
     .execute(&pool)
@@ -151,7 +151,7 @@ pub(super) async fn recent_unread_conversations_follow_the_conversation_list_unr
     ));
     let handler = handler(repo);
     let push_server = Context::with_request_id("req-recent-unread")
-        .with_tenant_id(TENANT)
+        .with_app_id(APP)
         .with_actor(ActorContext::new("flare-push-server").with_type(ActorType::Service));
 
     let found = recent_unread(&handler, &push_server, "alice", SINCE, 0)
@@ -189,18 +189,18 @@ pub(super) async fn recent_unread_conversations_follow_the_conversation_list_unr
             .unwrap()
             .is_empty()
     );
-    // 从没参与任何会话的人、另一个租户里的同名用户：没有结果。
+    // 从没参与任何会话的人、另一个应用里的同名用户：没有结果。
     assert!(
         recent_unread(&handler, &push_server, "nobody", SINCE, 0)
             .await
             .unwrap()
             .is_empty()
     );
-    let other_tenant = Context::with_request_id("req-recent-unread")
-        .with_tenant_id("tenant-b")
+    let other_app = Context::with_request_id("req-recent-unread")
+        .with_app_id("app-b")
         .with_actor(ActorContext::new("flare-push-server").with_type(ActorType::Service));
     assert!(
-        recent_unread(&handler, &other_tenant, "alice", SINCE, 0)
+        recent_unread(&handler, &other_app, "alice", SINCE, 0)
             .await
             .unwrap()
             .is_empty()

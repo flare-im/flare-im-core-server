@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 /// ACK状态信息
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AckRecord {
-    pub tenant_id: String,
+    pub app_id: String,
     /// 消息ID
     pub message_id: String,
     /// 用户ID
@@ -80,7 +80,7 @@ impl RedisAckStore {
     /// 存储ACK状态
     pub async fn store_ack_status(&self, ack_info: &AckRecord) -> RedisResult<()> {
         let mut conn = self.client.get_multiplexed_async_connection().await?;
-        let key = self.format_key(&ack_info.tenant_id, &ack_info.message_id, &ack_info.user_id)?;
+        let key = self.format_key(&ack_info.app_id, &ack_info.message_id, &ack_info.user_id)?;
         let value = serde_json::to_string(ack_info).map_err(|e| {
             RedisError::from((
                 redis::ErrorKind::TypeError,
@@ -103,12 +103,12 @@ impl RedisAckStore {
     /// 获取ACK状态
     pub async fn get_ack_status(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         message_id: &str,
         user_id: &str,
     ) -> RedisResult<Option<AckRecord>> {
         let mut conn = self.client.get_multiplexed_async_connection().await?;
-        let key = self.format_key(tenant_id, message_id, user_id)?;
+        let key = self.format_key(app_id, message_id, user_id)?;
         let value: Option<String> = conn.get(&key).await?;
 
         match value {
@@ -120,10 +120,10 @@ impl RedisAckStore {
                         e.to_string(),
                     ))
                 })?;
-                if ack_info.tenant_id != tenant_id {
+                if ack_info.app_id != app_id {
                     return Err(RedisError::from((
                         redis::ErrorKind::TypeError,
-                        "ACK tenant mismatch",
+                        "ACK app mismatch",
                     )));
                 }
                 Ok(Some(ack_info))
@@ -139,7 +139,7 @@ impl RedisAckStore {
 
         for ack_info in ack_infos {
             let key =
-                self.format_key(&ack_info.tenant_id, &ack_info.message_id, &ack_info.user_id)?;
+                self.format_key(&ack_info.app_id, &ack_info.message_id, &ack_info.user_id)?;
             let value = serde_json::to_string(ack_info).map_err(|e| {
                 RedisError::from((
                     redis::ErrorKind::TypeError,
@@ -165,12 +165,12 @@ impl RedisAckStore {
     /// 删除ACK状态
     pub async fn delete_ack_status(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         message_id: &str,
         user_id: &str,
     ) -> RedisResult<()> {
         let mut conn = self.client.get_multiplexed_async_connection().await?;
-        let key = self.format_key(tenant_id, message_id, user_id)?;
+        let key = self.format_key(app_id, message_id, user_id)?;
         let _: () = conn.del(&key).await?;
         Ok(())
     }
@@ -178,34 +178,34 @@ impl RedisAckStore {
     /// 检查ACK是否存在
     pub async fn exists_ack(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         message_id: &str,
         user_id: &str,
     ) -> RedisResult<bool> {
         let mut conn = self.client.get_multiplexed_async_connection().await?;
-        let key = self.format_key(tenant_id, message_id, user_id)?;
+        let key = self.format_key(app_id, message_id, user_id)?;
         let exists: bool = conn.exists(&key).await?;
         Ok(exists)
     }
 
     /// 格式化Redis键
-    pub(crate) fn validate_tenant(tenant_id: &str) -> RedisResult<()> {
-        if flare_im_core_contracts::domain::tenant::is_valid_tenant_id(tenant_id)
-            && flare_im_core_contracts::tenant::normalize_tenant_id(tenant_id) == tenant_id
+    pub(crate) fn validate_app(app_id: &str) -> RedisResult<()> {
+        if flare_im_core_contracts::domain::app::is_valid_app_id(app_id)
+            && flare_im_core_contracts::app::normalize_app_id(app_id) == app_id
         {
             Ok(())
         } else {
             Err(RedisError::from((
                 redis::ErrorKind::TypeError,
-                "canonical ACK tenant required",
+                "canonical ACK app required",
             )))
         }
     }
 
-    fn format_key(&self, tenant_id: &str, message_id: &str, user_id: &str) -> RedisResult<String> {
-        Self::validate_tenant(tenant_id)?;
+    fn format_key(&self, app_id: &str, message_id: &str, user_id: &str) -> RedisResult<String> {
+        Self::validate_app(app_id)?;
         Ok(format!(
-            "ack:v2:{tenant_id}:{}:{message_id}:{user_id}",
+            "ack:v2:{app_id}:{}:{message_id}:{user_id}",
             message_id.len()
         ))
     }
@@ -349,19 +349,19 @@ mod tests {
     use tokio;
 
     #[test]
-    fn ack_keys_require_canonical_tenant_and_do_not_collide() {
+    fn ack_keys_require_canonical_app_and_do_not_collide() {
         let manager = RedisAckStore::new("redis://127.0.0.1:6379/0", 60).unwrap();
-        let tenant_a = manager
-            .format_key("tenant-a", "same-message", "same-user")
+        let app_a = manager
+            .format_key("app-a", "same-message", "same-user")
             .unwrap();
-        let tenant_b = manager
-            .format_key("tenant-b", "same-message", "same-user")
+        let app_b = manager
+            .format_key("app-b", "same-message", "same-user")
             .unwrap();
-        assert_eq!(tenant_a, "ack:v2:tenant-a:12:same-message:same-user");
-        assert_ne!(tenant_a, tenant_b);
+        assert_eq!(app_a, "ack:v2:app-a:12:same-message:same-user");
+        assert_ne!(app_a, app_b);
         assert_ne!(
-            manager.format_key("tenant-a", "a:b", "c").unwrap(),
-            manager.format_key("tenant-a", "a", "b:c").unwrap(),
+            manager.format_key("app-a", "a:b", "c").unwrap(),
+            manager.format_key("app-a", "a", "b:c").unwrap(),
         );
         assert!(manager.format_key("", "same-message", "same-user").is_err());
         assert!(
@@ -390,7 +390,7 @@ mod tests {
         let manager = RedisAckStore::new(&redis_url, 3600)?;
 
         let ack_info = AckRecord {
-            tenant_id: "tenant-a".to_string(),
+            app_id: "app-a".to_string(),
             message_id: "test_msg_1".to_string(),
             user_id: "user_1".to_string(),
             ack_type: Some(AckType::TransportAck),
@@ -404,7 +404,7 @@ mod tests {
 
         // 获取ACK状态
         let retrieved = manager
-            .get_ack_status("tenant-a", "test_msg_1", "user_1")
+            .get_ack_status("app-a", "test_msg_1", "user_1")
             .await?;
         assert!(retrieved.is_some());
         let retrieved = retrieved.unwrap();
@@ -414,18 +414,18 @@ mod tests {
 
         // 检查ACK是否存在
         let exists = manager
-            .exists_ack("tenant-a", "test_msg_1", "user_1")
+            .exists_ack("app-a", "test_msg_1", "user_1")
             .await?;
         assert!(exists);
 
         // 删除ACK状态
         manager
-            .delete_ack_status("tenant-a", "test_msg_1", "user_1")
+            .delete_ack_status("app-a", "test_msg_1", "user_1")
             .await?;
 
         // 确认已删除
         let exists = manager
-            .exists_ack("tenant-a", "test_msg_1", "user_1")
+            .exists_ack("app-a", "test_msg_1", "user_1")
             .await?;
         assert!(!exists);
 

@@ -17,16 +17,16 @@ pub(crate) fn normalize_message_pin_scope(scope: i32) -> i32 {
     }
 }
 
-/// 消息操作命令的租户只取调用上下文：缺租户即 `InvalidParameter`，不再按租户 "0" 构造命令
-/// （W12-T）。之后的 `handle_event` 也拒绝缺租户的上下文，这里在入口就拒绝。显式的 "0" 照常。
-pub(crate) fn tenant_from_ctx(ctx: &flare_im_server_runtime::context::Ctx) -> Result<String> {
-    ctx.tenant_id()
-        .filter(|tenant_id| !tenant_id.trim().is_empty())
+/// 消息操作命令的应用只取调用上下文：缺应用即 `InvalidParameter`，不再按应用 "0" 构造命令
+/// （W12-T）。之后的 `handle_event` 也拒绝缺应用的上下文，这里在入口就拒绝。显式的 "0" 照常。
+pub(crate) fn app_from_ctx(ctx: &flare_im_server_runtime::context::Ctx) -> Result<String> {
+    ctx.app_id()
+        .filter(|app_id| !app_id.trim().is_empty())
         .map(str::to_string)
         .ok_or_else(|| {
             flare_im_server_runtime::flare_err!(
                 flare_im_server_runtime::error::ErrorCode::InvalidParameter,
-                "tenant required for a message action"
+                "app required for a message action"
             )
         })
 }
@@ -47,8 +47,8 @@ pub struct MessageOperationCommand {
     pub operator_id: String,
     /// 操作时间戳
     pub timestamp: DateTime<Utc>,
-    /// 租户ID
-    pub tenant_id: String,
+    /// 应用ID
+    pub app_id: String,
     /// 会话ID
     pub conversation_id: String,
 }
@@ -150,7 +150,7 @@ impl DeleteScope {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ReadBurnMessageCommand {
-    pub tenant_id: String,
+    pub app_id: String,
     pub conversation_id: String,
     pub message_id: String,
     pub reader_id: String,
@@ -160,14 +160,14 @@ pub struct ReadBurnMessageCommand {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BurnDueMessagesCommand {
-    pub tenant_id: String,
+    pub app_id: String,
     pub now: i64,
     pub limit: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HardDeleteBurnedMessagesCommand {
-    pub tenant_id: String,
+    pub app_id: String,
     pub now: i64,
     pub limit: i64,
 }

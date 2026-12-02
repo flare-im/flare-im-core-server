@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use flare_im_core_contracts::Ctx;
-use flare_im_core_contracts::tenant::normalize_optional_tenant_id;
+use flare_im_core_contracts::app::normalize_optional_app_id;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError};
 use flare_proto::Message;
 use tracing::{debug, trace, warn};
@@ -252,7 +252,7 @@ where
     }
 
     /// Authorize before any message/head read. Conversation detail is the existing
-    /// tenant-scoped participant authorization boundary (including retained history
+    /// app-scoped participant authorization boundary (including retained history
     /// participants); Reader still owns its visible_from_seq/history predicates.
     /// Returns true only for the authenticated user's virtual ephemeral inbox.
     async fn authorize_conversation_sync_read(
@@ -261,7 +261,7 @@ where
         user_id: &str,
         conversation_id: &str,
     ) -> Result<bool, FlareError> {
-        snapshot_tenant(ctx)?;
+        snapshot_app(ctx)?;
         let authenticated_user = ctx
             .user_id()
             .filter(|user| !user.trim().is_empty())
@@ -932,12 +932,12 @@ fn valid_sync_conversation_id(conversation_id: &str) -> bool {
         )
 }
 
-/// 快照分页缓存按租户分键：缺租户时报错，不与租户 "0" 共用缓存（显式的 "0" 照常）。
-fn snapshot_tenant(ctx: &Ctx) -> Result<String, FlareError> {
-    normalize_optional_tenant_id(ctx.tenant_id()).ok_or_else(|| {
+/// 快照分页缓存按应用分键：缺应用时报错，不与应用 "0" 共用缓存（显式的 "0" 照常）。
+fn snapshot_app(ctx: &Ctx) -> Result<String, FlareError> {
+    normalize_optional_app_id(ctx.app_id()).ok_or_else(|| {
         ErrorBuilder::new(
             ErrorCode::InvalidParameter,
-            "tenant required for a sync snapshot",
+            "app required for a sync snapshot",
         )
         .build_error()
     })

@@ -283,7 +283,7 @@ pub fn create_public_router(clients: Arc<GrpcClients>) -> Router {
 
     let presence_router = presence_routes(&clients);
 
-    // Device API 路由：设备推送令牌。用户/租户只取自 IM 令牌，Push Proxy 客户端由启动层以
+    // Device API 路由：设备推送令牌。用户/应用只取自 IM 令牌，Push Proxy 客户端由启动层以
     // Extension 注入。
     let device_router = Router::new()
         .route(
@@ -312,7 +312,7 @@ pub fn create_public_router(clients: Arc<GrpcClients>) -> Router {
             post(push_token_handler::revoke_push_token)
                 .layer(axum::extract::DefaultBodyLimit::max(512)),
         )
-        // 推送到达回执：与设备推送令牌同一套鉴权（用户与租户只取自 IM 令牌）。
+        // 推送到达回执：与设备推送令牌同一套鉴权（用户与应用只取自 IM 令牌）。
         .route(
             "/api/v1/push/receipts",
             post(push_receipt_handler::report_push_receipts)

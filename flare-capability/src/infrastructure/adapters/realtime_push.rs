@@ -1,7 +1,7 @@
 //! `im.realtime.deliver` to Push Proxy `PushService.PushCapability`: the packet reaches every
 //! online connection of the recipients as `DataPacket.capability` (online only, never stored,
-//! never pushed offline). The call carries a Cell-signed service context of the delivery's tenant
-//! (actor [`CAPABILITY_SERVICE_ACTOR`]); Push keeps it to that tenant end to end.
+//! never pushed offline). The call carries a Cell-signed service context of the delivery's app
+//! (actor [`CAPABILITY_SERVICE_ACTOR`]); Push keeps it to that app end to end.
 use crate::domain::aggregate::capability::{CapabilityError, Result};
 use crate::domain::ports::realtime_delivery::{RealtimePacket, RealtimePacketDelivery};
 use crate::infrastructure::adapters::resource_access::CAPABILITY_SERVICE_ACTOR;
@@ -62,7 +62,7 @@ impl RealtimePacketDelivery for GrpcRealtimePush {
             .sign(&SignedContextIdentity::new(
                 SignedActorType::Service,
                 CAPABILITY_SERVICE_ACTOR,
-                &packet.tenant_id,
+                &packet.app_id,
                 &packet.request_id,
             ))
             .map_err(unavailable)?;
@@ -94,7 +94,7 @@ mod tests {
     #[test]
     fn the_packet_follows_the_wire_contract() {
         let packet = capability_packet(&RealtimePacket {
-            tenant_id: "app-a".into(),
+            app_id: "app-a".into(),
             request_id: "req-1".into(),
             plugin_id: "plugin.call".into(),
             conversation_id: "1-ab".into(),
@@ -123,7 +123,7 @@ mod tests {
     #[test]
     fn a_wake_up_to_users_names_no_conversation() {
         let packet = capability_packet(&RealtimePacket {
-            tenant_id: "app-a".into(),
+            app_id: "app-a".into(),
             request_id: "req-1".into(),
             plugin_id: "relation".into(),
             conversation_id: String::new(),

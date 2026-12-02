@@ -32,19 +32,19 @@ where
     }
     let write = ctx
         .repo
-        .upsert_message_plugin_state(ctx.ctx, ctx.tenant_id, ctx.conversation_id, state)
+        .upsert_message_plugin_state(ctx.ctx, ctx.app_id, ctx.conversation_id, state)
         .await
         .map_err(|e| map_infra_error(e, ErrorCode::DatabaseError, "Database operation failed"))?;
     match write {
         PluginStateWrite::Applied => {}
         PluginStateWrite::Unchanged => tracing::debug!(
-            tenant_id = %ctx.tenant_id,
+            app_id = %ctx.app_id,
             message_id = %state.server_msg_id,
             version = state.version,
             "plugin state is not newer than the stored one; kept"
         ),
         PluginStateWrite::Unbound => tracing::warn!(
-            tenant_id = %ctx.tenant_id,
+            app_id = %ctx.app_id,
             conversation_id = %ctx.conversation_id,
             message_id = %state.server_msg_id,
             plugin_id = %state.plugin_id,
@@ -82,12 +82,12 @@ mod tests {
         async fn upsert_message_plugin_state(
             &self,
             _ctx: &Ctx,
-            tenant_id: &str,
+            app_id: &str,
             conversation_id: &str,
             state: &PluginStatePayload,
         ) -> Result<PluginStateWrite> {
             self.0.writes.lock().unwrap().push((
-                tenant_id.into(),
+                app_id.into(),
                 conversation_id.into(),
                 state.version,
             ));
@@ -96,7 +96,7 @@ mod tests {
         async fn append_event(
             &self,
             _ctx: &Ctx,
-            _tenant_id: &str,
+            _app_id: &str,
             _message_id: &str,
             _event: &Event,
         ) -> Result<()> {
@@ -132,16 +132,16 @@ mod tests {
         let recorded = Arc::new(Recorded::default());
         let archive = Archive(recorded.clone(), write);
         let stream = Stream(recorded.clone());
-        let ctx: Ctx = Arc::new(Context::with_request_id("r").with_tenant_id("app-a"));
+        let ctx: Ctx = Arc::new(Context::with_request_id("r").with_app_id("app-a"));
         let event_ctx = EventContext {
             repo: &archive,
             stream: Some(&stream),
             ctx: &ctx,
-            tenant_id: "app-a",
+            app_id: "app-a",
             conversation_id: "2-group",
         };
         let event = Event {
-            tenant_id: "app-a".into(),
+            app_id: "app-a".into(),
             conversation_id: "2-group".into(),
             seq: 7,
             r#type: EventType::PluginState,

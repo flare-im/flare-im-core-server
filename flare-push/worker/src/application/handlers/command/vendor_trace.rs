@@ -126,7 +126,7 @@ impl VendorTrace {
             task.conversation_seq,
         );
         self.recorder
-            .record(&task.tenant_id, &task.user_id, &key, entry);
+            .record(&task.app_id, &task.user_id, &key, entry);
     }
 }
 

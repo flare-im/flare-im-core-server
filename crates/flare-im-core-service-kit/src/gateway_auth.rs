@@ -20,42 +20,40 @@ use flare_im_server_runtime_base::{
 };
 use tracing::{debug, warn};
 
-use crate::tenant_runtime::{TenantAccessPolicy, TenantLookup, TenantRuntimeCache};
+use crate::app_runtime::{AppAccessPolicy, AppLookup, AppRuntimeCache};
 
-pub const APP_ID_HEADER: &str = "x-app-id";
-
-/// Tenant gate shared by API authentication and token issuance. A configured
-/// projection always rejects suspended/deleting tenants; strict mode also
+/// App gate shared by API authentication and token issuance. A configured
+/// projection always rejects suspended/deleting apps; strict mode also
 /// rejects missing or unavailable projections.
 #[derive(Clone)]
-pub struct TenantRuntimeGuard {
-    cache: TenantRuntimeCache,
-    policy: TenantAccessPolicy,
+pub struct AppRuntimeGuard {
+    cache: AppRuntimeCache,
+    policy: AppAccessPolicy,
 }
 
-impl TenantRuntimeGuard {
-    pub fn new(cache: TenantRuntimeCache, policy: TenantAccessPolicy) -> Self {
+impl AppRuntimeGuard {
+    pub fn new(cache: AppRuntimeCache, policy: AppAccessPolicy) -> Self {
         Self { cache, policy }
     }
 
-    pub async fn admit(&self, tenant_id: Option<&str>) -> Result<(), AuthError> {
-        let tenant_id = tenant_id.map(str::trim).filter(|value| !value.is_empty());
-        if tenant_id == Some("*")
-            || (tenant_id.is_none() && self.policy == TenantAccessPolicy::Strict)
+    pub async fn admit(&self, app_id: Option<&str>) -> Result<(), AuthError> {
+        let app_id = app_id.map(str::trim).filter(|value| !value.is_empty());
+        if app_id == Some("*")
+            || (app_id.is_none() && self.policy == AppAccessPolicy::Strict)
         {
-            return Err(AuthError::Forbidden("tenant binding required".into()));
+            return Err(AuthError::Forbidden("app binding required".into()));
         }
-        let tenant_id = tenant_id.unwrap_or("0");
-        let lookup = self.cache.lookup(tenant_id).await;
+        let app_id = app_id.unwrap_or("0");
+        let lookup = self.cache.lookup(app_id).await;
         if lookup.admits_connection(self.policy) {
             return Ok(());
         }
         match lookup {
-            TenantLookup::Unavailable => Err(AuthError::ProviderUnavailable(
-                "tenant runtime projection unavailable".into(),
+            AppLookup::Unavailable => Err(AuthError::ProviderUnavailable(
+                "app runtime projection unavailable".into(),
             )),
-            TenantLookup::Known(_) | TenantLookup::Unknown => {
-                Err(AuthError::Forbidden("TENANT_UNAVAILABLE".into()))
+            AppLookup::Known(_) | AppLookup::Unknown => {
+                Err(AuthError::Forbidden("APP_UNAVAILABLE".into()))
             }
         }
     }
@@ -74,7 +72,7 @@ pub async fn authenticate_http_request(
             debug!(
                 gateway = gateway_name,
                 user_id = %principal.user_id,
-                tenant_id = ?principal.tenant_id,
+                app_id = ?principal.app_id,
                 device_id = ?principal.device_id,
                 app_id = ?principal.app_id,
                 "gateway token validated"
@@ -129,12 +127,11 @@ pub fn inject_principal(
     principal: &AuthenticatedPrincipal,
 ) -> Result<(), AuthError> {
     // Incoming identity headers are untrusted, including when a legacy token
-    // has no tenant/device binding. Remove them before inserting verified data.
+    // has no app/device binding. Remove them before inserting verified data.
     for name in [
         keys::USER_ID,
         keys::DEVICE_ID,
-        keys::TENANT_ID,
-        APP_ID_HEADER,
+        keys::APP_ID,
     ] {
         request.headers_mut().remove(name);
     }
@@ -142,11 +139,8 @@ pub fn inject_principal(
     if let Some(device_id) = principal.device_id.as_deref() {
         insert_optional_header(request.headers_mut(), keys::DEVICE_ID, device_id)?;
     }
-    if let Some(tenant_id) = principal.tenant_id.as_deref() {
-        insert_optional_header(request.headers_mut(), keys::TENANT_ID, tenant_id)?;
-    }
     if let Some(app_id) = principal.app_id.as_deref() {
-        insert_optional_header(request.headers_mut(), APP_ID_HEADER, app_id)?;
+        insert_optional_header(request.headers_mut(), keys::APP_ID, app_id)?;
     }
     Ok(())
 }
@@ -161,8 +155,8 @@ pub fn header_value(headers: &HeaderMap, name: &str) -> Option<String> {
 }
 
 /// Gateway auth failure envelope. A `Forbidden` whose detail is a typed error
-/// code (upper-case identifier such as `TENANT_UNAVAILABLE`) keeps it as the
-/// reason, so the tenant gate answers with the same code as `/ws`, kicks and
+/// code (upper-case identifier such as `APP_UNAVAILABLE`) keeps it as the
+/// reason, so the app gate answers with the same code as `/ws`, kicks and
 /// message ingest; free-text details stay out of the response. An expired token
 /// answers `TOKEN_EXPIRED` so clients renew and retry instead of giving up.
 pub fn auth_error_response(error: AuthError, gateway_name: &'static str) -> Response {
@@ -242,37 +236,37 @@ fn insert_optional_header(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tenant_runtime::{TenantRuntimeCacheOptions, TenantRuntimeSource};
+    use crate::app_runtime::{AppRuntimeCacheOptions, AppRuntimeSource};
     use axum::body::Body;
-    use flare_im_core_contracts::domain::tenant::{
-        TenantQuota, TenantRuntimeSnapshot, TenantStatus,
+    use flare_im_core_contracts::domain::app::{
+        AppQuota, AppRuntimeSnapshot, AppStatus,
     };
     use std::collections::HashMap;
 
-    struct TenantRows(HashMap<String, TenantStatus>);
+    struct AppRows(HashMap<String, AppStatus>);
 
     #[async_trait::async_trait]
-    impl TenantRuntimeSource for TenantRows {
-        async fn load(&self, tenant_id: &str) -> Result<Option<TenantRuntimeSnapshot>, String> {
-            Ok(self.0.get(tenant_id).map(|status| TenantRuntimeSnapshot {
-                tenant_id: tenant_id.to_string(),
+    impl AppRuntimeSource for AppRows {
+        async fn load(&self, app_id: &str) -> Result<Option<AppRuntimeSnapshot>, String> {
+            Ok(self.0.get(app_id).map(|status| AppRuntimeSnapshot {
+                app_id: app_id.to_string(),
                 status: *status,
-                quota: TenantQuota::default(),
+                quota: AppQuota::default(),
                 version: 1,
             }))
         }
     }
 
-    fn tenant_guard(policy: TenantAccessPolicy) -> TenantRuntimeGuard {
-        let cache = TenantRuntimeCache::with_source(
-            Arc::new(TenantRows(HashMap::from([
-                ("active".into(), TenantStatus::Active),
-                ("suspended".into(), TenantStatus::Suspended),
-                ("deleting".into(), TenantStatus::Deleting),
+    fn app_guard(policy: AppAccessPolicy) -> AppRuntimeGuard {
+        let cache = AppRuntimeCache::with_source(
+            Arc::new(AppRows(HashMap::from([
+                ("active".into(), AppStatus::Active),
+                ("suspended".into(), AppStatus::Suspended),
+                ("deleting".into(), AppStatus::Deleting),
             ]))),
-            TenantRuntimeCacheOptions::default(),
+            AppRuntimeCacheOptions::default(),
         );
-        TenantRuntimeGuard::new(cache, policy)
+        AppRuntimeGuard::new(cache, policy)
     }
 
     #[tokio::test]
@@ -327,9 +321,8 @@ mod tests {
         let mut request = Request::builder().body(Body::empty()).unwrap();
         let principal = AuthenticatedPrincipal {
             user_id: "user-a".to_string(),
-            tenant_id: Some("tenant-a".to_string()),
+            app_id: Some("app-a".to_string()),
             device_id: Some("device-a".to_string()),
-            app_id: Some("business-console".to_string()),
             expires_at: None,
             scopes: Vec::new(),
             metadata: Default::default(),
@@ -338,42 +331,35 @@ mod tests {
         inject_principal(&mut request, &principal).expect("headers");
 
         assert_eq!(request.headers().get(keys::USER_ID).unwrap(), "user-a");
-        assert_eq!(request.headers().get(keys::TENANT_ID).unwrap(), "tenant-a");
+        assert_eq!(request.headers().get(keys::APP_ID).unwrap(), "app-a");
         assert_eq!(request.headers().get(keys::DEVICE_ID).unwrap(), "device-a");
-        assert_eq!(
-            request.headers().get(APP_ID_HEADER).unwrap(),
-            "business-console"
-        );
     }
 
     #[test]
     fn unbound_principal_cannot_keep_spoofed_identity_headers() {
         let mut request = Request::builder()
-            .header(keys::TENANT_ID, "victim")
+            .header(keys::APP_ID, "victim")
             .header(keys::DEVICE_ID, "forged-device")
-            .header(APP_ID_HEADER, "forged-app")
             .body(Body::empty())
             .unwrap();
         let principal = AuthenticatedPrincipal {
             user_id: "user-a".into(),
-            tenant_id: None,
-            device_id: None,
             app_id: None,
+            device_id: None,
             expires_at: None,
             scopes: Vec::new(),
             metadata: Default::default(),
         };
         inject_principal(&mut request, &principal).unwrap();
-        assert!(request.headers().get(keys::TENANT_ID).is_none());
+        assert!(request.headers().get(keys::APP_ID).is_none());
         assert!(request.headers().get(keys::DEVICE_ID).is_none());
-        assert!(request.headers().get(APP_ID_HEADER).is_none());
         assert_eq!(request.headers().get(keys::USER_ID).unwrap(), "user-a");
     }
 
     #[tokio::test]
-    async fn tenant_guard_rejects_disabled_tenants_under_both_policies() {
-        for policy in [TenantAccessPolicy::Lenient, TenantAccessPolicy::Strict] {
-            let guard = tenant_guard(policy);
+    async fn app_guard_rejects_disabled_apps_under_both_policies() {
+        for policy in [AppAccessPolicy::Lenient, AppAccessPolicy::Strict] {
+            let guard = app_guard(policy);
             assert!(guard.admit(Some("active")).await.is_ok());
             assert!(matches!(
                 guard.admit(Some("suspended")).await,
@@ -399,29 +385,29 @@ mod tests {
         )
     }
 
-    /// The tenant gate answers 403 `TENANT_UNAVAILABLE` (the code `/ws`, kicks
+    /// The app gate answers 403 `APP_UNAVAILABLE` (the code `/ws`, kicks
     /// and message ingest use), not a bare `FORBIDDEN`; free-text details never
     /// become the reason.
     #[tokio::test]
-    async fn tenant_rejection_keeps_its_typed_reason() {
-        for policy in [TenantAccessPolicy::Lenient, TenantAccessPolicy::Strict] {
-            for tenant in ["suspended", "deleting"] {
-                let error = tenant_guard(policy).admit(Some(tenant)).await.unwrap_err();
+    async fn app_rejection_keeps_its_typed_reason() {
+        for policy in [AppAccessPolicy::Lenient, AppAccessPolicy::Strict] {
+            for app in ["suspended", "deleting"] {
+                let error = app_guard(policy).admit(Some(app)).await.unwrap_err();
                 assert_eq!(
                     response_reason(auth_error_response(error, "test")).await,
-                    (StatusCode::FORBIDDEN, "TENANT_UNAVAILABLE".to_string()),
-                    "{tenant}"
+                    (StatusCode::FORBIDDEN, "APP_UNAVAILABLE".to_string()),
+                    "{app}"
                 );
             }
         }
-        let unbound = tenant_guard(TenantAccessPolicy::Strict)
+        let unbound = app_guard(AppAccessPolicy::Strict)
             .admit(None)
             .await
             .unwrap_err();
         for error in [
             unbound,
-            AuthError::Forbidden("tenantId does not match app credential".into()),
-            AuthError::Forbidden("Tenant_x".into()),
+            AuthError::Forbidden("appId does not match app credential".into()),
+            AuthError::Forbidden("App_x".into()),
             AuthError::Forbidden(String::new()),
         ] {
             assert_eq!(
@@ -436,27 +422,27 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn tenant_guard_fail_closed_policy_applies_to_missing_projection() {
+    async fn app_guard_fail_closed_policy_applies_to_missing_projection() {
         assert!(
-            tenant_guard(TenantAccessPolicy::Lenient)
+            app_guard(AppAccessPolicy::Lenient)
                 .admit(Some("unknown"))
                 .await
                 .is_ok()
         );
         assert!(
-            tenant_guard(TenantAccessPolicy::Lenient)
+            app_guard(AppAccessPolicy::Lenient)
                 .admit(None)
                 .await
                 .is_ok()
         );
         assert!(
-            tenant_guard(TenantAccessPolicy::Strict)
+            app_guard(AppAccessPolicy::Strict)
                 .admit(Some("unknown"))
                 .await
                 .is_err()
         );
         assert!(
-            tenant_guard(TenantAccessPolicy::Strict)
+            app_guard(AppAccessPolicy::Strict)
                 .admit(None)
                 .await
                 .is_err()

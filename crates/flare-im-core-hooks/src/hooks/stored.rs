@@ -16,7 +16,7 @@ use super::types::HookSource;
 #[derive(Debug, Clone)]
 pub struct StoredHook {
     pub id: i64,
-    pub tenant_id: Option<String>,
+    pub app_id: Option<String>,
     pub name: String,
     pub description: Option<String>,
     pub order: i32,
@@ -62,7 +62,7 @@ fn non_empty(value: Option<String>) -> Option<String> {
 impl StoredHook {
     /// 这一行属于哪个范围。
     pub fn scope(&self) -> HookScope {
-        match non_empty(self.tenant_id.clone()) {
+        match non_empty(self.app_id.clone()) {
             Some(app) => HookScope::Application(app),
             None => HookScope::Platform,
         }
@@ -141,14 +141,14 @@ mod tests {
     fn row(transport: Value) -> StoredHook {
         StoredHook {
             id: 7,
-            tenant_id: Some("acme".into()),
+            app_id: Some("acme".into()),
             name: "audit".into(),
             description: None,
             order: 3,
             timeout_ms: 500,
             require_success: false,
             selector: json!({
-                "tenants": [],
+                "apps": [],
                 "conversation_types": ["single"],
                 "message_types": []
             }),
@@ -216,11 +216,11 @@ mod tests {
     }
 
     #[test]
-    fn a_row_without_a_tenant_is_a_platform_hook() {
+    fn a_row_without_a_app_is_a_platform_hook() {
         let mut hook = row(json!({"type": "webhook", "endpoint": "https://e"}));
         assert_eq!(hook.scope(), HookScope::Application("acme".into()));
         assert_eq!(hook.source(), HookSource::Application);
-        hook.tenant_id = None;
+        hook.app_id = None;
         assert_eq!(hook.scope(), HookScope::Platform);
         assert_eq!(hook.source(), HookSource::Platform);
     }

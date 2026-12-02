@@ -1,5 +1,5 @@
 use super::*;
-use crate::domain::aggregate::{require_owner, require_tenant};
+use crate::domain::aggregate::{require_owner, require_app};
 use flare_proto::common::{Message, MessageStatus, message_content::Content};
 
 impl MediaService {
@@ -95,7 +95,7 @@ impl MediaService {
             ));
         }
         self.usage
-            .media_egress(require_tenant(ctx)?, usage_bytes(metadata.file_size));
+            .media_egress(require_app(ctx)?, usage_bytes(metadata.file_size));
         Ok(PresignedUrl {
             url,
             cdn_url: String::new(),

@@ -1,6 +1,6 @@
 //! `PurgeConversationHistory` 逐 RPC 验签（REL-03 会话管理验签第 ② 步）：经 gRPC 处理器的入口，
 //! 只收部署信任的业务集成服务签名（`FLARE_CORE_TRUSTED_INTEGRATION_PRINCIPALS`），
-//! 租户取签名里的，没配验证器时 fail closed。
+//! 应用取签名里的，没配验证器时 fail closed。
 //!
 //! 请求故意带非法参数（负的 `before_epoch`）：通过验签的请求在领域层被参数校验拒绝
 //! （INVALID_ARGUMENT），不碰数据库；没通过的在验签处就被拒。数据库只用惰性连接池，不连。
@@ -120,7 +120,7 @@ fn sign(signer: &SignedContextSigner, actor_type: SignedActorType, actor: &str) 
         .sign(&SignedContextIdentity::new(
             actor_type,
             actor,
-            "tenant-a",
+            "app-a",
             "req-purge-signed",
         ))
         .unwrap()
@@ -135,7 +135,7 @@ fn request(token: Option<&str>) -> tonic::Request<PurgeConversationHistoryReques
         before_epoch: -1,
     });
     let metadata = request.metadata_mut();
-    metadata.insert("x-tenant-id", "tenant-a".parse().unwrap());
+    metadata.insert("x-app-id", "app-a".parse().unwrap());
     metadata.insert("x-request-id", "req-purge-signed".parse().unwrap());
     if let Some(token) = token {
         metadata.insert("x-flare-ctx", token.parse().unwrap());
@@ -151,7 +151,7 @@ async fn purge(handler: &ConversationGrpcHandler<Adapters>, token: Option<&str>)
         .code()
 }
 
-/// 无签名（只有调用方元数据）的清除被拒；以前它按元数据里的租户直接执行。
+/// 无签名（只有调用方元数据）的清除被拒；以前它按元数据里的应用直接执行。
 #[tokio::test]
 async fn an_unsigned_purge_is_rejected() {
     let (_, verifier) = keys(61);
@@ -224,7 +224,7 @@ async fn a_keyed_create_needs_the_integration_signature() {
         });
         request
             .metadata_mut()
-            .insert("x-tenant-id", "tenant-a".parse().unwrap());
+            .insert("x-app-id", "app-a".parse().unwrap());
         if let Some(token) = token {
             request
                 .metadata_mut()

@@ -1,4 +1,4 @@
-# Test fixture: one mandatory deployment PreSend hook reached through discovery, for every tenant
+# Test fixture: one mandatory deployment PreSend hook reached through discovery, for every app
 # and conversation type (the shape a business policy gate registers with).
 
 [[pre_send]]
@@ -11,7 +11,7 @@ timeout_ms = 1000
 require_success = true
 
 [pre_send.selector]
-# tenants omitted: every tenant.
+# apps omitted: every app.
 
 [pre_send.transport]
 type = "grpc"

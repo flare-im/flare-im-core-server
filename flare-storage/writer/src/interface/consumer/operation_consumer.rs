@@ -125,14 +125,14 @@ impl MessageHandler for MessageEventsHandler {
         }
         let ctx = context_from_mq_metadata(&merged_headers);
 
-        // 5. 转换为领域事件并补全上下文：租户只取消息头，取不到首投即进死信，不按租户 "0" 写。
+        // 5. 转换为领域事件并补全上下文：应用只取消息头，取不到首投即进死信，不按应用 "0" 写。
         let mut event = event_from_proto(proto_event);
         if let Err(reason) = enrich_operation_event_from_ctx(&mut event, &ctx) {
             tracing::error!(
                 envelope_id = %envelope.envelope_id,
                 conversation_id = %envelope.conversation_id,
                 reason,
-                "Rejecting operation event without a tenant header"
+                "Rejecting operation event without an app header"
             );
             return Err(ConsumerError::DeadLetter(reason.to_string()));
         }
@@ -230,7 +230,7 @@ mod tests {
     fn conflicts_go_straight_to_the_dead_letter_queue_and_other_failures_are_retried() {
         let conflict = operation_failure(flare_err!(
             ErrorCode::HttpConflict,
-            "operation event conflict tenant_id=t conversation_id=c seq=1 existing_type=8"
+            "operation event conflict app_id=t conversation_id=c seq=1 existing_type=8"
         ));
         assert!(
             matches!(conflict, ConsumerError::DeadLetter(_)),

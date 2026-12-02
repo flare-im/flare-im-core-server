@@ -2,8 +2,8 @@
 //!
 //! 键名与取值是两边共用的存储格式（Online 一侧见 `flare-signaling/online` 的会话仓储）：
 //!
-//! - `push:dev:active:{tenant}:{user}:{device}`：设备最近一次以前台状态登录或上报的时刻（毫秒）。
-//! - `push:dev:badge:{tenant}:{user}:{device}`：`{未读总数}:{时刻}`，设备最近一次上报非前台
+//! - `push:dev:active:{app}:{user}:{device}`：设备最近一次以前台状态登录或上报的时刻（毫秒）。
+//! - `push:dev:badge:{app}:{user}:{device}`：`{未读总数}:{时刻}`，设备最近一次上报非前台
 //!   状态时带的角标基线。
 //!
 //! 一次路由只读一回：这一批候选设备的两个键放进一条 MGET。
@@ -34,8 +34,8 @@ fn unavailable(reason: impl Into<String>) -> FlareError {
     )
 }
 
-fn signal_key(prefix: &str, tenant_id: &str, user_id: &str, device_id: &str) -> String {
-    format!("{prefix}:{tenant_id}:{user_id}:{device_id}")
+fn signal_key(prefix: &str, app_id: &str, user_id: &str, device_id: &str) -> String {
+    format!("{prefix}:{app_id}:{user_id}:{device_id}")
 }
 
 fn parse_active(value: Option<&str>) -> i64 {
@@ -74,7 +74,7 @@ impl DeviceSignalRepository for RedisDeviceSignals {
     async fn device_signals(
         &self,
         _ctx: &Ctx,
-        tenant_id: &str,
+        app_id: &str,
         devices: &[(String, String)],
     ) -> Result<HashMap<(String, String), DeviceSignals>, FlareError> {
         let mut out = HashMap::with_capacity(devices.len());
@@ -82,8 +82,8 @@ impl DeviceSignalRepository for RedisDeviceSignals {
         for batch in devices.chunks(SIGNAL_READ_BATCH) {
             let mut cmd = redis::cmd("MGET");
             for (user_id, device_id) in batch {
-                cmd.arg(signal_key(ACTIVE_KEY_PREFIX, tenant_id, user_id, device_id))
-                    .arg(signal_key(BADGE_KEY_PREFIX, tenant_id, user_id, device_id));
+                cmd.arg(signal_key(ACTIVE_KEY_PREFIX, app_id, user_id, device_id))
+                    .arg(signal_key(BADGE_KEY_PREFIX, app_id, user_id, device_id));
             }
             let values: Vec<Option<String>> =
                 tokio::time::timeout(IO_BUDGET, cmd.query_async(&mut conn))

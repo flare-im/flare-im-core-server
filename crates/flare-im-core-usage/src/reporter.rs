@@ -1,4 +1,4 @@
-//! Window flusher: closes each wall-clock window, encodes the tenant events into a bounded
+//! Window flusher: closes each wall-clock window, encodes the app events into a bounded
 //! backlog and publishes the backlog to the usage stream with at-least-once semantics.
 
 use std::collections::{HashMap, VecDeque};
@@ -15,7 +15,7 @@ use flare_im_server_runtime::mq::producer::{Producer, ProducerError};
 use futures::StreamExt;
 use parking_lot::Mutex;
 
-use crate::event::{Origin, OutgoingEvent, now_ms, tenant_events};
+use crate::event::{Origin, OutgoingEvent, now_ms, app_events};
 use crate::metrics::{EventDrop, metrics};
 use crate::recorder::{Shared, UsageRecorder, WindowState};
 use crate::{NATS_URL_ENV, STREAM, SUBJECT_PREFIX, WINDOW_SECS_ENV};
@@ -32,12 +32,12 @@ const SHUTDOWN_FLUSH_TIMEOUT: Duration = Duration::from_secs(3);
 /// without limit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UsageLimits {
-    /// Distinct `(tenant, meter, dims)` counter series per window.
+    /// Distinct `(app, meter, dims)` counter series per window.
     pub max_counter_series: usize,
-    /// Active-user hashes remembered for the day, across tenants (8 bytes each plus set
+    /// Active-user hashes remembered for the day, across apps (8 bytes each plus set
     /// overhead).
     pub max_tracked_active_users: usize,
-    /// Active-user hashes waiting for the next window event, across tenants.
+    /// Active-user hashes waiting for the next window event, across apps.
     pub max_pending_active_users: usize,
     /// Encoded events waiting to be published.
     pub max_backlog_events: usize,
@@ -272,7 +272,7 @@ impl Publisher {
             _ => window_start_ms,
         };
         self.last_window_start_ms = Some(window_start_ms);
-        let tenants = self.shared.state.lock().take_window(Instant::now());
+        let apps = self.shared.state.lock().take_window(Instant::now());
         let origin = Origin {
             producer: self.producer(),
             instance: &self.instance,
@@ -280,8 +280,8 @@ impl Publisher {
             window_secs: self.window.as_secs(),
         };
         let mut events = Vec::new();
-        for (app, window) in tenants {
-            events.extend(tenant_events(&origin, &app, window));
+        for (app, window) in apps {
+            events.extend(app_events(&origin, &app, window));
         }
         for event in events {
             match event.encode() {
@@ -443,7 +443,7 @@ async fn send(
     sink: &dyn Producer,
     event: &OutgoingEvent,
 ) -> std::result::Result<(), ProducerError> {
-    let ctx: Ctx = Arc::new(Context::with_request_id(&event.message_id).with_tenant_id(&event.app));
+    let ctx: Ctx = Arc::new(Context::with_request_id(&event.message_id).with_app_id(&event.app));
     let headers = HashMap::from([
         ("x-message-id".to_owned(), event.message_id.clone()),
         (NATS_MESSAGE_ID.to_owned(), event.message_id.clone()),
@@ -584,20 +584,20 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_window_publishes_one_event_per_tenant_with_stable_ids() {
+    async fn a_window_publishes_one_event_per_app_with_stable_ids() {
         let sink = Arc::new(RecordingProducer::default());
         let mut reporter = reporter("usage-test-window", sink.clone(), UsageLimits::default());
         let recorder = reporter.recorder();
-        recorder.message_accepted("tenant-a", "normal");
-        recorder.message_accepted("tenant-a", "normal");
-        recorder.push_attempt("tenant-a", "apns", PushOutcome::Completed);
-        recorder.media_stored("tenant-b", 1024);
-        recorder.connection_opened("tenant-b");
-        recorder.user_active("tenant-b", "user-1");
-        recorder.user_active("tenant-b", "user-1");
-        // Invalid tenants never reach a window.
+        recorder.message_accepted("app-a", "normal");
+        recorder.message_accepted("app-a", "normal");
+        recorder.push_attempt("app-a", "apns", PushOutcome::Completed);
+        recorder.media_stored("app-b", 1024);
+        recorder.connection_opened("app-b");
+        recorder.user_active("app-b", "user-1");
+        recorder.user_active("app-b", "user-1");
+        // Invalid apps never reach a window.
         recorder.message_accepted("", "normal");
-        recorder.message_accepted("bad.tenant", "normal");
+        recorder.message_accepted("bad.app", "normal");
 
         let publisher = reporter.publisher.as_mut().unwrap();
         publisher.close_window(1_760_140_800_000);
@@ -607,11 +607,11 @@ mod tests {
         sent.sort_by(|a, b| a.2.app.cmp(&b.2.app));
         assert_eq!(sent.len(), 2);
         let (subject, id, event) = &sent[0];
-        assert_eq!(subject, "flare.usage.v1.tenant-a");
+        assert_eq!(subject, "flare.usage.v1.app-a");
         assert_eq!(id, &event.message_id());
         assert_eq!(
             id,
-            &format!("{}:tenant-a:1760140800000:0", publisher.instance)
+            &format!("{}:app-a:1760140800000:0", publisher.instance)
         );
         assert!(publisher.instance.starts_with("usage-test-window-"));
         let meters: Vec<_> = event
@@ -637,19 +637,19 @@ mod tests {
             ]
         );
         let (_, _, event) = &sent[1];
-        assert_eq!(event.app, "tenant-b");
+        assert_eq!(event.app, "app-b");
         let names: Vec<_> = event.meters.iter().map(|m| m.meter.as_str()).collect();
         assert_eq!(names, ["media.bytes_stored", "connections.peak"]);
         let users = event.active_users.as_ref().unwrap();
         assert_eq!(
             users.user_hashes,
-            [format!("{:016x}", crate::user_hash("tenant-b", "user-1"))]
+            [format!("{:016x}", crate::user_hash("app-b", "user-1"))]
         );
         assert_eq!(
             counter(
                 "records_dropped",
                 "usage-test-window",
-                Some("invalid_tenant")
+                Some("invalid_app")
             ),
             2
         );
@@ -661,7 +661,7 @@ mod tests {
         publisher.publish_backlog(&AtomicUsize::new(0)).await;
         let sent = sink.sent();
         assert_eq!(sent.len(), 3);
-        assert_eq!(sent[2].2.app, "tenant-b");
+        assert_eq!(sent[2].2.app, "app-b");
         assert_eq!(sent[2].2.meters.len(), 1);
         assert_eq!(sent[2].2.meters[0].meter, "connections.peak");
     }
@@ -671,8 +671,8 @@ mod tests {
         let sink = Arc::new(RecordingProducer::failing(1));
         let mut reporter = reporter("usage-test-retry", sink.clone(), UsageLimits::default());
         let recorder = reporter.recorder();
-        for tenant in ["t1", "t2", "t3"] {
-            recorder.api_call(tenant, "messages");
+        for app in ["t1", "t2", "t3"] {
+            recorder.api_call(app, "messages");
         }
         let publisher = reporter.publisher.as_mut().unwrap();
         publisher.close_window(1_760_140_800_000);
@@ -709,8 +709,8 @@ mod tests {
         let mut reporter = reporter("usage-test-backlog", sink.clone(), limits);
         let recorder = reporter.recorder();
         let publisher = reporter.publisher.as_mut().unwrap();
-        for (window, tenant) in [(0, "t1"), (1, "t2"), (2, "t3")] {
-            recorder.messages_persisted(tenant, 1);
+        for (window, app) in [(0, "t1"), (1, "t2"), (2, "t3")] {
+            recorder.messages_persisted(app, 1);
             publisher.close_window(1_760_140_800_000 + window * 60_000);
         }
         let apps: Vec<_> = publisher.backlog.iter().map(|e| e.app.as_str()).collect();
@@ -784,8 +784,8 @@ mod tests {
             UsageLimits::default(),
         );
         let recorder = reporter.recorder();
-        for tenant in ["t1", "t2", "t3"] {
-            recorder.api_call(tenant, "messages");
+        for app in ["t1", "t2", "t3"] {
+            recorder.api_call(app, "messages");
         }
         let publisher = reporter.publisher.as_mut().unwrap();
         publisher.close_window(1_760_140_800_000);
@@ -962,10 +962,10 @@ mod tests {
         let sink = Arc::new(RecordingProducer::default());
         let reporter = reporter("usage-test-shutdown", sink.clone(), UsageLimits::default());
         let recorder = reporter.recorder();
-        recorder.message_accepted("tenant-a", "normal");
+        recorder.message_accepted("app-a", "normal");
         let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
         let task = tokio::spawn(reporter.run(stopped));
-        recorder.message_accepted("tenant-a", "normal");
+        recorder.message_accepted("app-a", "normal");
         stop.send(()).unwrap();
         task.await.unwrap().unwrap();
         // Usually one event; two when the test straddles a minute boundary.
@@ -978,7 +978,7 @@ mod tests {
             assert!(event.window_start_ms <= now_ms());
         }
         // Recording after shutdown is harmless.
-        recorder.message_accepted("tenant-a", "normal");
+        recorder.message_accepted("app-a", "normal");
     }
 
     #[tokio::test]
@@ -998,7 +998,7 @@ mod tests {
     async fn a_disabled_reporter_waits_for_shutdown_and_reports_nothing() {
         let reporter = UsageReporter::disabled();
         assert!(!reporter.is_enabled());
-        reporter.recorder().message_accepted("tenant-a", "normal");
+        reporter.recorder().message_accepted("app-a", "normal");
         reporter.run(async {}).await.unwrap();
     }
 

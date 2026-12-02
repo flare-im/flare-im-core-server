@@ -1,4 +1,4 @@
-//! Reporter metrics, labelled by producer only: per-tenant usage lives in the events, not in
+//! Reporter metrics, labelled by producer only: per-app usage lives in the events, not in
 //! time series.
 
 use flare_im_core_service_kit::metrics::REGISTRY;
@@ -8,8 +8,8 @@ use std::sync::LazyLock;
 /// Why a counted record never reached a window event.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RecordDrop {
-    /// Empty or malformed tenant id.
-    InvalidTenant,
+    /// Empty or malformed app id.
+    InvalidApp,
     /// The window already holds the maximum number of counter series.
     CounterLimit,
     /// The pending active-user hashes are at their limit.
@@ -18,14 +18,14 @@ pub(crate) enum RecordDrop {
 
 impl RecordDrop {
     const ALL: [Self; 3] = [
-        Self::InvalidTenant,
+        Self::InvalidApp,
         Self::CounterLimit,
         Self::ActiveUserLimit,
     ];
 
     pub(crate) const fn as_str(self) -> &'static str {
         match self {
-            Self::InvalidTenant => "invalid_tenant",
+            Self::InvalidApp => "invalid_app",
             Self::CounterLimit => "counter_limit",
             Self::ActiveUserLimit => "active_user_limit",
         }

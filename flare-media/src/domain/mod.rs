@@ -253,8 +253,8 @@ pub struct PresignedUploadPartUrl {
 
 #[derive(Debug, Clone)]
 pub struct UploadContext<'a> {
-    /// Trusted request tenant, never copied from caller-supplied upload metadata.
-    pub tenant_id: &'a str,
+    /// Trusted request app, never copied from caller-supplied upload metadata.
+    pub app_id: &'a str,
     pub file_id: &'a str,
     pub file_name: &'a str,
     pub mime_type: &'a str,
@@ -268,10 +268,10 @@ pub struct UploadContext<'a> {
     pub metadata: HashMap<String, String>,
 }
 
-/// Injective path-segment encoding: tenant IDs may not alter the object hierarchy.
-pub(crate) fn tenant_storage_segment(tenant_id: &str) -> String {
+/// Injective path-segment encoding: app IDs may not alter the object hierarchy.
+pub(crate) fn app_storage_segment(app_id: &str) -> String {
     let mut encoded = String::new();
-    for byte in tenant_id.bytes() {
+    for byte in app_id.bytes() {
         if byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_' {
             encoded.push(char::from(byte));
         } else {
@@ -284,7 +284,7 @@ pub(crate) fn tenant_storage_segment(tenant_id: &str) -> String {
 
 #[derive(Debug, Clone)]
 pub struct MediaReference {
-    pub tenant_id: String,
+    pub app_id: String,
     pub reference_id: String,
     pub file_id: String,
     pub namespace: String,
@@ -317,7 +317,7 @@ pub struct UploadSession {
     pub upload_id: String,
     /// Empty only when decoding a pre-isolation session; such sessions are refused.
     #[serde(default)]
-    pub tenant_id: String,
+    pub app_id: String,
     #[serde(default)]
     pub file_id: Option<String>,
     pub file_name: String,

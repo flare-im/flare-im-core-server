@@ -2,7 +2,7 @@ use super::*;
 use flare_im_core_contracts::media_response::MediaResponseHeaders;
 
 impl MediaService {
-    /// Apply response options only after the existing User/Staff and tenant
+    /// Apply response options only after the existing User/Staff and app
     /// authorization path succeeds. URL generation is stateless and counted by
     /// that path once; the replacement signature adds no second usage event.
     pub async fn create_file_url_with_options(

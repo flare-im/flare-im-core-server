@@ -37,7 +37,7 @@ impl AdminEvidence for AllowEvidence {
 }
 pub(crate) static ALLOW_EVIDENCE: AllowEvidence = AllowEvidence;
 
-/// Evidence rows in order (`tenant`, `aggregate id`, action); the intents' reason and audited
+/// Evidence rows in order (`app`, `aggregate id`, action); the intents' reason and audited
 /// target; `fail_intent` refuses the intent.
 #[derive(Default)]
 struct RecordingEvidence {
@@ -49,7 +49,7 @@ struct RecordingEvidence {
 impl AdminEvidence for RecordingEvidence {
     async fn intent(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         aggregate_id: &str,
         call: AdminCall,
         intent: AdminIntent<'_>,
@@ -58,7 +58,7 @@ impl AdminEvidence for RecordingEvidence {
             return Err("audit store down".into());
         }
         self.rows.lock().unwrap().push((
-            tenant_id.into(),
+            app_id.into(),
             aggregate_id.into(),
             admin_evidence_action(call, None),
         ));
@@ -70,13 +70,13 @@ impl AdminEvidence for RecordingEvidence {
     }
     async fn outcome(
         &self,
-        tenant_id: &str,
+        app_id: &str,
         aggregate_id: &str,
         call: AdminCall,
         outcome: AdminOutcome,
     ) -> std::result::Result<(), String> {
         self.rows.lock().unwrap().push((
-            tenant_id.into(),
+            app_id.into(),
             aggregate_id.into(),
             admin_evidence_action(call, Some(outcome)),
         ));
@@ -89,14 +89,14 @@ struct Projection(Mutex<Option<PluginRuntimeSnapshot>>);
 impl PluginAuthorizationReader for Projection {
     async fn plugin_snapshot(
         &self,
-        tenant: &str,
+        app: &str,
     ) -> flare_im_server_runtime::error::Result<Option<Arc<PluginRuntimeSnapshot>>> {
         Ok(self
             .0
             .lock()
             .unwrap()
             .clone()
-            .filter(|s| s.tenant_id == tenant)
+            .filter(|s| s.app_id == app)
             .map(Arc::new))
     }
 }
@@ -121,9 +121,9 @@ struct ProjectionChangingDuringRead {
 impl PluginAuthorizationReader for ProjectionChangingDuringRead {
     async fn plugin_snapshot(
         &self,
-        tenant: &str,
+        app: &str,
     ) -> flare_im_server_runtime::error::Result<Option<Arc<PluginRuntimeSnapshot>>> {
-        if tenant != self.snapshot.tenant_id {
+        if app != self.snapshot.app_id {
             return Ok(None);
         }
         let entered_at = chrono::Utc::now().timestamp_millis();
@@ -493,7 +493,7 @@ async fn staff_reads_and_acts_through_a_staff_ticket_without_a_conversation() {
     let claims = h.verifier.verify_staff(&call.ticket, now).unwrap();
     assert_eq!(
         (
-            claims.tenant_id.as_str(),
+            claims.app_id.as_str(),
             claims.staff_id.as_str(),
             claims.org_id.as_deref(),
             claims.permission.as_str(),
@@ -567,7 +567,7 @@ async fn an_admin_refusal_carries_the_plugin_message() {
 }
 
 #[tokio::test]
-async fn an_admin_action_result_publishes_its_shared_state_tenant_wide() {
+async fn an_admin_action_result_publishes_its_shared_state_app_wide() {
     let h = harness().await;
     h.bindings
         .bind("app-a", "example.poll", "poll-1", "2-group", "m-1");

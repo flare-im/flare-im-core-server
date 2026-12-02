@@ -81,7 +81,7 @@ impl SeqFloorProvider for GatedFloor {
     fn persisted_max_seq<'a>(
         &'a self,
         _ctx: &'a Ctx,
-        _tenant: &'a str,
+        _app: &'a str,
         _conversation: &'a str,
     ) -> Pin<Box<dyn Future<Output = Result<u64>> + Send + 'a>> {
         Box::pin(async move {
@@ -114,7 +114,7 @@ async fn concurrent_writers_and_batches_wait_for_the_durable_floor_after_counter
     }
     // All instances have used this counter before it disappears.
     writers[0]
-        .allocate_seq_with_floor("conv", "tenant", 99)
+        .allocate_seq_with_floor("conv", "app", 99)
         .await
         .unwrap();
     let mut conn = server
@@ -123,7 +123,7 @@ async fn concurrent_writers_and_batches_wait_for_the_durable_floor_after_counter
         .await
         .unwrap();
     let _: () = redis::cmd("DEL")
-        .arg("seq:tenant:conv")
+        .arg("seq:app:conv")
         .query_async(&mut conn)
         .await
         .unwrap();
@@ -132,9 +132,9 @@ async fn concurrent_writers_and_batches_wait_for_the_durable_floor_after_counter
         let ctx = ctx.clone();
         tasks.push(tokio::spawn(async move {
             if i == 2 {
-                writer.allocate_batch(&ctx, "conv", "tenant").await.unwrap()
+                writer.allocate_batch(&ctx, "conv", "app").await.unwrap()
             } else {
-                vec![writer.allocate_seq(&ctx, "conv", "tenant").await.unwrap()]
+                vec![writer.allocate_seq(&ctx, "conv", "app").await.unwrap()]
             }
         }));
     }
@@ -146,7 +146,7 @@ async fn concurrent_writers_and_batches_wait_for_the_durable_floor_after_counter
     .await
     .expect("every writer consults the floor before creating the key");
     let exists: bool = redis::cmd("EXISTS")
-        .arg("seq:tenant:conv")
+        .arg("seq:app:conv")
         .query_async(&mut conn)
         .await
         .unwrap();
@@ -159,7 +159,7 @@ async fn concurrent_writers_and_batches_wait_for_the_durable_floor_after_counter
     seqs.sort_unstable();
     assert_eq!(seqs, (101..=112).collect::<Vec<_>>());
     let ttl: i64 = redis::cmd("TTL")
-        .arg("seq:tenant:conv")
+        .arg("seq:app:conv")
         .query_async(&mut conn)
         .await
         .unwrap();
@@ -171,7 +171,7 @@ impl SeqFloorProvider for UnavailableFloor {
     fn persisted_max_seq<'a>(
         &'a self,
         _ctx: &'a Ctx,
-        _tenant: &'a str,
+        _app: &'a str,
         _conversation: &'a str,
     ) -> Pin<Box<dyn Future<Output = Result<u64>> + Send + 'a>> {
         Box::pin(async {
@@ -193,7 +193,7 @@ async fn an_unavailable_floor_never_initializes_a_low_counter() {
         .with_floor_provider(Arc::new(UnavailableFloor));
     let ctx = Arc::new(Context::root());
     let error = writer
-        .allocate_seq(&ctx, "conv", "tenant")
+        .allocate_seq(&ctx, "conv", "app")
         .await
         .unwrap_err();
     assert_eq!(error.code(), Some(ErrorCode::ServiceUnavailable));
@@ -203,22 +203,22 @@ async fn an_unavailable_floor_never_initializes_a_low_counter() {
         .await
         .unwrap();
     let exists: bool = redis::cmd("EXISTS")
-        .arg("seq:tenant:conv")
+        .arg("seq:app:conv")
         .query_async(&mut conn)
         .await
         .unwrap();
     assert!(!exists);
     writer
-        .allocate_seq_with_floor("conv", "tenant", 100)
+        .allocate_seq_with_floor("conv", "app", 100)
         .await
         .unwrap();
     assert_eq!(
-        writer.allocate_seq(&ctx, "conv", "tenant").await.unwrap(),
+        writer.allocate_seq(&ctx, "conv", "app").await.unwrap(),
         102
     );
     assert_eq!(
         writer
-            .allocate_seq(&ctx, "conv", "other-tenant")
+            .allocate_seq(&ctx, "conv", "other-app")
             .await
             .unwrap_err()
             .code(),
