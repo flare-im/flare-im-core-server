@@ -105,13 +105,24 @@ The actual object storage path follows: `{bucket_root_prefix?}/{file_type}/{yyyy
 ## Module structure
 
 ```text
-flare-media/
-├── application/         # Use-case orchestration and service facade
-├── domain/              # Media aggregate root, repository interfaces, domain services
-├── infrastructure/      # Redis, Postgres, object-storage adapters, transcoding/event publishing
-├── interface/
-│   └── grpc/            # gRPC Handler/Server (`MediaGrpcServer`)
-└── src/main.rs          # Entry point: load config, register services, start gRPC
+flare-media/src/
+├── main.rs                  # Calls bootstrap::run() only
+├── domain/
+│   ├── mod.rs               # Entities, value objects, constants
+│   ├── aggregate.rs         # Tenant and owner identity rules (no IO)
+│   ├── write_repo.rs        # Metadata and reference write repositories
+│   └── ports.rs             # Object store, cache, local store, upload session, attachment reader, transcoding
+├── application/
+│   └── handlers/
+│       ├── command.rs       # MediaCommandHandler
+│       ├── command/media_service.rs  # MediaService: upload, direct upload, multipart, references, reclaim
+│       └── query.rs         # MediaQueryHandler
+├── infrastructure/
+│   ├── postgres_write.rs    # PostgreSQL metadata and reference store
+│   ├── mapping.rs           # Row ↔ domain mapping
+│   └── adapters/            # S3 object store, Redis cache and upload sessions, filesystem, transcoding, Storage Reader client
+├── interface/grpc/          # gRPC handler (`MediaGrpcHandler`) and wire conversion
+└── bootstrap/               # mod.rs (run), config.rs (MediaConfig), wire.rs (assembly)
 ```
 
 ## System design

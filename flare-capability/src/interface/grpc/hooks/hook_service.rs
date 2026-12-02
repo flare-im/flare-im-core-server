@@ -24,14 +24,14 @@ use flare_im_server_runtime::require_ctx_from_request;
 use std::sync::Arc;
 use tonic::{Request, Response, Status};
 
-use crate::application::handlers::HookQueryHandler;
-use crate::domain::hook_integration::validate_hook_item;
-use crate::domain::model::{
+use crate::application::handlers::query::hook_query::HookQueryHandler;
+use crate::domain::aggregate::hook_integration::validate_hook_item;
+use crate::domain::aggregate::{
     HookConfigItem, HookExecutionFilter, HookExecutionScope, HookExecutionStatistics,
     HookExecutionTimeRange, HookSelectorConfig, HookTransportConfig, LoggableName,
     StoredHookExecution, administrable_hook_type, validate_hook_name,
 };
-use crate::infrastructure::persistence::postgres_config::{
+use crate::infrastructure::postgres_write::hook_config::{
     HookDeploymentSummaryRow, PostgresHookConfigRepository,
 };
 use chrono::Utc;
@@ -396,7 +396,7 @@ impl HookServiceServer {
         let mut configs = Vec::new();
 
         for row in rows {
-            let hook_item: crate::domain::model::HookConfigItem = row
+            let hook_item: crate::domain::aggregate::HookConfigItem = row
                 .clone()
                 .try_into()
                 .map_err(|e| Status::internal(format!("Failed to convert hook config: {}", e)))?;
@@ -854,7 +854,8 @@ fn new_transport(transport: &HookTransport) -> FlareResult<HookTransportConfig> 
 
             // 解析负载均衡策略
             let load_balance = if !transport.load_balance.is_empty() {
-                crate::domain::model::LoadBalanceStrategy::from_str(&transport.load_balance).ok()
+                crate::domain::aggregate::LoadBalanceStrategy::from_str(&transport.load_balance)
+                    .ok()
             } else {
                 None
             };
@@ -990,7 +991,8 @@ fn updated_transport(
 
             // 解析负载均衡策略
             let load_balance = if !transport.load_balance.is_empty() {
-                crate::domain::model::LoadBalanceStrategy::from_str(&transport.load_balance).ok()
+                crate::domain::aggregate::LoadBalanceStrategy::from_str(&transport.load_balance)
+                    .ok()
             } else {
                 None
             };

@@ -1,3 +1,3 @@
-mod sync_orchestration_handler;
+mod command;
 
-pub use sync_orchestration_handler::SyncOrchestrationHandler;
+pub use command::SyncOrchestrationHandler;

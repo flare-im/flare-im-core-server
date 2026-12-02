@@ -13,7 +13,9 @@ use tracing::info;
 
 use flare_im_core_contracts::service_names::MEDIA;
 
-use crate::domain::service::{MediaService, UPLOAD_SESSION_RECLAIM_INTERVAL, UploadReclaimReport};
+use crate::application::handlers::command::media_service::{
+    MediaService, UPLOAD_SESSION_RECLAIM_INTERVAL, UploadReclaimReport,
+};
 
 /// 进程入口：初始化日志后启动服务。
 pub async fn run() -> Result<()> {

@@ -7,12 +7,12 @@ use flare_im_core_capability_core::plugin::configuration::mask_secrets;
 use flare_im_core_capability_core::plugin::runtime::configuration_digest;
 use serde::Serialize;
 
-use crate::domain::plugin::{
+use crate::domain::aggregate::plugin::{
     AppPluginState, DeploymentFilter, PluginAssetContent, PluginDeploymentRecord,
     PluginRegistryError, PluginVersion, PluginVersionDetail, RegistryResult, VersionFilter,
     VersionKey, WebBundleAttachment, WebBundleFilter,
 };
-use crate::domain::repository::plugin_registry::PluginRegistryRepository;
+use crate::domain::write_repo::plugin_registry::PluginRegistryRepository;
 
 pub const MAX_VERSION_PAGE: i64 = 500;
 

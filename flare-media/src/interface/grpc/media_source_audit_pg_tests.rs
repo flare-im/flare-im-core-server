@@ -11,19 +11,18 @@ use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 
 use super::{MediaGrpcHandler, authenticated_media_service};
-use crate::domain::model::{MediaAssetStatus, MediaFileMetadata, STORAGE_PATH_METADATA_KEY};
-use crate::domain::repository::MediaMetadataStore;
-use crate::infrastructure::persistence::postgres_metadata::*;
+use crate::domain::write_repo::MediaMetadataStore;
+use crate::domain::{MediaAssetStatus, MediaFileMetadata, STORAGE_PATH_METADATA_KEY};
+use crate::infrastructure::postgres_write::*;
 use crate::{
-    application::handlers::{MediaCommandHandler, MediaQueryHandler},
-    domain::{
-        model::{
-            MEDIA_LIFECYCLE_SCOPE_METADATA_KEY, MESSAGE_MEDIA_LIFECYCLE_SCOPE, MediaDomainConfig,
-        },
-        repository::MediaLocalStore,
-        service::MediaService,
+    application::handlers::{
+        MediaCommandHandler, MediaQueryHandler, command::media_service::MediaService,
     },
-    infrastructure::local::filesystem::FilesystemMediaStore,
+    domain::{
+        MEDIA_LIFECYCLE_SCOPE_METADATA_KEY, MESSAGE_MEDIA_LIFECYCLE_SCOPE, MediaDomainConfig,
+        ports::MediaLocalStore,
+    },
+    infrastructure::adapters::local_store_filesystem::FilesystemMediaStore,
 };
 use ed25519_dalek::{
     SigningKey,
@@ -235,7 +234,7 @@ async fn check_cleanup(pool: Arc<PgPool>, root: PathBuf) {
     let handler = MediaGrpcHandler::new(
         Arc::new(MediaCommandHandler::new(
             service.clone(),
-            Arc::new(crate::infrastructure::media_processor::MediaProcessor),
+            Arc::new(crate::infrastructure::adapters::media_processor_ffmpeg::MediaProcessor),
         )),
         Arc::new(MediaQueryHandler::new(service)),
     );
@@ -427,7 +426,7 @@ fn signed<T>(
 #[ignore = "requires explicit owned-test FLARE_CORE_FUNCTIONAL_PG_ADMIN_URL"]
 async fn application_media_ownership_and_source_audit_commit_atomically() {
     database(|pool, _root| async move {
-        use crate::domain::model::{MediaOwnerKind, MediaPurpose};
+        use crate::domain::{MediaOwnerKind, MediaPurpose};
         let store = PostgresMetadataStore::from_pool(pool.clone());
         let carrier = request("app-a", "core:medias:write", false);
         let verified = flare_im_core_service_kit::staff_context::verify_staff_metadata(carrier.metadata(), &keys().1, "core:medias:write").unwrap();
@@ -479,7 +478,7 @@ async fn check_acl(pool: Arc<PgPool>, root: PathBuf) {
     let handler = MediaGrpcHandler::new(
         Arc::new(MediaCommandHandler::new(
             service.clone(),
-            Arc::new(crate::infrastructure::media_processor::MediaProcessor),
+            Arc::new(crate::infrastructure::adapters::media_processor_ffmpeg::MediaProcessor),
         )),
         Arc::new(MediaQueryHandler::new(service)),
     );

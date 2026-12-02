@@ -32,18 +32,21 @@ use super::administer::{
     dispatch_hook_administer,
 };
 use super::dispatch_origin::{require_user_binding, verify_dispatch_origin};
-use crate::application::handlers::PluginRouteBook;
-use crate::application::handlers::admin_dispatch::{
+use crate::application::commands::dispatch_context;
+use crate::application::handlers::command::admin_dispatch::{
     AdminCall, AdminEvidence, AdminIntent, AdminOutcome, AdminPluginRequest, admin_evidence_action,
     dispatch_admin,
 };
-use crate::application::handlers::dispatch_capability_command;
-use crate::application::handlers::dispatch_context;
+use crate::application::handlers::command::capability_dispatch::dispatch_capability_command;
+use crate::application::handlers::command::plugin_route_book::PluginRouteBook;
 use crate::application::queries::list_registered_capabilities;
-use crate::domain::capability::{CapabilityDispatchCommand, CapabilityPolicyBackend};
-use crate::infrastructure::capability::{CapabilityExtensionRegistry, DispatchRateLimiter};
-use crate::infrastructure::config::CapabilityRuntimeConfig;
-use crate::infrastructure::persistence::PostgresCapabilityAuditLog;
+use crate::domain::aggregate::capability::CapabilityDispatchCommand;
+use crate::domain::ports::capability::CapabilityPolicyBackend;
+use crate::infrastructure::adapters::capability::{
+    CapabilityExtensionRegistry, DispatchRateLimiter,
+};
+use crate::infrastructure::adapters::capability_runtime_config::CapabilityRuntimeConfig;
+use crate::infrastructure::postgres_write::capability_audit::PostgresCapabilityAuditLog;
 use crate::interface::grpc::hooks::HookServiceServer;
 use crate::interface::grpc::shared::grpc_context::{
     capability_error_to_status, trace_id_from_request,
@@ -304,7 +307,7 @@ impl CapabilityGrpcServer {
 }
 
 fn domain_descriptor_to_proto(
-    d: crate::domain::capability::CapabilityDescriptor,
+    d: crate::domain::aggregate::capability::CapabilityDescriptor,
 ) -> ProtoDescriptor {
     ProtoDescriptor {
         capability_id: d.capability_id,
@@ -433,9 +436,11 @@ impl CapabilityService for CapabilityGrpcServer {
             Ok(Err(e)) => {
                 self.metrics.dispatch_err.fetch_add(1, Ordering::Relaxed);
                 let kind = match &e {
-                    crate::domain::capability::CapabilityError::Timeout(_) => "timeout",
-                    crate::domain::capability::CapabilityError::System(_) => "system",
-                    crate::domain::capability::CapabilityError::Flare(_) => "infrastructure",
+                    crate::domain::aggregate::capability::CapabilityError::Timeout(_) => "timeout",
+                    crate::domain::aggregate::capability::CapabilityError::System(_) => "system",
+                    crate::domain::aggregate::capability::CapabilityError::Flare(_) => {
+                        "infrastructure"
+                    }
                     _ => "refused",
                 };
                 if kind != "refused" {

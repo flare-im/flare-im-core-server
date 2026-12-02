@@ -1,7 +1,7 @@
 //! [`PluginInvocationPort`] over gRPC: one `ExtensionPluginService.Call` with the ticket in
 //! `x-flare-plugin-call` (and the staff reauthentication proof when present).
 
-use crate::domain::model::JsonDocument;
+use crate::domain::aggregate::JsonDocument;
 use std::collections::HashMap;
 use std::time::Duration;
 
@@ -15,8 +15,9 @@ use tonic::{Code, Request, Status};
 
 use flare_im_server_runtime::error::grpc::decode_error_detail;
 
-use crate::domain::capability::{
-    CapabilityError, PluginCall, PluginInvocationPort, PluginRefusal, PluginReply, Result,
+use crate::domain::aggregate::capability::{CapabilityError, Result};
+use crate::domain::ports::capability::{
+    PluginCall, PluginInvocationPort, PluginRefusal, PluginReply,
 };
 use flare_im_core_service_kit::discovery::GrpcChannelResolver;
 

@@ -1,6 +1,6 @@
 //! The plugin host bridge listener: plugins read resources and publish entity state here.
-use crate::application::handlers::resource_bridge::{BridgeCredential, ResourceBridge};
-use crate::domain::capability::CapabilityError;
+use crate::application::handlers::command::resource_bridge::{BridgeCredential, ResourceBridge};
+use crate::domain::aggregate::capability::CapabilityError;
 use flare_grpc_proto::capability::{
     GenericRequest, GenericResponse, plugin_host_bridge_service_server::PluginHostBridgeService,
 };
@@ -142,7 +142,7 @@ mod tests {
 
     #[tokio::test]
     async fn dedicated_bridge_rpc_rejects_cell_identity_and_duplicate_tickets() {
-        use crate::application::handlers::resource_bridge_tests::fixture;
+        use crate::application::handlers::command::resource_bridge_tests::fixture;
         use flare_grpc_proto::capability::{
             GenericRequest, plugin_host_bridge_service_client::PluginHostBridgeServiceClient,
             plugin_host_bridge_service_server::PluginHostBridgeServiceServer,
@@ -171,7 +171,7 @@ mod tests {
             request_id: "req-1".into(),
             payload: Some(prost_types::Any {
                 type_url: "json".into(),
-                value: crate::application::handlers::resource_bridge_tests::READ.into(),
+                value: crate::application::handlers::command::resource_bridge_tests::READ.into(),
             }),
             ..Default::default()
         };

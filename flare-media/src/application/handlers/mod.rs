@@ -1,7 +1,7 @@
-pub mod command_handler;
-pub mod query_handler;
+pub mod command;
+pub mod query;
 
-pub use command_handler::{
+pub use command::{
     InitiateDirectUploadCommand, MediaCommandHandler, ProcessMediaCommand, ProcessedMediaResult,
 };
-pub use query_handler::{FileUrlQuery, MediaQueryHandler};
+pub use query::{FileUrlQuery, MediaQueryHandler};

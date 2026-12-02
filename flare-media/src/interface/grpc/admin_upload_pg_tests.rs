@@ -1,11 +1,9 @@
 //! Signed production gRPC + real owned PostgreSQL + bounded in-memory object bytes.
 //! Does not claim S3, browser CORS, public Management or deployed acceptance.
 use super::*;
-use crate::domain::service::isolation_tests::Sessions;
-use crate::domain::{
-    model::{MediaOwnerKind, MediaPurpose, ObjectStat, UploadContext},
-    repository::{MediaObjectRepository, UploadSessionStore},
-};
+use crate::application::handlers::command::media_service::isolation_tests::Sessions;
+use crate::domain::ports::{MediaObjectRepository, UploadSessionStore};
+use crate::domain::{MediaOwnerKind, MediaPurpose, ObjectStat, UploadContext};
 use flare_grpc_proto::media::*;
 use std::sync::Mutex;
 
@@ -110,7 +108,7 @@ async fn check(pool: Arc<PgPool>, root: PathBuf) {
     let handler = MediaGrpcHandler::new(
         Arc::new(MediaCommandHandler::new(
             domain.clone(),
-            Arc::new(crate::infrastructure::media_processor::MediaProcessor),
+            Arc::new(crate::infrastructure::adapters::media_processor_ffmpeg::MediaProcessor),
         )),
         Arc::new(MediaQueryHandler::new(domain)),
     );

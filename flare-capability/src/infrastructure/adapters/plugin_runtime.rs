@@ -13,9 +13,9 @@ use tonic::metadata::MetadataValue;
 use tonic::transport::{Channel, Endpoint};
 use tonic::{Code, Request, Status};
 
-use crate::domain::plugin::reconcile::bounded_reason;
-use crate::domain::plugin::{PluginDeploymentRecord, TenantDelivery};
-use crate::domain::repository::plugin_runtime::{
+use crate::domain::aggregate::plugin::reconcile::bounded_reason;
+use crate::domain::aggregate::plugin::{PluginDeploymentRecord, TenantDelivery};
+use crate::domain::ports::plugin_runtime::{
     PluginRuntimeGateway, RuntimeAck, RuntimeFailure, RuntimeInspection,
 };
 

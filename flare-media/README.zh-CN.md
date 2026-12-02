@@ -105,13 +105,24 @@ cdn_base_url = "http://localhost:50092/files"
 ## 模块结构
 
 ```text
-flare-media/
-├── application/         # 用例编排与服务门面
-├── domain/              # 媒资聚合根、仓储接口、领域服务
-├── infrastructure/      # Redis、Postgres、对象存储适配器、转码/事件发布
-├── interface/
-│   └── grpc/            # gRPC Handler/Server（`MediaGrpcServer`）
-└── src/main.rs          # 入口，加载配置、注册服务、启动 gRPC
+flare-media/src/
+├── main.rs                  # 只调 bootstrap::run()
+├── domain/
+│   ├── mod.rs               # 实体、值对象、常量
+│   ├── aggregate.rs         # 租户与属主身份判定（无 IO）
+│   ├── write_repo.rs        # 媒资元数据与引用写仓储
+│   └── ports.rs             # 对象存储、缓存、本地存储、上传会话、消息附件读取、转码端口
+├── application/
+│   └── handlers/
+│       ├── command.rs       # MediaCommandHandler
+│       ├── command/media_service.rs  # MediaService：上传、直传、分片、引用、回收
+│       └── query.rs         # MediaQueryHandler
+├── infrastructure/
+│   ├── postgres_write.rs    # PostgreSQL 元数据与引用存储
+│   ├── mapping.rs           # 行 ↔ 领域映射
+│   └── adapters/            # S3 对象存储、Redis 缓存与上传会话、文件系统、转码、Storage Reader 客户端
+├── interface/grpc/          # gRPC 入口（`MediaGrpcHandler`）与 wire 转换
+└── bootstrap/               # mod.rs（run）、config.rs（MediaConfig）、wire.rs（装配）
 ```
 
 ## 系统设计

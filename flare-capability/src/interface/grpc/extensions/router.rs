@@ -1,7 +1,7 @@
 //! **通用 `ExtensionPlugin` 路由器**：按 `operation` 前缀把请求分发给注册的 [`ExtensionOperationHandler`]。
 //!
 //! 核心只持此路由器（gRPC service 实例）；具体 operation 语义由插件在启动时通过
-//! [`crate::infrastructure::capability::CapabilityExtensionRegistry::register_extension_operations`]
+//! [`crate::infrastructure::adapters::capability::CapabilityExtensionRegistry::register_extension_operations`]
 //! 注入。新增媒体后端（LiveKit / Janus / 自研实现 / 其他）不改 core 一行。
 //!
 //! 路由策略：**最长前缀匹配**；未命中返回 [`tonic::Status::unimplemented`]。
@@ -27,7 +27,7 @@ use flare_im_server_runtime::{SignedActorType, SignedContextVerifier};
 use flare_im_server_runtime_base::context::Ctx;
 use tonic::{Request, Response, Status};
 
-use crate::application::handlers::ExtensionOperationRegistry;
+use crate::application::handlers::command::extension_operations::ExtensionOperationRegistry;
 
 /// 唯一允许匿名调用的 operation：插件宿主与运维探活用，不带任何身份、不读任何数据。
 pub const HEALTH_CHECK_OPERATION: &str = "flare.capability.v1.health_check";
@@ -150,7 +150,9 @@ impl ExtensionPluginService for ExtensionPluginRouter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::capability::{DynExtensionOperationHandler, ExtensionOperationHandler};
+    use crate::domain::aggregate::capability::{
+        DynExtensionOperationHandler, ExtensionOperationHandler,
+    };
     use crate::interface::grpc::hooks::test_support::{CellKeys, cell_keys, signed_ctx};
     use async_trait::async_trait;
     use flare_grpc_proto::capability::extension_plugin_service_client::ExtensionPluginServiceClient;

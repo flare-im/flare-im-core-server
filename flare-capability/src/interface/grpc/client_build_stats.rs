@@ -18,7 +18,7 @@ use flare_im_core_service_kit::control_auth::{
 };
 use tonic::{Request, Response, Status};
 
-use crate::domain::repository::connection_builds::{
+use crate::domain::ports::connection_builds::{
     ConnectionBuildStats as ConnectionBuildSource, ConnectionBuildSummary,
 };
 

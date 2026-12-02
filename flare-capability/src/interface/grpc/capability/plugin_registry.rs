@@ -8,7 +8,7 @@
 //! an application one, that application or `*`. Operations marked machine take only the assertion.
 //!
 //! Runtime facts have no write here: Core's reconciler is the only one who learns them
-//! ([`crate::application::handlers::plugin_reconcile`]), and `plugin_app_status.get` reads them.
+//! ([`crate::application::handlers::command::plugin_reconcile`]), and `plugin_app_status.get` reads them.
 use std::sync::Arc;
 
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -30,14 +30,14 @@ use tonic::{Request, Response, Status};
 
 use super::service::CapabilityGrpcServer;
 use crate::application::commands::PluginRegistryCommands;
-use crate::application::handlers::plugin_reconcile::PluginReconciler;
+use crate::application::handlers::command::plugin_reconcile::PluginReconciler;
 use crate::application::queries::PluginRegistryQueries;
-use crate::domain::plugin::{
+use crate::domain::aggregate::plugin::{
     DeploymentFilter, DeploymentRegistration, DesiredAppState, DevAppFlag, DevRegistration,
     PluginRegistryError, RuntimePatch, VersionFilter, VersionKey, VersionStateChange,
     WebBundleApproval, WebBundleFilter, WebBundleRef,
 };
-use crate::domain::repository::plugin_registry::PluginRegistryRepository;
+use crate::domain::write_repo::plugin_registry::PluginRegistryRepository;
 
 const VERSION_VERIFY: &str = "flare.extension.v1.plugin_version.verify";
 const VERSION_REGISTER: &str = "flare.extension.v1.plugin_version.register";

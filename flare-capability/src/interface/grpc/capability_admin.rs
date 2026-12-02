@@ -23,9 +23,9 @@ use prost_types::Timestamp;
 use tonic::{Request, Response, Status};
 
 use crate::application::queries::{tenant_capability_switches, tenant_runtime};
-use crate::domain::capability::CapabilityPolicyBackend;
-use crate::domain::model::TenantRuntimeView;
-use crate::domain::repository::TenantRuntimeReader;
+use crate::domain::aggregate::TenantRuntimeView;
+use crate::domain::ports::capability::CapabilityPolicyBackend;
+use crate::domain::read_repo::TenantRuntimeReader;
 use crate::interface::grpc::shared::grpc_context::capability_error_to_status;
 
 pub struct CapabilityAdminGrpcServer<R: TenantRuntimeReader + 'static> {
@@ -170,7 +170,7 @@ mod tests {
     use tonic::Code;
 
     use super::*;
-    use crate::infrastructure::capability::InMemoryCapabilityGrants;
+    use crate::infrastructure::adapters::capability::InMemoryCapabilityGrants;
 
     #[derive(Default)]
     struct MemoryRuntime(HashMap<String, TenantRuntimeView>);

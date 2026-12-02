@@ -7,7 +7,7 @@
 //! [`STATE_PUBLISHER_ID`] with the single role [`STATE_PUBLISH_ROLE`], signed with Capability's key
 //! (`kid=capability`, never resolved by a legacy Cell key). Orchestrator accepts shared state from
 //! that context only, never from unsigned `x-actor-type` metadata.
-use crate::domain::repository::plugin_state::PluginStateEventSink;
+use crate::domain::write_repo::plugin_state::PluginStateEventSink;
 use flare_grpc_proto::message::ExecuteEventRequest;
 use flare_grpc_proto::message::message_event_service_client::MessageEventServiceClient;
 use flare_im_core_service_kit::discovery::GrpcChannelResolver;

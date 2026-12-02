@@ -4,9 +4,9 @@
 //! the tenant's local projection says is installed and granted, whether the operation is switched
 //! off for the tenant, and whether the shared per-request budget still has room. The answers come
 //! only from Core's own state, never from the caller.
-use crate::domain::capability::CapabilityPolicyBackend;
-use crate::domain::repository::PluginAuthorizationReader;
-use crate::domain::repository::resource_access::ResourceCallBudget;
+use crate::domain::ports::capability::CapabilityPolicyBackend;
+use crate::domain::ports::resource_access::ResourceCallBudget;
+use crate::domain::read_repo::PluginAuthorizationReader;
 use flare_im_core_capability_core::plugin::{
     runtime::PluginRuntimeSnapshot, service::PluginServiceClaims,
 };

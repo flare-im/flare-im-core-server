@@ -32,11 +32,11 @@ use flare_im_server_runtime::error::grpc::IntoGrpc;
 use tonic::{Request, Response, Status};
 
 use crate::application::commands::{apply_client_policy, apply_tenant_projection};
-use crate::application::handlers::plugin_reconcile::ReconcileSignal;
+use crate::application::handlers::command::plugin_reconcile::ReconcileSignal;
 use crate::application::queries::tenant_projection_versions;
-use crate::domain::model::{ClientPolicyRecord, TenantProjectionRecord};
-use crate::domain::repository::TenantProjectionRepository;
-use crate::domain::repository::tenant_notice::TenantNotices;
+use crate::domain::aggregate::{ClientPolicyRecord, TenantProjectionRecord};
+use crate::domain::ports::tenant_notice::TenantNotices;
+use crate::domain::write_repo::TenantProjectionRepository;
 use flare_im_core_service_kit::tenant_notice::PLUGIN_CATALOG_TOPIC;
 
 fn credentials_snapshot(req: CredentialsProjectionUpsert) -> Result<CredentialSnapshot, Status> {
@@ -345,7 +345,7 @@ impl<R: TenantProjectionRepository + 'static> TenantProjectionService
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::model::TenantProjectionOutcome;
+    use crate::domain::aggregate::TenantProjectionOutcome;
     use ed25519_dalek::SigningKey;
     use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
     use flare_grpc_proto::control::TenantStatus as ProtoStatus;
@@ -517,10 +517,11 @@ mod tests {
             tenant_id: &str,
             topic: &str,
             version: u64,
-        ) -> flare_im_server_runtime::error::Result<crate::domain::model::NoticeOutcome> {
+        ) -> flare_im_server_runtime::error::Result<crate::domain::aggregate::NoticeOutcome>
+        {
             assert_eq!(topic, PLUGIN_CATALOG_TOPIC);
             self.0.lock().unwrap().push((tenant_id.into(), version));
-            Ok(crate::domain::model::NoticeOutcome {
+            Ok(crate::domain::aggregate::NoticeOutcome {
                 accepted: true,
                 current_version: version,
             })

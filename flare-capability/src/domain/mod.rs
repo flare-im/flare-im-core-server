@@ -1,20 +1,11 @@
-//! 领域层：多限界上下文
+//! 领域层（纯规则，无 IO）
 //!
-//! - **Hook 控制面**：[`model`]（配置与执行证据的查询模型）、[`repository`]
-//! - **HookIntegration**：[`hook_integration`]（目标分类与写入校验）
-//! - **Capability**：[`capability`]（Resolver、分发 DTO、策略端口）
-//! - **插件注册表**：[`plugin`]（版本、部署、应用状态）
+//! - [`aggregate`]：聚合、值对象与不变量（Hook 控制面模型、Capability、HookIntegration、插件注册表）。
+//! - [`write_repo`]：写仓储端口（租户投影、插件注册表、实体绑定、各 outbox）。
+//! - [`read_repo`]：读仓储端口（插件授权、租户运行时、Hook 执行证据）。
+//! - [`ports`]：调外部的端口（插件调用、卡片投递、实时推送、资源访问、租户通知……）。
 
-pub mod capability;
-pub mod hook_integration;
-pub mod model;
-pub mod plugin;
-pub mod repository;
-
-pub use model::*;
-pub use repository::{
-    HookExecutionRepository, PluginAuthorizationReader, PluginEventDirectory,
-    TenantProjectionRepository, TenantRuntimeReader, entity_lifecycle, plugin_card,
-    plugin_registry, plugin_runtime, plugin_state, realtime_delivery, resource_access,
-    service_dispatch, tenant_notice_outbox,
-};
+pub mod aggregate;
+pub mod ports;
+pub mod read_repo;
+pub mod write_repo;

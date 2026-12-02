@@ -18,8 +18,8 @@ use tonic::metadata::MetadataMap;
 use tonic::{Request, Response, Status};
 
 use crate::application::commands::publish_tenant_notice;
-use crate::domain::model::{NoticeDenied, NoticePublishers};
-use crate::domain::repository::tenant_notice::TenantNotices;
+use crate::domain::aggregate::{NoticeDenied, NoticePublishers};
+use crate::domain::ports::tenant_notice::TenantNotices;
 
 #[derive(Clone)]
 pub struct TenantNoticeGrpcServer {
@@ -112,7 +112,7 @@ impl TenantNoticeService for TenantNoticeGrpcServer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::model::NoticeOutcome;
+    use crate::domain::aggregate::NoticeOutcome;
     use ed25519_dalek::SigningKey;
     use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
     use flare_im_server_runtime::{SignedContextIdentity, SignedContextSigner};

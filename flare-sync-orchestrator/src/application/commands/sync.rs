@@ -1,6 +1,6 @@
 //! 同步协议里的写命令：游标、会话个人设置、用户通知设置、显式建群。
 
-use crate::domain::model::SyncCursor;
+use crate::domain::SyncCursor;
 
 /// 上报本设备的同步游标；服务端按单调高水位合并。
 #[derive(Debug, Clone, Default)]

@@ -1,6 +1,6 @@
 //! Public IM APIs plus an internal business-layer adapter. Core links no business-layer crate.
-use crate::domain::capability::{CapabilityError, Result};
-use crate::domain::repository::resource_access::{ResourceAccessBackend, ResourceActor};
+use crate::domain::aggregate::capability::{CapabilityError, Result};
+use crate::domain::ports::resource_access::{ResourceAccessBackend, ResourceActor};
 use flare_grpc_proto::capability::{
     GenericRequest, plugin_resource_backend_service_client::PluginResourceBackendServiceClient,
 };
@@ -335,7 +335,7 @@ impl GrpcResourceAccess {
     }
 }
 #[async_trait::async_trait]
-impl crate::domain::repository::realtime_delivery::ConversationAudience for GrpcResourceAccess {
+impl crate::domain::ports::realtime_delivery::ConversationAudience for GrpcResourceAccess {
     async fn active_members(
         &self,
         tenant_id: &str,

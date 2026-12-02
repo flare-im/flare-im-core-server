@@ -12,9 +12,9 @@
 
 use std::sync::Arc;
 
-use flare_capability::domain::model::TenantProjectionRecord;
-use flare_capability::domain::repository::TenantProjectionRepository;
-use flare_capability::infrastructure::persistence::PostgresTenantProjectionRepository;
+use flare_capability::domain::aggregate::TenantProjectionRecord;
+use flare_capability::domain::write_repo::TenantProjectionRepository;
+use flare_capability::infrastructure::postgres_write::tenant_projection::PostgresTenantProjectionRepository;
 use flare_grpc_proto::control::TenantStatus as ProtoStatus;
 use flare_grpc_proto::control::{CoreQuota, TenantProjectionUpsert, TenantQuota as ProtoQuota};
 use flare_im_core_contracts::domain::tenant::TenantStatus;

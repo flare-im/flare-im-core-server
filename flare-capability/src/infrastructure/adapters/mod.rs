@@ -1,6 +1,9 @@
 //! 能力服务调用外部系统的适配器。
 
+pub mod capability;
+pub mod capability_runtime_config;
 pub mod plugin_card_ingest;
+pub mod plugin_config_cipher_aes;
 pub mod plugin_event_grpc;
 pub mod plugin_invocation_grpc;
 pub mod plugin_runtime;

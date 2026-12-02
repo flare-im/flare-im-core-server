@@ -2,7 +2,7 @@
 //! 规则放过的请求会走到存储并失败，所以 INVALID_ARGUMENT 只能来自名称校验。
 
 use super::*;
-use crate::domain::model::MAX_HOOK_NAME_CHARS;
+use crate::domain::aggregate::MAX_HOOK_NAME_CHARS;
 use flare_im_server_runtime::context::{Context, Ctx};
 use tonic::Code;
 

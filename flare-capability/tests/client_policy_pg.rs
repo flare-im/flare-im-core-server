@@ -7,17 +7,12 @@ use ed25519_dalek::{
     SigningKey,
     pkcs8::{EncodePrivateKey, EncodePublicKey},
 };
-use flare_capability::{
-    application::handlers::tenant_notice_relay::TenantNoticeRelay,
-    domain::repository::tenant_notice::TenantNotices,
-    infrastructure::{
-        adapters::redis_tenant_notices::RedisTenantNotices,
-        persistence::{
-            PostgresTenantProjectionRepository, postgres_client_policy::PostgresTenantNoticeOutbox,
-        },
-    },
-    interface::grpc::tenant_projection::TenantProjectionGrpcServer,
-};
+use flare_capability::application::handlers::command::tenant_notice_relay::TenantNoticeRelay;
+use flare_capability::domain::ports::tenant_notice::TenantNotices;
+use flare_capability::infrastructure::adapters::redis_tenant_notices::RedisTenantNotices;
+use flare_capability::infrastructure::postgres_write::client_policy::PostgresTenantNoticeOutbox;
+use flare_capability::infrastructure::postgres_write::tenant_projection::PostgresTenantProjectionRepository;
+use flare_capability::interface::grpc::tenant_projection::TenantProjectionGrpcServer;
 use flare_grpc_proto::control::{
     BuildPolicy, BuildRange, ClientPolicyUpsert, GetVersionsRequest,
     tenant_projection_service_client::TenantProjectionServiceClient,

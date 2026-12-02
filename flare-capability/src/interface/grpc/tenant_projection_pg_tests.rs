@@ -336,8 +336,8 @@ async fn exercise_credential_rpc(
 
 use std::sync::Arc;
 
-use crate::domain::repository::TenantProjectionRepository;
-use crate::infrastructure::persistence::PostgresTenantProjectionRepository;
+use crate::domain::write_repo::TenantProjectionRepository;
+use crate::infrastructure::postgres_write::tenant_projection::PostgresTenantProjectionRepository;
 use flare_im_server_runtime::auth::credential_snapshot::CredentialKeyRecord;
 use flare_im_server_runtime::auth::credential_snapshot::CredentialSnapshot;
 use flare_im_server_runtime::auth::credential_verifier::{

@@ -1,6 +1,6 @@
 //! Main-stream consumer for plugin message events: decodes the accepted main envelope into a
 //! business-neutral [`PluginMessageEvent`] and hands it to [`MessageEventHandler`].
-use crate::application::handlers::message_events::MessageEventHandler;
+use crate::application::handlers::command::message_events::MessageEventHandler;
 use flare_im_core_capability_core::plugin::{event::*, runtime::digest_bytes};
 use flare_im_server_runtime::mq::consumer::{
     ConsumerError, Message, MessageHandler, MessageResult,

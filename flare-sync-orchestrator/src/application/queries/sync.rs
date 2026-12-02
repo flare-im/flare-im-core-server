@@ -5,8 +5,8 @@ use std::collections::HashMap;
 use flare_proto::Message;
 use flare_proto::common::Event;
 
-use crate::domain::model::{ConversationUserSettings, Participant, ParticipantPage, SyncCursor};
 use crate::domain::ports::ConversationVersionChange;
+use crate::domain::{ConversationUserSettings, Participant, ParticipantPage, SyncCursor};
 
 use crate::application::commands::sync::{
     ConversationUserSettingsPatch, EnsureConversationCommand, UpdateSyncCursorCommand,

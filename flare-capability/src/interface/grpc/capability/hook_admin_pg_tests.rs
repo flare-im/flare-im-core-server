@@ -17,8 +17,8 @@ use flare_grpc_proto::capability::{
 use prost::Message;
 
 use super::administer::{HookAdministrator, dispatch_hook_administer, test_platform_employee};
-use crate::domain::model::{HookConfigItem, HookSelectorConfig, HookTransportConfig};
-use crate::infrastructure::persistence::PostgresHookConfigRepository;
+use crate::domain::aggregate::{HookConfigItem, HookSelectorConfig, HookTransportConfig};
+use crate::infrastructure::postgres_write::hook_config::PostgresHookConfigRepository;
 use crate::interface::grpc::HookServiceServer;
 
 const ENV_DATABASE_URL: &str = "FLARE_CORE_TENANT_TEST_DATABASE_URL";

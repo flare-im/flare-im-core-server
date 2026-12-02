@@ -6,12 +6,12 @@
 
 use std::sync::Arc;
 
-use flare_capability::domain::capability::CapabilityPolicyBackend;
-use flare_capability::domain::model::TenantProjectionRecord;
-use flare_capability::domain::repository::{TenantProjectionRepository, TenantRuntimeReader};
-use flare_capability::infrastructure::persistence::{
-    PostgresCapabilityPolicy, PostgresTenantProjectionRepository,
-};
+use flare_capability::domain::aggregate::TenantProjectionRecord;
+use flare_capability::domain::ports::capability::CapabilityPolicyBackend;
+use flare_capability::domain::read_repo::TenantRuntimeReader;
+use flare_capability::domain::write_repo::TenantProjectionRepository;
+use flare_capability::infrastructure::postgres_read::capability_policy::PostgresCapabilityPolicy;
+use flare_capability::infrastructure::postgres_write::tenant_projection::PostgresTenantProjectionRepository;
 use flare_grpc_proto::control::TenantStatus as ProtoStatus;
 use flare_grpc_proto::control::{CoreQuota, TenantProjectionUpsert, TenantQuota as ProtoQuota};
 use flare_im_core_contracts::domain::tenant::TenantStatus;

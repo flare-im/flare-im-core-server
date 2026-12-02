@@ -20,8 +20,8 @@ use flare_im_server_runtime::grpc::middleware::signed_context::{
 };
 use tonic::{Request, Response, Status};
 
-use crate::domain::capability::CapabilityError;
-use crate::domain::repository::realtime_delivery::{
+use crate::domain::aggregate::capability::CapabilityError;
+use crate::domain::ports::realtime_delivery::{
     ConversationAudience, RealtimePacket, RealtimePacketDelivery,
 };
 
@@ -216,7 +216,10 @@ mod tests {
 
     #[async_trait::async_trait]
     impl RealtimePacketDelivery for Recorded {
-        async fn deliver(&self, packet: &RealtimePacket) -> crate::domain::capability::Result<()> {
+        async fn deliver(
+            &self,
+            packet: &RealtimePacket,
+        ) -> crate::domain::aggregate::capability::Result<()> {
             self.0.lock().unwrap().push(packet.clone());
             Ok(())
         }
@@ -232,7 +235,7 @@ mod tests {
             conversation_id: &str,
             _: &str,
             limit: usize,
-        ) -> crate::domain::capability::Result<Option<Vec<String>>> {
+        ) -> crate::domain::aggregate::capability::Result<Option<Vec<String>>> {
             assert_eq!((tenant_id, conversation_id), ("app-a", "2ACONV"));
             Ok((self.0 <= limit).then(|| (0..self.0).map(|i| format!("m{i}")).collect()))
         }

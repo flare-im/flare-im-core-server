@@ -1,13 +1,15 @@
 //! Media gRPC caller authentication over a real loopback server: the production
 //! server composition, the Core client wrapper, and in-memory Media ports.
 use super::*;
-use crate::domain::model::{
+use crate::application::handlers::command::media_service::MediaService;
+use crate::application::handlers::command::media_service::isolation_tests::{
+    Files, Metadata, Sessions,
+};
+use crate::domain::write_repo::MediaMetadataStore;
+use crate::domain::{
     MEDIA_LIFECYCLE_SCOPE_METADATA_KEY, MESSAGE_MEDIA_LIFECYCLE_SCOPE, MediaAssetStatus,
     MediaDomainConfig, MediaFileMetadata,
 };
-use crate::domain::repository::MediaMetadataStore;
-use crate::domain::service::MediaService;
-use crate::domain::service::isolation_tests::{Files, Metadata, Sessions};
 use ed25519_dalek::SigningKey;
 use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
 use flare_grpc_proto::media::media_service_client::MediaServiceClient;
@@ -55,7 +57,7 @@ async fn serve() -> Harness {
 }
 
 async fn serve_with(
-    objects: Option<crate::domain::repository::ObjectRepositoryRef>,
+    objects: Option<crate::domain::ports::ObjectRepositoryRef>,
     validators: Vec<String>,
 ) -> Harness {
     let (signer, verifier) = keys(71);
@@ -75,7 +77,7 @@ async fn serve_with(
     let handler = MediaGrpcHandler::new(
         Arc::new(MediaCommandHandler::new(
             service.clone(),
-            Arc::new(crate::infrastructure::media_processor::MediaProcessor),
+            Arc::new(crate::infrastructure::adapters::media_processor_ffmpeg::MediaProcessor),
         )),
         Arc::new(MediaQueryHandler::new(service)),
     );

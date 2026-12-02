@@ -2,8 +2,8 @@
 
 use prost_types::Timestamp;
 
-use crate::domain::model::MediaFileMetadata;
-use crate::domain::model::MediaReference;
+use crate::domain::MediaFileMetadata;
+use crate::domain::MediaReference;
 
 /// 将领域模型转换为 protobuf FileInfo
 pub(super) fn to_proto_file_info(
@@ -37,13 +37,13 @@ pub(super) fn to_proto_file_info(
         bucket,
         object_key,
         owner_kind: match metadata.owner_kind {
-            crate::domain::model::MediaOwnerKind::User => 1,
-            crate::domain::model::MediaOwnerKind::Application => 2,
+            crate::domain::MediaOwnerKind::User => 1,
+            crate::domain::MediaOwnerKind::Application => 2,
         },
         purpose: match metadata.purpose {
-            crate::domain::model::MediaPurpose::General => 0,
-            crate::domain::model::MediaPurpose::Avatar => 1,
-            crate::domain::model::MediaPurpose::Image => 2,
+            crate::domain::MediaPurpose::General => 0,
+            crate::domain::MediaPurpose::Avatar => 1,
+            crate::domain::MediaPurpose::Image => 2,
         },
     }
 }
@@ -74,7 +74,7 @@ pub(super) fn to_proto_timestamp(value: chrono::DateTime<chrono::Utc>) -> Timest
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::model::{
+    use crate::domain::{
         MediaFileMetadata, STORAGE_BUCKET_METADATA_KEY, STORAGE_PATH_METADATA_KEY,
     };
 

@@ -7,9 +7,7 @@
 //! still its other member, so a card to them is still routed. The card is then sent with `MessageSendService.SendMessage` under Capability's own context
 //! key (`kid=capability`): the user's identity, the single role `plugin.card.post` and the request
 //! id that binds the context to this exact post ([`plugin_platform::card_post_request_id`]).
-use crate::domain::repository::plugin_card::{
-    CardPostError, CardRoute, PluginCardDelivery, PostedCard,
-};
+use crate::domain::ports::plugin_card::{CardPostError, CardRoute, PluginCardDelivery, PostedCard};
 use flare_grpc_proto::conversation::{
     GetConversationDetailRequest, ListConversationParticipantsRequest,
     conversation_read_service_client::ConversationReadServiceClient,

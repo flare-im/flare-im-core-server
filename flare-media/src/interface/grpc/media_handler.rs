@@ -34,7 +34,7 @@ use tracing::instrument;
 use super::convert::{acl_read_users, inventory_page, stored_file_url, uploaded_parts};
 use super::file_info_mapping::{to_proto_file_info, to_proto_reference, to_proto_timestamp};
 use crate::application::handlers::{MediaCommandHandler, MediaQueryHandler};
-use crate::domain::model::{MediaReferenceScope, MultipartChunkPayload};
+use crate::domain::{MediaReferenceScope, MultipartChunkPayload};
 
 #[derive(Clone)]
 pub struct MediaGrpcHandler {
@@ -411,7 +411,7 @@ impl MediaService for MediaGrpcHandler {
             .staff_audit(&ctx, "flare-media")
             .await
             .into_grpc()?;
-        if metadata.owner_kind == crate::domain::model::MediaOwnerKind::Application {
+        if metadata.owner_kind == crate::domain::MediaOwnerKind::Application {
             return Ok(Response::new(UploadFileResponse {
                 file_id: metadata.file_id.clone(),
                 url: String::new(),
@@ -818,10 +818,10 @@ fn verified_ctx<T>(request: &Request<T>) -> Result<Ctx, Status> {
         .ok_or_else(|| Status::unauthenticated("signed context required"))
 }
 
-fn application_purpose(value: i32) -> Result<crate::domain::model::MediaPurpose, Status> {
+fn application_purpose(value: i32) -> Result<crate::domain::MediaPurpose, Status> {
     match value {
-        1 => Ok(crate::domain::model::MediaPurpose::Avatar),
-        2 => Ok(crate::domain::model::MediaPurpose::Image),
+        1 => Ok(crate::domain::MediaPurpose::Avatar),
+        2 => Ok(crate::domain::MediaPurpose::Image),
         _ => Err(Status::invalid_argument(
             "application image purpose required",
         )),
@@ -831,14 +831,14 @@ fn application_purpose(value: i32) -> Result<crate::domain::model::MediaPurpose,
 /// 上传的租户只取签名上下文：缺租户即 `PERMISSION_DENIED`，在读上传流之前拒绝，不再按租户
 /// "0" 写进上传元数据（W12-T）。与媒资仓储的 `require_tenant` 同一判定，显式的 "0" 照常。
 fn upload_tenant(ctx: &Ctx) -> Result<String, Status> {
-    crate::domain::service::require_tenant(ctx)
+    crate::domain::aggregate::require_tenant(ctx)
         .map(str::to_string)
         .into_grpc()
 }
 
 /// 管理操作只接受具体应用的 Staff 与当前路由权限；有效 User/System/TenantAdmin 也不能代用。
 fn require_media_admin(ctx: &Ctx, permission: &str) -> Result<(), Status> {
-    crate::domain::service::require_tenant(ctx).into_grpc()?;
+    crate::domain::aggregate::require_tenant(ctx).into_grpc()?;
     flare_im_server_runtime::require_staff_permission(ctx, permission).map(|_| ())
 }
 
@@ -855,16 +855,16 @@ fn status_invalid_argument(message: impl Into<String>) -> Status {
 }
 
 fn to_initiate_direct_upload_response(
-    state: crate::domain::model::DirectUploadSessionState,
+    state: crate::domain::DirectUploadSessionState,
 ) -> InitiateDirectUploadResponse {
     InitiateDirectUploadResponse {
         upload_id: state.upload_id,
         file_id: state.file_id,
         transport_kind: match state.transport_kind {
-            crate::domain::model::DirectUploadTransportKind::SinglePut => {
+            crate::domain::DirectUploadTransportKind::SinglePut => {
                 flare_grpc_proto::media::DirectUploadTransportKind::SinglePut as i32
             }
-            crate::domain::model::DirectUploadTransportKind::MultipartPut => {
+            crate::domain::DirectUploadTransportKind::MultipartPut => {
                 flare_grpc_proto::media::DirectUploadTransportKind::MultipartPut as i32
             }
         },
@@ -881,16 +881,16 @@ fn to_initiate_direct_upload_response(
 }
 
 fn to_direct_upload_status_response(
-    state: crate::domain::model::DirectUploadSessionState,
+    state: crate::domain::DirectUploadSessionState,
 ) -> GetDirectUploadStatusResponse {
     GetDirectUploadStatusResponse {
         upload_id: state.upload_id,
         file_id: state.file_id,
         transport_kind: match state.transport_kind {
-            crate::domain::model::DirectUploadTransportKind::SinglePut => {
+            crate::domain::DirectUploadTransportKind::SinglePut => {
                 flare_grpc_proto::media::DirectUploadTransportKind::SinglePut as i32
             }
-            crate::domain::model::DirectUploadTransportKind::MultipartPut => {
+            crate::domain::DirectUploadTransportKind::MultipartPut => {
                 flare_grpc_proto::media::DirectUploadTransportKind::MultipartPut as i32
             }
         },

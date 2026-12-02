@@ -6,21 +6,21 @@ use std::sync::Arc;
 
 use flare_im_server_runtime::error::{AnyhowContext, Result};
 
+use crate::application::handlers::command::media_service::MediaService;
 use crate::application::handlers::{MediaCommandHandler, MediaQueryHandler};
 use crate::bootstrap::config::MediaConfig;
-use crate::domain::model::MediaDomainConfig;
-use crate::domain::repository::{
-    LocalStoreRef, MetadataCacheRef, MetadataStoreRef, ObjectRepositoryRef, ReferenceStoreRef,
-    UploadSessionStoreRef,
+use crate::domain::MediaDomainConfig;
+use crate::domain::ports::{
+    LocalStoreRef, MetadataCacheRef, ObjectRepositoryRef, UploadSessionStoreRef,
 };
-use crate::domain::service::MediaService;
-use crate::infrastructure::cache::redis_metadata::RedisMetadataCache;
-use crate::infrastructure::conversation::fallback_session::FallbackUploadSessionStore;
-use crate::infrastructure::conversation::memory_session::MemoryUploadSessionStore;
-use crate::infrastructure::conversation::redis_session::RedisUploadSessionStore;
-use crate::infrastructure::local::filesystem::FilesystemMediaStore;
-use crate::infrastructure::object_store::adapter::build_object_store;
-use crate::infrastructure::persistence::postgres_metadata::PostgresMetadataStore;
+use crate::domain::write_repo::{MetadataStoreRef, ReferenceStoreRef};
+use crate::infrastructure::adapters::local_store_filesystem::FilesystemMediaStore;
+use crate::infrastructure::adapters::metadata_cache_redis::RedisMetadataCache;
+use crate::infrastructure::adapters::object_store_s3::build_object_store;
+use crate::infrastructure::adapters::upload_session_fallback::FallbackUploadSessionStore;
+use crate::infrastructure::adapters::upload_session_memory::MemoryUploadSessionStore;
+use crate::infrastructure::adapters::upload_session_redis::RedisUploadSessionStore;
+use crate::infrastructure::postgres_write::PostgresMetadataStore;
 use crate::interface::grpc::MediaGrpcHandler;
 use tracing::warn;
 
@@ -56,10 +56,12 @@ pub async fn initialize(
     // 2. 构建媒体服务
     let usage = flare_im_core_usage::UsageReporter::from_env("flare-media").await?;
     let reader =
-        crate::infrastructure::message_attachment_reader::Reader::from_environment(Arc::new(
-            // 进程级 gRPC 通道解析器。
-            flare_im_core_service_kit::discovery::GrpcChannelResolver::new(consul.clone()),
-        ))
+        crate::infrastructure::adapters::message_attachment_grpc::Reader::from_environment(
+            Arc::new(
+                // 进程级 gRPC 通道解析器。
+                flare_im_core_service_kit::discovery::GrpcChannelResolver::new(consul.clone()),
+            ),
+        )
         .await?;
     let (media_service, audit_pool) = build_media_service(&media_config, usage.recorder(), reader)
         .await
@@ -68,7 +70,7 @@ pub async fn initialize(
     // 3. 构建命令处理器
     let command_handler = Arc::new(MediaCommandHandler::new(
         media_service.clone(),
-        Arc::new(crate::infrastructure::media_processor::MediaProcessor),
+        Arc::new(crate::infrastructure::adapters::media_processor_ffmpeg::MediaProcessor),
     ));
 
     // 4. 构建查询处理器
@@ -103,7 +105,7 @@ pub async fn initialize(
 async fn build_media_service(
     config: &MediaConfig,
     usage: flare_im_core_usage::UsageRecorder,
-    reader: Arc<dyn crate::domain::repository::MessageAttachmentReader>,
+    reader: Arc<dyn crate::domain::ports::MessageAttachmentReader>,
 ) -> Result<(Arc<MediaService>, Option<Arc<sqlx::PgPool>>)> {
     let object_repo: Option<ObjectRepositoryRef> =
         build_object_store(config.object_store.as_ref()).await?;

@@ -1,37 +1,1107 @@
-//! **依赖装配（Wiring）**：按 DDD 组合根惯例拆分为数据库、Hook 治理、能力扩展栈，再由 `initialize` 串联。
+//! **依赖装配（Wiring）**：数据库、Hook 治理、能力扩展栈，再由 `initialize` 串联成 [`ApplicationContext`]。
 //!
 //! 不包含 gRPC `Server::serve` 循环（见 [`super::ApplicationBootstrap`]）。
-
-mod capability_extension;
-mod database;
-mod hook_runtime;
-
-pub(crate) use hook_runtime::HookRetentionBackground;
-mod internal_ctx;
-pub(crate) mod message_events;
-mod plugin_reconcile;
-mod plugin_routes;
-mod resource_bridge;
+//!
+//! - [`CapabilityExtensions`]：二进制在启动时注入的可选能力。开源构建什么都不加，此时路由式插件服务调用
+//!   （`plugin.service.dispatch`）被拒绝；托管插件服务的部署链接一个路由器并在这里传入它的工厂，Core
+//!   仍然掌握准入与密钥，路由器只接收它们。
+//! - [`ApplicationContext`]：装配结果（CQRS 写侧），供接口层 gRPC 与扩展栈共享的句柄集合。
 
 use std::sync::Arc;
 
+use flare_im_core_capability_core::plugin::invocation::{
+    PluginCallSigner, PluginCallVerifier, PluginRuntimeVerifier,
+};
 use flare_im_server_runtime::error::Result;
 
-use crate::application::handlers::tenant_notice_relay::TenantNoticeRelay;
-use crate::infrastructure::persistence::PostgresTenantProjectionRepository;
-use crate::infrastructure::persistence::postgres_client_policy::PostgresTenantNoticeOutbox;
-use crate::interface::grpc::{CapabilityAdminGrpcServer, TenantProjectionGrpcServer};
-
+use crate::application::handlers::command::plugin_route_book::PluginRouteBook;
+use crate::application::handlers::command::tenant_notice_relay::TenantNoticeRelay;
 use crate::bootstrap::config::CapabilityServiceConfig;
-use crate::bootstrap::runtime_context::ApplicationContext;
-use crate::infrastructure::config::HookRetentionConfig;
+use crate::bootstrap::config::hook_retention::HookRetentionConfig;
+use crate::domain::ports::capability::CapabilityPolicyBackend;
+use crate::domain::ports::service_dispatch::PluginServiceDispatch;
+use crate::infrastructure::adapters::capability::CapabilityExtensionRegistry;
+use crate::infrastructure::adapters::capability_runtime_config::CapabilityRuntimeConfig;
+use crate::infrastructure::postgres_write::client_policy::PostgresTenantNoticeOutbox;
+use crate::infrastructure::postgres_write::tenant_projection::PostgresTenantProjectionRepository;
+use crate::interface::grpc::service_directory::ServiceDirectory;
+use crate::interface::grpc::{
+    CapabilityAdminGrpcServer, CapabilityGrpcServer, ExtensionPluginRouter, HookServiceServer,
+    TenantProjectionGrpcServer,
+};
 
 pub use capability_extension::init_capability_extension_stack;
+pub(crate) use hook_runtime::HookRetentionBackground;
+
+mod capability_extension {
+    //! **能力扩展栈装配**（写路径基础设施）：策略后端、`CapabilityGrpcServer`、内建 Resolver。
+    //!
+    //! 此处仅构建基础注册表与服务；远端插件按授权快照，调用 `Dispatch` 时再解析。
+
+    use std::sync::Arc;
+
+    use flare_im_server_runtime::error::Result;
+    use sqlx::PgPool;
+
+    use super::internal_ctx::{admin_staff_verifier_from_env, internal_ctx_verifier_from_env};
+    use crate::application::handlers::command::plugin_route_book::PluginRouteBook;
+    use crate::domain::ports::capability::CapabilityPolicyBackend;
+    use crate::infrastructure::adapters::capability::DispatchRateLimiter;
+    use crate::infrastructure::adapters::capability_runtime_config::CapabilityRuntimeConfig;
+    use crate::infrastructure::postgres_write::capability_audit::PostgresCapabilityAuditLog;
+    use crate::interface::grpc::{
+        CapabilityGrpcServer, CapabilityInvocationMetrics, HookServiceServer,
+    };
+
+    /// 初始化能力扩展栈：
+    ///
+    /// - 策略后端：内存（DEV） / Postgres（配置了 `db_pool` 时）。
+    /// - Recipient Resolver：内建的 `DirectConversationRecipientResolver`。
+    /// - 返回的 [`CapabilityExtensionRegistry`](crate::infrastructure::adapters::capability::CapabilityExtensionRegistry)
+    ///   已就绪。
+    pub async fn init_capability_extension_stack(
+        runtime_config_file: Option<std::path::PathBuf>,
+        db_pool: Option<Arc<PgPool>>,
+        hook_governance: Option<Arc<HookServiceServer>>,
+        plugin_routes: Arc<PluginRouteBook>,
+    ) -> Result<(
+        crate::infrastructure::adapters::capability::CapabilityExtensionRegistry,
+        Arc<dyn CapabilityPolicyBackend>,
+        CapabilityGrpcServer,
+    )> {
+        use crate::infrastructure::adapters::capability::direct_recipient_resolver::DirectConversationRecipientResolver;
+        use crate::infrastructure::adapters::capability::{
+            CapabilityExtensionRegistry, InMemoryCapabilityGrants,
+        };
+        use crate::infrastructure::postgres_read::capability_policy::PostgresCapabilityPolicy;
+
+        let registry = CapabilityExtensionRegistry::new();
+
+        let runtime = Arc::new(CapabilityRuntimeConfig::from_sources(
+            runtime_config_file.as_deref(),
+        ));
+        // 审计随 DB 挂载：没有 DB 就没有审计。这本身是合理的降级（开发期不该被
+        // 强制起一个库），但**不能静默** —— 租户开关一旦无痕，
+        // 计费争议就无从对账，而运维往往到出事才发现这个部署根本没在记。
+        let audit = db_pool
+            .as_ref()
+            .map(|p| Arc::new(PostgresCapabilityAuditLog::new(p.clone())));
+        if audit.is_none() {
+            tracing::warn!(
+                "capability policy audit is DISABLED (no db_pool): tenant_switch will leave no \
+             trace. Do not run a billed deployment this way."
+            );
+        }
+        let rate_limiter = runtime
+            .dispatch_max_per_minute
+            .filter(|&n| n > 0)
+            .map(|n| Arc::new(DispatchRateLimiter::new(n)));
+        let capability_metrics = Arc::new(CapabilityInvocationMetrics::default());
+
+        let registry_pool = db_pool.clone();
+        let capability_policy: Arc<dyn CapabilityPolicyBackend> = if let Some(pool) = db_pool {
+            Arc::new(PostgresCapabilityPolicy::new(pool))
+        } else {
+            Arc::new(InMemoryCapabilityGrants::new())
+        };
+
+        registry
+            .register_recipient_resolver(Arc::new(DirectConversationRecipientResolver::new()))
+            .await;
+
+        // Dispatch 与插件自注册验 Cell 公钥集里的任何组件钥；管理 RPC 的 Staff 上下文钉死 kid=gateway。
+        let dispatch_verifier = internal_ctx_verifier_from_env("Capability Dispatch")?;
+        let staff_verifier = admin_staff_verifier_from_env("Capability management RPCs")?;
+
+        let mut capability_grpc = CapabilityGrpcServer::new(
+            registry.clone(),
+            Arc::clone(&capability_policy),
+            runtime,
+            audit,
+            rate_limiter,
+            capability_metrics,
+            hook_governance,
+            Arc::clone(&plugin_routes),
+            dispatch_verifier,
+            staff_verifier,
+        );
+        if let Some(pool) = registry_pool {
+            let cipher = Arc::new(super::plugin_reconcile::config_cipher(&pool).await?);
+            let repository = Arc::new(
+            crate::infrastructure::postgres_write::plugin_registry::PostgresPluginRegistry::new(pool)
+                .with_cipher(cipher),
+        );
+            let development =
+                crate::bootstrap::config::plugin_development::plugin_development_enabled();
+            let reconciler = super::plugin_reconcile::reconciler(
+                repository.clone(),
+                plugin_routes.as_ref(),
+                development,
+            );
+            capability_grpc = capability_grpc.with_plugin_registry(
+                repository,
+                crate::bootstrap::config::plugin_publishers::publisher_trust_from_env()?,
+                flare_im_core_service_kit::control_auth::PlatformAssertionVerifier::from_env()
+                    .map_err(|_| {
+                        flare_im_server_runtime::error::FlareError::system(
+                            "invalid FLARE_CORE_PLATFORM_PUBLIC_KEY",
+                        )
+                    })?,
+                development,
+                reconciler,
+            );
+        }
+
+        tracing::info!("capability extension stack initialized");
+
+        Ok((registry, capability_policy, capability_grpc))
+    }
+}
+
+mod database {
+    //! **数据库装配**：连接池与策略表的启动检查。
+
+    use std::sync::Arc;
+
+    use flare_im_server_runtime::error::{AnyhowContext, Result};
+
+    use crate::bootstrap::config::CapabilityServiceConfig;
+    use crate::infrastructure::postgres_write::hook_config::PostgresHookConfigRepository;
+
+    /// Hook 配置持久化仓储（仅当配置了 `database_url`）。
+    pub(crate) type HookConfigRepository = Arc<PostgresHookConfigRepository>;
+
+    pub(crate) fn log_capability_db_target(database_url: &str) {
+        let tail = database_url
+            .strip_prefix("postgresql://")
+            .or_else(|| database_url.strip_prefix("postgres://"))
+            .and_then(|rest| rest.find('@').map(|i| &rest[i + 1..]));
+        match tail {
+            Some(host_db) => {
+                tracing::info!(
+                    target = "flare_capability::db",
+                    postgres_after_at = %host_db,
+                    "flare-capability PostgreSQL target (credentials omitted); flare-core-initialize must have initialized this host/database"
+                );
+            }
+            None => {
+                tracing::warn!(
+                    target = "flare_capability::db",
+                    "could not parse database_url for logging"
+                );
+            }
+        }
+    }
+
+    /// 打开 Core 库（配了 `database_url` 时），并确认策略表在这个库里。
+    pub(crate) async fn open_database(
+        config: &CapabilityServiceConfig,
+    ) -> Result<Option<HookConfigRepository>> {
+        let Some(database_url) = config.database_url.as_ref() else {
+            return Ok(None);
+        };
+        let repository = Arc::new(
+            PostgresHookConfigRepository::new_with_pool_profile(
+                database_url,
+                config.postgres_max_connections,
+                config.postgres_min_connections,
+                config.postgres_acquire_timeout_seconds,
+                config.postgres_idle_timeout_seconds,
+                config.postgres_max_lifetime_seconds,
+            )
+            .await
+            .context("Failed to create database config repository")?,
+        );
+
+        log_capability_db_target(database_url);
+        crate::infrastructure::postgres_read::capability_policy::PostgresCapabilityPolicy::assert_public_capability_schema(
+        repository.connection_pool().as_ref(),
+    )
+    .await
+    .context(
+        "Capability policy PostgreSQL schema (public.capability_*) missing or wrong database",
+    )?;
+        Ok(Some(repository))
+    }
+}
+
+mod hook_runtime {
+    //! **Hook 治理装配**：配置写入、统计与执行记录查询、保留期清理。
+
+    use std::sync::Arc;
+
+    use crate::application::handlers::command::hook_retention::{
+        HookRetentionMetrics, HookRetentionTask,
+    };
+    use crate::application::handlers::query::hook_query::HookQueryHandler;
+    use crate::bootstrap::config::hook_retention::HookRetentionConfig;
+    use crate::bootstrap::wire::database::HookConfigRepository;
+    use crate::domain::read_repo::HookExecutionRepository;
+    use crate::infrastructure::postgres_read::hook_executions::PostgresHookExecutionRepository;
+    use crate::interface::grpc::HookServiceServer;
+
+    /// 保留期清理所需（有库且开启时）：由启动器挂到进程运行时上。
+    pub(crate) struct HookRetentionBackground {
+        pub repository: Arc<dyn HookExecutionRepository>,
+        pub metrics: Arc<HookRetentionMetrics>,
+        pub task: HookRetentionTask,
+    }
+
+    /// Hook 侧已装配的治理服务。
+    pub(crate) struct HookGovernanceReady {
+        pub hook_governance: Option<Arc<HookServiceServer>>,
+        pub retention: Option<HookRetentionBackground>,
+    }
+
+    pub(crate) fn build_hook_governance(
+        repository: Option<&HookConfigRepository>,
+        settings: &HookRetentionConfig,
+        channels: &Arc<flare_im_core_service_kit::discovery::GrpcChannelResolver>,
+    ) -> HookGovernanceReady {
+        let Some(repository) = repository else {
+            tracing::warn!("database_url not set: Hook governance (Administer) unavailable");
+            return HookGovernanceReady {
+                hook_governance: None,
+                retention: None,
+            };
+        };
+        let executions: Arc<dyn HookExecutionRepository> = Arc::new(
+            PostgresHookExecutionRepository::new(repository.connection_pool()),
+        );
+        let governance = HookServiceServer::new(repository.clone())
+            .with_channels(Arc::clone(channels))
+            .with_executions(Arc::new(HookQueryHandler::new(Arc::clone(&executions))));
+        let retention = settings.enabled.then(|| HookRetentionBackground {
+            repository: executions,
+            metrics: HookRetentionMetrics::registered(),
+            task: settings.task(),
+        });
+        HookGovernanceReady {
+            hook_governance: Some(Arc::new(governance)),
+            retention,
+        }
+    }
+}
+
+mod internal_ctx {
+    //! Cell 签名上下文（`x-flare-ctx`）的验签公钥集：`FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS` 叠加在
+    //! `FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY` 之上（见 flare-im-server-runtime `KeySet`）。
+
+    use flare_im_server_runtime::SignedContextVerifier;
+    use flare_im_server_runtime::error::{FlareError, Result};
+
+    /// 读验签公钥集。没有配置时告警并返回 `None`，`consumer` 的接口据此一律拒绝（fail closed）；
+    /// 配置了但解析不了时启动失败。
+    pub(crate) fn internal_ctx_verifier_from_env(
+        consumer: &str,
+    ) -> Result<Option<SignedContextVerifier>> {
+        match SignedContextVerifier::from_env_optional(
+            flare_im_core_service_kit::env_registry::CORE_ENV,
+        ) {
+            Ok(Some(verifier)) => Ok(Some(verifier)),
+            Ok(None) => {
+                tracing::warn!(
+                    "{consumer} disabled: FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY(S) missing"
+                );
+                Ok(None)
+            }
+            Err(error) => Err(FlareError::system(format!(
+                "invalid Cell public key set for {consumer}: {error}"
+            ))),
+        }
+    }
+
+    /// 管理 RPC 的验签器：同一公钥集，Staff 钉死 `kid=gateway`。没有配置时告警并返回 `None`。
+    pub(crate) fn admin_staff_verifier_from_env(
+        consumer: &str,
+    ) -> Result<Option<SignedContextVerifier>> {
+        if internal_ctx_verifier_from_env(consumer)?.is_none() {
+            return Ok(None);
+        }
+        flare_im_core_service_kit::staff_context::admin_staff_verifier_from_env(consumer).map(Some)
+    }
+}
+
+pub(crate) mod message_events {
+    //! Durable JetStream observer, using the same topology as the accepted main stream.
+    use crate::application::handlers::command::message_events::MessageEventHandler;
+    use crate::application::handlers::command::plugin_route_book::PluginRouteBook;
+    use crate::domain::ports::capability::CapabilityPolicyBackend;
+    use flare_im_server_runtime::{
+        error::{FlareError, Result},
+        mq::{
+            NatsConsumerConfig, NatsProducerConfig,
+            consumer::{
+                ConsumerConfig, ConsumerFailurePublishers, FailureTopic, MqConsumerTask,
+                ProducerDeadLetterPublisher,
+                dispatcher::{Dispatcher, TopicDispatcher},
+            },
+            nats::{
+                NatsProducer, NatsStreamSpec, build_nats_consumer_tasks_with_failure_publishers,
+            },
+        },
+    };
+    use std::sync::Arc;
+
+    pub(crate) struct EventMqConfig {
+        pub(crate) url: String,
+        pub(crate) streams: Vec<NatsStreamSpec>,
+    }
+    impl NatsConsumerConfig for EventMqConfig {
+        fn nats_url(&self) -> &str {
+            &self.url
+        }
+        fn consumer_group(&self) -> &str {
+            "capability-plugin-events-v1"
+        }
+        fn enable_manual_ack(&self) -> bool {
+            true
+        }
+        fn batch_size(&self) -> usize {
+            8
+        }
+        fn batch_timeout_ms(&self) -> u64 {
+            1000
+        }
+        fn max_ack_pending(&self) -> i64 {
+            32
+        }
+        fn enable_durable(&self) -> bool {
+            true
+        }
+        fn stream_specs(&self) -> Vec<NatsStreamSpec> {
+            self.streams.clone()
+        }
+    }
+    impl NatsProducerConfig for EventMqConfig {
+        fn nats_url(&self) -> &str {
+            &self.url
+        }
+        fn timeout_ms(&self) -> u64 {
+            3000
+        }
+        fn retries(&self) -> u32 {
+            3
+        }
+        fn retry_backoff_ms(&self) -> u64 {
+            100
+        }
+        fn stream_specs(&self) -> Vec<NatsStreamSpec> {
+            self.streams.clone()
+        }
+    }
+    pub(super) async fn tasks(
+        routes: &PluginRouteBook,
+        policy: Arc<dyn CapabilityPolicyBackend>,
+    ) -> Result<Vec<MqConsumerTask>> {
+        let (Some(authorization), Some(signer)) = (
+            routes.authorization.clone(),
+            routes.invocation_signer.clone(),
+        ) else {
+            return Ok(Vec::new());
+        };
+        let app = flare_im_core_service_kit::load_app_config_from_env();
+        if app.mq.default_backend != "nats" {
+            tracing::warn!("plugin event delivery requires the JetStream main stream");
+            return Ok(Vec::new());
+        }
+        let source = app.message_ingest_service();
+        let url = std::env::var("FLARE_CORE_PLUGIN_EVENTS_NATS_URL")
+            .ok()
+            .or_else(|| std::env::var("FLARE_CORE_MESSAGE_INGEST_JETSTREAM_URL").ok())
+            .or_else(|| {
+                source
+                    .jetstream
+                    .as_deref()
+                    .and_then(|name| app.jetstream_profile(name))
+                    .map(|profile| profile.url.clone())
+            });
+        let Some(url) = url else {
+            tracing::warn!("plugin event delivery has no main JetStream profile");
+            return Ok(Vec::new());
+        };
+        let streams = app
+            .jetstream_topology()
+            .into_iter()
+            .map(|spec| {
+                NatsStreamSpec::new(spec.stream_name, spec.subjects)
+                    .with_max_age(spec.max_age)
+                    .with_duplicate_window(spec.duplicate_window)
+                    .with_num_replicas(spec.num_replicas)
+                    .with_max_bytes(spec.max_bytes)
+            })
+            .collect::<Vec<_>>();
+        let streams = if streams.is_empty() {
+            flare_im_server_runtime::mq::nats::default_stream_specs()
+        } else {
+            streams
+        };
+        let config = EventMqConfig { url, streams };
+        let handler = Arc::new(MessageEventHandler::new(
+            authorization,
+            policy,
+            signer,
+            Arc::new(crate::infrastructure::adapters::plugin_event_grpc::PluginEventGrpcAdapter),
+        ));
+        build_tasks(&config, handler).await
+    }
+    pub(crate) async fn build_tasks(
+        config: &EventMqConfig,
+        handler: Arc<MessageEventHandler>,
+    ) -> Result<Vec<MqConsumerTask>> {
+        let producer = Arc::new(
+            NatsProducer::new(config)
+                .await
+                .map_err(|e| FlareError::system(format!("plugin event DLQ: {e}")))?,
+        );
+        let failures = ConsumerFailurePublishers::new().with_dead_letter(Arc::new(
+            ProducerDeadLetterPublisher::new(
+                producer,
+                FailureTopic::fixed("flare.im.dlq.plugin-events"),
+            ),
+        ));
+        let mut dispatcher = TopicDispatcher::new();
+        dispatcher
+            .register("flare.im.message.main".into(), handler)
+            .map_err(|e| FlareError::system(format!("plugin event consumer: {e}")))?;
+        let consumer = flare_im_core_service_kit::consumer_retry::with_downstream_outage_retry(
+            ConsumerConfig::default()
+                .with_concurrency(8)
+                // Preserve each handler's DeadLetter classification. The generic batch
+                // fallback maps individual failures to Nack and would retry poison input.
+                .with_batch_size(1),
+        );
+        build_nats_consumer_tasks_with_failure_publishers(
+            config,
+            consumer,
+            Arc::new(dispatcher),
+            "capability-plugin-events",
+            failures,
+        )
+        .await
+        .map_err(|e| FlareError::system(format!("plugin event JetStream consumer: {e}")))
+    }
+}
+
+mod plugin_reconcile {
+    //! Runtime convergence and the keys of plugin configuration secrets.
+    use std::sync::Arc;
+
+    use flare_im_server_runtime::error::Result;
+    use sqlx::PgPool;
+
+    use crate::application::handlers::command::plugin_reconcile::{
+        PluginReconciler, ReconcileSignal,
+    };
+    use crate::application::handlers::command::plugin_route_book::PluginRouteBook;
+    use crate::domain::write_repo::plugin_registry::PluginRegistryRepository;
+    use crate::infrastructure::adapters::plugin_config_cipher_aes::PluginConfigCipher;
+    use crate::infrastructure::adapters::plugin_runtime::GrpcPluginRuntime;
+
+    /// The keyring, refusing to start when the database holds secrets it cannot open.
+    pub(super) async fn config_cipher(pool: &PgPool) -> Result<PluginConfigCipher> {
+        let cipher = PluginConfigCipher::from_env()?;
+        cipher.check_sealed(pool).await?;
+        Ok(cipher)
+    }
+
+    /// Delivery is signed with the plugin call key. Without it nothing converges, and no plugin call
+    /// could run either.
+    pub(super) fn reconciler(
+        repository: Arc<dyn PluginRegistryRepository>,
+        routes: &PluginRouteBook,
+        development: bool,
+    ) -> Option<Arc<PluginReconciler>> {
+        let Some(signer) = routes.invocation_signer.clone() else {
+            tracing::warn!("plugin invocation signer absent; plugin runtime convergence is off");
+            return None;
+        };
+        Some(Arc::new(PluginReconciler::new(
+            repository,
+            Arc::new(GrpcPluginRuntime),
+            signer,
+            Arc::new(ReconcileSignal::default()),
+            development,
+        )))
+    }
+}
+
+mod plugin_routes {
+    //! 远端插件调用的装配：授权快照、票据签名、卡片投递和共享状态。
+
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use flare_im_core_service_kit::discovery::GrpcChannelResolver;
+    use flare_im_server_runtime::error::{FlareError, Result};
+    use sqlx::PgPool;
+
+    use crate::application::handlers::command::plugin_route_book::PluginRouteBook;
+
+    pub(super) fn runtime_authorization(
+        routes: PluginRouteBook,
+        pool: Option<&Arc<PgPool>>,
+        channels: &Arc<GrpcChannelResolver>,
+    ) -> Result<PluginRouteBook> {
+        use base64::Engine;
+        use flare_im_core_capability_core::plugin::invocation::PluginCallSigner;
+        let signer = match std::env::var("FLARE_CORE_PLUGIN_CALL_SIGNING_KEY") {
+            Ok(raw) => {
+                let seed: [u8; 32] = base64::engine::general_purpose::STANDARD
+                    .decode(raw.trim())
+                    .ok()
+                    .and_then(|v| v.try_into().ok())
+                    .ok_or_else(|| FlareError::system("invalid plugin invocation signing key"))?;
+                let id = std::env::var("FLARE_CORE_PLUGIN_CALL_KEY_ID")
+                    .map_err(|_| FlareError::system("plugin invocation key id required"))?;
+                Some(Arc::new(PluginCallSigner::new(id, seed).map_err(|_| {
+                    FlareError::system("invalid plugin invocation key id")
+                })?))
+            }
+            Err(std::env::VarError::NotPresent) => {
+                tracing::warn!("plugin invocation signer absent; remote plugin calls fail closed");
+                None
+            }
+            Err(_) => return Err(FlareError::system("invalid plugin invocation key encoding")),
+        };
+        let publisher = plugin_state_publisher(pool, channels)?;
+        let cipher =
+        Arc::new(crate::infrastructure::adapters::plugin_config_cipher_aes::PluginConfigCipher::from_env()?);
+        Ok(match pool{Some(pool)=>routes.with_runtime_authorization(Arc::new(crate::infrastructure::postgres_read::plugin_authorization::PostgresPluginAuthorization::new(pool.clone()).with_cipher(cipher).with_development(crate::bootstrap::config::plugin_development::plugin_development_enabled())),signer),None=>routes}.with_state_publisher(publisher).with_web_bundles(crate::bootstrap::config::plugin_web_bundles::plugin_web_bundles_enabled()).with_payment_provider(crate::bootstrap::config::plugin_payment_provider::plugin_payment_provider()))
+    }
+
+    /// The platform card path and the entity lifecycle outbox (plugin platform v2 §1, §3), on a
+    /// database. The bindings check card actions; the outbox (initial/schema.sql, checked at startup)
+    /// carries `recalled` and `post_failed` notifications, delivered by [`lifecycle_worker`]. Posting
+    /// needs `FLARE_CORE_PLUGIN_CARD_INGEST_URL` (Message Ingest), `FLARE_CORE_CAPABILITY_CTX_PRIVATE_KEY`
+    /// (Capability's own context key, `kid=capability`), `FLARE_CORE_PLUGIN_RESOURCE_CONVERSATION_URL` and
+    /// `FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY` (the route read); without them every card a plugin returns is
+    /// given up and the plugin told `post_failed`.
+    pub(super) async fn card_posting(
+        routes: PluginRouteBook,
+        pool: Option<&Arc<PgPool>>,
+        channels: &Arc<GrpcChannelResolver>,
+    ) -> Result<PluginRouteBook> {
+        use crate::application::handlers::command::plugin_card::PluginCardPoster;
+        use crate::domain::write_repo::entity_lifecycle::EntityLifecycleOutbox;
+        use crate::domain::write_repo::plugin_state::PluginEntityBindingStore;
+        use crate::infrastructure::postgres_write::entity_lifecycle::PostgresEntityLifecycleOutbox;
+        use crate::infrastructure::postgres_write::plugin_entity_bindings::PostgresPluginEntityBindings;
+        let Some(pool) = pool else {
+            return Ok(routes);
+        };
+        let outbox = PostgresEntityLifecycleOutbox { pool: pool.clone() };
+        outbox.check_schema().await.map_err(|_| {
+        FlareError::system("plugin_entity_lifecycle_outbox missing (database not initialised from initial/schema.sql?)")
+    })?;
+        let outbox: Arc<dyn EntityLifecycleOutbox> = Arc::new(outbox);
+        let bindings: Arc<dyn PluginEntityBindingStore> =
+            Arc::new(PostgresPluginEntityBindings { pool: pool.clone() });
+        let delivery = card_delivery(channels)?;
+        if delivery.is_none() {
+            tracing::warn!(
+                "plugin card posting not configured; cards plugins return are given up (post_failed)"
+            );
+        }
+        let poster = PluginCardPoster::new(delivery, Some(bindings.clone()), Some(outbox.clone()));
+        Ok(routes
+            .with_entity_bindings(Some(bindings))
+            .with_card_posting(Some(Arc::new(poster)), Some(outbox)))
+    }
+
+    /// The worker delivering the lifecycle outbox: needs the outbox, the projection and the plugin
+    /// invocation signer (the system ticket). Without the signer the rows wait.
+    pub(super) fn lifecycle_worker(
+        routes: &PluginRouteBook,
+        plugin_call_timeout: Duration,
+    ) -> Option<crate::application::handlers::command::entity_lifecycle::EntityLifecycleWorker>
+    {
+        match (
+        &routes.lifecycle,
+        &routes.authorization,
+        &routes.invocation_signer,
+        &routes.invocation,
+    ) {
+        (Some(outbox), Some(authorization), Some(signer), Some(invocation)) => Some(
+            crate::application::handlers::command::entity_lifecycle::EntityLifecycleWorker::new(
+                outbox.clone(),
+                authorization.clone(),
+                signer.clone(),
+                invocation.clone(),
+                plugin_call_timeout,
+            )
+            .with_bindings(routes.entity_bindings.clone()),
+        ),
+        (Some(_), _, _, _) => {
+            tracing::warn!(
+                "plugin invocation signer absent; entity lifecycle notifications wait undelivered"
+            );
+            None
+        }
+        _ => None,
+    }
+    }
+
+    fn optional_env(name: &str) -> Result<Option<String>> {
+        match std::env::var(name) {
+            Ok(value) if !value.trim().is_empty() => Ok(Some(value.trim().to_owned())),
+            Ok(_) | Err(std::env::VarError::NotPresent) => Ok(None),
+            Err(_) => Err(FlareError::system(format!("invalid {name}"))),
+        }
+    }
+
+    /// Capability's own context signer (`FLARE_CORE_CAPABILITY_CTX_PRIVATE_KEY`, `kid=capability`): the
+    /// key of its platform card posts and of its plugin shared state publishes. `None` when unset.
+    fn capability_signer() -> Result<Option<flare_im_server_runtime::SignedContextSigner>> {
+        optional_env("FLARE_CORE_CAPABILITY_CTX_PRIVATE_KEY")?
+            .map(|key| capability_signer_from(&key))
+            .transpose()
+    }
+
+    fn capability_signer_from(key: &str) -> Result<flare_im_server_runtime::SignedContextSigner> {
+        // The key is Capability's own: a Cell key every component holds would let any of them post
+        // plugin cards or publish shared state.
+        if optional_env(flare_im_core_service_kit::push_delivery::INTERNAL_CTX_PRIVATE_KEY_ENV)?
+            .is_some_and(|cell| cell == key)
+        {
+            return Err(FlareError::system(
+                "FLARE_CORE_CAPABILITY_CTX_PRIVATE_KEY must not be the Cell key (FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY)",
+            ));
+        }
+        flare_im_server_runtime::SignedContextSigner::from_private_key(key)
+            .and_then(|signer| {
+                signer.with_kid(flare_im_core_service_kit::plugin_platform::CARD_POST_KID)
+            })
+            .map_err(|_| FlareError::system("invalid FLARE_CORE_CAPABILITY_CTX_PRIVATE_KEY"))
+    }
+
+    fn card_delivery(
+        channels: &Arc<GrpcChannelResolver>,
+    ) -> Result<Option<Arc<dyn crate::domain::ports::plugin_card::PluginCardDelivery>>> {
+        use crate::infrastructure::adapters::plugin_card_ingest::GrpcPluginCardDelivery;
+        let ingest = optional_env("FLARE_CORE_PLUGIN_CARD_INGEST_URL")?;
+        let key = optional_env("FLARE_CORE_CAPABILITY_CTX_PRIVATE_KEY")?;
+        let (Some(ingest), Some(key)) = (ingest, key) else {
+            return Ok(None);
+        };
+        let authority_ok = |value: &str| {
+            value.starts_with("discovery://") && value.len() > "discovery://".len()
+                || flare_im_core_capability_core::plugin::runtime::valid_grpc_authority(value)
+        };
+        if !authority_ok(&ingest) {
+            return Err(FlareError::system(
+                "invalid FLARE_CORE_PLUGIN_CARD_INGEST_URL",
+            ));
+        }
+        let conversation = optional_env("FLARE_CORE_PLUGIN_RESOURCE_CONVERSATION_URL")?
+            .filter(|value| authority_ok(value))
+            .ok_or_else(|| {
+                FlareError::system(
+                    "plugin card posting needs FLARE_CORE_PLUGIN_RESOURCE_CONVERSATION_URL",
+                )
+            })?;
+        let post_signer = capability_signer_from(&key)?;
+        let read_signer =
+            flare_im_core_service_kit::signed_read::service_signer_from_env("plugin card routing")?
+                .ok_or_else(|| {
+                    FlareError::system(
+                        "plugin card posting needs FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY",
+                    )
+                })?;
+        Ok(Some(Arc::new(GrpcPluginCardDelivery {
+            channels: Arc::clone(channels),
+            ingest_authority: ingest,
+            conversation_authority: conversation,
+            post_signer: Arc::new(post_signer),
+            read_signer: Arc::new(read_signer),
+        })))
+    }
+
+    /// Shared state publishing needs the bindings (the database) and the internal event entry
+    /// (`FLARE_CORE_PLUGIN_STATE_EVENT_URL`: Orchestrator `MessageEventService`, `http(s)://` or
+    /// `discovery://`). Without either, call results' `data.sharedState` is dropped with a debug log
+    /// and the bridge write answers unavailable.
+    fn plugin_state_publisher(
+        pool: Option<&Arc<PgPool>>,
+        channels: &Arc<GrpcChannelResolver>,
+    ) -> Result<
+        Option<Arc<crate::application::handlers::command::plugin_state::PluginStatePublisher>>,
+    > {
+        use crate::application::handlers::command::plugin_state::PluginStatePublisher;
+        use crate::infrastructure::adapters::plugin_state_events::GrpcPluginStateEvents;
+        use crate::infrastructure::postgres_write::plugin_entity_bindings::PostgresPluginEntityBindings;
+        let authority = match std::env::var("FLARE_CORE_PLUGIN_STATE_EVENT_URL") {
+            Ok(value) => value,
+            Err(std::env::VarError::NotPresent) => {
+                tracing::warn!(
+                    "FLARE_CORE_PLUGIN_STATE_EVENT_URL absent; plugin shared state is not published"
+                );
+                return Ok(None);
+            }
+            Err(_) => {
+                return Err(FlareError::system(
+                    "invalid FLARE_CORE_PLUGIN_STATE_EVENT_URL",
+                ));
+            }
+        };
+        if !(authority.starts_with("discovery://") && authority.len() > "discovery://".len()
+            || flare_im_core_capability_core::plugin::runtime::valid_grpc_authority(&authority))
+        {
+            return Err(FlareError::system(
+                "invalid FLARE_CORE_PLUGIN_STATE_EVENT_URL",
+            ));
+        }
+        let Some(pool) = pool else {
+            tracing::warn!(
+                "no database: plugin entity bindings unavailable; shared state is not published"
+            );
+            return Ok(None);
+        };
+        // Orchestrator accepts shared state only under Capability's own key, never from unsigned
+        // System metadata.
+        let Some(signer) = capability_signer()? else {
+            tracing::warn!(
+                "FLARE_CORE_CAPABILITY_CTX_PRIVATE_KEY absent; plugin shared state is not published"
+            );
+            return Ok(None);
+        };
+        Ok(Some(Arc::new(PluginStatePublisher::new(
+            Arc::new(PostgresPluginEntityBindings { pool: pool.clone() }),
+            Arc::new(GrpcPluginStateEvents {
+                channels: Arc::clone(channels),
+                authority,
+                signer: Arc::new(signer),
+            }),
+        ))))
+    }
+}
+
+mod resource_bridge {
+    use crate::application::handlers::command::plugin_route_book::PluginRouteBook;
+    use crate::application::handlers::command::resource_bridge::ResourceBridge;
+    use crate::bootstrap::wire::{ServiceDispatchFactory, ServiceDispatchParts};
+    use crate::domain::ports::capability::CapabilityPolicyBackend;
+    use crate::domain::ports::realtime_delivery::RealtimePacketDelivery;
+    use crate::infrastructure::adapters::realtime_push::GrpcRealtimePush;
+    use crate::infrastructure::adapters::resource_access::{
+        GrpcResourceAccess, ResourceAuthorities,
+    };
+    use crate::infrastructure::postgres_write::resource_budget::PostgresResourceBudget;
+    use crate::interface::grpc::realtime::RealtimeGrpcServer;
+    use crate::interface::grpc::resource_bridge::PluginHostBridgeGrpc;
+    use crate::interface::grpc::service_directory::ServiceDirectory;
+    use flare_im_core_capability_core::plugin::invocation::PluginRuntimeVerifier;
+    use flare_im_core_service_kit::discovery::GrpcChannelResolver;
+    use flare_im_server_runtime::error::{FlareError, Result};
+    use std::{path::Path, sync::Arc, time::Duration};
+    use tokio::io::AsyncReadExt;
+
+    const RUNTIME_KEYS_LIMIT: u64 = 64 * 1024;
+
+    async fn read_runtime_keys(path: &Path) -> std::io::Result<String> {
+        let mut contents = String::new();
+        tokio::fs::File::open(path)
+            .await?
+            .take(RUNTIME_KEYS_LIMIT + 1)
+            .read_to_string(&mut contents)
+            .await?;
+        if contents.len() as u64 > RUNTIME_KEYS_LIMIT {
+            return Err(std::io::Error::other("runtime key list exceeds size limit"));
+        }
+        Ok(contents)
+    }
+
+    async fn runtime_verifier() -> Result<Option<PluginRuntimeVerifier>> {
+        use std::env::{VarError, var};
+
+        let invalid = || FlareError::system("invalid plugin runtime public keys configuration");
+        match (
+            var("FLARE_CORE_PLUGIN_RUNTIME_PUBLIC_KEYS"),
+            var("FLARE_CORE_PLUGIN_RUNTIME_PUBLIC_KEYS_FILE"),
+        ) {
+            (Err(VarError::NotPresent), Err(VarError::NotPresent)) => Ok(None),
+            (Ok(raw), Err(VarError::NotPresent)) => {
+                PluginRuntimeVerifier::from_public_keys_json(&raw)
+                    .map(Some)
+                    .map_err(|_| invalid())
+            }
+            (Err(VarError::NotPresent), Ok(file)) => {
+                let path = std::path::PathBuf::from(file);
+                let mut current = read_runtime_keys(&path).await.map_err(|_| invalid())?;
+                let verifier = PluginRuntimeVerifier::from_public_keys_json(&current)
+                    .map_err(|_| invalid())?;
+                let live = verifier.clone();
+                tokio::spawn(async move {
+                    let mut refused = false;
+                    loop {
+                        tokio::time::sleep(Duration::from_secs(2)).await;
+                        match read_runtime_keys(&path).await {
+                            Ok(raw) if raw == current => refused = false,
+                            Ok(raw) if live.reload_public_keys(&raw).is_ok() => {
+                                current = raw;
+                                refused = false;
+                            }
+                            _ if !refused => {
+                                tracing::warn!("plugin runtime public keys reload rejected");
+                                refused = true;
+                            }
+                            _ => {}
+                        }
+                    }
+                });
+                Ok(Some(verifier))
+            }
+            _ => Err(invalid()),
+        }
+    }
+
+    pub async fn compose(
+        routes: &Arc<PluginRouteBook>,
+        policy: &Arc<dyn CapabilityPolicyBackend>,
+        pool: Option<&Arc<sqlx::PgPool>>,
+        service_dispatch: Option<&Arc<dyn ServiceDispatchFactory>>,
+        channels: &Arc<GrpcChannelResolver>,
+    ) -> Result<Option<PluginHostBridgeGrpc>> {
+        let invalid =
+            || FlareError::system("invalid or incomplete plugin resource bridge configuration");
+        let conversation = match std::env::var("FLARE_CORE_PLUGIN_RESOURCE_CONVERSATION_URL") {
+            Ok(value) => value,
+            Err(std::env::VarError::NotPresent) => return Ok(None),
+            Err(_) => return Err(invalid()),
+        };
+        // Business resources by namespace; absent, every business resource read is refused.
+        let resource_authorities = match std::env::var("FLARE_CORE_PLUGIN_RESOURCE_AUTHORITIES") {
+            Ok(raw) => ResourceAuthorities::parse(&raw).map_err(|reason| {
+                FlareError::system(format!(
+                    "invalid FLARE_CORE_PLUGIN_RESOURCE_AUTHORITIES: {reason}"
+                ))
+            })?,
+            Err(std::env::VarError::NotPresent) => ResourceAuthorities::default(),
+            Err(_) => return Err(invalid()),
+        };
+        if !flare_im_core_capability_core::plugin::runtime::valid_grpc_authority(&conversation) {
+            return Err(invalid());
+        }
+        let authorization = routes.authorization.clone().ok_or_else(invalid)?;
+        let signer = routes.invocation_signer.as_ref().ok_or_else(invalid)?;
+        let mut verifier = match std::env::var("FLARE_CORE_PLUGIN_CALL_PUBLIC_KEYS") {
+        Ok(raw) => {
+            flare_im_core_capability_core::plugin::invocation::PluginCallVerifier::from_public_keys_json(
+                &raw,
+            )
+            .map_err(|_| invalid())?
+        }
+        Err(std::env::VarError::NotPresent) => Default::default(),
+        Err(_) => return Err(invalid()),
+    };
+        verifier
+            .insert(signer.key_id().into(), signer.public_key())
+            .map_err(|_| invalid())?;
+        let service_signer = Arc::new(
+            flare_im_core_service_kit::signed_read::service_signer_from_env(
+                "plugin resource bridge",
+            )?
+            .ok_or_else(invalid)?,
+        );
+        let realtime = realtime_push(&service_signer, channels)?;
+        // Plugin deployments' runtime credentials (`x-flare-plugin-runtime`) for the write
+        // capability: `[{"key_id","deployment_id","public_key_base64"}]`. Absent: refused.
+        let runtime_verifier = runtime_verifier().await?;
+        let budget = Arc::new(PostgresResourceBudget(pool.cloned().ok_or_else(invalid)?));
+        budget.check_schema().await.map_err(|_| invalid())?;
+        // Service calls need both a router linked into this binary and the runtime credentials
+        // they are signed with; without either, the bridge refuses them.
+        let service_dispatch = match (service_dispatch, runtime_verifier.clone()) {
+            (Some(factory), Some(runtimes)) => Some(factory.build(ServiceDispatchParts {
+                directory: Arc::new(ServiceDirectory::new(
+                    authorization.clone(),
+                    policy.clone(),
+                    budget.clone(),
+                )),
+                calls: verifier.clone(),
+                runtimes,
+                signer: signer.clone(),
+            })),
+            (None, Some(_)) => {
+                tracing::warn!(
+                    "this capability build has no plugin service router; plugin.service.dispatch is refused"
+                );
+                None
+            }
+            (_, None) => None,
+        };
+
+        Ok(Some(PluginHostBridgeGrpc(Arc::new(
+            ResourceBridge::new(
+                authorization,
+                policy.clone(),
+                verifier,
+                Arc::new(GrpcResourceAccess {
+                    channels: Arc::clone(channels),
+                    conversation_authority: conversation,
+                    resource_authorities,
+                    signer: service_signer,
+                }),
+                budget,
+            )
+            .with_writes(routes.state_publisher.clone(), runtime_verifier)
+            .with_service_dispatch(service_dispatch)
+            .with_realtime(realtime),
+        ))))
+    }
+
+    /// `im.realtime.deliver` goes to Push Proxy `PushService` at `FLARE_CORE_PLUGIN_REALTIME_PUSH_URL`
+    /// (`http(s)://` or `discovery://`), signed with the Cell key. Absent: deliveries answer
+    /// unavailable.
+    fn realtime_push(
+        signer: &Arc<flare_im_server_runtime::SignedContextSigner>,
+        channels: &Arc<GrpcChannelResolver>,
+    ) -> Result<Option<Arc<dyn RealtimePacketDelivery>>> {
+        let authority = match std::env::var("FLARE_CORE_PLUGIN_REALTIME_PUSH_URL") {
+            Ok(value) if !value.trim().is_empty() => value.trim().to_owned(),
+            Ok(_) | Err(std::env::VarError::NotPresent) => {
+                tracing::warn!(
+                    "FLARE_CORE_PLUGIN_REALTIME_PUSH_URL absent; im.realtime.deliver answers unavailable"
+                );
+                return Ok(None);
+            }
+            Err(_) => {
+                return Err(FlareError::system(
+                    "invalid FLARE_CORE_PLUGIN_REALTIME_PUSH_URL",
+                ));
+            }
+        };
+        if !(authority.starts_with("discovery://") && authority.len() > "discovery://".len()
+            || flare_im_core_capability_core::plugin::runtime::valid_grpc_authority(&authority))
+        {
+            return Err(FlareError::system(
+                "invalid FLARE_CORE_PLUGIN_REALTIME_PUSH_URL",
+            ));
+        }
+        Ok(Some(Arc::new(GrpcRealtimePush {
+            channels: Arc::clone(channels),
+            authority,
+            signer: signer.clone(),
+        })))
+    }
+
+    /// `RealtimeService`: trusted integration wake-ups on the same push path, members read from
+    /// `FLARE_CORE_PLUGIN_RESOURCE_CONVERSATION_URL`. A missing part answers UNAVAILABLE.
+    pub fn realtime_service(channels: &Arc<GrpcChannelResolver>) -> Result<RealtimeGrpcServer> {
+        let verifier = super::internal_ctx::internal_ctx_verifier_from_env("RealtimeService")?;
+        let signer =
+            flare_im_core_service_kit::signed_read::service_signer_from_env("realtime wake-up")?
+                .map(Arc::new);
+        let delivery = match &signer {
+            Some(signer) => realtime_push(signer, channels)?,
+            None => None,
+        };
+        let audience = match (
+            std::env::var("FLARE_CORE_PLUGIN_RESOURCE_CONVERSATION_URL"),
+            &signer,
+        ) {
+            (Ok(url), Some(signer))
+                if flare_im_core_capability_core::plugin::runtime::valid_grpc_authority(&url) =>
+            {
+                Some(Arc::new(GrpcResourceAccess {
+                    channels: Arc::clone(channels),
+                    conversation_authority: url,
+                    resource_authorities: ResourceAuthorities::default(),
+                    signer: signer.clone(),
+                })
+                    as Arc<
+                        dyn crate::domain::ports::realtime_delivery::ConversationAudience,
+                    >)
+            }
+            _ => None,
+        };
+        Ok(RealtimeGrpcServer::new(
+            verifier,
+            flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals::from_env(
+            ),
+            delivery,
+            audience,
+        ))
+    }
+}
+
+/// Core state a service router is built from, handed over once at startup.
+pub struct ServiceDispatchParts {
+    /// Admission against the local projection, operation switches and the shared budget.
+    pub directory: Arc<ServiceDirectory>,
+    /// Verifies the call tickets a service request carries on behalf of a user or staff call.
+    pub calls: PluginCallVerifier,
+    /// Verifies the calling deployment's runtime credential.
+    pub runtimes: PluginRuntimeVerifier,
+    /// Signs the delegated call to the providing plugin.
+    pub signer: Arc<PluginCallSigner>,
+}
+
+/// Builds the router behind [`PluginServiceDispatch`] once the bridge's keys are known.
+pub trait ServiceDispatchFactory: Send + Sync {
+    fn build(&self, parts: ServiceDispatchParts) -> Arc<dyn PluginServiceDispatch>;
+}
+
+#[derive(Clone, Default)]
+pub struct CapabilityExtensions {
+    /// `None`: `plugin.service.dispatch` is refused (logged once at startup when the bridge is
+    /// configured for plugin runtime credentials).
+    pub service_dispatch: Option<Arc<dyn ServiceDispatchFactory>>,
+}
+
+/// 应用上下文：接口层 gRPC 依赖 + 能力注册表 + 策略后端。
+pub struct ApplicationContext {
+    pub(crate) plugin_message_events: Vec<flare_im_server_runtime::mq::consumer::MqConsumerTask>,
+    pub plugin_resource_bridge:
+        Option<crate::interface::grpc::resource_bridge::PluginHostBridgeGrpc>,
+    /// Source-owned queue delivery, independent of IM ordering. Disabled broker retains rows.
+    pub audit_delivery: Option<(
+        Arc<sqlx::PgPool>,
+        flare_im_core_service_kit::audit_effects::AuditEffects,
+    )>,
+    /// Hook 配置治理（写路径）；供 `CapabilityService.Administer` 与内部复用。
+    pub hook_governance: Option<Arc<HookServiceServer>>,
+    /// 插件 endpoint 登记簿（与 `CapabilityGrpcServer` 共享 `Arc`）。
+    pub plugin_routes: Arc<PluginRouteBook>,
+    /// 通用 `ExtensionPlugin` 路由器：具体 operation 由插件注册（核心不感知实现）。
+    pub extension_router: ExtensionPluginRouter,
+    /// `ExtensionPluginService.Call` 的验签器（Cell 公钥集）；没有时路由器只回答健康检查。
+    pub extension_verifier: Option<flare_im_server_runtime::SignedContextVerifier>,
+    /// 能力扩展：Resolver 注册表。
+    pub capability_registry: CapabilityExtensionRegistry,
+    /// 用户授权与租户开关（内存或 PostgreSQL，与 `CapabilityService` 共用）。
+    pub capability_policy: Arc<dyn CapabilityPolicyBackend>,
+    /// 能力 gRPC 实现（与主监听地址同端口注册）。
+    pub capability_grpc: CapabilityGrpcServer,
+    /// runtime 配置快照（供插件装配阶段读取配置文件/环境融合后的结果）。
+    pub capability_runtime: Arc<CapabilityRuntimeConfig>,
+    /// 控制面租户投影接收端（`flare.control.v1.TenantProjectionService`）；仅当配置了 PostgreSQL。
+    pub tenant_projection: Option<TenantProjectionGrpcServer<PostgresTenantProjectionRepository>>,
+    /// 平台读在线构建分布（`flare.control.v1.ClientBuildStatsService`）；没有 token_store Redis 时缺席。
+    pub client_build_stats: Option<crate::interface::grpc::ClientBuildStatsGrpcServer>,
+    /// 业务服务发布租户配置通知（`TenantNoticeService`）；没有通知通道或验签器时 fail closed。
+    pub tenant_notice: crate::interface::grpc::TenantNoticeGrpcServer,
+    /// Trusted integration wake-ups (`RealtimeService`); a missing part answers UNAVAILABLE.
+    pub realtime: crate::interface::grpc::realtime::RealtimeGrpcServer,
+    /// 管理员只读（`CapabilityAdminService`）：租户开关与本地租户投影，只认转发的 Staff 上下文。
+    pub capability_admin: CapabilityAdminGrpcServer<PostgresTenantProjectionRepository>,
+    /// Hook 执行证据的保留期清理（有库且开启时）；随进程停机结束。
+    pub(crate) hook_retention_background: Option<HookRetentionBackground>,
+    /// 插件实体生命周期 outbox 的投递任务（有库且配置了插件调用签名器时）；随进程停机结束。
+    pub(crate) entity_lifecycle_worker:
+        Option<crate::application::handlers::command::entity_lifecycle::EntityLifecycleWorker>,
+    /// 插件运行时收敛任务（有库且配置了插件调用签名器时）；随进程停机结束。
+    pub(crate) plugin_reconciler:
+        Option<Arc<crate::application::handlers::command::plugin_reconcile::PluginReconciler>>,
+    /// 租户通知 outbox 的发布任务（有库且有通知通道时）；随进程停机结束。
+    pub(crate) tenant_notice_relay:
+        Option<crate::application::handlers::command::tenant_notice_relay::TenantNoticeRelay>,
+}
 
 /// 构建完整 [`ApplicationContext`]（数据库 → Hook 治理 → Capability）。
 pub(crate) async fn initialize(
     config: CapabilityServiceConfig,
-    extensions: crate::bootstrap::extensions::CapabilityExtensions,
+    extensions: crate::bootstrap::wire::CapabilityExtensions,
     consul: &flare_im_core_service_kit::discovery::ConsulAgent,
 ) -> Result<ApplicationContext> {
     // 进程级 gRPC 通道解析器：插件调用、资源桥、卡片投递、实时推送与 Hook 测试调用共用。
@@ -138,11 +1208,11 @@ pub(crate) async fn initialize(
 async fn plugin_route_book(
     db_pool: Option<&Arc<sqlx::PgPool>>,
     channels: &Arc<flare_im_core_service_kit::discovery::GrpcChannelResolver>,
-) -> Result<Arc<crate::application::handlers::PluginRouteBook>> {
+) -> Result<Arc<crate::application::handlers::command::plugin_route_book::PluginRouteBook>> {
     Ok(Arc::new(
         plugin_routes::card_posting(
             plugin_routes::runtime_authorization(
-                crate::application::handlers::PluginRouteBook::new().with_plugin_invocation(
+                crate::application::handlers::command::plugin_route_book::PluginRouteBook::new().with_plugin_invocation(
                     Arc::new(
                         crate::infrastructure::adapters::plugin_invocation_grpc::PluginInvocationGrpcAdapter {
                             channels: Arc::clone(channels),
@@ -178,7 +1248,7 @@ fn platform_verifier()
 
 fn tenant_notice_service(
     config: &CapabilityServiceConfig,
-    notices: Option<Arc<dyn crate::domain::repository::tenant_notice::TenantNotices>>,
+    notices: Option<Arc<dyn crate::domain::ports::tenant_notice::TenantNotices>>,
 ) -> Result<crate::interface::grpc::TenantNoticeGrpcServer> {
     if config.notice_publishers.is_empty() {
         tracing::warn!(
@@ -221,7 +1291,7 @@ async fn audit_delivery(
 /// The online build distribution, read from the notice (token store) Redis the gateways write to.
 fn connection_build_stats(
     config: &CapabilityServiceConfig,
-) -> Result<Option<Arc<dyn crate::domain::repository::connection_builds::ConnectionBuildStats>>> {
+) -> Result<Option<Arc<dyn crate::domain::ports::connection_builds::ConnectionBuildStats>>> {
     use crate::infrastructure::adapters::redis_connection_builds::RedisConnectionBuildStats;
     let Some(url) = config.notice_redis_url.as_deref() else {
         tracing::warn!("no token store Redis; ClientBuildStats is not served");
@@ -237,7 +1307,7 @@ fn connection_build_stats(
 /// not announced and online clients pick them up when they next refresh their catalog.
 fn tenant_notices(
     config: &CapabilityServiceConfig,
-) -> Result<Option<Arc<dyn crate::domain::repository::tenant_notice::TenantNotices>>> {
+) -> Result<Option<Arc<dyn crate::domain::ports::tenant_notice::TenantNotices>>> {
     use crate::infrastructure::adapters::redis_tenant_notices::RedisTenantNotices;
     let Some(url) = config.notice_redis_url.as_deref() else {
         tracing::warn!(

@@ -2,8 +2,8 @@
 
 use flare_im_server_runtime::error::Result;
 
-use crate::domain::model::{ClientPolicyRecord, TenantProjectionOutcome};
-use crate::domain::repository::TenantProjectionRepository;
+use crate::domain::aggregate::{ClientPolicyRecord, TenantProjectionOutcome};
+use crate::domain::write_repo::TenantProjectionRepository;
 
 /// 应用一条已校验的客户端策略投影。旧版本来件不报错，只返回 `accepted = false` 与本地版本。
 pub async fn apply_client_policy<R: TenantProjectionRepository>(

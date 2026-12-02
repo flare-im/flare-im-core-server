@@ -20,7 +20,7 @@ fn times_beyond_year_9999_are_invalid_arguments() {
         (Some(9_000_000_000_000_000), None),
         (
             Some(0),
-            Some(crate::domain::model::MAX_QUERY_TIME_MILLIS + 1),
+            Some(crate::domain::aggregate::MAX_QUERY_TIME_MILLIS + 1),
         ),
         (Some(-1), None),
     ] {
@@ -31,7 +31,13 @@ fn times_beyond_year_9999_are_invalid_arguments() {
             "{start:?} {end:?}"
         );
     }
-    assert!(range(Some(0), Some(crate::domain::model::MAX_QUERY_TIME_MILLIS)).is_ok());
+    assert!(
+        range(
+            Some(0),
+            Some(crate::domain::aggregate::MAX_QUERY_TIME_MILLIS)
+        )
+        .is_ok()
+    );
     assert!(time_range(None, STATISTICS_DEFAULT_SPAN).is_ok());
 }
 

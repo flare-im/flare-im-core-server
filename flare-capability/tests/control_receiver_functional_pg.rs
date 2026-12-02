@@ -4,10 +4,8 @@ use ed25519_dalek::{
     SigningKey,
     pkcs8::{EncodePrivateKey, EncodePublicKey},
 };
-use flare_capability::{
-    infrastructure::persistence::PostgresTenantProjectionRepository,
-    interface::grpc::tenant_projection::TenantProjectionGrpcServer,
-};
+use flare_capability::infrastructure::postgres_write::tenant_projection::PostgresTenantProjectionRepository;
+use flare_capability::interface::grpc::tenant_projection::TenantProjectionGrpcServer;
 use flare_grpc_proto::control::{
     self, tenant_projection_service_client::TenantProjectionServiceClient,
     tenant_projection_service_server::TenantProjectionServiceServer,

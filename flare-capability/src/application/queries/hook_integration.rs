@@ -1,6 +1,6 @@
 //! **Query**：集成形态目录（无副作用，供控制面 / 运维 / UI 展示）。
 
-use crate::domain::hook_integration::HookTransportSurface;
+use crate::domain::aggregate::hook_integration::HookTransportSurface;
 
 /// 单条对外说明（稳定 slug，便于与配置 JSON 对齐）。
 #[derive(Debug, Clone)]

@@ -1,15 +1,12 @@
 //! Functional owner tests in a fresh nonce PG database. No existing store, migrations,
 //! running services, broker, HTTP/gRPC transport or full-stack acceptance is implied.
 use super::{CapabilityGrpcServer, CapabilityInvocationMetrics};
-use crate::{
-    application::handlers::PluginRouteBook,
-    infrastructure::{
-        capability::CapabilityExtensionRegistry,
-        config::CapabilityRuntimeConfig,
-        persistence::{PostgresCapabilityPolicy, PostgresHookConfigRepository},
-    },
-    interface::grpc::HookServiceServer,
-};
+use crate::application::handlers::command::plugin_route_book::PluginRouteBook;
+use crate::infrastructure::adapters::capability::CapabilityExtensionRegistry;
+use crate::infrastructure::adapters::capability_runtime_config::CapabilityRuntimeConfig;
+use crate::infrastructure::postgres_read::capability_policy::PostgresCapabilityPolicy;
+use crate::infrastructure::postgres_write::hook_config::PostgresHookConfigRepository;
+use crate::interface::grpc::HookServiceServer;
 use ed25519_dalek::{
     SigningKey,
     pkcs8::{EncodePrivateKey, EncodePublicKey},

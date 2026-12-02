@@ -1,9 +1,7 @@
 //! Real signed gRPC boundary and domain orchestration; object bytes stay in memory.
 use super::*;
-use crate::domain::{
-    model::{MediaOwnerKind, MediaPurpose, ObjectStat, UploadContext},
-    repository::MediaObjectRepository,
-};
+use crate::domain::ports::MediaObjectRepository;
+use crate::domain::{MediaOwnerKind, MediaPurpose, ObjectStat, UploadContext};
 use flare_im_server_runtime::error::{ErrorCode, Result as DomainResult};
 use std::sync::{
     Mutex,
@@ -587,7 +585,7 @@ async fn user_avatar_publication_seals_validated_bytes_and_returns_a_stable_url(
     assert_eq!(metadata.purpose, MediaPurpose::Avatar);
     assert!(matches!(
         metadata.access_type,
-        crate::domain::model::FileAccessType::Public
+        crate::domain::FileAccessType::Public
     ));
     let final_key = metadata.storage_path.as_ref().unwrap();
     assert!(final_key.starts_with("avatars/"));

@@ -6,15 +6,15 @@
 //!
 //! Needs `FLARE_CORE_PLUGIN_STATE_TEST_DATABASE_URL`: a disposable database whose name starts with
 //! `flare_c2_`, initialized with `initial/schema.sql`. Ignored by default (`cargo test -- --ignored`).
-use crate::application::handlers::plugin_state::tests::{POLL_MANIFEST, poll_snapshot};
-use crate::application::handlers::plugin_state::{
+use crate::application::handlers::command::plugin_state::tests::{POLL_MANIFEST, poll_snapshot};
+use crate::application::handlers::command::plugin_state::{
     PluginStateMetrics, PluginStatePublisher, PublishScope, PublishSource,
 };
-use crate::domain::repository::plugin_state::PluginStateEventSink;
+use crate::domain::write_repo::plugin_state::PluginStateEventSink;
 use crate::infrastructure::adapters::plugin_state_events::{
     plugin_state_event, verified_publisher_context,
 };
-use crate::infrastructure::persistence::postgres_plugin_entity_bindings::PostgresPluginEntityBindings;
+use crate::infrastructure::postgres_write::plugin_entity_bindings::PostgresPluginEntityBindings;
 use flare_im_core_capability_core::plugin::resource::EntityStatePublishOutcome;
 use flare_im_core_capability_core::plugin::runtime::{
     PluginProjection, PluginRuntimeSnapshot, ProjectedLifecycle, ProjectedPlugin,
@@ -23,20 +23,18 @@ use flare_im_core_capability_core::plugin::state::SharedState;
 use flare_im_core_contracts::Ctx;
 use flare_im_core_message_pipeline::{ConversationType, PushRepository, RecipientRepository};
 use flare_im_server_runtime::error::Result;
-use flare_orchestrator::application::handlers::EventHandler;
-use flare_orchestrator::domain::service::EventDomainService;
-use flare_orchestrator::domain::service::event_domain_service::SequenceAllocatorPort;
+use flare_orchestrator::application::handlers::command::EventDomainService;
+use flare_orchestrator::application::handlers::command::EventHandler;
+use flare_orchestrator::domain::ports::SequenceAllocatorPort;
 use flare_proto::common::{Event, EventType, Message, PluginStateEvent, PushEnvelope};
 use flare_storage_reader::MessageStorage;
-use flare_storage_reader::infrastructure::persistence::optimized_postgres_store::PgMessageStorage;
-use flare_storage_reader::infrastructure::persistence::postgres_base::PostgresBaseStorage;
-use flare_storage_writer::domain::model::Message as StoredMessage;
-use flare_storage_writer::domain::repository::{
-    ArchiveStoreRepository, PluginEntityBindingRepository,
-};
-use flare_storage_writer::domain::service::EventApplicationService;
-use flare_storage_writer::infrastructure::persistence::repository::event_stream::PostgresEventStreamStore;
-use flare_storage_writer::infrastructure::persistence::repository::postgres_store::PostgresMessageStore;
+use flare_storage_reader::infrastructure::postgres_read::PgMessageStorage;
+use flare_storage_reader::infrastructure::postgres_read::base::PostgresBaseStorage;
+use flare_storage_writer::application::handlers::command::EventApplicationService;
+use flare_storage_writer::domain::aggregate::Message as StoredMessage;
+use flare_storage_writer::domain::{ArchiveStoreRepository, PluginEntityBindingRepository};
+use flare_storage_writer::infrastructure::postgres_write::event_stream::PostgresEventStreamStore;
+use flare_storage_writer::infrastructure::postgres_write::postgres_store::PostgresMessageStore;
 use serde_json::json;
 use std::future::Future;
 use std::pin::Pin;
@@ -79,8 +77,9 @@ impl PushRepository for Topics {
             .lock()
             .unwrap()
             .push((event.clone(), recipients));
-        let mut stored = flare_storage_writer::infrastructure::convert::event_from_proto(&event);
-        flare_storage_writer::infrastructure::convert::enrich_operation_event_from_ctx(
+        let mut stored =
+            flare_storage_writer::infrastructure::mapping::proto::event_from_proto(&event);
+        flare_storage_writer::infrastructure::mapping::proto::enrich_operation_event_from_ctx(
             &mut stored,
             ctx,
         )
@@ -473,7 +472,7 @@ async fn two_voters_publish_a_third_member_receives_and_offline_sync_converges()
     let synced: Vec<u64> = events
         .iter()
         .map(|event| {
-            let event = flare_storage_reader::infrastructure::convert::event_to_proto(event)
+            let event = flare_storage_reader::infrastructure::mapping::proto::event_to_proto(event)
                 .expect("event");
             assert_eq!(event.r#type, EventType::EventMessagePluginState as i32);
             let Some(flare_proto::common::event::Payload::PluginState(state)) = event.payload
@@ -549,9 +548,9 @@ async fn two_voters_publish_a_third_member_receives_and_offline_sync_converges()
 #[ignore = "needs FLARE_CORE_PLUGIN_STATE_TEST_DATABASE_URL (a disposable flare_c2_* database from initial/schema.sql)"]
 async fn the_lifecycle_outbox_and_platform_bindings_hold_on_postgres() {
     let _serial = SERIAL.lock().await;
-    use crate::domain::repository::entity_lifecycle::{EntityLifecycleOutbox, LifecycleOutcome};
-    use crate::domain::repository::plugin_state::PluginEntityBindingStore;
-    use crate::infrastructure::persistence::postgres_entity_lifecycle::PostgresEntityLifecycleOutbox;
+    use crate::domain::write_repo::entity_lifecycle::{EntityLifecycleOutbox, LifecycleOutcome};
+    use crate::domain::write_repo::plugin_state::PluginEntityBindingStore;
+    use crate::infrastructure::postgres_write::entity_lifecycle::PostgresEntityLifecycleOutbox;
     let url = std::env::var("FLARE_CORE_PLUGIN_STATE_TEST_DATABASE_URL").expect("database url");
     let pool = sqlx::PgPool::connect(&url).await.unwrap();
     let name: String = sqlx::query_scalar("SELECT current_database()")
@@ -603,7 +602,7 @@ async fn the_lifecycle_outbox_and_platform_bindings_hold_on_postgres() {
             .await
             .is_err()
     );
-    let ours = |tasks: Vec<crate::domain::repository::entity_lifecycle::LifecycleTask>| {
+    let ours = |tasks: Vec<crate::domain::write_repo::entity_lifecycle::LifecycleTask>| {
         tasks
             .into_iter()
             .filter(|t| t.tenant_id == TENANT)

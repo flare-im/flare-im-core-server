@@ -5,13 +5,13 @@ use flare_im_core_capability_core::plugin::ProtocolError;
 use flare_im_core_capability_core::plugin::package::PluginPackage;
 use flare_im_core_capability_core::plugin::signature::PublisherTrustStore;
 
-use crate::domain::plugin::{
+use crate::domain::aggregate::plugin::{
     AppPluginState, DeploymentRegistration, DesiredAppState, DevAppFlag, DevRegistered,
     DevRegistration, NewPluginVersion, PluginDeploymentRecord, PluginRegistryError, PluginVersion,
     PluginVersionDetail, RegistryResult, RuntimePatch, VersionStateChange, WebBundleApproval,
     WebBundleAttachment, WebBundleRef,
 };
-use crate::domain::repository::plugin_registry::PluginRegistryRepository;
+use crate::domain::write_repo::plugin_registry::PluginRegistryRepository;
 
 pub struct PluginRegistryCommands {
     repository: Arc<dyn PluginRegistryRepository>,

@@ -1,22 +1,20 @@
-//! 进程 **组合根**（Composition Root）：按 **DDD + CQRS** 拆分为配置 DTO、运行时上下文、**wire** 子模块与启动器。
+//! 进程 **组合根**（Composition Root）：配置、**wire** 装配与启动器。
 //!
-//! - **`config`**：进程启动参数（非领域模型）。
-//! - **`runtime_context`**：装配结果句柄（供接口层使用，对应「应用运行时」读/写侧入口）。
-//! - **`wire`**：依赖图构建（数据库 → Hook 治理 → 能力扩展栈）；**`initialize`** 为唯一总装入口。
+//! - **`config`**：进程启动参数与装配时读一次的环境开关（非领域模型）。
+//! - **`wire`**：依赖图构建（数据库 → Hook 治理 → 能力扩展栈）；**`initialize`** 为唯一总装入口；
+//!   也定义装配结果 `ApplicationContext` 与二进制注入的可选能力 `CapabilityExtensions`（插件服务路由，开源构建不注入）。
 //! - **`ApplicationBootstrap`**（本文件）：监听地址解析 + gRPC `Server` + `ServiceRuntime`（基础设施边界）。
-//! - **`extensions`**：二进制在启动时注入的可选能力（插件服务路由）；开源构建不注入。
 //!
 //! 此处 **不实现** 业务规则，只做接线。
 
 pub mod config;
-pub mod extensions;
-pub mod runtime_context;
 pub mod wire;
 
 pub use config::CapabilityServiceConfig;
-pub use extensions::{CapabilityExtensions, ServiceDispatchFactory, ServiceDispatchParts};
-pub use runtime_context::ApplicationContext;
-pub use wire::init_capability_extension_stack;
+pub use wire::{
+    ApplicationContext, CapabilityExtensions, ServiceDispatchFactory, ServiceDispatchParts,
+    init_capability_extension_stack,
+};
 
 /// 进程入口：读配置、初始化日志并启动服务。
 pub async fn run() -> flare_im_server_runtime::error::Result<()> {
@@ -187,7 +185,7 @@ impl ApplicationBootstrap {
             runtime = runtime.add_spawn_with_shutdown(
                 "flare-capability-hook-execution-retention",
                 move |shutdown_rx| async move {
-                    crate::infrastructure::hook_retention::run_retention(
+                    crate::application::handlers::command::hook_retention::run_retention(
                         background.repository,
                         background.metrics,
                         background.task,
@@ -388,7 +386,7 @@ fn capability_config_from_env(
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty())
         .or_else(|| token_store.map(|profile| profile.url.clone()));
-    let notice_publishers = crate::domain::model::NoticePublishers::parse(
+    let notice_publishers = crate::domain::aggregate::NoticePublishers::parse(
         &std::env::var("FLARE_CORE_TENANT_NOTICE_PUBLISHERS").unwrap_or_default(),
     )
     .map_err(|detail| {

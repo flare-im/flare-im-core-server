@@ -7,7 +7,7 @@ use flare_proto::Message;
 use flare_proto::common::Event;
 use std::collections::{HashMap, VecDeque};
 
-use crate::domain::model::{
+use crate::domain::{
     ConversationBootstrap, ConversationDetailPayload, ConversationUserSettings, ParticipantPage,
     SyncCursor,
 };

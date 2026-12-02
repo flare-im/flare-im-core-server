@@ -2,8 +2,8 @@
 
 use flare_im_server_runtime::error::Result;
 
-use crate::domain::model::{NoticeDenied, NoticeOutcome, NoticePublishers};
-use crate::domain::repository::tenant_notice::TenantNotices;
+use crate::domain::aggregate::{NoticeDenied, NoticeOutcome, NoticePublishers};
+use crate::domain::ports::tenant_notice::TenantNotices;
 
 /// 服务 `service` 为 `tenant_id`（`*` 为全部租户）发布 `topic` 的 `version`。不在命名空间内、
 /// 格式不对的返回 [`NoticeDenied`]；已有不低于它的版本时不再发布，`accepted = false`。

@@ -1,8 +1,8 @@
 use super::*;
-use crate::domain::capability::CapabilityPolicyBackend;
-use crate::domain::repository::PluginAuthorizationReader;
+use crate::domain::ports::capability::CapabilityPolicyBackend;
+use crate::domain::read_repo::PluginAuthorizationReader;
+use crate::infrastructure::adapters::capability::InMemoryCapabilityGrants;
 use crate::infrastructure::adapters::plugin_event_grpc::PluginEventGrpcAdapter;
-use crate::infrastructure::capability::InMemoryCapabilityGrants;
 use flare_grpc_proto::capability::GenericRequest;
 use flare_im_core_capability_core::plugin::invocation::{PLUGIN_CALL_HEADER, PluginCallSigner};
 use flare_im_core_capability_core::plugin::{
@@ -90,7 +90,7 @@ impl PluginAuthorizationReader for Projection {
     async fn event_directory(
         &self,
         tenant: &str,
-    ) -> flare_im_server_runtime::error::Result<crate::domain::repository::PluginEventDirectory>
+    ) -> flare_im_server_runtime::error::Result<crate::domain::read_repo::PluginEventDirectory>
     {
         if self.1.load(Ordering::SeqCst) == 3 {
             return Ok(Default::default());
@@ -124,7 +124,7 @@ impl PluginAuthorizationReader for Projection {
         if mode == 5 {
             subscriptions = Default::default();
         }
-        Ok(crate::domain::repository::PluginEventDirectory {
+        Ok(crate::domain::read_repo::PluginEventDirectory {
             subscriptions,
             unavailable_grants: if matches!(mode, 4 | 5) {
                 ["pending-grant".into()].into()
@@ -569,17 +569,19 @@ impl CapabilityPolicyBackend for AlwaysSystem {
         &self,
         _: &str,
         _: &str,
-    ) -> crate::domain::capability::Result<()> {
-        Err(crate::domain::capability::CapabilityError::System(
-            "policy store down".into(),
-        ))
+    ) -> crate::domain::aggregate::capability::Result<()> {
+        Err(
+            crate::domain::aggregate::capability::CapabilityError::System(
+                "policy store down".into(),
+            ),
+        )
     }
     async fn set_tenant_capability(
         &self,
         _: &str,
         _: &str,
         _: bool,
-    ) -> crate::domain::capability::Result<()> {
+    ) -> crate::domain::aggregate::capability::Result<()> {
         Ok(())
     }
 }

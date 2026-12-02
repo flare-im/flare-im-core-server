@@ -6,7 +6,7 @@ use tracing::warn;
 
 use crate::application::handlers::SyncOrchestrationHandler;
 use crate::domain::ports::MemorySyncCursorCache;
-use crate::infrastructure::rpc::GrpcSyncAdapters;
+use crate::infrastructure::adapters::GrpcSyncAdapters;
 use crate::interface::grpc::SyncOrchestratorGrpcHandler;
 
 /// 会话版本索引的 Redis；未配置或地址无效时不给版本提示。

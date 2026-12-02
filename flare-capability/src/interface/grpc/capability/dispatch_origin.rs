@@ -5,7 +5,7 @@ use flare_im_server_runtime::{SignedActorType, SignedContextVerifier};
 use tonic::Status;
 use tonic::metadata::MetadataMap;
 
-use crate::domain::capability::{DISPATCH_IDENTITY_MISMATCH, VerifiedDispatchOrigin};
+use crate::domain::aggregate::capability::{DISPATCH_IDENTITY_MISMATCH, VerifiedDispatchOrigin};
 
 /// Exactly one signed context header, at most 8 KiB, that verifies; anything else is
 /// `UNAUTHENTICATED`.
@@ -50,7 +50,7 @@ pub(crate) fn require_user_binding(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::application::handlers::dispatch_context;
+    use crate::application::commands::dispatch_context;
     use base64::Engine;
     use base64::engine::general_purpose::URL_SAFE_NO_PAD;
     use ed25519_dalek::{

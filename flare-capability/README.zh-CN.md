@@ -2,7 +2,7 @@
 
 [English](README.md) · 中文
 
-Flare IM **能力服务**：**Hook 控制面**（配置、校验、统计和保留期；Hook 在 Message Ingest 里运行）+ **能力扩展子系统**（DDD：`domain/capability` 领域模型与端口；CQRS：`application` 仅 **`commands` / `handler` / `queries`**；基础设施：`infrastructure/capability` 下按 **`registration` / `dispatch` / `routing`** 分包）。进程装配入口为 **`bootstrap`**（`config` / `runtime_context` / **`wire`** / `extensions`；`main.rs` 只调 `bootstrap::run()`）。
+Flare IM **能力服务**：**Hook 控制面**（配置、校验、统计和保留期；Hook 在 Message Ingest 里运行）+ **能力扩展子系统**（固定服务骨架：`domain/` 下是 `aggregate/`（Hook 模型、`capability`、`hook_integration`、`plugin`）、`write_repo/`、`read_repo.rs`、`ports/`；`application/` 下是 `commands/`、`queries/`、`handlers/{command,query}/`；`infrastructure/` 下是 `postgres_write/`、`postgres_read/`、`adapters/`（其中 `adapters/capability` 按 **`registration` / `dispatch`** 分包）；`interface/` 下是 `grpc/`、`consumer/`）。进程装配入口为 **`bootstrap`**（`config` / **`wire`**；`main.rs` 只调 `bootstrap::run()`）。
 
 ## 核心职责
 

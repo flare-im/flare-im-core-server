@@ -5,5 +5,7 @@ mod file_info_mapping;
 mod media_handler;
 #[cfg(test)]
 mod media_source_audit_pg_tests;
+#[cfg(test)]
+mod upload_rejection_tests;
 
 pub use media_handler::{MediaGrpcHandler, authenticated_media_service};

@@ -9,7 +9,7 @@ use flare_im_server_runtime::error::{ErrorCode, Result};
 use crate::application::handlers::{
     FileUrlQuery, InitiateDirectUploadCommand, ProcessMediaCommand,
 };
-use crate::domain::model::{MediaOperation, UploadFileSpec, UploadedPartRecord};
+use crate::domain::{MediaOperation, UploadFileSpec, UploadedPartRecord};
 
 fn non_empty(value: String) -> Option<String> {
     (!value.is_empty()).then_some(value)
@@ -141,7 +141,7 @@ impl TryFrom<ProcessVideoRequest> for ProcessMediaCommand {
 
 /// wire 的图片操作转成领域操作。
 fn image_operation(operation: &flare_grpc_proto::media::ImageOperation) -> Result<MediaOperation> {
-    use crate::domain::model::MediaOperationParam as Param;
+    use crate::domain::MediaOperationParam as Param;
     use flare_grpc_proto::media::image_operation::Operation::*;
     use std::collections::HashMap;
 
@@ -185,7 +185,7 @@ fn image_operation(operation: &flare_grpc_proto::media::ImageOperation) -> Resul
 
 /// wire 的视频操作转成领域操作。
 fn video_operation(operation: &flare_grpc_proto::media::VideoOperation) -> Result<MediaOperation> {
-    use crate::domain::model::MediaOperationParam as Param;
+    use crate::domain::MediaOperationParam as Param;
     use flare_grpc_proto::media::video_operation::Operation::*;
     use std::collections::HashMap;
 

@@ -9,7 +9,7 @@ use flare_capability::capability_core::plugin::{
     runtime::PluginRuntimeSnapshot,
     service::{PluginServiceClaims, PluginServiceResponse},
 };
-use flare_capability::domain::repository::service_dispatch::{
+use flare_capability::domain::ports::service_dispatch::{
     PluginServiceDispatch, ServiceDispatchError,
 };
 use flare_capability::interface::grpc::service_directory::ServiceDirectory;

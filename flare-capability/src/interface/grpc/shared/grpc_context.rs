@@ -9,7 +9,7 @@ use std::sync::Arc;
 use tonic::metadata::MetadataMap;
 use tonic::{Request, Status};
 
-use crate::domain::capability::CapabilityError;
+use crate::domain::aggregate::capability::CapabilityError;
 
 /// 从 metadata 取 `Ctx`；缺失时生成带新 `request_id` 的上下文（与 `ContextLayer::allow_missing` 配合）。
 pub fn ctx_allow_missing<T>(req: &Request<T>) -> flare_im_core_contracts::Ctx {

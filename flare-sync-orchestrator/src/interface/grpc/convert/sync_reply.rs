@@ -24,8 +24,8 @@ use crate::application::queries::sync::{
     RecoveryHint, SnapshotConversationRow, StaleContext, SyncHints, SyncItem, SyncItemPayload,
     SyncReply,
 };
-use crate::domain::model::{ConversationUserSettings, Participant, SyncCursor};
 use crate::domain::ports::ConversationVersionChange;
+use crate::domain::{ConversationUserSettings, Participant, SyncCursor};
 
 impl From<SyncCursor> for MultiDeviceCursor {
     fn from(cursor: SyncCursor) -> Self {

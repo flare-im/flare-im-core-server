@@ -10,7 +10,7 @@ use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, SignedContextVerifier,
 };
 
-use crate::domain::model::{HookConfigItem, HookSelectorConfig, HookTransportConfig};
+use crate::domain::aggregate::{HookConfigItem, HookSelectorConfig, HookTransportConfig};
 
 /// Cell 内部上下文的签名与验签密钥（同一对）。
 pub(crate) struct CellKeys {

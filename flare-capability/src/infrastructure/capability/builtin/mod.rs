@@ -1,3 +1,0 @@
-mod direct_recipient_resolver;
-
-pub use direct_recipient_resolver::DirectConversationRecipientResolver;

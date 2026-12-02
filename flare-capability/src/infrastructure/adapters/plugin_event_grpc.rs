@@ -8,7 +8,7 @@ use flare_grpc_proto::capability::extension_plugin_service_client::ExtensionPlug
 use flare_im_core_capability_core::plugin::event::MAX_EVENT_BYTES;
 use flare_im_core_capability_core::plugin::invocation::PLUGIN_CALL_HEADER;
 
-use crate::domain::capability::{
+use crate::domain::ports::capability::{
     PluginEventDelivery, PluginEventDeliveryError, PluginEventDeliveryPort,
 };
 

@@ -2,8 +2,8 @@
 
 use flare_im_server_runtime::error::Result;
 
-use crate::domain::model::{TenantProjectionOutcome, TenantProjectionRecord};
-use crate::domain::repository::TenantProjectionRepository;
+use crate::domain::aggregate::{TenantProjectionOutcome, TenantProjectionRecord};
+use crate::domain::write_repo::TenantProjectionRepository;
 
 /// 应用一条已校验的租户投影。旧版本来件不报错，只返回 `accepted = false` 与本地版本，
 /// 控制面据此判断是否需要重推。

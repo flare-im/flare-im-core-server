@@ -23,15 +23,14 @@ use prost::Message;
 use sqlx::PgPool;
 
 use super::administer::{HookAdministrator, dispatch_hook_administer};
-use crate::application::handlers::HookQueryHandler;
-use crate::domain::model::{
+use crate::application::handlers::query::hook_query::HookQueryHandler;
+use crate::domain::aggregate::{
     HOOK_CIRCUIT_OPEN_CODE, HookConfigItem, HookExecutionFilter, HookExecutionScope,
     HookExecutionTimeRange, HookSelectorConfig, HookTransportConfig,
 };
-use crate::domain::repository::HookExecutionRepository;
-use crate::infrastructure::persistence::{
-    PostgresHookConfigRepository, PostgresHookExecutionRepository,
-};
+use crate::domain::read_repo::HookExecutionRepository;
+use crate::infrastructure::postgres_read::hook_executions::PostgresHookExecutionRepository;
+use crate::infrastructure::postgres_write::hook_config::PostgresHookConfigRepository;
 use crate::interface::grpc::HookServiceServer;
 
 const ENV_DATABASE_URL: &str = "FLARE_CORE_TENANT_TEST_DATABASE_URL";

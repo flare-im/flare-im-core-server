@@ -13,7 +13,7 @@ use tonic::{Request, Response, Status};
 
 use crate::application::handlers::SyncOrchestrationHandler;
 use crate::application::queries::sync::SyncRequest;
-use crate::infrastructure::rpc::GrpcSyncAdapters;
+use crate::infrastructure::adapters::GrpcSyncAdapters;
 
 /// gRPC 入口：`user_id` 仅从认证上下文读取。
 pub struct SyncOrchestratorGrpcHandler {

@@ -2,7 +2,7 @@
 
 English · [中文](README.zh-CN.md)
 
-Flare IM **capability service**: the **Hook control plane** (configuration, validation, statistics and retention; hooks run in Message Ingest) + the **capability extension subsystem** (DDD: the `domain/capability` domain model and ports; CQRS: `application` contains only **`commands` / `handler` / `queries`**; infrastructure: under `infrastructure/capability`, split into **`registration` / `dispatch` / `routing`** packages). The process assembly entry point is **`bootstrap`** (`config` / `runtime_context` / **`wire`** / `extensions`; `main.rs` only calls `bootstrap::run()`).
+Flare IM **capability service**: the **Hook control plane** (configuration, validation, statistics and retention; hooks run in Message Ingest) + the **capability extension subsystem** (the fixed service skeleton: `domain/` holds `aggregate/` (Hook models, `capability`, `hook_integration`, `plugin`), `write_repo/`, `read_repo.rs` and `ports/`; `application/` holds `commands/`, `queries/` and `handlers/{command,query}/`; `infrastructure/` holds `postgres_write/`, `postgres_read/` and `adapters/` (including `adapters/capability` with **`registration` / `dispatch`**); `interface/` holds `grpc/` and `consumer/`). The process assembly entry point is **`bootstrap`** (`config` / **`wire`**; `main.rs` only calls `bootstrap::run()`).
 
 ## Core responsibilities
 

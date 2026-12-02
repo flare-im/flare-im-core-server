@@ -2,8 +2,8 @@
 //! signaling gateway subscribes to (see `flare_im_core_service_kit::tenant_notice`). The last published
 //! version of each tenant and topic sits next to the channel; one script compares, records and
 //! publishes, so retries and concurrent replicas announce a version once.
-use crate::domain::model::NoticeOutcome;
-use crate::domain::repository::tenant_notice::TenantNotices;
+use crate::domain::aggregate::NoticeOutcome;
+use crate::domain::ports::tenant_notice::TenantNotices;
 use flare_im_core_service_kit::redis_connection::{RedisConnectionLimits, SharedRedisConnection};
 use flare_im_core_service_kit::tenant_notice::TenantNotice;
 use flare_im_server_runtime::error::{FlareError, Result};

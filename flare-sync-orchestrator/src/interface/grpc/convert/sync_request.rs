@@ -14,7 +14,7 @@ use crate::application::queries::sync::{
     MultiConversationQuery, ParticipantsQuery, SingleConversationQuery, SnapshotQuery,
     SyncCursorQuery, SyncRequest,
 };
-use crate::domain::model::SyncCursor;
+use crate::domain::SyncCursor;
 
 fn invalid(message: impl Into<String>) -> FlareError {
     ErrorBuilder::new(ErrorCode::InvalidParameter, message.into()).build_error()

@@ -6,7 +6,7 @@ use flare_im_core_contracts::domain::tenant::{
 };
 use flare_im_core_contracts::tenant::normalize_tenant_id;
 
-use crate::domain::model::{TenantProjectionRecord, TenantProjectionValidationError};
+use crate::domain::aggregate::{TenantProjectionRecord, TenantProjectionValidationError};
 
 impl TryFrom<&TenantProjectionUpsert> for TenantProjectionRecord {
     type Error = TenantProjectionValidationError;

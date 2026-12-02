@@ -2,8 +2,8 @@
 //! online connection of the recipients as `DataPacket.capability` (online only, never stored,
 //! never pushed offline). The call carries a Cell-signed service context of the delivery's tenant
 //! (actor [`CAPABILITY_SERVICE_ACTOR`]); Push keeps it to that tenant end to end.
-use crate::domain::capability::{CapabilityError, Result};
-use crate::domain::repository::realtime_delivery::{RealtimePacket, RealtimePacketDelivery};
+use crate::domain::aggregate::capability::{CapabilityError, Result};
+use crate::domain::ports::realtime_delivery::{RealtimePacket, RealtimePacketDelivery};
 use crate::infrastructure::adapters::resource_access::CAPABILITY_SERVICE_ACTOR;
 use flare_grpc_proto::push::PushCapabilityRequest;
 use flare_grpc_proto::push::push_service_client::PushServiceClient;
