@@ -71,7 +71,6 @@ certs
 **/.arts
 **/.planning
 **/.agents
-**/.codex
 **/.cursor
 
 # ── 本镜像用不到的仓（整仓排除）──
