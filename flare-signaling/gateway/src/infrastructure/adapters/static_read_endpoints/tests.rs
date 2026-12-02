@@ -168,7 +168,7 @@ async fn static_pools_reach_typed_listeners_despite_discovery_aliases() {
     .unwrap();
     let conversation = ConversationReadGrpcPool::new_with_service_name(
         "alias-conversation".into(),
-        crate::infrastructure::adapters::connection_context::test_signer(),
+        crate::infrastructure::adapters::connection_context::test_support::test_signer(),
         Default::default(),
     )
     .with_static_endpoint(endpoints.conversation);

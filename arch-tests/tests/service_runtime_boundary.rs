@@ -149,7 +149,7 @@ fn access_gateway_uses_shared_runtime_scaffold_for_registration_shell() {
     );
 
     assert_bootstrap_uses_runtime_scaffold(
-        "flare-signaling/gateway/src/bootstrap/startup.rs",
+        "flare-signaling/gateway/src/bootstrap/mod.rs",
         &[
             "ImServiceRuntimePlan",
             ".service_runtime()",

@@ -8,12 +8,15 @@
 use std::fs;
 use std::path::PathBuf;
 
-const PUSH_ROUTER: &str = "flare-push/server/src/application/handlers/push_router_handler.rs";
+const PUSH_ROUTER: &str = "flare-push/server/src/application/handlers/command/push_router.rs";
+/// The router's task-shaping helpers, split out of `PUSH_ROUTER`.
+const PUSH_TASK_SHAPE: &str =
+    "flare-push/server/src/application/handlers/command/push_router/task_shape.rs";
 const INGEST_SERVICE: &str =
     "flare-message-ingest/src/application/handlers/command/ingest_service.rs";
-const NOTIFY_PORT: &str = "flare-push/server/src/domain/repository/notify_policy_repository.rs";
+const NOTIFY_PORT: &str = "flare-push/server/src/domain/ports/notify_policy.rs";
 const PUSH_HANDOFF: &str =
-    "flare-push/server/src/application/handlers/push_router_handler/handoff.rs";
+    "flare-push/server/src/application/handlers/command/push_router/handoff.rs";
 
 /// 通知偏好的查询与使用只允许出现在推送侧。
 ///
@@ -47,10 +50,13 @@ fn mute_lookup_never_leaks_into_delivery_recipient_resolution() {
 #[test]
 fn mute_filter_only_suppresses_offline_push() {
     let root = workspace_root();
-    let router =
-        production_code(&fs::read_to_string(root.join(PUSH_ROUTER)).expect("read push router"));
+    let router = [PUSH_ROUTER, PUSH_TASK_SHAPE]
+        .map(|path| {
+            production_code(&fs::read_to_string(root.join(path)).expect("read push router"))
+        })
+        .concat();
 
-    let online_leg = function_source(&router, "\nfn online_task_recipients(");
+    let online_leg = function_source(&router, "\npub(super) fn online_task_recipients(");
     for forbidden in [
         "preference",
         "NotifyPreference",

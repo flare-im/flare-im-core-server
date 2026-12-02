@@ -42,19 +42,27 @@ fn gateway_send_paths_route_to_message_ingest_boundary() {
         "api-gateway send path must not route new sends to message-orchestrator"
     );
 
-    let signaling_forwarder =
-        read_source(&workspace.join("flare-signaling/route/src/infrastructure/forwarder.rs"));
+    let signaling_forwarder = read_source(
+        &workspace
+            .join("flare-signaling/route/src/infrastructure/adapters/business_forward_grpc.rs"),
+    );
     let forward_message_body = function_body(&signaling_forwarder, "pub async fn forward_message");
     assert!(
-        forward_message_body.contains("MESSAGE_INGEST")
-            || forward_message_body.contains("message-ingest"),
+        forward_message_body.contains("resolve_endpoint(resolved_svid,"),
+        "signaling route forwarder must pick the message endpoint through resolve_endpoint"
+    );
+    let resolve_endpoint_body = function_body(&signaling_forwarder, "async fn resolve_endpoint");
+    assert!(
+        resolve_endpoint_body.contains("MESSAGE_INGEST")
+            || resolve_endpoint_body.contains("message-ingest"),
         "signaling route forwarder must route message frames to flare-message-ingest"
     );
-    assert!(
-        !forward_message_body.contains("MESSAGE_ORCHESTRATOR")
-            && !forward_message_body.contains("message-orchestrator"),
-        "signaling route forwarder must not route message frames to message-orchestrator"
-    );
+    for body in [&forward_message_body, &resolve_endpoint_body] {
+        assert!(
+            !body.contains("MESSAGE_ORCHESTRATOR") && !body.contains("message-orchestrator"),
+            "signaling route forwarder must not route message frames to message-orchestrator"
+        );
+    }
 }
 
 fn workspace_root() -> PathBuf {

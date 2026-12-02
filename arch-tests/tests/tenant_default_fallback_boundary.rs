@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 /// 存量：(文件, 处数, 理由)。新代码不得加入；修掉后把对应行删掉或调小。
 const ALLOWED: &[(&str, usize, &str)] = &[
     (
-        "crates/flare-im-core-contracts/src/utils/mod.rs",
+        "crates/flare-im-core-contracts/src/tenant.rs",
         1,
         "定义显式租户 0 的常量（normalize_tenant_id 的别名目标），不是兜底本身",
     ),
@@ -29,22 +29,22 @@ const ALLOWED: &[(&str, usize, &str)] = &[
         "宽松策略下未绑定租户的连接按部署默认租户 0 查准入（单租户私有化的旧令牌不带租户），严格策略已拒绝；改为一律拒绝属部署级默认租户的取舍（第 36 条），待用户决定",
     ),
     (
-        "flare-push/server/src/bootstrap/config/settings.rs",
+        "flare-push/server/src/bootstrap/config.rs",
         1,
         "推送服务的部署级默认租户配置项（FLARE_CORE_PUSH_SERVER_DEFAULT_TENANT_ID 未设时为 0，单租户私有化默认），去留属第 36 条，待用户决定",
     ),
     (
-        "flare-signaling/gateway/src/application/handlers/auth_handler.rs",
+        "flare-signaling/gateway/src/application/handlers/command/auth_handler.rs",
         1,
         "令牌不带租户时的部署级默认租户（FLARE_CORE_ACCESS_GATEWAY_DEFAULT_TENANT_ID 未设时为 0，单租户私有化默认）；改为拒绝会让不带租户的令牌都登录失败，属第 36 条，待用户决定",
     ),
     (
-        "flare-signaling/gateway/src/bootstrap/config/settings.rs",
+        "flare-signaling/gateway/src/bootstrap/config.rs",
         1,
         "网关的部署级默认租户配置项（未设时为 0，单租户私有化默认），属第 36 条，待用户决定",
     ),
     (
-        "flare-signaling/gateway/src/domain/constants.rs",
+        "flare-signaling/gateway/src/domain/mod.rs",
         1,
         "网关部署级默认租户常量（上两项的取值），属第 36 条，待用户决定",
     ),
@@ -73,14 +73,14 @@ const FIXED_BY_W11_T: &[&str] = &[
     "flare-orchestrator/src/domain/ports/user_sync_compensation.rs",
     "flare-orchestrator/src/infrastructure/adapters/user_sync_index_redis.rs",
     "flare-orchestrator/src/interface/consumer/storage_consumer.rs",
-    "flare-storage/writer/src/infrastructure/convert.rs",
+    "flare-storage/writer/src/infrastructure/mapping/proto.rs",
     // W11-T 修复时还是 message_idempotency_repository.rs，后重构为幂等台账：
     // 替代文件延续同一份修复承诺（2026-11-24 扫描确认无回退模式后换入）。
-    "flare-storage/writer/src/domain/repository/idempotency_ledger_retention.rs",
-    "flare-storage/writer/src/domain/service/message_persistence.rs",
-    "flare-storage/writer/src/infrastructure/persistence/repository/redis_cache.rs",
-    "flare-storage/writer/src/interface/messaging/message_consumer.rs",
-    "flare-storage/writer/src/interface/messaging/operation_consumer.rs",
+    "flare-storage/writer/src/domain/write_repo/idempotency_ledger_retention.rs",
+    "flare-storage/writer/src/application/handlers/command/message_persistence.rs",
+    "flare-storage/writer/src/infrastructure/adapters/message_cache_redis.rs",
+    "flare-storage/writer/src/interface/consumer/message_consumer.rs",
+    "flare-storage/writer/src/interface/consumer/operation_consumer.rs",
     "flare-sync-orchestrator/src/application/handlers/command.rs",
     "flare-sync-orchestrator/src/infrastructure/adapters/sync_grpc.rs",
 ];
@@ -93,9 +93,9 @@ const FIXED_BY_W12_T: &[&str] = &[
     "flare-conversation/src/application/handlers/command/lifecycle.rs",
     "flare-media/src/interface/grpc/media_handler.rs",
     "flare-orchestrator/src/application/commands/message_action_commands.rs",
-    "flare-signaling/gateway/src/domain/service/push_domain_service.rs",
-    "flare-signaling/gateway/src/domain/service/sync_service.rs",
-    "flare-storage/reader/src/infrastructure/persistence/optimized_postgres_store.rs",
+    "flare-signaling/gateway/src/application/handlers/command/push_domain_service.rs",
+    "flare-signaling/gateway/src/application/handlers/query/sync_service.rs",
+    "flare-storage/reader/src/infrastructure/postgres_read.rs",
 ];
 
 /// W13-D 改成缺租户即报错的 Capability 调度文件（调度请求体、调度日志字段）：

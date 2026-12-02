@@ -143,7 +143,7 @@ async fn configured_static_online_port_receives_actual_tonic_request() {
     let repository = ConnectionRepository::new(
         Arc::new(ConnectionRegistry::new()),
         "0".into(),
-        crate::infrastructure::adapters::connection_context::test_signer(),
+        crate::infrastructure::adapters::connection_context::test_support::test_signer(),
         Default::default(),
     )
     .with_static_online_endpoint(endpoint);

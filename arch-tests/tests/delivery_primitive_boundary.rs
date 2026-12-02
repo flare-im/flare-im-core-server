@@ -74,20 +74,22 @@ fn large_conversation_fanout_uses_ping_without_inline_message_payload() {
         "small conversation message fanout must use the unified inline event primitive"
     );
 
-    let event_consumer = fs::read_to_string(
-        root.join("flare-push/server/src/interface/messaging/event_consumer.rs"),
-    )
-    .expect("read push event consumer");
+    let event_consumer =
+        fs::read_to_string(root.join("flare-push/server/src/interface/consumer/event_consumer.rs"))
+            .expect("read push event consumer");
     assert!(
-        event_consumer.contains("EventEnvelopeDeliveryMode::Ping")
+        event_consumer.contains("EventDeliveryMode::Ping")
             && event_consumer.contains("events: vec![]"),
         "push event consumer must translate ping MqEnvelope records into pure PushEventRequest pings"
     );
 
-    let push_router = fs::read_to_string(
-        root.join("flare-push/server/src/application/handlers/push_router_handler.rs"),
-    )
-    .expect("read push router handler");
+    // The router and its event handlers, split into push_router/events.rs.
+    let push_router = [
+        "flare-push/server/src/application/handlers/command/push_router.rs",
+        "flare-push/server/src/application/handlers/command/push_router/events.rs",
+    ]
+    .map(|path| fs::read_to_string(root.join(path)).expect("read push router handler"))
+    .concat();
     assert!(
         push_router.contains("ConversationOnlineIndexReader")
             && push_router.contains("handle_conversation_ping_without_recipients")
@@ -138,7 +140,7 @@ fn push_server_can_read_online_status_from_redis_without_grpc_roundtrip() {
     let root = workspace_root();
 
     let online_status = fs::read_to_string(
-        root.join("flare-push/server/src/infrastructure/online/online_status_service.rs"),
+        root.join("flare-push/server/src/infrastructure/adapters/online_status_grpc.rs"),
     )
     .expect("read push server online status service");
     assert!(

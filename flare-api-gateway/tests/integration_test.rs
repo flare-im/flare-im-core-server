@@ -46,13 +46,25 @@ fn public_router_exposes_bff_routes_and_keeps_admin_out() {
 #[test]
 fn protected_api_groups_are_wrapped_by_gateway_auth() {
     assert!(ROUTER_RS.contains("gateway_auth_middleware"));
-    let auth_layers = ROUTER_RS
-        .match_indices(".route_layer(middleware::from_fn(gateway_auth_middleware));")
-        .count();
-    assert_eq!(
-        auth_layers, 6,
-        "media/message/conversation/presence/device/capability API groups must all be protected"
-    );
+    // Each group is a `let` binding or a builder function that ends at the next blank line.
+    for group in [
+        "fn media_routes(",
+        "let message_router = ",
+        "let conversation_router = ",
+        "fn presence_routes(",
+        "let device_router = ",
+        "let capability_router = ",
+    ] {
+        let start = ROUTER_RS
+            .find(group)
+            .unwrap_or_else(|| panic!("{group} missing"));
+        let rest = &ROUTER_RS[start..];
+        let body = &rest[..rest.find("\n\n").unwrap_or(rest.len())];
+        assert!(
+            body.contains(".route_layer(middleware::from_fn(gateway_auth_middleware))"),
+            "{group} is not protected by gateway auth"
+        );
+    }
 }
 
 /// `api.calls` 由鉴权中间件按请求里的记录器计数，记录器靠启动层的 Extension 注入：少了这一层，

@@ -120,15 +120,17 @@ pub(crate) fn signed_connection_request<T>(
     Ok(request)
 }
 
-/// A throwaway Cell signer for tests that build gateway adapters.
 #[cfg(test)]
-pub(crate) fn test_signer() -> flare_im_server_runtime::SignedContextSigner {
-    use ed25519_dalek::pkcs8::EncodePrivateKey;
-    let key = ed25519_dalek::SigningKey::from_bytes(&[30; 32]);
-    flare_im_server_runtime::SignedContextSigner::from_private_key(
-        &key.to_pkcs8_pem(Default::default()).unwrap(),
-    )
-    .unwrap()
+pub mod test_support {
+    /// A throwaway Cell signer for tests that build gateway adapters.
+    pub(crate) fn test_signer() -> flare_im_server_runtime::SignedContextSigner {
+        use ed25519_dalek::pkcs8::EncodePrivateKey;
+        let key = ed25519_dalek::SigningKey::from_bytes(&[30; 32]);
+        flare_im_server_runtime::SignedContextSigner::from_private_key(
+            &key.to_pkcs8_pem(Default::default()).unwrap(),
+        )
+        .unwrap()
+    }
 }
 
 #[cfg(test)]

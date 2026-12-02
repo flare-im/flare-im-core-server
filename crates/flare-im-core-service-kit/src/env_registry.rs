@@ -257,6 +257,8 @@ pub const REGISTERED_ENV_VARS: &[EnvVarSpec] = &[
     env("FLARE_CORE_REGISTRY_MODE", Runtime, Discovery),
     env("FLARE_CORE_MEDIA_TEST_DATABASE_URL", Media, TestOnly),
     env("FLARE_CORE_MQ_DEFAULT_BACKEND", Shared, Mq),
+    env("FLARE_CORE_DEV_CAPABILITY_URL", Ops, ServiceEndpoint),
+    env("FLARE_CORE_DEV_PLATFORM_PRIVATE_KEY", Ops, Auth),
     env("FLARE_CORE_DLQ_REPLAY_KAFKA_BROKERS", Ops, Mq),
     env("FLARE_CORE_DLQ_REPLAY_KAFKA_CLIENT_ID", Ops, Mq),
     env("FLARE_CORE_DLQ_REPLAY_LOG", Ops, Observability),

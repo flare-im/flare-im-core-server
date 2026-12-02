@@ -412,11 +412,31 @@ mod tests {
                 lookups.clone(),
             ))))
             .with_clock(|| NOW);
-        let alice: Ctx = Arc::new(
-            flare_im_server_runtime::Context::with_request_id("req")
-                .with_tenant_id("t")
-                .with_user_id("alice"),
-        );
+        // The policy takes the operator only from a verified signed context.
+        let alice: Ctx = {
+            use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
+            use flare_im_server_runtime::{SignedActorType, SignedContextIdentity};
+            let key = ed25519_dalek::SigningKey::from_bytes(&[24; 32]);
+            let signer = SignedContextSigner::from_private_key(
+                &key.to_pkcs8_pem(Default::default()).unwrap(),
+            )
+            .unwrap();
+            let verifier = flare_im_server_runtime::SignedContextVerifier::from_public_key(
+                &key.verifying_key()
+                    .to_public_key_pem(Default::default())
+                    .unwrap(),
+            )
+            .unwrap();
+            let token = signer
+                .sign(&SignedContextIdentity::new(
+                    SignedActorType::User,
+                    "alice",
+                    "t",
+                    "req",
+                ))
+                .unwrap();
+            crate::test_support::verified_ctx(&token, &verifier)
+        };
         let event = |r#type: EventType, payload: Payload| Event {
             conversation_id: "g".into(),
             r#type: r#type as i32,

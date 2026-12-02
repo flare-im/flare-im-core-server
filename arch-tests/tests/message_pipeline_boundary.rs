@@ -7,7 +7,7 @@ fn message_send_path_is_owned_by_message_ingest_not_orchestrator() {
 
     let route_handler = read(
         &root,
-        "flare-signaling/route/src/application/handlers/message_routing_handler.rs",
+        "flare-signaling/route/src/application/handlers/command/message_routing.rs",
     );
     assert!(
         route_handler.contains("Message Ingest")
@@ -21,7 +21,7 @@ fn message_send_path_is_owned_by_message_ingest_not_orchestrator() {
 
     let forwarder = read(
         &root,
-        "flare-signaling/route/src/infrastructure/forwarder.rs",
+        "flare-signaling/route/src/infrastructure/adapters/business_forward_grpc.rs",
     );
     assert!(
         forwarder.contains("MESSAGE_INGEST") && forwarder.contains("forward_message"),
