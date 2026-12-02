@@ -60,12 +60,12 @@ pub fn build_context_from_connection(
     ctx
 }
 
-/// 网关代已认证连接读会话、同步时的请求身份（与发送、在线的写路径一致）。
+/// 网关代已认证连接发出上游 RPC 时的请求身份。
 ///
 /// 只认连接认证时记下的来源（[`AuthenticatedConnectionOrigin`]），上下文里的用户或租户与它
 /// 对不上就拒绝。元数据只写这个用户与租户（另带请求号、追踪号与设备），另附网关为它签的
-/// `x-flare-ctx`：会话、Storage Reader 与同步的读接口以签名为准，元数据与签名同一身份。
-pub(crate) fn signed_connection_read<T>(
+/// `x-flare-ctx`。下游以签名为准，元数据与签名使用同一用户和租户。
+pub(crate) fn signed_connection_request<T>(
     payload: T,
     tx: &Context,
     signer: &flare_im_server_runtime::SignedContextSigner,
@@ -106,14 +106,14 @@ pub(crate) fn signed_connection_read<T>(
     let token = signer.sign(&identity).map_err(|_| {
         ErrorBuilder::new(
             ErrorCode::ServiceUnavailable,
-            "unable to sign read identity",
+            "unable to sign connection identity",
         )
         .build_error()
     })?;
     flare_im_server_runtime::set_signed_context_token(&mut request, &token).map_err(|_| {
         ErrorBuilder::new(
             ErrorCode::ServiceUnavailable,
-            "unable to encode read identity",
+            "unable to encode connection identity",
         )
         .build_error()
     })?;
@@ -181,10 +181,10 @@ mod tests {
 
     /// 签的是连接认证时记下的用户与租户；元数据只写同一身份，下游读接口不会判为冲突。
     #[test]
-    fn reads_are_signed_for_the_authenticated_connection() {
+    fn requests_are_signed_for_the_authenticated_connection() {
         let (signer, verifier) = keys();
         let request =
-            signed_connection_read((), &connection_ctx("alice", "tenant-a"), &signer).unwrap();
+            signed_connection_request((), &connection_ctx("alice", "tenant-a"), &signer).unwrap();
         let ctx = verify_signed_context_metadata(request.metadata(), &verifier).unwrap();
         let claims = ctx
             .get_data::<VerifiedContext>()
@@ -215,7 +215,7 @@ mod tests {
             connection_ctx("bob", "tenant-a"),
             connection_ctx("alice", "tenant-b"),
         ] {
-            let error = signed_connection_read((), &Arc::new(ctx), &signer).unwrap_err();
+            let error = signed_connection_request((), &Arc::new(ctx), &signer).unwrap_err();
             assert_eq!(error.code(), Some(ErrorCode::PermissionDenied));
         }
     }
@@ -227,7 +227,7 @@ mod tests {
             AuthenticatedConnectionOrigin::new("conn-1".into(), "alice".into(), "tenant-a".into())
                 .with_identity_session_id(Some(sid.clone())),
         );
-        let request = signed_connection_read((), &Arc::new(ctx), &signer).unwrap();
+        let request = signed_connection_request((), &Arc::new(ctx), &signer).unwrap();
         let ctx = verify_signed_context_metadata(request.metadata(), &verifier).unwrap();
         let claims = ctx
             .get_data::<VerifiedContext>()

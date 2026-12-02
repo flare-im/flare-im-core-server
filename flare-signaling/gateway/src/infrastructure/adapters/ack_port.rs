@@ -7,24 +7,25 @@ use crate::domain::ports::IAckReportPort;
 use async_trait::async_trait;
 use flare_grpc_proto::signaling::router::{RouteAckRequest, RouteOptions};
 use flare_im_core_contracts::Ctx;
-use flare_im_server_runtime::client::request_with_context;
+use flare_im_server_runtime::SignedContextSigner;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode as ServerErrorCode, Result};
 use flare_proto::common::Ack;
 use prost::Message;
 
 use super::route_grpc_pool::SignalingRouteGrpcPool;
+use crate::infrastructure::connection_context::signed_connection_request;
 
 pub struct RouterAckReportPort {
     pool: Arc<SignalingRouteGrpcPool>,
+    signer: SignedContextSigner,
 }
 
 impl RouterAckReportPort {
-    pub fn new(pool: Arc<SignalingRouteGrpcPool>) -> Self {
-        Self { pool }
+    pub fn new(pool: Arc<SignalingRouteGrpcPool>, signer: SignedContextSigner) -> Self {
+        Self { pool, signer }
     }
 
     async fn route_ack(&self, tx: &Ctx, ack: Ack) -> Result<()> {
-        let mut client = self.pool.ensure_client().await?;
         let req = RouteAckRequest {
             svid: DEFAULT_ROUTE_SVID.to_string(),
             ack: Some(ack),
@@ -37,7 +38,8 @@ impl RouterAckReportPort {
             }),
         };
 
-        let request = request_with_context(req, tx);
+        let request = signed_connection_request(req, tx, &self.signer)?;
+        let mut client = self.pool.ensure_client().await?;
         client.route_ack(request).await.map_err(|status| {
             ErrorBuilder::new(ServerErrorCode::ServiceUnavailable, "RouteAck RPC failed")
                 .details(status.to_string())

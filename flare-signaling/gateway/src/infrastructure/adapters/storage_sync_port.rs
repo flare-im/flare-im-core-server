@@ -50,7 +50,7 @@ impl ISyncPort for StorageSyncPort {
         let mut client = self.pool.ensure_sync_client().await.map_err(|e| {
             flare_im_server_runtime::error::FlareError::system(format!("sync client: {e}"))
         })?;
-        let request = crate::infrastructure::connection_context::signed_connection_read(
+        let request = crate::infrastructure::connection_context::signed_connection_request(
             sync,
             tx,
             &self.signer,

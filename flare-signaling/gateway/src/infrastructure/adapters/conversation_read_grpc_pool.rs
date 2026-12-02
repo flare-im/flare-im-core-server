@@ -48,13 +48,17 @@ impl ConversationReadGrpcPool {
         self
     }
 
-    /// 代已认证连接读会话（见 [`crate::infrastructure::connection_context::signed_connection_read`]）。
+    /// 代已认证连接读会话（见 [`crate::infrastructure::connection_context::signed_connection_request`]）。
     pub(crate) fn user_read_request<T>(
         &self,
         payload: T,
         tx: &flare_im_core_contracts::Ctx,
     ) -> Result<tonic::Request<T>> {
-        crate::infrastructure::connection_context::signed_connection_read(payload, tx, &self.signer)
+        crate::infrastructure::connection_context::signed_connection_request(
+            payload,
+            tx,
+            &self.signer,
+        )
     }
 
     /// 以网关服务身份读某租户的会话成员：签 Service 身份，元数据也只写这个服务身份（服务不是

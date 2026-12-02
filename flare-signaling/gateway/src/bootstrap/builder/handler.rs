@@ -144,7 +144,7 @@ pub fn build_long_connection_handler(
         RouterEventCommandPort::new(route_pool.clone(), message_signer.clone()),
     );
     let message_port: Arc<dyn crate::domain::ports::IMessageCommandPort> = Arc::new(
-        RouterMessageCommandPort::new(route_pool.clone(), message_signer),
+        RouterMessageCommandPort::new(route_pool.clone(), message_signer.clone()),
     );
     let sync_port: Arc<dyn crate::domain::ports::ISyncPort> = storage_sync;
 
@@ -158,7 +158,7 @@ pub fn build_long_connection_handler(
     let data_port: Arc<dyn crate::domain::ports::IDataCommandPort> =
         Arc::new(RouterDataCommandPort::new(route_pool.clone()));
     let ack_port: Arc<dyn crate::domain::ports::IAckReportPort> =
-        Arc::new(RouterAckReportPort::new(route_pool));
+        Arc::new(RouterAckReportPort::new(route_pool, message_signer));
     let context_resolver: Arc<dyn crate::domain::ports::IContextResolver> =
         Arc::new(ConnectionContextResolver::new(connection_port));
 

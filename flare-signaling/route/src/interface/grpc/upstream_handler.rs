@@ -11,6 +11,7 @@ use flare_grpc_proto::signaling::router::{
     router_upstream_service_server::RouterUpstreamService,
 };
 use flare_im_server_runtime::VerifiedContext;
+use flare_im_server_runtime::context::Ctx;
 use flare_im_server_runtime::error::grpc::IntoGrpc;
 use flare_im_server_runtime::flare_err;
 use flare_im_server_runtime::grpc::middleware::signed_context::verify_signed_context_metadata;
@@ -107,16 +108,7 @@ impl RouterUpstreamService for RouterUpstreamHandler {
         request: Request<RouteEventRequest>,
     ) -> Result<Response<RouteEventResponse>, Status> {
         // 1. 提取上下文
-        let ctx = verify_signed_context_metadata(request.metadata(), &self.message_verifier)?;
-        let user = ctx
-            .get_data::<VerifiedContext>()
-            .and_then(VerifiedContext::claims)
-            .is_some_and(|claims| claims.actor_type == SignedActorType::User);
-        if !user {
-            return Err(Status::permission_denied(
-                "event context must be a signed user",
-            ));
-        }
+        let ctx = signed_user_context(request.metadata(), &self.message_verifier)?;
 
         // 2. 解析请求
         let req = request.into_inner();
@@ -150,8 +142,7 @@ impl RouterUpstreamService for RouterUpstreamHandler {
         &self,
         request: Request<RouteAckRequest>,
     ) -> Result<Response<RouteAckResponse>, Status> {
-        // 1. 提取上下文
-        let ctx = require_ctx_from_request(&request)?;
+        let ctx = signed_user_context(request.metadata(), &self.message_verifier)?;
 
         // 2. 解析请求
         let req = request.into_inner();
@@ -215,6 +206,21 @@ impl RouterUpstreamService for RouterUpstreamHandler {
     }
 }
 
+fn signed_user_context(
+    metadata: &tonic::metadata::MetadataMap,
+    verifier: &SignedContextVerifier,
+) -> Result<Ctx, Status> {
+    let ctx = verify_signed_context_metadata(metadata, verifier)?;
+    let is_user = ctx
+        .get_data::<VerifiedContext>()
+        .and_then(VerifiedContext::claims)
+        .is_some_and(|claims| claims.actor_type == SignedActorType::User);
+    if !is_user {
+        return Err(Status::permission_denied("signed user context required"));
+    }
+    Ok(ctx)
+}
+
 fn route_metadata(timing: crate::application::dto::RouteTiming) -> RouteMetadata {
     RouteMetadata {
         route_duration_ms: timing.route_duration_ms,
@@ -229,5 +235,75 @@ fn route_metadata(timing: crate::application::dto::RouteTiming) -> RouteMetadata
             ),
         ]
         .into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ed25519_dalek::SigningKey;
+    use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
+    use flare_im_server_runtime::{
+        SignedContextIdentity, SignedContextSigner, set_signed_context_token,
+    };
+
+    #[test]
+    fn route_ack_uses_a_verified_user_and_preserves_the_forwarded_token() {
+        let key = SigningKey::from_bytes(&[29; 32]);
+        let signer =
+            SignedContextSigner::from_private_key(&key.to_pkcs8_pem(Default::default()).unwrap())
+                .unwrap();
+        let verifier = SignedContextVerifier::from_public_key(
+            &key.verifying_key()
+                .to_public_key_pem(Default::default())
+                .unwrap(),
+        )
+        .unwrap();
+        let mut request = Request::new(RouteAckRequest::default());
+        request
+            .metadata_mut()
+            .insert("x-user-id", "legacy-user".parse().unwrap());
+        request
+            .metadata_mut()
+            .insert("x-tenant-id", "legacy-tenant".parse().unwrap());
+        assert_eq!(
+            signed_user_context(request.metadata(), &verifier)
+                .err()
+                .unwrap()
+                .code(),
+            tonic::Code::Unauthenticated
+        );
+
+        let token = signer
+            .sign(&SignedContextIdentity::new(
+                SignedActorType::User,
+                "reader",
+                "app",
+                "request-1",
+            ))
+            .unwrap();
+        set_signed_context_token(&mut request, &token).unwrap();
+        let verified = signed_user_context(request.metadata(), &verifier).unwrap();
+        assert_eq!(verified.user_id(), Some("reader"));
+        assert_eq!(verified.tenant_id(), Some("app"));
+        let identity = verified.get_data::<VerifiedContext>().unwrap();
+        assert_eq!(identity.token(), Some(token.as_str()));
+
+        let service_token = signer
+            .sign(&SignedContextIdentity::new(
+                SignedActorType::Service,
+                "worker",
+                "app",
+                "request-2",
+            ))
+            .unwrap();
+        set_signed_context_token(&mut request, &service_token).unwrap();
+        assert_eq!(
+            signed_user_context(request.metadata(), &verifier)
+                .err()
+                .unwrap()
+                .code(),
+            tonic::Code::PermissionDenied
+        );
     }
 }
