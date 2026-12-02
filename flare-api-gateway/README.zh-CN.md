@@ -4,7 +4,7 @@
 
 高性能 HTTP → gRPC 网关,用于 IM 系统的 RESTful API 暴露。
 
-代码布局：按服务端统一骨架组织（`application/`、`domain/`、`interface/`、`bootstrap/`）。它是纯网关、不连数据库，所以省略 `infrastructure/`；配置来自 `flare-im-core-service-kit` 的 `GatewaySettings`，没有单独的 `bootstrap/config.rs`。
+代码布局：按服务端统一骨架组织（`application/`、`interface/`、`bootstrap/`）。它是纯网关，没有领域模型、不连数据库，所以省略 `domain/` 与 `infrastructure/`；配置来自 `flare-im-core-service-kit` 的 `GatewaySettings`，没有单独的 `bootstrap/config.rs`。
 
 ## 架构
 
@@ -381,46 +381,17 @@ Push Proxy 的 gRPC 地址由 `FLARE_CORE_API_GATEWAY_GRPC_PUSH_PROXY_URL` 静�
 
 ## 项目结构
 
-```
+```text
 src/
-├── config/              # 配置管理
-│   ├── mod.rs
-│   └── settings.rs
-├── error/               # 错误处理
-│   ├── mod.rs
-│   └── gateway_error.rs
-├── context/             # 上下文
-│   ├── mod.rs
-│   └── ctx.rs
-├── domain/              # 领域层(预留)
-│   └── mod.rs
-├── application/         # 应用层
-│   ├── mod.rs
-│   └── handler/
-│       ├── mod.rs
-│       └── media.rs
-├── infrastructure/      # 基础设施层
-│   ├── mod.rs
-│   └── grpc/
-│       ├── mod.rs
-│       └── media_client.rs
-├── interface/           # 接口层
-│   ├── mod.rs
-│   ├── grpc/           # gRPC 接口(预留)
-│   │   └── mod.rs
-│   └── http/           # HTTP 接口
-│       ├── mod.rs
-│       ├── handler.rs
-│       ├── response.rs
-│       ├── router.rs
-│       └── middleware/
-│           ├── mod.rs
-│           ├── auth.rs
-│           ├── tracing.rs
-│           ├── rate_limit.rs
-│           └── timeout.rs
+├── main.rs              # 只调 bootstrap::run()
 ├── lib.rs
-└── main.rs
+├── application/
+│   └── policy.rs        # 各入口共用的准入前置条件：进程内请求限流
+├── bootstrap/
+│   └── mod.rs           # 读配置 → 下游客户端 → 路由 → 起服务
+└── interface/
+    ├── grpc/            # 无 gRPC 对外面，只有 HTTP
+    └── http/            # 每个路由组一个文件、router.rs、鉴权 / 限流中间件、router_*_tests.rs
 ```
 
 ## 开发指南

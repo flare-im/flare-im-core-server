@@ -862,11 +862,13 @@ mod real_media {
     use super::*;
     use flare_im_server_runtime::context::Context;
     use flare_im_server_runtime::error::{ErrorCode, Result as FlareResult};
+    use flare_media::application::handlers::command::media_service::MediaService;
     use flare_media::application::handlers::{MediaCommandHandler, MediaQueryHandler};
+    use flare_media::domain::ports::{MediaObjectRepository, UploadSessionStore};
+    use flare_media::domain::write_repo::{MediaMetadataStore, OrphanAssetClaim};
     use flare_media::domain::{
-        FileAccessType, MediaAssetStatus, MediaDomainConfig, MediaFileMetadata, MediaMetadataStore,
-        MediaObjectRepository, MediaService, OrphanAssetClaim, STORAGE_BUCKET_METADATA_KEY,
-        STORAGE_PATH_METADATA_KEY, UploadContext, UploadSession, UploadSessionStore,
+        FileAccessType, MediaAssetStatus, MediaDomainConfig, MediaFileMetadata,
+        STORAGE_BUCKET_METADATA_KEY, STORAGE_PATH_METADATA_KEY, UploadContext, UploadSession,
     };
     use flare_media::interface::grpc::{MediaGrpcHandler, authenticated_media_service};
     use std::collections::HashMap;
@@ -1068,7 +1070,9 @@ mod real_media {
         let handler = MediaGrpcHandler::new(
             Arc::new(MediaCommandHandler::new(
                 service.clone(),
-                Arc::new(flare_media::infrastructure::media_processor::MediaProcessor),
+                Arc::new(
+                    flare_media::infrastructure::adapters::media_processor_ffmpeg::MediaProcessor,
+                ),
             )),
             Arc::new(MediaQueryHandler::new(service)),
         );

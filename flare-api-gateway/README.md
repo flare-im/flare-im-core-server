@@ -4,7 +4,7 @@ English · [中文](README.zh-CN.md)
 
 A high-performance HTTP → gRPC gateway for exposing the IM system's RESTful API.
 
-Code layout: the crate follows the shared server skeleton (`application/`, `domain/`, `interface/`, `bootstrap/`). It is a pure gateway with no database, so `infrastructure/` is omitted, and its settings come from `GatewaySettings` in `flare-im-core-service-kit` rather than a `bootstrap/config.rs`.
+Code layout: the crate follows the shared server skeleton (`application/`, `interface/`, `bootstrap/`). It is a pure gateway with no domain model and no database, so `domain/` and `infrastructure/` are omitted, and its settings come from `GatewaySettings` in `flare-im-core-service-kit` rather than a `bootstrap/config.rs`.
 
 ## Architecture
 
@@ -381,46 +381,17 @@ A path that matches no route, including an unknown path under a known prefix suc
 
 ## Project structure
 
-```
+```text
 src/
-├── config/              # Configuration management
-│   ├── mod.rs
-│   └── settings.rs
-├── error/               # Error handling
-│   ├── mod.rs
-│   └── gateway_error.rs
-├── context/             # Context
-│   ├── mod.rs
-│   └── ctx.rs
-├── domain/              # Domain layer (reserved)
-│   └── mod.rs
-├── application/         # Application layer
-│   ├── mod.rs
-│   └── handler/
-│       ├── mod.rs
-│       └── media.rs
-├── infrastructure/      # Infrastructure layer
-│   ├── mod.rs
-│   └── grpc/
-│       ├── mod.rs
-│       └── media_client.rs
-├── interface/           # Interface layer
-│   ├── mod.rs
-│   ├── grpc/           # gRPC interface (reserved)
-│   │   └── mod.rs
-│   └── http/           # HTTP interface
-│       ├── mod.rs
-│       ├── handler.rs
-│       ├── response.rs
-│       ├── router.rs
-│       └── middleware/
-│           ├── mod.rs
-│           ├── auth.rs
-│           ├── tracing.rs
-│           ├── rate_limit.rs
-│           └── timeout.rs
+├── main.rs              # bootstrap::run() only
 ├── lib.rs
-└── main.rs
+├── application/
+│   └── policy.rs        # shared admission precondition: per-process request rate limit
+├── bootstrap/
+│   └── mod.rs           # settings → downstream clients → router → serve
+└── interface/
+    ├── grpc/            # (no gRPC surface; HTTP only)
+    └── http/            # one file per route group, router.rs, auth/rate-limit middleware, router_*_tests.rs
 ```
 
 ## Development guide

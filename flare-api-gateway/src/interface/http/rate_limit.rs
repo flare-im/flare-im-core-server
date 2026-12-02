@@ -16,7 +16,7 @@ use flare_im_core_service_kit::gateway::RateLimitConfig;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode};
 use flare_im_server_runtime::http::HttpApiError;
 
-use crate::application::rate_limiter::RequestRateLimiter;
+use crate::application::policy::RequestRateLimiter;
 
 /// 不计入限流的路径：健康检查。
 const UNLIMITED_PATHS: &[&str] = &["/health"];
