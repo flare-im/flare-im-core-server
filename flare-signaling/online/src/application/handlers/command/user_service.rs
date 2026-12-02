@@ -11,14 +11,14 @@ use tracing::{info, warn};
 
 use super::loggable_reason;
 use crate::domain::aggregate::Connection;
-use crate::domain::model::UserPresence;
-use crate::domain::push_binding::{
+use crate::domain::aggregate::UserId;
+use crate::domain::aggregate::UserPresence;
+use crate::domain::ports::push_binding::{
     BindingRevocation, BindingRevocationReason, BindingRevocationSink,
 };
-use crate::domain::repository::{
+use crate::domain::write_repo::{
     ConversationRepository, is_kick_pending_confirmation, kick_reason, parse_tenant_session_member,
 };
-use crate::domain::value_object::UserId;
 
 const ONLINE_SESSION_FRESHNESS_SECONDS: i64 = 90;
 /// `KickTenant` 每页 SSCAN 的成员数。
@@ -257,7 +257,7 @@ impl<R: ConversationRepository + Send + Sync> UserService<R> {
         tenant_id: &str,
         user_id: String,
     ) -> Result<Vec<Connection>> {
-        let user_id_vo = crate::domain::value_object::UserId::new(user_id)
+        let user_id_vo = crate::domain::aggregate::UserId::new(user_id)
             .map_err(|e| flare_im_server_runtime::error::FlareError::system((e).to_string()))?;
         let sessions = self
             .conversation_repository
@@ -289,7 +289,7 @@ impl<R: ConversationRepository + Send + Sync> UserService<R> {
         signing_key_id: &str,
     ) -> Result<u32> {
         let received_at_ms = Utc::now().timestamp_millis();
-        let user = crate::domain::value_object::UserId::new(user.to_owned()).map_err(|error| {
+        let user = crate::domain::aggregate::UserId::new(user.to_owned()).map_err(|error| {
             flare_im_server_runtime::error::FlareError::system(error.to_string())
         })?;
         self.revoke_bindings_of_identity_sessions(
@@ -335,9 +335,9 @@ impl<R: ConversationRepository + Send + Sync> UserService<R> {
         let device_id = &target.device_id;
 
         // 查找设备对应的会话
-        let user_vo = crate::domain::value_object::UserId::new(user_id.to_string())
+        let user_vo = crate::domain::aggregate::UserId::new(user_id.to_string())
             .map_err(|e| flare_im_server_runtime::error::FlareError::system((e).to_string()))?;
-        let device_vo = crate::domain::value_object::DeviceId::new(device_id.to_string())
+        let device_vo = crate::domain::aggregate::DeviceId::new(device_id.to_string())
             .map_err(|e| flare_im_server_runtime::error::FlareError::system((e).to_string()))?;
         let session = self
             .conversation_repository
@@ -491,9 +491,9 @@ impl<R: ConversationRepository + Send + Sync> UserService<R> {
         user_id: &str,
         device_id: &str,
     ) -> Result<Connection> {
-        let user_id_vo = crate::domain::value_object::UserId::new(user_id.to_string())
+        let user_id_vo = crate::domain::aggregate::UserId::new(user_id.to_string())
             .map_err(|e| flare_im_server_runtime::error::FlareError::system((e).to_string()))?;
-        let device_vo = crate::domain::value_object::DeviceId::new(device_id.to_string())
+        let device_vo = crate::domain::aggregate::DeviceId::new(device_id.to_string())
             .map_err(|e| flare_im_server_runtime::error::FlareError::system((e).to_string()))?;
         let session = self
             .conversation_repository

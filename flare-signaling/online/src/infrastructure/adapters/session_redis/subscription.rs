@@ -41,7 +41,7 @@ impl RedisSubscriptionRepository {
     }
 }
 
-impl crate::domain::repository::SubscriptionRepository for RedisSubscriptionRepository {
+impl crate::domain::write_repo::SubscriptionRepository for RedisSubscriptionRepository {
     async fn add_subscription(
         &self,
         tenant_id: &str,

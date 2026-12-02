@@ -1,6 +1,6 @@
 use super::admission_tests::{admit_with, record};
 use super::*;
-use crate::domain::repository::parse_tenant_session_member;
+use crate::domain::write_repo::parse_tenant_session_member;
 
 #[test]
 fn legacy_record_without_tenant_or_physical_connection_is_not_accepted() {

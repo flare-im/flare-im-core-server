@@ -28,12 +28,12 @@ use futures_util::StreamExt;
 use tracing::{debug, info, warn};
 
 use crate::application::commands::LogoutCommand;
-use crate::application::handlers::OnlineCommandHandler;
-use crate::application::handlers::handoff_dispatcher::HandoffQueue;
-use crate::domain::device_handoff::GatewayLostHandoff;
-use crate::domain::repository::{
-    ConversationRepository, GatewaySweepRepository, PresencePublisher, SessionOwner,
-    SubscriptionRepository,
+use crate::application::handlers::command::OnlineCommandHandler;
+use crate::application::handlers::command::handoff_dispatcher::HandoffQueue;
+use crate::domain::ports::device_handoff::GatewayLostHandoff;
+use crate::domain::ports::presence::PresencePublisher;
+use crate::domain::write_repo::{
+    ConversationRepository, GatewaySweepRepository, SessionOwner, SubscriptionRepository,
 };
 
 /// 清扫节奏与批量。
@@ -475,17 +475,17 @@ mod tests {
     use flare_im_core_service_kit::gateway::lease::{connection_member, orphan_gateway_id};
 
     use super::*;
-    use crate::application::handlers::handoff_dispatcher::{
+    use crate::application::handlers::command::handoff_dispatcher::{
         HandoffDispatchConfig, handoff_channel,
     };
+    use crate::application::handlers::command::{OnlineStatusService, SubscriptionService};
     use crate::domain::aggregate::Connection;
-    use crate::domain::device_handoff::DeviceHandoffReporter;
-    use crate::domain::model::OnlineStatusRecord;
-    use crate::domain::repository::EvictedConnection;
-    use crate::domain::repository::{PresenceChangeEvent, UserPresenceChange};
-    use crate::domain::service::{OnlineStatusService, SubscriptionService};
-    use crate::domain::value_object::DeviceConflictStrategy;
-    use crate::domain::value_object::{ConnectionId, DeviceAppState, DeviceId, UserId};
+    use crate::domain::aggregate::DeviceConflictStrategy;
+    use crate::domain::aggregate::OnlineStatusRecord;
+    use crate::domain::aggregate::{ConnectionId, DeviceAppState, DeviceId, UserId};
+    use crate::domain::ports::device_handoff::DeviceHandoffReporter;
+    use crate::domain::ports::presence::{PresenceChangeEvent, UserPresenceChange};
+    use crate::domain::write_repo::EvictedConnection;
 
     type Sessions = Arc<Mutex<HashMap<(String, String, String), SessionOwner>>>;
 

@@ -26,18 +26,21 @@ mod kicks_tests;
 
 /// 测试部署信任的业务集成服务身份。
 const INTEGRATION: &str = "business-integration";
-use crate::domain::aggregate::{Connection, ConnectionCreateParams};
-use crate::domain::connection_event_publisher::NoopConnectionEventPublisher;
-use crate::domain::model::OnlineStatusRecord;
-use crate::domain::push_binding::{
-    BindingRevocation, BindingRevocationReason, BindingRevocationSink,
+use crate::application::handlers::command::{
+    OnlineStatusService, SubscriptionService, UserService,
 };
-use crate::domain::repository::{EvictedConnection, PresenceChangeEvent};
-use crate::domain::service::{OnlineStatusService, SubscriptionService, UserService};
-use crate::domain::value_object::{
+use crate::domain::aggregate::OnlineStatusRecord;
+use crate::domain::aggregate::{Connection, ConnectionCreateParams};
+use crate::domain::aggregate::{
     ConnectionId, DeviceAppState, DeviceAttention, DeviceId, DevicePriority, DeviceStateUpdate,
     TokenVersion, UserId,
 };
+use crate::domain::ports::connection_event_publisher::NoopConnectionEventPublisher;
+use crate::domain::ports::presence::PresenceChangeEvent;
+use crate::domain::ports::push_binding::{
+    BindingRevocation, BindingRevocationReason, BindingRevocationSink,
+};
+use crate::domain::write_repo::EvictedConnection;
 
 /// 按 (tenant, user) 分桶的会话存储；实现管理员分支与设备状态上报会走到的读写。
 #[derive(Default)]
@@ -91,7 +94,7 @@ impl ConversationRepository for TenantSessions {
         &self,
         connection: &Connection,
         _: &str,
-        _: crate::domain::value_object::DeviceConflictStrategy,
+        _: crate::domain::aggregate::DeviceConflictStrategy,
         _: u32,
     ) -> FlareResult<Vec<EvictedConnection>> {
         self.sessions
@@ -242,7 +245,7 @@ impl ConversationRepository for TenantSessions {
             .flat_map(|((_, user), list)| {
                 list.iter()
                     .map(|c| {
-                        crate::domain::repository::tenant_session_member(
+                        crate::domain::write_repo::tenant_session_member(
                             user,
                             c.device_id().as_str(),
                         )
@@ -300,7 +303,7 @@ impl PresencePublisher for NoPresence {
     async fn publish_user_presence_event(
         &self,
         _: &str,
-        _: crate::domain::repository::UserPresenceChange,
+        _: crate::domain::ports::presence::UserPresenceChange,
     ) -> FlareResult<()> {
         Ok(())
     }

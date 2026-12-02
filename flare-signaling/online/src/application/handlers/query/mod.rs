@@ -9,16 +9,16 @@ use std::sync::Arc;
 use tracing::instrument;
 
 use crate::application::queries::GetOnlineStatusQuery;
-use crate::domain::model::OnlineStatusRecord;
+use crate::domain::aggregate::OnlineStatusRecord;
 use flare_im_server_runtime::error::Result;
 /// 在线状态查询处理器（查询侧）
 ///
 /// 直接调用基础设施层的仓储实现，不经过领域服务
-pub struct OnlineQueryHandler<R: crate::domain::repository::ConversationRepository + Send + Sync> {
+pub struct OnlineQueryHandler<R: crate::domain::write_repo::ConversationRepository + Send + Sync> {
     repository: Arc<R>,
 }
 
-impl<R: crate::domain::repository::ConversationRepository + Send + Sync> OnlineQueryHandler<R> {
+impl<R: crate::domain::write_repo::ConversationRepository + Send + Sync> OnlineQueryHandler<R> {
     pub fn new(repository: Arc<R>) -> Self {
         Self { repository }
     }

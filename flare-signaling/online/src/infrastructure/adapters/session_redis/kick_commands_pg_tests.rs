@@ -554,7 +554,7 @@ async fn check_identity_commands(pool: Arc<PgPool>, client: Arc<redis::Client>, 
         repo.admit_connection(
             &connection,
             "suspended-old-connect",
-            crate::domain::value_object::DeviceConflictStrategy::Coexist,
+            crate::domain::aggregate::DeviceConflictStrategy::Coexist,
             10
         )
         .await
@@ -565,7 +565,7 @@ async fn check_identity_commands(pool: Arc<PgPool>, client: Arc<redis::Client>, 
     repo.admit_connection(
         &connection,
         "newer-physical",
-        crate::domain::value_object::DeviceConflictStrategy::Coexist,
+        crate::domain::aggregate::DeviceConflictStrategy::Coexist,
         10,
     )
     .await

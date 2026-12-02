@@ -6,17 +6,20 @@ use std::sync::Arc;
 
 use redis::Client;
 
-use crate::application::handlers::{
+use crate::application::handlers::command::{
     GatewaySweeper, HandoffDispatchConfig, HandoffDispatcher, HandoffQueue, OnlineCommandHandler,
-    OnlinePresenceWatcherHandler, OnlineQueryHandler, OnlineUserHandler, RevocationDispatchConfig,
+    OnlinePresenceWatcherHandler, OnlineUserHandler, RevocationDispatchConfig,
     RevocationDispatcher, handoff_channel, revocation_channel,
 };
+use crate::application::handlers::command::{
+    OnlineStatusService, SubscriptionService, UserService,
+};
+use crate::application::handlers::query::OnlineQueryHandler;
 use crate::bootstrap::config::OnlineConfig;
-use crate::domain::connection_event_publisher::NoopConnectionEventPublisher;
-use crate::domain::push_binding::BindingRevocationSink;
-use crate::domain::service::{OnlineStatusService, SubscriptionService, UserService};
+use crate::domain::ports::connection_event_publisher::NoopConnectionEventPublisher;
+use crate::domain::ports::push_binding::BindingRevocationSink;
 use crate::infrastructure::adapters::GrpcPushProxyClient;
-use crate::infrastructure::persistence::redis::{
+use crate::infrastructure::adapters::session_redis::{
     RedisConversationRepository, RedisGatewaySweepRepository, RedisPresencePublisher,
     RedisPresenceWatcher, RedisSubscriptionRepository,
 };
@@ -492,8 +495,8 @@ impl flare_grpc_proto::auth_revoke::auth_revocation_service_server::AuthRevocati
 
 fn redis_session_settings(
     config: &OnlineConfig,
-) -> crate::infrastructure::persistence::redis::RedisSessionSettings {
-    crate::infrastructure::persistence::redis::RedisSessionSettings {
+) -> crate::infrastructure::adapters::session_redis::RedisSessionSettings {
+    crate::infrastructure::adapters::session_redis::RedisSessionSettings {
         ttl_seconds: config.redis_ttl_seconds,
         redis_url: config.redis_url.clone(),
         kick_redis_url: config.kick_redis_url.clone(),

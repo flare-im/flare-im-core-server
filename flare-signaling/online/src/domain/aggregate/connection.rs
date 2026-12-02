@@ -12,11 +12,11 @@
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 
-use super::super::event::DomainEvent;
-use super::super::value_object::{
+use super::{
     ConnectionId, ConnectionQuality, DeviceAppState, DeviceAttention, DeviceId, DevicePriority,
     DeviceStateUpdate, TokenVersion, UserId,
 };
+use crate::domain::events::DomainEvent;
 
 /// Connection 聚合根
 #[derive(Serialize, Deserialize)]
@@ -115,7 +115,7 @@ impl Connection {
         };
 
         // 发布会话创建事件
-        session.add_event(crate::domain::event::ConnectionCreatedEvent {
+        session.add_event(crate::domain::events::ConnectionCreatedEvent {
             conversation_id,
             user_id: params.user_id,
             device_id: params.device_id,
@@ -223,7 +223,7 @@ impl Connection {
 
             if quality_changed {
                 // 发布质量变化事件
-                self.add_event(crate::domain::event::QualityChangedEvent {
+                self.add_event(crate::domain::events::QualityChangedEvent {
                     conversation_id: self.conversation_id.clone(),
                     user_id: self.user_id.clone(),
                     device_id: self.device_id.clone(),
@@ -254,7 +254,7 @@ impl Connection {
         self.connection_quality = Some(quality.clone());
 
         if quality_changed {
-            self.add_event(crate::domain::event::QualityChangedEvent {
+            self.add_event(crate::domain::events::QualityChangedEvent {
                 conversation_id: self.conversation_id.clone(),
                 user_id: self.user_id.clone(),
                 device_id: self.device_id.clone(),
@@ -280,7 +280,7 @@ impl Connection {
         let old_priority = self.device_priority;
         self.device_priority = new_priority;
 
-        self.add_event(crate::domain::event::PriorityChangedEvent {
+        self.add_event(crate::domain::events::PriorityChangedEvent {
             conversation_id: self.conversation_id.clone(),
             user_id: self.user_id.clone(),
             device_id: self.device_id.clone(),
@@ -298,7 +298,7 @@ impl Connection {
     /// 1. 发布 ConnectionKicked 事件
     /// 2. 标记会话为已失效（实际删除由仓储完成）
     pub fn kick(&mut self, reason: String) -> Result<(), String> {
-        self.add_event(crate::domain::event::ConnectionKickedEvent {
+        self.add_event(crate::domain::events::ConnectionKickedEvent {
             conversation_id: self.conversation_id.clone(),
             user_id: self.user_id.clone(),
             device_id: self.device_id.clone(),
@@ -728,13 +728,9 @@ mod tests {
         assert_eq!(session.quality_score(), 50.0);
 
         // 添加优质链接
-        let quality = ConnectionQuality::new(
-            30,
-            0.001,
-            crate::domain::value_object::NetworkType::Wifi,
-            None,
-        )
-        .unwrap();
+        let quality =
+            ConnectionQuality::new(30, 0.001, crate::domain::aggregate::NetworkType::Wifi, None)
+                .unwrap();
 
         session.update_quality(quality).unwrap();
         assert!(session.quality_score() > 80.0);

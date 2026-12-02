@@ -20,8 +20,8 @@ use flare_im_server_runtime::{
 use flare_proto::common::{DeviceHandoff, DeviceHandoffCause};
 use tonic::transport::Channel;
 
-use crate::domain::device_handoff::{DeviceHandoffReporter, GatewayLostHandoff};
-use crate::domain::push_binding::{BindingRevocation, PushBindingRevoker};
+use crate::domain::ports::device_handoff::{DeviceHandoffReporter, GatewayLostHandoff};
+use crate::domain::ports::push_binding::{BindingRevocation, PushBindingRevoker};
 
 /// 签名上下文里的凭据标识：与接入网关的 `signaling-gateway` 同一套命名，Push Proxy 可据此区分
 /// 调用来自哪类工作负载。
@@ -205,7 +205,7 @@ mod tests {
     use flare_im_server_runtime::SignedContextVerifier;
 
     use super::*;
-    use crate::domain::push_binding::BindingRevocationReason;
+    use crate::domain::ports::push_binding::BindingRevocationReason;
 
     fn keys() -> (SignedContextSigner, SignedContextVerifier) {
         let key = SigningKey::from_bytes(&[41; 32]);

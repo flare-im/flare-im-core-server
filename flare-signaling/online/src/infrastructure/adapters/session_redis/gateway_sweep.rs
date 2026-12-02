@@ -13,8 +13,8 @@ use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError, Result
 use redis::AsyncCommands;
 use serde::Deserialize;
 
-use crate::domain::repository::{GatewaySweepRepository, SessionOwner};
-use crate::domain::value_object::DeviceAppState;
+use crate::domain::aggregate::DeviceAppState;
+use crate::domain::write_repo::{GatewaySweepRepository, SessionOwner};
 
 /// 清扫器单例锁。
 pub const SWEEPER_LOCK_KEY: &str = "gw:sweeper:lock";

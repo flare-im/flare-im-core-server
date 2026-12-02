@@ -63,4 +63,3 @@ pub struct UserPresenceChange {
     pub device_id: String,
     pub occurred_at: chrono::DateTime<chrono::Utc>,
 }
-

@@ -4,8 +4,8 @@ use flare_im_server_runtime::error::Result;
 use serde::Deserialize;
 
 use crate::domain::aggregate::Connection;
-use crate::domain::model::OnlineStatusRecord;
-use crate::domain::value_object::{
+use crate::domain::aggregate::OnlineStatusRecord;
+use crate::domain::aggregate::{
     ConnectionId, DeviceAppState, DeviceConflictStrategy, DeviceId, DeviceStateUpdate, UserId,
 };
 

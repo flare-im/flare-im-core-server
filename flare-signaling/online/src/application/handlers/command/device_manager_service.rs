@@ -9,9 +9,9 @@
 use std::sync::Arc;
 use tracing::{info, warn};
 
-use crate::domain::model::{ConnectionQualityRecord, ConnectionRecord};
-use crate::domain::repository::ConversationRepository;
-use crate::domain::value_object::{ConnectionId, UserId};
+use crate::domain::aggregate::{ConnectionId, UserId};
+use crate::domain::aggregate::{ConnectionQualityRecord, ConnectionRecord};
+use crate::domain::write_repo::ConversationRepository;
 use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
 use flare_im_server_runtime::flare_err;
 

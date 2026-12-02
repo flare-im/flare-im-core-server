@@ -24,19 +24,19 @@ use flare_im_server_runtime::grpc::middleware::signed_context::{
 use crate::application::commands::{
     HeartbeatCommand, LoginCommand, LogoutCommand, ReportDeviceStateCommand,
 };
+use crate::application::handlers::command::DeviceKick;
 use crate::application::queries::GetOnlineStatusQuery;
-use crate::domain::service::DeviceKick;
 use crate::infrastructure::adapters::presence_conversion::timestamp;
 use crate::interface::grpc::convert::online::{devices, online_statuses};
 use flare_im_core_service_kit::audit_effects::durable::StaffAudit;
 use flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals;
 
-use crate::application::handlers::{
-    OnlineCommandHandler, OnlinePresenceWatcherHandler, OnlineQueryHandler, OnlineUserHandler,
+use crate::application::handlers::command::{
+    OnlineCommandHandler, OnlinePresenceWatcherHandler, OnlineUserHandler,
 };
-use crate::domain::repository::{
-    ConversationRepository, PresencePublisher, PresenceWatcher, SubscriptionRepository,
-};
+use crate::application::handlers::query::OnlineQueryHandler;
+use crate::domain::ports::presence::{PresencePublisher, PresenceWatcher};
+use crate::domain::write_repo::{ConversationRepository, SubscriptionRepository};
 
 pub struct OnlineHandler<CR, SR, PP, PW>
 where

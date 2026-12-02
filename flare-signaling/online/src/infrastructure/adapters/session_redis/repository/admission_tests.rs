@@ -1,5 +1,5 @@
 use super::*;
-use crate::domain::repository::EvictionCause;
+use crate::domain::write_repo::EvictionCause;
 
 #[tokio::test]
 #[ignore = "requires isolated FLARE_CORE_TEST_REDIS_URL"]
@@ -26,7 +26,7 @@ async fn a_delayed_kick_never_removes_or_targets_the_replacement_connection() {
         .ignore()
         .sadd(
             &index,
-            crate::domain::repository::tenant_session_member("same", "device"),
+            crate::domain::write_repo::tenant_session_member("same", "device"),
         )
         .ignore()
         .query_async(&mut conn)
@@ -47,7 +47,7 @@ async fn a_delayed_kick_never_removes_or_targets_the_replacement_connection() {
     let indexed: bool = conn
         .sismember(
             &index,
-            crate::domain::repository::tenant_session_member("same", "device"),
+            crate::domain::write_repo::tenant_session_member("same", "device"),
         )
         .await
         .unwrap();
@@ -67,7 +67,7 @@ async fn a_delayed_kick_never_removes_or_targets_the_replacement_connection() {
         .key(&index)
         .arg(&tenant)
         .arg("device")
-        .arg(crate::domain::repository::tenant_session_member(
+        .arg(crate::domain::write_repo::tenant_session_member(
             "same", "device",
         ))
         .invoke_async(&mut conn)

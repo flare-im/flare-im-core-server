@@ -6,10 +6,10 @@ use std::sync::Arc;
 
 use std::collections::HashMap;
 
+use crate::application::handlers::command::{DeviceKick, UserService};
 use crate::domain::aggregate::Connection;
-use crate::domain::model::UserPresence;
-use crate::domain::repository::ConversationRepository;
-use crate::domain::service::{DeviceKick, UserService};
+use crate::domain::aggregate::UserPresence;
+use crate::domain::write_repo::ConversationRepository;
 use flare_im_server_runtime::error::Result;
 
 #[derive(Clone)]

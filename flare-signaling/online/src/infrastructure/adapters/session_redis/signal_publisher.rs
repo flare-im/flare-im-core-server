@@ -6,7 +6,7 @@ use flare_im_server_runtime::error::Result;
 use redis::{AsyncCommands, aio::ConnectionManager};
 use serde_json::json;
 
-use crate::domain::repository::SignalPublisher;
+use crate::domain::ports::presence::SignalPublisher;
 
 const SIGNAL_CHANNEL_PREFIX: &str = "signal";
 

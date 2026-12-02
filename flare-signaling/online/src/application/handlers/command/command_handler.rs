@@ -9,16 +9,15 @@ use tracing::{instrument, warn};
 use crate::application::commands::{
     HeartbeatCommand, LoginCommand, LogoutCommand, ReportDeviceStateCommand,
 };
-use crate::domain::model::{LoginOutcome, OnlineStatusRecord};
-use crate::domain::repository::{
-    PresenceChangeEvent, PresencePublisher, SubscriptionRepository, UserPresenceChange, kick_reason,
-};
-use crate::domain::service::{OnlineStatusService, SubscriptionService};
+use crate::application::handlers::command::{OnlineStatusService, SubscriptionService};
+use crate::domain::aggregate::{LoginOutcome, OnlineStatusRecord};
+use crate::domain::ports::presence::{PresenceChangeEvent, PresencePublisher, UserPresenceChange};
+use crate::domain::write_repo::{SubscriptionRepository, kick_reason};
 
 /// 在线状态命令处理器（编排层）
 pub struct OnlineCommandHandler<CR, SR, PP>
 where
-    CR: crate::domain::repository::ConversationRepository + Send + Sync,
+    CR: crate::domain::write_repo::ConversationRepository + Send + Sync,
     SR: SubscriptionRepository + Send + Sync,
     PP: PresencePublisher + Send + Sync,
 {
@@ -28,7 +27,7 @@ where
 
 impl<CR, SR, PP> OnlineCommandHandler<CR, SR, PP>
 where
-    CR: crate::domain::repository::ConversationRepository + Send + Sync,
+    CR: crate::domain::write_repo::ConversationRepository + Send + Sync,
     SR: SubscriptionRepository + Send + Sync,
     PP: PresencePublisher + Send + Sync,
 {
@@ -225,9 +224,9 @@ mod tests {
     use std::collections::HashMap;
 
     use super::*;
-    use crate::domain::model::LoginAttempt;
-    use crate::domain::service::online_status_service::NoopConversationRepository;
-    use crate::domain::value_object::DeviceConflictStrategy;
+    use crate::application::handlers::command::online_status_service::NoopConversationRepository;
+    use crate::domain::aggregate::DeviceConflictStrategy;
+    use crate::domain::aggregate::LoginAttempt;
 
     struct NoopSubscriptions;
 

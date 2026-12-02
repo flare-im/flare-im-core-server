@@ -5,8 +5,8 @@ use flare_im_server_runtime::error::Result;
 use futures_util::StreamExt;
 use tokio::sync::mpsc;
 
-use crate::domain::model::OnlineStatusRecord;
-use crate::domain::repository::{PresenceChangeEvent, PresenceWatcher};
+use crate::domain::aggregate::OnlineStatusRecord;
+use crate::domain::ports::presence::{PresenceChangeEvent, PresenceWatcher};
 
 const PRESENCE_CHANNEL_PREFIX: &str = "presence";
 

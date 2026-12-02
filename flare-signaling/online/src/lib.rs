@@ -3,7 +3,7 @@
 //! 在消息事件流中支撑 Gateway 与 Route：连接注册与在线状态、设备路由；Push 侧查询在线目标与设备路由。
 //! 详见 `flare-im-core-server/docs/message_event_flow.md`。
 //!
-//! 目录结构与 flare-storage/writer、reader 对齐：application、config、convert、domain、infrastructure、interface、service。
+//! 目录按 layout §1 骨架：domain、application、infrastructure、interface、bootstrap。
 
 pub mod application;
 pub mod bootstrap;

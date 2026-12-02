@@ -12,14 +12,18 @@ use std::sync::{Arc, Mutex};
 
 use flare_im_server_runtime::context::Context;
 use flare_im_server_runtime::error::Result;
-use flare_signaling_online::application::{LoginCommand, LogoutCommand, OnlineCommandHandler};
-use flare_signaling_online::domain::model::LoginAttempt;
-use flare_signaling_online::domain::repository::{
-    PresenceChangeEvent, PresencePublisher, SubscriptionRepository, UserPresenceChange,
+use flare_signaling_online::application::commands::{LoginCommand, LogoutCommand};
+use flare_signaling_online::application::handlers::command::OnlineCommandHandler;
+use flare_signaling_online::application::handlers::command::online_status_service::NoopConversationRepository;
+use flare_signaling_online::application::handlers::command::{
+    OnlineStatusService, SubscriptionService,
 };
-use flare_signaling_online::domain::service::online_status_service::NoopConversationRepository;
-use flare_signaling_online::domain::service::{OnlineStatusService, SubscriptionService};
-use flare_signaling_online::domain::value_object::DeviceConflictStrategy;
+use flare_signaling_online::domain::aggregate::DeviceConflictStrategy;
+use flare_signaling_online::domain::aggregate::LoginAttempt;
+use flare_signaling_online::domain::ports::presence::{
+    PresenceChangeEvent, PresencePublisher, UserPresenceChange,
+};
+use flare_signaling_online::domain::write_repo::SubscriptionRepository;
 use tracing_subscriber::fmt::format::FmtSpan;
 
 struct NoopSubscriptions;

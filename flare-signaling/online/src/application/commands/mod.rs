@@ -1,7 +1,7 @@
 //! 命令结构体定义（Command DTO）：入口层把 gRPC 请求转成这些命令，应用层不见线上类型。
 
-use crate::domain::model::LoginAttempt;
-use crate::domain::value_object::{ConnectionQuality, DeviceStateUpdate};
+use crate::domain::aggregate::LoginAttempt;
+use crate::domain::aggregate::{ConnectionQuality, DeviceStateUpdate};
 
 /// 登录命令
 #[derive(Debug, Clone)]

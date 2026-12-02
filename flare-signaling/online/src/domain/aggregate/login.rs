@@ -1,6 +1,6 @@
 //! 登录用例的输入与结果
 
-use crate::domain::value_object::{
+use crate::domain::aggregate::{
     ConnectionQuality, DeviceAppState, DeviceAttention, DeviceConflictStrategy, DevicePriority,
     TokenVersion,
 };

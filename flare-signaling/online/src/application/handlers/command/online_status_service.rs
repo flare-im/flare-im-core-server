@@ -15,18 +15,18 @@ use tokio::sync::RwLock;
 use tracing::{info, warn};
 
 use crate::domain::aggregate::{Connection, ConnectionCreateParams};
-use crate::domain::connection_event_publisher::{
+use crate::domain::aggregate::{
+    ConnectionId, ConnectionQuality, DeviceConflictStrategy, DeviceId, DeviceStateUpdate, UserId,
+};
+use crate::domain::aggregate::{LoginAttempt, LoginOutcome, OnlineStatusRecord};
+use crate::domain::ports::connection_event_publisher::{
     ConnectionEventPublisher, NoopConnectionEventPublisher,
 };
-use crate::domain::model::{LoginAttempt, LoginOutcome, OnlineStatusRecord};
-use crate::domain::push_binding::{
+use crate::domain::ports::push_binding::{
     BindingRevocation, BindingRevocationReason, BindingRevocationSink,
 };
-use crate::domain::repository::{
+use crate::domain::write_repo::{
     ConversationRepository, EvictedConnection, EvictionCause, kick_reason,
-};
-use crate::domain::value_object::{
-    ConnectionId, ConnectionQuality, DeviceConflictStrategy, DeviceId, DeviceStateUpdate, UserId,
 };
 
 #[derive(Debug, Clone)]
@@ -665,7 +665,7 @@ pub type DefaultOnlineStatusService =
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::repository::EvictionCause;
+    use crate::domain::write_repo::EvictionCause;
     use flare_im_core_contracts::domain::tenant::{TenantRuntimeSnapshot, TenantStatus};
     use flare_im_core_service_kit::tenant_runtime::{
         TenantRuntimeCacheOptions, TenantRuntimeSource,

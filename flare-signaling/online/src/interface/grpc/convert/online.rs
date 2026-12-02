@@ -14,14 +14,14 @@ use flare_proto::common::{
 use crate::application::commands::{
     HeartbeatCommand, LoginCommand, LogoutCommand, ReportDeviceStateCommand,
 };
+use crate::application::handlers::command::DeviceKick;
 use crate::application::queries::GetOnlineStatusQuery;
 use crate::domain::aggregate::Connection;
-use crate::domain::model::{LoginAttempt, LoginOutcome, OnlineStatusRecord, UserPresence};
-use crate::domain::service::DeviceKick;
-use crate::domain::value_object::{
+use crate::domain::aggregate::{
     ConnectionQuality, DeviceAppState, DeviceAttention, DeviceConflictStrategy, DevicePriority,
     DeviceStateUpdate, TokenVersion,
 };
+use crate::domain::aggregate::{LoginAttempt, LoginOutcome, OnlineStatusRecord, UserPresence};
 use crate::infrastructure::adapters::presence_conversion::timestamp;
 
 /// 未指定（或本版本不认识）的策略为空，由登录用例拒绝。

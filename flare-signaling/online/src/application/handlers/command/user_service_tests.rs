@@ -1,11 +1,11 @@
 use super::*;
+use crate::domain::aggregate::OnlineStatusRecord;
 use crate::domain::aggregate::{Connection, ConnectionCreateParams};
-use crate::domain::model::OnlineStatusRecord;
-use crate::domain::repository::tenant_session_member;
-use crate::domain::value_object::{
+use crate::domain::aggregate::{
     ConnectionId, DeviceAppState, DeviceAttention, DeviceId, DevicePriority, DeviceStateUpdate,
     TokenVersion,
 };
+use crate::domain::write_repo::tenant_session_member;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Mutex;
 
@@ -99,9 +99,9 @@ impl ConversationRepository for MemoryRepo {
         &self,
         connection: &Connection,
         _gateway_connection_id: &str,
-        _strategy: crate::domain::value_object::DeviceConflictStrategy,
+        _strategy: crate::domain::aggregate::DeviceConflictStrategy,
         _max_devices: u32,
-    ) -> Result<Vec<crate::domain::repository::EvictedConnection>> {
+    ) -> Result<Vec<crate::domain::write_repo::EvictedConnection>> {
         self.save_connection(connection).await?;
         Ok(Vec::new())
     }
@@ -159,7 +159,7 @@ impl ConversationRepository for MemoryRepo {
             KickBehaviour::Pending => {
                 return Err(flare_err!(
                     ErrorCode::ServiceUnavailable,
-                    crate::domain::repository::KICK_PENDING_CONFIRMATION
+                    crate::domain::write_repo::KICK_PENDING_CONFIRMATION
                 ));
             }
             KickBehaviour::Replaced => return Ok(None),

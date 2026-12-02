@@ -16,7 +16,7 @@ use tokio::sync::mpsc::error::TrySendError;
 use tokio_stream::wrappers::ReceiverStream;
 use tracing::{debug, warn};
 
-use crate::domain::device_handoff::{DeviceHandoffReporter, GatewayLostHandoff};
+use crate::domain::ports::device_handoff::{DeviceHandoffReporter, GatewayLostHandoff};
 
 /// 派发的上限。
 #[derive(Debug, Clone)]

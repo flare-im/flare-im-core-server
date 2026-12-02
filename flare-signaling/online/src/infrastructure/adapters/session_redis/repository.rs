@@ -9,15 +9,15 @@ use serde::{Deserialize, Serialize};
 
 use super::RedisSessionSettings;
 use crate::domain::aggregate::Connection;
-use crate::domain::model::OnlineStatusRecord;
-use crate::domain::repository::{
-    ConversationRepository, EvictedConnection, KICK_PENDING_CONFIRMATION, tenant_session_member,
-    tenant_session_member_prefix,
-};
-use crate::domain::repository::{PresenceChangeEvent, UserPresenceChange};
-use crate::domain::value_object::{
+use crate::domain::aggregate::OnlineStatusRecord;
+use crate::domain::aggregate::{
     ConnectionId, DeviceAppState, DeviceAttention, DeviceConflictStrategy, DeviceId,
     DevicePriority, DeviceStateUpdate, TokenVersion, UserId,
+};
+use crate::domain::ports::presence::{PresenceChangeEvent, UserPresenceChange};
+use crate::domain::write_repo::{
+    ConversationRepository, EvictedConnection, KICK_PENDING_CONFIRMATION, tenant_session_member,
+    tenant_session_member_prefix,
 };
 use flare_im_server_runtime::context::Context as SrvContext;
 
@@ -1095,7 +1095,7 @@ return 1
 
     async fn unindex_tenant_session(&self, tenant_id: &str, member: &str) -> Result<()> {
         let mut conn = self.connection().await?;
-        if let Some((user, device)) = crate::domain::repository::parse_tenant_session_member(member)
+        if let Some((user, device)) = crate::domain::write_repo::parse_tenant_session_member(member)
         {
             let _: usize = redis::Script::new(UNINDEX_IF_ABSENT)
                 .key(Self::connection_key(tenant_id, user))
@@ -1198,7 +1198,7 @@ impl RedisPresencePublisher {
     }
 }
 
-impl crate::domain::repository::PresencePublisher for RedisPresencePublisher {
+impl crate::domain::ports::presence::PresencePublisher for RedisPresencePublisher {
     async fn publish_presence_event(
         &self,
         tenant_id: &str,

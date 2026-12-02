@@ -19,7 +19,9 @@ use tokio::sync::{Semaphore, mpsc};
 use tokio_stream::wrappers::ReceiverStream;
 use tracing::{debug, error, warn};
 
-use crate::domain::push_binding::{BindingRevocation, BindingRevocationSink, PushBindingRevoker};
+use crate::domain::ports::push_binding::{
+    BindingRevocation, BindingRevocationSink, PushBindingRevoker,
+};
 
 /// 派发的上限与重试节奏。
 #[derive(Debug, Clone)]
@@ -292,7 +294,7 @@ mod tests {
     use flare_im_server_runtime::error::{FlareError, Result};
 
     use super::*;
-    use crate::domain::push_binding::BindingRevocationReason;
+    use crate::domain::ports::push_binding::BindingRevocationReason;
 
     /// 推送侧的替身：前 `failures` 次调用失败（`hang` 时是不应答），之后成功。记下每次调用带来的
     /// 登记时刻上限、成功收到的请求与同时在途的峰值。

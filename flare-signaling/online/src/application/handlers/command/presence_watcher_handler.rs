@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use tokio::sync::mpsc;
 
-use crate::domain::repository::{PresenceChangeEvent, PresenceWatcher};
+use crate::domain::ports::presence::{PresenceChangeEvent, PresenceWatcher};
 use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
 
 #[derive(Clone)]

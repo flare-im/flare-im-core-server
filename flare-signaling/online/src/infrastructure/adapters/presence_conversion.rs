@@ -6,8 +6,8 @@ use chrono::{DateTime, Utc};
 use flare_grpc_proto::signaling::online::{OnlineStatus, PresenceEvent, UserPresenceEvent};
 use prost_types::Timestamp;
 
-use crate::domain::model::OnlineStatusRecord;
-use crate::domain::repository::{PresenceChangeEvent, UserPresenceChange};
+use crate::domain::aggregate::OnlineStatusRecord;
+use crate::domain::ports::presence::{PresenceChangeEvent, UserPresenceChange};
 
 /// 领域时刻转线上时间戳。
 pub fn timestamp(at: DateTime<Utc>) -> Timestamp {
