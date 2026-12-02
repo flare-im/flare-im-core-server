@@ -4,7 +4,7 @@ use flare_proto::common::ack::Payload as AckPayload;
 use flare_proto::common::{Ack, CustomData};
 use prost::Message;
 
-use crate::domain::model::{ClientAck, ClientAckKind, CustomDataUplink};
+use crate::domain::aggregate::{ClientAck, ClientAckKind, CustomDataUplink};
 
 impl From<Ack> for ClientAck {
     fn from(ack: Ack) -> Self {

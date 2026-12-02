@@ -18,9 +18,9 @@ use flare_proto::common::{
 use tracing::{debug, info, warn};
 use uuid::Uuid;
 
-use crate::domain::model::ClientAck;
-use crate::domain::repository::NoopRouteRepository;
-use crate::infrastructure::forwarder::{MessageForwarder, svid};
+use crate::domain::aggregate::ClientAck;
+use crate::domain::ports::NoopRouteRepository;
+use crate::infrastructure::adapters::business_forward_grpc::{MessageForwarder, svid};
 use flare_im_server_runtime::error::{Result, require_user_id};
 
 /// 客户端 ACK 转发器：显式会话已读 → ReadReceiptEvent；PushAck → 占位日志。

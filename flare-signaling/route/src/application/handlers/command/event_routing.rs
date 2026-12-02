@@ -13,10 +13,10 @@ use flare_proto::common::Event;
 use flare_proto::common::event::Payload as EventPayload;
 use tracing::instrument;
 
-use crate::application::dto::{EventRouteResult, build_route_metadata};
+use crate::application::commands::{EventRouteResult, build_route_metadata};
+use crate::application::policy::DefaultFlowController;
+use crate::domain::RouteContext;
 use crate::domain::ports::BusinessForwardPort;
-use crate::domain::service::RouteContext;
-use crate::domain::value_objects::DefaultFlowController;
 
 /// 从 Event 构建流控用 RouteContext（operator_id 由 metadata/ctx 注入，proto Event 无此字段）
 fn build_route_ctx_from_event(ctx: &Context, svid: &str, event: &Event) -> RouteContext {
@@ -169,7 +169,7 @@ impl EventRoutingHandler {
                 ctx,
                 svid,
                 &event,
-                Arc::new(crate::domain::repository::NoopRouteRepository),
+                Arc::new(crate::domain::ports::NoopRouteRepository),
             )
             .await
             .map_err(|e| {

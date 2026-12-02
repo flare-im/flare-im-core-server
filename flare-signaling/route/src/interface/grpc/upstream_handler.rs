@@ -19,7 +19,7 @@ use flare_im_server_runtime::require_ctx_from_request;
 use flare_im_server_runtime::{SignedActorType, SignedContextVerifier};
 use flare_proto::common::MessageSource;
 
-use crate::application::handlers::{
+use crate::application::handlers::command::{
     AckRoutingHandler, DataRoutingHandler, EventRoutingHandler, MessageRoutingHandler,
 };
 
@@ -221,7 +221,7 @@ fn signed_user_context(
     Ok(ctx)
 }
 
-fn route_metadata(timing: crate::application::dto::RouteTiming) -> RouteMetadata {
+fn route_metadata(timing: crate::application::commands::RouteTiming) -> RouteMetadata {
     RouteMetadata {
         route_duration_ms: timing.route_duration_ms,
         business_duration_ms: timing.business_duration_ms,

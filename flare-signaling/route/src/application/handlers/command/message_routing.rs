@@ -12,10 +12,10 @@ use flare_im_server_runtime::flare_err;
 use flare_proto::common::Message;
 use tracing::instrument;
 
-use crate::application::dto::{MessageRouteResult, build_route_metadata};
+use crate::application::commands::{MessageRouteResult, build_route_metadata};
+use crate::application::policy::DefaultFlowController;
+use crate::domain::RouteContext;
 use crate::domain::ports::BusinessForwardPort;
-use crate::domain::service::RouteContext;
-use crate::domain::value_objects::DefaultFlowController;
 
 fn build_route_ctx_for_flow(ctx: &Context, svid: &str, message: &Message) -> Option<RouteContext> {
     let conversation_id = if message.conversation_id.is_empty() {
@@ -100,7 +100,7 @@ impl MessageRoutingHandler {
                 ctx,
                 svid,
                 message,
-                Arc::new(crate::domain::repository::NoopRouteRepository),
+                Arc::new(crate::domain::ports::NoopRouteRepository),
             )
             .await
             .map_err(|e| {

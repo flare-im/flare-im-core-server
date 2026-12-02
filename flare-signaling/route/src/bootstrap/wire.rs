@@ -8,13 +8,15 @@ use flare_im_core_contracts::tenant::normalize_tenant_id;
 use flare_im_server_runtime::SignedContextVerifier;
 use flare_im_server_runtime::error::{AnyhowContext, FlareError, Result};
 
-use crate::application::handlers::{
+use crate::application::handlers::command::{
     AckRoutingHandler, DataRoutingHandler, EventRoutingHandler, MessageRoutingHandler,
 };
+use crate::application::policy::DefaultFlowController;
 use crate::bootstrap::config::RouteConfig;
-use crate::domain::value_objects::DefaultFlowController;
 use crate::infrastructure::adapters::SessionQpsRedisAdapter;
-use crate::infrastructure::{AckToPushProxyForwarder, forwarder::MessageForwarder};
+use crate::infrastructure::adapters::{
+    business_forward_grpc::MessageForwarder, client_ack_push_proxy_grpc::AckToPushProxyForwarder,
+};
 use crate::interface::grpc::RouterUpstreamHandler;
 
 /// 应用上下文 - 包含所有已初始化的服务
@@ -105,7 +107,7 @@ fn flow_controller(config: &RouteConfig) -> Result<DefaultFlowController> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::service::RouteContext;
+    use crate::domain::RouteContext;
 
     fn config(enabled: bool, redis_url: Option<&str>) -> RouteConfig {
         RouteConfig {

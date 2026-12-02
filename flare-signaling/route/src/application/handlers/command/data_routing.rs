@@ -7,8 +7,8 @@ use flare_im_server_runtime::context::Context;
 use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
 use tracing::instrument;
 
-use crate::application::dto::{MessageRouteResult, build_route_metadata};
-use crate::domain::model::CustomDataUplink;
+use crate::application::commands::{MessageRouteResult, build_route_metadata};
+use crate::domain::aggregate::CustomDataUplink;
 use crate::domain::ports::BusinessForwardPort;
 
 pub struct DataRoutingHandler {
@@ -38,7 +38,7 @@ impl DataRoutingHandler {
                 ctx,
                 svid,
                 data,
-                Arc::new(crate::domain::repository::NoopRouteRepository),
+                Arc::new(crate::domain::ports::NoopRouteRepository),
             )
             .await
             .map_err(|e| map_infra_error(e, ErrorCode::InternalError, "forward custom data"))?;

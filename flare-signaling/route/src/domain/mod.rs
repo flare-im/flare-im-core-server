@@ -1,14 +1,17 @@
-//! 领域层模块
-//!
-//! 与 flare-storage 一致：model、repository（目录）、service、值对象等。
+//! 领域层：聚合（路由、上行命令、端点）、路由上下文与端口。
 
-pub mod model;
+pub mod aggregate;
 pub mod ports;
-pub mod repository;
-pub mod service;
-pub mod value_objects;
 
-pub use model::*;
-pub use repository::*;
-pub use service::*;
-pub use value_objects::*;
+use flare_im_core_contracts::{ConversationId, UserId};
+
+/// 路由上下文值对象（流控、追踪等）
+#[derive(Debug, Clone, Default)]
+pub struct RouteContext {
+    pub svid: String,
+    pub conversation_id: Option<ConversationId>,
+    pub user_id: Option<UserId>,
+    pub tenant_id: Option<String>,
+    pub client_geo: Option<String>,
+    pub login_gateway: Option<String>,
+}

@@ -3,10 +3,8 @@
 //! 与 flare-storage 一致：wire 构建 ApplicationContext，bootstrap 提供 ApplicationBootstrap::run()。
 
 pub mod config;
-pub mod metrics;
 pub mod wire;
 
-pub use metrics::RouterMetrics;
 pub use wire::ApplicationContext;
 
 // 应用启动器 - 负责依赖注入和服务启动

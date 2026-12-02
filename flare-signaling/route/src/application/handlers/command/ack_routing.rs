@@ -8,8 +8,8 @@ use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
 use flare_im_server_runtime::flare_err;
 use tracing::instrument;
 
-use crate::application::dto::{MessageRouteResult, build_route_metadata};
-use crate::domain::model::ClientAck;
+use crate::application::commands::{MessageRouteResult, build_route_metadata};
+use crate::domain::aggregate::ClientAck;
 use crate::domain::ports::ClientAckForwardPort;
 
 pub struct AckRoutingHandler {

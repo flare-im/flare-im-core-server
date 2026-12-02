@@ -18,8 +18,8 @@ use flare_im_server_runtime::context::Context as ServerContext;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, map_infra_error};
 use tracing::{debug, info};
 
-use crate::domain::model::CustomDataUplink;
-use crate::domain::repository::{DefaultRouteRepository, RouteRepository};
+use crate::domain::aggregate::CustomDataUplink;
+use crate::domain::ports::{DefaultRouteRepository, RouteRepository};
 use flare_im_core_contracts::service_names::{MESSAGE_INGEST, MESSAGE_ORCHESTRATOR};
 use flare_im_core_contracts::tenant::normalize_tenant_id;
 use flare_im_core_service_kit::ServiceClient;
@@ -809,7 +809,7 @@ impl MessageForwarder {
             use flare_im_core_contracts::service_names::{MESSAGE_ORCHESTRATOR, get_service_name};
             get_service_name(MESSAGE_ORCHESTRATOR)
         } else {
-            use crate::domain::model::Svid;
+            use crate::domain::aggregate::Svid;
             let svid_obj = Svid::new(resolved_svid.to_string())
                 .map_err(|e| map_infra_error(e, ErrorCode::DatabaseError, "Invalid SVID"))?;
             match route_repository.find_by_svid(svid_obj.as_str()).await {
@@ -973,7 +973,7 @@ async fn resolve_endpoint(
         get_service_name(MESSAGE_INGEST)
     } else {
         // 其他 SVID：从路由仓储解析端点
-        use crate::domain::model::Svid;
+        use crate::domain::aggregate::Svid;
         let svid_obj = Svid::new(resolved_svid.to_string())
             .map_err(|e| map_infra_error(e, ErrorCode::DatabaseError, "Invalid SVID"))?;
 
