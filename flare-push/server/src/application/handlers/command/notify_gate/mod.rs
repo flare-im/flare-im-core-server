@@ -20,13 +20,13 @@ use flare_im_notify_rules::{
 };
 use flare_im_server_runtime::error::FlareError;
 
-use crate::domain::model::{
+use crate::domain::aggregate::notify_inputs::decision_label;
+use crate::domain::aggregate::{
     BadgeChange, BadgeValue, DelayedAlert, DeviceRecord, DeviceSignals, DueClaim, DueEntry,
     DueKind, GateDevice, GateSlotKey, GateSnapshot, GateStoreOrigin, NotifyPolicy, SlotMessage,
     SlotSide, kind_code,
 };
-use crate::domain::notify_inputs::decision_label;
-use crate::domain::repository::{
+use crate::domain::ports::{
     BadgeWrite, CommitOutcome, DeviceSignalRepository, DueChange, GateCommit, NotifyGateStore,
     UserNotifySettingsRepository, VersionedWrite,
 };

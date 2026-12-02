@@ -12,11 +12,11 @@ use super::super::tests::{
     MockPushTaskPublisher, tenant_ctx, text_message,
 };
 use super::*;
-use crate::application::handlers::notify_gate::NotifyGate;
-use crate::application::handlers::notify_wave::NotifyWaves;
-use crate::domain::model::{NotifyPolicy, TenantNotifyPolicy};
-use crate::domain::repository::ParticipantPage;
-use crate::infrastructure::notify::MemoryGateStore;
+use crate::application::handlers::command::notify_gate::NotifyGate;
+use crate::application::handlers::command::notify_wave::NotifyWaves;
+use crate::domain::aggregate::{NotifyPolicy, TenantNotifyPolicy};
+use crate::domain::ports::ParticipantPage;
+use crate::infrastructure::adapters::MemoryGateStore;
 use async_trait::async_trait;
 
 const GROUP: &str = "g-1";

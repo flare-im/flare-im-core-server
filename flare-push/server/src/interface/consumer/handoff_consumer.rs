@@ -22,7 +22,7 @@ use tracing::instrument;
 
 use super::acknowledge_after_dlq;
 use crate::application::PushRouterHandler;
-use crate::infrastructure::mq::publisher::PushServerMqPublisher;
+use crate::infrastructure::adapters::push_task_mq::PushServerMqPublisher;
 
 /// 按交接 Topic 的线格式解码一条记录：字节就是 protobuf `DeviceHandoff`，不套信封。
 pub fn decode_device_handoff_record(payload: &[u8]) -> Result<DeviceHandoff, FlareError> {

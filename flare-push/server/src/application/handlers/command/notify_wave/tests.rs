@@ -1,9 +1,9 @@
 use flare_im_server_runtime::error::ErrorCode;
 
 use super::*;
-use crate::domain::model::{DueClaim, WaveMessage, WaveTrigger};
-use crate::domain::repository::NotifyGateStore;
-use crate::infrastructure::notify::MemoryGateStore;
+use crate::domain::aggregate::{DueClaim, WaveMessage, WaveTrigger};
+use crate::domain::ports::NotifyGateStore;
+use crate::infrastructure::adapters::MemoryGateStore;
 
 fn arrival<'a>(seq: u64, sender: &str, trigger: WaveTrigger) -> WaveArrival<'a> {
     WaveArrival {

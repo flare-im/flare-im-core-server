@@ -11,11 +11,11 @@ use std::sync::Arc;
 use flare_im_core_service_kit::metrics::PushServerMetrics;
 use flare_im_server_runtime::error::FlareError;
 
-use crate::domain::model::{
+use crate::domain::aggregate::{
     Arrived, GateStoreOrigin, MentionAll, NotifyPolicy, WaveArrival, WaveBatch, WaveDue,
     WaveDueOutcome, WaveKey, wave_state_ttl_ms,
 };
-use crate::domain::repository::{WaveCommit, WaveMessageWrite, WaveSnapshot, WaveStore};
+use crate::domain::ports::{WaveCommit, WaveMessageWrite, WaveSnapshot, WaveStore};
 
 /// 比较后写入的尝试次数。冲突只在同一个会话的消息被几个实例同时处理时出现。
 pub const CAS_ATTEMPTS: usize = 3;

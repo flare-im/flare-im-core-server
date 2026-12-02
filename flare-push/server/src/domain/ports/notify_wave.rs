@@ -1,12 +1,12 @@
 //! 会话波次状态的存储（Port）。
 //!
-//! 规则在领域模型里（[`crate::domain::model::WaveState`]），这里只负责「一次读出、比较版本后一次写回」。
+//! 规则在领域模型里（[`crate::domain::aggregate::WaveState`]），这里只负责「一次读出、比较版本后一次写回」。
 //! 波次的到期条目与闸门的尾部刷新、推迟提示在同一个到期队列里，由
 //! [`super::NotifyGateStore::claim_due`] 一起领取。
 
 use flare_im_server_runtime::error::FlareError;
 
-use crate::domain::model::{WaveKey, WaveState};
+use crate::domain::aggregate::{WaveKey, WaveState};
 
 /// 读出的一个会话的波次状态。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

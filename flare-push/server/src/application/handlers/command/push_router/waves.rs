@@ -2,7 +2,7 @@
 //!
 //! - 会话空闲时来的第一条当场枚举接收者；间隔进行中只在会话级累加（条数、最新一条、已经直接推过
 //!   的人），间隔结束时由到期循环枚举一次。间隔按 3s、10s、30s、120s 自适应
-//!   （[`crate::domain::model::WaveState`]）。
+//!   （[`crate::domain::aggregate::WaveState`]）。
 //! - 被点名的成员不等波次：按人直接进闸门，成本只与被点名的人数相关。提及来自消息内容，先按 id
 //!   核对确实是成员。
 //! - 成员不超过上限的群枚举全体成员；超过上限的只枚举开启了「全部消息通知」的订阅者。
@@ -21,8 +21,8 @@ use flare_proto::common::Message;
 use super::alerting::GatedRecipient;
 use super::trace::{PATH_SUBSCRIBER, PATH_WAVE, RouteTrace, TaskTrace};
 use super::*;
-use crate::application::handlers::notify_wave::{WaveRelease, WaveStep};
-use crate::domain::model::{
+use crate::application::handlers::command::notify_wave::{WaveRelease, WaveStep};
+use crate::domain::aggregate::{
     DEFAULT_ALL_MENTION_INTERVAL_MS, MentionAll, WaveArrival, WaveBatch, WaveDue, WaveKey,
     WaveMessage, WaveTrigger,
 };

@@ -119,8 +119,8 @@ impl NotifyPolicyRepository for Membership {
         _conversation_id: &str,
         _cursor: &str,
         _limit: usize,
-    ) -> std::result::Result<crate::domain::repository::ParticipantPage, FlareError> {
-        Ok(crate::domain::repository::ParticipantPage::default())
+    ) -> std::result::Result<crate::domain::ports::ParticipantPage, FlareError> {
+        Ok(crate::domain::ports::ParticipantPage::default())
     }
 }
 
@@ -1019,9 +1019,9 @@ async fn downstream_outages_are_retryable() {
 /// 紧跟着补的同一会话的下一条被合并，一连串补提示不会接连响铃。
 #[tokio::test]
 async fn catch_up_alerts_go_through_the_gate_on_the_bulk_lane() {
-    use crate::application::handlers::notify_gate::NotifyGate;
-    use crate::domain::model::NotifyPolicy;
-    use crate::infrastructure::notify::MemoryGateStore;
+    use crate::application::handlers::command::notify_gate::NotifyGate;
+    use crate::domain::aggregate::NotifyPolicy;
+    use crate::infrastructure::adapters::MemoryGateStore;
 
     let publisher = Arc::new(MockPushTaskPublisher::default());
     let messages = Arc::new(Messages {

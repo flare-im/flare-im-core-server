@@ -130,7 +130,7 @@ pub(super) fn alert_facts(
 
 #[cfg(test)]
 pub(super) fn mobile_message_payload_fixture() -> Vec<u8> {
-    crate::infrastructure::GatewayPushPayloadCodec.encode_message(&MessagePushRequest {
+    crate::infrastructure::adapters::GatewayPushPayloadCodec.encode_message(&MessagePushRequest {
         messages: vec![flare_proto::common::Message::default()],
         ..Default::default()
     })

@@ -1,8 +1,9 @@
-//! 领域模型（Entity, Value Object）
+//! 聚合与值对象：设备可达、防打扰闸门、群会话波次、推送信封，以及提示规则的输入换算。
 
 mod device_reachability;
 mod gate_override;
 mod notify_gate;
+pub mod notify_inputs;
 mod notify_wave;
 mod offline_lane;
 mod push_envelope;

@@ -11,7 +11,7 @@ use flare_proto::common::{
 };
 use prost::Message as _;
 
-use crate::domain::model::{PushEnvelope, PushEnvelopeContent, PushTargetType};
+use crate::domain::aggregate::{PushEnvelope, PushEnvelopeContent, PushTargetType};
 
 impl From<flare_proto::PushEnvelope> for PushEnvelope {
     fn from(envelope: flare_proto::PushEnvelope) -> Self {

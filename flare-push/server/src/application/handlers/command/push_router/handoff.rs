@@ -16,7 +16,7 @@ use flare_proto::common::Message;
 
 use super::trace::{PATH_CATCHUP, PATH_HANDOFF, TaskTrace, alert_trace_key};
 use super::*;
-use crate::domain::repository::RecentConversation;
+use crate::domain::ports::RecentConversation;
 
 /// 一次交接最多为多少个会话补提示。再多的会话同时弹出来只是一屏噪声；
 /// 没轮到的会话内容不丢，打开应用同步即可见。

@@ -15,8 +15,8 @@ use flare_proto::common::Message;
 use tokio::sync::Mutex;
 use tonic::transport::Channel;
 
-use crate::domain::repository::MessageLookupRepository;
-use crate::infrastructure::read_request::request_with_context;
+use crate::domain::ports::MessageLookupRepository;
+use crate::infrastructure::adapters::read_request_grpc::request_with_context;
 
 /// 一次读取的时限。补提示在等它：读不回来就用通用文案，不值得等更久。
 const READ_TIMEOUT: Duration = Duration::from_secs(3);

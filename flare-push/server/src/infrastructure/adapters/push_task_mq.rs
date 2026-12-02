@@ -7,7 +7,7 @@ use flare_im_core_contracts::Ctx;
 use flare_im_server_runtime::error::Result;
 use flare_im_server_runtime::mq::producer::Producer;
 
-use crate::domain::model::OfflineLane;
+use crate::domain::aggregate::OfflineLane;
 
 /// Broker 按它去重的记录头：NATS 生产者把这个头的值作为 JetStream 的消息标识，
 /// 流在去重窗口内丢弃同一标识的重复发布。

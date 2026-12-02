@@ -1,5 +1,5 @@
 //! 推送信封：一条按目标路由的推送（ACK、通知、自定义数据、系统消息、能力包）。线上形状是
-//! protobuf `PushEnvelope`，编解码只在 `crate::infrastructure::mq::push_envelope`。
+//! protobuf `PushEnvelope`，编解码只在 `crate::infrastructure::adapters::push_envelope_codec`。
 
 use std::collections::HashMap;
 

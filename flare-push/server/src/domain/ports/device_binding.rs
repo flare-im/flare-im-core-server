@@ -9,7 +9,7 @@ use std::sync::Arc;
 use flare_im_core_contracts::Ctx;
 use flare_im_server_runtime::error::FlareError;
 
-use crate::domain::model::DeviceProfile;
+use crate::domain::aggregate::DeviceProfile;
 
 /// 一个用户有推送绑定的设备，去重后的设备标识。
 pub type BoundDevices = Arc<[String]>;

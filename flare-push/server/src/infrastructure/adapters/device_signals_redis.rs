@@ -15,8 +15,8 @@ use flare_im_core_contracts::Ctx;
 use flare_im_server_runtime::error::{ErrorCode, FlareError};
 use redis::aio::ConnectionManager;
 
-use crate::domain::model::{BadgeBase, DeviceSignals};
-use crate::domain::repository::DeviceSignalRepository;
+use crate::domain::aggregate::{BadgeBase, DeviceSignals};
+use crate::domain::ports::DeviceSignalRepository;
 
 const ACTIVE_KEY_PREFIX: &str = "push:dev:active";
 const BADGE_KEY_PREFIX: &str = "push:dev:badge";

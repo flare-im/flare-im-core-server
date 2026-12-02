@@ -11,17 +11,17 @@ use std::time::{Duration, Instant};
 
 use flare_im_server_runtime::error::FlareError;
 
-use crate::domain::model::{
+use crate::domain::aggregate::{
     BadgeBase, BadgeChange, BadgeValue, DelayedAlert, DeviceRecord, DueClaim, DueEntry, DueKind,
     GateDevice, GateSlotKey, GateSnapshot, GateStoreOrigin, SlotRecord, WaveDue, WaveKey,
     WaveState, raw_version, tier_code,
 };
-use crate::domain::repository::{
+use crate::domain::ports::{
     BadgeWrite, CommitOutcome, DueChange, GateCommit, NotifyGateStore, VersionedWrite, WaveCommit,
     WaveMessageWrite, WaveSnapshot, WaveStore,
 };
 
-use super::redis_gate_store::BADGE_CONVERSATION_CAP;
+use super::gate_store_redis::BADGE_CONVERSATION_CAP;
 
 /// 缺省最多保存多少个槽位（设备、推迟记录、展示索引、角标表各自同样的上限）。
 pub const DEFAULT_MEMORY_CAPACITY: usize = 100_000;
@@ -164,14 +164,14 @@ impl MemoryState {
         now: Instant,
     ) -> BadgeValue {
         let entry = self.badges.entry(device.clone()).or_insert_with(|| {
-            Stored::new(Ledger::default(), super::redis_gate_store::BADGE_TTL_MS)
+            Stored::new(Ledger::default(), super::gate_store_redis::BADGE_TTL_MS)
         });
         if !entry.live(now) {
-            *entry = Stored::new(Ledger::default(), super::redis_gate_store::BADGE_TTL_MS);
+            *entry = Stored::new(Ledger::default(), super::gate_store_redis::BADGE_TTL_MS);
         }
         let value = entry.value.apply(conversation_id, write);
         entry.expires_at =
-            now + Duration::from_millis(super::redis_gate_store::BADGE_TTL_MS as u64);
+            now + Duration::from_millis(super::gate_store_redis::BADGE_TTL_MS as u64);
         value
     }
 
@@ -548,7 +548,7 @@ impl WaveStore for MemoryGateStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::model::SlotMessage;
+    use crate::domain::aggregate::SlotMessage;
     use flare_im_notify_rules::{ConversationKind, Tier};
 
     fn key(conversation: &str) -> GateSlotKey {

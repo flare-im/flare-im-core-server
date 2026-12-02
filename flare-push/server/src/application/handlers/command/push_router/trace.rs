@@ -15,8 +15,8 @@ use flare_im_core_service_kit::push_trace::PushTraceRecorder;
 use flare_im_notify_rules::{DecideInput, Decision, SlotAction};
 
 use super::*;
-use crate::application::handlers::notify_gate::Admission;
-use crate::domain::model::LinkState;
+use crate::application::handlers::command::notify_gate::Admission;
+use crate::domain::aggregate::LinkState;
 
 /// 一路路由的来由：按消息直接路由。
 pub(super) const PATH_DIRECT: &str = "direct";

@@ -26,8 +26,8 @@ use flare_im_server_runtime::error::FlareError;
 
 use super::acknowledge_after_dlq;
 use crate::application::PushRouterHandler;
-use crate::domain::model::{EventDeliveryMode, EventPushRequest};
-use crate::infrastructure::mq::publisher::PushServerMqPublisher;
+use crate::domain::aggregate::{EventDeliveryMode, EventPushRequest};
+use crate::infrastructure::adapters::push_task_mq::PushServerMqPublisher;
 
 fn retry_or_dlq_result(_error: &FlareError) -> Option<MessageResult> {
     None

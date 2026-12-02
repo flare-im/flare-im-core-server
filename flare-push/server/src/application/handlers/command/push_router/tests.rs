@@ -1,5 +1,5 @@
 use super::*;
-use crate::domain::model::PushEnvelopeContent;
+use crate::domain::aggregate::PushEnvelopeContent;
 use crate::infrastructure::adapters::fixtures;
 use async_trait::async_trait;
 use flare_im_core_contracts::domain::push_task::{
@@ -462,10 +462,10 @@ impl NotifyPolicyRepository for MockNotifyPolicy {
         _cursor: &str,
         _limit: usize,
     ) -> std::result::Result<
-        crate::domain::repository::ParticipantPage,
+        crate::domain::ports::ParticipantPage,
         flare_im_server_runtime::error::FlareError,
     > {
-        Ok(crate::domain::repository::ParticipantPage::default())
+        Ok(crate::domain::ports::ParticipantPage::default())
     }
 }
 

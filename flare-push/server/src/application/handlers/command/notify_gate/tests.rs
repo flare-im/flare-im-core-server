@@ -10,9 +10,9 @@ use flare_im_notify_rules::{ConversationKind, Gate, GateConfig, SlotAction, Tier
 use serde_json::{Map, Value, json};
 
 use super::*;
-use crate::domain::model::GateOverride;
-use crate::domain::model::{GateDevice, NotifyPolicy, TenantNotifyPolicy};
-use crate::infrastructure::notify::MemoryGateStore;
+use crate::domain::aggregate::GateOverride;
+use crate::domain::aggregate::{GateDevice, NotifyPolicy, TenantNotifyPolicy};
+use crate::infrastructure::adapters::MemoryGateStore;
 
 const TENANT: &str = "t-vectors";
 

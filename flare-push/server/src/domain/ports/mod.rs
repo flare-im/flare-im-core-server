@@ -1,5 +1,5 @@
 //! 推送路由调外部的端口：在线状态、会话在线索引、任务发布、网关请求编解码；实现见
-//! `infrastructure::{online, mq, adapters}`。
+//! `infrastructure::adapters`。
 
 use flare_im_core_contracts::domain::push_task::{PushTask, PushTaskPayloadKind};
 use std::collections::HashMap;
@@ -8,7 +8,9 @@ use async_trait::async_trait;
 use flare_im_core_contracts::Ctx;
 use flare_im_server_runtime::error::Result;
 
-use crate::domain::model::{EventPushRequest, MessagePushRequest, OfflineLane, UserReachability};
+use crate::domain::aggregate::{
+    EventPushRequest, MessagePushRequest, OfflineLane, UserReachability,
+};
 
 #[async_trait]
 pub trait ConversationOnlineIndexReader: Send + Sync {
@@ -56,3 +58,20 @@ pub trait PushPayloadCodec: Send + Sync {
         user_ids: &[String],
     ) -> Result<Vec<u8>>;
 }
+
+mod device_binding;
+mod handoff_source;
+mod notify_gate;
+mod notify_policy;
+mod notify_wave;
+
+pub use device_binding::{BoundDevices, DeviceBindingRepository};
+pub use handoff_source::{
+    MessageLookupRepository, RecentConversation, RecentConversationRepository,
+};
+pub use notify_gate::{
+    BadgeWrite, CommitOutcome, DeviceSignalRepository, DueChange, GateCommit, NotifyGateStore,
+    UserNotifySettingsRepository, VersionedWrite,
+};
+pub use notify_policy::{NotifyPolicyRepository, NotifyPreference, ParticipantPage};
+pub use notify_wave::{WaveCommit, WaveMessageWrite, WaveSnapshot, WaveStore};

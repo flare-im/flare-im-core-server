@@ -53,7 +53,7 @@ async fn a_live_desktop_does_not_suppress_the_push_to_a_parked_phone() {
 /// 不必每条消息都等送达确认超时再交接。可达视图由真实的会话记录解析得出。
 #[tokio::test]
 async fn a_deferred_phone_gets_the_online_task_and_its_own_offline_task() {
-    use crate::infrastructure::online::online_status_service::reachability_from_session_records;
+    use crate::infrastructure::adapters::online_status_grpc::reachability_from_session_records;
 
     let record = br#"{"device_id":"alice-phone","device_platform":"ios","gateway_id":"g1","app_state":"deferred"}"#;
     let reachability = DeviceReachability {
@@ -94,7 +94,7 @@ async fn a_deferred_phone_gets_the_online_task_and_its_own_offline_task() {
 /// 不再推。
 #[tokio::test]
 async fn an_active_or_standby_phone_is_not_pushed() {
-    use crate::infrastructure::online::online_status_service::reachability_from_session_records;
+    use crate::infrastructure::adapters::online_status_grpc::reachability_from_session_records;
 
     for state in ["active", "standby"] {
         let record = format!(r#"{{"device_id":"alice-phone","app_state":"{state}"}}"#);

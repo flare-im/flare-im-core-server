@@ -16,16 +16,16 @@ use std::time::Duration;
 use flare_im_server_runtime::error::{ErrorCode, FlareError};
 use redis::aio::ConnectionManager;
 
-use super::keys::{
+use super::gate_keys_redis::{
     GateKeys, badge_field, due_member, parse_due_member, parse_shown_member, parse_wave_due_member,
     shown_member, wave_due_member,
 };
-use crate::domain::model::{
+use crate::domain::aggregate::{
     BadgeValue, DelayedAlert, DeviceRecord, DueClaim, DueEntry, DueKind, GateDevice, GateSlotKey,
     GateSnapshot, GateStoreOrigin, SlotMessage, SlotRecord, WaveDue, WaveKey, WaveState, kind_code,
     kind_of_code, raw_version, tier_code, tier_of_code,
 };
-use crate::domain::repository::{
+use crate::domain::ports::{
     BadgeWrite, CommitOutcome, DueChange, GateCommit, NotifyGateStore, WaveCommit,
     WaveMessageWrite, WaveSnapshot, WaveStore,
 };
@@ -228,7 +228,7 @@ return 1
 "#;
 
 fn badge_op(write: Option<&BadgeWrite>) -> &'static str {
-    use crate::domain::model::BadgeChange;
+    use crate::domain::aggregate::BadgeChange;
     match write.map(|write| write.change) {
         None => "",
         Some(BadgeChange::Add(_)) => "add",
@@ -240,7 +240,7 @@ fn badge_op(write: Option<&BadgeWrite>) -> &'static str {
 
 /// `add` 加几条；其余操作不看它。
 fn badge_amount(write: Option<&BadgeWrite>) -> u32 {
-    use crate::domain::model::BadgeChange;
+    use crate::domain::aggregate::BadgeChange;
     match write.map(|write| write.change) {
         Some(BadgeChange::Add(times)) => times.max(1),
         _ => 1,
@@ -645,8 +645,8 @@ impl WaveStore for RedisGateStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::model::BadgeBase;
-    use crate::domain::model::BadgeChange;
+    use crate::domain::aggregate::BadgeBase;
+    use crate::domain::aggregate::BadgeChange;
     use flare_im_notify_rules::{ConversationKind, Tier};
 
     #[test]

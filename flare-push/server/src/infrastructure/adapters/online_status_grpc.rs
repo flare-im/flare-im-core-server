@@ -11,7 +11,7 @@ use flare_im_server_runtime::grpc::middleware::signed_context::VerifiedContext;
 use flare_proto::common::{DeviceAppState, DeviceAttention};
 use redis::aio::ConnectionManager;
 
-use crate::domain::model::{LinkState, UserReachability};
+use crate::domain::aggregate::{LinkState, UserReachability};
 
 /// 会话记录里的应用状态（决策链用）。缺省按前台；认不出的取值为 `None`。
 fn session_link_state(app_state: Option<&str>) -> Option<LinkState> {
@@ -680,7 +680,7 @@ mod device_reachability_tests {
     /// 断言源码是因为这条性质从返回类型上看不出来：HLEN 加一个布尔同样能拼出这个结构。
     #[test]
     fn redis_backend_reads_session_records_not_their_count() {
-        let src = include_str!("online_status_service.rs");
+        let src = include_str!("online_status_grpc.rs");
         let body = src
             .split("async fn redis_device_reachability")
             .nth(1)
@@ -705,7 +705,7 @@ mod online_index_scan_tests {
     /// 换回 SMEMBERS 结果完全一样，只有内存曲线会爆。
     #[test]
     fn conversation_online_index_uses_cursor_scan_not_smembers() {
-        let src = include_str!("online_status_service.rs");
+        let src = include_str!("online_status_grpc.rs");
         let body = src
             .split("async fn redis_conversation_online_user_ids")
             .nth(1)

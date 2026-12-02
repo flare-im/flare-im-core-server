@@ -12,19 +12,19 @@ use futures::stream::{self, StreamExt};
 use prost::Message as _;
 use tokio::sync::Mutex as AsyncMutex;
 
-use crate::application::handlers::notify_gate::NotifyGate;
-use crate::application::handlers::notify_wave::NotifyWaves;
-use crate::domain::model::{
+use crate::application::handlers::command::notify_gate::NotifyGate;
+use crate::application::handlers::command::notify_wave::NotifyWaves;
+use crate::domain::aggregate::notify_inputs::conversation_kind;
+use crate::domain::aggregate::{
     EventDeliveryMode, EventPushRequest, MessagePushRequest, OfflineLane, PushEnvelope,
     PushTargetType, UserReachability,
 };
-use crate::domain::notify_inputs::conversation_kind;
 use crate::domain::ports::{
-    ConversationOnlineIndexReader, OnlineStatusReader, PushPayloadCodec, PushTaskPublisher,
-};
-use crate::domain::repository::{
     BoundDevices, DeviceBindingRepository, MessageLookupRepository, NotifyPolicyRepository,
     NotifyPreference, RecentConversationRepository,
+};
+use crate::domain::ports::{
+    ConversationOnlineIndexReader, OnlineStatusReader, PushPayloadCodec, PushTaskPublisher,
 };
 
 mod alert_facts;
@@ -898,9 +898,9 @@ fn with_online_fanout_tasks(
 }
 
 #[cfg(test)]
-use crate::domain::model::PushOptions;
+use crate::domain::aggregate::PushOptions;
 #[cfg(test)]
-use crate::infrastructure::GatewayPushPayloadCodec;
+use crate::infrastructure::adapters::GatewayPushPayloadCodec;
 
 #[cfg(test)]
 mod coalescer_gc_tests;

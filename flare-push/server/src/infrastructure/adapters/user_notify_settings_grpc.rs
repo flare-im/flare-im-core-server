@@ -19,8 +19,8 @@ use flare_proto::common::{MultiDeviceAlertPolicy, UserNotificationSettings};
 use tokio::sync::Mutex;
 use tonic::transport::Channel;
 
-use crate::domain::repository::UserNotifySettingsRepository;
-use crate::infrastructure::read_request::request_with_context;
+use crate::domain::ports::UserNotifySettingsRepository;
+use crate::infrastructure::adapters::read_request_grpc::request_with_context;
 
 /// 一次读取的时限。路由在等它：读不回来就用默认值，不值得等更久。
 const READ_TIMEOUT: Duration = Duration::from_secs(2);

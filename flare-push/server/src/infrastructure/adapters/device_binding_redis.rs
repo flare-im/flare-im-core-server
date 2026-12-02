@@ -15,8 +15,8 @@ use flare_im_core_contracts::{Ctx, device_push_token_registry_key};
 use flare_im_server_runtime::error::{ErrorCode, FlareError};
 use redis::aio::ConnectionManager;
 
-use crate::domain::model::DeviceProfile;
-use crate::domain::repository::{BoundDevices, DeviceBindingRepository};
+use crate::domain::aggregate::DeviceProfile;
+use crate::domain::ports::{BoundDevices, DeviceBindingRepository};
 
 /// 单次 Redis 往返的时限。绑定在每条消息的路由路径上，宁可这一次不推也不能把路由拖住。
 const IO_BUDGET: Duration = Duration::from_secs(3);

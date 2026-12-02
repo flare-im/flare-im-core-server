@@ -22,8 +22,8 @@ use flare_im_server_runtime::error::FlareError;
 use tokio::sync::Mutex;
 use tonic::transport::Channel;
 
-use crate::domain::repository::{NotifyPolicyRepository, NotifyPreference, ParticipantPage};
-use crate::infrastructure::read_request::request_with_context;
+use crate::domain::ports::{NotifyPolicyRepository, NotifyPreference, ParticipantPage};
+use crate::infrastructure::adapters::read_request_grpc::request_with_context;
 
 /// 订阅者每页取多少（会话服务的单页上限）。
 const SUBSCRIBER_PAGE_SIZE: i32 = 1000;

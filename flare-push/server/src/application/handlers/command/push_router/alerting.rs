@@ -26,15 +26,15 @@ use flare_proto::common::{Message, event};
 
 use super::trace::{TaskTrace, alert_trace_key};
 use super::*;
-use crate::application::handlers::notify_gate::{Admission, AdmitRequest};
-use crate::domain::model::{
+use crate::application::handlers::command::notify_gate::{Admission, AdmitRequest};
+use crate::domain::aggregate::notify_inputs::{
+    counts_toward_badge, local_minute_of_week, preview_to_proto, rules_alert_class,
+};
+use crate::domain::aggregate::{
     BadgeBase, BadgeChange, DelayedAlert, DeviceProfile, DeviceSignals, DueClaim, DueEntry,
     DueKind, GateDevice, GateSlotKey, SlotMessage,
 };
-use crate::domain::notify_inputs::{
-    counts_toward_badge, local_minute_of_week, preview_to_proto, rules_alert_class,
-};
-use crate::domain::repository::BadgeWrite;
+use crate::domain::ports::BadgeWrite;
 use flare_im_core_contracts::push_trace::{TraceStage, trace_key};
 
 /// 尾部刷新、推迟提示与修正任务的优先级，与单聊消息的离线任务相同。

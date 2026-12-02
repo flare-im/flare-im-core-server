@@ -17,8 +17,8 @@ use flare_im_server_runtime::error::{ErrorCode, FlareError};
 use tokio::sync::Mutex;
 use tonic::transport::Channel;
 
-use crate::domain::repository::{RecentConversation, RecentConversationRepository};
-use crate::infrastructure::read_request::request_with_context;
+use crate::domain::ports::{RecentConversation, RecentConversationRepository};
+use crate::infrastructure::adapters::read_request_grpc::request_with_context;
 
 /// 一次读取的时限。整条交接在等它：超时按暂时不可用报，由 broker 重投。
 const READ_TIMEOUT: Duration = Duration::from_secs(3);

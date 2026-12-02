@@ -5,7 +5,9 @@ use flare_im_core_contracts::domain::push_task::PushTaskPayloadKind;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
 use prost::Message;
 
-use crate::domain::model::{EventDeliveryMode, EventPushRequest, MessagePushRequest, PushOptions};
+use crate::domain::aggregate::{
+    EventDeliveryMode, EventPushRequest, MessagePushRequest, PushOptions,
+};
 use crate::domain::ports::PushPayloadCodec;
 
 #[derive(Clone, Copy, Debug, Default)]

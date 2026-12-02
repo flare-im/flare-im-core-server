@@ -15,20 +15,20 @@ use flare_im_server_runtime::mq::consumer::dispatcher::Dispatcher;
 
 use crate::application::{NotifyGate, NotifyWaves, PushRouterHandler};
 use crate::bootstrap::config::PushServerConfig;
-use crate::infrastructure::mq::publisher::{PushServerMqPublisher, PushTopics};
-use crate::infrastructure::notify::GateKeys;
-use crate::infrastructure::online::online_status_service::{
+use crate::infrastructure::adapters::GateKeys;
+use crate::infrastructure::adapters::online_status_grpc::{
     OnlineStatusService, OnlineStatusSettings,
 };
-use crate::infrastructure::{
+use crate::infrastructure::adapters::push_task_mq::{PushServerMqPublisher, PushTopics};
+use crate::infrastructure::adapters::{
     CachedDeviceBindings, CachedUserNotifySettings, ConversationRecentUnread,
     ConversationUserNotifySettings, MemoryGateStore, RedisDeviceBindingRegistry,
     RedisDeviceSignals, RedisGateStore, StorageMessageLookup,
 };
-use crate::interface::messaging::{
+use crate::interface::consumer::NotifyDueLoop;
+use crate::interface::consumer::{
     PushEventHandler, PushHandler, PushHandoffHandler, PushMessageHandler,
 };
-use crate::interface::timer::NotifyDueLoop;
 
 pub struct ApplicationContext {
     pub config: Arc<PushServerConfig>,
@@ -123,9 +123,9 @@ pub async fn initialize(
         )
         .await?,
     );
-    let policy = Arc::new(crate::infrastructure::ConversationNotifyPolicy::new(
-        Arc::clone(&channels),
-    ));
+    let policy = Arc::new(
+        crate::infrastructure::adapters::ConversationNotifyPolicy::new(Arc::clone(&channels)),
+    );
     // 设备推送绑定：直读 Proxy 登记的绑定表，前面加一层进程内缓存。
     let device_bindings = Arc::new(CachedDeviceBindings::new(Arc::new(
         RedisDeviceBindingRegistry::connect(
@@ -142,7 +142,7 @@ pub async fn initialize(
         online_status,
         device_bindings,
         publisher.clone(),
-        Arc::new(crate::infrastructure::GatewayPushPayloadCodec),
+        Arc::new(crate::infrastructure::adapters::GatewayPushPayloadCodec),
     )
     // 同一个实现同时提供通知偏好、成员与订阅者的枚举：读的是同一份参与者数据。
     .with_notify_policy(policy)

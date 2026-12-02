@@ -13,7 +13,7 @@ use flare_im_core_contracts::Ctx;
 use flare_im_notify_rules::UserPrefs;
 use flare_im_server_runtime::error::FlareError;
 
-use crate::domain::model::{
+use crate::domain::aggregate::{
     BadgeBase, BadgeChange, BadgeValue, DelayedAlert, DeviceSignals, DueClaim, GateDevice,
     GateSlotKey, GateSnapshot,
 };

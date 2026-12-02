@@ -20,9 +20,9 @@ use flare_proto::common::{
     ConversationType, DeviceHandoff, DeviceHandoffCause, DeviceHandoffItem, Message,
     MessageContent, MessageSource, MessageType, MqPayloadKind, TextContent,
 };
-use flare_push_proxy::infrastructure::{PushProxyMqPublisher, PushProxyTopics};
-use flare_push_server::interface::messaging::handoff_consumer::decode_device_handoff_record;
-use flare_push_server::interface::messaging::message_consumer::decode_push_message_record;
+use flare_push_proxy::infrastructure::adapters::{PushProxyMqPublisher, PushProxyTopics};
+use flare_push_server::interface::consumer::handoff_consumer::decode_device_handoff_record;
+use flare_push_server::interface::consumer::message_consumer::decode_push_message_record;
 use prost::Message as _;
 
 struct PublishedRecord {
