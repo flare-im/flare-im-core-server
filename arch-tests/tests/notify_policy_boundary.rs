@@ -9,7 +9,8 @@ use std::fs;
 use std::path::PathBuf;
 
 const PUSH_ROUTER: &str = "flare-push/server/src/application/handlers/push_router_handler.rs";
-const INGEST_SERVICE: &str = "flare-message-ingest/src/domain/service/message_ingest_service.rs";
+const INGEST_SERVICE: &str =
+    "flare-message-ingest/src/application/handlers/command/ingest_service.rs";
 const NOTIFY_PORT: &str = "flare-push/server/src/domain/repository/notify_policy_repository.rs";
 const PUSH_HANDOFF: &str =
     "flare-push/server/src/application/handlers/push_router_handler/handoff.rs";

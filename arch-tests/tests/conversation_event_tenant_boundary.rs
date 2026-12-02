@@ -9,7 +9,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-const CONSUMER: &str = "flare-conversation/src/infrastructure/event_consumer.rs";
+const CONSUMER: &str = "flare-conversation/src/interface/consumer/mod.rs";
 
 #[test]
 fn conversation_event_consumer_never_defaults_the_tenant() {

@@ -22,13 +22,13 @@ fn capability_contracts_are_owned_by_shared_core_crate() {
     }
 
     for facade in [
-        "flare-capability/src/domain/capability/error.rs",
-        "flare-capability/src/domain/capability/context.rs",
-        "flare-capability/src/domain/capability/dispatch.rs",
-        "flare-capability/src/domain/capability/extension_operation.rs",
-        "flare-capability/src/domain/capability/grant.rs",
-        "flare-capability/src/domain/capability/ports.rs",
-        "flare-capability/src/domain/capability/recipient.rs",
+        "flare-capability/src/domain/aggregate/capability/error.rs",
+        "flare-capability/src/domain/aggregate/capability/context.rs",
+        "flare-capability/src/domain/aggregate/capability/dispatch.rs",
+        "flare-capability/src/domain/aggregate/capability/extension_operation.rs",
+        "flare-capability/src/domain/aggregate/capability/grant.rs",
+        "flare-capability/src/domain/ports/capability.rs",
+        "flare-capability/src/domain/aggregate/capability/recipient.rs",
     ] {
         let content = fs::read_to_string(root.join(facade)).expect("read capability facade");
         assert!(

@@ -35,6 +35,7 @@ fn api_gateway_media_handlers_stay_split_by_adapter_boundary() {
     for forbidden in [
         "crate::domain::",
         "flare_media::domain",
+        "flare_media::application",
         "MediaService::new",
         "MediaCommandHandler::new",
         "MediaQueryHandler::new",

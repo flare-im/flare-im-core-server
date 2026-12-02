@@ -66,13 +66,13 @@ const FIXED_BY_W11_T: &[&str] = &[
     "crates/flare-im-core-message-pipeline/src/hook/builder.rs",
     "crates/flare-im-core-message-pipeline/src/hook/execution_service.rs",
     "crates/flare-im-core-message-pipeline/src/messaging/push_repository.rs",
-    "flare-conversation/src/infrastructure/persistence/postgres_repository/mod.rs",
-    "flare-message-ingest/src/application/handlers/message_ingest_handler.rs",
-    "flare-message-ingest/src/application/handlers/wal_replay_handler.rs",
-    "flare-orchestrator/src/application/handlers/event_handler.rs",
-    "flare-orchestrator/src/domain/repository/user_sync_compensation_repository.rs",
-    "flare-orchestrator/src/infrastructure/persistence/redis_user_sync_index.rs",
-    "flare-orchestrator/src/interface/mq/storage_consumer.rs",
+    "flare-conversation/src/infrastructure/mapping.rs",
+    "flare-message-ingest/src/application/handlers/command/message_ingest.rs",
+    "flare-message-ingest/src/application/handlers/command/wal_replay.rs",
+    "flare-orchestrator/src/application/handlers/command/event.rs",
+    "flare-orchestrator/src/domain/ports/user_sync_compensation.rs",
+    "flare-orchestrator/src/infrastructure/adapters/user_sync_index_redis.rs",
+    "flare-orchestrator/src/interface/consumer/storage_consumer.rs",
     "flare-storage/writer/src/infrastructure/convert.rs",
     // W11-T 修复时还是 message_idempotency_repository.rs，后重构为幂等台账：
     // 替代文件延续同一份修复承诺（2026-11-24 扫描确认无回退模式后换入）。
@@ -81,8 +81,8 @@ const FIXED_BY_W11_T: &[&str] = &[
     "flare-storage/writer/src/infrastructure/persistence/repository/redis_cache.rs",
     "flare-storage/writer/src/interface/messaging/message_consumer.rs",
     "flare-storage/writer/src/interface/messaging/operation_consumer.rs",
-    "flare-sync-orchestrator/src/application/handlers/sync_orchestration_handler.rs",
-    "flare-sync-orchestrator/src/infrastructure/rpc/sync_adapters.rs",
+    "flare-sync-orchestrator/src/application/handlers/command.rs",
+    "flare-sync-orchestrator/src/infrastructure/adapters/sync_grpc.rs",
 ];
 
 /// W12-T 改成缺租户即报错的文件：必须保持零兜底，也不得进入 `ALLOWED`。
@@ -90,7 +90,7 @@ const FIXED_BY_W12_T: &[&str] = &[
     "crates/flare-im-core-hooks/src/hooks/selector.rs",
     "crates/flare-im-core-message-pipeline/src/extension/orchestrator.rs",
     "crates/flare-im-core-message-pipeline/src/extension/routing.rs",
-    "flare-conversation/src/domain/service/conversation_domain_service.rs",
+    "flare-conversation/src/application/handlers/command/lifecycle.rs",
     "flare-media/src/interface/grpc/media_handler.rs",
     "flare-orchestrator/src/application/commands/message_action_commands.rs",
     "flare-signaling/gateway/src/domain/service/push_domain_service.rs",
@@ -101,8 +101,8 @@ const FIXED_BY_W12_T: &[&str] = &[
 /// W13-D 改成缺租户即报错的 Capability 调度文件（调度请求体、调度日志字段）：
 /// 必须保持零兜底，也不得进入 `ALLOWED`。
 const FIXED_BY_W13_D: &[&str] = &[
-    "flare-capability/src/application/handlers/capability_dispatch.rs",
-    "flare-capability/src/application/handlers/remote_dispatch.rs",
+    "flare-capability/src/application/handlers/command/capability_dispatch.rs",
+    "flare-capability/src/application/handlers/command/remote_dispatch.rs",
     "flare-capability/src/interface/grpc/capability/service.rs",
 ];
 

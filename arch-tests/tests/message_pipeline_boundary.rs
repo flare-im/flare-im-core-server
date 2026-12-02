@@ -59,7 +59,7 @@ fn conversation_ensure_lives_in_message_ingest_boundary() {
 
     let ingest_ensure = read(
         &root,
-        "flare-message-ingest/src/domain/service/conversation_ensure_service.rs",
+        "flare-message-ingest/src/application/handlers/command/conversation_ensure.rs",
     );
     assert!(
         ingest_ensure.contains("MessageIngestHandler")
@@ -73,8 +73,7 @@ fn conversation_ensure_lives_in_message_ingest_boundary() {
         "Message Ingest conversation ensure must not pretend to own event ingress"
     );
 
-    let orchestrator_repository_mod =
-        read(&root, "flare-orchestrator/src/domain/repository/mod.rs");
+    let orchestrator_repository_mod = read(&root, "flare-orchestrator/src/domain/ports/mod.rs");
     assert!(
         !orchestrator_repository_mod.contains("conversation_repository")
             && !orchestrator_repository_mod.contains("ConversationRepository"),
@@ -82,7 +81,7 @@ fn conversation_ensure_lives_in_message_ingest_boundary() {
     );
     assert!(
         !root
-            .join("flare-orchestrator/src/domain/repository/conversation_repository.rs")
+            .join("flare-orchestrator/src/domain/ports/conversation.rs")
             .exists(),
         "Orchestrator must not keep a stale conversation-ensure repository module"
     );

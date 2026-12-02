@@ -62,8 +62,8 @@ fn removed_call_crates_and_modules_stay_removed() {
         "flare-signaling/gateway/src/call_signal",
         "flare-storage/writer/src/call",
         "crates/flare-im-core-capability-core/src/rtc.rs",
-        "flare-capability/src/domain/capability/rtc.rs",
-        "flare-capability/src/infrastructure/capability/internal",
+        "flare-capability/src/domain/aggregate/capability/rtc.rs",
+        "flare-capability/src/infrastructure/adapters/capability/internal",
     ] {
         assert!(!root.join(removed).exists(), "{removed} must not exist");
     }
