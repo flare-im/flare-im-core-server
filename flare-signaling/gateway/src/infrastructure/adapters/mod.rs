@@ -3,6 +3,9 @@
 //! 每个 `domain/ports/*.rs` 中的 trait，在本目录有同名模块承载实现（Router / 仓储等）。
 
 mod ack_port;
+pub(crate) mod build_floor_evictor;
+pub(crate) mod connection_build_reporter_redis;
+pub mod connection_context;
 mod connection_port;
 mod connection_query;
 mod context_resolver;
@@ -11,11 +14,14 @@ mod data_port;
 mod device_handoff_port;
 mod downlink_encoder;
 mod event_port;
+pub(crate) mod gateway_lease_redis;
 mod link_probe_port;
 mod message_port;
+pub(crate) mod notice_subscriber_redis;
 mod push_port;
 mod push_proxy_grpc_pool;
 mod realtime_broadcast_port;
+pub(crate) mod revoke_subscriber_redis;
 mod route_grpc_pool;
 mod static_read_endpoints;
 mod storage_sync_grpc_pool;

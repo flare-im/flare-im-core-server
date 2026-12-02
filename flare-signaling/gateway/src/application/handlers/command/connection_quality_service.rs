@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::RwLock;
 use tracing::{debug, warn};
 
-use crate::domain::model::{ConnectionQualityMetrics, QualityLevel};
+use crate::domain::aggregate::{ConnectionQualityMetrics, QualityLevel};
 
 /// 链接质量监控服务
 pub struct ConnectionQualityService {

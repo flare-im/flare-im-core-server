@@ -2,7 +2,7 @@
 //!
 //! 送达确认（单独上报或在批里）只有网关用得上：它清掉这条连接在 [`DeliveryWatch`] 里等确认的
 //! 条目，不出网关。其余回执（已读、PushAck）照旧上报路由。上行 `Ack` 里哪些种类允许上行、
-//! 哪些是送达确认，由入口层在转换成 [`crate::domain::model::ClientAck`] 时拆好。
+//! 哪些是送达确认，由入口层在转换成 [`crate::domain::aggregate::ClientAck`] 时拆好。
 
 use std::sync::Arc;
 
@@ -11,8 +11,8 @@ use flare_im_transport::error::{Result, TransportError};
 use tracing::instrument;
 
 use crate::application::commands::SendAckCommand;
+use crate::application::handlers::DeliveryWatch;
 use crate::domain::ports::IAckReportPort;
-use crate::domain::service::DeliveryWatch;
 
 pub struct SendAckDomainService {
     ack_port: Arc<dyn IAckReportPort>,
@@ -50,9 +50,9 @@ impl SendAckDomainService {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::model::{ClientAck, DeliveryAck, DeviceLinkState};
-    use crate::domain::service::delivery_watch::testing::{device, fixture};
-    use crate::domain::service::{DeliveryItem, DeliveryWatchConfig};
+    use crate::application::handlers::command::delivery_watch::testing::{device, fixture};
+    use crate::application::handlers::{DeliveryItem, DeliveryWatchConfig};
+    use crate::domain::aggregate::{ClientAck, DeliveryAck, DeviceLinkState};
     use async_trait::async_trait;
     use std::sync::Mutex;
 

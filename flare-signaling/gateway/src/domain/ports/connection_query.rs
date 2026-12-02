@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use flare_im_core_contracts::Ctx;
 use flare_im_server_runtime::error::Result;
 
-use crate::domain::model::ConnectionInfo;
+use crate::domain::aggregate::ConnectionInfo;
 
 #[async_trait]
 pub trait ConnectionQuery: Send + Sync {

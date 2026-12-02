@@ -12,7 +12,7 @@ use flare_grpc_proto::signaling::online::{
     DeviceConflictStrategy, HeartbeatRequest, LoginRequest, LogoutRequest, ReportDeviceStateRequest,
 };
 
-use crate::domain::model::{
+use crate::domain::aggregate::{
     DeviceConflict, DeviceStateReport, LoginVerdict, OnlineHeartbeat, OnlineLogin, OnlineLogout,
 };
 use flare_im_core_contracts::service_names::{SIGNALING_ONLINE, get_service_name};
@@ -30,12 +30,12 @@ use tonic::transport::Channel;
 
 use flare_im_core_contracts::Ctx;
 
-use crate::domain::constants::{
+use crate::domain::aggregate::AuthenticatedConnectionOrigin;
+use crate::domain::aggregate::ConnectionInfo as DomainConnectionInfo;
+use crate::domain::ports::IConnectionPort;
+use crate::domain::{
     AUTH_FAILURE_MSG_TENANT_UNAVAILABLE, METADATA_KEY_DEVICE_STATE, METADATA_KEY_TENANT_ID,
 };
-use crate::domain::model::AuthenticatedConnectionOrigin;
-use crate::domain::model::ConnectionInfo as DomainConnectionInfo;
-use crate::domain::ports::IConnectionPort;
 
 pub struct ConnectionRepository {
     connection_manager: Arc<dyn ConnectionRegistryPort>,
@@ -456,7 +456,7 @@ impl IConnectionPort for ConnectionRepository {
         );
         Ok(Arc::new(
             (*ctx).clone().insert_data(
-                crate::domain::model::AuthenticatedConnectionOrigin::new(
+                crate::domain::aggregate::AuthenticatedConnectionOrigin::new(
                     connection_id.to_owned(),
                     user_id.to_owned(),
                     tenant_id.to_owned(),
@@ -729,8 +729,8 @@ impl From<OnlineLogin> for LoginRequest {
 }
 
 /// 心跳里上报给 Online 的服务端测量。
-impl From<crate::domain::model::QualitySample> for flare_proto::common::ConnectionQuality {
-    fn from(sample: crate::domain::model::QualitySample) -> Self {
+impl From<crate::domain::aggregate::QualitySample> for flare_proto::common::ConnectionQuality {
+    fn from(sample: crate::domain::aggregate::QualitySample) -> Self {
         Self {
             rtt_ms: sample.rtt_ms,
             packet_loss_rate: sample.packet_loss_rate,

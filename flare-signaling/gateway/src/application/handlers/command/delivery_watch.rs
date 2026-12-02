@@ -43,9 +43,9 @@ use flare_proto::common::event::Payload as EventPayload;
 use flare_proto::common::{Event, Message};
 use tracing::{debug, info};
 
-use crate::domain::model::{AppState, DeliveryAck, DeviceLinkState};
+use crate::application::handlers::ConnectionQualityService;
+use crate::domain::aggregate::{AppState, DeliveryAck, DeviceLinkState};
 use crate::domain::ports::{IDeviceHandoffPort, ILinkProbePort};
-use crate::domain::service::ConnectionQualityService;
 
 /// 每条连接的环容量。环满时最旧的条目按一次交接上报后让位，不丢也不增长。
 const RING_CAPACITY: usize = 64;

@@ -7,7 +7,7 @@
 //! - **长连接请求-响应帧**：`ServerEventHandler` 对 **MESSAGE** 等仍通过返回 [`Frame`](flare_im_transport::protocol::Frame)
 //!   回包；flare-im-transport 在返回 [`None`] 时会发送**通用自动 ACK**，**不能**用「仅 `IPushPort` + 返回 `None`」
 //!   代替 EVENT 的 `EventAck` 或 DATA 的 `DataPacket` 回包（见 `flare-im-transport` `ServerMessageWrapper`）。
-//! - **推荐**：多目标、业务侧发起的下行一律走本 Port + [`crate::domain::service::PushDomainService`]；
+//! - **推荐**：多目标、业务侧发起的下行一律走本 Port + [`crate::application::handlers::PushDomainService`]；
 //!   同步回包仍使用 `interface` 层组帧（内部载荷编码与 `flare_proto::common` 一致）。
 //!
 //! ## Payload 类型（与 `PayloadCommand.type` / `flare_core` 一致）

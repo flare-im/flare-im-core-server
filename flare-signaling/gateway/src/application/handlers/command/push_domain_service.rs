@@ -4,18 +4,18 @@
 
 use std::sync::Arc;
 
-use crate::domain::model::ConnectionFilter;
+use crate::domain::aggregate::ConnectionFilter;
 use flare_im_core_contracts::Ctx;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
 use flare_proto::common::{Event, Message};
 use futures::{StreamExt, stream};
 use tracing::{info, instrument};
 
-use crate::domain::model::{ConnectionInfo, DomainPushResult, EventBatch, EventDeliveryMode};
+use crate::application::handlers::command::delivery_watch::{DeliveryItem, DeliveryWatch};
+use crate::domain::aggregate::{ConnectionInfo, DomainPushResult, EventBatch, EventDeliveryMode};
 use crate::domain::ports::{
     ConnectionQuery, ConversationParticipantSource, IDownlinkEncoder, IPushPort,
 };
-use crate::domain::service::delivery_watch::{DeliveryItem, DeliveryWatch};
 
 const USER_PUSH_FANOUT_CONCURRENCY: usize = 64;
 

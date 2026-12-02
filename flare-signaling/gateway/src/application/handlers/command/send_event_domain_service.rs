@@ -11,7 +11,7 @@ use flare_im_transport::error::{Result, TransportError};
 use tracing::instrument;
 
 use crate::application::commands::SendEventCommand;
-use crate::domain::model::EventUplinkOutcome;
+use crate::domain::aggregate::EventUplinkOutcome;
 use crate::domain::ports::IEventCommandPort;
 
 /// 事件发送领域服务

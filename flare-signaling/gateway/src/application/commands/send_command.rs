@@ -2,7 +2,7 @@ use flare_proto::Message;
 use flare_proto::common::Event;
 use std::collections::HashMap;
 
-use crate::domain::model::{ClientAck, ClientPacket};
+use crate::domain::aggregate::{ClientAck, ClientPacket};
 
 // 上行命令
 

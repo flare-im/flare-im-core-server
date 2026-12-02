@@ -15,10 +15,10 @@ use std::collections::HashMap;
 use tokio::sync::RwLock;
 use tracing::{debug, instrument, warn};
 
-use crate::domain::constants::{METADATA_KEY_APP_BUILD, METADATA_KEY_DISTRIBUTION};
-use crate::domain::model::{AppState, ConnectionInfo, DeviceStateUpdate};
-use crate::domain::service::client_build_gate::{reported_build, stats_platform};
-use crate::domain::service::{ConnectionDomainService, DeliveryWatch, WatchedDevice};
+use crate::application::handlers::{ConnectionDomainService, DeliveryWatch, WatchedDevice};
+use crate::domain::aggregate::client_build_gate::{reported_build, stats_platform};
+use crate::domain::aggregate::{AppState, ConnectionInfo, DeviceStateUpdate};
+use crate::domain::{METADATA_KEY_APP_BUILD, METADATA_KEY_DISTRIBUTION};
 
 mod connect;
 
@@ -82,7 +82,7 @@ pub struct ConnectionHandler {
     /// 完成后自己注销（见 `handle_connect_inner`）。锁顺序固定为先本表、后 `online_sessions`。
     connecting: Arc<tokio::sync::Mutex<HashMap<String, bool>>>,
     /// 会话级在线订阅注册表（统一读扩散地基）：断线时清扫该连接的全部会话订阅。
-    conversation_subscriptions: Arc<crate::domain::service::ConversationSubscriptionRegistry>,
+    conversation_subscriptions: Arc<crate::application::handlers::ConversationSubscriptionRegistry>,
     /// Conversation 读服务客户端池：登录时拉取用户会话列表用于 eager 订阅。
     conversation_read: Arc<dyn crate::domain::ports::UserConversationListPort>,
     /// 用量计数点：`online_sessions` 写入与取出成对计连接（`connections.peak`、
@@ -105,7 +105,9 @@ impl ConnectionHandler {
         metrics: Arc<flare_im_core_service_kit::metrics::AccessGatewayMetrics>,
         state_notifier: Arc<dyn ConnectionStateNotifier>,
         connection_port: Arc<dyn IConnectionPort>,
-        conversation_subscriptions: Arc<crate::domain::service::ConversationSubscriptionRegistry>,
+        conversation_subscriptions: Arc<
+            crate::application::handlers::ConversationSubscriptionRegistry,
+        >,
         conversation_read: Arc<dyn crate::domain::ports::UserConversationListPort>,
         delivery_watch: Arc<DeliveryWatch>,
     ) -> Self {
@@ -161,7 +163,9 @@ impl ConnectionHandler {
     async fn eager_subscribe_impl(
         connection_port: Arc<dyn IConnectionPort>,
         conversation_read: Arc<dyn crate::domain::ports::UserConversationListPort>,
-        conversation_subscriptions: Arc<crate::domain::service::ConversationSubscriptionRegistry>,
+        conversation_subscriptions: Arc<
+            crate::application::handlers::ConversationSubscriptionRegistry,
+        >,
         connection_id: String,
         user_id: String,
     ) {
@@ -230,7 +234,7 @@ impl ConnectionHandler {
     /// 会话订阅注册表（供投递/订阅路径共享同一实例）。
     pub fn conversation_subscriptions(
         &self,
-    ) -> Arc<crate::domain::service::ConversationSubscriptionRegistry> {
+    ) -> Arc<crate::application::handlers::ConversationSubscriptionRegistry> {
         self.conversation_subscriptions.clone()
     }
 
@@ -588,11 +592,15 @@ impl ConnectionHandler {
 #[cfg(test)]
 mod disconnect_tests {
     use super::*;
-    use crate::domain::model::{ConnectionDomainServiceConfig, ConnectionInfo, DeviceLinkState};
-    use crate::domain::model::{
+    use crate::application::handlers::{
+        ConnectionQualityService, ConversationSubscriptionRegistry,
+    };
+    use crate::domain::aggregate::{
+        ConnectionDomainServiceConfig, ConnectionInfo, DeviceLinkState,
+    };
+    use crate::domain::aggregate::{
         DeviceStateReport, LoginVerdict, OnlineHeartbeat, OnlineLogin, OnlineLogout,
     };
-    use crate::domain::service::{ConnectionQualityService, ConversationSubscriptionRegistry};
     use async_trait::async_trait;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
@@ -664,11 +672,11 @@ mod disconnect_tests {
             Arc::new(ConversationSubscriptionRegistry::new()),
             Arc::new(
                 crate::infrastructure::adapters::ConversationReadGrpcPool::new(
-                    crate::infrastructure::connection_context::test_signer(),
+                    crate::infrastructure::adapters::connection_context::test_signer(),
                     Default::default(),
                 ),
             ),
-            crate::domain::service::delivery_watch::testing::detached(),
+            crate::application::handlers::command::delivery_watch::testing::detached(),
         )
     }
 
@@ -1028,7 +1036,7 @@ mod disconnect_tests {
         DeviceStateUpdate {
             state: DeviceLinkState {
                 app_state,
-                attention: crate::domain::model::Attention::Unspecified,
+                attention: crate::domain::aggregate::Attention::Unspecified,
             },
             badge,
         }

@@ -10,7 +10,7 @@ use flare_proto::common::send_ack;
 use tracing::instrument;
 
 use crate::application::commands::SendMessageCommand;
-use crate::domain::model::MessageSendOutcome;
+use crate::domain::aggregate::MessageSendOutcome;
 use crate::domain::ports::IMessageCommandPort;
 
 /// 消息发送领域服务

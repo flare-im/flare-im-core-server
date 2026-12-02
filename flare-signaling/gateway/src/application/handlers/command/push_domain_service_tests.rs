@@ -1,9 +1,11 @@
 use super::*;
 use flare_im_core_contracts::domain::device_handoff::DeviceHandoffCause;
 
-use crate::domain::model::DeviceLinkState;
-use crate::domain::model::{AppState, Attention};
-use crate::domain::service::delivery_watch::testing::{WatchFixture, detached, device, fixture};
+use crate::application::handlers::command::delivery_watch::testing::{
+    WatchFixture, detached, device, fixture,
+};
+use crate::domain::aggregate::DeviceLinkState;
+use crate::domain::aggregate::{AppState, Attention};
 use async_trait::async_trait;
 use flare_proto::common::EventType;
 use flare_proto::common::event::Payload as EventPayload;
@@ -177,10 +179,10 @@ async fn push_event_envelope_sets_window_and_delivery_contract() {
     let service = PushDomainService::new(
         push_port.clone(),
         connection_query,
-        Arc::new(crate::domain::service::ConversationSubscriptionRegistry::new()),
+        Arc::new(crate::application::handlers::ConversationSubscriptionRegistry::new()),
         Arc::new(
             crate::infrastructure::adapters::ConversationReadGrpcPool::new(
-                crate::infrastructure::connection_context::test_signer(),
+                crate::infrastructure::adapters::connection_context::test_signer(),
                 Default::default(),
             ),
         ),
@@ -250,10 +252,10 @@ async fn push_to_users_without_a_context_tenant_is_rejected_not_counted_as_tenan
     let service = PushDomainService::new(
         push_port.clone(),
         connection_query,
-        Arc::new(crate::domain::service::ConversationSubscriptionRegistry::new()),
+        Arc::new(crate::application::handlers::ConversationSubscriptionRegistry::new()),
         Arc::new(
             crate::infrastructure::adapters::ConversationReadGrpcPool::new(
-                crate::infrastructure::connection_context::test_signer(),
+                crate::infrastructure::adapters::connection_context::test_signer(),
                 Default::default(),
             ),
         ),
@@ -306,7 +308,8 @@ async fn conversation_delivery_prunes_subscriptions_of_gone_connections() {
     // 于是每条消息都要为幽灵做一次无效扇出，且 push 层对解析不到的连接既不计成功
     // 也不计失败——计数对不上还看不出来。投递必须就地把它们摘掉。
     let push_port = Arc::new(CapturingPushPort::default());
-    let subscriptions = Arc::new(crate::domain::service::ConversationSubscriptionRegistry::new());
+    let subscriptions =
+        Arc::new(crate::application::handlers::ConversationSubscriptionRegistry::new());
     subscriptions.join("t1", "c1", "conn-live");
     subscriptions.join("t1", "c1", "conn-ghost-1");
     subscriptions.join("t1", "c1", "conn-ghost-2");
@@ -320,7 +323,7 @@ async fn conversation_delivery_prunes_subscriptions_of_gone_connections() {
         subscriptions.clone(),
         Arc::new(
             crate::infrastructure::adapters::ConversationReadGrpcPool::new(
-                crate::infrastructure::connection_context::test_signer(),
+                crate::infrastructure::adapters::connection_context::test_signer(),
                 Default::default(),
             ),
         ),
@@ -440,7 +443,7 @@ impl ConversationParticipantSource for FakeParticipants {
 
 /// 每个用户在本节点的连接；`failing` 里的用户查询报错。
 struct LateSubscriptionJoin {
-    subscriptions: Arc<crate::domain::service::ConversationSubscriptionRegistry>,
+    subscriptions: Arc<crate::application::handlers::ConversationSubscriptionRegistry>,
     tenant: String,
     conversation: String,
     connection: String,
@@ -642,10 +645,10 @@ async fn capability_push_reaches_the_users_connections_in_its_tenant_only() {
             connection("x1", "u1", "t2"),
             connection("x2", "u2", "t2"),
         ])),
-        Arc::new(crate::domain::service::ConversationSubscriptionRegistry::new()),
+        Arc::new(crate::application::handlers::ConversationSubscriptionRegistry::new()),
         Arc::new(
             crate::infrastructure::adapters::ConversationReadGrpcPool::new(
-                crate::infrastructure::connection_context::test_signer(),
+                crate::infrastructure::adapters::connection_context::test_signer(),
                 Default::default(),
             ),
         ),
@@ -701,10 +704,10 @@ async fn capability_push_writes_one_data_packet() {
             "t1".into(),
             "dev-1".into(),
         )])),
-        Arc::new(crate::domain::service::ConversationSubscriptionRegistry::new()),
+        Arc::new(crate::application::handlers::ConversationSubscriptionRegistry::new()),
         Arc::new(
             crate::infrastructure::adapters::ConversationReadGrpcPool::new(
-                crate::infrastructure::connection_context::test_signer(),
+                crate::infrastructure::adapters::connection_context::test_signer(),
                 Default::default(),
             ),
         ),
@@ -740,7 +743,7 @@ struct MemberHarness {
     service: PushDomainService,
     participants: Arc<FakeParticipants>,
     connections: Arc<UserConnections>,
-    subscriptions: Arc<crate::domain::service::ConversationSubscriptionRegistry>,
+    subscriptions: Arc<crate::application::handlers::ConversationSubscriptionRegistry>,
     push: Arc<RecordingPushPort>,
     /// 送达确认跟踪及其记录下来的交接。
     delivery: WatchFixture,
@@ -751,7 +754,7 @@ impl MemberHarness {
         let participants = Arc::new(FakeParticipants::default());
         let connections = Arc::new(connections);
         let subscriptions =
-            Arc::new(crate::domain::service::ConversationSubscriptionRegistry::new());
+            Arc::new(crate::application::handlers::ConversationSubscriptionRegistry::new());
         let push = Arc::new(RecordingPushPort::default());
         let delivery = fixture(Default::default());
         let service = PushDomainService::new(
@@ -1294,10 +1297,10 @@ async fn per_user_pushes_are_watched_and_ack_frames_are_not_gated() {
     let service = PushDomainService::new(
         push.clone(),
         Arc::new(TenantConnections(vec![connection("c1"), connection("c2")])),
-        Arc::new(crate::domain::service::ConversationSubscriptionRegistry::new()),
+        Arc::new(crate::application::handlers::ConversationSubscriptionRegistry::new()),
         Arc::new(
             crate::infrastructure::adapters::ConversationReadGrpcPool::new(
-                crate::infrastructure::connection_context::test_signer(),
+                crate::infrastructure::adapters::connection_context::test_signer(),
                 Default::default(),
             ),
         ),

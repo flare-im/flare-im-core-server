@@ -2,7 +2,7 @@
 
 use flare_proto::common::{DeviceAppState, DeviceAttention, DeviceStateReport};
 
-use crate::domain::model::{AppState, Attention, DeviceLinkState, DeviceStateUpdate};
+use crate::domain::aggregate::{AppState, Attention, DeviceLinkState, DeviceStateUpdate};
 
 /// 状态缺省或是本版本不认识的值时返回 `None`：这样的上报无法生效，不能当它已经应用。
 /// 注意力是附带信息，不认识的值按未知处理。

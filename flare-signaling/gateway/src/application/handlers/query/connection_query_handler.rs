@@ -5,7 +5,7 @@ use std::sync::Arc;
 use flare_im_server_runtime::error::Result;
 
 use crate::application::queries::UserConnectionsQuery;
-use crate::domain::model::ConnectionInfo;
+use crate::domain::aggregate::ConnectionInfo;
 use crate::domain::ports::IConnectionPort;
 
 pub struct ConnectionQueryHandler {

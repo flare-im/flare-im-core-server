@@ -6,8 +6,8 @@ use flare_im_server_runtime::error::Result;
 use tracing::{debug, instrument, warn};
 
 use super::{ConnectionHandler, OnlineSession, connection_build};
-use crate::domain::model::{ConnectionInfo, DeviceLinkState};
-use crate::domain::service::WatchedDevice;
+use crate::application::handlers::WatchedDevice;
+use crate::domain::aggregate::{ConnectionInfo, DeviceLinkState};
 
 impl ConnectionHandler {
     /// 处理连接建立

@@ -11,7 +11,7 @@ use flare_proto::common::{
 };
 use prost::Message as ProstMessage;
 
-use crate::domain::model::{AppState, MessageSendOutcome};
+use crate::domain::aggregate::{AppState, MessageSendOutcome};
 
 #[derive(Debug, Clone)]
 pub struct SendAckFailure {

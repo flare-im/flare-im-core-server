@@ -14,14 +14,14 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use tracing::{debug, info, instrument, warn};
 
-use crate::domain::constants::{
+use crate::domain::aggregate::client_build_gate::{
+    UpgradeRequired, gate_platform, reported_build, upgrade_verdict,
+};
+use crate::domain::{
     AUTH_FAILURE_MSG_AUTH_PROVIDER_UNAVAILABLE, AUTH_FAILURE_MSG_TENANT_RUNTIME_UNREADABLE,
     AUTH_FAILURE_MSG_TENANT_UNAVAILABLE, AUTH_FAILURE_MSG_TOKEN_INVALID, DEFAULT_TENANT_ID,
     ENV_DEFAULT_TENANT_ID, METADATA_KEY_APP_BUILD, METADATA_KEY_DEVICE_ID,
     METADATA_KEY_DISTRIBUTION, METADATA_KEY_USER_ID,
-};
-use crate::domain::service::client_build_gate::{
-    UpgradeRequired, gate_platform, reported_build, upgrade_verdict,
 };
 
 /// 令牌校验的结论。
@@ -414,7 +414,7 @@ fn default_tenant_id() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::constants::METADATA_KEY_TENANT_ID;
+    use crate::domain::METADATA_KEY_TENANT_ID;
     use flare_im_core_contracts::domain::tenant::{
         TenantClientPolicy, TenantRuntimeSnapshot, TenantStatus,
     };

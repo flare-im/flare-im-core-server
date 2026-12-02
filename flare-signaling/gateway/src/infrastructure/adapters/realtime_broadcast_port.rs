@@ -18,10 +18,10 @@ use flare_proto::common::{
 };
 use prost::Message;
 
-use crate::domain::model::{
+use crate::domain::aggregate::{
     AuthenticatedConnectionOrigin, RealtimeFrame, SettingsScope, TypingAggregate,
 };
-use crate::domain::service::IRealtimeBroadcastPort;
+use crate::domain::ports::IRealtimeBroadcastPort;
 
 /// 用户设置变更信号的 `CustomData.type`（见 sync.proto 的 `UserSettingsChanged`）。
 const USER_SETTINGS_CHANGED_TYPE: &str = "flare.user_settings_changed";
@@ -130,7 +130,7 @@ impl IRealtimeBroadcastPort for GatewayRealtimeBroadcast {
             SignedActorType::User,
             origin.user_id(),
             origin.tenant_id(),
-            crate::domain::service::realtime_relay::relay_body_request_id(conversation_id, &packet),
+            crate::domain::ports::relay_body_request_id(conversation_id, &packet),
         )
         .with_credential_id("signaling-gateway");
         let Ok(token) = self.signer.sign(&identity) else {
@@ -153,7 +153,7 @@ impl IRealtimeBroadcastPort for GatewayRealtimeBroadcast {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::model::SettingsChanged;
+    use crate::domain::aggregate::SettingsChanged;
 
     fn decode_rc(bytes: &[u8]) -> RealtimeControlPacket {
         let packet = DataPacket::decode(bytes).expect("decode DataPacket");

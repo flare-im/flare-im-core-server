@@ -11,7 +11,7 @@ use crate::application::commands::{
     PushEventCommand, PushMessageCommand, PushNotificationCommand,
 };
 use crate::application::handlers::{ConnectionQueryHandler, PushHandler};
-use crate::domain::model::ConnectionFilter;
+use crate::domain::aggregate::ConnectionFilter;
 use flare_grpc_proto::access_gateway::access_gateway_service_server::AccessGatewayService;
 use flare_grpc_proto::access_gateway::{
     ConnectionInfo as ProtoConnectionInfo, DeliverToConversationRequest, GetUserConnectionsRequest,
@@ -41,7 +41,7 @@ pub struct AccessGatewayHandler {
     push_handler: Arc<PushHandler>,
     connection_query_handler: Arc<ConnectionQueryHandler>,
     /// 轻量信令直转：与上行路径用的是同一个实例，所以两条入口的语义逐字相同。
-    realtime_relay: Arc<crate::domain::service::RealtimeControlRelay>,
+    realtime_relay: Arc<crate::application::handlers::RealtimeControlRelay>,
     identity_verifier: Option<SignedContextVerifier>,
 }
 
@@ -49,7 +49,7 @@ impl AccessGatewayHandler {
     pub fn new(
         push_handler: Arc<PushHandler>,
         connection_query_handler: Arc<ConnectionQueryHandler>,
-        realtime_relay: Arc<crate::domain::service::RealtimeControlRelay>,
+        realtime_relay: Arc<crate::application::handlers::RealtimeControlRelay>,
     ) -> Self {
         Self {
             push_handler,
@@ -173,10 +173,7 @@ fn validate_realtime_relay_body(
         ));
     }
     if claims.request_id
-        != crate::domain::service::realtime_relay::relay_body_request_id(
-            &body.conversation_id,
-            &body.packet,
-        )
+        != crate::domain::ports::relay_body_request_id(&body.conversation_id, &body.packet)
     {
         return Err(Status::permission_denied(
             "realtime relay token/body mismatch",
@@ -543,10 +540,7 @@ mod realtime_relay_tests {
             tenant_id: "t1".into(),
             roles: Vec::new(),
             credential_id: Some("signaling-gateway".into()),
-            request_id: crate::domain::service::realtime_relay::relay_body_request_id(
-                "same",
-                &body("same").packet,
-            ),
+            request_id: crate::domain::ports::relay_body_request_id("same", &body("same").packet),
             org_id: None,
             organization_scope: None,
             permission: None,

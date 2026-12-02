@@ -13,7 +13,7 @@ use crate::application::commands::{
     ConversationPayload, DeliverToConversationCommand, PushAckCommand, PushCapabilityCommand,
     PushCustomDataCommand, PushEventCommand, PushMessageCommand, PushNotificationCommand,
 };
-use crate::domain::service::{EventEnvelopePushRequest, PushDomainService};
+use crate::application::handlers::{EventEnvelopePushRequest, PushDomainService};
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
 
 /// 一次推送的结果：总数与按用户的明细，共用同一个窗口 ID 与时间。

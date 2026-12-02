@@ -19,7 +19,7 @@ use flare_proto::common::{
 };
 use prost::Message as ProstMessage;
 
-use crate::domain::constants::DEFAULT_ROUTE_SVID;
+use crate::domain::DEFAULT_ROUTE_SVID;
 use crate::domain::ports::IMessageCommandPort;
 
 use super::route_grpc_pool::SignalingRouteGrpcPool;
@@ -105,9 +105,9 @@ impl IMessageCommandPort for RouterMessageCommandPort {
 fn verified_origin<'a>(
     tx: &'a Ctx,
     message: &Message,
-) -> Result<&'a crate::domain::model::AuthenticatedConnectionOrigin> {
+) -> Result<&'a crate::domain::aggregate::AuthenticatedConnectionOrigin> {
     let origin = tx
-        .get_data::<crate::domain::model::AuthenticatedConnectionOrigin>()
+        .get_data::<crate::domain::aggregate::AuthenticatedConnectionOrigin>()
         .ok_or_else(|| {
             ErrorBuilder::new(
                 ServerErrorCode::PermissionDenied,

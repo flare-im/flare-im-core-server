@@ -48,13 +48,13 @@ impl ConversationReadGrpcPool {
         self
     }
 
-    /// 代已认证连接读会话（见 [`crate::infrastructure::connection_context::signed_connection_request`]）。
+    /// 代已认证连接读会话（见 [`crate::infrastructure::adapters::connection_context::signed_connection_request`]）。
     pub(crate) fn user_read_request<T>(
         &self,
         payload: T,
         tx: &flare_im_core_contracts::Ctx,
     ) -> Result<tonic::Request<T>> {
-        crate::infrastructure::connection_context::signed_connection_request(
+        crate::infrastructure::adapters::connection_context::signed_connection_request(
             payload,
             tx,
             &self.signer,

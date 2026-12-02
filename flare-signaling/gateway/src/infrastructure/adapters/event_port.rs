@@ -18,7 +18,7 @@ use flare_im_server_runtime::{
 };
 use flare_proto::common::Event;
 
-use crate::domain::constants::DEFAULT_ROUTE_SVID;
+use crate::domain::DEFAULT_ROUTE_SVID;
 use crate::domain::ports::IEventCommandPort;
 
 use super::route_grpc_pool::SignalingRouteGrpcPool;
@@ -38,7 +38,7 @@ impl RouterEventCommandPort {
 /// authenticated connection is refused.
 fn event_token(tx: &Ctx, signer: &SignedContextSigner) -> Result<String> {
     let origin = tx
-        .get_data::<crate::domain::model::AuthenticatedConnectionOrigin>()
+        .get_data::<crate::domain::aggregate::AuthenticatedConnectionOrigin>()
         .ok_or_else(|| {
             ErrorBuilder::new(
                 ServerErrorCode::PermissionDenied,
@@ -116,7 +116,7 @@ mod tests {
     use flare_im_server_runtime::{SignedActorType, SignedContextSigner, SignedContextVerifier};
 
     use super::*;
-    use crate::domain::model::AuthenticatedConnectionOrigin;
+    use crate::domain::aggregate::AuthenticatedConnectionOrigin;
 
     fn connection(user: &str) -> Ctx {
         Arc::new(

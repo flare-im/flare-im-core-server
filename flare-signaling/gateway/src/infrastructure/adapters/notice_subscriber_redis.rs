@@ -24,8 +24,8 @@ use prost::Message as _;
 use tokio::sync::Semaphore;
 use tracing::{debug, info, warn};
 
-use crate::bootstrap::build_floor_evictor::BuildFloorEvictor;
 use crate::domain::ports::IPushPort;
+use crate::infrastructure::adapters::build_floor_evictor::BuildFloorEvictor;
 
 /// Notices forwarded at the same time; the subscription loop waits for a slot past it.
 const MAX_CONCURRENT_NOTICES: usize = 8;

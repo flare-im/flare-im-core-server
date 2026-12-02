@@ -1,6 +1,6 @@
 use super::testing::{WatchFixture, detached, device, fixture};
 use super::*;
-use crate::domain::model::Attention;
+use crate::domain::aggregate::Attention;
 use flare_im_core_contracts::domain::device_handoff::{DeviceHandoff, DeviceHandoffCause};
 use flare_proto::common::message_content::Content;
 use flare_proto::common::{EventType, MessageContent, NotificationContent};

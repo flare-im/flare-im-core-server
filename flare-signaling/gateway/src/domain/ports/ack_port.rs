@@ -1,7 +1,7 @@
 //! 客户端 ACK 上报端口（Command 侧）
 //!
 //! 送达确认不在这里：它只在网关内消化，见
-//! [`crate::domain::service::SendAckDomainService::absorb_delivery_acks`]。
+//! [`crate::application::handlers::SendAckDomainService::absorb_delivery_acks`]。
 
 use async_trait::async_trait;
 use flare_im_core_contracts::Ctx;

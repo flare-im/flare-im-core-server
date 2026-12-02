@@ -3,7 +3,7 @@
 //! 调 Signaling Online 的会话登记；网关基础设施实现见
 //! [`crate::infrastructure::adapters::connection_port::ConnectionRepository`]。
 
-use crate::domain::model::{
+use crate::domain::aggregate::{
     ConnectionInfo, DeviceStateReport, LoginVerdict, OnlineHeartbeat, OnlineLogin, OnlineLogout,
 };
 use async_trait::async_trait;

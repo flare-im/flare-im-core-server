@@ -7,12 +7,12 @@ use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
 use std::sync::Arc;
 use tracing::{info, instrument, warn};
 
-use crate::domain::model::{
+use crate::application::handlers::ConnectionQualityService;
+use crate::domain::aggregate::{
     ConnectionDomainServiceConfig, DeviceConflict, DeviceLinkState, DeviceStateReport,
     LoginVerdict, OnlineHeartbeat, OnlineLogin, OnlineLogout, QualitySample,
 };
 use crate::domain::ports::IConnectionPort;
-use crate::domain::service::ConnectionQualityService;
 
 /// 连接管理领域服务
 ///
@@ -439,8 +439,8 @@ fn resolve_desired_conflict_strategy(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::model::ConnectionInfo;
-    use crate::domain::model::{AppState, Attention};
+    use crate::domain::aggregate::ConnectionInfo;
+    use crate::domain::aggregate::{AppState, Attention};
     use crate::domain::ports::IConnectionPort;
     use async_trait::async_trait;
     use flare_im_core_contracts::Ctx;
@@ -606,7 +606,7 @@ mod tests {
             let port = std::sync::Arc::new(CapturingConnectionPort::default());
             let service = service_with_port(port.clone());
             let metadata = HashMap::from([(
-                crate::domain::constants::METADATA_KEY_DEVICE_STATE.to_string(),
+                crate::domain::METADATA_KEY_DEVICE_STATE.to_string(),
                 connect_state.to_string(),
             )]);
 

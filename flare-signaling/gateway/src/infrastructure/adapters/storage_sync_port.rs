@@ -14,7 +14,7 @@ use flare_proto::common::{DataPacket, Sync, SyncRes};
 use prost::Message;
 use tonic::Status;
 
-use crate::domain::model::{SettingsWritten, SyncForwarded};
+use crate::domain::aggregate::{SettingsWritten, SyncForwarded};
 use crate::domain::ports::ISyncPort;
 
 use super::storage_sync_grpc_pool::StorageSyncGrpcPool;
@@ -50,11 +50,12 @@ impl ISyncPort for StorageSyncPort {
         let mut client = self.pool.ensure_sync_client().await.map_err(|e| {
             flare_im_server_runtime::error::FlareError::system(format!("sync client: {e}"))
         })?;
-        let request = crate::infrastructure::connection_context::signed_connection_request(
-            sync,
-            tx,
-            &self.signer,
-        )?;
+        let request =
+            crate::infrastructure::adapters::connection_context::signed_connection_request(
+                sync,
+                tx,
+                &self.signer,
+            )?;
         let res = client
             .execute_sync(request)
             .await

@@ -8,7 +8,9 @@ use flare_proto::common::realtime_control_packet::Payload as RealtimePayload;
 use flare_proto::common::sync::Payload as SyncPayload;
 use prost::Message;
 
-use crate::domain::model::{ClientPacket, RealtimeControl, RealtimeKind, SyncKind, SyncRequest};
+use crate::domain::aggregate::{
+    ClientPacket, RealtimeControl, RealtimeKind, SyncKind, SyncRequest,
+};
 
 impl TryFrom<DataPacket> for ClientPacket {
     type Error = TransportError;

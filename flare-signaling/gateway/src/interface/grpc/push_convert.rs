@@ -4,7 +4,7 @@ use flare_grpc_proto::access_gateway::deliver_to_conversation_request::Payload;
 use flare_grpc_proto::access_gateway::{DeliverToConversationRequest, PushOptions};
 
 use crate::application::commands::{ConversationPayload, DeliverToConversationCommand};
-use crate::domain::model::ConnectionFilter;
+use crate::domain::aggregate::ConnectionFilter;
 
 impl From<PushOptions> for ConnectionFilter {
     fn from(options: PushOptions) -> Self {

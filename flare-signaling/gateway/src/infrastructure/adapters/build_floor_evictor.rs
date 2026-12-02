@@ -1,6 +1,6 @@
 //! Evict online connections below a raised build floor.
 //!
-//! The version gate (`domain::service::client_build_gate`) runs at CONNECT. When an app's
+//! The version gate (`domain::aggregate::client_build_gate`) runs at CONNECT. When an app's
 //! `client_policy` later raises the floor (a higher `min_build`, a `min_build` that reaches its
 //! effective time, or a new blocked range), connections already online keep running the old build.
 //! This sweeps this node's authenticated connections, applies the same verdict, and closes each
@@ -36,12 +36,10 @@ use flare_im_transport::transport::connection::Connection;
 use tokio::sync::Mutex;
 use tracing::{debug, info, warn};
 
-use crate::domain::constants::{
-    METADATA_KEY_APP_BUILD, METADATA_KEY_DISTRIBUTION, METADATA_KEY_TENANT_ID,
-};
-use crate::domain::service::client_build_gate::{
+use crate::domain::aggregate::client_build_gate::{
     LiveClientBuild, UpgradeRequired, connections_below_floor, reported_build,
 };
+use crate::domain::{METADATA_KEY_APP_BUILD, METADATA_KEY_DISTRIBUTION, METADATA_KEY_TENANT_ID};
 
 /// Periodic sweep interval: `FLARE_CORE_BUILD_FLOOR_SWEEP_SECS`.
 pub const DEFAULT_SWEEP_INTERVAL: Duration = Duration::from_secs(60);

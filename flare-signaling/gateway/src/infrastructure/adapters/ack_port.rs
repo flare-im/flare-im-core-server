@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use crate::domain::constants::DEFAULT_ROUTE_SVID;
+use crate::domain::DEFAULT_ROUTE_SVID;
 use crate::domain::ports::IAckReportPort;
 use async_trait::async_trait;
 use flare_grpc_proto::signaling::router::{RouteAckRequest, RouteOptions};
@@ -13,7 +13,7 @@ use flare_proto::common::Ack;
 use prost::Message;
 
 use super::route_grpc_pool::SignalingRouteGrpcPool;
-use crate::infrastructure::connection_context::signed_connection_request;
+use crate::infrastructure::adapters::connection_context::signed_connection_request;
 
 pub struct RouterAckReportPort {
     pool: Arc<SignalingRouteGrpcPool>,

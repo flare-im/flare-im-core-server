@@ -9,10 +9,10 @@ use tracing::{debug, error, instrument};
 use crate::application::EventUplinkOutcome;
 use crate::application::SendAckCommand;
 use crate::application::commands::{SendDataCommand, SendEventCommand, SendMessageCommand};
-use crate::domain::model::{ClientAck, ClientPacket};
+use crate::domain::aggregate::{ClientAck, ClientPacket};
 
 use super::connection::LongConnectionHandler;
-use crate::interface::link::frames::{
+use crate::interface::consumer::link::frames::{
     SendAckFailure, build_data_error_frame, build_data_frame_with_payload,
     build_device_state_ack_frame, build_event_ack_operation_frame, build_message_ack_frame,
     decode_ack_payload, decode_data_packet, decode_device_state_report, decode_event_payload,

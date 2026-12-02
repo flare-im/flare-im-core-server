@@ -5,9 +5,9 @@
 
 use std::sync::Arc;
 
-use crate::domain::model::{SyncForwarded, SyncRequest};
+use crate::application::handlers::query::SyncPullLimiter;
+use crate::domain::aggregate::{SyncForwarded, SyncRequest};
 use crate::domain::ports::ISyncPort;
-use crate::domain::service::SyncPullLimiter;
 use flare_im_core_contracts::Ctx;
 use flare_im_core_service_kit::tenant_runtime::TenantRuntimeCache;
 use flare_im_transport::ErrorCode;
@@ -88,8 +88,8 @@ impl SyncService {
 mod tests {
     use super::*;
 
-    use crate::domain::model::SyncKind;
-    use crate::domain::service::SyncPullRateLimitConfig;
+    use crate::application::handlers::query::SyncPullRateLimitConfig;
+    use crate::domain::aggregate::SyncKind;
     use async_trait::async_trait;
     use std::sync::atomic::{AtomicUsize, Ordering};
 

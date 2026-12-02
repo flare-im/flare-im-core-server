@@ -1,6 +1,7 @@
 //! 领域模型（实体、值对象、配置）
 
 mod client_ack;
+pub mod client_build_gate;
 mod client_packet;
 mod connection;
 mod connection_config;

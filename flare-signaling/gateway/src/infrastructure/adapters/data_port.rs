@@ -12,7 +12,7 @@ use flare_proto::common::data_packet::Payload as DataPayload;
 use flare_proto::common::{CustomData, DataPacket};
 use prost::Message;
 
-use crate::domain::constants::DEFAULT_ROUTE_SVID;
+use crate::domain::DEFAULT_ROUTE_SVID;
 use crate::domain::ports::IDataCommandPort;
 
 use super::route_grpc_pool::SignalingRouteGrpcPool;

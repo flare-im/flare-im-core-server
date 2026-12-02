@@ -4,7 +4,7 @@
 use flare_proto::common::{EventEnvelope, Message, MessagePush};
 use prost::Message as _;
 
-use crate::domain::model::EventBatch;
+use crate::domain::aggregate::EventBatch;
 use crate::domain::ports::IDownlinkEncoder;
 
 pub struct ProtoDownlinkEncoder;
@@ -45,7 +45,7 @@ fn event_envelope(batch: EventBatch) -> EventEnvelope {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::model::EventDeliveryMode;
+    use crate::domain::aggregate::EventDeliveryMode;
     use flare_proto::common::{Event, EventEnvelopeDeliveryMode};
 
     #[test]

@@ -2,14 +2,14 @@
 //!
 //! 从连接信息中提取上下文（租户ID、用户ID等）并设置到 Context，与 flare_im_server_runtime::context 对齐。
 
-use crate::domain::model::AuthenticatedConnectionOrigin;
+use crate::domain::aggregate::AuthenticatedConnectionOrigin;
 use flare_im_core_contracts::tenant::normalize_tenant_id;
 use flare_im_server_runtime::context::{ActorContext, ActorType, Context};
 use std::collections::HashMap;
 use uuid::Uuid;
 
 /// 连接上下文键（用于存储在 ConnectionInfo.metadata 中）
-pub const METADATA_KEY_TENANT_ID: &str = crate::domain::constants::METADATA_KEY_TENANT_ID;
+pub const METADATA_KEY_TENANT_ID: &str = crate::domain::METADATA_KEY_TENANT_ID;
 pub const METADATA_KEY_USER_ID: &str = "user_id";
 pub const METADATA_KEY_DEVICE_ID: &str = "device_id";
 

@@ -3,7 +3,7 @@
 use async_trait::async_trait;
 use flare_im_core_contracts::Ctx;
 
-use crate::domain::model::SyncForwarded;
+use crate::domain::aggregate::SyncForwarded;
 
 #[async_trait]
 pub trait ISyncPort: Send + std::marker::Sync {

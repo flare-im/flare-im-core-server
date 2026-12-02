@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 
-use crate::domain::constants::METADATA_KEY_DEVICE_STATE;
+use crate::domain::METADATA_KEY_DEVICE_STATE;
 
 /// 应用状态。取值与客户端协议的编码一致（`as i32` 即线上编码）；客户端没报或报了不认识的值
 /// 不构成状态。

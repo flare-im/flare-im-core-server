@@ -2,7 +2,7 @@
 
 use flare_proto::common::Message;
 
-use crate::domain::model::EventBatch;
+use crate::domain::aggregate::EventBatch;
 
 pub trait IDownlinkEncoder: Send + Sync {
     /// 一批业务消息（`PayloadCommand.type = MESSAGE` 的载荷）。

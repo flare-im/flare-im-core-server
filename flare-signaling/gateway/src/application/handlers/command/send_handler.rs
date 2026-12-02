@@ -5,11 +5,11 @@ use std::sync::Arc;
 use crate::application::commands::{
     SendAckCommand, SendDataCommand, SendEventCommand, SendMessageCommand,
 };
-use crate::domain::model::{EventUplinkOutcome, MessageSendOutcome};
-use crate::domain::ports::IContextResolver;
-use crate::domain::service::{
+use crate::application::handlers::{
     SendAckDomainService, SendDataDomainService, SendEventDomainService, SendMessageDomainService,
 };
+use crate::domain::aggregate::{EventUplinkOutcome, MessageSendOutcome};
+use crate::domain::ports::IContextResolver;
 use flare_im_transport::error::Result;
 
 /// 上行处理器：持有四条上行线的领域服务，委托执行。

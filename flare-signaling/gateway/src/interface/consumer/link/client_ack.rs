@@ -8,7 +8,7 @@ use flare_proto::common::ack::Payload as AckPayload;
 use flare_proto::common::{Ack, ConversationAck};
 use prost::Message;
 
-use crate::domain::model::{ClientAck, DeliveryAck};
+use crate::domain::aggregate::{ClientAck, DeliveryAck};
 
 impl TryFrom<Ack> for ClientAck {
     type Error = TransportError;

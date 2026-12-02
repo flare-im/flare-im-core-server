@@ -11,6 +11,7 @@ mod link_probe_port;
 mod message_port;
 mod participant_source;
 mod push_port;
+mod realtime_broadcast_port;
 mod sync_port;
 
 pub use ack_port::IAckReportPort;
@@ -25,6 +26,8 @@ pub use link_probe_port::ILinkProbePort;
 pub use message_port::IMessageCommandPort;
 pub use participant_source::ConversationParticipantSource;
 pub use push_port::IPushPort;
+pub use realtime_broadcast_port::IRealtimeBroadcastPort;
+pub(crate) use realtime_broadcast_port::relay_body_request_id;
 pub use sync_port::ISyncPort;
 
 pub use context_resolver::IContextResolver;

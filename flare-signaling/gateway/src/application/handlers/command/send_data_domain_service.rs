@@ -13,12 +13,12 @@ use flare_im_core_contracts::constants::user_inbox::{
 use flare_im_transport::error::{Result, TransportError};
 
 use crate::application::commands::SendDataCommand;
-use crate::domain::model::{
+use crate::application::handlers::{RealtimeControlRelay, SyncService};
+use crate::domain::aggregate::{
     ClientPacket, RealtimeControl, RealtimeFrame, RealtimeKind, SettingsChanged, SyncRequest,
     TypingAggregate,
 };
-use crate::domain::ports::IDataCommandPort;
-use crate::domain::service::{IRealtimeBroadcastPort, RealtimeControlRelay, SyncService};
+use crate::domain::ports::{IDataCommandPort, IRealtimeBroadcastPort};
 
 const TYPING_EMIT_MS_ENV: &str = "FLARE_CORE_ACCESS_GATEWAY_TYPING_COALESCE_MS";
 const DEFAULT_TYPING_EMIT_MS: u64 = 1000;
@@ -237,7 +237,7 @@ impl SendDataDomainService {
         if is_user_inbox_conversation_id(&conversation_id) {
             return;
         }
-        let Some(origin) = tx.get_data::<crate::domain::model::AuthenticatedConnectionOrigin>()
+        let Some(origin) = tx.get_data::<crate::domain::aggregate::AuthenticatedConnectionOrigin>()
         else {
             return;
         };
@@ -301,7 +301,7 @@ impl SendDataDomainService {
     /// 设置变更信号（本节点直转，排除发起写入的连接；再广播给其余网关节点）。只在线、
     /// 尽力而为，后台发送，不拖慢写入的应答；发不出去只记 trace，设置本身已经写成功。
     fn announce_settings_change(&self, tx: &Ctx, connection_id: &str, signal: SettingsChanged) {
-        let Some(origin) = tx.get_data::<crate::domain::model::AuthenticatedConnectionOrigin>()
+        let Some(origin) = tx.get_data::<crate::domain::aggregate::AuthenticatedConnectionOrigin>()
         else {
             return;
         };
@@ -351,7 +351,7 @@ fn parse_slow_log_ms(raw: Option<&str>) -> u128 {
 mod tests {
     use super::*;
     // 直转与广播的断言要自己造订阅表；生产路径上它由组合根注入。
-    use crate::domain::service::ConversationSubscriptionRegistry;
+    use crate::application::handlers::ConversationSubscriptionRegistry;
 
     #[test]
     fn slow_log_threshold_defaults_and_rejects_garbage() {
@@ -366,7 +366,7 @@ mod tests {
         assert_eq!(parse_slow_log_ms(Some("-5")), 100);
     }
 
-    use crate::domain::model::{
+    use crate::domain::aggregate::{
         SettingsScope, SettingsWritten, SyncForwarded, SyncKind, SyncRequest,
     };
     use crate::domain::ports::{IPushPort, ISyncPort};
@@ -517,11 +517,13 @@ mod tests {
             flare_im_server_runtime::Context::root()
                 .with_tenant_id(tenant_id)
                 .with_user_id(user_id)
-                .insert_data(crate::domain::model::AuthenticatedConnectionOrigin::new(
-                    connection_id.to_string(),
-                    user_id.to_string(),
-                    tenant_id.to_string(),
-                )),
+                .insert_data(
+                    crate::domain::aggregate::AuthenticatedConnectionOrigin::new(
+                        connection_id.to_string(),
+                        user_id.to_string(),
+                        tenant_id.to_string(),
+                    ),
+                ),
         )
     }
 

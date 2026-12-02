@@ -11,7 +11,7 @@ use flare_im_transport::server::DeviceOwner;
 use flare_im_transport::server::connection::ConnectionRegistryPort;
 
 use super::connection_port::core_info_to_domain;
-use crate::domain::model::ConnectionInfo as DomainConnectionInfo;
+use crate::domain::aggregate::ConnectionInfo as DomainConnectionInfo;
 use crate::domain::ports::ConnectionQuery;
 
 /// 从连接管理器查询用户连接列表
