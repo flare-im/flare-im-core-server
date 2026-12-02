@@ -10,8 +10,8 @@ use std::time::Duration;
 
 use prometheus::{HistogramOpts, HistogramVec, IntCounterVec, IntGaugeVec, Opts};
 
-use crate::domain::vendor_delivery::{FailureReason, Vendor};
-use crate::domain::vendor_policy::BreakerState;
+use crate::domain::aggregate::vendor_delivery::{FailureReason, Vendor};
+use crate::domain::aggregate::vendor_policy::BreakerState;
 
 fn register<C: prometheus::core::Collector + Clone + 'static>(collector: C) -> C {
     let _ = flare_im_core_service_kit::metrics::REGISTRY.register(Box::new(collector.clone()));

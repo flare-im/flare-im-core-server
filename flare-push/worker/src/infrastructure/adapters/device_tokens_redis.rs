@@ -3,7 +3,7 @@
 //! A binding its device has not inspected for the inactivity window (or, never inspected,
 //! not registered within it) is absent: lookups skip it and remove it with the same
 //! conditional removal a vendor-reported dead token gets.
-use crate::domain::DeviceTokenRepository;
+use crate::domain::ports::DeviceTokenRepository;
 use flare_im_core_contracts::domain::push_binding::{
     push_binding_inactive, push_binding_inactive_cutoff_ms,
 };
@@ -351,7 +351,7 @@ pub fn decode_device_token_record(value: &str) -> Result<DevicePushToken, FlareE
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::infrastructure::push_test_support::token;
+    use crate::infrastructure::adapters::push_test_support::token;
     use flare_im_core_contracts::domain::push_task::PushDisposition;
 
     struct PrivateRedis {

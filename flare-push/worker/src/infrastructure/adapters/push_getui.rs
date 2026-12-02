@@ -35,12 +35,12 @@ use std::fmt::Write as _;
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use crate::domain::vendor_delivery::vendor_unavailable;
-use crate::infrastructure::push_display::{
+use crate::domain::aggregate::vendor_delivery::vendor_unavailable;
+use crate::infrastructure::adapters::push_display::{
     AlertText, ChatKind, ClientText, PushPlan, ValueShape, client_payload, push_plan,
 };
-use crate::infrastructure::push_text::fit_utf16;
-use crate::infrastructure::vendor_http;
+use crate::infrastructure::adapters::push_text::fit_utf16;
+use crate::infrastructure::adapters::vendor_http;
 use flare_im_core_contracts::{Ctx, DevicePushToken};
 use flare_im_notify_rules::text::Lang;
 use flare_im_server_runtime::error::{ErrorCode, FlareError};
@@ -53,11 +53,10 @@ use sha2::{Digest, Sha256};
 use tokio::sync::Mutex;
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::domain::DeviceTokenRepository;
-use crate::domain::offline_delivery::task_disposition;
-use crate::domain::vendor_delivery::{
-    BindingDelivery, BindingOutcome, FailureReason, ThrottleScope,
-};
+use crate::domain::aggregate::offline_delivery::task_disposition;
+use crate::domain::aggregate::vendor_delivery::{BindingOutcome, FailureReason, ThrottleScope};
+use crate::domain::ports::BindingDelivery;
+use crate::domain::ports::DeviceTokenRepository;
 
 const GETUI_PROVIDER: &str = "getui";
 const TOKEN_REFRESH_SKEW_MS: i64 = 60_000;

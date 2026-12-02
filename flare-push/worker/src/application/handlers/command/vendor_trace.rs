@@ -10,7 +10,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use flare_im_core_contracts::push_trace::{PushTraceEntry, TraceStage, trace_key};
 use flare_im_core_service_kit::push_trace::PushTraceRecorder;
 
-use crate::domain::vendor_delivery::{Vendor, app_version_label, trace_code};
+use crate::domain::aggregate::vendor_delivery::{Vendor, app_version_label, trace_code};
 
 /// The outcome values of the `vendor` stage.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

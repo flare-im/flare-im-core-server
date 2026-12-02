@@ -1,6 +1,6 @@
 //! The attested application's identity selects its own provider credentials.
-use crate::application::handlers::binding_delivery::DeviceBindingsDelivery;
-use crate::domain::offline_delivery::{DeviceTokenRepository, OfflinePushExecutor};
+use crate::application::handlers::command::binding_delivery::DeviceBindingsDelivery;
+use crate::domain::ports::{DeviceTokenRepository, OfflinePushExecutor};
 use flare_im_core_contracts::domain::push_task::PushTask;
 use flare_im_core_contracts::{Ctx, DevicePushToken};
 use flare_im_server_runtime::{ErrorCode, FlareError};
@@ -91,14 +91,11 @@ mod tests {
     async fn no_fallback_or_cross_application_dispatch() {
         let a = Arc::new(AtomicUsize::new(0));
         let b = Arc::new(AtomicUsize::new(0));
-        let tokens = Arc::new(crate::infrastructure::push_test_support::Tokens::default());
-        tokens
-            .rows
-            .lock()
-            .unwrap()
-            .push(crate::infrastructure::push_test_support::token(
-                "registered-device",
-            ));
+        let tokens =
+            Arc::new(crate::infrastructure::adapters::push_test_support::Tokens::default());
+        tokens.rows.lock().unwrap().push(
+            crate::infrastructure::adapters::push_test_support::token("registered-device"),
+        );
         let deliveries = ApplicationDelivery {
             applications: HashMap::from([
                 (
@@ -140,7 +137,7 @@ mod tests {
                 "t1".to_string(),
                 Arc::new(Backend(calls.clone())) as Arc<dyn DeviceBindingsDelivery>,
             )]),
-            tokens: Arc::new(crate::infrastructure::push_test_support::Tokens::default()),
+            tokens: Arc::new(crate::infrastructure::adapters::push_test_support::Tokens::default()),
         };
         let ctx = Arc::new(Ctx::default().with_tenant_id("t1"));
         let envelope = PushTask {

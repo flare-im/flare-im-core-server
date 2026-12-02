@@ -9,16 +9,15 @@
 //! dead token, or nothing this vendor can carry for the task).
 //!
 //! Everything here is free of IO; the selection with its governance lives in
-//! `application::handlers::binding_delivery`.
+//! `application::handlers::command::binding_delivery`.
 
 use flare_im_core_contracts::domain::push_task::{PushDisposition, PushTask};
 use std::time::Duration;
 
-use async_trait::async_trait;
-use flare_im_core_contracts::{Ctx, DevicePushToken};
+use flare_im_core_contracts::DevicePushToken;
 use flare_im_server_runtime::{ErrorCode, FlareError};
 
-use crate::domain::offline_delivery::task_disposition;
+use crate::domain::aggregate::offline_delivery::task_disposition;
 
 /// Binding capability: the iOS app ships a notification service extension.
 pub const CAPABILITY_SERVICE_EXTENSION: &str = "serviceExtension";
@@ -243,20 +242,6 @@ impl BindingOutcome {
             Self::terminal(error, reason, code)
         }
     }
-}
-
-/// A vendor adapter's delivery through one binding.
-#[async_trait]
-pub trait BindingDelivery: Send + Sync {
-    /// Deliver `task` through `binding`, one of the task's device's bindings for this vendor.
-    /// Checks the binding's receipt first and records it on acceptance. Never sends through
-    /// another binding and never retries by itself: switching and retrying are the caller's.
-    async fn deliver_binding(
-        &self,
-        ctx: &Ctx,
-        task: &PushTask,
-        binding: &DevicePushToken,
-    ) -> BindingOutcome;
 }
 
 /// The vendor (or the local rate limit) asked to slow down. Retryable, and distinct from other

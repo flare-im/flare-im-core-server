@@ -1,15 +1,7 @@
-//! Offline delivery domain contracts.
+//! Offline delivery task rules.
 
-use async_trait::async_trait;
 use flare_im_core_contracts::domain::push_task::{PushDisposition, PushTask};
-use flare_im_core_contracts::{Ctx, DevicePushToken};
 use flare_im_server_runtime::{ErrorCode, FlareError};
-
-/// Delivery port owned by the offline push use case, not by its MQ transport adapter.
-#[async_trait]
-pub trait OfflinePushExecutor: Send + Sync {
-    async fn deliver(&self, ctx: &Ctx, envelope: &PushTask) -> Result<(), FlareError>;
-}
 
 /// The disposition the router decided for this task. An unset value is not an executable task;
 /// a value this build does not know never decodes into a task.
@@ -34,43 +26,6 @@ pub fn validate_offline_task(envelope: &PushTask) -> Result<(), FlareError> {
         ));
     }
     Ok(())
-}
-
-#[async_trait]
-pub trait DeviceTokenRepository: Send + Sync {
-    /// Recheck the authority before vendor IO, not just a cached list.
-    async fn is_current(&self, token: &DevicePushToken) -> Result<bool, FlareError>;
-
-    /// Push bindings of one device: at most one per vendor channel. There is deliberately no
-    /// per-user listing; a task never reaches a device it was not planned for. A binding its
-    /// device has not been active on for the inactivity window is absent (and removed).
-    async fn list_device_tokens(
-        &self,
-        ctx: &Ctx,
-        tenant_id: &str,
-        user_id: &str,
-        device_id: &str,
-    ) -> Result<Vec<DevicePushToken>, FlareError>;
-
-    async fn remove_device_token(
-        &self,
-        ctx: &Ctx,
-        token: &DevicePushToken,
-    ) -> Result<(), FlareError>;
-
-    /// Accepted receipts suppress an already-accepted binding when the task is redelivered.
-    /// They do not prove display/delivery and cannot eliminate the vendor-ACK/receipt crash
-    /// window.
-    async fn was_accepted(
-        &self,
-        token: &DevicePushToken,
-        task: &PushTask,
-    ) -> Result<bool, FlareError>;
-    async fn record_accepted(
-        &self,
-        token: &DevicePushToken,
-        task: &PushTask,
-    ) -> Result<(), FlareError>;
 }
 
 #[cfg(test)]

@@ -28,12 +28,15 @@ use futures::StreamExt;
 use sha2::{Digest, Sha256};
 use tokio::sync::oneshot;
 
-use crate::application::handlers::vendor_governance::{BindingKey, VendorGovernance};
-use crate::application::handlers::vendor_metrics;
-use crate::application::handlers::vendor_trace::{VendorEvent, VendorOutcome, VendorTrace};
-use crate::domain::offline_delivery::{OfflinePushExecutor, task_disposition};
-use crate::domain::vendor_delivery::vendor_unavailable;
-use crate::domain::vendor_delivery::{Vendor, is_throttled_error};
+use crate::application::handlers::command::vendor_governance::{BindingKey, VendorGovernance};
+use crate::application::handlers::command::vendor_metrics;
+use crate::application::handlers::command::vendor_trace::{
+    VendorEvent, VendorOutcome, VendorTrace,
+};
+use crate::domain::aggregate::offline_delivery::task_disposition;
+use crate::domain::aggregate::vendor_delivery::vendor_unavailable;
+use crate::domain::aggregate::vendor_delivery::{Vendor, is_throttled_error};
+use crate::domain::ports::OfflinePushExecutor;
 
 /// Marks a task the coalescer built. Delivery does not hold such a task again when the vendor
 /// is still throttled: it answers "throttled" and the coalescer keeps its own held state.
@@ -907,7 +910,7 @@ mod tests {
         async fn deliver(&self, _: &Ctx, task: &PushTask) -> Result<(), FlareError> {
             self.delivered.lock().unwrap().push(task.clone());
             if self.throttled {
-                Err(crate::domain::vendor_delivery::throttled_error())
+                Err(crate::domain::aggregate::vendor_delivery::throttled_error())
             } else {
                 Ok(())
             }

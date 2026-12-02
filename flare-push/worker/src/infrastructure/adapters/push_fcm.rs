@@ -46,16 +46,18 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::RwLock;
 
-use crate::domain::offline_delivery::{DeviceTokenRepository, task_disposition};
-use crate::domain::vendor_delivery::vendor_unavailable;
-use crate::domain::vendor_delivery::{
-    BindingDelivery, BindingOutcome, FailureReason, ThrottleScope, is_apple_platform,
+use crate::domain::aggregate::offline_delivery::task_disposition;
+use crate::domain::aggregate::vendor_delivery::vendor_unavailable;
+use crate::domain::aggregate::vendor_delivery::{
+    BindingOutcome, FailureReason, ThrottleScope, is_apple_platform,
 };
-use crate::infrastructure::apns_push::{apns_priority, build_aps, wants_mutable_content};
-use crate::infrastructure::push_display::{
+use crate::domain::ports::BindingDelivery;
+use crate::domain::ports::DeviceTokenRepository;
+use crate::infrastructure::adapters::push_apns::{apns_priority, build_aps, wants_mutable_content};
+use crate::infrastructure::adapters::push_display::{
     AlertText, ClientText, PushPlan, ValueShape, client_payload, push_plan,
 };
-use crate::infrastructure::{vendor_http, vendor_jwt};
+use crate::infrastructure::adapters::{vendor_http, vendor_jwt};
 
 /// 注册表中标识 FCM 通道的 provider 名。
 pub const FCM_PROVIDER: &str = "fcm";
@@ -507,8 +509,8 @@ impl BindingDelivery for FcmOfflinePushExecutor {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::vendor_delivery::Vendor;
-    use crate::infrastructure::push_test_support::{
+    use crate::domain::aggregate::vendor_delivery::Vendor;
+    use crate::infrastructure::adapters::push_test_support::{
         Tokens, deliver_governed, device_task, http_peer, push_info_payload, token,
     };
     use flare_im_core_contracts::domain::push_task::AlertClass;
@@ -1010,21 +1012,26 @@ mod tests {
         let apple = build_fcm_message_body(&task, &plan, &ios_token("device")).expect("body");
         assert_eq!(apple["message"]["notification"]["body"], "Quiet");
         assert!(apple["message"]["apns"]["payload"]["aps"]["sound"].is_null());
-        let apns =
-            crate::infrastructure::apns_push::build_apns_payload(&task, &plan, Lang::Zh, false)
-                .expect("payload");
+        let apns = crate::infrastructure::adapters::push_apns::build_apns_payload(
+            &task,
+            &plan,
+            Lang::Zh,
+            false,
+        )
+        .expect("payload");
         assert_eq!(apns["aps"]["alert"]["body"], "Quiet");
         assert!(apns["aps"]["sound"].is_null());
         assert_eq!(apns["sound"], 0);
-        let request = crate::infrastructure::getui_push::build_getui_push_request(
+        let request = crate::infrastructure::adapters::push_getui::build_getui_push_request(
             &task,
             &plan,
             &row,
-            &crate::infrastructure::getui_push::GetuiAndroidVendor::default(),
+            &crate::infrastructure::adapters::push_getui::GetuiAndroidVendor::default(),
             1000,
         )
         .expect("request");
-        let getui = crate::infrastructure::getui_push::build_getui_single_cid_body(&request);
+        let getui =
+            crate::infrastructure::adapters::push_getui::build_getui_single_cid_body(&request);
         assert!(getui["push_channel"]["ios"]["aps"]["sound"].is_null());
         assert!(getui["push_channel"]["ios"]["auto_badge"].is_null());
     }

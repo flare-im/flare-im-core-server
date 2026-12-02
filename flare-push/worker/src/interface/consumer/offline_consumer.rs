@@ -27,10 +27,13 @@ use flare_im_server_runtime::mq::consumer::{
 };
 use tracing::instrument;
 
-use crate::application::handlers::vendor_trace::{VendorEvent, VendorOutcome, VendorTrace};
-use crate::domain::offline_delivery::{OfflinePushExecutor, validate_offline_task};
-use crate::infrastructure::mq::dlq_publisher::DlqPublisher;
-use crate::infrastructure::offline_parking::OfflineParkingLot;
+use crate::application::handlers::command::vendor_trace::{
+    VendorEvent, VendorOutcome, VendorTrace,
+};
+use crate::domain::aggregate::offline_delivery::validate_offline_task;
+use crate::domain::ports::OfflinePushExecutor;
+use crate::infrastructure::adapters::dlq_publisher_mq::DlqPublisher;
+use crate::infrastructure::adapters::offline_parking_memory::OfflineParkingLot;
 
 #[cfg(test)]
 const DEFAULT_OFFLINE_PARKING_CAPACITY: usize = 4096;
@@ -67,9 +70,11 @@ impl OfflinePushExecutor for UsageCountedExecutor {
         )
         .await
         .unwrap_or_else(|_| {
-            Err(crate::domain::vendor_delivery::vendor_unavailable(
-                "offline delivery deadline; acceptance unknown",
-            ))
+            Err(
+                crate::domain::aggregate::vendor_delivery::vendor_unavailable(
+                    "offline delivery deadline; acceptance unknown",
+                ),
+            )
         });
         let outcome = match &result {
             Ok(()) => PushOutcome::Completed,
@@ -293,9 +298,11 @@ impl MessageHandler for OfflinePushHandler {
         )
         .await
         .unwrap_or_else(|_| {
-            Err(crate::domain::vendor_delivery::vendor_unavailable(
-                "offline delivery deadline; acceptance unknown",
-            ))
+            Err(
+                crate::domain::aggregate::vendor_delivery::vendor_unavailable(
+                    "offline delivery deadline; acceptance unknown",
+                ),
+            )
         });
         match outcome {
             Ok(()) => Ok(MessageResult::Ack),

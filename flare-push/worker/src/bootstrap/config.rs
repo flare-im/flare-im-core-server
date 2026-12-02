@@ -17,8 +17,9 @@ use flare_im_server_runtime::mq::nats::{
     NatsConsumerConfig, NatsProducerConfig, NatsStreamSpec, default_stream_specs,
 };
 
-use crate::domain::vendor_delivery::{Vendor, resolve_binding_order};
-use crate::domain::vendor_policy::{BreakerConfig, VendorLimits};
+use crate::domain::aggregate::vendor_delivery::{Vendor, resolve_binding_order};
+use crate::domain::aggregate::vendor_policy::{BreakerConfig, VendorLimits};
+use crate::interface::consumer::lanes::ConsumerConcurrency;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OfflineDeliveryBackend {
@@ -66,30 +67,6 @@ impl OfflineDeliveryBackend {
     /// 改措辞要同步那边；关闭时另有一行说明离线推送是关着的。
     pub fn enabled_line(self) -> String {
         format!("offline push {} backend enabled", self.name())
-    }
-}
-
-/// 每个消费者同时处理多少条。四个主题各一个消费者：批量通道积压时，单聊与在线投递照常。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ConsumerConcurrency {
-    pub online: usize,
-    /// 单聊、紧急、点名与修正。
-    pub offline: usize,
-    /// 群里的普通提示与尾部刷新。
-    pub offline_group: usize,
-    /// 大群波次、@所有人 波次、摘要与补提示。
-    pub offline_bulk: usize,
-}
-
-impl Default for ConsumerConcurrency {
-    /// 单聊通道拿得最多：批量通道再忙，也只占它自己那一份。
-    fn default() -> Self {
-        Self {
-            online: 128,
-            offline: 64,
-            offline_group: 32,
-            offline_bulk: 16,
-        }
     }
 }
 
@@ -786,56 +763,13 @@ impl KafkaConsumerConfig for PushWorkerConfig {
 }
 
 #[cfg(test)]
-impl PushWorkerConfig {
-    /// 测试用配置：不指向任何真实依赖，用例用结构体更新语法只覆盖自己关心的字段。
-    pub(crate) fn for_tests() -> Self {
-        Self {
-            mq_backend: "nats".into(),
-            jetstream_url: "nats://127.0.0.1:1".into(),
-            jetstream_timeout_ms: 1_000,
-            jetstream_retries: 0,
-            jetstream_retry_backoff_ms: 0,
-            jetstream_stream_specs: default_stream_specs(),
-            kafka_brokers: Vec::new(),
-            kafka_client_id: String::new(),
-            kafka_options: HashMap::new(),
-            consumer_group: PUSH_WORKER_GROUP_DEFAULT.into(),
-            push_online_topic: TOPIC_PUSH_ONLINE.into(),
-            push_offline_topic: TOPIC_PUSH_OFFLINE.into(),
-            push_offline_group_topic: TOPIC_PUSH_OFFLINE_GROUP.into(),
-            push_offline_bulk_topic: TOPIC_PUSH_OFFLINE_BULK.into(),
-            push_dlq_topic: TOPIC_PUSH_DLQ.into(),
-            consumer_concurrency: ConsumerConcurrency::default(),
-            online_service_endpoint: String::new(),
-            access_gateway_static_endpoint: None,
-            offline_parking_capacity: 16,
-            offline_delivery_backend: OfflineDeliveryBackend::Disabled,
-            offline_mobile_providers: Vec::new(),
-            offline_outbox_redis_url: None,
-            offline_outbox_stream: String::new(),
-            offline_outbox_maxlen: 0,
-            device_token_redis_url: String::new(),
-            device_token_key_prefix: String::new(),
-            binding_inactive_days: 60,
-            mobile_applications_file: None,
-            mobile_snapshot_file: None,
-            getui_default_ttl_ms: 0,
-            getui_request_timeout_ms: 0,
-            metrics: MetricsEndpointConfig::new("127.0.0.1", 0),
-            binding_order: crate::domain::vendor_delivery::DEFAULT_BINDING_ORDER.to_vec(),
-            vendor_limits: HashMap::new(),
-        }
-    }
-}
-
-#[cfg(test)]
 mod tests {
     use super::{
         OfflineDeliveryBackend, mobile_providers, resolve_offline_delivery_backend,
         resolve_offline_outbox_redis_url, resolve_vendor_limits,
     };
-    use crate::domain::vendor_delivery::Vendor;
-    use crate::domain::vendor_policy::VendorLimits;
+    use crate::domain::aggregate::vendor_delivery::Vendor;
+    use crate::domain::aggregate::vendor_policy::VendorLimits;
     use flare_im_core_service_kit::config::{PushVendorGovernanceConfig, PushWorkerVendorsConfig};
 
     /// 没写的厂商与字段用缺省值；容量缺省跟速率走，最少调用数随窗口收小；越界的值拒绝启动。

@@ -39,7 +39,7 @@ fn vendor_tokens_do_not_depend_on_the_process_default() {
         jsonwebtoken::encode(&header, &claims, &key).map_err(|e| e.into_kind()),
         Err(ErrorKind::InvalidAlgorithm)
     ));
-    flare_push_worker::infrastructure::vendor_jwt::sign_vendor_jwt(
+    flare_push_worker::infrastructure::adapters::vendor_jwt::sign_vendor_jwt(
         Algorithm::ES256,
         &header,
         &claims,

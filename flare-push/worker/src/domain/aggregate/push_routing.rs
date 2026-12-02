@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::model::{GatewayAudience, GatewayPushTarget, OnlineDevice};
+use super::{GatewayAudience, GatewayPushTarget, OnlineDevice};
 
 /// 用户的每台在线设备都是一个推送目标。
 pub fn select_push_targets(devices: &[OnlineDevice], user_id: &str) -> Vec<GatewayPushTarget> {

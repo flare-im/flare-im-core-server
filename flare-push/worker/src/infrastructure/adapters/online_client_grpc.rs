@@ -71,12 +71,12 @@ impl crate::domain::ports::OnlineDevicePort for OnlineServiceClient {
         &self,
         ctx: &Context,
         user_id: &str,
-    ) -> Result<Vec<crate::domain::model::OnlineDevice>> {
+    ) -> Result<Vec<crate::domain::aggregate::OnlineDevice>> {
         let response = OnlineServiceClient::list_user_devices(self, ctx, user_id).await?;
         Ok(response
             .devices
             .into_iter()
-            .map(|d| crate::domain::model::OnlineDevice {
+            .map(|d| crate::domain::aggregate::OnlineDevice {
                 device_id: d.device_id,
                 gateway_id: d.gateway_id,
             })

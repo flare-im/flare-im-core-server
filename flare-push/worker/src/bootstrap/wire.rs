@@ -1,7 +1,6 @@
 //! Wire 风格依赖注入：组装 Push Worker 相关组件
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use flare_im_server_runtime::error::Result;
 use flare_im_server_runtime::mq::NatsConsumerConfig;
@@ -17,25 +16,26 @@ use flare_im_core_service_kit::push_delivery::{
 };
 use flare_im_server_runtime::mq::consumer::ConsumerConfig;
 use flare_im_server_runtime::mq::consumer::MessageHandler;
-use flare_im_server_runtime::mq::consumer::RetryBackoff;
 use flare_im_server_runtime::mq::consumer::TopicDispatcher;
 use flare_im_server_runtime::mq::consumer::dispatcher::Dispatcher;
 
-use super::consumer_lanes::{LaneKind, LaneSpec, lane_specs};
 use crate::application::GatewayPushExecutor;
-use crate::application::handlers::binding_delivery::DeliveryRuntime;
-use crate::application::handlers::digest_coalescer::{CoalescerLimits, DigestCoalescer};
-use crate::application::handlers::vendor_governance::VendorGovernance;
-use crate::application::handlers::vendor_trace::VendorTrace;
+use crate::application::handlers::command::binding_delivery::DeliveryRuntime;
+use crate::application::handlers::command::digest_coalescer::{CoalescerLimits, DigestCoalescer};
+use crate::application::handlers::command::vendor_governance::VendorGovernance;
+use crate::application::handlers::command::vendor_trace::VendorTrace;
 use crate::bootstrap::config::{OfflineDeliveryBackend, PushWorkerConfig};
-use crate::infrastructure::device_tokens::RedisDeviceTokenRepository;
-use crate::infrastructure::mq::dlq_publisher::DlqPublisher;
-use crate::infrastructure::offline_outbox::RedisOfflineOutbox;
-use crate::infrastructure::rpc::OnlineServiceClient;
-use crate::interface::messaging::offline_consumer::{
+use crate::infrastructure::adapters::device_tokens_redis::RedisDeviceTokenRepository;
+use crate::infrastructure::adapters::dlq_publisher_mq::DlqPublisher;
+use crate::infrastructure::adapters::offline_outbox_redis::RedisOfflineOutbox;
+use crate::infrastructure::adapters::online_client_grpc::OnlineServiceClient;
+use crate::interface::consumer::lanes::{
+    LaneKind, LaneSpec, LaneTopics, lane_specs, push_consumer_config,
+};
+use crate::interface::consumer::offline_consumer::{
     OfflinePushConsumerFactory, UsageCountedExecutor,
 };
-use crate::interface::messaging::online_consumer::OnlinePushConsumerFactory;
+use crate::interface::consumer::online_consumer::OnlinePushConsumerFactory;
 use flare_im_core_service_kit::push_trace::{PushTraceConfig, PushTraceRecorder};
 
 /// 一个消费者：它的形状、消费配置与只登记了它那个主题的分发器。
@@ -139,9 +139,11 @@ async fn build_gateway_push(
     // 4. 创建 GatewayPushExecutor（统一读扩散：事件按会话广播，无 per-user ping 去抖）
     Ok(Arc::new(GatewayPushExecutor::new(
         online_client,
-        Arc::new(crate::infrastructure::rpc::GatewayRouterDelivery::new(
-            gateway_router,
-        )),
+        Arc::new(
+            crate::infrastructure::adapters::gateway_delivery_grpc::GatewayRouterDelivery::new(
+                gateway_router,
+            ),
+        ),
     )))
 }
 
@@ -256,11 +258,11 @@ async fn build_vendor_offline_handler(
         .collect::<Vec<_>>()
         .join(",");
     tracing::info!(binding_order = %binding_order, "offline push binding order");
-    let executor: Arc<dyn crate::domain::offline_delivery::OfflinePushExecutor> = match (
+    let executor: Arc<dyn crate::domain::ports::OfflinePushExecutor> = match (
         &config.mobile_applications_file,
         &config.mobile_snapshot_file,
     ) {
-        (Some(path), None) => Arc::new(super::mobile_credentials::build(
+        (Some(path), None) => Arc::new(mobile_credentials::build(
             std::path::Path::new(path),
             &providers,
             tokens,
@@ -268,7 +270,7 @@ async fn build_vendor_offline_handler(
             config.getui_default_ttl_ms,
             config.getui_request_timeout_ms,
         )?),
-        (None, Some(path)) => Arc::new(super::mobile_credentials::LeasedApplications::new(
+        (None, Some(path)) => Arc::new(mobile_credentials::LeasedApplications::new(
             path.into(),
             providers,
             tokens,
@@ -304,7 +306,13 @@ fn build_consumer_lanes(
     offline_handler: Arc<dyn MessageHandler>,
 ) -> Result<Vec<ConsumerLane>> {
     let mut consumers = Vec::new();
-    for spec in lane_specs(config) {
+    let topics = LaneTopics {
+        online: config.push_online_topic.clone(),
+        offline: config.push_offline_topic.clone(),
+        offline_group: config.push_offline_group_topic.clone(),
+        offline_bulk: config.push_offline_bulk_topic.clone(),
+    };
+    for spec in lane_specs(&config.consumer_group, &topics, config.consumer_concurrency) {
         let handler = match spec.kind {
             LaneKind::Online => online_handler.clone(),
             LaneKind::Offline => offline_handler.clone(),
@@ -345,90 +353,6 @@ fn push_trace_recorder(redis_url: &str) -> PushTraceRecorder {
     }
 }
 
-/// 推送消费者的重试次数上限（四个消费者共用，各自只改并发）。
-///
-/// handler 遇到暂时性失败（Access Gateway 停机或重启、网关过载、离线推送后端暂时不可用）
-/// 返回 Nack，交给 JetStream 按 [`push_delivery_retry_backoff`] 延迟重投：12 次重试的等待合计
-/// 135 s，之后仍失败才进 `flare.im.dlq.push-delivery`。不设退避时 NAK 立即重投，连接被拒在
-/// 毫秒内返回，默认的 3 次重试会在同一瞬间用完，停机或重启窗口里的推送照样进 DLQ（W6-S2 F4）。
-///
-/// 首投加全部重试不得超过 JetStream 的最大投递次数，否则 broker 先停止投递，消息既不送达
-/// 也不进 DLQ；见 `wire_tests` 的门禁。
-pub(crate) const PUSH_DELIVERY_MAX_RETRIES: u32 = 12;
-
-/// 推送重投的退避：1 s 起翻倍，封顶 15 s。网关恢复后，处于退避中的推送最迟 15 s 内重投。
-pub(crate) fn push_delivery_retry_backoff() -> RetryBackoff {
-    RetryBackoff::new(Duration::from_secs(1), Duration::from_secs(15))
-}
-
-/// 推送消费者的共同配置；每个消费者再按自己的并发设置覆盖 `concurrency`。
-pub(crate) fn push_consumer_config(batch_size: usize, batch_timeout_ms: u64) -> ConsumerConfig {
-    ConsumerConfig::default()
-        .with_concurrency(128)
-        .with_batch_size(batch_size)
-        .with_batch_timeout_ms(batch_timeout_ms)
-        .with_ordered(true)
-        .with_max_retries(PUSH_DELIVERY_MAX_RETRIES)
-        .with_retry_backoff(push_delivery_retry_backoff())
-}
-
-#[cfg(test)]
-mod wire_tests {
-    use super::*;
-
-    /// 只实现必需项的消费者配置：`build_nats_consumer_tasks_*` 按流解析时只保留这几项，
-    /// `max_deliver` 等一律取 trait 默认值，所以这里读到的就是 JetStream 消费者实际的
-    /// 最大投递次数。
-    struct EffectiveNatsConsumer;
-
-    impl NatsConsumerConfig for EffectiveNatsConsumer {
-        fn nats_url(&self) -> &str {
-            "nats://127.0.0.1:1"
-        }
-        fn consumer_group(&self) -> &str {
-            "push-worker"
-        }
-        fn enable_manual_ack(&self) -> bool {
-            true
-        }
-        fn batch_size(&self) -> usize {
-            64
-        }
-        fn batch_timeout_ms(&self) -> u64 {
-            50
-        }
-        fn enable_durable(&self) -> bool {
-            true
-        }
-    }
-
-    /// 门禁：推送的重试预算覆盖停机与重启窗口，且首投加全部重试落在 JetStream 的
-    /// `max_deliver` 之内（否则 broker 先停投，消息既不送达也不进 DLQ）。
-    #[test]
-    fn push_retry_budget_spans_a_restart_window_inside_max_deliver() {
-        let consumer = push_consumer_config(64, 50);
-        let backoff = consumer
-            .retry_backoff
-            .expect("push consumer retries with backoff");
-        let max_deliver = EffectiveNatsConsumer.max_deliver();
-        println!(
-            "push retries {} over {:?}, max_deliver {max_deliver}",
-            consumer.max_retries,
-            backoff.total_for(consumer.max_retries)
-        );
-        assert_eq!(consumer.max_retries, PUSH_DELIVERY_MAX_RETRIES);
-        // 首投 + max_retries 次重投 ≤ max_deliver。
-        assert!(i64::from(consumer.max_retries) < max_deliver);
-        // W6-S2：core 从 stop 到重新 healthy 约 16 s（停机 5.3 s、间隔 5 s、启动 11 s）；
-        // 重试窗口至少留出它的数倍。
-        assert!(backoff.total_for(consumer.max_retries) >= Duration::from_secs(120));
-        assert!(backoff.delay_for(0) > Duration::ZERO);
-        assert!(backoff.delay_for(u32::MAX) <= Duration::from_secs(15));
-        assert!(consumer.ordered);
-        assert!(consumer.enable_dlq);
-    }
-}
-
 /// 按配置的 MQ 后端建死信发布器。
 async fn build_dlq_publisher(config: &PushWorkerConfig) -> Result<DlqPublisher> {
     let producer: Arc<dyn flare_im_server_runtime::mq::producer::Producer> =
@@ -465,4 +389,718 @@ async fn build_dlq_publisher(config: &PushWorkerConfig) -> Result<DlqPublisher> 
         producer,
         config.push_dlq_topic.clone(),
     ))
+}
+
+mod mobile_credentials {
+    //! Explicit private per-application credential mount. No default project/topic,
+    //! environment credential fallback or remote secret fetch. A separate leased
+    //! file adapter supports generic authorities without Core business dependencies.
+    mod leased {
+        use super::*;
+        use crate::domain::ports::OfflinePushExecutor;
+        use flare_im_core_contracts::Ctx;
+        use flare_im_core_contracts::domain::push_task::PushTask;
+        use sha2::{Digest, Sha256};
+        use std::{
+            path::PathBuf,
+            time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+        };
+        struct Cached {
+            checked: Instant,
+            expires: i64,
+            digest: [u8; 32],
+            delivery: Arc<ApplicationDelivery>,
+        }
+        /// One bounded cache per worker, not per tenant/user/device. Refresh uses
+        /// try_lock: no unbounded queue when the private authority fails.
+        pub struct LeasedApplications {
+            path: PathBuf,
+            allowed: Vec<OfflineDeliveryBackend>,
+            tokens: Arc<dyn DeviceTokenRepository>,
+            /// Survives every rebuild: governance and the digest hold are not per lease.
+            runtime: Arc<DeliveryRuntime>,
+            ttl_ms: u64,
+            request_ms: u64,
+            cache: tokio::sync::Mutex<Option<Cached>>,
+        }
+        fn unavailable() -> FlareError {
+            FlareError::localized(
+                ErrorCode::ServiceUnavailable,
+                "leased push configuration unavailable",
+            )
+        }
+        fn now_ms() -> Result<i64, FlareError> {
+            i64::try_from(
+                SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map_err(|_| unavailable())?
+                    .as_millis(),
+            )
+            .map_err(|_| unavailable())
+        }
+        impl LeasedApplications {
+            pub fn new(
+                path: PathBuf,
+                allowed: Vec<OfflineDeliveryBackend>,
+                tokens: Arc<dyn DeviceTokenRepository>,
+                runtime: Arc<DeliveryRuntime>,
+                ttl_ms: u64,
+                request_ms: u64,
+            ) -> Self {
+                Self {
+                    path,
+                    allowed,
+                    tokens,
+                    runtime,
+                    ttl_ms,
+                    request_ms,
+                    cache: tokio::sync::Mutex::new(None),
+                }
+            }
+            async fn current(&self) -> Result<Arc<ApplicationDelivery>, FlareError> {
+                let now = now_ms()?;
+                let mut cache = self.cache.try_lock().map_err(|_| unavailable())?;
+                if let Some(c) = cache
+                    .as_ref()
+                    .filter(|c| c.checked.elapsed() < Duration::from_secs(1) && c.expires > now)
+                {
+                    return Ok(c.delivery.clone());
+                }
+                let path = self.path.clone();
+                let doc = tokio::time::timeout(
+                    Duration::from_secs(2),
+                    tokio::task::spawn_blocking(move || read(&path)),
+                )
+                .await
+                .map_err(|_| unavailable())?
+                .map_err(|_| unavailable())?
+                .map_err(|_| unavailable())?;
+                let expires = doc.valid_until_ms.ok_or_else(unavailable)?;
+                let now = now_ms()?;
+                if expires <= now || expires > now.saturating_add(30_000) {
+                    return Err(unavailable());
+                }
+                // Exclude heartbeat lease from identity: retain vendor OAuth caches.
+                let bytes = serde_json::to_vec(&doc.applications).map_err(|_| unavailable())?;
+                let digest: [u8; 32] = Sha256::digest(&bytes).into();
+                if let Some(c) = cache.as_mut().filter(|c| c.digest == digest) {
+                    c.expires = expires;
+                    c.checked = Instant::now();
+                    return Ok(c.delivery.clone());
+                }
+                let delivery = Arc::new(assemble(
+                    doc,
+                    &self.allowed,
+                    self.tokens.clone(),
+                    self.runtime.clone(),
+                    self.ttl_ms,
+                    self.request_ms,
+                )?);
+                *cache = Some(Cached {
+                    checked: Instant::now(),
+                    expires,
+                    digest,
+                    delivery: delivery.clone(),
+                });
+                Ok(delivery)
+            }
+        }
+        #[async_trait::async_trait]
+        impl OfflinePushExecutor for LeasedApplications {
+            async fn deliver(&self, ctx: &Ctx, envelope: &PushTask) -> Result<(), FlareError> {
+                if ctx.tenant_id() != Some(envelope.tenant_id.as_str()) {
+                    return Err(FlareError::localized(
+                        ErrorCode::PermissionDenied,
+                        "push application context mismatch",
+                    ));
+                }
+                // The device's bindings are listed once per task. A target device without a binding
+                // needs no credentials: skip the lease read.
+                let registered = self
+                    .tokens
+                    .list_device_tokens(
+                        ctx,
+                        &envelope.tenant_id,
+                        &envelope.user_id,
+                        &envelope.device_id,
+                    )
+                    .await?;
+                if registered.is_empty() {
+                    return Ok(());
+                }
+                self.current()
+                    .await?
+                    .deliver_listed(ctx, envelope, registered)
+                    .await
+            }
+        }
+        #[cfg(test)]
+        mod tests {
+            use super::*;
+            fn write(path: &std::path::Path, secret: &str, expires: i64) {
+                let value = serde_json::json!({"schema":"flare.mobile-push-applications/v2","valid_until_ms":expires,"applications":[{"app_id":"t1","getui":{"app_id":"vendor-a","app_key":"key","master_secret":secret}}]});
+                std::fs::write(path, serde_json::to_vec(&value).unwrap()).unwrap();
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).unwrap();
+                }
+            }
+            fn path() -> PathBuf {
+                std::env::temp_dir()
+                    .canonicalize()
+                    .unwrap()
+                    .join(format!("flare-leased-push-{}", uuid::Uuid::new_v4()))
+            }
+            fn executor(path: PathBuf) -> LeasedApplications {
+                LeasedApplications::new(
+                    path,
+                    vec![OfflineDeliveryBackend::Getui],
+                    Arc::new(crate::infrastructure::adapters::push_test_support::Tokens::default()),
+                    DeliveryRuntime::for_tests(),
+                    60_000,
+                    5_000,
+                )
+            }
+            async fn refresh(e: &LeasedApplications) {
+                if let Some(c) = e.cache.lock().await.as_mut() {
+                    c.checked = Instant::now() - Duration::from_secs(2);
+                }
+            }
+            #[tokio::test]
+            async fn hot_rotation_preserves_same_credentials_cache_and_expires_closed() {
+                let path = path();
+                write(&path, "secret-one", now_ms().unwrap() + 20_000);
+                let e = executor(path.clone());
+                let first = e.current().await.unwrap();
+                write(&path, "secret-one", now_ms().unwrap() + 25_000);
+                refresh(&e).await;
+                assert!(Arc::ptr_eq(&first, &e.current().await.unwrap()));
+                write(&path, "secret-two", now_ms().unwrap() + 25_000);
+                refresh(&e).await;
+                assert!(!Arc::ptr_eq(&first, &e.current().await.unwrap()));
+                write(&path, "secret-two", now_ms().unwrap() - 1);
+                refresh(&e).await;
+                assert!(e.current().await.is_err());
+                std::fs::remove_file(&path).unwrap();
+                assert!(e.current().await.is_err());
+            }
+            #[tokio::test]
+            async fn lease_and_private_file_are_required_and_no_stale_or_cross_app_fallback() {
+                let path = path();
+                let e = executor(path.clone());
+                assert!(e.current().await.is_err());
+                write(&path, "secret", now_ms().unwrap() + 90_000);
+                assert!(e.current().await.is_err());
+                std::fs::write(
+                    &path,
+                    br#"{"schema":"flare.mobile-push-applications/v2","applications":[]}"#,
+                )
+                .unwrap();
+                assert!(e.current().await.is_err());
+                write(&path, "secret", now_ms().unwrap() + 20_000);
+                let current = e.current().await.unwrap();
+                assert!(current.applications.contains_key("t1"));
+                assert!(!current.applications.contains_key("another-app"));
+                let held = e.cache.lock().await;
+                assert!(e.current().await.is_err());
+                drop(held);
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644))
+                        .unwrap();
+                    refresh(&e).await;
+                    assert!(e.current().await.is_err());
+                }
+                std::fs::remove_file(path).unwrap();
+            }
+            #[tokio::test]
+            async fn explicit_disabled_channel_is_an_intentional_no_send_not_missing_configuration()
+            {
+                let path = path();
+                let value = serde_json::json!({"schema":"flare.mobile-push-applications/v2","valid_until_ms":now_ms().unwrap()+20_000,"applications":[{"app_id":"t1","disabled_providers":["fcm"]}]});
+                std::fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))
+                        .unwrap();
+                }
+                let tokens =
+                    Arc::new(crate::infrastructure::adapters::push_test_support::Tokens::default());
+                tokens.rows.lock().unwrap().push(
+                    crate::infrastructure::adapters::push_test_support::token("device-one"),
+                );
+                let e = LeasedApplications::new(
+                    path.clone(),
+                    vec![OfflineDeliveryBackend::Fcm],
+                    tokens,
+                    DeliveryRuntime::for_tests(),
+                    60_000,
+                    5_000,
+                );
+                let ctx = Arc::new(Ctx::default().with_tenant_id("t1"));
+                let envelope = PushTask {
+                    tenant_id: "t1".into(),
+                    user_id: "u1".into(),
+                    device_id: "device-one".into(),
+                    ..Default::default()
+                };
+                e.deliver(&ctx, &envelope).await.unwrap();
+                std::fs::remove_file(path).unwrap();
+            }
+        }
+    }
+    use crate::{
+        application::handlers::command::{
+            application_delivery::ApplicationDelivery,
+            binding_delivery::{DeliveryRuntime, DeviceBindingsDelivery, DevicePush},
+        },
+        bootstrap::config::OfflineDeliveryBackend,
+        domain::{
+            aggregate::vendor_delivery::Vendor,
+            ports::{BindingDelivery, DeviceTokenRepository},
+        },
+        infrastructure::adapters::{
+            push_apns::{ApnsCredentials, ApnsOfflinePushExecutor},
+            push_fcm::{FcmOfflinePushExecutor, FcmServiceAccount},
+            push_getui::{GetuiAndroidVendor, GetuiClient, GetuiConfig, GetuiOfflinePushExecutor},
+            push_jpush::{JpushCredentials, JpushExecutor},
+            vendor_http,
+        },
+    };
+    use flare_im_server_runtime::{ErrorCode, FlareError};
+    pub use leased::LeasedApplications;
+    use std::{collections::HashMap, fs::File, io::Read, path::Path, sync::Arc};
+    const MAX_BYTES: u64 = 4 * 1024 * 1024;
+    /// 现行的凭据文件格式。v2 起 APNs 凭据列出允许的包名（`topics`），topic 与沙盒按绑定定；
+    /// 个推可带 Android 厂商通道参数（`android_vendor`：华为分类、荣耀重要级、小米单聊与群聊的
+    /// 私信通道和模板、OPPO 旧私信通道与新分类的私信模板和提醒级别、vivo 分类），取值与搭配规则见
+    /// `GetuiAndroidVendor::validate`。
+    const SCHEMA: &str = "flare.mobile-push-applications/v2";
+    /// 不再接受的旧格式：它的 APNs 凭据只有一个 topic 和一个全局的沙盒开关。
+    const SCHEMA_V1: &str = "flare.mobile-push-applications/v1";
+    /// 只读格式名，用来在完整解析之前认出旧格式：旧文件带着 v2 不认识的字段，
+    /// 完整解析只会报一个说不清原因的错误。
+    #[derive(serde::Deserialize)]
+    struct SchemaProbe {
+        schema: String,
+    }
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Document {
+        schema: String,
+        #[serde(default)]
+        valid_until_ms: Option<i64>,
+        applications: Vec<Application>,
+    }
+    #[derive(serde::Deserialize, serde::Serialize)]
+    #[serde(deny_unknown_fields)]
+    struct Application {
+        app_id: String,
+        #[serde(default)]
+        disabled_providers: Vec<String>,
+        fcm: Option<FcmServiceAccount>,
+        apns: Option<ApnsCredentials>,
+        getui: Option<GetuiCredentials>,
+        jpush: Option<JpushCredentials>,
+    }
+    #[derive(serde::Deserialize, serde::Serialize)]
+    #[serde(deny_unknown_fields)]
+    struct GetuiCredentials {
+        app_id: String,
+        app_key: String,
+        master_secret: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        android_vendor: Option<GetuiAndroidVendor>,
+    }
+    fn rejected() -> FlareError {
+        FlareError::localized(
+            ErrorCode::InvalidParameter,
+            "private per-application push credentials rejected",
+        )
+    }
+
+    fn read(path: &Path) -> Result<Document, FlareError> {
+        let before = std::fs::symlink_metadata(path).map_err(|_| rejected())?;
+        if !before.is_file() || before.len() > MAX_BYTES {
+            return Err(rejected());
+        }
+        let file = File::open(path).map_err(|_| rejected())?;
+        let actual = file.metadata().map_err(|_| rejected())?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            if actual.mode() & 0o077 != 0
+                || actual.nlink() != 1
+                || before.dev() != actual.dev()
+                || before.ino() != actual.ino()
+            {
+                return Err(rejected());
+            }
+        }
+        let mut bytes = Vec::new();
+        file.take(MAX_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|_| rejected())?;
+        if bytes.len() as u64 > MAX_BYTES {
+            return Err(rejected());
+        }
+        parse(&bytes)
+    }
+
+    fn parse(bytes: &[u8]) -> Result<Document, FlareError> {
+        let probe: SchemaProbe = serde_json::from_slice(bytes).map_err(|_| rejected())?;
+        if probe.schema == SCHEMA_V1 {
+            return Err(FlareError::localized(
+                ErrorCode::InvalidParameter,
+                "private per-application push credentials use flare.mobile-push-applications/v1, \
+             which is no longer accepted: publish flare.mobile-push-applications/v2, where \
+             apns.topics lists the allowed bundle ids and apns.topic and apns.sandbox are gone \
+             (the APNs environment now comes from each device binding)",
+            ));
+        }
+        if probe.schema != SCHEMA {
+            return Err(rejected());
+        }
+        let doc: Document = serde_json::from_slice(bytes).map_err(|_| rejected())?;
+        if doc.schema != SCHEMA || doc.applications.len() > 1024 {
+            return Err(rejected());
+        }
+        Ok(doc)
+    }
+
+    /// `runtime` outlives the document: a lease rotation rebuilds the vendor adapters of every
+    /// application, not the governance, the digest hold, the trace or the usage meter behind them.
+    pub fn build(
+        path: &Path,
+        allowed: &[OfflineDeliveryBackend],
+        tokens: Arc<dyn DeviceTokenRepository>,
+        runtime: Arc<DeliveryRuntime>,
+        ttl_ms: u64,
+        request_ms: u64,
+    ) -> Result<ApplicationDelivery, FlareError> {
+        let document = read(path)?;
+        assemble(document, allowed, tokens, runtime, ttl_ms, request_ms)
+    }
+    fn assemble(
+        document: Document,
+        allowed: &[OfflineDeliveryBackend],
+        tokens: Arc<dyn DeviceTokenRepository>,
+        runtime: Arc<DeliveryRuntime>,
+        ttl_ms: u64,
+        request_ms: u64,
+    ) -> Result<ApplicationDelivery, FlareError> {
+        let http = vendor_http::client()?;
+        let mut apps = HashMap::new();
+        for app in document.applications {
+            if app.app_id.is_empty()
+                || app.app_id.len() > 128
+                || !app
+                    .app_id
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
+                || apps.contains_key(&app.app_id)
+            {
+                return Err(rejected());
+            }
+            // Usage (`push.attempts`) is counted per attempt by the binding selection, with the
+            // vendor as provider.
+            let mut providers = Vec::<(Vendor, Arc<dyn BindingDelivery>)>::new();
+            let disabled = disabled_vendors(app.disabled_providers)?;
+            if let Some(account) = app.fcm {
+                if !allowed.contains(&OfflineDeliveryBackend::Fcm) {
+                    return Err(rejected());
+                }
+                providers.push((
+                    Vendor::Fcm,
+                    Arc::new(FcmOfflinePushExecutor::new(
+                        account,
+                        http.clone(),
+                        tokens.clone(),
+                    )?),
+                ));
+            }
+            if let Some(account) = app.apns {
+                if !allowed.contains(&OfflineDeliveryBackend::Apns) {
+                    return Err(rejected());
+                }
+                providers.push((
+                    Vendor::Apns,
+                    Arc::new(ApnsOfflinePushExecutor::new(
+                        account,
+                        http.clone(),
+                        tokens.clone(),
+                    )?),
+                ));
+            }
+            if let Some(account) = app.jpush {
+                if !allowed.contains(&OfflineDeliveryBackend::Jpush) {
+                    return Err(rejected());
+                }
+                providers.push((
+                    Vendor::Jpush,
+                    Arc::new(JpushExecutor::new(
+                        account,
+                        http.clone(),
+                        tokens.clone(),
+                        ttl_ms,
+                        request_ms,
+                    )?),
+                ));
+            }
+            if let Some(account) = app.getui {
+                if !allowed.contains(&OfflineDeliveryBackend::Getui) {
+                    return Err(rejected());
+                }
+                providers.push((
+                    Vendor::Getui,
+                    getui_adapter(account, tokens.clone(), ttl_ms, request_ms)?,
+                ));
+            }
+            if (providers.is_empty() && disabled.is_empty())
+                || providers
+                    .iter()
+                    .any(|(vendor, _)| disabled.contains(vendor))
+            {
+                return Err(rejected());
+            }
+            let device: Arc<dyn DeviceBindingsDelivery> = Arc::new(DevicePush::new(
+                app.app_id.clone(),
+                providers,
+                disabled,
+                runtime.clone(),
+            ));
+            apps.insert(app.app_id, device);
+        }
+        Ok(ApplicationDelivery {
+            applications: apps,
+            tokens,
+        })
+    }
+
+    /// `disabled_providers` as vendors; an unknown name or a duplicate rejects the document.
+    fn disabled_vendors(names: Vec<String>) -> Result<Vec<Vendor>, FlareError> {
+        let mut disabled = Vec::new();
+        for p in names {
+            let name = match p.as_str() {
+                "apns" => Vendor::Apns,
+                "fcm" => Vendor::Fcm,
+                "getui" => Vendor::Getui,
+                "jpush" => Vendor::Jpush,
+                _ => return Err(rejected()),
+            };
+            if disabled.contains(&name) {
+                return Err(rejected());
+            }
+            disabled.push(name);
+        }
+        Ok(disabled)
+    }
+
+    fn getui_adapter(
+        account: GetuiCredentials,
+        tokens: Arc<dyn DeviceTokenRepository>,
+        ttl_ms: u64,
+        request_ms: u64,
+    ) -> Result<Arc<dyn BindingDelivery>, FlareError> {
+        let android_vendor = account.android_vendor.unwrap_or_default();
+        android_vendor.validate()?;
+        let cfg = GetuiConfig::new(
+            account.app_id,
+            account.app_key,
+            account.master_secret,
+            None,
+            ttl_ms,
+            request_ms,
+        )?;
+        Ok(Arc::new(GetuiOfflinePushExecutor::new(
+            tokens,
+            Arc::new(GetuiClient::new(cfg)?),
+            ttl_ms,
+            android_vendor,
+        )))
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        #[tokio::test]
+        async fn application_map_rejects_duplicates_and_disallowed_providers() {
+            let make = |ids: &[&str]| -> Document {
+                serde_json::from_value(serde_json::json!({"schema":"flare.mobile-push-applications/v2","applications":ids.iter().map(|app|serde_json::json!({"app_id":app,"getui":{"app_id":"vendor-a","app_key":"private-test-key","master_secret":"private-test-secret"}})).collect::<Vec<_>>()})).unwrap()
+            };
+            let tokens =
+                Arc::new(crate::infrastructure::adapters::push_test_support::Tokens::default());
+            let runtime = DeliveryRuntime::for_tests();
+            let good = assemble(
+                make(&["app-a", "app-b"]),
+                &[OfflineDeliveryBackend::Getui],
+                tokens.clone(),
+                runtime.clone(),
+                60_000,
+                5_000,
+            )
+            .unwrap();
+            assert_eq!(good.applications.len(), 2);
+            assert!(
+                assemble(
+                    make(&["app-a", "app-a"]),
+                    &[OfflineDeliveryBackend::Getui],
+                    tokens.clone(),
+                    runtime.clone(),
+                    60_000,
+                    5_000
+                )
+                .is_err()
+            );
+            assert!(
+                assemble(
+                    make(&["app-a"]),
+                    &[OfflineDeliveryBackend::Fcm],
+                    tokens.clone(),
+                    runtime.clone(),
+                    60_000,
+                    5_000
+                )
+                .is_err()
+            );
+            assert!(
+                assemble(
+                    make(&["app.*"]),
+                    &[OfflineDeliveryBackend::Getui],
+                    tokens,
+                    runtime,
+                    60_000,
+                    5_000
+                )
+                .is_err()
+            );
+        }
+        #[test]
+        fn schema_unknown_fields_and_private_file_permissions_are_checked() {
+            use std::io::Write;
+            #[cfg(unix)]
+            use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+            let dir = std::env::temp_dir()
+                .join(format!("flare-push-credentials-{}", uuid::Uuid::new_v4()));
+            std::fs::create_dir(&dir).unwrap();
+            let path = dir.join("applications.json");
+            let mut options = std::fs::OpenOptions::new();
+            options.write(true).create_new(true);
+            #[cfg(unix)]
+            options.mode(0o600);
+            let mut file = options.open(&path).unwrap();
+            file.write_all(br#"{"schema":"flare.mobile-push-applications/v2","applications":[{"app_id":"app-a","getui":{"app_id":"vendor-a","app_key":"private-test-key","master_secret":"private-test-secret"}}]}"#).unwrap();
+            drop(file);
+            assert!(read(&path).is_ok());
+            #[cfg(unix)]
+            {
+                std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+                let err = read(&path).err().unwrap().to_string();
+                assert!(!err.contains("private-test"));
+                std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+                let link = dir.join("alias");
+                std::os::unix::fs::symlink(&path, &link).unwrap();
+                assert!(read(&link).is_err());
+                std::fs::remove_file(link).unwrap();
+            }
+            assert!(
+                serde_json::from_str::<Document>(
+                    r#"{"schema":"x","applications":[],"unknown":"secret"}"#
+                )
+                .is_err()
+            );
+            std::fs::remove_file(path).unwrap();
+            std::fs::remove_dir(dir).unwrap();
+        }
+
+        /// v1 文件给出说得清的拒绝原因；v2 的 APNs 凭据列出包名，个推可带 Android 厂商参数。
+        #[test]
+        fn v1_is_refused_with_a_reason_and_v2_carries_topics_and_vendor_options() {
+            let v1 = br#"{"schema":"flare.mobile-push-applications/v1","applications":[{"app_id":"app-a","apns":{"team_id":"TEAM000000","key_id":"KEY0000000","private_key_pem":"private-test-key","topic":"com.example.app","sandbox":true}}]}"#;
+            let error = parse(v1).err().unwrap().to_string();
+            assert!(
+                error.contains("flare.mobile-push-applications/v2"),
+                "{error}"
+            );
+            assert!(!error.contains("private-test"), "{error}");
+            assert!(
+                parse(br#"{"schema":"flare.mobile-push-applications/v3","applications":[]}"#)
+                    .is_err()
+            );
+
+            let v2 = serde_json::json!({
+                "schema": "flare.mobile-push-applications/v2",
+                "applications": [{
+                    "app_id": "app-a",
+                    "apns": {
+                        "team_id": "TEAM000000",
+                        "key_id": "KEY0000000",
+                        "private_key_pem": "private-test-key",
+                        "topics": ["com.example.app", "com.example.app.beta"],
+                    },
+                    "getui": {
+                        "app_id": "vendor-a",
+                        "app_key": "private-test-key",
+                        "master_secret": "private-test-secret",
+                        "android_vendor": {
+                            "huawei_category": "IM",
+                            "xiaomi_channel_id": "100001",
+                            "xiaomi_template_id": "xm-direct",
+                            "xiaomi_group_channel_id": "100002",
+                            "xiaomi_group_template_id": "xm-group",
+                            "oppo_private_template_id": "op-im",
+                            "oppo_notify_level": 16,
+                        },
+                    },
+                }],
+            });
+            let document = parse(&serde_json::to_vec(&v2).unwrap()).unwrap();
+            let app = &document.applications[0];
+            assert_eq!(
+                app.apns.as_ref().unwrap().topics,
+                vec!["com.example.app", "com.example.app.beta"]
+            );
+            let vendor = app.getui.as_ref().unwrap().android_vendor.clone().unwrap();
+            assert_eq!(vendor.huawei_category.as_deref(), Some("IM"));
+            assert_eq!(vendor.honor_importance, None);
+            assert_eq!(vendor.xiaomi_group_template_id.as_deref(), Some("xm-group"));
+            assert_eq!(vendor.oppo_notify_level, Some(16));
+            assert!(vendor.validate().is_ok());
+
+            // 厂商参数写错是启动错误，不是悄悄不带：取值不合形状、小米通道缺模板、OPPO 提醒级别不认得。
+            let getui_only = |mutate: &dyn Fn(&mut serde_json::Value)| {
+                let mut bad = v2.clone();
+                bad["applications"][0]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("apns");
+                mutate(&mut bad["applications"][0]["getui"]["android_vendor"]);
+                parse(&serde_json::to_vec(&bad).unwrap()).unwrap()
+            };
+            let good = getui_only(&|_| {});
+            let assembled = |document| {
+                assemble(
+                    document,
+                    &[OfflineDeliveryBackend::Getui],
+                    Arc::new(crate::infrastructure::adapters::push_test_support::Tokens::default()),
+                    DeliveryRuntime::for_tests(),
+                    60_000,
+                    5_000,
+                )
+            };
+            assert!(assembled(good).is_ok());
+            for bad in [
+                getui_only(&|vendor| vendor["vivo_category"] = serde_json::json!("I M")),
+                getui_only(&|vendor| {
+                    vendor.as_object_mut().unwrap().remove("xiaomi_template_id");
+                }),
+                getui_only(&|vendor| vendor["oppo_notify_level"] = serde_json::json!(5)),
+            ] {
+                assert!(assembled(bad).is_err());
+            }
+        }
+    }
 }

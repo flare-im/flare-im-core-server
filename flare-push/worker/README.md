@@ -174,7 +174,7 @@ The strings and the language rule come from the `text` module of `flare-im-notif
 1. Implement `BindingDelivery` under `infrastructure/` (one attempt through one binding; switching, retries and throttling are the binding selection's)
 2. For "envelope → title/body", use `push_display::push_plan` and render the alert with `PushAlert::text(Lang::from_locale(&binding.locale))`, **do not decode it yourself** —
    each channel's judgment of "what to display when a message is recalled / content is not visible / the recipient hides previews" must be consistent; that is the place most prone to leaking content
-3. Add a `Vendor`, an enum branch in `OfflineDeliveryBackend`, the credentials in `mobile_credentials.rs` and the wiring in `wire.rs`
+3. Add a `Vendor`, an enum branch in `OfflineDeliveryBackend`, the credentials in the `mobile_credentials` module of `bootstrap/wire.rs` and the wiring in `wire.rs`
 4. Write the invalidity determination as a standalone pure function and cover it with tests, especially the cases that **should not be determined as invalid**
 
-`fcm_push.rs` and `apns_push.rs` are both templates you can copy directly.
+`infrastructure/adapters/push_fcm.rs` and `infrastructure/adapters/push_apns.rs` are both templates you can copy directly.

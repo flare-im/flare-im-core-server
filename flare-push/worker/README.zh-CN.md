@@ -225,7 +225,7 @@ iOS 通知扩展）可以用本地的会话名与设备语言重新渲染。
 2. 「信封 → 标题/正文」用 `push_display::push_plan` 定计划，再用 `PushAlert::text(Lang::from_locale(&binding.locale))`
    按绑定的语言渲染，**不要自己解码** ——
    各通道对「消息被撤回 / 内容不可见 / 接收者隐藏预览时显示什么」的判断必须一致，那是最容易泄露内容的地方
-3. 加 `Vendor`、`OfflineDeliveryBackend` 的枚举分支、`mobile_credentials.rs` 里的凭据与 `wire.rs` 的接线
+3. 加 `Vendor`、`OfflineDeliveryBackend` 的枚举分支、`bootstrap/wire.rs` 中 `mobile_credentials` 模块里的凭据与 `wire.rs` 的接线
 4. 失效判定单独写成纯函数并覆盖测试，尤其是**不该判定为失效**的那些情况
 
-`fcm_push.rs` 与 `apns_push.rs` 都是可直接照抄的模板。
+`infrastructure/adapters/push_fcm.rs` 与 `infrastructure/adapters/push_apns.rs` 都是可直接照抄的模板。

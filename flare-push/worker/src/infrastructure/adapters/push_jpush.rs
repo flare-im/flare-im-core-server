@@ -8,16 +8,17 @@ use flare_im_server_runtime::{ErrorCode, FlareError};
 use reqwest::StatusCode;
 use serde_json::{Value, json};
 
-use crate::domain::offline_delivery::DeviceTokenRepository;
-use crate::domain::vendor_delivery::vendor_unavailable;
-use crate::domain::vendor_delivery::{
-    BindingDelivery, BindingOutcome, CAPABILITY_SERVICE_EXTENSION, FailureReason, ThrottleScope,
-    Vendor, binding_has_capability, is_alert_disposition, is_apple_platform,
+use crate::domain::aggregate::vendor_delivery::vendor_unavailable;
+use crate::domain::aggregate::vendor_delivery::{
+    BindingOutcome, CAPABILITY_SERVICE_EXTENSION, FailureReason, ThrottleScope, Vendor,
+    binding_has_capability, is_alert_disposition, is_apple_platform,
 };
-use crate::infrastructure::push_display::{
+use crate::domain::ports::BindingDelivery;
+use crate::domain::ports::DeviceTokenRepository;
+use crate::infrastructure::adapters::push_display::{
     ClientText, PushPlan, ValueShape, client_payload, push_plan,
 };
-use crate::infrastructure::vendor_http;
+use crate::infrastructure::adapters::vendor_http;
 
 const ENDPOINT: &str = "https://api.jpush.cn/v3/push";
 const MAX_TTL_MS: u64 = 3 * 24 * 60 * 60 * 1_000;
@@ -253,7 +254,9 @@ fn rejected_response(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::infrastructure::push_test_support::{Tokens, device_task, http_peer, token};
+    use crate::infrastructure::adapters::push_test_support::{
+        Tokens, device_task, http_peer, token,
+    };
     use flare_im_core_contracts::domain::push_task::PushDisposition;
 
     #[test]

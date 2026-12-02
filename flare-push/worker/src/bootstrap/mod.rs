@@ -1,14 +1,12 @@
 pub mod config;
-pub mod consumer_lanes;
-mod mobile_credentials;
 pub mod wire;
 
 use flare_im_core_contracts::service_names::PUSH_WORKER;
 use flare_im_server_runtime::error::Result;
 use tracing::info;
 
-use self::consumer_lanes::LaneBrokerSettings;
 use self::wire::ApplicationContext;
+use crate::interface::consumer::lanes::LaneBrokerSettings;
 
 /// 进程入口：初始化日志后启动服务。
 pub async fn run() -> Result<()> {
@@ -79,7 +77,7 @@ impl ApplicationBootstrap {
             );
         }
 
-        // 每个主题一个消费者，各用自己的消费组与并发（见 `consumer_lanes`）。
+        // 每个主题一个消费者，各用自己的消费组与并发（见 `interface::consumer::lanes`）。
         for lane in context.consumers {
             let settings = LaneBrokerSettings::new(context.config.clone(), &lane.spec);
             let tasks = match context.config.mq_backend.as_str() {

@@ -10,7 +10,7 @@
 //!
 //! 文案的规则：
 //! - 发送端的 `offline_push_info` 与从消息里取的文字（文本、富文本的纯文本、系统消息的展示文案、
-//!   通知的标题正文）都先经 [`push_text`](crate::infrastructure::push_text) 清理与截断，
+//!   通知的标题正文）都先经 [`push_text`](crate::infrastructure::adapters::push_text) 清理与截断，
 //!   清理后为空当作没有；
 //! - 没有可用的正文时按内容类型用占位（`[图片]`），没有标题时用通用标题；
 //! - 点名到接收者时正文前加点名标记，文案自己已经写了就不重复；
@@ -38,10 +38,10 @@ use flare_proto::common::{ContentVisibility, ConversationType, MessageSource};
 use prost::Message as _;
 use serde_json::{Map, Value};
 
-use crate::domain::offline_delivery::task_disposition;
+use crate::domain::aggregate::offline_delivery::task_disposition;
 // E2EE 占位符判定与个推实现共用：内容加密时不能把密文当正文推出去。
-use crate::infrastructure::getui_push::message_has_e2ee_placeholder;
-use crate::infrastructure::push_text::{clean_body, clean_title, fit_body, fit_title};
+use crate::infrastructure::adapters::push_getui::message_has_e2ee_placeholder;
+use crate::infrastructure::adapters::push_text::{clean_body, clean_title, fit_body, fit_title};
 
 /// 合并键要进 HTTP 头部（`apns-collapse-id`），APNs 的上限是 64 字节。
 const COLLAPSE_KEY_MAX_BYTES: usize = 64;
@@ -155,7 +155,7 @@ impl PushAlert {
     }
 }
 
-/// 渲染好的标题与正文，都在 [`push_text`](crate::infrastructure::push_text) 的长度上限内。
+/// 渲染好的标题与正文，都在 [`push_text`](crate::infrastructure::adapters::push_text) 的长度上限内。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AlertText {
     pub title: String,

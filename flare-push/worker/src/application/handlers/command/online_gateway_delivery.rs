@@ -8,14 +8,14 @@ use flare_im_core_contracts::Ctx;
 use flare_im_server_runtime::error::{ErrorCode, FlareError, Result, map_infra_error};
 use flare_proto::common::{Event, Message};
 
-use crate::domain::model::{
+use crate::domain::aggregate::push_routing::{
+    gateway_audience, partition_targets_by_gateway, select_push_targets,
+};
+use crate::domain::aggregate::{
     CapabilityPush, ConversationDelivery, ConversationPayload, DirectPush, EventPush,
     GatewayPushTarget, MessagePush, OnlineDevice,
 };
 use crate::domain::ports::{GatewayDeliveryPort, OnlineDevicePort};
-use crate::domain::push_routing::{
-    gateway_audience, partition_targets_by_gateway, select_push_targets,
-};
 
 const DEFAULT_DEVICE_ROUTE_CACHE_TTL: Duration = Duration::from_secs(5);
 const DEVICE_ROUTE_CACHE_MAX_USERS: usize = 4096;
@@ -323,7 +323,7 @@ fn device_route_cache_ttl() -> Duration {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::model::GatewayAudience;
+    use crate::domain::aggregate::GatewayAudience;
 
     #[test]
     fn capability_packets_expire_at_their_deadline_only() {

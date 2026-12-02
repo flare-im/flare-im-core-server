@@ -15,7 +15,7 @@ use flare_im_server_runtime::error::Result;
 use flare_im_server_runtime::{ErrorCode, flare_err};
 use flare_proto::common::EventEnvelopeDeliveryMode;
 
-use crate::domain::model::{
+use crate::domain::aggregate::{
     CapabilityPush, ConversationDelivery, ConversationPayload, DirectPush, DirectPushKind,
     EnvelopeDelivery, GatewayAudience, PushOptionsBlob,
 };
@@ -147,5 +147,5 @@ impl GatewayDeliveryPort for GatewayRouterDelivery {
 }
 
 #[cfg(test)]
-#[path = "gateway_delivery_tests.rs"]
+#[path = "gateway_delivery_grpc_tests.rs"]
 mod tests;

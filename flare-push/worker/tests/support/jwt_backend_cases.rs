@@ -15,7 +15,7 @@ use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, SignedContextVerifier,
     TokenService,
 };
-use flare_push_worker::infrastructure::vendor_jwt::sign_vendor_jwt;
+use flare_push_worker::infrastructure::adapters::vendor_jwt::sign_vendor_jwt;
 use jsonwebtoken::crypto::aws_lc::DEFAULT_PROVIDER as AWS_LC;
 use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation};
 use serde_json::json;

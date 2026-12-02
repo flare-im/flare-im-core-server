@@ -21,7 +21,7 @@ use super::push_task_convert::{
     decode_capability_push, decode_direct_push, decode_event_push, decode_message_push,
     options_blob,
 };
-use crate::domain::model::{DirectPushKind, MessagePush};
+use crate::domain::aggregate::{DirectPushKind, MessagePush};
 use flare_im_server_runtime::mq::consumer::{
     ConsumerError, Message, MessageHandler, MessageResult,
 };
@@ -31,7 +31,7 @@ use prost::Message as _;
 use tracing::instrument;
 
 use crate::application::GatewayPushExecutor;
-use crate::infrastructure::mq::dlq_publisher::DlqPublisher;
+use crate::infrastructure::adapters::dlq_publisher_mq::DlqPublisher;
 
 const MESSAGE_GROUP_FANOUT_CONCURRENCY: usize = 64;
 const ACK_FANOUT_CONCURRENCY: usize = 64;
@@ -699,16 +699,17 @@ mod tests {
             .await
             .expect_err("nothing listens on the gateway port");
 
-        let online = crate::infrastructure::rpc::OnlineServiceClient::from_channel(
-            tonic::transport::Endpoint::from_shared(closed)
-                .unwrap()
-                .connect_lazy(),
-        );
+        let online =
+            crate::infrastructure::adapters::online_client_grpc::OnlineServiceClient::from_channel(
+                tonic::transport::Endpoint::from_shared(closed)
+                    .unwrap()
+                    .connect_lazy(),
+            );
         let producer = Arc::new(CountingProducer::default());
         let handler = OnlinePushHandler::new(
             Arc::new(GatewayPushExecutor::new(
                 Arc::new(online),
-                Arc::new(crate::infrastructure::rpc::GatewayRouterDelivery::new(
+                Arc::new(crate::infrastructure::adapters::gateway_delivery_grpc::GatewayRouterDelivery::new(
                     router,
                 )),
             )),
@@ -770,8 +771,8 @@ mod tests {
         let unused = tonic::transport::Endpoint::from_static("http://127.0.0.1:9").connect_lazy();
         let handler = OnlinePushHandler::new(
             Arc::new(GatewayPushExecutor::new(
-                Arc::new(crate::infrastructure::rpc::OnlineServiceClient::from_channel(unused)),
-                Arc::new(crate::infrastructure::rpc::GatewayRouterDelivery::new(
+                Arc::new(crate::infrastructure::adapters::online_client_grpc::OnlineServiceClient::from_channel(unused)),
+                Arc::new(crate::infrastructure::adapters::gateway_delivery_grpc::GatewayRouterDelivery::new(
                     flare_im_core_service_kit::gateway::GatewayRouter::new(Default::default()),
                 )),
             )),
@@ -868,7 +869,7 @@ mod redelivery_tests {
 
     use super::tests::{CountingProducer, batch_entry};
     use super::*;
-    use crate::bootstrap::wire::{
+    use crate::interface::consumer::lanes::{
         PUSH_DELIVERY_MAX_RETRIES, push_consumer_config, push_delivery_retry_backoff,
     };
 
@@ -1138,16 +1139,17 @@ mod redelivery_tests {
             static_fallback_endpoint: Some(format!("http://{addr}")),
             ..Default::default()
         });
-        let online = crate::infrastructure::rpc::OnlineServiceClient::from_channel(
-            tonic::transport::Endpoint::from_shared(format!("http://{addr}"))
-                .unwrap()
-                .connect_lazy(),
-        );
+        let online =
+            crate::infrastructure::adapters::online_client_grpc::OnlineServiceClient::from_channel(
+                tonic::transport::Endpoint::from_shared(format!("http://{addr}"))
+                    .unwrap()
+                    .connect_lazy(),
+            );
         let handler_dlq = Arc::new(CountingProducer::default());
         let online_handler = OnlinePushConsumerFactory::create_handler(
             Arc::new(GatewayPushExecutor::new(
                 Arc::new(online),
-                Arc::new(crate::infrastructure::rpc::GatewayRouterDelivery::new(
+                Arc::new(crate::infrastructure::adapters::gateway_delivery_grpc::GatewayRouterDelivery::new(
                     router,
                 )),
             )),

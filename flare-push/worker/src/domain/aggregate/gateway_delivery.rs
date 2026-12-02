@@ -1,7 +1,7 @@
 //! 在线推送交给网关的领域形状。
 //!
 //! 推送选项和客户端协议包（通知、ACK、自定义数据、插件实时包）由生产方编码，worker 不解释，
-//! 在这里是不透明载荷；只在 `infrastructure::rpc::gateway_delivery` 里还原成 wire 请求。
+//! 在这里是不透明载荷；只在 `infrastructure::adapters::gateway_delivery_grpc` 里还原成 wire 请求。
 
 use flare_proto::common::{Event, Message};
 

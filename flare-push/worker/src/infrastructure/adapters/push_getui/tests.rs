@@ -66,8 +66,8 @@ async fn deliver(
     executor: &Arc<GetuiOfflinePushExecutor>,
     task: &PushTask,
 ) -> Result<(), FlareError> {
-    crate::infrastructure::push_test_support::deliver_governed(
-        crate::domain::vendor_delivery::Vendor::Getui,
+    crate::infrastructure::adapters::push_test_support::deliver_governed(
+        crate::domain::aggregate::vendor_delivery::Vendor::Getui,
         executor.clone(),
         executor.tokens.as_ref(),
         task,
@@ -77,7 +77,7 @@ async fn deliver(
 
 #[tokio::test]
 async fn structured_provider_rate_limit_is_retryable_and_non_200_is_not_acceptance() {
-    use crate::infrastructure::push_test_support::http_peer;
+    use crate::infrastructure::adapters::push_test_support::http_peer;
     let (endpoint, peer) = http_peer(vec![
         (401, r#"{"code":10005,"msg":"PRIVATE rate body"}"#.into()),
         (500, r#"{"code":0,"msg":"PRIVATE fake success"}"#.into()),
@@ -118,7 +118,7 @@ async fn structured_provider_rate_limit_is_retryable_and_non_200_is_not_acceptan
 /// the daily total. Both are throttling, not failures: no breaker, no dead letter.
 #[tokio::test]
 async fn auth_frequency_and_daily_quota_are_throttling() {
-    use crate::infrastructure::push_test_support::http_peer;
+    use crate::infrastructure::adapters::push_test_support::http_peer;
     let (endpoint, peer) = http_peer(vec![
         (401, r#"{"code":10003,"msg":"PRIVATE auth body"}"#.into()),
         (403, r#"{"code":30009,"msg":"PRIVATE quota body"}"#.into()),
@@ -280,7 +280,7 @@ fn recording_executor() -> (Arc<GetuiOfflinePushExecutor>, Arc<RecordingPusher>)
 
 #[tokio::test]
 async fn a_task_only_reaches_the_getui_binding_of_its_device() {
-    use crate::infrastructure::push_test_support::alert_payload;
+    use crate::infrastructure::adapters::push_test_support::alert_payload;
     let (executor, pusher) = recording_executor();
     // Another device of the same user: its own task covers it, this one must not.
     let mut other = task(alert_payload());
@@ -298,7 +298,7 @@ async fn a_task_only_reaches_the_getui_binding_of_its_device() {
 
 #[tokio::test]
 async fn tasks_with_nothing_to_show_are_acknowledged_without_calling_getui() {
-    use crate::infrastructure::push_test_support::alert_payload;
+    use crate::infrastructure::adapters::push_test_support::alert_payload;
     let (executor, pusher) = recording_executor();
     for (disposition, badge) in [
         (PushDisposition::BadgeOnly, Some(3)),
@@ -324,7 +324,7 @@ async fn tasks_with_nothing_to_show_are_acknowledged_without_calling_getui() {
 /// channel replaces by collapse id, and the Android vendor notification replaces by notify id.
 #[test]
 fn loud_request_carries_the_client_keys_and_the_override_identifiers() {
-    let mut envelope = task(crate::infrastructure::push_test_support::alert_payload());
+    let mut envelope = task(crate::infrastructure::adapters::push_test_support::alert_payload());
     envelope.collapse_key = COLLAPSE_KEY.to_string();
     envelope.thread_key = COLLAPSE_KEY.to_string();
     envelope.conversation_seq = 42;
@@ -406,7 +406,7 @@ fn uri_decode(value: &str) -> String {
 /// the configured options.
 #[test]
 fn android_vendor_notification_opens_the_app_with_the_payload() {
-    let mut envelope = task(crate::infrastructure::push_test_support::alert_payload());
+    let mut envelope = task(crate::infrastructure::adapters::push_test_support::alert_payload());
     envelope.device_id = "android-1".to_string();
     envelope.collapse_key = COLLAPSE_KEY.to_string();
     envelope.thread_key = COLLAPSE_KEY.to_string();
@@ -546,7 +546,7 @@ async fn a_getui_binding_without_an_app_bundle_is_terminal() {
     ));
     let error = deliver(
         &executor,
-        &task(crate::infrastructure::push_test_support::alert_payload()),
+        &task(crate::infrastructure::adapters::push_test_support::alert_payload()),
     )
     .await
     .unwrap_err();
@@ -660,9 +660,9 @@ fn chat_pushes_use_the_private_message_channels_and_templates_of_their_kind() {
     let long_title = "项".repeat(70);
     let long_body = "正".repeat(250);
     let options_for = |conversation_id: &str, title: &str, text: &str| {
-        let mut envelope = task(crate::infrastructure::push_test_support::push_info_payload(
-            title, text,
-        ));
+        let mut envelope = task(
+            crate::infrastructure::adapters::push_test_support::push_info_payload(title, text),
+        );
         envelope.device_id = "android-1".to_string();
         envelope.conversation_id = conversation_id.to_string();
         let plan = push_plan(&envelope).expect("plan");
@@ -784,10 +784,9 @@ fn xiaomi_template_values_drop_emoji_and_symbols() {
         oppo_private_template_id: Some("op-im".into()),
         ..Default::default()
     };
-    let mut envelope = task(crate::infrastructure::push_test_support::push_info_payload(
-        "小明🌸",
-        "好的👍",
-    ));
+    let mut envelope = task(
+        crate::infrastructure::adapters::push_test_support::push_info_payload("小明🌸", "好的👍"),
+    );
     envelope.conversation_id = "1-conv".into();
     let plan = push_plan(&envelope).expect("plan");
     let request = build_getui_push_request(&envelope, &plan, &android_token(), &vendor, 7_200_000)
@@ -896,7 +895,8 @@ fn xiaomi_gets_a_specific_wording_when_nothing_can_be_shown() {
 #[test]
 fn quiet_and_recall_updates_override_the_same_notification_without_sound() {
     let loud = {
-        let mut envelope = task(crate::infrastructure::push_test_support::alert_payload());
+        let mut envelope =
+            task(crate::infrastructure::adapters::push_test_support::alert_payload());
         envelope.collapse_key = COLLAPSE_KEY.to_string();
         envelope
     };
@@ -951,7 +951,7 @@ fn notify_id_is_a_stable_positive_i32() {
     // each other.
     let body = build_getui_single_cid_body(
         &request_for(&task(
-            crate::infrastructure::push_test_support::alert_payload(),
+            crate::infrastructure::adapters::push_test_support::alert_payload(),
         ))
         .expect("request"),
     );
@@ -1065,7 +1065,7 @@ async fn invalid_getui_target_removes_device_token_and_acks_task() {
         7_200_000,
         GetuiAndroidVendor::default(),
     ));
-    let envelope = task(crate::infrastructure::push_test_support::alert_payload());
+    let envelope = task(crate::infrastructure::adapters::push_test_support::alert_payload());
 
     deliver(&executor, &envelope).await.expect("deliver");
 
@@ -1168,10 +1168,12 @@ fn mention_task(preview: NotificationPreview) -> PushTask {
     PushTask {
         alert_class: AlertClass::Mention,
         preview: preview,
-        ..task(crate::infrastructure::push_test_support::push_info_payload(
-            "小明",
-            "今晚的方案我改好了",
-        ))
+        ..task(
+            crate::infrastructure::adapters::push_test_support::push_info_payload(
+                "小明",
+                "今晚的方案我改好了",
+            ),
+        )
     }
 }
 

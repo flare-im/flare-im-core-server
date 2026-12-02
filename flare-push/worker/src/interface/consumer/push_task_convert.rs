@@ -8,7 +8,7 @@ use flare_im_server_runtime::{ErrorCode, FlareError, flare_err};
 use flare_proto::common::EventEnvelopeDeliveryMode;
 use prost::Message as _;
 
-use crate::domain::model::{
+use crate::domain::aggregate::{
     CapabilityPush, DirectPush, DirectPushKind, EnvelopeDelivery, EventPush, MessagePush,
     PushOptionsBlob,
 };

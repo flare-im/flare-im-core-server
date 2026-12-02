@@ -52,16 +52,17 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use tokio::sync::RwLock;
 
-use crate::domain::offline_delivery::DeviceTokenRepository;
-use crate::domain::vendor_delivery::vendor_unavailable;
-use crate::domain::vendor_delivery::{
-    BindingDelivery, BindingOutcome, CAPABILITY_SERVICE_EXTENSION, FailureReason, ThrottleScope,
+use crate::domain::aggregate::vendor_delivery::vendor_unavailable;
+use crate::domain::aggregate::vendor_delivery::{
+    BindingOutcome, CAPABILITY_SERVICE_EXTENSION, FailureReason, ThrottleScope,
     binding_has_capability, is_alert_disposition,
 };
-use crate::infrastructure::push_display::{
+use crate::domain::ports::BindingDelivery;
+use crate::domain::ports::DeviceTokenRepository;
+use crate::infrastructure::adapters::push_display::{
     AlertText, ClientText, PushPlan, ValueShape, client_payload, push_plan,
 };
-use crate::infrastructure::{vendor_http, vendor_jwt};
+use crate::infrastructure::adapters::{vendor_http, vendor_jwt};
 
 /// 注册表中标识 APNs 通道的 provider 名。
 pub const APNS_PROVIDER: &str = "apns";
@@ -533,8 +534,8 @@ impl BindingDelivery for ApnsOfflinePushExecutor {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::vendor_delivery::Vendor;
-    use crate::infrastructure::push_test_support::{
+    use crate::domain::aggregate::vendor_delivery::Vendor;
+    use crate::infrastructure::adapters::push_test_support::{
         Tokens, deliver_governed, device_task, push_info_payload, token,
     };
     use flare_im_core_contracts::domain::push_task::AlertClass;

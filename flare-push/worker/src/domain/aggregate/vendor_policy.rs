@@ -5,7 +5,7 @@
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-use crate::domain::vendor_delivery::Vendor;
+use crate::domain::aggregate::vendor_delivery::Vendor;
 
 /// Breaker settings of one vendor.
 #[derive(Debug, Clone, Copy, PartialEq)]

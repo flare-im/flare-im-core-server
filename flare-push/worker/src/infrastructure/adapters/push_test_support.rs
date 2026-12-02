@@ -1,5 +1,5 @@
 //! Controlled test peer; not a vendor/phone or final system-stack fixture.
-use crate::domain::DeviceTokenRepository;
+use crate::domain::ports::DeviceTokenRepository;
 use flare_im_core_contracts::domain::push_task::{PushDisposition, PushTask, PushTaskPayloadKind};
 use flare_im_core_contracts::{Ctx, DevicePushToken};
 use flare_im_server_runtime::FlareError;
@@ -120,12 +120,12 @@ impl DeviceTokenRepository for Tokens {
 /// the target device's bindings listed once, then the governed binding selection (one push per
 /// device, fresh governance per call). A device without bindings needs no vendor.
 pub(crate) async fn deliver_governed(
-    vendor: crate::domain::vendor_delivery::Vendor,
-    adapter: std::sync::Arc<dyn crate::domain::vendor_delivery::BindingDelivery>,
+    vendor: crate::domain::aggregate::vendor_delivery::Vendor,
+    adapter: std::sync::Arc<dyn crate::domain::ports::BindingDelivery>,
     tokens: &dyn DeviceTokenRepository,
     task: &PushTask,
 ) -> Result<(), FlareError> {
-    use crate::application::handlers::binding_delivery::{
+    use crate::application::handlers::command::binding_delivery::{
         DeliveryRuntime, DeviceBindingsDelivery, DevicePush,
     };
     let ctx = Ctx::default();

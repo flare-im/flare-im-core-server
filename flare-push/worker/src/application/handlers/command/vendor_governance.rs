@@ -18,9 +18,9 @@ use std::time::{Duration, Instant};
 use sha2::{Digest, Sha256};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
-use crate::application::handlers::vendor_metrics;
-use crate::domain::vendor_delivery::Vendor;
-use crate::domain::vendor_policy::{
+use crate::application::handlers::command::vendor_metrics;
+use crate::domain::aggregate::vendor_delivery::Vendor;
+use crate::domain::aggregate::vendor_policy::{
     BreakerPass, BreakerSignal, BreakerState, CircuitBreaker, TokenBucket, VendorLimits,
 };
 
@@ -325,7 +325,7 @@ impl VendorGovernance {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::vendor_policy::BreakerConfig;
+    use crate::domain::aggregate::vendor_policy::BreakerConfig;
 
     fn tight(_: Vendor) -> VendorLimits {
         VendorLimits {

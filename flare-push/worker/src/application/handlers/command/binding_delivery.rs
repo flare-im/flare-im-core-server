@@ -25,18 +25,21 @@ use flare_im_core_contracts::{Ctx, DevicePushToken};
 use flare_im_core_usage::{PushOutcome, UsageRecorder};
 use flare_im_server_runtime::{ErrorCode, FlareError};
 
-use crate::application::handlers::digest_coalescer::{DigestCoalescer, is_coalesced_task};
-use crate::application::handlers::vendor_governance::{
+use crate::application::handlers::command::digest_coalescer::{DigestCoalescer, is_coalesced_task};
+use crate::application::handlers::command::vendor_governance::{
     Admission, BindingKey, GovernanceTicket, VendorGovernance,
 };
-use crate::application::handlers::vendor_metrics;
-use crate::application::handlers::vendor_trace::{VendorEvent, VendorOutcome, VendorTrace};
-use crate::domain::vendor_delivery::vendor_unavailable;
-use crate::domain::vendor_delivery::{
-    BindingDelivery, BindingOutcome, FailureReason, ThrottleScope, Vendor, order_bindings,
-    receipt_capable, throttled_error,
+use crate::application::handlers::command::vendor_metrics;
+use crate::application::handlers::command::vendor_trace::{
+    VendorEvent, VendorOutcome, VendorTrace,
 };
-use crate::domain::vendor_policy::BreakerSignal;
+use crate::domain::aggregate::vendor_delivery::vendor_unavailable;
+use crate::domain::aggregate::vendor_delivery::{
+    BindingOutcome, FailureReason, ThrottleScope, Vendor, order_bindings, receipt_capable,
+    throttled_error,
+};
+use crate::domain::aggregate::vendor_policy::BreakerSignal;
+use crate::domain::ports::BindingDelivery;
 
 /// One attempt through one binding, the vendor's answer included. A slow vendor costs at most
 /// this before the next binding is tried; the consumer's 30 s deadline still bounds the task.
@@ -66,9 +69,10 @@ impl DeliveryRuntime {
     pub(crate) fn for_tests() -> Arc<Self> {
         let governance = Arc::new(VendorGovernance::with_defaults());
         Arc::new(Self {
-            binding_order: crate::domain::vendor_delivery::DEFAULT_BINDING_ORDER.to_vec(),
+            binding_order: crate::domain::aggregate::vendor_delivery::DEFAULT_BINDING_ORDER
+                .to_vec(),
             coalescer: Arc::new(DigestCoalescer::new(
-                crate::application::handlers::digest_coalescer::CoalescerLimits::default(),
+                crate::application::handlers::command::digest_coalescer::CoalescerLimits::default(),
                 governance.clone(),
                 VendorTrace::disabled(),
             )),
@@ -488,9 +492,9 @@ fn throttle_window(retry_after: Option<Duration>) -> Duration {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::application::handlers::digest_coalescer::CoalescerLimits;
-    use crate::domain::vendor_delivery::CAPABILITY_SERVICE_EXTENSION;
-    use crate::domain::vendor_policy::{BreakerConfig, VendorLimits};
+    use crate::application::handlers::command::digest_coalescer::CoalescerLimits;
+    use crate::domain::aggregate::vendor_delivery::CAPABILITY_SERVICE_EXTENSION;
+    use crate::domain::aggregate::vendor_policy::{BreakerConfig, VendorLimits};
     use flare_im_core_contracts::domain::push_task::PushDisposition;
     use std::sync::Mutex;
 
@@ -563,7 +567,8 @@ mod tests {
     fn runtime(limits: impl Fn(Vendor) -> VendorLimits) -> Arc<DeliveryRuntime> {
         let governance = Arc::new(VendorGovernance::new(limits));
         Arc::new(DeliveryRuntime {
-            binding_order: crate::domain::vendor_delivery::DEFAULT_BINDING_ORDER.to_vec(),
+            binding_order: crate::domain::aggregate::vendor_delivery::DEFAULT_BINDING_ORDER
+                .to_vec(),
             coalescer: Arc::new(DigestCoalescer::new(
                 CoalescerLimits::default(),
                 governance.clone(),
@@ -760,14 +765,14 @@ mod tests {
         // The coalescer's own task is not held again: it is told the vendor is throttled.
         let mut held = task();
         held.headers.insert(
-            crate::application::handlers::digest_coalescer::COALESCED_TASK_HEADER.into(),
+            crate::application::handlers::command::digest_coalescer::COALESCED_TASK_HEADER.into(),
             "1".into(),
         );
         let error = push
             .deliver_bindings(&Ctx::default(), &held, vec![binding("getui")])
             .await
             .unwrap_err();
-        assert!(crate::domain::vendor_delivery::is_throttled_error(&error));
+        assert!(crate::domain::aggregate::vendor_delivery::is_throttled_error(&error));
     }
 
     /// APNs answers 429 about one device token: that device waits (its task is held for a

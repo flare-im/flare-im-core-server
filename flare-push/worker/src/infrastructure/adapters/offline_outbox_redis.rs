@@ -11,7 +11,7 @@ use flare_im_server_runtime::error::{ErrorCode, FlareError};
 use flare_im_server_runtime::flare_err;
 use redis::aio::ConnectionManager;
 
-use crate::domain::offline_delivery::OfflinePushExecutor;
+use crate::domain::ports::OfflinePushExecutor;
 
 pub struct RedisOfflineOutbox {
     conn: ConnectionManager,
