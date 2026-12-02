@@ -7,8 +7,9 @@ mod participants;
 mod read_receipts;
 
 pub use conversations::{
-    ConversationBootstrapQuery, GetConversationDetailQuery, ListConversationsQuery,
-    ListRecentUnreadConversationsQuery, MAX_RECENT_UNREAD_CONVERSATIONS, SearchConversationsQuery,
+    ConversationBootstrapOutput, ConversationBootstrapQuery, GetConversationDetailQuery,
+    ListConversationsQuery, ListRecentUnreadConversationsQuery, MAX_RECENT_UNREAD_CONVERSATIONS,
+    SearchConversationsQuery,
 };
 pub use messages::SyncMessagesQuery;
 pub use notification_settings::{

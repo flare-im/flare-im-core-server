@@ -1,6 +1,6 @@
 //! 设备在线状态命令。
 
-use crate::domain::model::{ConflictResolutionPolicy, DeviceState};
+use crate::domain::{ConflictResolutionPolicy, DeviceState};
 
 /// 更新设备状态命令
 #[derive(Debug, Clone)]

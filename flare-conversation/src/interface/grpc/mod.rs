@@ -67,7 +67,7 @@ where
     (CR, PR, MP): ConversationAdapters<Conversations = CR, Presence = PR, Messages = MP>,
 {
     pub fn new(
-        command_handler: Arc<ConversationCommandHandler<CR, PR, MP>>,
+        command_handler: Arc<ConversationCommandHandler<CR, PR>>,
         query_handler: Arc<ConversationQueryHandler<CR, PR, MP>>,
     ) -> Self {
         Self {

@@ -25,7 +25,7 @@ use crate::application::queries::{
     BatchGetUserNotificationSettingsQuery, ListNotificationSubscribersQuery,
     ListRecentUnreadConversationsQuery,
 };
-use crate::domain::model::{NotificationSubscriberPage, RecentUnreadConversation};
+use crate::domain::{NotificationSubscriberPage, RecentUnreadConversation};
 
 /// 调用者必须是服务身份。与成员读放行内部服务的判定一样看上下文里的 actor，但这里**只**认
 /// 服务：没有身份、用户、管理员一律拒绝。

@@ -14,11 +14,11 @@ use flare_conversation::application::handlers::{
     ConversationCommandHandler, ConversationQueryHandler,
 };
 use flare_conversation::bootstrap::config::ConversationConfig;
-use flare_conversation::domain::model::{
+use flare_conversation::domain::{
     ConflictResolutionPolicy, ConversationDomainConfig, ConversationPolicy,
 };
-use flare_conversation::infrastructure::persistence::PostgresConversationRepository;
-use flare_conversation::infrastructure::persistence::redis_presence::RedisPresenceRepository;
+use flare_conversation::infrastructure::adapters::presence_redis::RedisPresenceRepository;
+use flare_conversation::infrastructure::postgres_write::PostgresConversationRepository;
 use flare_conversation::interface::grpc::ConversationGrpcHandler;
 use flare_grpc_proto::conversation::PurgeConversationHistoryRequest;
 use flare_grpc_proto::conversation::conversation_manage_service_server::ConversationManageService;
@@ -30,15 +30,10 @@ use sqlx::postgres::PgPoolOptions;
 
 /// The production adapters, assembled here as bootstrap does.
 type Adapters = (
-    flare_conversation::infrastructure::persistence::PostgresConversationRepository,
-    flare_conversation::infrastructure::persistence::redis_presence::RedisPresenceRepository,
-    flare_conversation::infrastructure::rpc::StorageReaderClient,
+    flare_conversation::infrastructure::postgres_write::PostgresConversationRepository,
+    flare_conversation::infrastructure::adapters::presence_redis::RedisPresenceRepository,
+    flare_conversation::infrastructure::adapters::storage_reader_grpc::StorageReaderClient,
 );
-type Domain = flare_conversation::domain::service::ConversationDomainService<
-    flare_conversation::infrastructure::persistence::PostgresConversationRepository,
-    flare_conversation::infrastructure::persistence::redis_presence::RedisPresenceRepository,
-    flare_conversation::infrastructure::rpc::StorageReaderClient,
->;
 
 fn test_config() -> Arc<ConversationConfig> {
     Arc::new(ConversationConfig {
@@ -88,15 +83,17 @@ fn handler(verifier: Option<SignedContextVerifier>) -> ConversationGrpcHandler<A
         Arc::new(redis::Client::open("redis://127.0.0.1:9/").unwrap()),
         test_config().presence_prefix.clone(),
     ));
-    let domain: Arc<Domain> = Arc::new(Domain::new(
-        repo.clone(),
-        presence,
-        None,
-        ConversationDomainConfig::default(),
-    ));
     ConversationGrpcHandler::new(
-        Arc::new(ConversationCommandHandler::new(domain.clone())),
-        Arc::new(ConversationQueryHandler::new(repo, None, domain)),
+        Arc::new(ConversationCommandHandler::new(
+            repo.clone(),
+            presence.clone(),
+        )),
+        Arc::new(ConversationQueryHandler::new(
+            repo,
+            presence,
+            None,
+            ConversationDomainConfig::default(),
+        )),
     )
     .with_purge_verifier(verifier)
     .with_trusted_integrations(TrustedIntegrationPrincipals::parse(INTEGRATION))

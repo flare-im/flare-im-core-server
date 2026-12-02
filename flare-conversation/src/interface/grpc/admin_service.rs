@@ -20,8 +20,8 @@ use tonic::{Request, Response, Status};
 
 use super::shared::{domain_to_conversation_detail, participant_domain_to_proto};
 use crate::application::ConversationAdminQueryHandler;
-use crate::domain::model::AdminConversation;
-use crate::domain::repository::ConversationAdminRepository;
+use crate::domain::AdminConversation;
+use crate::domain::read_repo::ConversationAdminRepository;
 
 pub struct ConversationAdminGrpcHandler<R: ConversationAdminRepository + 'static> {
     queries: Arc<ConversationAdminQueryHandler<R>>,
@@ -164,7 +164,7 @@ mod tests {
     use tonic::Code;
 
     use super::*;
-    use crate::domain::model::{
+    use crate::domain::{
         AdminConversationPage, Conversation, ConversationLifecycleState, ConversationParticipant,
         ConversationParticipantsPage, ConversationType, ConversationVisibility,
     };

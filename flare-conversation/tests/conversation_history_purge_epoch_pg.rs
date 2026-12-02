@@ -11,13 +11,12 @@ use std::sync::Mutex;
 
 use chrono::{DateTime, TimeZone, Utc};
 use flare_conversation::bootstrap::config::ConversationConfig;
-use flare_conversation::domain::model::{
-    ConflictResolutionPolicy, ConversationDomainConfig, ConversationHistoryPurge,
-    ConversationPolicy,
+use flare_conversation::domain::{
+    ConflictResolutionPolicy, ConversationHistoryPurge, ConversationPolicy,
 };
-use flare_conversation::infrastructure::persistence::PostgresConversationRepository;
-use flare_conversation::infrastructure::persistence::message_cache::MessageCacheInvalidator;
-use flare_conversation::infrastructure::persistence::redis_presence::RedisPresenceRepository;
+use flare_conversation::infrastructure::adapters::message_cache_redis::MessageCacheInvalidator;
+use flare_conversation::infrastructure::adapters::presence_redis::RedisPresenceRepository;
+use flare_conversation::infrastructure::postgres_write::PostgresConversationRepository;
 use flare_grpc_proto::conversation::PurgeConversationHistoryRequest;
 use flare_im_server_runtime::context::Context;
 use flare_im_server_runtime::error::ErrorCode;
@@ -25,10 +24,9 @@ use prost::Message as _;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 
-type Domain = flare_conversation::domain::service::ConversationDomainService<
-    flare_conversation::infrastructure::persistence::PostgresConversationRepository,
-    flare_conversation::infrastructure::persistence::redis_presence::RedisPresenceRepository,
-    flare_conversation::infrastructure::rpc::StorageReaderClient,
+type Domain = flare_conversation::application::handlers::ConversationCommandHandler<
+    flare_conversation::infrastructure::postgres_write::PostgresConversationRepository,
+    flare_conversation::infrastructure::adapters::presence_redis::RedisPresenceRepository,
 >;
 
 const ENV_DATABASE_URL: &str = "FLARE_CORE_CONVERSATION_TEST_DATABASE_URL";
@@ -94,12 +92,7 @@ fn domain_over(repo: PostgresConversationRepository) -> Domain {
         Arc::new(redis::Client::open("redis://127.0.0.1:9/").unwrap()),
         test_config().presence_prefix.clone(),
     ));
-    Domain::new(
-        Arc::new(repo),
-        presence,
-        None,
-        ConversationDomainConfig::default(),
-    )
+    Domain::new(Arc::new(repo), presence)
 }
 
 /// 参数校验在碰库之前完成：池指向一个不监听的端口，任何一次真实访问都会报连接错误而不是参数错误。

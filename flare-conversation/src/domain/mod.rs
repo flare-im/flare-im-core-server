@@ -1,15 +1,16 @@
 use chrono::{DateTime, TimeZone, Utc};
 use std::collections::HashMap;
 
-mod admin;
-pub use admin::{AdminConversation, AdminConversationPage};
-pub mod notification_settings;
-pub use notification_settings::{
+pub mod aggregate;
+pub mod ports;
+pub mod read_repo;
+pub mod write_repo;
+
+pub use aggregate::notification_settings::{
     MultiDeviceAlertPolicy, NotificationPreview, NotificationSubscriberPage, QuietHours,
     QuietHoursChange, SubscriberCursor, UserNotificationSettings, UserNotificationSettingsPatch,
 };
-pub mod read_receipt;
-pub use read_receipt::{
+pub use aggregate::read_receipt::{
     MemberReadPosition, MessageReadSummaries, MessageReadSummary, MessageReaderPage, ReadCounts,
     ReaderState, ReceiptMessage,
 };
@@ -548,6 +549,23 @@ impl Default for ConversationDomainConfig {
             max_bootstrap_conversations: Some(100),
         }
     }
+}
+
+/// 管理员只读视图：一条会话（`participants` 恒为空）与它当前的有效成员数。租户由接口层从已验证的
+/// Staff 上下文取得，读取不要求调用者是会话成员。
+#[derive(Clone, Debug)]
+pub struct AdminConversation {
+    pub conversation: Conversation,
+    pub member_count: i64,
+}
+
+/// 按 `updated_at` 倒序的一页会话。
+#[derive(Clone, Debug)]
+pub struct AdminConversationPage {
+    pub conversations: Vec<AdminConversation>,
+    /// 不透明游标；`has_more=false` 时为 `None`。
+    pub next_cursor: Option<String>,
+    pub has_more: bool,
 }
 
 #[cfg(test)]

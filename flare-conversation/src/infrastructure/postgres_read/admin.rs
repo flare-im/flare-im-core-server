@@ -22,12 +22,12 @@ use flare_im_server_runtime::error::{
 use sqlx::postgres::PgRow;
 use sqlx::{PgPool, Row};
 
-use crate::domain::model::{
+use crate::domain::read_repo::ConversationAdminRepository;
+use crate::domain::{
     AdminConversation, AdminConversationPage, Conversation, ConversationLifecycleState,
     ConversationParticipant, ConversationParticipantsPage, ConversationType,
     ConversationVisibility,
 };
-use crate::domain::repository::ConversationAdminRepository;
 
 /// 会话列表每页默认条数与上限。
 pub const ADMIN_CONVERSATION_PAGE_DEFAULT: i64 = 50;

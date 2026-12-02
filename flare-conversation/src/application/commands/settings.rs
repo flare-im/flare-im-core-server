@@ -19,7 +19,7 @@ pub struct UpdateConversationUserSettingsCommand {
 #[derive(Debug, Clone)]
 pub struct UpdateUserNotificationSettingsCommand {
     /// 设置勿扰时段（整体替换）。
-    pub quiet_hours: Option<crate::domain::model::QuietHours>,
+    pub quiet_hours: Option<crate::domain::QuietHours>,
     /// 取消勿扰时段；与 `quiet_hours` 互斥。
     pub clear_quiet_hours: bool,
     /// `NotificationPreview` 的线上取值。

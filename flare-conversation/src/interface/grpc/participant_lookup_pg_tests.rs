@@ -16,27 +16,20 @@ use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 
 use crate::application::handlers::{ConversationCommandHandler, ConversationQueryHandler};
-use crate::domain::model::{
-    ConflictResolutionPolicy, ConversationDomainConfig, ConversationPolicy,
-};
-use crate::domain::repository::ConversationRepository;
-use crate::infrastructure::persistence::redis_presence::RedisPresenceRepository;
-use crate::infrastructure::persistence::{
+use crate::domain::read_repo::ConversationReadRepository;
+use crate::domain::{ConflictResolutionPolicy, ConversationDomainConfig, ConversationPolicy};
+use crate::infrastructure::adapters::presence_redis::RedisPresenceRepository;
+use crate::infrastructure::postgres_write::{
     PostgresConversationRepository, PostgresConversationSettings,
 };
 use crate::interface::grpc::ConversationGrpcHandler;
 
 /// The production adapters, assembled here as bootstrap does.
 type Adapters = (
-    crate::infrastructure::persistence::PostgresConversationRepository,
-    crate::infrastructure::persistence::redis_presence::RedisPresenceRepository,
-    crate::infrastructure::rpc::StorageReaderClient,
+    crate::infrastructure::postgres_write::PostgresConversationRepository,
+    crate::infrastructure::adapters::presence_redis::RedisPresenceRepository,
+    crate::infrastructure::adapters::storage_reader_grpc::StorageReaderClient,
 );
-type Domain = crate::domain::service::ConversationDomainService<
-    crate::infrastructure::persistence::PostgresConversationRepository,
-    crate::infrastructure::persistence::redis_presence::RedisPresenceRepository,
-    crate::infrastructure::rpc::StorageReaderClient,
->;
 
 const ENV_DATABASE_URL: &str = "FLARE_CORE_CONVERSATION_TEST_DATABASE_URL";
 
@@ -166,15 +159,17 @@ fn handler(repo: Arc<PostgresConversationRepository>) -> ConversationGrpcHandler
         Arc::new(redis::Client::open("redis://127.0.0.1:9/").unwrap()),
         "test:presence".into(),
     ));
-    let domain = Arc::new(Domain::new(
-        repo.clone(),
-        presence,
-        None,
-        ConversationDomainConfig::default(),
-    ));
     ConversationGrpcHandler::new(
-        Arc::new(ConversationCommandHandler::new(domain.clone())),
-        Arc::new(ConversationQueryHandler::new(repo, None, domain)),
+        Arc::new(ConversationCommandHandler::new(
+            repo.clone(),
+            presence.clone(),
+        )),
+        Arc::new(ConversationQueryHandler::new(
+            repo,
+            presence,
+            None,
+            ConversationDomainConfig::default(),
+        )),
     )
 }
 

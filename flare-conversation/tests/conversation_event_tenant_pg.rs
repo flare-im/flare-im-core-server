@@ -15,12 +15,10 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use flare_conversation::bootstrap::config::ConversationConfig;
-use flare_conversation::domain::model::{
-    ConflictResolutionPolicy, ConversationDomainConfig, ConversationPolicy,
-};
-use flare_conversation::infrastructure::event_consumer::ConversationEventHandler;
-use flare_conversation::infrastructure::persistence::PostgresConversationRepository;
-use flare_conversation::infrastructure::persistence::redis_presence::RedisPresenceRepository;
+use flare_conversation::domain::{ConflictResolutionPolicy, ConversationPolicy};
+use flare_conversation::infrastructure::adapters::presence_redis::RedisPresenceRepository;
+use flare_conversation::infrastructure::postgres_write::PostgresConversationRepository;
+use flare_conversation::interface::consumer::ConversationEventHandler;
 use flare_im_server_runtime::error::ErrorCode;
 use flare_proto::common::{
     CustomEvent, Event, EventType, Message, MqEnvelope, MqPayloadKind, ReadReceiptEvent, event,
@@ -30,10 +28,9 @@ use prost::Message as _;
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{PgPool, Row};
 
-type Domain = flare_conversation::domain::service::ConversationDomainService<
-    flare_conversation::infrastructure::persistence::PostgresConversationRepository,
-    flare_conversation::infrastructure::persistence::redis_presence::RedisPresenceRepository,
-    flare_conversation::infrastructure::rpc::StorageReaderClient,
+type Domain = flare_conversation::application::handlers::ConversationCommandHandler<
+    flare_conversation::infrastructure::postgres_write::PostgresConversationRepository,
+    flare_conversation::infrastructure::adapters::presence_redis::RedisPresenceRepository,
 >;
 
 const ENV_DATABASE_URL: &str = "FLARE_CORE_CONVERSATION_TEST_DATABASE_URL";
@@ -331,7 +328,9 @@ fn conversation_ensure(tenant: Option<&str>, cid: &str) -> Vec<u8> {
     .encode_to_vec()
 }
 
-fn handler(pool: &PgPool) -> ConversationEventHandler {
+fn handler(
+    pool: &PgPool,
+) -> ConversationEventHandler<PostgresConversationRepository, RedisPresenceRepository> {
     let presence = Arc::new(RedisPresenceRepository::new(
         Arc::new(redis::Client::open("redis://127.0.0.1:9/").unwrap()),
         test_config().presence_prefix.clone(),
@@ -342,8 +341,6 @@ fn handler(pool: &PgPool) -> ConversationEventHandler {
             test_config().postgres_settings(),
         )),
         presence,
-        None,
-        ConversationDomainConfig::default(),
     );
     ConversationEventHandler::new(Arc::new(domain))
 }

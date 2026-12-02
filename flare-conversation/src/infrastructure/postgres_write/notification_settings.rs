@@ -1,19 +1,11 @@
-//! 用户级通知设置（`user_notification_settings`）与会话通知订阅者
-//! （`conversation_participants.notify_all`）的 PostgreSQL 实现。
+//! 用户级通知设置（`user_notification_settings`）的 PostgreSQL 写入。
 
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result, map_infra_error};
-use sqlx::Row;
-use sqlx::postgres::PgRow;
 
-use super::{PostgresConversationRepository, required_tenant};
-use crate::domain::model::{
-    MultiDeviceAlertPolicy, NotificationPreview, QuietHours, QuietHoursChange,
-    UserNotificationSettings, UserNotificationSettingsPatch,
-};
-use crate::domain::repository::NotificationSettingsRepository;
-
-const SETTINGS_COLUMNS: &str = "quiet_start_minute, quiet_end_minute, quiet_weekdays, \
-     quiet_allow_mentions, preview, multi_device, settings_version";
+use super::PostgresConversationRepository;
+use crate::domain::write_repo::NotificationSettingsWriteRepository;
+use crate::domain::{QuietHoursChange, UserNotificationSettings, UserNotificationSettingsPatch};
+use crate::infrastructure::mapping::{SETTINGS_COLUMNS, required_tenant, settings_from_row};
 
 /// 写入时各列的新值：`$3` 为真时整体替换勿扰四列（取消时写 NULL 与默认值），否则保留；预览与
 /// 多端策略为 NULL 时保留。插入与按版本更新共用这一段。
@@ -26,32 +18,6 @@ const SETTINGS_ASSIGNMENTS: &str = r#"
     multi_device = COALESCE($9::smallint, s.multi_device),
     settings_version = s.settings_version + 1,
     updated_at = CURRENT_TIMESTAMP"#;
-
-/// 存储行 → 领域值。列上的 CHECK 保证取值在范围内；万一读到范围外的值按默认处理，不让一行坏数据
-/// 拖垮整批推送判定。
-fn settings_from_row(row: &PgRow) -> UserNotificationSettings {
-    let start: Option<i16> = row.get("quiet_start_minute");
-    let end: Option<i16> = row.get("quiet_end_minute");
-    let quiet_hours = match (start, end) {
-        (Some(start), Some(end)) => Some(QuietHours {
-            start_minute: u32::try_from(start).unwrap_or_default(),
-            end_minute: u32::try_from(end).unwrap_or_default(),
-            weekdays: u32::try_from(row.get::<i16, _>("quiet_weekdays")).unwrap_or_default(),
-            allow_mentions: row.get("quiet_allow_mentions"),
-        }),
-        _ => None,
-    };
-    UserNotificationSettings {
-        quiet_hours,
-        preview: NotificationPreview::from_wire(i32::from(row.get::<i16, _>("preview")))
-            .unwrap_or_default(),
-        multi_device: MultiDeviceAlertPolicy::from_wire(i32::from(
-            row.get::<i16, _>("multi_device"),
-        ))
-        .unwrap_or_default(),
-        settings_version: u64::try_from(row.get::<i64, _>("settings_version")).unwrap_or_default(),
-    }
-}
 
 fn smallint(value: u32) -> Result<i16> {
     i16::try_from(value).map_err(|_| {
@@ -91,61 +57,7 @@ fn quiet_columns(change: QuietHoursChange) -> Result<QuietColumns> {
 }
 
 #[async_trait::async_trait]
-impl NotificationSettingsRepository for PostgresConversationRepository {
-    async fn get_user_notification_settings(
-        &self,
-        ctx: &flare_im_server_runtime::context::Context,
-        user_id: &str,
-    ) -> Result<Option<UserNotificationSettings>> {
-        let tenant_id = required_tenant(ctx)?;
-        let row = sqlx::query(&format!(
-            "SELECT {SETTINGS_COLUMNS} FROM user_notification_settings \
-             WHERE tenant_id = $1 AND user_id = $2"
-        ))
-        .bind(tenant_id)
-        .bind(user_id)
-        .fetch_optional(&*self.pool)
-        .await
-        .map_err(|e| {
-            map_infra_error(
-                e,
-                ErrorCode::DatabaseError,
-                "read user notification settings",
-            )
-        })?;
-        Ok(row.as_ref().map(settings_from_row))
-    }
-
-    async fn batch_get_user_notification_settings(
-        &self,
-        ctx: &flare_im_server_runtime::context::Context,
-        user_ids: &[String],
-    ) -> Result<Vec<(String, UserNotificationSettings)>> {
-        let tenant_id = required_tenant(ctx)?;
-        if user_ids.is_empty() {
-            return Ok(Vec::new());
-        }
-        let rows = sqlx::query(&format!(
-            "SELECT user_id, {SETTINGS_COLUMNS} FROM user_notification_settings \
-             WHERE tenant_id = $1 AND user_id = ANY($2)"
-        ))
-        .bind(tenant_id)
-        .bind(user_ids)
-        .fetch_all(&*self.pool)
-        .await
-        .map_err(|e| {
-            map_infra_error(
-                e,
-                ErrorCode::DatabaseError,
-                "batch read user notification settings",
-            )
-        })?;
-        Ok(rows
-            .iter()
-            .map(|row| (row.get::<String, _>("user_id"), settings_from_row(row)))
-            .collect())
-    }
-
+impl NotificationSettingsWriteRepository for PostgresConversationRepository {
     async fn update_user_notification_settings(
         &self,
         ctx: &flare_im_server_runtime::context::Context,
@@ -218,43 +130,5 @@ impl NotificationSettingsRepository for PostgresConversationRepository {
             .build_error());
         };
         Ok(settings_from_row(&row))
-    }
-
-    async fn list_notification_subscribers(
-        &self,
-        ctx: &flare_im_server_runtime::context::Context,
-        conversation_id: &str,
-        after_user_id: Option<&str>,
-        limit: usize,
-    ) -> Result<Vec<String>> {
-        let tenant_id = required_tenant(ctx)?;
-        if limit == 0 {
-            return Ok(Vec::new());
-        }
-        // 部分索引 idx_conversation_participants_notify_all 只收 notify_all 为真的行，按 user_id
-        // 有序；空串小于任何非空的 user_id，第一页也走同一个范围条件。
-        sqlx::query_scalar::<_, String>(
-            r#"
-            SELECT user_id::text
-            FROM conversation_participants
-            WHERE tenant_id = $1
-              AND conversation_id = $2
-              AND notify_all
-              AND user_id > $3
-              AND quit_at IS NULL
-              AND NOT COALESCE(is_deleted, false)
-              AND NOT COALESCE(muted, false)
-              AND NOT mention_only
-            ORDER BY user_id ASC
-            LIMIT $4
-            "#,
-        )
-        .bind(tenant_id)
-        .bind(conversation_id)
-        .bind(after_user_id.unwrap_or(""))
-        .bind(i64::try_from(limit).unwrap_or(i64::MAX))
-        .fetch_all(&*self.pool)
-        .await
-        .map_err(|e| map_infra_error(e, ErrorCode::DatabaseError, "list notification subscribers"))
     }
 }

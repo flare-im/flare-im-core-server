@@ -5,9 +5,9 @@ use super::*;
 pub(super) async fn update_user_settings(
     repo: &PostgresConversationRepository,
     ctx: &flare_im_server_runtime::context::Context,
-    patch: &crate::domain::model::UpdateConversationUserSettingsPatch,
-) -> Result<crate::domain::model::ConversationUserSettings> {
-    use crate::domain::model::ConversationUserSettings;
+    patch: &crate::domain::UpdateConversationUserSettingsPatch,
+) -> Result<crate::domain::ConversationUserSettings> {
+    use crate::domain::ConversationUserSettings;
 
     let tenant_id = required_tenant(ctx)?;
     let user_id = require_user_id(ctx)?;

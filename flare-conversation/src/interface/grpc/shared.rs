@@ -10,7 +10,7 @@ use flare_proto::common::ConversationParticipant as ProtoConversationParticipant
 use flare_proto::common::ConversationSummary as ProtoConversationSummary;
 use prost_types::Timestamp;
 
-use crate::domain::model::{
+use crate::domain::{
     Conversation, ConversationParticipant, ConversationPolicy, ConversationSummary, DevicePresence,
 };
 
@@ -238,7 +238,7 @@ pub fn domain_to_proto_conversation(conversation: Conversation) -> ProtoConversa
 #[cfg(test)]
 mod tests {
     use super::{domain_to_conversation_detail, proto_summary};
-    use crate::domain::model::{
+    use crate::domain::{
         Conversation, ConversationLifecycleState, ConversationParticipant, ConversationSummary,
         ConversationType, ConversationVisibility,
     };

@@ -14,7 +14,7 @@ use crate::application::queries::{
     ConversationBootstrapQuery, FindConversationMembersQuery, GetConversationDetailQuery,
     ListConversationParticipantsQuery, ListConversationsQuery,
 };
-use crate::domain::model::{ConversationParticipant, ParticipantScope};
+use crate::domain::{ConversationParticipant, ParticipantScope};
 
 use super::service_readers::{ReadKind, admit_service_reader};
 

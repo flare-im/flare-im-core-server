@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use crate::domain::model::{
+use crate::domain::{
     ConversationLifecycleState, ConversationParticipant, ConversationType, ConversationVisibility,
 };
 

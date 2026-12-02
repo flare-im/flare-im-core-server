@@ -5,7 +5,7 @@ use super::*;
 #[tokio::test]
 #[ignore = "requires FLARE_CORE_CONVERSATION_TEST_DATABASE_URL pointing at a disposable PostgreSQL"]
 pub(super) async fn lifecycle_archive_converges_through_incremental_bootstrap_and_keeps_history() {
-    use crate::domain::model::{
+    use crate::domain::{
         ConversationLifecycleState, ConversationUpdate, UpdateConversationUserSettingsPatch,
     };
 
@@ -171,7 +171,7 @@ pub(super) async fn member_rows_carry_personal_settings_only_for_their_owner() {
         test_settings(),
     ));
     let set = |muted: bool, pinned: bool, mention_only: bool| {
-        crate::domain::model::UpdateConversationUserSettingsPatch {
+        crate::domain::UpdateConversationUserSettingsPatch {
             conversation_id: group.clone(),
             is_mention_only: Some(mention_only),
             is_pinned: Some(pinned),
@@ -298,18 +298,21 @@ pub(super) async fn member_rows_carry_personal_settings_only_for_their_owner() {
     );
 
     // The list summary's member preview, in Alice's conversation list.
-    let bootstrap =
-        ConversationDomainService::<_, _, crate::infrastructure::rpc::StorageReaderClient>::new(
-            repo.clone(),
-            Arc::new(EmptyPresence),
-            None,
-            ConversationDomainConfig::default(),
-        );
+    let bootstrap = ConversationQueryHandler::<
+        _,
+        _,
+        crate::infrastructure::adapters::storage_reader_grpc::StorageReaderClient,
+    >::new(
+        repo.clone(),
+        Arc::new(EmptyPresence),
+        None,
+        ConversationDomainConfig::default(),
+    );
     // Alice also turns on "all messages" for this group; each summary carries the caller's own
     // mention-only and notify-all flags.
     repo.update_user_settings(
         &user("alice"),
-        &crate::domain::model::UpdateConversationUserSettingsPatch {
+        &crate::domain::UpdateConversationUserSettingsPatch {
             notify_all: Some(true),
             ..set(true, false, false)
         },
@@ -436,7 +439,7 @@ pub(super) async fn adding_an_existing_member_keeps_their_own_settings() {
     let repo = PostgresConversationRepository::new(Arc::new(pool.clone()), test_settings());
     repo.update_user_settings(
         &user("bob"),
-        &crate::domain::model::UpdateConversationUserSettingsPatch {
+        &crate::domain::UpdateConversationUserSettingsPatch {
             conversation_id: group.clone(),
             is_mention_only: Some(true),
             is_pinned: Some(true),
@@ -458,7 +461,7 @@ pub(super) async fn adding_an_existing_member_keeps_their_own_settings() {
     assert!(bobs_version > 0, "the settings update bumps the version");
 
     let participant = |user_id: &str, roles: &[&str], muted: bool, pinned: bool| {
-        crate::domain::model::ConversationParticipant {
+        crate::domain::ConversationParticipant {
             user_id: user_id.into(),
             roles: roles.iter().map(|role| role.to_string()).collect(),
             muted,
@@ -512,10 +515,10 @@ pub(super) async fn adding_an_existing_member_keeps_their_own_settings() {
     let now = chrono::Utc::now();
     repo.create_conversation(
         &orchestrator(),
-        &crate::domain::model::Conversation {
+        &crate::domain::Conversation {
             tenant_id: TENANT.into(),
             conversation_id: group.clone(),
-            conversation_type: crate::domain::model::ConversationType::Group,
+            conversation_type: crate::domain::ConversationType::Group,
             business_type: String::new(),
             channel_id: String::new(),
             display_name: None,
@@ -524,8 +527,8 @@ pub(super) async fn adding_an_existing_member_keeps_their_own_settings() {
                 participant("alice", &["owner"], false, false),
                 participant("bob", &["member"], false, false),
             ],
-            visibility: crate::domain::model::ConversationVisibility::Private,
-            lifecycle_state: crate::domain::model::ConversationLifecycleState::Active,
+            visibility: crate::domain::ConversationVisibility::Private,
+            lifecycle_state: crate::domain::ConversationLifecycleState::Active,
             policy: None,
             created_at: now,
             updated_at: now,
@@ -563,7 +566,7 @@ pub(super) async fn personal_history_cutoff_is_monotonic_and_isolated_from_other
     message(&pool, &group, "old", 2, "bob", 1).await;
     let repo = PostgresConversationRepository::new(Arc::new(pool.clone()), test_settings());
 
-    let clear = |seq| crate::domain::model::UpdateConversationUserSettingsPatch {
+    let clear = |seq| crate::domain::UpdateConversationUserSettingsPatch {
         conversation_id: group.clone(),
         clear_history_through_seq: Some(seq),
         is_mention_only: None,

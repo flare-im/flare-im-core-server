@@ -1,11 +1,10 @@
-//! 私有辅助查询：调用者成员资格核对、成员聚合与未读阈值判定。
+//! 私有辅助查询：调用者成员资格核对与成员聚合。
 //!
-//! 从 postgres_repository.rs 拆出；这些是固有 impl 的私有方法，
-//! 提升 pub(super) 供主文件的 trait impl 调用。
+//! 这些是固有 impl 的私有方法，提升 pub(super) 供读仓储的 trait impl 调用。
 
 use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error, require_user_id};
 
-use crate::domain::model::ConversationParticipant;
+use crate::domain::ConversationParticipant;
 
 use super::{PARTICIPANT_COLUMNS, PostgresConversationRepository, participant_from_row};
 
@@ -78,46 +77,5 @@ impl PostgresConversationRepository {
             .await
             .map_err(|e| map_infra_error(e, ErrorCode::DatabaseError, "find members"))?;
         Ok(rows.iter().map(participant_from_row).collect())
-    }
-
-    /// 会话成员是否超过精确未读阈值(`large_conversation_precise_unread_threshold`):有界计数,
-    /// 最多读「阈值+1」行即停(LIMIT)。不对全群 COUNT(*)(O(成员) 扫描,实测 10 万群病态计划
-    /// 钉核),也不依赖不可靠的 conversations.member_count(实测大群该列为 0)。超阈值的会话不物化
-    /// 每个成员的未读。阈值为 0 时不分大小群。
-    pub(super) async fn above_precise_unread_threshold(
-        &self,
-        tenant_id: &str,
-        conversation_id: &str,
-    ) -> Result<bool> {
-        let precise_unread_threshold = self.settings.large_conversation_precise_unread_threshold;
-        if precise_unread_threshold <= 0 {
-            return Ok(false);
-        }
-        let capped: i64 = sqlx::query_scalar(
-            r#"
-            SELECT COUNT(*)::BIGINT
-            FROM (
-                SELECT 1
-                FROM conversation_participants
-                WHERE tenant_id = $1
-                  AND conversation_id = $2
-                  AND NOT COALESCE(is_deleted, false)
-                LIMIT $3
-            ) capped
-            "#,
-        )
-        .bind(tenant_id)
-        .bind(conversation_id)
-        .bind(i64::from(precise_unread_threshold) + 1)
-        .fetch_one(&*self.pool)
-        .await
-        .map_err(|e| {
-            map_infra_error(
-                e,
-                ErrorCode::DatabaseError,
-                "Failed to probe conversation size",
-            )
-        })?;
-        Ok(capped > i64::from(precise_unread_threshold))
     }
 }

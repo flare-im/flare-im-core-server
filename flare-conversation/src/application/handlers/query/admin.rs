@@ -4,11 +4,11 @@ use std::sync::Arc;
 
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
 
-use crate::domain::model::{
+use crate::domain::read_repo::ConversationAdminRepository;
+use crate::domain::{
     AdminConversation, AdminConversationPage, ConversationParticipantsPage,
     keep_personal_settings_of,
 };
-use crate::domain::repository::ConversationAdminRepository;
 
 pub struct ConversationAdminQueryHandler<R: ConversationAdminRepository> {
     repository: Arc<R>,

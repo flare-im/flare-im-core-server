@@ -164,10 +164,8 @@ impl ApplicationBootstrap {
 /// 把已初始化的 JetStream 消费者纳入 Runtime 管理。
 fn spawn_event_consumers(
     mut runtime: ServiceRuntime,
-    read_receipt_consumer: Option<crate::infrastructure::event_consumer::ReadReceiptEventConsumer>,
-    conversation_ensure_consumer: Option<
-        crate::infrastructure::event_consumer::ConversationEnsureEventConsumer,
-    >,
+    read_receipt_consumer: Option<wire::ProductionReadReceiptConsumer>,
+    conversation_ensure_consumer: Option<wire::ProductionConversationEnsureConsumer>,
 ) -> ServiceRuntime {
     // 将 ReadReceipt JetStream 消费者纳入 Runtime 管理；停机信号到达即退出循环，
     // 不再等运行时的任务停机超时。

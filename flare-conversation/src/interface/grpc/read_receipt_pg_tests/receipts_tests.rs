@@ -258,8 +258,8 @@ pub(super) async fn the_member_limit_bounds_every_read_and_the_cost_stays_flat()
     let url = std::env::var(ENV_DATABASE_URL)
         .unwrap_or_else(|_| panic!("set {ENV_DATABASE_URL} to a disposable PostgreSQL instance"));
     let (admin, pool, schema) = isolated_schema(&url).await;
-    let limit = crate::domain::model::read_receipt::READ_RECEIPT_MEMBER_LIMIT as i64;
-    let batch = crate::domain::model::read_receipt::MAX_READ_SUMMARY_MESSAGES as i64;
+    let limit = crate::domain::aggregate::read_receipt::READ_RECEIPT_MEMBER_LIMIT as i64;
+    let batch = crate::domain::aggregate::read_receipt::MAX_READ_SUMMARY_MESSAGES as i64;
     let repo = Arc::new(PostgresConversationRepository::new(
         Arc::new(pool.clone()),
         test_settings(),

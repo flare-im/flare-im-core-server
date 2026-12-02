@@ -29,7 +29,7 @@ use crate::application::commands::{
     UpdatePresenceCommand,
 };
 use crate::application::queries::SearchConversationsQuery;
-use crate::domain::model::{
+use crate::domain::{
     ConflictResolutionPolicy, ConversationLifecycleState, ConversationType, ConversationVisibility,
     DeviceState,
 };

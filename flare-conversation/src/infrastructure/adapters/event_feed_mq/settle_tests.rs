@@ -3,6 +3,7 @@
 use std::io::Write;
 use std::sync::Mutex as StdMutex;
 
+use flare_im_server_runtime::context::Context;
 use flare_im_server_runtime::mq::consumer::{ConsumerError, ContentType, MessageContext};
 
 use super::*;
@@ -104,8 +105,13 @@ fn undecodable() -> Result<()> {
     Err(ErrorBuilder::new(ErrorCode::DeserializationError, "decode MqEnvelope").build_error())
 }
 
+/// 事件没有可用租户时 `interface::consumer` 的租户解析给出的错误（`MessageFormatError`）。
 fn tenantless() -> Result<()> {
-    resolve_event_tenant(&[("transport x-tenant-id", None)]).map(|_| ())
+    Err(ErrorBuilder::new(
+        ErrorCode::MessageFormatError,
+        "conversation event carries no tenant",
+    )
+    .build_error())
 }
 
 fn ok() -> Result<()> {

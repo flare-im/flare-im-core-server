@@ -1,6 +1,6 @@
 //! 成员管理命令。
 
-use crate::domain::model::ConversationParticipant;
+use crate::domain::ConversationParticipant;
 
 /// 管理参与者命令
 #[derive(Debug, Clone)]

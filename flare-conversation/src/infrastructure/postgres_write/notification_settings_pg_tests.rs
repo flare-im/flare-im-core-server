@@ -13,22 +13,34 @@ use flare_im_server_runtime::error::ErrorCode;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 
-use crate::domain::model::{
+use crate::domain::read_repo::NotificationSettingsReadRepository;
+use crate::domain::write_repo::ConversationWriteRepository;
+use crate::domain::write_repo::NotificationSettingsWriteRepository;
+use crate::domain::{
     ConflictResolutionPolicy, ConversationDomainConfig, ConversationPolicy, MultiDeviceAlertPolicy,
     NotificationPreview, QuietHours, SubscriberCursor, UpdateConversationUserSettingsPatch,
     UserNotificationSettings, UserNotificationSettingsPatch,
 };
-use crate::domain::repository::{ConversationRepository, NotificationSettingsRepository};
-use crate::infrastructure::persistence::redis_presence::RedisPresenceRepository;
-use crate::infrastructure::persistence::{
+use crate::infrastructure::adapters::presence_redis::RedisPresenceRepository;
+use crate::infrastructure::postgres_write::{
     PostgresConversationRepository, PostgresConversationSettings,
 };
 
-type Domain = crate::domain::service::ConversationDomainService<
-    crate::infrastructure::persistence::PostgresConversationRepository,
-    crate::infrastructure::persistence::redis_presence::RedisPresenceRepository,
-    crate::infrastructure::rpc::StorageReaderClient,
+type Commands = crate::application::handlers::ConversationCommandHandler<
+    crate::infrastructure::postgres_write::PostgresConversationRepository,
+    crate::infrastructure::adapters::presence_redis::RedisPresenceRepository,
 >;
+type Queries = crate::application::handlers::ConversationQueryHandler<
+    crate::infrastructure::postgres_write::PostgresConversationRepository,
+    crate::infrastructure::adapters::presence_redis::RedisPresenceRepository,
+    crate::infrastructure::adapters::storage_reader_grpc::StorageReaderClient,
+>;
+
+/// 通知设置的读写两侧：写经命令处理器，读经查询处理器。
+struct Domain {
+    commands: Commands,
+    queries: Queries,
+}
 
 const ENV_DATABASE_URL: &str = "FLARE_CORE_CONVERSATION_TEST_DATABASE_URL";
 
@@ -178,7 +190,10 @@ fn domain(repo: Arc<PostgresConversationRepository>) -> Domain {
         Arc::new(redis::Client::open("redis://127.0.0.1:9/").unwrap()),
         "test:presence".into(),
     ));
-    Domain::new(repo, presence, None, ConversationDomainConfig::default())
+    Domain {
+        commands: Commands::new(repo.clone(), presence.clone()),
+        queries: Queries::new(repo, presence, None, ConversationDomainConfig::default()),
+    }
 }
 
 fn quiet(start: u32, end: u32) -> QuietHours {
@@ -223,6 +238,7 @@ async fn user_notification_settings_are_versioned_partial_writes() {
     );
     assert_eq!(
         domain
+            .queries
             .get_user_notification_settings(&alice, "alice")
             .await
             .unwrap(),
@@ -244,6 +260,7 @@ async fn user_notification_settings_are_versioned_partial_writes() {
 
     // 第一次写入：以默认值为底，版本 1。
     let first = domain
+        .commands
         .update_user_notification_settings(
             &alice,
             "alice",
@@ -345,6 +362,7 @@ async fn a_batch_read_answers_every_user_in_order_with_defaults() {
     assert_eq!(stored[0].0, "bob");
 
     let answered = domain
+        .queries
         .batch_get_user_notification_settings(&service("tenant-a"), &users)
         .await
         .unwrap();
@@ -404,6 +422,7 @@ async fn notify_all_round_trips_through_conversation_settings_into_the_subscribe
     let push = service("tenant-a");
 
     let first = domain
+        .queries
         .list_notification_subscribers(&push, "2G1", &SubscriberCursor::default(), 1000)
         .await
         .unwrap();
@@ -434,18 +453,21 @@ async fn notify_all_round_trips_through_conversation_settings_into_the_subscribe
 
     // 一页一个：令牌接着上一页的最后一个往后取。
     let page = domain
+        .queries
         .list_notification_subscribers(&push, "2G1", &SubscriberCursor::default(), 1)
         .await
         .unwrap();
     assert_eq!(page.user_ids, ["alice"]);
     let token = page.next_page_token.expect("more subscribers");
     let page = domain
+        .queries
         .list_notification_subscribers(&push, "2G1", &SubscriberCursor::parse(&token).unwrap(), 1)
         .await
         .unwrap();
     assert_eq!(page.user_ids, ["carol"]);
     let token = page.next_page_token.expect("more subscribers");
     let page = domain
+        .queries
         .list_notification_subscribers(&push, "2G1", &SubscriberCursor::parse(&token).unwrap(), 1)
         .await
         .unwrap();

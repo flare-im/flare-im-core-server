@@ -27,11 +27,13 @@ use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 
 use crate::application::handlers::{ConversationCommandHandler, ConversationQueryHandler};
-use crate::domain::model::{ConversationDomainConfig, DevicePresence};
-use crate::domain::repository::{ConversationRepository, PresenceRepository, PresenceUpdate};
-use crate::domain::service::ConversationDomainService;
-use crate::infrastructure::persistence::redis_presence::RedisPresenceRepository;
-use crate::infrastructure::persistence::{
+use crate::domain::ports::PresenceRepository;
+use crate::domain::ports::PresenceUpdate;
+use crate::domain::read_repo::ConversationReadRepository;
+use crate::domain::write_repo::ConversationWriteRepository;
+use crate::domain::{ConversationDomainConfig, DevicePresence};
+use crate::infrastructure::adapters::presence_redis::RedisPresenceRepository;
+use crate::infrastructure::postgres_write::{
     PostgresConversationRepository, PostgresConversationSettings,
 };
 use crate::interface::grpc::ConversationGrpcHandler;
@@ -45,23 +47,18 @@ mod recent_unread_tests;
 
 /// The production adapters, assembled here as bootstrap does.
 type Adapters = (
-    crate::infrastructure::persistence::PostgresConversationRepository,
-    crate::infrastructure::persistence::redis_presence::RedisPresenceRepository,
-    crate::infrastructure::rpc::StorageReaderClient,
+    crate::infrastructure::postgres_write::PostgresConversationRepository,
+    crate::infrastructure::adapters::presence_redis::RedisPresenceRepository,
+    crate::infrastructure::adapters::storage_reader_grpc::StorageReaderClient,
 );
-type Domain = crate::domain::service::ConversationDomainService<
-    crate::infrastructure::persistence::PostgresConversationRepository,
-    crate::infrastructure::persistence::redis_presence::RedisPresenceRepository,
-    crate::infrastructure::rpc::StorageReaderClient,
->;
 
 const ENV_DATABASE_URL: &str = "FLARE_CORE_CONVERSATION_TEST_DATABASE_URL";
 const TENANT: &str = "tenant-a";
 
 fn test_settings() -> PostgresConversationSettings {
     PostgresConversationSettings {
-        default_policy: crate::domain::model::ConversationPolicy {
-            conflict_resolution: crate::domain::model::ConflictResolutionPolicy::Coexist,
+        default_policy: crate::domain::ConversationPolicy {
+            conflict_resolution: crate::domain::ConflictResolutionPolicy::Coexist,
             max_devices: 5,
             allow_anonymous: false,
             allow_history_sync: true,
@@ -236,15 +233,17 @@ fn handler(repo: Arc<PostgresConversationRepository>) -> ConversationGrpcHandler
         Arc::new(redis::Client::open("redis://127.0.0.1:9/").unwrap()),
         "test:presence".into(),
     ));
-    let domain = Arc::new(Domain::new(
-        repo.clone(),
-        presence,
-        None,
-        ConversationDomainConfig::default(),
-    ));
     ConversationGrpcHandler::new(
-        Arc::new(ConversationCommandHandler::new(domain.clone())),
-        Arc::new(ConversationQueryHandler::new(repo, None, domain)),
+        Arc::new(ConversationCommandHandler::new(
+            repo.clone(),
+            presence.clone(),
+        )),
+        Arc::new(ConversationQueryHandler::new(
+            repo,
+            presence,
+            None,
+            ConversationDomainConfig::default(),
+        )),
     )
 }
 

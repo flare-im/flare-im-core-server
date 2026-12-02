@@ -238,7 +238,7 @@ pub(super) async fn hiding_a_conversation_is_not_reading_it() {
     repo.manage_participants(
         &system,
         &single,
-        &[crate::domain::model::ConversationParticipant {
+        &[crate::domain::ConversationParticipant {
             user_id: "bob".into(),
             roles: vec![],
             muted: false,

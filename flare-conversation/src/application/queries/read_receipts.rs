@@ -13,7 +13,7 @@ pub struct GetMessageReadSummariesQuery {
 pub struct ListMessageReadersQuery {
     pub conversation_id: String,
     pub server_msg_id: String,
-    pub state: crate::domain::model::ReaderState,
+    pub state: crate::domain::ReaderState,
     pub cursor: String,
     /// 0 取默认页大小；上限 `MAX_READER_PAGE`。
     pub limit: i32,

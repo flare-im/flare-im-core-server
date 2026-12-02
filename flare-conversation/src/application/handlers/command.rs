@@ -11,26 +11,33 @@ use crate::application::commands::{
     UpdateConversationCommand, UpdateConversationUserSettingsCommand, UpdateCursorCommand,
     UpdatePresenceCommand, UpdateUserNotificationSettingsCommand,
 };
-use crate::domain::repository::{
-    ConversationRepository, MessageProvider, NotificationSettingsRepository, PresenceRepository,
-};
-use crate::domain::service::ConversationDomainService;
+use crate::application::policy::settings_owner;
+use crate::domain::ports::PresenceRepository;
+use crate::domain::read_repo::ConversationReadRepository;
+use crate::domain::write_repo::{ConversationWriteRepository, NotificationSettingsWriteRepository};
 
-use super::settings_owner;
+mod lifecycle;
+mod read_state;
 
-/// 会话命令处理器（仓储、在线状态、消息源由 wire 选定具体实现，静态分发）
-pub struct ConversationCommandHandler<CR, PR, MP> {
-    domain_service: Arc<ConversationDomainService<CR, PR, MP>>,
+/// 会话命令处理器（会话仓储、在线状态由 wire 选定具体实现，静态分发）。写仓储之外持读仓储，
+/// 用于写后回读与幂等补成员时的查找。
+pub struct ConversationCommandHandler<CR, PR> {
+    conversation_repo: Arc<CR>,
+    presence_repo: Arc<PR>,
 }
 
-impl<CR, PR, MP> ConversationCommandHandler<CR, PR, MP>
+impl<CR, PR> ConversationCommandHandler<CR, PR>
 where
-    CR: ConversationRepository + NotificationSettingsRepository,
+    CR: ConversationWriteRepository
+        + ConversationReadRepository
+        + NotificationSettingsWriteRepository,
     PR: PresenceRepository,
-    MP: MessageProvider,
 {
-    pub fn new(domain_service: Arc<ConversationDomainService<CR, PR, MP>>) -> Self {
-        Self { domain_service }
+    pub fn new(conversation_repo: Arc<CR>, presence_repo: Arc<PR>) -> Self {
+        Self {
+            conversation_repo,
+            presence_repo,
+        }
     }
 
     /// 处理创建会话命令
@@ -38,7 +45,7 @@ where
         &self,
         ctx: &Context,
         command: CreateConversationCommand,
-    ) -> Result<crate::domain::model::Conversation> {
+    ) -> Result<crate::domain::Conversation> {
         debug!(
             conversation_type = command.conversation_type.as_int(),
             business_type = %command.business_type,
@@ -46,7 +53,6 @@ where
         );
 
         let session = self
-            .domain_service
             .create_conversation(
                 ctx,
                 command.conversation_type,
@@ -74,8 +80,7 @@ where
             "Handling delete session command"
         );
 
-        self.domain_service
-            .delete_conversation(ctx, &command.conversation_id, command.hard_delete)
+        self.delete_conversation(ctx, &command.conversation_id, command.hard_delete)
             .await?;
 
         debug!(conversation_id = %command.conversation_id, "Conversation deleted");
@@ -87,22 +92,21 @@ where
         &self,
         ctx: &Context,
         command: PurgeConversationHistoryCommand,
-    ) -> Result<crate::domain::model::ConversationHistoryPurge> {
+    ) -> Result<crate::domain::ConversationHistoryPurge> {
         debug!(
             conversation_id = %command.conversation_id,
             before_ms = command.before_ms,
             before_epoch = command.before_epoch,
             "Handling purge conversation history command"
         );
-        self.domain_service
-            .purge_history(
-                ctx,
-                &command.conversation_id,
-                command.before_ms,
-                &command.epoch_attribute,
-                command.before_epoch,
-            )
-            .await
+        self.purge_history(
+            ctx,
+            &command.conversation_id,
+            command.before_ms,
+            &command.epoch_attribute,
+            command.before_epoch,
+        )
+        .await
     }
 
     /// Advance the history cutoff through `through_seq` after a verified service operation.
@@ -112,8 +116,7 @@ where
         conversation_id: &str,
         through_seq: u64,
     ) -> Result<u64> {
-        self.domain_service
-            .clear_history_for_everyone(ctx, conversation_id, through_seq)
+        self.clear_history_for_everyone(ctx, conversation_id, through_seq)
             .await
     }
 
@@ -132,7 +135,6 @@ where
         );
 
         let missing = self
-            .domain_service
             .force_conversation_sync(ctx, &command.conversation_ids, command.reason.as_deref())
             .await?;
 
@@ -144,7 +146,7 @@ where
         &self,
         ctx: &Context,
         command: ManageParticipantsCommand,
-    ) -> Result<Vec<crate::domain::model::ConversationParticipant>> {
+    ) -> Result<Vec<crate::domain::ConversationParticipant>> {
         debug!(
             conversation_id = %command.conversation_id,
             to_add = command.to_add.len(),
@@ -153,7 +155,6 @@ where
         );
 
         let participants = self
-            .domain_service
             .manage_participants(
                 ctx,
                 &command.conversation_id,
@@ -182,8 +183,7 @@ where
             "Handling update cursor command"
         );
 
-        self.domain_service
-            .update_cursor(ctx, &command.conversation_id, command.sync_seq)
+        self.update_cursor(ctx, &command.conversation_id, command.sync_seq)
             .await?;
 
         Ok(())
@@ -204,8 +204,7 @@ where
             "Handling mark conversation as read"
         );
 
-        self.domain_service
-            .mark_as_read(ctx, &command.conversation_id, command.read_seq)
+        self.mark_as_read(ctx, &command.conversation_id, command.read_seq)
             .await?;
 
         Ok(())
@@ -215,7 +214,7 @@ where
         &self,
         ctx: &Context,
         command: UpdateConversationUserSettingsCommand,
-    ) -> Result<crate::domain::model::ConversationUserSettings> {
+    ) -> Result<crate::domain::ConversationUserSettings> {
         let user_id = require_user_id(ctx)?;
         debug!(
             user_id = %user_id,
@@ -223,22 +222,21 @@ where
             base_settings_version = command.base_settings_version,
             "Handling update conversation user settings"
         );
-        self.domain_service
-            .update_user_settings(
-                ctx,
-                &crate::domain::model::UpdateConversationUserSettingsPatch {
-                    conversation_id: command.conversation_id,
-                    is_mention_only: command.is_mention_only,
-                    is_pinned: command.is_pinned,
-                    is_muted: command.is_muted,
-                    is_archived: command.is_archived,
-                    draft: command.draft,
-                    base_settings_version: command.base_settings_version,
-                    clear_history_through_seq: command.clear_history_through_seq,
-                    notify_all: command.notify_all,
-                },
-            )
-            .await
+        self.update_user_settings(
+            ctx,
+            &crate::domain::UpdateConversationUserSettingsPatch {
+                conversation_id: command.conversation_id,
+                is_mention_only: command.is_mention_only,
+                is_pinned: command.is_pinned,
+                is_muted: command.is_muted,
+                is_archived: command.is_archived,
+                draft: command.draft,
+                base_settings_version: command.base_settings_version,
+                clear_history_through_seq: command.clear_history_through_seq,
+                notify_all: command.notify_all,
+            },
+        )
+        .await
     }
 
     /// 部分更新调用者本人的用户级通知设置：请求字段先校验成领域补丁（至少改一项、勿扰时段不能
@@ -247,9 +245,9 @@ where
         &self,
         ctx: &Context,
         command: UpdateUserNotificationSettingsCommand,
-    ) -> Result<crate::domain::model::UserNotificationSettings> {
+    ) -> Result<crate::domain::UserNotificationSettings> {
         let user_id = settings_owner(ctx)?;
-        let patch = crate::domain::model::UserNotificationSettingsPatch::from_request(
+        let patch = crate::domain::UserNotificationSettingsPatch::from_request(
             command.quiet_hours,
             command.clear_quiet_hours,
             command.preview,
@@ -261,8 +259,7 @@ where
             base_settings_version = command.base_settings_version,
             "Handling update user notification settings"
         );
-        self.domain_service
-            .update_user_notification_settings(ctx, user_id, &patch)
+        self.update_user_notification_settings(ctx, user_id, &patch)
             .await
     }
 
@@ -281,17 +278,16 @@ where
             "Handling update presence command"
         );
 
-        self.domain_service
-            .update_presence(
-                ctx,
-                &command.device_id,
-                command.device_platform,
-                command.state,
-                command.conflict_resolution,
-                command.notify_conflict,
-                command.conflict_reason,
-            )
-            .await?;
+        self.update_presence(
+            ctx,
+            &command.device_id,
+            command.device_platform,
+            command.state,
+            command.conflict_resolution,
+            command.notify_conflict,
+            command.conflict_reason,
+        )
+        .await?;
 
         Ok(())
     }
@@ -301,14 +297,13 @@ where
         &self,
         ctx: &Context,
         command: UpdateConversationCommand,
-    ) -> Result<crate::domain::model::Conversation> {
+    ) -> Result<crate::domain::Conversation> {
         debug!(
             conversation_id = %command.conversation_id,
             "Handling update conversation command"
         );
 
         let conversation = self
-            .domain_service
             .update_conversation(
                 ctx,
                 &command.conversation_id,

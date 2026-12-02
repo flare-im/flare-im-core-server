@@ -12,20 +12,18 @@ use std::sync::{Arc, Mutex};
 
 use chrono::{TimeZone, Utc};
 use flare_conversation::bootstrap::config::ConversationConfig;
-use flare_conversation::domain::model::{
-    ConflictResolutionPolicy, ConversationDomainConfig, ConversationHistoryPurge,
-    ConversationPolicy,
+use flare_conversation::domain::{
+    ConflictResolutionPolicy, ConversationHistoryPurge, ConversationPolicy,
 };
-use flare_conversation::infrastructure::persistence::PostgresConversationRepository;
-use flare_conversation::infrastructure::persistence::redis_presence::RedisPresenceRepository;
+use flare_conversation::infrastructure::adapters::presence_redis::RedisPresenceRepository;
+use flare_conversation::infrastructure::postgres_write::PostgresConversationRepository;
 use flare_im_server_runtime::context::Context;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 
-type Domain = flare_conversation::domain::service::ConversationDomainService<
-    flare_conversation::infrastructure::persistence::PostgresConversationRepository,
-    flare_conversation::infrastructure::persistence::redis_presence::RedisPresenceRepository,
-    flare_conversation::infrastructure::rpc::StorageReaderClient,
+type Domain = flare_conversation::application::handlers::ConversationCommandHandler<
+    flare_conversation::infrastructure::postgres_write::PostgresConversationRepository,
+    flare_conversation::infrastructure::adapters::presence_redis::RedisPresenceRepository,
 >;
 
 const ENV_DATABASE_URL: &str = "FLARE_CORE_CONVERSATION_TEST_DATABASE_URL";
@@ -188,8 +186,6 @@ async fn purge_summary_reports_epoch_and_time_fallback_counts_at_info() {
             test_config().postgres_settings(),
         )),
         presence,
-        None,
-        ConversationDomainConfig::default(),
     );
     let ctx = Context::with_request_id("purge-log").with_tenant_id("tenant-a");
 

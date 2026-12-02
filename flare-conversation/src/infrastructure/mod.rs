@@ -1,3 +1,4 @@
-pub mod event_consumer;
-pub mod persistence;
-pub mod rpc;
+pub mod adapters;
+pub(crate) mod mapping;
+pub mod postgres_read;
+pub mod postgres_write;

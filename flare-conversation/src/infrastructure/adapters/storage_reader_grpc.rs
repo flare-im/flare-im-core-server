@@ -2,8 +2,8 @@
 //!
 //! 本模块提供基于 tonic 的 RPC 客户端具体实现。
 
-use crate::domain::model::MessageSyncResult;
-use crate::domain::repository::MessageProvider;
+use crate::domain::MessageSyncResult;
+use crate::domain::ports::MessageProvider;
 use flare_grpc_proto::storage::QueryMessagesRequest;
 use flare_grpc_proto::storage::storage_reader_service_client::StorageReaderServiceClient;
 use flare_im_core_service_kit::ServiceClient;

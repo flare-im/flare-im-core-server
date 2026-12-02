@@ -12,15 +12,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use chrono::{DateTime, TimeZone, Utc};
 use flare_conversation::bootstrap::config::ConversationConfig;
-use flare_conversation::domain::model::{
-    ConflictResolutionPolicy, ConversationDomainConfig, ConversationHistoryPurge,
-    ConversationPolicy,
+use flare_conversation::domain::{
+    ConflictResolutionPolicy, ConversationHistoryPurge, ConversationPolicy,
 };
-use flare_conversation::infrastructure::persistence::PostgresConversationRepository;
-use flare_conversation::infrastructure::persistence::message_cache::{
+use flare_conversation::infrastructure::adapters::message_cache_redis::{
     MessageCacheInvalidator, RedisMessageCacheInvalidator,
 };
-use flare_conversation::infrastructure::persistence::redis_presence::RedisPresenceRepository;
+use flare_conversation::infrastructure::adapters::presence_redis::RedisPresenceRepository;
+use flare_conversation::infrastructure::postgres_write::PostgresConversationRepository;
 use flare_grpc_proto::conversation::{
     PurgeConversationHistoryRequest, PurgeConversationHistoryResponse,
 };
@@ -30,10 +29,9 @@ use prost::Message as _;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 
-type Domain = flare_conversation::domain::service::ConversationDomainService<
-    flare_conversation::infrastructure::persistence::PostgresConversationRepository,
-    flare_conversation::infrastructure::persistence::redis_presence::RedisPresenceRepository,
-    flare_conversation::infrastructure::rpc::StorageReaderClient,
+type Domain = flare_conversation::application::handlers::ConversationCommandHandler<
+    flare_conversation::infrastructure::postgres_write::PostgresConversationRepository,
+    flare_conversation::infrastructure::adapters::presence_redis::RedisPresenceRepository,
 >;
 
 const ENV_DATABASE_URL: &str = "FLARE_CORE_CONVERSATION_TEST_DATABASE_URL";
@@ -256,12 +254,7 @@ fn domain_over(repo: PostgresConversationRepository) -> Domain {
         Arc::new(redis::Client::open("redis://127.0.0.1:9/").unwrap()),
         test_config().presence_prefix.clone(),
     ));
-    Domain::new(
-        Arc::new(repo),
-        presence,
-        None,
-        ConversationDomainConfig::default(),
-    )
+    Domain::new(Arc::new(repo), presence)
 }
 
 #[tokio::test]

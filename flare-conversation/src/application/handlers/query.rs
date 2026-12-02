@@ -5,42 +5,51 @@ use flare_im_server_runtime::context::Context;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result, require_user_id};
 use tracing::debug;
 
+use crate::application::policy::settings_owner;
+use crate::application::queries::ConversationBootstrapOutput;
 use crate::application::queries::{
     ConversationBootstrapQuery, GetConversationDetailQuery, ListConversationsQuery,
     SearchConversationsQuery, SyncMessagesQuery,
 };
-use crate::domain::repository::{
-    ConversationRepository, ConversationRosterOwnerRepository, MessageProvider,
-    NotificationSettingsRepository, PresenceRepository,
+use crate::domain::ConversationDomainConfig;
+use crate::domain::ports::{MessageProvider, PresenceRepository};
+use crate::domain::read_repo::{
+    ConversationReadRepository, ConversationRosterOwnerRepository,
+    NotificationSettingsReadRepository,
 };
-use crate::domain::service::ConversationDomainService;
-use crate::domain::service::conversation_domain_service::ConversationBootstrapOutput;
-
-use super::settings_owner;
 
 mod admin;
+mod conversations;
+mod members;
 
 pub use admin::ConversationAdminQueryHandler;
-/// 会话查询处理器
+/// 会话查询处理器：只持读仓储与只读用到的端口（在线设备列表、消息源）。
 pub struct ConversationQueryHandler<CR, PR, MP> {
     conversation_repo: Arc<CR>,
-    domain_service: Arc<ConversationDomainService<CR, PR, MP>>,
+    presence_repo: Arc<PR>,
+    message_provider: Option<Arc<MP>>,
+    config: ConversationDomainConfig,
 }
 
 impl<CR, PR, MP> ConversationQueryHandler<CR, PR, MP>
 where
-    CR: ConversationRepository + NotificationSettingsRepository + ConversationRosterOwnerRepository,
+    CR: ConversationReadRepository
+        + NotificationSettingsReadRepository
+        + ConversationRosterOwnerRepository,
     PR: PresenceRepository,
     MP: MessageProvider,
 {
     pub fn new(
         conversation_repo: Arc<CR>,
-        _message_provider: Option<Arc<MP>>,
-        domain_service: Arc<ConversationDomainService<CR, PR, MP>>,
+        presence_repo: Arc<PR>,
+        message_provider: Option<Arc<MP>>,
+        config: ConversationDomainConfig,
     ) -> Self {
         Self {
             conversation_repo,
-            domain_service,
+            presence_repo,
+            message_provider,
+            config,
         }
     }
 
@@ -67,7 +76,7 @@ where
         ctx: &Context,
         query: ListConversationsQuery,
     ) -> Result<(
-        Vec<crate::domain::model::ConversationSummary>,
+        Vec<crate::domain::ConversationSummary>,
         Option<String>,
         bool,
     )> {
@@ -81,7 +90,6 @@ where
         );
 
         let result = self
-            .domain_service
             .list_conversations(ctx, query.cursor.as_deref(), query.limit)
             .await?;
 
@@ -93,7 +101,7 @@ where
         &self,
         ctx: &Context,
         query: GetConversationDetailQuery,
-    ) -> Result<crate::domain::model::Conversation> {
+    ) -> Result<crate::domain::Conversation> {
         let user_id = require_user_id(ctx)?;
         if query.conversation_id.trim().is_empty() {
             return Err(ErrorBuilder::new(
@@ -104,7 +112,6 @@ where
         }
 
         let Some(conv) = self
-            .domain_service
             .get_conversation(ctx, query.conversation_id.trim())
             .await?
         else {
@@ -129,7 +136,7 @@ where
         &self,
         ctx: &Context,
         query: crate::application::queries::ListConversationParticipantsQuery,
-    ) -> Result<crate::domain::model::ConversationParticipantsPage> {
+    ) -> Result<crate::domain::ConversationParticipantsPage> {
         if query.conversation_id.trim().is_empty() {
             return Err(ErrorBuilder::new(
                 ErrorCode::InvalidParameter,
@@ -138,17 +145,16 @@ where
             .build_error());
         }
 
-        self.domain_service
-            .list_conversation_participants(
-                ctx,
-                query.conversation_id.trim(),
-                query.cursor.as_deref(),
-                query.limit,
-                query.include_removed,
-                query.skip_metadata,
-                query.scope,
-            )
-            .await
+        self.list_conversation_participants(
+            ctx,
+            query.conversation_id.trim(),
+            query.cursor.as_deref(),
+            query.limit,
+            query.include_removed,
+            query.skip_metadata,
+            query.scope,
+        )
+        .await
     }
 
     /// 处理按 id 查成员（未退出；隐藏了会话的也算）：id 须非空、互不相同、不超过
@@ -158,10 +164,9 @@ where
         &self,
         ctx: &Context,
         query: crate::application::queries::FindConversationMembersQuery,
-    ) -> Result<Vec<crate::domain::model::ConversationParticipant>> {
+    ) -> Result<Vec<crate::domain::ConversationParticipant>> {
         let conversation_id = valid_lookup(&query)?;
-        self.domain_service
-            .find_conversation_members(ctx, conversation_id, &query.user_ids)
+        self.find_conversation_members(ctx, conversation_id, &query.user_ids)
             .await
     }
 
@@ -173,10 +178,9 @@ where
         &self,
         ctx: &Context,
         query: crate::application::queries::ListRecentUnreadConversationsQuery,
-    ) -> Result<Vec<crate::domain::model::RecentUnreadConversation>> {
+    ) -> Result<Vec<crate::domain::RecentUnreadConversation>> {
         let (user_id, since, limit) = valid_recent_unread_query(&query)?;
-        self.domain_service
-            .list_recent_unread_conversations(ctx, user_id, since, limit)
+        self.list_recent_unread_conversations(ctx, user_id, since, limit)
             .await
     }
 
@@ -184,50 +188,46 @@ where
     pub async fn handle_get_user_notification_settings(
         &self,
         ctx: &Context,
-    ) -> Result<crate::domain::model::UserNotificationSettings> {
+    ) -> Result<crate::domain::UserNotificationSettings> {
         let user_id = settings_owner(ctx)?;
-        self.domain_service
-            .get_user_notification_settings(ctx, user_id)
-            .await
+        self.get_user_notification_settings(ctx, user_id).await
     }
 
     /// 一批用户的用户级通知设置（服务身份按用户读，身份由接口层核对）：用户非空、不带首尾空白、
     /// 互不相同，1 到
-    /// [`MAX_NOTIFICATION_SETTINGS_BATCH`](crate::domain::model::notification_settings::MAX_NOTIFICATION_SETTINGS_BATCH)
+    /// [`MAX_NOTIFICATION_SETTINGS_BATCH`](crate::domain::aggregate::notification_settings::MAX_NOTIFICATION_SETTINGS_BATCH)
     /// 个。结果与请求一一对应，没设置过的用户是默认值。
     pub async fn handle_batch_get_user_notification_settings(
         &self,
         ctx: &Context,
         query: crate::application::queries::BatchGetUserNotificationSettingsQuery,
-    ) -> Result<Vec<(String, crate::domain::model::UserNotificationSettings)>> {
+    ) -> Result<Vec<(String, crate::domain::UserNotificationSettings)>> {
         valid_settings_batch(&query.user_ids)?;
-        self.domain_service
-            .batch_get_user_notification_settings(ctx, &query.user_ids)
+        self.batch_get_user_notification_settings(ctx, &query.user_ids)
             .await
     }
 
     /// 会话里开启了「全部消息通知」的成员的一页（服务身份读，身份由接口层核对）：会话 ID 非空且
     /// 不带首尾空白；页令牌是上一页回的；页大小 0 或超过上限时取上限；整个列表封顶
-    /// [`MAX_NOTIFICATION_SUBSCRIBERS`](crate::domain::model::notification_settings::MAX_NOTIFICATION_SUBSCRIBERS)。
+    /// [`MAX_NOTIFICATION_SUBSCRIBERS`](crate::domain::aggregate::notification_settings::MAX_NOTIFICATION_SUBSCRIBERS)。
     pub async fn handle_list_notification_subscribers(
         &self,
         ctx: &Context,
         query: crate::application::queries::ListNotificationSubscribersQuery,
-    ) -> Result<crate::domain::model::NotificationSubscriberPage> {
+    ) -> Result<crate::domain::NotificationSubscriberPage> {
         let (cursor, page_size) = valid_subscriber_query(&query)?;
-        self.domain_service
-            .list_notification_subscribers(ctx, &query.conversation_id, &cursor, page_size)
+        self.list_notification_subscribers(ctx, &query.conversation_id, &cursor, page_size)
             .await
     }
 
     /// 处理已读摘要查询：会话 ID 非空；消息 ID 非空、互不相同、不超过
-    /// [`MAX_READ_SUMMARY_MESSAGES`](crate::domain::model::read_receipt::MAX_READ_SUMMARY_MESSAGES)。
+    /// [`MAX_READ_SUMMARY_MESSAGES`](crate::domain::aggregate::read_receipt::MAX_READ_SUMMARY_MESSAGES)。
     pub async fn handle_get_message_read_summaries(
         &self,
         ctx: &Context,
         query: crate::application::queries::GetMessageReadSummariesQuery,
-    ) -> Result<crate::domain::model::MessageReadSummaries> {
-        use crate::domain::model::read_receipt::MAX_READ_SUMMARY_MESSAGES;
+    ) -> Result<crate::domain::MessageReadSummaries> {
+        use crate::domain::aggregate::read_receipt::MAX_READ_SUMMARY_MESSAGES;
         let conversation_id = query.conversation_id.trim();
         let distinct = query
             .server_msg_ids
@@ -246,8 +246,7 @@ where
             )
             .build_error());
         }
-        self.domain_service
-            .message_read_summaries(ctx, conversation_id, &query.server_msg_ids)
+        self.message_read_summaries(ctx, conversation_id, &query.server_msg_ids)
             .await
     }
 
@@ -256,8 +255,8 @@ where
         &self,
         ctx: &Context,
         query: crate::application::queries::ListMessageReadersQuery,
-    ) -> Result<crate::domain::model::MessageReaderPage> {
-        use crate::domain::model::read_receipt::{DEFAULT_READER_PAGE, MAX_READER_PAGE};
+    ) -> Result<crate::domain::MessageReaderPage> {
+        use crate::domain::aggregate::read_receipt::{DEFAULT_READER_PAGE, MAX_READER_PAGE};
         let conversation_id = query.conversation_id.trim();
         let server_msg_id = query.server_msg_id.trim();
         let limit = match usize::try_from(query.limit) {
@@ -274,16 +273,15 @@ where
             )
             .build_error());
         };
-        self.domain_service
-            .message_readers(
-                ctx,
-                conversation_id,
-                server_msg_id,
-                query.state,
-                query.cursor.trim(),
-                limit,
-            )
-            .await
+        self.message_readers(
+            ctx,
+            conversation_id,
+            server_msg_id,
+            query.state,
+            query.cursor.trim(),
+            limit,
+        )
+        .await
     }
 
     /// 处理搜索会话查询
@@ -291,7 +289,7 @@ where
         &self,
         ctx: &Context,
         query: SearchConversationsQuery,
-    ) -> Result<(Vec<crate::domain::model::ConversationSummary>, usize)> {
+    ) -> Result<(Vec<crate::domain::ConversationSummary>, usize)> {
         debug!(
             filter_count = query.filters.len(),
             sort_count = query.sort.len(),
@@ -300,7 +298,6 @@ where
         );
 
         let result = self
-            .domain_service
             .search_conversations(ctx, query.filters, query.sort, query.limit, query.offset)
             .await?;
 
@@ -322,7 +319,6 @@ where
         );
 
         let result = self
-            .domain_service
             .bootstrap_conversation(
                 ctx,
                 query.client_cursor,
@@ -341,7 +337,7 @@ where
         &self,
         ctx: &Context,
         query: SyncMessagesQuery,
-    ) -> Result<crate::domain::model::MessageSyncResult> {
+    ) -> Result<crate::domain::MessageSyncResult> {
         debug!(
             conversation_id = %query.conversation_id,
             since_ts = query.since_ts,
@@ -351,7 +347,6 @@ where
         );
 
         let result = self
-            .domain_service
             .sync_messages(
                 ctx,
                 &query.conversation_id,
@@ -392,7 +387,7 @@ fn valid_recent_unread_query(
 
 /// 批量读用户级通知设置的用户列表：1 到上限个，非空、不带首尾空白、互不相同。
 fn valid_settings_batch(user_ids: &[String]) -> Result<()> {
-    use crate::domain::model::notification_settings::MAX_NOTIFICATION_SETTINGS_BATCH;
+    use crate::domain::aggregate::notification_settings::MAX_NOTIFICATION_SETTINGS_BATCH;
     if user_ids.is_empty() || user_ids.len() > MAX_NOTIFICATION_SETTINGS_BATCH {
         return Err(ErrorBuilder::new(
             ErrorCode::InvalidParameter,
@@ -423,8 +418,8 @@ fn valid_settings_batch(user_ids: &[String]) -> Result<()> {
 /// 订阅者分页请求：返回解析后的位置与页大小。
 fn valid_subscriber_query(
     query: &crate::application::queries::ListNotificationSubscribersQuery,
-) -> Result<(crate::domain::model::SubscriberCursor, usize)> {
-    use crate::domain::model::notification_settings::subscriber_page_size;
+) -> Result<(crate::domain::SubscriberCursor, usize)> {
+    use crate::domain::aggregate::notification_settings::subscriber_page_size;
     let conversation_id = query.conversation_id.as_str();
     if conversation_id.trim().is_empty() || conversation_id.trim() != conversation_id {
         return Err(
@@ -432,7 +427,7 @@ fn valid_subscriber_query(
                 .build_error(),
         );
     }
-    let cursor = crate::domain::model::SubscriberCursor::parse(&query.page_token)?;
+    let cursor = crate::domain::SubscriberCursor::parse(&query.page_token)?;
     Ok((cursor, subscriber_page_size(query.page_size)))
 }
 
@@ -575,7 +570,7 @@ mod notification_settings_request_tests {
     #[test]
     fn a_subscriber_query_names_a_conversation_and_a_valid_page() {
         let (cursor, size) = valid_subscriber_query(&subscribers("2G1", "", 0)).unwrap();
-        assert_eq!(cursor, crate::domain::model::SubscriberCursor::default());
+        assert_eq!(cursor, crate::domain::SubscriberCursor::default());
         assert_eq!(size, 1000);
         let (cursor, size) = valid_subscriber_query(&subscribers("2G1", "1000:u9", 50)).unwrap();
         assert_eq!(cursor.served, 1000);

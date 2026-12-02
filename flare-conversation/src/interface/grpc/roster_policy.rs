@@ -9,7 +9,7 @@ use tonic::Status;
 
 use super::ConversationGrpcHandler;
 use crate::application::handlers::ConversationAdapters;
-use crate::domain::model::{ConversationSummary, ConversationType};
+use crate::domain::{ConversationSummary, ConversationType};
 
 // Legacy rows can carry a missing or mismatched route. A provider answer
 // about another group's channel does not authorize this conversation.

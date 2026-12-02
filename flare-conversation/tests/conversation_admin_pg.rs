@@ -8,8 +8,8 @@
 use std::sync::Arc;
 
 use chrono::{DateTime, TimeZone, Utc};
-use flare_conversation::domain::repository::ConversationAdminRepository;
-use flare_conversation::infrastructure::persistence::PostgresConversationAdminRepository;
+use flare_conversation::domain::read_repo::ConversationAdminRepository;
+use flare_conversation::infrastructure::postgres_read::admin::PostgresConversationAdminRepository;
 use flare_im_server_runtime::error::ErrorCode;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;

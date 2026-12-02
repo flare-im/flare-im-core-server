@@ -21,7 +21,7 @@ use tonic::{Request, Response, Status};
 use super::ConversationGrpcHandler;
 use crate::application::commands::UpdateUserNotificationSettingsCommand;
 use crate::application::handlers::ConversationAdapters;
-use crate::domain::model::{QuietHours, UserNotificationSettings};
+use crate::domain::{QuietHours, UserNotificationSettings};
 
 /// 只有用户本人能读写自己的设置：服务、管理员、系统身份都没有「本人」。
 fn require_user_caller(ctx: &Context) -> Result<(), Status> {
@@ -112,7 +112,7 @@ impl<A: ConversationAdapters> UserNotificationSettingsService for ConversationGr
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::model::{MultiDeviceAlertPolicy, NotificationPreview};
+    use crate::domain::{MultiDeviceAlertPolicy, NotificationPreview};
     use flare_im_server_runtime::context::ActorContext;
 
     fn with_actor(actor_type: ActorType) -> Context {

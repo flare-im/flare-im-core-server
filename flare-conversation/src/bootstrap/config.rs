@@ -8,9 +8,9 @@ use flare_im_server_runtime::mq::nats::{NatsStreamSpec, default_stream_specs};
 use std::collections::HashMap;
 use std::env;
 
-use crate::domain::model::{ConflictResolutionPolicy, ConversationPolicy};
-use crate::infrastructure::event_consumer::ConversationMqSettings;
-use crate::infrastructure::persistence::PostgresConversationSettings;
+use crate::domain::{ConflictResolutionPolicy, ConversationPolicy};
+use crate::infrastructure::adapters::event_feed_mq::ConversationMqSettings;
+use crate::infrastructure::postgres_write::PostgresConversationSettings;
 
 #[derive(Clone, Debug)]
 pub struct ConversationConfig {

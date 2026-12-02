@@ -4,8 +4,9 @@ use chrono::{TimeZone, Utc};
 use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
 use redis::{AsyncCommands, aio::ConnectionManager};
 
-use crate::domain::model::{DevicePresence, DeviceState};
-use crate::domain::repository::{PresenceRepository, PresenceUpdate};
+use crate::domain::ports::PresenceRepository;
+use crate::domain::ports::PresenceUpdate;
+use crate::domain::{DevicePresence, DeviceState};
 
 pub struct RedisPresenceRepository {
     client: Arc<redis::Client>,
@@ -212,7 +213,7 @@ mod tests {
         // 线上 slowlog 实测单次 460–477ms。这条路径在会话 bootstrap 里（登录必经），
         // 等于每次登录让整个 Redis 停顿半秒。
         // 只扫非测试部分：断言里写的那些字面量本身就含 KEYS，会自我误报
-        let source = include_str!("redis_presence.rs")
+        let source = include_str!("presence_redis.rs")
             .split("#[cfg(test)]")
             .next()
             .expect("源码非空");

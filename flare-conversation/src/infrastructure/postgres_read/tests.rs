@@ -1,9 +1,10 @@
-//! postgres_repository 的测试（外联自主文件，仓库测试外联惯例）。
+//! 会话 PostgreSQL 读侧的测试（外联自主文件，仓库测试外联惯例）。
 //!
-//! 源码自检断言（include_str!）读取的是 mod.rs（生产源码）。
+//! 源码自检断言（include_str!）读取的是生产源码：读侧 mod.rs、bootstrap.rs、unread.rs，
+//! 以及写侧 `postgres_write/unread.rs`（消息事件的大群探测）。
 
 // 外联后模块层级多了一层 tests：内联测试模块的 `use super::X` 现在指向本文件，
-// 经此转发拿到 mod.rs（postgres_repository 模块）的顶层项。
+// 经此转发拿到 mod.rs（postgres_read 模块）的顶层项。
 #[cfg(test)]
 use super::{
     MAX_PARTICIPANT_PAGE_LIMIT, MAX_RECOMPUTED_UNREAD, ParticipantPageCursor,
@@ -242,10 +243,11 @@ mod participant_page_limit_tests {
             "上限须在合理区间：太小会让未读显示失真，太大等于没封顶"
         );
 
-        // 只断言常量不够——把 SQL 里的 LIMIT 删掉常量照样在。直接对 SQL 断言。
-        let source = include_str!("mod.rs");
+        // 只断言常量不够——把 SQL 里的 LIMIT 删掉常量照样在。直接对 SQL 断言（会话摘要的未读重算在
+        // bootstrap.rs）。
+        let source = include_str!("bootstrap.rs");
         let lateral = source
-            .split("LEFT JOIN LATERAL (\n                -- 未读数**封顶**再计数")
+            .split("LEFT JOIN LATERAL (\n            -- 未读数**封顶**再计数")
             .nth(1)
             .expect("未读 LATERAL 存在")
             .split(") unread_tail ON TRUE")
@@ -265,13 +267,8 @@ mod participant_page_limit_tests {
     fn apply_message_event_large_group_probe_must_be_bounded() {
         // 发送热路径判定大群不得对全群做无界 COUNT(*):10 万群每条消息会 O(成员) 扫描
         // (实测陈旧统计下病态计划 39 分钟钉核)。必须用「LIMIT 阈值+1」有界探测,读至多 阈值+1 行。
-        // 生产代码分布在 mod.rs 与 member_queries.rs，自检源码必须拼接两者，
-        // 否则搬进 member_queries 的实现会漏检。
-        let source = format!(
-            "{}{}",
-            include_str!("mod.rs"),
-            include_str!("member_queries.rs")
-        );
+        // 消息事件与撤回的未读维护及其大群探测都在写侧 unread.rs。
+        let source = include_str!("../postgres_write/unread.rs");
         // 运行时拼接 needle,避免本断言的字面量被 include_str! 读进来命中自己。
         let unbounded_count = format!("SELECT COUNT(*)::{} AS member_count", "INT");
         assert!(
@@ -311,7 +308,7 @@ mod participant_page_limit_tests {
 #[cfg(test)]
 mod single_chat_peer_tests {
     use super::fill_single_chat_peers;
-    use crate::domain::model::{ConversationSummary, ConversationType};
+    use crate::domain::{ConversationSummary, ConversationType};
     use std::collections::HashMap;
 
     fn summary(conversation_id: &str, display_name: Option<&str>) -> ConversationSummary {
@@ -389,9 +386,9 @@ mod recent_unread_sql_tests {
             .join(" ")
     }
 
+    /// 未读的两处 SQL：会话摘要（bootstrap.rs）与新未读会话（unread.rs），按这个顺序拼接。
     fn production_source() -> &'static str {
-        let source = include_str!("mod.rs");
-        source.split("\n#[cfg(test)]").next().unwrap_or(source)
+        concat!(include_str!("bootstrap.rs"), include_str!("unread.rs"))
     }
 
     /// 生产代码里每个 `unread_tail` LATERAL 的正文，按出现顺序。
@@ -453,11 +450,16 @@ mod recent_unread_sql_tests {
     #[test]
     fn recent_unread_prunes_by_the_time_window_and_reads_seated_conversations_only() {
         let source = production_source();
+        // 这条读的 SQL 是 unread.rs 里 `list_recent_unread_conversations` 用的常量，取到函数为止。
         let body = source
-            .split("async fn list_recent_unread_conversations")
+            .split("const RECENT_UNREAD_CONVERSATIONS_SQL")
             .nth(1)
-            .expect("函数应存在");
-        let body = normalized(&body[..body.find("\n    async fn ").unwrap_or(body.len())]);
+            .expect("SQL 常量应存在");
+        let body = normalized(
+            &body[..body
+                .find("async fn list_recent_unread_conversations")
+                .unwrap_or(body.len())],
+        );
 
         assert!(
             body.contains("mx.timestamp > $3"),

@@ -9,8 +9,8 @@ pub struct ListConversationParticipantsQuery {
     /// 跳过首页 total/version 元数据计算(COUNT(*) + MAX(updated_at) 各聚合整张成员表)。
     /// 群消息扇出只取 user_id、不看 total/version,置真可省去十万群每条消息两次 O(成员) 聚合。
     pub skip_metadata: bool,
-    /// 在席（投递）还是成员（名单）口径，见 [`crate::domain::model::ParticipantScope`]。
-    pub scope: crate::domain::model::ParticipantScope,
+    /// 在席（投递）还是成员（名单）口径，见 [`crate::domain::ParticipantScope`]。
+    pub scope: crate::domain::ParticipantScope,
 }
 
 /// 一次查出会话里哪些 id 是成员（未退出；隐藏了会话的也算；不分页）：上行事件的操作者核对、

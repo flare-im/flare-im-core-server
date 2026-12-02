@@ -11,23 +11,23 @@ use std::sync::Arc;
 
 use chrono::Utc;
 use flare_conversation::bootstrap::config::ConversationConfig;
-use flare_conversation::domain::model::{
-    ConflictResolutionPolicy, Conversation, ConversationDomainConfig, ConversationFilter,
-    ConversationLifecycleState, ConversationParticipant, ConversationPolicy, ConversationSort,
-    ConversationType, ConversationUpdate, ConversationVisibility, HistoryPurgeBoundary,
+use flare_conversation::domain::read_repo::ConversationReadRepository;
+use flare_conversation::domain::write_repo::ConversationWriteRepository;
+use flare_conversation::domain::{
+    ConflictResolutionPolicy, Conversation, ConversationFilter, ConversationLifecycleState,
+    ConversationParticipant, ConversationPolicy, ConversationSort, ConversationType,
+    ConversationUpdate, ConversationVisibility, HistoryPurgeBoundary,
     UpdateConversationUserSettingsPatch,
 };
-use flare_conversation::domain::repository::ConversationRepository;
-use flare_conversation::infrastructure::persistence::PostgresConversationRepository;
-use flare_conversation::infrastructure::persistence::redis_presence::RedisPresenceRepository;
+use flare_conversation::infrastructure::adapters::presence_redis::RedisPresenceRepository;
+use flare_conversation::infrastructure::postgres_write::PostgresConversationRepository;
 use flare_im_server_runtime::context::Context;
 use flare_im_server_runtime::error::{ErrorCode, FlareError};
 use sqlx::postgres::PgPoolOptions;
 
-type Domain = flare_conversation::domain::service::ConversationDomainService<
-    flare_conversation::infrastructure::persistence::PostgresConversationRepository,
-    flare_conversation::infrastructure::persistence::redis_presence::RedisPresenceRepository,
-    flare_conversation::infrastructure::rpc::StorageReaderClient,
+type Domain = flare_conversation::application::handlers::ConversationCommandHandler<
+    flare_conversation::infrastructure::postgres_write::PostgresConversationRepository,
+    flare_conversation::infrastructure::adapters::presence_redis::RedisPresenceRepository,
 >;
 
 fn test_config() -> Arc<ConversationConfig> {
@@ -275,12 +275,7 @@ async fn domain_service_requires_a_context_tenant_to_create_a_conversation() {
         Arc::new(redis::Client::open("redis://127.0.0.1:9/").expect("redis url")),
         test_config().presence_prefix.clone(),
     );
-    let service = Domain::new(
-        Arc::new(repository()),
-        Arc::new(presence),
-        None,
-        ConversationDomainConfig::default(),
-    );
+    let service = Domain::new(Arc::new(repository()), Arc::new(presence));
     let requested = HashMap::from([("conversation_id".to_string(), CID.to_string())]);
     let cases = [
         (ConversationType::System, HashMap::new()),

@@ -13,7 +13,7 @@ use tonic::{Request, Response, Status};
 use super::ConversationGrpcHandler;
 use crate::application::handlers::ConversationAdapters;
 use crate::application::queries::{GetMessageReadSummariesQuery, ListMessageReadersQuery};
-use crate::domain::model::{ReadCounts, ReaderState};
+use crate::domain::{ReadCounts, ReaderState};
 
 fn summary_to_proto(server_msg_id: String, counts: ReadCounts) -> ProtoMessageReadSummary {
     ProtoMessageReadSummary {

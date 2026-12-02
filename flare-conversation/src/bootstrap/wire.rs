@@ -13,16 +13,14 @@ use sqlx::postgres::PgPoolOptions;
 use crate::application::ConversationAdminQueryHandler;
 use crate::application::handlers::{ConversationCommandHandler, ConversationQueryHandler};
 use crate::bootstrap::config::ConversationConfig;
-use crate::domain::model::ConversationDomainConfig;
-use crate::domain::service::ConversationDomainService;
-use crate::infrastructure::event_consumer::{
-    ConversationEnsureEventConsumer, ReadReceiptEventConsumer,
-};
-use crate::infrastructure::persistence::PostgresConversationAdminRepository;
-use crate::infrastructure::persistence::PostgresConversationRepository;
-use crate::infrastructure::persistence::message_cache::RedisMessageCacheInvalidator;
-use crate::infrastructure::persistence::redis_presence::RedisPresenceRepository;
-use crate::infrastructure::rpc::StorageReaderClient;
+use crate::domain::ConversationDomainConfig;
+use crate::infrastructure::adapters::event_feed_mq::MqEventFeed;
+use crate::infrastructure::adapters::message_cache_redis::RedisMessageCacheInvalidator;
+use crate::infrastructure::adapters::presence_redis::RedisPresenceRepository;
+use crate::infrastructure::adapters::storage_reader_grpc::StorageReaderClient;
+use crate::infrastructure::postgres_read::admin::PostgresConversationAdminRepository;
+use crate::infrastructure::postgres_write::PostgresConversationRepository;
+use crate::interface::consumer::{ConversationEnsureEventConsumer, ReadReceiptEventConsumer};
 use crate::interface::grpc::{ConversationAdminGrpcHandler, ConversationGrpcHandler};
 
 /// 生产装配的会话适配器：Postgres 会话仓储 + Redis 在线状态 + Storage Reader 消息源。
@@ -32,14 +30,21 @@ pub type ProductionConversationAdapters = (
     StorageReaderClient,
 );
 
+/// 生产装配的已读回执消费者。
+pub type ProductionReadReceiptConsumer =
+    ReadReceiptEventConsumer<PostgresConversationRepository, RedisPresenceRepository>;
+/// 生产装配的会话确保消费者。
+pub type ProductionConversationEnsureConsumer =
+    ConversationEnsureEventConsumer<PostgresConversationRepository, RedisPresenceRepository>;
+
 /// 应用上下文 - 包含所有已初始化的服务
 pub struct ApplicationContext {
     pub handler: ConversationGrpcHandler<ProductionConversationAdapters>,
     /// 管理员只读（`ConversationAdminService`）：只认 admin-gateway 转发的 Staff 上下文。
     pub admin_handler: ConversationAdminGrpcHandler<PostgresConversationAdminRepository>,
     /// 配置了 JetStream 且初始化成功时存在，由 bootstrap 后台 `run`（`ctx` 在 MQ 侧重建）
-    pub read_receipt_consumer: Option<ReadReceiptEventConsumer>,
-    pub conversation_ensure_consumer: Option<ConversationEnsureEventConsumer>,
+    pub read_receipt_consumer: Option<ProductionReadReceiptConsumer>,
+    pub conversation_ensure_consumer: Option<ProductionConversationEnsureConsumer>,
 }
 
 /// 构建应用上下文
@@ -100,22 +105,18 @@ pub async fn initialize(
     // 7. 构建领域配置
     let domain_config = ConversationDomainConfig::new(conversation_config.recent_message_limit);
 
-    // 8. 构建领域服务（使用泛型参数以获得更好的性能）
-    let domain_service = Arc::new(ConversationDomainService::new(
+    // 8. 构建命令处理器
+    let command_handler = Arc::new(ConversationCommandHandler::new(
         conversation_repo.clone(),
         presence_repo.clone(),
-        message_provider.clone(),
-        domain_config,
     ));
-
-    // 8. 构建命令处理器
-    let command_handler = Arc::new(ConversationCommandHandler::new(domain_service.clone()));
 
     // 9. 构建查询处理器
     let query_handler = Arc::new(ConversationQueryHandler::new(
         conversation_repo,
+        presence_repo,
         message_provider,
-        domain_service.clone(),
+        domain_config,
     ));
 
     // 10. 构建 gRPC 处理器
@@ -127,7 +128,7 @@ pub async fn initialize(
             flare_im_core_service_kit::roster_policy::ENDPOINT_ENV
         );
     }
-    let grpc_handler = ConversationGrpcHandler::new(command_handler, query_handler)
+    let grpc_handler = ConversationGrpcHandler::new(Arc::clone(&command_handler), query_handler)
         .with_purge_verifier(purge_verifier)
         .with_trusted_integrations(
             flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals::from_env(
@@ -144,7 +145,7 @@ pub async fn initialize(
     );
 
     let (read_receipt_consumer, conversation_ensure_consumer) =
-        build_mq_consumers(&conversation_config, &domain_service).await;
+        build_mq_consumers(&conversation_config, &command_handler).await;
 
     Ok(ApplicationContext {
         handler: grpc_handler,
@@ -305,23 +306,22 @@ fn purge_verifier_from_env() -> Result<Option<SignedContextVerifier>> {
 /// 配了 MQ 才建已读回执与会话确保消费者；初始化失败只告警跳过。
 async fn build_mq_consumers(
     conversation_config: &ConversationConfig,
-    domain_service: &Arc<
-        ConversationDomainService<
-            PostgresConversationRepository,
-            RedisPresenceRepository,
-            StorageReaderClient,
-        >,
+    command_handler: &Arc<
+        ConversationCommandHandler<PostgresConversationRepository, RedisPresenceRepository>,
     >,
 ) -> (
-    Option<ReadReceiptEventConsumer>,
-    Option<ConversationEnsureEventConsumer>,
+    Option<ProductionReadReceiptConsumer>,
+    Option<ProductionConversationEnsureConsumer>,
 ) {
     let mq_consumers_enabled =
         conversation_config.mq_backend == "kafka" || conversation_config.jetstream_url.is_some();
     let mq_settings = conversation_config.mq_settings();
     let read_receipt_consumer = if mq_consumers_enabled {
-        match ReadReceiptEventConsumer::new(&mq_settings, domain_service.clone()).await {
-            Ok(c) => Some(c),
+        match MqEventFeed::read_receipt(&mq_settings).await {
+            Ok(feed) => Some(ReadReceiptEventConsumer::new(
+                feed,
+                Arc::clone(command_handler),
+            )),
             Err(e) => {
                 tracing::warn!(error = %e, "ReadReceipt JetStream consumer init failed, skipping");
                 None
@@ -332,8 +332,11 @@ async fn build_mq_consumers(
     };
 
     let conversation_ensure_consumer = if mq_consumers_enabled {
-        match ConversationEnsureEventConsumer::new(&mq_settings, domain_service.clone()).await {
-            Ok(c) => Some(c),
+        match MqEventFeed::conversation_ensure(&mq_settings).await {
+            Ok(feed) => Some(ConversationEnsureEventConsumer::new(
+                feed,
+                Arc::clone(command_handler),
+            )),
             Err(e) => {
                 tracing::warn!(error = %e, "ConversationEnsure JetStream consumer init failed, skipping");
                 None
