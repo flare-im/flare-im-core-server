@@ -5,9 +5,9 @@
 //! 的同一事务里写入，按 `(tenant_id, sender_id, conversation_id, client_msg_id)` 唯一，保留 7 天。发送前由
 //! [`crate::domain::model::LedgerLookbackPolicy`] 决定是否回查历史发送。发送后以同一身份核对消息行，确认 Persisted。
 
+use crate::domain::model::SendAckDurability;
 use async_trait::async_trait;
 use flare_im_server_runtime::error::Result;
-use crate::domain::model::SendAckDurability;
 
 /// 账本里一次发送的结果。
 #[derive(Debug, Clone, PartialEq, Eq)]

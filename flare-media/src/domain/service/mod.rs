@@ -117,12 +117,11 @@ impl MediaService {
 }
 
 mod admin_upload;
+mod asset_lifecycle;
 mod attachment_read;
 #[cfg(test)]
 mod cdn_url_tests;
 mod direct;
-mod asset_lifecycle;
-mod upload_session;
 mod image_probe;
 #[cfg(test)]
 pub(crate) mod isolation_tests;
@@ -136,6 +135,7 @@ mod tenant;
 mod tests;
 #[cfg(test)]
 mod upload_rejection_tests;
+mod upload_session;
 #[cfg(test)]
 mod upload_url_tests;
 mod url_options;

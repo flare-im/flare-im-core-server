@@ -504,7 +504,7 @@ where
         })
     }
 
-    /// 显式建群：客户端 get_group_by_user_ids 一次性把成员表交给服务端建群(幂等,按 attributes 携带的
+    /// 显式建群：客户端 get_or_create_group_by_user_ids 一次性把成员表交给服务端建群(幂等,按 attributes 携带的
     /// conversation_id 建)。建成后消息不再携带整张成员表——超大群建群不再受 NATS 单消息上限约束。
     async fn ensure_conversation_sync(
         &self,

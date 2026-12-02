@@ -38,9 +38,7 @@ const ENV_DATABASE_URL: &str = "FLARE_CORE_TENANT_TEST_DATABASE_URL";
 
 fn database_url() -> String {
     std::env::var(ENV_DATABASE_URL).unwrap_or_else(|_| {
-        panic!(
-            "set {ENV_DATABASE_URL} to a database initialised with initial/schema.sql"
-        )
+        panic!("set {ENV_DATABASE_URL} to a database initialised with initial/schema.sql")
     })
 }
 

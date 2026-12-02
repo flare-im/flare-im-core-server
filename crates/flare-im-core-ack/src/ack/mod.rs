@@ -30,7 +30,7 @@ pub struct AckModule {
 
 // 重新导出类型，方便外部使用
 pub use config::AckServiceConfig;
-pub use redis_store::{AckStatus, AckRecord, AckType, ImportanceLevel};
+pub use redis_store::{AckRecord, AckStatus, AckType, ImportanceLevel};
 pub use traits::{AckEvent, AckStore, AckTimeoutEvent};
 
 impl AckModule {

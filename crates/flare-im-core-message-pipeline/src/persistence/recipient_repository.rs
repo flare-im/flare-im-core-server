@@ -237,7 +237,10 @@ mod tests {
     #[test]
     fn explicit_single_chat_recipient_prefers_non_self_channel_id() {
         assert_eq!(
-            ConversationRecipientRepository::explicit_single_chat_recipient(Some(" user-b "), "user-a"),
+            ConversationRecipientRepository::explicit_single_chat_recipient(
+                Some(" user-b "),
+                "user-a"
+            ),
             Some("user-b".to_string())
         );
     }
@@ -249,7 +252,10 @@ mod tests {
             None
         );
         assert_eq!(
-            ConversationRecipientRepository::explicit_single_chat_recipient(Some("user-a"), "user-a"),
+            ConversationRecipientRepository::explicit_single_chat_recipient(
+                Some("user-a"),
+                "user-a"
+            ),
             None
         );
         assert_eq!(

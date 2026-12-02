@@ -3,8 +3,7 @@ use flare_im_server_runtime::context::Context;
 use flare_storage_reader::{
     domain::repository::message_storage::MessageStorage,
     infrastructure::persistence::{
-        optimized_postgres_store::PgMessageStorage,
-        postgres_base::PostgresBaseStorage,
+        optimized_postgres_store::PgMessageStorage, postgres_base::PostgresBaseStorage,
     },
 };
 use flare_storage_writer::infrastructure::persistence::repository::operation_store::OperationStore;
@@ -199,10 +198,7 @@ CREATE TABLE pinned_messages(tenant_id TEXT,conversation_id TEXT,message_id TEXT
     pool.close().await;
 }
 
-async fn check_reaction_ordering_and_snapshots(
-    pool: &PgPool,
-    reader: &PgMessageStorage,
-) {
+async fn check_reaction_ordering_and_snapshots(pool: &PgPool, reader: &PgMessageStorage) {
     sqlx::query("INSERT INTO messages(tenant_id,server_id,client_msg_id,content) VALUES ('a','reaction-target','reaction-client','body'::bytea),('b','reaction-target','reaction-client','body'::bytea)").execute(pool).await.unwrap();
     let store = OperationStore::new(pool.clone());
     let ctx = Arc::new(Context::with_request_id("reaction-versions").with_tenant_id("a"));

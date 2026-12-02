@@ -1,12 +1,10 @@
 use super::*;
-use crate::infrastructure::adapters::plugin_event_grpc::PluginEventGrpcAdapter;
 use crate::domain::capability::CapabilityPolicyBackend;
 use crate::domain::repository::PluginAuthorizationReader;
+use crate::infrastructure::adapters::plugin_event_grpc::PluginEventGrpcAdapter;
+use crate::infrastructure::capability::InMemoryCapabilityGrants;
 use flare_grpc_proto::capability::GenericRequest;
 use flare_im_core_capability_core::plugin::invocation::{PLUGIN_CALL_HEADER, PluginCallSigner};
-use std::sync::Arc;
-use std::time::Duration;
-use crate::infrastructure::capability::InMemoryCapabilityGrants;
 use flare_im_core_capability_core::plugin::{
     PluginManifest,
     authorization::TenantPluginGrant,
@@ -20,10 +18,12 @@ use flare_im_server_runtime::{
 use flare_proto::common::{Message as RawMessage, MessageContent, TextContent};
 use prost::Message as _;
 use serde_json::json;
+use std::sync::Arc;
 use std::sync::{
     Mutex,
     atomic::{AtomicBool, Ordering},
 };
+use std::time::Duration;
 
 fn message(source: MessageSource) -> Message {
     let ctx = Arc::new(

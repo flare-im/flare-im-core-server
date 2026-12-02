@@ -49,7 +49,9 @@ fn decode_message_content(bytes: &[u8]) -> MessageContent {
 
 fn retention_policy_after_read(burn_at: i64, event_time: i64) -> MessageRetentionPolicy {
     burn_after_read_policy(
-        burn_at.checked_sub(event_time).filter(|seconds| *seconds > 0),
+        burn_at
+            .checked_sub(event_time)
+            .filter(|seconds| *seconds > 0),
         Some(timestamp_seconds(burn_at)),
     )
 }

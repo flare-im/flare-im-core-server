@@ -24,7 +24,6 @@ const LOAD_USER_CURSORS_SQL: &str = r#"
 
 /// 用户参与的会话行，带最后一条消息、对端已读与封顶未读。
 const LOAD_USER_CONVERSATIONS_SQL: &str = r#"
-        r#"
         SELECT DISTINCT
             s.conversation_id,
             s.conversation_type,

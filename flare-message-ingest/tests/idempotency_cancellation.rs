@@ -30,6 +30,7 @@ use flare_message_ingest::application::MessageIngestHandler;
 use flare_message_ingest::application::commands::SendMessageCommand;
 use flare_message_ingest::application::extension::{ExtensionOrchestrator, ExtensionRouting};
 use flare_message_ingest::domain::enums::SessionCreationMode;
+use flare_message_ingest::domain::model::SendAckDurability;
 use flare_message_ingest::domain::model::{ConversationType, MessageDefaults};
 use flare_message_ingest::domain::repository::{
     IdempotencyBegin, IdempotentRecord, IngestIdempotencyStore, RecipientRepository,
@@ -40,7 +41,6 @@ use flare_message_ingest::domain::service::{
 };
 use flare_message_ingest::infrastructure::persistence::noop_wal::NoopWalRepository;
 use flare_proto::common::message_content::Content;
-use flare_message_ingest::domain::model::SendAckDurability;
 use flare_proto::common::{MessageContent, TextContent};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 

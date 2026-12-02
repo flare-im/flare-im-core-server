@@ -232,10 +232,7 @@ impl AckService {
     }
 
     /// 记录ACK状态（公开方法，兼容旧代码）
-    pub async fn record_ack(
-        &self,
-        ack_info: AckRecord,
-    ) -> Result<(), Box<dyn std::error::Error>> {
+    pub async fn record_ack(&self, ack_info: AckRecord) -> Result<(), Box<dyn std::error::Error>> {
         self.record_ack_internal(ack_info).await
     }
 

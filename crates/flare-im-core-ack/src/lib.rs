@@ -3,6 +3,6 @@
 pub mod ack;
 
 pub use ack::{
-    AckEvent, AckStore, AckModule, AckServiceConfig, AckStatus, AckTimeoutEvent, AckType,
+    AckEvent, AckModule, AckServiceConfig, AckStatus, AckStore, AckTimeoutEvent, AckType,
     ImportanceLevel,
 };

@@ -5,9 +5,9 @@
 use std::num::NonZeroU32;
 use std::time::{Duration, Instant};
 
+use crate::domain::model::SendAckDurability;
 use async_trait::async_trait;
 use flare_im_server_runtime::error::{FlareError, Result};
-use crate::domain::model::SendAckDurability;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 
