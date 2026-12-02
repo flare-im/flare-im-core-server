@@ -7,8 +7,8 @@ use ed25519_dalek::SigningKey;
 use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
 use flare_im_core_service_kit::clients::*;
 use flare_im_core_service_kit::{
-    gateway_auth::AppRuntimeGuard,
     app_runtime::{AppAccessPolicy, AppRuntimeCache},
+    gateway_auth::AppRuntimeGuard,
 };
 use flare_im_server_runtime::{
     AuthError, AuthenticatedPrincipal, TokenValidationRequest, TokenValidator,
@@ -40,7 +40,6 @@ impl TokenValidator for Validator {
                 Some("app-a".to_string())
             },
             device_id: None,
-            app_id: None,
             expires_at: None,
             scopes: if request.token == "admin-scope" {
                 vec!["gateway:admin".to_string()]
@@ -745,11 +744,7 @@ async fn upload_class_routes_map_media_rejections_to_typed_statuses_without_echo
             StatusCode::NOT_FOUND,
             "NOT_FOUND",
         ),
-        (
-            MediaVerdict::CrossApp,
-            StatusCode::NOT_FOUND,
-            "NOT_FOUND",
-        ),
+        (MediaVerdict::CrossApp, StatusCode::NOT_FOUND, "NOT_FOUND"),
         (MediaVerdict::CrossOwner, StatusCode::FORBIDDEN, "FORBIDDEN"),
         (
             MediaVerdict::InvalidArgument,

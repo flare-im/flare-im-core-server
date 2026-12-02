@@ -295,7 +295,6 @@ fn build_context(
         tags: hook_data.tags.clone(),
         attributes,
         app_id: ctx.app_id().unwrap_or("").to_string(),
-        app_id: String::new(),
         operator_user_id,
         request_id: ctx.request_id().to_string(),
         extension_bag: None,

@@ -13,8 +13,8 @@ use ed25519_dalek::SigningKey;
 use ed25519_dalek::pkcs8::EncodePrivateKey;
 use flare_im_core_service_kit::clients::*;
 use flare_im_core_service_kit::{
-    gateway_auth::AppRuntimeGuard,
     app_runtime::{AppAccessPolicy, AppRuntimeCache},
+    gateway_auth::AppRuntimeGuard,
 };
 use flare_im_server_runtime::{
     AuthError, AuthenticatedPrincipal, SignedContextSigner, TokenValidationRequest, TokenValidator,
@@ -44,7 +44,6 @@ impl TokenValidator for Validator {
             user_id: "alice".into(),
             app_id: Some("app-a".into()),
             device_id: None,
-            app_id: None,
             expires_at: None,
             scopes: vec![],
             metadata: Default::default(),

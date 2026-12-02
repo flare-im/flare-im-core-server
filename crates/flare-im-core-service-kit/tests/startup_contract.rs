@@ -73,7 +73,14 @@ fn smoke_message_flow_script_sends_through_edge_and_checks_durable_storage() {
     // Message Ingest only accepts identities signed inside the Cell; the smoke
     // must never fall back to a direct gRPC call with unsigned identity headers.
     let lowered = smoke.to_ascii_lowercase();
-    for forbidden in ["x-app-id:", "x-user-id:", "x-flare-ctx:"] {
+    // `x-app-id` appears only as the issuance credential id, next to its secret.
+    for line in lowered.lines().filter(|line| line.contains("x-app-id:")) {
+        assert!(
+            line.contains("x-app-secret:"),
+            "smoke_message_flow.sh sends x-app-id only with x-app-secret"
+        );
+    }
+    for forbidden in ["x-user-id:", "x-flare-ctx:"] {
         assert!(
             !lowered.contains(forbidden),
             "smoke_message_flow.sh must not send the {forbidden:?} header"

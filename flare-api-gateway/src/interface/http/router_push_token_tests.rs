@@ -16,8 +16,8 @@ use flare_grpc_proto::push::push_service_server::{PushService, PushServiceServer
 use flare_grpc_proto::push::*;
 use flare_im_core_service_kit::clients::*;
 use flare_im_core_service_kit::{
-    gateway_auth::AppRuntimeGuard,
     app_runtime::{AppAccessPolicy, AppRuntimeCache},
+    gateway_auth::AppRuntimeGuard,
 };
 use flare_im_server_runtime::{
     AuthError, AuthenticatedPrincipal, SignedActorType, SignedContextClaims, SignedContextLayer,
@@ -57,7 +57,6 @@ impl TokenValidator for Validator {
             user_id: "alice".into(),
             app_id: app.map(str::to_owned),
             device_id: device.map(str::to_owned),
-            app_id: None,
             expires_at: None,
             scopes,
             metadata: Default::default(),
@@ -104,8 +103,7 @@ impl FakePushProxy {
             return Err(tonic::Status::permission_denied("user actor required"));
         }
         if !flare_im_core_contracts::domain::app::is_valid_app_id(&claims.app_id)
-            || flare_im_core_contracts::app::normalize_app_id(&claims.app_id)
-                != claims.app_id
+            || flare_im_core_contracts::app::normalize_app_id(&claims.app_id) != claims.app_id
         {
             return Err(tonic::Status::permission_denied(
                 "canonical signed app_id is required",
@@ -638,10 +636,7 @@ async fn caller_cannot_name_another_app_or_user() {
         let result = send(&router, put_request(Some("alice-a"), "d1", body)).await;
         assert_denied(&result, StatusCode::BAD_REQUEST, "INVALID_REQUEST_BODY");
     }
-    for query in [
-        "provider=getui&appId=app-b",
-        "provider=getui&userId=bob",
-    ] {
+    for query in ["provider=getui&appId=app-b", "provider=getui&userId=bob"] {
         let result = send(&router, inspect_request(Some("alice-a"), "d1", query)).await;
         assert_denied(&result, StatusCode::BAD_REQUEST, "INVALID_QUERY");
     }

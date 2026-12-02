@@ -15,8 +15,8 @@ use flare_grpc_proto::conversation::message_read_receipt_service_server::{
 use flare_grpc_proto::conversation::*;
 use flare_im_core_service_kit::clients::*;
 use flare_im_core_service_kit::{
-    gateway_auth::AppRuntimeGuard,
     app_runtime::{AppAccessPolicy, AppRuntimeCache},
+    gateway_auth::AppRuntimeGuard,
 };
 use flare_im_server_runtime::grpc::middleware::signed_context::VerifiedContext;
 use flare_im_server_runtime::{
@@ -44,7 +44,6 @@ impl TokenValidator for Validator {
             user_id: "alice".into(),
             app_id: Some("app-a".into()),
             device_id: None,
-            app_id: None,
             expires_at: None,
             scopes: vec![],
             metadata: Default::default(),

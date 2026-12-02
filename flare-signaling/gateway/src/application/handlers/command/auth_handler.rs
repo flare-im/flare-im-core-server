@@ -1,9 +1,7 @@
 use async_trait::async_trait;
-use flare_im_core_contracts::app::normalize_optional_app_id;
 use flare_im_core_contracts::app::normalize_app_id;
-use flare_im_core_service_kit::app_runtime::{
-    AppAccessPolicy, AppLookup, AppRuntimeCache,
-};
+use flare_im_core_contracts::app::normalize_optional_app_id;
+use flare_im_core_service_kit::app_runtime::{AppAccessPolicy, AppLookup, AppRuntimeCache};
 use flare_im_server_runtime::auth::{
     AuthError, AuthenticatedPrincipal, TokenValidationRequest, TokenValidator,
 };
@@ -18,10 +16,10 @@ use crate::domain::aggregate::client_build_gate::{
     UpgradeRequired, gate_platform, reported_build, upgrade_verdict,
 };
 use crate::domain::{
-    AUTH_FAILURE_MSG_AUTH_PROVIDER_UNAVAILABLE, AUTH_FAILURE_MSG_APP_RUNTIME_UNREADABLE,
-    AUTH_FAILURE_MSG_APP_UNAVAILABLE, AUTH_FAILURE_MSG_TOKEN_INVALID, DEFAULT_APP_ID,
-    ENV_DEFAULT_APP_ID, METADATA_KEY_APP_BUILD, METADATA_KEY_DEVICE_ID,
-    METADATA_KEY_DISTRIBUTION, METADATA_KEY_USER_ID,
+    AUTH_FAILURE_MSG_APP_RUNTIME_UNREADABLE, AUTH_FAILURE_MSG_APP_UNAVAILABLE,
+    AUTH_FAILURE_MSG_AUTH_PROVIDER_UNAVAILABLE, AUTH_FAILURE_MSG_TOKEN_INVALID, DEFAULT_APP_ID,
+    ENV_DEFAULT_APP_ID, METADATA_KEY_APP_BUILD, METADATA_KEY_DEVICE_ID, METADATA_KEY_DISTRIBUTION,
+    METADATA_KEY_USER_ID,
 };
 
 /// 令牌校验的结论。
@@ -61,12 +59,7 @@ impl AuthHandler {
         app_runtime: AppRuntimeCache,
         app_policy: AppAccessPolicy,
     ) -> Self {
-        Self::with_default_app_id(
-            token_validator,
-            default_app_id(),
-            app_runtime,
-            app_policy,
-        )
+        Self::with_default_app_id(token_validator, default_app_id(), app_runtime, app_policy)
     }
 
     pub fn with_default_app_id(
@@ -325,9 +318,7 @@ impl Authenticator for AuthHandler {
                     };
                 // 版本门禁在应用准入之后：停用的应用先按应用不可用拒，不提示升级。
                 // flare-im-transport 以 UPGRADE_REQUIRED 拒绝 CONNECT，客户端进入强制更新、不重连。
-                if let Some(upgrade) = self
-                    .upgrade_gate(&app_id, device_info, connection_id)
-                    .await
+                if let Some(upgrade) = self.upgrade_gate(&app_id, device_info, connection_id).await
                 {
                     self.record_rejection(upgrade.reason.metric_label());
                     // `release_hint` 恒为空：网关手里只有投影的构建策略，没有发布清单（版本说明、
@@ -415,12 +406,8 @@ fn default_app_id() -> String {
 mod tests {
     use super::*;
     use crate::domain::METADATA_KEY_APP_ID;
-    use flare_im_core_contracts::domain::app::{
-        AppClientPolicy, AppRuntimeSnapshot, AppStatus,
-    };
-    use flare_im_core_service_kit::app_runtime::{
-        AppRuntimeCacheOptions, AppRuntimeSource,
-    };
+    use flare_im_core_contracts::domain::app::{AppClientPolicy, AppRuntimeSnapshot, AppStatus};
+    use flare_im_core_service_kit::app_runtime::{AppRuntimeCacheOptions, AppRuntimeSource};
     use flare_im_server_runtime::auth::{AuthError, AuthenticatedPrincipal};
     use flare_im_transport::DevicePlatform;
     use std::sync::Mutex;
@@ -460,10 +447,7 @@ mod tests {
     }
 
     fn unreachable_apps() -> AppRuntimeCache {
-        AppRuntimeCache::with_source(
-            Arc::new(UnreachableApps),
-            AppRuntimeCacheOptions::default(),
-        )
+        AppRuntimeCache::with_source(Arc::new(UnreachableApps), AppRuntimeCacheOptions::default())
     }
 
     fn apps(rows: &[(&str, AppStatus)]) -> AppRuntimeCache {
@@ -505,7 +489,6 @@ mod tests {
             user_id: "user-a".to_string(),
             app_id: Some("app-a".to_string()),
             device_id: device_id.map(ToOwned::to_owned),
-            app_id: None,
             expires_at: None,
             scopes: Vec::new(),
             metadata: Default::default(),

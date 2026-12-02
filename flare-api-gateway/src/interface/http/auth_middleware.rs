@@ -71,9 +71,7 @@ mod tests {
         http::{Request, StatusCode},
         routing::get,
     };
-    use flare_im_core_contracts::domain::app::{
-        AppQuota, AppRuntimeSnapshot, AppStatus,
-    };
+    use flare_im_core_contracts::domain::app::{AppQuota, AppRuntimeSnapshot, AppStatus};
     use flare_im_core_service_kit::app_runtime::{
         AppAccessPolicy, AppRuntimeCache, AppRuntimeCacheOptions, AppRuntimeSource,
     };
@@ -92,7 +90,6 @@ mod tests {
                 user_id: "user-a".into(),
                 app_id: Some("app-a".into()),
                 device_id: None,
-                app_id: None,
                 expires_at: None,
                 scopes: Vec::new(),
                 metadata: Default::default(),
@@ -182,10 +179,7 @@ mod tests {
             let response = app(AppStatus::Active).oneshot(request()).await.unwrap();
             assert_eq!(response.status(), StatusCode::OK);
         }
-        let response = app(AppStatus::Suspended)
-            .oneshot(request())
-            .await
-            .unwrap();
+        let response = app(AppStatus::Suspended).oneshot(request()).await.unwrap();
         assert_eq!(response.status(), StatusCode::FORBIDDEN);
 
         let live = usage.live();

@@ -77,7 +77,6 @@ async fn authenticate_never_logs_the_token_or_connect_metadata() {
         user_id: "user-a".to_string(),
         app_id: Some("app-a".to_string()),
         device_id: Some("device-a".to_string()),
-        app_id: None,
         expires_at: None,
         scopes: Vec::new(),
         metadata: Default::default(),

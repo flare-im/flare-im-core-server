@@ -346,9 +346,7 @@ pub(crate) fn authorize_admin(
                     || !flare_im_core_contracts::domain::app::is_valid_app_id(app_id)
                     || flare_im_core_contracts::app::normalize_app_id(app_id) != app_id
                 {
-                    return Err(AuthError::Forbidden(
-                        "app credential app is invalid".into(),
-                    ));
+                    return Err(AuthError::Forbidden("app credential app is invalid".into()));
                 }
                 Ok(app_id.to_owned())
             } else {
@@ -411,13 +409,11 @@ mod tests {
         assert_eq!(response.status(), StatusCode::NOT_IMPLEMENTED);
     }
     use axum::{Router, body::Body, http::Request, routing::post};
-    use flare_im_core_contracts::domain::app::{
-        AppQuota, AppRuntimeSnapshot, AppStatus,
-    };
-    use flare_im_core_service_kit::gateway::GatewayEnvScope;
+    use flare_im_core_contracts::domain::app::{AppQuota, AppRuntimeSnapshot, AppStatus};
     use flare_im_core_service_kit::app_runtime::{
         AppAccessPolicy, AppRuntimeCache, AppRuntimeCacheOptions, AppRuntimeSource,
     };
+    use flare_im_core_service_kit::gateway::GatewayEnvScope;
     use flare_im_server_runtime::auth::{CoreJwtTokenIssuer, TokenService};
     use std::collections::HashMap;
     use tower::ServiceExt;
@@ -429,7 +425,7 @@ mod tests {
         let mut env: HashMap<String, String> = HashMap::new();
         env.insert(
             "FLARE_CORE_API_GATEWAY_AUTH_APP_CREDENTIALS".into(),
-            format!("console:{APP_SECRET}"),
+            format!("0:{APP_SECRET}"),
         );
         for (k, v) in extra {
             env.insert((*k).to_string(), (*v).to_string());
@@ -479,10 +475,7 @@ mod tests {
 
     fn suspended_guard() -> AppRuntimeGuard {
         AppRuntimeGuard::new(
-            AppRuntimeCache::with_source(
-                Arc::new(SuspendedApp),
-                AppRuntimeCacheOptions::default(),
-            ),
+            AppRuntimeCache::with_source(Arc::new(SuspendedApp), AppRuntimeCacheOptions::default()),
             AppAccessPolicy::Strict,
         )
     }
@@ -548,14 +541,14 @@ mod tests {
     async fn app_credential_grants_and_wrong_secret_is_forbidden() {
         let ok = call(
             app(settings(&[]), core_issuer()),
-            issue_req(&[(APP_ID_HEADER, "console"), (APP_SECRET_HEADER, APP_SECRET)]),
+            issue_req(&[(APP_ID_HEADER, "0"), (APP_SECRET_HEADER, APP_SECRET)]),
         )
         .await;
-        assert_eq!(ok.0, StatusCode::OK);
+        assert_eq!(ok.0, StatusCode::OK, "{}", ok.1);
         let bad = call(
             app(settings(&[]), core_issuer()),
             issue_req(&[
-                (APP_ID_HEADER, "console"),
+                (APP_ID_HEADER, "0"),
                 (APP_SECRET_HEADER, "wrong-secret-wrong-secret"),
             ]),
         )
@@ -563,7 +556,7 @@ mod tests {
         assert_eq!(bad.0, StatusCode::FORBIDDEN);
         let half = call(
             app(settings(&[]), core_issuer()),
-            issue_req(&[(APP_ID_HEADER, "console")]),
+            issue_req(&[(APP_ID_HEADER, "0")]),
         )
         .await;
         assert_eq!(
@@ -577,21 +570,21 @@ mod tests {
     async fn credentials_bind_issuance_and_refresh_to_the_configured_app() {
         for dev in ["false", "true"] {
             let cfg = settings(&[("FLARE_CORE_API_GATEWAY_AUTH_DEV_ISSUE", dev)]);
-            for app in [Some("other"), Some(""), None, Some("0")] {
+            for requested in [Some("other"), Some(""), None, Some("0")] {
                 let mut body = serde_json::json!({"userId": "same-user"});
-                if let Some(app) = app {
-                    body["appId"] = app.into();
+                if let Some(requested) = requested {
+                    body["appId"] = requested.into();
                 }
                 let request = Request::builder()
                     .method("POST")
                     .uri("/tokens")
                     .header("content-type", "application/json")
-                    .header(APP_ID_HEADER, "console")
+                    .header(APP_ID_HEADER, "0")
                     .header(APP_SECRET_HEADER, APP_SECRET)
                     .body(Body::from(body.to_string()))
                     .unwrap();
                 let (status, json) = call(app(cfg.clone(), core_issuer()), request).await;
-                if app.is_some_and(|t| t != "0") {
+                if requested.is_some_and(|t| t != "0") {
                     assert_eq!(status, StatusCode::FORBIDDEN, "{json}");
                     assert!(json["data"]["token"].is_null());
                     continue;
@@ -626,7 +619,7 @@ mod tests {
         let guard = suspended_guard();
         let (status, _) = call(
             app_with_guard(settings(&[]), core_issuer(), guard.clone()),
-            issue_req(&[(APP_ID_HEADER, "console"), (APP_SECRET_HEADER, APP_SECRET)]),
+            issue_req(&[(APP_ID_HEADER, "0"), (APP_SECRET_HEADER, APP_SECRET)]),
         )
         .await;
         assert_eq!(status, StatusCode::FORBIDDEN);

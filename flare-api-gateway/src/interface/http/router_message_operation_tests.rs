@@ -21,8 +21,8 @@ use flare_grpc_proto::message::message_event_service_server::{
 use flare_grpc_proto::message::*;
 use flare_im_core_service_kit::clients::*;
 use flare_im_core_service_kit::{
-    gateway_auth::AppRuntimeGuard,
     app_runtime::{AppAccessPolicy, AppRuntimeCache},
+    gateway_auth::AppRuntimeGuard,
 };
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode};
 use flare_im_server_runtime::grpc::middleware::signed_context::VerifiedContext;
@@ -54,7 +54,6 @@ impl TokenValidator for Validator {
             user_id: user.into(),
             app_id: Some(app.into()),
             device_id: None,
-            app_id: None,
             expires_at: None,
             scopes: vec![],
             metadata: Default::default(),

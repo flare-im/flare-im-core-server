@@ -290,7 +290,8 @@ fn fallback_sites(content: &str) -> Vec<String> {
         let code = strip_line_comment(line);
         for ch in code.chars().filter(|ch| !ch.is_whitespace()) {
             text.push(ch);
-            line_of.push(index);
+            // `start` below is a byte offset, so record the line once per byte.
+            line_of.extend(std::iter::repeat_n(index, ch.len_utf8()));
         }
         // 行尾当成语句内的分隔，不影响按 `;`、`{`、`}` 切语句。
     }
@@ -306,7 +307,7 @@ fn fallback_sites(content: &str) -> Vec<String> {
             .map(|position| start + position)
             .unwrap_or(text.len());
         let statement = &text[statement_start..statement_end];
-        if statement.to_ascii_lowercase().contains("app") && statement.contains(needs) {
+        if mentions_app(statement) && statement.contains(needs) {
             let line = line_of[start];
             if !hit_lines.contains(&line) {
                 hit_lines.push(line);
@@ -435,4 +436,42 @@ fn workspace_root() -> PathBuf {
         .parent()
         .expect("workspace root")
         .to_path_buf()
+}
+
+/// 语句里是否出现应用标识：按标识符切分，`app`、`apps`、`appId`、`app_x`、`x_app`、`x_app_y` 算，
+/// `mapping`、`application`、`wrapper` 这类只是含有这三个字母的词不算。
+fn mentions_app(statement: &str) -> bool {
+    statement
+        .split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
+        .any(|token| {
+            let lower = token.to_ascii_lowercase();
+            lower
+                .split('_')
+                .any(|part| part == "app" || part == "apps" || part == "appid")
+                || (token.starts_with("app")
+                    && token[3..].starts_with(|c: char| c.is_ascii_uppercase()))
+                || token.contains("App")
+                    && token
+                        .split("App")
+                        .skip(1)
+                        .all(|rest| !rest.starts_with(|c: char| c.is_ascii_lowercase()))
+        })
+}
+
+#[test]
+fn app_mentions_are_identifiers_not_substrings() {
+    for yes in [
+        "app_id",
+        "ctx.app_id()",
+        "appId",
+        "apps",
+        "AppId",
+        "default_app",
+        "x_app_y",
+    ] {
+        assert!(mentions_app(yes), "{yes}");
+    }
+    for no in ["mapping", "application", "wrapper", "Application", "happy"] {
+        assert!(!mentions_app(no), "{no}");
+    }
 }
