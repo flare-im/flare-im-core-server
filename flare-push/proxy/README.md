@@ -4,7 +4,7 @@ English · [中文](README.zh-CN.md)
 
 Exposes the **PushService** gRPC API (`push_service.proto`), writing the push requests submitted by callers into MQ, which the [Push Server](../server) consumes to perform online/offline routing and the actual push.
 
-Code layout: the crate follows the shared server skeleton (`application/`, `infrastructure/`, `interface/`, `bootstrap/`). It only validates and forwards push tasks and holds no domain state, so `domain/` is omitted.
+Code layout: the crate follows the shared server skeleton (`domain/`, `application/`, `infrastructure/adapters/`, `interface/grpc/`, `bootstrap/`). It only validates and forwards push tasks; `domain/` holds just the queued request and its ports.
 
 ## Responsibilities
 

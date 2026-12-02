@@ -1,10 +1,10 @@
-//! 推送代理调外部的端口；实现见 `infrastructure::{mq_publisher, state_store}`。
+//! 推送代理调外部的端口；实现见 `infrastructure::adapters`。
 
 use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::domain::device_handoff::DeviceHandoff;
 use flare_im_server_runtime::error::Result;
 
-use super::model::PushSubmission;
+use super::PushSubmission;
 
 /// 推送入队端口：把 Push gRPC 请求写入推送 Topic。
 #[async_trait::async_trait]

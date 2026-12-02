@@ -7,7 +7,7 @@ use flare_im_core_contracts::Ctx;
 use flare_im_server_runtime::error::Result;
 use tracing::instrument;
 
-use crate::domain::model::PushSubmission;
+use crate::domain::PushSubmission;
 use crate::domain::ports::PushEnqueuePort;
 
 #[derive(Clone)]

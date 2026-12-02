@@ -16,7 +16,7 @@ use flare_im_server_runtime::SignedContextVerifier;
 use flare_im_server_runtime::auth::core_admin::permission::USERS_READ;
 use tonic::{Request, Response, Status};
 
-use crate::infrastructure::{PushTraceRead, PushTraceStore};
+use crate::infrastructure::adapters::{PushTraceRead, PushTraceStore};
 
 /// 不给 `limit` 时列最近多少条消息。
 const DEFAULT_TRACE_LIMIT: u32 = 20;

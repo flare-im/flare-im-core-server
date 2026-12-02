@@ -4,7 +4,7 @@
 
 暴露 **PushService** gRPC API（`push_service.proto`），将调用方提交的推送请求写入 MQ，由 [Push Server](../server) 消费并执行在线/离线分流与实际推送。
 
-代码布局：按服务端统一骨架组织（`application/`、`infrastructure/`、`interface/`、`bootstrap/`）。它只校验并转发推送任务、不持有领域状态，所以省略 `domain/`。
+代码布局：按服务端统一骨架组织（`domain/`、`application/`、`infrastructure/adapters/`、`interface/grpc/`、`bootstrap/`）。它只校验并转发推送任务，`domain/` 只有入队的请求和端口。
 
 ## 职责
 

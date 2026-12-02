@@ -23,7 +23,7 @@ use prost::Message as _;
 use tracing::instrument;
 use uuid::Uuid;
 
-use crate::domain::model::{PushSubmission, PushSubmissionKind};
+use crate::domain::{PushSubmission, PushSubmissionKind};
 
 const MAX_PUSH_ENVELOPE_SIZE: usize = 10 * 1024 * 1024;
 

@@ -13,7 +13,7 @@ use flare_im_server_runtime::mq::producer::Producer;
 
 use crate::application::{PushProxyCommandHandler, PushTaskStatusQuery};
 use crate::bootstrap::config::PushProxyConfig;
-use crate::infrastructure::{
+use crate::infrastructure::adapters::{
     PushProxyMqPublisher, PushProxyTopics, PushTraceStore, RedisDeviceTokenRegistry,
     RedisStateStore,
 };

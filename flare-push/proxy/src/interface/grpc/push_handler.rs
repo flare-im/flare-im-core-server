@@ -29,7 +29,7 @@ use flare_proto::common::{DeviceHandoff, DeviceHandoffCause};
 use tonic::{Request, Response, Status};
 use tracing::instrument;
 
-use crate::domain::model::{PushSubmission, PushSubmissionKind};
+use crate::domain::{PushSubmission, PushSubmissionKind};
 
 /// 代理不解释推送请求，整包编码后入队。
 fn submission(
@@ -45,7 +45,7 @@ fn submission(
 }
 
 use crate::application::{PushProxyCommandHandler, PushTaskStatusQuery};
-use crate::infrastructure::{RedisDeviceTokenRegistry, RedisStateStore};
+use crate::infrastructure::adapters::{RedisDeviceTokenRegistry, RedisStateStore};
 
 #[derive(Clone)]
 pub struct PushServiceHandler {
@@ -491,8 +491,8 @@ impl PushService for PushServiceHandler {
     }
 }
 
-fn binding_error(error: crate::infrastructure::BindingError) -> Status {
-    use crate::infrastructure::BindingError;
+fn binding_error(error: crate::infrastructure::adapters::BindingError) -> Status {
+    use crate::infrastructure::adapters::BindingError;
     match error {
         BindingError::Conflict | BindingError::Revoked => {
             Status::failed_precondition("push binding version conflict or revoked")
