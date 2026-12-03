@@ -13,9 +13,9 @@
 version = 1
 shared_env = [
   "PATH", "HOME", "TZ", "RUST_LOG", "RUST_BACKTRACE", "SSL_CERT_FILE", "AWS_CA_BUNDLE",
-  "NO_PROXY", "no_proxy", "HOSTNAME", "FLARE_CORE_ENV", "FLARE_CORE__REGISTRY__MODE",
-  "FLARE_CORE_CONSUL_DISCOVERY_REFRESH_INTERVAL", "FLARE_CORE_CONSUL_DISCOVER_CACHE_TTL_SECS",
-  "FLARE_CORE_SERVICE_ADVERTISE_HOST",
+  "NO_PROXY", "no_proxy", "HOSTNAME", "FLARE_CORE_ENV",
+  # Also covered by the FLARE_CORE__ prefix; named because required_env_unless checks it.
+  "FLARE_CORE__REGISTRY__MODE",
   # Connection strings (secrets: they carry passwords) of the shared infrastructure.
   "FLARE_CORE_POSTGRES_URL", "FLARE_CORE_NATS_URL",
   "FLARE_CORE_CONVERSATION_STORE_REDIS_URL", "FLARE_CORE_TOKEN_STORE_REDIS_URL",
@@ -30,11 +30,12 @@ shared_env_prefixes = ["FLARE_CORE__"]
 # Pick the environment file explicitly: without it every child runs the development file.
 required_env = [
   "FLARE_CORE_ENV", "FLARE_CORE_POSTGRES_URL", "FLARE_CORE_NATS_URL",
-  "FLARE_CORE_SERVICE_ADVERTISE_HOST",
+  "FLARE_CORE__REGISTRY__ADVERTISE_HOST",
 ]
-# Static mode registers nothing, so only discovery needs the advertised host.
+# Static mode registers nothing, so only discovery needs the advertised host
+# (registry.advertise_host: this container's network alias, e.g. `core`).
 required_env_unless = [
-  { name = "FLARE_CORE_SERVICE_ADVERTISE_HOST", when_env = "FLARE_CORE__REGISTRY__MODE", equals = "static" },
+  { name = "FLARE_CORE__REGISTRY__ADVERTISE_HOST", when_env = "FLARE_CORE__REGISTRY__MODE", equals = "static" },
 ]
 # The platform's and the console's signing and encryption keys never enter Core: Core holds only
 # FLARE_CORE_PLATFORM_PUBLIC_KEY (worker and scheduler assertions).
@@ -151,7 +152,9 @@ args = ["--config", "/etc/flare/config"]
 # Service identity (it has no inbound token to forward from MQ or action RPCs).
 # The Cell key set verifies the x-flare-ctx of event and action RPCs; it includes
 # Capability's key (kid=capability) for plugin shared state. Without it every signed
-# identity is refused.
+# identity is refused. services.orchestrator.internal_ctx_public_key defaults to
+# env:FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY; the key set is read once the deployment sets
+# FLARE_CORE__SERVICES__ORCHESTRATOR__INTERNAL_CTX_PUBLIC_KEYS=env:FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS.
 inherit_env = [
   "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY",
   "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS",
@@ -248,7 +251,10 @@ name = "api-gateway"
 command = "/usr/local/bin/flare-api-gateway"
 args = ["--config", "/etc/flare/config"]
 # The Platform API ([services.api_gateway.platform]) signs its machine reads and sends with
-# FLARE_CORE_API_GATEWAY_CTX_PRIVATE_KEY (kid=api-gateway) and hashes keys with the pepper.
+# FLARE_CORE_API_GATEWAY_CTX_PRIVATE_KEY (kid=api-gateway), hashes keys with the pepper and
+# verifies origin contexts with platform.origin_public_key(s) (e.g.
+# FLARE_CORE__SERVICES__API_GATEWAY__PLATFORM__ORIGIN_PUBLIC_KEYS=env:FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS).
+# Any platform.* override turns the Platform API on.
 inherit_env = [
   "FLARE_CORE_API_GATEWAY_TOKEN_SECRET", "FLARE_CORE_API_GATEWAY_AUTH_APP_CREDENTIALS",
   "FLARE_CORE_API_GATEWAY_AUTH_HOOK_SECRET",
@@ -293,11 +299,17 @@ args = ["--config", "/etc/flare/config"]
 # partition is its only caller).
 enabled_if_env = "FLARE_CORE_ADMIN_GATEWAY_ENABLED"
 # Verifies the Staff context the business gateway admin partition signs (Cell key set, Staff
-# pinned to kid=gateway); re-signs the verified staff as kid=admin-gateway for Media.
+# pinned to kid=gateway); re-signs the verified staff as kid=admin-gateway for Media. The ops
+# read route needs observability.ops_read_token; the reference is set here only, because every
+# child resolves the observability section.
 inherit_env = [
   "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS", "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY",
   "FLARE_CORE_AUDIT_NATS_URL",
   "FLARE_CORE_OPS_READ_TOKEN",
 ]
-required_env = ["FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY"]
+required_env = [
+  "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY", "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY", "FLARE_CORE_OPS_READ_TOKEN",
+]
 tcp_health = "127.0.0.1:50051"
+[services.environment]
+FLARE_CORE__OBSERVABILITY__OPS_READ_TOKEN = "env:FLARE_CORE_OPS_READ_TOKEN"

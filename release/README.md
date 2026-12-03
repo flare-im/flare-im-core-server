@@ -385,7 +385,7 @@ Flare Core 进程监听本机服务端口：
 ### DEP-08 单容器静态发现候选（尚未验收）
 
 `release/supervise-core.toml` 只在进程显式设置 `FLARE_CORE__REGISTRY__MODE=static`
-时免除 `FLARE_CORE_SERVICE_ADVERTISE_HOST`；它不会实现 DNS/SRV 发现。static 模式下各子进程按
+时免除 `FLARE_CORE__REGISTRY__ADVERTISE_HOST`；它不会实现 DNS/SRV 发现。static 模式下各子进程按
 `config/base.toml` 的地址簿 `[registry.static.core]` 互连，地址簿写的就是同一 Core 容器的监听：
 
 | 段键 | 地址 |

@@ -283,7 +283,7 @@ GROUP BY write_state;
 - **就绪探针**：api-gateway 在业务端口、signaling-gateway 在指标端口提供 `GET /readyz`：启动完成且
   `FLARE_CORE_<SERVICE>_HEALTH_TARGETS` 声明的依赖可达才 200，收到停机信号即 503；signaling-gateway 的指标端口保持到长连接
   关完再停，负载均衡在排空期间探测到的是 503 而不是连接被拒。`/health` 仍只说明进程活着。
-- **服务发现**：Consul 发现默认只返回健康检查通过的实例（`FLARE_CORE_CONSUL_PASSING_ONLY` 未设即 `true`，排查时可设
+- **服务发现**：Consul 发现默认只返回健康检查通过的实例（`FLARE_CORE__REGISTRY__PASSING_ONLY` 未设即 `true`，排查时可设
   `false`）。
 
 ## 观测指标

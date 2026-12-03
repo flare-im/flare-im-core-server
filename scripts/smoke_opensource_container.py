@@ -281,7 +281,7 @@ def execute(stack, sdk, token):
                 ('MEDIA_METADATA', 2), ('UPLOAD_CONVERSATIONS', 3), ('MESSAGE_WAL', 4), ('PUSH', 5)]},
             **{f'FLARE_CORE_{name}_URL': f'nats://core:{nats_pw}@{nats}:4222'
                for name in ('NATS', 'AUDIT_NATS', 'USAGE_NATS')},
-            'FLARE_CORE_SERVICE_ADVERTISE_HOST': '127.0.0.1',
+            'FLARE_CORE__REGISTRY__ADVERTISE_HOST': '127.0.0.1',
             'FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY': pk, 'FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY': pub,
             'FLARE_CORE_WRITE_PROOF_PRIVATE_KEY': proof_pk, 'FLARE_CORE_WRITE_PROOF_PUBLIC_KEY': proof_pub,
             'FLARE_CORE_API_GATEWAY_TOKEN_SECRET': token, 'FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET': token,

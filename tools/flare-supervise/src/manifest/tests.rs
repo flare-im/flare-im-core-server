@@ -391,10 +391,13 @@ fn core_manifest_hands_the_platform_public_key_to_the_two_service_verifiers_only
             .any(|name| name.contains("CONSOLE"))
     }));
     for private in [
-        "FLARE_PLATFORM_SIGNING_KEY",
-        "FLARE_PLATFORM_PRIVATE_KEY",
-        "FLARE_CONSOLE_SIGNING_KEY",
-        "FLARE_CONSOLE_PRIVATE_KEY",
+        "FLARE_CONSOLE_IAM_SIGNING_KEY",
+        "FLARE_CONSOLE_PLATFORM_SIGNING_KEY",
+        "FLARE_CONSOLE_STAFF_MFA_ENCRYPTION_KEY",
+        "FLARE_CONSOLE_STAFF_MAIL_ENCRYPTION_KEY",
+        "FLARE_CONSOLE_ACCESS_CREDENTIAL_ENCRYPTION_KEY",
+        "FLARE_CONSOLE_PUSH_CREDENTIAL_ENCRYPTION_KEY",
+        "FLARE_CONSOLE_API_KEY_PEPPER",
     ] {
         assert!(
             manifest.forbidden_env.iter().any(|name| name == private),
@@ -456,27 +459,24 @@ fn core_manifest_hands_the_platform_public_key_to_the_two_service_verifiers_only
             .contains(&service.name.as_str()))
             .any(|service| manifest.env_allowed(service, "FLARE_CORE_AUDIT_NATS_URL"))
     );
-    // Exactly the six usage counting points receive the usage stream settings.
-    for name in ["FLARE_CORE_USAGE_NATS_URL", "FLARE_CORE_USAGE_WINDOW_SECS"] {
-        let producers: Vec<_> = manifest
-            .services
-            .iter()
-            .filter(|service| manifest.env_allowed(service, name))
-            .map(|service| service.name.as_str())
-            .collect();
-        assert_eq!(
-            producers,
-            [
-                "message-ingest",
-                "storage-writer",
-                "push-worker",
-                "media",
-                "api-gateway",
-                "signaling-gateway"
-            ],
-            "{name}"
-        );
-    }
+    // Exactly the six usage counting points may receive the usage stream.
+    let producers: Vec<_> = manifest
+        .services
+        .iter()
+        .filter(|service| manifest.env_allowed(service, "FLARE_CORE_USAGE_NATS_URL"))
+        .map(|service| service.name.as_str())
+        .collect();
+    assert_eq!(
+        producers,
+        [
+            "message-ingest",
+            "storage-writer",
+            "push-worker",
+            "media",
+            "api-gateway",
+            "signaling-gateway"
+        ]
+    );
 }
 
 #[test]
@@ -494,11 +494,8 @@ fn core_manifest_delivers_purpose_inputs_to_only_the_actual_owners() {
             "FLARE_CORE_API_GATEWAY_CTX_PRIVATE_KEY",
             vec!["api-gateway"],
         ),
-        (
-            "FLARE_CORE_PUSH_WORKER_MOBILE_SNAPSHOT_FILE",
-            vec!["push-worker"],
-        ),
-        ("FLARE_CORE_HOOK_EXECUTIONS_ENABLED", vec!["message-ingest"]),
+        ("FLARE_CORE_API_KEY_PEPPER", vec!["api-gateway"]),
+        ("FLARE_CORE_S3_SECRET_KEY", vec!["media"]),
         ("FLARE_CORE_OPS_READ_TOKEN", vec!["admin-gateway"]),
         (
             "FLARE_CORE_AUDIT_NATS_URL",
@@ -552,18 +549,11 @@ fn core_manifest_gives_the_plugin_card_path_its_keys_and_endpoints() {
     };
     for variable in [
         "FLARE_CORE_CAPABILITY_CTX_PRIVATE_KEY",
-        "FLARE_CORE_PLUGIN_CARD_INGEST_URL",
-        "FLARE_CORE_PLUGIN_STATE_EVENT_URL",
-        "FLARE_CORE_PLUGIN_RESOURCE_CONVERSATION_URL",
-        "FLARE_CORE_PLUGIN_RESOURCE_AUTHORITIES",
-        "FLARE_CORE_PLUGIN_CALL_KEY_ID",
         "FLARE_CORE_PLUGIN_CALL_SIGNING_KEY",
         "FLARE_CORE_PLUGIN_CALL_PUBLIC_KEYS",
         "FLARE_CORE_PLUGIN_PUBLISHER_KEYS",
         "FLARE_CORE_PLUGIN_CONFIG_KEY",
         "FLARE_CORE_PLUGIN_RUNTIME_PUBLIC_KEYS",
-        "FLARE_CORE_PLUGIN_PAYMENT_PROVIDER",
-        "FLARE_CORE_PLUGIN_WEB_BUNDLES_ENABLED",
     ] {
         assert_eq!(holders(variable), ["capability"], "{variable}");
     }
@@ -592,12 +582,12 @@ fn core_manifest_requires_hmac_unless_explicit_http_hook_mode() {
     for (service_name, mode_name, hmac_name) in [
         (
             "api-gateway",
-            "FLARE_CORE_API_GATEWAY_AUTH_MODE",
+            "FLARE_CORE__SERVICES__API_GATEWAY__AUTH__MODE",
             "FLARE_CORE_API_GATEWAY_TOKEN_SECRET",
         ),
         (
             "signaling-gateway",
-            "FLARE_CORE_ACCESS_GATEWAY_AUTH_MODE",
+            "FLARE_CORE__SERVICES__SIGNALING_GATEWAY__AUTH__MODE",
             "FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET",
         ),
     ] {
@@ -637,20 +627,29 @@ fn core_manifest_covers_all_existing_binaries_and_scopes_private_keys() {
         toml::from_str(include_str!("../../../../release/supervise-core.toml")).unwrap();
     manifest.validate().unwrap();
     assert_eq!(manifest.services.len(), 16);
+    for service in &manifest.services {
+        assert_eq!(
+            service.args,
+            ["--config", "/etc/flare/config"],
+            "{}",
+            service.name
+        );
+        assert!(service.environment_defaults.is_empty(), "{}", service.name);
+    }
     assert!(
         manifest
             .required_env
             .iter()
-            .any(|name| name == "FLARE_CORE_CONSUL_ENDPOINT")
+            .any(|name| name == "FLARE_CORE_ENV")
     );
     assert_eq!(manifest.required_env_unless.len(), 1);
     assert_eq!(
         manifest.required_env_unless[0].name,
-        "FLARE_CORE_CONSUL_ENDPOINT"
+        "FLARE_CORE__REGISTRY__ADVERTISE_HOST"
     );
     assert_eq!(
         manifest.required_env_unless[0].when_env,
-        "FLARE_CORE_REGISTRY_MODE"
+        "FLARE_CORE__REGISTRY__MODE"
     );
     assert_eq!(manifest.required_env_unless[0].equals, "static");
     let signer_users: Vec<_> = manifest
@@ -743,20 +742,6 @@ fn core_manifest_covers_all_existing_binaries_and_scopes_private_keys() {
         .iter()
         .find(|service| service.name == "signaling-gateway")
         .unwrap();
-    assert_eq!(
-        gateway
-            .environment
-            .get("FLARE_CORE_ACCESS_GATEWAY_PORT")
-            .map(String::as_str),
-        Some("60051")
-    );
-    assert_eq!(
-        gateway
-            .environment
-            .get("FLARE_CORE_ACCESS_GATEWAY_GRPC_PORT")
-            .map(String::as_str),
-        Some("60060")
-    );
     let quic_key_users: Vec<_> = manifest
         .services
         .iter()
@@ -764,36 +749,6 @@ fn core_manifest_covers_all_existing_binaries_and_scopes_private_keys() {
         .map(|service| service.name.as_str())
         .collect();
     assert_eq!(quic_key_users, ["signaling-gateway"]);
-    // The fixed child values win over a parent that sets the same names.
-    let child: BTreeMap<_, _> = manifest
-        .child_environment(
-            gateway,
-            [
-                (
-                    OsString::from("FLARE_CORE_ACCESS_GATEWAY_PORT"),
-                    OsString::from("1"),
-                ),
-                (
-                    OsString::from("FLARE_CORE_ACCESS_GATEWAY_GRPC_PORT"),
-                    OsString::from("2"),
-                ),
-            ],
-        )
-        .into_iter()
-        .map(|(key, value)| (key.into_string().unwrap(), value.into_string().unwrap()))
-        .collect();
-    assert_eq!(
-        child
-            .get("FLARE_CORE_ACCESS_GATEWAY_PORT")
-            .map(String::as_str),
-        Some("60051")
-    );
-    assert_eq!(
-        child
-            .get("FLARE_CORE_ACCESS_GATEWAY_GRPC_PORT")
-            .map(String::as_str),
-        Some("60060")
-    );
     assert_eq!(gateway.tcp_health.as_deref(), Some("127.0.0.1:60051"));
     let push_worker = manifest
         .services
@@ -813,7 +768,7 @@ fn core_manifest_covers_all_existing_binaries_and_scopes_private_keys() {
         push_worker.enabled_if_env.as_deref(),
         Some("FLARE_CORE_PUSH_WORKER_DELIVERY_READY")
     );
-    assert!(manifest.env_allowed(push_worker, "FLARE_CORE_PUSH_WORKER_APNS_PRIVATE_KEY"));
+    assert!(!manifest.env_allowed(push_worker, "FLARE_CORE_PUSH_WORKER_APNS_PRIVATE_KEY"));
     assert!(
             !manifest
                 .services
@@ -826,16 +781,28 @@ fn core_manifest_covers_all_existing_binaries_and_scopes_private_keys() {
         manifest
             .forbidden_env
             .iter()
-            .any(|name| name == "FLARE_CONSOLE_SIGNING_KEY")
+            .any(|name| name == "FLARE_CONSOLE_IAM_SIGNING_KEY")
     );
     // Every data-plane app gate is pinned to strict. `environment` is
     // applied after inherited variables, so an inherited lenient value
     // cannot re-admit unknown or unprojected apps.
     for (service_name, policy_env) in [
-        ("signaling-online", "FLARE_CORE_SIGNALING_ONLINE_APP_POLICY"),
-        ("message-ingest", "FLARE_CORE_MESSAGE_INGEST_APP_POLICY"),
-        ("api-gateway", "FLARE_CORE_API_GATEWAY_APP_POLICY"),
-        ("signaling-gateway", "FLARE_CORE_ACCESS_GATEWAY_APP_POLICY"),
+        (
+            "signaling-online",
+            "FLARE_CORE__SERVICES__SIGNALING_ONLINE__APP_POLICY",
+        ),
+        (
+            "message-ingest",
+            "FLARE_CORE__SERVICES__MESSAGE_INGEST__APP_POLICY",
+        ),
+        (
+            "api-gateway",
+            "FLARE_CORE__SERVICES__API_GATEWAY__APP_POLICY",
+        ),
+        (
+            "signaling-gateway",
+            "FLARE_CORE__SERVICES__SIGNALING_GATEWAY__APP_POLICY",
+        ),
     ] {
         let service = manifest
             .services
@@ -990,148 +957,28 @@ fn environment_defaults_must_stay_overridable_and_tied_to_the_childs_mode() {
     assert!(unknown.contains("unknown field"), "{unknown}");
 }
 
+/// FLARE_CORE__REGISTRY__MODE=static resolves every downstream through the address book of
+/// config/base.toml, so it must name this container's listeners. The signaling gateway's health
+/// port is its WebSocket (60051); the book names its gRPC listener (60060).
 #[test]
-fn core_gateways_name_their_in_container_downstreams_in_static_mode() {
+fn static_address_book_names_the_in_container_listeners() {
     let manifest: Manifest =
         toml::from_str(include_str!("../../../../release/supervise-core.toml")).unwrap();
-    manifest.validate().unwrap();
-    // Each downstream variable suffix and the manifest service that listens for it. The
-    // API Gateway dials the six message-path services; the Admin Gateway dials only Media,
-    // Conversation, Online, the Storage Reader, Capability and the Push Proxy.
-    let api_downstreams: &[(&str, &str)] = &[
-        ("MEDIA", "media"),
-        ("MESSAGE_INGEST", "message-ingest"),
-        ("MESSAGE_ORCHESTRATOR", "orchestrator"),
-        ("CONVERSATION", "conversation"),
-        ("ONLINE", "signaling-online"),
-        ("STORAGE_READER", "storage-reader"),
-    ];
-    let admin_downstreams: &[(&str, &str)] = &[
-        ("MEDIA", "media"),
-        ("CONVERSATION", "conversation"),
-        ("ONLINE", "signaling-online"),
-        ("STORAGE_READER", "storage-reader"),
-        ("CAPABILITY", "capability"),
-        ("PUSH_PROXY", "push-proxy"),
-    ];
-    let listener = |name: &str| {
-        let service = manifest.services.iter().find(|s| s.name == name).unwrap();
-        format!("http://{}", service.tcp_health.as_deref().unwrap())
-    };
-    for (gateway, prefix, downstreams) in [
-        ("api-gateway", "FLARE_CORE_API_GATEWAY", api_downstreams),
-        (
-            "admin-gateway",
-            "FLARE_CORE_ADMIN_GATEWAY",
-            admin_downstreams,
-        ),
-    ] {
-        let service = manifest
-            .services
-            .iter()
-            .find(|s| s.name == gateway)
-            .unwrap();
-        let parent = |mode: &str| {
-            manifest
-                .child_environment(
-                    service,
-                    [(
-                        OsString::from("FLARE_CORE_REGISTRY_MODE"),
-                        OsString::from(mode),
-                    )],
-                )
-                .into_iter()
-                .map(|(key, value)| (key.into_string().unwrap(), value.into_string().unwrap()))
-                .filter(|(key, _)| key.ends_with("_SERVICE_URL"))
-                .collect::<BTreeMap<_, _>>()
+    let base: toml::Value = toml::from_str(include_str!("../../../../config/base.toml")).unwrap();
+    let book = base["registry"]["static"]["core"].as_table().unwrap();
+    for service in &manifest.services {
+        let Some(health) = service.tcp_health.as_deref() else {
+            continue;
         };
-        let expected: BTreeMap<_, _> = downstreams
-            .iter()
-            .map(|(suffix, listener_service)| {
-                (
-                    format!("{prefix}_GRPC_{suffix}_SERVICE_URL"),
-                    listener(listener_service),
-                )
-            })
-            .collect();
-        assert_eq!(parent("static"), expected, "{gateway}");
-        // Configured mode keeps discovery.
-        assert!(parent("configured").is_empty(), "{gateway}");
-    }
-}
-
-#[test]
-fn conversation_reaches_the_in_container_storage_reader_in_static_mode() {
-    let manifest: Manifest =
-        toml::from_str(include_str!("../../../../release/supervise-core.toml")).unwrap();
-    manifest.validate().unwrap();
-    let service = |name: &str| manifest.services.iter().find(|s| s.name == name).unwrap();
-    let reader = format!(
-        "http://{}",
-        service("storage-reader").tcp_health.as_deref().unwrap()
-    );
-    let url = |parent: Vec<(OsString, OsString)>| {
-        manifest
-            .child_environment(service("conversation"), parent)
-            .into_iter()
-            .find(|(key, _)| key == "FLARE_CORE_CONVERSATION_STORAGE_READER_SERVICE_URL")
-            .map(|(_, value)| value.into_string().unwrap())
-    };
-    let mode = |value: &str| {
-        (
-            OsString::from("FLARE_CORE_REGISTRY_MODE"),
-            OsString::from(value),
-        )
-    };
-    assert_eq!(url(vec![mode("static")]), Some(reader));
-    // Configured mode keeps discovery; a value the parent sets still wins.
-    assert_eq!(url(vec![mode("configured")]), None);
-    let mine = (
-        OsString::from("FLARE_CORE_CONVERSATION_STORAGE_READER_SERVICE_URL"),
-        OsString::from("http://10.0.0.7:60083"),
-    );
-    assert_eq!(
-        url(vec![mode("static"), mine]),
-        Some("http://10.0.0.7:60083".to_string())
-    );
-}
-
-#[test]
-fn online_reports_to_the_in_container_push_proxy_in_static_mode() {
-    let manifest: Manifest =
-        toml::from_str(include_str!("../../../../release/supervise-core.toml")).unwrap();
-    manifest.validate().unwrap();
-    let service = |name: &str| manifest.services.iter().find(|s| s.name == name).unwrap();
-    let online = service("signaling-online");
-    // Online signs its handoff and revocation calls itself; with the URL set it does not
-    // start without the key.
-    assert!(manifest.env_allowed(online, "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY"));
-    let proxy = format!(
-        "http://{}",
-        service("push-proxy").tcp_health.as_deref().unwrap()
-    );
-    let url = |parent: Vec<(OsString, OsString)>| {
-        manifest
-            .child_environment(online, parent)
-            .into_iter()
-            .find(|(key, _)| key == "FLARE_CORE_SIGNALING_ONLINE_PUSH_PROXY_URL")
-            .map(|(_, value)| value.into_string().unwrap())
-    };
-    let mode = |value: &str| {
-        (
-            OsString::from("FLARE_CORE_REGISTRY_MODE"),
-            OsString::from(value),
-        )
-    };
-    assert_eq!(url(vec![mode("static")]), Some(proxy));
-    // Configured mode has no default; a value the parent sets still wins, an empty one
-    // (reports off) included.
-    assert_eq!(url(vec![mode("configured")]), None);
-    for value in ["http://10.0.0.7:50091", ""] {
-        let mine = (
-            OsString::from("FLARE_CORE_SIGNALING_ONLINE_PUSH_PROXY_URL"),
-            OsString::from(value),
+        let expected = match service.name.as_str() {
+            "signaling-gateway" => "http://127.0.0.1:60060".to_string(),
+            _ => format!("http://{health}"),
+        };
+        let key = service.name.replace('-', "_");
+        assert_eq!(
+            book.get(&key).and_then(toml::Value::as_str),
+            Some(expected.as_str()),
+            "{key}"
         );
-        assert_eq!(url(vec![mode("static"), mine]), Some(value.to_string()));
     }
 }

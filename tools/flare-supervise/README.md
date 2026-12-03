@@ -94,7 +94,7 @@ the image's default `CMD` unchanged.
 Every Core child runs `<bin> --config /etc/flare/config` (the typed config tree,
 `config/README.md`). The manifest requires an explicit `FLARE_CORE_ENV` (which
 environment file the children load), `FLARE_CORE_POSTGRES_URL`, `FLARE_CORE_NATS_URL`
-and, unless `FLARE_CORE__REGISTRY__MODE=static`, `FLARE_CORE_SERVICE_ADVERTISE_HOST`.
+and, unless `FLARE_CORE__REGISTRY__MODE=static`, `FLARE_CORE__REGISTRY__ADVERTISE_HOST`.
 Each child still refuses to start when a secret its config references is missing
 (Redis resource URLs, keys), so a container cannot fall back to development values.
 Non-secret overrides (`FLARE_CORE__*`) reach every child; each child type-checks
@@ -106,7 +106,7 @@ rejects static mode. Ports, the signaling gateway's WS/QUIC 60051/60052 and gRPC
 Message Ingest gRPC Hook using `discovery://` fails startup; mount a profile
 with an explicit private `http(s)://` IM Server Hook URI.
 Use the Core container's network alias (for example `core`) as
-`FLARE_CORE_SERVICE_ADVERTISE_HOST` for every registry entry in configured mode. The API and signaling
+`FLARE_CORE__REGISTRY__ADVERTISE_HOST` for every registry entry in configured mode. The API and signaling
 gateways additionally require their respective end-user token secrets and the
 Cell context signing private key. Signed-context consumers require the public
 key (including Push Proxy; it never receives the private key) and may also
