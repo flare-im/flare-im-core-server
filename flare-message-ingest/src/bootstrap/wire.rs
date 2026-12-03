@@ -4,7 +4,7 @@
 //! conversation ensure 与写入主消息流。主流消费、存储/推送 fanout 和消息操作事件由
 //! `flare-orchestrator` 独立承担。
 
-use std::path::PathBuf;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -12,7 +12,7 @@ use flare_im_core_contracts::service_names::{CONVERSATION, MESSAGE_INGEST, STORA
 use flare_im_core_hooks::hooks::adapters::DefaultHookFactory;
 use flare_im_core_hooks::hooks::execution::{
     HookExecutionBuffer, HookExecutionGuard, HookExecutionMetrics, HookExecutionObserver,
-    HookExecutionSink, HookRuntimeSettings, MetricsOnlyHookExecutions,
+    HookExecutionSink, MetricsOnlyHookExecutions,
 };
 use flare_im_core_hooks::hooks::{
     HookConfig, HookConfigLoader, HookConfigReloader, HookConfigStore, HookDispatcher, HookRegistry,
@@ -21,10 +21,8 @@ use flare_im_core_message_pipeline::{
     ConversationClient, ConversationRecipientRepository, MqPushRepository,
 };
 use flare_im_core_seq::SequenceAllocator;
+use flare_im_core_service_kit::discovery::RegistryView;
 use flare_im_core_service_kit::metrics::MessageOrchestratorMetrics;
-use flare_im_core_service_kit::push_delivery::{
-    INTERNAL_CTX_PUBLIC_KEY_ENV, INTERNAL_CTX_PUBLIC_KEYS_ENV,
-};
 use flare_im_server_runtime::auth::{KeySet, SignedContextVerifier};
 use flare_im_server_runtime::error::{AnyhowContext, Result};
 use flare_im_server_runtime::mq::kafka::KafkaProducer;
@@ -35,7 +33,7 @@ use crate::application::handlers::command::{
     MessageIngestServiceOptions, WalReplayHandler,
 };
 use crate::application::policy::{SendRateLimitConfig, SendRateLimiter};
-use crate::bootstrap::config::MessageIngestConfig;
+use crate::bootstrap::config::{MessageIngestConfig, MessageIngestSection};
 use crate::infrastructure::adapters::conversation_ensure_mq::MqConversationEnsurePublisher;
 use crate::infrastructure::adapters::hook_store_postgres::PostgresHookStore;
 use crate::infrastructure::adapters::wal_redis::{RedisWalRepository, RedisWalSettings};
@@ -71,23 +69,14 @@ pub struct HookExecutionWriter {
 
 /// 构建应用上下文。
 pub async fn initialize(
-    app_config: &flare_im_core_service_kit::config::FlareAppConfig,
-    consul: &flare_im_core_service_kit::discovery::ConsulAgent,
-) -> Result<ApplicationContext> {
-    let config = Arc::new(MessageIngestConfig::load(app_config));
-    initialize_with_config(app_config, consul, config).await
-}
-
-async fn initialize_with_config(
-    app_config: &flare_im_core_service_kit::config::FlareAppConfig,
-    consul: &flare_im_core_service_kit::discovery::ConsulAgent,
     config: Arc<MessageIngestConfig>,
+    consul: &flare_im_core_service_kit::discovery::ConsulAgent,
 ) -> Result<ApplicationContext> {
     // Validate the deployment policy before any I/O: a broken explicit policy path must fail
     // startup even when infrastructure is down. The database hooks come next, ahead of Redis/MQ:
     // when they cannot be read the service does not become ready.
-    let static_registry_mode = app_config.uses_static_registry();
-    let deployment_hooks = load_deployment_hooks(config.as_ref(), static_registry_mode)?;
+    let static_registry_mode = config.registry.static_mode();
+    let deployment_hooks = load_deployment_hooks(&config.service, static_registry_mode)?;
     let (hook_dispatcher, hook_tasks) = build_hook_runtime(
         consul,
         config.as_ref(),
@@ -98,9 +87,18 @@ async fn initialize_with_config(
 
     let redis_client = build_redis_client(&config).await?;
     let mq_producer = build_mq_producer(&config).await?;
-    let push_repository = MqPushRepository::from_env(mq_producer.clone())?;
+    // 摄入是写入证明的签发方。
+    let push_repository = MqPushRepository::with_write_signer(
+        mq_producer.clone(),
+        Some(
+            flare_im_core_service_kit::audit_effects::write_proof::ProofSigner::from_base64_der(
+                config.service.write_proof_private_key.expose(),
+            )
+            .map_err(flare_im_server_runtime::error::FlareError::system)?,
+        ),
+    );
 
-    let (conversation_repository, service_signer) = build_conversation_client(app_config, &config)?;
+    let (conversation_repository, service_signer) = build_conversation_client(&config)?;
 
     let recipient_repository: Arc<dyn RecipientRepository> = Arc::new(
         ConversationRecipientRepository::new(conversation_repository.clone()),
@@ -110,14 +108,14 @@ async fn initialize_with_config(
         Arc::new(RedisWalRepository::new(
             redis_client.clone(),
             RedisWalSettings {
-                wal_hash_key: config.wal_hash_key.clone(),
-                wal_ttl_seconds: config.wal_ttl_seconds,
-                wal_replay_claim_lease_ms: config.wal_replay_claim_lease_ms,
+                wal_hash_key: Some(config.service.wal_hash_key.clone()),
+                wal_ttl_seconds: config.service.wal_ttl_seconds,
+                wal_replay_claim_lease_ms: config.service.wal_replay_claim_lease_ms,
             },
         ));
 
     let sequence_allocator =
-        build_sequence_allocator(app_config, redis_client.clone(), service_signer).await?;
+        build_sequence_allocator(&config.registry, redis_client.clone(), service_signer).await?;
 
     let message_ingest_service = Arc::new(MessageIngestService::new(
         push_repository,
@@ -134,10 +132,7 @@ async fn initialize_with_config(
             message_ingest_service.clone(),
             config.default_app_id.clone(),
         )
-        .with_write_verifier(
-            flare_im_core_service_kit::audit_effects::write_proof::ProofVerifier::from_env()
-                .map_err(flare_im_server_runtime::error::FlareError::system)?,
-        ),
+        .with_write_verifier(write_verifier(&config)?),
     );
 
     let hook_execution_service = Arc::new(HookExecutionService::new(
@@ -147,23 +142,24 @@ async fn initialize_with_config(
 
     let conversation_ensure_service = Arc::new(ConversationEnsureService::with_cache(
         Some(conversation_repository),
-        config.session_creation_mode,
+        config.service.session_creation_mode,
         Some(MqConversationEnsurePublisher::new(mq_producer)),
-        config.conversation_ensure_cache_capacity,
-        std::time::Duration::from_secs(config.conversation_ensure_cache_ttl_seconds),
+        config.service.conversation_ensure_cache_capacity,
+        std::time::Duration::from_secs(config.service.conversation_ensure_cache_ttl_seconds),
     ));
 
     let extension_orchestrator = Arc::new(ExtensionOrchestrator::new(
         hook_execution_service,
         ExtensionRouting::new(
-            config.extension_app_allowlist.clone(),
-            config.extension_hook_message_type_allowlist.clone(),
+            config.service.extension_app_allowlist.clone(),
+            config.service.extension_hook_message_type_allowlist.clone(),
         ),
     ));
 
     let ingest_metrics = Arc::new(MessageOrchestratorMetrics::new());
 
-    let (idempotency_store, idem_result_ttl) = build_idempotency_store(redis_client.clone());
+    let (idempotency_store, idem_result_ttl) =
+        build_idempotency_store(&config, redis_client.clone());
 
     let message_ingest_handler = MessageIngestHandler::new(
         message_ingest_service,
@@ -178,17 +174,28 @@ async fn initialize_with_config(
         attach_idempotency_ledger(message_ingest_handler, &config, idem_result_ttl)?;
 
     message_ingest_handler = attach_send_limits(message_ingest_handler, &config, &app_runtime);
-    let usage = flare_im_core_usage::UsageReporter::from_env("flare-message-ingest").await?;
+    let usage = flare_im_core_usage::UsageReporter::from_config(
+        MESSAGE_INGEST,
+        config.usage_nats_url.as_deref(),
+        config.service.usage_window_secs,
+    )
+    .await?;
     let trusted_integrations =
-        flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals::from_env();
+        flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals::from_list(
+            &config.service.trusted_integration_principals,
+        );
     let message_ingest_handler = Arc::new(
         message_ingest_handler
             .with_usage(usage.recorder())
             .with_trusted_integrations(trusted_integrations.clone()),
     );
 
-    let message_send_grpc =
-        build_message_send_grpc(message_ingest_handler, ingest_metrics, trusted_integrations)?;
+    let message_send_grpc = build_message_send_grpc(
+        &config,
+        message_ingest_handler,
+        ingest_metrics,
+        trusted_integrations,
+    )?;
 
     tracing::info!(
         service = MESSAGE_INGEST,
@@ -204,19 +211,45 @@ async fn initialize_with_config(
     })
 }
 
+/// WAL 重放校验写入证明的公钥；不配则不校验。
+fn write_verifier(
+    config: &MessageIngestConfig,
+) -> Result<Option<flare_im_core_service_kit::audit_effects::write_proof::ProofVerifier>> {
+    config
+        .service
+        .write_proof_public_key
+        .as_ref()
+        .map(|key| {
+            flare_im_core_service_kit::audit_effects::write_proof::ProofVerifier::from_base64_der(
+                key.expose(),
+            )
+        })
+        .transpose()
+        .map_err(flare_im_server_runtime::error::FlareError::system)
+}
+
 /// 发送 gRPC 入口：验签器缺失时只告警，发送接口 fail closed。
 fn build_message_send_grpc(
+    config: &MessageIngestConfig,
     message_ingest_handler: Arc<MessageIngestHandler>,
     ingest_metrics: Arc<MessageOrchestratorMetrics>,
     trusted_integrations: flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals,
 ) -> Result<MessageSendGrpcHandler> {
     let message_verifier = send_verifier(
-        std::env::var(INTERNAL_CTX_PUBLIC_KEYS_ENV).ok().as_deref(),
-        std::env::var(INTERNAL_CTX_PUBLIC_KEY_ENV).ok().as_deref(),
+        config
+            .service
+            .internal_ctx_public_keys
+            .as_ref()
+            .map(|k| k.expose()),
+        config
+            .service
+            .internal_ctx_public_key
+            .as_ref()
+            .map(|k| k.expose()),
     )?;
     if message_verifier.is_none() {
         tracing::warn!(
-            "{INTERNAL_CTX_PUBLIC_KEYS_ENV} and {INTERNAL_CTX_PUBLIC_KEY_ENV} are missing; message send RPCs fail closed"
+            "internal_ctx_public_keys and internal_ctx_public_key are not configured; message send RPCs fail closed"
         );
     }
     let message_send_grpc =
@@ -227,34 +260,34 @@ fn build_message_send_grpc(
 
 /// 会话读客户端，以摄入自己的 Service 身份签名。
 fn build_conversation_client(
-    app_config: &flare_im_core_service_kit::config::FlareAppConfig,
     config: &MessageIngestConfig,
 ) -> Result<(
     Arc<ConversationClient>,
     flare_im_server_runtime::SignedContextSigner,
 )> {
-    let conversation_service_type = config
-        .conversation_service_type
-        .as_deref()
-        .unwrap_or(CONVERSATION);
     let conversation_channel =
         flare_im_core_service_kit::discovery::connect_grpc_channel_lazy_from_app_config(
-            app_config,
+            &config.registry,
             CONVERSATION,
-            conversation_service_type,
-            flare_im_core_service_kit::discovery::default_static_grpc_fallback(
-                conversation_service_type,
-            ),
+            CONVERSATION,
+            flare_im_core_service_kit::discovery::default_static_grpc_fallback(CONVERSATION),
         )
         .map_err(|e| {
             flare_im_server_runtime::error::FlareError::system(format!(
-                "lazy conversation channel ({conversation_service_type}) failed: {e}"
+                "lazy conversation channel failed: {e}"
             ))
         })?;
     // 摄入自己的 Service 身份：成员读（WAL 重放、没有入站签名时）与 seq floor 读都以它签名，
     // 读接口只收签名的调用，所以没有 Cell 私钥不启动。
-    let service_signer =
-        flare_im_core_service_kit::signed_read::required_service_signer_from_env(MESSAGE_INGEST)?;
+    let service_signer = flare_im_core_service_kit::signed_read::service_signer(
+        MESSAGE_INGEST,
+        Some(config.service.internal_ctx_private_key.expose()),
+    )?
+    .ok_or_else(|| {
+        flare_im_server_runtime::error::FlareError::system(format!(
+            "{MESSAGE_INGEST} needs internal_ctx_private_key"
+        ))
+    })?;
     let conversation_repository = Arc::new(
         ConversationClient::new(conversation_channel)
             .with_service_read_signer(service_signer.clone(), MESSAGE_INGEST),
@@ -263,7 +296,7 @@ fn build_conversation_client(
 }
 
 async fn build_sequence_allocator(
-    app_config: &flare_im_core_service_kit::config::FlareAppConfig,
+    registry: &flare_im_server_runtime_config::Registry,
     redis_client: Arc<redis::Client>,
     service_signer: flare_im_server_runtime::SignedContextSigner,
 ) -> Result<SequenceAllocator> {
@@ -279,7 +312,7 @@ async fn build_sequence_allocator(
     // 另一应用的入站签名。
     let floor_channel =
         flare_im_core_service_kit::discovery::connect_grpc_channel_lazy_from_app_config(
-            app_config,
+            registry,
             STORAGE_READER,
             STORAGE_READER,
             flare_im_core_service_kit::discovery::default_static_grpc_fallback(STORAGE_READER),
@@ -302,28 +335,20 @@ async fn build_sequence_allocator(
 /// 摄入边界幂等(按 client_msg_id 去重重发)。reserve_ttl 须 ≥ 单次发送处理时长(覆盖客户端 ack 超时窗口),
 /// 否则慢首发会被并发重试误判;result_ttl 覆盖合理重试窗口(含离线重连补发)。复用 WAL 的 Redis 连接。
 fn build_idempotency_store(
+    config: &MessageIngestConfig,
     redis_client: Arc<redis::Client>,
 ) -> (
     Arc<crate::infrastructure::adapters::idempotency_redis::RedisIngestIdempotencyStore>,
     u64,
 ) {
-    use crate::infrastructure::adapters::idempotency_redis::{
-        DEFAULT_IDEMPOTENCY_RESERVE_TTL_SECS, DEFAULT_IDEMPOTENCY_RESULT_TTL_SECS,
-        MIN_IDEMPOTENCY_RESULT_TTL_SECS,
-    };
-    let idem_reserve_ttl = std::env::var("FLARE_CORE_INGEST_IDEMPOTENCY_RESERVE_TTL_SECS")
-        .ok()
-        .and_then(|v| v.parse::<u64>().ok())
-        .unwrap_or(DEFAULT_IDEMPOTENCY_RESERVE_TTL_SECS);
-    let idem_result_ttl = std::env::var("FLARE_CORE_INGEST_IDEMPOTENCY_RESULT_TTL_SECS")
-        .ok()
-        .and_then(|v| v.parse::<u64>().ok())
-        .unwrap_or(DEFAULT_IDEMPOTENCY_RESULT_TTL_SECS);
+    use crate::infrastructure::adapters::idempotency_redis::MIN_IDEMPOTENCY_RESULT_TTL_SECS;
+    let idem_reserve_ttl = config.service.idempotency_reserve_ttl_secs;
+    let idem_result_ttl = config.service.idempotency_result_ttl_secs;
     if idem_result_ttl < MIN_IDEMPOTENCY_RESULT_TTL_SECS {
         tracing::warn!(
             configured_secs = idem_result_ttl,
             minimum_secs = MIN_IDEMPOTENCY_RESULT_TTL_SECS,
-            "FLARE_CORE_INGEST_IDEMPOTENCY_RESULT_TTL_SECS is shorter than the longest upstream redelivery span; a late retry of an accepted send can be stored twice"
+            "idempotency_result_ttl_secs is shorter than the longest upstream redelivery span; a late retry of an accepted send can be stored twice"
         );
     }
     let idempotency_store = Arc::new(
@@ -344,10 +369,13 @@ async fn attach_app_admission(
     flare_im_core_service_kit::app_runtime::AppRuntimeCache,
 )> {
     // 应用运行时投影（apps 表）：发送限流的 app 阈值先取投影 quota.core.send_qps。
-    let app_runtime = match config.app_runtime_postgres_url.as_deref() {
-        Some(url) => flare_im_core_service_kit::app_runtime::AppRuntimeCache::connect(url, 2)
-            .await
-            .map_err(flare_im_server_runtime::error::FlareError::system)?,
+    let app_runtime = match config.app_runtime.as_ref() {
+        Some(db) => flare_im_core_service_kit::app_runtime::AppRuntimeCache::connect(
+            &db.url,
+            db.max_connections.unwrap_or(2),
+        )
+        .await
+        .map_err(flare_im_server_runtime::error::FlareError::system)?,
         None => {
             tracing::info!(
                 "app runtime database not configured; send quotas fall back to global rate limits"
@@ -355,18 +383,8 @@ async fn attach_app_admission(
             flare_im_core_service_kit::app_runtime::AppRuntimeCache::disabled()
         }
     };
-    let app_policy = flare_im_core_service_kit::app_runtime::AppAccessPolicy::from_env(
-        "FLARE_CORE_MESSAGE_INGEST_APP_POLICY",
-    )
-    .map_err(flare_im_server_runtime::error::FlareError::system)?
-    .unwrap_or_default();
-    if app_policy == flare_im_core_service_kit::app_runtime::AppAccessPolicy::Strict
-        && !app_runtime.is_enabled()
-    {
-        return Err(flare_im_server_runtime::error::FlareError::system(
-            "strict message-ingest app policy requires app runtime projection database",
-        ));
-    }
+    // strict 无 app_runtime 已在配置检查里拒绝。
+    let app_policy = config.service.app_policy;
     tracing::info!(
         policy = app_policy.as_str(),
         enabled = app_runtime.is_enabled(),
@@ -384,26 +402,12 @@ fn attach_idempotency_ledger(
     config: &MessageIngestConfig,
     idem_result_ttl: u64,
 ) -> Result<MessageIngestHandler> {
-    match config.app_runtime_postgres_url.as_deref() {
-        Some(url) => {
+    match config.app_runtime.as_ref() {
+        Some(db) => {
             use crate::infrastructure::postgres_read::PostgresIdempotencyLedger;
-            let ledger = match std::env::var("FLARE_CORE_MESSAGE_INGEST_LEDGER_MAX_CONNECTIONS") {
-                Ok(raw) => {
-                    let limit = raw.parse().map_err(|_| {
-                        flare_im_server_runtime::error::FlareError::system(
-                            "invalid FLARE_CORE_MESSAGE_INGEST_LEDGER_MAX_CONNECTIONS",
-                        )
-                    })?;
-                    PostgresIdempotencyLedger::connect_with_limit(url, limit)?
-                }
-                Err(std::env::VarError::NotPresent) => {
-                    PostgresIdempotencyLedger::connect_lazy(url)?
-                }
-                Err(e) => {
-                    return Err(flare_im_server_runtime::error::FlareError::system(
-                        e.to_string(),
-                    ));
-                }
+            let ledger = match config.service.ledger_max_connections {
+                Some(limit) => PostgresIdempotencyLedger::connect_with_limit(&db.url, limit)?,
+                None => PostgresIdempotencyLedger::connect_lazy(&db.url)?,
             };
             message_ingest_handler = message_ingest_handler.with_idempotency_ledger(
                 Arc::new(ledger),
@@ -425,13 +429,14 @@ fn attach_send_limits(
     config: &MessageIngestConfig,
     app_runtime: &flare_im_core_service_kit::app_runtime::AppRuntimeCache,
 ) -> MessageIngestHandler {
+    let s = &config.service;
     let send_rate_limit_config = SendRateLimitConfig {
-        enabled: config.send_rate_limit_enabled,
-        app_per_second: config.send_rate_limit_app_per_second,
-        app_sender_per_second: config.send_rate_limit_app_sender_per_second,
-        app_conversation_per_second: config.send_rate_limit_app_conversation_per_second,
-        window_ms: config.send_rate_limit_window_ms,
-        max_tracked_keys: config.send_rate_limit_max_tracked_keys,
+        enabled: s.send_rate_limit_enabled,
+        app_per_second: s.send_rate_limit_app_per_second,
+        app_sender_per_second: s.send_rate_limit_app_sender_per_second,
+        app_conversation_per_second: s.send_rate_limit_app_conversation_per_second,
+        window_ms: s.send_rate_limit_window_ms,
+        max_tracked_keys: s.send_rate_limit_max_tracked_keys,
     };
     // 全局阈值全 0 但投影可用时限流器仍要在：应用配额可能随时投影进来。
     if send_rate_limit_config.is_effective()
@@ -440,10 +445,9 @@ fn attach_send_limits(
         message_ingest_handler = message_ingest_handler
             .with_send_rate_limiter(Arc::new(SendRateLimiter::new(send_rate_limit_config)));
     }
-    if config.send_publish_timeout_ms > 0 {
-        message_ingest_handler = message_ingest_handler.with_send_publish_timeout(
-            std::time::Duration::from_millis(config.send_publish_timeout_ms),
-        );
+    if s.send_publish_timeout_ms > 0 {
+        message_ingest_handler = message_ingest_handler
+            .with_send_publish_timeout(std::time::Duration::from_millis(s.send_publish_timeout_ms));
     }
     message_ingest_handler
 }
@@ -466,13 +470,9 @@ pub fn send_verifier(
 }
 
 async fn build_redis_client(config: &MessageIngestConfig) -> Result<Arc<redis::Client>> {
-    let redis_url = config
-        .redis_url
-        .as_ref()
-        .context("Redis URL not configured")?;
-
-    let client = redis::Client::open(redis_url.as_str())
-        .with_context(|| format!("failed to open Redis client for {}", redis_url))?;
+    // 连接串含口令：错误里不带 URL。
+    let client = redis::Client::open(config.redis_url.as_str())
+        .context("failed to open the wal_store Redis client")?;
 
     Ok(Arc::new(client))
 }
@@ -519,15 +519,15 @@ fn validate_static_hook_routes(hook_cfg: &HookConfig, static_registry_mode: bool
 
 /// 部署文件：缺失或非法就报错，服务不启动。
 fn load_deployment_hooks(
-    ingest_cfg: &MessageIngestConfig,
+    ingest_cfg: &MessageIngestSection,
     static_registry_mode: bool,
 ) -> Result<HookConfig> {
     let mut loader = HookConfigLoader::new();
-    if let Some(ref p) = ingest_cfg.hook_config {
-        loader = loader.add_candidate(PathBuf::from(p));
+    if let Some(p) = &ingest_cfg.hook_config {
+        loader = loader.add_candidate(p.clone());
     }
-    if let Some(ref d) = ingest_cfg.hook_config_dir {
-        loader = loader.add_candidate(PathBuf::from(d));
+    if let Some(d) = &ingest_cfg.hook_config_dir {
+        loader = loader.add_candidate(d.clone());
     }
     let hook_cfg = loader.load().map_err(|e| {
         flare_im_server_runtime::error::FlareError::system(format!("load hook config: {e}"))
@@ -537,26 +537,17 @@ fn load_deployment_hooks(
 }
 
 /// 部署摘要里写的来源：配置的路径，没配时是内置的空 profile。
-fn deployment_source(ingest_cfg: &MessageIngestConfig) -> String {
-    let paths: Vec<&str> = [
-        ingest_cfg.hook_config.as_deref(),
-        ingest_cfg.hook_config_dir.as_deref(),
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
+fn deployment_source(hook_config: Option<&Path>, hook_config_dir: Option<&Path>) -> String {
+    let paths: Vec<String> = [hook_config, hook_config_dir]
+        .into_iter()
+        .flatten()
+        .map(|p| p.display().to_string())
+        .collect();
     if paths.is_empty() {
         "embedded:hooks.core.toml".to_string()
     } else {
         paths.join(",")
     }
-}
-
-/// 执行证据与熔断参数的配置文件（环境变量优先）。
-fn hook_runtime_config_file() -> PathBuf {
-    std::env::var("FLARE_CORE_MESSAGE_INGEST_RUNTIME_CONFIG_FILE")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("config/services/flare-message-ingest.toml"))
 }
 
 /// 一个 Hook 运行时：部署文件装进部署段，`hook_configs` 全量读进平台段和应用段。读不到库就报错，
@@ -587,15 +578,15 @@ async fn build_hook_runtime(
         "message ingest hooks installed"
     );
 
-    let settings = HookRuntimeSettings::from_sources(Some(hook_runtime_config_file().as_path()));
+    let settings = ingest_cfg.service.hook_runtime_settings();
     let metrics = HookExecutionMetrics::registered();
     let mut tasks = HookBackgroundTasks::default();
     let mut observer: Arc<dyn HookExecutionObserver> =
         Arc::new(MetricsOnlyHookExecutions::new(Arc::clone(&metrics)));
 
-    match ingest_cfg.app_runtime_postgres_url.as_deref() {
-        Some(url) => {
-            let store = Arc::new(PostgresHookStore::connect_lazy(url)?);
+    match ingest_cfg.app_runtime.as_ref() {
+        Some(db) => {
+            let store = Arc::new(PostgresHookStore::connect_lazy(&db.url)?);
             let mut reloader = HookConfigReloader::new(
                 Arc::clone(&store) as Arc<dyn HookConfigStore>,
                 Arc::clone(&registry),
@@ -613,7 +604,10 @@ async fn build_hook_runtime(
             if let Err(error) = store
                 .write_deployment_summary(
                     MESSAGE_INGEST,
-                    &deployment_source(ingest_cfg),
+                    &deployment_source(
+                        ingest_cfg.service.hook_config.as_deref(),
+                        ingest_cfg.service.hook_config_dir.as_deref(),
+                    ),
                     &deployment_hooks.summary(),
                     ingest_cfg.server_id.as_deref(),
                 )
@@ -648,7 +642,7 @@ async fn build_hook_runtime(
             observer,
         )))
         .with_budget(Duration::from_millis(
-            ingest_cfg.extension_pre_send_timeout_ms,
+            ingest_cfg.service.extension_pre_send_timeout_ms,
         ));
     Ok((Arc::new(dispatcher), tasks))
 }
@@ -663,30 +657,14 @@ mod hook_startup_tests {
 
     #[test]
     fn shipped_defaults_select_the_empty_core_profile_not_a_business_profile_link() {
-        for (raw, name) in [
-            (
-                include_str!("../../../config/services/flare-message-ingest.toml"),
-                "message_ingest",
-            ),
-            (
-                include_str!("../../../config/services/flare-orchestrator.toml"),
-                "message_orchestrator",
-            ),
-            (
-                include_str!("../../../config/services/flare-push-server.toml"),
-                "push_server",
-            ),
-            (
-                include_str!("../../../config/services/flare-push-worker.toml"),
-                "push_worker",
-            ),
-        ] {
-            let value: toml::Value = toml::from_str(raw).unwrap();
-            assert_eq!(
-                value["services"][name]["hook_config"].as_str(),
-                Some("config/hooks.core.toml")
-            );
-        }
+        let value: toml::Value = toml::from_str(include_str!(
+            "../../../config/services/flare-message-ingest.toml"
+        ))
+        .unwrap();
+        assert_eq!(
+            value["services"]["message_ingest"]["hook_config"].as_str(),
+            Some("config/hooks.core.toml")
+        );
         let cfg: HookConfig =
             toml::from_str(include_str!("../../../config/hooks.core.toml")).unwrap();
         assert!(cfg.pre_send.is_empty());
@@ -759,27 +737,12 @@ mod hook_startup_tests {
 
     #[test]
     fn the_deployment_gate_rejects_a_discovery_hook_in_static_mode() {
-        let app_config = toml::from_str(
-            r#"
-            [service]
-            name = "hook-static-test"
-            version = "0.0.0"
-            [server]
-            address = "127.0.0.1"
-            port = 0
-            "#,
-        )
-        .unwrap();
-        let mut config = MessageIngestConfig::load(&app_config);
-        config.hook_config = Some(
-            concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/../crates/flare-im-core-hooks/tests/fixtures/mandatory_pre_send.toml"
-            )
-            .into(),
-        );
-        config.hook_config_dir = None;
-        let error = match load_deployment_hooks(&config, true) {
+        let config = crate::bootstrap::config::test_config(concat!(
+            "hook_config = \"",
+            env!("CARGO_MANIFEST_DIR"),
+            "/../crates/flare-im-core-hooks/tests/fixtures/mandatory_pre_send.toml\""
+        ));
+        let error = match load_deployment_hooks(&config.service, true) {
             Ok(_) => panic!("a discovery hook must fail the static gate"),
             Err(error) => error,
         };
@@ -788,43 +751,27 @@ mod hook_startup_tests {
 
     #[test]
     fn the_summary_names_the_configured_paths_or_the_embedded_profile() {
-        let mut config = MessageIngestConfig::default();
-        assert_eq!(deployment_source(&config), "embedded:hooks.core.toml");
-        config.hook_config = Some("/etc/flare/hooks.toml".into());
-        config.hook_config_dir = Some("/etc/flare/hooks.d".into());
+        assert_eq!(deployment_source(None, None), "embedded:hooks.core.toml");
         assert_eq!(
-            deployment_source(&config),
+            deployment_source(
+                Some(Path::new("/etc/flare/hooks.toml")),
+                Some(Path::new("/etc/flare/hooks.d"))
+            ),
             "/etc/flare/hooks.toml,/etc/flare/hooks.d"
         );
     }
 
     #[tokio::test]
     async fn missing_explicit_policy_fails_before_unconfigured_infrastructure() {
-        let app_config = toml::from_str(
-            r#"
-            [service]
-            name = "hook-startup-test"
-            version = "0.0.0"
-            [server]
-            address = "127.0.0.1"
-            port = 0
-            "#,
-        )
-        .unwrap();
-        let mut config = MessageIngestConfig::load(&app_config);
-        config.hook_config = Some(
-            std::env::temp_dir()
-                .join(format!("missing-hook-{}", uuid::Uuid::new_v4()))
-                .to_string_lossy()
-                .into_owned(),
-        );
-        config.hook_config_dir = None;
-        config.redis_url = None;
-        config.mq_backend = "must-not-be-initialized".into();
-        let error = match initialize_with_config(
-            &app_config,
-            &flare_im_core_service_kit::discovery::ConsulAgent::new(),
+        let missing = std::env::temp_dir().join(format!("missing-hook-{}", uuid::Uuid::new_v4()));
+        // Redis 与 NATS 指向不可达地址：策略文件缺失必须先于它们报错。
+        let config = crate::bootstrap::config::test_config(&format!(
+            "hook_config = \"{}\"",
+            missing.display()
+        ));
+        let error = match initialize(
             Arc::new(config),
+            &flare_im_core_service_kit::discovery::ConsulAgent::new(),
         )
         .await
         {

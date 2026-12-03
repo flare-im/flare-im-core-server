@@ -3,7 +3,6 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use flare_im_core_contracts::service_names::MESSAGE_INGEST;
 use flare_im_server_runtime::error::{AnyhowContext, Result};
 use flare_im_server_runtime_lifecycle::ServiceRuntime;
 use tracing::info;
@@ -17,8 +16,12 @@ pub mod wire;
 /// the worker stack: SendSystemMessage needs a little over tokio's default 2 MiB there.
 const WORKER_STACK_BYTES: usize = 8 * 1024 * 1024;
 
-/// 进程入口：建运行时、初始化日志后启动服务。
+/// 进程入口：加载配置、初始化日志，再建运行时启动服务。
 pub fn run() -> Result<()> {
+    let startup = flare_im_core_service_kit::config::start(config::MessageIngestConfig::load);
+    let _tracing = startup.tracing;
+    let tree = startup.tree;
+    let config = startup.config;
     tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .thread_stack_size(WORKER_STACK_BYTES)
@@ -28,11 +31,7 @@ pub fn run() -> Result<()> {
                 "message ingest runtime: {e}"
             ))
         })?
-        .block_on(async {
-            let _tracing = flare_im_core_service_kit::tracing::init_tracing_from_config(None)?;
-            ApplicationBootstrap::run().await?;
-            Ok(())
-        })
+        .block_on(ApplicationBootstrap::run(&tree, config))
 }
 
 /// 应用启动器
@@ -40,20 +39,17 @@ pub struct ApplicationBootstrap;
 
 impl ApplicationBootstrap {
     /// 运行应用的主入口点
-    pub async fn run() -> Result<()> {
-        let app_config = flare_im_core_service_kit::load_app_config_from_env();
-        let service_config = app_config.message_ingest_service();
-        let runtime_plan = flare_im_core_service_kit::build_service_runtime_plan(
-            app_config,
-            &service_config.runtime,
-            MESSAGE_INGEST,
-            "MESSAGE_INGEST",
-            50182,
-        )?;
+    pub async fn run(
+        tree: &flare_im_core_service_kit::config::ConfigTree,
+        config: config::MessageIngestConfig,
+    ) -> Result<()> {
+        let runtime_plan = flare_im_core_service_kit::ImServiceRuntimePlan::for_service::<
+            config::MessageIngestSection,
+        >(tree, config.service.listen, config.service.metrics.as_ref());
 
         let consul = flare_im_core_service_kit::discovery::ConsulAgent::new();
 
-        let context = wire::initialize(app_config, &consul)
+        let context = wire::initialize(Arc::new(config), &consul)
             .await
             .context("wire::initialize failed")?;
 
@@ -76,11 +72,11 @@ impl ApplicationBootstrap {
         let wal_replay_handler = context.wal_replay_handler.clone();
         let usage = context.usage;
         let hook_tasks = context.hook_tasks;
-        let wal_replay_enabled = config.wal_replay_enabled;
-        let wal_replay_interval_ms = config.wal_replay_interval_ms.max(100);
-        let wal_replay_error_backoff_ms = config.wal_replay_error_backoff_ms.max(100);
-        let wal_replay_batch_limit = config.wal_replay_batch_limit;
-        let wal_replay_claim_lease_ms = config.wal_replay_claim_lease_ms.max(1000);
+        let wal_replay_enabled = config.service.wal_replay_enabled;
+        let wal_replay_interval_ms = config.service.wal_replay_interval_ms.max(100);
+        let wal_replay_error_backoff_ms = config.service.wal_replay_error_backoff_ms.max(100);
+        let wal_replay_batch_limit = config.service.wal_replay_batch_limit;
+        let wal_replay_claim_lease_ms = config.service.wal_replay_claim_lease_ms.max(1000);
 
         info!(
             address = %address,
@@ -101,20 +97,6 @@ impl ApplicationBootstrap {
             });
 
         service_runtime = add_hook_tasks(service_runtime, hook_tasks);
-
-        if context.config.metrics.enabled {
-            let metrics_config = context.config.metrics.clone();
-            service_runtime = service_runtime.add_spawn_with_shutdown(
-                "message-ingest-metrics",
-                move |shutdown_rx| async move {
-                    flare_im_core_service_kit::metrics::serve_prometheus_metrics(
-                        metrics_config,
-                        shutdown_rx,
-                    )
-                    .await
-                },
-            );
-        }
 
         if wal_replay_enabled && wal_replay_batch_limit > 0 {
             service_runtime = service_runtime.add_spawn_with_shutdown(
@@ -138,20 +120,18 @@ impl ApplicationBootstrap {
             );
         }
 
-        let metadata = registration_metadata(&config);
-
-        let metadata_clone = Some(metadata);
+        let metadata_clone = Some(registration_metadata(&config));
 
         service_runtime
             .run_with_registration(move |addr| {
                 let metadata = metadata_clone.clone();
                 let service_name = service_name.clone();
                 Box::pin(async move {
-                    flare_im_core_service_kit::discovery::register_runtime_service_only_with_metadata(
+                    flare_im_core_service_kit::discovery::register_runtime_service(
                         &consul,
+                        &config.registry,
                         &service_name,
                         addr,
-                        None,
                         metadata,
                     )
                     .await
@@ -325,7 +305,6 @@ fn registration_metadata(
         metadata.insert("server_id".to_string(), server_id.to_string());
     }
 
-    let svid = config.svid.as_deref().unwrap_or("svid.im");
-    metadata.insert("svid".to_string(), svid.to_string());
+    metadata.insert("svid".to_string(), config.service.svid.clone());
     metadata
 }

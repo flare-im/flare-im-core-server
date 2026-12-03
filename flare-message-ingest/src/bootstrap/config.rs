@@ -1,615 +1,330 @@
-use std::{collections::HashMap, env};
+//! `services.message_ingest` 私有段与解析好的启动配置。
+
+use std::collections::HashMap;
+use std::net::SocketAddr;
+use std::num::NonZeroU32;
+use std::path::PathBuf;
 
 use flare_im_core_contracts::app::normalize_app_id;
 use flare_im_core_contracts::constants::groups::MESSAGE_INGEST_MAIN_GROUP_DEFAULT;
-use flare_im_core_contracts::constants::topics::{
-    TOPIC_MESSAGE_MAIN_DLQ, TOPIC_MESSAGE_MAIN_RETRY_5S,
+use flare_im_core_hooks::hooks::execution::{
+    HookCircuitSection, HookExecutionsSection, HookRuntimeSettings,
 };
+use flare_im_core_service_kit::app_runtime::AppAccessPolicy;
 use flare_im_core_service_kit::config::{
-    FlareAppConfig, JetStreamClusterConfig, KafkaClusterConfig, MessageIngestServiceConfig,
-    RedisPoolConfig,
+    self as kit_config, ConfigError, ConfigTree, CoreProduct, PostgresInstanceConfig,
+    ServiceMetrics, ServiceSection, Validate,
 };
-use flare_im_core_service_kit::metrics::MetricsEndpointConfig;
 use flare_im_server_runtime::mq::kafka::{KafkaConsumerConfig, KafkaProducerConfig};
 use flare_im_server_runtime::mq::nats::{
     NatsConsumerConfig, NatsProducerConfig, NatsStreamSpec, default_stream_specs,
 };
+use flare_im_server_runtime_config::{
+    Nats, Postgres, Problems, Redis, Registry, ResourceRef, Secret, ValidateContext, collect,
+};
+use serde::Deserialize;
 
 use crate::domain::aggregate::MessageDefaults;
 use crate::domain::aggregate::SessionCreationMode;
+use crate::infrastructure::adapters::idempotency_redis::{
+    DEFAULT_IDEMPOTENCY_RESERVE_TTL_SECS, DEFAULT_IDEMPOTENCY_RESULT_TTL_SECS,
+};
 use flare_im_core_message_pipeline::ConversationType;
 
-#[derive(Clone, Debug, Default)]
+const fn n64<const N: u64>() -> u64 {
+    N
+}
+const fn nsize<const N: usize>() -> usize {
+    N
+}
+const fn yes() -> bool {
+    true
+}
+
+/// `services.message_ingest`。默认值即旧加载器的代码默认。
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MessageIngestSection {
+    #[serde(default)]
+    pub listen: Option<SocketAddr>,
+    #[serde(default)]
+    pub metrics: Option<ServiceMetrics>,
+    /// `product.mq.jetstream.<name>`（nats 后端时必须存在）。
+    #[serde(default = "default_jetstream")]
+    pub jetstream: String,
+    /// `product.mq.kafka.<name>`（kafka 后端时必须存在）。
+    #[serde(default = "default_kafka")]
+    pub kafka: String,
+    /// WAL、seq 与幂等共用的 Redis。
+    pub wal_store: ResourceRef<Redis>,
+    /// Core 库（`apps` 投影、`hook_configs`、执行记录、幂等账本）；不配则只用全局限流、只跑部署 Hook。
+    #[serde(default)]
+    pub app_runtime: Option<ResourceRef<Postgres>>,
+    /// 用量上报（`messages.accepted`）；不配则不上报。
+    #[serde(default)]
+    pub usage: Option<ResourceRef<Nats>>,
+    #[serde(default)]
+    pub usage_window_secs: Option<u64>,
+    /// 摄入自己的 Service 身份：成员读与 seq floor 读都以它签名，没有不启动。
+    #[serde(default = "default_internal_ctx_private_key")]
+    pub internal_ctx_private_key: Secret,
+    /// 发送接口验签的 Cell 单钥；与 `internal_ctx_public_keys` 都没有时发送接口 fail closed。
+    #[serde(default)]
+    pub internal_ctx_public_key: Option<Secret>,
+    /// 按 kid 的组件公钥集（含 Capability 代发插件卡的 `kid=capability`）。
+    #[serde(default)]
+    pub internal_ctx_public_keys: Option<Secret>,
+    /// 写入证明私钥（Base64 PKCS8 DER）：摄入给需要证明的消息签发证明。
+    #[serde(default = "default_write_proof_private_key")]
+    pub write_proof_private_key: Secret,
+    /// WAL 重放校验写入证明的公钥（Base64 SPKI DER）。
+    #[serde(default)]
+    pub write_proof_public_key: Option<Secret>,
+    #[serde(default)]
+    pub trusted_integration_principals: Vec<String>,
+    /// 未知应用的接入策略；`strict` 要求配 `app_runtime`。
+    #[serde(default)]
+    pub app_policy: AppAccessPolicy,
+
+    #[serde(default = "default_wal_hash_key")]
+    pub wal_hash_key: String,
+    #[serde(default = "n64::<86_400>")]
+    pub wal_ttl_seconds: u64,
+    #[serde(default = "yes")]
+    pub wal_replay_enabled: bool,
+    #[serde(default = "n64::<1_000>")]
+    pub wal_replay_interval_ms: u64,
+    #[serde(default = "n64::<5_000>")]
+    pub wal_replay_error_backoff_ms: u64,
+    #[serde(default = "nsize::<256>")]
+    pub wal_replay_batch_limit: usize,
+    #[serde(default = "n64::<30_000>")]
+    pub wal_replay_claim_lease_ms: u64,
+
+    #[serde(default)]
+    pub default_app_id: Option<String>,
+    #[serde(default = "default_business_type")]
+    pub default_business_type: String,
+    #[serde(default = "default_conversation_type")]
+    pub default_conversation_type: i32,
+    #[serde(default = "default_sender_type")]
+    pub default_sender_type: String,
+    /// 注册元数据里的业务系统标识。
+    #[serde(default = "default_svid")]
+    pub svid: String,
+
+    /// 静态 Hook 定义（数据文件，不并进配置树）；缺失或非法服务不启动。
+    #[serde(default)]
+    pub hook_config: Option<PathBuf>,
+    #[serde(default)]
+    pub hook_config_dir: Option<PathBuf>,
+    #[serde(default)]
+    pub hook_executions: HookExecutionsSection,
+    #[serde(default)]
+    pub hook_circuit: HookCircuitSection,
+    /// 一次发送的 PreSend Hook 总时限（毫秒）。
+    #[serde(default = "n64::<1_500>")]
+    pub extension_pre_send_timeout_ms: u64,
+    /// 扩展执行应用白名单，空表示全量。
+    #[serde(default)]
+    pub extension_app_allowlist: Vec<String>,
+    /// Hook 扩展允许的消息类型，空表示全量。
+    #[serde(default)]
+    pub extension_hook_message_type_allowlist: Vec<i32>,
+
+    #[serde(default = "default_session_creation_mode")]
+    pub session_creation_mode: SessionCreationMode,
+    #[serde(default = "n64::<100_000>")]
+    pub conversation_ensure_cache_capacity: u64,
+    #[serde(default = "n64::<30>")]
+    pub conversation_ensure_cache_ttl_seconds: u64,
+
+    #[serde(default)]
+    pub send_rate_limit_enabled: bool,
+    #[serde(default)]
+    pub send_rate_limit_app_per_second: u32,
+    #[serde(default)]
+    pub send_rate_limit_app_sender_per_second: u32,
+    #[serde(default)]
+    pub send_rate_limit_app_conversation_per_second: u32,
+    #[serde(default = "n64::<1_000>")]
+    pub send_rate_limit_window_ms: u64,
+    #[serde(default = "nsize::<200_000>")]
+    pub send_rate_limit_max_tracked_keys: usize,
+    /// WAL 后 MQ publish 阶段超时（毫秒），0 表示不启用。
+    #[serde(default = "n64::<5_000>")]
+    pub send_publish_timeout_ms: u64,
+
+    #[serde(default = "n64::<DEFAULT_IDEMPOTENCY_RESERVE_TTL_SECS>")]
+    pub idempotency_reserve_ttl_secs: u64,
+    #[serde(default = "n64::<DEFAULT_IDEMPOTENCY_RESULT_TTL_SECS>")]
+    pub idempotency_result_ttl_secs: u64,
+    /// 幂等账本连接池上限；不配用账本自己的默认。
+    #[serde(default)]
+    pub ledger_max_connections: Option<NonZeroU32>,
+}
+
+fn default_jetstream() -> String {
+    "message".into()
+}
+fn default_kafka() -> String {
+    "message".into()
+}
+fn default_internal_ctx_private_key() -> Secret {
+    Secret::env_default("FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY")
+}
+fn default_write_proof_private_key() -> Secret {
+    Secret::env_default("FLARE_CORE_WRITE_PROOF_PRIVATE_KEY")
+}
+fn default_wal_hash_key() -> String {
+    "storage:wal:buffer".into()
+}
+fn default_business_type() -> String {
+    "im".into()
+}
+fn default_conversation_type() -> i32 {
+    flare_proto::common::ConversationType::Single as i32
+}
+fn default_sender_type() -> String {
+    "user".into()
+}
+fn default_svid() -> String {
+    "svid.im".into()
+}
+fn default_session_creation_mode() -> SessionCreationMode {
+    SessionCreationMode::Async
+}
+
+impl ServiceSection for MessageIngestSection {
+    const KEY: &'static str = "message_ingest";
+}
+
+impl Validate for MessageIngestSection {
+    fn validate(&self, cx: &ValidateContext<'_>, out: &mut Problems) {
+        if self.app_policy == AppAccessPolicy::Strict && self.app_runtime.is_none() {
+            out.push(
+                "app_policy",
+                "strict needs app_runtime (the apps projection database)",
+            );
+        }
+        self.hook_executions.validate(cx, out);
+        self.hook_circuit.validate(cx, out);
+    }
+}
+
+impl MessageIngestSection {
+    pub fn hook_runtime_settings(&self) -> HookRuntimeSettings {
+        HookRuntimeSettings::from_sections(&self.hook_executions, &self.hook_circuit)
+    }
+}
+
+/// 解析好的启动配置：私有段 + 解析出的连接参数。
 pub struct MessageIngestConfig {
+    pub service: MessageIngestSection,
+    pub registry: Registry,
+    /// `deployment.instance_id`（默认 `HOSTNAME`）。
+    pub server_id: Option<String>,
     pub mq_backend: String,
     pub jetstream_url: String,
     pub jetstream_timeout_ms: u64,
     pub jetstream_retries: u32,
     pub jetstream_retry_backoff_ms: u64,
     pub jetstream_stream_specs: Vec<NatsStreamSpec>,
-    // 批量发送配置
-    pub jetstream_batch_size: usize,      // 批量发送大小
-    pub jetstream_flush_interval_ms: u64, // 刷新间隔（毫秒）
     pub kafka_brokers: Vec<String>,
     pub kafka_client_id: String,
     pub kafka_options: HashMap<String, String>,
-    pub message_dlq_topic: String,
-    pub message_retry_topic: String,
-    pub message_retry_delay_ms: u64,
-    pub redis_url: Option<String>,
-    pub wal_hash_key: Option<String>,
-    pub wal_ttl_seconds: u64,
-    pub wal_replay_enabled: bool,
-    pub wal_replay_interval_ms: u64,
-    pub wal_replay_error_backoff_ms: u64,
-    pub wal_replay_batch_limit: usize,
-    pub wal_replay_claim_lease_ms: u64,
+    pub redis_url: String,
+    pub app_runtime: Option<PostgresInstanceConfig>,
+    pub usage_nats_url: Option<String>,
+    /// 已规范化的 `default_app_id`。
     pub default_app_id: Option<String>,
-    pub default_business_type: String,
-    pub default_conversation_type: i32,
-    pub default_sender_type: String,
-    pub reader_endpoint: Option<String>,
-    pub hook_config: Option<String>,
-    pub hook_config_dir: Option<String>,
-    pub conversation_service_type: Option<String>,
-    /// 会话生成模式：sync（默认，同步 gRPC）| async（发布 conversation.ensure 事件）
-    pub session_creation_mode: SessionCreationMode,
-    /// 高频单聊 conversation ensure 缓存容量。
-    pub conversation_ensure_cache_capacity: u64,
-    /// 高频单聊 conversation ensure 缓存 TTL（秒）。
-    pub conversation_ensure_cache_ttl_seconds: u64,
-    /// 服务器 ID（用于服务注册，标识服务实例）
-    pub server_id: Option<String>,
-    /// 业务系统标识符（SVID），用于服务发现时的过滤
-    /// 例如："svid.im"、"svid.customer" 等
-    pub svid: Option<String>,
-    /// 一次发送的 PreSend Hook 总时限（毫秒）：每一步取单条超时和总时限剩余的较小值。
-    pub extension_pre_send_timeout_ms: u64,
-    /// 扩展执行应用白名单（逗号分隔，空表示全量）。
-    pub extension_app_allowlist: Vec<String>,
-    /// Hook 扩展允许的消息类型（逗号分隔 i32，空表示全量）。
-    pub extension_hook_message_type_allowlist: Vec<i32>,
-    /// Prometheus 指标出口配置。
-    pub metrics: MetricsEndpointConfig,
-    /// 发送入口限流开关。
-    pub send_rate_limit_enabled: bool,
-    /// app 维度每秒发送上限，0 表示不限制。
-    pub send_rate_limit_app_per_second: u32,
-    /// app+sender 维度每秒发送上限，0 表示不限制。
-    pub send_rate_limit_app_sender_per_second: u32,
-    /// app+conversation 维度每秒发送上限，0 表示不限制。
-    pub send_rate_limit_app_conversation_per_second: u32,
-    /// 发送限流 fixed-window 大小（毫秒）。
-    pub send_rate_limit_window_ms: u64,
-    /// 发送限流本地保留 key 上限。
-    pub send_rate_limit_max_tracked_keys: usize,
-    /// WAL 后 MQ publish 阶段超时（毫秒），0 表示不启用额外阶段超时。
-    pub send_publish_timeout_ms: u64,
-    /// 应用运行时投影库（`apps` 表，读 `quota.core.send_qps`）；`None` = 配额回落全局限流配置。
-    pub app_runtime_postgres_url: Option<String>,
 }
 
-fn stream_specs_from_app(app: Option<&FlareAppConfig>) -> Vec<NatsStreamSpec> {
-    let specs = app
-        .map(|cfg| cfg.jetstream_topology())
-        .unwrap_or_default()
-        .into_iter()
+impl MessageIngestConfig {
+    pub fn load(tree: &ConfigTree) -> Result<Self, ConfigError> {
+        collect(|p| {
+            let product = p.take(CoreProduct::load(tree));
+            let service: MessageIngestSection = p.take(tree.service())?;
+            let redis = p.take(kit_config::redis(tree, &service.wal_store));
+            let app_runtime = match &service.app_runtime {
+                Some(r) => p.take(kit_config::postgres(tree, r)).map(Some),
+                None => Some(None),
+            };
+            let usage_nats_url = match &service.usage {
+                Some(r) => p.take(kit_config::nats_url(tree, r)).map(Some),
+                None => Some(None),
+            };
+            let product = product?;
+            let path = |field: &str| format!("services.{}.{field}", MessageIngestSection::KEY);
+            let mut config = Self {
+                registry: tree.runtime().registry.clone(),
+                server_id: tree.runtime().deployment.instance_id.clone(),
+                mq_backend: product.mq_default_backend().to_string(),
+                jetstream_url: String::new(),
+                jetstream_timeout_ms: 5_000,
+                jetstream_retries: 8,
+                jetstream_retry_backoff_ms: 25,
+                jetstream_stream_specs: stream_specs(&product),
+                kafka_brokers: Vec::new(),
+                kafka_client_id: "flare-im-message".into(),
+                kafka_options: HashMap::new(),
+                redis_url: String::new(),
+                app_runtime: None,
+                usage_nats_url: None,
+                default_app_id: service.default_app_id.clone().map(normalize_app_id),
+                service,
+            };
+            if product.mq_uses_kafka() {
+                let k = p.take(product.require_kafka(&path("kafka"), &config.service.kafka))?;
+                config.kafka_brokers = k.brokers.clone();
+                if let Some(id) = &k.client_id {
+                    config.kafka_client_id = id.clone();
+                }
+                config.kafka_options = k.options.clone();
+            } else {
+                let js = p.take(
+                    product.require_jetstream(&path("jetstream"), &config.service.jetstream),
+                )?;
+                config.jetstream_url = js.url.clone();
+                config.jetstream_timeout_ms = js.timeout_ms.unwrap_or(5_000);
+                config.jetstream_retries = js.retries.unwrap_or(8);
+                config.jetstream_retry_backoff_ms = js.retry_backoff_ms.unwrap_or(25);
+            }
+            config.redis_url = redis?.url;
+            config.app_runtime = app_runtime?;
+            config.usage_nats_url = usage_nats_url?;
+            Some(config)
+        })
+    }
+
+    pub fn defaults(&self) -> MessageDefaults {
+        MessageDefaults {
+            default_business_type: self.service.default_business_type.clone(),
+            default_conversation_type: ConversationType::from_proto(
+                self.service.default_conversation_type,
+            ),
+            default_sender_type: self.service.default_sender_type.clone(),
+            default_app_id: self.default_app_id.clone(),
+        }
+    }
+}
+
+fn stream_specs(product: &CoreProduct) -> Vec<NatsStreamSpec> {
+    let specs: Vec<NatsStreamSpec> = product
+        .jetstream_topology()
+        .iter()
         .map(|spec| {
-            NatsStreamSpec::new(spec.stream_name, spec.subjects)
+            NatsStreamSpec::new(spec.stream_name.clone(), spec.subjects.clone())
                 .with_max_age(spec.max_age)
                 .with_duplicate_window(spec.duplicate_window)
                 .with_num_replicas(spec.num_replicas)
                 .with_max_bytes(spec.max_bytes)
         })
-        .collect::<Vec<_>>();
+        .collect();
     if specs.is_empty() {
         default_stream_specs()
     } else {
         specs
-    }
-}
-
-fn parse_csv_strings(raw: Option<String>) -> Vec<String> {
-    raw.unwrap_or_default()
-        .split(',')
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(ToString::to_string)
-        .collect()
-}
-
-fn parse_bool(raw: Option<String>) -> Option<bool> {
-    raw.and_then(|value| match value.trim().to_ascii_lowercase().as_str() {
-        "1" | "true" | "on" | "yes" => Some(true),
-        "0" | "false" | "off" | "no" => Some(false),
-        _ => None,
-    })
-}
-
-fn kafka_brokers_from_env_or_profile(
-    env_name: &str,
-    profile: Option<&flare_im_core_service_kit::config::KafkaClusterConfig>,
-) -> Vec<String> {
-    parse_csv_strings(env::var(env_name).ok())
-        .into_iter()
-        .chain(profile.map(|p| p.brokers.clone()).unwrap_or_default())
-        .collect::<Vec<_>>()
-        .into_iter()
-        .filter(|v| !v.trim().is_empty())
-        .collect::<Vec<_>>()
-}
-
-fn parse_csv_i32(raw: Option<String>) -> Vec<i32> {
-    raw.unwrap_or_default()
-        .split(',')
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .filter_map(|s| s.parse::<i32>().ok())
-        .collect()
-}
-
-impl MessageIngestConfig {
-    pub fn from_sources(app: Option<&FlareAppConfig>) -> Self {
-        let jetstream_stream_specs = stream_specs_from_app(app);
-        let mq_backend = app
-            .map(|cfg| cfg.mq_default_backend().to_string())
-            .or_else(|| env::var("FLARE_CORE_MQ_DEFAULT_BACKEND").ok())
-            .unwrap_or_else(|| "nats".to_string())
-            .to_ascii_lowercase();
-
-        let (service_config, jetstream_profile, kafka_profile, redis_profile) =
-            if let Some(cfg) = app {
-                let svc = cfg.message_ingest_service();
-                let jetstream_profile = svc
-                    .jetstream
-                    .as_deref()
-                    .and_then(|name| cfg.jetstream_profile(name))
-                    .cloned();
-                let kafka_profile = cfg.kafka_profile("message").cloned();
-                let redis_profile = svc
-                    .wal_store
-                    .as_deref()
-                    .and_then(|name| cfg.redis_profile(name))
-                    .cloned();
-                (Some(svc), jetstream_profile, kafka_profile, redis_profile)
-            } else {
-                (None, None, None, None)
-            };
-
-        let mut config = Self {
-            mq_backend,
-            jetstream_stream_specs,
-            ..Self::default()
-        };
-        config.apply_jetstream_settings(&jetstream_profile);
-        config.apply_kafka_and_topic_settings(&service_config, &kafka_profile);
-        config.apply_wal_settings(&service_config, &redis_profile);
-        config.apply_conversation_settings(&service_config);
-        config.apply_extension_and_metrics_settings(&service_config);
-        config.apply_send_limit_settings(app, &service_config);
-        config
-    }
-
-    fn apply_jetstream_settings(&mut self, jetstream_profile: &Option<JetStreamClusterConfig>) {
-        self.jetstream_url = env::var("FLARE_CORE_MESSAGE_INGEST_JETSTREAM_URL")
-            .ok()
-            .or_else(|| {
-                jetstream_profile
-                    .as_ref()
-                    .map(|profile| profile.url.clone())
-            })
-            .unwrap_or_else(|| "nats://127.0.0.1:24222".to_string());
-
-        self.jetstream_timeout_ms = env::var("FLARE_CORE_MESSAGE_INGEST_JETSTREAM_TIMEOUT_MS")
-            .ok()
-            .and_then(|v| v.parse::<u64>().ok())
-            .or_else(|| {
-                jetstream_profile
-                    .as_ref()
-                    .and_then(|profile| profile.timeout_ms)
-            })
-            .unwrap_or(5000);
-        self.jetstream_retries = env::var("FLARE_CORE_MESSAGE_INGEST_JETSTREAM_RETRIES")
-            .ok()
-            .and_then(|v| v.parse::<u32>().ok())
-            .or_else(|| {
-                jetstream_profile
-                    .as_ref()
-                    .and_then(|profile| profile.retries)
-            })
-            .unwrap_or(8);
-        self.jetstream_retry_backoff_ms =
-            env::var("FLARE_CORE_MESSAGE_INGEST_JETSTREAM_RETRY_BACKOFF_MS")
-                .ok()
-                .and_then(|v| v.parse::<u64>().ok())
-                .or_else(|| {
-                    jetstream_profile
-                        .as_ref()
-                        .and_then(|profile| profile.retry_backoff_ms)
-                })
-                .unwrap_or(25);
-
-        // 批量发送配置
-        self.jetstream_batch_size = env::var("FLARE_CORE_MESSAGE_INGEST_JETSTREAM_BATCH_SIZE")
-            .ok()
-            .and_then(|v| v.parse::<usize>().ok())
-            .unwrap_or(100); // 默认批量大小：100
-
-        self.jetstream_flush_interval_ms =
-            env::var("FLARE_CORE_MESSAGE_INGEST_JETSTREAM_FLUSH_INTERVAL_MS")
-                .ok()
-                .and_then(|v| v.parse::<u64>().ok())
-                .unwrap_or(50); // 默认刷新间隔：50ms
-    }
-
-    fn apply_kafka_and_topic_settings(
-        &mut self,
-        service_config: &Option<MessageIngestServiceConfig>,
-        kafka_profile: &Option<KafkaClusterConfig>,
-    ) {
-        self.kafka_brokers = kafka_brokers_from_env_or_profile(
-            "FLARE_CORE_MESSAGE_INGEST_KAFKA_BROKERS",
-            kafka_profile.as_ref(),
-        );
-        if self.kafka_brokers.is_empty() {
-            self.kafka_brokers = vec!["127.0.0.1:29092".to_string()];
-        }
-        self.kafka_client_id = env::var("FLARE_CORE_MESSAGE_INGEST_KAFKA_CLIENT_ID")
-            .ok()
-            .or_else(|| kafka_profile.as_ref().and_then(|p| p.client_id.clone()))
-            .unwrap_or_else(|| "flare-im-message".to_string());
-        self.kafka_options = kafka_profile
-            .as_ref()
-            .map(|p| p.options.clone())
-            .unwrap_or_default();
-        self.message_dlq_topic = env::var("FLARE_CORE_MESSAGE_INGEST_MESSAGE_DLQ_TOPIC")
-            .ok()
-            .or_else(|| {
-                service_config
-                    .as_ref()
-                    .and_then(|service| service.message_dlq_topic.clone())
-            })
-            .unwrap_or_else(|| TOPIC_MESSAGE_MAIN_DLQ.to_string());
-        self.message_retry_topic = env::var("FLARE_CORE_MESSAGE_INGEST_MESSAGE_RETRY_TOPIC")
-            .ok()
-            .or_else(|| {
-                service_config
-                    .as_ref()
-                    .and_then(|service| service.message_retry_topic.clone())
-            })
-            .unwrap_or_else(|| TOPIC_MESSAGE_MAIN_RETRY_5S.to_string());
-        self.message_retry_delay_ms = env::var("FLARE_CORE_MESSAGE_INGEST_MESSAGE_RETRY_DELAY_MS")
-            .ok()
-            .and_then(|value| value.parse::<u64>().ok())
-            .or_else(|| {
-                service_config
-                    .as_ref()
-                    .and_then(|service| service.message_retry_delay_ms)
-            })
-            .unwrap_or(5000);
-    }
-
-    fn apply_wal_settings(
-        &mut self,
-        service_config: &Option<MessageIngestServiceConfig>,
-        redis_profile: &Option<RedisPoolConfig>,
-    ) {
-        self.redis_url = env::var("FLARE_CORE_MESSAGE_INGEST_REDIS_URL")
-            .ok()
-            .or_else(|| redis_profile.as_ref().map(|profile| profile.url.clone()));
-
-        self.wal_hash_key = env::var("FLARE_CORE_MESSAGE_INGEST_WAL_HASH_KEY")
-            .ok()
-            .or_else(|| {
-                service_config
-                    .as_ref()
-                    .and_then(|service| service.wal_hash_key.clone())
-            })
-            .or_else(|| {
-                self.redis_url
-                    .as_ref()
-                    .map(|_| "storage:wal:buffer".to_string())
-            });
-
-        self.wal_ttl_seconds = env::var("FLARE_CORE_MESSAGE_INGEST_WAL_TTL_SECONDS")
-            .ok()
-            .and_then(|v| v.parse::<u64>().ok())
-            .or_else(|| {
-                service_config
-                    .as_ref()
-                    .and_then(|service| service.wal_ttl_seconds)
-            })
-            .or_else(|| {
-                redis_profile
-                    .as_ref()
-                    .and_then(|profile| profile.ttl_seconds)
-            })
-            .unwrap_or(24 * 3600);
-
-        self.wal_replay_enabled =
-            parse_bool(env::var("FLARE_CORE_MESSAGE_INGEST_WAL_REPLAY_ENABLED").ok())
-                .or_else(|| {
-                    service_config
-                        .as_ref()
-                        .and_then(|service| service.wal_replay_enabled)
-                })
-                .unwrap_or(self.wal_hash_key.is_some());
-
-        self.wal_replay_interval_ms = env::var("FLARE_CORE_MESSAGE_INGEST_WAL_REPLAY_INTERVAL_MS")
-            .ok()
-            .and_then(|v| v.parse::<u64>().ok())
-            .or_else(|| {
-                service_config
-                    .as_ref()
-                    .and_then(|service| service.wal_replay_interval_ms)
-            })
-            .unwrap_or(1000);
-
-        self.wal_replay_error_backoff_ms =
-            env::var("FLARE_CORE_MESSAGE_INGEST_WAL_REPLAY_ERROR_BACKOFF_MS")
-                .ok()
-                .and_then(|v| v.parse::<u64>().ok())
-                .or_else(|| {
-                    service_config
-                        .as_ref()
-                        .and_then(|service| service.wal_replay_error_backoff_ms)
-                })
-                .unwrap_or(5000);
-
-        self.wal_replay_batch_limit = env::var("FLARE_CORE_MESSAGE_INGEST_WAL_REPLAY_BATCH_LIMIT")
-            .ok()
-            .and_then(|v| v.parse::<usize>().ok())
-            .or_else(|| {
-                service_config
-                    .as_ref()
-                    .and_then(|service| service.wal_replay_batch_limit)
-            })
-            .unwrap_or(256);
-
-        self.wal_replay_claim_lease_ms =
-            env::var("FLARE_CORE_MESSAGE_INGEST_WAL_REPLAY_CLAIM_LEASE_MS")
-                .ok()
-                .and_then(|v| v.parse::<u64>().ok())
-                .or_else(|| {
-                    service_config
-                        .as_ref()
-                        .and_then(|service| service.wal_replay_claim_lease_ms)
-                })
-                .unwrap_or(30_000);
-    }
-
-    fn apply_conversation_settings(&mut self, service_config: &Option<MessageIngestServiceConfig>) {
-        self.default_app_id = env::var("FLARE_CORE_MESSAGE_INGEST_DEFAULT_APP_ID")
-            .ok()
-            .map(normalize_app_id);
-
-        self.default_business_type = env::var("FLARE_CORE_MESSAGE_INGEST_DEFAULT_BUSINESS_TYPE")
-            .ok()
-            .unwrap_or_else(|| "im".to_string());
-
-        self.default_conversation_type = env::var("FLARE_CORE_MESSAGE_INGEST_DEFAULT_SESSION_TYPE")
-            .ok()
-            .and_then(|v| v.parse::<i32>().ok())
-            .unwrap_or(flare_proto::common::ConversationType::Single as i32);
-
-        self.default_sender_type = env::var("FLARE_CORE_MESSAGE_INGEST_DEFAULT_SENDER_TYPE")
-            .ok()
-            .unwrap_or_else(|| "user".to_string());
-
-        self.reader_endpoint = env::var("FLARE_CORE_MESSAGE_INGEST_READER_ENDPOINT")
-            .ok()
-            .or_else(|| Some("http://127.0.0.1:60083".to_string()));
-
-        self.hook_config = env::var("FLARE_CORE_MESSAGE_INGEST_HOOKS_CONFIG")
-            .ok()
-            .or_else(|| {
-                service_config
-                    .as_ref()
-                    .and_then(|service| service.hook_config.clone())
-            });
-
-        self.hook_config_dir = env::var("FLARE_CORE_MESSAGE_INGEST_HOOKS_CONFIG_DIR")
-            .ok()
-            .or_else(|| {
-                service_config
-                    .as_ref()
-                    .and_then(|service| service.hook_config_dir.clone())
-            });
-
-        // 从配置中获取 conversation_service_type
-        self.conversation_service_type = service_config
-            .as_ref()
-            .and_then(|service| service.conversation_service_type.clone())
-            .or_else(|| env::var("FLARE_CORE_MESSAGE_INGEST_SESSION_SERVICE_TYPE").ok());
-
-        self.session_creation_mode = env::var("FLARE_CORE_MESSAGE_INGEST_SESSION_CREATION_MODE")
-            .ok()
-            .map(|s| SessionCreationMode::from_config_value(&s))
-            .unwrap_or(SessionCreationMode::Async);
-
-        self.conversation_ensure_cache_capacity =
-            env::var("FLARE_CORE_MESSAGE_INGEST_CONVERSATION_ENSURE_CACHE_CAPACITY")
-                .ok()
-                .and_then(|v| v.parse::<u64>().ok())
-                .or_else(|| {
-                    service_config
-                        .as_ref()
-                        .and_then(|service| service.conversation_ensure_cache_capacity)
-                })
-                .unwrap_or(100_000);
-        self.conversation_ensure_cache_ttl_seconds =
-            env::var("FLARE_CORE_MESSAGE_INGEST_CONVERSATION_ENSURE_CACHE_TTL_SECONDS")
-                .ok()
-                .and_then(|v| v.parse::<u64>().ok())
-                .or_else(|| {
-                    service_config
-                        .as_ref()
-                        .and_then(|service| service.conversation_ensure_cache_ttl_seconds)
-                })
-                .unwrap_or(30);
-
-        // 从环境变量获取 server_id 和 svid
-        self.server_id = env::var("FLARE_CORE_MESSAGE_INGEST_SERVER_ID").ok();
-
-        self.svid = env::var("FLARE_CORE_MESSAGE_INGEST_SVID")
-            .ok()
-            .or_else(|| Some("svid.im".to_string())); // 默认为 self.svid.im
-    }
-
-    fn apply_extension_and_metrics_settings(
-        &mut self,
-        service_config: &Option<MessageIngestServiceConfig>,
-    ) {
-        self.extension_pre_send_timeout_ms =
-            env::var("FLARE_CORE_MESSAGE_INGEST_EXTENSION_PRE_SEND_TIMEOUT_MS")
-                .ok()
-                .and_then(|v| v.parse::<u64>().ok())
-                .unwrap_or(1500);
-        self.extension_app_allowlist =
-            parse_csv_strings(env::var("FLARE_CORE_MESSAGE_INGEST_EXTENSION_APP_ALLOWLIST").ok());
-        self.extension_hook_message_type_allowlist = parse_csv_i32(
-            env::var("FLARE_CORE_MESSAGE_INGEST_EXTENSION_HOOK_MESSAGE_TYPE_ALLOWLIST").ok(),
-        );
-
-        let metrics_enabled =
-            parse_bool(env::var("FLARE_CORE_MESSAGE_INGEST_METRICS_ENABLED").ok())
-                .or_else(|| {
-                    service_config
-                        .as_ref()
-                        .and_then(|service| service.metrics_enabled)
-                })
-                .unwrap_or(true);
-        let metrics_address = env::var("FLARE_CORE_MESSAGE_INGEST_METRICS_ADDRESS")
-            .ok()
-            .or_else(|| {
-                service_config
-                    .as_ref()
-                    .and_then(|service| service.metrics_address.clone())
-            })
-            .unwrap_or_else(|| "0.0.0.0".to_string());
-        let metrics_port = env::var("FLARE_CORE_MESSAGE_INGEST_METRICS_PORT")
-            .ok()
-            .and_then(|value| value.parse::<u16>().ok())
-            .or_else(|| {
-                service_config
-                    .as_ref()
-                    .and_then(|service| service.metrics_port)
-            })
-            .unwrap_or(19180);
-        let metrics_path = env::var("FLARE_CORE_MESSAGE_INGEST_METRICS_PATH")
-            .ok()
-            .or_else(|| {
-                service_config
-                    .as_ref()
-                    .and_then(|service| service.metrics_path.clone())
-            })
-            .unwrap_or_else(|| "/metrics".to_string());
-        self.metrics =
-            MetricsEndpointConfig::new(metrics_address, metrics_port).with_path(metrics_path);
-        self.metrics.enabled = metrics_enabled;
-    }
-
-    fn apply_send_limit_settings(
-        &mut self,
-        app: Option<&FlareAppConfig>,
-        service_config: &Option<MessageIngestServiceConfig>,
-    ) {
-        self.send_rate_limit_enabled =
-            parse_bool(env::var("FLARE_CORE_MESSAGE_INGEST_SEND_RATE_LIMIT_ENABLED").ok())
-                .or_else(|| {
-                    service_config
-                        .as_ref()
-                        .and_then(|service| service.send_rate_limit_enabled)
-                })
-                .unwrap_or(false);
-        self.send_rate_limit_app_per_second =
-            env::var("FLARE_CORE_MESSAGE_INGEST_SEND_RATE_LIMIT_APP_PER_SECOND")
-                .ok()
-                .and_then(|value| value.parse::<u32>().ok())
-                .or_else(|| {
-                    service_config
-                        .as_ref()
-                        .and_then(|service| service.send_rate_limit_app_per_second)
-                })
-                .unwrap_or(0);
-        self.send_rate_limit_app_sender_per_second =
-            env::var("FLARE_CORE_MESSAGE_INGEST_SEND_RATE_LIMIT_APP_SENDER_PER_SECOND")
-                .ok()
-                .and_then(|value| value.parse::<u32>().ok())
-                .or_else(|| {
-                    service_config
-                        .as_ref()
-                        .and_then(|service| service.send_rate_limit_app_sender_per_second)
-                })
-                .unwrap_or(0);
-        self.send_rate_limit_app_conversation_per_second =
-            env::var("FLARE_CORE_MESSAGE_INGEST_SEND_RATE_LIMIT_APP_CONVERSATION_PER_SECOND")
-                .ok()
-                .and_then(|value| value.parse::<u32>().ok())
-                .or_else(|| {
-                    service_config
-                        .as_ref()
-                        .and_then(|service| service.send_rate_limit_app_conversation_per_second)
-                })
-                .unwrap_or(0);
-        self.send_rate_limit_window_ms =
-            env::var("FLARE_CORE_MESSAGE_INGEST_SEND_RATE_LIMIT_WINDOW_MS")
-                .ok()
-                .and_then(|value| value.parse::<u64>().ok())
-                .or_else(|| {
-                    service_config
-                        .as_ref()
-                        .and_then(|service| service.send_rate_limit_window_ms)
-                })
-                .unwrap_or(1000);
-        self.send_rate_limit_max_tracked_keys =
-            env::var("FLARE_CORE_MESSAGE_INGEST_SEND_RATE_LIMIT_MAX_TRACKED_KEYS")
-                .ok()
-                .and_then(|value| value.parse::<usize>().ok())
-                .or_else(|| {
-                    service_config
-                        .as_ref()
-                        .and_then(|service| service.send_rate_limit_max_tracked_keys)
-                })
-                .unwrap_or(200_000);
-        self.send_publish_timeout_ms =
-            env::var("FLARE_CORE_MESSAGE_INGEST_SEND_PUBLISH_TIMEOUT_MS")
-                .ok()
-                .and_then(|value| value.parse::<u64>().ok())
-                .or_else(|| {
-                    service_config
-                        .as_ref()
-                        .and_then(|service| service.send_publish_timeout_ms)
-                })
-                .unwrap_or(5000);
-        self.app_runtime_postgres_url =
-            env::var("FLARE_CORE_MESSAGE_INGEST_APP_RUNTIME_POSTGRES_URL")
-                .ok()
-                .filter(|value| !value.trim().is_empty())
-                .or_else(|| {
-                    let profile = service_config
-                        .as_ref()
-                        .and_then(|service| service.postgres.as_deref())?;
-                    app.and_then(|cfg| cfg.postgres_profile(profile))
-                        .map(|profile| profile.url.clone())
-                });
-    }
-
-    /// 从应用配置加载（新方式，推荐）
-    pub fn load(app: &FlareAppConfig) -> Self {
-        Self::from_sources(Some(app))
-    }
-
-    pub fn defaults(&self) -> MessageDefaults {
-        let default_conversation_type =
-            ConversationType::from_proto(self.default_conversation_type);
-
-        MessageDefaults {
-            default_business_type: self.default_business_type.clone(),
-            default_conversation_type,
-            default_sender_type: self.default_sender_type.clone(),
-            default_app_id: self.default_app_id.clone(),
-        }
     }
 }
 
@@ -682,5 +397,83 @@ impl KafkaProducerConfig for MessageIngestConfig {
 impl KafkaConsumerConfig for MessageIngestConfig {
     fn kafka_consumer_group(&self) -> &str {
         MESSAGE_INGEST_MAIN_GROUP_DEFAULT
+    }
+}
+
+/// 测试用：一个只含本服务所需资源的配置文件，加上私有段的覆盖行。
+#[cfg(test)]
+pub(crate) fn try_test_config(service_lines: &str) -> Result<MessageIngestConfig, ConfigError> {
+    let dir = std::env::temp_dir().join(format!("flare-ingest-config-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("ingest.toml");
+    std::fs::write(
+        &file,
+        format!(
+            r#"
+[resources.redis.message_wal]
+url = "env:T_REDIS"
+[resources.nats.core]
+url = "env:T_NATS"
+[product.mq.jetstream.message]
+nats = "core"
+[services.message_ingest]
+wal_store = "message_wal"
+{service_lines}
+"#
+        ),
+    )
+    .unwrap();
+    let args = flare_im_server_runtime_config::ConfigArgs {
+        config: vec![file],
+        ..Default::default()
+    };
+    let vars = [
+        ("T_REDIS", "redis://127.0.0.1:1"),
+        ("T_NATS", "nats://127.0.0.1:1"),
+        ("FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY", "test-key"),
+        ("FLARE_CORE_WRITE_PROOF_PRIVATE_KEY", "test-key"),
+    ]
+    .map(|(k, v)| (k.to_string(), v.to_string()));
+    let result = ConfigTree::from_sources(&kit_config::PRODUCT, &args, vars)
+        .and_then(|tree| MessageIngestConfig::load(&tree));
+    std::fs::remove_dir_all(&dir).unwrap();
+    result
+}
+
+#[cfg(test)]
+pub(crate) fn test_config(service_lines: &str) -> MessageIngestConfig {
+    try_test_config(service_lines).unwrap_or_else(|e| panic!("{e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_match_the_old_loader() {
+        let config = test_config("");
+        assert_eq!(config.service.wal_ttl_seconds, 86_400);
+        assert_eq!(
+            config.service.session_creation_mode,
+            SessionCreationMode::Async
+        );
+        assert_eq!(config.jetstream_url, "nats://127.0.0.1:1");
+        assert_eq!(
+            config.service.hook_runtime_settings(),
+            HookRuntimeSettings::from_sections(
+                &HookExecutionsSection::default(),
+                &HookCircuitSection::default(),
+            )
+        );
+    }
+
+    #[test]
+    fn out_of_range_hook_settings_and_strict_without_database_are_refused() {
+        let error = try_test_config("app_policy = \"strict\"\nhook_circuit = { open_secs = 0 }")
+            .err()
+            .expect("must be refused")
+            .to_string();
+        assert!(error.contains("hook_circuit.open_secs"), "{error}");
+        assert!(error.contains("app_policy"), "{error}");
     }
 }

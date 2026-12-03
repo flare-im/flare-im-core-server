@@ -1,11 +1,9 @@
 # Message Ingest 服务配置（上行发送、seq、WAL、PreSend Hook、conversation ensure）
-# JetStream 使用 base.toml 中 [jetstream.message]；写入 TOPIC_MESSAGE_MAIN 后由 flare-orchestrator fanout。
+# 写入 product.mq.jetstream.message 拥有的主消息流，由 flare-orchestrator fanout。
+# listen 缺省为服务目录的 0.0.0.0:50182。
 
 [services.message_ingest]
 jetstream = "message"
-message_dlq_topic = "flare.im.message.main.dlq"
-message_retry_topic = "flare.im.message.main.retry.5s"
-message_retry_delay_ms = 5000
 wal_store = "message_wal"
 wal_hash_key = "flare:message:wal"
 wal_ttl_seconds = 86400
@@ -14,20 +12,18 @@ wal_replay_interval_ms = 1000
 wal_replay_error_backoff_ms = 5000
 wal_replay_batch_limit = 256
 wal_replay_claim_lease_ms = 30000
+# 静态 Hook 定义是数据文件：部署把业务服务端的 Hook 注册文件路径改在这里
+# （FLARE_CORE__SERVICES__MESSAGE_INGEST__HOOK_CONFIG=/etc/flare/config/hooks.toml）。
 hook_config = "config/hooks.core.toml"
 # hook_config_dir = "config/hooks.d"
 conversation_ensure_cache_capacity = 100000
 conversation_ensure_cache_ttl_seconds = 30
-metrics_enabled = true
-metrics_address = "0.0.0.0"
-metrics_port = 19180
-metrics_path = "/metrics"
-# Core 库（base.toml [postgres.app_runtime]）：hook_configs 在这里热加载，读不到时服务不就绪；
-# 执行记录批量写 hook_executions。app 维度阈值先取投影 quota.core.send_qps
-# （0 = 回落下面的全局值）；可用 FLARE_CORE_MESSAGE_INGEST_APP_RUNTIME_POSTGRES_URL 覆盖，不配置则只用全局值。
-# 已知 suspended/deleting 应用无论策略均拒绝发送；生产设 FLARE_CORE_MESSAGE_INGEST_APP_POLICY=strict，
+metrics = { listen = "0.0.0.0:19180", path = "/metrics" }
+# Core 库（resources.postgres.app_runtime）：hook_configs 在这里热加载，读不到时服务不就绪；
+# 执行记录批量写 hook_executions；app 维度阈值先取投影 quota.core.send_qps（0 = 回落下面的全局值）。
+# 已知 suspended/deleting 应用无论策略均拒绝发送；生产设 app_policy = "strict"，
 # 未投影/回源失败亦拒绝。Core-only 联调默认 lenient。
-postgres = "app_runtime"
+app_runtime = "app_runtime"
 send_rate_limit_enabled = true
 send_rate_limit_app_per_second = 50000
 send_rate_limit_app_sender_per_second = 1000
@@ -35,14 +31,15 @@ send_rate_limit_app_conversation_per_second = 20000
 send_rate_limit_window_ms = 1000
 send_rate_limit_max_tracked_keys = 200000
 send_publish_timeout_ms = 5000
+# 发送接口验签的 Cell 公钥；私钥 internal_ctx_private_key 默认 env:FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY。
+# 组件公钥集（Capability 代发插件卡）与写入证明公钥按部署打开：
+#   internal_ctx_public_keys = "env:FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS"
+#   write_proof_public_key = "env:FLARE_CORE_WRITE_PROOF_PUBLIC_KEY"
+internal_ctx_public_key = "env:FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY"
 
-[services.message_ingest.server]
-address = "0.0.0.0"
-port = 50182
-
-# Hook 执行证据（hook_executions）：拒绝、失败、超时全量，成功与熔断短路按比例采样（0.01 即每 100 次
-# 留 1 次，一行代表 100 次）；缓冲满时先丢采样的，丢弃计入指标。环境变量 FLARE_CORE_HOOK_EXECUTIONS_* 优先。
-[hook_executions]
+# Hook 执行证据（hook_executions 表）：拒绝、失败、超时全量，成功与熔断短路按比例采样（0.01 即每 100 次
+# 留 1 次，一行代表 100 次）；缓冲满时先丢采样的，丢弃计入指标。
+[services.message_ingest.hook_executions]
 enabled = true
 buffer_capacity = 10000
 batch_size = 500
@@ -50,8 +47,8 @@ flush_interval_ms = 1000
 success_sample_ratio = 0.01
 
 # 每个 (应用, Hook) 一个熔断器，状态只在本实例内：窗口内连续失败或超时达到阈值即打开，打开期间必需的
-# Hook 回可重试的 503，可选的跳过；到期放一次探测。环境变量 FLARE_CORE_HOOK_CIRCUIT_* 优先。
-[hook_circuit]
+# Hook 回可重试的 503，可选的跳过；到期放一次探测。
+[services.message_ingest.hook_circuit]
 enabled = true
 failure_threshold = 5
 failure_window_secs = 30
