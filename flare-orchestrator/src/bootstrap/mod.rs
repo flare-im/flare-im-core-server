@@ -4,15 +4,17 @@ pub mod config;
 use flare_im_server_runtime::error::{AnyhowContext, Result};
 use tracing::info;
 
-use flare_im_core_contracts::service_names::ORCHESTRATOR;
 use flare_im_server_runtime::mq::NatsConsumerConfig;
+
+use config::{OrchestratorConfig, OrchestratorSection};
 
 pub mod wire;
 
-/// 进程入口：初始化日志后启动服务。
+/// 进程入口：加载配置、初始化日志后启动服务。
 pub async fn run() -> Result<()> {
-    let _tracing = flare_im_core_service_kit::tracing::init_tracing_from_config(None)?;
-    ApplicationBootstrap::run().await
+    let startup = flare_im_core_service_kit::config::start(OrchestratorConfig::load);
+    let _tracing = startup.tracing;
+    ApplicationBootstrap::run(&startup.tree, startup.config).await
 }
 
 /// 应用启动器
@@ -20,27 +22,24 @@ pub struct ApplicationBootstrap;
 
 impl ApplicationBootstrap {
     /// 运行应用的主入口点
-    pub async fn run() -> Result<()> {
-        let app_config = flare_im_core_service_kit::load_app_config_from_env();
-        let service_config = app_config.orchestrator_service();
-        let runtime_plan = flare_im_core_service_kit::build_service_runtime_plan(
-            app_config,
-            &service_config.runtime,
-            ORCHESTRATOR,
-            "MESSAGE_ORCHESTRATOR",
-            50181,
-        )?;
+    pub async fn run(
+        tree: &flare_im_server_runtime_config::ConfigTree,
+        config: OrchestratorConfig,
+    ) -> Result<()> {
+        let runtime_plan = flare_im_core_service_kit::ImServiceRuntimePlan::for_service::<
+            OrchestratorSection,
+        >(tree, config.service.listen, config.service.metrics.as_ref());
         info!(address = %runtime_plan.address, "Server address parsed successfully");
 
         let consul = flare_im_core_service_kit::discovery::ConsulAgent::new();
 
-        let context = wire::initialize(app_config)
+        let context = wire::initialize(&config)
             .await
             .context("wire::initialize failed")?;
 
         info!("ApplicationBootstrap created successfully");
 
-        Self::run_with_context(consul, context, runtime_plan).await
+        Self::run_with_context(consul, context, runtime_plan, config).await
     }
 
     /// 运行服务（带应用上下文）
@@ -48,6 +47,7 @@ impl ApplicationBootstrap {
         consul: flare_im_core_service_kit::discovery::ConsulAgent,
         context: wire::ApplicationContext,
         runtime_plan: flare_im_core_service_kit::ImServiceRuntimePlan,
+        config: OrchestratorConfig,
     ) -> Result<()> {
         use flare_grpc_proto::message::message_action_service_server::MessageActionServiceServer;
         use flare_grpc_proto::message::message_event_service_server::MessageEventServiceServer;
@@ -102,20 +102,6 @@ impl ApplicationBootstrap {
                     })
             });
 
-        if context.config.metrics.enabled {
-            let metrics_config = context.config.metrics.clone();
-            service_runtime = service_runtime.add_spawn_with_shutdown(
-                "orchestrator-metrics",
-                move |shutdown_rx| async move {
-                    flare_im_core_service_kit::metrics::serve_prometheus_metrics(
-                        metrics_config,
-                        shutdown_rx,
-                    )
-                    .await
-                },
-            );
-        }
-
         let user_sync_compensation_worker = context.user_sync_compensation_worker.clone();
         service_runtime = service_runtime.add_spawn_with_shutdown(
             "user-sync-compensation-worker",
@@ -128,20 +114,20 @@ impl ApplicationBootstrap {
             service_runtime = service_runtime.add_task(Box::new(task));
         }
 
-        let metadata = registration_metadata(&context.config);
-
-        let metadata_clone = Some(metadata);
+        let metadata_clone = Some(registration_metadata(&config.service));
+        let registry = config.registry;
 
         service_runtime
             .run_with_registration(move |addr| {
                 let metadata = metadata_clone.clone();
                 let service_name = service_name.clone();
+                let registry = registry.clone();
                 Box::pin(async move {
-                    flare_im_core_service_kit::discovery::register_runtime_service_only_with_metadata(
+                    flare_im_core_service_kit::discovery::register_runtime_service(
                         &consul,
+                        &registry,
                         &service_name,
                         addr,
-                        None,
                         metadata,
                     )
                     .await
@@ -162,7 +148,7 @@ async fn build_mq_tasks(
     let main_queue_dispatcher = context.main_queue_dispatcher.clone();
     let failure_publishers = context.failure_publishers.clone();
     let retry_forwarder_dispatcher = context.retry_forwarder_dispatcher.clone();
-    let orchestrator_mq_config = context.config.clone();
+    let orchestrator_mq_config = context.mq.clone();
     let topics = main_queue_dispatcher.topics();
     if topics.is_empty() {
         return Err(flare_im_server_runtime::error::FlareError::system(
@@ -263,16 +249,13 @@ async fn run_user_sync_compensation(
 
 /// 服务注册元数据：server_id 与 svid。
 fn registration_metadata(
-    config: &config::MessageOrchestratorConfig,
+    service: &OrchestratorSection,
 ) -> std::collections::HashMap<String, String> {
-    let mut metadata: std::collections::HashMap<String, String> = std::collections::HashMap::new();
-
-    if let Some(server_id) = config.server_id.as_ref() {
+    let mut metadata = std::collections::HashMap::new();
+    if let Some(server_id) = service.server_id.as_ref() {
         metadata.insert("server_id".to_string(), server_id.to_string());
     }
-
-    let svid = config.svid.as_deref().unwrap_or("svid.im");
-    metadata.insert("svid".to_string(), svid.to_string());
+    metadata.insert("svid".to_string(), service.svid.clone());
     metadata
 }
 

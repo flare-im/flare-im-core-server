@@ -33,6 +33,8 @@ where
 {
     /// 事件领域服务
     event_domain_service: Arc<EventDomainService<PR, SA>>,
+    /// 超过这个毫秒数的事件写一条慢日志。
+    slow_log_ms: u64,
 }
 
 impl<PR, SA> Clone for EventHandler<PR, SA>
@@ -43,30 +45,13 @@ where
     fn clone(&self) -> Self {
         Self {
             event_domain_service: Arc::clone(&self.event_domain_service),
+            slow_log_ms: self.slow_log_ms,
         }
     }
 }
 
-/// 慢事件扇出日志阈值（毫秒），env `FLARE_CORE_EVENT_SLOW_LOG_MS`，默认 200。
-fn event_slow_log_threshold_ms() -> u64 {
-    static VALUE: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
-    *VALUE.get_or_init(|| {
-        parse_event_slow_log_ms(
-            std::env::var("FLARE_CORE_EVENT_SLOW_LOG_MS")
-                .ok()
-                .as_deref(),
-        )
-    })
-}
-
-/// 纯函数便于测试：非法值回落默认，不能回落成 0（那会给每条事件写一行日志）。
-fn parse_event_slow_log_ms(raw: Option<&str>) -> u64 {
-    const DEFAULT_MS: u64 = 200;
-    match raw {
-        Some(v) => v.trim().parse::<u64>().unwrap_or(DEFAULT_MS),
-        None => DEFAULT_MS,
-    }
-}
+/// 慢事件扇出日志阈值的默认值（毫秒）。
+const DEFAULT_SLOW_LOG_MS: u64 = 200;
 
 /// 事件的应用只来自上下文；缺失即拒绝，不再按应用 "0" 分配 seq 与发布（显式的 "0" 照常）。
 fn event_app(ctx: &Ctx) -> Result<String> {
@@ -86,7 +71,13 @@ where
     pub fn new(event_domain_service: Arc<EventDomainService<PR, SA>>) -> Self {
         Self {
             event_domain_service,
+            slow_log_ms: DEFAULT_SLOW_LOG_MS,
         }
+    }
+
+    pub fn with_slow_log_ms(mut self, slow_log_ms: u64) -> Self {
+        self.slow_log_ms = slow_log_ms;
+        self
     }
 
     /// 处理事件
@@ -211,7 +202,7 @@ where
             };
 
         let total_ms = started.elapsed().as_millis() as u64;
-        if total_ms >= event_slow_log_threshold_ms() {
+        if total_ms >= self.slow_log_ms {
             tracing::info!(
                 conversation_id = %event_with_seq.conversation_id,
                 event_type = event_with_seq.r#type,
@@ -252,7 +243,7 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::{event_app, parse_event_slow_log_ms};
+    use super::event_app;
     use flare_im_core_contracts::Ctx;
     use flare_im_server_runtime::Context;
     use std::sync::Arc;
@@ -276,17 +267,6 @@ mod tests {
             let ctx: Ctx = Arc::new(Context::with_request_id("req").with_app_id(app));
             assert_eq!(event_app(&ctx).expect("app"), app);
         }
-    }
-
-    #[test]
-    fn slow_log_threshold_rejects_garbage_without_falling_back_to_zero() {
-        assert_eq!(parse_event_slow_log_ms(None), 200);
-        assert_eq!(parse_event_slow_log_ms(Some("500")), 500);
-        assert_eq!(parse_event_slow_log_ms(Some(" 500 ")), 500);
-        assert_eq!(parse_event_slow_log_ms(Some("0")), 0);
-        assert_eq!(parse_event_slow_log_ms(Some("abc")), 200);
-        assert_eq!(parse_event_slow_log_ms(Some("")), 200);
-        assert_eq!(parse_event_slow_log_ms(Some("-1")), 200);
     }
 }
 

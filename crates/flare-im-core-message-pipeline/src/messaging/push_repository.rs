@@ -56,14 +56,15 @@ impl MqPushRepository {
         })
     }
 
-    pub fn from_env(producer: Arc<dyn Producer>) -> Result<Arc<Self>> {
-        let write_signer =
-            flare_im_core_service_kit::audit_effects::write_proof::ProofSigner::from_env()
-                .map_err(flare_im_server_runtime::error::FlareError::system)?;
-        Ok(Arc::new(Self {
+    /// 带写入证明签名者的推送仓储；`None` 不签写入证明。
+    pub fn with_write_signer(
+        producer: Arc<dyn Producer>,
+        write_signer: Option<flare_im_core_service_kit::audit_effects::write_proof::ProofSigner>,
+    ) -> Arc<Self> {
+        Arc::new(Self {
             producer,
             write_signer,
-        }))
+        })
     }
 
     /// 将 ProducerError 转换为 FlareError

@@ -30,26 +30,8 @@ fn record_change_script() -> &'static redis::Script {
     SCRIPT.get_or_init(|| redis::Script::new(RECORD_CONVERSATION_CHANGE_SCRIPT))
 }
 
-const RECORD_CHANGE_CHUNK_DEFAULT: usize = 500;
-
-/// 拆成纯函数是为了能测：0 或非法值必须回落到默认值。
-/// 若回落成 0，chunks(0) 会 panic；若回落成极大值，等于没分片、OOM 照旧。
-fn parse_record_change_chunk(raw: Option<&str>) -> usize {
-    raw.and_then(|v| v.trim().parse::<usize>().ok())
-        .filter(|size| *size > 0)
-        .unwrap_or(RECORD_CHANGE_CHUNK_DEFAULT)
-}
-
-fn record_change_chunk_size() -> usize {
-    static VALUE: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-    *VALUE.get_or_init(|| {
-        parse_record_change_chunk(
-            std::env::var("FLARE_CORE_USER_SYNC_INDEX_CHUNK")
-                .ok()
-                .as_deref(),
-        )
-    })
-}
+/// 默认分片大小；配置 `services.orchestrator.user_sync_index_record_chunk`（必须为正）。
+pub const RECORD_CHANGE_CHUNK_DEFAULT: usize = 500;
 
 const RECORD_CONVERSATION_CHANGE_SCRIPT: &str = r#"
 local version = redis.call('INCR', KEYS[1])
@@ -105,6 +87,7 @@ pub struct RedisUserSyncIndexRepository {
     client: Arc<redis::Client>,
     max_changes_per_user: usize,
     change_ttl_seconds: u64,
+    record_chunk: usize,
 }
 
 impl RedisUserSyncIndexRepository {
@@ -117,7 +100,16 @@ impl RedisUserSyncIndexRepository {
             client,
             max_changes_per_user: max_changes_per_user.max(1),
             change_ttl_seconds,
+            record_chunk: RECORD_CHANGE_CHUNK_DEFAULT,
         }
+    }
+
+    /// 一个 pipeline 里最多写多少个用户；0 视为默认（`chunks(0)` 会 panic）。
+    pub fn with_record_chunk(mut self, record_chunk: usize) -> Self {
+        if record_chunk > 0 {
+            self.record_chunk = record_chunk;
+        }
+        self
     }
 
     async fn get_connection(&self) -> Result<ConnectionManager> {
@@ -273,7 +265,7 @@ impl UserSyncIndexRepository for RedisUserSyncIndexRepository {
         let max_changes = self.max_changes_per_user.to_string();
         let ttl = self.change_ttl_seconds.to_string();
 
-        let chunk_size = record_change_chunk_size();
+        let chunk_size = self.record_chunk;
         let script_sha = record_change_script().get_hash().to_string();
         for chunk in user_ids.chunks(chunk_size) {
             // Redis 重启或 SCRIPT FLUSH 之后脚本缓存会空，EVALSHA 返回 NOSCRIPT。
@@ -402,36 +394,12 @@ impl UserSyncIndexRepository for RedisUserSyncIndexRepository {
 
 #[cfg(test)]
 mod tests {
-    use super::{RECORD_CHANGE_CHUNK_DEFAULT, parse_record_change_chunk};
-
-    #[test]
-    fn chunk_size_never_falls_back_to_zero_or_unbounded() {
-        assert_eq!(parse_record_change_chunk(None), RECORD_CHANGE_CHUNK_DEFAULT);
-        assert_eq!(parse_record_change_chunk(Some("1000")), 1000);
-        assert_eq!(parse_record_change_chunk(Some(" 1000 ")), 1000);
-        // 0 必须被拒：slice::chunks(0) 直接 panic
-        assert_eq!(
-            parse_record_change_chunk(Some("0")),
-            RECORD_CHANGE_CHUNK_DEFAULT
-        );
-        assert_eq!(
-            parse_record_change_chunk(Some("abc")),
-            RECORD_CHANGE_CHUNK_DEFAULT
-        );
-        assert_eq!(
-            parse_record_change_chunk(Some("")),
-            RECORD_CHANGE_CHUNK_DEFAULT
-        );
-        assert_eq!(
-            parse_record_change_chunk(Some("-1")),
-            RECORD_CHANGE_CHUNK_DEFAULT
-        );
-    }
+    use super::RECORD_CHANGE_CHUNK_DEFAULT;
 
     #[test]
     fn record_conversation_change_actually_chunks_the_pipeline() {
-        // 上面两个测试只覆盖纯函数与 chunks() 算术——把 record_conversation_change
-        // 里的分片删掉它们照样绿。这里直接对源码断言，守住修复本身：
+        // 分片算术的测试覆盖不到修复本身——把 record_conversation_change
+        // 里的分片删掉它照样绿。这里直接对源码断言，守住修复本身：
         // 必须按 chunk 建 pipeline，而不是在全量 user_ids 上建一个。
         let source = include_str!("user_sync_index_redis.rs");
         let body = source
@@ -474,7 +442,7 @@ mod tests {
         // 回归：十万人群的一条已读回执曾把十万个 EVAL 塞进同一个 pipeline
         // （约 70MB），orchestrator 在 512m 上被 OOM。
         let users: Vec<String> = (0..100_000).map(|i| format!("u{i}")).collect();
-        let size = parse_record_change_chunk(None);
+        let size = RECORD_CHANGE_CHUNK_DEFAULT;
         let chunks: Vec<_> = users.chunks(size).collect();
         assert_eq!(chunks.len(), 200);
         assert!(chunks.iter().all(|c| c.len() <= size));

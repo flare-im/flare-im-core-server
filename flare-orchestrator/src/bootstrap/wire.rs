@@ -15,7 +15,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use flare_im_core_contracts::constants::topics::TOPIC_MESSAGE_MAIN;
-use flare_im_core_contracts::service_names::CONVERSATION;
+use flare_im_core_contracts::service_names::{CONVERSATION, ORCHESTRATOR, STORAGE_READER};
 use flare_im_core_message_pipeline::{
     ConversationClient, ConversationRecipientRepository, MqPushRepository,
 };
@@ -34,7 +34,7 @@ use crate::application::handlers::command::{
     EventDomainService, MessageFanoutService, UserSyncCompensationWorker,
 };
 use crate::application::handlers::command::{EventHandler, MessageActionHandler, StorageHandler};
-use crate::bootstrap::config::MessageOrchestratorConfig;
+use crate::bootstrap::config::{OrchestratorConfig, OrchestratorMqConfig};
 use crate::infrastructure::adapters::read_watermark_redis::RedisReadWatermarkRepository;
 use crate::infrastructure::adapters::user_sync_compensation_redis::RedisUserSyncCompensationRepository;
 use crate::infrastructure::adapters::user_sync_index_redis::RedisUserSyncIndexRepository;
@@ -51,42 +51,42 @@ pub struct ApplicationContext {
     pub main_queue_dispatcher: Arc<dyn Dispatcher>,
     pub retry_forwarder_dispatcher: Option<Arc<dyn Dispatcher>>,
     pub failure_publishers: ConsumerFailurePublishers,
-    pub config: Arc<MessageOrchestratorConfig>,
+    pub mq: Arc<OrchestratorMqConfig>,
     pub user_sync_compensation_worker: Arc<UserSyncCompensationWorker>,
 }
 
 /// 构建应用上下文
 ///
 /// 类似 Go Wire 的 Initialize 函数，按照依赖顺序构建所有组件
-pub async fn initialize(
-    app_config: &flare_im_core_service_kit::config::FlareAppConfig,
-) -> Result<ApplicationContext> {
-    let config = Arc::new(MessageOrchestratorConfig::load(app_config));
+pub async fn initialize(config: &OrchestratorConfig) -> Result<ApplicationContext> {
+    let service = &config.service;
+    let mq = Arc::new(config.mq.clone());
 
-    let redis_client = build_redis_client(&config).await?;
+    let redis_client = build_redis_client(&config.redis_url)?;
 
-    let mq_producer = build_mq_producer(&config).await?;
-    let failure_publishers = build_failure_publishers(&config, mq_producer.clone());
-    let retry_forwarder_dispatcher =
-        build_retry_forwarder_dispatcher(&config, mq_producer.clone())?;
+    let mq_producer = build_mq_producer(&mq).await?;
+    let failure_publishers = build_failure_publishers(&mq, mq_producer.clone());
+    let retry_forwarder_dispatcher = build_retry_forwarder_dispatcher(&mq, mq_producer.clone())?;
 
-    let push_repository = MqPushRepository::from_env(mq_producer.clone())?;
+    let push_repository = build_push_repository(service, mq_producer.clone())?;
     let (
         user_sync_index_repository,
         user_sync_compensation_repository,
         user_sync_compensation_worker,
-    ) = build_user_sync(&config, redis_client.clone());
+    ) = build_user_sync(service, redis_client.clone());
 
-    let conversation_channel = connect_conversation_channel(app_config, &config)?;
+    let conversation_channel = connect_channel(&config.registry, CONVERSATION)?;
     // 事件收件人要读单聊成员：orchestrator 的入口（MQ 与动作 RPC）都没有可转发的签名，
     // 以本服务身份签读请求（会话服务按应用读成员，不要求是成员）。
     // 读接口只收签名的调用：没有 Cell 私钥不启动。
-    let read_signer = flare_im_core_service_kit::signed_read::required_service_signer_from_env(
-        flare_im_core_contracts::service_names::ORCHESTRATOR,
-    )?;
+    let read_signer = flare_im_core_service_kit::signed_read::service_signer(
+        ORCHESTRATOR,
+        Some(service.internal_ctx_private_key.expose()),
+    )?
+    .context("the orchestrator needs the internal context private key")?;
     // Message operations (recall, edit, delete, reaction, pin, mark) are authorized against the
     // stored message, read from Storage Reader as this service (see MessageOperationPolicy).
-    let storage_reader_channel = connect_storage_reader_channel(app_config)?;
+    let storage_reader_channel = connect_channel(&config.registry, STORAGE_READER)?;
     let message_targets: Arc<dyn crate::domain::ports::MessageTargetRepository> = Arc::new(
         crate::infrastructure::adapters::message_targets_grpc::StorageReaderMessageTargets::new(
             storage_reader_channel.clone(),
@@ -105,10 +105,8 @@ pub async fn initialize(
             )),
         );
     let conversation_repository = Arc::new(
-        ConversationClient::new(conversation_channel).with_service_read_signer(
-            read_signer.clone(),
-            flare_im_core_contracts::service_names::ORCHESTRATOR,
-        ),
+        ConversationClient::new(conversation_channel)
+            .with_service_read_signer(read_signer.clone(), ORCHESTRATOR),
     );
 
     let recipient_repository: Arc<dyn flare_im_core_message_pipeline::RecipientRepository> =
@@ -123,7 +121,7 @@ pub async fn initialize(
 
     let message_fanout_service = Arc::new(
         MessageFanoutService::new(push_repository.clone())
-            .with_inline_message_push_enabled(config.inline_message_push_enabled)
+            .with_inline_message_push_enabled(service.inline_message_push_enabled)
             .with_user_sync_index(user_sync_index_repository.clone())
             .with_user_sync_compensation(user_sync_compensation_repository.clone()),
     );
@@ -141,12 +139,15 @@ pub async fn initialize(
         .with_message_targets(message_targets.clone())
         .with_conversation_members(conversation_members)
         .with_trusted_integrations(
-            flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals::from_env(
+            flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals::from_list(
+                &service.trusted_integration_principals,
             ),
         ),
     );
 
-    let event_handler = Arc::new(EventHandler::new(event_domain_service.clone()));
+    let event_handler = Arc::new(
+        EventHandler::new(event_domain_service.clone()).with_slow_log_ms(service.event_slow_log_ms),
+    );
 
     let message_event_execute_grpc = MessageEventExecuteGrpcHandler::new(event_handler.clone());
     let message_action_handler =
@@ -162,7 +163,7 @@ pub async fn initialize(
 
     let main_queue_dispatcher = build_main_queue_dispatcher(storage_consumer_handler.clone())?;
 
-    let consumer_config = main_queue_consumer_config(&config.mq_backend);
+    let consumer_config = main_queue_consumer_config(&mq.mq_backend);
 
     Ok(ApplicationContext {
         message_action_grpc,
@@ -172,14 +173,32 @@ pub async fn initialize(
         main_queue_dispatcher,
         retry_forwarder_dispatcher,
         failure_publishers,
-        config,
+        mq,
         user_sync_compensation_worker,
     })
 }
 
+/// 推送仓储；配置了写入证明私钥才签写入证明。
+fn build_push_repository(
+    service: &crate::bootstrap::config::OrchestratorSection,
+    producer: Arc<dyn flare_im_server_runtime::mq::producer::Producer>,
+) -> Result<Arc<MqPushRepository>> {
+    let write_signer = service
+        .write_proof_private_key
+        .as_ref()
+        .map(|key| {
+            flare_im_core_service_kit::audit_effects::write_proof::ProofSigner::from_base64_der(
+                key.expose(),
+            )
+        })
+        .transpose()
+        .map_err(flare_im_server_runtime::error::FlareError::system)?;
+    Ok(MqPushRepository::with_write_signer(producer, write_signer))
+}
+
 /// user_sync 索引、补偿队列与补偿 worker。
 fn build_user_sync(
-    config: &MessageOrchestratorConfig,
+    service: &crate::bootstrap::config::OrchestratorSection,
     redis_client: Arc<redis::Client>,
 ) -> (
     Arc<dyn crate::domain::ports::UserSyncIndexRepository>,
@@ -187,11 +206,14 @@ fn build_user_sync(
     Arc<UserSyncCompensationWorker>,
 ) {
     let user_sync_index_repository: Arc<dyn crate::domain::ports::UserSyncIndexRepository> =
-        Arc::new(RedisUserSyncIndexRepository::new(
-            redis_client.clone(),
-            config.user_sync_index_max_changes_per_user,
-            config.user_sync_index_ttl_seconds,
-        ));
+        Arc::new(
+            RedisUserSyncIndexRepository::new(
+                redis_client.clone(),
+                service.user_sync_index_max_changes_per_user,
+                service.user_sync_index_ttl_seconds,
+            )
+            .with_record_chunk(service.user_sync_index_record_chunk),
+        );
     let user_sync_compensation_repository: Arc<
         dyn crate::domain::ports::UserSyncCompensationRepository,
     > = Arc::new(RedisUserSyncCompensationRepository::new(
@@ -208,53 +230,22 @@ fn build_user_sync(
     )
 }
 
-fn connect_conversation_channel(
-    app_config: &flare_im_core_service_kit::config::FlareAppConfig,
-    config: &MessageOrchestratorConfig,
+/// 启动期 lazy：不等待对端在注册中心出现，首包 RPC 再建连；静态模式用地址簿。
+fn connect_channel(
+    registry: &flare_im_server_runtime_config::Registry,
+    dependency: &str,
 ) -> Result<tonic::transport::Channel> {
-    let conversation_service_type = config
-        .conversation_service_type
-        .as_deref()
-        .unwrap_or(CONVERSATION);
-    // 启动期 lazy：不等待 conversation 在 Consul 注册，首包 RPC 再建连。
-    let conversation_channel =
-        flare_im_core_service_kit::discovery::connect_grpc_channel_lazy_from_app_config(
-            app_config,
-            CONVERSATION,
-            conversation_service_type,
-            flare_im_core_service_kit::discovery::default_static_grpc_fallback(
-                conversation_service_type,
-            ),
-        )
-        .map_err(|e| {
-            flare_im_server_runtime::error::FlareError::system(format!(
-                "lazy conversation channel ({conversation_service_type}) failed: {e}"
-            ))
-        })?;
-    Ok(conversation_channel)
-}
-
-fn connect_storage_reader_channel(
-    app_config: &flare_im_core_service_kit::config::FlareAppConfig,
-) -> Result<tonic::transport::Channel> {
-    let storage_reader_name = flare_im_core_contracts::service_names::get_service_name(
-        flare_im_core_contracts::service_names::STORAGE_READER,
-    );
-    let storage_reader_channel =
-        flare_im_core_service_kit::discovery::connect_grpc_channel_lazy_from_app_config(
-            app_config,
-            flare_im_core_contracts::service_names::STORAGE_READER,
-            &storage_reader_name,
-            flare_im_core_service_kit::discovery::default_static_grpc_fallback(
-                flare_im_core_contracts::service_names::STORAGE_READER,
-            ),
-        )
-        .map_err(|e| {
-            flare_im_server_runtime::error::FlareError::system(format!(
-                "lazy storage reader channel ({storage_reader_name}) failed: {e}"
-            ))
-        })?;
-    Ok(storage_reader_channel)
+    flare_im_core_service_kit::discovery::connect_grpc_channel_lazy_from_app_config(
+        registry,
+        dependency,
+        dependency,
+        flare_im_core_service_kit::discovery::default_static_grpc_fallback(dependency),
+    )
+    .map_err(|e| {
+        flare_im_server_runtime::error::FlareError::system(format!(
+            "lazy {dependency} channel failed: {e}"
+        ))
+    })
 }
 
 async fn build_sequence_allocator(
@@ -271,7 +262,7 @@ async fn build_sequence_allocator(
             flare_im_core_service_kit::sequence_floor::StorageSeqFloorProvider::new(
                 storage_reader_channel,
                 read_signer,
-                flare_im_core_contracts::service_names::ORCHESTRATOR,
+                ORCHESTRATOR,
             ),
         ));
     Ok(sequence_allocator)
@@ -331,20 +322,14 @@ pub(crate) fn main_queue_consumer_config(mq_backend: &str) -> ConsumerConfig {
     }
 }
 
-async fn build_redis_client(config: &MessageOrchestratorConfig) -> Result<Arc<redis::Client>> {
-    let redis_url = config
-        .redis_url
-        .as_ref()
-        .context("Redis URL not configured")?;
-
-    let client = redis::Client::open(redis_url.as_str())
-        .with_context(|| format!("failed to open Redis client for {}", redis_url))?;
-
+fn build_redis_client(redis_url: &str) -> Result<Arc<redis::Client>> {
+    let client = redis::Client::open(redis_url)
+        .context("failed to open Redis client for services.orchestrator.redis")?;
     Ok(Arc::new(client))
 }
 
 async fn build_mq_producer(
-    config: &MessageOrchestratorConfig,
+    config: &OrchestratorMqConfig,
 ) -> Result<Arc<dyn flare_im_server_runtime::mq::producer::Producer>> {
     match config.mq_backend.as_str() {
         "kafka" => {
@@ -373,7 +358,7 @@ async fn build_mq_producer(
 }
 
 fn build_failure_publishers(
-    config: &MessageOrchestratorConfig,
+    config: &OrchestratorMqConfig,
     producer: Arc<dyn flare_im_server_runtime::mq::producer::Producer>,
 ) -> ConsumerFailurePublishers {
     let dlq = Arc::new(ProducerDeadLetterPublisher::new(
@@ -397,7 +382,7 @@ fn build_failure_publishers(
 }
 
 fn build_retry_forwarder_dispatcher(
-    config: &MessageOrchestratorConfig,
+    config: &OrchestratorMqConfig,
     producer: Arc<dyn flare_im_server_runtime::mq::producer::Producer>,
 ) -> Result<Option<Arc<dyn Dispatcher>>> {
     if config.mq_backend.as_str() != "kafka" {
@@ -428,7 +413,7 @@ mod consumer_retry_tests {
     #[test]
     fn nats_main_queue_retries_span_a_restart_window_inside_max_deliver() {
         let consumer = main_queue_consumer_config("nats");
-        let max_deliver = MessageOrchestratorConfig::default().max_deliver();
+        let max_deliver = OrchestratorMqConfig::default().max_deliver();
         let window = flare_im_core_service_kit::consumer_retry::check_downstream_outage_retry(
             &consumer,
             max_deliver,
