@@ -56,6 +56,12 @@ pub struct PlatformSettings {
     /// 可信反向代理网段；空 = 只认直连对端地址。
     #[serde(default)]
     pub trusted_proxy_cidrs: Vec<String>,
+    /// 验 Platform 请求来源上下文的 Cell 公钥集（kid → 公钥的 JSON 或 `<kid>.pem` 目录）。
+    #[serde(default)]
+    pub origin_public_keys: Option<Secret>,
+    /// 单把 Cell 公钥；与 `origin_public_keys` 都不配时不验来源上下文。
+    #[serde(default)]
+    pub origin_public_key: Option<Secret>,
 }
 
 fn default_api_key_pepper() -> Secret {
@@ -82,6 +88,7 @@ pub struct PlatformConfig {
     pepper: ApiKeyPepper,
     proxies: TrustedProxyChain,
     signer: Arc<SignedContextSigner>,
+    origin_verifier: Option<flare_im_server_runtime::SignedContextVerifier>,
 }
 impl PlatformConfig {
     pub fn from_settings(settings: &PlatformSettings) -> ConfigResult<Self> {
@@ -96,10 +103,17 @@ impl PlatformConfig {
                 signer.with_kid(flare_im_core_service_kit::platform_send::PLATFORM_API_KID)
             })
             .map_err(|_| FlareError::system("invalid Platform API signing key"))?;
+        let origin_verifier = flare_im_server_runtime::auth::KeySet::from_sources(
+            settings.origin_public_keys.as_ref().map(|k| k.expose()),
+            settings.origin_public_key.as_ref().map(|k| k.expose()),
+        )
+        .map_err(|_| FlareError::system("invalid Platform origin public key set"))?
+        .map(flare_im_server_runtime::SignedContextVerifier::from_key_set);
         Ok(Self {
             pepper,
             proxies,
             signer: Arc::new(signer),
+            origin_verifier,
         })
     }
     fn parse(pepper: &str, proxies: &[String]) -> ConfigResult<(ApiKeyPepper, TrustedProxyChain)> {
@@ -130,10 +144,7 @@ impl PlatformConfig {
             conversation: channel(conversation_url)?,
             ingest: channel(ingest_url)?,
             signer: self.signer,
-            origin_verifier: flare_im_server_runtime::SignedContextVerifier::from_env_optional(
-                flare_im_core_service_kit::config::CORE_ENV,
-            )
-            .map_err(|_| FlareError::system("invalid Platform origin public key set"))?,
+            origin_verifier: self.origin_verifier,
             budget: CredentialRequestBudget::new(32),
             breaker: CircuitBreaker::new(
                 "Platform Core",

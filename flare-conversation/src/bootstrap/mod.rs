@@ -42,15 +42,22 @@ impl ApplicationBootstrap {
         // 读接口的身份边界：每次读都必须带验过签的 x-flare-ctx，身份以之为准；没有公钥不启动。
         // The key set, not the single Cell key: Platform API roster reads are signed with the API
         // gateway's own key (`kid=api-gateway`), see `interface::grpc::service_readers`.
+        let read_keys = flare_im_server_runtime::auth::KeySet::from_sources(
+            config.section.internal_ctx_public_keys.as_ref().map(|k| k.expose()),
+            config.section.internal_ctx_public_key.as_ref().map(|k| k.expose()),
+        )
+        .map_err(|e| {
+            flare_im_server_runtime::error::FlareError::system(format!(
+                "{CONVERSATION} needs a valid Cell public key set: {e}"
+            ))
+        })?
+        .ok_or_else(|| {
+            flare_im_server_runtime::error::FlareError::system(format!(
+                "{CONVERSATION} needs services.conversation.internal_ctx_public_key(s)"
+            ))
+        })?;
         let read_layer = flare_im_server_runtime::SignedIdentityLayer::new(
-            flare_im_server_runtime::SignedContextVerifier::from_env(
-                flare_im_core_service_kit::config::CORE_ENV,
-            )
-            .map_err(|e| {
-                flare_im_server_runtime::error::FlareError::system(format!(
-                    "{CONVERSATION} needs a valid Cell public key set: {e}"
-                ))
-            })?,
+            flare_im_server_runtime::SignedContextVerifier::from_key_set(read_keys),
         );
 
         // 运行服务

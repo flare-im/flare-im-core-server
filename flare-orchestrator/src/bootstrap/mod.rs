@@ -55,7 +55,7 @@ impl ApplicationBootstrap {
 
         let address = runtime_plan.address;
         let service_name = runtime_plan.service_name.clone();
-        let identity_layer = event_identity_layer()?;
+        let identity_layer = event_identity_layer(&config.service)?;
         let grpc_metrics =
             flare_im_core_service_kit::metrics::GrpcMetricsLayer::new(service_name.clone());
         let action_grpc = context.message_action_grpc.clone();
@@ -261,12 +261,14 @@ fn registration_metadata(
 
 /// The identity boundary of both RPC services: every call carries a signed `x-flare-ctx`
 /// (verified with the Cell key set, which includes Capability's own `capability` key when
-/// configured), the only source of the operator. A process without the public key set does not
-/// start.
-fn event_identity_layer() -> Result<flare_im_server_runtime::SignedIdentityLayer> {
+/// configured), the only source of the operator. The key is a required secret of the section.
+fn event_identity_layer(
+    section: &config::OrchestratorSection,
+) -> Result<flare_im_server_runtime::SignedIdentityLayer> {
     use flare_im_server_runtime::SignedActorType;
-    let verifier = flare_im_server_runtime::SignedContextVerifier::from_env_optional(
-        flare_im_core_service_kit::config::CORE_ENV,
+    let keys = flare_im_server_runtime::auth::KeySet::from_sources(
+        section.internal_ctx_public_keys.as_ref().map(|k| k.expose()),
+        Some(section.internal_ctx_public_key.expose()),
     )
     .map_err(|e| {
         flare_im_server_runtime::error::FlareError::system(format!(
@@ -275,9 +277,10 @@ fn event_identity_layer() -> Result<flare_im_server_runtime::SignedIdentityLayer
     })?
     .ok_or_else(|| {
         flare_im_server_runtime::error::FlareError::system(
-            "the orchestrator needs FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY(S)",
+            "services.orchestrator.internal_ctx_public_key is required",
         )
     })?;
+    let verifier = flare_im_server_runtime::SignedContextVerifier::from_key_set(keys);
     Ok(
         flare_im_server_runtime::SignedIdentityLayer::new(verifier).allow_actor_types([
             SignedActorType::User,

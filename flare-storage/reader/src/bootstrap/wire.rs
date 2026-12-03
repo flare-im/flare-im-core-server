@@ -105,31 +105,23 @@ pub async fn initialize(
     let query_handler: Arc<QueryHandlerType> = Arc::new(QueryHandlerType::new(storage));
 
     // 5. 构建 gRPC 处理器。管理检索只认 admin-gateway 转发的 Staff `x-flare-ctx`，用 Cell 公钥集
-    //    验签（Staff 钉死 kid=gateway）；没配公钥时这些 RPC 一律 UNAUTHENTICATED（其余 RPC 不受影响）。
-    let cell_verifier = flare_im_server_runtime::SignedContextVerifier::from_env_optional(
-        flare_im_core_service_kit::config::CORE_ENV,
-    );
-    let head_verifier = cell_verifier.as_ref().ok().cloned().flatten();
-    let staff_verifier = match cell_verifier {
-        Ok(Some(_)) => Some(
-            flare_im_core_service_kit::staff_context::admin_staff_verifier_from_sources(
-                "storage-reader",
-                config.internal_ctx_public_keys.as_ref().map(|k| k.expose()),
-                Some(config.internal_ctx_public_key.expose()),
-            )?,
-        ),
-        Ok(None) => {
-            tracing::warn!(
-                "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY(S) is not set; admin message retrieval fails closed"
-            );
-            None
-        }
-        Err(error) => {
-            return Err(flare_im_server_runtime::error::FlareError::system(format!(
+    //    验签（Staff 钉死 kid=gateway）。公钥是本服务私有段的必填密钥。
+    let keys_spec = config.internal_ctx_public_keys.as_ref().map(|k| k.expose());
+    let single_key = Some(config.internal_ctx_public_key.expose());
+    let cell_keys = flare_im_server_runtime::auth::KeySet::from_sources(keys_spec, single_key)
+        .map_err(|error| {
+            flare_im_server_runtime::error::FlareError::system(format!(
                 "invalid Cell public key set for storage reader: {error}"
-            )));
-        }
-    };
+            ))
+        })?;
+    let head_verifier = cell_keys.map(flare_im_server_runtime::SignedContextVerifier::from_key_set);
+    let staff_verifier = Some(
+        flare_im_core_service_kit::staff_context::admin_staff_verifier_from_sources(
+            "storage-reader",
+            keys_spec,
+            single_key,
+        )?,
+    );
     // 会话头读（seq floor、同步、业务集成受理时读 max_seq）只认验过签的上下文。
     let grpc_handler: GrpcHandlerType = GrpcHandlerType::new(
         query_handler.clone(),

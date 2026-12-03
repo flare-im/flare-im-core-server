@@ -68,6 +68,13 @@ pub struct OrchestratorSection {
     /// 写入证明私钥；不写则不签写入证明。
     #[serde(default)]
     pub write_proof_private_key: Option<Secret>,
+    /// Cell 公钥：两个 RPC 服务的每次调用都验签 `x-flare-ctx`，必填。
+    #[serde(default = "default_internal_ctx_public_key")]
+    pub internal_ctx_public_key: Secret,
+    /// Cell 公钥集（kid → 公钥的 JSON 或 `<kid>.pem` 目录），叠在单把公钥之上；含 Capability 自己的
+    /// `capability` 键时它的调用也能验过。
+    #[serde(default)]
+    pub internal_ctx_public_keys: Option<Secret>,
 }
 
 fn default_mq_profile() -> String {
@@ -102,6 +109,9 @@ fn default_svid() -> String {
 }
 fn default_internal_ctx_private_key() -> Secret {
     Secret::env_default("FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY")
+}
+fn default_internal_ctx_public_key() -> Secret {
+    Secret::env_default("FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY")
 }
 
 impl ServiceSection for OrchestratorSection {

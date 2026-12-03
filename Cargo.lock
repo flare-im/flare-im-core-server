@@ -2032,6 +2032,7 @@ name = "flare-im-server-runtime"
 version = "1.1.1"
 dependencies = [
  "flare-im-server-runtime-base",
+ "flare-im-server-runtime-config",
  "flare-im-server-runtime-infra",
  "flare-im-server-runtime-lifecycle",
  "flare-im-server-runtime-messaging",
@@ -2162,6 +2163,7 @@ dependencies = [
  "chrono",
  "etcd-client",
  "flare-im-server-runtime-base",
+ "flare-im-server-runtime-config",
  "flare-im-server-runtime-infra",
  "flare-im-server-runtime-lifecycle",
  "flare-proto",

@@ -90,9 +90,13 @@ async fn serve(
     let capability = connect_capability(service, &registry, &settings, channels).await?;
 
     let observed_verifier = staff_verifier.clone();
-    let ops = flare_im_server_runtime::flare_im_server_runtime_infra::ops::RuntimeProbe::from_env(
-        flare_im_core_service_kit::config::CORE_ENV,
+    let ops = flare_im_server_runtime::flare_im_server_runtime_infra::ops::RuntimeProbe::configured(
         "core-admin",
+        tree.runtime()
+            .observability
+            .ops_read_token
+            .as_ref()
+            .map(|t| t.expose()),
         move || {
             use flare_im_server_runtime::flare_im_server_runtime_infra::ops::LoadedKeys;
             Some(std::collections::BTreeMap::from([(

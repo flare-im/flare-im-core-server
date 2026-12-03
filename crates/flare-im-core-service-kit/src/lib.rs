@@ -32,7 +32,7 @@ pub use flare_im_server_runtime::TopicEventBus;
 pub use flare_im_server_runtime::discovery::{
     ServiceClient, ServiceDiscover, ServiceDiscoverUpdater, ServiceInstance, ServiceRegistry,
 };
-pub use flare_im_server_runtime::{EnvPrefix, RegistryConfig};
+pub use discovery::view::RegistryConfig;
 
 pub use app_runtime::{
     AppAccessPolicy, AppLookup, AppRuntimeCache, AppRuntimeCacheOptions, AppRuntimeSource,

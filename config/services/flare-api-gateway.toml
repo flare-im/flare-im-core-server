@@ -32,6 +32,7 @@ app_policy = "lenient"
 # hook_secret = "env:FLARE_CORE_API_GATEWAY_AUTH_HOOK_SECRET"
 # [services.api_gateway.platform]         # API Key 分区 /platform/v1；写这张表即开启
 # trusted_proxy_cidrs = ["10.0.0.0/8"]    # pepper 读 FLARE_CORE_API_KEY_PEPPER，签名私钥读 FLARE_CORE_API_GATEWAY_CTX_PRIVATE_KEY
+# origin_public_key = "env:FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY"   # 验来源上下文；或 origin_public_keys（公钥集）
 # [[services.api_gateway.trusted_token_issuers]]
 # issuer = "business-auth"
 # secret = "env:FLARE_CORE_BUSINESS_AUTH_TOKEN_SECRET"

@@ -3,7 +3,21 @@
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
 use flare_im_server_runtime_config::{Registry, RegistryMode};
 
-use crate::RegistryConfig;
+use flare_im_server_runtime::discovery::DiscoveryTuning;
+
+/// 非静态模式下交给发现与注册的参数，由 `registry` 段换算。
+#[derive(Debug, Clone)]
+pub struct RegistryConfig {
+    /// `consul` 或 `etcd`。
+    pub registry_type: String,
+    pub endpoints: Vec<String>,
+    pub namespace: String,
+    pub ttl: u64,
+    /// round_robin、random、consistent_hash、least_connections。
+    pub load_balance_strategy: String,
+    /// 缓存、刷新、健康过滤、对外地址等调优值。
+    pub tuning: DiscoveryTuning,
+}
 
 /// 发现所需的配置视图。
 pub trait RegistryView {
@@ -39,6 +53,7 @@ impl RegistryView for Registry {
             endpoints: self.endpoints.clone(),
             namespace: self.namespace.clone(),
             ttl: self.ttl_secs,
+            tuning: DiscoveryTuning::from_registry(self),
             load_balance_strategy: format!("{:?}", self.load_balance).chars().fold(
                 String::new(),
                 |mut out, c| {
