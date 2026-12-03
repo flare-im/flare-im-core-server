@@ -2,7 +2,7 @@ name: MQ Profiles
 
 # ⚠️ 说明一句实话：这两个 job 目前**编译面是一样的**。
 # `kafka` feature 在每个服务对 flare-im-server-runtime 的依赖里都是硬开的，
-# `cargo check --workspace` 因此总会编 rdkafka，与 FLARE_CORE_MQ_DEFAULT_BACKEND 无关
+# `cargo check --workspace` 因此总会编 rdkafka，与 product.mq.default_backend 无关
 # ——那个环境变量只影响运行时选哪个后端。
 # 所以它现在的真实价值是「整个 workspace 带 --locked 编得过」，不是「两套后端各验一遍」。
 # 要让这个矩阵名副其实，得先把后端做成 cargo feature；那是独立的一次改造。
@@ -29,7 +29,7 @@ jobs:
       run:
         working-directory: .
     env:
-      FLARE_CORE_MQ_DEFAULT_BACKEND: jetstream
+      FLARE_CORE__PRODUCT__MQ__DEFAULT_BACKEND: nats
     steps:
       - uses: actions/checkout@v4
       # 本项目是多仓库结构：workspace 里的 path 依赖指向同级仓库目录。
@@ -80,7 +80,7 @@ jobs:
       run:
         working-directory: .
     env:
-      FLARE_CORE_MQ_DEFAULT_BACKEND: kafka
+      FLARE_CORE__PRODUCT__MQ__DEFAULT_BACKEND: kafka
     steps:
       - uses: actions/checkout@v4
       # 本项目是多仓库结构：workspace 里的 path 依赖指向同级仓库目录。

@@ -166,12 +166,12 @@ RUN ln -s flare-supervise /usr/local/bin/flare-core
 USER flare
 WORKDIR /home/flare
 
-# 变量名必须是 FLARE_CORE_CONFIG_PATH —— 加载器（service-kit runtime.rs）读的是它。
-# 这里曾经写成 FLARE_CONFIG_DIR，而那个名字**没有任何代码读**：服务会回退到
-# 「相对 CWD 的 config/」，容器里那个目录不存在，于是每个需要库的服务都以
-# 「postgres config is required」启动失败。镜像从未发布过，所以一直没人撞上。
-ENV FLARE_CORE_CONFIG_PATH=/etc/flare/config \
-    FLARE_CORE_MESSAGE_INGEST_HOOKS_CONFIG=/etc/flare/config/hooks.toml \
+# 每个服务二进制读 --config 或 FLARE_CORE_CONFIG（配置树目录，见 config/README.md）；
+# 没有它们时只有代码默认值，不会去猜相对 CWD 的 config/。supervisor 的子进程另带 --config。
+# Hook 注册文件的提交值是相对路径 config/hooks.core.toml，镜像的 WORKDIR 下没有它，这里给绝对路径。
+# 环境名由部署给 FLARE_CORE_ENV（supervise-core.toml 要求显式设置），密钥按 env: 引用注入。
+ENV FLARE_CORE_CONFIG=/etc/flare/config \
+    FLARE_CORE__SERVICES__MESSAGE_INGEST__HOOK_CONFIG=/etc/flare/config/hooks.toml \
     RUST_LOG=info
 
 # The existing one-process-per-container Compose declares an explicit command

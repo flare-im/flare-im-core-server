@@ -57,13 +57,14 @@ def launch(env):
         'env | grep -E "^(FLARE_CORE_CAPABILITY_CTX|FLARE_CORE_PLUGIN)_" | sed "s/^/inherited /" || true',
         'for service in "$@"; do',
         "    env_args=()",
-        between('    case "$service" in\n        signaling-online|signaling-route|',
+        between('    case "$service" in\n        signaling-online)\n',
                 '    case "$service" in\n        signaling-online|capability)\n'),
         '    printf "%s\\n" "service $service" "${env_args[@]}"',
         "done",
     ])
     base = {k: v for k, v in os.environ.items()
-            if not k.startswith(("FLARE_CORE_PLUGIN_", "FLARE_CORE_CAPABILITY_", "FLARE_CORE_INTERNAL_CTX_"))}
+            if not k.startswith(("FLARE_CORE_PLUGIN_", "FLARE_CORE_CAPABILITY_", "FLARE_CORE_INTERNAL_CTX_",
+                                 "FLARE_CORE__"))}
     out = subprocess.check_output(["bash", "-c", program, "launcher", *SERVICES],
                                   env={**base, **env}, text=True)
     inherited, services, current = [], {}, None
@@ -106,9 +107,13 @@ class LauncherKeysTest(unittest.TestCase):
                 self.assertEqual(name in args, service == "capability", f"{service} {name}")
         for name in CAPABILITY_ONLY:
             self.assertEqual(services["capability"][name], env[name])
+            # Each key reaches Capability with the reference that turns it on.
+            self.assertIn(f"env:{name}", services["capability"].values())
 
     def test_the_cell_private_key_goes_where_the_manifest_gives_it(self):
-        _, services = launch({name: "synthetic" for name in CAPABILITY_ONLY})
+        # The card path (a plugin endpoint override) makes Capability sign reads as the Cell.
+        _, services = launch({**{name: "synthetic" for name in CAPABILITY_ONLY},
+                              "FLARE_CORE__SERVICES__CAPABILITY__PLUGIN__CARD_INGEST_URL": "discovery://flare-message-ingest"})
         for service, args in services.items():
             self.assertEqual(CELL_PRIVATE in args, allowed(manifest_service(service), CELL_PRIVATE),
                              service)

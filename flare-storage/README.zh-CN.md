@@ -41,8 +41,8 @@ flare-message-ingest
 
 失败处理：
 
-- 可重试错误进入 `FLARE_CORE_STORAGE_MESSAGE_RETRY_TOPIC`。
-- 超过重试预算或不可恢复错误进入 `FLARE_CORE_STORAGE_MESSAGE_DLQ_TOPIC`。
+- 可重试错误进入 `message_retry_topic`。
+- 超过重试预算或不可恢复错误进入 `message_dlq_topic`。
 - 重投按同一 `(app_id, conversation_id, seq)` 上已有的 `events` 行判重：同一事件（完全相同、map 条目顺序不同的重新编码、修复前 Writer 落的旧类型号，或只差元数据的同一条消息）按重复接受并保留已有行；另一个事件按冲突处理，经重试进 DLQ。
 - `message_write_ledger` 记录 archive/event/ack 等阶段，便于按 `app_id + server_id` 排障。
 
@@ -59,37 +59,23 @@ flare-message-ingest
 
 ## 配置
 
-Writer 常用环境变量：
+Writer 配置（`[services.storage_writer]`）：`jetstream` / `kafka`（`product.mq` 里的 MQ profile 名）、`consumer_group`、
+`ack_subject`、`message_retry_topic`、`message_dlq_topic`、`message_retry_delay_ms`、`postgres`（资源 `storage_writer`，连接数在
+`resources.postgres.storage_writer`）、`wal_store`（资源 `message_wal`）、`wal_hash_key`、`redis_hot_ttl_seconds`、
+`redis_hot_tail_limit`、`audit` / `usage`（NATS 资源）、`write_proof_public_key`（缺省 `env:FLARE_CORE_WRITE_PROOF_PUBLIC_KEY`）。
 
-- `FLARE_CORE_STORAGE_JETSTREAM_URL`
-- `FLARE_CORE_STORAGE_JETSTREAM_GROUP`
-- `FLARE_CORE_STORAGE_JETSTREAM_ACK_SUBJECT`
-- `FLARE_CORE_STORAGE_MESSAGE_RETRY_TOPIC`
-- `FLARE_CORE_STORAGE_MESSAGE_DLQ_TOPIC`
-- `FLARE_CORE_STORAGE_REDIS_URL`
-- `FLARE_CORE_STORAGE_REDIS_HOT_TTL_SECONDS`
-- `FLARE_CORE_STORAGE_POSTGRES_URL`
-- `FLARE_CORE_STORAGE_POSTGRES_MAX_CONNECTIONS`
-- `FLARE_CORE_STORAGE_POSTGRES_MIN_CONNECTIONS`
-- `FLARE_CORE_STORAGE_POSTGRES_ACQUIRE_TIMEOUT_SECONDS`
-- `FLARE_CORE_STORAGE_WAL_HASH_KEY`
+Reader 配置（`[services.storage_reader]`）：`postgres`（资源 `storage_reader`）、可选 `redis`、`redis_message_cache_ttl_seconds`、
+`redis_session_cache_ttl_seconds`、`audit`、`roster_policy_url`、`trusted_integration_principals`、`internal_ctx_public_key(s)`。
 
-Reader 常用环境变量：
+两个进程各自共享一条 Redis 连接，上限如下（各自段里的字段）：
 
-- `FLARE_CORE_STORAGE_REDIS_URL`
-- `FLARE_CORE_STORAGE_POSTGRES_URL`
-- `FLARE_CORE_STORAGE_READER_DEFAULT_RANGE_SECONDS`
-- `FLARE_CORE_STORAGE_READER_MAX_PAGE_SIZE`
-
-两个进程各自共享一条 Redis 连接，上限如下：
-
-- `FLARE_CORE_STORAGE_REDIS_CONNECT_TIMEOUT_MS`：每次建连尝试（TCP 加握手）的上限，默认 2000。建连失败后这段时间内不再发起连接，直接失败。
-- `FLARE_CORE_STORAGE_REDIS_RESPONSE_TIMEOUT_MS`：每条命令或流水线等待应答的上限，默认 3000。
-- `FLARE_CORE_STORAGE_REDIS_CONNECT_RETRIES`：建连失败后的重试次数，0 到 5，默认 1（两次尝试间隔约 1 到 2 s）。
+- `redis_connect_timeout_ms`：每次建连尝试（TCP 加握手）的上限，默认 2000。建连失败后这段时间内不再发起连接，直接失败。
+- `redis_response_timeout_ms`：每条命令或流水线等待应答的上限，默认 3000。
+- `redis_connect_retries`：建连失败后的重试次数，0 到 5，默认 1（两次尝试间隔约 1 到 2 s）。
 
 按默认值，Redis 不可达时一次调用约 6 s 内失败。Writer 对写热缓存失败只记 WARN 与 `storage_writer_persist_total{path="hot_cache",result="error"}`，照常确认已持久的写入；Reader 回落到 PostgreSQL。取值超出范围时进程启动即失败。
 
-实际配置优先来自 `config/services/*.toml` 和 `FlareAppConfig`，环境变量用于部署覆盖。
+配置是 `config/` 下的类型化配置树（`[services.storage_writer]` / `[services.storage_reader]`，资源在 `base.toml`，见 `config/README.md`）；部署用 `FLARE_CORE__SERVICES__STORAGE_WRITER__<字段>` / `FLARE_CORE__SERVICES__STORAGE_READER__<字段>` 覆盖单个值，密钥（`FLARE_CORE_POSTGRES_URL`、`FLARE_CORE_MESSAGE_WAL_REDIS_URL`、`FLARE_CORE_WRITE_PROOF_PUBLIC_KEY` 等）按 `env:` 引用注入。
 
 ## PostgreSQL / TimescaleDB
 

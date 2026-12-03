@@ -41,7 +41,7 @@ scrape_configs:
     metrics_path: '/metrics'
     scrape_interval: 15s
 
-  # Signaling Gateway 目前以 FLARE_CORE_ACCESS_GATEWAY_METRICS_PORT 默认监听 19183。
+  # Signaling Gateway 目前以 services.signaling_gateway.metrics 监听 19183。
   - job_name: 'access-gateway'
     static_configs:
       - targets: ['signaling-gateway:19183']

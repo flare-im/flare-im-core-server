@@ -210,8 +210,16 @@ def execute(stack, sdk, token):
     private.chmod(0o600)
     public.chmod(0o600)
     pk, pub = [base64.b64encode(p.read_bytes()).decode() for p in (private, public)]
-    pg_pw, init_pw, run_pw, redis_pw, nats_pw, s3_pw = [secrets.token_hex(32) for _ in range(5)]
-    stack.sensitive = [token, pk, pg_pw, init_pw, run_pw, redis_pw, nats_pw, s3_pw]
+    # Write proof pair (Base64 PKCS8 / SPKI DER): Message Ingest signs, Storage Writer verifies.
+    proof = stack.fixture / 'write-proof.pem'
+    subprocess.run(['openssl', 'genpkey', '-algorithm', 'Ed25519', '-out', str(proof)],
+                   check=True, capture_output=True)
+    proof.chmod(0o600)
+    proof_pk, proof_pub = [base64.b64encode(subprocess.run(args + ['-in', str(proof), '-outform', 'DER'],
+                                                           check=True, capture_output=True).stdout).decode()
+                           for args in (['openssl', 'pkcs8', '-topk8', '-nocrypt'], ['openssl', 'pkey', '-pubout'])]
+    pg_pw, init_pw, run_pw, redis_pw, nats_pw, s3_pw = [secrets.token_hex(32) for _ in range(6)]
+    stack.sensitive = [token, pk, proof_pk, pg_pw, init_pw, run_pw, redis_pw, nats_pw, s3_pw]
     private_net, public_net, broker_net = [stack.owner + '-' + n for n in ('private', 'ingress', 'broker')]
     for name, internal in [(private_net, True), (public_net, False), (broker_net, True)]:
         stack.network(name, internal)
@@ -264,22 +272,30 @@ def execute(stack, sdk, token):
     stack.wait(rustfs, ['curl', '-fsS', '--max-time', '3', 'http://127.0.0.1:9000/health/ready'])
     core = stack.start('core', [private_net, public_net, broker_net], [
         *env_file('core', {
-            'FLARE_CORE_CONFIG_PATH': '/etc/flare/config', 'FLARE_CORE_REGISTRY_MODE': 'static',
-            'FLARE_CORE_MQ_DEFAULT_BACKEND': 'nats', 'FLARE_CORE_POSTGRES_URL': f'postgres://core_runtime:{run_pw}@{pg}:5432/flare_core',
-            'FLARE_CORE_REDIS_URL_BASE': f'redis://:{redis_pw}@{redis}:6379',
-            'FLARE_CORE_NATS_URL': f'nats://core:{nats_pw}@{nats}:4222', 'FLARE_CORE_SERVICE_ADVERTISE_HOST': '127.0.0.1',
+            # The image sets FLARE_CORE_CONFIG; the supervisor passes --config to every child.
+            'FLARE_CORE_ENV': 'development', 'FLARE_CORE__REGISTRY__MODE': 'static',
+            'FLARE_CORE__PRODUCT__MQ__DEFAULT_BACKEND': 'nats',
+            'FLARE_CORE_POSTGRES_URL': f'postgres://core_runtime:{run_pw}@{pg}:5432/flare_core',
+            **{f'FLARE_CORE_{name}_REDIS_URL': f'redis://:{redis_pw}@{redis}:6379/{db}' for name, db in [
+                ('CONVERSATION_STORE', 0), ('SIGNALING_SESSION', 0), ('ROUTER', 0), ('TOKEN_STORE', 1),
+                ('MEDIA_METADATA', 2), ('UPLOAD_CONVERSATIONS', 3), ('MESSAGE_WAL', 4), ('PUSH', 5)]},
+            **{f'FLARE_CORE_{name}_URL': f'nats://core:{nats_pw}@{nats}:4222'
+               for name in ('NATS', 'AUDIT_NATS', 'USAGE_NATS')},
+            'FLARE_CORE_SERVICE_ADVERTISE_HOST': '127.0.0.1',
             'FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY': pk, 'FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY': pub,
+            'FLARE_CORE_WRITE_PROOF_PRIVATE_KEY': proof_pk, 'FLARE_CORE_WRITE_PROOF_PUBLIC_KEY': proof_pub,
             'FLARE_CORE_API_GATEWAY_TOKEN_SECRET': token, 'FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET': token,
-            'FLARE_CORE_MESSAGE_INGEST_HOOKS_CONFIG': '/etc/flare/config/hooks.core.toml',
-            'FLARE_CORE_S3_ENDPOINT': f'http://{rustfs}:9000', 'FLARE_CORE_S3_ACCESS_KEY': 'smokeaccess',
-            'FLARE_CORE_S3_SECRET_KEY': s3_pw,
+            'FLARE_CORE__SERVICES__MESSAGE_INGEST__HOOK_CONFIG': '/etc/flare/config/hooks.core.toml',
+            'FLARE_CORE__RESOURCES__OBJECT_STORAGE__DEFAULT__ENDPOINT': f'http://{rustfs}:9000',
+            'FLARE_CORE_S3_ACCESS_KEY': 'smokeaccess', 'FLARE_CORE_S3_SECRET_KEY': s3_pw,
             'FLARE_CORE_PUSH_SERVER_DELIVERY_READY': 'true', 'FLARE_CORE_PUSH_WORKER_DELIVERY_READY': 'true',
-            'FLARE_CORE_PUSH_SERVER_EVENT_PROVENANCE_MODE': 'broker-isolated',
-            'FLARE_CORE_PUSH_PROXY_EVENT_PROVENANCE_MODE': 'broker-isolated',
-            'FLARE_CORE_PUSH_WORKER_EVENT_PROVENANCE_MODE': 'broker-isolated',
-            'FLARE_CORE_PUSH_WORKER_OFFLINE_DELIVERY_BACKEND': 'disabled',
-            'FLARE_CORE_STORAGE_POSTGRES_MAX_CONNECTIONS': '4', 'FLARE_CORE_CONVERSATION_POSTGRES_MAX_CONNECTIONS': '4',
-            'FLARE_CORE_CAPABILITY_POSTGRES_MAX_CONNECTIONS': '4', 'RUST_LOG': 'info',
+            'FLARE_CORE__SERVICES__PUSH_SERVER__EVENT_PROVENANCE_MODE': 'broker-isolated',
+            'FLARE_CORE__SERVICES__PUSH_PROXY__EVENT_PROVENANCE_MODE': 'broker-isolated',
+            'FLARE_CORE__SERVICES__PUSH_WORKER__EVENT_PROVENANCE_MODE': 'broker-isolated',
+            'FLARE_CORE__SERVICES__PUSH_WORKER__OFFLINE_DELIVERY_BACKEND': 'disabled',
+            **{f'FLARE_CORE__RESOURCES__POSTGRES__{pool}__MAX_CONNECTIONS': '4' for pool in (
+                'STORAGE_WRITER', 'STORAGE_READER', 'CONVERSATION', 'CAPABILITY')},
+            'RUST_LOG': 'info',
         }), '-p', '127.0.0.1:8080:60051', '-p', '127.0.0.1:50050:50050',
         # Podman's CLI splits comma-delimited sysctl arguments. A contiguous
         # range avoids that ambiguity, in THIS container's namespace only.

@@ -43,9 +43,13 @@ echo -e "${GREEN}🚀 正在启动...${NC}"
 echo ""
 
 # 启动命令（前台运行，直接输出日志）
-FLARE_CORE_ACCESS_GATEWAY_ID="gateway-beijing-1" \
-FLARE_CORE_ACCESS_GATEWAY_REGION="beijing" \
-FLARE_CORE_ACCESS_GATEWAY_PORT="60051" \
-FLARE_CORE_ACCESS_GATEWAY_GRPC_PORT="60060" \
-cargo run -p flare-signaling-gateway --bin flare-signaling-gateway
+# 密钥取 scripts/start_server.sh 生成的 logs/dev.env；端口（WS 60051 / gRPC 60060）来自 config。
+PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+set -a
+# shellcheck disable=SC1091
+[ -f "$PROJECT_ROOT/logs/dev.env" ] && . "$PROJECT_ROOT/logs/dev.env"
+set +a
+FLARE_CORE__SERVICES__SIGNALING_GATEWAY__GATEWAY_ID="gateway-beijing-1" \
+FLARE_CORE__SERVICES__SIGNALING_GATEWAY__REGION="beijing" \
+cargo run -p flare-signaling-gateway --bin flare-signaling-gateway -- --config "$PROJECT_ROOT/config"
 

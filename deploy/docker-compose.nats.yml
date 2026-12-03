@@ -4,7 +4,7 @@
 #   docker compose -f docker-compose.yml -f docker-compose.nats.yml up -d
 #
 # Do not combine this file with docker-compose.kafka.yml for one runtime. Flare IM
-# Core selects one MQ backend via FLARE_CORE_MQ_DEFAULT_BACKEND / mq.default_backend.
+# Core selects one MQ backend via FLARE_CORE__PRODUCT__MQ__DEFAULT_BACKEND / product.mq.default_backend.
 
 x-logging: &default-logging
   driver: json-file

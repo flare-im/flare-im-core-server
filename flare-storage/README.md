@@ -41,8 +41,8 @@ flare-message-ingest
 
 Failure handling:
 
-- Retryable errors go into `FLARE_CORE_STORAGE_MESSAGE_RETRY_TOPIC`.
-- Errors that exceed the retry budget or are unrecoverable go into `FLARE_CORE_STORAGE_MESSAGE_DLQ_TOPIC`.
+- Retryable errors go into `message_retry_topic`.
+- Errors that exceed the retry budget or are unrecoverable go into `message_dlq_topic`.
 - A redelivered event is checked against the existing `events` row at the same `(app_id, conversation_id, seq)`: the same event (identical, re-encoded with a different map entry order, stored with the type number of the pre-fix writer, or the same message differing only in metadata) is accepted as a duplicate and the existing row is kept; a different event is a conflict and goes through retry to the DLQ.
 - `message_write_ledger` records stages such as archive/event/ack, to facilitate troubleshooting by `app_id + server_id`.
 
@@ -59,37 +59,25 @@ Responsibilities of `flare-storage/reader`:
 
 ## Configuration
 
-Common Writer environment variables:
+Writer settings (`[services.storage_writer]`): `jetstream` / `kafka` (MQ profile names in `product.mq`),
+`consumer_group`, `ack_subject`, `message_retry_topic`, `message_dlq_topic`, `message_retry_delay_ms`,
+`postgres` (resource `storage_writer`; pool size in `resources.postgres.storage_writer`), `wal_store`
+(resource `message_wal`), `wal_hash_key`, `redis_hot_ttl_seconds`, `redis_hot_tail_limit`, `audit` / `usage`
+(NATS resources), `write_proof_public_key` (default `env:FLARE_CORE_WRITE_PROOF_PUBLIC_KEY`).
 
-- `FLARE_CORE_STORAGE_JETSTREAM_URL`
-- `FLARE_CORE_STORAGE_JETSTREAM_GROUP`
-- `FLARE_CORE_STORAGE_JETSTREAM_ACK_SUBJECT`
-- `FLARE_CORE_STORAGE_MESSAGE_RETRY_TOPIC`
-- `FLARE_CORE_STORAGE_MESSAGE_DLQ_TOPIC`
-- `FLARE_CORE_STORAGE_REDIS_URL`
-- `FLARE_CORE_STORAGE_REDIS_HOT_TTL_SECONDS`
-- `FLARE_CORE_STORAGE_POSTGRES_URL`
-- `FLARE_CORE_STORAGE_POSTGRES_MAX_CONNECTIONS`
-- `FLARE_CORE_STORAGE_POSTGRES_MIN_CONNECTIONS`
-- `FLARE_CORE_STORAGE_POSTGRES_ACQUIRE_TIMEOUT_SECONDS`
-- `FLARE_CORE_STORAGE_WAL_HASH_KEY`
+Reader settings (`[services.storage_reader]`): `postgres` (resource `storage_reader`), optional `redis`,
+`redis_message_cache_ttl_seconds`, `redis_session_cache_ttl_seconds`, `audit`, `roster_policy_url`,
+`trusted_integration_principals`, `internal_ctx_public_key(s)`.
 
-Common Reader environment variables:
+Both processes share one Redis connection per process, bounded by (fields of each section):
 
-- `FLARE_CORE_STORAGE_REDIS_URL`
-- `FLARE_CORE_STORAGE_POSTGRES_URL`
-- `FLARE_CORE_STORAGE_READER_DEFAULT_RANGE_SECONDS`
-- `FLARE_CORE_STORAGE_READER_MAX_PAGE_SIZE`
-
-Both processes share one Redis connection per process, bounded by:
-
-- `FLARE_CORE_STORAGE_REDIS_CONNECT_TIMEOUT_MS`: each connection attempt, TCP plus handshake (default 2000). After a failed connect the process does not try again for this long and fails fast instead.
-- `FLARE_CORE_STORAGE_REDIS_RESPONSE_TIMEOUT_MS`: each command or pipeline (default 3000).
-- `FLARE_CORE_STORAGE_REDIS_CONNECT_RETRIES`: retries after a failed connection attempt, 0 to 5 (default 1, about 1 to 2 s apart).
+- `redis_connect_timeout_ms`: each connection attempt, TCP plus handshake (default 2000). After a failed connect the process does not try again for this long and fails fast instead.
+- `redis_response_timeout_ms`: each command or pipeline (default 3000).
+- `redis_connect_retries`: retries after a failed connection attempt, 0 to 5 (default 1, about 1 to 2 s apart).
 
 With the defaults an unreachable Redis fails a call within about 6 s. The Writer only logs a failed hot-cache write (WARN, `storage_writer_persist_total{path="hot_cache",result="error"}`) and still acknowledges the durable write; the Reader falls back to PostgreSQL. A value outside its range stops the process at startup.
 
-The actual configuration comes primarily from `config/services/*.toml` and `FlareAppConfig`; environment variables are used for deployment overrides.
+The configuration is the typed tree under `config/` (`[services.storage_writer]` / `[services.storage_reader]`, resources in `base.toml`; see `config/README.md`); deployments override single values with `FLARE_CORE__SERVICES__STORAGE_WRITER__<FIELD>` / `FLARE_CORE__SERVICES__STORAGE_READER__<FIELD>` and inject secrets (`FLARE_CORE_POSTGRES_URL`, `FLARE_CORE_MESSAGE_WAL_REDIS_URL`, `FLARE_CORE_WRITE_PROOF_PUBLIC_KEY`, ...) by the `env:` references.
 
 ## PostgreSQL / TimescaleDB
 

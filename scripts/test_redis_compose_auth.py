@@ -70,7 +70,7 @@ class RedisComposeUrlTest(unittest.TestCase):
                 uri = rendered["services"]["api-gateway"]["environment"]["REDIS_URL"]
                 self.assertEqual(unquote(urlsplit(uri).password or ""), password)
                 self.assertEqual(urlsplit(uri).hostname, "redis")
-                self.assertEqual(rendered["services"]["push-worker"]["environment"]["FLARE_CORE_PUSH_WORKER_DEVICE_TOKEN_REDIS_URL"], uri + "/5")
+                self.assertEqual(rendered["services"]["push-worker"]["environment"]["FLARE_CORE_PUSH_REDIS_URL"], uri + "/5")
                 self.assertEqual(rendered["services"]["redis"]["environment"]["REDISCLI_AUTH"], password)
         with patch.dict(os.environ, REDIS_PASSWORD="ignored", REDIS_URL="rediss://:encoded%2Fpass@external:6380"):
             self.assertEqual(deployment_environment()["REDIS_URL"], "rediss://:encoded%2Fpass@external:6380")

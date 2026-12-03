@@ -91,25 +91,18 @@ the image's default `CMD` unchanged.
 
 ## Core single-container required environment
 
-The Core manifest requires explicit `FLARE_CORE_CONFIG_PATH`,
-`FLARE_CORE_MQ_DEFAULT_BACKEND`, `FLARE_CORE_POSTGRES_URL`, `FLARE_CORE_REDIS_URL_BASE`,
-`FLARE_CORE_NATS_URL`, and `FLARE_CORE_SERVICE_ADVERTISE_HOST` so a container cannot silently
-use the source config's localhost development defaults. With the default or
-explicit `FLARE_CORE_REGISTRY_MODE=configured`, `FLARE_CORE_CONSUL_ENDPOINT` is also
-required. Only exact `FLARE_CORE_REGISTRY_MODE=static` lets the supervisor omit it;
-Core then disables service registration and discovery, and this does not by
-itself provide static targets for every caller or prove DEP-08 viability.
-In static mode the manifest's `environment_defaults` give API Gateway and
-Admin Gateway the `FLARE_{API,ADMIN}_GATEWAY_GRPC_*_SERVICE_URL` of this
-container's listeners (media 60081, conversation 50090, online 50061 and
-storage reader 60083 for both; message ingest 50182 and orchestrator 50181 for
-API Gateway only; capability 50110 for Admin Gateway only), so they connect
-directly instead of trying discovery and logging a fallback WARN per
-downstream; values the deployment sets win, and configured mode keeps
-discovery.
-The Core manifest fixes the signaling gateway child `PORT=60051` and
-`GRPC_PORT=60060` regardless of parent values, preserving WS/QUIC 60051/60052
-and matching the in-Cell GatewayRouter gRPC target. In static mode, an enabled
+Every Core child runs `<bin> --config /etc/flare/config` (the typed config tree,
+`config/README.md`). The manifest requires an explicit `FLARE_CORE_ENV` (which
+environment file the children load), `FLARE_CORE_POSTGRES_URL`, `FLARE_CORE_NATS_URL`
+and, unless `FLARE_CORE__REGISTRY__MODE=static`, `FLARE_CORE_SERVICE_ADVERTISE_HOST`.
+Each child still refuses to start when a secret its config references is missing
+(Redis resource URLs, keys), so a container cannot fall back to development values.
+Non-secret overrides (`FLARE_CORE__*`) reach every child; each child type-checks
+the whole tree and deserializes only its own `services.<key>` section. In static
+mode the children find each other through `[registry.static.core]` of
+`config/base.toml`, which names this container's listeners; the production tier
+rejects static mode. Ports, the signaling gateway's WS/QUIC 60051/60052 and gRPC
+60060 included, come from `config/services/*.toml`. In static mode, an enabled
 Message Ingest gRPC Hook using `discovery://` fails startup; mount a profile
 with an explicit private `http(s)://` IM Server Hook URI.
 Use the Core container's network alias (for example `core`) as
@@ -118,8 +111,8 @@ gateways additionally require their respective end-user token secrets and the
 Cell context signing private key. Signed-context consumers require the public
 key (including Push Proxy; it never receives the private key) and may also
 receive the component key set `FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS`. Media requires
-the S3 endpoint and credentials. Message Ingest requires
-its Hook configuration path. Admin Gateway joins `all` only when
+the S3 credentials. Message Ingest requires its Hook configuration path
+(`FLARE_CORE__SERVICES__MESSAGE_INGEST__HOOK_CONFIG`, set by the image) and the write proof pair. Admin Gateway joins `all` only when
 `FLARE_CORE_ADMIN_GATEWAY_ENABLED` is set; it verifies the Staff context the IM Server
 gateway admin partition signs with the Cell key set (Staff pinned to
 `kid=gateway`), needs the private key to re-sign that staff for Media, and may

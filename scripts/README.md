@@ -224,23 +224,24 @@ pkill -f "flare-"
 如果需要单独启动额外的网关实例，可以使用环境变量：
 
 ```bash
-# 北京网关（终端1）
-FLARE_CORE_ACCESS_GATEWAY_ID=gateway-beijing-1 \
-FLARE_CORE_ACCESS_GATEWAY_REGION=beijing \
-FLARE_CORE_ACCESS_GATEWAY_PORT=60051 \
-cargo run -p flare-signaling-gateway --bin flare-signaling-gateway
+# 北京网关（终端1）；密钥先 source scripts/start_server.sh 生成的 logs/dev.env
+FLARE_CORE__SERVICES__SIGNALING_GATEWAY__GATEWAY_ID=gateway-beijing-1 \
+FLARE_CORE__SERVICES__SIGNALING_GATEWAY__REGION=beijing \
+cargo run -p flare-signaling-gateway --bin flare-signaling-gateway -- --config config
 
-# 上海网关（终端2）
-FLARE_CORE_ACCESS_GATEWAY_ID=gateway-shanghai-1 \
-FLARE_CORE_ACCESS_GATEWAY_REGION=shanghai \
-FLARE_CORE_ACCESS_GATEWAY_PORT=60052 \
-cargo run -p flare-signaling-gateway --bin flare-signaling-gateway
+# 上海网关（终端2）：gRPC、WS 与指标端口都要和北京错开
+FLARE_CORE__SERVICES__SIGNALING_GATEWAY__GATEWAY_ID=gateway-shanghai-1 \
+FLARE_CORE__SERVICES__SIGNALING_GATEWAY__REGION=shanghai \
+FLARE_CORE__SERVICES__SIGNALING_GATEWAY__WS_PORT=60070 \
+FLARE_CORE__SERVICES__SIGNALING_GATEWAY__LISTEN=0.0.0.0:60080 \
+FLARE_CORE__SERVICES__SIGNALING_GATEWAY__METRICS__LISTEN=0.0.0.0:19184 \
+cargo run -p flare-signaling-gateway --bin flare-signaling-gateway -- --config config
 ```
 
-**环境变量说明**：
-- `FLARE_CORE_ACCESS_GATEWAY_ID` - 网关唯一标识（如：`gateway-beijing-1`）
-- `FLARE_CORE_ACCESS_GATEWAY_REGION` - 网关所在地区（如：`beijing`、`shanghai`）
-- `FLARE_CORE_ACCESS_GATEWAY_PORT` - 网关监听端口（默认 60051）
+**覆盖变量说明**（`services.signaling_gateway` 的字段，见 config/README.md）：
+- `GATEWAY_ID` - 网关唯一标识（如：`gateway-beijing-1`）
+- `REGION` - 网关所在地区（如：`beijing`、`shanghai`）
+- `WS_PORT` - WebSocket 端口（默认 60051，QUIC 为 +1）；`LISTEN` - gRPC 监听（默认 0.0.0.0:60060）
 
 **注意事项**：
 - 多网关部署需要先启动核心服务（signaling-online、message-orchestrator、push-server）
@@ -509,12 +510,10 @@ tail -f /tmp/flare-access-gateway.log | grep -E "(connect|disconnect|login)"
 
 | 变量名 | 说明 | 默认值 |
 |--------|------|--------|
-| `FLARE_CORE_ACCESS_GATEWAY_ID` | Access Gateway 唯一标识 | 自动生成 |
-| `FLARE_CORE_ACCESS_GATEWAY_REGION` | Access Gateway 所在地区 | 无 |
-| `FLARE_CORE_ACCESS_GATEWAY_PORT` | Access Gateway 监听端口 | 60051 |
-| `DATABASE_URL` | PostgreSQL 连接URL | 从配置文件读取 |
-| `REDIS_URL` | Redis 连接URL | 从配置文件读取 |
-| `JETSTREAM_BOOTSTRAP_SERVERS` | JetStream 连接地址 | 从配置文件读取 |
+| `FLARE_CORE__SERVICES__SIGNALING_GATEWAY__GATEWAY_ID` | Signaling Gateway 唯一标识 | 自动生成 |
+| `FLARE_CORE__SERVICES__SIGNALING_GATEWAY__REGION` | Signaling Gateway 所在地区 | 无 |
+| `FLARE_CORE__SERVICES__SIGNALING_GATEWAY__WS_PORT` | WebSocket 端口 | 60051 |
+| `FLARE_CORE_POSTGRES_URL`、`FLARE_CORE_<资源>_REDIS_URL`、`FLARE_CORE_NATS_URL` | 连接串（密钥，config/base.toml 的 `env:` 引用） | `start_server.sh` 写进 `logs/dev.env` |
 
 ### 客户端环境变量
 
