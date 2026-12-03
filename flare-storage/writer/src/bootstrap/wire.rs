@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use flare_im_server_runtime::error::{AnyhowContext, Result};
+use flare_im_server_runtime::error::Result;
 use tracing::warn;
 
 use crate::application::handlers::command::{
@@ -120,13 +120,8 @@ pub struct ApplicationContext {
     pub metrics: Arc<StorageWriterMetrics>,
 }
 
-pub async fn initialize(
-    app_config: &flare_im_core_service_kit::config::FlareAppConfig,
-) -> Result<ApplicationContext> {
-    let config = Arc::new(
-        StorageWriterConfig::load(app_config)
-            .with_context(|| "Failed to load storage writer service configuration")?,
-    );
+pub async fn initialize(config: StorageWriterConfig) -> Result<ApplicationContext> {
+    let config = Arc::new(config);
 
     let mq_producer = build_mq_producer(&config).await?;
     let ack_publisher = build_ack_publisher(&config, mq_producer.clone())?;
@@ -177,7 +172,12 @@ pub async fn initialize(
             })?,
     );
 
-    let usage = flare_im_core_usage::UsageReporter::from_env("flare-storage-writer").await?;
+    let usage = flare_im_core_usage::UsageReporter::from_config(
+        "flare-storage-writer",
+        config.usage_nats_url.as_deref(),
+        config.usage_window_secs,
+    )
+    .await?;
 
     // 使用具体类型创建 domain_service
     let write_ledger_repo: Arc<dyn MessageWriteLedgerRepository> = archive_repo.clone();
@@ -209,9 +209,15 @@ pub async fn initialize(
         metrics.clone(),
     ));
 
-    let message_event_handler = MessageCreatedConsumerFactory::create_handler(command_handler)?;
-    let publisher =
-        flare_im_core_service_kit::audit_effects::AuditEffects::from_env("storage-writer").await?;
+    let message_event_handler = MessageCreatedConsumerFactory::create_handler(
+        command_handler,
+        &config.write_proof_public_key,
+    )?;
+    let publisher = flare_im_core_service_kit::audit_effects::AuditEffects::from_url(
+        "storage-writer",
+        config.audit_nats_url.as_deref(),
+    )
+    .await?;
     let audit_delivery = publisher
         .enabled()
         .then(|| (Arc::new(archive_repo.pool().clone()), publisher));
@@ -272,7 +278,7 @@ fn build_ack_publisher(
 ) -> Result<Arc<AckPub>> {
     let topic = config.jetstream_ack_topic.as_ref().ok_or_else(|| {
         flare_im_server_runtime::error::FlareError::system(
-            "FLARE_CORE_STORAGE_JETSTREAM_ACK_SUBJECT is required".to_string(),
+            "services.storage_writer.ack_subject is required".to_string(),
         )
     })?;
     Ok(Arc::new(MqAckPublisher::new(producer, topic.clone())))
@@ -363,6 +369,50 @@ fn build_redis_client(config: &Arc<StorageWriterConfig>) -> Option<redis::Client
         })
 }
 
+async fn connect_archive_pool(config: &StorageWriterConfig) -> Result<Option<sqlx::PgPool>> {
+    let url = match &config.postgres_url {
+        Some(url) => url,
+        None => return Ok(None),
+    };
+
+    // 优化连接池配置（根据配置参数）
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(config.postgres_max_connections)
+        .min_connections(config.postgres_min_connections)
+        .acquire_timeout(std::time::Duration::from_secs(
+            config.postgres_acquire_timeout_seconds,
+        ))
+        .idle_timeout(Some(std::time::Duration::from_secs(
+            config.postgres_idle_timeout_seconds,
+        )))
+        .max_lifetime(Some(std::time::Duration::from_secs(
+            config.postgres_max_lifetime_seconds,
+        )))
+        .test_before_acquire(true) // 获取连接前测试连接是否有效
+        .connect(url)
+        .await?;
+
+    Ok(Some(pool))
+}
+
+async fn connect_event_stream_pool(config: &StorageWriterConfig) -> Result<Option<sqlx::PgPool>> {
+    let Some(url) = &config.postgres_url else {
+        return Ok(None);
+    };
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(config.postgres_max_connections)
+        .connect(url)
+        .await
+        .map_err(|err| {
+            flare_im_server_runtime::error::map_infra_error(
+                err,
+                flare_im_server_runtime::error::ErrorCode::DatabaseError,
+                "connect event stream postgres",
+            )
+        })?;
+    Ok(Some(pool))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -419,8 +469,11 @@ mod tests {
             postgres_acquire_timeout_seconds: 1,
             postgres_idle_timeout_seconds: 1,
             postgres_max_lifetime_seconds: 1,
-            media_service_endpoint: None,
-            metrics: flare_im_core_service_kit::metrics::MetricsEndpointConfig::new("127.0.0.1", 0),
+            write_proof_public_key: String::new(),
+            audit_nats_url: None,
+            usage_nats_url: None,
+            usage_window_secs: None,
+            metrics: None,
         }
     }
 
@@ -450,48 +503,4 @@ mod tests {
         assert!(kafka.retry_backoff.is_none());
         assert_eq!(kafka.max_retries, ConsumerConfig::default().max_retries);
     }
-}
-
-async fn connect_archive_pool(config: &StorageWriterConfig) -> Result<Option<sqlx::PgPool>> {
-    let url = match &config.postgres_url {
-        Some(url) => url,
-        None => return Ok(None),
-    };
-
-    // 优化连接池配置（根据配置参数）
-    let pool = sqlx::postgres::PgPoolOptions::new()
-        .max_connections(config.postgres_max_connections)
-        .min_connections(config.postgres_min_connections)
-        .acquire_timeout(std::time::Duration::from_secs(
-            config.postgres_acquire_timeout_seconds,
-        ))
-        .idle_timeout(Some(std::time::Duration::from_secs(
-            config.postgres_idle_timeout_seconds,
-        )))
-        .max_lifetime(Some(std::time::Duration::from_secs(
-            config.postgres_max_lifetime_seconds,
-        )))
-        .test_before_acquire(true) // 获取连接前测试连接是否有效
-        .connect(url)
-        .await?;
-
-    Ok(Some(pool))
-}
-
-async fn connect_event_stream_pool(config: &StorageWriterConfig) -> Result<Option<sqlx::PgPool>> {
-    let Some(url) = &config.postgres_url else {
-        return Ok(None);
-    };
-    let pool = sqlx::postgres::PgPoolOptions::new()
-        .max_connections(config.postgres_max_connections)
-        .connect(url)
-        .await
-        .map_err(|err| {
-            flare_im_server_runtime::error::map_infra_error(
-                err,
-                flare_im_server_runtime::error::ErrorCode::DatabaseError,
-                "connect event stream postgres",
-            )
-        })?;
-    Ok(Some(pool))
 }

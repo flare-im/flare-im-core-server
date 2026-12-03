@@ -36,26 +36,17 @@ where
 /// 类似 Go Wire 的 Initialize 函数，按照依赖顺序构建所有组件
 ///
 /// # 参数
-/// * `app_config` - 应用配置
+/// * `config` - 已加载的存储读取器配置
 ///
 /// # 返回
 /// * `ApplicationContext` - 构建好的应用上下文
 pub async fn initialize(
-    app_config: &flare_im_core_service_kit::config::FlareAppConfig,
+    config: StorageReaderConfig,
     consul: &flare_im_core_service_kit::discovery::ConsulAgent,
 ) -> Result<ApplicationContext<MessageStorageType>> {
-    // 1. 加载存储读取器配置
-    let config = Arc::new(
-        StorageReaderConfig::load(app_config)
-            .with_context(|| "Failed to load storage reader service configuration")?,
-    );
-
-    // 2. 创建基础存储组件（在 wire 中建池并开启 SQL 日志便于调试）
-    let postgres_url = config
+    // 1. 创建基础存储组件（在 wire 中建池并开启 SQL 日志便于调试）
+    let connect_opts: PgConnectOptions = config
         .postgres_url
-        .as_ref()
-        .ok_or_else(|| flare_im_server_runtime::error::FlareError::system("PostgreSQL URL not configured. Set FLARE_CORE_STORAGE_POSTGRES_URL, or define postgres profile in config".to_string()))?;
-    let connect_opts: PgConnectOptions = postgres_url
         .parse::<PgConnectOptions>()
         .with_context(|| "Invalid PostgreSQL URL")?
         .log_statements(log::LevelFilter::Trace);
@@ -92,7 +83,11 @@ pub async fn initialize(
     };
     let audit_delivery = (
         Arc::new(pool.clone()),
-        flare_im_core_service_kit::audit_effects::AuditEffects::from_env("storage-reader").await?,
+        flare_im_core_service_kit::audit_effects::AuditEffects::from_url(
+            "storage-reader",
+            config.audit_nats_url.as_deref(),
+        )
+        .await?,
     );
     let postgres_base_storage = PostgresBaseStorage::from_pool_and_cache(pool, cache.clone())
         .await
@@ -117,8 +112,10 @@ pub async fn initialize(
     let head_verifier = cell_verifier.as_ref().ok().cloned().flatten();
     let staff_verifier = match cell_verifier {
         Ok(Some(_)) => Some(
-            flare_im_core_service_kit::staff_context::admin_staff_verifier_from_env(
+            flare_im_core_service_kit::staff_context::admin_staff_verifier_from_sources(
                 "storage-reader",
+                config.internal_ctx_public_keys.as_ref().map(|k| k.expose()),
+                Some(config.internal_ctx_public_key.expose()),
             )?,
         ),
         Ok(None) => {
@@ -143,8 +140,11 @@ pub async fn initialize(
     .await?
     .with_head_readers(
         head_verifier,
-        flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals::from_env(),
-    );
+        flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals::from_list(
+            &config.trusted_integration_principals,
+        ),
+    )
+    .with_roster_policy_endpoint(config.roster_policy_endpoint.clone());
     Ok(ApplicationContext {
         handler: grpc_handler,
         audit_delivery,

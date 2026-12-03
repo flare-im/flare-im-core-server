@@ -1,27 +1,21 @@
-# Storage Reader 服务配置
-#
-# 配置说明：
-# - PostgreSQL 配置通过 postgres 字段引用 base.toml 中的 postgres.media
-# - Redis 配置通过 redis 字段引用 base.toml 中的 redis.conversation_store（可选）
-# - 所有基础设施配置都在 base.toml 中定义
+# Storage Reader：消息读路径（gRPC），每次读都验签 x-flare-ctx。
 
 [services.storage_reader]
+# listen 缺省 0.0.0.0:60083（服务目录）。
+# Prometheus 出口（端口表见 deploy/prometheus.yml）。
+metrics = { listen = "0.0.0.0:19196" }
 
-# PostgreSQL 配置：引用 base.toml 中的 postgres.storage_reader
 postgres = "storage_reader"
 
-# Redis 配置（可选，用于缓存）
+# 消息缓存（可选）；不写则只读 PostgreSQL。
 # redis = "conversation_store"
 
-# 查询配置
-default_page_size = 20
-max_page_size = 1000
+# Cell 公钥默认读 env:FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY（必填）。
+# 多把公钥轮换时再写：internal_ctx_public_keys = "env:FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS"
 
-[services.storage_reader.server]
-address = "0.0.0.0"
-port = 60083
+# 部署信任的业务集成服务身份（可读会话头），例如 ["flare-im-server"]。
+# trusted_integration_principals = []
+# 外部名册策略服务：roster_policy_url = "discovery://<name>" 或 "http://host:port"
 
-# Prometheus 出口（共享运行时挂载；端口表见 deploy/prometheus.yml）。
-[services.storage_reader.metrics]
-address = "0.0.0.0"
-port = 19196
+# 审计走独立 NATS 资源；删掉即关闭。
+audit = "audit"

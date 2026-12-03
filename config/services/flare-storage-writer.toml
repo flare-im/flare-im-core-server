@@ -1,31 +1,26 @@
-# Storage Writer 服务配置（事件总线：消费消息流 + 操作事件流）
-# JetStream 使用 base.toml 中 [jetstream.message]；Subject 与 flare_im_core_contracts::constants::topics 对齐
+# Storage Writer：消费消息流 + 操作事件流落库，不监听 gRPC（后台服务）。
+# Subject 与 flare_im_core_contracts::constants::topics 对齐。
 
 [services.storage_writer]
+metrics = { listen = "0.0.0.0:19182" }
 
+# product.mq.jetstream.<name> / product.mq.kafka.<name>
 jetstream = "message"
+kafka = "message"
 consumer_group = "storage-writer"
-# 消息流 / 操作事件流 Subject（不配则用 topics 默认值）
-message_subject = "flare.im.message.storage"
-operation_subject = "flare.im.message.events"
 message_dlq_topic = "flare.im.message.main.dlq"
 message_retry_topic = "flare.im.message.storage.retry.5s"
 message_retry_delay_ms = 5000
 
-# PostgreSQL 配置（可选，用于归档）
+# 归档与事件流（必填）。
 postgres = "storage_writer"
 
-# Redis 配置（WAL 存储）：引用 base.toml 中的 redis.message_wal
+# WAL 与热缓存。
 wal_store = "message_wal"
 wal_hash_key = "flare:message:wal"
-wal_ttl_seconds = 86400
 
-# 批量写入配置
-batch_size = 1000
-batch_interval_ms = 100
-metrics_enabled = true
-metrics_address = "0.0.0.0"
-metrics_port = 19182
-metrics_path = "/metrics"
+# 平台系统消息的写入凭证公钥，默认读 env:FLARE_CORE_WRITE_PROOF_PUBLIC_KEY（必填）。
 
-# 注意：此服务不提供 gRPC 接口，仅作为 JetStream 消费者运行
+# 审计与用量各走独立 NATS 资源；删掉这两行即关闭。
+audit = "audit"
+usage = "usage"

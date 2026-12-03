@@ -26,9 +26,7 @@ use crate::infrastructure::mapping::proto::{
 use flare_im_core_contracts::seq::extract_seq_from_message;
 use flare_im_core_service_kit::audit_effects::durable::StaffAudit;
 use flare_im_core_service_kit::discovery::GrpcChannelResolver;
-use flare_im_core_service_kit::roster_policy::{
-    check_channels, endpoint_from_env, trusted_internal_reader,
-};
+use flare_im_core_service_kit::roster_policy::{check_channels, trusted_internal_reader};
 use flare_im_core_service_kit::staff_context::{VerifiedStaff, require_staff};
 use flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals;
 use flare_im_server_runtime::SignedContextVerifier;
@@ -69,7 +67,7 @@ where
             staff_verifier,
             head_verifier: None,
             trusted_integrations: TrustedIntegrationPrincipals::default(),
-            roster_policy_endpoint: endpoint_from_env(),
+            roster_policy_endpoint: None,
             channels,
         })
     }
@@ -82,6 +80,12 @@ where
     ) -> Self {
         self.head_verifier = verifier;
         self.trusted_integrations = trusted_integrations;
+        self
+    }
+
+    /// 外部名册策略服务地址（`services.storage_reader.roster_policy_url`）。
+    pub fn with_roster_policy_endpoint(mut self, endpoint: Option<String>) -> Self {
+        self.roster_policy_endpoint = endpoint;
         self
     }
 

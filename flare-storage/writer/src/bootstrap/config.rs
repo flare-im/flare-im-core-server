@@ -1,4 +1,4 @@
-//! Storage Writer 配置
+//! Storage Writer 配置：私有段 `services.storage_writer` 加它引用的资源与 MQ profile。
 //!
 //! **架构落地**：消费 **TOPIC_MESSAGE_EVENTS**（统一事件流），
 //! 与 Orchestrator 单事件流对齐，处理 message.created 和 operation.* 事件。
@@ -7,17 +7,153 @@ use flare_im_core_contracts::constants::groups::STORAGE_GROUP_DEFAULT;
 use flare_im_core_contracts::constants::topics::{
     TOPIC_MESSAGE_MAIN_DLQ, TOPIC_MESSAGE_STORAGE_RETRY_5S, TOPIC_PUSH_ACKS,
 };
-use flare_im_core_service_kit::config::{
-    FlareAppConfig, KafkaClusterConfig, PostgresInstanceConfig, StorageWriterServiceConfig,
-};
-use flare_im_core_service_kit::metrics::MetricsEndpointConfig;
+use flare_im_core_service_kit::config::{self as kit, CoreProduct, ServiceMetrics};
 use flare_im_core_service_kit::redis_connection::RedisConnectionLimits;
-use flare_im_server_runtime::error::Result;
 use flare_im_server_runtime::mq::kafka::{KafkaConsumerConfig, KafkaProducerConfig};
 use flare_im_server_runtime::mq::nats::{
     NatsConsumerConfig, NatsProducerConfig, NatsStreamSpec, default_stream_specs,
 };
-use std::{collections::HashMap, env};
+use flare_im_server_runtime_config::{
+    ConfigError, ConfigTree, Nats, Postgres, Problems, Redis, ResourceRef, Secret, ServiceSection,
+    Validate, ValidateContext, collect,
+};
+use serde::Deserialize;
+use std::collections::HashMap;
+
+/// `services.storage_writer`。
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StorageWriterSection {
+    /// Prometheus 出口；不写则不开。
+    #[serde(default)]
+    pub metrics: Option<ServiceMetrics>,
+    /// `product.mq.jetstream.<name>`：连接参数（NATS 后端）。
+    #[serde(default = "default_mq_profile")]
+    pub jetstream: String,
+    /// `product.mq.kafka.<name>`：Kafka 后端时必须存在。
+    #[serde(default = "default_mq_profile")]
+    pub kafka: String,
+    /// 缺省取 Kafka profile 的 client_id，再缺省 `flare-im-storage-writer`。
+    #[serde(default)]
+    pub kafka_client_id: Option<String>,
+    #[serde(default = "default_consumer_group")]
+    pub consumer_group: String,
+    /// 落库回执发往的 subject。
+    #[serde(default = "default_ack_subject")]
+    pub ack_subject: String,
+    #[serde(default = "default_dlq_topic")]
+    pub message_dlq_topic: String,
+    #[serde(default = "default_retry_topic")]
+    pub message_retry_topic: String,
+    #[serde(default = "default_retry_delay_ms")]
+    pub message_retry_delay_ms: u64,
+    #[serde(default = "default_max_poll_records")]
+    pub max_poll_records: usize,
+    #[serde(default = "default_fetch_min_bytes")]
+    pub fetch_min_bytes: usize,
+    #[serde(default = "default_fetch_max_wait_ms")]
+    pub fetch_max_wait_ms: u64,
+    /// 归档与事件流的库（必填）。
+    pub postgres: ResourceRef<Postgres>,
+    /// WAL 与热缓存的 Redis；不写则两者都关。
+    #[serde(default)]
+    pub wal_store: Option<ResourceRef<Redis>>,
+    /// 缺省 `storage:wal:buffer`（只在有 `wal_store` 时使用）。
+    #[serde(default)]
+    pub wal_hash_key: Option<String>,
+    #[serde(default = "default_hot_ttl_seconds")]
+    pub redis_hot_ttl_seconds: u64,
+    #[serde(default = "default_hot_tail_limit")]
+    pub redis_hot_tail_limit: usize,
+    /// Redis 建连上限（1..=60000 ms），缺省见 `RedisConnectionLimits`。
+    #[serde(default)]
+    pub redis_connect_timeout_ms: Option<u64>,
+    /// Redis 应答上限（1..=60000 ms）。
+    #[serde(default)]
+    pub redis_response_timeout_ms: Option<u64>,
+    /// Redis 建连失败后的重试次数（0..=5）。
+    #[serde(default)]
+    pub redis_connect_retries: Option<usize>,
+    /// 平台系统消息的写入凭证公钥（Base64 SPKI DER），必填。
+    #[serde(default = "default_write_proof_public_key")]
+    pub write_proof_public_key: Secret,
+    /// 审计 NATS；不写则审计发布关闭。
+    #[serde(default)]
+    pub audit: Option<ResourceRef<Nats>>,
+    /// 用量 NATS；不写则不上报用量。
+    #[serde(default)]
+    pub usage: Option<ResourceRef<Nats>>,
+    /// 用量窗口（10..=3600 秒，缺省 60）。
+    #[serde(default)]
+    pub usage_window_secs: Option<u64>,
+}
+
+fn default_mq_profile() -> String {
+    "message".into()
+}
+fn default_consumer_group() -> String {
+    STORAGE_GROUP_DEFAULT.into()
+}
+fn default_ack_subject() -> String {
+    TOPIC_PUSH_ACKS.into()
+}
+fn default_dlq_topic() -> String {
+    TOPIC_MESSAGE_MAIN_DLQ.into()
+}
+fn default_retry_topic() -> String {
+    TOPIC_MESSAGE_STORAGE_RETRY_5S.into()
+}
+fn default_retry_delay_ms() -> u64 {
+    5000
+}
+fn default_max_poll_records() -> usize {
+    32
+}
+fn default_fetch_min_bytes() -> usize {
+    1024
+}
+fn default_fetch_max_wait_ms() -> u64 {
+    5
+}
+fn default_hot_ttl_seconds() -> u64 {
+    7 * 24 * 3600
+}
+fn default_hot_tail_limit() -> usize {
+    50
+}
+fn default_write_proof_public_key() -> Secret {
+    Secret::env_default("FLARE_CORE_WRITE_PROOF_PUBLIC_KEY")
+}
+
+impl ServiceSection for StorageWriterSection {
+    const KEY: &'static str = "storage_writer";
+}
+
+impl Validate for StorageWriterSection {
+    fn validate(&self, _cx: &ValidateContext<'_>, out: &mut Problems) {
+        for (key, value) in [
+            ("max_poll_records", self.max_poll_records),
+            ("redis_hot_tail_limit", self.redis_hot_tail_limit),
+        ] {
+            if value == 0 {
+                out.push(key, "must be positive");
+            }
+        }
+        if self.fetch_max_wait_ms == 0 {
+            out.push("fetch_max_wait_ms", "must be positive");
+        }
+        if let Some(secs) = self.usage_window_secs
+            && !(10..=3600).contains(&secs)
+        {
+            out.push("usage_window_secs", "must be between 10 and 3600");
+        }
+    }
+}
+
+/// 连接池超时：资源只给连接数，超时沿用代码默认。
+const POSTGRES_ACQUIRE_TIMEOUT_SECONDS: u64 = 30;
+const POSTGRES_IDLE_TIMEOUT_SECONDS: u64 = 600;
+const POSTGRES_MAX_LIFETIME_SECONDS: u64 = 3600;
 
 #[derive(Clone, Debug)]
 pub struct StorageWriterConfig {
@@ -53,353 +189,124 @@ pub struct StorageWriterConfig {
     pub postgres_acquire_timeout_seconds: u64,
     pub postgres_idle_timeout_seconds: u64,
     pub postgres_max_lifetime_seconds: u64,
-    pub media_service_endpoint: Option<String>,
-    pub metrics: MetricsEndpointConfig,
+    /// 写入凭证公钥（Base64 SPKI DER），wire 里解析，格式不对启动失败。
+    pub write_proof_public_key: String,
+    pub audit_nats_url: Option<String>,
+    pub usage_nats_url: Option<String>,
+    pub usage_window_secs: Option<u64>,
+    pub metrics: Option<ServiceMetrics>,
 }
 
 impl StorageWriterConfig {
-    /// 从应用配置加载（新方式，推荐）
-    pub fn load(app: &FlareAppConfig) -> Result<Self> {
-        let service_config = app.storage_writer_service();
-        let mq_backend = app.mq_default_backend().to_string();
-        let kafka_profile = app.kafka_profile("message");
-        let jetstream_stream_specs = stream_specs_from_app(app);
-
-        let jetstream_group = env::var("FLARE_CORE_STORAGE_JETSTREAM_GROUP")
-            .ok()
-            .or_else(|| service_config.consumer_group.clone())
-            .unwrap_or_else(|| STORAGE_GROUP_DEFAULT.to_string());
-
-        let jetstream_ack_topic = Some(
-            env::var("FLARE_CORE_STORAGE_JETSTREAM_ACK_SUBJECT")
-                .unwrap_or_else(|_| TOPIC_PUSH_ACKS.to_string()),
-        );
-
-        let (jetstream_url, jetstream_timeout_ms, jetstream_retries, jetstream_retry_backoff_ms) =
-            jetstream_settings(app, &service_config);
-
-        let kafka_brokers = kafka_brokers_from_sources(kafka_profile);
-        let kafka_client_id = env::var("FLARE_CORE_STORAGE_KAFKA_CLIENT_ID")
-            .ok()
-            .or_else(|| kafka_profile.and_then(|p| p.client_id.clone()))
-            .unwrap_or_else(|| "flare-im-storage-writer".to_string());
-        let kafka_options = kafka_profile.map(|p| p.options.clone()).unwrap_or_default();
-        let (message_dlq_topic, message_retry_topic, message_retry_delay_ms) =
-            failure_topic_settings(&service_config);
-
-        // 批量消费配置
-        let (max_poll_records, fetch_min_bytes, fetch_max_wait_ms) = batch_consume_settings();
-
-        // 解析 Redis 配置引用（WAL 存储）
-        let redis_url = env::var("FLARE_CORE_STORAGE_REDIS_URL").ok().or_else(|| {
-            if let Some(redis_name) = &service_config.wal_store {
-                app.redis_profile(redis_name)
-                    .map(|profile| profile.url.clone())
-            } else {
-                None
-            }
-        });
-
-        let redis_hot_ttl_seconds = env::var("FLARE_CORE_STORAGE_REDIS_HOT_TTL_SECONDS")
-            .ok()
-            .and_then(|v| v.parse::<u64>().ok())
-            .unwrap_or(7 * 24 * 3600);
-
-        let redis_hot_tail_limit = env::var("FLARE_CORE_STORAGE_REDIS_HOT_TAIL_LIMIT")
-            .ok()
-            .and_then(|v| v.parse::<usize>().ok())
-            .or(service_config.redis_hot_tail_limit)
-            .unwrap_or(50)
-            .max(1);
-
-        // Redis 不可达时一次调用在几秒内失败，不卡住消费者；取值无效时启动即失败。
-        let redis_limits = redis_limits_from_env()?;
-
-        let wal_hash_key = env::var("FLARE_CORE_STORAGE_WAL_HASH_KEY")
-            .ok()
-            .or_else(|| service_config.wal_hash_key.clone())
-            .or_else(|| redis_url.as_ref().map(|_| "storage:wal:buffer".to_string()));
-
-        // 解析 PostgreSQL 配置引用（可选）
-        let postgres_profile_name = service_config.postgres.as_deref();
-        let postgres_profile = postgres_profile_name.and_then(|name| app.postgres_profile(name));
-        let postgres_url = env::var("FLARE_CORE_STORAGE_POSTGRES_URL")
-            .ok()
-            .or_else(|| postgres_profile.map(|profile| profile.url.clone()));
-
-        let (
-            postgres_max_connections,
-            postgres_min_connections,
-            postgres_acquire_timeout_seconds,
-            postgres_idle_timeout_seconds,
-            postgres_max_lifetime_seconds,
-        ) = postgres_pool_settings(postgres_profile);
-
-        let media_service_endpoint = env::var("FLARE_CORE_MEDIA_SERVICE_ENDPOINT").ok();
-
-        let metrics = metrics_from_sources(&service_config);
-
-        Ok(Self {
-            mq_backend,
-            jetstream_url,
-            jetstream_group,
-            jetstream_ack_topic,
-            jetstream_timeout_ms,
-            jetstream_retries,
-            jetstream_retry_backoff_ms,
-            jetstream_stream_specs,
-            kafka_brokers,
-            kafka_client_id,
-            kafka_options,
-            message_dlq_topic,
-            message_retry_topic,
-            message_retry_delay_ms,
-            max_poll_records,
-            fetch_min_bytes,
-            fetch_max_wait_ms,
-            redis_url,
-            redis_hot_ttl_seconds,
-            redis_hot_tail_limit,
-            redis_limits,
-            wal_hash_key,
-            postgres_url,
-            postgres_max_connections,
-            postgres_min_connections,
-            postgres_acquire_timeout_seconds,
-            postgres_idle_timeout_seconds,
-            postgres_max_lifetime_seconds,
-            media_service_endpoint,
-            metrics,
-        })
-    }
-}
-
-fn stream_specs_from_app(app: &FlareAppConfig) -> Vec<NatsStreamSpec> {
-    let specs = app
-        .jetstream_topology()
-        .into_iter()
-        .map(|spec| {
-            NatsStreamSpec::new(spec.stream_name, spec.subjects)
-                .with_max_age(spec.max_age)
-                .with_duplicate_window(spec.duplicate_window)
-                .with_num_replicas(spec.num_replicas)
-                .with_max_bytes(spec.max_bytes)
-        })
-        .collect::<Vec<_>>();
-    if specs.is_empty() {
-        default_stream_specs()
-    } else {
-        specs
-    }
-}
-
-fn jetstream_settings(
-    app: &FlareAppConfig,
-    service_config: &StorageWriterServiceConfig,
-) -> (String, u64, u32, u64) {
-    // 解析 JetStream 配置引用
-    let jetstream_url = env::var("FLARE_CORE_STORAGE_JETSTREAM_URL")
-        .ok()
-        .or_else(|| {
-            if let Some(jetstream_name) = &service_config.jetstream {
-                app.jetstream_profile(jetstream_name)
-                    .map(|profile| profile.url.clone())
-            } else {
-                None
-            }
-        })
-        .unwrap_or_else(|| "nats://127.0.0.1:24222".to_string());
-
-    let jetstream_timeout_ms = env::var("FLARE_CORE_STORAGE_JETSTREAM_TIMEOUT_MS")
-        .ok()
-        .and_then(|v| v.parse::<u64>().ok())
-        .or_else(|| {
-            service_config
-                .jetstream
+    pub fn load(tree: &ConfigTree) -> Result<Self, ConfigError> {
+        collect(|p| {
+            let product = p.take(CoreProduct::load(tree));
+            let section: StorageWriterSection = p.take(tree.service())?;
+            let postgres = p.take(kit::postgres(tree, &section.postgres));
+            let redis_url = section
+                .wal_store
                 .as_ref()
-                .and_then(|jetstream_name| app.jetstream_profile(jetstream_name))
-                .and_then(|profile| profile.timeout_ms)
+                .and_then(|r| p.take(kit::redis(tree, r)))
+                .map(|r| r.url);
+            let audit_nats_url = section
+                .audit
+                .as_ref()
+                .and_then(|r| p.take(kit::nats_url(tree, r)));
+            let usage_nats_url = section
+                .usage
+                .as_ref()
+                .and_then(|r| p.take(kit::nats_url(tree, r)));
+            let redis_limits = p.take(redis_limits(&section));
+            let product = product?;
+            let jetstream = p.take(
+                product.require_jetstream("services.storage_writer.jetstream", &section.jetstream),
+            );
+            let kafka = if product.mq_uses_kafka() {
+                p.take(product.require_kafka("services.storage_writer.kafka", &section.kafka))
+            } else {
+                product.kafka_profile(&section.kafka)
+            };
+            let (jetstream, postgres, redis_limits) = (jetstream?, postgres?, redis_limits?);
+
+            let specs: Vec<NatsStreamSpec> = product
+                .jetstream_topology()
+                .iter()
+                .map(|spec| {
+                    NatsStreamSpec::new(spec.stream_name.clone(), spec.subjects.clone())
+                        .with_max_age(spec.max_age)
+                        .with_duplicate_window(spec.duplicate_window)
+                        .with_num_replicas(spec.num_replicas)
+                        .with_max_bytes(spec.max_bytes)
+                })
+                .collect();
+            let wal_hash_key = redis_url.as_ref().map(|_| {
+                section
+                    .wal_hash_key
+                    .clone()
+                    .unwrap_or_else(|| "storage:wal:buffer".to_string())
+            });
+
+            Some(Self {
+                mq_backend: product.mq_default_backend().to_string(),
+                jetstream_url: jetstream.url.clone(),
+                jetstream_group: section.consumer_group.clone(),
+                jetstream_ack_topic: Some(section.ack_subject.clone()),
+                jetstream_timeout_ms: jetstream.timeout_ms.unwrap_or(5000),
+                jetstream_retries: jetstream.retries.unwrap_or(8),
+                jetstream_retry_backoff_ms: jetstream.retry_backoff_ms.unwrap_or(25),
+                jetstream_stream_specs: if specs.is_empty() {
+                    default_stream_specs()
+                } else {
+                    specs
+                },
+                kafka_brokers: kafka
+                    .map(|k| k.brokers.clone())
+                    .unwrap_or_else(|| vec!["127.0.0.1:29092".to_string()]),
+                kafka_client_id: section
+                    .kafka_client_id
+                    .clone()
+                    .or_else(|| kafka.and_then(|k| k.client_id.clone()))
+                    .unwrap_or_else(|| "flare-im-storage-writer".to_string()),
+                kafka_options: kafka.map(|k| k.options.clone()).unwrap_or_default(),
+                message_dlq_topic: section.message_dlq_topic.clone(),
+                message_retry_topic: section.message_retry_topic.clone(),
+                message_retry_delay_ms: section.message_retry_delay_ms,
+                max_poll_records: section.max_poll_records,
+                fetch_min_bytes: section.fetch_min_bytes,
+                fetch_max_wait_ms: section.fetch_max_wait_ms,
+                redis_url,
+                redis_hot_ttl_seconds: section.redis_hot_ttl_seconds,
+                redis_hot_tail_limit: section.redis_hot_tail_limit,
+                redis_limits,
+                wal_hash_key,
+                postgres_url: Some(postgres.url),
+                postgres_max_connections: postgres.max_connections.unwrap_or(50),
+                postgres_min_connections: postgres.min_connections.unwrap_or(10),
+                postgres_acquire_timeout_seconds: POSTGRES_ACQUIRE_TIMEOUT_SECONDS,
+                postgres_idle_timeout_seconds: POSTGRES_IDLE_TIMEOUT_SECONDS,
+                postgres_max_lifetime_seconds: POSTGRES_MAX_LIFETIME_SECONDS,
+                write_proof_public_key: section.write_proof_public_key.expose().to_string(),
+                audit_nats_url,
+                usage_nats_url,
+                usage_window_secs: section.usage_window_secs,
+                metrics: section.metrics,
+            })
         })
-        .unwrap_or(5000);
-    let jetstream_profile = service_config
-        .jetstream
-        .as_ref()
-        .and_then(|jetstream_name| app.jetstream_profile(jetstream_name));
-    let jetstream_retries = env::var("FLARE_CORE_STORAGE_JETSTREAM_RETRIES")
-        .ok()
-        .and_then(|v| v.parse::<u32>().ok())
-        .or_else(|| jetstream_profile.and_then(|profile| profile.retries))
-        .unwrap_or(8);
-    let jetstream_retry_backoff_ms = env::var("FLARE_CORE_STORAGE_JETSTREAM_RETRY_BACKOFF_MS")
-        .ok()
-        .and_then(|v| v.parse::<u64>().ok())
-        .or_else(|| jetstream_profile.and_then(|profile| profile.retry_backoff_ms))
-        .unwrap_or(25);
-    (
-        jetstream_url,
-        jetstream_timeout_ms,
-        jetstream_retries,
-        jetstream_retry_backoff_ms,
-    )
+    }
 }
 
-fn kafka_brokers_from_sources(kafka_profile: Option<&KafkaClusterConfig>) -> Vec<String> {
-    env::var("FLARE_CORE_STORAGE_KAFKA_BROKERS")
-        .ok()
-        .map(|v| {
-            v.split(',')
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(ToString::to_string)
-                .collect::<Vec<_>>()
-        })
-        .filter(|v| !v.is_empty())
-        .or_else(|| kafka_profile.map(|p| p.brokers.clone()))
-        .unwrap_or_else(|| vec!["127.0.0.1:29092".to_string()])
-}
-
-/// 死信 / 重试 topic 与重试延迟。
-fn failure_topic_settings(service_config: &StorageWriterServiceConfig) -> (String, String, u64) {
-    let message_dlq_topic = env::var("FLARE_CORE_STORAGE_MESSAGE_DLQ_TOPIC")
-        .ok()
-        .or_else(|| service_config.message_dlq_topic.clone())
-        .unwrap_or_else(|| TOPIC_MESSAGE_MAIN_DLQ.to_string());
-    let message_retry_topic = env::var("FLARE_CORE_STORAGE_MESSAGE_RETRY_TOPIC")
-        .ok()
-        .or_else(|| service_config.message_retry_topic.clone())
-        .unwrap_or_else(|| TOPIC_MESSAGE_STORAGE_RETRY_5S.to_string());
-    let message_retry_delay_ms = env::var("FLARE_CORE_STORAGE_MESSAGE_RETRY_DELAY_MS")
-        .ok()
-        .and_then(|value| value.parse::<u64>().ok())
-        .or(service_config.message_retry_delay_ms)
-        .unwrap_or(5000);
-    (
-        message_dlq_topic,
-        message_retry_topic,
-        message_retry_delay_ms,
-    )
-}
-
-fn batch_consume_settings() -> (usize, usize, u64) {
-    let max_poll_records = env::var("FLARE_CORE_STORAGE_MAX_POLL_RECORDS")
-        .ok()
-        .and_then(|v| v.parse::<usize>().ok())
-        .unwrap_or(32);
-
-    let fetch_min_bytes = env::var("FLARE_CORE_STORAGE_FETCH_MIN_BYTES")
-        .ok()
-        .and_then(|v| v.parse::<usize>().ok())
-        .unwrap_or(1024);
-
-    let fetch_max_wait_ms = env::var("FLARE_CORE_STORAGE_FETCH_MAX_WAIT_MS")
-        .ok()
-        .and_then(|v| v.parse::<u64>().ok())
-        .unwrap_or(5);
-    (max_poll_records, fetch_min_bytes, fetch_max_wait_ms)
-}
-
-fn redis_limits_from_env() -> Result<RedisConnectionLimits> {
+/// 三个 Redis 上限沿用 `RedisConnectionLimits` 的范围检查；错误里写配置路径。
+fn redis_limits(section: &StorageWriterSection) -> Result<RedisConnectionLimits, ConfigError> {
+    let path = |field: &str| format!("services.storage_writer.{field}");
+    let connect = section.redis_connect_timeout_ms.map(|v| v.to_string());
+    let response = section.redis_response_timeout_ms.map(|v| v.to_string());
+    let retries = section.redis_connect_retries.map(|v| v.to_string());
     RedisConnectionLimits::from_env_values(
-        (
-            "FLARE_CORE_STORAGE_REDIS_CONNECT_TIMEOUT_MS",
-            env::var("FLARE_CORE_STORAGE_REDIS_CONNECT_TIMEOUT_MS")
-                .ok()
-                .as_deref(),
-        ),
-        (
-            "FLARE_CORE_STORAGE_REDIS_RESPONSE_TIMEOUT_MS",
-            env::var("FLARE_CORE_STORAGE_REDIS_RESPONSE_TIMEOUT_MS")
-                .ok()
-                .as_deref(),
-        ),
-        (
-            "FLARE_CORE_STORAGE_REDIS_CONNECT_RETRIES",
-            env::var("FLARE_CORE_STORAGE_REDIS_CONNECT_RETRIES")
-                .ok()
-                .as_deref(),
-        ),
+        (&path("redis_connect_timeout_ms"), connect.as_deref()),
+        (&path("redis_response_timeout_ms"), response.as_deref()),
+        (&path("redis_connect_retries"), retries.as_deref()),
     )
-}
-
-/// PostgreSQL 连接池配置（优化性能）
-fn postgres_pool_settings(
-    postgres_profile: Option<&PostgresInstanceConfig>,
-) -> (u32, u32, u64, u64, u64) {
-    let postgres_max_connections = env::var("FLARE_CORE_STORAGE_POSTGRES_MAX_CONNECTIONS")
-        .ok()
-        .and_then(|v| v.parse::<u32>().ok())
-        .or_else(|| postgres_profile.and_then(|profile| profile.max_connections))
-        .unwrap_or(50); // 默认 50 个连接（适合高并发写入）
-
-    let postgres_min_connections = env::var("FLARE_CORE_STORAGE_POSTGRES_MIN_CONNECTIONS")
-        .ok()
-        .and_then(|v| v.parse::<u32>().ok())
-        .or_else(|| postgres_profile.and_then(|profile| profile.min_connections))
-        .unwrap_or(10); // 默认保持 10 个最小连接
-
-    let postgres_acquire_timeout_seconds =
-        env::var("FLARE_CORE_STORAGE_POSTGRES_ACQUIRE_TIMEOUT_SECONDS")
-            .ok()
-            .and_then(|v| v.parse::<u64>().ok())
-            .or_else(|| postgres_profile.and_then(|profile| profile.acquire_timeout_seconds))
-            .unwrap_or(30); // 默认 30 秒获取连接超时
-
-    let postgres_idle_timeout_seconds =
-        env::var("FLARE_CORE_STORAGE_POSTGRES_IDLE_TIMEOUT_SECONDS")
-            .ok()
-            .and_then(|v| v.parse::<u64>().ok())
-            .or_else(|| postgres_profile.and_then(|profile| profile.idle_timeout_seconds))
-            .unwrap_or(600); // 默认 10 分钟空闲超时
-
-    let postgres_max_lifetime_seconds =
-        env::var("FLARE_CORE_STORAGE_POSTGRES_MAX_LIFETIME_SECONDS")
-            .ok()
-            .and_then(|v| v.parse::<u64>().ok())
-            .or_else(|| postgres_profile.and_then(|profile| profile.max_lifetime_seconds))
-            .unwrap_or(3600); // 默认 1 小时连接最大生命周期
-    (
-        postgres_max_connections,
-        postgres_min_connections,
-        postgres_acquire_timeout_seconds,
-        postgres_idle_timeout_seconds,
-        postgres_max_lifetime_seconds,
-    )
-}
-
-fn metrics_from_sources(service_config: &StorageWriterServiceConfig) -> MetricsEndpointConfig {
-    let metrics_enabled = parse_bool_env("FLARE_CORE_STORAGE_WRITER_METRICS_ENABLED")
-        .or(service_config.metrics_enabled)
-        .unwrap_or(true);
-    let metrics_address = env::var("FLARE_CORE_STORAGE_WRITER_METRICS_ADDRESS")
-        .ok()
-        .or_else(|| env::var("FLARE_CORE_STORAGE_METRICS_ADDRESS").ok())
-        .or_else(|| service_config.metrics_address.clone())
-        .unwrap_or_else(|| "0.0.0.0".to_string());
-    let metrics_port = env::var("FLARE_CORE_STORAGE_WRITER_METRICS_PORT")
-        .ok()
-        .or_else(|| env::var("FLARE_CORE_STORAGE_METRICS_PORT").ok())
-        .and_then(|value| value.parse::<u16>().ok())
-        .or(service_config.metrics_port)
-        .unwrap_or(19182);
-    let metrics_path = env::var("FLARE_CORE_STORAGE_WRITER_METRICS_PATH")
-        .ok()
-        .or_else(|| env::var("FLARE_CORE_STORAGE_METRICS_PATH").ok())
-        .or_else(|| service_config.metrics_path.clone())
-        .unwrap_or_else(|| "/metrics".to_string());
-    let mut metrics =
-        MetricsEndpointConfig::new(metrics_address, metrics_port).with_path(metrics_path);
-    metrics.enabled = metrics_enabled;
-    metrics
-}
-
-fn parse_bool_env(name: &str) -> Option<bool> {
-    env::var(name)
-        .ok()
-        .and_then(|value| match value.trim().to_ascii_lowercase().as_str() {
-            "1" | "true" | "on" | "yes" => Some(true),
-            "0" | "false" | "off" | "no" => Some(false),
-            _ => None,
-        })
+    .map_err(|e| kit::problem("services.storage_writer", e.to_string()))
 }
 
 // 实现 NatsConsumerConfig trait，使 StorageWriterConfig 可以使用通用的 JetStream 消费者构建器

@@ -359,20 +359,19 @@ impl MessageCreatedConsumerFactory {
     ///
     /// # 参数
     /// - `persistence_handler`: 消息持久化处理器
+    /// - `write_proof_public_key`: 平台系统消息的写入凭证公钥（Base64 SPKI DER），格式不对报错
     ///
     /// # 返回
     /// - `Arc<dyn MessageHandler>`: 消息创建处理器实例
     pub fn create_handler(
         persistence_handler: Arc<MessagePersistenceHandler>,
+        write_proof_public_key: &str,
     ) -> flare_im_server_runtime::error::Result<Arc<dyn MessageHandler>> {
         let verifier =
-            flare_im_core_service_kit::audit_effects::write_proof::ProofVerifier::from_env()
-                .map_err(flare_im_server_runtime::error::FlareError::system)?
-                .ok_or_else(|| {
-                    flare_im_server_runtime::error::FlareError::system(
-                        "writer proof public key is required",
-                    )
-                })?;
+            flare_im_core_service_kit::audit_effects::write_proof::ProofVerifier::from_base64_der(
+                write_proof_public_key,
+            )
+            .map_err(flare_im_server_runtime::error::FlareError::system)?;
         Ok(Arc::new(
             MessageCreatedHandler::new(persistence_handler).with_write_verifier(Some(verifier)),
         ))
