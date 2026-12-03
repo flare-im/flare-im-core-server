@@ -16,7 +16,49 @@ use tokio::io::AsyncReadExt;
 
 use crate::domain::ports::{MediaObjectRepository, ObjectRepositoryRef};
 use crate::domain::{ObjectStat, UploadContext, UploadedPartRecord};
-use flare_im_core_service_kit::config::ObjectStoreConfig;
+use flare_im_server_runtime_config::ObjectStorageResource;
+use serde::Deserialize;
+
+/// `services.media.object_store`: what the media service adds to `resources.object_storage.<name>`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ObjectStoreSettings {
+    /// Only signs presigned URLs (browsers must reach it); the service never connects to it.
+    #[serde(default)]
+    pub public_endpoint: Option<String>,
+    /// The address returned to clients when a CDN fronts the bucket; leave unset otherwise.
+    #[serde(default)]
+    pub cdn_base_url: Option<String>,
+    #[serde(default)]
+    pub upload_prefix: Option<String>,
+    #[serde(default = "default_presign_url_ttl_seconds")]
+    pub presign_url_ttl_seconds: u64,
+    #[serde(default = "default_use_presign")]
+    pub use_presign: bool,
+    #[serde(default)]
+    pub bucket_root_prefix: Option<String>,
+}
+
+impl Default for ObjectStoreSettings {
+    fn default() -> Self {
+        Self {
+            public_endpoint: None,
+            cdn_base_url: None,
+            upload_prefix: None,
+            presign_url_ttl_seconds: default_presign_url_ttl_seconds(),
+            use_presign: default_use_presign(),
+            bucket_root_prefix: None,
+        }
+    }
+}
+
+fn default_presign_url_ttl_seconds() -> u64 {
+    3600
+}
+
+fn default_use_presign() -> bool {
+    true
+}
 
 /// 空串一律当成「没配」。
 ///
@@ -32,12 +74,11 @@ pub(crate) fn normalize_optional_url(value: &Option<String>) -> Option<String> {
 
 /// 按对象存储配置建 S3 兼容存储；没配时返回 `None`。
 pub async fn build_object_store(
-    profile: Option<&ObjectStoreConfig>,
+    profile: Option<(&ObjectStorageResource, &ObjectStoreSettings)>,
 ) -> Result<Option<ObjectRepositoryRef>> {
-    if let Some(profile) = profile {
+    if let Some((storage, settings)) = profile {
         // 统一以 S3 兼容协议落地（MinIO、OSS、COS、GCS、七牛等均通过 endpoint/ak/sk 适配）
-        // profile_type 可为: "s3" | "minio" | "oss" | "cos" | "gcs" | "qiniu"
-        let store = S3ObjectStore::from_config(profile).await?;
+        let store = S3ObjectStore::from_config(storage, settings).await?;
         return Ok(Some(std::sync::Arc::new(store) as ObjectRepositoryRef));
     }
     Ok(None)
@@ -62,15 +103,21 @@ pub struct S3ObjectStore {
 }
 
 impl S3ObjectStore {
-    pub async fn from_config(cfg: &ObjectStoreConfig) -> Result<Self> {
-        let bucket = cfg.bucket.clone().ok_or_else(|| {
-            flare_im_server_runtime::flare_err!(
-                ErrorCode::ConfigurationError,
-                "object storage bucket is required"
-            )
-        })?;
+    pub async fn from_config(
+        storage: &ObjectStorageResource,
+        cfg: &ObjectStoreSettings,
+    ) -> Result<Self> {
+        let bucket = Some(storage.bucket.trim())
+            .filter(|b| !b.is_empty())
+            .map(str::to_string)
+            .ok_or_else(|| {
+                flare_im_server_runtime::flare_err!(
+                    ErrorCode::ConfigurationError,
+                    "object storage bucket is required"
+                )
+            })?;
 
-        let region_name = cfg
+        let region_name = storage
             .region
             .clone()
             .unwrap_or_else(|| "us-east-1".to_string());
@@ -81,20 +128,18 @@ impl S3ObjectStore {
         let mut loader = aws_config::defaults(BehaviorVersion::latest()).region(region_provider);
 
         // If endpoint is provided, we are likely using an S3-compatible store (e.g. MinIO)
-        let endpoint = cfg.endpoint.clone();
-        let force_path_style = cfg.force_path_style.unwrap_or_else(|| endpoint.is_some());
+        let endpoint = Some(storage.endpoint.as_str().trim_end_matches('/').to_string());
+        let force_path_style = storage.path_style;
 
-        // Credentials (access_key/secret_key), if provided, use static
-        let aws_cfg = if let (Some(access_key), Some(secret_key)) =
-            (cfg.access_key.clone(), cfg.secret_key.clone())
-        {
-            let credentials =
-                Credentials::new(access_key, secret_key, None, None, "static-credentials");
-            loader = loader.credentials_provider(credentials);
-            loader.load().await
-        } else {
-            loader.load().await
-        };
+        let credentials = Credentials::new(
+            storage.access_key.expose(),
+            storage.secret_key.expose(),
+            None,
+            None,
+            "static-credentials",
+        );
+        loader = loader.credentials_provider(credentials);
+        let aws_cfg = loader.load().await;
 
         // Build S3 client config
         let mut s3_builder = S3ConfigBuilder::from(&aws_cfg).region(region.clone());
@@ -133,9 +178,9 @@ impl S3ObjectStore {
         }
 
         // 配置中的预签名TTL（秒），默认3600
-        let presign_url_ttl_seconds = cfg.presign_url_ttl_seconds.unwrap_or(3600) as i64;
+        let presign_url_ttl_seconds = cfg.presign_url_ttl_seconds as i64;
 
-        let use_presign = cfg.use_presign.unwrap_or(true);
+        let use_presign = cfg.use_presign;
         let bucket_root_prefix = normalize_prefix(&cfg.bucket_root_prefix);
         let upload_prefix = normalize_prefix(&cfg.upload_prefix);
 

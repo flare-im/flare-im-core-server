@@ -1,7 +1,7 @@
 //! Envelope encryption of plugin configuration secrets at rest: AES-256-GCM under a key from
-//! `FLARE_CORE_PLUGIN_CONFIG_KEY`.
+//! `services.capability.plugin.config_key` (usually `env:FLARE_CORE_PLUGIN_CONFIG_KEY`).
 //!
-//! The variable is `<kid>:<base64 of 32 bytes>`, comma separated when rotating: the first key seals,
+//! The key list is `<kid>:<base64 of 32 bytes>`, comma separated when rotating: the first key seals,
 //! all of them open. A value the manifest marks secret ([`PluginManifest::secret_configuration_paths`])
 //! is stored as an envelope object in place, so the configuration stays one JSON document. The
 //! authenticated data names the application, the binding and the place in the document: an envelope
@@ -22,7 +22,6 @@ use serde_json::{Map, Value, json};
 
 use crate::domain::aggregate::plugin::{AppPluginState, PluginRegistryError, RegistryResult};
 
-pub const PLUGIN_CONFIG_KEY_ENV: &str = "FLARE_CORE_PLUGIN_CONFIG_KEY";
 /// Marks an envelope; the value is its format.
 const ENVELOPE_MARK: &str = "$flareSecret";
 const ENVELOPE_FORMAT: &str = "aes-256-gcm/v1";
@@ -68,12 +67,12 @@ fn context(state: &AppPluginState, pointer: &str) -> String {
 }
 
 impl PluginConfigCipher {
-    pub fn from_env() -> Result<Self> {
-        match std::env::var(PLUGIN_CONFIG_KEY_ENV) {
-            Ok(raw) if raw.trim().is_empty() => Ok(Self::default()),
-            Ok(raw) => Self::parse(&raw),
-            Err(std::env::VarError::NotPresent) => Ok(Self::default()),
-            Err(_) => Err(invalid_key()),
+    /// The keyring from the configured key list (`services.capability.plugin.config_key`);
+    /// unset or blank is an empty keyring.
+    pub fn from_key(raw: Option<&str>) -> Result<Self> {
+        match raw.map(str::trim).filter(|raw| !raw.is_empty()) {
+            Some(raw) => Self::parse(raw),
+            None => Ok(Self::default()),
         }
     }
 

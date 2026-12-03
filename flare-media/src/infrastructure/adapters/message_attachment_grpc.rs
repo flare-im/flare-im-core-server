@@ -28,52 +28,44 @@ pub struct Reader {
 }
 
 impl Reader {
-    pub async fn from_environment(
+    /// Storage Reader from the static address book (`registry.static.core.storage_reader`) in
+    /// static mode, otherwise from discovery.
+    pub async fn connect(
         channels: Arc<flare_im_core_service_kit::discovery::GrpcChannelResolver>,
+        registry: &impl flare_im_core_service_kit::discovery::RegistryView,
     ) -> Result<Arc<Self>> {
-        use flare_im_core_contracts::service_names::{STORAGE_READER, get_service_name};
-        let name = get_service_name(STORAGE_READER);
-        let explicit = std::env::var("FLARE_CORE_MEDIA_STORAGE_READER_SERVICE_URL")
-            .ok()
-            .filter(|s| !s.trim().is_empty());
-        let target = if let Some(url) = explicit {
-            Target::Static(
-                flare_im_core_service_kit::discovery::connect_static_channel_lazy(url.trim())
-                    .map_err(|_| {
-                        flare_im_server_runtime::flare_err!(
-                            ErrorCode::ConfigurationError,
-                            "invalid Media Storage Reader endpoint"
-                        )
-                    })?,
+        const STORAGE_READER: &str = "flare-storage-reader";
+        let invalid = || {
+            flare_im_server_runtime::flare_err!(
+                ErrorCode::ConfigurationError,
+                "invalid Media Storage Reader endpoint"
             )
-        } else if let Some(discover) =
-            flare_im_core_service_kit::discovery::create_discover(channels.consul(), &name)
-                .await
-                .map_err(|_| {
-                    flare_im_server_runtime::flare_err!(
-                        ErrorCode::ConfigurationError,
-                        "Media Storage Reader discovery unavailable"
-                    )
-                })?
-        {
-            Target::Discovery(
-                name,
-                Box::new(Mutex::new(ServiceClient::new(discover))),
-                channels,
+        };
+        let target = if registry.static_mode() {
+            let url = registry.static_endpoint(STORAGE_READER)?;
+            Target::Static(
+                flare_im_core_service_kit::discovery::connect_static_channel_lazy(&url)
+                    .map_err(|_| invalid())?,
             )
         } else {
-            Target::Static(
-                flare_im_core_service_kit::discovery::connect_static_channel_lazy(
-                    flare_im_core_service_kit::discovery::default_static_grpc_fallback(
-                        STORAGE_READER,
-                    ),
+            let discover = flare_im_core_service_kit::discovery::create_discover_from_config(
+                channels.consul(),
+                registry,
+                STORAGE_READER,
+            )
+            .await
+            .ok()
+            .flatten()
+            .ok_or_else(|| {
+                flare_im_server_runtime::flare_err!(
+                    ErrorCode::ConfigurationError,
+                    "Media Storage Reader discovery unavailable"
                 )
-                .map_err(|_| {
-                    flare_im_server_runtime::flare_err!(
-                        ErrorCode::ConfigurationError,
-                        "invalid Media Storage Reader endpoint"
-                    )
-                })?,
+            })?;
+            Target::Discovery(
+                STORAGE_READER.to_string(),
+                Box::new(Mutex::new(ServiceClient::new(discover))),
+                channels,
             )
         };
         Ok(Arc::new(Self { target }))

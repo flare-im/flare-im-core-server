@@ -11,16 +11,16 @@ use flare_im_server_runtime::SignedContextVerifier;
 use flare_im_server_runtime::error::Result;
 use tracing::info;
 
-use flare_im_core_contracts::service_names::MEDIA;
-
+use crate::bootstrap::config::{MediaConfig, MediaSection};
 use crate::application::handlers::command::media_service::{
     MediaService, UPLOAD_SESSION_RECLAIM_INTERVAL, UploadReclaimReport,
 };
 
-/// 进程入口：初始化日志后启动服务。
+/// 进程入口：加载配置、初始化日志后启动服务。
 pub async fn run() -> Result<()> {
-    let _tracing = flare_im_core_service_kit::tracing::init_tracing_from_config(None)?;
-    ApplicationBootstrap::run().await
+    let startup = flare_im_core_service_kit::config::start(MediaConfig::load);
+    let _tracing = startup.tracing;
+    ApplicationBootstrap::run(&startup.tree, startup.config).await
 }
 
 /// 应用启动器
@@ -28,32 +28,30 @@ pub struct ApplicationBootstrap;
 
 impl ApplicationBootstrap {
     /// 运行应用的主入口点
-    pub async fn run() -> Result<()> {
-        let verifier = media_identity_verifier()?;
-        let app_config = flare_im_core_service_kit::load_app_config_from_env();
-        let service_config = app_config.media_service();
-        let runtime_plan = flare_im_core_service_kit::build_service_runtime_plan(
-            app_config,
-            &service_config.runtime,
-            MEDIA,
-            "MEDIA",
-            60081,
-        )?;
+    pub async fn run(
+        tree: &flare_im_server_runtime_config::ConfigTree,
+        config: MediaConfig,
+    ) -> Result<()> {
+        let verifier = media_identity_verifier(&config.service)?;
+        let runtime_plan = flare_im_core_service_kit::ImServiceRuntimePlan::for_service::<
+            MediaSection,
+        >(tree, config.service.listen, config.service.metrics.as_ref());
         info!(address = %runtime_plan.address, "Server address parsed successfully");
 
         // 使用 Wire 风格的依赖注入构建应用上下文
         let consul = flare_im_core_service_kit::discovery::ConsulAgent::new();
-        let context = wire::initialize(app_config, &consul).await?;
+        let context = wire::initialize(&config, &consul).await?;
 
         info!("ApplicationBootstrap created successfully");
 
         // 运行服务
-        Self::run_with_context(consul, context, runtime_plan, verifier).await
+        Self::run_with_context(consul, config.registry, context, runtime_plan, verifier).await
     }
 
     /// 运行服务（带应用上下文）
     async fn run_with_context(
         consul: flare_im_core_service_kit::discovery::ConsulAgent,
+        registry: flare_im_server_runtime_config::Registry,
         context: wire::ApplicationContext,
         runtime_plan: flare_im_core_service_kit::ImServiceRuntimePlan,
         verifier: SignedContextVerifier,
@@ -130,8 +128,9 @@ impl ApplicationBootstrap {
         runtime
             .run_with_registration(|addr| {
                 Box::pin(async move {
-                    flare_im_core_service_kit::discovery::register_runtime_service_only(
+                    flare_im_core_service_kit::discovery::register_runtime_service(
                         &consul,
+                        &registry,
                         &service_name,
                         addr,
                         None,
@@ -163,8 +162,12 @@ async fn reclaim_round(media_service: &MediaService) {
 }
 
 /// Media 缺少 Cell 公钥时拒绝启动，而不是退回无认证的 gRPC 入口。
-fn media_identity_verifier() -> Result<SignedContextVerifier> {
-    flare_im_core_service_kit::staff_context::admin_staff_verifier_from_env("Media")
+fn media_identity_verifier(section: &MediaSection) -> Result<SignedContextVerifier> {
+    flare_im_core_service_kit::staff_context::admin_staff_verifier_from_sources(
+        "Media",
+        section.internal_ctx_public_keys.as_ref().map(|s| s.expose()),
+        section.internal_ctx_public_key.as_ref().map(|s| s.expose()),
+    )
 }
 
 #[cfg(test)]

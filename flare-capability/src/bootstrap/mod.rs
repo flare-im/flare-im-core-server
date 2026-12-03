@@ -1,6 +1,6 @@
 //! 进程 **组合根**（Composition Root）：配置、**wire** 装配与启动器。
 //!
-//! - **`config`**：进程启动参数与装配时读一次的环境开关（非领域模型）。
+//! - **`config`**：`services.capability` 私有段与解析后的启动配置（非领域模型）。
 //! - **`wire`**：依赖图构建（数据库 → Hook 治理 → 能力扩展栈）；**`initialize`** 为唯一总装入口；
 //!   也定义装配结果 `ApplicationContext` 与二进制注入的可选能力 `CapabilityExtensions`（插件服务路由，开源构建不注入）。
 //! - **`ApplicationBootstrap`**（本文件）：监听地址解析 + gRPC `Server` + `ServiceRuntime`（基础设施边界）。
@@ -10,13 +10,13 @@
 pub mod config;
 pub mod wire;
 
-pub use config::CapabilityServiceConfig;
+pub use config::CapabilityConfig;
 pub use wire::{
     ApplicationContext, CapabilityExtensions, ServiceDispatchFactory, ServiceDispatchParts,
     init_capability_extension_stack,
 };
 
-/// 进程入口：读配置、初始化日志并启动服务。
+/// 进程入口：加载配置、初始化日志并启动服务。
 pub async fn run() -> flare_im_server_runtime::error::Result<()> {
     ApplicationBootstrap::run_from_env().await
 }
@@ -25,7 +25,6 @@ pub async fn run() -> flare_im_server_runtime::error::Result<()> {
 //
 // 解析监听地址、调用 [`self::wire::initialize`] 装配依赖，并注册 **gRPC + 运行时**。
 
-use flare_im_core_contracts::service_names::CAPABILITY;
 use flare_im_server_runtime::error::Result;
 use flare_im_server_runtime_lifecycle::ServiceRuntime;
 use tracing::info;
@@ -38,50 +37,35 @@ impl ApplicationBootstrap {
         Self::run_from_env_with(CapabilityExtensions::default()).await
     }
 
-    /// [`Self::run_from_env`] with what the binary adds, such as a plugin service router.
+    /// [`Self::run_from_env`] with what the binary adds, such as a plugin service router. Reads the
+    /// configuration tree (`--config`, `FLARE_CORE_CONFIG`, …) and initializes logging.
     pub async fn run_from_env_with(extensions: CapabilityExtensions) -> Result<()> {
-        let app_config = flare_im_core_service_kit::load_app_config_from_env();
-        let _tracing = flare_im_core_service_kit::tracing::init_tracing_from_config(Some(
-            app_config.logging(),
-        ))?;
-
-        let config = capability_config_from_env(app_config)?;
-        info!(
-            runtime_config_file = ?config.runtime_config_file,
-            "Starting Flare Capability service"
-        );
-
-        Self::run_with(config, extensions).await
-    }
-
-    pub async fn run(config: CapabilityServiceConfig) -> Result<()> {
-        Self::run_with(config, CapabilityExtensions::default()).await
+        let startup = flare_im_core_service_kit::config::start(CapabilityConfig::load);
+        let _tracing = startup.tracing;
+        info!("Starting Flare Capability service");
+        Self::run_with(&startup.tree, startup.config, extensions).await
     }
 
     pub async fn run_with(
-        config: CapabilityServiceConfig,
+        tree: &flare_im_server_runtime_config::ConfigTree,
+        config: CapabilityConfig,
         extensions: CapabilityExtensions,
     ) -> Result<()> {
-        let app_config = flare_im_core_service_kit::load_app_config_from_env();
-        let cap_service = app_config.capability_service();
-        let runtime_plan = flare_im_core_service_kit::build_service_runtime_plan(
-            app_config,
-            &cap_service.runtime,
-            CAPABILITY,
-            "CAPABILITY",
-            50110,
-        )?;
+        let runtime_plan = flare_im_core_service_kit::ImServiceRuntimePlan::for_service::<
+            config::CapabilitySection,
+        >(tree, config.service.listen, config.service.metrics.as_ref());
         info!(address = %runtime_plan.address, "Server address parsed successfully");
 
         let consul = flare_im_core_service_kit::discovery::ConsulAgent::new();
-        let context = wire::initialize(config, extensions, &consul).await?;
+        let context = wire::initialize(&config, extensions, &consul).await?;
         info!("ApplicationBootstrap created successfully");
 
-        Self::run_with_context(consul, context, runtime_plan).await
+        Self::run_with_context(consul, config.registry, context, runtime_plan).await
     }
 
     async fn run_with_context(
         consul: flare_im_core_service_kit::discovery::ConsulAgent,
+        registry: flare_im_server_runtime_config::Registry,
         mut context: ApplicationContext,
         runtime_plan: flare_im_core_service_kit::ImServiceRuntimePlan,
     ) -> Result<()> {
@@ -104,8 +88,9 @@ impl ApplicationBootstrap {
         runtime
             .run_with_registration(|addr| {
                 Box::pin(async move {
-                    flare_im_core_service_kit::discovery::register_runtime_service_only(
+                    flare_im_core_service_kit::discovery::register_runtime_service(
                         &consul,
+                        &registry,
                         &service_name,
                         addr,
                         None,
@@ -302,160 +287,5 @@ impl ApplicationBootstrap {
                 }
                 format!("gRPC server error: {detail} (address={address})").into()
             })
-    }
-}
-
-/// Capability 的 PostgreSQL 连接串：`FLARE_CORE_CAPABILITY_DATABASE_URL`（非空）优先，其次是配置档里的 postgres 档
-/// （`[services.capability].postgres`，没有则 `media`）。两者都没有时报错、服务不启动：以前回落到
-/// 内置的带口令开发库连接串，部署漏配时会悄悄连向一个带默认口令的库（与「不带默认库口令」的
-/// 决定相悖）。错误里不带任何连接串。
-fn resolve_database_url(
-    env_database_url: Option<String>,
-    profile_url: Option<&str>,
-) -> Result<String> {
-    env_database_url
-        .filter(|url| !url.trim().is_empty())
-        .or_else(|| {
-            profile_url
-                .filter(|url| !url.trim().is_empty())
-                .map(str::to_string)
-        })
-        .ok_or_else(|| {
-            flare_im_server_runtime::error::ErrorBuilder::new(
-                flare_im_server_runtime::error::ErrorCode::ConfigurationError,
-                "flare-capability needs a PostgreSQL connection: set FLARE_CORE_CAPABILITY_DATABASE_URL, or a postgres profile for the capability service ([services.capability].postgres, or [postgres.media])",
-            )
-            .build_error()
-        })
-}
-
-fn capability_config_from_env(
-    app_config: &flare_im_core_service_kit::FlareAppConfig,
-) -> Result<CapabilityServiceConfig> {
-    let cap_service = app_config.capability_service();
-    let postgres_profile = cap_service
-        .postgres
-        .as_deref()
-        .and_then(|name| app_config.postgres_profile(name))
-        .or_else(|| app_config.postgres_profile("media"));
-    let database_url = Some(resolve_database_url(
-        std::env::var("FLARE_CORE_CAPABILITY_DATABASE_URL").ok(),
-        postgres_profile.map(|p| p.url.as_str()),
-    )?);
-    let postgres_max_connections = std::env::var("FLARE_CORE_CAPABILITY_POSTGRES_MAX_CONNECTIONS")
-        .ok()
-        .and_then(|v| v.parse::<u32>().ok())
-        .or_else(|| postgres_profile.and_then(|p| p.max_connections))
-        .unwrap_or(10);
-    let postgres_min_connections = std::env::var("FLARE_CORE_CAPABILITY_POSTGRES_MIN_CONNECTIONS")
-        .ok()
-        .and_then(|v| v.parse::<u32>().ok())
-        .or_else(|| postgres_profile.and_then(|p| p.min_connections))
-        .unwrap_or(2);
-    let postgres_acquire_timeout_seconds =
-        std::env::var("FLARE_CORE_CAPABILITY_POSTGRES_ACQUIRE_TIMEOUT_SECONDS")
-            .ok()
-            .and_then(|v| v.parse::<u64>().ok())
-            .or_else(|| postgres_profile.and_then(|p| p.acquire_timeout_seconds))
-            .unwrap_or(10);
-    let postgres_idle_timeout_seconds =
-        std::env::var("FLARE_CORE_CAPABILITY_POSTGRES_IDLE_TIMEOUT_SECONDS")
-            .ok()
-            .and_then(|v| v.parse::<u64>().ok())
-            .or_else(|| postgres_profile.and_then(|p| p.idle_timeout_seconds))
-            .unwrap_or(300);
-    let postgres_max_lifetime_seconds =
-        std::env::var("FLARE_CORE_CAPABILITY_POSTGRES_MAX_LIFETIME_SECONDS")
-            .ok()
-            .and_then(|v| v.parse::<u64>().ok())
-            .or_else(|| postgres_profile.and_then(|p| p.max_lifetime_seconds))
-            .unwrap_or(1800);
-
-    let runtime_config_file = std::env::var("FLARE_CORE_CAPABILITY_RUNTIME_CONFIG_FILE")
-        .ok()
-        .map(std::path::PathBuf::from)
-        .or_else(|| {
-            Some(std::path::PathBuf::from(
-                "config/services/flare-capability.toml",
-            ))
-        });
-    // The app notice channel lives next to the gateway kick channel `{namespace}:kick`.
-    let token_store = app_config.redis_profile("token_store");
-    let notice_redis_url = std::env::var("FLARE_CORE_CAPABILITY_NOTICE_REDIS_URL")
-        .ok()
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
-        .or_else(|| token_store.map(|profile| profile.url.clone()));
-    let notice_publishers = crate::domain::aggregate::NoticePublishers::parse(
-        &std::env::var("FLARE_CORE_APP_NOTICE_PUBLISHERS").unwrap_or_default(),
-    )
-    .map_err(|detail| {
-        flare_im_server_runtime::error::FlareError::system(format!(
-            "invalid FLARE_CORE_APP_NOTICE_PUBLISHERS: {detail}"
-        ))
-    })?;
-    let notice_channel = flare_im_core_service_kit::app_notice::notice_channel(
-        token_store
-            .and_then(|profile| profile.namespace.as_deref())
-            .unwrap_or("flare"),
-    );
-
-    Ok(CapabilityServiceConfig {
-        runtime_config_file,
-        database_url,
-        postgres_max_connections,
-        postgres_min_connections,
-        postgres_acquire_timeout_seconds,
-        postgres_idle_timeout_seconds,
-        postgres_max_lifetime_seconds,
-        notice_redis_url,
-        notice_channel,
-        notice_publishers,
-    })
-}
-
-#[cfg(test)]
-mod database_url_tests {
-    use super::resolve_database_url;
-
-    const ENV_URL: &str = "postgres://w14h-env@db:5432/core";
-    const PROFILE_URL: &str = "postgres://w14h-profile@db:5432/core";
-
-    /// 既没有 `FLARE_CORE_CAPABILITY_DATABASE_URL` 也没有 postgres 档（或都为空）时报配置错误，不回落到内置的带口令
-    /// 连接串；错误里不带任何连接串。
-    #[test]
-    fn a_missing_database_url_fails_closed() {
-        for (env, profile) in [
-            (None, None),
-            (Some(String::new()), None),
-            (Some("  ".to_string()), Some("")),
-        ] {
-            let error = resolve_database_url(env.clone(), profile).unwrap_err();
-            let printed = format!("{error} {error:?}");
-            assert!(
-                printed.contains("FLARE_CORE_CAPABILITY_DATABASE_URL"),
-                "{printed}"
-            );
-            assert!(!printed.contains("postgres://"), "{printed}");
-            assert!(!printed.contains("postgresql://"), "{printed}");
-            assert!(!printed.contains("flare123"), "{printed}");
-        }
-    }
-
-    /// 显式给出的连接串照用：`FLARE_CORE_CAPABILITY_DATABASE_URL` 优先于配置档，空的 `FLARE_CORE_CAPABILITY_DATABASE_URL` 不遮住配置档。
-    #[test]
-    fn an_explicit_database_url_is_used() {
-        assert_eq!(
-            resolve_database_url(Some(ENV_URL.into()), Some(PROFILE_URL)).unwrap(),
-            ENV_URL
-        );
-        assert_eq!(
-            resolve_database_url(None, Some(PROFILE_URL)).unwrap(),
-            PROFILE_URL
-        );
-        assert_eq!(
-            resolve_database_url(Some(String::new()), Some(PROFILE_URL)).unwrap(),
-            PROFILE_URL
-        );
     }
 }

@@ -42,28 +42,29 @@ pub struct ApplicationContext {
 /// 类似 Go Wire 的 Initialize 函数，按照依赖顺序构建所有组件
 ///
 /// # 参数
-/// * `app_config` - 应用配置
+/// * `media_config` - 解析好的启动配置
 ///
 /// # 返回
 /// * `ApplicationContext` - 构建好的应用上下文
 pub async fn initialize(
-    app_config: &flare_im_core_service_kit::config::FlareAppConfig,
+    media_config: &MediaConfig,
     consul: &flare_im_core_service_kit::discovery::ConsulAgent,
 ) -> Result<ApplicationContext> {
-    // 1. 加载配置
-    let media_config = MediaConfig::load(app_config);
-
-    // 2. 构建媒体服务
-    let usage = flare_im_core_usage::UsageReporter::from_env("flare-media").await?;
-    let reader =
-        crate::infrastructure::adapters::message_attachment_grpc::Reader::from_environment(
-            Arc::new(
-                // 进程级 gRPC 通道解析器。
-                flare_im_core_service_kit::discovery::GrpcChannelResolver::new(consul.clone()),
-            ),
-        )
-        .await?;
-    let (media_service, audit_pool) = build_media_service(&media_config, usage.recorder(), reader)
+    let usage = flare_im_core_usage::UsageReporter::from_config(
+        "flare-media",
+        media_config.usage_nats_url.as_deref(),
+        media_config.service.usage_window_secs,
+    )
+    .await?;
+    let reader = crate::infrastructure::adapters::message_attachment_grpc::Reader::connect(
+        Arc::new(
+            // 进程级 gRPC 通道解析器。
+            flare_im_core_service_kit::discovery::GrpcChannelResolver::new(consul.clone()),
+        ),
+        &media_config.registry,
+    )
+    .await?;
+    let (media_service, audit_pool) = build_media_service(media_config, usage.recorder(), reader)
         .await
         .context("Failed to build media service")?;
 
@@ -80,8 +81,11 @@ pub async fn initialize(
     let handler = MediaGrpcHandler::new(command_handler, query_handler);
 
     let audit_delivery = if let Some(pool) = audit_pool {
-        let publisher =
-            flare_im_core_service_kit::audit_effects::AuditEffects::from_env("flare-media").await?;
+        let publisher = flare_im_core_service_kit::audit_effects::AuditEffects::from_url(
+            "flare-media",
+            media_config.audit_nats_url.as_deref(),
+        )
+        .await?;
         if publisher.enabled() {
             Some((pool, publisher))
         } else {
@@ -107,8 +111,13 @@ async fn build_media_service(
     usage: flare_im_core_usage::UsageRecorder,
     reader: Arc<dyn crate::domain::ports::MessageAttachmentReader>,
 ) -> Result<(Arc<MediaService>, Option<Arc<sqlx::PgPool>>)> {
-    let object_repo: Option<ObjectRepositoryRef> =
-        build_object_store(config.object_store.as_ref()).await?;
+    let object_repo: Option<ObjectRepositoryRef> = build_object_store(
+        config
+            .object_storage
+            .as_ref()
+            .map(|storage| (storage, &config.service.object_store)),
+    )
+    .await?;
 
     let (metadata_store, reference_store, audit_pool): (
         Option<MetadataStoreRef>,
@@ -128,24 +137,24 @@ async fn build_media_service(
         None => (None, None, None),
     };
 
-    let metadata_cache: Option<MetadataCacheRef> = match config.redis_url() {
-        Some(url) => Some(
-            Arc::new(RedisMetadataCache::new(url, &config.redis_namespace).await?)
-                as MetadataCacheRef,
-        ),
+    let metadata_cache: Option<MetadataCacheRef> = match config.redis_url.as_deref() {
+        Some(url) => Some(Arc::new(
+            RedisMetadataCache::new(url, &config.service.redis_namespace).await?,
+        ) as MetadataCacheRef),
         None => None,
     };
 
     let memory_fallback_store: UploadSessionStoreRef =
         Arc::new(MemoryUploadSessionStore::new()) as UploadSessionStoreRef;
     let upload_conversation_store: Option<UploadSessionStoreRef> = match config
-        .upload_session_redis_url()
+        .upload_session_redis_url
+        .as_deref()
     {
         Some(url) => {
             match RedisUploadSessionStore::new(
                 url,
                 &config.upload_session_namespace,
-                config.chunk_ttl_seconds,
+                config.service.chunk_ttl_seconds,
             )
             .await
             {
@@ -174,31 +183,27 @@ async fn build_media_service(
         }
     };
 
-    let local_store: Option<LocalStoreRef> = match config.local_storage_dir.as_deref() {
+    let local_store: Option<LocalStoreRef> = match config.service.local_storage_dir.as_deref() {
         Some(dir) => Some(Arc::new(FilesystemMediaStore::new(
             dir,
-            config.local_base_url.clone(),
+            config.service.local_base_url.clone(),
         )?)),
         None => None,
     };
 
     // 构建领域配置值对象
     let mut domain_config = MediaDomainConfig::new(
-        config.redis_ttl_seconds,
+        config.service.redis_ttl_seconds,
         config.cdn_base_url.clone(),
-        config.orphan_grace_seconds,
-        std::path::PathBuf::from(&config.chunk_upload_dir),
-        config.chunk_ttl_seconds,
-        config.max_chunk_size_bytes,
+        config.service.orphan_grace_seconds,
+        std::path::PathBuf::from(&config.service.chunk_upload_dir),
+        config.service.chunk_ttl_seconds,
+        config.service.max_chunk_size_bytes,
     );
-    config.admin_image_upload.validate().map_err(|message| {
-        flare_im_server_runtime::flare_err!(
-            flare_im_server_runtime::error::ErrorCode::ConfigurationError,
-            message
-        )
-    })?;
+    // 范围已在加载时检查（MediaSection::validate）。
     domain_config.admin_image_upload = config.admin_image_upload.clone();
-    domain_config.application_media_validators = config.application_media_validators.clone();
+    domain_config.application_media_validators =
+        config.service.application_media_validators.clone();
 
     Ok((
         Arc::new(

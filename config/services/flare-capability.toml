@@ -1,25 +1,40 @@
 # Flare Capability（Hook 控制面 + Capability gRPC）
-# 与 storage 共用同一数据库，但使用独立 pool profile；可用 FLARE_CORE_CAPABILITY_DATABASE_URL 覆盖
+# 与 storage 共用同一数据库，但使用独立连接池资源 resources.postgres.capability。
 
 [services.capability]
+# Prometheus 出口（端口表见 deploy/prometheus.yml）。
+metrics = { listen = "0.0.0.0:19189" }
 postgres = "capability"
+# 应用通知通道与在线构建分布：网关写的 token store Redis，通道 <notice_namespace>:notice。
+notice_redis = "token_store"
+notice_namespace = "flare:token"
+# Dispatch、管理 RPC、ExtensionPlugin、AppNotice 验 Cell 签名的上下文；缺公钥时这些接口 fail closed。
+internal_ctx_public_key = "env:FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY"
+# 以下按部署打开（写上引用即要求变量存在）：
+# internal_ctx_public_keys = "env:FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS"
+# internal_ctx_private_key = "env:FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY"  # 资源桥 / 卡片路由读 / 实时推送签名
+# platform_public_key = "env:FLARE_CORE_PLATFORM_PUBLIC_KEY"            # 应用投影与构建分布
+# audit_nats = "audit"
+# trusted_integration_principals = ["flare-im-bridge"]
 
-[services.capability.server]
-address = "0.0.0.0"
-port = 50110
-
-[capability_runtime]
+[services.capability.runtime]
 plugin_call_timeout_ms = 5000
 
-# Hook 执行证据（hook_executions）的保留期：写入在 Message Ingest，这里按保留期分批删除。
-# 环境变量 FLARE_CORE_CAPABILITY_HOOK_EXECUTIONS_RETENTION_* 优先，范围见 flare-capability/README。
-[hook_executions]
+# Hook 执行证据（hook_executions）的保留期：写入在 Message Ingest，这里按保留期分批删除。范围见 flare-capability/README。
+[services.capability.hook_executions]
 retention_enabled = true
 retention_days = 7
 retention_sweep_secs = 600
 retention_delete_batch = 5000
 
-# Prometheus 出口（共享运行时挂载；端口表见 deploy/prometheus.yml）。
-[services.capability.metrics]
-address = "0.0.0.0"
-port = 19189
+# 插件平台：端点与密钥都按部署打开；密钥只写 env:/file: 引用。
+[services.capability.plugin]
+# call_signing_key = "env:FLARE_CORE_PLUGIN_CALL_SIGNING_KEY"
+# call_key_id = "core-call-1"
+# config_key = "env:FLARE_CORE_PLUGIN_CONFIG_KEY"
+# publisher_keys = "env:FLARE_CORE_PLUGIN_PUBLISHER_KEYS"
+# ctx_private_key = "env:FLARE_CORE_CAPABILITY_CTX_PRIVATE_KEY"
+# card_ingest_url = "discovery://flare-message-ingest"
+# state_event_url = "discovery://flare-orchestrator"
+# resource_conversation_url = "http://127.0.0.1:50090"
+# realtime_push_url = "discovery://flare-push-proxy"

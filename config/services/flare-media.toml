@@ -1,13 +1,16 @@
 # Media 服务配置
 
 [services.media]
-# 对应 base.toml [postgres.media_metadata]
+# Prometheus 出口（端口表见 deploy/prometheus.yml）。
+metrics = { listen = "0.0.0.0:19191" }
 metadata_store = "media_metadata"
 metadata_cache = "media_metadata"
-object_store = "default"  # 使用默认的对象存储配置（现在是 rusFS）
+redis_namespace = "flare:media"
 redis_ttl_seconds = 3600
-orphan_grace_seconds = 86400
 upload_session_store = "upload_conversations"
+upload_session_namespace = "flare:media:upload"
+object_storage = "default"
+orphan_grace_seconds = 86400
 chunk_upload_dir = "./data/media/chunks"
 chunk_ttl_seconds = 172800
 max_chunk_size_bytes = 52428800
@@ -21,18 +24,18 @@ admin_image_upload_allowed_mime_types = ["image/png", "image/jpeg", "image/webp"
 application_media_validators = []
 local_storage_dir = "./data/media"
 # 本地文件回退统一走 flare-api-gateway 代理，避免客户端直连宿主机文件服务。
-# 默认开发端口与 flare-api-gateway 当前配置保持一致：50050。
 local_base_url = "http://127.0.0.1:50050/api/v1/medias/files"
-# 开发环境不要在服务层强制覆盖 cdn_base_url。
-# 否则对象存储失败回退到本地文件系统时，仍会把 RustFS 地址回写给客户端。
-# 让 flare-media 根据实际落点选择 object_store.cdn_base_url 或 local_base_url。
-# cdn_base_url = "http://127.0.0.1:29000/flare-media"
+# 开发环境不要在服务层强制覆盖 cdn_base_url：否则对象存储失败回退到本地文件系统时，
+# 仍会把对象存储地址回写给客户端。Media 按实际落点选择 object_store.cdn_base_url 或 local_base_url。
+# Media 签管理员上传，验 Cell 签名的上下文；缺公钥时不启动。
+internal_ctx_public_key = "env:FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY"
+# 用量与审计：部署设了对应 NATS 时打开（usage_nats = "usage"、audit_nats = "audit"）。
 
-[services.media.server]
-address = "0.0.0.0"
-port = 60081
-
-# Prometheus 出口（共享运行时挂载；端口表见 deploy/prometheus.yml）。
-[services.media.metrics]
-address = "0.0.0.0"
-port = 19191
+[services.media.object_store]
+# 只用于生成预签名 URL（浏览器直传/直读要能连上），服务自身从不连接它；
+# 反代部署下与 resources.object_storage.default.endpoint 必然不同。不设则用 endpoint。
+# public_endpoint = "https://media.example.com"
+# cdn_base_url 是回给客户端的地址：只有真挂了 CDN 才配，默认留空（客户端用预签名或 public_endpoint 直链）。
+presign_url_ttl_seconds = 3600
+use_presign = true
+bucket_root_prefix = "media"

@@ -1,84 +1,380 @@
-//! 进程级 **启动配置**（Composition Root 输入 DTO，非领域模型）。
+//! `services.capability`：Capability 的私有段与解析后的启动配置（Composition Root 输入，非领域模型）。
 //!
-//! 与 `flare_im_core_service_kit::config::CapabilityServiceConfig`（全局应用配置中的片段）区分：此处仅描述 **flare-capability 二进制** 的本地覆盖项。
-//!
-//! 下面几个子模块是只在装配时读一次的环境开关与参数：Hook 执行证据保留期、插件开发模式、支付提供方、
-//! 发布者公钥、插件 Web 包开关。Hook 配置本身在 `hook_configs`，由 Ingest 热加载，这里不读。
+//! 运行时护栏（`runtime`）、Hook 执行证据保留期（`hook_executions`）和插件开关与密钥（`plugin`）都在这一段里；
+//! Hook 配置本身在 `hook_configs`，由 Ingest 热加载，这里不读。
 
-/// `flare-capability` 进程启动配置。
-#[derive(Debug, Clone)]
-pub struct CapabilityServiceConfig {
-    /// 能力运行时配置文件（用于 capability_runtime）
-    pub runtime_config_file: Option<std::path::PathBuf>,
-    /// 数据库 URL（可选，Hook 治理、策略与插件登记都在这个库）
-    pub database_url: Option<String>,
-    /// PostgreSQL 最大连接数
-    pub postgres_max_connections: u32,
-    /// PostgreSQL 最小连接数
-    pub postgres_min_connections: u32,
-    /// PostgreSQL 获取连接超时（秒）
-    pub postgres_acquire_timeout_seconds: u64,
-    /// PostgreSQL 空闲连接超时（秒）
-    pub postgres_idle_timeout_seconds: u64,
-    /// PostgreSQL 连接最大生命周期（秒）
-    pub postgres_max_lifetime_seconds: u64,
-    /// Redis of the app notice channel: `FLARE_CORE_CAPABILITY_NOTICE_REDIS_URL`, else the
-    /// `token_store` profile (the one the gateways subscribe to). None: no notices.
-    pub notice_redis_url: Option<String>,
-    /// `{token_store namespace}:notice`.
-    pub notice_channel: String,
-    /// Services that publish app config notices and their topic namespaces:
-    /// `FLARE_CORE_APP_NOTICE_PUBLISHERS` (see [`crate::domain::aggregate::NoticePublishers`]).
-    pub notice_publishers: crate::domain::aggregate::NoticePublishers,
+use std::net::SocketAddr;
+use std::path::PathBuf;
+
+use flare_im_core_service_kit::config::{
+    CoreProduct, JetStreamTopologySpec, PostgresInstanceConfig, ServiceMetrics,
+};
+use flare_im_server_runtime_config::{
+    ConfigError, ConfigTree, Nats, Postgres, Problems, Redis, Registry, ResourceRef, Secret,
+    ServiceSection, Tier, Validate, ValidateContext, collect,
+};
+use serde::Deserialize;
+
+use crate::infrastructure::adapters::capability_runtime_config::CapabilityRuntimeSettings;
+
+/// `[services.capability]`。
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CapabilitySection {
+    #[serde(default)]
+    pub listen: Option<SocketAddr>,
+    #[serde(default)]
+    pub metrics: Option<ServiceMetrics>,
+    /// Hook 治理、策略与插件登记都在这个库。
+    pub postgres: ResourceRef<Postgres>,
+    /// 应用通知通道与在线构建分布所在的 Redis（网关写的 token store）；不写则不发通知、不提供构建分布。
+    #[serde(default)]
+    pub notice_redis: Option<ResourceRef<Redis>>,
+    /// 通知通道是 `<notice_namespace>:notice`，与网关的 `<namespace>:kick` 同前缀。
+    #[serde(default = "default_notice_namespace")]
+    pub notice_namespace: String,
+    /// 发布应用配置通知的服务与其 topic 前缀：`service=prefix,...;service2=...`
+    /// （见 [`crate::domain::aggregate::NoticePublishers`]）。空则 `AppNoticeService` 不接受任何发布方。
+    #[serde(default)]
+    pub notice_publishers: String,
+    /// 来源审计的队列投递（`resources.nats.<name>`）；不写则证据只留在 PostgreSQL。
+    #[serde(default)]
+    pub audit_nats: Option<ResourceRef<Nats>>,
+    /// 插件消息事件消费的主 JetStream profile（`product.mq.jetstream.<name>`），只在 MQ 后端是 nats 时用。
+    #[serde(default = "default_plugin_events_jetstream")]
+    pub plugin_events_jetstream: String,
+    /// 可信集成的 Service actor（`RealtimeService` 唤醒）。
+    #[serde(default)]
+    pub trusted_integration_principals: Vec<String>,
+    /// Cell 公钥集（JSON 或 `<kid>.pem` 目录）。
+    #[serde(default)]
+    pub internal_ctx_public_keys: Option<Secret>,
+    /// 单把 Cell 公钥。两者都没有时 Dispatch、管理 RPC、ExtensionPlugin 与 AppNotice 一律拒绝（fail closed）。
+    #[serde(default)]
+    pub internal_ctx_public_key: Option<Secret>,
+    /// Cell 私钥：资源桥、卡片路由读与实时推送以本 Cell 身份签名。
+    #[serde(default)]
+    pub internal_ctx_private_key: Option<Secret>,
+    /// 平台 worker 控制断言的公钥；没有时应用投影与构建分布 RPC fail closed。
+    #[serde(default)]
+    pub platform_public_key: Option<Secret>,
+    #[serde(default)]
+    pub runtime: CapabilityRuntimeSettings,
+    #[serde(default)]
+    pub hook_executions: hook_retention::HookRetentionConfig,
+    #[serde(default)]
+    pub plugin: PluginSettings,
 }
 
-impl Default for CapabilityServiceConfig {
+fn default_notice_namespace() -> String {
+    "flare:token".into()
+}
+
+fn default_plugin_events_jetstream() -> String {
+    "message".into()
+}
+
+/// `[services.capability.plugin]`：插件平台的开关、端点与密钥。密钥与公钥列表用 `env:` 引用。
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PluginSettings {
+    /// 开发模式（未签名插件可在标记为开发的应用里运行）。生产档位拒绝。
+    #[serde(default)]
+    pub development: bool,
+    /// 是否下发插件 Web 包（L3）；关闭时客户端目录只选声明式变体。
+    #[serde(default = "default_web_bundles")]
+    pub web_bundles: bool,
+    /// 持有支付凭据的瞬时操作（`plugin.<id>.<op>`）；不写则没有客户端能确认支付。
+    #[serde(default)]
+    pub payment_provider: Option<String>,
+    /// 注册表信任的发布者公钥：JSON `[{"key_id","publisher_id","public_key_base64"}]`；不写则拒绝所有包。
+    #[serde(default)]
+    pub publisher_keys: Option<Secret>,
+    /// 插件配置密文的密钥：`<kid>:<base64 32 bytes>`，逗号分隔（第一把封存）。
+    #[serde(default)]
+    pub config_key: Option<Secret>,
+    /// 插件调用票据签名私钥（base64 32 字节种子）；不写则远端插件调用 fail closed。
+    #[serde(default)]
+    pub call_signing_key: Option<Secret>,
+    /// 签名钥的 key id；配了 `call_signing_key` 时必填。
+    #[serde(default)]
+    pub call_key_id: Option<String>,
+    /// 资源桥额外接受的调用票据公钥：JSON。
+    #[serde(default)]
+    pub call_public_keys: Option<Secret>,
+    /// 插件部署运行时凭据公钥：JSON `[{"key_id","deployment_id","public_key_base64"}]`。
+    #[serde(default)]
+    pub runtime_public_keys: Option<Secret>,
+    /// 同上，从文件读并每 2 秒重读（与 `runtime_public_keys` 二选一）。
+    #[serde(default)]
+    pub runtime_public_keys_file: Option<PathBuf>,
+    /// Capability 自己的上下文私钥（`kid=capability`）：卡片代发与共享状态发布。不能是 Cell 私钥。
+    #[serde(default)]
+    pub ctx_private_key: Option<Secret>,
+    /// Message Ingest（卡片代发）：`http(s)://` 或 `discovery://`。
+    #[serde(default)]
+    pub card_ingest_url: Option<String>,
+    /// Orchestrator `MessageEventService`（共享状态）：`http(s)://` 或 `discovery://`。
+    #[serde(default)]
+    pub state_event_url: Option<String>,
+    /// 会话读服务（资源桥、卡片路由、实时受众）：`http(s)://`。
+    #[serde(default)]
+    pub resource_conversation_url: Option<String>,
+    /// 业务资源按命名空间：`namespace=authority,...`；不写则拒绝所有业务资源读。
+    #[serde(default)]
+    pub resource_authorities: Option<String>,
+    /// Push Proxy `PushService`（`im.realtime.deliver`）：`http(s)://` 或 `discovery://`。
+    #[serde(default)]
+    pub realtime_push_url: Option<String>,
+}
+
+fn default_web_bundles() -> bool {
+    true
+}
+
+impl Default for PluginSettings {
     fn default() -> Self {
         Self {
-            runtime_config_file: Some(std::path::PathBuf::from(
-                "config/services/flare-capability.toml",
-            )),
-            database_url: None,
-            postgres_max_connections: 10,
-            postgres_min_connections: 2,
-            postgres_acquire_timeout_seconds: 10,
-            postgres_idle_timeout_seconds: 300,
-            postgres_max_lifetime_seconds: 1800,
-            notice_redis_url: None,
-            notice_channel: flare_im_core_service_kit::app_notice::notice_channel("flare"),
-            notice_publishers: crate::domain::aggregate::NoticePublishers::default(),
+            development: false,
+            web_bundles: default_web_bundles(),
+            payment_provider: None,
+            publisher_keys: None,
+            config_key: None,
+            call_signing_key: None,
+            call_key_id: None,
+            call_public_keys: None,
+            runtime_public_keys: None,
+            runtime_public_keys_file: None,
+            ctx_private_key: None,
+            card_ingest_url: None,
+            state_event_url: None,
+            resource_conversation_url: None,
+            resource_authorities: None,
+            realtime_push_url: None,
         }
     }
 }
 
-pub mod hook_retention {
-    //! `hook_executions` 保留期的参数：环境变量 > 运行时配置文件（`[hook_executions]`）> 默认值。超出范围
-    //! 的值被忽略、用默认值（与 `capability_runtime` 相同）。写入与熔断的参数在 Ingest。
+/// `http(s)://` 的 gRPC authority 或 `discovery://<name>`。
+pub(crate) fn valid_route(value: &str) -> bool {
+    value.starts_with("discovery://") && value.len() > "discovery://".len()
+        || flare_im_core_capability_core::plugin::runtime::valid_grpc_authority(value)
+}
 
-    use std::path::Path;
+/// 操作 id：带点、只含字母数字与 `_.-`、不超过 128 字节。
+fn valid_operation(value: &str) -> bool {
+    value.len() <= 128
+        && value.contains('.')
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
+}
+
+impl Validate for PluginSettings {
+    fn validate(&self, cx: &ValidateContext<'_>, out: &mut Problems) {
+        if self.development && cx.deployment.tier == Tier::Production {
+            out.push("development", "is not allowed with tier = \"production\"");
+        }
+        if let Some(provider) = &self.payment_provider
+            && !valid_operation(provider.trim())
+        {
+            out.push("payment_provider", "must be an operation id");
+        }
+        if self.call_signing_key.is_some()
+            && self
+                .call_key_id
+                .as_deref()
+                .is_none_or(|id| id.trim().is_empty())
+        {
+            out.push("call_key_id", "is required with call_signing_key");
+        }
+        if self.runtime_public_keys.is_some() && self.runtime_public_keys_file.is_some() {
+            out.push(
+                "runtime_public_keys_file",
+                "conflicts with runtime_public_keys: set one",
+            );
+        }
+        for (key, value) in [
+            ("card_ingest_url", &self.card_ingest_url),
+            ("state_event_url", &self.state_event_url),
+            ("realtime_push_url", &self.realtime_push_url),
+        ] {
+            if value.as_deref().is_some_and(|v| !valid_route(v.trim())) {
+                out.push(key, "must be an http(s):// authority or discovery://<name>");
+            }
+        }
+        if self.resource_conversation_url.as_deref().is_some_and(|v| {
+            !flare_im_core_capability_core::plugin::runtime::valid_grpc_authority(v.trim())
+        }) {
+            out.push(
+                "resource_conversation_url",
+                "must be an http(s):// authority",
+            );
+        }
+        if let Some(raw) = &self.resource_authorities
+            && let Err(reason) =
+                crate::infrastructure::adapters::resource_access::ResourceAuthorities::parse(raw)
+        {
+            out.push("resource_authorities", reason);
+        }
+    }
+}
+
+impl ServiceSection for CapabilitySection {
+    const KEY: &'static str = "capability";
+}
+
+impl Validate for CapabilitySection {
+    fn validate(&self, cx: &ValidateContext<'_>, out: &mut Problems) {
+        out.nested("runtime", &self.runtime, cx);
+        out.nested("hook_executions", &self.hook_executions, cx);
+        out.nested("plugin", &self.plugin, cx);
+        if let Err(detail) =
+            crate::domain::aggregate::NoticePublishers::parse(&self.notice_publishers)
+        {
+            out.push("notice_publishers", detail);
+        }
+    }
+}
+
+/// 插件消息事件的 JetStream 连接与主流拓扑。
+#[derive(Debug, Clone)]
+pub struct PluginEventsMq {
+    pub url: String,
+    pub topology: Vec<JetStreamTopologySpec>,
+}
+
+/// 解析好的启动配置：资源与 profile 已取值。
+#[derive(Debug)]
+pub struct CapabilityConfig {
+    pub registry: Registry,
+    pub service: CapabilitySection,
+    pub postgres: PostgresInstanceConfig,
+    pub notice_redis_url: Option<String>,
+    pub notice_channel: String,
+    pub notice_publishers: crate::domain::aggregate::NoticePublishers,
+    pub audit_nats_url: Option<String>,
+    /// `None`：MQ 后端不是 nats，插件消息事件不投递。
+    pub plugin_events: Option<PluginEventsMq>,
+}
+
+/// An optional reference that failed to resolve is `None`; an absent one is `Some(None)`.
+fn resolved<T>(value: Option<Option<T>>) -> Option<Option<T>> {
+    value.map_or(Some(None), |v| v.map(Some))
+}
+
+impl CapabilityConfig {
+    pub fn load(tree: &ConfigTree) -> Result<Self, ConfigError> {
+        collect(|p| {
+            let product = p.take(CoreProduct::load(tree));
+            let service: CapabilitySection = p.take(tree.service())?;
+            let postgres = p.take(flare_im_core_service_kit::config::postgres(
+                tree,
+                &service.postgres,
+            ));
+            let notice_redis_url = service
+                .notice_redis
+                .as_ref()
+                .map(|r| p.take(tree.resource(r)).map(|s| s.url.expose().to_string()));
+            let audit_nats_url = service
+                .audit_nats
+                .as_ref()
+                .map(|r| p.take(flare_im_core_service_kit::config::nats_url(tree, r)));
+            let product = product?;
+            let plugin_events = if product.mq_uses_kafka() {
+                None
+            } else {
+                let profile = p.take(product.require_jetstream(
+                    "services.capability.plugin_events_jetstream",
+                    &service.plugin_events_jetstream,
+                ))?;
+                Some(PluginEventsMq {
+                    url: profile.url.clone(),
+                    topology: product.jetstream_topology().to_vec(),
+                })
+            };
+            // Validate 已检查格式。
+            let notice_publishers =
+                crate::domain::aggregate::NoticePublishers::parse(&service.notice_publishers)
+                    .ok()?;
+            Some(Self {
+                registry: tree.runtime().registry.clone(),
+                postgres: postgres?,
+                notice_redis_url: resolved(notice_redis_url)?,
+                notice_channel: flare_im_core_service_kit::app_notice::notice_channel(
+                    &service.notice_namespace,
+                ),
+                notice_publishers,
+                audit_nats_url: resolved(audit_nats_url)?,
+                plugin_events,
+                service,
+            })
+        })
+    }
+}
+
+pub mod hook_retention {
+    //! `services.capability.hook_executions`：Hook 执行证据的保留期。写入与熔断的参数在 Ingest。
+
     use std::time::Duration;
 
-    use flare_im_server_runtime_base::config::LayeredConfig;
+    use flare_im_server_runtime_config::{Problems, Validate, ValidateContext};
+    use serde::Deserialize;
 
     use crate::application::handlers::command::hook_retention::HookRetentionTask;
 
     /// 保留期清理的参数。
-    #[derive(Debug, Clone, PartialEq, Eq)]
+    #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+    #[serde(deny_unknown_fields)]
     pub struct HookRetentionConfig {
         /// 关掉时不清理。
-        pub enabled: bool,
-        pub retention: Duration,
-        pub sweep_interval: Duration,
-        pub delete_batch: u32,
+        #[serde(default = "default_enabled")]
+        pub retention_enabled: bool,
+        /// 1..=90。
+        #[serde(default = "default_days")]
+        pub retention_days: u64,
+        /// 10..=86400。
+        #[serde(default = "default_sweep_secs")]
+        pub retention_sweep_secs: u64,
+        /// 100..=100000。
+        #[serde(default = "default_delete_batch")]
+        pub retention_delete_batch: u32,
+    }
+
+    fn default_enabled() -> bool {
+        true
+    }
+    fn default_days() -> u64 {
+        7
+    }
+    fn default_sweep_secs() -> u64 {
+        600
+    }
+    fn default_delete_batch() -> u32 {
+        5_000
     }
 
     impl Default for HookRetentionConfig {
         fn default() -> Self {
             Self {
-                enabled: true,
-                retention: Duration::from_secs(7 * 86_400),
-                sweep_interval: Duration::from_secs(600),
-                delete_batch: 5_000,
+                retention_enabled: default_enabled(),
+                retention_days: default_days(),
+                retention_sweep_secs: default_sweep_secs(),
+                retention_delete_batch: default_delete_batch(),
+            }
+        }
+    }
+
+    impl Validate for HookRetentionConfig {
+        fn validate(&self, _cx: &ValidateContext<'_>, out: &mut Problems) {
+            if !(1..=90).contains(&self.retention_days) {
+                out.push("retention_days", "must be between 1 and 90");
+            }
+            if !(10..=86_400).contains(&self.retention_sweep_secs) {
+                out.push("retention_sweep_secs", "must be between 10 and 86400");
+            }
+            if !(100..=100_000).contains(&self.retention_delete_batch) {
+                out.push("retention_delete_batch", "must be between 100 and 100000");
             }
         }
     }
@@ -86,185 +382,23 @@ pub mod hook_retention {
     impl HookRetentionConfig {
         pub fn task(&self) -> HookRetentionTask {
             HookRetentionTask {
-                retention: self.retention,
-                sweep_interval: self.sweep_interval,
-                delete_batch: self.delete_batch,
+                retention: Duration::from_secs(self.retention_days * 86_400),
+                sweep_interval: Duration::from_secs(self.retention_sweep_secs),
+                delete_batch: self.retention_delete_batch,
             }
-        }
-
-        pub fn from_sources(config_file: Option<&Path>) -> Self {
-            let settings = Self::from_layered(&LayeredConfig::from_optional_toml(config_file));
-            tracing::info!(
-                enabled = settings.enabled,
-                retention_days = settings.retention.as_secs() / 86_400,
-                sweep_interval_secs = settings.sweep_interval.as_secs(),
-                delete_batch = settings.delete_batch,
-                "hook execution retention settings loaded"
-            );
-            settings
-        }
-
-        fn from_layered(layered: &LayeredConfig) -> Self {
-            let defaults = Self::default();
-            Self {
-                enabled: layered
-                    .resolve_bool(
-                        "FLARE_CORE_CAPABILITY_HOOK_EXECUTIONS_RETENTION_ENABLED",
-                        "hook_executions.retention_enabled",
-                    )
-                    .unwrap_or(defaults.enabled),
-                retention: layered
-                    .resolve_u64(
-                        "FLARE_CORE_CAPABILITY_HOOK_EXECUTIONS_RETENTION_DAYS",
-                        "hook_executions.retention_days",
-                    )
-                    .filter(|n| (1..=90).contains(n))
-                    .map(|days| Duration::from_secs(days * 86_400))
-                    .unwrap_or(defaults.retention),
-                sweep_interval: layered
-                    .resolve_u64(
-                        "FLARE_CORE_CAPABILITY_HOOK_EXECUTIONS_RETENTION_SWEEP_SECS",
-                        "hook_executions.retention_sweep_secs",
-                    )
-                    .filter(|n| (10..=86_400).contains(n))
-                    .map(Duration::from_secs)
-                    .unwrap_or(defaults.sweep_interval),
-                delete_batch: layered
-                    .resolve_u32(
-                        "FLARE_CORE_CAPABILITY_HOOK_EXECUTIONS_RETENTION_DELETE_BATCH",
-                        "hook_executions.retention_delete_batch",
-                    )
-                    .filter(|n| (100..=100_000).contains(n))
-                    .unwrap_or(defaults.delete_batch),
-            }
-        }
-    }
-
-    #[cfg(test)]
-    mod tests {
-        use super::*;
-
-        fn from_toml(raw: &str) -> HookRetentionConfig {
-            let dir = std::env::temp_dir().join(format!(
-                "flare-capability-hook-retention-{}",
-                uuid::Uuid::new_v4().simple()
-            ));
-            std::fs::create_dir_all(&dir).unwrap();
-            let path = dir.join("flare-capability.toml");
-            std::fs::write(&path, raw).unwrap();
-            let settings =
-                HookRetentionConfig::from_layered(&LayeredConfig::from_optional_toml(Some(&path)));
-            std::fs::remove_dir_all(&dir).unwrap();
-            settings
-        }
-
-        #[test]
-        fn defaults_apply_without_a_file() {
-            assert_eq!(
-                HookRetentionConfig::from_layered(&LayeredConfig::default()),
-                HookRetentionConfig::default()
-            );
-        }
-
-        #[test]
-        fn file_values_are_read_and_out_of_range_values_fall_back_to_defaults() {
-            let settings = from_toml(
-                r#"
-[hook_executions]
-retention_enabled = false
-retention_days = 3
-retention_sweep_secs = 60
-retention_delete_batch = 1000
-"#,
-            );
-            assert!(!settings.enabled);
-            assert_eq!(settings.retention, Duration::from_secs(3 * 86_400));
-            assert_eq!(settings.sweep_interval, Duration::from_secs(60));
-            assert_eq!(settings.delete_batch, 1_000);
-
-            let settings = from_toml("[hook_executions]\nretention_days = 0\n");
-            assert_eq!(settings.retention, HookRetentionConfig::default().retention);
-        }
-    }
-}
-
-pub mod plugin_development {
-    //! The development mode switch (see [`crate::domain::aggregate::plugin::development`]).
-    use crate::domain::aggregate::plugin::development::PLUGIN_DEV_MODE_ENV;
-
-    /// Only the exact value turns it on: a stray `0` or `false` must not open the path.
-    pub fn plugin_development_enabled() -> bool {
-        let enabled = std::env::var(PLUGIN_DEV_MODE_ENV).is_ok_and(|value| value == "1");
-        if enabled {
-            tracing::warn!(
-                "{PLUGIN_DEV_MODE_ENV}=1: unsigned plugins can run in applications flagged for \
-             development; never set this in production"
-            );
-        }
-        enabled
-    }
-}
-
-pub mod plugin_payment_provider {
-    //! `plugin.paymentProvider`: the transient operation of the plugin that holds this deployment's
-    //! payment credentials (`FLARE_CORE_PLUGIN_PAYMENT_PROVIDER`, for example
-    //! `plugin.example.payments.ticket`).
-    //!
-    //! A host's payment confirmation hands the credential it collects to this operation only, never to
-    //! the plugin that asked for the payment; the plugin gets a one-time ticket instead. Unset (the
-    //! default) means no deployment-named provider: no client can confirm a payment. The name is the
-    //! platform's, never a manifest's, so publishing a plugin cannot make it the provider.
-
-    pub const PLUGIN_PAYMENT_PROVIDER_ENV: &str = "FLARE_CORE_PLUGIN_PAYMENT_PROVIDER";
-
-    /// The configured provider operation, when it reads as an operation id.
-    pub fn plugin_payment_provider() -> Option<String> {
-        let value = std::env::var(PLUGIN_PAYMENT_PROVIDER_ENV).ok()?;
-        let value = value.trim();
-        if value.is_empty() {
-            return None;
-        }
-        if !valid_operation(value) {
-            tracing::warn!(
-                "{PLUGIN_PAYMENT_PROVIDER_ENV} is not an operation id: no payment provider is named"
-            );
-            return None;
-        }
-        Some(value.to_owned())
-    }
-
-    fn valid_operation(value: &str) -> bool {
-        value.len() <= 128
-            && value.contains('.')
-            && value
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
-    }
-
-    #[cfg(test)]
-    mod tests {
-        use super::*;
-
-        #[test]
-        fn only_an_operation_id_names_a_provider() {
-            assert!(valid_operation("plugin.example.payments.ticket"));
-            assert!(!valid_operation("example"));
-            assert!(!valid_operation("plugin.example payments"));
-            assert!(!valid_operation(&format!("a.{}", "b".repeat(130))));
         }
     }
 }
 
 pub mod plugin_publishers {
-    //! Publisher keys the registry trusts (`FLARE_CORE_PLUGIN_PUBLISHER_KEYS`), read once at startup: a JSON
-    //! array of `{"key_id","publisher_id","public_key_base64"}`. Unset is an empty store, which refuses
-    //! every package.
+    //! Publisher keys the registry trusts (`services.capability.plugin.publisher_keys`), read once at
+    //! startup: a JSON array of `{"key_id","publisher_id","public_key_base64"}`. Unset is an empty
+    //! store, which refuses every package.
     use base64::{Engine, engine::general_purpose::STANDARD};
     use flare_im_core_capability_core::plugin::signature::PublisherTrustStore;
     use flare_im_server_runtime::error::{FlareError, Result};
     use serde::Deserialize;
 
-    const ENV: &str = "FLARE_CORE_PLUGIN_PUBLISHER_KEYS";
     const MAX_RAW_BYTES: usize = 32768;
     const MAX_KEYS: usize = 128;
 
@@ -277,7 +411,7 @@ pub mod plugin_publishers {
     }
 
     fn invalid() -> FlareError {
-        FlareError::system("invalid FLARE_CORE_PLUGIN_PUBLISHER_KEYS")
+        FlareError::system("invalid plugin publisher keys")
     }
 
     fn parse(raw: &str) -> Result<PublisherTrustStore> {
@@ -302,12 +436,8 @@ pub mod plugin_publishers {
         Ok(trust)
     }
 
-    pub fn publisher_trust_from_env() -> Result<PublisherTrustStore> {
-        match std::env::var(ENV) {
-            Ok(raw) => parse(&raw),
-            Err(std::env::VarError::NotPresent) => Ok(PublisherTrustStore::default()),
-            Err(_) => Err(invalid()),
-        }
+    pub fn publisher_trust(raw: Option<&str>) -> Result<PublisherTrustStore> {
+        raw.map_or_else(|| Ok(PublisherTrustStore::default()), parse)
     }
 
     #[cfg(test)]
@@ -326,27 +456,101 @@ pub mod plugin_publishers {
     }
 }
 
-pub mod plugin_web_bundles {
-    //! `plugin.webBundles.enabled`: whether this deployment delivers plugin web bundles (L3).
-    //!
-    //! On by default. `FLARE_CORE_PLUGIN_WEB_BUNDLES_ENABLED=0` (or `false`) turns it off for a private
-    //! deployment or a channel that must not run plugin web code: client catalogs then select
-    //! declarative variants only.
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-    pub const PLUGIN_WEB_BUNDLES_ENV: &str = "FLARE_CORE_PLUGIN_WEB_BUNDLES_ENABLED";
+    #[test]
+    fn only_an_operation_id_names_a_provider() {
+        assert!(valid_operation("plugin.example.payments.ticket"));
+        assert!(!valid_operation("example"));
+        assert!(!valid_operation("plugin.example payments"));
+        assert!(!valid_operation(&format!("a.{}", "b".repeat(130))));
+    }
 
-    pub fn plugin_web_bundles_enabled() -> bool {
-        let enabled = std::env::var(PLUGIN_WEB_BUNDLES_ENV).map_or(true, |value| {
-            !matches!(
-                value.trim().to_ascii_lowercase().as_str(),
-                "0" | "false" | "off"
-            )
-        });
-        if !enabled {
-            tracing::info!(
-                "{PLUGIN_WEB_BUNDLES_ENV} is off: plugin catalogs select declarative variants only"
-            );
+    fn load(extra: &str, tier: &str) -> Result<CapabilityConfig, ConfigError> {
+        let dir = std::env::temp_dir().join(format!(
+            "flare-capability-config-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("capability.toml");
+        std::fs::write(
+            &file,
+            format!(
+                r#"
+[deployment]
+tier = "{tier}"
+[registry]
+mode = "consul"
+endpoints = ["http://127.0.0.1:8500"]
+[resources.postgres.capability]
+url = "env:PG"
+[resources.nats.core]
+url = "env:NATS"
+[product.mq.jetstream.message]
+nats = "core"
+stream_name = "FLARE_MESSAGE"
+subjects = ["flare.im.message.*"]
+[services.capability]
+postgres = "capability"
+{extra}
+"#
+            ),
+        )
+        .unwrap();
+        let args = flare_im_server_runtime_config::ConfigArgs {
+            config: vec![file],
+            ..Default::default()
+        };
+        let vars = [("PG", "postgres://x@db/core"), ("NATS", "nats://n:4222")]
+            .map(|(k, v)| (k.to_string(), v.to_string()));
+        let result =
+            ConfigTree::from_sources(&flare_im_core_service_kit::config::PRODUCT, &args, vars)
+                .and_then(|tree| CapabilityConfig::load(&tree));
+        std::fs::remove_dir_all(&dir).unwrap();
+        result
+    }
+
+    #[test]
+    fn defaults_load_and_match_the_previous_code() {
+        let config = load("", "development").unwrap();
+        assert_eq!(
+            config.service.hook_executions,
+            hook_retention::HookRetentionConfig::default()
+        );
+        assert_eq!(config.service.runtime.dispatch_timeout_ms, 25_000);
+        assert!(config.service.plugin.web_bundles);
+        assert!(!config.service.plugin.development);
+        assert_eq!(config.plugin_events.unwrap().url, "nats://n:4222");
+        assert_eq!(config.notice_channel, "flare:token:notice");
+    }
+
+    #[test]
+    fn out_of_range_and_conflicting_values_are_refused() {
+        let error = load(
+            "hook_executions = { retention_days = 0 }\nruntime = { dispatch_timeout_ms = 10 }\nplugin = { payment_provider = \"example\", call_signing_key = \"env:PG\" }",
+            "development",
+        )
+        .unwrap_err()
+        .to_string();
+        for path in [
+            "hook_executions.retention_days",
+            "runtime.dispatch_timeout_ms",
+            "plugin.payment_provider",
+            "plugin.call_key_id",
+        ] {
+            assert!(error.contains(path), "{error}");
         }
-        enabled
+    }
+
+    /// The development switch opens unsigned plugins: a production tier refuses it.
+    #[test]
+    fn production_refuses_plugin_development_mode() {
+        assert!(load("plugin = { development = true }", "development").is_ok());
+        let error = load("plugin = { development = true }", "production")
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("plugin.development"), "{error}");
     }
 }
