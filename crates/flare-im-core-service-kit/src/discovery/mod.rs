@@ -1,21 +1,11 @@
 //! 服务发现模块
 //!
-//! `flare_im_server_runtime::discovery` 提供类型与后端；[init] 提供基于 `FlareAppConfig` 的启动封装（仅在本 crate）。
-//! [grpc_connect] 提供通用 gRPC Channel / [`crate::gateway::GatewayRouter`] 构建，供 push-worker 等复用。
-//!
-//! ## 使用方式
+//! `flare_im_server_runtime::discovery` 提供类型与后端；[init] 按 `registry` 段（[`RegistryView`]）注册与发现；
+//! [grpc_connect] 提供通用 gRPC Channel / [`crate::gateway::GatewayRouter`] 构建。
 //!
 //! ```rust,ignore
-//! use flare_im_core_service_kit::discovery::init_from_app_config;
-//! use std::net::SocketAddr;
-//!
-//! let address: SocketAddr = "127.0.0.1:8080".parse()?;
-//! if let Some((registry, discover, updater)) = init_from_app_config("session", address, None).await? {
-//!     // registry 会自动处理心跳续期
-//!     // 当 registry 被 drop 时，会自动注销服务
-//!     // 使用 discover 进行服务发现
-//!     let _registry = registry;
-//! }
+//! let registry = &tree.runtime().registry;
+//! let handle = register_runtime_service(&consul, registry, "flare-conversation", address, None).await?;
 //! ```
 
 pub mod adapter;
@@ -44,20 +34,17 @@ pub use channel_resolve::{
     service_name_from_discovery_route, static_grpc_endpoint,
 };
 pub use grpc_connect::{
-    build_gateway_router, build_gateway_router_from_app_config, connect_grpc_channel_from_app_config,
-    connect_grpc_channel_from_app_config_with_policy, connect_grpc_channel_lazy_from_app_config,
-    static_grpc_endpoint_from_app_config,
+    build_gateway_router, connect_grpc_channel, connect_grpc_channel_lazy,
+    connect_grpc_channel_with_policy,
 };
 
 // Re-exports
 pub use init::{
-    create_discover, create_discover_from_config, create_discover_from_registry_config,
-    create_discover_from_registry_config_with_filters, init_from_app_config, init_from_config,
-    init_from_registry_config, register_runtime_service_only,
-    register_runtime_service_only_with_metadata, register_service_from_config,
+    create_discover_from_config, create_discover_from_registry_config,
+    create_discover_from_registry_config_with_filters, init_from_config, init_from_registry_config,
+    register_runtime_service, register_service_from_config,
     register_service_from_config_with_metadata, register_service_from_registry_config,
-    register_service_from_registry_config_with_metadata, register_service_only,
-    register_runtime_service, register_service_only_with_metadata,
+    register_service_from_registry_config_with_metadata,
 };
 
 // 适配器

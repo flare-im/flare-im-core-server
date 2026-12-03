@@ -139,7 +139,10 @@ impl OrchestratorConfig {
         collect(|p| {
             let product = p.take(CoreProduct::load(tree));
             let service: OrchestratorSection = p.take(tree.service())?;
-            let redis = p.take(flare_im_core_service_kit::config::redis(tree, &service.redis));
+            let redis = p.take(flare_im_core_service_kit::config::redis(
+                tree,
+                &service.redis,
+            ));
             let mq = p.take(OrchestratorMqConfig::resolve(&product?, &service));
             Some(Self {
                 registry: tree.runtime().registry.clone(),
@@ -196,12 +199,14 @@ impl OrchestratorMqConfig {
             }
             config.kafka_options = kafka.options.clone();
         } else {
-            let js = product.require_jetstream("services.orchestrator.jetstream", &service.jetstream)?;
+            let js =
+                product.require_jetstream("services.orchestrator.jetstream", &service.jetstream)?;
             config.jetstream_url = js.url.clone();
             config.jetstream_timeout_ms = js.timeout_ms.unwrap_or(config.jetstream_timeout_ms);
             config.jetstream_retries = js.retries.unwrap_or(config.jetstream_retries);
-            config.jetstream_retry_backoff_ms =
-                js.retry_backoff_ms.unwrap_or(config.jetstream_retry_backoff_ms);
+            config.jetstream_retry_backoff_ms = js
+                .retry_backoff_ms
+                .unwrap_or(config.jetstream_retry_backoff_ms);
         }
         Ok(config)
     }

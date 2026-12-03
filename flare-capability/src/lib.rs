@@ -34,8 +34,7 @@ pub use flare_im_core_capability_core as capability_core;
 pub use application::handlers::command::plugin_route_book::PluginRouteBook;
 pub use application::queries::{HookIntegrationChannelDoc, list_hook_integration_channels};
 pub use bootstrap::{
-    ApplicationBootstrap, ApplicationContext, CapabilityConfig,
-    init_capability_extension_stack,
+    ApplicationBootstrap, ApplicationContext, CapabilityConfig, init_capability_extension_stack,
 };
 pub use domain::aggregate::HookExecutionStatistics;
 pub use domain::aggregate::hook_integration::{HookTransportSurface, classify_transport};

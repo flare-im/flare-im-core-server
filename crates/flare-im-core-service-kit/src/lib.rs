@@ -11,7 +11,6 @@ pub mod consumer_retry;
 pub mod control_auth;
 pub mod credential_projection;
 pub mod discovery;
-pub mod env_registry;
 pub mod gateway;
 pub mod gateway_auth;
 pub mod health;
@@ -23,7 +22,6 @@ pub mod redis_connection;
 pub mod roster_policy;
 pub mod runtime;
 pub mod sequence_floor;
-pub mod service_startup;
 pub mod signed_read;
 pub mod staff_context;
 pub mod tracing;
@@ -34,30 +32,23 @@ pub use flare_im_server_runtime::TopicEventBus;
 pub use flare_im_server_runtime::discovery::{
     ServiceClient, ServiceDiscover, ServiceDiscoverUpdater, ServiceInstance, ServiceRegistry,
 };
-pub use flare_im_server_runtime::{Config, EnvPrefix, RegistryConfig, ServerConfig, ServiceConfig};
+pub use flare_im_server_runtime::{EnvPrefix, RegistryConfig};
 
 pub use app_runtime::{
     AppAccessPolicy, AppLookup, AppRuntimeCache, AppRuntimeCacheOptions, AppRuntimeSource,
 };
 pub use clients::{AdminGrpcClients, GrpcClients};
 pub use config::{
-    AccessGatewayServiceConfig, AdminGatewayServiceConfig, ApiGatewayServiceConfig,
-    CapabilityServiceConfig, ConfigOverlay, ConversationServiceConfig, FlareAppConfig,
-    JetStreamClusterConfig, KafkaClusterConfig, MediaServiceConfig, MessageIngestServiceConfig,
-    MessageOrchestratorServiceConfig, MetricsPolicyConfig, MqBackendConfig, ObjectStoreConfig,
-    PostgresInstanceConfig, PushProxyServiceConfig, RedisPoolConfig, ServiceEndpointConfig,
-    ServiceMetricsSection, ServiceRuntimeConfig, SessionPolicyConfig, SignalingOnlineServiceConfig,
-    SignalingRouteServiceConfig, StorageReaderServiceConfig, StorageWriterServiceConfig,
-    SyncOrchestratorServiceConfig, app_config, load_config, load_config_with_validation,
+    ConfigTree, CoreProduct, JetStreamClusterConfig, KafkaClusterConfig, PRODUCT,
+    PostgresInstanceConfig, RedisPoolConfig, ServiceMetrics,
 };
 pub use discovery::{
     BackendType, ChannelService, Discover, DiscoveryBackend, DiscoveryConfig, DiscoveryFactory,
     GrpcChannelResolver, HealthCheckConfig, InstanceMetadata, LoadBalanceStrategy, NamespaceConfig,
-    Registry, TagFilter, Updater, VersionConfig, build_gateway_router_from_app_config,
-    connect_grpc_channel_from_app_config, connect_grpc_channel_lazy_from_app_config,
-    default_static_grpc_fallback, init_from_app_config, init_from_config,
-    init_from_registry_config, register_service_from_config, register_service_from_registry_config,
-    register_service_only,
+    Registry, RegistryView, TagFilter, Updater, VersionConfig, build_gateway_router,
+    connect_grpc_channel, connect_grpc_channel_lazy, default_static_grpc_fallback,
+    init_from_config, init_from_registry_config, register_runtime_service,
+    register_service_from_config, register_service_from_registry_config,
 };
 pub use gateway::{GatewayRouter, GatewayRouterConfig, GatewayRouterTrait};
 pub use gateway_auth::{
@@ -65,10 +56,8 @@ pub use gateway_auth::{
     header_value, inject_principal,
 };
 pub use runtime::{
-    ImServiceRuntimePlan, background_service_runtime, build_background_service_runtime,
-    build_service_runtime_plan, load_app_config_from_env, resolve_config_path,
+    ImServiceRuntimePlan, background_runtime_for, background_service_runtime, catalog_name,
 };
-pub use service_startup::ServiceStartup;
-pub use tracing::{TracingGuard, init_tracing_from_config};
+pub use tracing::{TracingGuard, init_tracing};
 pub mod platform_send;
 pub mod plugin_platform;

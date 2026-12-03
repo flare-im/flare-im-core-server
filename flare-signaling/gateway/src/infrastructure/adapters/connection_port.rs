@@ -172,10 +172,9 @@ impl ConnectionRepository {
         }
         let mut service_client_guard = self.service_client.lock().await;
         if service_client_guard.is_none() {
-            let discover = flare_im_core_service_kit::discovery::create_discover(
-                self.channels.consul(),
-                &self.service_name,
-            )
+            let discover = self
+                .channels
+                .create_discover(&self.service_name)
             .await
             .map_err(|e| {
                 ErrorBuilder::new(

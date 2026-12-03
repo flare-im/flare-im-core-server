@@ -85,7 +85,7 @@ pub async fn initialize(
     log_gateway_placement(&gateway_id, &region, &zone);
 
     // 进程级 gRPC 通道解析器：Online、Conversation、Route、Storage/Sync 与 Push Proxy 的连接池共用。
-    let channels = Arc::new(GrpcChannelResolver::new(consul.clone()));
+    let channels = Arc::new(GrpcChannelResolver::new(consul.clone(), &access_config.registry));
     let ConnectionLayer {
         metrics,
         connection_manager,
@@ -752,6 +752,7 @@ pub async fn build_authenticator(
         &config.auth_provider,
         core_tokens,
         &config.trusted_token_issuers,
+        &config.service.application_tokens,
     )
     .map_err(|err| {
         flare_im_server_runtime::error::FlareError::system(format!(
@@ -827,6 +828,7 @@ fn connect_token_validator(
     auth: &AuthProviderConfig,
     core_tokens: Option<Arc<TokenService>>,
     trusted_issuers: &[TrustedIssuerConfig],
+    application_tokens: &flare_im_core_service_kit::application_tokens::ApplicationTokenKeys,
 ) -> flare_im_server_runtime::error::Result<Arc<dyn TokenValidator>> {
     // 基建层的 build_* 返回 anyhow::Result；服务边界统一转为 server_core 错误体系。
     let base = match core_tokens {
@@ -834,7 +836,7 @@ fn connect_token_validator(
         None => build_http_hook_token_validator(auth),
     }?;
     // Application keys, when configured, verify end-user tokens before any other layer.
-    flare_im_core_service_kit::application_tokens::with_application_keys(base)
+    flare_im_core_service_kit::application_tokens::with_application_keys(base, application_tokens)
 }
 
 /// 构建长连接上行处理器
@@ -1003,7 +1005,8 @@ mod tests {
             ..Default::default()
         };
         let tokens = core_tokens();
-        let validator = connect_token_validator(&auth, Some(tokens.clone()), &[]).unwrap();
+        let validator =
+            connect_token_validator(&auth, Some(tokens.clone()), &[], &Default::default()).unwrap();
 
         let principal = validator
             .validate(request(&business_token()))
@@ -1029,9 +1032,13 @@ mod tests {
     #[tokio::test]
     async fn core_jwt_without_hook_validates_locally_only() {
         let tokens = core_tokens();
-        let validator =
-            connect_token_validator(&AuthProviderConfig::default(), Some(tokens.clone()), &[])
-                .unwrap();
+        let validator = connect_token_validator(
+            &AuthProviderConfig::default(),
+            Some(tokens.clone()),
+            &[],
+            &Default::default(),
+        )
+        .unwrap();
 
         let err = validator
             .validate(request(&business_token()))

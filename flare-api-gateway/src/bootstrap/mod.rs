@@ -72,7 +72,7 @@ async fn serve(
 
     let consul = flare_im_core_service_kit::discovery::ConsulAgent::new();
     let channels =
-        Arc::new(flare_im_core_service_kit::discovery::GrpcChannelResolver::new(consul.clone()));
+        Arc::new(flare_im_core_service_kit::discovery::GrpcChannelResolver::new(consul.clone(), &*registry));
     let (clients, push_tokens) =
         connect_downstream(&registry, Arc::clone(&channels), &settings).await?;
 
@@ -216,8 +216,10 @@ fn build_auth_validator(
         None => build_http_hook_token_validator(&settings.auth),
     }
     .context("failed to initialize gateway auth validator")?;
-    let auth_validator =
-        flare_im_core_service_kit::application_tokens::with_application_keys(auth_validator)?;
+    let auth_validator = flare_im_core_service_kit::application_tokens::with_application_keys(
+        auth_validator,
+        &config.service.application_tokens,
+    )?;
     info!(auth_mode = ?settings.auth.mode, "Gateway auth validator initialized");
     Ok(auth_validator)
 }
@@ -275,9 +277,8 @@ fn build_gateway_token_issuer(
 }
 
 fn load_message_signer(service: &ApiGatewaySection) -> Result<SignedContextSigner> {
-    SignedContextSigner::from_private_key(service.ctx_private_key.expose()).map_err(|e| {
-        FlareError::system(format!("invalid internal context private key: {e}"))
-    })
+    SignedContextSigner::from_private_key(service.ctx_private_key.expose())
+        .map_err(|e| FlareError::system(format!("invalid internal context private key: {e}")))
 }
 
 /// API Key 分区：只在 `services.api_gateway.platform` 存在时开启；直连地址簿里的 Conversation 与

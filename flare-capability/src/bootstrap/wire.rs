@@ -1144,7 +1144,7 @@ pub(crate) async fn initialize(
 ) -> Result<ApplicationContext> {
     // 进程级 gRPC 通道解析器：插件调用、资源桥、卡片投递、实时推送与 Hook 测试调用共用。
     let channels =
-        Arc::new(flare_im_core_service_kit::discovery::GrpcChannelResolver::new(consul.clone()));
+        Arc::new(flare_im_core_service_kit::discovery::GrpcChannelResolver::new(consul.clone(), &config.registry));
     let section = &config.service;
     let hook_config_repository = database::open_database(config).await?;
     let hook = hook_runtime::build_hook_governance(

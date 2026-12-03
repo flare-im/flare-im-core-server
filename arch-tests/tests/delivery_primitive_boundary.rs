@@ -110,9 +110,8 @@ fn large_conversation_unread_updates_are_threshold_guarded() {
     let config = fs::read_to_string(root.join("flare-conversation/src/bootstrap/config.rs"))
         .expect("read conversation config");
     assert!(
-        config.contains("large_conversation_precise_unread_threshold")
-            && config
-                .contains("FLARE_CORE_CONVERSATION_LARGE_CONVERSATION_PRECISE_UNREAD_THRESHOLD"),
+        config.contains("pub large_conversation_precise_unread_threshold:")
+            && config.contains("deny_unknown_fields"),
         "conversation unread approximation threshold must stay configurable"
     );
 

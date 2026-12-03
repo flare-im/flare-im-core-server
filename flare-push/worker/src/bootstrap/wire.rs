@@ -8,7 +8,7 @@ use flare_im_server_runtime::{ErrorCode, FlareError};
 
 use flare_im_core_contracts::service_names::SIGNALING_ONLINE;
 use flare_im_core_service_kit::discovery::{
-    RegistryView, build_gateway_router, connect_grpc_channel_lazy_from_app_config,
+    RegistryView, build_gateway_router, connect_grpc_channel_lazy,
 };
 use flare_im_core_service_kit::metrics::PushWorkerMetrics;
 use flare_im_core_service_kit::push_delivery::{
@@ -117,7 +117,7 @@ async fn build_gateway_push(
         "Resolving Online gRPC (registry or static fallback)"
     );
     let online_fallback = config.online_service_endpoint.as_str();
-    let online_channel = connect_grpc_channel_lazy_from_app_config(
+    let online_channel = connect_grpc_channel_lazy(
         &config.registry,
         SIGNALING_ONLINE,
         SIGNALING_ONLINE,

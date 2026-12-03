@@ -413,9 +413,7 @@ mod tests {
     use flare_im_core_service_kit::app_runtime::{
         AppAccessPolicy, AppRuntimeCache, AppRuntimeCacheOptions, AppRuntimeSource,
     };
-    use flare_im_core_service_kit::gateway::{
-        GatewayGrpcSettings, GatewayScope, RateLimitConfig,
-    };
+    use flare_im_core_service_kit::gateway::{GatewayGrpcSettings, GatewayScope, RateLimitConfig};
     use flare_im_server_runtime::auth::{AppCredential, AuthProviderConfig};
     use flare_im_server_runtime::auth::{CoreJwtTokenIssuer, TokenService};
     use tower::ServiceExt;
@@ -640,7 +638,11 @@ mod tests {
             .header("authorization", format!("Bearer {refresh}"))
             .body(Body::empty())
             .unwrap();
-        let (status, _) = call(app_with_guard(settings(false), core_issuer(), guard), request).await;
+        let (status, _) = call(
+            app_with_guard(settings(false), core_issuer(), guard),
+            request,
+        )
+        .await;
         assert_eq!(status, StatusCode::FORBIDDEN);
     }
 

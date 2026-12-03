@@ -157,54 +157,6 @@ fn metrics_endpoint_config_normalizes_path() {
 }
 
 #[test]
-fn metrics_section_absent_or_disabled_means_no_endpoint() {
-    assert!(
-        !MetricsEndpointConfig::from_section("svc", None)
-            .unwrap()
-            .enabled
-    );
-    let disabled = ServiceMetricsSection {
-        enabled: Some(false),
-        port: Some(19190),
-        ..ServiceMetricsSection::default()
-    };
-    assert!(
-        !MetricsEndpointConfig::from_section("svc", Some(&disabled))
-            .unwrap()
-            .enabled
-    );
-}
-
-#[test]
-fn metrics_section_resolves_address_port_and_path() {
-    let section = ServiceMetricsSection {
-        port: Some(19190),
-        path: Some("prom".to_string()),
-        ..ServiceMetricsSection::default()
-    };
-    let config = MetricsEndpointConfig::from_section("conversation", Some(&section)).unwrap();
-    assert!(config.enabled);
-    assert_eq!(config.address, "0.0.0.0");
-    assert_eq!(config.port, 19190);
-    assert_eq!(config.path, "/prom");
-}
-
-#[test]
-fn enabled_metrics_section_without_port_or_with_bad_address_fails() {
-    let no_port = ServiceMetricsSection::default();
-    let error =
-        MetricsEndpointConfig::from_section("media", Some(&no_port)).expect_err("port is required");
-    assert!(error.to_string().contains("services.media.metrics"));
-
-    let bad_address = ServiceMetricsSection {
-        address: Some("not an ip".to_string()),
-        port: Some(19191),
-        ..ServiceMetricsSection::default()
-    };
-    assert!(MetricsEndpointConfig::from_section("media", Some(&bad_address)).is_err());
-}
-
-#[test]
 fn exported_build_series_drop_builds_that_fall_out_of_the_list() {
     let gauge = IntGaugeVec::new(
         Opts::new("test_connections_by_build", "test"),
@@ -454,4 +406,18 @@ fn encode_prometheus_text_exports_process_metrics_on_linux() {
             "{name} missing from /metrics output"
         );
     }
+}
+
+#[test]
+fn private_section_metrics_resolve_listen_and_path() {
+    assert!(!MetricsEndpointConfig::from_metrics(None).enabled);
+    let section = crate::config::ServiceMetrics {
+        listen: "0.0.0.0:19190".parse().unwrap(),
+        path: Some("prom".to_string()),
+    };
+    let config = MetricsEndpointConfig::from_metrics(Some(&section));
+    assert!(config.enabled);
+    assert_eq!(config.address, "0.0.0.0");
+    assert_eq!(config.port, 19190);
+    assert_eq!(config.path, "/prom");
 }

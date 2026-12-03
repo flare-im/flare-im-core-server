@@ -10,8 +10,6 @@
 
 use std::sync::Arc;
 
-pub const TRUSTED_INTEGRATION_PRINCIPALS_ENV: &str = "FLARE_CORE_TRUSTED_INTEGRATION_PRINCIPALS";
-
 /// The trusted integration principals, read once at wiring and shared by clone.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TrustedIntegrationPrincipals(Arc<[String]>);
@@ -33,11 +31,6 @@ impl TrustedIntegrationPrincipals {
                 .collect::<Vec<_>>()
                 .into(),
         )
-    }
-
-    /// From `FLARE_CORE_TRUSTED_INTEGRATION_PRINCIPALS`; unset means none.
-    pub fn from_env() -> Self {
-        Self::parse(&std::env::var(TRUSTED_INTEGRATION_PRINCIPALS_ENV).unwrap_or_default())
     }
 
     /// Whether `principal` (a signed `Service` actor id) is trusted.

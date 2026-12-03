@@ -131,7 +131,7 @@ impl PlatformConfig {
             ingest: channel(ingest_url)?,
             signer: self.signer,
             origin_verifier: flare_im_server_runtime::SignedContextVerifier::from_env_optional(
-                flare_im_core_service_kit::env_registry::CORE_ENV,
+                flare_im_core_service_kit::config::CORE_ENV,
             )
             .map_err(|_| FlareError::system("invalid Platform origin public key set"))?,
             budget: CredentialRequestBudget::new(32),

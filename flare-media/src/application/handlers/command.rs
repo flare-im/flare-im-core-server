@@ -357,23 +357,23 @@ impl MediaCommandHandler {
         for media_operation in &request.operations {
             let operation_result = match media_operation.r#type.as_str() {
                 "resize" => {
-                    self.process_image_resize(&original_file, &media_operation)
+                    self.process_image_resize(&original_file, media_operation)
                         .await?
                 }
                 "crop" => {
-                    self.process_image_crop(&original_file, &media_operation)
+                    self.process_image_crop(&original_file, media_operation)
                         .await?
                 }
                 "compress" => {
-                    self.process_image_compress(&original_file, &media_operation)
+                    self.process_image_compress(&original_file, media_operation)
                         .await?
                 }
                 "watermark" => {
-                    self.process_image_watermark(&original_file, &media_operation)
+                    self.process_image_watermark(&original_file, media_operation)
                         .await?
                 }
                 "thumbnail" => {
-                    self.process_image_thumbnail(&original_file, &media_operation)
+                    self.process_image_thumbnail(&original_file, media_operation)
                         .await?
                 }
                 _ => {
@@ -451,23 +451,23 @@ impl MediaCommandHandler {
         for media_operation in &request.operations {
             let operation_result = match media_operation.r#type.as_str() {
                 "transcode" => {
-                    self.process_video_transcode(&original_file, &media_operation)
+                    self.process_video_transcode(&original_file, media_operation)
                         .await?
                 }
                 "extract_thumbnail" => {
-                    self.process_video_thumbnail(&original_file, &media_operation)
+                    self.process_video_thumbnail(&original_file, media_operation)
                         .await?
                 }
                 "extract_audio" => {
-                    self.process_video_audio_extraction(&original_file, &media_operation)
+                    self.process_video_audio_extraction(&original_file, media_operation)
                         .await?
                 }
                 "compress" => {
-                    self.process_video_compress(&original_file, &media_operation)
+                    self.process_video_compress(&original_file, media_operation)
                         .await?
                 }
                 "watermark" => {
-                    self.process_video_watermark(&original_file, &media_operation)
+                    self.process_video_watermark(&original_file, media_operation)
                         .await?
                 }
                 _ => {

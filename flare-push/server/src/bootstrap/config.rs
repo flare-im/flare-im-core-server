@@ -255,6 +255,8 @@ pub struct PushServerConfig {
     pub event_provenance_mode: Option<String>,
     pub internal_ctx_private_key: Option<Secret>,
     pub internal_ctx_public_key: Option<Secret>,
+    /// `registry` 段：`discovery://` 路由与静态地址簿。
+    pub registry: flare_im_server_runtime_config::Registry,
 }
 
 impl PushServerConfig {
@@ -293,6 +295,7 @@ impl PushServerConfig {
                 device_token_redis_url: device_tokens.url.expose().to_string(),
                 device_token_key_prefix: section.device_token_key_prefix,
                 binding_inactive_days: section.binding_inactive_days,
+                registry: tree.runtime().registry.clone(),
                 online_service_endpoint: tree
                     .runtime()
                     .registry
@@ -480,6 +483,9 @@ mod test_support {
                 event_provenance_mode: None,
                 internal_ctx_private_key: None,
                 internal_ctx_public_key: None,
+            registry: toml::Value::Table(Default::default())
+                .try_into()
+                .expect("static registry"),
             }
         }
     }

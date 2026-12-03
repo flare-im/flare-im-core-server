@@ -50,16 +50,6 @@ impl AppAccessPolicy {
             AppAccessPolicy::Strict => "strict",
         }
     }
-
-    /// 从环境变量读取；未设置返回 `None`，设置了但非法返回 `Err`。
-    pub fn from_env(key: &str) -> Result<Option<Self>, String> {
-        match std::env::var(key) {
-            Ok(raw) if !raw.trim().is_empty() => Self::parse(&raw)
-                .map(Some)
-                .ok_or_else(|| format!("{key} must be `lenient` or `strict`, got `{raw}`")),
-            _ => Ok(None),
-        }
-    }
 }
 
 /// 一次查询的结果。

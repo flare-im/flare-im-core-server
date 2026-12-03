@@ -183,7 +183,9 @@ impl GatewayGrpcSettings {
 }
 
 /// Admin Gateway 的可选下游 Capability：`discovery://flare-capability`，回退取地址簿。
-pub fn capability_downstream(registry: &(impl RegistryView + ?Sized)) -> CapabilityDownstreamConfig {
+pub fn capability_downstream(
+    registry: &(impl RegistryView + ?Sized),
+) -> CapabilityDownstreamConfig {
     CapabilityDownstreamConfig {
         service_url: discovery_route_authority(CAPABILITY),
         static_fallback: registry.static_endpoint(CAPABILITY).unwrap_or_default(),
@@ -293,8 +295,7 @@ impl Validate for GatewayAuthSettings {
             out.push("app_credentials", why);
         }
         // 开着它，任何能访问网关的人都能不带凭据按任意 userId 拿到令牌。
-        if self.dev_issue
-            && cx.deployment.tier == flare_im_server_runtime_config::Tier::Production
+        if self.dev_issue && cx.deployment.tier == flare_im_server_runtime_config::Tier::Production
         {
             out.push(
                 "dev_issue",
@@ -426,7 +427,10 @@ mod tests {
         let api = section.grpc.downstream(GatewayScope::Api, registry);
         assert_eq!(api.request_timeout_secs, 10);
         assert_eq!(api.static_channel_policy(), StaticChannelPolicy::DEFAULT);
-        assert_eq!(api.message_ingest_service_url, "discovery://flare-message-ingest");
+        assert_eq!(
+            api.message_ingest_service_url,
+            "discovery://flare-message-ingest"
+        );
         assert_eq!(api.push_proxy_service_url, "discovery://flare-push-proxy");
         let admin = section.grpc.downstream(GatewayScope::Admin, registry);
         assert_eq!(admin.request_timeout_secs, 5);
@@ -512,8 +516,11 @@ mod tests {
 
     #[test]
     fn unknown_keys_are_rejected() {
-        let err = load(&[("services.api_gateway.grpc.media_service_url", "\"x\"")], &[])
-            .unwrap_err();
+        let err = load(
+            &[("services.api_gateway.grpc.media_service_url", "\"x\"")],
+            &[],
+        )
+        .unwrap_err();
         assert!(err.to_string().contains("media_service_url"), "{err}");
     }
 
@@ -560,8 +567,14 @@ mod tests {
         let ok = load(
             &[
                 ("services.api_gateway.auth.mode", "\"http_hook\""),
-                ("services.api_gateway.auth.hook_url", "\"https://auth.example.com/v\""),
-                ("services.api_gateway.auth.hook_secret", "\"env:HOOK_SECRET\""),
+                (
+                    "services.api_gateway.auth.hook_url",
+                    "\"https://auth.example.com/v\"",
+                ),
+                (
+                    "services.api_gateway.auth.hook_secret",
+                    "\"env:HOOK_SECRET\"",
+                ),
             ],
             &[("HOOK_SECRET", "hook-secret-value")],
         )
@@ -619,9 +632,15 @@ mod tests {
 
     #[test]
     fn weak_token_secrets_are_detected() {
-        for weak in ["short", "change-me-in-production-xxxxxxxxxxxxxxxx", "insecure-0123456789012345678901234567"] {
+        for weak in [
+            "short",
+            "change-me-in-production-xxxxxxxxxxxxxxxx",
+            "insecure-0123456789012345678901234567",
+        ] {
             assert!(is_weak_token_secret(weak), "{weak}");
         }
-        assert!(!is_weak_token_secret("a-strong-shared-secret-with-more-than-32-bytes!"));
+        assert!(!is_weak_token_secret(
+            "a-strong-shared-secret-with-more-than-32-bytes!"
+        ));
     }
 }

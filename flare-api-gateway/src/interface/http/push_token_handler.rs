@@ -77,9 +77,8 @@ impl PushTokenClient {
                     .to_string(),
             );
         }
-        static_grpc_endpoint(url, StaticChannelPolicy::DEFAULT).map_err(|_| {
-            "registry.static.core.push_proxy is not a valid URI".to_string()
-        })?;
+        static_grpc_endpoint(url, StaticChannelPolicy::DEFAULT)
+            .map_err(|_| "registry.static.core.push_proxy is not a valid URI".to_string())?;
         Ok(Self {
             target: PushTokenTarget::Static(url.to_string()),
             request_timeout: Some(request_timeout),

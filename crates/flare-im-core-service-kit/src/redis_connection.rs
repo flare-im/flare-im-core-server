@@ -74,8 +74,7 @@ fn parse_timeout_ms(name: &str, value: Option<&str>, default: Duration) -> Resul
 }
 
 impl RedisConnectionLimits {
-    /// 由三个环境变量的取值得出（变量名由调用方给出，按调用方自己的前缀读取并登记在
-    /// `env_registry`）：未设或为空时取默认；超时不是 1..=60000 的整数毫秒、重试次数不是 0..=5
+    /// 由三个配置值得出（名字由调用方给出，用于报错，通常是配置路径）：未设或为空时取默认；超时不是 1..=60000 的整数毫秒、重试次数不是 0..=5
     /// 的整数时报配置错误，启动即失败，不静默回落到默认值。错误里只有变量名，不带取值。
     pub fn from_env_values(
         connect_timeout_ms: (&str, Option<&str>),

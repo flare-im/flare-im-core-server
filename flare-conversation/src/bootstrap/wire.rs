@@ -81,7 +81,7 @@ pub async fn initialize(
     ));
 
     // 进程级 gRPC 通道解析器：Storage Reader 发现与名册策略服务共用。
-    let channels = Arc::new(GrpcChannelResolver::new(consul.clone()));
+    let channels = Arc::new(GrpcChannelResolver::new(consul.clone(), &config.registry));
 
     let message_provider: Option<Arc<StorageReaderClient>> = Some(Arc::new(
         build_storage_reader_provider(&config.registry, &channels).await?,

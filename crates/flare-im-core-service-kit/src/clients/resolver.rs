@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use crate::clients::DownstreamGrpcConfig;
 use crate::discovery::{
-    GrpcChannelResolver, StaticChannelPolicy, connect_grpc_channel_from_app_config_with_policy,
+    GrpcChannelResolver, StaticChannelPolicy, connect_grpc_channel_with_policy,
     is_discovery_route_authority,
 };
 use crate::service_names::{
@@ -53,7 +53,7 @@ impl DownstreamKind {
     }
 }
 
-/// 基于 [`FlareAppConfig`] + 路由配置的下游 gRPC 解析器。
+/// 基于 `registry` 段（[`crate::discovery::RegistryView`]）+ 路由配置的下游 gRPC 解析器。
 #[derive(Clone)]
 pub struct DownstreamGrpcResolver {
     app_config: Arc<dyn crate::discovery::RegistryView + Send + Sync>,
@@ -116,8 +116,8 @@ impl DownstreamGrpcResolver {
         // instead name this Cell's typed dependency, never the registry alias.
         if static_registry_mode && !(route.starts_with("http://") || route.starts_with("https://"))
         {
-            let endpoint = crate::discovery::RegistryView::static_endpoint(&*self.app_config, service_name,
-            )?;
+            let endpoint =
+                crate::discovery::RegistryView::static_endpoint(&*self.app_config, service_name)?;
             return crate::discovery::connect_static_channel_lazy_with_policy(
                 &endpoint,
                 self.static_channel_policy(),
@@ -162,7 +162,7 @@ impl DownstreamGrpcResolver {
                 service = label,
                 service_name, "resolving downstream gRPC via app registry (with static fallback)"
             );
-            connect_grpc_channel_from_app_config_with_policy(
+            connect_grpc_channel_with_policy(
                 self.channels.consul(),
                 &self.app_config,
                 service_name,
@@ -253,7 +253,6 @@ impl DownstreamGrpcResolver {
 #[cfg(test)]
 mod static_policy_tests {
     use super::*;
-    use crate::config::FlareAppConfig;
     use flare_grpc_proto::conversation::ListConversationsRequest;
     use flare_grpc_proto::conversation::conversation_read_service_client::ConversationReadServiceClient;
     use std::net::SocketAddr;
@@ -289,19 +288,11 @@ mod static_policy_tests {
         (listener, held, address)
     }
 
-    fn app_config_without_registry() -> FlareAppConfig {
-        toml::from_str(
-            r#"
-            [service]
-            name = "resolver-test"
-            version = "0"
-
-            [server]
-            address = "127.0.0.1"
-            port = 1
-            "#,
-        )
-        .expect("minimal app config")
+    /// 非静态注册、解析器没有发现客户端：路由按 URI 回退（与旧的「未配注册中心」同语义）。
+    fn app_config_without_registry() -> flare_im_server_runtime_config::Registry {
+        let value: toml::Value =
+            toml::from_str("mode = \"consul\"\nendpoints = [\"http://127.0.0.1:1\"]\n").unwrap();
+        value.try_into().unwrap()
     }
 
     fn downstream(connect_timeout_secs: u64) -> DownstreamGrpcConfig {
@@ -335,9 +326,7 @@ mod static_policy_tests {
         let resolver = DownstreamGrpcResolver::new(
             Arc::new(app_config_without_registry()),
             downstream(3),
-            Arc::new(GrpcChannelResolver::new(
-                crate::discovery::ConsulAgent::new(),
-            )),
+            Arc::new(GrpcChannelResolver::default()),
         );
         assert_eq!(
             resolver.static_channel_policy().connect_timeout,
@@ -378,9 +367,7 @@ mod static_policy_tests {
         let resolver = DownstreamGrpcResolver::new(
             Arc::new(configured("127.0.0.1", server.port)),
             downstream(3),
-            Arc::new(GrpcChannelResolver::new(
-                crate::discovery::ConsulAgent::new(),
-            )),
+            Arc::new(GrpcChannelResolver::default()),
         );
         let channel = resolver
             .connect_route_in_mode(
@@ -404,9 +391,7 @@ mod static_policy_tests {
         let resolver = DownstreamGrpcResolver::new(
             Arc::new(app_config_without_registry()),
             downstream(3),
-            Arc::new(GrpcChannelResolver::new(
-                crate::discovery::ConsulAgent::new(),
-            )),
+            Arc::new(GrpcChannelResolver::default()),
         );
         let endpoint = format!("http://127.0.0.1:{}", server.port);
         let channel = resolver

@@ -59,7 +59,7 @@ pub async fn initialize(
     let reader = crate::infrastructure::adapters::message_attachment_grpc::Reader::connect(
         Arc::new(
             // 进程级 gRPC 通道解析器。
-            flare_im_core_service_kit::discovery::GrpcChannelResolver::new(consul.clone()),
+            flare_im_core_service_kit::discovery::GrpcChannelResolver::new(consul.clone(), &media_config.registry),
         ),
         &media_config.registry,
     )

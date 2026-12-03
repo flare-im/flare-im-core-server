@@ -165,17 +165,6 @@ impl BrokerRecordIdentity {
         Ok(identity)
     }
 
-    pub fn from_env(mode: PushDeliveryMode, actor_id: &'static str) -> Result<Self> {
-        let private_key = std::env::var(INTERNAL_CTX_PRIVATE_KEY_ENV).ok();
-        let public_key = std::env::var(INTERNAL_CTX_PUBLIC_KEY_ENV).ok();
-        Self::new(
-            mode,
-            actor_id,
-            private_key.as_deref(),
-            public_key.as_deref(),
-        )
-    }
-
     /// Verified context for a record consumed with context `record`, whose app
     /// comes from the record headers Core wrote.
     pub fn attest_record(&self, record: &Ctx) -> Result<Ctx> {

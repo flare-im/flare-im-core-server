@@ -295,8 +295,7 @@ async fn transport_failures_drop_the_cached_static_channel_but_server_statuses_d
         listener.local_addr().unwrap()
     };
     let authority = format!("http://{closed}");
-    let resolver =
-        GrpcChannelResolver::new(flare_im_core_service_kit::discovery::ConsulAgent::new());
+    let resolver = GrpcChannelResolver::default();
     let channel = resolver.resolve(&authority).await.unwrap();
     let status = HookPluginServiceClient::new(channel)
         .call(GenericRequest::default())

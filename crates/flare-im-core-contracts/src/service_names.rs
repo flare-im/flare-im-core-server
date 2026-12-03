@@ -13,10 +13,7 @@
 //!
 //! // 服务发现
 //! let discover = create_discover(CONVERSATION).await?;
-//!
-//! // 配置加载时使用常量作为默认值
-//! let conversation_service = env::var("FLARE_CORE_CONVERSATION_SERVICE")
-//!     .unwrap_or_else(|_| CONVERSATION.to_string());
+
 //! ```
 //!
 //! ## 命名规范
@@ -27,14 +24,7 @@
 //! - 服务名必须与代码仓库中的服务目录名对应
 //! - 注册时使用的服务名必须与发现时使用的服务名完全一致
 //!
-//! ## 环境变量覆盖
-//!
-//! 虽然建议使用常量，但为了支持不同环境部署，可以通过环境变量覆盖：
-//! - 格式: `{SERVICE_NAME}_SERVICE` 或 `{SERVICE_NAME}_SERVICE_NAME`
-//! - 例如: `FLARE_CORE_CONVERSATION_SERVICE=flare-conversation-dev` （开发环境）
-//! - 例如: `FLARE_CORE_CONVERSATION_SERVICE=flare-conversation-prod` （生产环境）
-//!
-//! **注意**：即使使用环境变量覆盖，服务名也必须遵循命名规范，且注册和发现必须使用相同的服务名。
+//! 服务名固定，与 kit 的服务目录（`flare_im_core_service_kit::config::PRODUCT`）一致；隔离多套部署用 `registry.namespace`。
 
 /// Flare IM 微服务服务名定义
 #[allow(clippy::module_inception)]
@@ -166,28 +156,9 @@ pub fn validate_service_name(name: &str) -> bool {
     CORE_SERVICES.contains(&name)
 }
 
-/// `name` 是某个 Core 服务的常量名，或部署用环境变量覆盖后的服务名（[`get_service_name`]）。
+/// `name` 是某个 Core 服务的发现名（服务名固定，不能按部署改名）。
 pub fn is_core_service(name: &str) -> bool {
     validate_service_name(name)
-        || CORE_SERVICES
-            .iter()
-            .any(|constant| get_service_name(constant) == name)
-}
-
-/// 获取服务名的环境变量名称
-///
-/// 用于从环境变量读取服务名（支持覆盖）
-pub fn service_name_env_var(service_name: &str) -> String {
-    // 将 "flare-conversation" 转换为 "FLARE_CORE_CONVERSATION_SERVICE"
-    let upper = service_name.to_uppercase().replace("FLARE-", "");
-    format!("FLARE_CORE_{}_SERVICE", upper.replace("-", "_"))
-}
-
-/// 从环境变量或常量获取服务名
-///
-/// 优先使用环境变量，如果没有则使用常量默认值
-pub fn get_service_name(constant_name: &str) -> String {
-    std::env::var(service_name_env_var(constant_name)).unwrap_or_else(|_| constant_name.to_string())
 }
 
 // 重新导出，方便使用

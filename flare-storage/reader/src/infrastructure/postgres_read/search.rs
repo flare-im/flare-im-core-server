@@ -54,7 +54,7 @@ pub(super) async fn search_messages(
         store
             .apply_current_pin_state(app_id, &conversation_id, user_id_from_ctx(ctx), &mut subset)
             .await?;
-        for (index, message) in indexes.into_iter().zip(subset.into_iter()) {
+        for (index, message) in indexes.into_iter().zip(subset) {
             messages[index].extra = message.extra;
         }
     }

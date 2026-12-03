@@ -12,7 +12,7 @@ use flare_im_server_runtime::{
     SignedIdentityLayer,
 };
 
-use crate::push_delivery::{INTERNAL_CTX_PRIVATE_KEY_ENV, INTERNAL_CTX_PUBLIC_KEY_ENV};
+use crate::push_delivery::INTERNAL_CTX_PUBLIC_KEY_ENV;
 
 fn config_error(message: String) -> FlareError {
     ErrorBuilder::new(ErrorCode::ConfigurationError, &message).build_error()
@@ -33,42 +33,21 @@ pub fn signed_read_layer(service: &str, public_key: Option<&str>) -> Result<Sign
     Ok(SignedIdentityLayer::new(verifier))
 }
 
-/// [`signed_read_layer`] from `FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY`.
-pub fn signed_read_layer_from_env(service: &str) -> Result<SignedIdentityLayer> {
-    signed_read_layer(service, env_text(INTERNAL_CTX_PUBLIC_KEY_ENV)?.as_deref())
-}
-
-/// The Cell signer for a service that reads as itself (`Service` actor), or
-/// `None` without `FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY`. A key that is present but
-/// unusable is a startup error.
-pub fn service_signer_from_env(service: &str) -> Result<Option<SignedContextSigner>> {
-    match env_text(INTERNAL_CTX_PRIVATE_KEY_ENV)? {
-        Some(key) if !key.trim().is_empty() => SignedContextSigner::from_private_key(key.trim())
-            .map(Some)
-            .map_err(|_| {
-                config_error(format!(
-                    "invalid {INTERNAL_CTX_PRIVATE_KEY_ENV} for {service}"
-                ))
-            }),
-        _ => Ok(None),
-    }
-}
-
 /// The Cell signer from a configured private key; `None` key is `None`, an unusable key is an error.
-pub fn service_signer(service: &str, private_key: Option<&str>) -> Result<Option<SignedContextSigner>> {
+pub fn service_signer(
+    service: &str,
+    private_key: Option<&str>,
+) -> Result<Option<SignedContextSigner>> {
     match private_key.map(str::trim).filter(|k| !k.is_empty()) {
         Some(key) => SignedContextSigner::from_private_key(key)
             .map(Some)
-            .map_err(|_| config_error(format!("invalid internal context private key for {service}"))),
+            .map_err(|_| {
+                config_error(format!(
+                    "invalid internal context private key for {service}"
+                ))
+            }),
         None => Ok(None),
     }
-}
-
-/// [`service_signer_from_env`] for a service whose reads have nothing else to sign them (WAL
-/// replay, broker consumers): a missing key is a startup error.
-pub fn required_service_signer_from_env(service: &str) -> Result<SignedContextSigner> {
-    service_signer_from_env(service)?
-        .ok_or_else(|| config_error(format!("{service} needs {INTERNAL_CTX_PRIVATE_KEY_ENV}")))
 }
 
 /// A `Service` context token for `app_id`, for reads a service makes on its
@@ -99,16 +78,6 @@ pub fn sign_service_read(
             )
             .build_error()
         })
-}
-
-fn env_text(name: &str) -> Result<Option<String>> {
-    match std::env::var(name) {
-        Ok(value) => Ok(Some(value)),
-        Err(std::env::VarError::NotPresent) => Ok(None),
-        Err(std::env::VarError::NotUnicode(_)) => {
-            Err(config_error(format!("{name} is not valid UTF-8")))
-        }
-    }
 }
 
 #[cfg(test)]

@@ -266,7 +266,7 @@ fn registration_metadata(
 fn event_identity_layer() -> Result<flare_im_server_runtime::SignedIdentityLayer> {
     use flare_im_server_runtime::SignedActorType;
     let verifier = flare_im_server_runtime::SignedContextVerifier::from_env_optional(
-        flare_im_core_service_kit::env_registry::CORE_ENV,
+        flare_im_core_service_kit::config::CORE_ENV,
     )
     .map_err(|e| {
         flare_im_server_runtime::error::FlareError::system(format!(

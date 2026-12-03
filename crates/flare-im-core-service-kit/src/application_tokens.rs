@@ -2,8 +2,8 @@
 //!
 //! An identity service that issues its own end-user tokens publishes each application's public
 //! keys; the deployment hands them to Core, and the gateways verify those tokens without calling
-//! anyone. The key document, inline in `FLARE_CORE_APPLICATION_TOKEN_KEYS` or in the file named by
-//! `FLARE_CORE_APPLICATION_TOKEN_KEYS_FILE` (re-read every few seconds, so rotation needs no restart):
+//! anyone. The key document, inline in the section's `application_tokens.keys` secret or in the file named by
+//! `application_tokens.keys_file` (re-read every few seconds, so rotation needs no restart):
 //!
 //! ```json
 //! {
@@ -38,8 +38,28 @@ use flare_im_server_runtime::{
 };
 use serde::Deserialize;
 
-pub const APPLICATION_TOKEN_KEYS_ENV: &str = "FLARE_CORE_APPLICATION_TOKEN_KEYS";
-pub const APPLICATION_TOKEN_KEYS_FILE_ENV: &str = "FLARE_CORE_APPLICATION_TOKEN_KEYS_FILE";
+/// Gateway section `application_tokens`: the key document inline (secret reference) or a file
+/// re-read every few seconds; at most one of them. Neither: application tokens are not verified locally.
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ApplicationTokenKeys {
+    #[serde(default)]
+    pub keys: Option<flare_im_server_runtime_config::Secret>,
+    #[serde(default)]
+    pub keys_file: Option<PathBuf>,
+}
+
+impl flare_im_server_runtime_config::Validate for ApplicationTokenKeys {
+    fn validate(
+        &self,
+        _cx: &flare_im_server_runtime_config::ValidateContext<'_>,
+        out: &mut flare_im_server_runtime_config::Problems,
+    ) {
+        if self.keys.is_some() && self.keys_file.is_some() {
+            out.push("keys_file", "set one of keys and keys_file");
+        }
+    }
+}
 const MAX_TOKEN_BYTES: usize = 4096;
 const MAX_DOCUMENT_BYTES: u64 = 1024 * 1024;
 const RELOAD_EVERY: Duration = Duration::from_secs(5);
@@ -168,18 +188,14 @@ impl ApplicationTokenValidator {
         })
     }
 
-    /// From the environment; `None` when neither variable is set. A file is re-read every few
-    /// seconds on the current Tokio runtime; a document that no longer parses keeps the last one.
-    pub fn from_env() -> Result<Option<Self>> {
-        use std::env::{VarError, var};
-        match (
-            var(APPLICATION_TOKEN_KEYS_ENV),
-            var(APPLICATION_TOKEN_KEYS_FILE_ENV),
-        ) {
-            (Err(VarError::NotPresent), Err(VarError::NotPresent)) => Ok(None),
-            (Ok(raw), Err(VarError::NotPresent)) => Self::from_document(&raw).map(Some),
-            (Err(VarError::NotPresent), Ok(path)) => {
-                let path = PathBuf::from(path);
+    /// From the section; `None` when neither is set. A file is re-read every few seconds on the
+    /// current Tokio runtime; a document that no longer parses keeps the last one.
+    pub fn from_settings(settings: &ApplicationTokenKeys) -> Result<Option<Self>> {
+        match (&settings.keys, &settings.keys_file) {
+            (None, None) => Ok(None),
+            (Some(raw), None) => Self::from_document(raw.expose()).map(Some),
+            (None, Some(path)) => {
+                let path = path.clone();
                 let mut current = read_document(&path)?;
                 let validator = Self::from_document(&current)?;
                 let live = validator.keys.clone();
@@ -202,9 +218,7 @@ impl ApplicationTokenValidator {
                 });
                 Ok(Some(validator))
             }
-            _ => Err(keys_error(&format!(
-                "set one of {APPLICATION_TOKEN_KEYS_ENV} and {APPLICATION_TOKEN_KEYS_FILE_ENV}"
-            ))),
+            (Some(_), Some(_)) => Err(keys_error("set one of keys and keys_file")),
         }
     }
 
@@ -327,9 +341,12 @@ fn chrono_now() -> i64 {
         .unwrap_or_default()
 }
 
-/// `base` with application keys in front when the environment configures them.
-pub fn with_application_keys(base: Arc<dyn TokenValidator>) -> Result<Arc<dyn TokenValidator>> {
-    Ok(match ApplicationTokenValidator::from_env()? {
+/// `base` with application keys in front when the section configures them.
+pub fn with_application_keys(
+    base: Arc<dyn TokenValidator>,
+    settings: &ApplicationTokenKeys,
+) -> Result<Arc<dyn TokenValidator>> {
+    Ok(match ApplicationTokenValidator::from_settings(settings)? {
         Some(keys) => {
             tracing::info!("application token keys configured: end-user tokens verify locally");
             Arc::new(ChainedTokenValidator::new(vec![Arc::new(keys), base]))

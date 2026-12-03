@@ -39,15 +39,16 @@ impl RegistryView for Registry {
             endpoints: self.endpoints.clone(),
             namespace: self.namespace.clone(),
             ttl: self.ttl_secs,
-            load_balance_strategy: format!("{:?}", self.load_balance)
-                .chars()
-                .fold(String::new(), |mut out, c| {
+            load_balance_strategy: format!("{:?}", self.load_balance).chars().fold(
+                String::new(),
+                |mut out, c| {
                     if c.is_uppercase() && !out.is_empty() {
                         out.push('_');
                     }
                     out.push(c.to_ascii_lowercase());
                     out
-                }),
+                },
+            ),
         })
     }
 
@@ -102,7 +103,9 @@ mod tests {
 
     #[test]
     fn consul_mode_maps_to_registry_config() {
-        let r = registry("mode = \"consul\"\nendpoints = [\"http://c:8500\"]\nload_balance = \"round_robin\"\n");
+        let r = registry(
+            "mode = \"consul\"\nendpoints = [\"http://c:8500\"]\nload_balance = \"round_robin\"\n",
+        );
         let c = r.registry_config().unwrap();
         assert_eq!(c.registry_type, "consul");
         assert_eq!(c.load_balance_strategy, "round_robin");

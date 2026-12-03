@@ -18,7 +18,7 @@ use parking_lot::Mutex;
 use crate::event::{Origin, OutgoingEvent, app_events, now_ms};
 use crate::metrics::{EventDrop, metrics};
 use crate::recorder::{Shared, UsageRecorder, WindowState};
-use crate::{NATS_URL_ENV, STREAM, SUBJECT_PREFIX, WINDOW_SECS_ENV};
+use crate::{STREAM, SUBJECT_PREFIX};
 
 const DEFAULT_WINDOW_SECS: u64 = 60;
 const MIN_WINDOW_SECS: u64 = 10;
@@ -117,25 +117,6 @@ fn usage_stream_spec() -> NatsStreamSpec {
 }
 
 impl UsageReporter {
-    /// Connects when [`NATS_URL_ENV`] is set; otherwise a disabled reporter with one warning.
-    /// [`WINDOW_SECS_ENV`] sets the window (10..=3600 seconds, default 60); it is only read
-    /// when reporting is enabled.
-    pub async fn from_env(producer: &'static str) -> Result<Self> {
-        match std::env::var(NATS_URL_ENV) {
-            Ok(url) if !url.trim().is_empty() => {
-                let window = window_from_env(std::env::var(WINDOW_SECS_ENV).ok().as_deref())?;
-                Self::connect(producer, url.trim(), window).await
-            }
-            Ok(_) | Err(std::env::VarError::NotPresent) => {
-                tracing::warn!(producer, "{NATS_URL_ENV} not set: usage is not reported");
-                Ok(Self::disabled())
-            }
-            Err(std::env::VarError::NotUnicode(_)) => {
-                Err(config_error(format!("{NATS_URL_ENV} is not valid UTF-8")))
-            }
-        }
-    }
-
     /// Connects to `url` (`resources.nats.<usage>`) with a window of `window_secs`
     /// (10..=3600, default 60); `None` is a disabled reporter with one warning.
     pub async fn from_config(
@@ -145,8 +126,7 @@ impl UsageReporter {
     ) -> Result<Self> {
         match url.map(str::trim).filter(|u| !u.is_empty()) {
             Some(url) => {
-                let window =
-                    window_from_env(window_secs.map(|s| s.to_string()).as_deref())?;
+                let window = parse_window(window_secs.map(|s| s.to_string()).as_deref())?;
                 Self::connect(producer, url, window).await
             }
             None => {
@@ -478,7 +458,7 @@ async fn send(
     .await
 }
 
-fn window_from_env(raw: Option<&str>) -> Result<Duration> {
+fn parse_window(raw: Option<&str>) -> Result<Duration> {
     let secs = match raw.map(str::trim).filter(|raw| !raw.is_empty()) {
         None => DEFAULT_WINDOW_SECS,
         Some(raw) => raw
@@ -487,7 +467,7 @@ fn window_from_env(raw: Option<&str>) -> Result<Duration> {
             .filter(|secs| (MIN_WINDOW_SECS..=MAX_WINDOW_SECS).contains(secs))
             .ok_or_else(|| {
                 config_error(format!(
-                    "{WINDOW_SECS_ENV} must be {MIN_WINDOW_SECS}..={MAX_WINDOW_SECS} seconds"
+                    "usage window must be {MIN_WINDOW_SECS}..={MAX_WINDOW_SECS} seconds"
                 ))
             })?,
     };
@@ -1032,18 +1012,15 @@ mod tests {
 
     #[test]
     fn the_window_comes_from_the_environment_within_bounds() {
-        assert_eq!(window_from_env(None).unwrap(), Duration::from_secs(60));
-        assert_eq!(window_from_env(Some(" ")).unwrap(), Duration::from_secs(60));
+        assert_eq!(parse_window(None).unwrap(), Duration::from_secs(60));
+        assert_eq!(parse_window(Some(" ")).unwrap(), Duration::from_secs(60));
+        assert_eq!(parse_window(Some("10")).unwrap(), Duration::from_secs(10));
         assert_eq!(
-            window_from_env(Some("10")).unwrap(),
-            Duration::from_secs(10)
-        );
-        assert_eq!(
-            window_from_env(Some("3600")).unwrap(),
+            parse_window(Some("3600")).unwrap(),
             Duration::from_secs(3600)
         );
         for invalid in ["9", "3601", "abc", "-1"] {
-            assert!(window_from_env(Some(invalid)).is_err(), "{invalid}");
+            assert!(parse_window(Some(invalid)).is_err(), "{invalid}");
         }
     }
 }

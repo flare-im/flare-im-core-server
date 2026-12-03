@@ -367,7 +367,7 @@ fn build_chat_message(user_id: &str, recipient_id: &str, message: &str) -> Proto
     extra.insert("conversation_type".to_string(), "single".to_string());
 
     // 单聊时 channel_id = 对方 user_id（proto 无 receiver_id 字段）
-    let msg = flare_proto::common::Message {
+    flare_proto::common::Message {
         server_id: generate_message_id(),
         conversation_id: conversation_id.clone(),
         client_msg_id: String::new(),
@@ -381,8 +381,7 @@ fn build_chat_message(user_id: &str, recipient_id: &str, message: &str) -> Proto
         content: Some(message_content),
         attributes: extra,
         ..Default::default()
-    };
-    msg
+    }
 }
 fn register_example_encryptor() {
     // ============================================================

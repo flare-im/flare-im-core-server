@@ -78,12 +78,33 @@ impl HookExecutionsSection {
 
 impl Validate for HookExecutionsSection {
     fn validate(&self, _cx: &ValidateContext<'_>, out: &mut Problems) {
-        range(out, "hook_executions.buffer_capacity", self.buffer_capacity as u64, 100, 1_000_000);
-        range(out, "hook_executions.batch_size", self.batch_size as u64, 1, 5_000);
-        range(out, "hook_executions.flush_interval_ms", self.flush_interval_ms, 50, 60_000);
+        range(
+            out,
+            "hook_executions.buffer_capacity",
+            self.buffer_capacity as u64,
+            100,
+            1_000_000,
+        );
+        range(
+            out,
+            "hook_executions.batch_size",
+            self.batch_size as u64,
+            1,
+            5_000,
+        );
+        range(
+            out,
+            "hook_executions.flush_interval_ms",
+            self.flush_interval_ms,
+            50,
+            60_000,
+        );
         let r = self.success_sample_ratio;
         if !(r.is_finite() && (0.0..=1.0).contains(&r)) {
-            out.push("hook_executions.success_sample_ratio", "must be between 0 and 1");
+            out.push(
+                "hook_executions.success_sample_ratio",
+                "must be between 0 and 1",
+            );
         }
     }
 }
@@ -126,8 +147,20 @@ impl HookCircuitSection {
 
 impl Validate for HookCircuitSection {
     fn validate(&self, _cx: &ValidateContext<'_>, out: &mut Problems) {
-        range(out, "hook_circuit.failure_threshold", u64::from(self.failure_threshold), 1, 1_000);
-        range(out, "hook_circuit.failure_window_secs", self.failure_window_secs, 1, 3_600);
+        range(
+            out,
+            "hook_circuit.failure_threshold",
+            u64::from(self.failure_threshold),
+            1,
+            1_000,
+        );
+        range(
+            out,
+            "hook_circuit.failure_window_secs",
+            self.failure_window_secs,
+            1,
+            3_600,
+        );
         range(out, "hook_circuit.open_secs", self.open_secs, 1, 3_600);
     }
 }
@@ -187,8 +220,10 @@ mod tests {
 
     #[test]
     fn sections_parse_and_reject_unknown_keys() {
-        let s: HookExecutionsSection =
-            toml::from_str("enabled = false\nbuffer_capacity = 2000\nsuccess_sample_ratio = 0.25\n").unwrap();
+        let s: HookExecutionsSection = toml::from_str(
+            "enabled = false\nbuffer_capacity = 2000\nsuccess_sample_ratio = 0.25\n",
+        )
+        .unwrap();
         assert!(!s.enabled);
         assert_eq!(s.config().buffer_settings().sample_every, 4);
         assert!(toml::from_str::<HookCircuitSection>("open_sec = 5\n").is_err());

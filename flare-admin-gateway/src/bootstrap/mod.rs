@@ -72,9 +72,8 @@ async fn serve(
     let request_timeout = Duration::from_secs(settings.grpc.request_timeout_secs);
     // 进程级 gRPC 通道解析器：固定下游与可选的 Capability 下游共用。
     let consul = flare_im_core_service_kit::discovery::ConsulAgent::new();
-    let channels = Arc::new(
-        flare_im_core_service_kit::discovery::GrpcChannelResolver::new(consul.clone()),
-    );
+    let channels =
+        Arc::new(flare_im_core_service_kit::discovery::GrpcChannelResolver::new(consul.clone(), &*registry));
     let clients = Arc::new(
         AdminGrpcClients::connect(
             registry.clone(),
@@ -91,18 +90,17 @@ async fn serve(
     let capability = connect_capability(service, &registry, &settings, channels).await?;
 
     let observed_verifier = staff_verifier.clone();
-    let ops =
-        flare_im_server_runtime::flare_im_server_runtime_infra::ops::RuntimeProbe::from_env(
-            flare_im_core_service_kit::env_registry::CORE_ENV,
-            "core-admin",
-            move || {
-                use flare_im_server_runtime::flare_im_server_runtime_infra::ops::LoadedKeys;
-                Some(std::collections::BTreeMap::from([(
-                    "context".into(),
-                    LoadedKeys::context(observed_verifier.key_set()),
-                )]))
-            },
-        )?;
+    let ops = flare_im_server_runtime::flare_im_server_runtime_infra::ops::RuntimeProbe::from_env(
+        flare_im_core_service_kit::config::CORE_ENV,
+        "core-admin",
+        move || {
+            use flare_im_server_runtime::flare_im_server_runtime_infra::ops::LoadedKeys;
+            Some(std::collections::BTreeMap::from([(
+                "context".into(),
+                LoadedKeys::context(observed_verifier.key_set()),
+            )]))
+        },
+    )?;
     let app = create_admin_router(clients, capability)
         .layer(flare_im_core_service_kit::metrics::HttpMetricsLayer::new(
             ADMIN_GATEWAY,

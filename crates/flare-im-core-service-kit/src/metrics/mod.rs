@@ -18,7 +18,6 @@ use axum::{
     response::{IntoResponse, Response},
     routing::get,
 };
-use flare_im_server_runtime::error::{FlareError, Result};
 use flare_im_server_runtime_lifecycle::ServiceRuntime;
 use once_cell::sync::Lazy;
 use prometheus::{
@@ -27,7 +26,7 @@ use prometheus::{
 };
 use tokio::{net::TcpListener, sync::oneshot};
 
-use crate::config::ServiceMetricsSection;
+
 
 mod endpoint;
 pub use endpoint::*;

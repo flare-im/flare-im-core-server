@@ -34,11 +34,6 @@ const ALLOWED: &[(&str, usize, &str)] = &[
         "推送服务的部署级默认应用配置项（FLARE_CORE_PUSH_SERVER_DEFAULT_APP_ID 未设时为 0，单应用私有化默认），去留属第 36 条，待用户决定",
     ),
     (
-        "flare-signaling/gateway/src/application/handlers/command/auth_handler.rs",
-        1,
-        "令牌不带应用时的部署级默认应用（FLARE_CORE_ACCESS_GATEWAY_DEFAULT_APP_ID 未设时为 0，单应用私有化默认）；改为拒绝会让不带应用的令牌都登录失败，属第 36 条，待用户决定",
-    ),
-    (
         "flare-signaling/gateway/src/bootstrap/config.rs",
         1,
         "网关的部署级默认应用配置项（未设时为 0，单应用私有化默认），属第 36 条，待用户决定",

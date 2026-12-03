@@ -87,6 +87,7 @@ pub(super) async fn query_message_events(
     Ok((events, has_more))
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn query_events(
     store: &PgMessageStorage,
     ctx: &Ctx,

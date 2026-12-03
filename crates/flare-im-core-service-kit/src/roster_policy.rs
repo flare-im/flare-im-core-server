@@ -13,25 +13,6 @@ use tonic::{Request, Status};
 
 use crate::discovery::GrpcChannelResolver;
 
-pub const ENDPOINT_ENV: &str = "FLARE_CORE_CONVERSATION_ROSTER_POLICY_GRPC_URL";
-
-/// Conversation business types whose rosters a business system outside Core manages (comma
-/// separated, default empty): their identity views are disclosed only as the roster policy allows.
-pub const EXTERNAL_BUSINESS_TYPES_ENV: &str = "FLARE_CORE_EXTERNAL_ROSTER_BUSINESS_TYPES";
-
-pub fn external_business_types_from_env() -> Vec<String> {
-    crate::trusted_integration::comma_list(
-        &std::env::var(EXTERNAL_BUSINESS_TYPES_ENV).unwrap_or_default(),
-    )
-}
-
-pub fn endpoint_from_env() -> Option<String> {
-    std::env::var(ENDPOINT_ENV)
-        .ok()
-        .map(|endpoint| endpoint.trim().to_owned())
-        .filter(|endpoint| !endpoint.is_empty())
-}
-
 pub fn trusted_internal_reader(ctx: &Context) -> bool {
     ctx.get_data::<VerifiedContext>()
         .and_then(VerifiedContext::claims)

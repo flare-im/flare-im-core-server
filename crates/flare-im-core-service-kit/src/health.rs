@@ -63,7 +63,6 @@ impl Readiness {
         }
     }
 
-
     /// 启动装配完成。停机开始后再调用不会把状态拨回就绪。
     pub fn mark_ready(&self) {
         let _ = self.phase.compare_exchange(
@@ -128,7 +127,6 @@ pub fn readyz_router(readiness: Arc<Readiness>) -> axum::Router {
         }),
     )
 }
-
 
 fn parse_named_target(input: &str) -> (String, String) {
     if let Some((name, endpoint)) = input.split_once('=') {

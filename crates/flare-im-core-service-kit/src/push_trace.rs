@@ -11,12 +11,9 @@
 //! - 关掉（`enabled = false`）或进程里没有 tokio 运行时时是 [`PushTraceRecorder::disabled`]，
 //!   什么都不做。
 //!
-//! 各服务读自己的 `[services.<service>.trace]`（见 [`PushTraceConfig::load`]）。
+//! 各服务读自己的 `[services.<service>.trace]`（嵌在服务私有段里的 [`PushTraceConfig`]）。
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::ffi::OsStr;
-use std::fs;
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -92,21 +89,6 @@ impl Default for PushTraceConfig {
 }
 
 impl PushTraceConfig {
-    /// 从配置目录读出 `[services.<service>.trace]`（`service` 是配置里的服务名，例如 `push_server`），
-    /// 叠到缺省值上。目录下的 `base.toml`、`shared/*.toml`、`services/*.toml`、`overrides/*.toml`
-    /// 按这个顺序合并，后读的覆盖先读的；`config_path` 是单个文件时只读那个文件。读不懂的段告警后
-    /// 用缺省值，不阻止启动。
-    pub fn load(config_path: &str, service: &str) -> Self {
-        read_trace_section(Path::new(config_path), service)
-            .unwrap_or_default()
-            .sanitized()
-    }
-
-    /// [`Self::load`]，配置目录取 `FLARE_CORE_CONFIG_PATH`（缺省 `config`）。
-    pub fn for_service(service: &str) -> Self {
-        Self::load(&crate::runtime::resolve_config_path(), service)
-    }
-
     /// 0 换成缺省值，过大的收到上限；一批不超过队列容量。
     pub fn sanitized(self) -> Self {
         let defaults = Self::default();
@@ -401,83 +383,6 @@ fn batch_pipeline(batch: &[TraceItem], ttl_secs: u64) -> redis::Pipeline {
     pipeline
 }
 
-/// 配置目录里按合并顺序排好的文件。
-fn fragment_files(dir: &Path) -> Vec<PathBuf> {
-    let mut files = vec![dir.join("base.toml")];
-    for sub in ["shared", "services", "overrides"] {
-        let Ok(entries) = fs::read_dir(dir.join(sub)) else {
-            continue;
-        };
-        let mut found: Vec<PathBuf> = entries
-            .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-            .filter(|path| {
-                path.extension()
-                    .and_then(OsStr::to_str)
-                    .is_some_and(|ext| ext.eq_ignore_ascii_case("toml"))
-            })
-            .collect();
-        found.sort();
-        files.extend(found);
-    }
-    files
-}
-
-fn merge(base: &mut toml::Value, overlay: toml::Value) {
-    match (base, overlay) {
-        (toml::Value::Table(base), toml::Value::Table(overlay)) => {
-            for (key, value) in overlay {
-                match base.get_mut(&key) {
-                    Some(existing) => merge(existing, value),
-                    None => {
-                        base.insert(key, value);
-                    }
-                }
-            }
-        }
-        (base, overlay) => *base = overlay,
-    }
-}
-
-fn read_trace_section(path: &Path, service: &str) -> Option<PushTraceConfig> {
-    let files = if path.is_file() {
-        vec![path.to_path_buf()]
-    } else {
-        fragment_files(path)
-    };
-    let mut merged: Option<toml::Value> = None;
-    for file in files {
-        let Ok(text) = fs::read_to_string(&file) else {
-            continue;
-        };
-        let value: toml::Value = match toml::from_str(&text) {
-            Ok(value) => value,
-            Err(error) => {
-                tracing::warn!(file = %file.display(), error = %error, "config fragment not readable for the push decision trace");
-                continue;
-            }
-        };
-        let Some(section) = value
-            .get("services")
-            .and_then(|services| services.get(service))
-            .and_then(|service| service.get("trace"))
-        else {
-            continue;
-        };
-        match merged.as_mut() {
-            Some(merged) => merge(merged, section.clone()),
-            None => merged = Some(section.clone()),
-        }
-    }
-    let merged = merged?;
-    match merged.try_into::<PushTraceConfig>() {
-        Ok(config) => Some(config),
-        Err(error) => {
-            tracing::error!(service, error = %error, "invalid [services.<service>.trace]; using defaults");
-            None
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -511,60 +416,8 @@ mod tests {
     }
 
     #[test]
-    fn the_section_is_read_per_service_and_later_fragments_win() {
-        let dir = std::env::temp_dir().join(format!(
-            "flare-push-trace-config-{}-{}",
-            std::process::id(),
-            line!()
-        ));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(dir.join("services")).unwrap();
-        fs::create_dir_all(dir.join("overrides")).unwrap();
-        fs::write(
-            dir.join("services/flare-push-server.toml"),
-            "[services.push_server.trace]\nqueue = 1024\nbatch = 64\n",
-        )
-        .unwrap();
-        fs::write(
-            dir.join("overrides/local.toml"),
-            "[services.push_server.trace]\nbatch = 32\n\n[services.push_proxy.trace]\nenabled = false\n",
-        )
-        .unwrap();
-        let server = PushTraceConfig::load(dir.to_str().unwrap(), "push_server");
-        assert_eq!(server.queue, 1_024);
-        assert_eq!(server.batch, 32);
-        assert!(server.enabled);
-        let proxy = PushTraceConfig::load(dir.to_str().unwrap(), "push_proxy");
-        assert!(!proxy.enabled);
-        assert_eq!(proxy.queue, 8_192);
-        let worker = PushTraceConfig::load(dir.to_str().unwrap(), "push_worker");
-        assert_eq!(worker, PushTraceConfig::default());
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn a_missing_directory_or_unknown_field_means_defaults() {
-        assert_eq!(
-            PushTraceConfig::load("/definitely/not/a/config/dir", "push_server"),
-            PushTraceConfig::default()
-        );
-        let dir = std::env::temp_dir().join(format!(
-            "flare-push-trace-config-{}-{}",
-            std::process::id(),
-            line!()
-        ));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(dir.join("services")).unwrap();
-        fs::write(
-            dir.join("services/flare-push-server.toml"),
-            "[services.push_server.trace]\nqueue_size = 3\n",
-        )
-        .unwrap();
-        assert_eq!(
-            PushTraceConfig::load(dir.to_str().unwrap(), "push_server"),
-            PushTraceConfig::default()
-        );
-        let _ = fs::remove_dir_all(&dir);
+    fn an_unknown_field_is_rejected() {
+        assert!(toml::from_str::<PushTraceConfig>("queue_size = 3\n").is_err());
     }
 
     #[test]

@@ -400,54 +400,58 @@ impl KafkaConsumerConfig for MessageIngestConfig {
     }
 }
 
-/// 测试用：一个只含本服务所需资源的配置文件，加上私有段的覆盖行。
 #[cfg(test)]
-pub(crate) fn try_test_config(service_lines: &str) -> Result<MessageIngestConfig, ConfigError> {
-    let dir = std::env::temp_dir().join(format!("flare-ingest-config-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let file = dir.join("ingest.toml");
-    std::fs::write(
-        &file,
-        format!(
-            r#"
-[resources.redis.message_wal]
-url = "env:T_REDIS"
-[resources.nats.core]
-url = "env:T_NATS"
-[product.mq.jetstream.message]
-nats = "core"
-[services.message_ingest]
-wal_store = "message_wal"
-{service_lines}
-"#
-        ),
-    )
-    .unwrap();
-    let args = flare_im_server_runtime_config::ConfigArgs {
-        config: vec![file],
-        ..Default::default()
-    };
-    let vars = [
-        ("T_REDIS", "redis://127.0.0.1:1"),
-        ("T_NATS", "nats://127.0.0.1:1"),
-        ("FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY", "test-key"),
-        ("FLARE_CORE_WRITE_PROOF_PRIVATE_KEY", "test-key"),
-    ]
-    .map(|(k, v)| (k.to_string(), v.to_string()));
-    let result = ConfigTree::from_sources(&kit_config::PRODUCT, &args, vars)
-        .and_then(|tree| MessageIngestConfig::load(&tree));
-    std::fs::remove_dir_all(&dir).unwrap();
-    result
-}
+pub mod test_support {
+    use super::*;
 
-#[cfg(test)]
-pub(crate) fn test_config(service_lines: &str) -> MessageIngestConfig {
-    try_test_config(service_lines).unwrap_or_else(|e| panic!("{e}"))
+    /// 测试用：一个只含本服务所需资源的配置文件，加上私有段的覆盖行。
+    pub(crate) fn try_test_config(service_lines: &str) -> Result<MessageIngestConfig, ConfigError> {
+        let dir = std::env::temp_dir().join(format!("flare-ingest-config-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("ingest.toml");
+        std::fs::write(
+            &file,
+            format!(
+                r#"
+    [resources.redis.message_wal]
+    url = "env:T_REDIS"
+    [resources.nats.core]
+    url = "env:T_NATS"
+    [product.mq.jetstream.message]
+    nats = "core"
+    [services.message_ingest]
+    wal_store = "message_wal"
+    {service_lines}
+    "#
+            ),
+        )
+        .unwrap();
+        let args = flare_im_server_runtime_config::ConfigArgs {
+            config: vec![file],
+            ..Default::default()
+        };
+        let vars = [
+            ("T_REDIS", "redis://127.0.0.1:1"),
+            ("T_NATS", "nats://127.0.0.1:1"),
+            ("FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY", "test-key"),
+            ("FLARE_CORE_WRITE_PROOF_PRIVATE_KEY", "test-key"),
+        ]
+        .map(|(k, v)| (k.to_string(), v.to_string()));
+        let result = ConfigTree::from_sources(&kit_config::PRODUCT, &args, vars)
+            .and_then(|tree| MessageIngestConfig::load(&tree));
+        std::fs::remove_dir_all(&dir).unwrap();
+        result
+    }
+
+    pub(crate) fn test_config(service_lines: &str) -> MessageIngestConfig {
+        try_test_config(service_lines).unwrap_or_else(|e| panic!("{e}"))
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::test_support::*;
 
     #[test]
     fn defaults_match_the_old_loader() {

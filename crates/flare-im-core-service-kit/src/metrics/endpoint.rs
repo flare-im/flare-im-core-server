@@ -53,40 +53,6 @@ impl MetricsEndpointConfig {
         }
     }
 
-    /// 由 `[services.<name>.metrics]` 段解析。段缺失或 `enabled = false` 时关闭；
-    /// 启用却没给端口、或地址非法，属于显式配置错误，拒绝启动。
-    pub fn from_section(
-        service_name: &str,
-        section: Option<&ServiceMetricsSection>,
-    ) -> Result<Self> {
-        let Some(section) = section else {
-            return Ok(Self::disabled());
-        };
-        if section.enabled == Some(false) {
-            return Ok(Self::disabled());
-        }
-        let port = section.port.filter(|port| *port != 0).ok_or_else(|| {
-            FlareError::system(format!(
-                "[services.{service_name}.metrics] is enabled but has no port"
-            ))
-        })?;
-        let address = section
-            .address
-            .as_deref()
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .unwrap_or("0.0.0.0");
-        let mut config = Self::new(address, port);
-        if let Some(path) = section.path.as_deref() {
-            config = config.with_path(path);
-        }
-        config.socket_addr().map_err(|error| {
-            FlareError::system(format!(
-                "[services.{service_name}.metrics] invalid address {address}:{port}: {error}"
-            ))
-        })?;
-        Ok(config)
-    }
 }
 
 impl Default for MetricsEndpointConfig {

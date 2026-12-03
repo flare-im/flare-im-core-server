@@ -815,6 +815,7 @@ async fn catalog_snapshot(
 }
 
 /// What one usable (enabled, in effect) plugin contributes to a client's catalog.
+#[allow(clippy::large_enum_variant)]
 enum CatalogPluginEntry {
     Listed {
         plugin: flare_im_core_capability_core::plugin::ui::ClientPlugin,

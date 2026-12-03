@@ -75,8 +75,8 @@ pub fn check_examples(
             env: Some(env.clone()),
             ..ConfigArgs::default()
         };
-        let result = ConfigTree::from_sources(&PRODUCT, &args, vars.clone())
-            .and_then(|tree| load(&tree));
+        let result =
+            ConfigTree::from_sources(&PRODUCT, &args, vars.clone()).and_then(|tree| load(&tree));
         if let Err(e) = result {
             failures.push(format!("environment {env}: {e}"));
         }

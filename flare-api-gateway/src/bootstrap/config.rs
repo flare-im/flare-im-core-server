@@ -53,6 +53,9 @@ pub struct ApiGatewaySection {
     /// 额外信任的 JWT 发行方（如业务系统登录 token）。
     #[serde(default)]
     pub trusted_token_issuers: Vec<TrustedIssuerSettings>,
+    /// 应用令牌公钥（本地验应用签发的终端用户令牌）；不配则不本地验。
+    #[serde(default)]
+    pub application_tokens: flare_im_core_service_kit::application_tokens::ApplicationTokenKeys,
     /// HTTP 发送与能力分发给下游签身份上下文用的 Cell 私钥（PEM）。
     #[serde(default = "default_ctx_private_key")]
     pub ctx_private_key: Secret,
@@ -112,6 +115,7 @@ impl Validate for ApiGatewaySection {
         validate_max_body_size(self.max_body_size, out);
         out.nested("grpc", &self.grpc, cx);
         out.nested("auth", &self.auth, cx);
+        out.nested("application_tokens", &self.application_tokens, cx);
         out.nested("rate_limit", &self.rate_limit, cx);
         // 缺失的密钥已由加载报出；这里只查拿到的值是否太弱。
         let secret = self.token_secret.expose();
@@ -128,10 +132,7 @@ impl Validate for ApiGatewaySection {
             out.push("token_ttl_seconds", "cannot be 0");
         }
         if self.app_policy == AppAccessPolicy::Strict && self.app_runtime.is_none() {
-            out.push(
-                "app_runtime",
-                "is required when app_policy = \"strict\"",
-            );
+            out.push("app_runtime", "is required when app_policy = \"strict\"");
         }
         if self.platform.is_some() && self.app_runtime.is_none() {
             out.push("app_runtime", "is required by the platform partition");
@@ -139,7 +140,10 @@ impl Validate for ApiGatewaySection {
         if let Some(platform) = &self.platform {
             out.nested("platform", platform, cx);
         }
-        if self.usage_window_secs.is_some_and(|s| !(10..=3600).contains(&s)) {
+        if self
+            .usage_window_secs
+            .is_some_and(|s| !(10..=3600).contains(&s))
+        {
             out.push("usage_window_secs", "must be 10..=3600");
         }
     }

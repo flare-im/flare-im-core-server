@@ -28,7 +28,7 @@
 //! flushes the current partial window. A crash also loses any unacknowledged in-memory backlog;
 //! overload/shutdown can drop events. Neither metering completeness nor durable billing is promised.
 //!
-//! [`NATS_URL_ENV`] unset disables the reporter with one warning (local development, Community
+//! No usage NATS configured disables the reporter with one warning (local development, Community
 //! deployments without a platform); set but unreachable at startup is a startup error, the same
 //! rule as the business usage snapshots that share the stream. The event contract is documented in
 //! `docs/usage-events.md`.
@@ -51,7 +51,3 @@ pub use reporter::{UsageLimits, UsageReporter};
 pub const STREAM: &str = "flare_usage";
 /// Subject family; each event goes to `flare.usage.v1.<app>`.
 pub const SUBJECT_PREFIX: &str = "flare.usage.v1";
-/// NATS endpoint of the usage stream; unset disables the reporter.
-pub const NATS_URL_ENV: &str = "FLARE_CORE_USAGE_NATS_URL";
-/// Window length in seconds (10..=3600, default 60).
-pub const WINDOW_SECS_ENV: &str = "FLARE_CORE_USAGE_WINDOW_SECS";

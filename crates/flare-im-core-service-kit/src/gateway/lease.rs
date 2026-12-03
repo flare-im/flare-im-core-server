@@ -19,7 +19,6 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
-use crate::config::FlareAppConfig;
 use crate::redis_connection::{RedisConnectionLimits, SharedRedisConnection};
 
 /// 租约键前缀：`gw:lease:{gateway_id}`。
@@ -39,8 +38,6 @@ pub const LEASE_PROBE_CACHE_TTL: Duration = Duration::from_secs(2);
 /// 原网关 ID、这个标记与新进程的启动随机串拼成。
 pub const ORPHAN_MARKER: &str = "#orphan-";
 
-/// 读 Online 会话 Redis 时与 signaling-online 用同一个环境变量覆盖，两边不会各指一个实例。
-const SESSION_REDIS_URL_ENV: &str = "FLARE_CORE_SIGNALING_ONLINE_REDIS_URL";
 /// 本地缓存的网关数上限，超过就先清掉过期项。
 const PROBE_CACHE_MAX_ENTRIES: usize = 1024;
 
@@ -101,22 +98,6 @@ pub struct GatewayLease {
     pub conns: u64,
     #[serde(default)]
     pub boot: String,
-}
-
-/// Online 会话 Redis：`FLARE_CORE_SIGNALING_ONLINE_REDIS_URL`，否则 `services.signaling_online.redis` 指向的
-/// profile。两者都没有时返回 `None`，调用方不启用租约（网关不写、路由不查），行为与以前一致。
-pub fn session_redis_url(app: &FlareAppConfig) -> Option<String> {
-    std::env::var(SESSION_REDIS_URL_ENV)
-        .ok()
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
-        .or_else(|| {
-            app.signaling_online_service()
-                .redis
-                .as_deref()
-                .and_then(|name| app.redis_profile(name))
-                .map(|profile| profile.url.clone())
-        })
 }
 
 /// 网关是否还能投递：租约在，或者它根本不在租约体系里（不在 `gw:known`）。后者让滚动升级期间

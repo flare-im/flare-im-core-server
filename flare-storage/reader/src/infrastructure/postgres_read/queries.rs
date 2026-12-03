@@ -2,6 +2,7 @@
 
 use super::*;
 
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn query_messages(
     store: &PgMessageStorage,
     ctx: &Ctx,
@@ -113,6 +114,7 @@ pub(super) async fn query_messages(
     Ok(messages)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn query_messages_by_seq(
     store: &PgMessageStorage,
     ctx: &Ctx,

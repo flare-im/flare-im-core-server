@@ -194,8 +194,8 @@ where
         if message.status == 1 || message.status == 0 {
             message.status = 2;
         }
-        if let Some(policy) = message.retention_policy.as_ref() {
-            if retention_mode_enabled(policy.mode)
+        if let Some(policy) = message.retention_policy.as_ref()
+            && retention_mode_enabled(policy.mode)
                 && policy
                     .expire_after_seconds
                     .is_some_and(|seconds| seconds <= 0)
@@ -205,7 +205,6 @@ where
                     "expire_after_seconds must be positive when retention is enabled"
                 ));
             }
-        }
 
         let mut timeline = extract_timeline_from_extra(&request.metadata, current_millis());
         timeline.persisted_ts = Some(current_millis());

@@ -70,8 +70,7 @@ fn notification_settings_pass_through_as_opaque_payloads() {
         base_settings_version: 4,
     };
     let request =
-        SyncRequest::try_from(sync(Some(Payload::UserNotificationSettings(patch))))
-            .unwrap();
+        SyncRequest::try_from(sync(Some(Payload::UserNotificationSettings(patch)))).unwrap();
     let SyncRequest::UserNotificationSettings(command) = request else {
         panic!("expected notification settings patch");
     };

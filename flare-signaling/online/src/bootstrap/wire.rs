@@ -273,7 +273,7 @@ fn push_proxy_channels(
                 let url = push_proxy_authority(&online_config.registry)?;
                 // 进程级 gRPC 通道解析器：Online 只经这一个客户端按 authority 取通道。
                 let channels = Arc::new(
-                    flare_im_core_service_kit::discovery::GrpcChannelResolver::new(consul.clone()),
+                    flare_im_core_service_kit::discovery::GrpcChannelResolver::new(consul.clone(), &online_config.registry),
                 );
                 let push_proxy = Arc::new(GrpcPushProxyClient::new(&url, signer, channels)?);
                 let (handoff_queue, handoff_dispatcher) =

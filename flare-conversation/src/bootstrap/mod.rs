@@ -44,7 +44,7 @@ impl ApplicationBootstrap {
         // gateway's own key (`kid=api-gateway`), see `interface::grpc::service_readers`.
         let read_layer = flare_im_server_runtime::SignedIdentityLayer::new(
             flare_im_server_runtime::SignedContextVerifier::from_env(
-                flare_im_core_service_kit::env_registry::CORE_ENV,
+                flare_im_core_service_kit::config::CORE_ENV,
             )
             .map_err(|e| {
                 flare_im_server_runtime::error::FlareError::system(format!(

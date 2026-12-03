@@ -42,5 +42,5 @@ pub use request_context::{
     extract_session_id_from_context, require_app_id_from_context, require_context,
     require_request_id_from_context, require_user_id_from_context,
 };
-pub use service_names::{get_service_name, service_name_env_var, validate_service_name};
+pub use service_names::validate_service_name;
 pub use wal::wal_pending_index_key;

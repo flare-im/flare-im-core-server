@@ -122,7 +122,7 @@ pub async fn initialize(
     let publisher = Arc::new(build_push_publisher(&config).await?);
     // 进程级 gRPC 通道解析器：在线状态、会话与 Storage Reader 读取共用。
     let channels =
-        Arc::new(flare_im_core_service_kit::discovery::GrpcChannelResolver::new(consul.clone()));
+        Arc::new(flare_im_core_service_kit::discovery::GrpcChannelResolver::new(consul.clone(), &config.registry));
     let online_status = Arc::new(
         OnlineStatusService::new(
             OnlineStatusSettings {

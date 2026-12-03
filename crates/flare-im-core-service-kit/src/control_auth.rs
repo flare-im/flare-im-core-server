@@ -79,20 +79,6 @@ impl PlatformAssertionVerifier {
         )?)))
     }
 
-    /// Parsing an absent key does not grant a legacy fallback: protected RPCs
-    /// will return UNAUTHENTICATED until the platform public key is configured.
-    pub fn from_env() -> flare_im_server_runtime::error::Result<Option<Self>> {
-        match std::env::var("FLARE_CORE_PLATFORM_PUBLIC_KEY") {
-            Ok(material) => Ok(Some(Self::from_public_key(&material)?)),
-            Err(std::env::VarError::NotPresent) => Ok(None),
-            Err(std::env::VarError::NotUnicode(_)) => {
-                Err(flare_im_server_runtime::error::FlareError::system(
-                    "FLARE_CORE_PLATFORM_PUBLIC_KEY has invalid encoding",
-                ))
-            }
-        }
-    }
-
     /// Verifies a control assertion: EdDSA with the platform key, issuer `flare-platform`,
     /// audience [`CORE_PROJECTION_AUDIENCE`], `token_use=control`, lifetime at most 60 s, and
     /// one of the two platform service subjects. Any other subject is `UNAUTHENTICATED`.

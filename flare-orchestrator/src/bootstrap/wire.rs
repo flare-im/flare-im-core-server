@@ -235,7 +235,7 @@ fn connect_channel(
     registry: &flare_im_server_runtime_config::Registry,
     dependency: &str,
 ) -> Result<tonic::transport::Channel> {
-    flare_im_core_service_kit::discovery::connect_grpc_channel_lazy_from_app_config(
+    flare_im_core_service_kit::discovery::connect_grpc_channel_lazy(
         registry,
         dependency,
         dependency,

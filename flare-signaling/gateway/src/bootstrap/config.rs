@@ -113,6 +113,9 @@ pub struct SignalingGatewaySection {
     pub token_ttl_seconds: u64,
     #[serde(default)]
     pub trusted_token_issuers: Vec<TrustedTokenIssuer>,
+    /// 应用令牌公钥（本地验应用签发的终端用户令牌）；不配则不本地验。
+    #[serde(default)]
+    pub application_tokens: flare_im_core_service_kit::application_tokens::ApplicationTokenKeys,
     /// 令牌撤销、kick / notice 频道与构建分布所在的 Redis；不配则这几项都不启用。
     #[serde(default)]
     pub token_store: Option<ResourceRef<Redis>>,
@@ -260,7 +263,8 @@ impl ServiceSection for SignalingGatewaySection {
 }
 
 impl Validate for SignalingGatewaySection {
-    fn validate(&self, _cx: &ValidateContext<'_>, out: &mut Problems) {
+    fn validate(&self, cx: &ValidateContext<'_>, out: &mut Problems) {
+        out.nested("application_tokens", &self.application_tokens, cx);
         if self.auth.mode == AuthProviderMode::CoreJwt && self.token_secret.is_none() {
             out.push("token_secret", "required when auth.mode = core_jwt");
         }
@@ -292,7 +296,10 @@ impl Validate for SignalingGatewaySection {
             .listen
             .is_some_and(|l| l.port() == self.ws_port || l.port() == self.ws_port.wrapping_add(1))
         {
-            out.push("listen", "the gRPC port must differ from ws_port and ws_port + 1 (QUIC)");
+            out.push(
+                "listen",
+                "the gRPC port must differ from ws_port and ws_port + 1 (QUIC)",
+            );
         }
         if self.notice_refresh_rps_per_node == 0 {
             out.push("notice_refresh_rps_per_node", "must be positive");

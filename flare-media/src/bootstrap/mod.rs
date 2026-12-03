@@ -11,10 +11,10 @@ use flare_im_server_runtime::SignedContextVerifier;
 use flare_im_server_runtime::error::Result;
 use tracing::info;
 
-use crate::bootstrap::config::{MediaConfig, MediaSection};
 use crate::application::handlers::command::media_service::{
     MediaService, UPLOAD_SESSION_RECLAIM_INTERVAL, UploadReclaimReport,
 };
+use crate::bootstrap::config::{MediaConfig, MediaSection};
 
 /// 进程入口：加载配置、初始化日志后启动服务。
 pub async fn run() -> Result<()> {
@@ -165,7 +165,10 @@ async fn reclaim_round(media_service: &MediaService) {
 fn media_identity_verifier(section: &MediaSection) -> Result<SignedContextVerifier> {
     flare_im_core_service_kit::staff_context::admin_staff_verifier_from_sources(
         "Media",
-        section.internal_ctx_public_keys.as_ref().map(|s| s.expose()),
+        section
+            .internal_ctx_public_keys
+            .as_ref()
+            .map(|s| s.expose()),
         section.internal_ctx_public_key.as_ref().map(|s| s.expose()),
     )
 }

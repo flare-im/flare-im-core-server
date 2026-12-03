@@ -11,7 +11,7 @@
 //! is not a durable commit or client delivery acknowledgement.
 //! Only effects of a Staff context are recorded: end users and services are not operators.
 //! A failed publish is only logged, because the effect has already happened and the audit
-//! event is asynchronous, not a precondition of the write. [`NATS_URL_ENV`] unset disables the
+//! event is asynchronous, not a precondition of the write. no audit NATS configured disables the
 //! sink with one warning (local development); set but unreachable at startup is a startup error.
 
 use std::collections::HashMap;
@@ -32,8 +32,6 @@ pub mod write_proof;
 pub const STREAM: &str = "flare_audit";
 pub const SUBJECT_PREFIX: &str = "flare.audit.v1";
 pub const EFFECT_EVENT: &str = "flare.audit.effect.v1";
-pub const NATS_URL_ENV: &str = "FLARE_CORE_AUDIT_NATS_URL";
-
 #[derive(Serialize)]
 pub struct EffectEvent<'a> {
     pub event: &'static str,
@@ -84,31 +82,15 @@ pub struct AuditEffects {
 }
 
 impl AuditEffects {
-    /// Connects when [`NATS_URL_ENV`] is set; otherwise a disabled sink with a warning.
-    pub async fn from_env(source: &'static str) -> Result<Self> {
-        match std::env::var("FLARE_CORE_AUDIT_NATS_URL") {
-            Ok(url) if !url.trim().is_empty() => Self::connect(source, url.trim()).await,
-            Ok(_) | Err(std::env::VarError::NotPresent) => {
-                tracing::warn!(
-                    source,
-                    "{NATS_URL_ENV} not set: audit broker publishing is disabled"
-                );
-                Ok(Self::disabled(source))
-            }
-            Err(_) => Err(ErrorBuilder::new(
-                ErrorCode::ConfigurationError,
-                format!("{NATS_URL_ENV} is not valid UTF-8"),
-            )
-            .build_error()),
-        }
-    }
-
     /// Connects to `url` (`resources.nats.<audit>`); `None` is a disabled sink with a warning.
     pub async fn from_url(source: &'static str, url: Option<&str>) -> Result<Self> {
         match url.map(str::trim).filter(|u| !u.is_empty()) {
             Some(url) => Self::connect(source, url).await,
             None => {
-                tracing::warn!(source, "no audit NATS configured: audit broker publishing is disabled");
+                tracing::warn!(
+                    source,
+                    "no audit NATS configured: audit broker publishing is disabled"
+                );
                 Ok(Self::disabled(source))
             }
         }

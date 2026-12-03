@@ -106,7 +106,7 @@ impl GrpcSyncAdapters {
         }
         let fallback =
             flare_im_core_service_kit::discovery::default_static_grpc_fallback(service_name);
-        let channel = flare_im_core_service_kit::discovery::connect_grpc_channel_from_app_config(
+        let channel = flare_im_core_service_kit::discovery::connect_grpc_channel(
             &self.consul,
             &self.registry,
             service_name,

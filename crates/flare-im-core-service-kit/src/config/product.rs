@@ -51,6 +51,9 @@ pub static PRODUCT: Product = Product {
     ],
 };
 
+/// 交给共享运行时（`KeySet::from_env`、发现调优、ops）的变量前缀；这些入口在 M5 改吃类型化配置后删除。
+pub const CORE_ENV: crate::EnvPrefix = crate::EnvPrefix::new("FLARE_CORE");
+
 /// 按发现名找服务目录条目。
 pub fn catalog_entry(discovery_name: &str) -> Option<&'static ServiceEntry> {
     PRODUCT

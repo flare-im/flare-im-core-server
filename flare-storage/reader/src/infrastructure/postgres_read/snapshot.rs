@@ -201,6 +201,7 @@ pub(super) async fn get_sync_snapshot(
     Ok(results)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn update_sync_cursor(
     store: &PgMessageStorage,
     ctx: &Ctx,

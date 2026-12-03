@@ -265,18 +265,17 @@ fn build_conversation_client(
     Arc<ConversationClient>,
     flare_im_server_runtime::SignedContextSigner,
 )> {
-    let conversation_channel =
-        flare_im_core_service_kit::discovery::connect_grpc_channel_lazy_from_app_config(
-            &config.registry,
-            CONVERSATION,
-            CONVERSATION,
-            flare_im_core_service_kit::discovery::default_static_grpc_fallback(CONVERSATION),
-        )
-        .map_err(|e| {
-            flare_im_server_runtime::error::FlareError::system(format!(
-                "lazy conversation channel failed: {e}"
-            ))
-        })?;
+    let conversation_channel = flare_im_core_service_kit::discovery::connect_grpc_channel_lazy(
+        &config.registry,
+        CONVERSATION,
+        CONVERSATION,
+        flare_im_core_service_kit::discovery::default_static_grpc_fallback(CONVERSATION),
+    )
+    .map_err(|e| {
+        flare_im_server_runtime::error::FlareError::system(format!(
+            "lazy conversation channel failed: {e}"
+        ))
+    })?;
     // 摄入自己的 Service 身份：成员读（WAL 重放、没有入站签名时）与 seq floor 读都以它签名，
     // 读接口只收签名的调用，所以没有 Cell 私钥不启动。
     let service_signer = flare_im_core_service_kit::signed_read::service_signer(
@@ -310,18 +309,15 @@ async fn build_sequence_allocator(
     // 懒连接失败仅告警并退化为普通 INCR（绝不比现状更差），不阻断摄入服务启动。
     // floor 是摄入自己按应用与会话做的读：以摄入的 Service 身份为消息应用签名，不转发可能属于
     // 另一应用的入站签名。
-    let floor_channel =
-        flare_im_core_service_kit::discovery::connect_grpc_channel_lazy_from_app_config(
-            registry,
-            STORAGE_READER,
-            STORAGE_READER,
-            flare_im_core_service_kit::discovery::default_static_grpc_fallback(STORAGE_READER),
-        )
-        .map_err(|e| {
-            flare_im_server_runtime::error::FlareError::system(format!(
-                "sequence floor reader: {e}"
-            ))
-        })?;
+    let floor_channel = flare_im_core_service_kit::discovery::connect_grpc_channel_lazy(
+        registry,
+        STORAGE_READER,
+        STORAGE_READER,
+        flare_im_core_service_kit::discovery::default_static_grpc_fallback(STORAGE_READER),
+    )
+    .map_err(|e| {
+        flare_im_server_runtime::error::FlareError::system(format!("sequence floor reader: {e}"))
+    })?;
     let sequence_allocator = sequence_allocator.with_floor_provider(Arc::new(
         flare_im_core_service_kit::sequence_floor::StorageSeqFloorProvider::new(
             floor_channel,
@@ -561,7 +557,7 @@ async fn build_hook_runtime(
     let registry = HookRegistry::new();
     // 进程级通道解析器：本服务只有 gRPC Hook 按 authority 取通道。
     let channels =
-        Arc::new(flare_im_core_service_kit::discovery::GrpcChannelResolver::new(consul.clone()));
+        Arc::new(flare_im_core_service_kit::discovery::GrpcChannelResolver::new(consul.clone(), &ingest_cfg.registry));
     let factory = Arc::new(DefaultHookFactory::new(channels).map_err(|e| {
         flare_im_server_runtime::error::FlareError::system(format!("hook DefaultHookFactory: {e}"))
     })?);
@@ -737,7 +733,7 @@ mod hook_startup_tests {
 
     #[test]
     fn the_deployment_gate_rejects_a_discovery_hook_in_static_mode() {
-        let config = crate::bootstrap::config::test_config(concat!(
+        let config = crate::bootstrap::config::test_support::test_config(concat!(
             "hook_config = \"",
             env!("CARGO_MANIFEST_DIR"),
             "/../crates/flare-im-core-hooks/tests/fixtures/mandatory_pre_send.toml\""
@@ -765,7 +761,7 @@ mod hook_startup_tests {
     async fn missing_explicit_policy_fails_before_unconfigured_infrastructure() {
         let missing = std::env::temp_dir().join(format!("missing-hook-{}", uuid::Uuid::new_v4()));
         // Redis 与 NATS 指向不可达地址：策略文件缺失必须先于它们报错。
-        let config = crate::bootstrap::config::test_config(&format!(
+        let config = crate::bootstrap::config::test_support::test_config(&format!(
             "hook_config = \"{}\"",
             missing.display()
         ));

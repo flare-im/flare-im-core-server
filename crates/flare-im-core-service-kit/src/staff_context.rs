@@ -26,15 +26,6 @@ use std::sync::Arc;
 use tonic::metadata::MetadataMap;
 use tonic::{Request, Status};
 
-/// The verifier every Core admin surface uses: the Cell key set from
-/// [`INTERNAL_CTX_PUBLIC_KEYS_ENV`] layered over [`INTERNAL_CTX_PUBLIC_KEY_ENV`], with `Staff`
-/// pinned to the gateway key id. See [`admin_staff_verifier_from_sources`].
-pub fn admin_staff_verifier_from_env(service: &str) -> Result<SignedContextVerifier> {
-    let keys_spec = env_source(service, INTERNAL_CTX_PUBLIC_KEYS_ENV)?;
-    let single_key = env_source(service, INTERNAL_CTX_PUBLIC_KEY_ENV)?;
-    admin_staff_verifier_from_sources(service, keys_spec.as_deref(), single_key.as_deref())
-}
-
 /// [`admin_staff_verifier_from_env`] on explicit values: `keys_spec` is the key-set spec (a
 /// JSON object of key id to public key, or a directory of `<kid>.pem` files) and `single_key`
 /// the legacy single Cell key. `Staff` verifies only under `kid=gateway`; on a single-key
@@ -63,18 +54,6 @@ fn verifier_configuration_error(
         ),
     )
     .build_error()
-}
-
-/// One key source from the environment; unset is `None`, a value that is not UTF-8 is an error.
-fn env_source(service: &str, name: &str) -> Result<Option<String>> {
-    match std::env::var(name) {
-        Ok(value) => Ok(Some(value)),
-        Err(std::env::VarError::NotPresent) => Ok(None),
-        Err(std::env::VarError::NotUnicode(_)) => Err(verifier_configuration_error(
-            service,
-            format!("{name} has invalid encoding"),
-        )),
-    }
 }
 
 /// Ephemeral transport credential. Never serialized or added to context metadata/audit.

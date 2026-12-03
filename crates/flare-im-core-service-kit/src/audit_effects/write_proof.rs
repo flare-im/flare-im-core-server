@@ -76,13 +76,6 @@ fn digest(message: &Message) -> Result<String> {
     .map_err(|_| "invalid proof message")?;
     Ok(hex::encode(Sha256::digest(bytes)))
 }
-fn env_value(name: &str) -> Result<Option<String>> {
-    match std::env::var(name) {
-        Ok(s) if !s.trim().is_empty() => Ok(Some(s)),
-        Err(std::env::VarError::NotPresent) => Ok(None),
-        _ => Err("invalid write proof key configuration"),
-    }
-}
 impl ProofSigner {
     /// Canonical single-line Base64 PKCS8 DER, matching initial purpose inputs.
     /// PEM is only an explicit in-memory constructor, not an env fallback.
@@ -101,11 +94,6 @@ impl ProofSigner {
         SigningKey::from_pkcs8_pem(pem)
             .map(Self)
             .map_err(|_| "invalid write proof private key")
-    }
-    pub fn from_env() -> Result<Option<Self>> {
-        env_value(PRIVATE_ENV)?
-            .map(|p| Self::from_base64_der(&p))
-            .transpose()
     }
     pub fn stamp(&self, ctx: &Ctx, message: &Message) -> Result<String> {
         let claims = ctx
@@ -165,11 +153,6 @@ impl ProofVerifier {
         VerifyingKey::from_public_key_pem(pem)
             .map(Self)
             .map_err(|_| "invalid write proof public key")
-    }
-    pub fn from_env() -> Result<Option<Self>> {
-        env_value(PUBLIC_ENV)?
-            .map(|p| Self::from_base64_der(&p))
-            .transpose()
     }
     pub fn verify(&self, token: &str, app: &str, message: &Message) -> Result<VerifiedWrite> {
         if token.len() > 8192 {

@@ -15,7 +15,9 @@ use tonic::codegen::http::Uri;
 use tonic::transport::{Channel, Endpoint};
 use tower::Service;
 
-use super::create_discover;
+use super::RegistryView;
+use super::create_discover_from_registry_config;
+use crate::RegistryConfig;
 use crate::service_names::service_names::{
     ACCESS_GATEWAY, ADMIN_GATEWAY, API_GATEWAY, CONVERSATION, MEDIA, MESSAGE_INGEST, ORCHESTRATOR,
     SIGNALING_ONLINE, SIGNALING_ROUTE, STORAGE_READER, SYNC_ORCHESTRATOR,
@@ -212,6 +214,8 @@ pub fn is_transport_failure(status: &tonic::Status) -> bool {
 /// 每个服务进程在 bootstrap / wire 里建一个，以 `Arc` 传给所有需要按 authority 取通道的调用方。
 pub struct GrpcChannelResolver {
     consul: ConsulAgent,
+    /// `None`：静态注册（不发现），`discovery://` 解析失败。
+    registry: Option<RegistryConfig>,
     discovery_clients: DashMap<String, Arc<Mutex<ServiceClient>>>,
     static_channels: DashMap<String, CachedStaticChannel>,
     /// When each route was last dropped by [`Self::forget_route_after_failure`].
@@ -222,17 +226,40 @@ pub struct GrpcChannelResolver {
 /// 生产装配一律用 [`GrpcChannelResolver::new`] 注入进程共享的那个。
 impl Default for GrpcChannelResolver {
     fn default() -> Self {
-        Self::new(ConsulAgent::new())
+        Self {
+            consul: ConsulAgent::new(),
+            registry: None,
+            discovery_clients: DashMap::new(),
+            static_channels: DashMap::new(),
+            forgotten_at: DashMap::new(),
+        }
     }
 }
 
 impl GrpcChannelResolver {
-    pub fn new(consul: ConsulAgent) -> Self {
+    /// `registry` 是本进程的 `registry` 段：静态模式下 `discovery://` 不可用。
+    pub fn new(consul: ConsulAgent, registry: &(impl RegistryView + ?Sized)) -> Self {
         Self {
             consul,
+            registry: registry.registry_config(),
             discovery_clients: DashMap::new(),
             static_channels: DashMap::new(),
             forgotten_at: DashMap::new(),
+        }
+    }
+
+    /// 按本进程的 `registry` 段为 `service_name` 建一个发现器；静态注册时为 `None`。
+    pub async fn create_discover(
+        &self,
+        service_name: &str,
+    ) -> Result<Option<super::ServiceDiscover>, Box<dyn std::error::Error + Send + Sync>> {
+        match &self.registry {
+            Some(registry) => {
+                create_discover_from_registry_config(&self.consul, registry, service_name)
+                    .await
+                    .map(Some)
+            }
+            None => Ok(None),
         }
     }
 
@@ -300,11 +327,7 @@ impl GrpcChannelResolver {
         service_name: &str,
         static_fallback_uri: &str,
     ) -> Result<Channel, String> {
-        if create_discover(&self.consul, service_name)
-            .await
-            .map_err(|e| format!("discover probe {service_name}: {e}"))?
-            .is_some()
-        {
+        if self.registry.is_some() {
             match self.resolve_discovery_channel(service_name).await {
                 Ok(channel) => return Ok(channel),
                 Err(e) => {
@@ -420,10 +443,13 @@ impl GrpcChannelResolver {
                 .await;
         }
 
-        let discover = create_discover(&self.consul, service_name)
-            .await
-            .map_err(|e| format!("create discover for {service_name}: {e}"))?
+        let registry = self
+            .registry
+            .as_ref()
             .ok_or_else(|| format!("service discovery not configured for {service_name}"))?;
+        let discover = create_discover_from_registry_config(&self.consul, registry, service_name)
+            .await
+            .map_err(|e| format!("create discover for {service_name}: {e}"))?;
         let client = Arc::new(Mutex::new(ServiceClient::new(discover)));
         self.discovery_clients
             .insert(service_name.to_string(), Arc::clone(&client));
@@ -445,7 +471,7 @@ mod static_route_tests {
             connect_timeout: Duration::from_secs(7),
             ..StaticChannelPolicy::DEFAULT
         };
-        let resolver = GrpcChannelResolver::new(crate::discovery::ConsulAgent::new());
+        let resolver = GrpcChannelResolver::default();
         for authority in ["http://127.0.0.1:59871", "127.0.0.1:59872"] {
             resolver
                 .resolve_with_policy(authority, policy)
@@ -498,7 +524,7 @@ mod static_route_tests {
 
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let authority = format!("http://{}", listener.local_addr().unwrap());
-        let resolver = GrpcChannelResolver::new(crate::discovery::ConsulAgent::new());
+        let resolver = GrpcChannelResolver::default();
         runtime().block_on(async {
             resolver
                 .resolve(&authority)
@@ -560,7 +586,7 @@ mod static_route_tests {
             )
             .await
         };
-        let resolver = GrpcChannelResolver::new(crate::discovery::ConsulAgent::new());
+        let resolver = GrpcChannelResolver::default();
         let stale = resolver.resolve(&authority).await.unwrap();
         assert!(
             !matches!(call(stale).await, Ok(Ok(_))),
