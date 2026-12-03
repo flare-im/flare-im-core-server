@@ -4,7 +4,7 @@
 
 高性能 HTTP → gRPC 网关,用于 IM 系统的 RESTful API 暴露。
 
-代码布局：按服务端统一骨架组织（`application/`、`interface/`、`bootstrap/`）。它是纯网关，没有领域模型、不连数据库，所以省略 `domain/` 与 `infrastructure/`；配置来自 `flare-im-core-service-kit` 的 `GatewaySettings`，没有单独的 `bootstrap/config.rs`。
+代码布局：按服务端统一骨架组织（`application/`、`interface/`、`bootstrap/`）。它是纯网关，没有领域模型、不连数据库，所以省略 `domain/` 与 `infrastructure/`；私有段 `services.api_gateway` 在 `bootstrap/config.rs` 加载，嵌入 `flare-im-core-service-kit` 的网关共用设置。
 
 ## 架构
 
@@ -89,12 +89,13 @@ Admin API 已拆分到独立内网服务 `flare-admin-gateway`；三方 HTTP API
 
 API Gateway 默认使用 `core_jwt` 模式委托共享 auth provider 校验 token。配置来自 `config/services/flare-api-gateway.toml` 的 `token_secret`、`token_issuer`、`token_ttl_seconds`，并支持 `trusted_token_issuers` 信任业务系统签发的 JWT。Gateway 不提供 token 签发、刷新、撤销或存储 API。业务系统需要完全自定义登录态时，可设置：
 
-```bash
-FLARE_CORE_API_GATEWAY_AUTH_MODE=http_hook
-FLARE_CORE_API_GATEWAY_AUTH_HOOK_URL=http://127.0.0.1:8088/internal/auth/validate
-FLARE_CORE_API_GATEWAY_AUTH_HOOK_TIMEOUT_MS=800
-FLARE_CORE_API_GATEWAY_AUTH_HOOK_SECRET=change-me
-FLARE_CORE_API_GATEWAY_AUTH_HOOK_SECRET_HEADER=x-flare-auth-hook-secret
+```toml
+[services.api_gateway.auth]
+mode = "http_hook"
+hook_url = "http://127.0.0.1:8088/internal/auth/validate"
+hook_timeout_ms = 800
+hook_secret = "env:FLARE_CORE_API_GATEWAY_AUTH_HOOK_SECRET"
+hook_secret_header = "x-flare-auth-hook-secret"
 ```
 
 Hook 请求体：
@@ -227,12 +228,9 @@ idempotency-key: stable-admin-operation-id
 
 ## 快速开始
 
-### 1. 配置环境变量
+### 1. 配置
 
-```bash
-cp .env.example .env
-# 编辑 .env 文件,配置 gRPC 服务地址
-```
+设置在 `config/services/flare-api-gateway.toml` 的 `services.api_gateway`；密钥写 `env:` / `file:` 引用。`--check-config` 检查配置后退出。
 
 ### 2. 运行服务
 
@@ -373,7 +371,7 @@ Authorization: Bearer <token>
 
 身份规则与推送令牌接口相同，只是没绑定设备的令牌也可以上报；绑定了设备的令牌只能替这台设备上报。一次至多 100 条；形状不对、或 `provider`（`apns`、`fcm`、`getui`）与 `path`（`extension`、`app`）Push Proxy 认不出的条目跳过。响应是 `{"accepted": n}`。回执只进指标与推送决策链，不改变投递。
 
-Push Proxy 的 gRPC 地址由 `FLARE_CORE_API_GATEWAY_GRPC_PUSH_PROXY_URL` 静态配置。未配置时使用 `http://127.0.0.1:50091`，即 single 拓扑里同容器 Push Proxy 的监听地址；其他拓扑必须显式配置。通道惰性连接：Push Proxy 不在时网关照常启动，这两个接口在其可达之前返回 503。
+Push Proxy 的 gRPC 地址取静态地址簿 `registry.static.core.push_proxy`（`config/base.toml` 里是 `http://127.0.0.1:50091`，即 single 拓扑）；其他拓扑必须改它。通道惰性连接：Push Proxy 不在时网关照常启动，这两个接口在其可达之前返回 503。
 
 ### 未知路由
 

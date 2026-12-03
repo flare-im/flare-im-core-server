@@ -1,42 +1,39 @@
 //! `GET /api/v1/admin/gateway/config` 的认证与限流两节：如实报告 Admin Gateway 只验网关签的
-//! Staff 上下文（Cell Ed25519 公钥集）、不做请求限流，不转述 Admin 作用域下不读取的
-//! `FLARE_CORE_ADMIN_GATEWAY_AUTH_*` 与 `FLARE_CORE_ADMIN_GATEWAY_RATE_LIMIT_*`。
+//! Staff 上下文（Cell Ed25519 公钥集）、不做请求限流，不转述快照里的认证与限流设置。
 //!
 //! 平台原样转发这份快照并登记了它的结构，所以这里同时钉住响应里 `auth` 的字段集与 OpenAPI 的
 //! `AdminAuthConfigSnapshot` 字段集。
 mod common;
 
-use std::collections::HashMap;
-
 use axum::http::StatusCode;
 use common::*;
-use flare_im_core_service_kit::gateway::{GatewayEnvScope, GatewaySettings};
+use flare_im_core_service_kit::gateway::{
+    GatewayGrpcSettings, GatewayScope, GatewaySettings, RateLimitConfig,
+};
+use flare_im_server_runtime::auth::{AuthProviderConfig, AuthProviderMode};
 use serde_json::json;
 
 const HOOK_URL: &str = "https://admin-auth.example.com/validate";
 const HOOK_SECRET_MARKER: &str = "hook-secret-marker-not-a-real-key";
 
-/// 部署方把 API Gateway 那套认证与限流变量误配到 Admin 作用域：http_hook 带 URL 与 hook 密钥，
-/// 限流开着。
+/// 快照里的设置带着一套 http_hook 认证（URL 与 hook 密钥）和开着的限流：Admin Gateway 从不使用它们。
 fn settings_with_unused_hook() -> GatewaySettings {
-    let env = HashMap::from([
-        ("FLARE_CORE_ADMIN_GATEWAY_RATE_LIMIT_ENABLED", "true"),
-        ("FLARE_CORE_ADMIN_GATEWAY_RATE_LIMIT_RPS", "1000"),
-        ("FLARE_CORE_ADMIN_GATEWAY_AUTH_MODE", "http_hook"),
-        ("FLARE_CORE_ADMIN_GATEWAY_AUTH_HOOK_URL", HOOK_URL),
-        (
-            "FLARE_CORE_ADMIN_GATEWAY_AUTH_HOOK_SECRET",
-            HOOK_SECRET_MARKER,
-        ),
-        (
-            "FLARE_CORE_ADMIN_GATEWAY_AUTH_HOOK_SECRET_HEADER",
-            "x-custom-hook",
-        ),
-    ]);
-    GatewaySettings::from_env_source(GatewayEnvScope::Admin, |key| {
-        env.get(key).map(|value| value.to_string())
-    })
-    .expect("admin gateway settings")
+    let registry: flare_im_server_runtime_config::Registry =
+        serde_json::from_value(json!({})).unwrap();
+    GatewaySettings::new(
+        GatewayScope::Admin,
+        "127.0.0.1:50051".parse().unwrap(),
+        None,
+        GatewayGrpcSettings::default().downstream(GatewayScope::Admin, &registry),
+        AuthProviderConfig {
+            mode: AuthProviderMode::HttpHook,
+            hook_url: Some(HOOK_URL.to_string()),
+            hook_secret: Some(HOOK_SECRET_MARKER.to_string()),
+            hook_secret_header: "x-custom-hook".to_string(),
+            ..AuthProviderConfig::default()
+        },
+        RateLimitConfig::default(),
+    )
 }
 
 #[tokio::test]

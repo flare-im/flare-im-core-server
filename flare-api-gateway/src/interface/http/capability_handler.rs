@@ -13,27 +13,14 @@ use flare_im_server_runtime::{
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::time::Duration;
-use tonic::transport::{Channel, Endpoint};
+use tonic::transport::Channel;
 
+/// Capability 通道；`services.api_gateway.capability_dispatch` 关时为 `None`。
 #[derive(Clone)]
 pub(crate) struct CapabilityUserClient(pub Option<Channel>);
-impl CapabilityUserClient {
-    pub fn from_env() -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
-        let channel = std::env::var("FLARE_CORE_API_GATEWAY_GRPC_CAPABILITY_SERVICE_URL")
-            .ok()
-            .filter(|s| !s.trim().is_empty())
-            .map(|url| {
-                Endpoint::from_shared(url).map(|endpoint| {
-                    endpoint
-                        .connect_timeout(Duration::from_secs(2))
-                        .timeout(Duration::from_secs(15))
-                        .connect_lazy()
-                })
-            })
-            .transpose()?;
-        Ok(Self(channel))
-    }
-}
+/// 一次能力分发的上限：插件命令可以较慢，但不能让请求一直挂着。
+const DISPATCH_TIMEOUT: Duration = Duration::from_secs(15);
+
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DispatchRequest {
@@ -129,6 +116,7 @@ pub async fn dispatch(
     })?;
     header.set_sensitive(true);
     request.metadata_mut().insert("x-flare-ctx", header);
+    request.set_timeout(DISPATCH_TIMEOUT);
     let mut client =
         CapabilityServiceClient::new(channel).max_decoding_message_size(2 * 1024 * 1024);
     let response = client

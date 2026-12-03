@@ -11,8 +11,8 @@ fn crate_surface_and_runtime_service_contract_are_api_gateway() {
     assert!(MAIN_RS.contains("flare_api_gateway::bootstrap::run().await"));
 
     assert!(SERVICE_RS.contains("create_public_router"));
-    assert!(SERVICE_RS.contains("GatewayEnvScope::Api"));
-    assert!(SERVICE_RS.contains("API_GATEWAY"));
+    assert!(SERVICE_RS.contains("GatewayScope::Api"));
+    assert!(SERVICE_RS.contains("ApiGatewayConfig::load"));
     assert!(SERVICE_RS.contains("config/services/flare-api-gateway.toml"));
 
     let old_service_const = ["CORE", "GATEWAY"].join("_");
@@ -71,7 +71,7 @@ fn protected_api_groups_are_wrapped_by_gateway_auth() {
 /// 计数会悄悄停掉而请求照常成功。flush 循环也必须挂进运行时。
 #[test]
 fn usage_recorder_is_wired_into_the_public_app() {
-    assert!(SERVICE_RS.contains("UsageReporter::from_env(\"flare-api-gateway\")"));
+    assert!(SERVICE_RS.contains("UsageReporter::from_config("));
     assert!(SERVICE_RS.contains(".layer(axum::Extension(usage.recorder()))"));
     assert!(SERVICE_RS.contains("usage.run(shutdown_rx)"));
 }

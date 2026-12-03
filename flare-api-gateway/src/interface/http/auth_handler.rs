@@ -395,7 +395,7 @@ mod tests {
     use super::*;
     #[tokio::test]
     async fn delegated_revoke_needs_no_local_hmac_authority() {
-        let mut config = settings(&[]);
+        let mut config = settings(false);
         config.auth.mode = AuthProviderMode::HttpHook;
         let response = revoke_user(
             Extension(config),
@@ -413,24 +413,31 @@ mod tests {
     use flare_im_core_service_kit::app_runtime::{
         AppAccessPolicy, AppRuntimeCache, AppRuntimeCacheOptions, AppRuntimeSource,
     };
-    use flare_im_core_service_kit::gateway::GatewayEnvScope;
+    use flare_im_core_service_kit::gateway::{
+        GatewayGrpcSettings, GatewayScope, RateLimitConfig,
+    };
+    use flare_im_server_runtime::auth::{AppCredential, AuthProviderConfig};
     use flare_im_server_runtime::auth::{CoreJwtTokenIssuer, TokenService};
-    use std::collections::HashMap;
     use tower::ServiceExt;
 
     const SECRET: &str = "a-strong-shared-secret-with-more-than-32-bytes!";
     const APP_SECRET: &str = "business-backend-secret-16+";
 
-    fn settings(extra: &[(&str, &str)]) -> GatewaySettings {
-        let mut env: HashMap<String, String> = HashMap::new();
-        env.insert(
-            "FLARE_CORE_API_GATEWAY_AUTH_APP_CREDENTIALS".into(),
-            format!("0:{APP_SECRET}"),
-        );
-        for (k, v) in extra {
-            env.insert((*k).to_string(), (*v).to_string());
-        }
-        GatewaySettings::from_env_source(GatewayEnvScope::Api, |key| env.get(key).cloned()).unwrap()
+    fn settings(dev_issue: bool) -> GatewaySettings {
+        let registry: flare_im_server_runtime_config::Registry =
+            serde_json::from_value(serde_json::json!({})).unwrap();
+        GatewaySettings::new(
+            GatewayScope::Api,
+            "127.0.0.1:50050".parse().unwrap(),
+            None,
+            GatewayGrpcSettings::default().downstream(GatewayScope::Api, &registry),
+            AuthProviderConfig {
+                dev_issue,
+                app_credentials: AppCredential::parse_list(&format!("0:{APP_SECRET}")).unwrap(),
+                ..AuthProviderConfig::default()
+            },
+            RateLimitConfig::default(),
+        )
     }
 
     fn service() -> Arc<TokenService> {
@@ -514,7 +521,7 @@ mod tests {
 
     #[tokio::test]
     async fn without_credentials_and_without_dev_issue_is_unauthorized() {
-        let (status, _) = call(app(settings(&[]), core_issuer()), issue_req(&[])).await;
+        let (status, _) = call(app(settings(false), core_issuer()), issue_req(&[])).await;
         assert_eq!(
             status,
             StatusCode::UNAUTHORIZED,
@@ -524,7 +531,7 @@ mod tests {
 
     #[tokio::test]
     async fn dev_issue_issues_a_token_the_gateway_itself_accepts() {
-        let cfg = settings(&[("FLARE_CORE_API_GATEWAY_AUTH_DEV_ISSUE", "true")]);
+        let cfg = settings(true);
         let (status, json) = call(app(cfg, core_issuer()), issue_req(&[])).await;
         assert_eq!(status, StatusCode::OK, "{json}");
         let token = json["data"]["token"].as_str().unwrap();
@@ -540,13 +547,13 @@ mod tests {
     #[tokio::test]
     async fn app_credential_grants_and_wrong_secret_is_forbidden() {
         let ok = call(
-            app(settings(&[]), core_issuer()),
+            app(settings(false), core_issuer()),
             issue_req(&[(APP_ID_HEADER, "0"), (APP_SECRET_HEADER, APP_SECRET)]),
         )
         .await;
         assert_eq!(ok.0, StatusCode::OK, "{}", ok.1);
         let bad = call(
-            app(settings(&[]), core_issuer()),
+            app(settings(false), core_issuer()),
             issue_req(&[
                 (APP_ID_HEADER, "0"),
                 (APP_SECRET_HEADER, "wrong-secret-wrong-secret"),
@@ -555,7 +562,7 @@ mod tests {
         .await;
         assert_eq!(bad.0, StatusCode::FORBIDDEN);
         let half = call(
-            app(settings(&[]), core_issuer()),
+            app(settings(false), core_issuer()),
             issue_req(&[(APP_ID_HEADER, "0")]),
         )
         .await;
@@ -569,7 +576,7 @@ mod tests {
     #[tokio::test]
     async fn credentials_bind_issuance_and_refresh_to_the_configured_app() {
         for dev in ["false", "true"] {
-            let cfg = settings(&[("FLARE_CORE_API_GATEWAY_AUTH_DEV_ISSUE", dev)]);
+            let cfg = settings(dev == "true");
             for requested in [Some("other"), Some(""), None, Some("0")] {
                 let mut body = serde_json::json!({"userId": "same-user"});
                 if let Some(requested) = requested {
@@ -618,7 +625,7 @@ mod tests {
     async fn suspended_app_cannot_issue_or_refresh_access_tokens() {
         let guard = suspended_guard();
         let (status, _) = call(
-            app_with_guard(settings(&[]), core_issuer(), guard.clone()),
+            app_with_guard(settings(false), core_issuer(), guard.clone()),
             issue_req(&[(APP_ID_HEADER, "0"), (APP_SECRET_HEADER, APP_SECRET)]),
         )
         .await;
@@ -633,13 +640,13 @@ mod tests {
             .header("authorization", format!("Bearer {refresh}"))
             .body(Body::empty())
             .unwrap();
-        let (status, _) = call(app_with_guard(settings(&[]), core_issuer(), guard), request).await;
+        let (status, _) = call(app_with_guard(settings(false), core_issuer(), guard), request).await;
         assert_eq!(status, StatusCode::FORBIDDEN);
     }
 
     #[tokio::test]
     async fn refresh_rotates_and_rejects_garbage() {
-        let cfg = settings(&[("FLARE_CORE_API_GATEWAY_AUTH_DEV_ISSUE", "true")]);
+        let cfg = settings(true);
         let (_, json) = call(app(cfg.clone(), core_issuer()), issue_req(&[])).await;
         let token = json["data"]["token"].as_str().unwrap().to_string();
 
@@ -667,7 +674,7 @@ mod tests {
 
     #[tokio::test]
     async fn without_an_issuer_the_endpoints_say_delegated() {
-        let cfg = settings(&[("FLARE_CORE_API_GATEWAY_AUTH_DEV_ISSUE", "true")]);
+        let cfg = settings(true);
         let (status, json) = call(app(cfg, None), issue_req(&[])).await;
         assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
         assert_eq!(json["reason"], "TOKEN_ISSUE_DELEGATED");

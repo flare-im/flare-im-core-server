@@ -29,6 +29,7 @@ use flare_im_server_runtime::{
         trusted_proxy::TrustedProxyChain,
     },
 };
+use flare_im_server_runtime_config::{Problems, Secret, Validate, ValidateContext};
 use serde::{Deserialize, Serialize};
 use std::{net::IpAddr, sync::Arc, time::Duration};
 use tokio::time::timeout;
@@ -42,69 +43,72 @@ const RPC_TIMEOUT: Duration = Duration::from_secs(2);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 mod send;
 
+/// `services.api_gateway.platform`：写了这张表即开启 API Key 分区（`/platform/v1`）。
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlatformSettings {
+    /// API Key 摘要的 pepper（base64url）。
+    #[serde(default = "default_api_key_pepper")]
+    pub api_key_pepper: Secret,
+    /// Platform 自己的签名私钥（`kid=platform-api`），不借用员工或 Cell 的签名身份。
+    #[serde(default = "default_signing_key")]
+    pub signing_key: Secret,
+    /// 可信反向代理网段；空 = 只认直连对端地址。
+    #[serde(default)]
+    pub trusted_proxy_cidrs: Vec<String>,
+}
+
+fn default_api_key_pepper() -> Secret {
+    Secret::env_default("FLARE_CORE_API_KEY_PEPPER")
+}
+
+fn default_signing_key() -> Secret {
+    Secret::env_default("FLARE_CORE_API_GATEWAY_CTX_PRIVATE_KEY")
+}
+
+impl Validate for PlatformSettings {
+    fn validate(&self, _cx: &ValidateContext<'_>, out: &mut Problems) {
+        // 缺失的密钥已由加载报出；值都在时在绑定端口前把格式问题报出来。
+        if self.api_key_pepper.expose().is_empty() || self.signing_key.expose().is_empty() {
+            return;
+        }
+        if let Err(error) = PlatformConfig::from_settings(self) {
+            out.push("", error.to_string());
+        }
+    }
+}
+
 pub struct PlatformConfig {
     pepper: ApiKeyPepper,
     proxies: TrustedProxyChain,
     signer: Arc<SignedContextSigner>,
 }
 impl PlatformConfig {
-    pub fn load() -> ConfigResult<Option<Self>> {
-        fn optional(name: &str) -> ConfigResult<Option<String>> {
-            match std::env::var(name) {
-                Ok(value) => Ok(Some(value)),
-                Err(std::env::VarError::NotPresent) => Ok(None),
-                Err(_) => Err(FlareError::system(
-                    "invalid Platform environment configuration",
-                )),
-            }
-        }
-        let config = Self::parse(
-            &optional("FLARE_CORE_PLATFORM_API_ENABLED")?.unwrap_or_else(|| "false".into()),
-            optional("FLARE_CORE_API_KEY_PEPPER")?.as_deref(),
-            &optional("FLARE_CORE_PLATFORM_TRUSTED_PROXY_CIDRS")?.unwrap_or_default(),
+    pub fn from_settings(settings: &PlatformSettings) -> ConfigResult<Self> {
+        let (pepper, proxies) = Self::parse(
+            settings.api_key_pepper.expose(),
+            &settings.trusted_proxy_cidrs,
         )?;
-        let Some((pepper, proxies)) = config else {
-            return Ok(None);
-        };
         // A Platform machine request must never borrow the Staff Gateway or
         // client/Cell signing identity. Validate before opening any PG pool.
-        let material = optional("FLARE_CORE_API_GATEWAY_CTX_PRIVATE_KEY")?
-            .ok_or_else(|| FlareError::system("missing Platform API signing key"))?;
-        let signer = SignedContextSigner::from_private_key(&material)
+        let signer = SignedContextSigner::from_private_key(settings.signing_key.expose())
             .and_then(|signer| {
                 signer.with_kid(flare_im_core_service_kit::platform_send::PLATFORM_API_KID)
             })
             .map_err(|_| FlareError::system("invalid Platform API signing key"))?;
-        Ok(Some(Self {
+        Ok(Self {
             pepper,
             proxies,
             signer: Arc::new(signer),
-        }))
+        })
     }
-    fn parse(
-        enabled: &str,
-        pepper: Option<&str>,
-        proxies: &str,
-    ) -> ConfigResult<Option<(ApiKeyPepper, TrustedProxyChain)>> {
-        match enabled {
-            "false" => return Ok(None),
-            "true" => {}
-            _ => {
-                return Err(FlareError::system(
-                    "invalid FLARE_CORE_PLATFORM_API_ENABLED",
-                ));
-            }
-        }
-        let pepper = ApiKeyPepper::from_base64url(pepper.unwrap_or(""))
-            .map_err(|_| FlareError::system("invalid or missing FLARE_CORE_API_KEY_PEPPER"))?;
-        let cidrs = if proxies.is_empty() {
-            vec![]
-        } else {
-            proxies.split(',').map(|v| v.trim().to_owned()).collect()
-        };
+    fn parse(pepper: &str, proxies: &[String]) -> ConfigResult<(ApiKeyPepper, TrustedProxyChain)> {
+        let pepper = ApiKeyPepper::from_base64url(pepper)
+            .map_err(|_| FlareError::system("invalid api_key_pepper"))?;
+        let cidrs: Vec<String> = proxies.iter().map(|v| v.trim().to_owned()).collect();
         let proxies = TrustedProxyChain::new(&cidrs)
-            .map_err(|_| FlareError::system("invalid FLARE_CORE_PLATFORM_TRUSTED_PROXY_CIDRS"))?;
-        Ok(Some((pepper, proxies)))
+            .map_err(|_| FlareError::system("invalid trusted_proxy_cidrs"))?;
+        Ok((pepper, proxies))
     }
     pub async fn router(
         self,
@@ -661,16 +665,11 @@ mod tests {
         }
         assert!(cursor_valid(""));
         assert!(cursor_valid("k:1700000000000000:0:0:u:colon"));
-        assert!(PlatformConfig::parse("false", None, "*").unwrap().is_none());
-        for enabled in ["yes", "TRUE", ""] {
-            assert!(PlatformConfig::parse(enabled, None, "").is_err());
-        }
-        assert!(PlatformConfig::parse("true", None, "").is_err());
+        assert!(PlatformConfig::parse("", &[]).is_err());
         assert!(
             PlatformConfig::parse(
-                "true",
-                Some("KioqKioqKioqKioqKioqKioqKioqKioqKioqKioqKio"),
-                "0.0.0.0/0"
+                "KioqKioqKioqKioqKioqKioqKioqKioqKioqKioqKio",
+                &["0.0.0.0/0".to_string()]
             )
             .is_err()
         );

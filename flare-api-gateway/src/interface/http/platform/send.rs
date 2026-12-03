@@ -147,7 +147,7 @@ fn origin_request_id(
             .origin_verifier
             .as_ref()
             .and_then(|v| token.to_str().ok().and_then(|s| v.verify(s).ok()));
-        let Some(claims) = claims.filter(|c| {
+        let claims = claims.filter(|c| {
             c.actor_type == SignedActorType::Service
                 && c.kid == flare_im_server_runtime::auth::kid::GATEWAY
                 && c.app_id == app
@@ -155,9 +155,7 @@ fn origin_request_id(
                 && c.credential_id.as_deref() == Some(key.key_id.as_str())
                 && c.roles == [SYSTEM_MESSAGE_SCOPE]
                 && headers.get_all(origin_header).iter().count() == 1
-        }) else {
-            return None;
-        };
+        })?;
         Some(claims.request_id)
     } else {
         Some(uuid::Uuid::new_v4().to_string())

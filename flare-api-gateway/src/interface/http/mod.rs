@@ -6,7 +6,7 @@ mod downstream;
 pub(crate) mod dto;
 mod media_handler;
 mod message_handler;
-pub(crate) mod platform;
+pub mod platform;
 mod presence_handler;
 mod push_receipt_handler;
 mod push_token_handler;
@@ -15,7 +15,7 @@ mod read_receipt_handler;
 mod router;
 
 pub(crate) use message_handler::MessageContextSigner;
-pub(crate) use push_token_handler::{PushTokenClient, push_proxy_url_from_env};
+pub(crate) use push_token_handler::PushTokenClient;
 pub(crate) use rate_limit::with_request_rate_limit;
 pub use router::{create_public_router, create_router};
 pub(crate) use router::{public_cors_layer, with_readiness_probe};
