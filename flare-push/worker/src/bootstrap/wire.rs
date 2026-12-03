@@ -6,9 +6,9 @@ use flare_im_server_runtime::error::Result;
 use flare_im_server_runtime::mq::NatsConsumerConfig;
 use flare_im_server_runtime::{ErrorCode, FlareError};
 
-use flare_im_core_contracts::service_names::{ACCESS_GATEWAY, SIGNALING_ONLINE, get_service_name};
+use flare_im_core_contracts::service_names::SIGNALING_ONLINE;
 use flare_im_core_service_kit::discovery::{
-    build_gateway_router_from_app_config, connect_grpc_channel_lazy_from_app_config,
+    RegistryView, build_gateway_router, connect_grpc_channel_lazy_from_app_config,
 };
 use flare_im_core_service_kit::metrics::PushWorkerMetrics;
 use flare_im_core_service_kit::push_delivery::{
@@ -56,26 +56,36 @@ pub struct ApplicationContext {
 }
 
 pub async fn initialize(
-    app_config: &flare_im_core_service_kit::config::FlareAppConfig,
+    config: PushWorkerConfig,
     consul: &flare_im_core_service_kit::discovery::ConsulAgent,
     mode: PushDeliveryMode,
 ) -> Result<ApplicationContext> {
-    let config = Arc::new(PushWorkerConfig::load(app_config)?);
+    let config = Arc::new(config);
     // Every consumed record is re-attested as this service for its app.
-    let identity = BrokerRecordIdentity::from_env(mode, "flare-push-worker")?;
+    let identity = BrokerRecordIdentity::new(
+        mode,
+        "flare-push-worker",
+        Some(config.internal_ctx_private_key.expose()),
+        Some(config.internal_ctx_public_key.expose()),
+    )?;
 
     // 1. 创建 DLQ 发布器
     let dlq = Arc::new(build_dlq_publisher(&config).await?);
     let metrics = Arc::new(PushWorkerMetrics::new());
 
     // 2-4. Online 客户端 + Gateway Router → GatewayPushExecutor
-    let gateway_push = build_gateway_push(app_config, consul, &config).await?;
+    let gateway_push = build_gateway_push(consul, &config).await?;
 
     // 5. 创建 MessageHandler（直接实现，无适配器）
     let online_handler = OnlinePushConsumerFactory::create_handler(gateway_push, dlq.clone());
 
     // 5.1 离线推送后端：开发期按生产目标显式选择，不做隐式降级。每个后端经用量计数包一层。
-    let usage = flare_im_core_usage::UsageReporter::from_env("flare-push-worker").await?;
+    let usage = flare_im_core_usage::UsageReporter::from_config(
+        "flare-push-worker",
+        config.usage_nats_url.as_deref(),
+        config.usage_window_secs,
+    )
+    .await?;
     let (offline_handler, digest_coalescer) =
         build_offline_handler(&config, dlq, metrics, &usage).await?;
 
@@ -97,22 +107,20 @@ pub async fn initialize(
 
 /// 2-4. 解析 Online gRPC 与 Access Gateway，组成在线推送执行器。
 async fn build_gateway_push(
-    app_config: &flare_im_core_service_kit::config::FlareAppConfig,
     consul: &flare_im_core_service_kit::discovery::ConsulAgent,
     config: &PushWorkerConfig,
 ) -> Result<Arc<GatewayPushExecutor>> {
     // 2. 创建 Online 服务客户端
-    let online_service = get_service_name(SIGNALING_ONLINE);
     tracing::info!(
-        service = %online_service,
+        service = SIGNALING_ONLINE,
         static_fallback = %config.online_service_endpoint,
         "Resolving Online gRPC (registry or static fallback)"
     );
     let online_fallback = config.online_service_endpoint.as_str();
     let online_channel = connect_grpc_channel_lazy_from_app_config(
-        app_config,
+        &config.registry,
         SIGNALING_ONLINE,
-        &online_service,
+        SIGNALING_ONLINE,
         online_fallback,
     )
     .map_err(|e| {
@@ -123,13 +131,22 @@ async fn build_gateway_push(
     })?;
     let online_client = Arc::new(OnlineServiceClient::from_channel(online_channel));
 
-    // 3. 创建 Gateway Router
-    let access_gateway_service = get_service_name(ACCESS_GATEWAY);
-    let gateway_router = build_gateway_router_from_app_config(
+    // 3. 创建 Gateway Router：静态模式下网关地址来自地址簿；租约探针用 Online 会话 Redis。
+    let gateway_service = flare_im_core_service_kit::config::PRODUCT
+        .service("signaling_gateway")
+        .map(|entry| entry.discovery_name)
+        .expect("signaling_gateway is in the Core service catalog");
+    let static_fallback = if config.registry.static_mode() {
+        Some(config.registry.static_endpoint(gateway_service)?)
+    } else {
+        None
+    };
+    let gateway_router = build_gateway_router(
         consul,
-        app_config,
-        &access_gateway_service,
-        config.access_gateway_static_endpoint.clone(),
+        &config.registry,
+        gateway_service,
+        static_fallback,
+        config.session_redis_url.as_deref(),
     )
     .await
     .map_err(|e| {
@@ -137,14 +154,18 @@ async fn build_gateway_push(
     })?;
 
     // 4. 创建 GatewayPushExecutor（统一读扩散：事件按会话广播，无 per-user ping 去抖）
-    Ok(Arc::new(GatewayPushExecutor::new(
+    let mut executor = GatewayPushExecutor::new(
         online_client,
         Arc::new(
             crate::infrastructure::adapters::gateway_delivery_grpc::GatewayRouterDelivery::new(
                 gateway_router,
             ),
         ),
-    )))
+    );
+    if let Some(ttl) = config.device_route_cache_ttl {
+        executor = executor.with_device_route_cache_ttl(ttl);
+    }
+    Ok(Arc::new(executor))
 }
 
 /// 5.1 按配置选离线推送后端；厂商后端额外返回攒提示的合并器。
@@ -159,7 +180,7 @@ async fn build_offline_handler(
             let redis_url = config.offline_outbox_redis_url.as_deref().ok_or_else(|| {
                 FlareError::localized(
                     ErrorCode::InvalidParameter,
-                    "offline outbox backend requires FLARE_CORE_PUSH_WORKER_OFFLINE_REDIS_URL",
+                    "offline outbox backend requires services.push_worker.offline_outbox_redis",
                 )
             })?;
             let outbox = RedisOfflineOutbox::connect(
@@ -196,7 +217,7 @@ async fn build_offline_handler(
             // 启动时只说这一次：离线推送是关着的，不是坏了。生产环境走到这里必然是显式配置的，
             // 其他环境也可能只是没配置。
             tracing::warn!(
-                "offline push is off: FLARE_CORE_PUSH_WORKER_OFFLINE_DELIVERY_BACKEND is disabled or unset; nothing reaches a phone and offline tasks go to the DLQ"
+                "offline push is off: services.push_worker.offline_delivery_backend is disabled or unset; nothing reaches a phone and offline tasks go to the DLQ"
             );
             let handler = OfflinePushConsumerFactory::create_handler(
                 dlq,
@@ -237,7 +258,10 @@ async fn build_vendor_offline_handler(
     );
     // 厂商治理、绑定选择与限流降级摘要活得和进程一样长：凭据租约轮换只重建厂商适配器。
     // 决策链写进推送 Redis（与设备绑定同一个实例），读 `[services.push_worker.trace]`。
-    let trace = VendorTrace::new(push_trace_recorder(&config.device_token_redis_url));
+    let trace = VendorTrace::new(push_trace_recorder(
+        &config.device_token_redis_url,
+        config.trace.clone(),
+    ));
     let governance = Arc::new(VendorGovernance::new(|vendor| config.vendor_limits(vendor)));
     let coalescer = Arc::new(DigestCoalescer::new(
         CoalescerLimits::default(),
@@ -263,7 +287,7 @@ async fn build_vendor_offline_handler(
         &config.mobile_snapshot_file,
     ) {
         (Some(path), None) => Arc::new(mobile_credentials::build(
-            std::path::Path::new(path),
+            path,
             &providers,
             tokens,
             runtime,
@@ -271,7 +295,7 @@ async fn build_vendor_offline_handler(
             config.getui_request_timeout_ms,
         )?),
         (None, Some(path)) => Arc::new(mobile_credentials::LeasedApplications::new(
-            path.into(),
+            path.clone(),
             providers,
             tokens,
             runtime,
@@ -342,8 +366,7 @@ fn build_consumer_lanes(
 }
 
 /// 决策链的写入端：推送 Redis 地址读不懂时关掉决策链（不拦启动，也不把地址写进日志）。
-fn push_trace_recorder(redis_url: &str) -> PushTraceRecorder {
-    let config = PushTraceConfig::for_service("push_worker");
+fn push_trace_recorder(redis_url: &str, config: PushTraceConfig) -> PushTraceRecorder {
     match redis::Client::open(redis_url) {
         Ok(client) => PushTraceRecorder::spawn(client, config),
         Err(_) => {

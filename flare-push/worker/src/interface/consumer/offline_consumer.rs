@@ -402,7 +402,7 @@ mod tests {
                 .with_trace_id("trace-offline-test"),
         );
         Message::new(
-            encode_push_task(&envelope),
+            encode_push_task(envelope),
             ContentType::Protobuf,
             MessageContext::new(ctx, "push.offline".to_string()),
         )
@@ -589,7 +589,7 @@ mod tests {
         ] {
             let (handler, delivery) = handler_with_delivery();
             let expired = PushTask {
-                disposition: disposition,
+                disposition,
                 badge: Some(3),
                 expire_at: Some(1),
                 ..task_envelope()

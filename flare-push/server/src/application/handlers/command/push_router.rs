@@ -182,15 +182,17 @@ impl PushRouterHandler {
             notify_gate: None,
             notify_waves: None,
             audience_cache: waves::audience_cache(),
-            offline_fanout_member_cap: std::env::var(
-                "FLARE_CORE_PUSH_SERVER_OFFLINE_FANOUT_MEMBER_CAP",
-            )
-            .ok()
-            .and_then(|v| v.parse().ok())
-            .filter(|cap: &usize| *cap > 0)
-            .unwrap_or(DEFAULT_OFFLINE_FANOUT_MEMBER_CAP),
+            offline_fanout_member_cap: DEFAULT_OFFLINE_FANOUT_MEMBER_CAP,
             trace: PushTraceRecorder::disabled(),
         }
+    }
+
+    /// 群波次按订阅者枚举的成员上限（`services.push_server.offline_fanout_member_cap`），0 忽略。
+    pub fn with_offline_fanout_member_cap(mut self, cap: usize) -> Self {
+        if cap > 0 {
+            self.offline_fanout_member_cap = cap;
+        }
+        self
     }
 
     /// 接入免打扰读取。不接线时行为与接入前完全一致（不过滤任何推送）。
@@ -886,7 +888,7 @@ fn with_online_fanout_tasks(
         };
         tasks.push(PendingPushTask {
             user_id: template.conversation_id.to_string(),
-            task: task,
+            task,
             online: true,
             disposition: PushDisposition::Unspecified,
             lane: OfflineLane::Direct,

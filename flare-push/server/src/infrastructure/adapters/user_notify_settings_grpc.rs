@@ -12,7 +12,7 @@ use flare_grpc_proto::conversation::BatchGetUserNotificationSettingsRequest;
 use flare_grpc_proto::conversation::conversation_internal_read_service_client::ConversationInternalReadServiceClient;
 use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::domain::push_task::NotificationPreview;
-use flare_im_core_contracts::service_names::{CONVERSATION, get_service_name};
+use flare_im_core_contracts::service_names::CONVERSATION;
 use flare_im_notify_rules::{MultiDevicePolicy, PreviewMode, QuietHours, UserPrefs};
 use flare_im_server_runtime::error::{ErrorCode, FlareError};
 use flare_proto::common::{MultiDeviceAlertPolicy, UserNotificationSettings};
@@ -67,11 +67,11 @@ impl ConversationUserNotifySettings {
         if let Some(channel) = guard.as_ref() {
             return Ok(ConversationInternalReadServiceClient::new(channel.clone()));
         }
-        let name = get_service_name(CONVERSATION);
-        let fallback = flare_im_core_service_kit::discovery::default_static_grpc_fallback(&name);
+        let name = CONVERSATION;
+        let fallback = flare_im_core_service_kit::discovery::default_static_grpc_fallback(name);
         let channel = self
             .channels
-            .connect_with_fallback(&name, fallback)
+            .connect_with_fallback(name, fallback)
             .await
             .map_err(|e| unavailable(format!("connect {name}: {e}")))?;
         *guard = Some(channel.clone());

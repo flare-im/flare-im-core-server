@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use flare_im_core_service_kit::metrics::PushProxyMetrics;
-use flare_im_core_service_kit::push_trace::{PushTraceConfig, PushTraceRecorder};
+use flare_im_core_service_kit::push_trace::PushTraceRecorder;
 use flare_im_core_service_kit::redis_connection::{RedisConnectionLimits, SharedRedisConnection};
 use flare_im_server_runtime::SignedContextVerifier;
 use flare_im_server_runtime::error::Result;
@@ -26,10 +26,8 @@ pub struct ApplicationContext {
 }
 
 /// 从应用配置构建应用上下文
-pub async fn initialize(
-    app_config: &flare_im_core_service_kit::config::FlareAppConfig,
-) -> Result<ApplicationContext> {
-    let config = Arc::new(PushProxyConfig::load(app_config));
+pub async fn initialize(config: PushProxyConfig) -> Result<ApplicationContext> {
+    let config = Arc::new(config);
     let delivery_refusal = delivery_refusal(&config);
     if let Some(reason) = &delivery_refusal {
         tracing::warn!(%reason, "Push enqueue refused until broker provenance is enforced");
@@ -51,10 +49,7 @@ pub async fn initialize(
         redis::Client::open(config.device_token_redis_url.as_str())?,
         RedisConnectionLimits::default(),
     ));
-    let trace = PushTraceRecorder::spawn(
-        push_redis.clone(),
-        PushTraceConfig::for_service("push_proxy"),
-    );
+    let trace = PushTraceRecorder::spawn(push_redis.clone(), config.trace.clone());
     let handler = PushServiceHandler::new(
         command_handler,
         status_query,
@@ -65,7 +60,7 @@ pub async fn initialize(
     .with_receipts(trace, Arc::new(PushProxyMetrics::new()));
     let admin_handler = PushAdminHandler::new(
         Some(Arc::new(PushTraceStore::new(push_redis))),
-        staff_verifier(),
+        staff_verifier(&config),
     );
     Ok(ApplicationContext {
         handler,
@@ -75,8 +70,12 @@ pub async fn initialize(
 
 /// 管理员入口的验签器：Cell 公钥集，Staff 钉死 `kid=gateway`（与 Online 相同）。配不出来时只关掉
 /// 管理员查询（一律回未认证），推送入口照常。
-fn staff_verifier() -> Option<SignedContextVerifier> {
-    match flare_im_core_service_kit::staff_context::admin_staff_verifier_from_env("push-proxy") {
+fn staff_verifier(config: &PushProxyConfig) -> Option<SignedContextVerifier> {
+    match flare_im_core_service_kit::staff_context::admin_staff_verifier_from_sources(
+        "push-proxy",
+        config.internal_ctx_public_keys.as_ref().map(|s| s.expose()),
+        Some(config.internal_ctx_public_key.expose()),
+    ) {
         Ok(verifier) => Some(verifier),
         Err(error) => {
             tracing::error!(error = %error, "push trace admin queries disabled: staff context verifier unavailable");
@@ -85,14 +84,14 @@ fn staff_verifier() -> Option<SignedContextVerifier> {
     }
 }
 
-const PROVENANCE_ENV: &str = "FLARE_CORE_PUSH_PROXY_EVENT_PROVENANCE_MODE";
+const PROVENANCE_PATH: &str = "services.push_proxy.event_provenance_mode";
 
 /// `None` when the configured broker satisfies the Push provenance mode.
 fn delivery_refusal(config: &PushProxyConfig) -> Option<String> {
     flare_im_core_service_kit::push_delivery::require_push_delivery(
         "Push Proxy",
-        PROVENANCE_ENV,
-        std::env::var(PROVENANCE_ENV).ok().as_deref(),
+        PROVENANCE_PATH,
+        config.event_provenance_mode.as_deref(),
         flare_im_core_service_kit::push_delivery::BrokerEndpoint {
             backend: &config.mq_backend,
             nats_url: &config.jetstream_url,

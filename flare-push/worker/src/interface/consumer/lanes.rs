@@ -13,7 +13,9 @@ use flare_im_server_runtime::mq::kafka::{KafkaConsumerConfig, KafkaProducerConfi
 use flare_im_server_runtime::mq::nats::{NatsConsumerConfig, NatsProducerConfig, NatsStreamSpec};
 
 /// 每个消费者同时处理多少条。四个主题各一个消费者：批量通道积压时，单聊与在线投递照常。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// 配置在 `[services.push_worker.concurrency]`，没写的字段用缺省值。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct ConsumerConcurrency {
     pub online: usize,
     /// 单聊、紧急、点名与修正。

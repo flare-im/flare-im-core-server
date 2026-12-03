@@ -7,16 +7,17 @@ pub use wire::ApplicationContext;
 
 // 应用启动：gRPC PushService 与 PushAdminService 监听
 
+use flare_im_core_service_kit::ImServiceRuntimePlan;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
 use flare_im_server_runtime::{SignedContextLayer, SignedContextVerifier};
 use tracing::info;
 
-use flare_im_core_contracts::service_names::PUSH_PROXY;
+use self::config::{PushProxyConfig, PushProxySection};
 
-/// 进程入口：初始化日志后启动服务。
+/// 进程入口：加载配置、初始化日志后启动服务。
 pub async fn run() -> Result<()> {
-    let _tracing = flare_im_core_service_kit::tracing::init_tracing_from_config(None)?;
-    ApplicationBootstrap::run().await
+    let startup = flare_im_core_service_kit::config::start(PushProxyConfig::load);
+    ApplicationBootstrap::run(&startup.tree, startup.config).await
 }
 
 /// 应用启动器
@@ -24,27 +25,28 @@ pub struct ApplicationBootstrap;
 
 impl ApplicationBootstrap {
     /// 运行应用的主入口点
-    pub async fn run() -> Result<()> {
-        let verifier = push_proxy_identity_verifier()?;
-        let app_config = flare_im_core_service_kit::load_app_config_from_env();
-        let service_config = app_config.push_proxy_service();
-        let runtime_plan = flare_im_core_service_kit::build_service_runtime_plan(
-            app_config,
-            &service_config.runtime,
-            PUSH_PROXY,
-            "PUSH_PROXY",
-            50091,
-        )?;
+    pub async fn run(
+        tree: &flare_im_server_runtime_config::ConfigTree,
+        config: PushProxyConfig,
+    ) -> Result<()> {
+        let verifier = verifier_from_public_key(Some(config.internal_ctx_public_key.expose()))?;
+        let runtime_plan = ImServiceRuntimePlan::for_service::<PushProxySection>(
+            tree,
+            config.listen,
+            config.metrics.as_ref(),
+        );
         info!(address = %runtime_plan.address, "Push Proxy listen address");
 
         let consul = flare_im_core_service_kit::discovery::ConsulAgent::new();
+        let registry = config.registry.clone();
 
-        let context = wire::initialize(app_config).await?;
-        Self::run_with_context(consul, context, runtime_plan, verifier).await
+        let context = wire::initialize(config).await?;
+        Self::run_with_context(consul, registry, context, runtime_plan, verifier).await
     }
 
     async fn run_with_context(
         consul: flare_im_core_service_kit::discovery::ConsulAgent,
+        registry: flare_im_server_runtime_config::Registry,
         context: ApplicationContext,
         runtime_plan: flare_im_core_service_kit::ImServiceRuntimePlan,
         verifier: SignedContextVerifier,
@@ -87,8 +89,9 @@ impl ApplicationBootstrap {
         runtime
             .run_with_registration(|addr| {
                 Box::pin(async move {
-                    flare_im_core_service_kit::discovery::register_runtime_service_only(
+                    flare_im_core_service_kit::discovery::register_runtime_service(
                         &consul,
+                        &registry,
                         &service_name,
                         addr,
                         None,
@@ -101,13 +104,8 @@ impl ApplicationBootstrap {
     }
 }
 
-fn push_proxy_identity_verifier() -> Result<SignedContextVerifier> {
-    let key = std::env::var("FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY").ok();
-    verifier_from_public_key(key.as_deref())
-}
-
 fn verifier_from_public_key(key: Option<&str>) -> Result<SignedContextVerifier> {
-    let key = key.ok_or_else(|| {
+    let key = key.filter(|k| !k.trim().is_empty()).ok_or_else(|| {
         ErrorBuilder::new(
             ErrorCode::ServiceUnavailable,
             "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY is required for Push Proxy",

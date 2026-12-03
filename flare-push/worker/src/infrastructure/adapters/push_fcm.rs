@@ -1041,7 +1041,7 @@ mod tests {
         PushTask {
             push_payload: push_info_payload("小明", "今晚的方案我改好了"),
             alert_class: AlertClass::Mention,
-            preview: preview,
+            preview,
             ..envelope(PushDisposition::Loud)
         }
     }

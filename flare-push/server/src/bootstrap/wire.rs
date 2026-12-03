@@ -80,7 +80,7 @@ async fn build_notify_gate(
     Ok(Some((Arc::new(gate), Arc::new(waves))))
 }
 
-/// 推送决策链写在闸门所在的推送 Redis（`[redis.push]` 或 `FLARE_CORE_PUSH_SERVER_GATE_REDIS_URL`）。只进有界
+/// 推送决策链写在闸门所在的推送 Redis（`services.push_server.gate_redis`）。只进有界
 /// 队列、后台批量写，Redis 不可用或地址写错时只少了决策链，推送照常。
 fn push_trace_recorder(config: &PushServerConfig) -> PushTraceRecorder {
     if !config.trace.enabled {
@@ -95,14 +95,26 @@ fn push_trace_recorder(config: &PushServerConfig) -> PushTraceRecorder {
     }
 }
 
+fn broker_identity(
+    config: &PushServerConfig,
+    mode: PushDeliveryMode,
+) -> Result<BrokerRecordIdentity> {
+    BrokerRecordIdentity::new(
+        mode,
+        "flare-push-server",
+        config.internal_ctx_private_key.as_ref().map(|s| s.expose()),
+        config.internal_ctx_public_key.as_ref().map(|s| s.expose()),
+    )
+}
+
 pub async fn initialize(
-    app_config: &flare_im_core_service_kit::config::FlareAppConfig,
+    config: PushServerConfig,
     consul: &flare_im_core_service_kit::discovery::ConsulAgent,
     mode: PushDeliveryMode,
 ) -> Result<ApplicationContext> {
-    let config = Arc::new(PushServerConfig::load(app_config));
+    let config = Arc::new(config);
     // Every consumed record is re-attested as this service for its app.
-    let identity = BrokerRecordIdentity::from_env(mode, "flare-push-server")?;
+    let identity = broker_identity(&config, mode)?;
     let attested = |handler: Arc<dyn MessageHandler>| -> Arc<dyn MessageHandler> {
         Arc::new(AttestedRecordHandler::new(identity.clone(), handler))
     };
@@ -155,7 +167,8 @@ pub async fn initialize(
     .with_trace(push_trace_recorder(&config))
     .with_conversation_ping_coalesce_window(Duration::from_millis(
         config.event_ping_coalesce_window_ms,
-    ));
+    ))
+    .with_offline_fanout_member_cap(config.offline_fanout_member_cap.unwrap_or(0));
     if let Some((gate, waves)) = &notify {
         route_handler = route_handler
             .with_notify_gate(gate.clone())
@@ -238,38 +251,6 @@ fn register_handler(
     })
 }
 
-#[cfg(test)]
-mod wire_tests {
-    use super::*;
-    use flare_im_server_runtime::mq::nats::NatsConsumerConfig;
-
-    fn push_server_nats_config() -> PushServerConfig {
-        PushServerConfig {
-            jetstream_stream_specs: flare_im_server_runtime::mq::nats::default_stream_specs(),
-            ..PushServerConfig::for_tests()
-        }
-    }
-
-    /// 门禁：push-server 的重试预算覆盖下游停机与重启窗口，且首投加全部重试落在它自己的
-    /// JetStream 消费者的 `max_deliver` 之内。
-    #[test]
-    fn push_server_retries_span_a_restart_window_inside_max_deliver() {
-        let consumer = push_server_consumer_config();
-        let max_deliver = push_server_nats_config().max_deliver();
-        let window = flare_im_core_service_kit::consumer_retry::check_downstream_outage_retry(
-            &consumer,
-            max_deliver,
-        )
-        .unwrap_or_else(|error| panic!("push-server retry budget: {error}"));
-        println!(
-            "push-server retries {} over {window:?}, max_deliver {max_deliver}",
-            consumer.max_retries
-        );
-        assert!(consumer.ordered);
-        assert!(consumer.enable_dlq);
-    }
-}
-
 /// 按配置的 MQ 后端建推送任务的发布器。
 async fn build_push_publisher(config: &PushServerConfig) -> Result<PushServerMqPublisher> {
     let producer: Arc<dyn flare_im_server_runtime::mq::producer::Producer> =
@@ -310,4 +291,36 @@ async fn build_push_publisher(config: &PushServerConfig) -> Result<PushServerMqP
         dlq: config.push_dlq_topic.clone(),
     };
     Ok(PushServerMqPublisher::with_producer(topics, producer))
+}
+
+#[cfg(test)]
+mod wire_tests {
+    use super::*;
+    use flare_im_server_runtime::mq::nats::NatsConsumerConfig;
+
+    fn push_server_nats_config() -> PushServerConfig {
+        PushServerConfig {
+            jetstream_stream_specs: flare_im_server_runtime::mq::nats::default_stream_specs(),
+            ..PushServerConfig::for_tests()
+        }
+    }
+
+    /// 门禁：push-server 的重试预算覆盖下游停机与重启窗口，且首投加全部重试落在它自己的
+    /// JetStream 消费者的 `max_deliver` 之内。
+    #[test]
+    fn push_server_retries_span_a_restart_window_inside_max_deliver() {
+        let consumer = push_server_consumer_config();
+        let max_deliver = push_server_nats_config().max_deliver();
+        let window = flare_im_core_service_kit::consumer_retry::check_downstream_outage_retry(
+            &consumer,
+            max_deliver,
+        )
+        .unwrap_or_else(|error| panic!("push-server retry budget: {error}"));
+        println!(
+            "push-server retries {} over {window:?}, max_deliver {max_deliver}",
+            consumer.max_retries
+        );
+        assert!(consumer.ordered);
+        assert!(consumer.enable_dlq);
+    }
 }

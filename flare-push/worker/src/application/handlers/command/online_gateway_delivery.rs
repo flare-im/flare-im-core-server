@@ -19,12 +19,12 @@ use crate::domain::ports::{GatewayDeliveryPort, OnlineDevicePort};
 
 const DEFAULT_DEVICE_ROUTE_CACHE_TTL: Duration = Duration::from_secs(5);
 const DEVICE_ROUTE_CACHE_MAX_USERS: usize = 4096;
-const DEVICE_ROUTE_CACHE_TTL_ENV: &str = "FLARE_CORE_PUSH_DEVICE_ROUTE_CACHE_TTL_MS";
 
 pub struct GatewayPushExecutor {
     online: Arc<dyn OnlineDevicePort>,
     gateway: Arc<dyn GatewayDeliveryPort>,
     device_cache: tokio::sync::Mutex<HashMap<String, CachedDevices>>,
+    device_cache_ttl: Duration,
 }
 
 #[derive(Clone)]
@@ -39,7 +39,14 @@ impl GatewayPushExecutor {
             online,
             gateway,
             device_cache: tokio::sync::Mutex::new(HashMap::new()),
+            device_cache_ttl: DEFAULT_DEVICE_ROUTE_CACHE_TTL,
         }
+    }
+
+    /// 用户在线设备的进程内缓存时长（`services.push_worker.device_route_cache_ttl_ms`），0 关闭缓存。
+    pub fn with_device_route_cache_ttl(mut self, ttl: Duration) -> Self {
+        self.device_cache_ttl = ttl;
+        self
     }
 
     fn route_failure_code(error: &FlareError) -> ErrorCode {
@@ -73,7 +80,7 @@ impl GatewayPushExecutor {
         }
         let cache_key = format!("{app_id}:{target_user_id}");
         let now = Instant::now();
-        let cache_ttl = device_route_cache_ttl();
+        let cache_ttl = self.device_cache_ttl;
         if cache_ttl.is_zero() {
             return self.list_user_devices(core, target_user_id).await;
         }
@@ -310,14 +317,6 @@ async fn retain_routable_targets(
         }
     }
     routable
-}
-
-fn device_route_cache_ttl() -> Duration {
-    std::env::var(DEVICE_ROUTE_CACHE_TTL_ENV)
-        .ok()
-        .and_then(|raw| raw.trim().parse::<u64>().ok())
-        .map(Duration::from_millis)
-        .unwrap_or(DEFAULT_DEVICE_ROUTE_CACHE_TTL)
 }
 
 #[cfg(test)]

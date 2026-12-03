@@ -70,7 +70,7 @@ impl OfflinePushExecutor for RedisOfflineOutbox {
             cmd.arg("expire_at").arg(expire_at);
         }
         // 完整信封字节，vendor adapter 解码后可拿到 push_payload/headers 等全部信息
-        cmd.arg("envelope").arg(encode_push_task(&envelope));
+        cmd.arg("envelope").arg(encode_push_task(envelope));
 
         let entry_id: String = cmd.query_async(&mut conn).await.map_err(|e| {
             flare_err!(

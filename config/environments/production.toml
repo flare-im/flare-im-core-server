@@ -15,3 +15,7 @@ endpoint = "https://s3.us-west-2.amazonaws.com"
 bucket = "flare-media-production"
 region = "us-west-2"
 path_style = false
+
+# 生产档位要求显式选择离线投递后端；接入厂商推送时改成对应后端并配好凭据文件。
+[services.push_worker]
+offline_delivery_backend = "disabled"

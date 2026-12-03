@@ -55,7 +55,7 @@ pub(crate) fn device_task(device: &str, disposition: PushDisposition) -> PushTas
         push_payload: alert_payload(),
         payload_kind: PushTaskPayloadKind::Message,
         device_id: device.into(),
-        disposition: disposition,
+        disposition,
         ..Default::default()
     }
 }

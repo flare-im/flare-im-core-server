@@ -1167,7 +1167,7 @@ fn redacted_message_ignores_plain_offline_push_info() {
 fn mention_task(preview: NotificationPreview) -> PushTask {
     PushTask {
         alert_class: AlertClass::Mention,
-        preview: preview,
+        preview,
         ..task(
             crate::infrastructure::adapters::push_test_support::push_info_payload(
                 "小明",

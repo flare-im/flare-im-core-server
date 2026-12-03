@@ -63,7 +63,7 @@ fn bare_event_task(disposition: PushDisposition) -> PushTask {
     PushTask {
         payload_kind: PushTaskPayloadKind::Event,
         push_payload: req.encode_to_vec(),
-        disposition: disposition,
+        disposition,
         ..Default::default()
     }
 }

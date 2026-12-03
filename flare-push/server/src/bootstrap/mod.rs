@@ -1,35 +1,29 @@
 pub mod config;
 pub mod wire;
 
-use flare_im_core_contracts::service_names::PUSH_SERVER;
 use flare_im_server_runtime::error::Result;
 use tracing::info;
 
+use self::config::{PushServerConfig, PushServerSection};
 use self::wire::ApplicationContext;
 
-/// 进程入口：初始化日志后启动服务。
+/// 进程入口：加载配置、初始化日志后启动服务。
 pub async fn run() -> Result<()> {
-    let _tracing = flare_im_core_service_kit::tracing::init_tracing_from_config(None)?;
-    ApplicationBootstrap::run().await
+    let startup = flare_im_core_service_kit::config::start(PushServerConfig::load);
+    ApplicationBootstrap::run(startup.config).await
 }
 
 pub struct ApplicationBootstrap;
 
 impl ApplicationBootstrap {
-    pub async fn run() -> Result<()> {
-        let app_config = flare_im_core_service_kit::load_app_config_from_env();
+    pub async fn run(config: PushServerConfig) -> Result<()> {
         // Decide on the effective broker configuration before any consumer connects.
-        let mode = require_delivery_provenance(&crate::bootstrap::config::PushServerConfig::load(
-            app_config,
-        ))?;
-        let service_config = app_config.push_server_service();
-        let runtime = flare_im_core_service_kit::build_background_service_runtime(
-            app_config,
-            &service_config.runtime,
-            PUSH_SERVER,
-        )?;
+        let mode = require_delivery_provenance(&config)?;
+        let runtime = flare_im_core_service_kit::runtime::background_runtime_for::<PushServerSection>(
+            config.metrics.as_ref(),
+        );
         let consul = flare_im_core_service_kit::discovery::ConsulAgent::new();
-        let ctx = wire::initialize(app_config, &consul, mode).await?;
+        let ctx = wire::initialize(config, &consul, mode).await?;
         Self::run_with_runtime(ctx, runtime).await
     }
 
@@ -37,7 +31,7 @@ impl ApplicationBootstrap {
         require_delivery_provenance(&context.config)?;
         Self::run_with_runtime(
             context,
-            flare_im_core_service_kit::background_service_runtime(PUSH_SERVER),
+            flare_im_core_service_kit::runtime::background_runtime_for::<PushServerSection>(None),
         )
         .await
     }
@@ -108,18 +102,18 @@ impl ApplicationBootstrap {
     }
 }
 
-const PROVENANCE_ENV: &str = "FLARE_CORE_PUSH_SERVER_EVENT_PROVENANCE_MODE";
+const PROVENANCE_PATH: &str = "services.push_server.event_provenance_mode";
 
 /// Refuse to consume until the deployment states how forged broker records are
 /// excluded; see `flare_im_core_service_kit::push_delivery`. Runs before any consumer
 /// or DLQ publisher exists, so a refused start leaves the broker backlog intact.
 fn require_delivery_provenance(
-    config: &crate::bootstrap::config::PushServerConfig,
+    config: &PushServerConfig,
 ) -> Result<flare_im_core_service_kit::push_delivery::PushDeliveryMode> {
     flare_im_core_service_kit::push_delivery::require_push_delivery(
         "Push Server",
-        PROVENANCE_ENV,
-        std::env::var(PROVENANCE_ENV).ok().as_deref(),
+        PROVENANCE_PATH,
+        config.event_provenance_mode.as_deref(),
         flare_im_core_service_kit::push_delivery::BrokerEndpoint {
             backend: &config.mq_backend,
             nats_url: &config.jetstream_url,
@@ -136,10 +130,9 @@ mod provenance_gate_tests {
     /// wiring, i.e. before any broker consumer or DLQ publisher exists.
     #[tokio::test]
     async fn bootstrap_refuses_without_a_provenance_mode() {
-        if std::env::var(PROVENANCE_ENV).is_ok() {
-            return;
-        }
-        let error = ApplicationBootstrap::run().await.unwrap_err();
+        let error = ApplicationBootstrap::run(PushServerConfig::for_tests())
+            .await
+            .unwrap_err();
         assert_eq!(error.code(), Some(ErrorCode::ServiceUnavailable));
         assert!(error.to_string().contains("Push Server is paused"));
     }

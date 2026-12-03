@@ -1,25 +1,502 @@
-//! Push Worker 配置（以设计文档为准）
+//! Push Worker 配置：私有段 `services.push_worker`（设计 docs/design/server-config-loading.md §2–§3）。
 
-use std::{collections::HashMap, env, time::Duration};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::time::Duration;
 
 use flare_im_core_contracts::constants::groups::PUSH_WORKER_GROUP_DEFAULT;
 use flare_im_core_contracts::constants::topics::{
     TOPIC_PUSH_DLQ, TOPIC_PUSH_OFFLINE, TOPIC_PUSH_OFFLINE_BULK, TOPIC_PUSH_OFFLINE_GROUP,
     TOPIC_PUSH_ONLINE,
 };
-use flare_im_core_service_kit::config::{
-    FlareAppConfig, PushVendorGovernanceConfig, PushWorkerServiceConfig, PushWorkerVendorsConfig,
-};
-use flare_im_core_service_kit::metrics::MetricsEndpointConfig;
+use flare_im_core_contracts::domain::push_binding::PUSH_BINDING_INACTIVE_DAYS_DEFAULT;
+use flare_im_core_contracts::service_names::SIGNALING_ONLINE;
+use flare_im_core_service_kit::config::{CoreProduct, ServiceMetrics, problem};
+use flare_im_core_service_kit::discovery::RegistryView;
+use flare_im_core_service_kit::push_trace::PushTraceConfig;
 use flare_im_server_runtime::error::{FlareError, Result};
 use flare_im_server_runtime::mq::kafka::{KafkaConsumerConfig, KafkaProducerConfig};
 use flare_im_server_runtime::mq::nats::{
     NatsConsumerConfig, NatsProducerConfig, NatsStreamSpec, default_stream_specs,
 };
+use flare_im_server_runtime_config::{
+    ConfigError, ConfigTree, Nats, Problems, Redis, Registry, ResourceRef, Secret, ServiceSection,
+    Tier, Validate, ValidateContext, collect,
+};
+use serde::Deserialize;
 
 use crate::domain::aggregate::vendor_delivery::{Vendor, resolve_binding_order};
 use crate::domain::aggregate::vendor_policy::{BreakerConfig, VendorLimits};
 use crate::interface::consumer::lanes::ConsumerConcurrency;
+
+/// `services.push_worker`。后台服务，不监听 gRPC。
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PushWorkerSection {
+    #[serde(default)]
+    pub metrics: Option<ServiceMetrics>,
+    /// `product.mq.jetstream.<name>`。
+    #[serde(default = "default_profile")]
+    pub jetstream: String,
+    /// `product.mq.kafka.<name>`，只在 Kafka 后端时用。
+    #[serde(default = "default_profile")]
+    pub kafka: String,
+    #[serde(default = "default_kafka_client_id")]
+    pub kafka_client_id: String,
+    /// 在线投递消费者的消费组；三条离线通道在它后面加 `-offline`、`-offline-group`、`-offline-bulk`。
+    #[serde(default = "default_consumer_group")]
+    pub consumer_group: String,
+    #[serde(default = "default_push_online_topic")]
+    pub push_online_topic: String,
+    #[serde(default = "default_push_offline_topic")]
+    pub push_offline_topic: String,
+    #[serde(default = "default_push_offline_group_topic")]
+    pub push_offline_group_topic: String,
+    #[serde(default = "default_push_offline_bulk_topic")]
+    pub push_offline_bulk_topic: String,
+    #[serde(default = "default_push_dlq_topic")]
+    pub push_dlq_topic: String,
+    #[serde(default)]
+    pub concurrency: ConsumerConcurrency,
+    /// Online 的会话 Redis：网关租约在这里，网关路由据此跳过宕机网关上的设备；不写则不查租约。
+    #[serde(default)]
+    pub session_redis: Option<ResourceRef<Redis>>,
+    /// 用户在线设备的进程内缓存（毫秒），0 关闭缓存；不写用缺省 5000。
+    #[serde(default)]
+    pub device_route_cache_ttl_ms: Option<u64>,
+    /// 未配置离线推送提供者时的有界本地 parking 容量。
+    #[serde(default = "default_offline_parking_capacity")]
+    pub offline_parking_capacity: usize,
+    /// outbox / getui / jpush / fcm / apns / mobile / disabled；不写即 disabled，`tier = production` 时必须写。
+    #[serde(default)]
+    pub offline_delivery_backend: Option<String>,
+    /// backend = mobile 时的厂商清单，如 `"fcm,apns,getui"`。
+    #[serde(default)]
+    pub offline_providers: Option<String>,
+    /// outbox 后端的 Redis Stream 所在的 Redis；不写则 outbox 后端拒绝启动。
+    #[serde(default)]
+    pub offline_outbox_redis: Option<ResourceRef<Redis>>,
+    #[serde(default = "default_offline_outbox_stream")]
+    pub offline_outbox_stream: String,
+    /// Stream MAXLEN（~ 近似裁剪）。
+    #[serde(default = "default_offline_outbox_maxlen")]
+    pub offline_outbox_maxlen: usize,
+    /// 设备推送绑定登记表：与 Push Proxy、Push Server 引用同一个资源与前缀。决策链也写在这里。
+    pub device_tokens: ResourceRef<Redis>,
+    #[serde(default = "default_device_token_key_prefix")]
+    pub device_token_key_prefix: String,
+    /// 多少天没活跃的绑定视为不存在：投递时跳过并删除。应与 Push Server 的同名设置一致。
+    #[serde(default = "default_binding_inactive_days")]
+    pub binding_inactive_days: u32,
+    /// 按应用的私有凭据文件（schema flare.mobile-push-applications/v2），由 worker 自己读。
+    #[serde(default)]
+    pub mobile_applications_file: Option<PathBuf>,
+    /// 同格式的租约快照，worker 按租约反复重读；与 `mobile_applications_file` 二选一。
+    #[serde(default)]
+    pub mobile_snapshot_file: Option<PathBuf>,
+    #[serde(default = "default_getui_default_ttl_ms")]
+    pub getui_default_ttl_ms: u64,
+    #[serde(default = "default_getui_request_timeout_ms")]
+    pub getui_request_timeout_ms: u64,
+    /// 设备有多条推送绑定时依次尝试的厂商；没列出的厂商按缺省顺序排在后面。
+    #[serde(default)]
+    pub binding_order: Vec<String>,
+    #[serde(default)]
+    pub vendors: PushWorkerVendors,
+    /// 用量上报（`push.attempts`）的 NATS；不写则不上报。
+    #[serde(default)]
+    pub usage: Option<ResourceRef<Nats>>,
+    /// 用量预聚合窗口（秒，10..=3600），缺省 60。
+    #[serde(default)]
+    pub usage_window_secs: Option<u64>,
+    #[serde(default)]
+    pub trace: PushTraceConfig,
+    /// 推送事件来源保护：不写即 `paused`，拒绝消费；`broker-isolated` 见 `push_delivery`。
+    #[serde(default)]
+    pub event_provenance_mode: Option<String>,
+    /// 逐条消费记录按本服务重新背书用的 Cell 内部签名密钥对。
+    #[serde(default = "default_internal_ctx_private_key")]
+    pub internal_ctx_private_key: Secret,
+    #[serde(default = "default_internal_ctx_public_key")]
+    pub internal_ctx_public_key: Secret,
+}
+
+/// `[services.push_worker.vendors.<apns|fcm|getui|jpush>]`；没写的厂商、没写的字段用缺省值。
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PushWorkerVendors {
+    #[serde(default)]
+    pub apns: Option<PushVendorGovernance>,
+    #[serde(default)]
+    pub fcm: Option<PushVendorGovernance>,
+    #[serde(default)]
+    pub getui: Option<PushVendorGovernance>,
+    #[serde(default)]
+    pub jpush: Option<PushVendorGovernance>,
+}
+
+/// 一个厂商的并发、速率与熔断参数。缺省值见 [`VendorLimits::defaults`]。
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PushVendorGovernance {
+    /// 本 worker 同时向这个厂商发出的请求上限。
+    #[serde(default)]
+    pub max_concurrency: Option<usize>,
+    /// 每个应用凭据每秒至多发多少条。
+    #[serde(default)]
+    pub rate_per_sec: Option<u32>,
+    /// 令牌桶容量，缺省等于 `rate_per_sec`。
+    #[serde(default)]
+    pub burst: Option<u32>,
+    /// 滚动窗口里失败占比达到它就熔断。
+    #[serde(default)]
+    pub failure_ratio: Option<f64>,
+    /// 滚动窗口的调用数。
+    #[serde(default)]
+    pub window: Option<usize>,
+    /// 窗口里至少这么多次调用才下结论。
+    #[serde(default)]
+    pub min_calls: Option<usize>,
+    /// 熔断后多久放探测请求（毫秒）。
+    #[serde(default)]
+    pub open_ms: Option<u64>,
+    /// 半开时同时放行的探测数；这么多次成功就恢复。
+    #[serde(default)]
+    pub half_open_probes: Option<u32>,
+}
+
+fn default_profile() -> String {
+    "push".to_string()
+}
+fn default_kafka_client_id() -> String {
+    "flare-im-push-worker".to_string()
+}
+fn default_consumer_group() -> String {
+    PUSH_WORKER_GROUP_DEFAULT.to_string()
+}
+fn default_push_online_topic() -> String {
+    TOPIC_PUSH_ONLINE.to_string()
+}
+fn default_push_offline_topic() -> String {
+    TOPIC_PUSH_OFFLINE.to_string()
+}
+fn default_push_offline_group_topic() -> String {
+    TOPIC_PUSH_OFFLINE_GROUP.to_string()
+}
+fn default_push_offline_bulk_topic() -> String {
+    TOPIC_PUSH_OFFLINE_BULK.to_string()
+}
+fn default_push_dlq_topic() -> String {
+    TOPIC_PUSH_DLQ.to_string()
+}
+fn default_offline_parking_capacity() -> usize {
+    4096
+}
+fn default_offline_outbox_stream() -> String {
+    "flare:im:push:offline:outbox".to_string()
+}
+fn default_offline_outbox_maxlen() -> usize {
+    100_000
+}
+fn default_device_token_key_prefix() -> String {
+    "flare:im:push:device_tokens".to_string()
+}
+fn default_binding_inactive_days() -> u32 {
+    PUSH_BINDING_INACTIVE_DAYS_DEFAULT
+}
+fn default_getui_default_ttl_ms() -> u64 {
+    7_200_000
+}
+fn default_getui_request_timeout_ms() -> u64 {
+    5_000
+}
+fn default_internal_ctx_private_key() -> Secret {
+    Secret::env_default("FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY")
+}
+fn default_internal_ctx_public_key() -> Secret {
+    Secret::env_default("FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY")
+}
+
+impl ServiceSection for PushWorkerSection {
+    const KEY: &'static str = "push_worker";
+}
+
+impl Validate for PushWorkerSection {
+    fn validate(&self, _cx: &ValidateContext<'_>, out: &mut Problems) {
+        for (key, value) in [
+            ("consumer_group", &self.consumer_group),
+            ("push_online_topic", &self.push_online_topic),
+            ("push_offline_topic", &self.push_offline_topic),
+            ("push_offline_group_topic", &self.push_offline_group_topic),
+            ("push_offline_bulk_topic", &self.push_offline_bulk_topic),
+            ("push_dlq_topic", &self.push_dlq_topic),
+            ("offline_outbox_stream", &self.offline_outbox_stream),
+            ("device_token_key_prefix", &self.device_token_key_prefix),
+        ] {
+            if value.trim().is_empty() {
+                out.push(key, "must not be empty");
+            }
+        }
+        let c = self.concurrency;
+        for (key, value) in [
+            ("concurrency.online", c.online),
+            ("concurrency.offline", c.offline),
+            ("concurrency.offline_group", c.offline_group),
+            ("concurrency.offline_bulk", c.offline_bulk),
+        ] {
+            if value == 0 {
+                out.push(key, "must be positive");
+            }
+        }
+        if self.binding_inactive_days == 0 {
+            out.push("binding_inactive_days", "must be positive");
+        }
+        if self.mobile_applications_file.is_some() && self.mobile_snapshot_file.is_some() {
+            out.push(
+                "mobile_applications_file",
+                "choose exactly one mobile credential source (mobile_applications_file or mobile_snapshot_file)",
+            );
+        }
+        if let Some(secs) = self.usage_window_secs
+            && !(10..=3600).contains(&secs)
+        {
+            out.push("usage_window_secs", "must be between 10 and 3600");
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct PushWorkerConfig {
+    pub metrics: Option<ServiceMetrics>,
+    pub registry: Registry,
+    pub mq_backend: String,
+    pub jetstream_url: String,
+    pub jetstream_timeout_ms: u64,
+    pub jetstream_retries: u32,
+    pub jetstream_retry_backoff_ms: u64,
+    pub jetstream_stream_specs: Vec<NatsStreamSpec>,
+    pub kafka_brokers: Vec<String>,
+    pub kafka_client_id: String,
+    pub kafka_options: HashMap<String, String>,
+    /// 在线投递消费者的消费组；三条离线通道的消费组在它后面加 `-offline`、`-offline-group`、
+    /// `-offline-bulk`。
+    pub consumer_group: String,
+
+    pub push_online_topic: String,
+    /// 离线任务的单聊通道（单聊、紧急、点名、修正）。
+    pub push_offline_topic: String,
+    /// 离线任务的群通道（群里的普通提示、尾部刷新）。
+    pub push_offline_group_topic: String,
+    /// 离线任务的批量通道（大群波次、@所有人 波次、摘要、补提示）。
+    pub push_offline_bulk_topic: String,
+    pub push_dlq_topic: String,
+    pub consumer_concurrency: ConsumerConcurrency,
+
+    /// flare-signaling-online（ListUserDevices）gRPC 地址：静态地址簿的 `signaling_online`，没有时本机缺省端口。
+    pub online_service_endpoint: String,
+    /// Online 会话 Redis（网关租约）；`None` 时不查租约。
+    pub session_redis_url: Option<String>,
+    pub device_route_cache_ttl: Option<Duration>,
+    /// 未配置离线推送提供者时的有界本地 parking 容量。
+    pub offline_parking_capacity: usize,
+    /// 离线推送后端：outbox/getui/fcm/apns/mobile/disabled。生产档位必须显式配置，且不接受 outbox。
+    pub offline_delivery_backend: OfflineDeliveryBackend,
+    pub offline_mobile_providers: Vec<OfflineDeliveryBackend>,
+    /// 离线推送 outbox Redis 地址；None 表示没配（outbox 后端拒绝启动）。
+    pub offline_outbox_redis_url: Option<String>,
+    /// 离线推送 outbox Stream key
+    pub offline_outbox_stream: String,
+    /// 离线推送 outbox Stream MAXLEN（~ 近似裁剪）
+    pub offline_outbox_maxlen: usize,
+    /// 设备厂商 token registry Redis 地址。
+    pub device_token_redis_url: String,
+    /// 设备厂商 token registry Redis key 前缀。
+    pub device_token_key_prefix: String,
+    /// 多少天没活跃的绑定视为不存在：投递时跳过并删除。应与 Push Server 的同名设置一致。
+    pub binding_inactive_days: u32,
+    /// Private per-application credentials mount, consumed only by push-worker.
+    pub mobile_applications_file: Option<PathBuf>,
+    /// Neutral leased configuration authority; no Platform API dependency.
+    pub mobile_snapshot_file: Option<PathBuf>,
+    /// 个推离线消息默认 TTL。
+    pub getui_default_ttl_ms: u64,
+    /// 个推 HTTP 请求超时。
+    pub getui_request_timeout_ms: u64,
+    /// 设备有多条推送绑定时依次尝试的厂商（`[services.push_worker] binding_order`），总是含全部厂商。
+    pub binding_order: Vec<Vendor>,
+    /// 各厂商的并发、速率与熔断（`[services.push_worker.vendors.<vendor>]` 叠在缺省值上）。
+    pub vendor_limits: HashMap<Vendor, VendorLimits>,
+    pub usage_nats_url: Option<String>,
+    pub usage_window_secs: Option<u64>,
+    pub trace: PushTraceConfig,
+    pub event_provenance_mode: Option<String>,
+    pub internal_ctx_private_key: Secret,
+    pub internal_ctx_public_key: Secret,
+}
+
+impl PushWorkerConfig {
+    /// 一个厂商的治理参数；没解析到的厂商用缺省值。
+    pub fn vendor_limits(&self, vendor: Vendor) -> VendorLimits {
+        self.vendor_limits
+            .get(&vendor)
+            .copied()
+            .unwrap_or_else(|| VendorLimits::defaults(vendor))
+    }
+}
+
+impl PushWorkerConfig {
+    pub fn load(tree: &ConfigTree) -> std::result::Result<Self, ConfigError> {
+        let path = |field: &str| format!("services.{}.{field}", PushWorkerSection::KEY);
+        let production = tree.runtime().deployment.tier == Tier::Production;
+        collect(|p| {
+            let product = p.take(CoreProduct::load(tree));
+            let section: PushWorkerSection = p.take(tree.service())?;
+            let device_tokens = p.take(tree.resource(&section.device_tokens));
+            let session_redis = match &section.session_redis {
+                Some(r) => p.take(tree.resource(r)).map(Some),
+                None => Some(None),
+            };
+            let outbox_redis = match &section.offline_outbox_redis {
+                Some(r) => p.take(tree.resource(r)).map(Some),
+                None => Some(None),
+            };
+            let usage = match &section.usage {
+                Some(r) => p.take(tree.resource(r)).map(Some),
+                None => Some(None),
+            };
+            let as_problem = |field: &str, e: FlareError| problem(path(field), e.reason());
+            let backend = p.take(
+                resolve_offline_delivery_backend(
+                    section.offline_delivery_backend.as_deref(),
+                    production,
+                )
+                .map_err(|e| as_problem("offline_delivery_backend", e)),
+            );
+            let providers = backend.and_then(|backend| {
+                p.take(
+                    mobile_providers(backend, section.offline_providers.as_deref())
+                        .map_err(|e| as_problem("offline_providers", e)),
+                )
+            });
+            let binding_order = p.take(
+                resolve_binding_order(&section.binding_order)
+                    .map_err(|e| as_problem("binding_order", e)),
+            );
+            let vendor_limits = p.take(
+                resolve_vendor_limits(&section.vendors).map_err(|e| as_problem("vendors", e)),
+            );
+            let product = product?;
+            let mq = p.take(mq_settings(&product, &section.jetstream, &section.kafka))?;
+            let registry = tree.runtime().registry.clone();
+            Some(Self {
+                metrics: section.metrics,
+                online_service_endpoint: registry
+                    .static_endpoint(SIGNALING_ONLINE)
+                    .unwrap_or_else(|_| "http://127.0.0.1:50061".to_string()),
+                registry,
+                mq_backend: product.mq_default_backend().to_string(),
+                jetstream_url: mq.jetstream_url,
+                jetstream_timeout_ms: mq.timeout_ms,
+                jetstream_retries: mq.retries,
+                jetstream_retry_backoff_ms: mq.retry_backoff_ms,
+                jetstream_stream_specs: stream_specs(&product),
+                kafka_brokers: mq.kafka_brokers,
+                kafka_client_id: mq.kafka_client_id.unwrap_or(section.kafka_client_id),
+                kafka_options: mq.kafka_options,
+                consumer_group: section.consumer_group,
+                push_online_topic: section.push_online_topic,
+                push_offline_topic: section.push_offline_topic,
+                push_offline_group_topic: section.push_offline_group_topic,
+                push_offline_bulk_topic: section.push_offline_bulk_topic,
+                push_dlq_topic: section.push_dlq_topic,
+                consumer_concurrency: section.concurrency,
+                session_redis_url: session_redis?.map(|r| r.url.expose().to_string()),
+                device_route_cache_ttl: section
+                    .device_route_cache_ttl_ms
+                    .map(Duration::from_millis),
+                offline_parking_capacity: section.offline_parking_capacity,
+                offline_delivery_backend: backend?,
+                offline_mobile_providers: providers?,
+                offline_outbox_redis_url: outbox_redis?.map(|r| r.url.expose().to_string()),
+                offline_outbox_stream: section.offline_outbox_stream,
+                offline_outbox_maxlen: section.offline_outbox_maxlen,
+                device_token_redis_url: device_tokens?.url.expose().to_string(),
+                device_token_key_prefix: section.device_token_key_prefix,
+                binding_inactive_days: section.binding_inactive_days,
+                mobile_applications_file: section.mobile_applications_file,
+                mobile_snapshot_file: section.mobile_snapshot_file,
+                getui_default_ttl_ms: section.getui_default_ttl_ms,
+                getui_request_timeout_ms: section.getui_request_timeout_ms,
+                binding_order: binding_order?,
+                vendor_limits: vendor_limits?,
+                usage_nats_url: usage?.map(|n| n.url.expose().to_string()),
+                usage_window_secs: section.usage_window_secs,
+                trace: section.trace.sanitized(),
+                event_provenance_mode: section.event_provenance_mode,
+                internal_ctx_private_key: section.internal_ctx_private_key,
+                internal_ctx_public_key: section.internal_ctx_public_key,
+            })
+        })
+    }
+}
+
+/// 从 `product.mq` 取出的连接参数。后端是 NATS 时 jetstream profile 必须存在，Kafka 时 kafka profile 必须存在。
+struct MqSettings {
+    jetstream_url: String,
+    timeout_ms: u64,
+    retries: u32,
+    retry_backoff_ms: u64,
+    kafka_brokers: Vec<String>,
+    kafka_client_id: Option<String>,
+    kafka_options: HashMap<String, String>,
+}
+
+fn mq_settings(
+    product: &CoreProduct,
+    jetstream: &str,
+    kafka: &str,
+) -> std::result::Result<MqSettings, ConfigError> {
+    let section = format!("services.{}", PushWorkerSection::KEY);
+    let js = if product.mq_uses_nats() {
+        Some(product.require_jetstream(&format!("{section}.jetstream"), jetstream)?)
+    } else {
+        product.jetstream_profile(jetstream)
+    };
+    let kf = if product.mq_uses_kafka() {
+        Some(product.require_kafka(&format!("{section}.kafka"), kafka)?)
+    } else {
+        product.kafka_profile(kafka)
+    };
+    Ok(MqSettings {
+        jetstream_url: js.map(|c| c.url.clone()).unwrap_or_default(),
+        timeout_ms: js.and_then(|c| c.timeout_ms).unwrap_or(5_000),
+        retries: js.and_then(|c| c.retries).unwrap_or(8),
+        retry_backoff_ms: js.and_then(|c| c.retry_backoff_ms).unwrap_or(25),
+        kafka_brokers: kf.map(|c| c.brokers.clone()).unwrap_or_default(),
+        kafka_client_id: kf.and_then(|c| c.client_id.clone()),
+        kafka_options: kf.map(|c| c.options.clone()).unwrap_or_default(),
+    })
+}
+
+/// `product.mq.jetstream.*` 声明的 stream；一个都没有时用运行时的缺省拓扑。
+fn stream_specs(product: &CoreProduct) -> Vec<NatsStreamSpec> {
+    let specs: Vec<NatsStreamSpec> = product
+        .jetstream_topology()
+        .iter()
+        .map(|spec| {
+            NatsStreamSpec::new(spec.stream_name.clone(), spec.subjects.clone())
+                .with_max_age(spec.max_age)
+                .with_duplicate_window(spec.duplicate_window)
+                .with_num_replicas(spec.num_replicas)
+                .with_max_bytes(spec.max_bytes)
+        })
+        .collect();
+    if specs.is_empty() {
+        default_stream_specs()
+    } else {
+        specs
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OfflineDeliveryBackend {
@@ -44,7 +521,7 @@ impl OfflineDeliveryBackend {
             "disabled" | "off" | "none" => Self::Disabled,
             _ => {
                 return Err(FlareError::system(
-                    "unsupported FLARE_CORE_PUSH_WORKER_OFFLINE_DELIVERY_BACKEND",
+                    "unsupported offline delivery backend: use outbox, getui, jpush, fcm, apns, mobile or disabled",
                 ));
             }
         })
@@ -70,461 +547,18 @@ impl OfflineDeliveryBackend {
     }
 }
 
-impl ConsumerConcurrency {
-    fn load() -> Self {
-        let defaults = Self::default();
-        let read = |name: &str, default: usize| {
-            env::var(name)
-                .ok()
-                .and_then(|value| value.trim().parse::<usize>().ok())
-                .filter(|value| *value > 0)
-                .unwrap_or(default)
-        };
-        Self {
-            online: read("FLARE_CORE_PUSH_WORKER_ONLINE_CONCURRENCY", defaults.online),
-            offline: read(
-                "FLARE_CORE_PUSH_WORKER_OFFLINE_CONCURRENCY",
-                defaults.offline,
-            ),
-            offline_group: read(
-                "FLARE_CORE_PUSH_WORKER_OFFLINE_GROUP_CONCURRENCY",
-                defaults.offline_group,
-            ),
-            offline_bulk: read(
-                "FLARE_CORE_PUSH_WORKER_OFFLINE_BULK_CONCURRENCY",
-                defaults.offline_bulk,
-            ),
-        }
-    }
-}
-
-#[derive(Clone)]
-pub struct PushWorkerConfig {
-    pub mq_backend: String,
-    pub jetstream_url: String,
-    pub jetstream_timeout_ms: u64,
-    pub jetstream_retries: u32,
-    pub jetstream_retry_backoff_ms: u64,
-    pub jetstream_stream_specs: Vec<NatsStreamSpec>,
-    pub kafka_brokers: Vec<String>,
-    pub kafka_client_id: String,
-    pub kafka_options: HashMap<String, String>,
-    /// 在线投递消费者的消费组；三条离线通道的消费组在它后面加 `-offline`、`-offline-group`、
-    /// `-offline-bulk`。
-    pub consumer_group: String,
-
-    pub push_online_topic: String,
-    /// 离线任务的单聊通道（单聊、紧急、点名、修正）。
-    pub push_offline_topic: String,
-    /// 离线任务的群通道（群里的普通提示、尾部刷新）。
-    pub push_offline_group_topic: String,
-    /// 离线任务的批量通道（大群波次、@所有人 波次、摘要、补提示）。
-    pub push_offline_bulk_topic: String,
-    pub push_dlq_topic: String,
-    pub consumer_concurrency: ConsumerConcurrency,
-
-    /// flare-signaling/online（ListUserDevices）gRPC 地址（与 `config/services/flare-signaling-online.toml` 中 server.port 一致）
-    pub online_service_endpoint: String,
-    /// 无注册中心时 Access Gateway gRPC 直连地址（与 `GatewayRouterConfig.static_fallback_endpoint` 一致）
-    pub access_gateway_static_endpoint: Option<String>,
-    /// 未配置离线推送提供者时的有界本地 parking 容量。
-    pub offline_parking_capacity: usize,
-    /// 离线推送后端：outbox/getui/fcm/apns/mobile/disabled。生产环境必须显式配置，且不接受 outbox。
-    pub offline_delivery_backend: OfflineDeliveryBackend,
-    pub offline_mobile_providers: Vec<OfflineDeliveryBackend>,
-    /// 离线推送 outbox Redis 地址；None 表示禁用（FLARE_CORE_PUSH_WORKER_OFFLINE_REDIS_URL=off）
-    pub offline_outbox_redis_url: Option<String>,
-    /// 离线推送 outbox Stream key
-    pub offline_outbox_stream: String,
-    /// 离线推送 outbox Stream MAXLEN（~ 近似裁剪）
-    pub offline_outbox_maxlen: usize,
-    /// 设备厂商 token registry Redis 地址。
-    pub device_token_redis_url: String,
-    /// 设备厂商 token registry Redis key 前缀。
-    pub device_token_key_prefix: String,
-    /// 多少天没活跃的绑定视为不存在：投递时跳过并删除。应与 Push Server 的同名设置一致。
-    pub binding_inactive_days: u32,
-    /// Private per-application credentials mount, consumed only by push-worker.
-    pub mobile_applications_file: Option<String>,
-    /// Neutral leased configuration authority; no Platform API dependency.
-    pub mobile_snapshot_file: Option<String>,
-    /// 个推离线消息默认 TTL。
-    pub getui_default_ttl_ms: u64,
-    /// 个推 HTTP 请求超时。
-    pub getui_request_timeout_ms: u64,
-    pub metrics: MetricsEndpointConfig,
-    /// 设备有多条推送绑定时依次尝试的厂商（`[services.push_worker] binding_order`），总是含全部厂商。
-    pub binding_order: Vec<Vendor>,
-    /// 各厂商的并发、速率与熔断（`[services.push_worker.vendors.<vendor>]` 叠在缺省值上）。
-    pub vendor_limits: HashMap<Vendor, VendorLimits>,
-}
-
-impl PushWorkerConfig {
-    /// 一个厂商的治理参数；没解析到的厂商用缺省值。
-    pub fn vendor_limits(&self, vendor: Vendor) -> VendorLimits {
-        self.vendor_limits
-            .get(&vendor)
-            .copied()
-            .unwrap_or_else(|| VendorLimits::defaults(vendor))
-    }
-}
-
-/// 与 `signaling-online` 监听地址对齐：优先读 app 中 `[services.signaling_online.server]`，否则本地默认 50061。
-fn default_signaling_online_grpc_endpoint(app: &FlareAppConfig) -> String {
-    let so = app.signaling_online_service();
-    let Some(server) = so.runtime.server.as_ref() else {
-        return "http://127.0.0.1:50061".to_string();
-    };
-    let port = server.port.unwrap_or(50061);
-    let host = server
-        .address
-        .as_deref()
-        .filter(|a| !a.is_empty())
-        .map(|a| if a == "0.0.0.0" { "127.0.0.1" } else { a })
-        .unwrap_or("127.0.0.1");
-    format!("http://{}:{}", host, port)
-}
-
-impl PushWorkerConfig {
-    pub fn load(app: &FlareAppConfig) -> Result<Self> {
-        let service = app.push_worker_service();
-        let mq_backend = app.mq_default_backend().to_string();
-        let (
-            jetstream_url,
-            jetstream_timeout_ms,
-            jetstream_retries,
-            jetstream_retry_backoff_ms,
-            jetstream_stream_specs,
-        ) = jetstream_section(app, &service);
-
-        let consumer_group = env::var("FLARE_CORE_PUSH_WORKER_CONSUMER_GROUP")
-            .unwrap_or_else(|_| PUSH_WORKER_GROUP_DEFAULT.to_string());
-        let (kafka_brokers, kafka_client_id, kafka_options) = kafka_section(app);
-        let (
-            push_online_topic,
-            push_offline_topic,
-            push_offline_group_topic,
-            push_offline_bulk_topic,
-            push_dlq_topic,
-        ) = topics_section(&service);
-
-        let online_service_endpoint = env::var("FLARE_CORE_PUSH_WORKER_ONLINE_SERVICE_ENDPOINT")
-            .ok()
-            .unwrap_or_else(|| default_signaling_online_grpc_endpoint(app));
-
-        let access_gateway_static_endpoint =
-            env::var("FLARE_CORE_ACCESS_GATEWAY_GRPC_ENDPOINT").ok();
-        let (
-            offline_parking_capacity,
-            offline_delivery_backend,
-            offline_mobile_providers,
-            offline_outbox_redis_url,
-            offline_outbox_stream,
-            offline_outbox_maxlen,
-        ) = offline_section(app, &service)?;
-        let (device_token_redis_url, device_token_key_prefix, binding_inactive_days) =
-            device_token_section(app);
-        reject_global_vendor_credentials()?;
-        let binding_order =
-            resolve_binding_order(service.binding_order.as_deref().unwrap_or_default())?;
-        let vendor_limits = resolve_vendor_limits(service.vendors.as_ref())?;
-        let (
-            mobile_applications_file,
-            mobile_snapshot_file,
-            getui_default_ttl_ms,
-            getui_request_timeout_ms,
-        ) = mobile_credential_section()?;
-        let metrics = metrics_section(&service);
-
-        Ok(Self {
-            mq_backend,
-            jetstream_url,
-            jetstream_timeout_ms,
-            jetstream_retries,
-            jetstream_retry_backoff_ms,
-            jetstream_stream_specs,
-            kafka_brokers,
-            kafka_client_id,
-            kafka_options,
-            consumer_group,
-            push_online_topic,
-            push_offline_topic,
-            push_offline_group_topic,
-            push_offline_bulk_topic,
-            push_dlq_topic,
-            consumer_concurrency: ConsumerConcurrency::load(),
-            online_service_endpoint,
-            access_gateway_static_endpoint,
-            offline_parking_capacity,
-            offline_delivery_backend,
-            offline_mobile_providers,
-            offline_outbox_redis_url,
-            offline_outbox_stream,
-            offline_outbox_maxlen,
-            device_token_redis_url,
-            device_token_key_prefix,
-            binding_inactive_days,
-            mobile_applications_file,
-            mobile_snapshot_file,
-            getui_default_ttl_ms,
-            getui_request_timeout_ms,
-            metrics,
-            binding_order,
-            vendor_limits,
-        })
-    }
-}
-
-/// JetStream 连接与流拓扑：(url, timeout_ms, retries, retry_backoff_ms, stream_specs)。
-fn jetstream_section(
-    app: &FlareAppConfig,
-    service: &PushWorkerServiceConfig,
-) -> (String, u64, u32, u64, Vec<NatsStreamSpec>) {
-    let jetstream_name = service.jetstream.as_deref().unwrap_or("push");
-    let jetstream_profile = app.jetstream_profile(jetstream_name);
-    let jetstream_stream_specs = {
-        let specs = app
-            .jetstream_topology()
-            .into_iter()
-            .map(|spec| {
-                NatsStreamSpec::new(spec.stream_name, spec.subjects)
-                    .with_max_age(spec.max_age)
-                    .with_duplicate_window(spec.duplicate_window)
-                    .with_num_replicas(spec.num_replicas)
-                    .with_max_bytes(spec.max_bytes)
-            })
-            .collect::<Vec<_>>();
-        if specs.is_empty() {
-            default_stream_specs()
-        } else {
-            specs
-        }
-    };
-
-    let jetstream_url = env::var("FLARE_CORE_PUSH_WORKER_JETSTREAM_URL")
-        .ok()
-        .or_else(|| jetstream_profile.map(|cfg| cfg.url.clone()))
-        .unwrap_or_else(|| "nats://127.0.0.1:24222".to_string());
-    let jetstream_timeout_ms = env::var("FLARE_CORE_PUSH_WORKER_JETSTREAM_TIMEOUT_MS")
-        .ok()
-        .and_then(|v| v.parse::<u64>().ok())
-        .or_else(|| jetstream_profile.and_then(|cfg| cfg.timeout_ms))
-        .unwrap_or(5_000);
-    let jetstream_retries = env::var("FLARE_CORE_PUSH_WORKER_JETSTREAM_RETRIES")
-        .ok()
-        .and_then(|v| v.parse::<u32>().ok())
-        .or_else(|| jetstream_profile.and_then(|cfg| cfg.retries))
-        .unwrap_or(8);
-    let jetstream_retry_backoff_ms = env::var("FLARE_CORE_PUSH_WORKER_JETSTREAM_RETRY_BACKOFF_MS")
-        .ok()
-        .and_then(|v| v.parse::<u64>().ok())
-        .or_else(|| jetstream_profile.and_then(|cfg| cfg.retry_backoff_ms))
-        .unwrap_or(25);
-    (
-        jetstream_url,
-        jetstream_timeout_ms,
-        jetstream_retries,
-        jetstream_retry_backoff_ms,
-        jetstream_stream_specs,
-    )
-}
-
-/// Kafka 连接：(brokers, client_id, options)。
-fn kafka_section(app: &FlareAppConfig) -> (Vec<String>, String, HashMap<String, String>) {
-    let kafka_profile = app.kafka_profile("push");
-    let kafka_brokers = env::var("FLARE_CORE_PUSH_WORKER_KAFKA_BROKERS")
-        .ok()
-        .map(|v| {
-            v.split(',')
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(ToString::to_string)
-                .collect::<Vec<_>>()
-        })
-        .filter(|v| !v.is_empty())
-        .or_else(|| kafka_profile.map(|p| p.brokers.clone()))
-        .unwrap_or_else(|| vec!["127.0.0.1:29092".to_string()]);
-    let kafka_client_id = env::var("FLARE_CORE_PUSH_WORKER_KAFKA_CLIENT_ID")
-        .ok()
-        .or_else(|| kafka_profile.and_then(|p| p.client_id.clone()))
-        .unwrap_or_else(|| "flare-im-push-worker".to_string());
-    let kafka_options = kafka_profile.map(|p| p.options.clone()).unwrap_or_default();
-    (kafka_brokers, kafka_client_id, kafka_options)
-}
-
-/// 推送主题：(online, offline, offline_group, offline_bulk, dlq)。
-fn topics_section(service: &PushWorkerServiceConfig) -> (String, String, String, String, String) {
-    let push_online_topic = env::var("FLARE_CORE_PUSH_WORKER_PUSH_ONLINE_TOPIC")
-        .ok()
-        .or_else(|| service.push_online_topic.clone())
-        .unwrap_or_else(|| TOPIC_PUSH_ONLINE.to_string());
-    let push_offline_topic = env::var("FLARE_CORE_PUSH_WORKER_PUSH_OFFLINE_TOPIC")
-        .ok()
-        .or_else(|| service.push_offline_topic.clone())
-        .unwrap_or_else(|| TOPIC_PUSH_OFFLINE.to_string());
-    // 另外两条通道只走环境变量，缺省与 Push Server 的同名设置一致。
-    let push_offline_group_topic = env::var("FLARE_CORE_PUSH_WORKER_PUSH_OFFLINE_GROUP_TOPIC")
-        .ok()
-        .filter(|value| !value.trim().is_empty())
-        .unwrap_or_else(|| TOPIC_PUSH_OFFLINE_GROUP.to_string());
-    let push_offline_bulk_topic = env::var("FLARE_CORE_PUSH_WORKER_PUSH_OFFLINE_BULK_TOPIC")
-        .ok()
-        .filter(|value| !value.trim().is_empty())
-        .unwrap_or_else(|| TOPIC_PUSH_OFFLINE_BULK.to_string());
-    let push_dlq_topic = env::var("FLARE_CORE_PUSH_WORKER_PUSH_DLQ_TOPIC")
-        .ok()
-        .or_else(|| service.push_dlq_topic.clone())
-        .unwrap_or_else(|| TOPIC_PUSH_DLQ.to_string());
-    (
-        push_online_topic,
-        push_offline_topic,
-        push_offline_group_topic,
-        push_offline_bulk_topic,
-        push_dlq_topic,
-    )
-}
-
-/// 离线投递后端与 outbox：(parking_capacity, backend, mobile_providers, outbox_redis_url,
-/// outbox_stream, outbox_maxlen)。
-fn offline_section(
-    app: &FlareAppConfig,
-    service: &PushWorkerServiceConfig,
-) -> Result<(
-    usize,
-    OfflineDeliveryBackend,
-    Vec<OfflineDeliveryBackend>,
-    Option<String>,
-    String,
-    usize,
-)> {
-    let offline_parking_capacity = env::var("FLARE_CORE_PUSH_WORKER_OFFLINE_PARKING_CAPACITY")
-        .ok()
-        .and_then(|value| value.parse::<usize>().ok())
-        .or(service.offline_parking_capacity)
-        .unwrap_or(4096);
-    let offline_delivery_backend = resolve_offline_delivery_backend(
-        env::var("FLARE_CORE_PUSH_WORKER_OFFLINE_DELIVERY_BACKEND")
-            .ok()
-            .as_deref(),
-        &env::var("FLARE_CORE_ENV").unwrap_or_default(),
-    )?;
-    let offline_mobile_providers = mobile_providers(
-        offline_delivery_backend,
-        non_empty_env("FLARE_CORE_PUSH_WORKER_OFFLINE_PROVIDERS").as_deref(),
-    )?;
-    let offline_outbox_redis_url = resolve_offline_outbox_redis_url(
-        env::var("FLARE_CORE_PUSH_WORKER_OFFLINE_REDIS_URL").ok(),
-        app.redis_profile("push").map(|profile| profile.url.clone()),
-    );
-    let offline_outbox_stream = env::var("FLARE_CORE_PUSH_WORKER_OFFLINE_OUTBOX_STREAM")
-        .ok()
-        .filter(|value| !value.trim().is_empty())
-        .unwrap_or_else(|| "flare:im:push:offline:outbox".to_string());
-    let offline_outbox_maxlen = env::var("FLARE_CORE_PUSH_WORKER_OFFLINE_OUTBOX_MAXLEN")
-        .ok()
-        .and_then(|value| value.parse::<usize>().ok())
-        .unwrap_or(100_000);
-    Ok((
-        offline_parking_capacity,
-        offline_delivery_backend,
-        offline_mobile_providers,
-        offline_outbox_redis_url,
-        offline_outbox_stream,
-        offline_outbox_maxlen,
-    ))
-}
-
-/// 设备厂商 token registry：(redis_url, key_prefix, binding_inactive_days)。
-fn device_token_section(app: &FlareAppConfig) -> (String, String, u32) {
-    let push_redis_profile_url = app.redis_profile("push").map(|profile| profile.url.clone());
-    let device_token_redis_url = env::var("FLARE_CORE_PUSH_WORKER_DEVICE_TOKEN_REDIS_URL")
-        .ok()
-        .filter(|value| !value.trim().is_empty())
-        .or(push_redis_profile_url)
-        .unwrap_or_else(|| "redis://127.0.0.1:6379".to_string());
-    let device_token_key_prefix = env::var("FLARE_CORE_PUSH_WORKER_DEVICE_TOKEN_KEY_PREFIX")
-        .ok()
-        .filter(|value| !value.trim().is_empty())
-        .unwrap_or_else(|| "flare:im:push:device_tokens".to_string());
-    let binding_inactive_days = env::var("FLARE_CORE_PUSH_WORKER_BINDING_INACTIVE_DAYS")
-        .ok()
-        .and_then(|value| value.trim().parse::<u32>().ok())
-        .filter(|days| *days > 0)
-        .unwrap_or(
-            flare_im_core_contracts::domain::push_binding::PUSH_BINDING_INACTIVE_DAYS_DEFAULT,
-        );
-    (
-        device_token_redis_url,
-        device_token_key_prefix,
-        binding_inactive_days,
-    )
-}
-
-/// 移动端凭据来源与个推参数：(applications_file, snapshot_file, getui_default_ttl_ms,
-/// getui_request_timeout_ms)。
-fn mobile_credential_section() -> Result<(Option<String>, Option<String>, u64, u64)> {
-    let mobile_applications_file = non_empty_env("FLARE_CORE_PUSH_WORKER_MOBILE_APPLICATIONS_FILE");
-    let mobile_snapshot_file = non_empty_env("FLARE_CORE_PUSH_WORKER_MOBILE_SNAPSHOT_FILE");
-    if mobile_applications_file.is_some() && mobile_snapshot_file.is_some() {
-        return Err(flare_im_server_runtime::FlareError::localized(
-            flare_im_server_runtime::ErrorCode::InvalidParameter,
-            "choose exactly one mobile credential source",
-        ));
-    }
-    let getui_default_ttl_ms = env::var("FLARE_CORE_PUSH_WORKER_GETUI_DEFAULT_TTL_MS")
-        .ok()
-        .and_then(|value| value.parse::<u64>().ok())
-        .unwrap_or(7_200_000);
-    let getui_request_timeout_ms = env::var("FLARE_CORE_PUSH_WORKER_GETUI_REQUEST_TIMEOUT_MS")
-        .ok()
-        .and_then(|value| value.parse::<u64>().ok())
-        .unwrap_or(5_000);
-    Ok((
-        mobile_applications_file,
-        mobile_snapshot_file,
-        getui_default_ttl_ms,
-        getui_request_timeout_ms,
-    ))
-}
-
-/// 指标端点。
-fn metrics_section(service: &PushWorkerServiceConfig) -> MetricsEndpointConfig {
-    let metrics_enabled = parse_bool_env("FLARE_CORE_PUSH_WORKER_METRICS_ENABLED")
-        .or(service.metrics_enabled)
-        .unwrap_or(true);
-    let metrics_address = env::var("FLARE_CORE_PUSH_WORKER_METRICS_ADDRESS")
-        .ok()
-        .or_else(|| service.metrics_address.clone())
-        .unwrap_or_else(|| "0.0.0.0".to_string());
-    let metrics_port = env::var("FLARE_CORE_PUSH_WORKER_METRICS_PORT")
-        .ok()
-        .and_then(|value| value.parse::<u16>().ok())
-        .or(service.metrics_port)
-        .unwrap_or(19186);
-    let metrics_path = env::var("FLARE_CORE_PUSH_WORKER_METRICS_PATH")
-        .ok()
-        .or_else(|| service.metrics_path.clone())
-        .unwrap_or_else(|| "/metrics".to_string());
-    let mut metrics =
-        MetricsEndpointConfig::new(metrics_address, metrics_port).with_path(metrics_path);
-    metrics.enabled = metrics_enabled;
-    metrics
-}
-
 /// `[services.push_worker.vendors.<apns|fcm|getui|jpush>]` 叠到各厂商的缺省值上。取值越界是配置错误，
 /// 启动即失败，不悄悄改成别的值。
-fn resolve_vendor_limits(
-    section: Option<&PushWorkerVendorsConfig>,
-) -> Result<HashMap<Vendor, VendorLimits>> {
+fn resolve_vendor_limits(section: &PushWorkerVendors) -> Result<HashMap<Vendor, VendorLimits>> {
     Vendor::ALL
         .into_iter()
         .map(|vendor| {
-            let configured = section.and_then(|vendors| match vendor {
-                Vendor::Apns => vendors.apns.as_ref(),
-                Vendor::Fcm => vendors.fcm.as_ref(),
-                Vendor::Getui => vendors.getui.as_ref(),
-                Vendor::Jpush => vendors.jpush.as_ref(),
-            });
+            let configured = match vendor {
+                Vendor::Apns => section.apns.as_ref(),
+                Vendor::Fcm => section.fcm.as_ref(),
+                Vendor::Getui => section.getui.as_ref(),
+                Vendor::Jpush => section.jpush.as_ref(),
+            };
             Ok((vendor, configured_vendor_limits(vendor, configured)?))
         })
         .collect()
@@ -532,7 +566,7 @@ fn resolve_vendor_limits(
 
 fn configured_vendor_limits(
     vendor: Vendor,
-    configured: Option<&PushVendorGovernanceConfig>,
+    configured: Option<&PushVendorGovernance>,
 ) -> Result<VendorLimits> {
     let defaults = VendorLimits::defaults(vendor);
     let Some(configured) = configured else {
@@ -593,13 +627,12 @@ fn configured_vendor_limits(
 /// - `outbox` 只落库不投递，生产上没有人消费它，照旧拒绝。
 fn resolve_offline_delivery_backend(
     raw: Option<&str>,
-    environment: &str,
+    production: bool,
 ) -> Result<OfflineDeliveryBackend> {
-    let production = environment.trim().eq_ignore_ascii_case("production");
     let Some(raw) = raw else {
         if production {
             return Err(FlareError::system(
-                "FLARE_CORE_ENV=production requires FLARE_CORE_PUSH_WORKER_OFFLINE_DELIVERY_BACKEND to be set: choose fcm, apns, getui, jpush or mobile, or set it to disabled to run without offline push",
+                "deployment.tier = production requires offline_delivery_backend to be set: choose fcm, apns, getui, jpush or mobile, or set it to disabled to run without offline push",
             ));
         }
         return Ok(OfflineDeliveryBackend::Disabled);
@@ -607,7 +640,7 @@ fn resolve_offline_delivery_backend(
     let backend = OfflineDeliveryBackend::parse(raw)?;
     if production && backend == OfflineDeliveryBackend::Outbox {
         return Err(FlareError::system(
-            "FLARE_CORE_ENV=production forbids the offline outbox backend: it stores tasks and delivers nothing; set FLARE_CORE_PUSH_WORKER_OFFLINE_DELIVERY_BACKEND to fcm, apns, getui, jpush or mobile, or to disabled to run without offline push",
+            "deployment.tier = production forbids the offline outbox backend: it stores tasks and delivers nothing; set offline_delivery_backend to fcm, apns, getui, jpush or mobile, or to disabled to run without offline push",
         ));
     }
     Ok(backend)
@@ -620,13 +653,14 @@ fn mobile_providers(
     if backend != OfflineDeliveryBackend::Mobile {
         if raw.is_some() {
             return Err(FlareError::system(
-                "OFFLINE_PROVIDERS requires mobile backend",
+                "offline_providers requires the mobile backend",
             ));
         }
         return Ok(Vec::new());
     }
-    let raw = raw
-        .ok_or_else(|| FlareError::system("mobile backend requires explicit OFFLINE_PROVIDERS"))?;
+    let raw = raw.ok_or_else(|| {
+        FlareError::system("the mobile backend requires explicit offline_providers")
+    })?;
     let mut providers = Vec::new();
     for name in raw.split(',') {
         let provider = OfflineDeliveryBackend::parse(name)?;
@@ -639,63 +673,12 @@ fn mobile_providers(
         ) || providers.contains(&provider)
         {
             return Err(FlareError::system(
-                "OFFLINE_PROVIDERS must be unique fcm/apns/getui/jpush entries",
+                "offline_providers must be unique fcm/apns/getui/jpush entries",
             ));
         }
         providers.push(provider);
     }
     Ok(providers)
-}
-
-fn reject_global_vendor_credentials() -> Result<()> {
-    for name in [
-        "FLARE_CORE_PUSH_WORKER_FCM_SERVICE_ACCOUNT_JSON",
-        "FLARE_CORE_PUSH_WORKER_APNS_TEAM_ID",
-        "FLARE_CORE_PUSH_WORKER_APNS_KEY_ID",
-        "FLARE_CORE_PUSH_WORKER_APNS_PRIVATE_KEY",
-        "FLARE_CORE_PUSH_WORKER_APNS_TOPIC",
-        "FLARE_CORE_PUSH_WORKER_APNS_SANDBOX",
-        "FLARE_CORE_PUSH_WORKER_GETUI_APP_ID",
-        "FLARE_CORE_PUSH_WORKER_GETUI_APP_KEY",
-        "FLARE_CORE_PUSH_WORKER_GETUI_MASTER_SECRET",
-        "FLARE_CORE_PUSH_WORKER_GETUI_BASE_URL",
-    ] {
-        if env::var_os(name).is_some() {
-            return Err(FlareError::system(
-                "global mobile credentials unsupported; configure per-application private file",
-            ));
-        }
-    }
-    Ok(())
-}
-
-fn non_empty_env(name: &str) -> Option<String> {
-    env::var(name)
-        .ok()
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
-}
-
-fn parse_bool_env(name: &str) -> Option<bool> {
-    env::var(name)
-        .ok()
-        .and_then(|value| match value.trim().to_ascii_lowercase().as_str() {
-            "1" | "true" | "on" | "yes" => Some(true),
-            "0" | "false" | "off" | "no" => Some(false),
-            _ => None,
-        })
-}
-
-fn resolve_offline_outbox_redis_url(
-    env_value: Option<String>,
-    redis_profile_url: Option<String>,
-) -> Option<String> {
-    match env_value.as_deref().map(str::trim) {
-        Some(value) if value.eq_ignore_ascii_case("off") => None,
-        Some(value) if value.eq_ignore_ascii_case("disabled") => None,
-        Some(value) if !value.is_empty() => Some(value.to_string()),
-        _ => Some(redis_profile_url.unwrap_or_else(|| "redis://127.0.0.1:6379".to_string())),
-    }
 }
 
 impl NatsConsumerConfig for PushWorkerConfig {
@@ -765,22 +748,21 @@ impl KafkaConsumerConfig for PushWorkerConfig {
 #[cfg(test)]
 mod tests {
     use super::{
-        OfflineDeliveryBackend, mobile_providers, resolve_offline_delivery_backend,
-        resolve_offline_outbox_redis_url, resolve_vendor_limits,
+        OfflineDeliveryBackend, PushVendorGovernance, PushWorkerVendors, mobile_providers,
+        resolve_offline_delivery_backend, resolve_vendor_limits,
     };
     use crate::domain::aggregate::vendor_delivery::Vendor;
     use crate::domain::aggregate::vendor_policy::VendorLimits;
-    use flare_im_core_service_kit::config::{PushVendorGovernanceConfig, PushWorkerVendorsConfig};
 
     /// 没写的厂商与字段用缺省值；容量缺省跟速率走，最少调用数随窗口收小；越界的值拒绝启动。
     #[test]
     fn vendor_governance_overrides_layer_on_the_defaults() {
-        let defaults = resolve_vendor_limits(None).unwrap();
+        let defaults = resolve_vendor_limits(&PushWorkerVendors::default()).unwrap();
         for vendor in Vendor::ALL {
             assert_eq!(defaults[&vendor], VendorLimits::defaults(vendor));
         }
-        let section = PushWorkerVendorsConfig {
-            getui: Some(PushVendorGovernanceConfig {
+        let section = PushWorkerVendors {
+            getui: Some(PushVendorGovernance {
                 rate_per_sec: Some(50),
                 window: Some(4),
                 open_ms: Some(5_000),
@@ -788,7 +770,7 @@ mod tests {
             }),
             ..Default::default()
         };
-        let limits = resolve_vendor_limits(Some(&section)).unwrap();
+        let limits = resolve_vendor_limits(&section).unwrap();
         let getui = limits[&Vendor::Getui];
         assert_eq!((getui.rate_per_sec, getui.burst), (50, 50));
         assert_eq!(getui.max_concurrency, 64);
@@ -797,25 +779,25 @@ mod tests {
         assert_eq!(limits[&Vendor::Apns], VendorLimits::defaults(Vendor::Apns));
 
         for bad in [
-            PushVendorGovernanceConfig {
+            PushVendorGovernance {
                 failure_ratio: Some(1.5),
                 ..Default::default()
             },
-            PushVendorGovernanceConfig {
+            PushVendorGovernance {
                 max_concurrency: Some(0),
                 ..Default::default()
             },
-            PushVendorGovernanceConfig {
+            PushVendorGovernance {
                 window: Some(5),
                 min_calls: Some(6),
                 ..Default::default()
             },
         ] {
-            let section = PushWorkerVendorsConfig {
+            let section = PushWorkerVendors {
                 fcm: Some(bad),
                 ..Default::default()
             };
-            let error = resolve_vendor_limits(Some(&section)).unwrap_err();
+            let error = resolve_vendor_limits(&section).unwrap_err();
             assert!(error.to_string().contains("vendors.fcm"), "{error}");
         }
     }
@@ -851,17 +833,11 @@ mod tests {
     /// 每条离线任务却都进了死信。`outbox` 只落库不投递，同样拒绝。
     #[test]
     fn production_never_silently_parks_offline_notifications() {
-        for environment in ["production", " Production ", "PRODUCTION"] {
-            for raw in [None, Some("outbox")] {
-                let error = resolve_offline_delivery_backend(raw, environment)
-                    .expect_err("production needs an explicit, delivering backend");
-                // 报错要让运维知道改哪个变量。
-                assert!(
-                    error
-                        .to_string()
-                        .contains("FLARE_CORE_PUSH_WORKER_OFFLINE_DELIVERY_BACKEND")
-                );
-            }
+        for raw in [None, Some("outbox")] {
+            let error = resolve_offline_delivery_backend(raw, true)
+                .expect_err("production needs an explicit, delivering backend");
+            // 报错要让运维知道改哪个字段。
+            assert!(error.to_string().contains("offline_delivery_backend"));
         }
         for (raw, backend) in [
             ("fcm", OfflineDeliveryBackend::Fcm),
@@ -871,7 +847,7 @@ mod tests {
             ("mobile", OfflineDeliveryBackend::Mobile),
         ] {
             assert_eq!(
-                resolve_offline_delivery_backend(Some(raw), "production").unwrap(),
+                resolve_offline_delivery_backend(Some(raw), true).unwrap(),
                 backend
             );
         }
@@ -884,33 +860,31 @@ mod tests {
     fn an_explicit_disabled_backend_starts_in_production() {
         for raw in ["disabled", "off", "none", " Disabled "] {
             assert_eq!(
-                resolve_offline_delivery_backend(Some(raw), "production").unwrap(),
+                resolve_offline_delivery_backend(Some(raw), true).unwrap(),
                 OfflineDeliveryBackend::Disabled
             );
         }
-        assert!(resolve_offline_delivery_backend(None, "production").is_err());
+        assert!(resolve_offline_delivery_backend(None, true).is_err());
     }
 
-    /// 其他环境保持原有行为：没配置就是 `disabled`，开发栈也可以用 `outbox`。
+    /// 其他档位保持原有行为：没配置就是 `disabled`，开发栈也可以用 `outbox`。
     #[test]
     fn outside_production_an_unset_backend_defaults_to_disabled() {
-        for environment in ["", "development", "staging", "test"] {
-            assert_eq!(
-                resolve_offline_delivery_backend(None, environment).unwrap(),
-                OfflineDeliveryBackend::Disabled
-            );
-            assert_eq!(
-                resolve_offline_delivery_backend(Some("disabled"), environment).unwrap(),
-                OfflineDeliveryBackend::Disabled
-            );
-            assert_eq!(
-                resolve_offline_delivery_backend(Some("outbox"), environment).unwrap(),
-                OfflineDeliveryBackend::Outbox
-            );
-        }
-        // 写错的后端名在任何环境都是配置错误，不会被当成「没配置」而落回缺省。
-        for environment in ["development", "production"] {
-            assert!(resolve_offline_delivery_backend(Some("typo"), environment).is_err());
+        assert_eq!(
+            resolve_offline_delivery_backend(None, false).unwrap(),
+            OfflineDeliveryBackend::Disabled
+        );
+        assert_eq!(
+            resolve_offline_delivery_backend(Some("disabled"), false).unwrap(),
+            OfflineDeliveryBackend::Disabled
+        );
+        assert_eq!(
+            resolve_offline_delivery_backend(Some("outbox"), false).unwrap(),
+            OfflineDeliveryBackend::Outbox
+        );
+        // 写错的后端名在任何档位都是配置错误，不会被当成「没配置」而落回缺省。
+        for production in [false, true] {
+            assert!(resolve_offline_delivery_backend(Some("typo"), production).is_err());
         }
     }
 
@@ -949,44 +923,5 @@ mod tests {
             OfflineDeliveryBackend::parse(OfflineDeliveryBackend::Disabled.name()).unwrap(),
             OfflineDeliveryBackend::Disabled
         );
-    }
-
-    #[test]
-    fn offline_outbox_defaults_to_push_redis_profile() {
-        let url = resolve_offline_outbox_redis_url(
-            None,
-            Some("redis://push-redis.internal:6379".to_string()),
-        );
-
-        assert_eq!(url.as_deref(), Some("redis://push-redis.internal:6379"));
-    }
-
-    #[test]
-    fn offline_outbox_uses_local_redis_when_profile_is_absent() {
-        let url = resolve_offline_outbox_redis_url(None, None);
-
-        assert_eq!(url.as_deref(), Some("redis://127.0.0.1:6379"));
-    }
-
-    #[test]
-    fn offline_outbox_can_be_disabled_explicitly() {
-        assert_eq!(
-            resolve_offline_outbox_redis_url(Some("off".to_string()), None),
-            None
-        );
-        assert_eq!(
-            resolve_offline_outbox_redis_url(Some(" disabled ".to_string()), None),
-            None
-        );
-    }
-
-    #[test]
-    fn offline_outbox_env_url_overrides_profile() {
-        let url = resolve_offline_outbox_redis_url(
-            Some("redis://override:6379".to_string()),
-            Some("redis://profile:6379".to_string()),
-        );
-
-        assert_eq!(url.as_deref(), Some("redis://override:6379"));
     }
 }

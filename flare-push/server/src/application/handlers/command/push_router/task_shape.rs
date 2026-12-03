@@ -328,7 +328,7 @@ pub(super) fn offline_task_shaped(
         ),
         thread_key: collapse_key.clone(),
         collapse_key,
-        disposition: disposition,
+        disposition,
         alert_class: spec.alert_class,
         count: shape.count,
         badge: shape.badge,

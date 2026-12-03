@@ -255,7 +255,7 @@ fn digest_task(
         badge,
         // 不同会话的 seq 不可比，摘要不带，端上不会因此丢掉一条更新。
         conversation_seq: 0,
-        preview: preview,
+        preview,
         digest_conversations: u32::from(digest.conversations),
     };
     PendingPushTask {
@@ -1261,7 +1261,7 @@ fn slotless_task(
         _ => disposition_of(recipient.alert_class),
     };
     vec![pending(
-        &spec,
+        spec,
         device_id,
         now_ms,
         TaskShape {

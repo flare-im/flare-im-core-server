@@ -702,7 +702,7 @@ mod tests {
             message_id: format!("{conversation}-{seq}"),
             collapse_key: collapse.into(),
             thread_key: collapse.into(),
-            disposition: disposition,
+            disposition,
             alert_class: AlertClass::Normal,
             conversation_seq: seq,
             count,

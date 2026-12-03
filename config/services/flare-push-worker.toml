@@ -1,48 +1,70 @@
-# Push Worker 服务配置：消费 Push Server 分流后的在线/离线推送任务。
+# Push Worker 服务配置：消费 Push Server 分流后的在线/离线推送任务。后台服务，不监听 gRPC。
 #
-# 每个主题一个消费者，各有自己的消费组与并发，批量通道积压不影响单聊：
-#   在线投递        push_online_topic                                     消费组 consumer_group           FLARE_CORE_PUSH_WORKER_ONLINE_CONCURRENCY（128）
-#   离线·单聊通道   push_offline_topic（flare.im.push.offline）           消费组 {consumer_group}-offline       FLARE_CORE_PUSH_WORKER_OFFLINE_CONCURRENCY（64）
-#   离线·群通道     FLARE_CORE_PUSH_WORKER_PUSH_OFFLINE_GROUP_TOPIC（flare.im.push.offline_group）  {consumer_group}-offline-group  FLARE_CORE_PUSH_WORKER_OFFLINE_GROUP_CONCURRENCY（32）
-#   离线·批量通道   FLARE_CORE_PUSH_WORKER_PUSH_OFFLINE_BULK_TOPIC（flare.im.push.offline_bulk）    {consumer_group}-offline-bulk   FLARE_CORE_PUSH_WORKER_OFFLINE_BULK_CONCURRENCY（16）
+# 每个主题一个消费者，各有自己的消费组与并发（[services.push_worker.concurrency]），批量通道积压不影响单聊：
+#   在线投递        push_online_topic          消费组 consumer_group                  concurrency.online（128）
+#   离线·单聊通道   push_offline_topic         消费组 {consumer_group}-offline        concurrency.offline（64）
+#   离线·群通道     push_offline_group_topic   消费组 {consumer_group}-offline-group  concurrency.offline_group（32）
+#   离线·批量通道   push_offline_bulk_topic    消费组 {consumer_group}-offline-bulk   concurrency.offline_bulk（16）
 
 [services.push_worker]
+# Prometheus 出口（端口表见 deploy/prometheus.yml）。
+metrics = { listen = "0.0.0.0:19186" }
 jetstream = "push"
+kafka = "push"
 consumer_group = "push-worker"
 push_online_topic = "flare.im.push.online"
 push_offline_topic = "flare.im.push.offline"
+push_offline_group_topic = "flare.im.push.offline_group"
+push_offline_bulk_topic = "flare.im.push.offline_bulk"
 push_dlq_topic = "flare.im.push.dlq"
 offline_parking_capacity = 4096
-hook_config = "config/hooks.core.toml"
-# hook_config_dir = "config/hooks.d"
-metrics_enabled = true
-metrics_address = "0.0.0.0"
-metrics_port = 19186
-metrics_path = "/metrics"
+
+# Online 的会话 Redis：网关租约在这里，宕机网关上的设备按离线处理。
+session_redis = "signaling_session"
+
+# 设备推送绑定登记表：与 Push Proxy、Push Server 引用同一个资源与前缀。
+device_tokens = "push"
+device_token_key_prefix = "flare:im:push:device_tokens"
+# 设备这么多天没核对过的绑定视为不存在，投递时跳过并删除；与 push_server.binding_inactive_days 一致。
+binding_inactive_days = 60
+
 # 一台设备有多条推送绑定时（例如 Android 同时有个推与 FCM），一条任务只经其中一条发出：按这个顺序取第一条能用的，
 # 厂商熔断、限流或可重试的失败时换下一条。没列出的厂商按缺省顺序排在后面；要停用某家厂商用凭据里的 disabled_providers。
 binding_order = ["apns", "getui", "fcm"]
 
-# 离线推送 outbox（Redis Stream 持久化暂存，厂商通道接入前不丢任务）:
-#   FLARE_CORE_PUSH_WORKER_OFFLINE_REDIS_URL      默认取 [redis.push] profile 或 redis://127.0.0.1:6379；设为 off 禁用
-#   FLARE_CORE_PUSH_WORKER_OFFLINE_OUTBOX_STREAM  默认 flare:im:push:offline:outbox
-#   FLARE_CORE_PUSH_WORKER_OFFLINE_OUTBOX_MAXLEN  默认 100000（MAXLEN ~ 近似裁剪）
+# 离线投递后端：fcm / apns / getui / jpush / mobile / disabled，开发栈另可选 outbox。不写即 disabled；
+# deployment.tier = "production" 时必须显式写且不接受 outbox，没有移动端的部署显式写 disabled。
+# 部署注入：FLARE_CORE__SERVICES__PUSH_WORKER__OFFLINE_DELIVERY_BACKEND=fcm
+# offline_delivery_backend = "disabled"
+# backend = mobile 时的厂商清单：
+# offline_providers = "fcm,apns,getui"
+# 按应用的私有凭据（0600，schema flare.mobile-push-applications/v2，v1 拒绝启动），worker 自己读；
+# 或改用同格式的租约快照（worker 按租约反复重读），两者只能选一个。厂商凭据只走这两个文件，不走环境变量。
+# mobile_applications_file = "/run/secrets/flare-mobile-push-applications.json"
+# mobile_snapshot_file = "/run/flare/mobile-push-snapshot.json"
 
-# 离线投递后端与凭据（只走环境变量）:
-#   FLARE_CORE_PUSH_WORKER_OFFLINE_DELIVERY_BACKEND  fcm / apns / getui / mobile / disabled，开发栈另可选 outbox。
-#                                         FLARE_CORE_ENV=production 时必须显式设置且不接受 outbox，没配置就拒绝启动；
-#                                         没有移动端的部署显式写 disabled
-#   FLARE_CORE_PUSH_WORKER_OFFLINE_PROVIDERS         backend=mobile 时的厂商清单，如 fcm,apns,getui
-#   FLARE_CORE_PUSH_WORKER_MOBILE_APPLICATIONS_FILE  私有 0600 凭据文件，schema flare.mobile-push-applications/v2（v1 拒绝启动）；
-#   FLARE_CORE_PUSH_WORKER_MOBILE_SNAPSHOT_FILE      或改用同格式的租约快照，两者只能选一个
+# 离线推送 outbox（只在 offline_delivery_backend = "outbox" 时用；Redis Stream 持久化暂存，MAXLEN ~ 近似裁剪）。
+offline_outbox_redis = "push"
+offline_outbox_stream = "flare:im:push:offline:outbox"
+offline_outbox_maxlen = 100000
 
-# 设备推送绑定:
-#   FLARE_CORE_PUSH_WORKER_DEVICE_TOKEN_REDIS_URL  默认取 [redis.push] profile；与 Push Proxy、Push Server 指向同一登记表
-#   FLARE_CORE_PUSH_WORKER_DEVICE_TOKEN_KEY_PREFIX 默认 flare:im:push:device_tokens
-#   FLARE_CORE_PUSH_WORKER_BINDING_INACTIVE_DAYS  默认 60。设备这么多天没核对过的绑定视为不存在，投递时跳过并删除；
-#                                      应与 push-server 的 FLARE_CORE_PUSH_SERVER_BINDING_INACTIVE_DAYS 一致
+# 推送事件来源保护：不写即 paused，拒绝消费（积压留在 broker 按保留期过期）。单 Cell 部署且 NATS 只收本 Cell 的
+# Core 凭据时写 broker-isolated（FLARE_CORE__SERVICES__PUSH_WORKER__EVENT_PROVENANCE_MODE=broker-isolated）。
+# 逐条记录按本服务重新背书：internal_ctx_private_key / internal_ctx_public_key 缺省
+# env:FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY / env:FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY。
+# event_provenance_mode = "broker-isolated"
 
-# 推送决策链：每条消息在调用厂商时留一条记录（通道、结果、受理时延、应用版本），写在推送 Redis（与设备绑定登记表同一实例，[redis.push]），
+# 用量上报（push.attempts）：引用了 NATS 资源才上报，窗口 10..=3600 秒，缺省 60。
+# usage = "usage"
+# usage_window_secs = 60
+
+[services.push_worker.concurrency]
+online = 128
+offline = 64
+offline_group = 32
+offline_bulk = 16
+
+# 推送决策链：每条消息在调用厂商时留一条记录（通道、结果、受理时延、应用版本），写在设备绑定登记表同一个 Redis，
 # 留 24 小时，供管理员按用户与消息查「这条为什么没提示」（admin-gateway GET /api/v1/admin/users/{user_id}/push-traces）。
 # 记录只进有界队列、后台批量写，绝不拖慢推送；队列满或 Redis 不可用时丢掉并计入 flare_push_trace_dropped_total。
 #   enabled            关掉后不写任何记录
