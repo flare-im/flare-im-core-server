@@ -1,12 +1,14 @@
-# Sync Orchestrator 服务配置（统一 SyncService 入口）
+# Sync Orchestrator 服务配置（统一 SyncService 入口；私有段 services.sync_orchestrator，监听缺省 0.0.0.0:60084）
 
 [services.sync_orchestrator]
+# Prometheus 出口（端口表见 deploy/prometheus.yml）。
+metrics = { listen = "0.0.0.0:19197" }
 
-[services.sync_orchestrator.server]
-address = "0.0.0.0"
-port = 60084
+# 会话版本索引：填 Orchestrator 写 sync:conversation:* 键的那个 Redis 资源；不填则不给版本提示。
+# version_index_redis = "<resource>"
 
-# Prometheus 出口（共享运行时挂载；端口表见 deploy/prometheus.yml）。
-[services.sync_orchestrator.metrics]
-address = "0.0.0.0"
-port = 19197
+# L1 同步游标缓存上限（条）与分页续拉 bootstrap 快照缓存 TTL（毫秒，0=禁用）。
+cursor_cache_capacity = 200000
+bootstrap_page_cache_ttl_ms = 1500
+
+# Cell 公钥默认读 env:FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY（必需）。

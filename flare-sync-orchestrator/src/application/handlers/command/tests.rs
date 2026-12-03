@@ -800,7 +800,6 @@ async fn single_conversation_cold_start_returns_sparse_tail_message() {
         message_head: crate::domain::ports::StorageConversationMessageHead {
             max_seq: 1_211_546,
             last_message_id: "m-tail".to_string(),
-            ..Default::default()
         },
         ..Default::default()
     });
@@ -1353,7 +1352,6 @@ async fn get_sync_cursor_returns_participant_last_read_seq() {
                 ..Default::default()
             }],
             server_cursor_map,
-            ..Default::default()
         },
         ..Default::default()
     });
@@ -1422,7 +1420,6 @@ async fn get_sync_cursor_returns_conversation_version_hints() {
                 ..Default::default()
             }],
             server_cursor_map,
-            ..Default::default()
         },
         version_changes: vec![crate::domain::ports::ConversationVersionChange {
             conversation_id: "c-large".to_string(),

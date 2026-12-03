@@ -112,13 +112,13 @@ pub(crate) fn resolve_channel_route(
 ) -> Result<(Option<String>, String)> {
     let resolved_channel_route_id = match conversation_type {
         ConversationType::Channel => Some(required_route_id(
-            &attributes,
+            attributes,
             "channel_id",
             Some(stored_channel_id),
             "channel",
         )?),
         ConversationType::Broadcast => Some(required_route_id(
-            &attributes,
+            attributes,
             "broadcast_id",
             Some(stored_channel_id),
             "broadcast",

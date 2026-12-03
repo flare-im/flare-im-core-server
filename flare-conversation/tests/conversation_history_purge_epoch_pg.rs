@@ -10,13 +10,13 @@ use std::sync::Arc;
 use std::sync::Mutex;
 
 use chrono::{DateTime, TimeZone, Utc};
-use flare_conversation::bootstrap::config::ConversationConfig;
 use flare_conversation::domain::{
     ConflictResolutionPolicy, ConversationHistoryPurge, ConversationPolicy,
 };
 use flare_conversation::infrastructure::adapters::message_cache_redis::MessageCacheInvalidator;
 use flare_conversation::infrastructure::adapters::presence_redis::RedisPresenceRepository;
 use flare_conversation::infrastructure::postgres_write::PostgresConversationRepository;
+use flare_conversation::infrastructure::postgres_write::PostgresConversationSettings;
 use flare_grpc_proto::conversation::PurgeConversationHistoryRequest;
 use flare_im_server_runtime::context::Context;
 use flare_im_server_runtime::error::ErrorCode;
@@ -54,20 +54,10 @@ fn epoch_fence_wire_format_is_stable() {
     assert!(legacy.epoch_attribute.is_empty());
 }
 
-fn test_config() -> Arc<ConversationConfig> {
-    Arc::new(ConversationConfig {
-        mq_backend: "nats".into(),
-        redis_url: "redis://127.0.0.1:9/".into(),
-        postgres_url: None,
-        postgres_max_connections: 2,
-        postgres_min_connections: 0,
-        postgres_acquire_timeout_seconds: 5,
-        postgres_idle_timeout_seconds: 60,
-        postgres_max_lifetime_seconds: 600,
-        presence_prefix: "test:presence".into(),
-        large_conversation_precise_unread_threshold: 500,
-        storage_reader_service: None,
-        recent_message_limit: 20,
+const PRESENCE_PREFIX: &str = "test:presence";
+
+fn test_settings() -> PostgresConversationSettings {
+    PostgresConversationSettings {
         default_policy: ConversationPolicy {
             conflict_resolution: ConflictResolutionPolicy::Coexist,
             max_devices: 5,
@@ -75,22 +65,14 @@ fn test_config() -> Arc<ConversationConfig> {
             allow_history_sync: true,
             metadata: Default::default(),
         },
-        jetstream_url: None,
-        jetstream_operation_subject: None,
-        jetstream_events_subject: None,
-        jetstream_group: None,
-        jetstream_stream_specs: vec![],
-        kafka_brokers: vec![],
-        kafka_client_id: "test".into(),
-        jetstream_ensure_subject: None,
-        jetstream_ensure_group: None,
-    })
+        large_conversation_precise_unread_threshold: 500,
+    }
 }
 
 fn domain_over(repo: PostgresConversationRepository) -> Domain {
     let presence = Arc::new(RedisPresenceRepository::new(
         Arc::new(redis::Client::open("redis://127.0.0.1:9/").unwrap()),
-        test_config().presence_prefix.clone(),
+        PRESENCE_PREFIX.to_string(),
     ));
     Domain::new(Arc::new(repo), presence)
 }
@@ -104,7 +86,7 @@ async fn epoch_fence_arguments_are_validated_before_touching_storage() {
         .unwrap();
     let domain = domain_over(PostgresConversationRepository::new(
         Arc::new(pool),
-        test_config().postgres_settings(),
+        test_settings(),
     ));
     let ctx = Context::with_request_id("purge-epoch-args").with_app_id("app-a");
     let too_long = "k".repeat(129);
@@ -419,11 +401,8 @@ async fn epoch_fence_purges_by_epoch_regardless_of_either_clock() {
 
     let cache = Arc::new(RecordingInvalidator::default());
     let domain = domain_over(
-        PostgresConversationRepository::new(
-            Arc::new(pool.clone()),
-            test_config().postgres_settings(),
-        )
-        .with_message_cache_invalidator(cache.clone()),
+        PostgresConversationRepository::new(Arc::new(pool.clone()), test_settings())
+            .with_message_cache_invalidator(cache.clone()),
     );
     let ctx = Context::with_request_id("purge-epoch-contract").with_app_id(app);
 
@@ -530,7 +509,7 @@ async fn epoch_fence_without_time_boundary_never_touches_untagged_messages() {
 
     let domain = domain_over(PostgresConversationRepository::new(
         Arc::new(pool.clone()),
-        test_config().postgres_settings(),
+        test_settings(),
     ));
     let ctx = Context::with_request_id("purge-epoch-no-time").with_app_id(app);
 
@@ -649,7 +628,7 @@ async fn epoch_one_repair_purge_keeps_the_current_relationship() {
 
     let domain = domain_over(PostgresConversationRepository::new(
         Arc::new(pool.clone()),
-        test_config().postgres_settings(),
+        test_settings(),
     ));
     let ctx = Context::with_request_id("purge-epoch-one-repair").with_app_id(app);
 

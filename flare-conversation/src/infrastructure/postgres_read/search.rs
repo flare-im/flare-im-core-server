@@ -312,6 +312,5 @@ async fn count_search_results(
         }
     }
 
-    let total = count_builder.fetch_one(&*repo.pool).await.unwrap_or(0) as usize;
-    total
+    count_builder.fetch_one(&*repo.pool).await.unwrap_or(0) as usize
 }

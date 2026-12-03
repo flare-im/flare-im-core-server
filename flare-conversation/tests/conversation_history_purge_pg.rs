@@ -11,7 +11,6 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use chrono::{DateTime, TimeZone, Utc};
-use flare_conversation::bootstrap::config::ConversationConfig;
 use flare_conversation::domain::{
     ConflictResolutionPolicy, ConversationHistoryPurge, ConversationPolicy,
 };
@@ -20,6 +19,7 @@ use flare_conversation::infrastructure::adapters::message_cache_redis::{
 };
 use flare_conversation::infrastructure::adapters::presence_redis::RedisPresenceRepository;
 use flare_conversation::infrastructure::postgres_write::PostgresConversationRepository;
+use flare_conversation::infrastructure::postgres_write::PostgresConversationSettings;
 use flare_grpc_proto::conversation::{
     PurgeConversationHistoryRequest, PurgeConversationHistoryResponse,
 };
@@ -59,20 +59,10 @@ fn purge_wire_format_is_stable() {
     );
 }
 
-fn test_config() -> Arc<ConversationConfig> {
-    Arc::new(ConversationConfig {
-        mq_backend: "nats".into(),
-        redis_url: "redis://127.0.0.1:9/".into(),
-        postgres_url: None,
-        postgres_max_connections: 2,
-        postgres_min_connections: 0,
-        postgres_acquire_timeout_seconds: 5,
-        postgres_idle_timeout_seconds: 60,
-        postgres_max_lifetime_seconds: 600,
-        presence_prefix: "test:presence".into(),
-        large_conversation_precise_unread_threshold: 500,
-        storage_reader_service: None,
-        recent_message_limit: 20,
+const PRESENCE_PREFIX: &str = "test:presence";
+
+fn test_settings() -> PostgresConversationSettings {
+    PostgresConversationSettings {
         default_policy: ConversationPolicy {
             conflict_resolution: ConflictResolutionPolicy::Coexist,
             max_devices: 5,
@@ -80,16 +70,8 @@ fn test_config() -> Arc<ConversationConfig> {
             allow_history_sync: true,
             metadata: Default::default(),
         },
-        jetstream_url: None,
-        jetstream_operation_subject: None,
-        jetstream_events_subject: None,
-        jetstream_group: None,
-        jetstream_stream_specs: vec![],
-        kafka_brokers: vec![],
-        kafka_client_id: "test".into(),
-        jetstream_ensure_subject: None,
-        jetstream_ensure_group: None,
-    })
+        large_conversation_precise_unread_threshold: 500,
+    }
 }
 
 fn at(ms: i64) -> DateTime<Utc> {
@@ -245,7 +227,7 @@ async fn drop_schema(admin: PgPool, pool: PgPool, schema: &str) {
 fn domain_over(repo: PostgresConversationRepository) -> Domain {
     let presence = Arc::new(RedisPresenceRepository::new(
         Arc::new(redis::Client::open("redis://127.0.0.1:9/").unwrap()),
-        test_config().presence_prefix.clone(),
+        PRESENCE_PREFIX.to_string(),
     ));
     Domain::new(Arc::new(repo), presence)
 }
@@ -277,7 +259,7 @@ async fn clear_for_everyone_advances_only_the_target_conversation_cutoff() {
     seed_message(&pool, "b", "group", "other-app", 12, 30).await;
     let domain = domain_over(PostgresConversationRepository::new(
         Arc::new(pool.clone()),
-        test_config().postgres_settings(),
+        test_settings(),
     ));
     let ctx = Context::root().with_app_id("a");
 
@@ -386,7 +368,7 @@ async fn purge_deletes_only_history_before_the_boundary() {
 
     let domain = domain_over(PostgresConversationRepository::new(
         Arc::new(pool.clone()),
-        test_config().postgres_settings(),
+        test_settings(),
     ));
     let ctx = Context::with_request_id("purge-contract").with_app_id(app);
 
@@ -572,11 +554,8 @@ async fn purge_recomputes_unread_and_invalidates_reader_cache() {
 
     let cache = Arc::new(RecordingInvalidator::default());
     let domain = domain_over(
-        PostgresConversationRepository::new(
-            Arc::new(pool.clone()),
-            test_config().postgres_settings(),
-        )
-        .with_message_cache_invalidator(cache.clone()),
+        PostgresConversationRepository::new(Arc::new(pool.clone()), test_settings())
+            .with_message_cache_invalidator(cache.clone()),
     );
     let ctx = Context::with_request_id("purge-unread").with_app_id(app);
     let purged_ids = vec![

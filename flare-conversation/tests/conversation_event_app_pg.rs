@@ -14,10 +14,10 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use flare_conversation::bootstrap::config::ConversationConfig;
 use flare_conversation::domain::{ConflictResolutionPolicy, ConversationPolicy};
 use flare_conversation::infrastructure::adapters::presence_redis::RedisPresenceRepository;
 use flare_conversation::infrastructure::postgres_write::PostgresConversationRepository;
+use flare_conversation::infrastructure::postgres_write::PostgresConversationSettings;
 use flare_conversation::interface::consumer::ConversationEventHandler;
 use flare_im_server_runtime::error::ErrorCode;
 use flare_proto::common::{
@@ -45,20 +45,10 @@ const ENSURE_CONFLICT: &str = "1AW10A00000000000D";
 const ALICE: &str = "alice";
 const BOB: &str = "bob";
 
-fn test_config() -> Arc<ConversationConfig> {
-    Arc::new(ConversationConfig {
-        mq_backend: "nats".into(),
-        redis_url: "redis://127.0.0.1:9/".into(),
-        postgres_url: None,
-        postgres_max_connections: 2,
-        postgres_min_connections: 0,
-        postgres_acquire_timeout_seconds: 5,
-        postgres_idle_timeout_seconds: 60,
-        postgres_max_lifetime_seconds: 600,
-        presence_prefix: "test:presence".into(),
-        large_conversation_precise_unread_threshold: 500,
-        storage_reader_service: None,
-        recent_message_limit: 20,
+const PRESENCE_PREFIX: &str = "test:presence";
+
+fn test_settings() -> PostgresConversationSettings {
+    PostgresConversationSettings {
         default_policy: ConversationPolicy {
             conflict_resolution: ConflictResolutionPolicy::Coexist,
             max_devices: 5,
@@ -66,16 +56,8 @@ fn test_config() -> Arc<ConversationConfig> {
             allow_history_sync: true,
             metadata: Default::default(),
         },
-        jetstream_url: None,
-        jetstream_operation_subject: None,
-        jetstream_events_subject: None,
-        jetstream_group: None,
-        jetstream_stream_specs: vec![],
-        kafka_brokers: vec![],
-        kafka_client_id: "test".into(),
-        jetstream_ensure_subject: None,
-        jetstream_ensure_group: None,
-    })
+        large_conversation_precise_unread_threshold: 500,
+    }
 }
 
 fn initial_schema() -> String {
@@ -332,12 +314,12 @@ fn handler(
 ) -> ConversationEventHandler<PostgresConversationRepository, RedisPresenceRepository> {
     let presence = Arc::new(RedisPresenceRepository::new(
         Arc::new(redis::Client::open("redis://127.0.0.1:9/").unwrap()),
-        test_config().presence_prefix.clone(),
+        PRESENCE_PREFIX.to_string(),
     ));
     let domain = Domain::new(
         Arc::new(PostgresConversationRepository::new(
             Arc::new(pool.clone()),
-            test_config().postgres_settings(),
+            test_settings(),
         )),
         presence,
     );

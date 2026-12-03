@@ -37,7 +37,6 @@ use flare_im_core_contracts::constants::topics::{
 pub struct ConversationMqSettings {
     pub mq_backend: String,
     pub jetstream_url: Option<String>,
-    pub jetstream_operation_subject: Option<String>,
     pub jetstream_events_subject: Option<String>,
     pub jetstream_group: Option<String>,
     pub jetstream_ensure_subject: Option<String>,
@@ -464,7 +463,6 @@ impl MqEventFeed {
         let subject = config
             .jetstream_events_subject
             .as_deref()
-            .or(config.jetstream_operation_subject.as_deref())
             .unwrap_or(TOPIC_MESSAGE_EVENTS);
         let group = config
             .jetstream_group

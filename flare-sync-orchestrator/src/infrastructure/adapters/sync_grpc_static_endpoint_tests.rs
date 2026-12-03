@@ -17,86 +17,42 @@ fn incoming(
     }))
 }
 
-fn configured(address: &str, conversation_port: u16, storage_port: u16) -> FlareAppConfig {
-    let mut app = flare_im_core_service_kit::config::load_config(Some(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../config/base.toml"
-    )))
-    .clone();
-    app.services = Default::default();
-    app.services.conversation = Some(Default::default());
-    app.services.storage_reader = Some(Default::default());
-    let runtime = |port| ServiceRuntimeConfig {
-        server: Some(flare_im_core_service_kit::config::ServiceEndpointConfig {
-            address: Some(address.to_string()),
-            port: Some(port),
-        }),
-        ..Default::default()
-    };
-    app.services.conversation.as_mut().unwrap().runtime = runtime(conversation_port);
-    app.services.storage_reader.as_mut().unwrap().runtime = runtime(storage_port);
-    app
-}
-
-#[test]
-fn static_sync_dependencies_use_their_typed_ports() {
-    let app = configured("127.0.0.1", 41101, 41102);
-    assert_eq!(
-        static_sync_endpoint(&app, true, CONVERSATION)
-            .unwrap()
-            .as_deref(),
-        Some("http://127.0.0.1:41101")
-    );
-    assert_eq!(
-        static_sync_endpoint(&app, true, STORAGE_READER)
-            .unwrap()
-            .as_deref(),
-        Some("http://127.0.0.1:41102")
-    );
-}
-
-#[test]
-fn configured_sync_retains_service_discovery_without_static_validation() {
-    let app = configured("invalid-address", 0, 0);
-    assert_eq!(
-        static_sync_endpoint(&app, false, CONVERSATION).unwrap(),
-        None
-    );
-    assert_eq!(
-        static_sync_endpoint(&app, false, STORAGE_READER).unwrap(),
-        None
-    );
-}
-
-#[test]
-fn static_sync_rejects_missing_invalid_zero_and_unknown_dependencies() {
-    let mut missing = configured("127.0.0.1", 41101, 41102);
-    missing.services.conversation = None;
-    assert!(static_sync_endpoint(&missing, true, CONVERSATION).is_err());
-    for service in [CONVERSATION, STORAGE_READER] {
-        assert!(static_sync_endpoint(&configured("127.0.0.1", 0, 0), true, service).is_err());
-        assert!(
-            static_sync_endpoint(&configured("invalid-address", 41101, 41102), true, service)
-                .is_err()
-        );
+/// 静态注册模式下的地址簿：只登记给出的段键。
+fn static_registry(entries: &[(&str, String)]) -> Arc<Registry> {
+    let mut vars = vec![(
+        "FLARE_CORE__REGISTRY__MODE".to_string(),
+        "static".to_string(),
+    )];
+    for (key, url) in entries {
+        vars.push((
+            format!(
+                "FLARE_CORE__REGISTRY__STATIC__CORE__{}",
+                key.to_ascii_uppercase()
+            ),
+            url.clone(),
+        ));
     }
-    assert!(static_sync_endpoint(&missing, true, "http://untrusted.invalid:41101").is_err());
+    let tree = flare_im_server_runtime_config::ConfigTree::from_sources(
+        &flare_im_core_service_kit::config::PRODUCT,
+        &flare_im_server_runtime_config::ConfigArgs::default(),
+        vars,
+    )
+    .expect("config tree");
+    Arc::new(tree.runtime().registry.clone())
 }
 
-#[test]
-fn static_sync_wildcards_use_a_connectable_loopback_family() {
-    assert_eq!(
-        static_sync_endpoint(&configured("0.0.0.0", 41101, 41102), true, CONVERSATION)
-            .unwrap()
-            .as_deref(),
-        Some("http://127.0.0.1:41101")
-    );
-    assert_eq!(
-        static_sync_endpoint(&configured("[::]", 41101, 41102), true, STORAGE_READER)
-            .unwrap()
-            .as_deref(),
-        Some("http://[::1]:41102")
-    );
+fn adapters(registry: Arc<Registry>) -> GrpcSyncAdapters {
+    GrpcSyncAdapters::new(None, ConsulAgent::new(), registry)
+}
+
+#[tokio::test]
+async fn static_sync_refuses_a_dependency_missing_from_the_address_book() {
+    let adapters = adapters(static_registry(&[(
+        "conversation",
+        "http://127.0.0.1:41101".into(),
+    )]));
+    assert!(adapters.create_channel(STORAGE_READER).await.is_err());
+    assert!(adapters.create_channel(CONVERSATION).await.is_ok());
 }
 
 #[derive(Clone, Default)]
@@ -114,14 +70,19 @@ impl SyncService for LoopbackSync {
 }
 
 #[tokio::test]
-async fn static_sync_channels_reach_typed_dependencies_despite_discovery_aliases() {
+async fn static_sync_channels_reach_the_address_book_listeners() {
     let conversation = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let storage = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let app = configured(
-        "127.0.0.1",
-        conversation.local_addr().unwrap().port(),
-        storage.local_addr().unwrap().port(),
-    );
+    let registry = static_registry(&[
+        (
+            "conversation",
+            format!("http://{}", conversation.local_addr().unwrap()),
+        ),
+        (
+            "storage_reader",
+            format!("http://{}", storage.local_addr().unwrap()),
+        ),
+    ]);
     let service = LoopbackSync::default();
     let calls = service.0.clone();
     let conversation_service = service.clone();
@@ -140,12 +101,10 @@ async fn static_sync_channels_reach_typed_dependencies_despite_discovery_aliases
             .unwrap();
     });
     let result = tokio::time::timeout(Duration::from_secs(3), async {
-        for (dependency, alias) in [
-            (CONVERSATION, "alias-conversation"),
-            (STORAGE_READER, "alias-storage"),
-        ] {
-            let channel = GrpcSyncAdapters::new(None, Default::default())
-                .create_channel_with_config(&app, true, dependency, alias)
+        let adapters = adapters(registry);
+        for dependency in [CONVERSATION, STORAGE_READER] {
+            let channel = adapters
+                .create_channel(dependency)
                 .await
                 .expect("configured dependency channel");
             SyncServiceClient::new(channel)

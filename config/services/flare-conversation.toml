@@ -1,51 +1,43 @@
-# Conversation 服务配置
-#
-# 配置说明：
-# - Redis 配置通过 redis 字段引用 base.toml 中的 redis.conversation_store
-# - PostgreSQL 配置通过 postgres 字段引用 base.toml 中的 postgres.media（如果存在）
-# - 配置 JetStream 后启用 ReadReceipt 消费者（未读数零成本），引用 base.toml 中 [jetstream.message]
+# Conversation 服务配置（私有段 services.conversation；监听缺省 0.0.0.0:50090）
 
 [services.conversation]
+# Prometheus 出口（端口表见 deploy/prometheus.yml）。
+metrics = { listen = "0.0.0.0:19190" }
 
+# 会话元数据库（必需）与在线状态 Redis：引用 base.toml 的资源。
+postgres = "conversation"
 redis = "conversation_store"
 
-# 事件总线：配置后消费 operation subject 中的 ReadReceipt，更新未读数（与 Storage Writer 同 subject、不同 group）
+# storage-reader 读消息热缓存时，清除历史要在同一个 Redis 上失效被删的消息：
+# 填 services.storage_reader.redis 引用的同一个资源；reader 不读缓存时不填。
+# message_cache_redis = "conversation_store"
+
+# 事件总线：引用 product.mq.jetstream.message，消费统一事件流里的 ReadReceipt 更新未读数
+# （与 Storage Writer 同 subject、不同 group），并消费 Orchestrator 发的会话确保事件。
 jetstream = "message"
-operation_subject = "flare.im.message.events"
+events_subject = "flare.im.message.events"
 consumer_group = "conversation-read-receipt"
 
-# PostgreSQL 配置（可选，用于会话元数据存储）：引用 base.toml 中的 postgres.conversation
-# 如果未配置，将只使用 Redis（仅支持状态和光标操作）
-postgres = "conversation"
-
-# Redis Key 前缀配置
 presence_prefix = "presence:user"
 large_conversation_precise_unread_threshold = 500
+recent_message_limit = 20
 
-# 消息存储服务配置（可选）
-# 如果配置了，将启用消息同步功能
-# 通过服务发现自动获取服务地址；设了 FLARE_CORE_CONVERSATION_STORAGE_READER_SERVICE_URL（http:// 或 https://）
-# 就直连该地址、不做服务发现（单容器 static 模式由 release/supervise-core.toml 写成
-# http://127.0.0.1:60083）。旧变量 FLARE_CORE_STORAGE_READER_GRPC_ADDR（host:port）仍兼容但会告警；
-# 注意它现在与新变量同义，设了就直连、不做服务发现（此前只在服务发现缺失或失败时作回退）。
-# 两者都没设、也没有服务发现时，启动时告警一次并直连 http://127.0.0.1:60083。
+# 外部业务系统管理名册的会话业务类型（与 flare-im 同栈部署时填 ["im_group"]），以及它的名册策略服务。
+# 不配策略服务时，这些类型的群名册对身份视图保持隐藏。
+external_roster_business_types = []
+# roster_policy_endpoint = "http://<host>:<port>"
 
-# 会话引导配置
-recent_message_limit = 20  # 最近消息数量限制
+# 部署信任的业务集成服务身份（签名 Service actor id），可代运营方清除会话历史。
+trusted_integration_principals = []
 
-# 默认会话策略
+# Cell 公钥：验 PurgeConversationHistory 的服务签名和 Admin Gateway 转发的 Staff 上下文。
+internal_ctx_public_key = "env:FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY"
+# 公钥集（含 kid=api-gateway）部署时打开：
+# internal_ctx_public_keys = "env:FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS"
+
 [services.conversation.default_policy]
-# 冲突解决策略: exclusive, platform_exclusive, coexist, force_logout
+# exclusive | platform_exclusive | coexist | force_logout
 conflict_resolution = "coexist"
-max_devices = 5  # 最大设备数，0 表示无限制
-allow_anonymous = false  # 是否允许匿名用户
-allow_history_sync = true  # 是否允许历史同步
-
-[services.conversation.server]
-address = "0.0.0.0"
-port = 50090
-
-# Prometheus 出口（共享运行时挂载；端口表见 deploy/prometheus.yml）。
-[services.conversation.metrics]
-address = "0.0.0.0"
-port = 19190
+max_devices = 5
+allow_anonymous = false
+allow_history_sync = true

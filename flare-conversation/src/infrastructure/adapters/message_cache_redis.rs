@@ -8,7 +8,6 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use flare_im_core_service_kit::config::FlareAppConfig;
 use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
 
 /// 一次 pipeline 最多带多少条消息（ZREM 参数 + DEL 键），避免超长命令。
@@ -34,22 +33,6 @@ pub struct RedisMessageCacheInvalidator {
 impl RedisMessageCacheInvalidator {
     pub fn new(client: Arc<redis::Client>) -> Self {
         Self { client }
-    }
-
-    /// 按 storage-reader 的同一规则解析它的缓存 Redis：`FLARE_CORE_STORAGE_REDIS_URL` 优先，
-    /// 其次 `services.storage_reader.redis` 引用的 profile；都没有表示 reader 不读缓存，
-    /// 清除历史也就不需要失效任何东西。
-    pub fn storage_reader_redis_url(app: &FlareAppConfig) -> Option<String> {
-        std::env::var("FLARE_CORE_STORAGE_REDIS_URL")
-            .ok()
-            .filter(|url| !url.trim().is_empty())
-            .or_else(|| {
-                app.storage_reader_service()
-                    .redis
-                    .as_deref()
-                    .and_then(|name| app.redis_profile(name))
-                    .map(|profile| profile.url.clone())
-            })
     }
 }
 

@@ -117,6 +117,12 @@ where
         }
     }
 
+    /// 分页续拉快照缓存的 TTL（0=禁用）。
+    pub fn with_bootstrap_page_cache_ttl(mut self, ttl: std::time::Duration) -> Self {
+        self.bootstrap_page_cache = BootstrapPageCache::with_ttl(ttl);
+        self
+    }
+
     /// 统一入口：同步请求 → 编排逻辑 → 同步结果。失败返回 `FlareError`；gRPC 层用 `IntoGrpc` 转为 `tonic::Status`（与 media 等服务一致）。
     pub async fn execute_sync(
         &self,

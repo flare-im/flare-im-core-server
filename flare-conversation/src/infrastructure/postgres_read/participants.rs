@@ -2,6 +2,7 @@
 
 use super::*;
 
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn list_conversation_participants(
     repo: &PostgresConversationRepository,
     ctx: &flare_im_server_runtime::context::Context,

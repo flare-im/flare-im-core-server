@@ -1,20 +1,20 @@
 pub mod config;
 use flare_im_core_contracts::service_names::CONVERSATION;
 use flare_im_server_runtime::error::AnyhowContext;
+use flare_im_server_runtime_config::Registry;
 use flare_im_server_runtime_lifecycle::ServiceRuntime;
 use tracing::info;
+
+use self::config::{ConversationConfig, ConversationSection};
 
 mod wire;
 
 pub use wire::{ApplicationContext, ProductionConversationAdapters};
 
-/// 进程入口：初始化日志后启动服务。
+/// 进程入口：加载配置（日志随之初始化）后启动服务。
 pub async fn run() -> flare_im_server_runtime::error::Result<()> {
-    // 先加载配置再初始化日志，便于使用 logging.with_ansi、level 等，且默认会抑制第三方库噪音
-    let app_config = flare_im_core_service_kit::load_app_config_from_env();
-    let _tracing =
-        flare_im_core_service_kit::tracing::init_tracing_from_config(Some(app_config.logging()))?;
-    ApplicationBootstrap::run().await
+    let startup = flare_im_core_service_kit::config::start(ConversationConfig::load);
+    ApplicationBootstrap::run(&startup.tree, startup.config).await
 }
 
 /// 应用启动器
@@ -22,21 +22,18 @@ pub struct ApplicationBootstrap;
 
 impl ApplicationBootstrap {
     /// 运行应用的主入口点
-    pub async fn run() -> flare_im_server_runtime::error::Result<()> {
-        let app_config = flare_im_core_service_kit::load_app_config_from_env();
-        let service_config = app_config.conversation_service();
-        let runtime_plan = flare_im_core_service_kit::build_service_runtime_plan(
-            app_config,
-            &service_config.runtime,
-            CONVERSATION,
-            "CONVERSATION",
-            50090,
-        )?;
+    pub async fn run(
+        tree: &flare_im_server_runtime_config::ConfigTree,
+        config: ConversationConfig,
+    ) -> flare_im_server_runtime::error::Result<()> {
+        let runtime_plan = flare_im_core_service_kit::ImServiceRuntimePlan::for_service::<
+            ConversationSection,
+        >(tree, config.section.listen, config.section.metrics.as_ref());
         info!(address = %runtime_plan.address, "Server address parsed successfully");
 
         // 使用 Wire 风格的依赖注入构建应用上下文
         let consul = flare_im_core_service_kit::discovery::ConsulAgent::new();
-        let context = self::wire::initialize(app_config, &consul)
+        let context = self::wire::initialize(&config, &consul)
             .await
             .context("wire::initialize failed")?;
 
@@ -57,12 +54,13 @@ impl ApplicationBootstrap {
         );
 
         // 运行服务
-        Self::run_with_context(consul, context, runtime_plan, read_layer).await
+        Self::run_with_context(consul, config.registry, context, runtime_plan, read_layer).await
     }
 
     /// 运行服务（带应用上下文）
     async fn run_with_context(
         consul: flare_im_core_service_kit::discovery::ConsulAgent,
+        registry: Registry,
         context: ApplicationContext,
         runtime_plan: flare_im_core_service_kit::ImServiceRuntimePlan,
         read_layer: flare_im_server_runtime::SignedIdentityLayer,
@@ -145,8 +143,9 @@ impl ApplicationBootstrap {
         runtime
             .run_with_registration(|addr| {
                 Box::pin(async move {
-                    flare_im_core_service_kit::discovery::register_runtime_service_only(
+                    flare_im_core_service_kit::discovery::register_runtime_service(
                         &consul,
+                        &registry,
                         &service_name,
                         addr,
                         None,

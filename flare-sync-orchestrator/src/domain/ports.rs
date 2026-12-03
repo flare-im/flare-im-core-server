@@ -208,7 +208,7 @@ pub trait SyncCursorCachePort: Send + Sync {
 }
 
 /// 默认游标缓存容量上限。这是**可选 L1 缓存**（权威仍以 Conversation 为准），无界会随 (用户×会话) 缓慢泄漏。
-const DEFAULT_SYNC_CURSOR_CACHE_CAPACITY: usize = 200_000;
+pub const DEFAULT_SYNC_CURSOR_CACHE_CAPACITY: usize = 200_000;
 
 /// 有界游标映射：FIFO 淘汰最旧条目封顶内存。被淘汰条目下次 `get` miss → 由权威源重取（安全）。
 struct BoundedCursorMap {
@@ -255,7 +255,6 @@ pub struct MemorySyncCursorCache {
     inner: std::sync::Arc<tokio::sync::RwLock<BoundedCursorMap>>,
 }
 
-/// `Default` 与 `new` 必须同路径（否则 Default 构造悄悄丢掉 env 容量覆盖）。
 impl Default for MemorySyncCursorCache {
     fn default() -> Self {
         Self::new()
@@ -264,10 +263,11 @@ impl Default for MemorySyncCursorCache {
 
 impl MemorySyncCursorCache {
     pub fn new() -> Self {
-        let capacity = std::env::var("FLARE_CORE_SYNC_ORCHESTRATOR_CURSOR_CACHE_CAPACITY")
-            .ok()
-            .and_then(|v| v.parse::<usize>().ok())
-            .unwrap_or(DEFAULT_SYNC_CURSOR_CACHE_CAPACITY);
+        Self::with_capacity(DEFAULT_SYNC_CURSOR_CACHE_CAPACITY)
+    }
+
+    /// 容量由 bootstrap 从配置传入（`services.sync_orchestrator.cursor_cache_capacity`）。
+    pub fn with_capacity(capacity: usize) -> Self {
         Self {
             inner: std::sync::Arc::new(tokio::sync::RwLock::new(BoundedCursorMap::new(capacity))),
         }
@@ -295,7 +295,7 @@ impl SyncCursorCachePort for MemorySyncCursorCache {
     }
 }
 
-const DEFAULT_BOOTSTRAP_PAGE_CACHE_TTL_MS: u64 = 1_500;
+pub const DEFAULT_BOOTSTRAP_PAGE_CACHE_TTL_MS: u64 = 1_500;
 const BOOTSTRAP_PAGE_CACHE_CAPACITY: usize = 4_096;
 
 /// 分页续拉专用的 bootstrap 快照缓存（短 TTL、有界）。
@@ -304,7 +304,7 @@ const BOOTSTRAP_PAGE_CACHE_CAPACITY: usize = 4_096;
 /// - **续拉页**（cursor 非空，秒级间隔到达）在 TTL 内复用同一份快照——既消灭
 ///   "每页全量 bootstrap"的 O(页数 × 全账号 LATERAL) DB 放大，又让同一次分页
 ///   序列看到一致的数据集（分页遍历变化中的集合本身有漂移风险，快照反而更一致）。
-/// - TTL 由 `FLARE_CORE_SYNC_ORCHESTRATOR_BOOTSTRAP_PAGE_CACHE_TTL_MS` 覆盖（0=禁用）。
+/// - TTL 由 bootstrap 从配置传入（`services.sync_orchestrator.bootstrap_page_cache_ttl_ms`，0=禁用）。
 struct BootstrapCacheEntry {
     stored_at: std::time::Instant,
     /// 该次 bootstrap 使用的存储层增量过滤边界（0=全量）。
@@ -327,11 +327,9 @@ impl Default for BootstrapPageCache {
 
 impl BootstrapPageCache {
     pub fn new() -> Self {
-        let ttl_ms = std::env::var("FLARE_CORE_SYNC_ORCHESTRATOR_BOOTSTRAP_PAGE_CACHE_TTL_MS")
-            .ok()
-            .and_then(|v| v.parse::<u64>().ok())
-            .unwrap_or(DEFAULT_BOOTSTRAP_PAGE_CACHE_TTL_MS);
-        Self::with_ttl(std::time::Duration::from_millis(ttl_ms))
+        Self::with_ttl(std::time::Duration::from_millis(
+            DEFAULT_BOOTSTRAP_PAGE_CACHE_TTL_MS,
+        ))
     }
 
     pub fn with_ttl(ttl: std::time::Duration) -> Self {

@@ -140,6 +140,8 @@ pub struct SyncItem {
     pub payload: SyncItemPayload,
 }
 
+// Message is the common payload; boxing it would add an allocation per synced message.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq)]
 pub enum SyncItemPayload {
     Message(Message),

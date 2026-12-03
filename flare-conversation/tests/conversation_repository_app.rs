@@ -10,7 +10,6 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use chrono::Utc;
-use flare_conversation::bootstrap::config::ConversationConfig;
 use flare_conversation::domain::read_repo::ConversationReadRepository;
 use flare_conversation::domain::write_repo::ConversationWriteRepository;
 use flare_conversation::domain::{
@@ -21,6 +20,7 @@ use flare_conversation::domain::{
 };
 use flare_conversation::infrastructure::adapters::presence_redis::RedisPresenceRepository;
 use flare_conversation::infrastructure::postgres_write::PostgresConversationRepository;
+use flare_conversation::infrastructure::postgres_write::PostgresConversationSettings;
 use flare_im_server_runtime::context::Context;
 use flare_im_server_runtime::error::{ErrorCode, FlareError};
 use sqlx::postgres::PgPoolOptions;
@@ -30,20 +30,10 @@ type Domain = flare_conversation::application::handlers::ConversationCommandHand
     flare_conversation::infrastructure::adapters::presence_redis::RedisPresenceRepository,
 >;
 
-fn test_config() -> Arc<ConversationConfig> {
-    Arc::new(ConversationConfig {
-        mq_backend: "nats".into(),
-        redis_url: "redis://127.0.0.1:9/".into(),
-        postgres_url: None,
-        postgres_max_connections: 1,
-        postgres_min_connections: 0,
-        postgres_acquire_timeout_seconds: 1,
-        postgres_idle_timeout_seconds: 60,
-        postgres_max_lifetime_seconds: 600,
-        presence_prefix: "test:presence".into(),
-        large_conversation_precise_unread_threshold: 500,
-        storage_reader_service: None,
-        recent_message_limit: 20,
+const PRESENCE_PREFIX: &str = "test:presence";
+
+fn test_settings() -> PostgresConversationSettings {
+    PostgresConversationSettings {
         default_policy: ConversationPolicy {
             conflict_resolution: ConflictResolutionPolicy::Coexist,
             max_devices: 5,
@@ -51,16 +41,8 @@ fn test_config() -> Arc<ConversationConfig> {
             allow_history_sync: true,
             metadata: Default::default(),
         },
-        jetstream_url: None,
-        jetstream_operation_subject: None,
-        jetstream_events_subject: None,
-        jetstream_group: None,
-        jetstream_stream_specs: vec![],
-        kafka_brokers: vec![],
-        kafka_client_id: "test".into(),
-        jetstream_ensure_subject: None,
-        jetstream_ensure_group: None,
-    })
+        large_conversation_precise_unread_threshold: 500,
+    }
 }
 
 fn lazy_pool() -> sqlx::PgPool {
@@ -72,7 +54,7 @@ fn lazy_pool() -> sqlx::PgPool {
 }
 
 fn repository() -> PostgresConversationRepository {
-    PostgresConversationRepository::new(Arc::new(lazy_pool()), test_config().postgres_settings())
+    PostgresConversationRepository::new(Arc::new(lazy_pool()), test_settings())
 }
 
 fn appless_contexts() -> [Context; 3] {
@@ -273,7 +255,7 @@ async fn a_present_app_passes_the_check_and_reaches_the_database() {
 async fn domain_service_requires_a_context_app_to_create_a_conversation() {
     let presence = RedisPresenceRepository::new(
         Arc::new(redis::Client::open("redis://127.0.0.1:9/").expect("redis url")),
-        test_config().presence_prefix.clone(),
+        PRESENCE_PREFIX.to_string(),
     );
     let service = Domain::new(Arc::new(repository()), Arc::new(presence));
     let requested = HashMap::from([("conversation_id".to_string(), CID.to_string())]);

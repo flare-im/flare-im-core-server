@@ -17,11 +17,10 @@ use flare_grpc_proto::storage::{
 };
 use flare_im_core_contracts::Ctx;
 use flare_im_core_contracts::app::normalize_optional_app_id;
-use flare_im_core_contracts::service_names::{CONVERSATION, STORAGE_READER, get_service_name};
-use flare_im_core_service_kit::config::FlareAppConfig;
-#[cfg(test)]
-use flare_im_core_service_kit::config::ServiceRuntimeConfig;
+use flare_im_core_contracts::service_names::{CONVERSATION, STORAGE_READER};
+use flare_im_core_service_kit::discovery::ConsulAgent;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, FlareError};
+use flare_im_server_runtime_config::Registry;
 use flare_proto::Message;
 use flare_proto::common::UserNotificationSettingsSync;
 use prost::Message as _;
@@ -74,29 +73,11 @@ fn unsigned_read(reason: &str) -> FlareError {
 #[derive(Clone)]
 pub struct GrpcSyncAdapters {
     version_index_redis: Option<Arc<redis::Client>>,
-    /// 进程级 gRPC 通道解析器（经注册中心发现下游，失败回退静态地址）。
-    channels: Arc<flare_im_core_service_kit::discovery::GrpcChannelResolver>,
-    /// 已建好的下游通道，按静态地址或服务名缓存；克隆出来的适配器共用这一份。
+    consul: ConsulAgent,
+    /// 静态地址簿或注册中心（`registry` 段）。
+    registry: Arc<Registry>,
+    /// 已建好的下游通道，按服务名缓存；克隆出来的适配器共用这一份。
     channel_cache: Arc<Mutex<HashMap<String, Channel>>>,
-}
-
-fn static_sync_endpoint(
-    app: &FlareAppConfig,
-    static_registry_mode: bool,
-    service_name: &str,
-) -> Result<Option<String>, FlareError> {
-    if !static_registry_mode {
-        return Ok(None);
-    }
-    if !matches!(service_name, CONVERSATION | STORAGE_READER) {
-        return Err(ErrorBuilder::new(
-            ErrorCode::ConfigurationError,
-            format!("unsupported static sync dependency: {service_name}"),
-        )
-        .build_error());
-    }
-    flare_im_core_service_kit::discovery::static_grpc_endpoint_from_app_config(app, service_name)
-        .map(Some)
 }
 
 #[cfg(test)]
@@ -104,56 +85,40 @@ fn static_sync_endpoint(
 mod static_endpoint_tests;
 
 impl GrpcSyncAdapters {
-    /// `version_index_redis` 与 `channels` 由 bootstrap 构造后注入。
+    /// `version_index_redis`、`consul` 与 `registry` 由 bootstrap 构造后注入。
     pub fn new(
         version_index_redis: Option<Arc<redis::Client>>,
-        channels: Arc<flare_im_core_service_kit::discovery::GrpcChannelResolver>,
+        consul: ConsulAgent,
+        registry: Arc<Registry>,
     ) -> Self {
         Self {
             version_index_redis,
-            channels,
+            consul,
+            registry,
             channel_cache: Arc::default(),
         }
     }
 
-    async fn create_channel(&self, dependency: &str) -> Result<Channel, FlareError> {
-        let app = flare_im_core_service_kit::config::app_config();
-        let service_name = get_service_name(dependency);
-        self.create_channel_with_config(app, app.uses_static_registry(), dependency, &service_name)
-            .await
-    }
-
-    async fn create_channel_with_config(
-        &self,
-        app: &FlareAppConfig,
-        static_registry_mode: bool,
-        dependency: &str,
-        service_name: &str,
-    ) -> Result<Channel, FlareError> {
-        let static_endpoint = static_sync_endpoint(app, static_registry_mode, dependency)?;
-        let cache_key = static_endpoint.as_deref().unwrap_or(service_name);
-        if let Some(channel) = self.channel_cache.lock().await.get(cache_key).cloned() {
+    /// 静态模式连地址簿里的地址；否则经注册中心发现，发现失败回退单 Cell 默认地址。
+    async fn create_channel(&self, service_name: &str) -> Result<Channel, FlareError> {
+        if let Some(channel) = self.channel_cache.lock().await.get(service_name).cloned() {
             return Ok(channel);
         }
-
-        let channel = match static_endpoint.as_deref() {
-            Some(endpoint) => {
-                flare_im_core_service_kit::discovery::connect_static_channel(endpoint).await
-            }
-            None => {
-                let fallback = flare_im_core_service_kit::discovery::default_static_grpc_fallback(
-                    service_name,
-                );
-                self.channels
-                    .connect_with_fallback(service_name, fallback)
-                    .await
-            }
-        }
+        let fallback =
+            flare_im_core_service_kit::discovery::default_static_grpc_fallback(service_name);
+        let channel = flare_im_core_service_kit::discovery::connect_grpc_channel_from_app_config(
+            &self.consul,
+            &self.registry,
+            service_name,
+            service_name,
+            fallback,
+        )
+        .await
         .map_err(|e| discovery_unavailable(service_name, e))?;
 
         let mut cache = self.channel_cache.lock().await;
         Ok(cache
-            .entry(cache_key.to_string())
+            .entry(service_name.to_string())
             .or_insert_with(|| channel.clone())
             .clone())
     }
@@ -175,8 +140,7 @@ impl GrpcSyncAdapters {
     async fn user_notification_settings_client(
         &self,
     ) -> Result<UserNotificationSettingsServiceClient<Channel>, FlareError> {
-        let name = get_service_name(CONVERSATION);
-        let ch = self.create_channel(&name).await?;
+        let ch = self.create_channel(CONVERSATION).await?;
         Ok(UserNotificationSettingsServiceClient::new(ch))
     }
 
