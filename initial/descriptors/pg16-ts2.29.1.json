@@ -1,5 +1,5 @@
 {
-  "bundleSha256": "121c0adb9afbdeda70ae23e617c5af033927ad375b97cbb8775ab7ed3364a50f",
+  "bundleSha256": "d8be8d6d88409dfbf7ecfa87e73f53d55218cce5b1a8c643c978d1e1adbeb23f",
   "environment": {
     "postgresMajor": 16,
     "timescaledb": "2.29.1"
@@ -502,6 +502,302 @@
         }
       ],
       "kind": "relation_authority",
+      "name": "app_client_policy",
+      "owner": "core_initialize",
+      "schema": "public"
+    },
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "DELETE"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "INSERT"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "REFERENCES"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "SELECT"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "TRIGGER"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "TRUNCATE"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "UPDATE"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_runtime",
+          "grantor": "core_initialize",
+          "privilege": "DELETE"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_runtime",
+          "grantor": "core_initialize",
+          "privilege": "INSERT"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_runtime",
+          "grantor": "core_initialize",
+          "privilege": "SELECT"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_runtime",
+          "grantor": "core_initialize",
+          "privilege": "UPDATE"
+        }
+      ],
+      "kind": "relation_authority",
+      "name": "app_notice_outbox",
+      "owner": "core_initialize",
+      "schema": "public"
+    },
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "DELETE"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "INSERT"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "REFERENCES"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "SELECT"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "TRIGGER"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "TRUNCATE"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "UPDATE"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_runtime",
+          "grantor": "core_initialize",
+          "privilege": "DELETE"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_runtime",
+          "grantor": "core_initialize",
+          "privilege": "INSERT"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_runtime",
+          "grantor": "core_initialize",
+          "privilege": "SELECT"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_runtime",
+          "grantor": "core_initialize",
+          "privilege": "UPDATE"
+        }
+      ],
+      "kind": "relation_authority",
+      "name": "apps",
+      "owner": "core_initialize",
+      "schema": "public"
+    },
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "DELETE"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "INSERT"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "REFERENCES"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "SELECT"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "TRIGGER"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "TRUNCATE"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "UPDATE"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_runtime",
+          "grantor": "core_initialize",
+          "privilege": "DELETE"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_runtime",
+          "grantor": "core_initialize",
+          "privilege": "INSERT"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_runtime",
+          "grantor": "core_initialize",
+          "privilege": "SELECT"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_runtime",
+          "grantor": "core_initialize",
+          "privilege": "UPDATE"
+        }
+      ],
+      "kind": "relation_authority",
+      "name": "capability_app_switches",
+      "owner": "core_initialize",
+      "schema": "public"
+    },
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "DELETE"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "INSERT"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "REFERENCES"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "SELECT"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "TRIGGER"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "TRUNCATE"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_initialize",
+          "grantor": "core_initialize",
+          "privilege": "UPDATE"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_runtime",
+          "grantor": "core_initialize",
+          "privilege": "DELETE"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_runtime",
+          "grantor": "core_initialize",
+          "privilege": "INSERT"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_runtime",
+          "grantor": "core_initialize",
+          "privilege": "SELECT"
+        },
+        {
+          "grantable": false,
+          "grantee": "core_runtime",
+          "grantor": "core_initialize",
+          "privilege": "UPDATE"
+        }
+      ],
+      "kind": "relation_authority",
       "name": "capability_audit_log",
       "owner": "core_initialize",
       "schema": "public"
@@ -651,80 +947,6 @@
       ],
       "kind": "relation_authority",
       "name": "capability_service_settings",
-      "owner": "core_initialize",
-      "schema": "public"
-    },
-    {
-      "acl": [
-        {
-          "grantable": false,
-          "grantee": "core_initialize",
-          "grantor": "core_initialize",
-          "privilege": "DELETE"
-        },
-        {
-          "grantable": false,
-          "grantee": "core_initialize",
-          "grantor": "core_initialize",
-          "privilege": "INSERT"
-        },
-        {
-          "grantable": false,
-          "grantee": "core_initialize",
-          "grantor": "core_initialize",
-          "privilege": "REFERENCES"
-        },
-        {
-          "grantable": false,
-          "grantee": "core_initialize",
-          "grantor": "core_initialize",
-          "privilege": "SELECT"
-        },
-        {
-          "grantable": false,
-          "grantee": "core_initialize",
-          "grantor": "core_initialize",
-          "privilege": "TRIGGER"
-        },
-        {
-          "grantable": false,
-          "grantee": "core_initialize",
-          "grantor": "core_initialize",
-          "privilege": "TRUNCATE"
-        },
-        {
-          "grantable": false,
-          "grantee": "core_initialize",
-          "grantor": "core_initialize",
-          "privilege": "UPDATE"
-        },
-        {
-          "grantable": false,
-          "grantee": "core_runtime",
-          "grantor": "core_initialize",
-          "privilege": "DELETE"
-        },
-        {
-          "grantable": false,
-          "grantee": "core_runtime",
-          "grantor": "core_initialize",
-          "privilege": "INSERT"
-        },
-        {
-          "grantable": false,
-          "grantee": "core_runtime",
-          "grantor": "core_initialize",
-          "privilege": "SELECT"
-        },
-        {
-          "grantable": false,
-          "grantee": "core_runtime",
-          "grantor": "core_initialize",
-          "privilege": "UPDATE"
-        }
-      ],
-      "kind": "relation_authority",
-      "name": "capability_tenant_switches",
       "owner": "core_initialize",
       "schema": "public"
     },
@@ -5905,228 +6127,6 @@
       ],
       "kind": "relation_authority",
       "name": "plugin_web_bundles",
-      "owner": "core_initialize",
-      "schema": "public"
-    },
-    {
-      "acl": [
-        {
-          "grantable": false,
-          "grantee": "core_initialize",
-          "grantor": "core_initialize",
-          "privilege": "DELETE"
-        },
-        {
-          "grantable": false,
-          "grantee": "core_initialize",
-          "grantor": "core_initialize",
-          "privilege": "INSERT"
-        },
-        {
-          "grantable": false,
-          "grantee": "core_initialize",
-          "grantor": "core_initialize",
-          "privilege": "REFERENCES"
-        },
-        {
-          "grantable": false,
-          "grantee": "core_initialize",
-          "grantor": "core_initialize",
-          "privilege": "SELECT"
-        },
-        {
-          "grantable": false,
-          "grantee": "core_initialize",
-          "grantor": "core_initialize",
-          "privilege": "TRIGGER"
-        },
-        {
-          "grantable": false,
-          "grantee": "core_initialize",
-          "grantor": "core_initialize",
-          "privilege": "TRUNCATE"
-        },
-        {
-          "grantable": false,
-          "grantee": "core_initialize",
-          "grantor": "core_initialize",
-          "privilege": "UPDATE"
-        },
-        {
-          "grantable": false,
-          "grantee": "core_runtime",
-          "grantor": "core_initialize",
-          "privilege": "DELETE"
-        },
-        {
-          "grantable": false,
-          "grantee": "core_runtime",
-          "grantor": "core_initialize",
-          "privilege": "INSERT"
-        },
-        {
-          "grantable": false,
-          "grantee": "core_runtime",
-          "grantor": "core_initialize",
-          "privilege": "SELECT"
-        },
-        {
-          "grantable": false,
-          "grantee": "core_runtime",
-          "grantor": "core_initialize",
-          "privilege": "UPDATE"
-        }
-      ],
-      "kind": "relation_authority",
-      "name": "tenant_client_policy",
-      "owner": "core_initialize",
-      "schema": "public"
-    },
-    {
-      "acl": [
-        {
-          "grantable": false,
-          "grantee": "core_initialize",
-          "grantor": "core_initialize",
-          "privilege": "DELETE"
-        },
-        {
-          "grantable": false,
-          "grantee": "core_initialize",
-          "grantor": "core_initialize",
-          "privilege": "INSERT"
-        },
-        {
-          "grantable": false,
-          "grantee": "core_initialize",
-          "grantor": "core_initialize",
-          "privilege": "REFERENCES"
-        },
-        {
-          "grantable": false,
-          "grantee": "core_initialize",
-          "grantor": "core_initialize",
-          "privilege": "SELECT"
-        },
-        {
-          "grantable": false,
-          "grantee": "core_initialize",
-          "grantor": "core_initialize",
-          "privilege": "TRIGGER"
-        },
-        {
-          "grantable": false,
-          "grantee": "core_initialize",
-          "grantor": "core_initialize",
-          "privilege": "TRUNCATE"
-        },
-        {
-          "grantable": false,
-          "grantee": "core_initialize",
-          "grantor": "core_initialize",
-          "privilege": "UPDATE"
-        },
-        {
-          "grantable": false,
-          "grantee": "core_runtime",
-          "grantor": "core_initialize",
-          "privilege": "DELETE"
-        },
-        {
-          "grantable": false,
-          "grantee": "core_runtime",
-          "grantor": "core_initialize",
-          "privilege": "INSERT"
-        },
-        {
-          "grantable": false,
-          "grantee": "core_runtime",
-          "grantor": "core_initialize",
-          "privilege": "SELECT"
-        },
-        {
-          "grantable": false,
-          "grantee": "core_runtime",
-          "grantor": "core_initialize",
-          "privilege": "UPDATE"
-        }
-      ],
-      "kind": "relation_authority",
-      "name": "tenant_notice_outbox",
-      "owner": "core_initialize",
-      "schema": "public"
-    },
-    {
-      "acl": [
-        {
-          "grantable": false,
-          "grantee": "core_initialize",
-          "grantor": "core_initialize",
-          "privilege": "DELETE"
-        },
-        {
-          "grantable": false,
-          "grantee": "core_initialize",
-          "grantor": "core_initialize",
-          "privilege": "INSERT"
-        },
-        {
-          "grantable": false,
-          "grantee": "core_initialize",
-          "grantor": "core_initialize",
-          "privilege": "REFERENCES"
-        },
-        {
-          "grantable": false,
-          "grantee": "core_initialize",
-          "grantor": "core_initialize",
-          "privilege": "SELECT"
-        },
-        {
-          "grantable": false,
-          "grantee": "core_initialize",
-          "grantor": "core_initialize",
-          "privilege": "TRIGGER"
-        },
-        {
-          "grantable": false,
-          "grantee": "core_initialize",
-          "grantor": "core_initialize",
-          "privilege": "TRUNCATE"
-        },
-        {
-          "grantable": false,
-          "grantee": "core_initialize",
-          "grantor": "core_initialize",
-          "privilege": "UPDATE"
-        },
-        {
-          "grantable": false,
-          "grantee": "core_runtime",
-          "grantor": "core_initialize",
-          "privilege": "DELETE"
-        },
-        {
-          "grantable": false,
-          "grantee": "core_runtime",
-          "grantor": "core_initialize",
-          "privilege": "INSERT"
-        },
-        {
-          "grantable": false,
-          "grantee": "core_runtime",
-          "grantor": "core_initialize",
-          "privilege": "SELECT"
-        },
-        {
-          "grantable": false,
-          "grantee": "core_runtime",
-          "grantor": "core_initialize",
-          "privilege": "UPDATE"
-        }
-      ],
-      "kind": "relation_authority",
-      "name": "tenants",
       "owner": "core_initialize",
       "schema": "public"
     },
@@ -7083,6 +7083,54 @@
       "default": null,
       "kind": "type",
       "labels": null,
+      "name": "app_client_policy",
+      "notNull": false,
+      "owner": "core_initialize",
+      "schema": "public",
+      "type": "c"
+    },
+    {
+      "acl": null,
+      "base": "-",
+      "default": null,
+      "kind": "type",
+      "labels": null,
+      "name": "app_notice_outbox",
+      "notNull": false,
+      "owner": "core_initialize",
+      "schema": "public",
+      "type": "c"
+    },
+    {
+      "acl": null,
+      "base": "-",
+      "default": null,
+      "kind": "type",
+      "labels": null,
+      "name": "apps",
+      "notNull": false,
+      "owner": "core_initialize",
+      "schema": "public",
+      "type": "c"
+    },
+    {
+      "acl": null,
+      "base": "-",
+      "default": null,
+      "kind": "type",
+      "labels": null,
+      "name": "capability_app_switches",
+      "notNull": false,
+      "owner": "core_initialize",
+      "schema": "public",
+      "type": "c"
+    },
+    {
+      "acl": null,
+      "base": "-",
+      "default": null,
+      "kind": "type",
+      "labels": null,
       "name": "capability_audit_log",
       "notNull": false,
       "owner": "core_initialize",
@@ -7108,18 +7156,6 @@
       "kind": "type",
       "labels": null,
       "name": "capability_service_settings",
-      "notNull": false,
-      "owner": "core_initialize",
-      "schema": "public",
-      "type": "c"
-    },
-    {
-      "acl": null,
-      "base": "-",
-      "default": null,
-      "kind": "type",
-      "labels": null,
-      "name": "capability_tenant_switches",
       "notNull": false,
       "owner": "core_initialize",
       "schema": "public",
@@ -7983,42 +8019,6 @@
       "default": null,
       "kind": "type",
       "labels": null,
-      "name": "tenant_client_policy",
-      "notNull": false,
-      "owner": "core_initialize",
-      "schema": "public",
-      "type": "c"
-    },
-    {
-      "acl": null,
-      "base": "-",
-      "default": null,
-      "kind": "type",
-      "labels": null,
-      "name": "tenant_notice_outbox",
-      "notNull": false,
-      "owner": "core_initialize",
-      "schema": "public",
-      "type": "c"
-    },
-    {
-      "acl": null,
-      "base": "-",
-      "default": null,
-      "kind": "type",
-      "labels": null,
-      "name": "tenants",
-      "notNull": false,
-      "owner": "core_initialize",
-      "schema": "public",
-      "type": "c"
-    },
-    {
-      "acl": null,
-      "base": "-",
-      "default": null,
-      "kind": "type",
-      "labels": null,
       "name": "thread_participants",
       "notNull": false,
       "owner": "core_initialize",
@@ -8064,6 +8064,14 @@
     {
       "compression": [
         {
+          "attname": "app_id",
+          "hypertable_name": "messages",
+          "orderby_asc": null,
+          "orderby_column_index": null,
+          "orderby_nullsfirst": null,
+          "segmentby_column_index": 1
+        },
+        {
           "attname": "conversation_id",
           "hypertable_name": "messages",
           "orderby_asc": null,
@@ -8086,14 +8094,6 @@
           "orderby_column_index": 2,
           "orderby_nullsfirst": false,
           "segmentby_column_index": null
-        },
-        {
-          "attname": "tenant_id",
-          "hypertable_name": "messages",
-          "orderby_asc": null,
-          "orderby_column_index": null,
-          "orderby_nullsfirst": null,
-          "segmentby_column_index": 1
         }
       ],
       "dimensions": [
@@ -8138,7 +8138,7 @@
       "kind": "column",
       "name": "access_serial",
       "not_null": true,
-      "table": "tenant_client_policy",
+      "table": "app_client_policy",
       "type": "bigint"
     },
     {
@@ -8292,6 +8292,105 @@
       "kind": "column",
       "name": "app_id",
       "not_null": true,
+      "table": "ack_archive_records",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "app_client_policy",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "app_notice_outbox",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "apps",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "capability_app_switches",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "capability_audit_log",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "capability_plugin_resource_calls",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "conversation_participants",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "conversations",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
       "table": "core_audit_outbox",
       "type": "text"
     },
@@ -8303,7 +8402,557 @@
       "kind": "column",
       "name": "app_id",
       "not_null": true,
+      "table": "events",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": false,
+      "table": "hook_configs",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "hook_executions",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "marked_messages",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "media_assets",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "media_read_grants",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "media_references",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "message_edit_history",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "message_export_tasks",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "message_idempotency_ledger",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "message_idempotency_ledger_p00",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "message_idempotency_ledger_p01",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "message_idempotency_ledger_p02",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "message_idempotency_ledger_p03",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "message_idempotency_ledger_p04",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "message_idempotency_ledger_p05",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "message_idempotency_ledger_p06",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "message_idempotency_ledger_p07",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "message_idempotency_ledger_p08",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "message_idempotency_ledger_p09",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "message_idempotency_ledger_p10",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "message_idempotency_ledger_p11",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "message_idempotency_ledger_p12",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "message_idempotency_ledger_p13",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "message_idempotency_ledger_p14",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "message_idempotency_ledger_p15",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "message_idempotency_ledger_p16",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "message_idempotency_ledger_p17",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "message_idempotency_ledger_p18",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "message_idempotency_ledger_p19",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "message_idempotency_ledger_p20",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "message_idempotency_ledger_p21",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "message_idempotency_ledger_p22",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "message_idempotency_ledger_p23",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "message_idempotency_ledger_p24",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "message_idempotency_ledger_p25",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "message_idempotency_ledger_p26",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "message_idempotency_ledger_p27",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "message_idempotency_ledger_p28",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "message_idempotency_ledger_p29",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "message_idempotency_ledger_p30",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "message_idempotency_ledger_p31",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "message_operation_history",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "message_plugin_states",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "message_reactions",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "message_read_records",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "message_visibility",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "message_write_ledger",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "messages",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
       "table": "online_kick_commands",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "pinned_messages",
       "type": "text"
     },
     {
@@ -8337,6 +8986,72 @@
       "name": "app_id",
       "not_null": true,
       "table": "plugin_dev_apps",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "plugin_entity_bindings",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "plugin_entity_lifecycle_outbox",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "thread_participants",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "threads",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "user_notification_settings",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "app_id",
+      "not_null": true,
+      "table": "user_sync_cursor",
       "type": "text"
     },
     {
@@ -8402,6 +9117,17 @@
       "kind": "column",
       "name": "attempts",
       "not_null": true,
+      "table": "app_notice_outbox",
+      "type": "integer"
+    },
+    {
+      "collation": null,
+      "default": "0",
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "attempts",
+      "not_null": true,
       "table": "core_audit_outbox",
       "type": "integer"
     },
@@ -8425,17 +9151,6 @@
       "name": "attempts",
       "not_null": true,
       "table": "plugin_entity_lifecycle_outbox",
-      "type": "integer"
-    },
-    {
-      "collation": null,
-      "default": "0",
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "attempts",
-      "not_null": true,
-      "table": "tenant_notice_outbox",
       "type": "integer"
     },
     {
@@ -8490,7 +9205,7 @@
       "kind": "column",
       "name": "build_policies",
       "not_null": true,
-      "table": "tenant_client_policy",
+      "table": "app_client_policy",
       "type": "jsonb"
     },
     {
@@ -8621,8 +9336,8 @@
       "identity": "",
       "kind": "column",
       "name": "capability_id",
-      "not_null": false,
-      "table": "capability_audit_log",
+      "not_null": true,
+      "table": "capability_app_switches",
       "type": "text"
     },
     {
@@ -8632,8 +9347,8 @@
       "identity": "",
       "kind": "column",
       "name": "capability_id",
-      "not_null": true,
-      "table": "capability_tenant_switches",
+      "not_null": false,
+      "table": "capability_audit_log",
       "type": "text"
     },
     {
@@ -9128,7 +9843,7 @@
       "kind": "column",
       "name": "config",
       "not_null": false,
-      "table": "tenants",
+      "table": "apps",
       "type": "jsonb"
     },
     {
@@ -10150,6 +10865,28 @@
       "identity": "",
       "kind": "column",
       "name": "created_at",
+      "not_null": true,
+      "table": "app_notice_outbox",
+      "type": "timestamp with time zone"
+    },
+    {
+      "collation": null,
+      "default": "CURRENT_TIMESTAMP",
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "created_at",
+      "not_null": false,
+      "table": "apps",
+      "type": "timestamp with time zone"
+    },
+    {
+      "collation": null,
+      "default": "CURRENT_TIMESTAMP",
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "created_at",
       "not_null": false,
       "table": "conversation_participants",
       "type": "timestamp with time zone"
@@ -10635,28 +11372,6 @@
       "kind": "column",
       "name": "created_at",
       "not_null": true,
-      "table": "tenant_notice_outbox",
-      "type": "timestamp with time zone"
-    },
-    {
-      "collation": null,
-      "default": "CURRENT_TIMESTAMP",
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "created_at",
-      "not_null": false,
-      "table": "tenants",
-      "type": "timestamp with time zone"
-    },
-    {
-      "collation": null,
-      "default": "CURRENT_TIMESTAMP",
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "created_at",
-      "not_null": true,
       "table": "threads",
       "type": "timestamp with time zone"
     },
@@ -10756,6 +11471,17 @@
       "kind": "column",
       "name": "description",
       "not_null": false,
+      "table": "apps",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "description",
+      "not_null": false,
       "table": "conversations",
       "type": "text"
     },
@@ -10768,17 +11494,6 @@
       "name": "description",
       "not_null": false,
       "table": "hook_configs",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "description",
-      "not_null": false,
-      "table": "tenants",
       "type": "text"
     },
     {
@@ -11295,7 +12010,7 @@
       "kind": "column",
       "name": "enabled",
       "not_null": true,
-      "table": "capability_tenant_switches",
+      "table": "capability_app_switches",
       "type": "boolean"
     },
     {
@@ -12142,6 +12857,17 @@
       "kind": "column",
       "name": "last_error",
       "not_null": false,
+      "table": "app_notice_outbox",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "last_error",
+      "not_null": false,
       "table": "message_write_ledger",
       "type": "text"
     },
@@ -12165,17 +12891,6 @@
       "name": "last_error",
       "not_null": false,
       "table": "plugin_entity_lifecycle_outbox",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "last_error",
-      "not_null": false,
-      "table": "tenant_notice_outbox",
       "type": "text"
     },
     {
@@ -12692,7 +13407,7 @@
       "kind": "column",
       "name": "name",
       "not_null": true,
-      "table": "hook_configs",
+      "table": "apps",
       "type": "text"
     },
     {
@@ -12703,7 +13418,7 @@
       "kind": "column",
       "name": "name",
       "not_null": true,
-      "table": "tenants",
+      "table": "hook_configs",
       "type": "text"
     },
     {
@@ -12758,7 +13473,7 @@
       "kind": "column",
       "name": "next_attempt_at",
       "not_null": true,
-      "table": "plugin_entity_lifecycle_outbox",
+      "table": "app_notice_outbox",
       "type": "timestamp with time zone"
     },
     {
@@ -12769,7 +13484,7 @@
       "kind": "column",
       "name": "next_attempt_at",
       "not_null": true,
-      "table": "tenant_notice_outbox",
+      "table": "plugin_entity_lifecycle_outbox",
       "type": "timestamp with time zone"
     },
     {
@@ -12892,17 +13607,6 @@
       "not_null": true,
       "table": "message_operation_history",
       "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": "''::character varying",
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "organization_id",
-      "not_null": true,
-      "table": "plugin_app_states",
-      "type": "character varying(128)"
     },
     {
       "collation": null,
@@ -13258,6 +13962,17 @@
     },
     {
       "collation": null,
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "projected_at",
+      "not_null": false,
+      "table": "apps",
+      "type": "timestamp with time zone"
+    },
+    {
+      "collation": null,
       "default": "now()",
       "generated": "",
       "identity": "",
@@ -13265,17 +13980,6 @@
       "name": "projected_at",
       "not_null": true,
       "table": "credential_projection_versions",
-      "type": "timestamp with time zone"
-    },
-    {
-      "collation": null,
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "projected_at",
-      "not_null": false,
-      "table": "tenants",
       "type": "timestamp with time zone"
     },
     {
@@ -13396,7 +14100,7 @@
       "kind": "column",
       "name": "quota",
       "not_null": false,
-      "table": "tenants",
+      "table": "apps",
       "type": "jsonb"
     },
     {
@@ -13495,7 +14199,7 @@
       "kind": "column",
       "name": "release_generation",
       "not_null": true,
-      "table": "tenant_client_policy",
+      "table": "app_client_policy",
       "type": "bigint"
     },
     {
@@ -14903,6 +15607,17 @@
       "kind": "column",
       "name": "status",
       "not_null": true,
+      "table": "apps",
+      "type": "text"
+    },
+    {
+      "collation": "default",
+      "default": "'active'::text",
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "status",
+      "not_null": true,
       "table": "media_assets",
       "type": "text"
     },
@@ -14926,17 +15641,6 @@
       "name": "status",
       "not_null": true,
       "table": "plugin_entity_lifecycle_outbox",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": "'active'::text",
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "status",
-      "not_null": true,
-      "table": "tenants",
       "type": "text"
     },
     {
@@ -15029,718 +15733,14 @@
     },
     {
       "collation": "default",
-      "default": null,
+      "default": "''::character varying",
       "generated": "",
       "identity": "",
       "kind": "column",
       "name": "tenant_id",
       "not_null": true,
-      "table": "ack_archive_records",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "capability_audit_log",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "capability_plugin_resource_calls",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "capability_tenant_switches",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "conversation_participants",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "conversations",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "events",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": false,
-      "table": "hook_configs",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "hook_executions",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "marked_messages",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "media_assets",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "media_read_grants",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "media_references",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "message_edit_history",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "message_export_tasks",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "message_idempotency_ledger",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "message_idempotency_ledger_p00",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "message_idempotency_ledger_p01",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "message_idempotency_ledger_p02",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "message_idempotency_ledger_p03",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "message_idempotency_ledger_p04",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "message_idempotency_ledger_p05",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "message_idempotency_ledger_p06",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "message_idempotency_ledger_p07",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "message_idempotency_ledger_p08",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "message_idempotency_ledger_p09",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "message_idempotency_ledger_p10",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "message_idempotency_ledger_p11",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "message_idempotency_ledger_p12",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "message_idempotency_ledger_p13",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "message_idempotency_ledger_p14",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "message_idempotency_ledger_p15",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "message_idempotency_ledger_p16",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "message_idempotency_ledger_p17",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "message_idempotency_ledger_p18",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "message_idempotency_ledger_p19",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "message_idempotency_ledger_p20",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "message_idempotency_ledger_p21",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "message_idempotency_ledger_p22",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "message_idempotency_ledger_p23",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "message_idempotency_ledger_p24",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "message_idempotency_ledger_p25",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "message_idempotency_ledger_p26",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "message_idempotency_ledger_p27",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "message_idempotency_ledger_p28",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "message_idempotency_ledger_p29",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "message_idempotency_ledger_p30",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "message_idempotency_ledger_p31",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "message_operation_history",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "message_plugin_states",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "message_reactions",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "message_read_records",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "message_visibility",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "message_write_ledger",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "messages",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "pinned_messages",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "plugin_entity_bindings",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "plugin_entity_lifecycle_outbox",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "tenant_client_policy",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "tenant_notice_outbox",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "tenants",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "thread_participants",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "threads",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "user_notification_settings",
-      "type": "text"
-    },
-    {
-      "collation": "default",
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "tenant_id",
-      "not_null": true,
-      "table": "user_sync_cursor",
-      "type": "text"
+      "table": "plugin_app_states",
+      "type": "character varying(128)"
     },
     {
       "collation": "default",
@@ -15849,7 +15849,7 @@
       "kind": "column",
       "name": "topic",
       "not_null": true,
-      "table": "tenant_notice_outbox",
+      "table": "app_notice_outbox",
       "type": "text"
     },
     {
@@ -15986,13 +15986,24 @@
     },
     {
       "collation": null,
-      "default": "CURRENT_TIMESTAMP",
+      "default": "now()",
       "generated": "",
       "identity": "",
       "kind": "column",
       "name": "updated_at",
       "not_null": true,
-      "table": "capability_service_settings",
+      "table": "app_client_policy",
+      "type": "timestamp with time zone"
+    },
+    {
+      "collation": null,
+      "default": "CURRENT_TIMESTAMP",
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "updated_at",
+      "not_null": false,
+      "table": "apps",
       "type": "timestamp with time zone"
     },
     {
@@ -16003,7 +16014,18 @@
       "kind": "column",
       "name": "updated_at",
       "not_null": true,
-      "table": "capability_tenant_switches",
+      "table": "capability_app_switches",
+      "type": "timestamp with time zone"
+    },
+    {
+      "collation": null,
+      "default": "CURRENT_TIMESTAMP",
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "updated_at",
+      "not_null": true,
+      "table": "capability_service_settings",
       "type": "timestamp with time zone"
     },
     {
@@ -16081,28 +16103,6 @@
       "name": "updated_at",
       "not_null": true,
       "table": "plugin_entity_lifecycle_outbox",
-      "type": "timestamp with time zone"
-    },
-    {
-      "collation": null,
-      "default": "now()",
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "updated_at",
-      "not_null": true,
-      "table": "tenant_client_policy",
-      "type": "timestamp with time zone"
-    },
-    {
-      "collation": null,
-      "default": "CURRENT_TIMESTAMP",
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "updated_at",
-      "not_null": false,
-      "table": "tenants",
       "type": "timestamp with time zone"
     },
     {
@@ -16311,6 +16311,39 @@
       "kind": "column",
       "name": "version",
       "not_null": true,
+      "table": "app_client_policy",
+      "type": "bigint"
+    },
+    {
+      "collation": null,
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "version",
+      "not_null": true,
+      "table": "app_notice_outbox",
+      "type": "bigint"
+    },
+    {
+      "collation": null,
+      "default": "0",
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "version",
+      "not_null": true,
+      "table": "apps",
+      "type": "bigint"
+    },
+    {
+      "collation": null,
+      "default": null,
+      "generated": "",
+      "identity": "",
+      "kind": "column",
+      "name": "version",
+      "not_null": true,
       "table": "credential_projection_versions",
       "type": "bigint"
     },
@@ -16345,39 +16378,6 @@
       "name": "version",
       "not_null": true,
       "table": "plugin_authorization_snapshots",
-      "type": "bigint"
-    },
-    {
-      "collation": null,
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "version",
-      "not_null": true,
-      "table": "tenant_client_policy",
-      "type": "bigint"
-    },
-    {
-      "collation": null,
-      "default": null,
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "version",
-      "not_null": true,
-      "table": "tenant_notice_outbox",
-      "type": "bigint"
-    },
-    {
-      "collation": null,
-      "default": "0",
-      "generated": "",
-      "identity": "",
-      "kind": "column",
-      "name": "version",
-      "not_null": true,
-      "table": "tenants",
       "type": "bigint"
     },
     {
@@ -16481,7 +16481,7 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "PRIMARY KEY (tenant_id, id)",
+      "definition": "PRIMARY KEY (app_id, id)",
       "kind": "constraint",
       "name": "ack_archive_records_pkey",
       "table": "ack_archive_records",
@@ -16511,6 +16511,156 @@
     {
       "deferrable": false,
       "deferred": false,
+      "definition": "CHECK ((access_serial >= 0))",
+      "kind": "constraint",
+      "name": "app_client_policy_access_serial_check",
+      "table": "app_client_policy",
+      "type": "c",
+      "validated": true
+    },
+    {
+      "deferrable": false,
+      "deferred": false,
+      "definition": "CHECK ((app_id ~ '^[0-9A-Za-z_-]{1,32}$'::text))",
+      "kind": "constraint",
+      "name": "app_client_policy_app_id_check",
+      "table": "app_client_policy",
+      "type": "c",
+      "validated": true
+    },
+    {
+      "deferrable": false,
+      "deferred": false,
+      "definition": "CHECK (((jsonb_typeof(build_policies) = 'object'::text) AND (octet_length((build_policies)::text) <= 262144)))",
+      "kind": "constraint",
+      "name": "app_client_policy_build_policies_check",
+      "table": "app_client_policy",
+      "type": "c",
+      "validated": true
+    },
+    {
+      "deferrable": false,
+      "deferred": false,
+      "definition": "PRIMARY KEY (app_id)",
+      "kind": "constraint",
+      "name": "app_client_policy_pkey",
+      "table": "app_client_policy",
+      "type": "p",
+      "validated": true
+    },
+    {
+      "deferrable": false,
+      "deferred": false,
+      "definition": "CHECK ((release_generation >= 0))",
+      "kind": "constraint",
+      "name": "app_client_policy_release_generation_check",
+      "table": "app_client_policy",
+      "type": "c",
+      "validated": true
+    },
+    {
+      "deferrable": false,
+      "deferred": false,
+      "definition": "CHECK ((version > 0))",
+      "kind": "constraint",
+      "name": "app_client_policy_version_check",
+      "table": "app_client_policy",
+      "type": "c",
+      "validated": true
+    },
+    {
+      "deferrable": false,
+      "deferred": false,
+      "definition": "CHECK ((app_id ~ '^[0-9A-Za-z_-]{1,32}$'::text))",
+      "kind": "constraint",
+      "name": "app_notice_outbox_app_id_check",
+      "table": "app_notice_outbox",
+      "type": "c",
+      "validated": true
+    },
+    {
+      "deferrable": false,
+      "deferred": false,
+      "definition": "CHECK ((attempts >= 0))",
+      "kind": "constraint",
+      "name": "app_notice_outbox_attempts_check",
+      "table": "app_notice_outbox",
+      "type": "c",
+      "validated": true
+    },
+    {
+      "deferrable": false,
+      "deferred": false,
+      "definition": "CHECK (((last_error IS NULL) OR (char_length(last_error) <= 512)))",
+      "kind": "constraint",
+      "name": "app_notice_outbox_last_error_check",
+      "table": "app_notice_outbox",
+      "type": "c",
+      "validated": true
+    },
+    {
+      "deferrable": false,
+      "deferred": false,
+      "definition": "PRIMARY KEY (app_id, topic)",
+      "kind": "constraint",
+      "name": "app_notice_outbox_pkey",
+      "table": "app_notice_outbox",
+      "type": "p",
+      "validated": true
+    },
+    {
+      "deferrable": false,
+      "deferred": false,
+      "definition": "CHECK ((topic = ANY (ARRAY['flare.access'::text, 'flare.release'::text])))",
+      "kind": "constraint",
+      "name": "app_notice_outbox_topic_check",
+      "table": "app_notice_outbox",
+      "type": "c",
+      "validated": true
+    },
+    {
+      "deferrable": false,
+      "deferred": false,
+      "definition": "CHECK ((version > 0))",
+      "kind": "constraint",
+      "name": "app_notice_outbox_version_check",
+      "table": "app_notice_outbox",
+      "type": "c",
+      "validated": true
+    },
+    {
+      "deferrable": false,
+      "deferred": false,
+      "definition": "PRIMARY KEY (app_id)",
+      "kind": "constraint",
+      "name": "apps_pkey",
+      "table": "apps",
+      "type": "p",
+      "validated": true
+    },
+    {
+      "deferrable": false,
+      "deferred": false,
+      "definition": "CHECK ((status = ANY (ARRAY['active'::text, 'suspended'::text, 'deleting'::text])))",
+      "kind": "constraint",
+      "name": "apps_status_check",
+      "table": "apps",
+      "type": "c",
+      "validated": true
+    },
+    {
+      "deferrable": false,
+      "deferred": false,
+      "definition": "PRIMARY KEY (app_id, capability_id)",
+      "kind": "constraint",
+      "name": "capability_app_switches_pkey",
+      "table": "capability_app_switches",
+      "type": "p",
+      "validated": true
+    },
+    {
+      "deferrable": false,
+      "deferred": false,
       "definition": "PRIMARY KEY (id)",
       "kind": "constraint",
       "name": "capability_audit_log_pkey",
@@ -16524,6 +16674,16 @@
       "definition": "CHECK (((char_length(actor_id) >= 1) AND (char_length(actor_id) <= 192)))",
       "kind": "constraint",
       "name": "capability_plugin_resource_calls_actor_id_check",
+      "table": "capability_plugin_resource_calls",
+      "type": "c",
+      "validated": true
+    },
+    {
+      "deferrable": false,
+      "deferred": false,
+      "definition": "CHECK ((app_id ~ '^[0-9A-Za-z_-]{1,32}$'::text))",
+      "kind": "constraint",
+      "name": "capability_plugin_resource_calls_app_id_check",
       "table": "capability_plugin_resource_calls",
       "type": "c",
       "validated": true
@@ -16551,7 +16711,7 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "PRIMARY KEY (tenant_id, plugin_id, actor_id, request_id)",
+      "definition": "PRIMARY KEY (app_id, plugin_id, actor_id, request_id)",
       "kind": "constraint",
       "name": "capability_plugin_resource_calls_pkey",
       "table": "capability_plugin_resource_calls",
@@ -16581,16 +16741,6 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "CHECK ((tenant_id ~ '^[0-9A-Za-z_-]{1,32}$'::text))",
-      "kind": "constraint",
-      "name": "capability_plugin_resource_calls_tenant_id_check",
-      "table": "capability_plugin_resource_calls",
-      "type": "c",
-      "validated": true
-    },
-    {
-      "deferrable": false,
-      "deferred": false,
       "definition": "CHECK ((id = 1))",
       "kind": "constraint",
       "name": "capability_service_settings_id_check",
@@ -16611,17 +16761,17 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "PRIMARY KEY (tenant_id, capability_id)",
+      "definition": "FOREIGN KEY (app_id, conversation_id) REFERENCES conversations(app_id, conversation_id) ON DELETE CASCADE",
       "kind": "constraint",
-      "name": "capability_tenant_switches_pkey",
-      "table": "capability_tenant_switches",
-      "type": "p",
+      "name": "conversation_participants_app_id_conversation_id_fkey",
+      "table": "conversation_participants",
+      "type": "f",
       "validated": true
     },
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "PRIMARY KEY (tenant_id, conversation_id, user_id)",
+      "definition": "PRIMARY KEY (app_id, conversation_id, user_id)",
       "kind": "constraint",
       "name": "conversation_participants_pkey",
       "table": "conversation_participants",
@@ -16631,17 +16781,7 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "FOREIGN KEY (tenant_id, conversation_id) REFERENCES conversations(tenant_id, conversation_id) ON DELETE CASCADE",
-      "kind": "constraint",
-      "name": "conversation_participants_tenant_id_conversation_id_fkey",
-      "table": "conversation_participants",
-      "type": "f",
-      "validated": true
-    },
-    {
-      "deferrable": false,
-      "deferred": false,
-      "definition": "PRIMARY KEY (tenant_id, conversation_id)",
+      "definition": "PRIMARY KEY (app_id, conversation_id)",
       "kind": "constraint",
       "name": "conversations_pkey",
       "table": "conversations",
@@ -16791,7 +16931,7 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "PRIMARY KEY (tenant_id, conversation_id, seq)",
+      "definition": "PRIMARY KEY (app_id, conversation_id, seq)",
       "kind": "constraint",
       "name": "events_pkey",
       "table": "events",
@@ -16821,6 +16961,16 @@
     {
       "deferrable": false,
       "deferred": false,
+      "definition": "UNIQUE (app_id, hook_type, name)",
+      "kind": "constraint",
+      "name": "hook_configs_app_id_hook_type_name_key",
+      "table": "hook_configs",
+      "type": "u",
+      "validated": true
+    },
+    {
+      "deferrable": false,
+      "deferred": false,
       "definition": "UNIQUE (hook_id)",
       "kind": "constraint",
       "name": "hook_configs_hook_id_key",
@@ -16836,16 +16986,6 @@
       "name": "hook_configs_pkey",
       "table": "hook_configs",
       "type": "p",
-      "validated": true
-    },
-    {
-      "deferrable": false,
-      "deferred": false,
-      "definition": "UNIQUE (tenant_id, hook_type, name)",
-      "kind": "constraint",
-      "name": "hook_configs_tenant_id_hook_type_name_key",
-      "table": "hook_configs",
-      "type": "u",
       "validated": true
     },
     {
@@ -16881,6 +17021,16 @@
     {
       "deferrable": false,
       "deferred": false,
+      "definition": "UNIQUE (app_id, message_id, user_id, mark_type)",
+      "kind": "constraint",
+      "name": "marked_messages_app_id_message_id_user_id_mark_type_key",
+      "table": "marked_messages",
+      "type": "u",
+      "validated": true
+    },
+    {
+      "deferrable": false,
+      "deferred": false,
       "definition": "PRIMARY KEY (id)",
       "kind": "constraint",
       "name": "marked_messages_pkey",
@@ -16891,17 +17041,7 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "UNIQUE (tenant_id, message_id, user_id, mark_type)",
-      "kind": "constraint",
-      "name": "marked_messages_tenant_id_message_id_user_id_mark_type_key",
-      "table": "marked_messages",
-      "type": "u",
-      "validated": true
-    },
-    {
-      "deferrable": false,
-      "deferred": false,
-      "definition": "CHECK (((owner_kind <> 'application'::text) OR ((owner_id IS NOT NULL) AND (owner_id = tenant_id))))",
+      "definition": "CHECK (((owner_kind <> 'application'::text) OR ((owner_id IS NOT NULL) AND (owner_id = app_id))))",
       "kind": "constraint",
       "name": "media_assets_application_owner",
       "table": "media_assets",
@@ -16921,7 +17061,7 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "PRIMARY KEY (tenant_id, file_id)",
+      "definition": "PRIMARY KEY (app_id, file_id)",
       "kind": "constraint",
       "name": "media_assets_pkey",
       "table": "media_assets",
@@ -16941,21 +17081,21 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "PRIMARY KEY (tenant_id, file_id, user_id)",
+      "definition": "FOREIGN KEY (app_id, file_id) REFERENCES media_assets(app_id, file_id) ON DELETE CASCADE",
       "kind": "constraint",
-      "name": "media_read_grants_pkey",
+      "name": "media_read_grants_app_id_file_id_fkey",
       "table": "media_read_grants",
-      "type": "p",
+      "type": "f",
       "validated": true
     },
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "FOREIGN KEY (tenant_id, file_id) REFERENCES media_assets(tenant_id, file_id) ON DELETE CASCADE",
+      "definition": "PRIMARY KEY (app_id, file_id, user_id)",
       "kind": "constraint",
-      "name": "media_read_grants_tenant_id_file_id_fkey",
+      "name": "media_read_grants_pkey",
       "table": "media_read_grants",
-      "type": "f",
+      "type": "p",
       "validated": true
     },
     {
@@ -16971,7 +17111,17 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "PRIMARY KEY (tenant_id, reference_id)",
+      "definition": "FOREIGN KEY (app_id, file_id) REFERENCES media_assets(app_id, file_id) ON DELETE CASCADE",
+      "kind": "constraint",
+      "name": "media_references_app_id_file_id_fkey",
+      "table": "media_references",
+      "type": "f",
+      "validated": true
+    },
+    {
+      "deferrable": false,
+      "deferred": false,
+      "definition": "PRIMARY KEY (app_id, reference_id)",
       "kind": "constraint",
       "name": "media_references_pkey",
       "table": "media_references",
@@ -16981,11 +17131,11 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "FOREIGN KEY (tenant_id, file_id) REFERENCES media_assets(tenant_id, file_id) ON DELETE CASCADE",
+      "definition": "UNIQUE (app_id, message_id, edit_version)",
       "kind": "constraint",
-      "name": "media_references_tenant_id_file_id_fkey",
-      "table": "media_references",
-      "type": "f",
+      "name": "message_edit_history_app_id_message_id_edit_version_key",
+      "table": "message_edit_history",
+      "type": "u",
       "validated": true
     },
     {
@@ -17001,17 +17151,7 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "UNIQUE (tenant_id, message_id, edit_version)",
-      "kind": "constraint",
-      "name": "message_edit_history_tenant_id_message_id_edit_version_key",
-      "table": "message_edit_history",
-      "type": "u",
-      "validated": true
-    },
-    {
-      "deferrable": false,
-      "deferred": false,
-      "definition": "PRIMARY KEY (tenant_id, task_id)",
+      "definition": "PRIMARY KEY (app_id, task_id)",
       "kind": "constraint",
       "name": "message_export_tasks_pkey",
       "table": "message_export_tasks",
@@ -17021,7 +17161,7 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "PRIMARY KEY (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "PRIMARY KEY (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "constraint",
       "name": "message_idempotency_ledger_p00_pkey",
       "table": "message_idempotency_ledger_p00",
@@ -17031,7 +17171,7 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "PRIMARY KEY (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "PRIMARY KEY (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "constraint",
       "name": "message_idempotency_ledger_p01_pkey",
       "table": "message_idempotency_ledger_p01",
@@ -17041,7 +17181,7 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "PRIMARY KEY (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "PRIMARY KEY (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "constraint",
       "name": "message_idempotency_ledger_p02_pkey",
       "table": "message_idempotency_ledger_p02",
@@ -17051,7 +17191,7 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "PRIMARY KEY (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "PRIMARY KEY (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "constraint",
       "name": "message_idempotency_ledger_p03_pkey",
       "table": "message_idempotency_ledger_p03",
@@ -17061,7 +17201,7 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "PRIMARY KEY (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "PRIMARY KEY (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "constraint",
       "name": "message_idempotency_ledger_p04_pkey",
       "table": "message_idempotency_ledger_p04",
@@ -17071,7 +17211,7 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "PRIMARY KEY (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "PRIMARY KEY (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "constraint",
       "name": "message_idempotency_ledger_p05_pkey",
       "table": "message_idempotency_ledger_p05",
@@ -17081,7 +17221,7 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "PRIMARY KEY (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "PRIMARY KEY (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "constraint",
       "name": "message_idempotency_ledger_p06_pkey",
       "table": "message_idempotency_ledger_p06",
@@ -17091,7 +17231,7 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "PRIMARY KEY (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "PRIMARY KEY (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "constraint",
       "name": "message_idempotency_ledger_p07_pkey",
       "table": "message_idempotency_ledger_p07",
@@ -17101,7 +17241,7 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "PRIMARY KEY (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "PRIMARY KEY (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "constraint",
       "name": "message_idempotency_ledger_p08_pkey",
       "table": "message_idempotency_ledger_p08",
@@ -17111,7 +17251,7 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "PRIMARY KEY (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "PRIMARY KEY (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "constraint",
       "name": "message_idempotency_ledger_p09_pkey",
       "table": "message_idempotency_ledger_p09",
@@ -17121,7 +17261,7 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "PRIMARY KEY (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "PRIMARY KEY (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "constraint",
       "name": "message_idempotency_ledger_p10_pkey",
       "table": "message_idempotency_ledger_p10",
@@ -17131,7 +17271,7 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "PRIMARY KEY (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "PRIMARY KEY (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "constraint",
       "name": "message_idempotency_ledger_p11_pkey",
       "table": "message_idempotency_ledger_p11",
@@ -17141,7 +17281,7 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "PRIMARY KEY (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "PRIMARY KEY (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "constraint",
       "name": "message_idempotency_ledger_p12_pkey",
       "table": "message_idempotency_ledger_p12",
@@ -17151,7 +17291,7 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "PRIMARY KEY (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "PRIMARY KEY (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "constraint",
       "name": "message_idempotency_ledger_p13_pkey",
       "table": "message_idempotency_ledger_p13",
@@ -17161,7 +17301,7 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "PRIMARY KEY (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "PRIMARY KEY (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "constraint",
       "name": "message_idempotency_ledger_p14_pkey",
       "table": "message_idempotency_ledger_p14",
@@ -17171,7 +17311,7 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "PRIMARY KEY (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "PRIMARY KEY (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "constraint",
       "name": "message_idempotency_ledger_p15_pkey",
       "table": "message_idempotency_ledger_p15",
@@ -17181,7 +17321,7 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "PRIMARY KEY (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "PRIMARY KEY (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "constraint",
       "name": "message_idempotency_ledger_p16_pkey",
       "table": "message_idempotency_ledger_p16",
@@ -17191,7 +17331,7 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "PRIMARY KEY (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "PRIMARY KEY (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "constraint",
       "name": "message_idempotency_ledger_p17_pkey",
       "table": "message_idempotency_ledger_p17",
@@ -17201,7 +17341,7 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "PRIMARY KEY (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "PRIMARY KEY (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "constraint",
       "name": "message_idempotency_ledger_p18_pkey",
       "table": "message_idempotency_ledger_p18",
@@ -17211,7 +17351,7 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "PRIMARY KEY (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "PRIMARY KEY (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "constraint",
       "name": "message_idempotency_ledger_p19_pkey",
       "table": "message_idempotency_ledger_p19",
@@ -17221,7 +17361,7 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "PRIMARY KEY (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "PRIMARY KEY (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "constraint",
       "name": "message_idempotency_ledger_p20_pkey",
       "table": "message_idempotency_ledger_p20",
@@ -17231,7 +17371,7 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "PRIMARY KEY (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "PRIMARY KEY (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "constraint",
       "name": "message_idempotency_ledger_p21_pkey",
       "table": "message_idempotency_ledger_p21",
@@ -17241,7 +17381,7 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "PRIMARY KEY (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "PRIMARY KEY (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "constraint",
       "name": "message_idempotency_ledger_p22_pkey",
       "table": "message_idempotency_ledger_p22",
@@ -17251,7 +17391,7 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "PRIMARY KEY (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "PRIMARY KEY (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "constraint",
       "name": "message_idempotency_ledger_p23_pkey",
       "table": "message_idempotency_ledger_p23",
@@ -17261,7 +17401,7 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "PRIMARY KEY (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "PRIMARY KEY (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "constraint",
       "name": "message_idempotency_ledger_p24_pkey",
       "table": "message_idempotency_ledger_p24",
@@ -17271,7 +17411,7 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "PRIMARY KEY (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "PRIMARY KEY (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "constraint",
       "name": "message_idempotency_ledger_p25_pkey",
       "table": "message_idempotency_ledger_p25",
@@ -17281,7 +17421,7 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "PRIMARY KEY (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "PRIMARY KEY (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "constraint",
       "name": "message_idempotency_ledger_p26_pkey",
       "table": "message_idempotency_ledger_p26",
@@ -17291,7 +17431,7 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "PRIMARY KEY (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "PRIMARY KEY (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "constraint",
       "name": "message_idempotency_ledger_p27_pkey",
       "table": "message_idempotency_ledger_p27",
@@ -17301,7 +17441,7 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "PRIMARY KEY (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "PRIMARY KEY (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "constraint",
       "name": "message_idempotency_ledger_p28_pkey",
       "table": "message_idempotency_ledger_p28",
@@ -17311,7 +17451,7 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "PRIMARY KEY (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "PRIMARY KEY (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "constraint",
       "name": "message_idempotency_ledger_p29_pkey",
       "table": "message_idempotency_ledger_p29",
@@ -17321,7 +17461,7 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "PRIMARY KEY (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "PRIMARY KEY (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "constraint",
       "name": "message_idempotency_ledger_p30_pkey",
       "table": "message_idempotency_ledger_p30",
@@ -17331,7 +17471,7 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "PRIMARY KEY (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "PRIMARY KEY (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "constraint",
       "name": "message_idempotency_ledger_p31_pkey",
       "table": "message_idempotency_ledger_p31",
@@ -17341,7 +17481,7 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "PRIMARY KEY (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "PRIMARY KEY (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "constraint",
       "name": "message_idempotency_ledger_pkey",
       "table": "message_idempotency_ledger",
@@ -17361,7 +17501,7 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "PRIMARY KEY (tenant_id, server_msg_id)",
+      "definition": "PRIMARY KEY (app_id, server_msg_id)",
       "kind": "constraint",
       "name": "message_plugin_states_pkey",
       "table": "message_plugin_states",
@@ -17391,6 +17531,16 @@
     {
       "deferrable": false,
       "deferred": false,
+      "definition": "UNIQUE (app_id, message_id, emoji)",
+      "kind": "constraint",
+      "name": "message_reactions_app_id_message_id_emoji_key",
+      "table": "message_reactions",
+      "type": "u",
+      "validated": true
+    },
+    {
+      "deferrable": false,
+      "deferred": false,
       "definition": "PRIMARY KEY (id)",
       "kind": "constraint",
       "name": "message_reactions_pkey",
@@ -17401,10 +17551,10 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "UNIQUE (tenant_id, message_id, emoji)",
+      "definition": "UNIQUE (app_id, message_id, user_id)",
       "kind": "constraint",
-      "name": "message_reactions_tenant_id_message_id_emoji_key",
-      "table": "message_reactions",
+      "name": "message_read_records_app_id_message_id_user_id_key",
+      "table": "message_read_records",
       "type": "u",
       "validated": true
     },
@@ -17421,10 +17571,10 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "UNIQUE (tenant_id, message_id, user_id)",
+      "definition": "UNIQUE (app_id, message_id, user_id, scope)",
       "kind": "constraint",
-      "name": "message_read_records_tenant_id_message_id_user_id_key",
-      "table": "message_read_records",
+      "name": "message_visibility_app_id_message_id_user_id_scope_key",
+      "table": "message_visibility",
       "type": "u",
       "validated": true
     },
@@ -17451,17 +17601,7 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "UNIQUE (tenant_id, message_id, user_id, scope)",
-      "kind": "constraint",
-      "name": "message_visibility_tenant_id_message_id_user_id_scope_key",
-      "table": "message_visibility",
-      "type": "u",
-      "validated": true
-    },
-    {
-      "deferrable": false,
-      "deferred": false,
-      "definition": "PRIMARY KEY (tenant_id, server_id)",
+      "definition": "PRIMARY KEY (app_id, server_id)",
       "kind": "constraint",
       "name": "message_write_ledger_pkey",
       "table": "message_write_ledger",
@@ -17501,21 +17641,21 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "PRIMARY KEY (id)",
+      "definition": "UNIQUE (app_id, conversation_id, message_id, scope, owner_user_id)",
       "kind": "constraint",
-      "name": "pinned_messages_pkey",
+      "name": "pinned_messages_app_id_conversation_id_message_id_scope_own_key",
       "table": "pinned_messages",
-      "type": "p",
+      "type": "u",
       "validated": true
     },
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "UNIQUE (tenant_id, conversation_id, message_id, scope, owner_user_id)",
+      "definition": "PRIMARY KEY (id)",
       "kind": "constraint",
-      "name": "pinned_messages_tenant_id_conversation_id_message_id_scope__key",
+      "name": "pinned_messages_pkey",
       "table": "pinned_messages",
-      "type": "u",
+      "type": "p",
       "validated": true
     },
     {
@@ -17661,7 +17801,7 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "CHECK (((snapshot ->> 'tenantId'::text) = app_id))",
+      "definition": "CHECK (((snapshot ->> 'appId'::text) = app_id))",
       "kind": "constraint",
       "name": "plugin_authorization_snapshots_check",
       "table": "plugin_authorization_snapshots",
@@ -17791,6 +17931,16 @@
     {
       "deferrable": false,
       "deferred": false,
+      "definition": "CHECK ((((char_length(app_id) >= 1) AND (char_length(app_id) <= 256)) AND (app_id <> '*'::text)))",
+      "kind": "constraint",
+      "name": "plugin_entity_bindings_app_check",
+      "table": "plugin_entity_bindings",
+      "type": "c",
+      "validated": true
+    },
+    {
+      "deferrable": false,
+      "deferred": false,
       "definition": "CHECK ((entity ~ '^[A-Za-z0-9._:-]{1,128}$'::text))",
       "kind": "constraint",
       "name": "plugin_entity_bindings_entity_check",
@@ -17811,7 +17961,7 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "PRIMARY KEY (tenant_id, plugin_id, entity, server_msg_id)",
+      "definition": "PRIMARY KEY (app_id, plugin_id, entity, server_msg_id)",
       "kind": "constraint",
       "name": "plugin_entity_bindings_pkey",
       "table": "plugin_entity_bindings",
@@ -17831,9 +17981,9 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "CHECK ((((char_length(tenant_id) >= 1) AND (char_length(tenant_id) <= 256)) AND (tenant_id <> '*'::text)))",
+      "definition": "CHECK ((published_version >= 0))",
       "kind": "constraint",
-      "name": "plugin_entity_bindings_tenant_check",
+      "name": "plugin_entity_bindings_version_check",
       "table": "plugin_entity_bindings",
       "type": "c",
       "validated": true
@@ -17841,10 +17991,10 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "CHECK ((published_version >= 0))",
+      "definition": "CHECK ((((char_length(app_id) >= 1) AND (char_length(app_id) <= 256)) AND (app_id <> '*'::text)))",
       "kind": "constraint",
-      "name": "plugin_entity_bindings_version_check",
-      "table": "plugin_entity_bindings",
+      "name": "plugin_entity_lifecycle_outbox_app_check",
+      "table": "plugin_entity_lifecycle_outbox",
       "type": "c",
       "validated": true
     },
@@ -17861,7 +18011,7 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "UNIQUE (tenant_id, plugin_id, entity, reason)",
+      "definition": "UNIQUE (app_id, plugin_id, entity, reason)",
       "kind": "constraint",
       "name": "plugin_entity_lifecycle_outbox_entity_key",
       "table": "plugin_entity_lifecycle_outbox",
@@ -17924,16 +18074,6 @@
       "definition": "CHECK ((status = ANY (ARRAY['pending'::text, 'delivered'::text, 'skipped'::text, 'abandoned'::text])))",
       "kind": "constraint",
       "name": "plugin_entity_lifecycle_outbox_status_check",
-      "table": "plugin_entity_lifecycle_outbox",
-      "type": "c",
-      "validated": true
-    },
-    {
-      "deferrable": false,
-      "deferred": false,
-      "definition": "CHECK ((((char_length(tenant_id) >= 1) AND (char_length(tenant_id) <= 256)) AND (tenant_id <> '*'::text)))",
-      "kind": "constraint",
-      "name": "plugin_entity_lifecycle_outbox_tenant_check",
       "table": "plugin_entity_lifecycle_outbox",
       "type": "c",
       "validated": true
@@ -18181,147 +18321,7 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "CHECK ((access_serial >= 0))",
-      "kind": "constraint",
-      "name": "tenant_client_policy_access_serial_check",
-      "table": "tenant_client_policy",
-      "type": "c",
-      "validated": true
-    },
-    {
-      "deferrable": false,
-      "deferred": false,
-      "definition": "CHECK (((jsonb_typeof(build_policies) = 'object'::text) AND (octet_length((build_policies)::text) <= 262144)))",
-      "kind": "constraint",
-      "name": "tenant_client_policy_build_policies_check",
-      "table": "tenant_client_policy",
-      "type": "c",
-      "validated": true
-    },
-    {
-      "deferrable": false,
-      "deferred": false,
-      "definition": "PRIMARY KEY (tenant_id)",
-      "kind": "constraint",
-      "name": "tenant_client_policy_pkey",
-      "table": "tenant_client_policy",
-      "type": "p",
-      "validated": true
-    },
-    {
-      "deferrable": false,
-      "deferred": false,
-      "definition": "CHECK ((release_generation >= 0))",
-      "kind": "constraint",
-      "name": "tenant_client_policy_release_generation_check",
-      "table": "tenant_client_policy",
-      "type": "c",
-      "validated": true
-    },
-    {
-      "deferrable": false,
-      "deferred": false,
-      "definition": "CHECK ((tenant_id ~ '^[0-9A-Za-z_-]{1,32}$'::text))",
-      "kind": "constraint",
-      "name": "tenant_client_policy_tenant_id_check",
-      "table": "tenant_client_policy",
-      "type": "c",
-      "validated": true
-    },
-    {
-      "deferrable": false,
-      "deferred": false,
-      "definition": "CHECK ((version > 0))",
-      "kind": "constraint",
-      "name": "tenant_client_policy_version_check",
-      "table": "tenant_client_policy",
-      "type": "c",
-      "validated": true
-    },
-    {
-      "deferrable": false,
-      "deferred": false,
-      "definition": "CHECK ((attempts >= 0))",
-      "kind": "constraint",
-      "name": "tenant_notice_outbox_attempts_check",
-      "table": "tenant_notice_outbox",
-      "type": "c",
-      "validated": true
-    },
-    {
-      "deferrable": false,
-      "deferred": false,
-      "definition": "CHECK (((last_error IS NULL) OR (char_length(last_error) <= 512)))",
-      "kind": "constraint",
-      "name": "tenant_notice_outbox_last_error_check",
-      "table": "tenant_notice_outbox",
-      "type": "c",
-      "validated": true
-    },
-    {
-      "deferrable": false,
-      "deferred": false,
-      "definition": "PRIMARY KEY (tenant_id, topic)",
-      "kind": "constraint",
-      "name": "tenant_notice_outbox_pkey",
-      "table": "tenant_notice_outbox",
-      "type": "p",
-      "validated": true
-    },
-    {
-      "deferrable": false,
-      "deferred": false,
-      "definition": "CHECK ((tenant_id ~ '^[0-9A-Za-z_-]{1,32}$'::text))",
-      "kind": "constraint",
-      "name": "tenant_notice_outbox_tenant_id_check",
-      "table": "tenant_notice_outbox",
-      "type": "c",
-      "validated": true
-    },
-    {
-      "deferrable": false,
-      "deferred": false,
-      "definition": "CHECK ((topic = ANY (ARRAY['flare.access'::text, 'flare.release'::text])))",
-      "kind": "constraint",
-      "name": "tenant_notice_outbox_topic_check",
-      "table": "tenant_notice_outbox",
-      "type": "c",
-      "validated": true
-    },
-    {
-      "deferrable": false,
-      "deferred": false,
-      "definition": "CHECK ((version > 0))",
-      "kind": "constraint",
-      "name": "tenant_notice_outbox_version_check",
-      "table": "tenant_notice_outbox",
-      "type": "c",
-      "validated": true
-    },
-    {
-      "deferrable": false,
-      "deferred": false,
-      "definition": "PRIMARY KEY (tenant_id)",
-      "kind": "constraint",
-      "name": "tenants_pkey",
-      "table": "tenants",
-      "type": "p",
-      "validated": true
-    },
-    {
-      "deferrable": false,
-      "deferred": false,
-      "definition": "CHECK ((status = ANY (ARRAY['active'::text, 'suspended'::text, 'deleting'::text])))",
-      "kind": "constraint",
-      "name": "tenants_status_check",
-      "table": "tenants",
-      "type": "c",
-      "validated": true
-    },
-    {
-      "deferrable": false,
-      "deferred": false,
-      "definition": "PRIMARY KEY (tenant_id, thread_id, user_id)",
+      "definition": "PRIMARY KEY (app_id, thread_id, user_id)",
       "kind": "constraint",
       "name": "thread_participants_pkey",
       "table": "thread_participants",
@@ -18331,7 +18331,7 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "PRIMARY KEY (tenant_id, id)",
+      "definition": "PRIMARY KEY (app_id, id)",
       "kind": "constraint",
       "name": "threads_pkey",
       "table": "threads",
@@ -18351,7 +18351,7 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "PRIMARY KEY (tenant_id, user_id)",
+      "definition": "PRIMARY KEY (app_id, user_id)",
       "kind": "constraint",
       "name": "user_notification_settings_pkey",
       "table": "user_notification_settings",
@@ -18411,7 +18411,7 @@
     {
       "deferrable": false,
       "deferred": false,
-      "definition": "PRIMARY KEY (tenant_id, user_id, conversation_id)",
+      "definition": "PRIMARY KEY (app_id, user_id, conversation_id)",
       "kind": "constraint",
       "name": "user_sync_cursor_pkey",
       "table": "user_sync_cursor",
@@ -18436,7 +18436,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE UNIQUE INDEX ack_archive_records_pkey ON public.ack_archive_records USING btree (tenant_id, id)",
+      "definition": "CREATE UNIQUE INDEX ack_archive_records_pkey ON public.ack_archive_records USING btree (app_id, id)",
       "kind": "index",
       "name": "ack_archive_records_pkey",
       "ready": true,
@@ -18466,6 +18466,46 @@
     },
     {
       "clustered": false,
+      "definition": "CREATE UNIQUE INDEX app_client_policy_pkey ON public.app_client_policy USING btree (app_id)",
+      "kind": "index",
+      "name": "app_client_policy_pkey",
+      "ready": true,
+      "replica_identity": false,
+      "table": "app_client_policy",
+      "valid": true
+    },
+    {
+      "clustered": false,
+      "definition": "CREATE UNIQUE INDEX app_notice_outbox_pkey ON public.app_notice_outbox USING btree (app_id, topic)",
+      "kind": "index",
+      "name": "app_notice_outbox_pkey",
+      "ready": true,
+      "replica_identity": false,
+      "table": "app_notice_outbox",
+      "valid": true
+    },
+    {
+      "clustered": false,
+      "definition": "CREATE UNIQUE INDEX apps_pkey ON public.apps USING btree (app_id)",
+      "kind": "index",
+      "name": "apps_pkey",
+      "ready": true,
+      "replica_identity": false,
+      "table": "apps",
+      "valid": true
+    },
+    {
+      "clustered": false,
+      "definition": "CREATE UNIQUE INDEX capability_app_switches_pkey ON public.capability_app_switches USING btree (app_id, capability_id)",
+      "kind": "index",
+      "name": "capability_app_switches_pkey",
+      "ready": true,
+      "replica_identity": false,
+      "table": "capability_app_switches",
+      "valid": true
+    },
+    {
+      "clustered": false,
       "definition": "CREATE UNIQUE INDEX capability_audit_log_pkey ON public.capability_audit_log USING btree (id)",
       "kind": "index",
       "name": "capability_audit_log_pkey",
@@ -18476,7 +18516,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE INDEX capability_plugin_resource_calls_expiry ON public.capability_plugin_resource_calls USING btree (tenant_id, expires_at_ms)",
+      "definition": "CREATE INDEX capability_plugin_resource_calls_expiry ON public.capability_plugin_resource_calls USING btree (app_id, expires_at_ms)",
       "kind": "index",
       "name": "capability_plugin_resource_calls_expiry",
       "ready": true,
@@ -18496,7 +18536,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE UNIQUE INDEX capability_plugin_resource_calls_pkey ON public.capability_plugin_resource_calls USING btree (tenant_id, plugin_id, actor_id, request_id)",
+      "definition": "CREATE UNIQUE INDEX capability_plugin_resource_calls_pkey ON public.capability_plugin_resource_calls USING btree (app_id, plugin_id, actor_id, request_id)",
       "kind": "index",
       "name": "capability_plugin_resource_calls_pkey",
       "ready": true,
@@ -18516,17 +18556,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE UNIQUE INDEX capability_tenant_switches_pkey ON public.capability_tenant_switches USING btree (tenant_id, capability_id)",
-      "kind": "index",
-      "name": "capability_tenant_switches_pkey",
-      "ready": true,
-      "replica_identity": false,
-      "table": "capability_tenant_switches",
-      "valid": true
-    },
-    {
-      "clustered": false,
-      "definition": "CREATE UNIQUE INDEX conversation_participants_pkey ON public.conversation_participants USING btree (tenant_id, conversation_id, user_id)",
+      "definition": "CREATE UNIQUE INDEX conversation_participants_pkey ON public.conversation_participants USING btree (app_id, conversation_id, user_id)",
       "kind": "index",
       "name": "conversation_participants_pkey",
       "ready": true,
@@ -18536,7 +18566,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE UNIQUE INDEX conversations_pkey ON public.conversations USING btree (tenant_id, conversation_id)",
+      "definition": "CREATE UNIQUE INDEX conversations_pkey ON public.conversations USING btree (app_id, conversation_id)",
       "kind": "index",
       "name": "conversations_pkey",
       "ready": true,
@@ -18616,7 +18646,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE UNIQUE INDEX events_pkey ON public.events USING btree (tenant_id, conversation_id, seq)",
+      "definition": "CREATE UNIQUE INDEX events_pkey ON public.events USING btree (app_id, conversation_id, seq)",
       "kind": "index",
       "name": "events_pkey",
       "ready": true,
@@ -18636,6 +18666,16 @@
     },
     {
       "clustered": false,
+      "definition": "CREATE UNIQUE INDEX hook_configs_app_id_hook_type_name_key ON public.hook_configs USING btree (app_id, hook_type, name)",
+      "kind": "index",
+      "name": "hook_configs_app_id_hook_type_name_key",
+      "ready": true,
+      "replica_identity": false,
+      "table": "hook_configs",
+      "valid": true
+    },
+    {
+      "clustered": false,
       "definition": "CREATE UNIQUE INDEX hook_configs_hook_id_key ON public.hook_configs USING btree (hook_id)",
       "kind": "index",
       "name": "hook_configs_hook_id_key",
@@ -18649,16 +18689,6 @@
       "definition": "CREATE UNIQUE INDEX hook_configs_pkey ON public.hook_configs USING btree (id)",
       "kind": "index",
       "name": "hook_configs_pkey",
-      "ready": true,
-      "replica_identity": false,
-      "table": "hook_configs",
-      "valid": true
-    },
-    {
-      "clustered": false,
-      "definition": "CREATE UNIQUE INDEX hook_configs_tenant_id_hook_type_name_key ON public.hook_configs USING btree (tenant_id, hook_type, name)",
-      "kind": "index",
-      "name": "hook_configs_tenant_id_hook_type_name_key",
       "ready": true,
       "replica_identity": false,
       "table": "hook_configs",
@@ -18696,7 +18726,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE INDEX idx_ack_archive_message_id ON public.ack_archive_records USING btree (tenant_id, message_id)",
+      "definition": "CREATE INDEX idx_ack_archive_message_id ON public.ack_archive_records USING btree (app_id, message_id)",
       "kind": "index",
       "name": "idx_ack_archive_message_id",
       "ready": true,
@@ -18706,7 +18736,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE INDEX idx_ack_archive_message_user_type ON public.ack_archive_records USING btree (tenant_id, message_id, user_id, ack_type)",
+      "definition": "CREATE INDEX idx_ack_archive_message_user_type ON public.ack_archive_records USING btree (app_id, message_id, user_id, ack_type)",
       "kind": "index",
       "name": "idx_ack_archive_message_user_type",
       "ready": true,
@@ -18726,7 +18756,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE INDEX idx_ack_archive_user_id ON public.ack_archive_records USING btree (tenant_id, user_id)",
+      "definition": "CREATE INDEX idx_ack_archive_user_id ON public.ack_archive_records USING btree (app_id, user_id)",
       "kind": "index",
       "name": "idx_ack_archive_user_id",
       "ready": true,
@@ -18756,6 +18786,36 @@
     },
     {
       "clustered": false,
+      "definition": "CREATE INDEX idx_app_notice_outbox_due ON public.app_notice_outbox USING btree (next_attempt_at)",
+      "kind": "index",
+      "name": "idx_app_notice_outbox_due",
+      "ready": true,
+      "replica_identity": false,
+      "table": "app_notice_outbox",
+      "valid": true
+    },
+    {
+      "clustered": false,
+      "definition": "CREATE INDEX idx_apps_status ON public.apps USING btree (status)",
+      "kind": "index",
+      "name": "idx_apps_status",
+      "ready": true,
+      "replica_identity": false,
+      "table": "apps",
+      "valid": true
+    },
+    {
+      "clustered": false,
+      "definition": "CREATE INDEX idx_capability_app_switches_app ON public.capability_app_switches USING btree (app_id)",
+      "kind": "index",
+      "name": "idx_capability_app_switches_app",
+      "ready": true,
+      "replica_identity": false,
+      "table": "capability_app_switches",
+      "valid": true
+    },
+    {
+      "clustered": false,
       "definition": "CREATE INDEX idx_capability_audit_action_time ON public.capability_audit_log USING btree (action, occurred_at DESC)",
       "kind": "index",
       "name": "idx_capability_audit_action_time",
@@ -18766,9 +18826,9 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE INDEX idx_capability_audit_tenant_time ON public.capability_audit_log USING btree (tenant_id, occurred_at DESC)",
+      "definition": "CREATE INDEX idx_capability_audit_app_time ON public.capability_audit_log USING btree (app_id, occurred_at DESC)",
       "kind": "index",
-      "name": "idx_capability_audit_tenant_time",
+      "name": "idx_capability_audit_app_time",
       "ready": true,
       "replica_identity": false,
       "table": "capability_audit_log",
@@ -18776,17 +18836,27 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE INDEX idx_capability_tenant_switches_tenant ON public.capability_tenant_switches USING btree (tenant_id)",
+      "definition": "CREATE INDEX idx_conversation_participants_app_conv ON public.conversation_participants USING btree (app_id, conversation_id)",
       "kind": "index",
-      "name": "idx_capability_tenant_switches_tenant",
+      "name": "idx_conversation_participants_app_conv",
       "ready": true,
       "replica_identity": false,
-      "table": "capability_tenant_switches",
+      "table": "conversation_participants",
       "valid": true
     },
     {
       "clustered": false,
-      "definition": "CREATE INDEX idx_conversation_participants_conv_joined ON public.conversation_participants USING btree (tenant_id, conversation_id, joined_at, user_id)",
+      "definition": "CREATE INDEX idx_conversation_participants_app_user ON public.conversation_participants USING btree (app_id, user_id, updated_at DESC)",
+      "kind": "index",
+      "name": "idx_conversation_participants_app_user",
+      "ready": true,
+      "replica_identity": false,
+      "table": "conversation_participants",
+      "valid": true
+    },
+    {
+      "clustered": false,
+      "definition": "CREATE INDEX idx_conversation_participants_conv_joined ON public.conversation_participants USING btree (app_id, conversation_id, joined_at, user_id)",
       "kind": "index",
       "name": "idx_conversation_participants_conv_joined",
       "ready": true,
@@ -18796,7 +18866,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE INDEX idx_conversation_participants_notify_all ON public.conversation_participants USING btree (tenant_id, conversation_id, user_id) WHERE notify_all",
+      "definition": "CREATE INDEX idx_conversation_participants_notify_all ON public.conversation_participants USING btree (app_id, conversation_id, user_id) WHERE notify_all",
       "kind": "index",
       "name": "idx_conversation_participants_notify_all",
       "ready": true,
@@ -18806,29 +18876,9 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE INDEX idx_conversation_participants_tenant_conv ON public.conversation_participants USING btree (tenant_id, conversation_id)",
+      "definition": "CREATE INDEX idx_conversations_app_updated ON public.conversations USING btree (app_id, updated_at DESC)",
       "kind": "index",
-      "name": "idx_conversation_participants_tenant_conv",
-      "ready": true,
-      "replica_identity": false,
-      "table": "conversation_participants",
-      "valid": true
-    },
-    {
-      "clustered": false,
-      "definition": "CREATE INDEX idx_conversation_participants_tenant_user ON public.conversation_participants USING btree (tenant_id, user_id, updated_at DESC)",
-      "kind": "index",
-      "name": "idx_conversation_participants_tenant_user",
-      "ready": true,
-      "replica_identity": false,
-      "table": "conversation_participants",
-      "valid": true
-    },
-    {
-      "clustered": false,
-      "definition": "CREATE INDEX idx_conversations_tenant_updated ON public.conversations USING btree (tenant_id, updated_at DESC)",
-      "kind": "index",
-      "name": "idx_conversations_tenant_updated",
+      "name": "idx_conversations_app_updated",
       "ready": true,
       "replica_identity": false,
       "table": "conversations",
@@ -18836,9 +18886,9 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE INDEX idx_events_created_at ON public.events USING btree (tenant_id, created_at DESC)",
+      "definition": "CREATE INDEX idx_events_app_conversation_event_seq_type ON public.events USING btree (app_id, conversation_id, event_seq, event_type, seq) WHERE (event_seq IS NOT NULL)",
       "kind": "index",
-      "name": "idx_events_created_at",
+      "name": "idx_events_app_conversation_event_seq_type",
       "ready": true,
       "replica_identity": false,
       "table": "events",
@@ -18846,9 +18896,9 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE INDEX idx_events_tenant_conversation_event_seq_type ON public.events USING btree (tenant_id, conversation_id, event_seq, event_type, seq) WHERE (event_seq IS NOT NULL)",
+      "definition": "CREATE INDEX idx_events_created_at ON public.events USING btree (app_id, created_at DESC)",
       "kind": "index",
-      "name": "idx_events_tenant_conversation_event_seq_type",
+      "name": "idx_events_created_at",
       "ready": true,
       "replica_identity": false,
       "table": "events",
@@ -18866,12 +18916,32 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE INDEX idx_hook_configs_tenant_type ON public.hook_configs USING btree (tenant_id, hook_type, enabled)",
+      "definition": "CREATE INDEX idx_hook_configs_app_type ON public.hook_configs USING btree (app_id, hook_type, enabled)",
       "kind": "index",
-      "name": "idx_hook_configs_tenant_type",
+      "name": "idx_hook_configs_app_type",
       "ready": true,
       "replica_identity": false,
       "table": "hook_configs",
+      "valid": true
+    },
+    {
+      "clustered": false,
+      "definition": "CREATE INDEX idx_hook_executions_app_executed ON public.hook_executions USING btree (app_id, executed_at DESC)",
+      "kind": "index",
+      "name": "idx_hook_executions_app_executed",
+      "ready": true,
+      "replica_identity": false,
+      "table": "hook_executions",
+      "valid": true
+    },
+    {
+      "clustered": false,
+      "definition": "CREATE INDEX idx_hook_executions_app_hook_executed ON public.hook_executions USING btree (app_id, hook_type, hook_name, executed_at DESC)",
+      "kind": "index",
+      "name": "idx_hook_executions_app_hook_executed",
+      "ready": true,
+      "replica_identity": false,
+      "table": "hook_executions",
       "valid": true
     },
     {
@@ -18886,32 +18956,32 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE INDEX idx_hook_executions_tenant_executed ON public.hook_executions USING btree (tenant_id, executed_at DESC)",
+      "definition": "CREATE INDEX idx_marked_messages_app_user ON public.marked_messages USING btree (app_id, user_id)",
       "kind": "index",
-      "name": "idx_hook_executions_tenant_executed",
-      "ready": true,
-      "replica_identity": false,
-      "table": "hook_executions",
-      "valid": true
-    },
-    {
-      "clustered": false,
-      "definition": "CREATE INDEX idx_hook_executions_tenant_hook_executed ON public.hook_executions USING btree (tenant_id, hook_type, hook_name, executed_at DESC)",
-      "kind": "index",
-      "name": "idx_hook_executions_tenant_hook_executed",
-      "ready": true,
-      "replica_identity": false,
-      "table": "hook_executions",
-      "valid": true
-    },
-    {
-      "clustered": false,
-      "definition": "CREATE INDEX idx_marked_messages_tenant_user ON public.marked_messages USING btree (tenant_id, user_id)",
-      "kind": "index",
-      "name": "idx_marked_messages_tenant_user",
+      "name": "idx_marked_messages_app_user",
       "ready": true,
       "replica_identity": false,
       "table": "marked_messages",
+      "valid": true
+    },
+    {
+      "clustered": false,
+      "definition": "CREATE INDEX idx_media_assets_app_orphan_due ON public.media_assets USING btree (app_id, grace_expires_at, file_id) WHERE ((reference_count = 0) AND (status = 'pending'::text) AND (grace_expires_at IS NOT NULL))",
+      "kind": "index",
+      "name": "idx_media_assets_app_orphan_due",
+      "ready": true,
+      "replica_identity": false,
+      "table": "media_assets",
+      "valid": true
+    },
+    {
+      "clustered": false,
+      "definition": "CREATE INDEX idx_media_assets_app_uploaded ON public.media_assets USING btree (app_id, uploaded_at DESC)",
+      "kind": "index",
+      "name": "idx_media_assets_app_uploaded",
+      "ready": true,
+      "replica_identity": false,
+      "table": "media_assets",
       "valid": true
     },
     {
@@ -18936,29 +19006,9 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE INDEX idx_media_assets_tenant_orphan_due ON public.media_assets USING btree (tenant_id, grace_expires_at, file_id) WHERE ((reference_count = 0) AND (status = 'pending'::text) AND (grace_expires_at IS NOT NULL))",
+      "definition": "CREATE INDEX idx_media_references_app_file ON public.media_references USING btree (app_id, file_id)",
       "kind": "index",
-      "name": "idx_media_assets_tenant_orphan_due",
-      "ready": true,
-      "replica_identity": false,
-      "table": "media_assets",
-      "valid": true
-    },
-    {
-      "clustered": false,
-      "definition": "CREATE INDEX idx_media_assets_tenant_uploaded ON public.media_assets USING btree (tenant_id, uploaded_at DESC)",
-      "kind": "index",
-      "name": "idx_media_assets_tenant_uploaded",
-      "ready": true,
-      "replica_identity": false,
-      "table": "media_assets",
-      "valid": true
-    },
-    {
-      "clustered": false,
-      "definition": "CREATE INDEX idx_media_references_tenant_file ON public.media_references USING btree (tenant_id, file_id)",
-      "kind": "index",
-      "name": "idx_media_references_tenant_file",
+      "name": "idx_media_references_app_file",
       "ready": true,
       "replica_identity": false,
       "table": "media_references",
@@ -18966,9 +19016,9 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE INDEX idx_media_references_tenant_scope_lookup ON public.media_references USING btree (tenant_id, file_id, namespace, owner_id, business_tag)",
+      "definition": "CREATE INDEX idx_media_references_app_scope_lookup ON public.media_references USING btree (app_id, file_id, namespace, owner_id, business_tag)",
       "kind": "index",
-      "name": "idx_media_references_tenant_scope_lookup",
+      "name": "idx_media_references_app_scope_lookup",
       "ready": true,
       "replica_identity": false,
       "table": "media_references",
@@ -18976,9 +19026,9 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE INDEX idx_message_edit_history_tenant_message ON public.message_edit_history USING btree (tenant_id, message_id)",
+      "definition": "CREATE INDEX idx_message_edit_history_app_message ON public.message_edit_history USING btree (app_id, message_id)",
       "kind": "index",
-      "name": "idx_message_edit_history_tenant_message",
+      "name": "idx_message_edit_history_app_message",
       "ready": true,
       "replica_identity": false,
       "table": "message_edit_history",
@@ -18986,7 +19036,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE INDEX idx_message_export_tasks_conversation_time ON public.message_export_tasks USING btree (tenant_id, conversation_id, start_time, end_time)",
+      "definition": "CREATE INDEX idx_message_export_tasks_conversation_time ON public.message_export_tasks USING btree (app_id, conversation_id, start_time, end_time)",
       "kind": "index",
       "name": "idx_message_export_tasks_conversation_time",
       "ready": true,
@@ -18996,7 +19046,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE INDEX idx_message_export_tasks_status_created ON public.message_export_tasks USING btree (tenant_id, status, created_at)",
+      "definition": "CREATE INDEX idx_message_export_tasks_status_created ON public.message_export_tasks USING btree (app_id, status, created_at)",
       "kind": "index",
       "name": "idx_message_export_tasks_status_created",
       "ready": true,
@@ -19016,7 +19066,17 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE UNIQUE INDEX idx_message_operation_history_event_identity ON public.message_operation_history USING btree (tenant_id, conversation_id, seq, message_id) WHERE (seq IS NOT NULL)",
+      "definition": "CREATE INDEX idx_message_operation_history_app_message ON public.message_operation_history USING btree (app_id, message_id)",
+      "kind": "index",
+      "name": "idx_message_operation_history_app_message",
+      "ready": true,
+      "replica_identity": false,
+      "table": "message_operation_history",
+      "valid": true
+    },
+    {
+      "clustered": false,
+      "definition": "CREATE UNIQUE INDEX idx_message_operation_history_event_identity ON public.message_operation_history USING btree (app_id, conversation_id, seq, message_id) WHERE (seq IS NOT NULL)",
       "kind": "index",
       "name": "idx_message_operation_history_event_identity",
       "ready": true,
@@ -19026,19 +19086,9 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE INDEX idx_message_operation_history_tenant_message ON public.message_operation_history USING btree (tenant_id, message_id)",
+      "definition": "CREATE INDEX idx_message_reactions_app_message ON public.message_reactions USING btree (app_id, message_id)",
       "kind": "index",
-      "name": "idx_message_operation_history_tenant_message",
-      "ready": true,
-      "replica_identity": false,
-      "table": "message_operation_history",
-      "valid": true
-    },
-    {
-      "clustered": false,
-      "definition": "CREATE INDEX idx_message_reactions_tenant_message ON public.message_reactions USING btree (tenant_id, message_id)",
-      "kind": "index",
-      "name": "idx_message_reactions_tenant_message",
+      "name": "idx_message_reactions_app_message",
       "ready": true,
       "replica_identity": false,
       "table": "message_reactions",
@@ -19046,9 +19096,9 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE INDEX idx_message_read_records_tenant_message ON public.message_read_records USING btree (tenant_id, message_id)",
+      "definition": "CREATE INDEX idx_message_read_records_app_message ON public.message_read_records USING btree (app_id, message_id)",
       "kind": "index",
-      "name": "idx_message_read_records_tenant_message",
+      "name": "idx_message_read_records_app_message",
       "ready": true,
       "replica_identity": false,
       "table": "message_read_records",
@@ -19056,9 +19106,9 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE INDEX idx_message_visibility_tenant_message_scope ON public.message_visibility USING btree (tenant_id, message_id, scope)",
+      "definition": "CREATE INDEX idx_message_visibility_app_message_scope ON public.message_visibility USING btree (app_id, message_id, scope)",
       "kind": "index",
-      "name": "idx_message_visibility_tenant_message_scope",
+      "name": "idx_message_visibility_app_message_scope",
       "ready": true,
       "replica_identity": false,
       "table": "message_visibility",
@@ -19066,9 +19116,9 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE INDEX idx_message_visibility_tenant_user ON public.message_visibility USING btree (tenant_id, user_id)",
+      "definition": "CREATE INDEX idx_message_visibility_app_user ON public.message_visibility USING btree (app_id, user_id)",
       "kind": "index",
-      "name": "idx_message_visibility_tenant_user",
+      "name": "idx_message_visibility_app_user",
       "ready": true,
       "replica_identity": false,
       "table": "message_visibility",
@@ -19076,7 +19126,27 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE INDEX idx_message_write_ledger_conversation_seq ON public.message_write_ledger USING btree (tenant_id, conversation_id, seq)",
+      "definition": "CREATE INDEX idx_message_write_ledger_app_state_updated ON public.message_write_ledger USING btree (app_id, write_state, updated_at DESC)",
+      "kind": "index",
+      "name": "idx_message_write_ledger_app_state_updated",
+      "ready": true,
+      "replica_identity": false,
+      "table": "message_write_ledger",
+      "valid": true
+    },
+    {
+      "clustered": false,
+      "definition": "CREATE INDEX idx_message_write_ledger_app_updated ON public.message_write_ledger USING btree (app_id, updated_at DESC)",
+      "kind": "index",
+      "name": "idx_message_write_ledger_app_updated",
+      "ready": true,
+      "replica_identity": false,
+      "table": "message_write_ledger",
+      "valid": true
+    },
+    {
+      "clustered": false,
+      "definition": "CREATE INDEX idx_message_write_ledger_conversation_seq ON public.message_write_ledger USING btree (app_id, conversation_id, seq)",
       "kind": "index",
       "name": "idx_message_write_ledger_conversation_seq",
       "ready": true,
@@ -19086,7 +19156,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE INDEX idx_message_write_ledger_failed_updated ON public.message_write_ledger USING btree (tenant_id, updated_at DESC) WHERE (failed_at IS NOT NULL)",
+      "definition": "CREATE INDEX idx_message_write_ledger_failed_updated ON public.message_write_ledger USING btree (app_id, updated_at DESC) WHERE (failed_at IS NOT NULL)",
       "kind": "index",
       "name": "idx_message_write_ledger_failed_updated",
       "ready": true,
@@ -19096,27 +19166,107 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE INDEX idx_message_write_ledger_tenant_state_updated ON public.message_write_ledger USING btree (tenant_id, write_state, updated_at DESC)",
+      "definition": "CREATE INDEX idx_messages_app_channel_timestamp ON public.messages USING btree (app_id, channel_id, \"timestamp\" DESC) WHERE (channel_id IS NOT NULL)",
       "kind": "index",
-      "name": "idx_message_write_ledger_tenant_state_updated",
+      "name": "idx_messages_app_channel_timestamp",
       "ready": true,
       "replica_identity": false,
-      "table": "message_write_ledger",
+      "table": "messages",
       "valid": true
     },
     {
       "clustered": false,
-      "definition": "CREATE INDEX idx_message_write_ledger_tenant_updated ON public.message_write_ledger USING btree (tenant_id, updated_at DESC)",
+      "definition": "CREATE INDEX idx_messages_app_conv_seq ON public.messages USING btree (app_id, conversation_id, seq)",
       "kind": "index",
-      "name": "idx_message_write_ledger_tenant_updated",
+      "name": "idx_messages_app_conv_seq",
       "ready": true,
       "replica_identity": false,
-      "table": "message_write_ledger",
+      "table": "messages",
       "valid": true
     },
     {
       "clustered": false,
-      "definition": "CREATE INDEX idx_messages_burn_due ON public.messages USING btree (tenant_id, burn_status, burn_at) WHERE ((burn_status = 3) AND (burn_at IS NOT NULL))",
+      "definition": "CREATE INDEX idx_messages_app_message_type_timestamp ON public.messages USING btree (app_id, message_type, \"timestamp\" DESC)",
+      "kind": "index",
+      "name": "idx_messages_app_message_type_timestamp",
+      "ready": true,
+      "replica_identity": false,
+      "table": "messages",
+      "valid": true
+    },
+    {
+      "clustered": false,
+      "definition": "CREATE INDEX idx_messages_app_persisted_at ON public.messages USING btree (app_id, persisted_at DESC) WHERE (persisted_at IS NOT NULL)",
+      "kind": "index",
+      "name": "idx_messages_app_persisted_at",
+      "ready": true,
+      "replica_identity": false,
+      "table": "messages",
+      "valid": true
+    },
+    {
+      "clustered": false,
+      "definition": "CREATE INDEX idx_messages_app_sender_timestamp ON public.messages USING btree (app_id, sender_id, \"timestamp\" DESC)",
+      "kind": "index",
+      "name": "idx_messages_app_sender_timestamp",
+      "ready": true,
+      "replica_identity": false,
+      "table": "messages",
+      "valid": true
+    },
+    {
+      "clustered": false,
+      "definition": "CREATE UNIQUE INDEX idx_messages_app_server_id ON public.messages USING btree (app_id, server_id, created_at)",
+      "kind": "index",
+      "name": "idx_messages_app_server_id",
+      "ready": true,
+      "replica_identity": false,
+      "table": "messages",
+      "valid": true
+    },
+    {
+      "clustered": false,
+      "definition": "CREATE INDEX idx_messages_app_source_timestamp ON public.messages USING btree (app_id, source, \"timestamp\" DESC)",
+      "kind": "index",
+      "name": "idx_messages_app_source_timestamp",
+      "ready": true,
+      "replica_identity": false,
+      "table": "messages",
+      "valid": true
+    },
+    {
+      "clustered": false,
+      "definition": "CREATE INDEX idx_messages_app_status_timestamp ON public.messages USING btree (app_id, status, \"timestamp\" DESC)",
+      "kind": "index",
+      "name": "idx_messages_app_status_timestamp",
+      "ready": true,
+      "replica_identity": false,
+      "table": "messages",
+      "valid": true
+    },
+    {
+      "clustered": false,
+      "definition": "CREATE INDEX idx_messages_app_thread_seq ON public.messages USING btree (app_id, thread_id, seq) WHERE (thread_id IS NOT NULL)",
+      "kind": "index",
+      "name": "idx_messages_app_thread_seq",
+      "ready": true,
+      "replica_identity": false,
+      "table": "messages",
+      "valid": true
+    },
+    {
+      "clustered": false,
+      "definition": "CREATE INDEX idx_messages_app_timestamp ON public.messages USING btree (app_id, \"timestamp\" DESC)",
+      "kind": "index",
+      "name": "idx_messages_app_timestamp",
+      "ready": true,
+      "replica_identity": false,
+      "table": "messages",
+      "valid": true
+    },
+    {
+      "clustered": false,
+      "definition": "CREATE INDEX idx_messages_burn_due ON public.messages USING btree (app_id, burn_status, burn_at) WHERE ((burn_status = 3) AND (burn_at IS NOT NULL))",
       "kind": "index",
       "name": "idx_messages_burn_due",
       "ready": true,
@@ -19126,7 +19276,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE INDEX idx_messages_conversation_ts ON public.messages USING btree (tenant_id, conversation_id, \"timestamp\" DESC)",
+      "definition": "CREATE INDEX idx_messages_conversation_ts ON public.messages USING btree (app_id, conversation_id, \"timestamp\" DESC)",
       "kind": "index",
       "name": "idx_messages_conversation_ts",
       "ready": true,
@@ -19136,7 +19286,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE INDEX idx_messages_sender_client ON public.messages USING btree (tenant_id, sender_id, client_msg_id) WHERE (client_msg_id IS NOT NULL)",
+      "definition": "CREATE INDEX idx_messages_sender_client ON public.messages USING btree (app_id, sender_id, client_msg_id) WHERE (client_msg_id IS NOT NULL)",
       "kind": "index",
       "name": "idx_messages_sender_client",
       "ready": true,
@@ -19146,109 +19296,9 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE INDEX idx_messages_tenant_channel_timestamp ON public.messages USING btree (tenant_id, channel_id, \"timestamp\" DESC) WHERE (channel_id IS NOT NULL)",
+      "definition": "CREATE INDEX idx_pinned_messages_app_conversation ON public.pinned_messages USING btree (app_id, conversation_id, scope, owner_user_id)",
       "kind": "index",
-      "name": "idx_messages_tenant_channel_timestamp",
-      "ready": true,
-      "replica_identity": false,
-      "table": "messages",
-      "valid": true
-    },
-    {
-      "clustered": false,
-      "definition": "CREATE INDEX idx_messages_tenant_conv_seq ON public.messages USING btree (tenant_id, conversation_id, seq)",
-      "kind": "index",
-      "name": "idx_messages_tenant_conv_seq",
-      "ready": true,
-      "replica_identity": false,
-      "table": "messages",
-      "valid": true
-    },
-    {
-      "clustered": false,
-      "definition": "CREATE INDEX idx_messages_tenant_message_type_timestamp ON public.messages USING btree (tenant_id, message_type, \"timestamp\" DESC)",
-      "kind": "index",
-      "name": "idx_messages_tenant_message_type_timestamp",
-      "ready": true,
-      "replica_identity": false,
-      "table": "messages",
-      "valid": true
-    },
-    {
-      "clustered": false,
-      "definition": "CREATE INDEX idx_messages_tenant_persisted_at ON public.messages USING btree (tenant_id, persisted_at DESC) WHERE (persisted_at IS NOT NULL)",
-      "kind": "index",
-      "name": "idx_messages_tenant_persisted_at",
-      "ready": true,
-      "replica_identity": false,
-      "table": "messages",
-      "valid": true
-    },
-    {
-      "clustered": false,
-      "definition": "CREATE INDEX idx_messages_tenant_sender_timestamp ON public.messages USING btree (tenant_id, sender_id, \"timestamp\" DESC)",
-      "kind": "index",
-      "name": "idx_messages_tenant_sender_timestamp",
-      "ready": true,
-      "replica_identity": false,
-      "table": "messages",
-      "valid": true
-    },
-    {
-      "clustered": false,
-      "definition": "CREATE UNIQUE INDEX idx_messages_tenant_server_id ON public.messages USING btree (tenant_id, server_id, created_at)",
-      "kind": "index",
-      "name": "idx_messages_tenant_server_id",
-      "ready": true,
-      "replica_identity": false,
-      "table": "messages",
-      "valid": true
-    },
-    {
-      "clustered": false,
-      "definition": "CREATE INDEX idx_messages_tenant_source_timestamp ON public.messages USING btree (tenant_id, source, \"timestamp\" DESC)",
-      "kind": "index",
-      "name": "idx_messages_tenant_source_timestamp",
-      "ready": true,
-      "replica_identity": false,
-      "table": "messages",
-      "valid": true
-    },
-    {
-      "clustered": false,
-      "definition": "CREATE INDEX idx_messages_tenant_status_timestamp ON public.messages USING btree (tenant_id, status, \"timestamp\" DESC)",
-      "kind": "index",
-      "name": "idx_messages_tenant_status_timestamp",
-      "ready": true,
-      "replica_identity": false,
-      "table": "messages",
-      "valid": true
-    },
-    {
-      "clustered": false,
-      "definition": "CREATE INDEX idx_messages_tenant_thread_seq ON public.messages USING btree (tenant_id, thread_id, seq) WHERE (thread_id IS NOT NULL)",
-      "kind": "index",
-      "name": "idx_messages_tenant_thread_seq",
-      "ready": true,
-      "replica_identity": false,
-      "table": "messages",
-      "valid": true
-    },
-    {
-      "clustered": false,
-      "definition": "CREATE INDEX idx_messages_tenant_timestamp ON public.messages USING btree (tenant_id, \"timestamp\" DESC)",
-      "kind": "index",
-      "name": "idx_messages_tenant_timestamp",
-      "ready": true,
-      "replica_identity": false,
-      "table": "messages",
-      "valid": true
-    },
-    {
-      "clustered": false,
-      "definition": "CREATE INDEX idx_pinned_messages_tenant_conversation ON public.pinned_messages USING btree (tenant_id, conversation_id, scope, owner_user_id)",
-      "kind": "index",
-      "name": "idx_pinned_messages_tenant_conversation",
+      "name": "idx_pinned_messages_app_conversation",
       "ready": true,
       "replica_identity": false,
       "table": "pinned_messages",
@@ -19286,7 +19336,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE INDEX idx_plugin_entity_bindings_message ON public.plugin_entity_bindings USING btree (tenant_id, server_msg_id)",
+      "definition": "CREATE INDEX idx_plugin_entity_bindings_message ON public.plugin_entity_bindings USING btree (app_id, server_msg_id)",
       "kind": "index",
       "name": "idx_plugin_entity_bindings_message",
       "ready": true,
@@ -19316,26 +19366,6 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE INDEX idx_tenant_notice_outbox_due ON public.tenant_notice_outbox USING btree (next_attempt_at)",
-      "kind": "index",
-      "name": "idx_tenant_notice_outbox_due",
-      "ready": true,
-      "replica_identity": false,
-      "table": "tenant_notice_outbox",
-      "valid": true
-    },
-    {
-      "clustered": false,
-      "definition": "CREATE INDEX idx_tenants_status ON public.tenants USING btree (status)",
-      "kind": "index",
-      "name": "idx_tenants_status",
-      "ready": true,
-      "replica_identity": false,
-      "table": "tenants",
-      "valid": true
-    },
-    {
-      "clustered": false,
       "definition": "CREATE INDEX idx_thread_participants_last_participated_at ON public.thread_participants USING btree (last_participated_at DESC)",
       "kind": "index",
       "name": "idx_thread_participants_last_participated_at",
@@ -19346,7 +19376,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE INDEX idx_thread_participants_user_id ON public.thread_participants USING btree (tenant_id, user_id)",
+      "definition": "CREATE INDEX idx_thread_participants_user_id ON public.thread_participants USING btree (app_id, user_id)",
       "kind": "index",
       "name": "idx_thread_participants_user_id",
       "ready": true,
@@ -19356,7 +19386,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE INDEX idx_threads_conversation_id ON public.threads USING btree (tenant_id, conversation_id)",
+      "definition": "CREATE INDEX idx_threads_conversation_id ON public.threads USING btree (app_id, conversation_id)",
       "kind": "index",
       "name": "idx_threads_conversation_id",
       "ready": true,
@@ -19416,12 +19446,22 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE INDEX idx_user_sync_cursor_tenant_user ON public.user_sync_cursor USING btree (tenant_id, user_id)",
+      "definition": "CREATE INDEX idx_user_sync_cursor_app_user ON public.user_sync_cursor USING btree (app_id, user_id)",
       "kind": "index",
-      "name": "idx_user_sync_cursor_tenant_user",
+      "name": "idx_user_sync_cursor_app_user",
       "ready": true,
       "replica_identity": false,
       "table": "user_sync_cursor",
+      "valid": true
+    },
+    {
+      "clustered": false,
+      "definition": "CREATE UNIQUE INDEX marked_messages_app_id_message_id_user_id_mark_type_key ON public.marked_messages USING btree (app_id, message_id, user_id, mark_type)",
+      "kind": "index",
+      "name": "marked_messages_app_id_message_id_user_id_mark_type_key",
+      "ready": true,
+      "replica_identity": false,
+      "table": "marked_messages",
       "valid": true
     },
     {
@@ -19436,17 +19476,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE UNIQUE INDEX marked_messages_tenant_id_message_id_user_id_mark_type_key ON public.marked_messages USING btree (tenant_id, message_id, user_id, mark_type)",
-      "kind": "index",
-      "name": "marked_messages_tenant_id_message_id_user_id_mark_type_key",
-      "ready": true,
-      "replica_identity": false,
-      "table": "marked_messages",
-      "valid": true
-    },
-    {
-      "clustered": false,
-      "definition": "CREATE UNIQUE INDEX media_assets_pkey ON public.media_assets USING btree (tenant_id, file_id)",
+      "definition": "CREATE UNIQUE INDEX media_assets_pkey ON public.media_assets USING btree (app_id, file_id)",
       "kind": "index",
       "name": "media_assets_pkey",
       "ready": true,
@@ -19456,7 +19486,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE UNIQUE INDEX media_read_grants_pkey ON public.media_read_grants USING btree (tenant_id, file_id, user_id)",
+      "definition": "CREATE UNIQUE INDEX media_read_grants_pkey ON public.media_read_grants USING btree (app_id, file_id, user_id)",
       "kind": "index",
       "name": "media_read_grants_pkey",
       "ready": true,
@@ -19466,12 +19496,22 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE UNIQUE INDEX media_references_pkey ON public.media_references USING btree (tenant_id, reference_id)",
+      "definition": "CREATE UNIQUE INDEX media_references_pkey ON public.media_references USING btree (app_id, reference_id)",
       "kind": "index",
       "name": "media_references_pkey",
       "ready": true,
       "replica_identity": false,
       "table": "media_references",
+      "valid": true
+    },
+    {
+      "clustered": false,
+      "definition": "CREATE UNIQUE INDEX message_edit_history_app_id_message_id_edit_version_key ON public.message_edit_history USING btree (app_id, message_id, edit_version)",
+      "kind": "index",
+      "name": "message_edit_history_app_id_message_id_edit_version_key",
+      "ready": true,
+      "replica_identity": false,
+      "table": "message_edit_history",
       "valid": true
     },
     {
@@ -19486,17 +19526,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE UNIQUE INDEX message_edit_history_tenant_id_message_id_edit_version_key ON public.message_edit_history USING btree (tenant_id, message_id, edit_version)",
-      "kind": "index",
-      "name": "message_edit_history_tenant_id_message_id_edit_version_key",
-      "ready": true,
-      "replica_identity": false,
-      "table": "message_edit_history",
-      "valid": true
-    },
-    {
-      "clustered": false,
-      "definition": "CREATE UNIQUE INDEX message_export_tasks_pkey ON public.message_export_tasks USING btree (tenant_id, task_id)",
+      "definition": "CREATE UNIQUE INDEX message_export_tasks_pkey ON public.message_export_tasks USING btree (app_id, task_id)",
       "kind": "index",
       "name": "message_export_tasks_pkey",
       "ready": true,
@@ -19516,7 +19546,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p00_pkey ON public.message_idempotency_ledger_p00 USING btree (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p00_pkey ON public.message_idempotency_ledger_p00 USING btree (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "index",
       "name": "message_idempotency_ledger_p00_pkey",
       "ready": true,
@@ -19536,7 +19566,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p01_pkey ON public.message_idempotency_ledger_p01 USING btree (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p01_pkey ON public.message_idempotency_ledger_p01 USING btree (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "index",
       "name": "message_idempotency_ledger_p01_pkey",
       "ready": true,
@@ -19556,7 +19586,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p02_pkey ON public.message_idempotency_ledger_p02 USING btree (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p02_pkey ON public.message_idempotency_ledger_p02 USING btree (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "index",
       "name": "message_idempotency_ledger_p02_pkey",
       "ready": true,
@@ -19576,7 +19606,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p03_pkey ON public.message_idempotency_ledger_p03 USING btree (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p03_pkey ON public.message_idempotency_ledger_p03 USING btree (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "index",
       "name": "message_idempotency_ledger_p03_pkey",
       "ready": true,
@@ -19596,7 +19626,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p04_pkey ON public.message_idempotency_ledger_p04 USING btree (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p04_pkey ON public.message_idempotency_ledger_p04 USING btree (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "index",
       "name": "message_idempotency_ledger_p04_pkey",
       "ready": true,
@@ -19616,7 +19646,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p05_pkey ON public.message_idempotency_ledger_p05 USING btree (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p05_pkey ON public.message_idempotency_ledger_p05 USING btree (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "index",
       "name": "message_idempotency_ledger_p05_pkey",
       "ready": true,
@@ -19636,7 +19666,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p06_pkey ON public.message_idempotency_ledger_p06 USING btree (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p06_pkey ON public.message_idempotency_ledger_p06 USING btree (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "index",
       "name": "message_idempotency_ledger_p06_pkey",
       "ready": true,
@@ -19656,7 +19686,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p07_pkey ON public.message_idempotency_ledger_p07 USING btree (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p07_pkey ON public.message_idempotency_ledger_p07 USING btree (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "index",
       "name": "message_idempotency_ledger_p07_pkey",
       "ready": true,
@@ -19676,7 +19706,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p08_pkey ON public.message_idempotency_ledger_p08 USING btree (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p08_pkey ON public.message_idempotency_ledger_p08 USING btree (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "index",
       "name": "message_idempotency_ledger_p08_pkey",
       "ready": true,
@@ -19696,7 +19726,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p09_pkey ON public.message_idempotency_ledger_p09 USING btree (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p09_pkey ON public.message_idempotency_ledger_p09 USING btree (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "index",
       "name": "message_idempotency_ledger_p09_pkey",
       "ready": true,
@@ -19716,7 +19746,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p10_pkey ON public.message_idempotency_ledger_p10 USING btree (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p10_pkey ON public.message_idempotency_ledger_p10 USING btree (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "index",
       "name": "message_idempotency_ledger_p10_pkey",
       "ready": true,
@@ -19736,7 +19766,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p11_pkey ON public.message_idempotency_ledger_p11 USING btree (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p11_pkey ON public.message_idempotency_ledger_p11 USING btree (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "index",
       "name": "message_idempotency_ledger_p11_pkey",
       "ready": true,
@@ -19756,7 +19786,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p12_pkey ON public.message_idempotency_ledger_p12 USING btree (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p12_pkey ON public.message_idempotency_ledger_p12 USING btree (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "index",
       "name": "message_idempotency_ledger_p12_pkey",
       "ready": true,
@@ -19776,7 +19806,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p13_pkey ON public.message_idempotency_ledger_p13 USING btree (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p13_pkey ON public.message_idempotency_ledger_p13 USING btree (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "index",
       "name": "message_idempotency_ledger_p13_pkey",
       "ready": true,
@@ -19796,7 +19826,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p14_pkey ON public.message_idempotency_ledger_p14 USING btree (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p14_pkey ON public.message_idempotency_ledger_p14 USING btree (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "index",
       "name": "message_idempotency_ledger_p14_pkey",
       "ready": true,
@@ -19816,7 +19846,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p15_pkey ON public.message_idempotency_ledger_p15 USING btree (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p15_pkey ON public.message_idempotency_ledger_p15 USING btree (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "index",
       "name": "message_idempotency_ledger_p15_pkey",
       "ready": true,
@@ -19836,7 +19866,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p16_pkey ON public.message_idempotency_ledger_p16 USING btree (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p16_pkey ON public.message_idempotency_ledger_p16 USING btree (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "index",
       "name": "message_idempotency_ledger_p16_pkey",
       "ready": true,
@@ -19856,7 +19886,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p17_pkey ON public.message_idempotency_ledger_p17 USING btree (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p17_pkey ON public.message_idempotency_ledger_p17 USING btree (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "index",
       "name": "message_idempotency_ledger_p17_pkey",
       "ready": true,
@@ -19876,7 +19906,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p18_pkey ON public.message_idempotency_ledger_p18 USING btree (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p18_pkey ON public.message_idempotency_ledger_p18 USING btree (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "index",
       "name": "message_idempotency_ledger_p18_pkey",
       "ready": true,
@@ -19896,7 +19926,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p19_pkey ON public.message_idempotency_ledger_p19 USING btree (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p19_pkey ON public.message_idempotency_ledger_p19 USING btree (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "index",
       "name": "message_idempotency_ledger_p19_pkey",
       "ready": true,
@@ -19916,7 +19946,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p20_pkey ON public.message_idempotency_ledger_p20 USING btree (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p20_pkey ON public.message_idempotency_ledger_p20 USING btree (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "index",
       "name": "message_idempotency_ledger_p20_pkey",
       "ready": true,
@@ -19936,7 +19966,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p21_pkey ON public.message_idempotency_ledger_p21 USING btree (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p21_pkey ON public.message_idempotency_ledger_p21 USING btree (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "index",
       "name": "message_idempotency_ledger_p21_pkey",
       "ready": true,
@@ -19956,7 +19986,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p22_pkey ON public.message_idempotency_ledger_p22 USING btree (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p22_pkey ON public.message_idempotency_ledger_p22 USING btree (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "index",
       "name": "message_idempotency_ledger_p22_pkey",
       "ready": true,
@@ -19976,7 +20006,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p23_pkey ON public.message_idempotency_ledger_p23 USING btree (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p23_pkey ON public.message_idempotency_ledger_p23 USING btree (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "index",
       "name": "message_idempotency_ledger_p23_pkey",
       "ready": true,
@@ -19996,7 +20026,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p24_pkey ON public.message_idempotency_ledger_p24 USING btree (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p24_pkey ON public.message_idempotency_ledger_p24 USING btree (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "index",
       "name": "message_idempotency_ledger_p24_pkey",
       "ready": true,
@@ -20016,7 +20046,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p25_pkey ON public.message_idempotency_ledger_p25 USING btree (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p25_pkey ON public.message_idempotency_ledger_p25 USING btree (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "index",
       "name": "message_idempotency_ledger_p25_pkey",
       "ready": true,
@@ -20036,7 +20066,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p26_pkey ON public.message_idempotency_ledger_p26 USING btree (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p26_pkey ON public.message_idempotency_ledger_p26 USING btree (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "index",
       "name": "message_idempotency_ledger_p26_pkey",
       "ready": true,
@@ -20056,7 +20086,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p27_pkey ON public.message_idempotency_ledger_p27 USING btree (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p27_pkey ON public.message_idempotency_ledger_p27 USING btree (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "index",
       "name": "message_idempotency_ledger_p27_pkey",
       "ready": true,
@@ -20076,7 +20106,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p28_pkey ON public.message_idempotency_ledger_p28 USING btree (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p28_pkey ON public.message_idempotency_ledger_p28 USING btree (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "index",
       "name": "message_idempotency_ledger_p28_pkey",
       "ready": true,
@@ -20096,7 +20126,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p29_pkey ON public.message_idempotency_ledger_p29 USING btree (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p29_pkey ON public.message_idempotency_ledger_p29 USING btree (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "index",
       "name": "message_idempotency_ledger_p29_pkey",
       "ready": true,
@@ -20116,7 +20146,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p30_pkey ON public.message_idempotency_ledger_p30 USING btree (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p30_pkey ON public.message_idempotency_ledger_p30 USING btree (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "index",
       "name": "message_idempotency_ledger_p30_pkey",
       "ready": true,
@@ -20136,7 +20166,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p31_pkey ON public.message_idempotency_ledger_p31 USING btree (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_p31_pkey ON public.message_idempotency_ledger_p31 USING btree (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "index",
       "name": "message_idempotency_ledger_p31_pkey",
       "ready": true,
@@ -20146,7 +20176,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_pkey ON ONLY public.message_idempotency_ledger USING btree (tenant_id, sender_id, conversation_id, client_msg_id)",
+      "definition": "CREATE UNIQUE INDEX message_idempotency_ledger_pkey ON ONLY public.message_idempotency_ledger USING btree (app_id, sender_id, conversation_id, client_msg_id)",
       "kind": "index",
       "name": "message_idempotency_ledger_pkey",
       "ready": true,
@@ -20166,12 +20196,22 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE UNIQUE INDEX message_plugin_states_pkey ON public.message_plugin_states USING btree (tenant_id, server_msg_id)",
+      "definition": "CREATE UNIQUE INDEX message_plugin_states_pkey ON public.message_plugin_states USING btree (app_id, server_msg_id)",
       "kind": "index",
       "name": "message_plugin_states_pkey",
       "ready": true,
       "replica_identity": false,
       "table": "message_plugin_states",
+      "valid": true
+    },
+    {
+      "clustered": false,
+      "definition": "CREATE UNIQUE INDEX message_reactions_app_id_message_id_emoji_key ON public.message_reactions USING btree (app_id, message_id, emoji)",
+      "kind": "index",
+      "name": "message_reactions_app_id_message_id_emoji_key",
+      "ready": true,
+      "replica_identity": false,
+      "table": "message_reactions",
       "valid": true
     },
     {
@@ -20186,12 +20226,12 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE UNIQUE INDEX message_reactions_tenant_id_message_id_emoji_key ON public.message_reactions USING btree (tenant_id, message_id, emoji)",
+      "definition": "CREATE UNIQUE INDEX message_read_records_app_id_message_id_user_id_key ON public.message_read_records USING btree (app_id, message_id, user_id)",
       "kind": "index",
-      "name": "message_reactions_tenant_id_message_id_emoji_key",
+      "name": "message_read_records_app_id_message_id_user_id_key",
       "ready": true,
       "replica_identity": false,
-      "table": "message_reactions",
+      "table": "message_read_records",
       "valid": true
     },
     {
@@ -20206,12 +20246,12 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE UNIQUE INDEX message_read_records_tenant_id_message_id_user_id_key ON public.message_read_records USING btree (tenant_id, message_id, user_id)",
+      "definition": "CREATE UNIQUE INDEX message_visibility_app_id_message_id_user_id_scope_key ON public.message_visibility USING btree (app_id, message_id, user_id, scope)",
       "kind": "index",
-      "name": "message_read_records_tenant_id_message_id_user_id_key",
+      "name": "message_visibility_app_id_message_id_user_id_scope_key",
       "ready": true,
       "replica_identity": false,
-      "table": "message_read_records",
+      "table": "message_visibility",
       "valid": true
     },
     {
@@ -20226,17 +20266,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE UNIQUE INDEX message_visibility_tenant_id_message_id_user_id_scope_key ON public.message_visibility USING btree (tenant_id, message_id, user_id, scope)",
-      "kind": "index",
-      "name": "message_visibility_tenant_id_message_id_user_id_scope_key",
-      "ready": true,
-      "replica_identity": false,
-      "table": "message_visibility",
-      "valid": true
-    },
-    {
-      "clustered": false,
-      "definition": "CREATE UNIQUE INDEX message_write_ledger_pkey ON public.message_write_ledger USING btree (tenant_id, server_id)",
+      "definition": "CREATE UNIQUE INDEX message_write_ledger_pkey ON public.message_write_ledger USING btree (app_id, server_id)",
       "kind": "index",
       "name": "message_write_ledger_pkey",
       "ready": true,
@@ -20296,9 +20326,9 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE UNIQUE INDEX pinned_messages_pkey ON public.pinned_messages USING btree (id)",
+      "definition": "CREATE UNIQUE INDEX pinned_messages_app_id_conversation_id_message_id_scope_own_key ON public.pinned_messages USING btree (app_id, conversation_id, message_id, scope, owner_user_id)",
       "kind": "index",
-      "name": "pinned_messages_pkey",
+      "name": "pinned_messages_app_id_conversation_id_message_id_scope_own_key",
       "ready": true,
       "replica_identity": false,
       "table": "pinned_messages",
@@ -20306,9 +20336,9 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE UNIQUE INDEX pinned_messages_tenant_id_conversation_id_message_id_scope__key ON public.pinned_messages USING btree (tenant_id, conversation_id, message_id, scope, owner_user_id)",
+      "definition": "CREATE UNIQUE INDEX pinned_messages_pkey ON public.pinned_messages USING btree (id)",
       "kind": "index",
-      "name": "pinned_messages_tenant_id_conversation_id_message_id_scope__key",
+      "name": "pinned_messages_pkey",
       "ready": true,
       "replica_identity": false,
       "table": "pinned_messages",
@@ -20356,7 +20386,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE UNIQUE INDEX plugin_entity_bindings_pkey ON public.plugin_entity_bindings USING btree (tenant_id, plugin_id, entity, server_msg_id)",
+      "definition": "CREATE UNIQUE INDEX plugin_entity_bindings_pkey ON public.plugin_entity_bindings USING btree (app_id, plugin_id, entity, server_msg_id)",
       "kind": "index",
       "name": "plugin_entity_bindings_pkey",
       "ready": true,
@@ -20366,7 +20396,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE UNIQUE INDEX plugin_entity_lifecycle_outbox_entity_key ON public.plugin_entity_lifecycle_outbox USING btree (tenant_id, plugin_id, entity, reason)",
+      "definition": "CREATE UNIQUE INDEX plugin_entity_lifecycle_outbox_entity_key ON public.plugin_entity_lifecycle_outbox USING btree (app_id, plugin_id, entity, reason)",
       "kind": "index",
       "name": "plugin_entity_lifecycle_outbox_entity_key",
       "ready": true,
@@ -20466,37 +20496,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE UNIQUE INDEX tenant_client_policy_pkey ON public.tenant_client_policy USING btree (tenant_id)",
-      "kind": "index",
-      "name": "tenant_client_policy_pkey",
-      "ready": true,
-      "replica_identity": false,
-      "table": "tenant_client_policy",
-      "valid": true
-    },
-    {
-      "clustered": false,
-      "definition": "CREATE UNIQUE INDEX tenant_notice_outbox_pkey ON public.tenant_notice_outbox USING btree (tenant_id, topic)",
-      "kind": "index",
-      "name": "tenant_notice_outbox_pkey",
-      "ready": true,
-      "replica_identity": false,
-      "table": "tenant_notice_outbox",
-      "valid": true
-    },
-    {
-      "clustered": false,
-      "definition": "CREATE UNIQUE INDEX tenants_pkey ON public.tenants USING btree (tenant_id)",
-      "kind": "index",
-      "name": "tenants_pkey",
-      "ready": true,
-      "replica_identity": false,
-      "table": "tenants",
-      "valid": true
-    },
-    {
-      "clustered": false,
-      "definition": "CREATE UNIQUE INDEX thread_participants_pkey ON public.thread_participants USING btree (tenant_id, thread_id, user_id)",
+      "definition": "CREATE UNIQUE INDEX thread_participants_pkey ON public.thread_participants USING btree (app_id, thread_id, user_id)",
       "kind": "index",
       "name": "thread_participants_pkey",
       "ready": true,
@@ -20506,7 +20506,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE UNIQUE INDEX threads_pkey ON public.threads USING btree (tenant_id, id)",
+      "definition": "CREATE UNIQUE INDEX threads_pkey ON public.threads USING btree (app_id, id)",
       "kind": "index",
       "name": "threads_pkey",
       "ready": true,
@@ -20516,7 +20516,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE UNIQUE INDEX uq_hook_configs_platform_name ON public.hook_configs USING btree (hook_type, name) WHERE (tenant_id IS NULL)",
+      "definition": "CREATE UNIQUE INDEX uq_hook_configs_platform_name ON public.hook_configs USING btree (hook_type, name) WHERE (app_id IS NULL)",
       "kind": "index",
       "name": "uq_hook_configs_platform_name",
       "ready": true,
@@ -20526,7 +20526,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE UNIQUE INDEX user_notification_settings_pkey ON public.user_notification_settings USING btree (tenant_id, user_id)",
+      "definition": "CREATE UNIQUE INDEX user_notification_settings_pkey ON public.user_notification_settings USING btree (app_id, user_id)",
       "kind": "index",
       "name": "user_notification_settings_pkey",
       "ready": true,
@@ -20536,7 +20536,7 @@
     },
     {
       "clustered": false,
-      "definition": "CREATE UNIQUE INDEX user_sync_cursor_pkey ON public.user_sync_cursor USING btree (tenant_id, user_id, conversation_id)",
+      "definition": "CREATE UNIQUE INDEX user_sync_cursor_pkey ON public.user_sync_cursor USING btree (app_id, user_id, conversation_id)",
       "kind": "index",
       "name": "user_sync_cursor_pkey",
       "ready": true,
@@ -20608,6 +20608,50 @@
     {
       "force_row_security": false,
       "kind": "relation",
+      "name": "app_client_policy",
+      "options": null,
+      "partition": null,
+      "persistence": "p",
+      "replica_identity": "d",
+      "row_security": false,
+      "type": "r"
+    },
+    {
+      "force_row_security": false,
+      "kind": "relation",
+      "name": "app_notice_outbox",
+      "options": null,
+      "partition": null,
+      "persistence": "p",
+      "replica_identity": "d",
+      "row_security": false,
+      "type": "r"
+    },
+    {
+      "force_row_security": false,
+      "kind": "relation",
+      "name": "apps",
+      "options": null,
+      "partition": null,
+      "persistence": "p",
+      "replica_identity": "d",
+      "row_security": false,
+      "type": "r"
+    },
+    {
+      "force_row_security": false,
+      "kind": "relation",
+      "name": "capability_app_switches",
+      "options": null,
+      "partition": null,
+      "persistence": "p",
+      "replica_identity": "d",
+      "row_security": false,
+      "type": "r"
+    },
+    {
+      "force_row_security": false,
+      "kind": "relation",
       "name": "capability_audit_log",
       "options": null,
       "partition": null,
@@ -20631,17 +20675,6 @@
       "force_row_security": false,
       "kind": "relation",
       "name": "capability_service_settings",
-      "options": null,
-      "partition": null,
-      "persistence": "p",
-      "replica_identity": "d",
-      "row_security": false,
-      "type": "r"
-    },
-    {
-      "force_row_security": false,
-      "kind": "relation",
-      "name": "capability_tenant_switches",
       "options": null,
       "partition": null,
       "persistence": "p",
@@ -20841,7 +20874,7 @@
       "kind": "relation",
       "name": "message_idempotency_ledger",
       "options": null,
-      "partition": "HASH (tenant_id, sender_id)",
+      "partition": "HASH (app_id, sender_id)",
       "persistence": "p",
       "replica_identity": "d",
       "row_security": false,
@@ -21433,39 +21466,6 @@
     {
       "force_row_security": false,
       "kind": "relation",
-      "name": "tenant_client_policy",
-      "options": null,
-      "partition": null,
-      "persistence": "p",
-      "replica_identity": "d",
-      "row_security": false,
-      "type": "r"
-    },
-    {
-      "force_row_security": false,
-      "kind": "relation",
-      "name": "tenant_notice_outbox",
-      "options": null,
-      "partition": null,
-      "persistence": "p",
-      "replica_identity": "d",
-      "row_security": false,
-      "type": "r"
-    },
-    {
-      "force_row_security": false,
-      "kind": "relation",
-      "name": "tenants",
-      "options": null,
-      "partition": null,
-      "persistence": "p",
-      "replica_identity": "d",
-      "row_security": false,
-      "type": "r"
-    },
-    {
-      "force_row_security": false,
-      "kind": "relation",
       "name": "thread_participants",
       "options": null,
       "partition": null,
@@ -21515,18 +21515,18 @@
       "table": "plugin_app_states"
     },
     {
+      "definition": "CREATE TRIGGER trigger_capability_app_switches_updated_at BEFORE UPDATE ON public.capability_app_switches FOR EACH ROW EXECUTE FUNCTION set_updated_at()",
+      "enabled": "O",
+      "kind": "trigger",
+      "name": "trigger_capability_app_switches_updated_at",
+      "table": "capability_app_switches"
+    },
+    {
       "definition": "CREATE TRIGGER trigger_capability_service_settings_updated_at BEFORE UPDATE ON public.capability_service_settings FOR EACH ROW EXECUTE FUNCTION set_updated_at()",
       "enabled": "O",
       "kind": "trigger",
       "name": "trigger_capability_service_settings_updated_at",
       "table": "capability_service_settings"
-    },
-    {
-      "definition": "CREATE TRIGGER trigger_capability_tenant_switches_updated_at BEFORE UPDATE ON public.capability_tenant_switches FOR EACH ROW EXECUTE FUNCTION set_updated_at()",
-      "enabled": "O",
-      "kind": "trigger",
-      "name": "trigger_capability_tenant_switches_updated_at",
-      "table": "capability_tenant_switches"
     },
     {
       "definition": "CREATE TRIGGER trigger_conversation_participants_updated_at BEFORE UPDATE ON public.conversation_participants FOR EACH ROW EXECUTE FUNCTION set_updated_at()",
@@ -21708,8 +21708,8 @@
     "initial/catalog.sql": "cd270e141fe5d1cbf51cde3ac3fcb580de1e60d408372ee2c7e51ccc820cb0fd",
     "initial/database.sql": "8f16ea0bd02305b05a7d18035d555900f5ac3eb097d32b161fbf2f4db9df803d",
     "initial/roles.sql": "00eb565dfb2df61632c2322abbb46566cb946b67fd2fb462aad55f1b8e0675e1",
-    "initial/schema.sql": "fdedf7d8b2ec747c0a2e0bd837177fb52657609443b5621e86ba4445e58b1684",
-    "initial/seeds.sql": "138a2fff772c1c6fe964a07c3c34f28ae780f42cf068c0f21ef5a34d12dce470"
+    "initial/schema.sql": "0b9f4a073be3bd2ebfeb0ba8327d440e9ce08f7e3ec3b198208e6a4ea8d0673f",
+    "initial/seeds.sql": "168fa7dd8b4efa8a1694774c7bbe53754a135cf3bccb70e359d44f42a75488db"
   },
   "version": 1
 }
