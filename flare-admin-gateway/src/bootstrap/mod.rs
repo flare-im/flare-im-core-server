@@ -72,8 +72,9 @@ async fn serve(
     let request_timeout = Duration::from_secs(settings.grpc.request_timeout_secs);
     // 进程级 gRPC 通道解析器：固定下游与可选的 Capability 下游共用。
     let consul = flare_im_core_service_kit::discovery::ConsulAgent::new();
-    let channels =
-        Arc::new(flare_im_core_service_kit::discovery::GrpcChannelResolver::new(consul.clone(), &*registry));
+    let channels = Arc::new(
+        flare_im_core_service_kit::discovery::GrpcChannelResolver::new(consul.clone(), &*registry),
+    );
     let clients = Arc::new(
         AdminGrpcClients::connect(
             registry.clone(),
@@ -89,22 +90,7 @@ async fn serve(
     // 其余管理接口不受影响。
     let capability = connect_capability(service, &registry, &settings, channels).await?;
 
-    let observed_verifier = staff_verifier.clone();
-    let ops = flare_im_server_runtime::flare_im_server_runtime_infra::ops::RuntimeProbe::configured(
-        "core-admin",
-        tree.runtime()
-            .observability
-            .ops_read_token
-            .as_ref()
-            .map(|t| t.expose()),
-        move || {
-            use flare_im_server_runtime::flare_im_server_runtime_infra::ops::LoadedKeys;
-            Some(std::collections::BTreeMap::from([(
-                "context".into(),
-                LoadedKeys::context(observed_verifier.key_set()),
-            )]))
-        },
-    )?;
+    let ops = ops_probe(tree, staff_verifier.clone())?;
     let app = create_admin_router(clients, capability)
         .layer(flare_im_core_service_kit::metrics::HttpMetricsLayer::new(
             ADMIN_GATEWAY,
@@ -151,6 +137,26 @@ async fn serve(
 }
 
 /// 应用运行时、能力目录与开关、插件、Hook 治理只经这条可选下游；`capability = false` 即关闭。
+/// The read-only ops probe: `observability.ops_read_token` enables it; it reports the context
+/// key set the staff verifier holds.
+fn ops_probe(
+    tree: &flare_im_server_runtime_config::ConfigTree,
+    verifier: Arc<flare_im_server_runtime::SignedContextVerifier>,
+) -> Result<Option<flare_im_server_runtime::flare_im_server_runtime_infra::ops::RuntimeProbe>> {
+    use flare_im_server_runtime::flare_im_server_runtime_infra::ops::{LoadedKeys, RuntimeProbe};
+    let token = tree.runtime().observability.ops_read_token.as_ref();
+    Ok(RuntimeProbe::configured(
+        "core-admin",
+        token.map(|t| t.expose()),
+        move || {
+            Some(std::collections::BTreeMap::from([(
+                "context".into(),
+                LoadedKeys::context(verifier.key_set()),
+            )]))
+        },
+    )?)
+}
+
 async fn connect_capability(
     service: &AdminGatewaySection,
     registry: &Arc<Registry>,
