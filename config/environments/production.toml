@@ -1,0 +1,17 @@
+# 生产环境：只放与 base.toml 不同的值。密钥只写引用，值由部署注入。
+[deployment]
+tier = "production"
+
+[observability.logging]
+level = "info"
+format = "json"
+
+[registry]
+mode = "consul"
+endpoints = ["http://consul.service:8500"]
+
+[resources.object_storage.default]
+endpoint = "https://s3.us-west-2.amazonaws.com"
+bucket = "flare-media-production"
+region = "us-west-2"
+path_style = false

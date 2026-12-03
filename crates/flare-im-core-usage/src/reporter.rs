@@ -136,6 +136,26 @@ impl UsageReporter {
         }
     }
 
+    /// Connects to `url` (`resources.nats.<usage>`) with a window of `window_secs`
+    /// (10..=3600, default 60); `None` is a disabled reporter with one warning.
+    pub async fn from_config(
+        producer: &'static str,
+        url: Option<&str>,
+        window_secs: Option<u64>,
+    ) -> Result<Self> {
+        match url.map(str::trim).filter(|u| !u.is_empty()) {
+            Some(url) => {
+                let window =
+                    window_from_env(window_secs.map(|s| s.to_string()).as_deref())?;
+                Self::connect(producer, url, window).await
+            }
+            None => {
+                tracing::warn!(producer, "no usage NATS configured: usage is not reported");
+                Ok(Self::disabled())
+            }
+        }
+    }
+
     /// Connects to the usage stream (declaring it when missing); unreachable is an error.
     pub async fn connect(producer: &'static str, url: &str, window: Duration) -> Result<Self> {
         let sink = NatsProducer::new(&UsageNats {

@@ -14,6 +14,7 @@ name = "flare-capability"
 path = "src/main.rs"
 
 [dependencies]
+flare-im-server-runtime-config = { workspace = true }
 flare-im-core-contracts = { workspace = true }
 flare-im-core-service-kit = { workspace = true }
 flare-im-core-hooks = { workspace = true }

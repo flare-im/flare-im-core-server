@@ -12,6 +12,7 @@ name = "flare-orchestrator"
 path = "src/main.rs"
 
 [dependencies]
+flare-im-server-runtime-config = { workspace = true }
 anyhow = { workspace = true }
 async-trait = { workspace = true }
 base64 = { workspace = true }

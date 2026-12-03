@@ -22,6 +22,19 @@ impl TrustedIntegrationPrincipals {
         Self(comma_list(list).into())
     }
 
+    /// From a configured list; blanks are ignored.
+    pub fn from_list(items: &[String]) -> Self {
+        Self(
+            items
+                .iter()
+                .map(|i| i.trim())
+                .filter(|i| !i.is_empty())
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+                .into(),
+        )
+    }
+
     /// From `FLARE_CORE_TRUSTED_INTEGRATION_PRINCIPALS`; unset means none.
     pub fn from_env() -> Self {
         Self::parse(&std::env::var(TRUSTED_INTEGRATION_PRINCIPALS_ENV).unwrap_or_default())

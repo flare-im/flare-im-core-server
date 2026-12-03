@@ -19,6 +19,9 @@ pub use flare_im_server_runtime::auth::{
 };
 
 mod loader;
+pub mod examples;
+mod product;
+mod startup;
 mod overlay;
 mod services;
 mod types;
@@ -34,5 +37,8 @@ pub(crate) use loader::{
     expand_env_placeholders_in_value_with, load_config_from_source,
 };
 pub use overlay::ConfigOverlay;
+pub use product::*;
+pub use startup::{Startup, start};
+pub use flare_im_server_runtime_config::{ConfigError, ConfigTree, ServiceSection, Validate};
 pub use services::*;
 pub use types::*;

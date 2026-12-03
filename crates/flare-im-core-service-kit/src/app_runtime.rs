@@ -25,7 +25,8 @@ use sqlx::postgres::PgPoolOptions;
 use sqlx::{PgPool, Row};
 
 /// 未知应用（本地没有投影）时的接入策略。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum AppAccessPolicy {
     /// 放行：单应用 / 开发部署无需先推投影。
     #[default]

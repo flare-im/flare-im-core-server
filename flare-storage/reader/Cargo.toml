@@ -12,6 +12,7 @@ name = "flare-storage-reader"
 path = "src/main.rs"
 
 [dependencies]
+flare-im-server-runtime-config = { workspace = true }
 anyhow = { workspace = true }
 async-trait = { workspace = true }
 flare-im-server-runtime = { workspace = true, features = ["grpc", "discovery"] }
@@ -30,6 +31,7 @@ serde_json = { workspace = true }
 sha2 = { workspace = true }
 toml = { workspace = true }
 uuid = { workspace = true }
+url = { workspace = true }
 chrono = { workspace = true }
 prost-types = { workspace = true }
 prost = { workspace = true }

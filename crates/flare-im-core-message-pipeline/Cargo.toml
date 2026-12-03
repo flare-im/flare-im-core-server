@@ -5,6 +5,7 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+flare-im-server-runtime-config = { workspace = true }
 async-trait = { workspace = true }
 flare-grpc-proto = { workspace = true }
 flare-im-core-contracts = { workspace = true }

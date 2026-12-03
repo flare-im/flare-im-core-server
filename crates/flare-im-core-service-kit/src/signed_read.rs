@@ -54,6 +54,16 @@ pub fn service_signer_from_env(service: &str) -> Result<Option<SignedContextSign
     }
 }
 
+/// The Cell signer from a configured private key; `None` key is `None`, an unusable key is an error.
+pub fn service_signer(service: &str, private_key: Option<&str>) -> Result<Option<SignedContextSigner>> {
+    match private_key.map(str::trim).filter(|k| !k.is_empty()) {
+        Some(key) => SignedContextSigner::from_private_key(key)
+            .map(Some)
+            .map_err(|_| config_error(format!("invalid internal context private key for {service}"))),
+        None => Ok(None),
+    }
+}
+
 /// [`service_signer_from_env`] for a service whose reads have nothing else to sign them (WAL
 /// replay, broker consumers): a missing key is a startup error.
 pub fn required_service_signer_from_env(service: &str) -> Result<SignedContextSigner> {

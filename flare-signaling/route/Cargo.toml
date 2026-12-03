@@ -12,6 +12,7 @@ name = "flare-signaling-route"
 path = "src/main.rs"
 
 [dependencies]
+flare-im-server-runtime-config = { workspace = true }
 flare-im-server-runtime = { workspace = true, features = ["grpc", "discovery"] }
 flare-im-server-runtime-lifecycle = { workspace = true }
 flare-proto = { workspace = true }

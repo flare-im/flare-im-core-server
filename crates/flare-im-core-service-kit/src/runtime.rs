@@ -20,6 +20,8 @@ pub struct ImServiceRuntimePlan {
     pub address: SocketAddr,
     /// `[services.<name>.metrics]`; disabled when the section is absent.
     pub metrics: MetricsEndpointConfig,
+    /// TCP dependency checks (`name=host:port`), shared by runtime health and `/readyz`.
+    pub health_targets: Vec<String>,
 }
 
 impl ImServiceRuntimePlan {
@@ -29,10 +31,51 @@ impl ImServiceRuntimePlan {
             ServiceRuntime::new(&self.service_name)
                 .with_address(self.address)
                 .with_health_failure_action(HealthFailureAction::GracefulShutdown),
-            &self.service_name,
+            &self.health_targets,
         );
         attach_metrics_endpoint(runtime, &self.service_name, self.metrics.clone())
     }
+}
+
+impl ImServiceRuntimePlan {
+    /// 监听取私有段的 `listen`，缺省用服务目录的默认端口；服务名取服务目录的发现名。
+    pub fn for_service<T: flare_im_server_runtime_config::ServiceSection>(
+        tree: &flare_im_server_runtime_config::ConfigTree,
+        listen: Option<SocketAddr>,
+        metrics: Option<&crate::config::ServiceMetrics>,
+    ) -> Self {
+        Self {
+            service_name: catalog_name::<T>().to_string(),
+            address: listen.unwrap_or_else(|| tree.default_listen::<T>()),
+            metrics: MetricsEndpointConfig::from_metrics(metrics),
+            health_targets: Vec::new(),
+        }
+    }
+
+    pub fn with_health_targets(mut self, targets: Vec<String>) -> Self {
+        self.health_targets = targets;
+        self
+    }
+}
+
+/// 服务目录里 `T::KEY` 的发现名。
+pub fn catalog_name<T: flare_im_server_runtime_config::ServiceSection>() -> &'static str {
+    crate::config::PRODUCT
+        .service(T::KEY)
+        .map(|s| s.discovery_name)
+        .expect("service section key is in the Core service catalog")
+}
+
+/// 后台服务（不监听 gRPC）的运行时，带私有段里可选的 Prometheus 出口。
+pub fn background_runtime_for<T: flare_im_server_runtime_config::ServiceSection>(
+    metrics: Option<&crate::config::ServiceMetrics>,
+) -> ServiceRuntime {
+    let name = catalog_name::<T>();
+    attach_metrics_endpoint(
+        background_service_runtime(name),
+        name,
+        MetricsEndpointConfig::from_metrics(metrics),
+    )
 }
 
 /// Build a named background runtime for MQ consumers and workers.
@@ -44,7 +87,7 @@ pub fn background_service_runtime(service_name: impl Into<String>) -> ServiceRun
     crate::health::attach_runtime_health_checks(
         ServiceRuntime::new(service_name.clone())
             .with_health_failure_action(HealthFailureAction::GracefulShutdown),
-        &service_name,
+        &[],
     )
 }
 
@@ -111,6 +154,7 @@ pub fn build_service_runtime_plan(
         service_name,
         address,
         metrics,
+        health_targets: Vec::new(),
     })
 }
 

@@ -103,6 +103,17 @@ impl AuditEffects {
         }
     }
 
+    /// Connects to `url` (`resources.nats.<audit>`); `None` is a disabled sink with a warning.
+    pub async fn from_url(source: &'static str, url: Option<&str>) -> Result<Self> {
+        match url.map(str::trim).filter(|u| !u.is_empty()) {
+            Some(url) => Self::connect(source, url).await,
+            None => {
+                tracing::warn!(source, "no audit NATS configured: audit broker publishing is disabled");
+                Ok(Self::disabled(source))
+            }
+        }
+    }
+
     pub async fn connect(source: &'static str, url: &str) -> Result<Self> {
         let producer = NatsProducer::new(&AuditNats {
             url: url.to_owned(),

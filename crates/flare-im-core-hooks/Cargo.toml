@@ -14,6 +14,7 @@ arc-swap = "1"
 async-trait = { workspace = true }
 base64 = { workspace = true }
 flare-im-server-runtime-base = { workspace = true }
+flare-im-server-runtime-config = { workspace = true }
 flare-grpc-proto = { workspace = true }
 flare-im-core-contracts = { version = "1.0.3", path = "../flare-im-core-contracts" }
 flare-im-core-service-kit = { version = "1.0.3", path = "../flare-im-core-service-kit", features = ["discovery"] }

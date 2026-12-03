@@ -1,0 +1,16 @@
+# 预发环境：只放与 base.toml 不同的值。密钥只写引用，值由部署注入。
+[deployment]
+tier = "staging"
+
+[observability.logging]
+format = "json"
+
+[registry]
+mode = "consul"
+endpoints = ["http://consul.service:8500"]
+
+[resources.object_storage.default]
+endpoint = "https://oss-cn-hangzhou.aliyuncs.com"
+bucket = "flare-media-staging"
+region = "oss-cn-hangzhou"
+path_style = false

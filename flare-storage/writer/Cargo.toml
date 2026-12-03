@@ -12,6 +12,7 @@ name = "flare-storage-writer"
 path = "src/main.rs"
 
 [dependencies]
+flare-im-server-runtime-config = { workspace = true }
 anyhow = { workspace = true }
 async-trait = { workspace = true }
 flare-im-server-runtime = { workspace = true, features = ["nats", "kafka"] }

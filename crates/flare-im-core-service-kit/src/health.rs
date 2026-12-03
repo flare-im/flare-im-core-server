@@ -11,34 +11,22 @@ use std::time::Duration;
 use flare_im_server_runtime_lifecycle::error::HealthError;
 use flare_im_server_runtime_lifecycle::{HealthCheck, ServiceRuntime};
 
-/// 为运行时附加默认依赖健康检查。
-///
-/// 通过环境变量 `FLARE_CORE_<SERVICE>_HEALTH_TARGETS` 配置检查目标：
-/// - `SERVICE` 由 service_name 规范化得到（去掉 `flare-` 前缀并转大写，下划线分隔）
-/// - 示例：`FLARE_CORE_SIGNALING_ROUTE_HEALTH_TARGETS=redis=127.0.0.1:6379,jetstream=127.0.0.1:9092`
+/// 为运行时附加依赖健康检查（目标见 [`dependency_checks`]）。
 pub fn attach_runtime_health_checks(
     mut runtime: ServiceRuntime,
-    service_name: &str,
+    targets: &[String],
 ) -> ServiceRuntime {
-    for check in dependency_checks_from_env(service_name) {
+    for check in dependency_checks(targets) {
         runtime = runtime.add_health_check(check);
     }
     runtime
 }
 
-/// `FLARE_CORE_<SERVICE>_HEALTH_TARGETS` 声明的依赖检查；运行时健康检查与 `/readyz` 共用同一份目标。
-fn dependency_checks_from_env(service_name: &str) -> Vec<Arc<dyn HealthCheck>> {
-    let env_key = format!(
-        "FLARE_CORE_{}_HEALTH_TARGETS",
-        normalize_service_key(service_name)
-    );
-    let raw = match std::env::var(&env_key) {
-        Ok(v) if !v.trim().is_empty() => v,
-        _ => return Vec::new(),
-    };
-
-    raw.split(',')
-        .map(str::trim)
+/// 私有段 `health_targets`（`name=host:port` 或 `host:port`）声明的依赖检查；运行时健康检查与 `/readyz` 共用。
+pub fn dependency_checks(targets: &[String]) -> Vec<Arc<dyn HealthCheck>> {
+    targets
+        .iter()
+        .map(|t| t.trim())
         .filter(|s| !s.is_empty())
         .map(|target| {
             let (name, endpoint) = parse_named_target(target);
@@ -75,10 +63,6 @@ impl Readiness {
         }
     }
 
-    /// 依赖检查取 `FLARE_CORE_<SERVICE>_HEALTH_TARGETS`（与运行时健康检查同一份）。
-    pub fn from_env(service_name: &str) -> Self {
-        Self::new(dependency_checks_from_env(service_name))
-    }
 
     /// 启动装配完成。停机开始后再调用不会把状态拨回就绪。
     pub fn mark_ready(&self) {
@@ -145,14 +129,6 @@ pub fn readyz_router(readiness: Arc<Readiness>) -> axum::Router {
     )
 }
 
-fn normalize_service_key(service_name: &str) -> String {
-    service_name
-        .trim()
-        .to_ascii_uppercase()
-        .trim_start_matches("FLARE_")
-        .trim_start_matches("FLARE-")
-        .replace('-', "_")
-}
 
 fn parse_named_target(input: &str) -> (String, String) {
     if let Some((name, endpoint)) = input.split_once('=') {

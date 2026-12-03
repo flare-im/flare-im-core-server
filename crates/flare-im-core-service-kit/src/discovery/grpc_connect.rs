@@ -12,6 +12,7 @@ use tonic::transport::Channel;
 
 use crate::ServiceClient;
 use crate::config::{FlareAppConfig, ServiceRuntimeConfig};
+use crate::discovery::RegistryView;
 use crate::discovery::ConsulAgent;
 use crate::gateway::{GatewayRouter, GatewayRouterConfig};
 use crate::service_names::{
@@ -123,14 +124,14 @@ pub fn static_grpc_endpoint_from_app_config(
 
 /// 启动期连接：立即返回 lazy Channel，**不**等待 Consul / 对端进程。
 pub fn connect_grpc_channel_lazy_from_app_config(
-    app_config: &FlareAppConfig,
+    app_config: &impl RegistryView,
     dependency: &str,
     service_type: &str,
     static_fallback_uri: &str,
 ) -> Result<Channel, Box<dyn std::error::Error + Send + Sync>> {
     connect_grpc_channel_lazy_in_mode(
         app_config,
-        app_config.uses_static_registry(),
+        app_config.static_mode(),
         dependency,
         service_type,
         static_fallback_uri,
@@ -138,14 +139,14 @@ pub fn connect_grpc_channel_lazy_from_app_config(
 }
 
 fn connect_grpc_channel_lazy_in_mode(
-    app_config: &FlareAppConfig,
+    app_config: &impl RegistryView,
     static_registry_mode: bool,
     dependency: &str,
     _service_type: &str,
     static_fallback_uri: &str,
 ) -> Result<Channel, Box<dyn std::error::Error + Send + Sync>> {
     if static_registry_mode {
-        let endpoint = static_grpc_endpoint_from_app_config(app_config, dependency)?;
+        let endpoint = app_config.static_endpoint(dependency)?;
         return connect_static_lazy(&endpoint, StaticChannelPolicy::DEFAULT);
     }
     connect_static_lazy(static_fallback_uri, StaticChannelPolicy::DEFAULT)
@@ -155,7 +156,7 @@ fn connect_grpc_channel_lazy_in_mode(
 /// 静态回退按 [`StaticChannelPolicy::DEFAULT`] 建连。
 pub async fn connect_grpc_channel_from_app_config(
     consul: &ConsulAgent,
-    app_config: &FlareAppConfig,
+    app_config: &impl RegistryView,
     dependency: &str,
     service_type: &str,
     static_fallback_uri: &str,
@@ -175,7 +176,7 @@ pub async fn connect_grpc_channel_from_app_config(
 /// `GRPC_CONNECT_TIMEOUT_SECS`）；注册中心发现到的通道不受该策略影响。
 pub async fn connect_grpc_channel_from_app_config_with_policy(
     consul: &ConsulAgent,
-    app_config: &FlareAppConfig,
+    app_config: &impl RegistryView,
     dependency: &str,
     service_type: &str,
     static_fallback_uri: &str,
@@ -184,7 +185,7 @@ pub async fn connect_grpc_channel_from_app_config_with_policy(
     connect_grpc_channel_from_app_config_inner(
         consul,
         app_config,
-        app_config.uses_static_registry(),
+        app_config.static_mode(),
         dependency,
         service_type,
         static_fallback_uri,
@@ -195,7 +196,7 @@ pub async fn connect_grpc_channel_from_app_config_with_policy(
 
 async fn connect_grpc_channel_from_app_config_inner(
     consul: &ConsulAgent,
-    app_config: &FlareAppConfig,
+    app_config: &impl RegistryView,
     static_registry_mode: bool,
     dependency: &str,
     service_type: &str,
@@ -203,7 +204,7 @@ async fn connect_grpc_channel_from_app_config_inner(
     policy: StaticChannelPolicy,
 ) -> Result<Channel, Box<dyn std::error::Error + Send + Sync>> {
     if static_registry_mode {
-        let endpoint = static_grpc_endpoint_from_app_config(app_config, dependency)?;
+        let endpoint = app_config.static_endpoint(dependency)?;
         return connect_static_lazy(&endpoint, policy);
     }
     match create_discover_from_config(consul, app_config, service_type).await? {
@@ -233,6 +234,36 @@ async fn connect_grpc_channel_from_app_config_inner(
         }
         None => connect_static_lazy(static_fallback_uri, policy),
     }
+}
+
+/// 构建 [`GatewayRouter`]：有注册中心时注入双份 `ServiceDiscover` + [`ServiceClient`]；无则静态回退。
+/// `session_redis_url` 是 Online 会话 Redis（网关租约同在此库）；`None` 时不查租约。
+pub async fn build_gateway_router(
+    consul: &ConsulAgent,
+    registry: &impl RegistryView,
+    access_gateway_service_name: &str,
+    static_fallback: Option<String>,
+    session_redis_url: Option<&str>,
+) -> Result<Arc<GatewayRouter>, Box<dyn std::error::Error + Send + Sync>> {
+    let router = build_gateway_router_without_lease(
+        consul,
+        registry,
+        access_gateway_service_name,
+        static_fallback,
+    )
+    .await?;
+    let Some(url) = session_redis_url else {
+        tracing::info!("Online session redis not configured; gateway lease checks disabled");
+        return Ok(router);
+    };
+    match crate::gateway::lease::GatewayLeaseProbe::from_redis_url(url) {
+        Ok(probe) => router.attach_lease_probe(Arc::new(probe)),
+        Err(error) => tracing::warn!(
+            %error,
+            "invalid Online session redis url; gateway lease checks disabled"
+        ),
+    }
+    Ok(router)
 }
 
 /// 构建 [`GatewayRouter`]：有注册中心时注入双份 `ServiceDiscover` + [`ServiceClient`]；无则静态回退。
@@ -267,7 +298,7 @@ pub async fn build_gateway_router_from_app_config(
 
 async fn build_gateway_router_without_lease(
     consul: &ConsulAgent,
-    app_config: &FlareAppConfig,
+    app_config: &impl RegistryView,
     access_gateway_service_name: &str,
     static_fallback: Option<String>,
 ) -> Result<Arc<GatewayRouter>, Box<dyn std::error::Error + Send + Sync>> {

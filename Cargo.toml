@@ -148,6 +148,7 @@ flare-im-server-runtime = { version = "1.1.1", path = "../flare-im-server-runtim
 flare-im-server-runtime-base = { version = "1.1.1", path = "../flare-im-server-runtime/flare-im-server-runtime-base" }
 flare-im-server-runtime-messaging = { version = "1.1.1", path = "../flare-im-server-runtime/flare-im-server-runtime-messaging" }
 flare-im-server-runtime-lifecycle = { version = "1.1.1", path = "../flare-im-server-runtime/flare-im-server-runtime-lifecycle" }
+flare-im-server-runtime-config = { version = "1.1.1", path = "../flare-im-server-runtime/flare-im-server-runtime-config" }
 
 # Flare IM shared crates
 flare-im-core-contracts = { version = "1.0.3", path = "crates/flare-im-core-contracts" }

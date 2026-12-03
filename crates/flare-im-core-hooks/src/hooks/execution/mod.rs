@@ -19,5 +19,7 @@ pub use record::{
     HOOK_REWRITE_INVALID_CODE, HOOK_TIMEOUT_CODE, HookExecutionClass, HookExecutionOutcome,
     HookExecutionRecord, MAX_RECORDED_FIELD_CHARS, bounded, execution_hook_id,
 };
-pub use settings::{HookExecutionConfig, HookRuntimeSettings};
+pub use settings::{
+    HookCircuitSection, HookExecutionConfig, HookExecutionsSection, HookRuntimeSettings,
+};
 pub use writer::{HookExecutionSink, run_writer};

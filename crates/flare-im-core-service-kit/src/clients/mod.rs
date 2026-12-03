@@ -12,7 +12,6 @@ use serde::Deserialize;
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::config::FlareAppConfig;
 use crate::discovery::{GrpcChannelResolver, StaticChannelPolicy};
 
 pub use capability_client::{CapabilityAdminClientWrapper, CapabilityDownstreamConfig};
@@ -162,7 +161,7 @@ impl GrpcClients {
 
     /// 通过服务发现（或静态回退）初始化所有下游 gRPC 客户端。
     pub async fn new(
-        app_config: Arc<FlareAppConfig>,
+        app_config: Arc<dyn crate::discovery::RegistryView + Send + Sync>,
         grpc: &DownstreamGrpcConfig,
         channels: Arc<GrpcChannelResolver>,
     ) -> Result<Self> {
@@ -232,7 +231,7 @@ pub struct AdminGrpcClients {
 impl AdminGrpcClients {
     /// 通过服务发现（或静态回退）只连 Admin Gateway 用到的五个下游。
     pub async fn connect(
-        app_config: Arc<FlareAppConfig>,
+        app_config: Arc<dyn crate::discovery::RegistryView + Send + Sync>,
         grpc: &DownstreamGrpcConfig,
         channels: Arc<GrpcChannelResolver>,
         request_timeout: Option<Duration>,

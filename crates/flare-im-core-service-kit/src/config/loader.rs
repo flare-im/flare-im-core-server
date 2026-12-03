@@ -1106,3 +1106,17 @@ pub(crate) fn default_config() -> FlareAppConfig {
         services: ServicesConfig::default(),
     }
 }
+
+impl crate::discovery::RegistryView for FlareAppConfig {
+    fn registry_config(&self) -> Option<crate::RegistryConfig> {
+        self.core.registry.clone()
+    }
+
+    fn static_mode(&self) -> bool {
+        self.uses_static_registry()
+    }
+
+    fn static_endpoint(&self, dependency: &str) -> Result<String> {
+        crate::discovery::static_grpc_endpoint_from_app_config(self, dependency)
+    }
+}

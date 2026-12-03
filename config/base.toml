@@ -1,139 +1,175 @@
-# Flare IM Core 基础配置
+# Flare IM Core 基础配置（六段形状，设计 docs/design/server-config-loading.md）
+#
+# 读取顺序：本文件 → services/*.toml → environments/<env>.toml → overrides/*.toml（不提交）
+# → 环境变量 FLARE_CORE__<PATH> → 命令行 --set。表深合并，数组整体替换。
+# 密钥只写引用（env:NAME / file:/abs/path）；开发机的值由 scripts/start_server.sh 生成到 logs/dev.env。
 
-[service]
-name = "flare-im-core"
-version = "0.1.0"
-
-[server]
-address = "0.0.0.0"
-port = 50051
+[observability.logging]
+# tracing 过滤表达式；开发环境在 environments/development.toml 调高。
+level = "info"
+format = "text"
 
 [registry]
-# 注册中心类型：etcd, consul, mesh
-registry_type = "consul"
-# 注册中心端点列表（Consul 默认端口 8500）
-endpoints = ["${FLARE_CORE_CONSUL_ENDPOINT:-http://localhost:28500}"]
-# 命名空间
+# consul | etcd | static。单机开发用 FLARE_CORE__REGISTRY__MODE=static 切到下方地址簿。
+mode = "consul"
+endpoints = ["http://localhost:28500"]
 namespace = "flare"
-# TTL（秒）
-ttl = 30
-# 负载均衡策略：round_robin, random, consistent_hash, least_connections
-# 默认：consistent_hash（一致性哈希，推荐用于网关路由）
-load_balance_strategy = "consistent_hash"
+ttl_secs = 30
+load_balance = "consistent_hash"
 
-[logging]
-# 日志级别：trace, debug, info, warn, error
-# 默认：debug（开发环境推荐，生产环境建议使用 info）
-# 未设置环境变量 RUST_LOG 时生效；`scripts/start_server.sh` 默认会导出带 sqlx/tokio 等降噪的 RUST_LOG。
-# 全链路排障可：`RUST_LOG=trace ./scripts/start_server.sh` 或第二参数 `trace`。
-level = "debug"
-# 是否显示目标模块名称
-with_target = false
-# 是否显示线程ID
-with_thread_ids = true
-# 是否显示文件名
-with_file = true
-# 是否显示行号
-with_line_number = true
-# stdout 格式：text（默认）或 json（一行一个事件，供采集器解析）。FLARE_CORE_LOG_FORMAT 优先。
-# 设置 OTEL_EXPORTER_OTLP_ENDPOINT（可选 OTEL_SERVICE_NAME）即启用 OTLP trace，与 json 可同时开。
-# format = "json"
+# 静态地址簿：只在 mode = "static" 时使用，键是服务目录的段键。
+[registry.static.core]
+api_gateway = "http://127.0.0.1:50050"
+admin_gateway = "http://127.0.0.1:50051"
+signaling_gateway = "http://127.0.0.1:60051"
+signaling_online = "http://127.0.0.1:50061"
+signaling_route = "http://127.0.0.1:50062"
+push_proxy = "http://127.0.0.1:50091"
+storage_reader = "http://127.0.0.1:60083"
+conversation = "http://127.0.0.1:50090"
+sync_orchestrator = "http://127.0.0.1:60084"
+message_ingest = "http://127.0.0.1:50182"
+orchestrator = "http://127.0.0.1:50181"
+capability = "http://127.0.0.1:50110"
+media = "http://127.0.0.1:60081"
 
-[metrics]
-# 是否把真实应用写进指标的 app_id 标签。私有化默认开（应用少，便于排障）；
-# 云部署应关闭，标签统一为 "_all"，按应用的数据走用量流与 trace/log。
+# ---- 资源：服务按名字引用 ----
+
+# 消息、媒体、能力等共用一个库，按用途分池。
+[resources.postgres.media]
+url = "env:FLARE_CORE_POSTGRES_URL"
+max_connections = 20
+min_connections = 2
+
+[resources.postgres.storage_writer]
+url = "env:FLARE_CORE_POSTGRES_URL"
+max_connections = 64
+min_connections = 12
+
+[resources.postgres.storage_reader]
+url = "env:FLARE_CORE_POSTGRES_URL"
+max_connections = 32
+min_connections = 6
+
+[resources.postgres.conversation]
+url = "env:FLARE_CORE_POSTGRES_URL"
+max_connections = 32
+min_connections = 6
+
+[resources.postgres.media_metadata]
+url = "env:FLARE_CORE_POSTGRES_URL"
+max_connections = 16
+min_connections = 2
+
+[resources.postgres.capability]
+url = "env:FLARE_CORE_POSTGRES_URL"
+max_connections = 12
+min_connections = 2
+
+# 应用运行时投影（apps 表）：网关 / ingest 每应用每秒最多一次点查，2 个连接足够。
+[resources.postgres.app_runtime]
+url = "env:FLARE_CORE_POSTGRES_URL"
+max_connections = 2
+min_connections = 0
+
+# Redis：每个资源一个库号，写在 URL 里（含口令的连接串按密钥处理）。
+[resources.redis.conversation_store]
+url = "env:FLARE_CORE_CONVERSATION_STORE_REDIS_URL"
+
+[resources.redis.token_store]
+url = "env:FLARE_CORE_TOKEN_STORE_REDIS_URL"
+
+[resources.redis.media_metadata]
+url = "env:FLARE_CORE_MEDIA_METADATA_REDIS_URL"
+
+[resources.redis.upload_conversations]
+url = "env:FLARE_CORE_UPLOAD_CONVERSATIONS_REDIS_URL"
+
+[resources.redis.message_wal]
+url = "env:FLARE_CORE_MESSAGE_WAL_REDIS_URL"
+
+[resources.redis.push]
+url = "env:FLARE_CORE_PUSH_REDIS_URL"
+
+[resources.nats.core]
+url = "env:FLARE_CORE_NATS_URL"
+
+# 审计与用量走独立的 NATS（可与 core 同址）；服务私有段引用了才连接。
+[resources.nats.audit]
+url = "env:FLARE_CORE_AUDIT_NATS_URL"
+
+[resources.nats.usage]
+url = "env:FLARE_CORE_USAGE_NATS_URL"
+
+[resources.kafka.core]
+brokers = ["127.0.0.1:29092"]
+
+[resources.object_storage.default]
+endpoint = "http://127.0.0.1:29000"
+bucket = "flare-media"
+region = "us-east-1"
+access_key = "env:FLARE_CORE_S3_ACCESS_KEY"
+secret_key = "env:FLARE_CORE_S3_SECRET_KEY"
+path_style = true
+
+# ---- product：Core 各服务共用 ----
+
+[product.metrics]
+# 是否把真实应用写进指标的 app_id 标签。私有化默认开；云部署关闭，标签统一为 "_all"。
 app_labels = true
 
-[mesh]
-enabled = false
-service_name = "flare-im-core"
-namespace = "default"
-
-[redis.conversation_store]
-url = "${FLARE_CORE_REDIS_URL_BASE:-redis://localhost:26379}/0"
-namespace = "flare:conversation"
-ttl_seconds = 3600
-
-[redis.token_store]
-url = "${FLARE_CORE_REDIS_URL_BASE:-redis://localhost:26379}/1"
-namespace = "flare:token"
-ttl_seconds = 7200
-
-[redis.media_metadata]
-url = "${FLARE_CORE_REDIS_URL_BASE:-redis://localhost:26379}/2"
-namespace = "flare:media"
-ttl_seconds = 3600
-
-[redis.upload_conversations]
-url = "${FLARE_CORE_REDIS_URL_BASE:-redis://localhost:26379}/3"
-namespace = "flare:media:upload"
-ttl_seconds = 86400
-
-[redis.message_wal]
-url = "${FLARE_CORE_REDIS_URL_BASE:-redis://localhost:26379}/4"
-namespace = "flare:message:wal"
-ttl_seconds = 86400
-
-[redis.push]
-url = "${FLARE_CORE_REDIS_URL_BASE:-redis://localhost:26379}/5"
-namespace = "flare:push"
-ttl_seconds = 86400
-
-[mq]
-# 手动选择默认 MQ 实现（全小写）：
-#   - "nats"：NATS JetStream
-#   - "kafka"：Kafka（需配置下方 [kafka.message] / [kafka.push] 等；各二进制 wire 是否已接 Kafka 以代码为准）
-#
-# 覆盖优先级（高 → 低）：
-#   1. 环境变量 FLARE_CORE_MQ_DEFAULT_BACKEND
-#   2. config/environments/{FLARE_CORE_ENV}.toml 根级 [mq]（FLARE_CORE_ENV 未设时为 development）
-#   3. 本文件此处
-#
-# 生产运行时 Kafka 与 JetStream 二选一，不做同链路双写。
+[product.mq]
+# nats（JetStream）| kafka。生产运行时二选一，不做同链路双写。
 default_backend = "nats"
 
-# JetStream 事件总线：各服务通过 config/services/*.toml 引用 profile，Subject 见 flare_im_core_contracts::constants::topics
-[jetstream.push]
-url = "${FLARE_CORE_NATS_URL:-nats://127.0.0.1:24222}"
+# JetStream：各服务私有段按 profile 名引用；Subject 见 flare_im_core_contracts::constants::topics。
+# stream 的保留与存储固定为 limits/file；ack_wait / max_deliver 属于消费者设置，不在这里。
+[product.mq.jetstream.push]
+nats = "core"
 client_id = "flare-im"
 timeout_ms = 5000
 retries = 8
 retry_backoff_ms = 25
 stream_name = "FLARE_PUSH"
 subjects = ["flare.im.push.*"]
-# Stream retention/storage are fixed to limits/file by the NATS adapter; ack_wait/max_deliver
-# are consumer settings (currently the adapter defaults to 30s/16), not stream options.
-options = { max_age_seconds = "86400", duplicate_window_seconds = "600", max_bytes = "1073741824", num_replicas = "1" }
+max_age_secs = 86400
+duplicate_window_secs = 600
+max_bytes = 1073741824
+num_replicas = 1
 
-[jetstream.message]
-url = "${FLARE_CORE_NATS_URL:-nats://127.0.0.1:24222}"
+[product.mq.jetstream.message]
+nats = "core"
 client_id = "flare-message-orchestrator"
 timeout_ms = 5000
 retries = 8
 retry_backoff_ms = 25
 stream_name = "FLARE_MESSAGE"
 subjects = ["flare.im.message.*", "flare.im.conversation.*"]
-options = { max_age_seconds = "604800", duplicate_window_seconds = "600", max_bytes = "1073741824", num_replicas = "1" }
+max_age_secs = 604800
+duplicate_window_secs = 600
+max_bytes = 1073741824
+num_replicas = 1
 
-# Framework dead-letter subjects are not part of FLARE_PUSH. Because the
-# configured topology replaces the fallback topology, this stream must be
-# listed explicitly or framework DLQ publication has no owned stream.
-[jetstream.dlq]
-url = "${FLARE_CORE_NATS_URL:-nats://127.0.0.1:24222}"
+# 框架死信 subject 不属于 FLARE_PUSH；配置的拓扑取代回落拓扑，所以这个 stream 必须显式列出。
+[product.mq.jetstream.dlq]
+nats = "core"
 client_id = "flare-im-dlq"
 timeout_ms = 5000
 retries = 8
 retry_backoff_ms = 25
 stream_name = "FLARE_DLQ"
 subjects = ["flare.im.dlq.>"]
-options = { max_age_seconds = "604800", duplicate_window_seconds = "600", max_bytes = "1073741824", num_replicas = "1" }
+max_age_secs = 604800
+duplicate_window_secs = 600
+max_bytes = 1073741824
+num_replicas = 1
 
-# Kafka 生产级推荐参数：仅在 mq.default_backend = "kafka" 时作为主 MQ 后端使用。
-[kafka.message]
-brokers = ["${FLARE_CORE_KAFKA_BROKERS:-127.0.0.1:29092}"]
+# Kafka 生产级参数：仅在 default_backend = "kafka" 时使用。
+[product.mq.kafka.message]
+kafka = "core"
 client_id = "flare-im-message"
 acks = "all"
-# 本地默认使用 none，避免 librdkafka 未编译 zstd 支持时启动失败；生产环境可在确认镜像支持后改为 zstd/lz4/snappy。
+# 本地用 none，避免 librdkafka 未编译 zstd 时启动失败；生产确认镜像支持后改 zstd/lz4/snappy。
 compression = "none"
 linger_ms = 5
 batch_size_bytes = 1048576
@@ -147,11 +183,10 @@ partitions = 256
 retention_ms = 604800000
 options = { "delivery.timeout.ms" = "30000", "retries" = "2147483647" }
 
-[kafka.push]
-brokers = ["${FLARE_CORE_KAFKA_BROKERS:-127.0.0.1:29092}"]
+[product.mq.kafka.push]
+kafka = "core"
 client_id = "flare-im-push"
 acks = "all"
-# 本地默认使用 none，避免 librdkafka 未编译 zstd 支持时启动失败；生产环境可在确认镜像支持后改为 zstd/lz4/snappy。
 compression = "none"
 linger_ms = 2
 batch_size_bytes = 524288
@@ -165,120 +200,13 @@ partitions = 512
 retention_ms = 86400000
 options = { "delivery.timeout.ms" = "15000", "retries" = "2147483647" }
 
-# 消息/媒体/能力等共用 PostgreSQL（init_v2、storage、flare-capability 等均指向此库）
-[postgres.media]
-url = "${FLARE_CORE_POSTGRES_URL:-postgres://flare:flare123@localhost:25432/flare2}"
-max_connections = 20
-min_connections = 2
-acquire_timeout_seconds = 10
-idle_timeout_seconds = 300
-max_lifetime_seconds = 1800
+# ---- 各服务追加的资源（由服务迁移批次追加，收尾时归并到上面） ----
 
-[postgres.storage_writer]
-url = "${FLARE_CORE_POSTGRES_URL:-postgres://flare:flare123@localhost:25432/flare2}"
-max_connections = 64
-min_connections = 12
-acquire_timeout_seconds = 5
-idle_timeout_seconds = 300
-max_lifetime_seconds = 1800
+# -- flare-signaling --
+# Online 会话库：会话、网关租约与连接索引都在这里；signaling-gateway（租约）与 push（网关路由查租约）共用。
+[resources.redis.signaling_session]
+url = "env:FLARE_CORE_SIGNALING_SESSION_REDIS_URL"
 
-[postgres.storage_reader]
-url = "${FLARE_CORE_POSTGRES_URL:-postgres://flare:flare123@localhost:25432/flare2}"
-max_connections = 32
-min_connections = 6
-acquire_timeout_seconds = 5
-idle_timeout_seconds = 300
-max_lifetime_seconds = 1800
-
-[postgres.conversation]
-url = "${FLARE_CORE_POSTGRES_URL:-postgres://flare:flare123@localhost:25432/flare2}"
-max_connections = 32
-min_connections = 6
-acquire_timeout_seconds = 5
-idle_timeout_seconds = 300
-max_lifetime_seconds = 1800
-
-[postgres.media_metadata]
-url = "${FLARE_CORE_POSTGRES_URL:-postgres://flare:flare123@localhost:25432/flare2}"
-max_connections = 16
-min_connections = 2
-acquire_timeout_seconds = 10
-idle_timeout_seconds = 300
-max_lifetime_seconds = 1800
-
-[postgres.capability]
-url = "${FLARE_CORE_POSTGRES_URL:-postgres://flare:flare123@localhost:25432/flare2}"
-max_connections = 12
-min_connections = 2
-acquire_timeout_seconds = 10
-idle_timeout_seconds = 300
-max_lifetime_seconds = 1800
-
-# 应用运行时投影（apps 表）：网关 / ingest 每应用每秒最多一次点查，2 个连接足够
-[postgres.app_runtime]
-url = "${FLARE_CORE_POSTGRES_URL:-postgres://flare:flare123@localhost:25432/flare2}"
-max_connections = 2
-min_connections = 0
-acquire_timeout_seconds = 5
-idle_timeout_seconds = 300
-max_lifetime_seconds = 1800
-
-# 对象存储配置 - 简化为单一配置，通过环境变量或部署时配置选择具体后端
-# 默认使用 rusFS 对象存储配置
-[object_storage.default]
-profile_type = "s3"
-endpoint = "${FLARE_CORE_S3_ENDPOINT:-http://127.0.0.1:29000}"
-# 只用于生成预签名 URL（浏览器直传/直读要能连上），服务自身从不连接它。
-# 反代部署下与 endpoint 必然不同：服务走内网、浏览器走公网。
-# 不设则回落到 endpoint，行为与以前一致。
-public_endpoint = "${FLARE_CORE_S3_PUBLIC_ENDPOINT:-}"
-# 凭据从环境变量来(部署时与对象存储那侧的 RUSTFS_ACCESS_KEY/SECRET_KEY 同值);默认值只给本机 dev 用。
-access_key = "${FLARE_CORE_S3_ACCESS_KEY:-rustfsadmin}"
-secret_key = "${FLARE_CORE_S3_SECRET_KEY:-rustfsadmin}"
-bucket = "flare-media"
-region = "us-east-1"
-use_ssl = false
-# cdn_base_url 是**回给客户端**的地址，默认必须留空：只有真挂了 CDN 才配它。
-# 这里曾经默认拼 FLARE_CORE_S3_ENDPOINT——那是服务自己连对象存储的**内网**地址
-# （反代部署下必然是 127.0.0.1:29000）。结果每条图片/文件消息都持久化了一个
-# 浏览器根本连不上的 http://127.0.0.1:29000/... ，表现是「自己刚发的图片是坏的，
-# 要等消息从服务端同步回来、走预签名路径才显示」，且库里的历史数据也一起脏了。
-# 留空后客户端用 url 字段（预签名或 public_endpoint 直链），二者都对外可达。
-cdn_base_url = "${FLARE_CORE_S3_CDN_BASE_URL:-}"
-# 预签名URL过期时间（秒），默认1小时
-presign_url_ttl_seconds = 3600
-use_presign = true
-bucket_root_prefix = "media"
-force_path_style = true
-
-# MinIO 对象存储配置（备用）
-[object_storage.minio]
-profile_type = "minio"
-endpoint = "${FLARE_CORE_S3_ENDPOINT:-http://127.0.0.1:29000}"
-public_endpoint = "${FLARE_CORE_S3_PUBLIC_ENDPOINT:-}"
-access_key = "minioadmin"
-secret_key = "minioadmin"
-bucket = "flare-media"
-region = "us-east-1"
-use_ssl = false
-# cdn_base_url 是**回给客户端**的地址，默认必须留空：只有真挂了 CDN 才配它。
-# 这里曾经默认拼 FLARE_CORE_S3_ENDPOINT——那是服务自己连对象存储的**内网**地址
-# （反代部署下必然是 127.0.0.1:29000）。结果每条图片/文件消息都持久化了一个
-# 浏览器根本连不上的 http://127.0.0.1:29000/... ，表现是「自己刚发的图片是坏的，
-# 要等消息从服务端同步回来、走预签名路径才显示」，且库里的历史数据也一起脏了。
-# 留空后客户端用 url 字段（预签名或 public_endpoint 直链），二者都对外可达。
-cdn_base_url = "${FLARE_CORE_S3_CDN_BASE_URL:-}"
-# 预签名URL过期时间（秒），默认1小时
-presign_url_ttl_seconds = 3600
-use_presign = true
-bucket_root_prefix = "media"
-force_path_style = true
-
-# 可选：如果需要多个对象存储配置，可以定义多个profile
-# [object_storage.production]
-# profile_type = "s3"
-# access_key = "your-access-key"
-# secret_key = "your-secret-key"
-# bucket = "your-bucket-name"
-# region = "us-west-2"
-# presign_url_ttl_seconds = 3600
+# signaling-route 会话 QPS 计数（只在 services.signaling_route.flow_control_enabled 时引用）。
+[resources.redis.signaling_route_flow_control]
+url = "env:FLARE_CORE_ROUTER_REDIS_URL"

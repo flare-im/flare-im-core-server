@@ -1,0 +1,3 @@
+# 开发环境：默认环境名。密钥由 scripts/start_server.sh 生成到 logs/dev.env。
+[observability.logging]
+level = "debug"

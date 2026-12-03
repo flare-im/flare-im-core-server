@@ -11,7 +11,7 @@ use super::{
     ServiceInstance, ServiceRegistry, TagFilter,
 };
 use crate::RegistryConfig;
-use crate::config::FlareAppConfig;
+use crate::discovery::RegistryView;
 
 /// 将注册中心类型字符串转换为 BackendType
 ///
@@ -99,7 +99,7 @@ pub async fn init_from_app_config(
 /// 返回 `(ServiceRegistry, ServiceDiscover, ServiceDiscoverUpdater)` 元组（如果配置了 registry），否则返回 None
 pub async fn init_from_config(
     consul: &ConsulAgent,
-    app_config: &FlareAppConfig,
+    app_config: &impl RegistryView,
     service_type: &str,
     service_address: SocketAddr,
     instance_id: Option<String>,
@@ -108,7 +108,7 @@ pub async fn init_from_config(
     Box<dyn std::error::Error + Send + Sync>,
 > {
     // 检查是否配置了注册中心
-    if let Some(registry_config) = &app_config.core.registry {
+    if let Some(registry_config) = &app_config.registry_config() {
         // 如果配置了注册中心，则初始化服务注册发现
         init_from_registry_config(
             consul,
@@ -244,6 +244,29 @@ pub async fn register_runtime_service_only(
 ///
 /// # 返回
 /// 返回 `ServiceRegistry`（如果配置了 registry），否则返回 None
+/// 按 `registry` 段注册本服务；静态模式不注册（返回 `None`）。
+pub async fn register_runtime_service(
+    consul: &ConsulAgent,
+    registry: &impl RegistryView,
+    service_type: &str,
+    service_address: SocketAddr,
+    metadata: Option<std::collections::HashMap<String, String>>,
+) -> Result<
+    Option<Box<dyn flare_im_server_runtime_lifecycle::registry::ServiceRegistry>>,
+    Box<dyn std::error::Error + Send + Sync>,
+> {
+    let registry = register_service_from_config_with_metadata(
+        consul,
+        registry,
+        service_type,
+        service_address,
+        None,
+        metadata,
+    )
+    .await?;
+    Ok(crate::discovery::adapt_registry(registry))
+}
+
 pub async fn register_service_only_with_metadata(
     consul: &ConsulAgent,
     service_type: &str,
@@ -300,7 +323,7 @@ pub async fn register_runtime_service_only_with_metadata(
 /// 返回 `ServiceRegistry`（如果配置了 registry），否则返回 None
 pub async fn register_service_from_config(
     consul: &ConsulAgent,
-    app_config: &FlareAppConfig,
+    app_config: &impl RegistryView,
     service_type: &str,
     service_address: SocketAddr,
     instance_id: Option<String>,
@@ -329,14 +352,14 @@ pub async fn register_service_from_config(
 /// 返回 `ServiceRegistry`（如果配置了 registry），否则返回 None
 pub async fn register_service_from_config_with_metadata(
     consul: &ConsulAgent,
-    app_config: &FlareAppConfig,
+    app_config: &impl RegistryView,
     service_type: &str,
     service_address: SocketAddr,
     instance_id: Option<String>,
     metadata: Option<std::collections::HashMap<String, String>>,
 ) -> Result<Option<ServiceRegistry>, Box<dyn std::error::Error + Send + Sync>> {
     // 如果配置了 registry，只注册服务
-    if let Some(registry_config) = &app_config.core.registry {
+    if let Some(registry_config) = &app_config.registry_config() {
         register_service_from_registry_config_with_metadata(
             consul,
             registry_config,
@@ -457,10 +480,7 @@ pub async fn register_service_from_registry_config_with_metadata(
     // 创建服务注册器（自动处理心跳和注销）
     // 心跳机制通过 DiscoveryBackend::heartbeat() 统一处理，各后端自行实现
     // 心跳间隔可通过环境变量调整，默认 20 秒（平衡检测速度和开销）
-    let heartbeat_interval = std::env::var("FLARE_CORE_SERVICE_HEARTBEAT_INTERVAL")
-        .ok()
-        .and_then(|v| v.parse::<u64>().ok())
-        .unwrap_or(20); // 默认 20 秒（平衡模式）
+    let heartbeat_interval = crate::discovery::heartbeat_interval_secs(registry_config.ttl);
 
     let registry = ServiceRegistry::new(backend, instance, heartbeat_interval);
 
@@ -589,11 +609,11 @@ pub async fn create_discover(
 /// 返回 `ServiceDiscover`（如果配置了 registry），否则返回 None
 pub async fn create_discover_from_config(
     consul: &ConsulAgent,
-    app_config: &FlareAppConfig,
+    app_config: &impl RegistryView,
     service_type: &str,
 ) -> Result<Option<ServiceDiscover>, Box<dyn std::error::Error + Send + Sync>> {
     // 如果配置了 registry，创建服务发现器
-    if let Some(registry_config) = &app_config.core.registry {
+    if let Some(registry_config) = &app_config.registry_config() {
         create_discover_from_registry_config(consul, registry_config, service_type)
             .await
             .map(Some)

@@ -1,10 +1,10 @@
-//! 执行证据与 (应用, Hook) 熔断的参数：环境变量 > 配置文件（`[hook_executions]`、`[hook_circuit]`）>
-//! 默认值。超出范围的值被忽略、用默认值。保留期属于 Capability，不在这里。
+//! 执行证据与 (应用, Hook) 熔断的参数：服务私有段里的 `hook_executions`、`hook_circuit` 两张表。
+//! 超出范围是配置错误（启动前报出），不静默回落默认。保留期属于 Capability，不在这里。
 
-use std::path::Path;
 use std::time::Duration;
 
-use flare_im_server_runtime_base::config::LayeredConfig;
+use flare_im_server_runtime_config::{Problems, Validate, ValidateContext};
+use serde::Deserialize;
 
 use super::buffer::{HookExecutionBufferSettings, sample_every};
 use crate::hooks::circuit::HookCircuitPolicy;
@@ -23,13 +23,7 @@ pub struct HookExecutionConfig {
 
 impl Default for HookExecutionConfig {
     fn default() -> Self {
-        Self {
-            enabled: true,
-            buffer_capacity: 10_000,
-            batch_size: 500,
-            flush_interval: Duration::from_secs(1),
-            success_sample_ratio: 0.01,
-        }
+        HookExecutionsSection::default().config()
     }
 }
 
@@ -43,7 +37,108 @@ impl HookExecutionConfig {
     }
 }
 
-/// 两组参数一起读。
+/// 私有段 `hook_executions`（嵌在服务段里，字段名就叫 `hook_executions`）。
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct HookExecutionsSection {
+    pub enabled: bool,
+    /// 100..=1_000_000
+    pub buffer_capacity: usize,
+    /// 1..=5_000
+    pub batch_size: usize,
+    /// 50..=60_000
+    pub flush_interval_ms: u64,
+    /// 0..=1
+    pub success_sample_ratio: f64,
+}
+
+impl Default for HookExecutionsSection {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            buffer_capacity: 10_000,
+            batch_size: 500,
+            flush_interval_ms: 1_000,
+            success_sample_ratio: 0.01,
+        }
+    }
+}
+
+impl HookExecutionsSection {
+    pub fn config(&self) -> HookExecutionConfig {
+        HookExecutionConfig {
+            enabled: self.enabled,
+            buffer_capacity: self.buffer_capacity,
+            batch_size: self.batch_size,
+            flush_interval: Duration::from_millis(self.flush_interval_ms),
+            success_sample_ratio: self.success_sample_ratio,
+        }
+    }
+}
+
+impl Validate for HookExecutionsSection {
+    fn validate(&self, _cx: &ValidateContext<'_>, out: &mut Problems) {
+        range(out, "hook_executions.buffer_capacity", self.buffer_capacity as u64, 100, 1_000_000);
+        range(out, "hook_executions.batch_size", self.batch_size as u64, 1, 5_000);
+        range(out, "hook_executions.flush_interval_ms", self.flush_interval_ms, 50, 60_000);
+        let r = self.success_sample_ratio;
+        if !(r.is_finite() && (0.0..=1.0).contains(&r)) {
+            out.push("hook_executions.success_sample_ratio", "must be between 0 and 1");
+        }
+    }
+}
+
+/// 私有段 `hook_circuit`（嵌在服务段里，字段名就叫 `hook_circuit`）。
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct HookCircuitSection {
+    pub enabled: bool,
+    /// 1..=1_000
+    pub failure_threshold: u32,
+    /// 1..=3_600
+    pub failure_window_secs: u64,
+    /// 1..=3_600
+    pub open_secs: u64,
+}
+
+impl Default for HookCircuitSection {
+    fn default() -> Self {
+        let d = HookCircuitPolicy::default();
+        Self {
+            enabled: d.enabled,
+            failure_threshold: d.failure_threshold,
+            failure_window_secs: d.failure_window.as_secs(),
+            open_secs: d.open_for.as_secs(),
+        }
+    }
+}
+
+impl HookCircuitSection {
+    pub fn policy(&self) -> HookCircuitPolicy {
+        HookCircuitPolicy {
+            enabled: self.enabled,
+            failure_threshold: self.failure_threshold,
+            failure_window: Duration::from_secs(self.failure_window_secs),
+            open_for: Duration::from_secs(self.open_secs),
+        }
+    }
+}
+
+impl Validate for HookCircuitSection {
+    fn validate(&self, _cx: &ValidateContext<'_>, out: &mut Problems) {
+        range(out, "hook_circuit.failure_threshold", u64::from(self.failure_threshold), 1, 1_000);
+        range(out, "hook_circuit.failure_window_secs", self.failure_window_secs, 1, 3_600);
+        range(out, "hook_circuit.open_secs", self.open_secs, 1, 3_600);
+    }
+}
+
+fn range(out: &mut Problems, path: &str, value: u64, min: u64, max: u64) {
+    if !(min..=max).contains(&value) {
+        out.push(path, format!("must be between {min} and {max}"));
+    }
+}
+
+/// 两组参数一起用。
 #[derive(Debug, Clone, PartialEq)]
 pub struct HookRuntimeSettings {
     pub executions: HookExecutionConfig,
@@ -51,8 +146,11 @@ pub struct HookRuntimeSettings {
 }
 
 impl HookRuntimeSettings {
-    pub fn from_sources(config_file: Option<&Path>) -> Self {
-        let settings = Self::from_layered(&LayeredConfig::from_optional_toml(config_file));
+    pub fn from_sections(executions: &HookExecutionsSection, circuit: &HookCircuitSection) -> Self {
+        let settings = Self {
+            executions: executions.config(),
+            circuit: circuit.policy(),
+        };
         let executions = &settings.executions;
         let circuit = &settings.circuit;
         tracing::info!(
@@ -70,182 +168,29 @@ impl HookRuntimeSettings {
         );
         settings
     }
-
-    fn from_layered(layered: &LayeredConfig) -> Self {
-        let defaults = HookExecutionConfig::default();
-        let circuit_defaults = HookCircuitPolicy::default();
-        let executions = HookExecutionConfig {
-            enabled: layered
-                .resolve_bool(
-                    "FLARE_CORE_HOOK_EXECUTIONS_ENABLED",
-                    "hook_executions.enabled",
-                )
-                .unwrap_or(defaults.enabled),
-            buffer_capacity: layered
-                .resolve_usize(
-                    "FLARE_CORE_HOOK_EXECUTIONS_BUFFER_CAPACITY",
-                    "hook_executions.buffer_capacity",
-                )
-                .filter(|n| (100..=1_000_000).contains(n))
-                .unwrap_or(defaults.buffer_capacity),
-            batch_size: layered
-                .resolve_usize(
-                    "FLARE_CORE_HOOK_EXECUTIONS_BATCH_SIZE",
-                    "hook_executions.batch_size",
-                )
-                .filter(|n| (1..=5_000).contains(n))
-                .unwrap_or(defaults.batch_size),
-            flush_interval: layered
-                .resolve_u64(
-                    "FLARE_CORE_HOOK_EXECUTIONS_FLUSH_INTERVAL_MS",
-                    "hook_executions.flush_interval_ms",
-                )
-                .filter(|n| (50..=60_000).contains(n))
-                .map(Duration::from_millis)
-                .unwrap_or(defaults.flush_interval),
-            success_sample_ratio: resolve_ratio(
-                layered,
-                "FLARE_CORE_HOOK_EXECUTIONS_SUCCESS_SAMPLE_RATIO",
-                "hook_executions.success_sample_ratio",
-            )
-            .unwrap_or(defaults.success_sample_ratio),
-        };
-        let circuit = HookCircuitPolicy {
-            enabled: layered
-                .resolve_bool("FLARE_CORE_HOOK_CIRCUIT_ENABLED", "hook_circuit.enabled")
-                .unwrap_or(circuit_defaults.enabled),
-            failure_threshold: layered
-                .resolve_u32(
-                    "FLARE_CORE_HOOK_CIRCUIT_FAILURE_THRESHOLD",
-                    "hook_circuit.failure_threshold",
-                )
-                .filter(|n| (1..=1_000).contains(n))
-                .unwrap_or(circuit_defaults.failure_threshold),
-            failure_window: layered
-                .resolve_u64(
-                    "FLARE_CORE_HOOK_CIRCUIT_FAILURE_WINDOW_SECS",
-                    "hook_circuit.failure_window_secs",
-                )
-                .filter(|n| (1..=3_600).contains(n))
-                .map(Duration::from_secs)
-                .unwrap_or(circuit_defaults.failure_window),
-            open_for: layered
-                .resolve_u64(
-                    "FLARE_CORE_HOOK_CIRCUIT_OPEN_SECS",
-                    "hook_circuit.open_secs",
-                )
-                .filter(|n| (1..=3_600).contains(n))
-                .map(Duration::from_secs)
-                .unwrap_or(circuit_defaults.open_for),
-        };
-        Self {
-            executions,
-            circuit,
-        }
-    }
-}
-
-/// 0 到 1 的比例：环境变量是文本，配置文件可写浮点、整数（0 或 1）或文本。
-fn resolve_ratio(layered: &LayeredConfig, env_key: &str, toml_path: &str) -> Option<f64> {
-    let textual = layered
-        .resolve_nonempty_string(env_key, toml_path)
-        .and_then(|raw| raw.parse::<f64>().ok());
-    let value = textual.or_else(|| {
-        layered.deserialize_toml_path::<f64>(toml_path).or_else(|| {
-            layered
-                .deserialize_toml_path::<i64>(toml_path)
-                .map(|n| n as f64)
-        })
-    })?;
-    (value.is_finite() && (0.0..=1.0).contains(&value)).then_some(value)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn from_toml(raw: &str) -> HookRuntimeSettings {
-        let dir = std::env::temp_dir().join(format!(
-            "flare-hook-settings-{}",
-            uuid::Uuid::new_v4().simple()
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("flare-message-ingest.toml");
-        std::fs::write(&path, raw).unwrap();
-        let settings =
-            HookRuntimeSettings::from_layered(&LayeredConfig::from_optional_toml(Some(&path)));
-        std::fs::remove_dir_all(&dir).unwrap();
-        settings
-    }
-
     #[test]
-    fn defaults_apply_without_a_file() {
-        let settings = HookRuntimeSettings::from_layered(&LayeredConfig::default());
+    fn defaults_match_policy_defaults() {
+        let settings = HookRuntimeSettings::from_sections(
+            &HookExecutionsSection::default(),
+            &HookCircuitSection::default(),
+        );
         assert_eq!(settings.executions, HookExecutionConfig::default());
         assert_eq!(settings.circuit, HookCircuitPolicy::default());
         assert_eq!(settings.executions.buffer_settings().sample_every, 100);
     }
 
     #[test]
-    fn file_values_are_read_and_out_of_range_values_fall_back_to_defaults() {
-        let settings = from_toml(
-            r#"
-[hook_executions]
-enabled = false
-buffer_capacity = 2000
-batch_size = 100
-flush_interval_ms = 250
-success_sample_ratio = 0.25
-
-[hook_circuit]
-enabled = true
-failure_threshold = 3
-failure_window_secs = 10
-open_secs = 5
-"#,
-        );
-        let executions = &settings.executions;
-        assert!(!executions.enabled);
-        assert_eq!(executions.buffer_capacity, 2_000);
-        assert_eq!(executions.batch_size, 100);
-        assert_eq!(executions.flush_interval, Duration::from_millis(250));
-        assert_eq!(executions.success_sample_ratio, 0.25);
-        assert_eq!(executions.buffer_settings().sample_every, 4);
-        assert_eq!(settings.circuit.failure_threshold, 3);
-        assert_eq!(settings.circuit.failure_window, Duration::from_secs(10));
-        assert_eq!(settings.circuit.open_for, Duration::from_secs(5));
-
-        let settings = from_toml(
-            r#"
-[hook_executions]
-buffer_capacity = 10
-success_sample_ratio = 1.5
-
-[hook_circuit]
-failure_threshold = 0
-open_secs = 99999
-"#,
-        );
-        let defaults = HookExecutionConfig::default();
-        assert_eq!(
-            settings.executions.buffer_capacity,
-            defaults.buffer_capacity
-        );
-        assert_eq!(
-            settings.executions.success_sample_ratio,
-            defaults.success_sample_ratio
-        );
-        let circuit = HookCircuitPolicy::default();
-        assert_eq!(
-            settings.circuit.failure_threshold,
-            circuit.failure_threshold
-        );
-        assert_eq!(settings.circuit.open_for, circuit.open_for);
-
-        let settings = from_toml("[hook_executions]\nsuccess_sample_ratio = 1\n");
-        assert_eq!(settings.executions.success_sample_ratio, 1.0);
-        assert_eq!(settings.executions.buffer_settings().sample_every, 1);
-        let settings = from_toml("[hook_executions]\nsuccess_sample_ratio = 0\n");
-        assert_eq!(settings.executions.buffer_settings().sample_every, 0);
+    fn sections_parse_and_reject_unknown_keys() {
+        let s: HookExecutionsSection =
+            toml::from_str("enabled = false\nbuffer_capacity = 2000\nsuccess_sample_ratio = 0.25\n").unwrap();
+        assert!(!s.enabled);
+        assert_eq!(s.config().buffer_settings().sample_every, 4);
+        assert!(toml::from_str::<HookCircuitSection>("open_sec = 5\n").is_err());
     }
 }

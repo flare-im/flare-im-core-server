@@ -22,6 +22,9 @@ pub mod adapter;
 pub mod channel_resolve;
 pub mod grpc_connect;
 pub mod init;
+pub mod view;
+
+pub use view::{RegistryView, heartbeat_interval_secs};
 
 // 统一服务发现模块已移动到 flare-im-server-runtime
 // 通过 re-export 提供访问
@@ -41,7 +44,7 @@ pub use channel_resolve::{
     service_name_from_discovery_route, static_grpc_endpoint,
 };
 pub use grpc_connect::{
-    build_gateway_router_from_app_config, connect_grpc_channel_from_app_config,
+    build_gateway_router, build_gateway_router_from_app_config, connect_grpc_channel_from_app_config,
     connect_grpc_channel_from_app_config_with_policy, connect_grpc_channel_lazy_from_app_config,
     static_grpc_endpoint_from_app_config,
 };
@@ -54,7 +57,7 @@ pub use init::{
     register_runtime_service_only_with_metadata, register_service_from_config,
     register_service_from_config_with_metadata, register_service_from_registry_config,
     register_service_from_registry_config_with_metadata, register_service_only,
-    register_service_only_with_metadata,
+    register_runtime_service, register_service_only_with_metadata,
 };
 
 // 适配器

@@ -13,6 +13,7 @@ name = "flare-api-gateway"
 path = "src/main.rs"
 
 [dependencies]
+flare-im-server-runtime-config = { workspace = true }
 # 内部依赖
 flare-im-server-runtime = { workspace = true, features = ["http", "proto"] }
 flare-im-server-runtime-lifecycle = { workspace = true }

@@ -13,6 +13,7 @@ name = "flare_conversation"
 path = "src/lib.rs"
 
 [dependencies]
+flare-im-server-runtime-config = { workspace = true }
 anyhow = { workspace = true }
 async-trait = { workspace = true }
 flare-proto = { workspace = true }
@@ -38,6 +39,7 @@ reqwest = { workspace = true }
 chrono = { workspace = true }
 sqlx = { workspace = true }
 ulid = { workspace = true }
+url = { workspace = true }
 
 [dev-dependencies]
 ed25519-dalek = { version = "2", features = ["pkcs8", "pem"] }

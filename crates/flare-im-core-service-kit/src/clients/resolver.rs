@@ -3,7 +3,6 @@
 use std::sync::Arc;
 
 use crate::clients::DownstreamGrpcConfig;
-use crate::config::FlareAppConfig;
 use crate::discovery::{
     GrpcChannelResolver, StaticChannelPolicy, connect_grpc_channel_from_app_config_with_policy,
     is_discovery_route_authority,
@@ -57,14 +56,14 @@ impl DownstreamKind {
 /// 基于 [`FlareAppConfig`] + 路由配置的下游 gRPC 解析器。
 #[derive(Clone)]
 pub struct DownstreamGrpcResolver {
-    app_config: Arc<FlareAppConfig>,
+    app_config: Arc<dyn crate::discovery::RegistryView + Send + Sync>,
     grpc: DownstreamGrpcConfig,
     channels: Arc<GrpcChannelResolver>,
 }
 
 impl DownstreamGrpcResolver {
     pub fn new(
-        app_config: Arc<FlareAppConfig>,
+        app_config: Arc<dyn crate::discovery::RegistryView + Send + Sync>,
         grpc: DownstreamGrpcConfig,
         channels: Arc<GrpcChannelResolver>,
     ) -> Self {
@@ -100,7 +99,7 @@ impl DownstreamGrpcResolver {
             service_name,
             route,
             static_fallback,
-            self.app_config.uses_static_registry(),
+            self.app_config.static_mode(),
         )
         .await
     }
@@ -117,9 +116,7 @@ impl DownstreamGrpcResolver {
         // instead name this Cell's typed dependency, never the registry alias.
         if static_registry_mode && !(route.starts_with("http://") || route.starts_with("https://"))
         {
-            let endpoint = crate::discovery::static_grpc_endpoint_from_app_config(
-                &self.app_config,
-                service_name,
+            let endpoint = crate::discovery::RegistryView::static_endpoint(&*self.app_config, service_name,
             )?;
             return crate::discovery::connect_static_channel_lazy_with_policy(
                 &endpoint,
@@ -256,6 +253,7 @@ impl DownstreamGrpcResolver {
 #[cfg(test)]
 mod static_policy_tests {
     use super::*;
+    use crate::config::FlareAppConfig;
     use flare_grpc_proto::conversation::ListConversationsRequest;
     use flare_grpc_proto::conversation::conversation_read_service_client::ConversationReadServiceClient;
     use std::net::SocketAddr;

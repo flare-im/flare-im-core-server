@@ -44,6 +44,40 @@ pub fn init_tracing_from_config(
     })
 }
 
+/// 按 `observability` 段初始化全局 subscriber（日志级别与格式、可选 OTLP 导出）。
+pub fn init_tracing(
+    observability: &flare_im_server_runtime_config::Observability,
+) -> Result<TracingGuard> {
+    let logging = LoggingSubscriberOptions {
+        level: observability.logging.level.clone(),
+        format: match observability.logging.format {
+            flare_im_server_runtime_config::LogFormat::Text => LogFormat::Text,
+            flare_im_server_runtime_config::LogFormat::Json => LogFormat::Json,
+        },
+        ..LoggingSubscriberOptions::default()
+    };
+    let otlp = observability
+        .tracing
+        .otlp_endpoint
+        .as_deref()
+        .map(str::trim)
+        .filter(|e| !e.is_empty())
+        .map(|endpoint| {
+            let service_name = observability
+                .tracing
+                .service_name
+                .clone()
+                .filter(|n| !n.trim().is_empty())
+                .unwrap_or_else(executable_name);
+            OtlpTracingOptions::new(service_name, endpoint)
+        });
+    flare_im_server_runtime::init_tracing_subscriber(Some(&logging), otlp.as_ref())
+        .map_err(|error| FlareError::system(format!("tracing initialization failed: {error}")))?;
+    Ok(TracingGuard {
+        otlp_enabled: otlp.is_some(),
+    })
+}
+
 /// 服务生命周期内持有；释放时关闭 OTLP exporter 并导出剩余 span（最多等待 5 秒）。
 #[must_use = "hold the guard until the service stops so the last spans are exported"]
 #[derive(Debug)]

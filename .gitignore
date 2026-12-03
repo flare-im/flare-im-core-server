@@ -21,7 +21,7 @@
 /deploy/data/
 
 # 本地配置覆盖（不提交到 Git）
-config/overrides/local.toml
+config/overrides/
 .env.local
 .env.*.local
 release/deploy.env

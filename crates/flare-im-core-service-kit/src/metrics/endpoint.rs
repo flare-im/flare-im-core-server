@@ -39,6 +39,20 @@ impl MetricsEndpointConfig {
         format!("{}:{}", self.address, self.port).parse()
     }
 
+    /// 私有段的 `metrics`；不写则关闭。
+    pub fn from_metrics(metrics: Option<&crate::config::ServiceMetrics>) -> Self {
+        match metrics {
+            None => Self::disabled(),
+            Some(m) => {
+                let config = Self::new(m.listen.ip().to_string(), m.listen.port());
+                match &m.path {
+                    Some(path) => config.with_path(path.clone()),
+                    None => config,
+                }
+            }
+        }
+    }
+
     /// 由 `[services.<name>.metrics]` 段解析。段缺失或 `enabled = false` 时关闭；
     /// 启用却没给端口、或地址非法，属于显式配置错误，拒绝启动。
     pub fn from_section(

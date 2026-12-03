@@ -13,6 +13,7 @@ name = "flare_admin_gateway"
 path = "src/lib.rs"
 
 [dependencies]
+flare-im-server-runtime-config = { workspace = true }
 flare-im-server-runtime-lifecycle = { workspace = true }
 flare-im-core-service-kit = { workspace = true }
 tonic = { workspace = true }
