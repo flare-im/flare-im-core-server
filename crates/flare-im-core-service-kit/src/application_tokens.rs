@@ -18,14 +18,16 @@
 //!
 //! A token is accepted when its header is `alg=EdDSA` with a `kid` (no `jku`/`jwk`/`x5u`), its
 //! `app_id` names an application whose key set holds that `kid`, the signature verifies, and
-//! `iss`, `aud`, `token_use` (when configured), `sub` and `exp` hold. An optional `sid` (a UUID)
+//! `iss`, `aud`, `token_use` (when configured), `sub` and `exp` hold. A key the validator does not
+//! hold makes it re-read the file once before refusing (rate limited), so a token of a just
+//! exported generation verifies on its first use. An optional `sid` (a UUID)
 //! becomes the connection's identity session, which `AuthRevocationService` revokes. Tokens this
 //! layer does not know are `InvalidToken`, so a chain falls through to its next layer.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, RwLock};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, RwLock};
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use base64::Engine;
@@ -63,6 +65,10 @@ impl flare_im_server_runtime_config::Validate for ApplicationTokenKeys {
 const MAX_TOKEN_BYTES: usize = 4096;
 const MAX_DOCUMENT_BYTES: u64 = 1024 * 1024;
 const RELOAD_EVERY: Duration = Duration::from_secs(5);
+/// A token naming an application key this process does not hold re-reads the file at once (an
+/// application's first token is exported just before it is handed out), at most this often, so
+/// unknown tokens cannot turn into a stream of file reads.
+const RELOAD_ON_MISS_GAP: Duration = Duration::from_millis(250);
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -179,12 +185,52 @@ fn decode<T: serde::de::DeserializeOwned>(part: &str) -> std::result::Result<T, 
 #[derive(Clone)]
 pub struct ApplicationTokenValidator {
     keys: Arc<RwLock<Arc<KeySets>>>,
+    /// The document's file, when it comes from one.
+    file: Option<Arc<KeyFile>>,
+}
+
+/// The key document's file: the raw text last applied and when it was last read.
+struct KeyFile {
+    path: PathBuf,
+    state: Mutex<(String, Option<Instant>)>,
+}
+
+impl KeyFile {
+    /// Reads the file and applies a changed document; `min_gap` skips the read when the last one
+    /// was more recent. Returns whether new keys were applied. A document that no longer parses
+    /// keeps the last one.
+    fn reload(&self, live: &RwLock<Arc<KeySets>>, min_gap: Duration) -> bool {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if state.1.is_some_and(|at| at.elapsed() < min_gap) {
+            return false;
+        }
+        state.1 = Some(Instant::now());
+        match read_document(&self.path) {
+            Ok(raw) if raw == state.0 => false,
+            Ok(raw) => match KeySets::parse(&raw) {
+                Ok(keys) => {
+                    *live.write().unwrap_or_else(|e| e.into_inner()) = Arc::new(keys);
+                    state.0 = raw;
+                    true
+                }
+                Err(_) => {
+                    tracing::warn!("application token keys reload rejected");
+                    false
+                }
+            },
+            Err(_) => {
+                tracing::warn!("application token keys file unreadable");
+                false
+            }
+        }
+    }
 }
 
 impl ApplicationTokenValidator {
     pub fn from_document(raw: &str) -> Result<Self> {
         Ok(Self {
             keys: Arc::new(RwLock::new(Arc::new(KeySets::parse(raw)?))),
+            file: None,
         })
     }
 
@@ -195,24 +241,13 @@ impl ApplicationTokenValidator {
             (None, None) => Ok(None),
             (Some(raw), None) => Self::from_document(raw.expose()).map(Some),
             (None, Some(path)) => {
-                let path = path.clone();
-                let mut current = read_document(&path)?;
-                let validator = Self::from_document(&current)?;
-                let live = validator.keys.clone();
+                let validator = Self::from_file(path.clone())?;
+                let (live, file) = (validator.keys.clone(), validator.file.clone());
                 tokio::spawn(async move {
                     loop {
                         tokio::time::sleep(RELOAD_EVERY).await;
-                        match read_document(&path) {
-                            Ok(raw) if raw == current => {}
-                            Ok(raw) => match KeySets::parse(&raw) {
-                                Ok(keys) => {
-                                    *live.write().unwrap_or_else(|e| e.into_inner()) =
-                                        Arc::new(keys);
-                                    current = raw;
-                                }
-                                Err(_) => tracing::warn!("application token keys reload rejected"),
-                            },
-                            Err(_) => tracing::warn!("application token keys file unreadable"),
+                        if let Some(file) = &file {
+                            file.reload(&live, Duration::ZERO);
                         }
                     }
                 });
@@ -220,6 +255,33 @@ impl ApplicationTokenValidator {
             }
             (Some(_), Some(_)) => Err(keys_error("set one of keys and keys_file")),
         }
+    }
+
+    /// The document in `path`, re-read on demand when a token names a key it does not hold.
+    fn from_file(path: PathBuf) -> Result<Self> {
+        let raw = read_document(&path)?;
+        let mut validator = Self::from_document(&raw)?;
+        validator.file = Some(Arc::new(KeyFile {
+            path,
+            state: Mutex::new((raw, Some(Instant::now()))),
+        }));
+        Ok(validator)
+    }
+
+    /// The key of `(app, kid)`, re-reading the file once when it is not held yet.
+    fn key(&self, app: &str, kid: &str) -> Option<(Arc<KeySets>, VerifyingKey)> {
+        let lookup = || {
+            let keys = self.keys.read().unwrap_or_else(|e| e.into_inner()).clone();
+            let key = *keys.keys.get(&(app.to_owned(), kid.to_owned()))?;
+            Some((keys, key))
+        };
+        lookup().or_else(|| {
+            self.file
+                .as_ref()
+                .is_some_and(|file| file.reload(&self.keys, RELOAD_ON_MISS_GAP))
+                .then(lookup)
+                .flatten()
+        })
     }
 
     fn verify(
@@ -248,10 +310,8 @@ impl ApplicationTokenValidator {
         let kid = head.kid.ok_or_else(|| invalid("kid"))?;
         // The payload names the application; only its own keys may verify it.
         let claims: Claims = decode(payload)?;
-        let keys = self.keys.read().unwrap_or_else(|e| e.into_inner()).clone();
-        let key = keys
-            .keys
-            .get(&(claims.app_id.clone(), kid))
+        let (keys, key) = self
+            .key(&claims.app_id, &kid)
             .ok_or_else(|| invalid("unknown application key"))?;
         let signature: [u8; 64] = URL_SAFE_NO_PAD
             .decode(signature)
@@ -449,6 +509,67 @@ mod tests {
             .verify(&token(&key, "app-v1", claims("app-a", 1_400)), 1_500)
             .unwrap_err();
         assert!(expired.is_expired_token());
+    }
+
+    fn document_for(apps: &[(&str, &SigningKey)]) -> String {
+        let applications: serde_json::Map<String, serde_json::Value> = apps
+            .iter()
+            .map(|(app, key)| {
+                let x = URL_SAFE_NO_PAD.encode(key.verifying_key().as_bytes());
+                let keys = serde_json::json!({"keys": [
+                    {"kty": "OKP", "crv": "Ed25519", "kid": "app-v1", "x": x}
+                ]});
+                ((*app).to_owned(), keys)
+            })
+            .collect();
+        serde_json::json!({
+            "issuer": "identity", "audience": "connect", "token_use": "connect",
+            "applications": applications,
+        })
+        .to_string()
+    }
+
+    #[test]
+    fn a_just_exported_application_verifies_on_its_first_token() {
+        let dir = std::env::temp_dir().join(format!("flare-app-keys-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("keys.json");
+        let (a, b, c) = (
+            SigningKey::from_bytes(&[7; 32]),
+            SigningKey::from_bytes(&[8; 32]),
+            SigningKey::from_bytes(&[9; 32]),
+        );
+        std::fs::write(&path, document_for(&[("app-a", &a)])).unwrap();
+        let validator = ApplicationTokenValidator::from_file(path.clone()).unwrap();
+        std::thread::sleep(RELOAD_ON_MISS_GAP);
+        // The identity service exports app-b just before handing out its first token.
+        std::fs::write(&path, document_for(&[("app-a", &a), ("app-b", &b)])).unwrap();
+        let first = token(&b, "app-v1", claims("app-b", 2_000));
+        assert_eq!(
+            validator.verify(&first, 1_500).unwrap().app_id.as_deref(),
+            Some("app-b")
+        );
+        // Within the gap an unknown key is refused without another read; after it, it is read.
+        std::fs::write(
+            &path,
+            document_for(&[("app-a", &a), ("app-b", &b), ("app-c", &c)]),
+        )
+        .unwrap();
+        let third = token(&c, "app-v1", claims("app-c", 2_000));
+        assert!(matches!(
+            validator.verify(&third, 1_500),
+            Err(AuthError::InvalidToken(_))
+        ));
+        std::thread::sleep(RELOAD_ON_MISS_GAP);
+        assert!(validator.verify(&third, 1_500).is_ok());
+        // A token of an application that is not exported stays unknown.
+        std::thread::sleep(RELOAD_ON_MISS_GAP);
+        let stray = token(&c, "app-v1", claims("app-z", 2_000));
+        assert!(matches!(
+            validator.verify(&stray, 1_500),
+            Err(AuthError::InvalidToken(_))
+        ));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
