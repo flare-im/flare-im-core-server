@@ -1,23 +1,14 @@
-# Signaling Route 服务配置
+# Signaling Route 服务配置（段键 signaling_route；监听缺省 0.0.0.0:50062，见服务目录）
 #
-# 配置说明：
-# - 服务注册配置继承自 base.toml 的 [registry]
-# - 路由表存储位置通过环境变量配置（可选）
+# 客户端送达 ACK 由 route 经消息转发器送往 Push Proxy（服务发现名 flare-push-proxy）。
 
 [services.signaling_route]
+# Prometheus 出口（端口表见 deploy/prometheus.yml）。
+metrics = { listen = "0.0.0.0:19195" }
 
-# 默认服务端点由 FLARE_CORE_ROUTE_SERVICES 配置（`svid=endpoint`，逗号分隔）；
-# 未设置时 svid.im 路由到 orchestrator。
-#   FLARE_CORE_ROUTE_SERVICES=svid.im=http://localhost:50091
+# svid → 端点（服务名、http(s):// 或 host:port）；不写时 svid.im 路由到 orchestrator。
+# default_services = { "svid.im" = "flare-orchestrator" }
 
-[services.signaling_route.server]
-address = "0.0.0.0"
-port = 50062
-
-# 客户端送达 ACK 由 route 经消息转发器送往 Push Proxy。
-# Push Proxy 当前 gRPC 监听 50091；50090 保留给 Conversation。
-
-# Prometheus 出口（共享运行时挂载；端口表见 deploy/prometheus.yml）。
-[services.signaling_route.metrics]
-address = "0.0.0.0"
-port = 19195
+# 会话级流控：打开时按 session_qps_limit 经 Redis 计数，必须同时引用一个 Redis 资源。
+# flow_control_enabled = true
+# redis = "signaling_route_flow_control"

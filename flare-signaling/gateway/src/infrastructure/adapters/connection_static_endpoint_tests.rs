@@ -108,21 +108,13 @@ impl OnlineService for LoopbackOnline {
     }
 }
 
-fn configured(address: &str, port: u16) -> flare_im_core_service_kit::config::FlareAppConfig {
-    let mut base: toml::Value =
-        toml::from_str(include_str!("../../../../../config/base.toml")).unwrap();
-    let service: toml::Value = toml::from_str(&format!(
-        r#"
-[services.signaling_online.server]
-address = "{address}"
-port = {port}
-"#
+fn registry(mode: &str, port: u16) -> flare_im_server_runtime_config::Registry {
+    toml::from_str::<toml::Value>(&format!(
+        "mode = {mode:?}\n[static.core]\nsignaling_online = \"http://127.0.0.1:{port}\"\n"
     ))
-    .expect("typed service configuration");
-    base.as_table_mut()
-        .unwrap()
-        .extend(service.as_table().unwrap().clone());
-    base.try_into().expect("complete application configuration")
+    .unwrap()
+    .try_into()
+    .unwrap()
 }
 
 #[tokio::test]
@@ -138,8 +130,9 @@ async fn configured_static_online_port_receives_actual_tonic_request() {
             .await
             .unwrap();
     });
-    let app = configured("127.0.0.1", address.port());
-    let endpoint = ConnectionRepository::resolve_online_static_endpoint(&app, true).unwrap();
+    let endpoint =
+        ConnectionRepository::resolve_online_static_endpoint(&registry("static", address.port()))
+            .unwrap();
     let repository = ConnectionRepository::new(
         Arc::new(ConnectionRegistry::new()),
         "0".into(),
@@ -164,44 +157,16 @@ async fn configured_static_online_port_receives_actual_tonic_request() {
 #[test]
 fn dynamic_registry_does_not_admit_the_static_configured_endpoint() {
     assert_eq!(
-        ConnectionRepository::resolve_online_static_endpoint(
-            &configured("127.0.0.1", 44321),
-            false
-        )
-        .unwrap(),
+        ConnectionRepository::resolve_online_static_endpoint(&registry("consul", 44321)).unwrap(),
         None
     );
 }
 
 #[test]
-fn static_wildcard_listener_is_resolved_to_a_connectable_loopback_target() {
-    assert_eq!(
-        ConnectionRepository::resolve_online_static_endpoint(&configured("0.0.0.0", 44321), true)
-            .unwrap(),
-        Some("http://127.0.0.1:44321".into())
-    );
-    assert_eq!(
-        ConnectionRepository::resolve_online_static_endpoint(&configured("[::]", 44321), true)
-            .unwrap(),
-        Some("http://[::1]:44321".into())
-    );
-}
-
-#[test]
-fn invalid_static_service_address_fails_instead_of_using_a_default() {
-    assert!(
-        ConnectionRepository::resolve_online_static_endpoint(
-            &configured("invalid-host", 44321),
-            true
-        )
-        .is_err()
-    );
-    assert_eq!(
-        ConnectionRepository::resolve_online_static_endpoint(
-            &configured("invalid-host", 44321),
-            false
-        )
-        .unwrap(),
-        None
-    );
+fn static_mode_without_an_online_address_fails_instead_of_using_a_default() {
+    let empty: flare_im_server_runtime_config::Registry = toml::from_str::<toml::Value>("")
+        .unwrap()
+        .try_into()
+        .unwrap();
+    assert!(ConnectionRepository::resolve_online_static_endpoint(&empty).is_err());
 }

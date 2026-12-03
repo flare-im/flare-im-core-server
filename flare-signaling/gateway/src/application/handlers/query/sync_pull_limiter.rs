@@ -9,7 +9,9 @@ use std::time::Instant;
 
 use tokio::sync::Mutex;
 
-#[derive(Debug, Clone)]
+/// `services.signaling_gateway.sync_pull`：app + user 双令牌桶（防登录风暴叠加大群 ping 拉取风暴）。
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct SyncPullRateLimitConfig {
     pub enabled: bool,
     pub user_requests_per_second: u32,

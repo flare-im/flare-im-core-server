@@ -21,7 +21,7 @@ load_balance = "consistent_hash"
 [registry.static.core]
 api_gateway = "http://127.0.0.1:50050"
 admin_gateway = "http://127.0.0.1:50051"
-signaling_gateway = "http://127.0.0.1:60051"
+signaling_gateway = "http://127.0.0.1:60060"
 signaling_online = "http://127.0.0.1:50061"
 signaling_route = "http://127.0.0.1:50062"
 push_proxy = "http://127.0.0.1:50091"

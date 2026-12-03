@@ -41,12 +41,46 @@ use crate::domain::aggregate::client_build_gate::{
 };
 use crate::domain::{METADATA_KEY_APP_BUILD, METADATA_KEY_APP_ID, METADATA_KEY_DISTRIBUTION};
 
-/// Periodic sweep interval: `FLARE_CORE_BUILD_FLOOR_SWEEP_SECS`.
+/// Periodic sweep interval.
 pub const DEFAULT_SWEEP_INTERVAL: Duration = Duration::from_secs(60);
-/// Window one sweep's closes are spread over: `FLARE_CORE_BUILD_FLOOR_EVICTION_WINDOW_SECS`.
+/// Window one sweep's closes are spread over.
 pub const DEFAULT_EVICTION_WINDOW: Duration = Duration::from_secs(30);
-/// Closes per second one node may cause: `FLARE_CORE_BUILD_FLOOR_EVICTION_RPS_PER_NODE`.
+/// Closes per second one node may cause.
 pub const DEFAULT_EVICTIONS_PER_SECOND: u32 = 200;
+
+/// `services.signaling_gateway.build_floor`: the floor-raise sweep and how its closes are paced.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct BuildFloorSettings {
+    /// Periodic sweep interval; `0` turns the periodic sweep off (notices still trigger one).
+    pub sweep_secs: u64,
+    pub eviction_window_secs: u64,
+    pub eviction_rps_per_node: u32,
+}
+
+impl Default for BuildFloorSettings {
+    fn default() -> Self {
+        Self {
+            sweep_secs: DEFAULT_SWEEP_INTERVAL.as_secs(),
+            eviction_window_secs: DEFAULT_EVICTION_WINDOW.as_secs(),
+            eviction_rps_per_node: DEFAULT_EVICTIONS_PER_SECOND,
+        }
+    }
+}
+
+impl BuildFloorSettings {
+    pub fn pacing(&self) -> EvictionPacing {
+        EvictionPacing {
+            window: Duration::from_secs(self.eviction_window_secs),
+            max_per_second: self.eviction_rps_per_node.max(1),
+        }
+    }
+
+    /// `None` when the periodic sweep is off.
+    pub fn sweep_interval(&self) -> Option<Duration> {
+        (self.sweep_secs > 0).then(|| Duration::from_secs(self.sweep_secs))
+    }
+}
 /// The refusal frame waits at most this long; a peer that does not read cannot hold the close.
 const REFUSAL_SEND_TIMEOUT: Duration = Duration::from_secs(1);
 
@@ -67,20 +101,6 @@ impl Default for EvictionPacing {
 }
 
 impl EvictionPacing {
-    /// From `FLARE_CORE_BUILD_FLOOR_EVICTION_WINDOW_SECS` and `FLARE_CORE_BUILD_FLOOR_EVICTION_RPS_PER_NODE`.
-    pub fn from_env() -> Self {
-        let defaults = Self::default();
-        Self {
-            window: env_u64("FLARE_CORE_BUILD_FLOOR_EVICTION_WINDOW_SECS")
-                .map(Duration::from_secs)
-                .unwrap_or(defaults.window),
-            max_per_second: env_u64("FLARE_CORE_BUILD_FLOOR_EVICTION_RPS_PER_NODE")
-                .and_then(|rate| u32::try_from(rate).ok())
-                .filter(|rate| *rate > 0)
-                .unwrap_or(defaults.max_per_second),
-        }
-    }
-
     /// When each of `count` closes happens, from the start of the sweep: evenly over the window,
     /// stretched when needed so consecutive closes are at least `1 / max_per_second` apart.
     /// The first close is immediate.
@@ -99,21 +119,6 @@ impl EvictionPacing {
             })
             .collect()
     }
-}
-
-/// The periodic sweep interval from `FLARE_CORE_BUILD_FLOOR_SWEEP_SECS`; `None` when set to `0`.
-pub fn sweep_interval_from_env() -> Option<Duration> {
-    match env_u64("FLARE_CORE_BUILD_FLOOR_SWEEP_SECS") {
-        Some(0) => None,
-        Some(seconds) => Some(Duration::from_secs(seconds)),
-        None => Some(DEFAULT_SWEEP_INTERVAL),
-    }
-}
-
-fn env_u64(name: &str) -> Option<u64> {
-    std::env::var(name)
-        .ok()
-        .and_then(|value| value.trim().parse::<u64>().ok())
 }
 
 /// Whether a notice topic says the app's `client_policy` projection changed.

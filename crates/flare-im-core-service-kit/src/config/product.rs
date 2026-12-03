@@ -34,7 +34,7 @@ pub static PRODUCT: Product = Product {
     services: &[
         entry("api_gateway", "flare-api-gateway", 50050),
         entry("admin_gateway", "flare-admin-gateway", 50051),
-        entry("signaling_gateway", "flare-signaling-gateway", 60051),
+        entry("signaling_gateway", "flare-signaling-gateway", 60060),
         entry("signaling_online", "flare-signaling-online", 50061),
         entry("signaling_route", "flare-signaling-route", 50062),
         entry("push_proxy", "flare-push-proxy", 50091),
@@ -356,11 +356,19 @@ impl CoreProduct {
         path: &str,
         name: &str,
     ) -> Result<&JetStreamClusterConfig, ConfigError> {
-        self.jetstream_profile(name)
-            .ok_or_else(|| problem(path, format!("unknown product.mq.jetstream profile `{name}`")))
+        self.jetstream_profile(name).ok_or_else(|| {
+            problem(
+                path,
+                format!("unknown product.mq.jetstream profile `{name}`"),
+            )
+        })
     }
 
-    pub fn require_kafka(&self, path: &str, name: &str) -> Result<&KafkaClusterConfig, ConfigError> {
+    pub fn require_kafka(
+        &self,
+        path: &str,
+        name: &str,
+    ) -> Result<&KafkaClusterConfig, ConfigError> {
         self.kafka_profile(name)
             .ok_or_else(|| problem(path, format!("unknown product.mq.kafka profile `{name}`")))
     }

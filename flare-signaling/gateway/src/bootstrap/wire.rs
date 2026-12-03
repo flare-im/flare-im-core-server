@@ -11,7 +11,7 @@ use crate::application::handlers::{
     SendAckDomainService, SendDataDomainService, SendEventDomainService, SendMessageDomainService,
     SyncPullLimiter, SyncPullRateLimitConfig, SyncService,
 };
-use crate::bootstrap::config::{AccessGatewayConfig, PortConfig};
+use crate::bootstrap::config::SignalingGatewayConfig;
 use crate::domain::aggregate::ConnectionDomainServiceConfig;
 use crate::domain::ports::{ConnectionQuery, IConnectionPort};
 use crate::infrastructure::adapters::{
@@ -27,7 +27,6 @@ use crate::interface::grpc::handler::AccessGatewayHandler;
 use flare_im_core_service_kit::app_runtime::AppRuntimeCache;
 use flare_im_core_service_kit::discovery::GrpcChannelResolver;
 use flare_im_core_service_kit::metrics::AccessGatewayMetrics;
-use flare_im_server_runtime::Config;
 use flare_im_server_runtime::auth::{
     AuthProviderConfig, AuthProviderMode, RedisTokenStore, TokenService, TokenValidator,
     TrustedIssuerConfig, build_http_hook_token_validator, build_token_validator,
@@ -75,17 +74,13 @@ pub struct ApplicationContext {
 ///
 /// 按照 Wire 风格的依赖顺序构建所有组件
 pub async fn initialize(
-    app_config: &flare_im_core_service_kit::config::FlareAppConfig,
+    access_config: Arc<SignalingGatewayConfig>,
     consul: &flare_im_core_service_kit::discovery::ConsulAgent,
-    runtime_config: &Config,
-    port_config: PortConfig,
 ) -> Result<ApplicationContext> {
-    let access_config = Arc::new(AccessGatewayConfig::load(app_config)?);
-
-    // 2. 获取 gateway_id、region 与 zone。ID 必须稳定：生产缺失拒绝启动，其余环境取主机名 + WS 端口。
-    let gateway_id = access_config.resolve_gateway_id(port_config.ws_port)?;
-    let region = access_config.region.clone();
-    let zone = access_config.zone.clone();
+    // 2. gateway_id、region 与 zone。ID 必须稳定：生产缺失拒绝启动，其余取实例名 + WS 端口。
+    let gateway_id = access_config.gateway_id()?;
+    let region = access_config.service.region.clone();
+    let zone = access_config.service.zone.clone();
 
     log_gateway_placement(&gateway_id, &region, &zone);
 
@@ -99,19 +94,10 @@ pub async fn initialize(
         connection_query,
         message_signer,
         connection_port,
-    } = build_connection_layer(
-        app_config,
-        &access_config,
-        &gateway_id,
-        &region,
-        &zone,
-        &channels,
-    )
-    .await?;
+    } = build_connection_layer(&access_config, &gateway_id, &region, &zone, &channels).await?;
 
     let delivery = build_delivery_layer(
         consul,
-        app_config,
         &access_config,
         &gateway_id,
         &message_signer,
@@ -138,6 +124,7 @@ pub async fn initialize(
         delivery.route_grpc_pool,
         delivery.storage_sync_pool,
         access_config.sync_pull_rate_limit_config(),
+        access_config.service.uplink_data,
         app_runtime.clone(),
         delivery.realtime_relay.clone(),
         delivery.realtime_broadcast,
@@ -146,20 +133,21 @@ pub async fn initialize(
     );
 
     // 10. 推送领域服务
-    let push_domain_service = Arc::new(PushDomainService::new(
-        delivery.push_port,
-        connection_query.clone(),
-        delivery.conversation_subscriptions.clone(),
-        delivery.conversation_read_pool.clone(),
-        metrics.clone(),
-        delivery.delivery_watch,
-        Arc::new(crate::infrastructure::adapters::ProtoDownlinkEncoder),
-    ));
+    let push_domain_service = Arc::new(
+        PushDomainService::new(
+            delivery.push_port,
+            connection_query.clone(),
+            delivery.conversation_subscriptions.clone(),
+            delivery.conversation_read_pool.clone(),
+            metrics.clone(),
+            delivery.delivery_watch,
+            Arc::new(crate::infrastructure::adapters::ProtoDownlinkEncoder),
+        )
+        .with_cache_settings(access_config.service.push_cache),
+    );
 
     // 12–13. 认证器与长连接服务器
     let long_connection_server = build_authenticated_server(
-        runtime_config,
-        &port_config,
         &access_config,
         app_runtime,
         &metrics,
@@ -171,8 +159,7 @@ pub async fn initialize(
 
     // 14–15. gRPC 处理器与地址
     let grpc_services = build_grpc_services(
-        runtime_config,
-        &port_config,
+        &access_config,
         &push_domain_service,
         &connection_port,
         delivery.realtime_relay,
@@ -196,17 +183,17 @@ pub async fn initialize(
 /// 4a. 网关租约：必须在长连接服务器开始接受连接（第 13 步）之前，把上一个进程遗留的连接集合
 /// 交给 Online 清扫器、并写下第一份租约。没配 Online 会话 Redis 时不启用，行为与以前一致。
 async fn open_gateway_lease(
-    app_config: &flare_im_core_service_kit::config::FlareAppConfig,
+    access_config: &SignalingGatewayConfig,
     gateway_id: &str,
     region: &Option<String>,
     zone: &Option<String>,
     connection_manager: &Arc<ConnectionRegistry>,
 ) -> Option<Arc<crate::infrastructure::adapters::gateway_lease_redis::GatewayLeaseWriter>> {
-    match flare_im_core_service_kit::gateway::lease::session_redis_url(app_config) {
+    match access_config.session_redis_url.as_deref() {
         Some(url) => {
             let counted = connection_manager.clone();
             match crate::infrastructure::adapters::gateway_lease_redis::GatewayLeaseWriter::open(
-                &url,
+                url,
                 gateway_id.to_string(),
                 region.clone(),
                 zone.clone(),
@@ -238,7 +225,7 @@ async fn open_gateway_lease(
 
 /// 4a'. 构建分布上报：写进 token_store Redis（capability 从同一个 Redis 汇总），没配时不上报。
 fn open_build_reporter(
-    access_config: &AccessGatewayConfig,
+    access_config: &SignalingGatewayConfig,
     gateway_id: &str,
     metrics: &Arc<AccessGatewayMetrics>,
 ) -> Option<
@@ -267,46 +254,33 @@ fn open_build_reporter(
     }
 }
 
-/// 读取网关签名内部上下文用的私钥。
-fn load_message_signer() -> Result<flare_im_server_runtime::SignedContextSigner> {
-    let signer = match std::env::var("FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY") {
-        Ok(key) => {
-            flare_im_server_runtime::SignedContextSigner::from_private_key(&key).map_err(|_| {
-                flare_im_server_runtime::error::FlareError::system(
-                    "invalid FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY for signaling gateway",
-                )
-            })?
-        }
-        Err(std::env::VarError::NotPresent) => {
-            return Err(flare_im_server_runtime::error::FlareError::system(
-                "the signaling gateway needs FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY",
-            ));
-        }
-        Err(std::env::VarError::NotUnicode(_)) => {
-            return Err(flare_im_server_runtime::error::FlareError::system(
-                "invalid FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY encoding",
-            ));
-        }
-    };
-    Ok(signer)
+/// 网关签名内部上下文用的 Cell 私钥。
+fn load_message_signer(
+    access_config: &SignalingGatewayConfig,
+) -> Result<flare_im_server_runtime::SignedContextSigner> {
+    let key = &access_config.service.internal_ctx_private_key;
+    flare_im_server_runtime::SignedContextSigner::from_private_key(key.expose()).map_err(|_| {
+        flare_im_server_runtime::error::FlareError::system(format!(
+            "invalid {} for signaling gateway",
+            key.reference()
+        ))
+    })
 }
 
 /// 广播给其余网关节点。会话订阅表是本节点局部的，不广播的话，对端在另一台网关上就永远看不到
 /// 「正在输入」。没有注册中心时没有对等节点可广播，本地直转已经覆盖了全部在线订阅者。
 async fn build_realtime_broadcast(
-    app_config: &flare_im_core_service_kit::config::FlareAppConfig,
+    access_config: &SignalingGatewayConfig,
     consul: &flare_im_core_service_kit::discovery::ConsulAgent,
     gateway_id: &str,
     message_signer: &flare_im_server_runtime::SignedContextSigner,
 ) -> Arc<dyn crate::domain::ports::IRealtimeBroadcastPort> {
-    let service_name = flare_im_core_service_kit::service_names::get_service_name(
-        flare_im_core_service_kit::service_names::ACCESS_GATEWAY,
-    );
-    match flare_im_core_service_kit::discovery::build_gateway_router_from_app_config(
+    match flare_im_core_service_kit::discovery::build_gateway_router(
         consul,
-        app_config,
-        &service_name,
+        &access_config.registry,
+        flare_im_core_service_kit::service_names::ACCESS_GATEWAY,
         None,
+        access_config.session_redis_url.as_deref(),
     )
     .await
     {
@@ -331,16 +305,18 @@ async fn build_realtime_broadcast(
 /// 8.6 应用运行时投影（apps 表）：认证闸门 + sync 拉取配额共用一份缓存。
 /// 没配库就退化为「不校验状态、配额回落全局」；strict 无库已在配置层拒绝启动。
 async fn connect_app_runtime(
-    access_config: &AccessGatewayConfig,
+    access_config: &SignalingGatewayConfig,
 ) -> Result<flare_im_core_service_kit::app_runtime::AppRuntimeCache> {
     use tracing::info;
-    let app_runtime = match access_config.app_runtime_postgres_url.as_deref() {
-        Some(url) => flare_im_core_service_kit::app_runtime::AppRuntimeCache::connect(url, 2)
-            .await
-            .map_err(flare_im_server_runtime::error::FlareError::system)?,
+    let app_runtime = match &access_config.app_runtime_postgres {
+        Some((url, max_connections)) => {
+            flare_im_core_service_kit::app_runtime::AppRuntimeCache::connect(url, *max_connections)
+                .await
+                .map_err(flare_im_server_runtime::error::FlareError::system)?
+        }
         None => {
             info!(
-                policy = access_config.app_policy.as_str(),
+                policy = access_config.service.app_policy.as_str(),
                 "app runtime database not configured; app status is not enforced and quotas fall back to global limits"
             );
             flare_im_core_service_kit::app_runtime::AppRuntimeCache::disabled()
@@ -348,36 +324,28 @@ async fn connect_app_runtime(
     };
     info!(
         enabled = app_runtime.is_enabled(),
-        policy = access_config.app_policy.as_str(),
+        policy = access_config.service.app_policy.as_str(),
         "app runtime cache ready"
     );
     Ok(app_runtime)
 }
 
-/// 读取校验内部调用方身份的公钥；缺失时只关掉 GetUserConnections。
-fn load_gateway_identity_verifier() -> Result<Option<flare_im_server_runtime::SignedContextVerifier>>
-{
-    let verifier = match std::env::var("FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY") {
-        Ok(key) => Some(
-            flare_im_server_runtime::SignedContextVerifier::from_public_key(&key).map_err(
-                |_| {
-                    flare_im_server_runtime::error::FlareError::system(
-                        "invalid FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY for Gateway",
-                    )
-                },
-            )?,
-        ),
-        Err(std::env::VarError::NotPresent) => {
-            tracing::warn!("Gateway GetUserConnections disabled: identity verifier missing");
-            None
-        }
-        Err(std::env::VarError::NotUnicode(_)) => {
-            return Err(flare_im_server_runtime::error::FlareError::system(
-                "invalid FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY encoding",
-            ));
-        }
+/// 校验内部调用方身份的 Cell 公钥；缺失时只关掉 GetUserConnections。
+fn load_gateway_identity_verifier(
+    access_config: &SignalingGatewayConfig,
+) -> Result<Option<flare_im_server_runtime::SignedContextVerifier>> {
+    let Some(key) = &access_config.service.internal_ctx_public_key else {
+        tracing::warn!("Gateway GetUserConnections disabled: identity verifier missing");
+        return Ok(None);
     };
-    Ok(verifier)
+    flare_im_server_runtime::SignedContextVerifier::from_public_key(key.expose())
+        .map(Some)
+        .map_err(|_| {
+            flare_im_server_runtime::error::FlareError::system(format!(
+                "invalid {} for Gateway",
+                key.reference()
+            ))
+        })
 }
 
 fn log_gateway_placement(gateway_id: &str, region: &Option<String>, zone: &Option<String>) {
@@ -393,15 +361,12 @@ fn log_gateway_placement(gateway_id: &str, region: &Option<String>, zone: &Optio
 
 /// 4b. 撤销即断：若配了 token_store，订阅 kick 频道，收到撤销的 user_id 就关本地该用户连接。
 fn spawn_kick_revocation(
-    access_config: &AccessGatewayConfig,
+    access_config: &SignalingGatewayConfig,
     connection_manager: &Arc<ConnectionRegistry>,
     gateway_id: &str,
 ) {
     if let Some(redis_url) = access_config.token_store_redis_url.clone() {
-        let namespace = access_config
-            .token_store_namespace
-            .clone()
-            .unwrap_or_else(|| "flare".to_string());
+        let namespace = access_config.service.token_store_namespace.clone();
         crate::infrastructure::adapters::revoke_subscriber_redis::spawn_revoke_subscriber(
             redis_url,
             namespace,
@@ -412,8 +377,7 @@ fn spawn_kick_revocation(
 }
 
 fn build_connection_port(
-    app_config: &flare_im_core_service_kit::config::FlareAppConfig,
-    access_config: &AccessGatewayConfig,
+    access_config: &SignalingGatewayConfig,
     connection_manager: &Arc<ConnectionRegistry>,
     message_signer: &flare_im_server_runtime::SignedContextSigner,
     channels: &Arc<flare_im_core_service_kit::discovery::GrpcChannelResolver>,
@@ -421,13 +385,12 @@ fn build_connection_port(
     let connection_port: Arc<dyn IConnectionPort> = Arc::new(
         ConnectionRepository::new(
             connection_manager.clone() as Arc<dyn ConnectionRegistryPort>,
-            access_config.default_app_id.clone(),
+            access_config.service.default_app_id.clone(),
             message_signer.clone(),
             Arc::clone(channels),
         )
         .with_static_online_endpoint(ConnectionRepository::resolve_online_static_endpoint(
-            app_config,
-            app_config.uses_static_registry(),
+            &access_config.registry,
         )?),
     );
     Ok(connection_port)
@@ -437,7 +400,7 @@ fn build_connection_port(
 /// （经 Push Proxy 上报）。探活与关连接走 `ServerHandle`，槽位在第 13 步长连接服务器启动时填入；
 /// 那之前没有连接，也就没有要探的。
 fn start_delivery_watch(
-    access_config: &AccessGatewayConfig,
+    access_config: &SignalingGatewayConfig,
     gateway_id: &str,
     message_signer: &flare_im_server_runtime::SignedContextSigner,
     metrics: &Arc<AccessGatewayMetrics>,
@@ -474,7 +437,7 @@ fn start_delivery_watch(
 /// 8.7 下限抬高即断：版本门禁只在 CONNECT 判；应用的 client_policy 之后抬高下限时，
 /// 已在线、CONNECT 会被拒的连接收到同一个 UPGRADE_REQUIRED 后断开（按通知即时扫 + 周期扫，限速分摊）。
 fn spawn_build_floor_eviction(
-    access_config: &AccessGatewayConfig,
+    access_config: &SignalingGatewayConfig,
     connection_manager: &Arc<ConnectionRegistry>,
     app_runtime: &flare_im_core_service_kit::app_runtime::AppRuntimeCache,
     metrics: &Arc<AccessGatewayMetrics>,
@@ -485,26 +448,20 @@ fn spawn_build_floor_eviction(
             connection_manager.clone() as Arc<dyn ConnectionRegistryPort>,
             app_runtime.clone(),
             metrics.clone(),
-            crate::infrastructure::adapters::build_floor_evictor::EvictionPacing::from_env(),
+            access_config.service.build_floor.pacing(),
         ),
     );
-    build_floor_evictor.spawn_periodic(
-        crate::infrastructure::adapters::build_floor_evictor::sweep_interval_from_env(),
-    );
+    build_floor_evictor.spawn_periodic(access_config.service.build_floor.sweep_interval());
 
     // 8.8 应用配置通知：与 kick 同一个 token_store Redis，`{namespace}:notice` 上的通知转给本节点该应用（`*` 为全部应用）的连接。
     // 放在应用运行时缓存之后：`flare.access` / `flare.release` 通知同时触发下限抬高即断。
     if let Some(redis_url) = access_config.token_store_redis_url.clone() {
         crate::infrastructure::adapters::notice_subscriber_redis::spawn_notice_subscriber(
             redis_url,
-            access_config
-                .token_store_namespace
-                .clone()
-                .unwrap_or_else(|| "flare".to_string()),
+            access_config.service.token_store_namespace.clone(),
             connection_manager.clone() as Arc<dyn ConnectionRegistryPort>,
             push_port.clone(),
-            crate::infrastructure::adapters::notice_subscriber_redis::refresh_rps_per_node_from_env(
-            ),
+            access_config.service.notice_refresh_rps_per_node,
             app_runtime
                 .is_enabled()
                 .then(|| build_floor_evictor.clone()),
@@ -514,15 +471,14 @@ fn spawn_build_floor_eviction(
 
 /// 14–15. gRPC 处理器与监听地址。
 fn build_grpc_services(
-    runtime_config: &Config,
-    port_config: &PortConfig,
+    access_config: &SignalingGatewayConfig,
     push_domain_service: &Arc<PushDomainService>,
     connection_port: &Arc<dyn IConnectionPort>,
     realtime_relay: Arc<crate::application::handlers::RealtimeControlRelay>,
 ) -> Result<GrpcServices> {
     use tracing::debug;
     debug!("Building gRPC handlers");
-    let gateway_identity_verifier = load_gateway_identity_verifier()?;
+    let gateway_identity_verifier = load_gateway_identity_verifier(access_config)?;
     let access_gateway_grpc_handler = Arc::new(
         AccessGatewayHandler::new(
             Arc::new(PushHandler::new(push_domain_service.clone())),
@@ -534,12 +490,7 @@ fn build_grpc_services(
     debug!("gRPC handlers built successfully");
 
     // 15. gRPC 地址
-    let grpc_addr = format!(
-        "{}:{}",
-        runtime_config.server.address, port_config.grpc_port
-    )
-    .parse::<std::net::SocketAddr>()
-    .with_context(|| "Invalid gRPC address")?;
+    let grpc_addr = access_config.grpc_addr();
     Ok(GrpcServices {
         access_gateway_handler: access_gateway_grpc_handler,
         grpc_addr,
@@ -559,9 +510,8 @@ struct ConnectionLayer {
 }
 
 async fn build_connection_layer(
-    app_config: &flare_im_core_service_kit::config::FlareAppConfig,
-    access_config: &AccessGatewayConfig,
-    gateway_id: &String,
+    access_config: &SignalingGatewayConfig,
+    gateway_id: &str,
     region: &Option<String>,
     zone: &Option<String>,
     channels: &Arc<flare_im_core_service_kit::discovery::GrpcChannelResolver>,
@@ -576,7 +526,8 @@ async fn build_connection_layer(
     let connection_manager = Arc::new(ConnectionRegistry::new());
 
     // 4a. 网关租约（见 open_gateway_lease）。
-    let lease = open_gateway_lease(app_config, gateway_id, region, zone, &connection_manager).await;
+    let lease =
+        open_gateway_lease(access_config, gateway_id, region, zone, &connection_manager).await;
 
     // 4a'. 构建分布上报（见 open_build_reporter）。
     let build_reporter = open_build_reporter(access_config, gateway_id, &metrics);
@@ -587,16 +538,15 @@ async fn build_connection_layer(
     // 5. 连接查询和端口
     let connection_query: Arc<dyn ConnectionQuery> = Arc::new(ManagerConnectionQuery::new(
         connection_manager.clone() as Arc<dyn ConnectionRegistryPort>,
-        access_config.default_app_id.clone(),
+        access_config.service.default_app_id.clone(),
     ));
 
     // Only this token-authenticated ingress may sign User context for Online
     // login, heartbeat and logout. The same key serves the already-bound
     // message ingress path; callers must prove connection provenance.
-    let message_signer = load_message_signer()?;
+    let message_signer = load_message_signer(access_config)?;
 
     let connection_port = build_connection_port(
-        app_config,
         access_config,
         &connection_manager,
         &message_signer,
@@ -634,7 +584,7 @@ fn build_connection_handler_app(
             gateway_id: gateway_id.to_string(),
         },
     ));
-    let connection_handler_app = Arc::new(
+    Arc::new(
         ConnectionHandler::new(
             session_domain_service.clone(),
             metrics.clone(),
@@ -645,16 +595,13 @@ fn build_connection_handler_app(
             delivery_watch.clone(),
         )
         .with_usage(usage.recorder()),
-    );
-    connection_handler_app
+    )
 }
 
 /// 12–13. 认证器与长连接服务器。
 #[allow(clippy::too_many_arguments)]
 async fn build_authenticated_server(
-    runtime_config: &Config,
-    port_config: &PortConfig,
-    access_config: &Arc<AccessGatewayConfig>,
+    access_config: &Arc<SignalingGatewayConfig>,
     app_runtime: flare_im_core_service_kit::app_runtime::AppRuntimeCache,
     metrics: &Arc<AccessGatewayMetrics>,
     connection_manager: &Arc<ConnectionRegistry>,
@@ -666,11 +613,9 @@ async fn build_authenticated_server(
     let authenticator = build_authenticator(access_config, app_runtime, metrics.clone()).await?;
 
     // 13. 长连接服务器
-    debug!(ws_port = %port_config.ws_port, quic_port = %port_config.quic_port, "Building long connection server");
+    let ports = &access_config.ports;
+    debug!(ws_port = %ports.ws_port, quic_port = %ports.quic_port, "Building long connection server");
     let long_connection_server = build_long_connection_server(
-        runtime_config,
-        port_config.ws_port,
-        port_config.quic_port,
         connection_manager.clone(),
         authenticator,
         connection_handler,
@@ -700,8 +645,7 @@ struct DeliveryLayer {
 
 async fn build_delivery_layer(
     consul: &flare_im_core_service_kit::discovery::ConsulAgent,
-    app_config: &flare_im_core_service_kit::config::FlareAppConfig,
-    access_config: &AccessGatewayConfig,
+    access_config: &SignalingGatewayConfig,
     gateway_id: &str,
     message_signer: &flare_im_server_runtime::SignedContextSigner,
     metrics: &Arc<AccessGatewayMetrics>,
@@ -725,10 +669,8 @@ async fn build_delivery_layer(
     let conversation_subscriptions =
         Arc::new(crate::application::handlers::ConversationSubscriptionRegistry::new());
     // Conversation 读客户端池：登录 eager 订阅用户会话列表。
-    let static_read_endpoints = crate::infrastructure::adapters::StaticReadEndpoints::resolve(
-        app_config,
-        app_config.uses_static_registry(),
-    )?;
+    let static_read_endpoints =
+        crate::infrastructure::adapters::StaticReadEndpoints::resolve(&access_config.registry)?;
     let conversation_read_pool = Arc::new(
         crate::infrastructure::adapters::ConversationReadGrpcPool::new(
             message_signer.clone(),
@@ -737,7 +679,12 @@ async fn build_delivery_layer(
         .with_static_endpoint(static_read_endpoints.conversation),
     );
 
-    let usage = flare_im_core_usage::UsageReporter::from_env("flare-signaling-gateway").await?;
+    let usage = flare_im_core_usage::UsageReporter::from_config(
+        "flare-signaling-gateway",
+        access_config.usage_nats_url.as_deref(),
+        access_config.service.usage_window_secs,
+    )
+    .await?;
     let connection_handler_app = build_connection_handler_app(
         connection_port,
         quality_service,
@@ -771,7 +718,7 @@ async fn build_delivery_layer(
         push_port.clone(),
     ));
     let realtime_broadcast =
-        build_realtime_broadcast(app_config, consul, gateway_id, message_signer).await;
+        build_realtime_broadcast(access_config, consul, gateway_id, message_signer).await;
     Ok(DeliveryLayer {
         push_handle_slot,
         delivery_watch,
@@ -793,7 +740,7 @@ type SharedAuthenticator = Arc<dyn flare_im_transport::server::auth::Authenticat
 
 /// 构建认证器（token 校验 + 应用投影闸门）
 pub async fn build_authenticator(
-    config: &AccessGatewayConfig,
+    config: &SignalingGatewayConfig,
     app_runtime: AppRuntimeCache,
     metrics: Arc<flare_im_core_service_kit::metrics::AccessGatewayMetrics>,
 ) -> flare_im_server_runtime::error::Result<SharedAuthenticator> {
@@ -819,10 +766,11 @@ pub async fn build_authenticator(
     );
 
     Ok(Arc::new(
-        crate::application::handlers::AuthHandler::new(
+        crate::application::handlers::AuthHandler::with_default_app_id(
             token_validator,
+            config.service.default_app_id.clone(),
             app_runtime,
-            config.app_policy,
+            config.service.app_policy,
         )
         .with_metrics(metrics),
     ))
@@ -830,7 +778,7 @@ pub async fn build_authenticator(
 
 /// `core_jwt` 模式下本地验签用的 [`TokenService`]：core 密钥，配了 token store 时挂上撤销检查。
 fn core_token_service(
-    config: &AccessGatewayConfig,
+    config: &SignalingGatewayConfig,
 ) -> flare_im_server_runtime::error::Result<TokenService> {
     use tracing::{info, warn};
 
@@ -841,22 +789,20 @@ fn core_token_service(
     })?;
     let mut token_service = TokenService::new(
         token_secret.to_string(),
-        config.token_issuer.clone(),
-        config.token_ttl_seconds,
+        config.service.token_issuer.clone(),
+        config.service.token_ttl_seconds,
     );
 
     if let Some(store_url) = &config.token_store_redis_url {
         // 建连撤销检查复用 TokenService::validate_token 里的 is_revoked。
         // namespace 必须与 api-gateway 的 token_store 一致，否则读不到它写的撤销位。
-        let store_result = match config.token_store_namespace.as_deref() {
-            Some(ns) => RedisTokenStore::with_namespace(store_url, ns),
-            None => RedisTokenStore::new(store_url),
-        };
+        let store_result =
+            RedisTokenStore::with_namespace(store_url, &config.service.token_store_namespace);
         match store_result {
             Ok(store) => {
                 token_service = token_service.with_store(Arc::new(store));
                 info!(
-                    namespace = config.token_store_namespace.as_deref().unwrap_or("flare"),
+                    namespace = %config.service.token_store_namespace,
                     "token store attached: connect-time revocation check enabled"
                 );
             }
@@ -899,6 +845,7 @@ pub fn build_long_connection_handler(
     route_pool: Arc<SignalingRouteGrpcPool>,
     storage_sync_pool: Arc<StorageSyncGrpcPool>,
     sync_pull_rate_limit_config: SyncPullRateLimitConfig,
+    uplink_data: crate::application::handlers::UplinkDataSettings,
     app_runtime: AppRuntimeCache,
     realtime_relay: Arc<crate::application::handlers::RealtimeControlRelay>,
     realtime_broadcast: Arc<dyn crate::domain::ports::IRealtimeBroadcastPort>,
@@ -934,12 +881,10 @@ pub fn build_long_connection_handler(
     let send_handler = Arc::new(SendHandler::new(
         Arc::new(SendMessageDomainService::new(message_port)),
         send_event_service,
-        Arc::new(SendDataDomainService::new(
-            data_port,
-            sync_service,
-            realtime_relay,
-            realtime_broadcast,
-        )),
+        Arc::new(
+            SendDataDomainService::new(data_port, sync_service, realtime_relay, realtime_broadcast)
+                .with_settings(uplink_data),
+        ),
         Arc::new(SendAckDomainService::new(ack_port, delivery_watch)),
         context_resolver,
     ));
@@ -1120,7 +1065,7 @@ pub fn build_flare_server(
     authenticator: Arc<dyn flare_im_transport::server::auth::Authenticator + Send + Sync>,
     compression_algorithm: flare_im_transport::compression::CompressionAlgorithm,
     encryption_enabled: bool,
-    access_config: &AccessGatewayConfig,
+    access_config: &SignalingGatewayConfig,
     gateway_id: &str,
 ) -> Result<FlareServer> {
     use flare_im_transport::config_types::{HeartbeatConfig, TransportProtocol};
@@ -1134,23 +1079,29 @@ pub fn build_flare_server(
         .with_device_manager(device_manager)
         .enable_auth()
         .with_authenticator(authenticator)
-        .with_auth_timeout(Duration::from_secs(access_config.auth_timeout_secs))
-        .with_max_connections(access_config.max_connections)
+        .with_auth_timeout(Duration::from_secs(access_config.service.auth_timeout_secs))
+        .with_max_connections(access_config.service.max_connections)
         // 握手闸门：不设的话用 flare-im-transport 默认 1024，会先于 fd 和
         // max_connections 成为接入瓶颈（压测实测连接数恒定在 1038）。
-        .with_max_handshake_concurrency(access_config.max_handshake_concurrency)
-        .with_connection_timeout(Duration::from_secs(access_config.connection_timeout_secs))
+        .with_max_handshake_concurrency(access_config.service.max_handshake_concurrency)
+        .with_connection_timeout(Duration::from_secs(
+            access_config.service.connection_timeout_secs,
+        ))
         .with_heartbeat(
             HeartbeatConfig::new()
-                .with_interval(Duration::from_secs(access_config.heartbeat_interval_secs))
-                .with_timeout(Duration::from_secs(access_config.heartbeat_timeout_secs)),
+                .with_interval(Duration::from_secs(
+                    access_config.service.heartbeat_interval_secs,
+                ))
+                .with_timeout(Duration::from_secs(
+                    access_config.service.heartbeat_timeout_secs,
+                )),
         )
         .with_default_format(SerializationFormat::Protobuf)
         .with_default_compression(compression_algorithm)
         // CONNECT_ACK 带给客户端的诊断信息：稳定网关 ID、接入点 ID（配置了才报）。服务端时间与
         // 心跳建议（取上面的心跳间隔）由 flare-im-transport 填；清单 serial 由认证器按应用给出。
         .with_gateway_id(gateway_id);
-    if let Some(ap_id) = access_config.ap_id.as_deref() {
+    if let Some(ap_id) = access_config.service.ap_id.as_deref() {
         builder = builder.with_ap_id(ap_id);
     }
 
@@ -1185,13 +1136,10 @@ pub fn build_flare_server(
 /// 构建长连接服务器
 #[allow(clippy::too_many_arguments)]
 pub async fn build_long_connection_server(
-    runtime_config: &flare_im_server_runtime::Config,
-    ws_port: u16,
-    quic_port: u16,
     connection_manager: Arc<ConnectionRegistry>,
     authenticator: Arc<dyn flare_im_transport::server::auth::Authenticator + Send + Sync>,
     connection_handler: Arc<LongConnectionHandler>,
-    access_config: Arc<AccessGatewayConfig>,
+    access_config: Arc<SignalingGatewayConfig>,
     push_handle_slot: PushHandleSlot,
 ) -> Result<Arc<tokio::sync::Mutex<Option<FlareServer>>>> {
     use tracing::{error, info, warn};
@@ -1208,25 +1156,31 @@ pub async fn build_long_connection_server(
             .build(),
     ));
 
-    let ws_addr = format!("{}:{}", runtime_config.server.address, ws_port);
-    let quic_addr = format!("{}:{}", runtime_config.server.address, quic_port);
-    // 与服务发现、Online 会话用的是同一个稳定 ID（同一函数、同一输入）
-    let gateway_id = access_config.resolve_gateway_id(ws_port)?;
+    let (host, ports) = (access_config.host, &access_config.ports);
+    let ws_addr = std::net::SocketAddr::new(host, ports.ws_port).to_string();
+    let quic_addr = std::net::SocketAddr::new(host, ports.quic_port).to_string();
+    // 与服务发现、Online 会话用的是同一个稳定 ID
+    let gateway_id = access_config.gateway_id()?;
 
     // 配置压缩和加密
     info!(
-        compression_algorithm = ?access_config.compression_algorithm,
-        enable_encryption = %access_config.enable_encryption,
+        compression_algorithm = ?access_config.service.compression_algorithm,
+        enable_encryption = %access_config.service.enable_encryption,
         "Reading compression and encryption configuration"
     );
 
-    let compression_algorithm =
-        super::config::parse_compression_algorithm(access_config.compression_algorithm.as_deref());
+    let compression_algorithm = super::config::parse_compression_algorithm(
+        access_config.service.compression_algorithm.as_deref(),
+    );
 
     // 注册加密器（如果启用）
     let encryption_config = super::config::setup_encryption_config(
-        access_config.enable_encryption,
-        access_config.encryption_key.as_deref(),
+        access_config.service.enable_encryption,
+        access_config
+            .service
+            .encryption_key
+            .as_ref()
+            .map(|key| key.expose()),
     )
     .await;
 

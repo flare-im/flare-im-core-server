@@ -18,4 +18,4 @@ pub mod error;
 pub mod infrastructure;
 pub mod interface;
 
-pub use bootstrap::config::AccessGatewayConfig;
+pub use bootstrap::config::SignalingGatewayConfig;

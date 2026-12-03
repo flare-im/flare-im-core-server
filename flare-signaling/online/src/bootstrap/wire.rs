@@ -66,24 +66,12 @@ pub struct ApplicationContext {
 ///
 /// 类似 Go Wire 的 Initialize 函数，按照依赖顺序构建所有组件
 ///
-/// # 参数
-/// * `app_config` - 应用配置
-///
 /// # 返回
 /// * `ApplicationContext` - 构建好的应用上下文
 pub async fn initialize(
-    app_config: &flare_im_core_service_kit::config::FlareAppConfig,
+    online_config: &OnlineConfig,
     consul: &flare_im_core_service_kit::discovery::ConsulAgent,
 ) -> Result<ApplicationContext> {
-    // 1. 加载在线服务配置
-    let online_config = Arc::new(OnlineConfig::load(app_config).map_err(|e| {
-        map_infra_error(
-            e,
-            ErrorCode::InternalError,
-            "Failed to load online service configuration",
-        )
-    })?);
-
     // 2. 创建 Redis 客户端
     let redis_client = Arc::new(Client::open(online_config.redis_url.as_str()).map_err(|e| {
         map_infra_error(e, ErrorCode::NetworkError, "Failed to create Redis client")
@@ -91,11 +79,13 @@ pub async fn initialize(
 
     // 3. 构建仓储（具体类型，禁止 `Arc<dyn>` + 异步 trait）
     let (conversation_repository, command_delivery) =
-        build_conversation_repository(&redis_client, &online_config).await?;
+        build_conversation_repository(&redis_client, online_config).await?;
 
-    let subscription_repository: Arc<RedisSubscriptionRepository> = Arc::new(
-        RedisSubscriptionRepository::new(redis_client.clone(), online_config.redis_ttl_seconds),
-    );
+    let subscription_repository: Arc<RedisSubscriptionRepository> =
+        Arc::new(RedisSubscriptionRepository::new(
+            redis_client.clone(),
+            online_config.service.online_ttl_seconds,
+        ));
 
     let presence_publisher: Arc<RedisPresencePublisher> =
         Arc::new(RedisPresencePublisher::new(redis_client.clone()));
@@ -108,16 +98,18 @@ pub async fn initialize(
         handoff_dispatcher,
         binding_revocations,
         revocation_dispatcher,
-    } = push_proxy_channels(&online_config, consul)?;
+    } = push_proxy_channels(online_config, consul)?;
 
     // 4. 构建领域服务
     let gateway_id = format!("gateway-{}", &uuid::Uuid::new_v4().to_string()[..8]);
-    let app_runtime = match online_config.app_runtime_postgres_url.as_deref() {
-        Some(url) => AppRuntimeCache::connect(url, 2).await.map_err(|error| {
-            flare_im_server_runtime::error::FlareError::system(format!(
-                "Online app runtime connection failed: {error}"
-            ))
-        })?,
+    let app_runtime = match &online_config.app_runtime_postgres {
+        Some((url, max_connections)) => AppRuntimeCache::connect(url, *max_connections)
+            .await
+            .map_err(|error| {
+                flare_im_server_runtime::error::FlareError::system(format!(
+                    "Online app runtime connection failed: {error}"
+                ))
+            })?,
         None => AppRuntimeCache::disabled(),
     };
     let online_domain_service = Arc::new(
@@ -127,8 +119,8 @@ pub async fn initialize(
         )
         .with_app_runtime(
             app_runtime.clone(),
-            online_config.app_policy,
-            online_config.max_online_devices_per_user,
+            online_config.service.app_policy,
+            online_config.service.max_online_devices_per_user,
         )
         .with_binding_revocations(binding_revocations.clone()),
     );
@@ -167,7 +159,8 @@ pub async fn initialize(
     let query_handler = Arc::new(OnlineQueryHandler::new(conversation_repository.clone()));
 
     // 6. 构建 OnlineService Handler（interface::grpc，仅编排 application handlers）
-    let (control_verifier, identity_verifier, staff_verifier) = load_rpc_verifiers()?;
+    let (control_verifier, identity_verifier, staff_verifier) =
+        load_rpc_verifiers(&online_config.service)?;
     let online_handler = OnlineHandler::new(
         command_handler,
         query_handler,
@@ -179,7 +172,9 @@ pub async fn initialize(
     .with_identity_verifier(identity_verifier)
     .with_staff_verifier(staff_verifier)
     .with_trusted_integrations(
-        flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals::from_env(),
+        flare_im_core_service_kit::trusted_integration::TrustedIntegrationPrincipals::from_list(
+            &online_config.service.trusted_integration_principals,
+        ),
     );
 
     Ok(ApplicationContext {
@@ -216,8 +211,11 @@ async fn build_conversation_repository(
         Some((
             conversation_repository.clone(),
             pool,
-            flare_im_core_service_kit::audit_effects::AuditEffects::from_env("signaling-online")
-                .await?,
+            flare_im_core_service_kit::audit_effects::AuditEffects::from_url(
+                "signaling-online",
+                online_config.audit_nats_url.as_deref(),
+            )
+            .await?,
         ))
     } else {
         None
@@ -227,7 +225,7 @@ async fn build_conversation_repository(
 
 /// 3. 命令侧库：配了应用运行时库才开（懒连接，小池）。
 fn open_command_pool(online_config: &OnlineConfig) -> Result<Option<Arc<sqlx::PgPool>>> {
-    let pool = if let Some(url) = online_config.app_runtime_postgres_url.as_deref() {
+    let pool = if let Some((url, _)) = &online_config.app_runtime_postgres {
         Some(Arc::new(
             sqlx::postgres::PgPoolOptions::new()
                 .max_connections(2)
@@ -261,21 +259,23 @@ fn push_proxy_channels(
     online_config: &OnlineConfig,
     consul: &flare_im_core_service_kit::discovery::ConsulAgent,
 ) -> Result<PushProxyChannels> {
+    let signer = flare_im_core_service_kit::signed_read::service_signer(
+        "signaling-online",
+        online_config
+            .service
+            .internal_ctx_private_key
+            .as_ref()
+            .map(|key| key.expose()),
+    )?;
     let (handoff_queue, handoff_dispatcher, binding_revocations, revocation_dispatcher) =
-        match online_config.push_proxy_url.as_deref() {
-            Some(url) => {
-                let signer =
-                    flare_im_core_service_kit::signed_read::service_signer_from_env("signaling-online")?
-                        .ok_or_else(|| {
-                            flare_im_server_runtime::error::FlareError::system(
-                                "FLARE_CORE_SIGNALING_ONLINE_PUSH_PROXY_URL requires the internal context private key: Online calls the push proxy as itself",
-                            )
-                        })?;
+        match signer.filter(|_| online_config.service.push_proxy) {
+            Some(signer) => {
+                let url = push_proxy_authority(&online_config.registry)?;
                 // 进程级 gRPC 通道解析器：Online 只经这一个客户端按 authority 取通道。
                 let channels = Arc::new(
                     flare_im_core_service_kit::discovery::GrpcChannelResolver::new(consul.clone()),
                 );
-                let push_proxy = Arc::new(GrpcPushProxyClient::new(url, signer, channels)?);
+                let push_proxy = Arc::new(GrpcPushProxyClient::new(&url, signer, channels)?);
                 let (handoff_queue, handoff_dispatcher) =
                     handoff_channel(push_proxy.clone(), HandoffDispatchConfig::default());
                 let (revocation_queue, revocation_dispatcher) =
@@ -291,7 +291,7 @@ fn push_proxy_channels(
             }
             None => {
                 tracing::info!(
-                    "push proxy address not configured: lost-gateway devices are not handed off to push and push bindings are not revoked on kicks"
+                    "push proxy disabled: lost-gateway devices are not handed off to push and push bindings are not revoked on kicks"
                 );
                 (None, None, None, None)
             }
@@ -304,27 +304,52 @@ fn push_proxy_channels(
     })
 }
 
+/// Push Proxy 的地址：静态模式查地址簿 `push_proxy`，否则经服务发现。
+fn push_proxy_authority(registry: &flare_im_server_runtime_config::Registry) -> Result<String> {
+    use flare_im_core_contracts::service_names::PUSH_PROXY;
+    use flare_im_core_service_kit::discovery::{RegistryView, discovery_route_authority};
+    if registry.static_mode() {
+        registry.static_endpoint(PUSH_PROXY)
+    } else {
+        Ok(discovery_route_authority(PUSH_PROXY))
+    }
+}
+
 /// 平台公钥只验 KickApp 的调度器断言；员工经 admin-gateway 转发的 Staff 上下文用 Cell 公钥集验。
-fn load_rpc_verifiers() -> Result<(
+fn load_rpc_verifiers(
+    service: &crate::bootstrap::config::SignalingOnlineSection,
+) -> Result<(
     Option<flare_im_core_service_kit::control_auth::PlatformAssertionVerifier>,
     Option<SignedContextVerifier>,
     Option<SignedContextVerifier>,
 )> {
-    let control_verifier =
-        flare_im_core_service_kit::control_auth::PlatformAssertionVerifier::from_env().map_err(
-            |_| {
-                flare_im_server_runtime::error::FlareError::system(
-                    "invalid FLARE_CORE_PLATFORM_PUBLIC_KEY",
-                )
-            },
-        )?;
+    let control_verifier = service
+        .platform_public_key
+        .as_ref()
+        .map(|key| {
+            flare_im_core_service_kit::control_auth::PlatformAssertionVerifier::from_public_key(
+                key.expose(),
+            )
+            .map_err(|_| {
+                flare_im_server_runtime::error::FlareError::system(format!(
+                    "invalid {} for Online",
+                    key.reference()
+                ))
+            })
+        })
+        .transpose()?;
     if control_verifier.is_none() {
         tracing::warn!("platform public key missing; the scheduler KickApp branch fails closed");
     }
-    let identity_verifier = match SignedContextVerifier::from_env_optional(
-        flare_im_core_service_kit::env_registry::CORE_ENV,
+    let keys_spec = service
+        .internal_ctx_public_keys
+        .as_ref()
+        .map(|k| k.expose());
+    let single_key = service.internal_ctx_public_key.as_ref().map(|k| k.expose());
+    let identity_verifier = match flare_im_server_runtime::KeySet::from_sources(
+        keys_spec, single_key,
     ) {
-        Ok(Some(verifier)) => Some(verifier),
+        Ok(Some(keys)) => Some(SignedContextVerifier::from_key_set(keys)),
         Ok(None) => {
             tracing::warn!(
                 "Online session, presence and admin RPCs disabled: internal context verifier missing"
@@ -340,8 +365,10 @@ fn load_rpc_verifiers() -> Result<(
     let staff_verifier = identity_verifier
         .is_some()
         .then(|| {
-            flare_im_core_service_kit::staff_context::admin_staff_verifier_from_env(
+            flare_im_core_service_kit::staff_context::admin_staff_verifier_from_sources(
                 "signaling-online",
+                keys_spec,
+                single_key,
             )
         })
         .transpose()?;
@@ -497,9 +524,9 @@ fn redis_session_settings(
     config: &OnlineConfig,
 ) -> crate::infrastructure::adapters::session_redis::RedisSessionSettings {
     crate::infrastructure::adapters::session_redis::RedisSessionSettings {
-        ttl_seconds: config.redis_ttl_seconds,
+        ttl_seconds: config.service.online_ttl_seconds,
         redis_url: config.redis_url.clone(),
         kick_redis_url: config.kick_redis_url.clone(),
-        kick_channel: config.kick_channel.clone(),
+        kick_channel: config.service.kick_channel.clone(),
     }
 }

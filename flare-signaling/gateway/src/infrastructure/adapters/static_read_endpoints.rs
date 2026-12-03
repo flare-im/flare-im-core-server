@@ -3,7 +3,7 @@
 use flare_im_core_contracts::service_names::{
     CONVERSATION, SIGNALING_ROUTE, STORAGE_READER, SYNC_ORCHESTRATOR,
 };
-use flare_im_core_service_kit::config::FlareAppConfig;
+use flare_im_core_service_kit::discovery::RegistryView;
 use flare_im_server_runtime::error::Result;
 
 #[derive(Debug, Default)]
@@ -15,16 +15,12 @@ pub(crate) struct StaticReadEndpoints {
 }
 
 impl StaticReadEndpoints {
-    pub(crate) fn resolve(app: &FlareAppConfig, static_registry_mode: bool) -> Result<Self> {
-        if !static_registry_mode {
+    /// Static mode only: every target must be in the address book `[registry.static.core]`.
+    pub(crate) fn resolve(registry: &impl RegistryView) -> Result<Self> {
+        if !registry.static_mode() {
             return Ok(Self::default());
         }
-        let endpoint = |dependency| {
-            flare_im_core_service_kit::discovery::static_grpc_endpoint_from_app_config(
-                app, dependency,
-            )
-            .map(Some)
-        };
+        let endpoint = |dependency| registry.static_endpoint(dependency).map(Some);
         Ok(Self {
             conversation: endpoint(CONVERSATION)?,
             route: endpoint(SIGNALING_ROUTE)?,

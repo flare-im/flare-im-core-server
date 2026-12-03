@@ -1,100 +1,96 @@
-use flare_im_core_contracts::app::normalize_app_id;
-use flare_im_core_service_kit::config::FlareAppConfig;
-use flare_im_server_runtime::error::Result;
-use std::env;
+//! `services.signaling_route`：路由服务的私有段。
 
-/// `svid=endpoint` pairs, comma separated; unset routes `svid.im` to the orchestrator.
-pub const ROUTE_SERVICES_ENV: &str = "FLARE_CORE_ROUTE_SERVICES";
+use std::collections::BTreeMap;
+use std::net::SocketAddr;
 
-#[derive(Debug, Clone)]
-pub struct RouteConfig {
-    pub default_services: Vec<(String, String)>,
-    /// 默认应用ID
+use flare_im_core_service_kit::config::ServiceMetrics;
+use flare_im_server_runtime_config::{
+    ConfigError, ConfigTree, Problems, Redis, Registry, ResourceRef, Secret, ServiceSection,
+    Validate, ValidateContext, collect,
+};
+use serde::Deserialize;
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SignalingRouteSection {
+    #[serde(default)]
+    pub listen: Option<SocketAddr>,
+    #[serde(default)]
+    pub metrics: Option<ServiceMetrics>,
+    /// `svid → endpoint`；缺省 `svid.im` 路由到 orchestrator。
+    #[serde(default = "default_services")]
+    pub default_services: BTreeMap<String, String>,
+    /// 请求不带应用时用的应用；缺省 `"0"`。
+    #[serde(default)]
     pub default_app_id: Option<String>,
-    /// 分片数（默认 64）
+    #[serde(default = "default_shard_count")]
     pub shard_count: usize,
-    /// 会话级 QPS 限制（默认 50）
+    /// 会话级 QPS 上限（流控打开时生效）。
+    #[serde(default = "default_session_qps_limit")]
     pub session_qps_limit: u64,
-    /// 群聊 fanout 最大速率（默认 2000/s）
+    #[serde(default = "default_group_fanout_max")]
     pub group_fanout_max: u64,
-    /// 是否开启流控（默认关闭）
+    #[serde(default)]
     pub flow_control_enabled: bool,
-    /// 会话 QPS 计数用的 Redis（`FLARE_CORE_ROUTER_REDIS_URL`）；开启流控时必填。
-    pub redis_url: Option<String>,
+    /// 会话 QPS 计数用的 Redis；开启流控时必填。
+    #[serde(default)]
+    pub redis: Option<ResourceRef<Redis>>,
+    /// Cell 公钥：校验网关签的上行上下文。
+    #[serde(default = "default_internal_ctx_public_key")]
+    pub internal_ctx_public_key: Secret,
+}
+
+fn default_services() -> BTreeMap<String, String> {
+    BTreeMap::from([(
+        "svid.im".to_string(),
+        flare_im_core_contracts::service_names::ORCHESTRATOR.to_string(),
+    )])
+}
+fn default_shard_count() -> usize {
+    64
+}
+fn default_session_qps_limit() -> u64 {
+    50
+}
+fn default_group_fanout_max() -> u64 {
+    2000
+}
+fn default_internal_ctx_public_key() -> Secret {
+    Secret::env_default("FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY")
+}
+
+impl ServiceSection for SignalingRouteSection {
+    const KEY: &'static str = "signaling_route";
+}
+
+impl Validate for SignalingRouteSection {
+    fn validate(&self, _cx: &ValidateContext<'_>, out: &mut Problems) {
+        if self.flow_control_enabled && self.redis.is_none() {
+            out.push("redis", "required when flow_control_enabled = true");
+        }
+    }
+}
+
+pub struct RouteConfig {
+    pub service: SignalingRouteSection,
+    pub registry: Registry,
+    /// `service.redis` 的连接串（引用了才有）。
+    pub flow_control_redis_url: Option<String>,
 }
 
 impl RouteConfig {
-    /// 从应用配置加载
-    pub fn load(_app: &FlareAppConfig) -> Result<Self> {
-        Ok(Self {
-            default_services: parse_default_services(env::var(ROUTE_SERVICES_ENV).ok().as_deref()),
-            default_app_id: env::var("FLARE_CORE_DEFAULT_APP_ID")
-                .ok()
-                .map(normalize_app_id),
-            shard_count: env::var("FLARE_CORE_ROUTER_SHARD_COUNT")
-                .ok()
-                .and_then(|v| v.parse().ok())
-                .unwrap_or(64),
-            session_qps_limit: env::var("FLARE_CORE_ROUTER_SESSION_QPS_LIMIT")
-                .ok()
-                .and_then(|v| v.parse().ok())
-                .unwrap_or(50),
-            group_fanout_max: env::var("FLARE_CORE_ROUTER_GROUP_FANOUT_MAX")
-                .ok()
-                .and_then(|v| v.parse().ok())
-                .unwrap_or(2000),
-            flow_control_enabled: env::var("FLARE_CORE_ROUTER_FLOW_CONTROL_ENABLED")
-                .ok()
-                .map(|v| v.to_lowercase() == "true")
-                .unwrap_or(false),
-            redis_url: env::var("FLARE_CORE_ROUTER_REDIS_URL")
-                .ok()
-                .filter(|v| !v.trim().is_empty()),
+    pub fn load(tree: &ConfigTree) -> Result<Self, ConfigError> {
+        collect(|p| {
+            let service: SignalingRouteSection = p.take(tree.service())?;
+            let flow_control_redis_url = match &service.redis {
+                Some(r) => Some(p.take(tree.resource(r))?.url.expose().to_string()),
+                None => None,
+            };
+            Some(Self {
+                registry: tree.runtime().registry.clone(),
+                service,
+                flow_control_redis_url,
+            })
         })
-    }
-}
-
-fn parse_default_services(raw: Option<&str>) -> Vec<(String, String)> {
-    let parsed: Vec<(String, String)> = raw
-        .unwrap_or_default()
-        .split(',')
-        .filter_map(|pair| {
-            let (svid, endpoint) = pair.split_once('=')?;
-            let (svid, endpoint) = (svid.trim(), endpoint.trim());
-            (!svid.is_empty() && !endpoint.is_empty())
-                .then(|| (svid.to_string(), endpoint.to_string()))
-        })
-        .collect();
-    if parsed.is_empty() {
-        vec![(
-            "svid.im".to_string(),
-            flare_im_core_contracts::service_names::ORCHESTRATOR.to_string(),
-        )]
-    } else {
-        parsed
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::parse_default_services;
-
-    #[test]
-    fn unset_routes_messages_to_the_orchestrator() {
-        let services = parse_default_services(None);
-        assert_eq!(services.len(), 1);
-        assert_eq!(services[0].0, "svid.im");
-    }
-
-    #[test]
-    fn configured_pairs_replace_the_default() {
-        let services = parse_default_services(Some("svid.im=http://a:1, svid.x=http://b:2,broken"));
-        assert_eq!(
-            services,
-            vec![
-                ("svid.im".to_string(), "http://a:1".to_string()),
-                ("svid.x".to_string(), "http://b:2".to_string()),
-            ]
-        );
     }
 }

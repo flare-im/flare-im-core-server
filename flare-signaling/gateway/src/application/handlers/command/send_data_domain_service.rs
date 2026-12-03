@@ -3,7 +3,7 @@
 //! DATA 通道上行包已由入口层转成 [`ClientPacket`]：同步请求、业务自定义数据、轻量信令、能力声明。
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use flare_im_core_contracts::Ctx;
@@ -20,10 +20,28 @@ use crate::domain::aggregate::{
 };
 use crate::domain::ports::{IDataCommandPort, IRealtimeBroadcastPort};
 
-const TYPING_EMIT_MS_ENV: &str = "FLARE_CORE_ACCESS_GATEWAY_TYPING_COALESCE_MS";
-const DEFAULT_TYPING_EMIT_MS: u64 = 1000;
-const TYPING_TTL_MS_ENV: &str = "FLARE_CORE_ACCESS_GATEWAY_TYPING_TTL_MS";
-const DEFAULT_TYPING_TTL_MS: u64 = 6000;
+/// `services.signaling_gateway.uplink_data`：typing 聚合窗口与慢 `sync_request` 日志阈值。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct UplinkDataSettings {
+    /// 每会话聚合 typing 的发射窗口（毫秒）；0 = 每条都发。
+    pub typing_coalesce_ms: u64,
+    /// 正在输入的用户在集合里保留多久（毫秒），至少等于发射窗口。
+    pub typing_ttl_ms: u64,
+    /// 慢 `sync_request` 日志阈值（毫秒）；0 = 每次都记（排障用，生产别开）。
+    pub sync_slow_log_ms: u64,
+}
+
+impl Default for UplinkDataSettings {
+    fn default() -> Self {
+        Self {
+            typing_coalesce_ms: 1000,
+            typing_ttl_ms: 6000,
+            sync_slow_log_ms: 100,
+        }
+    }
+}
+
 const TYPING_SAMPLE_CAP: usize = 6;
 const TYPING_AGG_MAX_CONVERSATIONS: usize = 65536;
 
@@ -43,15 +61,8 @@ struct TypingAggregator {
 }
 
 impl TypingAggregator {
-    fn from_env() -> Self {
-        let emit_ms = std::env::var(TYPING_EMIT_MS_ENV)
-            .ok()
-            .and_then(|raw| raw.trim().parse::<u64>().ok())
-            .unwrap_or(DEFAULT_TYPING_EMIT_MS);
-        let ttl_ms = std::env::var(TYPING_TTL_MS_ENV)
-            .ok()
-            .and_then(|raw| raw.trim().parse::<u64>().ok())
-            .unwrap_or(DEFAULT_TYPING_TTL_MS);
+    fn new(settings: &UplinkDataSettings) -> Self {
+        let (emit_ms, ttl_ms) = (settings.typing_coalesce_ms, settings.typing_ttl_ms);
         Self {
             emit_window: Duration::from_millis(emit_ms),
             ttl: Duration::from_millis(ttl_ms.max(emit_ms)),
@@ -132,6 +143,7 @@ pub struct SendDataDomainService {
     broadcast: Arc<dyn IRealtimeBroadcastPort>,
     /// typing 聚合器（超大群"N 人正在输入" + 风暴防护）。
     typing_aggregator: TypingAggregator,
+    sync_slow_log_ms: u128,
 }
 
 impl SendDataDomainService {
@@ -146,8 +158,15 @@ impl SendDataDomainService {
             sync_service,
             relay,
             broadcast,
-            typing_aggregator: TypingAggregator::from_env(),
+            typing_aggregator: TypingAggregator::new(&UplinkDataSettings::default()),
+            sync_slow_log_ms: UplinkDataSettings::default().sync_slow_log_ms.into(),
         }
+    }
+
+    pub fn with_settings(mut self, settings: UplinkDataSettings) -> Self {
+        self.typing_aggregator = TypingAggregator::new(&settings);
+        self.sync_slow_log_ms = settings.sync_slow_log_ms.into();
+        self
     }
 
     pub async fn execute(&self, tx: &Ctx, cmd: &SendDataCommand) -> Result<Option<Vec<u8>>> {
@@ -193,7 +212,7 @@ impl SendDataDomainService {
         let started = Instant::now();
         let forwarded = self.sync_service.execute(tx, connection_id, sync).await;
         let elapsed_ms = started.elapsed().as_millis();
-        if elapsed_ms >= sync_slow_log_threshold_ms() {
+        if elapsed_ms >= self.sync_slow_log_ms {
             tracing::info!(
                 connection_id = %connection_id,
                 sync_payload,
@@ -327,43 +346,11 @@ impl SendDataDomainService {
     }
 }
 
-/// 慢 `sync_request` 日志阈值（毫秒），env `FLARE_CORE_SYNC_SLOW_LOG_MS`，默认 100。
-/// 设为 0 则每次都记（排障用，生产别开）。
-fn sync_slow_log_threshold_ms() -> u128 {
-    static VALUE: OnceLock<u128> = OnceLock::new();
-    *VALUE.get_or_init(|| {
-        parse_slow_log_ms(std::env::var("FLARE_CORE_SYNC_SLOW_LOG_MS").ok().as_deref())
-    })
-}
-
-/// 拆成纯函数是为了能测：非法值必须回落到默认阈值，而不是变成 0
-/// （0 等于给每条 sync_request 都写一行日志，生产上会把真正的错误淹掉）。
-fn parse_slow_log_ms(raw: Option<&str>) -> u128 {
-    const DEFAULT_MS: u128 = 100;
-    match raw {
-        Some(v) => v.trim().parse::<u128>().unwrap_or(DEFAULT_MS),
-        None => DEFAULT_MS,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     // 直转与广播的断言要自己造订阅表；生产路径上它由组合根注入。
     use crate::application::handlers::ConversationSubscriptionRegistry;
-
-    #[test]
-    fn slow_log_threshold_defaults_and_rejects_garbage() {
-        assert_eq!(parse_slow_log_ms(None), 100);
-        assert_eq!(parse_slow_log_ms(Some("250")), 250);
-        assert_eq!(parse_slow_log_ms(Some(" 250 ")), 250);
-        // 0 是合法的显式取值（排障时全量记录）
-        assert_eq!(parse_slow_log_ms(Some("0")), 0);
-        // 非法值必须回落到默认，绝不能变成 0：那会给每条 sync_request 写一行日志
-        assert_eq!(parse_slow_log_ms(Some("abc")), 100);
-        assert_eq!(parse_slow_log_ms(Some("")), 100);
-        assert_eq!(parse_slow_log_ms(Some("-5")), 100);
-    }
 
     use crate::domain::aggregate::{
         SettingsScope, SettingsWritten, SyncForwarded, SyncKind, SyncRequest,

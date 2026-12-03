@@ -1,122 +1,141 @@
-use flare_im_core_service_kit::app_runtime::AppAccessPolicy;
-use flare_im_core_service_kit::config::FlareAppConfig;
-use flare_im_server_runtime::error::Result;
-use std::env;
+//! `services.signaling_online`：在线服务的私有段。
 
-#[derive(Debug, Clone)]
-pub struct OnlineConfig {
-    pub redis_url: String,
-    pub redis_ttl_seconds: u64,
-    pub presence_prefix: String,
-    /// 撤销即断的 kick 频道所在 Redis（与网关订阅的 token_store profile 同一实例）。
-    pub kick_redis_url: String,
-    /// kick 频道名：`{token_store namespace}:kick`，与 signaling-gateway `revoke_subscriber` 一致。
+use std::net::SocketAddr;
+
+use flare_im_core_service_kit::app_runtime::AppAccessPolicy;
+use flare_im_core_service_kit::config::ServiceMetrics;
+use flare_im_server_runtime_config::{
+    ConfigError, ConfigTree, Nats, Postgres, Problems, Redis, Registry, ResourceRef, Secret,
+    ServiceSection, Validate, ValidateContext, collect,
+};
+use serde::Deserialize;
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SignalingOnlineSection {
+    #[serde(default)]
+    pub listen: Option<SocketAddr>,
+    #[serde(default)]
+    pub metrics: Option<ServiceMetrics>,
+    /// 会话库：会话、网关租约与连接索引（与网关、推送共用 `signaling_session`）。
+    pub redis: ResourceRef<Redis>,
+    /// 会话 TTL 是网关宕机清扫之外的第二道保险。活连接的续期由客户端心跳触发（网关按连接节流至多 10s
+    /// 一次，心跳间隔又小于网关 90s 的判死时限），远小于 600s，不会误过期；网关没了的会话最迟 10 分钟消失。
+    #[serde(default = "default_online_ttl_seconds")]
+    pub online_ttl_seconds: u64,
+    /// 撤销即断的 kick 频道所在 Redis（与网关订阅的 token_store 同一实例）。
+    pub kick_redis: ResourceRef<Redis>,
+    /// `{token_store namespace}:kick`，与 signaling-gateway 的撤销订阅一致。
+    #[serde(default = "default_kick_channel")]
     pub kick_channel: String,
-    pub app_runtime_postgres_url: Option<String>,
+    /// 应用运行时投影与命令侧库（`apps` 表）；不配则不校验应用状态、不投递命令。
+    #[serde(default)]
+    pub postgres: Option<ResourceRef<Postgres>>,
+    #[serde(default)]
     pub app_policy: AppAccessPolicy,
-    /// Local fallback when an app has no projected device quota; zero means
-    /// unlimited. A projected nonzero quota always takes precedence.
+    /// 应用没有投影设备配额时的本地兜底；0 = 不限。投影里的非零配额总是优先。
+    #[serde(default)]
     pub max_online_devices_per_user: u32,
-    /// Push Proxy `PushService` 的 gRPC 地址（`http(s)://` 或 `discovery://<服务名>`）。配了才把
-    /// 网关失联时被清扫的设备交接给推送通道，并在踢线、身份会话吊销、设备被顶下线时吊销那台设备的
-    /// 推送绑定；不配则清扫只移除会话，踢线也不动绑定。
-    pub push_proxy_url: Option<String>,
+    /// 把网关失联时被清扫的设备交接给推送通道，并在踢线、设备被顶替、身份会话吊销时吊销该设备的推送
+    /// 绑定。地址取 `registry`（静态模式查地址簿 `push_proxy`）；调用以 Online 自己的身份签名，
+    /// 所以打开时需要 `internal_ctx_private_key`。
+    #[serde(default = "default_true")]
+    pub push_proxy: bool,
+    #[serde(default)]
+    pub internal_ctx_private_key: Option<Secret>,
+    /// Cell 公钥（单把）与公钥集；都没有时会话、在线与管理 RPC 关闭。
+    #[serde(default)]
+    pub internal_ctx_public_key: Option<Secret>,
+    #[serde(default)]
+    pub internal_ctx_public_keys: Option<Secret>,
+    /// 平台公钥：只验 KickApp 的调度器断言；不配时 KickApp 失败关闭。
+    #[serde(default)]
+    pub platform_public_key: Option<Secret>,
+    /// 审计 NATS（`resources.nats.<name>`）；不配则不发审计。
+    #[serde(default)]
+    pub audit_nats: Option<ResourceRef<Nats>>,
+    #[serde(default)]
+    pub trusted_integration_principals: Vec<String>,
+}
+
+fn default_online_ttl_seconds() -> u64 {
+    600
+}
+fn default_kick_channel() -> String {
+    "flare:token:kick".into()
+}
+fn default_true() -> bool {
+    true
+}
+
+impl ServiceSection for SignalingOnlineSection {
+    const KEY: &'static str = "signaling_online";
+}
+
+impl Validate for SignalingOnlineSection {
+    fn validate(&self, _cx: &ValidateContext<'_>, out: &mut Problems) {
+        if self.online_ttl_seconds == 0 {
+            out.push("online_ttl_seconds", "must be positive");
+        }
+        if self.kick_channel.trim().is_empty() {
+            out.push("kick_channel", "must not be empty");
+        }
+        if self.app_policy == AppAccessPolicy::Strict && self.postgres.is_none() {
+            out.push(
+                "app_policy",
+                "strict requires postgres (the app runtime database)",
+            );
+        }
+        if self.push_proxy && self.internal_ctx_private_key.is_none() {
+            out.push(
+                "internal_ctx_private_key",
+                "required when push_proxy = true: Online calls the push proxy as itself",
+            );
+        }
+    }
+}
+
+pub struct OnlineConfig {
+    pub service: SignalingOnlineSection,
+    pub registry: Registry,
+    pub redis_url: String,
+    pub kick_redis_url: String,
+    /// `service.postgres` 的连接串与连接数上限。
+    pub app_runtime_postgres: Option<(String, u32)>,
+    pub audit_nats_url: Option<String>,
 }
 
 impl OnlineConfig {
-    /// 从应用配置加载（新方式，推荐）
-    pub fn load(app: &FlareAppConfig) -> Result<Self> {
-        let service_config = app.signaling_online_service();
-
-        // 解析 Redis 配置引用
-        let redis_url = env::var("FLARE_CORE_SIGNALING_ONLINE_REDIS_URL")
-            .ok()
-            .or_else(|| {
-                if let Some(redis_name) = &service_config.redis {
-                    app.redis_profile(redis_name)
-                        .map(|profile| profile.url.clone())
-                } else {
-                    None
-                }
-            })
-            .unwrap_or_else(|| "redis://127.0.0.1:6379/0".to_string());
-
-        // 会话 TTL 是网关宕机清扫之外的第二道保险。活连接的续期由客户端心跳触发（网关按连接
-        // 节流至多 10s 一次，心跳间隔又小于网关 90s 的判死时限），远小于 600s，不会误过期；
-        // 网关没了的会话最迟 10 分钟消失。
-        let redis_ttl_seconds = env::var("FLARE_CORE_SIGNALING_ONLINE_REDIS_TTL")
-            .ok()
-            .and_then(|value| value.parse::<u64>().ok())
-            .or(service_config.online_ttl_seconds)
-            .unwrap_or(600);
-
-        let presence_prefix = env::var("FLARE_CORE_SIGNALING_ONLINE_PRESENCE_PREFIX")
-            .ok()
-            .or_else(|| service_config.presence_prefix.clone())
-            .unwrap_or_else(|| "presence:user".to_string());
-
-        // KickApp 踢连接要让网关真的关 socket：复用 api-gateway / signaling-gateway 已有的
-        // `{namespace}:kick` 频道（token_store profile）。
-        let token_store = app.redis_profile("token_store");
-        let kick_redis_url = env::var("FLARE_CORE_SIGNALING_ONLINE_KICK_REDIS_URL")
-            .ok()
-            .or_else(|| token_store.map(|profile| profile.url.clone()))
-            .unwrap_or_else(|| redis_url.clone());
-        let kick_channel = env::var("FLARE_CORE_SIGNALING_ONLINE_KICK_CHANNEL")
-            .ok()
-            .filter(|value| !value.trim().is_empty())
-            .unwrap_or_else(|| {
-                let namespace = token_store
-                    .and_then(|profile| profile.namespace.clone())
-                    .unwrap_or_else(|| "flare".to_string());
-                format!("{namespace}:kick")
+    pub fn load(tree: &ConfigTree) -> Result<Self, ConfigError> {
+        collect(|p| {
+            let service: SignalingOnlineSection = p.take(tree.service())?;
+            let redis = p.take(tree.resource(&service.redis));
+            let kick = p.take(tree.resource(&service.kick_redis));
+            let postgres = service.postgres.as_ref().map(|r| {
+                p.take(tree.resource(r))
+                    .map(|s| (s.url.expose().to_string(), s.max_connections))
             });
-
-        let app_runtime_postgres_url =
-            env::var("FLARE_CORE_SIGNALING_ONLINE_APP_RUNTIME_POSTGRES_URL")
-                .ok()
-                .filter(|value| !value.trim().is_empty())
-                .or_else(|| {
-                    app.postgres_profile("app_runtime")
-                        .map(|profile| profile.url.clone())
-                });
-        let app_policy = AppAccessPolicy::from_env("FLARE_CORE_SIGNALING_ONLINE_APP_POLICY")
-            .map_err(flare_im_server_runtime::error::FlareError::system)?
-            .unwrap_or_default();
-        if app_policy == AppAccessPolicy::Strict && app_runtime_postgres_url.is_none() {
-            return Err(flare_im_server_runtime::error::FlareError::system(
-                "FLARE_CORE_SIGNALING_ONLINE_APP_POLICY=strict requires app_runtime Postgres",
-            ));
-        }
-        let max_online_devices_per_user = env::var(
-            "FLARE_CORE_SIGNALING_ONLINE_MAX_DEVICES_PER_USER",
-        )
-        .ok()
-        .map(|value| value.parse::<u32>())
-        .transpose()
-        .map_err(|_| {
-            flare_im_server_runtime::error::FlareError::system(
-                "FLARE_CORE_SIGNALING_ONLINE_MAX_DEVICES_PER_USER must be an unsigned integer",
-            )
-        })?
-        .unwrap_or(0);
-
-        // 没有缺省地址：Push Proxy 在哪、要不要接由部署决定，不配就不调用它。
-        let push_proxy_url = env::var("FLARE_CORE_SIGNALING_ONLINE_PUSH_PROXY_URL")
-            .ok()
-            .map(|value| value.trim().to_string())
-            .filter(|value| !value.is_empty());
-
-        Ok(Self {
-            redis_url,
-            redis_ttl_seconds,
-            presence_prefix,
-            kick_redis_url,
-            kick_channel,
-            app_runtime_postgres_url,
-            app_policy,
-            max_online_devices_per_user,
-            push_proxy_url,
+            let audit = service
+                .audit_nats
+                .as_ref()
+                .map(|r| p.take(tree.resource(r)).map(|s| s.url.expose().to_string()));
+            // 引用了却取不到的资源已记进问题表，这里只把「没引用」与「取到」分开。
+            let app_runtime_postgres = match postgres {
+                Some(found) => Some(found?),
+                None => None,
+            };
+            let audit_nats_url = match audit {
+                Some(found) => Some(found?),
+                None => None,
+            };
+            Some(Self {
+                registry: tree.runtime().registry.clone(),
+                redis_url: redis?.url.expose().to_string(),
+                kick_redis_url: kick?.url.expose().to_string(),
+                app_runtime_postgres,
+                audit_nats_url,
+                service,
+            })
         })
     }
 }

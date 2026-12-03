@@ -17,8 +17,8 @@ use crate::domain::aggregate::client_build_gate::{
 };
 use crate::domain::{
     AUTH_FAILURE_MSG_APP_RUNTIME_UNREADABLE, AUTH_FAILURE_MSG_APP_UNAVAILABLE,
-    AUTH_FAILURE_MSG_AUTH_PROVIDER_UNAVAILABLE, AUTH_FAILURE_MSG_TOKEN_INVALID, DEFAULT_APP_ID,
-    ENV_DEFAULT_APP_ID, METADATA_KEY_APP_BUILD, METADATA_KEY_DEVICE_ID, METADATA_KEY_DISTRIBUTION,
+    AUTH_FAILURE_MSG_AUTH_PROVIDER_UNAVAILABLE, AUTH_FAILURE_MSG_TOKEN_INVALID,
+    METADATA_KEY_APP_BUILD, METADATA_KEY_DEVICE_ID, METADATA_KEY_DISTRIBUTION,
     METADATA_KEY_USER_ID,
 };
 
@@ -54,14 +54,6 @@ pub struct AuthHandler {
 }
 
 impl AuthHandler {
-    pub fn new(
-        token_validator: Arc<dyn TokenValidator>,
-        app_runtime: AppRuntimeCache,
-        app_policy: AppAccessPolicy,
-    ) -> Self {
-        Self::with_default_app_id(token_validator, default_app_id(), app_runtime, app_policy)
-    }
-
     pub fn with_default_app_id(
         token_validator: Arc<dyn TokenValidator>,
         default_app_id: impl Into<String>,
@@ -392,14 +384,6 @@ fn now_ms() -> i64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|elapsed| i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX))
         .unwrap_or(0)
-}
-
-fn default_app_id() -> String {
-    std::env::var(ENV_DEFAULT_APP_ID)
-        .ok()
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| DEFAULT_APP_ID.to_string())
 }
 
 #[cfg(test)]

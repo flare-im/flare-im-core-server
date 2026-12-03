@@ -31,8 +31,6 @@ pub const METADATA_KEY_DISTRIBUTION: &str = "distribution";
 /// 的键，与客户端写 CONNECT 用的是同一个。
 pub const METADATA_KEY_DEVICE_STATE: &str =
     flare_im_transport::constants::metadata_keys::DEVICE_STATE;
-/// 默认应用 ID 的环境变量名
-pub const ENV_DEFAULT_APP_ID: &str = "FLARE_CORE_ACCESS_GATEWAY_DEFAULT_APP_ID";
 /// 默认应用 ID（未配置时的回退值）
 pub const DEFAULT_APP_ID: &str = "0";
 /// Token 验证失败时的提示文案

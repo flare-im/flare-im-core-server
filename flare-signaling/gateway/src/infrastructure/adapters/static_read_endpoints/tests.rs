@@ -11,14 +11,10 @@ use std::time::Duration;
 use tokio_stream::wrappers::TcpListenerStream;
 use tonic::{Request, Response, Status};
 
-fn configured(address: &str, ports: [u16; 4]) -> FlareAppConfig {
-    let mut base: toml::Value = toml::from_str(include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../config/base.toml"
-    )))
-    .unwrap();
-    let mut services = toml::map::Map::new();
-    for (name, port) in [
+/// A `registry` section; `None` ports are left out of the address book.
+fn configured(mode: &str, ports: [Option<u16>; 4]) -> flare_im_server_runtime_config::Registry {
+    let mut text = format!("mode = {mode:?}\n[static.core]\n");
+    for (key, port) in [
         "conversation",
         "signaling_route",
         "storage_reader",
@@ -27,21 +23,23 @@ fn configured(address: &str, ports: [u16; 4]) -> FlareAppConfig {
     .into_iter()
     .zip(ports)
     {
-        let section: toml::Value =
-            toml::from_str(&format!("[server]\naddress = {address:?}\nport = {port}\n")).unwrap();
-        services.insert(name.to_string(), section);
+        if let Some(port) = port {
+            text.push_str(&format!("{key} = \"http://127.0.0.1:{port}/\"\n"));
+        }
     }
-    base.as_table_mut()
+    toml::from_str::<toml::Value>(&text)
         .unwrap()
-        .insert("services".into(), toml::Value::Table(services));
-    base.try_into().unwrap()
+        .try_into()
+        .unwrap()
 }
 
 #[test]
-fn explicit_static_configuration_resolves_all_four_service_ports() {
-    let endpoints =
-        StaticReadEndpoints::resolve(&configured("127.0.0.1", [41001, 41002, 41003, 41004]), true)
-            .unwrap();
+fn static_address_book_resolves_all_four_services() {
+    let endpoints = StaticReadEndpoints::resolve(&configured(
+        "static",
+        [Some(41001), Some(41002), Some(41003), Some(41004)],
+    ))
+    .unwrap();
     assert_eq!(
         endpoints.conversation.as_deref(),
         Some("http://127.0.0.1:41001")
@@ -56,8 +54,7 @@ fn explicit_static_configuration_resolves_all_four_service_ports() {
 
 #[test]
 fn configured_registry_does_not_select_or_validate_static_targets() {
-    let endpoints =
-        StaticReadEndpoints::resolve(&configured("invalid-address", [0; 4]), false).unwrap();
+    let endpoints = StaticReadEndpoints::resolve(&configured("consul", [None; 4])).unwrap();
     assert!(endpoints.conversation.is_none());
     assert!(endpoints.route.is_none());
     assert!(endpoints.storage_reader.is_none());
@@ -65,35 +62,12 @@ fn configured_registry_does_not_select_or_validate_static_targets() {
 }
 
 #[test]
-fn explicit_static_configuration_rejects_missing_zero_and_invalid_targets() {
-    let mut missing = configured("127.0.0.1", [41001; 4]);
-    missing.services.sync_orchestrator = None;
-    assert!(StaticReadEndpoints::resolve(&missing, true).is_err());
+fn static_mode_rejects_a_missing_target() {
     for index in 0..4 {
-        let mut ports = [41001; 4];
-        ports[index] = 0;
-        assert!(StaticReadEndpoints::resolve(&configured("127.0.0.1", ports), true).is_err());
+        let mut ports = [Some(41001); 4];
+        ports[index] = None;
+        assert!(StaticReadEndpoints::resolve(&configured("static", ports)).is_err());
     }
-    assert!(
-        StaticReadEndpoints::resolve(&configured("invalid-address", [41001; 4]), true).is_err()
-    );
-    let mut no_listener = configured("127.0.0.1", [41001; 4]);
-    no_listener
-        .services
-        .storage_reader
-        .as_mut()
-        .unwrap()
-        .runtime
-        .server = None;
-    assert!(StaticReadEndpoints::resolve(&no_listener, true).is_err());
-}
-
-#[test]
-fn wildcard_static_listeners_use_the_matching_loopback_family() {
-    let v4 = StaticReadEndpoints::resolve(&configured("0.0.0.0", [41001; 4]), true).unwrap();
-    let v6 = StaticReadEndpoints::resolve(&configured("[::]", [41001; 4]), true).unwrap();
-    assert_eq!(v4.sync.as_deref(), Some("http://127.0.0.1:41001"));
-    assert_eq!(v6.sync.as_deref(), Some("http://[::1]:41001"));
 }
 
 #[derive(Clone, Default)]
@@ -161,10 +135,10 @@ async fn static_pools_reach_typed_listeners_despite_discovery_aliases() {
         listener().await,
         listener().await,
     ];
-    let endpoints = StaticReadEndpoints::resolve(
-        &configured("127.0.0.1", std::array::from_fn(|i| listeners[i].port)),
-        true,
-    )
+    let endpoints = StaticReadEndpoints::resolve(&configured(
+        "static",
+        std::array::from_fn(|i| Some(listeners[i].port)),
+    ))
     .unwrap();
     let conversation = ConversationReadGrpcPool::new_with_service_name(
         "alias-conversation".into(),

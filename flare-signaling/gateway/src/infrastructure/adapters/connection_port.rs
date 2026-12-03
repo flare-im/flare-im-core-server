@@ -16,7 +16,7 @@ use crate::domain::aggregate::{
     DeviceConflict, DeviceStateReport, LoginVerdict, OnlineHeartbeat, OnlineLogin, OnlineLogout,
 };
 use flare_im_core_contracts::app::normalize_app_id;
-use flare_im_core_contracts::service_names::{SIGNALING_ONLINE, get_service_name};
+use flare_im_core_contracts::service_names::SIGNALING_ONLINE;
 use flare_im_core_service_kit::ServiceClient;
 use flare_im_core_service_kit::discovery::GrpcChannelResolver;
 use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, Result};
@@ -58,39 +58,14 @@ fn static_online_fallback<'a>(service_name: &str, endpoint: Option<&'a str>) -> 
 }
 
 impl ConnectionRepository {
+    /// Static mode: Online's address from the address book; otherwise `None` (discovery).
     pub(crate) fn resolve_online_static_endpoint(
-        app: &flare_im_core_service_kit::config::FlareAppConfig,
-        static_registry_mode: bool,
+        registry: &impl flare_im_core_service_kit::discovery::RegistryView,
     ) -> Result<Option<String>> {
-        if !static_registry_mode {
+        if !registry.static_mode() {
             return Ok(None);
         }
-        // Resolve the same typed service and environment precedence as Online's
-        // listener; its generic development port is only the final default.
-        let service = app.signaling_online_service();
-        let mut address = flare_im_core_service_kit::build_service_runtime_plan(
-            app,
-            &service.runtime,
-            SIGNALING_ONLINE,
-            "SIGNALING_ONLINE",
-            50061,
-        )?
-        .address;
-        if address.port() == 0 {
-            return Err(ErrorBuilder::new(
-                ErrorCode::ConfigurationError,
-                "static Signaling Online requires a nonzero port",
-            )
-            .build_error());
-        }
-        if address.ip().is_unspecified() {
-            address.set_ip(if address.is_ipv4() {
-                std::net::Ipv4Addr::LOCALHOST.into()
-            } else {
-                std::net::Ipv6Addr::LOCALHOST.into()
-            });
-        }
-        Ok(Some(format!("http://{address}")))
+        registry.static_endpoint(SIGNALING_ONLINE).map(Some)
     }
 
     pub fn new(
@@ -99,7 +74,7 @@ impl ConnectionRepository {
         signer: SignedContextSigner,
         channels: Arc<GrpcChannelResolver>,
     ) -> Self {
-        let service_name = get_service_name(SIGNALING_ONLINE);
+        let service_name = SIGNALING_ONLINE.to_string();
         Self {
             connection_manager,
             service_name,

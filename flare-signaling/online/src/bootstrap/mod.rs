@@ -11,47 +11,46 @@ pub use wire::ApplicationContext;
 
 use tracing::info;
 
-use flare_im_core_contracts::service_names::SIGNALING_ONLINE;
+use flare_im_core_service_kit::ImServiceRuntimePlan;
+use flare_im_core_service_kit::config::Startup;
 use flare_im_server_runtime::error::{ErrorCode, Result, map_infra_error};
+use flare_im_server_runtime_config::Registry;
 
-/// 进程入口：初始化日志后启动服务。
+use config::{OnlineConfig, SignalingOnlineSection};
+
+/// 进程入口：加载配置、初始化日志后启动服务。
 pub async fn run() -> Result<()> {
-    let _tracing = flare_im_core_service_kit::tracing::init_tracing_from_config(None)?;
-    ApplicationBootstrap::run().await
+    let Startup {
+        tree,
+        config,
+        tracing: _tracing,
+        ..
+    } = flare_im_core_service_kit::config::start(OnlineConfig::load);
+    let runtime_plan = ImServiceRuntimePlan::for_service::<SignalingOnlineSection>(
+        &tree,
+        config.service.listen,
+        config.service.metrics.as_ref(),
+    );
+    info!(address = %runtime_plan.address, "Server address parsed successfully");
+
+    // 使用 Wire 风格的依赖注入构建应用上下文
+    let consul = flare_im_core_service_kit::discovery::ConsulAgent::new();
+    let registry = config.registry.clone();
+    let context = wire::initialize(&config, &consul).await?;
+    info!("ApplicationBootstrap created successfully");
+    ApplicationBootstrap::run_with_context(consul, registry, context, runtime_plan).await
 }
 
 /// 应用启动器
 pub struct ApplicationBootstrap;
 
 impl ApplicationBootstrap {
-    /// 运行应用的主入口点
-    pub async fn run() -> Result<()> {
-        let app_config = flare_im_core_service_kit::load_app_config_from_env();
-        let service_config = app_config.signaling_online_service();
-        let runtime_plan = flare_im_core_service_kit::build_service_runtime_plan(
-            app_config,
-            &service_config.runtime,
-            SIGNALING_ONLINE,
-            "SIGNALING_ONLINE",
-            50061,
-        )?;
-        info!(address = %runtime_plan.address, "Server address parsed successfully");
-
-        // 使用 Wire 风格的依赖注入构建应用上下文
-        let consul = flare_im_core_service_kit::discovery::ConsulAgent::new();
-        let context = wire::initialize(app_config, &consul).await?;
-
-        info!("ApplicationBootstrap created successfully");
-
-        // 运行服务
-        Self::run_with_context(consul, context, runtime_plan).await
-    }
-
     /// 运行服务（带应用上下文）
     async fn run_with_context(
         consul: flare_im_core_service_kit::discovery::ConsulAgent,
+        registry: Registry,
         context: ApplicationContext,
-        runtime_plan: flare_im_core_service_kit::ImServiceRuntimePlan,
+        runtime_plan: ImServiceRuntimePlan,
     ) -> Result<()> {
         use flare_grpc_proto::signaling::online::online_admin_service_server::OnlineAdminServiceServer;
         use flare_grpc_proto::signaling::online::online_service_server::OnlineServiceServer;
@@ -104,8 +103,9 @@ impl ApplicationBootstrap {
         runtime
             .run_with_registration(|addr| {
                 Box::pin(async move {
-                    flare_im_core_service_kit::discovery::register_runtime_service_only(
+                    flare_im_core_service_kit::discovery::register_runtime_service(
                         &consul,
+                        &registry,
                         &service_name,
                         addr,
                         None,

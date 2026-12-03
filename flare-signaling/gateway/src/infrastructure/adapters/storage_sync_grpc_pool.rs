@@ -2,7 +2,7 @@
 
 use flare_grpc_proto::storage::storage_reader_service_client::StorageReaderServiceClient;
 use flare_grpc_proto::sync::sync_service_client::SyncServiceClient;
-use flare_im_core_contracts::service_names::{STORAGE_READER, SYNC_ORCHESTRATOR, get_service_name};
+use flare_im_core_contracts::service_names::{STORAGE_READER, SYNC_ORCHESTRATOR};
 use std::sync::Arc;
 
 use flare_im_core_service_kit::discovery::{GrpcChannelResolver, connect_static_channel};
@@ -27,8 +27,8 @@ pub struct StorageSyncGrpcPool {
 impl StorageSyncGrpcPool {
     pub fn new(channels: Arc<GrpcChannelResolver>) -> Self {
         Self::new_with_service_names(
-            get_service_name(STORAGE_READER),
-            get_service_name(SYNC_ORCHESTRATOR),
+            STORAGE_READER.to_string(),
+            SYNC_ORCHESTRATOR.to_string(),
             channels,
         )
     }

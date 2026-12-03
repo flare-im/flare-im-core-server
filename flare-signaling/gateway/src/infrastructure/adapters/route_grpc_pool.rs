@@ -1,7 +1,7 @@
 //! Signaling Route gRPC 客户端池（与 [`super::connection_port::ConnectionRepository`] 相同的服务发现模式）
 
 use flare_grpc_proto::signaling::router::router_upstream_service_client::RouterUpstreamServiceClient;
-use flare_im_core_contracts::service_names::{SIGNALING_ROUTE, get_service_name};
+use flare_im_core_contracts::service_names::SIGNALING_ROUTE;
 use std::sync::Arc;
 
 use flare_im_core_service_kit::discovery::{GrpcChannelResolver, connect_static_channel};
@@ -22,7 +22,7 @@ pub struct SignalingRouteGrpcPool {
 
 impl SignalingRouteGrpcPool {
     pub fn new(channels: Arc<GrpcChannelResolver>) -> Self {
-        Self::new_with_service_name(get_service_name(SIGNALING_ROUTE), channels)
+        Self::new_with_service_name(SIGNALING_ROUTE.to_string(), channels)
     }
 
     pub(super) fn new_with_service_name(

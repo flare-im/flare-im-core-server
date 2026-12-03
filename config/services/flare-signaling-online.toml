@@ -1,35 +1,34 @@
-# Signaling Online 服务配置
-#
-# 配置说明：
-# - Redis 配置通过 redis 字段引用 base.toml 中的 redis.conversation_store
-# - 所有基础设施配置都在 base.toml 中定义，services 只引用名称
+# Signaling Online 服务配置（段键 signaling_online；监听缺省 0.0.0.0:50061，见服务目录）
 
 [services.signaling_online]
+# Prometheus 出口（端口表见 deploy/prometheus.yml）。
+metrics = { listen = "0.0.0.0:19194" }
 
-# Redis 配置：引用 base.toml 中的 redis.conversation_store
-redis = "conversation_store"
-
-# 在线状态配置
+# 会话库：会话、网关租约与连接索引都在这里，signaling-gateway 与推送查租约用同一个资源。
+redis = "signaling_session"
 # 会话 TTL 是网关宕机清扫（网关租约 + 清扫器）之外的第二道保险；活连接由心跳续期（远小于 600s）
 online_ttl_seconds = 600
-presence_prefix = "presence:user"
 
-# 应用在线索引 app:sessions:{app}（SET of "{user}:{device}"）与 session:{user} 同 TTL 续期；
-# KickApp 按它分页踢出，并向网关的撤销即断频道 `{redis.token_store.namespace}:kick` 发用户 ID
-# 让 signaling-gateway 关掉 socket。可用 FLARE_CORE_SIGNALING_ONLINE_KICK_REDIS_URL / FLARE_CORE_SIGNALING_ONLINE_KICK_CHANNEL 覆盖。
+# 应用在线索引 app:sessions:{app} 与会话同 TTL 续期；KickApp 按它分页踢出，并向网关的撤销即断频道
+# 发用户 ID 让 signaling-gateway 关掉 socket。频道名 = token_store 的 namespace + ":kick"，与网关一致。
+kick_redis = "token_store"
+kick_channel = "flare:token:kick"
 
-# 推送通道（只走环境变量）:
-#   FLARE_CORE_SIGNALING_ONLINE_PUSH_PROXY_URL  Push Proxy 的 gRPC 地址（http(s):// 或 discovery://<服务名>），无缺省。
-#                                    配了才把网关失联时被清扫的设备交接给推送通道，并在踢线、设备被顶替、
-#                                    身份会话吊销时吊销该设备的推送绑定；调用以 Online 自己的身份签名，
-#                                    配了地址而没有 FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY 时拒绝启动
+# 应用投影与命令侧库（apps 表）。未知应用策略 lenient = 放行（开发），strict = 拒绝（生产）。
+postgres = "app_runtime"
+app_policy = "lenient"
 
-[services.signaling_online.server]
-address = "0.0.0.0"
-port = 50061
+# 推送通道：网关失联时把被清扫的设备交接给 Push Proxy，并在踢线、设备被顶替、身份会话吊销时吊销推送绑定。
+# 地址来自 registry（static 模式查地址簿 push_proxy）；调用以 Online 自己的身份签名，需要 Cell 私钥。
+push_proxy = true
+internal_ctx_private_key = "env:FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY"
+# Cell 公钥（单把；轮换期另配公钥集）。都没有时会话、在线与管理 RPC 关闭。
+internal_ctx_public_key = "env:FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY"
+# internal_ctx_public_keys = "env:FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS"
 
-
-# Prometheus 出口（共享运行时挂载；端口表见 deploy/prometheus.yml）。
-[services.signaling_online.metrics]
-address = "0.0.0.0"
-port = 19194
+# 平台公钥：只验 KickApp 的调度器断言，不配时 KickApp 失败关闭（部署注入）。
+# platform_public_key = "env:FLARE_CORE_PLATFORM_PUBLIC_KEY"
+# 审计 NATS：配了才发踢线等命令的审计事件。
+# audit_nats = "audit"
+# 受信集成方（签名 Service actor id）。
+# trusted_integration_principals = []

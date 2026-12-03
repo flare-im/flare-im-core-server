@@ -862,7 +862,7 @@ async fn a_kick_reason_with_line_breaks_cannot_add_a_log_line() {
         )
         .await
         .unwrap();
-    service.kick_app("acme", &forged).await.unwrap();
+    service.kick_app("acme", forged).await.unwrap();
     drop(guard);
 
     let output = String::from_utf8(logs.0.lock().unwrap().clone()).unwrap();

@@ -1,7 +1,7 @@
 //! Push Proxy gRPC 客户端池（与 [`super::route_grpc_pool::SignalingRouteGrpcPool`] 相同的服务发现模式）
 
 use flare_grpc_proto::push::push_service_client::PushServiceClient;
-use flare_im_core_contracts::service_names::{PUSH_PROXY, get_service_name};
+use flare_im_core_contracts::service_names::PUSH_PROXY;
 use std::sync::Arc;
 
 use flare_im_core_service_kit::discovery::GrpcChannelResolver;
@@ -22,7 +22,7 @@ pub struct PushProxyGrpcPool {
 impl PushProxyGrpcPool {
     pub fn new(channels: Arc<GrpcChannelResolver>) -> Self {
         Self {
-            service_name: get_service_name(PUSH_PROXY),
+            service_name: PUSH_PROXY.to_string(),
             grpc: Mutex::new(None),
             channels,
         }

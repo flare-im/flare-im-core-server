@@ -1,7 +1,7 @@
 //! Conversation Read gRPC 客户端池（统一读扩散：登录时拉取用户会话列表用于 eager 订阅）。
 
 use flare_grpc_proto::conversation::conversation_read_service_client::ConversationReadServiceClient;
-use flare_im_core_contracts::service_names::{ACCESS_GATEWAY, CONVERSATION, get_service_name};
+use flare_im_core_contracts::service_names::{ACCESS_GATEWAY, CONVERSATION};
 use std::sync::Arc;
 
 use flare_im_core_service_kit::discovery::{GrpcChannelResolver, connect_static_channel};
@@ -26,7 +26,7 @@ impl ConversationReadGrpcPool {
         signer: flare_im_server_runtime::SignedContextSigner,
         channels: Arc<GrpcChannelResolver>,
     ) -> Self {
-        Self::new_with_service_name(get_service_name(CONVERSATION), signer, channels)
+        Self::new_with_service_name(CONVERSATION.to_string(), signer, channels)
     }
 
     pub(super) fn new_with_service_name(
@@ -74,7 +74,7 @@ impl ConversationReadGrpcPool {
             ErrorBuilder::new(ErrorCode::PermissionDenied, "read fan-out needs an app")
                 .build_error()
         })?;
-        let actor_id = get_service_name(ACCESS_GATEWAY);
+        let actor_id = ACCESS_GATEWAY.to_string();
         let ctx = Context::root()
             .with_app_id(app_id)
             .with_actor(ActorContext::new(&actor_id).with_type(ActorType::Service));
@@ -246,7 +246,7 @@ mod tests {
             .and_then(VerifiedContext::claims)
             .unwrap();
         assert_eq!(claims.actor_type, SignedActorType::Service);
-        assert_eq!(claims.actor_id, get_service_name(ACCESS_GATEWAY));
+        assert_eq!(claims.actor_id, ACCESS_GATEWAY.to_string());
         assert_eq!(claims.app_id, "app-a");
         let metadata = request.metadata();
         assert!(metadata.get("x-user-id").is_none());

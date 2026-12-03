@@ -23,8 +23,9 @@ use crate::domain::ports::{DefaultRouteRepository, RouteRepository};
 use flare_im_core_contracts::app::normalize_app_id;
 use flare_im_core_contracts::service_names::{MESSAGE_INGEST, MESSAGE_ORCHESTRATOR};
 use flare_im_core_service_kit::ServiceClient;
-use flare_im_core_service_kit::config::ServicesConfig;
-use flare_im_core_service_kit::discovery::{GrpcChannelResolver, is_transport_failure};
+use flare_im_core_service_kit::discovery::{
+    GrpcChannelResolver, RegistryView, create_discover_from_config, is_transport_failure,
+};
 use flare_im_server_runtime::error::Result;
 use flare_im_server_runtime::{SignedActorType, VerifiedContext, set_signed_context_token};
 
@@ -34,22 +35,13 @@ pub mod svid {
     pub const IM: &str = "svid.im";
 }
 
-/// Resolve only the two built-in IM routes in a single Core cell without a registry.
-/// The target host is never read from a route or request, and an absent configured
-/// gRPC port is not replaced with a process-wide or service default port.
-fn static_im_endpoint(services: &ServicesConfig, service_name: &str) -> Option<String> {
-    let server = match service_name {
-        MESSAGE_INGEST => services.message_ingest.as_ref()?.runtime.server.as_ref()?,
-        MESSAGE_ORCHESTRATOR => services
-            .message_orchestrator
-            .as_ref()?
-            .runtime
-            .server
-            .as_ref()?,
-        _ => return None,
-    };
-    let port = server.port.filter(|port| *port != 0)?;
-    Some(format!("http://127.0.0.1:{port}"))
+/// Resolve only the two built-in IM routes in a single Core cell without a registry, from the
+/// static address book. The target host is never read from a route or request.
+fn static_im_endpoint(registry: &dyn RegistryView, service_name: &str) -> Option<String> {
+    match service_name {
+        MESSAGE_INGEST | MESSAGE_ORCHESTRATOR => registry.static_endpoint(service_name).ok(),
+        _ => None,
+    }
 }
 
 /// 同一业务端点上的消息与事件 gRPC 客户端。
@@ -168,13 +160,20 @@ pub struct MessageForwarder {
     discovery_failure_cooldown: Duration,
     /// 进程级 gRPC 通道解析器（静态业务端点的通道缓存）。
     channels: Arc<GrpcChannelResolver>,
+    /// 注册中心或静态地址簿（`registry` 段）。
+    registry: Arc<dyn RegistryView + Send + Sync>,
 }
 
 impl MessageForwarder {
     /// 创建新的消息转发服务
-    pub fn new(default_app_id: String, channels: Arc<GrpcChannelResolver>) -> Self {
+    pub fn new(
+        default_app_id: String,
+        channels: Arc<GrpcChannelResolver>,
+        registry: Arc<dyn RegistryView + Send + Sync>,
+    ) -> Self {
         Self {
             channels,
+            registry,
             business_clients: Arc::new(RwLock::new(HashMap::new())),
             default_app_id,
             max_cache_size: 100,                         // 最多缓存 100 个客户端
@@ -376,7 +375,7 @@ impl MessageForwarder {
             .await;
         } else {
             // 服务名（通过服务发现，支持 SVID 过滤）
-            Self::discovered_channel(self.channels.consul(), endpoint, svid).await?
+            self.discovered_channel(endpoint, svid).await?
         };
 
         Ok(BusinessGrpcClients::from_channel(channel))
@@ -384,11 +383,9 @@ impl MessageForwarder {
 
     /// svid.im：经服务发现（带 svid 标签过滤）找调用方指定的内部 IM 服务；没有注册中心时走静态端点。
     async fn create_im_clients(&self, endpoint: &str) -> Result<BusinessGrpcClients> {
-        use flare_im_core_service_kit::config::app_config;
         use flare_im_core_service_kit::discovery::create_discover_from_registry_config_with_filters;
 
         let im_service = endpoint.to_string();
-        let app_config = app_config();
 
         // 使用 svid.im 作为过滤条件
         let mut tag_filters = std::collections::HashMap::new();
@@ -400,7 +397,7 @@ impl MessageForwarder {
             "Creating service discover for svid.im"
         );
 
-        let discover = if let Some(registry_config) = &app_config.core.registry {
+        let discover = if let Some(registry_config) = &self.registry.registry_config() {
             create_discover_from_registry_config_with_filters(
                 self.channels.consul(),
                 registry_config,
@@ -420,7 +417,7 @@ impl MessageForwarder {
                 )
             })?
         } else {
-            let static_endpoint = static_im_endpoint(&app_config.services, &im_service)
+            let static_endpoint = static_im_endpoint(self.registry.as_ref(), &im_service)
                 .ok_or_else(|| {
                     map_infra_error(
                         std::io::Error::new(
@@ -471,19 +468,14 @@ impl MessageForwarder {
             )
         })?;
 
-        return Ok(BusinessGrpcClients::from_channel(channel));
+        Ok(BusinessGrpcClients::from_channel(channel))
     }
 
     /// 按服务名经服务发现取 channel（给了 SVID 时按 svid 标签过滤实例）。
-    async fn discovered_channel(
-        consul: &flare_im_core_service_kit::discovery::ConsulAgent,
-        endpoint: &str,
-        svid: &str,
-    ) -> Result<Channel> {
-        use flare_im_core_service_kit::config::app_config;
+    async fn discovered_channel(&self, endpoint: &str, svid: &str) -> Result<Channel> {
         use flare_im_core_service_kit::discovery::create_discover_from_registry_config_with_filters;
 
-        let app_config = app_config();
+        let consul = self.channels.consul();
 
         // 根据 SVID 过滤服务实例（如果提供了 SVID）
         let tag_filters = if !svid.is_empty() {
@@ -494,7 +486,7 @@ impl MessageForwarder {
             None
         };
 
-        let discover = if let Some(registry_config) = &app_config.core.registry {
+        let discover = if let Some(registry_config) = &self.registry.registry_config() {
             if tag_filters.is_some() {
                 info!(
                     service = %endpoint,
@@ -520,16 +512,15 @@ impl MessageForwarder {
                 })?
             } else {
                 // 没有 SVID，使用普通的服务发现
-                let discover_result =
-                    flare_im_core_service_kit::discovery::create_discover(consul, endpoint)
-                        .await
-                        .map_err(|e| {
-                            map_infra_error(
-                                e,
-                                ErrorCode::NetworkError,
-                                format!("Failed to create service discover for {}", endpoint),
-                            )
-                        })?;
+                let discover_result = create_discover_from_config(consul, &self.registry, endpoint)
+                    .await
+                    .map_err(|e| {
+                        map_infra_error(
+                            e,
+                            ErrorCode::NetworkError,
+                            format!("Failed to create service discover for {}", endpoint),
+                        )
+                    })?;
 
                 discover_result.ok_or_else(|| {
                     map_infra_error(
@@ -806,8 +797,7 @@ impl MessageForwarder {
     ) -> Result<(String, Vec<u8>)> {
         let resolved_svid = if svid.is_empty() { svid::IM } else { svid };
         let endpoint = if resolved_svid == svid::IM {
-            use flare_im_core_contracts::service_names::{MESSAGE_ORCHESTRATOR, get_service_name};
-            get_service_name(MESSAGE_ORCHESTRATOR)
+            MESSAGE_ORCHESTRATOR.to_string()
         } else {
             use crate::domain::aggregate::Svid;
             let svid_obj = Svid::new(resolved_svid.to_string())
@@ -969,8 +959,7 @@ async fn resolve_endpoint(
     route_repository: &DefaultRouteRepository,
 ) -> Result<String> {
     let endpoint = if resolved_svid == svid::IM {
-        use flare_im_core_contracts::service_names::{MESSAGE_INGEST, get_service_name};
-        get_service_name(MESSAGE_INGEST)
+        MESSAGE_INGEST.to_string()
     } else {
         // 其他 SVID：从路由仓储解析端点
         use crate::domain::aggregate::Svid;
@@ -1001,65 +990,38 @@ async fn resolve_endpoint(
 #[cfg(test)]
 mod static_im_endpoint_tests {
     use super::*;
-    use flare_im_core_service_kit::config::{
-        MessageIngestServiceConfig, MessageOrchestratorServiceConfig, ServiceEndpointConfig,
-    };
+    use flare_im_server_runtime_config::Registry;
 
-    #[test]
-    fn fixed_im_service_names_use_only_their_configured_local_grpc_ports() {
-        let mut services = ServicesConfig::default();
-        let mut ingest = MessageIngestServiceConfig::default();
-        ingest.runtime.server = Some(ServiceEndpointConfig {
-            address: Some("untrusted.example".to_string()),
-            port: Some(50182),
-        });
-        services.message_ingest = Some(ingest);
-
-        let mut orchestrator = MessageOrchestratorServiceConfig::default();
-        orchestrator.runtime.server = Some(ServiceEndpointConfig {
-            address: Some("0.0.0.0".to_string()),
-            port: Some(50181),
-        });
-        services.message_orchestrator = Some(orchestrator);
-
-        assert_eq!(
-            static_im_endpoint(&services, MESSAGE_INGEST).as_deref(),
-            Some("http://127.0.0.1:50182")
-        );
-        assert_eq!(
-            static_im_endpoint(&services, MESSAGE_ORCHESTRATOR).as_deref(),
-            Some("http://127.0.0.1:50181")
-        );
-        assert_eq!(
-            static_im_endpoint(&services, "http://evil.example:1234"),
-            None
-        );
-        assert_eq!(static_im_endpoint(&services, "flare-admin-gateway"), None);
+    fn registry(toml: &str) -> Registry {
+        toml::from_str::<toml::Value>(toml)
+            .unwrap()
+            .try_into()
+            .unwrap()
     }
 
     #[test]
-    fn missing_or_zero_configured_port_fails_closed() {
-        let mut services = ServicesConfig::default();
-        assert_eq!(static_im_endpoint(&services, MESSAGE_INGEST), None);
+    fn fixed_im_service_names_use_only_the_static_address_book() {
+        let registry = registry(
+            "[static.core]\nmessage_ingest = \"http://127.0.0.1:50182\"\norchestrator = \"http://127.0.0.1:50181/\"\nadmin_gateway = \"http://127.0.0.1:50051\"\n",
+        );
+        assert_eq!(
+            static_im_endpoint(&registry, MESSAGE_INGEST).as_deref(),
+            Some("http://127.0.0.1:50182")
+        );
+        assert_eq!(
+            static_im_endpoint(&registry, MESSAGE_ORCHESTRATOR).as_deref(),
+            Some("http://127.0.0.1:50181")
+        );
+        assert_eq!(
+            static_im_endpoint(&registry, "http://evil.example:1234"),
+            None
+        );
+        assert_eq!(static_im_endpoint(&registry, "flare-admin-gateway"), None);
+    }
 
-        let mut ingest = MessageIngestServiceConfig::default();
-        ingest.runtime.server = Some(ServiceEndpointConfig {
-            address: Some("127.0.0.1".to_string()),
-            port: None,
-        });
-        services.message_ingest = Some(ingest);
-        assert_eq!(static_im_endpoint(&services, MESSAGE_INGEST), None);
-
-        services
-            .message_ingest
-            .as_mut()
-            .unwrap()
-            .runtime
-            .server
-            .as_mut()
-            .unwrap()
-            .port = Some(0);
-        assert_eq!(static_im_endpoint(&services, MESSAGE_INGEST), None);
+    #[test]
+    fn missing_address_fails_closed() {
+        assert_eq!(static_im_endpoint(&registry(""), MESSAGE_INGEST), None);
     }
 }
 
@@ -1150,7 +1112,16 @@ mod business_channel_tests {
     /// 5 分钟，下游换地址后只能等缓存过期。
     #[tokio::test]
     async fn static_business_clients_are_dropped_after_transport_failure_only() {
-        let forwarder = MessageForwarder::new("0".to_string(), Default::default());
+        let forwarder = MessageForwarder::new(
+            "0".to_string(),
+            Default::default(),
+            Arc::new(
+                toml::from_str::<toml::Value>("")
+                    .unwrap()
+                    .try_into::<flare_im_server_runtime_config::Registry>()
+                    .unwrap(),
+            ),
+        );
         let (addr, stop, task) = start_fake_ingest().await;
         let authority = format!("http://{addr}");
         let svid = "svid.test";

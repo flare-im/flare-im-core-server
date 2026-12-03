@@ -143,13 +143,13 @@ impl GatewayLeaseWriter {
                 warn!(
                     gateway_id = %self.gateway_id,
                     %previous_boot,
-                    "lease of a previous process was still alive (fast restart after a crash, or another process uses the same FLARE_CORE_ACCESS_GATEWAY_ID)"
+                    "lease of a previous process was still alive (fast restart after a crash, or another process uses the same services.signaling_gateway.gateway_id)"
                 );
             } else {
                 error!(
                     gateway_id = %self.gateway_id,
                     %previous_boot,
-                    "gateway lease overwritten by another process: two gateways share this FLARE_CORE_ACCESS_GATEWAY_ID"
+                    "gateway lease overwritten by another process: two gateways share this services.signaling_gateway.gateway_id"
                 );
             }
         }

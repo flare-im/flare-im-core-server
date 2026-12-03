@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use flare_im_core_contracts::app::normalize_app_id;
 use flare_im_server_runtime::SignedContextVerifier;
-use flare_im_server_runtime::error::{AnyhowContext, FlareError, Result};
+use flare_im_server_runtime::error::{FlareError, Result};
 
 use crate::application::handlers::command::{
     AckRoutingHandler, DataRoutingHandler, EventRoutingHandler, MessageRoutingHandler,
@@ -26,15 +26,11 @@ pub struct ApplicationContext {
 
 /// 构建应用上下文
 pub async fn initialize(
-    app_config: &flare_im_core_service_kit::config::FlareAppConfig,
+    config: RouteConfig,
     consul: &flare_im_core_service_kit::discovery::ConsulAgent,
 ) -> Result<ApplicationContext> {
-    let route_config = Arc::new(
-        RouteConfig::load(app_config)
-            .with_context(|| "Failed to load route service configuration")?,
-    );
-
-    let default_app_id = route_config
+    let service = &config.service;
+    let default_app_id = service
         .default_app_id
         .clone()
         .map(normalize_app_id)
@@ -43,9 +39,14 @@ pub async fn initialize(
     let message_forwarder = Arc::new(MessageForwarder::new(
         default_app_id,
         Arc::new(flare_im_core_service_kit::discovery::GrpcChannelResolver::new(consul.clone())),
+        Arc::new(config.registry.clone()),
     ));
 
-    let flow_controller = Arc::new(flow_controller(&route_config)?);
+    let flow_controller = Arc::new(flow_controller(
+        service.flow_control_enabled,
+        service.session_qps_limit,
+        config.flow_control_redis_url.as_deref(),
+    )?);
     let ack_to_push_proxy = AckToPushProxyForwarder::new(message_forwarder.clone());
     let message_routing_handler = Arc::new(MessageRoutingHandler::new(
         message_forwarder.clone(),
@@ -58,23 +59,15 @@ pub async fn initialize(
     let ack_routing_handler = Arc::new(AckRoutingHandler::new(ack_to_push_proxy));
     let data_routing_handler = Arc::new(DataRoutingHandler::new(message_forwarder));
 
-    let message_verifier = match std::env::var("FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY") {
-        Ok(key) => SignedContextVerifier::from_public_key(&key).map_err(|_| {
-            flare_im_server_runtime::error::FlareError::system(
-                "invalid FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY for signaling route",
-            )
-        })?,
-        Err(std::env::VarError::NotPresent) => {
-            return Err(flare_im_server_runtime::error::FlareError::system(
-                "the signaling route needs FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY",
-            ));
-        }
-        Err(std::env::VarError::NotUnicode(_)) => {
-            return Err(flare_im_server_runtime::error::FlareError::system(
-                "invalid FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY encoding",
-            ));
-        }
-    };
+    let message_verifier = SignedContextVerifier::from_public_key(
+        service.internal_ctx_public_key.expose(),
+    )
+    .map_err(|_| {
+        FlareError::system(format!(
+            "invalid {} for signaling route",
+            service.internal_ctx_public_key.reference()
+        ))
+    })?;
     let upstream_handler = RouterUpstreamHandler::new(
         message_routing_handler,
         event_routing_handler,
@@ -88,19 +81,23 @@ pub async fn initialize(
 
 /// 流控：开关关着时不计数（会话 QPS 恒为 0，与未接计数时一样）；打开时按 `session_qps_limit`
 /// 经 Redis 计数，计数不可用时放行并告警（见 [`DefaultFlowController`]）。
-fn flow_controller(config: &RouteConfig) -> Result<DefaultFlowController> {
-    if !config.flow_control_enabled {
+fn flow_controller(
+    enabled: bool,
+    session_qps_limit: u64,
+    redis_url: Option<&str>,
+) -> Result<DefaultFlowController> {
+    if !enabled {
         return Ok(DefaultFlowController::new());
     }
-    let url = config.redis_url.as_deref().ok_or_else(|| {
+    let url = redis_url.ok_or_else(|| {
         FlareError::system(
-            "FLARE_CORE_ROUTER_FLOW_CONTROL_ENABLED needs FLARE_CORE_ROUTER_REDIS_URL",
+            "services.signaling_route.flow_control_enabled needs services.signaling_route.redis",
         )
     })?;
     let client = redis::Client::open(url)
-        .map_err(|_| FlareError::system("invalid FLARE_CORE_ROUTER_REDIS_URL"))?;
+        .map_err(|_| FlareError::system("invalid signaling route flow control redis url"))?;
     Ok(DefaultFlowController::new()
-        .with_session_qps_limit(u32::try_from(config.session_qps_limit).unwrap_or(u32::MAX))
+        .with_session_qps_limit(u32::try_from(session_qps_limit).unwrap_or(u32::MAX))
         .with_session_qps_counter(Arc::new(SessionQpsRedisAdapter::new(Arc::new(client)))))
 }
 
@@ -109,16 +106,8 @@ mod tests {
     use super::*;
     use crate::domain::RouteContext;
 
-    fn config(enabled: bool, redis_url: Option<&str>) -> RouteConfig {
-        RouteConfig {
-            default_services: Vec::new(),
-            default_app_id: None,
-            shard_count: 64,
-            session_qps_limit: 1,
-            group_fanout_max: 2000,
-            flow_control_enabled: enabled,
-            redis_url: redis_url.map(str::to_owned),
-        }
+    fn config(enabled: bool, redis_url: Option<&str>) -> Result<DefaultFlowController> {
+        flow_controller(enabled, 1, redis_url)
     }
 
     fn ctx() -> RouteContext {
@@ -134,7 +123,7 @@ mod tests {
 
     #[tokio::test]
     async fn flow_control_off_counts_nothing() {
-        let fc = flow_controller(&config(false, Some("redis://127.0.0.1:9/"))).unwrap();
+        let fc = config(false, Some("redis://127.0.0.1:9/")).unwrap();
         assert!(!fc.counts_session_qps());
         for _ in 0..5 {
             fc.check(&ctx()).await.unwrap();
@@ -144,17 +133,17 @@ mod tests {
     #[test]
     fn flow_control_on_counts_through_redis_and_needs_its_url() {
         assert!(
-            flow_controller(&config(true, Some("redis://127.0.0.1:9/")))
+            config(true, Some("redis://127.0.0.1:9/"))
                 .unwrap()
                 .counts_session_qps()
         );
-        assert!(flow_controller(&config(true, None)).is_err());
+        assert!(config(true, None).is_err());
     }
 
     /// Nothing listens on port 9: the counter fails and every message still passes.
     #[tokio::test]
     async fn flow_control_on_with_redis_down_lets_messages_through() {
-        let fc = flow_controller(&config(true, Some("redis://127.0.0.1:9/"))).unwrap();
+        let fc = config(true, Some("redis://127.0.0.1:9/")).unwrap();
         for _ in 0..3 {
             fc.check(&ctx()).await.unwrap();
         }

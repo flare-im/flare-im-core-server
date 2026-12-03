@@ -32,12 +32,23 @@ const DEFAULT_LARGE_GROUP_PARTICIPANTS_TTL: std::time::Duration =
 /// 大群快照内存复用的阈值，不允许跳过本次授权或按旧订阅广播。
 const LARGE_GROUP_THRESHOLD: usize = 2_000;
 
-fn env_secs(name: &str, default: std::time::Duration) -> std::time::Duration {
-    std::env::var(name)
-        .ok()
-        .and_then(|v| v.trim().parse::<u64>().ok())
-        .map(std::time::Duration::from_secs)
-        .unwrap_or(default)
+/// `services.signaling_gateway.push_cache`：成员快照的内存复用（不是授权有效期）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PushCacheSettings {
+    pub participants_ttl_secs: u64,
+    pub large_group_participants_ttl_secs: u64,
+    pub resolved_conversations_capacity: usize,
+}
+
+impl Default for PushCacheSettings {
+    fn default() -> Self {
+        Self {
+            participants_ttl_secs: DEFAULT_PARTICIPANTS_TTL.as_secs(),
+            large_group_participants_ttl_secs: DEFAULT_LARGE_GROUP_PARTICIPANTS_TTL.as_secs(),
+            resolved_conversations_capacity: DEFAULT_RESOLVED_CONVERSATIONS_CAPACITY,
+        }
+    }
 }
 
 /// 有界的"已 bootstrap 会话"集合：FIFO 淘汰最旧条目，封顶内存。被淘汰的（冷）会话下次投递会**幂等重 bootstrap**
@@ -159,21 +170,25 @@ impl PushDomainService {
             conversation_read,
             metrics,
             delivery_watch,
-            participants_ttl: env_secs(
-                "FLARE_CORE_ACCESS_GATEWAY_PARTICIPANTS_TTL_SECS",
-                DEFAULT_PARTICIPANTS_TTL,
-            ),
-            large_group_participants_ttl: env_secs(
-                "FLARE_CORE_ACCESS_GATEWAY_LARGE_GROUP_PARTICIPANTS_TTL_SECS",
-                DEFAULT_LARGE_GROUP_PARTICIPANTS_TTL,
-            ),
+            participants_ttl: DEFAULT_PARTICIPANTS_TTL,
+            large_group_participants_ttl: DEFAULT_LARGE_GROUP_PARTICIPANTS_TTL,
             resolved_conversations: std::sync::RwLock::new(ResolvedConversations::new(
-                std::env::var("FLARE_CORE_ACCESS_GATEWAY_RESOLVED_CONVERSATIONS_CAPACITY")
-                    .ok()
-                    .and_then(|v| v.parse::<usize>().ok())
-                    .unwrap_or(DEFAULT_RESOLVED_CONVERSATIONS_CAPACITY),
+                DEFAULT_RESOLVED_CONVERSATIONS_CAPACITY,
             )),
         }
+    }
+
+    pub fn with_cache_settings(self, settings: PushCacheSettings) -> Self {
+        let service = Self {
+            resolved_conversations: std::sync::RwLock::new(ResolvedConversations::new(
+                settings.resolved_conversations_capacity,
+            )),
+            ..self
+        };
+        service.with_participants_ttl(
+            std::time::Duration::from_secs(settings.participants_ttl_secs),
+            std::time::Duration::from_secs(settings.large_group_participants_ttl_secs),
+        )
     }
 
     /// 覆盖快照内存复用有效期；无论该值多大都不延长成员授权。
