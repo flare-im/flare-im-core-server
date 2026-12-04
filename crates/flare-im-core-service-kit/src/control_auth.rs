@@ -28,7 +28,6 @@ pub const PROJECTION_OPERATIONS: &[&str] = &[
     "/flare.control.v1.AppProjectionService/UpsertFeatureFlags",
     "/flare.control.v1.AppProjectionService/UpsertCredentials",
     "/flare.control.v1.AppProjectionService/UpsertPlugins",
-    "/flare.control.v1.AppProjectionService/UpsertRoleBundle",
     "/flare.control.v1.AppProjectionService/UpsertClientPolicy",
     "/flare.control.v1.AppProjectionService/GetVersions",
 ];

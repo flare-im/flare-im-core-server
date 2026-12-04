@@ -19,7 +19,6 @@ use flare_grpc_proto::control::app_projection_service_server::AppProjectionServi
 use flare_grpc_proto::control::{
     AppProjectionUpsert, AppVersions, ClientPolicyUpsert, CredentialsProjectionUpsert,
     FeatureFlagsProjectionUpsert, GetVersionsRequest, ProjectionAck, ProjectionVersions,
-    RoleBundleProjectionUpsert,
 };
 use flare_im_core_contracts::domain::app::{ClientBuildPolicy, ClientBuildRange};
 use flare_im_core_service_kit::control_auth::{
@@ -261,20 +260,6 @@ impl<R: AppProjectionRepository + 'static> AppProjectionService for AppProjectio
 
     /// 核不持有员工角色权限包:只有业务系统的投影接收端实现它(供统一网关 admin 分区)。
     /// 先验签并要求通配 worker 范围,再回 UNIMPLEMENTED,与 `UpsertFeatureFlags` 同样的口径。
-    async fn upsert_role_bundle(
-        &self,
-        request: Request<RoleBundleProjectionUpsert>,
-    ) -> Result<Response<ProjectionAck>, Status> {
-        let actor = require_control_ticket(&request, self.control_verifier.as_ref(), CORE_PROJECTION_AUDIENCE, "/flare.control.v1.AppProjectionService/UpsertRoleBundle")?;
-
-        if actor.app_id != "*" {
-            return Err(Status::permission_denied("control app mismatch"));
-        }
-        Err(Status::unimplemented(
-            "flare-im-core does not consume role bundle projections; the business projection receiver serves the staff gateway",
-        ))
-    }
-
     async fn get_versions(
         &self,
         request: Request<GetVersionsRequest>,
@@ -310,7 +295,6 @@ impl<R: AppProjectionRepository + 'static> AppProjectionService for AppProjectio
                         app_version,
                         features_version: 0,
                         credentials_version: 0,
-                        role_bundle_version: 0,
                         plugins_version: 0,
                         client_policy_version: 0,
                     },
